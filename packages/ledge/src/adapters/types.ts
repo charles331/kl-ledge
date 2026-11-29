@@ -20,7 +20,8 @@ export type KeyPlan = Array<{ text: string } | { keys: string[] } | { waitMs: nu
 export type ShownCommand = { lines: string[]; ends: number[]; ungutter?: { lines: string[]; ends: number[] } };
 /** `command`: the shell command an approval dialog shows as such, when it shows one (to check the request it answers). */
 /** `diff`: a permission that is a file change (Codex's edit dialog, #302); it answers like any permission. */
-export type PanePromptMatch = { kind: 'permission' | 'diff' | 'question' | 'plan'; text: string; options?: string[]; optionDetails?: string[]; body?: string; command?: ShownCommand };
+/** `truncated`: the dialog on screen was cut (taller than the pane or shortened by the harness); only shown if a hook supplied the full body. */
+export type PanePromptMatch = { kind: 'permission' | 'diff' | 'question' | 'plan'; text: string; tool?: string; options?: string[]; optionDetails?: string[]; body?: string; command?: ShownCommand; truncated?: true };
 
 export interface Adapter {
   tool: Tool;

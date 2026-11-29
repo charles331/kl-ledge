@@ -20,6 +20,8 @@ import { claudeGutter } from '../adapters/claude.js';
 import { DETECT_LINES } from './poller.js';
 import { answeredBy, codexAskOf, endsCodexAsk, isCodexAsk, pendingTool, sameCodexAsk } from './state.js';
 import { claudeOpenCall, claudeToolAnswered, claudeVersion, labelTranscript, resumeLabel } from './transcript.js';
+import { agyHookEdit } from './files.js';
+import { INPUT_MAX } from '../cli/hook.js';
 import { pickName } from '../names.js';
 import { readPeers, type ClaudePeer } from './peers.js';
 import { spawnSession, type TmuxTool } from '../spawn.js';
@@ -132,8 +134,8 @@ export function launchArgs(msg: { tool: TmuxTool; prompt?: string; continue?: bo
   const more = msg.dirs?.length ? MULTI_DIR_ARGS[msg.tool]?.(msg.dirs) : undefined;
   const model = msg.model ? MODEL_ARGS[msg.tool](msg.model) : [];
   const effort = msg.effort ? EFFORT_ARGS[msg.tool]?.(msg.effort) ?? [] : [];
-  // Antigravity CLI takes the first prompt of an interactive session with -i (a positional prompt is not one).
-  if (msg.tool === 'agy') return [...(msg.continue ? CONTINUE_ARGS.agy : []), ...model, ...effort, ...(more ?? []), ...(prompt ? ['-i', prompt] : [])];
+  // Antigravity CLI takes the first prompt of an interactive session with `--prompt-interactive=<prompt>` so a prompt starting with `-` is never parsed as a flag.
+  if (msg.tool === 'agy') return [...(msg.continue ? CONTINUE_ARGS.agy : []), ...model, ...effort, ...(more ?? []), ...(prompt ? [`--prompt-interactive=${prompt}`] : [])];
   // The `--` only follows --add-dir: the option is variadic and would swallow the prompt.
   return [...(msg.continue ? CONTINUE_ARGS[msg.tool] : []), ...model, ...effort, ...(more ?? []), ...(prompt ? [...(more ? ['--'] : []), prompt] : [])];
 }
@@ -202,6 +204,8 @@ export interface ServerHandle {
   sweepAttachments(): Promise<void>;
   /** Writes the resume labels that waited for their Claude process to end (the poller calls it every tick). */
   labelExited(): void;
+  /** Full edit diff captured from an agy `PreToolUse` hook, for truncated pane edit dialogs. */
+  hookEdit(id: string): { path: string; body: string } | undefined;
 }
 
 /**
@@ -947,6 +951,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** The images typed with a reply by session: the next prompt event without `attachments` is theirs (the hook could not tell). */
   const typed = new Map<string, { ids: string[]; at: number }>();
   const TYPED_MS = 30_000;
+  /** Latest full edit diff from an agy `PreToolUse` hook per session, used when the pane's edit dialog is truncated. */
+  const agyEdits = new Map<string, { path: string; body: string; tool: string; toolUseId?: string }>();
 
   /** session.reply's checks and typing (shared with the chat's relay): null once typed, the refusal otherwise; rejects when the injection fails. */
   async function replyTo(id: string, text: string, how: { steer?: boolean; attachments?: string[]; by?: DecidedBy } = {}): Promise<Refusal | null> {
@@ -1721,19 +1727,37 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           const followed = store.all().find(x => x.source === 'rig' && x.rig?.seat === msg.rigSeat && x.state !== 'exited');
           if (followed) msg.id = followed.id;
         }
+        // Late hooks of a session deleted moments ago (its SessionEnd, a last Stop) bring back neither it nor its thread.
+        if (recentlyDeleted(msg.id)) return;
+        const existing = store.get(msg.id);
+        // An inherited LEDGE_SESSION from a different harness (e.g. a Claude session running `agy -p`): ignore it so it
+        // never overwrites the parent session's state, reply or resume id.
+        if (existing && msg.agent && existing.tool !== msg.agent) return;
         let ev = msg.event;
         if (ev.name === 'UserPromptSubmit') {
           // A reply typed with images comes back as a plain prompt: the first one within the window carries them.
           const t = typed.get(msg.id); typed.delete(msg.id);
           if (!ev.attachments && t && Date.parse(now()) - t.at <= TYPED_MS) { ev = { ...ev, attachments: t.ids }; msg.event = ev; }
         }
-        // Late hooks of a session deleted moments ago (its SessionEnd, a last Stop) bring back neither it nor its thread.
-        if (recentlyDeleted(msg.id)) return;
+        const toolOfSession = existing?.tool ?? msg.agent;
+        // Track full agy file edits from PreToolUse so tall truncated edit dialogs can show the complete scrollable diff.
+        if (toolOfSession === 'agy' && !ev.helperId) {
+          if (ev.name === 'PreToolUse' && (ev.tool === 'edit_file' || ev.tool === 'write_file')) {
+            const full = agyHookEdit(ev.tool, ev.toolInput, INPUT_MAX);
+            if (full) agyEdits.set(msg.id, { ...full, tool: ev.tool, ...(ev.toolUseId ? { toolUseId: ev.toolUseId } : {}) });
+            else agyEdits.delete(msg.id);
+          } else if (ev.name === 'PostToolUse' || ev.name === 'PostToolUseFailure') {
+            const held = agyEdits.get(msg.id);
+            if (held && (!held.toolUseId || !ev.toolUseId || held.toolUseId === ev.toolUseId) && (!ev.tool || ev.tool === held.tool)) agyEdits.delete(msg.id);
+          } else if (ev.name === 'Stop' || ev.name === 'StopFailure' || ev.name === 'SessionEnd' || ev.name === 'PaneGone' || ev.name === 'UserPromptSubmit') {
+            agyEdits.delete(msg.id);
+          }
+        }
         // The agent's text precedes the action it announces: sync the parent's transcript before the row lands.
         const ownTurn = !ev.helperId && (ev.name === 'PreToolUse' || ev.name === 'PermissionRequest' || ev.name === 'Stop');
         const helperEnd = ev.name === 'SubagentStop' && !!ev.helperId;
         if (history && ev.transcriptPath && (ownTurn || helperEnd)) {
-          try { history.sync(msg.id, ev.transcriptPath, { helperId: helperEnd ? ev.helperId : undefined, force: ev.name === 'Stop' || helperEnd }); }
+          try { history.sync(msg.id, ev.transcriptPath, { helperId: helperEnd ? ev.helperId : undefined, force: ev.name === 'Stop' || helperEnd, ...(toolOfSession ? { tool: toolOfSession } : {}) }); }
           catch (e) { log(`transcript not read for ${msg.id}: ${(e as Error).message}`); }
         }
         const terminal = ev.name === 'SessionEnd' || ev.name === 'PaneGone';
@@ -1798,8 +1822,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (backendOf(s) === 'omp-rpc') return refuse(new Refusal('answer this request with one of its options', 'not_offered'), msg.id);
         const pending = s.pending; const adapter = adapterFor(s.tool);
         // What the harness cannot do is refused before any key (a question never takes `always` or a note).
-        if (msg.decision === 'always' && !offers(s.tool, pending.kind, 'always')) return refuse(new Refusal(NOT_OFFERED, 'not_offered'), msg.id);
-        if (msg.note !== undefined && (msg.decision !== 'deny' || !offers(s.tool, pending.kind, 'note'))) return refuse(new Refusal(NOT_OFFERED, 'not_offered'), msg.id);
+        if (msg.decision === 'always' && !offers(s.tool, pending.kind, 'always', pending.tool)) return refuse(new Refusal(NOT_OFFERED, 'not_offered'), msg.id);
+        if (msg.note !== undefined && (msg.decision !== 'deny' || !offers(s.tool, pending.kind, 'note', pending.tool))) return refuse(new Refusal(NOT_OFFERED, 'not_offered'), msg.id);
         const { decision, note } = msg;
         // Only a decision the terminal took lands in the thread, through the `Decided` it carries: that settles the
         // permission it answered and no other (an older one answered in the terminal keeps its own state).
@@ -2330,6 +2354,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     sweepAttachments,
     closeSession: id => { const s = store.get(id); return s ? closeSession(s) : Promise.reject(unknownSession()); },
     labelExited,
+    hookEdit: (id: string) => { const e = agyEdits.get(id); return e ? { path: e.path, body: e.body } : undefined; },
     close: () => new Promise(res => { clearInterval(sweepTimer); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); operator?.stop(); gateway?.stop(); relay.close(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };
 }

@@ -24,6 +24,26 @@ function fromPatch(patch: string): FileChange[] {
   return out;
 }
 
+/** The full edit diff an Antigravity CLI `PreToolUse` carries, for a tall edit dialog whose pane diff was cut.
+ *  Returns undefined when a string reached `inputMax` (possibly truncated by `trimInput`), so a partial edit is never shown as whole. */
+export function agyHookEdit(tool: string | undefined, input: Record<string, unknown> | undefined, inputMax: number): { path: string; body: string } | undefined {
+  if (!tool || !input) return undefined;
+  const path = str(input.Path)?.trim();
+  if (!path) return undefined;
+  if (tool === 'edit_file') {
+    const oldS = str(input.Target) ?? '';
+    const newS = str(input.Replacement) ?? '';
+    if (oldS.length >= inputMax || newS.length >= inputMax) return undefined;
+    return { path, body: edit(oldS, newS).join('\n') };
+  }
+  if (tool === 'write_file') {
+    const content = str(input.Content);
+    if (content === undefined || content.length >= inputMax) return undefined;
+    return { path, body: content.split('\n').map(l => `+ ${l}`).join('\n') };
+  }
+  return undefined;
+}
+
 export function filesOf(tool: string | undefined, input: Record<string, unknown> | undefined): FileChange[] {
   if (!tool || !input) return [];
   const path = str(input.file_path) ?? str(input.notebook_path);

@@ -118,7 +118,7 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
   const bare = chosen?.bare === 'panel' && /^\/\S+\s*$/.test(draft);
   // A permission, a diff or a plan takes the text as a refusal's note: only where the harness carries one, at most NOTE_MAX.
   const isNote = sort === 'approval' || sort === 'plan';
-  const noteless = isNote && !offers(session.tool, pending!.kind, 'note');
+  const noteless = isNote && !offers(session.tool, pending!.kind, 'note', pending!.tool);
   const tooLong = isNote && text.length > NOTE_MAX;
   // A question with options on a harness without free answers (the daemon refuses free text there): the digits only.
   const optionsOnly = sort === 'question' && (pending!.options?.length ?? 0) > 0 && session.tool !== 'claude';
@@ -187,7 +187,7 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
 
   const actions: PendingActions | null = pending && canAct ? {
     busy,
-    always: sort !== 'question' && offers(session.tool, pending.kind, 'always'),
+    always: sort !== 'question' && offers(session.tool, pending.kind, 'always', pending.tool),
     alwaysScope: alwaysScope(session.tool, pending),
     decide: d => { decisions.decide(session, d); },
     keepPlanning: () => { if (text && !noteless) submit(); else askRevision(tp.revise); },

@@ -713,6 +713,10 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
       const snapshot = await client.next('snapshot', Math.max(0, deadline - Date.now())).catch(() => undefined);
       sessions = snapshot?.sessions ?? [];
       known = sessions.find(s => s.id === mapped!.id);
+      // An inherited LEDGE_SESSION from another harness (e.g. a Claude session running `agy -p`): never inject another tool's identity.
+      if (known && known.tool !== agent) identify = false;
+    }
+    if (identify) {
       // Its own open tasks (§2), within the same deadline: none known is no block.
       client.send({ type: 'task.cmd', rid: randomUUID(), by: mapped.id, op: 'list' });
       // The routines that wake it (routines spec §3.3), asked at once and read within the same deadline: none known is no block.

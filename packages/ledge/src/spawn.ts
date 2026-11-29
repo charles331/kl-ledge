@@ -11,21 +11,49 @@ import { claudeTranscriptPath } from './daemon/transcript.js';
 export type TmuxTool = Exclude<Tool, 'omp'>;
 export const AGENT_BIN: Record<Tool, string> = { claude: 'claude', codex: 'codex', cursor: 'cursor-agent', omp: 'omp', agy: 'agy' };
 
-/** Antigravity CLI arguments that choose its permission mode themselves: Ledge then sets none. */
-const AGY_OWN_MODE = /^(--mode|--settings|--dangerously-skip-permissions)(=|$)/;
+/** Antigravity CLI arguments that explicitly choose its permission mode themselves: Ledge then sets none. */
+const AGY_OWN_MODE = /^(--mode|--dangerously-skip-permissions)(=|$)/;
 /**
  * Antigravity CLI starts in Auto mode, which runs edits and the commands it deems safe without asking; Ledge starts it
- * in the mode that asks, as it does OMP, unless the arguments pick one. `--mode` has no value for it: it is the empty
- * `agentMode`, set for this session only (`--settings` is never saved).
+ * in the mode that asks, as it does OMP, unless the arguments pick a mode (`--mode`, `--dangerously-skip-permissions`,
+ * or `--settings` setting `agentMode`). When `--settings` carries inline JSON without `agentMode`, `agentMode: ""` is
+ * merged into it so the user's other settings stay and the asking mode is never silently lost.
  */
-export function agentModeArgs(tool: Tool, args: string[]): string[] {
-  if (tool !== 'agy') return [];
+export function withAgentMode(tool: Tool, args: string[]): string[] {
+  if (tool !== 'agy') return args;
+  let settingsAt = -1;
+  let settingsInline = false;
+  let settingsValue = '';
   // Only options count, never the value an option takes: a first prompt (`-i`) reading `--mode` picks no mode.
   for (let i = 0; i < args.length; i++) {
-    if (AGY_TAKES_VALUE.has(args[i]!)) { i++; continue; }
-    if (AGY_OWN_MODE.test(args[i]!)) return [];
+    const a = args[i]!;
+    if (AGY_TAKES_VALUE.has(a)) { i++; continue; }
+    if (AGY_OWN_MODE.test(a)) return args;
+    if (a === '--settings' && i + 1 < args.length) {
+      settingsAt = i; settingsInline = false; settingsValue = args[i + 1]!; i++;
+    } else if (a.startsWith('--settings=')) {
+      settingsAt = i; settingsInline = true; settingsValue = a.slice('--settings='.length);
+    }
   }
-  return ['--settings', '{"agentMode":""}'];
+  if (settingsAt >= 0) {
+    try {
+      const parsed: unknown = JSON.parse(settingsValue);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        if ('agentMode' in parsed) return args;
+        const merged = JSON.stringify({ agentMode: '', ...(parsed as Record<string, unknown>) });
+        const out = [...args];
+        if (settingsInline) out[settingsAt] = `--settings=${merged}`;
+        else out[settingsAt + 1] = merged;
+        return out;
+      }
+    } catch { /* a settings file path: leave untouched, agy reads it */ return args; }
+  }
+  return ['--settings', '{"agentMode":""}', ...args];
+}
+/** Kept for callers/tests checking the prepended mode flags when no inline `--settings` is rewritten. */
+export function agentModeArgs(tool: Tool, args: string[]): string[] {
+  const out = withAgentMode(tool, args);
+  return out.length === args.length + 2 ? out.slice(0, 2) : [];
 }
 /** agy's options that take the next argument as their value (agy --help, 1.5.17). */
 const AGY_TAKES_VALUE: ReadonlySet<string> = new Set(['-i', '--prompt-interactive', '-p', '--print', '--prompt', '--add-dir', '--model', '--effort',
@@ -119,7 +147,7 @@ export async function spawnSession(opts: SpawnOptions): Promise<Session> {
   const project = basename(opts.cwd) || opts.cwd;
   const tmuxSession = `ledge-${id}`;
   const agentSessionId = opts.command ? undefined : claudeSessionId(opts.tool, opts.args);
-  const agent = opts.command ?? [AGENT_BIN[opts.tool], ...agentIdArgs(opts.tool, id), ...agentModeArgs(opts.tool, opts.args), ...(agentSessionId ? ['--session-id', agentSessionId] : []), ...opts.args];
+  const agent = opts.command ?? [AGENT_BIN[opts.tool], ...agentIdArgs(opts.tool, id), ...(agentSessionId ? ['--session-id', agentSessionId] : []), ...withAgentMode(opts.tool, opts.args)];
   const env = opts.env ?? process.env;
   const transcriptPath = agentSessionId ? claudeTranscriptPath(opts.cwd, agentSessionId, env) : undefined;
   // With recordExit, sh runs the agent with its argv untouched ("$@") and writes its exit code to

@@ -60,8 +60,11 @@ export function ChatPanel({ client, view, paused, focus, askedOnly, onClose, onO
   // The default agent of Settings › General: a change there applies to the next question, the chat open or not.
   const [tool] = useDefaultTool();
   const send = useCallback((m: Parameters<DaemonClient['send']>[0]) => client.send(m), [client]);
+  const localMachine = view.machines.find(m => m.id === 'local');
   // « En ligne » is the local machine's `ready` (lot 7): until then the field says why it waits.
-  const offline = view.machines.find(m => m.id === 'local')?.ready ? null : copy.offline;
+  const offline = localMachine?.ready ? null : copy.offline;
+  // Fall back to Claude when the stored default is `agy` against an older daemon that does not announce it.
+  const chatTool = tool === 'agy' && localMachine?.daemon && !localMachine.daemon.agy ? 'claude' : tool;
   const turnReady = useCallback((qid: string) => !!view.fleet.turnMachine(qid)?.ready, [view.fleet]);
   const turnMachine = useCallback((qid: string) => view.fleet.turnMachine(qid)?.id, [view.fleet]);
   const cards = useChatCards({ send, chat, lastLaunched: view.lastLaunched, errors: view.errors, sessions: view.sessions, turnReady, turnMachine, onLaunched });
@@ -90,7 +93,7 @@ export function ChatPanel({ client, view, paused, focus, askedOnly, onClose, onO
     const qid = `q-${crypto.randomUUID()}`;
     daemonStore.beginTurn({ qid, question: text, askedAt: new Date().toISOString(), steps: [] });
     const uploads = withImages ? images.uploads() : [];
-    send({ type: 'chat.ask', qid, text, ...(uploads.length ? { images: uploads } : {}), tool });
+    send({ type: 'chat.ask', qid, text, ...(uploads.length ? { images: uploads } : {}), tool: chatTool });
     if (withImages) images.clear();
   };
   // A question asked from elsewhere (« Résumer la journée » of « À toi »): whatever is pending is sent, on mounting too (the

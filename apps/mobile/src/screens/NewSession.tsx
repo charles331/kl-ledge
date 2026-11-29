@@ -58,8 +58,11 @@ export function NewSession({ store, storage }: { store: MobileStore; storage?: S
   const project: PhoneProject | undefined = projects.find(p => p.id === projectId) ?? projects[0];
   const prefs = readPrefs(kept);
   const last = project ? prefs[project.id] : undefined;
-  const [tool, setTool] = useState<Tool>(last?.tool ?? 'claude');
-  const [pick, setPick] = useState<Pick>({ model: last?.model ?? null, effort: last?.effort ?? null });
+  const hasAgy = !!state.capabilities?.agy;
+  const allowedTool = (t: Tool | undefined): Tool => (!t || (t === 'agy' && !hasAgy) ? 'claude' : t);
+  const initialTool = allowedTool(last?.tool);
+  const [tool, setTool] = useState<Tool>(initialTool);
+  const [pick, setPick] = useState<Pick>(initialTool === last?.tool ? { model: last?.model ?? null, effort: last?.effort ?? null } : { model: null, effort: null });
   const [approval, setApproval] = useState<Approval>('always-ask');
   const [chosen, setChosen] = useState<string[] | null>(null);
   const [prompt, setPrompt] = useState(() => read(kept, KEY.draft) ?? '');
@@ -80,8 +83,15 @@ export function NewSession({ store, storage }: { store: MobileStore; storage?: S
 
   // A new project: its folders from the PC, its last choice back.
   const pid = project?.id;
+  // Drop a remembered `agy` if the PC's snapshot arrives without `capabilities.agy` (older daemon).
+  useEffect(() => {
+    if (tool === 'agy' && state.capabilities && !state.capabilities.agy) {
+      setTool('claude');
+      setPick({ model: null, effort: null });
+    }
+  }, [tool, state.capabilities]);
   useEffect(() => { if (pid && state.fresh) store.requestProjectFolders(pid); }, [pid, state.fresh, store]);
-  useEffect(() => { if (state.fresh && state.daemon?.models) store.requestModels(tool); }, [tool, state.fresh, state.daemon?.models, store]);
+  useEffect(() => { if (state.fresh && state.daemon?.models && (tool !== 'agy' || hasAgy)) store.requestModels(tool); }, [tool, hasAgy, state.fresh, state.daemon?.models, store]);
 
   const listed = pid ? state.projectFolders[pid] : undefined;
   const folders = Array.isArray(listed) ? listed : [];
@@ -94,7 +104,9 @@ export function NewSession({ store, storage }: { store: MobileStore; storage?: S
   const chooseProject = (p: PhoneProject) => change(() => {
     setProjectId(p.id); write(kept, KEY.project, p.id); setChosen(null);
     const was = prefs[p.id];
-    setTool(was?.tool ?? 'claude'); setPick({ model: was?.model ?? null, effort: was?.effort ?? null });
+    const nextTool = allowedTool(was?.tool);
+    setTool(nextTool);
+    setPick(nextTool === was?.tool ? { model: was?.model ?? null, effort: was?.effort ?? null } : { model: null, effort: null });
     setSheet(null);
   });
   const chooseTool = (t: Tool) => change(() => {

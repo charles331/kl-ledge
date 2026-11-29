@@ -94,7 +94,7 @@ function pendingFor(ev: SessionEvent): Pending | undefined {
     return { kind: 'question', text: ev.text ?? '', ...(ev.options?.length ? { options: ev.options } : {}), ...(ev.questions ? { questions: ev.questions } : {}), ...(ev.requestId ? { requestId: ev.requestId } : {}), source: 'rpc', tool: 'omp' };
   }
   if (ev.name === 'PanePrompt') {
-    return { kind: ev.kind ?? 'permission', text: ev.text ?? '', ...(ev.body ? { body: ev.body } : {}), options: ev.options, ...details(ev), source: 'pane' };
+    return { kind: ev.kind ?? 'permission', text: ev.text ?? '', ...(ev.tool ? { tool: ev.tool } : {}), ...(ev.body ? { body: ev.body } : {}), options: ev.options, ...details(ev), source: 'pane' };
   }
   return undefined;
 }

@@ -9,11 +9,13 @@ it('keeps and sends multiple folders, model and effort for Antigravity', () => {
   expect(withTool(agy, 'cursor').repos).toEqual(['/a']);
 });
 
-it('blocks an Antigravity CLI launch on a daemon that does not announce it, or where agy cannot list its models', () => {
+it('blocks an Antigravity CLI launch only on an older daemon or when agy is not installed (other model-list failures fall back to default)', () => {
   const ready = { status: 'ready' as const, models: [] };
   expect(ompBlocked({ tool: 'agy' }, true, ready, { agy: false })).toBe('outdated');
   expect(ompBlocked({ tool: 'agy' }, true, ready, { agy: true })).toBeNull();
   expect(ompBlocked({ tool: 'agy' }, true, { ...ready, error: 'not installed' }, { agy: true })).toBe('not installed');
+  expect(ompBlocked({ tool: 'agy' }, true, { ...ready, error: 'no model list' }, { agy: true })).toBeNull();
+  expect(ompBlocked({ tool: 'agy' }, true, { ...ready, error: 'exit 1' }, { agy: true })).toBeNull();
   // Offline, nothing is said: the machine's own state is shown instead.
   expect(ompBlocked({ tool: 'agy' }, false, ready, { agy: false })).toBeNull();
   expect(ompBlocked({ tool: 'claude' }, true, ready, { agy: false })).toBeNull();

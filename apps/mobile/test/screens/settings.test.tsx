@@ -137,6 +137,16 @@ describe('Réglages: Ledge', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Agent du chat' })).not.toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'Codex' })).not.toBeInTheDocument();
   });
+
+  it('hides Antigravity from the chat agent choices when the PC daemon does not announce agy capabilities', () => {
+    const t = app('ready', { hash: '#/connection' });
+    const base = snap({ chat: true }) as { capabilities: Record<string, unknown> };
+    const { agy: _drop, ...withoutAgy } = base.capabilities;
+    act(() => t.deliver({ ...base, capabilities: withoutAgy } as never));
+    expect(screen.queryByRole('radio', { name: 'Antigravity' })).not.toBeInTheDocument();
+    act(() => t.deliver(snap({ chat: true })));
+    expect(screen.getByRole('radio', { name: 'Antigravity' })).toBeInTheDocument();
+  });
 });
 
 describe('Réglages: reduced motion', () => {

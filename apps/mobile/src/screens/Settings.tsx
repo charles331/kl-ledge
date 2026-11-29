@@ -149,7 +149,8 @@ export function LedgePrefs({ store }: { store: MobileStore }) {
             <span>{S.chatTool}</span>
             <p className="text-small text-muted">{S.chatToolHint}</p>
             <div className="mt-1">
-              <Segmented name="chat-tool" legend={S.chatTool} value={tool} options={TOOL_CHOICES.map(v => ({ value: v, label: S.tools[v] }))}
+              <Segmented name="chat-tool" legend={S.chatTool} value={tool}
+                options={TOOL_CHOICES.filter(v => v !== 'agy' || !!state.capabilities?.agy || tool === 'agy').map(v => ({ value: v, label: S.tools[v] }))}
                 onChange={v => { if (state.fresh) p.send({ ...p.prefs, chatTool: v === 'pc' ? null : v }); }} />
             </div>
             <p className="text-meta text-muted">{S.toolPcHint}</p>

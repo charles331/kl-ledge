@@ -407,3 +407,24 @@ describe('a helper that stays silent (issue #1)', () => {
     } finally { p.stop(); }
   });
 });
+
+describe('agy truncated edit dialog', () => {
+  it('drops a truncated edit when PreToolUse has no full diff, and shows the full diff when it does', async () => {
+    const { readFileSync } = await import('node:fs');
+    const tall = readFileSync(new URL('./fixtures/panes/agy-permission-edit-tall.txt', import.meta.url), 'utf8');
+    const headless = tall.split('\n').filter((_, i) => i !== 2).join('\n');
+    panes['ledge-a'] = tall;
+    store.upsert(mk('a', { tool: 'agy' }));
+    let fullEdit: { path: string; body: string } | undefined;
+    const p = startPoller({ store, tmux: fakeTmux(panes), intervalMs: 1_000_000, now, hookEdit: () => fullEdit });
+    try {
+      clock += 1000; await p.tick();
+      expect(store.get('a')!.pending).toBeUndefined();
+      // Even when the path scrolled off the top, PreToolUse supplies the path and the full diff.
+      fullEdit = { path: '/home/dev/demo/src/cache.js', body: '- old\n+ new\n+ all 58 lines' };
+      panes['ledge-a'] = headless;
+      clock += 1000; await p.tick();
+      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: '- old\n+ new\n+ all 58 lines' });
+    } finally { p.stop(); }
+  });
+});

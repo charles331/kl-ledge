@@ -30,7 +30,7 @@ export interface RoutinePageProps {
   /** Where a new routine is created. */
   machine: string;
   /** The machines that keep routines, when there are several (card 28): the page names its machine, a new routine picks one. */
-  machines?: readonly { id: string; label: string; up: boolean }[];
+  machines?: readonly { id: string; label: string; up: boolean; agy?: boolean }[];
   onMachine?(id: string): void;
   /** The client « Nouvelle session » asks its models with: the new session's Modèle lists them (design-ux point 6). */
   client?: DaemonClient;
@@ -317,6 +317,7 @@ function RoutineBody(p: RoutinePageProps): JSX.Element {
       <section className={`rtn-sect${done ? ' ro' : ''}`} aria-label={r.config}><h4>{r.config}</h4>
         <RoutineForm draft={draft} onChange={setDraft} errors={shownErrors} focus={focus} fault={fault} refusal={refused}
           machines={!x && p.machines && p.machines.length > 1 && p.onMachine ? { choices: p.machines, value: p.machine, onChange: p.onMachine } : null}
+          agySupported={p.machines?.find(m => m.id === p.machine)?.agy ?? true}
           models={models.models.map(m => ({ id: m.id, label: m.label }))} asked={x?.proposal ? new Set(proposalFields(x)) : undefined}
           readOnly={done} sessions={p.sessions} dirLabel={p.dirLabel} preview={preview} lastSlot={last?.slot ?? null} {...(p.onBrowse ? { onBrowse: p.onBrowse } : {})} />
       </section>

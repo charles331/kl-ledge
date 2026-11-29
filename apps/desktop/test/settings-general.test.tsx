@@ -226,6 +226,31 @@ describe('Settings › General: the default agent', () => {
     await openSettings();
     expect(within(screen.getByRole('radiogroup', { name: 'Default agent' })).getByRole('radio', { name: 'Claude Code' })).toBeChecked();
   });
+
+  it('hides Antigravity and falls back to Claude Code for chat when the local daemon does not announce agy', async () => {
+    await loadSettings();
+    await loadIde();
+    seedAtelier();
+    localStorage.setItem('desktop.lang', 'en');
+    localStorage.setItem('desktop.tool', '"agy"');
+    const d = await createMockDaemon(); daemons.push(d);
+    d.extras.daemon = { version: '0.67.0', install: 'npm', systemd: true };
+    d.machines(LOCAL);
+    render(<App client={createDesktopFleet({ url: d.url, WebSocketImpl: WebSocket })} />);
+    await screen.findByRole('complementary', { name: 'Sidebar' });
+    const user = userEvent.setup();
+    await user.keyboard('{Control>},{/Control}');
+    await screen.findByRole('heading', { level: 1, name: 'General' });
+    const group = screen.getByRole('radiogroup', { name: 'Default agent' });
+    expect(within(group).queryByRole('radio', { name: 'Antigravity CLI' })).not.toBeInTheDocument();
+    expect(within(group).getByRole('radio', { name: 'Claude Code' })).toBeChecked();
+    if (!screen.queryByRole('complementary', { name: 'Chat Ledge' })) await user.click(screen.getByRole('button', { name: 'Right panel' }));
+    await screen.findByRole('complementary', { name: 'Chat Ledge' });
+    const field = within(screen.getByRole('complementary', { name: 'Chat Ledge' })).getByRole('textbox', { name: 'Ask Ledge' });
+    await user.type(field, 'Status?{Enter}');
+    await waitFor(() => expect(asks(d)).toHaveLength(1));
+    expect(asks(d)[0]).toMatchObject({ text: 'Status?', tool: 'claude' });
+  });
 });
 
 describe('Settings › General: updates', () => {

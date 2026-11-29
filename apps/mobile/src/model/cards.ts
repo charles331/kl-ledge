@@ -33,7 +33,7 @@ export function cardMode(item: InboxItem, caps: { decide?: boolean; freeTextAnsw
     return other || options.length > 0 ? { kind: 'question', options, other } : { kind: 'answerOnPc', options };
   }
   if (item.risk === 'high') return { kind: 'high' };
-  return { kind: 'permission', always: offers(item.tool, item.kind, 'always') };
+  return { kind: 'permission', always: offers(item.tool, item.kind, 'always', item.pendingTool) };
 }
 
 /**

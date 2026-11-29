@@ -147,6 +147,20 @@ describe('« Nouvelle session » (m2-sessions.html §9)', () => {
     expect(m.launch).toEqual({ project: 'ledge', tool: 'agy', folders: [ROOT], prompt: 'Corrige les tests' });
   });
 
+  it('falls back to Claude Code when Antigravity was remembered but the PC lacks capabilities.agy', async () => {
+    const t = setup();
+    t.storage.setItem('ledge.mobile.launch.prefs', JSON.stringify({ ledge: { tool: 'agy', model: 'gemini-4-neon-high', effort: null } }));
+    const oldSnap = { ...snap(), capabilities: { claude: { decide: true, questions: true, freeTextAnswer: true }, codex: { decide: true, questions: false, freeTextAnswer: false }, cursor: { decide: true, questions: false, freeTextAnswer: false }, omp: { decide: false, questions: true, freeTextAnswer: true } } } as PhoneServerMessage;
+    t.deliver(oldSnap);
+    render(<NewSession store={t.store} storage={t.storage} />);
+    act(() => t.deliver({ type: 'project.folders', id: 'ledge', folders: FOLDERS } as PhoneServerMessage));
+    expect(screen.queryByRole('button', { name: /Antigravity CLI/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Claude Code/ })).toHaveAttribute('aria-pressed', 'true');
+    type('Corrige les tests');
+    const m = await launched({ ...t, view: undefined as never });
+    expect(m.launch).toEqual({ project: 'ledge', tool: 'claude', folders: [ROOT], prompt: 'Corrige les tests' });
+  });
+
   it('OMP adds Permissions, « Demander » by default and not sent; another choice is (Q78 B)', async () => {
     const t = opened();
     fireEvent.click(screen.getByRole('button', { name: /OMP/ }));

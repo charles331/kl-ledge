@@ -38,6 +38,10 @@ export function General({ ctx }: { ctx: SettingsContext }): JSX.Element {
   const view = useDefaultView();
   const past = usePastExchanges();
   const [tool, setTool] = useDefaultTool();
+  const localDaemon = ctx.machines.find(m => m.id === 'local')?.daemon;
+  // Offer Antigravity CLI only when the local daemon announces it (or before it has answered).
+  const agySupported = !localDaemon || !!localDaemon.agy;
+  const shownTool = tool === 'agy' && !agySupported ? 'claude' : tool;
   // The context threshold the local daemon keeps (context handover spec §3.2): set there, applied by every front.
   const near = useContextNear(ctx.client);
   const known = ctx.fleet.contextNear() !== undefined;
@@ -96,8 +100,8 @@ export function General({ ctx }: { ctx: SettingsContext }): JSX.Element {
         <SwitchRow label={g.autostart} hint={autostart === null ? g.autostartMissing : g.autostartHint} error={autostartFailed ? g.autostartFailed : null}
           checked={autostart === true} disabled={autostart == null || writing} onChange={chooseAutostart} />
         <Row label={g.tool} hint={g.toolHint} stack>
-          <Segmented label={g.tool} value={tool} onChange={v => { setTool(v); ctx.saved(g.toolSaved(t.launch.tools[v][0])); }}
-            options={TOOLS.map(id => ({
+          <Segmented label={g.tool} value={shownTool} onChange={v => { setTool(v); ctx.saved(g.toolSaved(t.launch.tools[v][0])); }}
+            options={TOOLS.filter(id => id !== 'agy' || agySupported).map(id => ({
               value: id,
               label: <><span aria-hidden="true" className="set-tool-logo"><ProviderLogo provider={providerOf(id)} size={16} /></span>{t.launch.tools[id][0]}</>
             }))} />

@@ -60,7 +60,7 @@ const DIALOG_MAX = 60;
 /** A dialog's rule at the very top of the screen, its end possibly cut by the terminal (seen: a stray `�` after it). */
 const TOP_RULE = /^─{10,}/;
 
-type Dialog = { title: string; body: string[]; options: string[]; focus: number; hint: string; noteOpen: boolean };
+type Dialog = { title: string; body: string[]; options: string[]; focus: number; hint: string; noteOpen: boolean; tall: boolean };
 
 /** The dialog that ends the pane, or null. */
 function parseDialog(lines: string[]): Dialog | null {
@@ -77,6 +77,7 @@ function parseDialog(lines: string[]): Dialog | null {
   const titled = (i: number) => RULE.test(lines[i]!) && TITLES.has(lines[lastNonBlank(lines, i - 1)] ?? '');
   while (rule > 0 && h - rule <= DIALOG_MAX && !titled(rule)) rule--;
   let title: string;
+  let tall = false;
   if (rule > 0 && titled(rule)) title = lines[lastNonBlank(lines, rule - 1)]!.trim();
   else {
     // A dialog taller than the screen: agy draws full screen with no scrollback, so its title goes off the top and its rule,
@@ -84,6 +85,7 @@ function parseDialog(lines: string[]): Dialog | null {
     const top = lines.findIndex(l => !isBlank(l));
     if (top < 0 || top >= h || !TOP_RULE.test(lines[top]!)) return null;
     rule = top;
+    tall = true;
     const asks = lines.slice(rule + 1, h).map(l => l.trim());
     title = asks.includes('Accept this file edit?') ? EDIT_TITLE : asks.includes('Run this command?') ? COMMAND_TITLE
       : asks.includes('Allow access to this file?') ? FILE_TITLE : asks.some(l => /^Question \d+\/\d+: /.test(l)) ? QUESTION_TITLE : '';
@@ -113,7 +115,7 @@ function parseDialog(lines: string[]): Dialog | null {
   }
   const body = inside.slice(0, first);
   if (body.some(l => OPTION.test(l.trim()) && !/^\s{3,}/.test(l))) return null; // an option-looking line at the dialog's own indent
-  return { title, body, options, focus, hint, noteOpen };
+  return { title, body, options, focus, hint, noteOpen, tall };
 }
 
 /** The lines between two markers of the body, blank edges dropped. */
@@ -146,13 +148,21 @@ function commandText(d: Dialog): string | null {
   return between(d.body, ASKS, RUN).map(l => l.trim()).join('\n') || null;
 }
 
-/** The file an edit dialog shows (`/home/dev/demo/math.js  +1`), and its diff. */
-function editOf(d: Dialog): { path: string; diff: string } {
-  const lines = between(d.body, /^$/, /^Accept this file edit\?$/);
+/** The header line of an edit dialog: `<path>  +N`, `<path>  +N -M`, or `<path>  -M`. */
+const EDIT_HEAD = /^(.+?)\s+(?:\+\d+(?:\s+-\d+)?|-\d+)$/;
+/** agy's own footer line when it hides the rest of a long diff behind `f`. */
+const EDIT_CUT = /^\s*…\s+\d+\s+more lines\b/;
+
+/** The file an edit dialog shows (`/home/dev/demo/math.js  +1`), its diff, and whether any part was cut off screen or by agy. */
+function editOf(d: Dialog): { path: string; diff: string; truncated: boolean } {
+  const lines = between(['', ...d.body], /^$/, /^Accept this file edit\?$/);
   const head = lines.findIndex(l => !isBlank(l));
-  const path = head < 0 ? '' : lines[head]!.trim().replace(/\s+[+-]\d+(\s+-\d+)?$/, '');
-  const diff = lines.slice(head + 1).filter(l => !/^\s*shift\+tab to auto-approve file edits$/.test(l)).join('\n').replace(/\n+$/, '');
-  return { path, diff };
+  const headMatch = head >= 0 ? EDIT_HEAD.exec(lines[head]!.trim()) : null;
+  const path = headMatch ? headMatch[1]!.trim() : '';
+  const diffLines = headMatch ? lines.slice(head + 1).filter(l => !/^\s*shift\+tab to auto-approve file edits$/.test(l)) : [];
+  const truncated = d.tall || !path || diffLines.some(l => EDIT_CUT.test(l));
+  const diff = diffLines.join('\n').replace(/\n+$/, '');
+  return { path, diff, truncated };
 }
 
 const questionText = (d: Dialog) => d.body.map(l => l.trim()).find(l => /^Question \d+\/\d+: /.test(l))?.replace(/^Question \d+\/\d+: /, '') ?? '';
@@ -191,21 +201,22 @@ function parseTrust(lines: string[]): { path: string; onYes: boolean } | null {
 function detectPrompt(pane: string): PanePromptMatch | null {
   const lines = toLines(pane);
   const t = parseTrust(lines);
-  if (t) return { kind: 'permission', text: `Trust this folder? ${t.path}`.trim(), options: ['Yes, I trust this folder', 'No, exit'] };
+  if (t) return { kind: 'permission', tool: 'trust', text: `Trust this folder? ${t.path}`.trim(), options: ['Yes, I trust this folder', 'No, exit'] };
   const sub = parseSubagentAsk(lines);
-  if (sub) return { kind: 'permission', text: `${sub.who}: ${sub.call}` };
+  if (sub) return { kind: 'permission', tool: 'subagent', text: `${sub.who}: ${sub.call}` };
   const d = parseDialog(lines);
   if (!d) return null;
   if (d.title === QUESTION_TITLE) return { kind: 'question', text: questionText(d), options: d.options.filter(o => !WRITE_IN.test(o)) };
   if (d.title === EDIT_TITLE) {
     const e = editOf(d);
+    if (e.truncated) return { kind: 'diff', text: e.path ? `Edit ${e.path}` : 'Edit', ...(e.diff ? { body: e.diff } : {}), truncated: true };
     return { kind: 'diff', text: `Edit ${e.path}`, ...(e.diff ? { body: e.diff } : {}) };
   }
-  if (d.title === COMMAND_TITLE) { const text = commandText(d); return text ? { kind: 'permission', text } : null; }
+  if (d.title === COMMAND_TITLE) { const text = commandText(d); return text ? { kind: 'permission', tool: 'run_command', text } : null; }
   if (d.title === FILE_TITLE) {
     // What it asks to do with which file (`Read: /path`), the lines above its question.
     const text = between(['', ...d.body], /^$/, /^Allow access to this file\?$/).map(l => l.trim()).filter(Boolean).join(' ');
-    return text ? { kind: 'permission', text } : null;
+    return text ? { kind: 'permission', tool: 'read_file', text } : null;
   }
   return null;
 }
@@ -230,7 +241,10 @@ function promptGone(pane: string, pending: Pending): boolean {
   const d = parseDialog(lines);
   if (d?.noteOpen) return false;
   const m = detectPrompt(pane);
-  return !m || m.kind !== pending.kind || m.text !== pending.text;
+  if (!m || m.kind !== pending.kind) return true;
+  // A tall edit dialog whose full diff came from PreToolUse still matches while the same truncated dialog stays on screen.
+  if (m.truncated && m.kind === 'diff' && (m.text === 'Edit' || m.text === pending.text)) return false;
+  return m.text !== pending.text;
 }
 
 /** The index of the input box's top rule, when the pane ends with the input box and a footer; else -1. */

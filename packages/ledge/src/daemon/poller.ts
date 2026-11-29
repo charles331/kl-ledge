@@ -23,6 +23,8 @@ export function startPoller(opts: {
   gitInfo?: typeof defaultGitInfo;
   /** Retries the resume labels that waited for a Claude process to end. */
   labelExited?: () => void;
+  /** Full edit diff captured from an agy `PreToolUse` hook, used when the pane's edit dialog was truncated. */
+  hookEdit?: (id: string) => { path: string; body: string } | undefined;
 }) {
   const { store, tmux } = opts;
   const adapterFor = opts.adapterFor ?? defaultAdapterFor;
@@ -122,7 +124,7 @@ export function startPoller(opts: {
       // Unchanged pane: re-apply a remembered prompt only if nothing is pending (a hook may have
       // shadowed it inside the priority window). The reducer keeps no-ops identical.
       const m = matches.get(s.id);
-      if (m && !store.get(s.id)?.pending) store.apply(s.id, { name: 'PanePrompt', at: now(), source: 'pane', kind: m.kind, text: m.text, options: m.options, ...(m.optionDetails ? { optionDetails: m.optionDetails } : {}), ...withBody(s, m) });
+      if (m && !store.get(s.id)?.pending) store.apply(s.id, { name: 'PanePrompt', at: now(), source: 'pane', kind: m.kind, text: m.text, ...(m.tool ? { tool: m.tool } : {}), options: m.options, ...(m.optionDetails ? { optionDetails: m.optionDetails } : {}), ...withBody(s, m) });
       rested(s.id, t);
       return;
     }
@@ -138,10 +140,24 @@ export function startPoller(opts: {
     if (title && title !== titles.get(s.id)) { titles.set(s.id, title); store.apply(s.id, { name: 'PaneTitle', at: now(), source: 'pane', text: title }); }
     if (adapter.atRest?.(pane)) { if (!restSince.has(s.id)) restSince.set(s.id, t); }
     else restSince.delete(s.id);
-    const m = adapter.detectPrompt(pane);
+    const raw = adapter.detectPrompt(pane);
+    const m = raw ? resolveTruncated(s, raw) : null;
     if (!m) { matches.delete(s.id); rested(s.id, t); return; }
     matches.set(s.id, m);
-    store.apply(s.id, { name: 'PanePrompt', at: now(), source: 'pane', kind: m.kind, text: m.text, options: m.options, ...(m.optionDetails ? { optionDetails: m.optionDetails } : {}), ...withBody(s, m) });
+    store.apply(s.id, { name: 'PanePrompt', at: now(), source: 'pane', kind: m.kind, text: m.text, ...(m.tool ? { tool: m.tool } : {}), options: m.options, ...(m.optionDetails ? { optionDetails: m.optionDetails } : {}), ...withBody(s, m) });
+  }
+
+  /**
+   * A truncated edit dialog is never offered for blind approval from the pane alone: if `PreToolUse` captured the full
+   * edit under the safety cap, substitute its path and full diff; otherwise drop it so the user verifies in the terminal.
+   */
+  function resolveTruncated(s: Session, m: NonNullable<ReturnType<ReturnType<typeof defaultAdapterFor>['detectPrompt']>>): typeof m | null {
+    if (!m.truncated) return m;
+    if (s.tool !== 'agy' || m.kind !== 'diff') return null;
+    const full = opts.hookEdit?.(s.id);
+    if (!full) return null;
+    if (m.text !== 'Edit' && m.text !== `Edit ${full.path}`) return null;
+    return { kind: 'diff', text: `Edit ${full.path}`, body: full.body };
   }
 
   /** A plan read in the pane carries its text when the pane shows it (Cursor); Claude Code's is read from its transcript. */

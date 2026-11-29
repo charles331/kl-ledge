@@ -3930,4 +3930,27 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
     await until(() => store.get('a')?.rig?.seat === SEAT && store.get('h')?.rig?.seat === 'dev-back@ledge-dev');
     c.close();
   });
+
+  it('ignores hook events whose agent does not match the stored session tool (inherited LEDGE_SESSION)', async () => {
+    store.upsert(mk('a', { tool: 'claude', state: 'working', agentSessionId: 'claude-conv-1' }));
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'SessionStart', at: T0, source: 'hook', agentSessionId: 'agy-conv-99' } });
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'Stop', at: T0, source: 'hook', text: 'agy reply', agentSessionId: 'agy-conv-99' } });
+    await new Promise(r => setTimeout(r, 80));
+    expect(store.get('a')?.agentSessionId).toBe('claude-conv-1');
+    expect(store.get('a')?.state).toBe('working');
+    expect(store.get('a')?.lastReply).toBeUndefined();
+    c.close();
+  });
+
+  it('tracks full agy edit_file PreToolUse input on hookEdit and clears it after PostToolUse or Stop', async () => {
+    store.upsert(mk('a', { tool: 'agy', state: 'working' }));
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PreToolUse', at: T0, source: 'hook', tool: 'edit_file', toolUseId: 'c1', toolInput: { Path: '/a.js', Target: 'old', Replacement: 'new' } } });
+    await until(() => srv.hookEdit('a')?.path === '/a.js');
+    expect(srv.hookEdit('a')).toEqual({ path: '/a.js', body: '- old\n+ new' });
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PostToolUse', at: T0, source: 'hook', tool: 'edit_file', toolUseId: 'c1' } });
+    await until(() => srv.hookEdit('a') === undefined);
+    c.close();
+  });
 });

@@ -150,9 +150,9 @@ export function useDecisions(o: { client: Pick<DaemonClient, 'send'>; sessions: 
     decide(s, decision, note, onRefused) {
       const p = s.pending;
       if (s.offline || s.source === 'hook_only' || !p || p.kind === 'question' || live.current.has(s.id)) return false;
-      if (decision === 'always' && !offers(s.tool, p.kind, 'always')) return false;
+      if (decision === 'always' && !offers(s.tool, p.kind, 'always', p.tool)) return false;
       if (note) {
-        if (decision !== 'deny' || note.length > NOTE_MAX || !offers(s.tool, p.kind, 'note')) return false;
+        if (decision !== 'deny' || note.length > NOTE_MAX || !offers(s.tool, p.kind, 'note', p.tool)) return false;
       }
       // The request the user saw goes with it: the daemon refuses the decision if another one is pending by then.
       const payload = { type: 'session.decide' as const, id: s.id, decision, ...(note ? { note } : {}), expect: { kind: p.kind, text: p.text, key: pendingKey(p) } };

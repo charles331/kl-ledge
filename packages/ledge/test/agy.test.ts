@@ -3,8 +3,10 @@ import { agyIsHelper, agyPromptStarts, agyReply, mapAgyHook } from '../src/cli/h
 import { AGY_EVENTS, AGY_GROUP, guardedHook, mergeAgyHooks } from '../src/cli/setup.js';
 import { removeAgyHooks } from '../src/cli/uninstall.js';
 import { launchArgs, RESUME_ARGS } from '../src/daemon/server.js';
-import { agentModeArgs } from '../src/spawn.js';
+import { agentModeArgs, withAgentMode } from '../src/spawn.js';
 import { parseAgyModels } from '../src/daemon/models.js';
+import { agyHookEdit } from '../src/daemon/files.js';
+import { INPUT_MAX } from '../src/cli/hook.js';
 
 // Payloads as Antigravity CLI 1.5.17 sent them (probe of 2026-11-25), the folders shortened.
 const PARENT = '98f332b7-46d8-463e-bffd-522c5e991e97';
@@ -106,13 +108,15 @@ describe('agy setup and uninstall', () => {
 });
 
 describe('agy launch', () => {
-  it('the first prompt goes with -i, folders one --add-dir each, model and effort as agy takes them', () => {
+  it('the first prompt goes with --prompt-interactive=<prompt> so leading dashes are never parsed as flags', () => {
     expect(launchArgs({ tool: 'agy', prompt: 'fix the build', model: 'gemini-4-neon-medium', effort: 'high', dirs: ['/a', '/b'] }))
-      .toEqual(['--model', 'gemini-4-neon-medium', '--effort', 'high', '--add-dir', '/a', '--add-dir', '/b', '-i', 'fix the build']);
+      .toEqual(['--model', 'gemini-4-neon-medium', '--effort', 'high', '--add-dir', '/a', '--add-dir', '/b', '--prompt-interactive=fix the build']);
+    expect(launchArgs({ tool: 'agy', prompt: '- fix tests\n- update docs' }))
+      .toEqual(['--prompt-interactive=- fix tests\n- update docs']);
     expect(launchArgs({ tool: 'agy', continue: true })).toEqual(['--continue']);
     expect(RESUME_ARGS.agy('abc')).toEqual(['--conversation', 'abc']);
   });
-  it('starts in the mode that asks, unless the arguments choose a mode', () => {
+  it('starts in the mode that asks, unless the arguments explicitly choose a mode', () => {
     expect(agentModeArgs('agy', [])).toEqual(['--settings', '{"agentMode":""}']);
     expect(agentModeArgs('agy', ['--mode', 'auto'])).toEqual([]);
     expect(agentModeArgs('agy', ['--dangerously-skip-permissions'])).toEqual([]);
@@ -122,26 +126,42 @@ describe('agy launch', () => {
     expect(agentModeArgs('agy', ['--add-dir', '--dangerously-skip-permissions'])).toEqual(['--settings', '{"agentMode":""}']);
     expect(agentModeArgs('agy', launchArgs({ tool: 'agy', prompt: '--settings' }))).toEqual(['--settings', '{"agentMode":""}']);
     expect(agentModeArgs('agy', ['--mode=plan'])).toEqual([]);
+    // Inline `--settings` without `agentMode` keeps the asking mode by merging `agentMode: ""` into it.
+    expect(withAgentMode('agy', ['--settings', '{"model":"Gemini 4 Neon (High)"}']))
+      .toEqual(['--settings', '{"agentMode":"","model":"Gemini 4 Neon (High)"}']);
+    expect(withAgentMode('agy', ['--settings={"model":"Gemini 4 Neon (High)"}']))
+      .toEqual(['--settings={"agentMode":"","model":"Gemini 4 Neon (High)"}']);
+    // Inline `--settings` with `agentMode` is left untouched.
+    expect(withAgentMode('agy', ['--settings', '{"agentMode":"auto"}']))
+      .toEqual(['--settings', '{"agentMode":"auto"}']);
+  });
+});
+
+describe('agy hook edit', () => {
+  it('builds the full diff under INPUT_MAX and refuses inputs that may have been truncated at INPUT_MAX', () => {
+    expect(agyHookEdit('edit_file', { Path: '/a.js', Target: 'old', Replacement: 'new' }, INPUT_MAX))
+      .toEqual({ path: '/a.js', body: '- old\n+ new' });
+    expect(agyHookEdit('write_file', { Path: '/b.js', Content: 'line1\nline2' }, INPUT_MAX))
+      .toEqual({ path: '/b.js', body: '+ line1\n+ line2' });
+    expect(agyHookEdit('edit_file', { Path: '/a.js', Target: 'x'.repeat(INPUT_MAX), Replacement: 'new' }, INPUT_MAX)).toBeUndefined();
+    expect(agyHookEdit('write_file', { Path: '/b.js', Content: 'x'.repeat(INPUT_MAX) }, INPUT_MAX)).toBeUndefined();
   });
 });
 
 describe('agy models', () => {
-  // The end of `agy -p … --model <unknown>` (1.5.17).
-  const text = `Error: invalid model selection (--model "ledge-list-models" --effort ""): model ledge-list-models is not recognized
-Available models:
-  Gemini 4 Neon (High)
-  Gemini 4 Neon (Medium)
-  Gemini 4 Hydrogen (Medium)
-  Orchestrator (Neon)
-  Claude Opus 5.5 (High)
-  GPT-OSS 120B (Medium)
-{"conversation_id":"","status":"ERROR"}`;
-  it('lists the Gemini models under the ids agy takes, the settings\' one as default', () => {
+  // Output of `agy models` (with a leading spinner frame).
+  const text = `\r⠋ Fetching available models...\rgemini-4-neon-high             Gemini 4 Neon (High)
+gemini-4-neon-medium           Gemini 4 Neon (Medium)
+gemini-4-hydrogen-medium       Gemini 4 Hydrogen (Medium)
+claude-opus-5-5-high           Claude Opus 5.5 (High)`;
+  it('lists the models from `agy models`, marking the settings default by label or id', () => {
     expect(parseAgyModels(text, 'Gemini 4 Neon (High)')).toEqual([
       { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', isDefault: true },
       { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)' },
-      { id: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen (Medium)' }
+      { id: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen (Medium)' },
+      { id: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' }
     ]);
+    expect(parseAgyModels(text, 'gemini-4-neon-medium').find(m => m.isDefault)?.id).toBe('gemini-4-neon-medium');
   });
   it('fails without a list', () => {
     expect(() => parseAgyModels('Error: not logged in')).toThrow(/no model list/);
