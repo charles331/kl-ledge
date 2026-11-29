@@ -1,4 +1,5 @@
-import { basename, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Session, Tool } from '@ledge/protocol';
 import { pickName } from '@ledge/protocol';
@@ -13,13 +14,25 @@ export const AGENT_BIN: Record<Tool, string> = { claude: 'claude', codex: 'codex
 
 /** Antigravity CLI arguments that explicitly choose its permission mode themselves: Ledge then sets none. */
 const AGY_OWN_MODE = /^(--mode|--dangerously-skip-permissions)(=|$)/;
+/** Reads a `--settings` JSON object, inline or from a file path; null when invalid, unreadable, or not an object. */
+function parseAgySettings(value: string, cwd?: string): Record<string, unknown> | null {
+  let raw = value;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch {
+    try { raw = readFileSync(cwd ? resolve(cwd, value) : value, 'utf8'); parsed = JSON.parse(raw); }
+    catch { return null; }
+  }
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+}
+
 /**
  * Antigravity CLI starts in Auto mode, which runs edits and the commands it deems safe without asking; Ledge starts it
  * in the mode that asks, as it does OMP, unless the arguments pick a mode (`--mode`, `--dangerously-skip-permissions`,
- * or `--settings` setting `agentMode`). When `--settings` carries inline JSON without `agentMode`, `agentMode: ""` is
- * merged into it so the user's other settings stay and the asking mode is never silently lost.
+ * or `--settings` setting `agentMode`). When `--settings` carries a JSON object (inline or as a file path) without
+ * `agentMode`, `agentMode: ""` is merged into it so the user's other settings stay and the asking mode is never
+ * silently lost.
  */
-export function withAgentMode(tool: Tool, args: string[]): string[] {
+export function withAgentMode(tool: Tool, args: string[], cwd?: string): string[] {
   if (tool !== 'agy') return args;
   let settingsAt = -1;
   let settingsInline = false;
@@ -36,17 +49,14 @@ export function withAgentMode(tool: Tool, args: string[]): string[] {
     }
   }
   if (settingsAt >= 0) {
-    try {
-      const parsed: unknown = JSON.parse(settingsValue);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        if ('agentMode' in parsed) return args;
-        const merged = JSON.stringify({ agentMode: '', ...(parsed as Record<string, unknown>) });
-        const out = [...args];
-        if (settingsInline) out[settingsAt] = `--settings=${merged}`;
-        else out[settingsAt + 1] = merged;
-        return out;
-      }
-    } catch { /* a settings file path: leave untouched, agy reads it */ return args; }
+    const parsed = parseAgySettings(settingsValue, cwd);
+    // Unreadable file, invalid JSON, or non-object value: leave untouched so agy reports it without a duplicate flag.
+    if (!parsed || 'agentMode' in parsed) return args;
+    const merged = JSON.stringify({ agentMode: '', ...parsed });
+    const out = [...args];
+    if (settingsInline) out[settingsAt] = `--settings=${merged}`;
+    else out[settingsAt + 1] = merged;
+    return out;
   }
   return ['--settings', '{"agentMode":""}', ...args];
 }
@@ -147,14 +157,14 @@ export async function spawnSession(opts: SpawnOptions): Promise<Session> {
   const project = basename(opts.cwd) || opts.cwd;
   const tmuxSession = `ledge-${id}`;
   const agentSessionId = opts.command ? undefined : claudeSessionId(opts.tool, opts.args);
-  const agent = opts.command ?? [AGENT_BIN[opts.tool], ...agentIdArgs(opts.tool, id), ...(agentSessionId ? ['--session-id', agentSessionId] : []), ...withAgentMode(opts.tool, opts.args)];
+  const agent = opts.command ?? [AGENT_BIN[opts.tool], ...agentIdArgs(opts.tool, id), ...(agentSessionId ? ['--session-id', agentSessionId] : []), ...withAgentMode(opts.tool, opts.args, opts.cwd)];
   const env = opts.env ?? process.env;
   const transcriptPath = agentSessionId ? claudeTranscriptPath(opts.cwd, agentSessionId, env) : undefined;
   // With recordExit, sh runs the agent with its argv untouched ("$@") and writes its exit code to
   // the file passed as $0, so the session can die naturally and the code is still readable.
   const command = opts.recordExit ? ['sh', '-c', '"$@"; echo $? > "$0"', exitFile(id), ...agent] : agent;
   const key = sessionKey(id);
-  const paneEnv = agentEnv(env, { LEDGE_SESSION: id, ...(key ? { [SESSION_KEY_VAR]: key } : {}), LEDGE_NAME: name, ...(opts.tool === 'codex' ? { [CODEX_ENV_VAR]: id } : {}) });
+  const paneEnv = agentEnv(env, { LEDGE_SESSION: id, LEDGE_TOOL: opts.tool, ...(key ? { [SESSION_KEY_VAR]: key } : {}), LEDGE_NAME: name, ...(opts.tool === 'codex' ? { [CODEX_ENV_VAR]: id } : {}) });
   await opts.tmux.newSession({ name: tmuxSession, cwd: opts.cwd, env: paneEnv, unset: unsetFor(paneEnv), command });
   const at = now();
   return { id, name, tool: opts.tool, cwd: opts.cwd, project, title: `${name} · ${project}`, tmuxSession, state: 'starting', helpers: [], startedAt: at, lastActivityAt: at, source: 'launcher', ...(agentSessionId ? { agentSessionId } : {}), ...(transcriptPath ? { transcriptPath } : {}) };

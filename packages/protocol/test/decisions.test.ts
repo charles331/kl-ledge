@@ -22,12 +22,12 @@ describe('alwaysScope: what an offered « always » grants', () => {
     expect(offers('claude', 'question', 'always')).toBe(false);
   });
 
-  it('Antigravity CLI only offers « always » and a refusal note on command permissions, never on trust, file-access or subagent requests', () => {
-    expect(offers('agy', 'permission', 'always', 'run_command')).toBe(true);
-    expect(offers('agy', 'permission', 'note', 'run_command')).toBe(true);
-    for (const kind of ['trust', 'read_file', 'subagent']) {
-      expect(offers('agy', 'permission', 'always', kind), kind).toBe(false);
-      expect(offers('agy', 'permission', 'note', kind), kind).toBe(false);
-    }
+  it('honours per-request noAlways and noNote overrides (e.g. agy trust, file-access and subagent dialogs)', () => {
+    expect(offers('agy', 'permission', 'always')).toBe(true);
+    expect(offers('agy', 'permission', 'note')).toBe(true);
+    expect(offers('agy', 'permission', 'always', { noAlways: true, noNote: true })).toBe(false);
+    expect(offers('agy', 'permission', 'note', { noAlways: true, noNote: true })).toBe(false);
+    expect(offers('agy', 'permission', 'always', { noNote: true })).toBe(true);
+    expect(offers('agy', 'permission', 'note', { noAlways: true })).toBe(true);
   });
 });

@@ -20,16 +20,26 @@ export async function readGuide(files: readonly string[] = GUIDE_FILES): Promise
 /** The executable each harness runs by default (claude.ts, codex.ts, cursor.ts, omp.ts). */
 export const AGENT_BIN: Record<Tool, string> = { claude: 'claude', codex: 'codex', cursor: 'cursor-agent', omp: 'omp', agy: 'agy' };
 
+/** Cache PATH probes briefly: scanning every absent agent across WSL's `/mnt/c` dirs is expensive per chat turn. */
+const INSTALLED_TTL_MS = 30_000;
+const installedCache = new Map<string, { at: number; tools: Tool[] }>();
+
 /** The agents whose executable is on `path` (the login shell's PATH, as a launched agent sees it). */
 export async function installedAgents(path: string | undefined): Promise<Tool[]> {
-  const dirs = (path ?? '').split(delimiter).filter(Boolean);
-  const found: Tool[] = [];
-  for (const tool of ToolSchema.options) {
-    for (const d of dirs) {
-      try { await access(join(d, AGENT_BIN[tool]), constants.X_OK); found.push(tool); break; } catch { /* not here */ }
-    }
-  }
-  return found;
+  if (!path) return [];
+  const now = Date.now();
+  const cached = installedCache.get(path);
+  if (cached && now - cached.at < INSTALLED_TTL_MS) return [...cached.tools];
+  const dirs = path.split(delimiter).filter(Boolean);
+  const checks = await Promise.all(ToolSchema.options.map(async tool => {
+    const bin = AGENT_BIN[tool];
+    const results = await Promise.all(dirs.map(d => access(join(d, bin), constants.X_OK).then(() => true, () => false)));
+    return results.some(Boolean) ? tool : null;
+  }));
+  const found = checks.filter((t): t is Tool => t !== null);
+  if (installedCache.size >= 8) installedCache.clear();
+  installedCache.set(path, { at: now, tools: found });
+  return [...found];
 }
 
 const RISK = { read: 'read only', reversible: 'reversible', destructive: 'irreversible, confirmed twice' } as const;

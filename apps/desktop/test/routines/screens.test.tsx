@@ -82,6 +82,20 @@ describe('Routines on Desktop, card 28', () => {
     expect(MESSAGES.en.routines.toastLaunched('briefing', 'Iris')).toBe('Iris launched, “briefing” delivered.');
   });
 
+  it('hides Antigravity CLI on a machine without daemon.agy unless the routine already uses it', () => {
+    const draft = { ...specDraft(), mode: 'new' as const };
+    const { unmount } = fr(<RoutineForm draft={draft} onChange={vi.fn()} errors={{}} sessions={[]} dirLabel={x => x} preview={null} lastSlot={null} agySupported={false} />);
+    const options = () => [...document.querySelectorAll('#rtn-tool option')].map(o => (o as HTMLOptionElement).value);
+    expect(options()).not.toContain('agy');
+    unmount();
+    const { unmount: u2 } = fr(<RoutineForm draft={draft} onChange={vi.fn()} errors={{}} sessions={[]} dirLabel={x => x} preview={null} lastSlot={null} agySupported />);
+    expect(options()).toContain('agy');
+    u2();
+    const agyDraft = { ...draft, target: { ...draft.target, tool: 'agy' as const } };
+    fr(<RoutineForm draft={agyDraft} onChange={vi.fn()} errors={{}} sessions={[]} dirLabel={x => x} preview={null} lastSlot={null} agySupported={false} />);
+    expect(options()).toContain('agy');
+  });
+
 });
 
 describe('the Tasks view (#40 D3)', () => {

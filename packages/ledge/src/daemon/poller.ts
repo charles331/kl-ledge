@@ -3,6 +3,7 @@ import { HELPER_STALE_MS, type Session } from '@ledge/protocol';
 import type { Store } from './store.js';
 import type { Tmux } from '../tmux.js';
 import { adapterFor as defaultAdapterFor, buildPreview, PREVIEW_CAPTURE_LINES } from '../adapters/index.js';
+import { truncatedEditMatches } from '../adapters/types.js';
 import { log } from '../log.js';
 import { gitInfo as defaultGitInfo } from './git.js';
 import { claudePlan } from './transcript.js';
@@ -23,8 +24,8 @@ export function startPoller(opts: {
   gitInfo?: typeof defaultGitInfo;
   /** Retries the resume labels that waited for a Claude process to end. */
   labelExited?: () => void;
-  /** Full edit diff captured from an agy `PreToolUse` hook, used when the pane's edit dialog was truncated. */
-  hookEdit?: (id: string) => { path: string; body: string } | undefined;
+  /** Full edit diffs captured from agy `PreToolUse` hooks, used when the pane's edit dialog was truncated. */
+  hookEdits?: (id: string) => ReadonlyArray<{ path: string; body: string }>;
 }) {
   const { store, tmux } = opts;
   const adapterFor = opts.adapterFor ?? defaultAdapterFor;
@@ -36,6 +37,8 @@ export function startPoller(opts: {
   /** The last preview sent per session, so an unchanged one is not sent again. */
   const previews = new Map<string, string>();
   const matches = new Map<string, NonNullable<ReturnType<ReturnType<typeof defaultAdapterFor>['detectPrompt']>>>();
+  /** Truncated pane prompts waiting for a matching PreToolUse hook diff that may arrive after the first sighting. */
+  const unresolved = new Map<string, NonNullable<ReturnType<ReturnType<typeof defaultAdapterFor>['detectPrompt']>>>();
   /** The last pane title emitted per session, so each distinct title is sent once. */
   const titles = new Map<string, string>();
   /** Since when each pane has been at rest (the agent waiting for a prompt), as read on its last change. */
@@ -45,7 +48,7 @@ export function startPoller(opts: {
   const gitSeen = new Map<string, string>();
   /** Codex sessions whose last capture failed (#302): their hook's requests wait at once until a capture works again. */
   const unreadable = new Set<string>();
-  const forget = (id: string) => { unreadable.delete(id); hashes.delete(id); matches.delete(id); previews.delete(id); restSince.delete(id); titles.delete(id); gitSeen.delete(id); };
+  const forget = (id: string) => { unreadable.delete(id); hashes.delete(id); matches.delete(id); unresolved.delete(id); previews.delete(id); restSince.delete(id); titles.delete(id); gitSeen.delete(id); };
   let lastDeadCheck = 0;
   let running = false;
 
@@ -120,11 +123,27 @@ export function startPoller(opts: {
     const pane = full.split('\n').slice(-DETECT_LINES).join('\n');
     const h = createHash('sha1').update(full).digest('hex');
     const prev = hashes.get(s.id);
+    const promptEvent = (m: NonNullable<ReturnType<ReturnType<typeof defaultAdapterFor>['detectPrompt']>>) => ({
+      name: 'PanePrompt' as const, at: now(), source: 'pane' as const, kind: m.kind, text: m.text,
+      ...(m.tool ? { tool: m.tool } : {}), options: m.options,
+      ...(m.optionDetails ? { optionDetails: m.optionDetails } : {}),
+      ...(m.noAlways ? { noAlways: true as const } : {}), ...(m.noNote ? { noNote: true as const } : {}),
+      ...withBody(s, m)
+    });
     if (prev === h) {
-      // Unchanged pane: re-apply a remembered prompt only if nothing is pending (a hook may have
-      // shadowed it inside the priority window). The reducer keeps no-ops identical.
+      // Unchanged pane: retry a truncated dialog whose PreToolUse hook arrived late, then re-apply a remembered prompt
+      // only if nothing is pending (a hook may have shadowed it inside the priority window).
+      const waiting = unresolved.get(s.id);
+      if (waiting && !matches.has(s.id)) {
+        const resolved = resolveTruncated(s, waiting);
+        if (resolved) {
+          unresolved.delete(s.id);
+          matches.set(s.id, resolved);
+          store.apply(s.id, promptEvent(resolved));
+        }
+      }
       const m = matches.get(s.id);
-      if (m && !store.get(s.id)?.pending) store.apply(s.id, { name: 'PanePrompt', at: now(), source: 'pane', kind: m.kind, text: m.text, ...(m.tool ? { tool: m.tool } : {}), options: m.options, ...(m.optionDetails ? { optionDetails: m.optionDetails } : {}), ...withBody(s, m) });
+      if (m && !store.get(s.id)?.pending) store.apply(s.id, promptEvent(m));
       rested(s.id, t);
       return;
     }
@@ -142,22 +161,32 @@ export function startPoller(opts: {
     else restSince.delete(s.id);
     const raw = adapter.detectPrompt(pane);
     const m = raw ? resolveTruncated(s, raw) : null;
-    if (!m) { matches.delete(s.id); rested(s.id, t); return; }
+    if (!m) {
+      if (raw?.truncated) unresolved.set(s.id, raw);
+      else unresolved.delete(s.id);
+      matches.delete(s.id);
+      rested(s.id, t);
+      return;
+    }
+    unresolved.delete(s.id);
     matches.set(s.id, m);
-    store.apply(s.id, { name: 'PanePrompt', at: now(), source: 'pane', kind: m.kind, text: m.text, ...(m.tool ? { tool: m.tool } : {}), options: m.options, ...(m.optionDetails ? { optionDetails: m.optionDetails } : {}), ...withBody(s, m) });
+    store.apply(s.id, promptEvent(m));
   }
 
   /**
-   * A truncated edit dialog is never offered for blind approval from the pane alone: if `PreToolUse` captured the full
-   * edit under the safety cap, substitute its path and full diff; otherwise drop it so the user verifies in the terminal.
+   * A truncated edit dialog is never offered for blind approval from the pane alone: if `PreToolUse` captured a unique
+   * full edit under the safety cap whose path, counts, and lines match the visible pane diff, substitute it; otherwise
+   * drop it so the user verifies in the terminal.
    */
   function resolveTruncated(s: Session, m: NonNullable<ReturnType<ReturnType<typeof defaultAdapterFor>['detectPrompt']>>): typeof m | null {
     if (!m.truncated) return m;
     if (s.tool !== 'agy' || m.kind !== 'diff') return null;
-    const full = opts.hookEdit?.(s.id);
-    if (!full) return null;
-    if (m.text !== 'Edit' && m.text !== `Edit ${full.path}`) return null;
-    return { kind: 'diff', text: `Edit ${full.path}`, body: full.body };
+    const candidates = opts.hookEdits?.(s.id) ?? [];
+    const matched = candidates.filter(e => truncatedEditMatches(m, { text: `Edit ${e.path}`, body: e.body }));
+    if (matched.length === 0) return null;
+    const first = matched[0]!;
+    if (matched.some(e => e.path !== first.path || e.body !== first.body)) return null;
+    return { kind: 'diff', text: `Edit ${first.path}`, body: first.body };
   }
 
   /** A plan read in the pane carries its text when the pane shows it (Cursor); Claude Code's is read from its transcript. */

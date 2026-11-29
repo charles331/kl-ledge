@@ -71,6 +71,9 @@ export function parseCursorModels(text: string): ModelChoice[] {
   return models;
 }
 
+/** `agy models` prints lowercase hyphenated model slugs (`gemini-4-neon-high`, `gpt-oss-120b-medium`), never headings or `Usage:`. */
+const AGY_MODEL_ID = /^[a-z0-9][a-z0-9._-]*-[a-z0-9._-]+$/;
+
 /**
  * Antigravity CLI's catalog, from `agy models` (`id   Label` rows, with a leading spinner line on the terminal).
  * `settingsModel` (settings.json's `model`, a display name or id) marks the default.
@@ -81,7 +84,7 @@ export function parseAgyModels(text: string, settingsModel?: string): ModelChoic
   for (const raw of text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/[\u200B-\u200D\uFEFF]/g, '').split('\n')) {
     const line = raw.split('\r').pop() ?? '';
     const m = /^\s*(\S+)\s{2,}(.+?)\s*$/.exec(line);
-    if (!m || !isModelId(m[1])) continue;
+    if (!m || !AGY_MODEL_ID.test(m[1]!) || !isModelId(m[1])) continue;
     const id = m[1]!;
     const label = m[2]!.trim();
     if (models.some(x => x.id === id)) continue;

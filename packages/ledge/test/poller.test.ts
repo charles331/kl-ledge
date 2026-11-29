@@ -409,22 +409,69 @@ describe('a helper that stays silent (issue #1)', () => {
 });
 
 describe('agy truncated edit dialog', () => {
-  it('drops a truncated edit when PreToolUse has no full diff, and shows the full diff when it does', async () => {
-    const { readFileSync } = await import('node:fs');
-    const tall = readFileSync(new URL('./fixtures/panes/agy-permission-edit-tall.txt', import.meta.url), 'utf8');
+  const fullTallBody = [
+    '-   set(key, value) {',
+    '-     this.map.set(key, { value, expires: this.now() + this.ttlMs });',
+    '-     if (this.map.size > this.max) {',
+    '-       const oldest = this.map.keys().next().value;',
+    '-       this.map.delete(oldest);',
+    '-     const e = this.map.get(key);',
+    '-     if (e.expires <= this.now()) {',
+    '-       this.map.delete(key);',
+    '-       return undefined;',
+    '-     }',
+    '-     extraRemoved1();',
+    '-     extraRemoved2();',
+    '+   set(key, value, options) {',
+    '+     const now = this.now();',
+    '+     const ttl = options?.ttlMs ?? this.ttlMs;',
+    '+     const expires = ttl === 0 ? Infinity : now + ttl;',
+    '+ ',
+    '+     if (this.map.has(key)) {',
+    '+       this.map.delete(key);',
+    '+     } else if (this.map.size >= this.max) {',
+    '+       this.#purgeExpired(now);',
+    '+       while (this.map.size >= this.max && this.map.size > 0) {',
+    '+         const oldest = this.map.keys().next().value;',
+    '+         this.map.delete(oldest);',
+    '+       }',
+    '+     }',
+    '+ ',
+    '+     if (this.max > 0) {',
+    '+       this.map.set(key, { value, expires });',
+    '+     const e = this.#getAlive(key);',
+    '+     this.map.delete(key);',
+    '+     this.map.set(key, e);',
+    ...Array.from({ length: 26 }, (_, i) => `+     restLine(${i});`)
+  ].join('\n');
+
+  it('drops truncated edits without a matching PreToolUse diff (even on the same path) and picks up late or parallel hooks', async () => {
+    const tall = fx('agy-permission-edit-tall');
     const headless = tall.split('\n').filter((_, i) => i !== 2).join('\n');
     panes['ledge-a'] = tall;
     store.upsert(mk('a', { tool: 'agy' }));
-    let fullEdit: { path: string; body: string } | undefined;
-    const p = startPoller({ store, tmux: fakeTmux(panes), intervalMs: 1_000_000, now, hookEdit: () => fullEdit });
+    let edits: Array<{ path: string; body: string }> = [];
+    const p = startPoller({ store, tmux: fakeTmux(panes), intervalMs: 1_000_000, now, hookEdits: () => edits });
     try {
+      // No PreToolUse yet: dropped.
       clock += 1000; await p.tick();
       expect(store.get('a')!.pending).toBeUndefined();
-      // Even when the path scrolled off the top, PreToolUse supplies the path and the full diff.
-      fullEdit = { path: '/home/dev/demo/src/cache.js', body: '- old\n+ new\n+ all 58 lines' };
+      // Stale PreToolUse for the SAME file with a different diff: still rejected (never show edit A for edit B).
+      edits = [{ path: '/home/dev/demo/src/cache.js', body: '- old\n+ new' }];
+      clock += 1000; await p.tick();
+      expect(store.get('a')!.pending).toBeUndefined();
+      // Late PreToolUse arrives while the pane is unchanged (alongside a parallel edit on another file): resolved on next tick.
+      edits = [
+        { path: '/home/dev/demo/src/other.js', body: '- foo\n+ bar' },
+        { path: '/home/dev/demo/src/cache.js', body: fullTallBody }
+      ];
+      clock += 1000; await p.tick();
+      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: fullTallBody });
+      // Even when the path scrolled off the top, visible diff lines tie the headless dialog to its full diff.
+      store.apply('a', { name: 'Decided', at: now(), source: 'daemon', decision: 'accept' });
       panes['ledge-a'] = headless;
       clock += 1000; await p.tick();
-      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: '- old\n+ new\n+ all 58 lines' });
+      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: fullTallBody });
     } finally { p.stop(); }
   });
 });

@@ -442,6 +442,8 @@ export function mapAgyHook(eventName: string, payload: unknown, at: string, env:
   const id = env.LEDGE_SESSION;
   const conversation = str(p.conversationId);
   if (!id || !conversation) return null;
+  // A process launched inside another harness's Ledge session (e.g. Claude running `agy -p`) carries that harness's LEDGE_TOOL.
+  if (env.LEDGE_TOOL && env.LEDGE_TOOL !== 'agy') return null;
   const head = read.head ?? readAgyHead; const tail = read.tail ?? readAgyTail;
   const cwd = str(p.cwd) || undefined;
   const helper = agyIsHelper(p, head);
@@ -713,8 +715,11 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
       const snapshot = await client.next('snapshot', Math.max(0, deadline - Date.now())).catch(() => undefined);
       sessions = snapshot?.sessions ?? [];
       known = sessions.find(s => s.id === mapped!.id);
-      // An inherited LEDGE_SESSION from another harness (e.g. a Claude session running `agy -p`): never inject another tool's identity.
+      // An inherited LEDGE_SESSION from another harness (e.g. a Claude session running `agy -p`), a nested `agy -p`
+      // subprocess whose conversation differs from the parent agy session's own, or an unverified agy snapshot: never
+      // inject another session's identity.
       if (known && known.tool !== agent) identify = false;
+      else if (agent === 'agy' && (!known || (known.agentSessionId && mapped!.event.agentSessionId && known.agentSessionId !== mapped!.event.agentSessionId))) identify = false;
     }
     if (identify) {
       // Its own open tasks (§2), within the same deadline: none known is no block.
@@ -737,6 +742,9 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
   }
   if (relayed) return relayed;
   if (!identify || !mapped) return undefined;
+  // For agy, never fall back blindly to LEDGE_NAME without a verified daemon session: a nested `agy -p` inside another
+  // session inherits LEDGE_SESSION and LEDGE_NAME and would otherwise receive its parent's identity.
+  if (agent === 'agy' && !known) return undefined;
   const found = await identity(agent, mapped.cwd, known, deadline);
   // The brain is read here, on this machine (no daemon needed); a failure leaves it out, never the identity.
   const brain = found ? await sessionBrain(found.cwd).catch(() => undefined) : undefined;

@@ -116,7 +116,7 @@ export const runTool = (tool: Tool, o: RunOptions, onEvent: (e: ClaudeEvent) => 
 
 /** The environment a chat run gets: the CLI's own login (an API key the daemon inherited is never billed, spec §5.2), no session identity. */
 export async function chatEnv(deps: Pick<ChatDeps, 'env'>): Promise<NodeJS.ProcessEnv> {
-  const env: NodeJS.ProcessEnv = { ...(await deps.env()), LEDGE_CHAT: '1' }; delete env.LEDGE_SESSION; delete env.LEDGE_NAME; delete env.ANTHROPIC_API_KEY;
+  const env: NodeJS.ProcessEnv = { ...(await deps.env()), LEDGE_CHAT: '1' }; delete env.LEDGE_SESSION; delete env.LEDGE_NAME; delete env.LEDGE_TOOL; delete env.ANTHROPIC_API_KEY;
   return env;
 }
 

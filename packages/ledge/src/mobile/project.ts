@@ -31,7 +31,7 @@ function toPhonePending(p: Pending, key: string, risk: PhonePending['risk'], ris
   return {
     kind: p.kind, text: p.text, source: p.source,
     ...(body ? { body: body.text } : {}),
-    ...pickSet(p, ['tool', 'helperId', 'parentState']),
+    ...pickSet(p, ['tool', 'helperId', 'parentState', 'noAlways', 'noNote']),
     ...(p.options ? { options: [...p.options] } : {}),
     ...(p.optionDetails ? { optionDetails: [...p.optionDetails] } : {}),
     key, risk, riskReason,

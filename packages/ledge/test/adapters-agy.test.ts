@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { agyAdapter } from '../src/adapters/agy.js';
 import { adapterFor, buildPreview } from '../src/adapters/index.js';
+import { dialogMismatch, STALE } from '../src/adapters/types.js';
 
 // Panes captured from Antigravity CLI 1.5.17 in tmux (140×45), the account and home folder replaced.
 const fx = (n: string) => readFileSync(new URL(`./fixtures/panes/agy-${n}.txt`, import.meta.url), 'utf8');
@@ -15,7 +16,7 @@ const trust = { kind: 'permission' as const, text: 'Trust this folder? /home/dev
 
 describe('agy adapter: reading the pane', () => {
   it('reads a command permission: the command it asks to run', () => {
-    expect(agyAdapter.detectPrompt(fx('permission-command'))).toEqual({ kind: 'permission', tool: 'run_command', text: 'date +%Y' });
+    expect(agyAdapter.detectPrompt(fx('permission-command'))).toEqual({ kind: 'permission', text: 'date +%Y' });
   });
   it('reads a file edit as a diff: the file and its changed lines', () => {
     expect(agyAdapter.detectPrompt(fx('permission-edit'))).toEqual({
@@ -26,8 +27,8 @@ describe('agy adapter: reading the pane', () => {
   it('reads a question and its options, without the write-in field', () => {
     expect(agyAdapter.detectPrompt(fx('question'))).toEqual({ kind: 'question', text: 'Which name should the new function have?', options: ['minus', 'subtract'] });
   });
-  it('reads the trust dialog of a new folder', () => {
-    expect(agyAdapter.detectPrompt(fx('trust'))).toEqual({ kind: 'permission', tool: 'trust', text: 'Trust this folder? /home/dev/demo', options: ['Yes, I trust this folder', 'No, exit'] });
+  it('reads the trust dialog of a new folder, without offering always or a note', () => {
+    expect(agyAdapter.detectPrompt(fx('trust'))).toEqual({ kind: 'permission', text: 'Trust this folder? /home/dev/demo', options: ['Yes, I trust this folder', 'No, exit'], noAlways: true, noNote: true });
   });
   it('a command that draws a rule or the dialog\'s own lines is not read: never a part of it shown as the whole', () => {
     const rule = '─'.repeat(60);
@@ -49,7 +50,7 @@ describe('agy adapter: reading the pane', () => {
   });
   it('reads the file-access dialog (agy 1.5.18, seen live under Ledge): 1 allows, 2 denies, no « always » nor note', () => {
     const file = { kind: 'permission' as const, text: 'Read: /home/dev/demo/TASK.md', source: 'pane' as const };
-    expect(agyAdapter.detectPrompt(fx('permission-file-access'))).toEqual({ kind: 'permission', tool: 'read_file', text: 'Read: /home/dev/demo/TASK.md' });
+    expect(agyAdapter.detectPrompt(fx('permission-file-access'))).toEqual({ kind: 'permission', text: 'Read: /home/dev/demo/TASK.md', noAlways: true, noNote: true });
     expect(agyAdapter.promptStillVisible(tail(fx('permission-file-access')))).toBe(true);
     expect(agyAdapter.atRest!(fx('permission-file-access'))).toBe(false);
     expect(agyAdapter.keysFor('accept', file, fx('permission-file-access'))).toEqual([{ text: '1' }]);
@@ -57,16 +58,61 @@ describe('agy adapter: reading the pane', () => {
     expect(() => agyAdapter.keysFor('always', file, fx('permission-file-access'))).toThrow(/always/);
     expect(() => agyAdapter.keysFor('deny', file, fx('permission-file-access'), 'no')).toThrow(/note/);
   });
-  it('flags a tall or truncated edit dialog so it is only offered when PreToolUse supplied the full diff', () => {
+  it('flags a tall or truncated edit dialog and matches it against PreToolUse by visible diff lines, even when headless', () => {
     const tall = fx('permission-edit-tall');
-    expect(agyAdapter.detectPrompt(tall)).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', truncated: true });
+    const tallShown = agyAdapter.detectPrompt(tall);
+    expect(tallShown).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', truncated: true, editCounts: { added: 46, removed: 12 } });
     expect(agyAdapter.keysFor('accept', { kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', source: 'pane' }, tall)).toEqual([{ text: '1' }]);
     expect(agyAdapter.atRest!(tall)).toBe(false);
-    // Even taller: the path header itself scrolled off the top.
+    // Even taller: the path header itself scrolled off the top, while the visible diff lines remain.
     const headless = tall.split('\n').filter((_, i) => i !== 2).join('\n');
-    expect(agyAdapter.detectPrompt(headless)).toMatchObject({ kind: 'diff', text: 'Edit', truncated: true });
-    const fullPending = { kind: 'diff' as const, text: 'Edit /home/dev/demo/src/cache.js', source: 'pane' as const };
+    const headlessShown = agyAdapter.detectPrompt(headless);
+    expect(headlessShown).toMatchObject({ kind: 'diff', text: 'Edit', truncated: true });
+    expect(headlessShown?.body).toContain('set(key, value, options)');
+    const matchingBody = [
+      '-   set(key, value) {',
+      '-     this.map.set(key, { value, expires: this.now() + this.ttlMs });',
+      '-     if (this.map.size > this.max) {',
+      '-       const oldest = this.map.keys().next().value;',
+      '-       this.map.delete(oldest);',
+      '-     const e = this.map.get(key);',
+      '-     if (e.expires <= this.now()) {',
+      '-       this.map.delete(key);',
+      '-       return undefined;',
+      '-     }',
+      '-     extraRemoved1();',
+      '-     extraRemoved2();',
+      '+   set(key, value, options) {',
+      '+     const now = this.now();',
+      '+     const ttl = options?.ttlMs ?? this.ttlMs;',
+      '+     const expires = ttl === 0 ? Infinity : now + ttl;',
+      '+ ',
+      '+     if (this.map.has(key)) {',
+      '+       this.map.delete(key);',
+      '+     } else if (this.map.size >= this.max) {',
+      '+       this.#purgeExpired(now);',
+      '+       while (this.map.size >= this.max && this.map.size > 0) {',
+      '+         const oldest = this.map.keys().next().value;',
+      '+         this.map.delete(oldest);',
+      '+       }',
+      '+     }',
+      '+ ',
+      '+     if (this.max > 0) {',
+      '+       this.map.set(key, { value, expires });',
+      '+     const e = this.#getAlive(key);',
+      '+     this.map.delete(key);',
+      '+     this.map.set(key, e);',
+      ...Array.from({ length: 26 }, (_, i) => `+     restLine(${i});`)
+    ].join('\n');
+    const fullPending = { kind: 'diff' as const, text: 'Edit /home/dev/demo/src/cache.js', body: matchingBody, source: 'pane' as const };
+    const otherHeadless = headless.replace('set(key, value, options)', 'clearAll(options)');
+    // Decision verification accepts the matching headless edit and refuses a different edit.
+    expect(dialogMismatch(headlessShown, fullPending)).toBeNull();
+    expect(dialogMismatch(tallShown, fullPending)).toBeNull();
+    expect(dialogMismatch(agyAdapter.detectPrompt(otherHeadless), fullPending)).toBe(STALE);
+    // promptGone stays false while the same headless edit stays, and turns true as soon as another edit replaces it.
     expect(agyAdapter.promptGone!(headless, fullPending)).toBe(false);
+    expect(agyAdapter.promptGone!(otherHeadless, fullPending)).toBe(true);
     expect(agyAdapter.promptGone!(fx('rest-ask'), fullPending)).toBe(true);
   });
   it('a command whose start went off the top is not read: what it runs cannot be shown whole', () => {
@@ -86,7 +132,7 @@ describe('agy adapter: reading the pane', () => {
   });
   it('a subagent\'s request over the input box is a permission, not rest (seen live: the footer stays `? for shortcuts`)', () => {
     const box = fx('subagent-approval');
-    expect(agyAdapter.detectPrompt(box)).toEqual({ kind: 'permission', tool: 'subagent', text: 'research: Bash(date +%m)' });
+    expect(agyAdapter.detectPrompt(box)).toEqual({ kind: 'permission', text: 'research: Bash(date +%m)', noAlways: true, noNote: true });
     expect(agyAdapter.atRest!(box)).toBe(false);
     const ask = { kind: 'permission' as const, text: 'research: Bash(date +%m)', source: 'pane' as const };
     expect(agyAdapter.promptGone!(box, ask)).toBe(false);
@@ -129,7 +175,7 @@ describe('agy adapter: reading the pane', () => {
     expect(agyAdapter.detectPrompt(spoof)).toBeNull();
   });
   it('an open refusal note is still the command dialog', () => {
-    expect(agyAdapter.detectPrompt(fx('permission-note-field'))).toEqual({ kind: 'permission', tool: 'run_command', text: 'date +%Y' });
+    expect(agyAdapter.detectPrompt(fx('permission-note-field'))).toEqual({ kind: 'permission', text: 'date +%Y' });
   });
   it('reads no request at rest, while working, in a plan written to a file, or in a settings panel', () => {
     for (const n of ['rest-banner', 'rest-ask', 'rest-auto', 'rest-after-deny', 'rest-plan', 'working', 'hooks-panel']) expect(agyAdapter.detectPrompt(fx(n)), n).toBeNull();

@@ -53,7 +53,10 @@ export const PendingSchema = z.object({
   /** Set when the request comes from a helper (subagent): it is routed through its parent. */
   helperId: z.string().optional(),
   /** For a helper-routed request: the state the parent returns to once it is answered (main thread may stop meanwhile). */
-  parentState: SessionStateSchema.optional()
+  parentState: SessionStateSchema.optional(),
+  /** Per-request offer overrides when a dialog lacks « always » or a refusal note despite its harness/kind (e.g. agy trust, file access, subagent). */
+  noAlways: z.literal(true).optional(),
+  noNote: z.literal(true).optional()
 });
 export type Pending = z.infer<typeof PendingSchema>;
 

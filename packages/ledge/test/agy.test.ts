@@ -1,12 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { agyIsHelper, agyPromptStarts, agyReply, mapAgyHook } from '../src/cli/hook.js';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { agyIsHelper, agyPromptStarts, agyReply, mapAgyHook, runHook, INPUT_MAX } from '../src/cli/hook.js';
 import { AGY_EVENTS, AGY_GROUP, guardedHook, mergeAgyHooks } from '../src/cli/setup.js';
 import { removeAgyHooks } from '../src/cli/uninstall.js';
-import { launchArgs, RESUME_ARGS } from '../src/daemon/server.js';
+import { launchArgs, RESUME_ARGS, startServer } from '../src/daemon/server.js';
+import { Store } from '../src/daemon/store.js';
 import { agentModeArgs, withAgentMode } from '../src/spawn.js';
 import { parseAgyModels } from '../src/daemon/models.js';
 import { agyHookEdit } from '../src/daemon/files.js';
-import { INPUT_MAX } from '../src/cli/hook.js';
 
 // Payloads as Antigravity CLI 1.5.17 sent them (probe of 2026-11-25), the folders shortened.
 const PARENT = '98f332b7-46d8-463e-bffd-522c5e991e97';
@@ -37,8 +40,10 @@ const at = '2026-11-25T20:14:32.000Z';
 const map = (ev: string, p: unknown, e: NodeJS.ProcessEnv = env) => mapAgyHook(ev, p, at, e, read);
 
 describe('agy hooks', () => {
-  it('follow only a session Ledge launched: the global hooks file also serves Antigravity\'s app and IDE', () => {
+  it('follow only a session Ledge launched, and ignore sessions carrying another harness LEDGE_TOOL', () => {
     expect(map('SessionStart', main({}), {})).toBeNull();
+    expect(map('SessionStart', main({}), { LEDGE_SESSION: 'a1b2', LEDGE_TOOL: 'claude' })).toBeNull();
+    expect(map('SessionStart', main({}), { LEDGE_SESSION: 'a1b2', LEDGE_TOOL: 'agy' })).not.toBeNull();
   });
   it('SessionStart starts the session and names the conversation a resume takes', () => {
     expect(map('SessionStart', main({}))).toEqual({ id: 'a1b2', agent: 'agy', cwd: '/home/dev/demo', event: { name: 'SessionStart', at, source: 'hook', transcriptPath: transcript(PARENT), agentSessionId: PARENT } });
@@ -134,6 +139,78 @@ describe('agy launch', () => {
     // Inline `--settings` with `agentMode` is left untouched.
     expect(withAgentMode('agy', ['--settings', '{"agentMode":"auto"}']))
       .toEqual(['--settings', '{"agentMode":"auto"}']);
+    // `--settings` pointing to a JSON file merges `agentMode: ""` unless the file already sets `agentMode`.
+    const dir = mkdtempSync(join(tmpdir(), 'agy-settings-'));
+    try {
+      const noMode = join(dir, 'no-mode.json');
+      const withMode = join(dir, 'with-mode.json');
+      const badJson = join(dir, 'bad.json');
+      writeFileSync(noMode, JSON.stringify({ model: 'Gemini 4 Neon (High)' }));
+      writeFileSync(withMode, JSON.stringify({ agentMode: 'auto', model: 'Gemini 4 Neon (High)' }));
+      writeFileSync(badJson, '{not-json');
+      expect(withAgentMode('agy', ['--settings', noMode]))
+        .toEqual(['--settings', '{"agentMode":"","model":"Gemini 4 Neon (High)"}']);
+      expect(withAgentMode('agy', [`--settings=${noMode}`]))
+        .toEqual(['--settings={"agentMode":"","model":"Gemini 4 Neon (High)"}']);
+      expect(withAgentMode('agy', ['--settings', 'no-mode.json'], dir))
+        .toEqual(['--settings', '{"agentMode":"","model":"Gemini 4 Neon (High)"}']);
+      expect(withAgentMode('agy', ['--settings', withMode]))
+        .toEqual(['--settings', withMode]);
+      // Invalid JSON, unreadable file, or non-object JSON: left untouched without adding a duplicate `--settings`.
+      expect(withAgentMode('agy', ['--settings', badJson])).toEqual(['--settings', badJson]);
+      expect(withAgentMode('agy', ['--settings', '123'])).toEqual(['--settings', '123']);
+      expect(withAgentMode('agy', ['--settings', '"str"'])).toEqual(['--settings', '"str"']);
+      expect(withAgentMode('agy', ['--settings', '[1]'])).toEqual(['--settings', '[1]']);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('agy runHook identity guard', () => {
+  it('injects identity only for a matching agy session, never for another tool, a nested agy -p, or an unreachable daemon', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agy-hook-'));
+    const prevSession = process.env.LEDGE_SESSION;
+    const prevName = process.env.LEDGE_NAME;
+    const prevTool = process.env.LEDGE_TOOL;
+    const prevHome = process.env.LEDGE_HOME;
+    const store = new Store({ journalPath: join(dir, 'journal.json') });
+    const fakeTmux = {
+      async hasSession() { return true; }, async capture() { return ''; }, async sendText() {}, async sendKeys() {},
+      async newSession() {}, async killSession() {}, async setOption() {}, async env() { return {}; }
+    } as never;
+    process.env.LEDGE_HOME = dir;
+    const srv = await startServer({ store, tmux: fakeTmux, port: 0 });
+    try {
+      const payload = JSON.stringify({ conversationId: PARENT, cwd: dir, lastUserInput: 'hi', transcriptPath: join(dir, 'missing.jsonl') });
+      const nestedPayload = JSON.stringify({ conversationId: CHILD, cwd: dir, lastUserInput: 'nested', transcriptPath: join(dir, 'missing2.jsonl') });
+      process.env.LEDGE_NAME = 'Pim';
+      delete process.env.LEDGE_TOOL;
+
+      // Claude session with inherited LEDGE_SESSION: never inject identity.
+      store.upsert({ id: 'c1', name: 'Pim', tool: 'claude', cwd: dir, project: 'demo', title: 'Pim · demo', tmuxSession: 'ledge-c1', state: 'working', helpers: [], startedAt: at, lastActivityAt: at, source: 'launcher' });
+      process.env.LEDGE_SESSION = 'c1';
+      expect(await runHook('SessionStart', payload, { port: srv.port, tool: 'agy' })).toBeUndefined();
+
+      // Matching fresh agy session: injects identity.
+      store.upsert({ id: 'a1', name: 'Nova', tool: 'agy', cwd: dir, project: 'demo', title: 'Nova · demo', tmuxSession: 'ledge-a1', state: 'starting', helpers: [], startedAt: at, lastActivityAt: at, source: 'launcher' });
+      process.env.LEDGE_SESSION = 'a1';
+      const ok = await runHook('SessionStart', payload, { port: srv.port, tool: 'agy' });
+      expect(ok).toBeDefined();
+      expect(JSON.parse(ok!).injectSteps[0].systemMessage.systemMessage).toContain('Nova');
+
+      // Nested `agy -p` inside the agy session once its conversationId is known: never inject parent identity.
+      store.upsert({ ...store.get('a1')!, agentSessionId: PARENT });
+      expect(await runHook('SessionStart', nestedPayload, { port: srv.port, tool: 'agy' })).toBeUndefined();
+
+      // Unreachable daemon (missed snapshot deadline): never fall back blindly to LEDGE_NAME for agy.
+      expect(await runHook('SessionStart', payload, { port: 1, timeoutMs: 50, tool: 'agy' })).toBeUndefined();
+    } finally {
+      await srv.close();
+      if (prevSession === undefined) delete process.env.LEDGE_SESSION; else process.env.LEDGE_SESSION = prevSession;
+      if (prevName === undefined) delete process.env.LEDGE_NAME; else process.env.LEDGE_NAME = prevName;
+      if (prevTool === undefined) delete process.env.LEDGE_TOOL; else process.env.LEDGE_TOOL = prevTool;
+      if (prevHome === undefined) delete process.env.LEDGE_HOME; else process.env.LEDGE_HOME = prevHome;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -149,21 +226,28 @@ describe('agy hook edit', () => {
 });
 
 describe('agy models', () => {
-  // Output of `agy models` (with a leading spinner frame).
-  const text = `\r⠋ Fetching available models...\rgemini-4-neon-high             Gemini 4 Neon (High)
+  // Captured verbatim from `agy models` (with its leading spinner frames).
+  const text = `\r⠋ Fetching available models...\r⠙ Fetching available models...\rgemini-4-neon-high             Gemini 4 Neon (High)
+gemini-4-neon-xhigh            Gemini 4 Neon (XHigh)
 gemini-4-neon-medium           Gemini 4 Neon (Medium)
+gemini-4-neon-low              Gemini 4 Neon (Low)
 gemini-4-hydrogen-medium       Gemini 4 Hydrogen (Medium)
-claude-opus-5-5-high           Claude Opus 5.5 (High)`;
+gemini-pro-orchestrator        Orchestrator (Carbon)
+gemini-3.8-flash-high          Gemini 3.8 Flash (High)
+claude-opus-5-5-high           Claude Opus 5.5 (High)
+gpt-oss-120b-medium            GPT-OSS 120B (Medium)`;
   it('lists the models from `agy models`, marking the settings default by label or id', () => {
-    expect(parseAgyModels(text, 'Gemini 4 Neon (High)')).toEqual([
-      { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', isDefault: true },
-      { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)' },
-      { id: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen (Medium)' },
-      { id: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' }
-    ]);
+    const parsed = parseAgyModels(text, 'Gemini 4 Neon (High)');
+    expect(parsed).toHaveLength(9);
+    expect(parsed[0]).toEqual({ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', isDefault: true });
+    expect(parsed.at(-1)).toEqual({ id: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)' });
     expect(parseAgyModels(text, 'gemini-4-neon-medium').find(m => m.isDefault)?.id).toBe('gemini-4-neon-medium');
   });
-  it('fails without a list', () => {
-    expect(() => parseAgyModels('Error: not logged in')).toThrow(/no model list/);
+  it('ignores headings, usage and error lines that happen to have two columns', () => {
+    const noisy = `ID   Name\nUsage:  agy models\nError:  transient warning\n${text}`;
+    expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('ID');
+    expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('Usage:');
+    expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('Error:');
+    expect(() => parseAgyModels('ID   Name\nUsage:  agy models\nError:  not logged in')).toThrow(/no model list/);
   });
 });

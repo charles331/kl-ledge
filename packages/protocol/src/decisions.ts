@@ -32,11 +32,10 @@ export const DECISION_OFFERS: Record<Tool, { always: readonly Pending['kind'][];
   omp: { always: [], note: [] }
 };
 
-export function offers(tool: Tool, kind: Pending['kind'], what: 'always' | 'note', pendingTool?: string): boolean {
+export function offers(tool: Tool, kind: Pending['kind'], what: 'always' | 'note', pending?: Pick<Pending, 'noAlways' | 'noNote'>): boolean {
   if (!DECISION_OFFERS[tool][what].includes(kind)) return false;
-  // Antigravity CLI only offers « always » and a refusal note on its Command dialog (`run_command`), never on Trust,
-  // File access or subagent requests (which share kind `permission`).
-  if (tool === 'agy' && kind === 'permission' && pendingTool !== undefined && pendingTool !== 'run_command') return false;
+  if (what === 'always' && pending?.noAlways) return false;
+  if (what === 'note' && pending?.noNote) return false;
   return true;
 }
 

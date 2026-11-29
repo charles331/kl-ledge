@@ -193,7 +193,7 @@ function SessionView({ s }: { s: Session }) {
       if (s.offline) { toast({ text: t.toast.offline(s.name), tone: 'info' }); return true; }
       if (s.source === 'hook_only') { toast({ text: t.toast.readOnly(s.name), tone: 'info' }); return true; }
       const note = p && p.kind !== 'question' && input === 'r';
-      if (note && !offers(s.tool, p.kind, 'note', p.tool)) { toast({ text: t.toast.noNote(s.name), tone: 'info' }); return true; }
+      if (note && !offers(s.tool, p.kind, 'note', p)) { toast({ text: t.toast.noNote(s.name), tone: 'info' }); return true; }
       // Enter on a permission does nothing: y or n answers it, r explains a refusal.
       if (p && p.kind !== 'question' && !note) return true;
       setMode(note ? 'note' : 'reply');
@@ -284,8 +284,8 @@ function ask(s: Session, p: Pending, t: Messages, width: number, max: number, bu
   const all = !buttons ? [] : p.kind === 'question'
     ? choices(p).slice(0, 9).map((c, i) => ({ label: `${c.n} · ${c.label}`, k: String(c.n), primary: i === 0 }))
     : [{ label: t.overview.allow, k: 'y', primary: true }, { label: t.overview.deny, k: 'n' },
-      ...(offers(s.tool, p.kind, 'always', p.tool) ? [{ label: t.overview.always, k: 'A' }] : []),
-      ...(offers(s.tool, p.kind, 'note', p.tool) ? [{ label: t.overview.denyWithNote, k: 'r' }] : [])];
+      ...(offers(s.tool, p.kind, 'always', p) ? [{ label: t.overview.always, k: 'A' }] : []),
+      ...(offers(s.tool, p.kind, 'note', p) ? [{ label: t.overview.denyWithNote, k: 'r' }] : [])];
   return { lines, buttons: all };
 }
 

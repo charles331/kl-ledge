@@ -151,7 +151,7 @@ const IMPLS: Partial<Record<ActionId, Impl>> = {
     if (!p || !(DECIDABLE as readonly string[]).includes(p.kind)) return no('no_request', `${s.name} has no permission, diff or plan pending`);
     if (backendOf(s) === 'omp-rpc') return no('in_session', `${s.name}'s requests are answered in the session`);
     const decision = a.decision as 'accept' | 'deny'; const note = a.note as string | undefined;
-    if (note !== undefined && (decision !== 'deny' || !offers(s.tool, p.kind, 'note', p.tool))) return no('no_note', `no note with this answer for ${s.tool}`);
+    if (note !== undefined && (decision !== 'deny' || !offers(s.tool, p.kind, 'note', p))) return no('no_note', `no note with this answer for ${s.tool}`);
     const kind = KIND[p.kind as (typeof DECIDABLE)[number]];
     return row('session.decide', { session: s.id, decision, ...(note ? { note } : {}), expect: { kind: p.kind, text: p.text, key: pendingKey(p) } },
       `${decision === 'accept' ? 'Accepter' : 'Refuser'} la demande de ${kind} de ${b(s.name)}${note ? ', avec une note' : ''}`,

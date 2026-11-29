@@ -48,6 +48,9 @@ export const SessionEventSchema = z.object({
   kind: z.enum(['question', 'permission', 'plan', 'diff']).optional(),
   /** PanePrompt: what to review in full before deciding (a plan read in the terminal), when `text` is its summary. */
   body: z.string().optional(),
+  /** PanePrompt: per-request offer overrides when a specific dialog does not support `always` or a refusal `note`. */
+  noAlways: z.literal(true).optional(),
+  noNote: z.literal(true).optional(),
   exitCode: z.number().int().nullable().optional(),
   helperId: z.string().optional(),
   /** The helper's description, once known (Claude Code: its `.meta.json`, written after SubagentStart). */

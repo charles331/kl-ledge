@@ -21,7 +21,21 @@ export type ShownCommand = { lines: string[]; ends: number[]; ungutter?: { lines
 /** `command`: the shell command an approval dialog shows as such, when it shows one (to check the request it answers). */
 /** `diff`: a permission that is a file change (Codex's edit dialog, #302); it answers like any permission. */
 /** `truncated`: the dialog on screen was cut (taller than the pane or shortened by the harness); only shown if a hook supplied the full body. */
-export type PanePromptMatch = { kind: 'permission' | 'diff' | 'question' | 'plan'; text: string; tool?: string; options?: string[]; optionDetails?: string[]; body?: string; command?: ShownCommand; truncated?: true };
+export type PanePromptMatch = {
+  kind: 'permission' | 'diff' | 'question' | 'plan';
+  text: string;
+  tool?: string;
+  options?: string[];
+  optionDetails?: string[];
+  body?: string;
+  command?: ShownCommand;
+  truncated?: true;
+  /** Line counts from an edit dialog header (`+N -M`), when visible on screen, to verify a hook diff against the pane. */
+  editCounts?: { added: number; removed: number };
+  /** Per-request offer overrides when this dialog cannot take `always` or a refusal `note`. */
+  noAlways?: true;
+  noNote?: true;
+};
 
 export interface Adapter {
   tool: Tool;
@@ -165,6 +179,53 @@ export function codexEditIs(hookText: string, shownText: string, cwd?: string): 
   return paths.some(p => (posix.isAbsolute(p) ? posix.normalize(p) : cwd ? posix.resolve(cwd, p) : null) === posix.normalize(shown));
 }
 
+/** A single changed line in an Antigravity CLI pane diff: `<lineNo>  -  <content>` or `<lineNo>  +  <content>`. */
+const PANE_DIFF_LINE = /^\s*\d+\s+([+-])(?:  (.*)|\s(.*))?$/;
+const rtrimLine = (l: string) => l.replace(/\s+$/, '');
+const diffLineMatches = (paneLine: string, hookLine: string) =>
+  paneLine === hookLine || (paneLine.length >= 40 && hookLine.startsWith(paneLine));
+
+function isSubsequence(needle: readonly string[], haystack: readonly string[]): boolean {
+  let j = 0;
+  for (const item of needle) {
+    while (j < haystack.length && !diffLineMatches(item, haystack[j]!)) j++;
+    if (j >= haystack.length) return false;
+    j++;
+  }
+  return true;
+}
+
+/**
+ * Whether a truncated pane edit dialog (possibly headless when its path scrolled off the top) matches a full hook diff
+ * (`Edit <path>` with `- ` / `+ ` lines): path must match when visible, header counts must fit, and every visible
+ * added/removed line on screen must appear in order inside the full diff.
+ */
+export function truncatedEditMatches(
+  shown: Pick<PanePromptMatch, 'kind' | 'text' | 'body' | 'truncated' | 'editCounts'>,
+  target: { text: string; body?: string }
+): boolean {
+  if (!shown.truncated || shown.kind !== 'diff' || !target.body || !target.text.startsWith('Edit ')) return false;
+  if (shown.text !== 'Edit' && shown.text !== target.text) return false;
+  const paneRemoved: string[] = [];
+  const paneAdded: string[] = [];
+  for (const l of (shown.body ?? '').split('\n')) {
+    const m = PANE_DIFF_LINE.exec(l);
+    if (!m) continue;
+    const text = rtrimLine(m[2] ?? m[3] ?? '');
+    if (m[1] === '-') paneRemoved.push(text);
+    else paneAdded.push(text);
+  }
+  if (paneRemoved.length + paneAdded.length === 0) return false;
+  const hookRemoved: string[] = [];
+  const hookAdded: string[] = [];
+  for (const l of target.body.split('\n')) {
+    if (l.startsWith('- ')) hookRemoved.push(rtrimLine(l.slice(2)));
+    else if (l.startsWith('+ ')) hookAdded.push(rtrimLine(l.slice(2)));
+  }
+  if (shown.editCounts && (hookAdded.length < shown.editCounts.added || hookRemoved.length < shown.editCounts.removed)) return false;
+  return isSubsequence(paneRemoved, hookRemoved) && isSubsequence(paneAdded, hookAdded);
+}
+
 export function dialogMismatch(shown: PanePromptMatch | null, pending: Pending, width?: number, gutter?: boolean, cwd?: string): string | null {
   if (!shown) return UNCHECKED;
   if (dialogKind(shown.kind) !== dialogKind(pending.kind)) return STALE;
@@ -172,7 +233,10 @@ export function dialogMismatch(shown: PanePromptMatch | null, pending: Pending, 
   // Any other dialog (a command, an edit of another file) is not that patch: refused, whatever its kind.
   if (pending.source === 'hook' && pending.tool === 'apply_patch') return codexEditIs(pending.text, shown.text, cwd) ? null : STALE;
   if (pending.kind === 'question') return sameQuestion(shown.text, pending.text) ? null : STALE;
-  if (pending.source === 'pane') return shown.text === pending.text ? null : STALE;
+  if (pending.source === 'pane') {
+    if (shown.truncated && shown.kind === 'diff' && pending.kind === 'diff') return truncatedEditMatches(shown, pending) ? null : STALE;
+    return shown.text === pending.text ? null : STALE;
+  }
   if (pending.tool !== undefined && COMMAND_TOOLS.has(pending.tool)) return shown.command ? commandMismatch(shown.command, pending.text, width, gutter) : UNCHECKED;
   return null;
 }

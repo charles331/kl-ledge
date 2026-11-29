@@ -22,7 +22,7 @@ export function answerFor(s: Session, key: string): Answer | null {
   if (p.kind !== 'question') {
     if (key === 'y') return { kind: 'decide', decision: 'accept' };
     if (key === 'n') return { kind: 'decide', decision: 'deny' };
-    if (key === 'A') return offers(s.tool, p.kind, 'always', p.tool) ? { kind: 'decide', decision: 'always' } : { kind: 'refused', why: 'noAlways' };
+    if (key === 'A') return offers(s.tool, p.kind, 'always', p) ? { kind: 'decide', decision: 'always' } : { kind: 'refused', why: 'noAlways' };
     return { kind: 'refused', why: 'notNow' };
   }
   if (digit === null) return { kind: 'refused', why: 'notNow' };

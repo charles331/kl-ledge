@@ -1,5 +1,5 @@
 import type { Pending } from '@ledge/protocol';
-import { NO_ALWAYS, NO_NOTE, Refusal, UNCHECKED, assertDialogIs, bottomLines, flatten, type Adapter, type KeyPlan, type PanePromptMatch } from './types.js';
+import { NO_ALWAYS, NO_NOTE, Refusal, UNCHECKED, assertDialogIs, bottomLines, flatten, truncatedEditMatches, type Adapter, type KeyPlan, type PanePromptMatch } from './types.js';
 
 const rtrim = (l: string) => l.replace(/\s+$/, '');
 const isBlank = (l: string) => l.trim() === '';
@@ -149,20 +149,22 @@ function commandText(d: Dialog): string | null {
 }
 
 /** The header line of an edit dialog: `<path>  +N`, `<path>  +N -M`, or `<path>  -M`. */
-const EDIT_HEAD = /^(.+?)\s+(?:\+\d+(?:\s+-\d+)?|-\d+)$/;
+const EDIT_HEAD = /^(.+?)\s+(?:\+(\d+)(?:\s+-(\d+))?|-(\d+))$/;
 /** agy's own footer line when it hides the rest of a long diff behind `f`. */
 const EDIT_CUT = /^\s*…\s+\d+\s+more lines\b/;
 
-/** The file an edit dialog shows (`/home/dev/demo/math.js  +1`), its diff, and whether any part was cut off screen or by agy. */
-function editOf(d: Dialog): { path: string; diff: string; truncated: boolean } {
+/** The file an edit dialog shows (`/home/dev/demo/math.js  +1`), its diff, its header counts when visible, and whether any part was cut off screen or by agy. */
+function editOf(d: Dialog): { path: string; diff: string; truncated: boolean; counts?: { added: number; removed: number } } {
   const lines = between(['', ...d.body], /^$/, /^Accept this file edit\?$/);
   const head = lines.findIndex(l => !isBlank(l));
   const headMatch = head >= 0 ? EDIT_HEAD.exec(lines[head]!.trim()) : null;
   const path = headMatch ? headMatch[1]!.trim() : '';
-  const diffLines = headMatch ? lines.slice(head + 1).filter(l => !/^\s*shift\+tab to auto-approve file edits$/.test(l)) : [];
+  const counts = headMatch ? { added: headMatch[2] ? Number(headMatch[2]) : 0, removed: headMatch[3] ? Number(headMatch[3]) : headMatch[4] ? Number(headMatch[4]) : 0 } : undefined;
+  // Keep the visible diff lines even when the path header scrolled off the top, so they can be verified against PreToolUse.
+  const diffLines = (headMatch ? lines.slice(head + 1) : lines).filter(l => !/^\s*shift\+tab to auto-approve file edits$/.test(l));
   const truncated = d.tall || !path || diffLines.some(l => EDIT_CUT.test(l));
   const diff = diffLines.join('\n').replace(/\n+$/, '');
-  return { path, diff, truncated };
+  return { path, diff, truncated, ...(counts ? { counts } : {}) };
 }
 
 const questionText = (d: Dialog) => d.body.map(l => l.trim()).find(l => /^Question \d+\/\d+: /.test(l))?.replace(/^Question \d+\/\d+: /, '') ?? '';
@@ -201,22 +203,22 @@ function parseTrust(lines: string[]): { path: string; onYes: boolean } | null {
 function detectPrompt(pane: string): PanePromptMatch | null {
   const lines = toLines(pane);
   const t = parseTrust(lines);
-  if (t) return { kind: 'permission', tool: 'trust', text: `Trust this folder? ${t.path}`.trim(), options: ['Yes, I trust this folder', 'No, exit'] };
+  if (t) return { kind: 'permission', text: `Trust this folder? ${t.path}`.trim(), options: ['Yes, I trust this folder', 'No, exit'], noAlways: true, noNote: true };
   const sub = parseSubagentAsk(lines);
-  if (sub) return { kind: 'permission', tool: 'subagent', text: `${sub.who}: ${sub.call}` };
+  if (sub) return { kind: 'permission', text: `${sub.who}: ${sub.call}`, noAlways: true, noNote: true };
   const d = parseDialog(lines);
   if (!d) return null;
   if (d.title === QUESTION_TITLE) return { kind: 'question', text: questionText(d), options: d.options.filter(o => !WRITE_IN.test(o)) };
   if (d.title === EDIT_TITLE) {
     const e = editOf(d);
-    if (e.truncated) return { kind: 'diff', text: e.path ? `Edit ${e.path}` : 'Edit', ...(e.diff ? { body: e.diff } : {}), truncated: true };
+    if (e.truncated) return { kind: 'diff', text: e.path ? `Edit ${e.path}` : 'Edit', ...(e.diff ? { body: e.diff } : {}), ...(e.counts ? { editCounts: e.counts } : {}), truncated: true };
     return { kind: 'diff', text: `Edit ${e.path}`, ...(e.diff ? { body: e.diff } : {}) };
   }
-  if (d.title === COMMAND_TITLE) { const text = commandText(d); return text ? { kind: 'permission', tool: 'run_command', text } : null; }
+  if (d.title === COMMAND_TITLE) { const text = commandText(d); return text ? { kind: 'permission', text } : null; }
   if (d.title === FILE_TITLE) {
     // What it asks to do with which file (`Read: /path`), the lines above its question.
     const text = between(['', ...d.body], /^$/, /^Allow access to this file\?$/).map(l => l.trim()).filter(Boolean).join(' ');
-    return text ? { kind: 'permission', tool: 'read_file', text } : null;
+    return text ? { kind: 'permission', text, noAlways: true, noNote: true } : null;
   }
   return null;
 }
@@ -242,8 +244,8 @@ function promptGone(pane: string, pending: Pending): boolean {
   if (d?.noteOpen) return false;
   const m = detectPrompt(pane);
   if (!m || m.kind !== pending.kind) return true;
-  // A tall edit dialog whose full diff came from PreToolUse still matches while the same truncated dialog stays on screen.
-  if (m.truncated && m.kind === 'diff' && (m.text === 'Edit' || m.text === pending.text)) return false;
+  // A tall edit dialog whose full diff came from PreToolUse still matches only while the same visible diff stays on screen.
+  if (m.truncated && m.kind === 'diff') return !truncatedEditMatches(m, pending);
   return m.text !== pending.text;
 }
 
