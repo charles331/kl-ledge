@@ -3963,11 +3963,11 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
     pre('c2', '/b.js', '2');
     pre('c3', '/a.js', '3');            // a later edit of /a.js: the stale one goes
     await until(() => srv.hookEdits('a').some(e => e.body.includes('new 3')));
-    expect(srv.hookEdits('a')).toEqual([{ path: '/b.js', body: '- old 2\n+ new 2' }, { path: '/a.js', body: '- old 3\n+ new 3' }]);
+    expect(srv.hookEdits('a')).toEqual([{ path: '/b.js', body: '- old 2\n+ new 2', tool: 'edit_file' }, { path: '/a.js', body: '- old 3\n+ new 3', tool: 'edit_file' }]);
     // A PostToolUse with no call id ends the edit of its own file, not the oldest edit of the tool.
     c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PostToolUse', at: T0, source: 'hook', tool: 'edit_file', toolInput: { Path: '/a.js' } } });
     await until(() => srv.hookEdits('a').length === 1);
-    expect(srv.hookEdits('a')).toEqual([{ path: '/b.js', body: '- old 2\n+ new 2' }]);
+    expect(srv.hookEdits('a')).toEqual([{ path: '/b.js', body: '- old 2\n+ new 2', tool: 'edit_file' }]);
     c.close();
   });
 
@@ -3978,12 +3978,12 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
     c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PreToolUse', at: T0, source: 'hook', tool: 'edit_file', toolUseId: 'c2', toolInput: { Path: '/b.js', Target: 'old2', Replacement: 'new2' } } });
     await until(() => srv.hookEdits('a').length === 2);
     expect(srv.hookEdits('a')).toEqual([
-      { path: '/a.js', body: '- old1\n+ new1' },
-      { path: '/b.js', body: '- old2\n+ new2' }
+      { path: '/a.js', body: '- old1\n+ new1', tool: 'edit_file' },
+      { path: '/b.js', body: '- old2\n+ new2', tool: 'edit_file' }
     ]);
     c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PostToolUse', at: T0, source: 'hook', tool: 'edit_file', toolUseId: 'c1' } });
     await until(() => srv.hookEdits('a').length === 1);
-    expect(srv.hookEdits('a')).toEqual([{ path: '/b.js', body: '- old2\n+ new2' }]);
+    expect(srv.hookEdits('a')).toEqual([{ path: '/b.js', body: '- old2\n+ new2', tool: 'edit_file' }]);
     // PaneGone applied directly via store.apply (e.g. from the poller) also clears agyEdits.
     store.apply('a', { name: 'PaneGone', at: T0, source: 'daemon' });
     expect(srv.hookEdits('a')).toEqual([]);
@@ -4048,7 +4048,7 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
     const c = await connect({ port: srv.port }); await c.next('snapshot');
     hold(c, 'e1', '/home/dev/demo/src/cache.js');
     await until(() => srv.hookEdits('a').length === 1);
-    const pending = { kind: 'diff' as const, text: 'Edit /home/dev/demo/src/cache.js', body: srv.hookEdits('a')[0]!.body, source: 'pane' as const };
+    const pending = { kind: 'diff' as const, text: 'Edit /home/dev/demo/src/cache.js', body: srv.hookEdits('a')[0]!.body, tool: 'edit_file', source: 'pane' as const };
     store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending }));
     c.send({ type: 'session.decide', id: 'a', decision: 'accept' });
     await until(() => store.get('a')?.pending === undefined);

@@ -205,7 +205,7 @@ export interface ServerHandle {
   /** Writes the resume labels that waited for their Claude process to end (the poller calls it every tick). */
   labelExited(): void;
   /** Full edit diffs captured from agy `PreToolUse` hooks, for truncated pane edit dialogs. */
-  hookEdits(id: string): ReadonlyArray<{ path: string; body: string }>;
+  hookEdits(id: string): ReadonlyArray<{ path: string; body: string; tool: string }>;
 }
 
 /**
@@ -687,9 +687,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   };
   const labelExited = (): void => { for (const id of [...unlabelled]) { const s = store.get(id); if (s) labelExit(s); else unlabelled.delete(id); } };
   /** Whether a headless agy edit dialog is `decided`: the edits held whose lines it shows are all that one (path and diff). */
-  function headlessEditIs(shown: PanePromptMatch, decided: Pending, held: ReadonlyArray<{ path: string; body: string }>): boolean {
-    const matching = held.filter(e => truncatedEditMatches(shown, { text: `Edit ${e.path}`, body: e.body }));
-    return matching.length > 0 && matching.every(e => `Edit ${e.path}` === decided.text && e.body === decided.body);
+  function headlessEditIs(shown: PanePromptMatch, decided: Pending, held: ReadonlyArray<{ path: string; body: string; tool: string }>): boolean {
+    const matching = held.filter(e => truncatedEditMatches(shown, { text: `Edit ${e.path}`, body: e.body, tool: e.tool }));
+    return matching.length > 0 && matching.every(e => `Edit ${e.path}` === decided.text && e.body === decided.body && e.tool === decided.tool);
   }
   /** Pending full edit diffs from agy `PreToolUse` hooks per session (bounded), used when a pane edit dialog is truncated. */
   const AGY_EDITS_MAX = 10;
@@ -2392,7 +2392,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     sweepAttachments,
     closeSession: id => { const s = store.get(id); return s ? closeSession(s) : Promise.reject(unknownSession()); },
     labelExited,
-    hookEdits: (id: string) => (agyEdits.get(id) ?? []).map(({ path, body }) => ({ path, body })),
+    hookEdits: (id: string) => (agyEdits.get(id) ?? []).map(({ path, body, tool }) => ({ path, body, tool })),
     close: () => new Promise(res => { clearInterval(sweepTimer); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); operator?.stop(); gateway?.stop(); relay.close(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };
 }

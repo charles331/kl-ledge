@@ -210,7 +210,7 @@ function isSubsequence(needle: readonly string[], haystack: readonly string[]): 
  */
 export function truncatedEditMatches(
   shown: Pick<PanePromptMatch, 'kind' | 'text' | 'body' | 'truncated' | 'editCounts'>,
-  target: { text: string; body?: string }
+  target: { text: string; body?: string; tool?: string }
 ): boolean {
   if (!shown.truncated || shown.kind !== 'diff' || !target.body || !target.text.startsWith('Edit ')) return false;
   if (shown.text !== 'Edit' && shown.text !== target.text) return false;
@@ -231,8 +231,9 @@ export function truncatedEditMatches(
     else if (l.startsWith('+ ')) hookAdded.push(rtrimLine(l.slice(2)));
   }
   // A `write_file` over an existing file: the dialog shows the old lines as removed, the hook only has the new content.
-  // Its removed side cannot be checked; its added side still must match.
-  const overwrite = hookRemoved.length === 0 && hookAdded.length > 0;
+  // Its removed side cannot be checked; its added side still must match. Only a write_file: an `edit_file` that only
+  // inserts has no removed line either, and a dialog removing lines is then not it.
+  const overwrite = target.tool === 'write_file' && hookRemoved.length === 0 && hookAdded.length > 0;
   if (shown.editCounts && (hookAdded.length < shown.editCounts.added || (!overwrite && hookRemoved.length < shown.editCounts.removed))) return false;
   if (overwrite && paneAdded.length === 0) return false; // nothing on screen it could be checked against
   return (overwrite || isSubsequence(paneRemoved, hookRemoved)) && isSubsequence(paneAdded, hookAdded);

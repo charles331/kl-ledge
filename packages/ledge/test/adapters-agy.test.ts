@@ -272,10 +272,14 @@ describe('agy tall edits: matching the lines on screen against the hook\'s full 
   });
   it('a write_file over an existing file: the old lines shown as removed, the hook holding only the new content', () => {
     const pane = shown('   1  -  old line\n   1  +  new line\n   2  +  more', { added: 2, removed: 1 });
-    expect(truncatedEditMatches(pane, { text: 'Edit /f.txt', body: '+ new line\n+ more' })).toBe(true);
+    expect(truncatedEditMatches(pane, { text: 'Edit /f.txt', body: '+ new line\n+ more', tool: 'write_file' })).toBe(true);
     // Its added side must still match, and something added must be on screen to check.
-    expect(truncatedEditMatches(pane, { text: 'Edit /f.txt', body: '+ other\n+ more' })).toBe(false);
-    expect(truncatedEditMatches(shown('   1  -  old line'), { text: 'Edit /f.txt', body: '+ new line' })).toBe(false);
+    expect(truncatedEditMatches(pane, { text: 'Edit /f.txt', body: '+ other\n+ more', tool: 'write_file' })).toBe(false);
+    expect(truncatedEditMatches(shown('   1  -  old line'), { text: 'Edit /f.txt', body: '+ new line', tool: 'write_file' })).toBe(false);
+    // Only a write_file: an edit_file that only inserts has no removed line either, and a dialog that removes lines
+    // is then another edit (or the tool is not known): its removed side must match, so it does not.
+    expect(truncatedEditMatches(pane, { text: 'Edit /f.txt', body: '+ new line\n+ more', tool: 'edit_file' })).toBe(false);
+    expect(truncatedEditMatches(pane, { text: 'Edit /f.txt', body: '+ new line\n+ more' })).toBe(false);
   });
   it('a context line whose text starts with - or + (a list) is context, not a change', () => {
     const pane = shown('   3     - item one\n   4  -  - item two\n   4  +  - item 2');

@@ -450,28 +450,28 @@ describe('agy truncated edit dialog', () => {
     const headless = tall.split('\n').filter((_, i) => i !== 2).join('\n');
     panes['ledge-a'] = tall;
     store.upsert(mk('a', { tool: 'agy' }));
-    let edits: Array<{ path: string; body: string }> = [];
+    let edits: Array<{ path: string; body: string; tool: string }> = [];
     const p = startPoller({ store, tmux: fakeTmux(panes), intervalMs: 1_000_000, now, hookEdits: () => edits });
     try {
       // No PreToolUse yet: dropped.
       clock += 1000; await p.tick();
       expect(store.get('a')!.pending).toBeUndefined();
       // Stale PreToolUse for the SAME file with a different diff: still rejected (never show edit A for edit B).
-      edits = [{ path: '/home/dev/demo/src/cache.js', body: '- old\n+ new' }];
+      edits = [{ path: '/home/dev/demo/src/cache.js', body: '- old\n+ new', tool: 'edit_file' }];
       clock += 1000; await p.tick();
       expect(store.get('a')!.pending).toBeUndefined();
       // Late PreToolUse arrives while the pane is unchanged (alongside a parallel edit on another file): resolved on next tick.
       edits = [
-        { path: '/home/dev/demo/src/other.js', body: '- foo\n+ bar' },
-        { path: '/home/dev/demo/src/cache.js', body: fullTallBody }
+        { path: '/home/dev/demo/src/other.js', body: '- foo\n+ bar', tool: 'edit_file' },
+        { path: '/home/dev/demo/src/cache.js', body: fullTallBody, tool: 'edit_file' }
       ];
       clock += 1000; await p.tick();
-      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: fullTallBody });
+      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: fullTallBody, tool: 'edit_file' });
       // Even when the path scrolled off the top, visible diff lines tie the headless dialog to its full diff.
       store.apply('a', { name: 'Decided', at: now(), source: 'daemon', decision: 'accept' });
       panes['ledge-a'] = headless;
       clock += 1000; await p.tick();
-      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: fullTallBody });
+      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: fullTallBody, tool: 'edit_file' });
     } finally { p.stop(); }
   });
 });

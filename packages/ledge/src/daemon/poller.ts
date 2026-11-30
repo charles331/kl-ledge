@@ -25,7 +25,7 @@ export function startPoller(opts: {
   /** Retries the resume labels that waited for a Claude process to end. */
   labelExited?: () => void;
   /** Full edit diffs captured from agy `PreToolUse` hooks, used when the pane's edit dialog was truncated. */
-  hookEdits?: (id: string) => ReadonlyArray<{ path: string; body: string }>;
+  hookEdits?: (id: string) => ReadonlyArray<{ path: string; body: string; tool: string }>;
 }) {
   const { store, tmux } = opts;
   const adapterFor = opts.adapterFor ?? defaultAdapterFor;
@@ -182,11 +182,12 @@ export function startPoller(opts: {
     if (!m.truncated) return m;
     if (s.tool !== 'agy' || m.kind !== 'diff') return null;
     const candidates = opts.hookEdits?.(s.id) ?? [];
-    const matched = candidates.filter(e => truncatedEditMatches(m, { text: `Edit ${e.path}`, body: e.body }));
+    const matched = candidates.filter(e => truncatedEditMatches(m, { text: `Edit ${e.path}`, body: e.body, tool: e.tool }));
     if (matched.length === 0) return null;
     const first = matched[0]!;
-    if (matched.some(e => e.path !== first.path || e.body !== first.body)) return null;
-    return { kind: 'diff', text: `Edit ${first.path}`, body: first.body };
+    if (matched.some(e => e.path !== first.path || e.body !== first.body || e.tool !== first.tool)) return null;
+    // The request carries its tool, so the same check at answer time knows a write_file from an edit_file.
+    return { kind: 'diff', text: `Edit ${first.path}`, body: first.body, tool: first.tool };
   }
 
   /** A plan read in the pane carries its text when the pane shows it (Cursor); Claude Code's is read from its transcript. */
