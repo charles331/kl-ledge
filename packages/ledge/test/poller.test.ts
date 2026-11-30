@@ -466,12 +466,24 @@ describe('agy truncated edit dialog', () => {
         { path: '/home/dev/demo/src/cache.js', body: fullTallBody, tool: 'edit_file' }
       ];
       clock += 1000; await p.tick();
-      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: fullTallBody, tool: 'edit_file' });
+      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: fullTallBody });
+      expect(store.get('a')!.pending!.tool).toBeUndefined();
       // Even when the path scrolled off the top, visible diff lines tie the headless dialog to its full diff.
       store.apply('a', { name: 'Decided', at: now(), source: 'daemon', decision: 'accept' });
       panes['ledge-a'] = headless;
       clock += 1000; await p.tick();
-      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: fullTallBody, tool: 'edit_file' });
+      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: fullTallBody });
+      expect(store.get('a')!.pending!.tool).toBeUndefined();
+      // The pane stays the same while a second edit with the same lines is held for another file: the dialog could be
+      // either now, so it is no longer offered once answered or withdrawn.
+      store.apply('a', { name: 'Decided', at: now(), source: 'daemon', decision: 'accept' });
+      edits = [...edits, { path: '/home/dev/demo/src/copy.js', body: fullTallBody, tool: 'edit_file' }];
+      clock += 1000; await p.tick();
+      expect(store.get('a')!.pending).toBeUndefined();
+      // Once that other edit is done, the same unchanged pane is offered again.
+      edits = edits.filter(e => e.path !== '/home/dev/demo/src/copy.js');
+      clock += 1000; await p.tick();
+      expect(store.get('a')!.pending).toMatchObject({ kind: 'diff', text: 'Edit /home/dev/demo/src/cache.js', body: fullTallBody });
     } finally { p.stop(); }
   });
 });

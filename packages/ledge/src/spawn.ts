@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -30,17 +30,28 @@ function parseAgySettings(value: string, cwd?: string): { settings: Record<strin
 }
 
 /**
- * Where settings read from a user's file go once `agentMode` is added: a file only its owner reads, named after its
- * content, in Ledge's folder. Its content (tokens an MCP server needs, say) never reaches the command line, where `ps`
- * and tmux's `pane_start_command` would show it.
+ * Where settings read from a user's file go once `agentMode` is added: a file only its owner reads, in Ledge's folder,
+ * one per session (`dropAgySettings` removes it with the session), else named after its content. Its content (tokens
+ * an MCP server needs, say) never reaches the command line, where `ps` and tmux's `pane_start_command` would show it.
+ * Unwritable, the launch fails: agy is never started without the asking mode, nor with the settings in clear.
  */
-function privateSettingsFile(json: string): string {
+function privateSettingsFile(json: string, session?: string): string {
   const dir = join(paths().dir, 'agy-settings');
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const file = join(dir, `${createHash('sha256').update(json).digest('hex').slice(0, 16)}.json`);
-  writeFileSync(file, json, { mode: 0o600 });
-  chmodSync(file, 0o600);
+  const file = join(dir, `${session ?? createHash('sha256').update(json).digest('hex').slice(0, 16)}.json`);
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(file, json, { mode: 0o600 });
+    chmodSync(file, 0o600);
+  } catch (e) {
+    throw new Error(`agy settings could not be written to ${file}: ${(e as Error).message}`);
+  }
   return file;
+}
+
+/** Removes the private settings file of an agy session, once the session is gone (nothing when it has none). */
+export function dropAgySettings(session: string): void {
+  if (!/^[\w-]+$/.test(session)) return;
+  try { rmSync(join(paths().dir, 'agy-settings', `${session}.json`), { force: true }); } catch { /* already gone */ }
 }
 
 /**
@@ -50,7 +61,7 @@ function privateSettingsFile(json: string): string {
  * `agentMode`, `agentMode: ""` is merged into it so the user's other settings stay and the asking mode is never
  * silently lost.
  */
-export function withAgentMode(tool: Tool, args: string[], cwd?: string): string[] {
+export function withAgentMode(tool: Tool, args: string[], cwd?: string, session?: string): string[] {
   if (tool !== 'agy') return args;
   let settingsAt = -1;
   let settingsInline = false;
@@ -72,7 +83,7 @@ export function withAgentMode(tool: Tool, args: string[], cwd?: string): string[
     if (!parsed || 'agentMode' in parsed.settings) return args;
     const json = JSON.stringify({ agentMode: '', ...parsed.settings });
     // Inline JSON was on the command line already; a file's content stays in a file.
-    const merged = parsed.file ? privateSettingsFile(json) : json;
+    const merged = parsed.file ? privateSettingsFile(json, session) : json;
     const out = [...args];
     if (settingsInline) out[settingsAt] = `--settings=${merged}`;
     else out[settingsAt + 1] = merged;
@@ -177,7 +188,7 @@ export async function spawnSession(opts: SpawnOptions): Promise<Session> {
   const project = basename(opts.cwd) || opts.cwd;
   const tmuxSession = `ledge-${id}`;
   const agentSessionId = opts.command ? undefined : claudeSessionId(opts.tool, opts.args);
-  const agent = opts.command ?? [AGENT_BIN[opts.tool], ...agentIdArgs(opts.tool, id), ...(agentSessionId ? ['--session-id', agentSessionId] : []), ...withAgentMode(opts.tool, opts.args, opts.cwd)];
+  const agent = opts.command ?? [AGENT_BIN[opts.tool], ...agentIdArgs(opts.tool, id), ...(agentSessionId ? ['--session-id', agentSessionId] : []), ...withAgentMode(opts.tool, opts.args, opts.cwd, id)];
   const env = opts.env ?? process.env;
   const transcriptPath = agentSessionId ? claudeTranscriptPath(opts.cwd, agentSessionId, env) : undefined;
   // With recordExit, sh runs the agent with its argv untouched ("$@") and writes its exit code to

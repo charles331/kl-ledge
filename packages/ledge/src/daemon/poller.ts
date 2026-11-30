@@ -131,13 +131,15 @@ export function startPoller(opts: {
       ...withBody(s, m)
     });
     if (prev === h) {
-      // Unchanged pane: retry a truncated dialog whose PreToolUse hook arrived late, then re-apply a remembered prompt
-      // only if nothing is pending (a hook may have shadowed it inside the priority window).
+      // Unchanged pane: a truncated dialog is resolved again against the edits held now (a PreToolUse that came late,
+      // another edit that makes it ambiguous, a finished one), then a remembered prompt is re-applied only if nothing is
+      // pending (a hook may have shadowed it inside the priority window).
       const waiting = unresolved.get(s.id);
-      if (waiting && !matches.has(s.id)) {
+      if (waiting) {
         const resolved = resolveTruncated(s, waiting);
-        if (resolved) {
-          unresolved.delete(s.id);
+        const was = matches.get(s.id);
+        if (!resolved) matches.delete(s.id);
+        else if (!was || was.text !== resolved.text || was.body !== resolved.body) {
           matches.set(s.id, resolved);
           store.apply(s.id, promptEvent(resolved));
         }
@@ -161,14 +163,14 @@ export function startPoller(opts: {
     else restSince.delete(s.id);
     const raw = adapter.detectPrompt(pane);
     const m = raw ? resolveTruncated(s, raw) : null;
+    // A truncated dialog is kept as read, resolved or not, so an unchanged pane resolves it again as held edits change.
+    if (raw?.truncated) unresolved.set(s.id, raw);
+    else unresolved.delete(s.id);
     if (!m) {
-      if (raw?.truncated) unresolved.set(s.id, raw);
-      else unresolved.delete(s.id);
       matches.delete(s.id);
       rested(s.id, t);
       return;
     }
-    unresolved.delete(s.id);
     matches.set(s.id, m);
     store.apply(s.id, promptEvent(m));
   }
@@ -186,8 +188,8 @@ export function startPoller(opts: {
     if (matched.length === 0) return null;
     const first = matched[0]!;
     if (matched.some(e => e.path !== first.path || e.body !== first.body || e.tool !== first.tool)) return null;
-    // The request carries its tool, so the same check at answer time knows a write_file from an edit_file.
-    return { kind: 'diff', text: `Edit ${first.path}`, body: first.body, tool: first.tool };
+    // The tool stays off the request, which every screen shows: the daemon takes it from the held edit when answering.
+    return { kind: 'diff', text: `Edit ${first.path}`, body: first.body };
   }
 
   /** A plan read in the pane carries its text when the pane shows it (Cursor); Claude Code's is read from its transcript. */

@@ -7,7 +7,7 @@ import { AGY_EVENTS, AGY_GROUP, guardedHook, mergeAgyHooks } from '../src/cli/se
 import { removeAgyHooks } from '../src/cli/uninstall.js';
 import { launchArgs, RESUME_ARGS, startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
-import { agentModeArgs, withAgentMode } from '../src/spawn.js';
+import { agentModeArgs, dropAgySettings, withAgentMode } from '../src/spawn.js';
 import { parseAgyModels } from '../src/daemon/models.js';
 import { agyHookEdit } from '../src/daemon/files.js';
 
@@ -149,7 +149,7 @@ describe('agy launch', () => {
       writeFileSync(withMode, JSON.stringify({ agentMode: 'auto', model: 'Gemini 4 Neon (High)' }));
       writeFileSync(badJson, '{not-json');
       // A file's content never goes on the command line (`ps`, tmux's pane_start_command): the merged settings go to a
-      // file only its owner reads, whose path is passed (review 3, point 4).
+      // file only its owner reads, whose path is passed.
       const merged = '{"agentMode":"","model":"Gemini 4 Neon (High)"}';
       const privateFile = (arg: string) => {
         expect(arg).not.toContain('Gemini');
@@ -164,6 +164,12 @@ describe('agy launch', () => {
       // `~/` is the home folder, as a shell would have expanded it.
       const prevHome = process.env.HOME; process.env.HOME = dir;
       try { privateFile(withAgentMode('agy', ['--settings', '~/no-mode.json'])[1]!); } finally { process.env.HOME = prevHome; }
+      // One file per session, removed with it.
+      const own = withAgentMode('agy', ['--settings', noMode], undefined, 'ab12')[1]!;
+      privateFile(own);
+      expect(own.endsWith('/agy-settings/ab12.json')).toBe(true);
+      dropAgySettings('ab12');
+      expect(() => statSync(own)).toThrow();
       expect(withAgentMode('agy', ['--settings', withMode]))
         .toEqual(['--settings', withMode]);
       // Invalid JSON, unreadable file, or non-object JSON: left untouched without adding a duplicate `--settings`.
@@ -187,13 +193,24 @@ describe('agy hooks: a nested agy -p', () => {
     expect(agyNested(procs(pane), 100)).toBe(false);
     const nested = { 100: [90, 'node'], 90: [80, 'sh'], 80: [75, 'agy'], 75: [72, 'bash'], 72: [70, 'agy'], 70: [60, 'bash'], 60: [1, 'tmux: server'] } as Record<number, [number, string]>;
     expect(agyNested(procs(nested), 100)).toBe(true);
+    // Detached by nohup or setsid, its shell gone: adopted by init, it never reaches the pane's tmux server.
+    const detached = { 100: [90, 'node'], 90: [80, 'sh'], 80: [1, 'agy'] } as Record<number, [number, string]>;
+    expect(agyNested(procs(detached), 100)).toBe(true);
+    // Adopted by a subreaper (systemd --user) instead: still no tmux server above it.
+    expect(agyNested(procs({ ...detached, 80: [50, 'agy'], 50: [1, 'systemd'] }), 100)).toBe(true);
+    // A subagent run as a child of the pane's agy is the session's; one of a nested run is not.
+    const sub = { ...pane, 90: [85, 'sh'], 85: [80, 'agy'] } as Record<number, [number, string]>;
+    expect(agyNested(procs(sub), 100, true)).toBe(false);
+    expect(agyNested(procs({ ...nested, 90: [85, 'sh'], 85: [80, 'agy'] }), 100, true)).toBe(true);
     // Unreadable /proc (another OS, a process gone): not nested, the hook goes on.
     expect(agyNested(() => { throw new Error('EACCES'); }, 100)).toBe(false);
   });
   it('drops a nested agy\'s own turns, keeps a subagent\'s, and follows the session\'s own agy on a new conversation', () => {
     const nestedRead = { ...read, nested: () => true };
     expect(mapAgyHook('Stop', main({ fullyIdle: true, terminationReason: 'NO_TOOL_CALL' }), at, env, nestedRead)).toBeNull();
-    expect(mapAgyHook('SessionStart', child({}), at, env, nestedRead)?.event).toMatchObject({ name: 'SubagentStart', helperId: CHILD });
+    // A subagent is judged with one more agy allowed above it: the pane's own subagent is kept, a nested run's dropped.
+    expect(mapAgyHook('SessionStart', child({}), at, env, { ...read, nested: (helper: boolean) => !helper })?.event).toMatchObject({ name: 'SubagentStart', helperId: CHILD });
+    expect(mapAgyHook('SessionStart', child({}), at, env, nestedRead)).toBeNull();
     // `/switch` in the pane: another conversation id from the pane's own agy is still the session's.
     const other = { ...main({}), conversationId: 'aaaaaaaa-0000-4000-8000-000000000000', transcriptPath: '/nowhere.jsonl' };
     expect(map('SessionStart', other)?.event).toMatchObject({ name: 'SessionStart', agentSessionId: 'aaaaaaaa-0000-4000-8000-000000000000' });

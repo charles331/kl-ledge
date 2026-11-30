@@ -24,6 +24,16 @@ describe('agy adapter: reading the pane', () => {
       body: '  1     export const add = (a, b) => a + b;\n  2  +  export const sub = (a, b) => a - b;\n  3     export const mul = (a, b) => a * b;'
     });
   });
+  it('two edits of the same file are two requests: the body tells them apart, not only the header', () => {
+    const first = { ...edit, body: agyAdapter.detectPrompt(fx('permission-edit'))!.body };
+    const second = fx('permission-edit').replace('export const sub = (a, b) => a - b;', 'export const div = (a, b) => a / b;');
+    expect(agyAdapter.detectPrompt(second)).toMatchObject({ kind: 'diff', text: edit.text });
+    // An answer meant for the first edit is refused over the second, and the first counts as answered once the second shows.
+    expect(dialogMismatch(agyAdapter.detectPrompt(fx('permission-edit')), first)).toBeNull();
+    expect(dialogMismatch(agyAdapter.detectPrompt(second), first)).toBe(STALE);
+    expect(agyAdapter.promptGone!(fx('permission-edit'), first)).toBe(false);
+    expect(agyAdapter.promptGone!(second, first)).toBe(true);
+  });
   it('reads a question and its options, without the write-in field', () => {
     expect(agyAdapter.detectPrompt(fx('question'))).toEqual({ kind: 'question', text: 'Which name should the new function have?', options: ['minus', 'subtract'] });
   });
@@ -263,7 +273,7 @@ describe('agy adapter: answering', () => {
   });
 });
 
-describe('agy tall edits: matching the lines on screen against the hook\'s full diff (review 3, point 3)', () => {
+describe('agy tall edits: matching the lines on screen against the hook\'s full diff', () => {
   // A truncated, headless edit dialog as the adapter reads it: only its body's numbered lines count.
   const shown = (body: string, editCounts?: { added: number; removed: number }) => ({ kind: 'diff' as const, text: 'Edit', truncated: true as const, body, ...(editCounts ? { editCounts } : {}) });
   it('a tab-indented file: the terminal draws the tab as spaces, the hook keeps it', () => {
@@ -271,15 +281,23 @@ describe('agy tall edits: matching the lines on screen against the hook\'s full 
     expect(truncatedEditMatches(pane, { text: 'Edit /m.go', body: '- \treturn x\n+ \treturn y' })).toBe(true);
   });
   it('a write_file over an existing file: the old lines shown as removed, the hook holding only the new content', () => {
-    const pane = shown('   1  -  old line\n   1  +  new line\n   2  +  more', { added: 2, removed: 1 });
+    const headless = shown('   1  -  old line\n   1  +  new line\n   2  +  more', { added: 2, removed: 1 });
+    const pane = { ...headless, text: 'Edit /f.txt' };
     expect(truncatedEditMatches(pane, { text: 'Edit /f.txt', body: '+ new line\n+ more', tool: 'write_file' })).toBe(true);
+    // Without the header on screen the held write could be one of another file: the overwrite rule is not used.
+    expect(truncatedEditMatches(headless, { text: 'Edit /f.txt', body: '+ new line\n+ more', tool: 'write_file' })).toBe(false);
     // Its added side must still match, and something added must be on screen to check.
     expect(truncatedEditMatches(pane, { text: 'Edit /f.txt', body: '+ other\n+ more', tool: 'write_file' })).toBe(false);
-    expect(truncatedEditMatches(shown('   1  -  old line'), { text: 'Edit /f.txt', body: '+ new line', tool: 'write_file' })).toBe(false);
+    expect(truncatedEditMatches({ ...shown('   1  -  old line'), text: 'Edit /f.txt' }, { text: 'Edit /f.txt', body: '+ new line', tool: 'write_file' })).toBe(false);
     // Only a write_file: an edit_file that only inserts has no removed line either, and a dialog that removes lines
     // is then another edit (or the tool is not known): its removed side must match, so it does not.
     expect(truncatedEditMatches(pane, { text: 'Edit /f.txt', body: '+ new line\n+ more', tool: 'edit_file' })).toBe(false);
     expect(truncatedEditMatches(pane, { text: 'Edit /f.txt', body: '+ new line\n+ more' })).toBe(false);
+  });
+  it('an edit that only changes indentation: without a tab, the indentation on screen must be the hook\'s', () => {
+    const pane = shown('   4  -    return x\n   4  +      return x');
+    expect(truncatedEditMatches(pane, { text: 'Edit /i.js', body: '-   return x\n+     return x' })).toBe(true);
+    expect(truncatedEditMatches(pane, { text: 'Edit /i.js', body: '-     return x\n+   return x' })).toBe(false);
   });
   it('a context line whose text starts with - or + (a list) is context, not a change', () => {
     const pane = shown('   3     - item one\n   4  -  - item two\n   4  +  - item 2');

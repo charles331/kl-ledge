@@ -24,7 +24,7 @@ import { agyHookEdit } from './files.js';
 import { INPUT_MAX } from '../cli/hook.js';
 import { pickName } from '../names.js';
 import { readPeers, type ClaudePeer } from './peers.js';
-import { spawnSession, type TmuxTool } from '../spawn.js';
+import { dropAgySettings, spawnSession, type TmuxTool } from '../spawn.js';
 import { createOmpHost, type OmpHost } from './omp/host.js';
 import { ompChoices } from './omp/catalog.js';
 import { createOmpSeats, isOmpSeat, type OmpSeats } from './omp/seats.js';
@@ -691,6 +691,15 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     const matching = held.filter(e => truncatedEditMatches(shown, { text: `Edit ${e.path}`, body: e.body, tool: e.tool }));
     return matching.length > 0 && matching.every(e => `Edit ${e.path}` === decided.text && e.body === decided.body && e.tool === decided.tool);
   }
+  /**
+   * The agy edit request answered, with the tool of the held edit it was built from: the request on screen carries no
+   * tool, and the check of a tall overwrite needs to know a write_file from an edit_file.
+   */
+  function withHeldTool(decided: Pending, held: ReadonlyArray<{ path: string; body: string; tool: string }>): Pending {
+    if (decided.kind !== 'diff' || decided.tool !== undefined) return decided;
+    const tools = new Set(held.filter(e => `Edit ${e.path}` === decided.text && e.body === decided.body).map(e => e.tool));
+    return tools.size === 1 ? { ...decided, tool: [...tools][0]! } : decided;
+  }
   /** Pending full edit diffs from agy `PreToolUse` hooks per session (bounded), used when a pane edit dialog is truncated. */
   const AGY_EDITS_MAX = 10;
   const agyEdits = new Map<string, Array<{ path: string; body: string; tool: string; toolUseId?: string }>>();
@@ -700,9 +709,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       titles.set(c.session.id, c.session.title);
       tmux.setOption(c.session.tmuxSession, '@ledge_title', c.session.title).catch(e => log(`tab title not set for ${c.session.id}: ${(e as Error).message}`));
     }
-    if (c.type === 'removed') { panes?.drop(c.id); asides?.drop(c.id); previews.delete(c.id); titles.delete(c.id); labelled.delete(c.id); unlabelled.delete(c.id); lastState.delete(c.id); agyEdits.delete(c.id); }
+    if (c.type === 'removed') { panes?.drop(c.id); asides?.drop(c.id); previews.delete(c.id); titles.delete(c.id); labelled.delete(c.id); unlabelled.delete(c.id); lastState.delete(c.id); agyEdits.delete(c.id); dropAgySettings(c.id); }
     if (c.type === 'updated') {
-      if (c.session.state === 'exited') agyEdits.delete(c.session.id);
+      if (c.session.state === 'exited') { agyEdits.delete(c.session.id); if (c.session.tool === 'agy') dropAgySettings(c.session.id); }
       const was = lastState.get(c.session.id); lastState.set(c.session.id, c.session.state);
       if (c.session.state === 'idle' && was !== undefined && was !== 'idle' && c.session.transcriptPath) void measure(c.session.id).catch(e => log(`context of ${c.session.id} not read: ${(e as Error).message}`));
     }
@@ -790,6 +799,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     try {
       const adapter = adapterFor(s.tool);
       const decided = s.pending;
+      // The agy edit answered, with the tool of the held edit it came from, for the checks of what is on screen.
+      const checked = s.tool === 'agy' && decided ? withHeldTool(decided, agyEdits.get(id) ?? []) : decided;
       const stillTheSame = () => {
         const cur = store.get(id)?.pending;
         return cur === decided || (!!cur && !!decided && pendingKey(cur) === pendingKey(decided));
@@ -806,20 +817,20 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           const shown = adapter.detectPrompt(before) ?? adapter.detectPrompt(await tmux.capture(s.tmuxSession!, CHECK_LINES) ?? '');
           // Claude Code 2.1.318 draws a gutter before a command's lines: its version, from the transcript, says whether `│ ` is one.
           const gutter = s.tool === 'claude' ? claudeGutter(s.transcriptPath ? claudeVersion(s.transcriptPath) : undefined) : undefined;
-          const refused = dialogMismatch(shown, decided, await tmux.width?.(s.tmuxSession!) ?? undefined, gutter, s.workdir ?? s.cwd);
+          const refused = dialogMismatch(shown, checked!, await tmux.width?.(s.tmuxSession!) ?? undefined, gutter, s.workdir ?? s.cwd);
           // STALE, or a dialog it cannot read whole (UNCHECKED): the closest code is that no prompt it can read is there.
           if (refused) throw new Refusal(refused, refused === STALE ? 'stale' : 'no_prompt');
           // An agy edit dialog whose path went off the top only shows lines: it is the request answered only when that
           // request is the one edit held whose lines it shows, as the poller offered it (two identical edits of two
           // files cannot be told apart on screen: the key would answer the other one).
-          if (s.tool === 'agy' && shown?.truncated && shown.kind === 'diff' && shown.text === 'Edit' && !headlessEditIs(shown, decided, agyEdits.get(id) ?? [])) {
+          if (s.tool === 'agy' && shown?.truncated && shown.kind === 'diff' && shown.text === 'Edit' && !headlessEditIs(shown, checked!, agyEdits.get(id) ?? [])) {
             throw new Refusal(UNCHECKED, 'no_prompt');
           }
         }
       }
       const plan = typeof planFor === 'function' ? planFor(before ?? '') : planFor;
       // An adapter that can tell one prompt from the next reads more of the pane: a new prompt is not a failed answer.
-      const stillShown = (p: string) => decided && adapter.promptGone ? !adapter.promptGone(p, decided) : adapter.promptStillVisible(bottomLines(p));
+      const stillShown = (p: string) => checked && adapter.promptGone ? !adapter.promptGone(p, checked) : adapter.promptStillVisible(bottomLines(p));
       // A Claude Code request a hook tied to a tool is confirmed by that tool's PostToolUse or its tool_result (#35); the
       // screen, read meanwhile, still tells a step the tool does not end (question 1 of several). Any other: the screen.
       const tool = s.tool === 'claude' && decided?.source === 'hook' ? pendingTool(decided) : undefined;
@@ -1762,8 +1773,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
             const list = (agyEdits.get(msg.id) ?? []).filter(e => !(ev.toolUseId && e.toolUseId === ev.toolUseId));
             if (full) {
               // An edit of a file still held for that file is a stale one whose PostToolUse was lost: the new one replaces
-              // it, so the stale diff can never be shown for another edit (review 3, B). Two edits of one file at once lose
-              // their screen match, which only sends them to the terminal.
+              // it, so the stale diff can never be shown for another edit. Two edits of one file at once lose their screen
+              // match, which only sends them to the terminal.
               const fresh = list.filter(e => e.path !== full.path);
               fresh.push({ ...full, tool: ev.tool, ...(ev.toolUseId ? { toolUseId: ev.toolUseId } : {}) });
               agyEdits.set(msg.id, fresh.slice(-AGY_EDITS_MAX));
@@ -1776,10 +1787,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           } else if (ev.name === 'PostToolUse' || ev.name === 'PostToolUseFailure') {
             const list = agyEdits.get(msg.id);
             if (list) {
-              // Without a call id, the edit of its own file goes (its input names it), else the oldest of that tool.
+              // Without a call id, the edit of its own file by the same tool goes (its input names it), else the oldest
+              // of that tool: a read of the file being edited ends nothing.
               const donePath = typeof ev.toolInput?.Path === 'string' ? ev.toolInput.Path.trim() : undefined;
+              const done = (e: { path: string; tool: string }) => e.path === donePath && (!ev.tool || e.tool === ev.tool);
               const next = ev.toolUseId ? list.filter(e => e.toolUseId !== ev.toolUseId)
-                : donePath && list.some(e => e.path === donePath) ? list.filter(e => e.path !== donePath)
+                : donePath && list.some(done) ? list.filter(e => !done(e))
                 : (() => {
                   const idx = list.findIndex(e => !ev.tool || e.tool === ev.tool);
                   return idx < 0 ? list : [...list.slice(0, idx), ...list.slice(idx + 1)];

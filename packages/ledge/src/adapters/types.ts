@@ -189,7 +189,10 @@ const rtrimLine = (l: string) => l.replace(/\s+$/, '');
 /** Whitespace runs as one space: the terminal draws a tab as spaces, the hook keeps the tab (Go, Makefiles). */
 const blanks = (l: string) => l.replace(/\s+/g, ' ').trim();
 const diffLineMatches = (paneLine: string, hookLine: string) => {
-  const pane = blanks(paneLine), hook = blanks(hookLine);
+  // The terminal draws a tab as spaces, so a line with a tab is compared with its blanks collapsed; any other keeps its
+  // indentation, which can be all an edit changes.
+  const norm = hookLine.includes('\t') ? blanks : (l: string) => l.trimEnd();
+  const pane = norm(paneLine), hook = norm(hookLine);
   return pane === hook || (pane.length >= 40 && hook.startsWith(pane));
 };
 
@@ -233,7 +236,8 @@ export function truncatedEditMatches(
   // A `write_file` over an existing file: the dialog shows the old lines as removed, the hook only has the new content.
   // Its removed side cannot be checked; its added side still must match. Only a write_file: an `edit_file` that only
   // inserts has no removed line either, and a dialog removing lines is then not it.
-  const overwrite = target.tool === 'write_file' && hookRemoved.length === 0 && hookAdded.length > 0;
+  // The overwrite rule needs the header on screen: a headless dialog could otherwise take a held write of another file.
+  const overwrite = target.tool === 'write_file' && shown.text === target.text && hookRemoved.length === 0 && hookAdded.length > 0;
   if (shown.editCounts && (hookAdded.length < shown.editCounts.added || (!overwrite && hookRemoved.length < shown.editCounts.removed))) return false;
   if (overwrite && paneAdded.length === 0) return false; // nothing on screen it could be checked against
   return (overwrite || isSubsequence(paneRemoved, hookRemoved)) && isSubsequence(paneAdded, hookAdded);
@@ -248,7 +252,9 @@ export function dialogMismatch(shown: PanePromptMatch | null, pending: Pending, 
   if (pending.kind === 'question') return sameQuestion(shown.text, pending.text) ? null : STALE;
   if (pending.source === 'pane') {
     if (shown.truncated && shown.kind === 'diff' && pending.kind === 'diff') return truncatedEditMatches(shown, pending) ? null : STALE;
-    return shown.text === pending.text ? null : STALE;
+    // Two edits of the same file share a header, so a diff is the same request only when its body is the same too.
+    const sameBody = pending.kind !== 'diff' || shown.body === undefined || pending.body === undefined || shown.body === pending.body;
+    return shown.text === pending.text && sameBody ? null : STALE;
   }
   if (pending.tool !== undefined && COMMAND_TOOLS.has(pending.tool)) return shown.command ? commandMismatch(shown.command, pending.text, width, gutter) : UNCHECKED;
   return null;

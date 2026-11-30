@@ -246,6 +246,8 @@ function promptGone(pane: string, pending: Pending): boolean {
   if (!m || m.kind !== pending.kind) return true;
   // A tall edit dialog whose full diff came from PreToolUse still matches only while the same visible diff stays on screen.
   if (m.truncated && m.kind === 'diff') return !truncatedEditMatches(m, pending);
+  // Two edits of the same file share their header line, so a diff is still the one answered only while its body is too.
+  if (m.kind === 'diff' && m.body !== undefined && pending.body !== undefined && m.body !== pending.body) return true;
   return m.text !== pending.text;
 }
 

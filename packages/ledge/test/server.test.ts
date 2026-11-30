@@ -3955,7 +3955,7 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
     c.close();
   });
 
-  it('never keeps a stale agy edit beside a newer one of the same file, and drops a finished edit by its file (review 3, B)', async () => {
+  it('never keeps a stale agy edit beside a newer one of the same file, and drops a finished edit by its file', async () => {
     store.upsert(mk('a', { tool: 'agy', state: 'working' }));
     const c = await connect({ port: srv.port }); await c.next('snapshot');
     const pre = (id: string, path: string, t: string) => c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PreToolUse', at: T0, source: 'hook', tool: 'edit_file', toolUseId: id, toolInput: { Path: path, Target: `old ${t}`, Replacement: `new ${t}` } } });
@@ -3968,6 +3968,11 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
     c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PostToolUse', at: T0, source: 'hook', tool: 'edit_file', toolInput: { Path: '/a.js' } } });
     await until(() => srv.hookEdits('a').length === 1);
     expect(srv.hookEdits('a')).toEqual([{ path: '/b.js', body: '- old 2\n+ new 2', tool: 'edit_file' }]);
+    // A read of a file being edited ends nothing: its edit is still held once a later hook has been handled.
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PostToolUse', at: T0, source: 'hook', tool: 'view_file', toolInput: { Path: '/b.js' } } });
+    pre('c4', '/d.js', '4');
+    await until(() => srv.hookEdits('a').some(e => e.path === '/d.js'));
+    expect(srv.hookEdits('a').map(e => e.path)).toEqual(['/b.js', '/d.js']);
     c.close();
   });
 
@@ -4048,11 +4053,19 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
     const c = await connect({ port: srv.port }); await c.next('snapshot');
     hold(c, 'e1', '/home/dev/demo/src/cache.js');
     await until(() => srv.hookEdits('a').length === 1);
-    const pending = { kind: 'diff' as const, text: 'Edit /home/dev/demo/src/cache.js', body: srv.hookEdits('a')[0]!.body, tool: 'edit_file', source: 'pane' as const };
+    // As the poller offers it: no tool on the request, the daemon takes it from the held edit.
+    const pending = { kind: 'diff' as const, text: 'Edit /home/dev/demo/src/cache.js', body: srv.hookEdits('a')[0]!.body, source: 'pane' as const };
     store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending }));
     c.send({ type: 'session.decide', id: 'a', decision: 'accept' });
     await until(() => store.get('a')?.pending === undefined);
     expect(sent).toEqual(['1']);
+    // A deny on the same headless dialog is typed too, after the same checks.
+    pane = headless;
+    store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending }));
+    c.send({ type: 'session.decide', id: 'a', decision: 'deny' });
+    await until(() => store.get('a')?.pending === undefined);
+    expect(sent).toEqual(['1', '2']);
+    sent.length = 0; sent.push('1');
     // A different headless edit on screen is still refused as stale.
     pane = headless.replace('set(key, value, options)', 'otherFn(options)');
     store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending }));
@@ -4061,7 +4074,7 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
     expect((await err).code).toBe('stale');
     expect(sent).toEqual(['1']);
     // Two identical edits of two files held (a rename across files): the headless dialog could be either, the key would
-    // answer the other one, so nothing is typed (review 3, point 2).
+    // answer the other one, so nothing is typed.
     pane = headless;
     hold(c, 'e2', '/home/dev/demo/src/other.js');
     await until(() => srv.hookEdits('a').length === 2);
