@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Session, Tool } from '@ledge/protocol';
 import { pickName } from '@ledge/protocol';
 import { paths } from './paths.js';
@@ -14,15 +15,32 @@ export const AGENT_BIN: Record<Tool, string> = { claude: 'claude', codex: 'codex
 
 /** Antigravity CLI arguments that explicitly choose its permission mode themselves: Ledge then sets none. */
 const AGY_OWN_MODE = /^(--mode|--dangerously-skip-permissions)(=|$)/;
-/** Reads a `--settings` JSON object, inline or from a file path; null when invalid, unreadable, or not an object. */
-function parseAgySettings(value: string, cwd?: string): Record<string, unknown> | null {
-  let raw = value;
-  let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch {
-    try { raw = readFileSync(cwd ? resolve(cwd, value) : value, 'utf8'); parsed = JSON.parse(raw); }
+/**
+ * Reads a `--settings` JSON object, inline or from a file path (`~/` is the home folder, as a shell would expand it);
+ * null when invalid, unreadable, or not an object. `file` says it came from a file.
+ */
+function parseAgySettings(value: string, cwd?: string): { settings: Record<string, unknown>; file: boolean } | null {
+  let parsed: unknown; let file = false;
+  try { parsed = JSON.parse(value); } catch {
+    const path = value === '~' || value.startsWith('~/') ? join(homedir(), value.slice(1)) : cwd ? resolve(cwd, value) : value;
+    try { parsed = JSON.parse(readFileSync(path, 'utf8')); file = true; }
     catch { return null; }
   }
-  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { settings: parsed as Record<string, unknown>, file } : null;
+}
+
+/**
+ * Where settings read from a user's file go once `agentMode` is added: a file only its owner reads, named after its
+ * content, in Ledge's folder. Its content (tokens an MCP server needs, say) never reaches the command line, where `ps`
+ * and tmux's `pane_start_command` would show it.
+ */
+function privateSettingsFile(json: string): string {
+  const dir = join(paths().dir, 'agy-settings');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, `${createHash('sha256').update(json).digest('hex').slice(0, 16)}.json`);
+  writeFileSync(file, json, { mode: 0o600 });
+  chmodSync(file, 0o600);
+  return file;
 }
 
 /**
@@ -51,8 +69,10 @@ export function withAgentMode(tool: Tool, args: string[], cwd?: string): string[
   if (settingsAt >= 0) {
     const parsed = parseAgySettings(settingsValue, cwd);
     // Unreadable file, invalid JSON, or non-object value: leave untouched so agy reports it without a duplicate flag.
-    if (!parsed || 'agentMode' in parsed) return args;
-    const merged = JSON.stringify({ agentMode: '', ...parsed });
+    if (!parsed || 'agentMode' in parsed.settings) return args;
+    const json = JSON.stringify({ agentMode: '', ...parsed.settings });
+    // Inline JSON was on the command line already; a file's content stays in a file.
+    const merged = parsed.file ? privateSettingsFile(json) : json;
     const out = [...args];
     if (settingsInline) out[settingsAt] = `--settings=${merged}`;
     else out[settingsAt + 1] = merged;

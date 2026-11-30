@@ -114,6 +114,24 @@ export function underCodexDaemon(read: (path: string) => string = p => readFileS
   return false;
 }
 
+/**
+ * Whether this hook runs for an `agy` started by another `agy` (an agent running `agy -p` through its shell): the agy
+ * that runs the hook has another agy among its ancestors, read from /proc. The pane's own agy has none, whichever
+ * conversation it is on (`/resume`, `/switch`), so its hooks are told apart without the conversation id.
+ */
+export function agyNested(read: (path: string) => string = p => readFileSync(p, 'utf8'), start: number = process.pid): boolean {
+  let pid = start, agys = 0;
+  for (let depth = 0; depth < 24; depth++) {
+    try {
+      const stat = read(`/proc/${pid}/stat`);
+      pid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+      if (!pid || pid <= 1) return false;
+      if (read(`/proc/${pid}/comm`).trim() === 'agy' && ++agys >= 2) return true;
+    } catch { return false; }
+  }
+  return false;
+}
+
 /** The Ledge session of a Codex hook: the per-thread override, else the environment when no shared daemon runs the hook. */
 export function codexLedgeId(env: NodeJS.ProcessEnv = process.env, daemon: () => boolean = underCodexDaemon): string | undefined {
   if (env[CODEX_HOOK_VAR]) return env[CODEX_HOOK_VAR];
@@ -436,7 +454,7 @@ function describeAgyTool(name: string | undefined, args: Payload): string {
  * parent's `Stop`s ends its turn (see mapAgyEvent).
  */
 export function mapAgyHook(eventName: string, payload: unknown, at: string, env: NodeJS.ProcessEnv = process.env,
-  read: { head?: (path: string) => AgyStep[]; tail?: (path: string) => AgyStep[] } = {}): MappedHook | null {
+  read: { head?: (path: string) => AgyStep[]; tail?: (path: string) => AgyStep[]; nested?: () => boolean } = {}): MappedHook | null {
   if (!payload || typeof payload !== 'object') return null;
   const p = payload as Payload;
   const id = env.LEDGE_SESSION;
@@ -447,6 +465,9 @@ export function mapAgyHook(eventName: string, payload: unknown, at: string, env:
   const head = read.head ?? readAgyHead; const tail = read.tail ?? readAgyTail;
   const cwd = str(p.cwd) || undefined;
   const helper = agyIsHelper(p, head);
+  // An `agy -p` the session's agent ran inherits its LEDGE_SESSION: its own turns are not the session's. A subagent,
+  // told by its transcript, stays a helper whichever process runs it.
+  if (!helper && (read.nested ?? agyNested)()) return null;
   const event = helper ? mapAgyHelperEvent(eventName, p, at, conversation, head) : mapAgyEvent(eventName, p, at, tail);
   if (!event) return null;
   // The conversation id (what `--conversation` takes) rides on the session's own events, never on a subagent's.
@@ -715,11 +736,11 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
       const snapshot = await client.next('snapshot', Math.max(0, deadline - Date.now())).catch(() => undefined);
       sessions = snapshot?.sessions ?? [];
       known = sessions.find(s => s.id === mapped!.id);
-      // An inherited LEDGE_SESSION from another harness (e.g. a Claude session running `agy -p`), a nested `agy -p`
-      // subprocess whose conversation differs from the parent agy session's own, or an unverified agy snapshot: never
-      // inject another session's identity.
+      // An inherited LEDGE_SESSION from another harness (e.g. a Claude session running `agy -p`), or an unverified agy
+      // snapshot: never inject another session's identity. A nested `agy -p` is not mapped at all (agyNested); a new
+      // conversation of the session's own agy (`/switch`) gets its identity.
       if (known && known.tool !== agent) identify = false;
-      else if (agent === 'agy' && (!known || (known.agentSessionId && mapped!.event.agentSessionId && known.agentSessionId !== mapped!.event.agentSessionId))) identify = false;
+      else if (agent === 'agy' && !known) identify = false;
     }
     if (identify) {
       // Its own open tasks (§2), within the same deadline: none known is no block.

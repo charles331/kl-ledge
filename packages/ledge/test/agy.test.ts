@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agyIsHelper, agyPromptStarts, agyReply, mapAgyHook, runHook, INPUT_MAX } from '../src/cli/hook.js';
+import { agyIsHelper, agyNested, agyPromptStarts, agyReply, mapAgyHook, runHook, INPUT_MAX } from '../src/cli/hook.js';
 import { AGY_EVENTS, AGY_GROUP, guardedHook, mergeAgyHooks } from '../src/cli/setup.js';
 import { removeAgyHooks } from '../src/cli/uninstall.js';
 import { launchArgs, RESUME_ARGS, startServer } from '../src/daemon/server.js';
@@ -34,7 +34,7 @@ const TAIL = [
   { step_index: 2, type: 'GENERIC', content: 'Made 1 replacement' },
   { step_index: 3, type: 'PLANNER_RESPONSE', content: 'Added `mul(a, b)` to math.js.' }
 ];
-const read = { head: (p: string) => (HEADS[p] ?? []) as never[], tail: () => TAIL as never[] };
+const read = { head: (p: string) => (HEADS[p] ?? []) as never[], tail: () => TAIL as never[], nested: () => false };
 const env = { LEDGE_SESSION: 'a1b2' };
 const at = '2026-11-25T20:14:32.000Z';
 const map = (ev: string, p: unknown, e: NodeJS.ProcessEnv = env) => mapAgyHook(ev, p, at, e, read);
@@ -148,12 +148,22 @@ describe('agy launch', () => {
       writeFileSync(noMode, JSON.stringify({ model: 'Gemini 4 Neon (High)' }));
       writeFileSync(withMode, JSON.stringify({ agentMode: 'auto', model: 'Gemini 4 Neon (High)' }));
       writeFileSync(badJson, '{not-json');
-      expect(withAgentMode('agy', ['--settings', noMode]))
-        .toEqual(['--settings', '{"agentMode":"","model":"Gemini 4 Neon (High)"}']);
-      expect(withAgentMode('agy', [`--settings=${noMode}`]))
-        .toEqual(['--settings={"agentMode":"","model":"Gemini 4 Neon (High)"}']);
-      expect(withAgentMode('agy', ['--settings', 'no-mode.json'], dir))
-        .toEqual(['--settings', '{"agentMode":"","model":"Gemini 4 Neon (High)"}']);
+      // A file's content never goes on the command line (`ps`, tmux's pane_start_command): the merged settings go to a
+      // file only its owner reads, whose path is passed (review 3, point 4).
+      const merged = '{"agentMode":"","model":"Gemini 4 Neon (High)"}';
+      const privateFile = (arg: string) => {
+        expect(arg).not.toContain('Gemini');
+        expect(readFileSync(arg, 'utf8')).toBe(merged);
+        expect(statSync(arg).mode & 0o777).toBe(0o600);
+      };
+      const spaced = withAgentMode('agy', ['--settings', noMode]);
+      expect(spaced[0]).toBe('--settings'); privateFile(spaced[1]!);
+      const joined = withAgentMode('agy', [`--settings=${noMode}`]);
+      expect(joined[0]!.startsWith('--settings=')).toBe(true); privateFile(joined[0]!.slice('--settings='.length));
+      privateFile(withAgentMode('agy', ['--settings', 'no-mode.json'], dir)[1]!);
+      // `~/` is the home folder, as a shell would have expanded it.
+      const prevHome = process.env.HOME; process.env.HOME = dir;
+      try { privateFile(withAgentMode('agy', ['--settings', '~/no-mode.json'])[1]!); } finally { process.env.HOME = prevHome; }
       expect(withAgentMode('agy', ['--settings', withMode]))
         .toEqual(['--settings', withMode]);
       // Invalid JSON, unreadable file, or non-object JSON: left untouched without adding a duplicate `--settings`.
@@ -162,6 +172,31 @@ describe('agy launch', () => {
       expect(withAgentMode('agy', ['--settings', '"str"'])).toEqual(['--settings', '"str"']);
       expect(withAgentMode('agy', ['--settings', '[1]'])).toEqual(['--settings', '[1]']);
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('agy hooks: a nested agy -p', () => {
+  // /proc as a tree: pid → [parent, comm]. The hook (node) runs under a shell under the agy that runs it.
+  const procs = (tree: Record<number, [number, string]>) => (path: string) => {
+    const m = /^\/proc\/(\d+)\/(stat|comm)$/.exec(path); const entry = m ? tree[Number(m[1])] : undefined;
+    if (!m || !entry) throw new Error('ENOENT');
+    return m[2] === 'comm' ? `${entry[1]}\n` : `${m[1]} (${entry[1]}) S ${entry[0]} 0 0`;
+  };
+  it('tells an agy run by an agy (its shell between) from the pane\'s own agy', () => {
+    const pane = { 100: [90, 'node'], 90: [80, 'sh'], 80: [70, 'agy'], 70: [60, 'bash'], 60: [1, 'tmux: server'] } as Record<number, [number, string]>;
+    expect(agyNested(procs(pane), 100)).toBe(false);
+    const nested = { 100: [90, 'node'], 90: [80, 'sh'], 80: [75, 'agy'], 75: [72, 'bash'], 72: [70, 'agy'], 70: [60, 'bash'], 60: [1, 'tmux: server'] } as Record<number, [number, string]>;
+    expect(agyNested(procs(nested), 100)).toBe(true);
+    // Unreadable /proc (another OS, a process gone): not nested, the hook goes on.
+    expect(agyNested(() => { throw new Error('EACCES'); }, 100)).toBe(false);
+  });
+  it('drops a nested agy\'s own turns, keeps a subagent\'s, and follows the session\'s own agy on a new conversation', () => {
+    const nestedRead = { ...read, nested: () => true };
+    expect(mapAgyHook('Stop', main({ fullyIdle: true, terminationReason: 'NO_TOOL_CALL' }), at, env, nestedRead)).toBeNull();
+    expect(mapAgyHook('SessionStart', child({}), at, env, nestedRead)?.event).toMatchObject({ name: 'SubagentStart', helperId: CHILD });
+    // `/switch` in the pane: another conversation id from the pane's own agy is still the session's.
+    const other = { ...main({}), conversationId: 'aaaaaaaa-0000-4000-8000-000000000000', transcriptPath: '/nowhere.jsonl' };
+    expect(map('SessionStart', other)?.event).toMatchObject({ name: 'SessionStart', agentSessionId: 'aaaaaaaa-0000-4000-8000-000000000000' });
   });
 });
 
@@ -197,9 +232,11 @@ describe('agy runHook identity guard', () => {
       expect(ok).toBeDefined();
       expect(JSON.parse(ok!).injectSteps[0].systemMessage.systemMessage).toContain('Nova');
 
-      // Nested `agy -p` inside the agy session once its conversationId is known: never inject parent identity.
+      // The session's own agy on another conversation (`/switch` in the pane): it gets its identity again. A nested
+      // `agy -p` is told by its process ancestry, not by its conversation id (see 'a nested agy -p').
       store.upsert({ ...store.get('a1')!, agentSessionId: PARENT });
-      expect(await runHook('SessionStart', nestedPayload, { port: srv.port, tool: 'agy' })).toBeUndefined();
+      const switched = await runHook('SessionStart', nestedPayload, { port: srv.port, tool: 'agy' });
+      expect(JSON.parse(switched!).injectSteps[0].systemMessage.systemMessage).toContain('Nova');
 
       // Unreachable daemon (missed snapshot deadline): never fall back blindly to LEDGE_NAME for agy.
       expect(await runHook('SessionStart', payload, { port: 1, timeoutMs: 50, tool: 'agy' })).toBeUndefined();

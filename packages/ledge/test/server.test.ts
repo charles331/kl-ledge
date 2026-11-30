@@ -3943,15 +3943,31 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
     c.close();
   });
 
-  it('ignores nested agy -p hooks whose conversationId differs from the parent agy session', async () => {
-    store.upsert(mk('a', { tool: 'agy', state: 'working', agentSessionId: 'agy-parent-1' }));
+  it('follows an agy session onto another conversation (/resume, /switch in its terminal): its hooks still count', async () => {
+    store.upsert(mk('a', { tool: 'agy', state: 'working', agentSessionId: 'agy-conv-1' }));
     const c = await connect({ port: srv.port }); await c.next('snapshot');
-    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'SessionStart', at: T0, source: 'hook', agentSessionId: 'agy-nested-2' } });
-    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'Stop', at: T0, source: 'hook', text: 'nested reply', agentSessionId: 'agy-nested-2' } });
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'SessionStart', at: T0, source: 'hook', agentSessionId: 'agy-conv-2' } });
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'Stop', at: T0, source: 'hook', text: 'reply on the new one', agentSessionId: 'agy-conv-2' } });
     await new Promise(r => setTimeout(r, 80));
-    expect(store.get('a')?.agentSessionId).toBe('agy-parent-1');
-    expect(store.get('a')?.state).toBe('working');
-    expect(store.get('a')?.lastReply).toBeUndefined();
+    // The resume key follows the conversation the session is on now, and its turn is heard.
+    expect(store.get('a')?.agentSessionId).toBe('agy-conv-2');
+    expect(store.get('a')?.lastReply?.text).toBe('reply on the new one');
+    c.close();
+  });
+
+  it('never keeps a stale agy edit beside a newer one of the same file, and drops a finished edit by its file (review 3, B)', async () => {
+    store.upsert(mk('a', { tool: 'agy', state: 'working' }));
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    const pre = (id: string, path: string, t: string) => c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PreToolUse', at: T0, source: 'hook', tool: 'edit_file', toolUseId: id, toolInput: { Path: path, Target: `old ${t}`, Replacement: `new ${t}` } } });
+    pre('c1', '/a.js', '1');            // its PostToolUse is lost
+    pre('c2', '/b.js', '2');
+    pre('c3', '/a.js', '3');            // a later edit of /a.js: the stale one goes
+    await until(() => srv.hookEdits('a').some(e => e.body.includes('new 3')));
+    expect(srv.hookEdits('a')).toEqual([{ path: '/b.js', body: '- old 2\n+ new 2' }, { path: '/a.js', body: '- old 3\n+ new 3' }]);
+    // A PostToolUse with no call id ends the edit of its own file, not the oldest edit of the tool.
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PostToolUse', at: T0, source: 'hook', tool: 'edit_file', toolInput: { Path: '/a.js' } } });
+    await until(() => srv.hookEdits('a').length === 1);
+    expect(srv.hookEdits('a')).toEqual([{ path: '/b.js', body: '- old 2\n+ new 2' }]);
     c.close();
   });
 
@@ -4025,9 +4041,15 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
       async sendText(_s: string, t: string) { sent.push(t); pane = rest; }
     } as typeof tmux;
     srv = await startServer({ store, tmux: customTmux, port: 0, verify: { intervalMs: 5, attempts: 10 } });
-    const pending = { kind: 'diff' as const, text: 'Edit /home/dev/demo/src/cache.js', body: matchingBody, source: 'pane' as const };
-    store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending }));
+    // The request a headless dialog gets comes from the edit its PreToolUse held (the poller offers nothing else).
+    const lines = (sign: string) => matchingBody.split('\n').filter(l => l.startsWith(sign)).map(l => l.slice(2)).join('\n');
+    const hold = (c: Awaited<ReturnType<typeof connect>>, id: string, path: string) => c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PreToolUse', at: T0, source: 'hook', tool: 'edit_file', toolUseId: id, toolInput: { Path: path, Target: lines('-'), Replacement: lines('+') } } });
+    store.upsert(mk('a', { tool: 'agy', state: 'working' }));
     const c = await connect({ port: srv.port }); await c.next('snapshot');
+    hold(c, 'e1', '/home/dev/demo/src/cache.js');
+    await until(() => srv.hookEdits('a').length === 1);
+    const pending = { kind: 'diff' as const, text: 'Edit /home/dev/demo/src/cache.js', body: srv.hookEdits('a')[0]!.body, source: 'pane' as const };
+    store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending }));
     c.send({ type: 'session.decide', id: 'a', decision: 'accept' });
     await until(() => store.get('a')?.pending === undefined);
     expect(sent).toEqual(['1']);
@@ -4037,6 +4059,16 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
     const err = c.next('error');
     c.send({ type: 'session.decide', id: 'a', decision: 'accept' });
     expect((await err).code).toBe('stale');
+    expect(sent).toEqual(['1']);
+    // Two identical edits of two files held (a rename across files): the headless dialog could be either, the key would
+    // answer the other one, so nothing is typed (review 3, point 2).
+    pane = headless;
+    hold(c, 'e2', '/home/dev/demo/src/other.js');
+    await until(() => srv.hookEdits('a').length === 2);
+    store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending }));
+    const twice = c.next('error');
+    c.send({ type: 'session.decide', id: 'a', decision: 'accept' });
+    expect((await twice).code).toBe('no_prompt');
     expect(sent).toEqual(['1']);
     c.close();
   });

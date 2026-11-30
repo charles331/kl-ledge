@@ -14,7 +14,7 @@ import { CaptureReducer } from './captureReducer.js';
 import { withImages } from '../attachmentText.js';
 import { isSeatSession, type Tmux } from '../tmux.js';
 import { adapterFor, type KeyPlan } from '../adapters/index.js';
-import { Refusal, STALE, bottomLines, dialogMismatch } from '../adapters/types.js';
+import { Refusal, STALE, UNCHECKED, bottomLines, dialogMismatch, truncatedEditMatches, type PanePromptMatch } from '../adapters/types.js';
 import { verifyGone } from '../adapters/verify.js';
 import { claudeGutter } from '../adapters/claude.js';
 import { DETECT_LINES } from './poller.js';
@@ -686,6 +686,11 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (r instanceof Error) log(`resume label of ${s.id} not written: ${r.message}`);
   };
   const labelExited = (): void => { for (const id of [...unlabelled]) { const s = store.get(id); if (s) labelExit(s); else unlabelled.delete(id); } };
+  /** Whether a headless agy edit dialog is `decided`: the edits held whose lines it shows are all that one (path and diff). */
+  function headlessEditIs(shown: PanePromptMatch, decided: Pending, held: ReadonlyArray<{ path: string; body: string }>): boolean {
+    const matching = held.filter(e => truncatedEditMatches(shown, { text: `Edit ${e.path}`, body: e.body }));
+    return matching.length > 0 && matching.every(e => `Edit ${e.path}` === decided.text && e.body === decided.body);
+  }
   /** Pending full edit diffs from agy `PreToolUse` hooks per session (bounded), used when a pane edit dialog is truncated. */
   const AGY_EDITS_MAX = 10;
   const agyEdits = new Map<string, Array<{ path: string; body: string; tool: string; toolUseId?: string }>>();
@@ -804,6 +809,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           const refused = dialogMismatch(shown, decided, await tmux.width?.(s.tmuxSession!) ?? undefined, gutter, s.workdir ?? s.cwd);
           // STALE, or a dialog it cannot read whole (UNCHECKED): the closest code is that no prompt it can read is there.
           if (refused) throw new Refusal(refused, refused === STALE ? 'stale' : 'no_prompt');
+          // An agy edit dialog whose path went off the top only shows lines: it is the request answered only when that
+          // request is the one edit held whose lines it shows, as the poller offered it (two identical edits of two
+          // files cannot be told apart on screen: the key would answer the other one).
+          if (s.tool === 'agy' && shown?.truncated && shown.kind === 'diff' && shown.text === 'Edit' && !headlessEditIs(shown, decided, agyEdits.get(id) ?? [])) {
+            throw new Refusal(UNCHECKED, 'no_prompt');
+          }
         }
       }
       const plan = typeof planFor === 'function' ? planFor(before ?? '') : planFor;
@@ -1732,11 +1743,10 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         // Late hooks of a session deleted moments ago (its SessionEnd, a last Stop) bring back neither it nor its thread.
         if (recentlyDeleted(msg.id)) return;
         const existing = store.get(msg.id);
-        // An inherited LEDGE_SESSION from a different harness (e.g. a Claude session running `agy -p`), or a nested
-        // `agy -p` subprocess inside an agy session that already owns its conversation id: ignore it so it never
-        // overwrites the parent session's state, reply or resume id.
+        // An inherited LEDGE_SESSION from a different harness (e.g. a Claude session running `agy -p`): ignore it so it
+        // never overwrites the session's state, reply or resume id. A nested `agy -p` in an agy session is dropped by its
+        // hook (agyNested); a conversation change of the session's own agy (`/resume`, `/switch`) is followed.
         if (existing && msg.agent && existing.tool !== msg.agent) return;
-        if (existing && msg.agent === 'agy' && existing.agentSessionId && !msg.event.helperId && msg.event.agentSessionId && msg.event.agentSessionId !== existing.agentSessionId) return;
         let ev = msg.event;
         if (ev.name === 'UserPromptSubmit') {
           // A reply typed with images comes back as a plain prompt: the first one within the window carries them.
@@ -1751,8 +1761,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
             const rawPath = typeof ev.toolInput?.Path === 'string' ? ev.toolInput.Path.trim() : undefined;
             const list = (agyEdits.get(msg.id) ?? []).filter(e => !(ev.toolUseId && e.toolUseId === ev.toolUseId));
             if (full) {
-              list.push({ ...full, tool: ev.tool, ...(ev.toolUseId ? { toolUseId: ev.toolUseId } : {}) });
-              agyEdits.set(msg.id, list.slice(-AGY_EDITS_MAX));
+              // An edit of a file still held for that file is a stale one whose PostToolUse was lost: the new one replaces
+              // it, so the stale diff can never be shown for another edit (review 3, B). Two edits of one file at once lose
+              // their screen match, which only sends them to the terminal.
+              const fresh = list.filter(e => e.path !== full.path);
+              fresh.push({ ...full, tool: ev.tool, ...(ev.toolUseId ? { toolUseId: ev.toolUseId } : {}) });
+              agyEdits.set(msg.id, fresh.slice(-AGY_EDITS_MAX));
             } else {
               // Drop any earlier cached edit for this same path when the new payload hit INPUT_MAX or could not be read.
               const kept = rawPath ? list.filter(e => e.path !== rawPath) : list;
@@ -1762,10 +1776,14 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           } else if (ev.name === 'PostToolUse' || ev.name === 'PostToolUseFailure') {
             const list = agyEdits.get(msg.id);
             if (list) {
-              const next = ev.toolUseId ? list.filter(e => e.toolUseId !== ev.toolUseId) : (() => {
-                const idx = list.findIndex(e => !ev.tool || e.tool === ev.tool);
-                return idx < 0 ? list : [...list.slice(0, idx), ...list.slice(idx + 1)];
-              })();
+              // Without a call id, the edit of its own file goes (its input names it), else the oldest of that tool.
+              const donePath = typeof ev.toolInput?.Path === 'string' ? ev.toolInput.Path.trim() : undefined;
+              const next = ev.toolUseId ? list.filter(e => e.toolUseId !== ev.toolUseId)
+                : donePath && list.some(e => e.path === donePath) ? list.filter(e => e.path !== donePath)
+                : (() => {
+                  const idx = list.findIndex(e => !ev.tool || e.tool === ev.tool);
+                  return idx < 0 ? list : [...list.slice(0, idx), ...list.slice(idx + 1)];
+                })();
               if (next.length) agyEdits.set(msg.id, next);
               else agyEdits.delete(msg.id);
             }

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { agyAdapter } from '../src/adapters/agy.js';
 import { adapterFor, buildPreview } from '../src/adapters/index.js';
-import { dialogMismatch, STALE } from '../src/adapters/types.js';
+import { dialogMismatch, STALE, truncatedEditMatches } from '../src/adapters/types.js';
 
 // Panes captured from Antigravity CLI 1.5.17 in tmux (140×45), the account and home folder replaced.
 const fx = (n: string) => readFileSync(new URL(`./fixtures/panes/agy-${n}.txt`, import.meta.url), 'utf8');
@@ -260,5 +260,25 @@ describe('agy adapter: answering', () => {
   });
   it('adapterFor returns it', () => {
     expect(adapterFor('agy')).toBe(agyAdapter);
+  });
+});
+
+describe('agy tall edits: matching the lines on screen against the hook\'s full diff (review 3, point 3)', () => {
+  // A truncated, headless edit dialog as the adapter reads it: only its body's numbered lines count.
+  const shown = (body: string, editCounts?: { added: number; removed: number }) => ({ kind: 'diff' as const, text: 'Edit', truncated: true as const, body, ...(editCounts ? { editCounts } : {}) });
+  it('a tab-indented file: the terminal draws the tab as spaces, the hook keeps it', () => {
+    const pane = shown('  10  -          return x\n  10  +          return y');
+    expect(truncatedEditMatches(pane, { text: 'Edit /m.go', body: '- \treturn x\n+ \treturn y' })).toBe(true);
+  });
+  it('a write_file over an existing file: the old lines shown as removed, the hook holding only the new content', () => {
+    const pane = shown('   1  -  old line\n   1  +  new line\n   2  +  more', { added: 2, removed: 1 });
+    expect(truncatedEditMatches(pane, { text: 'Edit /f.txt', body: '+ new line\n+ more' })).toBe(true);
+    // Its added side must still match, and something added must be on screen to check.
+    expect(truncatedEditMatches(pane, { text: 'Edit /f.txt', body: '+ other\n+ more' })).toBe(false);
+    expect(truncatedEditMatches(shown('   1  -  old line'), { text: 'Edit /f.txt', body: '+ new line' })).toBe(false);
+  });
+  it('a context line whose text starts with - or + (a list) is context, not a change', () => {
+    const pane = shown('   3     - item one\n   4  -  - item two\n   4  +  - item 2');
+    expect(truncatedEditMatches(pane, { text: 'Edit /r.md', body: '- - item two\n+ - item 2' })).toBe(true);
   });
 });

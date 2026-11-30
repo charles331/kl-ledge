@@ -179,11 +179,19 @@ export function codexEditIs(hookText: string, shownText: string, cwd?: string): 
   return paths.some(p => (posix.isAbsolute(p) ? posix.normalize(p) : cwd ? posix.resolve(cwd, p) : null) === posix.normalize(shown));
 }
 
-/** A single changed line in an Antigravity CLI pane diff: `<lineNo>  -  <content>` or `<lineNo>  +  <content>`. */
-const PANE_DIFF_LINE = /^\s*\d+\s+([+-])(?:  (.*)|\s(.*))?$/;
+/**
+ * A single changed line in an Antigravity CLI pane diff: the line number, two spaces, the marker, two spaces, the
+ * content (`   2  +  export …`, an empty one `   5  +`). A context line has five spaces after its number, so its own
+ * text starting with `-` or `+` (a Markdown or YAML list) is never taken for a marker.
+ */
+const PANE_DIFF_LINE = /^\s*\d+ {2}([+-])(?: {2}(.*))?$/;
 const rtrimLine = (l: string) => l.replace(/\s+$/, '');
-const diffLineMatches = (paneLine: string, hookLine: string) =>
-  paneLine === hookLine || (paneLine.length >= 40 && hookLine.startsWith(paneLine));
+/** Whitespace runs as one space: the terminal draws a tab as spaces, the hook keeps the tab (Go, Makefiles). */
+const blanks = (l: string) => l.replace(/\s+/g, ' ').trim();
+const diffLineMatches = (paneLine: string, hookLine: string) => {
+  const pane = blanks(paneLine), hook = blanks(hookLine);
+  return pane === hook || (pane.length >= 40 && hook.startsWith(pane));
+};
 
 function isSubsequence(needle: readonly string[], haystack: readonly string[]): boolean {
   let j = 0;
@@ -211,7 +219,7 @@ export function truncatedEditMatches(
   for (const l of (shown.body ?? '').split('\n')) {
     const m = PANE_DIFF_LINE.exec(l);
     if (!m) continue;
-    const text = rtrimLine(m[2] ?? m[3] ?? '');
+    const text = rtrimLine(m[2] ?? '');
     if (m[1] === '-') paneRemoved.push(text);
     else paneAdded.push(text);
   }
@@ -222,8 +230,12 @@ export function truncatedEditMatches(
     if (l.startsWith('- ')) hookRemoved.push(rtrimLine(l.slice(2)));
     else if (l.startsWith('+ ')) hookAdded.push(rtrimLine(l.slice(2)));
   }
-  if (shown.editCounts && (hookAdded.length < shown.editCounts.added || hookRemoved.length < shown.editCounts.removed)) return false;
-  return isSubsequence(paneRemoved, hookRemoved) && isSubsequence(paneAdded, hookAdded);
+  // A `write_file` over an existing file: the dialog shows the old lines as removed, the hook only has the new content.
+  // Its removed side cannot be checked; its added side still must match.
+  const overwrite = hookRemoved.length === 0 && hookAdded.length > 0;
+  if (shown.editCounts && (hookAdded.length < shown.editCounts.added || (!overwrite && hookRemoved.length < shown.editCounts.removed))) return false;
+  if (overwrite && paneAdded.length === 0) return false; // nothing on screen it could be checked against
+  return (overwrite || isSubsequence(paneRemoved, hookRemoved)) && isSubsequence(paneAdded, hookAdded);
 }
 
 export function dialogMismatch(shown: PanePromptMatch | null, pending: Pending, width?: number, gutter?: boolean, cwd?: string): string | null {
