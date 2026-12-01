@@ -112,3 +112,23 @@ le toast habituel de la TUI.
 ## 10. Le commit anglais
 
 `eec49ef1` sur `design/rattacher` (« Bring into Ledge »).
+
+## 11. Téléphone : envoi non parti, envoi non confirmé
+
+Question de dev-front (ligne `qitem-20261201091940-cfb35778e84768fb`, constat review-qa). Ces deux cas n'existent que sur le
+téléphone. Sur Desktop et dans la TUI, rien de nouveau : une reconnexion remet la note ou la carte dans l'état que montre le
+daemon.
+
+Une ligne en orange (le ton d'avertissement du téléphone, pas le rouge des échecs) s'ajoute dans la carte, sous la phrase. Le
+bouton reste « Rattacher à Ledge » et reste actif. Renvoyer ne fait pas de mal : si le PC avait déjà reçu le premier envoi, le
+second reçoit `busy` et son toast. La ligne disparaît dès que l'état de la session change (rattachement en cours visible ou
+nouvel état) ou au clic suivant.
+
+| Cas | FR | EN |
+|---|---|---|
+| (a) Pas parti : le lien est tombé avant l'envoi | Pas envoyé : le PC ne répond pas. | Not sent: the PC is not responding. |
+| (b) Envoyé sans réponse avant le délai | Réception non confirmée : si le PC l’a reçu, la carte le montrera d’elle-même. | Receipt not confirmed: if the PC got it, this card will show it by itself. |
+
+(a) reprend tel quel le texte qui existe déjà (`copy.rigs.ts`, `unsent`), plutôt qu'une variante avec « injoignable ». (b) ne
+renvoie pas vers le PC : la carte suit `session.adopting.step`, donc si le PC a pris la demande, elle passe d'elle-même à « En
+attente… » dès que le lien revient.
