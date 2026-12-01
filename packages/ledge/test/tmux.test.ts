@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { realTmux, run } from '../src/tmux.js';
-import { killTestServer, testSocketPath } from './helpers.js';
+import { killTestServer, testSocketPath, until } from './helpers.js';
 import { ensureLedgeDir } from '../src/paths.js';
 import { mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,9 @@ const socket = `ledge-test-${process.pid}-${Date.now()}`;
 const tmux = realTmux(socket, { scope: async () => false });
 const name = 'ledge-t1';
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+/** The pane runs its command only once the env loader has exec'd it (#74): wait for what it shows, or for the command itself. */
+const shows = (n: string, text: string) => until(async () => (await tmux.capture(n, 50))?.includes(text) ?? false);
+const runs = (n: string, cmd: string) => until(async () => (await run(['-L', socket, 'display-message', '-p', '-t', `=${n}:`, '#{pane_current_command}'])).stdout.trim() === cmd);
 
 beforeAll(async () => { process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-')); await ensureLedgeDir(); });
 afterAll(async () => { await killTestServer(socket); });
@@ -17,7 +20,7 @@ afterAll(async () => { await killTestServer(socket); });
 describe('tmux', () => {
   it('creates a session running a command with env and cwd', async () => {
     await tmux.newSession({ name, cwd: '/tmp', env: { LEDGE_SESSION: 't1' }, command: ['sh', '-c', 'echo "LS=$LEDGE_SESSION PWD=$(pwd)"; cat'] });
-    await sleep(300);
+    await shows(name, 'LS=');
     expect(await tmux.hasSession(name)).toBe(true);
     expect(await tmux.listSessions()).toContain(name);
     const out = await tmux.capture(name, 5);
@@ -26,7 +29,7 @@ describe('tmux', () => {
   it('gives a detached pane the PATH of its env (tmux hands it the client PATH otherwise)', async () => {
     const n = 'ledge-path';
     await tmux.newSession({ name: n, cwd: '/tmp', env: { PATH: '/ledge-test-first:/usr/bin:/bin' }, command: ['/bin/sh', '-c', 'echo "P=$PATH"; cat'] });
-    await sleep(300);
+    await shows(n, 'P=');
     expect(await tmux.capture(n, 5)).toContain('P=/ledge-test-first:/usr/bin:/bin');
     await tmux.killSession(n);
   });
@@ -44,7 +47,7 @@ describe('tmux', () => {
   it('capture returns only the last N lines', async () => {
     const n = 'ledge-t2';
     await tmux.newSession({ name: n, cwd: '/tmp', env: {}, command: ['sh', '-c', 'for i in $(seq 1 40); do echo line$i; done; cat'] });
-    await sleep(400);
+    await shows(n, 'line40');
     const out = await tmux.capture(n, 5);
     expect(out!.split('\n')).toEqual(['line36', 'line37', 'line38', 'line39', 'line40']);
     await tmux.killSession(n);
@@ -52,7 +55,7 @@ describe('tmux', () => {
   it('sends a trailing or lone semicolon literally', async () => {
     const n = 'ledge-t3';
     await tmux.newSession({ name: n, cwd: '/tmp', env: {}, command: ['cat'] });
-    await sleep(200);
+    await runs(n, 'cat');
     await tmux.sendText(n, 'echo hi;');
     await tmux.sendKeys(n, ['Enter']);
     await tmux.sendText(n, ';');
@@ -64,7 +67,7 @@ describe('tmux', () => {
   it('sends a key name as a key: C-u is Ctrl+U (here the line kill of a cooked tty), never the text « C-u »', async () => {
     const n = 'ledge-t4';
     await tmux.newSession({ name: n, cwd: '/tmp', env: {}, command: ['cat'] });
-    await sleep(200);
+    await runs(n, 'cat');
     await tmux.sendText(n, 'brouillon');
     await tmux.sendKeys(n, ['C-u']);
     await tmux.sendText(n, 'note');
