@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ATTACHMENTS_MAX, ATTACHMENT_MAX, AttachmentDataSchema, AttachmentErrorSchema, AttachmentGetSchema, AttachmentIdSchema, AttachmentPutSchema, AttachmentRefSchema, AttachmentStoredSchema, ImageUploadSchema, b64Max } from './attachments.js';
 import { ContextPrefsSchema, HandoverStateSchema } from './handover.js';
 import { HarnessUsageSchema, UsagePrefsSchema, dropUnknownHarnesses } from './usage.js';
-import { DOING_LABEL_MAX, DOING_TOOL_MAX, OmpApprovalSchema, PendingSchema, SessionSchema, ToolSchema, type Tool } from './session.js';
+import { AdoptFailureSchema, AdoptPathSchema, AdoptStepSchema, DOING_LABEL_MAX, DOING_TOOL_MAX, OmpApprovalSchema, PendingSchema, SessionSchema, ToolSchema, type Tool } from './session.js';
 import { ActionVarsSchema, ChatActionStateSchema, ChatStepSchema, MAX_PROPOSALS, type CloseHow } from './chat.js';
 import { ChatPointSchema, PointAnswerSchema } from './operator.js';
 import { ActionRiskSchema } from './actions.js';
@@ -101,7 +101,9 @@ export type OperationStatus = z.infer<typeof OperationStatusSchema>;
 /** `name_taken`: another project already has that name (case and accents aside), or a session the name given at launch (#15). `folder_taken`: another project has that folder.
  *  `not_found`: no such folder on this PC. */
 /** `not_pending`: the routine answered is no longer waiting for the owner. */
-export const OperationReasonSchema = z.enum([...RefusalCodeSchema.options, 'untypable', 'confirm_required', 'conflict', 'assertion_invalid', 'assertion_expired', 'scheduled', 'folder_taken', 'not_found', 'not_pending', ...ModelRefusalSchema.options]);
+export const OperationReasonSchema = z.enum([...RefusalCodeSchema.options, 'untypable', 'confirm_required', 'conflict', 'assertion_invalid', 'assertion_expired', 'scheduled', 'folder_taken', 'not_found', 'not_pending', ...ModelRefusalSchema.options,
+  /** « Rattacher à Ledge »'s own (AdoptFailureSchema), those the lists above do not already have. */
+  'unsupported', 'not_located', 'pane_not_found', 'process_gone', 'stop_failed', 'resume_failed', 'cancelled']);
 export type OperationReason = z.infer<typeof OperationReasonSchema>;
 
 /** What an adapter knows how to type for a phone, beyond accept, deny and an option number. A phone hides an answer its session's tool cannot give. */
@@ -169,6 +171,9 @@ export const PhoneSessionSchema = SwitchableSessionSchema.pick({
   doing: z.object({ tool: z.string().max(DOING_TOOL_MAX), label: z.string().max(DOING_LABEL_MAX), since: z.string().datetime() }).optional(), pending: PhonePendingSchema.optional(), unread: z.boolean(), handover: z.object({ state: HandoverStateSchema, toName: z.string().max(80).optional() }).strict().optional(),
   /** Absent: the agent has no checklist. */ checklist: PhoneChecklistSummarySchema.optional(),
   /** Started without Ledge (`hook_only`): the phone can neither close nor resume it. */ readOnly: z.literal(true).optional(),
+  /** « Rattacher à Ledge » on a read-only session: what it would do (`adoptPlan`, spec 2026-12-01 rattacher §3.3); absent, not offered. */
+  adopt: z.enum(['pane', 'resume', 'not_located']).optional(),
+  /** A « Rattacher à Ledge » under way: its step. */ adopting: z.object({ step: AdoptStepSchema }).strict().optional(),
   /** Its room in the Atelier (`daemon.atelier`): the user's project it belongs to, placed by the PC as the desktop places it; absent: none (« Sans projet »). */
   projectId: ProjectIdSchema.optional(),
   /** The OpenRig seat it is (`daemon.atelier`): its rig and its role once OpenRig named it. Never the seat's folder. */
@@ -471,6 +476,9 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session.resume'), op: OperationIdSchema, id: sessionId, assertion: AssertionSchema.optional() }),
   /** Changes a live session's model and effort, `null` for the agent's own default; answered by `operation.result` and, when refused, `session.model.failed`. */
   z.object({ type: z.literal('session.model'), op: OperationIdSchema, id: sessionId, model: ModelIdSchema.nullable(), effort: EffortSchema.nullable() }),
+  /** « Rattacher à Ledge » on a read-only session (`cancel`: withdraws one still waiting); answered by `operation.result`, then
+   *  `session.adopted` or `session.adopt.failed`. */
+  z.object({ type: z.literal('session.adopt'), op: OperationIdSchema, id: sessionId, cancel: z.literal(true).optional() }),
   /** One message to several sessions (ids); answered by `operation.result` with `sent` and `refused`. */
   z.object({ type: z.literal('session.broadcast'), op: OperationIdSchema, sessions: z.array(sessionId).min(1).max(BROADCAST_SESSIONS_MAX), text: z.string().trim().min(1).max(MESSAGE_MAX) }).strict(),
   /** The models an agent offers on the PC. */
@@ -648,6 +656,7 @@ export const PhoneServerMessageSchema = z.discriminatedUnion('type', [
     /** The daemon sends `session.checklist` and a session's `checklist` summary. */ checklist: z.literal(true).optional(),
     /** `update`: the daemon can install a version and restart (npm, systemd); `restart`: it can restart (systemd). */ update: z.literal(true).optional(), restart: z.literal(true).optional(),
     /** The daemon takes `session.close` and `session.resume`. */ sessionClose: z.literal(true).optional(),
+    /** The daemon takes `session.adopt` (« Rattacher à Ledge »). */ adopt: z.literal(true).optional(),
     /** The daemon streams a session's terminal (`term.open`). */ terminal: z.literal(true).optional(),
     /** The PC lets a phone type into a terminal (`term.hold`): its setting is on. */ terminalInput: z.literal(true).optional(),
     /** `term.open` takes `helper`: a subagent's terminal is its parent's, read-only for good. Absent (an older PC, which would drop
@@ -714,6 +723,10 @@ export const PhoneServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('models.listing'), tool: ToolSchema, models: z.array(PhoneModelChoiceSchema).max(40), error: z.literal(true).optional() }),
   /** A model change that was accepted and then failed (the agent could not restart). */
   z.object({ type: z.literal('session.model.failed'), id: z.string(), reason: ModelRefusalSchema }),
+  /** A « Rattacher à Ledge » done: the session is Ledge's now (`resume`: it was restarted on its conversation in Ledge's tmux). */
+  z.object({ type: z.literal('session.adopted'), id: z.string(), path: AdoptPathSchema }),
+  /** A « Rattacher à Ledge » that was accepted and then did not happen. */
+  z.object({ type: z.literal('session.adopt.failed'), id: z.string(), reason: AdoptFailureSchema }),
   /** A session's slash commands; `error`: they could not be read (the agent is not listed, or did not answer in time): a command typed by hand still goes. */
   z.object({ type: z.literal('session.commands.listing'), id: z.string(), commands: z.array(PhoneSlashCommandSchema).max(PHONE_COMMANDS_MAX), error: z.literal(true).optional() }),
   /** A queue row's state, answering `openrig.row`: `row`, or `error`. */

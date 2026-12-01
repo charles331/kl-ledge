@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AskQuestionSchema, PendingSchema, SessionSchema, ToolSchema, OmpApprovalSchema } from './session.js';
+import { AskQuestionSchema, PendingSchema, SessionSchema, ToolSchema, OmpApprovalSchema, AgentWhereSchema, AdoptPathSchema } from './session.js';
 import { ChatActionSchema } from './chat.js';
 import { BROADCAST_LABEL_MAX, BROADCAST_SESSIONS_MAX } from './broadcast.js';
 import { OperatorNoticeSchema } from './operator.js';
@@ -108,6 +108,7 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Takes `model` and `effort` on `session.launch` and answers `models.list` (#58). */ models: z.boolean().optional(),
   /** Drives OMP over its RPC: launching `omp` sessions is possible when the binary is there (`models.list` says so). */ omp: z.boolean().optional(),
   /** Takes `session.model`: a live session's model and effort changed (#58, lot 2). */ modelSwitch: z.boolean().optional(),
+  /** Takes `session.adopt`: « Rattacher à Ledge » (spec 2026-12-01 rattacher). */ adopt: z.boolean().optional(),
   /** Answers `session.commands`: the slash commands a session's agent offers. */ commands: z.boolean().optional(),
   /** Takes `approval` on an OMP `session.launch` (auto mode). */ ompApproval: z.boolean().optional(),
   /** Its home folder, so a client shows the folders under it as `~` (absent from older daemons). */ home: z.string().optional(), mobile: z.boolean().optional(),
@@ -194,6 +195,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   SessionAsideSchema,
   /** Answer to the requester of a `session.launch`: the session exists (its `session.updated` is broadcast as usual). */
   z.object({ type: z.literal('session.launched'), id: z.string() }),
+  /** Answer to the requester of a `session.adopt`: the session is Ledge's now; on `resume` the requester opens its terminal. */
+  z.object({ type: z.literal('session.adopted'), id: z.string(), path: AdoptPathSchema }),
   z.object({ type: z.literal('recents'), recents: z.array(RecentSchema) }),
   /** Answer to the requester of a `folder.list` or `folder.create`: `path` resolved (`~` expanded), `parent` null at the
    *  root, `entries` its subfolders by name (hidden ones left out). A failure keeps the asked path and says why in `error`,
@@ -355,7 +358,10 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session.register'), session: SessionSchema }),
   /** `agent` and `cwd` describe the session when the daemon does not know it yet (a hook from an agent started without ledge). */
   z.object({ type: z.literal('session.event'), id: z.string(), event: SessionEventSchema, agent: ToolSchema.optional(), cwd: z.string().optional(),
-    /** The OpenRig seat the agent runs in (`OPENRIG_SESSION_NAME`, `pod-member@rig`), when OpenRig launched it. */ rigSeat: RigSeatNameSchema.optional() }),
+    /** The OpenRig seat the agent runs in (`OPENRIG_SESSION_NAME`, `pod-member@rig`), when OpenRig launched it. */ rigSeat: RigSeatNameSchema.optional(),
+    /** Where the agent runs, from an agent Ledge did not launch (spec 2026-12-01 rattacher §2). */ where: AgentWhereSchema.optional() }),
+  /** « Rattacher à Ledge » on a read-only session (spec 2026-12-01 rattacher §3); `cancel` withdraws one still `waiting`. */
+  z.object({ type: z.literal('session.adopt'), id: z.string(), cancel: z.literal(true).optional() }),
   z.object({ type: z.literal('session.unregister'), id: z.string(), exitCode: z.number().int().nullable() }),
   z.object({ type: z.literal('snapshot.request') }),
   /** #40: the chat, its cards and the operator's point left Ledge. An older front's message still parses, by its name only, so
