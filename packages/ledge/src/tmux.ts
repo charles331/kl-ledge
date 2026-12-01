@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { paths } from './paths.js';
 import { log } from './log.js';
 import { optionValue } from './term/windowSize.js';
+import { isPaneAddress, paneAddress, parsePaneAddress } from '@ledge/protocol';
 
 /**
  * OpenRig's identity of the seat a shell belongs to. An agent is that seat only when launched from the seat's own shell
@@ -171,17 +172,8 @@ export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => 
   };
 }
 
-/**
- * A pane Ledge adopted where it runs, on any tmux server (spec 2026-12-01 rattacher §4.2): `%<n>:<socket path>`, kept in
- * `Session.tmuxSession` so every tmux call reaches it. Ledge's own sessions are `ledge-<id>` and OpenRig's seats
- * `pod-member@rig`: neither starts with `%`.
- */
-export const paneAddress = (socket: string, pane: string): string => `${pane}:${socket}`;
-export function parsePaneAddress(name: string): { socket: string; pane: string } | null {
-  const m = /^(%\d+):(\/.*)$/.exec(name);
-  return m ? { pane: m[1]!, socket: m[2]! } : null;
-}
-export const isPaneAddress = (name: string): boolean => parsePaneAddress(name) !== null;
+// A pane adopted where it runs is addressed as `%<n>:<socket path>` (@ledge/protocol, spec 2026-12-01 rattacher §4.2).
+export { isPaneAddress, paneAddress, parsePaneAddress };
 
 /** An OpenRig seat's tmux session: `pod-member@rig`. Ledge names its own `ledge-<id>`, never with an `@`; an adopted pane's address may hold one in its socket path. */
 export const isSeatSession = (name: string): boolean => name.includes('@') && !isPaneAddress(name);

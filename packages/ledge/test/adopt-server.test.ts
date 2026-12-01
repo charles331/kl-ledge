@@ -13,9 +13,10 @@ import { runAdopt } from '../src/cli/adopt.js';
 import { realProcesses } from '../src/daemon/processes.js';
 import type { Tmux } from '../src/tmux.js';
 import { until } from './helpers.js';
+import { History } from '../src/daemon/history.js';
 
 // Through the daemon (spec 2026-12-01 rattacher): the hook's `where` kept, a pane adopted, its agent stopped by its process.
-let store: Store; let srv: Awaited<ReturnType<typeof startServer>>; let agent: ChildProcess; let where: AgentWhere;
+let history: History; let store: Store; let srv: Awaited<ReturnType<typeof startServer>>; let agent: ChildProcess; let where: AgentWhere;
 const procs = realProcesses();
 const typed: string[] = [];
 const tmux = {
@@ -33,7 +34,8 @@ beforeEach(async () => {
   await new Promise<void>(r => agent.stdout!.once('data', () => r()));
   where = { pid: agent.pid!, pidStart: procStat(agent.pid!)!.start, tmux: { socket: '/tmp/tmux-test/default', pane: '%3' } };
   store = new Store();
-  srv = await startServer({ store, tmux, port: 0, processes: procs });
+  history = new History({ dir: join(process.env.LEDGE_HOME!, 'history') });
+  srv = await startServer({ store, tmux, port: 0, processes: procs, history });
 });
 afterEach(async () => { agent.kill('SIGKILL'); await srv.close(); });
 
@@ -60,6 +62,8 @@ describe('« Rattacher à Ledge » through the daemon', () => {
     c.send({ type: 'session.adopt', id: 'rex-1' });
     expect(await c.next('session.adopted')).toEqual({ type: 'session.adopted', id: 'rex-1', path: 'pane' });
     expect(store.get('rex-1')).toMatchObject({ source: 'launcher', tmuxSession: '%3:/tmp/tmux-test/default', where });
+    // The moment stays in its thread, for every front, open then or not.
+    expect(history.items('rex-1').filter(i => i.kind === 'notice' && i.adopted)).toEqual([expect.objectContaining({ notice: 'other', adopted: 'pane', text: 'Rattachée à Ledge · dans son volet tmux' })]);
     c.send({ type: 'session.kill', id: 'rex-1' });
     await until(() => store.get('rex-1')?.state === 'exited');
     expect(procs.alive(where.pid, where.pidStart)).toBe(false);

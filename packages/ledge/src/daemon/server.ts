@@ -1107,7 +1107,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       typing.add(id); respawned.set(id, Date.now());
     },
     release: id => { typing.delete(id); },
-    adopted: (id, path) => broadcast({ type: 'session.adopted', id, path }),
+    adopted: (id, path) => { history?.recordAdopted(id, path, now()); broadcast({ type: 'session.adopted', id, path }); },
     failed: (id, code, message) => broadcast({ type: 'error', id, message, request: 'session.adopt', code })
   }, opts.adopt);
   adopter.settle(store.all());

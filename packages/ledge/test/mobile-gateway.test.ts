@@ -2018,3 +2018,11 @@ describe('phone gateway: « Rattacher à Ledge » (spec 2026-12-01 rattacher)', 
     expect(JSON.stringify(g.fm.sent)).not.toContain('SECRET');
   });
 });
+
+describe('phone gateway: the thread line of « Rattacher à Ledge »', () => {
+  it('reaches the phone with its path', async () => {
+    const { toPhoneItem } = await import('../src/mobile/project.js');
+    const item = { kind: 'notice', id: 'adopted-1', at: T0, turn: 0, notice: 'other', adopted: 'resume', text: 'Rattachée à Ledge · même conversation' } as const;
+    expect(toPhoneItem(item).item).toMatchObject({ kind: 'notice', adopted: 'resume', text: 'Rattachée à Ledge · même conversation' });
+  });
+});

@@ -311,6 +311,12 @@ export class History {
       summary: said ? `${task.title}\n${quote(said)}` : task.title, text: `Tâche « ${task.title} » ${what} ${tr.toName}${tr.op === 'done' ? ' (terminée)' : ''}` });
   }
 
+  /** The moment a session was brought into Ledge (spec 2026-12-01 rattacher): one line of its thread, kept with it. */
+  recordAdopted(id: string, path: 'pane' | 'resume', at: string): ThreadItem {
+    return this.put(id, { kind: 'notice', id: `adopted-${at}`, at, turn: this.turns.get(id) ?? 0, notice: 'other', adopted: path,
+      text: path === 'pane' ? 'Rattachée à Ledge · dans son volet tmux' : 'Rattachée à Ledge · même conversation' });
+  }
+
   /** The mailbox's outcome for a card; a `read` card stays read, a `delivered` one is not failed (a broadcast's card: one
    *  recipient got it, another could not). */
   markSent(senderId: string, rid: string, status: 'delivered' | 'failed'): void {

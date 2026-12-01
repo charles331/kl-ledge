@@ -52,8 +52,8 @@ describe('a pane on a tmux server Ledge did not start', () => {
     await sleep(200);
     expect(await panes.capture(a, 5)).toContain('hello-agent;');
     expect((await t(['capture-pane', '-p', '-t', otherPane])).stdout).not.toContain('hello-agent');
-    expect(await panes.panePid(a)).toBeGreaterThan(1);
-    expect(await panes.width(a)).toBeGreaterThan(0);
+    expect(await panes.panePid!(a)).toBeGreaterThan(1);
+    expect(await panes.width!(a)).toBeGreaterThan(0);
   });
 
   it('is there while it holds the agent, gone otherwise or once the pane is', async () => {

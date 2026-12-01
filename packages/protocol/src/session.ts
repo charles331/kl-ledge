@@ -287,6 +287,17 @@ export function isStoppedOmpSeat(s: Pick<Session, 'source' | 'tool' | 'backend' 
   return isOmpSeat(s) && s.state === 'exited' && !isArchived(s);
 }
 
+/**
+ * A pane Ledge adopted where it runs, on any tmux server (spec 2026-12-01 rattacher §4.2): `%<n>:<socket path>`, kept in
+ * `Session.tmuxSession`. Ledge's own sessions are `ledge-<id>` and OpenRig's seats `pod-member@rig`: neither starts with `%`.
+ */
+export const paneAddress = (socket: string, pane: string): string => `${pane}:${socket}`;
+export function parsePaneAddress(name: string): { socket: string; pane: string } | null {
+  const m = /^(%\d+):(\/.*)$/.exec(name);
+  return m ? { pane: m[1]!, socket: m[2]! } : null;
+}
+export const isPaneAddress = (name: string): boolean => parsePaneAddress(name) !== null;
+
 /** What « Rattacher à Ledge » would do with a session, known before the click (spec 2026-12-01 rattacher §3.3). A forecast: the
  *  daemon checks again, so `pane` can still end in `pane_not_found` and `resume` in `no_conversation` or `process_gone`. */
 export type AdoptPlan = AdoptPath | 'not_located' | 'unsupported';
