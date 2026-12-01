@@ -33,6 +33,7 @@ import { useAttachments } from '../ui/useAttachments';
 import { Checklist } from './Checklist';
 import { startedHere } from './launchStarted';
 import { Reply, replyFailure, replyProblem } from './Reply';
+import { AdoptFoot, AdoptToast, adoptShown } from './SessionAdopt';
 import { ChangeSheet, SessionModelChip, SessionModelNote, available as modelSwitchable } from './SessionModel';
 import { EndErrorNotice, EndFooter, EndSheet } from './SessionClose';
 import { closeHeld, endedAtLabel, endingOf, lastEndOp, resumeHeld } from '../model/sessionEnd';
@@ -306,6 +307,8 @@ export function Thread({ store, sessionId, storage, onReconnect, panel, forge }:
   const shut = closeHeld(session, ops, boot, now);
   // What the PC can do from a phone, for a session Ledge launched: an older PC shows neither Close nor Resume.
   const closable = !!state.daemon?.sessionClose && !session.readOnly;
+  // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html s10): its card takes the foot of a read-only session, and of one whose adoption failed.
+  const adoptFoot = adoptShown(!!state.daemon?.adopt, session, state.adoptFailures[sessionId]);
   const endError = ending.kind === 'open' && ending.error && ending.error.op !== cleared ? ending.error : null;
   const openSheet = (mode: 'close' | 'resume') => { setCleared(endOp); setSent(false); setSheet(mode); };
   // An OMP seat launched by OpenRig has no thread Ledge reads: in the panel, its terminal instead (as on Desktop).
@@ -353,7 +356,9 @@ export function Thread({ store, sessionId, storage, onReconnect, panel, forge }:
       )}
       {/* A decision still waits once the session ended: its foot stays, above « Session terminée » (design-ux, 19:43Z). */}
       {ending.kind !== 'open' && (asked.length > 0 || answered !== null) && <TaskFoot store={store} session={session} tasks={asked} sent={answered} onSent={setAnswered} />}
-      {ending.kind === 'open' && (asked.length > 0 || answered !== null)
+      {adoptFoot
+        ? <AdoptFoot store={store} session={session} onResume={() => openSheet('resume')} />
+        : ending.kind === 'open' && (asked.length > 0 || answered !== null)
         ? <TaskFoot store={store} session={session} tasks={asked} sent={answered} onSent={setAnswered} />
         : ending.kind === 'open'
         ? <Reply name={session.name} focusAtEnd={focusOnOpen} composer={wide && physicalKeyboard() ? { ...composer, placeholder: `${composer.placeholder} · ${copy.sessions.keysHint}` } : composer} draft={draft} onDraft={changeDraft} onSend={send} fresh={fresh} taken={takenNow} checking={last?.phase === 'uncertain' && fresh} error={error} onReconnect={onReconnect} images={images} dialog={dialog}
@@ -361,6 +366,7 @@ export function Thread({ store, sessionId, storage, onReconnect, panel, forge }:
           alert={endError && <EndErrorNotice error={endError} fresh={fresh} onRetry={() => openSheet('close')} onReconnect={onReconnect} />}
           {...(modelSwitchable(state.daemon, session) ? { lead: <SessionModelChip store={store} session={session} />, leadNote: <SessionModelNote store={store} session={session} /> } : {})} />
         : <EndFooter key={ending.kind} ending={ending.kind === 'ended' && ending.error?.op === cleared ? { ...ending, error: null } : ending} name={session.name} canResume={closable} resumeHeld={resumeHeld(session, ops, boot, now)} readOnly={!!session.readOnly} fresh={fresh} focus={sent} onResume={() => openSheet('resume')} onReconnect={onReconnect} />}
+      <AdoptToast store={store} />
       <SessionFoot store={store} forge={forge} session={session} wide={side} threshold={state.device?.contextNear ?? CONTEXT_NEAR} onModel={() => setModel(true)} />
       </>}
       {more && <SessionMore store={store} session={session} closable={closable && !omp} closing={shut} onClose={() => setMore(false)}

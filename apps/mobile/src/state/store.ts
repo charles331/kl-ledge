@@ -2,12 +2,13 @@
 // of it. Every write is an operation named by a uuid, sent again with that same uuid after a lost connection.
 import { useSyncExternalStore } from 'react';
 import {
-  PhoneClientMessageSchema, type PhoneSessionOrder, type Assertion, type DeviceKind, type DevicePrefs, type PcAction, type PhoneFolder, type PhoneLaunch, type OperationReason, type ProjectColor, type AttachmentRef, type CapabilitiesByTool, type Credential, type ImageUpload, type PhoneClientMessage, type PhonePending, type PhoneServerMessage,
+  AdoptFailureSchema, PhoneClientMessageSchema, type PhoneSessionOrder, type Assertion, type DeviceKind, type DevicePrefs, type PcAction, type PhoneFolder, type PhoneLaunch, type OperationReason, type ProjectColor, type AttachmentRef, type CapabilitiesByTool, type Credential, type ImageUpload, type PhoneClientMessage, type PhonePending, type PhoneServerMessage,
   type ModelRefusal, type PhoneChecklist, type PhoneModelChoice, type PhoneProject, type PhoneRigRow, type PhoneSlashCommand, type PhoneSession, type PhoneTask, type PushSubscription, type ThreadItem, type BrainChoice, type PhoneHarnessUsage, type HumanAsk, type HumanAnswer, type HumanChannel, type OpenRigAction, type ForgeAction, type PhoneRoutine, type PhoneRoutineDetail
 } from '@ledge/protocol';
 import type { PhoneLink } from '../link/link';
 import { getAssertion } from '../link/webauthn';
 import { adoptRuns } from '../model/sessionEnd';
+import type { AdoptFailed } from '../model/adopt';
 import { createImages } from './images';
 import type { ActionResult } from './actionResult';
 import { PC_STALL_MS, pcFailed, pcProgress, pcRunning, pcSnapshot, type PcRun } from './pc';
@@ -36,7 +37,7 @@ export interface MobileState {
   /** `id`, `kind`, `name`: this device as the PC knows it (absent from an older PC; `name` absent: none given yet). */
   device: { confirm: boolean; /** Its passkey can bring it back after a reinstall: without it, « Mettre à jour la passkey ». */ recover?: true; push?: 'on' | 'off' | 'stale' | 'unavailable'; chat?: true; contextNear?: number; id?: string; kind?: DeviceKind; name?: string; /** This device's own settings (`daemon.settings`). */ prefs?: DevicePrefs } | null;
   /** `update`: the PC can install a version and restart; `restart`: it can restart (both absent from daemons before 0.27.0). */
-  daemon: { version: string; name: string; boot?: string; models?: true; update?: true; restart?: true; checklist?: true; sessionClose?: true; terminal?: true; terminalInput?: true; commands?: true; /** Takes `session.broadcast` (« Écrire au groupe »). */ broadcast?: true; /** Answers `openrig.row`. */ rigRows?: true; /** Sends `projects` and places sessions in them: the iPad's Atelier. */ atelier?: true; /** Takes `device.prefs` and `context.set` (Réglages). */ settings?: true; /** Takes `project.*` (Réglages › Projets). */ projectEdit?: true; /** Browses its folders and adds them to projects. */ projectFolders?: true; /** Sends `usage.state`. */ usage?: true; /** Answers `openrig.asks` (« À toi »). */ openrig?: true; /** Answers the `rigs.*` reads and takes their actions (M4, the Rigs tab). */ rigs?: true; /** Takes `session.launch` (« Nouvelle session »). */ launch?: true; /** Keeps the device's conversations 7 days (M3 Q33). */ conversations?: true; /** Answers `forge.state` and `forge.detail`, takes `forge.act` (M5, the MR/PR tab). */ forge?: true; /** Issue #16: sends `sessionOrder`, takes `session.order`. */ sessionOrder?: true; /** #40 D2: takes `task.answer` (a decision answered in its thread). */ taskAnswer?: true } | null;
+  daemon: { version: string; name: string; boot?: string; models?: true; update?: true; restart?: true; checklist?: true; sessionClose?: true; /** Takes `session.adopt` (« Rattacher à Ledge »). */ adopt?: true; terminal?: true; terminalInput?: true; commands?: true; /** Takes `session.broadcast` (« Écrire au groupe »). */ broadcast?: true; /** Answers `openrig.row`. */ rigRows?: true; /** Sends `projects` and places sessions in them: the iPad's Atelier. */ atelier?: true; /** Takes `device.prefs` and `context.set` (Réglages). */ settings?: true; /** Takes `project.*` (Réglages › Projets). */ projectEdit?: true; /** Browses its folders and adds them to projects. */ projectFolders?: true; /** Sends `usage.state`. */ usage?: true; /** Answers `openrig.asks` (« À toi »). */ openrig?: true; /** Answers the `rigs.*` reads and takes their actions (M4, the Rigs tab). */ rigs?: true; /** Takes `session.launch` (« Nouvelle session »). */ launch?: true; /** Keeps the device's conversations 7 days (M3 Q33). */ conversations?: true; /** Answers `forge.state` and `forge.detail`, takes `forge.act` (M5, the MR/PR tab). */ forge?: true; /** Issue #16: sends `sessionOrder`, takes `session.order`. */ sessionOrder?: true; /** #40 D2: takes `task.answer` (a decision answered in its thread). */ taskAnswer?: true } | null;
   /** The user's projects, in their order (`daemon.atelier`): the Atelier's rooms. Kept for an offline start; empty from an older PC. */
   projects: PhoneProject[];
   /** Issue #16: this PC's sessions in the order the person chose, by project id ('' for « Sans projet »); null from an older PC. */
@@ -55,6 +56,10 @@ export interface MobileState {
   projectFolders: Record<string, PhoneFolder[] | 'gone'>;
   /** Why the last model change of a session failed after the PC accepted it, by session id. Kept until a new change is sent or the session's model or effort changes. */
   modelFailures: Record<string, ModelRefusal>;
+  /** « Rattacher à Ledge »: why a session's last adoption did not happen, and its state then (the note follows it, complement §5). */
+  adoptFailures: Record<string, AdoptFailed>;
+  /** The toast an adoption this phone asked for ends with (`seq` tells two apart); null until one. */
+  adoptNotice: { id: string; kind: 'done' | 'cancelled' | 'busy' | 'unsupported'; seq: number } | null;
   /** True from a snapshot until the channel is lost: what is shown is the PC's state now, not the last known one. */
   fresh: boolean;
   /** When the PC last said something about its sessions. */
@@ -160,6 +165,8 @@ export interface MobileStore {
   requestRigRow(qitem: string): void;
   /** Changes a live session's model and effort (`null`: the agent's own default). Resolves when the PC answers; a late failure lands in `getState().modelFailures`. */
   changeModel(id: string, model: string | null, effort: string | null): Promise<ActionResult>;
+  /** « Rattacher à Ledge » on a read-only session (`cancel`: withdraws one still waiting). Its end lands in `adoptFailures` or `adoptNotice`. */
+  adopt(id: string, cancel?: boolean): Promise<ActionResult>;
   /** Writes one message to several sessions at once (at most 32). Resolves when the PC answers, with who got it (`sent`, names) and who did not. */
   broadcast(sessions: string[], text: string): Promise<ActionResult & { sent?: string[]; refused?: { name: string; reason: string }[] }>;
   /**
@@ -285,6 +292,11 @@ function failuresKept(failures: Record<string, ModelRefusal>, before: Map<string
 }
 
 export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
+  /** The sessions this phone asked to bring into Ledge and has not heard the end of: only it toasts that end (complement §7). */
+  const adoptAsked = new Set<string>();
+  let noticeSeq = 0;
+  const notice = (id: string, kind: NonNullable<MobileState['adoptNotice']>['kind']) => set({ adoptNotice: { id, kind, seq: ++noticeSeq } });
+  const adoptEnded = (id: string) => { if (id in state.adoptFailures) { const { [id]: _drop, ...rest } = state.adoptFailures; set({ adoptFailures: rest }); } };
   const last = loadLastState(storage);
   let state: MobileState = {
     sessions: new Map((last?.sessions ?? []).map(s => [s.id, s])),
@@ -299,6 +311,8 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
     commands: {},
     rigRows: {},
     modelFailures: {},
+    adoptFailures: {},
+    adoptNotice: null,
     folderListing: null,
     recentFolders: null,
     projectFolders: {},
@@ -517,6 +531,17 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
         return;
       case 'models.listing':
         set({ models: { ...state.models, [m.tool]: { models: m.models, ...(m.error ? { error: true as const } : {}) } } });
+        return;
+      case 'session.adopted':
+        adoptEnded(m.id);
+        if (adoptAsked.delete(m.id)) notice(m.id, 'done');
+        return;
+      case 'session.adopt.failed':
+        adoptEnded(m.id);
+        if (m.reason === 'cancelled' || m.reason === 'busy' || m.reason === 'unsupported') { if (adoptAsked.delete(m.id)) notice(m.id, m.reason); return; }
+        adoptAsked.delete(m.id);
+        { const said = (m as { message?: unknown }).message;
+          set({ adoptFailures: { ...state.adoptFailures, [m.id]: { reason: m.reason, state: state.sessions.get(m.id)?.state, ...(typeof said === 'string' ? { message: said } : {}) } } }); }
         return;
       case 'session.model.failed':
         if (!state.sessions.has(m.id)) return;
@@ -751,7 +776,7 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
     previewsDirty = false;
     clearLastState(storage);
     clearOps(storage);
-    set({ sessions: new Map(), threads: new Map(), previews: new Map(), capabilities: null, device: null, daemon: null, projects: [], sessionOrder: null, fresh: false, syncedAt: null, ops: {}, tasks: new Map(), checklists: new Map(), pc: null, models: {}, commands: {}, rigRows: {}, modelFailures: {}, folderListing: null, recentFolders: null, projectFolders: {}, usage: null, usageAlert: null, asks: null, asksChannel: null, routines: null, routineDetails: {} });
+    set({ sessions: new Map(), threads: new Map(), previews: new Map(), capabilities: null, device: null, daemon: null, projects: [], sessionOrder: null, fresh: false, syncedAt: null, ops: {}, tasks: new Map(), checklists: new Map(), pc: null, models: {}, commands: {}, rigRows: {}, modelFailures: {}, adoptFailures: {}, adoptNotice: null, folderListing: null, recentFolders: null, projectFolders: {}, usage: null, usageAlert: null, asks: null, asksChannel: null, routines: null, routineDetails: {} });
     modelAsks.clear(); commandAsks.clear(); rigAsks.clear();
     stopPcWatch();
   }
@@ -845,6 +870,22 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
       if (!m.success) return;
       modelAsks.add(tool);
       send(m.data);
+    },
+
+    adopt(id, cancel) {
+      const op = write(o => ({ type: 'session.adopt', op: o, id, ...(cancel ? { cancel: true as const } : {}) }));
+      if (op === null) return Promise.resolve({ status: 'failed' });
+      if (!cancel) { adoptAsked.add(id); adoptEnded(id); }
+      return finalOf(op).then(r => {
+        // Refused at once: a toast when nothing about the session changed, the note otherwise (complement §2, §7).
+        if (r.status === 'rejected' && !cancel) {
+          adoptAsked.delete(id);
+          const why = AdoptFailureSchema.safeParse(r.reason);
+          if (why.success && (why.data === 'busy' || why.data === 'unsupported')) notice(id, why.data);
+          else if (why.success) set({ adoptFailures: { ...state.adoptFailures, [id]: { reason: why.data, state: state.sessions.get(id)?.state } } });
+        }
+        return r;
+      });
     },
 
     changeModel(id, model, effort) {

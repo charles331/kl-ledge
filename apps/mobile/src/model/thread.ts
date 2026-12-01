@@ -134,6 +134,8 @@ export function threadItems(items: PcItem[], session: PhoneSession, ops: Record<
     else if (i.kind === 'prompt') out.push({ key: i.id, kind: 'me', text: i.text, at: i.at, ...(i.images?.length ? { images: i.images } : {}), ...(claimed.has(i.id) ? { delivery: 'taken' as const } : {}), ...mark(i.id) });
     else if (i.kind === 'reply') out.push({ key: i.id, kind: 'agent', text: i.text, at: i.at, ...mark(i.id) });
     else if (i.kind === 'tool' && i.images?.length) out.push({ key: i.id, kind: 'capture', label: isBrowserCapture(i.tool) ? copy.thread.capture : toolShortName(i.tool), at: i.at, images: i.images });
+    // « Rattacher à Ledge »: the dated line of the moment it came under Ledge (mockup s10 C).
+    else if (i.kind === 'notice' && i.adopted) out.push({ key: i.id, kind: 'event', label: `${i.adopted === 'pane' ? copy.adopt.markPane : copy.adopt.markResume} · ${clock(i.at)}`, at: i.at });
     else if (i.kind === 'permission') {
       const label = eventLabel(i, session.id, ops, self);
       if (label) out.push({ key: i.id, kind: 'event', label, at: i.at });

@@ -357,6 +357,28 @@ const fr = {
     /** Next to « Terminée » in the list: today's time, yesterday, or the day. */
     at: (time: string) => `à ${time}`, yesterday: 'hier', on: (day: string) => `le ${day}`
   },
+  /** « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html s10, complément ledge-rattacher-complement.md §1, §2, §8), au tutoiement. */
+  adopt: {
+    action: 'Rattacher à Ledge', attaching: 'Rattachement…', cancel: 'Annuler', retry: 'Réessayer', resumeHere: 'Reprendre dans Ledge',
+    body: 'Rattache-la pour lui répondre d’ici. À sa prochaine pause, elle sera reprise dans Ledge, sur le PC.',
+    bodyPane: 'Rattache-la pour lui répondre d’ici : Ledge la prend en main sans l’arrêter.',
+    bodyEnded: 'Elle est arrêtée : rattache-la pour la reprendre dans Ledge, sur la même conversation.',
+    pendingDropped: (n: string) => `${n} attend une réponse dans son terminal : rattachée, elle est arrêtée tout de suite. La demande en attente sera abandonnée : dis-lui de continuer après la reprise.`,
+    waiting: (n: string) => `En attente d’une pause de ${n}.`, waitingBody: 'Elle finit son tour ; rien n’est interrompu.',
+    stopping: (n: string) => `Arrêt de ${n} dans son terminal…`, stoppingBody: 'Sa conversation est enregistrée ; il est trop tard pour annuler.',
+    resuming: (n: string) => `Reprise de ${n} dans Ledge…`, resumingBody: 'Même conversation, dans le tmux de Ledge.',
+    steps: ['Pause', 'Arrêt', 'Reprise dans Ledge'] as readonly string[],
+    done: (n: string) => `${n} est rattachée à Ledge.`, cancelled: (n: string) => `Rattachement de ${n} annulé : rien n’a changé.`,
+    busy: (n: string) => `Un rattachement de ${n} est déjà en cours.`, unsupported: 'Rattachement possible pour Claude Code et Codex seulement.',
+    markPane: 'Rattachée à Ledge · dans son volet tmux', markResume: 'Rattachée à Ledge · même conversation',
+    gone: (n: string) => `${n} s’est arrêtée et sa conversation ne peut pas être reprise.`, goneBody: 'Son fil reste lisible ici.',
+    stopFailed: (n: string) => `${n} ne s’est pas arrêtée.`, stopFailedBody: 'Elle tourne toujours dans son terminal ; rien n’a changé.',
+    paneNotFound: (n: string) => `Le volet tmux de ${n} est introuvable.`, paneNotFoundBody: (n: string) => `Il a été fermé, ou son serveur tmux ne répond plus ; ${n} reste en lecture seule.`,
+    notLocated: (n: string) => `Ledge ne sait pas où tourne ${n}.`, notLocatedBody: 'Elle a été lancée avant la mise à jour de Ledge, ou par l’app Codex : réponds dans son terminal, sur le PC.',
+    noConversation: (n: string) => `Ledge ne trouve pas la conversation de ${n}.`, noConversationBody: 'Sans elle, impossible de la reprendre ailleurs : réponds dans son terminal, sur le PC.',
+    resumeFailed: (n: string, why: string) => `${n} est arrêtée, mais sa reprise dans Ledge a échoué : ${why}.`,
+    resumeFailedBody: 'La session est terminée, sa conversation intacte : tu peux la reprendre dans Ledge.'
+  },
   thread: {
     back: 'Retour aux sessions', title: 'Conversation avec un agent',
     terminal: (bot: string) => `Ouvrir le terminal de ${bot}`,
