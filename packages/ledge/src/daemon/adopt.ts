@@ -178,20 +178,24 @@ export function createAdopter(deps: AdoptDeps, opts: AdoptOptions = {}) {
       // Proof it runs (§5.4): a hook of the new agent, else, once the check's time is up, its tmux session still there (Ledge's
       // own session runs the agent as its command: it ends with it). No proof is a failed resume, never a success.
       const hooked = (x: Session) => !!x.lastHookAt && Date.parse(x.lastHookAt) >= at;
+      // The terminal the respawn gave it: a session put on another one since (a close, a resume, a model change) is not ours to judge.
+      const pane = store.get(id)?.tmuxSession;
       for (const end = Date.now() + resumeCheckMs; ;) {
         const s = store.get(id);
         if (!s) { running.delete(id); return; }
+        if (s.tmuxSession !== pane) { clear(id); running.delete(id); return; }
         if (s.state === 'exited') return fail(id, 'resume_failed', `${s.name} ended at once after its resume`);
         if (hooked(s)) break;
         if (Date.now() >= end) {
-          const pane = s.tmuxSession;
           const live = !!pane && await deps.tmux.hasSession(pane).catch(() => false);
-          // Read again after the await: a hook that came meanwhile is the proof, and a session changed since is not ours to end.
+          // Read again after the await, in this order: a session put on another terminal since is not ours to judge; one that
+          // ended meanwhile failed, whatever came before; only then a hook that came meanwhile, or the live pane, is the proof.
           const now2 = store.get(id);
           if (!now2) { running.delete(id); return; }
-          if (hooked(now2) || (live && now2.state !== 'exited')) break;
           if (now2.tmuxSession !== pane) { clear(id); running.delete(id); return; }
-          if (now2.state !== 'exited') store.apply(id, { name: 'PaneGone', at: deps.now(), source: 'daemon' });
+          if (now2.state === 'exited') return fail(id, 'resume_failed', `${s.name} ended at once after its resume`);
+          if (hooked(now2) || live) break;
+          store.apply(id, { name: 'PaneGone', at: deps.now(), source: 'daemon' });
           return fail(id, 'resume_failed', `${s.name} gave no sign of running ${resumeCheckMs} ms after its resume`);
         }
         await sleep(Math.min(pollMs, 200));

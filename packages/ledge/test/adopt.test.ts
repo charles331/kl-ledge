@@ -207,6 +207,30 @@ describe('« Rattacher à Ledge »: the resume path (spec §5)', () => {
     expect(r.get().state).toBe('idle');
   });
 
+  it('while the pane is asked: a hook then an end is a failure; a session put on another terminal is never announced (review-qa, P2)', async () => {
+    const held = () => { let answer: (v: boolean) => void = () => {}; const p = new Promise<boolean>(r => { answer = r; }); return { p, answer: (v: boolean) => answer(v) }; };
+    // A hook of the new agent, then its end, while tmux is asked.
+    const a = held(); let askedA = false;
+    const r = rig(rex({ state: 'exited' }), { silent: true, opts: { resumeCheckMs: 20 }, hasSession: () => { askedA = true; return a.p; } });
+    await r.adopter.adopt('cd2d413f');
+    await until(() => askedA);
+    r.set({ state: 'idle', lastHookAt: new Date(Date.now() + 1000).toISOString() });
+    r.set({ state: 'exited', exitedAt: T0 });
+    a.answer(false);
+    await until(() => r.adopted.length > 0 || r.failed.length > 0);
+    expect(r.failed).toEqual([['cd2d413f', 'resume_failed']]); expect(r.adopted).toEqual([]);
+    // The session moved to another terminal while its old one was asked: neither adopted nor failed, left as it is.
+    const b = held(); let askedB = false;
+    const q = rig(rex({ state: 'exited' }), { silent: true, opts: { resumeCheckMs: 20 }, hasSession: () => { askedB = true; return b.p; } });
+    await q.adopter.adopt('cd2d413f');
+    await until(() => askedB);
+    q.set({ tmuxSession: 'ledge-other', state: 'idle' });
+    b.answer(true);
+    await sleep(50);
+    expect(q.adopted).toEqual([]); expect(q.failed).toEqual([]);
+    expect(q.get()).toMatchObject({ tmuxSession: 'ledge-other', state: 'idle' }); expect(q.get().adopting).toBeUndefined();
+  });
+
   it('the resumed agent ends at once: resume_failed', async () => {
     const r = rig(rex(), { resumedExits: true });
     await r.adopter.adopt('cd2d413f');
