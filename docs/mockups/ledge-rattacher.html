@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rattacher à Ledge</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;650&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* « Rattacher à Ledge » : une session lancée hors de Ledge (source hook_only, lecture seule) passe sous Ledge.
+   Bases : apps/desktop/src/session/Reply.tsx (.reply-note), manage/SessionMenu.tsx, term (bannière « outside »),
+   packages/ledge/src/tui/ui/SessionCard.tsx et theme.ts (palettes), apps/mobile (Thread, EndFooter, tokens de packages/ui),
+   habillage Atelier « Établi » (docs/mockups/ide-atelier/atelier.css, repris de ledge-closed-reply.html). */
+:root{ --at-base:#221f1b; --at-coral:#f27a63; --at-b:oklch(from var(--at-base) l min(c, .04) h);
+  --at-pane:var(--at-b); --at-side:oklch(from var(--at-b) calc(l - .018) c h); --at-well:oklch(from var(--at-b) calc(l - .04) c h);
+  --at-bench:oklch(from var(--at-b) calc(l - .068) calc(c * .9) h); --at-card:oklch(from var(--at-b) calc(l + .04) c h); --at-raise:oklch(from var(--at-b) calc(l + .075) c h);
+  --at-ink:oklch(from var(--at-b) .95 calc(c * .9 + .004) h); --at-ink2:oklch(from var(--at-b) .69 calc(c + .004) h);
+  --at-line:oklch(from var(--at-ink) l c h / .09); --at-line2:oklch(from var(--at-ink) l c h / .17);
+  --field:var(--at-well); --note:#a78bfa; --warn:#e0b04f; --ok:#5fb98b; --bad:#f08a7a; --on-coral:#2a1410;
+  /* Téléphone : tokens sombres de packages/ui/src/styles/tokens.css. */
+  --ph-bg:oklch(.145 0 0); --ph-card:oklch(.205 0 0); --ph-fg:oklch(.985 0 0); --ph-mut:oklch(.708 0 0); --ph-line:#ffffff1a; --ph-raise:oklch(.269 0 0);
+  --ph-primary:oklch(.444 .177 26.899); --ph-primary-fg:oklch(.971 .013 17.38); --ph-warn:#fbbf24; --ph-bad:oklch(.704 .191 22.216); --ph-ok:#34d399;
+  /* TUI : PALETTES.dark de packages/ledge/src/tui/theme.ts. */
+  --t-bg:#171514; --t-fg:#e6e0dc; --t-dim:#8f8681; --t-faint:#5f5854; --t-line:#3a3532; --t-coral:#f07a62; --t-blue:#7fb2ec; --t-red:#f0806e;
+  --t-yellow:#e6c46a; --t-green:#86cf9d; --t-bar:#1f1d1b; --t-key:#2c2926; --t-primary:#3a201b;
+  color-scheme:dark }
+:root[data-theme="light"]{ --at-base:#fbf7f1; --at-coral:#d6543d; --at-b:oklch(from var(--at-base) l min(c, .028) h);
+  --at-side:oklch(from var(--at-b) calc(l - .025) c h); --at-well:oklch(from var(--at-b) calc(l - .035) c h); --at-bench:oklch(from var(--at-b) calc(l - .08) calc(c * 1.1) h);
+  --at-card:oklch(from var(--at-b) min(1, l + .02) calc(c * .5) h); --at-raise:oklch(from var(--at-b) calc(l - .055) c h);
+  --at-ink:oklch(from var(--at-b) .24 calc(c + .012) h); --at-ink2:oklch(from var(--at-b) .52 calc(c + .012) h);
+  --at-line:oklch(from var(--at-ink) l c h / .11); --at-line2:oklch(from var(--at-ink) l c h / .2);
+  --field:var(--at-card); --note:#7c3aed; --warn:#a8730f; --ok:#2f8f5f; --bad:#b9382a; --on-coral:#fff;
+  --ph-bg:oklch(1 0 0); --ph-card:oklch(1 0 0); --ph-fg:oklch(.145 0 0); --ph-mut:oklch(.556 0 0); --ph-line:oklch(.922 0 0); --ph-raise:oklch(.97 0 0);
+  --ph-primary:oklch(.505 .213 27.518); --ph-primary-fg:oklch(.971 .013 17.38); --ph-warn:#b45309; --ph-bad:oklch(.505 .213 27.518); --ph-ok:#059669;
+  --t-bg:#f7f3ef; --t-fg:#24201d; --t-dim:#6b625d; --t-faint:#9b928c; --t-line:#cfc6be; --t-coral:#c44a2f; --t-blue:#2c64b0; --t-red:#c2412f;
+  --t-yellow:#8a6100; --t-green:#23824b; --t-bar:#ece6e0; --t-key:#e3dcd6; --t-primary:#f6d9d0;
+  color-scheme:light }
+*{box-sizing:border-box}
+body{margin:0;font-family:'Geist','Segoe UI',system-ui,sans-serif;background:var(--at-bench);color:var(--at-ink);font-size:13px;line-height:18px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0}
+code{font-family:'Geist Mono',monospace;font-size:11.5px}
+header.bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 20px;background:var(--at-side);border-bottom:1px solid var(--at-line)}
+header.bar h1{font-size:14px;font-weight:600;margin:0}
+header.bar .sub{color:var(--at-ink2);font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--at-line2);border-radius:7px;overflow:hidden}
+.seg button{padding:3px 10px;font-size:12px;color:var(--at-ink2);cursor:pointer}
+.seg button.on{background:var(--at-raise);color:var(--at-ink)}
+main{padding:20px;display:flex;flex-direction:column;gap:18px;max-width:1240px;margin:0 auto}
+.lede{background:var(--at-pane);border:1px solid var(--at-line);border-radius:12px;padding:14px 18px;font-size:13px;line-height:20px}
+.lede b{font-weight:600}
+.lede .paths{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+.lede .path{border:1px solid var(--at-line);border-radius:10px;padding:10px 12px;background:var(--at-well);font-size:12.5px;line-height:19px}
+.lede .path h3{margin:0 0 4px;font-size:12.5px;font-weight:600}
+.card{background:var(--at-pane);border:1px solid var(--at-line);border-radius:12px;overflow:hidden}
+.card>h2{font-size:12.5px;font-weight:600;margin:0;padding:10px 14px 0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.card>h2 .n{font-family:'Geist Mono',monospace;font-size:11px;color:var(--at-ink2)}
+.card .why{padding:4px 14px 10px;color:var(--at-ink2);font-size:12px;line-height:18px}
+.card .why b{color:var(--at-ink);font-weight:500}
+.tag{font-size:10.5px;border-radius:8px;padding:0 6px;border:1px solid;color:var(--note);border-color:color-mix(in srgb,var(--note) 45%,transparent);font-weight:500}
+.tag.surf{color:var(--at-ink2);border-color:var(--at-line2)}
+.scene{border-top:1px solid var(--at-line);background:var(--at-bench);padding:16px;display:flex;gap:16px;justify-content:center;flex-wrap:wrap;align-items:flex-start}
+.col{width:470px;display:flex;flex-direction:column;gap:8px}
+.col.w{width:560px}
+.cap{font-size:11.5px;color:var(--at-ink2);display:flex;gap:6px;align-items:baseline}
+.cap .k{font-family:'Geist Mono',monospace;font-size:10.5px;color:var(--at-coral)}
+
+/* ---- Desktop : un onglet de session de l'IDE (Cowork). ---- */
+.pane{border:1px solid var(--at-line);border-radius:10px;background:var(--at-pane);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.tabs{display:flex;align-items:center;gap:4px;height:34px;padding:0 8px;background:var(--at-side);border-bottom:1px solid var(--at-line)}
+.tab{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:7px;background:var(--at-raise);font-size:12.5px;font-weight:500}
+.tab .x{color:var(--at-ink2);font-size:11px;margin-left:4px}
+.bot{display:inline-grid;place-items:center;width:16px;height:16px;color:var(--at-coral);font-size:14px;line-height:1}
+.bot.ro{color:var(--at-ink2);opacity:.75}
+.bot.cx{color:var(--at-ink)}
+.thread{padding:12px 16px 4px;display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:20px}
+.msg-me{align-self:flex-end;max-width:78%;background:var(--at-card);border:1px solid var(--at-line);border-radius:14px 14px 4px 14px;padding:7px 11px}
+.msg-ag{max-width:92%}
+.tool{display:flex;align-items:center;gap:8px;font:11.5px 'Geist Mono',monospace;color:var(--at-ink2);border:1px solid var(--at-line);border-radius:8px;padding:5px 9px;background:var(--at-well)}
+.tool .ok{color:var(--ok)}
+.mark{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--at-ink2)}
+.mark::before,.mark::after{content:'';flex:1;height:1px;background:var(--at-line)}
+.mark b{color:var(--at-ink);font-weight:500}
+.reply-area{padding:8px 12px 12px;display:flex;flex-direction:column;gap:8px}
+/* .reply-note de session.css, avec ses boutons. */
+.rn{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--at-line2);border-radius:12px;background:var(--at-well);font-size:12px;line-height:18px;color:var(--at-ink2)}
+.rn .ic{flex:none;width:16px;height:18px;display:grid;place-items:center;color:var(--at-ink2)}
+.rn .tx{flex:1;display:flex;flex-direction:column;gap:2px}
+.rn strong{color:var(--at-ink);font-weight:500}
+.rn .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.rn.wait{border-color:color-mix(in srgb,var(--at-coral) 35%,var(--at-line2))}
+.rn.wait .ic{color:var(--at-coral)}
+.rn.fail{border-color:color-mix(in srgb,var(--bad) 45%,var(--at-line2));background:color-mix(in srgb,var(--bad) 7%,var(--at-well))}
+.rn.fail .ic{color:var(--bad)}
+.rn.amber{border-color:color-mix(in srgb,var(--warn) 45%,var(--at-line2));background:color-mix(in srgb,var(--warn) 6%,var(--at-well))}
+.rn.amber .ic{color:var(--warn)}
+.rn pre{margin:6px 0 0;padding:6px 8px;border-radius:7px;background:var(--at-bench);border:1px solid var(--at-line);font:11px 'Geist Mono',monospace;color:var(--at-ink);white-space:pre-wrap;word-break:break-all}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:8px;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn.pri{background:var(--at-coral);color:var(--on-coral)}
+.btn.out{border:1px solid var(--at-line2);color:var(--at-ink);background:var(--at-card)}
+.btn.ghost{color:var(--at-ink2)}
+.btn[aria-disabled]{opacity:.6;cursor:default}
+.spin{width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;display:inline-block;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+/* Les trois étapes de la reprise. */
+.steps{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--at-ink2)}
+.steps .st{display:flex;align-items:center;gap:5px}
+.steps .d{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--at-line2)}
+.steps .st.done .d{background:var(--ok);border-color:var(--ok)}
+.steps .st.now{color:var(--at-ink)}
+.steps .st.now .d{border-color:var(--at-coral);background:color-mix(in srgb,var(--at-coral) 40%,transparent)}
+.steps .sep{width:14px;height:1px;background:var(--at-line2)}
+/* Le champ (form .ide-reply.session-reply). */
+.reply{border:1px solid var(--at-line2);border-radius:16px;background:var(--field);display:flex;flex-direction:column}
+.reply.lit{border-color:color-mix(in srgb,var(--at-coral) 50%,var(--at-line2))}
+.ta{min-height:42px;padding:11px 14px 4px;font-size:13px;line-height:20px;color:var(--at-ink2)}
+.tools{display:flex;align-items:center;gap:6px;margin-bottom:8px;padding:0 8px 0 14px}
+.tools .barx{flex:1;font-size:11px;color:var(--at-ink2)}
+.send{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--at-raise);color:var(--at-ink2)}
+.toast{align-self:flex-end;max-width:360px;display:flex;gap:8px;align-items:flex-start;padding:9px 12px;border-radius:10px;background:var(--at-raise);border:1px solid var(--at-line2);box-shadow:0 8px 24px #0005;font-size:12px;line-height:17px}
+.toast .ic{color:var(--ok)}
+.toast.info .ic{color:var(--at-ink2)}
+.pane.tall{min-height:0}
+/* Le menu contextuel (shell/Menu). */
+.menu{width:262px;border:1px solid var(--at-line2);border-radius:10px;background:var(--at-card);box-shadow:0 12px 32px #0006;padding:4px;font-size:12.5px}
+.menu .it{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px}
+.menu .it .h{margin-left:auto;font:10.5px 'Geist Mono',monospace;color:var(--at-ink2)}
+.menu .it.on{background:var(--at-raise)}
+.menu .it.new{background:color-mix(in srgb,var(--at-coral) 14%,transparent)}
+.menu .it.off{color:var(--at-ink2);opacity:.6}
+.menu .it svg{flex:none;color:var(--at-ink2)}
+.menu hr{border:0;border-top:1px solid var(--at-line);margin:4px 2px}
+.menu .nt{padding:4px 8px 6px 30px;font-size:11px;line-height:15px;color:var(--at-ink2)}
+.side{width:250px;border:1px solid var(--at-line);border-radius:10px;background:var(--at-side);padding:8px 6px;font-size:12.5px}
+.side .grp{display:flex;gap:6px;align-items:center;color:var(--at-ink2);font-size:11.5px;padding:4px 8px}
+.side .row{display:flex;flex-direction:column;padding:6px 10px;border-radius:8px}
+.side .row.on{background:var(--at-raise)}
+.side .row .nm{display:flex;gap:6px;align-items:center;font-weight:500}
+.side .row .sb{font-size:11.5px;color:var(--at-ink2);padding-left:22px}
+.side .ro-chip{margin-left:auto;font-size:10.5px;color:var(--at-ink2);border:1px solid var(--at-line2);border-radius:6px;padding:0 5px;font-weight:400}
+/* Le terminal de l'agent (onglet terminal, bannière). */
+.term{background:#121110;color:#d9d2cc;font:11.5px/17px 'Geist Mono',monospace;padding:10px 12px;min-height:120px;white-space:pre}
+:root[data-theme="light"] .term{background:#faf7f3;color:#2b2622}
+.banner{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--at-line);background:var(--at-well);font-size:12px;line-height:17px;color:var(--at-ink2)}
+.banner span{flex:1}
+/* Le chat de Ledge : la carte d'action générique. */
+.chat{width:340px;border:1px solid var(--at-line);border-radius:10px;background:var(--at-pane);padding:12px;display:flex;flex-direction:column;gap:10px;font-size:12.5px;line-height:19px}
+.chat .me{align-self:flex-end;background:var(--at-card);border:1px solid var(--at-line);border-radius:12px 12px 4px 12px;padding:6px 10px;max-width:85%}
+.acard{border:1px solid var(--at-line2);border-radius:10px;background:var(--at-card);padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.acard .k{font-size:10.5px;color:var(--at-ink2);text-transform:uppercase;letter-spacing:.04em}
+.acard .s{color:var(--at-ink2);font-size:12px}
+
+/* ---- TUI ---- */
+.tui{width:100%;background:var(--t-bg);color:var(--t-fg);border:1px solid var(--at-line2);border-radius:8px;overflow:hidden;font:12px/18px 'Geist Mono',monospace}
+.tui .ln{white-space:pre;padding:0 12px;min-height:18px;overflow:hidden;text-overflow:ellipsis}
+.col.tw{width:600px}
+.tui .pad{height:8px}
+.tui .bar{background:var(--t-bar);padding:2px 12px;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.tui .bar.wrap{white-space:normal}
+.tui .dim{color:var(--t-dim)}.tui .faint{color:var(--t-faint)}.tui .co{color:var(--t-coral)}.tui .bl{color:var(--t-blue)}
+.tui .re{color:var(--t-red)}.tui .ye{color:var(--t-yellow)}.tui .gr{color:var(--t-green)}.tui .b{font-weight:600}
+.tui .key{background:var(--t-key);padding:0 4px;border-radius:2px}
+.tui .btnp{background:var(--t-primary);color:var(--t-coral);padding:0 4px}
+.tui .btno{background:var(--t-key);padding:0 4px}
+.tui .toast{position:static;display:inline-block;max-width:none;background:var(--t-key);border:0;border-radius:0;box-shadow:none;padding:0 6px;font:inherit}
+
+/* ---- Téléphone ---- */
+.phone{width:300px;height:600px;border-radius:38px;border:10px solid #2a2a2a;background:var(--ph-bg);color:var(--ph-fg);overflow:hidden;display:flex;flex-direction:column;font-size:13.5px;line-height:20px;position:relative}
+:root[data-theme="light"] .phone{border-color:#d4d4d4}
+.phone .sbar{display:flex;justify-content:space-between;padding:10px 20px 4px;font-size:11.5px;font-weight:600}
+.phone .hd{padding:6px 18px 10px;border-bottom:1px solid var(--ph-line)}
+.phone .back{font-size:12px;color:var(--ph-mut)}
+.phone h4{margin:2px 0 0;font-size:17px;line-height:22px;font-weight:650}
+.phone .meta{font-size:12px;color:var(--ph-mut)}
+.phone .chip{display:inline-flex;margin-top:6px;font-size:11px;border:1px solid var(--ph-line);border-radius:999px;padding:0 8px;color:var(--ph-mut)}
+.phone .feed{flex:1;padding:12px 18px;display:flex;flex-direction:column;gap:10px;overflow:hidden;font-size:13px}
+.phone .feed .me{align-self:flex-end;background:var(--ph-raise);border-radius:14px 14px 4px 14px;padding:6px 10px;max-width:80%}
+.phone .feed .mk{font-size:11.5px;color:var(--ph-mut);text-align:center}
+.phone .ft{border-top:1px solid var(--ph-line);padding:10px 14px 18px;display:flex;flex-direction:column;gap:8px}
+.phone .st{font-size:11.5px;color:var(--ph-mut);display:flex;gap:6px;align-items:center}
+.phone .st .dot{width:6px;height:6px;border-radius:50%;background:var(--ph-mut)}
+.phone .box{border:1px solid var(--ph-line);border-radius:16px;background:var(--ph-card);padding:12px;display:flex;flex-direction:column;gap:6px;font-size:12.5px;line-height:18px;color:var(--ph-mut)}
+.phone .box strong{color:var(--ph-fg);font-weight:600;font-size:13.5px}
+.phone .box.wait{border-color:color-mix(in srgb,var(--ph-primary) 45%,var(--ph-line))}
+.phone .box.fail{border-color:color-mix(in srgb,var(--ph-bad) 55%,var(--ph-line))}
+.phone .pb{display:flex;justify-content:center;align-items:center;gap:6px;height:40px;border-radius:12px;font-weight:600;font-size:13.5px;margin-top:4px}
+.phone .pb.pri{background:var(--ph-primary);color:var(--ph-primary-fg)}
+.phone .pb.out{border:1px solid var(--ph-line);color:var(--ph-fg)}
+.phone .comp{border:1px solid var(--ph-line);border-radius:22px;padding:9px 14px;color:var(--ph-mut);display:flex;justify-content:space-between;align-items:center}
+.phone .comp .s{width:28px;height:28px;border-radius:50%;background:var(--ph-raise);display:grid;place-items:center}
+.phone .ptoast{position:absolute;left:14px;right:14px;top:56px;background:var(--ph-raise);border:1px solid var(--ph-line);border-radius:12px;padding:8px 12px;font-size:12px;line-height:17px;box-shadow:0 8px 24px #0004}
+.phone .steps{color:var(--ph-mut)}.phone .steps .st.now{color:var(--ph-fg)}
+
+/* ---- La fiche ---- */
+section.fiche{background:var(--at-pane);border:1px solid var(--at-line);border-radius:12px;padding:14px 18px;font-size:12.5px;line-height:19px}
+section.fiche h2{font-size:13.5px;margin:4px 0 8px}
+section.fiche h3{font-size:12.5px;margin:14px 0 4px}
+section.fiche table{border-collapse:collapse;width:100%;font-size:12px}
+section.fiche td,section.fiche th{border-top:1px solid var(--at-line);padding:5px 8px;text-align:left;vertical-align:top}
+section.fiche th{color:var(--at-ink2);font-weight:500}
+section.fiche td code{font-size:11px;color:var(--at-ink2)}
+section.fiche ol,section.fiche ul{margin:6px 0 0;padding-left:20px}section.fiche li{margin:5px 0}
+section.fiche .reco{color:var(--at-ink2)}
+@media (max-width:640px){main{padding:12px}.col,.col.w,.tui{width:100%}.lede .paths{grid-template-columns:1fr}.tui{overflow-x:auto}}
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1 id="h1"></h1><span class="sub" id="hsub"></span><span style="flex:1"></span>
+  <span class="seg" id="theme"><button data-v="dark">Sombre</button><button data-v="light">Clair</button></span>
+  <span class="seg" id="lang"><button data-v="fr">FR</button><button data-v="en">EN</button></span>
+</header>
+<main id="main"></main>
+<script>
+/* Les mots de l'application (à porter dans les catalogues i18n) et ceux de la maquette (M). */
+const T = {
+fr: {
+  h1:'Rattacher à Ledge', hsub:'Une session lancée hors de Ledge passe sous Ledge. Maquette à valider par l’utilisateur.',
+  action:'Rattacher à Ledge', cancel:'Annuler', retry:'Réessayer', copy:'Copier la commande', resumeHere:'Reprendre dans Ledge',
+  roStrong:'Lancée hors de Ledge, lecture seule.',
+  roPane:'Rattachez-la pour lui répondre d’ici : Ledge la prend en main dans son volet tmux, sans l’arrêter.',
+  roPlain:'Rattachez-la pour lui répondre d’ici : à sa prochaine pause, Ledge l’arrête puis la reprend sur la même conversation, dans un nouvel onglet. Son terminal actuel revient au shell.',
+  attaching:'Rattachement…',
+  waitStrong:(n)=>`En attente d’une pause de ${n}.`, waitBody:'Elle finit son tour ; rien n’est interrompu.',
+  waitAsk:(n)=>`${n} attend votre réponse dans son terminal : rattachée maintenant, elle vous reposera la question ici.`,
+  stopStrong:(n)=>`Arrêt de ${n} dans son terminal…`, stopBody:'Sa conversation est enregistrée ; il est trop tard pour annuler.',
+  resStrong:(n)=>`Reprise de ${n} dans Ledge…`, resBody:'Même conversation, dans le tmux de Ledge.',
+  steps:['Pause','Arrêt','Reprise dans Ledge'],
+  donePane:(n)=>`${n} est rattachée à Ledge.`, donePlain:(n)=>`${n} est rattachée à Ledge : son terminal s’ouvre dans un nouvel onglet.`,
+  cancelled:(n)=>`Rattachement de ${n} annulé : rien n’a changé.`,
+  markPane:'Rattachée à Ledge · dans son volet tmux', markPlain:'Rattachée à Ledge · même conversation',
+  goneStrong:(n)=>`${n} s’est arrêtée et sa conversation ne peut pas être reprise.`, goneBody:'Son fil reste lisible ici, en lecture seule.',
+  notLocStrong:(n)=>`Ledge ne sait pas où tourne ${n}.`, notLocBody:'Elle a été lancée avant la mise à jour de Ledge, ou par l’app Codex : répondez dans son terminal.',
+  busy:(n)=>`Un rattachement de ${n} est déjà en cours.`, unsupported:'Rattachement possible pour Claude Code et Codex seulement.',
+  tOpen:'attacher',
+  stopFailStrong:(n)=>`${n} ne s’est pas arrêtée.`, stopFailBody:'Elle tourne toujours dans son terminal ; rien n’a changé.',
+  resFailStrong:(n,why)=>`${n} est arrêtée, mais sa reprise dans Ledge a échoué : ${why}.`, resFailBody:'La session est terminée, sa conversation intacte : reprenez-la dans Ledge, ou à la main :',
+  paneStrong:(n)=>`Le volet tmux de ${n} est introuvable.`, paneBody:(n)=>`Il a été fermé, ou son serveur tmux ne répond plus ; ${n} reste en lecture seule.`,
+  why:'claude a quitté au démarrage (code 1)', whyLong:'claude a quitté au démarrage (code 1) : « No conversation found with session ID 6f2c9a1e-3b7d-4e0a-9c55-1d2e3f4a5b6c » dans ~/Workspace/ledge-worktrees/fix-site-build',
+  phField:(n)=>`Répondre à ${n}…`,
+  menu:{open:'Ouvrir à droite',terminal:'Son terminal',rename:'Renommer',move:'Ranger dans…',end:'Arrêter',endNote:'Lancée hors de Ledge : rattachez-la d’abord.',archive:'Archiver',del:'Supprimer'},
+  termOld:(n)=>`${n} a été lancée hors de Ledge : pas d’écran à rattacher. Voici ses dernières lignes, en lecture seule.`,
+  termNew:(n)=>`${n} a été lancée hors de Ledge : voici ses dernières lignes, en lecture seule.`,
+  chatAsk:'Rex tourne dans mon terminal, rattache-la', chatKind:'Action', chatTitle:'Rattacher <b>Rex</b> à Ledge', chatSub:'À sa prochaine pause, reprise sur la même conversation dans un nouvel onglet.', chatDo:'Rattacher', chatIgnore:'Ignorer',
+  /* TUI (vous, comme la TUI) */
+  tRo:'lecture seule', tAction:'Rattacher à Ledge', tConfirm:(n)=>`Rattacher ${n} ? Reprise dans Ledge à sa prochaine pause ; son terminal revient au shell.`, tYes:'rattacher', tNo:'annuler',
+  tWait:(n)=>`rattachement : attend une pause de ${n}`, tStop:'rattachement : arrêt dans son terminal…', tRes:'rattachement : reprise dans Ledge…', tFail:'rattachement échoué : la reprise a échoué (claude a quitté, code 1)',
+  tToastRo:(n)=>`${n} est en lecture seule : rattachez-la avec a, ou répondez dans son terminal.`,
+  /* Téléphone (tu, comme l'app) */
+  pStatus:'Session démarrée hors de Ledge', pRo:'Rattache-la pour lui répondre d’ici. À sa prochaine pause, elle sera reprise dans Ledge, sur le PC.',
+  pRoPane:'Rattache-la pour lui répondre d’ici : Ledge la prend en main sans l’arrêter.',
+  pWaitBody:'Elle finit son tour ; rien n’est interrompu.', pWrite:(n)=>`Écrire à ${n}…`, pAvail:'Disponible pour ta consigne',
+  pResFailBody:'La session est terminée, sa conversation intacte : tu peux la reprendre dans Ledge.',
+},
+en: {
+  h1:'Attach to Ledge', hsub:'A session started outside Ledge comes under Ledge. Mockup for the user to approve.',
+  action:'Attach to Ledge', cancel:'Cancel', retry:'Try again', copy:'Copy the command', resumeHere:'Resume in Ledge',
+  roStrong:'Started outside Ledge, read only.',
+  roPane:'Attach it to answer from here: Ledge takes it over in its tmux pane, without stopping it.',
+  roPlain:'Attach it to answer from here: at its next pause, Ledge stops it and resumes the same conversation in a new tab. Its current terminal goes back to the shell.',
+  attaching:'Attaching…',
+  waitStrong:(n)=>`Waiting for ${n} to pause.`, waitBody:'It finishes its turn; nothing is interrupted.',
+  waitAsk:(n)=>`${n} is waiting for your answer in its terminal: attached now, it will ask you again here.`,
+  stopStrong:(n)=>`Stopping ${n} in its terminal…`, stopBody:'Its conversation is saved; too late to cancel.',
+  resStrong:(n)=>`Resuming ${n} in Ledge…`, resBody:'Same conversation, in Ledge’s tmux.',
+  steps:['Pause','Stop','Resume in Ledge'],
+  donePane:(n)=>`${n} is attached to Ledge.`, donePlain:(n)=>`${n} is attached to Ledge: its terminal opens in a new tab.`,
+  cancelled:(n)=>`Attaching ${n} cancelled: nothing changed.`,
+  markPane:'Attached to Ledge · in its tmux pane', markPlain:'Attached to Ledge · same conversation',
+  goneStrong:(n)=>`${n} stopped and its conversation cannot be resumed.`, goneBody:'Its thread stays readable here, read only.',
+  notLocStrong:(n)=>`Ledge does not know where ${n} runs.`, notLocBody:'It was started before Ledge’s update, or by the Codex app: answer in its terminal.',
+  busy:(n)=>`${n} is already being attached.`, unsupported:'Attaching works for Claude Code and Codex only.',
+  tOpen:'attach',
+  stopFailStrong:(n)=>`${n} did not stop.`, stopFailBody:'It still runs in its terminal; nothing changed.',
+  resFailStrong:(n,why)=>`${n} is stopped, but resuming it in Ledge failed: ${why}.`, resFailBody:'The session has ended, its conversation intact: resume it in Ledge, or by hand:',
+  paneStrong:(n)=>`${n}’s tmux pane cannot be found.`, paneBody:(n)=>`It was closed, or its tmux server does not answer; ${n} stays read only.`,
+  why:'claude exited on start (code 1)', whyLong:'claude exited on start (code 1): “No conversation found with session ID 6f2c9a1e-3b7d-4e0a-9c55-1d2e3f4a5b6c” in ~/Workspace/ledge-worktrees/fix-site-build',
+  phField:(n)=>`Reply to ${n}…`,
+  menu:{open:'Open to the right',terminal:'Its terminal',rename:'Rename',move:'Move to…',end:'Stop',endNote:'Launched outside Ledge: attach it first.',archive:'Archive',del:'Delete'},
+  termOld:(n)=>`${n} was started outside Ledge: no screen to attach. Here are its last lines, read only.`,
+  termNew:(n)=>`${n} was started outside Ledge: here are its last lines, read only.`,
+  chatAsk:'Rex runs in my terminal, attach it', chatKind:'Action', chatTitle:'Attach <b>Rex</b> to Ledge', chatSub:'At its next pause, resumed on the same conversation in a new tab.', chatDo:'Attach', chatIgnore:'Ignore',
+  tRo:'read-only', tAction:'Attach to Ledge', tConfirm:(n)=>`Attach ${n}? Resumed in Ledge at its next pause; its terminal goes back to the shell.`, tYes:'attach', tNo:'cancel',
+  tWait:(n)=>`attaching: waiting for ${n} to pause`, tStop:'attaching: stopping it in its terminal…', tRes:'attaching: resuming in Ledge…', tFail:'attaching failed: the resume failed (claude exited, code 1)',
+  tToastRo:(n)=>`${n} is read-only: attach it with a, or answer in its terminal.`,
+  pStatus:'Session started outside Ledge', pRo:'Attach it to answer from here. At its next pause, it will be resumed in Ledge, on the PC.',
+  pRoPane:'Attach it to answer from here: Ledge takes it over without stopping it.',
+  pWaitBody:'It finishes its turn; nothing is interrupted.', pWrite:(n)=>`Write to ${n}…`, pAvail:'Available for your instruction',
+  pResFailBody:'The session has ended, its conversation intact: you can resume it in Ledge.',
+}};
+/* Les mots de la maquette elle-même (titres, explications). */
+const M = {
+fr: {
+  lede:`Une seule action, <b>« Rattacher à Ledge »</b>, sur une session lancée hors de Ledge (<code>source: 'hook_only'</code>), là où l’on voit aujourd’hui « lecture seule ». Ledge choisit le chemin d’après ce que le hook a dit de l’agent ; le texte sous le bouton dit d’avance ce qui va se passer.`,
+  p1h:'Dans un volet tmux : pris en main', p1:'Quasi instantané, sans arrêt. Le bouton dit « Rattachement… » une seconde, puis le champ de réponse apparaît. Aucun onglet ne s’ouvre : l’agent reste dans son volet, où il était.',
+  p2h:'Dans un terminal simple : repris dans Ledge', p2:'Ledge attend une pause (fin de tour ou attente de l’utilisateur), arrête l’agent, le relance sur la même conversation dans son tmux et ouvre l’onglet <code>ledge attach</code>. L’ancien onglet revient au shell. Annulable tant que l’agent n’est pas arrêté.',
+  s1:'Desktop · onglet de session en lecture seule', s1w:`La note du champ (<code>.reply-note</code>, aujourd’hui « Session démarrée sans Ledge : lecture seule. ») gagne une phrase et le bouton, comme la note « hors ligne » a son « Voir la machine ». <b>Le texte change selon le chemin</b> : à gauche l’agent est dans un volet tmux, à droite dans un terminal simple.`,
+  s1a:'Chemin tmux', s1b:'Terminal simple',
+  s2:'Desktop · menu de la session (Projets, liste, onglet)', s2w:`« Rattacher à Ledge » prend la place de l’action de session (là où est « Passer le relais » pour une session lancée par Ledge). « Arrêter » reste grisé, avec une raison qui pointe vers l’action. Aucune ligne de la barre latérale ne change.`,
+  s3:'Desktop · onglet terminal de l’agent', s3w:`La bannière disait « pas d’écran à rattacher » : elle propose maintenant de le faire.`, s3a:'Aujourd’hui', s3b:'Proposé',
+  s4:'Desktop · chemin tmux : un clic, c’est fait', s4w:`Le bouton passe à « Rattachement… » (désactivé) pendant l’appel, puis la note laisse place au champ. Un repère dans le fil date le moment ; une notification le confirme.`, s4a:'Pendant (moins d’une seconde)', s4b:'Après',
+  s5:'Desktop · terminal simple : attendre, arrêter, reprendre', s5w:`La note devient l’état du rattachement, avec ses trois étapes. <b>Annuler</b> n’existe que pendant l’attente : une fois l’arrêt lancé, on va jusqu’au bout. Le fil continue de défiler pendant l’attente (l’agent travaille toujours).`,
+  s5a:'1 · L’agent travaille : on attend', s5b:'1 bis · L’agent attend une réponse dans son terminal', s5c:'2 · Arrêt', s5d:'3 · Reprise', s5e:'Annulé',
+  s6:'Desktop · terminal simple : rattachée', s6w:`Le champ revient, le robot quitte son allure « lecture seule ». Le front qui a lancé l’action ouvre l’onglet <code>ledge attach</code> : ici Desktop, dans Windows Terminal (comme « Son terminal ») ; l’ancien onglet affiche à nouveau son invite de shell.`,
+  s7:'Desktop · échecs', s7w:`Toujours dans la note, avec ce qui reste vrai et la seule action utile. Rien n’est perdu en silence : l’état réel de l’agent est dit.`,
+  s7a:'Arrêté, conversation non reprenable', s7b:'Il ignore l’arrêt', s7c:'La reprise a échoué (raison longue)', s7d:'Volet tmux introuvable', s7e:'Emplacement inconnu (refus immédiat)',
+  s8:'Chat de Ledge · carte d’action', s8w:`Une entrée <code>session.adopt</code> dans le registre d’actions : le chat la propose comme carte générique quand on le lui demande. Le reste (états, échecs) se voit sur la session.`,
+  s9:'TUI · <code>ledge tui</code>', s9w:`Sur une session en lecture seule, <span class="tui-k">a</span> (aujourd’hui « attacher », sans effet ici) devient « Rattacher à Ledge ». Comme la touche sert aussi à attacher, <b>le chemin « terminal simple » demande une confirmation</b> sur la barre du bas ; le chemin tmux, sans effet de bord, n’en demande pas. Pendant l’attente, <span class="tui-k">c</span> annule.`,
+  s9a:'Carte en lecture seule', s9b:'a : la confirmation (terminal simple)', s9c:'En attente, puis arrêt, puis reprise', s9d:'Rattachée', s9e:'Échec',
+  s10:'Téléphone', s10w:`« Réponds dans le terminal » cède la place à une carte au-dessus du champ, avec le bouton. Mêmes états et mêmes échecs que Desktop, au tutoiement. Le rattachement se fait sur le PC : lancé depuis le téléphone, aucun onglet ne s’ouvre ; la session vit dans le tmux de Ledge (voir question 4).`,
+  s10a:'Lecture seule', s10b:'En attente', s10c:'Rattachée', s10d:'Échec',
+  fiche:'Fiche de passation',
+},
+en: {
+  lede:`One action, <b>“Attach to Ledge”</b>, on a session started outside Ledge (<code>source: 'hook_only'</code>), where “read only” shows today. Ledge picks the path from what the hook said about the agent; the text under the button says beforehand what will happen.`,
+  p1h:'In a tmux pane: taken over', p1:'Nearly instant, no stop. The button says “Attaching…” for a second, then the reply field appears. No tab opens: the agent stays in its pane, where it was.',
+  p2h:'In a plain terminal: resumed in Ledge', p2:'Ledge waits for a pause (end of turn or waiting for the user), stops the agent, relaunches it on the same conversation in its tmux and opens the <code>ledge attach</code> tab. The old tab goes back to the shell. Cancellable until the agent is stopped.',
+  s1:'Desktop · read-only session tab', s1w:`The field’s note (<code>.reply-note</code>, today “Session started without Ledge: read only.”) gains a sentence and the button, as the offline note has its “See the machine”. <b>The text depends on the path</b>: left, the agent is in a tmux pane; right, in a plain terminal.`,
+  s1a:'tmux path', s1b:'Plain terminal',
+  s2:'Desktop · the session’s menu (Projects, list, tab)', s2w:`“Attach to Ledge” takes the session action’s place (where “Hand over” is for a session Ledge launched). “Stop” stays greyed, with a reason pointing to the action. No sidebar row changes.`,
+  s3:'Desktop · the agent’s terminal tab', s3w:`The banner said “no screen to attach”: it now offers to do it.`, s3a:'Today', s3b:'Proposed',
+  s4:'Desktop · tmux path: one click, done', s4w:`The button turns to “Attaching…” (disabled) during the call, then the note gives way to the field. A marker in the thread dates the moment; a notification confirms it.`, s4a:'During (under a second)', s4b:'After',
+  s5:'Desktop · plain terminal: wait, stop, resume', s5w:`The note becomes the attach state, with its three steps. <b>Cancel</b> exists only while waiting: once the stop is under way, it goes to the end. The thread keeps scrolling while waiting (the agent still works).`,
+  s5a:'1 · The agent works: waiting', s5b:'1b · The agent waits for an answer in its terminal', s5c:'2 · Stop', s5d:'3 · Resume', s5e:'Cancelled',
+  s6:'Desktop · plain terminal: attached', s6w:`The field is back, the bot leaves its read-only look. The front that started the action opens the <code>ledge attach</code> tab: here Desktop, in Windows Terminal (as “Its terminal” does); the old tab shows its shell prompt again.`,
+  s7:'Desktop · failures', s7w:`Still in the note, with what remains true and the one useful action. Nothing is lost silently: the agent’s real state is said.`,
+  s7a:'Stopped, conversation not resumable', s7b:'It ignores the stop', s7c:'The resume failed (long reason)', s7d:'tmux pane not found', s7e:'Unknown location (refused at once)',
+  s8:'Ledge chat · action card', s8w:`A <code>session.adopt</code> entry in the action registry: the chat offers it as a generic card when asked. The rest (states, failures) shows on the session.`,
+  s9:'TUI · <code>ledge tui</code>', s9w:`On a read-only session, <span class="tui-k">a</span> (today “attach”, without effect there) becomes “Attach to Ledge”. Since the key also attaches, <b>the plain-terminal path asks for a confirmation</b> on the bottom bar; the tmux path, with no side effect, does not. While waiting, <span class="tui-k">c</span> cancels.`,
+  s9a:'Read-only card', s9b:'a: the confirmation (plain terminal)', s9c:'Waiting, then stop, then resume', s9d:'Attached', s9e:'Failure',
+  s10:'Phone', s10w:`“Answer in the terminal” gives way to a card above the field, with the button. Same states and failures as Desktop, in the app’s familiar tone. Attaching happens on the PC: started from the phone, no tab opens; the session lives in Ledge’s tmux (see question 4).`,
+  s10a:'Read only', s10b:'Waiting', s10c:'Attached', s10d:'Failure',
+  fiche:'Handoff sheet',
+}};
+let L = 'fr';
+const t = () => T[L], m = () => M[L];
+const N = 'Rex';
+const I = {
+  lock:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  link:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>',
+  warn:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>',
+  ok:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  send:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>',
+  split:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>',
+  term:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m5 8 4 4-4 4M12 16h7"/></svg>',
+  pen:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  folder:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  stop:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  box:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h18v4H3zM5 11v8h14v-8M10 15h4"/></svg>',
+  trash:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+};
+const bot = (ro) => `<span class="bot${ro?' ro':''}">✳</span>`;
+const steps = (at) => `<div class="steps">${t().steps.map((s,i)=>`${i?'<span class="sep"></span>':''}<span class="st ${i<at?'done':i===at?'now':''}"><span class="d"></span>${s}</span>`).join('')}</div>`;
+/* Un onglet de session : o = {ro, thread, area, toast, toastInfo} */
+const thread = (extra='') => `<div class="thread">
+  <div class="msg-me">${L==='fr'?'Le build du site casse sur main, regarde.':'The site build breaks on main, have a look.'}</div>
+  <div class="tool"><span class="ok">✓</span> pnpm --filter site build <span style="margin-left:auto">12 s</span></div>
+  <div class="msg-ag">${L==='fr'?'C’est l’import de <code>i18n/en.ts</code> : une clé manque. Je la corrige et je relance le build.':'It’s the <code>i18n/en.ts</code> import: a key is missing. I’ll fix it and rerun the build.'}</div>${extra}</div>`;
+const short = (extra='') => `<div class="thread"><div class="msg-ag">${L==='fr'?'C’est l’import de <code>i18n/en.ts</code> : une clé manque. Je la corrige et je relance le build.':'It’s the <code>i18n/en.ts</code> import: a key is missing. I’ll fix it and rerun the build.'}</div>${extra}</div>`;
+const pane = (o) => `<div class="pane"><div class="tabs"><span class="tab">${bot(o.ro)}${N}<span class="x">✕</span></span></div>${o.thread ?? thread()}<div class="reply-area">${o.area}</div></div>${o.toast?`<div class="toast${o.toastInfo?' info':''}"><span class="ic">${o.toastInfo?I.link:I.ok}</span><span>${o.toast}</span></div>`:''}`;
+const note = (cls, icon, strong, body, acts='', extra='') => `<div class="rn ${cls}"><span class="ic">${icon}</span><div class="tx"><strong>${strong}</strong>${body?`<span>${body}</span>`:''}${extra}${acts?`<div class="acts">${acts}</div>`:''}</div></div>`;
+const btn = (cls, label, dis) => `<span class="btn ${cls}"${dis?' aria-disabled="true"':''}>${label}</span>`;
+const field = (ph, lit) => `<div class="reply${lit?' lit':''}"><div class="ta">${ph}</div><div class="tools"><span class="barx">Claude Code · Opus 5.5 · fix/site-build</span><span class="send">${I.send}</span></div></div>`;
+const col = (cap, inner, w='') => `<div class="col ${w}"><div class="cap">${cap}</div>${inner}</div>`;
+const card = (id, n, title, why, scene, tags='') => `<section class="card" id="${id}"><h2><span class="n">${n}</span>${title}${tags}</h2><div class="why">${why}</div><div class="scene">${scene}</div></section>`;
+const surf = (s) => `<span class="tag surf">${s}</span>`;
+
+/* TUI : une ligne = [classe, texte] … */
+const esc = (s) => s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const ln = (...parts) => `<div class="ln">${parts.map(p=>Array.isArray(p)?`<span class="${p[0]}">${esc(p[1])}</span>`:esc(p)).join('')}</div>`;
+const tuiHead = () => ln(['b',N],['dim','  ·  Claude Code  ·  Opus 5.5  ·  ⎇ fix/site-build  ·  WSL']);
+const tuiTail = () => [ln(['dim','› '], ['dim', L==='fr'?'Je corrige la clé manquante et je relance le build.':'I fix the missing key and rerun the build.']), ln(['gr','✓ '],['dim','pnpm --filter site build  12 s'])].join('');
+const cardLine = (state, extra) => ln(state, ['dim','  Claude Code · Opus 5.5 · 18 min · WSL · ⎇ fix/site-build'], ...(extra?[extra]:[]));
+const tui = (rows, bar, wrap) => `<div class="tui"><div class="pad"></div>${rows}<div class="pad"></div><div class="bar${wrap?' wrap':''}">${bar}</div></div>`;
+const kb = (k, label) => `<span class="key">${esc(k)}</span> ${esc(label)}   `;
+const barDefault = () => kb('j/k', L==='fr'?'défiler':'scroll')+kb('t', 'terminal')+kb('a', t().tAction)+kb('Échap', L==='fr'?'retour':'back');
+
+/* Téléphone */
+const phone = (o) => `<div class="phone"><div class="sbar"><span>11:32</span><span>●●● 5G</span></div>
+  <div class="hd"><div class="back">‹ ${L==='fr'?'Agents':'Agents'}</div><h4>${L==='fr'?'Corriger le build du site':'Fix the site build'}</h4><div class="meta">${N} · fix/site-build</div>${o.chip?`<span class="chip">${o.chip}</span>`:''}</div>
+  <div class="feed"><div class="me">${L==='fr'?'Le build du site casse, regarde.':'The site build breaks, look.'}</div><div>${L==='fr'?'Une clé manque dans en.ts ; je la corrige et je relance.':'A key is missing in en.ts; I fix it and rerun.'}</div>${o.feed??''}</div>
+  <div class="ft">${o.foot}</div>${o.toast?`<div class="ptoast">${o.toast}</div>`:''}</div>`;
+const pst = (s) => `<div class="st"><span class="dot"></span>${s}</div>`;
+
+function cards(){
+  const x = t(), k = m();
+  const out = [];
+  out.push(`<div class="lede">${k.lede}<div class="paths"><div class="path"><h3>A · ${k.p1h}</h3>${k.p1}</div><div class="path"><h3>B · ${k.p2h}</h3>${k.p2}</div></div></div>`);
+
+  // 1 — lecture seule, deux chemins
+  out.push(card('s1','1',k.s1,k.s1w,
+    col(`<span class="k">A</span>${k.s1a}`, pane({ro:true, area: note('', I.lock, x.roStrong, x.roPane, btn('pri', x.action))}))+
+    col(`<span class="k">B</span>${k.s1b}`, pane({ro:true, area: note('', I.lock, x.roStrong, x.roPlain, btn('pri', x.action))})),
+    surf('Desktop')));
+
+  // 2 — menu
+  const it = (ic, l, h='', cls='') => `<div class="it ${cls}">${ic}<span>${l}</span>${h?`<span class="h">${h}</span>`:''}</div>`;
+  const side = `<div class="side"><div class="grp">▾ ledge</div><div class="grp" style="padding-left:20px">⎇ fix/site-build</div>
+    <div class="row on"><span class="nm">${bot(true)}${N}<span class="ro-chip">${L==='fr'?'lecture seule':'read only'}</span></span><span class="sb">rex</span></div>
+    <div class="row"><span class="nm"><span class="bot">✳</span>Nova</span><span class="sb">nova</span></div></div>`;
+  const menu = `<div class="menu">${it(I.split, x.menu.open,'Ctrl ↵')}<hr>${it(I.term,x.menu.terminal)}${it(I.pen,x.menu.rename,'F2')}${it(I.folder,x.menu.move,'›')}<hr>
+    ${it(I.link,x.action,'','new')}<hr>${it(I.stop,x.menu.end,'','off')}<div class="nt">${x.menu.endNote}</div>${it(I.box,x.menu.archive,'E')}<hr>${it(I.trash,x.menu.del,'Suppr')}</div>`;
+  out.push(card('s2','2',k.s2,k.s2w,`<div style="display:flex;gap:10px;align-items:flex-start">${side}${menu}</div>`, surf('Desktop')));
+
+  // 3 — onglet terminal
+  const termLines = `<span style="opacity:.6">● </span>I fix the missing key and rerun the build.\n<span style="color:#86cf9d">✓</span> pnpm --filter site build   12 s\n\n<span style="opacity:.6">›</span> `;
+  const termPane = (b) => `<div class="pane"><div class="tabs"><span class="tab"><span class="bot ro">›_</span>${N} · ${L==='fr'?'lecture seule':'read only'}<span class="x">✕</span></span></div>${b}<div class="term">${termLines}</div></div>`;
+  out.push(card('s3','3',k.s3,k.s3w,
+    col(k.s3a, termPane(`<div class="banner"><span>${x.termOld(N)}</span></div>`))+
+    col(k.s3b, termPane(`<div class="banner"><span>${x.termNew(N)}</span>${btn('pri',x.action)}</div>`)), surf('Desktop')));
+
+  // 4 — chemin tmux
+  out.push(card('s4','4',k.s4,k.s4w,
+    col(k.s4a, pane({ro:true, area: note('', I.lock, x.roStrong, x.roPane, btn('pri', `<span class="spin"></span>${x.attaching}`, true))}))+
+    col(k.s4b, pane({ro:false, thread: thread(`<div class="mark"><b>${x.markPane}</b> · 11:32</div>`), area: field(x.phField(N), true), toast: x.donePane(N)})), surf('Desktop')));
+
+  // 5 — terminal simple : étapes
+  out.push(card('s5','5',k.s5,k.s5w,
+    col(k.s5a, pane({ro:true, thread: short(), area: note('wait', '<span class="spin"></span>', x.waitStrong(N), x.waitBody, btn('out', x.cancel), steps(0))}))+
+    col(k.s5b, pane({ro:true, thread: short(), area: note('wait', '<span class="spin"></span>', x.waitStrong(N), x.waitAsk(N), btn('out', x.cancel), steps(0))}))+
+    col(k.s5c, pane({ro:true, thread: short(), area: note('wait', '<span class="spin"></span>', x.stopStrong(N), x.stopBody, '', steps(1))}))+
+    col(k.s5d, pane({ro:true, thread: short(), area: note('wait', '<span class="spin"></span>', x.resStrong(N), x.resBody, '', steps(2))}))+
+    col(k.s5e, pane({ro:true, thread: short(), area: note('', I.lock, x.roStrong, x.roPlain, btn('pri', x.action)), toast: x.cancelled(N), toastInfo:true})), surf('Desktop')));
+
+  // 6 — terminal simple : rattachée
+  out.push(card('s6','6',k.s6,k.s6w,
+    col('Desktop', pane({ro:false, thread: thread(`<div class="mark"><b>${x.markPlain}</b> · 11:34</div>`), area: field(x.phField(N), true), toast: x.donePlain(N)}), 'w'), surf('Desktop')));
+
+  // 7 — échecs
+  const cmd = 'claude --resume 6f2c9a1e-3b7d-4e0a-9c55-1d2e3f4a5b6c';
+  out.push(card('s7','7',k.s7,k.s7w,
+    col(`<span class="k">process_gone</span>${k.s7a}`, pane({ro:true, thread: short(), area: note('amber', I.warn, x.goneStrong(N), x.goneBody)}))+
+    col(`<span class="k">stop_failed</span>${k.s7b}`, pane({ro:true, thread: short(), area: note('amber', I.warn, x.stopFailStrong(N), x.stopFailBody, btn('out', x.retry))}))+
+    col(`<span class="k">resume_failed</span>${k.s7c}`, pane({ro:true, thread: short(), area: note('fail', I.warn, x.resFailStrong(N, x.whyLong), x.resFailBody, btn('pri', x.resumeHere)+btn('out', x.copy), `<pre>${cmd}</pre>`)}))+
+    col(`<span class="k">pane_not_found</span>${k.s7d}`, pane({ro:true, thread: short(), area: note('amber', I.warn, x.paneStrong(N), x.paneBody(N), btn('out', x.retry))}))+
+    col(`<span class="k">not_located</span>${k.s7e}`, pane({ro:true, thread: short(), area: note('', I.lock, x.notLocStrong(N), x.notLocBody)})), surf('Desktop')));
+
+  // 8 — chat
+  out.push(card('s8','8',k.s8,k.s8w,
+    `<div class="chat"><div class="me">${x.chatAsk}</div><div class="acard"><span class="k">${x.chatKind}</span><div>${x.chatTitle}</div><div class="s">${x.chatSub}</div><div style="display:flex;gap:6px;margin-top:4px">${btn('pri',x.chatDo)}${btn('ghost',x.chatIgnore)}</div></div></div>`, surf('Desktop')+surf(L==='fr'?'téléphone (carte)':'phone (card)')));
+
+  // 9 — TUI
+  const roState = ['co','● '+(L==='fr'?'Au travail':'Working')];
+  const idle = ['gr','● '+(L==='fr'?'Disponible':'Available')];
+  out.push(card('s9','9',k.s9,k.s9w,
+    col(k.s9a, tui(tuiHead()+ln()+tuiTail()+ln()+cardLine(roState, ['faint','  '+x.tRo])+ln()+ln(['btnp','a · '+x.tAction]), barDefault()), 'tw')+
+    col(k.s9b, tui(tuiHead()+ln()+tuiTail()+ln()+cardLine(roState, ['faint','  '+x.tRo])+ln()+ln(['btnp','a · '+x.tAction]),
+      `<span class="ye">${esc(x.tConfirm(N))}</span>   `+kb('↵', x.tYes)+kb('Échap', x.tNo), true), 'tw')+
+    col(k.s9c, tui(tuiHead()+ln()+tuiTail()+ln()+cardLine(roState, ['faint','  '+x.tRo])+ln(['ye','  ↪ '+x.tWait(N)], ['dim','   '], ['btno','c · '+x.tNo])+ln(['ye','  ↪ '+x.tStop])+ln(['ye','  ↪ '+x.tRes]), barDefault()), 'tw')+
+    col(k.s9d, tui(tuiHead()+ln()+tuiTail()+ln(['dim','── '+x.markPlain+' · 11:34 ──'])+ln()+cardLine(idle)+ln()+ln(['btno','a · '+x.tOpen]), `<span class="toast">${esc(x.donePane(N))}</span>`), 'tw')+
+    col(k.s9e, tui(tuiHead()+ln()+tuiTail()+ln()+cardLine(['dim','○ '+(L==='fr'?'Terminée':'Done')], ['faint','  '+x.tRo])+ln(['re','  ↪ '+x.tFail])+ln()+ln(['btnp','a · '+x.resumeHere]), kb('j/k', L==='fr'?'défiler':'scroll')+kb('t', 'terminal')+kb('a', x.resumeHere)+kb('Échap', L==='fr'?'retour':'back')), 'tw'),
+    surf('TUI')));
+
+  // 10 — téléphone
+  const pBox = (cls, strong, body, b) => `<div class="box ${cls}"><strong>${strong}</strong><span>${body}</span>${b}</div>`;
+  out.push(card('s10','10',k.s10,k.s10w,
+    col(k.s10a, phone({chip: L==='fr'?'Lecture seule':'Read only', foot: pst(x.pStatus)+pBox('', x.action, x.pRo, `<span class="pb pri">${x.action}</span>`)}))+
+    col(k.s10b, phone({chip: L==='fr'?'Lecture seule':'Read only', foot: pst(x.pStatus)+pBox('wait', x.waitStrong(N), x.pWaitBody+steps(0), `<span class="pb out">${x.cancel}</span>`)}))+
+    col(k.s10c, phone({feed:`<div class="mk">${x.markPlain} · 11:34</div>`, foot: pst(x.pAvail)+`<div class="comp"><span>${x.pWrite(N)}</span><span class="s">${I.send}</span></div>`, toast: x.donePane(N)}))+
+    col(k.s10d, phone({chip: L==='fr'?'Terminée':'Ended', foot: pBox('fail', x.resFailStrong(N, x.why), x.pResFailBody, `<span class="pb pri">${x.resumeHere}</span>`)})), surf(L==='fr'?'Téléphone':'Phone')));
+
+  out.push(fiche());
+  return out.join('');
+}
+
+function fiche(){
+  const fr = T.fr, en = T.en;
+  const rows = [
+    ['adopt.action', fr.action, en.action],
+    ['adopt.readOnly', fr.roStrong, en.roStrong],
+    ['adopt.hintPane', fr.roPane, en.roPane],
+    ['adopt.hintResume', fr.roPlain, en.roPlain],
+    ['adopt.attaching', fr.attaching, en.attaching],
+    ['adopt.waiting(n)', fr.waitStrong('{n}'), en.waitStrong('{n}')],
+    ['adopt.waitingBody', fr.waitBody, en.waitBody],
+    ['adopt.waitingAsk(n)', fr.waitAsk('{n}'), en.waitAsk('{n}')],
+    ['adopt.stopping(n)', fr.stopStrong('{n}')+' — '+fr.stopBody, en.stopStrong('{n}')+' — '+en.stopBody],
+    ['adopt.resuming(n)', fr.resStrong('{n}')+' — '+fr.resBody, en.resStrong('{n}')+' — '+en.resBody],
+    ['adopt.steps', fr.steps.join(' · '), en.steps.join(' · ')],
+    ['adopt.cancelled(n)', fr.cancelled('{n}'), en.cancelled('{n}')],
+    ['adopt.donePane(n)', fr.donePane('{n}'), en.donePane('{n}')],
+    ['adopt.doneResume(n)', fr.donePlain('{n}'), en.donePlain('{n}')],
+    ['adopt.markPane / markResume', fr.markPane+' / '+fr.markPlain, en.markPane+' / '+en.markPlain],
+    ['adopt.failed.process_gone(n)', fr.goneStrong('{n}')+' '+fr.goneBody, en.goneStrong('{n}')+' '+en.goneBody],
+    ['adopt.refused.not_located(n)', fr.notLocStrong('{n}')+' '+fr.notLocBody, en.notLocStrong('{n}')+' '+en.notLocBody],
+    ['adopt.refused.busy(n) (toast)', fr.busy('{n}'), en.busy('{n}')],
+    ['adopt.refused.unsupported (chat, CLI)', fr.unsupported, en.unsupported],
+    ['adopt.failed.stop_failed(n)', fr.stopFailStrong('{n}')+' '+fr.stopFailBody, en.stopFailStrong('{n}')+' '+en.stopFailBody],
+    ['adopt.failed.resume_failed(n, why)', fr.resFailStrong('{n}','{why}')+' '+fr.resFailBody+' [« '+fr.resumeHere+' », « '+fr.copy+' »]', en.resFailStrong('{n}','{why}')+' '+en.resFailBody+' [“'+en.resumeHere+'”, “'+en.copy+'”]'],
+    ['adopt.failed.pane_not_found(n)', fr.paneStrong('{n}')+' '+fr.paneBody('{n}'), en.paneStrong('{n}')+' '+en.paneBody('{n}')],
+    ['session.menu.outsideLedge (modifié)', fr.menu.endNote, en.menu.endNote],
+    ['terminal.outside(n) (modifié)', fr.termNew('{n}'), en.termNew('{n}')],
+    ['chat · session.adopt', fr.chatTitle.replace(/<\/?b>/g,'')+' — '+fr.chatSub, en.chatTitle.replace(/<\/?b>/g,'')+' — '+en.chatSub],
+    ['TUI toast.readOnly(n) (modifié)', fr.tToastRo('{n}'), en.tToastRo('{n}')],
+    ['TUI adopt.confirm(n)', fr.tConfirm('{n}'), en.tConfirm('{n}')],
+    ['TUI adopt.waiting/stopping/resuming', fr.tWait('{n}')+' / '+fr.tStop+' / '+fr.tRes, en.tWait('{n}')+' / '+en.tStop+' / '+en.tRes],
+    ['mobile adopt.body / bodyPane', fr.pRo+' / '+fr.pRoPane, en.pRo+' / '+en.pRoPane],
+    ['mobile adopt.failed.resume (corps)', fr.pResFailBody, en.pResFailBody],
+  ];
+  const isFr = L==='fr';
+  const H = isFr ? {
+    cover:'Écrans et états couverts', cov:`Desktop : note du champ en lecture seule (deux textes selon le chemin), menu de la session, bannière de l’onglet terminal, chemin tmux (pendant / après), terminal simple (attente, attente d’une réponse, arrêt, reprise, annulé, rattachée), quatre échecs. Chat de Ledge : carte d’action. TUI : carte, confirmation, étapes, rattachée, échec. Téléphone : lecture seule, attente, rattachée, échec. Thèmes clair et sombre, FR et EN.`,
+    texts:'Textes FR / EN (clés proposées)', key:'Clé', beh:'Comportements',
+    behs:[
+      `<b>Clic</b> sur « Rattacher à Ledge » (note, menu, bannière terminal, carte du chat, téléphone) : même action partout. Le daemon choisit le chemin ; l’interface affiche le texte de ce chemin dès la lecture seule.`,
+      `<b>Clavier</b> : Desktop, le bouton est focusable (Tab) et la note est annoncée (<code>role="status"</code>) à chaque étape ; TUI, <code>a</code> (confirmation ↵ / Échap pour le terminal simple), <code>c</code> annule pendant l’attente.`,
+      `<b>Annuler</b> : seulement pendant l’attente d’une pause. Notification « annulé : rien n’a changé », la note revient à l’état lecture seule.`,
+      `<b>Succès</b> : la session devient une session normale (champ, décisions, robot normal) ; repère dans le fil ; notification. Terminal simple : le front qui a lancé l’action ouvre l’onglet <code>ledge attach</code> (Desktop : Windows Terminal ; TUI : <code>a</code> l’ouvre sur place ; téléphone : rien ne s’ouvre, la session vit dans le tmux de Ledge).`,
+      `<b>Plusieurs fronts</b> : l’état vit sur la session (daemon) ; Desktop, TUI et téléphone montrent le même état, et l’annulation marche depuis n’importe lequel.`,
+      `<b>L’île</b> : rien de nouveau. Elle ne propose pas l’action (pas de bouton dans une bulle) ; sa bulle en lecture seule reste telle quelle, et une fois rattachée la session s’y comporte comme les autres.`,
+      `<b>Hors portée</b> : sessions hors ligne et sessions terminées (pas de bouton) ; outils autres que Claude Code et Codex (voir question 3).`,
+    ],
+    chg:'Ce qui change par rapport à l’existant',
+    chgs:[
+      `Desktop : <code>tr.readOnly</code> (« Session démarrée sans Ledge : lecture seule. ») devient la note avec phrase + bouton ; la raison grisée de « Arrêter » pointe vers l’action ; la bannière « outside » de l’onglet terminal perd « pas d’écran à rattacher » et gagne le bouton ; une entrée de menu nouvelle.`,
+      `TUI : <code>a</code> sur une session en lecture seule rattache (aujourd’hui sans effet) ; le toast lecture seule le dit.`,
+      `Téléphone : la carte remplace « Réponds dans le terminal » au pied du fil ; le statut « Session démarrée hors de Ledge » reste au-dessus.`,
+      `Chat : nouvelle action <code>session.adopt</code> dans le registre (<code>@ledge/protocol</code> actions.ts), carte générique.`,
+    ],
+    q:'Questions ouvertes pour l’utilisateur',
+    qs:[
+      `<b>Confirmation sur Desktop et téléphone</b> pour le chemin « terminal simple » (il arrête l’agent et le déplace) ? Dessiné : <b>non</b>, le texte sous le bouton le dit d’avance et l’attente s’annule ; seule la TUI confirme, parce que <code>a</code> sert aussi à attacher. <span class="reco">Je recommande ainsi.</span>`,
+      `<b>L’agent attend une réponse</b> (permission, question) dans son terminal : le contrat de dev-back compte cela comme une pause où l’on peut l’arrêter. Dessiné en 5, 1 bis : « elle vous reposera la question ici ». À confirmer : si la reprise ne repose pas la question, la note doit dire plutôt « sa demande en cours sera perdue ».`,
+      `<b>Cursor et OMP</b> lancés hors de Ledge (<code>unsupported</code>) : action absente (dessiné), ou grisée avec « Rattachement possible pour Claude Code et Codex seulement » ? <span class="reco">Je recommande absente ; la phrase sert au chat et à la CLI.</span>`,
+      `<b>Lancé depuis le téléphone</b> (terminal simple) : selon le contrat, c’est le front qui a demandé qui ouvre l’onglet <code>ledge attach</code> ; depuis le téléphone, rien ne s’ouvre sur le PC et la session vit dans le tmux de Ledge (dessiné). Ça te va, ou Desktop doit-il ouvrir l’onglet quand même ?`,
+      `<b>TUI rattachée</b> : la TUI reste où elle est et propose <code>a · attacher</code> (dessiné), ou elle s’attache tout de suite à l’écran de l’agent ? <span class="reco">Je recommande de rester, comme dessiné.</span>`,
+      `<b>Pas de limite de temps</b> à l’attente (contrat de dev-back) : un agent qui travaille une heure garde « En attente » une heure ; l’annulation suffit. D’accord ?`,
+      `<b>Nom de l’action en anglais</b> : « Attach to Ledge » (dessiné) se rapproche de « Attached » (terminal attaché) et de <code>ledge attach</code>. Autre choix : « Bring into Ledge ».`,
+      `<b>Emplacement inconnu</b> (<code>not_located</code> : hook ancien, Codex lancé par l’app) : dessiné sans bouton, la note dit pourquoi, quand le front le sait d’avance ; sinon le même texte arrive en refus après le clic. À confirmer avec dev-back que le front le sait d’avance.`,
+    ],
+  } : {
+    cover:'Screens and states covered', cov:`Desktop: the read-only field note (two texts by path), the session menu, the terminal tab banner, tmux path (during / after), plain terminal (waiting, waiting for an answer, stop, resume, cancelled, attached), four failures. Ledge chat: action card. TUI: card, confirmation, steps, attached, failure. Phone: read only, waiting, attached, failure. Light and dark, FR and EN.`,
+    texts:'FR / EN texts (proposed keys)', key:'Key', beh:'Behaviour',
+    behs:[
+      `<b>Click</b> “Attach to Ledge” (note, menu, terminal banner, chat card, phone): the same action everywhere. The daemon picks the path; the UI shows that path’s text from the read-only state on.`,
+      `<b>Keyboard</b>: Desktop, the button is focusable (Tab) and the note is announced (<code>role="status"</code>) at each step; TUI, <code>a</code> (confirm ↵ / Esc for the plain terminal), <code>c</code> cancels while waiting.`,
+      `<b>Cancel</b>: only while waiting for a pause. Notification “cancelled: nothing changed”, the note goes back to read only.`,
+      `<b>Success</b>: the session becomes a normal one (field, decisions, normal bot); a marker in the thread; a notification. Plain terminal: the front that started the action opens the <code>ledge attach</code> tab (Desktop: Windows Terminal; TUI: <code>a</code> opens it in place; phone: nothing opens, the session lives in Ledge’s tmux).`,
+      `<b>Several fronts</b>: the state lives on the session (daemon); Desktop, TUI and phone show the same state, and cancelling works from any.`,
+      `<b>The island</b>: nothing new. It does not offer the action (no button in a bubble); its read-only bubble stays as is, and once attached the session behaves there like the others.`,
+      `<b>Out of scope</b>: offline and ended sessions (no button); tools other than Claude Code and Codex (see question 3).`,
+    ],
+    chg:'What changes from today',
+    chgs:[
+      `Desktop: <code>tr.readOnly</code> (“Session started without Ledge: read only.”) becomes the note with a sentence + button; “Stop”’s greyed reason points to the action; the terminal tab’s “outside” banner loses “no screen to attach” and gains the button; one new menu entry.`,
+      `TUI: <code>a</code> on a read-only session attaches (today without effect); the read-only toast says so.`,
+      `Phone: the card replaces “Answer in the terminal” at the thread’s foot; the status “Session started outside Ledge” stays above.`,
+      `Chat: a new <code>session.adopt</code> action in the registry (<code>@ledge/protocol</code> actions.ts), generic card.`,
+    ],
+    q:'Open questions for the user',
+    qs:[
+      `<b>Confirmation on Desktop and phone</b> for the plain-terminal path (it stops the agent and moves it)? Drawn: <b>no</b>, the text under the button says it beforehand and the wait can be cancelled; only the TUI confirms, since <code>a</code> also attaches. <span class="reco">I recommend this.</span>`,
+      `<b>The agent waits for an answer</b> (permission, question) in its terminal: dev-back’s contract counts that as a pause where it can be stopped. Drawn in 5, 1b: “it will ask you again here”. To confirm: if the resume does not ask again, the note should rather say “its open request will be lost”.`,
+      `<b>Cursor and OMP</b> started outside Ledge (<code>unsupported</code>): action absent (drawn), or greyed with “Attaching works for Claude Code and Codex only”? <span class="reco">I recommend absent; the sentence serves the chat and the CLI.</span>`,
+      `<b>Started from the phone</b> (plain terminal): by the contract, the front that asked opens the <code>ledge attach</code> tab; from the phone, nothing opens on the PC and the session lives in Ledge’s tmux (drawn). Fine, or should Desktop open the tab anyway?`,
+      `<b>TUI attached</b>: the TUI stays where it is and offers <code>a · attach</code> (drawn), or it attaches to the agent’s screen at once? <span class="reco">I recommend staying, as drawn.</span>`,
+      `<b>No time limit</b> on the wait (dev-back’s contract): an agent working for an hour keeps “Waiting” for an hour; cancelling is enough. Agreed?`,
+      `<b>English name</b>: “Attach to Ledge” (drawn) is close to “Attached” (terminal attached) and <code>ledge attach</code>. Alternative: “Bring into Ledge”.`,
+      `<b>Unknown location</b> (<code>not_located</code>: old hook, Codex started by the app): drawn without a button, the note says why, when the front knows beforehand; otherwise the same text comes as a refusal after the click. To confirm with dev-back that the front knows beforehand.`,
+    ],
+  };
+  return `<section class="fiche" id="fiche"><h2>${m().fiche}</h2>
+    <h3>${H.cover}</h3><p>${H.cov}</p>
+    <h3>${H.texts}</h3><table><tr><th>${H.key}</th><th>FR</th><th>EN</th></tr>${rows.map(r=>`<tr><td><code>${r[0]}</code></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>
+    <h3>${H.beh}</h3><ul>${H.behs.map(b=>`<li>${b}</li>`).join('')}</ul>
+    <h3>${H.chg}</h3><ul>${H.chgs.map(b=>`<li>${b}</li>`).join('')}</ul>
+    <h3>${H.q}</h3><ol>${H.qs.map(b=>`<li>${b}</li>`).join('')}</ol></section>`;
+}
+
+function render(){
+  document.documentElement.lang = L;
+  document.getElementById('h1').textContent = t().h1;
+  document.getElementById('hsub').textContent = t().hsub;
+  document.getElementById('main').innerHTML = cards();
+  for (const s of document.querySelectorAll('.seg')) for (const b of s.querySelectorAll('button'))
+    b.classList.toggle('on', s.id==='theme' ? document.documentElement.dataset.theme===b.dataset.v : L===b.dataset.v);
+}
+const q = new URLSearchParams(location.search);
+if (q.get('theme')) document.documentElement.dataset.theme = q.get('theme');
+if (q.get('lang')) L = q.get('lang');
+document.getElementById('theme').addEventListener('click', e => { const v = e.target.dataset?.v; if (v) { document.documentElement.dataset.theme = v; render(); } });
+document.getElementById('lang').addEventListener('click', e => { const v = e.target.dataset?.v; if (v) { L = v; render(); } });
+render();
+</script>
+</body>
+</html>
