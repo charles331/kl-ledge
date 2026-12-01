@@ -444,7 +444,28 @@ Run the installer. It installs for your user only, under `%LOCALAPPDATA%\Ledge D
 - the notch appears at the top centre of your primary screen, a 38 px pill cut into the edge with the Ledge mascot on its left;
 - Ledge Desktop now starts with Windows, in the background (the notch, not the window). Réglages > Général > `Lancer au démarrage de Windows` turns that off.
 
-If the notch says the daemon is unreachable, go back to step 1 and check the service in WSL.
+If the notch says the daemon is unreachable, or Réglages › Machines shows « Local » offline, go back to step 1 and check the service in WSL. If the service runs, see [When Ledge Desktop cannot reach a running daemon](#when-ledge-desktop-cannot-reach-a-running-daemon).
+
+#### When Ledge Desktop cannot reach a running daemon
+
+Ledge Desktop talks to the daemon on `127.0.0.1:47831`, but first it reads the daemon's token by running `wsl.exe` with no distro and no user: the default distro, as its default user. When that read finds no `~/.ledge/token`, the app does not even open the connection, so the daemon's log (`~/.ledge/daemon.log`) shows nothing. In PowerShell:
+
+```powershell
+wsl -l -v                                                      # the * must mark the distro where you ran ledge setup
+wsl --exec sh -c 'whoami; test -f ~/.ledge/token && echo token found'
+Test-NetConnection 127.0.0.1 -Port 47831                       # TcpTestSucceeded must be True
+```
+
+- **The `*` is on another distro**: `wsl --set-default <distro>`, then quit Ledge Desktop from its tray menu and start it again.
+- **`whoami` answers `root`**: a distro installed with `wsl --import` (or renamed by hand) opens as root unless told otherwise, while the token sits in your own user's home. Add this to `/etc/wsl.conf` in that distro:
+
+  ```ini
+  [user]
+  default=<your user>
+  ```
+
+  Then `wsl --terminate <distro>` (it stops everything running in that distro, agent sessions included) and start Ledge Desktop again. `whoami` must now answer your user and the token be found.
+- **The port test fails** while `ss -ltn | grep 47831` lists the port inside WSL: localhost forwarding between Windows and WSL is blocked. Look at `localhostForwarding` and `networkingMode` in `%USERPROFILE%\.wslconfig`, and at a VPN or firewall in between.
 
 ### 4. Start your first session
 
@@ -470,7 +491,7 @@ npm i -g @paradow/ledge@latest && systemctl --user restart ledge-daemon
 
 Then on Windows, quit Ledge Desktop from its tray menu and run the newer installer over the old one, downloaded from the releases. A daemon that runs from a git clone is never touched by the button: Ledge Desktop shows the command to run, and `git pull && pnpm install && pnpm --filter @paradow/ledge build` followed by the restart does the same job.
 
-Updating is a clean cut, with no transition version: the app and the daemon must both be current, since the daemon now requires a token. A new app against an old daemon (no token file) shows a notice that the daemon must be updated, with the command to run (an old daemon refuses nothing, but the new app will not connect to a daemon that has no token file), and reconnects by itself once it is done. The same notice also shows when the daemon has never started yet, when there is no systemd user session, or when Ledge lives in a WSL distro that is not the default one (the app reads the token from the default distro). For a git clone: `cd <your Ledge clone> && git pull && pnpm install && pnpm --filter @paradow/ledge build && systemctl --user restart ledge-daemon`. A new daemon against an old app shows "unreachable" until the app updates itself.
+Updating is a clean cut, with no transition version: the app and the daemon must both be current, since the daemon now requires a token. A new app against an old daemon (no token file) shows a notice that the daemon must be updated, with the command to run (an old daemon refuses nothing, but the new app will not connect to a daemon that has no token file), and reconnects by itself once it is done. The same notice also shows when the daemon has never started yet, when there is no systemd user session, when Ledge lives in a WSL distro that is not the default one, or when `wsl.exe` opens that distro as root (the app reads the token from the default distro, as its default user: see [When Ledge Desktop cannot reach a running daemon](#when-ledge-desktop-cannot-reach-a-running-daemon)). For a git clone: `cd <your Ledge clone> && git pull && pnpm install && pnpm --filter @paradow/ledge build && systemctl --user restart ledge-daemon`. A new daemon against an old app shows "unreachable" until the app updates itself.
 
 A tmux server started before the scoped-service version lives inside the daemon's service, so a restart would close its sessions. Ledge refuses to restart then, and says so. Close those sessions or restart WSL once; later sessions are safe.
 
