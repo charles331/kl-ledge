@@ -110,7 +110,7 @@ describe('the session menu in the atelier', () => {
     const menu = await screen.findByRole('menu', { name: 'Manage Ext' });
     const end = within(menu).getByRole('menuitem', { name: 'End session' });
     expect(end).toBeDisabled();
-    expect(end).toHaveAttribute('title', 'Launched outside Ledge: Ledge cannot stop it.');
+    expect(end).toHaveAttribute('title', 'Launched outside Ledge: bring it into Ledge first.');
     expect(within(menu).queryByRole('menuitem', { name: /^End and archive/ })).toBeNull();
     await user.click(within(menu).getByRole('menuitem', { name: 'Archive' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();

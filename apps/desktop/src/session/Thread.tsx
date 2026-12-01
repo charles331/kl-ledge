@@ -275,6 +275,14 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
       if (rig.rig.kind === 'handoff') return <RigTaskCard item={rig} self={session} client={client} peer={rigPeer(rig)} raw={raw} />;
       return <RigNoticeLine item={rig} raw={raw} />;
     }
+    // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html, s4, s6): a dated line across the thread, not a notice card.
+    if (item.adopted) {
+      return (
+        <li className="r adopt-mark" role="note">
+          <span><b>{item.adopted === 'pane' ? t.session.adopt.markPane : t.session.adopt.markResume}</b> · {clock(item.at)}</span>
+        </li>
+      );
+    }
     const peer = item.peer !== undefined ? peers.get(item.peer) ?? null : null;
     return (
       <li className="r notice-row">
@@ -351,7 +359,7 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
         </li>
       );
     }
-    else if (s.kind === 'rigOut') node = notice(s.item);
+    else if (s.kind === 'rigOut' || s.kind === 'mark') node = notice(s.item);
     else node = message(s.item);
     return <Fragment key={item.id}>{marker(item.id)}{node}</Fragment>;
   };

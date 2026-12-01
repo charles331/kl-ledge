@@ -343,6 +343,29 @@ export const en: Copy = {
     /** Next to « Ended » in the list: today's time, yesterday, or the day. */
     at: (time: string) => `at ${time}`, yesterday: 'yesterday', on: (day: string) => `on ${day}`
   },
+  adopt: {
+    action: 'Bring into Ledge', attaching: 'Bringing into Ledge…', cancel: 'Cancel', retry: 'Try again', resumeHere: 'Resume in Ledge',
+    body: 'Bring it in to answer from here. At its next pause, it will be resumed in Ledge, on the PC.',
+    bodyPane: 'Bring it in to answer from here: Ledge takes it over without stopping it.',
+    bodyEnded: 'It has stopped: bring it into Ledge to resume the same conversation.',
+    pendingDropped: (n) => `${n} is waiting for an answer in its terminal: brought in, it is stopped at once. The pending request will be dropped: tell it to carry on after the resume.`,
+    waiting: (n) => `Waiting for ${n} to pause.`, waitingBody: 'It finishes its turn; nothing is interrupted.',
+    stopping: (n) => `Stopping ${n} in its terminal…`, stoppingBody: 'Its conversation is saved; too late to cancel.',
+    resuming: (n) => `Resuming ${n} in Ledge…`, resumingBody: 'Same conversation, in Ledge’s tmux.',
+    steps: ['Pause', 'Stop', 'Resume in Ledge'],
+    done: (n) => `${n} is in Ledge now.`, cancelled: (n) => `Bringing ${n} into Ledge cancelled: nothing changed.`,
+    busy: (n) => `${n} is already being brought into Ledge.`, unsupported: 'Bringing into Ledge works for Claude Code and Codex only.',
+    markPane: 'Brought into Ledge · in its tmux pane', markResume: 'Brought into Ledge · same conversation',
+    gone: (n) => `${n} stopped and its conversation cannot be resumed.`, goneBody: 'Its thread stays readable here.',
+    stopFailed: (n) => `${n} did not stop.`, stopFailedBody: 'It still runs in its terminal; nothing changed.',
+    paneNotFound: (n) => `${n}’s tmux pane cannot be found.`, paneNotFoundBody: (n) => `It was closed, or its tmux server does not answer; ${n} stays read only.`,
+    notLocated: (n) => `Ledge does not know where ${n} runs.`, notLocatedBody: 'It was started before Ledge’s update, or by the Codex app: answer in its terminal, on the PC.',
+    noConversation: (n) => `Ledge cannot find ${n}’s conversation.`, noConversationBody: 'Without it, it cannot be resumed elsewhere: answer in its terminal, on the PC.',
+    resumeFailed: (n, why) => `${n} is stopped, but resuming it in Ledge failed: ${why}.`,
+    resumeFailedBody: 'The session has ended, its conversation intact: you can resume it in Ledge.',
+    notSent: 'Not sent: the PC is not responding.', uncertain: 'Receipt not confirmed: if the PC got it, this card will show it by itself.',
+    exitedOnStart: (bin, code) => `${bin} exited on start (code ${code})`
+  },
   thread: {
     back: 'Back to sessions', title: 'Conversation with an agent',
     terminal: (bot: string) => `Open ${bot}’s terminal`,

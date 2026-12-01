@@ -110,6 +110,27 @@ export function labelledName(s: { name: string; label?: string | undefined }): s
   return s.label ? `${s.label} (${s.name})` : s.name;
 }
 
+/** Where an agent Ledge did not launch runs, as its own hook saw it (spec 2026-12-01 rattacher §2). */
+export const AgentWhereSchema = z.object({
+  /** The agent's process: the one its terminal or pane runs. */
+  pid: z.number().int().positive(),
+  /** Field 22 of /proc/<pid>/stat (its start in clock ticks since boot): a reused pid never matches it. */
+  pidStart: z.number().int().nonnegative(),
+  /** Its tmux pane, when it runs in one: the server's socket path (first field of $TMUX) and the pane id ($TMUX_PANE). */
+  tmux: z.object({ socket: z.string().startsWith('/').max(1024), pane: z.string().regex(/^%\d+$/) }).strict().optional()
+}).strict();
+export type AgentWhere = z.infer<typeof AgentWhereSchema>;
+
+/** The steps of a « Rattacher à Ledge » (spec 2026-12-01 rattacher §3.2): `waiting` alone can be cancelled. */
+export const AdoptStepSchema = z.enum(['attaching', 'waiting', 'stopping', 'resuming']);
+export type AdoptStep = z.infer<typeof AdoptStepSchema>;
+/** `pane`: driven where it runs, nothing restarts; `resume`: stopped, then started again on its conversation in Ledge's tmux. */
+export const AdoptPathSchema = z.enum(['pane', 'resume']);
+export type AdoptPath = z.infer<typeof AdoptPathSchema>;
+/** Why a « Rattacher à Ledge » did not happen (spec §3.2); `cancelled` is the user's own withdrawal, not an error. */
+export const AdoptFailureSchema = z.enum(['unsupported', 'busy', 'not_located', 'no_conversation', 'pane_not_found', 'process_gone', 'stop_failed', 'resume_failed', 'cancelled']);
+export type AdoptFailure = z.infer<typeof AdoptFailureSchema>;
+
 export const SessionSchema =z.object({
   /** Origin is annotated by the overlay, never used as an unqualified session id on the wire. */
   machineId: z.string().optional(), machineName: z.string().optional(), repoId: z.string().optional(),
@@ -137,6 +158,10 @@ export const SessionSchema =z.object({
   /** The OpenRig seat this agent is: its session name (`dev-build@starter`), its rig, and its role (`dev.build`) once OpenRig named it. */
   rig: z.object({ seat: z.string(), name: z.string(), role: z.string().optional() }).optional(),
   tmuxSession: z.string().nullable(),
+  /** Where an agent Ledge did not launch runs (its hook's latest word): kept while it is read-only, and once its pane is adopted. */
+  where: AgentWhereSchema.optional(),
+  /** A « Rattacher à Ledge » under way: its step, its path, since when. */
+  adopting: z.object({ step: AdoptStepSchema, path: AdoptPathSchema, since: z.string().datetime() }).optional(),
   /** Left out for a tmux session. `omp-rpc`: no pane, nothing to attach to; the daemon holds the process (see `agentSessionFile`). */
   backend: BackendSchema.optional(),
   state: SessionStateSchema,
@@ -260,4 +285,25 @@ export function isOmpSeat(s: Pick<Session, 'source' | 'tool' | 'backend'>): bool
  *  daemon keeps it out of the archive. Claude and Codex seats that end leave the lists, as before. */
 export function isStoppedOmpSeat(s: Pick<Session, 'source' | 'tool' | 'backend' | 'state' | 'archivedAt'>): boolean {
   return isOmpSeat(s) && s.state === 'exited' && !isArchived(s);
+}
+
+/**
+ * A pane Ledge adopted where it runs, on any tmux server (spec 2026-12-01 rattacher §4.2): `%<n>:<socket path>`, kept in
+ * `Session.tmuxSession`. Ledge's own sessions are `ledge-<id>` and OpenRig's seats `pod-member@rig`: neither starts with `%`.
+ */
+export const paneAddress = (socket: string, pane: string): string => `${pane}:${socket}`;
+export function parsePaneAddress(name: string): { socket: string; pane: string } | null {
+  const m = /^(%\d+):(\/.*)$/.exec(name);
+  return m ? { pane: m[1]!, socket: m[2]! } : null;
+}
+export const isPaneAddress = (name: string): boolean => parsePaneAddress(name) !== null;
+
+/** What « Rattacher à Ledge » would do with a session, known before the click (spec 2026-12-01 rattacher §3.3). A forecast: the
+ *  daemon checks again, so `pane` can still end in `pane_not_found` and `resume` in `no_conversation` or `process_gone`. */
+export type AdoptPlan = AdoptPath | 'not_located' | 'unsupported';
+export function adoptPlan(s: Pick<Session, 'source' | 'rig' | 'tool' | 'state' | 'where'>): AdoptPlan {
+  if (s.source !== 'hook_only' || s.rig || (s.tool !== 'claude' && s.tool !== 'codex')) return 'unsupported';
+  if (s.state === 'exited') return 'resume';
+  if (!s.where) return 'not_located';
+  return s.where.tmux ? 'pane' : 'resume';
 }

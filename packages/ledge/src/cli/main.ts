@@ -20,6 +20,7 @@ ledge report bug|feature "<titre>" "<détail>" | status <id> an agent reports a 
 ledge decide [<id> "<réponse>"]                               the decisions sessions wait for from you; answer one
 ledge handover "<bilan>" | show                              the relief brief, when Ledge asks for it; show: read your predecessor's
 ledge close <session>… [--json]                              close sessions cleanly (their conversation stays resumable)
+ledge adopt <session>                                        Bring into Ledge: drive a session started without Ledge
 ledge tui [--notify bell|osc9|off] [--here]                  follow and answer the sessions (in a Ledge tab of Windows Terminal unless --here)
 ledge bridge                                                 exchange Ledge messages over SSH stdio
 ledge --version                                              print the installed version`;
@@ -56,6 +57,7 @@ async function main(argv: string[]): Promise<number> {
     case 'report': { const { runReport } = await import('./report.js'); const r = await runReport(rest); console.log(r.line); return r.code; }
     case 'decide': { const { runDecide } = await import('./decide.js'); const r = await runDecide(rest); console.log(r.line); return r.code; }
     case 'handover': { const { runHandover } = await import('./handover.js'); const r = await runHandover(rest); console.log(r.line); return r.code; }
+    case 'adopt': { const { runAdopt } = await import('./adopt.js'); const r = await runAdopt(rest); console.log(r.line); return r.code; }
     case 'close': { const { runClose } = await import('./action.js'); const r = await runClose(rest); console.log(r.line); return r.code; }
     case 'tui': { const { runTui } = await import('../tui/index.js'); return runTui(rest); }
     case 'bridge': { const { bridge } = await import('./bridge.js'); await bridge(); return 0; }

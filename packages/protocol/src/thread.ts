@@ -50,7 +50,10 @@ export const ThreadItemSchema = z.discriminatedUnion('kind', [
     count: z.number().int().positive().optional(), recipients: z.array(z.string()).optional(), reason: z.string().optional(), text: z.string(),
     /** An OpenRig block that is not a message: a row handed to this seat or passed by it (`handoff`, `outgoing` for its own),
      *  a row unblocked, OpenRig's own notice, or an unreadable block; `text` is the body (unreadable: the block as is). */
-    rig: RigInfoSchema.optional()
+    rig: RigInfoSchema.optional(),
+    /** The moment the session was brought into Ledge (« Rattacher à Ledge », spec 2026-12-01 rattacher): driven in its tmux pane, or
+     *  resumed on the same conversation. A front that knows it says it in its own words; an older one shows `text`. */
+    adopted: z.enum(['pane', 'resume']).optional()
   })
 ]);
 export type ThreadItem = z.infer<typeof ThreadItemSchema>;

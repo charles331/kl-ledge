@@ -183,6 +183,14 @@ describe('multi-machine connections', () => {
     server.emit({ type: 'session.launched', id: 'new1' });
     expect(got.filter(m => m.type === 'session.launched')).toEqual([{ type: 'session.launched', id: 'server:new1' }]);
   });
+  it('routes session.adopt to the session\'s machine and qualifies session.adopted (« Rattacher à Ledge »)', () => {
+    const { client, local, server, got } = setup();
+    client.send({ type: 'session.adopt', id: 'server:rex' });
+    expect(server.sent).toEqual([{ type: 'session.adopt', id: 'rex' }]);
+    expect(local.sent).toEqual([]);
+    server.emit({ type: 'session.adopted', id: 'rex', path: 'resume' });
+    expect(got.filter(m => m.type === 'session.adopted')).toEqual([{ type: 'session.adopted', id: 'server:rex', path: 'resume' }]);
+  });
   it('sends a launch without machineId to the selected machine', () => {
     const { client, local, server } = setup();
     client.send({ type: 'session.launch', tool: 'claude', cwd: '/w/a' });

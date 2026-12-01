@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   ATTACHMENT_MAX, OperationIdSchema, PHONE_PROTOCOL, PhoneClientMessageSchema, pushEndpointAllowed, RefusalCodeSchema, UNTYPABLE, backendOf, isArchived, pendingKey,
   LEDGE_GIVER, SEMVER, pcSubject, PHONE_PROJECTS_MAX, type CloseHow, type ClientMessage, type PhoneTask, type Task, type OperationReason, type OperationStatus, type PhoneClientMessage, type PhoneServerMessage, type ServerMessage, type Session, type ThreadItem, type HarnessUsage, type UsagePrefs } from '@ledge/protocol';
-import { ModelRefusalSchema, type HumanAnswer, type ModelRefusal, type OpenRigAnswered, type OpenRigAsksChanged, type Tool } from '@ledge/protocol';
+import { AdoptFailureSchema, adoptPlan, ModelRefusalSchema, type HumanAnswer, type ModelRefusal, type OpenRigAnswered, type OpenRigAsksChanged, type Tool } from '@ledge/protocol';
 import { PHONE_LAUNCH_MULTI, type OmpApproval, type PhoneLaunch, type RepoInfo } from '@ledge/protocol';
 import { NO_PROJECT, placeSessions, sessionOrderKey, sortSessions } from '@ledge/protocol';
 import { PHONE_FORGE_MESSAGE_MAX, PhoneForgeActErrorSchema, type ForgeStateMessage } from '@ledge/protocol';
@@ -304,7 +304,7 @@ export function createPhoneGateway(deps: {
     const f = followers.get(deviceId);
     if (f) f.pushStatus = push;
     const message: Extract<PhoneServerMessage, { type: 'snapshot' }> = {
-    type: 'snapshot', protocol: PHONE_PROTOCOL, sessions: deps.sessions().filter(s => !isArchived(s)).map(s => projected(deviceId, s)), capabilities: capabilities(), daemon: { version: deps.version, boot: deps.boot, name: clip(hostname(), 40).text, ...(deps.pc?.canUpdate ? { update: true as const } : {}), ...(deps.pc?.canRestart ? { restart: true as const } : {}), checklist: true as const, commands: true as const, rigRows: true as const, ...(deps.closeSession ? { sessionClose: true as const } : {}),
+    type: 'snapshot', protocol: PHONE_PROTOCOL, sessions: deps.sessions().filter(s => !isArchived(s)).map(s => projected(deviceId, s)), capabilities: capabilities(), daemon: { version: deps.version, boot: deps.boot, name: clip(hostname(), 40).text, ...(deps.pc?.canUpdate ? { update: true as const } : {}), ...(deps.pc?.canRestart ? { restart: true as const } : {}), checklist: true as const, commands: true as const, rigRows: true as const, ...(deps.closeSession ? { sessionClose: true as const } : {}), adopt: true as const,
       ...(deps.terminal ? { terminal: true as const, helperTerminal: true as const } : {}), ...(deps.terminal?.inputAllowed() ? { terminalInput: true as const } : {}), ...(deps.openrig ? { openrig: true as const } : {}), ...(deps.usage ? { usage: true as const } : {}), broadcast: true as const, ...(projects ? { atelier: true as const } : {}), ...(settings ? { settings: true as const } : {}), ...(projects ? { projectEdit: true as const, sessionOrder: true as const } : {}), ...(deps.tasks ? { taskAnswer: true as const } : {}), ...(projects && deps.folders ? { projectFolders: true as const } : {}), ...(deps.rigs ? { rigs: true as const } : {}), ...(projects && deps.launch ? { launch: true as const } : {}), ...(deps.forge ? { forge: true as const } : {}) },
     ...(projects ? { projects: toPhoneProjects(projects) } : {}),
     ...(projects && toPhoneSessionOrder(projects) ? { sessionOrder: toPhoneSessionOrder(projects)! } : {}),
@@ -454,6 +454,9 @@ export function createPhoneGateway(deps: {
         // What the phone was shown (`canSwitch`): an ended session, or one Ledge did not launch, never reaches the daemon.
         if (canSwitch(s)) return undefined;
         return { status: 'rejected', reason: s.state === 'exited' ? 'ended' : 'not_launched' };
+      case 'session.adopt':
+        // What the phone was shown (`adopt`): a session it was not offered for never reaches the daemon; a cancel always does.
+        return msg.cancel || adoptPlan(s) !== 'unsupported' ? undefined : { status: 'rejected', reason: 'unsupported' };
     }
   };
 
@@ -468,6 +471,7 @@ export function createPhoneGateway(deps: {
       case 'session.answer': return { type: 'session.answer', id: msg.id, requestId: msg.requestId, answers: msg.answers, ...(msg.cancel ? { cancel: true } : {}) };
       case 'session.interrupt': return { type: 'session.interrupt', id: msg.id };
       case 'session.model': return { type: 'session.model', id: msg.id, model: msg.model, effort: msg.effort };
+      case 'session.adopt': return { type: 'session.adopt', id: msg.id, ...(msg.cancel ? { cancel: true as const } : {}) };
     }
   };
 
@@ -476,7 +480,10 @@ export function createPhoneGateway(deps: {
     if (!code) return { status: 'failed' };
     if (code === 'not_taken') return { status: 'failed', reason: 'not_taken' };
     const known = RefusalCodeSchema.safeParse(code);
-    return { status: 'rejected', reason: known.success ? known.data : 'invalid' };
+    if (known.success) return { status: 'rejected', reason: known.data };
+    // « Rattacher à Ledge »'s refusals at once (unsupported, not_located…) keep their code: the phone says why.
+    const adopt = AdoptFailureSchema.safeParse(code);
+    return { status: 'rejected', reason: adopt.success ? adopt.data : 'invalid' };
   };
 
   /**
@@ -1570,7 +1577,7 @@ export function createPhoneGateway(deps: {
       const op = OperationIdSchema.safeParse((raw as { op?: unknown } | null | undefined)?.op);
       // A model change the schema refuses (#58) is answered the same way.
       if (request === 'session.model' && op.success && approved(deviceId)) return push(deviceId, { type: 'operation.result', op: op.data, status: 'rejected', reason: 'invalid' });
-      if ((request === 'push.subscribe' || request === 'chat.launch' || request === 'session.launch' || request === 'chat.close' || request === 'chat.act' || request === 'chat.ignore' || request === 'chat.task' || request === 'task.seen' || request === 'task.answer' || request === 'session.close' || request === 'session.resume' || request === 'session.broadcast' || request === 'term.open' || request === 'term.hold' || request === 'brain.answer' || request === 'rigs.act' || request === 'rigs.seats' || request === 'rigs.goal.send' || request === 'rigs.goal.reply' || request === 'forge.act') && op.success && approved(deviceId)) return push(deviceId, { type: 'operation.result', op: op.data, status: 'rejected', reason: 'invalid' });
+      if ((request === 'push.subscribe' || request === 'chat.launch' || request === 'session.launch' || request === 'chat.close' || request === 'chat.act' || request === 'chat.ignore' || request === 'chat.task' || request === 'task.seen' || request === 'task.answer' || request === 'session.close' || request === 'session.resume' || request === 'session.adopt' || request === 'session.broadcast' || request === 'term.open' || request === 'term.hold' || request === 'brain.answer' || request === 'rigs.act' || request === 'rigs.seats' || request === 'rigs.goal.send' || request === 'rigs.goal.reply' || request === 'forge.act') && op.success && approved(deviceId)) return push(deviceId, { type: 'operation.result', op: op.data, status: 'rejected', reason: 'invalid' });
       return push(deviceId, { type: 'error', code: 'invalid', ...(request !== undefined ? { request } : {}) });
     }
     const msg = parsed.data;
@@ -1689,7 +1696,18 @@ export function createPhoneGateway(deps: {
             for (const [deviceId, f] of followers) if (f.goals) push(deviceId, goals, 'rigs.goals');
             return;
           }
+          case 'session.adopted':
+            for (const [deviceId, f] of followers) if (f.subscribed) push(deviceId, { type: 'session.adopted', id: m.id, path: m.path });
+            return;
           case 'error': {
+            // « Rattacher à Ledge » accepted, then not done: its code, never the daemon's text.
+            if (m.request === 'session.adopt' && m.id !== undefined) {
+              const why = AdoptFailureSchema.safeParse(m.code);
+              // A resume whose agent quit at once: its exit code, which the phone puts in its own words.
+              const code = why.success && why.data === 'resume_failed' ? live(m.id)?.exitCode : undefined;
+              if (why.success) for (const [deviceId, f] of followers) if (f.subscribed) push(deviceId, { type: 'session.adopt.failed', id: m.id, reason: why.data, ...(typeof code === 'number' ? { exitCode: code } : {}) });
+              return;
+            }
             // A model change accepted, then failed once applied (#58): its code, never the daemon's text, to whoever follows the sessions.
             const reason = ModelRefusalSchema.safeParse(m.code);
             if (m.request !== 'session.model' || m.id === undefined || !reason.success || !live(m.id)) return;

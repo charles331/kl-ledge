@@ -137,6 +137,25 @@ export const fr = {
     max: '5 images au plus par message', dialog: "Répondez d'abord à la question, l'image partira après", none: "Pas d'image dans le presse-papiers",
     openFailed: (why: string) => `Image non ouverte : ${why}`
   },
+  /** « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html s9, complément ledge-rattacher-complement.md §1, §2, §9). */
+  adopt: {
+    action: 'Rattacher à Ledge', yes: 'rattacher', no: 'annuler', retry: 'Réessayer', resumeHere: 'Reprendre dans Ledge',
+    confirm: (n: string) => `Rattacher ${n} ? Reprise dans Ledge à sa prochaine pause ; son terminal revient au shell.`,
+    confirmEnded: (n: string) => `Rattacher ${n} ? Reprise dans Ledge sur la même conversation.`,
+    waiting: (n: string) => `rattachement : attend une pause de ${n}`, stopping: 'rattachement : arrêt dans son terminal…', resuming: 'rattachement : reprise dans Ledge…',
+    failed: {
+      resume_failed: (why: string) => `rattachement échoué : la reprise a échoué (${why})`,
+      process_gone: 'rattachement échoué : arrêtée, conversation non reprenable',
+      stop_failed: 'rattachement échoué : elle ne s’est pas arrêtée, rien n’a changé',
+      pane_not_found: 'rattachement échoué : volet tmux introuvable',
+      not_located: 'rattachement impossible : Ledge ne sait pas où elle tourne',
+      no_conversation: 'rattachement refusé : conversation introuvable'
+    },
+    done: (n: string) => `${n} est rattachée à Ledge.`, cancelled: (n: string) => `Rattachement de ${n} annulé : rien n’a changé.`,
+    busy: (n: string) => `Un rattachement de ${n} est déjà en cours.`, unsupported: 'Rattachement possible pour Claude Code et Codex seulement.',
+    readOnly: (n: string) => `${n} est en lecture seule : rattachez-la avec a, ou répondez dans son terminal.`,
+    markPane: 'Rattachée à Ledge · dans son volet tmux', markResume: 'Rattachée à Ledge · même conversation'
+  },
   toast: {
     answerFailed: (why: string) => `Réponse non envoyée : ${why}`,
     noProject: "cette session n'est dans aucun projet",

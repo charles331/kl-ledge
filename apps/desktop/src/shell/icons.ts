@@ -70,5 +70,8 @@ export const SHELL_ICONS = {
   // The bottom panel's tabs (mockup `bottomPanel()`): Terminaux, Sortie.
   terminals: ['M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M7 9l3 3-3 3', 'M12 15h5'],
   output: ['M4 6h11', 'M4 10h8', 'M4 14h11', 'M4 18h6', 'M17 13v7', 'M14.5 17.5 17 20l2.5-2.5'],
+  // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html): the read-only note's lock, and the action's link.
+  lock: ['M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z', 'M8 11V8a4 4 0 0 1 8 0v3'],
+  link: ['M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1', 'M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1'],
   offline: ['M2 8.8a15 15 0 0 1 4.2-2.6', 'M22 8.8A15 15 0 0 0 10.4 5.1', 'M5 12.6a10 10 0 0 1 5.3-2.5', 'M19 12.6a10 10 0 0 0-2.4-1.6', 'M8.5 16.4a5 5 0 0 1 7 0', 'M12 20h.01', 'M3 3l18 18']
 } as const satisfies Record<string, readonly string[]>;
