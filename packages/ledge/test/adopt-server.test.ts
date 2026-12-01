@@ -9,6 +9,7 @@ import { startServer } from '../src/daemon/server.js';
 import { connect } from '../src/client.js';
 import { runHook } from '../src/cli/hook.js';
 import { procStat } from '../src/cli/where.js';
+import { runAdopt } from '../src/cli/adopt.js';
 import { realProcesses } from '../src/daemon/processes.js';
 import type { Tmux } from '../src/tmux.js';
 import { until } from './helpers.js';
@@ -74,5 +75,27 @@ describe('« Rattacher à Ledge » through the daemon', () => {
     c.send({ type: 'session.adopt', id: 'ghost' });
     expect(await c.next('error')).toMatchObject({ id: 'ghost', code: 'unknown_session' });
     await c.close();
+  });
+
+  it('ledge adopt: prints the steps and ends on the outcome; Ctrl-C while waiting cancels', async () => {
+    await runHook('Stop', JSON.stringify({ session_id: 'rex-1', cwd: '/w/review' }), { port: srv.port, where: () => where });
+    await until(() => !!store.get('rex-1'));
+    const name = store.get('rex-1')!.name;
+    const lines: string[] = [];
+    expect(await runAdopt([name], { port: srv.port, progress: l => lines.push(l), onInterrupt: () => () => {} })).toEqual({ line: `${name} is driven by Ledge in its tmux pane`, code: 0 });
+    expect(lines).toEqual([`attaching ${name} in its tmux pane…`]);
+
+    // Busy in a plain terminal: it waits, and Ctrl-C withdraws it.
+    await runHook('UserPromptSubmit', JSON.stringify({ session_id: 'busy-1', cwd: '/w', prompt: 'go' }), { port: srv.port, where: () => ({ pid: where.pid, pidStart: where.pidStart }) });
+    await until(() => store.get('busy-1')?.state === 'working');
+    let cancel = () => {};
+    const steps: string[] = [];
+    const run = runAdopt(['busy-1'], { port: srv.port, progress: l => { steps.push(l); if (l.startsWith('waiting')) cancel(); }, onInterrupt: c => { cancel = c; return () => {}; } });
+    expect(await run).toMatchObject({ code: 1, line: expect.stringContaining('cancelled') });
+    expect(steps[0]).toMatch(/^waiting for .* to rest/);
+    expect(procs.alive(where.pid, where.pidStart)).toBe(true);
+
+    expect(await runAdopt(['ghost'], { port: srv.port })).toEqual({ line: 'ledge adopt: unknown session ghost', code: 1 });
+    expect((await runAdopt([], { port: srv.port })).code).toBe(1);
   });
 });
