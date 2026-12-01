@@ -5,13 +5,15 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk } from '@ledge/protocol';
-import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, backendOf } from '@ledge/protocol';
+import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf } from '@ledge/protocol';
 import type { Store } from './store.js';
 import type { History } from './history.js';
 import { AttachmentError, AttachmentStore } from './attachments.js';
 import { CaptureReducer } from './captureReducer.js';
 import { withImages } from '../attachmentText.js';
-import { isSeatSession, type Tmux } from '../tmux.js';
+import { isPaneAddress, isSeatSession, type Tmux } from '../tmux.js';
+import { realProcesses, sameWhere, stopProcess, type Processes } from './processes.js';
+import { createAdopter, type AdoptOptions } from './adopt.js';
 import { adapterFor, type KeyPlan } from '../adapters/index.js';
 import { Refusal, STALE, bottomLines, dialogMismatch } from '../adapters/types.js';
 import { verifyGone } from '../adapters/verify.js';
@@ -208,7 +210,7 @@ function logDroppedRequest(id: string, ev: SessionEvent, before: Session | undef
 /** The reports an agent may have waiting on the user at once (issue #9). */
 const REPORTS_OPEN_MAX = 5;
 
-export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; human?: HumanChannelService; goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; peers?: () => readonly ClaudePeer[]; mail?: MailJournal; tasks?: TasksJournal; routines?: RoutinesJournal; handoverBriefMs?: number; attachments?: AttachmentStore;
+export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; human?: HumanChannelService; goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; processes?: Processes; adopt?: AdoptOptions; peers?: () => readonly ClaudePeer[]; mail?: MailJournal; tasks?: TasksJournal; routines?: RoutinesJournal; handoverBriefMs?: number; attachments?: AttachmentStore;
   /** Reports (issue #9): how `gh` runs, whether it can create an issue, the system line, the daemon log read; a test gives its own. */
   report?: { run?: ForgeRun; ready?: () => Promise<boolean>; system?: () => Promise<string>; logFile?: string; login?: () => Promise<string | undefined> };
   /** Each harness's account limits (docs/mockups/ledge-harness-usage.html): the daemon's own, started with it; tests give one or none. */ usage?: UsageService;
@@ -223,6 +225,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   // the login shell's on top of it, as a terminal would.
   const agentEnv = opts.agentEnv ?? (async () => ({ ...process.env, ...(await loginShellEnv()) }));
   const attachments = opts.attachments ?? new AttachmentStore(paths().attachments);
+  /** The agents' processes, read from /proc: « Rattacher à Ledge » finds, checks and stops them (spec 2026-12-01 rattacher). */
+  const processes = opts.processes ?? realProcesses();
   const reducer = new CaptureReducer();
   /** The routines' scheduler, made once the tasks exist: the mailbox tells it how each firing's line went, the relief reads it. */
   let routines: Routines | undefined;
@@ -687,7 +691,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, commands: true, omp: true, ompApproval: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -843,11 +847,23 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const unknownSession = () => new Refusal('unknown session', 'unknown_session');
   const readOnly = () => new Refusal(READ_ONLY, 'read_only');
 
+  /**
+   * Ends the agent of a session's terminal: its tmux session killed, or, for a pane adopted where it runs (spec 2026-12-01
+   * rattacher §4.3), its process stopped, so the pane falls back to its shell and the user's tmux keeps everything else.
+   */
+  async function killAgent(s: Session): Promise<void> {
+    if (!s.tmuxSession) return;
+    if (!isPaneAddress(s.tmuxSession)) return tmux.killSession(s.tmuxSession);
+    if (!s.where) throw new Error(`no process known for the adopted pane ${s.tmuxSession}`);
+    const r = await stopProcess(s.where, processes);
+    if (r === 'alive') throw new Error(`the agent of ${s.tmuxSession} outlived SIGTERM and SIGKILL`);
+  }
+
   /** A live session Ledge launched is stopped (its tmux killed, a failure only logged) and marked exited; any other is left as it is. */
   async function endSession(s: Session): Promise<void> {
     if (s.source !== 'launcher' || s.state === 'exited') return;
     if (backendOf(s) === 'omp-rpc') { await omp.close(s.id).catch(e => log(`close of omp ${s.id} failed: ${(e as Error).message}`)); store.apply(s.id, { name: 'PaneGone', at: now(), source: 'daemon' }); return; }
-    if (s.tmuxSession) await tmux.killSession(s.tmuxSession).catch(e => log(`kill of ${s.tmuxSession} failed: ${(e as Error).message}`));
+    if (s.tmuxSession) await killAgent(s).catch(e => log(`kill of ${s.tmuxSession} failed: ${(e as Error).message}`));
     store.apply(s.id, { name: 'PaneGone', at: now(), source: 'daemon' });
   }
 
@@ -923,7 +939,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       }
       const last = store.get(id);
       if (!last || last.state === 'exited') return { how: 'exit' };
-      if (last.tmuxSession) await tmux.killSession(last.tmuxSession).catch(e => log(`kill of ${last.tmuxSession} failed: ${(e as Error).message}`));
+      if (last.tmuxSession) await killAgent(last).catch(e => log(`kill of ${last.tmuxSession} failed: ${(e as Error).message}`));
       store.apply(id, { name: 'PaneGone', at: now(), source: 'daemon' });
       // Kept on the session, so every front can say « Fermée de force », not only the one whose close it was.
       store.patch(id, { closedHow: 'killed' });
@@ -1082,6 +1098,19 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
    * the apply rewrites the record without `modelNext`, so the later request is kept here and put back once it is done.
    */
   const applyingModel = new Map<string, { model?: string; effort?: string } | null>();
+  /** « Rattacher à Ledge » (spec 2026-12-01 rattacher): held as a model change holds a session, told to every front. */
+  const adopter = createAdopter({
+    store, tmux, processes, resumeKey, respawn, now, log,
+    held: id => typing.has(id) || closing.has(id) || applyingModel.has(id),
+    hold: id => {
+      for (const [k, at] of respawned) if (Date.now() - at > RESPAWN_HOOKS_MS) respawned.delete(k);
+      typing.add(id); respawned.set(id, Date.now());
+    },
+    release: id => { typing.delete(id); },
+    adopted: (id, path) => broadcast({ type: 'session.adopted', id, path }),
+    failed: (id, code, message) => broadcast({ type: 'error', id, message, request: 'session.adopt', code })
+  }, opts.adopt);
+  adopter.settle(store.all());
   /** After an apply: the change asked meanwhile waits again for a free moment, is dropped when it is what now runs, or is
    *  refused with its code when the session can no longer switch (the respawn failed: ended). */
   function afterModelApply(id: string): void {
@@ -1395,7 +1424,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
 
   async function handle(msg: ClientMessage, reply: Reply): Promise<void> {
     /** A refusal names the request it answers, so a front can tell a refused reply from a refused decision; a coded one says why. */
-    const refuse = (r: { message: string; code: RefusalCode | ModelRefusal } | string, id?: string) => reply({ type: 'error', ...(id !== undefined ? { id } : {}), message: typeof r === 'string' ? r : r.message, request: msg.type, ...(typeof r === 'string' ? {} : { code: r.code }) });
+    const refuse = (r: { message: string; code: RefusalCode | ModelRefusal | AdoptFailure } | string, id?: string) => reply({ type: 'error', ...(id !== undefined ? { id } : {}), message: typeof r === 'string' ? r : r.message, request: msg.type, ...(typeof r === 'string' ? {} : { code: r.code }) });
     switch (msg.type) {
       case 'document.read': {
         const session = msg.sessionId ? store.get(msg.sessionId) : undefined;
@@ -1649,6 +1678,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           const taken = [...namesInUse(store.all()), ...heldNames(store.all())];
           const cwd = msg.cwd ?? '';
           const base: Session = { id: msg.id, name: pickName(taken), tool: msg.agent ?? 'claude', cwd, project: basename(cwd) || 'unknown', title: 'untracked session', tmuxSession: null, state: 'working', helpers: [], startedAt: msg.event.at, lastActivityAt: msg.event.at, source: 'hook_only',
+            ...(msg.where ? { where: msg.where } : {}),
             // Its first hook is not its start unless it is SessionStart: its duration counts from when Ledge saw it.
             ...(msg.event.name === 'SessionStart' ? {} : { startedSeen: true as const }) };
           store.upsert(base);
@@ -1656,6 +1686,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         } else {
           // The agent may have left its launch folder (a worktree it entered): its documents' relative links start there.
           if (msg.cwd) store.patch(msg.id, { workdir: msg.cwd });
+          // Where it runs (spec 2026-12-01 rattacher §2): kept while it is read-only, and for a pane adopted where it runs.
+          if (msg.where && (before.source === 'hook_only' || (before.tmuxSession && isPaneAddress(before.tmuxSession))) && !sameWhere(before.where, msg.where)) store.patch(msg.id, { where: msg.where });
           settleByHook(msg.id, ev); store.apply(msg.id, msg.event);
         }
         logDroppedRequest(msg.id, msg.event, before, store.get(msg.id));
@@ -1742,7 +1774,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (s.source === 'hook_only') return refuse(readOnly(), msg.id);
         if (s.source === 'rig') return refuse(rigOwned(s), msg.id);
         if (backendOf(s) === 'omp-rpc') return endSession(s);
-        if (s.tmuxSession) await tmux.killSession(s.tmuxSession);
+        if (s.tmuxSession) await killAgent(s);
         store.apply(msg.id, { name: 'PaneGone', at: now(), source: 'daemon' });
         return;
       }
@@ -1782,6 +1814,13 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         const r = await changeModel(msg.id, msg.model, msg.effort);
         if ('refused' in r) return refuse({ message: r.message, code: r.refused }, msg.id);
         return reply({ type: 'session.model.accepted', id: msg.id, when: r.when });
+      }
+      case 'session.adopt': {
+        if (!store.get(msg.id)) return refuse(unknownSession(), msg.id);
+        // Accepted: its steps are on the session and its end reaches every front (`session.adopted`, or an `error` with this request).
+        const r = msg.cancel ? adopter.cancel(msg.id) : await adopter.adopt(msg.id);
+        if ('refused' in r) return refuse({ message: r.message, code: r.refused }, msg.id);
+        return;
       }
       case 'session.delete': {
         const s = store.get(msg.id); if (!s) return refuse(unknownSession(), msg.id);

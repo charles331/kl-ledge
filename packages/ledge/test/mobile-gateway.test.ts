@@ -1972,3 +1972,49 @@ describe('phone gateway: a message to a group of sessions', () => {
     expect(g.dispatched).toEqual([]);
   });
 });
+
+describe('phone gateway: « Rattacher à Ledge » (spec 2026-12-01 rattacher)', () => {
+  const where = { pid: 700, pidStart: 1700 };
+  const adopt = (id: string, extra: object = {}) => ({ type: 'session.adopt', op: randomUUID(), id, ...extra });
+  const finals = (g: ReturnType<typeof setup>) => g.results('dev1').filter(r => r.status !== 'received').map(r => r.type === 'operation.result' && [r.status, r.reason ?? null]);
+
+  it('the snapshot offers it with its forecast and step, and says the daemon takes it', async () => {
+    const g = setup();
+    g.sessions.set('r', mk('r', { source: 'hook_only', tmuxSession: null, state: 'idle', where, adopting: { step: 'waiting', path: 'resume', since: T0 } }));
+    g.sessions.set('n', mk('n', { source: 'hook_only', tmuxSession: null, state: 'idle' }));
+    g.send('dev1', { type: 'snapshot.request' });
+    await flush();
+    const snap = g.got('dev1').find(m => m.type === 'snapshot');
+    expect(snap?.type === 'snapshot' && snap.daemon.adopt).toBe(true);
+    const sessions = snap?.type === 'snapshot' ? snap.sessions : [];
+    expect(sessions.find(s => s.id === 'r')).toMatchObject({ readOnly: true, adopt: 'resume', adopting: { step: 'waiting' } });
+    expect(sessions.find(s => s.id === 'n')).toMatchObject({ adopt: 'not_located' });
+    expect(sessions.find(s => s.id === 'b')?.adopt).toBeUndefined();
+  });
+
+  it('goes to the daemon, its refusals keep their code, and a session it was not offered for never reaches it', async () => {
+    const answers: ServerMessage[][] = [[], [{ type: 'error', id: 'r', message: 'no', request: 'session.adopt', code: 'not_located' }]];
+    const g = setup({ dispatch: async (msg, reply) => { if (msg.type === 'session.adopt') for (const m of answers.shift() ?? []) reply(m); } });
+    g.sessions.set('r', mk('r', { source: 'hook_only', tmuxSession: null, state: 'idle', where }));
+    g.send('dev1', adopt('r')); await flush();
+    g.send('dev1', adopt('r', { cancel: true })); await flush();
+    g.send('dev1', adopt('b')); await flush();
+    expect(finals(g)).toEqual([['applied', null], ['rejected', 'not_located'], ['rejected', 'unsupported']]);
+    expect(g.dispatched).toEqual([{ type: 'session.adopt', id: 'r' }, { type: 'session.adopt', id: 'r', cancel: true }]);
+  });
+
+  it('its end reaches the phone: session.adopted, or session.adopt.failed with its code and never the daemon\'s words', async () => {
+    const g = setup();
+    g.send('dev1', { type: 'snapshot.request' });
+    await flush();
+    const before = g.got('dev1').length;
+    g.gw.forward({ type: 'session.adopted', id: 'b', path: 'resume' });
+    g.gw.forward({ type: 'error', id: 'b', message: 'SECRET /home/u', request: 'session.adopt', code: 'stop_failed' });
+    g.gw.forward({ type: 'error', id: 'b', message: 'x', request: 'session.adopt', code: 'from_the_future' });
+    await flush();
+    const after = g.got('dev1').slice(before);
+    expect(after).toEqual([{ type: 'session.adopted', id: 'b', path: 'resume' }, { type: 'session.adopt.failed', id: 'b', reason: 'stop_failed' }]);
+    for (const m of after) expect(PhoneServerMessageSchema.safeParse(m).success).toBe(true);
+    expect(JSON.stringify(g.fm.sent)).not.toContain('SECRET');
+  });
+});
