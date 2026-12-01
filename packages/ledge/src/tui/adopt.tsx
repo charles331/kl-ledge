@@ -119,6 +119,12 @@ export function useAdoptEvents(tui: Pick<Tui, 'client' | 'd' | 'toast' | 't'>): 
   now.current = tui.d.sessions;
   useEffect(() => client.onMessage(m => {
     const sessions = now.current;
+    // A failure is forgotten once its session moves on: back in the state it had, the line must not come back.
+    if (m.type === 'session.updated') {
+      const f = failures.get(m.session.id);
+      if (f && !failureOf(m.session)) { failures.delete(m.session.id); changed(); }
+      return;
+    }
     if (m.type === 'session.adopted') {
       failures.delete(m.id); changed();
       if (asked.delete(m.id)) toast({ text: t.adopt.done(sessions.find(s => s.id === m.id)?.name ?? m.id), tone: 'ok' });

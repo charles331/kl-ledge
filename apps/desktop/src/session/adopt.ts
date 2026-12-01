@@ -79,6 +79,12 @@ export interface AdoptEventDeps {
 
 /** Reads one daemon answer about an adoption; exported for the tests, used by `useAdoptEvents`. */
 export function onAdoptMessage(m: Parameters<Parameters<DaemonClient['onMessage']>[0]>[0], deps: AdoptEventDeps): void {
+  // A failure is forgotten once its session moves on: back in the state it had, the note must not come back.
+  if (m.type === 'session.updated') {
+    const f = failures.get(m.session.id);
+    if (f && !current(f, m.session.state)) { failures.delete(m.session.id); changed(); }
+    return;
+  }
   if (m.type === 'session.adopted') {
     const mine = requested.delete(m.id);
     sending.delete(m.id); failures.delete(m.id); changed();

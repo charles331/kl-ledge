@@ -8,7 +8,7 @@ import {
 import type { PhoneLink } from '../link/link';
 import { getAssertion } from '../link/webauthn';
 import { adoptRuns } from '../model/sessionEnd';
-import type { AdoptFailed } from '../model/adopt';
+import { currentFailure, type AdoptFailed } from '../model/adopt';
 import { createImages } from './images';
 import type { ActionResult } from './actionResult';
 import { PC_STALL_MS, pcFailed, pcProgress, pcRunning, pcSnapshot, type PcRun } from './pc';
@@ -594,7 +594,10 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
         return;
       case 'session.updated': {
         const sessions = new Map(state.sessions).set(m.session.id, keepBody(state.sessions.get(m.session.id)?.pending, m.session));
-        set({ sessions, syncedAt: now, modelFailures: failuresKept(state.modelFailures, state.sessions, sessions) });
+        // An adoption's failure is forgotten once its session moves on (complement §5): back in the state it had, the card must not come back.
+        const failed = state.adoptFailures[m.session.id];
+        const adoptFailures = failed && !currentFailure(failed, m.session.state) ? Object.fromEntries(Object.entries(state.adoptFailures).filter(([id]) => id !== m.session.id)) : state.adoptFailures;
+        set({ sessions, syncedAt: now, modelFailures: failuresKept(state.modelFailures, state.sessions, sessions), adoptFailures });
         persist();
         adoptRunsOf([m.session]);
         return;

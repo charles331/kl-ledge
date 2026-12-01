@@ -77,6 +77,10 @@ describe('Rattacher à Ledge, the card at the thread\'s foot', () => {
     const again = t.of('session.adopt')[1] as { op: string };
     await act(async () => { t.deliver({ type: 'operation.result', op: again.op, status: 'rejected', reason: 'no_conversation' }); });
     expect(screen.getByText('Ledge ne trouve pas la conversation de Rex.')).toBeVisible();
+    // Once the session moves on, the failure is gone for good, even back in the state it had.
+    act(() => t.deliver({ type: 'session.updated', session: session('rex', { name: 'Rex', readOnly: true, adopt: 'pane', state: 'working' }) } as PhoneServerMessage));
+    act(() => t.deliver({ type: 'session.updated', session: session('rex', { name: 'Rex', readOnly: true, adopt: 'pane' }) } as PhoneServerMessage));
+    expect(t.store.getState().adoptFailures.rex).toBeUndefined();
   });
 
   it('a failed resume with the PC\'s reason: « Reprendre dans Ledge » opens the resume; without it, the ended card stays', () => {

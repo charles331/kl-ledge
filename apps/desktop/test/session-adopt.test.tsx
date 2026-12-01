@@ -100,6 +100,12 @@ describe('Bring into Ledge, the read-only note', () => {
     d.push({ type: 'error', id: 'nova', request: 'session.adopt', code: 'no_conversation', message: 'no conversation' });
     await waitFor(() => expect(screen.getByText('Ledge cannot find Nova’s conversation.')).toBeVisible());
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    // Once the session moves on, the failure is gone for good, even back in the state it had.
+    const was = nova({ where: PANE }).find(s => s.name === 'Nova')!.state;
+    novaNow(d, { where: PANE, state: was === 'idle' ? 'working' : 'idle' });
+    novaNow(d, { where: PANE, state: was });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Bring into Ledge' })).toBeVisible());
+    expect(screen.queryByText('Ledge cannot find Nova’s conversation.')).toBeNull();
   });
 
   it('a failed resume: an ended Ledge session, « Resume in Ledge » and the command to copy', async () => {

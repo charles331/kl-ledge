@@ -64,6 +64,12 @@ describe('Rattacher à Ledge in the TUI', () => {
       tui.daemon.push({ type: 'error', id: 'otto', request: 'session.adopt', code: 'pane_not_found', message: 'gone' });
       await until(() => tui.frame().includes('rattachement échoué : volet tmux introuvable'));
       expect(tui.frame()).toContain('a Réessayer');
+      // Once the session moves on, the failure is gone for good, even back in the state it had.
+      tui.daemon.upsert(otto({ where: PANE, state: 'working' })[0]!);
+      await until(() => !tui.frame().includes('volet tmux introuvable'));
+      tui.daemon.upsert(otto({ where: PANE })[0]!);
+      await until(() => tui.frame().includes('a · Rattacher à Ledge'));
+      expect(tui.frame()).not.toContain('volet tmux introuvable');
     } finally { await tui.cleanup(); }
   });
 });
