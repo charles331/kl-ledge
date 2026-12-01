@@ -60,7 +60,7 @@ export interface MobileState {
   adoptFailures: Record<string, AdoptFailed>;
   /** A click on « Rattacher à Ledge » the PC never answered, by session: `failed`, not sent; `uncertain`, sent, receipt not confirmed.
    *  It goes at the session's next change, at the next click, or at a reconnection (complément §11). */
-  adoptLost: Record<string, { kind: 'failed' | 'uncertain'; state: PhoneSession['state']; adopting: boolean }>;
+  adoptLost: Record<string, { kind: 'failed' | 'uncertain'; state: PhoneSession['state']; adopting: boolean; /** The withdrawal of a wait, not the ask. */ cancel?: true }>;
   /** The toast an adoption this phone asked for ends with (`seq` tells two apart); null until one. */
   adoptNotice: { id: string; kind: 'done' | 'cancelled' | 'busy' | 'unsupported'; seq: number } | null;
   /** True from a snapshot until the channel is lost: what is shown is the PC's state now, not the last known one. */
@@ -302,6 +302,13 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
   /** Whether a « Rattacher à Ledge » of the session is still on its way (sent, not answered). */
   const adoptLive = (id: string) => Object.values(state.ops).some(o => o.message.type === 'session.adopt' && 'id' in o.message && o.message.id === id && !('cancel' in o.message && o.message.cancel) && isLive(o.phase));
   const without = <T,>(r: Record<string, T>, id: string): Record<string, T> => { const { [id]: _drop, ...rest } = r; return rest; };
+  /** A click on the card the PC never answered: its line, until the session changes, the next click or a reconnection. */
+  const lostOn = (id: string, kind: 'failed' | 'uncertain', cancel?: boolean) => {
+    // Not sent: this phone asked nothing, so it claims no toast. Unconfirmed: the claim holds until a reconnection says.
+    if (kind === 'failed' && !cancel) adoptAsked.delete(id);
+    const s = state.sessions.get(id);
+    if (s) set({ adoptLost: { ...state.adoptLost, [id]: { kind, state: s.state, adopting: !!s.adopting, ...(cancel ? { cancel: true as const } : {}) } } });
+  };
   const adoptEnded = (id: string) => { if (id in state.adoptFailures) { const { [id]: _drop, ...rest } = state.adoptFailures; set({ adoptFailures: rest }); } };
   const last = loadLastState(storage);
   let state: MobileState = {
@@ -889,17 +896,14 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
 
     adopt(id, cancel) {
       const op = write(o => ({ type: 'session.adopt', op: o, id, ...(cancel ? { cancel: true as const } : {}) }));
-      if (op === null) return Promise.resolve({ status: 'failed' });
+      // Not sent at all (the link is down): said on the card as a send that did not go (complément §11, review-qa).
+      if (op === null) { lostOn(id, 'failed', cancel); return Promise.resolve({ status: 'failed' }); }
       if (!cancel) { adoptAsked.add(id); adoptEnded(id); }
       if (id in state.adoptLost) set({ adoptLost: without(state.adoptLost, id) });
       return finalOf(op).then(r => {
         // No answer: said on the card (complément §11). Not sent, nothing to claim; sent, its end may still come, the claim
         // to its toast held until a reconnection shows whether it is under way.
-        if ((r.status === 'failed' || r.status === 'expired') && !cancel) {
-          if (r.status === 'failed') adoptAsked.delete(id);
-          const s = state.sessions.get(id);
-          if (s) set({ adoptLost: { ...state.adoptLost, [id]: { kind: r.status === 'failed' ? 'failed' : 'uncertain', state: s.state, adopting: !!s.adopting } } });
-        }
+        if (r.status === 'failed' || r.status === 'expired') lostOn(id, r.status === 'failed' ? 'failed' : 'uncertain', cancel);
         // Refused at once: a toast when nothing about the session changed, the note otherwise (complement §2, §7).
         if (r.status === 'rejected' && !cancel) {
           adoptAsked.delete(id);

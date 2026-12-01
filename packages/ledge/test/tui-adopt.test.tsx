@@ -25,6 +25,9 @@ describe('Rattacher à Ledge in the TUI', () => {
       await tui.press('a');
       await until(() => sent(tui.daemon.received, 'session.adopt').length === 1);
       expect(sent(tui.daemon.received, 'session.adopt')).toEqual([{ type: 'session.adopt', id: 'otto' }]);
+      // A snapshot published while the link holds (review-qa): the toast is still this TUI's.
+      tui.daemon.push({ type: 'snapshot', sessions: otto({ where: PANE }), daemon: tui.daemon.extras.daemon! });
+      await new Promise(r => setTimeout(r, 100));
       tui.daemon.push({ type: 'session.adopted', id: 'otto', path: 'pane' });
       await until(() => tui.frame().includes('Otto est rattachée à Ledge.'));
     } finally { await tui.cleanup(); }

@@ -40,7 +40,8 @@ export function AdoptFoot({ store, session, onResume }: { store: MobileStore; se
   } else if (step === 'waiting' || step === 'stopping' || step === 'resuming') {
     const at = step === 'waiting' ? 0 : step === 'stopping' ? 1 : 2;
     card = <Box tone="wait" title={step === 'waiting' ? A.waiting(n) : step === 'stopping' ? A.stopping(n) : A.resuming(n)}
-      body={step === 'waiting' ? A.waitingBody : step === 'stopping' ? A.stoppingBody : A.resumingBody} extra={<Steps at={at} />}
+      body={step === 'waiting' ? A.waitingBody : step === 'stopping' ? A.stoppingBody : A.resumingBody}
+      extra={<><Steps at={at} />{step === 'waiting' && lost?.cancel ? <LostLine kind={lost.kind} /> : null}</>}
       action={step === 'waiting' ? <button type="button" onClick={() => void store.adopt(session.id, true)} className={buttonClass({ variant: 'outline', block: true })}>{A.cancel}</button> : undefined} />;
   } else if (failure) {
     const retry = <button type="button" onClick={adopt} className={buttonClass({ variant: 'outline', block: true })}>{A.retry}</button>;
@@ -62,8 +63,7 @@ export function AdoptFoot({ store, session, onResume }: { store: MobileStore; se
     card = <Box title={A.action} body={ended ? A.bodyEnded : session.adopt === 'pane' ? A.bodyPane : A.body}
       extra={<>
         {!ended && session.adopt === 'resume' && session.pending ? <p className="text-attention">{A.pendingDropped(n)}</p> : null}
-        {/* A click the PC never answered (complément §11): an amber line under the sentence, the button still there. */}
-        {lost ? <p role="alert" className="text-attention">{lost.kind === 'failed' ? A.notSent : A.uncertain}</p> : null}
+        {lost && !lost.cancel ? <LostLine kind={lost.kind} /> : null}
       </>}
       action={<button type="button" disabled={sending} onClick={adopt} className={buttonClass({ variant: 'primary', block: true })}>{A.action}</button>} />;
   }
@@ -89,6 +89,11 @@ export function AdoptToast({ store }: { store: MobileStore }) {
   const n = sessions.get(adoptNotice.id)?.name ?? adoptNotice.id;
   const text = adoptNotice.kind === 'done' ? A.done(n) : adoptNotice.kind === 'cancelled' ? A.cancelled(n) : adoptNotice.kind === 'busy' ? A.busy(n) : A.unsupported;
   return <span role="status" className="fixed inset-x-3.5 top-14 z-[7] rounded-[12px] border border-line bg-raised px-3 py-2 text-[12px] leading-[17px] text-fg shadow-[0_8px_24px_#0004]">{text}</span>;
+}
+
+/** A click the PC never answered (complément §11): an amber line under the sentence, the button still there. */
+function LostLine({ kind }: { kind: 'failed' | 'uncertain' }) {
+  return <p role="alert" className="text-attention">{kind === 'failed' ? A.notSent : A.uncertain}</p>;
 }
 
 function Box({ tone, title, body, extra, action }: { tone?: 'wait' | 'fail' | 'amber'; title: string; body: string; extra?: ReactNode; action?: ReactNode }) {

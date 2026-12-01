@@ -2,7 +2,7 @@
 // key a on a read-only session brings it under Ledge, the plain-terminal path asks first on the bottom bar, c withdraws a wait.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { Box, Text } from 'ink';
-import type { MachineState } from '@ledge/fleet';
+import { splitId, type MachineState } from '@ledge/fleet';
 import { adoptPlan, AdoptFailureSchema, type AdoptFailure, type AdoptPlan, type Session } from '@ledge/protocol';
 import type { Tui } from './context.js';
 import type { Messages } from './i18n/lang.js';
@@ -13,6 +13,10 @@ export interface AdoptFailed { code: AdoptFailure; message: string; state: Sessi
 
 const failures = new Map<string, AdoptFailed>();
 const asked = new Set<string>();
+/** The asks whose machine lost its link since: only its reconnection settles them (a snapshot is also published for others). */
+const lost = new Set<string>();
+/** Each machine's link as last seen, to tell a drop from a snapshot published for another machine. */
+const linked = new Map<string, boolean>();
 let confirming: string | null = null;
 let version = 0;
 const listeners = new Set<() => void>();
@@ -113,19 +117,37 @@ export function confirmBar(s: Session | null | undefined, t: Messages): { prompt
 }
 
 /** Once, for the TUI: the daemon's answers about adoptions become a failure on the card, or a toast where this TUI asked. */
-export function useAdoptEvents(tui: Pick<Tui, 'client' | 'd' | 'toast' | 't'>): void {
-  const { client, toast, t } = tui;
+export function useAdoptEvents(tui: Pick<Tui, 'client' | 'fleet' | 'd' | 'toast' | 't'>): void {
+  const { client, fleet, toast, t } = tui;
+  // Each machine's link: an ask on a machine that drops is marked, so that machine's reconnection settles it.
+  useEffect(() => {
+    const look = () => {
+      for (const m of fleet.machines()) {
+        const was = linked.get(m.id);
+        linked.set(m.id, m.ready);
+        if (was && !m.ready) for (const id of asked) if (splitId(id)?.machine === m.id) lost.add(id);
+      }
+    };
+    look();
+    return fleet.subscribe(look);
+  }, [fleet]);
   const now = useRef(tui.d.sessions);
   now.current = tui.d.sessions;
   useEffect(() => client.onMessage(m => {
     const sessions = now.current;
-    // A snapshot is a (re)connection: an answer may have been lost with the link, so what the daemon shows now decides. A
-    // failure goes once its session moved on (or is gone); the claim to an adoption's toast holds only while it is under way.
+    // At a snapshot a failure goes once its session moved on (or is gone). An ask whose machine dropped and is back may have
+    // lost its answer with the link: the claim to its toast holds only while the daemon shows it under way.
     if (m.type === 'snapshot') {
       const byId = new Map(m.sessions.map(s => [s.id, s]));
       let touched = false;
       for (const id of [...failures.keys()]) { const s = byId.get(id); if (!s || !failureOf(s)) { failures.delete(id); touched = true; } }
-      for (const id of [...asked]) if (!byId.get(id)?.adopting) { asked.delete(id); touched = true; }
+      // Only an ask whose own machine dropped and is back: the fleet also publishes a snapshot for another machine (review-qa).
+      for (const id of [...lost]) {
+        const machine = splitId(id)?.machine;
+        if (!machine || !fleet.machines().find(x => x.id === machine)?.ready) continue;
+        lost.delete(id);
+        if (!byId.get(id)?.adopting) { asked.delete(id); touched = true; }
+      }
       if (confirming !== null && !byId.has(confirming)) { confirming = null; touched = true; }
       if (touched) changed();
       return;
@@ -151,7 +173,7 @@ export function useAdoptEvents(tui: Pick<Tui, 'client' | 'd' | 'toast' | 't'>): 
       return;
     }
     failures.set(m.id, { code: code.data, message: m.message, state: sessions.find(s => s.id === m.id)?.state }); changed();
-  }), [client, toast, t]);
+  }), [client, fleet, toast, t]);
 }
 
 /** Under a read-only session's card: the ↪ line of its adoption, and the a key's button when a brings it in or resumes it. */
@@ -170,4 +192,4 @@ export function AdoptLines({ s, plan, t }: { s: Session; plan: AdoptPlan | null;
 }
 
 /** Tests: starts from nothing. */
-export function resetAdoptForTests(): void { failures.clear(); asked.clear(); confirming = null; changed(); }
+export function resetAdoptForTests(): void { failures.clear(); asked.clear(); lost.clear(); linked.clear(); confirming = null; changed(); }

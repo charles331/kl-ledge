@@ -474,6 +474,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     session: id => { const { sessions: live, archived } = daemonStore.getState(); return live.find(s => s.id === id) ?? archived.find(s => s.id === id); },
     notify: (text, mark) => notify(text, undefined, mark),
     openTerminal: s => { void openSessionTerminal(fleetClient, s, { fresh: true }).then(ok => { if (!ok) notify(t.session.terminal.openFailed(s.name)); }); },
+    ready: machine => fleetClient.fleet?.machines().find(m => m.id === machine)?.ready ?? false,
     texts: t.session.adopt
   }), [fleetClient, notify, t]);
   useAdoptEvents(fleetClient, adoptDeps);

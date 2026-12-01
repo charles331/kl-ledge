@@ -10,6 +10,7 @@ afterEach(async () => { cleanup(); localStorage.clear(); resetAdoptForTests(); a
 
 const ADOPT: DaemonInfo = { version: '1', install: 'unknown', systemd: false, archive: true, adopt: true };
 const PANE = { pid: 4242, pidStart: 77, tmux: { socket: '/tmp/tmux-1000/default', pane: '%12' } };
+const PLAIN = { pid: 4242, pidStart: 77 };
 const sent = (d: MockDaemon, type: string) => d.received.filter(m => m.type === type);
 const said = () => screen.getAllByRole('status').map(x => x.textContent ?? '').join('\n');
 /** Nova started outside Ledge, as the hook left it. */
@@ -113,8 +114,13 @@ describe('Bring into Ledge, the read-only note', () => {
     const snap = (o: Partial<Session>) => d.push({ type: 'snapshot', sessions: nova({ where: PANE, ...o }), daemon: ADOPT });
     await user.click(screen.getByRole('button', { name: 'Bring into Ledge' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Bringing into Ledge…' })).toBeDisabled());
+    // A snapshot published while the link holds (another machine, a selection) settles nothing: the click is still waited for.
     snap({});
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Bring into Ledge' })).toBeEnabled());
+    await new Promise(r => setTimeout(r, 200));
+    expect(screen.getByRole('button', { name: 'Bringing into Ledge…' })).toBeDisabled();
+    // Its own machine drops and comes back with the session unchanged: the answer was lost, the button is back.
+    await d.dropClients();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Bring into Ledge' })).toBeEnabled(), { timeout: 8000 });
     await user.click(screen.getByRole('button', { name: 'Bring into Ledge' }));
     d.push({ type: 'error', id: 'nova', request: 'session.adopt', code: 'pane_not_found', message: 'gone' });
     await waitFor(() => expect(screen.getByText('Nova’s tmux pane cannot be found.')).toBeVisible());
@@ -123,6 +129,16 @@ describe('Bring into Ledge, the read-only note', () => {
     snap({ state: was });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Bring into Ledge' })).toBeEnabled());
     expect(screen.queryByText('Nova’s tmux pane cannot be found.')).toBeNull();
+  });
+
+  it('a snapshot published while the link holds keeps the claim: the resume asked here still opens its terminal (review-qa)', async () => {
+    const { d, user } = await open(nova({ where: PLAIN, state: 'idle' }));
+    await user.click(screen.getByRole('button', { name: 'Bring into Ledge' }));
+    await waitFor(() => expect(d.received.filter(m => m.type === 'session.adopt')).toHaveLength(1));
+    d.push({ type: 'snapshot', sessions: nova({ where: PLAIN, state: 'idle' }), daemon: ADOPT });
+    novaNow(d, { source: 'launcher', tmuxSession: 'ledge-nova', state: 'idle' });
+    d.push({ type: 'session.adopted', id: 'nova', path: 'resume' });
+    await waitFor(() => expect(said()).toContain('Nova is in Ledge now: its terminal opens in a new tab.'));
   });
 
   it('a failed resume: an ended Ledge session, « Resume in Ledge » and the command to copy', async () => {

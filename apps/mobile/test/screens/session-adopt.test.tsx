@@ -103,6 +103,19 @@ describe('Rattacher à Ledge, the card at the thread\'s foot', () => {
     expect(screen.queryByText('Rex est rattachée à Ledge.')).toBeNull();
   });
 
+  it('a click, or a cancel, while the PC is already out of reach: nothing sent, « Pas envoyé » on the card (review-qa)', async () => {
+    const { t, again } = shown({ adopt: 'pane' });
+    act(() => t.set('pc_offline'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Rattacher à Ledge' })); });
+    expect(t.of('session.adopt')).toEqual([]);
+    expect(screen.getByRole('alert')).toHaveTextContent('Pas envoyé : le PC ne répond pas.');
+    expect(screen.getByRole('button', { name: 'Rattacher à Ledge' })).toBeEnabled();
+    again({ adopt: 'resume', adopting: { step: 'waiting' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Annuler' })); });
+    expect(t.of('session.adopt')).toEqual([]);
+    expect(screen.getByRole('alert')).toHaveTextContent('Pas envoyé : le PC ne répond pas.');
+  });
+
   it('a reconnection forgets a failure whose session moved on (review-qa)', async () => {
     const { t } = shown({ adopt: 'pane' });
     fireEvent.click(screen.getByRole('button', { name: 'Rattacher à Ledge' }));
