@@ -14,7 +14,7 @@ const rex = (extra: Partial<Session> = {}): Session => ({
 });
 
 /** The daemon around the adopter: a store, a process table, a tmux that knows one pane, a respawn that records. */
-function rig(s: Session, o: { opts?: AdoptOptions; panePid?: number | null; respawn?: (s: Session) => string | null; ignores?: 'term' | 'all'; resumedExits?: boolean; silent?: boolean; paneLives?: boolean } = {}) {
+function rig(s: Session, o: { opts?: AdoptOptions; panePid?: number | null; respawn?: (s: Session) => string | null; ignores?: 'term' | 'all'; resumedExits?: boolean; silent?: boolean; paneLives?: boolean; hasSession?: () => Promise<boolean> } = {}) {
   const sessions = new Map([[s.id, s]]);
   const procs = new Map<number, { start: number; parent: number }>([[700, { start: 1700, parent: 600 }], [600, { start: 1600, parent: 1 }]]);
   const signals: string[] = []; const spawned: Array<{ key: string; model?: string }> = [];
@@ -33,7 +33,7 @@ function rig(s: Session, o: { opts?: AdoptOptions; panePid?: number | null; resp
   };
   const deps: AdoptDeps = {
     store, processes,
-    tmux: { panePid: async () => (o.panePid === undefined ? 600 : o.panePid), hasSession: async () => o.paneLives ?? true },
+    tmux: { panePid: async () => (o.panePid === undefined ? 600 : o.panePid), hasSession: o.hasSession ?? (async () => o.paneLives ?? true) },
     resumeKey: x => x.agentSessionId,
     respawn: async (x, key, model) => {
       spawned.push({ key, ...(model ? { model } : {}) });
@@ -191,6 +191,20 @@ describe('« Rattacher à Ledge »: the resume path (spec §5)', () => {
     await ok.adopter.adopt('cd2d413f');
     await until(() => ok.adopted.length > 0);
     expect(ok.failed).toEqual([]);
+  });
+
+  it('a hook that comes while the pane is asked is the proof: adopted, never ended (review-qa, P2)', async () => {
+    let answer: (v: boolean) => void = () => {};
+    const asked = new Promise<boolean>(r => { answer = r; });
+    let waiting = false;
+    const r = rig(rex({ state: 'exited' }), { silent: true, opts: { resumeCheckMs: 20 }, hasSession: () => { waiting = true; return asked; } });
+    await r.adopter.adopt('cd2d413f');
+    await until(() => waiting);
+    r.set({ state: 'idle', lastHookAt: new Date(Date.now() + 1000).toISOString() });
+    answer(false);
+    await until(() => r.adopted.length > 0 || r.failed.length > 0);
+    expect(r.adopted).toEqual([['cd2d413f', 'resume']]); expect(r.failed).toEqual([]);
+    expect(r.get().state).toBe('idle');
   });
 
   it('the resumed agent ends at once: resume_failed', async () => {
