@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Session, Tool } from '@ledge/protocol';
 import { pickName } from '@ledge/protocol';
 import { paths } from './paths.js';
-import { sessionKey, SESSION_KEY_VAR } from './auth.js';
+import { sessionKey, sessionKeyFile, writeSessionKeyFile, SESSION_KEY_FILE_VAR, SESSION_KEY_VAR } from './auth.js';
 import { SEAT_VARS, type Tmux } from './tmux.js';
 import { claudeTranscriptPath } from './daemon/transcript.js';
 
@@ -20,12 +20,11 @@ export const AGENT_BIN: Record<Tool, string> = { claude: 'claude', codex: 'codex
 export const CODEX_ENV_VAR = 'LEDGE_CODEX_SESSION';
 export const CODEX_HOOK_VAR = 'LEDGE_CODEX_HOOK_SESSION';
 
-/** Extra agent arguments naming the session for its hooks (see `CODEX_HOOK_VAR`), and its key with them: a shared Codex daemon's
- *  environment holds another session's. */
+/** Extra agent arguments naming the session for its hooks (see `CODEX_HOOK_VAR`), and where its key is: a shared Codex daemon's
+ *  environment holds another session's. The file's path, never the key: Codex's command line is open to `ps`. */
 export function agentIdArgs(tool: Tool, id: string): string[] {
   if (tool !== 'codex') return [];
-  const key = sessionKey(id);
-  return ['-c', `shell_environment_policy.set.${CODEX_HOOK_VAR}="${id}"`, ...(key ? ['-c', `shell_environment_policy.set.${SESSION_KEY_VAR}="${key}"`] : [])];
+  return ['-c', `shell_environment_policy.set.${CODEX_HOOK_VAR}="${id}"`, ...(sessionKey(id) ? ['-c', `shell_environment_policy.set.${SESSION_KEY_FILE_VAR}=${JSON.stringify(sessionKeyFile(id))}`] : [])];
 }
 
 /** Claude Code arguments that pick the conversation themselves: Ledge then names none. */
@@ -60,7 +59,8 @@ export function agentEnv(base: NodeJS.ProcessEnv, extra: Record<string, string>)
   // Launched from inside a Ledge session (an agent's own command): the agent is not the seat that session may be.
   const fromSession = base.LEDGE_SESSION !== undefined;
   for (const [k, v] of Object.entries(base)) {
-    if (v !== undefined && k !== 'TMUX' && !k.startsWith('TMUX_') && !PARENT_AGENT.has(k) && !(fromSession && SEAT.has(k))) env[k] = v;
+    // A Codex session's key file is that session's (agentIdArgs): an agent launched from its shell presents its own key.
+    if (v !== undefined && k !== 'TMUX' && !k.startsWith('TMUX_') && k !== SESSION_KEY_FILE_VAR && !PARENT_AGENT.has(k) && !(fromSession && SEAT.has(k))) env[k] = v;
   }
   return { ...env, ...extra };
 }
@@ -106,6 +106,7 @@ export async function spawnSession(opts: SpawnOptions): Promise<Session> {
   // the file passed as $0, so the session can die naturally and the code is still readable.
   const command = opts.recordExit ? ['sh', '-c', '"$@"; echo $? > "$0"', exitFile(id), ...agent] : agent;
   const key = sessionKey(id);
+  if (key && opts.tool === 'codex' && !opts.command) await writeSessionKeyFile(id, key);
   const paneEnv = agentEnv(env, { LEDGE_SESSION: id, ...(key ? { [SESSION_KEY_VAR]: key } : {}), LEDGE_NAME: name, ...(opts.tool === 'codex' ? { [CODEX_ENV_VAR]: id } : {}) });
   await opts.tmux.newSession({ name: tmuxSession, cwd: opts.cwd, env: paneEnv, unset: unsetFor(paneEnv), command });
   const at = now();

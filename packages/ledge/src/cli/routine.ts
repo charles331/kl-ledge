@@ -6,7 +6,7 @@ import {
 } from '@ledge/protocol';
 import { connect, type Client } from '../client.js';
 import { CODEX_HOOK_VAR } from '../spawn.js';
-import { SESSION_KEY_VAR } from '../auth.js';
+import { presentedKey } from '../auth.js';
 import { defaultLang, loadSettings, type Settings } from '../tui/settings.js';
 import type { Lang } from '../tui/i18n/lang.js';
 
@@ -325,6 +325,7 @@ export async function runRoutine(args: string[], opts: { port?: number; env?: No
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: left() }); }
   catch { return { line: TEXT[lang].noDaemon, code: 1 }; }
-  try { return await routineOnClient(client, args, { ...(by ? { by } : {}), ...(env[SESSION_KEY_VAR] ? { key: env[SESSION_KEY_VAR] } : {}), ms: left(), lang, ...(opts.cwd ? { cwd: opts.cwd } : {}) }); }
+  const key = presentedKey(env);
+  try { return await routineOnClient(client, args, { ...(by ? { by } : {}), ...(key ? { key } : {}), ms: left(), lang, ...(opts.cwd ? { cwd: opts.cwd } : {}) }); }
   finally { await client.close(); }
 }

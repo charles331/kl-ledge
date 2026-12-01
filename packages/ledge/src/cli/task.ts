@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { LEDGE_GIVER, TASK_TEXT_MAX, TASK_TITLE_MAX, type ClientMessage, type Task } from '@ledge/protocol';
 import { connect, type Client } from '../client.js';
 import { CODEX_HOOK_VAR } from '../spawn.js';
-import { SESSION_KEY_VAR } from '../auth.js';
+import { presentedKey } from '../auth.js';
 
 export const TASK_USAGE = `ledge task give <nom> "<titre>" ["<détail>"]   confier un travail à une session
 ledge task give ledge "<question>" "<options, recommandation>"   une décision pour l'utilisateur ; sa réponse te réveille
@@ -90,6 +90,6 @@ export async function runTask(args: string[], opts: { port?: number; env?: NodeJ
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: left() }); }
   catch { return { line: 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)', code: 1 }; }
-  try { return await taskOnClient(client, args, by, left(), env[SESSION_KEY_VAR]); }
+  try { return await taskOnClient(client, args, by, left(), presentedKey(env)); }
   finally { await client.close(); }
 }
