@@ -11,6 +11,8 @@ import { ptyBackend } from '../term/backend';
 import { useBackquote } from '../term/keys';
 import { agentMode, type AgentMode } from '../term/mode';
 import { agentTabId, type AgentLink } from '../term/store';
+import { paneLabel } from '../term/stream';
+import { offersAdopt, requestAdopt, useAdoptLocal, useAdoptPlan } from './adopt';
 import { TermStoreContext } from '../term/useTerms';
 import { useTabPlace } from '../workspace/tabPlace';
 import type { Messages } from '../i18n/messages';
@@ -58,7 +60,8 @@ export interface AgentStatus { state: string | null; dot: AgentDot; where: strin
  *  another view holds it; `surface`, the store has made its xterm. The one source of the footer and of the IDE tab's words. */
 export function agentStatus(a: Pick<Agent, 'mode' | 'link' | 'remote' | 'host'>, tmuxSession: string | null | undefined, screen: { elsewhere: boolean; surface: boolean }, tt: Messages['session']['terminal']): AgentStatus {
   const { mode, link, remote, host } = a;
-  const target = tmuxSession ? tt.tmuxTarget(tmuxSession, remote ? host : undefined) : tt.noTmux;
+  // A pane brought into Ledge says its server and its pane (docs/mockups/ledge-rattacher-complement.md, 4): « tmux · default · %12 ».
+  const target = tmuxSession ? tt.tmuxTarget(paneLabel(tmuxSession) ?? tmuxSession, remote ? host : undefined) : tt.noTmux;
   if (mode.kind === 'native') return { state: tt.noAgentScreen, dot: 'off', where: null };
   if (mode.kind === 'browser') return { state: tt.readOnly, dot: 'off', where: null };
   if (mode.kind === 'offline') return { state: tt.offline, dot: 'off', where: host };
@@ -112,6 +115,9 @@ export function AgentView(p: AgentViewProps): JSX.Element {
   const { mode, link, remote, host } = agent;
   const { t } = useI18n();
   const tt = t.session.terminal;
+  // « Rattacher à Ledge » on the banner of a session started outside Ledge (docs/mockups/ledge-rattacher.html, s3).
+  const adoptable = offersAdopt(useAdoptPlan(p.client, p.session));
+  const adoptLocal = useAdoptLocal(p.session);
   const sid = session.id;
   const store = useContext(TermStoreContext);
   const subscribe = useCallback((fn: () => void) => (store ? store.subscribe(fn) : noStore()), [store]);
@@ -172,6 +178,9 @@ export function AgentView(p: AgentViewProps): JSX.Element {
     if (mode.kind === 'offline') {
       // The fleet does not say since when a machine is down, and the time the view first saw it would be wrong: no time.
       return <Banner action={<Button variant="outline" size="sm" onClick={() => p.client.fleet?.retry(session.machineId ?? 'local')}>{tt.retry}</Button>}>{tt.offlineBanner(host)}</Banner>;
+    }
+    if (mode.kind === 'preview' && mode.why === 'outside' && adoptable && session.source === 'hook_only') {
+      return <Banner action={<Button variant="primary" size="sm" disabled={adoptLocal.sending || !!session.adopting} onClick={() => requestAdopt(p.client, session.id)}>{t.session.adopt.action}</Button>}>{tt.outside(session.name)}</Banner>;
     }
     if (mode.kind === 'preview') return <Banner>{mode.why === 'outside' ? tt.outside(session.name) : tt.ended(session.name)}</Banner>;
     return null;

@@ -910,7 +910,7 @@ export const fr = {
       archive: 'Archiver', endAndArchive: 'Terminer et archiver…', delete: 'Supprimer…',
       kids: (n: number, name: string): string => `${n} ${plural(n, 'sous-agent part', 'sous-agents partent')} avec ${name}.`,
       cannotEnd: (machine: string): string => `${machine} est injoignable : Ledge ne peut pas l’arrêter.`,
-      rigOwned: (rig: string) => `Siège du rig ${rig} : arrêtez-le ou relancez-le depuis la page OpenRig`, outsideLedge: 'Lancée hors de Ledge : Ledge ne peut pas l’arrêter.',
+      rigOwned: (rig: string) => `Siège du rig ${rig} : arrêtez-le ou relancez-le depuis la page OpenRig`, outsideLedge: 'Lancée hors de Ledge : rattachez-la d’abord.',
       deleteKey: 'Suppr', archiveFinished: 'Archiver les terminées'
     },
     archivedBanner: {
@@ -1007,7 +1007,7 @@ export const fr = {
       retry: 'Réessayer',
       subagent: (h: string, p: string) => `${h} est un sous-agent de ${p} et n’a pas de terminal à lui : voici l’écran de ${p}, en lecture seule.`,
       goParent: (p: string) => `Aller à ${p}`,
-      outside: (n: string) => `${n} a été lancée hors de Ledge : pas d’écran à rattacher. Voici ses dernières lignes, en lecture seule.`,
+      outside: (n: string) => `${n} a été lancée hors de Ledge : voici ses dernières lignes, en lecture seule.`,
       ended: (n: string) => `${n} est terminée : voici ses dernières lignes, en lecture seule.`,
       shellIntro: (n: string, dir: string) => `Shell ouvert dans le dossier de ${n} : ${dir}`,
       shellIntroSsh: (host: string, n: string, dir: string) => `Shell sur ${host}, dans le dossier de ${n} : ${dir}`,
@@ -1035,6 +1035,31 @@ export const fr = {
       } as Record<'project' | 'edits' | 'session' | 'plan', string>,
       relay: (p: string) => `C’est ${p} qui transmet cette décision.`, relayAnswer: (p: string) => `${p} relaiera votre réponse.`,
       revise: 'Écrivez ce qu’il faut revoir, puis Entrée.', reviseKey: 'Écrivez ce qu’il faut revoir, puis Entrée : le plan repart en préparation.'
+    },
+    // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html, validée par Guillaume le 2026-12-01) : une session lancée hors de Ledge passe sous Ledge.
+    adopt: {
+      action: 'Rattacher à Ledge', readOnly: 'Lancée hors de Ledge, lecture seule.',
+      hintPane: 'Rattachez-la pour lui répondre d’ici : Ledge la prend en main dans son volet tmux, sans l’arrêter.',
+      hintResume: 'Rattachez-la pour lui répondre d’ici : à sa prochaine pause, Ledge l’arrête puis la reprend sur la même conversation, dans un nouvel onglet. Son terminal actuel revient au shell.',
+      hintEnded: 'Elle est arrêtée : rattachez-la pour la reprendre dans Ledge, sur la même conversation, dans un nouvel onglet.',
+      attaching: 'Rattachement…',
+      waiting: (n: string) => `En attente d’une pause de ${n}.`, waitingBody: 'Elle finit son tour ; rien n’est interrompu.',
+      pendingDropped: (n: string) => `${n} attend une réponse dans son terminal : rattachée, elle est arrêtée tout de suite. La demande en attente sera abandonnée : dites-lui de continuer après la reprise.`,
+      stopping: (n: string) => `Arrêt de ${n} dans son terminal…`, stoppingBody: 'Sa conversation est enregistrée ; il est trop tard pour annuler.',
+      resuming: (n: string) => `Reprise de ${n} dans Ledge…`, resumingBody: 'Même conversation, dans le tmux de Ledge.',
+      steps: ['Pause', 'Arrêt', 'Reprise dans Ledge'] as readonly string[],
+      cancel: 'Annuler', retry: 'Réessayer', resumeHere: 'Reprendre dans Ledge', copy: 'Copier la commande', copied: 'Commande copiée',
+      cancelled: (n: string) => `Rattachement de ${n} annulé : rien n’a changé.`,
+      donePane: (n: string) => `${n} est rattachée à Ledge.`, doneResume: (n: string) => `${n} est rattachée à Ledge : son terminal s’ouvre dans un nouvel onglet.`,
+      markPane: 'Rattachée à Ledge · dans son volet tmux', markResume: 'Rattachée à Ledge · même conversation',
+      gone: (n: string) => `${n} s’est arrêtée et sa conversation ne peut pas être reprise.`, goneBody: 'Son fil reste lisible ici, en lecture seule.',
+      notLocated: (n: string) => `Ledge ne sait pas où tourne ${n}.`, notLocatedBody: 'Elle a été lancée avant la mise à jour de Ledge, ou par l’app Codex : répondez dans son terminal.',
+      noConversation: (n: string) => `Ledge ne trouve pas la conversation de ${n}.`, noConversationBody: 'Sans elle, impossible de la reprendre ailleurs : répondez dans son terminal.',
+      busy: (n: string) => `Un rattachement de ${n} est déjà en cours.`, unsupported: 'Rattachement possible pour Claude Code et Codex seulement.',
+      stopFailed: (n: string) => `${n} ne s’est pas arrêtée.`, stopFailedBody: 'Elle tourne toujours dans son terminal ; rien n’a changé.',
+      resumeFailed: (n: string, why: string) => `${n} est arrêtée, mais sa reprise dans Ledge a échoué : ${why}.`,
+      resumeFailedBody: 'La session est terminée, sa conversation intacte : reprenez-la dans Ledge, ou à la main :',
+      paneNotFound: (n: string) => `Le volet tmux de ${n} est introuvable.`, paneNotFoundBody: (n: string) => `Il a été fermé, ou son serveur tmux ne répond plus ; ${n} reste en lecture seule.`
     },
     reply: {
       label: 'Répondre à l’agent', send: 'Envoyer', denyWith: 'Refuser avec ce message',

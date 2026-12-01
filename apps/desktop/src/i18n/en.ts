@@ -857,7 +857,7 @@ export const en: Messages = {
       archive: 'Archive', endAndArchive: 'End and archive…', delete: 'Delete…',
       kids: (n, name) => `${n} ${pluralEn(n, 'subagent leaves', 'subagents leave')} with ${name}.`,
       cannotEnd: (machine) => `${machine} is unreachable: Ledge cannot stop it.`,
-      rigOwned: (rig) => `Seat of the rig ${rig}: stop or restart it from the OpenRig page`, outsideLedge: 'Launched outside Ledge: Ledge cannot stop it.',
+      rigOwned: (rig) => `Seat of the rig ${rig}: stop or restart it from the OpenRig page`, outsideLedge: 'Launched outside Ledge: bring it into Ledge first.',
       deleteKey: 'Del', archiveFinished: 'Archive finished'
     },
     archivedBanner: {
@@ -951,7 +951,7 @@ export const en: Messages = {
       retry: 'Retry',
       subagent: (h, p) => `${h} is a subagent of ${p} and has no terminal of its own: this is ${p}’s screen, read only.`,
       goParent: (p) => `Go to ${p}`,
-      outside: (n) => `${n} was started outside Ledge: no screen to attach. Here are its last lines, read only.`,
+      outside: (n) => `${n} was started outside Ledge: here are its last lines, read only.`,
       ended: (n) => `${n} has ended: here are its last lines, read only.`,
       shellIntro: (n, dir) => `Shell opened in ${n}’s folder: ${dir}`,
       shellIntroSsh: (host, n, dir) => `Shell on ${host}, in ${n}’s folder: ${dir}`,
@@ -978,6 +978,30 @@ export const en: Messages = {
       },
       relay: (p) => `${p} passes this decision on.`, relayAnswer: (p) => `${p} will relay your answer.`,
       revise: 'Write what to revise, then Enter.', reviseKey: 'Write what to revise, then Enter: the plan goes back to planning.'
+    },
+    adopt: {
+      action: 'Bring into Ledge', readOnly: 'Started outside Ledge, read only.',
+      hintPane: 'Bring it in to answer from here: Ledge takes it over in its tmux pane, without stopping it.',
+      hintResume: 'Bring it in to answer from here: at its next pause, Ledge stops it and resumes the same conversation in a new tab. Its current terminal goes back to the shell.',
+      hintEnded: 'It has stopped: bring it into Ledge to resume the same conversation in a new tab.',
+      attaching: 'Bringing into Ledge…',
+      waiting: (n) => `Waiting for ${n} to pause.`, waitingBody: 'It finishes its turn; nothing is interrupted.',
+      pendingDropped: (n) => `${n} is waiting for an answer in its terminal: brought in, it is stopped at once. The pending request will be dropped: tell it to carry on after the resume.`,
+      stopping: (n) => `Stopping ${n} in its terminal…`, stoppingBody: 'Its conversation is saved; too late to cancel.',
+      resuming: (n) => `Resuming ${n} in Ledge…`, resumingBody: 'Same conversation, in Ledge’s tmux.',
+      steps: ['Pause', 'Stop', 'Resume in Ledge'],
+      cancel: 'Cancel', retry: 'Try again', resumeHere: 'Resume in Ledge', copy: 'Copy the command', copied: 'Command copied',
+      cancelled: (n) => `Bringing ${n} into Ledge cancelled: nothing changed.`,
+      donePane: (n) => `${n} is in Ledge now.`, doneResume: (n) => `${n} is in Ledge now: its terminal opens in a new tab.`,
+      markPane: 'Brought into Ledge · in its tmux pane', markResume: 'Brought into Ledge · same conversation',
+      gone: (n) => `${n} stopped and its conversation cannot be resumed.`, goneBody: 'Its thread stays readable here, read only.',
+      notLocated: (n) => `Ledge does not know where ${n} runs.`, notLocatedBody: 'It was started before Ledge’s update, or by the Codex app: answer in its terminal.',
+      noConversation: (n) => `Ledge cannot find ${n}’s conversation.`, noConversationBody: 'Without it, it cannot be resumed elsewhere: answer in its terminal.',
+      busy: (n) => `${n} is already being brought into Ledge.`, unsupported: 'Bringing into Ledge works for Claude Code and Codex only.',
+      stopFailed: (n) => `${n} did not stop.`, stopFailedBody: 'It still runs in its terminal; nothing changed.',
+      resumeFailed: (n, why) => `${n} is stopped, but resuming it in Ledge failed: ${why}.`,
+      resumeFailedBody: 'The session has ended, its conversation intact: resume it in Ledge, or by hand:',
+      paneNotFound: (n) => `${n}’s tmux pane cannot be found.`, paneNotFoundBody: (n) => `It was closed, or its tmux server does not answer; ${n} stays read only.`
     },
     reply: {
       label: 'Reply to the agent', send: 'Send', denyWith: 'Deny with this message',

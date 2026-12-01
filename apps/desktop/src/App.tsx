@@ -93,6 +93,7 @@ import { TabMenu } from './ide/TabMenu';
 import { EDITOR_NAMES, openSessionInEditor, useEditor } from './ide/openIn';
 import { createTabExtras, TabExtrasContext, useTabExtras } from './ide/tabExtras';
 import { openSessionTerminal } from './session/terminal';
+import { useAdoptEvents, type AdoptEventDeps } from './session/adopt';
 import { IdeWelcome, recentSessions, type EmptyPick } from './ide/IdeWelcome';
 import { routeNav, tabNav } from './workspace/route';
 import { asPreview, clickIntent, openAs } from './workspace/intent';
@@ -467,6 +468,15 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   const { notice, action: noticeAction, mark: noticeMark, notify, act: toastAct, undo } = useToast();
   // A device back with its passkey, or an attempt refused (docs/mockups/ledge-mobile-passkey, 5): « Voir » opens its row in Settings.
   useRecoveryToast(fleet, notify, id => { dispatch({ type: 'settings', section: 'mobile' }); requestDeviceView(id); });
+  // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html): its answers become toasts, and a resume this window asked for opens
+  // the session's terminal in a new tab, as « Son terminal » does.
+  const adoptDeps = useMemo<AdoptEventDeps>(() => ({
+    session: id => { const { sessions: live, archived } = daemonStore.getState(); return live.find(s => s.id === id) ?? archived.find(s => s.id === id); },
+    notify: (text, mark) => notify(text, undefined, mark),
+    openTerminal: s => { void openSessionTerminal(fleetClient, s, { fresh: true }).then(ok => { if (!ok) notify(t.session.terminal.openFailed(s.name)); }); },
+    texts: t.session.adopt
+  }), [fleetClient, notify, t]);
+  useAdoptEvents(fleetClient, adoptDeps);
   // Applying a disposition (docs/mockups/ledge-ide-layouts-palette.html, « Appliquer »): its tabs whose session, rig or machine is
   // gone are left out and counted, its shells gone open again (same type, same folder), the shells open that it does not hold go
   // to the bottom panel (none is killed). Its name is shown from then on, with a « • » once the workspace changes.

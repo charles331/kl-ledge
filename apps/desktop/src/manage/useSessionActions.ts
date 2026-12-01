@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { canManage, type DaemonClient, type DaemonError, type MachineState } from '@ledge/fleet';
-import type { Session } from '@ledge/protocol';
+import { adoptPlan, type Session } from '@ledge/protocol';
 import { useI18n } from '../i18n/lang';
+import { offersAdopt, requestAdopt } from '../session/adopt';
 
 export type ManageKind = 'end' | 'archive' | 'delete';
 
@@ -18,6 +19,9 @@ export interface SessionActions {
   cancel(): void;
   /** False when the session's machine cannot archive, restore, resume or delete (an older daemon): nothing is sent to it. */
   allowed(id: string): boolean;
+  /** « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html, s2): offered on a read-only session its machine's daemon can take. */
+  adoptable?(s: Session): boolean;
+  adopt?(id: string): void;
 }
 
 /** How long the « Annuler » of an archiving lives (an ordinary toast: 6 s). */
@@ -104,6 +108,8 @@ export function useSessionActions(o: { client: Pick<DaemonClient, 'send'>; sessi
     request,
     resume: id => sendOne('session.resume', id, s => !isLive(s)),
     restore: id => sendOne('session.restore', id, s => inArchive.has(s.id)),
-    pending, confirm, cancel: () => setPending(null), allowed
+    pending, confirm, cancel: () => setPending(null), allowed,
+    adoptable: s => !s.offline && !s.adopting && !!machines.find(x => x.id === s.machineId)?.daemon?.adopt && offersAdopt(adoptPlan(s)),
+    adopt: id => requestAdopt(client, id)
   };
 }

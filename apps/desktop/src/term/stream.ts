@@ -2,6 +2,16 @@
 import type { DaemonClient } from '@ledge/fleet';
 import { PANE_INPUT_MAX, type DaemonInfo, type ServerMessage, type Session, type TermModes } from '@ledge/protocol';
 
+/** A pane brought into Ledge where it ran (« Rattacher à Ledge »): `%<n>:<socket path>`, never a session name (spec 2026-12-01 §4.2). */
+export const isPaneAddress = (name: string): boolean => /^%\d+:\//.test(name);
+
+/** What a pane address shows: its tmux server (the socket's file name, `default`) and its pane, never the socket's whole path. */
+export function paneLabel(name: string): string | null {
+  const m = /^(%\d+):(\/.*)$/.exec(name);
+  if (!m) return null;
+  return `${m[2]!.split('/').filter(Boolean).at(-1) ?? m[2]} · ${m[1]}`;
+}
+
 /** Where the shown agent's screen attaches. `wait`: the machine has not answered yet, so neither path may start. */
 export type AgentRoute = 'stream' | 'pty' | 'wait';
 
@@ -10,6 +20,8 @@ export type AgentRoute = 'stream' | 'pty' | 'wait';
 export function agentRoute(session: Pick<Session, 'tmuxSession'> | undefined, machine: { ready: boolean; daemon?: Pick<DaemonInfo, 'terminalStream' | 'terminalStreamSeats'> } | undefined): AgentRoute {
   if (!session || !machine?.ready) return 'wait';
   if (!session.tmuxSession) return 'pty';
+  // A pane brought into Ledge has no control stream (spec 2026-12-01 rattacher §4.2, §9): `ledge attach` shows it instead.
+  if (isPaneAddress(session.tmuxSession)) return 'pty';
   if (session.tmuxSession.includes('@') && !machine.daemon?.terminalStreamSeats) return 'pty';
   return machine.daemon?.terminalStream ? 'stream' : 'pty';
 }

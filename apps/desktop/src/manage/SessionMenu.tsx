@@ -100,12 +100,15 @@ export function SessionMenu({ session: s, at, actions, filing, projects, current
         {item(m.down, [], () => ro.move('session', s.id, 'down'), { hint: m.downKey, key: 'Alt+ArrowDown', ...(ro.can('session', s.id, 'down') ? {} : { disabled: true as const }) })}
         {item(m.top, [], () => ro.move('session', s.id, 'top'), { hint: m.topKey, key: 'Alt+Home', ...(ro.can('session', s.id, 'top') ? {} : { disabled: true as const }) })}
       </>)}
+      {actions.adoptable?.(s) && actions.adopt && item(t.session.adopt.action, SHELL_ICONS.link, () => actions.adopt!(s.id))}
       {onHandover && canHandOver(s) && item(s.handover?.state === 'failed' ? t.handover.retry : t.handover.pass, SHELL_ICONS.resume, () => onHandover(s),
         { ...(s.context ? { hint: t.handover.gauge(Math.round((s.context.used / s.context.window) * 100)) } : {}) })}
       <hr />
       {exited
         ? item(m.resume, SHELL_ICONS.resume, () => actions.resume(s.id), { disabled: s.source === 'rig' ? m.rigOwned(s.rig?.name ?? '') : outdated })
         : item(m.end, SHELL_ICONS.stop, () => actions.request('end', [s.id]), { disabled: s.offline ? m.cannotEnd(machine) : s.source === 'hook_only' ? m.outsideLedge : s.source === 'rig' ? m.rigOwned(s.rig?.name ?? '') : undefined })}
+      {/* « Rattacher à Ledge » (docs/mockups/ledge-rattacher-complement.md, 3): this one reason is a visible line, pointing to the action. */}
+      {!exited && !s.offline && s.source === 'hook_only' && <p className="session-menu-note">{m.outsideLedge}</p>}
       {item(stoppable ? m.endAndArchive : m.archive, SHELL_ICONS.archive, () => actions.request('archive', [s.id]), { hint: 'E', key: 'e', disabled: outdated })}
       {note}
       <hr />
