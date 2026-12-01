@@ -2,7 +2,7 @@
 import type { AdoptFailure, PhoneSession } from '@ledge/protocol';
 
 /** Why a session's last adoption did not happen, and the session's state when it came. */
-export interface AdoptFailed { reason: AdoptFailure; state: PhoneSession['state'] | undefined; /** The PC's words, when it sends them. */ message?: string }
+export interface AdoptFailed { reason: AdoptFailure; state: PhoneSession['state'] | undefined; /** A failed resume: the code the resumed agent quit with, when the PC knows it. */ exitCode?: number }
 
 /** A failure the card keeps showing (complement §5): a failed resume while the session stays ended, any other until the
  *  session's state moves on from the one it had. */

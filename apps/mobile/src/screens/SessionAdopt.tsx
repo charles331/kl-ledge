@@ -13,9 +13,9 @@ const TOAST_MS = 4000;
  *  bring into Ledge (or one under way), or one whose adoption failed while it holds (complement §5). */
 export function adoptShown(daemonAdopt: boolean, session: PhoneSession, failure: AdoptFailed | undefined): boolean {
   if (!daemonAdopt) return false;
-  // A failed resume without the PC's reason leaves the ended card, whose « Reprendre » does the same.
+  // A failed resume without the agent's exit code leaves the ended card, whose « Reprendre » does the same.
   const f = currentFailure(failure, session.state);
-  if (f) return f.reason !== 'resume_failed' || !!f.message;
+  if (f) return f.reason !== 'resume_failed' || f.exitCode !== undefined;
   return !!session.readOnly && (!!session.adopt || !!session.adopting);
 }
 
@@ -49,7 +49,7 @@ export function AdoptFoot({ store, session, onResume }: { store: MobileStore; se
       case 'pane_not_found': card = <Box tone="amber" title={A.paneNotFound(n)} body={A.paneNotFoundBody(n)} action={retry} />; break;
       case 'no_conversation': card = <Box title={A.noConversation(n)} body={A.noConversationBody} />; break;
       case 'resume_failed':
-        card = <Box tone="fail" title={A.resumeFailed(n, failure.message ?? '')} body={A.resumeFailedBody}
+        card = <Box tone="fail" title={A.resumeFailed(n, A.exitedOnStart(session.tool, failure.exitCode ?? 0))} body={A.resumeFailedBody}
           action={<button type="button" onClick={onResume} className={buttonClass({ variant: 'primary', block: true })}>{A.resumeHere}</button>} />;
         break;
       default: card = <Box title={A.notLocated(n)} body={A.notLocatedBody} />;

@@ -362,7 +362,8 @@ export const en: Copy = {
     notLocated: (n) => `Ledge does not know where ${n} runs.`, notLocatedBody: 'It was started before Ledge’s update, or by the Codex app: answer in its terminal, on the PC.',
     noConversation: (n) => `Ledge cannot find ${n}’s conversation.`, noConversationBody: 'Without it, it cannot be resumed elsewhere: answer in its terminal, on the PC.',
     resumeFailed: (n, why) => `${n} is stopped, but resuming it in Ledge failed: ${why}.`,
-    resumeFailedBody: 'The session has ended, its conversation intact: you can resume it in Ledge.'
+    resumeFailedBody: 'The session has ended, its conversation intact: you can resume it in Ledge.',
+    exitedOnStart: (bin, code) => `${bin} exited on start (code ${code})`
   },
   thread: {
     back: 'Back to sessions', title: 'Conversation with an agent',

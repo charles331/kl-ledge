@@ -540,8 +540,7 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
         adoptEnded(m.id);
         if (m.reason === 'cancelled' || m.reason === 'busy' || m.reason === 'unsupported') { if (adoptAsked.delete(m.id)) notice(m.id, m.reason); return; }
         adoptAsked.delete(m.id);
-        { const said = (m as { message?: unknown }).message;
-          set({ adoptFailures: { ...state.adoptFailures, [m.id]: { reason: m.reason, state: state.sessions.get(m.id)?.state, ...(typeof said === 'string' ? { message: said } : {}) } } }); }
+        set({ adoptFailures: { ...state.adoptFailures, [m.id]: { reason: m.reason, state: state.sessions.get(m.id)?.state, ...(m.exitCode !== undefined ? { exitCode: m.exitCode } : {}) } } });
         return;
       case 'session.model.failed':
         if (!state.sessions.has(m.id)) return;

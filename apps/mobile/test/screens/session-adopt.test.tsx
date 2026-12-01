@@ -81,7 +81,7 @@ describe('Rattacher à Ledge, the card at the thread\'s foot', () => {
 
   it('a failed resume with the PC\'s reason: « Reprendre dans Ledge » opens the resume; without it, the ended card stays', () => {
     const { t, onResume } = shown({ adopt: 'resume', readOnly: undefined, state: 'exited' });
-    act(() => t.deliver({ type: 'session.adopt.failed', id: 'rex', reason: 'resume_failed', message: 'claude a quitté au démarrage (code 1)' } as PhoneServerMessage));
+    act(() => t.deliver({ type: 'session.adopt.failed', id: 'rex', reason: 'resume_failed', exitCode: 1 }));
     expect(screen.getByText('Rex est arrêtée, mais sa reprise dans Ledge a échoué : claude a quitté au démarrage (code 1).')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Reprendre dans Ledge' }));
     expect(onResume).toHaveBeenCalled();

@@ -377,7 +377,8 @@ const fr = {
     notLocated: (n: string) => `Ledge ne sait pas où tourne ${n}.`, notLocatedBody: 'Elle a été lancée avant la mise à jour de Ledge, ou par l’app Codex : réponds dans son terminal, sur le PC.',
     noConversation: (n: string) => `Ledge ne trouve pas la conversation de ${n}.`, noConversationBody: 'Sans elle, impossible de la reprendre ailleurs : réponds dans son terminal, sur le PC.',
     resumeFailed: (n: string, why: string) => `${n} est arrêtée, mais sa reprise dans Ledge a échoué : ${why}.`,
-    resumeFailedBody: 'La session est terminée, sa conversation intacte : tu peux la reprendre dans Ledge.'
+    resumeFailedBody: 'La session est terminée, sa conversation intacte : tu peux la reprendre dans Ledge.',
+    exitedOnStart: (bin: string, code: number) => `${bin} a quitté au démarrage (code ${code})`
   },
   thread: {
     back: 'Retour aux sessions', title: 'Conversation avec un agent',
