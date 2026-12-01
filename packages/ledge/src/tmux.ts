@@ -171,16 +171,87 @@ export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => 
   };
 }
 
-/** An OpenRig seat's tmux session: `pod-member@rig`. Ledge names its own `ledge-<id>`, never with an `@`. */
-export const isSeatSession = (name: string): boolean => name.includes('@');
+/**
+ * A pane Ledge adopted where it runs, on any tmux server (spec 2026-12-01 rattacher §4.2): `%<n>:<socket path>`, kept in
+ * `Session.tmuxSession` so every tmux call reaches it. Ledge's own sessions are `ledge-<id>` and OpenRig's seats
+ * `pod-member@rig`: neither starts with `%`.
+ */
+export const paneAddress = (socket: string, pane: string): string => `${pane}:${socket}`;
+export function parsePaneAddress(name: string): { socket: string; pane: string } | null {
+  const m = /^(%\d+):(\/.*)$/.exec(name);
+  return m ? { pane: m[1]!, socket: m[2]! } : null;
+}
+export const isPaneAddress = (name: string): boolean => parsePaneAddress(name) !== null;
+
+/** An OpenRig seat's tmux session: `pod-member@rig`. Ledge names its own `ledge-<id>`, never with an `@`; an adopted pane's address may hold one in its socket path. */
+export const isSeatSession = (name: string): boolean => name.includes('@') && !isPaneAddress(name);
+
+/** `tmux attach` on an adopted pane: a second client on its session, on its own server, its own configuration untouched. */
+export function paneAttachArgs(address: string, opts?: { readOnly?: boolean }): string[] {
+  const p = parsePaneAddress(address);
+  if (!p) throw new Error(`not a pane address: ${address}`);
+  return ['-S', p.socket, 'attach-session', ...(opts?.readOnly ? ['-r'] : []), '-t', p.pane];
+}
+
+/**
+ * The panes Ledge adopted on tmux servers it did not start (spec 2026-12-01 rattacher §4.2): their keys and screen only.
+ * Nothing on such a server is changed (options, size), no session is created there, and no pane is ever killed: the agent
+ * is stopped by its process (daemon/processes.ts). `holds(address)`: whether the pane still runs the agent recorded for it,
+ * which is what `hasSession` means here, so the poller's PaneGone follows the agent and not the shell it leaves.
+ */
+export function paneTmux(holds: (address: string, panePid: number) => boolean | Promise<boolean>): Tmux {
+  const at = (name: string) => { const p = parsePaneAddress(name); if (!p) throw new Error(`not a pane address: ${name}`); return p; };
+  const t = (name: string, args: (pane: string) => string[]) => { const p = at(name); return run(['-S', p.socket, ...args(p.pane)]); };
+  const display = async (name: string, format: string) => {
+    const r = await t(name, pane => ['display-message', '-p', '-t', pane, format]);
+    return r.code === 0 ? r.stdout.trim() : null;
+  };
+  return {
+    async newSession() { throw new Error('Ledge starts no session on a tmux server it did not start'); },
+    async sendText(name, text) {
+      if (/[\r\n]/.test(text)) throw new Error('sendText: text must not contain newlines; flatten it first');
+      const arg = text.endsWith(';') ? `${text.slice(0, -1)}\\;` : text;
+      const r = await t(name, pane => ['send-keys', '-t', pane, '-l', '--', arg]);
+      if (r.code !== 0) throw new Error(`tmux send-keys failed: ${r.stderr.trim()}`);
+    },
+    async sendKeys(name, keys) {
+      const r = await t(name, pane => ['send-keys', '-t', pane, ...keys]);
+      if (r.code !== 0) throw new Error(`tmux send-keys failed: ${r.stderr.trim()}`);
+    },
+    async capture(name, lines) {
+      const r = await t(name, pane => ['capture-pane', '-p', '-J', '-t', pane, '-S', String(-lines)]);
+      if (r.code !== 0) return null;
+      return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
+    },
+    async width(name) { const n = Number(await display(name, '#{pane_width}')); return Number.isInteger(n) && n > 0 ? n : null; },
+    async paneCwd(name) { const p = await display(name, '#{pane_current_path}'); return p?.startsWith('/') ? p : null; },
+    async panePid(name) { const n = Number(await display(name, '#{pane_pid}')); return Number.isInteger(n) && n > 1 ? n : null; },
+    async hasSession(name) {
+      const n = Number(await display(name, '#{pane_pid}'));
+      return Number.isInteger(n) && n > 1 && await holds(name, n);
+    },
+    async sessionEnv() { return null; },
+    // Adopted panes are not listed: their life is read one by one (hasSession).
+    async listSessions() { return []; },
+    async killSession(name) { throw new Error(`Ledge never kills a pane it did not start (${name}): it stops the agent's process`); },
+    async setOption() { /* never on a server Ledge did not start */ },
+    async unsetWindowOption() { /* idem */ },
+    async windowOption() { return null; },
+    async setWindowOption() { /* idem */ },
+    async resizeWindow() { /* idem */ },
+    attachArgs: (name, opts) => paneAttachArgs(name, opts),
+    // No control client in this lot (spec §7): the pane may share its session with others, which `-C attach-session` follows whole.
+    controlArgs: () => null
+  };
+}
 
 /**
  * Ledge's own tmux server for its sessions, the user's default server for OpenRig's seats (docs/mockups/ledge-openrig.html,
  * view 3): each call goes to the server of the session it names. The list is both, so a seat is never taken for gone;
  * a default server that cannot be read leaves only Ledge's sessions, as before.
  */
-export function routedTmux(own: Tmux, seats: Tmux): Tmux {
-  const of = (name: string) => (isSeatSession(name) ? seats : own);
+export function routedTmux(own: Tmux, seats: Tmux, panes?: Tmux): Tmux {
+  const of = (name: string) => (panes && isPaneAddress(name) ? panes : isSeatSession(name) ? seats : own);
   return {
     newSession: o => own.newSession(o),
     sendText: (n, text) => of(n).sendText(n, text),

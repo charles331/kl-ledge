@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { PROTOCOL_PORT, backendOf } from '@ledge/protocol';
 import { connect } from '../client.js';
-import { isSeatSession, realTmux } from '../tmux.js';
+import { isPaneAddress, isSeatSession, paneAttachArgs, parsePaneAddress, realTmux, run } from '../tmux.js';
 import { attachEnv } from './launch.js';
 
 const TMUX_SOCKET = 'ledge';
@@ -27,13 +27,15 @@ export interface AttachOptions {
 }
 
 /** The name of session `id` when the daemon says it has no terminal (OMP), else null (no daemon, no such session, a tmux one). */
-/** The tmux session of an OpenRig seat Ledge follows (`source: 'rig'`), from the daemon's snapshot; null otherwise. */
+/** The tmux session of an OpenRig seat Ledge follows (`source: 'rig'`), or the address of a pane it adopted where it runs
+ *  (spec 2026-12-01 rattacher §4.2), from the daemon's snapshot; null otherwise. */
 async function seatSession(id: string, port: number): Promise<string | null> {
   try {
     const c = await connect({ port, timeoutMs: 800 });
     const snap = await c.next('snapshot');
     await Promise.race([c.close(), new Promise(r => setTimeout(r, 500))]);
     const s = snap.sessions.find(x => x.id === id);
+    if (s?.tmuxSession && isPaneAddress(s.tmuxSession)) return s.tmuxSession;
     return s?.source === 'rig' && s.tmuxSession && isSeatSession(s.tmuxSession) ? s.tmuxSession : null;
   } catch { return null; }
 }
@@ -58,9 +60,17 @@ export async function attach(id: string, opts: AttachOptions = {}): Promise<numb
   let tmux = realTmux(opts.tmuxSocket ?? TMUX_SOCKET);
   let tmuxName = `ledge-${id}`;
   // An OpenRig seat runs on the user's default tmux server, under its seat's name (`dev-build@starter`).
+  let pane: string | null = null;
   if (!(await tmux.hasSession(tmuxName))) {
     const seat = await seatSession(id, opts.port ?? PROTOCOL_PORT);
-    if (seat) { tmux = realTmux(opts.seatSocket === undefined ? null : opts.seatSocket); tmuxName = seat; }
+    if (seat && isPaneAddress(seat)) pane = seat;
+    else if (seat) { tmux = realTmux(opts.seatSocket === undefined ? null : opts.seatSocket); tmuxName = seat; }
+  }
+  // A pane adopted on a tmux server Ledge did not start: a second client on its session, on that server.
+  if (pane) {
+    const p = parsePaneAddress(pane)!;
+    if ((await run(['-S', p.socket, 'has-session', '-t', p.pane])).code !== 0) { console.error(`ledge attach: the pane ${p.pane} on ${p.socket} is gone`); return 1; }
+    return (opts.attach ?? attachInherit)(paneAttachArgs(pane, { readOnly: opts.readOnly }), attachEnv(process.env));
   }
   if (!(await tmux.hasSession(tmuxName))) {
     // An OMP session has no pane: the daemon drives it over its protocol, and nothing a terminal shows is its state (spec 2026-10-20 §3.5).

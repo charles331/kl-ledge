@@ -7,7 +7,8 @@ import { History } from './history.js';
 import { AttachmentStore } from './attachments.js';
 import { startServer } from './server.js';
 import { startPoller } from './poller.js';
-import { realTmux, routedTmux, type Tmux } from '../tmux.js';
+import { isPaneAddress, paneTmux, realTmux, routedTmux, type Tmux } from '../tmux.js';
+import { realProcesses } from './processes.js';
 import { ensureLedgeDir, paths } from '../paths.js';
 import { log } from '../log.js';
 import { daemonInfo } from '../update/self.js';
@@ -61,12 +62,21 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
   await ensureLedgeDir();
   const store = new Store();
   const loaded = await store.load();
-  const tmux = opts.tmux ?? routedTmux(realTmux(opts.tmuxSocket ?? 'ledge'), realTmux(null));
+  const processes = realProcesses();
+  // A pane adopted where it runs (spec 2026-12-01 rattacher §4.2) is there while it still runs the agent recorded for it.
+  const holds = (address: string, panePid: number) => {
+    const w = store.all().find(s => s.tmuxSession === address && s.state !== 'exited')?.where;
+    return !!w && processes.alive(w.pid, w.pidStart) && processes.isAncestor(panePid, w.pid);
+  };
+  const tmux = opts.tmux ?? routedTmux(realTmux(opts.tmuxSocket ?? 'ledge'), realTmux(null), paneTmux(holds));
   let live: Set<string> | null = null;
   try { live = new Set(await tmux.listSessions()); }
   catch (e) { log(`startup prune skipped, tmux unavailable: ${(e as Error).message}`); }
   if (live) for (const s of store.all()) {
-    if (s.tmuxSession && !live.has(s.tmuxSession)) store.apply(s.id, { name: 'PaneGone', at: new Date().toISOString(), source: 'daemon' });
+    if (!s.tmuxSession || live.has(s.tmuxSession)) continue;
+    // Adopted panes are not listed: each is asked whether it still runs its agent.
+    if (isPaneAddress(s.tmuxSession) && await tmux.hasSession(s.tmuxSession).catch(() => false)) continue;
+    store.apply(s.id, { name: 'PaneGone', at: new Date().toISOString(), source: 'daemon' });
   }
   if (live) await settleTerminals(tmux, live, store.all());
   // An OMP process lives and dies with this daemon: after a restart its session is over, resumable from its journal.
@@ -109,7 +119,7 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
     return { ...process.env, ...(await shellEnv.env) };
   };
   const forge = createForgeService({ store, env: forgeEnv });
-  const server = await startServer({ store, tmux, port: opts.port, daemon, updater, history, mobile, mobileUnavailable, mail, tasks: taskJournal, routines: routineJournal, attachments, usage, forge, followRigs: true });
+  const server = await startServer({ store, tmux, processes, port: opts.port, daemon, updater, history, mobile, mobileUnavailable, mail, tasks: taskJournal, routines: routineJournal, attachments, usage, forge, followRigs: true });
   usage.start();
   forge.start();
   ompLive = () => server.omp.liveCount();
