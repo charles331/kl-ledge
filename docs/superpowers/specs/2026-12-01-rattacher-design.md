@@ -77,15 +77,17 @@ Client → daemon (`messages.ts`):
 z.object({ type: z.literal('session.adopt'), id: z.string(), /** Withdraws a request still waiting for the agent to rest. */ cancel: z.literal(true).optional() })
 ```
 
-Daemon → requester:
+Daemon → fronts:
 
-- `session.adopted { id, path: 'pane' | 'resume' }` when the session is driven by Ledge. On `resume` the requester
-  opens the session's terminal.
-- `error { id, request: 'session.adopt', code: AdoptFailure, message }`. A failure that happens after the request was
-  accepted (in `waiting`, `stopping` or `resuming`) goes to every front, as `session.model`'s `restart_failed` does today.
+- A refusal at once (`unsupported`, `busy`, `not_located`, `no_conversation`, `process_gone`) answers the requester:
+  `error { id, request: 'session.adopt', code, message }`. The daemon answers nothing else to the request.
+- What follows an accepted request is **broadcast to every front**, because a wait can outlast the requester's
+  connection: `session.adopted { id, path: 'pane' | 'resume' }` once the session is driven by Ledge, or
+  `error { id, request: 'session.adopt', code, message }`, as `session.model`'s `restart_failed` is today. Only the
+  front that asked opens the session's terminal on `resume`, so a front remembers which ids it asked for.
 
 Progress is on the session itself, so every front sees it (Desktop, the island, the TUI, the phone through
-`ProjectSession`):
+`PhoneSession`):
 
 ```ts
 /** A « Rattacher à Ledge » under way (spec 2026-12-01 rattacher §3). */
@@ -99,8 +101,9 @@ phone's `ProjectSession` gains `adopting` (step only).
 Capabilities: `DaemonInfo.adopt: true` and the phone's capability flag `adopt: true`. A front shows the action only when
 its daemon says it takes it. Desktop serves several machines, so some may run an older daemon.
 
-Action registry (`actions.ts`): a row `session.adopt` (risk `reversible`, `cli: 'ledge adopt <session>'`, phone `act`).
-The CLI command `ledge adopt <session>` follows the progress and prints the outcome.
+There is no row in the action registry (`actions.ts`). `action.run` waits for its handler to finish, and an adoption
+may wait for an hour. The CLI command `ledge adopt <session>` (« Bring into Ledge ») follows the progress and prints
+the outcome; Ctrl-C cancels while it waits.
 
 ### 3.2 States and failures (the contract sent to design-ux)
 
@@ -143,7 +146,7 @@ The text under the button depends on the path, so a front must know it in advanc
 
 This is a forecast. The daemon checks it again on the click, so `pane` can still end in `pane_not_found`, and a
 `resume` without a conversation id in `no_conversation` or `process_gone`. Desktop, the island and the TUI call it on
-the `Session` they hold. The phone does not receive `where`, so its `ProjectSession` gets `adopt: 'pane' | 'resume' |
+the `Session` they hold. The phone does not receive `where`, so its `PhoneSession` gets `adopt: 'pane' | 'resume' |
 'not_located'`, computed by the daemon with the same function, and left out when the plan is `unsupported`.
 
 ## 4. The pane path
@@ -260,7 +263,7 @@ Ledge, and Desktop shows it.
 | Island | `adopting.step` on the read-only session's row | dev-front |
 | TUI (`packages/ledge/src/tui`) | the same, through its daemon client; its own messages in `tui/i18n` | dev-front |
 | Phone | `ProjectSession.adopting`, `session.adopt` op, `session.adopted` / `session.adopt.failed`, the phone capability flag | dev-front |
-| Chat / CLI | the `session.adopt` row in the registry, `ledge adopt` | this lot (CLI text in English, like the other commands) |
+| CLI | `ledge adopt`; `ledge attach <id>` reaches an adopted pane | this lot (CLI text in English, like the other commands) |
 
 Every visible text (step labels, failure messages, button) goes through each front's i18n catalogue (FR/EN), from the
 mockup.
@@ -273,3 +276,17 @@ mockup.
 - A pending request is lost when the agent is stopped on it (§5.1).
 - The hook only reports where an agent runs from this version on. A session started before it gets `where` at its next
   hook. An idle one sends none, so `not_located` until it does something.
+
+## 10. Checked with the real agents (2026-12-01)
+
+Claude Code 2.1.333 in a pane of a private tmux server, without the user's settings (so its hooks never reached the
+installed daemon), with a probe hook running `agentWhere`:
+
+- The hook found `claude` (the pane shell's direct child), its start, the socket and `%0`.
+- SIGTERM at rest: it exited in about 0.8 s, printed its own resume line, and left the pane on its shell. The terminal
+  was back to normal (no alternate screen, no mouse mode).
+- `claude --resume <id>` afterwards brought the conversation back whole.
+
+Codex was not run for real: its global hooks would have created a phantom session in the installed daemon. Its stop on
+SIGTERM and the ancestry of its hooks (`codex` → `codex-code-mode` → hook, as `ps` shows for a live one) are still to
+check on a real session.

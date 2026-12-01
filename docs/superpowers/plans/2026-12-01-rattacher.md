@@ -14,7 +14,7 @@ the package). The gate at the end: `pnpm --filter @ledge/protocol test`, `pnpm -
 - `phone.ts`: the op `session.adopt { op, id, cancel? }`, the server messages `session.adopted` and
   `session.adopt.failed { id, reason }`, `ProjectSession.adopting`, the capability flag `adopt`.
 - `adoptPlan(session)` (spec §3.3), with a test for each of its outcomes; `ProjectSession.adopt`.
-- `actions.ts`: the row `session.adopt` (`cli: 'ledge adopt <session>'`, phone `act`, risk `reversible`).
+- No row in `actions.ts` (spec §3.1: `action.run` would wait for the whole adoption).
 - Tests: the schemas accept a good `where`, and refuse a relative socket, a pane that is not `%n` or a negative pid; an
   older message without `where` still parses; an unknown `adopting.step` is refused; the round-trip of the new
   messages.
@@ -62,7 +62,6 @@ the package). The gate at the end: `pnpm --filter @ledge/protocol test`, `pnpm -
   (later failures are broadcast). `adopting` is cleared at start. `daemon.adopt: true`.
 - `endSession` / `closeSession` (last resort) / handover: for a pane address, `stopProcess(where)` instead of
   `killSession`, then `PaneGone`.
-- `actions.ts` (daemon): `session.adopt` resolves (unsupported, exited ok) and is applied through `session.adopt`.
 - `mobile/gateway.ts`: the op, `operation.result`, then `session.adopted` / `session.adopt.failed` relayed to the phone;
   `mobile/project.ts` carries `adopting`.
 - Tests (`adopt.test.ts`, fake tmux and fake processes, as in `models.test.ts`):

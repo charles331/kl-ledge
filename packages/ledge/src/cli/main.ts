@@ -20,7 +20,7 @@ ledge report bug|feature "<titre>" "<détail>" | status <id> an agent reports a 
 ledge decide [<id> "<réponse>"]                               the decisions sessions wait for from you; answer one
 ledge handover "<bilan>" | show                              the relief brief, when Ledge asks for it; show: read your predecessor's
 ledge close <session>… [--json]                              close sessions cleanly (their conversation stays resumable)
-ledge adopt <session>                                        bring a session started without Ledge under Ledge (« Rattacher à Ledge »)
+ledge adopt <session>                                        Bring into Ledge: drive a session started without Ledge
 ledge tui [--notify bell|osc9|off] [--here]                  follow and answer the sessions (in a Ledge tab of Windows Terminal unless --here)
 ledge bridge                                                 exchange Ledge messages over SSH stdio
 ledge --version                                              print the installed version`;
