@@ -63,6 +63,8 @@ describe('a seat\'s identity on a launched agent', () => {
   });
   it('sessionEnv: the value set by the session, null when it sets none, undefined for no such session', async () => {
     const s = await launch('Lead', { ...clean(), OPENRIG_SESSION_NAME: 'dev-back@ledge-dev' });
+    // sessionEnv reads the pane process's environment, the agent's only once the env loader has run and exec'd it (#74).
+    await seen(join(dir, 'Lead.seat'));
     expect(await tmux.sessionEnv!(s.tmuxSession!, 'LEDGE_NAME')).toBe('Lead');
     expect(await tmux.sessionEnv!(s.tmuxSession!, 'NOT_SET_HERE')).toBeNull();
     expect(await tmux.sessionEnv!('ledge-none', 'OPENRIG_SESSION_NAME')).toBeUndefined();
