@@ -359,7 +359,7 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
         </li>
       );
     }
-    else if (s.kind === 'rigOut') node = notice(s.item);
+    else if (s.kind === 'rigOut' || s.kind === 'mark') node = notice(s.item);
     else node = message(s.item);
     return <Fragment key={item.id}>{marker(item.id)}{node}</Fragment>;
   };

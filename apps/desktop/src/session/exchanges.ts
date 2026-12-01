@@ -30,6 +30,8 @@ export type Segment =
   | { kind: 'sent'; item: SentItem }
   /** A queue row this seat passed with its own `rig queue handoff|create` (docs/mockups/ledge-openrig-messages.html): where it ran. */
   | { kind: 'rigOut'; item: NoticeItem }
+  /** « Rattacher à Ledge »: the dated line of the moment the session came under Ledge, where it falls in the turn. */
+  | { kind: 'mark'; item: NoticeItem }
   | { kind: 'plan'; item: ToolItem; plan: PlanDoc };
 export interface Exchange {
   key: string;
@@ -66,6 +68,7 @@ function segmentsOf(items: readonly ThreadItem[]): Segment[] {
     else if (it.kind === 'helper') out.push({ kind: 'helper', item: it });
     else if (it.kind === 'sent') out.push({ kind: 'sent', item: it });
     else if (it.kind === 'notice' && it.rig && it.outgoing) out.push({ kind: 'rigOut', item: it });
+    else if (it.kind === 'notice' && it.adopted) out.push({ kind: 'mark', item: it });
   }
   return out;
 }
@@ -140,8 +143,8 @@ function exchangesOf(items: readonly ThreadItem[], helperId?: string): Exchange[
       key: t.prompt?.id ?? `turn-${t.n}`, at: t.prompt?.at ?? t.items[0]!.at,
       prompt: t.prompt ? { id: t.prompt.id, text: t.prompt.text, from: 'you' as const, ...(t.prompt.images?.length ? { images: t.prompt.images } : {}) } : null,
       received: t.items.filter((i): i is ReceivedItem => i.kind === 'received'),
-      notices: t.items.filter((i): i is NoticeItem => i.kind === 'notice' && !(i.rig && i.outgoing)),
-      openers: t.items.filter((i): i is ReceivedItem | NoticeItem => i.kind === 'received' || (i.kind === 'notice' && !(i.rig && i.outgoing))),
+      notices: t.items.filter((i): i is NoticeItem => i.kind === 'notice' && !(i.rig && i.outgoing) && !i.adopted),
+      openers: t.items.filter((i): i is ReceivedItem | NoticeItem => i.kind === 'received' || (i.kind === 'notice' && !(i.rig && i.outgoing) && !i.adopted)),
       segments: segmentsOf(rest)
     };
   });

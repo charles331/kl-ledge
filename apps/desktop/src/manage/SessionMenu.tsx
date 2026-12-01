@@ -100,7 +100,8 @@ export function SessionMenu({ session: s, at, actions, filing, projects, current
         {item(m.down, [], () => ro.move('session', s.id, 'down'), { hint: m.downKey, key: 'Alt+ArrowDown', ...(ro.can('session', s.id, 'down') ? {} : { disabled: true as const }) })}
         {item(m.top, [], () => ro.move('session', s.id, 'top'), { hint: m.topKey, key: 'Alt+Home', ...(ro.can('session', s.id, 'top') ? {} : { disabled: true as const }) })}
       </>)}
-      {actions.adoptable?.(s) && actions.adopt && item(t.session.adopt.action, SHELL_ICONS.link, () => actions.adopt!(s.id))}
+      {/* « Rattacher à Ledge » in a block of its own (docs/mockups/ledge-rattacher.html, s2). */}
+      {actions.adoptable?.(s) && actions.adopt && <><hr />{item(t.session.adopt.action, SHELL_ICONS.link, () => actions.adopt!(s.id))}</>}
       {onHandover && canHandOver(s) && item(s.handover?.state === 'failed' ? t.handover.retry : t.handover.pass, SHELL_ICONS.resume, () => onHandover(s),
         { ...(s.context ? { hint: t.handover.gauge(Math.round((s.context.used / s.context.window) * 100)) } : {}) })}
       <hr />

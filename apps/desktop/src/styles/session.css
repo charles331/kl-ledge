@@ -333,7 +333,7 @@ button.tg:disabled{cursor:default}
 .reply-note strong{color:var(--foreground);font-weight:500}
 /* « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html `.rn`): the icon at the top, the text in a column, its buttons under it. */
 .adopt-note{align-items:flex-start;border-color:var(--input)}
-.adopt-ic{flex:none;width:16px;height:18px;display:grid;place-items:center;color:var(--muted-foreground)}
+.adopt-note>.adopt-ic{flex:none;width:16px;height:18px;display:grid;place-items:center;color:var(--muted-foreground)}
 .adopt-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .adopt-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .adopt-note.wait{border-color:color-mix(in srgb,var(--primary) 35%,var(--input))}
