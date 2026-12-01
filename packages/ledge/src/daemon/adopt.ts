@@ -37,7 +37,7 @@ export interface AdoptDeps {
     upsert(s: Session): void;
     apply(id: string, ev: { name: 'PaneGone'; at: string; source: 'daemon' }): void;
   };
-  tmux: { panePid?(name: string): Promise<number | null> };
+  tmux: { panePid?(name: string): Promise<number | null>; hasSession(name: string): Promise<boolean> };
   processes: Processes;
   /** The conversation to resume a session on (`resumeKey`). */
   resumeKey(s: Session): string | undefined;
@@ -45,9 +45,10 @@ export interface AdoptDeps {
   respawn(s: Session, key: string, model: string | undefined, effort: string | undefined): Promise<string | null>;
   /** Whether a close, a model change or a typing holds the session now. */
   held(id: string): boolean;
-  /** Holds the session as a model change does (nothing typed into it, the stopped agent's late end ignored), or lets it go. */
+  /** Holds the session as a model change does (nothing typed into it, the stopped agent's late end ignored), or lets it go;
+   *  `forget`: the agent was not stopped after all, so its own end must count again. */
   hold(id: string): void;
-  release(id: string): void;
+  release(id: string, opts?: { forget?: boolean }): void;
   /** Every front is told: the session is Ledge's (`session.adopted`), or the adoption did not happen. */
   adopted(id: string, path: AdoptPath): void;
   failed(id: string, code: AdoptFailure, message: string): void;
@@ -150,10 +151,10 @@ export function createAdopter(deps: AdoptDeps, opts: AdoptOptions = {}) {
         if (atRest(now2)) {
           step(id, 'stopping', 'resume');
           const stopped = await stopProcess(now2.where!, processes, opts.stop);
-          if (stopped === 'alive') { deps.release(id); return fail(id, 'stop_failed', `${s.name} outlived SIGTERM and SIGKILL`); }
+          if (stopped === 'alive') { deps.release(id, { forget: true }); return fail(id, 'stop_failed', `${s.name} outlived SIGTERM and SIGKILL`); }
           return resume(id, key, true);
         }
-        deps.release(id);
+        deps.release(id, { forget: true });
       }
       if (policy.waitMs !== null && Date.now() - started >= policy.waitMs) return fail(id, 'cancelled', `${s.name} did not rest within ${policy.waitMs} ms`);
       await sleep(pollMs);
@@ -163,7 +164,7 @@ export function createAdopter(deps: AdoptDeps, opts: AdoptOptions = {}) {
   /** §5.4: the conversation started again in Ledge's tmux, under the same session; then checked to run. */
   async function resume(id: string, key: string, holding: boolean): Promise<void> {
     try {
-      if (!holding) deps.hold(id);
+      if (!holding) { deps.hold(id); holding = true; }
       step(id, 'resuming', 'resume');
       const cur = store.get(id);
       if (!cur) { running.delete(id); return; }
@@ -174,12 +175,21 @@ export function createAdopter(deps: AdoptDeps, opts: AdoptOptions = {}) {
       // `respawn` wrote the new record: the step stays shown until the agent proves it runs.
       step(id, 'resuming', 'resume');
       deps.release(id); holding = false;
+      // Proof it runs (§5.4): a hook of the new agent, else, once the check's time is up, its tmux session still there (Ledge's
+      // own session runs the agent as its command: it ends with it). No proof is a failed resume, never a success.
       for (const end = Date.now() + resumeCheckMs; ;) {
         const s = store.get(id);
         if (!s) { running.delete(id); return; }
         if (s.state === 'exited') return fail(id, 'resume_failed', `${s.name} ended at once after its resume`);
         if (s.lastHookAt && Date.parse(s.lastHookAt) >= at) break;
-        if (Date.now() >= end) break;
+        if (Date.now() >= end) {
+          const live = !!s.tmuxSession && await deps.tmux.hasSession(s.tmuxSession).catch(() => false);
+          const now2 = store.get(id);
+          if (!now2) { running.delete(id); return; }
+          if (live && now2.state !== 'exited') break;
+          if (now2.state !== 'exited') store.apply(id, { name: 'PaneGone', at: deps.now(), source: 'daemon' });
+          return fail(id, 'resume_failed', `${s.name} gave no sign of running ${resumeCheckMs} ms after its resume`);
+        }
         await sleep(Math.min(pollMs, 200));
       }
       clear(id); running.delete(id);

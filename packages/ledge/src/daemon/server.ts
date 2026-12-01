@@ -1106,7 +1106,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       for (const [k, at] of respawned) if (Date.now() - at > RESPAWN_HOOKS_MS) respawned.delete(k);
       typing.add(id); respawned.set(id, Date.now());
     },
-    release: id => { typing.delete(id); },
+    release: (id, o) => { typing.delete(id); if (o?.forget) respawned.delete(id); },
     adopted: (id, path) => { history?.recordAdopted(id, path, now()); broadcast({ type: 'session.adopted', id, path }); },
     failed: (id, code, message) => broadcast({ type: 'error', id, message, request: 'session.adopt', code })
   }, opts.adopt);

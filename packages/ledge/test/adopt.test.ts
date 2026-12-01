@@ -14,12 +14,12 @@ const rex = (extra: Partial<Session> = {}): Session => ({
 });
 
 /** The daemon around the adopter: a store, a process table, a tmux that knows one pane, a respawn that records. */
-function rig(s: Session, o: { opts?: AdoptOptions; panePid?: number | null; respawn?: (s: Session) => string | null; ignores?: 'term' | 'all'; resumedExits?: boolean } = {}) {
+function rig(s: Session, o: { opts?: AdoptOptions; panePid?: number | null; respawn?: (s: Session) => string | null; ignores?: 'term' | 'all'; resumedExits?: boolean; silent?: boolean; paneLives?: boolean } = {}) {
   const sessions = new Map([[s.id, s]]);
   const procs = new Map<number, { start: number; parent: number }>([[700, { start: 1700, parent: 600 }], [600, { start: 1600, parent: 1 }]]);
   const signals: string[] = []; const spawned: Array<{ key: string; model?: string }> = [];
   const adopted: Array<[string, AdoptPath]> = []; const failed: Array<[string, AdoptFailure]> = [];
-  const holds = new Set<string>(); const steps: string[] = [];
+  const holds = new Set<string>(); const steps: string[] = []; const forgot: string[] = [];
   const processes: Processes = {
     alive: (pid, start) => procs.get(pid)?.start === start,
     isAncestor: (a, pid) => { for (let p: number | undefined = pid; p && p > 1; p = procs.get(p)?.parent) if (p === a) return true; return false; },
@@ -33,7 +33,7 @@ function rig(s: Session, o: { opts?: AdoptOptions; panePid?: number | null; resp
   };
   const deps: AdoptDeps = {
     store, processes,
-    tmux: { panePid: async () => (o.panePid === undefined ? 600 : o.panePid) },
+    tmux: { panePid: async () => (o.panePid === undefined ? 600 : o.panePid), hasSession: async () => o.paneLives ?? true },
     resumeKey: x => x.agentSessionId,
     respawn: async (x, key, model) => {
       spawned.push({ key, ...(model ? { model } : {}) });
@@ -41,16 +41,16 @@ function rig(s: Session, o: { opts?: AdoptOptions; panePid?: number | null; resp
       if (refused) return refused;
       const { adopting: _a, ...rest } = x;
       sessions.set(x.id, { ...rest, source: 'launcher', tmuxSession: `ledge-${x.id}`, state: o.resumedExits ? 'exited' : 'starting', agentSessionId: key });
-      if (!o.resumedExits) setTimeout(() => { const c = sessions.get(x.id)!; sessions.set(x.id, { ...c, state: 'idle', lastHookAt: new Date(Date.now() + 1000).toISOString() }); }, 20);
+      if (!o.resumedExits && !o.silent) setTimeout(() => { const c = sessions.get(x.id)!; sessions.set(x.id, { ...c, state: 'idle', lastHookAt: new Date(Date.now() + 1000).toISOString() }); }, 20);
       return null;
     },
-    held: id => holds.has(id), hold: id => { holds.add(id); }, release: id => { holds.delete(id); },
+    held: id => holds.has(id), hold: id => { holds.add(id); }, release: (id, f) => { holds.delete(id); if (f?.forget) forgot.push(id); },
     adopted: (id, p) => adopted.push([id, p]), failed: (id, c) => failed.push([id, c]),
     now: () => new Date().toISOString(), log: () => {}
   };
   const adopter = createAdopter(deps, { pollMs: 10, resumeCheckMs: 300, stop: { termMs: 40, killMs: 40, pollMs: 5 }, ...o.opts });
   const set = (p: Partial<Session>) => sessions.set(s.id, { ...sessions.get(s.id)!, ...p });
-  return { adopter, sessions, procs, signals, spawned, adopted, failed, holds, steps, set, get: () => sessions.get(s.id)! };
+  return { adopter, sessions, procs, signals, spawned, adopted, failed, holds, steps, forgot, set, get: () => sessions.get(s.id)! };
 }
 
 describe('« Rattacher à Ledge »: the pane path (spec 2026-12-01 rattacher §4)', () => {
@@ -159,6 +159,8 @@ describe('« Rattacher à Ledge »: the resume path (spec §5)', () => {
     expect(s.failed).toEqual([['cd2d413f', 'stop_failed']]);
     expect(s.get()).toMatchObject({ source: 'hook_only' }); expect(s.get().adopting).toBeUndefined();
     expect(s.holds.size).toBe(0); expect(s.spawned).toEqual([]);
+    // Not stopped after all: its own end counts again (review-qa, P2).
+    expect(s.forgot).toEqual(['cd2d413f']);
   });
 
   it('the restart refused: resume_failed, an ended Ledge session « Reprendre » brings back', async () => {
@@ -168,6 +170,27 @@ describe('« Rattacher à Ledge »: the resume path (spec §5)', () => {
     expect(r.failed).toEqual([['cd2d413f', 'resume_failed']]);
     expect(r.get()).toMatchObject({ source: 'launcher', state: 'exited', agentSessionId: 'cd2d413f' });
     expect(r.get().where).toBeUndefined(); expect(r.holds.size).toBe(0);
+  });
+
+  it('an ended session whose restart is refused is let go (review-qa, P1)', async () => {
+    const r = rig(rex({ state: 'exited' }), { respawn: () => 'tmux unavailable' });
+    await r.adopter.adopt('cd2d413f');
+    await until(() => r.failed.length > 0);
+    expect(r.failed).toEqual([['cd2d413f', 'resume_failed']]);
+    expect(r.holds.size).toBe(0);
+  });
+
+  it('no sign of the resumed agent within the check: resume_failed and ended, never adopted (review-qa, P1)', async () => {
+    const r = rig(rex(), { silent: true, paneLives: false });
+    await r.adopter.adopt('cd2d413f');
+    await until(() => r.failed.length > 0);
+    expect(r.failed).toEqual([['cd2d413f', 'resume_failed']]); expect(r.adopted).toEqual([]);
+    expect(r.get()).toMatchObject({ source: 'launcher', state: 'exited' });
+    // Its tmux session still there at the end of the check: it runs.
+    const ok = rig(rex(), { silent: true, paneLives: true });
+    await ok.adopter.adopt('cd2d413f');
+    await until(() => ok.adopted.length > 0);
+    expect(ok.failed).toEqual([]);
   });
 
   it('the resumed agent ends at once: resume_failed', async () => {

@@ -101,9 +101,8 @@ phone's `ProjectSession` gains `adopting` (step only).
 Capabilities: `DaemonInfo.adopt: true` and the phone's capability flag `adopt: true`. A front shows the action only when
 its daemon says it takes it. Desktop serves several machines, so some may run an older daemon.
 
-There is no row in the action registry (`actions.ts`). `action.run` waits for its handler to finish, and an adoption
-may wait for an hour. The CLI command `ledge adopt <session>` (« Bring into Ledge ») follows the progress and prints
-the outcome; Ctrl-C cancels while it waits.
+There is no row in the action registry (`actions.ts`): the chat it would serve left Ledge (#40). The CLI command
+`ledge adopt <session>` (« Bring into Ledge ») follows the progress and prints the outcome; Ctrl-C cancels while it waits.
 
 ### 3.2 States and failures (the contract sent to design-ux)
 
@@ -230,9 +229,10 @@ can signal it.
 ### 5.4 Resuming
 
 The existing `respawn(s, resumeKey(s), s.model, s.effort)`: `RESUME_ARGS` (`--resume <id>` / `resume <id>`), the same
-Ledge id, name, label, topic and repository. `source` becomes `launcher` and `where` is dropped. The session must still
-be running 10 s later, or have sent its `SessionStart`, otherwise `resume_failed`. It then stays ended as a Ledge
-session, and **Reprendre** offers the existing resume.
+Ledge id, name, label, topic and repository. `source` becomes `launcher` and `where` is dropped. The new agent proves
+it runs by a hook within 10 s, or by its tmux session still there at the end of those 10 s (Ledge's session runs the
+agent as its command, so it ends with it). Without proof it is `resume_failed`, and the session is marked ended. It then
+stays ended as a Ledge session, and **Reprendre** offers the existing resume.
 
 Then `session.adopted { path: 'resume' }`. Desktop opens the session's terminal (`openSessionTerminal`, the existing
 « Ouvrir le terminal »). The daemon itself opens no tab. The phone asked from away, so it opens none: the session is in
