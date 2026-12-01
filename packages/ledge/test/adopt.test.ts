@@ -231,6 +231,19 @@ describe('« Rattacher à Ledge »: the resume path (spec §5)', () => {
     expect(q.get()).toMatchObject({ tmuxSession: 'ledge-other', state: 'idle' }); expect(q.get().adopting).toBeUndefined();
   });
 
+  it('another resume under the same tmux name while the pane is asked is never ended by this check (review-qa, P2)', async () => {
+    let answer: (v: boolean) => void = () => {}; const p = new Promise<boolean>(r => { answer = r; }); let asked = false;
+    const r = rig(rex({ state: 'exited' }), { silent: true, opts: { resumeCheckMs: 20 }, hasSession: () => { asked = true; return p; } });
+    await r.adopter.adopt('cd2d413f');
+    await until(() => asked);
+    // The first agent ended, and a « Reprendre » started a new one under the same name, as spawnSession does.
+    r.set({ state: 'starting', startedAt: '2026-12-01T09:00:00.000Z', tmuxSession: 'ledge-cd2d413f' });
+    answer(false);
+    await sleep(50);
+    expect(r.get()).toMatchObject({ state: 'starting', tmuxSession: 'ledge-cd2d413f' });
+    expect(r.adopted).toEqual([]); expect(r.failed).toEqual([]); expect(r.get().adopting).toBeUndefined();
+  });
+
   it('the resumed agent ends at once: resume_failed', async () => {
     const r = rig(rex(), { resumedExits: true });
     await r.adopter.adopt('cd2d413f');
