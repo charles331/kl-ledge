@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { createTokenSource, useTokenMissing, type TokenRead } from '../src/token';
+import { createTokenSource, useTokenAbsence, useTokenMissing, type TokenRead } from '../src/token';
 
 const T = 'a'.repeat(64);
 /** A `read` answering each call with the next value of `answers` (the last one repeated). */
@@ -97,5 +97,42 @@ describe('useTokenMissing', () => {
     expect(result.current).toBe(true);
     await act(async () => { await source.get(true); });
     expect(result.current).toBe(false);
+  });
+});
+
+describe('token absence', () => {
+  it('keeps who looked and where, drops what is not a plain name, and clears on a token', async () => {
+    const source = createTokenSource(reader(
+      { kind: 'absent', user: 'root', distro: 'unbuntu' }, { kind: 'absent', user: 'a b', distro: 'Ubuntu-22.04' }, { kind: 'token', token: T }));
+    expect(source.absence()).toBeNull();
+    await expect(source.get(false)).resolves.toEqual({ kind: 'absent', user: 'root', distro: 'unbuntu' });
+    expect(source.absence()).toEqual({ user: 'root', distro: 'unbuntu' });
+    await source.get(true);
+    expect(source.absence()).toEqual({ distro: 'Ubuntu-22.04' });
+    await source.get(true);
+    expect(source.absence()).toBeNull();
+  });
+  it('an older reader without user or distro is still missing', async () => {
+    const source = createTokenSource(reader({ kind: 'absent' }));
+    await source.get(false);
+    expect(source.missing()).toBe(true);
+    expect(source.absence()).toEqual({});
+  });
+  it('keeps the same object while the answer does not change, and notifies when it does', async () => {
+    const source = createTokenSource(reader({ kind: 'absent', user: 'root' }, { kind: 'absent', user: 'root' }, { kind: 'absent', user: 'jo' }));
+    const seen: boolean[] = []; source.onMissing(m => seen.push(m));
+    await source.get(false); const first = source.absence();
+    await source.get(true); expect(source.absence()).toBe(first);
+    await source.get(true); expect(source.absence()).toEqual({ user: 'jo' });
+    expect(seen).toEqual([true, true]);
+  });
+  it('useTokenAbsence follows the source', async () => {
+    expect(renderHook(() => useTokenAbsence(undefined)).result.current).toBeNull();
+    const source = createTokenSource(reader({ kind: 'absent', user: 'root', distro: 'unbuntu' }, { kind: 'token', token: T }));
+    const { result } = renderHook(() => useTokenAbsence(source));
+    await act(async () => { await source.get(false); });
+    expect(result.current).toEqual({ user: 'root', distro: 'unbuntu' });
+    await act(async () => { await source.get(true); });
+    expect(result.current).toBeNull();
   });
 });

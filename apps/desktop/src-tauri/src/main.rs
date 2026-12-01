@@ -56,13 +56,18 @@ fn open_url(url: String) -> Result<(), String> { ledge_native::browser::open_url
 #[tauri::command]
 fn voice_typing() -> bool { ledge_native::voice::toggle() }
 
-/// The daemon's token, read from WSL: `{ kind: "token", token }`, `{ kind: "absent" }` or `{ kind: "unavailable" }`.
+/// The daemon's token, read from WSL: `{ kind: "token", token }`, `{ kind: "absent", user?, distro? }` or `{ kind: "unavailable" }`.
 #[tauri::command]
 async fn daemon_token() -> serde_json::Value {
     use ledge_native::daemon_token::{read, TokenRead};
     match tauri::async_runtime::spawn_blocking(|| read(std::time::Duration::from_secs(5))).await {
         Ok(TokenRead::Token(token)) => serde_json::json!({ "kind": "token", "token": token }),
-        Ok(TokenRead::Absent) => serde_json::json!({ "kind": "absent" }),
+        Ok(TokenRead::Absent { user, distro }) => {
+            let mut v = serde_json::json!({ "kind": "absent" });
+            if let Some(u) = user { v["user"] = u.into(); }
+            if let Some(d) = distro { v["distro"] = d.into(); }
+            v
+        }
         _ => serde_json::json!({ "kind": "unavailable" }),
     }
 }

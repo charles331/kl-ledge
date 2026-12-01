@@ -314,7 +314,20 @@ export const en: Messages = {
     and: ' and ', alertAt: (p: number) => `Alert at ${p} %`, settings: 'Settings', open: (h: string) => `${h} limits: detail`
   },
   foot: { sessions: 'Local and SSH sessions', islandOn: 'Notch active', islandOff: 'Notch hidden', islandTitle: 'Notch settings' },
-  daemonOutdated: { title: 'The Ledge daemon must be updated', body: 'This Ledge Desktop needs a newer daemon in WSL. Run one of these commands in WSL; Ledge reconnects by itself.', npm: 'Installed with npm', git: 'Installed from a git clone' },
+  daemonNotFound: {
+    root: {
+      title: 'Ledge Desktop opens WSL as root',
+      body: 'It looks for the daemon in the {distro} distribution, as the {user} user, and finds no token there. A distribution imported with {import} opens as root. In WSL, add to {conf}:',
+      yourUser: '<your user>', distro: '<distribution>',
+      then: 'Then in PowerShell, while no session is running: this command stops everything running in {distro}. Ledge reconnects by itself.'
+    },
+    other: {
+      title: 'Ledge Desktop cannot find the daemon in WSL',
+      body: 'It looks for it in the default distribution, {distro}, as the {user} user, and finds no token there. Run {setup} in the distribution where Ledge is installed: its last line says what is wrong. Ledge reconnects by itself.',
+      bodyUnknown: 'It looks for it in the default WSL distribution and finds no token there. Run {setup} in the distribution where Ledge is installed: its last line says what is wrong. Ledge reconnects by itself.',
+      older: 'Daemon older than this Ledge Desktop? Update it. Installed with npm', git: 'Installed from a git clone'
+    }
+  },
   sections: { general: 'General', workspace: 'Workspace', appearance: 'Appearance', island: 'Notch', notifications: 'Notifications', sounds: 'Sounds', machines: 'Machines', mobile: 'Mobile access', projects: 'Projects', notes: 'Notes', shortcuts: 'Keyboard shortcuts', about: 'About' },
   settings: {
     nav: 'Settings sections', back: 'Back to the atelier',
