@@ -21,6 +21,7 @@ import { whoOnClient } from './who.js';
 import { takeImages } from '../attachmentText.js';
 import { paths } from '../paths.js';
 import { toolImages } from './toolImages.js';
+import { agentWhere } from './where.js';
 import { routineLive, routinesOf, scheduleText, targetNames } from '../routine-text.js';
 
 type Payload = Record<string, unknown>;
@@ -532,7 +533,7 @@ async function storeImages(client: Client, images: Array<{ mime: ImageMime; data
  * on SessionStart, a session Ledge launched gets its identity as `additionalContext` (Claude Code and Codex read it);
  * that one hook waits for the daemon's snapshot, within a second.
  */
-export async function runHook(eventName: string, stdin: string, opts: { port?: number; timeoutMs?: number; tool?: Tool } = {}): Promise<string | undefined> {
+export async function runHook(eventName: string, stdin: string, opts: { port?: number; timeoutMs?: number; tool?: Tool; where?: typeof agentWhere } = {}): Promise<string | undefined> {
   const agent = opts.tool ?? 'claude';
   const label = agent === 'claude' ? eventName : `${agent} ${eventName}`;
   let mapped: MappedHook | null = null;
@@ -559,7 +560,13 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
     const seat = RigSeatNameSchema.safeParse(process.env.OPENRIG_SESSION_NAME);
     const stored = images.length ? await storeImages(client, images, deadline) : { ids: [], dropped: false };
     const event = { ...mapped.event, ...(stored.ids.length ? { attachments: stored.ids } : {}), ...(stored.dropped || cut ? { imagesDropped: true as const } : {}) };
-    client.send({ type: 'session.event', id: mapped.id, event, agent: mapped.agent, ...(mapped.cwd ? { cwd: mapped.cwd } : {}), ...(seat.success ? { rigSeat: seat.data } : {}) });
+    // Where an agent Ledge did not launch runs (spec 2026-12-01 rattacher §2.2): never for an OpenRig seat (adopted by its own
+    // path), nor under Codex's shared app-server, whose environment and ancestry are not the agent's.
+    let where: ReturnType<typeof agentWhere>;
+    if (!launchedId && !seat.success && (agent === 'claude' || (agent === 'codex' && !underCodexDaemon()))) {
+      try { where = (opts.where ?? agentWhere)(agent); } catch { where = undefined; }
+    }
+    client.send({ type: 'session.event', id: mapped.id, event, agent: mapped.agent, ...(mapped.cwd ? { cwd: mapped.cwd } : {}), ...(seat.success ? { rigSeat: seat.data } : {}), ...(where ? { where } : {}) });
     if (identify) {
       const snapshot = await client.next('snapshot', Math.max(0, deadline - Date.now())).catch(() => undefined);
       sessions = snapshot?.sessions ?? [];
