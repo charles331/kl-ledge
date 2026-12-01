@@ -17,6 +17,7 @@ import { C, STATE_COLOR } from '../theme.js';
 import { Frame } from '../ui/Frame.js';
 import { ModelPicker } from '../ui/ModelPicker.js';
 import { Button } from '../ui/SessionCard.js';
+import { adoptKeys, adoptLine, aKey, aLabel, confirmBar, planOf, useAdoptState } from '../adopt.js';
 import { choices } from '../model/pending.js';
 import { LineText, Lines } from '../ui/Lines.js';
 import { useNow } from '../ui/now.js';
@@ -38,7 +39,14 @@ export function SessionScreen() {
 }
 
 function SessionView({ s }: { s: Session }) {
-  const { client, d, t, g, lang, actions, attach, toast, machines, kept, lastToast, tone, select, go } = useTui();
+  const tui = useTui();
+  const { client, d, t, g, lang, actions, attach, toast, machines, kept, lastToast, tone, select, go } = tui;
+  useAdoptState();
+  const adoptPlanNow = planOf(machines, s);
+  const adoptK = aKey(s, adoptPlanNow);
+  const adoptA = aLabel(adoptK, t);
+  const adoptBtn = adoptK && adoptK.kind !== 'busy' ? adoptA : null;
+  const adoptRow = adoptLine(s, adoptPlanNow, t);
   const { columns, rows } = useScreenSize();
   const clock = useNow();
   /** Its relief failed (#40, D10): said under the crumb, H tries again. */
@@ -167,6 +175,8 @@ function SessionView({ s }: { s: Session }) {
       if (key.escape) { leave(); return true; }
       return false;
     }
+    // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html s9): its confirmation, c while it waits, a on a read-only session.
+    if (adoptKeys(tui, s, input, key)) return true;
     if (key.pageUp) { scroll(up + view - 1); return true; }
     if (key.pageDown) { scroll(up - view + 1); return true; }
     if (input === 'k' || key.upArrow) { scroll(up + 1); return true; }
@@ -191,7 +201,7 @@ function SessionView({ s }: { s: Session }) {
     if (input === 'r' && !p && rigEl?.reply) { replyTo(rigEl.reply.peer, rigEl.reply.text); return true; }
     if (input === 'r' || key.return) {
       if (s.offline) { toast({ text: t.toast.offline(s.name), tone: 'info' }); return true; }
-      if (s.source === 'hook_only') { toast({ text: t.toast.readOnly(s.name), tone: 'info' }); return true; }
+      if (s.source === 'hook_only') { toast({ text: adoptA ? t.adopt.readOnly(s.name) : t.toast.readOnly(s.name), tone: 'info' }); return true; }
       const note = p && p.kind !== 'question' && input === 'r';
       if (note && !offers(s.tool, p.kind, 'note')) { toast({ text: t.toast.noNote(s.name), tone: 'info' }); return true; }
       // Enter on a permission does nothing: y or n answers it, r explains a refusal.
@@ -217,14 +227,15 @@ function SessionView({ s }: { s: Session }) {
   const showsThread = mode !== 'model' && !terminal && !!items && lines.length > 0;
   const above = lines.length - view - up;
   const foot = up > 0 ? t.session.scrolled(above, up) : lines.length > view ? t.session.above(lines.length - view) : undefined;
-  const keys: Array<readonly [string, string]> = flow.active ? flow.keys : mode === 'model' ? [['↑ ↓', t.keys.choose], ['← →', t.launch.effort], ['↵', t.keys.choose], ['esc', t.keys.cancel]]
+  const confirm = confirmBar(s, t);
+  const keys: Array<readonly [string, string]> = confirm ? confirm.keys : flow.active ? flow.keys : mode === 'model' ? [['↑ ↓', t.keys.choose], ['← →', t.launch.effort], ['↵', t.keys.choose], ['esc', t.keys.cancel]]
     : mode !== 'read' && browsing ? [['↵', t.keys.resend], ['↑ ↓', t.keys.history], ['esc', t.keys.backToDraft]]
     : mode !== 'read' ? [['↵', t.keys.sendOnly], ...(mode === 'reply' ? [['alt+v', t.keys.image] as const] : []), ['alt+↵', t.keys.newLine], ['esc', t.keys.keepAndLeave], ['↑ ↓', t.keys.lineHistory], ['ctrl ← →', t.keys.word], ['ctrl+u', t.keys.clear]]
-    : [['esc', t.keys.back], ...(p ? [['y n A', t.keys.answer] as const] : []), ...(rigEl ? [['↵', t.keys.write] as const, ...(!p && rigEl.reply ? [['r', t.keys.replyTo(rigEl.reply.peer.name)] as const] : []), ['b', t.keys.raw] as const] : [['r', t.keys.write] as const]), ['j k', t.keys.scroll], [t.keys.space, t.keys.unfold], ['d', t.keys.diffs], ['t', t.keys.terminal], ['a', t.keys.attach], ['m', t.keys.model], ['i', t.keys.interrupt], ...(images.length ? [['o', t.keys.openImage] as const] : []), ...(failedRelief ? [['H', t.keys.retry] as const] : []), ...(decision ? [['D', t.keys.decide] as const] : [])];
+    : [['esc', t.keys.back], ...(p ? [['y n A', t.keys.answer] as const] : []), ...(rigEl ? [['↵', t.keys.write] as const, ...(!p && rigEl.reply ? [['r', t.keys.replyTo(rigEl.reply.peer.name)] as const] : []), ['b', t.keys.raw] as const] : [['r', t.keys.write] as const]), ['j k', t.keys.scroll], [t.keys.space, t.keys.unfold], ['d', t.keys.diffs], ['t', t.keys.terminal], ['a', adoptA ?? t.keys.attach], ['m', t.keys.model], ['i', t.keys.interrupt], ...(images.length ? [['o', t.keys.openImage] as const] : []), ...(failedRelief ? [['H', t.keys.retry] as const] : []), ...(decision ? [['D', t.keys.decide] as const] : [])];
   // The rows, in this order: the request (its keys left out while writing), the field, the thread with what is left, drawn
   // only with room for a line. The request is cut only when even that does not fit.
   const editing = mode === 'reply' || mode === 'note';
-  const body = rows - 2 - (lastToast ? 1 : 0) - (failedRelief ? 1 : 0) - (decision ? 1 : 0);
+  const body = rows - 2 - (lastToast ? 1 : 0) - (failedRelief ? 1 : 0) - (decision ? 1 : 0) - (adoptRow || adoptBtn ? 1 : 0) - (confirm ? 1 : 0);
   const inner = Math.max(20, columns - 4);
   // The field as high as its text, up to its most (its prefix and the cursor's cell kept, as it lays itself out); the images
   // pasted take a line above it.
@@ -235,7 +246,10 @@ function SessionView({ s }: { s: Session }) {
   const room = body - below - (request ? askRows(request, inner) : 0);
   const drawsThread = mode === 'model' || room >= 3;
   return (
-    <Frame crumb={`${s.repo ?? s.project}${s.branch ? ` › ${g.branch} ${s.branch}` : ''} › ${s.name} · ${machineLabel(s)}`} crumbShort={s.name} keys={keys} kept={draft !== ''}>
+    <Frame crumb={`${s.repo ?? s.project}${s.branch ? ` › ${g.branch} ${s.branch}` : ''} › ${s.name} · ${machineLabel(s)}`} crumbShort={s.name} keys={keys} kept={draft !== ''} {...(confirm ? { prompt: confirm.prompt } : {})}>
+      {/* « Rattacher à Ledge » under the crumb, as a failed relief is: the step or the failure in its colour, then what a does. */}
+      {adoptRow ? <Box paddingX={1} flexShrink={0}><Text wrap="truncate"><Text color={adoptRow.color}>↪ {adoptRow.text}</Text>{adoptRow.cancel ? <Text color={C.faint}> · c {t.adopt.no}</Text> : adoptBtn ? <Text color={C.faint}> · a {adoptBtn}</Text> : null}</Text></Box>
+        : adoptBtn ? <Box paddingX={1} flexShrink={0}><Text wrap="truncate"><Text color={C.coral} backgroundColor={C.primary}> a · {adoptBtn} </Text></Text></Box> : null}
       {/* A relief that failed shows on the session (#40, D10, docs/mockups/ledge-remove-chat-p2.html): its words in red, H to retry. */}
       {failedRelief ? <Box paddingX={1} flexShrink={0}><Text wrap="truncate"><Text color={C.red}>{t.overview.reliefFailed(s.name, s.handover?.reason ?? '?')}</Text><Text color={C.faint}> · H {t.keys.retry}</Text></Text></Box> : null}
       {/* A decision it put to the user (#40, PR 3, design-ux): its words in amber, D to answer. */}

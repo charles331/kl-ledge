@@ -111,7 +111,9 @@ function itemLines(it: ThreadItem, o: Opts): Line[] {
     }
     case 'received': return message([{ text: `${t.session.receivedFrom} `, color: C.dim }, { text: it.from, color: C.fg, bold: true }], it.text, null);
     // A task the session handed over (#92): its plain line says to whom; the summary alone is the title.
-    case 'notice': return row([{ text: '  · ', color: C.faint }], [{ text: oneLine(it.outgoing ? it.text : it.summary ?? it.text), color: C.faint }], null, width, { max: o.cap(CAP.notice), more: more() });
+    // « Rattacher à Ledge »: the moment it came under Ledge, a dated rule across the thread (docs/mockups/ledge-rattacher.html s9 D).
+    case 'notice': if (it.adopted) return [[{ text: `── ${it.adopted === 'pane' ? t.adopt.markPane : t.adopt.markResume} · ${clock(it.at)} ──`, color: C.dim }]];
+      return row([{ text: '  · ', color: C.faint }], [{ text: oneLine(it.outgoing ? it.text : it.summary ?? it.text), color: C.faint }], null, width, { max: o.cap(CAP.notice), more: more() });
   }
 }
 

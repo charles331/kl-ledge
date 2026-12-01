@@ -9,6 +9,7 @@ import { useNow } from './now.js';
 import { choices } from '../model/pending.js';
 import { oneLine } from '../model/time.js';
 import { C, STATE_COLOR } from '../theme.js';
+import { AdoptLines, planOf } from '../adopt.js';
 
 export function Button({ label, k, primary, danger, off }: { label: string; k: string; primary?: boolean; danger?: boolean; off?: boolean }) {
   const bg = off ? undefined : danger ? C.danger : primary ? C.primary : C.key;
@@ -51,6 +52,8 @@ export function SessionCard({ s, note }: { s: Session; note?: boolean }) {
         <Text color={C.dim}> · {machineLabel(s)}{s.branch ? ` · ${g.branch} ${s.branch}` : ''}</Text>
         {s.offline ? <Text color={C.yellow}>  {t.overview.offline}</Text> : s.source === 'hook_only' ? <Text color={C.faint}>  {t.overview.readOnly}</Text> : null}
       </Text>
+      {/* « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html s9): its ↪ line and the a key's button. */}
+      <AdoptLines s={s} plan={planOf(tui.machines, s)} t={t} />
       {/* Its relief on a line of its own (context handover spec §3.3): the first line is cut on a narrow terminal. */}
       {s.handover || s.relieves ? (
         <Text wrap="truncate">
