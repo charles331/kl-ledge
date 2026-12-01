@@ -115,9 +115,6 @@ export function AgentView(p: AgentViewProps): JSX.Element {
   const { mode, link, remote, host } = agent;
   const { t } = useI18n();
   const tt = t.session.terminal;
-  // « Rattacher à Ledge » on the banner of a session started outside Ledge (docs/mockups/ledge-rattacher.html, s3).
-  const adoptable = offersAdopt(useAdoptPlan(p.client, p.session));
-  const adoptLocal = useAdoptLocal(p.session);
   const sid = session.id;
   const store = useContext(TermStoreContext);
   const subscribe = useCallback((fn: () => void) => (store ? store.subscribe(fn) : noStore()), [store]);
@@ -179,9 +176,8 @@ export function AgentView(p: AgentViewProps): JSX.Element {
       // The fleet does not say since when a machine is down, and the time the view first saw it would be wrong: no time.
       return <Banner action={<Button variant="outline" size="sm" onClick={() => p.client.fleet?.retry(session.machineId ?? 'local')}>{tt.retry}</Button>}>{tt.offlineBanner(host)}</Banner>;
     }
-    if (mode.kind === 'preview' && mode.why === 'outside' && adoptable && session.source === 'hook_only') {
-      return <Banner action={<Button variant="primary" size="sm" disabled={adoptLocal.sending || !!session.adopting} onClick={() => requestAdopt(p.client, session.id)}>{t.session.adopt.action}</Button>}>{tt.outside(session.name)}</Banner>;
-    }
+    // « Rattacher à Ledge » on the banner of a session started outside Ledge (docs/mockups/ledge-rattacher.html, s3).
+    if (mode.kind === 'preview' && mode.why === 'outside' && session.source === 'hook_only') return <Banner action={<AdoptButton client={p.client} session={session} />}>{tt.outside(session.name)}</Banner>;
     if (mode.kind === 'preview') return <Banner>{mode.why === 'outside' ? tt.outside(session.name) : tt.ended(session.name)}</Banner>;
     return null;
   })();
@@ -222,6 +218,15 @@ export function AgentView(p: AgentViewProps): JSX.Element {
       )}
     </section>
   );
+}
+
+/** The banner's « Rattacher à Ledge », where the session's daemon takes it; nothing otherwise. */
+function AdoptButton({ client, session }: { client: DaemonClient; session: Session }): JSX.Element | null {
+  const { t } = useI18n();
+  const plan = useAdoptPlan(client, session);
+  const { sending } = useAdoptLocal(session);
+  if (!offersAdopt(plan)) return null;
+  return <Button variant="primary" size="sm" disabled={sending || !!session.adopting} onClick={() => requestAdopt(client, session.id)}>{t.session.adopt.action}</Button>;
 }
 
 export function Banner({ children, action, tone }: { children: ReactNode; action?: ReactNode; tone?: 'warn' | 'info' }): JSX.Element {
