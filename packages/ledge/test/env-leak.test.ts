@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureLedgeDir } from '../src/paths.js';
 import { envDir, envLoaderCommand, envScript, procEnv, realTmux, run, systemdAvailable, writeEnvFile, type runFile } from '../src/tmux.js';
-import { agentEnv, agentIdArgs, spawnSession } from '../src/spawn.js';
+import { agentEnv, agentIdArgs, spawnSession, unsetFor } from '../src/spawn.js';
 import { presentedKey, sessionKey, sessionKeyFile, SESSION_KEY_FILE_VAR, SESSION_KEY_VAR } from '../src/auth.js';
 import { killTestServer, until } from './helpers.js';
 
@@ -104,8 +104,22 @@ describe('a Codex session names its key by a file, never on its command line', (
     expect(presentedKey({})).toBeUndefined();
   });
 
-  it('an agent launched from a Codex shell does not inherit that session\'s key file', () => {
-    expect(agentEnv({ [SESSION_KEY_FILE_VAR]: '/x/keys/cd34', HOME: '/h' }, {})).toEqual({ HOME: '/h' });
+  it('an agent launched from a Codex shell does not inherit that session\'s key file or id', () => {
+    expect(agentEnv({ [SESSION_KEY_FILE_VAR]: '/x/keys/cd34', LEDGE_CODEX_HOOK_SESSION: 'cd34', HOME: '/h' }, {})).toEqual({ HOME: '/h' });
+  });
+
+  it('nor its pane from a tmux server a Codex shell started: the loader unsets them', () => {
+    // review-qa: the server's global environment reaches the pane; envScript only adds, so these must be unset.
+    const env = agentEnv({ HOME: '/h' }, { LEDGE_SESSION: 'ef56', [SESSION_KEY_VAR]: 'd'.repeat(64) });
+    const file = join(mkdtempSync(join(tmpdir(), 'ledge-env-')), 'e');
+    writeFileSync(file, envScript(env, unsetFor(env)), { mode: 0o600 });
+    const [cmd, ...args] = envLoaderCommand(file, ['/bin/sh', '-c', 'printf "%s|%s|%s" "${LEDGE_SESSION_KEY_FILE-unset}" "${LEDGE_CODEX_HOOK_SESSION-unset}" "$LEDGE_SESSION"']);
+    const r = spawnSync(cmd!, args, { encoding: 'utf8', env: { PATH: process.env.PATH, LEDGE_SESSION_KEY_FILE: '/previous/key', LEDGE_CODEX_HOOK_SESSION: 'cd34' } });
+    expect(r.stdout).toBe('unset|unset|ef56');
+  });
+
+  it('a Codex pane does not keep them either: its thread override sets them for its own commands', () => {
+    expect(unsetFor({ LEDGE_CODEX_SESSION: 'cd34' })).toEqual(expect.arrayContaining(['LEDGE_CODEX_HOOK_SESSION', 'LEDGE_SESSION_KEY_FILE']));
   });
 });
 

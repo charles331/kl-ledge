@@ -59,16 +59,23 @@ export function agentEnv(base: NodeJS.ProcessEnv, extra: Record<string, string>)
   // Launched from inside a Ledge session (an agent's own command): the agent is not the seat that session may be.
   const fromSession = base.LEDGE_SESSION !== undefined;
   for (const [k, v] of Object.entries(base)) {
-    // A Codex session's key file is that session's (agentIdArgs): an agent launched from its shell presents its own key.
-    if (v !== undefined && k !== 'TMUX' && !k.startsWith('TMUX_') && k !== SESSION_KEY_FILE_VAR && !PARENT_AGENT.has(k) && !(fromSession && SEAT.has(k))) env[k] = v;
+    if (v !== undefined && k !== 'TMUX' && !k.startsWith('TMUX_') && !CODEX_THREAD.has(k) && !PARENT_AGENT.has(k) && !(fromSession && SEAT.has(k))) env[k] = v;
   }
   return { ...env, ...extra };
 }
 
 const SEAT = new Set<string>(SEAT_VARS);
 export { SEAT_VARS };
-/** What the pane must not have from the server's global environment: a launching agent's variables, and a seat's identity the launch does not give. */
-export const unsetFor = (env: Record<string, string>): string[] => [...PARENT_AGENT_VARS, ...SEAT_VARS.filter(v => env[v] === undefined)];
+/**
+ * What a Codex thread's override gives the commands it runs (agentIdArgs): that session's id and key file. In another
+ * agent's environment (launched from a Codex shell, or from a tmux server such a shell started) they would make it
+ * present itself as the Codex session, whose key file `presentedKey` prefers to its own key.
+ */
+export const CODEX_THREAD_VARS = [CODEX_HOOK_VAR, SESSION_KEY_FILE_VAR] as const;
+const CODEX_THREAD = new Set<string>(CODEX_THREAD_VARS);
+/** What the pane must not have from the server's global environment: a launching agent's variables, a Codex thread's
+ *  identity, and a seat's identity the launch does not give. */
+export const unsetFor = (env: Record<string, string>): string[] => [...PARENT_AGENT_VARS, ...CODEX_THREAD_VARS.filter(v => env[v] === undefined), ...SEAT_VARS.filter(v => env[v] === undefined)];
 
 export interface SpawnOptions {
   tool: TmuxTool;
