@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ReportDialog } from './report/ReportDialog';
 import { appVersion } from './update/bridge';
-import { canBroadcast, daemonStore, qualify, prOfSession, prsFailing, sessionForge, projectOf, splitId, type BroadcastTo, type FleetPullRequest, useIsland, useMobile, useMobileError, useProjects, useTokenMissing, type DaemonClient } from '@ledge/fleet';
+import { canBroadcast, daemonStore, qualify, prOfSession, prsFailing, sessionForge, projectOf, splitId, type BroadcastTo, type FleetPullRequest, useIsland, useMobile, useMobileError, useProjects, useTokenAbsence, type DaemonClient } from '@ledge/fleet';
 import { isOmpSeat, labelledName, type Project, type Projects, type Session } from '@ledge/protocol';
 import { LangProvider, loadLang, messagesFor, saveLang, useI18n, type Lang } from './i18n/lang';
 import { loadMessages } from './i18n/messages';
@@ -14,7 +14,7 @@ import { getDnd, setDnd, useDnd } from './notify/prefs';
 import { MarkdownLinks } from '@ledge/ui/documents/links';
 // The reader's styles stay in the first bundle, before app.css (as when the reader itself was there): session.css overrides them.
 import '@ledge/ui/documents/markdown.css';
-import { DaemonOutdated } from './shell/DaemonOutdated';
+import { DaemonNotFound } from './shell/DaemonNotFound';
 import { daemonTokenSource, onOpenTarget, shellsAvailable, onTrayAction, openUrl, setTrayLabels } from './tauri/bridge';
 import { parseTarget, targetAction } from './open/target';
 import { useAppearance } from './shell/theme';
@@ -235,7 +235,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   const mobileError = useMobileError(fleetClient);
   const sidebarOpenRig = useSidebarOpenRig(fleetClient, machines);
   const grouping = useGrouping();
-  const tokenMissing = useTokenMissing(daemonTokenSource());
+  const tokenAbsence = useTokenAbsence(daemonTokenSource());
   const { t, lang } = useI18n();
   const [nav, navDispatch] = useReducer(shellReducer, undefined, () => initialNav(loadOverview()));
   // The machine the Rigs view shows (the rig launch modal opens on it). No « ! » on Rigs any more (the user, 2026-11-09).
@@ -1075,7 +1075,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           current: currentDisposition && { name: currentDisposition.name, modified: currentDisposition.sig !== signature(ws, { bottom: layout.bottom, right: layout.right }) },
           onApply: applyAndTell, onSave: saveDisposition,
           onManage: () => dispatch({ type: 'settings', section: 'workspace' }), saveAsk }}
-        notice={tokenMissing && <DaemonOutdated />}
+        notice={tokenAbsence && <DaemonNotFound absence={tokenAbsence} />}
         prsFailing={prsFailing(forge.prs)} prsStatus={<IdePrsStatus prs={forge.prs} onShow={() => { if (!(layout.sideOpen && layout.sideView === 'prs')) onLayout({ type: 'view', view: 'prs' }); }} />}
         routinesBadge={routinesBadge(routines)} requestsBadge={openRequests(asks)} tasksBadge={tasksBadge(tasksApi.tasks)}
         explorer={layout.sideView === 'tasks'

@@ -345,7 +345,21 @@ export const fr = {
     and: ' et ', alertAt: (p: number) => `Alerte à ${p} %`, settings: 'Réglages', open: (h: string) => `Limites de ${h} : détail`
   },
   foot: { sessions: 'Sessions locales et SSH', islandOn: 'Encoche active', islandOff: 'Encoche masquée', islandTitle: 'Réglages de l’encoche' },
-  daemonOutdated: { title: 'Le démon Ledge doit être mis à jour', body: 'Ce Ledge Desktop a besoin d’un démon plus récent dans WSL. Lancez une de ces commandes dans WSL ; Ledge se reconnecte tout seul.', npm: 'Installé avec npm', git: 'Installé depuis un clone git' },
+  /** Ledge Desktop finds no daemon token in WSL: `{name}` holes are filled with code (the distro, the user, a command). */
+  daemonNotFound: {
+    root: {
+      title: 'Ledge Desktop ouvre WSL en root',
+      body: 'Il cherche le démon dans la distribution {distro}, sous l’utilisateur {user}, et n’y trouve pas son jeton. Une distribution importée avec {import} s’ouvre en root. Dans WSL, ajoutez à {conf} :',
+      yourUser: '<votre utilisateur>', distro: '<distribution>',
+      then: 'Puis dans PowerShell, quand aucune session ne tourne : cette commande arrête tout ce qui tourne dans {distro}. Ledge se reconnecte tout seul.'
+    },
+    other: {
+      title: 'Ledge Desktop ne trouve pas le démon dans WSL',
+      body: 'Il le cherche dans la distribution par défaut, {distro}, sous l’utilisateur {user}, et n’y trouve pas son jeton. Lancez {setup} dans la distribution où Ledge est installé : sa dernière ligne dit ce qui ne va pas. Ledge se reconnecte tout seul.',
+      bodyUnknown: 'Il le cherche dans la distribution WSL par défaut et n’y trouve pas son jeton. Lancez {setup} dans la distribution où Ledge est installé : sa dernière ligne dit ce qui ne va pas. Ledge se reconnecte tout seul.',
+      older: 'Démon plus ancien que ce Ledge Desktop ? Mettez-le à jour. Installé avec npm', git: 'Installé depuis un clone git'
+    }
+  },
   sections: { general: 'Général', workspace: 'Espace de travail', appearance: 'Apparence', island: 'Encoche', notifications: 'Notifications', sounds: 'Sons', machines: 'Machines', mobile: 'Accès mobile', projects: 'Projets', notes: 'Notes', shortcuts: 'Raccourcis clavier', about: 'À propos' } as Record<SectionId, string>,
   settings: {
     nav: 'Sections des réglages', back: 'Retour à l’atelier',

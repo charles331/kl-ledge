@@ -161,6 +161,8 @@ export const en: Catalogue = {
     session: { title: 'Your first session', text: 'Or "New session" in Ledge Desktop.' },
     notes: {
       platforms: 'Ledge Desktop and the notch are for Windows. The daemon runs on Linux: WSL2 or a server.',
+      wsl: 'Install the daemon in your default WSL distribution, as your own user, not root: that is where Ledge Desktop looks for it. "ledge setup" checks it.',
+      proxy: 'Behind a corporate proxy, run "ledge setup" from a terminal where the proxy works: the daemon picks it up.',
       readOnly: 'A session started without Ledge stays visible, read-only.',
       phone: 'The phone acts on the PC it is paired with, not on your other machines.',
       relay: 'The hosted relay is invitation-only. You can host your own.'

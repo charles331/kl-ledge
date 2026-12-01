@@ -159,6 +159,8 @@ export const fr = {
     session: { title: 'Votre première session', text: 'Ou « Nouvelle session » dans Ledge Desktop.' },
     notes: {
       platforms: 'Ledge Desktop et l\'encoche sont pour Windows. Le démon tourne sous Linux : WSL2 ou un serveur.',
+      wsl: 'Installez le démon dans votre distribution WSL par défaut, sous votre utilisateur et non root : c\'est là que Ledge Desktop le cherche. « ledge setup » le vérifie.',
+      proxy: 'Derrière un proxy d\'entreprise, lancez « ledge setup » depuis un terminal où il fonctionne : le démon le reprend.',
       readOnly: 'Une session lancée sans Ledge reste visible, en lecture seule.',
       phone: 'Le téléphone agit sur le PC auquel il est lié, pas sur vos autres machines.',
       relay: 'Le relais hébergé est sur invitation. Vous pouvez héberger le vôtre.'

@@ -55,7 +55,7 @@ terminal keep the TUI where it was started.
 
 When a Claude it launched exits, Ledge appends a `custom-title` « name - topic » to its transcript, so `claude --resume` lists the conversation that way, unless the user named it (`claude -n`, `/rename`).
 
-`ledge setup` installs `ledge-daemon.service` as a systemd user unit, starts it and enables linger, so the daemon runs from WSL boot and restarts after a crash. Rerun it after a node upgrade or a repository move: the unit is rewritten and the service restarted. Useful commands:
+`ledge setup` installs `ledge-daemon.service` as a systemd user unit, starts it and enables linger, so the daemon runs from WSL boot and restarts after a crash. Rerun it after a node upgrade, a repository move or a proxy change: the unit is rewritten and the service restarted. The unit carries the proxy variables of the shell that ran setup (systemd gives the daemon none), and setup ends by checking, through `wsl.exe`, that Ledge Desktop will find the daemon: same default distro, same user, same `~/.ledge`. Useful commands:
 
 ```sh
 systemctl --user status ledge-daemon.service

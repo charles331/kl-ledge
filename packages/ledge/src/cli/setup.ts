@@ -157,14 +157,30 @@ export const execRunner: Runner = (cmd, args) => new Promise(resolve => {
   });
 });
 
-/** The systemd user unit: a stable node path (fnm shells expose a temporary one) running the built CLI. */
-export function systemdUnit(opts: { node: string; script: string }): string {
+/**
+ * The network variables the daemon needs and systemd does not give it. WSL's `autoProxy` sets the proxy only in the
+ * processes `wsl.exe` starts, and a proxy exported past `.bashrc`'s interactive guard is missing from the login shell the
+ * daemon reads: in both cases only the terminal that runs `ledge setup` has it.
+ */
+export const NETWORK_VARS = ['http_proxy', 'https_proxy', 'all_proxy', 'no_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS'] as const;
+
+/** The network variables set in `env`, in `NETWORK_VARS` order; a value on several lines cannot go in a unit and is left out. */
+export function networkEnv(env: NodeJS.ProcessEnv): Array<[string, string]> {
+  return NETWORK_VARS.flatMap(k => { const v = env[k]?.trim(); return v && !/[\r\n]/.test(v) ? [[k, v] as [string, string]] : []; });
+}
+
+/** One `Environment=` line, quoted for systemd: `%` is a specifier, `\` and `"` are escaped inside the quotes. */
+const environmentLine = ([k, v]: [string, string]) => `Environment="${k}=${v.replace(/[\\"]/g, c => `\\${c}`).replace(/%/g, '%%')}"`;
+
+/** The systemd user unit: a stable node path (fnm shells expose a temporary one) running the built CLI, with the network variables of the shell that ran setup. */
+export function systemdUnit(opts: { node: string; script: string; env?: Array<[string, string]> }): string {
+  const env = (opts.env ?? []).map(environmentLine).map(l => `${l}\n`).join('');
   return `[Unit]
 Description=Ledge daemon (agent sessions for the Windows overlay)
 
 [Service]
 ExecStart=${opts.node} ${opts.script} daemon
-Restart=on-failure
+${env}Restart=on-failure
 RestartSec=2
 
 [Install]
@@ -172,13 +188,13 @@ WantedBy=default.target
 `;
 }
 
-async function writeIfChanged(path: string, content: string): Promise<boolean> {
+async function writeIfChanged(path: string, content: string, mode?: number): Promise<boolean> {
   let current: string | null = null;
   try { current = await readFile(path, 'utf8'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
   if (current === content) return false;
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.ledge-${process.pid}.tmp`;
-  await writeFile(tmp, content);
+  await writeFile(tmp, content, mode === undefined ? {} : { mode });
   await rename(tmp, path);
   return true;
 }
@@ -203,13 +219,16 @@ export async function stopDetachedDaemon(pidFile: string): Promise<number | null
  * is restarted when it crashes. Idempotent: a changed unit restarts the service, an unchanged
  * one is left alone. A restart that would kill the tmux server (hence every agent) is not done: the unit waits for it.
  */
-export async function installService(opts: { unitDir?: string; node?: string; script?: string; run?: Runner; atRisk?: () => Promise<boolean> } = {}): Promise<string[]> {
+export async function installService(opts: { unitDir?: string; node?: string; script?: string; run?: Runner; atRisk?: () => Promise<boolean>; env?: NodeJS.ProcessEnv } = {}): Promise<string[]> {
   const out: string[] = [];
   const run = opts.run ?? execRunner;
   const unitDir = opts.unitDir ?? join(homedir(), '.config', 'systemd', 'user');
   const node = opts.node ?? await realpath(process.execPath);
   const script = opts.script ?? await realpath(process.argv[1]!);
-  const changed = await writeIfChanged(join(unitDir, SERVICE), systemdUnit({ node, script }));
+  const env = networkEnv(opts.env ?? process.env);
+  // Only the names are printed: a proxy URL can carry a password, which is also why the unit is readable by its owner only.
+  if (env.length) out.push(`network settings passed to the daemon from this shell: ${env.map(([k]) => k).join(', ')} (run ledge setup again if they change)`);
+  const changed = await writeIfChanged(join(unitDir, SERVICE), systemdUnit({ node, script, env }), 0o600);
   const reload = await run('systemctl', ['--user', 'daemon-reload']);
   if (reload.code !== 0) throw new Error(`systemd user session unavailable (systemctl --user daemon-reload failed: ${reload.stderr.trim() || reload.code}); the daemon will still be started on demand by ledge claude`);
   const active = (await run('systemctl', ['--user', 'is-active', SERVICE])).code === 0;
@@ -235,6 +254,48 @@ export async function installService(opts: { unitDir?: string; node?: string; sc
   if (enable.code === 0) out.push('linger enabled: the daemon starts with WSL, before any shell is open');
   else out.push(`linger not enabled (${enable.stderr.trim() || `exit ${enable.code}`}): the daemon starts with your first WSL shell; run \`sudo loginctl enable-linger ${user}\` to start it at WSL boot`);
   return out;
+}
+
+/**
+ * What Ledge Desktop's own token read prints about itself, run through `wsl.exe` with no distro and no user exactly as
+ * the app does (`crates/ledge-native/src/daemon_token.rs`): the user, the distro and the Ledge folder it lands in.
+ */
+export const DESKTOP_VIEW_ARGS = ['--exec', 'sh', '-c', 'id -un; printf "%s\\n" "$WSL_DISTRO_NAME" "${LEDGE_HOME:-$HOME/.ledge}"'] as const;
+
+/** Runs `wsl.exe` from inside WSL (Windows interop); null when it cannot run, fails or hangs. */
+export type WslRunner = (args: readonly string[]) => Promise<string | null>;
+
+const WSL_EXE = ['wsl.exe', '/mnt/c/Windows/System32/wsl.exe'];
+
+export const execWsl: WslRunner = async args => {
+  for (const bin of WSL_EXE) {
+    const out = await new Promise<string | null>(resolve => {
+      execFile(bin, [...args], { timeout: 15_000 }, (err, stdout) => resolve(err ? null : String(stdout)));
+    });
+    if (out !== null) return out;
+  }
+  return null;
+};
+
+/**
+ * Whether Ledge Desktop will find this daemon: it reads the token from WSL's default distro, as that distro's default user.
+ * A distro made with `wsl --import` opens as root, and the app then looks in /root/.ledge while the daemon is someone
+ * else's: it shows the local daemon offline with nothing in the daemon's log. Says which of the three differs and how to fix it.
+ */
+export async function checkDesktopView(opts: { wsl?: WslRunner; distro: string; user: string; dir: string }): Promise<string[]> {
+  const out = await (opts.wsl ?? execWsl)(DESKTOP_VIEW_ARGS);
+  const [user, distro, dir] = (out ?? '').split('\n').map(l => l.trim());
+  if (!user || !distro || !dir) return ['could not check what Ledge Desktop sees (wsl.exe did not answer from WSL): if it shows the local daemon offline, see « When Ledge Desktop cannot reach a running daemon » in the README'];
+  if (distro !== opts.distro) {
+    return [`Ledge Desktop will not find this daemon: it reads WSL's default distro, ${distro}, and Ledge runs in ${opts.distro}. In PowerShell: wsl --set-default ${opts.distro}, then restart Ledge Desktop`];
+  }
+  if (user !== opts.user) {
+    return [`Ledge Desktop will not find this daemon: wsl.exe opens ${distro} as ${user}, and the daemon runs as ${opts.user}. Add "[user]" then "default=${opts.user}" to /etc/wsl.conf, then in PowerShell: wsl --terminate ${distro} (it stops everything running in ${distro}, agent sessions included) and restart Ledge Desktop`];
+  }
+  if (dir !== opts.dir) {
+    return [`Ledge Desktop will not find this daemon: it reads the token from ${dir}, and the daemon keeps it in ${opts.dir} (LEDGE_HOME). Set LEDGE_HOME where wsl.exe sees it, or leave it unset`];
+  }
+  return [`Ledge Desktop will find this daemon (WSL default distro ${distro}, user ${user})`];
 }
 
 export async function isDir(path: string): Promise<boolean> {
@@ -270,7 +331,7 @@ export async function writeBin(opts: { link: string; node: string; target: strin
  * `codexDir` and `cursorDir` are the agents' config folders: their hooks are wired only where the folder exists. For
  * tests: `cli` is the CLI as it was run (argv[1]), `link` the `ledge` script's place, `unitDir` and `run` the service's.
  */
-export async function runSetup(opts: { settingsPath?: string; codexDir?: string; cursorDir?: string; service?: boolean; cli?: string; link?: string; unitDir?: string; run?: Runner } = {}): Promise<string[]> {
+export async function runSetup(opts: { settingsPath?: string; codexDir?: string; cursorDir?: string; service?: boolean; cli?: string; link?: string; unitDir?: string; run?: Runner; wsl?: WslRunner } = {}): Promise<string[]> {
   const out: string[] = [];
   await ensureLedgeDir();
   out.push('~/.ledge ready (tmux.conf written if missing)');
@@ -297,6 +358,9 @@ export async function runSetup(opts: { settingsPath?: string; codexDir?: string;
       if (line) out.push(line);
       out.push(...await installService({ script, unitDir: opts.unitDir, run: opts.run }));
     }
+    // Only in WSL: on a server reached over SSH, Ledge Desktop does not read the token through wsl.exe.
+    const distro = process.env.WSL_DISTRO_NAME;
+    if (distro) out.push(...await checkDesktopView({ wsl: opts.wsl, distro, user: userInfo().username, dir: paths().dir }));
   }
   return out;
 }

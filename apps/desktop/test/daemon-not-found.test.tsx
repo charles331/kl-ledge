@@ -19,19 +19,43 @@ beforeEach(async () => { localStorage.clear(); seedAtelier(); await loadIde(); D
 afterEach(() => cleanup());
 const NPM = 'npm i -g @paradow/ledge && systemctl --user restart ledge-daemon';
 const GIT = 'cd <your Ledge clone> && git pull && pnpm install && pnpm --filter @paradow/ledge build && systemctl --user restart ledge-daemon';
-const TITLE = 'The Ledge daemon must be updated';
+const TITLE = 'Ledge Desktop cannot find the daemon in WSL';
+const ROOT = 'Ledge Desktop opens WSL as root';
 const mount = () => render(<App client={createDesktopFleet({ WebSocketImpl: DeadSocket })} />);
+const text = (el: Element) => el.textContent ?? '';
 
-describe('the daemon-too-old notice', () => {
-  it('shows both commands when the token is missing', async () => {
-    answer = { kind: 'absent' };
+describe('the daemon-not-found notice', () => {
+  it('read as root (an imported distro): the wsl.conf fix and wsl --terminate on that distro, no update command', async () => {
+    answer = { kind: 'absent', user: 'root', distro: 'unbuntu' };
     mount();
-    expect(await screen.findByText(TITLE)).toBeVisible();
-    expect(screen.getByText('Installed with npm')).toBeVisible();
+    const notice = (await screen.findByText(ROOT)).parentElement!;
+    expect(text(notice)).toContain('It looks for the daemon in the unbuntu distribution, as the root user, and finds no token there.');
+    expect(screen.getByText('[user] default=<your user>', { normalizer: s => s.replace(/\s+/g, ' ') }).tagName).toBe('CODE');
+    expect(screen.getByText('wsl --terminate unbuntu').tagName).toBe('CODE');
+    expect(screen.getByText('/etc/wsl.conf').tagName).toBe('CODE');
+    expect(screen.queryByText(NPM)).toBeNull();
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(DeadSocket.protocols).toEqual([]); // strict client: no socket without a token
+  });
+
+  it('read as an ordinary user: names the distro and the user, sends to ledge setup, keeps both update commands', async () => {
+    answer = { kind: 'absent', user: 'jo', distro: 'Ubuntu' };
+    mount();
+    const notice = (await screen.findByText(TITLE)).parentElement!;
+    expect(text(notice)).toContain('It looks for it in the default distribution, Ubuntu, as the jo user, and finds no token there. Run ledge setup in the distribution where Ledge is installed');
+    expect(screen.getByText('ledge setup').tagName).toBe('CODE');
+    expect(screen.getByText('Daemon older than this Ledge Desktop? Update it. Installed with npm')).toBeVisible();
     expect(screen.getByText('Installed from a git clone')).toBeVisible();
     expect(screen.getByText(NPM).tagName).toBe('CODE');
     expect(screen.getByText(GIT).tagName).toBe('CODE');
-    expect(DeadSocket.protocols).toEqual([]); // strict client: no socket without a token
+    expect(screen.queryByText(ROOT)).toBeNull();
+  });
+
+  it('an older shell that does not say who looked: the same notice without names', async () => {
+    answer = { kind: 'absent' };
+    mount();
+    const notice = (await screen.findByText(TITLE)).parentElement!;
+    expect(text(notice)).toContain('It looks for it in the default WSL distribution and finds no token there.');
   });
 
   it('hides once the token appears', async () => {

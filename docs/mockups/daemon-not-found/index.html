@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- The notice Ledge Desktop shows when its wsl.exe read finds no daemon token: today's « must be updated » notice, then the two new states. Built on Desktop's own styles. -->
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Démon introuvable dans WSL</title>
+<link rel="stylesheet" href="../../../packages/ui/src/styles/tokens.css">
+<link rel="stylesheet" href="../../../apps/desktop/src/styles/settings.css">
+<style>
+  body{margin:0;background:var(--background);color:var(--foreground);font:13px/1.4 Geist,system-ui,sans-serif}
+  .frame{display:flex;flex-direction:column;gap:32px;padding:28px 32px;max-width:820px}
+  .state{font:11px 'Geist Mono',monospace;color:var(--muted-foreground);margin:0 0 4px;text-transform:uppercase;letter-spacing:.5px}
+  .why{margin:0 0 10px;color:var(--muted-foreground);font-size:12px}
+  .window{border:1px solid var(--border);border-radius:10px;background:var(--background);overflow:hidden}
+  .titlebar{height:34px;display:flex;align-items:center;padding:0 12px;border-bottom:1px solid var(--border);background:var(--sidebar);font-size:12px;color:var(--muted-foreground)}
+  .content{padding:0 0 16px}
+  .rest{margin:14px 16px 0;height:70px;border:1px dashed var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--muted-foreground);font-size:12px}
+  .set-well.warn{margin:12px 16px 0}
+  .set-well code.block{display:block;white-space:pre;padding:4px 8px}
+  .old{opacity:.75}
+</style>
+</head>
+<body>
+<div class="frame">
+
+  <section class="old">
+    <p class="state">Aujourd'hui · un seul bandeau, quelle que soit la cause</p>
+    <p class="why">Vu par le collègue en distro importée (root) : il l'envoie mettre à jour un démon qui est à jour.</p>
+    <div class="window">
+      <div class="titlebar">Ledge Desktop</div>
+      <div class="content">
+        <div class="set-well warn" role="alert">
+          <strong>Le démon Ledge doit être mis à jour</strong>
+          <span>Ce Ledge Desktop a besoin d’un démon plus récent dans WSL. Lancez une de ces commandes dans WSL ; Ledge se reconnecte tout seul.</span>
+          <span>Installé avec npm</span>
+          <code>npm i -g @paradow/ledge &amp;&amp; systemctl --user restart ledge-daemon</code>
+          <span>Installé depuis un clone git</span>
+          <code>cd &lt;your Ledge clone&gt; &amp;&amp; git pull &amp;&amp; pnpm install &amp;&amp; pnpm --filter @paradow/ledge build &amp;&amp; systemctl --user restart ledge-daemon</code>
+        </div>
+        <div class="rest">reste de l'écran</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="state">1 · wsl.exe ouvre la distribution en root</p>
+    <p class="why">La lecture du jeton dit aussi sous quel utilisateur et dans quelle distribution elle a tourné. Utilisateur <code>root</code> : c'est presque toujours une distribution importée.</p>
+    <div class="window">
+      <div class="titlebar">Ledge Desktop</div>
+      <div class="content">
+        <div class="set-well warn" role="alert">
+          <strong>Ledge Desktop ouvre WSL en root</strong>
+          <span>Il cherche le démon dans la distribution <code>unbuntu</code>, sous l’utilisateur <code>root</code>, et n’y trouve pas son jeton. Une distribution importée avec <code>wsl --import</code> s’ouvre en root. Dans WSL, ajoutez à <code>/etc/wsl.conf</code> :</span>
+          <code class="block">[user]
+default=&lt;votre utilisateur&gt;</code>
+          <span>Puis dans PowerShell, quand aucune session ne tourne : cette commande arrête tout ce qui tourne dans <code>unbuntu</code>. Ledge se reconnecte tout seul.</span>
+          <code>wsl --terminate unbuntu</code>
+        </div>
+        <div class="rest">reste de l'écran</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <p class="state">2 · Pas de jeton, sous un utilisateur ordinaire</p>
+    <p class="why">Démon jamais démarré, Ledge installé dans une autre distribution, ou démon trop ancien : Desktop ne peut pas trancher, <code>ledge setup</code> le peut.</p>
+    <div class="window">
+      <div class="titlebar">Ledge Desktop</div>
+      <div class="content">
+        <div class="set-well warn" role="alert">
+          <strong>Ledge Desktop ne trouve pas le démon dans WSL</strong>
+          <span>Il le cherche dans la distribution par défaut, <code>Ubuntu</code>, sous l’utilisateur <code>jo</code>, et n’y trouve pas son jeton. Lancez <code>ledge setup</code> dans la distribution où Ledge est installé : sa dernière ligne dit ce qui ne va pas. Ledge se reconnecte tout seul.</span>
+          <span>Démon plus ancien que ce Ledge Desktop ? Mettez-le à jour. Installé avec npm</span>
+          <code>npm i -g @paradow/ledge &amp;&amp; systemctl --user restart ledge-daemon</code>
+          <span>Installé depuis un clone git</span>
+          <code>cd &lt;your Ledge clone&gt; &amp;&amp; git pull &amp;&amp; pnpm install &amp;&amp; pnpm --filter @paradow/ledge build &amp;&amp; systemctl --user restart ledge-daemon</code>
+        </div>
+        <div class="rest">reste de l'écran</div>
+      </div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>
