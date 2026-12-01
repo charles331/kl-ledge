@@ -119,6 +119,17 @@ export function useAdoptEvents(tui: Pick<Tui, 'client' | 'd' | 'toast' | 't'>): 
   now.current = tui.d.sessions;
   useEffect(() => client.onMessage(m => {
     const sessions = now.current;
+    // A snapshot is a (re)connection: an answer may have been lost with the link, so what the daemon shows now decides. A
+    // failure goes once its session moved on (or is gone); the claim to an adoption's toast holds only while it is under way.
+    if (m.type === 'snapshot') {
+      const byId = new Map(m.sessions.map(s => [s.id, s]));
+      let touched = false;
+      for (const id of [...failures.keys()]) { const s = byId.get(id); if (!s || !failureOf(s)) { failures.delete(id); touched = true; } }
+      for (const id of [...asked]) if (!byId.get(id)?.adopting) { asked.delete(id); touched = true; }
+      if (confirming !== null && !byId.has(confirming)) { confirming = null; touched = true; }
+      if (touched) changed();
+      return;
+    }
     // A failure is forgotten once its session moves on: back in the state it had, the line must not come back.
     if (m.type === 'session.updated') {
       const f = failures.get(m.session.id);

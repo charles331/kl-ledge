@@ -25,7 +25,8 @@ export function adoptShown(daemonAdopt: boolean, session: PhoneSession, failure:
  * the phone, nothing opens on the PC.
  */
 export function AdoptFoot({ store, session, onResume }: { store: MobileStore; session: PhoneSession; /** The ended card's « Reprendre » sheet. */ onResume(): void }) {
-  const { adoptFailures } = useMobile(store);
+  const { adoptFailures, adoptLost } = useMobile(store);
+  const lost = adoptLost[session.id];
   const [sending, setSending] = useState(false);
   const n = session.name;
   const step = session.adopting?.step;
@@ -59,7 +60,11 @@ export function AdoptFoot({ store, session, onResume }: { store: MobileStore; se
   } else {
     const ended = session.state === 'exited';
     card = <Box title={A.action} body={ended ? A.bodyEnded : session.adopt === 'pane' ? A.bodyPane : A.body}
-      extra={!ended && session.adopt === 'resume' && session.pending ? <p className="text-attention">{A.pendingDropped(n)}</p> : undefined}
+      extra={<>
+        {!ended && session.adopt === 'resume' && session.pending ? <p className="text-attention">{A.pendingDropped(n)}</p> : null}
+        {/* A click the PC never answered (complément §11): an amber line under the sentence, the button still there. */}
+        {lost ? <p role="alert" className="text-attention">{lost.kind === 'failed' ? A.notSent : A.uncertain}</p> : null}
+      </>}
       action={<button type="button" disabled={sending} onClick={adopt} className={buttonClass({ variant: 'primary', block: true })}>{A.action}</button>} />;
   }
   return (

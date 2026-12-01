@@ -363,6 +363,7 @@ export const en: Copy = {
     noConversation: (n) => `Ledge cannot find ${n}’s conversation.`, noConversationBody: 'Without it, it cannot be resumed elsewhere: answer in its terminal, on the PC.',
     resumeFailed: (n, why) => `${n} is stopped, but resuming it in Ledge failed: ${why}.`,
     resumeFailedBody: 'The session has ended, its conversation intact: you can resume it in Ledge.',
+    notSent: 'Not sent: the PC is not responding.', uncertain: 'Receipt not confirmed: if the PC got it, this card will show it by itself.',
     exitedOnStart: (bin, code) => `${bin} exited on start (code ${code})`
   },
   thread: {

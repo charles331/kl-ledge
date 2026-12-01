@@ -58,6 +58,9 @@ export interface MobileState {
   modelFailures: Record<string, ModelRefusal>;
   /** « Rattacher à Ledge »: why a session's last adoption did not happen, and its state then (the note follows it, complement §5). */
   adoptFailures: Record<string, AdoptFailed>;
+  /** A click on « Rattacher à Ledge » the PC never answered, by session: `failed`, not sent; `uncertain`, sent, receipt not confirmed.
+   *  It goes at the session's next change, at the next click, or at a reconnection (complément §11). */
+  adoptLost: Record<string, { kind: 'failed' | 'uncertain'; state: PhoneSession['state']; adopting: boolean }>;
   /** The toast an adoption this phone asked for ends with (`seq` tells two apart); null until one. */
   adoptNotice: { id: string; kind: 'done' | 'cancelled' | 'busy' | 'unsupported'; seq: number } | null;
   /** True from a snapshot until the channel is lost: what is shown is the PC's state now, not the last known one. */
@@ -296,6 +299,9 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
   const adoptAsked = new Set<string>();
   let noticeSeq = 0;
   const notice = (id: string, kind: NonNullable<MobileState['adoptNotice']>['kind']) => set({ adoptNotice: { id, kind, seq: ++noticeSeq } });
+  /** Whether a « Rattacher à Ledge » of the session is still on its way (sent, not answered). */
+  const adoptLive = (id: string) => Object.values(state.ops).some(o => o.message.type === 'session.adopt' && 'id' in o.message && o.message.id === id && !('cancel' in o.message && o.message.cancel) && isLive(o.phase));
+  const without = <T,>(r: Record<string, T>, id: string): Record<string, T> => { const { [id]: _drop, ...rest } = r; return rest; };
   const adoptEnded = (id: string) => { if (id in state.adoptFailures) { const { [id]: _drop, ...rest } = state.adoptFailures; set({ adoptFailures: rest }); } };
   const last = loadLastState(storage);
   let state: MobileState = {
@@ -312,6 +318,7 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
     rigRows: {},
     modelFailures: {},
     adoptFailures: {},
+    adoptLost: {},
     adoptNotice: null,
     folderListing: null,
     recentFolders: null,
@@ -498,7 +505,11 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
         const pc = pcSnapshot(state.pc, m.daemon);
         if (!pcRunning(pc)) stopPcWatch();
         const checklists = new Map([...state.checklists].filter(([id]) => sessions.has(id)));
-        set({ sessions, previews, threads, checklists, capabilities: m.capabilities, device: m.device ?? null, daemon: m.daemon, projects: m.projects ?? [], sessionOrder: m.sessionOrder ?? null, fresh: true, syncedAt: now, pc, modelFailures: failuresKept(state.modelFailures, state.sessions, sessions), ...(bootChanged ? { models: {}, commands: {} } : {}) });
+        // An adoption's state against the PC's now (review-qa, 2026-12-01): a failure goes once its session moved on or is gone,
+        // an unanswered click's line goes, and the claim to an adoption's toast holds only while the PC shows it under way.
+        const adoptFailures = Object.fromEntries(Object.entries(state.adoptFailures).filter(([id, f]) => { const s = sessions.get(id); return !!s && !!currentFailure(f, s.state); }));
+        for (const id of [...adoptAsked]) if (!sessions.get(id)?.adopting && !adoptLive(id)) adoptAsked.delete(id);
+        set({ sessions, previews, threads, checklists, capabilities: m.capabilities, device: m.device ?? null, daemon: m.daemon, projects: m.projects ?? [], sessionOrder: m.sessionOrder ?? null, fresh: true, syncedAt: now, pc, modelFailures: failuresKept(state.modelFailures, state.sessions, sessions), adoptFailures, adoptLost: {}, ...(bootChanged ? { models: {}, commands: {} } : {}) });
         persist();
         // OpenRig's asks, once per link: the PC then pushes them whole at each change (the Rigs tab's « Demandes » and its amber badge).
         if (m.daemon.openrig && !asksAsked && ready()) { asksAsked = true; send({ type: 'openrig.asks' }); }
@@ -596,8 +607,10 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
         const sessions = new Map(state.sessions).set(m.session.id, keepBody(state.sessions.get(m.session.id)?.pending, m.session));
         // An adoption's failure is forgotten once its session moves on (complement §5): back in the state it had, the card must not come back.
         const failed = state.adoptFailures[m.session.id];
-        const adoptFailures = failed && !currentFailure(failed, m.session.state) ? Object.fromEntries(Object.entries(state.adoptFailures).filter(([id]) => id !== m.session.id)) : state.adoptFailures;
-        set({ sessions, syncedAt: now, modelFailures: failuresKept(state.modelFailures, state.sessions, sessions), adoptFailures });
+        const adoptFailures = failed && !currentFailure(failed, m.session.state) ? without(state.adoptFailures, m.session.id) : state.adoptFailures;
+        const lost = state.adoptLost[m.session.id];
+        const adoptLost = lost && (lost.state !== m.session.state || lost.adopting !== !!m.session.adopting) ? without(state.adoptLost, m.session.id) : state.adoptLost;
+        set({ sessions, syncedAt: now, modelFailures: failuresKept(state.modelFailures, state.sessions, sessions), adoptFailures, adoptLost });
         persist();
         adoptRunsOf([m.session]);
         return;
@@ -778,7 +791,7 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
     previewsDirty = false;
     clearLastState(storage);
     clearOps(storage);
-    set({ sessions: new Map(), threads: new Map(), previews: new Map(), capabilities: null, device: null, daemon: null, projects: [], sessionOrder: null, fresh: false, syncedAt: null, ops: {}, tasks: new Map(), checklists: new Map(), pc: null, models: {}, commands: {}, rigRows: {}, modelFailures: {}, adoptFailures: {}, adoptNotice: null, folderListing: null, recentFolders: null, projectFolders: {}, usage: null, usageAlert: null, asks: null, asksChannel: null, routines: null, routineDetails: {} });
+    set({ sessions: new Map(), threads: new Map(), previews: new Map(), capabilities: null, device: null, daemon: null, projects: [], sessionOrder: null, fresh: false, syncedAt: null, ops: {}, tasks: new Map(), checklists: new Map(), pc: null, models: {}, commands: {}, rigRows: {}, modelFailures: {}, adoptFailures: {}, adoptLost: {}, adoptNotice: null, folderListing: null, recentFolders: null, projectFolders: {}, usage: null, usageAlert: null, asks: null, asksChannel: null, routines: null, routineDetails: {} });
     modelAsks.clear(); commandAsks.clear(); rigAsks.clear();
     stopPcWatch();
   }
@@ -878,7 +891,15 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
       const op = write(o => ({ type: 'session.adopt', op: o, id, ...(cancel ? { cancel: true as const } : {}) }));
       if (op === null) return Promise.resolve({ status: 'failed' });
       if (!cancel) { adoptAsked.add(id); adoptEnded(id); }
+      if (id in state.adoptLost) set({ adoptLost: without(state.adoptLost, id) });
       return finalOf(op).then(r => {
+        // No answer: said on the card (complément §11). Not sent, nothing to claim; sent, its end may still come, the claim
+        // to its toast held until a reconnection shows whether it is under way.
+        if ((r.status === 'failed' || r.status === 'expired') && !cancel) {
+          if (r.status === 'failed') adoptAsked.delete(id);
+          const s = state.sessions.get(id);
+          if (s) set({ adoptLost: { ...state.adoptLost, [id]: { kind: r.status === 'failed' ? 'failed' : 'uncertain', state: s.state, adopting: !!s.adopting } } });
+        }
         // Refused at once: a toast when nothing about the session changed, the note otherwise (complement §2, §7).
         if (r.status === 'rejected' && !cancel) {
           adoptAsked.delete(id);

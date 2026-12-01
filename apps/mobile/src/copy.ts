@@ -378,6 +378,8 @@ const fr = {
     noConversation: (n: string) => `Ledge ne trouve pas la conversation de ${n}.`, noConversationBody: 'Sans elle, impossible de la reprendre ailleurs : réponds dans son terminal, sur le PC.',
     resumeFailed: (n: string, why: string) => `${n} est arrêtée, mais sa reprise dans Ledge a échoué : ${why}.`,
     resumeFailedBody: 'La session est terminée, sa conversation intacte : tu peux la reprendre dans Ledge.',
+    /** A click the PC never answered (complément §11): not sent, or sent with its receipt unconfirmed. */
+    notSent: 'Pas envoyé : le PC ne répond pas.', uncertain: 'Réception non confirmée : si le PC l’a reçu, la carte le montrera d’elle-même.',
     exitedOnStart: (bin: string, code: number) => `${bin} a quitté au démarrage (code ${code})`
   },
   thread: {

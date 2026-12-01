@@ -108,6 +108,23 @@ describe('Bring into Ledge, the read-only note', () => {
     expect(screen.queryByText('Ledge cannot find Nova’s conversation.')).toBeNull();
   });
 
+  it('a reconnection decides: a click left unanswered is not waited for, a failure whose session moved on is gone (review-qa)', async () => {
+    const { d, user } = await open(nova({ where: PANE }));
+    const snap = (o: Partial<Session>) => d.push({ type: 'snapshot', sessions: nova({ where: PANE, ...o }), daemon: ADOPT });
+    await user.click(screen.getByRole('button', { name: 'Bring into Ledge' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Bringing into Ledge…' })).toBeDisabled());
+    snap({});
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Bring into Ledge' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Bring into Ledge' }));
+    d.push({ type: 'error', id: 'nova', request: 'session.adopt', code: 'pane_not_found', message: 'gone' });
+    await waitFor(() => expect(screen.getByText('Nova’s tmux pane cannot be found.')).toBeVisible());
+    const was = nova({ where: PANE }).find(s => s.name === 'Nova')!.state;
+    snap({ state: was === 'idle' ? 'working' : 'idle' });
+    snap({ state: was });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Bring into Ledge' })).toBeEnabled());
+    expect(screen.queryByText('Nova’s tmux pane cannot be found.')).toBeNull();
+  });
+
   it('a failed resume: an ended Ledge session, « Resume in Ledge » and the command to copy', async () => {
     const { d, user } = await open(nova({ where: { pid: 4242, pidStart: 77 } }));
     novaNow(d, { source: 'launcher', state: 'exited', agentSessionId: '6f2c9a1e', where: undefined });

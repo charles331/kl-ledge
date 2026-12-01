@@ -92,6 +92,28 @@ describe('Rattacher à Ledge, the card at the thread\'s foot', () => {
     expect(adoptShown(true, session('rex', { state: 'exited' }), { reason: 'resume_failed', state: 'exited' })).toBe(false);
   });
 
+  it('a click the PC never answered says so on the card, and claims no later toast (review-qa)', async () => {
+    const { t } = shown({ adopt: 'pane' });
+    fireEvent.click(screen.getByRole('button', { name: 'Rattacher à Ledge' }));
+    const sent = t.of('session.adopt')[0] as { op: string };
+    await act(async () => { t.deliver({ type: 'operation.result', op: sent.op, status: 'failed' }); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Pas envoyé : le PC ne répond pas.');
+    expect(screen.getByRole('button', { name: 'Rattacher à Ledge' })).toBeEnabled();
+    act(() => t.deliver({ type: 'session.adopted', id: 'rex', path: 'pane' }));
+    expect(screen.queryByText('Rex est rattachée à Ledge.')).toBeNull();
+  });
+
+  it('a reconnection forgets a failure whose session moved on (review-qa)', async () => {
+    const { t } = shown({ adopt: 'pane' });
+    fireEvent.click(screen.getByRole('button', { name: 'Rattacher à Ledge' }));
+    const sent = t.of('session.adopt')[0] as { op: string };
+    await act(async () => { t.deliver({ type: 'operation.result', op: sent.op, status: 'applied' }); });
+    act(() => t.deliver({ type: 'session.adopt.failed', id: 'rex', reason: 'pane_not_found' }));
+    expect(t.store.getState().adoptFailures.rex).toBeDefined();
+    act(() => t.deliver(withAdopt([session('rex', { name: 'Rex', readOnly: true, adopt: 'pane', state: 'working' })])));
+    expect(t.store.getState().adoptFailures.rex).toBeUndefined();
+  });
+
   it('nothing without the PC\'s adopt; a failure holds while the session keeps its state', () => {
     expect(adoptShown(false, session('rex', { readOnly: true, adopt: 'pane' }), undefined)).toBe(false);
     expect(adoptShown(true, session('rex', { readOnly: true }), undefined)).toBe(false);

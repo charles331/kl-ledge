@@ -79,6 +79,8 @@ export interface AdoptEventDeps {
 
 /** Reads one daemon answer about an adoption; exported for the tests, used by `useAdoptEvents`. */
 export function onAdoptMessage(m: Parameters<Parameters<DaemonClient['onMessage']>[0]>[0], deps: AdoptEventDeps): void {
+  // A snapshot is a (re)connection: what the daemon shows now decides (review-qa, 2026-12-01).
+  if (m.type === 'snapshot') { reconcile(m.sessions); return; }
   // A failure is forgotten once its session moves on: back in the state it had, the note must not come back.
   if (m.type === 'session.updated') {
     const f = failures.get(m.session.id);
@@ -107,6 +109,23 @@ export function onAdoptMessage(m: Parameters<Parameters<DaemonClient['onMessage'
     return;
   }
   failures.set(m.id, { code: code.data, message: m.message, state: deps.session(m.id)?.state }); changed();
+}
+
+/**
+ * A (re)connection's sessions against what this window holds. An answer may have been lost with the link: a click still
+ * waiting is no longer waited for, and the window keeps its claim to the end of an adoption only while the daemon shows it
+ * under way; a failure goes once its session moved on (or is gone). Nothing is said: the note shows what the daemon shows.
+ */
+function reconcile(sessions: readonly Session[]): void {
+  const byId = new Map(sessions.map(s => [s.id, s]));
+  let touched = false;
+  for (const [id, f] of failures) { const s = byId.get(id); if (!s || !current(f, s.state)) { failures.delete(id); touched = true; } }
+  for (const id of new Set([...sending, ...requested])) {
+    const s = byId.get(id);
+    touched = sending.delete(id) || touched;
+    if (!s?.adopting) touched = requested.delete(id) || touched;
+  }
+  if (touched) changed();
 }
 
 /** Once, for the window: every daemon's adoption answers, whichever view is open. */
