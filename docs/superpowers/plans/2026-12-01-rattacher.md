@@ -13,6 +13,7 @@ the package). The gate at the end: `pnpm --filter @ledge/protocol test`, `pnpm -
   `session.adopted { id, path }`; `DaemonInfo.adopt`.
 - `phone.ts`: the op `session.adopt { op, id, cancel? }`, the server messages `session.adopted` and
   `session.adopt.failed { id, reason }`, `ProjectSession.adopting`, the capability flag `adopt`.
+- `adoptPlan(session)` (spec §3.3), with a test for each of its outcomes; `ProjectSession.adopt`.
 - `actions.ts`: the row `session.adopt` (`cli: 'ledge adopt <session>'`, phone `act`, risk `reversible`).
 - Tests: the schemas accept a good `where`, and refuse a relative socket, a pane that is not `%n` or a negative pid; an
   older message without `where` still parses; an unknown `adopting.step` is refused; the round-trip of the new

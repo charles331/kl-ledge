@@ -130,6 +130,22 @@ receives `session.adopted`.
 
 Only the first four can be answered at once. The others arrive later through the broadcast.
 
+### 3.3 What a front knows before the click
+
+The text under the button depends on the path, so a front must know it in advance. `@ledge/protocol` exports
+`adoptPlan(s: Session): 'pane' | 'resume' | 'not_located' | 'unsupported'`, a pure function of the session:
+
+- `unsupported`: not `hook_only`, `rig` set, or a tool other than Claude or Codex;
+- `resume`: the session has exited, whatever `where` says;
+- `not_located`: it runs and has no `where`;
+- `pane`: `where.tmux` is present;
+- `resume`: otherwise.
+
+This is a forecast. The daemon checks it again on the click, so `pane` can still end in `pane_not_found`, and a
+`resume` without a conversation id in `no_conversation` or `process_gone`. Desktop, the island and the TUI call it on
+the `Session` they hold. The phone does not receive `where`, so its `ProjectSession` gets `adopt: 'pane' | 'resume' |
+'not_located'`, computed by the daemon with the same function, and left out when the plan is `unsupported`.
+
 ## 4. The pane path
 
 ### 4.1 Choosing it
@@ -179,7 +195,8 @@ its shell. A model change therefore stops it there and restarts it in Ledge's tm
 
 The agent may be stopped when `free(s)` (idle or error, nothing pending), or when it waits for the user (`s.pending`:
 permission, question, plan). It is never stopped while it works. If it is stopped on a pending request, that request is
-lost: the resumed conversation shows the interrupted turn, and the user asks again.
+lost: the resumed conversation shows the interrupted turn. Neither Claude nor Codex asks the question again by itself,
+so the user has to tell it to go on.
 
 - **No timeout**: a long turn may last an hour. The wait is **cancellable** (`session.adopt { cancel: true }`, step
   `waiting` only).
