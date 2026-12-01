@@ -7,7 +7,7 @@ import { join } from 'node:path';
 /** What setup writes: Claude Code's and Codex's commands answer nothing when ledge cannot run, Cursor's answer {}. */
 const G = (bare: string): string => `${bare} 2>/dev/null || true`;
 const GC = (bare: string): string => `${bare} 2>/dev/null || echo '{}'`;
-import { guardedHook, mergeClaudeHooks, mergeCodexHooks, mergeCursorHooks, runSetup, CLAUDE_EVENTS, CODEX_EVENTS, CURSOR_EVENTS, systemdUnit, installService, SERVICE, writeBin } from '../src/cli/setup.js';
+import { guardedHook, mergeClaudeHooks, mergeCodexHooks, mergeCursorHooks, runSetup, CLAUDE_EVENTS, CODEX_EVENTS, CURSOR_EVENTS, systemdUnit, installService, SERVICE, writeBin, checkDesktopView, networkEnv, DESKTOP_VIEW_ARGS } from '../src/cli/setup.js';
 
 describe('mergeClaudeHooks', () => {
   it('appends a ledge entry to every event, keeping foreign hooks', () => {
@@ -246,7 +246,7 @@ describe('systemd service', () => {
   it('writes the unit, reloads, enables now and enables linger', async () => {
     const d = tmp(); const unitDir = join(d, 'systemd');
     const f = fakeRun({ 'systemctl --user is-active': { code: 3 }, 'loginctl show-user': { code: 0, stdout: 'Linger=no\n' } });
-    const out = await installService({ unitDir, node: '/n', script: '/s.js', run: f.run });
+    const out = await installService({ unitDir, env: {}, node: '/n', script: '/s.js', run: f.run });
     expect(readFileSync(join(unitDir, SERVICE), 'utf8')).toBe(systemdUnit({ node: '/n', script: '/s.js' }));
     expect(f.calls.map(f.key)).toEqual([
       'systemctl --user daemon-reload',
@@ -264,7 +264,7 @@ describe('systemd service', () => {
     const cli = join(d, 'npm/dist/cli/index.js'); mkdirSync(join(cli, '..'), { recursive: true }); writeFileSync(cli, '');
     const link = join(d, 'bin/ledge'); mkdirSync(join(d, 'bin')); symlinkSync(cli, link);
     const f = fakeRun({ 'systemctl --user is-active': { code: 3 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } });
-    await runSetup({ settingsPath: join(d, 'settings.json'), codexDir: join(d, 'codex'), cursorDir: join(d, 'cursor'), cli: link, link, unitDir, run: f.run });
+    await runSetup({ settingsPath: join(d, 'settings.json'), codexDir: join(d, 'codex'), cursorDir: join(d, 'cursor'), cli: link, link, unitDir, run: f.run, wsl: async () => null });
     expect(readFileSync(link, 'utf8')).toContain(cli);
     expect(readFileSync(join(unitDir, SERVICE), 'utf8')).toContain(` ${cli} daemon`);
   });
@@ -272,9 +272,9 @@ describe('systemd service', () => {
   it('is idempotent: same unit, already active and lingering, touches nothing', async () => {
     const d = tmp(); const unitDir = join(d, 'systemd');
     const first = fakeRun({ 'systemctl --user is-active': { code: 3 }, 'loginctl show-user': { code: 0, stdout: 'Linger=no\n' } });
-    await installService({ unitDir, node: '/n', script: '/s.js', run: first.run });
+    await installService({ unitDir, env: {}, node: '/n', script: '/s.js', run: first.run });
     const f = fakeRun({ 'systemctl --user is-active': { code: 0 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } });
-    const out = await installService({ unitDir, node: '/n', script: '/s.js', run: f.run });
+    const out = await installService({ unitDir, env: {}, node: '/n', script: '/s.js', run: f.run });
     expect(f.calls.map(f.key)).toEqual([
       'systemctl --user daemon-reload',
       `systemctl --user is-active ${SERVICE}`,
@@ -286,9 +286,9 @@ describe('systemd service', () => {
 
   it('restarts the active service when the unit changed (new node or script path)', async () => {
     const d = tmp(); const unitDir = join(d, 'systemd');
-    await installService({ unitDir, node: '/old', script: '/s.js', run: fakeRun({ 'systemctl --user is-active': { code: 3 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } }).run });
+    await installService({ unitDir, env: {}, node: '/old', script: '/s.js', run: fakeRun({ 'systemctl --user is-active': { code: 3 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } }).run });
     const f = fakeRun({ 'systemctl --user is-active': { code: 0 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } });
-    const out = await installService({ unitDir, node: '/new', script: '/s.js', run: f.run, atRisk: async () => false });
+    const out = await installService({ unitDir, env: {}, node: '/new', script: '/s.js', run: f.run, atRisk: async () => false });
     expect(f.calls.map(f.key)).toContain(`systemctl --user restart ${SERVICE}`);
     expect(f.calls.map(f.key)).not.toContain(`systemctl --user enable --now ${SERVICE}`);
     expect(out.join('\n')).toContain(`${SERVICE} updated and restarted`);
@@ -296,9 +296,9 @@ describe('systemd service', () => {
 
   it('leaves the changed unit for later when a restart would kill the tmux server of the agents', async () => {
     const d = tmp(); const unitDir = join(d, 'systemd');
-    await installService({ unitDir, node: '/old', script: '/s.js', run: fakeRun({ 'systemctl --user is-active': { code: 3 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } }).run });
+    await installService({ unitDir, env: {}, node: '/old', script: '/s.js', run: fakeRun({ 'systemctl --user is-active': { code: 3 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } }).run });
     const f = fakeRun({ 'systemctl --user is-active': { code: 0 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } });
-    const out = await installService({ unitDir, node: '/new', script: '/s.js', run: f.run, atRisk: async () => true });
+    const out = await installService({ unitDir, env: {}, node: '/new', script: '/s.js', run: f.run, atRisk: async () => true });
     expect(readFileSync(join(unitDir, SERVICE), 'utf8')).toBe(systemdUnit({ node: '/new', script: '/s.js' }));
     expect(f.calls.map(f.key)).not.toContain(`systemctl --user restart ${SERVICE}`);
     expect(out.join('\n')).toContain('not restarted');
@@ -312,7 +312,7 @@ describe('systemd service', () => {
     mkdirSync(process.env.LEDGE_HOME!, { recursive: true });
     writeFileSync(pidFile, String(child.pid));
     const f = fakeRun({ 'systemctl --user is-active': { code: 3 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } });
-    const out = await installService({ unitDir, node: '/n', script: '/s.js', run: f.run });
+    const out = await installService({ unitDir, env: {}, node: '/n', script: '/s.js', run: f.run });
     expect(out.join('\n')).toContain(`detached daemon (pid ${child.pid}) stopped`);
     await new Promise(r => setTimeout(r, 50));
     expect(() => process.kill(child.pid!, 0)).toThrow();
@@ -323,7 +323,7 @@ describe('systemd service', () => {
     mkdirSync(process.env.LEDGE_HOME!, { recursive: true });
     writeFileSync(join(process.env.LEDGE_HOME!, 'daemon.pid'), '999999999');
     const f = fakeRun({ 'systemctl --user is-active': { code: 3 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } });
-    const out = await installService({ unitDir, node: '/n', script: '/s.js', run: f.run });
+    const out = await installService({ unitDir, env: {}, node: '/n', script: '/s.js', run: f.run });
     expect(out.join('\n')).not.toContain('detached daemon');
     expect(f.calls.map(f.key)).toContain(`systemctl --user enable --now ${SERVICE}`);
   });
@@ -331,15 +331,80 @@ describe('systemd service', () => {
   it('reports a linger failure as a hint instead of failing setup', async () => {
     const d = tmp(); const unitDir = join(d, 'systemd');
     const f = fakeRun({ 'systemctl --user is-active': { code: 3 }, 'loginctl show-user': { code: 0, stdout: 'Linger=no\n' }, 'loginctl enable-linger': { code: 1 } });
-    const out = await installService({ unitDir, node: '/n', script: '/s.js', run: f.run });
+    const out = await installService({ unitDir, env: {}, node: '/n', script: '/s.js', run: f.run });
     expect(out.join('\n')).toContain('linger not enabled');
     expect(out.join('\n')).toContain('sudo loginctl enable-linger');
+  });
+
+  it('passes the proxy of the shell that runs setup to the daemon, names only in its output, the unit readable by its owner only', async () => {
+    const d = tmp(); const unitDir = join(d, 'systemd');
+    const env = { https_proxy: 'http://jo:p%40ss@proxy.corp:8080', NO_PROXY: 'localhost,.corp', NODE_EXTRA_CA_CERTS: '/etc/ssl/corp.pem', PATH: '/bin' };
+    const f = fakeRun({ 'systemctl --user is-active': { code: 3 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } });
+    const out = (await installService({ unitDir, env, node: '/n', script: '/s.js', run: f.run })).join('\n');
+    const unit = readFileSync(join(unitDir, SERVICE), 'utf8');
+    expect(unit).toContain('Environment="https_proxy=http://jo:p%%40ss@proxy.corp:8080"\n');
+    expect(unit).toContain('Environment="NO_PROXY=localhost,.corp"\n');
+    expect(unit).toContain('Environment="NODE_EXTRA_CA_CERTS=/etc/ssl/corp.pem"\n');
+    expect(unit).not.toContain('PATH=');
+    expect(lstatSync(join(unitDir, SERVICE)).mode & 0o777).toBe(0o600);
+    expect(out).toContain('network settings passed to the daemon from this shell: https_proxy, NO_PROXY, NODE_EXTRA_CA_CERTS');
+    expect(out).not.toContain('p%40ss');
+  });
+
+  it('restarts the service when the proxy changed, and drops it when setup runs from a shell without one', async () => {
+    const d = tmp(); const unitDir = join(d, 'systemd');
+    const first = fakeRun({ 'systemctl --user is-active': { code: 3 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } });
+    await installService({ unitDir, env: { HTTPS_PROXY: 'http://a:1' }, node: '/n', script: '/s.js', run: first.run });
+    const f = fakeRun({ 'systemctl --user is-active': { code: 0 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } });
+    await installService({ unitDir, env: {}, node: '/n', script: '/s.js', run: f.run, atRisk: async () => false });
+    expect(f.calls.map(f.key)).toContain(`systemctl --user restart ${SERVICE}`);
+    expect(readFileSync(join(unitDir, SERVICE), 'utf8')).toBe(systemdUnit({ node: '/n', script: '/s.js' }));
+  });
+
+  it('quotes a value for systemd and leaves out one on several lines', () => {
+    expect(networkEnv({ http_proxy: ' http://p:1 ', https_proxy: 'a\nb', no_proxy: '' })).toEqual([['http_proxy', 'http://p:1']]);
+    expect(systemdUnit({ node: '/n', script: '/s', env: [['https_proxy', 'http://u:a"b\\c%d@p:1']] })).toContain('Environment="https_proxy=http://u:a\\"b\\\\c%%d@p:1"\n');
   });
 
   it('fails clearly when systemd --user is not available', async () => {
     const d = tmp(); const unitDir = join(d, 'systemd');
     const f = fakeRun({ 'systemctl --user daemon-reload': { code: 1 } });
-    await expect(installService({ unitDir, node: '/n', script: '/s.js', run: f.run })).rejects.toThrow('systemd user session unavailable');
+    await expect(installService({ unitDir, env: {}, node: '/n', script: '/s.js', run: f.run })).rejects.toThrow('systemd user session unavailable');
+  });
+});
+
+describe('checkDesktopView', () => {
+  const here = { distro: 'Ubuntu', user: 'jo', dir: '/home/jo/.ledge' };
+  const answers = (out: string | null) => { const seen: (readonly string[])[] = []; return { seen, wsl: async (args: readonly string[]) => { seen.push(args); return out; } }; };
+
+  it('reads through wsl.exe exactly as Ledge Desktop does: no distro, no user', async () => {
+    const w = answers('jo\nUbuntu\n/home/jo/.ledge\n');
+    expect(await checkDesktopView({ ...here, wsl: w.wsl })).toEqual(['Ledge Desktop will find this daemon (WSL default distro Ubuntu, user jo)']);
+    expect(w.seen).toEqual([DESKTOP_VIEW_ARGS]);
+    expect(DESKTOP_VIEW_ARGS.slice(0, 2)).toEqual(['--exec', 'sh']);
+  });
+
+  it('names the root default user of an imported distro, and the wsl.conf fix', async () => {
+    const [line] = await checkDesktopView({ ...here, distro: 'unbuntu', wsl: answers('root\nunbuntu\n/root/.ledge\n').wsl });
+    expect(line).toContain('wsl.exe opens unbuntu as root, and the daemon runs as jo');
+    expect(line).toContain('default=jo');
+    expect(line).toContain('wsl --terminate unbuntu');
+  });
+
+  it('names another default distro, and wsl --set-default', async () => {
+    const [line] = await checkDesktopView({ ...here, wsl: answers('jo\nDebian\n/home/jo/.ledge\n').wsl });
+    expect(line).toContain('it reads WSL\'s default distro, Debian, and Ledge runs in Ubuntu');
+    expect(line).toContain('wsl --set-default Ubuntu');
+  });
+
+  it('names a LEDGE_HOME that Ledge Desktop does not see', async () => {
+    const [line] = await checkDesktopView({ ...here, dir: '/data/ledge', wsl: answers('jo\nUbuntu\n/home/jo/.ledge\n').wsl });
+    expect(line).toContain('it reads the token from /home/jo/.ledge, and the daemon keeps it in /data/ledge');
+  });
+
+  it('says it could not check when wsl.exe does not answer, without failing setup', async () => {
+    const [line] = await checkDesktopView({ ...here, wsl: answers(null).wsl });
+    expect(line).toContain('could not check what Ledge Desktop sees');
   });
 });
 

@@ -413,7 +413,7 @@ Use the `npm` of the Node 22+ that will run the daemon. With nvm, that is the ve
 
 `ledge setup` prints what it did. It writes `~/.ledge`, adds Ledge's hooks to Claude Code (`~/.claude/settings.json`), and to Codex (`~/.codex/hooks.json`) and Cursor Agent (`~/.cursor/hooks.json`) when their folders exist. It keeps whatever hooks you already have. Codex asks you to review the new hooks at its next start: trust them there or from Ledge.
 
-It also installs and starts the `ledge-daemon.service` systemd user unit and enables linger, so the daemon runs as soon as WSL boots. Without systemd, setup says so and `ledge claude` starts the daemon on demand instead. Check it:
+It also installs and starts the `ledge-daemon.service` systemd user unit and enables linger, so the daemon runs as soon as WSL boots. Without systemd, setup says so and `ledge claude` starts the daemon on demand instead. Behind a corporate proxy, run it from a terminal where the proxy works: systemd gives the daemon no proxy (neither WSL's `autoProxy` nor one exported in `.bashrc` reaches it), so setup writes the proxy variables of its own shell (`http_proxy`, `https_proxy`, `no_proxy`, their upper-case forms, `NODE_EXTRA_CA_CERTS`) into the unit, readable by you only, and prints their names, never their values. Run it again when the proxy changes. Last, setup checks what Ledge Desktop will see from Windows and says so: see [When Ledge Desktop cannot reach a running daemon](#when-ledge-desktop-cannot-reach-a-running-daemon). Check it:
 
 ```sh
 systemctl --user status ledge-daemon.service
@@ -448,7 +448,7 @@ If the notch says the daemon is unreachable, or Réglages › Machines shows « 
 
 #### When Ledge Desktop cannot reach a running daemon
 
-Ledge Desktop talks to the daemon on `127.0.0.1:47831`, but first it reads the daemon's token by running `wsl.exe` with no distro and no user: the default distro, as its default user. When that read finds no `~/.ledge/token`, the app does not even open the connection, so the daemon's log (`~/.ledge/daemon.log`) shows nothing. In PowerShell:
+Ledge Desktop talks to the daemon on `127.0.0.1:47831`, but first it reads the daemon's token by running `wsl.exe` with no distro and no user: the default distro, as its default user. When that read finds no `~/.ledge/token`, the app does not even open the connection, so the daemon's log (`~/.ledge/daemon.log`) shows nothing. `ledge setup` runs the same read and its last line says whether the app will find the daemon, and what to change otherwise. To check by hand, in PowerShell:
 
 ```powershell
 wsl -l -v                                                      # the * must mark the distro where you ran ledge setup
