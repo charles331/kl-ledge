@@ -93,6 +93,7 @@ main{padding:20px;display:flex;flex-direction:column;gap:18px;max-width:1240px;m
 .rn.fail .ic{color:var(--bad)}
 .rn.amber{border-color:color-mix(in srgb,var(--warn) 45%,var(--at-line2));background:color-mix(in srgb,var(--warn) 6%,var(--at-well))}
 .rn.amber .ic{color:var(--warn)}
+.rn .drop{display:flex;gap:6px;align-items:flex-start;margin-top:6px;color:var(--warn)}.rn .drop svg{flex:none;margin-top:2px}
 .rn pre{margin:6px 0 0;padding:6px 8px;border-radius:7px;background:var(--at-bench);border:1px solid var(--at-line);font:11px 'Geist Mono',monospace;color:var(--at-ink);white-space:pre-wrap;word-break:break-all}
 .btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:8px;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap}
 .btn.pri{background:var(--at-coral);color:var(--on-coral)}
@@ -222,7 +223,7 @@ fr: {
   roPlain:'Rattachez-la pour lui répondre d’ici : à sa prochaine pause, Ledge l’arrête puis la reprend sur la même conversation, dans un nouvel onglet. Son terminal actuel revient au shell.',
   attaching:'Rattachement…',
   waitStrong:(n)=>`En attente d’une pause de ${n}.`, waitBody:'Elle finit son tour ; rien n’est interrompu.',
-  waitAsk:(n)=>`${n} attend votre réponse dans son terminal : rattachée maintenant, elle vous reposera la question ici.`,
+  waitAsk:(n)=>`${n} attend une réponse dans son terminal : rattachée, elle est arrêtée tout de suite. La demande en attente sera abandonnée : dites-lui de continuer après la reprise.`,
   stopStrong:(n)=>`Arrêt de ${n} dans son terminal…`, stopBody:'Sa conversation est enregistrée ; il est trop tard pour annuler.',
   resStrong:(n)=>`Reprise de ${n} dans Ledge…`, resBody:'Même conversation, dans le tmux de Ledge.',
   steps:['Pause','Arrêt','Reprise dans Ledge'],
@@ -260,7 +261,7 @@ en: {
   roPlain:'Attach it to answer from here: at its next pause, Ledge stops it and resumes the same conversation in a new tab. Its current terminal goes back to the shell.',
   attaching:'Attaching…',
   waitStrong:(n)=>`Waiting for ${n} to pause.`, waitBody:'It finishes its turn; nothing is interrupted.',
-  waitAsk:(n)=>`${n} is waiting for your answer in its terminal: attached now, it will ask you again here.`,
+  waitAsk:(n)=>`${n} is waiting for an answer in its terminal: attached, it is stopped at once. The pending request will be dropped: tell it to carry on after the resume.`,
   stopStrong:(n)=>`Stopping ${n} in its terminal…`, stopBody:'Its conversation is saved; too late to cancel.',
   resStrong:(n)=>`Resuming ${n} in Ledge…`, resBody:'Same conversation, in Ledge’s tmux.',
   steps:['Pause','Stop','Resume in Ledge'],
@@ -300,7 +301,7 @@ fr: {
   s3:'Desktop · onglet terminal de l’agent', s3w:`La bannière disait « pas d’écran à rattacher » : elle propose maintenant de le faire.`, s3a:'Aujourd’hui', s3b:'Proposé',
   s4:'Desktop · chemin tmux : un clic, c’est fait', s4w:`Le bouton passe à « Rattachement… » (désactivé) pendant l’appel, puis la note laisse place au champ. Un repère dans le fil date le moment ; une notification le confirme.`, s4a:'Pendant (moins d’une seconde)', s4b:'Après',
   s5:'Desktop · terminal simple : attendre, arrêter, reprendre', s5w:`La note devient l’état du rattachement, avec ses trois étapes. <b>Annuler</b> n’existe que pendant l’attente : une fois l’arrêt lancé, on va jusqu’au bout. Le fil continue de défiler pendant l’attente (l’agent travaille toujours).`,
-  s5a:'1 · L’agent travaille : on attend', s5b:'1 bis · L’agent attend une réponse dans son terminal', s5c:'2 · Arrêt', s5d:'3 · Reprise', s5e:'Annulé',
+  s5a:'1 · L’agent travaille : on attend', s5b:'1 bis · Avant le clic : l’agent attend une réponse dans son terminal (pas d’attente, arrêt direct)', s5c:'2 · Arrêt', s5d:'3 · Reprise', s5e:'Annulé',
   s6:'Desktop · terminal simple : rattachée', s6w:`Le champ revient, le robot quitte son allure « lecture seule ». Le front qui a lancé l’action ouvre l’onglet <code>ledge attach</code> : ici Desktop, dans Windows Terminal (comme « Son terminal ») ; l’ancien onglet affiche à nouveau son invite de shell.`,
   s7:'Desktop · échecs', s7w:`Toujours dans la note, avec ce qui reste vrai et la seule action utile. Rien n’est perdu en silence : l’état réel de l’agent est dit.`,
   s7a:'Arrêté, conversation non reprenable', s7b:'Il ignore l’arrêt', s7c:'La reprise a échoué (raison longue)', s7d:'Volet tmux introuvable', s7e:'Emplacement inconnu (refus immédiat)',
@@ -321,7 +322,7 @@ en: {
   s3:'Desktop · the agent’s terminal tab', s3w:`The banner said “no screen to attach”: it now offers to do it.`, s3a:'Today', s3b:'Proposed',
   s4:'Desktop · tmux path: one click, done', s4w:`The button turns to “Attaching…” (disabled) during the call, then the note gives way to the field. A marker in the thread dates the moment; a notification confirms it.`, s4a:'During (under a second)', s4b:'After',
   s5:'Desktop · plain terminal: wait, stop, resume', s5w:`The note becomes the attach state, with its three steps. <b>Cancel</b> exists only while waiting: once the stop is under way, it goes to the end. The thread keeps scrolling while waiting (the agent still works).`,
-  s5a:'1 · The agent works: waiting', s5b:'1b · The agent waits for an answer in its terminal', s5c:'2 · Stop', s5d:'3 · Resume', s5e:'Cancelled',
+  s5a:'1 · The agent works: waiting', s5b:'1b · Before the click: the agent waits for an answer in its terminal (no wait, stopped at once)', s5c:'2 · Stop', s5d:'3 · Resume', s5e:'Cancelled',
   s6:'Desktop · plain terminal: attached', s6w:`The field is back, the bot leaves its read-only look. The front that started the action opens the <code>ledge attach</code> tab: here Desktop, in Windows Terminal (as “Its terminal” does); the old tab shows its shell prompt again.`,
   s7:'Desktop · failures', s7w:`Still in the note, with what remains true and the one useful action. Nothing is lost silently: the agent’s real state is said.`,
   s7a:'Stopped, conversation not resumable', s7b:'It ignores the stop', s7c:'The resume failed (long reason)', s7d:'tmux pane not found', s7e:'Unknown location (refused at once)',
@@ -417,7 +418,7 @@ function cards(){
   // 5 — terminal simple : étapes
   out.push(card('s5','5',k.s5,k.s5w,
     col(k.s5a, pane({ro:true, thread: short(), area: note('wait', '<span class="spin"></span>', x.waitStrong(N), x.waitBody, btn('out', x.cancel), steps(0))}))+
-    col(k.s5b, pane({ro:true, thread: short(), area: note('wait', '<span class="spin"></span>', x.waitStrong(N), x.waitAsk(N), btn('out', x.cancel), steps(0))}))+
+    col(k.s5b, pane({ro:true, thread: short(), area: note('', I.lock, x.roStrong, x.roPlain, btn('pri', x.action), `<span class="drop">${I.warn}<span>${x.waitAsk(N)}</span></span>`)}))+
     col(k.s5c, pane({ro:true, thread: short(), area: note('wait', '<span class="spin"></span>', x.stopStrong(N), x.stopBody, '', steps(1))}))+
     col(k.s5d, pane({ro:true, thread: short(), area: note('wait', '<span class="spin"></span>', x.resStrong(N), x.resBody, '', steps(2))}))+
     col(k.s5e, pane({ro:true, thread: short(), area: note('', I.lock, x.roStrong, x.roPlain, btn('pri', x.action)), toast: x.cancelled(N), toastInfo:true})), surf('Desktop')));
@@ -473,7 +474,7 @@ function fiche(){
     ['adopt.attaching', fr.attaching, en.attaching],
     ['adopt.waiting(n)', fr.waitStrong('{n}'), en.waitStrong('{n}')],
     ['adopt.waitingBody', fr.waitBody, en.waitBody],
-    ['adopt.waitingAsk(n)', fr.waitAsk('{n}'), en.waitAsk('{n}')],
+    ['adopt.pendingDropped(n)', fr.waitAsk('{n}'), en.waitAsk('{n}')],
     ['adopt.stopping(n)', fr.stopStrong('{n}')+' — '+fr.stopBody, en.stopStrong('{n}')+' — '+en.stopBody],
     ['adopt.resuming(n)', fr.resStrong('{n}')+' — '+fr.resBody, en.resStrong('{n}')+' — '+en.resBody],
     ['adopt.steps', fr.steps.join(' · '), en.steps.join(' · ')],
@@ -502,7 +503,7 @@ function fiche(){
     cover:'Écrans et états couverts', cov:`Desktop : note du champ en lecture seule (deux textes selon le chemin), menu de la session, bannière de l’onglet terminal, chemin tmux (pendant / après), terminal simple (attente, attente d’une réponse, arrêt, reprise, annulé, rattachée), quatre échecs. Chat de Ledge : carte d’action. TUI : carte, confirmation, étapes, rattachée, échec. Téléphone : lecture seule, attente, rattachée, échec. Thèmes clair et sombre, FR et EN.`,
     texts:'Textes FR / EN (clés proposées)', key:'Clé', beh:'Comportements',
     behs:[
-      `<b>Clic</b> sur « Rattacher à Ledge » (note, menu, bannière terminal, carte du chat, téléphone) : même action partout. Le daemon choisit le chemin ; l’interface affiche le texte de ce chemin dès la lecture seule.`,
+      `<b>Clic</b> sur « Rattacher à Ledge » (note, menu, bannière terminal, carte du chat, téléphone) : même action partout. Le texte sous le bouton suit <code>adoptPlan(session)</code> (<code>@ledge/protocol</code>, et <code>ProjectSession.adopt</code> sur le téléphone) : <code>pane</code>, <code>resume</code> (une session déjà terminée aussi), <code>not_located</code> (note sans bouton), <code>unsupported</code> (pas de bouton). C’est une prévision : <code>pane</code> peut finir en <code>pane_not_found</code>, <code>resume</code> en <code>process_gone</code>. Un agent qui attend une réponse est arrêté sans attente, et la note prévient que sa demande sera abandonnée.`,
       `<b>Clavier</b> : Desktop, le bouton est focusable (Tab) et la note est annoncée (<code>role="status"</code>) à chaque étape ; TUI, <code>a</code> (confirmation ↵ / Échap pour le terminal simple), <code>c</code> annule pendant l’attente.`,
       `<b>Annuler</b> : seulement pendant l’attente d’une pause. Notification « annulé : rien n’a changé », la note revient à l’état lecture seule.`,
       `<b>Succès</b> : la session devient une session normale (champ, décisions, robot normal) ; repère dans le fil ; notification. Terminal simple : le front qui a lancé l’action ouvre l’onglet <code>ledge attach</code> (Desktop : Windows Terminal ; TUI : <code>a</code> l’ouvre sur place ; téléphone : rien ne s’ouvre, la session vit dans le tmux de Ledge).`,
@@ -520,19 +521,17 @@ function fiche(){
     q:'Questions ouvertes pour l’utilisateur',
     qs:[
       `<b>Confirmation sur Desktop et téléphone</b> pour le chemin « terminal simple » (il arrête l’agent et le déplace) ? Dessiné : <b>non</b>, le texte sous le bouton le dit d’avance et l’attente s’annule ; seule la TUI confirme, parce que <code>a</code> sert aussi à attacher. <span class="reco">Je recommande ainsi.</span>`,
-      `<b>L’agent attend une réponse</b> (permission, question) dans son terminal : le contrat de dev-back compte cela comme une pause où l’on peut l’arrêter. Dessiné en 5, 1 bis : « elle vous reposera la question ici ». À confirmer : si la reprise ne repose pas la question, la note doit dire plutôt « sa demande en cours sera perdue ».`,
       `<b>Cursor et OMP</b> lancés hors de Ledge (<code>unsupported</code>) : action absente (dessiné), ou grisée avec « Rattachement possible pour Claude Code et Codex seulement » ? <span class="reco">Je recommande absente ; la phrase sert au chat et à la CLI.</span>`,
       `<b>Lancé depuis le téléphone</b> (terminal simple) : selon le contrat, c’est le front qui a demandé qui ouvre l’onglet <code>ledge attach</code> ; depuis le téléphone, rien ne s’ouvre sur le PC et la session vit dans le tmux de Ledge (dessiné). Ça te va, ou Desktop doit-il ouvrir l’onglet quand même ?`,
       `<b>TUI rattachée</b> : la TUI reste où elle est et propose <code>a · attacher</code> (dessiné), ou elle s’attache tout de suite à l’écran de l’agent ? <span class="reco">Je recommande de rester, comme dessiné.</span>`,
       `<b>Pas de limite de temps</b> à l’attente (contrat de dev-back) : un agent qui travaille une heure garde « En attente » une heure ; l’annulation suffit. D’accord ?`,
       `<b>Nom de l’action en anglais</b> : « Attach to Ledge » (dessiné) se rapproche de « Attached » (terminal attaché) et de <code>ledge attach</code>. Autre choix : « Bring into Ledge ».`,
-      `<b>Emplacement inconnu</b> (<code>not_located</code> : hook ancien, Codex lancé par l’app) : dessiné sans bouton, la note dit pourquoi, quand le front le sait d’avance ; sinon le même texte arrive en refus après le clic. À confirmer avec dev-back que le front le sait d’avance.`,
     ],
   } : {
     cover:'Screens and states covered', cov:`Desktop: the read-only field note (two texts by path), the session menu, the terminal tab banner, tmux path (during / after), plain terminal (waiting, waiting for an answer, stop, resume, cancelled, attached), four failures. Ledge chat: action card. TUI: card, confirmation, steps, attached, failure. Phone: read only, waiting, attached, failure. Light and dark, FR and EN.`,
     texts:'FR / EN texts (proposed keys)', key:'Key', beh:'Behaviour',
     behs:[
-      `<b>Click</b> “Attach to Ledge” (note, menu, terminal banner, chat card, phone): the same action everywhere. The daemon picks the path; the UI shows that path’s text from the read-only state on.`,
+      `<b>Click</b> “Attach to Ledge” (note, menu, terminal banner, chat card, phone): the same action everywhere. The text under the button follows <code>adoptPlan(session)</code> (<code>@ledge/protocol</code>, and <code>ProjectSession.adopt</code> on the phone): <code>pane</code>, <code>resume</code> (an ended session too), <code>not_located</code> (a note without a button), <code>unsupported</code> (no button). It is a forecast: <code>pane</code> may end in <code>pane_not_found</code>, <code>resume</code> in <code>process_gone</code>. An agent waiting for an answer is stopped without waiting, and the note warns its request will be dropped.`,
       `<b>Keyboard</b>: Desktop, the button is focusable (Tab) and the note is announced (<code>role="status"</code>) at each step; TUI, <code>a</code> (confirm ↵ / Esc for the plain terminal), <code>c</code> cancels while waiting.`,
       `<b>Cancel</b>: only while waiting for a pause. Notification “cancelled: nothing changed”, the note goes back to read only.`,
       `<b>Success</b>: the session becomes a normal one (field, decisions, normal bot); a marker in the thread; a notification. Plain terminal: the front that started the action opens the <code>ledge attach</code> tab (Desktop: Windows Terminal; TUI: <code>a</code> opens it in place; phone: nothing opens, the session lives in Ledge’s tmux).`,
@@ -550,13 +549,11 @@ function fiche(){
     q:'Open questions for the user',
     qs:[
       `<b>Confirmation on Desktop and phone</b> for the plain-terminal path (it stops the agent and moves it)? Drawn: <b>no</b>, the text under the button says it beforehand and the wait can be cancelled; only the TUI confirms, since <code>a</code> also attaches. <span class="reco">I recommend this.</span>`,
-      `<b>The agent waits for an answer</b> (permission, question) in its terminal: dev-back’s contract counts that as a pause where it can be stopped. Drawn in 5, 1b: “it will ask you again here”. To confirm: if the resume does not ask again, the note should rather say “its open request will be lost”.`,
       `<b>Cursor and OMP</b> started outside Ledge (<code>unsupported</code>): action absent (drawn), or greyed with “Attaching works for Claude Code and Codex only”? <span class="reco">I recommend absent; the sentence serves the chat and the CLI.</span>`,
       `<b>Started from the phone</b> (plain terminal): by the contract, the front that asked opens the <code>ledge attach</code> tab; from the phone, nothing opens on the PC and the session lives in Ledge’s tmux (drawn). Fine, or should Desktop open the tab anyway?`,
       `<b>TUI attached</b>: the TUI stays where it is and offers <code>a · attach</code> (drawn), or it attaches to the agent’s screen at once? <span class="reco">I recommend staying, as drawn.</span>`,
       `<b>No time limit</b> on the wait (dev-back’s contract): an agent working for an hour keeps “Waiting” for an hour; cancelling is enough. Agreed?`,
       `<b>English name</b>: “Attach to Ledge” (drawn) is close to “Attached” (terminal attached) and <code>ledge attach</code>. Alternative: “Bring into Ledge”.`,
-      `<b>Unknown location</b> (<code>not_located</code>: old hook, Codex started by the app): drawn without a button, the note says why, when the front knows beforehand; otherwise the same text comes as a refusal after the click. To confirm with dev-back that the front knows beforehand.`,
     ],
   };
   return `<section class="fiche" id="fiche"><h2>${m().fiche}</h2>
