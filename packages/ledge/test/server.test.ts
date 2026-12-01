@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect as tcp } from 'node:net';
 import type { ChatAction, ChatClose, ChatProposal, ChatRelay, Projects, ServerMessage, Session, SessionEvent } from '@ledge/protocol';
 import { DEFAULT_ISLAND_PREFS, pendingKey } from '@ledge/protocol';
-import { sessionKey } from '../src/auth.js';
+import { sessionKey, sessionKeyFile } from '../src/auth.js';
 import { resolveAction } from '../src/daemon/actions.js';
 import { Store } from '../src/daemon/store.js';
 import WebSocket from 'ws';
@@ -1929,9 +1929,13 @@ describe('server', () => {
       expect(store.get(second.id)!.name).toBe('Ida');
       expect(tmux.created.map(x => x.command[0])).toEqual(['codex', 'cursor-agent']);
       // Codex hooks run in a shared daemon: the session id reaches them through a per-thread config override.
-      // Its key goes the same way (#93): the daemon checks the `by` of its commands against it.
+      // Its key goes the same way (#93), as the path of a file only the user reads: the key itself on Codex's command line
+      // would be open to `ps`. The daemon checks the `by` of its commands against it.
       const key = sessionKey(first.id)!;
-      expect(tmux.created[0]!.command).toEqual(['codex', '-c', `shell_environment_policy.set.LEDGE_CODEX_HOOK_SESSION="${first.id}"`, '-c', `shell_environment_policy.set.LEDGE_SESSION_KEY="${key}"`]);
+      expect(tmux.created[0]!.command).toEqual(['codex', '-c', `shell_environment_policy.set.LEDGE_CODEX_HOOK_SESSION="${first.id}"`, '-c', `shell_environment_policy.set.LEDGE_SESSION_KEY_FILE=${JSON.stringify(sessionKeyFile(first.id))}`]);
+      expect(tmux.created[0]!.command.join(' ')).not.toContain(key);
+      expect(readFileSync(sessionKeyFile(first.id), 'utf8').trim()).toBe(key);
+      expect(statSync(sessionKeyFile(first.id)).mode & 0o777).toBe(0o600);
       expect(tmux.created[0]!.env).toMatchObject({ LEDGE_SESSION: first.id, LEDGE_SESSION_KEY: key, LEDGE_CODEX_SESSION: first.id });
       expect(tmux.created[1]!.env.LEDGE_SESSION_KEY).toBe(sessionKey(second.id));
       expect(tmux.created[1]!.env.LEDGE_CODEX_SESSION).toBeUndefined();

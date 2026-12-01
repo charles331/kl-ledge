@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { actionById, type ActionId, type ServerMessage } from '@ledge/protocol';
 import { connect, type Client } from '../client.js';
 import { CODEX_HOOK_VAR } from '../spawn.js';
-import { SESSION_KEY_VAR } from '../auth.js';
+import { presentedKey } from '../auth.js';
 
 // The CLI's side of the action registry (#93): argv parsed against `ACTIONS[id].args`, then `action.run`; the daemon resolves
 // and applies it as it does a chat card's row, so no rule is written here.
@@ -20,12 +20,12 @@ export function actionArgs(id: ActionId, args: Record<string, unknown>): Record<
   return parsed.success ? args : undefined;
 }
 
-/** A session running the command: its id and the key Ledge gave it (`SESSION_KEY_VAR`), for the daemon to check. */
+/** A session running the command: its id and the key Ledge gave it (`presentedKey`), for the daemon to check. */
 export interface Caller { by: string; key?: string }
 /** The session that runs the command (its id from the environment, as `ledge task`), or `undefined` for the user's own terminal. */
 export function callerOf(env: NodeJS.ProcessEnv): Caller | undefined {
   const by = env[CODEX_HOOK_VAR] || env.LEDGE_SESSION;
-  const key = env[SESSION_KEY_VAR];
+  const key = presentedKey(env);
   return by ? { by, ...(key ? { key } : {}) } : undefined;
 }
 

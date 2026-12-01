@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { REPORT_REPO, ReportRequestSchema, RigSeatNameSchema, type ReportKind } from '@ledge/protocol';
 import { connect, type Client } from '../client.js';
 import { CODEX_HOOK_VAR } from '../spawn.js';
-import { SESSION_KEY_VAR } from '../auth.js';
+import { presentedKey } from '../auth.js';
 
 export const REPORT_USAGE = `ledge report bug "<titre>" "<détail>"       signaler un bug de Ledge (l'utilisateur crée l'issue, ou non)
 ledge report feature "<titre>" "<détail>"   proposer une idée pour Ledge (idem)
@@ -50,7 +50,8 @@ export async function reportOnClient(client: Client, args: string[], who: Report
 /** Who this shell is: a session Ledge launched, else the OpenRig seat it runs in. */
 export function reporterOf(env: NodeJS.ProcessEnv): Reporter | undefined {
   const by = env[CODEX_HOOK_VAR] || env.LEDGE_SESSION;
-  if (by) return { by, ...(env[SESSION_KEY_VAR] ? { key: env[SESSION_KEY_VAR] } : {}) };
+  const key = by ? presentedKey(env) : undefined;
+  if (by) return { by, ...(key ? { key } : {}) };
   const seat = RigSeatNameSchema.safeParse(env.OPENRIG_SESSION_NAME);
   return seat.success ? { seat: seat.data } : undefined;
 }
