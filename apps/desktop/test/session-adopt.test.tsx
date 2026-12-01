@@ -16,9 +16,10 @@ const said = () => screen.getAllByRole('status').map(x => x.textContent ?? '').j
 const nova = (o: Partial<Session> = {}): Session[] => listSessions().map(s => (s.name === 'Nova' ? { ...s, source: 'hook_only' as const, tmuxSession: null, ...o } : s));
 const novaNow = (d: MockDaemon, o: Partial<Session>) => d.push({ type: 'session.updated', session: nova(o).find(s => s.name === 'Nova')! });
 
-async function open(sessions: Session[], daemon: DaemonInfo | null = ADOPT) {
+async function open(sessions: Session[], daemon: DaemonInfo | null = ADOPT, before?: (d: MockDaemon) => void) {
   localStorage.removeItem('ledge.ide.workspace');
   const env = await boot({ sessions, list: true, ...(daemon ? { daemon } : {}) });
+  before?.(env.d);
   await env.user.click(screen.getByRole('button', { name: /^Nova,/ }));
   await waitFor(() => expect(document.querySelector('.session-reply')).not.toBeNull());
   return env;
@@ -118,6 +119,11 @@ describe('Bring into Ledge, the read-only note', () => {
     expect(screen.getByText('Launched outside Ledge: bring it into Ledge first.')).toBeVisible();
     fireEvent.click(item);
     await waitFor(() => expect(sent(d, 'session.adopt')).toEqual([{ type: 'session.adopt', id: 'nova' }]));
+  });
+  it('the thread dates the moment with its line', async () => {
+    await open(nova({ source: 'launcher', tmuxSession: '%12:/tmp/tmux-1000/default', where: PANE }), ADOPT, d =>
+      d.thread('nova', [{ kind: 'notice', id: 'adopted-1', turn: 1, at: new Date().toISOString(), notice: 'other', adopted: 'pane', text: 'Rattachée à Ledge · dans son volet tmux' }]));
+    await waitFor(() => expect(screen.getByText('Brought into Ledge · in its tmux pane')).toBeVisible());
   });
 });
 

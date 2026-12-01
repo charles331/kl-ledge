@@ -1,15 +1,11 @@
 // The agent screen's side of the daemon's control stream (spec 2026-11-04). One xterm, no pseudo-terminal.
 import type { DaemonClient } from '@ledge/fleet';
-import { PANE_INPUT_MAX, type DaemonInfo, type ServerMessage, type Session, type TermModes } from '@ledge/protocol';
+import { isPaneAddress, PANE_INPUT_MAX, parsePaneAddress, type DaemonInfo, type ServerMessage, type Session, type TermModes } from '@ledge/protocol';
 
-/** A pane brought into Ledge where it ran (« Rattacher à Ledge »): `%<n>:<socket path>`, never a session name (spec 2026-12-01 §4.2). */
-export const isPaneAddress = (name: string): boolean => /^%\d+:\//.test(name);
-
-/** What a pane address shows: its tmux server (the socket's file name, `default`) and its pane, never the socket's whole path. */
+/** What a pane brought into Ledge shows: its tmux server (the socket's file name, `default`) and its pane, never the socket's whole path. */
 export function paneLabel(name: string): string | null {
-  const m = /^(%\d+):(\/.*)$/.exec(name);
-  if (!m) return null;
-  return `${m[2]!.split('/').filter(Boolean).at(-1) ?? m[2]} · ${m[1]}`;
+  const p = parsePaneAddress(name);
+  return p ? `${p.socket.split('/').filter(Boolean).at(-1) ?? p.socket} · ${p.pane}` : null;
 }
 
 /** Where the shown agent's screen attaches. `wait`: the machine has not answered yet, so neither path may start. */
