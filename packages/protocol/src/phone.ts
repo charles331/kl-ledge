@@ -726,7 +726,10 @@ export const PhoneServerMessageSchema = z.discriminatedUnion('type', [
   /** A « Rattacher à Ledge » done: the session is Ledge's now (`resume`: it was restarted on its conversation in Ledge's tmux). */
   z.object({ type: z.literal('session.adopted'), id: z.string(), path: AdoptPathSchema }),
   /** A « Rattacher à Ledge » that was accepted and then did not happen. */
-  z.object({ type: z.literal('session.adopt.failed'), id: z.string(), reason: AdoptFailureSchema }),
+  z.object({ type: z.literal('session.adopt.failed'), id: z.string(), reason: AdoptFailureSchema,
+    /** `resume_failed`: the exit code of the resumed agent that quit at once (« claude a quitté au démarrage (code 1) »), when
+     *  known. Never the daemon's own words, which may hold a path. */
+    exitCode: z.number().int().optional() }),
   /** A session's slash commands; `error`: they could not be read (the agent is not listed, or did not answer in time): a command typed by hand still goes. */
   z.object({ type: z.literal('session.commands.listing'), id: z.string(), commands: z.array(PhoneSlashCommandSchema).max(PHONE_COMMANDS_MAX), error: z.literal(true).optional() }),
   /** A queue row's state, answering `openrig.row`: `row`, or `error`. */

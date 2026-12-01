@@ -2017,6 +2017,22 @@ describe('phone gateway: « Rattacher à Ledge » (spec 2026-12-01 rattacher)', 
     for (const m of after) expect(PhoneServerMessageSchema.safeParse(m).success).toBe(true);
     expect(JSON.stringify(g.fm.sent)).not.toContain('SECRET');
   });
+
+  it('a resume that quit at once carries the agent\'s exit code, never the daemon\'s words', async () => {
+    const g = setup();
+    g.sessions.set('b', mk('b', { state: 'exited', exitCode: 1 }));
+    g.sessions.set('c', mk('c', { state: 'exited' }));
+    g.send('dev1', { type: 'snapshot.request' });
+    await flush();
+    const before = g.got('dev1').length;
+    g.gw.forward({ type: 'error', id: 'b', message: 'b ended at once after its resume', request: 'session.adopt', code: 'resume_failed' });
+    g.gw.forward({ type: 'error', id: 'c', message: 'tmux new-session failed: /home/u/secret', request: 'session.adopt', code: 'resume_failed' });
+    await flush();
+    const after = g.got('dev1').slice(before).filter(m => m.type === 'session.adopt.failed');
+    expect(after).toEqual([{ type: 'session.adopt.failed', id: 'b', reason: 'resume_failed', exitCode: 1 }, { type: 'session.adopt.failed', id: 'c', reason: 'resume_failed' }]);
+    for (const m of after) expect(PhoneServerMessageSchema.safeParse(m).success).toBe(true);
+    expect(JSON.stringify(g.fm.sent)).not.toContain('secret');
+  });
 });
 
 describe('phone gateway: the thread line of « Rattacher à Ledge »', () => {

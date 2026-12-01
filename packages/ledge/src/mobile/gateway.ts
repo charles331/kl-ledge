@@ -1703,7 +1703,9 @@ export function createPhoneGateway(deps: {
             // « Rattacher à Ledge » accepted, then not done: its code, never the daemon's text.
             if (m.request === 'session.adopt' && m.id !== undefined) {
               const why = AdoptFailureSchema.safeParse(m.code);
-              if (why.success) for (const [deviceId, f] of followers) if (f.subscribed) push(deviceId, { type: 'session.adopt.failed', id: m.id, reason: why.data });
+              // A resume whose agent quit at once: its exit code, which the phone puts in its own words.
+              const code = why.success && why.data === 'resume_failed' ? live(m.id)?.exitCode : undefined;
+              if (why.success) for (const [deviceId, f] of followers) if (f.subscribed) push(deviceId, { type: 'session.adopt.failed', id: m.id, reason: why.data, ...(typeof code === 'number' ? { exitCode: code } : {}) });
               return;
             }
             // A model change accepted, then failed once applied (#58): its code, never the daemon's text, to whoever follows the sessions.
