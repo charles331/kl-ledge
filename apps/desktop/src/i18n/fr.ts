@@ -650,6 +650,12 @@ export const fr = {
       shortcut: 'Raccourci pour rouvrir une demande', shortcutHint: 'Rouvre la plus ancienne demande en attente, partout dans Windows.', recordingHint: 'Appuyez sur la combinaison voulue. Échap pour annuler.',
       recorder: (keys: string) => `Raccourci pour rouvrir une demande : ${keys}. Modifier`, press: 'Appuyez…', edit: 'Modifier', cancel: 'Annuler',
       needsModifier: 'Ajoutez Ctrl, Alt ou ⊞ : le raccourci doit marcher partout dans Windows.', shortcutSaved: (keys: string) => `Rouvrir une demande : ${keys}`,
+      /** The reopen shortcut's conflicts (mockup ledge-shortcuts, states 6 to 8, and its complement). */
+      keyNotGlobal: 'Cette touche ne peut pas servir de raccourci dans tout Windows : choisissez une lettre, un chiffre ou une touche de fonction.',
+      takenByLedge: (keys: string, what: string) => `${keys} sert déjà à « ${what} ». Appuyez sur une autre combinaison.`,
+      takenOutside: (keys: string, old: string) => `${keys} est déjà pris par Windows ou une autre application. ${old} reste actif.`,
+      islandSilent: (old: string) => `L’île n’a pas répondu : ${old} reste actif. Réessayez dans un instant.`,
+      startupInactive: (keys: string) => `${keys} n’est pas actif : Windows ou une autre application l’utilise déjà. Choisissez-en un autre.`,
       /** How a stored key name (`Ctrl Alt Shift Win L`) is shown. */
       keyNames: { Shift: 'Maj', Win: '⊞' } as Record<string, string>,
       refused: {
@@ -658,8 +664,18 @@ export const fr = {
       } as Record<'offline' | 'outdated' | 'invalid' | 'timeout', string>
     },
     shortcuts: {
-      global: 'Partout dans Windows', globalNote: 'Ces raccourcis marchent même quand Ledge Desktop est fermé dans la zone de notification.',
-      globalRows: { island: 'Rouvrir la plus ancienne demande', newSession: 'Nouvelle session', theme: 'Changer le thème', dnd: 'Ne pas déranger, depuis l’île' },
+      global: 'Partout dans Windows', globalNote: 'Ledge réserve ces combinaisons dans tout Windows, même quand Ledge Desktop est fermé dans la zone de notification : les autres applications ne les reçoivent plus.',
+      globalRows: { island: 'Rouvrir la plus ancienne demande', newSession: 'Nouvelle session', theme: 'Thème de l’île, clair ou sombre' },
+      /** The island's own keys (mockup ledge-shortcuts, « Dans l'île »): they act on an open card that has the focus. */
+      island: 'Dans l’île',
+      islandNote: (keys: string) => `Quand une carte de l’île est ouverte et a le focus : après ${keys}, ou un clic sur l’île. Les lettres n’agissent jamais pendant la saisie d’une réponse.`,
+      islandRows: {
+        yn: 'Autoriser / refuser la demande, si les réponses rapides sont activées', digits: 'Choisir une réponse proposée', open: 'Ouvrir dans Ledge Desktop',
+        dnd: 'Activer Ne pas déranger', dndHint: 'L’île se replie. Coupez-le depuis la cloche de la barre de titre ou l’icône de la zone de notification.',
+        esc: 'Replier l’île ; la demande reste en attente'
+      },
+      /** A shortcut Windows did not give the island at startup (another application holds it). */
+      inactive: 'Inactif', inactiveHint: 'Windows ou une autre application utilise déjà ces touches.', navInactive: 'Un raccourci n’est pas actif',
       edit: 'Modifier', editLabel: 'Modifier le raccourci de l’île',
       title: 'Dans Ledge Desktop',
       note: 'Y et N n’agissent que sur la demande épinglée de la session ouverte, jamais pendant la saisie.'

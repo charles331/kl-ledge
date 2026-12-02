@@ -39,6 +39,9 @@
 .set-tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:5px;font-size:11px;color:var(--muted-foreground);background:var(--accent);white-space:nowrap}
 .set-tag.ok{color:var(--success);background:var(--status-success-soft)}
 .set-tag.warn{color:var(--warning);background:var(--status-warning-soft);margin-left:8px}
+/* The key recorder holding a « Inactif » tag beside the keys (mockup ledge-shortcuts, state 8). */
+.key-recorder .rec-keys{display:inline-flex;align-items:center;gap:0;border-left:none;padding:0}
+.key-recorder .rec-keys .set-tag.warn{font-weight:500}
 
 /* Switch: a button with role="switch"; the thumb follows aria-checked. */
 .set-switch{position:relative;width:36px;height:20px;flex-shrink:0;border-radius:999px!important;background:var(--muted)!important;border:1px solid var(--input)!important;transition:background-color .15s}

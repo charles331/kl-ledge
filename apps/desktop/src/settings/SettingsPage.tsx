@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type JSX } from 'react';
 import type { DaemonClient, Fleet, MachineState } from '@ledge/fleet';
-import type { IslandPrefs, MobileState, Projects as ProjectsState, Session } from '@ledge/protocol';
+import { DEFAULT_ISLAND_PREFS, type IslandPrefs, type MobileState, type Projects as ProjectsState, type Session } from '@ledge/protocol';
+import { FIXED_SHORTCUTS } from '@ledge/ui/globalShortcuts';
 import { Button } from '@ledge/ui/ui/Button';
 import { Kbd } from '@ledge/ui/ui/Kbd';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
@@ -26,6 +27,7 @@ import { shownOf } from './machineDrafts';
 import { usePairingDialogOpen } from './pairingRequest';
 import { mobileRecovery } from './recovery';
 import { EscapeLayersContext, escapeLayers, type EscapeLayers } from './escape';
+import { inactive, useShortcutsStatus } from './globalShortcuts';
 
 /** What the sections receive from the shell: the app's toast (`saved` says « Setting saved · … » once a change is accepted,
  *  in `lang` when given), the fleet, its client (what a machine says of its folders) and its machines, the projects, the island's settings
@@ -109,11 +111,17 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
   useScreenKeys(e => e.key === 'Escape' && (e.repeat || escapeLayers(layers)));
   const pairingOpen = usePairingDialogOpen();
   const recoveryPoints = mobileRecovery(ctx.mobile);
+  // A shortcut Windows did not give the island at startup: a dot on Keyboard shortcuts, and on Island for the reopen one (mockup
+  // ledge-shortcuts, states 2 and 8). No toast.
+  const shortcuts = useShortcutsStatus();
+  const reopenOff = inactive(shortcuts, 'reopen', (ctx.island ?? DEFAULT_ISLAND_PREFS).shortcut);
+  const shortcutOff = reopenOff || inactive(shortcuts, 'newSession', FIXED_SHORTCUTS.newSession) || inactive(shortcuts, 'theme', FIXED_SHORTCUTS.theme);
   const alert = (id: SectionId): string | null =>
     // A machine whose daemon restarts for its update is not « offline » (#48).
     id === 'machines' && ctx.machines.some(m => shownOf(m) === 'offline' && !ctx.daemonUpdates.updating.has(m.id)) ? s.machineOffline
     : id === 'mobile' && mobileDown(ctx.mobile) ? s.mobileOffline
     : id === 'about' && (updateReady(update) || ctx.machines.some(m => ctx.daemonUpdates.of(m.id).offer !== 'none')) ? s.updateWaiting
+    : (id === 'shortcuts' && shortcutOff) || (id === 'island' && reopenOff) ? s.shortcuts.navInactive
     : null;
 
   return (
