@@ -72,7 +72,9 @@ export function attemptOutbound(alias: string, hello: Hello, h: AttemptHandlers,
   };
   child.stderr.setEncoding('utf8'); child.stderr.on('data', (c: string) => { stderr = (stderr + c).slice(-2000); });
   child.on('error', e => fail({ state: 'unreachable', detail: e.message }));
-  child.stdin.on('error', e => close(e.message));
+  // Before an answer, ssh's exit says what happened: a machine it cannot reach exits 255 before reading the hello, and the
+  // hello's write then fails (EPIPE) ahead of that exit; the error must not classify it as a broken link.
+  child.stdin.on('error', e => { if (phase !== 'waiting') close(e.message); });
   child.on('close', code => {
     const why = stderr.trim().split('\n').pop() || `exit ${code ?? 'signal'}`;
     if (phase === 'waiting') fail({ state: code === 255 ? 'unreachable' : 'broken', detail: why });

@@ -91,6 +91,27 @@ async function send(s: Side, from: string, to: string, text?: string, rid?: stri
 }
 
 describe('cross-machine hub: two daemons over an in-memory link', () => {
+  it('opens no contact for a message refused there: no session may answer it (D4)', async () => {
+    const t = pair();
+    t.vm.store.upsert(mk('v2', 'Otto'));
+    await flush();
+    expect((await send(t.pc, 'c1', 'VM:Otto', 'bonjour')).outcome).toBe('refused');
+    expect((await send(t.vm, 'v2', 'PC:Nova', 'unasked')).outcome).toBe('refused');
+    expect((await send(t.vm, 'o1', 'PC:Nova', 'unasked')).outcome).toBe('refused');
+  });
+  it('keeps the contact to the very session written to, not another one taking its name (D4)', async () => {
+    const t = pair();
+    await flush();
+    expect((await send(t.pc, 'c1', 'VM:Otto', 'bonjour')).outcome).toBe('accepted');
+    t.vm.store.upsert(mk('v2', 'Otto'));
+    expect((await send(t.vm, 'v2', 'PC:Nova', 'unasked')).outcome).toBe('refused');
+    // The PC checks it too: a VM that let it through would still be refused there.
+    t.vm.state.contact(`in:${t.pc.state.daemonId}`, { name: 'Otto', id: 'v2' }, { name: 'Nova', id: 'c1' }, clock);
+    const late = await send(t.vm, 'v2', 'PC:Nova', 'unasked');
+    expect(late).toMatchObject({ outcome: 'refused', code: 'no_contact' });
+    expect(t.pc.typed.some(([, text]) => text.includes('unasked'))).toBe(false);
+    expect((await send(t.vm, 'o1', 'PC:Nova', 'réponse')).outcome).toBe('accepted');
+  });
   it('lets a session reached by its id answer the one that wrote, on both machines', async () => {
     const t = pair();
     await flush();
