@@ -176,7 +176,8 @@ export class History {
         if (task) { // Ledge's pointer about a task: a system event, no prompt
           this.turns.set(id, turn + 1);
           const peer = task.from ? this.peerOf(task.from) : undefined;
-          return this.put(id, { kind: 'notice', id: `notice-${turn + 1}-0`, at: ev.at, turn: turn + 1, notice: 'other', task: task.id,
+          // A copy given up on carries why (`dropped`), as a dropped message's notice does: lot 3 draws it as a warning.
+          return this.put(id, { kind: 'notice', id: `notice-${turn + 1}-0`, at: ev.at, turn: turn + 1, notice: 'other', task: task.id, ...(task.dropped ? { dropped: task.dropped } : {}),
             ...(task.from ? { name: task.from } : {}), ...(peer ? { peer } : {}), summary: task.text.replaceAll(' ⏎ ', '\n'), text: task.text });
         }
         const blocks = parseRigPrompt(text, ev.at);

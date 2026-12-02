@@ -39,13 +39,13 @@ describe('peer protocol (cross-machine sessions)', () => {
   it('round-trips the task items and frames of lot 2, and the fields tasks and threads gain', () => {
     const entry = { at: AT, by: 'Otto', what: 'terminée', op: 'done' };
     const frames = [
-      { type: 'peer.item', item: { ...message, re: 'r0', reAs: 'Otto' } },
+      { type: 'peer.item', item: { ...message, re: 'r0', reAs: 'Otto', reTask: { task: 'c0ffee1', as: 'Otto' } } },
       { type: 'peer.item', item: { kind: 'task', rid: 't1', from: { id: 's1', name: 'Nova', tool: 'claude' }, to: 'Otto', task: 'c0ffee1', title: 'relire', text: 'la #81', at: AT } },
-      { type: 'peer.item', item: { kind: 'task.change', rid: 'c0ffee1~2', task: 'c0ffee1', state: 'done', ownerName: 'Otto', result: 'ok', entry, at: AT } },
+      { type: 'peer.item', item: { kind: 'task.change', rid: 'c0ffee1~2', task: 'c0ffee1', state: 'done', ownerName: 'Otto', ownerId: 'o1', result: 'ok', entry, at: AT } },
       { type: 'peer.item', item: { kind: 'task.cancel', rid: 'c0ffee1~cancel', task: 'c0ffee1', by: { id: 's1', name: 'Nova' }, reason: 'plus besoin', at: AT } },
       { type: 'peer.ack', rid: 't1', outcome: 'accepted', to: { id: 'o1', name: 'Otto' }, args: { task: 'b0b0b0b' } },
       { type: 'peer.tasks', requestId: 'q1', ids: ['c0ffee1'] },
-      { type: 'peer.tasks.result', requestId: 'q1', tasks: [{ task: 'c0ffee1', state: 'done', ownerName: 'Otto', result: 'ok', log: [entry] }], unknown: ['dead000'] }
+      { type: 'peer.tasks.result', requestId: 'q1', tasks: [{ task: 'c0ffee1', state: 'done', ownerName: 'Otto', ownerId: 'o1', result: 'ok', log: [entry] }], unknown: ['dead000'] }
     ];
     for (const f of frames) expect(PeerFrameSchema.parse(f)).toEqual(f);
     const accept = { type: 'peer.identity.accept', requestId: 'i1', address: 'VM', mode: 'drop' };

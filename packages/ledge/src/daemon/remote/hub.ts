@@ -193,8 +193,8 @@ export function createHub(d: HubDeps): Hub {
   };
   type Blocked = { code: PeerCode; args: Record<string, string> };
   /** Why nothing may go to that machine now: the entry's own refusals, or D4 towards a machine that declared this one. When
-   *  it may, the contact that lets it, whose message an answer names (`re`). */
-  function blocked(target: Target, addr: string, s: Session | undefined, there: string): Blocked | { contact?: Contact } {
+   *  it may, the contact or the task that lets it, which an answer names (`re`, `reTask`). */
+  function blocked(target: Target, addr: string, s: Session | undefined, there: string): Blocked | { contact?: Contact; task?: Task } {
     if (target.kind === 'out') {
       const o = target.o;
       if (o.entry.disabled) return { code: 'machine_disabled', args: { machine: addr } };
@@ -208,8 +208,8 @@ export function createHub(d: HubDeps): Hub {
     // D4: towards a machine that declared this one, only a session it wrote to (or a task links) may write, within the window.
     const key = inKey(target.daemonId);
     const contact = s ? d.state.contactFor(key, { name: s.name, id: s.id }, there, now()) : undefined;
-    if (contact) return { contact };
-    if (s && d.tasks?.contact(key, target.daemonId, s.id, { name: there })) return {};
+    const task = s ? d.tasks?.contact(key, target.daemonId, s.id, { name: there }) : undefined;
+    if (contact || task) return { ...(contact ? { contact } : {}), ...(task ? { task } : {}) };
     return { code: 'no_contact', args: { to: there, days: String(CONTACT_MS / DAY) } };
   }
   const keyOf = (target: Target): string => target.kind === 'out' ? outKey(target.o.entry.id) : inKey(target.daemonId);
@@ -246,10 +246,12 @@ export function createHub(d: HubDeps): Hub {
     const { s, from } = who;
     const no = blocked(target, addr, s, bareName(rest));
     if ('code' in no) return refusal(rid, no.code, no.args);
-    const { contact } = no;
+    const { contact, task } = no;
     const at = now();
+    // A task given from there: its copy's id, and the name it was given to here (a pass here keeps it).
+    const given = task?.giverMachine ? { task: task.giverMachine.task, as: task.log.find(e => e.op === 'give')?.toName ?? task.ownerName } : undefined;
     const item: PeerItem = { kind: 'message', rid, from, to: rest, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}), at,
-      ...(contact?.rid ? { re: contact.rid, reAs: contact.here.name } : {}) };
+      ...(contact?.rid ? { re: contact.rid, reAs: contact.here.name } : {}), ...(given ? { reTask: given } : {}) };
     const r = await ship(target, addr, item, () => { if (s) d.sent.record(s.id, { rid, at, to: `${addr}:${rest}`, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}) }); });
     if (r.kind === 'refused') return refusal(rid, r.code, r.args);
     if (r.kind === 'held' || r.kind === 'dup') {
@@ -352,12 +354,20 @@ export function createHub(d: HubDeps): Hub {
     }
     if (item.kind === 'task.change') {
       // Accepted only for a copy given to that very machine (§5.6, permissions).
-      const copy = d.tasks?.applyChange(link.key, { task: item.task, state: item.state, ownerName: item.ownerName, ...(item.result !== undefined ? { result: item.result } : {}), entry: item.entry });
+      const copy = d.tasks?.applyChange(link.key, { task: item.task, state: item.state, ownerName: item.ownerName, ...(item.ownerId ? { ownerId: item.ownerId } : {}),
+        ...(item.result !== undefined ? { result: item.result } : {}), entry: item.entry });
       return answer(copy ? { outcome: 'accepted' } : { outcome: 'refused', reason: `aucune tâche ${item.task} confiée à ${link.address()}` });
     }
     if (item.kind === 'task.cancel') {
-      const r = d.tasks?.cancelFrom(link.daemonId, item.task, `${link.address()}:${item.by.name}`, item.reason) ?? 'unknown';
-      return answer(r === 'unknown' ? { outcome: 'refused', reason: `aucune tâche ${item.task} de ${link.address()}` } : { outcome: 'accepted' });
+      const cancel = () => {
+        const r = d.tasks?.cancelFrom(link.daemonId, item.task, `${link.address()}:${item.by.name}`, item.reason) ?? 'unknown';
+        answer(r === 'unknown' ? { outcome: 'refused', reason: `aucune tâche ${item.task} de ${link.address()}` } : { outcome: 'accepted' });
+      };
+      // Its give, sent just before, may still be on its way to a task (the seat check first): the cancel waits for it, or it
+      // would find nothing and the task would open after it.
+      const before = givingIn.get(`${link.daemonId}\n${item.task}`);
+      if (before) { void before.then(cancel, cancel); return; }
+      return cancel();
     }
     const here = bareName(item.to);
     const remote = { name: item.from.name, id: item.from.id };
@@ -370,8 +380,17 @@ export function createHub(d: HubDeps): Hub {
       const opened = d.outbox.items(link.key).find(i => i.kind === 'message' && i.rid === item.re && i.from.id === local.id && as.has(bareName(i.to)));
       if (opened) d.state.contact(link.key, local, remote, opened.at);
     }
+    // An answer from the owner of a task given from here, whose give's ack is late or lost: the copy still names its owner by
+    // the name it was given to, not yet by id. The give was taken there (only its owner there may name it), so it counts.
+    const byTask = (): boolean => {
+      if (item.kind !== 'message' || !item.reTask || link.dir !== 'out' || !local?.id) return false;
+      const copy = d.tasks?.get(item.reTask.task);
+      const as = new Set([remote.name, remote.id, item.reTask.as]);
+      return !!copy && copy.ownerMachine?.link === link.key && copy.giver === local.id && giving(link.key, copy.id)
+        && as.has(splitAddress(copy.ownerName)?.name ?? copy.ownerName);
+    };
     // D4 on the declaring side: a message or a task from the declared machine only within a contact, or a task between them.
-    const inContact = () => d.state.inContact(link.key, local ?? { name: here }, remote, item.at) || (!!local?.id && !!d.tasks?.contact(link.key, link.daemonId, local.id, remote));
+    const inContact = () => d.state.inContact(link.key, local ?? { name: here }, remote, item.at) || (!!local?.id && !!d.tasks?.contact(link.key, link.daemonId, local.id, remote)) || byTask();
     if (item.kind === 'task') {
       if (link.dir === 'out' && !inContact()) {
         const args = { to: here, days: String(CONTACT_MS / DAY) };
@@ -380,10 +399,13 @@ export function createHub(d: HubDeps): Hub {
       const giverName = item.from.program !== undefined ? `${item.from.program} (hors Ledge, ${link.address()})` : `${link.address()}:${item.from.name}`;
       const task = { kind: 'task' as const, giver: `${REMOTE_PREFIX}${link.daemonId}:${item.from.id}`, giverName,
         giverMachine: { daemonId: link.daemonId, name: link.address(), task: item.task }, to: item.to, title: item.title, ...(item.text ? { text: item.text } : {}) };
-      (d.deliverTask ? d.deliverTask(task) : Promise.resolve<{ reason: string; code?: string }>({ reason: 'tâches entre machines indisponibles' })).then(r => answer('task' in r
+      const gk = `${link.daemonId}\n${item.task}`;
+      const made = (d.deliverTask ? d.deliverTask(task) : Promise.resolve<{ reason: string; code?: string }>({ reason: 'tâches entre machines indisponibles' })).then(r => answer('task' in r
         ? { outcome: 'accepted', to: { id: r.task.owner, name: r.task.ownerName }, args: { task: r.task.id } }
         : { outcome: 'refused', reason: r.reason, ...(r.code ? { code: r.code } : {}) }),
       e => { receiving.delete(k); log(`peer ${link.address()}: task ${item.rid} not given: ${(e as Error).message}`); });
+      givingIn.set(gk, made);
+      void made.finally(() => { if (givingIn.get(gk) === made) givingIn.delete(gk); });
       return;
     }
     if (link.dir === 'out' && !inContact()) {
@@ -416,13 +438,17 @@ export function createHub(d: HubDeps): Hub {
       // What changed while the link was down, as if its change items had come; what the owner no longer has is lost (§5.6).
       for (const st of f.tasks) {
         const copy = d.tasks.get(st.task); const last = st.log[st.log.length - 1];
-        if (copy?.ownerMachine?.link === link.key && last && (copy.state !== st.state || copy.result !== st.result))
-          d.tasks.applyChange(link.key, { task: st.task, state: st.state, ownerName: st.ownerName, ...(st.result !== undefined ? { result: st.result } : {}), entry: last });
+        const owner = st.ownerId ? `remote:${link.key}:${st.ownerId}` : copy?.owner;
+        if (copy?.ownerMachine?.link === link.key && last && (copy.state !== st.state || copy.result !== st.result || copy.owner !== owner))
+          d.tasks.applyChange(link.key, { task: st.task, state: st.state, ownerName: st.ownerName, ...(st.ownerId ? { ownerId: st.ownerId } : {}),
+            ...(st.result !== undefined ? { result: st.result } : {}), entry: last });
       }
       for (const id of f.unknown) if (!giving(link.key, id)) d.tasks.lost(link.key, id);
       d.tasks.seen(link.key);
     }
   }
+  /** Gives received and still on their way to a task, by `<daemonId>\n<copy id>`: a cancel of one waits for it. */
+  const givingIn = new Map<string, Promise<unknown>>();
   /** A copy whose give still waits in the outbox: the other machine cannot know it yet, so its silence about it means nothing. */
   const giving = (key: string, copy: string) => d.outbox.items(key).some(i => i.kind === 'task' && i.task === copy);
   /** At each link, the copies this machine still shows open there, and that machine took, are asked about (§5.6). */
@@ -485,7 +511,7 @@ export function createHub(d: HubDeps): Hub {
   function tellDropped(key: string, items: PeerItem[], reason: string, code: PeerDropped['code']): void {
     const machine = addressOfKey(key);
     for (const item of items) {
-      if (item.kind === 'task') { d.tasks?.lost(key, item.task, reason); continue; }
+      if (item.kind === 'task') { d.tasks?.lost(key, item.task, reason, code); continue; }
       if (item.kind !== 'message') continue;
       const sender = d.store.get(item.from.id);
       if (!sender) continue;
@@ -612,7 +638,7 @@ export function createHub(d: HubDeps): Hub {
         const g = t.giverMachine; if (!g) return;
         const key = keyOfDaemon(g.daemonId);
         if (!key) return log(`peer ${shortDaemonId(g.daemonId)}: change of task ${t.id} not sent (machine unknown)`);
-        const item: PeerItem = { kind: 'task.change', rid: `${g.task}~${t.log.length}`, task: g.task, state: t.state, ownerName: t.ownerName,
+        const item: PeerItem = { kind: 'task.change', rid: `${g.task}~${t.log.length}`, task: g.task, state: t.state, ownerName: t.ownerName, ownerId: t.owner,
           ...(t.result !== undefined ? { result: t.result } : {}), entry, at: now() };
         if (d.outbox.put(key, item) === 'ok') { changed(); channelOf(key)?.send({ type: 'peer.item', item }); }
       },
