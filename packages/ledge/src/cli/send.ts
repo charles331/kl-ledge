@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { connect, sendMessageAndAwaitAck, type Client } from '../client.js';
-import { CODEX_HOOK_VAR } from '../spawn.js';
+import { IN_SESSION, SESSION_MS, senderOf } from './from.js';
 
-const USAGE = 'ledge send <nom> "<message>" [--summary <texte>]   write to another Ledge session';
-/** One deadline for connect and ack: Codex kills a hook after 5 s, and the hook calls this in-process. */
-const SEND_MS = 4000;
+const USAGE = 'ledge send <nom> "<message>" [--summary <texte>] [--from <programme>]   write to another Ledge session (--from: from a program outside Ledge)';
 
 /** The arguments of `ledge send`, or `undefined` when they do not fit its usage. */
 function sendUsage(args: string[]): { to: string; text: string; summary?: string } | undefined {
@@ -24,13 +22,15 @@ export const broadcastLine = (sent: string[], refused: { name: string; reason: s
 
 /** `ledge send` over an already-connected client: the hook sends on its own connection, where its `session.event` went,
  *  so the daemon knows the sender. `ms` is what is left of the shared deadline. */
-export async function sendOnClient(client: Client, args: string[], from: string, ms: number): Promise<{ line: string; code: number }> {
+export async function sendOnClient(client: Client, args: string[], from: string, ms: number, external?: string): Promise<{ line: string; code: number }> {
+  // The hook's path: an agent in its session writes in its own name.
+  if (args.includes('--from')) return { line: IN_SESSION, code: 1 };
   const parsed = sendUsage(args);
   if (!parsed) return { line: USAGE, code: 1 };
   const { to, text, summary } = parsed;
   let sent = false;
   try {
-    const pending = sendMessageAndAwaitAck(client, { type: 'session.message', rid: randomUUID(), from, to, text, ...(summary ? { summary } : {}) }, ms);
+    const pending = sendMessageAndAwaitAck(client, { type: 'session.message', rid: randomUUID(), from, to, text, ...(summary ? { summary } : {}), ...(external ? { external } : {}) }, ms);
     sent = true;
     const ack = await pending;
     if (ack.recipients) {
@@ -46,31 +46,34 @@ export async function sendOnClient(client: Client, args: string[], from: string,
   }
 }
 
-/** `ledge send <nom> "<message>" [--summary <texte>]`: one session writes to another through the daemon. `from`, when
- *  given, is the sender and skips the environment. */
+/** `ledge send <nom> "<message>" [--summary <texte>] [--from <programme>]`: one session, or a program outside Ledge, writes
+ *  to a session through the daemon. `from`, when given, is the sender and skips the environment. One rid per invocation:
+ *  a script retrying after a timeout runs the command again, a new message. */
 export async function sendMessage(args: string[], opts: { port?: number; env?: NodeJS.ProcessEnv; from?: string; timeoutMs?: number } = {}): Promise<{ line: string; code: number }> {
-  if (!sendUsage(args)) return { line: USAGE, code: 1 };
-  const env = opts.env ?? process.env;
-  const from = opts.from ?? (env[CODEX_HOOK_VAR] || env.LEDGE_SESSION);
-  if (!from) return { line: 'ledge send ne marche que dans une session lancée par Ledge', code: 1 };
-  const deadline = Date.now() + (opts.timeoutMs ?? SEND_MS);
+  const sender = opts.from !== undefined ? { args, by: opts.from, ms: SESSION_MS } : senderOf(args, opts.env ?? process.env, 'ledge send');
+  if (!sendUsage('line' in sender ? args.filter((a, i) => a !== '--from' && args[i - 1] !== '--from') : sender.args)) return { line: USAGE, code: 1 };
+  if ('line' in sender) return sender;
+  const { by: from } = sender; const external = 'external' in sender ? sender.external : undefined;
+  args = sender.args;
+  const deadline = Date.now() + (opts.timeoutMs ?? sender.ms);
   const left = () => Math.max(0, deadline - Date.now());
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: left() }); }
   catch { return { line: 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)', code: 1 }; }
-  try { return await sendOnClient(client, args, from, left()); }
+  try { return await sendOnClient(client, args, from, left(), external); }
   finally { await client.close(); }
 }
 
-const READ_USAGE = 'ledge read <id>   print a long message whole (its id is in the pointer you received)';
+const READ_USAGE = 'ledge read <id> [--from <programme>]   print a long message whole (its id is in the pointer you received)';
 const MAIL_ID = /^m[0-9a-f]{6,40}$/;
 
 /** `ledge read <id>` over an already-connected client, as its reader `by`: the body as written, newlines kept. */
-export async function readOnClient(client: Client, args: string[], by: string, ms: number): Promise<{ line: string; code: number }> {
+export async function readOnClient(client: Client, args: string[], by: string, ms: number, external?: string): Promise<{ line: string; code: number }> {
+  if (args.includes('--from')) return { line: IN_SESSION, code: 1 };
   const [id] = args;
   if (args.length !== 1 || !id || !MAIL_ID.test(id)) return { line: READ_USAGE, code: 1 };
   try {
-    client.send({ type: 'message.read', id, by });
+    client.send({ type: 'message.read', id, by, ...(external ? { external } : {}) });
     const body = await client.next('message.body', ms);
     if (body.text === undefined) return { line: `introuvable : ${body.reason ?? 'raison inconnue'}`, code: 1 };
     return { line: `De ${body.from} à ${body.to}, ${body.at} :\n${body.text}`, code: 0 };
@@ -79,18 +82,20 @@ export async function readOnClient(client: Client, args: string[], by: string, m
   }
 }
 
-/** `ledge read <id>`: a long message whole, for its receiver or its sender. */
+/** `ledge read <id> [--from <programme>]`: a long message whole, for its receiver or its sender (a program reads back its own). */
 export async function readMessage(args: string[], opts: { port?: number; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}): Promise<{ line: string; code: number }> {
-  if (args.length !== 1 || !MAIL_ID.test(args[0]!)) return { line: READ_USAGE, code: 1 };
-  const env = opts.env ?? process.env;
-  const by = env[CODEX_HOOK_VAR] || env.LEDGE_SESSION;
-  if (!by) return { line: 'ledge read ne marche que dans une session lancée par Ledge', code: 1 };
-  const deadline = Date.now() + (opts.timeoutMs ?? SEND_MS);
+  const sender = senderOf(args, opts.env ?? process.env, 'ledge read');
+  const bare = 'line' in sender ? args.filter((a, i) => a !== '--from' && args[i - 1] !== '--from') : sender.args;
+  if (bare.length !== 1 || !MAIL_ID.test(bare[0]!)) return { line: READ_USAGE, code: 1 };
+  if ('line' in sender) return sender;
+  const { by } = sender; const external = 'external' in sender ? sender.external : undefined;
+  args = sender.args;
+  const deadline = Date.now() + (opts.timeoutMs ?? sender.ms);
   const left = () => Math.max(0, deadline - Date.now());
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: left() }); }
   catch { return { line: 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)', code: 1 }; }
-  try { return await readOnClient(client, args, by, left()); }
+  try { return await readOnClient(client, args, by, left(), external); }
   finally { await client.close(); }
 }
 
