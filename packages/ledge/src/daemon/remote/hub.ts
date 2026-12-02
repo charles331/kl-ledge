@@ -248,8 +248,10 @@ export function createHub(d: HubDeps): Hub {
     if ('code' in no) return refusal(rid, no.code, no.args);
     const { contact, task } = no;
     const at = now();
-    // A task given from there: its copy's id, and the name it was given to here (a pass here keeps it).
-    const given = task?.giverMachine ? { task: task.giverMachine.task, as: task.log.find(e => e.op === 'give')?.toName ?? task.ownerName } : undefined;
+    // A task given from there: its copy's id, and the session it was given to here, by name and id (a pass here keeps them).
+    const gave = task?.log.find(e => e.op === 'give');
+    const given = task?.giverMachine
+      ? { task: task.giverMachine.task, as: gave?.toName ?? task.ownerName, ...(gave?.to ? { id: gave.to } : {}) } : undefined;
     const item: PeerItem = { kind: 'message', rid, from, to: rest, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}), at,
       ...(contact?.rid ? { re: contact.rid, reAs: contact.here.name } : {}), ...(given ? { reTask: given } : {}) };
     const r = await ship(target, addr, item, () => { if (s) d.sent.record(s.id, { rid, at, to: `${addr}:${rest}`, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}) }); });
@@ -381,11 +383,12 @@ export function createHub(d: HubDeps): Hub {
       if (opened) d.state.contact(link.key, local, remote, opened.at);
     }
     // An answer from the owner of a task given from here, whose give's ack is late or lost: the copy still names its owner by
-    // the name it was given to, not yet by id. The give was taken there (only its owner there may name it), so it counts.
+    // the name or the id it was given to, not yet by the owner's id. The give was taken there (only its owner there may name
+    // it), so it counts when the copy's address is the answering session or the one the task was given to, by name or by id.
     const byTask = (): boolean => {
       if (item.kind !== 'message' || !item.reTask || link.dir !== 'out' || !local?.id) return false;
       const copy = d.tasks?.get(item.reTask.task);
-      const as = new Set([remote.name, remote.id, item.reTask.as]);
+      const as = new Set([remote.name, remote.id, item.reTask.as, ...(item.reTask.id ? [item.reTask.id] : [])]);
       return !!copy && copy.ownerMachine?.link === link.key && copy.giver === local.id && giving(link.key, copy.id)
         && as.has(splitAddress(copy.ownerName)?.name ?? copy.ownerName);
     };
