@@ -8,7 +8,7 @@ import { SEEN_MAX, SEEN_TTL_MS, createSeen, seenJournal, type PeerAck } from '..
 
 const T0 = '2026-12-02T20:00:00.000Z';
 const later = (ms: number) => new Date(Date.parse(T0) + ms).toISOString();
-const msg = (rid: string, at = T0): PeerItem => ({ kind: 'message', rid, from: { id: 's1', name: 'Chef', tool: 'claude' }, to: 'Otto', text: 'bonjour', at });
+const msg = (rid: string, at = T0): PeerItem => ({ kind: 'message', rid, from: { id: 's1', name: 'Nova', tool: 'claude' }, to: 'Otto', text: 'bonjour', at });
 const notice = (rid: string): PeerItem => ({ kind: 'notice', rid, about: 'r1', sender: 's1', to: 'Otto', text: 'bonjour', reason: 'fermée', at: T0 });
 const isItem = (x: unknown): x is PeerItem => PeerItemSchema.safeParse(x).success;
 const ack = (rid: string): PeerAck => ({ type: 'peer.ack', rid, outcome: 'accepted' });

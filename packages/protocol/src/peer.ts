@@ -5,7 +5,7 @@ import { ToolSchema } from './session.js';
 
 /** The link's version: a later one is chosen only when both sides list it. */
 export const PEER_CAPS = ['peer-1'] as const;
-/** A machine's own name, the `PC` of `PC:Chef`: what an address part allows, so it never holds the `:` it is split on. */
+/** A machine's own name, the `PC` of `PC:Nova`: what an address part allows, so it never holds the `:` it is split on. */
 export const PeerNameSchema = z.string().regex(/^[A-Za-z0-9._-]{1,32}$/);
 /** The default name: the hostname reduced to what a name allows (`DESKTOP-4F2K`), `machine` when nothing is left. */
 export const peerNameOf = (hostname: string): string => hostname.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 32) || 'machine';

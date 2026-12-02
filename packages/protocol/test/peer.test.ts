@@ -3,7 +3,7 @@ import { HELD_TEXT, PEER_TEXT, PeerFrameSchema, PeerNameSchema, PeerStatusSchema
 
 const ID = 'a3f9c1'.padEnd(32, '0');
 const AT = '2026-12-02T20:00:00.000Z';
-const message = { kind: 'message', rid: 'r1', from: { id: 's1', name: 'Chef', tool: 'claude' }, to: 'Otto', text: 'bonjour', at: AT };
+const message = { kind: 'message', rid: 'r1', from: { id: 's1', name: 'Nova', tool: 'claude' }, to: 'Otto', text: 'bonjour', at: AT };
 
 describe('peer protocol (cross-machine sessions)', () => {
   it('reduces a hostname to a machine name and refuses a name an address cannot hold', () => {
@@ -23,7 +23,7 @@ describe('peer protocol (cross-machine sessions)', () => {
       { type: 'peer.refused', reason: 'daemon-old', version: '0.72.0' },
       { type: 'peer.item', item: message },
       { type: 'peer.item', item: { kind: 'notice', rid: 'n1', about: 'r1', sender: 's1', to: 'Otto', text: 'bonjour', reason: 'Otto est fermé', at: AT } },
-      { type: 'peer.ack', rid: 'r1', outcome: 'refused', code: 'no_contact', args: { to: 'Chef', days: '30' } },
+      { type: 'peer.ack', rid: 'r1', outcome: 'refused', code: 'no_contact', args: { to: 'Nova', days: '30' } },
       { type: 'peer.directory', rows: [{ name: 'Otto', tool: 'claude', state: 'idle', via: 'ledge', reachable: true }], at: AT }
     ];
     for (const f of frames) expect(PeerFrameSchema.parse(f)).toEqual(f);

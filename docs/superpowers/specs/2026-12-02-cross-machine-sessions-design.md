@@ -238,9 +238,9 @@ So across machines the guarantee is **at least once, never a loss within the sta
 ### 5.6 Tasks across machines
 
 - **Where the task lives.** On the owner's machine (the VM). Its giver is recorded as remote: `giver` is
-  `<daemonId>/<sessionId>`, `giverName` is `Chef`, and `giverMachine { daemonId, name }` is added (protocol first).
+  `<daemonId>/<sessionId>`, `giverName` is `Nova`, and `giverMachine { daemonId, name }` is added (protocol first).
 - **Changes going back.** Every change the giver must know goes to the VM's outbox towards the PC: take, done with its
-  result, refuse, drop. The PC's daemon types it to `Chef` as `<ledge-task>`, its `from` being `VM:VM-test`. If `Chef` has
+  result, refuse, drop. The PC's daemon types it to `Nova` as `<ledge-task>`, its `from` being `VM:VM-test`. If `Nova` has
   ended, the rule for an ended local giver applies.
 - **The final state is recovered within 90 days (D3), and its expiry is said.**
   - On every `peer.welcome`, the giver's daemon asks the owner's daemon the current state of each task it gave there that
@@ -278,7 +278,7 @@ So across machines the guarantee is **at least once, never a loss within the sta
   - **How long it lasts.** A task's contact lasts as long as the task exists on the VM. A message's contact lasts 30
     days after the PC session's last message to that VM session: the same as the message retention (D4).
   - **When the VM checks it.** Once, on the VM, when the reply is written. A reply outside the contact is refused there,
-    at once, with a reason the agent can act on: « Chef (PC) ne t'a pas écrit depuis plus de 30 jours : réponse
+    at once, with a reason the agent can act on: « Nova (PC) ne t'a pas écrit depuis plus de 30 jours : réponse
     refusée ».
   - **When the PC checks it.** On receipt, against the time the reply was written, not the time it arrives. A reply
     written within the contact and kept while the PC was off is therefore accepted whenever it arrives, within the 30 days of retention.
@@ -366,7 +366,7 @@ So across machines the guarantee is **at least once, never a loss within the sta
 ## 8. Visible changes (mockups by design-ux, approved by Guillaume, before any front work)
 
 1. **The sender from another machine** of a `<ledge-message>` / `<ledge-task>`: in Desktop's session page, the phone and
-   the TUI. Shown as `PC:Chef` or « Chef · PC ».
+   the TUI. Shown as `PC:Nova` or « Nova · PC ».
 2. **Desktop's tasks view and « À toi »:** the tasks a local session gave to another machine, from the giver's copy
    (owner with machine, state « vu à HH:MM », possibly a « VM injoignable depuis… » hint).
 3. **Settings › Machines:**

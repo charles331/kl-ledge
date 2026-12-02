@@ -20,7 +20,7 @@ const CONTACTS_MAX = 5000;
 
 export interface PeerState {
   readonly daemonId: string;
-  /** This machine's name, the `PC` of `PC:Chef`: set by the user (lot 3), else the hostname reduced. */
+  /** This machine's name, the `PC` of `PC:Nova`: set by the user (lot 3), else the hostname reduced. */
   name(): string;
   /** A declared machine's welcome on entry `entry`: `pinned` the first time, `same` when it is the pinned daemon (its name and
    *  version refreshed), `changed` when another daemon answers there (kept aside, the pin unchanged). */

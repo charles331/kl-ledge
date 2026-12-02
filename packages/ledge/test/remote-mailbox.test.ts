@@ -26,30 +26,30 @@ beforeEach(() => {
 
 describe('mailbox: a sender on another machine', () => {
   it('types the message with the address to answer at, and keeps no card on this machine', async () => {
-    const ack = box.submit({ type: 'session.message', rid: 'p1', from: FROM, to: 'Otto', text: 'Salut' }, { remote: { address: 'PC:Chef', tool: 'claude' } });
+    const ack = box.submit({ type: 'session.message', rid: 'p1', from: FROM, to: 'Otto', text: 'Salut' }, { remote: { address: 'PC:Nova', tool: 'claude' } });
     expect(ack.outcome).toBe('accepted');
     await flush();
-    expect(typed[0]![1]).toContain('from="PC:Chef"');
-    expect(typed[0]![1]).toContain('SendMessage vers PC:Chef');
+    expect(typed[0]![1]).toContain('from="PC:Nova"');
+    expect(typed[0]![1]).toContain('SendMessage vers PC:Nova');
     expect(sentCalls).toEqual([]);
   });
 
-  it('tells a codex receiver to answer with ledge send PC:Chef', async () => {
+  it('tells a codex receiver to answer with ledge send PC:Nova', async () => {
     store.upsert(mk('s1', { tool: 'codex' }));
-    box.submit({ type: 'session.message', rid: 'p1', from: FROM, to: 'Otto', text: 'Salut' }, { remote: { address: 'PC:Chef', tool: 'claude' } });
+    box.submit({ type: 'session.message', rid: 'p1', from: FROM, to: 'Otto', text: 'Salut' }, { remote: { address: 'PC:Nova', tool: 'claude' } });
     await flush();
-    expect(typed[0]![1]).toContain('ledge send PC:Chef');
+    expect(typed[0]![1]).toContain('ledge send PC:Nova');
   });
 
   it('gives a failure to its machine rather than to a local session', async () => {
     answer = async () => 'no terminal';
-    box.submit({ type: 'session.message', rid: 'p1', from: FROM, to: 'Otto', text: 'Salut' }, { remote: { address: 'PC:Chef', tool: 'claude' } });
+    box.submit({ type: 'session.message', rid: 'p1', from: FROM, to: 'Otto', text: 'Salut' }, { remote: { address: 'PC:Nova', tool: 'claude' } });
     await flush(); await flush();
     expect(failed).toEqual([['p1', 'no terminal']]);
     expect(sentCalls).toEqual([]);
   });
 
   it('refuses a remote message whose sender id is not a remote one', () => {
-    expect(box.submit({ type: 'session.message', rid: 'p1', from: 's1', to: 'Otto', text: 'Salut' }, { remote: { address: 'PC:Chef', tool: 'claude' } }).outcome).toBe('refused');
+    expect(box.submit({ type: 'session.message', rid: 'p1', from: 's1', to: 'Otto', text: 'Salut' }, { remote: { address: 'PC:Nova', tool: 'claude' } }).outcome).toBe('refused');
   });
 });

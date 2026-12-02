@@ -59,21 +59,21 @@ describe('remote state (peers.json, daemon-id)', () => {
     let clock = T0;
     const { make } = setup(() => clock);
     const s = make();
-    s.contact(A, 'Otto', 'Chef', T0);
-    expect(s.inContact(A, 'Otto', 'Chef', later(CONTACT_MS))).toBe(true);
-    expect(s.inContact(A, 'Otto', 'Chef', later(CONTACT_MS + 1))).toBe(false);
+    s.contact(A, 'Otto', 'Nova', T0);
+    expect(s.inContact(A, 'Otto', 'Nova', later(CONTACT_MS))).toBe(true);
+    expect(s.inContact(A, 'Otto', 'Nova', later(CONTACT_MS + 1))).toBe(false);
     expect(s.inContact(A, 'Otto', 'Pim', T0)).toBe(false);
-    expect(s.inContact(B, 'Otto', 'Chef', T0)).toBe(false);
+    expect(s.inContact(B, 'Otto', 'Nova', T0)).toBe(false);
     // A later message moves the window; an older one arriving late does not move it back.
-    s.contact(A, 'Otto', 'Chef', later(10 * 24 * 3600 * 1000));
-    s.contact(A, 'Otto', 'Chef', T0);
-    expect(s.inContact(A, 'Otto', 'Chef', later(CONTACT_MS + 1))).toBe(true);
+    s.contact(A, 'Otto', 'Nova', later(10 * 24 * 3600 * 1000));
+    s.contact(A, 'Otto', 'Nova', T0);
+    expect(s.inContact(A, 'Otto', 'Nova', later(CONTACT_MS + 1))).toBe(true);
     await s.flush();
-    expect(make().inContact(A, 'Otto', 'Chef', later(CONTACT_MS + 1))).toBe(true);
+    expect(make().inContact(A, 'Otto', 'Nova', later(CONTACT_MS + 1))).toBe(true);
     // Past its window a contact is dropped at the next save.
     clock = later(50 * 24 * 3600 * 1000);
-    const t = make(); t.contact(B, 'Pim', 'Chef', clock); await t.flush();
-    expect(make().inContact(A, 'Otto', 'Chef', later(CONTACT_MS))).toBe(false);
+    const t = make(); t.contact(B, 'Pim', 'Nova', clock); await t.flush();
+    expect(make().inContact(A, 'Otto', 'Nova', later(CONTACT_MS))).toBe(false);
   });
 
   it('reads a damaged peers.json part by part', () => {

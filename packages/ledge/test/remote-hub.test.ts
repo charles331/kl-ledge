@@ -71,7 +71,7 @@ function pair(o: { vmHost?: string } = {}) {
     return { stop: () => ws.close() };
   } });
   const machines: Machine[] = [{ id: 'local', label: 'Local' }, { id: 'vm', label: 'VM', ssh: 'vm' }];
-  pc.store.upsert(mk('c1', 'Chef')); pc.store.upsert(mk('p1', 'Pim'));
+  pc.store.upsert(mk('c1', 'Nova')); pc.store.upsert(mk('p1', 'Pim'));
   vm.store.upsert(mk('o1', 'Otto')); vm.store.upsert(mk('v2', 'Vic'));
   pc.hub.machinesChanged(machines);
   return { pc, get vm() { return vm; }, set vm(v: Side) { vm = v; }, net, machines,
@@ -91,7 +91,7 @@ async function send(s: Side, from: string, to: string, text?: string, rid?: stri
 }
 
 describe('cross-machine hub: two daemons over an in-memory link', () => {
-  it('carries a message to VM:Otto, typed with the address to answer at, and the reply back to PC:Chef', async () => {
+  it('carries a message to VM:Otto, typed with the address to answer at, and the reply back to PC:Nova', async () => {
     const { pc, vm } = pair();
     await flush();
     expect(pc.hub.status()[0]).toMatchObject({ address: 'VM', direction: 'out', state: 'linked' });
@@ -99,28 +99,28 @@ describe('cross-machine hub: two daemons over an in-memory link', () => {
     expect(ack.outcome).toBe('accepted');
     await flush();
     expect(vm.typed[0]![0]).toBe('o1');
-    expect(vm.typed[0]![1]).toContain('from="PC:Chef"');
+    expect(vm.typed[0]![1]).toContain('from="PC:Nova"');
     expect(vm.typed[0]![1]).toContain('bonjour Otto');
-    const reply = await send(vm, 'o1', 'PC:Chef', 'merci');
+    const reply = await send(vm, 'o1', 'PC:Nova', 'merci');
     expect(reply.outcome).toBe('accepted');
     await flush();
     expect(pc.typed[0]![0]).toBe('c1');
     expect(pc.typed[0]![1]).toContain('from="VM:Otto"');
     // Each side's `who`: the PC sees VM's sessions, the VM its contacts on the PC.
     expect(pc.hub.status()[0]!.rows.map(r => r.name).sort()).toEqual(['Otto', 'Vic']);
-    expect(vm.hub.status()[0]).toMatchObject({ address: 'PC', direction: 'in', state: 'linked', rows: [{ name: 'Chef' }] });
+    expect(vm.hub.status()[0]).toMatchObject({ address: 'PC', direction: 'in', state: 'linked', rows: [{ name: 'Nova' }] });
   });
 
   it('refuses a reply from a session nobody wrote to (D4), on the VM and again on the PC', async () => {
     const { pc, vm } = pair();
     await flush();
     await send(pc, 'c1', 'VM:Otto');
-    const ack = await send(vm, 'v2', 'PC:Chef');
-    expect(ack).toMatchObject({ outcome: 'refused', code: 'no_contact', args: { to: 'Chef' } });
+    const ack = await send(vm, 'v2', 'PC:Nova');
+    expect(ack).toMatchObject({ outcome: 'refused', code: 'no_contact', args: { to: 'Nova' } });
     expect(pc.typed).toEqual([]);
     // A contact past its 30 days is refused too.
     clock = new Date(Date.parse(T0) + 31 * 24 * 3600 * 1000).toISOString();
-    expect((await send(vm, 'o1', 'PC:Chef')).code).toBe('no_contact');
+    expect((await send(vm, 'o1', 'PC:Nova')).code).toBe('no_contact');
   });
 
   it('holds a message while the VM is down and delivers it when the link comes back, once', async () => {
@@ -140,7 +140,7 @@ describe('cross-machine hub: two daemons over an in-memory link', () => {
     await flush();
     await send(t.pc, 'c1', 'VM:Otto');
     t.down(); await flush();
-    const ack = await send(t.vm, 'o1', 'PC:Chef', 'résultat');
+    const ack = await send(t.vm, 'o1', 'PC:Nova', 'résultat');
     expect(ack).toMatchObject({ outcome: 'held', code: 'held_down' });
     await t.up();
     expect(t.pc.typed.some(([id, x]) => id === 'c1' && x.includes('résultat'))).toBe(true);

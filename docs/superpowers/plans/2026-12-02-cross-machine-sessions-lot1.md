@@ -5,7 +5,7 @@ Spec: `docs/superpowers/specs/2026-12-02-cross-machine-sessions-design.md`, with
 
 ## Decisions taken with the lead for this lot
 
-- **The raw address in today's cards.** The address (`PC:Chef`, `VM:VM-test`) shows raw in the existing cards of Desktop,
+- **The raw address in today's cards.** The address (`PC:Nova`, `VM:VM-test`) shows raw in the existing cards of Desktop,
   the phone and the TUI until lot 3. This is accepted (Guillaume, 2026-12-02), with no option to turn it off.
 - **This machine's name.** It is kept in `~/.ledge/peers.json` (`name`, optional), and the default is the hostname
   reduced to `[A-Za-z0-9._-]{1,32}`.
@@ -65,7 +65,7 @@ packages/ledge/src/cli/who.ts        MACHINE column, remote rows, --all-machines
    - `submit(m, { sender })` takes a remote sender, typed with its address;
    - `fail` of a remote-sent message calls `remoteFailed(m, reason)` instead of a local notice;
    - no `sent` card for a remote sender.
-   - Tests: the typed text carries `from="PC:Chef"` and the reply note `ledge send PC:Chef`; a failure goes to the
+   - Tests: the typed text carries `from="PC:Nova"` and the reply note `ledge send PC:Nova`; a failure goes to the
      callback.
 6. **Link** (`remote/link.ts`).
    - Outbound:

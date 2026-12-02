@@ -32,7 +32,7 @@ export interface MailboxDeps {
   remoteFailed?: (m: { rid: string; from: string; to: string; text: string }, reason: string) => void;
 }
 /** A message's sender on another machine (spec 2026-12-02-cross-machine-sessions): `from` is `remote:<daemon id>:<session id>`,
- *  its typed name the address it is answered at (`PC:Chef`). */
+ *  its typed name the address it is answered at (`PC:Nova`). */
 export const REMOTE_PREFIX = 'remote:';
 export const isRemoteId = (id: string): boolean => id.startsWith(REMOTE_PREFIX);
 export interface RemoteSender { address: string; tool?: Tool }

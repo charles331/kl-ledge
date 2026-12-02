@@ -39,7 +39,7 @@ describe('outbound link (ssh … ledge bridge --peer)', () => {
     cleanup.push(() => link.stop());
     await until(() => !!got.linked);
     expect(got.linked).toEqual(welcome);
-    got.channel!.send({ type: 'peer.item', item: { kind: 'message', rid: 'r1', from: { id: 's1', name: 'Chef' }, to: 'Otto', text: 'x', at: '2026-12-02T20:00:00.000Z' } });
+    got.channel!.send({ type: 'peer.item', item: { kind: 'message', rid: 'r1', from: { id: 's1', name: 'Nova' }, to: 'Otto', text: 'x', at: '2026-12-02T20:00:00.000Z' } });
     await until(() => got.frames.length === 1);
     expect(got.frames[0]).toEqual({ type: 'peer.ack', rid: 'r1', outcome: 'accepted' });
     link.stop();
