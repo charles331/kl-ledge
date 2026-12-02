@@ -111,10 +111,13 @@ export function MessageCard({ item, self, peer, header, folded, lit, time, onFol
 function Status({ item, peer, short }: { item: SentItem; peer: string; short?: boolean }): JSX.Element {
   const { t } = useI18n();
   const tm = t.session.message;
+  // A send to another machine its daemon keeps while that machine is down (#81): said, and when it will go. Waiting on an
+  // answer while the link is up (`late`) is today's « Envoi… ».
+  const held = item.status === 'sending' && item.held?.why === 'down' ? item.held.machine : null;
   // « lu » does not cross machines (#81): a message to another machine's session stops at « Remis ».
-  const label = item.status === 'read' ? tm.readBy(peer) : item.status === 'delivered' && remoteOf(peer) ? tm.deliveredRemote : tm[item.status];
+  const label = held !== null ? tm.held(held) : item.status === 'read' ? tm.readBy(peer) : item.status === 'delivered' && remoteOf(peer) ? tm.deliveredRemote : tm[item.status];
   return (
-    <span className={cls('message-read', item.status === 'read' && 'is-read')} title={label}>
+    <span className={cls('message-read', item.status === 'read' && 'is-read', held !== null && 'is-held')} title={held !== null ? tm.heldTip(held) : label}>
       <i aria-hidden="true">{STATUS_MARK[item.status]}</i>{short ? <span className="visually-hidden">{label}</span> : item.status === 'read' ? tm.seen : label}
     </span>
   );

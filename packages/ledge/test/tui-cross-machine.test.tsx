@@ -38,6 +38,32 @@ describe('ledge tui: a session on another machine', () => {
     expect(english.find(l => l.includes('received from'))).toMatch(/✉ received from Nova \(PC\)/);
   });
 
+  it('a send another machine cannot take yet waits; one sent away is given up with its cause, in yellow (scenario 3)', () => {
+    const drop = (id: string, code: 'expired' | 'identity' | 'removed'): ThreadItem =>
+      ({ kind: 'notice', id, at: T(5), turn: 1, notice: 'other', status: 'dropped', name: 'VM:VM-test', text: '…', dropped: { code, address: 'VM:VM-test', machine: 'VM' } });
+    const items: ThreadItem[] = [
+      { kind: 'prompt', id: 'p1', at: T(0), turn: 1, text: 'Relance' },
+      { kind: 'sent', id: 's1', at: T(1), turn: 1, to: 'VM:VM-test', status: 'sending', held: { machine: 'VM', why: 'down' }, text: 'Corrige la 0043 et relance tout.' },
+      { kind: 'sent', id: 's2', at: T(2), turn: 1, to: 'VM:VM-test', status: 'sending', held: { machine: 'VM', why: 'late' }, text: 'Et dis-moi.' },
+      drop('n1', 'expired'), drop('n2', 'identity'), drop('n3', 'removed'),
+      { kind: 'notice', id: 'n4', at: T(6), turn: 1, notice: 'other', task: 't-38', name: 'Ledge', summary: 'abandonnée : …', text: '…', dropped: { code: 'task_expired', address: 'VM:VM-test', machine: 'VM' } }
+    ];
+    // Wide enough that no line wraps.
+    const v = threadView(items, { ...o, width: 140 });
+    const lines = text(v.lines);
+    expect(lines.some(l => /envoyé à VM-test \(VM\).*… en attente : VM n’est pas joignable/.test(l))).toBe(true);
+    expect(lines.some(l => /envoyé à VM-test \(VM\).*envoi…/.test(l))).toBe(true);
+    for (const said of ['Message à VM-test (VM) jeté : VM injoignable depuis 7 jours', 'Message à VM-test (VM) jeté : la nouvelle identité de VM a été acceptée sans l’envoyer',
+      'Message à VM-test (VM) jeté : VM a été retirée de vos machines', 'Tâche t-38 expirée sur VM avant que son résultat te parvienne']) {
+      const i = lines.findIndex(l => l.includes(said));
+      expect(i).toBeGreaterThan(-1);
+      expect(v.lines[i]!.every(seg => seg.color === C.yellow)).toBe(true);
+    }
+    const english = text(threadView(items, { ...o, t: en, width: 140 }).lines);
+    expect(english.some(l => l.includes('… waiting: VM cannot be reached'))).toBe(true);
+    expect(english.some(l => l.includes('Task t-38 expired on VM before its result reached you'))).toBe(true);
+  });
+
   it('a message received from another machine is selected like an OpenRig element and marked in coral', () => {
     const v = threadView(thread, o);
     expect(v.remote.get('r1')).toBe('PC:Nova');

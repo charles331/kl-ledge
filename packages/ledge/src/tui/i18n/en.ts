@@ -64,6 +64,13 @@ export const en: Messages = {
     since: (label, t) => `${label} · for ${t}`,
     wants: name => `${name} wants to run`, colon: ':', sentTo: 'sent to', receivedFrom: 'received from',
     taskFrom: 'Task from',
+    held: (m: string) => `waiting: ${m} cannot be reached`,
+    dropped: {
+      expired: (to: string, m: string) => `Message to ${to} dropped: ${m} unreachable for 7 days`,
+      identity: (to: string, m: string) => `Message to ${to} dropped: ${m}’s new identity was accepted without sending it`,
+      removed: (to: string, m: string) => `Message to ${to} dropped: ${m} was removed from your machines`
+    },
+    taskExpired: (id: string, m: string) => `Task ${id} expired on ${m} before its result reached you`,
     senderAddress: 'the sender’s address',
     decision: { accept: 'allowed', deny: 'denied', always: 'always allowed', unknown: 'answered in the terminal' },
     above: n => `↑ ${n} above`, scrolled: (above, below) => `${above ? `↑ ${above} above · ` : ''}↓ ${below} · G end`,

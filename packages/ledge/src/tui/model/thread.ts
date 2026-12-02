@@ -111,6 +111,9 @@ function itemLines(it: ThreadItem, o: Opts): Line[] {
       return row([{ text: `  ${g.helper} `, color: C.violet }], [{ text: it.agentType ? `${it.agentType} ` : '', color: C.dim }, { text: oneLine(it.task), color: C.violet }],
         [{ text: it.state === 'working' ? t.state.working : t.session.helperDone, color: C.faint }], width, { indent: 4, max: o.cap(CAP.helper), more: more() });
     case 'sent': {
+      // A send its daemon keeps while the other machine is down (#81): « … en attente : VM n'est pas joignable ».
+      if (it.status === 'sending' && it.held?.why === 'down')
+        return message([{ text: `${t.session.sentTo} `, color: C.dim }, ...whoSegs(it.to)], it.summary ?? it.text, [{ text: `… ${t.session.held(it.held.machine)}`, color: C.faint }]);
       const status = it.status === 'read' ? `${g.ok}${g.ok} ` : it.status === 'delivered' ? `${g.ok} ` : '';
       return message([{ text: `${t.session.sentTo} `, color: C.dim }, ...whoSegs(it.to)], it.summary ?? it.text,
         [{ text: `${status}${t.session.sent[it.status]}`, color: it.status === 'failed' ? C.red : it.status === 'sending' ? C.faint : C.green }]);
@@ -119,6 +122,14 @@ function itemLines(it: ThreadItem, o: Opts): Line[] {
     // A task the session handed over (#92): its plain line says to whom; the summary alone is the title.
     // « Rattacher à Ledge »: the moment it came under Ledge, a dated rule across the thread (docs/mockups/ledge-rattacher.html s9 D).
     case 'notice': if (it.adopted) return [[{ text: `── ${it.adopted === 'pane' ? t.adopt.markPane : t.adopt.markResume} · ${clock(it.at)} ──`, color: C.dim }]];
+      if (it.dropped) {
+        // A send to another machine given up before it arrived, or a task whose result expired there (#81): a warning line.
+        const d = it.dropped;
+        const remote = remoteAddress(d.address);
+        const to = remote ? `${remote.name} (${remote.machine})` : d.address;
+        const said = d.code === 'task_expired' ? t.session.taskExpired(it.task ?? '', d.machine) : t.session.dropped[d.code](to, d.machine);
+        return row([{ text: '  · ', color: C.yellow }], [{ text: said, color: C.yellow }], null, width, { max: o.cap(CAP.notice), more: more() });
+      }
       {
         // A task from a session on another machine says whose it is: « Tâche de Nova (PC) · t-41 … » (mockup ledge-cross-machine, scenario 3).
         const from = it.task && !it.outgoing && it.name && remoteAddress(it.name) ? `${t.session.taskFrom} ${remoteAddress(it.name)!.name} (${remoteAddress(it.name)!.machine}) · ` : '';

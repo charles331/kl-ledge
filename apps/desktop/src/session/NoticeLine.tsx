@@ -4,7 +4,7 @@ import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { cls } from '../shell/cls';
 import { SHELL_ICONS } from '../shell/icons';
-import { sayWho } from './remote';
+import { sayWho, whoText } from './remote';
 
 /** The notices that tell of something gone wrong: said in a warning tone. */
 const WARN = new Set(['held', 'denied', 'expired', 'refused', 'dropped']);
@@ -26,6 +26,7 @@ export function NoticeLine({ item, peer, onOpenPeer, onOpenTask }: NoticeLinePro
   const { t } = useI18n();
   const tn = t.session.notice;
   const name = peer?.name ?? item.name ?? tn.anotherSession;
+  const dropped = item.notice === 'other' ? item.dropped : undefined;
   let title: ReactNode;
   switch (item.notice) {
     case 'idle': title = sayWho(n => tn.idle(n, item.time), name); break;
@@ -38,12 +39,14 @@ export function NoticeLine({ item, peer, onOpenPeer, onOpenTask }: NoticeLinePro
       title = `${tn.messages(count, to)} ${tn.status[item.status ?? 'unknown'](count > 1)}`;
       break;
     }
-    // A task: given to this session, or (issue #92) one it handed over, said by what it did.
-    default: title = item.task ? sayWho(item.outgoing && item.taskOp ? tn.taskOut[item.taskOp] : tn.taskFrom, name) : tn.other;
+    // A send to another machine given up before it arrived (#81), said by why; a task whose result expired there.
+    default: title = dropped ? (dropped.code === 'task_expired' ? tn.taskExpired(item.task ?? '', dropped.machine) : tn.dropped[dropped.code](whoText(dropped.address), dropped.machine))
+      // A task: given to this session, or (issue #92) one it handed over, said by what it did.
+      : item.task ? sayWho(item.outgoing && item.taskOp ? tn.taskOut[item.taskOp] : tn.taskFrom, name) : tn.other;
   }
   // A task Ledge or another session gave (roles spec §3.5): « TÂCHE » instead of « Avis automatique ».
   const kicker = item.task ? tn.task : tn.kicker;
-  const warn = item.notice === 'unavailable' || item.notice === 'expired' || (item.notice === 'delivery' && WARN.has(item.status ?? ''));
+  const warn = item.notice === 'unavailable' || item.notice === 'expired' || (item.notice === 'delivery' && WARN.has(item.status ?? '')) || dropped !== undefined;
   return (
     <div className={cls('notice-line', warn && 'warn', item.task && 'notice-task')} data-notice={item.id} role="note" title={item.text}>
       <div className="notice-head">
@@ -53,7 +56,7 @@ export function NoticeLine({ item, peer, onOpenPeer, onOpenTask }: NoticeLinePro
         {item.task && onOpenTask && <button type="button" className="message-link" onClick={() => onOpenTask(item.task!)}>{tn.seeTask}<Icon d={ICONS.chevronRight.d} size={12} /></button>}
         {peer && item.notice !== 'delivery' && <button type="button" className="message-link" onClick={onOpenPeer}>{tn.open(peer.name)}<Icon d={ICONS.chevronRight.d} size={12} /></button>}
       </div>
-      {item.summary && <blockquote className="notice-summary">{item.summary}</blockquote>}
+      {item.summary && !dropped && <blockquote className="notice-summary">{item.summary}</blockquote>}
     </div>
   );
 }

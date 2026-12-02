@@ -1203,6 +1203,8 @@ export const en: Messages = {
       sent: 'Message sent', received: 'Message received',
       readBy: (n) => `Read by ${n}`, delivered: 'Delivered, not read yet', sending: 'Sending…',
       deliveredRemote: 'Delivered', failed: 'Not delivered',
+      held: (m: string) => `Waiting: ${m} cannot be reached`,
+      heldTip: (m: string) => `Kept by Ledge, sent as soon as ${m} answers. Dropped after 7 days.`,
       conversation: (n, k) => `Conversation with ${n} · ${k} messages`, fold: 'Fold', unfold: 'Unfold',
       readAll: 'Read the whole message', showLess: 'Show less', seeIn: (n) => `See it in ${n}'s thread`,
       address: (a) => `Address: ${a}`,
@@ -1281,6 +1283,12 @@ export const en: Messages = {
     },
     notice: {
       task: 'TASK', taskFrom: (name: string) => `Task from ${name}`, seeTask: 'See the task',
+      dropped: {
+        expired: (to: string, m: string) => `Message to ${to} dropped: ${m} unreachable for 7 days`,
+        identity: (to: string, m: string) => `Message to ${to} dropped: ${m}’s new identity was accepted without sending it`,
+        removed: (to: string, m: string) => `Message to ${to} dropped: ${m} was removed from your machines`
+      },
+      taskExpired: (id: string, m: string) => `Task ${id} expired on ${m} before its result reached you`,
       taskOut: {
         give: n => `Task given to ${n}`, pass: n => `Task passed to ${n}`, done: n => `Task handed back to ${n} (done)`,
         refuse: n => `Task refused, handed back to ${n}`, cancel: n => `Task cancelled for ${n}`

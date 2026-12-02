@@ -554,6 +554,7 @@ button.tg:disabled{cursor:default}
 .message-read{display:inline-flex;align-items:center;gap:4px;color:var(--muted-foreground);white-space:nowrap}
 .message-read i{font-style:normal;font-size:10px;letter-spacing:-2px;padding-right:2px}
 .message-read.is-read i{color:var(--foreground)}
+.message-read.is-held{color:var(--warning)}
 
 /* Folded: one line per message, still in its place on the rail. */
 .message-line{display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:5px 10px;border:1px solid var(--border)!important;border-radius:var(--radius-md);background:transparent;color:var(--foreground);font:inherit;font-size:12px;text-align:left;cursor:pointer}

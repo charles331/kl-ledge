@@ -160,6 +160,37 @@ describe('messages between agents in the thread', () => {
     expect(card).not.toHaveTextContent('pas encore lu');
   });
 
+  it('a send another machine cannot take yet waits, said in orange with when it goes (#81); waiting on an answer is « Envoi… »', async () => {
+    await openOtto([prompt('p1', 0, 1, 'Préviens'),
+      sent('s1', 5, 1, { to: 'VM:VM-test', peer: undefined, summary: 'Corrige la 0043', status: 'sending', held: { machine: 'VM', why: 'down' } }),
+      sent('s2', 6, 1, { to: 'VM:VM-test', peer: undefined, summary: 'Et relance', status: 'sending', held: { machine: 'VM', why: 'late' } })]);
+    const held = (await thread().findByText('Corrige la 0043')).closest<HTMLElement>('[data-message="s1"]')!.querySelector('.message-read')!;
+    expect(held).toHaveTextContent(/^…En attente : VM n’est pas joignable$/);
+    expect(held).toHaveClass('is-held');
+    expect(held).toHaveAttribute('title', 'Gardé par Ledge, envoyé dès que VM répond. Jeté au bout de 7 jours.');
+    const late = document.querySelector('[data-message="s2"] .message-read')!;
+    expect(late).toHaveTextContent(/^…Envoi…$/);
+    expect(late).not.toHaveClass('is-held');
+  });
+
+  it('a send given up before it reached another machine: one warning notice per cause (#81)', async () => {
+    const drop = (id: string, s: number, code: 'expired' | 'identity' | 'removed'): ThreadItem =>
+      ({ kind: 'notice', id, at: at(s), turn: 1, notice: 'other', status: 'dropped', name: 'VM:VM-test', text: '<ledge-notice>…</ledge-notice>', reason: 'jeté', dropped: { code, address: 'VM:VM-test', machine: 'VM' } });
+    await openOtto([prompt('p1', 0, 1, 'Préviens'), drop('n1', 1, 'expired'), drop('n2', 2, 'identity'), drop('n3', 3, 'removed'),
+      { kind: 'notice', id: 'n4', at: at(4), turn: 1, notice: 'other', task: 't-38', name: 'Ledge', summary: 'abandonnée : expirée sur VM avant que son résultat te parvienne', text: '<ledge-task id="t-38" from="Ledge">…</ledge-task>',
+        dropped: { code: 'task_expired', address: 'VM:VM-test', machine: 'VM' } }]);
+    await waitFor(() => expect(document.querySelector('[data-notice="n4"]')).not.toBeNull());
+    const line = (id: string) => document.querySelector<HTMLElement>(`[data-notice="${id}"]`)!;
+    expect(line('n1').querySelector('.notice-title')).toHaveTextContent('Message à VM-test (VM) jeté : VM injoignable depuis 7 jours');
+    expect(line('n2').querySelector('.notice-title')).toHaveTextContent('Message à VM-test (VM) jeté : la nouvelle identité de VM a été acceptée sans l’envoyer');
+    expect(line('n3').querySelector('.notice-title')).toHaveTextContent('Message à VM-test (VM) jeté : VM a été retirée de vos machines');
+    expect(line('n4').querySelector('.notice-title')).toHaveTextContent('Tâche t-38 expirée sur VM avant que son résultat te parvienne');
+    for (const id of ['n1', 'n2', 'n3', 'n4']) { expect(line(id)).toHaveClass('warn'); expect(line(id).querySelector('.notice-summary')).toBeNull(); }
+    expect(line('n1').querySelector('.notice-kicker')).toHaveTextContent('Avis automatique');
+    expect(line('n4').querySelector('.notice-kicker')).toHaveTextContent('TÂCHE');
+    expect(within(line('n4')).getByRole('button', { name: 'Voir la tâche' })).toBeInTheDocument();
+  });
+
   it('a local sender keeps its bare name, with no machine', async () => {
     await openOtto([received('r1', 0, 1, { text: 'Prêt.' })]);
     const card = (await thread().findByText('Prêt.')).closest<HTMLElement>('[data-message="r1"]')!;

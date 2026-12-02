@@ -1276,6 +1276,9 @@ export const fr = {
       readBy: (n: string) => `Lu par ${n}`, delivered: 'Remis, pas encore lu', sending: 'Envoi…',
       /** A message to another machine's session (#81): « lu » does not cross machines, its status stops at « Remis ». */
       deliveredRemote: 'Remis', failed: 'Non remis',
+      /** A send to another machine kept in this daemon's outbox while that machine cannot be reached (#81), and its tooltip. */
+      held: (m: string) => `En attente : ${m} n’est pas joignable`,
+      heldTip: (m: string) => `Gardé par Ledge, envoyé dès que ${m} répond. Jeté au bout de 7 jours.`,
       conversation: (n: string, k: number) => `Échange avec ${n} · ${k} messages`, fold: 'Replier', unfold: 'Déplier',
       readAll: 'Lire tout le message', showLess: 'Réduire', seeIn: (n: string) => `Voir dans le fil de ${n}`,
       /** A session on another machine (#81): the address to type, as the tooltip of « Nova (PC) ». */
@@ -1359,6 +1362,14 @@ export const fr = {
     },
     notice: {
       task: 'TÂCHE', taskFrom: (name: string) => `Tâche de ${name}`, seeTask: 'Voir la tâche',
+      /** A send to another machine given up before it arrived (#81): to whom, and why, by the daemon's code. */
+      dropped: {
+        expired: (to: string, m: string) => `Message à ${to} jeté : ${m} injoignable depuis 7 jours`,
+        identity: (to: string, m: string) => `Message à ${to} jeté : la nouvelle identité de ${m} a été acceptée sans l’envoyer`,
+        removed: (to: string, m: string) => `Message à ${to} jeté : ${m} a été retirée de vos machines`
+      },
+      /** A task given to another machine whose result expired there before it came back (#81). */
+      taskExpired: (id: string, m: string) => `Tâche ${id} expirée sur ${m} avant que son résultat te parvienne`,
       /** The sender's card of a task it handed over (issue #92), by what it did. */
       taskOut: {
         give: (n: string) => `Tâche confiée à ${n}`, pass: (n: string) => `Tâche passée à ${n}`, done: (n: string) => `Tâche rendue à ${n} (terminée)`,
