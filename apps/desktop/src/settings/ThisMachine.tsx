@@ -35,7 +35,7 @@ export function ThisMachine({ ctx, peer }: { ctx: SettingsContext; peer: PeerVie
     setSaving(true); setFailure(null);
     const r = await setPeerName(ctx.client, value === '' ? null : value);
     setSaving(false);
-    if (r.ok) { setDraft(null); ctx.notify(c.saved(r.name ?? (value || fallback))); return; }
+    if (r.ok) { setDraft(null); ctx.notify(c.saved(r.name ?? (value || fallback)), 'ok'); return; }
     setFailure(r.code === 'name_invalid' ? c.refused(badChar(value) ?? value) : r.code === 'offline' ? errors.offline : errors.timeout);
   };
 

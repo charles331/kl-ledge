@@ -1,11 +1,12 @@
 import type { Page } from '@playwright/test';
-import type { ThreadItem } from '@ledge/protocol';
+import type { PeerStatus, ThreadItem } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, twoProjects } from './daemon';
 import { at, fleet } from './thread';
 
 /* Captures of #81 lot 3, to hold against docs/mockups/cross-machine/shots/: a thread with senders on other machines (threadVm)
-   and Settings › Machines › « Cette machine » (name, nameEmpty, nameBad, nameSaved). Not a check: it runs only with CM_SHOTS=<folder>. */
+   and Settings › Machines › « Cette machine » (name, nameEmpty, nameBad, nameSaved) and an identity change (identity, identityOne,
+   identityNone, identityDone). Not a check: it runs only with CM_SHOTS=<folder>. */
 const out = process.env.CM_SHOTS;
 test.skip(!out, 'captures only: CM_SHOTS=<folder>');
 test.setTimeout(60_000);
@@ -47,7 +48,7 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
 
 const MACHINES = [{ id: 'local', label: 'Local' }, { id: 'vm', label: 'VM', ssh: 'vm-test' }, { id: 'nas', label: 'NAS', ssh: 'nas' }];
 /** Settings › Machines with this machine's name in force (`peer.name`) and its hostname; the textbox of its name. */
-async function machines(page: Page, theme: string, lang: string, peer: { name: string; hostname: string }) {
+async function machines(page: Page, theme: string, lang: string, peer: { name: string; hostname: string; machines?: PeerStatus[] }) {
   await page.setViewportSize({ width: 1180, height: 760 });
   await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* ignore */ } }, [theme, lang]);
   await fakeDaemon(page, sessions, { projects: twoProjects, machines: MACHINES, daemon: { version: '0.73.0', install: 'npm', systemd: true, peer: true }, peer });
@@ -85,4 +86,28 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
     await expect(page.getByRole('article').first()).toHaveAttribute('aria-label', 'GCH-LAPTOP');
     await shot('nameHost');
   });
+}
+
+/** VM, whose daemon changed identity with `waiting` items for it (scenarios 14-17). */
+const vmChanged = (waiting: number): PeerStatus => ({
+  address: 'VM', label: 'VM', direction: 'out', state: 'identity', waiting, rows: [],
+  identity: { was: { name: 'VM', version: '0.72.0', id6: 'a3f9c1' }, now: { name: 'VM', version: '0.73.0', id6: '7be204' } }
+});
+for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] as const) {
+  for (const [name, waiting] of [['identity', 3], ['identityOne', 1], ['identityNone', 0]] as const) {
+    test(`an identity change, ${name}, ${theme} ${lang}`, async ({ page }) => {
+      await machines(page, theme, lang, { name: 'PC', hostname: 'GCH-LAPTOP', machines: [vmChanged(waiting)] });
+      const vm = page.getByRole('article', { name: 'VM' });
+      await expect(vm.locator('.machine-identity')).toBeVisible();
+      // The mockup's frame: the page scrolled so the row of VM and its well are in view.
+      await vm.locator('.machine-identity').scrollIntoViewIfNeeded();
+      await page.locator('.settings-scroll').evaluate(e => { e.scrollTop += 260; });
+      await page.screenshot({ path: `${out}/${name}-${theme}-${lang}.png` });
+      if (name !== 'identity') return;
+      await vm.getByRole('button', { name: lang === 'fr' ? 'Accepter et envoyer les 3 éléments' : 'Accept and send the 3 items' }).click();
+      await expect(vm.locator('.machine-identity')).toHaveCount(0);
+      await expect(page.locator('.toast')).toBeVisible();
+      await page.screenshot({ path: `${out}/identityDone-${theme}-${lang}.png` });
+    });
+  }
 }

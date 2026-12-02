@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { ClientMessage, ServerMessage } from '@ledge/protocol';
 import type { DaemonClient, DaemonStatus } from '../src/client';
-import { setPeerName, usePeer } from '../src/peer';
+import { acceptPeerIdentity, setPeerName, usePeer } from '../src/peer';
 
 /** A client stand-in: what it sent, its status, and a way to make the daemon speak. */
 function fakeClient(status: DaemonStatus = 'open') {
@@ -61,6 +61,23 @@ describe('the peer view (#81)', () => {
       const late = setPeerName(f.client, null, 1000);
       vi.advanceTimersByTime(1000);
       await expect(late).resolves.toEqual({ ok: false, code: 'timeout' });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('accepts a new identity: the daemon\'s counts, offline at once, a timeout with no answer', async () => {
+    const f = fakeClient();
+    const asked = acceptPeerIdentity(f.client, 'VM', 'send');
+    const ask = f.sent[0] as Extract<ClientMessage, { type: 'peer.identity.accept' }>;
+    expect(ask).toMatchObject({ type: 'peer.identity.accept', address: 'VM', mode: 'send' });
+    f.say({ type: 'peer.identity.result', requestId: 'other', ok: true, sent: 9, dropped: 0 });
+    f.say({ type: 'peer.identity.result', requestId: ask.requestId, ok: true, sent: 3, dropped: 0 });
+    await expect(asked).resolves.toEqual({ ok: true, sent: 3, dropped: 0 });
+    await expect(acceptPeerIdentity(fakeClient('connecting').client, 'VM', 'drop')).resolves.toEqual({ ok: false, sent: 0, dropped: 0, code: 'offline' });
+    vi.useFakeTimers();
+    try {
+      const late = acceptPeerIdentity(f.client, 'VM', 'drop', 50);
+      vi.advanceTimersByTime(60);
+      await expect(late).resolves.toEqual({ ok: false, sent: 0, dropped: 0, code: 'timeout' });
     } finally { vi.useRealTimers(); }
   });
 });

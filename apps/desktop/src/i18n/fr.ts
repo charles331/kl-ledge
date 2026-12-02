@@ -504,6 +504,19 @@ export const fr = {
       disabledHint: 'Ledge ne s’y connecte plus. Ses sessions reviennent quand vous l’activez.',
       add: 'Ajouter une machine',
       // « Cette machine » (#81, docs/mockups/ledge-cross-machine.md, scenarios 10-13): the name other machines give this one.
+      /** Another machine whose daemon changed identity (#81, scenarios 14-17): what changed, what waits, and the choice. */
+      identity: {
+        changed: 'Identité changée',
+        title: (m: string) => `${m} a changé d’identité. Ledge ne lui envoie plus rien tant que vous n’avez pas choisi.`,
+        why: 'Cela arrive après une réinstallation de Ledge, un ~/.ledge effacé, ou un alias SSH qui pointe vers une autre machine. Si vous ne reconnaissez pas ce changement, ne choisissez rien.',
+        before: 'Avant', now: 'Maintenant',
+        pending: (n: number, m: string) => (n === 0 ? `Rien n’attend d’être envoyé à ${m}.` : n === 1 ? `1 élément attend d’être envoyé à ${m}.` : `${n} éléments attendent d’être envoyés à ${m}.`),
+        send: (n: number) => (n === 1 ? 'Accepter et envoyer l’élément' : `Accepter et envoyer les ${n} éléments`),
+        drop: (n: number) => (n === 1 ? 'Accepter et jeter l’élément' : `Accepter et jeter les ${n} éléments`),
+        only: 'Accepter la nouvelle identité',
+        sent: (m: string, n: number) => (n === 0 ? `Nouvelle identité de ${m} acceptée.` : `Nouvelle identité de ${m} acceptée : ${n === 1 ? '1 élément envoyé' : `${n} éléments envoyés`}.`),
+        dropped: (m: string, n: number) => (n === 0 ? `Nouvelle identité de ${m} acceptée.` : `Nouvelle identité de ${m} acceptée : ${n === 1 ? '1 élément jeté' : `${n} éléments jetés`}.`)
+      },
       self: {
         title: 'Cette machine', hint: 'Le nom que les autres machines donnent à celle-ci.', field: 'Nom de cette machine',
         writeTo: 'Les sessions des autres machines lui écrivent à ', session: '<nom de session>',

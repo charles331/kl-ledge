@@ -466,6 +466,18 @@ export const en: Messages = {
       reconnect: 'Reconnect', test: 'Test', edit: 'Edit', remove: 'Remove', cancel: 'Cancel', disable: 'Disable', enable: 'Enable',
       disabledHint: 'Ledge no longer connects to it. Its sessions come back when you enable it.',
       add: 'Add a machine',
+      identity: {
+        changed: 'Identity changed',
+        title: (m: string) => `${m} changed identity. Ledge sends it nothing until you choose.`,
+        why: 'This happens after Ledge is reinstalled, ~/.ledge is wiped, or the SSH alias points to another machine. If you do not recognise this change, choose nothing.',
+        before: 'Before', now: 'Now',
+        pending: (n: number, m: string) => (n === 0 ? `Nothing is waiting to be sent to ${m}.` : n === 1 ? `1 item is waiting to be sent to ${m}.` : `${n} items are waiting to be sent to ${m}.`),
+        send: (n: number) => (n === 1 ? 'Accept and send the item' : `Accept and send the ${n} items`),
+        drop: (n: number) => (n === 1 ? 'Accept and drop the item' : `Accept and drop the ${n} items`),
+        only: 'Accept the new identity',
+        sent: (m: string, n: number) => (n === 0 ? `${m}’s new identity accepted.` : `${m}’s new identity accepted: ${n === 1 ? '1 item sent' : `${n} items sent`}.`),
+        dropped: (m: string, n: number) => (n === 0 ? `${m}’s new identity accepted.` : `${m}’s new identity accepted: ${n === 1 ? '1 item dropped' : `${n} items dropped`}.`)
+      },
       self: {
         title: 'This machine', hint: 'The name other machines give this one.', field: 'Name of this machine',
         writeTo: 'Sessions on other machines write to it as ', session: '<session name>',

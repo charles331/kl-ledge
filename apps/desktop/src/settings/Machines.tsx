@@ -9,6 +9,7 @@ import { useMachineEditor, type SaveOutcome } from './useMachineEditor';
 import { useEscapeLayer } from './escape';
 import type { SettingsContext } from './SettingsPage';
 import { ThisMachine } from './ThisMachine';
+import { IdentityChange } from './IdentityChange';
 
 const SERVER_GLYPH = ['M4 3h16v7H4z', 'M4 14h16v7H4z', 'M7 6.5h.01', 'M7 17.5h.01'];
 const LOCAL_GLYPH = ['M3 4h18v12H3z', 'M12 16v4', 'M8 20h8'];
@@ -121,12 +122,15 @@ export function Machines({ ctx }: { ctx: SettingsContext }): JSX.Element {
         const shown = config.disabled ? 'disabled' : seen === 'offline' && ctx.daemonUpdates.updating.has(config.id) ? 'connecting' : seen;
         // The local row carries the name other machines give it, the one « Cette machine » sets.
         const m = { ...config, ...(config.id === 'local' && peer ? { label: peer.name } : {}), sessions: state?.sessions ?? [], daemon: state?.daemon, version: state?.version };
+        // This machine's link to it, when its daemon changed identity (#81): the choice replaces the row's actions.
+        const link = m.ssh ? peer?.machines.find(p => p.direction === 'out' && (p.label === config.label || p.address === config.id)) : undefined;
+        const changed = link?.identity ? { ...link, identity: link.identity } : null;
         return (
           <article key={m.id} className={`machine-entry${m.disabled ? ' disabled' : ''}`} aria-label={m.label}>
             <span className="machine-glyph" aria-hidden="true"><Icon d={m.ssh ? SERVER_GLYPH : LOCAL_GLYPH} size={16} /></span>
             <div className="machine-main">
               <div className="machine-top">
-                <strong>{m.label}</strong>{m.id === 'local' && <span className="set-tag">{c.local}</span>}<span className="spacer" />
+                <strong>{m.label}</strong>{m.id === 'local' && <span className="set-tag">{c.local}</span>}{changed && <span className="set-tag warn">{c.identity.changed}</span>}<span className="spacer" />
                 <span className={`set-status ${shown}`}><i aria-hidden="true" />{c.status[shown]}</span>
               </div>
               {m.disabled
@@ -134,7 +138,8 @@ export function Machines({ ctx }: { ctx: SettingsContext }): JSX.Element {
                 : <span className="set-hint mono">{m.ssh ? c.ssh(m.ssh) : c.localKind} · {c.version(m.daemon?.version ?? m.version)} · {c.sessions(m.sessions.length)}</span>}
               {probeWell(m.id)}
               {failureWell(m.id)}
-              {m.ssh && m.id !== 'local' && (confirming === m.id
+              {changed && <IdentityChange ctx={ctx} status={changed} label={m.label} />}
+              {m.ssh && m.id !== 'local' && !changed && (confirming === m.id
                 ? (
                   <div role="alert" className="set-well warn">
                     <span>{c.confirm.before}<strong>{m.label}</strong>{c.confirm.after}</span>

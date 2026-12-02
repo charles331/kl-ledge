@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ProbeResult } from '@ledge/fleet';
 import type { ClientMessage, Machines } from '@ledge/protocol';
 import { boot, closeDaemons, recordToasts, savedNotices, TWO_PROJECTS, type MockDaemon } from './helpers';
 import { SAVE_TIMEOUT_MS } from '../src/settings/useMachineEditor';
+import { PEER_ANSWER_MS } from '@ledge/fleet';
+import type { PeerStatus } from '@ledge/protocol';
+import { IdentityChange } from '../src/settings/IdentityChange';
+import type { SettingsContext } from '../src/settings/SettingsPage';
+import { LangProvider } from '../src/i18n/lang';
 
 let log: string[] = [];
 beforeEach(() => { log = recordToasts(); localStorage.clear(); });
@@ -398,5 +403,115 @@ describe('Settings › Machines › This machine', () => {
     expect(screen.queryByRole('heading', { level: 2, name: 'This machine' })).toBeNull();
     expect(d.received.some(m => m.type === 'peer.status')).toBe(false);
     expect(names()).toEqual(['Local', 'Dev SSH', 'NAS']);
+  });
+});
+
+describe('Settings › Machines › an identity change (#81, scenarios 14-17)', () => {
+  const PEER = { version: '0.73.0', install: 'npm' as const, systemd: true, peer: true };
+  const changed = (waiting: number): PeerStatus => ({
+    address: 'NAS', label: 'NAS', direction: 'out', state: 'identity', waiting, rows: [],
+    identity: { was: { name: 'NAS', version: '0.72.0', id6: 'a1b2c3' }, now: { name: 'NAS', version: '0.73.0', id6: 'd4e5f6' } }
+  });
+  const linked: PeerStatus = { address: 'NAS', label: 'NAS', direction: 'out', state: 'linked', rows: [] };
+  type Answer = { ok: boolean; sent: number; dropped: number; code?: string } | null;
+  /** Settings › Machines with NAS changed identity; `answer` is what the daemon says to an accept (null: it says nothing),
+   *  and an accepted one is followed by the `peer.state` that takes the change away. */
+  async function openChanged(waiting: number, answer: () => Answer) {
+    const env = await boot({ projects: TWO_PROJECTS, machines: THREE, daemon: PEER });
+    env.d.onMessage(m => {
+      if (m.type === 'peer.status') env.d.reply({ type: 'peer.status.result', requestId: m.requestId, name: 'PC', hostname: 'GCH-LAPTOP', machines: [changed(waiting)] });
+      if (m.type === 'peer.identity.accept') {
+        const a = answer();
+        if (!a) return;
+        env.d.reply({ type: 'peer.identity.result', requestId: m.requestId, ...a });
+        if (a.ok) env.d.push({ type: 'peer.state', name: 'PC', hostname: 'GCH-LAPTOP', machines: [linked] });
+      }
+    });
+    await env.user.keyboard('{Control>},{/Control}');
+    await screen.findByRole('heading', { level: 1, name: 'General' });
+    await env.user.click(nav().getByRole('button', { name: /^Machines/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Your machines' });
+    await screen.findByText('NAS changed identity. Ledge sends it nothing until you choose.');
+    return env;
+  }
+  const accepts = (d: MockDaemon) => d.received.filter((m): m is Extract<ClientMessage, { type: 'peer.identity.accept' }> => m.type === 'peer.identity.accept').map(m => [m.address, m.mode]);
+  const buttons = () => entry('NAS').getAllByRole('button').map(b => b.textContent);
+
+  it('says both identities and what waits; its choice replaces the row’s actions; « send » toasts the daemon’s count', async () => {
+    let release: () => void = () => {};
+    const { d, user } = await openChanged(3, () => null);
+    expect(entry('NAS').getByText('Identity changed')).toBeVisible();
+    const well = entry('NAS').getByRole('alert');
+    expect(well).toHaveTextContent('BeforeNAS · Ledge 0.72.0 · a1b2c3');
+    expect(well).toHaveTextContent('NowNAS · Ledge 0.73.0 · d4e5f6');
+    expect(well).toHaveTextContent('3 items are waiting to be sent to NAS. This happens after Ledge is reinstalled');
+    expect(buttons()).toEqual(['Accept and send the 3 items', 'Accept and drop the 3 items']);
+    // Dev SSH, which did not change, keeps its actions.
+    expect(entry('Dev SSH').getByRole('button', { name: 'Edit' })).toBeVisible();
+    d.onMessage(m => { if (m.type === 'peer.identity.accept') release = () => {
+      d.reply({ type: 'peer.identity.result', requestId: m.requestId, ok: true, sent: 2, dropped: 0 });
+      d.push({ type: 'peer.state', name: 'PC', hostname: 'GCH-LAPTOP', machines: [linked] });
+    }; });
+    await user.click(entry('NAS').getByRole('button', { name: 'Accept and send the 3 items' }));
+    expect(accepts(d)).toEqual([['NAS', 'send']]);
+    expect(entry('NAS').getByRole('button', { name: 'Accept and send the 3 items' })).toBeDisabled();
+    expect(entry('NAS').getByRole('button', { name: 'Accept and drop the 3 items' })).toBeDisabled();
+    act(() => release());
+    await waitFor(() => expect(log).toContain('NAS’s new identity accepted: 2 items sent.'));
+    await waitFor(() => expect(entry('NAS').queryByRole('alert')).toBeNull());
+    expect(entry('NAS').queryByText('Identity changed')).toBeNull();
+    expect(buttons()).toContain('Edit');
+  });
+
+  it('one waiting item: singular buttons, and « drop » toasts what was dropped', async () => {
+    const { d, user } = await openChanged(1, () => ({ ok: true, sent: 0, dropped: 1 }));
+    expect(entry('NAS').getByRole('alert')).toHaveTextContent('1 item is waiting to be sent to NAS.');
+    expect(buttons()).toEqual(['Accept and send the item', 'Accept and drop the item']);
+    await user.click(entry('NAS').getByRole('button', { name: 'Accept and drop the item' }));
+    await waitFor(() => expect(log).toContain('NAS’s new identity accepted: 1 item dropped.'));
+    expect(accepts(d)).toEqual([['NAS', 'drop']]);
+  });
+
+  it('nothing waiting: a single « Accept the new identity », which sends', async () => {
+    const { d, user } = await openChanged(0, () => ({ ok: true, sent: 0, dropped: 0 }));
+    expect(entry('NAS').getByRole('alert')).toHaveTextContent('Nothing is waiting to be sent to NAS.');
+    expect(buttons()).toEqual(['Accept the new identity']);
+    await user.click(entry('NAS').getByRole('button', { name: 'Accept the new identity' }));
+    await waitFor(() => expect(log).toContain('NAS’s new identity accepted.'));
+    expect(accepts(d)).toEqual([['NAS', 'send']]);
+  });
+
+  it('no answer: a red well under the buttons, which come back; the next click takes the red well away', async () => {
+    const { d } = await openChanged(3, () => null);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fireEvent.click(entry('NAS').getByRole('button', { name: 'Accept and send the 3 items' }));
+    await act(async () => { vi.advanceTimersByTime(PEER_ANSWER_MS); });
+    vi.useRealTimers();
+    const well = entry('NAS').getAllByRole('alert')[0]!;
+    expect(within(well).getByRole('alert')).toHaveTextContent('The local daemon did not answer. Nothing changed.');
+    expect(entry('NAS').getByRole('button', { name: 'Accept and send the 3 items' })).toBeEnabled();
+    expect(log.filter(x => x.includes('new identity'))).toEqual([]);
+    fireEvent.click(entry('NAS').getByRole('button', { name: 'Accept and drop the 3 items' }));
+    expect(within(well).queryAllByRole('alert')).toHaveLength(0);
+    await waitFor(() => expect(accepts(d)).toEqual([['NAS', 'send'], ['NAS', 'drop']]));
+  });
+
+  it('the daemon’s own refusal says nothing: its peer.state is what changes the row', async () => {
+    const { user } = await openChanged(3, () => ({ ok: false, sent: 0, dropped: 0, code: 'identity_none' }));
+    await user.click(entry('NAS').getByRole('button', { name: 'Accept and send the 3 items' }));
+    await waitFor(() => expect(entry('NAS').getByRole('button', { name: 'Accept and send the 3 items' })).toBeEnabled());
+    expect(within(entry('NAS').getByRole('alert')).queryAllByRole('alert')).toHaveLength(0);
+    expect(log.filter(x => x.includes('new identity'))).toEqual([]);
+  });
+
+  it('the local daemon not connected: the card’s offline text, and nothing sent', async () => {
+    const send = vi.fn();
+    const notify = vi.fn();
+    const ctx = { client: { status: () => 'closed', send, onMessage: () => () => {} }, notify } as unknown as SettingsContext;
+    render(<LangProvider lang="en"><IdentityChange ctx={ctx} status={changed(3) as Parameters<typeof IdentityChange>[0]['status']} label="NAS" /></LangProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Accept and send the 3 items' }));
+    expect(await screen.findByText('The local daemon is not connected: try again in a moment.')).toBeVisible();
+    expect(send).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 });

@@ -48,3 +48,23 @@ export function setPeerName(client: DaemonClient, name: string | null, waitMs = 
     client.send({ type: 'peer.name.set', requestId, name });
   });
 }
+
+/** The daemon's answer to an accepted identity: how many waiting items left for the new daemon (`sent`) or were dropped, or why
+ *  not (`identity_none`, `machine_unknown`, `offline` when the local daemon is not connected, `timeout` with no answer). */
+export interface PeerIdentityResult { ok: boolean; sent: number; dropped: number; code?: string }
+
+/** « Accepter et envoyer / jeter » (#81, an identity change in Settings › Machines): asks the local daemon to take `address`'s new
+ *  identity, sending what waits for it (`send`) or dropping it (`drop`). */
+export function acceptPeerIdentity(client: DaemonClient, address: string, mode: 'send' | 'drop', waitMs = PEER_ANSWER_MS): Promise<PeerIdentityResult> {
+  const requestId = `peer-identity-${++next}`;
+  if (client.status() !== 'open') return Promise.resolve({ ok: false, sent: 0, dropped: 0, code: 'offline' });
+  return new Promise(resolve => {
+    const timer = setTimeout(() => { off(); resolve({ ok: false, sent: 0, dropped: 0, code: 'timeout' }); }, waitMs);
+    const off = client.onMessage(m => {
+      if (m.type !== 'peer.identity.result' || m.requestId !== requestId) return;
+      clearTimeout(timer); off();
+      resolve({ ok: m.ok, sent: m.sent, dropped: m.dropped, ...(m.code ? { code: m.code } : {}) });
+    });
+    client.send({ type: 'peer.identity.accept', requestId, address, mode });
+  });
+}
