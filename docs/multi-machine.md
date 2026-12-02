@@ -41,8 +41,9 @@ Une session écrit à une session d'une autre machine par son adresse `<machine>
   seul, de 2 s à 5 min d'attente. La machine déclarée répond par le même lien : rien à déclarer dans l'autre sens.
 - **Mettre à jour chaque machine.** Une machine dont Ledge ne connaît pas `--peer` est vue « trop ancienne » (`ledge who` donne sa
   version) ; un Ledge à jour dont le daemon n'a pas redémarré, « daemon trop ancien : redémarre-le ».
-- **Le nom de la machine.** Celui que donne `ledge who` (colonne MACHINE) : le nom d'hôte réduit à `[A-Za-z0-9._-]`, gardé dans
-  `~/.ledge/peers.json`. Une machine déclarée est jointe par son libellé (s'il s'écrit ainsi et ne désigne rien d'autre), sinon
+- **Le nom de la machine.** Celui que donne `ledge who` (colonne MACHINE) : « Nom de cette machine » quand il est réglé
+  (gardé dans `~/.ledge/peers.json`, pris aussitôt), sinon le nom d'hôte réduit à `[A-Za-z0-9._-]`. Le champ de Réglages ›
+  Machines arrive au lot 3. Une machine déclarée est jointe par son libellé (s'il s'écrit ainsi et ne désigne rien d'autre), sinon
   par son id ; une machine qui a déclaré celle-ci, par son nom. `local:` désigne toujours cette machine.
 - **Ce qui est garanti.** Un message pour une autre machine est écrit dans `~/.ledge/outbox.json` avant toute réponse. L'autre machine
   l'acquitte une fois gardé chez elle, et ignore un renvoi (`~/.ledge/peer-seen.json`). Il part au moins une fois. S'il n'y a pas de

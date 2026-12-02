@@ -47,7 +47,8 @@ function machineLine(m: PeerStatus): string {
   const label = m.label !== m.address ? ` (${m.label})` : '';
   const since = m.state !== 'linked' && m.since ? ` depuis ${m.since.slice(0, 16).replace('T', ' ')}` : '';
   const waiting = m.waiting ? ` ; ${m.waiting} en attente` : '';
-  return `${m.address}${label} : ${STATE_TEXT[m.state](m)}${since}${waiting}`;
+  const expired = m.expired ? ` ; ${m.expired} message${m.expired > 1 ? 's' : ''} expiré${m.expired > 1 ? 's' : ''}` : '';
+  return `${m.address}${label} : ${STATE_TEXT[m.state](m)}${since}${waiting}${expired}`;
 }
 
 /** The other machines, from a daemon that knows them; none from an older one. */

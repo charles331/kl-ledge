@@ -30,6 +30,8 @@ export interface HubDeps {
   ackWaitMs?: number;
   directoryMs?: number;
   expireEveryMs?: number;
+  /** Something `status` shows changed (a link, an identity, what waits, a directory): the fronts are told. */
+  changed?: () => void;
   /** The links' retry timers (tests drive them). */
   setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (t: unknown) => void;
   log?: (line: string) => void;
@@ -49,6 +51,8 @@ export interface Hub {
   remoteFailed(m: { rid: string; from: string; to: string; text: string }, reason: string): void;
   machinesChanged(list: readonly Machine[]): void;
   name(): string;
+  /** « Nom de cette machine »: taken at once; the links open again so the other machines learn it. False: not a name. */
+  rename(name: string | null): boolean;
   status(): PeerStatus[];
   stop(): void;
   flush(): Promise<void>;
@@ -77,10 +81,13 @@ export function createHub(d: HubDeps): Hub {
   /** Items being received, by daemon and rid: a resend arriving meanwhile is left to the first one's answer. */
   const receiving = new Set<string>();
   let stopped = false;
+  /** Items dropped past their wait since the daemon started, by outbox key: `who` counts them on the machine's line. */
+  const expired = new Map<string, number>();
+  const changed = () => d.changed?.();
 
   const identity = () => ({ daemonId: d.state.daemonId, name: d.state.name(), version: d.version, caps: [...PEER_CAPS] });
   const pinOf = (w: { daemonId: string; name: string; version: string }): Pin => ({ daemonId: w.daemonId, name: w.name, version: w.version, at: now() });
-  const set = (o: Out, state: PeerState, detail?: string) => { if (o.state !== state) o.since = now(); o.state = state; o.detail = detail; };
+  const set = (o: Out, state: PeerState, detail?: string) => { const was = o.state; if (was !== state) o.since = now(); o.state = state; o.detail = detail; if (was !== state) changed(); };
   const remotes = () => [...outs.values()];
 
   /** How this machine writes an entry's sessions: its label when it can be typed and names nothing else, else its id. */
@@ -178,6 +185,7 @@ export function createHub(d: HubDeps): Hub {
       return refuse('outbox_full', { machine: addr, count: String(d.outbox.count(key)), since: o?.since ?? ins.get(key.slice(3))?.since ?? '?' });
     }
     if (put === 'ok') {
+      changed();
       if (s) d.sent.record(s.id, { rid, at, to: `${addr}:${rest}`, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}) });
       // Both machines keep the contact (D4): the reply is checked here too, against when it was written.
       if (s && target.kind === 'out') d.state.contact(key, s.name, there, at);
@@ -204,6 +212,7 @@ export function createHub(d: HubDeps): Hub {
   /** An item's answer from the other machine: it leaves the outbox; the sender waiting is answered, else told of a refusal. */
   function onAck(link: Link, ack: PeerAck): void {
     const item = d.outbox.ack(link.key, ack.rid);
+    if (item) changed();
     const waiting = waiters.get(`${link.key}\n${ack.rid}`);
     if (waiting) waiting(ack);
     if (!item || item.kind !== 'message') return;
@@ -254,7 +263,7 @@ export function createHub(d: HubDeps): Hub {
     if (f.type === 'peer.ack') return onAck(link, f);
     if (f.type === 'peer.directory' && link.dir === 'out') {
       const o = remotes().find(x => outKey(x.entry.id) === link.key);
-      if (o) { o.rows = f.rows; o.rowsAt = f.at; }
+      if (o) { o.rows = f.rows; o.rowsAt = f.at; changed(); }
     }
   }
   /** Everything still owed to that machine, oldest first: sent again on each new link (at least once, D1). */
@@ -315,6 +324,9 @@ export function createHub(d: HubDeps): Hub {
   const expire = () => {
     for (const [key, item] of d.outbox.expire()) {
       const machine = addressOfKey(key);
+      if (item.kind === 'message') expired.set(key, (expired.get(key) ?? 0) + 1);
+      log(`peer ${machine}: ${item.kind} ${item.rid} expired`);
+      changed();
       tellDropped(key, [item], `${machine} n'a pas été joignable pendant ${key.startsWith('in:') ? 30 : 7} jours`);
     }
   };
@@ -339,6 +351,7 @@ export function createHub(d: HubDeps): Hub {
           d.state.hello(pinOf(h));
           ins.get(h.daemonId)?.channel.close();
           ins.set(h.daemonId, { channel, since: now() });
+          changed();
           const key = inKey(h.daemonId);
           link = { key, daemonId: h.daemonId, dir: 'in', channel, address: () => inAddress(h.daemonId) };
           // After the welcome this returns: what is owed, then this machine's sessions.
@@ -346,7 +359,7 @@ export function createHub(d: HubDeps): Hub {
           return { type: 'peer.welcome', ...identity() };
         },
         frame: f => { if (link) receive(link, f); },
-        closed: () => { if (link && ins.get(link.daemonId)?.channel === link.channel) ins.delete(link.daemonId); }
+        closed: () => { if (link && ins.get(link.daemonId)?.channel === link.channel) { ins.delete(link.daemonId); changed(); } }
       });
     },
     remoteFailed(m, reason) {
@@ -372,15 +385,26 @@ export function createHub(d: HubDeps): Hub {
         if (o) stopOut(o);
         if (!stopped) startOut(m);
       }
+      changed();
     },
     name: () => d.state.name(),
+    rename(name) {
+      const before = d.state.name();
+      if (!d.state.setName(name)) return false;
+      if (d.state.name() === before) return true;
+      // The other machines read this one's name in its hello and welcome: each link opens again.
+      for (const o of remotes()) { stopOut(o); if (!stopped) startOut(o.entry); }
+      for (const i of ins.values()) i.channel.close();
+      changed();
+      return true;
+    },
     status() {
       const out = remotes().map((o): PeerStatus => {
         const pin = d.state.pin(o.entry.id); const key = outKey(o.entry.id);
         return {
           address: outAddress(o.entry), label: o.entry.label.slice(0, 80), direction: 'out', state: o.state, since: o.since,
           ...(o.version ? { version: o.version } : {}), ...(o.rowsAt ? { at: o.rowsAt } : {}), ...(o.state !== 'linked' && o.rowsAt ? { stale: true } : {}),
-          waiting: d.outbox.count(key), ...(pin?.changed ? { identity: { was: shortDaemonId(pin.daemonId), now: shortDaemonId(pin.changed.daemonId) } } : {}),
+          waiting: d.outbox.count(key), ...(expired.get(key) ? { expired: expired.get(key) } : {}), ...(pin?.changed ? { identity: { was: shortDaemonId(pin.daemonId), now: shortDaemonId(pin.changed.daemonId) } } : {}),
           rows: o.rows
         };
       });
@@ -390,7 +414,7 @@ export function createHub(d: HubDeps): Hub {
         const rows: PeerRow[] = d.state.contactsOf(key).filter(c => !seen.has(c.there) && seen.add(c.there))
           .map(c => ({ name: c.there, tool: '-', state: '-', via: 'ledge', reachable: true }));
         return { address: inAddress(p.daemonId), label: p.name, direction: 'in', state: live ? 'linked' : 'unreachable', since: live?.since ?? p.at, version: p.version,
-          waiting: d.outbox.count(key), rows: rows.slice(0, 500) };
+          waiting: d.outbox.count(key), ...(expired.get(key) ? { expired: expired.get(key) } : {}), rows: rows.slice(0, 500) };
       });
       return [...out, ...inbound];
     },

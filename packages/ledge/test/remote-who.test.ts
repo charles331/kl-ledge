@@ -8,7 +8,7 @@ import { heldLine, refusalLine } from '../src/cli/from.js';
 const at = '2026-12-02T20:00:00.000Z';
 const s = (id: string, extra: Partial<Session> = {}): Session => ({ id, name: id, tool: 'claude', cwd: `/w/${id}`, project: id, title: id, tmuxSession: `ledge-${id}`, state: 'idle', helpers: [], startedAt: at, lastActivityAt: at, source: 'launcher', ...extra });
 const vm: PeerStatus = { address: 'VM', label: 'VM', direction: 'out', state: 'linked', since: at, at, rows: [{ name: 'Otto', tool: 'codex', state: 'working', project: 'ledge', via: 'ledge', reachable: true }] };
-const nas: PeerStatus = { address: 'NAS', label: 'NAS du bureau', direction: 'out', state: 'unreachable', since: at, waiting: 2, rows: [] };
+const nas: PeerStatus = { address: 'NAS', label: 'NAS du bureau', direction: 'out', state: 'unreachable', since: at, waiting: 2, expired: 1, rows: [] };
 const peers: Peers = { name: 'PC', machines: [vm, nas] };
 
 describe('ledge who across machines (D8)', () => {
@@ -17,7 +17,7 @@ describe('ledge who across machines (D8)', () => {
     expect(out[0]).toMatch(/^ {2}MACHINE +NOM +OUTIL/);
     expect(out[1]).toMatch(/^\* PC +Nova +claude/);
     expect(out[2]).toMatch(/^ {2}VM +VM:Otto +codex +working +ledge/);
-    expect(out[3]).toBe('NAS (NAS du bureau) : injoignable depuis 2026-12-02 20:00 ; 2 en attente');
+    expect(out[3]).toBe('NAS (NAS du bureau) : injoignable depuis 2026-12-02 20:00 ; 2 en attente ; 1 message expiré');
   });
 
   it('stays as it was without another machine, and says why a machine is blocked', () => {

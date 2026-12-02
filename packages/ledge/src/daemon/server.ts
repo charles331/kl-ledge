@@ -621,6 +621,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const userBroadcasts = new Map<string, Extract<ServerMessage, { type: 'session.broadcast.result' }>>();
   /** The links to the other machines' daemons, made below once the mailbox they deliver to exists. */
   let hub: Hub | undefined;
+  const peerStateMsg = (h: Hub): ServerMessage => ({ type: 'peer.state', name: h.name(), hostname: peerNameOf(hostname()), machines: h.status() });
   const mailbox = createMailbox({
     store, replyTo: replyText, typing, closing, now, ...(opts.mail ? { journal: opts.mail } : {}),
     noticeDone: (rid, typed, reason) => routines?.noticeDone(rid, typed, reason),
@@ -721,7 +722,10 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     return r.ok ? { type: 'message.ack', rid: m.rid, outcome: 'accepted' } : { type: 'message.ack', rid: m.rid, outcome: 'refused', reason: r.reason };
   };
   if (opts.remote) {
+    let peerTimer: NodeJS.Timeout | undefined;
     hub = createHub({ ...opts.remote, version: opts.daemon?.version ?? LEDGE_VERSION, store, deliver: deliverRemote,
+      // The fronts follow the links without asking (Settings › Machines): one `peer.state` per burst of changes.
+      changed: () => { if (peerTimer) return; peerTimer = setTimeout(() => { peerTimer = undefined; if (hub) broadcast(peerStateMsg(hub)); }, 200); peerTimer.unref?.(); },
       notify: (target, text, rid) => mailbox.notify(target, text, rid), sent: mailSent,
       flushLocal: async () => { await opts.mail?.flush?.(); } });
     hub.machinesChanged(machines);
@@ -803,7 +807,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -1658,7 +1662,11 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       case 'term.unwatch': return panes?.unwatch(reply, msg.id, msg.shell);
       // « Activer le direct… »: the message carries the person's confirmation (`confirmed: true`), never sent on its own.
       case 'browser.enable': return reply(await enableLive(msg.rid, opts.home ?? process.env.HOME ?? ''));
-      case 'peer.status': return reply({ type: 'peer.status.result', requestId: msg.requestId, name: hub?.name() ?? peerNameOf(hostname()), machines: hub?.status() ?? [] });
+      case 'peer.status': return reply({ type: 'peer.status.result', requestId: msg.requestId, name: hub?.name() ?? peerNameOf(hostname()), machines: hub?.status() ?? [], hostname: peerNameOf(hostname()) });
+      case 'peer.name.set': {
+        const ok = hub?.rename(msg.name) ?? false;
+        return reply({ type: 'peer.name.result', requestId: msg.requestId, ok, name: hub?.name() ?? peerNameOf(hostname()), ...(ok ? {} : { code: hub ? 'name_invalid' : 'unavailable' }) });
+      }
       case 'machines.set': {
         writeMachines(msg.machines, machinesFile); // first: a failing write leaves memory unchanged and reaches the sender
         machines = msg.machines; // already validated by parseClientMessage

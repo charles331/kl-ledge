@@ -62,6 +62,24 @@ describe('the daemon\'s /peer link and peer.status', () => {
     expect(local.got.find(m => m.type === 'peer.status.result')).toMatchObject({ requestId: 'w1', name: 'VM', machines: [{ address: 'PC', direction: 'in', state: 'linked' }] });
   });
 
+  it('sets « Nom de cette machine » at once, refuses a name an address cannot hold, and tells every front', async () => {
+    const { srv } = await daemon();
+    const local = client(`ws://127.0.0.1:${srv.port}/`);
+    await once(local.ws, 'open');
+    await until(() => local.got.some(m => m.type === 'snapshot'));
+    expect((local.got.find(m => m.type === 'snapshot') as { daemon?: { peer?: boolean } }).daemon?.peer).toBe(true);
+    local.ws.send(JSON.stringify({ type: 'peer.name.set', requestId: 'n1', name: 'mon pc' }));
+    local.ws.send(JSON.stringify({ type: 'peer.name.set', requestId: 'n2', name: 'Atelier' }));
+    await until(() => local.got.filter(m => m.type === 'peer.name.result').length === 2 && local.got.some(m => m.type === 'peer.state'));
+    const results = local.got.filter(m => m.type === 'peer.name.result');
+    expect(results[0]).toMatchObject({ requestId: 'n1', ok: false, code: 'name_invalid', name: 'VM' });
+    expect(results[1]).toMatchObject({ requestId: 'n2', ok: true, name: 'Atelier' });
+    expect(local.got.find(m => m.type === 'peer.state')).toMatchObject({ name: 'Atelier', hostname: expect.any(String) });
+    local.ws.send(JSON.stringify({ type: 'peer.name.set', requestId: 'n3', name: null }));
+    await until(() => local.got.some(m => m.type === 'peer.name.result' && m.requestId === 'n3'));
+    expect(local.got.find(m => m.requestId === 'n3')).toMatchObject({ ok: true, name: 'VM' });
+  });
+
   it('refuses a send to an unknown machine by its code, and keeps unqualified names local', async () => {
     const { srv } = await daemon();
     const local = client(`ws://127.0.0.1:${srv.port}/`);
