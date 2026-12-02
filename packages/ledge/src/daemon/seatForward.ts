@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { RigRun } from './openrig.js';
 
 /**
@@ -7,7 +8,8 @@ import type { RigRun } from './openrig.js';
  */
 export interface SeatForwarder {
   message(seat: string, sender: string, text: string): Promise<{ ok: true; retained?: true } | { ok: false; reason: string }>;
-  task(seat: string, sender: { name: string; source: string }, title: string, text?: string): Promise<{ ok: true; qitem: string } | { ok: false; reason: string }>;
+  /** `id`: the row's id, stable for one give (`rig queue create --id`), so a retry finds the same row instead of making another. */
+  task(seat: string, sender: { name: string; source: string }, title: string, text: string | undefined, id: string): Promise<{ ok: true; qitem: string } | { ok: false; reason: string }>;
 }
 
 /** How long one `rig` call may take, as Ledge's other `rig queue create` (openrigGoals.ts). */
@@ -18,6 +20,9 @@ export function sourceSlug(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/^-+|-+$/g, '') || 'ledge-session';
   return slug === 'ledge' ? 'ledge-session' : slug;
 }
+
+/** The OpenRig row id of one give: the same giver and rid always make the same id. */
+export const rowId = (by: string, rid: string): string => `qitem-ledge-task-${createHash('sha1').update(`${by}\n${rid}`).digest('hex').slice(0, 24)}`;
 
 const firstLine = (t: string): string => t.trim().split(/\r?\n/).find(Boolean)?.trim() ?? '';
 /** Why `rig` failed, in the refusal's words. */
@@ -36,13 +41,15 @@ export function createSeatForwarder(run: RigRun): SeatForwarder {
       if (/Retained, not delivered/i.test(`${r.stdout}\n${r.stderr}`) && r.code !== null) return { ok: true, retained: true };
       return r.code === 0 ? { ok: true } : { ok: false, reason: failure(r) };
     },
-    async task(seat, sender, title, text) {
+    async task(seat, sender, title, text, id) {
       const body = `${title}\n\n${text ?? ''}`.trim() + `\n\n(confiée via Ledge par ${sender.name})`;
-      const r = await run(['queue', 'create', '--source', `${sourceSlug(sender.source)}@external`, '--destination', seat, '--summary', title, '--body', body, '--json'], FORWARD_MS);
+      const r = await run(['queue', 'create', '--source', `${sourceSlug(sender.source)}@external`, '--destination', seat, '--id', id, '--summary', title, '--body', body, '--json'], FORWARD_MS);
+      // The row already made by an earlier try of the same give: it is that row.
+      if (r.code !== 0 && /qitem_id_reuse/.test(`${r.stdout}\n${r.stderr}`)) return { ok: true, qitem: id };
       if (r.code !== 0) return { ok: false, reason: failure(r) };
       let qitem: unknown;
       try { qitem = (JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))) as { qitemId?: unknown }).qitemId; } catch { /* not JSON */ }
-      return typeof qitem === 'string' && qitem ? { ok: true, qitem } : { ok: false, reason: `OpenRig a répondu sans id de ligne : ${firstLine(r.stdout)}` };
+      return { ok: true, qitem: typeof qitem === 'string' && qitem ? qitem : id };
     }
   };
 }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { LEDGE_GIVER, TASK_TEXT_MAX, TASK_TITLE_MAX, type ClientMessage, type Task } from '@ledge/protocol';
 import { connect, type Client } from '../client.js';
 import { presentedKey } from '../auth.js';
-import { IN_SESSION, senderOf } from './from.js';
+import { bareArgs, IN_SESSION, senderOf } from './from.js';
 
 export const TASK_USAGE = `ledge task give <nom> "<titre>" ["<détail>"]   confier un travail à une session
 ledge task give ledge "<question>" "<options, recommandation>"   une décision pour l'utilisateur ; sa réponse te réveille
@@ -13,7 +13,8 @@ ledge task done <id> "<résultat>"               la terminer, avec ce qui en est
 ledge task refuse <id> "<raison>"               la refuser, ou l'annuler si tu l'as confiée
 ledge task pass <id> <nom> ["<note>"]     la passer à une autre session
 ledge task cancel <id> ["<raison>"]             l'annuler si tu l'as confiée (la session qui la tient est prévenue)
-Depuis un programme hors Ledge (script, timer) : give, list, show et cancel avec --from <programme>.`;
+Depuis un programme hors Ledge (script, timer) : give, list, show et cancel avec --from <programme> ;
+give … --from <programme> --id <clé> : la même clé ne confie la tâche qu'une fois (reprise sans doublon).`;
 const ID = /^t[0-9a-f]{6}$/;
 
 type Op = Omit<Extract<ClientMessage, { type: 'task.cmd' }>, 'type' | 'rid' | 'by' | 'key'>;
@@ -52,15 +53,15 @@ export function formatTask(t: Task): string {
 }
 
 /** `ledge task …` over an already-connected client, as session `by`, with the key Ledge gave it (#152: without it, it only reads). */
-export async function taskOnClient(client: Client, args: string[], by: string, ms: number, key?: string, external?: string): Promise<{ line: string; code: number }> {
+export async function taskOnClient(client: Client, args: string[], by: string, ms: number, key?: string, external?: string, rid?: string): Promise<{ line: string; code: number }> {
   // The hook's path: an agent in its session acts in its own name.
-  if (args.includes('--from')) return { line: IN_SESSION, code: 1 };
+  if (args.includes('--from') || args.includes('--id')) return { line: IN_SESSION, code: 1 };
   const op = taskArgs(args);
   if (!op) return { line: TASK_USAGE, code: 1 };
   // Only a front gives in Ledge's name: never a session, whatever its environment says.
   if (by === LEDGE_GIVER) return { line: 'refusé : seul Ledge confie une tâche en son nom', code: 1 };
   try {
-    client.send({ type: 'task.cmd', rid: randomUUID(), by, ...(key ? { key } : {}), ...(external ? { external } : {}), ...op });
+    client.send({ type: 'task.cmd', rid: rid ?? randomUUID(), by, ...(key ? { key } : {}), ...(external ? { external } : {}), ...(op.op === 'give' ? { seatRows: true as const } : {}), ...op });
     const r = await client.next('task.result', ms);
     if (r.reason !== undefined) return { line: `refusé : ${r.reason}`, code: 1 };
     // A give to an OpenRig seat: a queue row, followed with rig, not a Ledge task.
@@ -92,15 +93,15 @@ export async function taskOnClient(client: Client, args: string[], by: string, m
 export async function runTask(args: string[], opts: { port?: number; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}): Promise<{ line: string; code: number }> {
   const env = opts.env ?? process.env;
   const sender = senderOf(args, env, 'ledge task');
-  if (!taskArgs('line' in sender ? args.filter((a, i) => a !== '--from' && args[i - 1] !== '--from') : sender.args)) return { line: TASK_USAGE, code: args.length ? 1 : 0 };
+  if (!taskArgs('line' in sender ? bareArgs(args) : sender.args)) return { line: TASK_USAGE, code: args.length ? 1 : 0 };
   if ('line' in sender) return sender;
-  const { by } = sender; const external = 'external' in sender ? sender.external : undefined;
+  const { by } = sender; const external = 'external' in sender ? sender.external : undefined; const rid = 'rid' in sender ? sender.rid : undefined;
   args = sender.args;
   const deadline = Date.now() + (opts.timeoutMs ?? sender.ms);
   const left = () => Math.max(0, deadline - Date.now());
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: left() }); }
   catch { return { line: 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)', code: 1 }; }
-  try { return await taskOnClient(client, args, by, left(), external ? undefined : presentedKey(env), external); }
+  try { return await taskOnClient(client, args, by, left(), external ? undefined : presentedKey(env), external, rid); }
   finally { await client.close(); }
 }

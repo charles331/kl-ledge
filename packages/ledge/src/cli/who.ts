@@ -1,5 +1,5 @@
 import type { Projects, Session } from '@ledge/protocol';
-import { isArchived, isStoppedOmpSeat, projectOf, recipientOf } from '@ledge/protocol';
+import { isArchived, isStoppedOmpSeat, projectOf, recipientOf, seatOf, type OpenRigState } from '@ledge/protocol';
 import { basename } from 'node:path';
 import { connect, type Client } from '../client.js';
 
@@ -32,6 +32,30 @@ export async function whoOnClient(client: Client, self: string | undefined, time
   return formatWho(sessions, self, projects);
 }
 
+/** How long `ledge who --json` waits for OpenRig's state: a cold read runs `rig`. Past it, the seats Ledge follows only. */
+const OPENRIG_MS = 5000;
+async function openrigState(client: Client): Promise<OpenRigState | undefined> {
+  const requestId = `who-${Date.now()}`;
+  const deadline = Date.now() + OPENRIG_MS;
+  try {
+    client.send({ type: 'openrig.status', requestId });
+    for (;;) {
+      const m = await client.next('openrig.state', Math.max(1, deadline - Date.now()));
+      if (m.requestId === requestId) return m.state;
+    }
+  } catch { return undefined; }
+}
+
+/** A seat OpenRig runs that Ledge does not follow, as `ledge who --json` lists it: its OpenRig name is its address. */
+export interface SeatOnlyRow { id: string; name: string; tool: string; state: string; rig: string; via: 'openrig'; reachable: boolean; seat: string; reason?: string }
+export function seatRows(state: OpenRigState | undefined, known: ReadonlySet<string>): SeatOnlyRow[] {
+  if (!state) return [];
+  return state.rigs.flatMap(r => r.nodes.filter(n => !known.has(n.session)).map(n => ({
+    id: n.session, name: n.session, tool: n.runtime, state: n.stopped ? 'stopped' : n.activity, rig: r.name, via: 'openrig' as const,
+    ...(n.stopped ? { reachable: false, seat: n.session, reason: `${n.session} est arrêté dans OpenRig` } : { reachable: true, seat: n.session })
+  })));
+}
+
 /** `ledge who`: the directory, read from the daemon; `json`, the same sessions as `ledge status --json` gives them, each
  *  with whether `ledge send` reaches it and how (`reachable`, `via`, `seat`, `reason`), for a script picking a recipient. */
 export async function printWho(opts: { port?: number; self?: string; json?: boolean } = {}): Promise<string> {
@@ -42,7 +66,10 @@ export async function printWho(opts: { port?: number; self?: string; json?: bool
     if (!opts.json) return await whoOnClient(client, opts.self ?? process.env.LEDGE_SESSION);
     const { reachable, sessionRow, sessionsOnClient } = await import('./sessions.js');
     const { sessions, projects } = await sessionsOnClient(client);
-    return JSON.stringify(reachable(sessions).map(s => ({ ...sessionRow(s, projects), ...recipientOf(s) })));
+    const rows: object[] = reachable(sessions).map(s => ({ ...sessionRow(s, projects), ...recipientOf(s) }));
+    // The seats only OpenRig knows: `ledge send` reaches them through it too (by their `member@rig` name).
+    const known = new Set(sessions.flatMap(s => { const seat = seatOf(s); return seat ? [seat] : []; }));
+    return JSON.stringify([...rows, ...seatRows(await openrigState(client), known)]);
   }
   finally { await client.close(); }
 }

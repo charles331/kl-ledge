@@ -186,13 +186,17 @@ export function createTasks(d: TasksDeps): Tasks {
         d.onTask?.(task, task.log[0]);
         return ok(task);
       }
+      // A program's give resent with the same key (`--id`): the task it made, never a second one.
+      const key = program !== undefined && cmd.rid.startsWith(`${cmd.by}:`) ? cmd.rid : undefined;
+      const made = key ? [...tasks.values()].find(x => x.giver === me.id && x.key === key) : undefined;
+      if (made) return ok(made);
       const t = target(cmd.to);
       if (typeof t === 'string') return refuse(t);
       if (!cmd.title) return refuse('il faut un titre');
       if (t.id === me.id) return refuse('tu ne peux pas te confier une tâche');
       if (!reachable(t)) return refuse(`${t.name} n'a pas été lancée par Ledge : impossible de lui confier une tâche`);
       const at = now();
-      const task: Task = { id: newId(), title: cmd.title.trim(), ...(cmd.text?.trim() ? { text: cmd.text.trim() } : {}), giver: me.id, giverName: me.name,
+      const task: Task = { id: newId(), title: cmd.title.trim(), ...(cmd.text?.trim() ? { text: cmd.text.trim() } : {}), ...(key ? { key } : {}), giver: me.id, giverName: me.name,
         owner: t.id, ownerName: t.name, state: 'open', at, updatedAt: at,
         log: [{ at, by: me.name, what: `confiée à ${t.name}`, ...sides('give', me, t) }] };
       tasks.set(task.id, task); save();

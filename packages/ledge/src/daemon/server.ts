@@ -42,14 +42,14 @@ import { createModels, type Models } from './models.js';
 import { claudeSlashRefusal, createCommands, type Commands } from './commands.js';
 import { createOpenRig, execRun, type OpenRig } from './openrig.js';
 import { checkExternal, externalRefusal, externalSenderName } from './external.js';
-import { createSeatForwarder, forwardEnv, type SeatForwarder } from './seatForward.js';
+import { createSeatForwarder, forwardEnv, rowId, type SeatForwarder } from './seatForward.js';
 import { formatLedgeNotice } from './crossSession.js';
 import { createHumanChannel, type HumanChannelService } from './openrigHuman.js';
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, EXCHANGES_DEFAULT, type MissionsService } from './openrigMissions.js';
 import { externalNameOf, seatOf, type MessageAck, type OpenRigState } from '@ledge/protocol';
 import { actionMessage, resolveRun, runGuard, type Resolved, type ResolveCtx } from './actions.js';
-import { createMailbox, free, isAmbiguous, MAX_SEEN, recipientNamed, type MailboxDeps, type MailJournal } from './mailbox.js';
+import { adoptedSeat, createMailbox, free, isAmbiguous, MAX_SEEN, reachable as mailReachable, recipientNamed, type MailboxDeps, type MailJournal } from './mailbox.js';
 import { broadcastFromSession, broadcastFromUser } from './broadcast.js';
 import { addFromUser, applyProposal, checkProposal, clearFlag, markChecked, noteInfos } from '../brain/write.js';
 import { notesDir } from '../brain/notes.js';
@@ -641,6 +641,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     const st = await openrig.state().catch(() => undefined);
     return st?.rigs.some(r => r.nodes.some(n => n.session === to)) ? { seat: to } : undefined;
   }
+  /** A session that can be told later that its forward failed: one Ledge types into (launched, or an adopted seat). Any other
+   *  sender waits for OpenRig's answer instead, as a program does: no answer promises a notice that could not be typed. */
+  const notifiable = (id: string): boolean => { const s = store.get(id); return mailReachable(s) || adoptedSeat(s); };
+  const tellFailure = (to: string, seat: string, text: string, reason: string, rid: string) => {
+    if (!mailbox.notify(to, formatLedgeNotice({ to: seat, text, reason }), `${rid}:notice`, { seat: true })) log(`forward ${rid} to ${seat}: failure not told to ${to} (${reason})`);
+  };
   /** Who a forwarded message or task says it comes from: a session's name, or a program's label. */
   const senderName = (id: string): string | undefined => externalSenderName(id) ?? store.get(id)?.name;
   /** A forward per rid, the oldest forgotten past MAX_SEEN: a script retrying the same message does not send it twice. */
@@ -653,10 +659,11 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     const sender = senderName(msg.from);
     if (!sender) return Promise.resolve({ type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: 'session émettrice inconnue' });
     const sent = seatForward.message(seat, sender, msg.text);
-    const ack: Promise<MessageAck> = msg.external !== undefined
+    const waits = msg.external !== undefined || !notifiable(msg.from);
+    const ack: Promise<MessageAck> = waits
       ? sent.then(r => r.ok ? { type: 'message.ack', rid: msg.rid, outcome: 'accepted' } : { type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: r.reason })
       : Promise.resolve({ type: 'message.ack', rid: msg.rid, outcome: 'queued' });
-    if (msg.external === undefined) void sent.then(r => { if (!r.ok) { log(`seat message ${msg.rid} to ${seat} failed: ${r.reason}`); mailbox.notify(msg.from, formatLedgeNotice({ to: seat, text: msg.text, reason: r.reason }), `${msg.rid}:notice`); } });
+    if (!waits) void sent.then(r => { if (!r.ok) { log(`seat message ${msg.rid} to ${seat} failed: ${r.reason}`); tellFailure(msg.from, seat, msg.text, r.reason, msg.rid); } });
     forwards.set(msg.rid, ack);
     if (forwards.size > MAX_SEEN) forwards.delete(forwards.keys().next().value!);
     // A refusal is not kept: the same rid may be tried again.
@@ -665,16 +672,31 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   }
   /** A task to a seat becomes an OpenRig queue row (fire and forget). A program waits for it; a session waits SEAT_TASK_WAIT_MS,
    *  then is answered `forwarded` and told later only of a failure, as the refused-delivery notice. */
-  async function forwardTask(msg: Extract<ClientMessage, { type: 'task.cmd' }>, seat: string): Promise<Extract<ServerMessage, { type: 'task.result' }>> {
-    const result = (x: { qitem?: string; reason?: string; forwarded?: true }) => ({ type: 'task.result' as const, rid: msg.rid, ...x });
+  type TaskResultMsg = Extract<ServerMessage, { type: 'task.result' }>;
+  /** A give to a seat per giver and rid, the oldest forgotten past MAX_SEEN: a resent give answers again, never makes a second row. */
+  const taskForwards = new Map<string, Promise<{ ok: true; qitem: string } | { ok: false; reason: string }>>();
+  async function forwardTask(msg: Extract<ClientMessage, { type: 'task.cmd' }>, seat: string): Promise<TaskResultMsg> {
+    const result = (x: { qitem?: string; reason?: string; forwarded?: true }): TaskResultMsg => ({ type: 'task.result', rid: msg.rid, ...x });
+    // An older CLI reads `task` only: it would report a failure while the row exists, and a retry would make another.
+    if (!msg.seatRows) return result({ reason: `${seat} est un siège OpenRig : mets à jour ledge pour lui confier une tâche (ligne de queue OpenRig)` });
     const name = senderName(msg.by);
     if (!name) return result({ reason: 'session inconnue' });
     if (!msg.title) return result({ reason: 'il faut un titre' });
-    const job = seatForward.task(seat, { name, source: externalNameOf(msg.by) ?? name }, msg.title, msg.text);
+    const key = `${msg.by}\n${msg.rid}`;
+    let job = taskForwards.get(key);
+    const first = !job;
+    if (!job) {
+      job = seatForward.task(seat, { name, source: externalNameOf(msg.by) ?? name }, msg.title, msg.text, rowId(msg.by, msg.rid));
+      taskForwards.set(key, job);
+      if (taskForwards.size > MAX_SEEN) taskForwards.delete(taskForwards.keys().next().value!);
+      // A refusal is not kept: the same give may be tried again.
+      void job.then(r => { if (!r.ok) taskForwards.delete(key); });
+    }
     const late = Symbol('late');
-    const r = msg.external !== undefined ? await job : await Promise.race([job, new Promise<typeof late>(res => setTimeout(() => res(late), SEAT_TASK_WAIT_MS).unref?.())]);
+    const waits = msg.external !== undefined || !notifiable(msg.by);
+    const r = waits ? await job : await Promise.race([job, new Promise<typeof late>(res => setTimeout(() => res(late), SEAT_TASK_WAIT_MS).unref?.())]);
     if (r !== late) return r.ok ? result({ qitem: r.qitem }) : result({ reason: r.reason });
-    void job.then(x => { if (!x.ok) { log(`seat task ${msg.rid} to ${seat} failed: ${x.reason}`); mailbox.notify(msg.by, formatLedgeNotice({ to: seat, text: msg.title!, reason: x.reason }), `${msg.rid}:notice`); } });
+    if (first) void job.then(x => { if (!x.ok) { log(`seat task ${msg.rid} to ${seat} failed: ${x.reason}`); tellFailure(msg.by, seat, msg.title!, x.reason, msg.rid); } });
     return result({ forwarded: true });
   }
   const tasks = createTasks({ store, mailbox, now, ...(opts.tasks ? { journal: opts.tasks } : {}), brain: (p, answer, by, at) => applyProposal(p, answer, by, at, notesDir()), onTask: (task, entry) => {

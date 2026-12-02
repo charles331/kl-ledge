@@ -104,6 +104,13 @@ For OpenRig seats, two ways were weighed:
 - The daemon refuses an external name that equals, in any case, a live session's name, a seat's name or `ledge`.
 - No key is asked of an external sender: the connection itself carries the token, which is the only proof anyway. The
   session key (#152) keeps its role, which is to stop a session from acting in another session's name.
+- `--id <key>` (decided during the build by Eli, 2026-12-02, after review-qa found that a retry could not be told from a
+  new send across a daemon restart): optional, allowed only with `--from`; `[A-Za-z0-9._:-]`, at most 64 characters;
+  scoped per sender name (the rid is `ext:<name>:<key>`, so two programs may use the same key). The same sender and key
+  are the same message or give: delivered or made once. A task to a seat passes a row id derived from it
+  (`rig queue create --id qitem-ledge-task-<hash>`). Bounds: the mailbox journals its last 1000 rids across restarts; a
+  task to a session keeps its key as long as the task is kept; seat message forwards are remembered in memory (1000,
+  until the daemon restarts). Without `--id` every run is a new message.
 
 ### 5.2 What the receiver sees
 
@@ -203,6 +210,8 @@ badge) is a visible change and needs a mockup the owner approves first.
   and only a failure is typed (§5.5). Eli's call during the build (2026-12-02), not the owner's decision; it replaces the
   plan's id typed later, which had no screen state to show it.
 - `--from` refused inside a Ledge session (§5.1); ambiguous names refused for every sender (§5.4).
+- `--id <key>`, a program's stable retry key (§5.1). Eli's decision during the build (2026-12-02), not the owner's; it
+  answers review-qa's finding that a retry after a timeout or a daemon restart made a second message or row.
 
 ## 8. Left to the builder
 

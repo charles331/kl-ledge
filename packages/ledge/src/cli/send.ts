@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { connect, sendMessageAndAwaitAck, type Client } from '../client.js';
-import { IN_SESSION, SESSION_MS, senderOf } from './from.js';
+import { bareArgs, IN_SESSION, SESSION_MS, senderOf } from './from.js';
 
-const USAGE = 'ledge send <nom> "<message>" [--summary <texte>] [--from <programme>]   write to another Ledge session (--from: from a program outside Ledge)';
+const USAGE = 'ledge send <nom> "<message>" [--summary <texte>] [--from <programme> [--id <clé>]]   write to another Ledge session (--from: from a program outside Ledge; --id: the same key is delivered once)';
 
 /** The arguments of `ledge send`, or `undefined` when they do not fit its usage. */
 function sendUsage(args: string[]): { to: string; text: string; summary?: string } | undefined {
@@ -22,15 +22,15 @@ export const broadcastLine = (sent: string[], refused: { name: string; reason: s
 
 /** `ledge send` over an already-connected client: the hook sends on its own connection, where its `session.event` went,
  *  so the daemon knows the sender. `ms` is what is left of the shared deadline. */
-export async function sendOnClient(client: Client, args: string[], from: string, ms: number, external?: string): Promise<{ line: string; code: number }> {
+export async function sendOnClient(client: Client, args: string[], from: string, ms: number, external?: string, rid?: string): Promise<{ line: string; code: number }> {
   // The hook's path: an agent in its session writes in its own name.
-  if (args.includes('--from')) return { line: IN_SESSION, code: 1 };
+  if (args.includes('--from') || args.includes('--id')) return { line: IN_SESSION, code: 1 };
   const parsed = sendUsage(args);
   if (!parsed) return { line: USAGE, code: 1 };
   const { to, text, summary } = parsed;
   let sent = false;
   try {
-    const pending = sendMessageAndAwaitAck(client, { type: 'session.message', rid: randomUUID(), from, to, text, ...(summary ? { summary } : {}), ...(external ? { external } : {}) }, ms);
+    const pending = sendMessageAndAwaitAck(client, { type: 'session.message', rid: rid ?? randomUUID(), from, to, text, ...(summary ? { summary } : {}), ...(external ? { external } : {}) }, ms);
     sent = true;
     const ack = await pending;
     if (ack.recipients) {
@@ -51,16 +51,16 @@ export async function sendOnClient(client: Client, args: string[], from: string,
  *  a script retrying after a timeout runs the command again, a new message. */
 export async function sendMessage(args: string[], opts: { port?: number; env?: NodeJS.ProcessEnv; from?: string; timeoutMs?: number } = {}): Promise<{ line: string; code: number }> {
   const sender = opts.from !== undefined ? { args, by: opts.from, ms: SESSION_MS } : senderOf(args, opts.env ?? process.env, 'ledge send');
-  if (!sendUsage('line' in sender ? args.filter((a, i) => a !== '--from' && args[i - 1] !== '--from') : sender.args)) return { line: USAGE, code: 1 };
+  if (!sendUsage('line' in sender ? bareArgs(args) : sender.args)) return { line: USAGE, code: 1 };
   if ('line' in sender) return sender;
-  const { by: from } = sender; const external = 'external' in sender ? sender.external : undefined;
+  const { by: from } = sender; const external = 'external' in sender ? sender.external : undefined; const rid = 'rid' in sender ? sender.rid : undefined;
   args = sender.args;
   const deadline = Date.now() + (opts.timeoutMs ?? sender.ms);
   const left = () => Math.max(0, deadline - Date.now());
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: left() }); }
   catch { return { line: 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)', code: 1 }; }
-  try { return await sendOnClient(client, args, from, left(), external); }
+  try { return await sendOnClient(client, args, from, left(), external, rid); }
   finally { await client.close(); }
 }
 
@@ -85,8 +85,8 @@ export async function readOnClient(client: Client, args: string[], by: string, m
 /** `ledge read <id> [--from <programme>]`: a long message whole, for its receiver or its sender (a program reads back its own). */
 export async function readMessage(args: string[], opts: { port?: number; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}): Promise<{ line: string; code: number }> {
   const sender = senderOf(args, opts.env ?? process.env, 'ledge read');
-  const bare = 'line' in sender ? args.filter((a, i) => a !== '--from' && args[i - 1] !== '--from') : sender.args;
-  if (bare.length !== 1 || !MAIL_ID.test(bare[0]!)) return { line: READ_USAGE, code: 1 };
+  const bare = 'line' in sender ? bareArgs(args) : sender.args;
+  if (args.includes('--id') || bare.length !== 1 || !MAIL_ID.test(bare[0]!)) return { line: READ_USAGE, code: 1 };
   if ('line' in sender) return sender;
   const { by } = sender; const external = 'external' in sender ? sender.external : undefined;
   args = sender.args;

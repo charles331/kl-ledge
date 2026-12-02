@@ -69,6 +69,8 @@ export const TaskSchema = z.object({
   result: z.string().optional(),
   /** A task Ledge gave and the user put away from « À toi » once closed. */
   seen: z.boolean().optional(),
+  /** The retry key of a program's give (`--from <name> --id <clé>`, its rid): the same key given again answers this task. */
+  key: z.string().optional(),
   at: z.string(), updatedAt: z.string(),
   log: z.array(TaskLogEntrySchema),
   /** A decision about the user's notes: its answer writes them (brain spec §3.6). */
@@ -103,6 +105,9 @@ export const TaskCmdSchema = z.object({
   task: z.string().min(1).max(40).optional(), to: z.string().min(1).optional(),
   title: z.string().min(1).max(TASK_TITLE_MAX).optional(), text: z.string().max(TASK_TEXT_MAX).optional(), all: z.boolean().optional(),
   qid: z.string().min(1).optional(), row: z.number().int().min(0).max(7).optional(),
+  /** The client reads a give's `qitem` and `forwarded` (task.result): only then is a give to an OpenRig seat made a queue row,
+   *  so an older CLI, which reads `task` only, is refused instead of failing after the row exists. */
+  seatRows: z.literal(true).optional(),
   /** A program outside Ledge giving, following or withdrawing a task (`--from <name>`), `by` then being `externalId(name)`: no key. */
   external: ExternalNameSchema.optional(),
   /** Session `by`'s key (#93, #152): without it, a session only reads (`list`, `show`, `seen`). */

@@ -75,7 +75,9 @@ describe('the commands, against a daemon', () => {
     process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-clis-'));
     work = mkdtempSync(join(tmpdir(), 'ledge-clis-work-'));
     store = new Store();
-    srv = await startServer({ store, tmux: fakeTmux(), port: 0, close: { freeMs: 50, exitMs: 50 }, agentEnv: async () => ({ ...process.env }), claudeBin: [process.execPath, fileURLToPath(new URL('./fake-claude.mjs', import.meta.url))] });
+    srv = await startServer({ store, tmux: fakeTmux(), port: 0, close: { freeMs: 50, exitMs: 50 }, agentEnv: async () => ({ ...process.env }), claudeBin: [process.execPath, fileURLToPath(new URL('./fake-claude.mjs', import.meta.url))],
+      // No OpenRig here: `who --json` would otherwise list the machine's real seats.
+      openrig: { state: async () => ({ installed: false, daemon: { state: 'unknown' }, kernel: { state: 'unknown' }, rigs: [], at: new Date().toISOString() }) } as never });
     c = await connect({ port: srv.port }); await c.next('snapshot');
   });
   afterEach(async () => { await c.close(); await srv.close(); });

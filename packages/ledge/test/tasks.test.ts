@@ -437,3 +437,15 @@ describe('tasks given by a program outside Ledge', () => {
     expect(ext('give', { to: 'ledge', title: 'Décide' }).reason).toBe("un programme hors Ledge n'écrit pas à l'utilisateur");
   });
 });
+
+describe('a program\'s give resent with the same key (--id)', () => {
+  it('answers the task it made, never a second one; another key makes another', () => {
+    const give = (rid: string) => tasks.run({ type: 'task.cmd', rid, by: 'ext:gw', external: 'gw', op: 'give', to: 'Pim', title: 'Relis !118' });
+    const a = give('ext:gw:mr118').task!; const b = give('ext:gw:mr118').task!;
+    expect(b.id).toBe(a.id);
+    expect(a.key).toBe('ext:gw:mr118');
+    expect(give('ext:gw:mr119').task!.id).not.toBe(a.id);
+    expect(give('random-uuid').task).not.toHaveProperty('key');
+    expect(told.filter(([to]) => to === 'pim')).toHaveLength(3);
+  });
+});

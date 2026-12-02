@@ -59,3 +59,14 @@ describe('ledge task give to an OpenRig seat', () => {
     try { expect((await runTask(['give', 'Max', 'Relis'], { port: d.port, env: { LEDGE_SESSION: 'a' } })).line).toBe("tâche transmise à OpenRig pour Max ; son id n'est pas encore connu : Ledge te prévient seulement si elle échoue"); } finally { d.close(); }
   });
 });
+
+describe('ledge task give --id', () => {
+  it('sends the program\'s key as the rid, and every give says it reads seat rows', async () => {
+    const d = await fakeDaemon({ qitem: 'qitem-ledge-task-abc' });
+    try {
+      await runTask(['give', 'Max', 'Relis', '--from', 'gw', '--id', 'mr118'], { port: d.port, env: {} });
+      expect(d.got[0]).toMatchObject({ rid: 'ext:gw:mr118', seatRows: true, by: 'ext:gw' });
+      expect(await runTask(['give', 'Max', 'Relis', '--id', 'mr118'], { port: 1, env: {} })).toMatchObject({ code: 1, line: '--id va avec --from : seul un programme hors Ledge en a besoin' });
+    } finally { d.close(); }
+  });
+});

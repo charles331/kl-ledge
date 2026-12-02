@@ -111,3 +111,18 @@ describe('the note of a program\'s message', () => {
     expect(ledgeMessages(typedText)).toEqual([{ from: 'gw (hors Ledge)', id: 'm123456', text: 'hi' }]);
   });
 });
+
+describe('a message resent after a daemon restart (review finding 3)', () => {
+  it('is not typed twice: the rids answered outlive the daemon with the queue', async () => {
+    let saved: Parameters<NonNullable<MailboxDeps['journal']>['save']>[0] | undefined;
+    const journal = { load: () => saved, save: (s: typeof saved) => { saved = s; } };
+    store.upsert(mk('ab89', { state: 'working' }));
+    const first = createMailbox({ store, typing: new Set(), sent, now: () => T0, journal, replyTo: async (id, text) => { typed.push([id, text]); return null; } });
+    expect(first.submit(ext({ rid: 'ext:gw:mr118-note-4521' }))).toMatchObject({ outcome: 'queued' });
+    first.close();
+    const again = createMailbox({ store, typing: new Set(), sent, now: () => T0, journal, replyTo: async (id, text) => { typed.push([id, text]); return null; } });
+    expect(again.submit(ext({ rid: 'ext:gw:mr118-note-4521' }))).toMatchObject({ outcome: 'queued' });
+    store.upsert({ ...store.get('ab89')!, state: 'idle' }); await flush();
+    expect(typed).toHaveLength(1);
+  });
+});

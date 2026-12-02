@@ -61,13 +61,14 @@ Un programme hors Ledge, sur la même machine et le même compte (un script, un 
 - **Un message** : `ledge send Hotfolder "Joffrey a commenté !118" --from gitlab-watch`. L'agent le reçoit de « gitlab-watch (hors Ledge) », avec la mention qu'il ne vient pas de l'utilisateur et qu'il n'y a pas de réponse possible : un programme n'a pas de boîte. `ledge read <id> --from gitlab-watch` relit un long message qu'il a envoyé.
 - **Une tâche** : `ledge task give Hotfolder "Relis !118" "Joffrey a commenté" --from gitlab-watch` imprime `tâche <id>` seul sur sa première ligne ; `ledge task show <id> --from gitlab-watch` en donne l'état et le résultat, `ledge task list --from gitlab-watch` les tâches de ce programme, `ledge task cancel <id> --from gitlab-watch` la retire. Rien n'est tapé au programme quand la tâche finit : il la relit.
 - **Un siège OpenRig** : Ledge tape dans un siège dont il a rattaché le terminal ; sinon le message part par `rig send`. Une tâche à un siège devient toujours une ligne de la queue OpenRig (`ligne OpenRig <id> : suis-la avec rig queue show <id>`), close par OpenRig ; rien ne revient au donneur. OpenRig arrêté ou `rig` absent : la commande le dit et échoue.
+- **Relancer sans doublon** : `--id <clé>` (avec `--from` seulement ; lettres, chiffres et `. _ : -`, 64 caractères au plus) nomme l'envoi. Le même programme qui renvoie la même clé, après un échec ou un timeout, ne crée ni un deuxième message ni une deuxième tâche ; deux programmes peuvent prendre la même clé sans se gêner. Sans `--id`, chaque lancement est un nouveau message. Ce que Ledge retient : pour une session, les 1000 dernières clés reçues, gardées à travers un redémarrage du daemon ; pour une tâche à une session, tant que Ledge garde la tâche ; pour une tâche à un siège, la ligne OpenRig porte un id tiré de la clé, toujours le même ; pour un message à un siège non rattaché, les 1000 dernières clés jusqu'au redémarrage du daemon seulement.
 - **Exemple, le watcher GitLab** : au lieu d'un cron dans la conversation de l'agent, un timer systemd utilisateur lance le script toutes les 15 minutes, et le script n'appelle `ledge send` que s'il a quelque chose à dire.
 
 ```ini
 # ~/.config/systemd/user/watch-mr.service
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'out=$(%h/bin/watch-mr.py) && [ -n "$out" ] && ledge send Hotfolder "$out" --from gitlab-watch || true'
+ExecStart=%h/bin/watch-mr.sh
 
 # ~/.config/systemd/user/watch-mr.timer
 [Timer]
@@ -77,6 +78,16 @@ OnUnitActiveSec=15min
 [Install]
 WantedBy=timers.target
 ```
+
+```sh
+#!/bin/sh
+# ~/bin/watch-mr.sh : watch-mr.py imprime « <id de la note> <texte> » par nouveau commentaire.
+"$HOME/bin/watch-mr.py" | while read -r note text; do
+  ledge send Hotfolder "$text" --from gitlab-watch --id "mr118-note-$note"
+done
+```
+
+La clé vient de l'événement (`mr118-note-4521`) : si le timer relance le script avant qu'il ait marqué la note comme vue, l'agent ne la reçoit qu'une fois.
 
 `systemctl --user enable --now watch-mr.timer` l'active. Le PATH d'une unité systemd est court : si `ledge` n'y est pas, écris son chemin complet (`command -v ledge`).
 

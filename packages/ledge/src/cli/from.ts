@@ -8,13 +8,23 @@ export const EXTERNAL_MS = 30_000;
 
 export const IN_SESSION = 'dans une session, tu écris en ton nom : retire --from';
 export const BAD_NAME = '--from : un nom en minuscules, chiffres et tirets (32 caractères au plus)';
+export const ID_WITHOUT_FROM = '--id va avec --from : seul un programme hors Ledge en a besoin';
+export const BAD_ID = '--id : lettres, chiffres et . _ : - (64 caractères au plus)';
+/** A program's retry key: the same `--from` and `--id` are the same message or give, delivered or made once. */
+const RETRY_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 
-/** The arguments without `--from <nom>`, and the name when given (an empty string when the flag has no value). */
-export function takeFrom(args: string[]): { args: string[]; from?: string } {
-  const i = args.indexOf('--from');
+/** The arguments without `<flag> <value>`, and the value when given (an empty string when the flag has no value). */
+export function takeOption(args: string[], flag: string): { args: string[]; value?: string } {
+  const i = args.indexOf(flag);
   if (i < 0) return { args };
-  return { args: [...args.slice(0, i), ...args.slice(i + 2)], from: args[i + 1] ?? '' };
+  return { args: [...args.slice(0, i), ...args.slice(i + 2)], value: args[i + 1] ?? '' };
 }
+export function takeFrom(args: string[]): { args: string[]; from?: string } {
+  const { args: rest, value } = takeOption(args, '--from');
+  return value === undefined ? { args: rest } : { args: rest, from: value };
+}
+/** The arguments without `--from` and `--id` and their values: what the command's own usage reads. */
+export const bareArgs = (args: string[]): string[] => takeOption(takeFrom(args).args, '--id').args;
 
 /**
  * Who runs `ledge send`, `ledge task` or `ledge read` (`what`): the Ledge session of the environment, or a program outside
@@ -22,14 +32,18 @@ export function takeFrom(args: string[]): { args: string[]; from?: string } {
  * mistake (not a boundary: the token is the only proof). The line and exit code when neither holds.
  */
 export function senderOf(args: string[], env: NodeJS.ProcessEnv, what: string):
-  { args: string[]; by: string; external?: string; ms: number } | { line: string; code: number } {
-  const { args: rest, from } = takeFrom(args);
+  { args: string[]; by: string; external?: string; rid?: string; ms: number } | { line: string; code: number } {
+  const { args: afterFrom, from } = takeFrom(args);
+  const { args: rest, value: id } = takeOption(afterFrom, '--id');
   const session = env[CODEX_HOOK_VAR] || env.LEDGE_SESSION;
   if (from !== undefined) {
     if (session) return { line: IN_SESSION, code: 1 };
     if (!ExternalNameSchema.safeParse(from).success) return { line: BAD_NAME, code: 1 };
-    return { args: rest, by: externalId(from), external: from, ms: EXTERNAL_MS };
+    if (id !== undefined && !RETRY_ID.test(id)) return { line: BAD_ID, code: 1 };
+    // Scoped by the program's name: two programs may use the same key.
+    return { args: rest, by: externalId(from), external: from, ms: EXTERNAL_MS, ...(id !== undefined ? { rid: `${externalId(from)}:${id}` } : {}) };
   }
+  if (id !== undefined) return { line: ID_WITHOUT_FROM, code: 1 };
   if (!session) return { line: `${what} ne marche que dans une session lancée par Ledge, ou avec --from <nom> depuis un programme`, code: 1 };
   return { args: rest, by: session, ms: SESSION_MS };
 }

@@ -9,8 +9,9 @@ import { jsonJournal, type Journal } from './journal.js';
 /** Free to take a typed instruction: its turn (or in error, where session.reply types too), nothing pending. */
 export const free = (s: Session | undefined): s is Session => !!s && (s.state === 'idle' || s.state === 'error') && !s.pending;
 
-/** What the mailbox journals: the messages still to type, and the bodies `ledge read` can still give. */
-export interface MailState { queue: Queued[]; bodies: Body[] }
+/** What the mailbox journals: the messages still to type, the bodies `ledge read` can still give, and the rids already
+ *  answered (with their ack), so a message resent after a restart is not typed twice. */
+export interface MailState { queue: Queued[]; bodies: Body[]; seen?: Array<[string, MessageAck]> }
 export type MailJournal = Journal<MailState>;
 
 export interface MailboxDeps {
@@ -34,8 +35,9 @@ export interface Mailbox {
    *  already resolved by the caller, used instead of looking `to` up again (another session may share the name). */
   submit(m: Extract<ClientMessage, { type: 'session.message' }>, o?: { card?: string; target?: string }): MessageAck;
   read(m: Extract<ClientMessage, { type: 'message.read' }>): Extract<ServerMessage, { type: 'message.body' }>;
-  /** Ledge's own line for a session (a task's pointer), typed at its next free moment (`first`: before anything waiting); false when it cannot be typed into. Never told back on failure. */
-  notify(target: string, text: string, rid: string, o?: { first?: boolean }): boolean;
+  /** Ledge's own line for a session (a task's pointer), typed at its next free moment (`first`: before anything waiting); false when it cannot be typed into. Never told back on failure.
+   *  `seat`: an OpenRig seat whose pane Ledge adopted may get it too (a forward that failed, told to the seat that sent it). */
+  notify(target: string, text: string, rid: string, o?: { first?: boolean; seat?: boolean }): boolean;
   /** Ledge's line of that rid still waits to be typed. */
   waiting(rid: string): boolean;
   /** Takes Ledge's line of that rid back before it is typed (a routine's newer firing replaces it); false when none waits. */
@@ -97,6 +99,10 @@ const externalAddressed = (to: string, known: ReadonlySet<string>): string | und
   return known.has(to.trim().toLowerCase()) ? to.trim() : undefined;
 };
 
+/** An OpenRig seat whose pane Ledge adopted, live: the mailbox types messages into it. */
+export const adoptedSeat = (s: Session | undefined): s is Session =>
+  !!s && s.source === 'rig' && !!s.tmuxSession && s.state !== 'exited' && !isArchived(s);
+
 /** A session Ledge can type into, live: a notice to it can be delivered. */
 export const reachable = (s: Session | undefined): s is Session =>
   !!s && s.source === 'launcher' && s.state !== 'exited' && !isArchived(s) && (!!s.tmuxSession || backendOf(s) === 'omp-rpc');
@@ -118,7 +124,7 @@ export function createMailbox(d: MailboxDeps): Mailbox {
   const save = () => {
     const oldest = Date.parse(now()) - BODY_TTL_MS;
     for (const [id, b] of bodies) if (Date.parse(b.at) < oldest || bodies.size > BODY_MAX) bodies.delete(id);
-    d.journal?.save({ queue: [...queue], bodies: [...bodies.values()] });
+    d.journal?.save({ queue: [...queue], bodies: [...bodies.values()], seen: [...seen] });
   };
 
   const ready = (id: string) => free(d.store.get(id)) && !d.typing.has(id) && !d.closing?.has(id);
@@ -213,6 +219,7 @@ export function createMailbox(d: MailboxDeps): Mailbox {
   const loaded = d.journal?.load();
   if (loaded) {
     for (const b of loaded.bodies) bodies.set(b.id, b);
+    for (const [rid, ack] of loaded.seen ?? []) seen.set(rid, ack);
     const failed: [Queued, string][] = [];
     for (const m of loaded.queue) {
       const t = d.store.get(m.target);
@@ -249,9 +256,10 @@ export function createMailbox(d: MailboxDeps): Mailbox {
       if (!inline(m.text)) bodies.set(id, { id, rid: m.rid, from: sender.id, fromName: sender.name, target: t.id, to: t.name, at, text: m.text });
       const outcome = ready(t.id) ? 'accepted' : 'queued';
       queue.push({ kind: 'message', id, rid: m.rid, from: m.from, sender: { name: sender.name, tool: sender.tool }, target: t.id, to: t.name, text: m.text, ...(m.summary ? { summary: m.summary } : {}), ...(o.card ? { card: o.card } : {}) });
-      save();
       if (program !== undefined) { externals.delete(program); externals.add(program); if (externals.size > MAX_SEEN) externals.delete(externals.values().next().value!); }
+      // Remembered before the journal is written: a restart keeps the rid with the message it answers.
       const ack = remember(m.rid, { type: 'message.ack', rid: m.rid, outcome });
+      save();
       if (outcome === 'accepted') kick(t.id);
       return ack;
     },
@@ -263,7 +271,7 @@ export function createMailbox(d: MailboxDeps): Mailbox {
     },
     notify(target, text, rid, o = {}) {
       const s = d.store.get(target);
-      if (!reachable(s)) return false;
+      if (!reachable(s) && !(o.seat && adoptedSeat(s))) return false;
       notice(s, text, rid, o.first); save();
       return true;
     },
@@ -284,6 +292,6 @@ export function createMailbox(d: MailboxDeps): Mailbox {
 export function fileJournal(path: string): MailJournal & { flush(): Promise<void> } {
   return jsonJournal<MailState>(path, 'mailbox', raw => {
     const r = raw as Partial<MailState> | null;
-    return r ? { queue: Array.isArray(r.queue) ? r.queue : [], bodies: Array.isArray(r.bodies) ? r.bodies : [] } : undefined;
+    return r ? { queue: Array.isArray(r.queue) ? r.queue : [], bodies: Array.isArray(r.bodies) ? r.bodies : [], ...(Array.isArray(r.seen) ? { seen: r.seen } : {}) } : undefined;
   });
 }

@@ -91,7 +91,7 @@ describe('ledge send', () => {
     expect(r.line).toBe('daemon not running (start a session with `ledge claude`, or run `ledge daemon`)');
   });
   it('bad usage prints the usage line', async () => {
-    const usage = 'ledge send <nom> "<message>" [--summary <texte>] [--from <programme>]   write to another Ledge session (--from: from a program outside Ledge)';
+    const usage = 'ledge send <nom> "<message>" [--summary <texte>] [--from <programme> [--id <clé>]]   write to another Ledge session (--from: from a program outside Ledge; --id: the same key is delivered once)';
     for (const args of [[], ['Pim'], ['Pim', 'a', 'b'], ['Pim', 'a', '--summary']]) expect(await sendMessage(args, { port: 1, env: { LEDGE_SESSION: 'a' } })).toEqual({ line: usage, code: 1 });
   });
 });
@@ -172,5 +172,23 @@ describe('ledge send and ledge read from a program (--from)', () => {
       expect(got[0]).toMatchObject({ type: 'message.read', id: 'm123456', by: 'ext:gw', external: 'gw' });
       expect(await readMessage(['m123456'], { port: 1, env: {} })).toMatchObject({ code: 1, line: expect.stringContaining('--from <nom>') });
     } finally { wss.close(); }
+  });
+});
+
+describe('--id: a program\'s retry key', () => {
+  it('the same --from and --id make the same rid; another program, another rid', async () => {
+    const d = await fakeDaemon({ outcome: 'accepted' });
+    try {
+      await sendMessage(['Pim', 'x', '--from', 'gw', '--id', 'mr118-note-4521'], { port: d.port, env: {} });
+      await sendMessage(['--id', 'mr118-note-4521', 'Pim', 'x', '--from', 'gw'], { port: d.port, env: {} });
+      await sendMessage(['Pim', 'x', '--from', 'other', '--id', 'mr118-note-4521'], { port: d.port, env: {} });
+      expect(d.got.map(m => m.rid)).toEqual(['ext:gw:mr118-note-4521', 'ext:gw:mr118-note-4521', 'ext:other:mr118-note-4521']);
+    } finally { d.close(); }
+  });
+  it('only with --from, and a short key', async () => {
+    expect(await sendMessage(['Pim', 'x', '--id', 'k'], { port: 1, env: {} })).toEqual({ line: '--id va avec --from : seul un programme hors Ledge en a besoin', code: 1 });
+    expect(await sendMessage(['Pim', 'x', '--id', 'k'], { port: 1, env: { LEDGE_SESSION: 'a' } })).toMatchObject({ code: 1, line: '--id va avec --from : seul un programme hors Ledge en a besoin' });
+    for (const bad of ['', 'a b', 'é', 'x'.repeat(65), 'a/b']) expect(await sendMessage(['Pim', 'x', '--from', 'gw', '--id', bad], { port: 1, env: {} })).toEqual({ line: '--id : lettres, chiffres et . _ : - (64 caractères au plus)', code: 1 });
+    expect(await sendOnClient({} as never, ['Pim', 'x', '--id', 'k'], 'a', 100)).toMatchObject({ code: 1 });
   });
 });
