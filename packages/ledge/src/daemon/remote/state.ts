@@ -1,0 +1,108 @@
+import { randomBytes } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { DaemonIdSchema, PeerNameSchema, peerNameOf } from '@ledge/protocol';
+import { jsonJournal, type Journal } from '../journal.js';
+
+/** What a daemon said of itself at a link's start: kept so a later link to the same entry can tell it is the same daemon. */
+export interface Pin { daemonId: string; name: string; version: string; at: string }
+/** A machine this one declares, by its entry id: the daemon first met there, and a different one met since (`changed`),
+ *  which blocks sends until the user accepts it (lot 3) or removes the entry. */
+export type OutboundPin = Pin & { changed?: Pin };
+/** A session of this machine (`here`) written to by a session of the declaring machine `peer` (`there`), by name, `at` the
+ *  time of that session's last message (spec D4): it may answer within CONTACT_MS of it. */
+export interface Contact { peer: string; here: string; there: string; at: string }
+export interface PeersFile { name?: string; outbound: Record<string, OutboundPin>; inbound: Record<string, Pin>; contacts: Contact[] }
+export type PeersJournal = Journal<PeersFile>;
+
+/** How long a message contact lasts after the declaring session's last message (D4 = D3's message retention). */
+export const CONTACT_MS = 30 * 24 * 3600 * 1000;
+const CONTACTS_MAX = 5000;
+
+export interface PeerState {
+  readonly daemonId: string;
+  /** This machine's name, the `PC` of `PC:Chef`: set by the user (lot 3), else the hostname reduced. */
+  name(): string;
+  /** A declared machine's welcome on entry `entry`: `pinned` the first time, `same` when it is the pinned daemon (its name and
+   *  version refreshed), `changed` when another daemon answers there (kept aside, the pin unchanged). */
+  welcome(entry: string, who: Pin): 'pinned' | 'same' | 'changed';
+  pin(entry: string): OutboundPin | undefined;
+  /** The entry was removed from the machines list: its pin goes with it. */
+  forget(entry: string): void;
+  /** A machine that declared this one said hello. */
+  hello(who: Pin): void;
+  inbound(): Pin[];
+  /** A session of `peer` (a declaring machine) wrote at `at` to `here`, a session of this machine. */
+  contact(peer: string, here: string, there: string, at: string): void;
+  /** `here` may write to `there` on `peer` at `writtenAt`: `there` wrote to it within CONTACT_MS before. */
+  inContact(peer: string, here: string, there: string, writtenAt: string): boolean;
+  flush(): Promise<void>;
+}
+
+/** The daemon's identity: made once, then read from its file. */
+export function daemonIdAt(file: string): string {
+  try { const id = readFileSync(file, 'utf8').trim(); if (DaemonIdSchema.safeParse(id).success) return id; } catch { /* made below */ }
+  const id = randomBytes(16).toString('hex');
+  writeFileSync(file, `${id}\n`);
+  return id;
+}
+
+export function createPeerState(o: { idFile: string; hostname: string; journal?: PeersJournal; now?: () => string }): PeerState {
+  const now = o.now ?? (() => new Date().toISOString());
+  const daemonId = daemonIdAt(o.idFile);
+  const file: PeersFile = o.journal?.load() ?? { outbound: {}, inbound: {}, contacts: [] };
+  /** Past their window, contacts go; past the bound, the oldest. */
+  const save = () => {
+    const oldest = Date.parse(now()) - CONTACT_MS;
+    file.contacts = file.contacts.filter(c => Date.parse(c.at) >= oldest).sort((a, b) => a.at.localeCompare(b.at)).slice(-CONTACTS_MAX);
+    o.journal?.save(structuredClone(file));
+  };
+  return {
+    daemonId,
+    name: () => file.name ?? peerNameOf(o.hostname),
+    welcome(entry, who) {
+      const pinned = file.outbound[entry];
+      if (!pinned) { file.outbound[entry] = { ...who }; save(); return 'pinned'; }
+      if (pinned.daemonId === who.daemonId) { file.outbound[entry] = { ...who }; save(); return 'same'; }
+      file.outbound[entry] = { ...pinned, changed: { ...who } }; save();
+      return 'changed';
+    },
+    pin: entry => file.outbound[entry],
+    forget(entry) { if (file.outbound[entry]) { delete file.outbound[entry]; save(); } },
+    hello(who) { file.inbound[who.daemonId] = { ...who }; save(); },
+    inbound: () => Object.values(file.inbound),
+    contact(peer, here, there, at) {
+      const c = file.contacts.find(x => x.peer === peer && x.here === here && x.there === there);
+      if (c) { if (at > c.at) c.at = at; } else file.contacts.push({ peer, here, there, at });
+      save();
+    },
+    inContact(peer, here, there, writtenAt) {
+      const t = Date.parse(writtenAt);
+      return file.contacts.some(c => c.peer === peer && c.here === here && c.there === there && t <= Date.parse(c.at) + CONTACT_MS);
+    },
+    flush: async () => { await o.journal?.flush?.(); }
+  };
+}
+
+const pinOf = (x: unknown): Pin | undefined => {
+  const p = x as Partial<Pin> | null;
+  return p && DaemonIdSchema.safeParse(p.daemonId).success && typeof p.name === 'string' && typeof p.version === 'string' && typeof p.at === 'string'
+    ? { daemonId: p.daemonId!, name: p.name, version: p.version, at: p.at } : undefined;
+};
+
+/** peers.json: unreadable parts are left out rather than failing the whole state. */
+export function peersJournal(path: string): PeersJournal & { flush(): Promise<void> } {
+  return jsonJournal<PeersFile>(path, 'peers', raw => {
+    const r = raw as Partial<PeersFile> | null;
+    if (!r || typeof r !== 'object') return undefined;
+    const outbound: Record<string, OutboundPin> = {}; const inbound: Record<string, Pin> = {};
+    for (const [k, v] of Object.entries(r.outbound ?? {})) {
+      const p = pinOf(v); if (!p) continue;
+      const changed = pinOf((v as OutboundPin).changed);
+      outbound[k] = changed ? { ...p, changed } : p;
+    }
+    for (const v of Object.values(r.inbound ?? {})) { const p = pinOf(v); if (p) inbound[p.daemonId] = p; }
+    const contacts = (Array.isArray(r.contacts) ? r.contacts : []).filter((c): c is Contact =>
+      !!c && typeof c.peer === 'string' && typeof c.here === 'string' && typeof c.there === 'string' && typeof c.at === 'string');
+    return { ...(PeerNameSchema.safeParse(r.name).success ? { name: r.name! } : {}), outbound, inbound, contacts };
+  });
+}
