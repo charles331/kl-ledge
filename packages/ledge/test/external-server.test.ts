@@ -1,0 +1,81 @@
+// A program outside Ledge through the real server: its identity checked, its messages typed, its tasks followed.
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Projects, Session } from '@ledge/protocol';
+import { Store } from '../src/daemon/store.js';
+import { startServer } from '../src/daemon/server.js';
+import { History } from '../src/daemon/history.js';
+import { writeProjects } from '../src/daemon/projects.js';
+import { connect } from '../src/client.js';
+import type { Tmux } from '../src/tmux.js';
+import { until } from './helpers.js';
+
+const T0 = '2026-12-02T10:00:00.000Z';
+const IDLE = readFileSync(new URL('./fixtures/panes/codex-idle-after-turn.txt', import.meta.url), 'utf8');
+
+function fakeTmux(panes: Record<string, string[]>): Tmux & { sent: string[][] } {
+  const sent: string[][] = [];
+  return {
+    sent,
+    async newSession(o) { panes[o.name] = ['']; }, async sendText(n, t) { sent.push(['text', n, t]); }, async sendKeys(n, k) { sent.push(['keys', n, ...k]); },
+    async capture(n) { const q = panes[n] ?? ['']; return q.length > 1 ? q.shift()! : q[0]!; },
+    async hasSession(n) { return n in panes; }, async listSessions() { return Object.keys(panes); },
+    async setOption() {}, async killSession(n) { delete panes[n]; }, attachArgs: n => ['attach', n]
+  };
+}
+const mk = (id: string, name: string, cwd: string, extra: Partial<Session> = {}): Session => ({
+  id, name, tool: 'codex', cwd, project: 'x', title: name, tmuxSession: `ledge-${id}`, state: 'idle', helpers: [],
+  startedAt: T0, lastActivityAt: T0, source: 'launcher', ...extra
+});
+const PROJECTS: Projects = { projects: [{ id: 'billing', name: 'billing', color: 'blue', description: '', repos: [{ machine: 'local', path: '/w/billing' }] }], rules: [] };
+
+let srv: Awaited<ReturnType<typeof startServer>>; let store: Store; let tmux: ReturnType<typeof fakeTmux>; let history: History;
+beforeEach(async () => {
+  process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-external-'));
+  const projectsFile = join(process.env.LEDGE_HOME, 'projects.json');
+  writeProjects(PROJECTS, projectsFile);
+  store = new Store();
+  tmux = fakeTmux({ 'ledge-a': [IDLE], 'ledge-b': [IDLE] });
+  history = new History({ dir: mkdtempSync(join(tmpdir(), 'ledge-external-history-')) });
+  srv = await startServer({ store, tmux, port: 0, history, projectsFile });
+  store.upsert(mk('a', 'Pim', '/w/billing'));
+  store.upsert(mk('b', 'Nova', '/w/billing'));
+});
+afterEach(async () => { await srv.close(); });
+
+const typed = (pane: string) => tmux.sent.filter(x => x[0] === 'text' && x[1] === pane).map(x => x[2]!);
+const send = async (m: Record<string, unknown>) => {
+  const c = await connect({ port: srv.port }); await c.next('snapshot');
+  try { c.send({ type: 'session.message', rid: 'r1', text: 'Joffrey a commenté !118', ...m } as never); return await c.next('message.ack', 3000); } finally { c.close(); }
+};
+
+describe('session.message from a program', () => {
+  it('is typed into the session as from « gw (hors Ledge) », and leaves no card', async () => {
+    expect(await send({ from: 'ext:gw', external: 'gw', to: 'Pim' })).toMatchObject({ outcome: 'accepted' });
+    await until(() => typed('ledge-a').length === 1, 3000);
+    expect(typed('ledge-a')[0]).toMatch(/^<ledge-message from="gw \(hors Ledge\)" id="m[0-9a-f]{6}">\(message du programme gw \(hors Ledge\), pas de l'utilisateur ; pas de réponse possible\) Joffrey a commenté !118<\/ledge-message>$/);
+  });
+  it('an ext: id without its name, or a name that is not the id\'s, is refused', async () => {
+    expect(await send({ from: 'ext:gw', to: 'Pim' })).toMatchObject({ outcome: 'refused', reason: 'un programme hors Ledge se nomme avec --from' });
+    expect(await send({ from: 'ext:other', external: 'gw', to: 'Pim' })).toMatchObject({ outcome: 'refused', reason: "l'expéditeur ne correspond pas à --from gw" });
+    expect(await send({ from: 'a', external: 'gw', to: 'Nova' })).toMatchObject({ outcome: 'refused' });
+    expect(typed('ledge-a')).toEqual([]); expect(typed('ledge-b')).toEqual([]);
+  });
+  it('a program named as a live session (any case) is refused', async () => {
+    expect(await send({ from: 'ext:pim', external: 'pim', to: 'Nova' })).toMatchObject({ outcome: 'refused', reason: "le nom pim est déjà celui d'une session ou d'un siège" });
+    expect(await send({ from: 'ext:ledge', external: 'ledge', to: 'Nova' })).toMatchObject({ outcome: 'refused' });
+  });
+  it('reaches a project', async () => {
+    expect(await send({ from: 'ext:gw', external: 'gw', to: '@projet:billing' })).toMatchObject({ outcome: 'accepted', recipients: { sent: ['Pim', 'Nova'], refused: [] } });
+    await until(() => typed('ledge-a').length === 1 && typed('ledge-b').length === 1, 3000);
+    expect(typed('ledge-b')[0]).toContain('from="gw (hors Ledge)"');
+  });
+  it('message.read with an ext: id not its name\'s is refused', async () => {
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    c.send({ type: 'message.read', id: 'm123456', by: 'ext:gw' });
+    expect(await c.next('message.body', 3000)).toMatchObject({ reason: 'un programme hors Ledge se nomme avec --from' });
+    c.close();
+  });
+});

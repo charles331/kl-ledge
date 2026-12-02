@@ -1,4 +1,4 @@
-import { backendOf, isArchived, type ClientMessage, type MessageAck, type ServerMessage, type Session, type Tool } from '@ledge/protocol';
+import { backendOf, externalLabel, externalNameOf, isArchived, isExternalId, type ClientMessage, type MessageAck, type ServerMessage, type Session, type Tool } from '@ledge/protocol';
 import type { Store } from './store.js';
 import { formatLedgeMessage, formatLedgeNotice, inline, mailId } from './crossSession.js';
 import { bareName } from './peers.js';
@@ -44,8 +44,9 @@ export interface Mailbox {
   close(): void;
 }
 
-/** A message to type (`from` its sender's session id), or a notice telling a sender one of its messages failed (`from` empty). */
-interface Queued { kind: 'message' | 'notice'; id: string; rid: string; from: string; sender: { name: string; tool: Tool }; target: string; to: string; text: string; summary?: string; alone?: true; card?: string }
+/** A message to type (`from` its sender's session id, or a program's `ext:` id), or a notice telling a sender one of its
+ *  messages failed (`from` empty). A program's sender has no tool: it is typed with the no-reply note. */
+interface Queued { kind: 'message' | 'notice'; id: string; rid: string; from: string; sender: { name: string; tool?: Tool }; target: string; to: string; text: string; summary?: string; alone?: true; card?: string }
 /** A message's body as `ledge read` gives it: `from`/`target` the session ids allowed to read it, `fromName`/`to` their names. */
 interface Body { id: string; rid: string; from: string; fromName: string; target: string; to: string; at: string; text: string }
 /** How many rids are remembered for the dedupe: past it the oldest are forgotten. */
@@ -73,6 +74,29 @@ export function sessionNamed(store: Pick<Store, 'get' | 'all'>, to: string): Ses
   return relieved ? reliefOf(id => store.get(id), relieved) : undefined;
 }
 
+/** What `to` names for a message or a task: a live session by its id, else the live session by that name, else the relief
+ *  of the last one relieved under it. Two live sessions of that name: `ambiguous`, never one picked at random. */
+export function recipientNamed(store: Pick<Store, 'get' | 'all'>, to: string): Session | { ambiguous: Session[] } | undefined {
+  const byId = store.get(to);
+  if (byId && byId.state !== 'exited' && !isArchived(byId)) return byId;
+  const name = bareName(to);
+  const live = store.all().filter(s => s.name === name && s.state !== 'exited' && !isArchived(s));
+  if (live.length > 1) return { ambiguous: live };
+  return sessionNamed(store, to);
+}
+export const isAmbiguous = (r: Session | { ambiguous: Session[] } | undefined): r is { ambiguous: Session[] } => !!r && 'ambiguous' in r;
+/** The refusal of a name two live sessions share: their ids, to aim at one. */
+export const ambiguity = (name: string, sessions: Session[]): string =>
+  `${sessions.length === 2 ? 'deux' : sessions.length} sessions s'appellent ${bareName(name)} : ${sessions.map(s => s.id).join(', ')} ; vise l'id`;
+
+/** The program a message is addressed to when it names one: `ext:gw`, `gw (hors Ledge)` as it was shown, or a name the mailbox delivered from. */
+const EXTERNAL_LABEL = /^(.+) \(hors Ledge\)$/;
+const externalAddressed = (to: string, known: ReadonlySet<string>): string | undefined => {
+  const name = externalNameOf(to) ?? EXTERNAL_LABEL.exec(to.trim())?.[1];
+  if (name !== undefined) return name;
+  return known.has(to.trim().toLowerCase()) ? to.trim() : undefined;
+};
+
 /** A session Ledge can type into, live: a notice to it can be delivered. */
 export const reachable = (s: Session | undefined): s is Session =>
   !!s && s.source === 'launcher' && s.state !== 'exited' && !isArchived(s) && (!!s.tmuxSession || backendOf(s) === 'omp-rpc');
@@ -85,6 +109,10 @@ export const reachable = (s: Session | undefined): s is Session =>
 export function createMailbox(d: MailboxDeps): Mailbox {
   const now = d.now ?? (() => new Date().toISOString());
   const queue: Queued[] = []; const seen = new Map<string, MessageAck>(); const bodies = new Map<string, Body>();
+  /** The programs messages came from, lowercase, the oldest forgotten past MAX_SEEN: an agent answering one is told it cannot be. */
+  const externals = new Set<string>();
+  /** A message's card in its sender's history: a program has none. */
+  const mark = (m: Queued, status: 'delivered' | 'failed') => { if (!isExternalId(m.from)) d.sent.mark(m.from, m.card ?? m.rid, status); };
 
   /** Past their week or their count, the oldest bodies go (a Map keeps them oldest first); then the journal is told. */
   const save = () => {
@@ -100,7 +128,7 @@ export function createMailbox(d: MailboxDeps): Mailbox {
     log(`${m.kind} ${m.rid} to ${m.target} failed: ${reason}`);
     if (m.kind === 'notice') { d.noticeDone?.(m.rid, false, reason); return; } // never a notice about a notice
     // A broadcast's card fails only once no part of it is still waiting (a delivered one keeps it delivered: history).
-    if (!m.card || !queue.some(q => q.card === m.card && q.from === m.from)) d.sent.mark(m.from, m.card ?? m.rid, 'failed');
+    if (!m.card || !queue.some(q => q.card === m.card && q.from === m.from)) mark(m, 'failed');
     const sender = d.store.get(m.from);
     if (!reachable(sender)) return;
     notice(sender, formatLedgeNotice({ to: m.to, text: m.text, reason }), `${m.rid}:notice`);
@@ -129,7 +157,7 @@ export function createMailbox(d: MailboxDeps): Mailbox {
       if (refused && batch.length > 1) { log(`batch to ${target} refused (${refused}): each tried alone`); queue.unshift(...batch.map(m => ({ ...m, alone: true as const }))); }
       else for (const m of batch) {
         if (refused) fail(m, refused);
-        else if (m.kind === 'message') d.sent.mark(m.from, m.card ?? m.rid, 'delivered');
+        else if (m.kind === 'message') mark(m, 'delivered');
         else d.noticeDone?.(m.rid, true);
       }
       save();
@@ -170,7 +198,6 @@ export function createMailbox(d: MailboxDeps): Mailbox {
     kick(id);
   });
 
-  const target = (to: string) => sessionNamed(d.store, to);
   const remember = (rid: string, ack: MessageAck): MessageAck => {
     seen.set(rid, ack);
     if (seen.size > MAX_SEEN) seen.delete(seen.keys().next().value!);
@@ -201,21 +228,29 @@ export function createMailbox(d: MailboxDeps): Mailbox {
     submit(m, o = {}) {
       const first = seen.get(m.rid);
       if (first) return first;
-      const t = o.target ? d.store.get(o.target) : target(m.to);
-      if (m.intercept && (!t || t.tool === 'claude')) return remember(m.rid, { type: 'message.ack', rid: m.rid, outcome: 'native' });
+      const found = o.target ? d.store.get(o.target) : recipientNamed(d.store, m.to);
+      // Claude's own SendMessage keeps its addressing when every session of that name is a Claude.
+      if (m.intercept && (!found || (isAmbiguous(found) ? found.ambiguous.every(s => s.tool === 'claude') : found.tool === 'claude'))) return remember(m.rid, { type: 'message.ack', rid: m.rid, outcome: 'native' });
       const refuse = (reason: string): MessageAck => ({ type: 'message.ack', rid: m.rid, outcome: 'refused', reason });
-      if (!t) return refuse(`aucune session Ledge nommée ${m.to}`);
-      const sender = d.store.get(m.from);
+      if (isAmbiguous(found)) return refuse(ambiguity(m.to, found.ambiguous));
+      const t = found;
+      if (!t) {
+        const program = externalAddressed(m.to, externals);
+        return refuse(program !== undefined ? `${program} est un programme hors Ledge : pas de réponse possible` : `aucune session Ledge nommée ${m.to}`);
+      }
+      const program = externalNameOf(m.from);
+      const sender = program !== undefined ? { id: m.from, name: externalLabel(program), tool: undefined } : d.store.get(m.from);
       if (!sender) return refuse('session émettrice inconnue');
       // An OMP session has no pane: its messages travel as instructions over its protocol (server `replyTo`).
       if (t.source === 'hook_only' || (!t.tmuxSession && backendOf(t) !== 'omp-rpc')) return refuse(`${t.name} n'a pas été lancée par Ledge : impossible de lui écrire`);
       const at = now(); const id = idFor(m.rid);
-      if (!o.card) d.sent.record(m.from, { rid: m.rid, at, to: t.name, peer: t.id, text: m.text, ...(m.summary ? { summary: m.summary } : {}) });
+      if (!o.card && program === undefined) d.sent.record(m.from, { rid: m.rid, at, to: t.name, peer: t.id, text: m.text, ...(m.summary ? { summary: m.summary } : {}) });
       // Only a body typed as a pointer needs keeping: a short one is in the receiver's prompt whole.
       if (!inline(m.text)) bodies.set(id, { id, rid: m.rid, from: sender.id, fromName: sender.name, target: t.id, to: t.name, at, text: m.text });
       const outcome = ready(t.id) ? 'accepted' : 'queued';
       queue.push({ kind: 'message', id, rid: m.rid, from: m.from, sender: { name: sender.name, tool: sender.tool }, target: t.id, to: t.name, text: m.text, ...(m.summary ? { summary: m.summary } : {}), ...(o.card ? { card: o.card } : {}) });
       save();
+      if (program !== undefined) { externals.delete(program); externals.add(program); if (externals.size > MAX_SEEN) externals.delete(externals.values().next().value!); }
       const ack = remember(m.rid, { type: 'message.ack', rid: m.rid, outcome });
       if (outcome === 'accepted') kick(t.id);
       return ack;

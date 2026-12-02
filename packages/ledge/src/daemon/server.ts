@@ -41,6 +41,7 @@ import { readDocument } from './documents.js';
 import { createModels, type Models } from './models.js';
 import { claudeSlashRefusal, createCommands, type Commands } from './commands.js';
 import { createOpenRig, execRun, type OpenRig } from './openrig.js';
+import { checkExternal, externalRefusal } from './external.js';
 import { createHumanChannel, type HumanChannelService } from './openrigHuman.js';
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, EXCHANGES_DEFAULT, type MissionsService } from './openrigMissions.js';
@@ -1833,12 +1834,19 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       // An agent's message to another session: acked at once, typed when the target is free.
       // To a project or a list (`@projet:x`, `Pim,Nova`): one message per recipient, one card, an ack that names who got it.
       case 'session.message': {
+        // A program outside Ledge (`--from`): its id must be its name's, and its name nobody else's.
+        const forged = checkExternal(msg) ?? (msg.external !== undefined ? externalRefusal(store, msg.external) : undefined);
+        if (forged) return reply({ type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: forged });
         const to = parseBroadcastAddress(msg.to);
         return reply(to ? broadcastFromSession({ store, projects, mailbox, sent: mailSent, now }, msg, to) : mailbox.submit(msg));
       }
       // The user's own: a notice to each recipient.
       case 'session.broadcast': return reply(broadcastFromUser({ store, projects, mailbox, seen: userBroadcasts }, msg));
-      case 'message.read': return reply(mailbox.read(msg));
+      case 'message.read': {
+        const forged = checkExternal(msg);
+        if (forged) return reply({ type: 'message.body', id: msg.id, reason: forged });
+        return reply(mailbox.read(msg));
+      }
       case 'session.handover': {
         const reason = handovers.start(msg.id);
         return reply({ type: 'session.handover.result', rid: msg.rid, ok: reason === null, ...(reason ? { reason } : {}) });

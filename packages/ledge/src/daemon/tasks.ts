@@ -2,9 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { backendOf, givenByLedge, type TaskRoutine, type BrainChoice, type BrainProposal, type ReportRequest, isArchived, LEDGE_GIVER, taskClosed, type ClientMessage, type ServerMessage, type Session, type Task, type TaskLogEntry } from '@ledge/protocol';
 import { proposalTask } from '../brain/write.js';
 import type { Store } from './store.js';
-import type { Mailbox } from './mailbox.js';
+import { ambiguity, isAmbiguous, recipientNamed, type Mailbox } from './mailbox.js';
 import { formatLedgeTask } from './crossSession.js';
-import { bareName } from './peers.js';
 import { jsonJournal, type Journal } from './journal.js';
 import { log } from '../log.js';
 
@@ -75,10 +74,11 @@ export function createTasks(d: TasksDeps): Tasks {
   };
   const newId = (): string => { for (;;) { const id = `t${randomBytes(3).toString('hex')}`; if (!tasks.has(id)) return id; } };
   const live = (s: Session) => s.state !== 'exited' && !isArchived(s);
-  /** The session `to` names: a Ledge name, or a session id (the chat's cards). */
+  /** The session `to` names: a session id (the chat's cards), or a Ledge name two live sessions do not share. */
   const target = (to: string): Session | string => {
-    const name = bareName(to);
-    return d.store.all().find(s => (s.name === name || s.id === to) && live(s)) ?? `aucune session Ledge nommée ${to}`;
+    const found = recipientNamed(d.store, to);
+    if (isAmbiguous(found)) return ambiguity(to, found.ambiguous);
+    return found && live(found) ? found : `aucune session Ledge nommée ${to}`;
   };
   /** Who handed the task to whom: two sessions (or Ledge), as ids and as their names then. */
   const sides = (op: 'give' | 'pass' | 'done' | 'refuse' | 'cancel', from: Pick<Session, 'id' | 'name'>, to: Pick<Session, 'id' | 'name'>) =>

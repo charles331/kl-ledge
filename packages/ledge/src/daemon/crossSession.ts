@@ -29,10 +29,16 @@ const LEDGE_CLOSE = '</ledge-message>';
 const LEDGE_BLOCK = /^<ledge-message\b([^>]*)>([\s\S]*?)(?:<\/ledge-message>|$)/;
 export const messageNote = (from: string, to: Tool): string =>
   `(message de la session ${from}, pas de l'utilisateur ; pour répondre : ${to === 'claude' ? `SendMessage vers ${from}` : `ledge send ${from} "…"`})`;
+/** The note of a message from a program outside Ledge (`from`: its label, `gw (hors Ledge)`): nobody to answer. */
+export const externalNote = (from: string): string => `(message du programme ${from}, pas de l'utilisateur ; pas de réponse possible)`;
 const NOTE_SENDER = /^\(message de la session (.+?), pas de l'utilisateur ; /;
-/** A message body without the note that opens it (either reply hint), with the sender that note names. */
+const EXTERNAL_SENDER = /^\(message du programme (.+?), pas de l'utilisateur ; pas de réponse possible\)/;
+/** A message body without the note that opens it (either reply hint, or a program's), with the sender that note names. */
 export function stripNote(text: string): { sender?: string; text: string } {
-  const body = text.trimStart(); const sender = NOTE_SENDER.exec(body)?.[1];
+  const body = text.trimStart();
+  const external = EXTERNAL_SENDER.exec(body);
+  if (external) return { sender: external[1]!, text: body.slice(external[0].length).trim() };
+  const sender = NOTE_SENDER.exec(body)?.[1];
   const lead = sender === undefined ? undefined : [messageNote(sender, 'codex'), messageNote(sender, 'claude')].find(n => body.startsWith(n));
   return lead ? { sender, text: body.slice(lead.length).trim() } : { text };
 }
@@ -56,9 +62,11 @@ export const mailId = (rid: string, length = 6): string => `m${createHash('sha1'
 export const inline = (text: string): boolean => text.length <= INLINE_MAX && lineCount(text) <= INLINE_LINES;
 /** A value safe inside a tag's attribute. */
 const attr = (s: string) => typable(s, ' ').replace(/["<>]/g, '').trim();
-export function formatLedgeMessage(m: { from: string; tool: Tool; text: string; to: Tool; id?: string; summary?: string }): string {
+/** `tool` left out: the sender is a program outside Ledge (`from` its label), which gets the no-reply note. */
+export function formatLedgeMessage(m: { from: string; tool?: Tool; text: string; to: Tool; id?: string; summary?: string }): string {
   const from = attr(m.from);
-  const open = `<ledge-message from="${from}" tool="${m.tool}"${m.id ? ` id="${attr(m.id)}"` : ''}>${messageNote(from, m.to)} `;
+  const note = m.tool === undefined ? externalNote(from) : messageNote(from, m.to);
+  const open = `<ledge-message from="${from}"${m.tool === undefined ? '' : ` tool="${m.tool}"`}${m.id ? ` id="${attr(m.id)}"` : ''}>${note} `;
   if (!m.id || inline(m.text)) return `${open}${ledgeBody(m.text)}${LEDGE_CLOSE}`;
   const first = m.summary?.trim() || m.text.trim().split(/\r\n|\r|\n/)[0]!.trim();
   const head = ledgeBody(first.length > POINTER_HEAD ? `${first.slice(0, POINTER_HEAD)}…` : first);
