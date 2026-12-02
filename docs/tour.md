@@ -40,7 +40,7 @@ Nothing is on screen at rest. When something needs you, a small pill (72 × 36 p
 **What a card shows.** A badge, who it is about, the project and the branch, then:
 
 - « Ton accord »: the agent « veut exécuter une commande », with the command and its tool. « Autoriser » (`Y`) or « Refuser » (`N`).
-- « Une question »: the agent « te pose une question », with its proposed answers (`1` to `9`), or « Ou répondre en quelques mots… » and « Répondre ».
+- « Une question »: the agent « te pose une question », with its proposed answers (`1` to `9`), or « Ou répondre en quelques mots… » and « Répondre ». A few words of your own reach Claude Code; Codex and Cursor Agent take only one of the proposed answers, and the daemon refuses free text for them: pick an option, or answer in the terminal.
 - « Plan à approuver » and « À relire » (changes to review): these are read in Ledge Desktop, with « Relire dans Ledge ».
 - « Terminé » and « Erreur »: a session that finished its turn, with the start of its reply, or that stopped on an error, with its message.
 - Ledge's own cards: « Question d'un rig » (a rig's question, answered on the island with its proposed answers, or « Répondre dans Ledge »), « Décision » (someone « te demande une décision », « Voir »), « Routine » (a routine to approve, « Activer » or « Refuser », or one that could not run, « Relancer ») and « Hors ligne » (« Une machine est hors ligne », « Reconnexion automatique », « Ouvrir les machines dans Ledge »).
@@ -59,7 +59,7 @@ A request also opens in Ledge Desktop with `O` (« Ouvrir dans Ledge », « Rép
 
 **Requests and notices.** A request waits for you: it stays until you answer it, set it aside with « Plus tard », or it is answered elsewhere. « Terminé », « Erreur » and « Hors ligne » are notices: they stay 6 s, a ring around the logo counting down, held while the pointer is on the island or the focus inside it; `Esc` dismisses one, a click opens it in Ledge Desktop. Requests always come before notices, the oldest first. A request set aside does not come back by itself: `Ctrl+Alt+L`, from anywhere in Windows, reopens the oldest request still waiting, set aside or not, and gives the island the keyboard until it leaves. Nothing else on the island takes your focus: you keep typing where you were.
 
-**When it stays quiet.** During « Ne pas déranger » (Ledge Desktop), nothing opens and notices are dropped; requests wait in line, and the oldest opens when it ends (`Ctrl+Alt+L` still opens one). A session started without Ledge is read-only: its card says « Lecture seule : lancée sans Ledge, réponds dans son terminal ». Without the daemon the card says « Hors connexion : reconnexion au daemon ». With « Autoriser et répondre depuis l'île » off, a request is answered in Ledge Desktop only.
+**When it stays quiet.** During « Ne pas déranger » (Ledge Desktop), nothing opens and notices are dropped; requests wait in line, and the oldest opens when it ends (`Ctrl+Alt+L` still opens one). A session started without Ledge is read-only: its card says « Lecture seule : lancée sans Ledge, réponds dans son terminal ». Without the daemon the card says « Hors connexion : reconnexion au daemon ». With « Autoriser et répondre depuis l'île » off, a session's request is answered in Ledge Desktop only (« Ouvrir dans Ledge »); a rig's question and a routine keep their buttons on the island.
 
 The island's window takes the mouse only over the island itself: every other click goes through to the windows beneath.
 

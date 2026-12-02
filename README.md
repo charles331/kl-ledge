@@ -38,7 +38,7 @@ You hold the organisation: Ledge proposes, you decide. Personal project. Windows
 
 ## How it works
 
-1. You start an agent with `ledge claude` instead of `claude`. The launcher puts the agent in a tmux session on a dedicated tmux server, registers it with the daemon, renames the Windows Terminal tab after the bot (`Otto · <topic or project>`) and attaches your terminal to it. Or you start one from the overlay's list (`+`): the daemon spawns the same tmux session itself and, if asked, the overlay opens a Windows Terminal tab on it (`ledge attach <id>`). The launch form opens on the default harness from Settings.
+1. You start an agent with `ledge claude` instead of `claude`. The launcher puts the agent in a tmux session on a dedicated tmux server, registers it with the daemon, renames the Windows Terminal tab after the bot (`Otto · <topic or project>`) and attaches your terminal to it. Or you start one from « Nouvelle session » in Ledge Desktop (`N` in the app, `Ctrl+Alt+N` from anywhere): the daemon spawns the same tmux session itself, and Ledge Desktop can open a Windows Terminal tab on it (`ledge attach <id>`).
 2. The agent's own hooks (installed once by `ledge setup`) call `ledge hook <Event>` (Codex: `ledge hook codex <Event>`, Cursor Agent: `ledge hook cursor <event>`) on every lifecycle event. Each call forwards one message to the daemon and exits in a few milliseconds.
 3. The daemon keeps the state of every session, polls each tmux pane once a second to detect prompts the hooks do not report and to build a terminal preview, and pushes every change over a local WebSocket.
 4. When a session waits for you, the island comes out of the top edge of the screen with its request, and sends your decision back. The daemon types it into the right pane and checks that the prompt went away.
@@ -106,7 +106,7 @@ One binary, `ledge`, with fourteen commands. Source under `src/`:
 | `cli/setup.ts` | `ledge setup`: creates `~/.ledge` and merges `ledge hook <Event>` entries into `~/.claude/settings.json` for the twelve Claude Code events, and `ledge hook codex <Event>` entries into `~/.codex/hooks.json` (or `$CODEX_HOME`) for the ten Codex events, and `ledge hook cursor <event>` entries into `~/.cursor/hooks.json` for eight Cursor Agent events, never overwriting what is there. |
 | `cli/uninstall.ts` | `ledge uninstall [--purge]`: removes only Ledge's hook entries, the systemd unit and `~/.local/bin/ledge` (the link, or the script `ledge setup` wrote in its place). `--purge` also deletes `~/.ledge`. |
 | `cli/status.ts` | `ledge status`: one line per session from a fresh snapshot. |
-| `cli/attach.ts` | `ledge attach [--read-only] <id>`: renames the tab after the session and puts this terminal on its pane (`--read-only`: watch without typing). What the overlay runs in a new Windows Terminal tab for a session it started itself. |
+| `cli/attach.ts` | `ledge attach [--read-only] <id>`: renames the tab after the session and puts this terminal on its pane (`--read-only`: watch without typing). What Ledge Desktop runs in a new Windows Terminal tab (`open_terminal`) for a session the daemon started. |
 | `cli/who.ts` | `ledge who`: the live sessions, one line each (name, tool, state, project, branch, topic). What an agent runs to find the others. |
 | `cli/send.ts` | `ledge send <name> "<message>" [--summary <text>]`: writes to another Ledge session through the daemon's mailbox; `ledge read <id>`: prints a long message whole. See [Messages between sessions](#messages-between-sessions). |
 | `cli/task.ts` | `ledge task give\|list\|show\|take\|done\|refuse\|pass …`: work given to another session, taken and closed. See [Tasks between sessions](#tasks-between-sessions). |
@@ -115,7 +115,7 @@ One binary, `ledge`, with fourteen commands. Source under `src/`:
 | `cli/bridge.ts` | `ledge bridge`: exchanges Ledge messages over SSH stdin/stdout, for a local daemon that reaches this machine (see [docs/multi-machine.md](docs/multi-machine.md)). |
 | `spawn.ts` | `spawnSession`: the tmux session that runs the agent (with `LEDGE_SESSION` and `LEDGE_NAME`) and the `starting` session record. Shared by the launcher and the daemon's `session.launch`. |
 | `daemon/index.ts` | `ledge daemon`: loads the journal, prunes sessions whose tmux session is gone, starts the server and the poller, writes `daemon.pid`, saves on SIGTERM/SIGINT. |
-| `daemon/store.ts` | In-memory session map with change listeners; applies events through the reducer and saves the journal 200 ms after the last change (atomic write). Also the twelve most recent folders, for the overlay's launch form, and `patch` for repo/branch fields that skip the reducer. |
+| `daemon/store.ts` | In-memory session map with change listeners; applies events through the reducer and saves the journal 200 ms after the last change (atomic write). Also the twelve most recent folders, for the launch forms of the phone and of `ledge tui`, and `patch` for repo/branch fields that skip the reducer. |
 | `daemon/state.ts` | The pure reducer `reduce(session, event)`: the whole state machine, including helper (subagent) routing, the hook-over-pane priority, the session topic (`PaneTitle`, `Renamed`, first `UserPromptSubmit`) and `lastReply` from a `Stop`. |
 | `daemon/git.ts` | One `git rev-parse` per session: repository name and path, checked-out branch, and whether `cwd` is a linked worktree. |
 | `daemon/poller.ts` | Every 1 s captures each live pane (200 lines), hashes it to detect activity, broadcasts a 30-line preview when it changed, runs the adapter's prompt detection on the last 60 lines, reads Claude Code's conversation title (`PaneTitle`), refreshes git fields on the life check (every 5 s), and archives exited sessions 10 min after they end (see [Projects, archive and models](#projects-archive-and-models)). |
@@ -123,7 +123,7 @@ One binary, `ledge`, with fourteen commands. Source under `src/`:
 | `daemon/folders.ts` | `resolveFolder` (`~` expanded, absolute, existing) and the folder browser's `listFolder` and `createFolder`, which answer with a `folder.listing`. |
 | `adapters/` | One adapter per tool (`Adapter` in `types.ts`): prompt detection in the pane, `promptStillVisible`, key plans for accept/deny/reply/interrupt, and preview cleaning. `claude.ts`, `codex.ts` and `cursor.ts` are all implemented. Claude Code's adapter also answers a multi-question `AskUserQuestion` (one tab after another, then the review that has no footer). |
 | `tmux.ts` | Thin wrapper over the dedicated server `tmux -L ledge -f ~/.ledge/tmux.conf`. `newSession` runs the tmux client with the pane's PATH: tmux gives a detached session's pane the client's PATH, over `-e`. |
-| `shell-path.ts` | The environment a login shell (`$SHELL -l`) starts with. Under systemd the daemon has the bare system environment: `claude` (`~/.local/bin`) does not resolve and no proxy variable is set; an agent launched from the overlay gets the terminal's on top of the daemon's, or the daemon's alone (logged) when the shell fails. |
+| `shell-path.ts` | The environment a login shell (`$SHELL -l`) starts with. Under systemd the daemon has the bare system environment: `claude` (`~/.local/bin`) does not resolve and no proxy variable is set; an agent the daemon launches itself (from Ledge Desktop, the phone or `ledge tui`) gets the terminal's on top of the daemon's, or the daemon's alone (logged) when the shell fails. |
 | `update/` | The daemon's half of the auto-update: `self.ts` (version, install kind `npm`/`git`/`unknown`, systemd or not, sent in the snapshot), `guard.ts` (refuses when a restart would close live sessions) and `run-update.ts` (`update.daemon`: `npm i -g @paradow/ledge@<version>`, then restarts the service, reporting `update.progress` or `update.failed`). |
 | `client.ts`, `names.ts`, `paths.ts`, `log.ts` | WebSocket client for the CLI modes, the list of 64 bot names, `~/.ledge` paths (`LEDGE_HOME` overrides), the daemon log. |
 
@@ -287,7 +287,7 @@ Clients to daemon:
 | `session.event { id, event }` | hook | A hook-derived event. An unknown id creates a `hook_only` session. |
 | `session.unregister { id, exitCode }` | launcher | The agent ended. |
 | `session.decide { id, decision }` | overlay | `accept` or `deny` the pending request. Refused on `hook_only` sessions and when nothing is pending. |
-| `session.reply { id, text }` | overlay | Type text into the pane. On a question, only a single option number (`1`–`9`) is accepted: free text would pick the highlighted option. An `AskUserQuestion` with several questions is one number per dialog; the next question (or the review) coming up is success, not a refused answer. |
+| `session.reply { id, text }` | overlay | Type text into the pane. On a question, free text is accepted only for an agent whose adapter knows the dialog's own free-text field (Claude Code); for Codex and Cursor Agent only a single option number (`1`–`9`) is, since typed text would pick the highlighted option. An `AskUserQuestion` with several questions is one number per dialog; the next question (or the review) coming up is success, not a refused answer. |
 | `session.rename { id, topic }` | overlay | Name the session's topic (500 characters at most, the hook's prompt cap). An empty topic hands back to the automatic sources (pane title, then first prompt). |
 | `session.interrupt { id }` | overlay | Send the adapter's interrupt keys (Esc for Claude Code). |
 | `session.kill { id }` | overlay | Kill the tmux session. |
@@ -324,7 +324,7 @@ startedAt, lastActivityAt, lastHookAt?, exitCode?, exitedAt?, lastError?, source
 
 `repo` / `repoPath` / `branch` / `worktree` come from `daemon/git.ts`, refreshed on first sight and on every life check. The list groups by `repoPath ?? cwd`. A linked worktree shows a dotted branch chip. Outside a repository the fields stay absent.
 
-`lastReply` is the agent's last message of a finished turn (`Stop`'s `last_assistant_message` for Claude Code and Codex, `afterAgentResponse` for Cursor Agent), kept until the next `UserPromptSubmit`. The overlay reads it like a plan when the session is `idle` or `exited` with nothing pending.
+`lastReply` is the agent's last message of a finished turn (`Stop`'s `last_assistant_message` for Claude Code and Codex, `afterAgentResponse` for Cursor Agent), kept until the next `UserPromptSubmit`. The island shows its start on the « Terminé » card, and the phone app reads it like a plan (`packages/ui/src/reply/parse.ts`).
 
 | State | Means |
 | --- | --- |
@@ -581,4 +581,4 @@ The Desktop and overlay packages, the two crates and the npm package always carr
 - Free-text replies to a question are refused (the 2.x question dialog is a select; typed text would pick the highlighted option). Answer with an option number or in the terminal.
 - The Rust shell compiles on Windows and the installer builds, but the runtime checks of the first-build checklist in the overlay README have not all been run.
 - The daemon trusts whatever connects on the loopback.
-- A session started from the overlay runs with the daemon's environment (the systemd service's, or the shell that first ran `ledge claude`), not your current shell's. `open_terminal` runs `wt.exe` and the default WSL distribution; neither has been exercised on a real Windows machine yet.
+- A session the daemon starts itself (from Ledge Desktop, the phone or `ledge tui`) runs with the daemon's environment (the systemd service's, or the shell that first ran `ledge claude`), not your current shell's. `open_terminal` runs `wt.exe` and the default WSL distribution; neither has been exercised on a real Windows machine yet.
