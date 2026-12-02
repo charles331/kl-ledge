@@ -153,7 +153,9 @@ For OpenRig seats, two ways were weighed:
 - **Task:** the daemon creates a queue row: `rig queue create --source <sender>@ledge --destination <seat> --body-file -`
   (body = title, blank line, detail), with `http_proxy`/`https_proxy` unset for the `rig` process. The reply carries the
   qitem id. It is **not** a Ledge task: it is followed with `rig queue show <id>`, and its closure is OpenRig's.
-  `ledge task give` prints that id and says so.
+  `ledge task give` prints that id and says so. **Fire and forget, decided by the owner on 2026-12-02 for this lot:**
+  nothing comes back to the giver when the seat closes the row. Ledge watching the row and typing its outcome back to
+  a giving session (as `tellGiver` does between Ledge sessions) is a possible later lot.
 - The source form (`<sender>@ledge`) is a proposal; the builder checks what OpenRig accepts as a declared source and how
   it shows it, and keeps it recognisable as coming through Ledge. It must not be a real seat address (`<name>@ledge`
   would collide with a rig called `ledge`), and the builder checks that OpenRig does not flag an unreachable declared
