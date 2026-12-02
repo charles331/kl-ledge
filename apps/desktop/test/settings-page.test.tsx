@@ -21,7 +21,7 @@ describe('the Settings page', () => {
     expect(tab('General')).toHaveAttribute('aria-current', 'page');
     expect(nav().getAllByRole('button', { current: 'page' })).toHaveLength(1);
     expect(nav().getAllByRole('button').map(b => b.textContent)).toEqual([
-      'General', 'Workspace', 'Appearance', 'Notch', 'Notifications', 'Sounds', 'Machines', 'Mobile access', 'Projects', 'Notes', 'Keyboard shortcuts', 'About'
+      'General', 'Workspace', 'Appearance', 'Island', 'Notifications', 'Sounds', 'Machines', 'Mobile access', 'Projects', 'Notes', 'Keyboard shortcuts', 'About'
     ]);
   });
 
@@ -75,7 +75,7 @@ describe('the Settings page', () => {
     expect(within(tab('Machines')).getByRole('img', { name: 'A machine is offline' })).toBeVisible();
   });
 
-  it('Keyboard shortcuts: « Anywhere in Windows » first, the notch’s own as the daemon holds it with « Edit » to Settings › Notch, then the app’s table under « In Ledge Desktop », Ctrl , first', async () => {
+  it('Keyboard shortcuts: « Anywhere in Windows » first, the island’s own as the daemon holds it with « Edit » to Settings › Notch, then the app’s table under « In Ledge Desktop », Ctrl , first', async () => {
     const { d, user } = await boot({ projects: TWO_PROJECTS });
     d.push({ type: 'island', prefs: { ...DEFAULT_ISLAND_PREFS, shortcut: 'Ctrl Shift K' } });
     await user.keyboard('{Control>},{/Control}');
@@ -83,7 +83,7 @@ describe('the Settings page', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(['Anywhere in Windows', 'In Ledge Desktop', 'Tabs and groups']);
     const rowsOf = (name: string) => [...screen.getByRole('region', { name }).querySelectorAll('.set-row')].map(r => [r.querySelector('.set-label')!.textContent, r.querySelector('kbd')!.textContent]);
     await waitFor(() => expect(rowsOf('Anywhere in Windows')[0]).toEqual(['Reopen the oldest request', 'Ctrl Shift K']));
-    expect(rowsOf('Anywhere in Windows').slice(1)).toEqual([['New session', 'Ctrl Alt N'], ['Switch the theme', 'Ctrl Alt T'], ['Do not disturb, from the notch', 'D']]);
+    expect(rowsOf('Anywhere in Windows').slice(1)).toEqual([['New session', 'Ctrl Alt N'], ['Switch the theme', 'Ctrl Alt T'], ['Do not disturb, from the island', 'D']]);
     const rows = rowsOf('In Ledge Desktop');
     expect(rows[0]).toEqual(['Open the settings', 'Ctrl ,']);
     expect(rows[1]).toEqual(['Search and open a session', 'Ctrl / ⌘ K']);
@@ -91,9 +91,9 @@ describe('the Settings page', () => {
     expect(rows).not.toContainEqual(['Focus Ask Ledge', '/']);
     expect(rows).toContainEqual(['Copy from a terminal', 'Shift + drag, then Ctrl C']);
     expect(within(screen.getByRole('region', { name: 'In Ledge Desktop' })).getByText('Show these shortcuts')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Edit the notch’s shortcut' }));
-    expect(title()).toHaveTextContent('Notch');
-    expect(tab('Notch')).toHaveAttribute('aria-current', 'page');
+    await user.click(screen.getByRole('button', { name: 'Edit the island’s shortcut' }));
+    expect(title()).toHaveTextContent('Island');
+    expect(tab('Island')).toHaveAttribute('aria-current', 'page');
   });
 
   it('a radio row answers the pointer: its circle takes the ring colour, its text the foreground', () => {

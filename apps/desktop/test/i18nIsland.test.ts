@@ -12,13 +12,15 @@ function allStrings(node: unknown, out: string[] = []): string[] {
 }
 const words = (lang: 'fr' | 'en') => allStrings(({ fr, en })[lang]).join('\n');
 
-describe('the notch is called the notch', () => {
-  it('never says island any more', () => {
-    expect(words('fr')).not.toMatch(/\bîles?\b|l’île|l'île/i);
-    expect(words('en')).not.toMatch(/\bislands?\b/i);
+// Guillaume's choice of 2026-12-02: the window at the top of the screen is the island in every visible text, as on the site.
+// « notch » / « cran » keeps only its other meaning, a mouse wheel's step (the terminal's scrolling setting).
+describe('the island is called the island', () => {
+  it('never says encoche or notch any more, except for a mouse wheel', () => {
+    expect(words('fr')).not.toMatch(/encoche/i);
+    expect(words('en').replace(/\b(lines?|one line (less|more)) per notch\b/gi, '')).not.toMatch(/\bnotch/i);
   });
-  it('names the notch in each language', () => {
-    expect(words('fr')).toMatch(/encoche/i);
-    expect(words('en')).toMatch(/notch/i);
+  it('names the island in each language', () => {
+    expect(words('fr')).toMatch(/\bîle\b|l’île/i);
+    expect(words('en')).toMatch(/\bisland\b/i);
   });
 });

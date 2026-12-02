@@ -77,7 +77,7 @@ describe('interface scale (WebView zoom)', () => {
   });
 });
 
-describe('do not disturb switched in the notch', () => {
+describe('do not disturb switched in the island', () => {
   it('follows a storage event for desktop.dnd and tells its subscribers', () => {
     function Probe() { const [dnd] = useDnd(); return <p>{dnd ? 'dnd on' : 'dnd off'}</p>; }
     render(<Probe />);

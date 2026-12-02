@@ -28,45 +28,45 @@ async function confirm(d: MockDaemon, count: number): Promise<IslandPrefs> {
   return prefs;
 }
 
-/** The app on a daemon that holds `prefs` for the notch (null: none set; 'unknown': a daemon that never speaks of them), then Settings › Notch. */
+/** The app on a daemon that holds `prefs` for the island (null: none set; 'unknown': a daemon that never speaks of them), then Settings › Notch. */
 async function open(prefs: IslandPrefs | null | 'unknown' = null) {
   const env = await boot({ projects: TWO_PROJECTS });
   if (prefs !== 'unknown') env.d.push({ type: 'island', prefs });
   await env.user.keyboard('{Control>},{/Control}');
   await screen.findByRole('heading', { level: 1, name: 'General' });
-  await env.user.click(nav().getByRole('button', { name: /^Notch/ }));
-  await screen.findByRole('heading', { level: 1, name: 'Notch' });
+  await env.user.click(nav().getByRole('button', { name: /^Island/ }));
+  await screen.findByRole('heading', { level: 1, name: 'Island' });
   return env;
 }
 
-describe('Settings › Notch', () => {
+describe('Settings › Island', () => {
   it('sits between Appearance and Notifications; the banner, then the mockup’s rows in order, the defaults while none was set', async () => {
     await open();
-    expect(nav().getAllByRole('button').map(b => b.textContent).slice(0, 5)).toEqual(['General', 'Workspace', 'Appearance', 'Notch', 'Notifications']);
-    expect(screen.getByRole('region', { name: 'Notch' })).toHaveTextContent('The notch at the top of the screen: where it sits and what it signals.');
-    expect(screen.getByRole('note')).toHaveTextContent('The notch has no settings of its own any more.');
+    expect(nav().getAllByRole('button').map(b => b.textContent).slice(0, 5)).toEqual(['General', 'Workspace', 'Appearance', 'Island', 'Notifications']);
+    expect(screen.getByRole('region', { name: 'Island' })).toHaveTextContent('The island at the top of the screen: where it sits and what it signals.');
+    expect(screen.getByRole('note')).toHaveTextContent('The island has no settings of its own any more.');
     expect([...document.querySelectorAll('.set-card .set-label')].map(l => l.textContent)).toEqual([
-      'Show the notch', 'Screen', 'Notch position', 'Notch size',
-      'Allow and answer from the notch', 'Notice when an agent is done', 'Shortcut to reopen a request'
+      'Show the island', 'Screen', 'Island position', 'Island size',
+      'Allow and answer from the island', 'Notice when an agent is done', 'Shortcut to reopen a request'
     ]);
-    expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(['What the notch does']);
-    for (const name of ['Show the notch', 'Allow and answer from the notch', 'Notice when an agent is done']) expect(sw(name)).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(['What the island does']);
+    for (const name of ['Show the island', 'Allow and answer from the island', 'Notice when an agent is done']) expect(sw(name)).toHaveAttribute('aria-checked', 'true');
     expect(group('Screen').getByRole('radio', { name: 'Main' })).toBeChecked();
-    expect(group('Notch position').getByRole('radio', { name: 'Centre' })).toBeChecked();
-    expect(group('Notch position').getAllByRole('radio').map(r => r.parentElement!.textContent)).toEqual(['Left', 'Centre', 'Right']);
-    // Auto at the main screen's size (the browser's stand-in, 2560 × 1440): the notch 125 %, its windows 100 %.
-    expect(group('Notch size').getAllByRole('radio').map(r => r.parentElement!.textContent)).toEqual(['Auto (125%)', '100%', '125%', '150%', '200%']);
-    expect(screen.queryByRole('radiogroup', { name: 'Notch windows size' })).toBeNull();
-    expect(screen.getByText('The notch sits at the top of this screen (2560 × 1440).')).toBeVisible();
+    expect(group('Island position').getByRole('radio', { name: 'Centre' })).toBeChecked();
+    expect(group('Island position').getAllByRole('radio').map(r => r.parentElement!.textContent)).toEqual(['Left', 'Centre', 'Right']);
+    // Auto at the main screen's size (the browser's stand-in, 2560 × 1440): the island 125 %, its windows 100 %.
+    expect(group('Island size').getAllByRole('radio').map(r => r.parentElement!.textContent)).toEqual(['Auto (125%)', '100%', '125%', '150%', '200%']);
+    expect(screen.queryByRole('radiogroup', { name: 'Island windows size' })).toBeNull();
+    expect(screen.getByText('The island sits at the top of this screen (2560 × 1440).')).toBeVisible();
     expect(recorder()).toHaveAccessibleName('Shortcut to reopen a request: Ctrl Alt L. Edit');
     // The preview: both screens, and on the main one the island open on a request, centred; no mascot, no words.
     expect([...document.querySelectorAll('.preview-caption')].map(c => c.textContent)).toEqual(['Main 2560 × 1440', 'Screen 2 1920 × 1080']);
     expect(document.querySelector('.preview-screen.here .preview-island.pos-center')).not.toBeNull();
     expect(document.querySelector('.preview-notch, .preview-bubble, .preview-mascot')).toBeNull();
-    expect(caption()).toBe('At rest, nothing is on screen. The notch opens here on a request.');
+    expect(caption()).toBe('At rest, nothing is on screen. The island opens here on a request.');
     expect(screen.getByRole('note')).toHaveTextContent('It lets you know when an agent needs you: allow or answer in one gesture, or open the session in Ledge Desktop.');
     expect(screen.queryByRole('switch', { name: 'Agents’ words' })).toBeNull();
-    expect(screen.queryByRole('switch', { name: 'Subagents in the notch' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Subagents in the island' })).toBeNull();
     expect(document.querySelector('.set-well')).toBeNull();
     expect(saved()).toEqual([]);
   });
@@ -81,46 +81,46 @@ describe('Settings › Notch', () => {
     } finally { setDnd(false); }
   });
 
-  it('« Show the notch » off: island.set carries visible false, « Setting saved » only once the daemon broadcasts it, and every other control is disabled', async () => {
+  it('« Show the island » off: island.set carries visible false, « Setting saved » only once the daemon broadcasts it, and every other control is disabled', async () => {
     const { d, user } = await open();
-    await user.click(sw('Show the notch'));
+    await user.click(sw('Show the island'));
     await waitFor(() => expect(setsOf(d)).toHaveLength(1));
     expect(setsOf(d)[0]!.prefs).toEqual({ ...DEFAULT_ISLAND_PREFS, visible: false });
     expect(saved()).toEqual([]);
     await confirm(d, 1);
-    await waitFor(() => expect(saved()).toEqual(['Setting saved · Notch hidden']));
-    expect(sw('Show the notch')).toHaveAttribute('aria-checked', 'false');
-    expect(sw('Show the notch')).toBeEnabled();
-    for (const name of ['Allow and answer from the notch', 'Notice when an agent is done']) expect(sw(name)).toBeDisabled();
-    for (const name of ['Screen', 'Notch position', 'Notch size']) {
+    await waitFor(() => expect(saved()).toEqual(['Setting saved · Island hidden']));
+    expect(sw('Show the island')).toHaveAttribute('aria-checked', 'false');
+    expect(sw('Show the island')).toBeEnabled();
+    for (const name of ['Allow and answer from the island', 'Notice when an agent is done']) expect(sw(name)).toBeDisabled();
+    for (const name of ['Screen', 'Island position', 'Island size']) {
       expect(screen.getByRole('radiogroup', { name })).toHaveAttribute('aria-disabled', 'true');
       for (const r of group(name).getAllByRole('radio')) expect(r).toBeDisabled();
     }
     expect(recorder()).toBeDisabled();
     expect(document.querySelector('.preview-screen.here')).toBeNull();
-    expect(caption()).toBe('The notch is hidden. Ledge Desktop still lets you know.');
+    expect(caption()).toBe('The island is hidden. Ledge Desktop still lets you know.');
     // Back on: everything comes back.
-    await user.click(sw('Show the notch'));
+    await user.click(sw('Show the island'));
     await confirm(d, 2);
-    await waitFor(() => expect(saved()).toEqual(['Setting saved · Notch hidden', 'Setting saved · Notch shown']));
+    await waitFor(() => expect(saved()).toEqual(['Setting saved · Island hidden', 'Setting saved · Island shown']));
     expect(sw('Notice when an agent is done')).toBeEnabled();
   });
 
-  it('screen, position, sizes and what the notch does: each change sends the whole settings and is said once confirmed; the preview follows', async () => {
+  it('screen, position, sizes and what the island does: each change sends the whole settings and is said once confirmed; the preview follows', async () => {
     const { d, user } = await open();
-    await user.click(group('Notch position').getByRole('radio', { name: 'Right' }));
+    await user.click(group('Island position').getByRole('radio', { name: 'Right' }));
     expect((await confirm(d, 1)).position).toBe('right');
     await waitFor(() => expect(document.querySelector('.preview-island.pos-right')).not.toBeNull());
     await user.click(group('Screen').getByRole('radio', { name: 'Screen 2' }));
     expect((await confirm(d, 2))).toMatchObject({ screen: '#1', position: 'right' });
-    await waitFor(() => expect(screen.getByText('The notch sits at the top of this screen (1920 × 1080).')).toBeVisible());
+    await waitFor(() => expect(screen.getByText('The island sits at the top of this screen (1920 × 1080).')).toBeVisible());
     expect(document.querySelector('.preview-screen.here .preview-caption')).toHaveTextContent('Screen 2 1920 × 1080');
     // Auto now reads the 1080 px screen.
-    expect(group('Notch size').getByRole('radio', { name: 'Auto (100%)' })).toBeChecked();
-    await user.click(group('Notch size').getByRole('radio', { name: '150%' }));
+    expect(group('Island size').getByRole('radio', { name: 'Auto (100%)' })).toBeChecked();
+    await user.click(group('Island size').getByRole('radio', { name: '150%' }));
     expect((await confirm(d, 3)).islandScale).toBe(1.5);
     await waitFor(() => expect(document.querySelector<HTMLElement>('.preview-island')!.style.getPropertyValue('--k')).toBe('1.5'));
-    await user.click(sw('Allow and answer from the notch'));
+    await user.click(sw('Allow and answer from the island'));
     await confirm(d, 4);
     await user.click(sw('Notice when an agent is done'));
     // The retired words and subagents travel as the daemon held them (older daemons require them).
@@ -130,7 +130,7 @@ describe('Settings › Notch', () => {
     expect(screen.queryByRole('button', { name: 'Simulate a maximised window' })).toBeNull();
     await waitFor(() => expect(saved()).toHaveLength(5));
     expect(saved()).toEqual([
-      'Setting saved · Position: Right', 'Setting saved · Screen 2', 'Setting saved · Notch size 150%',
+      'Setting saved · Position: Right', 'Setting saved · Screen 2', 'Setting saved · Island size 150%',
       'Setting saved · Answers in Ledge Desktop only', 'Setting saved · No task finished notice'
     ]);
   });
@@ -144,7 +144,7 @@ describe('Settings › Notch', () => {
     expect(log).toContain('Add Ctrl, Alt or ⊞: the shortcut has to work anywhere in Windows.');
     await user.keyboard('{Escape}');
     expect(recorder()).toHaveTextContent('Ctrl Alt LEdit');
-    expect(screen.getByRole('heading', { level: 1, name: 'Notch' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'Island' })).toBeVisible();
     expect(setsOf(d)).toHaveLength(0);
     await user.click(recorder());
     await user.keyboard('{Control>}{Alt>}k{/Alt}{/Control}');
@@ -155,12 +155,12 @@ describe('Settings › Notch', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('a daemon that never speaks of the notch: said at the top, and a change is refused under its row, nothing sent', async () => {
+  it('a daemon that never speaks of the island: said at the top, and a change is refused under its row, nothing sent', async () => {
     const { d, user } = await open('unknown');
-    expect(document.querySelector('.set-well[role=status]')).toHaveTextContent('The local daemon is too old for the notch’s settings: update it.');
+    expect(document.querySelector('.set-well[role=status]')).toHaveTextContent('The local daemon is too old for the island’s settings: update it.');
     await user.click(sw('Notice when an agent is done'));
     // The IDE has an alert of its own elsewhere (the layouts' hint): the one of the Settings page.
-    expect(within(document.querySelector<HTMLElement>('.settings-scroll')!).getByRole('alert')).toHaveTextContent('The local daemon is too old for the notch’s settings: update it.');
+    expect(within(document.querySelector<HTMLElement>('.settings-scroll')!).getByRole('alert')).toHaveTextContent('The local daemon is too old for the island’s settings: update it.');
     expect(sw('Notice when an agent is done')).toHaveAttribute('aria-checked', 'true');
     expect(setsOf(d)).toHaveLength(0);
     expect(saved()).toEqual([]);
@@ -168,27 +168,27 @@ describe('Settings › Notch', () => {
 
   it('the daemon’s settings are shown as it holds them, and follow its broadcasts (set from elsewhere)', async () => {
     const { d } = await open({ ...DEFAULT_ISLAND_PREFS, position: 'left', shortcut: 'Ctrl Shift Win J' });
-    expect(group('Notch position').getByRole('radio', { name: 'Left' })).toBeChecked();
+    expect(group('Island position').getByRole('radio', { name: 'Left' })).toBeChecked();
     expect(recorder()).toHaveAccessibleName('Shortcut to reopen a request: Ctrl Shift ⊞ J. Edit');
     act(() => d.push({ type: 'island', prefs: { ...DEFAULT_ISLAND_PREFS, visible: false } }));
-    await waitFor(() => expect(sw('Show the notch')).toHaveAttribute('aria-checked', 'false'));
+    await waitFor(() => expect(sw('Show the island')).toHaveAttribute('aria-checked', 'false'));
     expect(saved()).toEqual([]);
   });
 });
 
 describe('the overview’s footer', () => {
-  it('shows the notch’s state once the daemon speaks of it; « Notch hidden » opens Settings › Notch', async () => {
+  it('shows the island’s state once the daemon speaks of it; « Island hidden » opens Settings › Island', async () => {
     const { d, user } = await boot({ projects: TWO_PROJECTS });
     const footer = within(screen.getByRole('contentinfo'));
-    expect(footer.queryByRole('button', { name: /^Notch/ })).toBeNull();
+    expect(footer.queryByRole('button', { name: /^Island/ })).toBeNull();
     act(() => d.push({ type: 'island', prefs: null }));
-    expect(await footer.findByRole('button', { name: 'Notch active' })).toBeVisible();
+    expect(await footer.findByRole('button', { name: 'Island active' })).toBeVisible();
     act(() => d.push({ type: 'island', prefs: { ...DEFAULT_ISLAND_PREFS, visible: false } }));
-    const hidden = await footer.findByRole('button', { name: 'Notch hidden' });
+    const hidden = await footer.findByRole('button', { name: 'Island hidden' });
     expect(hidden).toHaveClass('off');
     await user.click(hidden);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Notch' })).toBeVisible();
-    expect(nav().getByRole('button', { name: /^Notch/ })).toHaveAttribute('aria-current', 'page');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Island' })).toBeVisible();
+    expect(nav().getByRole('button', { name: /^Island/ })).toHaveAttribute('aria-current', 'page');
   });
 });
 
