@@ -6,11 +6,11 @@ ledge hook [codex|cursor] <Event>                            receive a hook (rea
 ledge setup                                                  install hooks and ~/.ledge
 ledge uninstall [--purge]                                    remove hooks, service and link (--purge: ~/.ledge too)
 ledge status [--all] [--json]                                list the sessions with their ids (--all: the archived ones too)
-ledge who [--json]                                           list the live sessions (name, tool, state, project, branch, topic)
+ledge who [--json [--all-machines]]                          list the live sessions, on every machine (name, tool, state, project, branch, topic)
 ledge archive|unarchive|resume <session>… [--json]           archive (--close: close a running one first), restore, resume sessions
 ledge rename <session> "<topic>" | move <session> <project>  change a session's topic, file it in a project
 ledge delete <session>… --yes                                delete sessions for good (the user only, not an agent session)
-ledge send <nom> "<message>" [--summary <texte>]             write to another Ledge session
+ledge send [<machine>:]<nom> "<message>" [--summary <texte>] write to another Ledge session, here or on another machine
 ledge read <id>                                              print a long message whole (the id is in its pointer)
 ledge send|task|read … --from <programme>                    the same from a program outside Ledge (a script, a timer)
 ledge brain [<nom>]                                          what Ledge knows of itself and of your environment (your notes)
@@ -42,8 +42,8 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'status': { const { runStatus } = await import('./sessions.js'); const r = await runStatus(rest); console.log(r.line); return r.code; }
     case 'who': {
-      if (rest.some(a => a !== '--json')) { console.log(USAGE); return 1; }
-      const { printWho } = await import('./who.js'); console.log(await printWho({ json: rest.includes('--json') })); return 0;
+      if (rest.some(a => a !== '--json' && a !== '--all-machines') || (rest.includes('--all-machines') && !rest.includes('--json'))) { console.log(USAGE); return 1; }
+      const { printWho } = await import('./who.js'); console.log(await printWho({ json: rest.includes('--json'), allMachines: rest.includes('--all-machines') })); return 0;
     }
     case 'archive': case 'unarchive': case 'resume': case 'rename': case 'move': case 'delete': {
       const { runSessionCommand } = await import('./sessions.js'); const r = await runSessionCommand(cmd, rest); console.log(r.line); return r.code;

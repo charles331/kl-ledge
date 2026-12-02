@@ -1,5 +1,5 @@
 import type { WebSocket } from 'ws';
-import { HELD_TEXT, PEER_CAPS, PEER_TEXT, PeerNameSchema, backendOf, externalLabel, externalNameOf, isArchived, shortDaemonId,
+import { HELD_TEXT, PEER_CAPS, PEER_TEXT, PeerNameSchema, backendOf, splitAddress, externalLabel, externalNameOf, isArchived, shortDaemonId,
   type ClientMessage, type Machine, type MessageAck, type PeerCode, type PeerFrame, type PeerItem, type PeerRow, type PeerSender, type PeerState, type PeerStatus } from '@ledge/protocol';
 import type { Store } from '../store.js';
 import { REMOTE_PREFIX, type MailboxDeps, type RemoteSender } from '../mailbox.js';
@@ -131,11 +131,9 @@ export function createHub(d: HubDeps): Hub {
   const localNamed = (name: string) => d.store.all().some(s => s.name === name && s.state !== 'exited' && !isArchived(s));
 
   function address(to: string): Addressed | undefined {
-    const i = to.indexOf(':');
-    if (i <= 0 || i === to.length - 1) return undefined;
-    const m = to.slice(0, i), rest = to.slice(i + 1);
-    // A program's id (`ext:gw`) is not an address.
-    if (externalNameOf(to) !== undefined) return undefined;
+    const split = splitAddress(to);
+    if (!split) return undefined;
+    const { machine: m, name: rest } = split;
     const target = machineOf(m);
     const local = localNamed(bareName(to));
     if (target.kind === 'local') return { kind: 'local', to: rest };
