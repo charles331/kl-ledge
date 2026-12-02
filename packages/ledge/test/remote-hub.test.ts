@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { OUT_TTL_MS } from '../src/daemon/remote/outbox.js';
+import { IN_TTL_MS, OUT_TTL_MS } from '../src/daemon/remote/outbox.js';
 import { T0, clock, setClock, flush, mk, msg, side, pair, send } from './remote-pair.js';
 describe('cross-machine hub: two daemons over an in-memory link', () => {
   it('takes an answer to a message delivered there whose ack is late or lost, by the rid it answers', async () => {
@@ -203,10 +203,28 @@ describe('cross-machine hub: two daemons over an in-memory link', () => {
     expect(t.pc.hub.status()[0]!.waiting).toBe(1);
     const notices = () => t.pc.typed.filter(([id, x]) => id === 'c1' && x.includes('<ledge-notice'));
     expect(notices().some(([, x]) => x.includes('perdu') && x.includes('pendant 7 jours'))).toBe(true);
+    // The wait in days, for the fronts' « injoignable depuis {days} jours » (lot 3).
+    expect(notices().some(([, x]) => x.includes('perdu') && x.includes('code="expired" machine="VM" days="7"'))).toBe(true);
     expect(t.pc.hub.status()[0]!.expired).toBe(1);
     t.pc.hub.machinesChanged([t.machines[0]!]);
     await flush();
     expect(notices().some(([, x]) => x.includes('retiré') && x.includes('retirée de tes machines'))).toBe(true);
+  });
+
+  it('tells a VM sender its message to the declaring PC expired after 30 days, not 7, with those days', async () => {
+    const t = pair();
+    await flush();
+    await send(t.pc, 'c1', 'VM:Otto', 'bonjour');
+    await flush();
+    t.down(); await flush();
+    expect((await send(t.vm, 'o1', 'PC:Nova', 'en attente')).outcome).toBe('held');
+    const notices = () => t.vm.typed.filter(([id, x]) => id === 'o1' && x.includes('<ledge-notice'));
+    setClock(new Date(Date.parse(T0) + OUT_TTL_MS + 1000).toISOString());
+    await new Promise(r => setTimeout(r, 30)); await flush();
+    expect(notices()).toHaveLength(0);
+    setClock(new Date(Date.parse(T0) + IN_TTL_MS + 1000).toISOString());
+    await new Promise(r => setTimeout(r, 30)); await flush();
+    expect(notices().some(([, x]) => x.includes('en attente') && x.includes('pendant 30 jours') && x.includes('code="expired" machine="PC" days="30"'))).toBe(true);
   });
 
   it('gives a failure on the VM back to the PC sender as a notice', async () => {

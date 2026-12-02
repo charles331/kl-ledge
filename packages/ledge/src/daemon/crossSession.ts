@@ -92,12 +92,15 @@ export function ledgeMessages(text: string): { from: string; tool?: string; id?:
 /** What Ledge types into a sender's prompt when it gives up on one of its messages: one line, never the user's words. */
 const NOTICE_BLOCK = /^<ledge-notice\b([^>]*)>([\s\S]*?)(?:<\/ledge-notice>|$)/;
 const NOTICE_QUOTE = 80;
+/** How long a send waited before it was given up (`expired`), written and read back as an attribute for lot 3's screens. */
+const daysAttr = (d: { days?: number }): string => d.days !== undefined ? ` days="${d.days}"` : '';
+const daysOf = (attrs: Map<string, string>): { days?: number } => attrs.has('days') ? { days: Number(attrs.get('days')) } : {};
 const NOTICE_REASON = ' ») : ';
 /** `dropped`: a send to another machine given up before it arrived, its code and machine as attributes (lot 3's screens). */
-export function formatLedgeNotice(n: { to: string; text: string; reason: string; dropped?: { code: PeerDropped['code']; machine: string } }): string {
+export function formatLedgeNotice(n: { to: string; text: string; reason: string; dropped?: Omit<PeerDropped, 'address'> }): string {
   const to = attr(n.to); const flat = typable(n.text, ' ').trim();
   const quote = ledgeBody(flat.length > NOTICE_QUOTE ? `${flat.slice(0, NOTICE_QUOTE)}…` : flat);
-  const why = n.dropped ? ` code="${attr(n.dropped.code)}" machine="${attr(n.dropped.machine)}"` : '';
+  const why = n.dropped ? ` code="${attr(n.dropped.code)}" machine="${attr(n.dropped.machine)}"${daysAttr(n.dropped)}` : '';
   return `<ledge-notice to="${to}"${why}>Ledge n'a pas pu remettre ton message à ${to} (« ${quote}${NOTICE_REASON}${ledgeBody(n.reason)}</ledge-notice>`;
 }
 /** What Ledge types about a task (spec 2026-10-25 session tasks §3.3): one line naming the task and the session the
@@ -105,7 +108,7 @@ export function formatLedgeNotice(n: { to: string; text: string; reason: string;
 const TASK_BLOCK = /^<ledge-task\b([^>]*)>([\s\S]*?)(?:<\/ledge-task>|$)/;
 export function formatLedgeTask(t: { id: string; from: string; text: string; dropped?: PeerDropped }): string {
   // A copy given up on (another machine's task expired, or its give never left): why, for lot 3's screens to say it.
-  const why = t.dropped ? ` code="${attr(t.dropped.code)}" address="${attr(t.dropped.address)}" machine="${attr(t.dropped.machine)}"` : '';
+  const why = t.dropped ? ` code="${attr(t.dropped.code)}" address="${attr(t.dropped.address)}" machine="${attr(t.dropped.machine)}"${daysAttr(t.dropped)}` : '';
   return `<ledge-task id="${attr(t.id)}" from="${attr(t.from)}"${why}>${ledgeBody(t.text)}</ledge-task>`;
 }
 export function ledgeTask(text: string): { id: string; from?: string; text: string; dropped?: PeerDropped } | undefined {
@@ -113,7 +116,7 @@ export function ledgeTask(text: string): { id: string; from?: string; text: stri
   if (!m) return undefined;
   const attrs = new Map([...m[1]!.matchAll(ATTR)].map(a => [a[1]!, a[2]!] as const));
   const id = attrs.get('id'); const from = attrs.get('from');
-  const dropped = PeerDroppedSchema.safeParse({ code: attrs.get('code'), address: attrs.get('address'), machine: attrs.get('machine') });
+  const dropped = PeerDroppedSchema.safeParse({ code: attrs.get('code'), address: attrs.get('address'), machine: attrs.get('machine'), ...daysOf(attrs) });
   return id ? { id, ...(from ? { from } : {}), text: m[2]!.trim(), ...(dropped.success ? { dropped: dropped.data } : {}) } : undefined;
 }
 /** A prompt that is a Ledge notice: the target it names, the reason that ends it, and its text. */
@@ -124,7 +127,7 @@ export function ledgeNotice(text: string): { to: string; reason?: string; text: 
   const to = attrs.get('to');
   if (!to) return undefined;
   const body = m[2]!.trim(); const at = body.lastIndexOf(NOTICE_REASON);
-  const dropped = PeerDroppedSchema.safeParse({ code: attrs.get('code'), address: to, machine: attrs.get('machine') });
+  const dropped = PeerDroppedSchema.safeParse({ code: attrs.get('code'), address: to, machine: attrs.get('machine'), ...daysOf(attrs) });
   return { to, ...(at >= 0 ? { reason: body.slice(at + NOTICE_REASON.length) } : {}), text: body, ...(dropped.success ? { dropped: dropped.data } : {}) };
 }
 

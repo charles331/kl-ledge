@@ -8,7 +8,7 @@ import { formatLedgeNotice } from '../crossSession.js';
 import { bareName } from '../peers.js';
 import { log as daemonLog } from '../../log.js';
 import { acceptInbound, attemptOutbound, superviseOutbound, type AttemptHandlers, type Hello, type PeerChannel, type Supervisor, type Welcome } from './link.js';
-import { inKey, outKey, type Outbox } from './outbox.js';
+import { inKey, outKey, ttlOf, type Outbox } from './outbox.js';
 import type { ReceivedTask, RemoteTasks, TaskWire } from '../tasks.js';
 import type { PeerAck, Seen } from './seen.js';
 import { CONTACT_MS, type Contact, type Party, type Pin, type PeerState as PeersStore } from './state.js';
@@ -511,24 +511,27 @@ export function createHub(d: HubDeps): Hub {
 
   /** Items given up on (past their wait, their machine removed, or its new identity's waiting items dropped): each local
    *  sender is told, once, with why (`dropped`, for lot 3's screens); a give's copy closes. */
-  function tellDropped(key: string, items: PeerItem[], reason: string, code: PeerDropped['code']): void {
+  function tellDropped(key: string, items: PeerItem[], reason: string, code: PeerDropped['code'], days?: number): void {
     const machine = addressOfKey(key);
     for (const item of items) {
-      if (item.kind === 'task') { d.tasks?.lost(key, item.task, reason, code); continue; }
+      if (item.kind === 'task') { d.tasks?.lost(key, item.task, reason, code, days); continue; }
       if (item.kind !== 'message') continue;
       const sender = d.store.get(item.from.id);
       if (!sender) continue;
       d.sent.mark(sender.id, item.rid, 'failed');
-      d.notify(sender.id, formatLedgeNotice({ to: `${machine}:${item.to}`, text: item.text, reason, dropped: { code, machine } }), `${item.rid}~dropped`);
+      d.notify(sender.id, formatLedgeNotice({ to: `${machine}:${item.to}`, text: item.text, reason, dropped: { code, machine, ...(days ? { days } : {}) } }), `${item.rid}~dropped`);
     }
   }
+  // A send past its wait (7 or 30 days): its sender is told how long, in days, for the fronts to say it.
+  const DAY_MS = 24 * 3600 * 1000;
   const expire = () => {
     for (const [key, item] of d.outbox.expire()) {
       const machine = addressOfKey(key);
       if (item.kind === 'message' || item.kind === 'task') expired.set(key, (expired.get(key) ?? 0) + 1);
       log(`peer ${machine}: ${item.kind} ${item.rid} expired`);
       changed();
-      tellDropped(key, [item], `${machine} n'a pas été joignable pendant ${key.startsWith('in:') ? 30 : 7} jours`, 'expired');
+      const days = Math.round(ttlOf(key, item) / DAY_MS);
+      tellDropped(key, [item], `${machine} n'a pas été joignable pendant ${days} jours`, 'expired', days);
     }
   };
   const expireTimer = setInterval(expire, d.expireEveryMs ?? 3600_000); expireTimer.unref?.();
