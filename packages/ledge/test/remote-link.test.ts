@@ -90,7 +90,7 @@ describe('outbound link (ssh … ledge bridge --peer)', () => {
     const { got, h } = handlers();
     attemptWithEnv(async () => ({ PATH: `${bin}:/usr/bin:/bin`, SSH_AUTH_SOCK: '/run/agent.sock' }))('vm', hello, h);
     await until(() => !!got.failed);
-    expect(got.failed?.state).toBe('unreachable');
+    expect(got.failed).toEqual({ state: 'unreachable', detail: 'exit 255' });
     expect(readFileSync(join(bin, 'seen'), 'utf8')).toBe('/run/agent.sock');
   });
 });

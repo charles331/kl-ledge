@@ -139,11 +139,13 @@ export function createHub(d: HubDeps): Hub {
     return { kind: 'none' };
   }
   const known = () => [...remotes().map(o => outAddress(o.entry)), ...d.state.inbound().map(p => inAddress(p.daemonId))];
-  /** The session of this machine an address names, by id or by name, as a contact knows it; the bare name when none is live. */
-  const localParty = (nameOrId: string): Party => {
+  /** The live session of this machine an address names, by id or else by a name only it has, as a contact knows it. */
+  const localParty = (nameOrId: string): Party | undefined => {
     const live = d.store.all().filter(s => s.state !== 'exited' && !isArchived(s));
-    const s = live.find(x => x.id === nameOrId) ?? live.find(x => x.name === nameOrId);
-    return s ? { name: s.name, id: s.id } : { name: nameOrId };
+    const byId = live.find(x => x.id === nameOrId);
+    const named = live.filter(x => x.name === nameOrId);
+    const s = byId ?? (named.length === 1 ? named[0] : undefined);
+    return s ? { name: s.name, id: s.id } : undefined;
   };
   const localNamed = (name: string) => d.store.all().some(s => s.name === name && s.state !== 'exited' && !isArchived(s));
 
@@ -197,8 +199,6 @@ export function createHub(d: HubDeps): Hub {
     if (put === 'ok') {
       changed();
       if (s) d.sent.record(s.id, { rid, at, to: `${addr}:${rest}`, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}) });
-      // Both machines keep the contact (D4): the reply is checked here too, against when it was written.
-      if (s && target.kind === 'out') d.state.contact(key, { name: s.name, id: s.id }, there, at);
       try { await d.outbox.flush(); }
       catch (e) { d.outbox.ack(key, rid); return refuse('not_saved', { machine: addr, why: (e as Error).message }); }
     }
@@ -227,6 +227,10 @@ export function createHub(d: HubDeps): Hub {
     if (waiting) waiting(ack);
     if (!item || item.kind !== 'message') return;
     const sender = d.store.get(item.from.id);
+    // Both machines keep the contact (D4), once the other one took the message: the reply is checked here too, against
+    // the session it went to and when it was written. A refused message opens no contact.
+    if (sender && link.dir === 'out' && ack.outcome !== 'refused')
+      d.state.contact(link.key, { name: sender.name, id: sender.id }, ack.to ?? { name: bareName(item.to) }, item.at);
     if (sender) d.sent.mark(sender.id, item.rid, ack.outcome === 'refused' ? 'failed' : 'delivered');
     if (!waiting && ack.outcome === 'refused' && sender)
       d.notify(sender.id, formatLedgeNotice({ to: `${link.address()}:${item.to}`, text: item.text, reason: ack.reason ?? 'refusé' }), `${item.rid}~refused`);
@@ -258,25 +262,31 @@ export function createHub(d: HubDeps): Hub {
     const answer = (ack: Omit<PeerAck, 'type' | 'rid'>) => keep(link.daemonId, link.key, { type: 'peer.ack', rid: item.rid, ...ack });
     if (item.kind === 'notice') {
       const sender = d.store.get(item.sender);
-      if (sender && (link.dir === 'in' || d.state.inContact(link.key, { name: sender.name, id: sender.id }, bareName(item.to), item.at))) {
+      // About a message this machine sent there: still waiting for its ack (the failure can come first), or taken (D4).
+      const ours = d.outbox.items(link.key).some(i => i.kind === 'message' && i.rid === item.about && i.from.id === sender?.id);
+      if (sender && (link.dir === 'in' || ours || d.state.inContact(link.key, { name: sender.name, id: sender.id }, bareName(item.to), item.at))) {
         d.sent.mark(sender.id, item.about, 'failed');
         d.notify(sender.id, formatLedgeNotice({ to: `${link.address()}:${item.to}`, text: item.text, reason: item.reason }), `${link.daemonId}:${item.rid}`);
       }
       return answer({ outcome: 'accepted' });
     }
     const here = bareName(item.to);
-    const local = localParty(here); const remote = { name: item.from.name, id: item.from.id };
-    if (link.dir === 'out' && !d.state.inContact(link.key, local, remote, item.at)) {
+    const remote = { name: item.from.name, id: item.from.id };
+    if (link.dir === 'out' && !d.state.inContact(link.key, localParty(here) ?? { name: here }, remote, item.at)) {
       const args = { to: here, days: String(CONTACT_MS / DAY) };
       return answer({ outcome: 'refused', reason: PEER_TEXT.no_contact.fr(args), code: 'no_contact', args });
     }
-    if (link.dir === 'in') d.state.contact(link.key, local, remote, item.at);
     const m: SessionMessage = { type: 'session.message', rid: `${link.daemonId}:${item.rid}`, from: `${REMOTE_PREFIX}${link.daemonId}:${item.from.id}`, to: item.to, text: item.text,
       ...(item.summary ? { summary: item.summary } : {}) };
-    d.deliver(m, { address: `${link.address()}:${item.from.name}`, ...(item.from.tool ? { tool: item.from.tool } : {}) }).then(a => answer({
-      outcome: a.outcome === 'refused' ? 'refused' : a.outcome === 'accepted' ? 'accepted' : 'queued',
-      ...(a.reason ? { reason: a.reason } : {}), ...(a.code ? { code: a.code } : {}), ...(a.args ? { args: a.args } : {})
-    }), e => { receiving.delete(k); log(`peer ${link.address()}: ${item.rid} not delivered: ${(e as Error).message}`); });
+    d.deliver(m, { address: `${link.address()}:${item.from.name}`, ...(item.from.tool ? { tool: item.from.tool } : {}) }).then(a => {
+      // Taken: the session it went to, for the contact here (D4) and on the sender's machine. A refusal opens none.
+      const to = a.outcome === 'refused' ? undefined : localParty(here);
+      if (to && link.dir === 'in') d.state.contact(link.key, to, remote, item.at);
+      answer({
+        outcome: a.outcome === 'refused' ? 'refused' : a.outcome === 'accepted' ? 'accepted' : 'queued',
+        ...(a.reason ? { reason: a.reason } : {}), ...(a.code ? { code: a.code } : {}), ...(a.args ? { args: a.args } : {}), ...(to?.id ? { to: { id: to.id, name: to.name } } : {})
+      });
+    }, e => { receiving.delete(k); log(`peer ${link.address()}: ${item.rid} not delivered: ${(e as Error).message}`); });
   }
 
   function receive(link: Link, f: PeerFrame): void {

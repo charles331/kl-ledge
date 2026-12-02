@@ -58,7 +58,9 @@ export const PeerFrameSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('peer.refused'), reason: z.enum(['daemon-old', 'daemon-down', 'bad-hello']), version: z.string().max(40).optional() }),
   z.object({ type: z.literal('peer.item'), item: PeerItemSchema }),
   z.object({ type: z.literal('peer.ack'), rid: z.string().min(1).max(200), outcome: z.enum(['accepted', 'queued', 'refused']), reason: z.string().max(1000).optional(),
-    code: z.string().max(40).optional(), args: z.record(z.string(), z.string().max(300)).optional() }),
+    code: z.string().max(40).optional(), args: z.record(z.string(), z.string().max(300)).optional(),
+    /** A message taken: the session it went to there, so the sender's machine keeps the contact (D4) with that very session. */
+    to: z.object({ id: Name, name: Name }).optional() }),
   z.object({ type: z.literal('peer.directory'), rows: z.array(PeerRowSchema).max(500), at: z.string().max(40) })
 ]);
 export type PeerFrame = z.infer<typeof PeerFrameSchema>;

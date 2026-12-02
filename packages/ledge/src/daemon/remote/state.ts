@@ -25,8 +25,12 @@ export const CONTACT_MS = 30 * 24 * 3600 * 1000;
 export const CONTACT_KEEP_MS = CONTACT_MS + IN_TTL_MS;
 const partyOf = (p: string | Party): Party => typeof p === 'string' ? { name: p } : p;
 const namesOf = (p: Party): string[] => p.id && p.id !== p.name ? [p.name, p.id] : [p.name];
-/** Two descriptions of one session: a name or an id in common. */
-const same = (a: Party, b: Party): boolean => { const n = namesOf(b); return namesOf(a).some(x => n.includes(x)); };
+/** Two descriptions of one session: the same id when both know it (two sessions sharing a name are not one), else a name
+ *  or an id in common (an address may be either). */
+const same = (a: Party, b: Party): boolean => {
+  if (a.id && b.id) return a.id === b.id;
+  const n = namesOf(b); return namesOf(a).some(x => n.includes(x));
+};
 const CONTACTS_MAX = 5000;
 
 export interface PeerState {
