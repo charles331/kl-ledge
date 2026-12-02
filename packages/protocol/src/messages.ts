@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AskQuestionSchema, PendingSchema, SessionSchema, ToolSchema, OmpApprovalSchema, AgentWhereSchema, AdoptPathSchema } from './session.js';
 import { ChatActionSchema } from './chat.js';
 import { BROADCAST_LABEL_MAX, BROADCAST_SESSIONS_MAX } from './broadcast.js';
+import { ExternalNameSchema } from './external.js';
 import { OperatorNoticeSchema } from './operator.js';
 import { ActionIdSchema } from './actions.js';
 import { ATTACHMENTS_MAX, AttachmentCaptureSchema, AttachmentDataSchema, AttachmentErrorSchema, AttachmentGetSchema, AttachmentIdSchema, AttachmentPutSchema, AttachmentStoredSchema } from './attachments.js';
@@ -234,6 +235,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('terminal.holders'), holds: z.array(z.object({ id: z.string(), device: z.string() })) }),
   /** The daemon's immediate answer to a `session.message`: delivered (`accepted`), held for later (`queued`), left to Claude's own SendMessage (`native`), or refused with a `reason`. */
   z.object({ type: z.literal('message.ack'), rid: z.string(), outcome: z.enum(['accepted', 'queued', 'native', 'refused']), reason: z.string().optional(),
+    /** Why, for a refusal a sender reads in its own language (`key_reused`); a free string, so an older front ignores a new one. */ code: z.string().optional(),
     /** A broadcast's per-recipient outcome, by name. */ recipients: z.object({ sent: z.array(z.string()), refused: z.array(z.object({ name: z.string(), reason: z.string() })) }).optional() }),
   /** The answer to a `session.broadcast`: who got it (`sent`) and who did not; `reason`: the whole broadcast was refused. */
   z.object({ type: z.literal('session.broadcast.result'), rid: z.string(), sent: z.array(z.object({ id: z.string(), name: z.string() })), refused: z.array(z.object({ name: z.string(), reason: z.string() })), reason: z.string().optional() }),
@@ -409,13 +411,17 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   /** « Reprendre la main »: the phone typing into the session's terminal goes back to reading it. */
   z.object({ type: z.literal('terminal.release'), id: z.string().min(1) }),
   /** One session writing to another by Ledge name (`to` may end in ` [ref]`); `intercept` (the Claude hook): answer `native` unless `to` is a live non-Claude session. */
-  z.object({ type: z.literal('session.message'), rid: z.string().min(1), from: z.string().min(1), to: z.string().min(1), text: z.string().min(1).max(MESSAGE_MAX), summary: z.string().max(SUMMARY_MAX).optional(), intercept: z.boolean().optional() }),
+  z.object({ type: z.literal('session.message'), rid: z.string().min(1), from: z.string().min(1), to: z.string().min(1), text: z.string().min(1).max(MESSAGE_MAX), summary: z.string().max(SUMMARY_MAX).optional(), intercept: z.boolean().optional(),
+    /** A program outside Ledge writing (`ledge send --from <name>`): its name, `from` then being `externalId(name)`. */
+    external: ExternalNameSchema.optional() }),
   /** The user writing to every session of a project, or to several sessions (ids or names). */
   z.object({ type: z.literal('session.broadcast'), rid: z.string().min(1).max(100), to: z.union([z.object({ project: z.string().min(1).max(80) }), z.object({ sessions: z.array(z.string().min(1)).min(1).max(BROADCAST_SESSIONS_MAX) })]),
     text: z.string().trim().min(1).max(MESSAGE_MAX), summary: z.string().max(SUMMARY_MAX).optional(),
     /** How the recipients are told who it went to (« (à <label>) »), instead of the names: a project the fleet turned into sessions. */ label: z.string().min(1).max(BROADCAST_LABEL_MAX).optional() }),
-  /** `ledge read <id>`: a message's whole body, for its receiver or its sender (`by`, a session id). */
-  z.object({ type: z.literal('message.read'), id: z.string().min(1).max(40), by: z.string().min(1) }),
+  /** `ledge read <id>`: a message's whole body, for its receiver or its sender (`by`, a session id or an external sender's id). */
+  z.object({ type: z.literal('message.read'), id: z.string().min(1).max(40), by: z.string().min(1),
+    /** A program outside Ledge reading back what it sent (`ledge read <id> --from <name>`), `by` then being `externalId(name)`. */
+    external: ExternalNameSchema.optional() }),
   TaskCmdSchema,
   /** Reports (issue #9): the « Signaler » form's preview, creation and an agent's report ignored; `ledge report`. */
   ReportPreviewSchema, ReportCreateSchema, ReportIgnoreSchema, ReportAgentSchema,

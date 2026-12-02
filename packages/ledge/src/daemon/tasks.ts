@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { backendOf, givenByLedge, type TaskRoutine, type BrainChoice, type BrainProposal, type ReportRequest, isArchived, LEDGE_GIVER, taskClosed, type ClientMessage, type ServerMessage, type Session, type Task, type TaskLogEntry } from '@ledge/protocol';
+import { backendOf, externalLabel, externalNameOf, givenByLedge, isExternalId, type TaskRoutine, type BrainChoice, type BrainProposal, type ReportRequest, isArchived, LEDGE_GIVER, taskClosed, type ClientMessage, type ServerMessage, type Session, type Task, type TaskLogEntry } from '@ledge/protocol';
 import { proposalTask } from '../brain/write.js';
 import type { Store } from './store.js';
-import type { Mailbox } from './mailbox.js';
+import { ambiguity, isAmbiguous, recipientNamed, type Mailbox } from './mailbox.js';
 import { formatLedgeTask } from './crossSession.js';
-import { bareName } from './peers.js';
+import { keyReused } from './external.js';
 import { jsonJournal, type Journal } from './journal.js';
 import { log } from '../log.js';
 
@@ -51,6 +51,9 @@ export function reportTask(r: ReportRequest): { title: string; text: string } {
   return { title: `${r.kind === 'bug' ? 'Bug' : 'Idée'} : ${r.title}`, text: from ? `${r.detail}\n\n(${from})` : r.detail };
 }
 
+/** What a program outside Ledge may do with tasks: give one, follow its own, withdraw it. */
+const EXTERNAL_OPS: ReadonlySet<string> = new Set(['give', 'list', 'show', 'cancel']);
+
 /** A session Ledge launched and can type into, live. */
 const reachable = (s: Session | undefined): boolean =>
   !!s && s.source === 'launcher' && s.state !== 'exited' && !isArchived(s) && (!!s.tmuxSession || backendOf(s) === 'omp-rpc');
@@ -75,10 +78,11 @@ export function createTasks(d: TasksDeps): Tasks {
   };
   const newId = (): string => { for (;;) { const id = `t${randomBytes(3).toString('hex')}`; if (!tasks.has(id)) return id; } };
   const live = (s: Session) => s.state !== 'exited' && !isArchived(s);
-  /** The session `to` names: a Ledge name, or a session id (the chat's cards). */
+  /** The session `to` names: a session id (the chat's cards), or a Ledge name two live sessions do not share. */
   const target = (to: string): Session | string => {
-    const name = bareName(to);
-    return d.store.all().find(s => (s.name === name || s.id === to) && live(s)) ?? `aucune session Ledge nommée ${to}`;
+    const found = recipientNamed(d.store, to);
+    if (isAmbiguous(found)) return ambiguity(to, found.ambiguous);
+    return found && live(found) ? found : `aucune session Ledge nommée ${to}`;
   };
   /** Who handed the task to whom: two sessions (or Ledge), as ids and as their names then. */
   const sides = (op: 'give' | 'pass' | 'done' | 'refuse' | 'cancel', from: Pick<Session, 'id' | 'name'>, to: Pick<Session, 'id' | 'name'>) =>
@@ -96,8 +100,9 @@ export function createTasks(d: TasksDeps): Tasks {
   /** The owner's pointer: what the task is, and the commands that read and close it. */
   const tellOwner = (t: Task, from: string, lead: string) => d.mailbox.notify(t.owner, formatLedgeTask({ id: t.id, from,
     text: `${lead} « ${t.title} ». Lis-la : ledge task show ${t.id} ; prends-la : ledge task take ${t.id} ; à la fin : ledge task done ${t.id} "résultat" (ou ledge task refuse ${t.id} "raison").` }), `${t.id}:${t.log.length}`);
-  /** The giver's pointer: how its task ended. Ledge's own tasks are told to the fronts by `put`, never typed. */
-  const tellGiver = (t: Task, from: string, what: string) => { if (!givenByLedge(t)) d.mailbox.notify(t.giver, formatLedgeTask({ id: t.id, from,
+  /** The giver's pointer: how its task ended. Ledge's own tasks are told to the fronts by `put`, never typed; a program
+   *  outside Ledge has no terminal, and reads the outcome with `ledge task show`. */
+  const tellGiver = (t: Task, from: string, what: string) => { if (!givenByLedge(t) && !isExternalId(t.giver)) d.mailbox.notify(t.giver, formatLedgeTask({ id: t.id, from,
     text: `Tâche « ${t.title} » ${what} (ledge task show ${t.id})` }), `${t.id}:${t.log.length}`); };
 
   /** An owner that ends, or is removed, drops its open tasks: its giver can give them again. A decision it asked the user drops too. */
@@ -154,7 +159,10 @@ export function createTasks(d: TasksDeps): Tasks {
     const ok = (task: Task): TaskResult => ({ type: 'task.result', rid: cmd.rid, task });
     // Ledge (the user, through a front) gives as `ledge`; a session gives as itself.
     const ledge = cmd.by === LEDGE_GIVER;
-    const me: Pick<Session, 'id' | 'name'> | undefined = ledge ? { id: LEDGE_GIVER, name: 'Ledge' } : d.store.get(cmd.by);
+    // A program outside Ledge (`--from`, checked by the server) gives, follows and withdraws in its own name; it holds nothing.
+    const program = externalNameOf(cmd.by);
+    if (program !== undefined && !EXTERNAL_OPS.has(cmd.op)) return refuse('un programme hors Ledge confie, suit ou annule ; il ne tient pas de tâche');
+    const me: Pick<Session, 'id' | 'name'> | undefined = ledge ? { id: LEDGE_GIVER, name: 'Ledge' } : program !== undefined ? { id: cmd.by, name: externalLabel(program) } : d.store.get(cmd.by);
     if (!me) return refuse('session inconnue');
     if (cmd.op === 'list') {
       // Ledge sees every task (the fronts show the sessions' too, issue #92); a session its own.
@@ -167,6 +175,8 @@ export function createTasks(d: TasksDeps): Tasks {
       // A decision for the user: Ledge holds it, nobody is typed to, the fronts show it; its answer (done) wakes the asker.
       if (cmd.to.trim().toLowerCase() === LEDGE_GIVER) {
         if (ledge) return refuse('tu ne peux pas te confier une tâche');
+        // The user's decisions come from the agents and Ledge's fronts only.
+        if (program !== undefined) return refuse("un programme hors Ledge n'écrit pas à l'utilisateur");
         const at = now();
         // A proposal about the user's notes: its title and detail are the daemon's, so the user reads what « oui » writes.
         const asked = cmd.brain ? proposalTask(cmd.brain) : cmd.report ? reportTask(cmd.report) : { title: cmd.title!.trim(), text: cmd.text?.trim() };
@@ -177,13 +187,26 @@ export function createTasks(d: TasksDeps): Tasks {
         d.onTask?.(task, task.log[0]);
         return ok(task);
       }
+      // A program's give resent with the same key (`--id`): the task it made, never a second one. Another recipient, title
+      // or detail under that key is another send: refused, the first stands.
+      const key = program !== undefined && cmd.rid.startsWith(`${cmd.by}:`) ? cmd.rid : undefined;
+      const made = key ? [...tasks.values()].find(x => x.giver === me.id && x.key === key) : undefined;
       const t = target(cmd.to);
+      if (made) {
+        // The recipient it was first given to: the same session when the address resolves, else the same address (an id or a
+        // name it had then), so a retry still finds its task once that session is gone, and another address is refused.
+        const first = made.log.find(e => e.op === 'give');
+        const addressed = (cmd.to ?? '').trim().toLowerCase();
+        const sameTo = typeof t === 'string' ? !!first && [first.to, first.toName].some(a => a?.toLowerCase() === addressed) : t.id === (first?.to ?? made.owner);
+        const same = sameTo && made.title === cmd.title?.trim() && (made.text ?? '') === (cmd.text?.trim() ?? '');
+        return same ? ok(made) : { type: 'task.result', rid: cmd.rid, ...keyReused(cmd.by, cmd.rid) };
+      }
       if (typeof t === 'string') return refuse(t);
       if (!cmd.title) return refuse('il faut un titre');
       if (t.id === me.id) return refuse('tu ne peux pas te confier une tâche');
       if (!reachable(t)) return refuse(`${t.name} n'a pas été lancée par Ledge : impossible de lui confier une tâche`);
       const at = now();
-      const task: Task = { id: newId(), title: cmd.title.trim(), ...(cmd.text?.trim() ? { text: cmd.text.trim() } : {}), giver: me.id, giverName: me.name,
+      const task: Task = { id: newId(), title: cmd.title.trim(), ...(cmd.text?.trim() ? { text: cmd.text.trim() } : {}), ...(key ? { key } : {}), giver: me.id, giverName: me.name,
         owner: t.id, ownerName: t.name, state: 'open', at, updatedAt: at,
         log: [{ at, by: me.name, what: `confiée à ${t.name}`, ...sides('give', me, t) }] };
       tasks.set(task.id, task); save();

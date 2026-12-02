@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ReportRequestSchema } from './report.js';
 import { TaskRoutineSchema } from './routines.js';
+import { ExternalNameSchema } from './external.js';
 
 /** A task's title and detail at most (the detail as a message's text, `MESSAGE_MAX`). */
 export const TASK_TITLE_MAX = 200;
@@ -68,6 +69,8 @@ export const TaskSchema = z.object({
   result: z.string().optional(),
   /** A task Ledge gave and the user put away from « À toi » once closed. */
   seen: z.boolean().optional(),
+  /** The retry key of a program's give (`--from <name> --id <clé>`, its rid): the same key given again answers this task. */
+  key: z.string().optional(),
   at: z.string(), updatedAt: z.string(),
   log: z.array(TaskLogEntrySchema),
   /** A decision about the user's notes: its answer writes them (brain spec §3.6). */
@@ -102,6 +105,11 @@ export const TaskCmdSchema = z.object({
   task: z.string().min(1).max(40).optional(), to: z.string().min(1).optional(),
   title: z.string().min(1).max(TASK_TITLE_MAX).optional(), text: z.string().max(TASK_TEXT_MAX).optional(), all: z.boolean().optional(),
   qid: z.string().min(1).optional(), row: z.number().int().min(0).max(7).optional(),
+  /** The client reads a give's `qitem` and `forwarded` (task.result): only then is a give to an OpenRig seat made a queue row,
+   *  so an older CLI, which reads `task` only, is refused instead of failing after the row exists. */
+  seatRows: z.literal(true).optional(),
+  /** A program outside Ledge giving, following or withdrawing a task (`--from <name>`), `by` then being `externalId(name)`: no key. */
+  external: ExternalNameSchema.optional(),
   /** Session `by`'s key (#93, #152): without it, a session only reads (`list`, `show`, `seen`). */
   key: z.string().min(1).max(128).optional(),
   /** A `give` to `ledge` only: a proposal about the user's notes, whose title and detail the daemon writes. */
@@ -115,5 +123,11 @@ export const TaskCmdSchema = z.object({
 export const TaskUpdatedSchema = z.object({ type: z.literal('task.updated'), task: TaskSchema });
 /** The answer to a `task.cmd`: the task it changed or showed, the list, or why it was refused. */
 export const TaskResultSchema = z.object({
-  type: z.literal('task.result'), rid: z.string(), task: TaskSchema.optional(), tasks: z.array(TaskSchema).optional(), reason: z.string().optional()
+  type: z.literal('task.result'), rid: z.string(), task: TaskSchema.optional(), tasks: z.array(TaskSchema).optional(), reason: z.string().optional(),
+  /** Why, for a refusal a sender reads in its own language (`key_reused`); a free string, so an older front ignores a new one. */
+  code: z.string().optional(),
+  /** A give to an OpenRig seat: the queue row it became (`rig queue show <qitem>`), not a Ledge task. */
+  qitem: z.string().optional(),
+  /** A give to a seat whose row OpenRig had not made within the wait: handed on, its id unknown; only a failure is typed back later. */
+  forwarded: z.literal(true).optional()
 });

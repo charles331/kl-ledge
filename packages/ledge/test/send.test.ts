@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { sendMessage, parseLedgeCommand } from '../src/cli/send.js';
+import { sendMessage, parseLedgeCommand, readMessage, sendOnClient } from '../src/cli/send.js';
+import { senderOf, EXTERNAL_MS, SESSION_MS } from '../src/cli/from.js';
 
 /** A daemon that answers every `session.message` with `ack`, and keeps what it received. */
 async function fakeDaemon(ack: { outcome: string; reason?: string } | null) {
@@ -82,7 +83,7 @@ describe('ledge send', () => {
     } finally { d.close(); }
   });
   it('without a sender id, says it only works in a Ledge session', async () => {
-    expect(await sendMessage(['Pim', 'Salut'], { port: 1, env: {} })).toEqual({ line: 'ledge send ne marche que dans une session lancée par Ledge', code: 1 });
+    expect(await sendMessage(['Pim', 'Salut'], { port: 1, env: {} })).toEqual({ line: 'ledge send ne marche que dans une session lancée par Ledge, ou avec --from <nom> depuis un programme', code: 1 });
   });
   it('with no daemon listening, says so', async () => {
     const r = await sendMessage(['Pim', 'Salut'], { port: 1, env: { LEDGE_SESSION: 'a' } });
@@ -90,7 +91,7 @@ describe('ledge send', () => {
     expect(r.line).toBe('daemon not running (start a session with `ledge claude`, or run `ledge daemon`)');
   });
   it('bad usage prints the usage line', async () => {
-    const usage = 'ledge send <nom> "<message>" [--summary <texte>]   write to another Ledge session';
+    const usage = 'ledge send <nom> "<message>" [--summary <texte>] [--from <programme> [--id <clé>]]   write to another Ledge session (--from: from a program outside Ledge; --id: the same key is delivered once)';
     for (const args of [[], ['Pim'], ['Pim', 'a', 'b'], ['Pim', 'a', '--summary']]) expect(await sendMessage(args, { port: 1, env: { LEDGE_SESSION: 'a' } })).toEqual({ line: usage, code: 1 });
   });
 });
@@ -132,5 +133,77 @@ describe('parseLedgeCommand', () => {
       'ledge send Otto "x" > f', 'ledge send Otto "x" < f', 'ledge who\nls', '(ledge who)', 'ledge send Otto hi # c', '#ledge who',
       'ledge send Otto "x', "ledge send Otto 'x", 'ledge send Otto a\;ls', 'ledge send Otto a\\ b'
     ]) expect(parseLedgeCommand(c), c).toBeUndefined();
+  });
+});
+
+describe('ledge send and ledge read from a program (--from)', () => {
+  it('sends as ext:<name> with its name, wherever --from stands', async () => {
+    const d = await fakeDaemon({ outcome: 'accepted' });
+    try {
+      expect(await sendMessage(['Pim', 'Joffrey a commenté', '--from', 'gw'], { port: d.port, env: {} })).toEqual({ line: 'remis à Pim', code: 0 });
+      await sendMessage(['--from', 'gw', '--summary', 's', 'Pim', 'x'], { port: d.port, env: {} });
+      expect(d.got).toEqual([expect.objectContaining({ from: 'ext:gw', external: 'gw', to: 'Pim', text: 'Joffrey a commenté' }), expect.objectContaining({ from: 'ext:gw', external: 'gw', summary: 's' })]);
+      expect(new Set(d.got.map(m => m.rid)).size).toBe(2);
+    } finally { d.close(); }
+  });
+  it('refused inside a session, and with a bad name, before anything is sent', async () => {
+    expect(await sendMessage(['Pim', 'x', '--from', 'gw'], { port: 1, env: { LEDGE_SESSION: 'a' } })).toEqual({ line: 'dans une session, tu écris en ton nom : retire --from', code: 1 });
+    expect(await sendMessage(['Pim', 'x', '--from', 'gw'], { port: 1, env: { LEDGE_CODEX_HOOK_SESSION: 'c' } })).toMatchObject({ code: 1, line: 'dans une session, tu écris en ton nom : retire --from' });
+    for (const bad of ['Eli', '-x', 'a b', 'x'.repeat(33)]) expect(await sendMessage(['Pim', 'x', '--from', bad], { port: 1, env: {} })).toEqual({ line: '--from : un nom en minuscules, chiffres et tirets (32 caractères au plus)', code: 1 });
+    expect(await sendMessage(['Pim', 'x', '--from'], { port: 1, env: {} })).toMatchObject({ code: 1 });
+  });
+  it('the hook\'s path refuses --from: the agent writes in its own name', async () => {
+    expect(await sendOnClient({} as never, ['Pim', 'x', '--from', 'gw'], 'a', 100)).toEqual({ line: 'dans une session, tu écris en ton nom : retire --from', code: 1 });
+  });
+  it('a program waits 30 s for the daemon, a session 4 s', () => {
+    expect(senderOf(['Pim', 'x', '--from', 'gw'], {}, 'ledge send')).toEqual({ args: ['Pim', 'x'], by: 'ext:gw', external: 'gw', ms: EXTERNAL_MS });
+    expect(EXTERNAL_MS).toBe(30_000);
+    expect(senderOf(['Pim', 'x'], { LEDGE_SESSION: 'a' }, 'ledge send')).toEqual({ args: ['Pim', 'x'], by: 'a', ms: SESSION_MS });
+  });
+  it('ledge read --from reads as the program', async () => {
+    const got: Array<Record<string, unknown>> = [];
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' }); await new Promise(r => wss.once('listening', r));
+    wss.on('connection', ws => {
+      ws.send(JSON.stringify({ type: 'snapshot', sessions: [] }));
+      ws.on('message', d => { const m = JSON.parse(String(d)); got.push(m); ws.send(JSON.stringify({ type: 'message.body', id: m.id, from: 'gw (hors Ledge)', to: 'Pim', at: 'T', text: 'corps' })); });
+    });
+    try {
+      expect(await readMessage(['m123456', '--from', 'gw'], { port: (wss.address() as { port: number }).port, env: {} })).toEqual({ line: 'De gw (hors Ledge) à Pim, T :\ncorps', code: 0 });
+      expect(got[0]).toMatchObject({ type: 'message.read', id: 'm123456', by: 'ext:gw', external: 'gw' });
+      expect(await readMessage(['m123456'], { port: 1, env: {} })).toMatchObject({ code: 1, line: expect.stringContaining('--from <nom>') });
+    } finally { wss.close(); }
+  });
+});
+
+describe('--id: a program\'s retry key', () => {
+  it('the same --from and --id make the same rid; another program, another rid', async () => {
+    const d = await fakeDaemon({ outcome: 'accepted' });
+    try {
+      await sendMessage(['Pim', 'x', '--from', 'gw', '--id', 'mr118-note-4521'], { port: d.port, env: {} });
+      await sendMessage(['--id', 'mr118-note-4521', 'Pim', 'x', '--from', 'gw'], { port: d.port, env: {} });
+      await sendMessage(['Pim', 'x', '--from', 'other', '--id', 'mr118-note-4521'], { port: d.port, env: {} });
+      expect(d.got.map(m => m.rid)).toEqual(['ext:gw:mr118-note-4521', 'ext:gw:mr118-note-4521', 'ext:other:mr118-note-4521']);
+    } finally { d.close(); }
+  });
+  it('only with --from, and a short key', async () => {
+    expect(await sendMessage(['Pim', 'x', '--id', 'k'], { port: 1, env: {} })).toEqual({ line: '--id va avec --from : seul un programme hors Ledge en a besoin', code: 1 });
+    expect(await sendMessage(['Pim', 'x', '--id', 'k'], { port: 1, env: { LEDGE_SESSION: 'a' } })).toMatchObject({ code: 1, line: '--id va avec --from : seul un programme hors Ledge en a besoin' });
+    for (const bad of ['', 'a b', 'é', 'x'.repeat(65), 'a/b']) expect(await sendMessage(['Pim', 'x', '--from', 'gw', '--id', bad], { port: 1, env: {} })).toEqual({ line: '--id : lettres, chiffres et . _ : - (64 caractères au plus)', code: 1 });
+    expect(await sendOnClient({} as never, ['Pim', 'x', '--id', 'k'], 'a', 100)).toMatchObject({ code: 1 });
+  });
+});
+
+describe('a key sent again with another recipient or text (review of 0c45410c, finding 1)', () => {
+  it('ends ledge send with a non-zero code and the key\'s line, a list too', async () => {
+    const FR = 'la clé --id mr118 a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé';
+    const EN = 'key --id mr118 was already used for a different send (another recipient or text); the first send stands: use a new key';
+    for (const ack of [{ outcome: 'refused', code: 'key_reused', reason: FR }, { outcome: 'refused', code: 'key_reused', reason: FR, recipients: { sent: [], refused: [{ name: 'Pim', reason: FR }] } }]) {
+      const d = await fakeDaemon(ack as never);
+      try {
+        const r = await sendMessage(['Pim', 'x', '--from', 'gw', '--id', 'mr118'], { port: d.port, env: {} });
+        expect(r.code).toBe(1);
+        expect([FR, EN]).toContain(r.line);
+      } finally { d.close(); }
+    }
   });
 });

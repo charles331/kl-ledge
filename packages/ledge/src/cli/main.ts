@@ -12,9 +12,10 @@ ledge rename <session> "<topic>" | move <session> <project>  change a session's 
 ledge delete <session>… --yes                                delete sessions for good (the user only, not an agent session)
 ledge send <nom> "<message>" [--summary <texte>]             write to another Ledge session
 ledge read <id>                                              print a long message whole (the id is in its pointer)
+ledge send|task|read … --from <programme>                    the same from a program outside Ledge (a script, a timer)
 ledge brain [<nom>]                                          what Ledge knows of itself and of your environment (your notes)
 ledge brain propose|flag …                                   a session proposes a fact for a note, or flags one; the user decides
-ledge task <give|list|show|take|done|refuse|pass> …         give another session work, take it, close it (ledge task: details)
+ledge task <give|list|show|take|done|refuse|pass|cancel> …   give another session work, take it, close it (ledge task: details)
 ledge routine <add|once|list|show|run|pause|resume|edit|rm> … wake a standing session at set times (ledge routine: details)
 ledge report bug|feature "<titre>" "<détail>" | status <id> an agent reports a bug of Ledge or an idea; the user creates the issue
 ledge decide [<id> "<réponse>"]                               the decisions sessions wait for from you; answer one
