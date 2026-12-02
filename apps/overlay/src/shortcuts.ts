@@ -24,6 +24,20 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
   const tried = new Map<string, ReturnType<typeof setTimeout>>();
   const fixed: (() => void)[] = [];
   let disposed = false;
+  /** The reopen combination held and in effect (null until Windows gave one), and the setting's (`wanted`), which differs while
+   *  Windows refuses it: the held one keeps working, and is the one released when a later setting is given. */
+  let current: string | null = null;
+  let wanted = '';
+  /** Every change to the reopen registrations, a setting or a try, runs in turn: two never overlap, so the last setting wins. With
+   *  none running, a change starts at once (the shortcut is asked of Windows in the same turn as the island's start). */
+  let tail: Promise<unknown> | null = null;
+  const inTurn = <T,>(job: () => Promise<T>): Promise<T> => {
+    const run = tail ? tail.then(job, job) : job();
+    const settled = run.catch(() => {});
+    tail = settled;
+    void settled.then(() => { if (tail === settled) tail = null; });
+    return run;
+  };
   const say = () => { if (!disposed) publish({ reopen: { ...status.reopen }, newSession: { ...status.newSession }, theme: { ...status.theme } }); };
 
   /** Registers `keys` for reopening; true when Windows gave them (or they were held already). */
@@ -44,6 +58,8 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
     const t = tried.get(keys);
     if (t) { clearTimeout(t); tried.delete(keys); }
   }
+  /** Releases `keys` unless they are in effect, the setting's, or a try still waiting for its setting. */
+  const drop = (keys: string) => { if (keys !== current && keys !== wanted && !tried.has(keys)) release(keys); };
 
   return {
     /** Ctrl Alt N, Ctrl Alt T and the reopen shortcut at startup; one Windows refuses is published as not active. */
@@ -58,27 +74,33 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
       await Promise.all([...fixedDone, this.setReopen(reopen)]);
       say();
     },
-    /** The setting's combination: registered (or kept, if it was tried), then the old one is released. Refused, the old one stays
-     *  held and the new one is published as not active. */
-    async setReopen(keys: string): Promise<void> {
-      const old = status.reopen.keys;
-      if (keys === old && status.reopen.active) return;
-      const ok = await hold(keys);
-      if (disposed) return;
-      const t = tried.get(keys);
-      if (t) { clearTimeout(t); tried.delete(keys); }
-      if (ok && old && old !== keys) release(old);
-      status.reopen = { keys, active: ok };
-      say();
+    /** The setting's combination: registered (or kept, if it was tried), then the one in effect is released. Refused, the one in
+     *  effect stays held and the setting's is published as not active. A setting overtaken by a newer one while Windows answered is
+     *  dropped, its keys released. */
+    setReopen(keys: string): Promise<void> {
+      wanted = keys;
+      return inTurn(async () => {
+        if (disposed || keys !== wanted) return;
+        const ok = keys === current || await hold(keys);
+        if (disposed) return;
+        const t = tried.get(keys);
+        if (t) { clearTimeout(t); tried.delete(keys); }
+        if (keys !== wanted) { drop(keys); return; }
+        if (ok && current !== keys) { const old = current; current = keys; if (old) release(old); }
+        status.reopen = { keys, active: ok };
+        say();
+      });
     },
-    /** Ledge Desktop's question before it saves `keys`: can Windows give them? Given, they stay held beside the old combination until
-     *  the setting comes, or `holdMs` without it. */
-    async tryReopen(keys: string): Promise<boolean> {
-      if (keys === status.reopen.keys && status.reopen.active) return true;
-      const wasHeld = held.has(keys);
-      const ok = await hold(keys);
-      if (ok && !wasHeld) tried.set(keys, setTimeout(() => { tried.delete(keys); if (status.reopen.keys !== keys) release(keys); }, holdMs));
-      return ok;
+    /** Ledge Desktop's question before it saves `keys`: can Windows give them? Given, they stay held beside the one in effect until the
+     *  setting comes, or `holdMs` without it. */
+    tryReopen(keys: string): Promise<boolean> {
+      return inTurn(async () => {
+        if (keys === current) return true;
+        const wasHeld = held.has(keys);
+        const ok = await hold(keys);
+        if (ok && !wasHeld && keys !== wanted) tried.set(keys, setTimeout(() => { tried.delete(keys); drop(keys); }, holdMs));
+        return ok;
+      });
     },
     status: (): ShortcutsStatus => ({ reopen: { ...status.reopen }, newSession: { ...status.newSession }, theme: { ...status.theme } }),
     dispose(): void {

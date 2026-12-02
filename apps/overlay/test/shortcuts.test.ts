@@ -90,6 +90,51 @@ describe('the island’s global shortcuts', () => {
     expect([...w.held.keys()].sort()).toEqual(['Ctrl+Alt+L', 'Ctrl+Alt+N', 'Ctrl+Alt+T']);
   });
 
+  it('the last setting stays in effect when Windows answers out of order, and the overtaken one is released', async () => {
+    const answer = new Map<string, () => void>(); const held = new Set<string>();
+    const register: Register = accel => new Promise(res => {
+      answer.set(accel, () => { held.add(accel); res(() => { held.delete(accel); }); });
+      if (accel !== 'Ctrl+Alt+K') answer.get(accel)!();
+    });
+    const said: ShortcutsStatus[] = [];
+    const c = createGlobalShortcuts(register, handlers(), s => said.push(s));
+    await c.start('Ctrl Alt L');
+    const k = c.setReopen('Ctrl Alt K');
+    // K is asked of Windows, and J is set before Windows answers K.
+    await vi.waitFor(() => expect(answer.has('Ctrl+Alt+K')).toBe(true));
+    const j = c.setReopen('Ctrl Alt J');
+    await new Promise(r => setTimeout(r, 0));
+    answer.get('Ctrl+Alt+K')!();
+    await Promise.all([k, j]);
+    expect(c.status().reopen).toEqual({ keys: 'Ctrl Alt J', active: true });
+    expect(said.at(-1)!.reopen).toEqual({ keys: 'Ctrl Alt J', active: true });
+    expect([...held].sort()).toEqual(['Ctrl+Alt+J', 'Ctrl+Alt+N', 'Ctrl+Alt+T']);
+  });
+
+  it('after a refused setting, the next one Windows gives releases the combination that was still in effect', async () => {
+    const w = windows(['Ctrl+Alt+K']);
+    const c = createGlobalShortcuts(w.register, handlers(), () => {});
+    await c.start('Ctrl Alt L');
+    await c.setReopen('Ctrl Alt K');
+    expect(c.status().reopen).toEqual({ keys: 'Ctrl Alt K', active: false });
+    expect(w.held.has('Ctrl+Alt+L')).toBe(true);
+    await c.setReopen('Ctrl Alt J');
+    expect([...w.held.keys()].sort()).toEqual(['Ctrl+Alt+J', 'Ctrl+Alt+N', 'Ctrl+Alt+T']);
+    expect(c.status().reopen).toEqual({ keys: 'Ctrl Alt J', active: true });
+  });
+
+  it('a try and a setting never overlap: the setting that follows a try swaps in the tried keys', async () => {
+    const w = windows();
+    const c = createGlobalShortcuts(w.register, handlers(), () => {});
+    await c.start('Ctrl Alt L');
+    const tried = c.tryReopen('Ctrl Alt K');
+    const set = c.setReopen('Ctrl Alt K');
+    expect(await tried).toBe(true);
+    await set;
+    expect(w.log.filter(x => x === '+Ctrl+Alt+K')).toHaveLength(1);
+    expect([...w.held.keys()].sort()).toEqual(['Ctrl+Alt+K', 'Ctrl+Alt+N', 'Ctrl+Alt+T']);
+  });
+
   it('dispose releases everything it holds', async () => {
     const w = windows();
     const c = createGlobalShortcuts(w.register, handlers(), () => {});
