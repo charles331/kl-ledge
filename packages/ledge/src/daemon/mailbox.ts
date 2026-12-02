@@ -1,6 +1,6 @@
 import { backendOf, externalLabel, externalNameOf, isArchived, isExternalId, type ClientMessage, type MessageAck, type ServerMessage, type Session, type Tool } from '@ledge/protocol';
 import type { Store } from './store.js';
-import { formatLedgeMessage, formatLedgeNotice, inline, mailId } from './crossSession.js';
+import { formatLedgeMessage, formatLedgeNotice, inline, mailId, subRid } from './crossSession.js';
 import { bareName } from './peers.js';
 import { reliefOf } from './handover.js';
 import { log } from '../log.js';
@@ -137,7 +137,7 @@ export function createMailbox(d: MailboxDeps): Mailbox {
     if (!m.card || !queue.some(q => q.card === m.card && q.from === m.from)) mark(m, 'failed');
     const sender = d.store.get(m.from);
     if (!reachable(sender)) return;
-    notice(sender, formatLedgeNotice({ to: m.to, text: m.text, reason }), `${m.rid}:notice`);
+    notice(sender, formatLedgeNotice({ to: m.to, text: m.text, reason }), subRid(m.rid, 'notice'));
   }
 
   function notice(s: Session, text: string, rid: string, first = false): void {

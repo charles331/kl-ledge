@@ -57,6 +57,9 @@ const POINTER_HEAD = 200;
 const lineCount = (text: string) => text.split(/\r\n|\r|\n/).length;
 /** A message's short id, from its rid: the mailbox and the history each compute it, so a pointer pairs with its sent card
  *  without asking the mailbox. `length` grows only when two rids meet on the shorter one in the mailbox. */
+/** A rid made from another (one part of a list, a notice): `#` is outside a retry key's characters, so it never meets one. */
+export const subRid = (rid: string, part: string): string => `${rid}#${part}`;
+
 export const mailId = (rid: string, length = 6): string => `m${createHash('sha1').update(rid).digest('hex').slice(0, length)}`;
 /** A body short enough to be typed whole. */
 export const inline = (text: string): boolean => text.length <= INLINE_MAX && lineCount(text) <= INLINE_LINES;

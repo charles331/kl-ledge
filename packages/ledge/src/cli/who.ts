@@ -66,9 +66,11 @@ export async function printWho(opts: { port?: number; self?: string; json?: bool
     if (!opts.json) return await whoOnClient(client, opts.self ?? process.env.LEDGE_SESSION);
     const { reachable, sessionRow, sessionsOnClient } = await import('./sessions.js');
     const { sessions, projects } = await sessionsOnClient(client);
-    const rows: object[] = reachable(sessions).map(s => ({ ...sessionRow(s, projects), ...recipientOf(s) }));
-    // The seats only OpenRig knows: `ledge send` reaches them through it too (by their `member@rig` name).
-    const known = new Set(sessions.flatMap(s => { const seat = seatOf(s); return seat ? [seat] : []; }));
+    const listed = reachable(sessions);
+    const rows: object[] = listed.map(s => ({ ...sessionRow(s, projects), ...recipientOf(s) }));
+    // The seats only OpenRig knows: `ledge send` reaches them through it too (by their `member@rig` name). Only a listed
+    // session covers its seat: an ended or archived one left behind must not hide the seat running again in OpenRig.
+    const known = new Set(listed.flatMap(s => { const seat = seatOf(s); return seat ? [seat] : []; }));
     return JSON.stringify([...rows, ...seatRows(await openrigState(client), known)]);
   }
   finally { await client.close(); }

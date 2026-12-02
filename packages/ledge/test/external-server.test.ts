@@ -12,6 +12,7 @@ import { connect } from '../src/client.js';
 import { sessionKey } from '../src/auth.js';
 import type { Tmux } from '../src/tmux.js';
 import { until } from './helpers.js';
+import { mailId } from '../src/daemon/crossSession.js';
 
 const T0 = '2026-12-02T10:00:00.000Z';
 const IDLE = readFileSync(new URL('./fixtures/panes/codex-idle-after-turn.txt', import.meta.url), 'utf8');
@@ -72,6 +73,18 @@ describe('session.message from a program', () => {
     expect(await send({ from: 'ext:gw', external: 'gw', to: '@projet:billing' })).toMatchObject({ outcome: 'accepted', recipients: { sent: ['Pim', 'Nova'], refused: [] } });
     await until(() => typed('ledge-a').length === 1 && typed('ledge-b').length === 1, 3000);
     expect(typed('ledge-b')[0]).toContain('from="gw (hors Ledge)"');
+  });
+  it('a list part never shares its rid with another message\'s key (review of 0c45410c, finding 2)', async () => {
+    expect(await send({ rid: 'ext:gw:change', from: 'ext:gw', external: 'gw', to: '@projet:billing' })).toMatchObject({ outcome: 'accepted' });
+    await until(() => typed('ledge-b').length === 1, 3000);
+    // `change:a`, a valid key of its own, is not the project message's part for Pim: the mailbox takes it (its long body is
+    // kept, so its sender reads it back), instead of answering with the part's ack.
+    const long = 'un autre message\n'.repeat(60);
+    expect(await send({ rid: 'ext:gw:change:a', from: 'ext:gw', external: 'gw', to: 'Pim', text: long })).toMatchObject({ outcome: expect.stringMatching(/accepted|queued/) });
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    c.send({ type: 'message.read', id: mailId('ext:gw:change:a'), by: 'ext:gw', external: 'gw' });
+    expect(await c.next('message.body', 3000)).toMatchObject({ to: 'Pim', text: expect.stringContaining('un autre message') });
+    c.close();
   });
   it('message.read with an ext: id not its name\'s is refused', async () => {
     const c = await connect({ port: srv.port }); await c.next('snapshot');

@@ -43,7 +43,7 @@ import { claudeSlashRefusal, createCommands, type Commands } from './commands.js
 import { createOpenRig, execRun, type OpenRig } from './openrig.js';
 import { checkExternal, externalRefusal, externalSenderName } from './external.js';
 import { createSeatForwarder, forwardEnv, rowId, type SeatForwarder } from './seatForward.js';
-import { formatLedgeNotice } from './crossSession.js';
+import { formatLedgeNotice, subRid } from './crossSession.js';
 import { createHumanChannel, type HumanChannelService } from './openrigHuman.js';
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, EXCHANGES_DEFAULT, type MissionsService } from './openrigMissions.js';
@@ -645,7 +645,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
    *  sender waits for OpenRig's answer instead, as a program does: no answer promises a notice that could not be typed. */
   const notifiable = (id: string): boolean => { const s = store.get(id); return mailReachable(s) || adoptedSeat(s); };
   const tellFailure = (to: string, seat: string, text: string, reason: string, rid: string) => {
-    if (!mailbox.notify(to, formatLedgeNotice({ to: seat, text, reason }), `${rid}:notice`, { seat: true })) log(`forward ${rid} to ${seat}: failure not told to ${to} (${reason})`);
+    if (!mailbox.notify(to, formatLedgeNotice({ to: seat, text, reason }), subRid(rid, 'notice'), { seat: true })) log(`forward ${rid} to ${seat}: failure not told to ${to} (${reason})`);
   };
   /** Who a forwarded message or task says it comes from: a session's name, or a program's label. */
   const senderName = (id: string): string | undefined => externalSenderName(id) ?? store.get(id)?.name;

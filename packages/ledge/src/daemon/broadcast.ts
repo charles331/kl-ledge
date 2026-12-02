@@ -1,6 +1,7 @@
 import { backendOf, broadcastLabel, broadcastRecipient, isArchived, isExternalId, projectOf, type BroadcastAddress, type ClientMessage, type MessageAck, type Projects, type ServerMessage, type Session } from '@ledge/protocol';
 import type { Store } from './store.js';
 import { ambiguity, isAmbiguous, MAX_SEEN, recipientNamed, type Mailbox, type MailboxDeps } from './mailbox.js';
+import { subRid } from './crossSession.js';
 
 /** One refused recipient, by name, and why. */
 export interface BroadcastRefusal { name: string; reason: string }
@@ -87,7 +88,7 @@ export function broadcastFromSession(d: Deps & { mailbox: Pick<Mailbox, 'submit'
   const r = recipientsOf(a, d, msg.from);
   const sent: string[] = []; const refused = [...r.refused]; let accepted = false;
   for (const t of r.targets) {
-    const ack = d.mailbox.submit({ type: 'session.message', rid: `${msg.rid}:${t.id}`, from: msg.from, to: t.name, text: `(à ${r.label}) ${msg.text}`, ...(msg.summary ? { summary: msg.summary } : {}) }, { card: msg.rid, target: t.id });
+    const ack = d.mailbox.submit({ type: 'session.message', rid: subRid(msg.rid, t.id), from: msg.from, to: t.name, text: `(à ${r.label}) ${msg.text}`, ...(msg.summary ? { summary: msg.summary } : {}) }, { card: msg.rid, target: t.id });
     if (ack.outcome === 'accepted' || ack.outcome === 'queued') { sent.push(t.name); accepted ||= ack.outcome === 'accepted'; }
     else refused.push({ name: t.name, reason: ack.reason ?? 'refusé' });
   }
@@ -113,7 +114,7 @@ function userBroadcast(d: Deps & { mailbox: Pick<Mailbox, 'notify'> }, msg: Broa
   const r = recipientsOf('project' in msg.to ? { project: msg.to.project } : { sessions: msg.to.sessions }, d);
   const sent: { id: string; name: string }[] = []; const refused = [...r.refused];
   for (const t of r.targets) {
-    if (d.mailbox.notify(t.id, `Message de l'utilisateur (à ${msg.label ?? r.label}) : ${msg.text}`, `${msg.rid}:${t.id}`)) sent.push({ id: t.id, name: t.name });
+    if (d.mailbox.notify(t.id, `Message de l'utilisateur (à ${msg.label ?? r.label}) : ${msg.text}`, subRid(msg.rid, t.id))) sent.push({ id: t.id, name: t.name });
     else refused.push({ name: t.name, reason: `${t.name} : impossible de lui écrire` });
   }
   const reason = sent.length ? undefined : r.reason ?? 'personne à qui écrire';
