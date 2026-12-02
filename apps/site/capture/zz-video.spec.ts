@@ -1,13 +1,12 @@
 import type { Page } from '@playwright/test';
 import type { HarnessUsage, Session, ThreadItem } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
-import { fakeDaemon, session, twoProjects, type ChatReply } from './zz-daemon';
-import { eight } from './daemon';
+import { fakeDaemon, twoProjects, eight } from './daemon';
 import { tool } from './thread';
 import { installCursor, Pointer, record, EN, L } from './zz-rec';
 
-// TEMPORARY: short videos of the real IDE for the marketing site (CDP screencast + ffmpeg). The master copy lives in the scratchpad
-// (video-spec/); run-desktop.sh copies it here, runs it and removes it. Animations on: no reducedMotion.
+// TEMPORARY: short videos of the real IDE for the marketing site (CDP screencast + ffmpeg): atelier.mp4 and session.mp4. Master copy
+// in apps/site/capture; run-desktop.sh copies it into apps/desktop/e2e, runs it and removes it. Animations on: no reducedMotion.
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, launchOptions: { args: process.env.ZZ_GPU_OFF ? ['--disable-gpu', '--disable-gpu-compositing', '--disable-software-rasterizer'] : [] } });
 test.setTimeout(240_000);
 test.beforeEach(async ({ page }) => { await seedAtelier(page); });
@@ -39,15 +38,15 @@ const diffRow = ['@@ -0,0 +1,6 @@', '+import type { Session } from \'@ledge/prot
 const wait = (page: Page, ms: number) => page.waitForTimeout(ms);
 const START = { x: 760, y: 600 };
 
-async function boot(page: Page, o: { side: 'projects' | 'atoi'; threads?: Record<string, ThreadItem[]>; chat?: ChatReply }) {
+async function boot(page: Page, o: { threads?: Record<string, ThreadItem[]> } = {}) {
   await page.addInitScript(([layout, lang]) => {
     try {
       localStorage.setItem('desktop.lang', lang!); localStorage.setItem('desktop.theme', 'dark');
       if (!localStorage.getItem('ledge.ide.layout')) localStorage.setItem('ledge.ide.layout', layout!);
     } catch { /* ignore */ }
-  }, [JSON.stringify({ sideOpen: true, sideWidth: 248, sideView: o.side, bottom: false, bottomHeight: 240, right: false }), EN ? 'en' : 'fr']);
+  }, [JSON.stringify({ sideOpen: true, sideWidth: 248, sideView: 'projects', bottom: false, bottomHeight: 240, right: false }), EN ? 'en' : 'fr']);
   await installCursor(page, START);
-  const daemon = await fakeDaemon(page, calm, { projects: twoProjects, usage, machines: [{ id: 'local', label: 'WSL' }], ...(o.threads ? { threads: o.threads } : {}), ...(o.chat ? { chat: o.chat } : {}) });
+  const daemon = await fakeDaemon(page, calm, { projects: twoProjects, usage, machines: [{ id: 'local', label: 'WSL' }], ...(o.threads ? { threads: o.threads } : {}) });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('.ide')).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('.agent-seat').first()).toBeVisible({ timeout: 30_000 });
@@ -59,34 +58,38 @@ async function boot(page: Page, o: { side: 'projects' | 'atoi'; threads?: Record
 const of = (id: string) => calm.find(s => s.id === id)!;
 
 test('atelier', async ({ page }) => {
-  const { daemon, pointer } = await boot(page, { side: 'atoi' });
+  const { daemon, pointer } = await boot(page);
   await page.getByRole('button', { name: /Ajuster|Fit/ }).click();
   await pointer.park();
   await wait(page, 1500);
   const stop = await record(page, 'atelier');
   await wait(page, 2600);
-  // Otto asks: its mascot turns red, the request lands in « À toi ».
+  // Otto asks: its mascot turns red and the tree tags it. The floor is watched, not driven: the answer is given in the session
+  // (session.mp4), so the pointer only goes to look.
   daemon.upsert({ ...of('otto'), state: 'waiting_permission', pending: { kind: 'permission', text: 'pnpm --filter desktop test', tool: 'Bash', source: 'hook' } } as Session);
-  const yes = page.locator('.ide-explorer').getByRole('button', { name: L('Oui', 'Yes'), exact: true });
-  await expect(yes).toBeVisible();
-  await wait(page, 1300);
-  await pointer.click(yes, 900);
-  await wait(page, 700);
-  await pointer.to(330, 520, 700);
-  await wait(page, 1200);
+  const tag = page.locator('.ide-explorer .at-tag').first();
+  await expect(tag).toBeVisible();
+  await wait(page, 900);
+  await pointer.over(tag, 900);
+  await wait(page, 1400);
+  await pointer.to(START.x, START.y, 800);
+  await wait(page, 600);
   // Otto writes to Nova: the dotted wire and the bubble.
   daemon.upsert({ ...of('otto'), lastMessage: { id: 'sent-1', to: 'Nova', peer: 'nova', summary: L('La liste est câblée, tu peux brancher la reconnexion', 'The list is wired, you can plug in the reconnect'), at: now() } } as Session);
   await expect(page.locator('.exchange-wire path')).toHaveCount(1);
   await wait(page, 3400);
   // Bix is done: green.
   daemon.upsert({ ...of('bix'), state: 'idle', lastActivityAt: now(), lastReply: { text: L('Le protocole est documenté : 14 messages, 3 exemples.', 'The protocol is documented: 14 messages, 3 examples.'), at: now() } } as Session);
-  await wait(page, 3200);
+  await wait(page, 2400);
+  // Otto got its answer and goes back to work.
+  daemon.upsert({ ...of('otto'), state: 'working', pending: undefined, lastActivityAt: now() } as Session);
+  await wait(page, 2400);
   await stop();
 });
 
 test('session', async ({ page }) => {
   const first: ThreadItem[] = [{ kind: 'prompt', id: 'prompt-1', at: min(-0.2), turn: 1, text: L('Câble la liste des sessions sur le fleet : triée par projet puis par activité. Lance les tests avant de finir.', 'Wire the session list to the fleet: sorted by project, then by activity. Run the tests before you finish.') }];
-  const { daemon, pointer } = await boot(page, { side: 'projects', threads: { otto: first } });
+  const { daemon, pointer } = await boot(page, { threads: { otto: first } });
   await page.locator('.ide-explorer').getByRole('button', { name: /^Otto/ }).first().click();
   const pane = page.getByRole('tabpanel', { name: /^Otto/ });
   await expect(pane.locator('.session-thread .turn').first()).toBeVisible({ timeout: 30_000 });
@@ -126,42 +129,5 @@ test('session', async ({ page }) => {
   daemon.item('otto', { kind: 'reply', id: 'reply-1', at: now(), turn: 1, text: L('C\'est fait : `SessionList` trie par projet puis par activité, chaque agent a sa ligne. Les 47 tests passent.', 'Done: `SessionList` sorts by project, then by activity, and each agent has its row. All 47 tests pass.') });
   daemon.upsert({ ...of('otto'), state: 'idle', lastActivityAt: now(), lastReply: { text: L('C\'est fait : les 47 tests passent.', 'Done: all 47 tests pass.'), at: now() } } as Session);
   await wait(page, 3000);
-  await stop();
-});
-
-test('chat', async ({ page }) => {
-  const chat: ChatReply = {
-    steps: [{ kind: 'sessions' }, { kind: 'pane', id: 'otto', name: 'Otto' }, { kind: 'pane', id: 'luna', name: 'Luna' }],
-    text: '**Otto** attend ton accord pour lancer `pnpm test` sur Ledge. **Luna** te demande quel port utiliser pour la page d\'accueil. Les autres travaillent.\n\nJe peux démarrer une session pour corriger les tests qui échouent.',
-    proposal: { cwd: '/w/ledge', project: 'ledge', tool: 'claude', prompt: 'Corrige les tests de l\'overlay qui échouent' }
-  };
-  const { daemon, pointer } = await boot(page, { side: 'projects', chat });
-  // Two of them wait, as the answer says.
-  daemon.upsert({ ...of('otto'), state: 'waiting_permission', pending: { kind: 'permission', text: 'pnpm test', tool: 'Bash', source: 'hook' } } as Session);
-  daemon.upsert({ ...of('luna'), state: 'waiting_input', pending: { kind: 'question', text: 'Quel port pour la page d\'accueil : 3000 ou 5173 ?', source: 'hook' } } as Session);
-  await page.getByRole('button', { name: /Ajuster/ }).click();
-  await pointer.park();
-  await wait(page, 1500);
-  const stop = await record(page, 'chat');
-  await wait(page, 700);
-  await pointer.click(page.getByRole('button', { name: /Panneau de droite/ }), 900);
-  const panel = page.getByRole('complementary', { name: 'Chat Ledge' });
-  const field = panel.getByRole('textbox').first();
-  await expect(field).toBeVisible();
-  await wait(page, 450);
-  await pointer.click(field, 800);
-  await wait(page, 300);
-  await page.keyboard.type('Qui a besoin de moi ?', { delay: 65 });
-  await wait(page, 450);
-  await page.keyboard.press('Enter');
-  const launch = panel.getByRole('button', { name: /Lancer la session/ });
-  await expect(launch).toBeVisible({ timeout: 20_000 });
-  await wait(page, 1100);
-  await pointer.click(launch, 800);
-  await wait(page, 1500);
-  const fresh = daemon.received.filter(m => m.type === 'session.launch').length ? session('launched-1', { name: 'Juno', tool: 'claude', cwd: '/w/ledge', project: 'ledge', title: 'Juno · ledge', topic: 'Corriger les tests de l\'overlay', state: 'working', startedAt: now(), lastActivityAt: now() }) : null;
-  if (fresh) daemon.upsert(fresh);
-  await pointer.to(820, 640, 700);
-  await wait(page, 2000);
   await stop();
 });

@@ -3,7 +3,7 @@ import type { HarnessUsage, HumanAsk, HumanChannel, OpenRigState, RigGraph, RigR
 import { test, expect, seedAtelier } from './fixtures';
 import { eight, fakeDaemon, twoProjects } from './daemon';
 import { ottoThread } from './thread';
-import { installCursor, Pointer, record, EN, L } from './zz-rec';
+import { installCursor, Pointer, record, EN, L, LEDGE_VERSION } from './zz-rec';
 import { at as tAt, tool } from './thread';
 import type { ThreadItem } from '@ledge/protocol';
 
@@ -95,7 +95,7 @@ test('rig', async ({ page }) => {
     openrig: openrig as unknown as OpenRigState, rigSpecs: specs, rigGraphs: graphs,
     rigPermissions: { [OLD]: { policy: 'builtin:auto', seats: [] }, [NEW]: { policy: 'builtin:auto', seats: [] } },
     rigSnapshots: { [OLD]: [], [NEW]: [] }, rigQueues: { [OLD]: [], [NEW]: queue }, asks,
-    daemon: { version: '0.58.0', install: 'npm', systemd: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, openrigAsks: true, ping: true } as never
+    daemon: { version: LEDGE_VERSION, install: 'npm', systemd: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, openrigAsks: true, ping: true } as never
   });
   const state = () => daemon.push({ type: 'openrig.state', state: { ...openrig, at: new Date().toISOString() } });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -153,24 +153,16 @@ test('rig', async ({ page }) => {
   }
   await expect(page.locator('.ide-rig .ide-rig-node')).toHaveCount(NEW_SEATS.length);
   await wait(page, 800);
-  // The lead asks for a decision: « À toi » lights up.
+  // The lead asks for a decision: it lands in « Demandes », at the top of the Rigs view, and is answered there.
   asks.asks = [ASK];
   daemon.push({ type: 'openrig.asksChanged', channel: READY, asks: asks.asks });
-  const atoi = page.getByRole('navigation', { name: L('Barre d’activité', 'Activity bar') }).getByRole('button', { name: L('À toi', 'For you'), exact: true });
+  const card = page.getByRole('region', { name: L('Demandes', 'Requests') }).locator(`.ide-rigs-req-card[data-ask="${ASK_ID}"]`);
+  await expect(card).toBeVisible();
   await wait(page, 900);
-  await pointer.click(atoi, 900);
-  const see = page.locator('.ide-explorer').getByRole('button', { name: /^(Voir|View|See)$/ }).first();
-  await expect(see).toBeVisible();
-  await wait(page, 500);
-  await pointer.click(see, 800);
-  const line = page.getByRole('tabpanel', { name: /^(À toi|For you)/ }).locator(`.atoi-ask[data-ask="${ASK_ID}"]`);
-  await expect(line).toBeVisible();
-  await wait(page, 600);
-  const open = line.getByRole('button', { name: L('Ouvrir', 'Open'), exact: true });
-  if (await open.count()) { await pointer.click(open, 700); await wait(page, 600); }
-  const option = line.getByRole('button', { name: L(/^Par projet/, /^By project/) });
+  const option = card.getByRole('button', { name: L(/^Par projet/, /^By project/) });
   await expect(option).toBeVisible();
-  await wait(page, 500);
+  await pointer.over(card, 900);
+  await wait(page, 700);
   await pointer.click(option, 800);
   await expect.poll(() => daemon.received.some(m => m.type === 'openrig.answer'), { timeout: 10_000 }).toBe(true);
   await wait(page, 600);
