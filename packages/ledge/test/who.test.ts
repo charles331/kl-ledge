@@ -58,3 +58,21 @@ describe('spawnSession', () => {
     expect(cmd.filter(a => a === '-n')).toHaveLength(1);
   });
 });
+
+describe('ledge who --json says who can be reached and how', () => {
+  it('a launched session through Ledge, a read-only one not, a seat through OpenRig', async () => {
+    const { WebSocketServer } = await import('ws');
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' }); await new Promise(r => wss.once('listening', r));
+    const sessions = [s('Pim'), s('Zed', { source: 'hook_only', tmuxSession: null }), s('Max', { source: 'hook_only', tmuxSession: null, rig: { seat: 'operator-agent@kernel', name: 'kernel' } })];
+    wss.on('connection', ws => ws.send(JSON.stringify({ type: 'snapshot', sessions })));
+    try {
+      const rows = JSON.parse(await printWho({ port: (wss.address() as { port: number }).port, json: true })) as Array<Record<string, unknown>>;
+      expect(rows.map(r => ({ name: r.name, via: r.via, reachable: r.reachable, seat: r.seat, reason: r.reason }))).toEqual([
+        { name: 'Pim', via: 'ledge', reachable: true, seat: undefined, reason: undefined },
+        { name: 'Zed', via: 'ledge', reachable: false, seat: undefined, reason: "Zed n'a pas été lancée par Ledge : impossible de lui écrire" },
+        { name: 'Max', via: 'openrig', reachable: true, seat: 'operator-agent@kernel', reason: undefined }
+      ]);
+      expect(rows[0]).toMatchObject({ id: 'Pim', tool: 'claude', readOnly: false });
+    } finally { wss.close(); }
+  });
+});

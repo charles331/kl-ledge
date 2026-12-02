@@ -54,6 +54,32 @@ Une session lancée par Ledge reçoit à son démarrage l'index des notes de son
 - **La ligne d'usage**, en bas de chaque écran, donne les limites des agents ; une alerte y prend la place de son agent, en ambre au-delà du seuil, en rouge quand la limite est atteinte (la plus grave, puis « +n »).
 - **Réglages › Accès mobile** règle l'accès mobile (activer, relais, compte GitHub, appareils à renommer ou révoquer) ; `L` agit quand un téléphone demande à se lier : il ouvre « Lier un appareil », pour approuver ou refuser la demande.
 
+### Écrire à une session depuis un script
+
+Un programme hors Ledge, sur la même machine et le même compte (un script, un timer systemd, Windows par `wsl ledge …`), écrit à une session ou lui confie une tâche avec les mêmes commandes, plus `--from <nom>` : un nom en minuscules, chiffres et tirets, 32 caractères au plus, qui n'est ni celui d'une session en vie, ni celui d'un siège, ni `ledge`. Dans une session lancée par Ledge, `--from` est refusé : un agent écrit en son nom. Rien n'est joignable depuis une autre machine.
+- **Choisir le destinataire** : `ledge who --json` dit pour chaque session `reachable`, `via` (`ledge` : Ledge tape dans son terminal ; `openrig` : un siège, joint par OpenRig), `seat` (le nom OpenRig du siège, `operator-agent@kernel`) et, quand elle n'est pas joignable, `reason`. Les adresses stables pour un script : un nom fixé au lancement (`ledge claude --name Hotfolder`), `@projet:<nom>`, le nom d'un siège, ou un id. Un nom que portent deux sessions en vie est refusé avec leurs ids.
+- **Un message** : `ledge send Hotfolder "Joffrey a commenté !118" --from gitlab-watch`. L'agent le reçoit de « gitlab-watch (hors Ledge) », avec la mention qu'il ne vient pas de l'utilisateur et qu'il n'y a pas de réponse possible : un programme n'a pas de boîte. `ledge read <id> --from gitlab-watch` relit un long message qu'il a envoyé.
+- **Une tâche** : `ledge task give Hotfolder "Relis !118" "Joffrey a commenté" --from gitlab-watch` imprime `tâche <id>` seul sur sa première ligne ; `ledge task show <id> --from gitlab-watch` en donne l'état et le résultat, `ledge task list --from gitlab-watch` les tâches de ce programme, `ledge task cancel <id> --from gitlab-watch` la retire. Rien n'est tapé au programme quand la tâche finit : il la relit.
+- **Un siège OpenRig** : Ledge tape dans un siège dont il a rattaché le terminal ; sinon le message part par `rig send`. Une tâche à un siège devient toujours une ligne de la queue OpenRig (`ligne OpenRig <id> : suis-la avec rig queue show <id>`), close par OpenRig ; rien ne revient au donneur. OpenRig arrêté ou `rig` absent : la commande le dit et échoue.
+- **Exemple, le watcher GitLab** : au lieu d'un cron dans la conversation de l'agent, un timer systemd utilisateur lance le script toutes les 15 minutes, et le script n'appelle `ledge send` que s'il a quelque chose à dire.
+
+```ini
+# ~/.config/systemd/user/watch-mr.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'out=$(%h/bin/watch-mr.py) && [ -n "$out" ] && ledge send Hotfolder "$out" --from gitlab-watch || true'
+
+# ~/.config/systemd/user/watch-mr.timer
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
+```
+
+`systemctl --user enable --now watch-mr.timer` l'active. Le PATH d'une unité systemd est court : si `ledge` n'y est pas, écris son chemin complet (`command -v ledge`).
+
 ## Les routines
 
 Une routine réveille une session permanente à heures fixes : aux heures et aux jours choisis, l'horloge de Ledge tape sa consigne dans la session. Les heures sont locales (08:00 reste 08:00 au changement d'heure). Le daemon les garde dans `~/.ledge/routines.json`.
