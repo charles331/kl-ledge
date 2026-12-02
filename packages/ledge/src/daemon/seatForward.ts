@@ -28,13 +28,22 @@ export function sourceSlug(name: string): string {
 /** The OpenRig row id of one give: the same giver and rid always make the same id. */
 export const rowId = (by: string, rid: string): string => `qitem-ledge-task-${createHash('sha1').update(`${by}\n${rid}`).digest('hex').slice(0, 24)}`;
 
-const firstLine = (t: string): string => t.trim().split(/\r?\n/).find(Boolean)?.trim() ?? '';
+/** `rig queue create` prints this note on stderr before any answer, success or not: it is never the reason. */
+const REQUEST_NOTE = /^Queue create request ID:/;
+const firstLine = (t: string): string => t.split(/\r?\n/).map(l => l.trim()).find(l => l && !REQUEST_NOTE.test(l)) ?? '';
+/** OpenRig's own refusal, when `--json` printed it on stdout (`{"error": "qitem_id_reuse", "message": "…"}`). */
+function jsonError(stdout: string): string | undefined {
+  try {
+    const e = JSON.parse(stdout.slice(stdout.indexOf('{'))) as { error?: unknown; message?: unknown };
+    return typeof e.message === 'string' && e.message ? e.message : typeof e.error === 'string' && e.error ? e.error : undefined;
+  } catch { return undefined; }
+}
 /** Why `rig` failed, in the refusal's words. */
 function failure(r: { code: number | null; stdout: string; stderr: string }): string {
   if (r.code === null) return "OpenRig n'est pas joignable (rig introuvable)";
   const out = `${r.stderr}\n${r.stdout}`;
   if (/ECONNREFUSED|daemon (is )?not running/i.test(out)) return "OpenRig n'est pas joignable (son daemon ne répond pas)";
-  return `OpenRig a refusé : ${firstLine(r.stderr) || firstLine(r.stdout) || `rig a fini en erreur (${r.code})`}`;
+  return `OpenRig a refusé : ${jsonError(r.stdout) || firstLine(r.stderr) || firstLine(r.stdout) || `rig a fini en erreur (${r.code})`}`;
 }
 
 export function createSeatForwarder(run: RigRun): SeatForwarder {

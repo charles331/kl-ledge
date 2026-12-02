@@ -53,6 +53,14 @@ describe('createSeatForwarder', () => {
     expect(await give({ code: 0, stdout: JSON.stringify({ qitemId: 'qitem-ledge-task-1', createWarning: { code: 'qitem_body_not_saved', message: 'x' } }), stderr: '' })).toMatchObject({ ok: false, reused: true });
     expect(await give({ code: 0, stdout: 'qitem-ledge-task-1', stderr: 'Warning: qitem qitem-ledge-task-1 already exists with a different body. The supplied body was not saved' })).toMatchObject({ ok: false, reused: true });
   });
+  it('a refusal is OpenRig\'s JSON error, never the request note rig prints first (the real answer on ledge-scratch, 2026-12-02)', async () => {
+    const NOTE = "Queue create request ID: q-1 (not proof of persistence). At the same endpoint and OPENRIG_HOME, run: rig queue show 'q-1' --full --json.";
+    const give = (out: Out) => createSeatForwarder(fakeRun(out)).task('s@r', { name: 'Eli', source: 'Eli' }, 't', undefined, 'q-1');
+    expect(await give({ code: 1, stdout: JSON.stringify({ error: 'unknown_destination', message: 'no seat s@r' }), stderr: NOTE })).toEqual({ ok: false, reason: 'OpenRig a refusé : no seat s@r' });
+    expect(await give({ code: 1, stdout: '', stderr: `${NOTE}\nError: daemon refused` })).toEqual({ ok: false, reason: 'OpenRig a refusé : Error: daemon refused' });
+    // The id reuse as OpenRig printed it: the key's refusal, not a failure.
+    expect(await give({ code: 1, stdout: JSON.stringify({ error: 'qitem_id_reuse', message: 'qitem q-1 already exists with a different destination/source — id reuse is a caller bug, not an idempotent retry' }), stderr: NOTE })).toMatchObject({ ok: false, reused: true });
+  });
   it('the row id is stable per giver and rid, and a qitem OpenRig takes', () => {
     expect(rowId('ext:gw', 'ext:gw:mr118')).toBe(rowId('ext:gw', 'ext:gw:mr118'));
     expect(rowId('ext:gw', 'ext:gw:mr118')).not.toBe(rowId('ext:other', 'ext:gw:mr118'));
