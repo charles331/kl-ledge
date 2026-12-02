@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Échec de ledge setup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Complement to ledge-update.html: one new failure of the daemon update, `ledge setup` failing after npm installed the
+   new version. Desktop Settings > About (apps/desktop/src/settings/About.tsx) and the phone's « Le PC » card
+   (apps/mobile/src/screens/PcSection.tsx). Tokens copied from ledge-update.html. */
+:root {
+  color-scheme: dark;
+  --page: #0b0b0c; --page-fg: oklch(0.92 0 0); --page-muted: oklch(0.62 0 0); --page-line: #ffffff14;
+  --panel: #000; --fg: oklch(0.985 0 0); --muted: oklch(0.269 0 0); --muted-fg: oklch(0.708 0 0);
+  --border: #ffffff1a; --input: #ffffff26; --well: oklch(0.145 0 0);
+  --brand: oklch(0.637 0.237 25.331); --brand-fg: oklch(0.971 0.013 17.38);
+  --success: #34d399; --warning: #fbbf24; --info: #60a5fa; --danger: oklch(0.704 0.191 22.216);
+  --success-soft: #052e16; --warning-soft: #422006; --info-soft: #172554; --danger-soft: #450a0a;
+  --sans: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif; --mono: 'Geist Mono', ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) {
+  color-scheme: light;
+  --page: #ececee; --page-fg: oklch(0.2 0 0); --page-muted: oklch(0.45 0 0); --page-line: #00000014;
+  --panel: #fff; --fg: oklch(0.145 0 0); --muted: oklch(0.96 0 0); --muted-fg: oklch(0.5 0 0);
+  --border: oklch(0.922 0 0); --input: oklch(0.9 0 0); --well: oklch(0.98 0 0);
+  --brand: oklch(0.577 0.245 27.325); --brand-fg: oklch(0.985 0.01 17);
+  --success: #059669; --warning: #b45309; --info: #2563eb; --danger: oklch(0.505 0.213 27.518);
+  --success-soft: #ecfdf5; --warning-soft: #fffbeb; --info-soft: #eff6ff; --danger-soft: #fef2f2;
+} }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #ececee; --page-fg: oklch(0.2 0 0); --page-muted: oklch(0.45 0 0); --page-line: #00000014;
+  --panel: #fff; --fg: oklch(0.145 0 0); --muted: oklch(0.96 0 0); --muted-fg: oklch(0.5 0 0);
+  --border: oklch(0.922 0 0); --input: oklch(0.9 0 0); --well: oklch(0.98 0 0);
+  --brand: oklch(0.577 0.245 27.325); --brand-fg: oklch(0.985 0.01 17);
+  --success: #059669; --warning: #b45309; --info: #2563eb; --danger: oklch(0.505 0.213 27.518);
+  --success-soft: #ecfdf5; --warning-soft: #fffbeb; --info-soft: #eff6ff; --danger-soft: #fef2f2;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--page-fg); font-family: var(--sans); font-size: 14px; line-height: 20px; }
+.wrap { max-width: 1060px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 28px; }
+header h1 { margin: 0; font-size: 26px; line-height: 32px; font-weight: 700; letter-spacing: -0.02em; }
+header h1 b { color: var(--brand); }
+header p { margin: 6px 0 0; color: var(--page-muted); max-width: 70ch; }
+code, .mono { font-family: var(--mono); }
+.switches { display: flex; flex-wrap: wrap; gap: 10px; }
+.seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--muted); border: 1px solid var(--input); }
+.seg button { font: 500 12px/16px var(--sans); color: var(--muted-fg); background: transparent; border: none; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / .25); }
+.seg button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.section-title { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--page-muted); margin: 0 0 -14px; }
+.stage { display: grid; grid-template-columns: 440px minmax(0, 1fr); gap: 32px; align-items: start; }
+@media (max-width: 860px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+.notes { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.notes h3 { margin: 0 0 4px; font-size: 15px; line-height: 20px; }
+.notes p, .notes li { color: var(--page-muted); margin: 0; max-width: 62ch; }
+.notes ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.notes code { font-size: 12px; color: var(--page-fg); }
+.new { color: var(--brand); font-weight: 600; }
+
+/* Desktop: Settings > About, the Versions card and its update log */
+.win { width: 100%; max-width: 440px; background: var(--panel); color: var(--fg); border: 1px solid var(--page-line); border-radius: 12px; overflow: hidden; box-shadow: 0 20px 40px -12px rgb(0 0 0 / .55); }
+.win-h { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); font-weight: 600; }
+.win-h .x { margin-left: auto; color: var(--muted-fg); font-weight: 400; }
+.card { margin: 14px 16px 16px; border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.card > h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.vl { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; font-size: 13px; }
+.vl dt { color: var(--muted-fg); } .vl dd { margin: 0; font-family: var(--mono); font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.vl .hint { font-family: var(--sans); color: var(--muted-fg); }
+.tag { font-family: var(--sans); font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 6px; border-radius: 5px; color: var(--warning); background: var(--warning-soft); }
+.log { list-style: none; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--well); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; font-size: 12px; line-height: 17px; }
+.log li { display: flex; flex-direction: column; gap: 5px; }
+.log li.err { color: var(--danger); }
+.log li code { align-self: flex-start; font-size: 11.5px; color: var(--fg); background: var(--panel); border: 1px solid var(--input); border-radius: 6px; padding: 2px 7px; }
+.log li small { font-size: 11px; line-height: 15px; color: var(--muted-fg); font-family: var(--mono); overflow-wrap: anywhere; }
+
+/* Phone: Connexion screen, « Le PC » section */
+.phone { width: 100%; max-width: 390px; background: var(--panel); color: var(--fg); border: 1px solid var(--page-line); border-radius: 32px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 20px 40px -12px rgb(0 0 0 / .55); }
+.p-status { display: flex; justify-content: space-between; padding: 12px 26px 0; font-size: 12px; font-weight: 600; }
+.p-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 6px; }
+.p-head .back { color: var(--muted-fg); font-size: 20px; width: 24px; }
+.p-head h2 { margin: 0; font-size: 26px; line-height: 32px; font-weight: 700; letter-spacing: -0.02em; }
+.p-link { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; line-height: 16px; color: var(--muted-fg); border: 1px solid var(--input); border-radius: 99px; padding: 2px 9px; }
+.p-link i { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+.p-main { padding: 14px 16px 28px; display: flex; flex-direction: column; gap: 22px; }
+.p-dl { margin: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--well); }
+.p-dl div { display: flex; justify-content: space-between; gap: 16px; padding: 11px 16px; border-bottom: 1px solid var(--border); font-size: 14px; line-height: 22px; }
+.p-dl div:last-child { border-bottom: none; }
+.p-dl dt { color: var(--muted-fg); } .p-dl dd { margin: 0; } .p-dl dd.mono { font-size: 13px; }
+.p-sec { display: flex; flex-direction: column; gap: 10px; }
+.p-sec > h3 { margin: 0; font-size: 14px; line-height: 22px; font-weight: 400; color: var(--muted-fg); }
+.p-card { border: 1px solid var(--input); border-radius: 16px; background: var(--well); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.p-card.warn { border-color: color-mix(in oklab, var(--warning) 45%, var(--input)); }
+.p-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.p-top strong { font-size: 15px; line-height: 20px; }
+.p-top span { font-size: 12px; font-weight: 500; color: var(--warning); flex-shrink: 0; }
+.p-text { margin: 0; font-size: 13px; line-height: 19px; color: var(--muted-fg); }
+.p-btn { width: 100%; height: 48px; border-radius: 12px; font: 600 15px/20px var(--sans); border: 1px solid var(--input); background: transparent; color: var(--fg); }
+
+/* Strings table */
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--page-line); }
+th { color: var(--page-muted); font-weight: 500; }
+td code { font-size: 12px; }
+.tw { overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="h1"></h1>
+    <p id="lead"></p>
+  </header>
+  <div class="switches">
+    <div class="seg" role="group" aria-label="Thème" id="theme"><button type="button" data-v="dark">Sombre</button><button type="button" data-v="light">Clair</button></div>
+    <div class="seg" role="group" aria-label="Langue" id="lang"><button type="button" data-v="fr">FR</button><button type="button" data-v="en">EN</button></div>
+  </div>
+
+  <div class="section-title" id="t-desk"></div>
+  <div class="stage" id="desk">
+    <div class="win" id="win"></div>
+    <div class="notes" id="n-desk"></div>
+  </div>
+
+  <div class="section-title" id="t-phone"></div>
+  <div class="stage" id="tel">
+    <div class="phone" id="phone"></div>
+    <div class="notes" id="n-phone"></div>
+  </div>
+
+  <div class="section-title" id="t-strings"></div>
+  <div class="tw" id="strings"></div>
+</div>
+
+<script>
+const PC = 'Atelier', OLD = '0.70.1', NEW = '0.71.0';
+const DETAIL = 'systemd user session unavailable (systemctl --user daemon-reload failed: Failed to connect to bus)';
+const T = {
+  fr: {
+    h1: 'Ledge<b>.</b> : <code>ledge setup</code> a échoué pendant la mise à jour',
+    lead: `Complément de <code>ledge-update.html</code>. La mise à jour du daemon lance maintenant <code>ledge setup</code> entre l’installation npm et le redémarrage. Quand setup échoue, la nouvelle version est déjà installée : la mise à jour le dit au lieu d’annoncer un succès. Rien d’autre ne change.`,
+    tDesk: 'Desktop · Réglages, À propos', tPhone: 'Téléphone · Connexion, « Le PC »', tStrings: 'Textes',
+    win: 'Réglages', tabs: 'À propos', versions: 'Versions', app: 'Ledge Desktop', daemon: `Daemon · ${PC}`, npm: '· npm', late: 'À mettre à jour', latest: 'Dernière version',
+    sent: `Demande envoyée au daemon de ${PC} : ${NEW}`, installing: 'Installation de la nouvelle version…',
+    failDesk: 'La nouvelle version est installée, mais ledge setup a échoué. Lancez-le dans WSL pour finir la mise à jour :',
+    nDesk: `<div><h3>Le motif habituel</h3><p>Une ligne rouge dans le journal, comme <code>npm-failed</code> : la phrase, la commande à copier (<code>ledge setup</code>, que le daemon envoie dans <code>command</code>), puis le détail (la dernière ligne d’erreur de setup, dans <code>detail</code>).</p></div>
+      <div><h3>Vrai que le daemon redémarre ou non</h3><p>La phrase ne dit pas quelle version tourne : la liste Versions le dit juste au-dessus. S’il a redémarré, il affiche ${NEW} ; sinon il reste en ${OLD} avec « À mettre à jour » et le bouton, comme dessiné ici. Dans les deux cas, <code>ledge setup</code> lancé à la main finit le travail (il redémarre le service si l’unité change) ; s’il ne le redémarre pas, le bouton reste là pour relancer la mise à jour.</p></div>
+      <div><h3>Pas de « Rien n’a changé »</h3><p>C’est la seule différence avec <code>npm-failed</code> : ici, npm a déjà installé ${NEW}.</p></div>`,
+    pTitle: 'Connexion', state: 'État', online: 'En ligne', appV: 'Version de l’app', pcV: 'Version du PC', pcSec: 'Le PC',
+    pFail: 'La mise à jour n’est pas finie', pBadge: 'À finir',
+    pBody: `npm a installé ${NEW}, mais ledge setup a échoué. Lance ledge setup sur le PC pour finir. Le détail est dans le journal du daemon.`,
+    close: 'Fermer',
+    nPhone: `<div><h3>Orange, pas rouge</h3><p>Le PC n’est pas cassé et la nouvelle version est là : la carte prend le ton d’avertissement, avec « À finir » à la place de « Refusé ». La ligne « Rien n’a changé : il reste en … » n’est pas affichée pour ce cas.</p></div>
+      <div><h3>Pas de commande à copier, pas de détail</h3><p>Comme pour <code>npm-failed</code> sur le téléphone : la sortie de setup contient des chemins du PC, elle reste dans le journal du daemon. La commande se tape sur le PC, elle est donc nommée dans la phrase.</p></div>
+      <div><h3>« Fermer » au lieu de « Réessayer »</h3><p>Ce qui reste à faire se fait sur le PC. Si le daemon a redémarré en ${NEW}, le PC n’est plus en retard et une nouvelle mise à jour n’aurait rien à installer. « Fermer » est le bouton de la carte réussie.</p></div>`,
+    cols: ['Où', 'FR', 'EN'],
+  },
+  en: {
+    h1: 'Ledge<b>.</b>: <code>ledge setup</code> failed during the update',
+    lead: `Complement to <code>ledge-update.html</code>. The daemon update now runs <code>ledge setup</code> between the npm install and the restart. When setup fails, the new version is already installed: the update says so instead of reporting success. Nothing else changes.`,
+    tDesk: 'Desktop · Settings, About', tPhone: 'Phone · Connection, “The PC”', tStrings: 'Strings',
+    win: 'Settings', tabs: 'About', versions: 'Versions', app: 'Ledge Desktop', daemon: `Daemon · ${PC}`, npm: '· npm', late: 'Update needed', latest: 'Latest version',
+    sent: `Request sent to the daemon of ${PC}: ${NEW}`, installing: 'Installing the new version…',
+    failDesk: 'The new version is installed, but ledge setup failed. Run it in WSL to finish the update:',
+    nDesk: `<div><h3>The usual pattern</h3><p>A red line in the log, like <code>npm-failed</code>: the sentence, the command to copy (<code>ledge setup</code>, sent by the daemon in <code>command</code>), then the detail (setup’s last error line, in <code>detail</code>).</p></div>
+      <div><h3>True whether the daemon restarts or not</h3><p>The sentence does not say which version runs: the Versions list just above does. If it restarted, it shows ${NEW}; otherwise it stays on ${OLD} with “Update needed” and the button, as drawn here. Either way, <code>ledge setup</code> run by hand finishes the job (it restarts the service when the unit changes); if it does not restart it, the button is still there to run the update again.</p></div>
+      <div><h3>No “Nothing changed”</h3><p>That is the one difference from <code>npm-failed</code>: here npm already installed ${NEW}.</p></div>`,
+    pTitle: 'Connection', state: 'State', online: 'Online', appV: 'App version', pcV: 'PC version', pcSec: 'The PC',
+    pFail: 'The update is not finished', pBadge: 'To finish',
+    pBody: `npm installed ${NEW}, but ledge setup failed. Run ledge setup on the PC to finish. The details are in the daemon log.`,
+    close: 'Close',
+    nPhone: `<div><h3>Orange, not red</h3><p>The PC is not broken and the new version is there: the card takes the warning tone, with “To finish” instead of “Refused”. The line “Nothing changed: it stays on …” is not shown for this case.</p></div>
+      <div><h3>No command to copy, no detail</h3><p>As for <code>npm-failed</code> on the phone: setup’s output holds the PC’s paths and stays in the daemon log. The command is typed on the PC, so the sentence names it.</p></div>
+      <div><h3>“Close” instead of “Retry”</h3><p>What is left is done on the PC. If the daemon restarted on ${NEW}, the PC is no longer behind and a new update would have nothing to install. “Close” is the button of the successful card.</p></div>`,
+    cols: ['Where', 'FR', 'EN'],
+  }
+};
+const ROWS = [
+  ['Desktop · <code>about.failed[\'setup-failed\']</code>', 'fr.failDesk', 'en.failDesk'],
+  ['Desktop · command (<code>step.command</code>)', '<code>ledge setup</code>', '<code>ledge setup</code>'],
+  ['Phone · <code>pcUpdate.setupFailed</code> (title)', 'fr.pFail', 'en.pFail'],
+  ['Phone · <code>pcUpdate.toFinish</code> (badge)', 'fr.pBadge', 'en.pBadge'],
+  ['Phone · <code>pcUpdate.reasons[\'setup-failed\']</code> (body, {v} = version)', 'fr.pBody', 'en.pBody'],
+  ['Phone · button', 'fr.close', 'en.close'],
+];
+function render(lang) {
+  const t = T[lang];
+  document.documentElement.lang = lang;
+  document.getElementById('h1').innerHTML = t.h1;
+  document.getElementById('lead').innerHTML = t.lead;
+  document.getElementById('t-desk').textContent = t.tDesk;
+  document.getElementById('t-phone').textContent = t.tPhone;
+  document.getElementById('t-strings').textContent = t.tStrings;
+  document.getElementById('win').innerHTML = `<div class="win-h">${t.win} · ${t.tabs}<span class="x">✕</span></div>
+    <div class="card"><h4>${t.versions}</h4>
+      <dl class="vl"><dt>${t.app}</dt><dd>${NEW}</dd><dt>${t.daemon}</dt><dd>${OLD} <span class="hint">${t.npm}</span><span class="tag">${t.late}</span></dd><dt>${t.latest}</dt><dd>${NEW}</dd></dl>
+      <ol class="log" aria-label="log"><li>${t.sent}</li><li>${t.installing}</li>
+        <li class="err"><span>${t.failDesk}</span><code>ledge setup</code><small>${DETAIL}</small></li></ol>
+    </div>`;
+  document.getElementById('n-desk').innerHTML = t.nDesk;
+  document.getElementById('phone').innerHTML = `<div class="p-status"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="p-head"><span class="back">‹</span><h2>${t.pTitle}</h2><span class="p-link"><i></i>${PC}</span></div>
+    <div class="p-main">
+      <dl class="p-dl"><div><dt>PC</dt><dd>${PC}</dd></div><div><dt>${t.state}</dt><dd>${t.online}</dd></div><div><dt>${t.appV}</dt><dd class="mono">${NEW}</dd></div><div><dt>${t.pcV}</dt><dd class="mono">${OLD}</dd></div></dl>
+      <section class="p-sec"><h3>${t.pcSec}</h3>
+        <div class="p-card warn" role="alert"><div class="p-top"><strong>${t.pFail}</strong><span>${t.pBadge}</span></div>
+          <p class="p-text">${t.pBody}</p><button type="button" class="p-btn">${t.close}</button></div>
+      </section>
+    </div>`;
+  document.getElementById('n-phone').innerHTML = t.nPhone;
+  const cell = (v) => v.startsWith('fr.') ? T.fr[v.slice(3)] : v.startsWith('en.') ? T.en[v.slice(3)] : v;
+  document.getElementById('strings').innerHTML = `<table><thead><tr>${t.cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${ROWS.map(r => `<tr><td>${r[0]}</td><td>${cell(r[1])}</td><td>${cell(r[2])}</td></tr>`).join('')}</tbody></table>`;
+  document.querySelectorAll('#lang button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === lang)));
+}
+function setTheme(v) {
+  document.documentElement.dataset.theme = v;
+  document.querySelectorAll('#theme button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+}
+const q = new URLSearchParams(location.search);
+setTheme(q.get('theme') === 'light' ? 'light' : 'dark');
+render(q.get('lang') === 'en' ? 'en' : 'fr');
+document.getElementById('theme').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) setTheme(b.dataset.v); });
+document.getElementById('lang').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) render(b.dataset.v); });
+</script>
+</body>
+</html>
