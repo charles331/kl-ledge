@@ -19,6 +19,7 @@ import { clampSplit } from './prefs';
 import type { PlanDoc } from './exchanges';
 import type { ConversationView } from './useConversations';
 import { useDocument } from './useDocument';
+import { whoText } from './remote';
 
 export type PaneTab = { kind: 'doc'; path: string } | { kind: 'diff'; path: string } | { kind: 'plan'; key: string } | { kind: 'conv'; peer: string } | { kind: 'browser' };
 /** One « Navigateur » tab per page: 'browser'. */
@@ -97,7 +98,7 @@ export function SidePane(p: SidePaneProps): JSX.Element | null {
     return by === undefined ? '' : t.session.plan.by(by);
   };
   const labelOf = (x: PaneTab) => (x.kind === 'doc' ? nameOf(x.path) : x.kind === 'diff' ? tp.diffLabel(nameOf(pathOf(x)))
-    : x.kind === 'conv' ? t.session.conversation.tab(p.convs.get(x.peer)?.name ?? x.peer)
+    : x.kind === 'conv' ? t.session.conversation.tab(whoText(p.convs.get(x.peer)?.name ?? x.peer))
     : x.kind === 'browser' ? t.session.browser.tab
     : t.session.plan.tab(plan(x.key)?.plan.title || t.session.plan.fallback));
 
@@ -157,7 +158,7 @@ export function SidePane(p: SidePaneProps): JSX.Element | null {
               return (
                 <div key={id} className={cls('pane-tab', id === active && 'current')}>
                   <button type="button" role="tab" aria-selected={id === active} onClick={() => p.onActive(id)} title={pathOf(x) || undefined}
-                    aria-label={view && unseen > 0 ? t.session.conversation.tabNew(view.name, unseen) : undefined}>
+                    aria-label={view && unseen > 0 ? t.session.conversation.tabNew(whoText(view.name), unseen) : undefined}>
                     <Icon d={x.kind === 'diff' ? SHELL_ICONS.diff : x.kind === 'plan' ? SHELL_ICONS.plan : x.kind === 'conv' ? SHELL_ICONS.mail : x.kind === 'browser' ? SHELL_ICONS.browser : SHELL_ICONS.file} size={12} /><span>{label}</span>
                     {unseen > 0 && <i className="conv-tab-dot" aria-hidden="true" />}
                   </button>

@@ -217,6 +217,27 @@ describe('the Conversation tab', () => {
       expect(thread().getByRole('button', { name: 'Ouvert à côté' })).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it('a session on another machine (#81): its own exchange, kept apart from a local namesake; « Conversation · Nova (PC) »', async () => {
+      const { user } = await openOtto([...otto(),
+        received('rp1', 35, 1, { from: 'PC:Nova', peer: undefined, text: 'Bonjour du PC.' }),
+        sent('sp1', 36, 1, { to: 'PC:Nova', peer: undefined, summary: 'Salut le PC', text: 'Salut le PC.' })]);
+      await thread().findByText('Bonjour du PC.');
+      const heads = [...document.querySelectorAll('.session-thread .message-head')].map(h => h.textContent);
+      expect(heads.some(h => /^Échange avec Nova \(PC\) · 2 messages/.test(h ?? ''))).toBe(true);
+      expect(within(card('rp1')).getByRole('button', { name: 'suivre la conversation' })).toHaveAttribute('title', 'Suivre la conversation avec Nova (PC) à côté du fil');
+      await follow(user, 'rp1');
+      await screen.findByRole('complementary', { name: 'Volet de lecture' });
+      await waitFor(() => expect(logOf('Nova (PC)')).toBeInTheDocument());
+      expect(head()).toHaveTextContent('Nova (PC)');
+      expect(logOf('Nova (PC)')).toHaveTextContent('Bonjour du PC.');
+      expect(logOf('Nova (PC)')).not.toHaveTextContent('Merci, je regarde.');
+      // A sentence that names it twice names it twice.
+      expect(paneEl()).toHaveTextContent('Nova (PC) n’est pas une session que Ledge suit sur cette machine. La conversation est lue dans le fil d’Otto seulement : les messages de Nova (PC) apparaissent');
+      // The local Nova's conversation is another tab: the two do not merge.
+      await follow(user, 's1');
+      await waitFor(() => expect(pane().getAllByRole('tab').map(t => t.textContent)).toEqual(['Conversation · Nova (PC)', 'Conversation · Nova']));
+    });
+
     it('one Conversation tab per peer: Nova\u2019s and Kit\u2019s side by side, each its own pair', async () => {
       const { user } = await openOtto(
         [...otto(), sent('sk', 32, 1, { to: 'kit', peer: 'kit', received: 'recv-k-0', summary: 'Pour Kit', text: 'Kit, regarde ça.' })],

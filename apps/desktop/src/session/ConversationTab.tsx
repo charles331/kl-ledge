@@ -10,7 +10,7 @@ import type { Bubble } from './conversation';
 import { atEnd, clock } from './exchanges';
 import { isLong, STATUS_MARK } from './MessageCard';
 import type { ConversationView } from './useConversations';
-import { Who } from './remote';
+import { sayWho, Who, whoText } from './remote';
 
 export interface ConversationTabProps {
   self: Session; view: ConversationView;
@@ -105,24 +105,24 @@ export function ConversationTab({ self, view, buttons, onLight, onOpenPeer }: Co
           </span>
           {bubbles.length > 0 && <span className="conv-count">{tc.count(bubbles.length)}</span>}
         </span>
-        {peer && <button type="button" className="lnk message-link conv-peer" title={tm.seeIn(peerName)} onClick={() => onOpenPeer()}>{tm.seeTheirs}</button>}
+        {peer && <button type="button" className="lnk message-link conv-peer" title={tm.seeIn(whoText(peerName))} onClick={() => onOpenPeer()}>{tm.seeTheirs}</button>}
         {buttons}
       </div>
       {/* Said once and kept in view, above the messages: the reader comes in at the end. */}
       {!peer && (
         <div className="conv-note" role="note">
           <Icon d={SHELL_ICONS.offline} size={15} />
-          <span><strong>{tc.oneSidedLead}</strong> · {tc.oneSided(peerName, self.name)}</span>
+          <span><strong>{tc.oneSidedLead}</strong> · {sayWho(n => tc.oneSided(n, self.name), peerName)}</span>
         </div>
       )}
       <div className="conv-wrap">
         <div className="side-body conv-body" ref={scroller} onScroll={onScroll}>
-          {view.loading && <p className="conv-loading muted">{tc.loadingPeer(peerName)}</p>}
+          {view.loading && <p className="conv-loading muted">{sayWho(tc.loadingPeer, peerName)}</p>}
           {bubbles.length === 0 && !view.loading && (
-            <div className="changes-empty conv-empty"><Icon d={SHELL_ICONS.mail} size={22} /><strong>{tc.empty(self.name, peerName)}</strong><p>{tc.emptyHint}</p></div>
+            <div className="changes-empty conv-empty"><Icon d={SHELL_ICONS.mail} size={22} /><strong>{sayWho(n => tc.empty(self.name, n), peerName)}</strong><p>{tc.emptyHint}</p></div>
           )}
           {/* Mounted even when empty, so the first message that comes is announced. */}
-          <ol className="conv-log" role="log" aria-label={tc.log(self.name, peerName)}>
+          <ol className="conv-log" role="log" aria-label={tc.log(self.name, whoText(peerName))}>
             {bubbles.map((b, i) => (
               <BubbleRow key={b.key} b={b} first={bubbles[i - 1]?.from !== b.from} name={name(b.from)} to={name(b.from === 'a' ? 'b' : 'a')}
                 who={b.from === 'a' ? self : peer} peerKnown={peer !== null} peerName={peerName} selfName={self.name} onLight={light} onOpenPeer={openPeer} />
@@ -160,8 +160,8 @@ const BubbleRow = memo(function BubbleRow({ b, first, name, to, who, peerKnown, 
   return (
     <li className={cls('conv-row', mine ? 'mine' : 'theirs', first && 'first')}>
       <div className={cls('message-card conv-bubble', mine ? 'sent' : 'received', inA !== undefined && 'can-light')} role="article" data-bubble={b.key} onClick={click}>
-        <span className="visually-hidden">{tc.kicker(name, to)}</span>
-        {first && <span className="who conv-who" aria-hidden="true">{who && <SessionBot session={who} size={14} />}<strong>{name}</strong></span>}
+        <span className="visually-hidden">{tc.kicker(whoText(name), whoText(to))}</span>
+        {first && <span className="who conv-who" aria-hidden="true">{who && <SessionBot session={who} size={14} />}<Who name={name} /></span>}
         {b.summary && <p className="message-summary">{b.summary}</p>}
         <div className={cls('message-body', long && !more && 'clamped')}>{body}</div>
         {long && <button type="button" className="lnk message-link" aria-expanded={more} onClick={() => setMore(m => !m)}>{more ? tm.showLess : tm.readAll}<Icon d={ICONS.chevronRight.d} size={12} /></button>}
@@ -173,7 +173,7 @@ const BubbleRow = memo(function BubbleRow({ b, first, name, to, who, peerKnown, 
           </span>
           {inA !== undefined
             ? <>{' · '}<button type="button" className="lnk message-link" title={tc.inThreadTitle(selfName)} onClick={() => onLight(inA)}>{tc.inThread}</button></>
-            : peerKnown && b.inB !== undefined && <>{' · '}<button type="button" className="lnk message-link" title={tm.seeIn(peerName)} onClick={() => onOpenPeer(b.inB)}>{tm.seeTheirs}</button></>}
+            : peerKnown && b.inB !== undefined && <>{' · '}<button type="button" className="lnk message-link" title={tm.seeIn(whoText(peerName))} onClick={() => onOpenPeer(b.inB)}>{tm.seeTheirs}</button></>}
         </span>
       </div>
     </li>

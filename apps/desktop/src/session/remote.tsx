@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from 'react';
+import { Fragment, type JSX, type ReactNode } from 'react';
 import { remoteAddress } from '@ledge/protocol';
 import { useI18n } from '../i18n/lang';
 
@@ -14,11 +14,19 @@ export function Who({ name, title }: { name: string; /** A local name's tooltip 
   return <strong className="remote-who" title={t.session.message.address(name)}>{remote.name}<span className="remote-machine"> ({remote.machine})</span></strong>;
 }
 
+/** The same as plain text, where only a string goes (a tab's title, a tooltip): « Nova (PC) »; a local name as it is. */
+export function whoText(name: string): string {
+  const remote = remoteOf(name);
+  return remote ? `${remote.name} (${remote.machine})` : name;
+}
+
 /** A sentence of the catalogue that names a session (`make(name)`), with that name shown as `Who` shows it: « Tâche de Nova (PC) ».
  *  A local name gives the plain sentence. */
 export function sayWho(make: (name: string) => string, name: string): ReactNode {
-  if (!remoteOf(name)) return make(name);
-  const mark = '\u0000';
-  const [before, after = ''] = make(mark).split(mark);
-  return <>{before}<Who name={name} />{after}</>;
+  const remote = remoteOf(name);
+  if (!remote) return make(name);
+  // The mark starts with the session's name, so that the catalogue's elisions (« d’Echo ») read the name it shows.
+  const mark = `${remote.name}\u0000${remote.machine}`;
+  const parts = make(mark).split(mark);
+  return <>{parts.map((part, i) => <Fragment key={i}>{i > 0 && <Who name={name} />}{part}</Fragment>)}</>;
 }

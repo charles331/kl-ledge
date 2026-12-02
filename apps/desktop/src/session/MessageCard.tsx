@@ -5,7 +5,7 @@ import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { cls } from '../shell/cls';
 import { SHELL_ICONS } from '../shell/icons';
-import { sayWho, Who } from './remote';
+import { sayWho, Who, whoText } from './remote';
 
 /** A delivery's mark: on the card, its folded line, and the Conversation tab's bubbles. */
 export const STATUS_MARK: Record<SentItem['status'], string> = { delivered: '✓', read: '✓✓', sending: '…', failed: '✕' };
@@ -63,7 +63,7 @@ export function MessageCard({ item, self, peer, header, folded, lit, time, onFol
         <Icon d={SHELL_ICONS.mail} size={12} /><span>{sayWho(n => tm.conversation(n, header.count), peerName)}</span><span className="spacer" />
         {/* The conversation beside the thread; pressed while its tab is the active one, as the plan card's button. */}
         {onFollow && (
-          <button type="button" className="lnk message-fold conv-follow" aria-pressed={following} title={tc.followTitle(peerName)} onClick={onFollow}>
+          <button type="button" className="lnk message-fold conv-follow" aria-pressed={following} title={tc.followTitle(whoText(peerName))} onClick={onFollow}>
             {following ? tc.openBeside : tc.followBeside}<Icon d={ICONS.chevronRight.d} size={12} />
           </button>
         )}
@@ -94,8 +94,8 @@ export function MessageCard({ item, self, peer, header, folded, lit, time, onFol
         <span className="who message-route">
           {sent ? tm.to : tm.from} <Who name={peerName} />
           {sent && <> · <Status item={item} peer={peerName} /></>}
-          {peer && (!sent || paired) && <> · <button type="button" className="lnk message-link" title={tm.seeIn(peerName)} onClick={onOpenPeer}>{tm.seeTheirs}</button></>}
-          {onFollow && <> · <button type="button" className="lnk message-link" title={tc.followTitle(peerName)} onClick={onFollow}>{tc.follow}</button></>}
+          {peer && (!sent || paired) && <> · <button type="button" className="lnk message-link" title={tm.seeIn(whoText(peerName))} onClick={onOpenPeer}>{tm.seeTheirs}</button></>}
+          {onFollow && <> · <button type="button" className="lnk message-link" title={tc.followTitle(whoText(peerName))} onClick={onFollow}>{tc.follow}</button></>}
         </span>
         {sent && item.summary && <p className="message-summary">{item.summary}</p>}
         <div className={cls('message-body', long && !more && 'clamped')}><ThreadMarkdown text={item.text} /></div>
