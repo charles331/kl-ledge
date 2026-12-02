@@ -159,7 +159,7 @@ export const fr = {
       platforms: 'Ledge Desktop et l\'île sont pour Windows. Le démon tourne sous Linux : WSL2 ou un serveur.',
       wsl: 'Installez le démon dans votre distribution WSL par défaut, sous votre utilisateur et non root : c\'est là que Ledge Desktop le cherche. « ledge setup » le vérifie.',
       proxy: 'Derrière un proxy d\'entreprise, lancez « ledge setup » depuis un terminal où il fonctionne : le démon le reprend.',
-      readOnly: 'Une session lancée sans Ledge reste visible, en lecture seule, jusqu\'à ce que vous la rattachiez avec « Rattacher à Ledge ».',
+      readOnly: 'Une session lancée sans Ledge reste visible, en lecture seule, jusqu\'à ce que vous la rattachiez avec « Rattacher à Ledge » (Claude Code et Codex).',
       phone: 'Le téléphone agit sur le PC auquel il est lié, pas sur vos autres machines.',
       relay: 'Le relais hébergé est sur invitation. Vous pouvez héberger le vôtre.'
     }
