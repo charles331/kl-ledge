@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ReportRequestSchema } from './report.js';
 import { TaskRoutineSchema } from './routines.js';
 import { ExternalNameSchema } from './external.js';
+import { GiverMachineSchema, OwnerMachineSchema, PeerHeldSchema } from './peerRefs.js';
 
 /** A task's title and detail at most (the detail as a message's text, `MESSAGE_MAX`). */
 export const TASK_TITLE_MAX = 200;
@@ -78,7 +79,14 @@ export const TaskSchema = z.object({
   /** An agent's report (issue #9): « Créer l'issue » (report.create with this task), « Modifier avant », « Ignorer » (report.ignore). */
   report: ReportRequestSchema.optional(),
   /** A routine's « À toi » item (routines spec §3.2, §3.4): its buttons send `routine.cmd`, never `task.cmd`. */
-  routine: TaskRoutineSchema.optional()
+  routine: TaskRoutineSchema.optional(),
+  /** On its owner's machine, a task given from another one (spec 2026-12-02-cross-machine-sessions §5.6): `giverName` is then
+   *  the giver's address there (`PC:Nova`). */
+  giverMachine: GiverMachineSchema.optional(),
+  /** On its giver's machine, the copy of a task given to another one: `ownerName` is the owner's address (`VM:Otto`), and
+   *  the state is the last the owner's machine told, at `seenAt`. */
+  ownerMachine: OwnerMachineSchema.optional(),
+  seenAt: z.string().optional()
 });
 export type Task = z.infer<typeof TaskSchema>;
 
@@ -129,5 +137,7 @@ export const TaskResultSchema = z.object({
   /** A give to an OpenRig seat: the queue row it became (`rig queue show <qitem>`), not a Ledge task. */
   qitem: z.string().optional(),
   /** A give to a seat whose row OpenRig had not made within the wait: handed on, its id unknown; only a failure is typed back later. */
-  forwarded: z.literal(true).optional()
+  forwarded: z.literal(true).optional(),
+  /** A give to another machine kept in this daemon's outbox: `task` is the copy, the give leaves when that machine answers. */
+  held: PeerHeldSchema.optional()
 });

@@ -265,6 +265,9 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('peer.state'), name: PeerNameSchema, hostname: PeerNameSchema, machines: z.array(PeerStatusSchema).max(100) }),
   /** The answer to a `peer.name.set`: the name now in use, or why the one asked was refused (`name_invalid`). */
   z.object({ type: z.literal('peer.name.result'), requestId: z.string(), ok: z.boolean(), name: PeerNameSchema, code: z.string().optional() }),
+  /** The answer to a `peer.identity.accept`: how many waiting items left for the new daemon or were dropped, or why nothing
+   *  was done (`machine_unknown`, `identity_none`: that machine has no identity change waiting). */
+  z.object({ type: z.literal('peer.identity.result'), requestId: z.string(), ok: z.boolean(), sent: z.number().int().min(0), dropped: z.number().int().min(0), code: z.string().optional() }),
   /** The operator's notices, broadcast on change and in the snapshot. */
   z.object({ type: z.literal('operator.state'), notices: z.array(OperatorNoticeSchema).max(50) }),
   z.object({ type: z.literal('error'), message: z.string(), id: z.string().optional(), /** Le type du message client refusé. */ request: z.string().optional(),
@@ -450,7 +453,10 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   /** `ledge who`: this machine's name and the other machines it is linked with. */
   z.object({ type: z.literal('peer.status'), requestId: z.string().min(1).max(100) }),
   /** « Nom de cette machine »: `null` goes back to the hostname. Checked by the daemon, so a bad name is answered, not dropped. */
-  z.object({ type: z.literal('peer.name.set'), requestId: z.string().min(1).max(100), name: z.string().max(80).nullable() })
+  z.object({ type: z.literal('peer.name.set'), requestId: z.string().min(1).max(100), name: z.string().max(80).nullable() }),
+  /** The user accepts the new daemon answering at a machine's address (Settings › Machines, spec §5.5): `send` pins it and
+   *  sends what waits; `drop` pins it and drops what waits, each live sender told. */
+  z.object({ type: z.literal('peer.identity.accept'), requestId: z.string().min(1).max(100), address: z.string().min(1).max(80), mode: z.enum(['send', 'drop']) })
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 /** The commands of the mobile access service. */

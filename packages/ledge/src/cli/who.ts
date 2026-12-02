@@ -39,7 +39,7 @@ const STATE_TEXT: Record<PeerStatus['state'], (m: PeerStatus) => string> = {
   'daemon-old': () => 'daemon Ledge trop ancien : redémarre-le',
   'daemon-down': () => 'daemon Ledge arrêté',
   broken: () => 'Ledge ne répond pas au lien',
-  identity: m => `a changé d'identité (${m.identity?.was ?? '?'} → ${m.identity?.now ?? '?'}) : envois bloqués`,
+  identity: m => `a changé d'identité (${m.identity?.was.id6 ?? '?'} → ${m.identity?.now.id6 ?? '?'}) : envois bloqués`,
   disabled: () => 'désactivée'
 };
 /** A machine whose sessions are not listed: why, since when, and what waits for it. */

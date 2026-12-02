@@ -27,6 +27,20 @@ export interface AttemptHandlers {
 }
 
 /**
+ * `attemptOutbound` with ssh started in `env()`: under systemd the daemon has the bare system environment, so its links
+ * get the login shell's (SSH_AUTH_SOCK, the PATH of a ProxyCommand), as the fronts' links do (spec §5.1). A failure to read
+ * it is a failed try, retried as any other.
+ */
+export function attemptWithEnv(env: () => Promise<NodeJS.ProcessEnv>): (alias: string, hello: Hello, h: AttemptHandlers) => { stop(): void } {
+  return (alias, hello, h) => {
+    let stopped = false; let inner: { stop(): void } | undefined;
+    env().then(e => { if (!stopped) inner = attemptOutbound(alias, hello, h, { spawn: args => spawn('ssh', args, { stdio: 'pipe', env: e }) }); },
+      (err: unknown) => { if (!stopped) h.failed({ state: 'unreachable', detail: (err as Error).message }); });
+    return { stop() { stopped = true; inner?.stop(); } };
+  };
+}
+
+/**
  * One try at a declared machine: `ssh <alias> ledge bridge --peer`, `peer.hello` first. The first answer says what is
  * there: `peer.welcome` a daemon that takes links; `peer.refused` a bridge whose daemon cannot (too old, or not running);
  * a `snapshot` an older Ledge whose bridge ignores `--peer` (its `error` about the hello is passed over); ssh's own exit
@@ -58,7 +72,9 @@ export function attemptOutbound(alias: string, hello: Hello, h: AttemptHandlers,
   };
   child.stderr.setEncoding('utf8'); child.stderr.on('data', (c: string) => { stderr = (stderr + c).slice(-2000); });
   child.on('error', e => fail({ state: 'unreachable', detail: e.message }));
-  child.stdin.on('error', e => close(e.message));
+  // Before an answer, ssh's exit says what happened: a machine it cannot reach exits 255 before reading the hello, and the
+  // hello's write then fails (EPIPE) ahead of that exit; the error must not classify it as a broken link.
+  child.stdin.on('error', e => { if (phase !== 'waiting') close(e.message); });
   child.on('close', code => {
     const why = stderr.trim().split('\n').pop() || `exit ${code ?? 'signal'}`;
     if (phase === 'waiting') fail({ state: code === 255 ? 'unreachable' : 'broken', detail: why });

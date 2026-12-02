@@ -1,4 +1,4 @@
-import { backendOf, externalLabel, externalNameOf, isArchived, isExternalId, type ClientMessage, type MessageAck, type ServerMessage, type Session, type Tool } from '@ledge/protocol';
+import { backendOf, externalLabel, externalNameOf, isArchived, isExternalId, type ClientMessage, type MessageAck, type PeerHeld, type ServerMessage, type Session, type Tool } from '@ledge/protocol';
 import type { Store } from './store.js';
 import { formatLedgeMessage, formatLedgeNotice, inline, mailId, subRid } from './crossSession.js';
 import { bareName } from './peers.js';
@@ -22,7 +22,9 @@ export interface MailboxDeps {
   typing: Set<string>;
   /** Sessions Ledge is closing: never delivered to, even free; their messages fail once they exit. */
   closing?: ReadonlySet<string>;
-  sent: { record(senderId: string, item: { rid: string; at: string; to: string; peer?: string; text: string; summary?: string }): void; mark(senderId: string, rid: string, status: 'delivered' | 'failed'): void };
+  sent: { record(senderId: string, item: { rid: string; at: string; to: string; peer?: string; text: string; summary?: string }): void; mark(senderId: string, rid: string, status: 'delivered' | 'failed'): void;
+    /** A send to another machine kept in the outbox (lot 3 draws it on the sender's card); `mark` ends it. */
+    hold?(senderId: string, rid: string, held: PeerHeld): void };
   /** Where the queue and the bodies outlive the daemon; none keeps them in memory only. */
   journal?: MailJournal;
   now?: () => string;

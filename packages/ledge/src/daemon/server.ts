@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { homedir, hostname } from 'node:os';
 import { basename, join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
-import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk } from '@ledge/protocol';
+import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
 import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf } from '@ledge/protocol';
 import type { Store } from './store.js';
 import type { History } from './history.js';
@@ -54,13 +54,14 @@ import { adoptedSeat, createMailbox, free, isAmbiguous, MAX_SEEN, reachable as m
 import { broadcastFromSession, broadcastFromUser } from './broadcast.js';
 import { addFromUser, applyProposal, checkProposal, clearFlag, markChecked, noteInfos } from '../brain/write.js';
 import { notesDir } from '../brain/notes.js';
-import { createTasks, type TasksJournal } from './tasks.js';
+import { createTasks, type TasksJournal, type TaskWire } from './tasks.js';
 import { createRoutines, routineSchemaRefusal, type Routines, type RoutinesJournal } from './routines.js';
 import { createHandovers, heldNames } from './handover.js';
 import { readTurn } from './context.js';
 import type { createDaemonUpdater } from '../update/run-update.js';
 import { serveSsh } from '../transport/ssh.js';
 import { createHub, type Hub, type HubDeps } from './remote/hub.js';
+import { attemptWithEnv } from './remote/link.js';
 import type { MobileService } from '../mobile/service.js';
 import { createPhoneGateway, type PhoneGateway } from '../mobile/gateway.js';
 import { phoneLaunch } from '../mobile/launch.js';
@@ -616,7 +617,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** `replyTo` for the mailbox, which keeps the refusal's text. */
   const replyText = async (id: string, text: string) => (await replyTo(id, text))?.message ?? null;
   /** The « sent » cards in the senders' threads: the mailbox's, and a broadcast's single one. */
-  const mailSent: MailboxDeps['sent'] = { record: (id, m) => { history?.recordSent(id, m); }, mark: (id, rid, status) => history?.markSent(id, rid, status) };
+  const mailSent: MailboxDeps['sent'] = { record: (id, m) => { history?.recordSent(id, m); }, mark: (id, rid, status) => history?.markSent(id, rid, status),
+    hold: (id, rid, held) => history?.holdSent(id, rid, held) };
   /** `session.broadcast` results by rid: a resend gets the first one. */
   const userBroadcasts = new Map<string, Extract<ServerMessage, { type: 'session.broadcast.result' }>>();
   /** The links to the other machines' daemons, made below once the mailbox they deliver to exists. */
@@ -721,16 +723,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     const r = await seatForward.message(seat.seat, remote.address, m.text);
     return r.ok ? { type: 'message.ack', rid: m.rid, outcome: 'accepted' } : { type: 'message.ack', rid: m.rid, outcome: 'refused', reason: r.reason };
   };
-  if (opts.remote) {
-    let peerTimer: NodeJS.Timeout | undefined;
-    hub = createHub({ ...opts.remote, version: opts.daemon?.version ?? LEDGE_VERSION, store, deliver: deliverRemote,
-      // The fronts follow the links without asking (Settings › Machines): one `peer.state` per burst of changes.
-      changed: () => { if (peerTimer) return; peerTimer = setTimeout(() => { peerTimer = undefined; if (hub) broadcast(peerStateMsg(hub)); }, 200); peerTimer.unref?.(); },
-      notify: (target, text, rid) => mailbox.notify(target, text, rid), sent: mailSent,
-      flushLocal: async () => { await opts.mail?.flush?.(); } });
-    hub.machinesChanged(machines);
-  }
-  const tasks = createTasks({ store, mailbox, now, ...(opts.tasks ? { journal: opts.tasks } : {}), brain: (p, answer, by, at) => applyProposal(p, answer, by, at, notesDir()), onTask: (task, entry) => {
+  /** The tasks' way out to the other machines: the hub's, once it exists below. */
+  const taskWire: { current?: TaskWire } = {};
+  const tasks = createTasks({ store, mailbox, now, wire: taskWire, ...(opts.tasks ? { journal: opts.tasks } : {}), brain: (p, answer, by, at) => applyProposal(p, answer, by, at, notesDir()), onTask: (task, entry) => {
     broadcast({ type: 'task.updated', task });
     tellNotices();
     // A session that handed it over sees it in its thread, as a message it sent (issue #92); Ledge has no thread.
@@ -739,6 +734,23 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (tr && tr.from !== LEDGE_GIVER) history?.recordTask(tr.from, { task, tr, ...(tr.to !== LEDGE_GIVER ? { peer: tr.to } : {}) });
     if (tr?.op === 'give' && tr.to === LEDGE_GIVER) notifyDecision?.(task);
   } });
+  /** A task given from another machine (§5.6): never to an OpenRig seat there (D7), else a Ledge task here. */
+  const deliverTask: HubDeps['deliverTask'] = async t => {
+    if (await seatFor(t.to)) return { reason: PEER_TEXT.task_seat_remote.fr(), code: 'task_seat_remote' };
+    return tasks.receive(t);
+  };
+  if (opts.remote) {
+    let peerTimer: NodeJS.Timeout | undefined;
+    hub = createHub({ ...opts.remote, attempt: opts.remote.attempt ?? attemptWithEnv(agentEnv), version: opts.daemon?.version ?? LEDGE_VERSION, store, deliver: deliverRemote,
+      // The fronts follow the links without asking (Settings › Machines): one `peer.state` per burst of changes.
+      changed: () => { if (peerTimer) return; peerTimer = setTimeout(() => { peerTimer = undefined; if (hub) broadcast(peerStateMsg(hub)); }, 200); peerTimer.unref?.(); },
+      notify: (target, text, rid) => mailbox.notify(target, text, rid), sent: mailSent,
+      // A received item is acked once its effect is kept: a message in the mailbox, a task in the tasks' journal.
+      flushLocal: async () => { await Promise.all([opts.mail?.flush?.(), opts.tasks?.flush?.()]); },
+      tasks, deliverTask });
+    taskWire.current = hub.wire;
+    hub.machinesChanged(machines);
+  }
   // The relief of a session whose context is nearly full (context handover spec §3.3). `launch` and `closeSession` are hoisted.
   const handovers = createHandovers({ store, mailbox, tasks, routines: () => routines?.all() ?? [], launch: req => launch(req), close: s => closeSession(s),
     dir: join(paths().dir, 'handovers'), now, ...(opts.handoverBriefMs !== undefined ? { briefMs: opts.handoverBriefMs } : {}) });
@@ -1663,6 +1675,10 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       // « Activer le direct… »: the message carries the person's confirmation (`confirmed: true`), never sent on its own.
       case 'browser.enable': return reply(await enableLive(msg.rid, opts.home ?? process.env.HOME ?? ''));
       case 'peer.status': return reply({ type: 'peer.status.result', requestId: msg.requestId, name: hub?.name() ?? peerNameOf(hostname()), machines: hub?.status() ?? [], hostname: peerNameOf(hostname()) });
+      case 'peer.identity.accept': {
+        const r = hub?.acceptIdentity(msg.address, msg.mode) ?? { ok: false, sent: 0, dropped: 0, code: 'unavailable' };
+        return reply({ type: 'peer.identity.result', requestId: msg.requestId, ...r });
+      }
       case 'peer.name.set': {
         const ok = hub?.rename(msg.name) ?? false;
         return reply({ type: 'peer.name.result', requestId: msg.requestId, ok, name: hub?.name() ?? peerNameOf(hostname()), ...(ok ? {} : { code: hub ? 'name_invalid' : 'unavailable' }) });
@@ -2092,12 +2108,20 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           if (why) return reply({ type: 'task.result', rid: msg.rid, reason: why });
         }
         const route = async (): Promise<TaskResultMsg> => {
-          // A task to an OpenRig seat becomes a queue row, never a Ledge task: its closure is OpenRig's.
           if (msg.op === 'give' && msg.to && msg.to.trim().toLowerCase() !== LEDGE_GIVER) {
-            const seat = await seatFor(msg.to);
+            // A session of another machine (`VM:Otto`, §5.6): the giver's copy here, the task there.
+            const remote = hub?.address(msg.to);
+            if (remote?.kind === 'remote') return remote.give(msg);
+            if (remote?.kind === 'refused') { const a = remote.ack(msg.rid); return { type: 'task.result', rid: msg.rid, reason: a.reason ?? 'refusée', ...(a.code ? { code: a.code } : {}) }; }
+            // A task to an OpenRig seat becomes a queue row, never a Ledge task: its closure is OpenRig's.
+            const seat = await seatFor(remote?.kind === 'local' ? remote.to : msg.to);
             if (seat) return forwardTask(msg, seat.seat);
+            if (remote?.kind === 'local') return tasks.run({ ...msg, to: remote.to }) as TaskResultMsg;
           }
-          return tasks.run(msg) as TaskResultMsg;
+          const r = tasks.run(msg) as TaskResultMsg;
+          // A copy of a task on a machine linked now: its state is the owner's own, fresh (`ledge task list`, §5.6).
+          const fresh = (t: Task): Task => t.ownerMachine && !taskClosed(t) && hub?.linked(t.ownerMachine.link) ? { ...t, seenAt: now() } : t;
+          return { ...r, ...(r.task ? { task: fresh(r.task) } : {}), ...(r.tasks ? { tasks: r.tasks.map(fresh) } : {}) };
         };
         // A program's give under its retry key is checked here, once, before any routing (a Ledge task or an OpenRig row).
         if (msg.op !== 'give' || msg.external === undefined || !isRetryKey(msg.by, msg.rid)) return reply(await route());
@@ -2197,7 +2221,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     challenges: createChallengeStore(),
     credential: id => mobile.credential(id),
     setCredential: (id, c) => mobile.setCredential(id, c),
-    tasks: () => tasks.all(), routines: () => routineList.all(), contextNear: () => contextPrefs.near, ...(usage ? { usage: () => { const st = usage.state(); return { harnesses: st.harnesses, prefs: st.prefs }; } } : {}),
+    // A copy of a task given to another machine stays off the phone until lot 3 draws it (#81, the lead's interim).
+    tasks: () => tasks.all().filter(t => !t.ownerMachine), routines: () => routineList.all(), contextNear: () => contextPrefs.near, ...(usage ? { usage: () => { const st = usage.state(); return { harnesses: st.harnesses, prefs: st.prefs }; } } : {}),
     // The Atelier on the phone: the user's projects, the sessions placed in them as on the desktop; a `projects.set` follows by `forward`.
     projects: () => projects,
     // A project's folders from the phone: this machine's, browsed from its home, its recent folders first; the others by their label.

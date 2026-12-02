@@ -49,6 +49,35 @@ describe('peer protocol (cross-machine sessions)', () => {
     expect(isPeerFrameType('snapshot')).toBe(false);
   });
 
+  it('round-trips the task items and frames of lot 2, and the fields tasks and threads gain', () => {
+    const entry = { at: AT, by: 'Otto', what: 'terminée', op: 'done' };
+    const frames = [
+      { type: 'peer.item', item: { ...message, re: 'r0', reAs: 'Otto' } },
+      { type: 'peer.item', item: { kind: 'task', rid: 't1', from: { id: 's1', name: 'Nova', tool: 'claude' }, to: 'Otto', task: 'c0ffee1', title: 'relire', text: 'la #81', at: AT } },
+      { type: 'peer.item', item: { kind: 'task.change', rid: 'c0ffee1~2', task: 'c0ffee1', state: 'done', ownerName: 'Otto', result: 'ok', entry, at: AT } },
+      { type: 'peer.item', item: { kind: 'task.cancel', rid: 'c0ffee1~cancel', task: 'c0ffee1', by: { id: 's1', name: 'Nova' }, reason: 'plus besoin', at: AT } },
+      { type: 'peer.ack', rid: 't1', outcome: 'accepted', to: { id: 'o1', name: 'Otto' }, args: { task: 'b0b0b0b' } },
+      { type: 'peer.tasks', requestId: 'q1', ids: ['c0ffee1'] },
+      { type: 'peer.tasks.result', requestId: 'q1', tasks: [{ task: 'c0ffee1', state: 'done', ownerName: 'Otto', result: 'ok', log: [entry] }], unknown: ['dead000'] }
+    ];
+    for (const f of frames) expect(PeerFrameSchema.parse(f)).toEqual(f);
+    const accept = { type: 'peer.identity.accept', requestId: 'i1', address: 'VM', mode: 'drop' };
+    expect(parseClientMessage(accept)).toEqual(accept);
+    expect(() => parseClientMessage({ ...accept, mode: 'keep' })).toThrow();
+    const result = { type: 'peer.identity.result', requestId: 'i1', ok: true, sent: 0, dropped: 2 };
+    expect(parseServerMessage(result)).toEqual(result);
+    const side = { name: 'VM', version: '0.73.0', id6: 'a3f9c1' };
+    const status = { address: 'VM', label: 'VM', direction: 'out', state: 'identity', since: AT, identity: { was: side, now: { ...side, id6: '7e21b0' } }, rows: [] };
+    expect(PeerStatusSchema.parse(status)).toEqual(status);
+    const copy = { id: 'c0ffee1', title: 'relire', giver: 's1', giverName: 'Nova', owner: 'remote:out:vm:o1', ownerName: 'VM:Otto', state: 'open', at: AT, updatedAt: AT, log: [],
+      ownerMachine: { link: 'out:vm', name: 'VM' }, seenAt: AT };
+    const held = { type: 'task.result', rid: 't1', task: copy, held: { machine: 'VM', why: 'down' } };
+    expect(parseServerMessage(held)).toEqual(held);
+    const there = { ...copy, owner: 'o1', ownerName: 'Otto', giver: `remote:${ID}:s1`, giverName: 'PC:Nova', giverMachine: { daemonId: ID, name: 'PC', task: 'c0ffee1' } };
+    delete (there as Partial<typeof copy>).ownerMachine;
+    expect(parseServerMessage({ type: 'task.updated', task: there })).toEqual({ type: 'task.updated', task: there });
+  });
+
   it('carries the held outcome with its args, and peer.status both ways', () => {
     const ack = { type: 'message.ack', rid: 'r1', outcome: 'held', reason: 'VM n\'est pas joignable', code: 'machine_old', args: { machine: 'VM', version: '0.72.0' } };
     expect(parseServerMessage(ack)).toEqual(ack);

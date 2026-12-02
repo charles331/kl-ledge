@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { LEDGE_GIVER, TASK_TEXT_MAX, TASK_TITLE_MAX, type ClientMessage, type Task } from '@ledge/protocol';
+import { HELD_TEXT, LEDGE_GIVER, TASK_TEXT_MAX, TASK_TITLE_MAX, taskClosed, type ClientMessage, type Task } from '@ledge/protocol';
 import { connect, type Client } from '../client.js';
 import { presentedKey } from '../auth.js';
 import { bareArgs, IN_SESSION, refusalLine, senderOf } from './from.js';
@@ -40,10 +40,29 @@ export function taskArgs(args: string[]): Op | undefined {
 const STATE: Record<Task['state'], string> = { open: 'à prendre', taken: 'prise', done: 'terminée', refused: 'refusée', dropped: 'abandonnée' };
 const time = (iso: string) => iso.slice(0, 16).replace('T', ' ');
 
+const DAY = 24 * 3600_000;
+/** A copy's state is as fresh as the daemon read it: a minute's slack covers the way to this terminal. */
+const FRESH_MS = 60_000;
+/** After this, an open copy's result has most likely expired on its owner's machine (D3: 90 days). */
+const LOST_MS = 90 * DAY;
+
+/** An open copy of a task given to another machine, not heard of lately (§5.6): since when, or that its result is likely
+ *  lost. Nothing for a task of this machine or a copy whose machine told its state just now. */
+export function copyNews(t: Task, now = Date.now()): string | undefined {
+  if (!t.ownerMachine || taskClosed(t)) return undefined;
+  const seen = t.seenAt ?? t.at;
+  const age = now - Date.parse(seen);
+  if (age < FRESH_MS) return undefined;
+  if (age > LOST_MS) return `sans nouvelles de ${t.ownerMachine.name} depuis le ${time(seen)} : résultat probablement perdu`;
+  return `sans nouvelles de ${t.ownerMachine.name} depuis le ${time(seen)}`;
+}
+
 /** A task whole: its head, its detail, its result, its history. */
-export function formatTask(t: Task): string {
+export function formatTask(t: Task, now = Date.now()): string {
+  const news = copyNews(t, now);
   return [
     `${t.id} · ${STATE[t.state]} · de ${t.giverName} à ${t.ownerName} · ${time(t.at)}`,
+    ...(news ? [news] : []),
     t.title,
     ...(t.text ? ['', t.text] : []),
     ...(t.result ? ['', `${t.state === 'done' ? 'Résultat' : 'Raison'} : ${t.result}`] : []),
@@ -71,9 +90,14 @@ export async function taskOnClient(client: Client, args: string[], by: string, m
     if (op.op === 'list') {
       const list = r.tasks ?? [];
       if (!list.length) return { line: op.all ? 'aucune tâche' : 'aucune tâche ouverte', code: 0 };
-      return { line: list.map(t => `${t.id}  ${STATE[t.state].padEnd(10)} ${t.giverName} → ${t.ownerName}  ${t.title}`).join('\n'), code: 0 };
+      return { line: list.map(t => { const news = copyNews(t); return `${t.id}  ${STATE[t.state].padEnd(10)} ${t.giverName} → ${t.ownerName}  ${t.title}${news ? `  (${news})` : ''}`; }).join('\n'), code: 0 };
     }
     const t = r.task!;
+    // A give to another machine kept in the outbox: the copy exists here, the task there once the machine answers.
+    if (op.op === 'give' && r.held) {
+      const held = `en attente : ${HELD_TEXT[r.held.why].fr(r.held.machine)}`;
+      return { line: external ? `tâche ${t.id}\n${held}` : `tâche ${t.id} pour ${t.ownerName}, ${held}`, code: 0 };
+    }
     switch (op.op) {
       // A program reads the id on the first line alone.
       case 'give': if (external) return { line: `tâche ${t.id}\nconfiée à ${t.ownerName} : suis-la avec ledge task show ${t.id} --from ${external}`, code: 0 };

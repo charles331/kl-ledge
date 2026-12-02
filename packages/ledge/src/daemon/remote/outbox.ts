@@ -9,11 +9,15 @@ export const inKey = (daemonId: string): string => `in:${daemonId}`;
 /** D2: towards a declared machine, items wait 7 days; D3: towards a declaring machine (a PC that stays off), 30 days. */
 export const OUT_TTL_MS = 7 * 24 * 3600 * 1000;
 export const IN_TTL_MS = 30 * 24 * 3600 * 1000;
-export const ttlOf = (key: string): number => key.startsWith('in:') ? IN_TTL_MS : OUT_TTL_MS;
-/** Messages waiting for one machine; past it a new message is refused, never an older one dropped. */
+/** D3: a task's change waits for its giver's machine 90 days, so its result outlives a PC that stays off for weeks. */
+export const TASK_CHANGE_TTL_MS = 90 * 24 * 3600 * 1000;
+export const ttlOf = (key: string, item?: PeerItem): number => item?.kind === 'task.change' ? TASK_CHANGE_TTL_MS : key.startsWith('in:') ? IN_TTL_MS : OUT_TTL_MS;
+/** Messages and task gives waiting for one machine; past it a new one is refused, never an older one dropped. */
 export const OUTBOX_MAX = 1000;
-/** Notices are Ledge's own and always taken, up to this bound. */
-const NOTICES_MAX = 1000;
+/** What a session writes counts in OUTBOX_MAX; Ledge's own items (notices, a task's changes and cancels) are always taken,
+ *  up to a bound of their own (spec §5.4). */
+const counted = (kind: PeerItem['kind']): boolean => kind === 'message' || kind === 'task';
+const OWN_MAX = 10000;
 
 export interface OutboxFile { peers: Record<string, PeerItem[]> }
 export type OutboxJournal = Journal<OutboxFile>;
@@ -26,7 +30,7 @@ export interface Outbox {
   items(key: string): readonly PeerItem[];
   /** The item of that rid was answered: it leaves the outbox. */
   ack(key: string, rid: string): PeerItem | undefined;
-  /** Messages (not notices) waiting for that machine. */
+  /** Messages and task gives (not Ledge's own items) waiting for that machine. */
   count(key: string): number;
   keys(): string[];
   /** Removes and returns the items past their machine's time (ttlOf), from the time each was written. */
@@ -45,8 +49,8 @@ export function createOutbox(o: { journal?: OutboxJournal; now?: () => string } 
     put(key, item) {
       const l = list(key);
       if (l.some(i => i.rid === item.rid)) return 'dup';
-      const same = l.filter(i => i.kind === item.kind).length;
-      if (same >= (item.kind === 'message' ? OUTBOX_MAX : NOTICES_MAX)) return 'full';
+      const same = l.filter(i => counted(i.kind) === counted(item.kind)).length;
+      if (same >= (counted(item.kind) ? OUTBOX_MAX : OWN_MAX)) return 'full';
       peers.set(key, [...l, item]); save();
       return 'ok';
     },
@@ -58,12 +62,12 @@ export function createOutbox(o: { journal?: OutboxJournal; now?: () => string } 
       const [item] = l.splice(i, 1); save();
       return item;
     },
-    count: key => list(key).filter(i => i.kind === 'message').length,
+    count: key => list(key).filter(i => counted(i.kind)).length,
     keys: () => [...peers.keys()].filter(k => list(k).length),
     expire() {
       const t = Date.parse(now()); const out: Array<[string, PeerItem]> = [];
       for (const [key, l] of peers) {
-        const keep = l.filter(i => { const old = t - Date.parse(i.at) > ttlOf(key); if (old) out.push([key, i]); return !old; });
+        const keep = l.filter(i => { const old = t - Date.parse(i.at) > ttlOf(key, i); if (old) out.push([key, i]); return !old; });
         peers.set(key, keep);
       }
       if (out.length) save();
