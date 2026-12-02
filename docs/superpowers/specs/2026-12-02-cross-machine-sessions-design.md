@@ -126,7 +126,8 @@ Variants set aside:
     with the hostname (D5). It is kept by the daemon with the machines list.
   - Inbound side: the declared side records each daemon that linked in, in `~/.ledge/peers.json` (id, name, version,
     last seen).
-  - Outbound side: the declaring side pins in `machines.json` the `daemonId` that first answered on each entry
+  - Outbound side: the declaring side pins the `daemonId` that first answered on each entry (lot 1 keeps the pins in
+    `~/.ledge/peers.json`, not `machines.json`, which the fronts rewrite whole)
     (§5.5, identity change).
 
 ### 5.2 Addressing

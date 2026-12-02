@@ -30,6 +30,35 @@ L'overlay ouvre `/ssh/<alias>` sur le même WebSocket loopback que son daemon lo
 
 Maquette autonome, archivée avec le chat : `docs/archive/mockups/ledge-multi-machine-chat.html`. Les chemins affichés sont illustratifs.
 
+## Sessions de plusieurs machines (#81)
+
+Une session écrit à une session d'une autre machine par son adresse `<machine>:<nom>` : `ledge send VM:Otto "…"`, ou le
+`SendMessage` de Claude vers `VM:Otto`, qui passe alors toujours par Ledge. Le destinataire répond à l'adresse qu'il lit
+(`PC:Nova`). Spec : `docs/superpowers/specs/2026-12-02-cross-machine-sessions-design.md`.
+
+- **Le lien.** Chaque daemon garde un lien vers chaque machine activée de sa liste : `ssh <alias> "bash -lc 'exec ledge bridge --peer'"`,
+  qui ouvre `/peer` sur le daemon distant. Ce lien ne porte que des trames `peer.*` (jamais d'instantané ni de broadcast). Il se rouvre
+  seul, de 2 s à 5 min d'attente. La machine déclarée répond par le même lien : rien à déclarer dans l'autre sens.
+- **Mettre à jour chaque machine.** Une machine dont Ledge ne connaît pas `--peer` est vue « trop ancienne » (`ledge who` donne sa
+  version) ; un Ledge à jour dont le daemon n'a pas redémarré, « daemon trop ancien : redémarre-le ».
+- **Le nom de la machine.** Celui que donne `ledge who` (colonne MACHINE) : le nom d'hôte réduit à `[A-Za-z0-9._-]`, gardé dans
+  `~/.ledge/peers.json`. Une machine déclarée est jointe par son libellé (s'il s'écrit ainsi et ne désigne rien d'autre), sinon
+  par son id ; une machine qui a déclaré celle-ci, par son nom. `local:` désigne toujours cette machine.
+- **Ce qui est garanti.** Un message pour une autre machine est écrit dans `~/.ledge/outbox.json` avant toute réponse. L'autre machine
+  l'acquitte une fois gardé chez elle, et ignore un renvoi (`~/.ledge/peer-seen.json`). Il part au moins une fois. S'il n'y a pas de
+  réponse, l'envoi dit `en attente`. Un message est jeté avec un avis à son auteur après 7 jours vers une machine déclarée, 30 jours
+  vers une machine qui a déclaré celle-ci, ou au retrait de la machine.
+- **Qui peut répondre (D4).** Une machine qui en a déclaré une autre lui fait confiance entière. Dans l'autre sens, une session ne
+  peut écrire qu'à une session qui lui a écrit dans les 30 derniers jours. La règle est vérifiée des deux côtés, à l'heure où la
+  réponse est écrite.
+- **Identité.** Chaque daemon a un id fait une fois (`~/.ledge/daemon-id`). Le premier qui répond sur une entrée y est épinglé
+  (`peers.json`). Si un autre daemon répond ensuite, les envois sont bloqués et `ledge who` montre « a changé d'identité ». Tant
+  que Réglages › Machines n'offre pas le choix (lot 3), en sortir demande de retirer puis de rajouter la machine. Les messages en
+  attente sont alors jetés, avec un avis à leurs auteurs.
+- **Ce qui s'affiche.** `ledge who` ajoute la colonne MACHINE, les sessions des autres machines par leur adresse, et une ligne par
+  machine sans liste fraîche. `ledge who --json` reste local (chaque ligne gagne `address` et `machine`) ; `--all-machines` ajoute
+  les autres. Jusqu'au lot 3, les cartes de Desktop, du téléphone et de la TUI montrent l'adresse brute (`PC:Nova`).
+
 ## Vérification prévue
 
 Connexions simultanées avec IDs identiques, déconnexion/reconnexion isolée, commandes envoyées à une seule machine, absence de repli implicite, séparation des dossiers et documents, puis contrôles de typage, tests et build.
