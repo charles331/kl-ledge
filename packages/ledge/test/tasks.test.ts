@@ -399,3 +399,41 @@ describe('Ledge\'s own items (routines)', () => {
     expect(tasks.all().find(x => x.id === t.id)?.state).toBe('open');
   });
 });
+
+describe('tasks given by a program outside Ledge', () => {
+  const ext = (op: Parameters<Tasks['run']>[0]['op'], extra: Partial<Parameters<Tasks['run']>[0]> = {}) => cmd('ext:gw', op, { external: 'gw', ...extra });
+  it('give: the owner gets the usual pointer naming « gw (hors Ledge) »', () => {
+    const t = ext('give', { to: 'Pim', title: 'Relis !118', text: 'Joffrey a commenté' }).task!;
+    expect(t).toMatchObject({ giver: 'ext:gw', giverName: 'gw (hors Ledge)', owner: 'pim', state: 'open' });
+    expect(told).toHaveLength(1);
+    expect(told[0]![0]).toBe('pim');
+    expect(ledgeTask(told[0]![1])).toMatchObject({ id: t.id, from: 'gw (hors Ledge)' });
+    expect(told[0]![1]).toContain('Tâche de gw (hors Ledge) : « Relis !118 »');
+  });
+  it('done: nothing is typed for the program, which reads the result with show and list', () => {
+    const t = ext('give', { to: 'Pim', title: 'Relis !118' }).task!; told = [];
+    cmd('pim', 'done', { task: t.id, text: 'relu, deux remarques' });
+    expect(told).toEqual([]);
+    expect(ext('show', { task: t.id }).task).toMatchObject({ state: 'done', result: 'relu, deux remarques' });
+    expect(ext('list', { all: true }).tasks!.map(x => x.id)).toEqual([t.id]);
+    expect(cmd('ext:other', 'show', { external: 'other', task: t.id }).reason).toContain("n'est ni à toi ni de toi");
+  });
+  it('cancel: the owner is told, as for a session giver', () => {
+    const t = ext('give', { to: 'Pim', title: 'Relis !118' }).task!; told = [];
+    expect(ext('cancel', { task: t.id, text: 'plus besoin' }).task).toMatchObject({ state: 'refused' });
+    expect(told).toHaveLength(1);
+    expect(told[0]![0]).toBe('pim');
+    expect(told[0]![1]).toContain('annulée par gw (hors Ledge)');
+  });
+  it('the owner ends: the task drops, nothing typed anywhere for the program (Review Focus 3)', () => {
+    const t = ext('give', { to: 'Pim', title: 'Relis !118' }).task!; told = [];
+    store.upsert({ ...store.get('pim')!, state: 'exited' });
+    expect(tasks.all().find(x => x.id === t.id)).toMatchObject({ state: 'dropped' });
+    expect(told).toEqual([]);
+  });
+  it('a program holds no task, and asks the user nothing', () => {
+    const t = cmd('otto', 'give', { to: 'Pim', title: 'x' }).task!;
+    for (const op of ['take', 'done', 'refuse', 'pass', 'seen'] as const) expect(ext(op, { task: t.id, text: 'r', to: 'Nova' }).reason).toBe('un programme hors Ledge confie, suit ou annule ; il ne tient pas de tâche');
+    expect(ext('give', { to: 'ledge', title: 'Décide' }).reason).toBe("un programme hors Ledge n'écrit pas à l'utilisateur");
+  });
+});

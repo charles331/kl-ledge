@@ -9,6 +9,7 @@ import { startServer } from '../src/daemon/server.js';
 import { History } from '../src/daemon/history.js';
 import { writeProjects } from '../src/daemon/projects.js';
 import { connect } from '../src/client.js';
+import { sessionKey } from '../src/auth.js';
 import type { Tmux } from '../src/tmux.js';
 import { until } from './helpers.js';
 
@@ -77,5 +78,27 @@ describe('session.message from a program', () => {
     c.send({ type: 'message.read', id: 'm123456', by: 'ext:gw' });
     expect(await c.next('message.body', 3000)).toMatchObject({ reason: 'un programme hors Ledge se nomme avec --from' });
     c.close();
+  });
+});
+
+describe('task.cmd from a program', () => {
+  const task = async (m: Record<string, unknown>) => {
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    try { c.send({ type: 'task.cmd', rid: `t-${Math.random()}`, ...m } as never); return await c.next('task.result', 3000); } finally { c.close(); }
+  };
+  it('gives without a key, and the owner gets the pointer', async () => {
+    const r = await task({ by: 'ext:gw', external: 'gw', op: 'give', to: 'Pim', title: 'Relis !118' });
+    expect(r.task).toMatchObject({ giver: 'ext:gw', giverName: 'gw (hors Ledge)', owner: 'a' });
+    await until(() => typed('ledge-a').length === 1, 3000);
+    expect(typed('ledge-a')[0]).toContain('from="gw (hors Ledge)"');
+    expect((await task({ by: 'ext:gw', external: 'gw', op: 'show', task: r.task!.id })).task).toMatchObject({ id: r.task!.id });
+  });
+  it('a session acting without its key is still refused (#152)', async () => {
+    expect((await task({ by: 'b', op: 'give', to: 'Pim', title: 'x' })).reason).toContain("n'a pas de clé");
+    expect((await task({ by: 'b', key: sessionKey('b'), op: 'give', to: 'Pim', title: 'x' })).task).toBeDefined();
+  });
+  it('an ext: id without its name, or a taken name, is refused', async () => {
+    expect((await task({ by: 'ext:gw', op: 'give', to: 'Pim', title: 'x' })).reason).toBe('un programme hors Ledge se nomme avec --from');
+    expect((await task({ by: 'ext:nova', external: 'nova', op: 'give', to: 'Pim', title: 'x' })).reason).toBe("le nom nova est déjà celui d'une session ou d'un siège");
   });
 });

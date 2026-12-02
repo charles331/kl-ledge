@@ -1931,8 +1931,11 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         // A client naming itself `ledge` only reads (#142): a decision is answered through task.answer (the user's, confirmed),
         // straight to the tasks, never through here.
         if (msg.by === LEDGE_GIVER && !LEDGE_READS.has(msg.op)) return reply({ type: 'task.result', rid: msg.rid, reason: 'seul ledge decide agit sur une tâche au nom de Ledge' });
+        // A program outside Ledge (`--from`): its id must be its name's and its name nobody else's; the token is its only proof, no key.
+        const forged = checkExternal(msg) ?? (msg.external !== undefined ? externalRefusal(store, msg.external) : undefined);
+        if (forged) return reply({ type: 'task.result', rid: msg.rid, reason: forged });
         // A session acts on a task in its own name only, as `action.run` (#152): its key says who it is. Reading needs none.
-        if (msg.by !== LEDGE_GIVER && !LEDGE_READS.has(msg.op)) {
+        if (msg.by !== LEDGE_GIVER && msg.external === undefined && !LEDGE_READS.has(msg.op)) {
           const wrong = notItsKey(msg.by, msg.key);
           if (wrong) return reply({ type: 'task.result', rid: msg.rid, reason: wrong });
         }
