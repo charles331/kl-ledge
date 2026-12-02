@@ -164,7 +164,7 @@ function requestPath(url: string | undefined): string {
 /** Why a handshake is refused, or null when path, origin, host and token all pass. The reason is safe to log. */
 function refusal(req: IncomingMessage, token: string): 'path' | 'origin' | 'host' | 'auth' | null {
   const path = requestPath(req.url);
-  if (!(path === '/' || (path.startsWith('/ssh/') && SshAliasSchema.safeParse(path.slice(5)).success))) return 'path';
+  if (!(path === '/' || path === '/peer' || (path.startsWith('/ssh/') && SshAliasSchema.safeParse(path.slice(5)).success))) return 'path';
   if (!originAllowed(req.headers.origin)) return 'origin';
   if (!hostAllowed(req.headers.host)) return 'host';
   if (!requestAuthorized(req.headers, token)) return 'auth';

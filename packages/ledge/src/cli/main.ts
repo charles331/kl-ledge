@@ -23,7 +23,7 @@ ledge handover "<bilan>" | show                              the relief brief, w
 ledge close <session>… [--json]                              close sessions cleanly (their conversation stays resumable)
 ledge adopt <session>                                        Bring into Ledge: drive a session started without Ledge
 ledge tui [--notify bell|osc9|off] [--here]                  follow and answer the sessions (in a Ledge tab of Windows Terminal unless --here)
-ledge bridge                                                 exchange Ledge messages over SSH stdio
+ledge bridge [--peer]                                        exchange Ledge messages over SSH stdio (--peer: another machine's daemon)
 ledge --version                                              print the installed version`;
 
 
@@ -62,7 +62,11 @@ async function main(argv: string[]): Promise<number> {
     case 'adopt': { const { runAdopt } = await import('./adopt.js'); const r = await runAdopt(rest); console.log(r.line); return r.code; }
     case 'close': { const { runClose } = await import('./action.js'); const r = await runClose(rest); console.log(r.line); return r.code; }
     case 'tui': { const { runTui } = await import('../tui/index.js'); return runTui(rest); }
-    case 'bridge': { const { bridge } = await import('./bridge.js'); await bridge(); return 0; }
+    case 'bridge': {
+      // `--peer`: another machine's daemon linking to this one (cross-machine sessions); without it, a front's link.
+      if (rest.includes('--peer')) { const { peerBridge } = await import('./bridge.js'); await peerBridge(); return 0; }
+      const { bridge } = await import('./bridge.js'); await bridge(); return 0;
+    }
     case 'claude': case 'codex': case 'cursor': { const { launch } = await import('./launch.js'); return launch(cmd, rest); }
     case 'shell': { const { shell } = await import('./shell.js'); return shell(rest); }
     case 'attach': { const { attach } = await import('./attach.js'); return attach(rest.find(a => !a.startsWith('--')) ?? '', { readOnly: rest.includes('--read-only') }); }

@@ -112,14 +112,16 @@ export function superviseOutbound(o: {
     timer = undefined;
     if (stopped) return;
     o.connecting();
+    // A link its owner refused is closed here: that close is not news to the owner.
+    let refused = false;
     current = o.attempt({
       linked(welcome, channel) {
-        if (!o.linked(welcome, channel)) { current = undefined; channel.close(); return; }
+        if (!o.linked(welcome, channel)) { refused = true; current = undefined; channel.close(); later(); return; }
         wait = BACKOFF_MIN_MS;
       },
       failed(c) { current = undefined; o.failed(c); later(); },
-      frame: f => o.frame(f),
-      closed(detail) { current = undefined; o.closed(detail); later(); }
+      frame: f => { if (!refused) o.frame(f); },
+      closed(detail) { if (refused) return; current = undefined; o.closed(detail); later(); }
     });
   }
   start();
@@ -152,9 +154,11 @@ export function acceptInbound(ws: WebSocket, o: {
       clearTimeout(timer);
       if (!f.success || f.data.type !== 'peer.hello') { channel.send({ type: 'peer.refused', reason: 'bad-hello' }); ws.close(1008); return; }
       const answer = o.hello(f.data, channel);
+      // Welcomed before the answer goes: the other side may write at once.
+      welcomed = answer.type === 'peer.welcome';
       channel.send(answer);
-      if (answer.type !== 'peer.welcome') { ws.close(1008); return; }
-      welcomed = true; return;
+      if (!welcomed) ws.close(1008);
+      return;
     }
     if (!f.success) { log(`peer: frame dropped (${String((raw as { type?: unknown } | null)?.type ?? '?')})`); return; }
     o.frame(f.data);

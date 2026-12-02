@@ -87,6 +87,18 @@ export const PEER_TEXT = {
     fr: (a: Record<string, string>) => `${a.to} désigne une session d'ici et une session de ${a.machine} : écris local:${a.to} ou ${a.remote}`,
     en: (a: Record<string, string>) => `${a.to} names a session here and a session on ${a.machine}: write local:${a.to} or ${a.remote}`
   },
+  name_elsewhere: {
+    fr: (a: Record<string, string>) => `aucune session Ledge nommée ${a.to} ici ; sur ${a.machine} : ledge send ${a.remote}`,
+    en: (a: Record<string, string>) => `no Ledge session named ${a.to} here; on ${a.machine}: ledge send ${a.remote}`
+  },
+  machine_self: {
+    fr: (a: Record<string, string>) => `${a.machine} est cette machine-ci`,
+    en: (a: Record<string, string>) => `${a.machine} is this very machine`
+  },
+  not_saved: {
+    fr: (a: Record<string, string>) => `message non enregistré pour ${a.machine} : ${a.why}`,
+    en: (a: Record<string, string>) => `message not saved for ${a.machine}: ${a.why}`
+  },
   machine_old: {
     fr: (a: Record<string, string>) => `Ledge sur ${a.machine} est trop ancien (${a.version}) : mets-le à jour`,
     en: (a: Record<string, string>) => `Ledge on ${a.machine} is too old (${a.version}): update it`

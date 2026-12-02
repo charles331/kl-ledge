@@ -49,7 +49,7 @@ describe('peer protocol (cross-machine sessions)', () => {
 
   it('writes every refusal code and every held text in French and in English', () => {
     const args = { machine: 'VM', known: 'VM, Labo', ids: 'a3f9c1, 7e21b0', to: 'Otto', remote: 'VM:Otto', version: '0.72.0', was: 'a3f9c1', now: '7e21b0',
-      count: '1000', since: AT, days: '30' };
+      count: '1000', since: AT, days: '30', why: 'disque plein' };
     for (const [code, t] of Object.entries(PEER_TEXT)) {
       expect(isPeerCode(code)).toBe(true);
       for (const text of [t.fr(args), t.en(args)]) { expect(text.length).toBeGreaterThan(10); expect(text).not.toContain('undefined'); }

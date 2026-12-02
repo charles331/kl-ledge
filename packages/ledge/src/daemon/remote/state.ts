@@ -35,6 +35,8 @@ export interface PeerState {
   contact(peer: string, here: string, there: string, at: string): void;
   /** `here` may write to `there` on `peer` at `writtenAt`: `there` wrote to it within CONTACT_MS before. */
   inContact(peer: string, here: string, there: string, writtenAt: string): boolean;
+  /** The contacts with `peer` still within their window, newest first. */
+  contactsOf(peer: string): Contact[];
   flush(): Promise<void>;
 }
 
@@ -78,6 +80,10 @@ export function createPeerState(o: { idFile: string; hostname: string; journal?:
     inContact(peer, here, there, writtenAt) {
       const t = Date.parse(writtenAt);
       return file.contacts.some(c => c.peer === peer && c.here === here && c.there === there && t <= Date.parse(c.at) + CONTACT_MS);
+    },
+    contactsOf(peer) {
+      const oldest = Date.parse(now()) - CONTACT_MS;
+      return file.contacts.filter(c => c.peer === peer && Date.parse(c.at) >= oldest).sort((a, b) => b.at.localeCompare(a.at));
     },
     flush: async () => { await o.journal?.flush?.(); }
   };
