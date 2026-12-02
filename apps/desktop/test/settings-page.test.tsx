@@ -75,7 +75,7 @@ describe('the Settings page', () => {
     expect(within(tab('Machines')).getByRole('img', { name: 'A machine is offline' })).toBeVisible();
   });
 
-  it('Keyboard shortcuts: « Anywhere in Windows » first, the island’s own as the daemon holds it with « Edit » to Settings › Notch, then the app’s table under « In Ledge Desktop », Ctrl , first', async () => {
+  it('Keyboard shortcuts: « Anywhere in Windows » first, the island’s own as the daemon holds it with « Edit » to Settings › Island, then the app’s table under « In Ledge Desktop », Ctrl , first', async () => {
     const { d, user } = await boot({ projects: TWO_PROJECTS });
     d.push({ type: 'island', prefs: { ...DEFAULT_ISLAND_PREFS, shortcut: 'Ctrl Shift K' } });
     await user.keyboard('{Control>},{/Control}');

@@ -28,14 +28,14 @@ async function booted(page: Page) {
   await expect(page.locator('.ide-dockview .dv-tab').first()).toBeVisible();
 }
 
-/** The overview is up, then the status bar's island state opens Settings › Notch. */
+/** The overview is up, then the status bar's island state opens Settings › Island. */
 async function openIsland(page: Page) {
   await expect(footerState(page)).toHaveText('Island active');
   await footerState(page).click();
   await expect(heading(page)).toHaveText('Island');
 }
 
-test('Settings › Notch: every control sends island.set with the whole settings, « Setting saved » once the daemon broadcasts, the preview follows', async ({ page }) => {
+test('Settings › Island: every control sends island.set with the whole settings, « Setting saved » once the daemon broadcasts, the preview follows', async ({ page }) => {
   const daemon = await fakeDaemon(page, eight, { projects: twoProjects });
   await page.goto('/'); await booted(page);
   await openIsland(page);

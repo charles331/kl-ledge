@@ -28,7 +28,7 @@ async function confirm(d: MockDaemon, count: number): Promise<IslandPrefs> {
   return prefs;
 }
 
-/** The app on a daemon that holds `prefs` for the island (null: none set; 'unknown': a daemon that never speaks of them), then Settings › Notch. */
+/** The app on a daemon that holds `prefs` for the island (null: none set; 'unknown': a daemon that never speaks of them), then Settings › Island. */
 async function open(prefs: IslandPrefs | null | 'unknown' = null) {
   const env = await boot({ projects: TWO_PROJECTS });
   if (prefs !== 'unknown') env.d.push({ type: 'island', prefs });
