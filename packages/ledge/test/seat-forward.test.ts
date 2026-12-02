@@ -231,11 +231,13 @@ describe('review of 75e688a2', () => {
     expect(await ask(msg, 'message.ack')).toMatchObject({ outcome: 'accepted' });
     expect(await ask(msg, 'message.ack')).toMatchObject({ outcome: 'accepted' });
     expect(await ask({ ...msg, text: 'autre chose' }, 'message.ack')).toEqual({ type: 'message.ack', rid: 'ext:gw:mr118', outcome: 'refused', code: 'key_reused', reason: 'la clé --id mr118 a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé' });
+    // A message's key given again as a task is another request too.
+    expect(await ask({ type: 'task.cmd', rid: 'ext:gw:mr118', by: 'ext:gw', external: 'gw', op: 'give', to: 'Max', title: 'x', seatRows: true }, 'task.result')).toMatchObject({ code: 'key_reused' });
     expect(fwd.calls).toHaveLength(1);
-    const give = { type: 'task.cmd', rid: 'ext:gw:mr118', by: 'ext:gw', external: 'gw', op: 'give', to: 'Max', title: 'x', seatRows: true };
+    const give = { type: 'task.cmd', rid: 'ext:gw:t1', by: 'ext:gw', external: 'gw', op: 'give', to: 'Max', title: 'x', seatRows: true };
     expect(await ask(give, 'task.result')).toMatchObject({ qitem: 'q-123' });
     store.upsert(mk('o2', 'Ops', { source: 'hook_only', tmuxSession: null, tool: 'claude', rig: { seat: 'ops@kernel', name: 'kernel' } }));
-    expect(await ask({ ...give, to: 'Ops' }, 'task.result')).toMatchObject({ code: 'key_reused', reason: 'la clé --id mr118 a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé' });
+    expect(await ask({ ...give, to: 'Ops' }, 'task.result')).toMatchObject({ code: 'key_reused' });
     expect(await ask({ ...give, title: 'y' }, 'task.result')).toMatchObject({ code: 'key_reused' });
     expect(fwd.calls).toHaveLength(2);
   });
@@ -252,5 +254,42 @@ describe('review of 75e688a2', () => {
     await ask(give, 'task.result'); fwd.set({ task: { ok: true, qitem: 'q-9' } });
     expect(await ask(give, 'task.result')).toMatchObject({ qitem: 'q-9' });
     expect(fwd.calls).toHaveLength(2);
+  });
+});
+
+describe('review of 0f1822e4: one record per key, checked before any routing', () => {
+  const REUSED = { code: 'key_reused', reason: 'la clé --id mr118 a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé' };
+  it('a message key sent to a session, then to a seat, is refused before OpenRig is asked (finding 1)', async () => {
+    const msg = { type: 'session.message', rid: 'ext:gw:mr118', from: 'ext:gw', external: 'gw', to: 'Pim', text: 'Joffrey a commenté' };
+    expect(await ask(msg, 'message.ack')).toMatchObject({ outcome: expect.stringMatching(/accepted|queued/) });
+    expect(await ask({ ...msg, to: 'Max' }, 'message.ack')).toMatchObject({ outcome: 'refused', ...REUSED });
+    expect(fwd.calls).toEqual([]);
+  });
+  it('a task key that made a Ledge task, then aimed at a seat, makes no row (finding 1)', async () => {
+    const give = { type: 'task.cmd', rid: 'ext:gw:mr118', by: 'ext:gw', external: 'gw', op: 'give', to: 'Pim', title: 'Relis !118', seatRows: true };
+    const first = await ask(give, 'task.result');
+    expect(first.task).toMatchObject({ owner: 'a' });
+    expect(await ask({ ...give, to: 'Max' }, 'task.result')).toMatchObject(REUSED);
+    expect(await ask(give, 'task.result')).toMatchObject({ task: { id: first.task!.id } });
+    expect(fwd.calls).toEqual([]);
+  });
+  it('a newline moved from the title to the detail is another request (finding 3)', async () => {
+    const give = { type: 'task.cmd', rid: 'ext:gw:mr118', by: 'ext:gw', external: 'gw', op: 'give', to: 'Max', title: 'A\nB', text: 'C', seatRows: true };
+    expect(await ask(give, 'task.result')).toMatchObject({ qitem: 'q-123' });
+    expect(await ask({ ...give, title: 'A', text: 'B\nC' }, 'task.result')).toMatchObject(REUSED);
+    expect(fwd.calls).toHaveLength(1);
+  });
+  it('the record outlives a daemon restart: the key, first to a session, is refused to a seat after it', async () => {
+    let saved: unknown;
+    const keys = { load: () => saved as never, save: (s: unknown) => { saved = s; } };
+    await srv.close();
+    const start = () => startServer({ store, tmux, port: 0, history: new History({ dir: mkdtempSync(join(tmpdir(), 'ledge-seat-forward-history-')) }), seatForward: fwd.f, retryKeys: keys, openrig: { state: async () => STATE } as never });
+    srv = await start();
+    const msg = { type: 'session.message', rid: 'ext:gw:mr118', from: 'ext:gw', external: 'gw', to: 'Pim', text: 'Joffrey a commenté' };
+    const first = await ask(msg, 'message.ack');
+    await srv.close(); srv = await start();
+    expect(await ask(msg, 'message.ack')).toEqual(first);
+    expect(await ask({ ...msg, to: 'Max' }, 'message.ack')).toMatchObject({ outcome: 'refused', ...REUSED });
+    expect(fwd.calls).toEqual([]);
   });
 });

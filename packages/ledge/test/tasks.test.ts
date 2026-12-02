@@ -455,4 +455,13 @@ describe('a program\'s give resent with the same key (--id)', () => {
       expect(give(x)).toEqual({ type: 'task.result', rid: 'ext:gw:mr118', code: 'key_reused', reason: 'la clé --id mr118 a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé' });
     expect(give({}).task!.id).toBe(a.id);
   });
+  it('an address that resolves to nobody is another recipient; the first one, gone, still finds its task (review of 0f1822e4, finding 4)', () => {
+    const give = (to: string) => tasks.run({ type: 'task.cmd', rid: 'ext:gw:mr118', by: 'ext:gw', external: 'gw', op: 'give', to, title: 'Relis !118' });
+    const a = give('Pim').task!;
+    expect(give('NoSuchRecipient')).toMatchObject({ code: 'key_reused' });
+    store.upsert({ ...store.get('pim')!, state: 'exited' });
+    expect(give('Pim').task!.id).toBe(a.id);
+    expect(give('pim').task!.id).toBe(a.id);
+    expect(give('Nova')).toMatchObject({ code: 'key_reused' });
+  });
 });

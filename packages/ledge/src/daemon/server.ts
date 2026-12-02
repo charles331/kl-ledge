@@ -43,7 +43,8 @@ import { claudeSlashRefusal, createCommands, type Commands } from './commands.js
 import { createOpenRig, execRun, type OpenRig } from './openrig.js';
 import { checkExternal, externalRefusal, externalSenderName, keyReused } from './external.js';
 import { createSeatForwarder, forwardEnv, rowId, type SeatForwarder, type SeatTaskOutcome } from './seatForward.js';
-import { formatLedgeNotice, sendPrint, subRid } from './crossSession.js';
+import { formatLedgeNotice, subRid } from './crossSession.js';
+import { createRetryKeys, isRetryKey, requestPrint, type RetryKeysJournal } from './retryKeys.js';
 import { createHumanChannel, type HumanChannelService } from './openrigHuman.js';
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, EXCHANGES_DEFAULT, type MissionsService } from './openrigMissions.js';
@@ -213,7 +214,7 @@ function logDroppedRequest(id: string, ev: SessionEvent, before: Session | undef
 /** The reports an agent may have waiting on the user at once (issue #9). */
 const REPORTS_OPEN_MAX = 5;
 
-export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; processes?: Processes; adopt?: AdoptOptions; peers?: () => readonly ClaudePeer[]; mail?: MailJournal; tasks?: TasksJournal; routines?: RoutinesJournal; handoverBriefMs?: number; attachments?: AttachmentStore;
+export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; processes?: Processes; adopt?: AdoptOptions; peers?: () => readonly ClaudePeer[]; mail?: MailJournal; tasks?: TasksJournal; retryKeys?: RetryKeysJournal; routines?: RoutinesJournal; handoverBriefMs?: number; attachments?: AttachmentStore;
   /** Reports (issue #9): how `gh` runs, whether it can create an issue, the system line, the daemon log read; a test gives its own. */
   report?: { run?: ForgeRun; ready?: () => Promise<boolean>; system?: () => Promise<string>; logFile?: string; login?: () => Promise<string | undefined> };
   /** Each harness's account limits (docs/mockups/ledge-harness-usage.html): the daemon's own, started with it; tests give one or none. */ usage?: UsageService;
@@ -650,14 +651,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** Who a forwarded message or task says it comes from: a session's name, or a program's label. */
   const senderName = (id: string): string | undefined => externalSenderName(id) ?? store.get(id)?.name;
   /** A forward per rid, the oldest forgotten past MAX_SEEN: a script retrying the same message does not send it twice. */
-  const forwards = new Map<string, { ack: Promise<MessageAck>; print: string }>();
+  const forwards = new Map<string, Promise<MessageAck>>();
   /** A message to a seat Ledge cannot type into, through `rig send`. A program waits for OpenRig's answer; a session is
    *  answered `queued` at once (Codex's 4 s hook), and only a failure comes back, typed as the refused-delivery notice. */
   function forwardMessage(msg: Extract<ClientMessage, { type: 'session.message' }>, seat: string): Promise<MessageAck> {
-    // The same rid again: the same send answers as before; another seat or text under it is refused, the first stands.
-    const print = sendPrint(seat, msg.text);
     const again = forwards.get(msg.rid);
-    if (again) return again.print === print ? again.ack : Promise.resolve({ type: 'message.ack', rid: msg.rid, outcome: 'refused', ...keyReused(msg.from, msg.rid) });
+    if (again) return again;
     const sender = senderName(msg.from);
     if (!sender) return Promise.resolve({ type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: 'session émettrice inconnue' });
     const sent = seatForward.message(seat, sender, msg.text);
@@ -666,7 +665,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       ? sent.then(r => r.ok ? { type: 'message.ack', rid: msg.rid, outcome: 'accepted' } : { type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: r.reason })
       : Promise.resolve({ type: 'message.ack', rid: msg.rid, outcome: 'queued' });
     if (!waits) void sent.then(r => { if (!r.ok) { log(`seat message ${msg.rid} to ${seat} failed: ${r.reason}`); tellFailure(msg.from, seat, msg.text, r.reason, msg.rid); } });
-    forwards.set(msg.rid, { ack, print });
+    forwards.set(msg.rid, ack);
     if (forwards.size > MAX_SEEN) forwards.delete(forwards.keys().next().value!);
     // A refusal is not kept: the same rid may be tried again.
     void ack.then(a => { if (a.outcome === 'refused') forwards.delete(msg.rid); });
@@ -676,7 +675,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
    *  then is answered `forwarded` and told later only of a failure, as the refused-delivery notice. */
   type TaskResultMsg = Extract<ServerMessage, { type: 'task.result' }>;
   /** A give to a seat per giver and rid, the oldest forgotten past MAX_SEEN: a resent give answers again, never makes a second row. */
-  const taskForwards = new Map<string, { job: Promise<SeatTaskOutcome>; print: string }>();
+  const taskForwards = new Map<string, Promise<SeatTaskOutcome>>();
   async function forwardTask(msg: Extract<ClientMessage, { type: 'task.cmd' }>, seat: string): Promise<TaskResultMsg> {
     const result = (x: { qitem?: string; reason?: string; code?: string; forwarded?: true }): TaskResultMsg => ({ type: 'task.result', rid: msg.rid, ...x });
     // An older CLI reads `task` only: it would report a failure while the row exists, and a retry would make another.
@@ -685,17 +684,13 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (!name) return result({ reason: 'session inconnue' });
     if (!msg.title) return result({ reason: 'il faut un titre' });
     const key = `${msg.by}\n${msg.rid}`;
-    // The same give again answers as before; another seat, title or detail under its key is refused, the first stands.
-    const print = sendPrint(seat, msg.title, msg.text ?? '');
-    const known = taskForwards.get(key);
-    if (known && known.print !== print) return result(keyReused(msg.by, msg.rid));
-    let job = known?.job;
+    let job = taskForwards.get(key);
     const first = !job;
     if (!job) {
       // OpenRig already holding this row id for another seat or body (after a restart): the key's refusal too.
       job = seatForward.task(seat, { name, source: externalNameOf(msg.by) ?? name }, msg.title, msg.text, rowId(msg.by, msg.rid))
         .then(r => !r.ok && r.reused ? { ok: false as const, ...keyReused(msg.by, msg.rid) } : r);
-      taskForwards.set(key, { job, print });
+      taskForwards.set(key, job);
       if (taskForwards.size > MAX_SEEN) taskForwards.delete(taskForwards.keys().next().value!);
       // A refusal is not kept: the same give may be tried again.
       void job.then(r => { if (!r.ok) taskForwards.delete(key); });
@@ -707,6 +702,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (first) void job.then(x => { if (!x.ok) { log(`seat task ${msg.rid} to ${seat} failed: ${x.reason}`); tellFailure(msg.by, seat, msg.title!, x.reason, msg.rid); } });
     return result({ forwarded: true });
   }
+  const retryKeys = createRetryKeys(opts.retryKeys);
   const tasks = createTasks({ store, mailbox, now, ...(opts.tasks ? { journal: opts.tasks } : {}), brain: (p, answer, by, at) => applyProposal(p, answer, by, at, notesDir()), onTask: (task, entry) => {
     broadcast({ type: 'task.updated', task });
     tellNotices();
@@ -1929,14 +1925,20 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         // A program outside Ledge (`--from`): its id must be its name's, and its name nobody else's.
         const forged = checkExternal(msg) ?? (msg.external !== undefined ? externalRefusal(store, msg.external) : undefined);
         if (forged) return reply({ type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: forged });
-        const to = parseBroadcastAddress(msg.to);
-        if (to) return reply(broadcastFromSession({ store, projects, mailbox, sent: mailSent, now }, msg, to));
-        // An OpenRig seat: the mailbox types into one whose pane Ledge adopted, OpenRig carries it to the others. Claude's own
-        // SendMessage (`intercept`) keeps its path.
-        const seat = msg.intercept ? undefined : await seatFor(msg.to);
-        if (seat?.typed) return reply(mailbox.submit(msg, { target: seat.typed }));
-        if (seat) return reply(await forwardMessage(msg, seat.seat));
-        return reply(mailbox.submit(msg));
+        const route = async (): Promise<MessageAck> => {
+          const to = parseBroadcastAddress(msg.to);
+          if (to) return broadcastFromSession({ store, projects, mailbox, sent: mailSent, now }, msg, to);
+          // An OpenRig seat: the mailbox types into one whose pane Ledge adopted, OpenRig carries it to the others. Claude's own
+          // SendMessage (`intercept`) keeps its path.
+          const seat = msg.intercept ? undefined : await seatFor(msg.to);
+          if (seat?.typed) return mailbox.submit(msg, { target: seat.typed });
+          if (seat) return forwardMessage(msg, seat.seat);
+          return mailbox.submit(msg);
+        };
+        // A program's retry key is checked here, once, before any routing: whichever path the first send took.
+        if (msg.external === undefined || !isRetryKey(msg.from, msg.rid)) return reply(await route());
+        return reply(await retryKeys.once(msg.rid, requestPrint(['message', msg.to, msg.text, msg.summary ?? null]), route,
+          { refused: a => a.outcome === 'refused', reused: () => ({ type: 'message.ack', rid: msg.rid, outcome: 'refused', ...keyReused(msg.from, msg.rid) }) }));
       }
       // The user's own: a notice to each recipient.
       case 'session.broadcast': return reply(broadcastFromUser({ store, projects, mailbox, seen: userBroadcasts }, msg));
@@ -2045,12 +2047,18 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           const why = msg.op === 'give' ? await checkProposal(msg.brain, pending, notesDir()) : 'une proposition de note se donne (give)';
           if (why) return reply({ type: 'task.result', rid: msg.rid, reason: why });
         }
-        // A task to an OpenRig seat becomes a queue row, never a Ledge task: its closure is OpenRig's.
-        if (msg.op === 'give' && msg.to && msg.to.trim().toLowerCase() !== LEDGE_GIVER) {
-          const seat = await seatFor(msg.to);
-          if (seat) return reply(await forwardTask(msg, seat.seat));
-        }
-        return reply(tasks.run(msg));
+        const route = async (): Promise<TaskResultMsg> => {
+          // A task to an OpenRig seat becomes a queue row, never a Ledge task: its closure is OpenRig's.
+          if (msg.op === 'give' && msg.to && msg.to.trim().toLowerCase() !== LEDGE_GIVER) {
+            const seat = await seatFor(msg.to);
+            if (seat) return forwardTask(msg, seat.seat);
+          }
+          return tasks.run(msg) as TaskResultMsg;
+        };
+        // A program's give under its retry key is checked here, once, before any routing (a Ledge task or an OpenRig row).
+        if (msg.op !== 'give' || msg.external === undefined || !isRetryKey(msg.by, msg.rid)) return reply(await route());
+        return reply(await retryKeys.once(msg.rid, requestPrint(['task', msg.to ?? null, msg.title ?? null, msg.text ?? null]), route,
+          { refused: a => a.reason !== undefined, reused: () => ({ type: 'task.result', rid: msg.rid, ...keyReused(msg.by, msg.rid) }) }));
       }
       // The brain's screens (lot 4): a proposal's buttons, Réglages › Notes and its two writes.
       // Routines: anyone local reads them; a session acts in its own name only, its key checked as for a task.

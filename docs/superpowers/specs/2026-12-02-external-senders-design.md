@@ -108,13 +108,15 @@ For OpenRig seats, two ways were weighed:
   new send across a daemon restart): optional, allowed only with `--from`; `[A-Za-z0-9._:-]`, at most 64 characters;
   scoped per sender name (the rid is `ext:<name>:<key>`, so two programs may use the same key). The same sender and key
   are the same message or give: delivered or made once. A task to a seat passes a row id derived from it
-  (`rig queue create --id qitem-ledge-task-<hash>`). Bounds: the mailbox journals its last 1000 rids across restarts; a
-  task to a session keeps its key as long as the task is kept; seat message forwards are remembered in memory (1000,
-  until the daemon restarts). Without `--id` every run is a new message.
+  (`rig queue create --id qitem-ledge-task-<hash>`). Bounds: one record per key (sender and key) holds the whole
+  request (kind, address as typed, fields as a JSON array, hashed) and its first answer; it is checked once, before any
+  routing, and the last 1000 keys are journaled across restarts (`~/.ledge/keys.json`). Past them, a task to a session
+  keeps its key as long as the task is kept, and a task to a seat keeps its stable OpenRig row id. Without `--id` every
+  run is a new message.
   A key sent again with another recipient or text is refused; the first send stands (Eli, 2026-12-02, after review-qa's
   second review). The refusal says « la clé --id <clé> a déjà servi pour un autre envoi (autre destinataire ou autre
-  texte) ; le premier envoi reste : change de clé » (in English when the CLI is), and the command exits non-zero. Ledge
-  journals a short hash of the recipient and text next to each key it keeps; OpenRig's own answers (`qitem_id_reuse`,
+  texte) ; le premier envoi reste : change de clé » (in English when the CLI is), and the command exits non-zero. The
+  record above makes the comparison, whatever path the first send took; OpenRig's own answers (`qitem_id_reuse`,
   `qitem_body_not_saved`) are that refusal for a task to a seat.
 
 ### 5.2 What the receiver sees

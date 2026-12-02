@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ClientMessage, MessageAck, Session } from '@ledge/protocol';
+import type { ClientMessage, Session } from '@ledge/protocol';
 import { Store } from '../src/daemon/store.js';
 import { createMailbox, recipientNamed, type Mailbox, type MailboxDeps } from '../src/daemon/mailbox.js';
 import { externalNote, formatLedgeMessage, ledgeMessages, mailId, stripNote } from '../src/daemon/crossSession.js';
@@ -109,33 +109,6 @@ describe('the note of a program\'s message', () => {
   it('a block with no tool parses', () => {
     const typedText = formatLedgeMessage({ from: 'gw (hors Ledge)', text: 'hi', to: 'claude', id: 'm123456' });
     expect(ledgeMessages(typedText)).toEqual([{ from: 'gw (hors Ledge)', id: 'm123456', text: 'hi' }]);
-  });
-});
-
-describe('a key sent again with another recipient or text (review of 0c45410c, finding 1)', () => {
-  it('is refused, the first send stands; the same send still answers as before, across a restart', async () => {
-    let saved: Parameters<NonNullable<MailboxDeps['journal']>['save']>[0] | undefined;
-    const journal = { load: () => saved, save: (s: typeof saved) => { saved = s; } };
-    store.upsert(mk('c3d1', { name: 'Pim' }));
-    const open = () => createMailbox({ store, typing: new Set(), sent, now: () => T0, journal, replyTo: async (id, text) => { typed.push([id, text]); return null; } });
-    const first = open();
-    const rid = 'ext:gw:mr118';
-    expect(first.submit(ext({ rid }))).toMatchObject({ outcome: 'accepted' });
-    const reused = { type: 'message.ack', rid, outcome: 'refused', code: 'key_reused', reason: 'la clé --id mr118 a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé' };
-    expect(first.submit(ext({ rid, text: 'autre chose' }))).toEqual(reused);
-    expect(first.submit(ext({ rid, to: 'Pim' }))).toEqual(reused);
-    await flush();
-    first.close();
-    const again = open();
-    expect(again.submit(ext({ rid }))).toMatchObject({ outcome: 'accepted' });
-    expect(again.submit(ext({ rid, to: 'Pim' }))).toEqual(reused);
-    await flush();
-    expect(typed.map(t => t[0])).toEqual(['ab89']);
-  });
-  it('an older journal (a rid with no print) answers as before', () => {
-    const saved = { queue: [], bodies: [], seen: [['ext:gw:old', { type: 'message.ack', rid: 'ext:gw:old', outcome: 'accepted' }]] as Array<[string, MessageAck]> };
-    const box2 = createMailbox({ store, typing: new Set(), sent, now: () => T0, journal: { load: () => saved, save: () => {} }, replyTo: async () => null });
-    expect(box2.submit(ext({ rid: 'ext:gw:old', text: 'autre' }))).toMatchObject({ outcome: 'accepted' });
   });
 });
 

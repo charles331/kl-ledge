@@ -193,8 +193,12 @@ export function createTasks(d: TasksDeps): Tasks {
       const made = key ? [...tasks.values()].find(x => x.giver === me.id && x.key === key) : undefined;
       const t = target(cmd.to);
       if (made) {
-        const firstTo = made.log.find(e => e.op === 'give')?.to;
-        const same = made.title === cmd.title?.trim() && (made.text ?? '') === (cmd.text?.trim() ?? '') && (typeof t === 'string' || !firstTo || t.id === firstTo);
+        // The recipient it was first given to: the same session when the address resolves, else the same address (an id or a
+        // name it had then), so a retry still finds its task once that session is gone, and another address is refused.
+        const first = made.log.find(e => e.op === 'give');
+        const addressed = (cmd.to ?? '').trim().toLowerCase();
+        const sameTo = typeof t === 'string' ? !!first && [first.to, first.toName].some(a => a?.toLowerCase() === addressed) : t.id === (first?.to ?? made.owner);
+        const same = sameTo && made.title === cmd.title?.trim() && (made.text ?? '') === (cmd.text?.trim() ?? '');
         return same ? ok(made) : { type: 'task.result', rid: cmd.rid, ...keyReused(cmd.by, cmd.rid) };
       }
       if (typeof t === 'string') return refuse(t);

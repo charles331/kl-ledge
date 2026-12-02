@@ -17,6 +17,7 @@ import { ledgePeer, readPeers } from './peers.js';
 import { createMobileService, type MobileService } from '../mobile/service.js';
 import { fileJournal } from './mailbox.js';
 import { tasksJournal } from './tasks.js';
+import { retryKeysJournal } from './retryKeys.js';
 import { routinesJournal } from './routines.js';
 import { createUsage } from './usage/service.js';
 import { createForgeService } from './forge/service.js';
@@ -108,6 +109,7 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
   catch (e) { log(`mobile access not available: ${(e as Error).message}`); mobileUnavailable = (e as Error).message.slice(0, 200); }
   const mail = fileJournal(paths().mail);
   const taskJournal = tasksJournal(paths().tasks);
+  const keysJournal = retryKeysJournal(paths().keys);
   const routineJournal = routinesJournal(paths().routines);
   // Each harness's account limits: Claude Code's from Anthropic's usage API (read-only token, the login shell's proxy), Codex's from its transcripts.
   const usage = createUsage({ home: homedir(), env: async () => ({ ...process.env, ...(await loginShellEnv()) }), file: join(paths().dir, 'usage.json') });
@@ -119,7 +121,7 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
     return { ...process.env, ...(await shellEnv.env) };
   };
   const forge = createForgeService({ store, env: forgeEnv });
-  const server = await startServer({ store, tmux, processes, port: opts.port, daemon, updater, history, mobile, mobileUnavailable, mail, tasks: taskJournal, routines: routineJournal, attachments, usage, forge, followRigs: true });
+  const server = await startServer({ store, tmux, processes, port: opts.port, daemon, updater, history, mobile, mobileUnavailable, mail, tasks: taskJournal, retryKeys: keysJournal, routines: routineJournal, attachments, usage, forge, followRigs: true });
   usage.start();
   forge.start();
   ompLive = () => server.omp.liveCount();

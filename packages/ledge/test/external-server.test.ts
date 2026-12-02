@@ -86,6 +86,19 @@ describe('session.message from a program', () => {
     expect(await c.next('message.body', 3000)).toMatchObject({ to: 'Pim', text: expect.stringContaining('un autre message') });
     c.close();
   });
+  it('a list key resent to another list is refused before anyone gets it; a project grown meanwhile adds nobody (review of 0f1822e4, finding 2)', async () => {
+    const base = { rid: 'ext:gw:mr118', from: 'ext:gw', external: 'gw', text: 'Joffrey a commenté' };
+    expect(await send({ ...base, to: 'Pim' })).toMatchObject({ outcome: 'accepted' });
+    expect(await send({ ...base, to: 'Pim,Nova' })).toMatchObject({ outcome: 'refused', code: 'key_reused' });
+    const p = { ...base, rid: 'ext:gw:p1', to: '@projet:billing' };
+    const first = await send(p);
+    expect(first).toMatchObject({ outcome: 'accepted', recipients: { sent: ['Pim', 'Nova'] } });
+    store.upsert(mk('c', 'Zoe', '/w/billing'));
+    expect(await send(p)).toEqual(first);
+    await new Promise(r => setTimeout(r, 200));
+    expect(typed('ledge-b').filter(t => t.includes('Joffrey')).length).toBe(1);
+    expect(tmux.sent.some(x => x[1] === 'ledge-c')).toBe(false);
+  });
   it('message.read with an ext: id not its name\'s is refused', async () => {
     const c = await connect({ port: srv.port }); await c.next('snapshot');
     c.send({ type: 'message.read', id: 'm123456', by: 'ext:gw' });
