@@ -9,7 +9,7 @@ import { log as daemonLog } from '../../log.js';
 import { acceptInbound, attemptOutbound, superviseOutbound, type AttemptHandlers, type Hello, type PeerChannel, type Supervisor, type Welcome } from './link.js';
 import { inKey, outKey, type Outbox } from './outbox.js';
 import type { PeerAck, Seen } from './seen.js';
-import { CONTACT_MS, type Party, type Pin, type PeerState as PeersStore } from './state.js';
+import { CONTACT_MS, type Contact, type Party, type Pin, type PeerState as PeersStore } from './state.js';
 
 type SessionMessage = Extract<ClientMessage, { type: 'session.message' }>;
 
@@ -175,7 +175,7 @@ export function createHub(d: HubDeps): Hub {
     if (program === undefined && !s) return { type: 'message.ack', rid, outcome: 'refused', reason: 'session émettrice inconnue' };
     const from: PeerSender = program !== undefined ? { id: msg.from, name: externalLabel(program), program } : { id: s!.id, name: s!.name, tool: s!.tool };
     const there = bareName(rest);
-    let key: string;
+    let key: string; let contact: Contact | undefined;
     if (target.kind === 'out') {
       const o = target.o; key = outKey(o.entry.id);
       if (o.entry.disabled) return refuse('machine_disabled', { machine: addr });
@@ -187,10 +187,11 @@ export function createHub(d: HubDeps): Hub {
     } else {
       key = inKey(target.daemonId);
       // D4: towards a machine that declared this one, only a session it wrote to may answer, within the window.
-      if (!s || !d.state.inContact(key, { name: s.name, id: s.id }, there, now())) return refuse('no_contact', { to: there, days: String(CONTACT_MS / DAY) });
+      contact = s ? d.state.contactFor(key, { name: s.name, id: s.id }, there, now()) : undefined;
+      if (!contact) return refuse('no_contact', { to: there, days: String(CONTACT_MS / DAY) });
     }
     const at = now();
-    const item: PeerItem = { kind: 'message', rid, from, to: rest, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}), at };
+    const item: PeerItem = { kind: 'message', rid, from, to: rest, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}), at, ...(contact?.rid ? { re: contact.rid } : {}) };
     const put = d.outbox.put(key, item);
     if (put === 'full') {
       const o = target.kind === 'out' ? target.o : undefined;
@@ -272,7 +273,13 @@ export function createHub(d: HubDeps): Hub {
     }
     const here = bareName(item.to);
     const remote = { name: item.from.name, id: item.from.id };
-    if (link.dir === 'out' && !d.state.inContact(link.key, localParty(here) ?? { name: here }, remote, item.at)) {
+    const local = localParty(here);
+    // The answer names the message of ours that opened the contact there: still waiting here for its ack (delayed or lost),
+    // that message was taken there all the same (the other machine opens a contact only then), so the contact opens now.
+    const opened = link.dir === 'out' && !!item.re && !!local?.id && d.outbox.items(link.key).find(i => i.kind === 'message' && i.rid === item.re
+      && i.from.id === local.id && (bareName(i.to) === remote.name || bareName(i.to) === remote.id));
+    if (opened) d.state.contact(link.key, local!, remote, opened.at);
+    if (link.dir === 'out' && !d.state.inContact(link.key, local ?? { name: here }, remote, item.at)) {
       const args = { to: here, days: String(CONTACT_MS / DAY) };
       return answer({ outcome: 'refused', reason: PEER_TEXT.no_contact.fr(args), code: 'no_contact', args });
     }
@@ -281,7 +288,7 @@ export function createHub(d: HubDeps): Hub {
     d.deliver(m, { address: `${link.address()}:${item.from.name}`, ...(item.from.tool ? { tool: item.from.tool } : {}) }).then(a => {
       // Taken: the session it went to, for the contact here (D4) and on the sender's machine. A refusal opens none.
       const to = a.outcome === 'refused' ? undefined : localParty(here);
-      if (to && link.dir === 'in') d.state.contact(link.key, to, remote, item.at);
+      if (to && link.dir === 'in') d.state.contact(link.key, to, remote, item.at, item.rid);
       answer({
         outcome: a.outcome === 'refused' ? 'refused' : a.outcome === 'accepted' ? 'accepted' : 'queued',
         ...(a.reason ? { reason: a.reason } : {}), ...(a.code ? { code: a.code } : {}), ...(a.args ? { args: a.args } : {}), ...(to?.id ? { to: { id: to.id, name: to.name } } : {})

@@ -14,7 +14,7 @@ export type OutboundPin = Pin & { changed?: Pin };
 export interface Party { name: string; id?: string }
 /** A session of this machine (`here`) written to by a session of the declaring machine `peer` (`there`), `at` the time of
  *  that session's last message (spec D4): it may answer within CONTACT_MS of it. */
-export interface Contact { peer: string; here: Party; there: Party; at: string }
+export interface Contact { peer: string; here: Party; there: Party; at: string; rid?: string }
 export interface PeersFile { name?: string; outbound: Record<string, OutboundPin>; inbound: Record<string, Pin>; contacts: Contact[] }
 export type PeersJournal = Journal<PeersFile>;
 
@@ -51,7 +51,9 @@ export interface PeerState {
   hello(who: Pin): void;
   inbound(): Pin[];
   /** A session of `peer` (a declaring machine) wrote at `at` to `here`, a session of this machine. */
-  contact(peer: string, here: string | Party, there: string | Party, at: string): void;
+  contact(peer: string, here: string | Party, there: string | Party, at: string, rid?: string): void;
+  /** The contact that lets `here` write to `there` on `peer` at `writtenAt`, if any. */
+  contactFor(peer: string, here: string | Party, there: string | Party, writtenAt: string): Contact | undefined;
   /** `here` may write to `there` on `peer` at `writtenAt`: `there` wrote to it within CONTACT_MS before. */
   inContact(peer: string, here: string | Party, there: string | Party, writtenAt: string): boolean;
   /** The contacts with `peer` still within their window, newest first. */
@@ -98,19 +100,20 @@ export function createPeerState(o: { idFile: string; hostname: string; journal?:
     forget(entry) { if (file.outbound[entry]) { delete file.outbound[entry]; save(); } },
     hello(who) { file.inbound[who.daemonId] = { ...who }; save(); },
     inbound: () => Object.values(file.inbound),
-    contact(peer, hereIn, thereIn, at) {
+    contact(peer, hereIn, thereIn, at, rid) {
       const here = partyOf(hereIn), there = partyOf(thereIn);
       const c = file.contacts.find(x => x.peer === peer && same(x.here, here) && same(x.there, there));
       if (c) {
         // The latest description wins, so a session renamed since is shown by its new name.
-        if (at >= c.at) { c.at = at; c.here = { ...c.here, ...here }; c.there = { ...c.there, ...there }; }
-      } else file.contacts.push({ peer, here: { ...here }, there: { ...there }, at });
+        if (at >= c.at) { c.at = at; c.here = { ...c.here, ...here }; c.there = { ...c.there, ...there }; if (rid) c.rid = rid; }
+      } else file.contacts.push({ peer, here: { ...here }, there: { ...there }, at, ...(rid ? { rid } : {}) });
       save();
     },
-    inContact(peer, hereIn, thereIn, writtenAt) {
+    contactFor(peer, hereIn, thereIn, writtenAt) {
       const here = partyOf(hereIn), there = partyOf(thereIn); const t = Date.parse(writtenAt);
-      return file.contacts.some(c => c.peer === peer && same(c.here, here) && same(c.there, there) && t <= Date.parse(c.at) + CONTACT_MS);
+      return file.contacts.find(c => c.peer === peer && same(c.here, here) && same(c.there, there) && t <= Date.parse(c.at) + CONTACT_MS);
     },
+    inContact(peer, hereIn, thereIn, writtenAt) { return !!this.contactFor(peer, hereIn, thereIn, writtenAt); },
     contactsOf(peer) {
       const oldest = Date.parse(now()) - CONTACT_MS;
       return file.contacts.filter(c => c.peer === peer && Date.parse(c.at) >= oldest).sort((a, b) => b.at.localeCompare(a.at));
@@ -145,7 +148,7 @@ export function peersJournal(path: string): PeersJournal & { flush(): Promise<vo
     for (const v of Object.values(r.inbound ?? {})) { const p = pinOf(v); if (p) inbound[p.daemonId] = p; }
     const contacts = (Array.isArray(r.contacts) ? r.contacts : []).flatMap((c): Contact[] => {
       const here = readParty(c?.here), there = readParty(c?.there);
-      return c && typeof c.peer === 'string' && here && there && typeof c.at === 'string' ? [{ peer: c.peer, here, there, at: c.at }] : [];
+      return c && typeof c.peer === 'string' && here && there && typeof c.at === 'string' ? [{ peer: c.peer, here, there, at: c.at, ...(typeof c.rid === 'string' ? { rid: c.rid } : {}) }] : [];
     });
     return { ...(PeerNameSchema.safeParse(r.name).success ? { name: r.name! } : {}), outbound, inbound, contacts };
   });

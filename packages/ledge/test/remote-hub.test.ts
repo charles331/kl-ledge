@@ -91,6 +91,28 @@ async function send(s: Side, from: string, to: string, text?: string, rid?: stri
 }
 
 describe('cross-machine hub: two daemons over an in-memory link', () => {
+  it('takes an answer to a message delivered there whose ack is late or lost, by the rid it answers', async () => {
+    const t = pair();
+    await flush();
+    t.net.dropAcksFromVm = 1;
+    expect((await send(t.pc, 'c1', 'VM:Otto', 'bonjour')).outcome).toBe('held');
+    expect(t.vm.typed.some(([, text]) => text.includes('bonjour'))).toBe(true);
+    expect((await send(t.vm, 'o1', 'PC:Nova', 'réponse valide')).outcome).toBe('accepted');
+    await flush();
+    expect(t.pc.typed.some(([id, text]) => id === 'c1' && text.includes('réponse valide'))).toBe(true);
+    // Another PC session's pending message proves nothing for Nova: the answer must name Nova's own message.
+    expect((await send(t.vm, 'o1', 'PC:Pim', 'pas à toi')).outcome).toBe('refused');
+  });
+  it('takes the rid an answer names only for a message from that session to that very session', async () => {
+    const t = pair();
+    await flush();
+    t.net.dropAcksFromVm = 1;
+    expect((await send(t.pc, 'c1', 'VM:Otto', 'bonjour', 'r-late')).outcome).toBe('held');
+    // A VM that would let Vic answer with Nova's pending message to Otto: the PC still refuses it.
+    t.vm.state.contact(`in:${t.pc.state.daemonId}`, { name: 'Vic', id: 'v2' }, { name: 'Nova', id: 'c1' }, clock, 'r-late');
+    expect(await send(t.vm, 'v2', 'PC:Nova', 'intrus')).toMatchObject({ outcome: 'refused', code: 'no_contact' });
+    expect(t.pc.typed.some(([, text]) => text.includes('intrus'))).toBe(false);
+  });
   it('opens no contact for a message refused there: no session may answer it (D4)', async () => {
     const t = pair();
     t.vm.store.upsert(mk('v2', 'Otto'));

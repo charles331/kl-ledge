@@ -35,7 +35,10 @@ export type PeerSender = z.infer<typeof PeerSenderSchema>;
  *  machine was given up on (`sender` its session id there, `about` that message's rid). `at` is when it was written. */
 export const PeerItemSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('message'), rid: z.string().min(1).max(200), from: PeerSenderSchema, to: z.string().min(1).max(300),
-    text: z.string().min(1).max(PEER_TEXT_MAX), summary: z.string().max(500).optional(), at: z.string().max(40) }),
+    text: z.string().min(1).max(PEER_TEXT_MAX), summary: z.string().max(500).optional(), at: z.string().max(40),
+    /** An answer towards the declaring machine: the rid of its message that opened the contact (D4), so that machine takes
+     *  the answer even before that message's ack reaches it. */
+    re: z.string().min(1).max(200).optional() }),
   z.object({ kind: z.literal('notice'), rid: z.string().min(1).max(200), about: z.string().min(1).max(200), sender: Name, to: z.string().max(300),
     text: z.string().max(PEER_TEXT_MAX), reason: z.string().max(1000), at: z.string().max(40) })
 ]);
