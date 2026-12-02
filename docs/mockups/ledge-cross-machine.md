@@ -75,6 +75,32 @@ What he settled, so no developer has to ask:
 Choosing nothing in scenario 14 leaves everything blocked, as the spec says, so there is no « Plus tard » button. The
 well stays until the user chooses.
 
+**Completions of scenarios 14–17 (2026-12-02, with the lead's go; not drawn).** These are variants of the approved toast
+and the card's existing errors.
+
+- **The toast after the choice.** It always carries the ✓ mark. N comes from the daemon's answer (`sent` / `dropped`),
+  not from the count the well showed.
+
+  | Case | FR | EN |
+  |---|---|---|
+  | send, N > 1 | Nouvelle identité de VM acceptée : 3 éléments envoyés. | VM's new identity accepted: 3 items sent. |
+  | send, 1 | Nouvelle identité de VM acceptée : 1 élément envoyé. | VM's new identity accepted: 1 item sent. |
+  | drop, N > 1 | Nouvelle identité de VM acceptée : 3 éléments jetés. | VM's new identity accepted: 3 items dropped. |
+  | drop, 1 | Nouvelle identité de VM acceptée : 1 élément jeté. | VM's new identity accepted: 1 item dropped. |
+  | nothing waited | Nouvelle identité de VM acceptée. | VM's new identity accepted. |
+
+- **A failed accept.** While the request runs, both buttons are disabled, as during a save. If it fails, a red
+  `set-well bad` (✕) appears inside the identity well, under its buttons, with the card's existing text. The identity
+  well stays as it was, with its buttons enabled again; the red well goes at the next click.
+
+  | Case | FR | EN |
+  |---|---|---|
+  | local daemon not connected | Le daemon local n'est pas connecté : réessayez dans un instant. | The local daemon is not connected: try again in a moment. |
+  | no answer | Le daemon local n'a pas répondu. Rien n'a changé. | The local daemon did not answer. Nothing changed. |
+
+  The daemon's own refusals (`identity_none`, `machine_unknown`) have no text. The `peer.state` broadcast removes the
+  well or the row.
+
 ## New strings (FR / EN)
 
 | Key (proposed) | FR | EN |
