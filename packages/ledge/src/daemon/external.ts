@@ -1,8 +1,11 @@
-import { externalId, externalLabel, externalNameOf, isExternalId, KEY_REUSED, KEY_REUSED_TEXT, LEDGE_GIVER, retryKeyOf, type Session } from '@ledge/protocol';
+import { externalId, externalLabel, externalNameOf, isExternalId, KEY_REUSED, KEY_REUSED_TEXT, LEDGE_GIVER, NOT_SAVED, NOT_SAVED_TEXT, retryKeyOf, type Session } from '@ledge/protocol';
 import type { Store } from './store.js';
 
 /** The refusal of a retry key sent again with another recipient or text: the first send stands (spec §5.1). */
 export const keyReused = (by: string, rid: string): { reason: string; code: string } => ({ reason: KEY_REUSED_TEXT.fr(retryKeyOf(by, rid)), code: KEY_REUSED });
+
+/** The refusal of a keyed send whose effect's journal could not be written: no key attests it, it may be sent again. */
+export const notSaved = (why: string): { reason: string; code: string } => ({ reason: NOT_SAVED_TEXT.fr(why), code: NOT_SAVED });
 
 /** The external sender's display name, from its id (`ext:gw` → `gw (hors Ledge)`), or undefined for a session id. */
 export const externalSenderName = (id: string): string | undefined => {

@@ -88,6 +88,10 @@ describe('a key sent again with another recipient or text (review of 0c45410c, f
       writeFileSync(join(process.env.LEDGE_HOME, 'tui.json'), JSON.stringify({ lang: 'en' }));
       expect(refusalLine(r, 'ext:gw', 'ext:gw:mr118', { LANG: 'fr_BE.UTF-8' })).toBe(EN);
       expect(refusalLine({ reason: 'autre chose' }, 'ext:gw', 'ext:gw:mr118', {})).toBe('refusé : autre chose');
+      const notSaved = { code: 'not_saved', reason: "Ledge n'a pas pu enregistrer l'envoi sur disque (ENOSPC) : renvoie-le avec la même clé" };
+      expect(refusalLine(notSaved, 'ext:gw', 'ext:gw:mr118', {})).toBe('Ledge could not save the send to disk (ENOSPC): send it again with the same key');
+      writeFileSync(join(process.env.LEDGE_HOME, 'tui.json'), JSON.stringify({ lang: 'fr' }));
+      expect(refusalLine(notSaved, 'ext:gw', 'ext:gw:mr118', {})).toBe(notSaved.reason);
     } finally { if (home === undefined) delete process.env.LEDGE_HOME; else process.env.LEDGE_HOME = home; }
   });
   it('ends ledge task give with a non-zero code', async () => {

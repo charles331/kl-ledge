@@ -23,6 +23,19 @@ export const KEY_REUSED_TEXT = {
   fr: (key: string) => `la clé --id ${key} a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé`,
   en: (key: string) => `key --id ${key} was already used for a different send (another recipient or text); the first send stands: use a new key`
 } as const;
+/** The `code` of a refusal: the journal of a keyed send's effect could not be written, so no key attests it; resend it. */
+export const NOT_SAVED = 'not_saved';
+/** That refusal's words, French (the daemon's `reason`) and English, with why the write failed. */
+export const NOT_SAVED_TEXT = {
+  fr: (why: string) => `Ledge n'a pas pu enregistrer l'envoi sur disque (${why}) : renvoie-le avec la même clé`,
+  en: (why: string) => `Ledge could not save the send to disk (${why}): send it again with the same key`
+} as const;
+/** Why the write failed, read back from the French reason (what the daemon sends), for the CLI to say it in English. */
+export const notSavedWhy = (reason: string): string | undefined => {
+  const [head, tail] = NOT_SAVED_TEXT.fr('\u0000').split('\u0000') as [string, string];
+  return reason.startsWith(head) && reason.endsWith(tail) ? reason.slice(head.length, reason.length - tail.length) : undefined;
+};
+
 /** A program's retry key in a rid (`ext:gw:mr118` → `mr118`), the rid itself for any other sender. */
 export const retryKeyOf = (by: string, rid: string): string => isExternalId(by) && rid.startsWith(`${by}:`) ? rid.slice(by.length + 1) : rid;
 

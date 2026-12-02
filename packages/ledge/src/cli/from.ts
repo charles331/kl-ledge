@@ -1,4 +1,4 @@
-import { ExternalNameSchema, externalId, KEY_REUSED, KEY_REUSED_TEXT, retryKeyOf } from '@ledge/protocol';
+import { ExternalNameSchema, externalId, KEY_REUSED, KEY_REUSED_TEXT, NOT_SAVED, NOT_SAVED_TEXT, notSavedWhy, retryKeyOf } from '@ledge/protocol';
 import { defaultLang, loadSettings } from '../tui/settings.js';
 import { CODEX_HOOK_VAR } from '../spawn.js';
 
@@ -14,10 +14,12 @@ export const BAD_ID = '--id : lettres, chiffres et . _ : - (64 caractères au pl
 /** A program's retry key: the same `--from` and `--id` are the same message or give, delivered or made once. */
 const RETRY_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 
-/** A refusal's line: a retry key sent again with another recipient or text says so in the user's language (the TUI's
- *  setting, else the locale, as `ledge routine`), any other gives the daemon's reason. */
+/** A refusal's line: a retry key sent again with another recipient or text, or a keyed send not saved to disk, says so
+ *  in the user's language (the TUI's setting, else the locale, as `ledge routine`); any other gives the daemon's reason. */
 export function refusalLine(r: { reason?: string; code?: string }, by: string, rid: string, env: NodeJS.ProcessEnv = process.env): string {
-  if (r.code === KEY_REUSED) return KEY_REUSED_TEXT[loadSettings().lang ?? defaultLang(env)](retryKeyOf(by, rid));
+  const lang = () => loadSettings().lang ?? defaultLang(env);
+  if (r.code === KEY_REUSED) return KEY_REUSED_TEXT[lang()](retryKeyOf(by, rid));
+  if (r.code === NOT_SAVED) return NOT_SAVED_TEXT[lang()](notSavedWhy(r.reason ?? '') ?? r.reason ?? '?');
   return `refusé : ${r.reason ?? 'raison inconnue'}`;
 }
 

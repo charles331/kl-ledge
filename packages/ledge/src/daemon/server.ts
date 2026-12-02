@@ -41,10 +41,10 @@ import { readDocument } from './documents.js';
 import { createModels, type Models } from './models.js';
 import { claudeSlashRefusal, createCommands, type Commands } from './commands.js';
 import { createOpenRig, execRun, type OpenRig } from './openrig.js';
-import { checkExternal, externalRefusal, externalSenderName, keyReused } from './external.js';
+import { checkExternal, externalRefusal, externalSenderName, keyReused, notSaved } from './external.js';
 import { createSeatForwarder, forwardEnv, rowId, type SeatForwarder, type SeatTaskOutcome } from './seatForward.js';
 import { formatLedgeNotice, subRid } from './crossSession.js';
-import { createRetryKeys, isRetryKey, notSaved, requestPrint, type RetryKeysJournal } from './retryKeys.js';
+import { createRetryKeys, isRetryKey, requestPrint, type RetryKeysJournal } from './retryKeys.js';
 import { createHumanChannel, type HumanChannelService } from './openrigHuman.js';
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, EXCHANGES_DEFAULT, type MissionsService } from './openrigMissions.js';
@@ -1940,7 +1940,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (msg.external === undefined || !isRetryKey(msg.from, msg.rid)) return reply(await route());
         return reply(await retryKeys.once(msg.rid, requestPrint(['message', msg.to, msg.text, msg.summary ?? null]), route,
           { refused: a => a.outcome === 'refused', reused: () => ({ type: 'message.ack', rid: msg.rid, outcome: 'refused', ...keyReused(msg.from, msg.rid) }),
-            notSaved: why => ({ type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: notSaved(why) }) }));
+            notSaved: why => ({ type: 'message.ack', rid: msg.rid, outcome: 'refused', ...notSaved(why) }) }));
       }
       // The user's own: a notice to each recipient.
       case 'session.broadcast': return reply(broadcastFromUser({ store, projects, mailbox, seen: userBroadcasts }, msg));
@@ -2061,7 +2061,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (msg.op !== 'give' || msg.external === undefined || !isRetryKey(msg.by, msg.rid)) return reply(await route());
         return reply(await retryKeys.once(msg.rid, requestPrint(['task', msg.to ?? null, msg.title ?? null, msg.text ?? null]), route,
           { refused: a => a.reason !== undefined, reused: () => ({ type: 'task.result', rid: msg.rid, ...keyReused(msg.by, msg.rid) }),
-            notSaved: why => ({ type: 'task.result', rid: msg.rid, reason: notSaved(why) }) }));
+            notSaved: why => ({ type: 'task.result', rid: msg.rid, ...notSaved(why) }) }));
       }
       // The brain's screens (lot 4): a proposal's buttons, Réglages › Notes and its two writes.
       // Routines: anyone local reads them; a session acts in its own name only, its key checked as for a task.

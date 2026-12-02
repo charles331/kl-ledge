@@ -34,9 +34,6 @@ export interface RetryKeys {
   once<A>(rid: string, print: string, run: () => Promise<A>, o: { refused(a: A): boolean; reused(): A; notSaved?(why: string): A }): Promise<A>;
 }
 
-/** The refusal a sender gets when the journal of its send's effect could not be written: nothing attests it is on disk. */
-export const notSaved = (why: string): string => `Ledge n'a pas pu enregistrer l'envoi sur disque (${why}) : renvoie-le avec la même clé`;
-
 export function createRetryKeys(journal?: RetryKeysJournal, durable: () => Promise<unknown> = async () => {}): RetryKeys {
   type Entry = { print: string; answer: Promise<unknown> } | { print: string; done: unknown };
   // Running keys and answered ones apart: only answered keys count against KEYS_MAX, and a running one is never evicted.

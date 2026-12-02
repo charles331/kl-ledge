@@ -58,3 +58,13 @@ describe('a reused retry key', () => {
     expect(KEY_REUSED_TEXT.en('k')).toBe('key --id k was already used for a different send (another recipient or text); the first send stands: use a new key');
   });
 });
+
+describe('a keyed send not saved to disk', () => {
+  it('says why, in French and English, and the why reads back from the French', async () => {
+    const { NOT_SAVED_TEXT, notSavedWhy } = await import('../src/external.js');
+    expect(NOT_SAVED_TEXT.fr('EACCES: mail.json')).toBe("Ledge n'a pas pu enregistrer l'envoi sur disque (EACCES: mail.json) : renvoie-le avec la même clé");
+    expect(NOT_SAVED_TEXT.en('EACCES: mail.json')).toBe('Ledge could not save the send to disk (EACCES: mail.json): send it again with the same key');
+    expect(notSavedWhy(NOT_SAVED_TEXT.fr('ENOSPC (x)'))).toBe('ENOSPC (x)');
+    expect(notSavedWhy('autre chose')).toBeUndefined();
+  });
+});

@@ -301,3 +301,22 @@ describe('review of 0f1822e4: one record per key, checked before any routing', (
     expect(fwd.calls).toEqual([]);
   });
 });
+
+describe('a keyed send whose effect cannot be saved (review of 3447944b, finding 2)', () => {
+  it('is refused with not_saved and the French reason; no key is recorded, so the same key goes through once the disk is back', async () => {
+    let full = true; const keysSaved: unknown[] = [];
+    await srv.close();
+    srv = await startServer({ store, tmux, port: 0, history: new History({ dir: mkdtempSync(join(tmpdir(), 'ledge-seat-forward-history-')) }), seatForward: fwd.f,
+      openrig: { state: async () => STATE } as never,
+      mail: { load: () => undefined, save: () => {}, flush: async () => { if (full) throw new Error('ENOSPC'); } },
+      retryKeys: { load: () => undefined, save: s => { keysSaved.push(s); } } });
+    const msg = { type: 'session.message', rid: 'ext:gw:mr118', from: 'ext:gw', external: 'gw', to: 'Pim', text: 'Joffrey a commenté' };
+    expect(await ask(msg, 'message.ack')).toEqual({ type: 'message.ack', rid: 'ext:gw:mr118', outcome: 'refused', code: 'not_saved',
+      reason: "Ledge n'a pas pu enregistrer l'envoi sur disque (ENOSPC) : renvoie-le avec la même clé" });
+    expect(keysSaved).toEqual([]);
+    full = false;
+    expect(await ask(msg, 'message.ack')).toMatchObject({ outcome: expect.stringMatching(/accepted|queued/) });
+    expect(keysSaved).toHaveLength(1);
+    expect(typed('ledge-a').filter(t => t.includes('Joffrey')).length).toBeLessThanOrEqual(1);
+  });
+});
