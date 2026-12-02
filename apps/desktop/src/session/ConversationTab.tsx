@@ -10,7 +10,7 @@ import type { Bubble } from './conversation';
 import { atEnd, clock } from './exchanges';
 import { isLong, STATUS_MARK } from './MessageCard';
 import type { ConversationView } from './useConversations';
-import { sayWho, Who, whoText } from './remote';
+import { remoteOf, sayWho, Who, whoText } from './remote';
 
 export interface ConversationTabProps {
   self: Session; view: ConversationView;
@@ -150,7 +150,9 @@ const BubbleRow = memo(function BubbleRow({ b, first, name, to, who, peerKnown, 
   const long = isLong(b.text);
   const body = useMemo(() => <ThreadMarkdown text={b.text} />, [b.text]);
   const mine = b.from === 'a';
-  const status = b.status === 'read' ? tc.readBy(to) : b.status === 'delivered' ? tc.deliveredTo(to) : tm[b.status];
+  // « lu » does not cross machines (#81): what this side sent to another machine's session stops at « Remis ».
+  const far = mine && remoteOf(peerName) !== null;
+  const status = b.status === 'read' ? tc.readBy(whoText(to)) : b.status === 'delivered' ? (far ? tc.deliveredToRemote(whoText(to)) : tc.deliveredTo(whoText(to))) : tm[b.status];
   const inA = b.inA;
   // A click on the bubble (not on its links, not over a selection) does what « dans le fil » does.
   const click = (e: MouseEvent<HTMLDivElement>) => {
@@ -169,7 +171,7 @@ const BubbleRow = memo(function BubbleRow({ b, first, name, to, who, peerKnown, 
           <time dateTime={b.at}>{clock(b.at)}</time>
           {' · '}
           <span className={cls('message-read', b.status === 'read' && 'is-read')} title={status}>
-            <i aria-hidden="true">{STATUS_MARK[b.status]}</i>{b.status === 'read' ? tm.seen : b.status === 'delivered' ? tm.delivered : status}
+            <i aria-hidden="true">{STATUS_MARK[b.status]}</i>{b.status === 'read' ? tm.seen : b.status === 'delivered' ? (far ? tm.deliveredRemote : tm.delivered) : status}
           </span>
           {inA !== undefined
             ? <>{' · '}<button type="button" className="lnk message-link" title={tc.inThreadTitle(selfName)} onClick={() => onLight(inA)}>{tc.inThread}</button></>

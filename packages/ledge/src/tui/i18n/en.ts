@@ -62,7 +62,7 @@ export const en: Messages = {
     you: 'You', unfold: 'unfold', fold: 'fold', actions: n => `${n} ${plural(n, 'action', 'actions')}`,
     files: n => `${n} ${plural(n, 'file changed', 'files changed')}`,
     since: (label, t) => `${label} · for ${t}`,
-    wants: name => `${name} wants to run`, colon: ':', sentTo: 'sent to', receivedFrom: 'from',
+    wants: name => `${name} wants to run`, colon: ':', sentTo: 'sent to', receivedFrom: 'received from',
     taskFrom: 'Task from',
     senderAddress: 'the sender’s address',
     decision: { accept: 'allowed', deny: 'denied', always: 'always allowed', unknown: 'answered in the terminal' },

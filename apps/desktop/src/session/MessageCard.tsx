@@ -5,7 +5,7 @@ import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { cls } from '../shell/cls';
 import { SHELL_ICONS } from '../shell/icons';
-import { sayWho, Who, whoText } from './remote';
+import { remoteOf, sayWho, Who, whoText } from './remote';
 
 /** A delivery's mark: on the card, its folded line, and the Conversation tab's bubbles. */
 export const STATUS_MARK: Record<SentItem['status'], string> = { delivered: '✓', read: '✓✓', sending: '…', failed: '✕' };
@@ -111,7 +111,8 @@ export function MessageCard({ item, self, peer, header, folded, lit, time, onFol
 function Status({ item, peer, short }: { item: SentItem; peer: string; short?: boolean }): JSX.Element {
   const { t } = useI18n();
   const tm = t.session.message;
-  const label = item.status === 'read' ? tm.readBy(peer) : tm[item.status];
+  // « lu » does not cross machines (#81): a message to another machine's session stops at « Remis ».
+  const label = item.status === 'read' ? tm.readBy(peer) : item.status === 'delivered' && remoteOf(peer) ? tm.deliveredRemote : tm[item.status];
   return (
     <span className={cls('message-read', item.status === 'read' && 'is-read')} title={label}>
       <i aria-hidden="true">{STATUS_MARK[item.status]}</i>{short ? <span className="visually-hidden">{label}</span> : item.status === 'read' ? tm.seen : label}

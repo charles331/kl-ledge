@@ -151,6 +151,15 @@ describe('messages between agents in the thread', () => {
     expect(heads[0]!.querySelector('.remote-who')).toHaveAttribute('title', 'Adresse : PC:Nova');
   });
 
+  it('a message to another machine stops at « Remis »: « lu » does not cross machines (#81)', async () => {
+    await openOtto([prompt('p1', 0, 1, 'Préviens'), sent('s1', 5, 1, { to: 'PC:Nova', peer: undefined, summary: 'Lancés', status: 'delivered' })]);
+    const card = (await thread().findByText('Lancés')).closest<HTMLElement>('[data-message="s1"]')!;
+    const status = card.querySelector('.message-read')!;
+    expect(status).toHaveTextContent(/^✓Remis$/);
+    expect(status).toHaveAttribute('title', 'Remis');
+    expect(card).not.toHaveTextContent('pas encore lu');
+  });
+
   it('a local sender keeps its bare name, with no machine', async () => {
     await openOtto([received('r1', 0, 1, { text: 'Prêt.' })]);
     const card = (await thread().findByText('Prêt.')).closest<HTMLElement>('[data-message="r1"]')!;

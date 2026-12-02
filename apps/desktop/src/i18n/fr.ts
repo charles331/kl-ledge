@@ -1273,7 +1273,9 @@ export const fr = {
     },
     message: {
       sent: 'Message envoyé', received: 'Message reçu',
-      readBy: (n: string) => `Lu par ${n}`, delivered: 'Remis, pas encore lu', sending: 'Envoi…', failed: 'Non remis',
+      readBy: (n: string) => `Lu par ${n}`, delivered: 'Remis, pas encore lu', sending: 'Envoi…',
+      /** A message to another machine's session (#81): « lu » does not cross machines, its status stops at « Remis ». */
+      deliveredRemote: 'Remis', failed: 'Non remis',
       conversation: (n: string, k: number) => `Échange avec ${n} · ${k} messages`, fold: 'Replier', unfold: 'Déplier',
       readAll: 'Lire tout le message', showLess: 'Réduire', seeIn: (n: string) => `Voir dans le fil de ${n}`,
       /** A session on another machine (#81): the address to type, as the tooltip of « Nova (PC) ». */
@@ -1340,6 +1342,8 @@ export const fr = {
       count: (n: number) => plural(n, '1 message', `${n} messages`),
       kicker: (from: string, to: string) => `Message ${deName(from)} à ${to}`,
       readBy: (who: string) => `Lu par ${who}`, deliveredTo: (who: string) => `Remis à ${who}, pas encore lu`,
+      /** To another machine's session (#81): delivered, and nothing said about reading. */
+      deliveredToRemote: (who: string) => `Remis à ${who}`,
       inThread: 'dans le fil', inThreadTitle: (a: string) => `Montrer dans le fil ${deName(a)}`,
       fresh: (n: number) => plural(n, '1 nouveau message', `${n} nouveaux messages`),
       oneSidedLead: 'Vue d’un seul côté',

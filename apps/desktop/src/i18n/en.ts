@@ -1201,7 +1201,8 @@ export const en: Messages = {
     },
     message: {
       sent: 'Message sent', received: 'Message received',
-      readBy: (n) => `Read by ${n}`, delivered: 'Delivered, not read yet', sending: 'Sending…', failed: 'Not delivered',
+      readBy: (n) => `Read by ${n}`, delivered: 'Delivered, not read yet', sending: 'Sending…',
+      deliveredRemote: 'Delivered', failed: 'Not delivered',
       conversation: (n, k) => `Conversation with ${n} · ${k} messages`, fold: 'Fold', unfold: 'Unfold',
       readAll: 'Read the whole message', showLess: 'Show less', seeIn: (n) => `See it in ${n}'s thread`,
       address: (a) => `Address: ${a}`,
@@ -1264,6 +1265,7 @@ export const en: Messages = {
       count: (n) => pluralEn(n, '1 message', `${n} messages`),
       kicker: (from, to) => `Message from ${from} to ${to}`,
       readBy: (who) => `Read by ${who}`, deliveredTo: (who) => `Delivered to ${who}, not read yet`,
+      deliveredToRemote: (who) => `Delivered to ${who}`,
       inThread: 'in the thread', inThreadTitle: (a) => `Show it in ${a}'s thread`,
       fresh: (n) => pluralEn(n, '1 new message', `${n} new messages`),
       oneSidedLead: 'Seen from one side',

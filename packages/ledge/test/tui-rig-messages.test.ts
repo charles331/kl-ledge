@@ -202,7 +202,7 @@ describe('tui OpenRig messages in a thread', () => {
 
   it('English', () => {
     const e = text(threadLines(items, { ...o, t: en }));
-    expect(e.find(l => l.startsWith('  ✉ from Bix'))).toBeTruthy();
+    expect(e.find(l => l.startsWith('  ✉ received from Bix'))).toBeTruthy();
     expect(e).toContain('      r reply · b raw');
     expect(e.find(l => l.includes('row handed by Bix'))).toMatch(/state not tracked/);
     expect(e.find(l => l.includes('row passed to dev-front'))).toBeTruthy();

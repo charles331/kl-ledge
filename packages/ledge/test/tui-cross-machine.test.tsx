@@ -32,7 +32,10 @@ describe('ledge tui: a session on another machine', () => {
     expect(lines.find(l => l.includes('reçu de'))).toMatch(/✉ reçu de Nova \(PC\)/);
     expect(lines.find(l => l.includes('envoyé à'))).toMatch(/✉ envoyé à Nova \(PC\)/);
     expect(lines.find(l => l.includes('t-41') || l.includes('Vérifier'))).toContain('Tâche de Nova (PC) · Vérifier le build Windows');
-    expect(text(threadView(thread, { ...o, t: en }).lines).find(l => l.includes('Windows'))).toContain('Task from Nova (PC) · ');
+    const english = text(threadView(thread, { ...o, t: en }).lines);
+    expect(english.find(l => l.includes('Windows'))).toContain('Task from Nova (PC) · ');
+    // The mockup's English (scenario 3): « received from », as « sent to ».
+    expect(english.find(l => l.includes('received from'))).toMatch(/✉ received from Nova \(PC\)/);
   });
 
   it('a message received from another machine is selected like an OpenRig element and marked in coral', () => {

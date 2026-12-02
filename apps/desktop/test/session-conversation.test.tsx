@@ -231,6 +231,10 @@ describe('the Conversation tab', () => {
       expect(head()).toHaveTextContent('Nova (PC)');
       expect(logOf('Nova (PC)')).toHaveTextContent('Bonjour du PC.');
       expect(logOf('Nova (PC)')).not.toHaveTextContent('Merci, je regarde.');
+      // « lu » does not cross machines: what Otto sent stops at « Remis », said to « Nova (PC) », never to the raw address.
+      const status = [...logOf('Nova (PC)').querySelectorAll('.message-read')].at(-1)!;
+      expect(status).toHaveTextContent(/^✓Remis$/);
+      expect(status).toHaveAttribute('title', 'Remis à Nova (PC)');
       // A sentence that names it twice names it twice.
       expect(paneEl()).toHaveTextContent('Nova (PC) n’est pas une session que Ledge suit sur cette machine. La conversation est lue dans le fil d’Otto seulement : les messages de Nova (PC) apparaissent');
       // The local Nova's conversation is another tab: the two do not merge.
