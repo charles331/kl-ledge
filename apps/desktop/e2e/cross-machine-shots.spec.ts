@@ -9,6 +9,8 @@ import { at, fleet } from './thread';
 const out = process.env.CM_SHOTS;
 test.skip(!out, 'captures only: CM_SHOTS=<folder>');
 test.setTimeout(60_000);
+// Zoomed captures, to check alignment against the mockup's.
+test.use({ deviceScaleFactor: 2 });
 
 test.beforeEach(async ({ page }) => { await seedAtelier(page); });
 

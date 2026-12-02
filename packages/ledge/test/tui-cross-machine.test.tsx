@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { writeFileSync } from 'node:fs';
 import type { ThreadItem } from '@ledge/protocol';
 import { until } from './helpers.js';
 import { startTui } from './tui-fixture.js';
@@ -58,6 +59,8 @@ describe('ledge tui: a session on another machine', () => {
       expect(tui.frame()).toMatch(/▸ ✉ reçu de Nova \(PC\)/);
       expect(tui.frame()).toMatch(/PC:Nova · adresse de l’expéditeur +esc +retour +r +écrire +j k +défiler/);
       expect(tui.frame()).not.toMatch(/b +brut/);
+      // The frame as text, to hold against the mockup's scenario 3: PRINT_TUI_CM=<file>.
+      if (process.env.PRINT_TUI_CM) writeFileSync(process.env.PRINT_TUI_CM, tui.frame());
     } finally { await tui.cleanup(); }
   });
 });
