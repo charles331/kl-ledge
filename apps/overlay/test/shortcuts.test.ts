@@ -1,0 +1,101 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import type { ShortcutsStatus } from '@ledge/ui/globalShortcuts';
+import { createGlobalShortcuts, type Register } from '../src/shortcuts';
+
+/** A Windows stand-in: what is held, by accelerator; `taken` holds keys another application has. Every call is logged in order. */
+function windows(taken: string[] = []) {
+  const held = new Map<string, () => void>();
+  const log: string[] = [];
+  const register: Register = async (accel, fn) => {
+    log.push(`+${accel}`);
+    if (taken.includes(accel) || held.has(accel)) throw new Error('HotKey already registered');
+    held.set(accel, fn);
+    return () => { log.push(`-${accel}`); held.delete(accel); };
+  };
+  return { held, log, register, press: (accel: string) => held.get(accel)?.() };
+}
+const handlers = () => ({ reopen: vi.fn(), newSession: vi.fn(), theme: vi.fn() });
+
+afterEach(() => { vi.useRealTimers(); });
+
+describe('the island’s global shortcuts', () => {
+  it('registers Ctrl Alt N, Ctrl Alt T and the reopen shortcut at startup, each to its action, and says all are active', async () => {
+    const w = windows(); const h = handlers(); const said: ShortcutsStatus[] = [];
+    const c = createGlobalShortcuts(w.register, h, s => said.push(s));
+    await c.start('Ctrl Alt L');
+    expect([...w.held.keys()].sort()).toEqual(['Ctrl+Alt+L', 'Ctrl+Alt+N', 'Ctrl+Alt+T']);
+    w.press('Ctrl+Alt+L'); w.press('Ctrl+Alt+N'); w.press('Ctrl+Alt+T');
+    expect(h.reopen).toHaveBeenCalledOnce(); expect(h.newSession).toHaveBeenCalledOnce(); expect(h.theme).toHaveBeenCalledOnce();
+    expect(said.at(-1)).toEqual({ reopen: { keys: 'Ctrl Alt L', active: true }, newSession: { keys: 'Ctrl Alt N', active: true }, theme: { keys: 'Ctrl Alt T', active: true } });
+  });
+
+  it('a combination Windows or another app holds at startup is said not active, and the others work', async () => {
+    const w = windows(['Ctrl+Alt+L', 'Ctrl+Alt+T']); const said: ShortcutsStatus[] = [];
+    const c = createGlobalShortcuts(w.register, handlers(), s => said.push(s));
+    await c.start('Ctrl Alt L');
+    expect([...w.held.keys()]).toEqual(['Ctrl+Alt+N']);
+    expect(said.at(-1)).toEqual({ reopen: { keys: 'Ctrl Alt L', active: false }, newSession: { keys: 'Ctrl Alt N', active: true }, theme: { keys: 'Ctrl Alt T', active: false } });
+  });
+
+  it('a new reopen shortcut is registered first, and only then is the old one released', async () => {
+    const w = windows(); const h = handlers();
+    const c = createGlobalShortcuts(w.register, h, () => {});
+    await c.start('Ctrl Alt L');
+    w.log.length = 0;
+    await c.setReopen('Ctrl Alt K');
+    expect(w.log).toEqual(['+Ctrl+Alt+K', '-Ctrl+Alt+L']);
+    w.press('Ctrl+Alt+K');
+    expect(h.reopen).toHaveBeenCalledOnce();
+    expect(c.status().reopen).toEqual({ keys: 'Ctrl Alt K', active: true });
+  });
+
+  it('a setting Windows refuses keeps the old combination working, and says the new one is not active', async () => {
+    const w = windows(['Ctrl+Alt+K']);
+    const c = createGlobalShortcuts(w.register, handlers(), () => {});
+    await c.start('Ctrl Alt L');
+    await c.setReopen('Ctrl Alt K');
+    expect(w.held.has('Ctrl+Alt+L')).toBe(true);
+    expect(c.status().reopen).toEqual({ keys: 'Ctrl Alt K', active: false });
+  });
+
+  it('a try holds the new keys beside the old ones; the setting that follows only swaps them, with no second registration', async () => {
+    const w = windows();
+    const c = createGlobalShortcuts(w.register, handlers(), () => {});
+    await c.start('Ctrl Alt L');
+    expect(await c.tryReopen('Ctrl Alt K')).toBe(true);
+    expect([...w.held.keys()]).toContain('Ctrl+Alt+K');
+    expect([...w.held.keys()]).toContain('Ctrl+Alt+L');
+    w.log.length = 0;
+    await c.setReopen('Ctrl Alt K');
+    expect(w.log).toEqual(['-Ctrl+Alt+L']);
+  });
+
+  it('a try Windows refuses answers false and changes nothing; keys Windows cannot take are refused without asking it', async () => {
+    const w = windows(['Ctrl+Alt+K']);
+    const c = createGlobalShortcuts(w.register, handlers(), () => {});
+    await c.start('Ctrl Alt L');
+    expect(await c.tryReopen('Ctrl Alt K')).toBe(false);
+    expect(await c.tryReopen('Ctrl Alt €')).toBe(false);
+    expect(w.log.filter(x => x.includes('€'))).toEqual([]);
+    expect(c.status().reopen).toEqual({ keys: 'Ctrl Alt L', active: true });
+  });
+
+  it('keys tried and never saved are released after the hold; the current ones stay', async () => {
+    vi.useFakeTimers();
+    const w = windows();
+    const c = createGlobalShortcuts(w.register, handlers(), () => {}, 1000);
+    await c.start('Ctrl Alt L');
+    await c.tryReopen('Ctrl Alt K');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([...w.held.keys()].sort()).toEqual(['Ctrl+Alt+L', 'Ctrl+Alt+N', 'Ctrl+Alt+T']);
+  });
+
+  it('dispose releases everything it holds', async () => {
+    const w = windows();
+    const c = createGlobalShortcuts(w.register, handlers(), () => {});
+    await c.start('Ctrl Win Shift F5');
+    expect(w.held.has('Ctrl+Super+Shift+F5')).toBe(true);
+    c.dispose();
+    expect(w.held.size).toBe(0);
+  });
+});
