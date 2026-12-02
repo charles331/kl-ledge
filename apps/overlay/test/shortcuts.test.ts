@@ -202,6 +202,14 @@ describe('the island’s global shortcuts', () => {
     } finally { process.off('unhandledRejection', onUnhandled); }
   });
 
+  it('a controller closed before it started asks Windows for nothing', async () => {
+    const w = windows();
+    const c = createGlobalShortcuts(w.register, handlers(), () => {});
+    await c.dispose();
+    await c.start('Ctrl Alt L');
+    expect(w.log).toEqual([]);
+  });
+
   it('dispose waits for a release already under way when the island closes during a setting change', async () => {
     let finishL!: () => void;
     const gate = new Promise<void>(resolve => { finishL = resolve; });

@@ -94,6 +94,8 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
   return {
     /** Ctrl Alt N, Ctrl Alt T and the reopen shortcut at startup; one Windows refuses is published as not active. */
     async start(reopen: string): Promise<void> {
+      // Closed before it started (its start waited for an earlier island's closing): it asks Windows for nothing.
+      if (disposed) return;
       // All three are asked for at once: a key pressed right after the island loads already finds them.
       const fixedDone = ([['newSession', () => handlers.newSession()], ['theme', () => handlers.theme()]] as const).map(([name, fn]) => track((async () => {
         try {

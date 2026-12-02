@@ -39,7 +39,9 @@ export function useGlobalShortcuts(reopen: string, handlers: ShortcutHandlers, r
     return () => {
       window.removeEventListener('storage', onStorage);
       ctl.current = null;
-      const closed: Promise<void> = c.dispose().then(() => { if (closing.current === closed) closing.current = null; });
+      // This closing ends only once the one before it has too: a controller that never started still waits for it, so the chain
+      // holds however many times the effect runs again before Windows answers.
+      const closed: Promise<void> = Promise.all([before, c.dispose()]).then(() => { if (closing.current === closed) closing.current = null; });
       closing.current = closed;
     };
     // The controller lives as long as the island; the setting's changes go through setReopen below.
