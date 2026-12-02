@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent, type JSX, type ReactNode } from 'react';
-import { sshProblem, useConfiguredMachines, type MachineConfig, type MachineState, type ProbeResult } from '@ledge/fleet';
+import { sshProblem, useConfiguredMachines, usePeer, type MachineConfig, type MachineState, type ProbeResult } from '@ledge/fleet';
 import { Button } from '@ledge/ui/ui/Button';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
@@ -8,6 +8,7 @@ import { ALIAS, checkDraft, configsOf, MAX_MACHINES, sameMachines, shownOf, with
 import { useMachineEditor, type SaveOutcome } from './useMachineEditor';
 import { useEscapeLayer } from './escape';
 import type { SettingsContext } from './SettingsPage';
+import { ThisMachine } from './ThisMachine';
 
 const SERVER_GLYPH = ['M4 3h16v7H4z', 'M4 14h16v7H4z', 'M7 6.5h.01', 'M7 17.5h.01'];
 const LOCAL_GLYPH = ['M3 4h18v12H3z', 'M12 16v4', 'M8 20h8'];
@@ -33,7 +34,10 @@ export function Machines({ ctx }: { ctx: SettingsContext }): JSX.Element {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const ids = useId();
-  const localUp = machines.find(m => m.id === 'local')?.ready === true;
+  const local = machines.find(m => m.id === 'local');
+  const localUp = local?.ready === true;
+  // « Cette machine » (#81): only a daemon that takes /peer links answers for its name.
+  const peer = usePeer(ctx.client, local?.daemon?.peer === true);
   const probeBusy = editor.probing !== null && editor.probing.result === null;
   const frozen = editor.saving;
 
@@ -105,6 +109,8 @@ export function Machines({ ctx }: { ctx: SettingsContext }): JSX.Element {
   };
 
   return (
+    <>
+    {peer && <ThisMachine ctx={ctx} peer={peer} />}
     <Card title={c.title} hint={<>{c.noteLead}<strong>{c.noteShared}</strong>{c.noteRest}</>}>
       {!localUp && <div role="status" className="set-well"><span>{t.offline}</span></div>}
       {list.map(config => {
@@ -113,7 +119,8 @@ export function Machines({ ctx }: { ctx: SettingsContext }): JSX.Element {
         // A daemon restarting for its update (#48) is coming back: « Connecting… », not « Offline ».
         const seen = state ? shownOf(state) : 'connecting';
         const shown = config.disabled ? 'disabled' : seen === 'offline' && ctx.daemonUpdates.updating.has(config.id) ? 'connecting' : seen;
-        const m = { ...config, sessions: state?.sessions ?? [], daemon: state?.daemon, version: state?.version };
+        // The local row carries the name other machines give it, the one « Cette machine » sets.
+        const m = { ...config, ...(config.id === 'local' && peer ? { label: peer.name } : {}), sessions: state?.sessions ?? [], daemon: state?.daemon, version: state?.version };
         return (
           <article key={m.id} className={`machine-entry${m.disabled ? ' disabled' : ''}`} aria-label={m.label}>
             <span className="machine-glyph" aria-hidden="true"><Icon d={m.ssh ? SERVER_GLYPH : LOCAL_GLYPH} size={16} /></span>
@@ -188,5 +195,6 @@ export function Machines({ ctx }: { ctx: SettingsContext }): JSX.Element {
         </div>
       )}
     </Card>
+    </>
   );
 }

@@ -466,6 +466,15 @@ export const en: Messages = {
       reconnect: 'Reconnect', test: 'Test', edit: 'Edit', remove: 'Remove', cancel: 'Cancel', disable: 'Disable', enable: 'Enable',
       disabledHint: 'Ledge no longer connects to it. Its sessions come back when you enable it.',
       add: 'Add a machine',
+      self: {
+        title: 'This machine', hint: 'The name other machines give this one.', field: 'Name of this machine',
+        writeTo: 'Sessions on other machines write to it as ', session: '<session name>',
+        rule: '. Letters without accents, digits, dot, dash or underscore; 32 at most.',
+        empty: { before: ' Empty: ', after: ', the machine\'s host name.' },
+        refused: (c: string) => `"${c}" is not allowed: letters without accents, digits, dot, dash or underscore, no space or ":".`,
+        save: 'Save',
+        saved: (name: string) => `Name saved: ${name}. Other machines will see it at their next link.`
+      },
       count: (n, max) => `${n} ${pluralEn(n, 'machine', 'machines')} · ${max} at most`,
       addTitle: 'Add a machine',
       editTitle: (label) => `Edit ${label}`,

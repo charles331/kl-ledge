@@ -51,6 +51,9 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
   /** Routines (docs/mockups/ledge-routines.html): the list `routine.list` answers, the next runs a preview answers, and how a
    *  `routine.cmd` ends (the routine as it is then, `run` setting its last run). Give `daemon.routines` too. */
   routines?: { list: Routine[]; preview?: string[]; runOutcome?: RoutineRun };
+  /** #81 « Cette machine »: the name in force and the hostname `peer.status` answers; a `peer.name.set` takes a valid name (null: the
+   *  hostname), broadcasts `peer.state` and answers. Give `daemon.peer` too, or Desktop asks nothing. */
+  peer?: { name: string; hostname: string };
   forge?: { prs: PullRequest[]; /** Issue #3: the account's own requests no session follows. */ mine?: PullRequest[]; forges?: ForgeStatus[]; followed?: FollowedSession[]; details?: Record<string, Omit<PrDetail, 'pr'>>; logs?: Record<string, string>; commands?: Partial<Record<ForgeAction['kind'], string>>; /** An action refused, by kind: its code and message. */ actFails?: Partial<Record<ForgeAction['kind'], { code?: string; message: string }>> } } = {}) {
   const threads = new Map(Object.entries(extras.threads ?? {}).map(([id, items]) => [id, [...items]]));
   const sessions = new Map(initial.map(s => [s.id, s]));
@@ -205,6 +208,12 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
           : { type: 'attachment.error', requestId: msg.requestId, reason: 'not_found' }));
       }
       if (msg.type === 'machines.set') { machines = msg.machines; ws.send(JSON.stringify({ type: 'machines', machines })); }
+      if (msg.type === 'peer.status' && extras.peer) ws.send(JSON.stringify({ type: 'peer.status.result', requestId: msg.requestId, name: extras.peer.name, hostname: extras.peer.hostname, machines: [] }));
+      if (msg.type === 'peer.name.set' && extras.peer) {
+        const ok = msg.name === null || /^[A-Za-z0-9._-]{1,32}$/.test(msg.name);
+        if (ok) { extras.peer.name = msg.name ?? extras.peer.hostname; ws.send(JSON.stringify({ type: 'peer.state', name: extras.peer.name, hostname: extras.peer.hostname, machines: [] })); }
+        ws.send(JSON.stringify({ type: 'peer.name.result', requestId: msg.requestId, ok, name: extras.peer.name, ...(ok ? {} : { code: 'name_invalid' }) }));
+      }
       // #58: the agent's models from `extras.models`; without an entry, an empty list.
       if (msg.type === 'models.list') ws.send(JSON.stringify({ type: 'models.listing', requestId: msg.requestId, tool: msg.tool, models: extras.models?.[msg.tool] ?? [] }));
       if (msg.type === 'session.commands') ws.send(JSON.stringify({ type: 'session.commands.listing', requestId: msg.requestId, id: msg.id, tool: sessions.get(msg.id)?.tool, commands: extras.commands ?? [] }));

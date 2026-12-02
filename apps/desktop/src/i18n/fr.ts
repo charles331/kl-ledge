@@ -503,6 +503,16 @@ export const fr = {
       reconnect: 'Reconnecter', test: 'Tester', edit: 'Modifier', remove: 'Retirer', cancel: 'Annuler', disable: 'Désactiver', enable: 'Activer',
       disabledHint: 'Ledge ne s’y connecte plus. Ses sessions reviennent quand vous l’activez.',
       add: 'Ajouter une machine',
+      // « Cette machine » (#81, docs/mockups/ledge-cross-machine.md, scenarios 10-13): the name other machines give this one.
+      self: {
+        title: 'Cette machine', hint: 'Le nom que les autres machines donnent à celle-ci.', field: 'Nom de cette machine',
+        writeTo: 'Les sessions des autres machines lui écrivent à ', session: '<nom de session>',
+        rule: '. Lettres sans accent, chiffres, point, tiret ou souligné ; 32 au plus.',
+        empty: { before: ' Vide : ', after: ', le nom d’hôte de la machine.' },
+        refused: (c: string) => `« ${c} » n’est pas permis : lettres sans accent, chiffres, point, tiret ou souligné, sans espace ni « : ».`,
+        save: 'Enregistrer',
+        saved: (name: string) => `Nom enregistré : ${name}. Les autres machines le verront à leur prochain lien.`
+      },
       count: (n: number, max: number) => `${n} ${plural(n, 'machine', 'machines')} · ${max} au plus`,
       addTitle: 'Ajouter une machine',
       editTitle: (label: string) => `Modifier ${label}`,

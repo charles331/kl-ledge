@@ -320,3 +320,83 @@ describe('Settings › Machines: Escape closes what is open before it leaves Set
     expect(saved()).toEqual(['Setting saved · NAS removed']);
   });
 });
+
+/** « This machine » (#81, docs/mockups/ledge-cross-machine.md, scenarios 10-13): the name other machines give this one. */
+describe('Settings › Machines › This machine', () => {
+  const PEER = { version: '0.73.0', install: 'npm' as const, systemd: true, peer: true };
+  async function openPeer(name: string, daemon: typeof PEER | Omit<typeof PEER, 'peer'> = PEER) {
+    const env = await boot({ projects: TWO_PROJECTS, machines: THREE, daemon });
+    let current = name;
+    env.d.onMessage(m => {
+      if (m.type === 'peer.status') env.d.reply({ type: 'peer.status.result', requestId: m.requestId, name: current, hostname: 'GCH-LAPTOP', machines: [] });
+      if (m.type === 'peer.name.set') {
+        current = m.name ?? 'GCH-LAPTOP';
+        env.d.push({ type: 'peer.state', name: current, hostname: 'GCH-LAPTOP', machines: [] });
+        env.d.reply({ type: 'peer.name.result', requestId: m.requestId, ok: true, name: current });
+      }
+    });
+    await env.user.keyboard('{Control>},{/Control}');
+    await screen.findByRole('heading', { level: 1, name: 'General' });
+    await env.user.click(nav().getByRole('button', { name: /^Machines/ }));
+    await screen.findByRole('heading', { level: 2, name: 'Your machines' });
+    return env;
+  }
+  const field = () => screen.getByRole('textbox', { name: 'Name of this machine' });
+  const card = () => screen.getByRole('heading', { level: 2, name: 'This machine' }).closest<HTMLElement>('section, .set-card, div')!;
+  const local = () => screen.getAllByRole('article')[0]!;
+
+  it('says the name in force in the field, its hint and the local row', async () => {
+    await openPeer('PC');
+    await waitFor(() => expect(field()).toHaveValue('PC'));
+    expect(card()).toHaveTextContent('The name other machines give this one.');
+    expect(card()).toHaveTextContent('Sessions on other machines write to it as PC:<session name>. Letters without accents, digits, dot, dash or underscore; 32 at most.');
+    expect(local()).toHaveAttribute('aria-label', 'PC');
+    expect(within(local()).getByText('This machine')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('refuses the first character a name does not allow; the name in force does not move', async () => {
+    const { d, user } = await openPeer('PC');
+    await waitFor(() => expect(field()).toHaveValue('PC'));
+    await user.type(field(), '-Hélène');
+    expect(field()).toHaveAttribute('aria-invalid', 'true');
+    expect(within(card()).getByRole('alert')).toHaveTextContent('"é" is not allowed: letters without accents, digits, dot, dash or underscore, no space or ":".');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(card()).toHaveTextContent('write to it as PC:<session name>');
+    expect(local()).toHaveAttribute('aria-label', 'PC');
+    expect(d.received.some(m => m.type === 'peer.name.set')).toBe(false);
+  });
+
+  it('an empty field says the hostname it falls back to; « Save » sends null', async () => {
+    const { d, user } = await openPeer('PC');
+    await waitFor(() => expect(field()).toHaveValue('PC'));
+    await user.clear(field());
+    expect(field()).toHaveAttribute('placeholder', 'GCH-LAPTOP');
+    expect(card()).toHaveTextContent('32 at most. Empty: GCH-LAPTOP, the machine\'s host name.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(d.received.filter(m => m.type === 'peer.name.set').map(m => (m as { name: string | null }).name)).toEqual([null]));
+    await waitFor(() => expect(local()).toHaveAttribute('aria-label', 'GCH-LAPTOP'));
+    expect(card()).toHaveTextContent('write to it as GCH-LAPTOP:<session name>');
+  });
+
+  it('a saved name is said in a toast, and the hint and the local row take it', async () => {
+    const { d, user } = await openPeer('PC');
+    await waitFor(() => expect(field()).toHaveValue('PC'));
+    await user.clear(field());
+    await user.type(field(), 'Bureau');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(log).toContain('Name saved: Bureau. Other machines will see it at their next link.'));
+    expect(d.received.filter(m => m.type === 'peer.name.set').map(m => (m as { name: string | null }).name)).toEqual(['Bureau']);
+    await waitFor(() => expect(local()).toHaveAttribute('aria-label', 'Bureau'));
+    expect(field()).toHaveValue('Bureau');
+    expect(card()).toHaveTextContent('write to it as Bureau:<session name>');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('a daemon without the peer link has no « This machine » card, and asks nothing', async () => {
+    const { d } = await openPeer('PC', { version: '0.72.0', install: 'npm', systemd: true });
+    expect(screen.queryByRole('heading', { level: 2, name: 'This machine' })).toBeNull();
+    expect(d.received.some(m => m.type === 'peer.status')).toBe(false);
+    expect(names()).toEqual(['Local', 'Dev SSH', 'NAS']);
+  });
+});

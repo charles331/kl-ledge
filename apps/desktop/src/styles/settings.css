@@ -75,6 +75,9 @@
 
 .set-input{height:32px;padding:0 10px;font-size:13px;background:var(--well)!important}
 .set-input.hex{width:96px}
+/* « Cette machine » (#81): the name field beside its button, in the mono face of the addresses. */
+.machine-name{flex-wrap:nowrap;gap:8px;margin-top:0}.machine-name .set-input{width:220px;font-family:'Geist Mono',monospace;border:1px solid var(--border)}
+.machine-name .set-input[aria-invalid=true],.machine-name .set-input[aria-invalid=true]:focus,.machine-name .set-input[aria-invalid=true]:focus-visible{border-color:var(--destructive);outline-color:var(--destructive);box-shadow:0 0 0 1px var(--destructive)}
 .set-input[aria-invalid=true]{border-color:var(--destructive)}
 input[type=checkbox]{accent-color:var(--sidebar-primary);width:16px;height:16px;margin:0}
 input[type=color]{width:34px;height:32px;padding:2px;border-radius:var(--radius-md);cursor:pointer;background:var(--well)}

@@ -4,8 +4,8 @@ import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, twoProjects } from './daemon';
 import { at, fleet } from './thread';
 
-/* Captures of sessions on other machines in a thread, to hold against docs/mockups/cross-machine/shots/threadVm-*.png.
-   Not a check: it runs only with CM_SHOTS=<folder>. */
+/* Captures of #81 lot 3, to hold against docs/mockups/cross-machine/shots/: a thread with senders on other machines (threadVm)
+   and Settings › Machines › « Cette machine » (name, nameEmpty, nameBad, nameSaved). Not a check: it runs only with CM_SHOTS=<folder>. */
 const out = process.env.CM_SHOTS;
 test.skip(!out, 'captures only: CM_SHOTS=<folder>');
 test.setTimeout(60_000);
@@ -40,5 +40,32 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
     await page.locator('.session-thread').screenshot({ path: `${out}/threadVm-${theme}-${lang}.png` });
     await page.locator('.remote-who').first().hover();
     await page.screenshot({ path: `${out}/threadVm-tooltip-${theme}-${lang}.png`, clip: { x: 0, y: 0, width: 1280, height: 1000 } });
+  });
+}
+
+const MACHINES = [{ id: 'local', label: 'Local' }, { id: 'vm', label: 'VM', ssh: 'vm-test' }, { id: 'nas', label: 'NAS', ssh: 'nas' }];
+for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] as const) {
+  test(`« Cette machine » in Settings › Machines, ${theme} ${lang}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 760 });
+    await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* ignore */ } }, [theme, lang]);
+    await fakeDaemon(page, sessions, { projects: twoProjects, machines: MACHINES, daemon: { version: '0.73.0', install: 'npm', systemd: true, peer: true }, peer: { name: 'PC', hostname: 'GCH-LAPTOP' } });
+    // The SSH machines' own sockets: open, and silent (nothing in the capture comes from them).
+    await page.routeWebSocket(/127\.0\.0\.1:47831\/ssh\//, () => {});
+    await page.goto('/'); await booted(page);
+    await page.keyboard.press('Control+,');
+    await page.locator('.settings-nav').getByRole('button', { name: /^Machines/ }).click();
+    const field = page.getByRole('textbox', { name: lang === 'fr' ? 'Nom de cette machine' : 'Name of this machine' });
+    await expect(field).toHaveValue('PC');
+    await page.evaluate(() => document.fonts.ready);
+    const shot = (name: string) => page.locator('.settings-page, .set-page, main').filter({ has: field }).first().screenshot({ path: `${out}/${name}-${theme}-${lang}.png` });
+    await shot('name');
+    await field.fill('PC-Hélène');
+    await shot('nameBad');
+    await field.fill('');
+    await shot('nameEmpty');
+    await field.fill('Bureau');
+    await page.getByRole('button', { name: lang === 'fr' ? 'Enregistrer' : 'Save' }).first().click();
+    await expect(page.getByRole('article').first()).toHaveAttribute('aria-label', 'Bureau');
+    await page.screenshot({ path: `${out}/nameSaved-${theme}-${lang}.png` });
   });
 }
