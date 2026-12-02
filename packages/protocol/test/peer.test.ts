@@ -1,11 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import { HELD_TEXT, PEER_TEXT, PeerFrameSchema, PeerNameSchema, PeerStatusSchema, isPeerCode, isPeerFrameType, parseClientMessage, parseServerMessage, peerNameOf, shortDaemonId } from '../src/index.js';
+import { HELD_TEXT, PEER_TEXT, PeerDroppedSchema, PeerFrameSchema, PeerNameSchema, PeerStatusSchema, isPeerCode, isPeerFrameType, parseClientMessage, parseServerMessage, peerNameOf, shortDaemonId } from '../src/index.js';
 
 const ID = 'a3f9c1'.padEnd(32, '0');
 const AT = '2026-12-02T20:00:00.000Z';
 const message = { kind: 'message', rid: 'r1', from: { id: 's1', name: 'Nova', tool: 'claude' }, to: 'Otto', text: 'bonjour', at: AT };
 
 describe('peer protocol (cross-machine sessions)', () => {
+  it('a drop past its wait says how long in days, optional and only a sane whole number', () => {
+    const base = { code: 'expired', address: 'VM:Otto', machine: 'VM' };
+    expect(PeerDroppedSchema.parse({ ...base, days: 30 })).toEqual({ ...base, days: 30 });
+    expect(PeerDroppedSchema.parse(base)).toEqual(base);
+    for (const days of [0, 2.5, 1000, Number.NaN]) expect(PeerDroppedSchema.safeParse({ ...base, days }).success).toBe(false);
+  });
+
   it('reduces a hostname to a machine name and refuses a name an address cannot hold', () => {
     expect(peerNameOf('DESKTOP-4F2K')).toBe('DESKTOP-4F2K');
     expect(peerNameOf('mon pc:é')).toBe('monpc');

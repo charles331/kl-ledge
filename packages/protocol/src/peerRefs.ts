@@ -7,9 +7,11 @@ export const PeerHeldSchema = z.object({ machine: z.string().max(80), why: z.enu
 export type PeerHeld = z.infer<typeof PeerHeldSchema>;
 
 /** Why a send was given up before it reached its machine: past its wait, an identity change the user chose to drop, its
- *  machine removed, or a task whose result expired there. `address` is the recipient as written, `machine` its machine. */
+ *  machine removed, or a task whose result expired there. `address` is the recipient as written, `machine` its machine.
+ *  `days`, with `expired`: how long it waited, 7 days towards a declared machine and 30 towards a declaring one. */
 export const PEER_DROPS = ['expired', 'identity', 'removed', 'task_expired'] as const;
-export const PeerDroppedSchema = z.object({ code: z.enum(PEER_DROPS), address: z.string().max(300), machine: z.string().max(80) });
+export const PeerDroppedSchema = z.object({ code: z.enum(PEER_DROPS), address: z.string().max(300), machine: z.string().max(80),
+  days: z.number().int().positive().max(365).optional() });
 export type PeerDropped = z.infer<typeof PeerDroppedSchema>;
 
 /** On the owner's machine, a task's giver on another one: that daemon, its address there, and the id of the giver's copy. */

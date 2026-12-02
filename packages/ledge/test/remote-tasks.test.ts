@@ -177,7 +177,7 @@ describe('cross-machine tasks: the giver\'s copy here, the task there', () => {
     setClock(later(OUT_TTL_MS + 1000));
     await new Promise(r => setTimeout(r, 30)); await flush();
     expect(t.pc.tasks.get(copy.id)?.state).toBe('dropped');
-    expect(t.pc.typed.some(([id, text]) => id === 'c1' && text.includes('code="expired" address="VM:Otto" machine="VM"'))).toBe(true);
+    expect(t.pc.typed.some(([id, text]) => id === 'c1' && text.includes('code="expired" address="VM:Otto" machine="VM" days="7"'))).toBe(true);
   });
 
   it('refuses a task to an OpenRig seat of the other machine (D7), and closes its copy', async () => {

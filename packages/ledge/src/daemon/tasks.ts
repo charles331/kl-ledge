@@ -53,7 +53,7 @@ export interface RemoteTasks {
   openCopies(link: string): string[];
   /** The owner's machine no longer has it (past its 90 days), or the give never left (`why`): the copy closes, dropped,
    *  its giver told. */
-  lost(link: string, id: string, why?: string, code?: PeerDropped['code']): Task | undefined;
+  lost(link: string, id: string, why?: string, code?: PeerDropped['code'], days?: number): Task | undefined;
   get(id: string): Task | undefined;
   /** The owner's machine answered on `link`: the copies' state is fresh now. */
   seen(link: string): void;
@@ -441,13 +441,13 @@ export function createTasks(d: TasksDeps): Tasks {
     },
     openCopies: link => copiesOf(link).filter(t => !taskClosed(t)).map(t => t.id),
     get: id => tasks.get(id),
-    lost(link, id, given, code = 'task_expired') {
+    lost(link, id, given, code = 'task_expired', days) {
       const t = tasks.get(id);
       if (!t?.ownerMachine || t.ownerMachine.link !== link || taskClosed(t)) return undefined;
       const why = given ?? PEER_TEXT.task_expired.fr({ machine: t.ownerMachine.name });
       const dropped = put({ ...t, state: 'dropped', seenAt: now() }, 'Ledge', why, { op: 'drop' });
       // Why, for the fronts to say in their language (lot 3): the notice's code, the address it went to and its machine.
-      tellGiver(dropped, 'Ledge', `abandonnée : ${why}`, { code, address: t.ownerName, machine: t.ownerMachine.name });
+      tellGiver(dropped, 'Ledge', `abandonnée : ${why}`, { code, address: t.ownerName, machine: t.ownerMachine.name, ...(days ? { days } : {}) });
       return dropped;
     },
     seen(link) { const at = now(); for (const t of copiesOf(link)) if (!taskClosed(t)) tasks.set(t.id, { ...t, seenAt: at }); save(); },
