@@ -98,7 +98,7 @@ function SessionView({ s }: { s: Session }) {
   // A seat's Ledge session (`Session.rig.seat`), on this machine: who a row was passed to.
   const seat = useMemo(() => (address: string) => sessions.find(y => y.rig?.seat === address && (splitId(y.id)?.machine ?? 'local') === machine)?.name, [sessions, machine]);
   // The clock is not in here: a running action's spinner and time tick on their own (ui/Lines.tsx).
-  const thread = useMemo(() => items ? threadView(items, { t, g, width, diffs, unfolded, peer, raws, row, seat }) : { lines: [] as Line[], keys: [] as string[], turns: new Map<string, string>(), rig: new Map(), heads: new Map(), cards: new Map() }, [items, t, g, width, diffs, unfolded, tone, peer, raws, row, seat]);
+  const thread = useMemo(() => items ? threadView(items, { t, g, width, diffs, unfolded, peer, raws, row, seat }) : { lines: [] as Line[], keys: [] as string[], turns: new Map<string, string>(), rig: new Map(), heads: new Map(), cards: new Map(), remote: new Map<string, string>() }, [items, t, g, width, diffs, unfolded, tone, peer, raws, row, seat]);
   const { lines, keys: lineKeys } = thread;
   const p = s.pending;
   const [view, setView] = useState(10);
@@ -116,6 +116,8 @@ function SessionView({ s }: { s: Session }) {
   // The OpenRig element b and r act on: the lowest one in view.
   const rigKey = selectedRig(thread, lines.length - view - up, lines.length - 1 - up);
   const rigEl = rigKey ? thread.rig.get(rigKey) : undefined;
+  // A message from a session on another machine, selected: the bar names its sender's address (#81, scenario 3).
+  const remoteFrom = rigKey ? thread.remote.get(rigKey) : undefined;
   const shown = useMemo(() => markRig(thread, rigKey, g), [thread, rigKey, g]);
   // The cards with a line in view, while the thread is drawn.
   const watched = rowsLive && mode !== 'model' && !terminal ? cardsInView(thread, lines.length - view - up, lines.length - 1 - up) : [];
@@ -246,7 +248,7 @@ function SessionView({ s }: { s: Session }) {
   const room = body - below - (request ? askRows(request, inner) : 0);
   const drawsThread = mode === 'model' || room >= 3;
   return (
-    <Frame crumb={`${s.repo ?? s.project}${s.branch ? ` › ${g.branch} ${s.branch}` : ''} › ${s.name} · ${machineLabel(s)}`} crumbShort={s.name} keys={keys} kept={draft !== ''} {...(confirm ? { prompt: confirm.prompt } : {})}>
+    <Frame crumb={`${s.repo ?? s.project}${s.branch ? ` › ${g.branch} ${s.branch}` : ''} › ${s.name} · ${machineLabel(s)}`} crumbShort={s.name} keys={keys} kept={draft !== ''} {...(confirm ? { prompt: confirm.prompt } : {})} {...(remoteFrom && !confirm && !flow.active && mode === 'read' ? { lead: { value: remoteFrom, what: t.session.senderAddress } } : {})}>
       {/* « Rattacher à Ledge » under the crumb, as a failed relief is: the step or the failure in its colour, then what a does. */}
       {adoptRow ? <Box paddingX={1} flexShrink={0}><Text wrap="truncate"><Text color={adoptRow.color}>↪ {adoptRow.text}</Text>{adoptRow.cancel ? <Text color={C.faint}> · c {t.adopt.no}</Text> : adoptBtn ? <Text color={C.faint}> · a {adoptBtn}</Text> : null}</Text></Box>
         : adoptBtn ? <Box paddingX={1} flexShrink={0}><Text wrap="truncate"><Text color={C.coral} backgroundColor={C.primary}> a · {adoptBtn} </Text></Text></Box> : null}

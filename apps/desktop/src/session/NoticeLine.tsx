@@ -1,9 +1,10 @@
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import type { NoticeItem, Session } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { cls } from '../shell/cls';
 import { SHELL_ICONS } from '../shell/icons';
+import { sayWho } from './remote';
 
 /** The notices that tell of something gone wrong: said in a warning tone. */
 const WARN = new Set(['held', 'denied', 'expired', 'refused', 'dropped']);
@@ -25,12 +26,12 @@ export function NoticeLine({ item, peer, onOpenPeer, onOpenTask }: NoticeLinePro
   const { t } = useI18n();
   const tn = t.session.notice;
   const name = peer?.name ?? item.name ?? tn.anotherSession;
-  let title: string;
+  let title: ReactNode;
   switch (item.notice) {
-    case 'idle': title = tn.idle(name, item.time); break;
-    case 'exited': title = tn.exited(name, item.time); break;
-    case 'unavailable': title = tn.unavailable(name); break;
-    case 'expired': title = tn.expired(name); break;
+    case 'idle': title = sayWho(n => tn.idle(n, item.time), name); break;
+    case 'exited': title = sayWho(n => tn.exited(n, item.time), name); break;
+    case 'unavailable': title = sayWho(tn.unavailable, name); break;
+    case 'expired': title = sayWho(tn.expired, name); break;
     case 'delivery': {
       const count = item.count ?? 1;
       const to = item.recipients?.length ? item.recipients.join(', ') : tn.anotherSession;
@@ -38,7 +39,7 @@ export function NoticeLine({ item, peer, onOpenPeer, onOpenTask }: NoticeLinePro
       break;
     }
     // A task: given to this session, or (issue #92) one it handed over, said by what it did.
-    default: title = item.task ? (item.outgoing && item.taskOp ? tn.taskOut[item.taskOp](name) : tn.taskFrom(name)) : tn.other;
+    default: title = item.task ? sayWho(item.outgoing && item.taskOp ? tn.taskOut[item.taskOp] : tn.taskFrom, name) : tn.other;
   }
   // A task Ledge or another session gave (roles spec §3.5): « TÂCHE » instead of « Avis automatique ».
   const kicker = item.task ? tn.task : tn.kicker;

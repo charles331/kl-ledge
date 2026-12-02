@@ -10,6 +10,7 @@ import type { Bubble } from './conversation';
 import { atEnd, clock } from './exchanges';
 import { isLong, STATUS_MARK } from './MessageCard';
 import type { ConversationView } from './useConversations';
+import { Who } from './remote';
 
 export interface ConversationTabProps {
   self: Session; view: ConversationView;
@@ -100,7 +101,7 @@ export function ConversationTab({ self, view, buttons, onLight, onOpenPeer }: Co
           <span className="conv-pair">
             <span className="conv-bot" aria-hidden="true"><SessionBot session={self} size={18} /></span><strong>{self.name}</strong>
             <span className="conv-exchange" aria-hidden="true"><Icon d={SHELL_ICONS.exchange} size={13} /></span>
-            {peer && <span className="conv-bot" aria-hidden="true"><SessionBot session={peer} size={18} /></span>}<strong title={peerName}>{peerName}</strong>
+            {peer && <span className="conv-bot" aria-hidden="true"><SessionBot session={peer} size={18} /></span>}<Who name={peerName} title={peerName} />
           </span>
           {bubbles.length > 0 && <span className="conv-count">{tc.count(bubbles.length)}</span>}
         </span>

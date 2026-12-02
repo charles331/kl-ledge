@@ -70,6 +70,10 @@ export const fr = {
     files: (n: number) => `${n} ${plural(n, 'fichier modifié', 'fichiers modifiés')}`,
     since: (label: string, t: string) => `${label} · depuis ${t}`,
     wants: (name: string) => `${name} veut exécuter`, colon: ' :', sentTo: 'envoyé à', receivedFrom: 'reçu de',
+    /** A task from a session on another machine (#81): « Tâche de Nova (PC) · t-41 … ». */
+    taskFrom: 'Tâche de',
+    /** The bottom bar, a message from another machine in view: its address to type. */
+    senderAddress: 'adresse de l’expéditeur',
     decision: { accept: 'autorisé', deny: 'refusé', always: 'toujours autorisé', unknown: 'répondu au terminal' } as Record<'accept' | 'deny' | 'always' | 'unknown', string>,
     above: (n: number) => `↑ ${n} plus haut`, scrolled: (above: number, below: number) => `${above ? `↑ ${above} plus haut · ` : ''}↓ ${below} · G fin`,
     sent: { sending: 'envoi…', delivered: 'remis', read: 'lu', failed: 'échec' } as Record<'sending' | 'delivered' | 'read' | 'failed', string>,

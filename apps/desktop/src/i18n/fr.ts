@@ -1266,6 +1266,8 @@ export const fr = {
       readBy: (n: string) => `Lu par ${n}`, delivered: 'Remis, pas encore lu', sending: 'Envoi…', failed: 'Non remis',
       conversation: (n: string, k: number) => `Échange avec ${n} · ${k} messages`, fold: 'Replier', unfold: 'Déplier',
       readAll: 'Lire tout le message', showLess: 'Réduire', seeIn: (n: string) => `Voir dans le fil de ${n}`,
+      /** A session on another machine (#81): the address to type, as the tooltip of « Nova (PC) ». */
+      address: (a: string) => `Adresse : ${a}`,
       to: 'À', from: 'De', seeTheirs: 'voir son fil', seen: 'lu'
     },
     /** The « Conversation » tab: the exchange between this agent and one other, merged from both threads, in the side pane. */

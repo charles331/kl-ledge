@@ -830,3 +830,8 @@ details.rig-raw pre,.rig-bad .rawbox{margin:6px 0 0;padding:8px 10px;border:1px 
 .relief-failed > span{flex:1;min-width:0}
 .relief-retry{height:24px;padding:0 10px;border:1px solid var(--input);border-radius:var(--radius-md);background:var(--card, transparent);font:inherit;font-size:12px;color:inherit;cursor:pointer}
 .relief-retry:hover{background:var(--accent)}
+
+/* A session on another machine (#81, mockup ledge-cross-machine): « Nova (PC) », the machine muted. */
+.remote-who{font-weight:500;color:var(--foreground)}
+.remote-machine{font-weight:400;color:var(--muted-foreground)}
+.notice-title .remote-who{font-weight:inherit;color:inherit}

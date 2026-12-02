@@ -123,6 +123,28 @@ describe('messages between agents in the thread', () => {
     expect(within(card).queryByRole('button', { name: 'Lire tout le message' })).toBeNull();
   });
 
+  it('a session on another machine (#81): « Nova (PC) », the machine muted, the address as the tooltip; a reply « À VM-test (VM) »', async () => {
+    await openOtto([
+      received('r1', 0, 1, { from: 'PC:Nova', peer: undefined, text: 'Peux-tu relancer les migrations ?' }),
+      sent('s1', 5, 1, { to: 'VM:VM-test', peer: undefined, text: 'La 0042 passe.' }),
+      { kind: 'notice', id: 'n1', at: at(8), turn: 1, notice: 'other', task: 't-41', name: 'PC:Nova', text: '<ledge-task id="t-41" from="PC:Nova">Vérifier les migrations</ledge-task>' }
+    ]);
+    const card = (await thread().findByText('Peux-tu relancer les migrations ?')).closest<HTMLElement>('[data-message="r1"]')!;
+    const who = within(card).getByTitle('Adresse : PC:Nova');
+    expect(who).toHaveTextContent('Nova (PC)');
+    expect(who.querySelector('.remote-machine')).toHaveTextContent('(PC)');
+    expect(within(card).queryByRole('button', { name: 'voir son fil' })).toBeNull();
+    const reply = document.querySelector<HTMLElement>('[data-message="s1"]')!;
+    expect(within(reply).getByTitle('Adresse : VM:VM-test')).toHaveTextContent('VM-test (VM)');
+    expect(document.querySelector('[data-notice="n1"] .notice-title')).toHaveTextContent('Tâche de Nova (PC)');
+  });
+
+  it('a local sender keeps its bare name, with no machine', async () => {
+    await openOtto([received('r1', 0, 1, { text: 'Prêt.' })]);
+    const card = (await thread().findByText('Prêt.')).closest<HTMLElement>('[data-message="r1"]')!;
+    expect(card.querySelector('.remote-machine')).toBeNull();
+  });
+
   it('a peer outside Ledge: its name, no « voir son fil »', async () => {
     await openOtto([received('r1', 0, 1, { from: 'zed', peer: undefined, text: 'Bonjour de loin.' })]);
     const card = (await thread().findByText('Bonjour de loin.')).closest<HTMLElement>('[data-message="r1"]')!;

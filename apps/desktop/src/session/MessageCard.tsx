@@ -5,6 +5,7 @@ import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { cls } from '../shell/cls';
 import { SHELL_ICONS } from '../shell/icons';
+import { Who } from './remote';
 
 /** A delivery's mark: on the card, its folded line, and the Conversation tab's bubbles. */
 export const STATUS_MARK: Record<SentItem['status'], string> = { delivered: '✓', read: '✓✓', sending: '…', failed: '✕' };
@@ -76,7 +77,7 @@ export function MessageCard({ item, self, peer, header, folded, lit, time, onFol
     <li className={`r message-row ${item.kind}`}>
       {node}
       <button type="button" className={cls('message-line', item.kind, lit && 'lit')} data-message={item.id} onClick={onFold}>
-        <span className="message-route"><strong>{from.name}</strong><Icon d={SHELL_ICONS.arrowRight} size={11} /><strong>{to.name}</strong></span>
+        <span className="message-route"><Who name={from.name} /><Icon d={SHELL_ICONS.arrowRight} size={11} /><Who name={to.name} /></span>
         <span className="message-line-text">{lineText}</span>
         {sent && <Status item={item} peer={peerName} short />}
       </button>
@@ -91,7 +92,7 @@ export function MessageCard({ item, self, peer, header, folded, lit, time, onFol
       <div className={cls('message-card', item.kind, lit && 'lit')} data-message={item.id} role="article">
         <span className="visually-hidden message-kicker">{sent ? tm.sent : tm.received}</span>
         <span className="who message-route">
-          {sent ? tm.to : tm.from} <strong>{peerName}</strong>
+          {sent ? tm.to : tm.from} <Who name={peerName} />
           {sent && <> · <Status item={item} peer={peerName} /></>}
           {peer && (!sent || paired) && <> · <button type="button" className="lnk message-link" title={tm.seeIn(peerName)} onClick={onOpenPeer}>{tm.seeTheirs}</button></>}
           {onFollow && <> · <button type="button" className="lnk message-link" title={tc.followTitle(peerName)} onClick={onFollow}>{tc.follow}</button></>}
