@@ -1,5 +1,8 @@
-// Everything the owner fills in by hand lives here: the links the page points to and the version it announces.
-// A link left at `null` is not ready yet: the page then keeps the mockup's behaviour for it (see each field).
+import ledge from '../../../packages/ledge/package.json';
+
+// Everything the owner fills in by hand lives here: the links the page points to. The version it announces is read from
+// the released package at build time. A link left at `null` is not ready yet: the page then keeps the mockup's behaviour
+// for it (see each field).
 
 /** TODO(owner): the marker the approved mockup shows next to the Windows download until `downloadUrl` is filled in. */
 export const DOWNLOAD_PLACEHOLDER = '[LIEN DE TÉLÉCHARGEMENT]';
@@ -15,8 +18,9 @@ export const site: {
   installCommand: string;
   firstSessionCommand: string;
 } = {
-  /** The version the footer announces. `pnpm version:set` does not stamp this file: update it with each release. */
-  version: '0.60.0',
+  /** The version the footer announces: the daemon's npm package, the version `pnpm version:set` stamps on every release
+   *  (the release workflow runs it from the tag), so the site follows the release without a manual step. */
+  version: ledge.version,
   /** The public origin of the site, used for the canonical, `hreflang`, Open Graph and sitemap URLs. `SITE_URL` overrides
    *  it at build time (this file only runs at build time), for a preview served from another host. */
   url: process.env.SITE_URL ?? 'https://kl-ledge.dev',
