@@ -150,6 +150,13 @@ For OpenRig seats, two ways were weighed:
   Codex limit stays safe), and a `rig` failure comes back later as a `<ledge-notice>`, as mailbox failures do today. An
   external sender (`--from`, no hook limit) waits for `rig`'s outcome, up to 30 s like the existing `rig queue create`
   call in `openrigGoals.ts`, and gets `accepted` or `refused` with its error.
+- **Acknowledgement of a task given to a seat by a session** (changed during the build, 2026-12-02, Eli's call, not the
+  owner's decision): the daemon waits up to 3 s for `rig queue create` (under Codex's 4 s hook limit) and puts the qitem
+  id, or OpenRig's refusal, in the command's answer; nothing is typed on success. Past 3 s the answer is « transmise,
+  id inconnu », and only a failure is typed later, as the existing refused-delivery `<ledge-notice>`. The plan typed the
+  id later instead; every way of typing it would have shown a new or wrong item in Desktop's thread (a task notice whose
+  link points to no Ledge task, a « refused » notice, or a user prompt). A new notice for it would need a mockup: a
+  possible later lot.
 - **Task:** the daemon creates a queue row: `rig queue create --source <sender>@ledge --destination <seat> --body-file -`
   (body = title, blank line, detail), with `http_proxy`/`https_proxy` unset for the `rig` process. The reply carries the
   qitem id. It is **not** a Ledge task: it is followed with `rig queue show <id>`, and its closure is OpenRig's.
@@ -192,6 +199,9 @@ badge) is a visible change and needs a mockup the owner approves first.
 - No reply to an external sender; its messages carry a "no reply possible" note (§5.2).
 - Forwarded acks: `queued` at once for a session sender, failure as a later notice; an external sender waits up to
   30 s for `rig` (§5.5).
+- A session's task to a seat waits up to 3 s for the row and answers with its id; past that, « transmise, id inconnu »
+  and only a failure is typed (§5.5). Eli's call during the build (2026-12-02), not the owner's decision; it replaces the
+  plan's id typed later, which had no screen state to show it.
 - `--from` refused inside a Ledge session (§5.1); ambiguous names refused for every sender (§5.4).
 
 ## 8. Left to the builder

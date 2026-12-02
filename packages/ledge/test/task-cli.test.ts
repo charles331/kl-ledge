@@ -48,3 +48,14 @@ describe('ledge task from a program (--from)', () => {
     expect(taskArgs(['cancel'])).toBeUndefined();
   });
 });
+
+describe('ledge task give to an OpenRig seat', () => {
+  it('prints the queue row to follow with rig', async () => {
+    const d = await fakeDaemon({ qitem: 'qitem-20261202-abc' });
+    try { expect(await runTask(['give', 'operator-agent@kernel', 'Relis', '--from', 'gw'], { port: d.port, env: {} })).toEqual({ line: 'ligne OpenRig qitem-20261202-abc : suis-la avec rig queue show qitem-20261202-abc', code: 0 }); } finally { d.close(); }
+  });
+  it('past the wait: handed on, its id not known yet', async () => {
+    const d = await fakeDaemon({ forwarded: true });
+    try { expect((await runTask(['give', 'Max', 'Relis'], { port: d.port, env: { LEDGE_SESSION: 'a' } })).line).toBe("tâche transmise à OpenRig pour Max ; son id n'est pas encore connu : Ledge te prévient seulement si elle échoue"); } finally { d.close(); }
+  });
+});

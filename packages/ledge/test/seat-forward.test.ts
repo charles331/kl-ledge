@@ -1,0 +1,187 @@
+// Messages and tasks for OpenRig seats (external senders spec §5.5): the exact `rig` calls, and how the server routes and answers.
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { OpenRigState, Session } from '@ledge/protocol';
+import { Store } from '../src/daemon/store.js';
+import { startServer } from '../src/daemon/server.js';
+import { History } from '../src/daemon/history.js';
+import { connect } from '../src/client.js';
+import { sessionKey } from '../src/auth.js';
+import { createSeatForwarder, forwardEnv, sourceSlug, FORWARD_MS, type SeatForwarder } from '../src/daemon/seatForward.js';
+import type { RigRun } from '../src/daemon/openrig.js';
+import type { Tmux } from '../src/tmux.js';
+import { until } from './helpers.js';
+
+type Out = { code: number | null; stdout: string; stderr: string };
+const fakeRun = (out: Out | ((args: string[]) => Out)): RigRun & { calls: Array<[string[], number]> } => {
+  const calls: Array<[string[], number]> = [];
+  const run = (async (args: string[], ms: number) => { calls.push([args, ms]); return typeof out === 'function' ? out(args) : out; }) as RigRun & { calls: typeof calls };
+  run.calls = calls;
+  return run;
+};
+
+describe('createSeatForwarder', () => {
+  it('a message: rig send with who it comes from, 30 s', async () => {
+    const run = fakeRun({ code: 0, stdout: 'Sent to operator-agent@kernel', stderr: '' });
+    expect(await createSeatForwarder(run).message('operator-agent@kernel', 'gw (hors Ledge)', 'Joffrey a commenté')).toEqual({ ok: true });
+    expect(run.calls).toEqual([[['send', 'operator-agent@kernel', 'gw (hors Ledge) via Ledge : Joffrey a commenté'], FORWARD_MS]]);
+    expect(FORWARD_MS).toBe(30_000);
+  });
+  it('« Retained, not delivered » is accepted: OpenRig keeps it', async () => {
+    expect(await createSeatForwarder(fakeRun({ code: 0, stdout: 'Retained, not delivered: the seat is busy', stderr: '' })).message('s@r', 'Eli', 'x')).toEqual({ ok: true, retained: true });
+    expect(await createSeatForwarder(fakeRun({ code: 1, stdout: '', stderr: 'Retained, not delivered' })).message('s@r', 'Eli', 'x')).toEqual({ ok: true, retained: true });
+  });
+  it('rig missing, its daemon down, or a refusal: said plainly', async () => {
+    expect(await createSeatForwarder(fakeRun({ code: null, stdout: '', stderr: 'rig: command not found' })).message('s@r', 'Eli', 'x')).toEqual({ ok: false, reason: "OpenRig n'est pas joignable (rig introuvable)" });
+    expect(await createSeatForwarder(fakeRun({ code: 1, stdout: '', stderr: 'connect ECONNREFUSED 127.0.0.1:7433' })).message('s@r', 'Eli', 'x')).toEqual({ ok: false, reason: "OpenRig n'est pas joignable (son daemon ne répond pas)" });
+    expect(await createSeatForwarder(fakeRun({ code: 2, stdout: '', stderr: 'unknown_destination: s@r\nmore' })).task('s@r', { name: 'Eli', source: 'Eli' }, 't')).toEqual({ ok: false, reason: 'OpenRig a refusé : unknown_destination: s@r' });
+  });
+  it('a task: a queue row from <sender>@external, its id read from the JSON', async () => {
+    const run = fakeRun({ code: 0, stdout: 'qitem printed before sending\n{ "qitemId": "q-123", "state": "pending" }', stderr: '' });
+    expect(await createSeatForwarder(run).task('operator-agent@kernel', { name: 'gw (hors Ledge)', source: 'gw' }, 'Relis !118', 'Joffrey a commenté')).toEqual({ ok: true, qitem: 'q-123' });
+    expect(run.calls).toEqual([[['queue', 'create', '--source', 'gw@external', '--destination', 'operator-agent@kernel', '--summary', 'Relis !118',
+      '--body', 'Relis !118\n\nJoffrey a commenté\n\n(confiée via Ledge par gw (hors Ledge))', '--json'], FORWARD_MS]]);
+  });
+  it('the declared source is a slug, never the user\'s ledge', () => {
+    expect(sourceSlug('Eli')).toBe('eli');
+    expect(sourceSlug('Hot Folder!')).toBe('hot-folder');
+    expect(sourceSlug('Ledge')).toBe('ledge-session');
+    expect(sourceSlug('!!')).toBe('ledge-session');
+  });
+  it('rig runs without the proxy nor a seat\'s identity', () => {
+    const env = forwardEnv({ PATH: '/bin', http_proxy: 'http://p', https_proxy: 'http://p', HTTP_PROXY: 'http://p', HTTPS_PROXY: 'http://p', OPENRIG_SESSION_NAME: 'x@y', HOME: '/h' });
+    expect(env).toEqual({ PATH: '/bin', HOME: '/h' });
+  });
+});
+
+const T0 = '2026-12-02T10:00:00.000Z';
+const IDLE = readFileSync(new URL('./fixtures/panes/codex-idle-after-turn.txt', import.meta.url), 'utf8');
+function fakeTmux(panes: Record<string, string[]>): Tmux & { sent: string[][] } {
+  const sent: string[][] = [];
+  return {
+    sent,
+    async newSession(o) { panes[o.name] = ['']; }, async sendText(n, t) { sent.push(['text', n, t]); }, async sendKeys(n, k) { sent.push(['keys', n, ...k]); },
+    async capture(n) { const q = panes[n] ?? ['']; return q.length > 1 ? q.shift()! : q[0]!; },
+    async hasSession(n) { return n in panes; }, async listSessions() { return Object.keys(panes); },
+    async setOption() {}, async killSession(n) { delete panes[n]; }, attachArgs: n => ['attach', n]
+  };
+}
+const mk = (id: string, name: string, extra: Partial<Session> = {}): Session => ({
+  id, name, tool: 'codex', cwd: '/w', project: 'x', title: name, tmuxSession: `ledge-${id}`, state: 'idle', helpers: [],
+  startedAt: T0, lastActivityAt: T0, source: 'launcher', ...extra
+});
+const STATE: OpenRigState = { installed: true, daemon: { state: 'running', port: 7433 }, kernel: { state: 'ready' }, at: T0,
+  rigs: [{ id: 'r1', name: 'kernel', status: 'running', lifecycleState: 'running', seats: 1, running: 1, attention: 0, uptime: null, snapshot: null,
+    nodes: [{ logicalId: 'operator.agent', session: 'operator-agent@kernel', runtime: 'claude-code', model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0 }] }] };
+
+/** A forwarder that records each call and answers what the test says, when it says (`gate`). */
+function fakeForwarder() {
+  const calls: unknown[][] = [];
+  let message: Awaited<ReturnType<SeatForwarder['message']>> = { ok: true };
+  let task: Awaited<ReturnType<SeatForwarder['task']>> = { ok: true, qitem: 'q-123' };
+  let gate: Promise<void> = Promise.resolve();
+  const f: SeatForwarder = {
+    async message(...a) { calls.push(['message', ...a]); await gate; return message; },
+    async task(...a) { calls.push(['task', ...a]); await gate; return task; }
+  };
+  return { f, calls, set: (x: { message?: typeof message; task?: typeof task; gate?: Promise<void> }) => { if (x.message) message = x.message; if (x.task) task = x.task; if (x.gate) gate = x.gate; } };
+}
+
+let srv: Awaited<ReturnType<typeof startServer>>; let store: Store; let tmux: ReturnType<typeof fakeTmux>; let fwd: ReturnType<typeof fakeForwarder>;
+beforeEach(async () => {
+  process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-seat-forward-'));
+  store = new Store();
+  tmux = fakeTmux({ 'ledge-a': [IDLE], 'ledge-c': [IDLE], 'dev-build@factory': [IDLE] });
+  fwd = fakeForwarder();
+  srv = await startServer({ store, tmux, port: 0, history: new History({ dir: mkdtempSync(join(tmpdir(), 'ledge-seat-forward-history-')) }), seatForward: fwd.f,
+    openrig: { state: async () => STATE } as never });
+  store.upsert(mk('a', 'Pim'));
+  // Known by its hooks only: Ledge cannot type into it, OpenRig can.
+  store.upsert(mk('o', 'Max', { source: 'hook_only', tmuxSession: null, tool: 'claude', rig: { seat: 'operator-agent@kernel', name: 'kernel' } }));
+  // Adopted: Ledge types into its pane.
+  store.upsert(mk('d', 'Dev', { source: 'rig', tmuxSession: 'dev-build@factory', rig: { seat: 'dev-build@factory', name: 'factory' } }));
+});
+afterEach(async () => { await srv.close(); });
+
+const typed = (pane: string) => tmux.sent.filter(x => x[0] === 'text' && x[1] === pane).map(x => x[2]!);
+async function ask<T extends 'message.ack' | 'task.result'>(m: Record<string, unknown>, answer: T) {
+  const c = await connect({ port: srv.port }); await c.next('snapshot');
+  try { c.send(m as never); return await c.next(answer, 5000); } finally { c.close(); }
+}
+const extMsg = (to: string, rid = 'r1') => ({ type: 'session.message', rid, from: 'ext:gw', external: 'gw', to, text: 'Joffrey a commenté' });
+
+describe('a message to a seat', () => {
+  it('a program to a seat Ledge cannot type into: rig send, and OpenRig\'s answer', async () => {
+    expect(await ask(extMsg('operator-agent@kernel'), 'message.ack')).toMatchObject({ outcome: 'accepted' });
+    expect(fwd.calls).toEqual([['message', 'operator-agent@kernel', 'gw (hors Ledge)', 'Joffrey a commenté']]);
+    expect(await ask(extMsg('Max', 'r2'), 'message.ack')).toMatchObject({ outcome: 'accepted' });
+    expect(fwd.calls).toHaveLength(2);
+  });
+  it('a seat OpenRig knows and Ledge does not follow is found by its session name', async () => {
+    store.remove('o');
+    expect(await ask(extMsg('operator-agent@kernel'), 'message.ack')).toMatchObject({ outcome: 'accepted' });
+    expect(fwd.calls[0]!.slice(0, 2)).toEqual(['message', 'operator-agent@kernel']);
+  });
+  it('the same rid retried is forwarded once', async () => {
+    await ask(extMsg('Max'), 'message.ack'); await ask(extMsg('Max'), 'message.ack');
+    expect(fwd.calls).toHaveLength(1);
+  });
+  it('a seat whose pane Ledge adopted keeps the mailbox, by its name or its seat', async () => {
+    expect(await ask(extMsg('dev-build@factory'), 'message.ack')).toMatchObject({ outcome: 'accepted' });
+    await until(() => typed('dev-build@factory').length === 1, 3000);
+    expect(typed('dev-build@factory')[0]).toContain('from="gw (hors Ledge)"');
+    expect(fwd.calls).toEqual([]);
+  });
+  it('OpenRig unreachable: a program is refused plainly', async () => {
+    fwd.set({ message: { ok: false, reason: "OpenRig n'est pas joignable (rig introuvable)" } });
+    expect(await ask(extMsg('Max'), 'message.ack')).toEqual({ type: 'message.ack', rid: 'r1', outcome: 'refused', reason: "OpenRig n'est pas joignable (rig introuvable)" });
+  });
+  it('a session is answered queued at once; a failure comes back as the refused-delivery notice (Review Focus 4)', async () => {
+    let open!: () => void; fwd.set({ gate: new Promise(r => { open = r; }), message: { ok: false, reason: 'OpenRig a refusé : unknown_destination' } });
+    expect(await ask({ type: 'session.message', rid: 'r9', from: 'a', to: 'Max', text: 'Salut' }, 'message.ack')).toMatchObject({ outcome: 'queued' });
+    expect(typed('ledge-a')).toEqual([]);
+    open();
+    await until(() => typed('ledge-a').length === 1, 3000);
+    expect(typed('ledge-a')[0]).toMatch(/^<ledge-notice to="operator-agent@kernel">Ledge n'a pas pu remettre ton message à operator-agent@kernel .*OpenRig a refusé : unknown_destination<\/ledge-notice>$/);
+  });
+  it('a session\'s message that went is not typed back', async () => {
+    expect(await ask({ type: 'session.message', rid: 'r8', from: 'a', to: 'Max', text: 'Salut' }, 'message.ack')).toMatchObject({ outcome: 'queued' });
+    await until(() => fwd.calls.length === 1, 3000);
+    await new Promise(r => setTimeout(r, 50));
+    expect(typed('ledge-a')).toEqual([]);
+  });
+});
+
+describe('a task to a seat', () => {
+  it('a program: a queue row, its id in the answer', async () => {
+    expect(await ask({ type: 'task.cmd', rid: 't1', by: 'ext:gw', external: 'gw', op: 'give', to: 'Max', title: 'Relis !118', text: 'détail' }, 'task.result'))
+      .toEqual({ type: 'task.result', rid: 't1', qitem: 'q-123' });
+    expect(fwd.calls).toEqual([['task', 'operator-agent@kernel', { name: 'gw (hors Ledge)', source: 'gw' }, 'Relis !118', 'détail']]);
+  });
+  it('every task to a seat is a row, an adopted one too', async () => {
+    expect(await ask({ type: 'task.cmd', rid: 't2', by: 'ext:gw', external: 'gw', op: 'give', to: 'dev-build@factory', title: 'x' }, 'task.result')).toMatchObject({ qitem: 'q-123' });
+    expect(fwd.calls[0]!.slice(0, 2)).toEqual(['task', 'dev-build@factory']);
+  });
+  it('a session: the id when OpenRig answers within the wait, nothing typed', async () => {
+    expect(await ask({ type: 'task.cmd', rid: 't3', by: 'a', key: sessionKey('a'), op: 'give', to: 'Max', title: 'x' }, 'task.result')).toEqual({ type: 'task.result', rid: 't3', qitem: 'q-123' });
+    expect(fwd.calls[0]![2]).toEqual({ name: 'Pim', source: 'Pim' });
+    expect(typed('ledge-a')).toEqual([]);
+  });
+  it('a session: OpenRig refusing within the wait is the answer', async () => {
+    fwd.set({ task: { ok: false, reason: 'OpenRig a refusé : unknown_destination' } });
+    expect(await ask({ type: 'task.cmd', rid: 't4', by: 'a', key: sessionKey('a'), op: 'give', to: 'Max', title: 'x' }, 'task.result')).toEqual({ type: 'task.result', rid: 't4', reason: 'OpenRig a refusé : unknown_destination' });
+  });
+  it('a session: past the wait, « forwarded », then only a failure is typed (Review Focus 4)', async () => {
+    let open!: () => void; fwd.set({ gate: new Promise(r => { open = r; }), task: { ok: false, reason: 'OpenRig a refusé : unknown_destination' } });
+    expect(await ask({ type: 'task.cmd', rid: 't5', by: 'a', key: sessionKey('a'), op: 'give', to: 'Max', title: 'Relis' }, 'task.result')).toEqual({ type: 'task.result', rid: 't5', forwarded: true });
+    open();
+    await until(() => typed('ledge-a').length === 1, 3000);
+    expect(typed('ledge-a')[0]).toContain('OpenRig a refusé : unknown_destination</ledge-notice>');
+  }, 10_000);
+  it('a session without its key is still refused before anything is forwarded', async () => {
+    expect((await ask({ type: 'task.cmd', rid: 't6', by: 'a', op: 'give', to: 'Max', title: 'x' }, 'task.result')).reason).toContain("n'a pas de clé");
+    expect(fwd.calls).toEqual([]);
+  });
+});

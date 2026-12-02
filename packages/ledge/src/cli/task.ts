@@ -63,6 +63,9 @@ export async function taskOnClient(client: Client, args: string[], by: string, m
     client.send({ type: 'task.cmd', rid: randomUUID(), by, ...(key ? { key } : {}), ...(external ? { external } : {}), ...op });
     const r = await client.next('task.result', ms);
     if (r.reason !== undefined) return { line: `refusé : ${r.reason}`, code: 1 };
+    // A give to an OpenRig seat: a queue row, followed with rig, not a Ledge task.
+    if (r.qitem !== undefined) return { line: `ligne OpenRig ${r.qitem} : suis-la avec rig queue show ${r.qitem}`, code: 0 };
+    if (r.forwarded) return { line: `tâche transmise à OpenRig pour ${op.to ?? '?'} ; son id n'est pas encore connu : Ledge te prévient seulement si elle échoue`, code: 0 };
     if (op.op === 'list') {
       const list = r.tasks ?? [];
       if (!list.length) return { line: op.all ? 'aucune tâche' : 'aucune tâche ouverte', code: 0 };

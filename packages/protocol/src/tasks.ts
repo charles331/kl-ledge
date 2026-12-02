@@ -118,5 +118,9 @@ export const TaskCmdSchema = z.object({
 export const TaskUpdatedSchema = z.object({ type: z.literal('task.updated'), task: TaskSchema });
 /** The answer to a `task.cmd`: the task it changed or showed, the list, or why it was refused. */
 export const TaskResultSchema = z.object({
-  type: z.literal('task.result'), rid: z.string(), task: TaskSchema.optional(), tasks: z.array(TaskSchema).optional(), reason: z.string().optional()
+  type: z.literal('task.result'), rid: z.string(), task: TaskSchema.optional(), tasks: z.array(TaskSchema).optional(), reason: z.string().optional(),
+  /** A give to an OpenRig seat: the queue row it became (`rig queue show <qitem>`), not a Ledge task. */
+  qitem: z.string().optional(),
+  /** A give to a seat whose row OpenRig had not made within the wait: handed on, its id unknown; only a failure is typed back later. */
+  forwarded: z.literal(true).optional()
 });
