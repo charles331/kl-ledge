@@ -18,6 +18,17 @@ describe('the release install block', () => {
     expect(step1).toContain('`npm i -g @paradow/ledge@__VERSION__ && ledge setup`');
   });
 
+  it('names the lowest Node the daemon package accepts', () => {
+    const engine = JSON.parse(read('packages/ledge/package.json')).engines.node as string;
+    const lowest = engine.match(/^>=(\d+(?:\.\d+)*)$/)?.[1];
+    expect(lowest).toBeDefined();
+    const step1 = installBlock().split('\n').find((line) => line.trim().startsWith('1. '));
+    expect(step1).toContain(`Node ${lowest}+`);
+    // The install guides say the same.
+    expect(read('README.md')).toContain(`Use the \`npm\` of the Node ${lowest}+ that will run the daemon`);
+    expect(read('docs/multi-machine.md')).toContain(`Installer Node ${lowest}+`);
+  });
+
   it('says that the daemon update from Ledge Desktop does not run ledge setup', () => {
     expect(installBlock()).toContain('does not run `ledge setup`: run it in WSL afterwards');
   });

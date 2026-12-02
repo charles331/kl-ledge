@@ -398,7 +398,7 @@ Ledge has two halves: the `ledge` CLI and its daemon in WSL2, and Ledge Desktop 
 
 | Side | Requirements |
 | --- | --- |
-| WSL2 | A Linux distribution with `systemd=true` in `/etc/wsl.conf`, Git, Node 22, pnpm, tmux, and at least one agent: Claude Code, Codex or Cursor Agent. No root needed. |
+| WSL2 | A Linux distribution with `systemd=true` in `/etc/wsl.conf`, Git, Node 22.13+, pnpm, tmux, and at least one agent: Claude Code, Codex or Cursor Agent. No root needed. |
 | Windows | Windows 10 or 11 and Windows Terminal. WebView2 is already there on Windows 11; the installer fetches it otherwise. To build the installer yourself: Git, Node, pnpm and Rust stable with the MSVC toolchain (the Visual Studio C++ Build Tools). |
 
 Get pnpm with `corepack enable` on either side if it is missing.
@@ -409,7 +409,7 @@ Get pnpm with `corepack enable` on either side if it is missing.
 npm i -g @paradow/ledge && ledge setup
 ```
 
-Use the `npm` of the Node 22+ that will run the daemon. With nvm, that is the version active when you run the command: `ledge setup` writes that Node into the systemd unit. To work from a clone instead, see [Development](#development).
+Use the `npm` of the Node 22.13+ that will run the daemon. With nvm, that is the version active when you run the command: `ledge setup` writes that Node into the systemd unit. To work from a clone instead, see [Development](#development).
 
 `ledge setup` prints what it did. It writes `~/.ledge`, adds Ledge's hooks to Claude Code (`~/.claude/settings.json`), and to Codex (`~/.codex/hooks.json`) and Cursor Agent (`~/.cursor/hooks.json`) when their folders exist. It keeps whatever hooks you already have. Codex asks you to review the new hooks at its next start: trust them there or from Ledge.
 
