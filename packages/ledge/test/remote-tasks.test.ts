@@ -102,6 +102,25 @@ describe('cross-machine tasks: the giver\'s copy here, the task there', () => {
     }
   });
 
+  it('lets the new owner after a pass answer a task given by id, before the lost ack and change, and no homonym', async () => {
+    const t = pair();
+    await flush();
+    t.net.dropAcksFromVm = 1;
+    const copy = (await task(t.pc, { by: 'c1', op: 'give', to: 'VM:o1', title: 'donnée par id' })).task!;
+    expect(copy.ownerName).toBe('VM:o1');
+    const there = t.vm.tasks.all().find(x => x.giverMachine?.task === copy.id)!;
+    t.net.dropItemsFromVm = 1;
+    expect((await task(t.vm, { by: 'o1', op: 'pass', task: there.id, to: 'Vic' })).task?.owner).toBe('v2');
+    await flush();
+    expect((await send(t.vm, 'v2', 'PC:Nova', 'Vic répond')).outcome).toBe('accepted');
+    await flush();
+    expect(t.pc.typed.some(([id, text]) => id === 'c1' && text.includes('Vic répond'))).toBe(true);
+    // Otto no longer owns it, and a new session taking Otto's name never did: the VM refuses both.
+    t.vm.store.upsert(mk('o9', 'Otto'));
+    expect(await send(t.vm, 'o9', 'PC:Nova', 'homonyme')).toMatchObject({ outcome: 'refused', code: 'no_contact' });
+    expect(t.pc.typed.some(([, text]) => text.includes('homonyme'))).toBe(false);
+  });
+
   it('lets the owner\'s state win when a cancel crosses a done', async () => {
     const t = pair();
     await flush();

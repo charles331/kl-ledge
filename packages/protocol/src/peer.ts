@@ -49,9 +49,10 @@ export const PeerItemSchema = z.discriminatedUnion('kind', [
     /** With `re`: the name the answering session had when it took that message, which that message may have been
      *  addressed by although the session was renamed since. */
     reAs: z.string().min(1).max(200).optional(),
-    /** An answer from the owner of a task given from the declaring machine: that task's copy there, and the name it was given
-     *  to here. That machine takes the answer before the give's ack reaches it, when its copy still names its owner by name. */
-    reTask: z.object({ task: TaskId, as: Name }).optional() }),
+    /** An answer from the owner of a task given from the declaring machine: that task's copy there, and the session it was
+     *  given to here, by name and by id. That machine takes the answer before the give's ack reaches it, when its copy still
+     *  names its owner as it was addressed, by name or by id. */
+    reTask: z.object({ task: TaskId, as: Name, id: Name.optional() }).optional() }),
   z.object({ kind: z.literal('notice'), rid: z.string().min(1).max(200), about: z.string().min(1).max(200), sender: Name, to: z.string().max(300),
     text: z.string().max(PEER_TEXT_MAX), reason: z.string().max(1000), at: z.string().max(40) }),
   /** A task given to a session of the other machine (§5.6): `task` is the id of the giver's copy. */

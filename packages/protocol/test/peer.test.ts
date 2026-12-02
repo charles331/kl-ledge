@@ -39,7 +39,7 @@ describe('peer protocol (cross-machine sessions)', () => {
   it('round-trips the task items and frames of lot 2, and the fields tasks and threads gain', () => {
     const entry = { at: AT, by: 'Otto', what: 'terminée', op: 'done' };
     const frames = [
-      { type: 'peer.item', item: { ...message, re: 'r0', reAs: 'Otto', reTask: { task: 'c0ffee1', as: 'Otto' } } },
+      { type: 'peer.item', item: { ...message, re: 'r0', reAs: 'Otto', reTask: { task: 'c0ffee1', as: 'Otto', id: 'o1' } } },
       { type: 'peer.item', item: { kind: 'task', rid: 't1', from: { id: 's1', name: 'Nova', tool: 'claude' }, to: 'Otto', task: 'c0ffee1', title: 'relire', text: 'la #81', at: AT } },
       { type: 'peer.item', item: { kind: 'task.change', rid: 'c0ffee1~2', task: 'c0ffee1', state: 'done', ownerName: 'Otto', ownerId: 'o1', result: 'ok', entry, at: AT } },
       { type: 'peer.item', item: { kind: 'task.cancel', rid: 'c0ffee1~cancel', task: 'c0ffee1', by: { id: 's1', name: 'Nova' }, reason: 'plus besoin', at: AT } },
