@@ -1,0 +1,62 @@
+import { describe, it, expect } from 'vitest';
+import { HELD_TEXT, PEER_TEXT, PeerFrameSchema, PeerNameSchema, PeerStatusSchema, isPeerCode, isPeerFrameType, parseClientMessage, parseServerMessage, peerNameOf, shortDaemonId } from '../src/index.js';
+
+const ID = 'a3f9c1'.padEnd(32, '0');
+const AT = '2026-12-02T20:00:00.000Z';
+const message = { kind: 'message', rid: 'r1', from: { id: 's1', name: 'Chef', tool: 'claude' }, to: 'Otto', text: 'bonjour', at: AT };
+
+describe('peer protocol (cross-machine sessions)', () => {
+  it('reduces a hostname to a machine name and refuses a name an address cannot hold', () => {
+    expect(peerNameOf('DESKTOP-4F2K')).toBe('DESKTOP-4F2K');
+    expect(peerNameOf('mon pc:é')).toBe('monpc');
+    expect(peerNameOf('ééé')).toBe('machine');
+    expect(peerNameOf('x'.repeat(50))).toHaveLength(32);
+    for (const bad of ['', 'PC:1', 'mon pc', 'x'.repeat(33), 'é']) expect(PeerNameSchema.safeParse(bad).success).toBe(false);
+    expect(PeerNameSchema.safeParse('VM-test.1_a').success).toBe(true);
+    expect(shortDaemonId(ID)).toBe('a3f9c1');
+  });
+
+  it('round-trips every frame and refuses a bad identity or an oversized text', () => {
+    const frames = [
+      { type: 'peer.hello', daemonId: ID, name: 'PC', version: '0.73.0', caps: ['peer-1'] },
+      { type: 'peer.welcome', daemonId: ID, name: 'VM', version: '0.73.0', caps: ['peer-1'] },
+      { type: 'peer.refused', reason: 'daemon-old', version: '0.72.0' },
+      { type: 'peer.item', item: message },
+      { type: 'peer.item', item: { kind: 'notice', rid: 'n1', about: 'r1', sender: 's1', to: 'Otto', text: 'bonjour', reason: 'Otto est fermé', at: AT } },
+      { type: 'peer.ack', rid: 'r1', outcome: 'refused', code: 'no_contact', args: { to: 'Chef', days: '30' } },
+      { type: 'peer.directory', rows: [{ name: 'Otto', tool: 'claude', state: 'idle', via: 'ledge', reachable: true }], at: AT }
+    ];
+    for (const f of frames) expect(PeerFrameSchema.parse(f)).toEqual(f);
+    expect(PeerFrameSchema.safeParse({ ...frames[0], daemonId: 'nope' }).success).toBe(false);
+    expect(PeerFrameSchema.safeParse({ ...frames[0], name: 'P:C' }).success).toBe(false);
+    expect(PeerFrameSchema.safeParse({ type: 'peer.item', item: { ...message, text: 'x'.repeat(20001) } }).success).toBe(false);
+    expect(PeerFrameSchema.safeParse({ type: 'peer.item', item: { ...message, text: '' } }).success).toBe(false);
+    expect(PeerFrameSchema.safeParse({ type: 'snapshot' }).success).toBe(false);
+    expect(isPeerFrameType('peer.ack')).toBe(true);
+    expect(isPeerFrameType('snapshot')).toBe(false);
+  });
+
+  it('carries the held outcome with its args, and peer.status both ways', () => {
+    const ack = { type: 'message.ack', rid: 'r1', outcome: 'held', reason: 'VM n\'est pas joignable', code: 'machine_old', args: { machine: 'VM', version: '0.72.0' } };
+    expect(parseServerMessage(ack)).toEqual(ack);
+    expect(parseClientMessage({ type: 'peer.status', requestId: 'w1' })).toEqual({ type: 'peer.status', requestId: 'w1' });
+    const status = { address: 'VM', label: 'VM de test', direction: 'out', state: 'linked', since: AT, version: '0.73.0', at: AT,
+      rows: [{ name: 'Otto', tool: 'claude', state: 'idle', via: 'ledge', reachable: true }] };
+    expect(PeerStatusSchema.parse(status)).toEqual(status);
+    const result = { type: 'peer.status.result', requestId: 'w1', name: 'PC', machines: [status] };
+    expect(parseServerMessage(result)).toEqual(result);
+  });
+
+  it('writes every refusal code and every held text in French and in English', () => {
+    const args = { machine: 'VM', known: 'VM, Labo', ids: 'a3f9c1, 7e21b0', to: 'Otto', remote: 'VM:Otto', version: '0.72.0', was: 'a3f9c1', now: '7e21b0',
+      count: '1000', since: AT, days: '30' };
+    for (const [code, t] of Object.entries(PEER_TEXT)) {
+      expect(isPeerCode(code)).toBe(true);
+      for (const text of [t.fr(args), t.en(args)]) { expect(text.length).toBeGreaterThan(10); expect(text).not.toContain('undefined'); }
+      expect(t.fr(args)).not.toBe(t.en(args));
+    }
+    expect(isPeerCode('toString')).toBe(false);
+    expect(PEER_TEXT.machine_unknown.fr({ machine: 'VM', known: '' })).toContain('aucune');
+    for (const t of Object.values(HELD_TEXT)) { expect(t.fr('VM')).toContain('VM'); expect(t.en('VM')).toContain('VM'); }
+  });
+});

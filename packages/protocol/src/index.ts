@@ -26,6 +26,7 @@ export * from './rigMessages.js';
 export * from './scan.js';
 export * from './topic.js';
 export * from './ssh.js';
+export * from './peer.js';
 export * from './thread.js';
 export * from './relay.js';
 export * from './relayAuth.js';
