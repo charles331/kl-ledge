@@ -4,7 +4,7 @@
 - **Written:** 2026-12-02 by dev-back (ledge-dev), on Guillaume's go: « reformuler l'issue 81 sans chef et lancer une
   spec ».
 - **Revised:** review-qa's seven findings on 6d993147.
-- **Status:** draft for the owner. §10 lists the questions only Guillaume can answer.
+- **Status:** decided. Guillaume took the eight decisions of §10 on 2026-12-02. Mockups by design-ux to follow (§8).
 
 ## 1. Why
 
@@ -61,7 +61,7 @@ Goals:
 - `ledge who` names every reachable session of every enabled machine, with its machine.
 - The giver gets back the task's outcome and the messages the remote session sends it, even when the giver's machine was
   off when they were written.
-  - This holds within bounds: how long the VM keeps them for a PC that stays off is Q3.
+  - This holds within bounds: the VM keeps messages 30 days and a closed task 90 days for a PC that stays off (D3).
   - A PC that comes back after that bound is told plainly that the outcome expired. The task never seems open forever
     (§5.6).
 - Nothing new listens on the network. The link reuses the SSH alias and the tokens that exist.
@@ -94,7 +94,7 @@ Variants set aside:
 ### 5.1 The link between two daemons, and how it opens
 
 - **Who opens it.** A daemon opens one link to each enabled remote machine of its `machines.json`, on its own, from
-  its start. Desktop and the TUI no longer need to be open (Q6).
+  its start, and keeps it while the machine is enabled. Desktop and the TUI no longer need to be open (D6).
   - Same SSH options and agent environment as `sshArgs`.
   - Backoff from 2 s up to 5 min.
   - Disabling, removing or changing an entry closes or reopens its link.
@@ -122,7 +122,8 @@ Variants set aside:
 
 - **Identity.**
   - `daemonId` is a random id made once in `~/.ledge/daemon-id`.
-  - `name` is the name the machine gives itself (Q5).
+  - `name` is the name the machine gives itself: the « Nom de cette machine » field of Settings › Machines, prefilled
+    with the hostname (D5). It is kept by the daemon with the machines list.
   - Inbound side: the declared side records each daemon that linked in, in `~/.ledge/peers.json` (id, name, version,
     last seen).
   - Outbound side: the declaring side pins in `machines.json` the `daemonId` that first answered on each entry
@@ -132,7 +133,7 @@ Variants set aside:
 
 - **Syntax.** `<machine>:<nom>`. `<nom>` is resolved **by the target daemon**, as a local name there.
 - **How `<machine>` is matched.** Without case, in this order:
-  1. `local`, or this machine's own name (Q5): this machine.
+  1. `local`, or this machine's own name (D5): this machine.
   2. On the declaring side, an entry's **id**. Then its **label**, unless the label contains `:` (such an entry is reached
      by its id only).
   3. On the declared side, the `name` of a daemon that linked in. When two daemons that linked in share a name, each is
@@ -149,7 +150,8 @@ Variants set aside:
   - disabled: « VM est désactivée dans Réglages › Machines »;
   - the version cases of §5.1.
 - **OpenRig seats on the other machine.** Messages to `VM:member@rig` follow the remote's seat forwarding, fire and
-  forget as on one machine. Tasks to a remote seat: Q7.
+  forget as on one machine. A task to a remote seat is refused in this lot (D7): « une tâche à un siège OpenRig d'une
+  autre machine n'est pas suivie ».
 
 ### 5.3 What is guaranteed, and where duplicates can come from
 
@@ -167,7 +169,7 @@ There are three separate guarantees:
 3. **The effect.** Typed into the session, task given, `rig send` run.
 
 The receiver drops a resend it already acked. It recognises a resend by the pair (sending daemonId, rid), kept per peer
-in a journal (`~/.ledge/peer-seen.json`), for as long as the sender can still resend: the outbox's longest wait (Q2, Q3)
+in a journal (`~/.ledge/peer-seen.json`), for as long as the sender can still resend: the outbox's longest wait (90 days, D3)
 plus a day.
 
 Even so, duplicates remain possible in these windows:
@@ -180,27 +182,30 @@ So across machines the guarantee is **at least once, never a loss within the sta
 (external senders spec §5.1).
 - `--id` keeps its meaning: a program's retry answers the first send, and the stable rid lets the receiver drop a resend
   in every case but the windows above.
-- Exactly once would need the session and `rig` to take part in a transaction, which they cannot. Q1 asks whether at
-  least once is acceptable.
+- Exactly once would need the session and `rig` to take part in a transaction, which they cannot. Guillaume chose at
+  least once (D1).
 
 ### 5.4 Delivery while a link is down
 
-- **Sends from the declaring side to a machine whose link is down.** Q2:
-  - (a) kept and sent once the link is up;
-  - (b) refused at once.
+- **Sends from the declaring side to a machine whose link is down** are kept and sent once the link is up (D2): « en
+  attente : VM n'est pas joignable ; il partira dès qu'elle le sera », exit code 0. They are dropped after 7 days, with a
+  notice to the sender.
 - **What goes towards the declaring side waits in any case.** That is replies, task changes and notices. Only the
-  declaring side opens the link, so the VM holds them until the PC links again. How long and how many: Q3.
-- **Per machine.** Items to one machine go in order. The outbox is bounded per machine (proposed 1000 messages; task
-  changes are not counted, §5.6).
+  declaring side opens the link, so the VM holds them until the PC links again (D3):
+  - messages for 30 days;
+  - a closed task its remote giver has not heard of, for 90 days (§5.6).
+- **Per machine.** Items to one machine go in order. The outbox is bounded at 1000 messages per machine; task changes
+  are not counted (§5.6).
 - **When the bound is reached.** The producer is refused at once with a reason it can act on: « trop de messages en
   attente pour PC (1000) : PC n'est pas joignable depuis 3 jours ». Nothing already stored is dropped to make room.
-- **When an item expires** (Q2, Q3). A session sender gets a `<ledge-notice>` when it is still alive. The expiry is
+- **When an item expires** (7 days for a send towards a declared machine, 30 days for a message towards the declaring
+  one). A session sender gets a `<ledge-notice>` when it is still alive. The expiry is
   always written to the daemon log and counted in `ledge who`'s line for that machine (« 2 messages expirés »).
 
 ### 5.5 Outboxes before the first link, and machine changes
 
 - **On the declaring side.** The outbox is keyed by the **machines.json entry id** (`remote-1iyd0fy`), not by a
-  daemonId. An entry that never linked can therefore hold items under Q2 (a).
+  daemonId. An entry that never linked can therefore hold items (D2).
   - At the first `peer.welcome`, the entry pins the daemonId that answered. That daemonId is then checked at every link.
 - **On the declared side.** The outbox is keyed by the daemonId that linked in; it only exists for a daemon that did.
 - **What happens to waiting items:**
@@ -228,7 +233,7 @@ So across machines the guarantee is **at least once, never a loss within the sta
   - « Accepter et jeter les N éléments »: each live session sender gets a notice;
   - nothing: it stays blocked.
 - **Mockup.** This interaction is visible and goes to the mockup (§8).
-- **Expiry.** Waiting items keep expiring while it is blocked (Q2, Q3).
+- **Expiry.** Waiting items keep expiring while it is blocked (§5.4).
 
 ### 5.6 Tasks across machines
 
@@ -237,17 +242,17 @@ So across machines the guarantee is **at least once, never a loss within the sta
 - **Changes going back.** Every change the giver must know goes to the VM's outbox towards the PC: take, done with its
   result, refuse, drop. The PC's daemon types it to `Chef` as `<ledge-task>`, its `from` being `VM:VM-test`. If `Chef` has
   ended, the rule for an ended local giver applies.
-- **The final state is recovered within Q3's bound, and its expiry is said.**
+- **The final state is recovered within 90 days (D3), and its expiry is said.**
   - On every `peer.welcome`, the giver's daemon asks the owner's daemon the current state of each task it gave there that
     its copy still shows open (`peer.tasks`).
   - It types what changed to the giver, as if the change items had come.
   - So a task result does not depend on the outbox keeping it. The VM keeps a closed task whose remote giver has not
-    heard of it for Q3's bound; today closed tasks are kept 7 days (`CLOSED_TTL_MS`).
+    heard of it for 90 days; today closed tasks are kept 7 days (`CLOSED_TTL_MS`).
   - **When the PC comes back after that bound**, the VM answers « inconnue » for the task, and the PC closes its copy
     as `dropped`. Its log note reads « expirée sur VM avant que son résultat te parvienne ». The giver gets the matching
     `<ledge-task>` line.
   - **While the link stays down**, a copy that is still open shows « sans nouvelles de VM depuis le 3 déc. » in
-    `list`/`show`. Once Q3's bound has passed it shows « résultat probablement perdu » until the next link settles it.
+    `list`/`show`. Once 90 days have passed it shows « résultat probablement perdu » until the next link settles it.
     No new task state is added to the protocol.
 - **The giver's copy.** The giver's daemon keeps a copy of each task it gave to another machine: id, entry, title, last
   state, log as received. With it:
@@ -265,28 +270,27 @@ So across machines the guarantee is **at least once, never a loss within the sta
 - **What the trust really is.** The trust between two daemons is in the whole remote machine, not in the authenticity of
   one of its sessions. A daemon states `daemonId`, `name` and every `from` itself, and the receiver cannot check them.
   A compromised VM can therefore pose as any of its sessions.
-- **What the declaring side limits.** Rules about which VM session may write to which PC session (Q4) limit mistakes and
-  unasked messages, not a compromised VM.
-- **When Q4 (b)'s permission holds.**
+- **What the declaring side limits.** A VM session may write to a PC session only within a contact (D4). This limits
+  mistakes and unasked messages, not a compromised VM.
+- **When the contact holds.**
   - **How it is acquired.** A PC session writing to a VM session, or giving it a task, opens a contact. Both daemons
     record it: the PC when sending, the VM when it receives the item.
-  - **How long it lasts.** A task's contact lasts as long as the task exists on the VM. A message's contact lasts Q4's
-    window after the PC session's last message to that VM session.
+  - **How long it lasts.** A task's contact lasts as long as the task exists on the VM. A message's contact lasts 30
+    days after the PC session's last message to that VM session: the same as the message retention (D4).
   - **When the VM checks it.** Once, on the VM, when the reply is written. A reply outside the contact is refused there,
     at once, with a reason the agent can act on: « Chef (PC) ne t'a pas écrit depuis plus de 30 jours : réponse
     refusée ».
   - **When the PC checks it.** On receipt, against the time the reply was written, not the time it arrives. A reply
-    written within the contact and kept while the PC was off is therefore accepted whenever it arrives, within Q3.
-  - **Why the window and the retention must match.** If the window is shorter than Q3's message retention, a reply to a
-    message (not a task) written after the window is refused, even though Q3 would have kept it. The recommendation
-    therefore sets the window to Q3's retention (Q4).
+    written within the contact and kept while the PC was off is therefore accepted whenever it arrives, within the 30 days of retention.
+  - **Why the window and the retention match.** A shorter window would refuse a reply to a message written after it,
+    even though the retention would have kept it. Guillaume set both to 30 days (D4).
 - **What a link can do, bound to the link it arrives on:**
   - A declaring daemon accepts frames from a declared machine only on the link it opened to that entry, with that
     entry's pinned daemonId.
   - On that link, it accepts:
     - acks for items of that entry's outbox;
     - changes to tasks its copies say were given to that entry;
-    - messages allowed by Q4.
+    - messages within a contact (D4).
   - A link cannot ack, read or drain another entry's outbox.
   - A declared daemon serves each inbound daemon only its own outbox (keyed by its daemonId). A second link announcing
     an already-linked daemonId replaces the first.
@@ -299,8 +303,8 @@ So across machines the guarantee is **at least once, never a loss within the sta
   - It is shown on the VM as « gw (hors Ledge, PC) » with the no-reply note.
   - Nothing comes back to it, as in the external senders spec.
   - `ledge task show --from gw <id>` follows its task through the PC's copy.
-- **A program on the VM** may write to a PC session only under Q4's rule. Under Q4 (b) it never may: nothing ever wrote
-  to it.
+- **A program on the VM** never writes to a PC session: a contact needs a PC session to have written to it, and nothing
+  ever writes to a program (D4).
 
 ### 5.9 Version skew
 
@@ -315,18 +319,19 @@ So across machines the guarantee is **at least once, never a loss within the sta
 
 ### 5.10 `ledge who`
 
-- **Text.** A `MACHINE` column appears once a remote machine is enabled.
+- **Text.** `ledge who` lists every enabled machine, local first (D8). A `MACHINE` column appears once a remote machine
+  is enabled.
   - Remote rows show the address to type (`VM:VM-test`).
   - One line per machine without a fresh list: « VM : injoignable depuis 18:40 », « trop ancien (0.70.1) », « a changé
     d'identité », « 2 messages expirés ».
 - **Where the lists come from.** Each daemon pushes its list on the link when it changes, so `who` never waits on SSH. A
   list whose link is down is shown as last received, with its time.
-- **`--json` and existing scripts.** Today a script can pick `row.name` and pass it to `ledge send`. Adding remote rows
-  by default could break that:
+- **`--json` stays local by default** (D8), so no v0.72.0 script changes behaviour. Today a script can pick `row.name`
+  and pass it to `ledge send`. Remote rows by default would break that:
   - a script that filters on a name would see a remote session of the same name;
   - a script sending to every row would reach other machines.
 
-  Q8 decides. Whatever the default, every row gains:
+  `ledge who --json --all-machines` adds the remote rows. Every row, local or remote, gains:
   - `address`: what to pass to `ledge send` (`VM:VM-test`; the bare name for a local row);
   - `machine { id, name }`;
   - `stale`: the time of the last list, for a machine whose link is down.
@@ -348,11 +353,12 @@ So across machines the guarantee is **at least once, never a loss within the sta
 
 | Lot | Content | Seats |
 |---|---|---|
-| 1 | Protocol; daemon identity and name; `ledge bridge --peer` and `/peer`; the daemon-held link with its classification (§5.1); the outbox, acks and receiver dedup; identity pinning; addressing; messages both ways with Q4's rule; `who` (text and JSON); docs | dev-back, review-qa |
+| 1 | Protocol; daemon identity and name; `ledge bridge --peer` and `/peer`; the daemon-held link with its classification (§5.1); the outbox, acks and receiver dedup; identity pinning; addressing; messages both ways with the contact rule (D4); the « Nom de cette machine » setting on the daemon side; `who` (text and JSON); docs | dev-back, review-qa |
 | 2 | Tasks across machines: remote give, changes back, resync at link, the giver's copy, `show`/`list`/`cancel`, `--from`/`--id` across | dev-back, review-qa |
 | 3 | The screens of §8, after Guillaume approves the mockups | design-ux, dev-front, review-qa |
 
-- **Effort.** Lot 1 is about twice the external senders lot; lot 2 is about the same as external senders.
+- **Effort.** Lot 1 is about twice the external senders lot; lot 2 is about the same as external senders (remote
+  OpenRig seats are refused, D7).
 - **Release.** Lots 1 and 2 ship together.
 - **End-to-end check.** Two daemons over real SSH: a second WSL distro, or a container with sshd on an explicit
   `10.80.x.0/24` subnet. It must include an old remote (0.72.0) for §5.1's table.
@@ -364,9 +370,10 @@ So across machines the guarantee is **at least once, never a loss within the sta
 2. **Desktop's tasks view and « À toi »:** the tasks a local session gave to another machine, from the giver's copy
    (owner with machine, state « vu à HH:MM », possibly a « VM injoignable depuis… » hint).
 3. **Settings › Machines:**
-   - a « Nom de cette machine » field, if Q5 = (b);
+   Both items below are required:
+   - a « Nom de cette machine » field, prefilled with the hostname (D5);
    - the identity-change choice of §5.5 on the machine's row. It names the old and new identity and the number of
-     waiting items, with « Accepter et envoyer » / « Accepter et jeter ». This is required, not optional.
+     waiting items, with « Accepter et envoyer » / « Accepter et jeter ».
 4. **Remote tasks in Desktop.** If the « sans nouvelles de VM » / « résultat probablement perdu » states of §5.6 are
    shown in Desktop's tasks view, they are part of mockup 2.
 5. **No change:** the island. `ledge who` is CLI text (§5.10), listed for review, not mocked.
@@ -379,58 +386,34 @@ So across machines the guarantee is **at least once, never a loss within the sta
 - Accepting an identity change takes a dedicated, explicit choice in Settings › Machines, never Disable/Enable (§5.5).
 - Outbox bound: 1000 messages per machine. The receiver's dedup is kept as long as the sender may resend.
 
-## 10. Questions for Guillaume (most important first)
+## 10. Guillaume's decisions (2026-12-02)
 
-1. **Q1. Duplicates: at least once or exactly once?**
-   - (a) **Recommended.** At least once, never a loss within the bounds. A crash at the wrong moment can type a message
-     twice. This is the rule on one machine today (§5.3).
-   - (b) Exactly once. Not reachable with today's sessions and `rig` (they cannot take part in a transaction). It would
-     mean a different delivery to the sessions, a lot of its own.
-2. **Q2. A send to a machine whose link is down (from the declaring side):**
-   - (a) **Recommended.** Kept and sent when the link is back, dropped after 7 days with a notice to the sender.
-   - (b) Refused at once: « VM n'est pas joignable ».
-3. **Q3. How long the VM keeps replies and task outcomes for a PC that stays off.** This is separate from Q2: they
-   always wait.
-   - (a) **Recommended.**
-     - **Messages** are kept 30 days, at most 1000 per machine. Beyond the count the sender is refused, and nothing
-       stored is dropped.
-     - **A closed task** whose remote giver has not heard of it is kept 90 days, and the PC resyncs it at the next
-       link (§5.6).
-     - **A PC off longer** is told which results expired.
-   - (b) The same 7 days for everything: a PC off longer than a week loses replies and outcomes, and is told so.
-   - (c) No time limit, only the count: the VM's disk is the limit.
-4. **Q4. What the VM may send to the PC.**
-   - (a) Any VM session to any PC session.
-   - (b) **Recommended.** Only within a contact (§5.7):
-     - for a task, as long as it exists;
-     - for a message, a window after the PC session's last message to that VM session, **equal to Q3's message
-       retention (30 days under Q3 (a))**;
-     - task changes always.
+Guillaume accepted the eight recommendations put to him (through operator-agent@kernel, 19:13Z).
 
-     Checked once on the VM when the reply is written; a reply kept while the PC was off is accepted whenever it
+1. **D1. Duplicates: at least once.** Never a loss within the bounds below. A crash at the wrong moment can type a
+   message twice, as on one machine today (§5.3). Exactly once is not pursued.
+2. **D2. A send to a declared machine whose link is down** is kept and sent when the link is back. It is dropped after
+   7 days, with a notice to the sender (§5.4).
+3. **D3. What the VM keeps for a PC that stays off.**
+   - Messages: 30 days, at most 1000 per machine. Beyond the count the sender is refused, and nothing stored is
+     dropped.
+   - A closed task whose remote giver has not heard of it: 90 days, resynced at the next link.
+   - A PC off longer is told which results expired (§5.4, §5.6).
+4. **D4. What the VM may send to the PC: only within a contact** (§5.7).
+   - For a task, as long as it exists.
+   - For a message, 30 days after the PC session's last message to that VM session: equal to D3's message retention.
+   - Task changes always.
+   - Checked once on the VM when the reply is written. A reply kept while the PC was off is accepted whenever it
      arrives.
-   - (b′) The same with a 7-day window. **Consequence:** a reply to a message written on day 8 is refused at once on
-     the VM, although Q3 would have kept it. Replies about a task are not affected.
 
-   Either way, a compromised VM can pose as any of its sessions (§5.7). (b) limits mistakes and unasked messages, not
-   an attacker.
-5. **Q5. The name a machine gives itself (the `PC` of `PC:Chef`):**
-   - (a) Its hostname (often `DESKTOP-4F2K…`): nothing visible.
-   - (b) **Recommended.** A « Nom de cette machine » field in Settings › Machines, prefilled with the hostname. It needs
-     a mockup.
-6. **Q6. The daemon's link:**
-   - (a) **Recommended.** Kept while the machine is enabled, so replies arrive at once.
-   - (b) Opened only while something is owed. A VM's unasked reply then waits for the PC's next send there.
-7. **Q7. Tasks to an OpenRig seat on another machine (`VM:member@rig`).** On one machine they are fire and forget: the
-   row's closure does not come back.
-   - (a) **Recommended.** Refused in this lot: « une tâche à un siège OpenRig d'une autre machine n'est pas suivie ». A
-     message to it works, fire and forget.
-   - (b) Accepted, fire and forget as locally: no outcome comes back, which breaks this spec's « the giver hears back ».
-   - (c) Followed: the VM's daemon watches the OpenRig row and maps its closure to the task. Lot 2 grows by about a
-     third.
-8. **Q8. `ledge who --json` by default, and existing scripts:**
-   - (a) **Recommended.** The text lists every machine. `--json` stays local by default, and `--all-machines` adds the
-     remote rows with `address`. No v0.72.0 script changes behaviour.
-   - (b) Both list every machine by default. Scripts that pick `row.name`, or send to every row, may then reach the wrong
-     session or another machine.
-   - (c) Both stay local by default, and `--all-machines` adds the other machines everywhere.
+   This limits mistakes and unasked messages, not a compromised VM.
+5. **D5. A machine's own name:** a « Nom de cette machine » field in Settings › Machines, prefilled with the hostname
+   (mockup, §8).
+6. **D6. The daemon's link** is kept while the machine is enabled (§5.1).
+7. **D7. A task to an OpenRig seat on another machine** is refused in this lot: « une tâche à un siège OpenRig d'une
+   autre machine n'est pas suivie ». A message to it works, fire and forget (§5.2).
+8. **D8. `ledge who`:**
+   - the text lists every enabled machine;
+   - `--json` stays local by default, and `--all-machines` adds the remote rows with `address` (§5.10).
+
+   No v0.72.0 script changes behaviour.
