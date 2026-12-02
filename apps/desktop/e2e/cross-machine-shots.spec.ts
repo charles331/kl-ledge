@@ -69,20 +69,20 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
     await shot('name');
     await field.fill('PC-Hélène');
     await shot('nameBad');
-    // Emptied from a saved name: not saved yet, so the name in force is still PC.
+    // Scenario 11: emptied from the saved PC, not saved yet; the name in force is still PC.
     await field.fill('');
-    await shot('nameCleared');
+    await shot('nameEmpty');
     await field.fill('Bureau');
     await page.getByRole('button', { name: lang === 'fr' ? 'Enregistrer' : 'Save' }).first().click();
     await expect(page.getByRole('article').first()).toHaveAttribute('aria-label', 'Bureau');
     await page.screenshot({ path: `${out}/nameSaved-${theme}-${lang}.png` });
   });
 
-  // Scenario 11 as the mockup draws it: no name saved, the hostname in force.
+  // Not a mockup scenario: no name saved, the hostname in force.
   test(`« Cette machine » with the hostname in force, ${theme} ${lang}`, async ({ page }) => {
     const { field, shot } = await machines(page, theme, lang, { name: 'GCH-LAPTOP', hostname: 'GCH-LAPTOP' });
     await expect(field).toHaveValue('');
     await expect(page.getByRole('article').first()).toHaveAttribute('aria-label', 'GCH-LAPTOP');
-    await shot('nameEmpty');
+    await shot('nameHost');
   });
 }
