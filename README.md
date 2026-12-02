@@ -143,7 +143,7 @@ The UI is plain web code under `src/`, developed and unit-tested in WSL; the Rus
 | `src/keyboard/` | Keyboard navigation (j/k, Alt ←/→ to the previous or next session, y/n, digits for a question's options, Esc) and the first-use coachmark. |
 | `src/i18n/` | One typed catalogue, French (default) and English, same keys enforced by the type checker. |
 | `src/tauri/bridge.ts` | The only file that calls `invoke`: `set_frame`, `set_outside_watch`, `focus_overlay`, `release_focus`, `focus_terminal`, `open_terminal`, `list_monitors`, `set_monitor`, plus the `ledge://outside-click` event and the `Ctrl+Alt+L` and `Ctrl+Alt+N` global shortcuts. Everything degrades to no-ops in a browser. |
-| `apps/desktop/src-tauri/src/notch.rs` | The notch is a window of Ledge Desktop (label `notch`), and this is its native side: a borderless, transparent, always-on-top window outside the taskbar that covers the chosen monitor's work area; `set_frame` gives it the floating island's rectangle (a zero size is the island at rest, nothing drawn), and a thread polls the cursor every 50 ms (16 ms near the island) so the window takes the mouse on the island only and lets every other click through to the windows beneath; focus hand-back to the previously active window; `focus_terminal` finds the Windows Terminal window whose title matches the bot's tab (Win32 `EnumWindows`); `open_terminal` opens a Windows Terminal tab running `ledge attach <id>` in WSL (`wt.exe -w 0 new-tab`). `focus_terminal`, `open_terminal` and `open_url` are Desktop's commands (`main.rs`), shared by both windows; their code lives in `crates/ledge-native/src/` (`terminal.rs`, `browser.rs`). |
+| `apps/desktop/src-tauri/src/notch.rs` | The island is a window of Ledge Desktop (label `notch`), and this is its native side: a borderless, transparent, always-on-top window outside the taskbar that covers the chosen monitor's work area; `set_frame` gives it the floating island's rectangle (a zero size is the island at rest, nothing drawn), and a thread polls the cursor every 50 ms (16 ms near the island) so the window takes the mouse on the island only and lets every other click through to the windows beneath; focus hand-back to the previously active window; `focus_terminal` finds the Windows Terminal window whose title matches the bot's tab (Win32 `EnumWindows`); `open_terminal` opens a Windows Terminal tab running `ledge attach <id>` in WSL (`wt.exe -w 0 new-tab`). `focus_terminal`, `open_terminal` and `open_url` are Desktop's commands (`main.rs`), shared by both windows; their code lives in `crates/ledge-native/src/` (`terminal.rs`, `browser.rs`). |
 
 The overlay never talks to tmux or to the agent. Its only two outputs are WebSocket commands to the daemon and the native commands above.
 
@@ -203,7 +203,7 @@ Points worth knowing:
 
 ## OMP
 
-OMP is the one harness Ledge does not type into. The daemon starts `omp --mode rpc-ui` (always-ask approvals, a session directory of its own per Ledge session, `--resume <exact file>` to continue) and talks JSONL to it: protocol 2 when announced (`rpc_chunk` reassembled strictly), `set_ask_dialog`, `set_subagent_subscription events`. Its frames become the same `SessionEvent`s the hooks of the others send (`daemon/omp/project.ts`), so state, thread, notch and helpers need no special case: a turn is `working` until `session_settled`, messages are cards that grow while OMP writes them, a write or edit lists its file only once its result says so, OMP's dialogs are a pending question answered on its request id (`session.reply`, or `session.answer` for the several questions of one `ask`), the plan of its `todo` feeds the work-plan bar, its subagents are helpers, its queue is shown and can be taken back. A session has `backend: 'omp-rpc'` and no pane: the terminal pane holds shells only, `ledge attach` says there is nothing to attach to.
+OMP is the one harness Ledge does not type into. The daemon starts `omp --mode rpc-ui` (always-ask approvals, a session directory of its own per Ledge session, `--resume <exact file>` to continue) and talks JSONL to it: protocol 2 when announced (`rpc_chunk` reassembled strictly), `set_ask_dialog`, `set_subagent_subscription events`. Its frames become the same `SessionEvent`s the hooks of the others send (`daemon/omp/project.ts`), so state, thread, island and helpers need no special case: a turn is `working` until `session_settled`, messages are cards that grow while OMP writes them, a write or edit lists its file only once its result says so, OMP's dialogs are a pending question answered on its request id (`session.reply`, or `session.answer` for the several questions of one `ask`), the plan of its `todo` feeds the work-plan bar, its subagents are helpers, its queue is shown and can be taken back. A session has `backend: 'omp-rpc'` and no pane: the terminal pane holds shells only, `ledge attach` says there is nothing to attach to.
 
 The daemon owns the processes: a restart ends its OMP sessions (resumable from their journal), the auto-update waits while one is live, and a process a dead daemon left is ended before its session is resumed. Models are OMP's own (`provider/id`, from `get_available_models`); the model and effort change in place. Design: `docs/superpowers/specs/2026-10-20-omp-rpc-integration-design.md`.
 
@@ -392,7 +392,7 @@ Windows side, the overlay keeps its preferences in the WebView's `localStorage`:
 
 ## How to install?
 
-Ledge has two halves: the `ledge` CLI and its daemon in WSL2, and Ledge Desktop on Windows, which carries the notch. The WSL side installs from this repository. The Windows side is one ready-made installer from the [Releases](https://github.com/kl-ledge/ledge/releases) page, or one you build yourself.
+Ledge has two halves: the `ledge` CLI and its daemon in WSL2, and Ledge Desktop on Windows, which carries the island. The WSL side installs from this repository. The Windows side is one ready-made installer from the [Releases](https://github.com/kl-ledge/ledge/releases) page, or one you build yourself.
 
 ### What you need
 
@@ -438,13 +438,13 @@ The installer lands in `target\release\bundle\nsis\Ledge Desktop_<version>_x64-s
 
 ### 3. Install Ledge Desktop on Windows
 
-Run the installer. It installs for your user only, under `%LOCALAPPDATA%\Ledge Desktop`, with no administrator prompt. The installer is not code-signed, so SmartScreen may warn the first time: More info, then Run anyway. If the old « Ledge » app (the notch on its own, up to 0.6) is installed, the installer stops it and uninstalls it first, launch at login included: the notch now lives in Ledge Desktop. At the end, Ledge Desktop starts:
+Run the installer. It installs for your user only, under `%LOCALAPPDATA%\Ledge Desktop`, with no administrator prompt. The installer is not code-signed, so SmartScreen may warn the first time: More info, then Run anyway. If the old « Ledge » app (the island on its own, up to 0.6) is installed, the installer stops it and uninstalls it first, launch at login included: the island now lives in Ledge Desktop. At the end, Ledge Desktop starts:
 
 - the Ledge mascot appears in the notification area, next to the clock;
-- the notch appears at the top centre of your primary screen, a 38 px pill cut into the edge with the Ledge mascot on its left;
-- Ledge Desktop now starts with Windows, in the background (the notch, not the window). Réglages > Général > `Lancer au démarrage de Windows` turns that off.
+- the island appears at the top centre of your primary screen, a 38 px pill cut into the edge with the Ledge mascot on its left;
+- Ledge Desktop now starts with Windows, in the background (the island, not the window). Réglages > Général > `Lancer au démarrage de Windows` turns that off.
 
-If the notch says the daemon is unreachable, or Réglages › Machines shows « Local » offline, go back to step 1 and check the service in WSL. If the service runs, see [When Ledge Desktop cannot reach a running daemon](#when-ledge-desktop-cannot-reach-a-running-daemon).
+If the island says the daemon is unreachable, or Réglages › Machines shows « Local » offline, go back to step 1 and check the service in WSL. If the service runs, see [When Ledge Desktop cannot reach a running daemon](#when-ledge-desktop-cannot-reach-a-running-daemon).
 
 #### When Ledge Desktop cannot reach a running daemon
 
@@ -475,13 +475,13 @@ In any WSL terminal, start your agent through Ledge:
 ledge claude          # or: ledge codex, ledge cursor
 ```
 
-The Windows Terminal tab takes the bot's name and a new mascot joins the notch. You can also start a session from the notch itself: open the list with `Ctrl+Alt+L` and press `+`, or press `Ctrl+Alt+N`. The [tour](docs/tour.md) shows every screen.
+The Windows Terminal tab takes the bot's name and a new mascot joins the island. You can also start a session from the island itself: open the list with `Ctrl+Alt+L` and press `+`, or press `Ctrl+Alt+N`. The [tour](docs/tour.md) shows every screen.
 
-The notch speaks French by default and follows Ledge Desktop's language: Réglages › Général switches both to English.
+The island speaks French by default and follows Ledge Desktop's language: Réglages › Général switches both to English.
 
 ### Update
 
-Ledge Desktop checks for a new release at startup, then every 6 hours (Réglages > Général turns this off). It never updates without your click. When a release is out, a dot appears on the notch's mascot and in Ledge Desktop's settings: click "Mettre à jour" there. The WSL daemon has its own button in Réglages > À propos. Your sessions keep running. See the [tour](docs/tour.md#updating).
+Ledge Desktop checks for a new release at startup, then every 6 hours (Réglages > Général turns this off). It never updates without your click. When a release is out, a dot appears on the island's mascot and in Ledge Desktop's settings: click "Mettre à jour" there. The WSL daemon has its own button in Réglages > À propos. Your sessions keep running. See the [tour](docs/tour.md#updating).
 
 To update by hand:
 
@@ -529,7 +529,7 @@ pnpm test                           # pnpm -r test, then the release scripts' te
 pnpm --filter overlay dev           # the UI alone on http://localhost:1420, against a daemon running in WSL (needs its token: VITE_LEDGE_TOKEN=$(cat ~/.ledge/token) pnpm --filter overlay dev)
 pnpm --filter overlay test:e2e      # Playwright, chromium
 LEDGE_SCREENSHOTS=1 pnpm --filter desktop exec playwright test e2e/screenshots.spec.ts   # refresh Ledge Desktop's captures in docs/screens (see docs/tour.md)
-pnpm --filter desktop tauri dev     # Windows only: Ledge Desktop with the notch
+pnpm --filter desktop tauri dev     # Windows only: Ledge Desktop with the island
 ```
 
 Layout:
@@ -540,7 +540,7 @@ packages/ledge/      src/cli, src/daemon, src/adapters, src/brain, src/tui, test
 packages/ui/         shared React UI: mascots, i18n, accent, scale, motion, sounds
 packages/fleet/      shared multi-machine daemon client (fleet)
 crates/ledge-native/ shared Rust: terminal focus/open, URL opening, autostart marker
-apps/overlay/        the notch's web app: src/ (React), e2e/ (Playwright); its window is Ledge Desktop's
+apps/overlay/        the island's web app: src/ (React), e2e/ (Playwright); its window is Ledge Desktop's
 apps/desktop/        src/ (React), src-tauri/ (Rust shell): Ledge Desktop
 scripts/ test/       release scripts (set-version, latest-json) and their tests
 docs/                design specs, implementation plans, mockups, the approved prototype, and the tour with its captures
@@ -548,7 +548,7 @@ docs/                design specs, implementation plans, mockups, the approved p
 
 ### Ledge Desktop
 
-`apps/desktop` is the Windows app: its main window (an IDE-like workspace: tab groups, detached windows, the terminals panel), the notch as a second window (`apps/overlay`, built into `dist/notch/`), the tray and the updater. Run it with `pnpm --filter desktop dev` (UI) or `pnpm --filter desktop tauri dev` (Windows only), against a daemon in WSL.
+`apps/desktop` is the Windows app: its main window (an IDE-like workspace: tab groups, detached windows, the terminals panel), the island as a second window (`apps/overlay`, built into `dist/notch/`), the tray and the updater. Run it with `pnpm --filter desktop dev` (UI) or `pnpm --filter desktop tauri dev` (Windows only), against a daemon in WSL.
 Its installer, `Ledge.Desktop_<version>_x64-setup.exe`, is the only one on a release, with its updater manifest (`latest-desktop.json`).
 The Desktop and overlay packages, the two crates and the npm package always carry the same version: `pnpm version:set <x.y.z>` stamps all of them, and the release workflow does it from the tag.
 
