@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { site } from '../apps/site/src/config';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -10,7 +11,8 @@ const read = (f: string) => readFileSync(join(ROOT, f), 'utf8');
 const FILES = [
   'apps/overlay/package.json',
   'apps/desktop/package.json', 'apps/desktop/src-tauri/tauri.conf.json', 'apps/desktop/src-tauri/Cargo.toml',
-  'crates/ledge-native/Cargo.toml', 'Cargo.lock', 'packages/ledge/package.json', 'apps/relay/package.json'
+  'crates/ledge-native/Cargo.toml', 'Cargo.lock', 'packages/ledge/package.json', 'apps/relay/package.json',
+  'apps/site/package.json'
 ];
 
 describe('version', () => {
@@ -26,6 +28,12 @@ describe('version', () => {
     expect(JSON.parse(read('apps/desktop/src-tauri/tauri.conf.json')).version).toBe(pkg);
     expect(JSON.parse(read('packages/ledge/package.json')).version).toBe(pkg);
     expect(JSON.parse(read('apps/relay/package.json')).version).toBe(pkg);
+  });
+  // The site's footer and its JSON-LD announce this version: it must be the released one, not a copy that drifts.
+  it('is the one the marketing site announces, and its package carries it too', () => {
+    expect(site.version).toBe(pkg);
+    expect(JSON.parse(read('apps/site/package.json')).version).toBe(pkg);
+    expect(read('apps/site/src/config.ts')).not.toMatch(/version: '\d+\.\d+\.\d+'/);
   });
   it('is the same in the two crates and their lock entries', () => {
     expect(crate('apps/desktop/src-tauri/Cargo.toml', 'ledge-desktop')).toBe(true);
@@ -46,7 +54,7 @@ describe('version', () => {
   const run = (dir: string, v: string) =>
     spawnSync('node', [join(ROOT, 'scripts/set-version.mjs'), v], { cwd: dir, env: { ...process.env, LEDGE_VERSION_ROOT: dir }, encoding: 'utf8' });
 
-  it('stamps all nine targets, once each', () => {
+  it('stamps all ten targets, once each', () => {
     const dir = copyTree();
     const r = run(dir, 'v9.9.9');
     expect(r.status).toBe(0);

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Writes one version into every file the Windows build reads it from: the tray line and the exe's file version
 // (tauri.conf.json), the installer name (the same), the two crates and their lock entries, the overlay (the notch's web
-// app) and Desktop packages, the daemon's npm package and the relay's. The notch ships inside Ledge Desktop, so they share one version.
+// app) and Desktop packages, the daemon's npm package, the relay's and the marketing site's. The notch ships inside Ledge
+// Desktop, so they share one version. The site's footer reads the daemon's package at build time; its own package.json is
+// stamped too so that no file in the tree still names an older release.
 // Usage: node scripts/set-version.mjs 0.3.0   (or v0.3.0, as the release tag gives it)
 // Line endings may be CRLF: the Windows runner checks out with core.autocrlf.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -31,7 +33,8 @@ const TARGETS = [
   { file: 'Cargo.lock', re: lock('ledge-desktop') },
   { file: 'Cargo.lock', re: lock('ledge-native') },
   { file: 'packages/ledge/package.json', re: JSON_VERSION },
-  { file: 'apps/relay/package.json', re: JSON_VERSION }
+  { file: 'apps/relay/package.json', re: JSON_VERSION },
+  { file: 'apps/site/package.json', re: JSON_VERSION }
 ];
 
 const count = (text, re) => text.match(new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g'))?.length ?? 0;

@@ -1,6 +1,6 @@
 import type { Catalogue } from '../i18n/index.ts';
 
-// The `ledge tui` demonstration: thirteen real frames stacked in one image (`public/media/tui-tui-sprite.png`), shown one
+// The `ledge tui` demonstration: eleven real frames stacked in one image (`public/media/tui-tui-sprite.png`), shown one
 // at a time. Each frame names the key that led to it (none when the screen moved by itself), how long it stays, and the
 // caption that explains it, taken from the catalogue.
 
@@ -16,8 +16,6 @@ export const frames: { key: string; ms: number; caption: keyof Catalogue['everyw
   { key: '', ms: 1900, caption: 'green' },
   { key: '↵', ms: 2800, caption: 'thread' },
   { key: 'esc', ms: 1300, caption: 'back' },
-  { key: '/', ms: 2000, caption: 'ask' },
-  { key: '↵', ms: 3400, caption: 'summary' },
   { key: '+', ms: 3000, caption: 'newSession' },
   { key: 'esc', ms: 2400, caption: 'allWorking' }
 ];

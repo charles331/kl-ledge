@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import type { Locator, Page } from '@playwright/test';
 
@@ -8,6 +8,10 @@ export const VIDEO = process.env.ZZ_OUT ?? `${process.env.SITE_CAPTURE_OUT ?? '/
 // ZZ_LANG=en: the app and every fixture text in English (the French story otherwise).
 export const EN = process.env.ZZ_LANG === 'en';
 export const L = <T,>(fr: T, en: T): T => (EN ? en : fr);
+
+/** The release the fake daemons announce: the daemon's npm package, read from the tree (this file runs from apps/<app>/e2e), so a
+ *  capture never shows a version older than the code it films. */
+export const LEDGE_VERSION: string = JSON.parse(readFileSync(new URL('../../../packages/ledge/package.json', import.meta.url), 'utf8')).version;
 
 const FFMPEG = '/usr/bin/ffmpeg';
 

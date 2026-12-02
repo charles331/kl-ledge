@@ -64,7 +64,8 @@ a:focus-visible, button:focus-visible, video:focus-visible { outline: 2px solid 
 /* The real notch, at the very top edge of the page as it is at the top edge of the screen. */
 .tb-notch { height: 56px; position: relative; z-index: 2; width: 360px; max-width: 100%; display: grid; justify-items: center; align-items: start; }
 .tb-notch img { grid-area: 1 / 1; height: auto; }
-.n-handle { width: 388px; max-width: 108%; opacity: 0; animation: nHandle 14s infinite; }
+/* The island has no resting handle: the first beat is its seed, the small pill it grows from (104 px, its own size). */
+.n-handle { width: 104px; max-width: 108%; opacity: 0; animation: nHandle 14s infinite; }
 .n-ask { width: 360px; max-width: 100%; opacity: 1; transform-origin: top center; animation: nAsk 14s infinite; }
 .n-done { width: 360px; max-width: 100%; opacity: 0; transform-origin: top center; animation: nDone 14s infinite; }
 

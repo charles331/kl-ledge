@@ -1,7 +1,7 @@
 import type { Catalogue } from './fr.ts';
 
-// The English copy: the same meaning as the French, in plain product English. The media are still the French captures, so
-// the labels read on them (« Demandes », « Autoriser », « Nouvelle session ») are quoted as the screens show them.
+// The English copy: the same meaning as the French, in plain product English. The English page serves the English captures
+// (public/media/en), so the labels it quotes are the English app's ("New session", "Allow").
 export const en: Catalogue = {
   meta: {
     title: 'Ledge, the workshop for your coding agents',
@@ -21,9 +21,9 @@ export const en: Catalogue = {
     lead: 'A workshop for all your coding agents, on your PC and your servers. You see what each one is doing, and you answer its requests without opening its terminal.',
     seeMore: 'See what it does',
     agentsLabel: 'Supported agents',
-    notchLabel: 'The Ledge notch: at rest it shows what the agents are doing, then it stretches into a bubble when Otto is waiting for your approval, and when Ledge gives its update',
-    desktopVideoLabel: 'The Ledge Desktop workshop on video: the agents work, Otto asks for approval and turns red, it is approved in "For you", it goes back to work, then it writes to Nova and Bix finishes',
-    phoneVideoLabel: 'Ledge on the phone, on video: a question gets its answer, a command is allowed, then the sessions and The point, where a request is settled on the spot'
+    notchLabel: 'The Ledge island: it comes out when Otto is waiting for your approval and shows the request, then a card says that a session has finished',
+    desktopVideoLabel: 'The Ledge Desktop workshop on video: the agents work, Otto asks for approval and turns red, it writes to Nova, Bix finishes, then Otto goes back to work',
+    phoneVideoLabel: 'Ledge on the phone, on video: a question gets its answer, a command is allowed, then a rig\'s request is settled in the Rigs tab'
   },
   states: {
     label: 'The states of an agent',
@@ -56,7 +56,7 @@ export const en: Catalogue = {
   openrig: {
     title: 'A whole team, with OpenRig.',
     lead: 'OpenRig makes several agents work as a team: a lead, developers, a reviewer. Ledge is its cockpit. You launch the team, you watch it get organised, and its questions reach you like those of any other agent.',
-    videoLabel: 'OpenRig in Ledge Desktop, on video: a click on "Launch", the product-team spec is chosen, a seat is added, the team comes together seat by seat in the topology, then a question from the lead arrives in "For you" and gets its answer',
+    videoLabel: 'OpenRig in Ledge Desktop, on video: a click on "Launch", the product-team spec is chosen, a seat is added, the team comes together seat by seat in the topology, then a question from the lead arrives in the Rigs view\'s requests and gets its answer',
     phoneAlt: 'The same rig on the phone: its five seats, its permissions, its topology and its queue',
     launch: { term: 'Launch', text: 'From a saved spec, a stopped rig, or by describing what you need: the operator suggests the team.' },
     tune: { term: 'Adjust', text: 'The number of seats per role, their agent, their model and their permissions, even while the rig is running.' },
@@ -113,7 +113,7 @@ export const en: Catalogue = {
     terminal: {
       title: 'In a terminal',
       text: '{tui} opens the same Ledge in a WSL tab, on a server over SSH or in a tmux pane. One key is enough to answer.',
-      spriteAlt: 'Ledge in a terminal, in thirteen frames: the overview with two requests, "y" allows Otto, a digit answers Luna\'s question, Iris\'s terminal moves forward, its thread opens, then « Demander à Ledge » (Ask Ledge) and « Nouvelle session » (New session)',
+      spriteAlt: 'Ledge in a terminal, in eleven frames: the overview with two requests, "y" allows Otto, a digit answers Luna\'s question, Iris\'s terminal moves forward, its thread opens, then "New session"',
       play: 'Play the demo',
       pause: 'Pause the demo',
       frames: {
@@ -126,22 +126,20 @@ export const en: Catalogue = {
         green: 'Lighthouse is green again.',
         thread: 'Enter opens the session\'s thread.',
         back: 'Back to the overview.',
-        ask: 'Ask Ledge: one question about all the sessions.',
-        summary: 'Ledge reads the sessions and sums up where each one stands.',
         newSession: 'New session: an instruction, an agent, a project.',
         allWorking: 'Everyone is working.'
       }
     },
     notch: {
       title: 'At the top of the screen',
-      text: 'The notch, on Windows. An approval request arrives there right away, with its two answers. The rest passes there one card at a time: a notice closes by itself, a question waits for your answer. You keep typing where you were.',
-      videoLabel: 'The notch on video: an approval request arrives right away and "Allow" is clicked, then Ledge announces in one go that Bix and Pim have finished and that a decision is waiting, then a rig\'s urgent question gets its answer on the spot'
+      text: 'The island, on Windows. An approval request arrives there right away, with its two answers. The rest passes there one card at a time: a notice closes by itself, a question waits for your answer. You keep typing where you were.',
+      videoLabel: 'The island on video: an approval request arrives right away and "Allow" is clicked, then a card says that Bix has finished its turn, then a rig\'s urgent question gets its answer on the spot'
     },
     phone: {
       title: 'In your pocket',
       text: 'An app to add to your home screen, end-to-end encrypted. Decide, follow a session, launch one, merge a PR, run your rigs. Anything that commits you asks for Face ID or your fingerprint.',
       sessionsAlt: 'The Sessions tab: the list by project, the filters and the "New" button',
-      videoLabel: 'The app on video: "For you", Sessions, a session\'s thread, then the chat with Ledge',
+      videoLabel: 'The app on video: Sessions, a question answered in its thread, a command allowed, Bix\'s thread, then a rig\'s request settled in Rigs',
       forgeAlt: 'The MRs and PRs tab: three open requests with the state of their pipeline'
     }
   },
@@ -157,13 +155,13 @@ export const en: Catalogue = {
     title: 'Settle in.',
     requirements: 'You need Windows 10 or 11 with WSL2, Node 22.13 or later, Git and tmux, and at least one agent already installed.',
     daemon: { title: 'The daemon, in WSL', text: 'Hooks up your agents and starts the service.' },
-    desktop: { title: 'Ledge Desktop, on Windows', download: 'Download for Windows', text: 'The notch and the window, in a single app.' },
+    desktop: { title: 'Ledge Desktop, on Windows', download: 'Download for Windows', text: 'The island and the window, in a single app.' },
     session: { title: 'Your first session', text: 'Or "New session" in Ledge Desktop.' },
     notes: {
-      platforms: 'Ledge Desktop and the notch are for Windows. The daemon runs on Linux: WSL2 or a server.',
+      platforms: 'Ledge Desktop and the island are for Windows. The daemon runs on Linux: WSL2 or a server.',
       wsl: 'Install the daemon in your default WSL distribution, as your own user, not root: that is where Ledge Desktop looks for it. "ledge setup" checks it.',
       proxy: 'Behind a corporate proxy, run "ledge setup" from a terminal where the proxy works: the daemon picks it up.',
-      readOnly: 'A session started without Ledge stays visible, read-only.',
+      readOnly: 'A session started without Ledge stays visible, read-only, until you bring it in with "Bring into Ledge" (Claude Code and Codex).',
       phone: 'The phone acts on the PC it is paired with, not on your other machines.',
       relay: 'The hosted relay is invitation-only. You can host your own.'
     }
