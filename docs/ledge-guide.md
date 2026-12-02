@@ -18,8 +18,8 @@ Ledge veille sur les sessions d'agents de l'utilisateur : Claude Code, Codex, Cu
   - `ledge routine` programme une routine : Ledge tape une consigne dans une session permanente à heures fixes (voir « Les routines ») ;
   - `ledge tui` est Ledge dans un terminal (voir « Ledge dans un terminal ») ;
   - `ledge setup` et `ledge uninstall` installent et retirent les hooks et `~/.ledge`.
-- **Ledge Desktop** est l'application Windows : la fenêtre principale, un espace de travail en onglets (sessions, sièges OpenRig, MR et PR, atelier, réglages), et l'**encoche**.
-- **L'encoche** (l'île) ne reste pas à l'écran. Au repos, il n'y a rien en haut de l'écran.
+- **Ledge Desktop** est l'application Windows : la fenêtre principale, un espace de travail en onglets (sessions, sièges OpenRig, MR et PR, atelier, réglages), et l'**île**.
+- **L'île** ne reste pas à l'écran. Au repos, il n'y a rien en haut de l'écran.
   - Quand un agent a quelque chose à dire, une pastille sort du bord haut et flotte à 8 px de lui. Elle porte le logo du provider de l'agent (Claude, Codex…) et le signe de l'événement. Puis elle s'ouvre sur la notification, se referme et disparaît.
   - Une carte par événement, avec le logo, une pastille d'état, la phrase, le projet et la branche :
     - **tour terminé** : pastille verte et début de la dernière réponse, 6 s ;
@@ -30,11 +30,11 @@ Ledge veille sur les sessions d'agents de l'utilisateur : Claude Code, Codex, Cu
   - Un avis (tour terminé, erreur) se ferme seul : un anneau autour du logo se vide pendant les 6 s, et le survol le retient. Un clic ouvre la session dans Ledge Desktop.
   - Une demande reste ouverte jusqu'à la réponse ou « Plus tard ». Après « Plus tard », plus rien n'est à l'écran : `Ctrl+Alt+L` rouvre la plus ancienne demande en attente.
   - Une seule notification à la fois, les demandes avant les avis ; « +2 autres » dit ce qui attend. « Ne pas déranger » n'ouvre rien.
-  - Les avis de Ledge et « une machine est hors ligne » passent aussi par l'encoche : la demande urgente d'un rig (ses choix y répondent directement ; « Ouvrir » mène au bloc Demandes de la vue Rigs), une décision qu'une session pose à l'utilisateur (« Ouvrir » mène à la vue Tâches), une routine.
-  - La musique, la ligne d'activité, les mascottes et le réveil au survol ne sont plus dans l'encoche.
+  - Les avis de Ledge et « une machine est hors ligne » passent aussi par l'île : la demande urgente d'un rig (ses choix y répondent directement ; « Ouvrir » mène au bloc Demandes de la vue Rigs), une décision qu'une session pose à l'utilisateur (« Ouvrir » mène à la vue Tâches), une routine.
+  - La musique, la ligne d'activité, les mascottes et le réveil au survol ne sont plus dans l'île.
   - `Ctrl+Alt+L` rouvre la plus ancienne demande en attente ; sans demande, il ne fait rien.
   - `Ctrl+Alt+N` ouvre « Nouvelle session » dans Ledge Desktop.
-  - Ses réglages sont dans Réglages › Encoche.
+  - Ses réglages sont dans Réglages › Île.
 - **Ledge mobile** est une application web pour le téléphone, servie par un relais. Elle se lie au PC depuis Réglages › Accès mobile.
 - **Il n'y a plus de chat avec Ledge** ni de « point » écrit de lui-même, ni de page « À toi » (#40). Ce qui attend l'utilisateur se trouve là où il y répond : une session qui demande un accord ou pose une question, dans l'arbre et sa page ; une demande d'OpenRig, dans le bloc Demandes de la vue Rigs ; une décision qu'une session lui confie (`ledge task give ledge`) ou un signalement (`ledge report`), dans la vue Tâches sur le PC et dans le fil de la session sur le téléphone ; une routine à activer, sur sa page et dans l'écran Routines.
 
@@ -114,9 +114,9 @@ La fenêtre principale est un espace de travail à la manière de VS Code : des 
 - **Le panneau du bas** (`Ctrl+J`) : les terminaux et la sortie (les commandes `rig` lancées par Ledge).
 - **La barre d'état :** le daemon, OpenRig, les demandes en attente (un clic mène à la suivante), les MR et PR, les limites d'usage des comptes et la disposition en cours.
 
-**Ouvrir.** Un clic sur une session, dans l'explorateur, l'atelier, la palette ou l'encoche, l'ouvre selon Réglages › Espace de travail : dans le groupe actif ou à droite. `Ctrl`+clic l'ouvre toujours à droite. Un onglet déjà ouvert est mis au premier plan, jamais dupliqué.
+**Ouvrir.** Un clic sur une session, dans l'explorateur, l'atelier, la palette ou l'île, l'ouvre selon Réglages › Espace de travail : dans le groupe actif ou à droite. `Ctrl`+clic l'ouvre toujours à droite. Un onglet déjà ouvert est mis au premier plan, jamais dupliqué.
 
-**Aperçu : un clic regarde, un double clic garde.** Un simple clic dans l'explorateur, sur un agent de l'atelier, sur « Atelier » ou « Réglages » de la barre d'activité, sur la prochaine demande ou sur « Voir » dans l'encoche ouvre un onglet d'aperçu, son titre en italique. Le clic suivant le remplace à sa place : parcourir cinq agents ne laisse qu'un onglet. Un double clic, sur la ligne ou sur l'onglet, le garde. Agir dedans le garde aussi : taper dans son composeur ou son terminal, répondre à une demande, un bouton d'une MR, d'un rig ou d'une routine, un réglage changé, ouvrir un autre onglet depuis lui, le glisser. Le clic droit (« Ouvrir »), la palette, une session lancée, « Nouvelle routine », une disposition et le redémarrage ouvrent des onglets gardés.
+**Aperçu : un clic regarde, un double clic garde.** Un simple clic dans l'explorateur, sur un agent de l'atelier, sur « Atelier » ou « Réglages » de la barre d'activité, sur la prochaine demande ou sur « Voir » dans l'île ouvre un onglet d'aperçu, son titre en italique. Le clic suivant le remplace à sa place : parcourir cinq agents ne laisse qu'un onglet. Un double clic, sur la ligne ou sur l'onglet, le garde. Agir dedans le garde aussi : taper dans son composeur ou son terminal, répondre à une demande, un bouton d'une MR, d'un rig ou d'une routine, un réglage changé, ouvrir un autre onglet depuis lui, le glisser. Le clic droit (« Ouvrir »), la palette, une session lancée, « Nouvelle routine », une disposition et le redémarrage ouvrent des onglets gardés.
 
 **Groupes.** `Ctrl+\` (ou « Diviser à droite » du menu d'un onglet) crée un groupe vide à droite. On glisse un onglet d'un groupe à l'autre ; pendant le glisser, une zone « nouveau groupe » apparaît à droite. Le carré à gauche des onglets lie un groupe à une couleur : quand on change de session dans un groupe lié, les onglets Modifications et Terminal des groupes de la même couleur la suivent. Le + d'un groupe ouvre « Nouvelle session ».
 
@@ -288,12 +288,12 @@ Un onglet, ouvert par `Ctrl+,` ou par « Réglages » en bas de la barre d'activ
 
 Photo de profil, thème (Galet clair, Signal sombre), couleur d'accent, échelle de l'interface, mouvements réduits, agents autour d'une table.
 
-##### Encoche (`island`)
+##### Île (`island`)
 
-- Afficher l'encoche, l'écran où elle se trouve, et sa position (gauche, centre, droite).
-- Un aperçu : l'encoche ouverte sur une demande, à la position et à la taille choisies.
-- Taille de l'encoche, qui règle aussi ses cartes.
-- « Autoriser et répondre depuis l'encoche ».
+- Afficher l'île, l'écran où elle se trouve, et sa position (gauche, centre, droite).
+- Un aperçu : l'île ouverte sur une demande, à la position et à la taille choisies.
+- Taille de l'île, qui règle aussi ses cartes.
+- « Autoriser et répondre depuis l'île ».
 - « Avis quand un agent a terminé » : la carte « Terminé » de 6 s.
 - « Raccourci pour rouvrir une demande » (`Ctrl+Alt+L` par défaut).
 
@@ -323,7 +323,7 @@ Les notes de l'utilisateur (`~/.ledge/context`) : chacune avec son titre, « qua
 
 ##### Raccourcis clavier (`shortcuts`)
 
-Les raccourcis valables partout dans Windows. Le raccourci qui rouvre la plus ancienne demande se change dans Réglages › Encoche.
+Les raccourcis valables partout dans Windows. Le raccourci qui rouvre la plus ancienne demande se change dans Réglages › Île.
 
 ##### À propos (`about`)
 
@@ -498,7 +498,7 @@ Ces écrans ne sont pas des adresses : l'application les montre d'elle-même, se
 | ajouter un serveur | Réglages › Machines |
 | lier un téléphone | Réglages › Accès mobile |
 | changer l'agent proposé au lancement | Réglages › Général › Agent par défaut |
-| régler l'encoche, les notifications, les sons | Réglages › Encoche, Notifications, Sons |
+| régler l'île, les notifications, les sons | Réglages › Île, Notifications, Sons |
 | mettre Ledge à jour | Réglages › À propos |
 | programmer une consigne à heures fixes dans une session | `ledge routine add` (voir « Les routines ») |
 | donner du contexte durable à Ledge | une note dans `~/.ledge/context/` (une session peut la proposer : `ledge brain propose`) |

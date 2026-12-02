@@ -344,7 +344,7 @@ export const fr = {
     ack: 'Compris',
     and: ' et ', alertAt: (p: number) => `Alerte à ${p} %`, settings: 'Réglages', open: (h: string) => `Limites de ${h} : détail`
   },
-  foot: { sessions: 'Sessions locales et SSH', islandOn: 'Encoche active', islandOff: 'Encoche masquée', islandTitle: 'Réglages de l’encoche' },
+  foot: { sessions: 'Sessions locales et SSH', islandOn: 'Île active', islandOff: 'Île masquée', islandTitle: 'Réglages de l’île' },
   /** Ledge Desktop finds no daemon token in WSL: `{name}` holes are filled with code (the distro, the user, a command). */
   daemonNotFound: {
     root: {
@@ -360,7 +360,7 @@ export const fr = {
       older: 'Démon plus ancien que ce Ledge Desktop ? Mettez-le à jour. Installé avec npm', git: 'Installé depuis un clone git'
     }
   },
-  sections: { general: 'Général', workspace: 'Espace de travail', appearance: 'Apparence', island: 'Encoche', notifications: 'Notifications', sounds: 'Sons', machines: 'Machines', mobile: 'Accès mobile', projects: 'Projets', notes: 'Notes', shortcuts: 'Raccourcis clavier', about: 'À propos' } as Record<SectionId, string>,
+  sections: { general: 'Général', workspace: 'Espace de travail', appearance: 'Apparence', island: 'Île', notifications: 'Notifications', sounds: 'Sons', machines: 'Machines', mobile: 'Accès mobile', projects: 'Projets', notes: 'Notes', shortcuts: 'Raccourcis clavier', about: 'À propos' } as Record<SectionId, string>,
   settings: {
     nav: 'Sections des réglages', back: 'Retour à l’atelier',
     saved: (what: string) => `Réglage enregistré · ${what}`,
@@ -368,10 +368,10 @@ export const fr = {
       general: 'Langue, démarrage, agent par défaut, contexte max et mises à jour.',
       workspace: 'L’interface IDE : où s’ouvre une session, la barre d’état, les terminaux.',
       appearance: 'Thème, couleur de Ledge, échelle et mouvements.',
-      island: 'L’encoche en haut de l’écran : où elle se pose et ce qu’elle signale.',
+      island: 'L’île en haut de l’écran : où elle se pose et ce qu’elle signale.',
       notifications: 'Qui vous prévient, et quand vous laisser tranquille.',
       sounds: 'Les signaux sonores de votre équipe.',
-      machines: 'Cette machine et vos serveurs SSH. Une seule liste pour l’encoche et Ledge Desktop.',
+      machines: 'Cette machine et vos serveurs SSH. Une seule liste pour l’île et Ledge Desktop.',
       mobile: 'Piloter vos agents depuis votre téléphone, via le serveur relais. Le contenu est chiffré de bout en bout : le serveur ne peut ni le lire ni le modifier.',
       projects: 'Projets, dépôts et dossiers mémorisés.',
       notes: 'Ce que Ledge sait de votre environnement : vos notes, pour les sessions.',
@@ -470,7 +470,7 @@ export const fr = {
       seatsSaved: (n: number) => `${n} agents autour d’une table`
     },
     notifications: {
-      dnd: 'Ne pas déranger', dndHint: 'Suspend les bulles, les notifications Windows et les sons. Les demandes restent visibles dans l’encoche et dans les sessions.',
+      dnd: 'Ne pas déranger', dndHint: 'Suspend les bulles, les notifications Windows et les sons. Les demandes restent visibles dans l’île et dans les sessions.',
       dndSaved: (on: boolean): string => (on ? 'Ne pas déranger activé' : 'Ne pas déranger désactivé'),
       finished: 'Quand un agent a terminé', finishedHint: 'Comment Ledge Desktop vous prévient quand une tâche arrive au bout.',
       modes: { both: 'Bulle et son', bubble: 'Bulle', sound: 'Son', none: 'État de session seul' } as Record<FinishedNotify, string>,
@@ -490,11 +490,11 @@ export const fr = {
       categorySaved: (label: string, on: boolean): string => `${label} : ${on ? 'activé' : 'désactivé'}`,
       behind: 'Seulement quand le terminal est derrière', behindHint: 'Si Windows Terminal est au premier plan, ou si Ledge montre l’écran de l’agent, vous regardez déjà : pas de son, la bulle s’affiche quand même.',
       behindSaved: (on: boolean): string => (on ? 'Sons seulement terminal derrière' : 'Sons toujours'),
-      note: 'Un seul son à la fois, pour l’encoche et Ledge Desktop ensemble : une rafale de demandes ne joue qu’une fois. Ouvrir, fermer et survoler restent silencieux.'
+      note: 'Un seul son à la fois, pour l’île et Ledge Desktop ensemble : une rafale de demandes ne joue qu’une fois. Ouvrir, fermer et survoler restent silencieux.'
     },
     machines: {
       title: 'Vos machines',
-      noteLead: 'Ledge rejoint vos serveurs par SSH, depuis WSL. ', noteShared: 'Liste partagée', noteRest: ' : le daemon local la garde, l’encoche et Ledge Desktop affichent les mêmes machines.',
+      noteLead: 'Ledge rejoint vos serveurs par SSH, depuis WSL. ', noteShared: 'Liste partagée', noteRest: ' : le daemon local la garde, l’île et Ledge Desktop affichent les mêmes machines.',
       status: { online: 'Connectée', connecting: 'Connexion…', offline: 'Hors ligne', disabled: 'Désactivée' } as Record<'online' | 'connecting' | 'offline' | 'disabled', string>,
       local: 'Cette machine', localKind: 'Local · WSL',
       ssh: (alias: string) => `SSH · ${alias}`,
@@ -506,7 +506,7 @@ export const fr = {
       count: (n: number, max: number) => `${n} ${plural(n, 'machine', 'machines')} · ${max} au plus`,
       addTitle: 'Ajouter une machine',
       editTitle: (label: string) => `Modifier ${label}`,
-      label: 'Nom', labelAria: 'Nom de la machine', labelHint: 'Comme il apparaît dans l’atelier et l’encoche.', labelPlaceholder: 'Serveur de dev',
+      label: 'Nom', labelAria: 'Nom de la machine', labelHint: 'Comme il apparaît dans l’atelier et l’île.', labelPlaceholder: 'Serveur de dev',
       alias: 'Alias SSH', aliasHint: 'Nom d’un bloc Host de ~/.ssh/config dans WSL.', aliasPlaceholder: 'gpu-box',
       aliasInvalid: 'Lettres, chiffres, point, tiret ou souligné, sans espace.',
       before: 'Avant d’ajouter un serveur',
@@ -538,7 +538,7 @@ export const fr = {
       removed: (label: string) => `${label} retirée`,
       disabledDone: (label: string) => `${label} désactivée`,
       enabledDone: (label: string) => `${label} activée`,
-      confirm: { before: 'Retirer ', after: ' ? Ses sessions disparaissent de la liste, dans l’encoche comme ici. Rien n’est arrêté ni supprimé sur le serveur.' }
+      confirm: { before: 'Retirer ', after: ' ? Ses sessions disparaissent de la liste, dans l’île comme ici. Rien n’est arrêté ni supprimé sur le serveur.' }
     },
     mobile: {
       connection: 'Connexion',
@@ -628,24 +628,24 @@ export const fr = {
       } as Record<'offline' | 'outdated' | 'invalid' | 'timeout', string>
     },
     island: {
-      bannerTitle: 'L’encoche n’a plus de réglages à elle.',
+      bannerTitle: 'L’île n’a plus de réglages à elle.',
       bannerBody: 'Elle vous prévient quand un agent a besoin de vous : autoriser ou répondre d’un geste, ou ouvrir la session dans Ledge Desktop.',
-      outdated: 'Le daemon local est trop ancien pour les réglages de l’encoche : mettez-le à jour.',
-      show: 'Afficher l’encoche', showHint: 'Elle sort du haut de l’écran quand un agent a besoin de vous. Masquée, Ledge Desktop continue de vous prévenir.', shown: 'Encoche affichée', hidden: 'Encoche masquée',
-      preview: 'Aperçu de l’encoche',
+      outdated: 'Le daemon local est trop ancien pour les réglages de l’île : mettez-le à jour.',
+      show: 'Afficher l’île', showHint: 'Elle sort du haut de l’écran quand un agent a besoin de vous. Masquée, Ledge Desktop continue de vous prévenir.', shown: 'Île affichée', hidden: 'Île masquée',
+      preview: 'Aperçu de l’île',
       caption: {
         dnd: 'Ne pas déranger : rien ne s’ouvre, les demandes attendent dans Ledge Desktop.',
-        rest: 'Au repos, rien n’est à l’écran. L’encoche s’ouvre ici sur une demande.',
-        hidden: 'L’encoche est masquée. Ledge Desktop continue de vous prévenir.'
+        rest: 'Au repos, rien n’est à l’écran. L’île s’ouvre ici sur une demande.',
+        hidden: 'L’île est masquée. Ledge Desktop continue de vous prévenir.'
       },
       screen: 'Écran', screens: { primary: 'Principal', nth: (n: number) => `Écran ${n}`, missing: 'Débranché' },
-      screenHint: (size: string | null) => (size ? `L’encoche se pose en haut de cet écran (${size}).` : 'L’encoche se pose en haut de cet écran.'),
+      screenHint: (size: string | null) => (size ? `L’île se pose en haut de cet écran (${size}).` : 'L’île se pose en haut de cet écran.'),
       screenSaved: { primary: 'Écran principal', nth: (n: number) => `Écran ${n}` },
-      position: 'Position de l’encoche', positionHint: 'Au centre du bord supérieur, ou décalée au quart de l’écran pour laisser libres les titres et les onglets.',
+      position: 'Position de l’île', positionHint: 'Au centre du bord supérieur, ou décalée au quart de l’écran pour laisser libres les titres et les onglets.',
       positions: { left: 'À gauche', center: 'Centre', right: 'À droite' } as Record<'left' | 'center' | 'right', string>, positionSaved: (p: string) => `Position : ${p}`,
-      islandScale: 'Taille de l’encoche', islandScaleHint: 'L’encoche et ses cartes, en haut de l’écran.', islandScaleSaved: (label: string) => `Taille de l’encoche ${label}`,
-      does: 'Ce que fait l’encoche', doesNote: 'Les demandes d’accord et les questions s’affichent toujours dans l’encoche. Le reste est à votre choix.',
-      quick: 'Autoriser et répondre depuis l’encoche', quickHint: 'Autoriser, refuser (Y / N) ou répondre en une ligne sans ouvrir Ledge Desktop.', quickOn: 'Réponses rapides dans l’encoche', quickOff: 'Réponses dans Ledge Desktop seulement',
+      islandScale: 'Taille de l’île', islandScaleHint: 'L’île et ses cartes, en haut de l’écran.', islandScaleSaved: (label: string) => `Taille de l’île ${label}`,
+      does: 'Ce que fait l’île', doesNote: 'Les demandes d’accord et les questions s’affichent toujours dans l’île. Le reste est à votre choix.',
+      quick: 'Autoriser et répondre depuis l’île', quickHint: 'Autoriser, refuser (Y / N) ou répondre en une ligne sans ouvrir Ledge Desktop.', quickOn: 'Réponses rapides dans l’île', quickOff: 'Réponses dans Ledge Desktop seulement',
       finished: 'Avis quand un agent a terminé', finishedHint: 'La carte « Terminé » de 6 s, avec le début de sa réponse.', finishedOn: 'Avis de fin de tâche', finishedOff: 'Pas d’avis de fin de tâche',
       shortcut: 'Raccourci pour rouvrir une demande', shortcutHint: 'Rouvre la plus ancienne demande en attente, partout dans Windows.', recordingHint: 'Appuyez sur la combinaison voulue. Échap pour annuler.',
       recorder: (keys: string) => `Raccourci pour rouvrir une demande : ${keys}. Modifier`, press: 'Appuyez…', edit: 'Modifier', cancel: 'Annuler',
@@ -653,14 +653,14 @@ export const fr = {
       /** How a stored key name (`Ctrl Alt Shift Win L`) is shown. */
       keyNames: { Shift: 'Maj', Win: '⊞' } as Record<string, string>,
       refused: {
-        offline: 'Le daemon local est hors ligne : rien n’a changé.', outdated: 'Le daemon local est trop ancien pour les réglages de l’encoche : mettez-le à jour.',
+        offline: 'Le daemon local est hors ligne : rien n’a changé.', outdated: 'Le daemon local est trop ancien pour les réglages de l’île : mettez-le à jour.',
         invalid: 'Le daemon a refusé ce changement. Rien n’a changé.', timeout: 'Le daemon n’a pas confirmé ce changement.'
       } as Record<'offline' | 'outdated' | 'invalid' | 'timeout', string>
     },
     shortcuts: {
       global: 'Partout dans Windows', globalNote: 'Ces raccourcis marchent même quand Ledge Desktop est fermé dans la zone de notification.',
-      globalRows: { island: 'Rouvrir la plus ancienne demande', newSession: 'Nouvelle session', theme: 'Changer le thème', dnd: 'Ne pas déranger, depuis l’encoche' },
-      edit: 'Modifier', editLabel: 'Modifier le raccourci de l’encoche',
+      globalRows: { island: 'Rouvrir la plus ancienne demande', newSession: 'Nouvelle session', theme: 'Changer le thème', dnd: 'Ne pas déranger, depuis l’île' },
+      edit: 'Modifier', editLabel: 'Modifier le raccourci de l’île',
       title: 'Dans Ledge Desktop',
       note: 'Y et N n’agissent que sur la demande épinglée de la session ouverte, jamais pendant la saisie.'
     },
@@ -678,7 +678,7 @@ export const fr = {
       done: { checked: (name: string) => `${name} : vérifiée aujourd’hui`, unflag: (name: string) => `${name} : signalement effacé` }
     },
     about: {
-      tagline: 'Une nouvelle façon de travailler avec vos agents. L’encoche et Ledge Desktop, une seule application.',
+      tagline: 'Une nouvelle façon de travailler avec vos agents. L’île et Ledge Desktop, une seule application.',
       versions: 'Versions', app: 'Ledge Desktop', daemon: (label: string) => `Daemon · ${label}`,
       install: { npm: 'npm', git: 'clone git', unknown: 'installation inconnue' } as Record<DaemonInfo['install'], string>,
       unknown: 'Version inconnue', behindTag: 'À mettre à jour', latest: 'Dernière version', latestUnknown: 'Pas encore vérifiée',

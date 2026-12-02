@@ -313,7 +313,7 @@ export const en: Messages = {
     ack: 'Got it',
     and: ' and ', alertAt: (p: number) => `Alert at ${p} %`, settings: 'Settings', open: (h: string) => `${h} limits: detail`
   },
-  foot: { sessions: 'Local and SSH sessions', islandOn: 'Notch active', islandOff: 'Notch hidden', islandTitle: 'Notch settings' },
+  foot: { sessions: 'Local and SSH sessions', islandOn: 'Island active', islandOff: 'Island hidden', islandTitle: 'Island settings' },
   daemonNotFound: {
     root: {
       title: 'Ledge Desktop opens WSL as root',
@@ -328,7 +328,7 @@ export const en: Messages = {
       older: 'Daemon older than this Ledge Desktop? Update it. Installed with npm', git: 'Installed from a git clone'
     }
   },
-  sections: { general: 'General', workspace: 'Workspace', appearance: 'Appearance', island: 'Notch', notifications: 'Notifications', sounds: 'Sounds', machines: 'Machines', mobile: 'Mobile access', projects: 'Projects', notes: 'Notes', shortcuts: 'Keyboard shortcuts', about: 'About' },
+  sections: { general: 'General', workspace: 'Workspace', appearance: 'Appearance', island: 'Island', notifications: 'Notifications', sounds: 'Sounds', machines: 'Machines', mobile: 'Mobile access', projects: 'Projects', notes: 'Notes', shortcuts: 'Keyboard shortcuts', about: 'About' },
   settings: {
     nav: 'Settings sections', back: 'Back to the atelier',
     saved: (what) => `Setting saved · ${what}`,
@@ -336,10 +336,10 @@ export const en: Messages = {
       general: 'Language, start-up, default agent, max context and updates.',
       workspace: 'The IDE interface: where a session opens, the status bar, the terminals.',
       appearance: 'Theme, Ledge’s color, scale and motion.',
-      island: 'The notch at the top of the screen: where it sits and what it signals.',
+      island: 'The island at the top of the screen: where it sits and what it signals.',
       notifications: 'Who lets you know, and when to leave you alone.',
       sounds: 'Your team’s sound cues.',
-      machines: 'This machine and your SSH servers. One list for the notch and Ledge Desktop.',
+      machines: 'This machine and your SSH servers. One list for the island and Ledge Desktop.',
       mobile: 'Drive your agents from your phone, through the relay server. The content is end-to-end encrypted: the server can neither read nor change it.',
       projects: 'Projects, repositories and remembered folders.',
       notes: 'What Ledge knows about your environment: your notes, for the sessions.',
@@ -433,7 +433,7 @@ export const en: Messages = {
       seatsSaved: (n) => `${n} agents around a table`
     },
     notifications: {
-      dnd: 'Do not disturb', dndHint: 'Holds the bubbles, the Windows notifications and the sounds. Requests stay visible in the notch and in the sessions.',
+      dnd: 'Do not disturb', dndHint: 'Holds the bubbles, the Windows notifications and the sounds. Requests stay visible in the island and in the sessions.',
       dndSaved: (on) => (on ? 'Do not disturb on' : 'Do not disturb off'),
       finished: 'When an agent is done', finishedHint: 'How Ledge Desktop tells you when a task comes to an end.',
       modes: { both: 'Bubble and sound', bubble: 'Bubble', sound: 'Sound', none: 'Session state only' },
@@ -453,11 +453,11 @@ export const en: Messages = {
       categorySaved: (label, on) => `${label}: ${on ? 'on' : 'off'}`,
       behind: 'Only when the terminal is behind', behindHint: 'If Windows Terminal is the front window, or Ledge is showing the agent’s screen, you are already looking: no sound, the bubble still shows.',
       behindSaved: (on) => (on ? 'Sounds only when the terminal is behind' : 'Sounds even when the terminal is in front'),
-      note: 'One sound at a time, for the notch and Ledge Desktop together: a burst of requests plays once. Opening, closing and hovering stay silent.'
+      note: 'One sound at a time, for the island and Ledge Desktop together: a burst of requests plays once. Opening, closing and hovering stay silent.'
     },
     machines: {
       title: 'Your machines',
-      noteLead: 'Ledge reaches your servers over SSH, from WSL. ', noteShared: 'Shared list', noteRest: ': the local daemon keeps it, the notch and Ledge Desktop show the same machines.',
+      noteLead: 'Ledge reaches your servers over SSH, from WSL. ', noteShared: 'Shared list', noteRest: ': the local daemon keeps it, the island and Ledge Desktop show the same machines.',
       status: { online: 'Connected', connecting: 'Connecting…', offline: 'Offline', disabled: 'Disabled' },
       local: 'This machine', localKind: 'Local · WSL',
       ssh: (alias) => `SSH · ${alias}`,
@@ -469,7 +469,7 @@ export const en: Messages = {
       count: (n, max) => `${n} ${pluralEn(n, 'machine', 'machines')} · ${max} at most`,
       addTitle: 'Add a machine',
       editTitle: (label) => `Edit ${label}`,
-      label: 'Name', labelAria: 'Machine name', labelHint: 'As it shows in the atelier and the notch.', labelPlaceholder: 'Dev server',
+      label: 'Name', labelAria: 'Machine name', labelHint: 'As it shows in the atelier and the island.', labelPlaceholder: 'Dev server',
       alias: 'SSH alias', aliasHint: 'Name of a Host block in ~/.ssh/config in WSL.', aliasPlaceholder: 'gpu-box',
       aliasInvalid: 'Letters, digits, dot, dash or underscore, no spaces.',
       before: 'Before adding a server',
@@ -501,7 +501,7 @@ export const en: Messages = {
       removed: (label) => `${label} removed`,
       disabledDone: (label) => `${label} disabled`,
       enabledDone: (label) => `${label} enabled`,
-      confirm: { before: 'Remove ', after: '? Its sessions leave the list, in the notch as here. Nothing is stopped or deleted on the server.' }
+      confirm: { before: 'Remove ', after: '? Its sessions leave the list, in the island as here. Nothing is stopped or deleted on the server.' }
     },
     mobile: {
       connection: 'Connection',
@@ -587,38 +587,38 @@ export const en: Messages = {
       }
     },
     island: {
-      bannerTitle: 'The notch has no settings of its own any more.',
+      bannerTitle: 'The island has no settings of its own any more.',
       bannerBody: 'It lets you know when an agent needs you: allow or answer in one gesture, or open the session in Ledge Desktop.',
-      outdated: 'The local daemon is too old for the notch’s settings: update it.',
-      show: 'Show the notch', showHint: 'It comes out of the top of the screen when an agent needs you. Hidden, Ledge Desktop still lets you know.', shown: 'Notch shown', hidden: 'Notch hidden',
-      preview: 'Notch preview',
+      outdated: 'The local daemon is too old for the island’s settings: update it.',
+      show: 'Show the island', showHint: 'It comes out of the top of the screen when an agent needs you. Hidden, Ledge Desktop still lets you know.', shown: 'Island shown', hidden: 'Island hidden',
+      preview: 'Island preview',
       caption: {
         dnd: 'Do not disturb: nothing opens, requests wait in Ledge Desktop.',
-        rest: 'At rest, nothing is on screen. The notch opens here on a request.',
-        hidden: 'The notch is hidden. Ledge Desktop still lets you know.'
+        rest: 'At rest, nothing is on screen. The island opens here on a request.',
+        hidden: 'The island is hidden. Ledge Desktop still lets you know.'
       },
       screen: 'Screen', screens: { primary: 'Main', nth: (n) => `Screen ${n}`, missing: 'Unplugged' },
-      screenHint: (size) => (size ? `The notch sits at the top of this screen (${size}).` : 'The notch sits at the top of this screen.'),
+      screenHint: (size) => (size ? `The island sits at the top of this screen (${size}).` : 'The island sits at the top of this screen.'),
       screenSaved: { primary: 'Main screen', nth: (n) => `Screen ${n}` },
-      position: 'Notch position', positionHint: 'At the centre of the top edge, or a quarter of the way along to keep titles and tabs clear.',
+      position: 'Island position', positionHint: 'At the centre of the top edge, or a quarter of the way along to keep titles and tabs clear.',
       positions: { left: 'Left', center: 'Centre', right: 'Right' }, positionSaved: (p) => `Position: ${p}`,
-      islandScale: 'Notch size', islandScaleHint: 'The notch and its cards, at the top of the screen.', islandScaleSaved: (label) => `Notch size ${label}`,
-      does: 'What the notch does', doesNote: 'Approval requests and questions always show in the notch. The rest is up to you.',
-      quick: 'Allow and answer from the notch', quickHint: 'Allow, deny (Y / N) or answer in a line without opening Ledge Desktop.', quickOn: 'Quick answers in the notch', quickOff: 'Answers in Ledge Desktop only',
+      islandScale: 'Island size', islandScaleHint: 'The island and its cards, at the top of the screen.', islandScaleSaved: (label) => `Island size ${label}`,
+      does: 'What the island does', doesNote: 'Approval requests and questions always show in the island. The rest is up to you.',
+      quick: 'Allow and answer from the island', quickHint: 'Allow, deny (Y / N) or answer in a line without opening Ledge Desktop.', quickOn: 'Quick answers in the island', quickOff: 'Answers in Ledge Desktop only',
       finished: 'Notice when an agent is done', finishedHint: 'The 6 s “Done” card, with the start of its reply.', finishedOn: 'Task finished notice', finishedOff: 'No task finished notice',
       shortcut: 'Shortcut to reopen a request', shortcutHint: 'Reopens the oldest waiting request, anywhere in Windows.', recordingHint: 'Press the combination you want. Esc to cancel.',
       recorder: (keys) => `Shortcut to reopen a request: ${keys}. Edit`, press: 'Press…', edit: 'Edit', cancel: 'Cancel',
       needsModifier: 'Add Ctrl, Alt or ⊞: the shortcut has to work anywhere in Windows.', shortcutSaved: (keys) => `Reopen a request: ${keys}`,
       keyNames: { Win: '⊞' },
       refused: {
-        offline: 'The local daemon is offline: nothing changed.', outdated: 'The local daemon is too old for the notch’s settings: update it.',
+        offline: 'The local daemon is offline: nothing changed.', outdated: 'The local daemon is too old for the island’s settings: update it.',
         invalid: 'The daemon refused this change. Nothing changed.', timeout: 'The daemon did not confirm this change.'
       }
     },
     shortcuts: {
       global: 'Anywhere in Windows', globalNote: 'These shortcuts work even when Ledge Desktop is closed to the notification area.',
-      globalRows: { island: 'Reopen the oldest request', newSession: 'New session', theme: 'Switch the theme', dnd: 'Do not disturb, from the notch' },
-      edit: 'Edit', editLabel: 'Edit the notch’s shortcut',
+      globalRows: { island: 'Reopen the oldest request', newSession: 'New session', theme: 'Switch the theme', dnd: 'Do not disturb, from the island' },
+      edit: 'Edit', editLabel: 'Edit the island’s shortcut',
       title: 'In Ledge Desktop',
       note: 'Y and N act only on the pinned request of the open session, never while typing.'
     },
@@ -636,7 +636,7 @@ export const en: Messages = {
       done: { checked: (name: string) => `${name}: checked today`, unflag: (name: string) => `${name}: flag cleared` }
     },
     about: {
-      tagline: 'A new way of working with your agents. The notch and Ledge Desktop, one application.',
+      tagline: 'A new way of working with your agents. The island and Ledge Desktop, one application.',
       versions: 'Versions', app: 'Ledge Desktop', daemon: (label) => `Daemon · ${label}`,
       install: { npm: 'npm', git: 'git clone', unknown: 'unknown install' },
       unknown: 'Unknown version', behindTag: 'Update needed', latest: 'Latest version', latestUnknown: 'Not checked yet',

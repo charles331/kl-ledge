@@ -26,7 +26,7 @@ A session opens in a tab, on its thread: each exchange folds into one line, the 
 
 <img src="screens/desktop-launch-dark.png" alt="New session: project Ledge on main, Claude Code, Codex, Cursor Agent or OMP, default model, first message, opened in the active group" width="720">
 
-The sections below are the island, the notch at the top of the screen.
+The sections below are the island, at the top of the screen.
 
 ## The island
 
@@ -39,7 +39,7 @@ Ledge's own mascot sits at the left of the island, grey with a peach antenna lig
 
 **The island lives.** A working bot hops every 3.6 to 4.4 s, 2 px high in the island, so you can tell a bot that works from one that waits without opening anything. Under reduced motion the antenna light pulses instead.
 
-**Discreet under a window.** When a maximised or full-screen window fills the island's screen, the island shrinks to a 10 px strip with one dot per session in the colour of its state, so the window's title and tabs stay clear. Resting the cursor on the strip, or on the band along the top edge around it, brings the island back; so do `Ctrl+Alt+L`, an ask and a finished turn. It becomes a strip again half a second after folding. Ledge Desktop's Settings › Encoche › « Mode discret sous une fenêtre » turns this off; the island then stays compact.
+**Discreet under a window.** When a maximised or full-screen window fills the island's screen, the island shrinks to a 10 px strip with one dot per session in the colour of its state, so the window's title and tabs stay clear. Resting the cursor on the strip, or on the band along the top edge around it, brings the island back; so do `Ctrl+Alt+L`, an ask and a finished turn. It becomes a strip again half a second after folding. Ledge Desktop's Settings › Île › « Mode discret sous une fenêtre » turns this off; the island then stays compact.
 
 ## The bubble
 
@@ -152,7 +152,7 @@ A session started with plain `claude`, without the launcher, is still visible th
 
 ## Settings
 
-The island has no settings of its own: they live in Ledge Desktop's Settings (`Ctrl+,`), whose sections are Général, Apparence, Encoche, Notifications, Sons, Machines, Accès mobile, Projets, Raccourcis clavier and À propos. Encoche holds what concerns the island: whether it shows, the screen it sits on, « Position de l'encoche » (À gauche, Centre or À droite), « Mode discret sous une fenêtre » (on by default: the strip under a maximised window), the size of the island and of its windows, answering from the island, the bubble when an agent finishes, and the shortcut that opens it. Apparence has the theme (Galet or Signal), the interface scale and reduced motion; Notifications, do-not-disturb and what happens when an agent finishes.
+The island has no settings of its own: they live in Ledge Desktop's Settings (`Ctrl+,`), whose sections are Général, Apparence, Île, Notifications, Sons, Machines, Accès mobile, Projets, Raccourcis clavier and À propos. Île holds what concerns the island: whether it shows, the screen it sits on, « Position de l'île » (À gauche, Centre or À droite), « Mode discret sous une fenêtre » (on by default: the strip under a maximised window), the size of the island and of its windows, answering from the island, the bubble when an agent finishes, and the shortcut that opens it. Apparence has the theme (Galet or Signal), the interface scale and reduced motion; Notifications, do-not-disturb and what happens when an agent finishes.
 
 **Sounds.** Eight short synthesised cues, one family: asks rise or knock, results fall, your own decisions tick. Settings › Sounds has the switch, the volume with a Test button, one checkbox per category, and "Only when the terminal is behind", which keeps Ledge quiet while Windows Terminal is the front window. Do not disturb silences everything.
 
