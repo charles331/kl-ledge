@@ -202,6 +202,24 @@ describe('the island’s global shortcuts', () => {
     } finally { process.off('unhandledRejection', onUnhandled); }
   });
 
+  it('dispose waits for a release already under way when the island closes during a setting change', async () => {
+    let finishL!: () => void;
+    const gate = new Promise<void>(resolve => { finishL = resolve; });
+    let releasingL = false;
+    const register: Register = async accel => async () => { if (accel === 'Ctrl+Alt+L') { releasingL = true; await gate; } };
+    const c = createGlobalShortcuts(register, handlers(), () => {});
+    await c.start('Ctrl Alt L');
+    const change = c.setReopen('Ctrl Alt K');
+    await vi.waitFor(() => expect(releasingL).toBe(true));
+    let done = false;
+    const closing = c.dispose().then(() => { done = true; });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(done).toBe(false);
+    finishL();
+    await Promise.all([change, closing]);
+    expect(done).toBe(true);
+  });
+
   it('a shortcut Windows gives after the island closed is let go, and its failed release is not left unhandled', async () => {
     const unhandled: unknown[] = [];
     const onUnhandled = (e: unknown) => { unhandled.push(e); };
@@ -212,11 +230,16 @@ describe('the island’s global shortcuts', () => {
       const register: Register = accel => new Promise(resolve => { give.push(() => resolve(async () => { released++; throw new Error(`UnregisterHotKey ${accel} failed`); })); });
       const c = createGlobalShortcuts(register, handlers(), () => {});
       const started = c.start('Ctrl Alt L');
-      await c.dispose();
+      let done = false;
+      const closing = c.dispose().then(() => { done = true; });
+      await new Promise(r => setTimeout(r, 0));
+      // Closing waits for the registrations Windows has not answered yet.
+      expect(done).toBe(false);
       give.forEach(g => g()); give = [];
+      await closing;
+      expect(released).toBe(3);
       await started;
       await new Promise(r => setTimeout(r, 0));
-      expect(released).toBe(3);
       expect(unhandled).toEqual([]);
     } finally { process.off('unhandledRejection', onUnhandled); }
   });
