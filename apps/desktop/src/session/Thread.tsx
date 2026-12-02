@@ -17,7 +17,7 @@ import { SHELL_ICONS } from '../shell/icons';
 import { StateBadge } from '../shell/SessionBot';
 import { ActionGroup, Spin } from './ActionGroup';
 import { MessageCard } from './MessageCard';
-import { MachineNames, remoteOf } from './remote';
+import { MachineNames, machineNamed, remoteOf } from './remote';
 import { NoticeLine } from './NoticeLine';
 import { foldable, packetRaw, PacketRawRow, rawOf, RigBubble, RigNoticeFold, RigNoticeLine, RigTaskCard, RigUnreadable, seatSession, type RigNotice } from './RigItems';
 import { changedFiles, nameOf, relativeTo } from './changedFiles';
@@ -538,8 +538,8 @@ function conversations(xs: readonly Exchange[]): ReadonlyMap<string, readonly st
 }
 
 /** The sessions of the thread's peers that Ledge knows, by `peer` (a raw daemon id, on this session's machine), and those of
- *  senders on other machines by `remoteKey` of their address, when Desktop follows that machine and a session of that name runs
- *  there (#81). The same map while none of them changes, so the store's other changes leave the exchanges alone. */
+ *  senders on other machines by `remoteKey` of their address, when Desktop knows the machine that address names (`machineNamed`)
+ *  and a session of that name runs there (#81). The same map while none of them changes, so the store's other changes leave the exchanges alone. */
 function usePeers(session: Session, xs: readonly Exchange[]): ReadonlyMap<string, Session> {
   const ids = useMemo(() => [...new Set([...xs.flatMap(messagesOf), ...xs.flatMap(x => x.notices)].flatMap(m => (m.peer !== undefined ? [m.peer] : [])))], [xs]);
   const addresses = useMemo(() => [...new Set(xs.flatMap(messagesOf).flatMap(m => { const a = addressOf(m); return m.peer === undefined && a && remoteOf(a) ? [a] : []; }))], [xs]);
@@ -552,7 +552,7 @@ function usePeers(session: Session, xs: readonly Exchange[]): ReadonlyMap<string
     for (const p of ids) { const s = byId.get(qualify(machine, p)); if (s) next.set(p, s); }
     for (const a of addresses) {
       const r = remoteOf(a)!;
-      const on = names.get(r.machine);
+      const on = machineNamed(r.machine, machine, names);
       const s = on === undefined ? undefined : sessions.find(x => x.name === r.name && (splitId(x.id)?.machine ?? 'local') === on);
       if (s) next.set(remoteKey(a), s);
     }

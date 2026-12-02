@@ -127,7 +127,7 @@ function itemLines(it: ThreadItem, o: Opts): Line[] {
         const d = it.dropped;
         const remote = remoteAddress(d.address);
         const to = remote ? `${remote.name} (${remote.machine})` : d.address;
-        const said = d.code === 'task_expired' ? t.session.taskExpired(it.task ?? '', d.machine) : t.session.dropped[d.code](to, d.machine);
+        const said = d.code === 'task_expired' ? t.session.taskExpired(it.task ?? '', d.machine) : t.session.dropped[d.code](to, d.machine, d.days);
         return row([{ text: '  · ', color: C.yellow }], [{ text: said, color: C.yellow }], null, width, { max: o.cap(CAP.notice), more: more() });
       }
       {

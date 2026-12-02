@@ -136,9 +136,9 @@ export function TasksPane({ api, task, seen, state, onShow, report, peer }: {
                   <button key={x.id} type="button" className="rt-trow" data-task={x.id} onClick={() => open(x.id)}>
                     <span className={`mk ${k}`} aria-hidden="true">{m}</span>
                     <b>{x.title}</b>
-                    <small><code>{x.id}</code> · {x.report && k === 'asked'
-                      ? <>{x.giverName} · <span className="rt-pill">{t.report.pill}</span></>
-                      : <>{from(x)} · {k === 'asked' ? t.asks.pill.decision : t.tasks.state[x.state]}</>}</small>
+                    {/* Who gives to whom may be cut; the state after it never is (#81: names carry their machine now). */}
+                    <small className="rt-tline"><span className="rt-twho"><code>{x.id}</code> · {x.report && k === 'asked' ? x.giverName : from(x)}</span>
+                      <span className="rt-tstate">{' · '}{x.report && k === 'asked' ? <span className="rt-pill">{t.report.pill}</span> : k === 'asked' ? t.asks.pill.decision : t.tasks.state[x.state]}</span></small>
                     {news && <small className={cls('rt-news', news.lost && 'lost')}>{news.lost && `${c.lost} · `}{c.noNews(news.machine, sinceText(news.seenAt, t))}</small>}
                   </button>
                 );

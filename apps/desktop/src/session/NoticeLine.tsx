@@ -42,7 +42,7 @@ export function NoticeLine({ item, peer, onOpenPeer, onOpenTask }: NoticeLinePro
       break;
     }
     // A send to another machine given up before it arrived (#81), said by why; a task whose result expired there.
-    default: title = dropped ? (dropped.code === 'task_expired' ? tn.taskExpired(item.task ?? '', dropped.machine) : tn.dropped[dropped.code](whoText(dropped.address), dropped.machine))
+    default: title = dropped ? (dropped.code === 'task_expired' ? tn.taskExpired(item.task ?? '', dropped.machine) : tn.dropped[dropped.code](whoText(dropped.address), dropped.machine, dropped.days))
       // A task: given to this session, or (issue #92) one it handed over, said by what it did.
       : item.task ? sayWho(item.outgoing && item.taskOp ? tn.taskOut[item.taskOp] : tn.taskFrom, name) : tn.other;
   }

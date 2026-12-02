@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import WebSocket from 'ws';
 import type { ThreadItem } from '@ledge/protocol';
-import { createMockDaemon } from '@ledge/fleet/test/mockDaemon';
+import { daemonStore } from '@ledge/fleet';
+import { createMockDaemon, fakeSession } from '@ledge/fleet/test/mockDaemon';
 import { App } from '../src/App';
 import { loadIde } from '../src/ide/lazy';
 import { createDesktopFleet } from '../src/fleet/useFleet';
@@ -140,23 +141,31 @@ describe('messages between agents in the thread', () => {
     expect(document.querySelector('[data-notice="n1"] .notice-title')).toHaveTextContent('Tâche de Nova (PC)');
   });
 
-  it('a sender on a machine Desktop follows, whose session it knows, has « voir son fil »; another has none (scenario 1)', async () => {
-    // This machine is PC to the others: the VM's daemon writes PC:Nova for the local Nova.
+  it('a sender on a machine this daemon declares, whose session Desktop knows, has « voir son fil »; another has none (scenario 2)', async () => {
+    // The local daemon writes VM's sessions as VM:<name> (its label serves as the address); NAS is not followed; PC is this
+    // machine's own name, which a local thread never uses for a sender.
     const { user } = await openOtto([
-      received('r1', 0, 1, { from: 'PC:Nova', peer: undefined, text: 'Lance les tests e2e sur la VM.' }),
-      received('r2', 5, 1, { from: 'NAS:Bob', peer: undefined, text: 'La sauvegarde est passée.' })
+      received('r1', 0, 1, { from: 'VM:VM-test', peer: undefined, text: 'La 0042 passe.' }),
+      received('r2', 5, 1, { from: 'NAS:Bob', peer: undefined, text: 'La sauvegarde est passée.' }),
+      received('r3', 6, 1, { from: 'PC:Nova', peer: undefined, text: 'Moi-même ?' })
     ], d => {
+      d.machines([{ id: 'local', label: 'Local' }, { id: 'vm', label: 'VM', ssh: 'vm-test' }]);
       d.extras.daemon = { version: '0.73.0', install: 'npm', systemd: true, peer: true };
-      d.onMessage(m => { if (m.type === 'peer.status') d.reply({ type: 'peer.status.result', requestId: m.requestId, name: 'PC', hostname: 'GCH-LAPTOP', machines: [] }); });
+      d.onMessage(m => { if (m.type === 'peer.status') d.reply({ type: 'peer.status.result', requestId: m.requestId, name: 'PC', hostname: 'GCH-LAPTOP',
+        machines: [{ address: 'VM', label: 'VM', direction: 'out', state: 'linked', rows: [] }] }); });
     });
-    const bob = (await thread().findByText('La sauvegarde est passée.')).closest<HTMLElement>('[data-message="r2"]')!;
-    const nova = thread().getByText('Lance les tests e2e sur la VM.').closest<HTMLElement>('[data-message="r1"]')!;
-    const see = await within(nova).findByRole('button', { name: 'voir son fil' });
-    // Found, Nova still says its machine.
-    expect(within(nova).getByTitle('Adresse : PC:Nova')).toHaveTextContent('Nova (PC)');
-    await user.click(see);
+    // VM-test runs on the VM, as the fleet would have it from that machine's daemon.
+    act(() => daemonStore.apply({ type: 'session.updated', session: fakeSession('vm:vmtest', { name: 'VM-test', cwd: '/w/vm' }) }));
+    const vm = (await thread().findByText('La 0042 passe.')).closest<HTMLElement>('[data-message="r1"]')!;
+    const bob = thread().getByText('La sauvegarde est passée.').closest<HTMLElement>('[data-message="r2"]')!;
+    const self = thread().getByText('Moi-même ?').closest<HTMLElement>('[data-message="r3"]')!;
+    const see = await within(vm).findByRole('button', { name: 'voir son fil' });
+    // Found, VM-test still says its machine.
+    expect(within(vm).getByTitle('Adresse : VM:VM-test')).toHaveTextContent('VM-test (VM)');
     expect(within(bob).queryByRole('button', { name: 'voir son fil' })).toBeNull();
-    await waitFor(() => expect(document.querySelector('.session-page')).toHaveAttribute('data-session', 'local:nova'));
+    expect(within(self).queryByRole('button', { name: 'voir son fil' })).toBeNull();
+    await user.click(see);
+    await waitFor(() => expect(document.querySelector('.session-page')).toHaveAttribute('data-session', 'vm:vmtest'));
   });
 
   it('an exchange with a session on another machine is headed « Échange avec Nova (PC) »', async () => {
@@ -194,14 +203,16 @@ describe('messages between agents in the thread', () => {
   });
 
   it('a send given up before it reached another machine: one warning notice per cause (#81)', async () => {
-    const drop = (id: string, s: number, code: 'expired' | 'identity' | 'removed'): ThreadItem =>
-      ({ kind: 'notice', id, at: at(s), turn: 1, notice: 'other', status: 'dropped', name: 'VM:VM-test', text: '<ledge-notice>…</ledge-notice>', reason: 'jeté', dropped: { code, address: 'VM:VM-test', machine: 'VM' } });
-    await openOtto([prompt('p1', 0, 1, 'Préviens'), drop('n1', 1, 'expired'), drop('n2', 2, 'identity'), drop('n3', 3, 'removed'),
+    const drop = (id: string, s: number, code: 'expired' | 'identity' | 'removed', days?: number): ThreadItem =>
+      ({ kind: 'notice', id, at: at(s), turn: 1, notice: 'other', status: 'dropped', name: 'VM:VM-test', text: '<ledge-notice>…</ledge-notice>', reason: 'jeté', dropped: { code, address: 'VM:VM-test', machine: 'VM', ...(days ? { days } : {}) } });
+    await openOtto([prompt('p1', 0, 1, 'Préviens'), drop('n1', 1, 'expired', 7), drop('n2', 2, 'identity'), drop('n3', 3, 'removed'), drop('n5', 5, 'expired', 30),
       { kind: 'notice', id: 'n4', at: at(4), turn: 1, notice: 'other', task: 't-38', name: 'Ledge', summary: 'abandonnée : expirée sur VM avant que son résultat te parvienne', text: '<ledge-task id="t-38" from="Ledge">…</ledge-task>',
         dropped: { code: 'task_expired', address: 'VM:VM-test', machine: 'VM' } }]);
     await waitFor(() => expect(document.querySelector('[data-notice="n4"]')).not.toBeNull());
     const line = (id: string) => document.querySelector<HTMLElement>(`[data-notice="${id}"]`)!;
     expect(line('n1').querySelector('.notice-title')).toHaveTextContent('Message à VM-test (VM) jeté : VM injoignable depuis 7 jours');
+    // Towards a machine that declared this one, the daemon waited 30 days, and says so.
+    expect(line('n5').querySelector('.notice-title')).toHaveTextContent('Message à VM-test (VM) jeté : VM injoignable depuis 30 jours');
     expect(line('n2').querySelector('.notice-title')).toHaveTextContent('Message à VM-test (VM) jeté : la nouvelle identité de VM a été acceptée sans l’envoyer');
     expect(line('n3').querySelector('.notice-title')).toHaveTextContent('Message à VM-test (VM) jeté : VM a été retirée de vos machines');
     expect(line('n4').querySelector('.notice-title')).toHaveTextContent('Tâche t-38 expirée sur VM avant que son résultat te parvienne');

@@ -1304,7 +1304,8 @@ export const en: Messages = {
     notice: {
       task: 'TASK', taskFrom: (name: string) => `Task from ${name}`, seeTask: 'See the task',
       dropped: {
-        expired: (to: string, m: string) => `Message to ${to} dropped: ${m} unreachable for 7 days`,
+        // How long it waited is the daemon's: 7 days towards a declared machine, 30 towards a declaring one.
+        expired: (to: string, m: string, days = 7) => `Message to ${to} dropped: ${m} unreachable for ${days} days`,
         identity: (to: string, m: string) => `Message to ${to} dropped: ${m}’s new identity was accepted without sending it`,
         removed: (to: string, m: string) => `Message to ${to} dropped: ${m} was removed from your machines`
       },

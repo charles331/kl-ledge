@@ -1,19 +1,32 @@
 import { createContext, Fragment, type JSX, type ReactNode } from 'react';
-import { remoteAddress } from '@ledge/protocol';
+import { remoteAddress, type PeerStatus } from '@ledge/protocol';
 import { useI18n } from '../i18n/lang';
 
 /** A session on another machine, from the address the daemon gives its messages (`PC:Nova`, spec #81 §5.2). */
 export const remoteOf = remoteAddress;
 
-/** The Desktop machine each machine name of an address stands for (#81, « voir son fil » on a sender from another machine): this
- *  machine's own name, as its daemon gives it to the others, and the names of « Vos machines ». A name it does not know has no
- *  session to open. */
-export const MachineNames = createContext<ReadonlyMap<string, string>>(new Map());
-export function machineNames(local: string | null | undefined, machines: readonly { id: string; label: string }[]): Map<string, string> {
-  const names = new Map<string, string>();
-  for (const m of machines) if (m.id !== 'local') names.set(m.label, m.id);
-  if (local) names.set(local, 'local');
-  return names;
+/** What Desktop knows of the names daemons give machines (#81, « voir son fil » on a sender from another machine): this
+ *  machine's own name, as the others write it, and the address the local daemon writes for each machine it declares (its
+ *  label, or its id when the label cannot serve), with the Desktop machine behind it. */
+export interface MachineNames { self: string | null; out: ReadonlyMap<string, string> }
+export const MachineNames = createContext<MachineNames>({ self: null, out: new Map() });
+export function machineNames(peer: { name: string; machines: readonly PeerStatus[] } | null | undefined, machines: readonly { id: string; label: string }[]): MachineNames {
+  const out = new Map<string, string>();
+  for (const p of peer?.machines ?? []) {
+    if (p.direction !== 'out') continue;
+    // The daemon writes the id when the label clashes or cannot be an address, so an id match is the machine; a label is
+    // used only when it names one machine alone, and anything else stays unresolved rather than guessed.
+    const byId = machines.filter(m => m.id === p.address);
+    const hit = byId.length > 0 ? byId : machines.filter(m => m.id !== 'local' && m.label === p.address);
+    if (hit.length === 1) out.set(p.address, hit[0]!.id);
+  }
+  return { self: peer?.name ?? null, out };
+}
+/** The Desktop machine an address's machine part names, in the thread of a session on `on`. In a local thread the local daemon
+ *  wrote it; in another machine's thread that daemon did, and Desktop knows only how it writes this machine: its own name. */
+export function machineNamed(part: string, on: string, names: MachineNames): string | undefined {
+  if (on === 'local') return names.out.get(part);
+  return names.self !== null && part === names.self ? 'local' : undefined;
 }
 
 /** A sender or a receiver as every front shows one from another machine (mockup ledge-cross-machine, point 1): « Nova (PC) », the

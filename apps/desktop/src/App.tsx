@@ -229,8 +229,8 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // The local daemon's links to other machines (#81): whether a task given to one of them has news, in « Tâches ».
   const peer = usePeer(fleetClient, localMachine?.daemon?.peer === true);
   // The machines a sender's address may name, so its « voir son fil » finds the session there (#81).
-  const namesKey = [peer?.name ?? '', ...machines.map(m => `${m.id}\u0000${m.label}`)].join('\u0001');
-  const names = useMemo(() => machineNames(peer?.name, machines), [namesKey]);   // namesKey says all it depends on
+  const namesKey = JSON.stringify([peer?.name, peer?.machines.map(p => [p.direction, p.address]), machines.map(m => [m.id, m.label])]);
+  const names = useMemo(() => machineNames(peer, machines), [namesKey]);   // namesKey says all it depends on
   // The request « Ouvrir » brought to the Rigs view's « Demandes » (#40 D1). Never counts down: the view forgets it once taken
   // in, and the next « Ouvrir » must still be new to it.
   const [requestFocus, setRequestFocus] = useState<{ id: string; n: number } | null>(null);

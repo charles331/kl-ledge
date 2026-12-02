@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { PeerStatus, Task, ThreadItem } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
-import { fakeDaemon, twoProjects } from './daemon';
+import { fakeDaemon, fakeRemote, session, twoProjects } from './daemon';
 import { at, fleet } from './thread';
 
 /* Captures of #81 lot 3, to hold against docs/mockups/cross-machine/shots/: a thread with senders on other machines (threadVm)
@@ -28,18 +28,27 @@ const items: ThreadItem[] = [
   { kind: 'received', id: 'r2', at: at(-60), turn: 1, from: 'NAS:Bob', text: 'La sauvegarde de cette nuit est passée.' }
 ];
 const sessions = fleet.map(s => s.id === 'otto' ? { ...s, name: 'VM-test', pending: undefined, state: 'idle' as const } : s);
+/** The PC's machines: VM, reached by SSH, runs VM-test; NAS is not followed. The PC's daemon writes VM's sessions as VM:<name>. */
+const PC_MACHINES = [{ id: 'local', label: 'Local' }, { id: 'vm', label: 'VM', ssh: 'vm-test' }];
+const vmTest = session('vmtest', { name: 'VM-test', cwd: '/w/vm', state: 'idle' });
+const linkedVm: PeerStatus = { address: 'VM', label: 'VM', direction: 'out', state: 'linked', rows: [] };
+const pcOnly = fleet.filter(s => s.id !== 'otto').map(s => (s.id === 'nova' ? { ...s, state: 'idle' as const, pending: undefined } : s));
 
 for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] as const) {
   test(`a sender on another machine, ${theme} ${lang}`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1000 });
     await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* ignore */ } }, [theme, lang]);
-    // This machine is PC to the others, so PC:Nova is the local Nova, whose thread « voir son fil » opens; NAS is not followed.
-    await fakeDaemon(page, sessions, { projects: twoProjects, threads: { otto: items }, daemon: { version: '0.73.0', install: 'npm', systemd: true, peer: true }, peer: { name: 'PC', hostname: 'GCH-LAPTOP' } });
+    // VM-test's page, on the VM, read from the PC: the VM writes the PC's Nova as PC:Nova, the PC's own name, so « voir son fil »
+    // opens the local Nova; NAS is not followed.
+    await fakeDaemon(page, pcOnly, { projects: twoProjects, machines: PC_MACHINES, daemon: { version: '0.73.0', install: 'npm', systemd: true, peer: true }, peer: { name: 'PC', hostname: 'GCH-LAPTOP', machines: [linkedVm] } });
+    await fakeRemote(page, 'vm-test', [vmTest], { threads: { vmtest: items }, daemon: { version: '0.73.0', install: 'npm', systemd: true, peer: true } });
     await page.goto('/'); await booted(page);
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox', { name: 'Palette' }).fill('VM-test');
     await page.getByRole('dialog', { name: 'Palette' }).getByRole('option', { name: /VM-test/ }).first().click();
     await expect(page.locator('.remote-who').first()).toBeVisible();
+    await expect(page.locator('[data-message="r1"]').getByRole('button', { name: lang === 'fr' ? 'voir son fil' : 'see their thread' })).toBeVisible();
+    await expect(page.locator('[data-message="r2"]').getByRole('button', { name: lang === 'fr' ? 'voir son fil' : 'see their thread' })).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     await page.locator('.session-thread').screenshot({ path: `${out}/threadVm-${theme}-${lang}.png` });
     await page.locator('.remote-who').first().hover();
@@ -149,6 +158,11 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
   test(`« Tâches » with copies on machines that are down, ${theme} ${lang}`, async ({ page }) => {
     const pane = await tasksOn(page, theme, lang, COPIES, { name: 'PC', hostname: 'GCH-LAPTOP', machines: [down('VM'), down('NAS')] });
     await expect(pane.locator('.rt-news').first()).toBeVisible();
+    // Every row's state shows whole, however long the names before it.
+    for (const line of await pane.locator('.rt-tline').all()) {
+      const [whole, state] = [await line.boundingBox(), await line.locator('.rt-tstate').boundingBox()];
+      expect(state!.x + state!.width).toBeLessThanOrEqual(whole!.x + whole!.width + 0.5);
+    }
     await pane.screenshot({ path: `${out}/tasks-${theme}-${lang}.png` });
     for (const [name, id] of [['taskNoNews', 't-44'], ['taskLost', 't-43'], ['taskExpired', 't-38']] as const) {
       await pane.locator(`.rt-trow[data-task="${id}"]`).click();
@@ -167,7 +181,7 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
 
 /* The page of Nova on the PC (scenario 2): its message to VM-test delivered, the task coming back, a send waiting, the four notices. */
 const drop = (id: string, s: number, code: 'expired' | 'identity' | 'removed'): ThreadItem =>
-  ({ kind: 'notice', id, at: at(s), turn: 1, notice: 'other', status: 'dropped', name: 'VM:VM-test', text: '<ledge-notice>…</ledge-notice>', reason: 'jeté', dropped: { code, address: 'VM:VM-test', machine: 'VM' } });
+  ({ kind: 'notice', id, at: at(s), turn: 1, notice: 'other', status: 'dropped', name: 'VM:VM-test', text: '<ledge-notice>…</ledge-notice>', reason: 'jeté', dropped: { code, address: 'VM:VM-test', machine: 'VM', ...(code === 'expired' ? { days: 7 } : {}) } });
 const onPc: ThreadItem[] = [
   { kind: 'prompt', id: 'p1', at: at(-400), turn: 1, text: 'Fais vérifier les migrations par la VM.' },
   { kind: 'sent', id: 's1', at: at(-380), turn: 1, to: 'VM:VM-test', text: 'Peux-tu relancer les migrations sur la base de test et me dire si la 0042 passe ?', status: 'delivered' },
@@ -183,12 +197,15 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
   test(`the page of Nova on the PC, ${theme} ${lang}`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1000 });
     await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* ignore */ } }, [theme, lang]);
-    await fakeDaemon(page, fleet.map(x => (x.id === 'nova' ? { ...x, state: 'idle' as const, pending: undefined } : x)), { projects: twoProjects, threads: { nova: onPc }, daemon: { version: '0.73.0', install: 'npm', systemd: true, peer: true }, peer: { name: 'PC', hostname: 'GCH-LAPTOP' } });
+    // Nova's page on the PC: VM-test runs on the VM the PC declares, so « voir son fil » opens it.
+    await fakeDaemon(page, pcOnly, { projects: twoProjects, threads: { nova: onPc }, machines: PC_MACHINES, daemon: { version: '0.73.0', install: 'npm', systemd: true, peer: true }, peer: { name: 'PC', hostname: 'GCH-LAPTOP', machines: [linkedVm] } });
+    await fakeRemote(page, 'vm-test', [vmTest], { daemon: { version: '0.73.0', install: 'npm', systemd: true, peer: true } });
     await page.goto('/'); await booted(page);
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox', { name: 'Palette' }).fill('Nova');
     await page.getByRole('dialog', { name: 'Palette' }).getByRole('option', { name: /Nova/ }).first().click();
     await expect(page.locator('[data-notice="n6"]')).toBeVisible();
+    await expect(page.locator('[data-message="r1"]').getByRole('button', { name: lang === 'fr' ? 'voir son fil' : 'see their thread' })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     await page.locator('.session-thread').screenshot({ path: `${out}/threadPc-${theme}-${lang}.png` });
   });
