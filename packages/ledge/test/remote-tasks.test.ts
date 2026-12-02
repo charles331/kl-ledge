@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { externalId } from '@ledge/protocol';
+import { OUT_TTL_MS } from '../src/daemon/remote/outbox.js';
 import { T0, flush, mk, setClock, side, pair, send, task } from './remote-pair.js';
 
 const DAY = 24 * 3600 * 1000;
@@ -53,6 +54,54 @@ describe('cross-machine tasks: the giver\'s copy here, the task there', () => {
     expect(t.vm.typed.some(([id, text]) => id === 'o1' && text.includes('annulée par PC:Nova'))).toBe(true);
   });
 
+  it('cancels a give made while the VM was down: the task never stays open there', async () => {
+    const t = pair();
+    await flush();
+    t.down(); await flush();
+    const copy = (await task(t.pc, { by: 'c1', op: 'give', to: 'VM:Otto', title: 'annulée en route' })).task!;
+    await task(t.pc, { by: 'c1', op: 'cancel', task: copy.id, text: 'finalement non' });
+    // The link comes back: the give, then the cancel, while the give still waits for its seat check there.
+    await t.up(); await flush();
+    const there = t.vm.tasks.all().filter(x => x.giverMachine?.task === copy.id);
+    expect(there).toHaveLength(1);
+    expect(there[0]).toMatchObject({ state: 'refused', result: 'finalement non' });
+    expect(t.pc.tasks.get(copy.id)?.state).toBe('refused');
+    expect(t.vm.typed.some(([id, text]) => id === 'o1' && text.includes('annulée par PC:Nova'))).toBe(true);
+  });
+
+  it('lets the owner answer its giver though the give\'s ack was lost, and no other session (D4)', async () => {
+    const t = pair();
+    await flush();
+    t.net.dropAcksFromVm = 1;
+    const given = await task(t.pc, { by: 'c1', op: 'give', to: 'VM:Otto', title: 'ack perdu' });
+    expect(given.held).toMatchObject({ why: 'late' });
+    expect((await send(t.vm, 'o1', 'PC:Nova', 'reçue, une question')).outcome).toBe('accepted');
+    await flush();
+    expect(t.pc.typed.some(([id, text]) => id === 'c1' && text.includes('reçue, une question'))).toBe(true);
+    // A new session taking Otto's name has no task there: the VM refuses it.
+    t.vm.store.upsert(mk('o9', 'Otto'));
+    expect(await send(t.vm, 'o9', 'PC:Nova', 'homonyme')).toMatchObject({ outcome: 'refused', code: 'no_contact' });
+    expect(t.pc.typed.some(([, text]) => text.includes('homonyme'))).toBe(false);
+  });
+
+  it('lets the new owner after a pass there answer the giver, also before the give\'s ack, and keeps it as owner', async () => {
+    for (const lost of [0, 1]) {
+      const t = pair();
+      await flush();
+      t.net.dropAcksFromVm = lost;
+      const copy = (await task(t.pc, { by: 'c1', op: 'give', to: 'VM:Otto', title: `passée ${lost}` })).task!;
+      const there = t.vm.tasks.all().find(x => x.giverMachine?.task === copy.id)!;
+      expect((await task(t.vm, { by: 'o1', op: 'pass', task: there.id, to: 'Vic' })).task?.owner).toBe('v2');
+      await flush();
+      expect((await send(t.vm, 'v2', 'PC:Nova', `Vic répond ${lost}`)).outcome).toBe('accepted');
+      // The give's ack, late, names Otto: the copy keeps the owner the pass made.
+      t.net.ws!.close(); await t.retry(); await flush();
+      expect(t.pc.tasks.get(copy.id)).toMatchObject({ ownerName: 'VM:Vic' });
+      expect(t.pc.tasks.get(copy.id)!.owner.endsWith(':v2')).toBe(true);
+      expect((await send(t.vm, 'v2', 'PC:Nova', `encore ${lost}`)).outcome).toBe('accepted');
+    }
+  });
+
   it('lets the owner\'s state win when a cancel crosses a done', async () => {
     const t = pair();
     await flush();
@@ -97,6 +146,19 @@ describe('cross-machine tasks: the giver\'s copy here, the task there', () => {
     expect(t.pc.tasks.get(copy.id)).toMatchObject({ state: 'dropped' });
     expect(t.pc.tasks.get(copy.id)!.log.at(-1)!.what).toContain('expirée sur VM');
     expect(t.pc.typed.some(([id, text]) => id === 'c1' && text.includes('expirée sur VM'))).toBe(true);
+    // Why, for lot 3's warning: its code, the address it was given to and its machine.
+    expect(t.pc.typed.some(([id, text]) => id === 'c1' && text.includes('code="task_expired" address="VM:Otto" machine="VM"'))).toBe(true);
+  });
+
+  it('closes a copy whose give never left in 7 days, and tells its giver why with its code', async () => {
+    const t = pair();
+    await flush();
+    t.down(); await flush();
+    const copy = (await task(t.pc, { by: 'c1', op: 'give', to: 'VM:Otto', title: 'jamais partie' })).task!;
+    setClock(later(OUT_TTL_MS + 1000));
+    await new Promise(r => setTimeout(r, 30)); await flush();
+    expect(t.pc.tasks.get(copy.id)?.state).toBe('dropped');
+    expect(t.pc.typed.some(([id, text]) => id === 'c1' && text.includes('code="expired" address="VM:Otto" machine="VM"'))).toBe(true);
   });
 
   it('refuses a task to an OpenRig seat of the other machine (D7), and closes its copy', async () => {

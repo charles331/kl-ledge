@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { backendOf, externalLabel, externalNameOf, givenByLedge, isExternalId, PEER_TEXT, splitAddress, type GiverMachine, type OwnerMachine, type PeerTaskState, type TaskRoutine, type BrainChoice, type BrainProposal, type ReportRequest, isArchived, LEDGE_GIVER, taskClosed, type ClientMessage, type ServerMessage, type Session, type Task, type TaskLogEntry } from '@ledge/protocol';
+import { backendOf, externalLabel, externalNameOf, givenByLedge, isExternalId, PEER_TEXT, splitAddress, type GiverMachine, type OwnerMachine, type PeerDropped, type PeerTaskState, type TaskRoutine, type BrainChoice, type BrainProposal, type ReportRequest, isArchived, LEDGE_GIVER, taskClosed, type ClientMessage, type ServerMessage, type Session, type Task, type TaskLogEntry } from '@ledge/protocol';
 import { proposalTask } from '../brain/write.js';
 import type { Store } from './store.js';
 import { ambiguity, isAmbiguous, recipientNamed, type Mailbox } from './mailbox.js';
@@ -36,7 +36,7 @@ export interface TaskWire {
 /** A task given here from another machine: its giver there (`remote:<daemonId>:<sid>`, `PC:Nova`), whom it goes to here. */
 export interface ReceivedTask { giver: string; giverName: string; giverMachine: GiverMachine; to: string; title: string; text?: string }
 /** A change the owner's machine sent for a copy: its state, its owner's name there, the log line written. */
-export interface CopyChange { task: string; state: Task['state']; ownerName: string; result?: string; entry: TaskLogEntry }
+export interface CopyChange { task: string; state: Task['state']; ownerName: string; ownerId?: string; result?: string; entry: TaskLogEntry }
 /** The other machines' side of the tasks (§5.6): the owner's machine for a task given from another one, and the giver's
  *  copy of a task given to another one. */
 export interface RemoteTasks {
@@ -53,7 +53,7 @@ export interface RemoteTasks {
   openCopies(link: string): string[];
   /** The owner's machine no longer has it (past its 90 days), or the give never left (`why`): the copy closes, dropped,
    *  its giver told. */
-  lost(link: string, id: string, why?: string): Task | undefined;
+  lost(link: string, id: string, why?: string, code?: PeerDropped['code']): Task | undefined;
   get(id: string): Task | undefined;
   /** The owner's machine answered on `link`: the copies' state is fresh now. */
   seen(link: string): void;
@@ -61,8 +61,8 @@ export interface RemoteTasks {
   statesFor(daemonId: string, ids: string[]): { tasks: PeerTaskState[]; unknown: string[] };
   /** On the owner's machine: the giver cancels; `closed` when the task had already ended, `unknown` when it is not here. */
   cancelFrom(daemonId: string, copy: string, byName: string, reason?: string): 'ok' | 'closed' | 'unknown';
-  /** A task links `local` here and `remote` on that machine (D4: a contact for as long as it exists). */
-  contact(link: string, daemonId: string | undefined, local: string, remote: { name: string; id?: string }): boolean;
+  /** A task that links `local` here and `remote` on that machine (D4: a contact for as long as it exists). */
+  contact(link: string, daemonId: string | undefined, local: string, remote: { name: string; id?: string }): Task | undefined;
 }
 export interface Tasks extends RemoteTasks {
   run(cmd: TaskCmd): TaskResult; all(): Task[];
@@ -151,8 +151,8 @@ export function createTasks(d: TasksDeps): Tasks {
     text: `${lead} « ${t.title} ». Lis-la : ledge task show ${t.id} ; prends-la : ledge task take ${t.id} ; à la fin : ledge task done ${t.id} "résultat" (ou ledge task refuse ${t.id} "raison").` }), `${t.id}:${t.log.length}`);
   /** The giver's pointer: how its task ended. Ledge's own tasks are told to the fronts by `put`, never typed; a program
    *  outside Ledge has no terminal, and reads the outcome with `ledge task show`. */
-  const tellGiver = (t: Task, from: string, what: string) => { if (!givenByLedge(t) && !isExternalId(t.giver) && !isRemoteId(t.giver)) d.mailbox.notify(t.giver, formatLedgeTask({ id: t.id, from,
-    text: `Tâche « ${t.title} » ${what} (ledge task show ${t.id})` }), `${t.id}:${t.log.length}`); };
+  const tellGiver = (t: Task, from: string, what: string, dropped?: PeerDropped) => { if (!givenByLedge(t) && !isExternalId(t.giver) && !isRemoteId(t.giver)) d.mailbox.notify(t.giver, formatLedgeTask({ id: t.id, from,
+    text: `Tâche « ${t.title} » ${what} (ledge task show ${t.id})`, ...(dropped ? { dropped } : {}) }), `${t.id}:${t.log.length}`); };
 
   /** An owner that ends, or is removed, drops its open tasks: its giver can give them again. A decision it asked the user drops too. */
   const dropFor = (id: string) => {
@@ -413,6 +413,9 @@ export function createTasks(d: TasksDeps): Tasks {
     copyTaken(id, owner) {
       const t = tasks.get(id);
       if (!t?.ownerMachine) return undefined;
+      // A change from there may come before the give's ack (the ack waits for the disk, a change does not): its owner is the
+      // later one, so the ack only names the owner of a copy nothing changed yet.
+      if (t.log.slice(1).some(e => e.by !== t.giverName)) return keep({ ...t, seenAt: now() });
       return keep({ ...t, owner: `remote:${t.ownerMachine.link}:${owner.id}`, ownerName: `${t.ownerMachine.name}:${owner.name}`, seenAt: now() });
     },
     copyRefused(id, reason, tell) {
@@ -426,29 +429,32 @@ export function createTasks(d: TasksDeps): Tasks {
       const t = tasks.get(c.task);
       if (!t?.ownerMachine || t.ownerMachine.link !== link) return undefined;
       const ownerName = `${t.ownerMachine.name}:${c.ownerName}`;
+      // Who holds it there, by id (a pass there changes it): the contact back to its giver is checked by that id (D4).
+      const owner = c.ownerId ? `remote:${link}:${c.ownerId}` : t.owner;
       // The owner's machine holds the task: its state wins over this copy's, a cancel sent from here included.
       const entry: TaskLogEntry = { ...c.entry, by: c.entry.by === c.ownerName ? ownerName : c.entry.by };
       // The same change again (its item resent, or a resync after it): nothing new.
-      if (t.log.some(e => e.at === entry.at && e.what === entry.what) && t.state === c.state) return { ...t, seenAt: now() };
-      const next = keep({ ...t, state: c.state, ownerName, ...(c.result !== undefined ? { result: c.result } : {}), seenAt: now(), updatedAt: entry.at, log: [...t.log, entry].slice(-200) }, entry);
+      if (t.log.some(e => e.at === entry.at && e.what === entry.what) && t.state === c.state && t.owner === owner) return { ...t, seenAt: now() };
+      const next = keep({ ...t, state: c.state, owner, ownerName, ...(c.result !== undefined ? { result: c.result } : {}), seenAt: now(), updatedAt: entry.at, log: [...t.log, entry].slice(-200) }, entry);
       if (t.state !== c.state) tellCopy(next, c, ownerName);
       return next;
     },
     openCopies: link => copiesOf(link).filter(t => !taskClosed(t)).map(t => t.id),
     get: id => tasks.get(id),
-    lost(link, id, given) {
+    lost(link, id, given, code = 'task_expired') {
       const t = tasks.get(id);
       if (!t?.ownerMachine || t.ownerMachine.link !== link || taskClosed(t)) return undefined;
       const why = given ?? PEER_TEXT.task_expired.fr({ machine: t.ownerMachine.name });
       const dropped = put({ ...t, state: 'dropped', seenAt: now() }, 'Ledge', why, { op: 'drop' });
-      tellGiver(dropped, 'Ledge', `abandonnée : ${why}`);
+      // Why, for the fronts to say in their language (lot 3): the notice's code, the address it went to and its machine.
+      tellGiver(dropped, 'Ledge', `abandonnée : ${why}`, { code, address: t.ownerName, machine: t.ownerMachine.name });
       return dropped;
     },
     seen(link) { const at = now(); for (const t of copiesOf(link)) if (!taskClosed(t)) tasks.set(t.id, { ...t, seenAt: at }); save(); },
     statesFor(daemonId, ids) {
       const here = [...tasks.values()].filter(t => t.giverMachine?.daemonId === daemonId && ids.includes(t.giverMachine.task));
       const known = new Set(here.map(t => t.giverMachine!.task));
-      return { tasks: here.map(t => ({ task: t.giverMachine!.task, state: t.state, ownerName: t.ownerName, ...(t.result !== undefined ? { result: t.result } : {}), log: t.log.slice(-200) })),
+      return { tasks: here.map(t => ({ task: t.giverMachine!.task, state: t.state, ownerName: t.ownerName, ownerId: t.owner, ...(t.result !== undefined ? { result: t.result } : {}), log: t.log.slice(-200) })),
         unknown: ids.filter(i => !known.has(i)) };
     },
     cancelFrom(daemonId, copy, byName, reason) {
@@ -461,7 +467,7 @@ export function createTasks(d: TasksDeps): Tasks {
     },
     contact(link, daemonId, local, other) {
       const named = (address: string, id: string) => (other.id ? id.endsWith(`:${other.id}`) : nameIn(address) === other.name);
-      return [...tasks.values()].some(t =>
+      return [...tasks.values()].find(t =>
         (daemonId !== undefined && t.giverMachine?.daemonId === daemonId && t.owner === local && named(t.giverName, t.giver)) ||
         (t.ownerMachine?.link === link && t.giver === local && named(t.ownerName, t.owner)));
     }

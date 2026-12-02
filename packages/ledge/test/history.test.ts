@@ -486,6 +486,16 @@ describe('messages through the Ledge mailbox', () => {
       reason: "VM n'a pas été joignable pendant 7 jours", dropped: { code: 'expired', machine: 'VM' } }]);
   });
 
+  it('a task given to another machine and given up on is a task notice with why (#81 lot 3, scenario 2)', () => {
+    const h = new History({ peerOf });
+    const dropped = { code: 'task_expired' as const, address: 'VM:Otto', machine: 'VM' };
+    h.record('fce8', ev('UserPromptSubmit', { text: formatLedgeTask({ id: 't38', from: 'Ledge', text: 'Tâche « relire » abandonnée : expirée sur VM', dropped }) }, 1));
+    expect(h.items('fce8')).toMatchObject([{ kind: 'notice', notice: 'other', task: 't38', name: 'Ledge', dropped }]);
+    // A task notice without it reads as before.
+    h.record('fce8', ev('UserPromptSubmit', { text: formatLedgeTask({ id: 't39', from: 'Otto', text: 'Tâche « x » terminée' }) }, 2));
+    expect(h.items('fce8')[1]).not.toHaveProperty('dropped');
+  });
+
   it('the hook\'s deny does not turn a mailbox card failed', () => {
     const h = new History({ peerOf });
     h.record('fce8', ev('PreToolUse', { tool: 'SendMessage', toolUseId: 'toolu_1', toolInput: { to: 'Pim', message: 'Vite' } }));

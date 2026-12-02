@@ -39,8 +39,9 @@ export const PEER_TEXT_MAX = 20000;
 const Name = z.string().min(1).max(200);
 const TaskId = z.string().min(1).max(40);
 /** A task as its owner's machine tells it to the giver's at a resync: by the copy's id, its state, result and log. */
-export const PeerTaskStateSchema = z.object({ task: TaskId, state: TaskSchema.shape.state, ownerName: Name, result: z.string().max(TASK_TEXT_MAX).optional(),
-  log: z.array(TaskLogEntrySchema).max(200) });
+export const PeerTaskStateSchema = z.object({ task: TaskId, state: TaskSchema.shape.state, ownerName: Name,
+  /** Its owner's session id there, which a pass there changes: the giver's machine checks the contact back by it (D4). */
+  ownerId: Name.optional(), result: z.string().max(TASK_TEXT_MAX).optional(), log: z.array(TaskLogEntrySchema).max(200) });
 export type PeerTaskState = z.infer<typeof PeerTaskStateSchema>;
 
 /** A session or a program on the machine an item comes from: `id` its session id there (never a key), `name` as typed. */
@@ -57,7 +58,10 @@ export const PeerItemSchema = z.discriminatedUnion('kind', [
     re: z.string().min(1).max(200).optional(),
     /** With `re`: the name the answering session had when it took that message, which that message may have been
      *  addressed by although the session was renamed since. */
-    reAs: z.string().min(1).max(200).optional() }),
+    reAs: z.string().min(1).max(200).optional(),
+    /** An answer from the owner of a task given from the declaring machine: that task's copy there, and the name it was given
+     *  to here. That machine takes the answer before the give's ack reaches it, when its copy still names its owner by name. */
+    reTask: z.object({ task: TaskId, as: Name }).optional() }),
   z.object({ kind: z.literal('notice'), rid: z.string().min(1).max(200), about: z.string().min(1).max(200), sender: Name, to: z.string().max(300),
     text: z.string().max(PEER_TEXT_MAX), reason: z.string().max(1000), at: z.string().max(40) }),
   /** A task given to a session of the other machine (§5.6): `task` is the id of the giver's copy. */
@@ -65,6 +69,7 @@ export const PeerItemSchema = z.discriminatedUnion('kind', [
     title: z.string().min(1).max(TASK_TITLE_MAX), text: z.string().max(TASK_TEXT_MAX).optional(), at: z.string().max(40) }),
   /** From the owner's machine: a change of a task given from the other one, by its copy's id there, with the log line written. */
   z.object({ kind: z.literal('task.change'), rid: z.string().min(1).max(200), task: TaskId, state: TaskSchema.shape.state, ownerName: Name,
+    /** Its owner's session id there, as in `PeerTaskState`. */ ownerId: Name.optional(),
     result: z.string().max(TASK_TEXT_MAX).optional(), entry: TaskLogEntrySchema, at: z.string().max(40) }),
   /** From the giver's machine: its giver cancels a task it gave there, by its copy's id. */
   z.object({ kind: z.literal('task.cancel'), rid: z.string().min(1).max(200), task: TaskId, by: PeerSenderSchema,
