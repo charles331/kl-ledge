@@ -264,7 +264,8 @@ function Tui({ lang }: { lang: Lang }): JSX.Element {
           {' '}<span className="dim">{recv} </span><b>Bob</b><span className="dim"> (NAS)</span>{'\n'}
           {'   '}{fr ? 'Les sauvegardes de cette nuit sont faites.' : 'Tonight’s backups are done.'}{'\n'}
           {'\n'}
-          <span className="tb"> <span className="coral">PC:Nova</span><span className="dim">{fr ? ' · adresse de l’expéditeur   ' : ' · the sender’s address      '}</span><span className="key">r</span><span className="dim">{fr ? ' répondre  ' : ' reply  '}</span><span className="key">↑↓</span><span className="dim">{fr ? ' naviguer        ' : ' navigate        '}</span></span>
+          {/* Today's keys and labels; the only new thing is the selected remote message's address at the head of the bar. */}
+          <span className="tb"> <span className="coral">PC:Nova</span><span className="dim">{fr ? ' · adresse de l’expéditeur  ' : ' · the sender’s address  '}</span><span className="key">esc</span><span className="dim">{fr ? ' retour  ' : ' back  '}</span><span className="key">r</span><span className="dim">{fr ? ' écrire  ' : ' write  '}</span><span className="key">j k</span><span className="dim">{fr ? ' défiler  …' : ' scroll  …'}</span></span>
         </pre>
       </figure>
       <figure className="tui">
@@ -278,7 +279,7 @@ function Tui({ lang }: { lang: Lang }): JSX.Element {
           <span className="yellow">{'  · '}{fr ? 'Message à VM-test (VM) jeté : VM injoignable depuis 7 jours' : 'Message to VM-test (VM) dropped: VM unreachable for 7 days'}</span>{'\n'}
           <span className="yellow">{'  · '}{fr ? 'Tâche t-38 expirée sur VM avant que son résultat te parvienne' : 'Task t-38 expired on VM before its result reached you'}</span>{'\n'}
           {'\n'}
-          <span className="tb"> <span className="key">Tab</span><span className="dim">{fr ? ' onglet  ' : ' tab  '}</span><span className="key">↑↓</span><span className="dim">{fr ? ' naviguer' : ' navigate'}{' '.repeat(42)}</span></span>
+          <span className="tb"> <span className="key">esc</span><span className="dim">{fr ? ' retour  ' : ' back  '}</span><span className="key">r</span><span className="dim">{fr ? ' écrire  ' : ' write  '}</span><span className="key">j k</span><span className="dim">{fr ? ' défiler  …' : ' scroll  …'}</span></span>
         </pre>
       </figure>
     </div>
