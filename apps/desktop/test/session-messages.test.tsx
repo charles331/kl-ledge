@@ -191,6 +191,17 @@ describe('messages between agents in the thread', () => {
     expect(within(line('n4')).getByRole('button', { name: 'Voir la tâche' })).toBeInTheDocument();
   });
 
+  it('a task copy given up with a message’s cause keeps today’s task notice: the mockup draws only the expired one (#81)', async () => {
+    await openOtto([prompt('p1', 0, 1, 'Préviens'),
+      { kind: 'notice', id: 'n1', at: at(1), turn: 1, notice: 'other', task: 't-39', name: 'Ledge', summary: 'abandonnée : VM injoignable depuis 7 jours', text: '<ledge-task id="t-39" from="Ledge">…</ledge-task>',
+        dropped: { code: 'expired', address: 'VM:VM-test', machine: 'VM' } }]);
+    await waitFor(() => expect(document.querySelector('[data-notice="n1"]')).not.toBeNull());
+    const line = document.querySelector<HTMLElement>('[data-notice="n1"]')!;
+    expect(line).not.toHaveClass('warn');
+    expect(line.querySelector('.notice-title')).not.toHaveTextContent('Message à');
+    expect(line.querySelector('.notice-summary')).toHaveTextContent('abandonnée : VM injoignable depuis 7 jours');
+  });
+
   it('a local sender keeps its bare name, with no machine', async () => {
     await openOtto([received('r1', 0, 1, { text: 'Prêt.' })]);
     const card = (await thread().findByText('Prêt.')).closest<HTMLElement>('[data-message="r1"]')!;

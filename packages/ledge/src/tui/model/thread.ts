@@ -122,7 +122,7 @@ function itemLines(it: ThreadItem, o: Opts): Line[] {
     // A task the session handed over (#92): its plain line says to whom; the summary alone is the title.
     // « Rattacher à Ledge »: the moment it came under Ledge, a dated rule across the thread (docs/mockups/ledge-rattacher.html s9 D).
     case 'notice': if (it.adopted) return [[{ text: `── ${it.adopted === 'pane' ? t.adopt.markPane : t.adopt.markResume} · ${clock(it.at)} ──`, color: C.dim }]];
-      if (it.dropped) {
+      if (it.dropped && (it.task ? it.dropped.code === 'task_expired' : it.dropped.code !== 'task_expired')) {
         // A send to another machine given up before it arrived, or a task whose result expired there (#81): a warning line.
         const d = it.dropped;
         const remote = remoteAddress(d.address);

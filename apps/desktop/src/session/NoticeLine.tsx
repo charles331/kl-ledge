@@ -26,7 +26,9 @@ export function NoticeLine({ item, peer, onOpenPeer, onOpenTask }: NoticeLinePro
   const { t } = useI18n();
   const tn = t.session.notice;
   const name = peer?.name ?? item.name ?? tn.anotherSession;
-  const dropped = item.notice === 'other' ? item.dropped : undefined;
+  // A message given up before it reached another machine, or a task whose result expired there (#81). A task given up for
+  // another cause is not drawn by the mockup: today's task notice.
+  const dropped = item.notice === 'other' && item.dropped && (item.task ? item.dropped.code === 'task_expired' : item.dropped.code !== 'task_expired') ? item.dropped : undefined;
   let title: ReactNode;
   switch (item.notice) {
     case 'idle': title = sayWho(n => tn.idle(n, item.time), name); break;

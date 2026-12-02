@@ -64,6 +64,15 @@ describe('ledge tui: a session on another machine', () => {
     expect(english.some(l => l.includes('Task t-38 expired on VM before its result reached you'))).toBe(true);
   });
 
+  it('a task copy given up with a message’s cause keeps today’s task line (its summary), not a yellow « Message … jeté » one', () => {
+    const v = threadView([{ kind: 'notice', id: 'n1', at: T(1), turn: 1, notice: 'other', task: 't-39', name: 'Ledge', summary: 'abandonnée : VM injoignable', text: '…',
+      dropped: { code: 'expired', address: 'VM:VM-test', machine: 'VM' } }], { ...o, width: 140 });
+    const lines = text(v.lines);
+    expect(lines.some(l => l.includes('Message à'))).toBe(false);
+    expect(lines).toEqual(['  · abandonnée : VM injoignable']);
+    expect(v.lines[0]!.some(seg => seg.color === C.yellow)).toBe(false);
+  });
+
   it('a message received from another machine is selected like an OpenRig element and marked in coral', () => {
     const v = threadView(thread, o);
     expect(v.remote.get('r1')).toBe('PC:Nova');
