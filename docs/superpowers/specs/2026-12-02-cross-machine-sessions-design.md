@@ -60,8 +60,10 @@ Goals:
   session, as for a local one.
 - `ledge who` names every reachable session of every enabled machine, with its machine.
 - The giver gets back the task's outcome and the messages the remote session sends it, even when the giver's machine was
-  off when they were written. How long the VM keeps them for a PC that stays off is bounded (Q3), and a task's final
-  state is never lost (§5.6).
+  off when they were written.
+  - This holds within bounds: how long the VM keeps them for a PC that stays off is Q3.
+  - A PC that comes back after that bound is told plainly that the outcome expired. The task never seems open forever
+    (§5.6).
 - Nothing new listens on the network. The link reuses the SSH alias and the tokens that exist.
 
 Non-goals (this spec):
@@ -208,7 +210,25 @@ So across machines the guarantee is **at least once, never a loss within the sta
 | Entry disabled | Kept, not sent, expiring normally. Re-enabling sends them. |
 | Entry removed | Dropped. Each live session sender gets a notice. |
 | Alias or label changed | Kept. The pinned daemonId is checked at the next link. |
-| **Identity change:** the daemon at the alias answers with another daemonId (reinstalled, `~/.ledge` wiped, alias now pointing elsewhere) | Not sent. The link stays up for `who`, which says « VM a changé d'identité : désactive puis réactive-la dans Réglages › Machines pour l'accepter ». Disable then enable pins the new id and sends the items, which go to a new receiver with no dedup history. Nothing is ever delivered silently to another daemon. |
+| **Identity change:** the daemon at the alias answers with another daemonId (reinstalled, `~/.ledge` wiped, alias now pointing elsewhere) | Blocked until the user acts explicitly, see below. |
+
+**An identity change stays blocked until an explicit action that names it.**
+- **What is blocked.** No item is sent. Any session or program that sends to that machine is refused with « VM a changé
+  d'identité : à accepter dans Réglages › Machines ».
+- **What the link still does.** It stays up for `who`, which shows the same line.
+- **What does not unblock it.** Disable / Enable does not: they only open and close the link, and the pinned id
+  survives them.
+- **How it is unblocked.** Only through a dedicated choice on that machine's row in Settings › Machines. It names:
+  - the old and the new identity (name, version, the first 6 characters of each daemonId);
+  - the number of waiting items.
+
+  The user then picks one of:
+  - « Accepter et envoyer les N éléments »: the new id is pinned and the items go to a receiver that has no dedup
+    history of them;
+  - « Accepter et jeter les N éléments »: each live session sender gets a notice;
+  - nothing: it stays blocked.
+- **Mockup.** This interaction is visible and goes to the mockup (§8).
+- **Expiry.** Waiting items keep expiring while it is blocked (Q2, Q3).
 
 ### 5.6 Tasks across machines
 
@@ -217,13 +237,18 @@ So across machines the guarantee is **at least once, never a loss within the sta
 - **Changes going back.** Every change the giver must know goes to the VM's outbox towards the PC: take, done with its
   result, refuse, drop. The PC's daemon types it to `Chef` as `<ledge-task>`, its `from` being `VM:VM-test`. If `Chef` has
   ended, the rule for an ended local giver applies.
-- **The final state is never lost.**
+- **The final state is recovered within Q3's bound, and its expiry is said.**
   - On every `peer.welcome`, the giver's daemon asks the owner's daemon the current state of each task it gave there that
     its copy still shows open (`peer.tasks`).
   - It types what changed to the giver, as if the change items had come.
-  - So a task result does not depend on the outbox keeping it: as long as the VM keeps the task (its tasks journal keeps
-    closed tasks a week, as today), a PC coming back gets it. Q3 sets how long the VM must keep a closed task whose giver
-    has not heard of it.
+  - So a task result does not depend on the outbox keeping it. The VM keeps a closed task whose remote giver has not
+    heard of it for Q3's bound; today closed tasks are kept 7 days (`CLOSED_TTL_MS`).
+  - **When the PC comes back after that bound**, the VM answers « inconnue » for the task, and the PC closes its copy
+    as `dropped`. Its log note reads « expirée sur VM avant que son résultat te parvienne ». The giver gets the matching
+    `<ledge-task>` line.
+  - **While the link stays down**, a copy that is still open shows « sans nouvelles de VM depuis le 3 déc. » in
+    `list`/`show`. Once Q3's bound has passed it shows « résultat probablement perdu » until the next link settles it.
+    No new task state is added to the protocol.
 - **The giver's copy.** The giver's daemon keeps a copy of each task it gave to another machine: id, entry, title, last
   state, log as received. With it:
   - `ledge task list` / `show` work with the VM off (« état vu à HH:MM »);
@@ -242,6 +267,19 @@ So across machines the guarantee is **at least once, never a loss within the sta
   A compromised VM can therefore pose as any of its sessions.
 - **What the declaring side limits.** Rules about which VM session may write to which PC session (Q4) limit mistakes and
   unasked messages, not a compromised VM.
+- **When Q4 (b)'s permission holds.**
+  - **How it is acquired.** A PC session writing to a VM session, or giving it a task, opens a contact. Both daemons
+    record it: the PC when sending, the VM when it receives the item.
+  - **How long it lasts.** A task's contact lasts as long as the task exists on the VM. A message's contact lasts Q4's
+    window after the PC session's last message to that VM session.
+  - **When the VM checks it.** Once, on the VM, when the reply is written. A reply outside the contact is refused there,
+    at once, with a reason the agent can act on: « Chef (PC) ne t'a pas écrit depuis plus de 30 jours : réponse
+    refusée ».
+  - **When the PC checks it.** On receipt, against the time the reply was written, not the time it arrives. A reply
+    written within the contact and kept while the PC was off is therefore accepted whenever it arrives, within Q3.
+  - **Why the window and the retention must match.** If the window is shorter than Q3's message retention, a reply to a
+    message (not a task) written after the window is refused, even though Q3 would have kept it. The recommendation
+    therefore sets the window to Q3's retention (Q4).
 - **What a link can do, bound to the link it arrives on:**
   - A declaring daemon accepts frames from a declared machine only on the link it opened to that entry, with that
     entry's pinned daemonId.
@@ -327,16 +365,18 @@ So across machines the guarantee is **at least once, never a loss within the sta
    (owner with machine, state « vu à HH:MM », possibly a « VM injoignable depuis… » hint).
 3. **Settings › Machines:**
    - a « Nom de cette machine » field, if Q5 = (b);
-   - the identity-change state of §5.5 on the machine's row, if the existing error line is not enough (design-ux to
-     say).
-4. **No change:** the island. `ledge who` is CLI text (§5.10), listed for review, not mocked.
+   - the identity-change choice of §5.5 on the machine's row. It names the old and new identity and the number of
+     waiting items, with « Accepter et envoyer » / « Accepter et jeter ». This is required, not optional.
+4. **Remote tasks in Desktop.** If the « sans nouvelles de VM » / « résultat probablement perdu » states of §5.6 are
+   shown in Desktop's tasks view, they are part of mockup 2.
+5. **No change:** the island. `ledge who` is CLI text (§5.10), listed for review, not mocked.
 
 ## 9. Calls made while writing (not discussed with the owner)
 
 - The task lives on the owner's machine; the giver keeps a copy and resyncs at each link (§5.6).
 - `pass` and broadcasts across machines are out of scope.
 - Unqualified names stay local, with a hint (§5.2).
-- Accepting an identity change goes through the existing Disable/Enable of Settings › Machines (§5.5).
+- Accepting an identity change takes a dedicated, explicit choice in Settings › Machines, never Disable/Enable (§5.5).
 - Outbox bound: 1000 messages per machine. The receiver's dedup is kept as long as the sender may resend.
 
 ## 10. Questions for Guillaume (most important first)
@@ -351,15 +391,26 @@ So across machines the guarantee is **at least once, never a loss within the sta
    - (b) Refused at once: « VM n'est pas joignable ».
 3. **Q3. How long the VM keeps replies and task outcomes for a PC that stays off.** This is separate from Q2: they
    always wait.
-   - (a) **Recommended.** Messages are kept 30 days, at most 1000 per machine. Beyond that the sender is refused, and
-     nothing stored is dropped. A task's outcome is never dropped while the task exists: the VM keeps a closed task until
-     its remote giver has heard of it, for up to 90 days, and the PC resyncs it at the next link (§5.6).
-   - (b) The same 7 days for everything: a PC off longer loses replies and outcomes.
-   - (c) No limit, only the count: the VM's disk is the limit.
+   - (a) **Recommended.**
+     - **Messages** are kept 30 days, at most 1000 per machine. Beyond the count the sender is refused, and nothing
+       stored is dropped.
+     - **A closed task** whose remote giver has not heard of it is kept 90 days, and the PC resyncs it at the next
+       link (§5.6).
+     - **A PC off longer** is told which results expired.
+   - (b) The same 7 days for everything: a PC off longer than a week loses replies and outcomes, and is told so.
+   - (c) No time limit, only the count: the VM's disk is the limit.
 4. **Q4. What the VM may send to the PC.**
    - (a) Any VM session to any PC session.
-   - (b) **Recommended.** Only to a PC session that wrote to that VM session or gave it a task in the last 7 days, plus
-     task changes.
+   - (b) **Recommended.** Only within a contact (§5.7):
+     - for a task, as long as it exists;
+     - for a message, a window after the PC session's last message to that VM session, **equal to Q3's message
+       retention (30 days under Q3 (a))**;
+     - task changes always.
+
+     Checked once on the VM when the reply is written; a reply kept while the PC was off is accepted whenever it
+     arrives.
+   - (b′) The same with a 7-day window. **Consequence:** a reply to a message written on day 8 is refused at once on
+     the VM, although Q3 would have kept it. Replies about a task are not affected.
 
    Either way, a compromised VM can pose as any of its sessions (§5.7). (b) limits mistakes and unasked messages, not
    an attacker.
