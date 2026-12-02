@@ -1,3 +1,4 @@
+import { readFile, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { DaemonInfo, ServerMessage } from '@ledge/protocol';
 import { runFile } from '../tmux.js';
@@ -24,6 +25,36 @@ export const lastLines = (output: string, n = 3) => output.split('\n').map(l => 
  */
 export const setupCommand = (execPath: string, npmRoot: string) => ({ file: execPath, args: [join(npmRoot, PACKAGE, 'dist', 'cli', 'index.js'), 'setup', '--from-update'] });
 
+/**
+ * The line of setup's output that says what went wrong: its own `ledge: …` message, else the error Node printed when it
+ * crashed (Node ends with its version and the stack, neither of which says why), else the last line.
+ */
+export function errorLine(output: string): string {
+  const lines = output.split('\n').map(l => l.trim()).filter(Boolean);
+  return lines.findLast(l => l.startsWith('ledge: ')) ?? lines.findLast(l => /^([A-Za-z]*Error|Error)\b/.test(l))
+    ?? lines.findLast(l => !/^Node\.js v\d/.test(l) && !l.startsWith('at ')) ?? '';
+}
+
+/**
+ * The global `node_modules` folders where npm may have put the package: the one npm names, then the one the running
+ * daemon comes from. npm 11 prints a path with any part shaped like a token (a UUID) as `***`, so its answer is a
+ * candidate only when whole; each candidate is kept only if it holds the version asked for.
+ */
+export async function installedRoot(candidates: Array<string | null | undefined>, version: string, read: (path: string) => Promise<string> = p => readFile(p, 'utf8')): Promise<string | null> {
+  for (const root of candidates) {
+    if (!root || root.includes('***')) continue;
+    const pkg = await read(join(root, PACKAGE, 'package.json')).then(t => JSON.parse(t) as { version?: unknown }, () => null);
+    if (pkg?.version === version) return root;
+  }
+  return null;
+}
+
+/** The global `node_modules` folder an npm-installed script runs from, or null. */
+export const rootOf = (script: string): string | null => {
+  const at = script.lastIndexOf(`/node_modules/${PACKAGE}/`);
+  return at < 0 ? null : script.slice(0, at + '/node_modules'.length);
+};
+
 /** Replaces the value of every network variable set in `env` by its name: a proxy URL can carry a password. */
 export const redactNetwork = (text: string, env: NodeJS.ProcessEnv): string =>
   NETWORK_VARS.reduce((t, k) => { const v = env[k]?.trim(); return v && v.length >= 4 ? t.split(v).join(`<${k}>`) : t; }, text);
@@ -35,8 +66,8 @@ export interface UpdaterDeps {
   info: () => DaemonInfo;
   atRisk: () => Promise<boolean>;
   npm: (cmd: { file: string; args: string[] }) => Promise<{ code: number; output: string }>;
-  /** Where that npm installs global packages (`npm root -g`); null when it does not say. */
-  npmRoot: (npm: string) => Promise<string | null>;
+  /** The global `node_modules` folder that now holds `version` of the package; null when none does. */
+  npmRoot: (npm: string, version: string) => Promise<string | null>;
   /** Runs the new version's setup; its output has no network value. */
   setup: (cmd: { file: string; args: string[] }) => Promise<{ code: number; output: string }>;
   /** The exit code of the restart request. */
@@ -79,13 +110,17 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
         log(`update: ${shown}`);
         const r = await deps.npm(cmd);
         if (r.code !== 0) { log(`update: npm failed (${r.code})\n${r.output}`); return send({ type: 'update.failed', version, reason: 'npm-failed', detail: lastLines(r.output), command: shown }); }
-        const root = await deps.npmRoot(cmd.file);
-        if (!root) { log('update: npm root -g gave no folder, setup not run'); return send({ type: 'update.failed', version, reason: 'setup-failed', detail: 'npm root -g gave no folder', command: SETUP_COMMAND }); }
+        const root = await deps.npmRoot(cmd.file, version);
+        if (!root) {
+          const detail = `${PACKAGE}@${version} not found where npm installs it`;
+          log(`update: ${detail}, setup not run`);
+          return send({ type: 'update.failed', version, reason: 'setup-failed', detail, command: SETUP_COMMAND });
+        }
         const setup = setupCommand(deps.execPath ?? process.execPath, root);
         log(`update: ${setup.file} ${setup.args.join(' ')}`);
         const s = await deps.setup(setup);
         log(`update: ledge setup ${s.code === 0 ? 'done' : `failed (${s.code})`}\n${s.output}`);
-        if (s.code !== 0) return send({ type: 'update.failed', version, reason: 'setup-failed', detail: lastLines(s.output, 1), command: SETUP_COMMAND });
+        if (s.code !== 0) return send({ type: 'update.failed', version, reason: 'setup-failed', detail: errorLine(s.output), command: SETUP_COMMAND });
         // The new version is installed: if systemd refuses, this one keeps running and the person is told how to restart it.
         await restartService(version, send);
       } catch (e) {
@@ -121,10 +156,11 @@ export function realUpdaterDeps(opts: { info: DaemonInfo; save: () => Promise<vo
       const output = `${r.stdout}\n${r.stderr}`;
       return r.code === 124 ? { code: 124, output: `npm timed out after 3 minutes\n${output}` } : { code: r.code, output };
     },
-    npmRoot: async npm => {
+    npmRoot: async (npm, version) => {
       const r = await runFile(npm, ['root', '-g'], await env(), { timeoutMs: NPM_TIMEOUT_MS });
-      const root = r.stdout.trim().split('\n').pop()?.trim();
-      return r.code === 0 && root ? root : null;
+      const said = r.code === 0 ? r.stdout.trim().split('\n').pop()?.trim() : null;
+      const own = rootOf(await realpath(process.argv[1] ?? '').catch(() => process.argv[1] ?? ''));
+      return installedRoot([said, own], version);
     },
     // The daemon's environment plus the login shell's: setup reads HOME, CODEX_HOME, LEDGE_HOME there; the unit's network lines it keeps itself.
     setup: async cmd => {
