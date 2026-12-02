@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react';
 import { daemonStore, qualify, splitId, type DaemonClient } from '@ledge/fleet';
 import { doneCount, latestTodos, liveHelpers, type Helper, type HelperItem, type NoticeItem, type Pending, type ReceivedItem, type SentItem, type Session, type ThreadItem, type ToolItem } from '@ledge/protocol';
 import type { BotState } from '@ledge/ui/bots/poseFor';
@@ -17,6 +17,7 @@ import { SHELL_ICONS } from '../shell/icons';
 import { StateBadge } from '../shell/SessionBot';
 import { ActionGroup, Spin } from './ActionGroup';
 import { MessageCard } from './MessageCard';
+import { MachineNames, remoteOf } from './remote';
 import { NoticeLine } from './NoticeLine';
 import { foldable, packetRaw, PacketRawRow, rawOf, RigBubble, RigNoticeFold, RigNoticeLine, RigTaskCard, RigUnreadable, seatSession, type RigNotice } from './RigItems';
 import { changedFiles, nameOf, relativeTo } from './changedFiles';
@@ -260,7 +261,8 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
     }
     const key = peerKey(item);
     const conv = convs.get(key) ?? [];
-    const peer = item.peer !== undefined ? peers.get(item.peer) ?? null : null;
+    const address = addressOf(item);
+    const peer = (item.peer !== undefined ? peers.get(item.peer) : address !== undefined ? peers.get(remoteKey(address)) : undefined) ?? null;
     const paired = item.kind === 'sent' ? item.received : item.sent;
     return <MessageCard item={item} self={session} peer={peer} header={conv[0] === item.id && conv.length > 1 ? { count: conv.length } : null}
       folded={folded2.has(key)} lit={flash === item.id} onFold={() => onFold(key)} time={clock(item.at)}
@@ -519,6 +521,10 @@ const pending = (x: Exchange, live: boolean) => x.segments.some(s => (live && s.
 const NONE: ReadonlySet<string> = new Set();
 
 /** The messages between agents of an exchange, in the order shown: the received ones that open it, then the sent ones. */
+/** The other end of a message: who sent it, or to whom it went. */
+const addressOf = (m: SentItem | ReceivedItem): string | undefined => (m.kind === 'received' ? m.from : m.to);
+/** A remote sender's key in the peers' map, apart from the daemon ids. */
+const remoteKey = (address: string) => `@${address}`;
 const messagesOf = (x: Exchange): (SentItem | ReceivedItem)[] => [...x.received, ...x.segments.flatMap(s => (s.kind === 'sent' ? [s.item] : []))];
 
 /** Each conversation's message ids in the thread's order, by peerKey: its first one carries the header. */
@@ -531,20 +537,29 @@ function conversations(xs: readonly Exchange[]): ReadonlyMap<string, readonly st
   return out;
 }
 
-/** The sessions of the thread's peers that Ledge knows, by `peer` (a raw daemon id, on this session's machine). The same
- *  map while none of them changes, so the store's other changes leave the exchanges alone. */
+/** The sessions of the thread's peers that Ledge knows, by `peer` (a raw daemon id, on this session's machine), and those of
+ *  senders on other machines by `remoteKey` of their address, when Desktop follows that machine and a session of that name runs
+ *  there (#81). The same map while none of them changes, so the store's other changes leave the exchanges alone. */
 function usePeers(session: Session, xs: readonly Exchange[]): ReadonlyMap<string, Session> {
   const ids = useMemo(() => [...new Set([...xs.flatMap(messagesOf), ...xs.flatMap(x => x.notices)].flatMap(m => (m.peer !== undefined ? [m.peer] : [])))], [xs]);
+  const addresses = useMemo(() => [...new Set(xs.flatMap(messagesOf).flatMap(m => { const a = addressOf(m); return m.peer === undefined && a && remoteOf(a) ? [a] : []; }))], [xs]);
+  const names = useContext(MachineNames);
   const machine = splitId(session.id)?.machine ?? 'local';
   const last = useRef<ReadonlyMap<string, Session>>(new Map());
   const select = useCallback(() => {
-    const byId = daemonStore.getState().byId;
+    const { byId, sessions } = daemonStore.getState();
     const next = new Map<string, Session>();
     for (const p of ids) { const s = byId.get(qualify(machine, p)); if (s) next.set(p, s); }
+    for (const a of addresses) {
+      const r = remoteOf(a)!;
+      const on = names.get(r.machine);
+      const s = on === undefined ? undefined : sessions.find(x => x.name === r.name && (splitId(x.id)?.machine ?? 'local') === on);
+      if (s) next.set(remoteKey(a), s);
+    }
     const prev = last.current;
     if (prev.size === next.size && [...next].every(([k, v]) => prev.get(k) === v)) return prev;
     return (last.current = next);
-  }, [ids, machine]);
+  }, [ids, addresses, names, machine]);
   return useSyncExternalStore(daemonStore.subscribe, select, select);
 }
 

@@ -23,7 +23,7 @@ const received = (id: string, s: number, turn: number, extra: Partial<Extract<Th
   ({ kind: 'received', id, at: at(s), turn, from: 'nova', peer: 'nova', text: `Texte ${id}`, ...extra });
 
 /** Otto's page in French, its thread `items`. */
-async function openOtto(items: ThreadItem[]) {
+async function openOtto(items: ThreadItem[], setup?: (d: MockDaemon) => void) {
   await Promise.all([loadWorkspace(), loadIde()]);
   seedAtelier();
   localStorage.setItem('desktop.lang', 'fr');
@@ -33,6 +33,7 @@ async function openOtto(items: ThreadItem[]) {
   d.projects(PROJECTS);
   for (const s of listSessions()) d.upsert(s);
   d.thread('otto', items);
+  setup?.(d);
   render(<App client={createDesktopFleet({ url: d.url, WebSocketImpl: WebSocket })} />);
   // Ready as `boot` is: the IDE's explorer lists the project's sessions.
   const side = within(await screen.findByRole('complementary', { name: 'Barre latérale' }));
@@ -137,6 +138,25 @@ describe('messages between agents in the thread', () => {
     const reply = document.querySelector<HTMLElement>('[data-message="s1"]')!;
     expect(within(reply).getByTitle('Adresse : VM:VM-test')).toHaveTextContent('VM-test (VM)');
     expect(document.querySelector('[data-notice="n1"] .notice-title')).toHaveTextContent('Tâche de Nova (PC)');
+  });
+
+  it('a sender on a machine Desktop follows, whose session it knows, has « voir son fil »; another has none (scenario 1)', async () => {
+    // This machine is PC to the others: the VM's daemon writes PC:Nova for the local Nova.
+    const { user } = await openOtto([
+      received('r1', 0, 1, { from: 'PC:Nova', peer: undefined, text: 'Lance les tests e2e sur la VM.' }),
+      received('r2', 5, 1, { from: 'NAS:Bob', peer: undefined, text: 'La sauvegarde est passée.' })
+    ], d => {
+      d.extras.daemon = { version: '0.73.0', install: 'npm', systemd: true, peer: true };
+      d.onMessage(m => { if (m.type === 'peer.status') d.reply({ type: 'peer.status.result', requestId: m.requestId, name: 'PC', hostname: 'GCH-LAPTOP', machines: [] }); });
+    });
+    const bob = (await thread().findByText('La sauvegarde est passée.')).closest<HTMLElement>('[data-message="r2"]')!;
+    const nova = thread().getByText('Lance les tests e2e sur la VM.').closest<HTMLElement>('[data-message="r1"]')!;
+    const see = await within(nova).findByRole('button', { name: 'voir son fil' });
+    // Found, Nova still says its machine.
+    expect(within(nova).getByTitle('Adresse : PC:Nova')).toHaveTextContent('Nova (PC)');
+    await user.click(see);
+    expect(within(bob).queryByRole('button', { name: 'voir son fil' })).toBeNull();
+    await waitFor(() => expect(document.querySelector('.session-page')).toHaveAttribute('data-session', 'local:nova'));
   });
 
   it('an exchange with a session on another machine is headed « Échange avec Nova (PC) »', async () => {

@@ -1,9 +1,20 @@
-import { Fragment, type JSX, type ReactNode } from 'react';
+import { createContext, Fragment, type JSX, type ReactNode } from 'react';
 import { remoteAddress } from '@ledge/protocol';
 import { useI18n } from '../i18n/lang';
 
 /** A session on another machine, from the address the daemon gives its messages (`PC:Nova`, spec #81 §5.2). */
 export const remoteOf = remoteAddress;
+
+/** The Desktop machine each machine name of an address stands for (#81, « voir son fil » on a sender from another machine): this
+ *  machine's own name, as its daemon gives it to the others, and the names of « Vos machines ». A name it does not know has no
+ *  session to open. */
+export const MachineNames = createContext<ReadonlyMap<string, string>>(new Map());
+export function machineNames(local: string | null | undefined, machines: readonly { id: string; label: string }[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const m of machines) if (m.id !== 'local') names.set(m.label, m.id);
+  if (local) names.set(local, 'local');
+  return names;
+}
 
 /** A sender or a receiver as every front shows one from another machine (mockup ledge-cross-machine, point 1): « Nova (PC) », the
  *  machine muted, the address to type as the tooltip. A local one keeps its bare name. */

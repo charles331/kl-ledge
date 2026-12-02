@@ -63,6 +63,7 @@ import { ConfirmDialog } from './manage/ConfirmDialog';
 import { BroadcastDialog } from './broadcast/BroadcastDialog';
 import { AgentTerminalPlace, ChangesPlace, FreeShellPlace, loadedWorkspace, loadWorkspace, SessionPlace } from './session/lazy';
 import { createSessionMemory } from './session/memory';
+import { machineNames, MachineNames } from './session/remote';
 import { loadSessionPrefs, saveSessionPrefs, viewShown, type SessionPrefs, type SessionView } from './session/prefs';
 import { getDefaultView, startViewOf, useDefaultView } from './session/defaultView';
 import { useStored } from './state/useStored';
@@ -227,6 +228,9 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   const asks = useOpenRigAsks(fleetClient, localMachine?.ready && localMachine.daemon?.openrigAsks ? 'local' : null);
   // The local daemon's links to other machines (#81): whether a task given to one of them has news, in « Tâches ».
   const peer = usePeer(fleetClient, localMachine?.daemon?.peer === true);
+  // The machines a sender's address may name, so its « voir son fil » finds the session there (#81).
+  const namesKey = [peer?.name ?? '', ...machines.map(m => `${m.id}\u0000${m.label}`)].join('\u0001');
+  const names = useMemo(() => machineNames(peer?.name, machines), [namesKey]);   // namesKey says all it depends on
   // The request « Ouvrir » brought to the Rigs view's « Demandes » (#40 D1). Never counts down: the view forgets it once taken
   // in, and the next « Ouvrir » must still be new to it.
   const [requestFocus, setRequestFocus] = useState<{ id: string; n: number } | null>(null);
@@ -1139,7 +1143,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     );
   })();
   return (
-    <ScreenKeysContext.Provider value={screenKeys}><TermStoreContext.Provider value={termStore}><TabExtrasContext.Provider value={tabExtras}>
+    <ScreenKeysContext.Provider value={screenKeys}><TermStoreContext.Provider value={termStore}><TabExtrasContext.Provider value={tabExtras}><MachineNames.Provider value={names}>
       {ideShell}
       {tabMenu && (() => {
         const key = keyOf(tabMenu.tab);
@@ -1250,7 +1254,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         );
       })()}
       <Toast notice={notice} action={noticeAction} mark={noticeMark} onAction={toastAct} />
-    </TabExtrasContext.Provider></TermStoreContext.Provider></ScreenKeysContext.Provider>
+    </MachineNames.Provider></TabExtrasContext.Provider></TermStoreContext.Provider></ScreenKeysContext.Provider>
   );
 }
 

@@ -49,7 +49,9 @@ export function MessageCard({ item, self, peer, header, folded, lit, time, onFol
   const tc = t.session.conversation;
   const [more, setMore] = useState(false);
   const sent = item.kind === 'sent';
-  const peerName = peer?.name ?? (sent ? item.to : item.from);
+  // A session on another machine keeps its address, so it reads « Nova (PC) » even once Desktop found its session (#81).
+  const address = sent ? item.to : item.from;
+  const peerName = remoteOf(address) ? address : peer?.name ?? address;
   const me = { name: self.name, session: self }, them = { name: peerName, session: peer };
   const [from, to] = sent ? [me, them] : [them, me];
   const paired = sent ? item.received : item.sent;

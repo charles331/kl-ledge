@@ -33,7 +33,8 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
   test(`a sender on another machine, ${theme} ${lang}`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1000 });
     await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* ignore */ } }, [theme, lang]);
-    await fakeDaemon(page, sessions, { projects: twoProjects, threads: { otto: items } });
+    // This machine is PC to the others, so PC:Nova is the local Nova, whose thread « voir son fil » opens; NAS is not followed.
+    await fakeDaemon(page, sessions, { projects: twoProjects, threads: { otto: items }, daemon: { version: '0.73.0', install: 'npm', systemd: true, peer: true }, peer: { name: 'PC', hostname: 'GCH-LAPTOP' } });
     await page.goto('/'); await booted(page);
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox', { name: 'Palette' }).fill('VM-test');
