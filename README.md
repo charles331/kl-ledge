@@ -41,7 +41,7 @@ You hold the organisation: Ledge proposes, you decide. Personal project. Windows
 1. You start an agent with `ledge claude` instead of `claude`. The launcher puts the agent in a tmux session on a dedicated tmux server, registers it with the daemon, renames the Windows Terminal tab after the bot (`Otto · <topic or project>`) and attaches your terminal to it. Or you start one from the overlay's list (`+`): the daemon spawns the same tmux session itself and, if asked, the overlay opens a Windows Terminal tab on it (`ledge attach <id>`). The launch form opens on the default harness from Settings.
 2. The agent's own hooks (installed once by `ledge setup`) call `ledge hook <Event>` (Codex: `ledge hook codex <Event>`, Cursor Agent: `ledge hook cursor <event>`) on every lifecycle event. Each call forwards one message to the daemon and exits in a few milliseconds.
 3. The daemon keeps the state of every session, polls each tmux pane once a second to detect prompts the hooks do not report and to build a terminal preview, and pushes every change over a local WebSocket.
-4. The Windows overlay shows one mascot per session in the island, stretches it into a bubble when a session waits for you, and sends your decision back. The daemon types it into the right pane and checks that the prompt went away.
+4. When a session waits for you, the island comes out of the top edge of the screen with its request, and sends your decision back. The daemon types it into the right pane and checks that the prompt went away.
 5. What waits for you is answered where it shows (#40, there is no chat with Ledge any more): a session's request in its tree row and page, OpenRig's asks in the Rigs view's « Demandes » block, a decision a session puts to you (`ledge task give ledge`) in the Tasks view on Desktop, the session's thread on the phone and its Session screen in `ledge tui`, a routine waiting for approval on its page and in the Routines screens.
 
 ## Architecture
@@ -52,9 +52,11 @@ Approach: a Tauri overlay on Windows and a Node daemon in WSL2, with one WebSock
 flowchart LR
   subgraph win["Windows host"]
     direction TB
-    ov["Ledge overlay (Tauri 2)<br/>React UI in a WebView2 window<br/>Rust shell: cursor poller, outside clicks, frame, focus, monitors, Ctrl+Alt+L / N"]
+    dk["Ledge Desktop (Tauri 2)<br/>main window, tray, updater"]
+    ov["The island (apps/overlay)<br/>React UI in Ledge Desktop's notch window<br/>native side notch.rs: cursor poller, frame, focus, monitors<br/>Ctrl+Alt+L / N"]
     wt["Windows Terminal tab<br/><i>Otto · my-project</i>"]
-    ov -. "focus_terminal (Win32, by tab title)" .-> wt
+    ov -. "open_in_ledge" .-> dk
+    dk -. "focus_terminal (Win32, by tab title)" .-> wt
   end
 
   subgraph wsl["WSL2"]
@@ -125,25 +127,24 @@ One binary, `ledge`, with fourteen commands. Source under `src/`:
 | `update/` | The daemon's half of the auto-update: `self.ts` (version, install kind `npm`/`git`/`unknown`, systemd or not, sent in the snapshot), `guard.ts` (refuses when a restart would close live sessions) and `run-update.ts` (`update.daemon`: `npm i -g @paradow/ledge@<version>`, then restarts the service, reporting `update.progress` or `update.failed`). |
 | `client.ts`, `names.ts`, `paths.ts`, `log.ts` | WebSocket client for the CLI modes, the list of 64 bot names, `~/.ledge` paths (`LEDGE_HOME` overrides), the daemon log. |
 
-### `apps/overlay` (Windows, Tauri 2 + React 19 + Tailwind 4)
+### `apps/overlay` (the island: React 19 + Tailwind 4, in a window of Ledge Desktop)
 
-The UI is plain web code under `src/`, developed and unit-tested in WSL; the Rust shell under `src-tauri/` only builds on Windows.
+The island's web app: plain web code under `src/`, developed and unit-tested in WSL. It has no native shell of its own: Ledge Desktop builds it into `dist/notch/` and shows it in its `notch` window, whose native side is `apps/desktop/src-tauri/src/notch.rs`.
 
 | Path | Role |
 | --- | --- |
-| `src/daemon/client.ts`, `store.ts` | Reconnecting WebSocket client (backoff 2 s to 30 s) and a `useSyncExternalStore` store: sessions by id, previews, status, last error, recent folders, the launcher command, the last `session.launched` and `folder.listing`. |
-| `src/surface/machine.ts`, `controller.ts` | The surface state machine: modes `handle` (the island at rest, compact or as the discreet strip), `bubble`, `list`, `session`, `settings`, `help`, `launch`; timers (dwell 180 ms, leave 500 ms, bubble 4 s, hold 900 ms, unfold 540 ms); a queue of pending asks. Pure reducer with effects, tested without the DOM. |
+| `src/daemon/*.ts` | Re-exports of `@ledge/fleet`, shared with Ledge Desktop: the client of every machine's daemon (`client`, `fleet`, `machines`), its store and its change helpers. |
+| `src/surface/machine.ts`, `controller.ts` | The island's state machine: phases `gone` (nothing on screen), `seed` (the 72 × 36 px pill it passes through) and `open` (a card); one queue of requests (a session's, or Ledge's own), oldest first, always before the notices (`finished`, `error`, `offline`, 6 s each, held by hover or focus); « Plus tard », `Ctrl+Alt+L`, Do not disturb, hidden, reduced motion; « Reçu » for 900 ms after a confirmed decision. A pure reducer with effects, tested without the DOM; the controller runs its timers. |
 | `src/surface/useDaemonAsks.ts` | Turns daemon updates into machine events and locks each decision until the daemon confirms it, fails it, or the connection drops. No timer ever resolves a decision. |
-| `src/surface/*.tsx` | Handle (the island: resident mascot, a separator, then the session bots in a row, six at most then a "+n" pill; a 10 px strip with one dot per session under a maximised window), Shoulders (the concave fillets on each side of the island), Bubble (the island stretched to 440 px), SessionList (grouped by repository), SessionView (permission, question, last reply, terminal preview), LaunchView and its FolderBrowser, SettingsView, HelpView, ReplyCard. |
-| `src/surface/groups.ts`, `src/ui/BranchChip.tsx` | List grouping by `repoPath ?? cwd`, and the branch chip (dotted border on a linked worktree). |
-| `src/surface/geometry.ts`, `frame.ts`, `scale.ts` | Layout of the island (a 38 px row of 22 px slots, centred on the top edge of the chosen screen or a quarter of the way in) and of the native window frame (`left`, `top`, width, height), with the island and window scale handled as a CSS zoom on their own layer. Every view keeps its top on the screen edge and grows downwards: the list is 380 px; a session is 480 px (560 px when reading the raw reply). |
-| `packages/ui/src/reply/parse.ts` (shared with the phone app) | Turns the agent's last markdown message into a title, a lead, classified sections and questions with options. Ordinary lists keep the markdown's bullets or numbers; done / verified / question blocks stay cards. |
-| `src/defaultTool.ts` | The default harness (`ledge.defaultTool`): new sessions start on it. Claude Code when nothing valid is stored. |
-| `src/bots/` | Façades over the mascots, which live in `packages/ui/src/bots/`: material, pose per state, halo in the state colour, breathing while waiting. |
-| `src/keyboard/` | Keyboard navigation (j/k, Alt ←/→ to the previous or next session, y/n, digits for a question's options, Esc) and the first-use coachmark. |
-| `src/i18n/` | One typed catalogue, French (default) and English, same keys enforced by the type checker. |
-| `src/tauri/bridge.ts` | The only file that calls `invoke`: `set_frame`, `set_outside_watch`, `focus_overlay`, `release_focus`, `focus_terminal`, `open_terminal`, `list_monitors`, `set_monitor`, plus the `ledge://outside-click` event and the `Ctrl+Alt+L` and `Ctrl+Alt+N` global shortcuts. Everything degrades to no-ops in a browser. |
-| `apps/desktop/src-tauri/src/notch.rs` | The island is a window of Ledge Desktop (label `notch`), and this is its native side: a borderless, transparent, always-on-top window outside the taskbar that covers the chosen monitor's work area; `set_frame` gives it the floating island's rectangle (a zero size is the island at rest, nothing drawn), and a thread polls the cursor every 50 ms (16 ms near the island) so the window takes the mouse on the island only and lets every other click through to the windows beneath; focus hand-back to the previously active window; `focus_terminal` finds the Windows Terminal window whose title matches the bot's tab (Win32 `EnumWindows`); `open_terminal` opens a Windows Terminal tab running `ledge attach <id>` in WSL (`wt.exe -w 0 new-tab`). `focus_terminal`, `open_terminal` and `open_url` are Desktop's commands (`main.rs`), shared by both windows; their code lives in `crates/ledge-native/src/` (`terminal.rs`, `browser.rs`). |
+| `src/surface/useLedgeNotices.ts`, `useRoutines.ts`, `src/routines.ts` | Ledge's own cards, from every machine: a rig's question (answered on the island through OpenRig), a decision, a routine to approve or one that could not run, a machine offline. |
+| `src/surface/Surface.tsx`, `Island.tsx`, `island.css` | The surface: the card on screen, its keys (`Y`, `N`, `1`–`9`, `O`, `Esc`) and its decisions; and the island itself: the pill, the card 420 px wide 8 px under the top edge, its badge, its actions, « +n autres » and the ring of a notice's clock. |
+| `src/surface/geometry.ts`, `frame.ts`, `useMeasuredHeight.ts`, `src/tauri/useNativeFrame.ts`, `src/scale.ts` | The island's axis on the top edge of the chosen screen (the centre, or a quarter of the way in), the tallest a card may be, and the native window's region: the island's rectangle, 0 × 0 at rest so every click goes through. The island's size applies as a CSS zoom on its layer. |
+| `src/desktop/openInLedge.ts` | What the island asks Ledge Desktop to open: a session, the Rigs view's requests, a task, a routine, the machines, a new session. |
+| `src/sounds/` | The cues for requests, results and the person's decisions, and their preferences. |
+| `src/i18n/` | Every string of the island, French (the default; it says « tu ») and English, same keys enforced by the type checker. The language follows Ledge Desktop's. |
+| `src/island.ts`, `src/monitor.ts`, `src/shared.ts` | What the island keeps (its axis, the last settings Ledge Desktop sent, the screen) and what it reads from Ledge Desktop's storage (language, accent, Do not disturb). |
+| `src/tauri/bridge.ts` | The only file that calls `invoke`: `set_frame`, `focus_overlay`, `release_focus`, `list_monitors`, `set_monitor`, `open_in_ledge`, `open_url`, `daemon_token`, `foreground_is_terminal`, plus the `Ctrl+Alt+L` and `Ctrl+Alt+N` global shortcuts. Everything degrades to no-ops in a browser. |
+| `apps/desktop/src-tauri/src/notch.rs` | The island is a window of Ledge Desktop (label `notch`), and this is its native side: a borderless, transparent, always-on-top window outside the taskbar that covers the chosen monitor's work area; `set_frame` gives it the floating island's rectangle (a zero size is the island at rest, nothing drawn), and a thread polls the cursor every 50 ms (16 ms near the island) so the window takes the mouse on the island only and lets every other click through to the windows beneath; focus hand-back to the previously active window; `focus_terminal` finds the Windows Terminal window whose title matches the bot's tab (Win32 `EnumWindows`); `open_terminal` opens a Windows Terminal tab running `ledge attach <id>` in WSL (`wt.exe -w 0 new-tab`). `focus_terminal`, `open_terminal` and `open_url` are Desktop's commands (`main.rs`; the island calls only `open_url`); their code lives in `crates/ledge-native/src/` (`terminal.rs`, `browser.rs`). |
 
 The overlay never talks to tmux or to the agent. Its only two outputs are WebSocket commands to the daemon and the native commands above.
 
@@ -170,7 +171,7 @@ sequenceDiagram
   H->>D: session.event {PermissionRequest, tool, text}
   D->>D: reduce → waiting_permission, pending{kind: permission}
   D-->>O: session.updated
-  O->>O: bubble, mascot breathes
+  O->>O: the island opens on the request
 
   O->>D: session.decide {id, accept}
   D->>T: capture-pane: prompt still visible?
@@ -373,9 +374,9 @@ When `~/.codex` exists, it appends one `ledge hook codex <Event>` hook to `~/.co
 
 When `~/.cursor` exists, it appends one `ledge hook cursor <event>` hook (5 s timeout) to `~/.cursor/hooks.json` for each of: sessionStart, beforeSubmitPrompt, preToolUse, postToolUse, postToolUseFailure, stop, afterAgentResponse, sessionEnd. Other tools' entries are kept; the hook always answers `{}`, which lets Cursor Agent go on as it would have.
 
-The journal also keeps `recents`, the folders of the last twelve sessions, for the overlay's launch form.
+The journal also keeps `recents`, the folders of the last twelve sessions, for the launch forms of the phone and of `ledge tui`.
 
-Windows side, the overlay keeps its preferences in the WebView's `localStorage`: `ledge.lang`, `ledge.theme`, `ledge.accent` (the brand colour, `#rrggbb`; absent is the factory coral), `ledge.dnd`, `ledge.monitor`, `ledge.islandPosition` (the island's axis on the top edge: `center`, `left` or `right`, a quarter of the way in; default `center`), `ledge.discreet` (`'1'` or `'0'`, the strip under a maximised window; default `'1'`), `ledge.reducedMotion`, `ledge.handleScale` (the island size; the key keeps its historical name), `ledge.panelScale`, `ledge.coachmarks`, `ledge.defaultTool` (the harness for new sessions), `ledge.finished` (bubble / sound when a bot finishes) and `ledge.sounds`.
+Windows side, the island keeps a few values in the WebView's `localStorage`: `ledge.island` (the last settings Ledge Desktop sent through the daemon, for an offline start), `ledge.islandPosition` (its axis on the top edge: `center`, `left` or `right`, a quarter of the way in; default `center`), `ledge.handleScale` (its size; the key keeps its historical name), `ledge.monitor`, `ledge.theme`, `ledge.reducedMotion`, `ledge.finished` and `ledge.sounds`. It reads Ledge Desktop's `desktop.lang`, `desktop.accent` and `desktop.dnd`, which the two windows share.
 
 ## Security and failure model
 
@@ -384,7 +385,7 @@ Windows side, the overlay keeps its preferences in the WebView's `localStorage`:
 - The `transcriptPath` of a local `session.event` is read by the daemon to fill the thread: only the tail of the file (512 KiB at most), only its text blocks, broadcast to local clients. It trusts that path under the same loopback model as `session.reply`: whatever can send it could already type into a pane.
 - An answer is typed only if the prompt is on screen, and reported as taken only if the prompt then disappears. Nothing is retried automatically; the session goes to `error` and the overlay offers a retry.
 - A decision is locked in the overlay until the daemon confirms, rejects, or the connection drops, so a double click never sends two answers.
-- The overlay survives the daemon: it shows "daemon unreachable, retrying" under the island and reconnects with backoff.
+- The island survives the daemon: it reconnects with backoff, and a card it holds says « Hors connexion : reconnexion au daemon » with its actions off.
 - The Windows app updates itself through Tauri's updater. Each release is signed with a minisign key, and the app checks the signature against the public key it ships with before installing anything. Releases are fetched from GitHub over HTTPS.
 - The daemon and the app update separately, each on your click in Ledge Desktop's settings. For the daemon, Ledge Desktop asks it to run `npm i -g`, then restart the service, and compares the sessions before and after. If one is missing, or if the restart would close live sessions, it says why.
 - The daemon refuses to update itself when it runs from a git clone or without systemd, and shows the manual command instead.
@@ -441,10 +442,10 @@ The installer lands in `target\release\bundle\nsis\Ledge Desktop_<version>_x64-s
 Run the installer. It installs for your user only, under `%LOCALAPPDATA%\Ledge Desktop`, with no administrator prompt. The installer is not code-signed, so SmartScreen may warn the first time: More info, then Run anyway. If the old « Ledge » app (the island on its own, up to 0.6) is installed, the installer stops it and uninstalls it first, launch at login included: the island now lives in Ledge Desktop. At the end, Ledge Desktop starts:
 
 - the Ledge mascot appears in the notification area, next to the clock;
-- the island appears at the top centre of your primary screen, a 38 px pill cut into the edge with the Ledge mascot on its left;
+- the island stays out of sight until an agent needs you: then it comes out of the top centre of your primary screen;
 - Ledge Desktop now starts with Windows, in the background (the island, not the window). Réglages > Général > `Lancer au démarrage de Windows` turns that off.
 
-If the island says the daemon is unreachable, or Réglages › Machines shows « Local » offline, go back to step 1 and check the service in WSL. If the service runs, see [When Ledge Desktop cannot reach a running daemon](#when-ledge-desktop-cannot-reach-a-running-daemon).
+If Réglages › Machines shows « Local » offline, go back to step 1 and check the service in WSL. If the service runs, see [When Ledge Desktop cannot reach a running daemon](#when-ledge-desktop-cannot-reach-a-running-daemon).
 
 #### When Ledge Desktop cannot reach a running daemon
 
@@ -475,13 +476,13 @@ In any WSL terminal, start your agent through Ledge:
 ledge claude          # or: ledge codex, ledge cursor
 ```
 
-The Windows Terminal tab takes the bot's name and a new mascot joins the island. You can also start a session from the island itself: open the list with `Ctrl+Alt+L` and press `+`, or press `Ctrl+Alt+N`. The [tour](docs/tour.md) shows every screen.
+The Windows Terminal tab takes the bot's name, and the session shows in Ledge Desktop. `Ctrl+Alt+N`, from anywhere, opens « Nouvelle session » in Ledge Desktop. The [tour](docs/tour.md) shows every screen.
 
 The island speaks French by default and follows Ledge Desktop's language: Réglages › Général switches both to English.
 
 ### Update
 
-Ledge Desktop checks for a new release at startup, then every 6 hours (Réglages > Général turns this off). It never updates without your click. When a release is out, a dot appears on the island's mascot and in Ledge Desktop's settings: click "Mettre à jour" there. The WSL daemon has its own button in Réglages > À propos. Your sessions keep running. See the [tour](docs/tour.md#updating).
+Ledge Desktop checks for a new release at startup, then every 6 hours (Réglages > Général turns this off). It never updates without your click. When a release is out, a dot appears on Ledge Desktop's settings button: click « Installer » in Réglages › Général, or « Mettre à jour » in « Nouveautés ». The WSL daemon has its own button in Réglages > À propos. Your sessions keep running. See the [tour](docs/tour.md#updating).
 
 To update by hand:
 
