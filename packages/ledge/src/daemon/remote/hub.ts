@@ -11,7 +11,7 @@ import { acceptInbound, attemptOutbound, superviseOutbound, type AttemptHandlers
 import { inKey, outKey, type Outbox } from './outbox.js';
 import type { ReceivedTask, RemoteTasks, TaskWire } from '../tasks.js';
 import type { PeerAck, Seen } from './seen.js';
-import { CONTACT_MS, type Party, type Pin, type PeerState as PeersStore } from './state.js';
+import { CONTACT_MS, type Contact, type Party, type Pin, type PeerState as PeersStore } from './state.js';
 
 type SessionMessage = Extract<ClientMessage, { type: 'session.message' }>;
 type TaskCmd = Extract<ClientMessage, { type: 'task.cmd' }>;
@@ -191,8 +191,10 @@ export function createHub(d: HubDeps): Hub {
     const s = d.store.get(id);
     return s ? { s, from: { id: s.id, name: s.name, tool: s.tool } } : undefined;
   };
-  /** Why nothing may go to that machine now: the entry's own refusals, or D4 towards a machine that declared this one. */
-  function blocked(target: Target, addr: string, s: Session | undefined, there: string): { code: PeerCode; args: Record<string, string> } | undefined {
+  type Blocked = { code: PeerCode; args: Record<string, string> };
+  /** Why nothing may go to that machine now: the entry's own refusals, or D4 towards a machine that declared this one. When
+   *  it may, the contact that lets it, whose message an answer names (`re`). */
+  function blocked(target: Target, addr: string, s: Session | undefined, there: string): Blocked | { contact?: Contact } {
     if (target.kind === 'out') {
       const o = target.o;
       if (o.entry.disabled) return { code: 'machine_disabled', args: { machine: addr } };
@@ -201,12 +203,14 @@ export function createHub(d: HubDeps): Hub {
       if (o.state === 'old') return { code: 'machine_old', args: { machine: addr, version: o.version ?? '?' } };
       if (o.state === 'daemon-old') return { code: 'machine_daemon_old', args: { machine: addr } };
       if (o.detail === 'machine_self') return { code: 'machine_self', args: { machine: addr } };
-      return undefined;
+      return {};
     }
     // D4: towards a machine that declared this one, only a session it wrote to (or a task links) may write, within the window.
     const key = inKey(target.daemonId);
-    const ok = !!s && (d.state.inContact(key, { name: s.name, id: s.id }, there, now()) || !!d.tasks?.contact(key, target.daemonId, s.id, { name: there }));
-    return ok ? undefined : { code: 'no_contact', args: { to: there, days: String(CONTACT_MS / DAY) } };
+    const contact = s ? d.state.contactFor(key, { name: s.name, id: s.id }, there, now()) : undefined;
+    if (contact) return { contact };
+    if (s && d.tasks?.contact(key, target.daemonId, s.id, { name: there })) return {};
+    return { code: 'no_contact', args: { to: there, days: String(CONTACT_MS / DAY) } };
   }
   const keyOf = (target: Target): string => target.kind === 'out' ? outKey(target.o.entry.id) : inKey(target.daemonId);
   type Shipped = { kind: 'refused'; code: PeerCode; args: Record<string, string> } | { kind: 'held'; why: 'down' | 'late' } | { kind: 'ack'; ack: PeerAck } | { kind: 'dup' };
@@ -241,9 +245,11 @@ export function createHub(d: HubDeps): Hub {
     if (!who) return { type: 'message.ack', rid, outcome: 'refused', reason: 'session émettrice inconnue' };
     const { s, from } = who;
     const no = blocked(target, addr, s, bareName(rest));
-    if (no) return refusal(rid, no.code, no.args);
+    if ('code' in no) return refusal(rid, no.code, no.args);
+    const { contact } = no;
     const at = now();
-    const item: PeerItem = { kind: 'message', rid, from, to: rest, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}), at };
+    const item: PeerItem = { kind: 'message', rid, from, to: rest, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}), at,
+      ...(contact?.rid ? { re: contact.rid, reAs: contact.here.name } : {}) };
     const r = await ship(target, addr, item, () => { if (s) d.sent.record(s.id, { rid, at, to: `${addr}:${rest}`, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}) }); });
     if (r.kind === 'refused') return refusal(rid, r.code, r.args);
     if (r.kind === 'held' || r.kind === 'dup') {
@@ -269,7 +275,7 @@ export function createHub(d: HubDeps): Hub {
     if (!who) return { type: 'task.result', rid, reason: 'session inconnue' };
     const { s, from } = who;
     const no = blocked(target, addr, s, bareName(rest));
-    if (no) return refused(no.code, no.args);
+    if ('code' in no) return refused(no.code, no.args);
     const key = keyOf(target);
     const programKey = from.program !== undefined && rid.startsWith(`${cmd.by}:`) ? rid : undefined;
     const copy = d.tasks.copy({ giver: { id: from.id, name: from.name }, ...(programKey ? { key: programKey } : {}), title: cmd.title, ...(cmd.text ? { text: cmd.text } : {}),
@@ -356,6 +362,14 @@ export function createHub(d: HubDeps): Hub {
     const here = bareName(item.to);
     const remote = { name: item.from.name, id: item.from.id };
     const local = localParty(here);
+    // An answer names the message of ours that opened the contact there: still waiting here for its ack (delayed or lost),
+    // that message was taken there all the same (the other machine opens a contact only then), so the contact opens now.
+    // That message went to the answering session by its id, its name now, or the name it had when it took it (`reAs`).
+    if (item.kind === 'message' && item.re && link.dir === 'out' && local?.id) {
+      const as = new Set([remote.name, remote.id, ...(item.reAs ? [item.reAs] : [])]);
+      const opened = d.outbox.items(link.key).find(i => i.kind === 'message' && i.rid === item.re && i.from.id === local.id && as.has(bareName(i.to)));
+      if (opened) d.state.contact(link.key, local, remote, opened.at);
+    }
     // D4 on the declaring side: a message or a task from the declared machine only within a contact, or a task between them.
     const inContact = () => d.state.inContact(link.key, local ?? { name: here }, remote, item.at) || (!!local?.id && !!d.tasks?.contact(link.key, link.daemonId, local.id, remote));
     if (item.kind === 'task') {
@@ -381,7 +395,7 @@ export function createHub(d: HubDeps): Hub {
     d.deliver(m, { address: `${link.address()}:${item.from.name}`, ...(item.from.tool ? { tool: item.from.tool } : {}) }).then(a => {
       // Taken: the session it went to, for the contact here (D4) and on the sender's machine. A refusal opens none.
       const to = a.outcome === 'refused' ? undefined : localParty(here);
-      if (to && link.dir === 'in') d.state.contact(link.key, to, remote, item.at);
+      if (to && link.dir === 'in') d.state.contact(link.key, to, remote, item.at, item.rid);
       answer({
         outcome: a.outcome === 'refused' ? 'refused' : a.outcome === 'accepted' ? 'accepted' : 'queued',
         ...(a.reason ? { reason: a.reason } : {}), ...(a.code ? { code: a.code } : {}), ...(a.args ? { args: a.args } : {}), ...(to?.id ? { to: { id: to.id, name: to.name } } : {})
