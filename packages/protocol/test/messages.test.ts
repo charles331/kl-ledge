@@ -248,6 +248,7 @@ describe('update messages', () => {
   it('parses progress and failures', () => {
     expect(parseServerMessage({ type: 'update.progress', version: '0.3.0', step: 'restarting' })).toMatchObject({ step: 'restarting' });
     expect(parseServerMessage({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: 'EACCES', command: 'npm i -g @paradow/ledge@0.3.0' })).toMatchObject({ reason: 'npm-failed' });
+    expect(parseServerMessage({ type: 'update.failed', version: '0.3.0', reason: 'setup-failed', detail: 'ledge: settings.json is not valid JSON, not modified', command: 'ledge setup' })).toMatchObject({ reason: 'setup-failed', command: 'ledge setup' });
     expect(() => parseServerMessage({ type: 'update.failed', version: '0.3.0', reason: 'nope' })).toThrow();
   });
   it('accepts update.daemon only with a plain semver', () => {

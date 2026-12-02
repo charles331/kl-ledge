@@ -29,7 +29,9 @@ describe('the release install block', () => {
     expect(read('docs/multi-machine.md')).toContain(`Installer Node ${lowest}+`);
   });
 
-  it('says that the daemon update from Ledge Desktop does not run ledge setup', () => {
-    expect(installBlock()).toContain('does not run `ledge setup`: run it in WSL afterwards');
+  // The daemon update runs the new version's setup (packages/ledge/src/update/run-update.ts).
+  it('says that the daemon update from Ledge Desktop does both', () => {
+    expect(installBlock()).toContain("(Ledge Desktop's daemon update, Settings > About, does both)");
+    expect(installBlock()).not.toContain('does not run `ledge setup`');
   });
 });
