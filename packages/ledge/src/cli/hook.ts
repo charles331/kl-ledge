@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { CAPTURE_RAW_MAX, MESSAGE_MAX, RigSeatNameSchema, parseBroadcastAddress, type ImageMime, taskClosed, type Routine, type Session, type SessionEvent, type Task, type Tool } from '@ledge/protocol';
+import { CAPTURE_RAW_MAX, MESSAGE_MAX, RigSeatNameSchema, parseBroadcastAddress, splitAddress, type ImageMime, taskClosed, type Routine, type Session, type SessionEvent, type Task, type Tool } from '@ledge/protocol';
 import { connect, sendMessageAndAwaitAck, type Client } from '../client.js';
 import { log } from '../log.js';
 import { QUESTION_TOOLS } from '../daemon/state.js';
@@ -467,6 +467,18 @@ async function relayMessage(client: Client, from: string, toolUseId: string | un
     return deny(ack.outcome === 'refused' || !ack.recipients?.sent.length
       ? `Ledge n'a pas pu transmettre le message à ${to} : ${ack.reason ?? ack.recipients?.refused[0]?.reason ?? 'raison inconnue'}`
       : `Message transmis par Ledge à ${who.replace(/^remis à /, '')}${ack.outcome === 'queued' ? ' : ceux qui sont occupés le recevront dès qu\'ils seront libres.' : '.'}`);
+  }
+  // Another machine's session (`VM:Otto`, cross-machine sessions): always through Ledge, never Claude's own tool, which
+  // cannot reach it. No `intercept`: the daemon carries it or refuses it with its reason.
+  if (splitAddress(to) && !snapshot.sessions.some(s => s.name === to)) {
+    const qsummary = str(input.summary);
+    let ack;
+    try { ack = await sendMessageAndAwaitAck(client, { type: 'session.message', rid: toolUseId, from, to, text: input.message as string, ...(qsummary ? { summary: qsummary } : {}) }, left()); }
+    catch { return deny(`Ledge n'a pas répondu pour ${to} : le message est peut-être déjà parti, ne le renvoie pas sans vérifier.`); }
+    return deny(ack.outcome === 'accepted' ? `Message transmis par Ledge à ${to} : il le reçoit maintenant.`
+      : ack.outcome === 'queued' ? `Message transmis par Ledge à ${to} : il le recevra dès qu'il sera libre.`
+      : ack.outcome === 'held' ? `Message gardé par Ledge pour ${to} : ${ack.reason ?? 'en attente'}. Ne le renvoie pas.`
+      : `Ledge n'a pas pu transmettre le message à ${to} : ${ack.reason ?? 'raison inconnue'}`);
   }
   const r = resolveTarget(to, snapshot.sessions, readPeers());
   if (r.outcome === 'unknown') return undefined;

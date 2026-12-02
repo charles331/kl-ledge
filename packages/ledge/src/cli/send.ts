@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { connect, sendMessageAndAwaitAck, type Client } from '../client.js';
-import { bareArgs, IN_SESSION, refusalLine, SESSION_MS, senderOf } from './from.js';
+import { bareArgs, heldLine, IN_SESSION, refusalLine, SESSION_MS, senderOf } from './from.js';
 
-const USAGE = 'ledge send <nom> "<message>" [--summary <texte>] [--from <programme> [--id <clé>]]   write to another Ledge session (--from: from a program outside Ledge; --id: the same key is delivered once)';
+const USAGE = 'ledge send [<machine>:]<nom> "<message>" [--summary <texte>] [--from <programme> [--id <clé>]]   write to another Ledge session (--from: from a program outside Ledge; --id: the same key is delivered once)';
 
 /** The arguments of `ledge send`, or `undefined` when they do not fit its usage. */
 function sendUsage(args: string[]): { to: string; text: string; summary?: string } | undefined {
@@ -41,6 +41,8 @@ export async function sendOnClient(client: Client, args: string[], from: string,
     }
     if (ack.outcome === 'accepted') return { line: `remis à ${to}`, code: 0 };
     if (ack.outcome === 'queued') return { line: `${to} est occupé : il le recevra dès qu'il sera libre`, code: 0 };
+    // Another machine's session: kept in this machine's outbox, sent as soon as that machine answers.
+    if (ack.outcome === 'held') return { line: heldLine(ack), code: 0 };
     return { line: refusalLine(ack, from, id), code: 1 };
   } catch (e) {
     return { line: sent ? 'pas de réponse de Ledge : le message est peut-être déjà parti' : `refusé : ${(e as Error).message}`, code: 1 };

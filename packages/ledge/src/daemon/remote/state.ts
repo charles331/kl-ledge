@@ -20,8 +20,12 @@ const CONTACTS_MAX = 5000;
 
 export interface PeerState {
   readonly daemonId: string;
-  /** This machine's name, the `PC` of `PC:Nova`: set by the user (lot 3), else the hostname reduced. */
+  /** This machine's name, the `PC` of `PC:Nova`: set by the user (« Nom de cette machine »), else the hostname reduced. */
   name(): string;
+  /** The name it takes without one set. */
+  hostname(): string;
+  /** Sets the name (`null`: back to the hostname); false when it is not a name an address can hold. */
+  setName(name: string | null): boolean;
   /** A declared machine's welcome on entry `entry`: `pinned` the first time, `same` when it is the pinned daemon (its name and
    *  version refreshed), `changed` when another daemon answers there (kept aside, the pin unchanged). */
   welcome(entry: string, who: Pin): 'pinned' | 'same' | 'changed';
@@ -61,6 +65,13 @@ export function createPeerState(o: { idFile: string; hostname: string; journal?:
   return {
     daemonId,
     name: () => file.name ?? peerNameOf(o.hostname),
+    hostname: () => peerNameOf(o.hostname),
+    setName(name) {
+      if (name !== null && !PeerNameSchema.safeParse(name).success) return false;
+      if (name === null || name === peerNameOf(o.hostname)) delete file.name; else file.name = name;
+      save();
+      return true;
+    },
     welcome(entry, who) {
       const pinned = file.outbound[entry];
       if (!pinned) { file.outbound[entry] = { ...who }; save(); return 'pinned'; }

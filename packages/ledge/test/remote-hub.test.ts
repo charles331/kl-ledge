@@ -183,6 +183,7 @@ describe('cross-machine hub: two daemons over an in-memory link', () => {
     expect(t.pc.hub.status()[0]!.waiting).toBe(1);
     const notices = () => t.pc.typed.filter(([id, x]) => id === 'c1' && x.includes('<ledge-notice'));
     expect(notices().some(([, x]) => x.includes('perdu') && x.includes('pendant 7 jours'))).toBe(true);
+    expect(t.pc.hub.status()[0]!.expired).toBe(1);
     t.pc.hub.machinesChanged([t.machines[0]!]);
     await flush();
     expect(notices().some(([, x]) => x.includes('retiré') && x.includes('retirée de tes machines'))).toBe(true);

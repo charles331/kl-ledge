@@ -112,6 +112,7 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Takes `session.model`: a live session's model and effort changed (#58, lot 2). */ modelSwitch: z.boolean().optional(),
   /** Takes `session.adopt`: « Rattacher à Ledge » (spec 2026-12-01 rattacher). */ adopt: z.boolean().optional(),
   /** Answers `session.commands`: the slash commands a session's agent offers. */ commands: z.boolean().optional(),
+  /** Takes `/peer` links and answers `peer.status` and `peer.name.set` (cross-machine sessions, spec 2026-12-02). */ peer: z.boolean().optional(),
   /** Takes `approval` on an OMP `session.launch` (auto mode). */ ompApproval: z.boolean().optional(),
   /** Its home folder, so a client shows the folders under it as `~` (absent from older daemons). */ home: z.string().optional(), mobile: z.boolean().optional(),
   /** Answers `openrig.status` and `openrig.act`: drives OpenRig on its machine. */ openrig: z.boolean().optional(),
@@ -258,7 +259,12 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   /** Routines (spec 2026-11-23): the list, a command's answer, and every change to every front. */
   RoutineListedSchema, RoutineResultSchema, RoutineChangedSchema, RoutinePreviewedSchema,
   /** The answer to a `peer.status`: the other machines, their links and their sessions (spec 2026-12-02-cross-machine-sessions). */
-  z.object({ type: z.literal('peer.status.result'), requestId: z.string(), name: PeerNameSchema, machines: z.array(PeerStatusSchema).max(100) }),
+  z.object({ type: z.literal('peer.status.result'), requestId: z.string(), name: PeerNameSchema, machines: z.array(PeerStatusSchema).max(100),
+    /** The name this machine takes when none is set: its hostname, reduced. */ hostname: PeerNameSchema.optional() }),
+  /** The same, to every local front, each time a link, an identity, the name or what waits changes. */
+  z.object({ type: z.literal('peer.state'), name: PeerNameSchema, hostname: PeerNameSchema, machines: z.array(PeerStatusSchema).max(100) }),
+  /** The answer to a `peer.name.set`: the name now in use, or why the one asked was refused (`name_invalid`). */
+  z.object({ type: z.literal('peer.name.result'), requestId: z.string(), ok: z.boolean(), name: PeerNameSchema, code: z.string().optional() }),
   /** The operator's notices, broadcast on change and in the snapshot. */
   z.object({ type: z.literal('operator.state'), notices: z.array(OperatorNoticeSchema).max(50) }),
   z.object({ type: z.literal('error'), message: z.string(), id: z.string().optional(), /** Le type du message client refusé. */ request: z.string().optional(),
@@ -442,7 +448,9 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   /** Routines (spec 2026-11-23): `ledge routine …` and the Routines screens. */
   RoutineListSchema, RoutineCmdSchema, RoutinePreviewSchema,
   /** `ledge who`: this machine's name and the other machines it is linked with. */
-  z.object({ type: z.literal('peer.status'), requestId: z.string().min(1).max(100) })
+  z.object({ type: z.literal('peer.status'), requestId: z.string().min(1).max(100) }),
+  /** « Nom de cette machine »: `null` goes back to the hostname. Checked by the daemon, so a bad name is answered, not dropped. */
+  z.object({ type: z.literal('peer.name.set'), requestId: z.string().min(1).max(100), name: z.string().max(80).nullable() })
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 /** The commands of the mobile access service. */

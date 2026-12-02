@@ -17,6 +17,15 @@ export function remoteAddress(address: string): { machine: string; name: string 
 }
 /** The default name: the hostname reduced to what a name allows (`DESKTOP-4F2K`), `machine` when nothing is left. */
 export const peerNameOf = (hostname: string): string => hostname.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 32) || 'machine';
+/** `<machine>:<nom>`, split at its first `:`; undefined for what is not an address of another machine's session: a program's
+ *  id (`ext:gw`), a Claude peer's socket (`uds:/…`), or a machine part no name can be. */
+export function splitAddress(to: string): { machine: string; name: string } | undefined {
+  const i = to.indexOf(':');
+  if (i <= 0 || i === to.length - 1) return undefined;
+  const machine = to.slice(0, i), name = to.slice(i + 1);
+  if (machine === 'ext' || machine === 'uds' || name.startsWith('/') || /\s/.test(machine) || machine.length > 80) return undefined;
+  return { machine, name };
+}
 /** A daemon's identity, made once on its machine (`~/.ledge/daemon-id`). */
 export const DaemonIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
 /** The first characters of a daemon's id: what tells two machines of one name apart, and an identity change apart. */
