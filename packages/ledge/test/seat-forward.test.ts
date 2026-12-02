@@ -320,3 +320,28 @@ describe('a keyed send whose effect cannot be saved (review of 3447944b, finding
     expect(typed('ledge-a').filter(t => t.includes('Joffrey')).length).toBeLessThanOrEqual(1);
   });
 });
+
+describe('review of d82e74b7: a retry after a failed journal write saves it again', () => {
+  it('real journals on a missing directory: not_saved, then the same retries once the disk is back are saved, without a second effect (finding 1)', async () => {
+    const { mkdirSync, existsSync } = await import('node:fs');
+    const { fileJournal } = await import('../src/daemon/mailbox.js');
+    const { tasksJournal } = await import('../src/daemon/tasks.js');
+    const { retryKeysJournal } = await import('../src/daemon/retryKeys.js');
+    const dir = join(mkdtempSync(join(tmpdir(), 'ledge-disk-back-')), 'absent');
+    await srv.close();
+    srv = await startServer({ store, tmux, port: 0, history: new History({ dir: mkdtempSync(join(tmpdir(), 'ledge-seat-forward-history-')) }), seatForward: fwd.f,
+      openrig: { state: async () => STATE } as never,
+      mail: fileJournal(join(dir, 'mail.json')), tasks: tasksJournal(join(dir, 'tasks.json')), retryKeys: retryKeysJournal(join(dir, 'keys.json')) });
+    const msg = { type: 'session.message', rid: 'ext:gw:mr118', from: 'ext:gw', external: 'gw', to: 'Pim', text: 'Joffrey a commenté' };
+    const give = { type: 'task.cmd', rid: 'ext:gw:t118', by: 'ext:gw', external: 'gw', op: 'give', to: 'Pim', title: 'Relis !118' };
+    expect(await ask(msg, 'message.ack')).toMatchObject({ outcome: 'refused', code: 'not_saved' });
+    expect(await ask(give, 'task.result')).toMatchObject({ code: 'not_saved' });
+    mkdirSync(dir);
+    expect(await ask(msg, 'message.ack')).toMatchObject({ outcome: expect.stringMatching(/accepted|queued/) });
+    expect((await ask(give, 'task.result')).task).toMatchObject({ title: 'Relis !118', key: 'ext:gw:t118' });
+    expect(existsSync(join(dir, 'mail.json'))).toBe(true);
+    expect((JSON.parse(readFileSync(join(dir, 'tasks.json'), 'utf8')) as Array<{ key?: string }>).filter(t => t.key === 'ext:gw:t118')).toHaveLength(1);
+    expect((JSON.parse(readFileSync(join(dir, 'keys.json'), 'utf8')) as Array<{ rid: string }>).map(k => k.rid).sort()).toEqual(['ext:gw:mr118', 'ext:gw:t118']);
+    expect(typed('ledge-a').filter(t => t.includes('Joffrey')).length).toBeLessThanOrEqual(1);
+  });
+});

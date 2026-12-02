@@ -9,7 +9,7 @@ import { jsonJournal, type Journal } from './journal.js';
  * standing. The answer a refusal gave is not kept, so a retry may succeed. The last KEYS_MAX keys are kept, journaled.
  *
  * Durability is ordered, not transactional: a key is written only once the effect's own journal (`durable`: the mailbox's,
- * the tasks') is on disk, and the answer waits for that. A crash in between can make a retry run again (the effect's own
+ * the tasks') is on disk, and the answer waits for both. A crash in between can make a retry run again (the effect's own
  * dedup by rid usually absorbs it; a message forwarded with `rig send` would go twice), never lose an accepted send:
  * at least once on a crash, as the spec says (§5.1).
  */
@@ -58,10 +58,17 @@ export function createRetryKeys(journal?: RetryKeysJournal, durable: () => Promi
       const answer = (async (): Promise<A> => {
         const a = await run();
         if (o.refused(a)) return a;
-        // The effect on disk first, then its key: a crash between them repeats the send, never loses it. A failed write
-        // records no key and is the sender's failure: nothing attests the send.
-        try { await durable(); } catch (e) { return o.notSaved ? o.notSaved((e as Error).message) : Promise.reject(e); }
-        remember(rid, print, a); save();
+        // The effect on disk first, then its key, both before the answer: a crash between them repeats the send, never
+        // loses it. A failed write of either keeps no key and is the sender's failure; its retry runs again (the effect's
+        // own dedup absorbs it, else a duplicate, within the at-least-once of §5.1) and saves both again.
+        try {
+          await durable();
+          remember(rid, print, a); save();
+          await journal?.flush?.();
+        } catch (e) {
+          if (answered.get(rid)?.done === a) answered.delete(rid);
+          return o.notSaved ? o.notSaved((e as Error).message) : Promise.reject(e);
+        }
         return a;
       })();
       running.set(rid, { print, answer });

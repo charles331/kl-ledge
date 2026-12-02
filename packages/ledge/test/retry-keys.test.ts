@@ -126,6 +126,37 @@ describe('review of 3447944b: the whole send shared, a failed write, the bound',
   });
 });
 
+describe('review of d82e74b7: a retry saves again, the key journal is awaited', () => {
+  it('a real file journal whose write failed writes its last state again at flush, without a new change (finding 1)', async () => {
+    const { mkdtempSync, mkdirSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+    const { jsonJournal } = await import('../src/daemon/journal.js');
+    const dir = join(mkdtempSync(join(tmpdir(), 'ledge-journal-')), 'absent');
+    const j = jsonJournal<number[]>(join(dir, 'mail.json'), 'mailbox', raw => raw as number[]);
+    j.save([1]);
+    await expect(j.flush()).rejects.toThrow(/ENOENT/);
+    await expect(j.flush()).rejects.toThrow(/ENOENT/);
+    mkdirSync(dir);
+    await expect(j.flush()).resolves.toBeUndefined();
+    expect(j.load()).toEqual([1]);
+  });
+  it('a failed write of keys.json is not_saved, keeps no key; the retry saves it, and after a restart the key still refuses another send (finding 2)', async () => {
+    const { mkdtempSync, mkdirSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+    const { retryKeysJournal } = await import('../src/daemon/retryKeys.js');
+    const dir = join(mkdtempSync(join(tmpdir(), 'ledge-keys-')), 'absent'); const path = join(dir, 'keys.json');
+    const opts = { ...o, notSaved: (why: string) => `non enregistré : ${why}` };
+    const keys = createRetryKeys(retryKeysJournal(path)); let runs = 0;
+    const run = async () => `remis ${++runs}`;
+    expect(await keys.once('ext:gw:k', 'p1', run, opts)).toMatch(/^non enregistré : .*ENOENT/);
+    mkdirSync(dir);
+    expect(await keys.once('ext:gw:k', 'p1', run, opts)).toBe('remis 2');
+    expect(await keys.once('ext:gw:k', 'p1', run, opts)).toBe('remis 2');
+    const restarted = createRetryKeys(retryKeysJournal(path));
+    expect(await restarted.once('ext:gw:k', 'p2', run, opts)).toBe('réutilisée');
+    expect(await restarted.once('ext:gw:k', 'p1', run, opts)).toBe('remis 2');
+    expect(runs).toBe(2);
+  });
+});
+
 describe('requestPrint and isRetryKey', () => {
   it('fields are framed: a newline moved from one field to the next is another print', () => {
     expect(requestPrint(['task', 'Max', 'A\nB', 'C'])).not.toBe(requestPrint(['task', 'Max', 'A', 'B\nC']));
