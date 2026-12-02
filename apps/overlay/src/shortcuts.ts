@@ -25,7 +25,7 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
   /** Reopen combinations being let go: registering them again waits for Windows to have done it. */
   const releasing = new Map<string, Promise<void>>();
   const tried = new Map<string, ReturnType<typeof setTimeout>>();
-  const fixed: (() => void)[] = [];
+  const fixed: (() => void | Promise<void>)[] = [];
   let disposed = false;
   /** The reopen combination held and in effect (null until Windows gave one), and the setting's (`wanted`), which differs while
    *  Windows refuses it: the held one keeps working, and is the one released when a later setting is given. */
@@ -41,6 +41,8 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
     void settled.then(() => { if (tail === settled) tail = null; });
     return run;
   };
+  /** Lets keys go for good, as the island closes: a release Windows fails is let pass, as nothing will ask for those keys again. */
+  const letGo = async (off: () => void | Promise<void>): Promise<void> => { try { await off(); } catch { /* the island is closing */ } };
   const say = () => { if (!disposed) publish({ reopen: { ...status.reopen }, newSession: { ...status.newSession }, theme: { ...status.theme } }); };
 
   /** Registers `keys` for reopening; true when Windows gave them (or they were held already). */
@@ -53,7 +55,7 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
     if (!accel) return false;
     try {
       const release = await register(accel, () => handlers.reopen());
-      if (disposed) { release(); return false; }
+      if (disposed) { await letGo(release); return false; }
       held.set(keys, release);
       return true;
     } catch { return false; }
@@ -85,7 +87,7 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
       const fixedDone = ([['newSession', () => handlers.newSession()], ['theme', () => handlers.theme()]] as const).map(async ([name, fn]) => {
         try {
           const off = await register(toAccelerator(status[name].keys)!, fn);
-          if (disposed) off(); else { fixed.push(off); status[name].active = true; }
+          if (disposed) await letGo(off); else { fixed.push(off); status[name].active = true; }
         } catch { status[name].active = false; }
       });
       await Promise.all([...fixedDone, this.setReopen(reopen)]);
@@ -120,10 +122,10 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
       });
     },
     status: (): ShortcutsStatus => ({ reopen: { ...status.reopen }, newSession: { ...status.newSession }, theme: { ...status.theme } }),
-    dispose(): void {
+    /** Lets every shortcut go as the island closes; settles once Windows answered for each, and never rejects. */
+    async dispose(): Promise<void> {
       disposed = true;
-      for (const k of [...held.keys()]) void release(k);
-      fixed.splice(0).forEach(off => off());
+      await Promise.all([...[...held.keys()].map(release), ...fixed.splice(0).map(letGo)]);
     }
   };
 }

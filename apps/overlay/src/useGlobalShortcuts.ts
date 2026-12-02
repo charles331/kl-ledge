@@ -31,7 +31,7 @@ export function useGlobalShortcuts(reopen: string, handlers: ShortcutHandlers, r
       });
     };
     window.addEventListener('storage', onStorage);
-    return () => { window.removeEventListener('storage', onStorage); c.dispose(); ctl.current = null; };
+    return () => { window.removeEventListener('storage', onStorage); void c.dispose(); ctl.current = null; };
     // The controller lives as long as the island; the setting's changes go through setReopen below.
   }, [register]); // eslint-disable-line react-hooks/exhaustive-deps
 
