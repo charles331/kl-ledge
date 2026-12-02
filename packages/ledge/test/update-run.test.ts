@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { DaemonInfo, ServerMessage } from '@ledge/protocol';
-import { createDaemonUpdater, npmCommand, npmEnv, lastLines, realUpdaterDeps, type UpdaterDeps } from '../src/update/run-update.js';
+import { createDaemonUpdater, npmCommand, npmEnv, lastLines, realUpdaterDeps, setupCommand, redactNetwork, SETUP_COMMAND, type UpdaterDeps } from '../src/update/run-update.js';
 
 const NPM_INFO: DaemonInfo = { version: '0.2.2', install: 'npm', systemd: true };
 function deps(over: Partial<UpdaterDeps> = {}): UpdaterDeps & { calls: string[] } {
@@ -9,6 +9,8 @@ function deps(over: Partial<UpdaterDeps> = {}): UpdaterDeps & { calls: string[] 
     calls, execPath: '/home/u/.local/share/nvm/v26.7.0/bin/node',
     info: () => NPM_INFO, atRisk: async () => false,
     npm: async cmd => { calls.push(`npm ${cmd.file} ${cmd.args.join(' ')}`); return { code: 0, output: 'added 1 package' }; },
+    npmRoot: async npm => { calls.push(`root ${npm}`); return '/home/u/.local/share/nvm/v26.7.0/lib/node_modules'; },
+    setup: async cmd => { calls.push(`setup ${cmd.file} ${cmd.args.join(' ')}`); return { code: 0, output: 'Claude Code hooks already present' }; },
     restart: async () => { calls.push('restart'); return 0; }, save: async () => { calls.push('save'); },
     ...over
   };
@@ -29,6 +31,19 @@ describe('npmEnv', () => {
   });
 });
 
+describe('setupCommand', () => {
+  it('runs the setup of the package npm just installed, with the daemon node, in update mode', () => {
+    expect(setupCommand('/n/v26/bin/node', '/n/v26/lib/node_modules')).toEqual({ file: '/n/v26/bin/node', args: ['/n/v26/lib/node_modules/@paradow/ledge/dist/cli/index.js', 'setup', '--from-update'] });
+  });
+});
+
+describe('redactNetwork', () => {
+  it('replaces the network values by their names and leaves the rest', () => {
+    const env = { HTTPS_PROXY: 'http://user:pw@proxy:8080', no_proxy: 'localhost', PATH: '/usr/bin' };
+    expect(redactNetwork('via http://user:pw@proxy:8080 and localhost in /usr/bin', env)).toBe('via <HTTPS_PROXY> and <no_proxy> in /usr/bin');
+  });
+});
+
 describe('lastLines', () => {
   it('keeps the end of npm output, without blank lines', () => {
     expect(lastLines('a\n\nnpm ERR! code EACCES\nnpm ERR! path /usr/local/lib/node_modules\n\n', 2)).toBe('npm ERR! code EACCES\nnpm ERR! path /usr/local/lib/node_modules');
@@ -36,11 +51,38 @@ describe('lastLines', () => {
 });
 
 describe('createDaemonUpdater', () => {
-  it('installs, says so, saves the journal, then restarts', async () => {
+  it('installs, runs the new version\'s setup, says so, saves the journal, then restarts', async () => {
     const d = deps(); const { sent, send } = collect();
     await createDaemonUpdater(d).update('0.3.0', send);
     expect(sent).toEqual([{ type: 'update.progress', version: '0.3.0', step: 'installing' }, { type: 'update.progress', version: '0.3.0', step: 'restarting' }]);
-    expect(d.calls).toEqual(['npm /home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.3.0', 'save', 'restart']);
+    expect(d.calls).toEqual([
+      'npm /home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.3.0',
+      'root /home/u/.local/share/nvm/v26.7.0/bin/npm',
+      'setup /home/u/.local/share/nvm/v26.7.0/bin/node /home/u/.local/share/nvm/v26.7.0/lib/node_modules/@paradow/ledge/dist/cli/index.js setup --from-update',
+      'save', 'restart'
+    ]);
+  });
+  it('reports a failed setup with its last line and ledge setup, does not restart, and is no longer busy', async () => {
+    const d = deps({ setup: async () => ({ code: 1, output: 'Claude Code hooks already present\n\nledge: settings.json is not valid JSON, not modified\n' }) });
+    const u = createDaemonUpdater(d); const { sent, send } = collect();
+    await u.update('0.3.0', send);
+    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'setup-failed', detail: 'ledge: settings.json is not valid JSON, not modified', command: SETUP_COMMAND });
+    expect(SETUP_COMMAND).toBe('ledge setup');
+    expect(d.calls).not.toContain('save');
+    expect(d.calls).not.toContain('restart');
+    expect(u.running()).toBe(false);
+  });
+  it('does not run a setup it cannot find, nor restart', async () => {
+    const d = deps({ npmRoot: async () => null }); const { sent, send } = collect();
+    await createDaemonUpdater(d).update('0.3.0', send);
+    expect(sent.at(-1)).toMatchObject({ type: 'update.failed', reason: 'setup-failed', command: 'ledge setup' });
+    expect(d.calls.some(c => c.startsWith('setup'))).toBe(false);
+    expect(d.calls).not.toContain('restart');
+  });
+  it('runs no setup when npm failed', async () => {
+    const d = deps({ npm: async () => ({ code: 1, output: 'npm ERR!' }) });
+    await createDaemonUpdater(d).update('0.3.0', collect().send);
+    expect(d.calls.some(c => c.startsWith('setup') || c.startsWith('root'))).toBe(false);
   });
   it('stays busy once the restart is requested', async () => {
     const u = createDaemonUpdater(deps()); const b = collect();

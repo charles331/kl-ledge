@@ -4,14 +4,29 @@ import { runFile } from '../tmux.js';
 import { loginShellEnv } from '../shell-path.js';
 import { log } from '../log.js';
 import { tmuxServerAtRisk, SERVICE } from './guard.js';
+import { NETWORK_VARS } from '../cli/setup.js';
 
 export const PACKAGE = '@paradow/ledge';
 const NPM_TIMEOUT_MS = 3 * 60_000;
+const SETUP_TIMEOUT_MS = 60_000;
 const RESTART_COMMAND = 'systemctl --user restart ledge-daemon';
+/** What the person runs in WSL when the update's own setup failed. */
+export const SETUP_COMMAND = 'ledge setup';
 
 /** The npm of the node running the daemon: under nvm, the one on PATH may be another node's (and need sudo). */
 export const npmCommand = (execPath: string, version: string) => ({ file: join(dirname(execPath), 'npm'), args: ['i', '-g', `${PACKAGE}@${version}`] });
 export const lastLines = (output: string, n = 3) => output.split('\n').map(l => l.trimEnd()).filter(Boolean).slice(-n).join('\n');
+
+/**
+ * The setup of the version npm just installed, under the npm's global root, run by the daemon's node: not the running
+ * daemon's code, nor whatever `ledge` comes first on PATH. `--from-update` keeps the unit's network lines, leaves the
+ * restart to the update and skips the wsl.exe check (setup.ts).
+ */
+export const setupCommand = (execPath: string, npmRoot: string) => ({ file: execPath, args: [join(npmRoot, PACKAGE, 'dist', 'cli', 'index.js'), 'setup', '--from-update'] });
+
+/** Replaces the value of every network variable set in `env` by its name: a proxy URL can carry a password. */
+export const redactNetwork = (text: string, env: NodeJS.ProcessEnv): string =>
+  NETWORK_VARS.reduce((t, k) => { const v = env[k]?.trim(); return v && v.length >= 4 ? t.split(v).join(`<${k}>`) : t; }, text);
 
 /** npm's bin is `#!/usr/bin/env node`: the service PATH has no nvm, so put the daemon's own node first. */
 export const npmEnv = (execPath: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({ ...env, PATH: `${dirname(execPath)}:${env.PATH ?? ''}` });
@@ -20,13 +35,22 @@ export interface UpdaterDeps {
   info: () => DaemonInfo;
   atRisk: () => Promise<boolean>;
   npm: (cmd: { file: string; args: string[] }) => Promise<{ code: number; output: string }>;
+  /** Where that npm installs global packages (`npm root -g`); null when it does not say. */
+  npmRoot: (npm: string) => Promise<string | null>;
+  /** Runs the new version's setup; its output has no network value. */
+  setup: (cmd: { file: string; args: string[] }) => Promise<{ code: number; output: string }>;
   /** The exit code of the restart request. */
   restart: () => Promise<number>;
   save: () => Promise<void>;
   execPath?: string;
 }
 
-/** Spec 2026-10-12 auto-update §6: every refusal leaves the install untouched; the restart comes only after npm succeeded. */
+/**
+ * Spec 2026-10-12 auto-update §6: every refusal leaves the install untouched; the restart comes only after npm succeeded.
+ * Then the new version's `ledge setup` rewrites the hooks and the unit (new node or script path, proxy lines kept). When it
+ * fails, the daemon is not restarted: npm's files are on disk, but a setup that fails can mean a broken install, and the
+ * running daemon is the one that can still report it and take another update; the person is told to run `ledge setup`.
+ */
 export function createDaemonUpdater(deps: UpdaterDeps) {
   let busy = false; let restarting = false;
   /** Saves the journal, then asks systemd for the restart; when systemctl refuses, this process keeps running and says so. */
@@ -55,6 +79,13 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
         log(`update: ${shown}`);
         const r = await deps.npm(cmd);
         if (r.code !== 0) { log(`update: npm failed (${r.code})\n${r.output}`); return send({ type: 'update.failed', version, reason: 'npm-failed', detail: lastLines(r.output), command: shown }); }
+        const root = await deps.npmRoot(cmd.file);
+        if (!root) { log('update: npm root -g gave no folder, setup not run'); return send({ type: 'update.failed', version, reason: 'setup-failed', detail: 'npm root -g gave no folder', command: SETUP_COMMAND }); }
+        const setup = setupCommand(deps.execPath ?? process.execPath, root);
+        log(`update: ${setup.file} ${setup.args.join(' ')}`);
+        const s = await deps.setup(setup);
+        log(`update: ledge setup ${s.code === 0 ? 'done' : `failed (${s.code})`}\n${s.output}`);
+        if (s.code !== 0) return send({ type: 'update.failed', version, reason: 'setup-failed', detail: lastLines(s.output, 1), command: SETUP_COMMAND });
         // The new version is installed: if systemd refuses, this one keeps running and the person is told how to restart it.
         await restartService(version, send);
       } catch (e) {
@@ -81,14 +112,26 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
 }
 
 export function realUpdaterDeps(opts: { info: DaemonInfo; save: () => Promise<void>; /** OMP processes the daemon itself owns: restarting it would end each of them (spec 2026-10-20 §6). */ ownedLive?: () => number }): UpdaterDeps {
+  const env = async () => npmEnv(process.execPath, { ...process.env, ...(await loginShellEnv()) });
   return {
     info: () => opts.info,
     atRisk: async () => (opts.ownedLive?.() ?? 0) > 0 || await tmuxServerAtRisk(),
     npm: async cmd => {
-      const env = npmEnv(process.execPath, { ...process.env, ...(await loginShellEnv()) });
-      const r = await runFile(cmd.file, cmd.args, env, { timeoutMs: NPM_TIMEOUT_MS });
+      const r = await runFile(cmd.file, cmd.args, await env(), { timeoutMs: NPM_TIMEOUT_MS });
       const output = `${r.stdout}\n${r.stderr}`;
       return r.code === 124 ? { code: 124, output: `npm timed out after 3 minutes\n${output}` } : { code: r.code, output };
+    },
+    npmRoot: async npm => {
+      const r = await runFile(npm, ['root', '-g'], await env(), { timeoutMs: NPM_TIMEOUT_MS });
+      const root = r.stdout.trim().split('\n').pop()?.trim();
+      return r.code === 0 && root ? root : null;
+    },
+    // The daemon's environment plus the login shell's: setup reads HOME, CODEX_HOME, LEDGE_HOME there; the unit's network lines it keeps itself.
+    setup: async cmd => {
+      const e = await env();
+      const r = await runFile(cmd.file, cmd.args, e, { timeoutMs: SETUP_TIMEOUT_MS });
+      const output = redactNetwork(`${r.stdout}\n${r.stderr}`, { ...process.env, ...e });
+      return r.code === 124 ? { code: 124, output: `${output}\nledge setup timed out after 1 minute` } : { code: r.code, output };
     },
     // --no-block: this systemctl runs inside the cgroup being stopped; the job must not depend on it staying alive.
     restart: async () => (await runFile('systemctl', ['--user', 'restart', '--no-block', SERVICE])).code,
