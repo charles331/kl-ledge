@@ -32,8 +32,8 @@ These are fields only; no screen changes.
 **Task fields** (`tasks.ts`), all optional:
 - `giverMachine {daemonId, name, task}`, on the owner's side (the VM): a giver on another machine. `task` is the id of the
   giver's copy.
-- `ownerMachine {entry, name}`, on the giver's side (the PC): its copy of a task given to another machine. `entry` is the
-  machine's entry id, `name` the address of the machine.
+- `ownerMachine {link, name}`, on the giver's side (the PC): its copy of a task given to another machine. `link` is the
+  outbox key it went by (`out:<entry>` or `in:<daemonId>`), `name` the address of the machine.
 - `seenAt`, on a copy: when the owner's machine last told its state.
 
 **Peer items** (`peer.ts`), as `PeerItem` kinds:
@@ -83,7 +83,7 @@ and 300 (D3).
 ## 3. The giver's side (the PC)
 
 **`give` to `<machine>:<nom>`.**
-- In `task.cmd`, the server calls `hub.addressTask` before the seat route (an OpenRig seat routes locally as before).
+- In `task.cmd`, the server calls `hub.address(to).give` before the seat route (an OpenRig seat routes locally as before).
 - The hub makes the copy first: `tasks.copy(…)`, state `open`, `ownerMachine` set. It then puts the `task` item in the
   outbox and waits for the ack as a message does.
 - The answer, all as `task.result`:
@@ -98,12 +98,13 @@ and 300 (D3).
 - `cancel` closes the copy at once (`refused`, cancelled) and puts `task.cancel` in the outbox. A later change from the
   owner overrides the copy: the owner's state is the truth.
 
-**A `task.change`.** It is accepted only for a copy whose `ownerMachine.entry` is that link's entry, or, on an inbound
-link, whose recorded daemon is that link's. The copy is updated (state, owner, result, log line, `seenAt`), and the giver
+**A `task.change`.** It is accepted only for a copy whose `ownerMachine.link` is that link's key (`out:<entry>`, or on an inbound
+link `in:<daemonId>`). The copy is updated (state, owner, result, log line, `seenAt`), and the giver
 gets a `<ledge-task>` from `VM:Otto` as for a local change.
 
 **Resync.**
-- At each link, the giver side sends `peer.tasks` with its open copies there.
+- At each link, the giver side sends `peer.tasks` with its open copies there whose give left the outbox: a give still
+  waiting there may reach the owner after the question, so the owner's silence about it would mean nothing.
 - The answers settle each copy. An id in `unknown` closes its copy `dropped`, with the log line « expirée sur VM avant
   que son résultat te parvienne », and the giver is told.
 - The resync runs on both directions of a link: a VM session may give a PC session a task within a contact (D4).

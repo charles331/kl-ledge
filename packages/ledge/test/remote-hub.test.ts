@@ -1,95 +1,6 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import type { WebSocket } from 'ws';
-import type { Machine, MessageAck, PeerFrame, Session } from '@ledge/protocol';
-import { Store } from '../src/daemon/store.js';
-import { createMailbox, type Mailbox } from '../src/daemon/mailbox.js';
-import { createHub, type Hub } from '../src/daemon/remote/hub.js';
-import { createPeerState, type PeerState } from '../src/daemon/remote/state.js';
-import { createOutbox, OUT_TTL_MS } from '../src/daemon/remote/outbox.js';
-import { createSeen } from '../src/daemon/remote/seen.js';
-import type { AttemptHandlers, Classified, Hello, PeerChannel } from '../src/daemon/remote/link.js';
-
-const T0 = '2026-12-02T20:00:00.000Z';
-const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0)); };
-const mk = (id: string, name: string, extra: Partial<Session> = {}): Session => ({ id, name, tool: 'claude', cwd: '/w/ledge', project: 'ledge', title: name,
-  tmuxSession: `ledge-${id}`, state: 'idle', helpers: [], startedAt: T0, lastActivityAt: T0, source: 'launcher', ...extra });
-const msg = (from: string, to: string, text = 'bonjour', rid = `r-${Math.random()}`) => ({ type: 'session.message' as const, rid, from, to, text });
-
-/** A fake `/peer` WebSocket: what the hub's acceptInbound sees on the declared side. */
-class FakeWs extends EventEmitter {
-  readyState = 1; readonly OPEN = 1; out: (data: string) => void = () => {};
-  send(data: string) { if (this.readyState === 1) this.out(data); }
-  close() { if (this.readyState !== 1) return; this.readyState = 3; this.emit('close', 1000); }
-  terminate() { this.close(); }
-}
-
-type Side = { hub: Hub; store: Store; box: Mailbox; typed: Array<[string, string]>; state: PeerState; answer: () => Promise<string | null> };
-const hubs: Hub[] = [];
-afterEach(() => { for (const h of hubs.splice(0)) h.stop(); });
-
-let clock = T0;
-function side(hostname: string, o: { attempt?: (alias: string, hello: Hello, h: AttemptHandlers) => { stop(): void }; timers?: Array<() => void>; flushLocal?: () => Promise<void> } = {}): Side {
-  const dir = mkdtempSync(join(tmpdir(), `hub-${hostname}-`));
-  const store = new Store({ journalPath: join(dir, 'j.json') });
-  const typed: Array<[string, string]> = [];
-  const state = createPeerState({ idFile: join(dir, 'daemon-id'), hostname, now: () => clock });
-  let hub: Hub | undefined;
-  const s = { answer: async () => null as string | null } as Side;
-  const box = createMailbox({ store, typing: new Set(), now: () => clock, sent: { record() {}, mark() {} },
-    replyTo: (id, text) => { typed.push([id, text]); return s.answer(); }, remoteFailed: (m, r) => hub!.remoteFailed(m, r) });
-  hub = createHub({ state, outbox: createOutbox({ now: () => clock }), seen: createSeen({ now: () => clock }), version: '0.73.0', store, now: () => clock,
-    deliver: async (m, remote) => box.submit(m, { remote }), notify: (t, text, rid) => box.notify(t, text, rid), sent: { record() {}, mark() {} },
-    flushLocal: o.flushLocal ?? (async () => {}), ackWaitMs: 200, directoryMs: 1, expireEveryMs: 10, ...(o.attempt ? { attempt: o.attempt } : {}),
-    setTimer: fn => { o.timers?.push(fn); return 1; }, clearTimer: () => {} });
-  hubs.push(hub);
-  return Object.assign(s, { hub, store, box, typed, state });
-}
-
-/** PC declares VM (entry `vm`, label `VM`); the link runs in memory while `up` says so, and `drop` loses frames. */
-function pair(o: { vmHost?: string; flushLocal?: () => Promise<void> } = {}) {
-  clock = T0;
-  const net = { up: true, dropAcksFromVm: 0, timers: [] as Array<() => void>, ws: undefined as FakeWs | undefined, failWith: undefined as Classified | undefined };
-  let vm: Side = side(o.vmHost ?? 'VM', { flushLocal: o.flushLocal });
-  const pc = side('PC', { timers: net.timers, attempt: (_alias, hello, h) => {
-    if (!net.up) { queueMicrotask(() => h.failed(net.failWith ?? { state: 'unreachable' })); return { stop() {} }; }
-    const ws = new FakeWs(); net.ws = ws;
-    let linked = false;
-    const channel: PeerChannel = { send: f => { if (ws.readyState === 1) ws.emit('message', Buffer.from(JSON.stringify(f))); }, close: () => { ws.close(); } };
-    ws.out = data => {
-      const f = JSON.parse(data) as PeerFrame;
-      if (!linked) { if (f.type === 'peer.welcome') { linked = true; h.linked(f, channel); } else h.failed({ state: 'broken' }); return; }
-      if (f.type === 'peer.ack' && net.dropAcksFromVm > 0) { net.dropAcksFromVm--; return; }
-      h.frame(f);
-    };
-    ws.on('close', () => { if (linked) h.closed('gone'); });
-    vm.hub.accept(ws as unknown as WebSocket);
-    queueMicrotask(() => ws.emit('message', Buffer.from(JSON.stringify(hello))));
-    return { stop: () => ws.close() };
-  } });
-  const machines: Machine[] = [{ id: 'local', label: 'Local' }, { id: 'vm', label: 'VM', ssh: 'vm' }];
-  pc.store.upsert(mk('c1', 'Nova')); pc.store.upsert(mk('p1', 'Pim'));
-  vm.store.upsert(mk('o1', 'Otto')); vm.store.upsert(mk('v2', 'Vic'));
-  pc.hub.machinesChanged(machines);
-  return { pc, get vm() { return vm; }, set vm(v: Side) { vm = v; }, net, machines,
-    /** Takes the link down (the VM's daemon restarting, or the network). */
-    down() { net.up = false; net.ws?.close(); },
-    /** Brings it back: the supervisor's next try. */
-    async up() { net.up = true; net.timers.splice(0).forEach(fn => fn()); await flush(); },
-    async retry() { net.timers.splice(0).forEach(fn => fn()); await flush(); } };
-}
-async function send(s: Side, from: string, to: string, text?: string, rid?: string): Promise<MessageAck> {
-  const m = msg(from, to, text, rid);
-  const a = s.hub.address(m.to);
-  if (!a) return s.box.submit(m);
-  if (a.kind === 'local') return s.box.submit({ ...m, to: a.to });
-  if (a.kind === 'refused') return a.ack(m.rid);
-  return a.send(m);
-}
-
+import { describe, it, expect } from 'vitest';
+import { OUT_TTL_MS } from '../src/daemon/remote/outbox.js';
+import { T0, clock, setClock, flush, mk, msg, side, pair, send } from './remote-pair.js';
 describe('cross-machine hub: two daemons over an in-memory link', () => {
   it('takes an answer to a message delivered there whose ack is late or lost, by the rid it answers', async () => {
     const t = pair();
@@ -191,9 +102,9 @@ describe('cross-machine hub: two daemons over an in-memory link', () => {
     await send(t.pc, 'c1', 'VM:Otto', 'bonjour');
     t.down();
     await flush();
-    clock = new Date(Date.parse(T0) + 29 * 24 * 3600 * 1000).toISOString();
+    setClock(new Date(Date.parse(T0) + 29 * 24 * 3600 * 1000).toISOString());
     expect((await send(t.vm, 'o1', 'PC:Nova', 'réponse valide')).outcome).toBe('held');
-    clock = new Date(Date.parse(T0) + 31 * 24 * 3600 * 1000).toISOString();
+    setClock(new Date(Date.parse(T0) + 31 * 24 * 3600 * 1000).toISOString());
     await t.up();
     expect(t.pc.typed.some(([id, text]) => id === 'c1' && text.includes('réponse valide'))).toBe(true);
   });
@@ -225,7 +136,7 @@ describe('cross-machine hub: two daemons over an in-memory link', () => {
     expect(ack).toMatchObject({ outcome: 'refused', code: 'no_contact', args: { to: 'Nova' } });
     expect(pc.typed).toEqual([]);
     // A contact past its 30 days is refused too.
-    clock = new Date(Date.parse(T0) + 31 * 24 * 3600 * 1000).toISOString();
+    setClock(new Date(Date.parse(T0) + 31 * 24 * 3600 * 1000).toISOString());
     expect((await send(vm, 'o1', 'PC:Nova')).code).toBe('no_contact');
   });
 
@@ -245,7 +156,7 @@ describe('cross-machine hub: two daemons over an in-memory link', () => {
     const t = pair();
     await flush();
     await send(t.pc, 'c1', 'VM:Otto');
-    clock = '2026-12-02T21:00:00.000Z';
+    setClock('2026-12-02T21:00:00.000Z');
     t.down(); await flush();
     // « injoignable depuis » the moment the link was lost, not since the PC first said hello.
     expect(t.vm.hub.status().find(m => m.direction === 'in')).toMatchObject({ address: 'PC', state: 'unreachable', since: clock });
@@ -285,7 +196,7 @@ describe('cross-machine hub: two daemons over an in-memory link', () => {
     await flush();
     t.down(); await flush();
     await send(t.pc, 'c1', 'VM:Otto', 'perdu');
-    clock = new Date(Date.parse(T0) + OUT_TTL_MS + 1000).toISOString();
+    setClock(new Date(Date.parse(T0) + OUT_TTL_MS + 1000).toISOString());
     // Written a week later, this one is not past its own week.
     await send(t.pc, 'c1', 'VM:Otto', 'retiré', 'r-later');
     await new Promise(r => setTimeout(r, 30)); await flush();

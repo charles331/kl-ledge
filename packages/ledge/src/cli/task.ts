@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { LEDGE_GIVER, TASK_TEXT_MAX, TASK_TITLE_MAX, taskClosed, type ClientMessage, type Task } from '@ledge/protocol';
+import { HELD_TEXT, LEDGE_GIVER, TASK_TEXT_MAX, TASK_TITLE_MAX, taskClosed, type ClientMessage, type Task } from '@ledge/protocol';
 import { connect, type Client } from '../client.js';
 import { presentedKey } from '../auth.js';
-import { bareArgs, heldLine, IN_SESSION, refusalLine, senderOf } from './from.js';
+import { bareArgs, IN_SESSION, refusalLine, senderOf } from './from.js';
 
 export const TASK_USAGE = `ledge task give <nom> "<titre>" ["<détail>"]   confier un travail à une session
 ledge task give ledge "<question>" "<options, recommandation>"   une décision pour l'utilisateur ; sa réponse te réveille
@@ -95,7 +95,7 @@ export async function taskOnClient(client: Client, args: string[], by: string, m
     const t = r.task!;
     // A give to another machine kept in the outbox: the copy exists here, the task there once the machine answers.
     if (op.op === 'give' && r.held) {
-      const held = heldLine({ code: r.held.why === 'down' ? 'held_down' : 'held_late', args: { machine: r.held.machine } });
+      const held = `en attente : ${HELD_TEXT[r.held.why].fr(r.held.machine)}`;
       return { line: external ? `tâche ${t.id}\n${held}` : `tâche ${t.id} pour ${t.ownerName}, ${held}`, code: 0 };
     }
     switch (op.op) {

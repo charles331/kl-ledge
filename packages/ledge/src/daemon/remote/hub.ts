@@ -419,14 +419,16 @@ export function createHub(d: HubDeps): Hub {
         if (copy?.ownerMachine?.link === link.key && last && (copy.state !== st.state || copy.result !== st.result))
           d.tasks.applyChange(link.key, { task: st.task, state: st.state, ownerName: st.ownerName, ...(st.result !== undefined ? { result: st.result } : {}), entry: last });
       }
-      for (const id of f.unknown) d.tasks.lost(link.key, id);
+      for (const id of f.unknown) if (!giving(link.key, id)) d.tasks.lost(link.key, id);
       d.tasks.seen(link.key);
     }
   }
-  /** At each link, the copies this machine still shows open there are asked about (§5.6). */
+  /** A copy whose give still waits in the outbox: the other machine cannot know it yet, so its silence about it means nothing. */
+  const giving = (key: string, copy: string) => d.outbox.items(key).some(i => i.kind === 'task' && i.task === copy);
+  /** At each link, the copies this machine still shows open there, and that machine took, are asked about (§5.6). */
   const syncs = new Map<string, string>();
   function syncTasks(key: string, channel: PeerChannel): void {
-    const ids = d.tasks?.openCopies(key) ?? [];
+    const ids = (d.tasks?.openCopies(key) ?? []).filter(id => !giving(key, id));
     if (!ids.length) return;
     const requestId = randomUUID(); syncs.set(requestId, key);
     if (syncs.size > 100) syncs.delete(syncs.keys().next().value!);
