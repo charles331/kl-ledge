@@ -1,6 +1,6 @@
 # External senders: a program outside Ledge sends a message or gives a task
 
-Date: 2026-12-02. Status: **draft, awaiting the owner's approval** (approaches A and "Ledge forwards", and fire-and-forget seat tasks, decided by the owner on 2026-12-02). No screen changes (see §5.6).
+Date: 2026-12-02. Status: **approved by the owner on 2026-12-02** (including the calls in §7) (approaches A and "Ledge forwards", and fire-and-forget seat tasks, decided by the owner on 2026-12-02). No screen changes (see §5.6).
 
 ## 1. Why
 
