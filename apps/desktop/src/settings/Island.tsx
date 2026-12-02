@@ -1,6 +1,7 @@
-import { useEffect, useState, type CSSProperties, type JSX } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type JSX } from 'react';
 import type { IslandPrefs } from '@ledge/protocol';
 import { autoScale, UI_SCALES, type UiScale } from '@ledge/ui/scale';
+import { registrableKey } from '@ledge/ui/globalShortcuts';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { Kbd } from '@ledge/ui/ui/Kbd';
 import { useI18n } from '../i18n/lang';
@@ -8,6 +9,7 @@ import { useDnd } from '../notify/prefs';
 import { Card, Row, Segmented, SwitchRow } from './controls';
 import { screenHere, screenValue, useIslandScreens, type IslandScreen } from './screens';
 import { useIslandSave } from './useIslandSave';
+import { inactive, takenByLedge, tryShortcut, useShortcutsStatus, type TryOutcome } from './globalShortcuts';
 import type { SettingsContext } from './SettingsPage';
 
 type Position = IslandPrefs['position'];
@@ -34,12 +36,27 @@ export function comboOf(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'met
 /** Settings › Island (settings.tsx, `island`): what was the island's own settings, now the local daemon's (`island` / `island.set`),
  *  shared with the island that applies them. Hidden, every other control is disabled. « Setting saved » once the daemon's broadcast
  *  holds the change (useIslandSave). */
-export function Island({ ctx }: { ctx: SettingsContext }): JSX.Element {
+export function Island({ ctx, tryKeys = tryShortcut }: { ctx: SettingsContext; /** Asks the island to try keys with Windows (tests swap it). */ tryKeys?: (keys: string) => Promise<TryOutcome> }): JSX.Element {
   const { t } = useI18n();
   const c = t.settings.island;
   const a = t.settings.appearance;
   const { island, machines, fleet, saved, notify } = ctx;
-  const { shown: p, refused, send } = useIslandSave(fleet, island, saved);
+  // A new reopen shortcut is « Setting saved » only once the daemon holds it and the island has it registered with Windows.
+  const shortcutSave = useRef<{ keys: string; what: string; held: boolean } | null>(null);
+  const status = useShortcutsStatus();
+  const sayShortcut = () => {
+    const w = shortcutSave.current;
+    if (!w?.held || status?.reopen.keys !== w.keys || !status.reopen.active) return;
+    shortcutSave.current = null;
+    saved(w.what);
+  };
+  const { shown: p, refused, send } = useIslandSave(fleet, island, what => {
+    const w = shortcutSave.current;
+    if (w && w.what === what) { w.held = true; sayShortcut(); } else saved(what);
+  });
+  useEffect(sayShortcut, [status]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The recorder's own refusal, under its row: a combination Ledge uses, or one Windows or the island did not take. */
+  const [recError, setRecError] = useState<string | null>(null);
   const screens = useIslandScreens();
   const [recording, setRecording] = useState(false);
   const localUp = machines.find(m => m.id === 'local')?.ready === true;
@@ -60,25 +77,44 @@ export function Island({ ctx }: { ctx: SettingsContext }): JSX.Element {
   const scaleOptions = (auto: number) => UI_SCALES.map(s => ({ value: toChoice(s), label: s === 'auto' ? a.autoAt(a.percent(auto)) : a.percent(s), wide: s === 'auto' }));
   const scaleLabel = (s: UiScale) => (s === 'auto' ? a.auto : a.percent(s));
 
-  // Recording: the next combination with Ctrl, Alt or ⊞ becomes the shortcut; Escape cancels; a key without them says why. The keys
-  // are taken before the app's own (Escape would leave Settings, Ctrl K open the search).
-  const latest = { p, set, notify, c };
+  // Recording: the next combination with Ctrl, Alt or ⊞ becomes the shortcut; Escape cancels; a key without them, or one no global
+  // shortcut can take, says why in a toast and the recorder keeps listening. A combination Ledge already uses is refused on the row
+  // (state 6). Any other is tried by the island with Windows first: only a combination Windows gives is saved (state 5); one it
+  // refuses, or a silent island, leaves the old one active (state 7). The keys are taken before the app's own (Escape would leave
+  // Settings, Ctrl K open the search).
+  const latest = { p, set, notify, c, t, tryKeys };
   useEffect(() => {
     if (!recording) return;
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault(); e.stopImmediatePropagation();
-      if (e.key === 'Escape') { setRecording(false); return; }
+      const { p, c, t } = latest;
+      if (e.key === 'Escape') { setRecording(false); setRecError(null); return; }
       const combo = comboOf(e);
       if (combo === null) return;
-      if (!e.ctrlKey && !e.altKey && !e.metaKey) { latest.notify(latest.c.needsModifier); return; }
-      setRecording(false);
-      if (combo !== latest.p.shortcut) latest.set('shortcut', { shortcut: combo }, latest.c.shortcutSaved(shownKeys(combo, latest.c.keyNames)));
+      if (!e.ctrlKey && !e.altKey && !e.metaKey) { latest.notify(c.needsModifier); return; }
+      if (!registrableKey(combo.split(' ').at(-1)!)) { latest.notify(c.keyNotGlobal); return; }
+      const shown = shownKeys(combo, c.keyNames);
+      if (combo === p.shortcut) { setRecording(false); setRecError(null); return; }
+      const what = takenByLedge(combo, t);
+      if (what !== null) { setRecError(c.takenByLedge(shown, what)); return; }
+      setRecording(false); setRecError(null);
+      const old = shownKeys(p.shortcut, c.keyNames);
+      void latest.tryKeys(combo).then(outcome => {
+        if (outcome === 'taken') { setRecError(c.takenOutside(shown, old)); return; }
+        if (outcome === 'silent') { setRecError(c.islandSilent(old)); return; }
+        const saidWhen = c.shortcutSaved(shown);
+        shortcutSave.current = { keys: combo, what: saidWhen, held: false };
+        latest.set('shortcut', { shortcut: combo }, saidWhen);
+      });
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   });
   useEffect(() => { if (off) setRecording(false); }, [off]);
   const keys = shownKeys(p.shortcut, c.keyNames);
+  /** The reopen shortcut Windows did not give the island at startup (state 8). */
+  const reopenOff = inactive(status, 'reopen', p.shortcut);
+  const shortcutHint = recording ? c.recordingHint : reopenOff ? <>{c.shortcutHint} <span className="set-warn">{c.startupInactive(keys)}</span></> : c.shortcutHint;
 
   return (
     <>
@@ -104,11 +140,11 @@ export function Island({ ctx }: { ctx: SettingsContext }): JSX.Element {
       <Card title={c.does} hint={c.doesNote}>
         <SwitchRow label={c.quick} hint={c.quickHint} error={errorOf('quick')} checked={p.shows.quick} disabled={off} onChange={on => show('quick', on, on ? c.quickOn : c.quickOff)} />
         <SwitchRow label={c.finished} hint={c.finishedHint} error={errorOf('finished')} checked={p.shows.finished} disabled={off} onChange={on => show('finished', on, on ? c.finishedOn : c.finishedOff)} />
-        <Row label={c.shortcut} hint={recording ? c.recordingHint : c.shortcutHint} error={errorOf('shortcut')}>
+        <Row label={c.shortcut} hint={shortcutHint} error={recError ?? errorOf('shortcut')}>
           {describedBy => (
             <button type="button" className={recording ? 'key-recorder recording' : 'key-recorder'} disabled={off} aria-label={c.recorder(keys)} aria-describedby={describedBy}
-              onClick={() => setRecording(r => !r)}>
-              {recording ? c.press : <Kbd>{keys}</Kbd>}<span>{recording ? c.cancel : c.edit}</span>
+              onClick={() => { setRecError(null); setRecording(r => !r); }}>
+              {recording ? c.press : <span className="rec-keys"><Kbd>{keys}</Kbd>{reopenOff && <b className="set-tag warn">{t.settings.shortcuts.inactive}</b>}</span>}<span>{recording ? c.cancel : c.edit}</span>
             </button>
           )}
         </Row>

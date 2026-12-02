@@ -609,6 +609,11 @@ export const en: Messages = {
       shortcut: 'Shortcut to reopen a request', shortcutHint: 'Reopens the oldest waiting request, anywhere in Windows.', recordingHint: 'Press the combination you want. Esc to cancel.',
       recorder: (keys) => `Shortcut to reopen a request: ${keys}. Edit`, press: 'Press…', edit: 'Edit', cancel: 'Cancel',
       needsModifier: 'Add Ctrl, Alt or ⊞: the shortcut has to work anywhere in Windows.', shortcutSaved: (keys) => `Reopen a request: ${keys}`,
+      keyNotGlobal: 'This key cannot be a shortcut across Windows: choose a letter, a digit or a function key.',
+      takenByLedge: (keys, what) => `${keys} is already used for “${what}”. Press another combination.`,
+      takenOutside: (keys, old) => `${keys} is already taken by Windows or another app. ${old} stays active.`,
+      islandSilent: (old) => `The island did not answer: ${old} stays active. Try again in a moment.`,
+      startupInactive: (keys) => `${keys} is not active: Windows or another app already uses it. Choose another one.`,
       keyNames: { Win: '⊞' },
       refused: {
         offline: 'The local daemon is offline: nothing changed.', outdated: 'The local daemon is too old for the island’s settings: update it.',
@@ -616,8 +621,16 @@ export const en: Messages = {
       }
     },
     shortcuts: {
-      global: 'Anywhere in Windows', globalNote: 'These shortcuts work even when Ledge Desktop is closed to the notification area.',
-      globalRows: { island: 'Reopen the oldest request', newSession: 'New session', theme: 'Switch the theme', dnd: 'Do not disturb, from the island' },
+      global: 'Anywhere in Windows', globalNote: 'Ledge reserves these combinations across Windows, even when Ledge Desktop is closed to the notification area: other apps no longer receive them.',
+      globalRows: { island: 'Reopen the oldest request', newSession: 'New session', theme: 'Island theme, light or dark' },
+      island: 'In the island',
+      islandNote: (keys) => `When an island card is open and has the focus: after ${keys}, or a click on the island. Letters never act while you type an answer.`,
+      islandRows: {
+        yn: 'Allow / deny the request, when quick answers are on', digits: 'Pick a suggested answer', open: 'Open in Ledge Desktop',
+        dnd: 'Turn on Do not disturb', dndHint: 'The island folds. Turn it off from the title bar’s bell or the notification area icon.',
+        esc: 'Fold the island; the request keeps waiting'
+      },
+      inactive: 'Not active', inactiveHint: 'Windows or another app already uses these keys.', navInactive: 'A shortcut is not active',
       edit: 'Edit', editLabel: 'Edit the island’s shortcut',
       title: 'In Ledge Desktop',
       note: 'Y and N act only on the pinned request of the open session, never while typing.'

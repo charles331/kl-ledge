@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { DEFAULT_ISLAND_PREFS, type ClientMessage, type IslandPrefs } from '@ledge/protocol';
-import { test, expect, seedAtelier } from './fixtures';
+import { test, expect, seedAtelier, fakeIsland } from './fixtures';
 import { eight, fakeDaemon, twoProjects } from './daemon';
 
 test.beforeEach(async ({ page }) => {
@@ -119,6 +119,8 @@ test('« Show the island » off: everything else is disabled, the preview is emp
 test('the shortcut recorder: Edit, a key without Ctrl, Alt or ⊞ is refused, Escape cancels in place, Ctrl Alt K is sent and shown in Keyboard shortcuts', async ({ page }) => {
   const daemon = await fakeDaemon(page, eight, { projects: twoProjects });
   await page.goto('/'); await booted(page);
+  // The island (another window of the app) tries each new combination with Windows before it is saved.
+  await fakeIsland(page);
   await openIsland(page);
   await expect(recorder(page)).toHaveText('Ctrl Alt LEdit');
   await recorder(page).click();

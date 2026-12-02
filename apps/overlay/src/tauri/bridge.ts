@@ -141,24 +141,35 @@ export async function foregroundIsTerminal(): Promise<boolean> {
 }
 
 let shortcutPlugin: Promise<typeof import('@tauri-apps/plugin-global-shortcut')> | null = null;
-/** Ctrl+Alt+<key>: a global shortcut under Tauri, a window key binding in the browser. */
-function globalShortcut(key: string, fn: () => void): () => void {
-  if (!inTauri()) { const h = (e: KeyboardEvent) => { if (e.ctrlKey && e.altKey && e.key.toLowerCase() === key) fn(); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }
-  const accel = `Ctrl+Alt+${key.toUpperCase()}`;
-  let off = () => {}; let disposed = false;
-  shortcutPlugin ??= import('@tauri-apps/plugin-global-shortcut');
-  shortcutPlugin.then(async ({ register, unregister }) => {
-    await register(accel, e => { if (e.state === 'Pressed') fn(); });
-    off = () => { unregister(accel).catch(() => {}); };
-    if (disposed) off();
-  }).catch(() => {});
-  return () => { disposed = true; off(); };
+
+/** Whether a key press is the accelerator `accel` (`Ctrl+Alt+K`, `Ctrl+Super+Shift+ArrowLeft`): the browser's stand-in for a global
+ *  shortcut. A letter or a digit is matched by its place on the keyboard, as Settings records it. */
+export function matchesAccelerator(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>, accel: string): boolean {
+  const parts = accel.split('+');
+  const key = parts.at(-1)!;
+  const mods = new Set(parts.slice(0, -1));
+  if (e.ctrlKey !== mods.has('Ctrl') || e.altKey !== mods.has('Alt') || e.shiftKey !== mods.has('Shift') || e.metaKey !== mods.has('Super')) return false;
+  if (/^[A-Z]$/.test(key)) return e.code === `Key${key}` || e.key.toUpperCase() === key;
+  if (/^[0-9]$/.test(key)) return e.code === `Digit${key}` || e.key === key;
+  return key === 'Space' ? e.key === ' ' || e.code === 'Space' : e.key === key;
 }
 
-/** Ctrl+Alt+L: open or fold the list from the keyboard. */
-export const onShortcut = (fn: () => void) => globalShortcut('l', fn);
-/** Ctrl+Alt+N: ask Ledge Desktop for a new session. The island no longer has the form. */
-export const onNewSessionShortcut = (fn: () => void) => globalShortcut('n', fn);
+/**
+ * Registers `accel` (`Ctrl+Alt+K`) across Windows: `fn` runs on each press. Resolves with the function that releases it, which
+ * resolves once Windows let the keys go and rejects when it did not; rejects when Windows refused them (another application, or Windows itself, already holds the keys: the plugin reports RegisterHotKey's
+ * failure). In the browser, a window key binding that is always taken.
+ */
+export async function registerGlobal(accel: string, fn: () => void): Promise<() => Promise<void>> {
+  if (!inTauri()) {
+    const h = (e: KeyboardEvent) => { if (matchesAccelerator(e, accel)) fn(); };
+    window.addEventListener('keydown', h);
+    return async () => { window.removeEventListener('keydown', h); };
+  }
+  shortcutPlugin ??= import('@tauri-apps/plugin-global-shortcut');
+  const { register, unregister } = await shortcutPlugin;
+  await register(accel, e => { if (e.state === 'Pressed') fn(); });
+  return () => unregister(accel);
+}
 
 /** Quits Ledge: the notch and Desktop are one process. A no-op in the browser and in tests. */
 export async function quitApp(): Promise<void> {

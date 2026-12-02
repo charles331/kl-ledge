@@ -13,7 +13,7 @@ import { loadScale, migrateLegacyScale, resolveScale, saveScale, type UiScale } 
 import { loadMonitor, monitorOfScreen, saveMonitor, type MonitorInfo } from './monitor';
 import { LangProvider, loadLang, type Lang } from './i18n/lang';
 import { LANGS } from './i18n/messages';
-import { DND_KEY, loadDnd, onStorageKey } from './shared';
+import { DND_KEY, loadDnd, onStorageKey, saveDnd } from './shared';
 import { createWebAudioPlayer } from './sounds/player';
 import { loadIslandPosition, saveIslandPosition, loadIslandPrefs, saveIslandPrefs, localIslandPrefs, type IslandPosition } from './island';
 
@@ -82,11 +82,11 @@ export function App() {
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem('ledge.theme', theme); } catch { /* ignore */ } }, [theme]);
   useEffect(() => { applyAccent(accent, theme); applySkin({ theme, accent }); }, [theme, accent]);
-  useEffect(() => { const h = (e: KeyboardEvent) => { if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 't') setTheme(t => (t === 'dark' ? 'light' : 'dark')); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
   return (
     <LangProvider lang={lang}>
       <Surface screenH={workH} screenW={workW} islandScale={islandScale} client={client} dnd={dnd} soundPlayer={player}
-        islandPosition={islandPosition} visible={applied.visible} shows={applied.shows} />
+        islandPosition={islandPosition} visible={applied.visible} shows={applied.shows} reopenKeys={applied.shortcut}
+        onTheme={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))} onDnd={() => { saveDnd(true); setDnd(true); }} />
     </LangProvider>
   );
 }

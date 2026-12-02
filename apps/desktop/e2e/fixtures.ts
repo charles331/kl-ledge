@@ -34,3 +34,33 @@ export async function seedAtelier(page: Page): Promise<void> {
   const atelier = JSON.stringify(JSON.stringify({ version: 1, windows: ['main'], groups: [{ id: 'g1', window: 'main', tabs: [{ kind: 'atelier', ref: 'main' }], active: 0, link: null }], focus: 'g1', next: 2 }));
   await page.addInitScript(w => { try { if (localStorage.getItem('ledge.ide.workspace') === null) localStorage.setItem('ledge.ide.workspace', w); } catch { /* ignore */ } }, atelier);
 }
+
+/** What the island holds across Windows, as it publishes it (`ledge.shortcuts`): the reopen shortcut, Ctrl Alt N and Ctrl Alt T. */
+export const islandHolds = (reopen: string, o: { reopen?: boolean; newSession?: boolean; theme?: boolean } = {}) => ({
+  reopen: { keys: reopen, active: o.reopen ?? true }, newSession: { keys: 'Ctrl Alt N', active: o.newSession ?? true }, theme: { keys: 'Ctrl Alt T', active: o.theme ?? true }
+});
+
+/**
+ * Plays the island beside `page`: another tab on the same origin (a stub page, not the island's app), so its storage writes reach the
+ * Desktop page as the real island's do, as `storage` events. It publishes `status` at once when given; it answers each try of a new
+ * reopen combination (Windows refusing those in `taken`) and, when Windows gives it, publishes it held.
+ */
+export async function fakeIsland(page: Page, o: { taken?: string[]; status?: ReturnType<typeof islandHolds> } = {}): Promise<Page> {
+  const island = await page.context().newPage();
+  const origin = new URL(page.url()).origin;
+  await island.route(`${origin}/__fake-island`, r => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>island</title>' }));
+  await island.goto(`${origin}/__fake-island`);
+  await island.evaluate(({ taken, status }) => {
+    const others = { newSession: { keys: 'Ctrl Alt N', active: true }, theme: { keys: 'Ctrl Alt T', active: true } };
+    if (status) localStorage.setItem('ledge.shortcuts', JSON.stringify(status));
+    window.addEventListener('storage', e => {
+      if (e.key !== 'desktop.shortcut.try' || !e.newValue) return;
+      const ask = JSON.parse(e.newValue) as { id: string; keys: string };
+      const ok = !taken.includes(ask.keys);
+      localStorage.setItem('ledge.shortcut.tried', JSON.stringify({ id: ask.id, keys: ask.keys, ok }));
+      if (ok) localStorage.setItem('ledge.shortcuts', JSON.stringify({ reopen: { keys: ask.keys, active: true }, ...(status ? { newSession: status.newSession, theme: status.theme } : others) }));
+    });
+  }, { taken: o.taken ?? [], status: o.status ?? null });
+  await page.bringToFront();
+  return island;
+}
