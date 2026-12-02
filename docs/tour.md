@@ -1,6 +1,6 @@
 # Ledge, a tour
 
-Ledge is an island at the top of your Windows screen: a dark pill cut into the centre of the top edge, the way a dynamic island is. Every agent you start from WSL2 with `ledge claude`, or from the island itself, gets a mascot in it. When an agent needs you, its mascot lights up, the island stretches into a bubble, and you answer from there. The terminal tab is one click away when you want the whole conversation.
+Ledge follows the coding agents you start from WSL2 with `ledge claude`, or from Ledge Desktop, and tells you when one needs you. On Windows it is two things in one app: Ledge Desktop, the main window, and the island at the top of the screen. Nothing shows there at rest; when an agent needs you, the island comes out of the top edge with its request, and you answer from there or open the session in Ledge Desktop.
 
 All captures below are the real app, in French (its default language, English is one toggle away), running against simulated sessions. Dark theme "Signal" unless noted; the light theme is "Galet".
 
@@ -30,94 +30,48 @@ The sections below are the island, at the top of the screen.
 
 ## The island
 
-Ledge's own mascot sits at the left of the island, grey with a peach antenna light, the same one as the app and tray icon. It stays there with or without sessions: it follows your cursor with its eyes, and a click on it opens the list. After a thin separator, four sessions, four mascots, left to right. The island is 38 px high and never wider than 300 px: beyond six companions a "+n" pill counts the rest, asks first. Each one wears the colour of its state: red for a permission to give, amber for a question, blue for an agent at work, green for one waiting for your next instruction. A mascot that waits for you breathes.
+Nothing is on screen at rest. When something needs you, a small pill (72 × 36 px) comes out of the top edge and stops 8 px under it, with the agent's logo (Ledge's own on Ledge's cards) and the sign of what happened; then it opens into a card 420 px wide. When the card is done, the island closes back to the pill and leaves, or opens again at once on the next card if another one waits. Under reduced motion it fades in already open and fades out. The island speaks to you with « tu ».
 
 <p>
-  <img src="screens/handle-dark.png" alt="The island on the top edge, the Ledge mascot then four session mascots, dark theme" height="151">
-  <img src="screens/handle-light.png" alt="The same island in light theme" height="151">
+  <img src="screens/island-permission-dark.png" alt="The island open on a request: « Ton accord », Pim veut exécuter une commande, pnpm up --latest && pnpm test, Autoriser, Refuser, Ouvrir dans Ledge, Plus tard" width="468">
+  <img src="screens/island-permission-light.png" alt="The same card in light theme" width="468">
 </p>
 
-**The island lives.** A working bot hops every 3.6 to 4.4 s, 2 px high in the island, so you can tell a bot that works from one that waits without opening anything. Under reduced motion the antenna light pulses instead.
+**What a card shows.** A badge, who it is about, the project and the branch, then:
 
-**Discreet under a window.** When a maximised or full-screen window fills the island's screen, the island shrinks to a 10 px strip with one dot per session in the colour of its state, so the window's title and tabs stay clear. Resting the cursor on the strip, or on the band along the top edge around it, brings the island back; so do `Ctrl+Alt+L`, an ask and a finished turn. It becomes a strip again half a second after folding. Ledge Desktop's Settings › Île › « Mode discret sous une fenêtre » turns this off; the island then stays compact.
+- « Ton accord »: the agent « veut exécuter une commande », with the command and its tool. « Autoriser » (`Y`) or « Refuser » (`N`).
+- « Une question »: the agent « te pose une question », with its proposed answers (`1` to `9`), or « Ou répondre en quelques mots… » and « Répondre ». A few words of your own reach Claude Code, and OMP when its dialog asks for text; Codex and Cursor Agent take only one of the proposed answers, and the daemon refuses free text for them: pick an option, or answer in the terminal.
+- « Plan à approuver » and « À relire » (changes to review): these are read in Ledge Desktop, with « Relire dans Ledge ».
+- « Terminé » and « Erreur »: a session that finished its turn, with the start of its reply, or that stopped on an error, with its message.
+- Ledge's own cards: « Question d'un rig » (a rig's question, answered on the island with its proposed answers, or « Répondre dans Ledge »), « Décision » (someone « te demande une décision », « Voir »), « Routine » (a routine to approve, « Activer » or « Refuser », or one that could not run, « Relancer ») and « Hors ligne » (« Une machine est hors ligne », « Reconnexion automatique », « Ouvrir les machines dans Ledge »).
 
-## The bubble
-
-When an agent asks something, the island itself stretches to 440 px for a few seconds: the companion grows first, then the island widens on both sides and comes down with the request and the two answers. "+1 autre" means another ask is queued behind it. A 2 px line along the bottom of the island counts down (4 s for an ask), paused while you hover it or it has the focus. Nothing steals your focus: you keep typing wherever you were, and the island folds back on its own.
+A request also opens in Ledge Desktop with `O` (« Ouvrir dans Ledge », « Répondre dans Ledge » on a rig's question, « Voir » on a decision) and has « Plus tard » (`Esc`), which reads « Plus tard, suivante » when another card waits; « +2 autres » counts what waits behind the card shown.
 
 <p>
-  <img src="screens/bubble-dark.png" alt="Bubble: Otto waits for your approval, pnpm test --filter overlay, Refuser and Autoriser" width="364">
-  <img src="screens/bubble-light.png" alt="The same bubble in light theme" width="364">
+  <img src="screens/island-question-dark.png" alt="« Une question »: Bix asks which migration to run, two proposed answers, a field to answer in a few words, Répondre" width="468">
+  <img src="screens/island-ledge-rig-dark.png" alt="« Question d'un rig »: pilot-lead asks whether to ship 0.62 tonight or wait for Codex's review, with Répondre dans Ledge and Plus tard" width="468">
+  <img src="screens/island-finished-dark.png" alt="« Terminé »: Otto finished, with the start of its reply and the ring of the 6 s notice around the logo" width="468">
 </p>
 
-**Finished.** When a bot ends its turn, it grows in the island, which stretches the same way in green to say "Otto finished · 2m 40s of work · harness-assistant" for 6 s, with OK and Open. A request always comes before a notice. Settings › Notifications › « Quand un agent a terminé » chooses bubble and sound, bubble, sound, or the session's state only.
+**After your answer.** The card says « Envoyé, en attente du terminal » until the daemon confirms the agent took it, then « Reçu » for 900 ms, and the island closes. If the terminal did not take it, the card says why and its buttons come back. No timer ever decides that an answer went through.
 
-## The list
+<img src="screens/island-sent-dark.png" alt="The permission card after Autoriser: its buttons locked, « Envoyé, en attente du terminal »" width="468">
 
-Resting the cursor on the island, or on the 10 px band along the top edge that runs 40 px past it on each side, opens the list after 180 ms; `Ctrl+Alt+L` opens it from anywhere. The panel hangs down from the island, centred on the same axis. A list opened by hovering folds back half a second after the cursor leaves it, unless you are typing in one of its fields, and never while a session is open; a click anywhere outside an open panel folds it too. Rows are grouped by repository. Line 1 of a row is the topic (what the agent is working on), line 2 is the bot's name · branch · age, with the badge for the state on the right. Rename the topic from the session header (an empty name hands back to the conversation title, then the first prompt). Asks come first, oldest on top with the red bar.
+**Requests and notices.** A request waits for you: it stays until you answer it, set it aside with « Plus tard », or it is answered elsewhere. « Terminé », « Erreur » and « Hors ligne » are notices: they stay 6 s, a ring around the logo counting down, held while the pointer is on the island or the focus inside it; `Esc` dismisses one, a click opens it in Ledge Desktop. Requests always come before notices, the oldest first. A request set aside does not come back by itself: `Ctrl+Alt+L`, from anywhere in Windows, reopens the oldest request still waiting, set aside or not, and gives the island the keyboard until it leaves. Nothing else on the island takes your focus: you keep typing where you were.
 
-<p>
-  <img src="screens/list-dark.png" alt="The list of four sessions in dark theme" width="408">
-  <img src="screens/list-light.png" alt="The same list in light theme" width="408">
-</p>
+**When it stays quiet.** During « Ne pas déranger » (Ledge Desktop), nothing opens and notices are dropped; requests wait in line, and the oldest opens when it ends (`Ctrl+Alt+L` still opens one). A session started without Ledge is read-only: its card says « Lecture seule : lancée sans Ledge, réponds dans son terminal ». Without the daemon the card says « Hors connexion : reconnexion au daemon ». With « Autoriser et répondre depuis l'île » off, a session's request is answered in Ledge Desktop only (« Ouvrir dans Ledge »); a rig's question and a routine keep their buttons on the island.
 
-It scales to a busy day: twelve sessions scroll inside the panel, with the count of asks in the subtitle.
+The island's window takes the mouse only over the island itself: every other click goes through to the windows beneath.
 
-<img src="screens/team-dark.png" alt="Twelve sessions in the list, three asking for you" width="408">
+## Starting a session
 
-## Starting a session from Ledge
+The island has no form of its own: `Ctrl+Alt+N`, from anywhere, opens « Nouvelle session » in Ledge Desktop (see above).
 
-The island has no form of its own: `Ctrl+Alt+N`, from anywhere, opens « Nouvelle session » in Ledge Desktop (see above): the instruction, the agent with its model and effort, the project, the machine and the folders, optionally a role. The session appears in the island at once with the Démarrage badge.
+## Answering in Ledge Desktop
 
-## Answering from Ledge
+Everything the island no longer shows lives in Ledge Desktop: a session's thread, its request pinned above the reply field, its terminal, its subagents (see « Ledge Desktop » above). « Ouvrir dans Ledge » on a card opens the session there.
 
-Opening a row shows the session. A permission request shows the command and where it runs, with Refuser and Autoriser (`N` and `Y` on the keyboard). The daemon types the answer into the agent's terminal and confirms only once the prompt is gone. The terminal preview folds under the card; the field at the bottom sends an instruction to the agent when it is your turn.
-
-<p>
-  <img src="screens/session-permission-dark.png" alt="Session: Otto wants to run a command, pnpm test --filter overlay, Refuser and Autoriser" width="448">
-  <img src="screens/session-permission-light.png" alt="The same permission screen in light theme" width="448">
-</p>
-
-A question from the agent shows its options as cards. Pick one and send; free text is not supported yet for a question, Ledge says so and points you to the terminal. Several questions in one `AskUserQuestion` arrive one dialog at a time, then a review ("Ready to submit your answers?"): answering the first so the next appears is success, not a failed answer.
-
-<img src="screens/session-question-dark.png" alt="Session: which theme to use by default, three options, Envoyer la réponse" width="448">
-
-## When the agent hands back to you
-
-When a turn ends, the agent's last message is read like a plan instead of being left in the terminal: a title, a lead, then its sections with their markers. What was done gets a green check per item, verifications read in monospace, an open question becomes a card with the options the agent proposed as chips, and what is left to do sits in a dashed box. Ordinary lists follow the markdown: a `-` list is bullets (`·`), a `1.` list is `1.` `2.` `3.`, not numbered cards. A chip fills the reply field, `Enter` sends it; with several questions, each chip writes its own numbered line. The "Réponse complète, telle quelle" toggle shows the text as the agent wrote it, and the terminal preview folds underneath. The session page is 480 px so the header actions keep their hit area; reading the raw reply widens it to 560 px.
-
-<img src="screens/session-reply-dark.png" alt="Session: Bix finished, the reply read like a plan: What I did with green checks, Verified, an open question with two chips, Left to do" width="448">
-
-The text comes from the `Stop` hook of Claude Code (its `last_assistant_message`), so it is the real message, not a capture of the pane. A reply without headings or lists still shows as readable prose.
-
-## Reading a cited Markdown file
-
-Click a `.md` or `.markdown` reference in an agent reply. Ledge opens the file in the same panel, at 560 px or 800 px when expanded. The reader has a collapsible table of contents, a rendered view and a Markdown source view. Links to another local Markdown file open inside the reader; Back walks through those documents before returning to the original conversation. The reply and any draft remain in place. Escape goes back; the close button folds the panel to the island.
-
-The WSL daemon reads a regular UTF-8 Markdown file, up to 1 MiB, from the session's working directory or an absolute WSL path. The reader does not edit files or send decisions to agents. HTML and images in documents remain inert. Reload explicitly reads the file again. Windows drive paths and `file:` links are outside this first version. The browser flow is covered by `apps/overlay/e2e/document-reader.spec.ts`; native Windows display and DPI validation remains to be done.
-
-## Following an agent at work
-
-A working session shows the terminal preview: the last thirty lines of the conversation, kept on the latest line as the agent writes. From here you can interrupt the turn, stop the session, or jump to its terminal tab.
-
-<img src="screens/session-preview-dark.png" alt="Session: Pim at work, the terminal preview shows the agent running the tests" width="448">
-
-When the agent hands part of the work to subagents, they appear just above the reply field as small bots with their task and their state, in a tree that grows up from the field (the newest just above it, past four the older ones fold into a "+N" line). It stays in view however far the thread scrolls; a read-only session, which has no field, keeps them under the title. A session whose main thread is only waiting for its subagents stays "au travail" in the list, the island and the bubble, instead of reading as available.
-
-<img src="screens/session-helpers-dark.png" alt="Session: Pim in progress, two subagents above the reply field with their task, general-purpose and Explore, both at work" width="448">
-
-A session started with plain `claude`, without the launcher, is still visible through its hooks, in read-only mode.
-
-<img src="screens/session-readonly-dark.png" alt="Session: visible, read only, Otto was started without the Ledge launcher" width="448">
-
-## Keyboard first
-
-`Ctrl+Alt+L` opens the list on the oldest ask. `J` and `K` move, `Alt ←` and `Alt →` go to the previous or next session (from an open session too), `Y` and `N` decide, digits choose a question's option, `Enter` opens, `Escape` goes back then folds. `Ctrl+Alt+N` opens Ledge Desktop's new-session form from anywhere. The first three keyboard opens show a coachmark; `?` opens the full list of shortcuts at any time.
-
-<p>
-  <img src="screens/keyboard-dark.png" alt="The list opened from the keyboard: inline Autoriser and Refuser, the coachmark" width="408">
-  <img src="screens/help-dark.png" alt="Help: every keyboard shortcut" width="408">
-</p>
+A session started with plain `claude`, without the launcher, is still visible through its hooks, read-only.
 
 ## In a terminal
 
@@ -152,27 +106,15 @@ A session started with plain `claude`, without the launcher, is still visible th
 
 ## Settings
 
-The island has no settings of its own: they live in Ledge Desktop's Settings (`Ctrl+,`), whose sections are Général, Apparence, Île, Notifications, Sons, Machines, Accès mobile, Projets, Raccourcis clavier and À propos. Île holds what concerns the island: whether it shows, the screen it sits on, « Position de l'île » (À gauche, Centre or À droite), « Mode discret sous une fenêtre » (on by default: the strip under a maximised window), the size of the island and of its windows, answering from the island, the bubble when an agent finishes, and the shortcut that opens it. Apparence has the theme (Galet or Signal), the interface scale and reduced motion; Notifications, do-not-disturb and what happens when an agent finishes.
+The island has no settings of its own: they live in Ledge Desktop's Settings (`Ctrl+,`), whose sections are Général, Espace de travail, Apparence, Île, Notifications, Sons, Machines, Accès mobile, Projets, Notes, Raccourcis clavier and À propos. Île holds what concerns the island: « Afficher l'île », an « Aperçu de l'île », « Écran », « Position de l'île » (À gauche, Centre or À droite), « Taille de l'île » (Auto, then 100 % to 200 %), and under « Ce que fait l'île », « Autoriser et répondre depuis l'île », « Avis quand un agent a terminé » (the 6 s « Terminé » card) and « Raccourci pour rouvrir une demande ». Apparence has the theme (Galet or Signal), the interface scale and reduced motion; Notifications, do-not-disturb and what happens when an agent finishes.
 
 **Sounds.** Eight short synthesised cues, one family: asks rise or knock, results fall, your own decisions tick. Settings › Sounds has the switch, the volume with a Test button, one checkbox per category, and "Only when the terminal is behind", which keeps Ledge quiet while Windows Terminal is the front window. Do not disturb silences everything.
 
 ## Updating
 
-When a newer release is out, a dot appears on the mascot and on the gear, and a card sits between the list's header and its rows. One click on "Mettre à jour" updates your connected servers first, one after the other, then the WSL daemon, then the Windows app. Your sessions keep running, and Ledge closes for about twenty seconds. A server that is the only one behind is enough for the card to show: it names the server and its version. A server running Ledge from a git clone is left to you.
+Ledge never updates without your click. Ledge Desktop looks for a new release at startup, then every six hours (Settings › Général › « Rechercher les mises à jour » turns that off). When one is out, the settings button carries a dot, Settings › Général says « Ledge x.y.z est disponible » with « Installer », and « Nouveautés » shows its release notes with « Mettre à jour » and « Plus tard ».
 
-<img src="screens/update-available-dark.png" alt="The list with the update card: Ledge 0.3.0 is available, the release notes, Mettre à jour and Plus tard" width="408">
-
-While it runs, the card lists the steps: each server updated with every session found again, the daemon updated, the daemon restarted with every session found again, the download, the install.
-
-<img src="screens/update-running-dark.png" alt="The update card in progress: the first step running, three to come" width="408">
-
-If something stops it, the card says what, and on which server, and nothing after it has changed. Here a restart would have closed live sessions, so Ledge refuses. The app is only updated after every session has come back.
-
-<img src="screens/update-failed-dark.png" alt="The update card after a failure: the sessions run in the daemon's service, a restart would close them" width="408">
-
-Settings › À propos shows the version of the app and of the daemon, the latest release, and a switch for the automatic check (at startup, then every six hours). Ledge never updates without your click.
-
-<img src="screens/settings-about-dark.png" alt="Settings, À propos tab: Windows app and WSL daemon versions, latest release, automatic check switch" width="408">
+Settings › À propos shows the version of Ledge Desktop and of each machine's daemon, marks those behind « À mettre à jour », and updates one with « Mettre à jour le daemon · <machine> »: the new version installs, then the daemon restarts, and the page follows the steps. It refuses when a restart would close sessions running in the daemon's service (« Vos sessions tournent dans le service du daemon : un redémarrage les fermerait. »), and a daemon running from a git clone is left to you.
 
 ## Refreshing these captures
 
@@ -182,6 +124,10 @@ Ledge Desktop's captures (`desktop-*.png`) come from `apps/desktop/e2e/screensho
 LEDGE_SCREENSHOTS=1 pnpm --filter desktop exec playwright test e2e/screenshots.spec.ts
 ```
 
-The island's captures came from `apps/overlay/e2e/screenshots.spec.ts`, removed with the sober island; they predate it and are not refreshed.
+The island's captures (`island-*.png`) come from `apps/overlay/e2e/island-shots.spec.ts`, which draws every card of the island against the overlay's fake daemon, in French and English, dark and light, at a device scale factor of 2; the shots land in `LEDGE_SHOTS`:
+
+```sh
+LEDGE_SHOTS=/tmp/island-shots pnpm --filter overlay exec playwright test e2e/island-shots.spec.ts
+```
 
 Set `LEDGE_CHROMIUM=/path/to/chrome` when the Playwright build pinned by the project is not installed. The web fonts are fetched for real, so it needs network access.
