@@ -1,0 +1,34 @@
+/** External senders: a program outside Ledge on the same machine (a script, a timer) writing to a session or giving it a task
+ *  with `--from <name>`. Pure helpers; the fields live on `session.message`, `message.read` and `task.cmd`. */
+import { z } from 'zod';
+import { backendOf, isArchived, type Session } from './session.js';
+
+/** The longest name a program may give itself. */
+export const EXTERNAL_NAME_MAX = 32;
+/** A program's name: lowercase letters, digits and dashes, starting with a letter or a digit, so it never reads as a session's name. */
+export const ExternalNameSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/);
+
+const EXTERNAL_PREFIX = 'ext:';
+/** The id an external sender is known by inside the daemon, as a giver or a sender: never a session id, which has no colon. */
+export const externalId = (name: string): string => `${EXTERNAL_PREFIX}${name}`;
+export const isExternalId = (id: string): boolean => id.startsWith(EXTERNAL_PREFIX);
+export const externalNameOf = (id: string): string | undefined => isExternalId(id) ? id.slice(EXTERNAL_PREFIX.length) : undefined;
+/** How a receiver sees an external sender, in place of a session's name. */
+export const externalLabel = (name: string): string => `${name} (hors Ledge)`;
+
+/** How a recipient is reached: Ledge types into it, or OpenRig carries it (a seat); `reason` says why it cannot be, when it cannot. */
+export interface Recipient { via: 'ledge' | 'openrig'; reachable: boolean; seat?: string; reason?: string }
+
+/** The OpenRig session name of a seat (`operator-agent@kernel`), when the session is one. */
+export const seatOf = (s: Pick<Session, 'source' | 'rig' | 'tmuxSession'>): string | undefined =>
+  s.rig?.seat ?? (s.source === 'rig' ? s.tmuxSession ?? undefined : undefined);
+
+/** Whether `ledge send` can reach a session, and how: the same rules and refusal texts as the daemon's broadcast, a seat going through OpenRig. */
+export function recipientOf(s: Pick<Session, 'name' | 'source' | 'state' | 'archivedAt' | 'tmuxSession' | 'backend' | 'rig'>): Recipient {
+  const ended = s.state === 'exited' || isArchived(s);
+  const seat = seatOf(s);
+  if (seat) return ended ? { via: 'openrig', reachable: false, seat, reason: `${s.name} s'est terminée : impossible de lui écrire` } : { via: 'openrig', reachable: true, seat };
+  if (s.source !== 'launcher' || (!s.tmuxSession && backendOf(s) !== 'omp-rpc')) return { via: 'ledge', reachable: false, reason: `${s.name} n'a pas été lancée par Ledge : impossible de lui écrire` };
+  if (ended) return { via: 'ledge', reachable: false, reason: `${s.name} s'est terminée : impossible de lui écrire` };
+  return { via: 'ledge', reachable: true };
+}
