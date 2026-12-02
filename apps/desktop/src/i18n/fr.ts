@@ -1390,7 +1390,7 @@ export const fr = {
       /** A send to another machine given up before it arrived (#81): to whom, and why, by the daemon's code. */
       dropped: {
         // How long it waited is the daemon's: 7 days towards a declared machine, 30 towards a declaring one.
-        expired: (to: string, m: string, days = 7) => `Message à ${to} jeté : ${m} injoignable depuis ${days} jours`,
+        expired: (to: string, m: string, days: number) => `Message à ${to} jeté : ${m} injoignable depuis ${days} jours`,
         identity: (to: string, m: string) => `Message à ${to} jeté : la nouvelle identité de ${m} a été acceptée sans l’envoyer`,
         removed: (to: string, m: string) => `Message à ${to} jeté : ${m} a été retirée de vos machines`
       },

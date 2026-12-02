@@ -23,10 +23,10 @@
 .rt-trow .mk.asked { color: var(--warning); font-weight: 600; }
 .rt-trow b { font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .rt-trow small { font-size: 11px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The row's « t-44 · de Nova à VM-test (VM) · prise »: the names give way, the state stays whole. */
-.rt-trow small.rt-tline { display: flex; min-width: 0; }
-.rt-tline .rt-twho { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rt-tline .rt-tstate { flex: none; white-space: pre; }
+/* The row's « t-44 · de Nova à VM-test (VM) · prise »: on a narrow pane it wraps rather than cut, so who it went to, on which
+   machine, and its state all stay readable; the state never breaks in two. */
+.rt-trow small.rt-tline { white-space: normal; overflow: visible; }
+.rt-tline .rt-tstate { white-space: nowrap; }
 /* A task given to another machine whose link is down (#81): no news, then its result probably lost. */
 .rt-trow small.rt-news { grid-column: 2; white-space: normal; color: var(--warning); }
 .rt-trow small.rt-news.lost { color: var(--danger-text); }

@@ -222,6 +222,18 @@ describe('messages between agents in the thread', () => {
     expect(within(line('n4')).getByRole('button', { name: 'Voir la tâche' })).toBeInTheDocument();
   });
 
+  it('an expired send from an older daemon, which did not say how long it waited, keeps today’s notice and its reason (#81)', async () => {
+    await openOtto([prompt('p1', 0, 1, 'Préviens'),
+      { kind: 'notice', id: 'n1', at: at(1), turn: 1, notice: 'other', status: 'dropped', name: 'PC:Nova', text: '<ledge-notice>…</ledge-notice>',
+        reason: 'PC n’a pas été joignable pendant 30 jours', dropped: { code: 'expired', address: 'PC:Nova', machine: 'PC' } }]);
+    await waitFor(() => expect(document.querySelector('[data-notice="n1"]')).not.toBeNull());
+    const line = document.querySelector<HTMLElement>('[data-notice="n1"]')!;
+    expect(line).not.toHaveTextContent('depuis 7 jours');
+    expect(line).not.toHaveClass('warn');
+    expect(line.querySelector('.notice-title')).toHaveTextContent('Avis automatique entre sessions');
+    expect(line.querySelector('.notice-summary')).toHaveTextContent(/^PC n’a pas été joignable pendant 30 jours$/);
+  });
+
   it('a task copy given up with a message’s cause keeps today’s task notice: the mockup draws only the expired one (#81)', async () => {
     await openOtto([prompt('p1', 0, 1, 'Préviens'),
       { kind: 'notice', id: 'n1', at: at(1), turn: 1, notice: 'other', task: 't-39', name: 'Ledge', summary: 'abandonnée : VM injoignable depuis 7 jours', text: '<ledge-task id="t-39" from="Ledge">…</ledge-task>',

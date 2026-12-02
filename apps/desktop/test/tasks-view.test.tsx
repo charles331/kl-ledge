@@ -126,7 +126,7 @@ describe('« Tâches »: a task given to another machine (#81, mockup ledge-cros
     expect(row('t-44').querySelector('.rt-news')).not.toHaveClass('lost');
     expect(row('t-43').querySelector('.rt-news')).toHaveTextContent(/^résultat probablement perdu · sans nouvelles de NAS depuis le 1er sept\.$/);
     expect(row('t-43').querySelector('.rt-news')).toHaveClass('lost');
-    // The state stands apart from the names, which alone give way on a narrow pane.
+    // The state stands apart from the names: on a narrow pane the line wraps, and neither is cut.
     expect(row('t-38').querySelector('.rt-tstate')).toHaveTextContent(/^· abandonnée$/);
     expect(row('t-38').querySelector('.rt-twho')).toHaveTextContent(/^t-38 · de Nova à VM-test \(VM\)$/);
     // Closed: no news line.

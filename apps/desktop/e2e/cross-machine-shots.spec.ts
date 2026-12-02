@@ -158,8 +158,9 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
   test(`« Tâches » with copies on machines that are down, ${theme} ${lang}`, async ({ page }) => {
     const pane = await tasksOn(page, theme, lang, COPIES, { name: 'PC', hostname: 'GCH-LAPTOP', machines: [down('VM'), down('NAS')] });
     await expect(pane.locator('.rt-news').first()).toBeVisible();
-    // Every row's state shows whole, however long the names before it.
+    // Nothing on a row's line is cut: who it went to, its machine and its state wrap within the pane.
     for (const line of await pane.locator('.rt-tline').all()) {
+      expect(await line.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
       const [whole, state] = [await line.boundingBox(), await line.locator('.rt-tstate').boundingBox()];
       expect(state!.x + state!.width).toBeLessThanOrEqual(whole!.x + whole!.width + 0.5);
     }

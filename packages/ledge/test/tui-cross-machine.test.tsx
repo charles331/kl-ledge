@@ -68,6 +68,13 @@ describe('ledge tui: a session on another machine', () => {
     expect(english.some(l => l.includes('Message to VM-test (VM) dropped: VM unreachable for 30 days'))).toBe(true);
   });
 
+  it('an expired send from an older daemon, which did not say how long it waited, keeps today’s line: no number made up', () => {
+    const v = threadView([{ kind: 'notice', id: 'n1', at: T(1), turn: 1, notice: 'other', status: 'dropped', name: 'PC:Nova', reason: 'PC n’a pas été joignable pendant 30 jours',
+      text: 'Message non remis : PC n’a pas été joignable pendant 30 jours', dropped: { code: 'expired', address: 'PC:Nova', machine: 'PC' } }], { ...o, width: 140 });
+    const lines = text(v.lines);
+    expect(lines).toEqual(['  · Message non remis : PC n’a pas été joignable pendant 30 jours']);
+  });
+
   it('a task copy given up with a message’s cause keeps today’s task line (its summary), not a yellow « Message … jeté » one', () => {
     const v = threadView([{ kind: 'notice', id: 'n1', at: T(1), turn: 1, notice: 'other', task: 't-39', name: 'Ledge', summary: 'abandonnée : VM injoignable', text: '…',
       dropped: { code: 'expired', address: 'VM:VM-test', machine: 'VM' } }], { ...o, width: 140 });
