@@ -654,6 +654,7 @@ export const en: Messages = {
         'no-systemd': 'The daemon does not run as a service: it cannot restart itself.',
         'sessions-at-risk': 'Your sessions run inside the daemon service: a restart would close them. Close them, or restart WSL, then retry.',
         'npm-failed': 'The daemon could not update. Nothing changed.',
+        'setup-failed': 'The new version is installed, but ledge setup failed. Run it in WSL to finish the update:',
         busy: 'An update is already running.',
         offline: 'This daemon is not connected: nothing was sent.',
         timeout: 'The daemon is not answering.'

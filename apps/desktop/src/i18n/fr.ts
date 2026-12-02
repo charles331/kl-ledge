@@ -696,10 +696,11 @@ export const fr = {
         'no-systemd': 'Le daemon ne tourne pas comme service : il ne peut pas se relancer seul.',
         'sessions-at-risk': 'Vos sessions tournent dans le service du daemon : un redémarrage les fermerait. Fermez-les, ou redémarrez WSL, puis réessayez.',
         'npm-failed': 'Le daemon n’a pas pu se mettre à jour. Rien n’a changé.',
+        'setup-failed': 'La nouvelle version est installée, mais ledge setup a échoué. Lancez-le dans WSL pour finir la mise à jour :',
         busy: 'Une mise à jour est déjà en cours.',
         offline: 'Ce daemon n’est pas connecté : rien n’a été envoyé.',
         timeout: 'Le daemon ne répond plus.'
-      } as Record<UpdateFailure | 'offline' | 'timeout', string>,
+      } as Record<UpdateFailure | 'setup-failed' | 'offline' | 'timeout', string>,
       timeoutCommand: 'systemctl --user status ledge-daemon',
       manualUnknown: 'Ledge ne sait pas comment votre daemon a été installé : mettez-le à jour vous-même.'
     }

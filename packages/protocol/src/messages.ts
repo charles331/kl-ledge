@@ -137,6 +137,12 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Its launcher answers `shell --nonce <N> <dir>` (#299): a free shell started through it gets the shell integration (OSC 633). */ freeShell: z.boolean().optional() });
 export type DaemonInfo = z.infer<typeof DaemonInfoSchema>;
 export const UpdateFailureSchema = z.enum(['git-install', 'no-systemd', 'sessions-at-risk', 'npm-failed', 'busy']);
+/**
+ * `setup` on a failed update: npm installed the version, then its `ledge setup` failed, and the daemon was not restarted
+ * (run-update.ts). It rides on `reason: 'no-systemd'`, which a reader older than the field already shows with its command:
+ * a new reason would make such a reader drop the whole message.
+ */
+export const SetupFailedSchema = z.literal(true).optional();
 export type UpdateFailure = z.infer<typeof UpdateFailureSchema>;
 
 export const ServerMessageSchema = z.discriminatedUnion('type', [
@@ -212,8 +218,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat.error'), qid: z.string(), message: z.string() }),
   /** The daemon updating itself: npm is running, then the service restarts (the socket closes right after). */
   z.object({ type: z.literal('update.progress'), version: z.string(), step: z.enum(['installing', 'restarting']) }),
-  /** Nothing was changed. `detail`: the useful end of npm's output; `command`: what the person can run instead. */
-  z.object({ type: z.literal('update.failed'), version: z.string(), reason: UpdateFailureSchema, detail: z.string().optional(), command: z.string().optional() }),
+  /** Nothing was changed, unless `setup` (the version is installed, its setup failed). `detail`: the useful end of npm's or setup's output; `command`: what the person can run instead. */
+  z.object({ type: z.literal('update.failed'), version: z.string(), reason: UpdateFailureSchema, detail: z.string().optional(), command: z.string().optional(), setup: SetupFailedSchema }),
   /** The shared machines list (spec 2026-10-14 §5), sent to local clients only. */
   z.object({ type: z.literal('machines'), machines: MachinesSchema }),
   /** The local daemon's projects and folder rules (spec 2026-10-16 build §5), sent to local clients only. */

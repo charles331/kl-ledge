@@ -574,6 +574,8 @@ export const en: Copy = {
       steps: { asked: 'Confirmed with the device', installing: 'Installing with npm', restarting: 'Restarting the daemon', back: 'Link back' },
       leave: 'You can leave the app: the update continues on the PC.',
       done: (v: string) => `The PC is on ${v}`, restarted: 'The daemon restarted', upToDate: 'Up to date', close: 'Close',
+      setupFailed: 'The update is not finished', toFinish: 'To finish',
+      setupFailedBody: (v: string) => `npm installed ${v}, but ledge setup failed. Run ledge setup on the PC to finish. The details are in the daemon log.`,
       failed: 'The PC was not updated', notRestarted: 'The daemon did not restart', unchanged: (v: string) => `Nothing changed: it stays on ${v}.`, refused: 'Refused',
       reasons: {
         'sessions-at-risk': 'Restarting the daemon would stop sessions it runs itself (OMP). End them on the PC, then try again.',

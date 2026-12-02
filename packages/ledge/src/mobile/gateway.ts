@@ -685,7 +685,7 @@ export function createPhoneGateway(deps: {
     if (update && (!SEMVER.test(deps.version) || compareVersions(msg.version, deps.version) <= 0)) return { status: 'rejected', reason: 'invalid' };
     const refused = checkAssertion(deviceId, msg.assertion, 'pc', update ? pcSubject('update', msg.version) : pcSubject('restart'));
     if (refused) return refused;
-    const reply = (m: ServerMessage) => { if (m.type === 'update.failed') push(deviceId, { type: 'daemon.failed', version: m.version, reason: m.reason }); };
+    const reply = (m: ServerMessage) => { if (m.type === 'update.failed') push(deviceId, { type: 'daemon.failed', version: m.version, reason: m.reason, ...(m.setup ? { setup: true as const } : {}) }); };
     log(`phone: device ${deviceId} asked the daemon to ${update ? `update to ${msg.version}` : 'restart'}`);
     if (update) pc.update(msg.version, reply); else pc.restart(reply);
     return { status: 'applied' };
@@ -1739,7 +1739,7 @@ export function createPhoneGateway(deps: {
             for (const [deviceId, f] of followers) if (f.subscribed) push(deviceId, { type: 'daemon.progress', version: m.version, step: m.step });
             return;
           case 'update.failed':
-            for (const [deviceId, f] of followers) if (f.subscribed) push(deviceId, { type: 'daemon.failed', version: m.version, reason: m.reason });
+            for (const [deviceId, f] of followers) if (f.subscribed) push(deviceId, { type: 'daemon.failed', version: m.version, reason: m.reason, ...(m.setup ? { setup: true as const } : {}) });
             return;
           case 'session.preview':
             for (const [deviceId, f] of followers) {

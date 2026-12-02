@@ -31,7 +31,8 @@ async function main(argv: string[]): Promise<number> {
   switch (cmd) {
     case 'daemon': { const { startDaemon } = await import('../daemon/index.js'); await startDaemon(); await new Promise(() => {}); return 0; }
     case '--version': case 'version': { const { LEDGE_VERSION } = await import('../version.js'); console.log(LEDGE_VERSION); return 0; }
-    case 'setup': { const { runSetup } = await import('./setup.js'); for (const l of await runSetup()) console.log(l); return 0; }
+    // `--from-update` is the daemon's own update running the setup of the version it just installed (run-update.ts).
+    case 'setup': { const { runSetup } = await import('./setup.js'); for (const l of await runSetup({ fromUpdate: rest.includes('--from-update') })) console.log(l); return 0; }
     case 'uninstall': {
       const { runUninstall, uninstallArgs } = await import('./uninstall.js');
       const args = uninstallArgs(rest);

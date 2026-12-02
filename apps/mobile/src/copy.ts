@@ -591,6 +591,8 @@ const fr = {
       steps: { asked: 'Confirmée avec l’appareil', installing: 'Installation par npm', restarting: 'Redémarrage du daemon', back: 'Retour du lien' },
       leave: 'Tu peux quitter l’app : la mise à jour continue sur le PC.',
       done: (v: string) => `Le PC est en ${v}`, restarted: 'Le daemon a redémarré', upToDate: 'À jour', close: 'Fermer',
+      setupFailed: 'La mise à jour n’est pas finie', toFinish: 'À finir',
+      setupFailedBody: (v: string) => `npm a installé ${v}, mais ledge setup a échoué. Lance ledge setup sur le PC pour finir. Le détail est dans le journal du daemon.`,
       failed: 'Le PC n’a pas été mis à jour', notRestarted: 'Le daemon n’a pas redémarré', unchanged: (v: string) => `Rien n’a changé : il reste en ${v}.`, refused: 'Refusé',
       reasons: {
         'sessions-at-risk': 'Redémarrer le daemon arrêterait des sessions qu’il fait tourner lui-même (OMP). Termine-les sur le PC, puis réessaie.',

@@ -82,4 +82,18 @@ describe('« Le PC » on the Connexion screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
     expect(screen.getByRole('heading', { name: 'Mettre à jour le PC ?' })).toBeInTheDocument();
   });
+
+  it('a failed ledge setup is « À finir », not refused: the version is installed, no « Rien n’a changé », and « Fermer »', () => {
+    const t = open('0.9.0', { update: true, restart: true });
+    act(() => t.deliver({ type: 'daemon.progress', version: '0.10.0', step: 'installing' }));
+    act(() => t.deliver({ type: 'daemon.failed', version: '0.10.0', reason: 'no-systemd', setup: true }));
+    expect(screen.getByText('La mise à jour n’est pas finie')).toBeInTheDocument();
+    expect(screen.getByText('À finir')).toBeInTheDocument();
+    expect(screen.getByText('npm a installé 0.10.0, mais ledge setup a échoué. Lance ledge setup sur le PC pour finir. Le détail est dans le journal du daemon.')).toBeInTheDocument();
+    expect(screen.queryByText(/Rien n’a changé/)).toBeNull();
+    expect(screen.queryByText('Refusé')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Réessayer' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }));
+    expect(screen.queryByText('La mise à jour n’est pas finie')).toBeNull();
+  });
 });

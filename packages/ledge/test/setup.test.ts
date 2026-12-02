@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, symlinkSync, readlinkSync, chmodSync, lstatSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -7,7 +7,7 @@ import { join } from 'node:path';
 /** What setup writes: Claude Code's and Codex's commands answer nothing when ledge cannot run, Cursor's answer {}. */
 const G = (bare: string): string => `${bare} 2>/dev/null || true`;
 const GC = (bare: string): string => `${bare} 2>/dev/null || echo '{}'`;
-import { guardedHook, mergeClaudeHooks, mergeCodexHooks, mergeCursorHooks, runSetup, CLAUDE_EVENTS, CODEX_EVENTS, CURSOR_EVENTS, systemdUnit, installService, SERVICE, writeBin, checkDesktopView, networkEnv, DESKTOP_VIEW_ARGS } from '../src/cli/setup.js';
+import { guardedHook, mergeClaudeHooks, mergeCodexHooks, mergeCursorHooks, runSetup, CLAUDE_EVENTS, CODEX_EVENTS, CURSOR_EVENTS, systemdUnit, installService, SERVICE, writeBin, checkDesktopView, networkEnv, unitNetworkEnv, DESKTOP_VIEW_ARGS } from '../src/cli/setup.js';
 
 describe('mergeClaudeHooks', () => {
   it('appends a ledge entry to every event, keeping foreign hooks', () => {
@@ -316,6 +316,49 @@ describe('systemd service', () => {
     expect(out.join('\n')).toContain(`detached daemon (pid ${child.pid}) stopped`);
     await new Promise(r => setTimeout(r, 50));
     expect(() => process.kill(child.pid!, 0)).toThrow();
+  });
+
+  it('reads back the network lines it wrote, quoting included', () => {
+    const env: Array<[string, string]> = [['HTTPS_PROXY', 'http://u:p%40"x\\y@proxy:8080'], ['no_proxy', 'localhost,%h']];
+    expect(unitNetworkEnv(systemdUnit({ node: '/n', script: '/s.js', env }))).toEqual(env);
+    expect(unitNetworkEnv('Environment="PATH=/x"\nEnvironment="http_proxy=http://p:1"\n')).toEqual([['http_proxy', 'http://p:1']]);
+  });
+
+  it('from the daemon update: keeps the unit\'s network lines, reloads, and neither restarts nor starts the service', async () => {
+    const d = tmp(); const unitDir = join(d, 'systemd');
+    const terminal: Array<[string, string]> = [['HTTPS_PROXY', 'http://user:secret@proxy:8080'], ['NO_PROXY', 'localhost']];
+    mkdirSync(unitDir, { recursive: true });
+    writeFileSync(join(unitDir, SERVICE), systemdUnit({ node: '/old', script: '/s.js', env: terminal }));
+    for (const isActive of [0, 3]) {
+      const f = fakeRun({ 'systemctl --user is-active': { code: isActive }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } });
+      const out = await installService({ unitDir, env: { HTTPS_PROXY: 'http://other:1' }, node: '/new', script: '/s.js', run: f.run, atRisk: async () => false, fromUpdate: true });
+      expect(readFileSync(join(unitDir, SERVICE), 'utf8')).toBe(systemdUnit({ node: '/new', script: '/s.js', env: terminal }));
+      expect(f.calls.map(f.key)).toEqual(['systemctl --user daemon-reload', `systemctl --user is-active ${SERVICE}`, `loginctl show-user ${process.env.USER ?? ''} -p Linger`]);
+      expect(out.join('\n')).toContain('HTTPS_PROXY, NO_PROXY');
+      expect(out.join('\n')).not.toMatch(/secret|other:1/);
+    }
+  });
+
+  it('from the daemon update with no unit yet: takes the network values of its environment', async () => {
+    const d = tmp(); const unitDir = join(d, 'systemd');
+    const f = fakeRun({ 'systemctl --user is-active': { code: 0 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } });
+    await installService({ unitDir, env: { https_proxy: 'http://p:1' }, node: '/n', script: '/s.js', run: f.run, fromUpdate: true });
+    expect(readFileSync(join(unitDir, SERVICE), 'utf8')).toContain('Environment="https_proxy=http://p:1"');
+    expect(f.calls.map(f.key)).not.toContain(`systemctl --user enable --now ${SERVICE}`);
+  });
+
+  it('from the daemon update: does not ask wsl.exe what Ledge Desktop sees', async () => {
+    const d = tmp(); const unitDir = join(d, 'systemd');
+    const cli = join(d, 'npm/dist/cli/index.js'); mkdirSync(join(cli, '..'), { recursive: true }); writeFileSync(cli, '');
+    const f = fakeRun({ 'systemctl --user is-active': { code: 0 }, 'loginctl show-user': { code: 0, stdout: 'Linger=yes\n' } });
+    const wsl = vi.fn(async () => null);
+    const was = process.env.WSL_DISTRO_NAME; process.env.WSL_DISTRO_NAME = 'Ubuntu';
+    try {
+      await runSetup({ settingsPath: join(d, 'settings.json'), codexDir: join(d, 'codex'), cursorDir: join(d, 'cursor'), cli, link: join(d, 'bin/ledge'), unitDir, run: f.run, wsl, fromUpdate: true });
+      expect(wsl).not.toHaveBeenCalled();
+      await runSetup({ settingsPath: join(d, 'settings.json'), codexDir: join(d, 'codex'), cursorDir: join(d, 'cursor'), cli, link: join(d, 'bin/ledge'), unitDir, run: f.run, wsl });
+      expect(wsl).toHaveBeenCalled();
+    } finally { if (was === undefined) delete process.env.WSL_DISTRO_NAME; else process.env.WSL_DISTRO_NAME = was; }
   });
 
   it('ignores a stale pid file', async () => {

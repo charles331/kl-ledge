@@ -17,7 +17,7 @@ export const daemonTarget = (s: UpdateSnapshot): string | null => (s.phase.kind 
 
 export type DaemonStep =
   | { kind: 'sent'; version: string; auto?: true } | { kind: 'installing' } | { kind: 'restarting' } | { kind: 'done'; version: string }
-  | { kind: 'failed'; reason: UpdateFailure | 'offline' | 'timeout'; detail?: string; command?: string };
+  | { kind: 'failed'; reason: UpdateFailure | 'setup-failed' | 'offline' | 'timeout'; detail?: string; command?: string };
 /** One machine's daemon update: what About offers for it, its journal, whether it runs. */
 export interface MachineDaemonUpdate { offer: DaemonOffer; journal: readonly DaemonStep[]; running: boolean }
 export interface DaemonUpdates {
@@ -56,7 +56,8 @@ export function useDaemonUpdates(fleet: Pick<Fleet, 'sendTo' | 'onMachineMessage
   useEffect(() => fleet.onMachineMessage((machine, m) => {
     if (!sent.current.has(machine)) return;
     if (m.type === 'update.progress') add(machine, { kind: m.step });
-    if (m.type === 'update.failed') add(machine, { kind: 'failed', reason: m.reason, ...(m.detail ? { detail: m.detail } : {}), ...(m.command ? { command: m.command } : {}) });
+    // `setup`: npm installed the version and its setup failed, said with the reason an older Desktop shows (SetupFailedSchema).
+    if (m.type === 'update.failed') add(machine, { kind: 'failed', reason: m.setup ? 'setup-failed' : m.reason, ...(m.detail ? { detail: m.detail } : {}), ...(m.command ? { command: m.command } : {}) });
   }), [fleet, add]);
 
   const send = useCallback((machine: string, version: string, automatic: boolean) => {
