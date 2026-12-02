@@ -29,9 +29,9 @@ describe('the release install block', () => {
     expect(read('docs/multi-machine.md')).toContain(`Installer Node ${lowest}+`);
   });
 
-  // The daemon update runs the new version's setup (packages/ledge/src/update/run-update.ts).
-  it('says that the daemon update from Ledge Desktop does both', () => {
-    expect(installBlock()).toContain("(Ledge Desktop's daemon update, Settings > About, does both)");
-    expect(installBlock()).not.toContain('does not run `ledge setup`');
+  // The daemon update runs the new version's setup (packages/ledge/src/update/run-update.ts), but an update is run by the
+  // daemon being updated: one older than the first release with that updater installs without setup.
+  it('says from which daemon Ledge Desktop\'s update does both, and what to do from an older one', () => {
+    expect(installBlock()).toContain("Ledge Desktop's daemon update (Settings > About) does both when the daemon it updates is 0.71.0 or newer; from an older daemon, run `ledge setup` in WSL afterwards.");
   });
 });
