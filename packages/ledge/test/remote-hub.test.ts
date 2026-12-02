@@ -103,6 +103,19 @@ describe('cross-machine hub: two daemons over an in-memory link', () => {
     // Another PC session's pending message proves nothing for Nova: the answer must name Nova's own message.
     expect((await send(t.vm, 'o1', 'PC:Pim', 'pas à toi')).outcome).toBe('refused');
   });
+  it('takes such an answer from the session renamed since it took the message, not from a new one with its old name', async () => {
+    const t = pair();
+    await flush();
+    t.net.dropAcksFromVm = 1;
+    expect((await send(t.pc, 'c1', 'VM:Otto', 'bonjour')).outcome).toBe('held');
+    t.vm.store.upsert(mk('o1', 'Renamed'));
+    t.vm.store.upsert(mk('v2', 'Otto'));
+    expect(await send(t.vm, 'v2', 'PC:Nova', 'pas moi')).toMatchObject({ outcome: 'refused', code: 'no_contact' });
+    expect((await send(t.vm, 'o1', 'PC:Nova', 'réponse renommée')).outcome).toBe('accepted');
+    await flush();
+    expect(t.pc.typed.some(([id, text]) => id === 'c1' && text.includes('réponse renommée'))).toBe(true);
+    expect(t.pc.typed.some(([, text]) => text.includes('pas moi'))).toBe(false);
+  });
   it('takes the rid an answer names only for a message from that session to that very session', async () => {
     const t = pair();
     await flush();

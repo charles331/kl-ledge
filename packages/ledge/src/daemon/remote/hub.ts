@@ -191,7 +191,7 @@ export function createHub(d: HubDeps): Hub {
       if (!contact) return refuse('no_contact', { to: there, days: String(CONTACT_MS / DAY) });
     }
     const at = now();
-    const item: PeerItem = { kind: 'message', rid, from, to: rest, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}), at, ...(contact?.rid ? { re: contact.rid } : {}) };
+    const item: PeerItem = { kind: 'message', rid, from, to: rest, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}), at, ...(contact?.rid ? { re: contact.rid, reAs: contact.here.name } : {}) };
     const put = d.outbox.put(key, item);
     if (put === 'full') {
       const o = target.kind === 'out' ? target.o : undefined;
@@ -276,8 +276,10 @@ export function createHub(d: HubDeps): Hub {
     const local = localParty(here);
     // The answer names the message of ours that opened the contact there: still waiting here for its ack (delayed or lost),
     // that message was taken there all the same (the other machine opens a contact only then), so the contact opens now.
+    // That message went to the answering session by its id, its name now, or the name it had when it took it (`reAs`).
+    const as = new Set([remote.name, remote.id, ...(item.reAs ? [item.reAs] : [])]);
     const opened = link.dir === 'out' && !!item.re && !!local?.id && d.outbox.items(link.key).find(i => i.kind === 'message' && i.rid === item.re
-      && i.from.id === local.id && (bareName(i.to) === remote.name || bareName(i.to) === remote.id));
+      && i.from.id === local.id && as.has(bareName(i.to)));
     if (opened) d.state.contact(link.key, local!, remote, opened.at);
     if (link.dir === 'out' && !d.state.inContact(link.key, local ?? { name: here }, remote, item.at)) {
       const args = { to: here, days: String(CONTACT_MS / DAY) };

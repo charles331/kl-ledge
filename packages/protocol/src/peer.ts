@@ -38,7 +38,10 @@ export const PeerItemSchema = z.discriminatedUnion('kind', [
     text: z.string().min(1).max(PEER_TEXT_MAX), summary: z.string().max(500).optional(), at: z.string().max(40),
     /** An answer towards the declaring machine: the rid of its message that opened the contact (D4), so that machine takes
      *  the answer even before that message's ack reaches it. */
-    re: z.string().min(1).max(200).optional() }),
+    re: z.string().min(1).max(200).optional(),
+    /** With `re`: the name the answering session had when it took that message, which that message may have been
+     *  addressed by although the session was renamed since. */
+    reAs: z.string().min(1).max(200).optional() }),
   z.object({ kind: z.literal('notice'), rid: z.string().min(1).max(200), about: z.string().min(1).max(200), sender: Name, to: z.string().max(300),
     text: z.string().max(PEER_TEXT_MAX), reason: z.string().max(1000), at: z.string().max(40) })
 ]);
