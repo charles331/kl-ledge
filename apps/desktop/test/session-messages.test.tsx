@@ -139,6 +139,18 @@ describe('messages between agents in the thread', () => {
     expect(document.querySelector('[data-notice="n1"] .notice-title')).toHaveTextContent('Tâche de Nova (PC)');
   });
 
+  it('an exchange with a session on another machine is headed « Échange avec Nova (PC) »', async () => {
+    await openOtto([
+      received('r1', 0, 1, { from: 'PC:Nova', peer: undefined, text: 'Tu as le schéma ?' }),
+      sent('s1', 5, 1, { to: 'PC:Nova', peer: undefined, summary: 'Oui, le voici' })
+    ]);
+    await thread().findByText('Oui, le voici');
+    const heads = document.querySelectorAll('.session-thread .message-head');
+    expect(heads).toHaveLength(1);
+    expect(heads[0]).toHaveTextContent('Échange avec Nova (PC) · 2 messages');
+    expect(heads[0]!.querySelector('.remote-who')).toHaveAttribute('title', 'Adresse : PC:Nova');
+  });
+
   it('a local sender keeps its bare name, with no machine', async () => {
     await openOtto([received('r1', 0, 1, { text: 'Prêt.' })]);
     const card = (await thread().findByText('Prêt.')).closest<HTMLElement>('[data-message="r1"]')!;

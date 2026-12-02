@@ -5,7 +5,7 @@ import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { cls } from '../shell/cls';
 import { SHELL_ICONS } from '../shell/icons';
-import { Who } from './remote';
+import { sayWho, Who } from './remote';
 
 /** A delivery's mark: on the card, its folded line, and the Conversation tab's bubbles. */
 export const STATUS_MARK: Record<SentItem['status'], string> = { delivered: '✓', read: '✓✓', sending: '…', failed: '✕' };
@@ -60,7 +60,7 @@ export function MessageCard({ item, self, peer, header, folded, lit, time, onFol
     <li className="r message-head-row">
       <span className="n" />
       <div className={`message-head ${item.kind}`}>
-        <Icon d={SHELL_ICONS.mail} size={12} /><span>{tm.conversation(peerName, header.count)}</span><span className="spacer" />
+        <Icon d={SHELL_ICONS.mail} size={12} /><span>{sayWho(n => tm.conversation(n, header.count), peerName)}</span><span className="spacer" />
         {/* The conversation beside the thread; pressed while its tab is the active one, as the plan card's button. */}
         {onFollow && (
           <button type="button" className="lnk message-fold conv-follow" aria-pressed={following} title={tc.followTitle(peerName)} onClick={onFollow}>
