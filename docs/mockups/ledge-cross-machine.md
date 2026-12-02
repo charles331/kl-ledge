@@ -13,45 +13,56 @@
   answers: Q2 (a), Q3 (a), Q5 (b), Q7 (a).
 - **Unchanged:** the island. `ledge who` is CLI text and is not mocked.
 
-## Points Guillaume confirms with the mockup
+## Approved
 
-The lead agreed these on 2026-12-02. Each is drawn as recommended.
+**Guillaume approved this mockup on 2026-12-02** (operator-agent@kernel, 19:36Z), with one correction already applied:
+the example session on the PC is **Nova**, an ordinary session name. No session has a role or a special label: every
+remote sender shows the same « <session> (<machine>) » form, and any session can give a task.
 
-1. **The remote sender is shown as « Chef (PC) » everywhere.** The name comes first, then the machine in parentheses,
-   muted. This applies to Desktop, the TUI, and the phone if it is drawn there.
-   - The address to type, `PC:Chef`, is the tooltip in Desktop.
+What he settled, so no developer has to ask:
+- **Phone: (a), no change.** Scenario 4 is kept for the record, marked « non retenu ». It is not to be built.
+- **« lu » does not cross machines.** A message to another machine stops at « ✓ Remis ».
+- **A machine name equal to an entry's label** is refused at send time (spec §5.2), with no extra warning in the
+  name field.
+- **Everything else is approved as drawn.** That includes the log note « expirée sur VM avant que son résultat te
+  parvienne », which keeps the spec's wording.
+
+## Points settled with the mockup
+
+1. **The remote sender is shown as « Nova (PC) » everywhere.** The name comes first, then the machine in parentheses,
+   muted. This applies to Desktop and the TUI.
+   - The address to type, `PC:Nova`, is the tooltip in Desktop.
    - In the TUI, the address shows in the bottom bar when the message is selected.
    - « (PC) » appears only when the sender's machine is not the machine of the session whose thread this is. A local
      sender keeps its bare name, as today.
    - « voir son fil » appears only when Desktop knows the sender's machine and session. Bob (NAS), in scenario 1, is
      from a machine the PC does not declare, so he has no link.
 2. **Tasks given to another machine show in the Tasks view only.** Desktop has had no « À toi » since #40 PR 3. On the
-   phone, a task that Chef gave to VM does not enter « À toi », which lists only what waits for the user.
+   phone, a task that Nova gave to VM does not enter « À toi », which lists only what waits for the user.
 3. **« Nom de cette machine »:**
    - allowed characters are `[A-Za-z0-9._-]`, 1 to 32 of them, so no accent, no « : » and no space; this is the same
      rule as dev-back's lot 1;
    - an empty field falls back to the host name, reduced to those characters;
    - the new name is announced to the other machines at their next link.
-4. **The phone: recommendation (a), the phone does not change.** Today the phone does not show messages between Ledge
-   agents at all: `apps/mobile/src/model/thread.ts` leaves them to the terminal, and a `<ledge-task>` has no card. So
-   the remote sender is seen in Desktop and the TUI only.
-   - Scenario 4 draws (b), marked « si Guillaume le veut », so he can decide from the picture.
-   - In (b), a bubble shows a received `<ledge-message>` and a line shows a `<ledge-task>`, both local and remote.
-     **Question for Guillaume: (a) or (b)?**
+4. **The phone does not change (Guillaume's choice (a)).** Today the phone does not show messages between Ledge agents
+   at all: `apps/mobile/src/model/thread.ts` leaves them to the terminal, and a `<ledge-task>` has no card. So the remote
+   sender is seen in Desktop and the TUI only.
+   - Scenario 4 shows the variant (b) that was not chosen: a bubble for a received `<ledge-message>` and a line for a
+     `<ledge-task>`. It is marked « non retenu ».
 
 ## Scenarios
 
 | # | Scenario (`?s=`) | Where | What it shows |
 |---|---|---|---|
-| 1 | `threadVm` | Desktop, the page of VM-test (a VM session) seen from the PC | « De Chef (PC) · voir son fil »; « TÂCHE · Tâche de Chef (PC) » + « Voir la tâche »; the reply « À Chef (PC) · ✓ Remis, pas encore lu »; « De Bob (NAS) » without a link |
-| 2 | `threadPc` | Desktop, the page of Chef (on the PC) | « À VM-test (VM) · ✓ Remis »; the task changes coming back (« Tâche de VM-test (VM) » · « t-41 prise », « t-41 terminée : … »); a send waiting (« … En attente : VM n'est pas joignable »); the four warning notices (dropped after 7 days, dropped at an identity acceptance, dropped by a removal, task expired) |
-| 3 | `tui` | `ledge tui`, the same two threads | « reçu de **Chef** (PC) », « envoyé à **Chef** (PC) ✓ remis », « … en attente : VM n'est pas joignable », the notice lines, and the bottom bar with `PC:Chef` when a remote message is selected |
-| 4 | `phone` | Phone, **only if Guillaume wants (b)** | bubble « Message · **Chef** (PC) », line « TÂCHE · Chef (PC) · t-41 … » |
-| 5 | `tasks` | Desktop, Tasks view on the PC | owner with its machine (« de Chef à VM-test (VM) »); an open copy while the link is down: « sans nouvelles de VM depuis 18:40 » (orange, its own line); past the 90 days: « résultat probablement perdu · sans nouvelles de NAS depuis le 1er sept. » (red); finished; dropped |
+| 1 | `threadVm` | Desktop, the page of VM-test (a VM session) seen from the PC | « De Nova (PC) · voir son fil »; « TÂCHE · Tâche de Nova (PC) » + « Voir la tâche »; the reply « À Nova (PC) · ✓ Remis, pas encore lu »; « De Bob (NAS) » without a link |
+| 2 | `threadPc` | Desktop, the page of Nova (on the PC) | « À VM-test (VM) · ✓ Remis »; the task changes coming back (« Tâche de VM-test (VM) » · « t-41 prise », « t-41 terminée : … »); a send waiting (« … En attente : VM n'est pas joignable »); the four warning notices (dropped after 7 days, dropped at an identity acceptance, dropped by a removal, task expired) |
+| 3 | `tui` | `ledge tui`, the same two threads | « reçu de **Nova** (PC) », « envoyé à **Nova** (PC) ✓ remis », « … en attente : VM n'est pas joignable », the notice lines, and the bottom bar with `PC:Nova` when a remote message is selected |
+| 4 | `phone` | Phone, variant (b), **not chosen: not to be built** | bubble « Message · **Nova** (PC) », line « TÂCHE · Nova (PC) · t-41 … » |
+| 5 | `tasks` | Desktop, Tasks view on the PC | owner with its machine (« de Nova à VM-test (VM) »); an open copy while the link is down: « sans nouvelles de VM depuis 18:40 » (orange, its own line); past the 90 days: « résultat probablement perdu · sans nouvelles de NAS depuis le 1er sept. » (red); finished; dropped |
 | 6 | `taskNoNews` | the detail of t-44 | meta « … · prise · état vu à 18:40 », and an orange well that explains |
 | 7 | `taskLost` | the detail of t-43 | meta « état vu à 1er sept., 09:12 », and a red well: « résultat probablement perdu » |
 | 8 | `taskExpired` | the detail of t-38 | state « abandonnée »; log « Ledge : expirée sur VM avant que son résultat te parvienne » (orange) |
-| 9 | `tasksVm` | Desktop opened on the VM | the task lives with its owner: « de Chef (PC) à VM-test » |
+| 9 | `tasksVm` | Desktop opened on the VM | the task lives with its owner: « de Nova (PC) à VM-test » |
 | 10 | `name` | Settings › Machines | a new card « Cette machine » › « Nom de cette machine » above « Vos machines »; the local row carries that name |
 | 11 | `nameEmpty` | the same | empty field, placeholder `GCH-LAPTOP`, hint « Vide : GCH-LAPTOP, le nom d'hôte de la machine. » |
 | 12 | `nameBad` | the same | `PC-Hélène` refused: red field, error text, « Enregistrer » disabled; the name in force stays `PC` |
@@ -68,7 +79,7 @@ well stays until the user chooses.
 
 | Key (proposed) | FR | EN |
 |---|---|---|
-| sender's tooltip | Adresse : PC:Chef | Address: PC:Chef |
+| sender's tooltip | Adresse : PC:Nova | Address: PC:Nova |
 | send waiting | En attente : VM n'est pas joignable | Waiting: VM cannot be reached |
 | its tooltip | Gardé par Ledge, envoyé dès que VM répond. Jeté au bout de 7 jours. | Kept by Ledge, sent as soon as VM answers. Dropped after 7 days. |
 | dropped, expired | Message à VM-test (VM) jeté : VM injoignable depuis 7 jours | Message to VM-test (VM) dropped: VM unreachable for 7 days |
@@ -83,7 +94,7 @@ well stays until the user chooses.
 | log note | expirée sur VM avant que son résultat te parvienne | expired on VM before its result reached you |
 | card | Cette machine / Le nom que les autres machines donnent à celle-ci. | This machine / The name other machines give this one. |
 | field | Nom de cette machine | Name of this machine |
-| hint | Les sessions des autres machines lui écrivent à PC:Chef. Lettres sans accent, chiffres, point, tiret ou souligné ; 32 au plus. | Sessions on other machines write to it as PC:Chef. Letters without accents, digits, dot, dash or underscore; 32 at most. |
+| hint | Les sessions des autres machines lui écrivent à PC:Nova. Lettres sans accent, chiffres, point, tiret ou souligné ; 32 au plus. | Sessions on other machines write to it as PC:Nova. Letters without accents, digits, dot, dash or underscore; 32 at most. |
 | hint, empty | Vide : GCH-LAPTOP, le nom d'hôte de la machine. | Empty: GCH-LAPTOP, the machine's host name. |
 | refusal | « é » n'est pas permis : lettres sans accent, chiffres, point, tiret ou souligné, sans espace ni « : ». | "é" is not allowed: letters without accents, digits, dot, dash or underscore, no space or ":". |
 | button | Enregistrer | Save |
@@ -100,13 +111,13 @@ The refusals the agent gets back are CLI text from the spec. Examples: « VM a c
 Réglages › Machines », « Ledge sur VM est trop ancien (0.70.1) » and « trop de messages en attente pour PC (1000) : … ».
 They show in the thread as the command's output, as today, and are not drawn.
 
-## Choices I made (to confirm or change)
+## Design choices (approved as drawn)
 
 - **« Cette machine » is its own card, above « Vos machines ».** The local row of « Vos machines » carries the name in
   force, so the two always agree.
 - **A send that waits** shows on the sent card with « … » and the orange text « En attente : VM n'est pas joignable ».
-  Once delivered, it becomes « ✓ Remis » as today.
-- **The giver's copy of an open task:**
+  Once delivered, it becomes « ✓ Remis » as today, and stays there: « lu » does not cross machines.
+- **The PC's copy of an open task given to another machine:**
   - while the link is up, the row shows only its state;
   - while the link is down, it adds a line « sans nouvelles de VM depuis … », with the time today and the date before
     today;
@@ -114,12 +125,10 @@ They show in the thread as the command's output, as today, and are not drawn.
   - « état vu à HH:MM » goes in the detail's meta. It is not repeated on the row.
 - **The four « jeté » notices and the expired task** use the warning tone of today's notices.
 
-## Questions for Guillaume
+## Questions asked, and Guillaume's answers (2026-12-02)
 
-1. **Phone:** (a) no change, which is the recommendation, or (b) scenario 4?
-2. **« Lu » across machines.** The spec does not say whether a read receipt comes back from another machine. The
-   mockup stops at « ✓ Remis ». Should « ✓✓ lu » also cross?
-3. **The log note « … te parvienne ».** It is the spec's text, written for the giver session (« te »). Desktop shows
-   the log as written, and elsewhere Desktop says « vous » to the user. Keep it as is?
-4. **A name equal to an entry's label.** For example, naming this machine « VM » while an entry is labelled VM. The
-   spec refuses such a conflict at send time (§5.2). Should the name field also warn when it is saved? It is not drawn.
+1. **Phone:** (a) or (b)? → **(a), no change.**
+2. **« Lu » across machines?** → **No.** The status stops at « ✓ Remis ».
+3. **The log note « … te parvienne »**, the spec's wording, shown as written in Desktop's log → **approved as drawn.**
+4. **A name equal to an entry's label:** should the name field warn? → **No.** The conflict is refused at send time
+   (§5.2).

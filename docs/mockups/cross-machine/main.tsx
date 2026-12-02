@@ -64,7 +64,7 @@ const NEW = {
     changed: 'Identité changée',
     // Phone, only if Guillaume wants it.
     phoneMessage: 'Message', phoneTask: 'Tâche',
-    ifWanted: 'Si Guillaume le veut · recommandation : le téléphone ne change pas'
+    ifWanted: 'Non retenu · choix de Guillaume (2026-12-02) : le téléphone ne change pas'
   },
   en: {
     address: (a: string) => `Address: ${a}`,
@@ -101,7 +101,7 @@ const NEW = {
     accepted: (m: string, n: number) => (n === 0 ? `${m}’s new identity accepted.` : `${m}’s new identity accepted: ${n} items sent.`),
     changed: 'Identity changed',
     phoneMessage: 'Message', phoneTask: 'Task',
-    ifWanted: 'If Guillaume wants it · recommendation: the phone does not change'
+    ifWanted: 'Not chosen · Guillaume’s choice (2026-12-02): the phone does not change'
   }
 };
 type N = (typeof NEW)['fr'];
@@ -113,9 +113,9 @@ type Scenario = 'threadVm' | 'threadPc' | 'tui' | 'phone' | 'tasks' | 'taskNoNew
 type Place = 'thread' | 'tui' | 'phone' | 'tasks' | 'machines';
 const SCENARIOS: readonly { id: Scenario; label: string; place: Place }[] = [
   { id: 'threadVm', label: '1 · Fil de VM-test', place: 'thread' },
-  { id: 'threadPc', label: '2 · Fil de Chef', place: 'thread' },
+  { id: 'threadPc', label: '2 · Fil de Nova', place: 'thread' },
   { id: 'tui', label: '3 · TUI', place: 'tui' },
-  { id: 'phone', label: '4 · Téléphone (si voulu)', place: 'phone' },
+  { id: 'phone', label: '4 · Téléphone (non retenu)', place: 'phone' },
   { id: 'tasks', label: '5 · Tâches (PC)', place: 'tasks' },
   { id: 'taskNoNews', label: '6 · Sans nouvelles', place: 'tasks' },
   { id: 'taskLost', label: '7 · Probablement perdu', place: 'tasks' },
@@ -131,8 +131,8 @@ const SCENARIOS: readonly { id: Scenario; label: string; place: Place }[] = [
   { id: 'identityDone', label: '17 · Acceptée', place: 'machines' }
 ];
 
-/** A session's name with its machine, as every front shows a sender from another machine: « Chef (PC) », the machine muted,
- *  the address to type (`PC:Chef`) as the tooltip. */
+/** A session's name with its machine, as every front shows a sender from another machine: « Nova (PC) », the machine muted,
+ *  the address to type (`PC:Nova`) as the tooltip. */
 function Who({ name, machine, n }: { name: string; machine: string | null; n: N }): JSX.Element {
   if (!machine) return <strong>{name}</strong>;
   return <strong className="xm-who" title={n.address(`${machine}:${name}`)}>{name}<span className="xm-machine"> ({machine})</span></strong>;
@@ -199,7 +199,7 @@ function ThreadPage({ s, lang }: { s: Scenario; lang: Lang }): JSX.Element {
   const fr = lang === 'fr';
   const head = s === 'threadVm'
     ? { name: 'VM-test', where: fr ? 'sur VM · vu depuis Ledge Desktop du PC' : 'on VM · seen from the PC’s Ledge Desktop' }
-    : { name: 'Chef', where: fr ? 'sur PC (cette machine)' : 'on PC (this machine)' };
+    : { name: 'Nova', where: fr ? 'sur PC (cette machine)' : 'on PC (this machine)' };
   return (
     <div className="xm-session">
       <header className="xm-session-head"><strong>{head.name}</strong><span>{head.where}</span></header>
@@ -209,11 +209,11 @@ function ThreadPage({ s, lang }: { s: Scenario; lang: Lang }): JSX.Element {
             <li className="turn cw-turn current">
               <ol className="turn-rows">
                 {s === 'threadVm' ? <>
-                  <Received name="Chef" machine="PC" link time="18:32" n={n}
+                  <Received name="Nova" machine="PC" link time="18:32" n={n}
                     text={fr ? 'Peux-tu relancer les migrations sur la base de test et me dire si la 0042 passe ?' : 'Can you rerun the migrations on the test database and tell me whether 0042 goes through?'} />
-                  <Notice task time="18:33" title={<>{fr ? 'Tâche de ' : 'Task from '}<Who name="Chef" machine="PC" n={n} /></>}
+                  <Notice task time="18:33" title={<>{fr ? 'Tâche de ' : 'Task from '}<Who name="Nova" machine="PC" n={n} /></>}
                     summary={fr ? 't-41 · Vérifier les migrations de la base de test' : 't-41 · Check the test database migrations'} />
-                  <Sent name="Chef" machine="PC" status="delivered" time="18:47" n={n}
+                  <Sent name="Nova" machine="PC" status="delivered" time="18:47" n={n}
                     text={fr ? 'La 0042 passe. La 0043 échoue sur un index en double : détail dans t-41.' : '0042 goes through. 0043 fails on a duplicate index: details in t-41.'} />
                   <Received name="Bob" machine="NAS" link={false} time="18:52" n={n}
                     text={fr ? 'Les sauvegardes de cette nuit sont faites, tu peux arrêter la base.' : 'Tonight’s backups are done, you can stop the database.'} />
@@ -253,24 +253,24 @@ function Tui({ lang }: { lang: Lang }): JSX.Element {
         <pre>
           <span className="tb"> VM-test <span className="dim">· VM · ~/app</span>{' '.repeat(46)}</span>{'\n'}
           {'\n'}
-          <span className="sel"><span className="coral">▌</span><span className="dim">{recv} </span><b>Chef</b><span className="dim"> (PC)</span>{' '.repeat(fr ? 50 : 45)}</span>{'\n'}
+          <span className="sel"><span className="coral">▌</span><span className="dim">{recv} </span><b>Nova</b><span className="dim"> (PC)</span>{' '.repeat(fr ? 50 : 45)}</span>{'\n'}
           {'   '}{fr ? 'Peux-tu relancer les migrations sur la base de test et' : 'Can you rerun the migrations on the test database and'}{'\n'}
           {'   '}{fr ? 'me dire si la 0042 passe ?' : 'tell me whether 0042 goes through?'}{'\n'}
-          <span className="faint">{'  · '}{fr ? 'Tâche de Chef (PC) · t-41 Vérifier les migrations' : 'Task from Chef (PC) · t-41 Check the test database migrations'}</span>{'\n'}
+          <span className="faint">{'  · '}{fr ? 'Tâche de Nova (PC) · t-41 Vérifier les migrations' : 'Task from Nova (PC) · t-41 Check the test database migrations'}</span>{'\n'}
           {'\n'}
-          {' '}<span className="dim">{sent} </span><b>Chef</b><span className="dim"> (PC)</span>{'  '}<span className="green">✓ {fr ? 'remis' : 'delivered'}</span>{'\n'}
+          {' '}<span className="dim">{sent} </span><b>Nova</b><span className="dim"> (PC)</span>{'  '}<span className="green">✓ {fr ? 'remis' : 'delivered'}</span>{'\n'}
           {'   '}{fr ? 'La 0042 passe. La 0043 échoue sur un index en double.' : '0042 goes through. 0043 fails on a duplicate index.'}{'\n'}
           {'\n'}
           {' '}<span className="dim">{recv} </span><b>Bob</b><span className="dim"> (NAS)</span>{'\n'}
           {'   '}{fr ? 'Les sauvegardes de cette nuit sont faites.' : 'Tonight’s backups are done.'}{'\n'}
           {'\n'}
-          <span className="tb"> <span className="coral">PC:Chef</span><span className="dim">{fr ? ' · adresse de l’expéditeur   ' : ' · the sender’s address      '}</span><span className="key">r</span><span className="dim">{fr ? ' répondre  ' : ' reply  '}</span><span className="key">↑↓</span><span className="dim">{fr ? ' naviguer        ' : ' navigate        '}</span></span>
+          <span className="tb"> <span className="coral">PC:Nova</span><span className="dim">{fr ? ' · adresse de l’expéditeur   ' : ' · the sender’s address      '}</span><span className="key">r</span><span className="dim">{fr ? ' répondre  ' : ' reply  '}</span><span className="key">↑↓</span><span className="dim">{fr ? ' naviguer        ' : ' navigate        '}</span></span>
         </pre>
       </figure>
       <figure className="tui">
-        <figcaption>{fr ? 'Chef, dans ledge tui sur le PC' : 'Chef, in ledge tui on the PC'}</figcaption>
+        <figcaption>{fr ? 'Nova, dans ledge tui sur le PC' : 'Nova, in ledge tui on the PC'}</figcaption>
         <pre>
-          <span className="tb"> Chef <span className="dim">· PC · ~/ledge</span>{' '.repeat(48)}</span>{'\n'}
+          <span className="tb"> Nova <span className="dim">· PC · ~/ledge</span>{' '.repeat(48)}</span>{'\n'}
           {'\n'}
           {' '}<span className="dim">{sent} </span><b>VM-test</b><span className="dim"> (VM)</span>{'  '}<span className="faint">… {fr ? 'en attente : VM n’est pas joignable' : 'waiting: VM cannot be reached'}</span>{'\n'}
           {'   '}{fr ? 'Corrige la 0043 et relance tout.' : 'Fix 0043 and rerun everything.'}{'\n'}
@@ -297,10 +297,10 @@ function Phone({ lang }: { lang: Lang }): JSX.Element {
         <header><span className="back">‹</span><b>VM-test</b><small>VM</small></header>
         <div className="xm-phone-thread">
           <span className="xm-time">18:32</span>
-          <div className="xm-bubble"><span className="xm-bubble-who">{n.phoneMessage} · <b>Chef</b><span className="xm-machine"> (PC)</span></span>
+          <div className="xm-bubble"><span className="xm-bubble-who">{n.phoneMessage} · <b>Nova</b><span className="xm-machine"> (PC)</span></span>
             <p>{fr ? 'Peux-tu relancer les migrations sur la base de test et me dire si la 0042 passe ?' : 'Can you rerun the migrations on the test database and tell me whether 0042 goes through?'}</p></div>
           <span className="xm-time">18:33</span>
-          <div className="xm-line"><b>{n.phoneTask}</b> · Chef<span className="xm-machine"> (PC)</span> · t-41 {fr ? 'Vérifier les migrations' : 'Check the migrations'}</div>
+          <div className="xm-line"><b>{n.phoneTask}</b> · Nova<span className="xm-machine"> (PC)</span> · t-41 {fr ? 'Vérifier les migrations' : 'Check the migrations'}</div>
           <span className="xm-time">18:52</span>
           <div className="xm-bubble"><span className="xm-bubble-who">{n.phoneMessage} · <b>Bob</b><span className="xm-machine"> (NAS)</span></span>
             <p>{fr ? 'Les sauvegardes de cette nuit sont faites, tu peux arrêter la base.' : 'Tonight’s backups are done, you can stop the database.'}</p></div>
@@ -327,15 +327,15 @@ function TasksPage({ s, lang }: { s: Scenario; lang: Lang }): JSX.Element {
   const vm = <Who name="VM-test" machine="VM" n={n} />;
   const st = c.state;
   const pcRows: Row[] = [
-    { id: 't-44', title: fr ? 'Purger les anciens journaux' : 'Purge the old logs', giver: 'Chef', owner: vm, mark: ['open', '○'], state: st.taken, hint: n.noNews('VM', '18:40') },
-    { id: 't-43', title: fr ? 'Réindexer la recherche' : 'Reindex the search', giver: 'Chef', owner: <Who name="Rex" machine="NAS" n={n} />, mark: ['open', '○'], state: st.taken, hint: `${n.lost} · ${n.noNews('NAS', fr ? 'le 1er sept.' : 'Sept 1')}`, lost: true },
-    { id: 't-42', title: fr ? 'Relire la spec du relais' : 'Review the relay spec', giver: 'Chef', owner: 'Iris', mark: ['done', '✓'], state: st.done },
-    { id: 't-41', title: fr ? 'Vérifier les migrations de la base de test' : 'Check the test database migrations', giver: 'Chef', owner: vm, mark: ['done', '✓'], state: st.done },
-    { id: 't-38', title: fr ? 'Mettre à jour Node sur la VM' : 'Update Node on the VM', giver: 'Chef', owner: vm, mark: ['bad', '!'], state: st.dropped }
+    { id: 't-44', title: fr ? 'Purger les anciens journaux' : 'Purge the old logs', giver: 'Nova', owner: vm, mark: ['open', '○'], state: st.taken, hint: n.noNews('VM', '18:40') },
+    { id: 't-43', title: fr ? 'Réindexer la recherche' : 'Reindex the search', giver: 'Nova', owner: <Who name="Rex" machine="NAS" n={n} />, mark: ['open', '○'], state: st.taken, hint: `${n.lost} · ${n.noNews('NAS', fr ? 'le 1er sept.' : 'Sept 1')}`, lost: true },
+    { id: 't-42', title: fr ? 'Relire la spec du relais' : 'Review the relay spec', giver: 'Nova', owner: 'Iris', mark: ['done', '✓'], state: st.done },
+    { id: 't-41', title: fr ? 'Vérifier les migrations de la base de test' : 'Check the test database migrations', giver: 'Nova', owner: vm, mark: ['done', '✓'], state: st.done },
+    { id: 't-38', title: fr ? 'Mettre à jour Node sur la VM' : 'Update Node on the VM', giver: 'Nova', owner: vm, mark: ['bad', '!'], state: st.dropped }
   ];
   const vmRows: Row[] = [
-    { id: 't-45', title: fr ? 'Corriger la migration 0043' : 'Fix migration 0043', giver: <Who name="Chef" machine="PC" n={n} />, owner: 'VM-test', mark: ['open', '○'], state: st.taken },
-    { id: 't-41', title: fr ? 'Vérifier les migrations de la base de test' : 'Check the test database migrations', giver: <Who name="Chef" machine="PC" n={n} />, owner: 'VM-test', mark: ['done', '✓'], state: st.done },
+    { id: 't-45', title: fr ? 'Corriger la migration 0043' : 'Fix migration 0043', giver: <Who name="Nova" machine="PC" n={n} />, owner: 'VM-test', mark: ['open', '○'], state: st.taken },
+    { id: 't-41', title: fr ? 'Vérifier les migrations de la base de test' : 'Check the test database migrations', giver: <Who name="Nova" machine="PC" n={n} />, owner: 'VM-test', mark: ['done', '✓'], state: st.done },
     { id: 't-39', title: fr ? 'Nettoyer /tmp' : 'Clean /tmp', giver: 'Ledge', owner: 'VM-test', mark: ['done', '✓'], state: st.done }
   ];
   const rows = s === 'tasksVm' ? vmRows : pcRows;
@@ -356,7 +356,7 @@ function TasksPage({ s, lang }: { s: Scenario; lang: Lang }): JSX.Element {
               <div className="rt-txt">{TEXTS[detail.id]?.[fr ? 0 : 1]}</div>
               <h4>{c.log}</h4>
               <ul className="rt-log">
-                <li><small>{s === 'taskLost' ? '08:58' : '18:20'}</small>Chef : {fr ? 'donnée' : 'given'}</li>
+                <li><small>{s === 'taskLost' ? '08:58' : '18:20'}</small>Nova : {fr ? 'donnée' : 'given'}</li>
                 <li><small>{s === 'taskLost' ? '09:12' : '18:40'}</small>{s === 'taskLost' ? 'Rex' : 'VM-test'} : {fr ? 'prise' : 'taken'}</li>
                 {s === 'taskExpired' && <li className="xm-log-warn"><small>19:14</small>Ledge : {n.expiredLog('VM')}</li>}
               </ul>
@@ -382,8 +382,8 @@ function TasksPage({ s, lang }: { s: Scenario; lang: Lang }): JSX.Element {
         </div>
       </aside>
       <p className="xm-aside-note">{s === 'tasksVm'
-        ? (fr ? 'Ledge Desktop ouvert sur la VM : la tâche vit chez son propriétaire, son donneur est « Chef (PC) ».' : 'Ledge Desktop open on the VM: the task lives with its owner, its giver is “Chef (PC)”.')
-        : (fr ? 'Ledge Desktop du PC : les tâches que Chef a données à une autre machine, d’après la copie que garde le daemon du PC.' : 'The PC’s Ledge Desktop: the tasks Chef gave to another machine, from the copy the PC’s daemon keeps.')}</p>
+        ? (fr ? 'Ledge Desktop ouvert sur la VM : la tâche vit chez son propriétaire, elle vient de « Nova (PC) ».' : 'Ledge Desktop open on the VM: the task lives with its owner, it comes from “Nova (PC)”.')
+        : (fr ? 'Ledge Desktop du PC : les tâches que Nova a données à une autre machine, d’après la copie que garde le daemon du PC.' : 'The PC’s Ledge Desktop: the tasks Nova gave to another machine, from the copy the PC’s daemon keeps.')}</p>
     </div>
   );
 }
@@ -439,7 +439,7 @@ function Machines({ s, lang }: { s: Scenario; lang: Lang }): JSX.Element {
   return (
     <>
       <Card title={n.nameCard} hint={n.nameCardHint}>
-        <Row label={n.nameLabel} hint={<>{n.nameHint(`${shown}:Chef`)}{s === 'nameEmpty' && <> {n.nameEmpty(host)}</>}</>} error={bad ? n.nameBad('é') : null}>
+        <Row label={n.nameLabel} hint={<>{n.nameHint(`${shown}:Nova`)}{s === 'nameEmpty' && <> {n.nameEmpty(host)}</>}</>} error={bad ? n.nameBad('é') : null}>
           {describedBy => (
             <span className="set-inline xm-name">
               <input className="mono" aria-label={n.nameLabel} aria-describedby={describedBy} aria-invalid={bad || undefined} value={value} placeholder={host} maxLength={32} spellCheck={false} readOnly />
