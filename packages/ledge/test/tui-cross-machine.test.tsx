@@ -59,6 +59,8 @@ describe('ledge tui: a session on another machine', () => {
       expect(i).toBeGreaterThan(-1);
       expect(v.lines[i]!.every(seg => seg.color === C.yellow)).toBe(true);
     }
+    // The PC's thread as text, beside the frame of the VM's: PRINT_TUI_CM=<file> writes it to <file>-pc.
+    if (process.env.PRINT_TUI_CM) writeFileSync(`${process.env.PRINT_TUI_CM}-pc`, lines.join('\n'));
     const english = text(threadView(items, { ...o, t: en, width: 140 }).lines);
     expect(english.some(l => l.includes('… waiting: VM cannot be reached'))).toBe(true);
     expect(english.some(l => l.includes('Task t-38 expired on VM before its result reached you'))).toBe(true);

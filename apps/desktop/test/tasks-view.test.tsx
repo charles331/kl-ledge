@@ -151,6 +151,10 @@ describe('« Tâches »: a task given to another machine (#81, mockup ledge-cros
     expect(lost.querySelector('.rt-meta')).toHaveTextContent(/state seen at Sept 1, 09:12$/);
     expect(lost.querySelector('.rt-news')).toHaveClass('bad');
     expect(lost.querySelector('.rt-news')).toHaveTextContent('No news from NAS since Sept 1. NAS keeps a closed task for 90 days only: its result is probably lost. The next link will tell.');
+    // In French the month's abbreviation ends the sentence: one full stop, not two.
+    cleanup();
+    show('fr', down, 't-43');
+    expect(screen.getByRole('region', { name: 'Task t-43' }).querySelector('.rt-news')).toHaveTextContent(/^Sans nouvelles de NAS depuis le 1er sept\. NAS ne garde une tâche close que 90 jours/);
   });
 
   it('an expired copy: « abandonnée », and Ledge\'s log line in orange, in the user\'s language', () => {
