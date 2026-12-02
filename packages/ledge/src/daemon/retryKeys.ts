@@ -31,37 +31,44 @@ export const requestPrint = (fields: readonly unknown[]): string => createHash('
 
 export interface RetryKeys {
   /** `run` once per key: `refused(a)` says the answer was a refusal (forgotten), `reused()` is the key's refusal. */
-  once<A>(rid: string, print: string, run: () => Promise<A>, o: { refused(a: A): boolean; reused(): A }): Promise<A>;
+  once<A>(rid: string, print: string, run: () => Promise<A>, o: { refused(a: A): boolean; reused(): A; notSaved?(why: string): A }): Promise<A>;
 }
 
+/** The refusal a sender gets when the journal of its send's effect could not be written: nothing attests it is on disk. */
+export const notSaved = (why: string): string => `Ledge n'a pas pu enregistrer l'envoi sur disque (${why}) : renvoie-le avec la même clé`;
+
 export function createRetryKeys(journal?: RetryKeysJournal, durable: () => Promise<unknown> = async () => {}): RetryKeys {
-  const keys = new Map<string, { print: string; answer: Promise<unknown> | { done: unknown } }>();
-  for (const r of journal?.load() ?? []) keys.set(r.rid, { print: r.print, answer: { done: r.answer } });
-  const save = () => journal?.save([...keys].flatMap(([rid, k]) => 'done' in k.answer ? [{ rid, print: k.print, answer: k.answer.done }] : []));
-  // Past the bound, the oldest answered key goes; a key still running is never evicted, or its retry would run it twice.
-  const keep = (rid: string, k: { print: string; answer: Promise<unknown> | { done: unknown } }) => {
-    keys.delete(rid); keys.set(rid, k);
-    if (keys.size <= KEYS_MAX) return;
-    for (const [old, v] of keys) if ('done' in v.answer) { keys.delete(old); return; }
+  type Entry = { print: string; answer: Promise<unknown> } | { print: string; done: unknown };
+  // Running keys and answered ones apart: only answered keys count against KEYS_MAX, and a running one is never evicted.
+  const running = new Map<string, { print: string; answer: Promise<unknown> }>();
+  const answered = new Map<string, { print: string; done: unknown }>();
+  for (const r of journal?.load() ?? []) answered.set(r.rid, { print: r.print, done: r.answer });
+  const save = () => journal?.save([...answered].map(([rid, k]) => ({ rid, print: k.print, answer: k.done })));
+  const remember = (rid: string, print: string, done: unknown) => {
+    answered.delete(rid); answered.set(rid, { print, done });
+    if (answered.size > KEYS_MAX) answered.delete(answered.keys().next().value!);
   };
+  const get = (rid: string): Entry | undefined => running.get(rid) ?? answered.get(rid);
   return {
-    async once<A>(rid: string, print: string, run: () => Promise<A>, o: { refused(a: A): boolean; reused(): A }): Promise<A> {
-      const known = keys.get(rid);
+    async once<A>(rid: string, print: string, run: () => Promise<A>, o: { refused(a: A): boolean; reused(): A; notSaved?(why: string): A }): Promise<A> {
+      const known = get(rid);
       if (known) {
         if (known.print !== print) return o.reused();
-        return ('done' in known.answer ? known.answer.done : await known.answer) as A;
+        return ('done' in known ? known.done : await known.answer) as A;
       }
-      // Kept before anything runs: the same request arriving meanwhile waits for this answer instead of running again.
-      const answer = run();
-      keep(rid, { print, answer });
-      try {
-        const a = await answer;
-        if (o.refused(a)) { if (keys.get(rid)?.answer === answer) keys.delete(rid); return a; }
-        // The effect on disk first, then its key: a crash between them repeats the send, never loses it.
-        await durable();
-        if (keys.get(rid)?.answer === answer) { keep(rid, { print, answer: { done: a } }); save(); }
+      // The whole send is one promise, kept before anything runs: the effect, its journal on disk, then its key. The same
+      // request arriving meanwhile waits for all of it, so it is never told of a success that is not on disk yet.
+      const answer = (async (): Promise<A> => {
+        const a = await run();
+        if (o.refused(a)) return a;
+        // The effect on disk first, then its key: a crash between them repeats the send, never loses it. A failed write
+        // records no key and is the sender's failure: nothing attests the send.
+        try { await durable(); } catch (e) { return o.notSaved ? o.notSaved((e as Error).message) : Promise.reject(e); }
+        remember(rid, print, a); save();
         return a;
-      } catch (e) { if (keys.get(rid)?.answer === answer) keys.delete(rid); throw e; }
+      })();
+      running.set(rid, { print, answer });
+      try { return await answer; } finally { running.delete(rid); }
     }
   };
 }

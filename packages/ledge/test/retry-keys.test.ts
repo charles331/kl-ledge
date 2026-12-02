@@ -80,6 +80,52 @@ describe('review of c80a62bd: durability and eviction', () => {
   });
 });
 
+describe('review of 3447944b: the whole send shared, a failed write, the bound', () => {
+  it('a retry arriving while the effect\'s journal is written waits for it too (finding 1)', async () => {
+    let open!: () => void; const flushed = new Promise<void>(r => { open = r; });
+    const keys = createRetryKeys(undefined, () => flushed); let runs = 0;
+    const first = keys.once('ext:gw:k', 'p', async () => { runs++; return 'remis'; }, o);
+    await new Promise(r => setTimeout(r, 5));
+    let retried = false;
+    const retry = keys.once('ext:gw:k', 'p', async () => { runs++; return 'encore'; }, o).then(a => { retried = true; return a; });
+    await new Promise(r => setTimeout(r, 10));
+    expect(retried).toBe(false);
+    open();
+    expect(await Promise.all([first, retry])).toEqual(['remis', 'remis']);
+    expect(runs).toBe(1);
+  });
+  it('a failed write of the effect\'s journal records no key and is the sender\'s failure; a retry runs again (finding 2)', async () => {
+    let saves = 0; let disk = false;
+    const keys = createRetryKeys({ load: () => undefined, save: () => { saves++; } }, async () => { if (!disk) throw new Error('EACCES'); });
+    const notSaved = (why: string) => `non enregistré : ${why}`;
+    expect(await keys.once('ext:gw:k', 'p', async () => 'remis', { ...o, notSaved })).toBe('non enregistré : EACCES');
+    expect(saves).toBe(0);
+    disk = true;
+    expect(await keys.once('ext:gw:k', 'p', async () => 'remis', { ...o, notSaved })).toBe('remis');
+    expect(saves).toBe(1);
+  });
+  it('a real file journal: flush rejects while its write fails, resolves once one succeeds (finding 2)', async () => {
+    const { mkdtempSync, mkdirSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+    const { jsonJournal } = await import('../src/daemon/journal.js');
+    const dir = join(mkdtempSync(join(tmpdir(), 'ledge-journal-')), 'absent');
+    const j = jsonJournal<number[]>(join(dir, 'mail.json'), 'mailbox', raw => raw as number[]);
+    j.save([1]);
+    await expect(j.flush()).rejects.toThrow(/ENOENT/);
+    mkdirSync(dir); j.save([2]);
+    await expect(j.flush()).resolves.toBeUndefined();
+    expect(j.load()).toEqual([2]);
+  });
+  it('keys still running do not count against the bound: a key answered meanwhile stays (finding 3)', async () => {
+    const keys = createRetryKeys(); let open!: () => void; const gate = new Promise<void>(r => { open = r; });
+    const slow = Array.from({ length: KEYS_MAX }, (_, i) => keys.once(`ext:gw:slow-${i}`, 'p', async () => { await gate; return 'lent'; }, o));
+    let runs = 0;
+    expect(await keys.once('ext:gw:quick', 'p', async () => { runs++; return 'remis'; }, o)).toBe('remis');
+    expect(await keys.once('ext:gw:quick', 'p', async () => { runs++; return 'remis deux fois'; }, o)).toBe('remis');
+    expect(runs).toBe(1);
+    open(); await Promise.all(slow);
+  });
+});
+
 describe('requestPrint and isRetryKey', () => {
   it('fields are framed: a newline moved from one field to the next is another print', () => {
     expect(requestPrint(['task', 'Max', 'A\nB', 'C'])).not.toBe(requestPrint(['task', 'Max', 'A', 'B\nC']));

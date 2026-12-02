@@ -131,7 +131,10 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
   let stopping: Promise<void> | null = null;
   const stop = () => stopping ??= (async () => {
     process.off('SIGTERM', onSignal); process.off('SIGINT', onSignal);
-    poller.stop(); usage.stop(); forge.stop(); await server.close(); await mobile?.stop(); await store.save(); await history.flush(); await mail.flush(); await taskJournal.flush(); await keysJournal.flush(); await routineJournal.flush(); await rm(paths().pid, { force: true }); log('daemon stopped');
+    poller.stop(); usage.stop(); forge.stop(); await server.close(); await mobile?.stop(); await store.save(); await history.flush();
+    // Every journal gets its last write, in this order (an effect before its key), even after one of them failed (logged).
+    for (const j of [mail, taskJournal, keysJournal, routineJournal]) await j.flush().catch(() => {});
+    await rm(paths().pid, { force: true }); log('daemon stopped');
   })();
   const onSignal = () => { stop().finally(() => process.exit(0)); };
   process.once('SIGTERM', onSignal);
