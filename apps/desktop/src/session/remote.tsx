@@ -23,10 +23,22 @@ export function whoText(name: string): string {
 /** A sentence of the catalogue that names a session (`make(name)`), with that name shown as `Who` shows it: « Tâche de Nova (PC) ».
  *  A local name gives the plain sentence. */
 export function sayWho(make: (name: string) => string, name: string): ReactNode {
-  const remote = remoteOf(name);
-  if (!remote) return make(name);
-  // The mark starts with the session's name, so that the catalogue's elisions (« d’Echo ») read the name it shows.
-  const mark = `${remote.name}\u0000${remote.machine}`;
-  const parts = make(mark).split(mark);
-  return <>{parts.map((part, i) => <Fragment key={i}>{i > 0 && <Who name={name} />}{part}</Fragment>)}</>;
+  return sayWhos(make as (...names: string[]) => string, [name]);
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The same for a sentence that names several sessions (`make(giver, owner)`): « de Nova (PC) à VM-test ». */
+export function sayWhos(make: (...names: string[]) => string, names: readonly string[]): ReactNode {
+  const byMark = new Map<string, string>();
+  // Each mark starts with the session's name, so that the catalogue's elisions (« d’Echo ») read the name it shows.
+  const args = names.map(name => {
+    const remote = remoteOf(name);
+    if (!remote) return name;
+    const mark = `${remote.name}\u0000${remote.machine}\u0000`;
+    byMark.set(mark, name);
+    return mark;
+  });
+  if (byMark.size === 0) return make(...names);
+  const parts = make(...args).split(new RegExp(`(${[...byMark.keys()].map(escape).join('|')})`));
+  return <>{parts.map((part, i) => { const name = byMark.get(part); return name !== undefined ? <Who key={i} name={name} /> : <Fragment key={i}>{part}</Fragment>; })}</>;
 }

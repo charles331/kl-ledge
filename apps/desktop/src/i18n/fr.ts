@@ -856,7 +856,18 @@ export const fr = {
     back: 'Tâches', noneFiltered: 'Aucune tâche avec ces filtres.', clearFilters: 'Effacer les filtres',
     connecting: 'Connexion au daemon local…', offline: 'Daemon local hors ligne : la liste est celle du dernier relevé.',
     // A task's state (the chat's « task.state » of before), in the Tasks view and a session's pinned task.
-    state: { open: 'à prendre', taken: 'prise', done: 'finie', refused: 'refusée', dropped: 'abandonnée' }
+    state: { open: 'à prendre', taken: 'prise', done: 'finie', refused: 'refusée', dropped: 'abandonnée' },
+    /** A task given to another machine (#81), on the giver's copy: no news while that machine's link is down, its result
+     *  probably lost past the 90 days the owner keeps a closed task, and when its state was last told. */
+    noNews: (m: string, since: string) => `sans nouvelles de ${m} depuis ${since}`,
+    lost: 'résultat probablement perdu',
+    seenAt: (when: string) => `état vu à ${when}`,
+    noNewsWell: (m: string, since: string) => `Sans nouvelles de ${m} depuis ${since}. La tâche avance peut-être là-bas : son état se met à jour quand ${m} répond.`,
+    lostWell: (m: string, since: string) => `Sans nouvelles de ${m} depuis ${since}. ${m} ne garde une tâche close que 90 jours : son résultat est probablement perdu. Le prochain lien le dira.`,
+    expiredLog: (m: string) => `expirée sur ${m} avant que son résultat te parvienne`,
+    /** A day before today: « 1er sept. » in a date, « le 1er sept. » after « depuis ». */
+    day: (d: Date) => `${d.getDate() === 1 ? '1er' : d.getDate()} ${['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][d.getMonth()]}`,
+    since: (day: string) => `le ${day}`
   },
   handover: {
     nearShort: (name: string, pct: number) => `${name} · contexte ${pct} %`, nearHint: 'limite proche', failedShort: (name: string) => `Relève de ${name} échouée`, retry: 'Réessayer',

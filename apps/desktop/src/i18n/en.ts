@@ -805,7 +805,15 @@ export const en: Messages = {
     back: 'Tasks', noneFiltered: 'No task matches these filters.', clearFilters: 'Clear filters',
     connecting: 'Connecting to the local daemon…', offline: 'Local daemon offline: this is the last list received.',
     // A task's state (the chat's « task.state » of before), in the Tasks view and a session's pinned task.
-    state: { open: 'to take', taken: 'taken', done: 'done', refused: 'refused', dropped: 'dropped' }
+    state: { open: 'to take', taken: 'taken', done: 'done', refused: 'refused', dropped: 'dropped' },
+    noNews: (m: string, since: string) => `no news from ${m} since ${since}`,
+    lost: 'result probably lost',
+    seenAt: (when: string) => `state seen at ${when}`,
+    noNewsWell: (m: string, since: string) => `No news from ${m} since ${since}. The task may be moving there: its state updates when ${m} answers.`,
+    lostWell: (m: string, since: string) => `No news from ${m} since ${since}. ${m} keeps a closed task for 90 days only: its result is probably lost. The next link will tell.`,
+    expiredLog: (m: string) => `expired on ${m} before its result reached you`,
+    day: (d: Date) => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'June', 'July', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'][d.getMonth()]} ${d.getDate()}`,
+    since: (day: string) => day
   },
   handover: {
     nearShort: (name: string, pct: number) => `${name} · context ${pct} %`, nearHint: 'near its limit', failedShort: (name: string) => `Relief of ${name} failed`, retry: 'Retry',

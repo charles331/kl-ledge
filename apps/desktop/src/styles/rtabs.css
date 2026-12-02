@@ -23,6 +23,12 @@
 .rt-trow .mk.asked { color: var(--warning); font-weight: 600; }
 .rt-trow b { font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .rt-trow small { font-size: 11px; color: var(--muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A task given to another machine whose link is down (#81): no news, then its result probably lost. */
+.rt-trow small.rt-news { grid-column: 2; white-space: normal; color: var(--warning); }
+.rt-trow small.rt-news.lost { color: var(--danger-text); }
+.rt-detail .rt-news { margin: 4px 0 2px; }
+.rt-detail .rt-news.warn > svg { color: var(--warning); }
+.rt-log li.warn { color: var(--warning); }
 .rt-trow code, .rt-detail h3 code { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 11px; }
 .rt-hrow { display: grid; grid-template-columns: 40px 1fr; gap: 8px; }
 .rt-hrow small { padding-top: 1px; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 10.5px; color: var(--muted-foreground); }

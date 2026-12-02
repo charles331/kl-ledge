@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ReportDialog } from './report/ReportDialog';
 import { appVersion } from './update/bridge';
-import { canBroadcast, daemonStore, qualify, prOfSession, prsFailing, sessionForge, projectOf, splitId, type BroadcastTo, type FleetPullRequest, useIsland, useMobile, useMobileError, useProjects, useTokenAbsence, type DaemonClient } from '@ledge/fleet';
+import { canBroadcast, daemonStore, qualify, prOfSession, prsFailing, sessionForge, projectOf, splitId, type BroadcastTo, type FleetPullRequest, useIsland, useMobile, useMobileError, useProjects, useTokenAbsence, usePeer, type DaemonClient } from '@ledge/fleet';
 import { isOmpSeat, labelledName, type Project, type Projects, type Session } from '@ledge/protocol';
 import { LangProvider, loadLang, messagesFor, saveLang, useI18n, type Lang } from './i18n/lang';
 import { loadMessages } from './i18n/messages';
@@ -225,6 +225,8 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // What OpenRig's rigs ask the person (the Rigs view's « Demandes »), on this computer (lot 1: one machine), once its daemon reads them.
   const localMachine = machines.find(m => m.id === 'local');
   const asks = useOpenRigAsks(fleetClient, localMachine?.ready && localMachine.daemon?.openrigAsks ? 'local' : null);
+  // The local daemon's links to other machines (#81): whether a task given to one of them has news, in « Tâches ».
+  const peer = usePeer(fleetClient, localMachine?.daemon?.peer === true);
   // The request « Ouvrir » brought to the Rigs view's « Demandes » (#40 D1). Never counts down: the view forgets it once taken
   // in, and the next « Ouvrir » must still be new to it.
   const [requestFocus, setRequestFocus] = useState<{ id: string; n: number } | null>(null);
@@ -1091,7 +1093,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         routinesBadge={routinesBadge(routines)} requestsBadge={openRequests(asks)} tasksBadge={tasksBadge(tasksApi.tasks)}
         explorer={layout.sideView === 'tasks'
           ? <TasksView api={tasksApi} task={tasksView.task} seen={tasksView.seen} state={fleet.localSnapshot() === null ? 'connecting' : localDown ? 'offline' : 'ready'}
-              onShow={id => setTasksView(x => ({ ...x, task: id }))} report={reportHandlers} />
+              onShow={id => setTasksView(x => ({ ...x, task: id }))} report={reportHandlers} peer={peer} />
           : layout.sideView === 'routines'
           ? <IdeRoutines routines={routines} proposals={routineProposals} sessionOf={routineSession} machines={routineMachines} dirLabel={(r, path) => homeLabel(path, homeOf(r.machineId))} current={front?.kind === 'routine' ? front.ref : null} lit={routinesLit}
               running={routineActions.running} connecting={routinesConnecting} offline={localDown}
