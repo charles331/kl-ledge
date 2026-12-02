@@ -235,6 +235,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('terminal.holders'), holds: z.array(z.object({ id: z.string(), device: z.string() })) }),
   /** The daemon's immediate answer to a `session.message`: delivered (`accepted`), held for later (`queued`), left to Claude's own SendMessage (`native`), or refused with a `reason`. */
   z.object({ type: z.literal('message.ack'), rid: z.string(), outcome: z.enum(['accepted', 'queued', 'native', 'refused']), reason: z.string().optional(),
+    /** Why, for a refusal a sender reads in its own language (`key_reused`); a free string, so an older front ignores a new one. */ code: z.string().optional(),
     /** A broadcast's per-recipient outcome, by name. */ recipients: z.object({ sent: z.array(z.string()), refused: z.array(z.object({ name: z.string(), reason: z.string() })) }).optional() }),
   /** The answer to a `session.broadcast`: who got it (`sent`) and who did not; `reason`: the whole broadcast was refused. */
   z.object({ type: z.literal('session.broadcast.result'), rid: z.string(), sent: z.array(z.object({ id: z.string(), name: z.string() })), refused: z.array(z.object({ name: z.string(), reason: z.string() })), reason: z.string().optional() }),

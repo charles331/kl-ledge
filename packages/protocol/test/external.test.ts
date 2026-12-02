@@ -48,3 +48,13 @@ describe('recipientOf', () => {
     expect(recipientOf(session({ source: 'hook_only', state: 'exited', tmuxSession: null, rig }))).toEqual({ via: 'openrig', reachable: false, seat: 'operator-agent@kernel', reason: "Eli s'est terminée : impossible de lui écrire" });
   });
 });
+
+describe('a reused retry key', () => {
+  it('names the program\'s key, in French and English', async () => {
+    const { KEY_REUSED_TEXT, retryKeyOf } = await import('../src/external.js');
+    expect(retryKeyOf('ext:gw', 'ext:gw:mr118-note-4521')).toBe('mr118-note-4521');
+    expect(retryKeyOf('ab89', 'r1')).toBe('r1');
+    expect(KEY_REUSED_TEXT.fr('k')).toBe('la clé --id k a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé');
+    expect(KEY_REUSED_TEXT.en('k')).toBe('key --id k was already used for a different send (another recipient or text); the first send stands: use a new key');
+  });
+});

@@ -192,3 +192,18 @@ describe('--id: a program\'s retry key', () => {
     expect(await sendOnClient({} as never, ['Pim', 'x', '--id', 'k'], 'a', 100)).toMatchObject({ code: 1 });
   });
 });
+
+describe('a key sent again with another recipient or text (review of 0c45410c, finding 1)', () => {
+  it('ends ledge send with a non-zero code and the key\'s line, a list too', async () => {
+    const FR = 'la clé --id mr118 a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé';
+    const EN = 'key --id mr118 was already used for a different send (another recipient or text); the first send stands: use a new key';
+    for (const ack of [{ outcome: 'refused', code: 'key_reused', reason: FR }, { outcome: 'refused', code: 'key_reused', reason: FR, recipients: { sent: [], refused: [{ name: 'Pim', reason: FR }] } }]) {
+      const d = await fakeDaemon(ack as never);
+      try {
+        const r = await sendMessage(['Pim', 'x', '--from', 'gw', '--id', 'mr118'], { port: d.port, env: {} });
+        expect(r.code).toBe(1);
+        expect([FR, EN]).toContain(r.line);
+      } finally { d.close(); }
+    }
+  });
+});

@@ -1,6 +1,7 @@
 import { backendOf, externalLabel, externalNameOf, isArchived, isExternalId, type ClientMessage, type MessageAck, type ServerMessage, type Session, type Tool } from '@ledge/protocol';
 import type { Store } from './store.js';
-import { formatLedgeMessage, formatLedgeNotice, inline, mailId, subRid } from './crossSession.js';
+import { formatLedgeMessage, formatLedgeNotice, inline, mailId, sendPrint, subRid } from './crossSession.js';
+import { keyReused } from './external.js';
 import { bareName } from './peers.js';
 import { reliefOf } from './handover.js';
 import { log } from '../log.js';
@@ -11,7 +12,8 @@ export const free = (s: Session | undefined): s is Session => !!s && (s.state ==
 
 /** What the mailbox journals: the messages still to type, the bodies `ledge read` can still give, and the rids already
  *  answered (with their ack), so a message resent after a restart is not typed twice. */
-export interface MailState { queue: Queued[]; bodies: Body[]; seen?: Array<[string, MessageAck]> }
+/** `seen`: each rid answered, its ack and what that send carried (`sendPrint`; absent from an older journal). */
+export interface MailState { queue: Queued[]; bodies: Body[]; seen?: Array<[string, MessageAck, string?]> }
 export type MailJournal = Journal<MailState>;
 
 export interface MailboxDeps {
@@ -114,7 +116,7 @@ export const reachable = (s: Session | undefined): s is Session =>
  */
 export function createMailbox(d: MailboxDeps): Mailbox {
   const now = d.now ?? (() => new Date().toISOString());
-  const queue: Queued[] = []; const seen = new Map<string, MessageAck>(); const bodies = new Map<string, Body>();
+  const queue: Queued[] = []; const seen = new Map<string, { ack: MessageAck; print?: string }>(); const bodies = new Map<string, Body>();
   /** The programs messages came from, lowercase, the oldest forgotten past MAX_SEEN: an agent answering one is told it cannot be. */
   const externals = new Set<string>();
   /** A message's card in its sender's history: a program has none. */
@@ -124,7 +126,7 @@ export function createMailbox(d: MailboxDeps): Mailbox {
   const save = () => {
     const oldest = Date.parse(now()) - BODY_TTL_MS;
     for (const [id, b] of bodies) if (Date.parse(b.at) < oldest || bodies.size > BODY_MAX) bodies.delete(id);
-    d.journal?.save({ queue: [...queue], bodies: [...bodies.values()], seen: [...seen] });
+    d.journal?.save({ queue: [...queue], bodies: [...bodies.values()], seen: [...seen].map(([rid, s]) => s.print ? [rid, s.ack, s.print] : [rid, s.ack]) });
   };
 
   const ready = (id: string) => free(d.store.get(id)) && !d.typing.has(id) && !d.closing?.has(id);
@@ -204,8 +206,8 @@ export function createMailbox(d: MailboxDeps): Mailbox {
     kick(id);
   });
 
-  const remember = (rid: string, ack: MessageAck): MessageAck => {
-    seen.set(rid, ack);
+  const remember = (rid: string, ack: MessageAck, print: string): MessageAck => {
+    seen.set(rid, { ack, print });
     if (seen.size > MAX_SEEN) seen.delete(seen.keys().next().value!);
     return ack;
   };
@@ -219,7 +221,7 @@ export function createMailbox(d: MailboxDeps): Mailbox {
   const loaded = d.journal?.load();
   if (loaded) {
     for (const b of loaded.bodies) bodies.set(b.id, b);
-    for (const [rid, ack] of loaded.seen ?? []) seen.set(rid, ack);
+    for (const [rid, ack, print] of loaded.seen ?? []) seen.set(rid, print ? { ack, print } : { ack });
     const failed: [Queued, string][] = [];
     for (const m of loaded.queue) {
       const t = d.store.get(m.target);
@@ -233,11 +235,13 @@ export function createMailbox(d: MailboxDeps): Mailbox {
 
   return {
     submit(m, o = {}) {
+      // The same rid again: the same send answers as before; another recipient or text under it is refused, the first stands.
+      const print = sendPrint(o.target ?? '', m.to, m.text);
       const first = seen.get(m.rid);
-      if (first) return first;
+      if (first) return !first.print || first.print === print ? first.ack : { type: 'message.ack', rid: m.rid, outcome: 'refused', ...keyReused(m.from, m.rid) };
       const found = o.target ? d.store.get(o.target) : recipientNamed(d.store, m.to);
       // Claude's own SendMessage keeps its addressing when every session of that name is a Claude.
-      if (m.intercept && (!found || (isAmbiguous(found) ? found.ambiguous.every(s => s.tool === 'claude') : found.tool === 'claude'))) return remember(m.rid, { type: 'message.ack', rid: m.rid, outcome: 'native' });
+      if (m.intercept && (!found || (isAmbiguous(found) ? found.ambiguous.every(s => s.tool === 'claude') : found.tool === 'claude'))) return remember(m.rid, { type: 'message.ack', rid: m.rid, outcome: 'native' }, print);
       const refuse = (reason: string): MessageAck => ({ type: 'message.ack', rid: m.rid, outcome: 'refused', reason });
       if (isAmbiguous(found)) return refuse(ambiguity(m.to, found.ambiguous));
       const t = found;
@@ -258,7 +262,7 @@ export function createMailbox(d: MailboxDeps): Mailbox {
       queue.push({ kind: 'message', id, rid: m.rid, from: m.from, sender: { name: sender.name, tool: sender.tool }, target: t.id, to: t.name, text: m.text, ...(m.summary ? { summary: m.summary } : {}), ...(o.card ? { card: o.card } : {}) });
       if (program !== undefined) { externals.delete(program); externals.add(program); if (externals.size > MAX_SEEN) externals.delete(externals.values().next().value!); }
       // Remembered before the journal is written: a restart keeps the rid with the message it answers.
-      const ack = remember(m.rid, { type: 'message.ack', rid: m.rid, outcome });
+      const ack = remember(m.rid, { type: 'message.ack', rid: m.rid, outcome }, print);
       save();
       if (outcome === 'accepted') kick(t.id);
       return ack;

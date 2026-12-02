@@ -1,5 +1,8 @@
-import { externalId, externalLabel, externalNameOf, isExternalId, LEDGE_GIVER, type Session } from '@ledge/protocol';
+import { externalId, externalLabel, externalNameOf, isExternalId, KEY_REUSED, KEY_REUSED_TEXT, LEDGE_GIVER, retryKeyOf, type Session } from '@ledge/protocol';
 import type { Store } from './store.js';
+
+/** The refusal of a retry key sent again with another recipient or text: the first send stands (spec §5.1). */
+export const keyReused = (by: string, rid: string): { reason: string; code: string } => ({ reason: KEY_REUSED_TEXT.fr(retryKeyOf(by, rid)), code: KEY_REUSED });
 
 /** The external sender's display name, from its id (`ext:gw` → `gw (hors Ledge)`), or undefined for a session id. */
 export const externalSenderName = (id: string): string | undefined => {

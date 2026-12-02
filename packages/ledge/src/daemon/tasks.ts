@@ -4,6 +4,7 @@ import { proposalTask } from '../brain/write.js';
 import type { Store } from './store.js';
 import { ambiguity, isAmbiguous, recipientNamed, type Mailbox } from './mailbox.js';
 import { formatLedgeTask } from './crossSession.js';
+import { keyReused } from './external.js';
 import { jsonJournal, type Journal } from './journal.js';
 import { log } from '../log.js';
 
@@ -186,11 +187,16 @@ export function createTasks(d: TasksDeps): Tasks {
         d.onTask?.(task, task.log[0]);
         return ok(task);
       }
-      // A program's give resent with the same key (`--id`): the task it made, never a second one.
+      // A program's give resent with the same key (`--id`): the task it made, never a second one. Another recipient, title
+      // or detail under that key is another send: refused, the first stands.
       const key = program !== undefined && cmd.rid.startsWith(`${cmd.by}:`) ? cmd.rid : undefined;
       const made = key ? [...tasks.values()].find(x => x.giver === me.id && x.key === key) : undefined;
-      if (made) return ok(made);
       const t = target(cmd.to);
+      if (made) {
+        const firstTo = made.log.find(e => e.op === 'give')?.to;
+        const same = made.title === cmd.title?.trim() && (made.text ?? '') === (cmd.text?.trim() ?? '') && (typeof t === 'string' || !firstTo || t.id === firstTo);
+        return same ? ok(made) : { type: 'task.result', rid: cmd.rid, ...keyReused(cmd.by, cmd.rid) };
+      }
       if (typeof t === 'string') return refuse(t);
       if (!cmd.title) return refuse('il faut un titre');
       if (t.id === me.id) return refuse('tu ne peux pas te confier une tâche');

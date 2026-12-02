@@ -448,4 +448,11 @@ describe('a program\'s give resent with the same key (--id)', () => {
     expect(give('random-uuid').task).not.toHaveProperty('key');
     expect(told.filter(([to]) => to === 'pim')).toHaveLength(3);
   });
+  it('another title, detail or recipient under the same key is refused, the first stands (review of 0c45410c, finding 1)', () => {
+    const give = (x: { title?: string; text?: string; to?: string }) => tasks.run({ type: 'task.cmd', rid: 'ext:gw:mr118', by: 'ext:gw', external: 'gw', op: 'give', to: 'Pim', title: 'Relis !118', ...x });
+    const a = give({}).task!;
+    for (const x of [{ title: 'Relis !119' }, { text: 'autre détail' }, { to: 'Nova' }])
+      expect(give(x)).toEqual({ type: 'task.result', rid: 'ext:gw:mr118', code: 'key_reused', reason: 'la clé --id mr118 a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé' });
+    expect(give({}).task!.id).toBe(a.id);
+  });
 });

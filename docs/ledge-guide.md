@@ -87,7 +87,7 @@ WantedBy=timers.target
 done
 ```
 
-La clé vient de l'événement (`mr118-note-4521`) : si le timer relance le script avant qu'il ait marqué la note comme vue, l'agent ne la reçoit qu'une fois.
+La clé vient de l'événement (`mr118-note-4521`) : si le timer relance le script avant qu'il ait marqué la note comme vue, l'agent ne la reçoit qu'une fois. Une clé déjà servie, renvoyée vers un autre destinataire ou avec un autre texte, est refusée (« la clé --id … a déjà servi pour un autre envoi … : change de clé », code de sortie non nul) : le premier envoi reste, une clé par événement.
 
 `systemctl --user enable --now watch-mr.timer` l'active. Le PATH d'une unité systemd est court : si `ledge` n'y est pas, écris son chemin complet (`command -v ledge`).
 

@@ -124,6 +124,8 @@ export const TaskUpdatedSchema = z.object({ type: z.literal('task.updated'), tas
 /** The answer to a `task.cmd`: the task it changed or showed, the list, or why it was refused. */
 export const TaskResultSchema = z.object({
   type: z.literal('task.result'), rid: z.string(), task: TaskSchema.optional(), tasks: z.array(TaskSchema).optional(), reason: z.string().optional(),
+  /** Why, for a refusal a sender reads in its own language (`key_reused`); a free string, so an older front ignores a new one. */
+  code: z.string().optional(),
   /** A give to an OpenRig seat: the queue row it became (`rig queue show <qitem>`), not a Ledge task. */
   qitem: z.string().optional(),
   /** A give to a seat whose row OpenRig had not made within the wait: handed on, its id unknown; only a failure is typed back later. */

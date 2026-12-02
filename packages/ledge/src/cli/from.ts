@@ -1,4 +1,5 @@
-import { ExternalNameSchema, externalId } from '@ledge/protocol';
+import { ExternalNameSchema, externalId, KEY_REUSED, KEY_REUSED_TEXT, retryKeyOf } from '@ledge/protocol';
+import { defaultLang, loadSettings } from '../tui/settings.js';
 import { CODEX_HOOK_VAR } from '../spawn.js';
 
 /** A session's deadline: Codex kills a hook after 5 s, and the hook calls `ledge send`/`task`/`read` in-process. */
@@ -12,6 +13,13 @@ export const ID_WITHOUT_FROM = '--id va avec --from : seul un programme hors Led
 export const BAD_ID = '--id : lettres, chiffres et . _ : - (64 caractères au plus)';
 /** A program's retry key: the same `--from` and `--id` are the same message or give, delivered or made once. */
 const RETRY_ID = /^[A-Za-z0-9._:-]{1,64}$/;
+
+/** A refusal's line: a retry key sent again with another recipient or text says so in the user's language (the TUI's
+ *  setting, else the locale, as `ledge routine`), any other gives the daemon's reason. */
+export function refusalLine(r: { reason?: string; code?: string }, by: string, rid: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (r.code === KEY_REUSED) return KEY_REUSED_TEXT[loadSettings().lang ?? defaultLang(env)](retryKeyOf(by, rid));
+  return `refusé : ${r.reason ?? 'raison inconnue'}`;
+}
 
 /** The arguments without `<flag> <value>`, and the value when given (an empty string when the flag has no value). */
 export function takeOption(args: string[], flag: string): { args: string[]; value?: string } {

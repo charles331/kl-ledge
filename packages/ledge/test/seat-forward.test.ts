@@ -44,8 +44,14 @@ describe('createSeatForwarder', () => {
     expect(run.calls).toEqual([[['queue', 'create', '--source', 'gw@external', '--destination', 'operator-agent@kernel', '--id', 'qitem-ledge-task-1', '--summary', 'Relis !118',
       '--body', 'Relis !118\n\nJoffrey a commenté\n\n(confiée via Ledge par gw (hors Ledge))', '--json'], FORWARD_MS]]);
   });
-  it('a row already made by an earlier try of the same give is that row', async () => {
-    expect(await createSeatForwarder(fakeRun({ code: 1, stdout: '', stderr: 'qitem_id_reuse: qitem-ledge-task-1 exists' })).task('s@r', { name: 'Eli', source: 'Eli' }, 't', undefined, 'qitem-ledge-task-1')).toEqual({ ok: true, qitem: 'qitem-ledge-task-1' });
+  it('the row OpenRig already holds for the same give is that row; for another seat or body, the key was reused (review of 0c45410c, finding 1)', async () => {
+    const give = (out: Out) => createSeatForwarder(fakeRun(out)).task('s@r', { name: 'Eli', source: 'Eli' }, 't', undefined, 'qitem-ledge-task-1');
+    // An idempotent retry: OpenRig returns the stored row, as a success.
+    expect(await give({ code: 0, stdout: JSON.stringify({ qitemId: 'qitem-ledge-task-1' }), stderr: '' })).toEqual({ ok: true, qitem: 'qitem-ledge-task-1' });
+    // The id held for another destination or source (OpenRig's QueueRepositoryError), or kept with another body.
+    expect(await give({ code: 1, stdout: '', stderr: 'qitem_id_reuse: qitem qitem-ledge-task-1 already exists with a different destination/source' })).toMatchObject({ ok: false, reused: true });
+    expect(await give({ code: 0, stdout: JSON.stringify({ qitemId: 'qitem-ledge-task-1', createWarning: { code: 'qitem_body_not_saved', message: 'x' } }), stderr: '' })).toMatchObject({ ok: false, reused: true });
+    expect(await give({ code: 0, stdout: 'qitem-ledge-task-1', stderr: 'Warning: qitem qitem-ledge-task-1 already exists with a different body. The supplied body was not saved' })).toMatchObject({ ok: false, reused: true });
   });
   it('the row id is stable per giver and rid, and a qitem OpenRig takes', () => {
     expect(rowId('ext:gw', 'ext:gw:mr118')).toBe(rowId('ext:gw', 'ext:gw:mr118'));
@@ -219,6 +225,26 @@ describe('review of 75e688a2', () => {
     expect(await ask(give, 'task.result')).toMatchObject({ qitem: 'q-123' });
     expect(fwd.calls).toHaveLength(1);
     expect(fwd.calls[0]![5]).toBe(rowId('ext:gw', 'ext:gw:mr118'));
+  });
+  it('a key sent again to another seat, or with another text, is refused; the first send stands (review of 0c45410c, finding 1)', async () => {
+    const msg = { type: 'session.message', rid: 'ext:gw:mr118', from: 'ext:gw', external: 'gw', to: 'Max', text: 'Joffrey a commenté' };
+    expect(await ask(msg, 'message.ack')).toMatchObject({ outcome: 'accepted' });
+    expect(await ask(msg, 'message.ack')).toMatchObject({ outcome: 'accepted' });
+    expect(await ask({ ...msg, text: 'autre chose' }, 'message.ack')).toEqual({ type: 'message.ack', rid: 'ext:gw:mr118', outcome: 'refused', code: 'key_reused', reason: 'la clé --id mr118 a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé' });
+    expect(fwd.calls).toHaveLength(1);
+    const give = { type: 'task.cmd', rid: 'ext:gw:mr118', by: 'ext:gw', external: 'gw', op: 'give', to: 'Max', title: 'x', seatRows: true };
+    expect(await ask(give, 'task.result')).toMatchObject({ qitem: 'q-123' });
+    store.upsert(mk('o2', 'Ops', { source: 'hook_only', tmuxSession: null, tool: 'claude', rig: { seat: 'ops@kernel', name: 'kernel' } }));
+    expect(await ask({ ...give, to: 'Ops' }, 'task.result')).toMatchObject({ code: 'key_reused', reason: 'la clé --id mr118 a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé' });
+    expect(await ask({ ...give, title: 'y' }, 'task.result')).toMatchObject({ code: 'key_reused' });
+    expect(fwd.calls).toHaveLength(2);
+  });
+  it('OpenRig holding the row id for another send (after a restart) is the key\'s refusal too, never a success (finding 1)', async () => {
+    fwd.set({ task: { ok: false, reason: 'OpenRig garde la ligne', reused: true } });
+    const give = { type: 'task.cmd', rid: 'ext:gw:mr118', by: 'ext:gw', external: 'gw', op: 'give', to: 'Max', title: 'x', seatRows: true };
+    const r = await ask(give, 'task.result');
+    expect(r).toMatchObject({ code: 'key_reused', reason: 'la clé --id mr118 a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé' });
+    expect(r).not.toHaveProperty('qitem');
   });
   it('a refused give may be tried again', async () => {
     fwd.set({ task: { ok: false, reason: 'OpenRig a refusé : x' } });

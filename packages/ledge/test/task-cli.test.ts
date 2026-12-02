@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { WebSocketServer } from 'ws';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runTask, taskArgs, taskOnClient } from '../src/cli/task.js';
+import { refusalLine } from '../src/cli/from.js';
 
 const T0 = '2026-12-02T10:00:00.000Z';
 const task = { id: 't1a2b3c', title: 'Relis !118', giver: 'ext:gw', giverName: 'gw (hors Ledge)', owner: 'a', ownerName: 'Pim', state: 'open', at: T0, updatedAt: T0, log: [] };
@@ -67,6 +71,31 @@ describe('ledge task give --id', () => {
       await runTask(['give', 'Max', 'Relis', '--from', 'gw', '--id', 'mr118'], { port: d.port, env: {} });
       expect(d.got[0]).toMatchObject({ rid: 'ext:gw:mr118', seatRows: true, by: 'ext:gw' });
       expect(await runTask(['give', 'Max', 'Relis', '--id', 'mr118'], { port: 1, env: {} })).toMatchObject({ code: 1, line: '--id va avec --from : seul un programme hors Ledge en a besoin' });
+    } finally { d.close(); }
+  });
+});
+
+describe('a key sent again with another recipient or text (review of 0c45410c, finding 1)', () => {
+  const FR = 'la clé --id mr118 a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé';
+  const EN = 'key --id mr118 was already used for a different send (another recipient or text); the first send stands: use a new key';
+  it('is said in the user\'s language, from the TUI\'s setting, else the locale', () => {
+    const home = process.env.LEDGE_HOME;
+    process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-key-reused-'));
+    try {
+      const r = { code: 'key_reused', reason: FR };
+      expect(refusalLine(r, 'ext:gw', 'ext:gw:mr118', { LANG: 'fr_BE.UTF-8' })).toBe(FR);
+      expect(refusalLine(r, 'ext:gw', 'ext:gw:mr118', { LANG: 'en_US.UTF-8' })).toBe(EN);
+      writeFileSync(join(process.env.LEDGE_HOME, 'tui.json'), JSON.stringify({ lang: 'en' }));
+      expect(refusalLine(r, 'ext:gw', 'ext:gw:mr118', { LANG: 'fr_BE.UTF-8' })).toBe(EN);
+      expect(refusalLine({ reason: 'autre chose' }, 'ext:gw', 'ext:gw:mr118', {})).toBe('refusé : autre chose');
+    } finally { if (home === undefined) delete process.env.LEDGE_HOME; else process.env.LEDGE_HOME = home; }
+  });
+  it('ends ledge task give with a non-zero code', async () => {
+    const d = await fakeDaemon({ code: 'key_reused', reason: FR });
+    try {
+      const r = await runTask(['give', 'Max', 'Relis', '--from', 'gw', '--id', 'mr118'], { port: d.port, env: {} });
+      expect(r.code).toBe(1);
+      expect([FR, EN]).toContain(r.line);
     } finally { d.close(); }
   });
 });

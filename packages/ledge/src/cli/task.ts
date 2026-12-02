@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { LEDGE_GIVER, TASK_TEXT_MAX, TASK_TITLE_MAX, type ClientMessage, type Task } from '@ledge/protocol';
 import { connect, type Client } from '../client.js';
 import { presentedKey } from '../auth.js';
-import { bareArgs, IN_SESSION, senderOf } from './from.js';
+import { bareArgs, IN_SESSION, refusalLine, senderOf } from './from.js';
 
 export const TASK_USAGE = `ledge task give <nom> "<titre>" ["<détail>"]   confier un travail à une session
 ledge task give ledge "<question>" "<options, recommandation>"   une décision pour l'utilisateur ; sa réponse te réveille
@@ -60,10 +60,11 @@ export async function taskOnClient(client: Client, args: string[], by: string, m
   if (!op) return { line: TASK_USAGE, code: 1 };
   // Only a front gives in Ledge's name: never a session, whatever its environment says.
   if (by === LEDGE_GIVER) return { line: 'refusé : seul Ledge confie une tâche en son nom', code: 1 };
+  const id = rid ?? randomUUID();
   try {
-    client.send({ type: 'task.cmd', rid: rid ?? randomUUID(), by, ...(key ? { key } : {}), ...(external ? { external } : {}), ...(op.op === 'give' ? { seatRows: true as const } : {}), ...op });
+    client.send({ type: 'task.cmd', rid: id, by, ...(key ? { key } : {}), ...(external ? { external } : {}), ...(op.op === 'give' ? { seatRows: true as const } : {}), ...op });
     const r = await client.next('task.result', ms);
-    if (r.reason !== undefined) return { line: `refusé : ${r.reason}`, code: 1 };
+    if (r.reason !== undefined) return { line: refusalLine(r, by, id), code: 1 };
     // A give to an OpenRig seat: a queue row, followed with rig, not a Ledge task.
     if (r.qitem !== undefined) return { line: `ligne OpenRig ${r.qitem} : suis-la avec rig queue show ${r.qitem}`, code: 0 };
     if (r.forwarded) return { line: `tâche transmise à OpenRig pour ${op.to ?? '?'} ; son id n'est pas encore connu : Ledge te prévient seulement si elle échoue`, code: 0 };

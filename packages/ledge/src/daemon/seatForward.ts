@@ -6,10 +6,14 @@ import type { RigRun } from './openrig.js';
  * through `rig send`, and every task to a seat becomes an OpenRig queue row, followed with `rig queue show` (fire and
  * forget: nothing comes back to its giver when the seat closes it). `rig` runs with an argument list, never a shell.
  */
+/** A give's row: made (or the same give's row, already there), or not, with why; `reused`: OpenRig holds that row id for
+ *  another seat or another body, so this give is another send under the same key, and nothing was made. */
+export type SeatTaskOutcome = { ok: true; qitem: string } | { ok: false; reason: string; code?: string; reused?: true };
+
 export interface SeatForwarder {
   message(seat: string, sender: string, text: string): Promise<{ ok: true; retained?: true } | { ok: false; reason: string }>;
   /** `id`: the row's id, stable for one give (`rig queue create --id`), so a retry finds the same row instead of making another. */
-  task(seat: string, sender: { name: string; source: string }, title: string, text: string | undefined, id: string): Promise<{ ok: true; qitem: string } | { ok: false; reason: string }>;
+  task(seat: string, sender: { name: string; source: string }, title: string, text: string | undefined, id: string): Promise<SeatTaskOutcome>;
 }
 
 /** How long one `rig` call may take, as Ledge's other `rig queue create` (openrigGoals.ts). */
@@ -44,12 +48,15 @@ export function createSeatForwarder(run: RigRun): SeatForwarder {
     async task(seat, sender, title, text, id) {
       const body = `${title}\n\n${text ?? ''}`.trim() + `\n\n(confiée via Ledge par ${sender.name})`;
       const r = await run(['queue', 'create', '--source', `${sourceSlug(sender.source)}@external`, '--destination', seat, '--id', id, '--summary', title, '--body', body, '--json'], FORWARD_MS);
-      // The row already made by an earlier try of the same give: it is that row.
-      if (r.code !== 0 && /qitem_id_reuse/.test(`${r.stdout}\n${r.stderr}`)) return { ok: true, qitem: id };
+      // OpenRig answers an earlier try of the same give (same seat, source and body) with its row, as a success. It refuses
+      // the id for another seat (`qitem_id_reuse`), and keeps the row unchanged for another body (`qitem_body_not_saved`).
+      const reused = { ok: false as const, reason: `OpenRig garde la ligne ${id} pour un autre envoi`, reused: true as const };
+      if (r.code !== 0 && /qitem_id_reuse/.test(`${r.stdout}\n${r.stderr}`)) return reused;
       if (r.code !== 0) return { ok: false, reason: failure(r) };
-      let qitem: unknown;
-      try { qitem = (JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))) as { qitemId?: unknown }).qitemId; } catch { /* not JSON */ }
-      return { ok: true, qitem: typeof qitem === 'string' && qitem ? qitem : id };
+      let row: { qitemId?: unknown; createWarning?: { code?: unknown } } = {};
+      try { row = JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))) as typeof row; } catch { /* not JSON */ }
+      if (row.createWarning?.code === 'qitem_body_not_saved' || /qitem_body_not_saved|already exists with a different body/.test(r.stderr)) return reused;
+      return { ok: true, qitem: typeof row.qitemId === 'string' && row.qitemId ? row.qitemId : id };
     }
   };
 }

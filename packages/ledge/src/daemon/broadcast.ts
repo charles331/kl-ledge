@@ -1,4 +1,4 @@
-import { backendOf, broadcastLabel, broadcastRecipient, isArchived, isExternalId, projectOf, type BroadcastAddress, type ClientMessage, type MessageAck, type Projects, type ServerMessage, type Session } from '@ledge/protocol';
+import { backendOf, broadcastLabel, broadcastRecipient, isArchived, isExternalId, KEY_REUSED, projectOf, type BroadcastAddress, type ClientMessage, type MessageAck, type Projects, type ServerMessage, type Session } from '@ledge/protocol';
 import type { Store } from './store.js';
 import { ambiguity, isAmbiguous, MAX_SEEN, recipientNamed, type Mailbox, type MailboxDeps } from './mailbox.js';
 import { subRid } from './crossSession.js';
@@ -86,13 +86,15 @@ export function broadcastFromSession(d: Deps & { mailbox: Pick<Mailbox, 'submit'
   const program = isExternalId(msg.from);
   if (!program && !d.store.get(msg.from)) return { type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: 'session émettrice inconnue' };
   const r = recipientsOf(a, d, msg.from);
-  const sent: string[] = []; const refused = [...r.refused]; let accepted = false;
+  const sent: string[] = []; const refused = [...r.refused]; let accepted = false; let reused: MessageAck | undefined;
   for (const t of r.targets) {
     const ack = d.mailbox.submit({ type: 'session.message', rid: subRid(msg.rid, t.id), from: msg.from, to: t.name, text: `(à ${r.label}) ${msg.text}`, ...(msg.summary ? { summary: msg.summary } : {}) }, { card: msg.rid, target: t.id });
     if (ack.outcome === 'accepted' || ack.outcome === 'queued') { sent.push(t.name); accepted ||= ack.outcome === 'accepted'; }
-    else refused.push({ name: t.name, reason: ack.reason ?? 'refusé' });
+    else { refused.push({ name: t.name, reason: ack.reason ?? 'refusé' }); if (ack.code === KEY_REUSED) reused = ack; }
   }
   const recipients = { sent, refused };
+  // The whole list resent under its key with another text: the key's refusal, not one per recipient.
+  if (!sent.length && reused) return { type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: reused.reason, code: KEY_REUSED, recipients };
   if (!sent.length) return { type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: r.reason ?? 'personne à qui écrire', recipients };
   // The parts' outcomes come later (a typing is awaited): the card is there before any of them.
   if (!program) d.sent.record(msg.from, { rid: msg.rid, at: d.now(), to: 'project' in a ? msg.to.trim() : broadcastLabel({ names: sent }), text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}) });

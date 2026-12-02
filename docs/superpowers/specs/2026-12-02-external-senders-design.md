@@ -111,6 +111,11 @@ For OpenRig seats, two ways were weighed:
   (`rig queue create --id qitem-ledge-task-<hash>`). Bounds: the mailbox journals its last 1000 rids across restarts; a
   task to a session keeps its key as long as the task is kept; seat message forwards are remembered in memory (1000,
   until the daemon restarts). Without `--id` every run is a new message.
+  A key sent again with another recipient or text is refused; the first send stands (Eli, 2026-12-02, after review-qa's
+  second review). The refusal says « la clé --id <clé> a déjà servi pour un autre envoi (autre destinataire ou autre
+  texte) ; le premier envoi reste : change de clé » (in English when the CLI is), and the command exits non-zero. Ledge
+  journals a short hash of the recipient and text next to each key it keeps; OpenRig's own answers (`qitem_id_reuse`,
+  `qitem_body_not_saved`) are that refusal for a task to a seat.
 
 ### 5.2 What the receiver sees
 

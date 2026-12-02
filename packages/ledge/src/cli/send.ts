@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { connect, sendMessageAndAwaitAck, type Client } from '../client.js';
-import { bareArgs, IN_SESSION, SESSION_MS, senderOf } from './from.js';
+import { bareArgs, IN_SESSION, refusalLine, SESSION_MS, senderOf } from './from.js';
 
 const USAGE = 'ledge send <nom> "<message>" [--summary <texte>] [--from <programme> [--id <clé>]]   write to another Ledge session (--from: from a program outside Ledge; --id: the same key is delivered once)';
 
@@ -29,18 +29,19 @@ export async function sendOnClient(client: Client, args: string[], from: string,
   if (!parsed) return { line: USAGE, code: 1 };
   const { to, text, summary } = parsed;
   let sent = false;
+  const id = rid ?? randomUUID();
   try {
-    const pending = sendMessageAndAwaitAck(client, { type: 'session.message', rid: rid ?? randomUUID(), from, to, text, ...(summary ? { summary } : {}), ...(external ? { external } : {}) }, ms);
+    const pending = sendMessageAndAwaitAck(client, { type: 'session.message', rid: id, from, to, text, ...(summary ? { summary } : {}), ...(external ? { external } : {}) }, ms);
     sent = true;
     const ack = await pending;
     if (ack.recipients) {
       const { sent: reached, refused } = ack.recipients;
-      if (!reached.length) return { line: `refusé : ${ack.reason ?? refused[0]?.reason ?? 'raison inconnue'}`, code: 1 };
+      if (!reached.length) return { line: refusalLine({ ...ack, reason: ack.reason ?? refused[0]?.reason }, from, id), code: 1 };
       return { line: broadcastLine(reached, refused), code: 0 };
     }
     if (ack.outcome === 'accepted') return { line: `remis à ${to}`, code: 0 };
     if (ack.outcome === 'queued') return { line: `${to} est occupé : il le recevra dès qu'il sera libre`, code: 0 };
-    return { line: `refusé : ${ack.reason ?? 'raison inconnue'}`, code: 1 };
+    return { line: refusalLine(ack, from, id), code: 1 };
   } catch (e) {
     return { line: sent ? 'pas de réponse de Ledge : le message est peut-être déjà parti' : `refusé : ${(e as Error).message}`, code: 1 };
   }

@@ -16,6 +16,16 @@ export const externalNameOf = (id: string): string | undefined => isExternalId(i
 /** How a receiver sees an external sender, in place of a session's name. */
 export const externalLabel = (name: string): string => `${name} (hors Ledge)`;
 
+/** The `code` of a refusal: a program's retry key (`--id`) sent again with another recipient or text; the first send stands. */
+export const KEY_REUSED = 'key_reused';
+/** That refusal's words, in French (the daemon's `reason`, what an agent reads) and English (the CLI in English). */
+export const KEY_REUSED_TEXT = {
+  fr: (key: string) => `la clé --id ${key} a déjà servi pour un autre envoi (autre destinataire ou autre texte) ; le premier envoi reste : change de clé`,
+  en: (key: string) => `key --id ${key} was already used for a different send (another recipient or text); the first send stands: use a new key`
+} as const;
+/** A program's retry key in a rid (`ext:gw:mr118` → `mr118`), the rid itself for any other sender. */
+export const retryKeyOf = (by: string, rid: string): string => isExternalId(by) && rid.startsWith(`${by}:`) ? rid.slice(by.length + 1) : rid;
+
 /** How a recipient is reached: Ledge types into it, or OpenRig carries it (a seat); `reason` says why it cannot be, when it cannot. */
 export interface Recipient { via: 'ledge' | 'openrig'; reachable: boolean; seat?: string; reason?: string }
 
