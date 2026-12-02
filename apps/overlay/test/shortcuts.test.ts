@@ -135,6 +135,42 @@ describe('the island’s global shortcuts', () => {
     expect([...w.held.keys()].sort()).toEqual(['Ctrl+Alt+K', 'Ctrl+Alt+N', 'Ctrl+Alt+T']);
   });
 
+  it('coming back to a combination while Windows is still letting it go waits for that, and holds it active', async () => {
+    // Windows keeps L until its release is let through: the plugin's unregister settles later.
+    const native = new Set<string>(); const finish = new Map<string, () => void>();
+    const register: Register = async accel => {
+      if (native.has(accel)) throw new Error('HotKey already registered');
+      native.add(accel);
+      return () => new Promise<void>(res => { finish.set(accel, () => { native.delete(accel); res(); }); });
+    };
+    const c = createGlobalShortcuts(register, handlers(), () => {});
+    await c.start('Ctrl Alt L');
+    const k = c.setReopen('Ctrl Alt K');
+    await vi.waitFor(() => expect(finish.has('Ctrl+Alt+L')).toBe(true));
+    const l = c.setReopen('Ctrl Alt L');
+    await new Promise(r => setTimeout(r, 0));
+    finish.get('Ctrl+Alt+L')!();
+    await vi.waitFor(() => expect(finish.has('Ctrl+Alt+K')).toBe(true));
+    finish.get('Ctrl+Alt+K')!();
+    await Promise.all([k, l]);
+    expect(c.status().reopen).toEqual({ keys: 'Ctrl Alt L', active: true });
+    expect([...native].sort()).toEqual(['Ctrl+Alt+L', 'Ctrl+Alt+N', 'Ctrl+Alt+T']);
+  });
+
+  it('keys Windows failed to let go stay held, and asking for them again finds them', async () => {
+    const native = new Set<string>();
+    const register: Register = async accel => {
+      if (native.has(accel)) throw new Error('HotKey already registered');
+      native.add(accel);
+      return async () => { if (accel === 'Ctrl+Alt+L') throw new Error('unregister failed'); native.delete(accel); };
+    };
+    const c = createGlobalShortcuts(register, handlers(), () => {});
+    await c.start('Ctrl Alt L');
+    await c.setReopen('Ctrl Alt K');
+    await c.setReopen('Ctrl Alt L');
+    expect(c.status().reopen).toEqual({ keys: 'Ctrl Alt L', active: true });
+  });
+
   it('dispose releases everything it holds', async () => {
     const w = windows();
     const c = createGlobalShortcuts(w.register, handlers(), () => {});

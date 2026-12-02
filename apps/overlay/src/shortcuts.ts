@@ -1,7 +1,8 @@
 import { FIXED_SHORTCUTS, toAccelerator, type ShortcutsStatus } from '@ledge/ui/globalShortcuts';
 
-/** Registers an accelerator across Windows; resolves with its release, rejects when Windows refused it (bridge.ts registerGlobal). */
-export type Register = (accel: string, fn: () => void) => Promise<() => void>;
+/** Registers an accelerator across Windows; resolves with its release (which settles once Windows let the keys go), rejects when
+ *  Windows refused it (bridge.ts registerGlobal). */
+export type Register = (accel: string, fn: () => void) => Promise<() => void | Promise<void>>;
 export interface ShortcutHandlers { reopen(): void; newSession(): void; theme(): void }
 
 /** How long a combination Ledge Desktop had the island try stays held while its setting does not come (then it is released). */
@@ -20,7 +21,9 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
     theme: { keys: FIXED_SHORTCUTS.theme, active: false }
   };
   /** Reopen combinations held now, by stored keys: the current one, and one being tried. */
-  const held = new Map<string, () => void>();
+  const held = new Map<string, () => void | Promise<void>>();
+  /** Reopen combinations being let go: registering them again waits for Windows to have done it. */
+  const releasing = new Map<string, Promise<void>>();
   const tried = new Map<string, ReturnType<typeof setTimeout>>();
   const fixed: (() => void)[] = [];
   let disposed = false;
@@ -42,6 +45,9 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
 
   /** Registers `keys` for reopening; true when Windows gave them (or they were held already). */
   async function hold(keys: string): Promise<boolean> {
+    // Only a release under way is waited for: otherwise the keys are asked of Windows in this very turn.
+    const letting = releasing.get(keys);
+    if (letting) await letting;
     if (held.has(keys)) return true;
     const accel = toAccelerator(keys);
     if (!accel) return false;
@@ -52,14 +58,25 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
       return true;
     } catch { return false; }
   }
-  function release(keys: string): void {
-    held.get(keys)?.();
-    held.delete(keys);
+  /** Lets `keys` go, and settles once Windows did. A release Windows failed leaves the keys registered: they are held again, so
+   *  asking for them later finds them instead of a refusal. */
+  function release(keys: string): Promise<void> {
     const t = tried.get(keys);
     if (t) { clearTimeout(t); tried.delete(keys); }
+    const off = held.get(keys);
+    if (!off) return releasing.get(keys) ?? Promise.resolve();
+    held.delete(keys);
+    // The release is asked of Windows at once; only its outcome is waited for.
+    const asked = (async () => { try { await off(); return true; } catch { return false; } })();
+    const done: Promise<void> = asked.then(gone => {
+      if (releasing.get(keys) === done) releasing.delete(keys);
+      if (!gone && !disposed && !held.has(keys)) held.set(keys, off);
+    });
+    releasing.set(keys, done);
+    return done;
   }
   /** Releases `keys` unless they are in effect, the setting's, or a try still waiting for its setting. */
-  const drop = (keys: string) => { if (keys !== current && keys !== wanted && !tried.has(keys)) release(keys); };
+  const drop = (keys: string): Promise<void> => (keys !== current && keys !== wanted && !tried.has(keys) ? release(keys) : Promise.resolve());
 
   return {
     /** Ctrl Alt N, Ctrl Alt T and the reopen shortcut at startup; one Windows refuses is published as not active. */
@@ -85,8 +102,8 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
         if (disposed) return;
         const t = tried.get(keys);
         if (t) { clearTimeout(t); tried.delete(keys); }
-        if (keys !== wanted) { drop(keys); return; }
-        if (ok && current !== keys) { const old = current; current = keys; if (old) release(old); }
+        if (keys !== wanted) { await drop(keys); return; }
+        if (ok && current !== keys) { const old = current; current = keys; if (old) await release(old); }
         status.reopen = { keys, active: ok };
         say();
       });
@@ -98,14 +115,14 @@ export function createGlobalShortcuts(register: Register, handlers: ShortcutHand
         if (keys === current) return true;
         const wasHeld = held.has(keys);
         const ok = await hold(keys);
-        if (ok && !wasHeld && keys !== wanted) tried.set(keys, setTimeout(() => { tried.delete(keys); drop(keys); }, holdMs));
+        if (ok && !wasHeld && keys !== wanted) tried.set(keys, setTimeout(() => { tried.delete(keys); void inTurn(() => drop(keys)); }, holdMs));
         return ok;
       });
     },
     status: (): ShortcutsStatus => ({ reopen: { ...status.reopen }, newSession: { ...status.newSession }, theme: { ...status.theme } }),
     dispose(): void {
       disposed = true;
-      for (const k of [...held.keys()]) release(k);
+      for (const k of [...held.keys()]) void release(k);
       fixed.splice(0).forEach(off => off());
     }
   };

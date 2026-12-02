@@ -155,20 +155,20 @@ export function matchesAccelerator(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrl
 }
 
 /**
- * Registers `accel` (`Ctrl+Alt+K`) across Windows: `fn` runs on each press. Resolves with the function that releases it; rejects
- * when Windows refused it (another application, or Windows itself, already holds the keys: the plugin reports RegisterHotKey's
+ * Registers `accel` (`Ctrl+Alt+K`) across Windows: `fn` runs on each press. Resolves with the function that releases it, which
+ * resolves once Windows let the keys go and rejects when it did not; rejects when Windows refused them (another application, or Windows itself, already holds the keys: the plugin reports RegisterHotKey's
  * failure). In the browser, a window key binding that is always taken.
  */
-export async function registerGlobal(accel: string, fn: () => void): Promise<() => void> {
+export async function registerGlobal(accel: string, fn: () => void): Promise<() => Promise<void>> {
   if (!inTauri()) {
     const h = (e: KeyboardEvent) => { if (matchesAccelerator(e, accel)) fn(); };
     window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
+    return async () => { window.removeEventListener('keydown', h); };
   }
   shortcutPlugin ??= import('@tauri-apps/plugin-global-shortcut');
   const { register, unregister } = await shortcutPlugin;
   await register(accel, e => { if (e.state === 'Pressed') fn(); });
-  return () => { unregister(accel).catch(() => {}); };
+  return () => unregister(accel);
 }
 
 /** Quits Ledge: the notch and Desktop are one process. A no-op in the browser and in tests. */
