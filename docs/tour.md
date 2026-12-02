@@ -40,7 +40,7 @@ Nothing is on screen at rest. When something needs you, a small pill (72 × 36 p
 **What a card shows.** A badge, who it is about, the project and the branch, then:
 
 - « Ton accord »: the agent « veut exécuter une commande », with the command and its tool. « Autoriser » (`Y`) or « Refuser » (`N`).
-- « Une question »: the agent « te pose une question », with its proposed answers (`1` to `9`), or « Ou répondre en quelques mots… » and « Répondre ». A few words of your own reach Claude Code; Codex and Cursor Agent take only one of the proposed answers, and the daemon refuses free text for them: pick an option, or answer in the terminal.
+- « Une question »: the agent « te pose une question », with its proposed answers (`1` to `9`), or « Ou répondre en quelques mots… » and « Répondre ». A few words of your own reach Claude Code, and OMP when its dialog asks for text; Codex and Cursor Agent take only one of the proposed answers, and the daemon refuses free text for them: pick an option, or answer in the terminal.
 - « Plan à approuver » and « À relire » (changes to review): these are read in Ledge Desktop, with « Relire dans Ledge ».
 - « Terminé » and « Erreur »: a session that finished its turn, with the start of its reply, or that stopped on an error, with its message.
 - Ledge's own cards: « Question d'un rig » (a rig's question, answered on the island with its proposed answers, or « Répondre dans Ledge »), « Décision » (someone « te demande une décision », « Voir »), « Routine » (a routine to approve, « Activer » or « Refuser », or one that could not run, « Relancer ») and « Hors ligne » (« Une machine est hors ligne », « Reconnexion automatique », « Ouvrir les machines dans Ledge »).
