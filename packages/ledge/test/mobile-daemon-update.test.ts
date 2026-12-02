@@ -140,4 +140,14 @@ describe('phone gateway: the updater\'s progress', () => {
     for (const m of got) expect(PhoneServerMessageSchema.safeParse(m).success).toBe(true);
     expect(JSON.stringify(got)).not.toContain('/');
   });
+  it('forwards a failed setup with its flag, without its detail nor its command', async () => {
+    const { g } = make();
+    g.send('dev1', { type: 'snapshot.request' });
+    await flush();
+    g.gw.forward({ type: 'update.failed', version: '1.3.0', reason: 'no-systemd', setup: true, detail: 'ledge: /home/u/.claude/settings.json is not valid JSON', command: 'ledge setup' });
+    await flush();
+    const got = g.got('dev1').filter(m => m.type === 'daemon.failed');
+    expect(got).toEqual([{ type: 'daemon.failed', version: '1.3.0', reason: 'no-systemd', setup: true }]);
+    expect(PhoneServerMessageSchema.safeParse(got[0]).success).toBe(true);
+  });
 });

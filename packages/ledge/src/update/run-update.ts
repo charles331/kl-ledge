@@ -43,7 +43,8 @@ export function errorLine(output: string): string {
 export async function installedRoot(candidates: Array<string | null | undefined>, version: string, read: (path: string) => Promise<string> = p => readFile(p, 'utf8')): Promise<string | null> {
   for (const root of candidates) {
     if (!root || root.includes('***')) continue;
-    const pkg = await read(join(root, PACKAGE, 'package.json')).then(t => JSON.parse(t) as { version?: unknown }, () => null);
+    // An unreadable or malformed candidate is skipped, not fatal: the next one may hold the version.
+    const pkg = await read(join(root, PACKAGE, 'package.json')).then(t => { try { return JSON.parse(t) as { version?: unknown } | null; } catch { return null; } }, () => null);
     if (pkg?.version === version) return root;
   }
   return null;
@@ -79,7 +80,7 @@ export interface UpdaterDeps {
 /**
  * Spec 2026-10-12 auto-update §6: every refusal leaves the install untouched; the restart comes only after npm succeeded.
  * Then the new version's `ledge setup` rewrites the hooks and the unit (new node or script path, proxy lines kept). When it
- * fails, the daemon is not restarted: npm's files are on disk, but a setup that fails can mean a broken install, and the
+ * fails (reported as `no-systemd` with `setup`, see SetupFailedSchema), the daemon is not restarted: npm's files are on disk, but a setup that fails can mean a broken install, and the
  * running daemon is the one that can still report it and take another update; the person is told to run `ledge setup`.
  */
 export function createDaemonUpdater(deps: UpdaterDeps) {
@@ -104,29 +105,38 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
       if (info.install !== 'npm') return send({ type: 'update.failed', version, reason: 'git-install', ...(info.manual ? { command: info.manual } : {}) });
       if (!info.systemd) return send({ type: 'update.failed', version, reason: 'no-systemd', command: shown });
       busy = true;
+      /** The version is on disk, its setup did not finish: the reason an older client already shows with its command, plus `setup`. */
+      const setupFailed = (detail: string) => send({ type: 'update.failed', version, reason: 'no-systemd', setup: true, detail, command: SETUP_COMMAND });
+      // Where a throw lands: before npm succeeded nothing changed; after, the version is installed and only what is left is reported.
+      let phase: 'install' | 'setup' | 'restart' = 'install';
       try {
         if (await deps.atRisk()) return send({ type: 'update.failed', version, reason: 'sessions-at-risk' });
         send({ type: 'update.progress', version, step: 'installing' });
         log(`update: ${shown}`);
         const r = await deps.npm(cmd);
         if (r.code !== 0) { log(`update: npm failed (${r.code})\n${r.output}`); return send({ type: 'update.failed', version, reason: 'npm-failed', detail: lastLines(r.output), command: shown }); }
+        phase = 'setup';
         const root = await deps.npmRoot(cmd.file, version);
         if (!root) {
           const detail = `${PACKAGE}@${version} not found where npm installs it`;
           log(`update: ${detail}, setup not run`);
-          return send({ type: 'update.failed', version, reason: 'setup-failed', detail, command: SETUP_COMMAND });
+          return setupFailed(detail);
         }
         const setup = setupCommand(deps.execPath ?? process.execPath, root);
         log(`update: ${setup.file} ${setup.args.join(' ')}`);
         const s = await deps.setup(setup);
         log(`update: ledge setup ${s.code === 0 ? 'done' : `failed (${s.code})`}\n${s.output}`);
-        if (s.code !== 0) return send({ type: 'update.failed', version, reason: 'setup-failed', detail: errorLine(s.output), command: SETUP_COMMAND });
-        // The new version is installed: if systemd refuses, this one keeps running and the person is told how to restart it.
+        if (s.code !== 0) return setupFailed(errorLine(s.output));
+        // The new version is installed and set up: if systemd refuses, this one keeps running and the person is told how to restart it.
+        phase = 'restart';
         await restartService(version, send);
       } catch (e) {
         // Every flow ends with a reason (spec §2): an unexpected throw must not leave the overlay waiting.
         log(`update: ${(e as Error).stack ?? String(e)}`);
-        send({ type: 'update.failed', version, reason: 'npm-failed', detail: e instanceof Error ? e.message : String(e) });
+        const detail = e instanceof Error ? e.message : String(e);
+        if (phase === 'install') send({ type: 'update.failed', version, reason: 'npm-failed', detail });
+        else if (phase === 'setup') setupFailed(detail);
+        else send({ type: 'update.failed', version, reason: 'no-systemd', detail, command: RESTART_COMMAND });
       } finally { if (!restarting) busy = false; }
     },
     /** The restart alone, for the phone (spec 2026-10-28 mobile daemon update): the update's guards but npm, then the same restart. */

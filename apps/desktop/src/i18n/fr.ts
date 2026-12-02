@@ -700,7 +700,7 @@ export const fr = {
         busy: 'Une mise à jour est déjà en cours.',
         offline: 'Ce daemon n’est pas connecté : rien n’a été envoyé.',
         timeout: 'Le daemon ne répond plus.'
-      } as Record<UpdateFailure | 'offline' | 'timeout', string>,
+      } as Record<UpdateFailure | 'setup-failed' | 'offline' | 'timeout', string>,
       timeoutCommand: 'systemctl --user status ledge-daemon',
       manualUnknown: 'Ledge ne sait pas comment votre daemon a été installé : mettez-le à jour vous-même.'
     }

@@ -102,7 +102,7 @@ describe('Settings › About', () => {
     const { d } = await open(NPM_BEHIND);
     await waitFor(() => expect(steps()).toHaveLength(1));
     act(() => d.push({ type: 'update.progress', version: '0.6.0', step: 'installing' }));
-    act(() => d.push({ type: 'update.failed', version: '0.6.0', reason: 'setup-failed', detail: 'ledge: settings.json is not valid JSON, not modified', command: 'ledge setup' }));
+    act(() => d.push({ type: 'update.failed', version: '0.6.0', reason: 'no-systemd', setup: true, detail: 'ledge: settings.json is not valid JSON, not modified', command: 'ledge setup' }));
     await waitFor(() => expect(steps()).toHaveLength(3));
     expect(steps()[2]).toBe('The new version is installed, but ledge setup failed. Run it in WSL to finish the update:ledge setupledge: settings.json is not valid JSON, not modified');
     expect(within(log_()).getByText('ledge setup').tagName).toBe('CODE');

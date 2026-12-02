@@ -53,6 +53,10 @@ describe('installedRoot', () => {
     expect(await installedRoot(['/b/node_modules', '/a/node_modules'], '0.3.0', read)).toBe('/a/node_modules');
     expect(await installedRoot(['/b/node_modules', null], '0.3.0', read)).toBeNull();
   });
+  it('skips an unreadable or malformed candidate and looks at the next', async () => {
+    files['/bad/node_modules/@paradow/ledge/package.json'] = '{bad';
+    expect(await installedRoot(['/bad/node_modules', '/missing', '/a/node_modules'], '0.3.0', read)).toBe('/a/node_modules');
+  });
   it('skips a path npm printed with a part masked as ***', async () => {
     expect(await installedRoot(['/tmp/***/node_modules', '/a/node_modules'], '0.3.0', read)).toBe('/a/node_modules');
   });
@@ -91,7 +95,7 @@ describe('createDaemonUpdater', () => {
     const d = deps({ setup: async () => ({ code: 1, output: 'Claude Code hooks already present\n\nledge: settings.json is not valid JSON, not modified\n' }) });
     const u = createDaemonUpdater(d); const { sent, send } = collect();
     await u.update('0.3.0', send);
-    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'setup-failed', detail: 'ledge: settings.json is not valid JSON, not modified', command: SETUP_COMMAND });
+    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'no-systemd', setup: true, detail: 'ledge: settings.json is not valid JSON, not modified', command: SETUP_COMMAND });
     expect(SETUP_COMMAND).toBe('ledge setup');
     expect(d.calls).not.toContain('save');
     expect(d.calls).not.toContain('restart');
@@ -100,7 +104,7 @@ describe('createDaemonUpdater', () => {
   it('does not run a setup it cannot find, nor restart', async () => {
     const d = deps({ npmRoot: async () => null }); const { sent, send } = collect();
     await createDaemonUpdater(d).update('0.3.0', send);
-    expect(sent.at(-1)).toMatchObject({ type: 'update.failed', reason: 'setup-failed', detail: '@paradow/ledge@0.3.0 not found where npm installs it', command: 'ledge setup' });
+    expect(sent.at(-1)).toMatchObject({ type: 'update.failed', reason: 'no-systemd', setup: true, detail: '@paradow/ledge@0.3.0 not found where npm installs it', command: 'ledge setup' });
     expect(d.calls.some(c => c.startsWith('setup'))).toBe(false);
     expect(d.calls).not.toContain('restart');
   });
@@ -156,13 +160,26 @@ describe('createDaemonUpdater', () => {
     expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'no-systemd', command: 'systemctl --user restart ledge-daemon' });
     expect(u.running()).toBe(false);
   });
-  it('turns any throw into npm-failed with a detail, and is no longer busy', async () => {
-    for (const over of [{ save: async () => { throw new Error('disk full'); } }, { atRisk: async () => { throw new Error('no proc'); } }] as Partial<UpdaterDeps>[]) {
+  it('turns a throw before npm succeeded into npm-failed with a detail, and is no longer busy', async () => {
+    for (const over of [{ atRisk: async () => { throw new Error('no proc'); } }, { npm: async () => { throw new Error('spawn EACCES'); } }] as Partial<UpdaterDeps>[]) {
       const u = createDaemonUpdater(deps(over)); const { sent, send } = collect();
       await u.update('0.3.0', send);
-      expect(sent.at(-1)).toMatchObject({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: expect.stringMatching(/disk full|no proc/) });
+      expect(sent.at(-1)).toMatchObject({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: expect.stringMatching(/no proc|EACCES/) });
       expect(u.running()).toBe(false);
     }
+  });
+  it('after npm succeeded, a throw never says npm failed: setup\'s own steps report the setup, the restart\'s the restart', async () => {
+    for (const over of [{ npmRoot: async () => { throw new Error('ENOMEM'); } }, { setup: async () => { throw new Error('spawn E2BIG'); } }] as Partial<UpdaterDeps>[]) {
+      const d = deps(over); const u = createDaemonUpdater(d); const { sent, send } = collect();
+      await u.update('0.3.0', send);
+      expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'no-systemd', setup: true, detail: expect.stringMatching(/ENOMEM|E2BIG/), command: 'ledge setup' });
+      expect(d.calls).not.toContain('restart');
+      expect(u.running()).toBe(false);
+    }
+    const u = createDaemonUpdater(deps({ save: async () => { throw new Error('disk full'); } })); const { sent, send } = collect();
+    await u.update('0.3.0', send);
+    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'no-systemd', detail: 'disk full', command: 'systemctl --user restart ledge-daemon' });
+    expect(u.running()).toBe(false);
   });
   it('answers busy to the asking client only, not to the running flow', async () => {
     let release!: () => void;

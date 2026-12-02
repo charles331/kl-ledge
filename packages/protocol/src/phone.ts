@@ -9,7 +9,7 @@ import { ActionRiskSchema } from './actions.js';
 import { DecisionSchema, NOTE_MAX } from './decisions.js';
 import { ThreadItemSchema } from './thread.js';
 import type { TodoStatus } from './todos.js';
-import { MESSAGE_MAX, RefusalCodeSchema, SEMVER, UpdateFailureSchema } from './messages.js';
+import { MESSAGE_MAX, RefusalCodeSchema, SEMVER, SetupFailedSchema, UpdateFailureSchema } from './messages.js';
 import { BROADCAST_SESSIONS_MAX } from './broadcast.js';
 import { PushSubscriptionSchema } from './push.js';
 import { DeviceKindSchema, DeviceNameSchema } from './mobile.js';
@@ -750,8 +750,8 @@ export const PhoneServerMessageSchema = z.discriminatedUnion('type', [
     limits: z.array(ChatLimitsReadSchema).max(50).optional(), error: z.literal('unknown').optional() }),
   /** The daemon updating or restarting itself, whoever asked: npm runs, then the service restarts (the link drops right after). */
   z.object({ type: z.literal('daemon.progress'), version: z.string().max(40), step: z.enum(['installing', 'restarting']) }),
-  /** Nothing was changed. Never npm's output nor a command: both hold the PC's paths. */
-  z.object({ type: z.literal('daemon.failed'), version: z.string().max(40), reason: UpdateFailureSchema }),
+  /** Nothing was changed, unless `setup` (the version is installed, its setup failed). Never npm's output nor a command: both hold the PC's paths. */
+  z.object({ type: z.literal('daemon.failed'), version: z.string().max(40), reason: UpdateFailureSchema, setup: SetupFailedSchema }),
   /** The tasks Ledge gave, open or closed lately, after each snapshot; then each change. */
   z.object({ type: z.literal('tasks'), tasks: z.array(PhoneTaskSchema).max(200) }),
   z.object({ type: z.literal('task.updated'), task: PhoneTaskSchema }),

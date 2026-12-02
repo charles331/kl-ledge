@@ -248,8 +248,22 @@ describe('update messages', () => {
   it('parses progress and failures', () => {
     expect(parseServerMessage({ type: 'update.progress', version: '0.3.0', step: 'restarting' })).toMatchObject({ step: 'restarting' });
     expect(parseServerMessage({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: 'EACCES', command: 'npm i -g @paradow/ledge@0.3.0' })).toMatchObject({ reason: 'npm-failed' });
-    expect(parseServerMessage({ type: 'update.failed', version: '0.3.0', reason: 'setup-failed', detail: 'ledge: settings.json is not valid JSON, not modified', command: 'ledge setup' })).toMatchObject({ reason: 'setup-failed', command: 'ledge setup' });
+    expect(parseServerMessage({ type: 'update.failed', version: '0.3.0', reason: 'no-systemd', setup: true, detail: 'ledge: settings.json is not valid JSON, not modified', command: 'ledge setup' })).toMatchObject({ reason: 'no-systemd', setup: true, command: 'ledge setup' });
     expect(() => parseServerMessage({ type: 'update.failed', version: '0.3.0', reason: 'nope' })).toThrow();
+  });
+  // A reader of the version before `setup` (0.70.1): its exact update.failed and daemon.failed shapes. A failed setup must
+  // reach it as a failure it shows, never as a message it drops (its parsers ignore what they cannot parse).
+  it('a failed setup is a failure an older Desktop and an older phone still read', async () => {
+    const { z } = await import('zod');
+    const oldReason = z.enum(['git-install', 'no-systemd', 'sessions-at-risk', 'npm-failed', 'busy']);
+    const oldUpdateFailed = z.object({ type: z.literal('update.failed'), version: z.string(), reason: oldReason, detail: z.string().optional(), command: z.string().optional() });
+    const oldDaemonFailed = z.object({ type: z.literal('daemon.failed'), version: z.string().max(40), reason: oldReason });
+    const sent = { type: 'update.failed', version: '0.71.0', reason: 'no-systemd', setup: true, detail: 'ledge: settings.json is not valid JSON, not modified', command: 'ledge setup' };
+    expect(ServerMessageSchema.safeParse(sent).success).toBe(true);
+    expect(oldUpdateFailed.safeParse(sent)).toMatchObject({ success: true, data: { reason: 'no-systemd', command: 'ledge setup' } });
+    expect(oldDaemonFailed.safeParse({ type: 'daemon.failed', version: '0.71.0', reason: 'no-systemd', setup: true }).success).toBe(true);
+    // A new reason value would have been dropped by both.
+    expect(oldUpdateFailed.safeParse({ ...sent, reason: 'setup-failed' }).success).toBe(false);
   });
   it('accepts update.daemon only with a plain semver', () => {
     expect(parseClientMessage({ type: 'update.daemon', version: '0.3.0' })).toEqual({ type: 'update.daemon', version: '0.3.0' });
