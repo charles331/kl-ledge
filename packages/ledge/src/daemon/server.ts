@@ -702,7 +702,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (first) void job.then(x => { if (!x.ok) { log(`seat task ${msg.rid} to ${seat} failed: ${x.reason}`); tellFailure(msg.by, seat, msg.title!, x.reason, msg.rid); } });
     return result({ forwarded: true });
   }
-  const retryKeys = createRetryKeys(opts.retryKeys);
+  // A key is written once the mailbox's and the tasks' journals hold its effect (retryKeys.ts: at least once on a crash).
+  const retryKeys = createRetryKeys(opts.retryKeys, () => Promise.all([opts.mail?.flush?.(), opts.tasks?.flush?.()]));
   const tasks = createTasks({ store, mailbox, now, ...(opts.tasks ? { journal: opts.tasks } : {}), brain: (p, answer, by, at) => applyProposal(p, answer, by, at, notesDir()), onTask: (task, entry) => {
     broadcast({ type: 'task.updated', task });
     tellNotices();

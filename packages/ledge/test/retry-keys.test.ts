@@ -48,6 +48,38 @@ describe('createRetryKeys', () => {
   });
 });
 
+describe('review of c80a62bd: durability and eviction', () => {
+  it('a key is written only once the effect\'s journal is on disk, and the answer waits for it (finding 1)', async () => {
+    const order: string[] = []; let open!: () => void;
+    const flushed = new Promise<void>(r => { open = r; });
+    const keys = createRetryKeys({ load: () => undefined, save: () => { order.push('key saved'); } }, async () => { order.push('effect flush asked'); await flushed; order.push('effect on disk'); });
+    let answered = false;
+    const done = keys.once('ext:gw:k', 'p', async () => { order.push('effect'); return 'remis'; }, o).then(a => { answered = true; return a; });
+    await new Promise(r => setTimeout(r, 10));
+    expect(order).toEqual(['effect', 'effect flush asked']);
+    expect(answered).toBe(false);
+    open();
+    expect(await done).toBe('remis');
+    expect(order).toEqual(['effect', 'effect flush asked', 'effect on disk', 'key saved']);
+  });
+  it('a refusal neither waits for the journals nor writes the key', async () => {
+    let flushes = 0; let saves = 0;
+    const keys = createRetryKeys({ load: () => undefined, save: () => { saves++; } }, async () => { flushes++; });
+    await keys.once('ext:gw:k', 'p', async () => 'refusé : non', o);
+    expect([flushes, saves]).toEqual([0, 0]);
+  });
+  it('a key still running is never evicted: its retry waits for it instead of running it again (finding 3)', async () => {
+    const keys = createRetryKeys(); let runs = 0; let open!: () => void;
+    const gate = new Promise<void>(r => { open = r; });
+    const slow = keys.once('ext:gw:slow', 'p', async () => { runs++; await gate; return 'remis lent'; }, o);
+    for (let i = 0; i < KEYS_MAX; i++) await keys.once(`ext:gw:${i}`, 'p', async () => 'remis', o);
+    const again = keys.once('ext:gw:slow', 'p', async () => { runs++; return 'remis deux fois'; }, o);
+    open();
+    expect(await Promise.all([slow, again])).toEqual(['remis lent', 'remis lent']);
+    expect(runs).toBe(1);
+  });
+});
+
 describe('requestPrint and isRetryKey', () => {
   it('fields are framed: a newline moved from one field to the next is another print', () => {
     expect(requestPrint(['task', 'Max', 'A\nB', 'C'])).not.toBe(requestPrint(['task', 'Max', 'A', 'B\nC']));

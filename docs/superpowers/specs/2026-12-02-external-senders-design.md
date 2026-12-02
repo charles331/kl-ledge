@@ -113,6 +113,9 @@ For OpenRig seats, two ways were weighed:
   routing, and the last 1000 keys are journaled across restarts (`~/.ledge/keys.json`). Past them, a task to a session
   keeps its key as long as the task is kept, and a task to a seat keeps its stable OpenRig row id. Without `--id` every
   run is a new message.
+  On a crash the guarantee is at least once, never a loss (pilot-lead, 2026-12-02): a key is written only after the
+  journal of its effect (`mail.json`, `tasks.json`), and the answer waits for that, so a crash in between can repeat a send
+  (a seat message through `rig send` would go twice) but never forget an accepted one.
   A key sent again with another recipient or text is refused; the first send stands (Eli, 2026-12-02, after review-qa's
   second review). The refusal says « la clé --id <clé> a déjà servi pour un autre envoi (autre destinataire ou autre
   texte) ; le premier envoi reste : change de clé » (in English when the CLI is), and the command exits non-zero. The

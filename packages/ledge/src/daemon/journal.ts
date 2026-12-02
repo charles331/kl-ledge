@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { writeFile, rename } from 'node:fs/promises';
 import { log } from '../log.js';
 
-export interface Journal<T> { load(): T | undefined; save(state: T): void }
+/** `flush`: resolves once every state saved so far is on disk (a file journal has it; an in-memory one need not). */
+export interface Journal<T> { load(): T | undefined; save(state: T): void; flush?(): Promise<void> }
 
 /** A state kept in one JSON file: read once at startup (`read` checks its shape, undefined when unreadable), rewritten
  *  whole through a temporary file after each change, one write at a time, the latest state winning. */
