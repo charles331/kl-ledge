@@ -45,6 +45,8 @@ export interface PeerState {
    *  version refreshed), `changed` when another daemon answers there (kept aside, the pin unchanged). */
   welcome(entry: string, who: Pin): 'pinned' | 'same' | 'changed';
   pin(entry: string): OutboundPin | undefined;
+  /** The user accepted the other daemon met on that entry: it is pinned now. */
+  acceptChanged(entry: string): void;
   /** The entry was removed from the machines list: its pin goes with it. */
   forget(entry: string): void;
   /** A machine that declared this one said hello. */
@@ -95,6 +97,7 @@ export function createPeerState(o: { idFile: string; hostname: string; journal?:
       return 'changed';
     },
     pin: entry => file.outbound[entry],
+    acceptChanged(entry) { const p = file.outbound[entry]; if (p?.changed) { file.outbound[entry] = { ...p.changed }; save(); } },
     forget(entry) { if (file.outbound[entry]) { delete file.outbound[entry]; save(); } },
     hello(who) { file.inbound[who.daemonId] = { ...who }; save(); },
     inbound: () => Object.values(file.inbound),

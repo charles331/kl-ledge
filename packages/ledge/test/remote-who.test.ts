@@ -22,7 +22,7 @@ describe('ledge who across machines (D8)', () => {
 
   it('stays as it was without another machine, and says why a machine is blocked', () => {
     expect(formatWho([s('Nova')], undefined, undefined, { name: 'PC', machines: [] })).toBe(formatWho([s('Nova')]));
-    const blocked: PeerStatus = { ...vm, state: 'identity', identity: { was: 'a3f9c1', now: '7e2b04' }, rows: [] };
+    const blocked: PeerStatus = { ...vm, state: 'identity', identity: { was: { name: 'VM', version: '0.73.0', id6: 'a3f9c1' }, now: { name: 'VM', version: '0.73.0', id6: '7e2b04' } }, rows: [] };
     expect(formatWho([], undefined, undefined, { name: 'PC', machines: [blocked] })).toBe("aucune autre session\nVM : a changé d'identité (a3f9c1 → 7e2b04) : envois bloqués depuis 2026-12-02 20:00");
   });
 

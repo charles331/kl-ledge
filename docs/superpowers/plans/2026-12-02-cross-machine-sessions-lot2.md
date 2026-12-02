@@ -147,10 +147,13 @@ The scratchpad e2e is rerun at the end with three containers: PC, VM, and OLD on
 - a give to OLD is refused as too old;
 - `task list` on the PC with the VM down.
 
-## 6. What appears in today's renderers (to tell the lead)
+## 6. What appears in today's renderers (interim, the lead's 20:50Z message)
 
-- **Desktop, the phone and the TUI** list tasks from `task.updated` and `task.result`, so a copy will show in them. Its
-  owner will read « Otto », with no machine, until lot 3 draws `ownerMachine`.
-- **On the VM**, a remote-given task shows « Nova » as its giver, with no machine, until lot 3 draws `giverMachine`.
+- **The raw address as the name, until lot 3.** This is the interim Guillaume accepted for lot 1.
+  - A copy's `ownerName` is `VM:Otto`.
+  - A received task's `giverName` is `PC:Nova`.
+  - Desktop, the TUI and `ledge task` show these names as they are, so no task reads as a local session's.
+- **The phone.** Tasks given to another machine are not in « À toi » (the settled mockup point), nor in the phone's other
+  task lists: the daemon leaves copies out of what it sends to the phone.
 
 Nothing else is visible. `held`, `dropped` and the identity's new shape are read only by lot 3.

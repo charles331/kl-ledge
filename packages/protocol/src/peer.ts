@@ -2,6 +2,7 @@
  *  (`ledge bridge --peer`), the address of a session on another machine, and the refusals a sender reads. */
 import { z } from 'zod';
 import { ToolSchema } from './session.js';
+import { TaskLogEntrySchema, TaskSchema, TASK_TEXT_MAX, TASK_TITLE_MAX } from './tasks.js';
 
 /** The link's version: a later one is chosen only when both sides list it. */
 export const PEER_CAPS = ['peer-1'] as const;
@@ -26,6 +27,11 @@ export const shortDaemonId = (id: string): string => id.slice(0, 6);
 /** The longest text an item carries: a message's (`MESSAGE_MAX` of `session.message`). */
 export const PEER_TEXT_MAX = 20000;
 const Name = z.string().min(1).max(200);
+const TaskId = z.string().min(1).max(40);
+/** A task as its owner's machine tells it to the giver's at a resync: by the copy's id, its state, result and log. */
+export const PeerTaskStateSchema = z.object({ task: TaskId, state: TaskSchema.shape.state, ownerName: Name, result: z.string().max(TASK_TEXT_MAX).optional(),
+  log: z.array(TaskLogEntrySchema).max(200) });
+export type PeerTaskState = z.infer<typeof PeerTaskStateSchema>;
 
 /** A session or a program on the machine an item comes from: `id` its session id there (never a key), `name` as typed. */
 export const PeerSenderSchema = z.object({ id: Name, name: Name, tool: ToolSchema.optional(), program: z.string().max(40).optional() });
@@ -37,7 +43,16 @@ export const PeerItemSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('message'), rid: z.string().min(1).max(200), from: PeerSenderSchema, to: z.string().min(1).max(300),
     text: z.string().min(1).max(PEER_TEXT_MAX), summary: z.string().max(500).optional(), at: z.string().max(40) }),
   z.object({ kind: z.literal('notice'), rid: z.string().min(1).max(200), about: z.string().min(1).max(200), sender: Name, to: z.string().max(300),
-    text: z.string().max(PEER_TEXT_MAX), reason: z.string().max(1000), at: z.string().max(40) })
+    text: z.string().max(PEER_TEXT_MAX), reason: z.string().max(1000), at: z.string().max(40) }),
+  /** A task given to a session of the other machine (§5.6): `task` is the id of the giver's copy. */
+  z.object({ kind: z.literal('task'), rid: z.string().min(1).max(200), from: PeerSenderSchema, to: z.string().min(1).max(300), task: TaskId,
+    title: z.string().min(1).max(TASK_TITLE_MAX), text: z.string().max(TASK_TEXT_MAX).optional(), at: z.string().max(40) }),
+  /** From the owner's machine: a change of a task given from the other one, by its copy's id there, with the log line written. */
+  z.object({ kind: z.literal('task.change'), rid: z.string().min(1).max(200), task: TaskId, state: TaskSchema.shape.state, ownerName: Name,
+    result: z.string().max(TASK_TEXT_MAX).optional(), entry: TaskLogEntrySchema, at: z.string().max(40) }),
+  /** From the giver's machine: its giver cancels a task it gave there, by its copy's id. */
+  z.object({ kind: z.literal('task.cancel'), rid: z.string().min(1).max(200), task: TaskId, by: PeerSenderSchema,
+    reason: z.string().max(TASK_TEXT_MAX).optional(), at: z.string().max(40) })
 ]);
 export type PeerItem = z.infer<typeof PeerItemSchema>;
 
@@ -61,11 +76,17 @@ export const PeerFrameSchema = z.discriminatedUnion('type', [
     code: z.string().max(40).optional(), args: z.record(z.string(), z.string().max(300)).optional(),
     /** A message taken: the session it went to there, so the sender's machine keeps the contact (D4) with that very session. */
     to: z.object({ id: Name, name: Name }).optional() }),
-  z.object({ type: z.literal('peer.directory'), rows: z.array(PeerRowSchema).max(500), at: z.string().max(40) })
+  z.object({ type: z.literal('peer.directory'), rows: z.array(PeerRowSchema).max(500), at: z.string().max(40) }),
+  /** At each link, from the giver's side: the copies it still shows open there; answered with their states, `unknown` for
+   *  the tasks the owner's machine no longer has (§5.6). */
+  z.object({ type: z.literal('peer.tasks'), requestId: z.string().min(1).max(100), ids: z.array(TaskId).max(1000) }),
+  z.object({ type: z.literal('peer.tasks.result'), requestId: z.string().min(1).max(100), tasks: z.array(PeerTaskStateSchema).max(1000), unknown: z.array(TaskId).max(1000) })
 ]);
 export type PeerFrame = z.infer<typeof PeerFrameSchema>;
 export const isPeerFrameType = (t: unknown): boolean => typeof t === 'string' && t.startsWith('peer.');
 
+/** One side of an identity change: the daemon's name, version and the first characters of its id. */
+const IdentitySide = z.object({ name: z.string().max(80), version: z.string().max(40), id6: z.string().max(10) });
 /** Where a machine's link stands, as `ledge who` says it. */
 export const PeerStateSchema = z.enum(['linked', 'connecting', 'unreachable', 'old', 'daemon-old', 'daemon-down', 'broken', 'identity', 'disabled']);
 export type PeerState = z.infer<typeof PeerStateSchema>;
@@ -75,7 +96,7 @@ export const PeerStatusSchema = z.object({
   address: z.string().max(80), label: z.string().max(80), direction: z.enum(['out', 'in']), state: PeerStateSchema,
   since: z.string().max(40).optional(), version: z.string().max(40).optional(), at: z.string().max(40).optional(), stale: z.boolean().optional(),
   expired: z.number().int().min(0).optional(), waiting: z.number().int().min(0).optional(),
-  identity: z.object({ was: z.string().max(10), now: z.string().max(10) }).optional(),
+  identity: z.object({ was: IdentitySide, now: IdentitySide }).optional(),
   rows: z.array(PeerRowSchema).max(500)
 });
 export type PeerStatus = z.infer<typeof PeerStatusSchema>;
@@ -125,6 +146,18 @@ export const PEER_TEXT = {
   outbox_full: {
     fr: (a: Record<string, string>) => `trop de messages en attente pour ${a.machine} (${a.count}) : ${a.machine} n'est pas joignable depuis ${a.since}`,
     en: (a: Record<string, string>) => `too many messages waiting for ${a.machine} (${a.count}): ${a.machine} has been unreachable since ${a.since}`
+  },
+  task_seat_remote: {
+    fr: () => "une tâche à un siège OpenRig d'une autre machine n'est pas suivie",
+    en: () => 'a task to an OpenRig seat on another machine is not followed'
+  },
+  task_pass_remote: {
+    fr: () => 'une tâche ne passe pas à une autre machine',
+    en: () => 'a task is not passed to another machine'
+  },
+  task_expired: {
+    fr: (a: Record<string, string>) => `expirée sur ${a.machine} avant que son résultat te parvienne`,
+    en: (a: Record<string, string>) => `expired on ${a.machine} before its result reached you`
   },
   no_contact: {
     fr: (a: Record<string, string>) => `${a.to} ne t'a pas écrit depuis plus de ${a.days} jours : réponse refusée`,
