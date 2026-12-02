@@ -210,7 +210,7 @@ jobs:
 
           **Install**
           1. In WSL: `npm i -g @paradow/ledge@__VERSION__ && ledge setup`, with the npm of the Node 22.13+ that runs the daemon. Ledge Desktop's daemon update (Settings > About) does both when the daemon it updates is 0.71.0 or newer; from an older daemon, run `ledge setup` in WSL afterwards.
-          2. Quit Ledge Desktop from the tray, then run `__DESKTOP_EXE__` over the previous install. It carries the notch: an older « Ledge » app, if installed, is stopped and uninstalled first.
+          2. Quit Ledge Desktop from the tray, then run `__DESKTOP_EXE__` over the previous install. It carries the island: an older « Ledge » app, if installed, is stopped and uninstalled first.
 
           The installer is not code-signed: Windows SmartScreen may warn on first launch ("More info" > "Run anyway").
 
