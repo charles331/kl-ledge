@@ -98,6 +98,16 @@ describe('Settings › About', () => {
     expect(d.received.filter(m => m.type === 'update.daemon')).toHaveLength(2);
   });
 
+  it('a failed ledge setup: the version is installed, the log says to run ledge setup, with its last error line', async () => {
+    const { d } = await open(NPM_BEHIND);
+    await waitFor(() => expect(steps()).toHaveLength(1));
+    act(() => d.push({ type: 'update.progress', version: '0.6.0', step: 'installing' }));
+    act(() => d.push({ type: 'update.failed', version: '0.6.0', reason: 'setup-failed', detail: 'ledge: settings.json is not valid JSON, not modified', command: 'ledge setup' }));
+    await waitFor(() => expect(steps()).toHaveLength(3));
+    expect(steps()[2]).toBe('The new version is installed, but ledge setup failed. Run it in WSL to finish the update:ledge setupledge: settings.json is not valid JSON, not modified');
+    expect(within(log_()).getByText('ledge setup').tagName).toBe('CODE');
+  });
+
   it('a daemon back with the version sent: the log says it is up to date', async () => {
     const { d } = await open(NPM_BEHIND);
     await waitFor(() => expect(steps()).toHaveLength(1));
