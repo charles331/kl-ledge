@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { PeerFrame } from '@ledge/protocol';
-import { BACKOFF_MAX_MS, BACKOFF_MIN_MS, acceptInbound, attemptOutbound, peerSshArgs, superviseOutbound, type AttemptHandlers, type Classified, type Hello, type PeerChannel, type Welcome } from '../src/daemon/remote/link.js';
+import { BACKOFF_MAX_MS, BACKOFF_MIN_MS, acceptInbound, attemptOutbound, attemptWithEnv, peerSshArgs, superviseOutbound, type AttemptHandlers, type Classified, type Hello, type PeerChannel, type Welcome } from '../src/daemon/remote/link.js';
 import { until } from './helpers.js';
 
 const A = 'a'.repeat(32), B = 'b'.repeat(32);
@@ -79,6 +82,16 @@ describe('outbound link (ssh … ledge bridge --peer)', () => {
     attemptOutbound('vm', hello, h, { spawn: remote('keep();'), readyMs: 100 });
     await until(() => !!got.failed);
     expect(got.failed).toEqual({ state: 'broken', detail: 'no answer from Ledge' });
+  });
+
+  it('starts ssh in the login shell\'s environment, as the fronts\' links (§5.1)', async () => {
+    const bin = mkdtempSync(join(tmpdir(), 'peer-ssh-'));
+    writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nprintf '%s' "$SSH_AUTH_SOCK" > "${bin}/seen"\nexit 255\n`); chmodSync(join(bin, 'ssh'), 0o755);
+    const { got, h } = handlers();
+    attemptWithEnv(async () => ({ PATH: `${bin}:/usr/bin:/bin`, SSH_AUTH_SOCK: '/run/agent.sock' }))('vm', hello, h);
+    await until(() => !!got.failed);
+    expect(got.failed?.state).toBe('unreachable');
+    expect(readFileSync(join(bin, 'seen'), 'utf8')).toBe('/run/agent.sock');
   });
 });
 

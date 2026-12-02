@@ -9,7 +9,7 @@ import { log as daemonLog } from '../../log.js';
 import { acceptInbound, attemptOutbound, superviseOutbound, type AttemptHandlers, type Hello, type PeerChannel, type Supervisor, type Welcome } from './link.js';
 import { inKey, outKey, type Outbox } from './outbox.js';
 import type { PeerAck, Seen } from './seen.js';
-import { CONTACT_MS, type Pin, type PeerState as PeersStore } from './state.js';
+import { CONTACT_MS, type Party, type Pin, type PeerState as PeersStore } from './state.js';
 
 type SessionMessage = Extract<ClientMessage, { type: 'session.message' }>;
 
@@ -80,6 +80,10 @@ export function createHub(d: HubDeps): Hub {
   const waiters = new Map<string, (ack: PeerAck) => void>();
   /** Items being received, by daemon and rid: a resend arriving meanwhile is left to the first one's answer. */
   const receiving = new Set<string>();
+  /** Answers whose effect or dedup entry is not on disk yet, by daemon and rid (see `keep`). */
+  const unsaved = new Map<string, PeerAck>();
+  /** When each declaring machine's link was lost, for « injoignable depuis » until it links again. */
+  const lost = new Map<string, string>();
   let stopped = false;
   /** Items dropped past their wait since the daemon started, by outbox key: `who` counts them on the machine's line. */
   const expired = new Map<string, number>();
@@ -135,6 +139,12 @@ export function createHub(d: HubDeps): Hub {
     return { kind: 'none' };
   }
   const known = () => [...remotes().map(o => outAddress(o.entry)), ...d.state.inbound().map(p => inAddress(p.daemonId))];
+  /** The session of this machine an address names, by id or by name, as a contact knows it; the bare name when none is live. */
+  const localParty = (nameOrId: string): Party => {
+    const live = d.store.all().filter(s => s.state !== 'exited' && !isArchived(s));
+    const s = live.find(x => x.id === nameOrId) ?? live.find(x => x.name === nameOrId);
+    return s ? { name: s.name, id: s.id } : { name: nameOrId };
+  };
   const localNamed = (name: string) => d.store.all().some(s => s.name === name && s.state !== 'exited' && !isArchived(s));
 
   function address(to: string): Addressed | undefined {
@@ -175,7 +185,7 @@ export function createHub(d: HubDeps): Hub {
     } else {
       key = inKey(target.daemonId);
       // D4: towards a machine that declared this one, only a session it wrote to may answer, within the window.
-      if (!s || !d.state.inContact(key, s.name, there, now())) return refuse('no_contact', { to: there, days: String(CONTACT_MS / DAY) });
+      if (!s || !d.state.inContact(key, { name: s.name, id: s.id }, there, now())) return refuse('no_contact', { to: there, days: String(CONTACT_MS / DAY) });
     }
     const at = now();
     const item: PeerItem = { kind: 'message', rid, from, to: rest, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}), at };
@@ -188,7 +198,7 @@ export function createHub(d: HubDeps): Hub {
       changed();
       if (s) d.sent.record(s.id, { rid, at, to: `${addr}:${rest}`, text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}) });
       // Both machines keep the contact (D4): the reply is checked here too, against when it was written.
-      if (s && target.kind === 'out') d.state.contact(key, s.name, there, at);
+      if (s && target.kind === 'out') d.state.contact(key, { name: s.name, id: s.id }, there, at);
       try { await d.outbox.flush(); }
       catch (e) { d.outbox.ack(key, rid); return refuse('not_saved', { machine: addr, why: (e as Error).message }); }
     }
@@ -222,34 +232,45 @@ export function createHub(d: HubDeps): Hub {
       d.notify(sender.id, formatLedgeNotice({ to: `${link.address()}:${item.to}`, text: item.text, reason: ack.reason ?? 'refusé' }), `${item.rid}~refused`);
   }
 
+  /**
+   * Keeps an answer's effect on disk, then the answer in `seen`, and only then sends it, on whatever link that machine has by
+   * then. Until both are on disk the answer stays in `unsaved`: a resend waits for it or tries again, never acked from `seen`
+   * ahead of the effect, and a failed write is never acked (D1).
+   */
+  function keep(daemonId: string, key: string, frame: PeerAck): void {
+    const k = `${daemonId}\n${frame.rid}`;
+    receiving.add(k); unsaved.set(k, frame);
+    void Promise.all([d.flushLocal(), d.state.flush()])
+      .then(async () => { d.seen.put(daemonId, frame.rid, frame); await d.seen.flush(); })
+      .then(() => { unsaved.delete(k); channelOf(key)?.send(frame); }, e => log(`peer ${addressOfKey(key)}: ${frame.rid} not acked, not saved: ${(e as Error).message}`))
+      .finally(() => receiving.delete(k));
+  }
+
   /** Received: dedup first, the contact rule on the declaring side, then this machine's effect, kept before the ack goes. */
   function onItem(link: Link, item: PeerItem): void {
-    const again = d.seen.get(link.daemonId, item.rid);
-    if (again) { link.channel.send(again); return; }
     const k = `${link.daemonId}\n${item.rid}`;
     if (receiving.has(k)) return;
+    const pending = unsaved.get(k);
+    if (pending) return keep(link.daemonId, link.key, pending);
+    const again = d.seen.get(link.daemonId, item.rid);
+    if (again) { link.channel.send(again); return; }
     receiving.add(k);
-    const answer = (ack: Omit<PeerAck, 'type' | 'rid'>) => {
-      const frame: PeerAck = { type: 'peer.ack', rid: item.rid, ...ack };
-      d.seen.put(link.daemonId, item.rid, frame);
-      void Promise.all([d.flushLocal(), d.seen.flush(), d.state.flush()])
-        .then(() => link.channel.send(frame), e => log(`peer ${link.address()}: ${item.rid} not acked, not saved: ${(e as Error).message}`))
-        .finally(() => receiving.delete(k));
-    };
+    const answer = (ack: Omit<PeerAck, 'type' | 'rid'>) => keep(link.daemonId, link.key, { type: 'peer.ack', rid: item.rid, ...ack });
     if (item.kind === 'notice') {
       const sender = d.store.get(item.sender);
-      if (sender && (link.dir === 'in' || d.state.inContact(link.key, sender.name, bareName(item.to), item.at))) {
+      if (sender && (link.dir === 'in' || d.state.inContact(link.key, { name: sender.name, id: sender.id }, bareName(item.to), item.at))) {
         d.sent.mark(sender.id, item.about, 'failed');
         d.notify(sender.id, formatLedgeNotice({ to: `${link.address()}:${item.to}`, text: item.text, reason: item.reason }), `${link.daemonId}:${item.rid}`);
       }
       return answer({ outcome: 'accepted' });
     }
     const here = bareName(item.to);
-    if (link.dir === 'out' && !d.state.inContact(link.key, here, item.from.name, item.at)) {
+    const local = localParty(here); const remote = { name: item.from.name, id: item.from.id };
+    if (link.dir === 'out' && !d.state.inContact(link.key, local, remote, item.at)) {
       const args = { to: here, days: String(CONTACT_MS / DAY) };
       return answer({ outcome: 'refused', reason: PEER_TEXT.no_contact.fr(args), code: 'no_contact', args });
     }
-    if (link.dir === 'in') d.state.contact(link.key, here, item.from.name, item.at);
+    if (link.dir === 'in') d.state.contact(link.key, local, remote, item.at);
     const m: SessionMessage = { type: 'session.message', rid: `${link.daemonId}:${item.rid}`, from: `${REMOTE_PREFIX}${link.daemonId}:${item.from.id}`, to: item.to, text: item.text,
       ...(item.summary ? { summary: item.summary } : {}) };
     d.deliver(m, { address: `${link.address()}:${item.from.name}`, ...(item.from.tool ? { tool: item.from.tool } : {}) }).then(a => answer({
@@ -359,7 +380,7 @@ export function createHub(d: HubDeps): Hub {
           return { type: 'peer.welcome', ...identity() };
         },
         frame: f => { if (link) receive(link, f); },
-        closed: () => { if (link && ins.get(link.daemonId)?.channel === link.channel) { ins.delete(link.daemonId); changed(); } }
+        closed: () => { if (link && ins.get(link.daemonId)?.channel === link.channel) { ins.delete(link.daemonId); lost.set(link.daemonId, now()); changed(); } }
       });
     },
     remoteFailed(m, reason) {
@@ -411,9 +432,9 @@ export function createHub(d: HubDeps): Hub {
       const inbound = d.state.inbound().map((p): PeerStatus => {
         const live = ins.get(p.daemonId); const key = inKey(p.daemonId);
         const seen = new Set<string>();
-        const rows: PeerRow[] = d.state.contactsOf(key).filter(c => !seen.has(c.there) && seen.add(c.there))
-          .map(c => ({ name: c.there, tool: '-', state: '-', via: 'ledge', reachable: true }));
-        return { address: inAddress(p.daemonId), label: p.name, direction: 'in', state: live ? 'linked' : 'unreachable', since: live?.since ?? p.at, version: p.version,
+        const rows: PeerRow[] = d.state.contactsOf(key).filter(c => !seen.has(c.there.name) && seen.add(c.there.name))
+          .map(c => ({ name: c.there.name, tool: '-', state: '-', via: 'ledge', reachable: true }));
+        return { address: inAddress(p.daemonId), label: p.name, direction: 'in', state: live ? 'linked' : 'unreachable', since: live?.since ?? lost.get(p.daemonId) ?? p.at, version: p.version,
           waiting: d.outbox.count(key), ...(expired.get(key) ? { expired: expired.get(key) } : {}), rows: rows.slice(0, 500) };
       });
       return [...out, ...inbound];

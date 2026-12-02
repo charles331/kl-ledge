@@ -32,7 +32,7 @@ const hubs: Hub[] = [];
 afterEach(() => { for (const h of hubs.splice(0)) h.stop(); });
 
 let clock = T0;
-function side(hostname: string, o: { attempt?: (alias: string, hello: Hello, h: AttemptHandlers) => { stop(): void }; timers?: Array<() => void> } = {}): Side {
+function side(hostname: string, o: { attempt?: (alias: string, hello: Hello, h: AttemptHandlers) => { stop(): void }; timers?: Array<() => void>; flushLocal?: () => Promise<void> } = {}): Side {
   const dir = mkdtempSync(join(tmpdir(), `hub-${hostname}-`));
   const store = new Store({ journalPath: join(dir, 'j.json') });
   const typed: Array<[string, string]> = [];
@@ -43,17 +43,17 @@ function side(hostname: string, o: { attempt?: (alias: string, hello: Hello, h: 
     replyTo: (id, text) => { typed.push([id, text]); return s.answer(); }, remoteFailed: (m, r) => hub!.remoteFailed(m, r) });
   hub = createHub({ state, outbox: createOutbox({ now: () => clock }), seen: createSeen({ now: () => clock }), version: '0.73.0', store, now: () => clock,
     deliver: async (m, remote) => box.submit(m, { remote }), notify: (t, text, rid) => box.notify(t, text, rid), sent: { record() {}, mark() {} },
-    flushLocal: async () => {}, ackWaitMs: 200, directoryMs: 1, expireEveryMs: 10, ...(o.attempt ? { attempt: o.attempt } : {}),
+    flushLocal: o.flushLocal ?? (async () => {}), ackWaitMs: 200, directoryMs: 1, expireEveryMs: 10, ...(o.attempt ? { attempt: o.attempt } : {}),
     setTimer: fn => { o.timers?.push(fn); return 1; }, clearTimer: () => {} });
   hubs.push(hub);
   return Object.assign(s, { hub, store, box, typed, state });
 }
 
 /** PC declares VM (entry `vm`, label `VM`); the link runs in memory while `up` says so, and `drop` loses frames. */
-function pair(o: { vmHost?: string } = {}) {
+function pair(o: { vmHost?: string; flushLocal?: () => Promise<void> } = {}) {
   clock = T0;
   const net = { up: true, dropAcksFromVm: 0, timers: [] as Array<() => void>, ws: undefined as FakeWs | undefined, failWith: undefined as Classified | undefined };
-  let vm: Side = side(o.vmHost ?? 'VM');
+  let vm: Side = side(o.vmHost ?? 'VM', { flushLocal: o.flushLocal });
   const pc = side('PC', { timers: net.timers, attempt: (_alias, hello, h) => {
     if (!net.up) { queueMicrotask(() => h.failed(net.failWith ?? { state: 'unreachable' })); return { stop() {} }; }
     const ws = new FakeWs(); net.ws = ws;
@@ -91,6 +91,56 @@ async function send(s: Side, from: string, to: string, text?: string, rid?: stri
 }
 
 describe('cross-machine hub: two daemons over an in-memory link', () => {
+  it('lets a session reached by its id answer the one that wrote, on both machines', async () => {
+    const t = pair();
+    await flush();
+    expect((await send(t.pc, 'c1', 'VM:o1', 'bonjour')).outcome).toBe('accepted');
+    expect((await send(t.vm, 'o1', 'PC:Nova', 'réponse')).outcome).toBe('accepted');
+  });
+  it('never acks a resend before the first one\'s effect is on disk', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    const t = pair({ flushLocal: () => gate });
+    await flush();
+    expect((await send(t.pc, 'c1', 'VM:Otto', 'durable', 'r-flush')).outcome).toBe('held');
+    t.net.ws!.close();
+    await t.retry();
+    const waitingBeforeFlush = t.pc.hub.status()[0]!.waiting;
+    finish();
+    expect(waitingBeforeFlush).toBe(1);
+    // Once it is on disk, the answer goes on the link the PC has now, and the message is typed once.
+    await flush();
+    expect(t.pc.hub.status()[0]!.waiting).toBe(0);
+    expect(t.vm.typed.filter(([, text]) => text.includes('durable'))).toHaveLength(1);
+  });
+  it('never acks while the receiver cannot write its journal', async () => {
+    let disk = false;
+    const t = pair({ flushLocal: async () => { if (!disk) throw new Error('disk failed'); } });
+    await flush();
+    expect((await send(t.pc, 'c1', 'VM:Otto', 'durable', 'r-disk')).outcome).toBe('held');
+    expect(t.pc.hub.status()[0]!.waiting).toBe(1);
+    t.net.ws!.close();
+    await t.retry();
+    expect(t.pc.hub.status()[0]!.waiting).toBe(1);
+    // The disk back, the next resend is acked from the effect already made: typed once, not twice.
+    disk = true;
+    t.net.ws!.close();
+    await t.retry();
+    expect(t.pc.hub.status()[0]!.waiting).toBe(0);
+    expect(t.vm.typed.filter(([, text]) => text.includes('durable'))).toHaveLength(1);
+  });
+  it('takes an answer written within 30 days back to a PC away for 31', async () => {
+    const t = pair();
+    await flush();
+    await send(t.pc, 'c1', 'VM:Otto', 'bonjour');
+    t.down();
+    await flush();
+    clock = new Date(Date.parse(T0) + 29 * 24 * 3600 * 1000).toISOString();
+    expect((await send(t.vm, 'o1', 'PC:Nova', 'réponse valide')).outcome).toBe('held');
+    clock = new Date(Date.parse(T0) + 31 * 24 * 3600 * 1000).toISOString();
+    await t.up();
+    expect(t.pc.typed.some(([id, text]) => id === 'c1' && text.includes('réponse valide'))).toBe(true);
+  });
   it('carries a message to VM:Otto, typed with the address to answer at, and the reply back to PC:Nova', async () => {
     const { pc, vm } = pair();
     await flush();
@@ -139,7 +189,10 @@ describe('cross-machine hub: two daemons over an in-memory link', () => {
     const t = pair();
     await flush();
     await send(t.pc, 'c1', 'VM:Otto');
+    clock = '2026-12-02T21:00:00.000Z';
     t.down(); await flush();
+    // « injoignable depuis » the moment the link was lost, not since the PC first said hello.
+    expect(t.vm.hub.status().find(m => m.direction === 'in')).toMatchObject({ address: 'PC', state: 'unreachable', since: clock });
     const ack = await send(t.vm, 'o1', 'PC:Nova', 'résultat');
     expect(ack).toMatchObject({ outcome: 'held', code: 'held_down' });
     await t.up();

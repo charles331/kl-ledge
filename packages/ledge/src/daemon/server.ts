@@ -61,6 +61,7 @@ import { readTurn } from './context.js';
 import type { createDaemonUpdater } from '../update/run-update.js';
 import { serveSsh } from '../transport/ssh.js';
 import { createHub, type Hub, type HubDeps } from './remote/hub.js';
+import { attemptWithEnv } from './remote/link.js';
 import type { MobileService } from '../mobile/service.js';
 import { createPhoneGateway, type PhoneGateway } from '../mobile/gateway.js';
 import { phoneLaunch } from '../mobile/launch.js';
@@ -723,7 +724,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   };
   if (opts.remote) {
     let peerTimer: NodeJS.Timeout | undefined;
-    hub = createHub({ ...opts.remote, version: opts.daemon?.version ?? LEDGE_VERSION, store, deliver: deliverRemote,
+    hub = createHub({ ...opts.remote, attempt: opts.remote.attempt ?? attemptWithEnv(agentEnv), version: opts.daemon?.version ?? LEDGE_VERSION, store, deliver: deliverRemote,
       // The fronts follow the links without asking (Settings › Machines): one `peer.state` per burst of changes.
       changed: () => { if (peerTimer) return; peerTimer = setTimeout(() => { peerTimer = undefined; if (hub) broadcast(peerStateMsg(hub)); }, 200); peerTimer.unref?.(); },
       notify: (target, text, rid) => mailbox.notify(target, text, rid), sent: mailSent,
