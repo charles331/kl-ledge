@@ -29,9 +29,9 @@ page carries a `SoftwareApplication` JSON-LD block (`src/layouts/Base.astro`).
 
 ## Where things live
 
-- `src/config.ts`: what the owner fills in by hand, in one place: the site's public URL, the download, GitHub, guide and
-  release-notes links (each still a `TODO`, `null` until known) and the version the footer shows. `pnpm version:set`
-  does not stamp it.
+- `src/config.ts`: what the owner fills in by hand, in one place: the site's public URL and the download, GitHub, guide
+  and release-notes links (each `null` until known). The version the footer shows is not filled in: it is read at build
+  time from `packages/ledge/package.json`, which `pnpm version:set` stamps on every release.
 - `src/i18n/fr.ts` and `src/i18n/en.ts`: every visible string, `alt` and `aria-label`. The French is the mockup's text,
   word for word; `en.ts` is typed against it, so a missing or extra key fails `typecheck`. `src/i18n/index.ts` lists the
   languages and holds `rich()`, which fills the `{name}` holes of a string with markup.
