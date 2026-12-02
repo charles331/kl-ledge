@@ -19,7 +19,7 @@ export const fr = {
     lead: 'Un atelier pour tous vos agents de code, sur votre PC et vos serveurs. Vous voyez ce que fait chacun, et vous répondez à ses demandes sans ouvrir son terminal.',
     seeMore: 'Voir ce qu\'il fait',
     agentsLabel: 'Agents pris en charge',
-    notchLabel: 'L\'encoche de Ledge : elle sort quand Otto attend votre accord et montre sa demande, puis une carte annonce qu\'une session a fini',
+    notchLabel: 'L\'île de Ledge : elle sort quand Otto attend votre accord et montre sa demande, puis une carte annonce qu\'une session a fini',
     desktopVideoLabel: 'L\'atelier de Ledge Desktop en vidéo : les agents travaillent, Otto demande un accord et passe au rouge, il écrit à Nova, Bix termine, puis Otto repart',
     phoneVideoLabel: 'Ledge sur le téléphone, en vidéo : une question reçoit sa réponse, une commande est autorisée, puis la demande d\'un rig se règle dans l\'onglet Rigs'
   },
@@ -130,8 +130,8 @@ export const fr = {
     },
     notch: {
       title: 'En haut de l\'écran',
-      text: 'L\'encoche, sur Windows. Une demande d\'accord y arrive tout de suite, avec ses deux réponses. Le reste y passe une carte à la fois : un avis se ferme seul, une question attend votre réponse. Vous continuez à taper là où vous étiez.',
-      videoLabel: 'L\'encoche en vidéo : une demande d\'accord arrive tout de suite et on clique Autoriser, puis une carte annonce que Bix a fini son tour, puis la question urgente d\'un rig reçoit sa réponse sur place'
+      text: 'L\'île, sur Windows. Une demande d\'accord y arrive tout de suite, avec ses deux réponses. Le reste y passe une carte à la fois : un avis se ferme seul, une question attend votre réponse. Vous continuez à taper là où vous étiez.',
+      videoLabel: 'L\'île en vidéo : une demande d\'accord arrive tout de suite et on clique Autoriser, puis une carte annonce que Bix a fini son tour, puis la question urgente d\'un rig reçoit sa réponse sur place'
     },
     phone: {
       title: 'Dans la poche',
@@ -153,13 +153,13 @@ export const fr = {
     title: 'Installez-vous.',
     requirements: 'Il vous faut Windows 10 ou 11 avec WSL2, Node 22.13 ou plus récent, Git et tmux, et au moins un agent déjà installé.',
     daemon: { title: 'Le démon, dans WSL', text: 'Branche vos agents et démarre le service.' },
-    desktop: { title: 'Ledge Desktop, sur Windows', download: 'Télécharger pour Windows', text: 'L\'encoche et la fenêtre, une seule application.' },
+    desktop: { title: 'Ledge Desktop, sur Windows', download: 'Télécharger pour Windows', text: 'L\'île et la fenêtre, une seule application.' },
     session: { title: 'Votre première session', text: 'Ou « Nouvelle session » dans Ledge Desktop.' },
     notes: {
-      platforms: 'Ledge Desktop et l\'encoche sont pour Windows. Le démon tourne sous Linux : WSL2 ou un serveur.',
+      platforms: 'Ledge Desktop et l\'île sont pour Windows. Le démon tourne sous Linux : WSL2 ou un serveur.',
       wsl: 'Installez le démon dans votre distribution WSL par défaut, sous votre utilisateur et non root : c\'est là que Ledge Desktop le cherche. « ledge setup » le vérifie.',
       proxy: 'Derrière un proxy d\'entreprise, lancez « ledge setup » depuis un terminal où il fonctionne : le démon le reprend.',
-      readOnly: 'Une session lancée sans Ledge reste visible, en lecture seule.',
+      readOnly: 'Une session lancée sans Ledge reste visible, en lecture seule, jusqu\'à ce que vous la rattachiez avec « Rattacher à Ledge ».',
       phone: 'Le téléphone agit sur le PC auquel il est lié, pas sur vos autres machines.',
       relay: 'Le relais hébergé est sur invitation. Vous pouvez héberger le vôtre.'
     }

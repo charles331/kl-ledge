@@ -5,7 +5,7 @@ import { code, rich, type Catalogue } from '../i18n/index.ts';
 import LoopVideo from './LoopVideo.astro';
 
 // « La demande arrive là où vous êtes »: the three places a request reaches its owner, each in its own room: a terminal
-// (the `ledge tui` demonstration, frame by frame), the notch at the top of the screen, and the phone.
+// (the `ledge tui` demonstration, frame by frame), the island at the top of the screen, and the phone.
 interface Props {
   t: Catalogue;
 }
@@ -67,7 +67,7 @@ const media = mediaFor(Astro.currentLocale);
       </div>
       <div class="phones">
         <img class="phones__screen" src={media('phone-sessions.png')} alt={t.everywhere.phone.sessionsAlt} width="1170" height="2532" loading="lazy" />
-        <LoopVideo class="phones__screen phones__screen--front" file="phone.mp4" poster="phone-a-toi.png" label={t.everywhere.phone.videoLabel} />
+        <LoopVideo class="phones__screen phones__screen--front" file="phone.mp4" poster="phone-poster.png" label={t.everywhere.phone.videoLabel} />
         <img class="phones__screen" src={media('phone-forge.png')} alt={t.everywhere.phone.forgeAlt} width="1170" height="2532" loading="lazy" />
       </div>
     </div>

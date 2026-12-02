@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates phone.mp4 and the phone stills (phone-a-toi.png, its poster, phone-sessions.png, phone-forge.png, phone-rig-detail.png):
+# Regenerates phone.mp4 and the phone stills (phone-poster.png, its poster, phone-a-toi.png, phone-sessions.png, phone-forge.png, phone-rig-detail.png):
 # builds the PWA the e2e harness serves, copies zz-rec.ts and zz-phone-video.spec.ts into apps/mobile/e2e, runs them, removes them,
 # then assembles the video's frames. French into $SITE_CAPTURE_OUT/video/; ZZ_LANG=en ./run-phone.sh, English into $SITE_CAPTURE_OUT/en/.
 # ONLY=stills or ONLY=video runs one of the two.
