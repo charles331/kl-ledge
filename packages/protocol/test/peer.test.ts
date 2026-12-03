@@ -1,11 +1,24 @@
 import { describe, it, expect } from 'vitest';
-import { HELD_TEXT, PEER_TEXT, PeerDroppedSchema, PeerFrameSchema, PeerNameSchema, PeerStatusSchema, isPeerCode, isPeerFrameType, parseClientMessage, parseServerMessage, peerNameOf, shortDaemonId } from '../src/index.js';
+import { HELD_TEXT, PEER_TEXT, PeerDroppedSchema, PeerFrameSchema, PeerNameSchema, PeerStatusSchema, isPeerCode, isPeerFrameType, parseClientMessage, parseServerMessage, peerNameOf, remoteAddress, shortDaemonId } from '../src/index.js';
 
 const ID = 'a3f9c1'.padEnd(32, '0');
 const AT = '2026-12-02T20:00:00.000Z';
 const message = { kind: 'message', rid: 'r1', from: { id: 's1', name: 'Nova', tool: 'claude' }, to: 'Otto', text: 'bonjour', at: AT };
 
 describe('peer protocol (cross-machine sessions)', () => {
+  it('reads every machine part a daemon writes as another machine, and nothing else', () => {
+    expect(remoteAddress('PC:Nova')).toEqual({ machine: 'PC', name: 'Nova' });
+    // An entry's id when its label cannot be typed (up to 64), and a declaring machine's name with its id's start.
+    const id = `remote-${'a'.repeat(57)}`;
+    expect(remoteAddress(`${id}:Nova`)).toEqual({ machine: id, name: 'Nova' });
+    expect(remoteAddress('PC-3f9a2c:Nova')).toEqual({ machine: 'PC-3f9a2c', name: 'Nova' });
+    expect(remoteAddress('Nova')).toBeNull();
+    expect(remoteAddress('ext:gw')).toBeNull();
+    expect(remoteAddress('uds:/tmp/x.sock')).toBeNull();
+    expect(remoteAddress(`${id}a:Nova`)).toBeNull();
+    expect(remoteAddress('PC:')).toBeNull();
+  });
+
   it('a drop past its wait says how long in days, optional and only a sane whole number', () => {
     const base = { code: 'expired', address: 'VM:Otto', machine: 'VM' };
     expect(PeerDroppedSchema.parse({ ...base, days: 30 })).toEqual({ ...base, days: 30 });

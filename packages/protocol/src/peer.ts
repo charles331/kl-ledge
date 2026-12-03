@@ -8,6 +8,16 @@ import { TaskLogEntrySchema, TaskSchema, TASK_TEXT_MAX, TASK_TITLE_MAX } from '.
 export const PEER_CAPS = ['peer-1'] as const;
 /** A machine's own name, the `PC` of `PC:Nova`: what an address part allows, so it never holds the `:` it is split on. */
 export const PeerNameSchema = z.string().regex(/^[A-Za-z0-9._-]{1,32}$/);
+/** Every machine part a daemon writes in an address: a machine's name, an entry's id (`MachineIdSchema`, up to 64), or a declaring
+ *  machine's name with its id's start (`Nova-3f9a2c`) when two share it. */
+const MACHINE_PART = /^[A-Za-z0-9._-]{1,64}$/;
+/** A session on another machine as an address names it (`PC:Nova`): its machine and its name. A machine part never holds a « : »,
+ *  so the first one splits them. Null for a bare, local name, and for what `splitAddress` does not take for a machine (`ext:gw`,
+ *  `uds:/…`). The fronts show it « Nova (PC) » (mockup ledge-cross-machine). */
+export function remoteAddress(address: string): { machine: string; name: string } | null {
+  const split = splitAddress(address);
+  return split && MACHINE_PART.test(split.machine) ? split : null;
+}
 /** The default name: the hostname reduced to what a name allows (`DESKTOP-4F2K`), `machine` when nothing is left. */
 export const peerNameOf = (hostname: string): string => hostname.replace(/[^A-Za-z0-9._-]/g, '').slice(0, 32) || 'machine';
 /** `<machine>:<nom>`, split at its first `:`; undefined for what is not an address of another machine's session: a program's

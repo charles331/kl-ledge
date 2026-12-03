@@ -1,13 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { LEDGE_GIVER, openDecision, taskClosed, type Task } from '@ledge/protocol';
-import type { DaemonClient } from '@ledge/fleet';
+import type { DaemonClient, PeerView } from '@ledge/fleet';
+import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { cls } from '../shell/cls';
 import { ReportDecision } from '../report/ReportDecision';
 import type { TasksApi } from './useTasksApi';
 import { NoteDecision } from './NoteDecision';
 import { DecisionAnswer } from './DecisionAnswer';
+import { sayWhos } from '../session/remote';
+import { clock, copyNews, expiredLog, seenText, sinceText } from './news';
 import '../styles/rtabs.css';
+
+export { clock };
 
 /** Where the local daemon stands for these lists, which only come from its state: before its first state, gone, or there. */
 export type ListState = 'connecting' | 'offline' | 'ready';
@@ -16,8 +21,6 @@ type StateFilter = 'all' | 'open' | 'closed';
 type GiverFilter = 'all' | 'ledge' | 'sessions' | 'decisions';
 /** Who a task comes from: Ledge, a session for another, or a session asking the user (a decision, owner Ledge). */
 const giverOf = (x: Task): Exclude<GiverFilter, 'all'> => x.owner === LEDGE_GIVER ? 'decisions' : x.giver === LEDGE_GIVER ? 'ledge' : 'sessions';
-// « 13:58 » in both languages, as the mockup: a 12-hour « 01:58 PM » would not fit the history's 40 px column.
-export const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 /** A row's mark: a decision awaited from the user, then done, refused or dropped, else open. */
 const markOf = (x: Task): ['asked' | 'done' | 'bad' | 'open', string] =>
   openDecision(x) ? ['asked', '?'] : x.state === 'done' ? ['done', '✓'] : x.state === 'refused' || x.state === 'dropped' ? ['bad', '!'] : ['open', '○'];
@@ -47,7 +50,11 @@ export interface ReportHandlers { client: DaemonClient; desktop: string | null; 
  * the latest first; a click opens the task in place of the list, « ‹ Tâches » (and Escape) brings the list back at the same place
  * with its filters. An agent's report (#40 D5) is a decision whose detail is its report card.
  */
-export function TasksPane({ api, task, seen, state, onShow, report }: { api: TasksApi; task: string | null; seen: number; state: ListState; onShow(id: string | null): void; report?: ReportHandlers }): JSX.Element {
+export function TasksPane({ api, task, seen, state, onShow, report, peer }: {
+  api: TasksApi; task: string | null; seen: number; state: ListState; onShow(id: string | null): void; report?: ReportHandlers;
+  /** The local daemon's links to other machines (#81): whether a task given to one has news. */
+  peer?: PeerView | null;
+}): JSX.Element {
   const { t } = useI18n();
   const tasks = shownTasks(api.tasks);
   const c = t.tasks;
@@ -69,15 +76,26 @@ export function TasksPane({ api, task, seen, state, onShow, report }: { api: Tas
   const offline = state === 'offline';
   if (state === 'connecting') return <Connecting />;
 
+  // « de Nova (PC) à VM-test »: a giver or an owner on another machine carries it (#81).
+  const from = (x: Task) => sayWhos(c.from, [x.giverName, x.ownerName]);
   if (detail) {
     const asked = openDecision(detail);
     const r = detail.report;
+    const news = copyNews(detail, peer);
+    // The giver's copy of an open task given to another machine: when its owner's machine last told its state (#81).
+    const seenAt = detail.ownerMachine && !taskClosed(detail) && detail.seenAt ? detail.seenAt : null;
     return (
       <section className="rt-detail" aria-label={detail.title}>
         {offline && <OfflineBanner />}
         <button ref={backRef} type="button" className="rt-back" onClick={() => onShow(null)}>‹ {c.back}</button>
         <h3><code>{detail.id}</code> · {detail.title}</h3>
-        <span className="rt-meta">{asked ? t.decision.asks(detail.giverName) : `${c.from(detail.giverName, detail.ownerName)} · ${t.tasks.state[detail.state]}`}</span>
+        <span className="rt-meta">{asked ? t.decision.asks(detail.giverName) : <>{from(detail)} · {t.tasks.state[detail.state]}{seenAt && <> · {c.seenAt(seenText(seenAt, t))}</>}</>}</span>
+        {news && (
+          <div className={cls('set-well rt-news', news.lost ? 'bad' : 'warn')}>
+            <Icon d={ICONS.warning.d} size={14} />
+            <span>{(news.lost ? c.lostWell : c.noNewsWell)(news.machine, sinceText(news.seenAt, t))}</span>
+          </div>
+        )}
         {detail.text && !r && <div className="rt-txt">{detail.text}</div>}
         {detail.result && <div><b>{detail.state === 'done' ? c.result : c.reason} :</b> {detail.result}</div>}
         {asked && r && report && <ReportDecision task={{ ...detail, report: r }} {...report} />}
@@ -86,7 +104,10 @@ export function TasksPane({ api, task, seen, state, onShow, report }: { api: Tas
           ? <DecisionAnswer task={detail} api={api} onClose={() => setAnswering(null)} />
           : <button type="button" className="rt-btn pri" disabled={offline} onClick={() => setAnswering(detail.id)}>{t.decision.answer}</button>)}
         <h4>{c.log}</h4>
-        <ul className="rt-log">{detail.log.map((l, i) => <li key={i}><small>{clock(l.at)}</small>{l.by} : {l.what}</li>)}</ul>
+        <ul className="rt-log">{detail.log.map((l, i) => {
+          const expired = expiredLog(detail, l);
+          return <li key={i} className={cls(expired !== null && 'warn')}><small>{clock(l.at)}</small>{l.by} : {expired !== null ? c.expiredLog(expired) : l.what}</li>;
+        })}</ul>
       </section>
     );
   }
@@ -110,13 +131,15 @@ export function TasksPane({ api, task, seen, state, onShow, report }: { api: Tas
             <div ref={listRef} className={cls('rt-list', offline && 'dim')}>
               {list.map(x => {
                 const [k, m] = markOf(x);
+                const news = copyNews(x, peer);
                 return (
                   <button key={x.id} type="button" className="rt-trow" data-task={x.id} onClick={() => open(x.id)}>
                     <span className={`mk ${k}`} aria-hidden="true">{m}</span>
                     <b>{x.title}</b>
-                    <small><code>{x.id}</code> · {x.report && k === 'asked'
-                      ? <>{x.giverName} · <span className="rt-pill">{t.report.pill}</span></>
-                      : <>{c.from(x.giverName, x.ownerName)} · {k === 'asked' ? t.asks.pill.decision : t.tasks.state[x.state]}</>}</small>
+                    {/* Who gives to whom and the state, apart, so the line wraps rather than cuts them (#81: names carry their machine now). */}
+                    <small className="rt-tline"><span className="rt-twho"><code>{x.id}</code> · {x.report && k === 'asked' ? x.giverName : from(x)}</span>
+                      <span className="rt-tstate">{' · '}{x.report && k === 'asked' ? <span className="rt-pill">{t.report.pill}</span> : k === 'asked' ? t.asks.pill.decision : t.tasks.state[x.state]}</span></small>
+                    {news && <small className={cls('rt-news', news.lost && 'lost')}>{news.lost && `${c.lost} · `}{c.noNews(news.machine, sinceText(news.seenAt, t))}</small>}
                   </button>
                 );
               })}
@@ -130,7 +153,7 @@ export function TasksPane({ api, task, seen, state, onShow, report }: { api: Tas
  * « Tâches » as a view of the activity bar (#40 D3, docs/mockups/ledge-remove-chat-d1-d3-d6.html, cards 5 and 6): the title and
  * the open tasks counted, then TasksPane. Escape on a task's detail brings the list back.
  */
-export function TasksView({ api, task, seen, state, onShow, report }: Parameters<typeof TasksPane>[0]): JSX.Element {
+export function TasksView({ api, task, seen, state, onShow, report, peer }: Parameters<typeof TasksPane>[0]): JSX.Element {
   const { t } = useI18n();
   const open = shownTasks(api.tasks).filter(x => !taskClosed(x)).length;
   const onKey = (e: KeyboardEvent) => {
@@ -141,7 +164,7 @@ export function TasksView({ api, task, seen, state, onShow, report }: Parameters
     <aside className="ide-tasks" aria-label={t.tasks.back} onKeyDown={onKey}>
       <div className="ide-tasks-h"><span>{t.tasks.back}</span><small>{t.ide.tasksOpen(open)}</small></div>
       <div className="ide-tasks-b">
-        <TasksPane api={api} task={task} seen={seen} state={state} onShow={onShow} {...(report ? { report } : {})} />
+        <TasksPane api={api} task={task} seen={seen} state={state} onShow={onShow} {...(report ? { report } : {})} peer={peer ?? null} />
       </div>
     </aside>
   );

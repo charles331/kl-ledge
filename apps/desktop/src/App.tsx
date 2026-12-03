@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ReportDialog } from './report/ReportDialog';
 import { appVersion } from './update/bridge';
-import { canBroadcast, daemonStore, qualify, prOfSession, prsFailing, sessionForge, projectOf, splitId, type BroadcastTo, type FleetPullRequest, useIsland, useMobile, useMobileError, useProjects, useTokenAbsence, type DaemonClient } from '@ledge/fleet';
+import { canBroadcast, daemonStore, qualify, prOfSession, prsFailing, sessionForge, projectOf, splitId, type BroadcastTo, type FleetPullRequest, useIsland, useMobile, useMobileError, useProjects, useTokenAbsence, usePeer, type DaemonClient } from '@ledge/fleet';
 import { isOmpSeat, labelledName, type Project, type Projects, type Session } from '@ledge/protocol';
 import { LangProvider, loadLang, messagesFor, saveLang, useI18n, type Lang } from './i18n/lang';
 import { loadMessages } from './i18n/messages';
@@ -63,6 +63,7 @@ import { ConfirmDialog } from './manage/ConfirmDialog';
 import { BroadcastDialog } from './broadcast/BroadcastDialog';
 import { AgentTerminalPlace, ChangesPlace, FreeShellPlace, loadedWorkspace, loadWorkspace, SessionPlace } from './session/lazy';
 import { createSessionMemory } from './session/memory';
+import { machineNames, MachineNames } from './session/remote';
 import { loadSessionPrefs, saveSessionPrefs, viewShown, type SessionPrefs, type SessionView } from './session/prefs';
 import { getDefaultView, startViewOf, useDefaultView } from './session/defaultView';
 import { useStored } from './state/useStored';
@@ -225,6 +226,11 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // What OpenRig's rigs ask the person (the Rigs view's « Demandes »), on this computer (lot 1: one machine), once its daemon reads them.
   const localMachine = machines.find(m => m.id === 'local');
   const asks = useOpenRigAsks(fleetClient, localMachine?.ready && localMachine.daemon?.openrigAsks ? 'local' : null);
+  // The local daemon's links to other machines (#81): whether a task given to one of them has news, in « Tâches ».
+  const peer = usePeer(fleetClient, localMachine?.daemon?.peer === true);
+  // The machines a sender's address may name, so its « voir son fil » finds the session there (#81).
+  const namesKey = JSON.stringify([peer?.name, peer?.machines.map(p => [p.direction, p.address]), machines.map(m => [m.id, m.label])]);
+  const names = useMemo(() => machineNames(peer, machines), [namesKey]);   // namesKey says all it depends on
   // The request « Ouvrir » brought to the Rigs view's « Demandes » (#40 D1). Never counts down: the view forgets it once taken
   // in, and the next « Ouvrir » must still be new to it.
   const [requestFocus, setRequestFocus] = useState<{ id: string; n: number } | null>(null);
@@ -817,7 +823,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // What the Settings page's sections receive; « Setting saved · … » goes through the app's toast, once per accepted change
   // (in the language just chosen, for the language itself: the render that speaks it has not happened yet).
   const settings: SettingsContext = {
-    notify, saved: (what, l) => notify((l ? messagesFor(l) : t).settings.saved(what)), fleet, client: fleetClient, machines, projects, island, mobile, mobileError, projectIdOf, sessions, dispatch, alerts, daemonUpdates,
+    notify: (text, mark) => notify(text, undefined, mark), saved: (what, l) => notify((l ? messagesFor(l) : t).settings.saved(what)), fleet, client: fleetClient, machines, projects, island, mobile, mobileError, projectIdOf, sessions, dispatch, alerts, daemonUpdates,
     lang, setLang, paused: nav.paused, applyDisposition: applyAndTell
   };
 
@@ -1091,7 +1097,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         routinesBadge={routinesBadge(routines)} requestsBadge={openRequests(asks)} tasksBadge={tasksBadge(tasksApi.tasks)}
         explorer={layout.sideView === 'tasks'
           ? <TasksView api={tasksApi} task={tasksView.task} seen={tasksView.seen} state={fleet.localSnapshot() === null ? 'connecting' : localDown ? 'offline' : 'ready'}
-              onShow={id => setTasksView(x => ({ ...x, task: id }))} report={reportHandlers} />
+              onShow={id => setTasksView(x => ({ ...x, task: id }))} report={reportHandlers} peer={peer} />
           : layout.sideView === 'routines'
           ? <IdeRoutines routines={routines} proposals={routineProposals} sessionOf={routineSession} machines={routineMachines} dirLabel={(r, path) => homeLabel(path, homeOf(r.machineId))} current={front?.kind === 'routine' ? front.ref : null} lit={routinesLit}
               running={routineActions.running} connecting={routinesConnecting} offline={localDown}
@@ -1137,7 +1143,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     );
   })();
   return (
-    <ScreenKeysContext.Provider value={screenKeys}><TermStoreContext.Provider value={termStore}><TabExtrasContext.Provider value={tabExtras}>
+    <ScreenKeysContext.Provider value={screenKeys}><TermStoreContext.Provider value={termStore}><TabExtrasContext.Provider value={tabExtras}><MachineNames.Provider value={names}>
       {ideShell}
       {tabMenu && (() => {
         const key = keyOf(tabMenu.tab);
@@ -1248,7 +1254,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         );
       })()}
       <Toast notice={notice} action={noticeAction} mark={noticeMark} onAction={toastAct} />
-    </TabExtrasContext.Provider></TermStoreContext.Provider></ScreenKeysContext.Provider>
+    </MachineNames.Provider></TabExtrasContext.Provider></TermStoreContext.Provider></ScreenKeysContext.Provider>
   );
 }
 

@@ -70,6 +70,20 @@ export const fr = {
     files: (n: number) => `${n} ${plural(n, 'fichier modifié', 'fichiers modifiés')}`,
     since: (label: string, t: string) => `${label} · depuis ${t}`,
     wants: (name: string) => `${name} veut exécuter`, colon: ' :', sentTo: 'envoyé à', receivedFrom: 'reçu de',
+    /** A task from a session on another machine (#81): « Tâche de Nova (PC) · t-41 … ». */
+    taskFrom: 'Tâche de',
+    /** A send kept in this daemon's outbox while its machine cannot be reached (#81). */
+    held: (m: string) => `en attente : ${m} n’est pas joignable`,
+    /** A send to another machine given up before it arrived, by why; a task whose result expired there (#81). */
+    dropped: {
+      // How long it waited is the daemon's: 7 days towards a declared machine, 30 towards a declaring one.
+        expired: (to: string, m: string, days: number) => `Message à ${to} jeté : ${m} injoignable depuis ${days} jours`,
+      identity: (to: string, m: string) => `Message à ${to} jeté : la nouvelle identité de ${m} a été acceptée sans l’envoyer`,
+      removed: (to: string, m: string) => `Message à ${to} jeté : ${m} a été retirée de vos machines`
+    },
+    taskExpired: (id: string, m: string) => `Tâche ${id} expirée sur ${m} avant que son résultat te parvienne`,
+    /** The bottom bar, a message from another machine in view: its address to type. */
+    senderAddress: 'adresse de l’expéditeur',
     decision: { accept: 'autorisé', deny: 'refusé', always: 'toujours autorisé', unknown: 'répondu au terminal' } as Record<'accept' | 'deny' | 'always' | 'unknown', string>,
     above: (n: number) => `↑ ${n} plus haut`, scrolled: (above: number, below: number) => `${above ? `↑ ${above} plus haut · ` : ''}↓ ${below} · G fin`,
     sent: { sending: 'envoi…', delivered: 'remis', read: 'lu', failed: 'échec' } as Record<'sending' | 'delivered' | 'read' | 'failed', string>,
