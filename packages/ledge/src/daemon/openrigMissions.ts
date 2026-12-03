@@ -53,8 +53,10 @@ const handedOn = (r: Json): boolean => str(r.state) === 'handed-off' || !!str(r.
 /** A row OpenRig's own sweep made (« Stuck sweep: … », « Custody not checked: … »): never a seat's work, a mission's row or an exchange. */
 export const isSweep = (r: Json): boolean => (str(r.qitemId) ?? '').startsWith('qitem-recovery-')
   || (Array.isArray(r.tags) && r.tags.some(t => t === 'stuck-sweep-finding' || (typeof t === 'string' && t.startsWith('recovery-for:'))));
-/** A block on something outside OpenRig (`--blocked-on external:<text>`), not on a row. */
-const isExternal = (on: string): boolean => on.startsWith('external:');
+/** A block on something outside OpenRig (`--blocked-on external:<text>`) or on an authorisation (`auth:<what>`), not on a row. */
+const isExternal = (on: string): boolean => on.startsWith('external:') || on.startsWith('auth:');
+/** What such a block waits on, as said: `external:` taken off, `auth:` kept as the only sign that it is an authorisation (#66, 4A). */
+const externalText = (on: string): string => oneLine(on.replace(/^external:/, ''));
 const isOpen = (r: Json): boolean => OPEN.has(str(r.state) ?? '');
 
 /** The queue's own notes, not a holder's words: creation, claim, the wakes and blockers OpenRig records itself. */
@@ -360,11 +362,21 @@ export function createMissions(deps: MissionsDeps): MissionsService {
           if (!grew) break;
         }
         let waitsOn: MissionWait | null = null;
+        let state = str(cur.state) as MissionRowState;
         if (blockedOn && !isExternal(blockedOn)) {
           const r = await row(blockedOn);
           waitsOn = { kind: 'row', qitemId: blockedOn, title: r ? titleOf(r) : null, holder: r ? str(r.destinationSession) : null, state: r ? str(r.state) : null };
+          // #66: blocked on a row its holder gave a seat (a daughter) that is still being worked on, the mission is waiting (« en attente »,
+          // docs/mockups/ledge-missions-blocked-child.html 1B), not stuck; a daughter blocked or ended, or anyone else's row, stays blocked.
+          const holder = str(cur.destinationSession);
+          if (state === 'blocked' && r && holder && str(r.sourceSession) === holder && !isPerson(str(r.destinationSession) ?? '') && !str(r.humanIntent) && !isSweep(r)) {
+            const { chain: down, whole } = await forward(r);
+            const end = down.at(-1)!;
+            if (!whole) mine = true;
+            else if (str(end.state) === 'pending' || str(end.state) === 'in-progress') state = 'pending';
+          }
         } else if (blockedOn) {
-          waitsOn = { kind: 'external', text: oneLine(blockedOn.replace(/^external:/, '')) };
+          waitsOn = { kind: 'external', text: externalText(blockedOn) };
         }
         // Each attached row at the end of its own handoffs: still open, or ended.
         const children: MissionChild[] = [];
@@ -386,7 +398,7 @@ export function createMissions(deps: MissionsDeps): MissionsService {
         const last = notes.at(-1);
         if (mine) partial = true;
         missions.push({
-          qitemId: curId, rootQitemId: rootId, rig: rigOf(str(cur.destinationSession) ?? ''), state: str(cur.state) as MissionRowState,
+          qitemId: curId, rootQitemId: rootId, rig: rigOf(str(cur.destinationSession) ?? ''), state,
           since: sinceOf(cur, steps.at(-1) ?? []), title: titleOf(cur), from: str(cur.sourceSession) ?? '', to: str(cur.destinationSession) ?? '',
           waitsOn, lastNote: last ? { at: last.at, by: last.by, text: oneLine(last.text) } : null,
           children, closed: { count: closed.length, titles: closed.slice(0, CLOSED_TITLES_MAX).map(c => c.title) },
