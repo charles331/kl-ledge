@@ -731,21 +731,22 @@ describe('multi-machine connections', () => {
   it('routes the operator thread\'s missions (#54) to their machine: outdated without openrigMissions, the answer and the pushes tagged with it', () => {
     const { client, server, got } = setup();
     const missions = () => got.filter(m => m.type === 'openrig.missionsChanged');
-    const none = { openrig: 'unreachable', operator: null, missions: [], exchanges: [], exchangesMore: false };
+    const none = { openrig: 'unreachable', operator: null, missions: [] };
     // The setup's daemon predates #54: answered here, nothing sent.
     client.send({ type: 'openrig.missions', requestId: 'k1', machineId: 'server' });
     expect(server.sent).toEqual([]);
     expect(missions().at(-1)).toEqual({ type: 'openrig.missionsChanged', requestId: 'k1', machineId: 'server', ...none, error: 'outdated' });
     const newer = { type: 'snapshot', sessions: [], daemon: { version: '0.69.0', install: 'npm', systemd: true, openrig: true, openrigRig: true, openrigMissions: true } } as ServerMessage;
     server.emit({ ...newer, sshAlias: remote.ssh } as ServerMessage); server.sent.length = 0;
-    client.send({ type: 'openrig.missions', requestId: 'k2', machineId: 'server', exchanges: 100 });
-    expect(server.sent).toEqual([{ type: 'openrig.missions', requestId: 'k2', exchanges: 100 }]);
+    client.send({ type: 'openrig.missions', requestId: 'k2', machineId: 'server' });
+    expect(server.sent).toEqual([{ type: 'openrig.missions', requestId: 'k2' }]);
+    // As this version's daemon answers: the deprecated « Échanges » fields still sent, empty (#65).
     const read = { openrig: 'ok' as const, operator: 'operator-agent@kernel', missions: [], exchanges: [], exchangesMore: false };
     server.emit({ type: 'openrig.missionsChanged', requestId: 'k2', ...read });
-    server.emit({ type: 'openrig.missionsChanged', ...read, exchangesMore: true }); // a push
+    server.emit({ type: 'openrig.missionsChanged', ...read, partial: true }); // a push
     expect(missions().slice(-2)).toEqual([
       { type: 'openrig.missionsChanged', requestId: 'k2', machineId: 'server', ...read },
-      { type: 'openrig.missionsChanged', machineId: 'server', ...read, exchangesMore: true }
+      { type: 'openrig.missionsChanged', machineId: 'server', ...read, partial: true }
     ]);
     // A refusal by name fails only that ask; a machine gone answers offline.
     client.send({ type: 'openrig.missions', requestId: 'k3', machineId: 'server' });

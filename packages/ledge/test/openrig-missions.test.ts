@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { OpenRigMissionsChangedSchema, parseClientMessage, type OpenRigState } from '@ledge/protocol';
-import { createMissions, holderNotes, isSystemNote, messagesOf, messageText, rowExchanges } from '../src/daemon/openrigMissions.js';
+import { createMissions, holderNotes, isSystemNote } from '../src/daemon/openrigMissions.js';
 import type { RigHttp } from '../src/daemon/openrigHuman.js';
 
 const MAX = 'operator-agent@kernel', LEAD = 'pilot-lead@ledge-dev', BACK = 'dev-back@ledge-dev', FRONT = 'dev-front@ledge-dev', QA = 'review-qa@ledge-dev';
@@ -16,25 +16,14 @@ type Row = Record<string, unknown> & { qitemId: string };
 const row = (qitemId: string, from: string, to: string, state: string, created: string, extra: Record<string, unknown> = {}): Row =>
   ({ qitemId, sourceSession: from, destinationSession: to, state, summary: `titre ${qitemId}`, body: '', tsCreated: t(created), tsUpdated: t(created), ...extra });
 const step = (state: string, at: string, actor: string, note: string, extra: Record<string, unknown> = {}) => ({ state, ts: t(at), actorSession: actor, transitionNote: note, ...extra });
-const msg = (id: string, from: string, to: string, at: string, text: string, extra: Record<string, unknown> = {}) => ({
-  outboxId: id, senderSession: from, destinationSession: to, tsDispatched: `2026-11-27T${at}.000Z`, deliveryState: 'delivered', urgency: 'routine', auditPointer: null,
-  body: `From: ${from}\nTo: ${to}\nSent: 11-27 ${at.slice(0, 5)}Z\n---\n${text}\n---\n↩ Reply: rig send ${from} "..."`, ...extra
-});
-
-/** OpenRig's queue routes over rows, journals and an outbox, as the daemon answers them (only the filters Ledge uses). */
-function fakeRig(o: { rows: Row[]; steps?: Record<string, unknown[]>; outbox?: Record<string, unknown>[]; fail?: (path: string) => boolean }): { http: RigHttp; calls: string[] } {
+/** OpenRig's queue routes over rows and journals, as the daemon answers them (only the filters Ledge uses). */
+function fakeRig(o: { rows: Row[]; steps?: Record<string, unknown[]>; fail?: (path: string) => boolean }): { http: RigHttp; calls: string[] } {
   const calls: string[] = [];
   const http: RigHttp = async (_m, url) => {
     const u = new URL(url), path = u.pathname, q = u.searchParams;
     calls.push(`${path}${u.search}`);
     if (o.fail?.(`${path}${u.search}`)) return { status: 503, json: {} };
     const limit = Number(q.get('limit') ?? 100);
-    if (path === '/api/queue/outbox/list') {
-      const r = q.get('rig');
-      const l = (o.outbox ?? []).filter(e => [e.senderSession, e.destinationSession].some(s => String(s).split('@')[1] === r))
-        .sort((a, b) => String(b.tsDispatched).localeCompare(String(a.tsDispatched)));
-      return { status: 200, json: l.slice(0, limit) };
-    }
     if (path === '/api/queue/list') {
       let l = o.rows;
       const states = q.get('state')?.split(',');
@@ -60,17 +49,7 @@ const missionsOf = (rigOpts: Parameters<typeof fakeRig>[0], state: OpenRigState 
   return { ...f, m: createMissions({ state: async () => state, http: f.http, now: () => NOW }) };
 };
 
-describe('#54: a message without its envelope', () => {
-  it('takes off the envelope OpenRig writes today, urgent or not; keeps a body that does not read so whole', () => {
-    expect(messageText('From: a@r\nTo: b@r\nSent: 11-27 19:39Z\n---\nMerci.\nDeux lignes.\n---\n↩ Reply: rig send a@r "..."'))
-      .toEqual({ text: 'Merci.\nDeux lignes.', urgent: false, enveloped: true });
-    expect(messageText('Urgent (marked by a@r):\nFrom: a@r\nTo: b@r\nSent: 11-27 19:24Z · gen 0ab80ff1\n---\nQueue handoff: qitem-1 - check your queue.\n---\n↩ Reply: rig send a@r "..."'))
-      .toEqual({ text: 'Queue handoff: qitem-1 - check your queue.', urgent: true, enveloped: true });
-    // Without a foot, or a raw send (`rig send --raw`): nothing is cut on a guess.
-    expect(messageText('From: a@r\nTo: b@r\nSent: x\n---\nsans pied')).toMatchObject({ text: 'sans pied', enveloped: true });
-    expect(messageText('texte brut\n---\nautre')).toEqual({ text: 'texte brut\n---\nautre', urgent: false, enveloped: false });
-  });
-
+describe('#54: a holder\'s notes', () => {
   it('the queue\'s own notes are not a holder\'s', () => {
     for (const n of ['created', 'claimed', 'auto-unparked: blocker qitem-1 reached terminal state \'done\'', 'blocker qitem-1 wake attempted; delivery=delivered', 'blocker custody moved from a to b'])
       expect(isSystemNote(n)).toBe(true);
@@ -78,56 +57,6 @@ describe('#54: a message without its envelope', () => {
     const r = row('q', MAX, LEAD, 'blocked', '16:00');
     expect(holderNotes(r, [step('pending', '16:00', MAX, 'created'), step('blocked', '16:05', LEAD, 'Attend la PR 1'), step('pending', '16:10', BACK, 'auto-unparked: blocker x'), step('blocked', '16:11', MAX, 'note de Max')]))
       .toEqual([{ at: t('16:05'), by: LEAD, text: 'Attend la PR 1' }]);
-  });
-});
-
-describe('#54: messages and the queue\'s wakes', () => {
-  it('a send to several seats is one entry, delivered only when every one is; a wake is not a message, its delivery goes to its row', () => {
-    const { messages, wakes } = messagesOf([
-      msg('o1', LEAD, BACK, '17:00:00', 'Rebase, tout le monde.'),
-      msg('o2', LEAD, FRONT, '17:00:01', 'Rebase, tout le monde.', { deliveryState: 'indeterminate' }),
-      msg('o3', LEAD, BACK, '17:05:00', 'Rebase, tout le monde.'),
-      msg('o4', BACK, LEAD, '17:01:00', 'Fait.', { urgency: 'urgent' }),
-      { ...msg('wake-intent-qitem-9', LEAD, QA, '17:02:00', 'Queue handoff: qitem-9 - check your queue.', { deliveryState: 'failed' }), auditPointer: 'qitem-9' }
-    ]);
-    expect(messages.map(m => [m.id, m.from, m.to, m.delivery, m.text, m.urgent ?? false])).toEqual([
-      ['m:o1', LEAD, [BACK, FRONT], 'indeterminate', 'Rebase, tout le monde.', false],
-      ['m:o4', BACK, [LEAD], 'delivered', 'Fait.', true],
-      // The same words five minutes later: another send.
-      ['m:o3', LEAD, [BACK], 'delivered', 'Rebase, tout le monde.', false]
-    ]);
-    expect(messages[0]!.rigs).toEqual(['ledge-dev']);
-    expect([...wakes]).toEqual([['qitem-9', 'failed']]);
-  });
-
-  it('an unknown delivery state is not a delivery', () => {
-    expect(messagesOf([msg('o1', LEAD, BACK, '17:00:00', 'x', { deliveryState: 'weird' })]).messages[0]!.delivery).toBe('indeterminate');
-  });
-});
-
-describe('#54: a row\'s entries', () => {
-  it('given, each block (who it waits on for the block in force only), its end; a successor is « handed », with its wake', () => {
-    const blocker = row('qb', LEAD, QA, 'in-progress', '17:00');
-    const r = row('q1', LEAD, BACK, 'blocked', '16:00', { blockedOn: 'qb' });
-    const steps = [step('pending', '16:00', LEAD, 'created'), step('in-progress', '16:01', BACK, 'claimed'), step('blocked', '16:10', BACK, 'attend', { transitionId: 1 }),
-      step('in-progress', '16:20', BACK, 'reprend'), step('blocked', '17:05', BACK, 'attend la revue', { transitionId: 2 })];
-    const out = rowExchanges(r, steps, new Map([['qb', blocker]]), new Map([['q1', 'delivered']]));
-    expect(out.map(e => [e.kind, e.from, e.to, e.at, e.delivery])).toEqual([
-      ['given', LEAD, [BACK], t('16:00'), 'delivered'],
-      ['blocked', BACK, [], t('16:10'), undefined],
-      ['blocked', BACK, [QA], t('17:05'), undefined]
-    ]);
-    const h = rowExchanges(row('q2', BACK, QA, 'done', '17:00', { handedOffFrom: 'q1' }), [step('pending', '17:00', BACK, 'created'), step('done', '17:30', QA, 'ok')], new Map(), new Map());
-    expect(h.map(e => [e.kind, e.from, e.to, e.outcome])).toEqual([['handed', BACK, [QA], undefined], ['done', QA, [], 'done']]);
-  });
-
-  it('a close « handed_off_to » a seat with no new row is an end; one handed on to a new row is not', () => {
-    const back = rowExchanges(row('q', LEAD, BACK, 'done', '16:00', { closureReason: 'handed_off_to', closureTarget: LEAD }),
-      [step('pending', '16:00', LEAD, 'created'), step('done', '16:30', BACK, 'rendu', { closureReason: 'handed_off_to' })], new Map(), new Map());
-    expect(back.map(e => e.kind)).toEqual(['given', 'done']);
-    const on = rowExchanges(row('q', LEAD, BACK, 'handed-off', '16:00', { handedOffTo: QA }),
-      [step('pending', '16:00', LEAD, 'created'), step('handed-off', '16:30', BACK, 'handoff')], new Map(), new Map());
-    expect(on.map(e => e.kind)).toEqual(['given']);
   });
 });
 
@@ -143,17 +72,16 @@ describe('#54: what OpenRig says when there is nothing to read', () => {
 
   it('OpenRig with nothing in it: empty, whole', async () => {
     const r = await missionsOf({ rows: [] }).m.list();
-    expect(r).toMatchObject({ openrig: 'ok', operator: MAX, missions: [], exchanges: [] });
+    expect(r).toMatchObject({ openrig: 'ok', operator: MAX, missions: [], exchanges: [], exchangesMore: false });
     expect(r.partial).toBeUndefined();
     expect(() => OpenRigMissionsChangedSchema.parse({ type: 'openrig.missionsChanged', ...r })).not.toThrow();
   });
 
-  it('no operator seat: no missions, the exchanges still', async () => {
+  it('no operator seat: no missions', async () => {
     const r = await missionsOf({ rows: [row('q1', LEAD, BACK, 'pending', '19:00')], steps: { q1: [step('pending', '19:00', LEAD, 'created')] } },
       { ...RUNNING, rigs: RUNNING.rigs.filter(x => x.name !== 'kernel') }).m.list();
     expect(r.operator).toBeNull();
     expect(r.missions).toEqual([]);
-    expect(r.exchanges.map(e => e.kind)).toEqual(['given']);
   });
 });
 
@@ -242,59 +170,48 @@ describe('#54: missions', () => {
   });
 });
 
-describe('#54: exchanges', () => {
-  it('messages and rows together, the most recent first, cut at what is asked; rows to or from a person are « Demandes », not here', async () => {
-    const r = await missionsOf({
-      rows: [row('q1', LEAD, BACK, 'done', '19:00', { tsUpdated: t('19:30') }), row('q-ask', LEAD, 'ledge@external', 'pending', '19:10', { humanIntent: 'ask' })],
-      steps: { q1: [step('pending', '19:00', LEAD, 'created'), step('done', '19:30', BACK, 'fini')] },
-      outbox: [msg('o1', BACK, LEAD, '19:20:00', 'Tests verts.'), msg('o2', LEAD, BACK, '19:40:00', 'Merci.')]
-    }).m.list(3);
-    expect(r.exchanges.map(e => [e.kind, e.at.slice(11, 16), e.text])).toEqual([['message', '19:40', 'Merci.'], ['done', '19:30', 'titre q1'], ['message', '19:20', 'Tests verts.']]);
-    expect(r.exchangesMore).toBe(true);
+describe('#65: « Échanges » removed', () => {
+  // A mission of the lead's; dev-back gives review-qa a row that names it, three hours ago: not the holder's row, not in the outbox.
+  const m = row('qitem-20261127100000-00000a65', MAX, LEAD, 'in-progress', '10:00', { tsUpdated: t('10:01') });
+  const other = row('q-other', BACK, QA, 'pending', '17:00', { summary: 'Revue', body: 'Pour qitem-20261127100000-00000a65.' });
+
+  it('a row of another seat that names the mission stays attached, with no outbox read; the exchanges are sent empty', async () => {
+    const { m: missions, calls } = missionsOf({ rows: [m, other] });
+    const r = await missions.list();
+    expect(r.missions[0]!.children.map(c => [c.qitemId, c.holder, c.by])).toEqual([['q-other', QA, 'cites_mission']]);
+    expect(r).toMatchObject({ exchanges: [], exchangesMore: false });
     expect(r.partial).toBeUndefined();
+    expect(calls.some(c => c.startsWith('/api/queue/outbox'))).toBe(false);
   });
 
-  it('a message list cut by its limit means older ones exist, not a failed read; nothing older than its oldest entry is shown', async () => {
-    const outbox = Array.from({ length: 120 }, (_, i) => msg(`o${i}`, LEAD, BACK, `19:${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`, `m${i}`));
-    const r = await missionsOf({ rows: [row('q-early', LEAD, BACK, 'pending', '18:00')], steps: { 'q-early': [step('pending', '18:00', LEAD, 'created')] }, outbox }).m.list(50);
-    expect(r.partial).toBeUndefined();
-    expect(r.exchangesMore).toBe(true);
-    expect(r.exchanges).toHaveLength(50);
-    expect(r.exchanges.every(e => e.kind === 'message')).toBe(true);
+  it('rows changed by others are read over the last day', async () => {
+    const { m: missions, calls } = missionsOf({ rows: [m, other] });
+    await missions.list();
+    expect(calls).toContain(`/api/queue/list?updatedSince=${encodeURIComponent('2026-11-26T20:00:00.000Z')}&limit=2000`);
   });
 
   it('a row\'s journal is read again only when the row changed', async () => {
     const q1 = row('q1', LEAD, BACK, 'pending', '19:00');
-    const { m, calls } = missionsOf({ rows: [q1], steps: { q1: [step('pending', '19:00', LEAD, 'created')] } });
-    await m.list(); await m.list();
+    const { m: missions, calls } = missionsOf({ rows: [m, q1], steps: { q1: [step('pending', '19:00', LEAD, 'created')] } });
+    await missions.list(); await missions.list();
     expect(calls.filter(c => c.startsWith('/api/queue/q1/transitions'))).toHaveLength(1);
     q1.tsUpdated = t('19:05');
-    await m.list();
+    await missions.list();
     expect(calls.filter(c => c.startsWith('/api/queue/q1/transitions'))).toHaveLength(2);
-  });
-
-  it('a row OpenRig\'s sweep made is not an exchange', async () => {
-    const sweep = row('qitem-recovery-0a1b2c3d4e5f6a7b', LEAD, FRONT, 'pending', '19:00', { summary: 'Stuck sweep: stalled-after-claim on q1', tags: ['stuck-sweep-finding'] });
-    const r = await missionsOf({ rows: [sweep], steps: { [sweep.qitemId]: [step('pending', '19:00', LEAD, 'created')] } }).m.list();
-    expect(r.exchanges).toEqual([]);
-  });
-
-  it('nothing older than what was read: no « Voir plus ancien »', async () => {
-    const r = await missionsOf({ rows: [row('q1', LEAD, BACK, 'pending', '19:00')], steps: { q1: [step('pending', '19:00', LEAD, 'created')] }, outbox: [msg('o1', BACK, LEAD, '19:20:00', 'ok')] }).m.list();
-    expect(r.exchanges).toHaveLength(2);
-    expect(r.exchangesMore).toBe(false);
-  });
-
-  it('a failed message read is partial', async () => {
-    const r = await missionsOf({ rows: [], fail: p => p.startsWith('/api/queue/outbox/list') }).m.list();
-    expect(r.partial).toBe(true);
   });
 });
 
 describe('#54: the protocol', () => {
-  it('openrig.missions takes how many exchanges, within bounds', () => {
+  it('openrig.missions: an older Desktop\'s count of exchanges is taken and dropped', () => {
     expect(parseClientMessage({ type: 'openrig.missions', requestId: 'r1' })).toMatchObject({ type: 'openrig.missions' });
-    expect(parseClientMessage({ type: 'openrig.missions', requestId: 'r1', exchanges: 100 })).toMatchObject({ exchanges: 100 });
-    expect(() => parseClientMessage({ type: 'openrig.missions', requestId: 'r1', exchanges: 501 })).toThrow();
+    expect(parseClientMessage({ type: 'openrig.missions', requestId: 'r1', exchanges: 100 })).not.toHaveProperty('exchanges');
+  });
+
+  it('openrig.missionsChanged: with or without exchanges, an older daemon\'s full ones too', () => {
+    const read = { type: 'openrig.missionsChanged', openrig: 'ok', operator: MAX, missions: [] };
+    expect(() => OpenRigMissionsChangedSchema.parse(read)).not.toThrow();
+    expect(() => OpenRigMissionsChangedSchema.parse({ ...read, exchanges: [], exchangesMore: false })).not.toThrow();
+    expect(() => OpenRigMissionsChangedSchema.parse({ ...read, exchangesMore: true,
+      exchanges: [{ id: 'm:o1', at: t('19:00'), kind: 'message', from: LEAD, to: [BACK], rigs: ['ledge-dev'], text: 'ok', delivery: 'delivered' }] })).not.toThrow();
   });
 });
