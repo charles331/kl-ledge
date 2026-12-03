@@ -15,13 +15,18 @@ export function useGlobalShortcuts(reopen: string, handlers: ShortcutHandlers, r
   live.current = handlers;
   const ctl = useRef<GlobalShortcuts | null>(null);
   const started = useRef<Promise<void> | null>(null);
+  /** The previous controller's closing, while Windows has not let its keys go: React cannot await a cleanup, so the next controller
+   *  (the effect run again, as StrictMode does) waits for it before asking for the same keys. */
+  const closing = useRef<Promise<void> | null>(null);
 
   useEffect(() => {
     const c = createGlobalShortcuts(register, {
       reopen: () => live.current.reopen(), newSession: () => live.current.newSession(), theme: () => live.current.theme()
     }, s => write(SHORTCUTS_STATUS_KEY, s));
     ctl.current = c;
-    started.current = c.start(reopen);
+    const before = closing.current;
+    // With nothing closing, the keys are asked of Windows in this very turn, as the island loads.
+    started.current = before ? before.then(() => c.start(reopen)) : c.start(reopen);
     const onStorage = (e: StorageEvent) => {
       if (e.key !== SHORTCUT_TRY_KEY) return;
       const ask = parseShortcutTry(e.newValue);
@@ -31,7 +36,14 @@ export function useGlobalShortcuts(reopen: string, handlers: ShortcutHandlers, r
       });
     };
     window.addEventListener('storage', onStorage);
-    return () => { window.removeEventListener('storage', onStorage); c.dispose(); ctl.current = null; };
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      ctl.current = null;
+      // This closing ends only once the one before it has too: a controller that never started still waits for it, so the chain
+      // holds however many times the effect runs again before Windows answers.
+      const closed: Promise<void> = Promise.all([before, c.dispose()]).then(() => { if (closing.current === closed) closing.current = null; });
+      closing.current = closed;
+    };
     // The controller lives as long as the island; the setting's changes go through setReopen below.
   }, [register]); // eslint-disable-line react-hooks/exhaustive-deps
 

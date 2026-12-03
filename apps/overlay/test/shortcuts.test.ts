@@ -179,4 +179,76 @@ describe('the island’s global shortcuts', () => {
     c.dispose();
     expect(w.held.size).toBe(0);
   });
+
+  it('dispose waits for Windows to let every shortcut go, and a release that fails leaves no unhandled rejection', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => { unhandled.push(e); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const let_: Array<() => void> = [];
+      // Windows answers every release late, and refuses them all.
+      const register: Register = async () => () => new Promise<void>((_, reject) => { let_.push(() => reject(new Error('UnregisterHotKey failed'))); });
+      const c = createGlobalShortcuts(register, handlers(), () => {});
+      await c.start('Ctrl Alt L');
+      let done = false;
+      const closing = Promise.resolve(c.dispose()).then(() => { done = true; });
+      await new Promise(r => setTimeout(r, 0));
+      expect(let_).toHaveLength(3);
+      expect(done).toBe(false);
+      let_.forEach(fail => fail());
+      await closing;
+      await new Promise(r => setTimeout(r, 0));
+      expect(unhandled).toEqual([]);
+    } finally { process.off('unhandledRejection', onUnhandled); }
+  });
+
+  it('a controller closed before it started asks Windows for nothing', async () => {
+    const w = windows();
+    const c = createGlobalShortcuts(w.register, handlers(), () => {});
+    await c.dispose();
+    await c.start('Ctrl Alt L');
+    expect(w.log).toEqual([]);
+  });
+
+  it('dispose waits for a release already under way when the island closes during a setting change', async () => {
+    let finishL!: () => void;
+    const gate = new Promise<void>(resolve => { finishL = resolve; });
+    let releasingL = false;
+    const register: Register = async accel => async () => { if (accel === 'Ctrl+Alt+L') { releasingL = true; await gate; } };
+    const c = createGlobalShortcuts(register, handlers(), () => {});
+    await c.start('Ctrl Alt L');
+    const change = c.setReopen('Ctrl Alt K');
+    await vi.waitFor(() => expect(releasingL).toBe(true));
+    let done = false;
+    const closing = c.dispose().then(() => { done = true; });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(done).toBe(false);
+    finishL();
+    await Promise.all([change, closing]);
+    expect(done).toBe(true);
+  });
+
+  it('a shortcut Windows gives after the island closed is let go, and its failed release is not left unhandled', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => { unhandled.push(e); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      let give: Array<() => void> = [];
+      let released = 0;
+      const register: Register = accel => new Promise(resolve => { give.push(() => resolve(async () => { released++; throw new Error(`UnregisterHotKey ${accel} failed`); })); });
+      const c = createGlobalShortcuts(register, handlers(), () => {});
+      const started = c.start('Ctrl Alt L');
+      let done = false;
+      const closing = c.dispose().then(() => { done = true; });
+      await new Promise(r => setTimeout(r, 0));
+      // Closing waits for the registrations Windows has not answered yet.
+      expect(done).toBe(false);
+      give.forEach(g => g()); give = [];
+      await closing;
+      expect(released).toBe(3);
+      await started;
+      await new Promise(r => setTimeout(r, 0));
+      expect(unhandled).toEqual([]);
+    } finally { process.off('unhandledRejection', onUnhandled); }
+  });
 });
