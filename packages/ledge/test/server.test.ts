@@ -1065,6 +1065,26 @@ describe('server', () => {
       expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'delivered' });
       c.close();
     });
+    // Issue #85: a loaded Codex reads the Enter inside the paste burst of the typed text, so the message stays in its draft.
+    // Measured on codex-cli 0.173 in tmux: with the text and Enter 300 ms apart, an idle Codex pinned to a CPU shared with
+    // three busy loops kept a `<ledge-message>` line in its draft 5 times out of 5, a short `<ledge-routine>` line 0 out of 5.
+    it('a message Codex leaves in its draft after Enter is not reported delivered (#85)', async () => {
+      const idle = fx('codex-idle-after-turn');
+      // Whatever was typed is still on the input line after Enter: Codex took the Enter as a newline in the draft.
+      tmux = fakeTmux({}); await srv.close();
+      const draft = () => { const t = tmux.sent.find(x => x[0] === 'text')?.[2]; return t ? idle.replace('› Ask Codex to do anything', `› ${t}`) : idle; };
+      tmux.capture = async () => draft(); tmux.hasSession = async () => true;
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      await until(() => tmux.sent.some(x => x[0] === 'keys' && x[2] === 'Enter'), 3000);
+      // The draft still holds the message: the sender's card must not say it reached Pim.
+      const next = await c.next('session.thread.item', 1500).catch(() => undefined);
+      expect(next?.item).not.toMatchObject({ id: 'r1', status: 'delivered' });
+      c.close();
+    });
   });
 
   describe('deny with a note whose input box does not come back', () => {
