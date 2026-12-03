@@ -242,6 +242,33 @@ describe('#54: missions', () => {
   });
 });
 
+describe('#66: a mission blocked on one of its own live rows is « en cours »', () => {
+  // The issue's example: mission #40 (qitem-20261127163313-68876c780e412540) is `blocked` on the row its holder gave dev-back
+  // (qitem-20261128125506-687a78046a7a2822, the site's media), which dev-back has `in-progress`.
+  const mission = row('m40', MAX, LEAD, 'blocked', '16:00', { blockedOn: 'q-media', summary: 'Commencer #40', tsUpdated: t('19:00') });
+  const steps = { m40: [step('pending', '16:00', MAX, 'created'), step('in-progress', '16:01', LEAD, 'claimed'), step('blocked', '19:00', LEAD, 'Attend les médias.')] };
+  const child = (state: string, extra: Record<string, unknown> = {}) => row('q-media', LEAD, BACK, state, '18:55', { summary: 'Médias du site', tsUpdated: t('18:56'), ...extra });
+
+  it('blocked on a daughter row in progress or pending: « en cours », the daughter below', async () => {
+    for (const state of ['in-progress', 'pending']) {
+      const r = await missionsOf({ rows: [mission, child(state)], steps }).m.list();
+      const x = r.missions[0]!;
+      expect(x.children.map(c => [c.qitemId, c.holder, c.state])).toEqual([['q-media', BACK, state]]);
+      expect(x.state).toBe('in-progress');
+    }
+  });
+
+  it('a real wait stays « bloquée »: a daughter blocked, a row that is not its daughter, outside OpenRig, a person', async () => {
+    const cases: Row[][] = [
+      [mission, child('blocked', { blockedOn: 'external:accès au CDN' })],
+      [mission, row('q-media', FRONT, BACK, 'in-progress', '18:55', { tsUpdated: t('18:56') })],
+      [{ ...mission, blockedOn: 'external:réponse du client' }],
+      [{ ...mission, blockedOn: 'q-ask' }, row('q-ask', LEAD, 'ledge@external', 'pending', '18:55', { humanIntent: 'ask' })]
+    ];
+    for (const rows of cases) expect((await missionsOf({ rows, steps }).m.list()).missions[0]!.state).toBe('blocked');
+  });
+});
+
 describe('#54: exchanges', () => {
   it('messages and rows together, the most recent first, cut at what is asked; rows to or from a person are « Demandes », not here', async () => {
     const r = await missionsOf({
