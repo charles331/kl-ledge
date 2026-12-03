@@ -373,7 +373,8 @@ export function createMissions(deps: MissionsDeps): MissionsService {
             const { chain: down, whole } = await forward(r);
             const end = down.at(-1)!;
             if (!whole) mine = true;
-            else if (str(end.state) === 'pending' || str(end.state) === 'in-progress') state = 'pending';
+            // Handed on to a person (`ledge@external`) or as a request to one: the mission waits on a person, still « bloquée ».
+            else if ((str(end.state) === 'pending' || str(end.state) === 'in-progress') && !isPerson(str(end.destinationSession) ?? '') && !str(end.humanIntent)) state = 'pending';
           }
         } else if (blockedOn) {
           waitsOn = { kind: 'external', text: externalText(blockedOn) };

@@ -267,6 +267,15 @@ describe('#66: a mission blocked on one of its own live rows is « en attente »
     expect((await missionsOf({ rows: ended, steps }).m.list()).missions[0]!.state).toBe('blocked');
   });
 
+  it('a daughter handed on to a person, or as a request to one, at the end of its chain: the mission waits on a person, « bloquée » (review)', async () => {
+    const toPerson = [mission, child('handed-off', { handedOffTo: 'ledge@external' }),
+      row('q-media-ask', BACK, 'ledge@external', 'pending', '18:58', { handedOffFrom: 'q-media', tsUpdated: t('18:59') })];
+    expect((await missionsOf({ rows: toPerson, steps }).m.list()).missions[0]!.state).toBe('blocked');
+    const asked = [mission, child('handed-off', { handedOffTo: QA }),
+      row('q-media-ask', BACK, QA, 'pending', '18:58', { handedOffFrom: 'q-media', humanIntent: 'ask', tsUpdated: t('18:59') })];
+    expect((await missionsOf({ rows: asked, steps }).m.list()).missions[0]!.state).toBe('blocked');
+  });
+
   it('a real wait stays « bloquée »: a daughter blocked or failed, a row that is not its daughter, outside OpenRig, auth:, a person', async () => {
     const cases: Row[][] = [
       [mission, child('blocked', { blockedOn: 'external:accès au CDN' })],
