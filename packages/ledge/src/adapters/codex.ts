@@ -180,6 +180,27 @@ function atRest(pane: string): boolean {
   return input >= 0 && !lines.slice(Math.max(0, input - BUSY_SPAN), input).some(l => BUSY.test(l));
 }
 
+/** How much of a typed prompt's start, spaces left out, identifies it on the input line (a long one wraps there). */
+const DRAFT_HEAD = 40;
+const unspaced = (t: string) => t.replace(/\s+/g, '');
+/**
+ * The input line still holds `text`: its start is in the draft (the input line and the lines under it up to the first
+ * blank one, where the status begins), or Codex folded a long paste into a `[Pasted Content …]` placeholder.
+ */
+export function draftHolds(pane: string, text: string): boolean {
+  const lines = split(pane);
+  const input = inputLine(lines);
+  if (input < 0) return false;
+  let end = input + 1;
+  while (end < lines.length && !isBlank(lines[end]!)) end++;
+  const draft = lines.slice(input, end).join('\n').replace(/^›/, '');
+  const head = unspaced(text).slice(0, DRAFT_HEAD);
+  return (head !== '' && unspaced(draft).includes(head)) || /\[Pasted Content\b/.test(draft);
+}
+/** Issue #85: a loaded Codex reads Enter inside the text's burst and makes it a newline; past these, it is not taken. */
+export const SUBMIT_RETRIES = 2;
+export const SUBMIT_CHECK_MS = 500;
+
 const digit = (n: number): KeyPlan => [{ text: String(n) }];
 /** 1-based number of the first option matching `re`, or null. */
 function optionNumber(options: string[], re: RegExp): number | null {
@@ -249,7 +270,10 @@ export const codexAdapter: Adapter = {
   replyPlan(text, pending) {
     const flat = flatten(text);
     if (pending?.kind === 'question' && /^[1-9]$/.test(flat)) return digit(Number(flat));
-    return [{ text: flat }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }];
+    const plan: KeyPlan = [{ text: flat }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }];
+    // At rest the text goes to the input line: it must leave it (a dialog's free-text answer is checked by the dialog going).
+    if (!pending) plan.push({ submitted: { held: pane => draftHolds(pane, flat), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS, clear: ['C-u'] } });
+    return plan;
   },
   // Esc interrupts the turn; Ctrl+C clears the draft and a second one quits Codex.
   interruptKeys: () => ['Escape'],

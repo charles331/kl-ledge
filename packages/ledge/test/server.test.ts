@@ -1079,12 +1079,29 @@ describe('server', () => {
       const c = await connect({ port: srv.port }); await c.next('snapshot');
       c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
       expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
-      await until(() => tmux.sent.some(x => x[0] === 'keys' && x[2] === 'Enter'), 3000);
-      // The draft still holds the message: the sender's card must not say it reached Pim.
-      const next = await c.next('session.thread.item', 1500).catch(() => undefined);
-      expect(next?.item).not.toMatchObject({ id: 'r1', status: 'delivered' });
+      // The draft still holds the message after every Enter: the sender's card fails, it never says it reached Pim.
+      expect((await c.next('session.thread.item', 6000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      // Enter, pressed again twice, then the line emptied: a failed message is not left there to go later.
+      const keys = tmux.sent.filter(x => x[0] === 'keys').map(x => x[2]);
+      expect(keys).toEqual(['Enter', 'Enter', 'Enter', 'C-u', 'C-u', 'C-u']);
       c.close();
-    });
+    }, 10_000);
+    it('a message Codex took at the second Enter is delivered (#85)', async () => {
+      const idle = fx('codex-idle-after-turn');
+      tmux = fakeTmux({}); await srv.close();
+      // The first Enter became a newline in the draft; the next one sends it.
+      const enters = () => tmux.sent.filter(x => x[0] === 'keys' && x[2] === 'Enter').length;
+      const draft = () => { const t = tmux.sent.find(x => x[0] === 'text')?.[2]; return t && enters() < 2 ? idle.replace('› Ask Codex to do anything', `› ${t}`) : idle; };
+      tmux.capture = async () => draft(); tmux.hasSession = async () => true;
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 6000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'delivered' });
+      expect(tmux.sent.filter(x => x[0] === 'keys').map(x => x[2])).toEqual(['Enter', 'Enter']);
+      c.close();
+    }, 10_000);
   });
 
   describe('deny with a note whose input box does not come back', () => {

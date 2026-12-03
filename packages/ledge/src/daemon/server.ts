@@ -15,7 +15,7 @@ import { isPaneAddress, isSeatSession, type Tmux } from '../tmux.js';
 import { realProcesses, sameWhere, stopProcess, type Processes } from './processes.js';
 import { createAdopter, type AdoptOptions } from './adopt.js';
 import { adapterFor, type KeyPlan } from '../adapters/index.js';
-import { Refusal, STALE, bottomLines, dialogMismatch } from '../adapters/types.js';
+import { Refusal, STALE, bottomLines, dialogMismatch, type SubmitCheck } from '../adapters/types.js';
 import { verifyGone } from '../adapters/verify.js';
 import { claudeGutter } from '../adapters/claude.js';
 import { DETECT_LINES } from './poller.js';
@@ -853,6 +853,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       if ('text' in step) await tmux.sendText(s.tmuxSession, step.text);
       else if ('waitMs' in step) await new Promise(r => setTimeout(r, step.waitMs));
       else if ('keys' in step) await tmux.sendKeys(s.tmuxSession, step.keys);
+      else if ('submitted' in step) await confirmSubmitted(s.tmuxSession, step.submitted);
       else {
         const end = Date.now() + UNTIL_MS;
         for (;;) {
@@ -863,6 +864,26 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         }
       }
     }
+  }
+
+  /** Presses of `clear` at most: a draft that an Enter turned into two lines takes one per line. */
+  const CLEAR_PRESSES = 3;
+  /**
+   * The prompt typed on the input line left it (#85): pressed again while the draft still holds it, then, still there,
+   * the line emptied and the reply refused as not taken. A failed capture tells nothing: the plan goes on as it did.
+   */
+  async function confirmSubmitted(pane: string, c: SubmitCheck): Promise<void> {
+    const held = async () => { const p = await tmux.capture(pane, DETECT_LINES); return p !== null && c.held(p); };
+    for (let i = 0; ; i++) {
+      await new Promise(r => setTimeout(r, c.waitMs));
+      if (!await held()) return;
+      if (i === c.retries) break;
+      log(`reply to ${pane} still in the draft: ${c.retry.join(' ')} again`);
+      await tmux.sendKeys(pane, c.retry);
+    }
+    for (let i = 0; i < CLEAR_PRESSES && await held(); i++) await tmux.sendKeys(pane, c.clear);
+    log(`reply to ${pane} never left the draft: cleared, not taken`);
+    throw new Refusal(NOT_TAKEN, 'not_taken');
   }
 
   const inFlight = new Set<string>();

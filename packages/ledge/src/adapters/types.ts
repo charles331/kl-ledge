@@ -6,8 +6,12 @@ import type { Decision, Pending, RefusalCode, Tool } from '@ledge/protocol';
  * `until`, which holds the plan until the bottom of the pane passes the check (a TUI that takes a burst of keys in
  * one read can apply them all to the screen it had): if it never does, the rest is not sent. `denied`: the keys before
  * it already refused (a deny with a note waiting for the input box), so a wait that fails leaves a refusal without its note.
+ * `submitted` checks that a prompt typed on the input line left it: while `held` still finds the text there after `waitMs`,
+ * `retry` is pressed again, up to `retries` times; still there after the last, `clear` empties the line and the plan fails
+ * as not taken, so a message reported failed is not left behind to be sent later.
  */
-export type KeyPlan = Array<{ text: string } | { keys: string[] } | { waitMs: number } | { until: (lastLines: string) => boolean; denied?: true }>;
+export type SubmitCheck = { held: (pane: string) => boolean; retry: string[]; retries: number; waitMs: number; clear: string[] };
+export type KeyPlan = Array<{ text: string } | { keys: string[] } | { waitMs: number } | { until: (lastLines: string) => boolean; denied?: true } | { submitted: SubmitCheck }>;
 /**
  * A shell command an approval dialog shows as such: its lines on screen (trimmed, without the dialog's own `$` or the
  * folder it runs in) and the pane column each one ends at, which tells a line the TUI wrapped from one the command ends.

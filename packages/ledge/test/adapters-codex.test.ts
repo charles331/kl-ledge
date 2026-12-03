@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import type { Pending } from '@ledge/protocol';
-import { codexAdapter, REPLY_ENTER_DELAY_MS } from '../src/adapters/codex.js';
+import { codexAdapter, draftHolds, REPLY_ENTER_DELAY_MS, SUBMIT_CHECK_MS, SUBMIT_RETRIES } from '../src/adapters/codex.js';
 import { adapterFor } from '../src/adapters/index.js';
 import { buildPreview } from '../src/adapters/preview.js';
 import { assertDialogIs, dialogMismatch } from '../src/adapters/types.js';
@@ -138,8 +138,30 @@ describe('codex adapter: keys', () => {
     expect(codexAdapter.keysFor('accept', pending('permission', { source: 'pane' }), p)).toEqual([{ text: '2' }, { keys: ['Enter'] }]);
     expect(codexAdapter.keysFor('deny', pending('permission', { source: 'pane' }), p)).toEqual([{ keys: ['Escape'] }]);
   });
-  it('a reply is typed, then Enter after a pause (Enter inside a paste burst is a newline)', () => {
-    expect(codexAdapter.replyPlan('run the\ntests')).toEqual([{ text: 'run the tests' }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }]);
+  it('a reply is typed, then Enter after a pause (Enter inside a paste burst is a newline), then checked off the input line (#85)', () => {
+    const plan = codexAdapter.replyPlan('run the\ntests');
+    expect(plan.slice(0, 3)).toEqual([{ text: 'run the tests' }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }]);
+    expect(plan[3]).toEqual({ submitted: { held: expect.any(Function), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS, clear: ['C-u'] } });
+    // A free-text answer to a question is checked by its dialog going, not by the input line.
+    expect(codexAdapter.replyPlan('Vert pomme', pending('question'))).toHaveLength(3);
+  });
+  describe('draftHolds (#85)', () => {
+    const idle = fx('codex-idle-after-turn');
+    const withDraft = (lines: string[]) => idle.replace('› Ask Codex to do anything', ['› ' + lines[0], ...lines.slice(1).map(l => `  ${l}`)].join('\n'));
+    const msg = '<ledge-message from="Otto" tool="claude" id="m1a2b3c">(message de la session Otto, pas de l\'utilisateur) Salut</ledge-message>';
+    it('finds the typed text on the input line, wrapped or followed by the newline an early Enter made', () => {
+      expect(draftHolds(withDraft([msg]), msg)).toBe(true);
+      expect(draftHolds(withDraft([msg.slice(0, 30), msg.slice(30)]), msg)).toBe(true);
+      expect(draftHolds(withDraft([msg, '']), msg)).toBe(true);
+    });
+    it('a placeholder, a running turn or the same text up in the transcript is not a draft', () => {
+      expect(draftHolds(idle, msg)).toBe(false);
+      expect(draftHolds(fx('codex-working'), msg)).toBe(false);
+      expect(draftHolds(`› ${msg}\n\n• OK\n\n${idle}`, msg)).toBe(false);
+    });
+    it('a long paste Codex folded into a placeholder is still held', () => {
+      expect(draftHolds(withDraft(['[Pasted Content 1204 chars]']), msg)).toBe(true);
+    });
   });
   it('a digit answers a question at once', () => {
     expect(codexAdapter.replyPlan('2', pending('question'))).toEqual([{ text: '2' }]);
