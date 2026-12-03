@@ -51,9 +51,7 @@ page carries a `SoftwareApplication` JSON-LD block (`src/layouts/Base.astro`).
 
 Everything in `public/media/` is a real capture of the application, recorded in French against the fake daemons of the
 test suites; `public/media/en/` holds the English capture of each, under the same file name and pixel size, and the
-English page serves it. The capture scripts take `ZZ_LANG=en` for English (French otherwise). Some files are no longer
-shown by the site (`chat.mp4`, `desktop-chat.png`, `desktop-for-you.png`, `notch60-*.png`, `phone-a-toi.png`): they stay because
-`mockup/assets.json` maps the approved mockup to them.
+English page serves it. The capture scripts take `ZZ_LANG=en` for English (French otherwise).
 
 `capture/` holds what recorded them. The specs are temporary guests of the applications' own test folders: a script
 copies them in, runs them and removes them. Recordings land in `$SITE_CAPTURE_OUT` (default `/tmp/ledge-site-capture`),
@@ -64,7 +62,7 @@ never in the repository; copy the ones you keep into `public/media/`. `ffmpeg` m
 | `atelier.mp4`, `session.mp4` | `capture/run-desktop.sh`: copies `zz-rec.ts` and `zz-video.spec.ts` into `apps/desktop/e2e` and runs Playwright there |
 | `rig.mp4` | `capture/run-rig.sh`: the same with `zz-rig-video.spec.ts`, the fake daemon answering the OpenRig messages |
 | `notch.mp4`, `notch-poster.png`, `island-*.png` | `capture/run-overlay.sh`: copies `zz-rec.ts` and `zz-notch-video.spec.ts` into `apps/overlay/e2e`: the dynamic island's story (a permission allowed, a finished turn, a rig's question answered on the island) and its stills on a transparent background (`island-seed`, `-permission`, `-finished`, `-rig`); the top bar shows the first three |
-| `phone.mp4`, `phone-*.png` | `capture/run-phone.sh` (`ONLY=stills` or `ONLY=video`): builds the PWA the e2e harness serves, copies `zz-rec.ts` and `zz-phone-video.spec.ts` into `apps/mobile/e2e`, runs them, removes them, and assembles `phone.mp4` from the recorded frames with ffmpeg; `phone-poster.png` (the video's poster) is Luna's open thread; `phone-a-toi.png`, the Sessions home, is no longer shown but stays for `mockup/assets.json` |
+| `phone.mp4`, `phone-*.png` | `capture/run-phone.sh` (`ONLY=stills` or `ONLY=video`): builds the PWA the e2e harness serves, copies `zz-rec.ts` and `zz-phone-video.spec.ts` into `apps/mobile/e2e`, runs them, removes them, and assembles `phone.mp4` from the recorded frames with ffmpeg; `phone-poster.png` (the video's poster) is Luna's open thread |
 | `desktop-*.png` | `capture/run-stills.sh`: copies `zz-rec.ts` and `zz-stills.spec.ts` into `apps/desktop/e2e` and takes 2880×1800 Playwright screenshots (1440×900 at a device scale factor of 2); they are the showcase images and the posters of `atelier.mp4` and `rig.mp4` |
 | `mascot-*.png` | `bots2.mjs <out> <playwright-core path>`: screenshots of the mascots of `packages/ui/mascots-logos.html`, served on `http://127.0.0.1:5891`, on a transparent background |
 | `tui-tui-sprite.png` | `site-tui-video.test.tsx.txt`, copied to `packages/ledge/test/site-tui-video.test.tsx` and run with vitest (`SHOT_DIR=<out> COLORTERM=truecolor FORCE_COLOR=3`, `ZZ_LANG=en` for English): it plays the story in the real TUI through ink-testing-library and dumps one ANSI frame per step; `FIX=1 LH=1.180952 ansi2png.mjs <out> <playwright-core path> f01 … f11` turns each into a 1750×1056 PNG and `sprite.mjs <out> <playwright-core path>` stacks them into the sprite (rename `tui-sprite.png` to `tui-tui-sprite.png`) |
