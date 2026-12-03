@@ -66,8 +66,9 @@ export class Pointer {
 }
 
 /** Starts a CDP screencast of the page; the returned function stops it and writes `<name>.mp4` (H.264, 30 fps, at most 1920 px wide)
- *  and `<name>-poster.png` (its first frame). Frames come only when the page changes: each is held until the next one's timestamp. */
-export async function record(page: Page, name: string, o: { crf?: number; maxWidth?: number; /** A crop of each frame, in device pixels. */ crop?: { x: number; y: number; w: number; h: number } } = {}): Promise<() => Promise<void>> {
+ *  and `<name>-poster.png` (its first frame, or the one on screen when its `poster()` was called). Frames come only when the page
+ *  changes: each is held until the next one's timestamp. */
+export async function record(page: Page, name: string, o: { crf?: number; maxWidth?: number; /** A crop of each frame, in device pixels. */ crop?: { x: number; y: number; w: number; h: number } } = {}): Promise<(() => Promise<void>) & { poster(): void }> {
   const dir = `${VIDEO}.frames-${name}`;
   rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
   const cdp = await page.context().newCDPSession(page);
@@ -79,7 +80,8 @@ export async function record(page: Page, name: string, o: { crf?: number; maxWid
     cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
   });
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 95, everyNthFrame: 1 });
-  return async () => {
+  let posterFrame = 0;
+  const stop = async () => {
     await page.waitForTimeout(120);
     const end = Date.now() / 1000;
     await cdp.send('Page.stopScreencast').catch(() => {});
@@ -94,11 +96,13 @@ export async function record(page: Page, name: string, o: { crf?: number; maxWid
     const w = o.maxWidth ?? 1920;
     const scale = `${o.crop ? `crop=${o.crop.w}:${o.crop.h}:${o.crop.x}:${o.crop.y},` : ''}scale='min(${w},iw)':-2:flags=lanczos`;
     execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', `${dir}/list.txt`, '-vf', `fps=30,${scale}`, '-c:v', 'libx264', '-preset', 'slow', '-crf', String(o.crf ?? 18), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', `${VIDEO}${name}.mp4`]);
-    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', frames[0]!.file, '-vf', scale, '-frames:v', '1', `${VIDEO}${name}-poster.png`]);
+    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', frames[posterFrame]!.file, '-vf', scale, '-frames:v', '1', `${VIDEO}${name}-poster.png`]);
     console.log(`${name}: ${frames.length} frames over ${(end - frames[0]!.t).toFixed(1)} s`);
     // Captured frames per 2 s of the story: where the page was slow to draw.
     const per: number[] = []; for (const f of frames) { const i = Math.floor((f.t - frames[0]!.t) / 2); per[i] = (per[i] ?? 0) + 1; }
     console.log(`${name}: frames per 2 s: ${Array.from(per, n => n ?? 0).join(' ')}`);
     rmSync(dir, { recursive: true, force: true });
   };
+  // The page is drawn as its last frame until it changes: that frame is what is on screen now.
+  return Object.assign(stop, { poster: () => { posterFrame = Math.max(0, frames.length - 1); } });
 }
