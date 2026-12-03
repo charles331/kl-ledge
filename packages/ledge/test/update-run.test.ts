@@ -1,4 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { DaemonInfo, ServerMessage } from '@ledge/protocol';
 import { createDaemonUpdater, npmCommand, npmEnv, lastLines, realUpdaterDeps, setupCommand, redactNetwork, errorLine, installedRoot, rootOf, SETUP_COMMAND, type UpdaterDeps } from '../src/update/run-update.js';
 
@@ -107,6 +110,22 @@ describe('createDaemonUpdater', () => {
     expect(sent.at(-1)).toMatchObject({ type: 'update.failed', reason: 'no-systemd', setup: true, detail: '@paradow/ledge@0.3.0 not found where npm installs it', command: 'ledge setup' });
     expect(d.calls.some(c => c.startsWith('setup'))).toBe(false);
     expect(d.calls).not.toContain('restart');
+  });
+  // Issue #82: the restart is requested with `--no-block` (its exit code says the job was queued, not that the daemon came
+  // back) and nothing runs the new version before it. A new daemon that cannot start (here its CLI throws
+  // MODULE_NOT_FOUND on load, as in the issue) replaces a working one, and systemd restarts it in a loop.
+  it('does not restart into a new version whose daemon cannot start, and says so (#82)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ledge-update-'));
+    const cli = join(root, '@paradow', 'ledge', 'dist', 'cli');
+    mkdirSync(cli, { recursive: true });
+    writeFileSync(join(root, '@paradow', 'ledge', 'package.json'), '{"version":"0.3.0","type":"module"}');
+    writeFileSync(join(cli, 'index.js'), "import './missing-module.js';\n");
+    const d = deps({ execPath: process.execPath, npmRoot: async () => root });
+    const u = createDaemonUpdater(d); const { sent, send } = collect();
+    await u.update('0.3.0', send);
+    expect(d.calls).not.toContain('restart');
+    expect(sent.at(-1)).toMatchObject({ type: 'update.failed', version: '0.3.0' });
+    expect(u.running()).toBe(false);
   });
   it('runs no setup when npm failed', async () => {
     const d = deps({ npm: async () => ({ code: 1, output: 'npm ERR!' }) });
