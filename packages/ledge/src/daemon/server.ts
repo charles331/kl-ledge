@@ -866,23 +866,27 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     }
   }
 
-  /** Presses of `clear` at most: a draft that an Enter turned into two lines takes one per line. */
-  const CLEAR_PRESSES = 3;
+  /** Readings of the pane, past the presses of `retry`, that may still find the input box when one could not (#85). */
+  const UNSEEN_READS = 2;
   /**
-   * The prompt typed on the input line left it (#85): pressed again while the draft still holds it, then, still there,
-   * the line emptied and the reply refused as not taken. A failed capture tells nothing: the plan goes on as it did.
+   * The prompt typed on the input line left it (#85): pressed again while the box still holds it. Still there after the last
+   * press, or never seen either way (a failed capture, no box found), it is refused as not taken: a reading that failed never
+   * confirms a delivery, and the text is left as it is, beside whatever the user had typed.
    */
   async function confirmSubmitted(pane: string, c: SubmitCheck): Promise<void> {
-    const held = async () => { const p = await tmux.capture(pane, DETECT_LINES); return p !== null && c.held(p); };
-    for (let i = 0; ; i++) {
+    let presses = 0; let unseen = 0;
+    for (;;) {
       await new Promise(r => setTimeout(r, c.waitMs));
-      if (!await held()) return;
-      if (i === c.retries) break;
+      const p = await tmux.capture(pane, CHECK_LINES);
+      const state = p === null ? 'unknown' : c.state(p);
+      if (state === 'gone') return;
+      if (state === 'unknown') { if (++unseen > UNSEEN_READS + c.retries) break; continue; }
+      if (presses === c.retries) break;
+      presses++;
       log(`reply to ${pane} still in the draft: ${c.retry.join(' ')} again`);
       await tmux.sendKeys(pane, c.retry);
     }
-    for (let i = 0; i < CLEAR_PRESSES && await held(); i++) await tmux.sendKeys(pane, c.clear);
-    log(`reply to ${pane} never left the draft: cleared, not taken`);
+    log(`reply to ${pane} not seen leaving the draft: not taken`);
     throw new Refusal(NOT_TAKEN, 'not_taken');
   }
 

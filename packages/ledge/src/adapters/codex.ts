@@ -180,22 +180,43 @@ function atRest(pane: string): boolean {
   return input >= 0 && !lines.slice(Math.max(0, input - BUSY_SPAN), input).some(l => BUSY.test(l));
 }
 
-/** How much of a typed prompt's start, spaces left out, identifies it on the input line (a long one wraps there). */
-const DRAFT_HEAD = 40;
+/** How much of a typed prompt's start and end, spaces left out, identifies it in the input box (a long one wraps there). */
+const DRAFT_EDGE = 40;
 const unspaced = (t: string) => t.replace(/\s+/g, '');
+/** A long paste Codex folds into a placeholder, with its size in characters. */
+const PASTED = /\[Pasted Content (\d+) chars\]/g;
+/** Where a prompt typed on the input line is, read on the pane (issue #85). */
+export type DraftState = 'held' | 'gone' | 'unknown';
 /**
- * The input line still holds `text`: its start is in the draft (the input line and the lines under it up to the first
- * blank one, where the status begins), or Codex folded a long paste into a `[Pasted Content …]` placeholder.
+ * Whether the input box still holds `text`. `gone`: a turn runs or a dialog came up (Codex took it), or the box is on screen
+ * without it. `held`: its start or its end is in the box, or a `[Pasted Content N chars]` of its very size is. `unknown`: no
+ * box can be found (scrolled out of the capture, or drawn in a way this reading does not know), which confirms nothing.
+ * The box is the lowest line at column 0 starting with `›` that only indented or blank lines follow (the transcript's lines
+ * start at column 0), down to the status under it; with no line cap, so a long draft in a narrow pane is still read.
  */
-export function draftHolds(pane: string, text: string): boolean {
+export function draftState(pane: string, text: string): DraftState {
+  if (parseDialog(pane)) return 'gone';
   const lines = split(pane);
-  const input = inputLine(lines);
-  if (input < 0) return false;
-  let end = input + 1;
-  while (end < lines.length && !isBlank(lines[end]!)) end++;
-  const draft = lines.slice(input, end).join('\n').replace(/^›/, '');
-  const head = unspaced(text).slice(0, DRAFT_HEAD);
-  return (head !== '' && unspaced(draft).includes(head)) || /\[Pasted Content\b/.test(draft);
+  const last = lastLine(lines);
+  let box = -1;
+  for (let i = last; i >= 0; i--) {
+    if (/^›(?:\s|$)/.test(lines[i]!)) { box = i; break; }
+    if (!isBlank(lines[i]!) && !/^\s/.test(lines[i]!)) break;
+  }
+  if (box < 0) return 'unknown';
+  if (lines.slice(Math.max(0, box - BUSY_SPAN), box).some(l => BUSY.test(l))) return 'gone';
+  // The status is the block of lines at the bottom, under a blank line: what Codex shows there (a title it made of the
+  // conversation) is not the draft.
+  let status = last;
+  while (status > box && !isBlank(lines[status]!)) status--;
+  const draft = lines.slice(box, status > box ? status : last + 1).join('\n').replace(/^›/, '');
+  const flat = unspaced(draft);
+  const whole = unspaced(text);
+  const edges = [whole.slice(0, DRAFT_EDGE), whole.slice(-DRAFT_EDGE)].filter(e => e !== '');
+  if (edges.some(e => flat.includes(e))) return 'held';
+  const sizes = new Set([text.length, [...text].length]);
+  for (const m of draft.matchAll(PASTED)) if (sizes.has(Number(m[1]))) return 'held';
+  return 'gone';
 }
 /** Issue #85: a loaded Codex reads Enter inside the text's burst and makes it a newline; past these, it is not taken. */
 export const SUBMIT_RETRIES = 2;
@@ -272,7 +293,7 @@ export const codexAdapter: Adapter = {
     if (pending?.kind === 'question' && /^[1-9]$/.test(flat)) return digit(Number(flat));
     const plan: KeyPlan = [{ text: flat }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }];
     // At rest the text goes to the input line: it must leave it (a dialog's free-text answer is checked by the dialog going).
-    if (!pending) plan.push({ submitted: { held: pane => draftHolds(pane, flat), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS, clear: ['C-u'] } });
+    if (!pending) plan.push({ submitted: { state: pane => draftState(pane, flat), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS } });
     return plan;
   },
   // Esc interrupts the turn; Ctrl+C clears the draft and a second one quits Codex.

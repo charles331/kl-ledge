@@ -142,6 +142,17 @@ describe('createMailbox', () => {
     expect(typed).toContainEqual(['s1', formatLedgeNotice({ to: 'Pim', text: 'un', reason: 'refused' })]);
   });
 
+  it('a batch typed but not seen leaving the input line is not typed again one by one: each of its messages fails (#85)', async () => {
+    answer = async () => { throw new Error('the terminal did not take it'); };
+    store.upsert(pim({ state: 'working' }));
+    box.submit(msg({ rid: 'r1', text: 'un' })); box.submit(msg({ rid: 'r2', text: 'deux' }));
+    setState('s2', 'idle'); for (let i = 0; i < 4; i++) await flush();
+    // Typed once: the text may still sit in the draft, another typing would add to it.
+    expect(typed.filter(([id]) => id === 's2')).toHaveLength(1);
+    expect(sentCalls).toContainEqual(['mark', 's1', 'r1', 'failed']);
+    expect(sentCalls).toContainEqual(['mark', 's1', 'r2', 'failed']);
+  });
+
   it('a passing refusal (a decision being typed, a prompt meanwhile) keeps the batch first in line for the next free moment', async () => {
     const passing = ['a decision is already in progress', 'a permission prompt takes accept or deny, not a reply', 'no prompt visible in the terminal, open the tab',
       'free-text answers are not supported yet, answer in the terminal', 'the request changed, look again'];

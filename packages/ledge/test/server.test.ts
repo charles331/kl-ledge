@@ -1081,11 +1081,25 @@ describe('server', () => {
       expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
       // The draft still holds the message after every Enter: the sender's card fails, it never says it reached Pim.
       expect((await c.next('session.thread.item', 6000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
-      // Enter, pressed again twice, then the line emptied: a failed message is not left there to go later.
+      // Enter, pressed again twice, and nothing cleared: the input line may hold the user's own draft too (review of 1614f3c1).
       const keys = tmux.sent.filter(x => x[0] === 'keys').map(x => x[2]);
-      expect(keys).toEqual(['Enter', 'Enter', 'Enter', 'C-u', 'C-u', 'C-u']);
+      expect(keys).toEqual(['Enter', 'Enter', 'Enter']);
       c.close();
     }, 10_000);
+    it('a reading of the pane that fails never confirms a message to Codex (#85, review of 1614f3c1)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      // Every capture after the text was typed fails: nothing says the message left the input line.
+      tmux.capture = async () => (tmux.sent.some(x => x[0] === 'text') ? null : fx('codex-idle-after-turn')); tmux.hasSession = async () => true;
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 8000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      // Unseen, it is not pressed again: an Enter is sent only on a draft seen to hold the message.
+      expect(tmux.sent.filter(x => x[0] === 'keys').map(x => x[2])).toEqual(['Enter']);
+      c.close();
+    }, 12_000);
     it('a message Codex took at the second Enter is delivered (#85)', async () => {
       const idle = fx('codex-idle-after-turn');
       tmux = fakeTmux({}); await srv.close();

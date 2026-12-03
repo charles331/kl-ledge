@@ -72,6 +72,9 @@ export const MESSAGES_PER_TURN = 6;
  *  text not taken) fails it. */
 const PASSING = [/^a decision is already in progress$/, /^an? \w+ prompt takes accept or deny, not a reply$/, /^no prompt visible in the terminal\b/,
   /^free-text answers are not supported yet\b/, /^the request changed, look again$/];
+/** `replyTo`'s refusal of a text it typed but did not see leave the input line (#85): it may still sit there, so the batch is
+ *  not typed again one message at a time (each would be added to it); every message of it fails. */
+const NOT_TAKEN = /^the terminal did not take it$/;
 const GONE = "la session n'existe plus";
 const ENDED = "la session s'est terminée avant de le recevoir";
 
@@ -170,7 +173,7 @@ export function createMailbox(d: MailboxDeps): Mailbox {
       const live = d.store.get(target);
       if (refused && PASSING.some(re => re.test(refused!)) && live && live.state !== 'exited') { log(`${batch.length} item(s) to ${target} wait: ${refused}`); queue.unshift(...batch); return; }
       // A batch refused for good is tried again one message at a time: one bad message does not fail the others.
-      if (refused && batch.length > 1) { log(`batch to ${target} refused (${refused}): each tried alone`); queue.unshift(...batch.map(m => ({ ...m, alone: true as const }))); }
+      if (refused && batch.length > 1 && !NOT_TAKEN.test(refused)) { log(`batch to ${target} refused (${refused}): each tried alone`); queue.unshift(...batch.map(m => ({ ...m, alone: true as const }))); }
       else for (const m of batch) {
         if (refused) fail(m, refused);
         else if (m.kind === 'message') mark(m, 'delivered');

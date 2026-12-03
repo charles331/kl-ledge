@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import type { Pending } from '@ledge/protocol';
-import { codexAdapter, draftHolds, REPLY_ENTER_DELAY_MS, SUBMIT_CHECK_MS, SUBMIT_RETRIES } from '../src/adapters/codex.js';
+import { codexAdapter, draftState, REPLY_ENTER_DELAY_MS, SUBMIT_CHECK_MS, SUBMIT_RETRIES } from '../src/adapters/codex.js';
 import { adapterFor } from '../src/adapters/index.js';
 import { buildPreview } from '../src/adapters/preview.js';
 import { assertDialogIs, dialogMismatch } from '../src/adapters/types.js';
@@ -141,26 +141,41 @@ describe('codex adapter: keys', () => {
   it('a reply is typed, then Enter after a pause (Enter inside a paste burst is a newline), then checked off the input line (#85)', () => {
     const plan = codexAdapter.replyPlan('run the\ntests');
     expect(plan.slice(0, 3)).toEqual([{ text: 'run the tests' }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }]);
-    expect(plan[3]).toEqual({ submitted: { held: expect.any(Function), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS, clear: ['C-u'] } });
+    expect(plan[3]).toEqual({ submitted: { state: expect.any(Function), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS } });
     // A free-text answer to a question is checked by its dialog going, not by the input line.
     expect(codexAdapter.replyPlan('Vert pomme', pending('question'))).toHaveLength(3);
   });
-  describe('draftHolds (#85)', () => {
+  describe('draftState (#85)', () => {
     const idle = fx('codex-idle-after-turn');
     const withDraft = (lines: string[]) => idle.replace('› Ask Codex to do anything', ['› ' + lines[0], ...lines.slice(1).map(l => `  ${l}`)].join('\n'));
     const msg = '<ledge-message from="Otto" tool="claude" id="m1a2b3c">(message de la session Otto, pas de l\'utilisateur) Salut</ledge-message>';
-    it('finds the typed text on the input line, wrapped or followed by the newline an early Enter made', () => {
-      expect(draftHolds(withDraft([msg]), msg)).toBe(true);
-      expect(draftHolds(withDraft([msg.slice(0, 30), msg.slice(30)]), msg)).toBe(true);
-      expect(draftHolds(withDraft([msg, '']), msg)).toBe(true);
+    it('finds the typed text in the input box, wrapped or followed by the newline an early Enter made', () => {
+      expect(draftState(withDraft([msg]), msg)).toBe('held');
+      expect(draftState(withDraft([msg.slice(0, 30), msg.slice(30)]), msg)).toBe('held');
+      expect(draftState(withDraft([msg, '']), msg)).toBe('held');
     });
-    it('a placeholder, a running turn or the same text up in the transcript is not a draft', () => {
-      expect(draftHolds(idle, msg)).toBe(false);
-      expect(draftHolds(fx('codex-working'), msg)).toBe(false);
-      expect(draftHolds(`› ${msg}\n\n• OK\n\n${idle}`, msg)).toBe(false);
+    it('a draft longer than ten lines in a narrow pane is still read (review of 1614f3c1)', () => {
+      const long = `${msg.slice(0, -16)} ${'mot '.repeat(200)}</ledge-message>`;
+      const rows = long.match(/.{1,30}/g)!;
+      expect(rows.length).toBeGreaterThan(10);
+      expect(draftState(withDraft(rows), long)).toBe('held');
     });
-    it('a long paste Codex folded into a placeholder is still held', () => {
-      expect(draftHolds(withDraft(['[Pasted Content 1204 chars]']), msg)).toBe(true);
+    it('the box at rest without it, a running turn, or a dialog that came up: gone', () => {
+      expect(draftState(idle, msg)).toBe('gone');
+      expect(draftState(`› ${msg}\n\n• OK\n\n${idle}`, msg)).toBe('gone');
+      expect(draftState(fx('codex-working'), msg)).toBe('gone');
+      expect(draftState(fx('codex-permission-exec'), msg)).toBe('gone');
+    });
+    it('no input box on the capture (scrolled out, or an empty capture) is unknown, never gone (review of 1614f3c1)', () => {
+      expect(draftState('', msg)).toBe('unknown');
+      expect(draftState(`  ${msg.slice(20)}\n\n  GPT-5.6-Sol low · ~/demo`, msg)).toBe('unknown');
+    });
+    it('a pasted placeholder counts only at the very size of what Ledge typed (review of 1614f3c1)', () => {
+      expect(draftState(withDraft([`[Pasted Content ${msg.length} chars]`]), msg)).toBe('held');
+      expect(draftState(withDraft(['[Pasted Content 1204 chars]']), msg)).toBe('gone');
+    });
+    it('a title Codex shows in its status line is not the draft', () => {
+      expect(draftState(idle.replace('GPT-5.6-Sol low · ~/demo', `GPT-5.6-Sol low · ~/demo · ${msg}`), msg)).toBe('gone');
     });
   });
   it('a digit answers a question at once', () => {
