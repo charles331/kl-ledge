@@ -62,7 +62,17 @@ export const en: Messages = {
     you: 'You', unfold: 'unfold', fold: 'fold', actions: n => `${n} ${plural(n, 'action', 'actions')}`,
     files: n => `${n} ${plural(n, 'file changed', 'files changed')}`,
     since: (label, t) => `${label} · for ${t}`,
-    wants: name => `${name} wants to run`, colon: ':', sentTo: 'sent to', receivedFrom: 'from',
+    wants: name => `${name} wants to run`, colon: ':', sentTo: 'sent to', receivedFrom: 'received from',
+    taskFrom: 'Task from',
+    held: (m: string) => `waiting: ${m} cannot be reached`,
+    dropped: {
+      // How long it waited is the daemon's: 7 days towards a declared machine, 30 towards a declaring one.
+        expired: (to: string, m: string, days: number) => `Message to ${to} dropped: ${m} unreachable for ${days} days`,
+      identity: (to: string, m: string) => `Message to ${to} dropped: ${m}’s new identity was accepted without sending it`,
+      removed: (to: string, m: string) => `Message to ${to} dropped: ${m} was removed from your machines`
+    },
+    taskExpired: (id: string, m: string) => `Task ${id} expired on ${m} before its result reached you`,
+    senderAddress: 'the sender’s address',
     decision: { accept: 'allowed', deny: 'denied', always: 'always allowed', unknown: 'answered in the terminal' },
     above: n => `↑ ${n} above`, scrolled: (above, below) => `${above ? `↑ ${above} above · ` : ''}↓ ${below} · G end`,
     sent: { sending: 'sending…', delivered: 'delivered', read: 'read', failed: 'failed' },

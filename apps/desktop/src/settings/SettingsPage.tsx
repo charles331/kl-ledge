@@ -9,6 +9,7 @@ import { useI18n, type Lang } from '../i18n/lang';
 import { SECTIONS, type NavAction, type SectionId } from '../nav/state';
 import { useScreenKeys } from '../nav/screenKeys';
 import type { Alerts } from '../notify/useAlerts';
+import type { ToastMark } from '../shell/Toast';
 import type { DaemonUpdates } from '../update/daemon';
 import { updateReady, useUpdate } from '../update/store';
 import { General } from './General';
@@ -35,7 +36,7 @@ import { inactive, useShortcutsStatus } from './globalShortcuts';
  *  local daemon's mobile access (undefined until it speaks of it), the daemons' updates (one per machine), the language and how to change it (its strings load first: 'failed' leaves the language as it is),
  *  and whether the animations are frozen. */
 export interface SettingsContext {
-  notify(text: string): void;
+  notify(text: string, mark?: ToastMark): void;
   saved(what: string, lang?: Lang): void;
   fleet: Fleet;
   client: DaemonClient;

@@ -4,7 +4,7 @@ import { isPending, useMobile, useTasks } from '@ledge/fleet';
 import { useScreenSize, useTui } from '../context.js';
 import { cells } from '../model/cells.js';
 import { C } from '../theme.js';
-import { fitKeys, KeyBar } from './KeyBar.js';
+import { fitKeys, KeyBar, leadCells, type Lead } from './KeyBar.js';
 import { UsageLine } from './UsageLine.js';
 import { listed, openDecisions } from '../model/overview.js';
 import { waitingPairings } from '../model/mobile.js';
@@ -16,9 +16,10 @@ export const MIN = { columns: 60, rows: 16 } as const;
 
 /** One screen: the status bar, the screen's body, the last toast and the screen's keys, the whole terminal high. The crumb
  *  shortens to `crumbShort` when it does not fit, then goes; `kept` says a draft waits in the screen. */
-export function Frame({ crumb, crumbShort, keys, kept, noHelp, prompt, children }: {
+export function Frame({ crumb, crumbShort, keys, kept, noHelp, prompt, lead, children }: {
   crumb: string; crumbShort?: string; keys: ReadonlyArray<readonly [string, string]>; kept?: boolean;
-  /** A question the bottom bar asks before its keys, in amber (« Rattacher Rex ? … », docs/mockups/ledge-rattacher.html s9 B). */ prompt?: string; /** The bar leaves « ? aide » out (the key still works), so a screen's own keys all fit at 72 columns. */ noHelp?: boolean; children: ReactNode;
+  /** A question the bottom bar asks before its keys, in amber (« Rattacher Rex ? … », docs/mockups/ledge-rattacher.html s9 B). */ prompt?: string; /** The bar leaves « ? aide » out (the key still works), so a screen's own keys all fit at 72 columns. */ noHelp?: boolean;
+  /** What the bar says before its keys about the element selected (`KeyBar`). */ lead?: Lead; children: ReactNode;
 }) {
   const { d, machines, t, g, lastToast, editing, client, screen } = useTui();
   const linking = waitingPairings(useMobile(client)).length;
@@ -62,7 +63,7 @@ export function Frame({ crumb, crumbShort, keys, kept, noHelp, prompt, children 
       {lastToast ? <Box paddingX={1} height={1}><Text wrap="truncate" color={lastToast.tone === 'error' ? C.red : lastToast.tone === 'ok' ? C.green : lastToast.tone === 'quiet' ? C.dim : C.yellow}>{lastToast.text}</Text></Box> : null}
       <UsageLine columns={columns} />
       {prompt ? <Box paddingX={1} backgroundColor={C.bar}><Text color={C.yellow}>{prompt}</Text></Box> : null}
-      <KeyBar keys={fitKeys(linking > 0 && !editing && screen !== 'mobile' && !keys.some(k => k[0] === 'L') ? [...keys.slice(0, 2), ['L', t.mobile.keys.pair], ...keys.slice(2)] : keys, columns, editing || noHelp ? null : ['?', t.keys.help])} />
+      <KeyBar lead={lead} keys={fitKeys(linking > 0 && !editing && screen !== 'mobile' && !keys.some(k => k[0] === 'L') ? [...keys.slice(0, 2), ['L', t.mobile.keys.pair], ...keys.slice(2)] : keys, columns - (lead ? leadCells(lead) : 0), editing || noHelp ? null : ['?', t.keys.help])} />
     </Box>
   );
 }

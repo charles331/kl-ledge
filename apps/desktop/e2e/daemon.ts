@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import type { RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, HumanAsk, HumanChannel, OpenRigAnswered, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun } from '@ledge/protocol';
+import type { RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, HumanAsk, HumanChannel, OpenRigAnswered, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus } from '@ledge/protocol';
 
 /** How long a launched session stays `starting` in the fake daemon before it is `working`. */
 /** A routine's key as the fake daemon gives it: a digest of what « Activer » applies, as the real `routineKey` (not its bytes). */
@@ -51,6 +51,10 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
   /** Routines (docs/mockups/ledge-routines.html): the list `routine.list` answers, the next runs a preview answers, and how a
    *  `routine.cmd` ends (the routine as it is then, `run` setting its last run). Give `daemon.routines` too. */
   routines?: { list: Routine[]; preview?: string[]; runOutcome?: RoutineRun };
+  /** #81 « Cette machine »: the name in force and the hostname `peer.status` answers; a `peer.name.set` takes a valid name (null: the
+   *  hostname), broadcasts `peer.state` and answers. Give `daemon.peer` too, or Desktop asks nothing. `machines` are the links it
+   *  tells; a `peer.identity.accept` sends or drops what waited for that machine, answers with that count and broadcasts it linked. */
+  peer?: { name: string; hostname: string; machines?: PeerStatus[] };
   forge?: { prs: PullRequest[]; /** Issue #3: the account's own requests no session follows. */ mine?: PullRequest[]; forges?: ForgeStatus[]; followed?: FollowedSession[]; details?: Record<string, Omit<PrDetail, 'pr'>>; logs?: Record<string, string>; commands?: Partial<Record<ForgeAction['kind'], string>>; /** An action refused, by kind: its code and message. */ actFails?: Partial<Record<ForgeAction['kind'], { code?: string; message: string }>> } } = {}) {
   const threads = new Map(Object.entries(extras.threads ?? {}).map(([id, items]) => [id, [...items]]));
   const sessions = new Map(initial.map(s => [s.id, s]));
@@ -205,6 +209,22 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
           : { type: 'attachment.error', requestId: msg.requestId, reason: 'not_found' }));
       }
       if (msg.type === 'machines.set') { machines = msg.machines; ws.send(JSON.stringify({ type: 'machines', machines })); }
+      if (msg.type === 'peer.status' && extras.peer) ws.send(JSON.stringify({ type: 'peer.status.result', requestId: msg.requestId, name: extras.peer.name, hostname: extras.peer.hostname, machines: extras.peer.machines ?? [] }));
+      if (msg.type === 'peer.identity.accept' && extras.peer) {
+        const peer = extras.peer;
+        const link = peer.machines?.find(m => m.address === msg.address && m.identity);
+        const n = link?.waiting ?? 0;
+        if (link) {
+          peer.machines = peer.machines!.map(m => (m === link ? { address: m.address, label: m.label, direction: m.direction, state: 'linked' as const, rows: m.rows } : m));
+          ws.send(JSON.stringify({ type: 'peer.state', name: peer.name, hostname: peer.hostname, machines: peer.machines }));
+        }
+        ws.send(JSON.stringify({ type: 'peer.identity.result', requestId: msg.requestId, ok: !!link, sent: link && msg.mode === 'send' ? n : 0, dropped: link && msg.mode === 'drop' ? n : 0, ...(link ? {} : { code: 'identity_none' }) }));
+      }
+      if (msg.type === 'peer.name.set' && extras.peer) {
+        const ok = msg.name === null || /^[A-Za-z0-9._-]{1,32}$/.test(msg.name);
+        if (ok) { extras.peer.name = msg.name ?? extras.peer.hostname; ws.send(JSON.stringify({ type: 'peer.state', name: extras.peer.name, hostname: extras.peer.hostname, machines: extras.peer.machines ?? [] })); }
+        ws.send(JSON.stringify({ type: 'peer.name.result', requestId: msg.requestId, ok, name: extras.peer.name, ...(ok ? {} : { code: 'name_invalid' }) }));
+      }
       // #58: the agent's models from `extras.models`; without an entry, an empty list.
       if (msg.type === 'models.list') ws.send(JSON.stringify({ type: 'models.listing', requestId: msg.requestId, tool: msg.tool, models: extras.models?.[msg.tool] ?? [] }));
       if (msg.type === 'session.commands') ws.send(JSON.stringify({ type: 'session.commands.listing', requestId: msg.requestId, id: msg.id, tool: sessions.get(msg.id)?.tool, commands: extras.commands ?? [] }));
@@ -283,8 +303,8 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
 }
 
 /** A second machine reached through the daemon's `/ssh/<alias>` relay. `close()` drops it and refuses new connections until `reopen()`,
- *  after which the fleet's own retry gets through. */
-export async function fakeRemote(page: Page, alias: string, initial: Session[], extras: { recents?: Recent[]; daemon?: DaemonInfo } = {}) {
+ *  after which the fleet's own retry gets through. `threads`: what `session.thread` answers, by the machine's raw session id. */
+export async function fakeRemote(page: Page, alias: string, initial: Session[], extras: { recents?: Recent[]; daemon?: DaemonInfo; threads?: Record<string, ThreadItem[]> } = {}) {
   let sessions = initial;
   let daemon = extras.daemon;
   let up = true;
@@ -294,7 +314,15 @@ export async function fakeRemote(page: Page, alias: string, initial: Session[], 
     if (!up) { ws.close(); return; }
     socket = ws;
     ws.send(JSON.stringify({ type: 'snapshot', sshAlias: alias, sessions, ...(extras.recents ? { recents: extras.recents } : {}), ...(daemon ? { daemon } : {}) }));
-    ws.onMessage(m => { try { received.push(JSON.parse(String(m))); } catch { /* ignore */ } });
+    ws.onMessage(m => {
+      let parsed: ClientMessage;
+      try { parsed = JSON.parse(String(m)) as ClientMessage; } catch { return; }
+      const msg = parsed;
+      received.push(msg);
+      if (msg.type !== 'session.thread') return;
+      const items = extras.threads?.[msg.id];
+      if (items) ws.send(JSON.stringify({ type: 'session.thread', id: msg.id, items }));
+    });
   });
   const push = (m: unknown) => socket?.send(JSON.stringify(m));
   return {

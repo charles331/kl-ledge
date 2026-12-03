@@ -503,6 +503,29 @@ export const fr = {
       reconnect: 'Reconnecter', test: 'Tester', edit: 'Modifier', remove: 'Retirer', cancel: 'Annuler', disable: 'Désactiver', enable: 'Activer',
       disabledHint: 'Ledge ne s’y connecte plus. Ses sessions reviennent quand vous l’activez.',
       add: 'Ajouter une machine',
+      // « Cette machine » (#81, docs/mockups/ledge-cross-machine.md, scenarios 10-13): the name other machines give this one.
+      /** Another machine whose daemon changed identity (#81, scenarios 14-17): what changed, what waits, and the choice. */
+      identity: {
+        changed: 'Identité changée',
+        title: (m: string) => `${m} a changé d’identité. Ledge ne lui envoie plus rien tant que vous n’avez pas choisi.`,
+        why: 'Cela arrive après une réinstallation de Ledge, un ~/.ledge effacé, ou un alias SSH qui pointe vers une autre machine. Si vous ne reconnaissez pas ce changement, ne choisissez rien.',
+        before: 'Avant', now: 'Maintenant',
+        pending: (n: number, m: string) => (n === 0 ? `Rien n’attend d’être envoyé à ${m}.` : n === 1 ? `1 élément attend d’être envoyé à ${m}.` : `${n} éléments attendent d’être envoyés à ${m}.`),
+        send: (n: number) => (n === 1 ? 'Accepter et envoyer l’élément' : `Accepter et envoyer les ${n} éléments`),
+        drop: (n: number) => (n === 1 ? 'Accepter et jeter l’élément' : `Accepter et jeter les ${n} éléments`),
+        only: 'Accepter la nouvelle identité',
+        sent: (m: string, n: number) => (n === 0 ? `Nouvelle identité de ${m} acceptée.` : `Nouvelle identité de ${m} acceptée : ${n === 1 ? '1 élément envoyé' : `${n} éléments envoyés`}.`),
+        dropped: (m: string, n: number) => (n === 0 ? `Nouvelle identité de ${m} acceptée.` : `Nouvelle identité de ${m} acceptée : ${n === 1 ? '1 élément jeté' : `${n} éléments jetés`}.`)
+      },
+      self: {
+        title: 'Cette machine', hint: 'Le nom que les autres machines donnent à celle-ci.', field: 'Nom de cette machine',
+        writeTo: 'Les sessions des autres machines lui écrivent à ', session: '<nom de session>',
+        rule: '. Lettres sans accent, chiffres, point, tiret ou souligné ; 32 au plus.',
+        empty: { before: ' Vide : ', after: ', le nom d’hôte de la machine.' },
+        refused: (c: string) => `« ${c} » n’est pas permis : lettres sans accent, chiffres, point, tiret ou souligné, sans espace ni « : ».`,
+        save: 'Enregistrer',
+        saved: (name: string) => `Nom enregistré : ${name}. Les autres machines le verront à leur prochain lien.`
+      },
       count: (n: number, max: number) => `${n} ${plural(n, 'machine', 'machines')} · ${max} au plus`,
       addTitle: 'Ajouter une machine',
       editTitle: (label: string) => `Modifier ${label}`,
@@ -862,7 +885,19 @@ export const fr = {
     back: 'Tâches', noneFiltered: 'Aucune tâche avec ces filtres.', clearFilters: 'Effacer les filtres',
     connecting: 'Connexion au daemon local…', offline: 'Daemon local hors ligne : la liste est celle du dernier relevé.',
     // A task's state (the chat's « task.state » of before), in the Tasks view and a session's pinned task.
-    state: { open: 'à prendre', taken: 'prise', done: 'finie', refused: 'refusée', dropped: 'abandonnée' }
+    state: { open: 'à prendre', taken: 'prise', done: 'finie', refused: 'refusée', dropped: 'abandonnée' },
+    /** A task given to another machine (#81), on the giver's copy: no news while that machine's link is down, its result
+     *  probably lost past the 90 days the owner keeps a closed task, and when its state was last told. */
+    noNews: (m: string, since: string) => `sans nouvelles de ${m} depuis ${since}`,
+    lost: 'résultat probablement perdu',
+    seenAt: (when: string) => `état vu à ${when}`,
+    // « depuis le 1er sept. » already ends the sentence: no second full stop.
+    noNewsWell: (m: string, since: string) => `Sans nouvelles de ${m} depuis ${since.replace(/\.?$/, '.')} La tâche avance peut-être là-bas : son état se met à jour quand ${m} répond.`,
+    lostWell: (m: string, since: string) => `Sans nouvelles de ${m} depuis ${since.replace(/\.?$/, '.')} ${m} ne garde une tâche close que 90 jours : son résultat est probablement perdu. Le prochain lien le dira.`,
+    expiredLog: (m: string) => `expirée sur ${m} avant que son résultat te parvienne`,
+    /** A day before today: « 1er sept. » in a date, « le 1er sept. » after « depuis ». */
+    day: (d: Date) => `${d.getDate() === 1 ? '1er' : d.getDate()} ${['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][d.getMonth()]}`,
+    since: (day: string) => `le ${day}`
   },
   handover: {
     nearShort: (name: string, pct: number) => `${name} · contexte ${pct} %`, nearHint: 'limite proche', failedShort: (name: string) => `Relève de ${name} échouée`, retry: 'Réessayer',
@@ -1279,9 +1314,16 @@ export const fr = {
     },
     message: {
       sent: 'Message envoyé', received: 'Message reçu',
-      readBy: (n: string) => `Lu par ${n}`, delivered: 'Remis, pas encore lu', sending: 'Envoi…', failed: 'Non remis',
+      readBy: (n: string) => `Lu par ${n}`, delivered: 'Remis, pas encore lu', sending: 'Envoi…',
+      /** A message to another machine's session (#81): « lu » does not cross machines, its status stops at « Remis ». */
+      deliveredRemote: 'Remis', failed: 'Non remis',
+      /** A send to another machine kept in this daemon's outbox while that machine cannot be reached (#81), and its tooltip. */
+      held: (m: string) => `En attente : ${m} n’est pas joignable`,
+      heldTip: (m: string) => `Gardé par Ledge, envoyé dès que ${m} répond. Jeté au bout de 7 jours.`,
       conversation: (n: string, k: number) => `Échange avec ${n} · ${k} messages`, fold: 'Replier', unfold: 'Déplier',
       readAll: 'Lire tout le message', showLess: 'Réduire', seeIn: (n: string) => `Voir dans le fil de ${n}`,
+      /** A session on another machine (#81): the address to type, as the tooltip of « Nova (PC) ». */
+      address: (a: string) => `Adresse : ${a}`,
       to: 'À', from: 'De', seeTheirs: 'voir son fil', seen: 'lu'
     },
     /** The « Conversation » tab: the exchange between this agent and one other, merged from both threads, in the side pane. */
@@ -1344,6 +1386,8 @@ export const fr = {
       count: (n: number) => plural(n, '1 message', `${n} messages`),
       kicker: (from: string, to: string) => `Message ${deName(from)} à ${to}`,
       readBy: (who: string) => `Lu par ${who}`, deliveredTo: (who: string) => `Remis à ${who}, pas encore lu`,
+      /** To another machine's session (#81): delivered, and nothing said about reading. */
+      deliveredToRemote: (who: string) => `Remis à ${who}`,
       inThread: 'dans le fil', inThreadTitle: (a: string) => `Montrer dans le fil ${deName(a)}`,
       fresh: (n: number) => plural(n, '1 nouveau message', `${n} nouveaux messages`),
       oneSidedLead: 'Vue d’un seul côté',
@@ -1359,6 +1403,15 @@ export const fr = {
     },
     notice: {
       task: 'TÂCHE', taskFrom: (name: string) => `Tâche de ${name}`, seeTask: 'Voir la tâche',
+      /** A send to another machine given up before it arrived (#81): to whom, and why, by the daemon's code. */
+      dropped: {
+        // How long it waited is the daemon's: 7 days towards a declared machine, 30 towards a declaring one.
+        expired: (to: string, m: string, days: number) => `Message à ${to} jeté : ${m} injoignable depuis ${days} jours`,
+        identity: (to: string, m: string) => `Message à ${to} jeté : la nouvelle identité de ${m} a été acceptée sans l’envoyer`,
+        removed: (to: string, m: string) => `Message à ${to} jeté : ${m} a été retirée de vos machines`
+      },
+      /** A task given to another machine whose result expired there before it came back (#81). */
+      taskExpired: (id: string, m: string) => `Tâche ${id} expirée sur ${m} avant que son résultat te parvienne`,
       /** The sender's card of a task it handed over (issue #92), by what it did. */
       taskOut: {
         give: (n: string) => `Tâche confiée à ${n}`, pass: (n: string) => `Tâche passée à ${n}`, done: (n: string) => `Tâche rendue à ${n} (terminée)`,

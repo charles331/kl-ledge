@@ -466,6 +466,27 @@ export const en: Messages = {
       reconnect: 'Reconnect', test: 'Test', edit: 'Edit', remove: 'Remove', cancel: 'Cancel', disable: 'Disable', enable: 'Enable',
       disabledHint: 'Ledge no longer connects to it. Its sessions come back when you enable it.',
       add: 'Add a machine',
+      identity: {
+        changed: 'Identity changed',
+        title: (m: string) => `${m} changed identity. Ledge sends it nothing until you choose.`,
+        why: 'This happens after Ledge is reinstalled, ~/.ledge is wiped, or the SSH alias points to another machine. If you do not recognise this change, choose nothing.',
+        before: 'Before', now: 'Now',
+        pending: (n: number, m: string) => (n === 0 ? `Nothing is waiting to be sent to ${m}.` : n === 1 ? `1 item is waiting to be sent to ${m}.` : `${n} items are waiting to be sent to ${m}.`),
+        send: (n: number) => (n === 1 ? 'Accept and send the item' : `Accept and send the ${n} items`),
+        drop: (n: number) => (n === 1 ? 'Accept and drop the item' : `Accept and drop the ${n} items`),
+        only: 'Accept the new identity',
+        sent: (m: string, n: number) => (n === 0 ? `${m}’s new identity accepted.` : `${m}’s new identity accepted: ${n === 1 ? '1 item sent' : `${n} items sent`}.`),
+        dropped: (m: string, n: number) => (n === 0 ? `${m}’s new identity accepted.` : `${m}’s new identity accepted: ${n === 1 ? '1 item dropped' : `${n} items dropped`}.`)
+      },
+      self: {
+        title: 'This machine', hint: 'The name other machines give this one.', field: 'Name of this machine',
+        writeTo: 'Sessions on other machines write to it as ', session: '<session name>',
+        rule: '. Letters without accents, digits, dot, dash or underscore; 32 at most.',
+        empty: { before: ' Empty: ', after: ', the machine\'s host name.' },
+        refused: (c: string) => `"${c}" is not allowed: letters without accents, digits, dot, dash or underscore, no space or ":".`,
+        save: 'Save',
+        saved: (name: string) => `Name saved: ${name}. Other machines will see it at their next link.`
+      },
       count: (n, max) => `${n} ${pluralEn(n, 'machine', 'machines')} · ${max} at most`,
       addTitle: 'Add a machine',
       editTitle: (label) => `Edit ${label}`,
@@ -809,7 +830,15 @@ export const en: Messages = {
     back: 'Tasks', noneFiltered: 'No task matches these filters.', clearFilters: 'Clear filters',
     connecting: 'Connecting to the local daemon…', offline: 'Local daemon offline: this is the last list received.',
     // A task's state (the chat's « task.state » of before), in the Tasks view and a session's pinned task.
-    state: { open: 'to take', taken: 'taken', done: 'done', refused: 'refused', dropped: 'dropped' }
+    state: { open: 'to take', taken: 'taken', done: 'done', refused: 'refused', dropped: 'dropped' },
+    noNews: (m: string, since: string) => `no news from ${m} since ${since}`,
+    lost: 'result probably lost',
+    seenAt: (when: string) => `state seen at ${when}`,
+    noNewsWell: (m: string, since: string) => `No news from ${m} since ${since}. The task may be moving there: its state updates when ${m} answers.`,
+    lostWell: (m: string, since: string) => `No news from ${m} since ${since}. ${m} keeps a closed task for 90 days only: its result is probably lost. The next link will tell.`,
+    expiredLog: (m: string) => `expired on ${m} before its result reached you`,
+    day: (d: Date) => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'June', 'July', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'][d.getMonth()]} ${d.getDate()}`,
+    since: (day: string) => day
   },
   handover: {
     nearShort: (name: string, pct: number) => `${name} · context ${pct} %`, nearHint: 'near its limit', failedShort: (name: string) => `Relief of ${name} failed`, retry: 'Retry',
@@ -1205,9 +1234,13 @@ export const en: Messages = {
     },
     message: {
       sent: 'Message sent', received: 'Message received',
-      readBy: (n) => `Read by ${n}`, delivered: 'Delivered, not read yet', sending: 'Sending…', failed: 'Not delivered',
+      readBy: (n) => `Read by ${n}`, delivered: 'Delivered, not read yet', sending: 'Sending…',
+      deliveredRemote: 'Delivered', failed: 'Not delivered',
+      held: (m: string) => `Waiting: ${m} cannot be reached`,
+      heldTip: (m: string) => `Kept by Ledge, sent as soon as ${m} answers. Dropped after 7 days.`,
       conversation: (n, k) => `Conversation with ${n} · ${k} messages`, fold: 'Fold', unfold: 'Unfold',
       readAll: 'Read the whole message', showLess: 'Show less', seeIn: (n) => `See it in ${n}'s thread`,
+      address: (a) => `Address: ${a}`,
       to: 'To', from: 'From', seeTheirs: 'see their thread', seen: 'read'
     },
     /** The « Conversation » tab: the exchange between this agent and one other, merged from both threads, in the side pane. */
@@ -1267,6 +1300,7 @@ export const en: Messages = {
       count: (n) => pluralEn(n, '1 message', `${n} messages`),
       kicker: (from, to) => `Message from ${from} to ${to}`,
       readBy: (who) => `Read by ${who}`, deliveredTo: (who) => `Delivered to ${who}, not read yet`,
+      deliveredToRemote: (who) => `Delivered to ${who}`,
       inThread: 'in the thread', inThreadTitle: (a) => `Show it in ${a}'s thread`,
       fresh: (n) => pluralEn(n, '1 new message', `${n} new messages`),
       oneSidedLead: 'Seen from one side',
@@ -1282,6 +1316,13 @@ export const en: Messages = {
     },
     notice: {
       task: 'TASK', taskFrom: (name: string) => `Task from ${name}`, seeTask: 'See the task',
+      dropped: {
+        // How long it waited is the daemon's: 7 days towards a declared machine, 30 towards a declaring one.
+        expired: (to: string, m: string, days: number) => `Message to ${to} dropped: ${m} unreachable for ${days} days`,
+        identity: (to: string, m: string) => `Message to ${to} dropped: ${m}’s new identity was accepted without sending it`,
+        removed: (to: string, m: string) => `Message to ${to} dropped: ${m} was removed from your machines`
+      },
+      taskExpired: (id: string, m: string) => `Task ${id} expired on ${m} before its result reached you`,
       taskOut: {
         give: n => `Task given to ${n}`, pass: n => `Task passed to ${n}`, done: n => `Task handed back to ${n} (done)`,
         refuse: n => `Task refused, handed back to ${n}`, cancel: n => `Task cancelled for ${n}`
