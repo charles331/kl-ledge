@@ -1,6 +1,6 @@
 import type { Readable, Writable } from 'node:stream';
 import WebSocket from 'ws';
-import { PROTOCOL_PORT, isBrowserMessage, parseClientMessage, parseServerMessage, withoutBrowserLive, type ClientMessage, type ServerMessage } from '@ledge/protocol';
+import { PROTOCOL_PORT, PeerFrameSchema, isBrowserMessage, parseClientMessage, parseServerMessage, withoutBrowserLive, type ClientMessage, type PeerFrame, type ServerMessage } from '@ledge/protocol';
 import { readDaemonToken } from '../auth.js';
 import { MAX_FRAME, readFrames } from '../transport/frames.js';
 import { dropLogger, frameType, unknownRequest } from '../transport/unparsed.js';
@@ -60,5 +60,59 @@ export function bridge(opts: { input?: Readable; output?: Writable; port?: numbe
     });
     ws.on('error', fail);
     ws.on('close', (code) => finish(code === 1000 || code === 1005 ? undefined : new Error(`Ledge daemon disconnected (${code})`)));
+  });
+}
+
+/** What a peer bridge tells the declaring daemon when its own daemon cannot take a link. */
+const refused = (reason: 'daemon-old' | 'daemon-down'): PeerFrame => ({ type: 'peer.refused', reason });
+
+/**
+ * `ledge bridge --peer` (spec 2026-12-02-cross-machine-sessions): the declaring daemon's link to this one. It opens `/peer`
+ * on the local daemon and carries `peer.*` frames only, both ways, each one checked; nothing else of this daemon goes out.
+ * A daemon that refuses the path (older than the link) is told as `daemon-old`, none listening as `daemon-down`.
+ */
+export function peerBridge(opts: { input?: Readable; output?: Writable; port?: number; log?: (line: string) => void } = {}): Promise<void> {
+  const input = opts.input ?? process.stdin, output = opts.output ?? process.stdout;
+  const log = opts.log ?? (line => { process.stderr.write(`${line}\n`); });
+  const ws = new WebSocket(`ws://127.0.0.1:${opts.port ?? PROTOCOL_PORT}/peer`, { maxPayload: MAX_FRAME, handshakeTimeout: 10_000, headers: bearerHeaders() });
+  return new Promise((resolve, reject) => {
+    let settled = false, opened = false, off = () => {};
+    const write = (f: PeerFrame) => { if (!output.write(`${JSON.stringify(f)}\n`)) ws.pause(); };
+    const finish = (error?: Error) => {
+      if (settled) return; settled = true;
+      off(); input.pause(); input.off('end', end); input.off('error', fail); output.off('error', fail); output.off('drain', drain);
+      ws.terminate(); error ? reject(error) : resolve();
+    };
+    const fail = (e: Error) => finish(e);
+    const end = () => ws.close();
+    const drain = () => ws.resume();
+    input.on('error', fail); output.on('error', fail); output.on('drain', drain);
+    ws.on('unexpected-response', (req, res) => {
+      log(`ledge bridge --peer: the daemon refused /peer (${res.statusCode})`);
+      req.destroy(); res.resume();
+      write(refused('daemon-old')); finish();
+    });
+    ws.on('open', () => {
+      opened = true;
+      off = readFrames(input, raw => {
+        const f = PeerFrameSchema.safeParse(raw);
+        if (!f.success) return log(`ledge bridge --peer: frame dropped (${frameType(raw)})`);
+        if (ws.bufferedAmount > MAX_FRAME) throw new Error('Ledge bridge is overloaded');
+        ws.send(JSON.stringify(f.data));
+      }, fail, { onBadLine: () => log('ledge bridge --peer: unreadable line dropped') });
+      input.on('end', end); if (input.readableEnded) end();
+    });
+    ws.on('message', data => {
+      let raw: unknown;
+      try { raw = JSON.parse(String(data)); } catch { return log('ledge bridge --peer: unreadable frame from the daemon dropped'); }
+      const f = PeerFrameSchema.safeParse(raw);
+      if (!f.success) return log(`ledge bridge --peer: frame from the daemon dropped (${frameType(raw)})`);
+      try { write(f.data); } catch (e) { fail(e as Error); }
+    });
+    ws.on('error', e => {
+      if (!opened && (e as NodeJS.ErrnoException).code === 'ECONNREFUSED') { write(refused('daemon-down')); return finish(); }
+      fail(e);
+    });
+    ws.on('close', code => finish(code === 1000 || code === 1005 ? undefined : new Error(`Ledge daemon disconnected (${code})`)));
   });
 }

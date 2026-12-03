@@ -18,6 +18,7 @@ import { BrowserEnableSchema, BrowserEnabledSchema, BrowserFrameSchema, BrowserL
 import { TermExitSchema, TermInputSchema, TermOpenedSchema, TermOutputSchema, TermResizeSchema, TermShellSchema, TermSizeSchema, TermUnwatchSchema, TermWatchSchema } from './term.js';
 import { SshAliasSchema } from './ssh.js';
 import { MachinesSchema } from './machines.js';
+import { PeerNameSchema, PeerStatusSchema } from './peer.js';
 import { IslandPrefsSchema } from './island.js';
 import { ProjectsSchema, SESSION_ORDER_MAX } from './projects.js';
 import { ThreadItemSchema } from './thread.js';
@@ -111,6 +112,7 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Takes `session.model`: a live session's model and effort changed (#58, lot 2). */ modelSwitch: z.boolean().optional(),
   /** Takes `session.adopt`: « Rattacher à Ledge » (spec 2026-12-01 rattacher). */ adopt: z.boolean().optional(),
   /** Answers `session.commands`: the slash commands a session's agent offers. */ commands: z.boolean().optional(),
+  /** Takes `/peer` links and answers `peer.status` and `peer.name.set` (cross-machine sessions, spec 2026-12-02). */ peer: z.boolean().optional(),
   /** Takes `approval` on an OMP `session.launch` (auto mode). */ ompApproval: z.boolean().optional(),
   /** Its home folder, so a client shows the folders under it as `~` (absent from older daemons). */ home: z.string().optional(), mobile: z.boolean().optional(),
   /** Answers `openrig.status` and `openrig.act`: drives OpenRig on its machine. */ openrig: z.boolean().optional(),
@@ -233,9 +235,11 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('mobile.recovery') }).merge(MobileRecoveryEventSchema),
   /** The sessions a phone types into (« Téléphone au clavier »), after each snapshot and each change; `device` is its label. */
   z.object({ type: z.literal('terminal.holders'), holds: z.array(z.object({ id: z.string(), device: z.string() })) }),
-  /** The daemon's immediate answer to a `session.message`: delivered (`accepted`), held for later (`queued`), left to Claude's own SendMessage (`native`), or refused with a `reason`. */
-  z.object({ type: z.literal('message.ack'), rid: z.string(), outcome: z.enum(['accepted', 'queued', 'native', 'refused']), reason: z.string().optional(),
+  /** The daemon's immediate answer to a `session.message`: delivered (`accepted`), held for later (`queued`), left to Claude's own SendMessage (`native`), or refused with a `reason`;
+   *  `held`: for a session on another machine, kept in this daemon's outbox until that machine answers (`reason` says why it waits). */
+  z.object({ type: z.literal('message.ack'), rid: z.string(), outcome: z.enum(['accepted', 'queued', 'native', 'refused', 'held']), reason: z.string().optional(),
     /** Why, for a refusal a sender reads in its own language (`key_reused`); a free string, so an older front ignores a new one. */ code: z.string().optional(),
+    /** The values a `code`'s text is written with (`PEER_TEXT`: the machine, the known machines…). */ args: z.record(z.string(), z.string().max(300)).optional(),
     /** A broadcast's per-recipient outcome, by name. */ recipients: z.object({ sent: z.array(z.string()), refused: z.array(z.object({ name: z.string(), reason: z.string() })) }).optional() }),
   /** The answer to a `session.broadcast`: who got it (`sent`) and who did not; `reason`: the whole broadcast was refused. */
   z.object({ type: z.literal('session.broadcast.result'), rid: z.string(), sent: z.array(z.object({ id: z.string(), name: z.string() })), refused: z.array(z.object({ name: z.string(), reason: z.string() })), reason: z.string().optional() }),
@@ -254,6 +258,16 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   BrainResultSchema,
   /** Routines (spec 2026-11-23): the list, a command's answer, and every change to every front. */
   RoutineListedSchema, RoutineResultSchema, RoutineChangedSchema, RoutinePreviewedSchema,
+  /** The answer to a `peer.status`: the other machines, their links and their sessions (spec 2026-12-02-cross-machine-sessions). */
+  z.object({ type: z.literal('peer.status.result'), requestId: z.string(), name: PeerNameSchema, machines: z.array(PeerStatusSchema).max(100),
+    /** The name this machine takes when none is set: its hostname, reduced. */ hostname: PeerNameSchema.optional() }),
+  /** The same, to every local front, each time a link, an identity, the name or what waits changes. */
+  z.object({ type: z.literal('peer.state'), name: PeerNameSchema, hostname: PeerNameSchema, machines: z.array(PeerStatusSchema).max(100) }),
+  /** The answer to a `peer.name.set`: the name now in use, or why the one asked was refused (`name_invalid`). */
+  z.object({ type: z.literal('peer.name.result'), requestId: z.string(), ok: z.boolean(), name: PeerNameSchema, code: z.string().optional() }),
+  /** The answer to a `peer.identity.accept`: how many waiting items left for the new daemon or were dropped, or why nothing
+   *  was done (`machine_unknown`, `identity_none`: that machine has no identity change waiting). */
+  z.object({ type: z.literal('peer.identity.result'), requestId: z.string(), ok: z.boolean(), sent: z.number().int().min(0), dropped: z.number().int().min(0), code: z.string().optional() }),
   /** The operator's notices, broadcast on change and in the snapshot. */
   z.object({ type: z.literal('operator.state'), notices: z.array(OperatorNoticeSchema).max(50) }),
   z.object({ type: z.literal('error'), message: z.string(), id: z.string().optional(), /** Le type du message client refusé. */ request: z.string().optional(),
@@ -435,7 +449,14 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   HandoverShowSchema,
   BrainAnswerSchema, BrainListSchema, BrainNoteSchema, BrainAddSchema,
   /** Routines (spec 2026-11-23): `ledge routine …` and the Routines screens. */
-  RoutineListSchema, RoutineCmdSchema, RoutinePreviewSchema
+  RoutineListSchema, RoutineCmdSchema, RoutinePreviewSchema,
+  /** `ledge who`: this machine's name and the other machines it is linked with. */
+  z.object({ type: z.literal('peer.status'), requestId: z.string().min(1).max(100) }),
+  /** « Nom de cette machine »: `null` goes back to the hostname. Checked by the daemon, so a bad name is answered, not dropped. */
+  z.object({ type: z.literal('peer.name.set'), requestId: z.string().min(1).max(100), name: z.string().max(80).nullable() }),
+  /** The user accepts the new daemon answering at a machine's address (Settings › Machines, spec §5.5): `send` pins it and
+   *  sends what waits; `drop` pins it and drops what waits, each live sender told. */
+  z.object({ type: z.literal('peer.identity.accept'), requestId: z.string().min(1).max(100), address: z.string().min(1).max(80), mode: z.enum(['send', 'drop']) })
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 /** The commands of the mobile access service. */

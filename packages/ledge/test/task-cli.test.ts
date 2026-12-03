@@ -3,7 +3,8 @@ import { WebSocketServer } from 'ws';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runTask, taskArgs, taskOnClient } from '../src/cli/task.js';
+import type { Task } from '@ledge/protocol';
+import { copyNews, formatTask, runTask, taskArgs, taskOnClient } from '../src/cli/task.js';
 import { refusalLine } from '../src/cli/from.js';
 
 const T0 = '2026-12-02T10:00:00.000Z';
@@ -61,6 +62,23 @@ describe('ledge task give to an OpenRig seat', () => {
   it('past the wait: handed on, its id not known yet', async () => {
     const d = await fakeDaemon({ forwarded: true });
     try { expect((await runTask(['give', 'Max', 'Relis'], { port: d.port, env: { LEDGE_SESSION: 'a' } })).line).toBe("tâche transmise à OpenRig pour Max ; son id n'est pas encore connu : Ledge te prévient seulement si elle échoue"); } finally { d.close(); }
+  });
+});
+
+describe('ledge task with another machine (#81 lot 2)', () => {
+  const copy = { ...task, giver: 'a', giverName: 'Nova', owner: 'remote:out:vm:Otto', ownerName: 'VM:Otto', ownerMachine: { link: 'out:vm', name: 'VM' } };
+  it('a give kept in the outbox says where it waits', async () => {
+    const d = await fakeDaemon({ task: copy, held: { machine: 'VM', why: 'down' } });
+    try { expect((await runTask(['give', 'VM:Otto', 'Relis'], { port: d.port, env: { LEDGE_SESSION: 'a', LANG: 'fr_FR.UTF-8' } })).line).toMatch(/^tâche t1a2b3c pour VM:Otto, en attente : .*VM/); } finally { d.close(); }
+  });
+  it('an open copy says since when its machine gave no news, and past 90 days that its result is likely lost', () => {
+    const now = Date.parse(T0);
+    expect(copyNews({ ...copy, seenAt: T0 } as Task, now + 30_000)).toBeUndefined();
+    expect(copyNews({ ...copy, seenAt: T0 } as Task, now + 3600_000)).toBe('sans nouvelles de VM depuis le 2026-12-02 10:00');
+    expect(copyNews({ ...copy, seenAt: T0 } as Task, now + 91 * 24 * 3600_000)).toBe('sans nouvelles de VM depuis le 2026-12-02 10:00 : résultat probablement perdu');
+    expect(copyNews({ ...copy, state: 'done', seenAt: T0 } as Task, now + 3600_000)).toBeUndefined();
+    expect(copyNews(task as Task, now + 3600_000)).toBeUndefined();
+    expect(formatTask({ ...copy, seenAt: T0 } as Task, now + 3600_000).split('\n')[1]).toBe('sans nouvelles de VM depuis le 2026-12-02 10:00');
   });
 });
 

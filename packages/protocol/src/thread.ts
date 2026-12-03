@@ -3,6 +3,7 @@ import { TRANSMISSION_OPS } from './tasks.js';
 import { ATTACHMENTS_MAX, AttachmentRefSchema } from './attachments.js';
 import { RigInfoSchema } from './rigMessages.js';
 import { DecidedBySchema } from './decisions.js';
+import { PeerDroppedSchema, PeerHeldSchema } from './peerRefs.js';
 
 /** Native session tracking (spec 2026-10-13 §3): what a session's thread is made of. */
 export const ToolStatusSchema = z.enum(['running', 'success', 'failed', 'unknown']);
@@ -31,7 +32,9 @@ export const ThreadItemSchema = z.discriminatedUnion('kind', [
   /** A message this session sent to another agent; `id` is the tool_use_id, `to` the address it used, `peer` the Ledge session id, `received` the paired item's id in the peer's thread, `via` set when Ledge's mailbox carries it. */
   z.object({ kind: z.literal('sent'), ...base, to: z.string(), peer: z.string().optional(), summary: z.string().optional(), text: z.string(), status: z.enum(['sending', 'delivered', 'read', 'failed']), received: z.string().optional(), via: z.literal('ledge').optional(),
     /** The seat's own `rig send` (its Bash call), docs/mockups/ledge-openrig-messages.html: `rig.command` is what it ran. */
-    rig: RigInfoSchema.optional() }),
+    rig: RigInfoSchema.optional(),
+    /** A message to another machine kept in this daemon's outbox (status `sending`): gone once it is `delivered`. */
+    held: PeerHeldSchema.optional() }),
   /** A message another agent sent to this session; `from` is its from-name (else its address), `sent` the paired item's id in the peer's thread. */
   z.object({ kind: z.literal('received'), ...base, from: z.string(), peer: z.string().optional(), text: z.string(), sent: z.string().optional(),
     /** An OpenRig `rig send` typed into this seat (`rig.kind` `message`): `from` is the envelope's sender, `text` its body. */
@@ -53,7 +56,9 @@ export const ThreadItemSchema = z.discriminatedUnion('kind', [
     rig: RigInfoSchema.optional(),
     /** The moment the session was brought into Ledge (« Rattacher à Ledge », spec 2026-12-01 rattacher): driven in its tmux pane, or
      *  resumed on the same conversation. A front that knows it says it in its own words; an older one shows `text`. */
-    adopted: z.enum(['pane', 'resume']).optional()
+    adopted: z.enum(['pane', 'resume']).optional(),
+    /** A send to another machine given up before it arrived (notice `other`, status `dropped`): why, to whom, which machine. */
+    dropped: PeerDroppedSchema.optional()
   })
 ]);
 export type ThreadItem = z.infer<typeof ThreadItemSchema>;

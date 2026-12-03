@@ -91,7 +91,7 @@ describe('ledge send', () => {
     expect(r.line).toBe('daemon not running (start a session with `ledge claude`, or run `ledge daemon`)');
   });
   it('bad usage prints the usage line', async () => {
-    const usage = 'ledge send <nom> "<message>" [--summary <texte>] [--from <programme> [--id <clé>]]   write to another Ledge session (--from: from a program outside Ledge; --id: the same key is delivered once)';
+    const usage = 'ledge send [<machine>:]<nom> "<message>" [--summary <texte>] [--from <programme> [--id <clé>]]   write to another Ledge session (--from: from a program outside Ledge; --id: the same key is delivered once)';
     for (const args of [[], ['Pim'], ['Pim', 'a', 'b'], ['Pim', 'a', '--summary']]) expect(await sendMessage(args, { port: 1, env: { LEDGE_SESSION: 'a' } })).toEqual({ line: usage, code: 1 });
   });
 });

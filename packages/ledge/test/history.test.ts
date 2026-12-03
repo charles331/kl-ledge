@@ -465,6 +465,46 @@ describe('messages through the Ledge mailbox', () => {
     expect(h.items('fce8')[0]).toMatchObject({ status: 'read' });
   });
 
+  it('a send kept for another machine says where it waits while sending, and loses it once delivered (#81 A2)', () => {
+    const h = new History({ peerOf });
+    h.recordSent('fce8', { ...msg, to: 'VM:Otto' });
+    h.holdSent('fce8', 'rid-1', { machine: 'VM', why: 'down' });
+    expect(h.items('fce8')[0]).toMatchObject({ status: 'sending', held: { machine: 'VM', why: 'down' } });
+    h.markSent('fce8', 'rid-1', 'delivered');
+    expect(h.items('fce8')[0]).toMatchObject({ status: 'delivered' });
+    expect(h.items('fce8')[0]).not.toHaveProperty('held');
+    // Once delivered, a late hold changes nothing.
+    h.holdSent('fce8', 'rid-1', { machine: 'VM', why: 'late' });
+    expect(h.items('fce8')[0]).not.toHaveProperty('held');
+  });
+
+  it('a send to another machine given up before it arrived is an `other` notice saying why (#81 A3)', () => {
+    const h = new History({ peerOf });
+    const text = formatLedgeNotice({ to: 'VM:Otto', text: 'Salut', reason: "VM n'a pas été joignable pendant 30 jours", dropped: { code: 'expired', machine: 'VM', days: 30 } });
+    h.record('fce8', ev('UserPromptSubmit', { text }, 1));
+    expect(h.items('fce8')).toMatchObject([{ kind: 'notice', notice: 'other', status: 'dropped', name: 'VM:Otto', text: expect.stringContaining('« Salut »'),
+      reason: "VM n'a pas été joignable pendant 30 jours", dropped: { code: 'expired', machine: 'VM', days: 30 } }]);
+    // A notice from before `days` (or a code without it) reads without it.
+    const older = formatLedgeNotice({ to: 'VM:Otto', text: 'Salut', reason: 'retirée', dropped: { code: 'removed', machine: 'VM' } });
+    h.record('fce8', ev('UserPromptSubmit', { text: older }, 2));
+    expect(h.items('fce8').at(-1)).toMatchObject({ dropped: { code: 'removed', machine: 'VM' } });
+    expect((h.items('fce8').at(-1) as { dropped: object }).dropped).not.toHaveProperty('days');
+  });
+
+  it('a task given to another machine and given up on is a task notice with why (#81 lot 3, scenario 2)', () => {
+    const h = new History({ peerOf });
+    const dropped = { code: 'task_expired' as const, address: 'VM:Otto', machine: 'VM' };
+    h.record('fce8', ev('UserPromptSubmit', { text: formatLedgeTask({ id: 't38', from: 'Ledge', text: 'Tâche « relire » abandonnée : expirée sur VM', dropped }) }, 1));
+    expect(h.items('fce8')).toMatchObject([{ kind: 'notice', notice: 'other', task: 't38', name: 'Ledge', dropped }]);
+    // A task notice without it reads as before.
+    h.record('fce8', ev('UserPromptSubmit', { text: formatLedgeTask({ id: 't39', from: 'Otto', text: 'Tâche « x » terminée' }) }, 2));
+    expect(h.items('fce8')[1]).not.toHaveProperty('dropped');
+    // A give that never left carries how long it waited.
+    const expired = { code: 'expired' as const, address: 'VM:Otto', machine: 'VM', days: 7 };
+    h.record('fce8', ev('UserPromptSubmit', { text: formatLedgeTask({ id: 't40', from: 'Ledge', text: 'Tâche « y » abandonnée', dropped: expired }) }, 3));
+    expect(h.items('fce8')[2]).toMatchObject({ task: 't40', dropped: expired });
+  });
+
   it('the hook\'s deny does not turn a mailbox card failed', () => {
     const h = new History({ peerOf });
     h.record('fce8', ev('PreToolUse', { tool: 'SendMessage', toolUseId: 'toolu_1', toolInput: { to: 'Pim', message: 'Vite' } }));

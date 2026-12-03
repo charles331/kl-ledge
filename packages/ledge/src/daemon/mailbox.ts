@@ -1,4 +1,4 @@
-import { backendOf, externalLabel, externalNameOf, isArchived, isExternalId, type ClientMessage, type MessageAck, type ServerMessage, type Session, type Tool } from '@ledge/protocol';
+import { backendOf, externalLabel, externalNameOf, isArchived, isExternalId, type ClientMessage, type MessageAck, type PeerHeld, type ServerMessage, type Session, type Tool } from '@ledge/protocol';
 import type { Store } from './store.js';
 import { formatLedgeMessage, formatLedgeNotice, inline, mailId, subRid } from './crossSession.js';
 import { bareName } from './peers.js';
@@ -22,18 +22,27 @@ export interface MailboxDeps {
   typing: Set<string>;
   /** Sessions Ledge is closing: never delivered to, even free; their messages fail once they exit. */
   closing?: ReadonlySet<string>;
-  sent: { record(senderId: string, item: { rid: string; at: string; to: string; peer?: string; text: string; summary?: string }): void; mark(senderId: string, rid: string, status: 'delivered' | 'failed'): void };
+  sent: { record(senderId: string, item: { rid: string; at: string; to: string; peer?: string; text: string; summary?: string }): void; mark(senderId: string, rid: string, status: 'delivered' | 'failed'): void;
+    /** A send to another machine kept in the outbox (lot 3 draws it on the sender's card); `mark` ends it. */
+    hold?(senderId: string, rid: string, held: PeerHeld): void };
   /** Where the queue and the bodies outlive the daemon; none keeps them in memory only. */
   journal?: MailJournal;
   now?: () => string;
   /** Ledge's own line (`notify`) typed (`typed`), or given up on with its reason: a routine's firing learns how it went. */
   noticeDone?: (rid: string, typed: boolean, reason?: string) => void;
+  /** A message from a session of another machine (`from` a remote id) given up on: its machine is told, not a local session. */
+  remoteFailed?: (m: { rid: string; from: string; to: string; text: string }, reason: string) => void;
 }
+/** A message's sender on another machine (spec 2026-12-02-cross-machine-sessions): `from` is `remote:<daemon id>:<session id>`,
+ *  its typed name the address it is answered at (`PC:Nova`). */
+export const REMOTE_PREFIX = 'remote:';
+export const isRemoteId = (id: string): boolean => id.startsWith(REMOTE_PREFIX);
+export interface RemoteSender { address: string; tool?: Tool }
 export interface Mailbox {
   /** `card`: the message is one recipient's part of a broadcast whose single card, of that rid, the caller records; no card of
    *  its own, and its outcome goes to that card (delivered once any part is, failed once none can be). `target`: the session id
    *  already resolved by the caller, used instead of looking `to` up again (another session may share the name). */
-  submit(m: Extract<ClientMessage, { type: 'session.message' }>, o?: { card?: string; target?: string }): MessageAck;
+  submit(m: Extract<ClientMessage, { type: 'session.message' }>, o?: { card?: string; target?: string; remote?: RemoteSender }): MessageAck;
   read(m: Extract<ClientMessage, { type: 'message.read' }>): Extract<ServerMessage, { type: 'message.body' }>;
   /** Ledge's own line for a session (a task's pointer), typed at its next free moment (`first`: before anything waiting); false when it cannot be typed into. Never told back on failure.
    *  `seat`: an OpenRig seat whose pane Ledge adopted may get it too (a forward that failed, told to the seat that sent it). */
@@ -118,7 +127,7 @@ export function createMailbox(d: MailboxDeps): Mailbox {
   /** The programs messages came from, lowercase, the oldest forgotten past MAX_SEEN: an agent answering one is told it cannot be. */
   const externals = new Set<string>();
   /** A message's card in its sender's history: a program has none. */
-  const mark = (m: Queued, status: 'delivered' | 'failed') => { if (!isExternalId(m.from)) d.sent.mark(m.from, m.card ?? m.rid, status); };
+  const mark = (m: Queued, status: 'delivered' | 'failed') => { if (!isExternalId(m.from) && !isRemoteId(m.from)) d.sent.mark(m.from, m.card ?? m.rid, status); };
 
   /** Past their week or their count, the oldest bodies go (a Map keeps them oldest first); then the journal is told. */
   const save = () => {
@@ -135,6 +144,7 @@ export function createMailbox(d: MailboxDeps): Mailbox {
     if (m.kind === 'notice') { d.noticeDone?.(m.rid, false, reason); return; } // never a notice about a notice
     // A broadcast's card fails only once no part of it is still waiting (a delivered one keeps it delivered: history).
     if (!m.card || !queue.some(q => q.card === m.card && q.from === m.from)) mark(m, 'failed');
+    if (isRemoteId(m.from)) { d.remoteFailed?.({ rid: m.rid, from: m.from, to: m.to, text: m.text }, reason); return; }
     const sender = d.store.get(m.from);
     if (!reachable(sender)) return;
     notice(sender, formatLedgeNotice({ to: m.to, text: m.text, reason }), subRid(m.rid, 'notice'));
@@ -245,13 +255,14 @@ export function createMailbox(d: MailboxDeps): Mailbox {
         const program = externalAddressed(m.to, externals);
         return refuse(program !== undefined ? `${program} est un programme hors Ledge : pas de réponse possible` : `aucune session Ledge nommée ${m.to}`);
       }
-      const program = externalNameOf(m.from);
-      const sender = program !== undefined ? { id: m.from, name: externalLabel(program), tool: undefined } : d.store.get(m.from);
+      const program = o.remote ? undefined : externalNameOf(m.from);
+      const sender = o.remote ? (isRemoteId(m.from) ? { id: m.from, name: o.remote.address, tool: o.remote.tool } : undefined)
+        : program !== undefined ? { id: m.from, name: externalLabel(program), tool: undefined } : d.store.get(m.from);
       if (!sender) return refuse('session émettrice inconnue');
       // An OMP session has no pane: its messages travel as instructions over its protocol (server `replyTo`).
       if (t.source === 'hook_only' || (!t.tmuxSession && backendOf(t) !== 'omp-rpc')) return refuse(`${t.name} n'a pas été lancée par Ledge : impossible de lui écrire`);
       const at = now(); const id = idFor(m.rid);
-      if (!o.card && program === undefined) d.sent.record(m.from, { rid: m.rid, at, to: t.name, peer: t.id, text: m.text, ...(m.summary ? { summary: m.summary } : {}) });
+      if (!o.card && program === undefined && !o.remote) d.sent.record(m.from, { rid: m.rid, at, to: t.name, peer: t.id, text: m.text, ...(m.summary ? { summary: m.summary } : {}) });
       // Only a body typed as a pointer needs keeping: a short one is in the receiver's prompt whole.
       if (!inline(m.text)) bodies.set(id, { id, rid: m.rid, from: sender.id, fromName: sender.name, target: t.id, to: t.name, at, text: m.text });
       const outcome = ready(t.id) ? 'accepted' : 'queued';

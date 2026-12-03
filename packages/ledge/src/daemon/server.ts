@@ -1,10 +1,10 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { basename, join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
-import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk } from '@ledge/protocol';
+import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
 import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf } from '@ledge/protocol';
 import type { Store } from './store.js';
 import type { History } from './history.js';
@@ -48,18 +48,20 @@ import { createRetryKeys, isRetryKey, requestPrint, type RetryKeysJournal } from
 import { createHumanChannel, type HumanChannelService } from './openrigHuman.js';
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, EXCHANGES_DEFAULT, type MissionsService } from './openrigMissions.js';
-import { externalNameOf, seatOf, type MessageAck, type OpenRigState } from '@ledge/protocol';
+import { externalNameOf, peerNameOf, seatOf, type MessageAck, type OpenRigState } from '@ledge/protocol';
 import { actionMessage, resolveRun, runGuard, type Resolved, type ResolveCtx } from './actions.js';
 import { adoptedSeat, createMailbox, free, isAmbiguous, MAX_SEEN, reachable as mailReachable, recipientNamed, type MailboxDeps, type MailJournal } from './mailbox.js';
 import { broadcastFromSession, broadcastFromUser } from './broadcast.js';
 import { addFromUser, applyProposal, checkProposal, clearFlag, markChecked, noteInfos } from '../brain/write.js';
 import { notesDir } from '../brain/notes.js';
-import { createTasks, type TasksJournal } from './tasks.js';
+import { createTasks, type TasksJournal, type TaskWire } from './tasks.js';
 import { createRoutines, routineSchemaRefusal, type Routines, type RoutinesJournal } from './routines.js';
 import { createHandovers, heldNames } from './handover.js';
 import { readTurn } from './context.js';
 import type { createDaemonUpdater } from '../update/run-update.js';
 import { serveSsh } from '../transport/ssh.js';
+import { createHub, type Hub, type HubDeps } from './remote/hub.js';
+import { attemptWithEnv } from './remote/link.js';
 import type { MobileService } from '../mobile/service.js';
 import { createPhoneGateway, type PhoneGateway } from '../mobile/gateway.js';
 import { phoneLaunch } from '../mobile/launch.js';
@@ -164,7 +166,7 @@ function requestPath(url: string | undefined): string {
 /** Why a handshake is refused, or null when path, origin, host and token all pass. The reason is safe to log. */
 function refusal(req: IncomingMessage, token: string): 'path' | 'origin' | 'host' | 'auth' | null {
   const path = requestPath(req.url);
-  if (!(path === '/' || (path.startsWith('/ssh/') && SshAliasSchema.safeParse(path.slice(5)).success))) return 'path';
+  if (!(path === '/' || path === '/peer' || (path.startsWith('/ssh/') && SshAliasSchema.safeParse(path.slice(5)).success))) return 'path';
   if (!originAllowed(req.headers.origin)) return 'origin';
   if (!hostAllowed(req.headers.host)) return 'host';
   if (!requestAuthorized(req.headers, token)) return 'auth';
@@ -214,7 +216,9 @@ function logDroppedRequest(id: string, ev: SessionEvent, before: Session | undef
 /** The reports an agent may have waiting on the user at once (issue #9). */
 const REPORTS_OPEN_MAX = 5;
 
-export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; processes?: Processes; adopt?: AdoptOptions; peers?: () => readonly ClaudePeer[]; mail?: MailJournal; tasks?: TasksJournal; retryKeys?: RetryKeysJournal; routines?: RoutinesJournal; handoverBriefMs?: number; attachments?: AttachmentStore;
+export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; processes?: Processes; adopt?: AdoptOptions; peers?: () => readonly ClaudePeer[];
+  /** Cross-machine sessions (spec 2026-12-02): the stores of the links to other machines' daemons; none, no link. */
+  remote?: Pick<HubDeps, 'state' | 'outbox' | 'seen'> & Partial<Pick<HubDeps, 'attempt' | 'ackWaitMs'>>; mail?: MailJournal; tasks?: TasksJournal; retryKeys?: RetryKeysJournal; routines?: RoutinesJournal; handoverBriefMs?: number; attachments?: AttachmentStore;
   /** Reports (issue #9): how `gh` runs, whether it can create an issue, the system line, the daemon log read; a test gives its own. */
   report?: { run?: ForgeRun; ready?: () => Promise<boolean>; system?: () => Promise<string>; logFile?: string; login?: () => Promise<string | undefined> };
   /** Each harness's account limits (docs/mockups/ledge-harness-usage.html): the daemon's own, started with it; tests give one or none. */ usage?: UsageService;
@@ -512,6 +516,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   // Remote peers must never receive local snapshots, sessions, previews or chat broadcasts.
   const localClients = new Set<WebSocket>();
   const remoteClients = new Set<WebSocket>();
+  const peerClients = new Set<WebSocket>();
   /** The approved phones' way in and out, when mobile access is up; set once `dispatch` can run. */
   let gateway: PhoneGateway | undefined;
   /** A new decision put to the user, pushed to the phones (set once the notifier is). */
@@ -612,12 +617,17 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** `replyTo` for the mailbox, which keeps the refusal's text. */
   const replyText = async (id: string, text: string) => (await replyTo(id, text))?.message ?? null;
   /** The « sent » cards in the senders' threads: the mailbox's, and a broadcast's single one. */
-  const mailSent: MailboxDeps['sent'] = { record: (id, m) => { history?.recordSent(id, m); }, mark: (id, rid, status) => history?.markSent(id, rid, status) };
+  const mailSent: MailboxDeps['sent'] = { record: (id, m) => { history?.recordSent(id, m); }, mark: (id, rid, status) => history?.markSent(id, rid, status),
+    hold: (id, rid, held) => history?.holdSent(id, rid, held) };
   /** `session.broadcast` results by rid: a resend gets the first one. */
   const userBroadcasts = new Map<string, Extract<ServerMessage, { type: 'session.broadcast.result' }>>();
+  /** The links to the other machines' daemons, made below once the mailbox they deliver to exists. */
+  let hub: Hub | undefined;
+  const peerStateMsg = (h: Hub): ServerMessage => ({ type: 'peer.state', name: h.name(), hostname: peerNameOf(hostname()), machines: h.status() });
   const mailbox = createMailbox({
     store, replyTo: replyText, typing, closing, now, ...(opts.mail ? { journal: opts.mail } : {}),
     noticeDone: (rid, typed, reason) => routines?.noticeDone(rid, typed, reason),
+    remoteFailed: (m, reason) => hub?.remoteFailed(m, reason),
     sent: mailSent
   });
   /** How long a session's give to a seat waits for OpenRig's row before it is answered « transmise » (under Codex's 4 s hook). */
@@ -704,7 +714,18 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   }
   // A key is written once the mailbox's and the tasks' journals hold its effect (retryKeys.ts: at least once on a crash).
   const retryKeys = createRetryKeys(opts.retryKeys, () => Promise.all([opts.mail?.flush?.(), opts.tasks?.flush?.()]));
-  const tasks = createTasks({ store, mailbox, now, ...(opts.tasks ? { journal: opts.tasks } : {}), brain: (p, answer, by, at) => applyProposal(p, answer, by, at, notesDir()), onTask: (task, entry) => {
+  /** A message from another machine's session, handed here as a local one is: a seat Ledge types into or OpenRig carries,
+   *  else the mailbox. A seat's forward is waited for: the other machine is acked once it is done. */
+  const deliverRemote: HubDeps['deliver'] = async (m, remote) => {
+    const seat = await seatFor(m.to);
+    if (seat?.typed) return mailbox.submit(m, { target: seat.typed, remote });
+    if (!seat) return mailbox.submit(m, { remote });
+    const r = await seatForward.message(seat.seat, remote.address, m.text);
+    return r.ok ? { type: 'message.ack', rid: m.rid, outcome: 'accepted' } : { type: 'message.ack', rid: m.rid, outcome: 'refused', reason: r.reason };
+  };
+  /** The tasks' way out to the other machines: the hub's, once it exists below. */
+  const taskWire: { current?: TaskWire } = {};
+  const tasks = createTasks({ store, mailbox, now, wire: taskWire, ...(opts.tasks ? { journal: opts.tasks } : {}), brain: (p, answer, by, at) => applyProposal(p, answer, by, at, notesDir()), onTask: (task, entry) => {
     broadcast({ type: 'task.updated', task });
     tellNotices();
     // A session that handed it over sees it in its thread, as a message it sent (issue #92); Ledge has no thread.
@@ -713,6 +734,23 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (tr && tr.from !== LEDGE_GIVER) history?.recordTask(tr.from, { task, tr, ...(tr.to !== LEDGE_GIVER ? { peer: tr.to } : {}) });
     if (tr?.op === 'give' && tr.to === LEDGE_GIVER) notifyDecision?.(task);
   } });
+  /** A task given from another machine (§5.6): never to an OpenRig seat there (D7), else a Ledge task here. */
+  const deliverTask: HubDeps['deliverTask'] = async t => {
+    if (await seatFor(t.to)) return { reason: PEER_TEXT.task_seat_remote.fr(), code: 'task_seat_remote' };
+    return tasks.receive(t);
+  };
+  if (opts.remote) {
+    let peerTimer: NodeJS.Timeout | undefined;
+    hub = createHub({ ...opts.remote, attempt: opts.remote.attempt ?? attemptWithEnv(agentEnv), version: opts.daemon?.version ?? LEDGE_VERSION, store, deliver: deliverRemote,
+      // The fronts follow the links without asking (Settings › Machines): one `peer.state` per burst of changes.
+      changed: () => { if (peerTimer) return; peerTimer = setTimeout(() => { peerTimer = undefined; if (hub) broadcast(peerStateMsg(hub)); }, 200); peerTimer.unref?.(); },
+      notify: (target, text, rid) => mailbox.notify(target, text, rid), sent: mailSent,
+      // A received item is acked once its effect is kept: a message in the mailbox, a task in the tasks' journal.
+      flushLocal: async () => { await Promise.all([opts.mail?.flush?.(), opts.tasks?.flush?.()]); },
+      tasks, deliverTask });
+    taskWire.current = hub.wire;
+    hub.machinesChanged(machines);
+  }
   // The relief of a session whose context is nearly full (context handover spec §3.3). `launch` and `closeSession` are hoisted.
   const handovers = createHandovers({ store, mailbox, tasks, routines: () => routines?.all() ?? [], launch: req => launch(req), close: s => closeSession(s),
     dir: join(paths().dir, 'handovers'), now, ...(opts.handoverBriefMs !== undefined ? { briefMs: opts.handoverBriefMs } : {}) });
@@ -781,7 +819,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -1636,9 +1674,19 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       case 'term.unwatch': return panes?.unwatch(reply, msg.id, msg.shell);
       // « Activer le direct… »: the message carries the person's confirmation (`confirmed: true`), never sent on its own.
       case 'browser.enable': return reply(await enableLive(msg.rid, opts.home ?? process.env.HOME ?? ''));
+      case 'peer.status': return reply({ type: 'peer.status.result', requestId: msg.requestId, name: hub?.name() ?? peerNameOf(hostname()), machines: hub?.status() ?? [], hostname: peerNameOf(hostname()) });
+      case 'peer.identity.accept': {
+        const r = hub?.acceptIdentity(msg.address, msg.mode) ?? { ok: false, sent: 0, dropped: 0, code: 'unavailable' };
+        return reply({ type: 'peer.identity.result', requestId: msg.requestId, ...r });
+      }
+      case 'peer.name.set': {
+        const ok = hub?.rename(msg.name) ?? false;
+        return reply({ type: 'peer.name.result', requestId: msg.requestId, ok, name: hub?.name() ?? peerNameOf(hostname()), ...(ok ? {} : { code: hub ? 'name_invalid' : 'unavailable' }) });
+      }
       case 'machines.set': {
         writeMachines(msg.machines, machinesFile); // first: a failing write leaves memory unchanged and reaches the sender
         machines = msg.machines; // already validated by parseClientMessage
+        hub?.machinesChanged(machines);
         return broadcast(machinesMsg()); // every local client, the sender included
       }
       case 'projects.set': {
@@ -1929,12 +1977,22 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         const route = async (): Promise<MessageAck> => {
           const to = parseBroadcastAddress(msg.to);
           if (to) return broadcastFromSession({ store, projects, mailbox, sent: mailSent, now }, msg, to);
+          // `<machine>:<nom>` (cross-machine sessions): another machine's session goes through its link, Claude's own SendMessage
+          // included; `local:` and this machine's own name come back here without it.
+          const addressed = hub?.address(msg.to);
+          if (addressed?.kind === 'refused') return addressed.ack(msg.rid);
+          if (addressed?.kind === 'remote') return addressed.send(msg);
+          if (addressed?.kind === 'local') return routeLocal({ ...msg, to: addressed.to });
+          return routeLocal(msg);
+        };
+        const routeLocal = async (msg: Extract<ClientMessage, { type: 'session.message' }>): Promise<MessageAck> => {
           // An OpenRig seat: the mailbox types into one whose pane Ledge adopted, OpenRig carries it to the others. Claude's own
           // SendMessage (`intercept`) keeps its path.
           const seat = msg.intercept ? undefined : await seatFor(msg.to);
           if (seat?.typed) return mailbox.submit(msg, { target: seat.typed });
           if (seat) return forwardMessage(msg, seat.seat);
-          return mailbox.submit(msg);
+          const ack = mailbox.submit(msg);
+          return hub ? hub.hint(msg.to, ack) : ack;
         };
         // A program's retry key is checked here, once, before any routing: whichever path the first send took.
         if (msg.external === undefined || !isRetryKey(msg.from, msg.rid)) return reply(await route());
@@ -2050,12 +2108,20 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           if (why) return reply({ type: 'task.result', rid: msg.rid, reason: why });
         }
         const route = async (): Promise<TaskResultMsg> => {
-          // A task to an OpenRig seat becomes a queue row, never a Ledge task: its closure is OpenRig's.
           if (msg.op === 'give' && msg.to && msg.to.trim().toLowerCase() !== LEDGE_GIVER) {
-            const seat = await seatFor(msg.to);
+            // A session of another machine (`VM:Otto`, §5.6): the giver's copy here, the task there.
+            const remote = hub?.address(msg.to);
+            if (remote?.kind === 'remote') return remote.give(msg);
+            if (remote?.kind === 'refused') { const a = remote.ack(msg.rid); return { type: 'task.result', rid: msg.rid, reason: a.reason ?? 'refusée', ...(a.code ? { code: a.code } : {}) }; }
+            // A task to an OpenRig seat becomes a queue row, never a Ledge task: its closure is OpenRig's.
+            const seat = await seatFor(remote?.kind === 'local' ? remote.to : msg.to);
             if (seat) return forwardTask(msg, seat.seat);
+            if (remote?.kind === 'local') return tasks.run({ ...msg, to: remote.to }) as TaskResultMsg;
           }
-          return tasks.run(msg) as TaskResultMsg;
+          const r = tasks.run(msg) as TaskResultMsg;
+          // A copy of a task on a machine linked now: its state is the owner's own, fresh (`ledge task list`, §5.6).
+          const fresh = (t: Task): Task => t.ownerMachine && !taskClosed(t) && hub?.linked(t.ownerMachine.link) ? { ...t, seenAt: now() } : t;
+          return { ...r, ...(r.task ? { task: fresh(r.task) } : {}), ...(r.tasks ? { tasks: r.tasks.map(fresh) } : {}) };
         };
         // A program's give under its retry key is checked here, once, before any routing (a Ledge task or an OpenRig row).
         if (msg.op !== 'give' || msg.external === undefined || !isRetryKey(msg.by, msg.rid)) return reply(await route());
@@ -2155,7 +2221,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     challenges: createChallengeStore(),
     credential: id => mobile.credential(id),
     setCredential: (id, c) => mobile.setCredential(id, c),
-    tasks: () => tasks.all(), routines: () => routineList.all(), contextNear: () => contextPrefs.near, ...(usage ? { usage: () => { const st = usage.state(); return { harnesses: st.harnesses, prefs: st.prefs }; } } : {}),
+    // A copy of a task given to another machine stays off the phone until lot 3 draws it (#81, the lead's interim).
+    tasks: () => tasks.all().filter(t => !t.ownerMachine), routines: () => routineList.all(), contextNear: () => contextPrefs.near, ...(usage ? { usage: () => { const st = usage.state(); return { harnesses: st.harnesses, prefs: st.prefs }; } } : {}),
     // The Atelier on the phone: the user's projects, the sessions placed in them as on the desktop; a `projects.set` follows by `forward`.
     projects: () => projects,
     // A project's folders from the phone: this machine's, browsed from its home, its recent folders first; the others by their label.
@@ -2229,6 +2296,13 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   wss.on('connection', (ws, req) => {
     ws.on('error', e => log(`socket error: ${e.message}`));
     const path = requestPath(req.url);
+    // Another machine's daemon, through `ledge bridge --peer`: peer frames only, never a snapshot or a broadcast.
+    if (path === '/peer') {
+      if (!hub || peerClients.size >= 20) { ws.close(1013, hub ? 'Too many peer links' : 'No peer link here'); return; }
+      peerClients.add(ws); ws.once('close', () => peerClients.delete(ws));
+      hub.accept(ws);
+      return;
+    }
     if (path.startsWith('/ssh/')) {
       if (remoteClients.size >= 20) { ws.close(1013, 'Too many remote connections'); return; }
       remoteClients.add(ws); ws.once('close', () => remoteClients.delete(ws));
@@ -2273,6 +2347,6 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     sweepAttachments,
     closeSession: id => { const s = store.get(id); return s ? closeSession(s) : Promise.reject(unknownSession()); },
     labelExited,
-    close: () => new Promise(res => { clearInterval(sweepTimer); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
+    close: () => new Promise(res => { clearInterval(sweepTimer); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };
 }
