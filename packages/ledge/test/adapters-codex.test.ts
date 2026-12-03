@@ -160,19 +160,27 @@ describe('codex adapter: keys', () => {
       expect(rows.length).toBeGreaterThan(10);
       expect(draftState(withDraft(rows), long)).toBe('held');
     });
-    it('the box at rest without it, a running turn, or a dialog that came up: gone', () => {
+    it('the box at rest without it, or a running turn whose box is without it: gone', () => {
       expect(draftState(idle, msg)).toBe('gone');
       expect(draftState(`› ${msg}\n\n• OK\n\n${idle}`, msg)).toBe('gone');
       expect(draftState(fx('codex-working'), msg)).toBe('gone');
-      expect(draftState(fx('codex-permission-exec'), msg)).toBe('gone');
+    });
+    it('a draft still under a running turn is held: the busy line proves nothing (review of bdaa0262)', () => {
+      const busy = fx('codex-working').replace('› Ask Codex to do anything', `› ${msg}`);
+      expect(draftState(busy, msg)).toBe('held');
+    });
+    it('a dialog that came up hides the box: unknown, never gone (review of bdaa0262)', () => {
+      expect(draftState(fx('codex-permission-exec'), msg)).toBe('unknown');
     });
     it('no input box on the capture (scrolled out, or an empty capture) is unknown, never gone (review of 1614f3c1)', () => {
       expect(draftState('', msg)).toBe('unknown');
       expect(draftState(`  ${msg.slice(20)}\n\n  GPT-5.6-Sol low · ~/demo`, msg)).toBe('unknown');
     });
-    it('a pasted placeholder counts only at the very size of what Ledge typed (review of 1614f3c1)', () => {
-      expect(draftState(withDraft([`[Pasted Content ${msg.length} chars]`]), msg)).toBe('held');
-      expect(draftState(withDraft(['[Pasted Content 1204 chars]']), msg)).toBe('gone');
+    it('a pasted placeholder is unknown whatever its size: it may be the user\'s paste (review of bdaa0262)', () => {
+      expect(draftState(withDraft([`[Pasted Content ${msg.length} chars]`]), msg)).toBe('unknown');
+      expect(draftState(withDraft(['[Pasted Content 1204 chars]']), msg)).toBe('unknown');
+      // Ledge's own text, readable beside the user's paste, is still held.
+      expect(draftState(withDraft(['[Pasted Content 1204 chars] ' + msg]), msg)).toBe('held');
     });
     it('a title Codex shows in its status line is not the draft', () => {
       expect(draftState(idle.replace('GPT-5.6-Sol low · ~/demo', `GPT-5.6-Sol low · ~/demo · ${msg}`), msg)).toBe('gone');

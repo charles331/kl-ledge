@@ -67,11 +67,11 @@ const BODY_MAX = 200;
 const BODY_TTL_MS = 7 * 24 * 3600 * 1000;
 /** Messages typed together at one free moment: a busy lead is not handed one turn per report. */
 export const MESSAGES_PER_TURN = 6;
-/** `replyTo`'s refusals that pass (server.ts, adapters/types.ts): a decision being typed, or a prompt that came up
- *  meanwhile. The message waits for the next free moment; any other refusal (no session, read only, no terminal, the
+/** `replyTo`'s refusals that pass (server.ts, adapters/types.ts): a decision being typed, a prompt that came up
+ *  meanwhile, or a text Ledge left on the input line that nobody sent or cleared yet (#85). The message waits for the next free moment; any other refusal (no session, read only, no terminal, the
  *  text not taken) fails it. */
 const PASSING = [/^a decision is already in progress$/, /^an? \w+ prompt takes accept or deny, not a reply$/, /^no prompt visible in the terminal\b/,
-  /^free-text answers are not supported yet\b/, /^the request changed, look again$/];
+  /^free-text answers are not supported yet\b/, /^the request changed, look again$/, /^a text Ledge typed is still on the input line$/];
 /** `replyTo`'s refusal of a text it typed but did not see leave the input line (#85): it may still sit there, so the batch is
  *  not typed again one message at a time (each would be added to it); every message of it fails. */
 const NOT_TAKEN = /^the terminal did not take it$/;

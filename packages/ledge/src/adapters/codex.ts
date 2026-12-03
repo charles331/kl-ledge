@@ -184,18 +184,21 @@ function atRest(pane: string): boolean {
 const DRAFT_EDGE = 40;
 const unspaced = (t: string) => t.replace(/\s+/g, '');
 /** A long paste Codex folds into a placeholder, with its size in characters. */
-const PASTED = /\[Pasted Content (\d+) chars\]/g;
+const PASTED = /\[Pasted Content \d+ chars\]/;
 /** Where a prompt typed on the input line is, read on the pane (issue #85). */
 export type DraftState = 'held' | 'gone' | 'unknown';
 /**
- * Whether the input box still holds `text`. `gone`: a turn runs or a dialog came up (Codex took it), or the box is on screen
- * without it. `held`: its start or its end is in the box, or a `[Pasted Content N chars]` of its very size is. `unknown`: no
- * box can be found (scrolled out of the capture, or drawn in a way this reading does not know), which confirms nothing.
+ * Whether the input box still holds `text`. `held`: its start or its end is in the box. `gone`: the box is on screen without
+ * it nor any pasted placeholder, the one proof it left (a running turn or a dialog proves nothing: Codex keeps a draft under
+ * both, and an Enter read as a newline leaves the turn running). `unknown`, which confirms nothing: no box can be found (a
+ * dialog replaced it, it scrolled out of the capture, or it is drawn in a way this reading does not know), or the box shows a
+ * `[Pasted Content N chars]` placeholder, which may be the user's paste as well as Ledge's text: no Enter is pressed on it.
  * The box is the lowest line at column 0 starting with `›` that only indented or blank lines follow (the transcript's lines
  * start at column 0), down to the status under it; with no line cap, so a long draft in a narrow pane is still read.
  */
 export function draftState(pane: string, text: string): DraftState {
-  if (parseDialog(pane)) return 'gone';
+  // A dialog's options start with `›` too: under one, the input box is not on screen.
+  if (parseDialog(pane)) return 'unknown';
   const lines = split(pane);
   const last = lastLine(lines);
   let box = -1;
@@ -204,7 +207,6 @@ export function draftState(pane: string, text: string): DraftState {
     if (!isBlank(lines[i]!) && !/^\s/.test(lines[i]!)) break;
   }
   if (box < 0) return 'unknown';
-  if (lines.slice(Math.max(0, box - BUSY_SPAN), box).some(l => BUSY.test(l))) return 'gone';
   // The status is the block of lines at the bottom, under a blank line: what Codex shows there (a title it made of the
   // conversation) is not the draft.
   let status = last;
@@ -214,9 +216,8 @@ export function draftState(pane: string, text: string): DraftState {
   const whole = unspaced(text);
   const edges = [whole.slice(0, DRAFT_EDGE), whole.slice(-DRAFT_EDGE)].filter(e => e !== '');
   if (edges.some(e => flat.includes(e))) return 'held';
-  const sizes = new Set([text.length, [...text].length]);
-  for (const m of draft.matchAll(PASTED)) if (sizes.has(Number(m[1]))) return 'held';
-  return 'gone';
+  // A placeholder's size is no proof of whose paste it is (review of bdaa0262): neither pressed again nor taken as gone.
+  return PASTED.test(draft) ? 'unknown' : 'gone';
 }
 /** Issue #85: a loaded Codex reads Enter inside the text's burst and makes it a newline; past these, it is not taken. */
 export const SUBMIT_RETRIES = 2;

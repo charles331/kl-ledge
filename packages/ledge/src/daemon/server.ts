@@ -853,7 +853,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       if ('text' in step) await tmux.sendText(s.tmuxSession, step.text);
       else if ('waitMs' in step) await new Promise(r => setTimeout(r, step.waitMs));
       else if ('keys' in step) await tmux.sendKeys(s.tmuxSession, step.keys);
-      else if ('submitted' in step) await confirmSubmitted(s.tmuxSession, step.submitted);
+      else if ('submitted' in step) await confirmSubmitted(s.id, s.tmuxSession, step.submitted);
       else {
         const end = Date.now() + UNTIL_MS;
         for (;;) {
@@ -869,11 +869,18 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** Readings of the pane, past the presses of `retry`, that may still find the input box when one could not (#85). */
   const UNSEEN_READS = 2;
   /**
-   * The prompt typed on the input line left it (#85): pressed again while the box still holds it. Still there after the last
-   * press, or never seen either way (a failed capture, no box found), it is refused as not taken: a reading that failed never
-   * confirms a delivery, and the text is left as it is, beside whatever the user had typed.
+   * The sessions whose input line may still hold a text Ledge typed and saw no proof of leaving it (#85), with how to read it:
+   * nothing more is typed there until a reading proves it left (the user sent or cleared it), else the next text would be
+   * added to it and its Enter would send a message already reported failed.
    */
-  async function confirmSubmitted(pane: string, c: SubmitCheck): Promise<void> {
+  const leftDrafts = new Map<string, SubmitCheck['state']>();
+  /**
+   * The prompt typed on the input line left it (#85): pressed again while the box still holds it. Still there after the last
+   * press, or never seen either way (a failed capture, no box found, a placeholder that may be the user's paste), it is
+   * refused as not taken: a reading that failed never confirms a delivery, and the text is left as it is, beside whatever
+   * the user had typed.
+   */
+  async function confirmSubmitted(id: string, pane: string, c: SubmitCheck): Promise<void> {
     let presses = 0; let unseen = 0;
     for (;;) {
       await new Promise(r => setTimeout(r, c.waitMs));
@@ -887,7 +894,16 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       await tmux.sendKeys(pane, c.retry);
     }
     log(`reply to ${pane} not seen leaving the draft: not taken`);
+    leftDrafts.set(id, c.state);
     throw new Refusal(NOT_TAKEN, 'not_taken');
+  }
+  /** Null once no text Ledge left is proven on the session's input line any more; the refusal of anything typed there meanwhile. */
+  async function draftLeft(s: Session): Promise<Refusal | null> {
+    const state = leftDrafts.get(s.id);
+    if (!state) return null;
+    const p = s.tmuxSession ? await tmux.capture(s.tmuxSession, CHECK_LINES) : null;
+    if (p !== null && state(p) === 'gone') { leftDrafts.delete(s.id); return null; }
+    return new Refusal(DRAFT_LEFT, 'not_taken');
   }
 
   const inFlight = new Set<string>();
@@ -995,6 +1011,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const READ_ONLY = 'session started without ledge, read only';
   const NO_PROMPT = 'no prompt visible in the terminal, open the tab';
   const NOT_TAKEN = 'the terminal did not take it';
+  const DRAFT_LEFT = 'a text Ledge typed is still on the input line';
   const FREE_TEXT = 'free-text answers are not supported yet, answer in the terminal';
   const NOT_OFFERED = 'this answer is not offered for this request, answer in the terminal';
   const unknownSession = () => new Refusal('unknown session', 'unknown_session');
@@ -1137,7 +1154,10 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     // adapter knows the dialog's own free-text field.
     const pending = s.pending; const adapter = adapterFor(s.tool);
     if (pending?.kind === 'question' && !/^[1-9]$/.test(text.trim()) && !adapter.freeText) return new Refusal(FREE_TEXT, 'free_text');
-    // With no pending (idle, your turn) the text goes to the input line: no prompt to check for.
+    // With no pending (idle, your turn) the text goes to the input line: no prompt to check for, but none while a text
+    // Ledge left there is not proven gone (#85).
+    const left = pending ? null : await draftLeft(s);
+    if (left) return left;
     // Noted before typing: the agent's hook can land before the injection is verified.
     if (ids.length > 0) typed.set(id, { ids, at: Date.parse(now()) });
     // A reply that answers a request says who answered it, as a decision does: the device the gateway names, else the PC.

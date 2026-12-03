@@ -1116,6 +1116,82 @@ describe('server', () => {
       expect(tmux.sent.filter(x => x[0] === 'keys').map(x => x[2])).toEqual(['Enter', 'Enter']);
       c.close();
     }, 10_000);
+    // Review of bdaa0262: a running turn or a dialog is no proof the message left the input line.
+    it('a message left in the draft of a Codex already running a turn is not reported delivered (#85, review of bdaa0262)', async () => {
+      const working = fx('codex-working');
+      tmux = fakeTmux({}); await srv.close();
+      const draft = () => { const t = tmux.sent.find(x => x[0] === 'text')?.[2]; return t ? working.replace('› Ask Codex to do anything', `› ${t}`) : working; };
+      tmux.capture = async () => draft(); tmux.hasSession = async () => true;
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 6000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      expect(tmux.sent.filter(x => x[0] === 'keys').map(x => x[2])).toEqual(['Enter', 'Enter', 'Enter']);
+      c.close();
+    }, 10_000);
+    it('a dialog that comes up over the draft never confirms a message to Codex (#85, review of bdaa0262)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      tmux.capture = async () => (tmux.sent.some(x => x[0] === 'text') ? fx('codex-permission-exec') : fx('codex-idle-after-turn')); tmux.hasSession = async () => true;
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 8000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      // Nothing seen to hold the message: no Enter pressed on the dialog.
+      expect(tmux.sent.filter(x => x[0] === 'keys').map(x => x[2])).toEqual(['Enter']);
+      c.close();
+    }, 12_000);
+    /** A Codex whose input line keeps the first text Ledge typed until `sent` (the user pressed Enter, or cleared it). */
+    function stuckDraft() {
+      const idle = fx('codex-idle-after-turn');
+      const st = { sent: false };
+      tmux.capture = async () => { const t = tmux.sent.find(x => x[0] === 'text')?.[2]; return t && !st.sent ? idle.replace('› Ask Codex to do anything', `› ${t}`) : idle; };
+      tmux.hasSession = async () => true;
+      return st;
+    }
+    const texts = () => tmux.sent.filter(x => x[0] === 'text').map(x => x[2] as string);
+    it('after a batch left in the draft, the next batch waits until the draft is gone (#85, review of bdaa0262)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      const st = stuckDraft();
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'working' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      for (let i = 1; i <= 7; i++) { c.send({ type: 'session.message', rid: `r${i}`, from: 'a', to: 'Pim', text: `message ${i}` }); await c.next('message.ack', 3000); }
+      store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      // The batch of six fails, its text left on the input line; the seventh is not added to it.
+      await until(() => history.items('a').filter(i => i.kind === 'sent' && i.status === 'failed').length === 6, 8000);
+      await new Promise(r => setTimeout(r, 300));
+      expect(texts()).toHaveLength(1);
+      expect(texts()[0]).not.toContain('message 7');
+      // The user sends the draft: the session's next free moment types the seventh, alone.
+      st.sent = true;
+      store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle', lastActivityAt: '2026-12-03T23:30:00.000Z' }));
+      await until(() => texts().length === 2, 3000);
+      expect(texts()[1]).toContain('message 7');
+      c.close();
+    }, 15_000);
+    it('after a message left in the draft, Ledge\'s own notice waits until the draft is gone (#85, review of bdaa0262)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      const st = stuckDraft();
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      await until(() => history.items('a').some(i => i.kind === 'sent' && i.status === 'failed'), 8000);
+      // A task given to Pim: Ledge's pointer to it is a notice for Pim, typed at its next free moment.
+      c.send({ type: 'task.cmd', rid: 'g1', by: 'a', key: sessionKey('a'), op: 'give', to: 'Pim', title: 'Lance les tests' });
+      await c.next('task.result', 3000);
+      await new Promise(r => setTimeout(r, 300));
+      expect(texts()).toHaveLength(1);
+      st.sent = true;
+      store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle', lastActivityAt: '2026-12-03T23:30:00.000Z' }));
+      await until(() => texts().length === 2, 3000);
+      expect(texts()[1]).toContain('Lance les tests');
+      c.close();
+    }, 15_000);
   });
 
   describe('deny with a note whose input box does not come back', () => {
