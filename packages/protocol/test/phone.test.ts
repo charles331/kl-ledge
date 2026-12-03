@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { PhoneClientMessageSchema, PhoneServerMessageSchema, PhoneSessionSchema, UNTYPABLE, PHONE_PROTOCOL, OperationReasonSchema, SessionSchema, PAD_TIERS, PLAIN_MAX, padPlain, PushPayloadSchema, PhoneChatTurnSchema, ConfirmPurposeSchema, b64Max, ATTACHMENT_MAX, PREVIEW_MAX, TERM_INPUT_MAX, PhoneProjectSchema } from '../src/index.js';
+import { PhoneClientMessageSchema, PhoneServerMessageSchema, PhoneSessionSchema, UNTYPABLE, PHONE_PROTOCOL, OperationReasonSchema, SessionSchema, PAD_TIERS, PLAIN_MAX, padPlain, PushPayloadSchema, b64Max, ATTACHMENT_MAX, PREVIEW_MAX, TERM_INPUT_MAX, PhoneProjectSchema } from '../src/index.js';
 
 const OP = '123e4567-e89b-42d3-a456-426614174000';
 const expectKey = { kind: 'permission', text: 'Run ls', key: 'k1' };
@@ -211,85 +211,36 @@ describe('phone push and presence', () => {
   });
 });
 
-describe('phone chat', () => {
+describe('phone chat, removed (#40, #62)', () => {
   const QID = '223e4567-e89b-42d3-a456-426614174001';
   const turn = { qid: QID, question: 'q', askedAt: '2026-10-20T10:00:00.000Z', steps: [{ kind: 'pane', id: 's1', name: 'api' }] };
-  const snap = { type: 'snapshot', protocol: PHONE_PROTOCOL, sessions: [], capabilities: { claude: { freeTextAnswer: true }, codex: { freeTextAnswer: true }, cursor: { freeTextAnswer: true }, omp: { freeTextAnswer: true } }, daemon: { version: '1.0.0', name: 'pc' } };
-  it('accepts a turn and refuses a cwd in a proposal or a path in a step', () => {
-    expect(() => PhoneServerMessageSchema.parse({ type: 'chat.done', qid: QID, turn: { ...turn, answer: 'a', proposals: [{ project: 'p', tool: 'claude', prompt: 'go' }], relay: { id: 's1', name: 'api', tool: 'claude', text: 'x' } } })).not.toThrow();
-    // A failed relay carries the PC's code, never its text.
-    expect(() => PhoneServerMessageSchema.parse({ type: 'chat.done', qid: QID, turn: { ...turn, relay: { id: 's1', name: 'api', tool: 'claude', text: 'x', failed: true, code: 'read_only' } } })).not.toThrow();
-    expect(() => PhoneServerMessageSchema.parse({ type: 'chat.done', qid: QID, turn: { ...turn, relay: { id: 's1', name: 'api', tool: 'claude', text: 'x', failed: true, error: 'boom' } } })).toThrow();
-    expect(() => PhoneServerMessageSchema.parse({ type: 'chat.done', qid: QID, turn: { ...turn, proposals: [{ project: 'p', tool: 'claude', cwd: '/home/x' }] } })).toThrow();
-    expect(() => PhoneServerMessageSchema.parse({ type: 'chat.done', qid: QID, turn: { ...turn, steps: [{ kind: 'repo', path: '/etc/passwd' }] } })).toThrow();
+  it('reduces an older phone\'s chat messages to their name, chat.ask to its qid, the ops to their op', () => {
+    expect(PhoneClientMessageSchema.parse({ type: 'chat.ask', qid: QID, text: '  hi ', attachments: ['f'.repeat(64)] })).toEqual({ type: 'chat.ask', qid: QID });
+    for (const type of ['chat.cancel', 'chat.reset', 'chat.history', 'chat.conversations', 'chat.conversation']) {
+      expect(PhoneClientMessageSchema.parse({ type, qid: QID, id: 'c1' })).toEqual({ type });
+    }
+    const assertion = { id: 'a', clientDataJSON: 'b', authenticatorData: 'c', signature: 'd' };
+    for (const type of ['chat.relay', 'chat.relay.cancel', 'chat.launch', 'chat.close', 'chat.task', 'chat.act', 'chat.ignore', 'point.act', 'point.later', 'operator.read']) {
+      expect(PhoneClientMessageSchema.parse({ type, op: OP, qid: QID, rows: [0, 0], deny: true, assertion })).toEqual({ type, op: OP });
+    }
+    expect(() => PhoneClientMessageSchema.parse({ type: 'chat.ask', qid: 'nope' })).toThrow();
+    expect(() => PhoneClientMessageSchema.parse({ type: 'chat.act', qid: QID })).toThrow();
   });
-  it('parses the server messages', () => {
+  it('no longer parses the PC\'s chat messages, but chat.error', () => {
     for (const m of [
       { type: 'chat.history', turns: [turn] },
       { type: 'chat.step', qid: QID, step: { kind: 'git', id: 's1' } },
       { type: 'chat.delta', qid: QID, text: 'abc' },
-      { type: 'chat.error', qid: QID, code: 'busy' }
-    ]) expect(() => PhoneServerMessageSchema.parse(m)).not.toThrow();
+      { type: 'chat.done', qid: QID, turn }
+    ]) expect(() => PhoneServerMessageSchema.parse(m)).toThrow();
+    expect(PhoneServerMessageSchema.parse({ type: 'chat.error', qid: QID, code: 'failed' })).toEqual({ type: 'chat.error', qid: QID, code: 'failed' });
     expect(() => PhoneServerMessageSchema.parse({ type: 'chat.error', qid: QID, code: 'boom' })).toThrow();
   });
-  it('checks the client messages', () => {
-    for (const m of [
-      { type: 'chat.ask', qid: QID, text: '  hi ' }, { type: 'chat.cancel', qid: QID }, { type: 'chat.reset' }, { type: 'chat.history' },
-      { type: 'chat.relay', op: OP, qid: QID }, { type: 'chat.relay.cancel', op: OP, qid: QID }, { type: 'chat.launch', op: OP, qid: QID, rows: [0, 7] },
-      { type: 'confirm.prepare', purpose: 'launch', qid: QID }
-    ]) expect(() => PhoneClientMessageSchema.parse(m)).not.toThrow();
-    expect(PhoneClientMessageSchema.parse({ type: 'chat.ask', qid: QID, text: '  hi ' })).toMatchObject({ text: 'hi' });
-    expect(() => PhoneClientMessageSchema.parse({ type: 'chat.ask', qid: 'nope', text: 'hi' })).toThrow();
-    // Blank text is the gateway's to judge: an image may stand alone.
-    expect(PhoneClientMessageSchema.parse({ type: 'chat.ask', qid: QID, text: '   ' })).toMatchObject({ text: '' });
-    expect(() => PhoneClientMessageSchema.parse({ type: 'chat.launch', op: OP, qid: QID, rows: [8] })).toThrow();
-    expect(() => PhoneClientMessageSchema.parse({ type: 'chat.launch', op: OP, qid: QID, rows: [0, 0] })).toThrow();
+  it('drops the chat\'s purposes from confirm.prepare', () => {
+    expect(PhoneClientMessageSchema.parse({ type: 'confirm.prepare', purpose: 'launch', qid: QID, item: 'x', pointAnswer: 'a', suggest: true })).toEqual({ type: 'confirm.prepare', purpose: 'launch' });
   });
-  it('carries the close card, strictly', () => {
-    const row = { id: 's1', name: 'Arlo', tool: 'claude', how: 'killed', closedAt: '2026-10-20T10:00:00.000Z' };
-    expect(() => PhoneChatTurnSchema.parse({ ...turn, closes: [row] })).not.toThrow();
-    expect(() => PhoneChatTurnSchema.parse({ ...turn, closes: [{ ...row, error: 'busy' }] })).toThrow();
-    expect(() => PhoneChatTurnSchema.parse({ ...turn, closes: [] })).toThrow();
-    expect(ConfirmPurposeSchema.parse('close')).toBe('close');
-  });
-  it('carries the generic rows without their args, strictly', () => {
-    const row = { action: 'task.cancel', summary: 'Annuler **Pagination**', risk: 'destructive', session: 's1' };
-    expect(() => PhoneChatTurnSchema.parse({ ...turn, actions: [row] })).not.toThrow();
-    expect(() => PhoneChatTurnSchema.parse({ ...turn, actions: [{ ...row, state: 'refused' }] })).not.toThrow();
-    expect(() => PhoneChatTurnSchema.parse({ ...turn, actions: [{ ...row, args: { task: 't91b0d4' } }] })).toThrow();
-    expect(() => PhoneChatTurnSchema.parse({ ...turn, actions: [{ ...row, error: 'boom' }] })).toThrow();
-    expect(ConfirmPurposeSchema.parse('act')).toBe('act');
-    // Its words for the phone's own language, a cut detail, an error as a code, an action this PWA does not know yet.
-    expect(() => PhoneChatTurnSchema.parse({ ...turn, actions: [{ ...row, action: 'task.later', vars: { task: 'api' }, detail: 'x…', detailCut: true, state: 'failed', code: 'failed' }] })).not.toThrow();
-    expect(() => PhoneChatTurnSchema.parse({ ...turn, actions: [{ ...row, code: 'x'.repeat(41) }] })).toThrow();
-  });
-  it('carries an ignored turn, and chat.ignore', () => {
-    expect(() => PhoneChatTurnSchema.parse({ ...turn, ignoredAt: '2026-10-20T10:00:00.000Z' })).not.toThrow();
-    expect(PhoneClientMessageSchema.parse({ type: 'chat.ignore', op: OP, qid: QID })).toEqual({ type: 'chat.ignore', op: OP, qid: QID });
-    expect(PhoneClientMessageSchema.parse({ type: 'chat.ignore', op: OP, qid: QID, undo: true })).toMatchObject({ undo: true });
-    expect(() => PhoneClientMessageSchema.parse({ type: 'chat.ignore', op: OP, qid: 'nope' })).toThrow();
-  });
-  it('checks the chat.act client message', () => {
-    const assertion = { id: 'a', clientDataJSON: 'b', authenticatorData: 'c', signature: 'd' };
-    for (const m of [{ type: 'chat.act', op: OP, qid: QID }, { type: 'chat.act', op: OP, qid: QID, rows: [1, 0], confirmed: true, assertion }]) expect(() => PhoneClientMessageSchema.parse(m)).not.toThrow();
-    expect(() => PhoneClientMessageSchema.parse({ type: 'chat.act', op: OP, qid: QID, rows: [0, 0] })).toThrow();
-    expect(PhoneClientMessageSchema.parse({ type: 'chat.act', op: OP, qid: QID, rows: [0], deny: true })).toMatchObject({ deny: true });
-    expect(() => PhoneClientMessageSchema.parse({ type: 'chat.act', op: OP, qid: QID, deny: false })).toThrow();
-    expect(() => PhoneChatTurnSchema.parse({ ...turn, actions: [{ action: 'session.decide', summary: 'Accepter', risk: 'destructive', state: 'denied', doneAt: '2026-10-20T10:00:00.000Z' }] })).not.toThrow();
-    expect(PhoneClientMessageSchema.parse({ type: 'chat.act', op: OP, qid: QID, args: { task: 'x' } })).not.toHaveProperty('args');
-  });
-  it('checks the chat.close client message', () => {
-    const assertion = { id: 'a', clientDataJSON: 'b', authenticatorData: 'c', signature: 'd' };
-    for (const m of [{ type: 'chat.close', op: OP, qid: QID }, { type: 'chat.close', op: OP, qid: QID, rows: [0, 2], assertion }]) expect(() => PhoneClientMessageSchema.parse(m)).not.toThrow();
-    expect(() => PhoneClientMessageSchema.parse({ type: 'chat.close', op: OP, qid: QID, rows: [0, 0] })).toThrow();
-    expect(() => PhoneClientMessageSchema.parse({ type: 'chat.close', op: OP, qid: QID, rows: [8] })).toThrow();
-  });
-  it('keeps a snapshot without chat valid and accepts chat: true', () => {
-    expect(() => PhoneServerMessageSchema.parse({ ...snap, device: { confirm: true } })).not.toThrow();
-    expect(() => PhoneServerMessageSchema.parse({ ...snap, device: { confirm: true, chat: true } })).not.toThrow();
-  });
-  it('accepts a chat push payload', () => {
-    expect(PushPayloadSchema.safeParse({ v: 1, kind: 'chat', title: 'Ledge a répondu', body: 'Touchez pour lire la réponse.', url: '/#/chat', badge: 0, tag: 'chat' }).success).toBe(true);
+  it('no longer takes a chat push payload', () => {
+    expect(PushPayloadSchema.safeParse({ v: 1, kind: 'chat', title: 'Ledge a répondu', body: 'Touchez pour lire la réponse.', url: '/#/chat', badge: 0, tag: 'chat' }).success).toBe(false);
   });
 });
 
@@ -315,12 +266,9 @@ describe('phone attachments', () => {
     expect(padPlain(json)).not.toBeNull();
   });
 
-  it('takes attachments on a chat question and a turn, and sends the three answers', () => {
+  it('sends the three answers', () => {
     const id = 'f'.repeat(64);
-    expect(PhoneClientMessageSchema.parse({ type: 'chat.ask', qid: QID, text: '  ', attachments: [id] })).toMatchObject({ text: '', attachments: [id] });
     const ref = { id, mime: 'image/png', width: 5, height: 5, bytes: 30, preview: false };
-    expect(() => PhoneChatTurnSchema.parse({ qid: QID, question: 'q', askedAt: '2026-10-20T10:00:00.000Z', steps: [], attachments: [ref] })).not.toThrow();
-    expect(() => PhoneChatTurnSchema.parse({ qid: QID, question: 'q', askedAt: '2026-10-20T10:00:00.000Z', steps: [], attachments: Array(6).fill(ref) })).toThrow();
     expect(PhoneServerMessageSchema.parse({ type: 'attachment.stored', requestId: 'r1', ref }).type).toBe('attachment.stored');
     expect(PhoneServerMessageSchema.parse({ type: 'attachment.data', requestId: 'r1', attachment: id, mime: 'image/png', data: 'AAAA' }).type).toBe('attachment.data');
     expect(PhoneServerMessageSchema.parse({ type: 'attachment.error', requestId: 'r1', reason: 'too_large' }).type).toBe('attachment.error');
@@ -488,6 +436,8 @@ describe('phone settings (Réglages)', () => {
   it('takes a device\'s whole settings, and nothing beside them', () => {
     expect(PhoneClientMessageSchema.parse({ type: 'device.prefs', op: OP, prefs })).toEqual({ type: 'device.prefs', op: OP, prefs });
     expect(() => PhoneClientMessageSchema.parse({ type: 'device.prefs', op: OP, prefs: { ...prefs, quietUntil: null, chatTool: null } })).not.toThrow();
+    // #62: the chat's settings are an older phone's; a newer one sends none.
+    expect(() => PhoneClientMessageSchema.parse({ type: 'device.prefs', op: OP, prefs: { notify: { finished: true, decision: false }, quietUntil: null } })).not.toThrow();
     expect(() => PhoneClientMessageSchema.parse({ type: 'device.prefs', op: OP, prefs: { ...prefs, terminalInput: true } })).toThrow();
     expect(() => PhoneClientMessageSchema.parse({ type: 'device.prefs', op: OP, prefs: { ...prefs, notify: { ...prefs.notify, request: false } } })).toThrow();
     expect(() => PhoneClientMessageSchema.parse({ type: 'device.prefs', op: OP, prefs: { ...prefs, chatTool: 'bash' } })).toThrow();

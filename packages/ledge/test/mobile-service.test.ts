@@ -297,8 +297,10 @@ describe('mobile access service', () => {
     expect(s.prefsOf('x')).toEqual(DEFAULT_DEVICE_PREFS);
     const prefs = { notify: { finished: false, chat: true, decision: false }, quietUntil: '2026-11-06T07:00:00.000Z', chatTool: 'omp' as const };
     s.setPrefs('x', prefs);
-    expect(s.prefsOf('x')).toEqual(prefs);
-    expect(readDevices()[0]!.prefs).toEqual(prefs);
+    // An older phone's chat settings are taken and dropped (#62).
+    const kept = { notify: { finished: false, decision: false }, quietUntil: '2026-11-06T07:00:00.000Z' };
+    expect(s.prefsOf('x')).toEqual(kept);
+    expect(readDevices()[0]!.prefs).toEqual(kept);
     expect(() => s.setPrefs('nobody', prefs)).toThrow(/device/);
     expect(() => s.setPrefs('x', { ...prefs, chatTool: 'bash' } as never)).toThrow();
     expect(s.prefsOf('nobody')).toEqual(DEFAULT_DEVICE_PREFS);

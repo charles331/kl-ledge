@@ -60,12 +60,12 @@ describe('Réglages: notifications of this device', () => {
     expect(screen.getByText('Aucune notification sur cet appareil pendant ce temps.')).toBeInTheDocument();
   });
 
-  it('the switch sends the whole settings with that kind off, the hidden kinds kept as they were', async () => {
+  it('the switch sends the whole settings with that kind off, without the chat\'s (#62)', async () => {
     const t = app('ready', { hash: '#/connection' });
     act(() => t.deliver(snap()));
     fireEvent.click(screen.getByRole('switch', { name: 'Décision à prendre' }));
     const sent = t.of('device.prefs');
-    expect(sent.map(m => m.prefs.notify)).toEqual([{ finished: true, chat: true, decision: false }]);
+    expect(sent.map(m => m.prefs)).toEqual([{ notify: { finished: true, decision: false }, quietUntil: null }]);
     act(() => t.deliver(result(sent[0]!.op, 'applied')));
     act(() => t.deliver(snap({ prefs: { ...DEFAULT_DEVICE_PREFS, notify: { finished: true, chat: true, decision: false } } })));
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Décision à prendre' })).not.toBeChecked());

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ChatTurnSchema, PhoneChatTurnSchema, PhoneClientMessageSchema, PointItemSchema, OperatorNoticeSchema, PushPayloadSchema, parseClientMessage, parseServerMessage } from '../src/index.js';
+import { PhoneClientMessageSchema, PointItemSchema, OperatorNoticeSchema, PushPayloadSchema, parseClientMessage, parseServerMessage } from '../src/index.js';
 
 const AT = '2026-11-13T10:00:00.000Z';
 const OP = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
@@ -7,14 +7,6 @@ const item = { id: 'session.request:7f3a', event: 12, group: 'atoi', tone: 'perm
 const point = { since: AT, lead: 'Deux choses pour toi.', leadBy: 'agent', items: [item] };
 
 describe('operator protocol', () => {
-  it('a point turn parses with by ledge, an empty question and a point', () => {
-    const turn = { qid: 'q1', question: '', askedAt: AT, steps: [], by: 'ledge', point };
-    expect(ChatTurnSchema.parse(turn)).toMatchObject({ by: 'ledge', question: '', point: { items: [{ id: item.id }] } });
-    expect(PhoneChatTurnSchema.parse({ ...turn, qid: OP })).toMatchObject({ by: 'ledge' });
-  });
-  it('a turn without point still parses', () => {
-    expect(ChatTurnSchema.parse({ qid: 'q1', question: 'Salut', askedAt: AT, steps: [] }).point).toBeUndefined();
-  });
   it('PointItem rejects more than 4 answers', () => {
     const answers = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `a${i}`, label: 'Ok', style: 'plain' }));
     expect(PointItemSchema.safeParse({ ...item, answers: answers(4) }).success).toBe(true);
