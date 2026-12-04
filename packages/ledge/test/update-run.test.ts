@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import type { DaemonInfo, ServerMessage } from '@ledge/protocol';
-import { createDaemonUpdater, npmCommand, npmEnv, lastLines, realUpdaterDeps, setupCommand, redactNetwork, errorLine, installedRoot, rootOf, SETUP_COMMAND, type UpdaterDeps } from '../src/update/run-update.js';
+import { checkCommand, createDaemonUpdater, npmCommand, npmEnv, lastLines, realUpdaterDeps, setupCommand, redactNetwork, errorLine, installedRoot, rootOf, SETUP_COMMAND, type UpdaterDeps } from '../src/update/run-update.js';
 
 const NPM_INFO: DaemonInfo = { version: '0.2.2', install: 'npm', systemd: true };
 function deps(over: Partial<UpdaterDeps> = {}): UpdaterDeps & { calls: string[] } {
@@ -14,9 +15,21 @@ function deps(over: Partial<UpdaterDeps> = {}): UpdaterDeps & { calls: string[] 
     npm: async cmd => { calls.push(`npm ${cmd.file} ${cmd.args.join(' ')}`); return { code: 0, output: 'added 1 package' }; },
     npmRoot: async (npm, version) => { calls.push(`root ${npm} ${version}`); return '/home/u/.local/share/nvm/v26.7.0/lib/node_modules'; },
     setup: async cmd => { calls.push(`setup ${cmd.file} ${cmd.args.join(' ')}`); return { code: 0, output: 'Claude Code hooks already present' }; },
+    check: async cmd => { calls.push(`check ${cmd.file} ${cmd.args.join(' ')}`); return { code: 0, output: '0.3.0\n' }; },
     restart: async () => { calls.push('restart'); return 0; }, save: async () => { calls.push('save'); },
     ...over
   };
+}
+/** Runs a command for real, as the daemon's `check` does: its exit code and its output. */
+const run = (cmd: { file: string; args: string[] }) => new Promise<{ code: number; output: string }>(res =>
+  execFile(cmd.file, cmd.args, (e, stdout, stderr) => res({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, output: `${stdout}\n${stderr}` })));
+/** A global `node_modules` holding version 0.3.0 of the package, its CLI made of `cli`. */
+function installed(cli: string): string {
+  const root = mkdtempSync(join(tmpdir(), 'ledge-update-'));
+  mkdirSync(join(root, '@paradow', 'ledge', 'dist', 'cli'), { recursive: true });
+  writeFileSync(join(root, '@paradow', 'ledge', 'package.json'), '{"version":"0.3.0","type":"module"}');
+  writeFileSync(join(root, '@paradow', 'ledge', 'dist', 'cli', 'index.js'), cli);
+  return root;
 }
 const collect = () => { const sent: ServerMessage[] = []; return { sent, send: (m: ServerMessage) => { sent.push(m); } }; };
 
@@ -90,6 +103,8 @@ describe('createDaemonUpdater', () => {
     expect(d.calls).toEqual([
       'npm /home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.3.0',
       'root /home/u/.local/share/nvm/v26.7.0/bin/npm 0.3.0',
+      // #82: the new version is run once, as the service will run it, before its setup points anything at it.
+      'check /home/u/.local/share/nvm/v26.7.0/bin/node /home/u/.local/share/nvm/v26.7.0/lib/node_modules/@paradow/ledge/dist/cli/index.js --version',
       'setup /home/u/.local/share/nvm/v26.7.0/bin/node /home/u/.local/share/nvm/v26.7.0/lib/node_modules/@paradow/ledge/dist/cli/index.js setup --from-update',
       'save', 'restart'
     ]);
@@ -115,17 +130,70 @@ describe('createDaemonUpdater', () => {
   // back) and nothing runs the new version before it. A new daemon that cannot start (here its CLI throws
   // MODULE_NOT_FOUND on load, as in the issue) replaces a working one, and systemd restarts it in a loop.
   it('does not restart into a new version whose daemon cannot start, and says so (#82)', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'ledge-update-'));
-    const cli = join(root, '@paradow', 'ledge', 'dist', 'cli');
-    mkdirSync(cli, { recursive: true });
-    writeFileSync(join(root, '@paradow', 'ledge', 'package.json'), '{"version":"0.3.0","type":"module"}');
-    writeFileSync(join(cli, 'index.js'), "import './missing-module.js';\n");
-    const d = deps({ execPath: process.execPath, npmRoot: async () => root });
+    const root = installed("import './missing-module.js';\n");
+    const d = deps({ execPath: process.execPath, npmRoot: async () => root, check: run });
     const u = createDaemonUpdater(d); const { sent, send } = collect();
     await u.update('0.3.0', send);
     expect(d.calls).not.toContain('restart');
     expect(sent.at(-1)).toMatchObject({ type: 'update.failed', version: '0.3.0' });
     expect(u.running()).toBe(false);
+  });
+  it('a new version that does not load: the running one is put back, its setup run, the old daemon never stopped (#82)', async () => {
+    const d = deps({ check: async cmd => { d.calls.push(`check ${cmd.args.at(-1)}`); return { code: 1, output: "ledge: Cannot find package 'ws' imported from /n/lib/node_modules/@paradow/ledge/dist/cli/main.js\n" }; } });
+    const u = createDaemonUpdater(d); const { sent, send } = collect();
+    await u.update('0.3.0', send);
+    expect(d.calls).toEqual([
+      'npm /home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.3.0',
+      'root /home/u/.local/share/nvm/v26.7.0/bin/npm 0.3.0',
+      'check --version',
+      // The running version (0.2.2) installed again, and its own setup: the unit, the hooks and the launcher back on it.
+      'npm /home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.2.2',
+      'root /home/u/.local/share/nvm/v26.7.0/bin/npm 0.2.2',
+      'setup /home/u/.local/share/nvm/v26.7.0/bin/node /home/u/.local/share/nvm/v26.7.0/lib/node_modules/@paradow/ledge/dist/cli/index.js setup --from-update'
+    ]);
+    // Neither the journal's save nor the restart: the old daemon keeps running.
+    expect(d.calls).not.toContain('save');
+    expect(d.calls).not.toContain('restart');
+    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: "ledge: Cannot find package 'ws' imported from /n/lib/node_modules/@paradow/ledge/dist/cli/main.js",
+      command: '/home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.2.2' });
+    expect(u.running()).toBe(false);
+  });
+  it('update.failed carries the error line of the new version that crashed on load (#82)', async () => {
+    const root = installed("import './missing-module.js';\n");
+    const d = deps({ execPath: process.execPath, npmRoot: async () => root, check: run });
+    const { sent, send } = collect();
+    await createDaemonUpdater(d).update('0.3.0', send);
+    const failed = sent.at(-1) as Extract<ServerMessage, { type: 'update.failed' }>;
+    expect(failed).toMatchObject({ reason: 'npm-failed', command: `${npmCommand(process.execPath, '0.2.2').file} i -g @paradow/ledge@0.2.2` });
+    expect(failed.detail).toMatch(/^Error \[ERR_MODULE_NOT_FOUND\]: Cannot find module '.*missing-module\.js'/);
+  });
+  it('a new version that runs as another one is put back too (#82)', async () => {
+    const root = installed("console.log('0.2.9');\n");
+    const d = deps({ execPath: process.execPath, npmRoot: async () => root, check: run });
+    const { sent, send } = collect();
+    await createDaemonUpdater(d).update('0.3.0', send);
+    expect(d.calls).toContain(`npm ${npmCommand(process.execPath, '0.2.2').file} i -g @paradow/ledge@0.2.2`);
+    expect(d.calls).not.toContain('restart');
+    expect(sent.at(-1)).toMatchObject({ reason: 'npm-failed', detail: '@paradow/ledge@0.3.0 runs as 0.2.9' });
+  });
+  it('a new version that loads and says its version is set up and restarted into (#82)', async () => {
+    const root = installed("console.log('0.3.0');\n");
+    const d = deps({ execPath: process.execPath, npmRoot: async () => root, check: run });
+    await createDaemonUpdater(d).update('0.3.0', collect().send);
+    expect(d.calls.at(-1)).toBe('restart');
+    expect(d.calls.filter(c => c.startsWith('npm'))).toHaveLength(1);
+  });
+  it('the running version not put back either: no restart, the command that puts it back is given (#82)', async () => {
+    const d = deps({ check: async () => ({ code: 1, output: 'Error: boom\n' }),
+      npm: async cmd => { d.calls.push(`npm ${cmd.args.at(-1)}`); return cmd.args.at(-1)!.endsWith('0.2.2') ? { code: 1, output: 'npm ERR! network' } : { code: 0, output: '' }; } });
+    const { sent, send } = collect();
+    await createDaemonUpdater(d).update('0.3.0', send);
+    expect(d.calls).not.toContain('restart');
+    expect(d.calls.filter(c => c.startsWith('setup'))).toEqual([]);
+    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: 'Error: boom', command: '/home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.2.2' });
+  });
+  it('checkCommand runs the installed copy\'s CLI with the daemon node, as the unit does', () => {
+    expect(checkCommand('/n/v26/bin/node', '/n/v26/lib/node_modules')).toEqual({ file: '/n/v26/bin/node', args: ['/n/v26/lib/node_modules/@paradow/ledge/dist/cli/index.js', '--version'] });
   });
   it('runs no setup when npm failed', async () => {
     const d = deps({ npm: async () => ({ code: 1, output: 'npm ERR!' }) });

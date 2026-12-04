@@ -10,6 +10,7 @@ import { NETWORK_VARS } from '../cli/setup.js';
 export const PACKAGE = '@paradow/ledge';
 const NPM_TIMEOUT_MS = 3 * 60_000;
 const SETUP_TIMEOUT_MS = 60_000;
+const CHECK_TIMEOUT_MS = 30_000;
 const RESTART_COMMAND = 'systemctl --user restart ledge-daemon';
 /** What the person runs in WSL when the update's own setup failed. */
 export const SETUP_COMMAND = 'ledge setup';
@@ -24,6 +25,13 @@ export const lastLines = (output: string, n = 3) => output.split('\n').map(l => 
  * restart to the update and skips the wsl.exe check (setup.ts).
  */
 export const setupCommand = (execPath: string, npmRoot: string) => ({ file: execPath, args: [join(npmRoot, PACKAGE, 'dist', 'cli', 'index.js'), 'setup', '--from-update'] });
+
+/**
+ * The version npm just installed, run once as the service will run it (the daemon's node, that copy's script) before anything
+ * points at it (#82): `--version` loads the whole CLI bundle, the daemon included, so a version that cannot load fails here
+ * instead of in a restart loop under systemd. It prints its version, which must be the one asked for.
+ */
+export const checkCommand = (execPath: string, npmRoot: string) => ({ file: execPath, args: [join(npmRoot, PACKAGE, 'dist', 'cli', 'index.js'), '--version'] });
 
 /**
  * The line of setup's output that says what went wrong: its own `ledge: …` message, else the error Node printed when it
@@ -71,6 +79,8 @@ export interface UpdaterDeps {
   npmRoot: (npm: string, version: string) => Promise<string | null>;
   /** Runs the new version's setup; its output has no network value. */
   setup: (cmd: { file: string; args: string[] }) => Promise<{ code: number; output: string }>;
+  /** Runs the new version once (`checkCommand`); its output has no network value. */
+  check: (cmd: { file: string; args: string[] }) => Promise<{ code: number; output: string }>;
   /** The exit code of the restart request. */
   restart: () => Promise<number>;
   save: () => Promise<void>;
@@ -82,6 +92,10 @@ export interface UpdaterDeps {
  * Then the new version's `ledge setup` rewrites the hooks and the unit (new node or script path, proxy lines kept). When it
  * fails (reported as `no-systemd` with `setup`, see SetupFailedSchema), the daemon is not restarted: npm's files are on disk, but a setup that fails can mean a broken install, and the
  * running daemon is the one that can still report it and take another update; the person is told to run `ledge setup`.
+ * Before the setup, the new version is run once (`checkCommand`, #82): when it does not load, nothing points at it, the
+ * running daemon is not restarted, npm puts the running version back and its own setup puts back the unit, the hooks and
+ * the launcher (~/.local/bin/ledge, which npm's install may have replaced by its link). The failure is a failed install
+ * (`npm-failed`, the new version's error line in `detail`), as the clients already show it: nothing changed.
  */
 export function createDaemonUpdater(deps: UpdaterDeps) {
   let busy = false; let restarting = false;
@@ -108,7 +122,22 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
       /** The version is on disk, its setup did not finish: the reason an older client already shows with its command, plus `setup`. */
       const setupFailed = (detail: string) => send({ type: 'update.failed', version, reason: 'no-systemd', setup: true, detail, command: SETUP_COMMAND });
       // Where a throw lands: before npm succeeded nothing changed; after, the version is installed and only what is left is reported.
-      let phase: 'install' | 'setup' | 'restart' = 'install';
+      let phase: 'install' | 'check' | 'setup' | 'restart' = 'install';
+      const previous = npmCommand(deps.execPath ?? process.execPath, info.version);
+      /**
+       * The new version does not load (#82): the running one is installed again, then its setup run, and the update reported
+       * failed with `detail`. Should that fail too, the files on disk are the new version's: the command to put the running
+       * one back is the one given.
+       */
+      const rollBack = async (detail: string): Promise<void> => {
+        log(`update: ${version} does not load (${detail}): ${previous.file} ${previous.args.join(' ')}`);
+        const back = await deps.npm(previous);
+        const root = back.code === 0 ? await deps.npmRoot(previous.file, info.version) : null;
+        const s = root ? await deps.setup(setupCommand(deps.execPath ?? process.execPath, root)) : null;
+        if (s?.code === 0) log(`update: ${info.version} put back`);
+        else log(`update: ${info.version} not put back (npm ${back.code}${s ? `, setup ${s.code}` : ''})\n${back.output}${s ? `\n${s.output}` : ''}`);
+        send({ type: 'update.failed', version, reason: 'npm-failed', detail, command: `${previous.file} ${previous.args.join(' ')}` });
+      };
       try {
         if (await deps.atRisk()) return send({ type: 'update.failed', version, reason: 'sessions-at-risk' });
         send({ type: 'update.progress', version, step: 'installing' });
@@ -122,6 +151,11 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
           log(`update: ${detail}, setup not run`);
           return setupFailed(detail);
         }
+        phase = 'check';
+        const c = await deps.check(checkCommand(deps.execPath ?? process.execPath, root));
+        const said = c.output.split('\n').map(l => l.trim()).filter(Boolean).at(-1);
+        if (c.code !== 0 || said !== version) return await rollBack(c.code !== 0 ? errorLine(c.output) : `${PACKAGE}@${version} runs as ${said ?? 'nothing'}`);
+        phase = 'setup';
         const setup = setupCommand(deps.execPath ?? process.execPath, root);
         log(`update: ${setup.file} ${setup.args.join(' ')}`);
         const s = await deps.setup(setup);
@@ -135,6 +169,8 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
         log(`update: ${(e as Error).stack ?? String(e)}`);
         const detail = e instanceof Error ? e.message : String(e);
         if (phase === 'install') send({ type: 'update.failed', version, reason: 'npm-failed', detail });
+        // The check or the putting back threw: the new version may be on disk, the way back is the command given.
+        else if (phase === 'check') send({ type: 'update.failed', version, reason: 'npm-failed', detail, command: `${previous.file} ${previous.args.join(' ')}` });
         else if (phase === 'setup') setupFailed(detail);
         else send({ type: 'update.failed', version, reason: 'no-systemd', detail, command: RESTART_COMMAND });
       } finally { if (!restarting) busy = false; }
@@ -178,6 +214,12 @@ export function realUpdaterDeps(opts: { info: DaemonInfo; save: () => Promise<vo
       const r = await runFile(cmd.file, cmd.args, e, { timeoutMs: SETUP_TIMEOUT_MS });
       const output = redactNetwork(`${r.stdout}\n${r.stderr}`, { ...process.env, ...e });
       return r.code === 124 ? { code: 124, output: `${output}\nledge setup timed out after 1 minute` } : { code: r.code, output };
+    },
+    check: async cmd => {
+      const e = await env();
+      const r = await runFile(cmd.file, cmd.args, e, { timeoutMs: CHECK_TIMEOUT_MS });
+      const output = redactNetwork(`${r.stdout}\n${r.stderr}`, { ...process.env, ...e });
+      return r.code === 124 ? { code: 124, output: `${output}\nledge --version timed out after 30 seconds` } : { code: r.code, output };
     },
     // --no-block: this systemctl runs inside the cgroup being stopped; the job must not depend on it staying alive.
     restart: async () => (await runFile('systemctl', ['--user', 'restart', '--no-block', SERVICE])).code,
