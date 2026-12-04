@@ -344,9 +344,12 @@ export type DevicePrefs = z.infer<typeof DevicePrefsSchema>;
 export const DEFAULT_DEVICE_PREFS: DevicePrefs = { notify: { finished: true, decision: true }, quietUntil: null };
 /** The kinds of notification a device may turn off: the others (requests, questions, `resolved`) are always sent. */
 export type MutableNotification = 'finished' | 'decision';
-/** The settings without the chat's two (#62): what the PC keeps and a phone sends. */
+/** The settings without the chat's two (#62): what the PC keeps, and what a phone sends from the next version on. */
 export const withoutChatPrefs = (p: DevicePrefs): DevicePrefs => ({ notify: { finished: p.notify.finished, decision: p.notify.decision }, quietUntil: p.quietUntil });
-/** The settings as a phone of 0.73 or before reads them: its schema requires the chat's two, given their old defaults (#62). */
+/**
+ * The settings with the chat's two at their old defaults (#62): a phone of 0.73 or before requires them in its snapshot, and a PC of
+ * 0.73 or before in device.prefs, so the phone still sends this for one version.
+ */
 export const withOlderPhonePrefs = (p: DevicePrefs): DevicePrefs => ({ ...p, notify: { ...p.notify, chat: true }, chatTool: null });
 
 /** What the daemon accepts from a phone: this union is the whitelist. */

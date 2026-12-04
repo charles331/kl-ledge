@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { DEFAULT_DEVICE_PREFS, type DevicePrefs } from '@ledge/protocol';
 import { initMotion, readReduced, setReducedMotion } from '../../src/motion';
 import { pauseEnd, shownUntil } from '../../src/screens/Settings';
@@ -60,16 +61,32 @@ describe('Réglages: notifications of this device', () => {
     expect(screen.getByText('Aucune notification sur cet appareil pendant ce temps.')).toBeInTheDocument();
   });
 
-  it('the switch sends the whole settings with that kind off, without the chat\'s (#62)', async () => {
+  it('the switch sends the whole settings with that kind off, the chat\'s two at the values a 0.73 PC expects (#62)', async () => {
     const t = app('ready', { hash: '#/connection' });
     act(() => t.deliver(snap()));
     fireEvent.click(screen.getByRole('switch', { name: 'Décision à prendre' }));
     const sent = t.of('device.prefs');
-    expect(sent.map(m => m.prefs)).toEqual([{ notify: { finished: true, decision: false }, quietUntil: null }]);
+    expect(sent.map(m => m.prefs)).toEqual([{ notify: { finished: true, decision: false, chat: true }, quietUntil: null, chatTool: null }]);
     act(() => t.deliver(result(sent[0]!.op, 'applied')));
     act(() => t.deliver(snap({ prefs: { ...DEFAULT_DEVICE_PREFS, notify: { finished: true, chat: true, decision: false } } })));
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Décision à prendre' })).not.toBeChecked());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('every device.prefs it sends still reads for a PC of 0.73, which requires the chat\'s two settings (#62)', () => {
+    // device.prefs as PhoneClientMessageSchema of 0.73 (183c6c34, packages/protocol/src/phone.ts) required it, strict at each level.
+    const olderPcPrefs = z.object({ type: z.literal('device.prefs'), op: z.string().uuid(), prefs: z.object({
+      notify: z.object({ finished: z.boolean(), chat: z.boolean(), decision: z.boolean() }).strict(),
+      quietUntil: z.string().datetime().nullable(),
+      chatTool: z.enum(['claude', 'codex', 'cursor', 'omp']).nullable()
+    }).strict() }).strict();
+    const t = app('ready', { hash: '#/connection' });
+    act(() => t.deliver(snap()));
+    fireEvent.click(screen.getByRole('switch', { name: 'Décision à prendre' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pause d’une heure' }));
+    const sent = t.of('device.prefs');
+    expect(sent).toHaveLength(2);
+    for (const m of sent) expect(olderPcPrefs.safeParse(m).success).toBe(true);
   });
 
   it('a change the PC refuses is said, and the switch shows the PC\'s value again', async () => {
