@@ -1,5 +1,5 @@
 // TEMPORARY: the phone app for the marketing site: phone.mp4 (its frames and frames.txt, which run-phone.sh assembles) and the
-// stills phone-poster.png (the video's poster, an open session), phone-a-toi.png, phone-sessions.png, phone-forge.png and phone-rig-detail.png, 1170×2532.
+// stills phone-poster.png (the video's poster, an open session), phone-sessions.png, phone-forge.png and phone-rig-detail.png, 1170×2532.
 // Master copy in apps/site/capture; run-phone.sh copies it into apps/mobile/e2e with zz-rec.ts, runs it and removes them.
 // The phone since #40: Sessions is home under three tabs (Sessions, MR/PR, Rigs), no « À toi » and no chat with Ledge; a session's
 // request is answered from its thread, OpenRig's requests head the Rigs tab. ZZ_LANG=en: the app and every fixture text in English.
@@ -255,10 +255,6 @@ test.describe('stills', () => {
       await paired(page, h);
       const go = async (hash: string) => { await page.evaluate(x => { location.hash = x; }, hash); };
       const snap = async (name: string) => { await page.evaluate(() => Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 3000))])); await page.waitForTimeout(500); await page.screenshot({ path: `${VIDEO}${name}.png` }); };
-      // phone-a-toi.png: the Sessions home with three requests waiting (the name is the old « À toi » poster's, kept because
-      // the approved mockup's assets.json maps it).
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await snap('phone-a-toi');
       // The video's poster: an open session, Luna's thread with its question, so it differs from phone-sessions.png.
       await page.getByRole('link', { name: /Luna/ }).first().click();
       await expect(page.getByRole('button', { name: OPTIONS[1]!, exact: true })).toBeVisible();

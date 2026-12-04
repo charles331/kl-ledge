@@ -55,6 +55,8 @@ test.describe('video', () => {
     const allow = card(page).getByRole('button', { name: new RegExp(`^${L('Autoriser', 'Allow')}`) });
     await expect(allow).toBeVisible();
     await wait(1900);
+    // The poster (an empty frame until #68): the permission card, open and settled, before it is answered.
+    stop.poster();
     await pointer.click(allow, 750);
     await expect.poll(() => d.received.some(m => m.type === 'session.decide')).toBe(true);
     await wait(700);
