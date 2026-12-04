@@ -34,6 +34,26 @@ function installed(cli: string, version = '0.3.0'): string {
 }
 /** npm's root per version: the new copy in `root`, the running 0.2.2 put back in a copy that loads. */
 const roots = (root: string) => { const old = installed("console.log('0.2.2');\n", '0.2.2'); return async (_npm: string, v: string) => v === '0.2.2' ? old : root; };
+/**
+ * Two node folders with a space in their names, B meant to come first on the person's PATH, and the daemon's npm next to A
+ * with npm's own `#!/usr/bin/env node` shebang: `sh(command)` runs a shown command in a real shell and returns what ran.
+ */
+function shellHarness() {
+  const tmp = mkdtempSync(join(tmpdir(), 'ledge-way-back-'));
+  const log = join(tmp, 'log');
+  const nodeDir = (name: string) => {
+    const bin = join(tmp, name, 'bin'); mkdirSync(bin, { recursive: true });
+    // A node that says which one it is, then runs the script it was given (these fakes are shell scripts).
+    writeFileSync(join(bin, 'node'), `#!/bin/sh\necho "${name} $*" >> "$LOG"\nexec /bin/sh "$@"\n`, { mode: 0o755 });
+    return bin;
+  };
+  const a = nodeDir('node A'); const b = nodeDir('node B');
+  // npm's own shebang; it records its arguments and the prefix npm derives from the node that runs it.
+  writeFileSync(join(a, 'npm'), '#!/usr/bin/env node\necho "npm $* prefix=$(dirname "$(dirname "$(command -v node)")")" >> "$LOG"\n', { mode: 0o755 });
+  const sh = (command: string) => new Promise<{ code: number; output: string; ran: string[] }>(res => execFile('/bin/sh', ['-c', command], { env: { PATH: `${b}:/usr/bin:/bin`, LOG: log } },
+    (e, stdout, stderr) => res({ code: e ? 1 : 0, output: `${stdout}${stderr}`, ran: (() => { try { return readFileSync(log, 'utf8').trimEnd().split('\n'); } catch { return []; } })() })));
+  return { tmp, a, b, sh };
+}
 const collect = () => { const sent: ServerMessage[] = []; return { sent, send: (m: ServerMessage) => { sent.push(m); } }; };
 
 describe('npmCommand', () => {
@@ -131,7 +151,7 @@ describe('createDaemonUpdater', () => {
     expect(d.calls.filter(c => !c.startsWith('check'))).toEqual(['npm /home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.3.0', 'root 0.3.0',
       'npm /home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.2.2', 'root 0.2.2',
       'setup /home/u/.local/share/nvm/v26.7.0/bin/node /n/lib/node_modules/@paradow/ledge/dist/cli/index.js setup --from-update']);
-    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: '@paradow/ledge@0.3.0 not found where npm installs it', command: '/home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.2.2' });
+    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: '@paradow/ledge@0.3.0 not found where npm installs it' });
   });
   it('a new root that cannot be asked for is put back too, its error kept (#82, review of 851337b1)', async () => {
     const d = deps(); d.npmRoot = async (npm, v) => { if (v === '0.3.0') throw new Error('spawn npm EACCES'); return '/n/lib/node_modules'; };
@@ -172,8 +192,7 @@ describe('createDaemonUpdater', () => {
     // Neither the journal's save nor the restart: the old daemon keeps running.
     expect(d.calls).not.toContain('save');
     expect(d.calls).not.toContain('restart');
-    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: "ledge: Cannot find package 'ws' imported from /n/lib/node_modules/@paradow/ledge/dist/cli/main.js",
-      command: '/home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.2.2' });
+    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: "ledge: Cannot find package 'ws' imported from /n/lib/node_modules/@paradow/ledge/dist/cli/main.js" });
     expect(u.running()).toBe(false);
   });
   it('update.failed carries the error line of the new version that crashed on load (#82)', async () => {
@@ -182,7 +201,9 @@ describe('createDaemonUpdater', () => {
     const { sent, send } = collect();
     await createDaemonUpdater(d).update('0.3.0', send);
     const failed = sent.at(-1) as Extract<ServerMessage, { type: 'update.failed' }>;
-    expect(failed).toMatchObject({ reason: 'npm-failed', command: `${npmCommand(process.execPath, '0.2.2').file} i -g @paradow/ledge@0.2.2` });
+    expect(failed.reason).toBe('npm-failed');
+    // The running version is back: nothing is left to run by hand (review of 5decc941).
+    expect(failed).not.toHaveProperty('command');
     expect(failed.detail).toMatch(/^Error \[ERR_MODULE_NOT_FOUND\]: Cannot find module '.*missing-module\.js'/);
   });
   it('a new version that runs as another one is put back too (#82)', async () => {
@@ -226,7 +247,7 @@ describe('createDaemonUpdater', () => {
     expect(d.calls).toContain('npm /home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.2.2');
     expect(d.calls.at(-1)).toMatch(/ setup --from-update$/);
     expect(d.calls).not.toContain('restart');
-    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: 'spawn /n/node EACCES', command: '/home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.2.2' });
+    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: 'spawn /n/node EACCES' });
     expect(u.running()).toBe(false);
   });
   it('the npm of the way back throws: the failure and the whole way back are given (#82, review of 09189bd7)', async () => {
@@ -303,17 +324,7 @@ describe('createDaemonUpdater', () => {
   // Review of 4235101a: npm's bin is `#!/usr/bin/env node`, so the daemon's npm retyped in a shell whose PATH starts with
   // another node ran under that node. The command is run here by a real shell, with node B first on PATH.
   it('the way back, run by a shell whose PATH starts with another node, runs npm and setup with the daemon\'s node (#82, review of 4235101a)', async () => {
-    const tmp = mkdtempSync(join(tmpdir(), 'ledge-way-back-'));
-    const log = join(tmp, 'log');
-    const nodeDir = (name: string) => {
-      const bin = join(tmp, name, 'bin'); mkdirSync(bin, { recursive: true });
-      // A node that says which one it is, then runs the script it was given (these fakes are shell scripts).
-      writeFileSync(join(bin, 'node'), `#!/bin/sh\necho "${name} $*" >> "$LOG"\nexec /bin/sh "$@"\n`, { mode: 0o755 });
-      return bin;
-    };
-    const a = nodeDir('node A'); const b = nodeDir('node B');
-    // npm's own shebang; it records its arguments and the prefix npm derives from the node that runs it.
-    writeFileSync(join(a, 'npm'), '#!/usr/bin/env node\necho "npm $* prefix=$(dirname "$(dirname "$(command -v node)")")" >> "$LOG"\n', { mode: 0o755 });
+    const { tmp, a, sh } = shellHarness();
     const restored = join(tmp, 'restored lib', 'node_modules');
     mkdirSync(join(restored, '@paradow', 'ledge', 'dist', 'cli'), { recursive: true });
     const cli = join(restored, '@paradow', 'ledge', 'dist', 'cli', 'index.js');
@@ -325,15 +336,32 @@ describe('createDaemonUpdater', () => {
     const { sent, send } = collect();
     await createDaemonUpdater(d).update('0.3.0', send);
     const failed = sent.at(-1) as Extract<ServerMessage, { type: 'update.failed' }>;
-    const shell = await new Promise<{ code: number; output: string }>(res => execFile('/bin/sh', ['-c', failed.command!], { env: { PATH: `${b}:/usr/bin:/bin`, LOG: log } },
-      (e, stdout, stderr) => res({ code: e ? 1 : 0, output: `${stdout}${stderr}` })));
-    expect(shell).toEqual({ code: 0, output: '' });
-    expect(readFileSync(log, 'utf8').trimEnd().split('\n')).toEqual([
+    expect(await sh(failed.command!)).toEqual({ code: 0, output: '', ran: [
       `node A ${join(a, 'npm')} i -g @paradow/ledge@0.2.2`,
       `npm i -g @paradow/ledge@0.2.2 prefix=${join(tmp, 'node A')}`,
       `node A ${cli} setup`,
       'cli setup'
-    ]);
+    ] });
+  });
+  // Review of 5decc941: the retry offered when the first npm fails, and the npm command given without systemd, were the bare
+  // `<npm> i -g …`, unquoted and run by whatever node comes first on the person's PATH.
+  it('the retry given when npm fails, run by a shell whose PATH starts with another node, runs with the daemon\'s node (#82, review of 5decc941)', async () => {
+    const { tmp, a, sh } = shellHarness();
+    const d = deps({ execPath: join(a, 'node'), npm: async () => ({ code: 1, output: 'npm error code ETIMEDOUT' }) });
+    const { sent, send } = collect();
+    await createDaemonUpdater(d).update('0.3.0', send);
+    const failed = sent.at(-1) as Extract<ServerMessage, { type: 'update.failed' }>;
+    expect(failed.reason).toBe('npm-failed');
+    expect(await sh(failed.command!)).toEqual({ code: 0, output: '', ran: [`node A ${join(a, 'npm')} i -g @paradow/ledge@0.3.0`, `npm i -g @paradow/ledge@0.3.0 prefix=${join(tmp, 'node A')}`] });
+  });
+  it('the npm command given without systemd, run by a shell whose PATH starts with another node, runs with the daemon\'s node (#82, review of 5decc941)', async () => {
+    const { tmp, a, sh } = shellHarness();
+    const d = deps({ execPath: join(a, 'node'), info: () => ({ ...NPM_INFO, systemd: false }) });
+    const { sent, send } = collect();
+    await createDaemonUpdater(d).update('0.3.0', send);
+    const failed = sent.at(-1) as Extract<ServerMessage, { type: 'update.failed' }>;
+    expect(failed.reason).toBe('no-systemd');
+    expect(await sh(failed.command!)).toEqual({ code: 0, output: '', ran: [`node A ${join(a, 'npm')} i -g @paradow/ledge@0.3.0`, `npm i -g @paradow/ledge@0.3.0 prefix=${join(tmp, 'node A')}`] });
   });
   it('a way back where npm reported no root names no setup, even when the daemon\'s own copy was run and set up (#82, review of 4235101a)', async () => {
     // npm 11 masks its answer as ***: the daemon's own folder holds the running version, good enough to run it, not to retype.
@@ -387,7 +415,7 @@ describe('createDaemonUpdater', () => {
   it('refuses without systemd and gives the npm command', async () => {
     const d = deps({ info: () => ({ ...NPM_INFO, systemd: false }) }); const { sent, send } = collect();
     await createDaemonUpdater(d).update('0.3.0', send);
-    expect(sent[0]).toMatchObject({ reason: 'no-systemd', command: '/home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.3.0' });
+    expect(sent[0]).toMatchObject({ reason: 'no-systemd', command: 'PATH=/home/u/.local/share/nvm/v26.7.0/bin:"$PATH" /home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.3.0' });
     expect(d.calls).toEqual([]);
   });
   it('refuses when the tmux server lives in the daemon service', async () => {
@@ -399,7 +427,8 @@ describe('createDaemonUpdater', () => {
   it('reports npm failures with its output and never restarts', async () => {
     const d = deps({ npm: async () => ({ code: 243, output: 'npm ERR! code EACCES\nnpm ERR! path /usr/local/lib/node_modules\n' }) }); const { sent, send } = collect();
     await createDaemonUpdater(d).update('0.3.0', send);
-    expect(sent.at(-1)).toMatchObject({ type: 'update.failed', reason: 'npm-failed', detail: expect.stringContaining('EACCES'), command: expect.stringContaining('@paradow/ledge@0.3.0') });
+    expect(sent.at(-1)).toMatchObject({ type: 'update.failed', reason: 'npm-failed', detail: expect.stringContaining('EACCES'),
+      command: 'PATH=/home/u/.local/share/nvm/v26.7.0/bin:"$PATH" /home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.3.0' });
     expect(d.calls).not.toContain('restart');
   });
   it('answers busy while an update runs', async () => {

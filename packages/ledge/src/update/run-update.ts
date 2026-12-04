@@ -19,6 +19,11 @@ export const SETUP_COMMAND = 'ledge setup';
 export const npmCommand = (execPath: string, version: string) => ({ file: join(dirname(execPath), 'npm'), args: ['i', '-g', `${PACKAGE}@${version}`] });
 /** A word as a POSIX shell reads it back: as is when plain, else single-quoted (a path with a space, a quote). */
 export const shellWord = (w: string) => /^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`;
+/**
+ * A command for the person's shell, run with the daemon's node first on PATH as the updater runs npm (npmEnv), every word
+ * quoted: npm's bin is `#!/usr/bin/env node`, so without it the node first on the person's PATH (another nvm version) runs it.
+ */
+export const withNode = (execPath: string, cmd: { file: string; args: string[] }) => `PATH=${shellWord(dirname(execPath))}:"$PATH" ${[cmd.file, ...cmd.args].map(shellWord).join(' ')}`;
 /** The last non-empty line of `output`, trimmed: what a `--version` said. */
 const lastLine = (output: string): string | undefined => output.split('\n').map(l => l.trim()).filter(Boolean).at(-1);
 export const lastLines = (output: string, n = 3) => output.split('\n').map(l => l.trimEnd()).filter(Boolean).slice(-n).join('\n');
@@ -132,7 +137,7 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
       if (busy) return reply({ type: 'update.failed', version, reason: 'busy' });
       const info = deps.info();
       const cmd = npmCommand(deps.execPath ?? process.execPath, version);
-      const shown = `${cmd.file} ${cmd.args.join(' ')}`;
+      const shown = withNode(deps.execPath ?? process.execPath, cmd);
       if (info.install !== 'npm') return send({ type: 'update.failed', version, reason: 'git-install', ...(info.manual ? { command: info.manual } : {}) });
       if (!info.systemd) return send({ type: 'update.failed', version, reason: 'no-systemd', command: shown });
       busy = true;
@@ -141,27 +146,21 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
       // Where a throw lands: before npm succeeded nothing changed; after, the version is installed and only what is left is reported.
       let phase: 'install' | 'check' | 'setup' | 'restart' = 'install';
       const previous = npmCommand(deps.execPath ?? process.execPath, info.version);
-      const previousShown = [previous.file, ...previous.args].map(shellWord).join(' ');
       /**
        * Where npm put the running version back, as npm itself reported it in the way back: the only folder whose setup the
        * command to retype may name, since only npm's own answer says where its install lands.
        */
       let knownRoot: string | null = null;
       /**
-       * A command for the person's shell, run with the daemon's node first on PATH, as the updater runs npm (npmEnv): npm's
-       * bin is `#!/usr/bin/env node`, so without it the node first on the person's PATH (another nvm version) would run it.
-       */
-      const withDaemonNode = (words: string[]) => `PATH=${shellWord(dirname(deps.execPath ?? process.execPath))}:"$PATH" ${words.map(shellWord).join(' ')}`;
-      /**
        * The whole way back by hand when the updater could not take it: the running version's files, then its setup, run by
        * the daemon's node from the root npm reported, as the updater runs it, never a `ledge` found on the person's PATH.
        * When npm reported no root, only npm's half is given and `detail` says why the setup's half is not.
        */
       const recovery = (detail: string): { detail: string; command: string } => {
-        const npmHalf = withDaemonNode([previous.file, ...previous.args]);
+        const npmHalf = withNode(deps.execPath ?? process.execPath, previous);
         if (!knownRoot) return { detail: `${detail}; npm's global root is unknown, its setup cannot be given`, command: npmHalf };
         const setup = setupCommand(deps.execPath ?? process.execPath, knownRoot);
-        return { detail, command: `${npmHalf} && ${withDaemonNode([setup.file, ...setup.args.filter(a => a !== '--from-update')])}` };
+        return { detail, command: `${npmHalf} && ${withNode(setup.file, { file: setup.file, args: setup.args.filter(a => a !== '--from-update') })}` };
       };
       /**
        * npm's root for `version` after `npm`, else the daemon's own folder when it holds the version (`reported` says which),
@@ -203,11 +202,12 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
        * first error, and the command given is the whole way back.
        */
       const rollBack = async (detail: string): Promise<void> => {
-        log(`update: ${version} does not load (${detail}): ${previousShown}`);
+        log(`update: ${version} does not load (${detail}): putting ${info.version} back`);
         const failed = await putBack();
         if (!failed) {
           log(`update: ${info.version} put back`);
-          return send({ type: 'update.failed', version, reason: 'npm-failed', detail, command: previousShown });
+          // Nothing is left to run by hand: the running version is back, so no command is offered.
+          return send({ type: 'update.failed', version, reason: 'npm-failed', detail });
         }
         log(`update: ${info.version} not put back: ${failed}`);
         send({ type: 'update.failed', version, reason: 'npm-failed', ...recovery(`${detail}; ${info.version} not put back: ${failed}`) });
