@@ -17,6 +17,8 @@ export const SETUP_COMMAND = 'ledge setup';
 
 /** The npm of the node running the daemon: under nvm, the one on PATH may be another node's (and need sudo). */
 export const npmCommand = (execPath: string, version: string) => ({ file: join(dirname(execPath), 'npm'), args: ['i', '-g', `${PACKAGE}@${version}`] });
+/** The last non-empty line of `output`, trimmed: what a `--version` said. */
+const lastLine = (output: string): string | undefined => output.split('\n').map(l => l.trim()).filter(Boolean).at(-1);
 export const lastLines = (output: string, n = 3) => output.split('\n').map(l => l.trimEnd()).filter(Boolean).slice(-n).join('\n');
 
 /**
@@ -79,8 +81,11 @@ export interface UpdaterDeps {
   npmRoot: (npm: string, version: string) => Promise<string | null>;
   /** Runs the new version's setup; its output has no network value. */
   setup: (cmd: { file: string; args: string[] }) => Promise<{ code: number; output: string }>;
-  /** Runs the new version once (`checkCommand`); its output has no network value. */
-  check: (cmd: { file: string; args: string[] }) => Promise<{ code: number; output: string }>;
+  /**
+   * Runs an installed copy once (`checkCommand`): `stdout` alone carries the version it says, since a Node warning on stderr
+   * is not an answer; `output` (both streams) carries the error of a copy that does not load. Neither has a network value.
+   */
+  check: (cmd: { file: string; args: string[] }) => Promise<{ code: number; stdout: string; output: string }>;
   /** The exit code of the restart request. */
   restart: () => Promise<number>;
   save: () => Promise<void>;
@@ -95,7 +100,9 @@ export interface UpdaterDeps {
  * Before the setup, the new version is run once (`checkCommand`, #82): when it does not load, nothing points at it, the
  * running daemon is not restarted, npm puts the running version back and its own setup puts back the unit, the hooks and
  * the launcher (~/.local/bin/ledge, which npm's install may have replaced by its link). The failure is a failed install
- * (`npm-failed`, the new version's error line in `detail`), as the clients already show it: nothing changed.
+ * (`npm-failed`, the new version's error line in `detail`), as the clients already show it: nothing changed. The copy put
+ * back is run once too: should putting it back fail anywhere, `detail` says where after the first error and `command` is
+ * the whole way back (npm, then setup), since the service's path may then hold a copy that does not load.
  */
 export function createDaemonUpdater(deps: UpdaterDeps) {
   let busy = false; let restarting = false;
@@ -124,19 +131,44 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
       // Where a throw lands: before npm succeeded nothing changed; after, the version is installed and only what is left is reported.
       let phase: 'install' | 'check' | 'setup' | 'restart' = 'install';
       const previous = npmCommand(deps.execPath ?? process.execPath, info.version);
+      const previousShown = `${previous.file} ${previous.args.join(' ')}`;
+      /** The whole way back by hand when the updater could not take it: the running version's files, then its setup. */
+      const recovery = `${previousShown} && ${SETUP_COMMAND}`;
+      /** A step of the way back that throws is a failed step: the way back always ends with a report. */
+      const attempt = async (step: () => Promise<{ code: number; stdout?: string; output: string }>) => {
+        try { return await step(); } catch (e) { return { code: -1, stdout: '', output: e instanceof Error ? e.message : String(e) }; }
+      };
       /**
-       * The new version does not load (#82): the running one is installed again, then its setup run, and the update reported
-       * failed with `detail`. Should that fail too, the files on disk are the new version's: the command to put the running
-       * one back is the one given.
+       * Puts the running version back: npm installs it again, the copy is run once as the service will run it, then its
+       * setup puts back the unit, the hooks and the launcher. Null when all of it worked, else what failed.
+       */
+      const putBack = async (): Promise<string | null> => {
+        const execPath = deps.execPath ?? process.execPath;
+        const back = await attempt(() => deps.npm(previous));
+        if (back.code !== 0) return `npm failed (${back.code}): ${errorLine(back.output)}`;
+        const root = await deps.npmRoot(previous.file, info.version).catch(() => null);
+        if (!root) return `${PACKAGE}@${info.version} not found where npm installs it`;
+        const c = await attempt(() => deps.check(checkCommand(execPath, root)));
+        const said = lastLine(c.stdout ?? '');
+        if (c.code !== 0 || said !== info.version) return c.code !== 0 ? errorLine(c.output) : `${PACKAGE}@${info.version} runs as ${said ?? 'nothing'}`;
+        const s = await attempt(() => deps.setup(setupCommand(execPath, root)));
+        if (s.code !== 0) return `setup failed (${s.code}): ${errorLine(s.output)}`;
+        return null;
+      };
+      /**
+       * The new version does not load (#82): the running one is put back and the update reported failed with `detail`.
+       * When putting it back fails too, the service's path may hold a copy that does not load: `detail` says so after the
+       * first error, and the command given is the whole way back.
        */
       const rollBack = async (detail: string): Promise<void> => {
-        log(`update: ${version} does not load (${detail}): ${previous.file} ${previous.args.join(' ')}`);
-        const back = await deps.npm(previous);
-        const root = back.code === 0 ? await deps.npmRoot(previous.file, info.version) : null;
-        const s = root ? await deps.setup(setupCommand(deps.execPath ?? process.execPath, root)) : null;
-        if (s?.code === 0) log(`update: ${info.version} put back`);
-        else log(`update: ${info.version} not put back (npm ${back.code}${s ? `, setup ${s.code}` : ''})\n${back.output}${s ? `\n${s.output}` : ''}`);
-        send({ type: 'update.failed', version, reason: 'npm-failed', detail, command: `${previous.file} ${previous.args.join(' ')}` });
+        log(`update: ${version} does not load (${detail}): ${previousShown}`);
+        const failed = await putBack();
+        if (!failed) {
+          log(`update: ${info.version} put back`);
+          return send({ type: 'update.failed', version, reason: 'npm-failed', detail, command: previousShown });
+        }
+        log(`update: ${info.version} not put back: ${failed}`);
+        send({ type: 'update.failed', version, reason: 'npm-failed', detail: `${detail}; ${info.version} not put back: ${failed}`, command: recovery });
       };
       try {
         if (await deps.atRisk()) return send({ type: 'update.failed', version, reason: 'sessions-at-risk' });
@@ -152,8 +184,9 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
           return setupFailed(detail);
         }
         phase = 'check';
-        const c = await deps.check(checkCommand(deps.execPath ?? process.execPath, root));
-        const said = c.output.split('\n').map(l => l.trim()).filter(Boolean).at(-1);
+        // A check that throws proves nothing about the new copy, which npm already put in place: it is put back as well.
+        const c = await attempt(() => deps.check(checkCommand(deps.execPath ?? process.execPath, root)));
+        const said = lastLine(c.stdout ?? '');
         if (c.code !== 0 || said !== version) return await rollBack(c.code !== 0 ? errorLine(c.output) : `${PACKAGE}@${version} runs as ${said ?? 'nothing'}`);
         phase = 'setup';
         const setup = setupCommand(deps.execPath ?? process.execPath, root);
@@ -169,8 +202,8 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
         log(`update: ${(e as Error).stack ?? String(e)}`);
         const detail = e instanceof Error ? e.message : String(e);
         if (phase === 'install') send({ type: 'update.failed', version, reason: 'npm-failed', detail });
-        // The check or the putting back threw: the new version may be on disk, the way back is the command given.
-        else if (phase === 'check') send({ type: 'update.failed', version, reason: 'npm-failed', detail, command: `${previous.file} ${previous.args.join(' ')}` });
+        // The check or the putting back threw: the new version may be on disk, the way back is the whole command given.
+        else if (phase === 'check') send({ type: 'update.failed', version, reason: 'npm-failed', detail, command: recovery });
         else if (phase === 'setup') setupFailed(detail);
         else send({ type: 'update.failed', version, reason: 'no-systemd', detail, command: RESTART_COMMAND });
       } finally { if (!restarting) busy = false; }
@@ -219,7 +252,8 @@ export function realUpdaterDeps(opts: { info: DaemonInfo; save: () => Promise<vo
       const e = await env();
       const r = await runFile(cmd.file, cmd.args, e, { timeoutMs: CHECK_TIMEOUT_MS });
       const output = redactNetwork(`${r.stdout}\n${r.stderr}`, { ...process.env, ...e });
-      return r.code === 124 ? { code: 124, output: `${output}\nledge --version timed out after 30 seconds` } : { code: r.code, output };
+      const stdout = redactNetwork(r.stdout, { ...process.env, ...e });
+      return r.code === 124 ? { code: 124, stdout, output: `${output}\nledge --version timed out after 30 seconds` } : { code: r.code, stdout, output };
     },
     // --no-block: this systemctl runs inside the cgroup being stopped; the job must not depend on it staying alive.
     restart: async () => (await runFile('systemctl', ['--user', 'restart', '--no-block', SERVICE])).code,

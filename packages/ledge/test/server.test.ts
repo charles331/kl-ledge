@@ -2212,7 +2212,7 @@ describe('update.daemon', () => {
     await srv.close();
     let release!: () => void;
     const updater = createDaemonUpdater({ info: () => ({ version: '0.2.2', install: 'npm', systemd: true }), atRisk: async () => false,
-      npm: () => new Promise(r => { release = () => r({ code: 1, output: 'x' }); }), npmRoot: async () => '/lib', setup: async () => ({ code: 0, output: '' }), check: async () => ({ code: 0, output: '0.3.0' }), restart: async () => 0, save: async () => {} });
+      npm: () => new Promise(r => { release = () => r({ code: 1, output: 'x' }); }), npmRoot: async () => '/lib', setup: async () => ({ code: 0, output: '' }), check: async () => ({ code: 0, stdout: '0.3.0', output: '0.3.0' }), restart: async () => 0, save: async () => {} });
     srv = await startServer({ store, tmux, port: 0, agentEnv: async () => ({ ...process.env }), daemon: { version: '0.2.2', install: 'npm', systemd: true }, updater });
     const a = await connect({ port: srv.port }); const b = await connect({ port: srv.port });
     await a.next('snapshot'); await b.next('snapshot');
