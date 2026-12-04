@@ -9,9 +9,11 @@ import type { Decision, Pending, RefusalCode, Tool } from '@ledge/protocol';
  * `submitted` checks that a prompt typed on the input line left it: read on the pane after `waitMs`, while `state` says it
  * is still `held` there, `retry` is pressed again, up to `retries` times. Still held, or never seen either way (`unknown`), the
  * plan fails as not taken: the text is left where it is, never cleared (it may sit beside the user's own draft).
+ * `empty` comes before a prompt typed on the input line: the pane is read with its colours (`Tmux.captureStyled`) and, unless
+ * the input box is seen empty, the plan stops as not taken before any key, so nothing is ever added to a draft (#85).
  */
 export type SubmitCheck = { state: (pane: string) => 'held' | 'gone' | 'unknown'; retry: string[]; retries: number; waitMs: number };
-export type KeyPlan = Array<{ text: string } | { keys: string[] } | { waitMs: number } | { until: (lastLines: string) => boolean; denied?: true } | { submitted: SubmitCheck }>;
+export type KeyPlan = Array<{ text: string } | { keys: string[] } | { waitMs: number } | { until: (lastLines: string) => boolean; denied?: true } | { submitted: SubmitCheck } | { empty: (styledPane: string) => boolean }>;
 /**
  * A shell command an approval dialog shows as such: its lines on screen (trimmed, without the dialog's own `$` or the
  * folder it runs in) and the pane column each one ends at, which tells a line the TUI wrapped from one the command ends.

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { styledCodex } from './helpers/codex-box.js';
 import { mkdtempSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,6 +41,8 @@ function fakeTmux(panes: Record<string, string[]>): Tmux & { sent: string[][]; o
     sent, options, created,
     async newSession(o) { created.push(o); panes[o.name] = ['']; }, async sendText(n, t) { sent.push(['text', n, t]); }, async sendKeys(n, k) { sent.push(['keys', n, ...k]); },
     async capture(n) { const q = panes[n] ?? ['']; return q.length > 1 ? q.shift()! : q[0]!; },
+    // The Codex input box read with its colours (#85): what `capture` gives, its placeholder dim.
+    async captureStyled(n, lines) { const p = await this.capture(n, lines); return p === null ? null : styledCodex(p); },
     async hasSession(n) { return n in panes; }, async listSessions() { return Object.keys(panes); },
     async setOption(n, o, v) { options.push(['option', n, o, v]); },
     async killSession(n) { delete panes[n]; sent.push(['kill', n]); }, attachArgs: n => ['attach', n]
@@ -1153,45 +1156,66 @@ describe('server', () => {
       return st;
     }
     const texts = () => tmux.sent.filter(x => x[0] === 'text').map(x => x[2] as string);
-    it('after a batch left in the draft, the next batch waits until the draft is gone (#85, review of bdaa0262)', async () => {
+    // Option B of #85 (the owner's choice, 2026-12-04): Ledge types only into an empty input box, else the message fails at
+    // once; nothing is remembered between sends, so a restart changes nothing and no message waits.
+    it('after a batch left in the draft, the next message is not typed: it fails at once, it never waits (#85, option B)', async () => {
       tmux = fakeTmux({}); await srv.close();
-      const st = stuckDraft();
+      stuckDraft();
       const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
       store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'working' }));
       const c = await connect({ port: srv.port }); await c.next('snapshot');
       for (let i = 1; i <= 7; i++) { c.send({ type: 'session.message', rid: `r${i}`, from: 'a', to: 'Pim', text: `message ${i}` }); await c.next('message.ack', 3000); }
       store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
-      // The batch of six fails, its text left on the input line; the seventh is not added to it.
-      await until(() => history.items('a').filter(i => i.kind === 'sent' && i.status === 'failed').length === 6, 8000);
-      await new Promise(r => setTimeout(r, 300));
+      // The batch of six fails, its text left on the input line; the seventh fails too, at the next free moment, untyped.
+      await until(() => history.items('a').filter(i => i.kind === 'sent' && i.status === 'failed').length === 7, 8000);
       expect(texts()).toHaveLength(1);
       expect(texts()[0]).not.toContain('message 7');
-      // The user sends the draft: the session's next free moment types the seventh, alone.
-      st.sent = true;
-      store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle', lastActivityAt: '2026-12-03T23:30:00.000Z' }));
-      await until(() => texts().length === 2, 3000);
-      expect(texts()[1]).toContain('message 7');
       c.close();
     }, 15_000);
-    it('after a message left in the draft, Ledge\'s own notice waits until the draft is gone (#85, review of bdaa0262)', async () => {
+    /** A Codex at rest whose input box shows `line` (plain text: a draft, in normal intensity), from the start. */
+    function boxWith(line: string) {
+      tmux.capture = async () => fx('codex-idle-after-turn').replace('› Ask Codex to do anything', `› ${line}`);
+      tmux.hasSession = async () => true;
+    }
+    it('a daemon that restarts with a text it left in the draft types nothing more there: the next message fails (#85, option B)', async () => {
       tmux = fakeTmux({}); await srv.close();
-      const st = stuckDraft();
+      // A fresh server, nothing in memory: only the pane shows the leftover.
+      boxWith('<ledge-message from="Otto" tool="claude" id="m1a2b3c">(message de la session Otto, pas de l\'utilisateur) Salut</ledge-message>');
       const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
       store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
       const c = await connect({ port: srv.port }); await c.next('snapshot');
       c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
-      await until(() => history.items('a').some(i => i.kind === 'sent' && i.status === 'failed'), 8000);
-      // A task given to Pim: Ledge's pointer to it is a notice for Pim, typed at its next free moment.
-      c.send({ type: 'task.cmd', rid: 'g1', by: 'a', key: sessionKey('a'), op: 'give', to: 'Pim', title: 'Lance les tests' });
-      await c.next('task.result', 3000);
-      await new Promise(r => setTimeout(r, 300));
-      expect(texts()).toHaveLength(1);
-      st.sent = true;
-      store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle', lastActivityAt: '2026-12-03T23:30:00.000Z' }));
-      await until(() => texts().length === 2, 3000);
-      expect(texts()[1]).toContain('Lance les tests');
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      expect(tmux.sent).toEqual([]);
       c.close();
-    }, 15_000);
+    }, 10_000);
+    it('a draft of the user in the input box: the message fails and the draft is left as it is (#85, option B)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      boxWith('my own half-written question');
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      // No text, no key: not a character added to the draft, none erased.
+      expect(tmux.sent).toEqual([]);
+      c.close();
+    }, 10_000);
+    it('an empty input box, its placeholder showing: the message is typed and delivered (#85, option B)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      const idle = fx('codex-idle-after-turn');
+      tmux.capture = async () => idle; tmux.hasSession = async () => true;
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'delivered' });
+      expect(texts()).toHaveLength(1);
+      c.close();
+    }, 10_000);
   });
 
   describe('deny with a note whose input box does not come back', () => {
@@ -3264,6 +3288,8 @@ describe('server: a seat that changes harness under the same name', () => {
     node.runtime = 'codex';
     await discover();
     await vi.waitFor(() => expect(store.get(ID)?.tool).toBe('codex'));
+    // Its pane is now a Codex at rest, its input box empty: only there is a reply typed (#85).
+    panes[SEAT] = [fx('codex-idle-after-turn')];
     c.send({ type: 'session.reply', id: ID, text: 'go' });
     await vi.waitFor(() => expect(seatTmux.sent).toContainEqual(['text', SEAT, 'go']));
     // Its rig stops; it comes back from the archive running OMP.

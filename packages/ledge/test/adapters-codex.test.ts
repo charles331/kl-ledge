@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import type { Pending } from '@ledge/protocol';
-import { codexAdapter, draftState, REPLY_ENTER_DELAY_MS, SUBMIT_CHECK_MS, SUBMIT_RETRIES } from '../src/adapters/codex.js';
+import { boxEmpty, codexAdapter, draftState, REPLY_ENTER_DELAY_MS, SUBMIT_CHECK_MS, SUBMIT_RETRIES } from '../src/adapters/codex.js';
 import { adapterFor } from '../src/adapters/index.js';
 import { buildPreview } from '../src/adapters/preview.js';
 import { assertDialogIs, dialogMismatch } from '../src/adapters/types.js';
@@ -138,12 +138,39 @@ describe('codex adapter: keys', () => {
     expect(codexAdapter.keysFor('accept', pending('permission', { source: 'pane' }), p)).toEqual([{ text: '2' }, { keys: ['Enter'] }]);
     expect(codexAdapter.keysFor('deny', pending('permission', { source: 'pane' }), p)).toEqual([{ keys: ['Escape'] }]);
   });
-  it('a reply is typed, then Enter after a pause (Enter inside a paste burst is a newline), then checked off the input line (#85)', () => {
+  it('a reply is typed only into an empty input box, then Enter after a pause (Enter inside a paste burst is a newline), then checked off the input line (#85)', () => {
     const plan = codexAdapter.replyPlan('run the\ntests');
-    expect(plan.slice(0, 3)).toEqual([{ text: 'run the tests' }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }]);
-    expect(plan[3]).toEqual({ submitted: { state: expect.any(Function), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS } });
+    expect(plan[0]).toEqual({ empty: boxEmpty });
+    expect(plan.slice(1, 4)).toEqual([{ text: 'run the tests' }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }]);
+    expect(plan[4]).toEqual({ submitted: { state: expect.any(Function), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS } });
     // A free-text answer to a question is checked by its dialog going, not by the input line.
     expect(codexAdapter.replyPlan('Vert pomme', pending('question'))).toHaveLength(3);
+  });
+  // Option B of #85: the input box read with its colours, as `tmux capture-pane -e` gave it on codex-cli 0.173 (bold `›`, the
+  // placeholder dim, a draft and a paste in normal intensity).
+  describe('boxEmpty (#85)', () => {
+    const idle = fx('codex-idle-after-turn');
+    const box = (line: string) => idle.replace('› Ask Codex to do anything', line);
+    const MARK = '\x1b[1m›\x1b[0m';
+    it('the placeholder, dim, is an empty box; so is a box with nothing in it', () => {
+      expect(boxEmpty(box(`${MARK} \x1b[2mAsk Codex to do anything\x1b[0m`))).toBe(true);
+      expect(boxEmpty(box(`${MARK} \x1b[2mFind and fix a bug in @filename\x1b[0m`))).toBe(true);
+      expect(boxEmpty(box(MARK))).toBe(true);
+    });
+    it('a draft of the user, a text Ledge left, a paste or a second line is not empty', () => {
+      expect(boxEmpty(box(`${MARK} hello world draft`))).toBe(false);
+      expect(boxEmpty(box(`${MARK} <ledge-message from="Otto">Salut</ledge-message>`))).toBe(false);
+      expect(boxEmpty(box(`${MARK} \x1b[38;5;6m[Pasted Content 1500 chars]\x1b[39m`))).toBe(false);
+      expect(boxEmpty(box(`${MARK} multi\n  line`))).toBe(false);
+      // The placeholder's own words, typed by the user, are not dim: a draft.
+      expect(boxEmpty(box(`${MARK} Ask Codex to do anything`))).toBe(false);
+      // Dim, then normal text after it: a draft.
+      expect(boxEmpty(box(`${MARK} \x1b[2mAsk\x1b[22m more`))).toBe(false);
+    });
+    it('no box on screen (a dialog, a pane without Codex) is never taken for empty', () => {
+      expect(boxEmpty(fx('codex-permission-exec'))).toBe(false);
+      expect(boxEmpty('')).toBe(false);
+    });
   });
   describe('draftState (#85)', () => {
     const idle = fx('codex-idle-after-turn');

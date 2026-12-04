@@ -180,6 +180,58 @@ function atRest(pane: string): boolean {
   return input >= 0 && !lines.slice(Math.max(0, input - BUSY_SPAN), input).some(l => BUSY.test(l));
 }
 
+/**
+ * The input box's lines on `lines` (the pane, split): from the lowest line at column 0 starting with `›` that only indented or
+ * blank lines follow (the transcript's lines start at column 0), down to the status under it, `end` excluded; with no line
+ * cap, so a long draft in a narrow pane is still read. Null when no box is on screen: a dialog replaced it (its options start
+ * with `›` too), it scrolled out of the capture, or it is drawn in a way this reading does not know.
+ */
+function inputBox(pane: string, lines: string[]): { box: number; end: number } | null {
+  if (parseDialog(pane)) return null;
+  const last = lastLine(lines);
+  let box = -1;
+  for (let i = last; i >= 0; i--) {
+    if (/^›(?:\s|$)/.test(lines[i]!)) { box = i; break; }
+    if (!isBlank(lines[i]!) && !/^\s/.test(lines[i]!)) break;
+  }
+  if (box < 0) return null;
+  // The status is the block of lines at the bottom, under a blank line: what Codex shows there (a title it made of the
+  // conversation) is not the draft.
+  let status = last;
+  while (status > box && !isBlank(lines[status]!)) status--;
+  return { box, end: status > box ? status : last + 1 };
+}
+
+/** A colour or attribute change, as `tmux capture-pane -e` writes it. */
+const SGR = /\x1b\[([0-9;]*)m/g;
+/**
+ * Whether the input box is empty, read on a capture with its colours (issue #85, option B): nothing in it, or only the grey
+ * placeholder Codex shows in an empty box (« Ask Codex to do anything » and the like), which it draws dim (SGR 2) while a
+ * draft or a `[Pasted Content N chars]` is drawn in normal intensity. Ledge types only into an empty box: a draft of the
+ * user, a paste, or a text Ledge left there would be sent with its own. False when no box is found: nothing proves it empty.
+ * Measured on codex-cli 0.173: an empty box is `\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m`, a draft
+ * `\x1b[1m›\x1b[0m hello`.
+ */
+export function boxEmpty(styled: string): boolean {
+  const rows = styled.split('\n');
+  const lines = split(rows.map(r => r.replace(SGR, '')).join('\n'));
+  const at = inputBox(lines.join('\n'), lines);
+  if (!at) return false;
+  for (let i = at.box; i < at.end; i++) {
+    // The `›` itself is the box's mark, not its content.
+    const row = i === at.box ? rows[i]!.replace(/^((?:\x1b\[[0-9;]*m)*)›/, '$1') : rows[i]!;
+    let dim = false; let from = 0;
+    for (const m of row.matchAll(SGR)) {
+      if (!dim && row.slice(from, m.index).trim() !== '') return false;
+      const codes = m[1] === '' ? [0] : m[1]!.split(';').map(Number);
+      for (const c of codes) { if (c === 2) dim = true; else if (c === 0 || c === 22) dim = false; }
+      from = m.index + m[0].length;
+    }
+    if (!dim && row.slice(from).trim() !== '') return false;
+  }
+  return true;
+}
+
 /** How much of a typed prompt's start and end, spaces left out, identifies it in the input box (a long one wraps there). */
 const DRAFT_EDGE = 40;
 const unspaced = (t: string) => t.replace(/\s+/g, '');
@@ -193,25 +245,13 @@ export type DraftState = 'held' | 'gone' | 'unknown';
  * both, and an Enter read as a newline leaves the turn running). `unknown`, which confirms nothing: no box can be found (a
  * dialog replaced it, it scrolled out of the capture, or it is drawn in a way this reading does not know), or the box shows a
  * `[Pasted Content N chars]` placeholder, which may be the user's paste as well as Ledge's text: no Enter is pressed on it.
- * The box is the lowest line at column 0 starting with `›` that only indented or blank lines follow (the transcript's lines
- * start at column 0), down to the status under it; with no line cap, so a long draft in a narrow pane is still read.
+ * The box is found as `inputBox` finds it.
  */
 export function draftState(pane: string, text: string): DraftState {
-  // A dialog's options start with `›` too: under one, the input box is not on screen.
-  if (parseDialog(pane)) return 'unknown';
   const lines = split(pane);
-  const last = lastLine(lines);
-  let box = -1;
-  for (let i = last; i >= 0; i--) {
-    if (/^›(?:\s|$)/.test(lines[i]!)) { box = i; break; }
-    if (!isBlank(lines[i]!) && !/^\s/.test(lines[i]!)) break;
-  }
-  if (box < 0) return 'unknown';
-  // The status is the block of lines at the bottom, under a blank line: what Codex shows there (a title it made of the
-  // conversation) is not the draft.
-  let status = last;
-  while (status > box && !isBlank(lines[status]!)) status--;
-  const draft = lines.slice(box, status > box ? status : last + 1).join('\n').replace(/^›/, '');
+  const at = inputBox(pane, lines);
+  if (!at) return 'unknown';
+  const draft = lines.slice(at.box, at.end).join('\n').replace(/^›/, '');
   const flat = unspaced(draft);
   const whole = unspaced(text);
   const edges = [whole.slice(0, DRAFT_EDGE), whole.slice(-DRAFT_EDGE)].filter(e => e !== '');
@@ -292,10 +332,11 @@ export const codexAdapter: Adapter = {
   replyPlan(text, pending) {
     const flat = flatten(text);
     if (pending?.kind === 'question' && /^[1-9]$/.test(flat)) return digit(Number(flat));
-    const plan: KeyPlan = [{ text: flat }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }];
-    // At rest the text goes to the input line: it must leave it (a dialog's free-text answer is checked by the dialog going).
-    if (!pending) plan.push({ submitted: { state: pane => draftState(pane, flat), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS } });
-    return plan;
+    if (pending) return [{ text: flat }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }];
+    // At rest the text goes to the input line: typed only into an empty one, it must then leave it (a dialog's free-text
+    // answer is checked by the dialog going).
+    return [{ empty: boxEmpty }, { text: flat }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] },
+      { submitted: { state: pane => draftState(pane, flat), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS } }];
   },
   // Esc interrupts the turn; Ctrl+C clears the draft and a second one quits Codex.
   interruptKeys: () => ['Escape'],
