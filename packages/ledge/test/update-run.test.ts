@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { DaemonInfo, ServerMessage } from '@ledge/protocol';
 import { checkCommand, createDaemonUpdater, npmCommand, npmEnv, lastLines, realUpdaterDeps, setupCommand, redactNetwork, errorLine, installedRoot, rootOf, SETUP_COMMAND, shellWord, type UpdaterDeps } from '../src/update/run-update.js';
 
@@ -202,7 +202,11 @@ describe('createDaemonUpdater', () => {
     expect(d.calls.filter(c => c.startsWith('npm'))).toHaveLength(1);
   });
   // The way back names the daemon's own node and the copy's index.js: never a `ledge` from the person's PATH (review of 851337b1).
-  const RECOVERY = '/home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.2.2 && /home/u/.local/share/nvm/v26.7.0/bin/node /home/u/.local/share/nvm/v26.7.0/lib/node_modules/@paradow/ledge/dist/cli/index.js setup';
+  // Each half runs with the daemon's node first on PATH: npm's bin is `#!/usr/bin/env node` (review of 4235101a).
+  const VIA = `PATH=/home/u/.local/share/nvm/v26.7.0/bin:"$PATH" `;
+  const NPM_BACK = `${VIA}/home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.2.2`;
+  const RECOVERY = `${NPM_BACK} && ${VIA}/home/u/.local/share/nvm/v26.7.0/bin/node /home/u/.local/share/nvm/v26.7.0/lib/node_modules/@paradow/ledge/dist/cli/index.js setup`;
+  const UNKNOWN = "; npm's global root is unknown, its setup cannot be given";
   it('the running version not put back either: no restart, the failure of the way back and the whole way back are given (#82)', async () => {
     const d = deps({ check: async () => ({ code: 1, stdout: '', output: 'Error: boom\n' }),
       npm: async cmd => { d.calls.push(`npm ${cmd.args.at(-1)}`); return cmd.args.at(-1)!.endsWith('0.2.2') ? { code: 1, output: 'npm error code ETIMEDOUT\nnpm error network request failed' } : { code: 0, output: '' }; } });
@@ -211,7 +215,7 @@ describe('createDaemonUpdater', () => {
     expect(d.calls).not.toContain('restart');
     expect(d.calls.filter(c => c.startsWith('setup'))).toEqual([]);
     expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed',
-      detail: 'Error: boom; 0.2.2 not put back: npm failed (1): npm error network request failed', command: RECOVERY });
+      detail: `Error: boom; 0.2.2 not put back: npm failed (1): npm error network request failed${UNKNOWN}`, command: NPM_BACK });
     expect(u.running()).toBe(false);
   });
   it('a check that throws is a failed check: the running version is put back (#82, review of 09189bd7)', async () => {
@@ -230,7 +234,7 @@ describe('createDaemonUpdater', () => {
       npm: async cmd => { if (cmd.args.at(-1)!.endsWith('0.2.2')) throw new Error('spawn npm ENOENT'); return { code: 0, output: '' }; } });
     const { sent, send } = collect();
     await createDaemonUpdater(d).update('0.3.0', send);
-    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: 'Error: boom; 0.2.2 not put back: npm failed (-1): spawn npm ENOENT', command: RECOVERY });
+    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed', detail: `Error: boom; 0.2.2 not put back: npm failed (-1): spawn npm ENOENT${UNKNOWN}`, command: NPM_BACK });
   });
   it('the setup of the way back fails: its error and the whole way back (npm, then setup) are given (#82, review of 09189bd7)', async () => {
     const d = deps({ check: async () => ({ code: 1, stdout: '', output: 'Error: boom\n' }) });
@@ -256,7 +260,7 @@ describe('createDaemonUpdater', () => {
       await createDaemonUpdater(d).update('0.3.0', send);
       expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed',
         detail: 'Error: boom; 0.2.2 not put back: setup failed (1): ledge: unit not written',
-        command: "'/opt/my node/bin/npm' i -g @paradow/ledge@0.2.2 && '/opt/my node/bin/node' /opt/restored/lib/node_modules/@paradow/ledge/dist/cli/index.js setup" });
+        command: `PATH='/opt/my node/bin':"$PATH" '/opt/my node/bin/npm' i -g @paradow/ledge@0.2.2 && PATH='/opt/my node/bin':"$PATH" '/opt/my node/bin/node' /opt/restored/lib/node_modules/@paradow/ledge/dist/cli/index.js setup` });
     } finally { process.env.PATH = path; }
   });
   it('a root of the way back that cannot be asked for is not « not found »: its error is kept (#82, review of 851337b1)', async () => {
@@ -265,8 +269,8 @@ describe('createDaemonUpdater', () => {
     const { sent, send } = collect();
     await createDaemonUpdater(d).update('0.3.0', send);
     expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed',
-      detail: 'Error: boom; 0.2.2 not put back: npm root failed: EACCES: permission denied, scandir',
-      command: '/home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.2.2 && /home/u/.local/share/nvm/v26.7.0/bin/node /n/lib/node_modules/@paradow/ledge/dist/cli/index.js setup' });
+      // The new copy's root is not where npm reinstalls the running one: only npm's own answer would say (review of 4235101a).
+      detail: `Error: boom; 0.2.2 not put back: npm root failed: EACCES: permission denied, scandir${UNKNOWN}`, command: NPM_BACK });
   });
   it('no root known at all: npm\'s half of the way back is given and the detail says why setup\'s is not (#82, review of 851337b1)', async () => {
     const d = deps(); d.npmRoot = async () => null;
@@ -274,8 +278,7 @@ describe('createDaemonUpdater', () => {
     const { sent, send } = collect();
     await createDaemonUpdater(d).update('0.3.0', send);
     expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed',
-      detail: "@paradow/ledge@0.3.0 not found where npm installs it; 0.2.2 not put back: npm failed (1): npm error network; npm's global root is unknown, its setup cannot be given",
-      command: '/home/u/.local/share/nvm/v26.7.0/bin/npm i -g @paradow/ledge@0.2.2' });
+      detail: `@paradow/ledge@0.3.0 not found where npm installs it; 0.2.2 not put back: npm failed (1): npm error network${UNKNOWN}`, command: NPM_BACK });
   });
   it('the copy put back does not load either: said, its setup not run, the whole way back given (#82, review of 09189bd7)', async () => {
     const root = installed("import './missing-module.js';\n");
@@ -284,7 +287,8 @@ describe('createDaemonUpdater', () => {
     await createDaemonUpdater(d).update('0.3.0', send);
     expect(d.calls.filter(c => c.startsWith('setup'))).toEqual([]);
     const failed = sent.at(-1) as Extract<ServerMessage, { type: 'update.failed' }>;
-    expect(failed.command).toBe(`${shellWord(npmCommand(process.execPath, '0.2.2').file)} i -g @paradow/ledge@0.2.2 && ${shellWord(process.execPath)} ${shellWord(join(root, '@paradow/ledge/dist/cli/index.js'))} setup`);
+    const via = `PATH=${shellWord(dirname(process.execPath))}:"$PATH" `;
+    expect(failed.command).toBe(`${via}${shellWord(npmCommand(process.execPath, '0.2.2').file)} i -g @paradow/ledge@0.2.2 && ${via}${shellWord(process.execPath)} ${shellWord(join(root, '@paradow/ledge/dist/cli/index.js'))} setup`);
     expect(failed.detail).toMatch(/^Error \[ERR_MODULE_NOT_FOUND\].*missing-module\.js.*; 0\.2\.2 not put back: Error \[ERR_MODULE_NOT_FOUND\]/);
   });
   it('the right version on stdout with a Node warning on stderr is a success, not a reinstall (#82, review of 09189bd7)', async () => {
@@ -296,6 +300,64 @@ describe('createDaemonUpdater', () => {
     expect(d.calls.at(-1)).toBe('restart');
     expect(sent.at(-1)).toEqual({ type: 'update.progress', version: '0.3.0', step: 'restarting' });
   });
+  // Review of 4235101a: npm's bin is `#!/usr/bin/env node`, so the daemon's npm retyped in a shell whose PATH starts with
+  // another node ran under that node. The command is run here by a real shell, with node B first on PATH.
+  it('the way back, run by a shell whose PATH starts with another node, runs npm and setup with the daemon\'s node (#82, review of 4235101a)', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'ledge-way-back-'));
+    const log = join(tmp, 'log');
+    const nodeDir = (name: string) => {
+      const bin = join(tmp, name, 'bin'); mkdirSync(bin, { recursive: true });
+      // A node that says which one it is, then runs the script it was given (these fakes are shell scripts).
+      writeFileSync(join(bin, 'node'), `#!/bin/sh\necho "${name} $*" >> "$LOG"\nexec /bin/sh "$@"\n`, { mode: 0o755 });
+      return bin;
+    };
+    const a = nodeDir('node A'); const b = nodeDir('node B');
+    // npm's own shebang; it records its arguments and the prefix npm derives from the node that runs it.
+    writeFileSync(join(a, 'npm'), '#!/usr/bin/env node\necho "npm $* prefix=$(dirname "$(dirname "$(command -v node)")")" >> "$LOG"\n', { mode: 0o755 });
+    const restored = join(tmp, 'restored lib', 'node_modules');
+    mkdirSync(join(restored, '@paradow', 'ledge', 'dist', 'cli'), { recursive: true });
+    const cli = join(restored, '@paradow', 'ledge', 'dist', 'cli', 'index.js');
+    writeFileSync(cli, 'echo "cli $*" >> "$LOG"\n');
+    const d = deps({ execPath: join(a, 'node') });
+    d.npmRoot = async (npm, v) => v === '0.2.2' ? restored : '/n/lib/node_modules';
+    d.check = async () => d.calls.some(c => c.endsWith('0.2.2')) ? { code: 0, stdout: '0.2.2', output: '0.2.2' } : { code: 1, stdout: '', output: 'Error: boom' };
+    d.setup = async () => ({ code: 1, output: 'ledge: unit not written' });
+    const { sent, send } = collect();
+    await createDaemonUpdater(d).update('0.3.0', send);
+    const failed = sent.at(-1) as Extract<ServerMessage, { type: 'update.failed' }>;
+    const shell = await new Promise<{ code: number; output: string }>(res => execFile('/bin/sh', ['-c', failed.command!], { env: { PATH: `${b}:/usr/bin:/bin`, LOG: log } },
+      (e, stdout, stderr) => res({ code: e ? 1 : 0, output: `${stdout}${stderr}` })));
+    expect(shell).toEqual({ code: 0, output: '' });
+    expect(readFileSync(log, 'utf8').trimEnd().split('\n')).toEqual([
+      `node A ${join(a, 'npm')} i -g @paradow/ledge@0.2.2`,
+      `npm i -g @paradow/ledge@0.2.2 prefix=${join(tmp, 'node A')}`,
+      `node A ${cli} setup`,
+      'cli setup'
+    ]);
+  });
+  it('a way back where npm reported no root names no setup, even when the daemon\'s own copy was run and set up (#82, review of 4235101a)', async () => {
+    // npm 11 masks its answer as ***: the daemon's own folder holds the running version, good enough to run it, not to retype.
+    const d = deps({ ownRoot: async v => v === '0.2.2' ? '/own/lib/node_modules' : null });
+    d.npmRoot = async (npm, v) => { d.calls.push(`root ${v}`); return v === '0.3.0' ? '/home/u/.local/share/nvm/v26.7.0/lib/node_modules' : null; };
+    d.check = async () => d.calls.some(c => c.endsWith('0.2.2')) ? { code: 0, stdout: '0.2.2', output: '0.2.2' } : { code: 1, stdout: '', output: 'Error: boom' };
+    d.setup = async cmd => { d.calls.push(`setup ${cmd.args[0]}`); return { code: 1, output: 'ledge: unit not written' }; };
+    const { sent, send } = collect();
+    await createDaemonUpdater(d).update('0.3.0', send);
+    expect(d.calls).toContain('setup /own/lib/node_modules/@paradow/ledge/dist/cli/index.js');
+    expect(sent.at(-1)).toEqual({ type: 'update.failed', version: '0.3.0', reason: 'npm-failed',
+      detail: `Error: boom; 0.2.2 not put back: setup failed (1): ledge: unit not written${UNKNOWN}`, command: NPM_BACK });
+  });
+  it('the real npm root keeps npm\'s failure, its stderr line included, and reads a good answer (#82, review of 4235101a)', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'ledge-npm-root-'));
+    const failing = join(tmp, 'npm-fails'); const answering = join(tmp, 'npm-answers');
+    writeFileSync(failing, '#!/bin/sh\necho "npm error code EACCES" >&2\necho "npm error path /usr/lib/node_modules" >&2\nexit 1\n', { mode: 0o755 });
+    const root = installed("console.log('0.2.2');\n", '0.2.2');
+    writeFileSync(answering, `#!/bin/sh\necho "${root}"\n`, { mode: 0o755 });
+    const real = realUpdaterDeps({ info: NPM_INFO, save: async () => {} });
+    await expect(real.npmRoot(failing, '0.2.2')).rejects.toThrow('npm root -g exited 1: npm error path /usr/lib/node_modules');
+    expect(await real.npmRoot(answering, '0.2.2')).toBe(root);
+    expect(await real.npmRoot(answering, '0.3.0')).toBeNull();
+  }, 20_000);
   it('shellWord leaves a plain word as is and single-quotes the rest', () => {
     expect(shellWord('/n/v26/bin/node')).toBe('/n/v26/bin/node');
     expect(shellWord('@paradow/ledge@0.2.2')).toBe('@paradow/ledge@0.2.2');

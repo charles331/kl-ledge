@@ -79,8 +79,16 @@ export interface UpdaterDeps {
   info: () => DaemonInfo;
   atRisk: () => Promise<boolean>;
   npm: (cmd: { file: string; args: string[] }) => Promise<{ code: number; output: string }>;
-  /** The global `node_modules` folder that now holds `version` of the package; null when none does. */
+  /**
+   * The global `node_modules` folder npm itself reports (`npm root -g`), when it holds `version` of the package; null when
+   * it does not. Throws when npm could not answer: an EACCES or a timeout is not « not found ».
+   */
   npmRoot: (npm: string, version: string) => Promise<string | null>;
+  /**
+   * The folder the running daemon comes from, when it holds `version`: where npm 11 masks part of its answer as `***`.
+   * Good enough to run and set up a copy, never proof of where npm installs, so never named in a command to retype.
+   */
+  ownRoot?: (version: string) => Promise<string | null>;
   /** Runs the new version's setup; its output has no network value. */
   setup: (cmd: { file: string; args: string[] }) => Promise<{ code: number; output: string }>;
   /**
@@ -134,24 +142,38 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
       let phase: 'install' | 'check' | 'setup' | 'restart' = 'install';
       const previous = npmCommand(deps.execPath ?? process.execPath, info.version);
       const previousShown = [previous.file, ...previous.args].map(shellWord).join(' ');
-      /** The global `node_modules` npm installs into, once known: the new copy's, then the one the running version went back to. */
+      /**
+       * Where npm put the running version back, as npm itself reported it in the way back: the only folder whose setup the
+       * command to retype may name, since only npm's own answer says where its install lands.
+       */
       let knownRoot: string | null = null;
       /**
+       * A command for the person's shell, run with the daemon's node first on PATH, as the updater runs npm (npmEnv): npm's
+       * bin is `#!/usr/bin/env node`, so without it the node first on the person's PATH (another nvm version) would run it.
+       */
+      const withDaemonNode = (words: string[]) => `PATH=${shellWord(dirname(deps.execPath ?? process.execPath))}:"$PATH" ${words.map(shellWord).join(' ')}`;
+      /**
        * The whole way back by hand when the updater could not take it: the running version's files, then its setup, run by
-       * the daemon's node from that npm's root, as the updater runs it, never a `ledge` found on the person's PATH. When no
-       * root is known, only npm's half is given and `detail` says why the setup's half is not.
+       * the daemon's node from the root npm reported, as the updater runs it, never a `ledge` found on the person's PATH.
+       * When npm reported no root, only npm's half is given and `detail` says why the setup's half is not.
        */
       const recovery = (detail: string): { detail: string; command: string } => {
-        if (!knownRoot) return { detail: `${detail}; npm's global root is unknown, its setup cannot be given`, command: previousShown };
+        const npmHalf = withDaemonNode([previous.file, ...previous.args]);
+        if (!knownRoot) return { detail: `${detail}; npm's global root is unknown, its setup cannot be given`, command: npmHalf };
         const setup = setupCommand(deps.execPath ?? process.execPath, knownRoot);
-        return { detail, command: `${previousShown} && ${[setup.file, ...setup.args.filter(a => a !== '--from-update')].map(shellWord).join(' ')}` };
+        return { detail, command: `${npmHalf} && ${withDaemonNode([setup.file, ...setup.args.filter(a => a !== '--from-update')])}` };
       };
-      /** npm's root for `version` after `npm`: the folder, null when none holds it, or why asking failed. */
-      const findRoot = async (npm: string, v: string): Promise<{ root: string } | { error: string }> => {
+      /**
+       * npm's root for `version` after `npm`, else the daemon's own folder when it holds the version (`reported` says which),
+       * or why neither could be had: npm's own error when it failed to answer.
+       */
+      const findRoot = async (npm: string, v: string): Promise<{ root: string; reported: boolean } | { error: string }> => {
         try {
           const root = await deps.npmRoot(npm, v);
-          return root ? { root } : { error: `${PACKAGE}@${v} not found where npm installs it` };
+          if (root) return { root, reported: true };
         } catch (e) { return { error: `npm root failed: ${e instanceof Error ? e.message : String(e)}` }; }
+        const own = await deps.ownRoot?.(v).catch(() => null);
+        return own ? { root: own, reported: false } : { error: `${PACKAGE}@${v} not found where npm installs it` };
       };
       /** A step of the way back that throws is a failed step: the way back always ends with a report. */
       const attempt = async (step: () => Promise<{ code: number; stdout?: string; output: string }>) => {
@@ -167,7 +189,7 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
         if (back.code !== 0) return `npm failed (${back.code}): ${errorLine(back.output)}`;
         const found = await findRoot(previous.file, info.version);
         if ('error' in found) return found.error;
-        const root = found.root; knownRoot = root;
+        const root = found.root; if (found.reported) knownRoot = root;
         const c = await attempt(() => deps.check(checkCommand(execPath, root)));
         const said = lastLine(c.stdout ?? '');
         if (c.code !== 0 || said !== info.version) return c.code !== 0 ? errorLine(c.output) : `${PACKAGE}@${info.version} runs as ${said ?? 'nothing'}`;
@@ -201,7 +223,7 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
         // back like one that does not load.
         const found = await findRoot(cmd.file, version);
         if ('error' in found) return await rollBack(found.error);
-        const root = found.root; knownRoot = root;
+        const root = found.root;
         // A check that throws proves nothing about the new copy, which npm already put in place: it is put back as well.
         const c = await attempt(() => deps.check(checkCommand(deps.execPath ?? process.execPath, root)));
         const said = lastLine(c.stdout ?? '');
@@ -253,12 +275,14 @@ export function realUpdaterDeps(opts: { info: DaemonInfo; save: () => Promise<vo
       const output = `${r.stdout}\n${r.stderr}`;
       return r.code === 124 ? { code: 124, output: `npm timed out after 3 minutes\n${output}` } : { code: r.code, output };
     },
+    // npm's failure is kept with its own line: an EACCES or a timeout must not read as « not found ».
     npmRoot: async (npm, version) => {
-      const r = await runFile(npm, ['root', '-g'], await env(), { timeoutMs: NPM_TIMEOUT_MS });
-      const said = r.code === 0 ? r.stdout.trim().split('\n').pop()?.trim() : null;
-      const own = rootOf(await realpath(process.argv[1] ?? '').catch(() => process.argv[1] ?? ''));
-      return installedRoot([said, own], version);
+      const e = await env();
+      const r = await runFile(npm, ['root', '-g'], e, { timeoutMs: NPM_TIMEOUT_MS });
+      if (r.code !== 0) throw new Error(redactNetwork(r.code === 124 ? 'npm root -g timed out after 3 minutes' : `npm root -g exited ${r.code}: ${errorLine(r.stderr) || errorLine(r.stdout)}`, { ...process.env, ...e }));
+      return installedRoot([lastLine(r.stdout)], version);
     },
+    ownRoot: async version => installedRoot([rootOf(await realpath(process.argv[1] ?? '').catch(() => process.argv[1] ?? ''))], version),
     // The daemon's environment plus the login shell's: setup reads HOME, CODEX_HOME, LEDGE_HOME there; the unit's network lines it keeps itself.
     setup: async cmd => {
       const e = await env();
