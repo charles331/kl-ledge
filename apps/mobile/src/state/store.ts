@@ -2,7 +2,7 @@
 // of it. Every write is an operation named by a uuid, sent again with that same uuid after a lost connection.
 import { useSyncExternalStore } from 'react';
 import {
-  AdoptFailureSchema, PhoneClientMessageSchema, type PhoneSessionOrder, type Assertion, type DeviceKind, type DevicePrefs, type PcAction, type PhoneFolder, type PhoneLaunch, type OperationReason, type ProjectColor, type AttachmentRef, type CapabilitiesByTool, type Credential, type ImageUpload, type PhoneClientMessage, type PhonePending, type PhoneServerMessage,
+  AdoptFailureSchema, PhoneClientMessageSchema, withOlderPhonePrefs, type PhoneSessionOrder, type Assertion, type DeviceKind, type DevicePrefs, type PcAction, type PhoneFolder, type PhoneLaunch, type OperationReason, type ProjectColor, type AttachmentRef, type CapabilitiesByTool, type Credential, type ImageUpload, type PhoneClientMessage, type PhonePending, type PhoneServerMessage,
   type ModelRefusal, type PhoneChecklist, type PhoneModelChoice, type PhoneProject, type PhoneRigRow, type PhoneSlashCommand, type PhoneSession, type PhoneTask, type PushSubscription, type ThreadItem, type BrainChoice, type PhoneHarnessUsage, type HumanAsk, type HumanAnswer, type HumanChannel, type OpenRigAction, type ForgeAction, type PhoneRoutine, type PhoneRoutineDetail
 } from '@ledge/protocol';
 import type { PhoneLink } from '../link/link';
@@ -956,7 +956,9 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
 
     setDevicePrefs(prefs) {
       if (!state.daemon?.settings) return Promise.resolve({ status: 'rejected', reason: 'unavailable' });
-      const op = write(o => ({ type: 'device.prefs', op: o, prefs }));
+      // A PC of 0.73 or before requires the chat's two settings in device.prefs, so they are still sent, with the neutral values
+      // it expects; a later PC ignores them (#62). They go in the next version, which sends withoutChatPrefs(prefs) instead.
+      const op = write(o => ({ type: 'device.prefs', op: o, prefs: withOlderPhonePrefs(prefs) }));
       return op === null ? Promise.resolve({ status: 'failed' }) : finalOf(op);
     },
 

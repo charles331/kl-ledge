@@ -2,7 +2,7 @@
 // for the local fronts. Nothing secret (relay token, device code, keys, nonces, message texts) reaches the state or the log.
 import { hostname } from 'node:os';
 import type WebSocket from 'ws';
-import { DEFAULT_DEVICE_PREFS, DeviceNameSchema, DevicePrefsSchema, PushSendResultSchema, SealedFrameSchema, deviceKindOfLabel, type DeviceKind, type DevicePrefs, type PushSend, type PushSendResult, type MobileClientMessage, type MobileConfig, type MobileRecoveryEvent, type MobileState, type RelayServerMessage, type SealedFrame } from '@ledge/protocol';
+import { DEFAULT_DEVICE_PREFS, DeviceNameSchema, DevicePrefsSchema, withoutChatPrefs, PushSendResultSchema, SealedFrameSchema, deviceKindOfLabel, type DeviceKind, type DevicePrefs, type PushSend, type PushSendResult, type MobileClientMessage, type MobileConfig, type MobileRecoveryEvent, type MobileState, type RelayServerMessage, type SealedFrame } from '@ledge/protocol';
 import {
   clearRelaySession, loadPcIdentity, readDevices, readMobileConfig, readRecovery, readRelaySession, readRevocations, writeDevices, writeMobileConfig, writeRecovery, writeRelaySession, writeRevocations,
   MAX_DEVICE_PEERS, type ApprovedDevice, type RelaySession, type Revocation
@@ -505,7 +505,8 @@ export async function createMobileService(opts: {
     },
 
     setPrefs(deviceId, raw) {
-      const prefs = DevicePrefsSchema.parse(raw);
+      // An older phone's chat settings are dropped here, the one place prefs are kept (#62, D12).
+      const prefs = withoutChatPrefs(DevicePrefsSchema.parse(raw));
       if (!devices.some((d) => d.id === deviceId)) throw new Error('no such device');
       saveDevices(devices.map((d) => (d.id === deviceId ? { ...d, prefs } : d)));
     },

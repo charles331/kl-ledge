@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { ChatAction, ChatTurn, ClientMessage } from '@ledge/protocol';
+import type { ChatAction, ClientMessage } from '@ledge/protocol';
 import { daemonStore } from '@ledge/fleet';
 import { until } from './helpers.js';
 import { cells } from '../src/tui/model/cells.js';

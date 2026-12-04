@@ -9,7 +9,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   DevicePollResponseSchema, DeviceStartResponseSchema, PHONE_PROTOCOL,
-  type PhoneChatTurn, type PhoneClientMessage, type PhoneRoutine, type PhoneRoutineDetail, type PhoneTask, type PhoneForgeState, type PrDetail, type PhoneProject, type PhoneServerMessage, type PhoneSession, type PushSubscription, type ThreadItem, type PhoneHarnessUsage, type HumanAsk
+  type PhoneClientMessage, type PhoneRoutine, type PhoneRoutineDetail, type PhoneTask, type PhoneForgeState, type PrDetail, type PhoneProject, type PhoneServerMessage, type PhoneSession, type PushSubscription, type ThreadItem, type PhoneHarnessUsage, type HumanAsk
 } from '@ledge/protocol';
 import { startAccountsRelay } from '../../relay/src/app';
 import type { AccountsConfig } from '../../relay/src/config';
@@ -26,7 +26,6 @@ export const WEB_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathna
 
 const T = '2026-10-20T08:00:00.000Z';
 const CAPS = { freeTextAnswer: true };
-const CHAT_ANSWER = 'Otto attend votre accord.';
 
 /** A session waiting on a low-risk command, as the fake PC shows it first. */
 export const waiting = (): PhoneSession => ({
@@ -70,20 +69,8 @@ export interface FakeDaemon {
   subscription: PushSubscription | null;
   /** The device check, once a test turns it on: the snapshot then says `device`, and a risky accept needs an assertion. */
   device: DeviceCheck | null;
-  /** True: the snapshot says `device.chat`, and the PC answers the chat as scripted (steps, deltas, a relay card, a launch card). */
+  /** True: the snapshot says `device.chat`, as a PC of the chat's time did (#40: the phone shows no chat). */
   chat: boolean;
-  /** True: a question gets its steps and its text so far, but no `chat.done` until `finishChat()`. */
-  hold: boolean;
-  /** The turns of the phone's thread, as the PC keeps them. */
-  turns: PhoneChatTurn[];
-  /** Ends the held questions in the thread, without telling the phone (its channel may be down); `chat.history` tells. */
-  finishChat(): void;
-  /** The `qid` of every launch typed, in order. */
-  launched: string[];
-  /** True: the next answers carry a close card of two sessions (Nova, Lancée, both already in the phone's list) instead of the relay and launch cards. */
-  closeCard: boolean;
-  /** The `qid` of every close typed, in order. */
-  closed: string[];
   /** True: the snapshot says `daemon.sessionClose`, and the PC closes and resumes a session from its page. */
   sessionClose: boolean;
   /** The ids of the sessions closed, then resumed, from their page, in order. */
@@ -140,8 +127,7 @@ function runDaemon(pc: FakePc): FakeDaemon {
   let seen = 0;
   let busy = false;
   const d: FakeDaemon = {
-    sessions: [waiting()], typed: [], answer: true, device: null, push: null, subscription: null, chat: false, hold: false, turns: [], launched: [], closeCard: false, closed: [], sessionClose: false, ended: [], resumed: [], terminal: false, termTyped: [], projects: null, projectFolders: null, sessionOrder: null, broadcast: false, launch: false, broadcasts: [], threads: {}, usage: null, openrig: null, rigActs: [], forge: null, forgeActs: [], routines: null, tasks: [], asks: null, taskAnswer: false, routineCmds: [],
-    finishChat() { d.turns = d.turns.map((t) => (t.answer === undefined ? finished(t) : t)); },
+    sessions: [waiting()], typed: [], answer: true, device: null, push: null, subscription: null, chat: false, sessionClose: false, ended: [], resumed: [], terminal: false, termTyped: [], projects: null, projectFolders: null, sessionOrder: null, broadcast: false, launch: false, broadcasts: [], threads: {}, usage: null, openrig: null, rigActs: [], forge: null, forgeActs: [], routines: null, tasks: [], asks: null, taskAnswer: false, routineCmds: [],
     async update(s) {
       d.sessions = [...d.sessions.filter((x) => x.id !== s.id), s];
       await pc.send({ type: 'session.updated', session: s });
@@ -155,65 +141,6 @@ function runDaemon(pc: FakePc): FakeDaemon {
     ...(d.sessionOrder ? { sessionOrder: d.sessionOrder } : {}),
     ...(d.device || d.push || d.chat ? { device: { confirm: d.device ? d.device.registered : true, ...(d.push ? { push: d.push } : {}), ...(d.chat ? { chat: true as const } : {}) } } : {})
   });
-  /** The scripted answer: short on purpose, a card is never cut (TOOL_TEXT_MAX). */
-  const finished = (t: PhoneChatTurn): PhoneChatTurn => d.closeCard ? ({
-    ...t, answer: CHAT_ANSWER, answeredAt: T,
-    closes: [{ id: 'nova', name: 'Nova', tool: 'claude' }, { id: 'lancee', name: 'Lancée', tool: 'claude' }]
-  }) : ({
-    ...t, answer: CHAT_ANSWER, answeredAt: T,
-    relay: { id: 'nova', name: 'Nova', tool: 'claude', text: 'Relance les tests.' },
-    proposals: [{ project: 'ledge', tool: 'claude', prompt: 'Corriger le badge' }]
-  });
-  const replace = (t: PhoneChatTurn) => { d.turns = d.turns.map((x) => (x.qid === t.qid ? t : x)); };
-  const chatMessage = async (m: PhoneClientMessage) => {
-    if (m.type === 'chat.history') return pc.send({ type: 'chat.history', turns: d.turns });
-    if (m.type === 'chat.ask') {
-      const turn: PhoneChatTurn = { qid: m.qid, question: m.text, askedAt: T, steps: [] };
-      d.turns.push(turn);
-      await pc.send({ type: 'chat.step', qid: m.qid, step: { kind: 'sessions' } });
-      await pc.send({ type: 'chat.step', qid: m.qid, step: { kind: 'pane', id: 's1', name: 'Otto' } });
-      await pc.send({ type: 'chat.delta', qid: m.qid, text: 'Otto attend ' });
-      await pc.send({ type: 'chat.delta', qid: m.qid, text: CHAT_ANSWER });
-      if (d.hold) return;
-      const done = finished({ ...turn, steps: [{ kind: 'sessions' }, { kind: 'pane', id: 's1', name: 'Otto' }] });
-      replace(done);
-      return pc.send({ type: 'chat.done', qid: m.qid, turn: done });
-    }
-    if (m.type === 'chat.close') {
-      const turn = d.turns.find((t) => t.qid === m.qid);
-      if (!turn?.closes) return pc.send({ type: 'operation.result', op: m.op, status: 'rejected', reason: 'unknown_session' });
-      const refused = d.device?.assertClose(m);
-      if (refused) return pc.send({ type: 'operation.result', op: m.op, status: 'rejected', reason: refused });
-      d.closed.push(m.qid);
-      await pc.send({ type: 'operation.result', op: m.op, status: 'applied' });
-      const rows = new Set(m.rows ?? turn.closes.map((_, i) => i));
-      const after: PhoneChatTurn = { ...turn, closes: turn.closes.map((c, i) => (rows.has(i) ? { ...c, how: 'exit' as const, closedAt: T } : c)) };
-      replace(after);
-      return pc.send({ type: 'chat.done', qid: m.qid, turn: after });
-    }
-    if (m.type === 'chat.relay' || m.type === 'chat.launch') {
-      const turn = d.turns.find((t) => t.qid === m.qid);
-      if (!turn) return pc.send({ type: 'operation.result', op: m.op, status: 'rejected', reason: 'unknown_session' });
-      if (m.type === 'chat.launch') {
-        const refused = d.device?.assertLaunch(m);
-        if (refused) return pc.send({ type: 'operation.result', op: m.op, status: 'rejected', reason: refused });
-        d.launched.push(m.qid);
-      }
-      await pc.send({ type: 'operation.result', op: m.op, status: 'applied' });
-      // The card keeps its button disabled until the PC says what became of it: the updated turn.
-      const after: PhoneChatTurn = m.type === 'chat.relay'
-        ? { ...turn, relay: { ...turn.relay!, status: 'sent', sentAt: T } }
-        : { ...turn, proposals: turn.proposals!.map((p) => ({ ...p, launchedId: 'lancee' })) };
-      replace(after);
-      for (const id of m.type === 'chat.relay' ? ['nova'] : ['lancee']) {
-        if (!d.sessions.some((x) => x.id === id)) {
-          const { pending: _none, ...base } = waiting();
-          d.sessions.push({ ...base, id, name: id === 'nova' ? 'Nova' : 'Lancée', title: id, state: 'working', unread: false });
-        }
-      }
-      return pc.send({ type: 'chat.done', qid: m.qid, turn: after });
-    }
-  };
   /** The one terminal the fake PC streams: a pane of 120 columns, echoing what is typed into it once held. */
   const TID = 't_e2eTerminal0001';
   let termSeq = 0;
@@ -312,7 +239,6 @@ function runDaemon(pc: FakePc): FakeDaemon {
     }
     if (d.routines && m.type === 'routine.cmd') { d.routineCmds.push(m); return pc.send({ type: 'operation.result', op: m.op, status: 'applied' }); }
     if (d.terminal && m.type.startsWith('term.')) return terminalMessage(m);
-    if (d.chat && (m.type === 'chat.history' || m.type === 'chat.ask' || m.type === 'chat.relay' || m.type === 'chat.launch' || m.type === 'chat.close')) return chatMessage(m);
     if (d.openrig && m.type.startsWith('rigs.')) return rigsMessage(d.openrig, m);
     if (d.forge && m.type.startsWith('forge.')) return forgeMessage(d.forge, m);
     if (m.type === 'session.thread') return pc.send({ type: 'session.thread', id: m.id, items: d.threads[m.id] ?? [], cut: [], more: false });
@@ -326,7 +252,7 @@ function runDaemon(pc: FakePc): FakeDaemon {
       return s && pc.send({ type: 'session.updated', session: s });
     }
     if (m.type === 'confirm.prepare') {
-      const r = d.device?.prepare(m, m.qid ? d.turns.some((t) => t.qid === m.qid) : d.sessions.some((x) => x.id === m.id));
+      const r = d.device?.prepare(m, d.sessions.some((x) => x.id === m.id));
       if (r === undefined) return;
       return pc.send(typeof r === 'string' ? { type: 'error', code: r, request: m.type } : r);
     }

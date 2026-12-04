@@ -8,6 +8,8 @@ import { flush, setup, stopAll } from './helpers/gateway.js';
 afterEach(stopAll);
 
 const PREFS: DevicePrefs = { notify: { finished: false, chat: true, decision: true }, quietUntil: '2026-11-06T07:00:00.000Z', chatTool: 'codex' };
+/** What a snapshot gives back since the chat left (#62): the chat's settings as a phone up to 0.73 requires them, whatever was sent. */
+const SHOWN = { notify: { finished: false, decision: true, chat: true }, quietUntil: '2026-11-06T07:00:00.000Z', chatTool: null };
 type Snapshot = Extract<PhoneServerMessage, { type: 'snapshot' }>;
 const snapshots = (g: ReturnType<typeof setup>, id: string) => g.got(id).filter((m): m is Snapshot => m.type === 'snapshot');
 const finals = (g: ReturnType<typeof setup>, id: string) => g.results(id).filter(r => r.type === 'operation.result' && r.status !== 'received');
@@ -22,7 +24,7 @@ describe('phone settings: what the snapshot says', () => {
     const [one] = snapshots(g, 'dev1');
     const [two] = snapshots(g, 'dev2');
     expect(PhoneServerMessageSchema.parse(one)).toMatchObject({ daemon: { settings: true }, device: { prefs: DEFAULT_DEVICE_PREFS, contextNear: 0.8 } });
-    expect(two?.device?.prefs).toEqual(PREFS);
+    expect(two?.device?.prefs).toEqual(SHOWN);
   });
 
   it('a daemon without them says nothing, and refuses both operations as unavailable', async () => {
@@ -55,7 +57,7 @@ describe('phone settings: device.prefs', () => {
     expect(finals(g, 'dev1')).toEqual([{ type: 'operation.result', op, status: 'applied' }]);
     expect(g.fm.prefs.get('dev1')).toEqual(PREFS);
     expect(g.fm.prefs.has('dev2')).toBe(false);
-    expect(snapshots(g, 'dev1').at(-1)?.device?.prefs).toEqual(PREFS);
+    expect(snapshots(g, 'dev1').at(-1)?.device?.prefs).toEqual(SHOWN);
     expect(g.got('dev2')).toEqual([]);
   });
 

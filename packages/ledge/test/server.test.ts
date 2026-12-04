@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect as tcp } from 'node:net';
-import type { ChatAction, ChatClose, ChatProposal, ChatRelay, Projects, ServerMessage, Session, SessionEvent } from '@ledge/protocol';
+import type { ChatAction, Projects, ServerMessage, Session, SessionEvent } from '@ledge/protocol';
 import { DEFAULT_ISLAND_PREFS, pendingKey } from '@ledge/protocol';
 import { sessionKey, sessionKeyFile } from '../src/auth.js';
 import { resolveAction } from '../src/daemon/actions.js';

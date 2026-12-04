@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
-import type { ChatTurn, Task, ThreadItem } from '@ledge/protocol';
+import type { Task, ThreadItem } from '@ledge/protocol';
 import { fr } from '../src/tui/i18n/fr.js';
 import { en } from '../src/tui/i18n/en.js';
 import { MESSAGES } from '../src/tui/i18n/lang.js';
