@@ -187,6 +187,15 @@ describe('launch', () => {
     expect(only().exitCode).toBe(3);
   });
 
+  it('removes the private agy settings file of a session once its agent has exited', async () => {
+    // The agent stands in for agy, whose settings copy is named after its Ledge session.
+    const dir = join(process.env.LEDGE_HOME!, 'agy-settings');
+    const code = await launch('claude', [], { port: srv.port, tmuxSocket: socket, cwd: '/tmp', attach: ptyAttach,
+      command: ['sh', '-c', 'mkdir -p "$0" && echo {} > "$0/$LEDGE_SESSION.json"', dir] });
+    expect(code).toBe(0);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
   it('a detach leaves the agent running and registered, and returns 0', async () => {
     const code = await launch('claude', [], { port: srv.port, tmuxSocket: socket, cwd: '/tmp', command: ['node', agent, 'work', '60000'], attach: async () => 0 });
     expect(code).toBe(0);

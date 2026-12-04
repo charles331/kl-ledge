@@ -101,6 +101,13 @@ const AGY_TAKES_VALUE: ReadonlySet<string> = new Set(['-i', '--prompt-interactiv
   '--conversation', '-r', '--resume', '--agent', '--project', '--log-file', '--input-format', '--output-format', '--json-schema', '--print-timeout']);
 
 /**
+ * Marks the agy a session's pane runs, set on its own command (`env`), not in the tmux session's environment as
+ * `LEDGE_SESSION` is: an agy started in another window of that tmux session (`tmux new-window`, prefix-c) inherits
+ * `LEDGE_SESSION` but never this, so its hooks are not the session's (checked live on agy 1.5.20).
+ */
+export const AGY_PANE_VAR = 'LEDGE_AGY_PANE';
+
+/**
  * How a Codex hook learns its Ledge session. Codex runs hooks either inside the `codex` process (they get its
  * environment: `LEDGE_CODEX_SESSION`) or in a shared app-server daemon, which keeps the environment of whichever `codex`
  * started it and so names the wrong session; there a per-thread config override sets `LEDGE_CODEX_HOOK_SESSION` for
@@ -188,7 +195,8 @@ export async function spawnSession(opts: SpawnOptions): Promise<Session> {
   const project = basename(opts.cwd) || opts.cwd;
   const tmuxSession = `ledge-${id}`;
   const agentSessionId = opts.command ? undefined : claudeSessionId(opts.tool, opts.args);
-  const agent = opts.command ?? [AGENT_BIN[opts.tool], ...agentIdArgs(opts.tool, id), ...(agentSessionId ? ['--session-id', agentSessionId] : []), ...withAgentMode(opts.tool, opts.args, opts.cwd, id)];
+  const marker = opts.tool === 'agy' ? ['env', `${AGY_PANE_VAR}=${id}`] : [];
+  const agent = opts.command ?? [...marker, AGENT_BIN[opts.tool], ...agentIdArgs(opts.tool, id), ...(agentSessionId ? ['--session-id', agentSessionId] : []), ...withAgentMode(opts.tool, opts.args, opts.cwd, id)];
   const env = opts.env ?? process.env;
   const transcriptPath = agentSessionId ? claudeTranscriptPath(opts.cwd, agentSessionId, env) : undefined;
   // With recordExit, sh runs the agent with its argv untouched ("$@") and writes its exit code to
@@ -196,7 +204,15 @@ export async function spawnSession(opts: SpawnOptions): Promise<Session> {
   const command = opts.recordExit ? ['sh', '-c', '"$@"; echo $? > "$0"', exitFile(id), ...agent] : agent;
   const key = sessionKey(id);
   const paneEnv = agentEnv(env, { LEDGE_SESSION: id, LEDGE_TOOL: opts.tool, ...(key ? { [SESSION_KEY_VAR]: key } : {}), LEDGE_NAME: name, ...(opts.tool === 'codex' ? { [CODEX_ENV_VAR]: id } : {}) });
-  await opts.tmux.newSession({ name: tmuxSession, cwd: opts.cwd, env: paneEnv, unset: unsetFor(paneEnv), command });
+  // No session, no one to remove the private settings file written for it: it goes with the failed launch, unless a
+  // live session of that id (a duplicate refused by tmux) is the one using it.
+  try { await opts.tmux.newSession({ name: tmuxSession, cwd: opts.cwd, env: paneEnv, unset: unsetFor(paneEnv), command }); }
+  catch (e) {
+    let live = true;
+    try { live = await opts.tmux.hasSession(tmuxSession); } catch { /* unknown: keep the file */ }
+    if (!live) dropAgySettings(id);
+    throw e;
+  }
   const at = now();
   return { id, name, tool: opts.tool, cwd: opts.cwd, project, title: `${name} · ${project}`, tmuxSession, state: 'starting', helpers: [], startedAt: at, lastActivityAt: at, source: 'launcher', ...(agentSessionId ? { agentSessionId } : {}), ...(transcriptPath ? { transcriptPath } : {}) };
 }

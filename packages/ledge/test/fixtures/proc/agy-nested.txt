@@ -1,0 +1,11 @@
+# An `agy -p` the pane's agy ran (its SessionStart): a direct child, no shell between.
+# Recorded from a hook of agy 1.5.20 on WSL2 (2026-12-04), paths and ids replaced. pid ppid comm<TAB>args, hook first.
+17315 17314 bash	bash /home/dev/.local/bin/ledge-hook SessionStart
+17314 17261 sh	sh -c /home/dev/.local/bin/ledge-hook SessionStart
+17261 7155 agy	agy -p Start a subagent and ask it to run the shell command: echo nested-sub. Wait for it, then reply done. --print-timeout 170s
+7155 7154 agy	agy
+7154 499 tmux: server	tmux -L ledge new-session -d -s ledge-a1b2 -x 160 -y 45 -c /home/dev/demo -e LEDGE_SESSION=a1b2 -e LEDGE_TOOL=agy -- agy
+499 498 Relay(500)	/init
+498 2 SessionLeader	/init
+2 1 init-systemd(Ub	/init
+1 0 systemd	/sbin/init

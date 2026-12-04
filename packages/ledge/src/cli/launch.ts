@@ -6,7 +6,7 @@ import { PROTOCOL_PORT, cleanName, nameHolder, nameRefusal, namesInUse, openName
 import { connect, DaemonRefusedError, type Client } from '../client.js';
 import { realTmux, type Tmux } from '../tmux.js';
 import { ensureLedgeDir } from '../paths.js';
-import { exitFile, spawnSession, type TmuxTool } from '../spawn.js';
+import { dropAgySettings, exitFile, spawnSession, type TmuxTool } from '../spawn.js';
 import { log } from '../log.js';
 
 export { agentEnv, exitFile } from '../spawn.js';
@@ -194,6 +194,8 @@ export async function launch(tool: TmuxTool, argv: string[], opts: LaunchOptions
     return attachCode;
   }
   const exitCode = await readExitCode(session.id);
+  // The agent is gone: its private settings file goes too, even when no daemon followed the session to remove it.
+  dropAgySettings(session.id);
   if (client) {
     // A fresh connection: the daemon may have restarted while the agent ran.
     try {

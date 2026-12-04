@@ -7,7 +7,7 @@ import { AGY_EVENTS, AGY_GROUP, guardedHook, mergeAgyHooks } from '../src/cli/se
 import { removeAgyHooks } from '../src/cli/uninstall.js';
 import { launchArgs, RESUME_ARGS, startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
-import { agentModeArgs, dropAgySettings, withAgentMode } from '../src/spawn.js';
+import { AGY_PANE_VAR, agentModeArgs, dropAgySettings, spawnSession, withAgentMode } from '../src/spawn.js';
 import { parseAgyModels } from '../src/daemon/models.js';
 import { agyHookEdit } from '../src/daemon/files.js';
 
@@ -35,15 +35,15 @@ const TAIL = [
   { step_index: 3, type: 'PLANNER_RESPONSE', content: 'Added `mul(a, b)` to math.js.' }
 ];
 const read = { head: (p: string) => (HEADS[p] ?? []) as never[], tail: () => TAIL as never[], nested: () => false };
-const env = { LEDGE_SESSION: 'a1b2' };
+const env = { LEDGE_SESSION: 'a1b2', [AGY_PANE_VAR]: 'a1b2' };
 const at = '2026-11-25T20:14:32.000Z';
 const map = (ev: string, p: unknown, e: NodeJS.ProcessEnv = env) => mapAgyHook(ev, p, at, e, read);
 
 describe('agy hooks', () => {
   it('follow only a session Ledge launched, and ignore sessions carrying another harness LEDGE_TOOL', () => {
     expect(map('SessionStart', main({}), {})).toBeNull();
-    expect(map('SessionStart', main({}), { LEDGE_SESSION: 'a1b2', LEDGE_TOOL: 'claude' })).toBeNull();
-    expect(map('SessionStart', main({}), { LEDGE_SESSION: 'a1b2', LEDGE_TOOL: 'agy' })).not.toBeNull();
+    expect(map('SessionStart', main({}), { ...env, LEDGE_TOOL: 'claude' })).toBeNull();
+    expect(map('SessionStart', main({}), { ...env, LEDGE_TOOL: 'agy' })).not.toBeNull();
   });
   it('SessionStart starts the session and names the conversation a resume takes', () => {
     expect(map('SessionStart', main({}))).toEqual({ id: 'a1b2', agent: 'agy', cwd: '/home/dev/demo', event: { name: 'SessionStart', at, source: 'hook', transcriptPath: transcript(PARENT), agentSessionId: PARENT } });
@@ -121,7 +121,7 @@ describe('agy launch', () => {
     expect(launchArgs({ tool: 'agy', continue: true })).toEqual(['--continue']);
     expect(RESUME_ARGS.agy('abc')).toEqual(['--conversation', 'abc']);
   });
-  it('starts in the mode that asks, unless the arguments explicitly choose a mode', () => {
+  it('starts in the mode that asks, unless the arguments explicitly choose a mode', async () => {
     expect(agentModeArgs('agy', [])).toEqual(['--settings', '{"agentMode":""}']);
     expect(agentModeArgs('agy', ['--mode', 'auto'])).toEqual([]);
     expect(agentModeArgs('agy', ['--dangerously-skip-permissions'])).toEqual([]);
@@ -170,6 +170,16 @@ describe('agy launch', () => {
       expect(own.endsWith('/agy-settings/ab12.json')).toBe(true);
       dropAgySettings('ab12');
       expect(() => statSync(own)).toThrow();
+      // A launch whose tmux session could not be made leaves no copy behind: no session would ever remove it.
+      let written = '';
+      const failing = (live: boolean) => ({ async newSession(o: { command: string[] }) { written = o.command[o.command.indexOf('--settings') + 1]!; throw new Error('tmux: no server'); }, async hasSession() { return live; } }) as unknown as Parameters<typeof spawnSession>[0]['tmux'];
+      await expect(spawnSession({ tool: 'agy', args: ['--settings', noMode], cwd: dir, tmux: failing(false), id: 'cd34', taken: { names: [], ids: [] } })).rejects.toThrow(/no server/);
+      expect(written.endsWith('/agy-settings/cd34.json')).toBe(true);
+      expect(() => statSync(written)).toThrow();
+      // Refused because a live session of that id exists: the file is that session's, it stays.
+      await expect(spawnSession({ tool: 'agy', args: ['--settings', noMode], cwd: dir, tmux: failing(true), id: 'cd34', taken: { names: [], ids: [] } })).rejects.toThrow(/no server/);
+      expect(statSync(written).isFile()).toBe(true);
+      dropAgySettings('cd34');
       expect(withAgentMode('agy', ['--settings', withMode]))
         .toEqual(['--settings', withMode]);
       // Invalid JSON, unreadable file, or non-object JSON: left untouched without adding a duplicate `--settings`.
@@ -182,34 +192,67 @@ describe('agy launch', () => {
 });
 
 describe('agy hooks: a nested agy -p', () => {
-  // /proc as a tree: pid → [parent, comm]. The hook (node) runs under a shell under the agy that runs it.
-  const procs = (tree: Record<number, [number, string]>) => (path: string) => {
-    const m = /^\/proc\/(\d+)\/(stat|comm)$/.exec(path); const entry = m ? tree[Number(m[1])] : undefined;
-    if (!m || !entry) throw new Error('ENOENT');
-    return m[2] === 'comm' ? `${entry[1]}\n` : `${m[1]} (${entry[1]}) S ${entry[0]} 0 0`;
+  // /proc as recorded from real agy hooks (`fixtures/proc/agy-*.txt`: `pid ppid comm<TAB>args`, the hook first).
+  const recorded = (name: string) => {
+    const rows = readFileSync(new URL(`./fixtures/proc/agy-${name}.txt`, import.meta.url), 'utf8').split('\n').filter(l => l && !l.startsWith('#'))
+      .map(l => { const [head, args = ''] = l.split('\t'); const [pid, ppid, ...comm] = head!.split(' '); return { pid: Number(pid), ppid: Number(ppid), comm: comm.join(' '), args }; });
+    const byPid = new Map(rows.map(r => [r.pid, r]));
+    const read = (path: string) => {
+      const m = /^\/proc\/(\d+)\/(stat|comm|cmdline)$/.exec(path); const r = m ? byPid.get(Number(m[1])) : undefined;
+      if (!m || !r) throw new Error('ENOENT');
+      if (m[2] === 'comm') return `${r.comm}\n`;
+      if (m[2] === 'cmdline') return `${r.args.split(' ').join('\0')}\0`;
+      return `${r.pid} (${r.comm}) S ${r.ppid} 0 0`;
+    };
+    return { read, hook: rows[0]!.pid, rows };
   };
-  it('tells an agy run by an agy (its shell between) from the pane\'s own agy', () => {
-    const pane = { 100: [90, 'node'], 90: [80, 'sh'], 80: [70, 'agy'], 70: [60, 'bash'], 60: [1, 'tmux: server'] } as Record<number, [number, string]>;
-    expect(agyNested(procs(pane), 100)).toBe(false);
-    const nested = { 100: [90, 'node'], 90: [80, 'sh'], 80: [75, 'agy'], 75: [72, 'bash'], 72: [70, 'agy'], 70: [60, 'bash'], 60: [1, 'tmux: server'] } as Record<number, [number, string]>;
-    expect(agyNested(procs(nested), 100)).toBe(true);
-    // Detached by nohup or setsid, its shell gone: adopted by init, it never reaches the pane's tmux server.
-    const detached = { 100: [90, 'node'], 90: [80, 'sh'], 80: [1, 'agy'] } as Record<number, [number, string]>;
-    expect(agyNested(procs(detached), 100)).toBe(true);
-    // Adopted by a subreaper (systemd --user) instead: still no tmux server above it.
-    expect(agyNested(procs({ ...detached, 80: [50, 'agy'], 50: [1, 'systemd'] }), 100)).toBe(true);
-    // A subagent run as a child of the pane's agy is the session's; one of a nested run is not.
-    const sub = { ...pane, 90: [85, 'sh'], 85: [80, 'agy'] } as Record<number, [number, string]>;
-    expect(agyNested(procs(sub), 100, true)).toBe(false);
-    expect(agyNested(procs({ ...nested, 90: [85, 'sh'], 85: [80, 'agy'] }), 100, true)).toBe(true);
-    // Unreadable /proc (another OS, a process gone): not nested, the hook goes on.
+  const nestedIn = (name: string) => { const r = recorded(name); return agyNested(r.read, r.hook); };
+  it('keeps the hooks of the pane\'s agy, recorded live: a main turn, a subagent (inside the same process), a `ledge agy` launch', () => {
+    expect(nestedIn('pane')).toBe(false);
+    expect(nestedIn('pane-subagent')).toBe(false);
+    expect(nestedIn('ledge-cli')).toBe(false);
+  });
+  it('drops the hooks of an agy -p the pane\'s agent ran, recorded live: nested, its subagent, detached', () => {
+    expect(nestedIn('nested')).toBe(true);
+    expect(nestedIn('nested-subagent')).toBe(true);
+    // `setsid -f`: adopted by WSL's init relay, it never reaches the tmux server.
+    expect(nestedIn('setsid')).toBe(true);
+    // A hook whose agy was killed under it (`timeout agy -p …`): no agy left above it, and no tmux server either.
+    const { rows } = recorded('setsid');
+    const orphan = rows.filter(r => r.comm !== 'agy').map(r => (r.comm === 'sh' ? { ...r, ppid: 499 } : r));
+    const byPid = new Map(orphan.map(r => [r.pid, r]));
+    const read = (path: string) => {
+      const m = /^\/proc\/(\d+)\/(stat|comm)$/.exec(path); const r = m ? byPid.get(Number(m[1])) : undefined;
+      if (!m || !r) throw new Error('ENOENT');
+      return m[2] === 'comm' ? `${r.comm}\n` : `${r.pid} (${r.comm}) S ${r.ppid} 0 0`;
+    };
+    expect(agyNested(read, orphan[0]!.pid)).toBe(true);
+    // Unreadable /proc (another OS, a process gone): judges nothing, the hook goes on.
     expect(agyNested(() => { throw new Error('EACCES'); }, 100)).toBe(false);
+  });
+  it('an agy in another window of the session\'s tmux session (recorded live): its tree is the pane\'s, the mark is not', () => {
+    // `tmux new-window 'agy …'` sits right under the server like the pane's agy and inherits LEDGE_SESSION from the
+    // tmux session; only the pane's own command carries the mark.
+    expect(nestedIn('new-window')).toBe(false);
+    const ok = { ...read, nested: () => false };
+    expect(mapAgyHook('SessionStart', main({}), at, env, ok)?.event).toMatchObject({ name: 'SessionStart' });
+    const { [AGY_PANE_VAR]: _mark, ...window } = env;
+    expect(mapAgyHook('SessionStart', main({}), at, window, ok)).toBeNull();
+    expect(mapAgyHook('SessionStart', main({}), at, { ...env, [AGY_PANE_VAR]: 'other' }, ok)).toBeNull();
+  });
+  it('launches agy with the mark on its own command, never through the tmux session\'s environment', async () => {
+    let seen: { env: Record<string, string>; command: string[] } | undefined;
+    const tmux = { async newSession(o: { env: Record<string, string>; command: string[] }) { seen = o; } } as unknown as Parameters<typeof spawnSession>[0]['tmux'];
+    const s = await spawnSession({ tool: 'agy', args: [], cwd: '/tmp', tmux, id: 'ef56', taken: { names: [], ids: [] } });
+    expect(seen!.command.slice(0, 3)).toEqual(['env', `${AGY_PANE_VAR}=ef56`, 'agy']);
+    expect(seen!.env[AGY_PANE_VAR]).toBeUndefined();
+    expect(s.id).toBe('ef56');
   });
   it('drops a nested agy\'s own turns, keeps a subagent\'s, and follows the session\'s own agy on a new conversation', () => {
     const nestedRead = { ...read, nested: () => true };
     expect(mapAgyHook('Stop', main({ fullyIdle: true, terminationReason: 'NO_TOOL_CALL' }), at, env, nestedRead)).toBeNull();
-    // A subagent is judged with one more agy allowed above it: the pane's own subagent is kept, a nested run's dropped.
-    expect(mapAgyHook('SessionStart', child({}), at, env, { ...read, nested: (helper: boolean) => !helper })?.event).toMatchObject({ name: 'SubagentStart', helperId: CHILD });
+    // A subagent runs inside its agy: the pane's own is kept, a nested run's goes with that run.
+    expect(mapAgyHook('SessionStart', child({}), at, env, read)?.event).toMatchObject({ name: 'SubagentStart', helperId: CHILD });
     expect(mapAgyHook('SessionStart', child({}), at, env, nestedRead)).toBeNull();
     // `/switch` in the pane: another conversation id from the pane's own agy is still the session's.
     const other = { ...main({}), conversationId: 'aaaaaaaa-0000-4000-8000-000000000000', transcriptPath: '/nowhere.jsonl' };
@@ -245,19 +288,21 @@ describe('agy runHook identity guard', () => {
       // Matching fresh agy session: injects identity.
       store.upsert({ id: 'a1', name: 'Nova', tool: 'agy', cwd: dir, project: 'demo', title: 'Nova · demo', tmuxSession: 'ledge-a1', state: 'starting', helpers: [], startedAt: at, lastActivityAt: at, source: 'launcher' });
       process.env.LEDGE_SESSION = 'a1';
-      const ok = await runHook('SessionStart', payload, { port: srv.port, tool: 'agy' });
+      process.env[AGY_PANE_VAR] = 'a1';
+      const ok = await runHook('SessionStart', payload, { port: srv.port, tool: 'agy', agyNested: () => false });
       expect(ok).toBeDefined();
       expect(JSON.parse(ok!).injectSteps[0].systemMessage.systemMessage).toContain('Nova');
 
       // The session's own agy on another conversation (`/switch` in the pane): it gets its identity again. A nested
       // `agy -p` is told by its process ancestry, not by its conversation id (see 'a nested agy -p').
       store.upsert({ ...store.get('a1')!, agentSessionId: PARENT });
-      const switched = await runHook('SessionStart', nestedPayload, { port: srv.port, tool: 'agy' });
+      const switched = await runHook('SessionStart', nestedPayload, { port: srv.port, tool: 'agy', agyNested: () => false });
       expect(JSON.parse(switched!).injectSteps[0].systemMessage.systemMessage).toContain('Nova');
 
       // Unreachable daemon (missed snapshot deadline): never fall back blindly to LEDGE_NAME for agy.
-      expect(await runHook('SessionStart', payload, { port: 1, timeoutMs: 50, tool: 'agy' })).toBeUndefined();
+      expect(await runHook('SessionStart', payload, { port: 1, timeoutMs: 50, tool: 'agy', agyNested: () => false })).toBeUndefined();
     } finally {
+      delete process.env[AGY_PANE_VAR];
       await srv.close();
       if (prevSession === undefined) delete process.env.LEDGE_SESSION; else process.env.LEDGE_SESSION = prevSession;
       if (prevName === undefined) delete process.env.LEDGE_NAME; else process.env.LEDGE_NAME = prevName;

@@ -9,7 +9,7 @@ import { readPeers, resolveTarget } from '../daemon/peers.js';
 import { messageNote } from '../daemon/crossSession.js';
 import { readFileSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { CODEX_ENV_VAR, CODEX_HOOK_VAR } from '../spawn.js';
+import { AGY_PANE_VAR, CODEX_ENV_VAR, CODEX_HOOK_VAR } from '../spawn.js';
 import { SESSION_KEY_VAR } from '../auth.js';
 import { sessionBrain } from '../brain/index.js';
 import { brainWriteOnClient } from '../brain/cli.js';
@@ -115,23 +115,25 @@ export function underCodexDaemon(read: (path: string) => string = p => readFileS
 }
 
 /**
- * Whether this hook runs for an `agy` started by another `agy` (an agent running `agy -p` through its shell), read
- * from /proc. A Ledge session's agy runs in a tmux pane: going up from the hook, the pane's own agy (whichever
- * conversation it is on) is the only agy before the tmux server, and a subagent run as a child of it the second. More
- * agys, or no tmux server at all (an `agy -p` detached by `nohup`, `setsid` or `&` is adopted by init), is a run of its
- * own. An unreadable /proc (another OS, a process gone) judges nothing, so the hook goes on.
+ * Whether this hook runs for an `agy` the session's agent started (an `agy -p` run through its shell), read from
+ * /proc. Recorded on agy 1.5.20 (`test/fixtures/proc/`): a hook runs under `sh -c` under the agy process whose turn
+ * it reports, a subagent's hook too (subagents run inside that process); the pane's agy sits right under the tmux
+ * server, or under the `sh` that records its exit code; an `agy -p` it runs is its direct child. So the session's
+ * agy is the only agy between the hook and the tmux server. A second agy, or no tmux server at all (a run detached by
+ * `nohup`, `setsid` or `&` is adopted by init, and so is a hook whose agy was killed under it), is a run of its own.
+ * An agy in another window of the session's tmux session is told by `AGY_PANE_VAR` instead. An unreadable /proc
+ * (another OS, a process gone) judges nothing, so the hook goes on.
  */
-export function agyNested(read: (path: string) => string = p => readFileSync(p, 'utf8'), start: number = process.pid, helper = false): boolean {
-  const allowed = helper ? 2 : 1;
+export function agyNested(read: (path: string) => string = p => readFileSync(p, 'utf8'), start: number = process.pid): boolean {
   let pid = start, agys = 0;
   for (let depth = 0; depth < 32; depth++) {
     try {
       const stat = read(`/proc/${pid}/stat`);
       pid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
-      if (!pid || pid <= 1) return agys > 0;
+      if (!pid || pid <= 1) return true;
       const comm = read(`/proc/${pid}/comm`).trim();
-      if (comm.startsWith('tmux')) return agys > allowed;
-      if (comm === 'agy' && ++agys > allowed) return true;
+      if (comm.startsWith('tmux')) return false;
+      if (comm === 'agy' && ++agys > 1) return true;
     } catch { return false; }
   }
   return false;
@@ -459,20 +461,22 @@ function describeAgyTool(name: string | undefined, args: Payload): string {
  * parent's `Stop`s ends its turn (see mapAgyEvent).
  */
 export function mapAgyHook(eventName: string, payload: unknown, at: string, env: NodeJS.ProcessEnv = process.env,
-  read: { head?: (path: string) => AgyStep[]; tail?: (path: string) => AgyStep[]; nested?: (helper: boolean) => boolean } = {}): MappedHook | null {
+  read: { head?: (path: string) => AgyStep[]; tail?: (path: string) => AgyStep[]; nested?: () => boolean } = {}): MappedHook | null {
   if (!payload || typeof payload !== 'object') return null;
   const p = payload as Payload;
   const id = env.LEDGE_SESSION;
   const conversation = str(p.conversationId);
   if (!id || !conversation) return null;
+  // Only the agy the session's pane runs carries its mark: one started in another window of its tmux session does not.
+  if (env[AGY_PANE_VAR] !== id) return null;
   // A process launched inside another harness's Ledge session (e.g. Claude running `agy -p`) carries that harness's LEDGE_TOOL.
   if (env.LEDGE_TOOL && env.LEDGE_TOOL !== 'agy') return null;
   const head = read.head ?? readAgyHead; const tail = read.tail ?? readAgyTail;
   const cwd = str(p.cwd) || undefined;
   const helper = agyIsHelper(p, head);
   // An `agy -p` the session's agent ran inherits its LEDGE_SESSION: its own turns are not the session's, nor are its
-  // subagents' (one more agy above them than above a subagent of the pane's agy).
-  if ((read.nested ?? (h => agyNested(undefined, undefined, h)))(!!helper)) return null;
+  // subagents', which run inside it.
+  if ((read.nested ?? agyNested)()) return null;
   const event = helper ? mapAgyHelperEvent(eventName, p, at, conversation, head) : mapAgyEvent(eventName, p, at, tail);
   if (!event) return null;
   // The conversation id (what `--conversation` takes) rides on the session's own events, never on a subagent's.
@@ -705,7 +709,7 @@ async function storeImages(client: Client, images: Array<{ mime: ImageMime; data
  * on SessionStart, a session Ledge launched gets its identity as `additionalContext` (Claude Code and Codex read it);
  * that one hook waits for the daemon's snapshot, within a second.
  */
-export async function runHook(eventName: string, stdin: string, opts: { port?: number; timeoutMs?: number; tool?: Tool } = {}): Promise<string | undefined> {
+export async function runHook(eventName: string, stdin: string, opts: { port?: number; timeoutMs?: number; tool?: Tool; agyNested?: () => boolean } = {}): Promise<string | undefined> {
   const agent = opts.tool ?? 'claude';
   const label = agent === 'claude' ? eventName : `${agent} ${eventName}`;
   // Ledge's own chat runs Claude Code headless: its hooks (if any ran) must never make a session.
@@ -718,7 +722,7 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
   try {
     const payload = JSON.parse(stdin || '{}');
     const at = new Date().toISOString();
-    mapped = agent === 'cursor' ? mapCursorHook(eventName, payload, at) : agent === 'agy' ? mapAgyHook(eventName, payload, at) : mapHook(agent, eventName, payload, at);
+    mapped = agent === 'cursor' ? mapCursorHook(eventName, payload, at) : agent === 'agy' ? mapAgyHook(eventName, payload, at, process.env, opts.agyNested ? { nested: opts.agyNested } : {}) : mapHook(agent, eventName, payload, at);
     if (!mapped) { log(`hook ${label} ignored: unknown event, malformed payload, non-terminal SessionEnd or subagent event without a session of its own`); return undefined; }
     const launchedId = agent === 'codex' ? codexLedgeId() : agent === 'claude' || agent === 'agy' ? process.env.LEDGE_SESSION : undefined;
     // An agy subagent's SessionStart is mapped to SubagentStart: the identity is the session's, not its helpers'.

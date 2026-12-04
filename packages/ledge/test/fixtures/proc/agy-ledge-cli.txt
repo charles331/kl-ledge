@@ -1,0 +1,11 @@
+# The command `ledge agy` builds (agy under the sh that records its exit code), started by hand on the probe's own tmux server, renamed here (its SessionStart).
+# Recorded from a hook of agy 1.5.20 on WSL2 (2026-12-04), paths and ids replaced. pid ppid comm<TAB>args, hook first.
+27228 27227 bash	bash /home/dev/.local/bin/ledge-hook SessionStart
+27227 27074 sh	sh -c /home/dev/.local/bin/ledge-hook SessionStart
+27074 27073 agy	agy --settings {"agentMode":""} -i Run the shell command: echo ledge-cli
+27073 7154 sh	sh -c "$@"; echo $? > "$0" /home/dev/.ledge/exit/a1b2 agy --settings {"agentMode":""} -i Run the shell command: echo ledge-cli
+7154 499 tmux: server	tmux -L ledge new-session -d -s ledge-a1b2 -x 160 -y 45 -c /home/dev/demo -e LEDGE_SESSION=a1b2 -e LEDGE_TOOL=agy -- agy
+499 498 Relay(500)	/init
+498 2 SessionLeader	/init
+2 1 init-systemd(Ub	/init
+1 0 systemd	/sbin/init
