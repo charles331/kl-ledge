@@ -13,7 +13,8 @@ export const L = <T,>(fr: T, en: T): T => (EN ? en : fr);
  *  capture never shows a version older than the code it films. */
 export const LEDGE_VERSION: string = JSON.parse(readFileSync(new URL('../../../packages/ledge/package.json', import.meta.url), 'utf8')).version;
 
-const FFMPEG = '/usr/bin/ffmpeg';
+// ZZ_FFMPEG points the capture at another ffmpeg (a prebuilt one in a temporary folder) on a machine without the system one.
+const FFMPEG = process.env.ZZ_FFMPEG ?? '/usr/bin/ffmpeg';
 
 /** A white arrow with a dark outline that follows `mousemove`, and a ripple on each press. Register before `page.goto`. */
 export async function installCursor(page: Page, at: { x: number; y: number; /** The pointer's size, 1 by default (2 on a page zoomed twice). */ k?: number }): Promise<void> {
