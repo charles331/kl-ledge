@@ -17,6 +17,8 @@ export const SETUP_COMMAND = 'ledge setup';
 
 /** The npm of the node running the daemon: under nvm, the one on PATH may be another node's (and need sudo). */
 export const npmCommand = (execPath: string, version: string) => ({ file: join(dirname(execPath), 'npm'), args: ['i', '-g', `${PACKAGE}@${version}`] });
+/** A word as a POSIX shell reads it back: as is when plain, else single-quoted (a path with a space, a quote). */
+export const shellWord = (w: string) => /^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`;
 /** The last non-empty line of `output`, trimmed: what a `--version` said. */
 const lastLine = (output: string): string | undefined => output.split('\n').map(l => l.trim()).filter(Boolean).at(-1);
 export const lastLines = (output: string, n = 3) => output.split('\n').map(l => l.trimEnd()).filter(Boolean).slice(-n).join('\n');
@@ -131,9 +133,26 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
       // Where a throw lands: before npm succeeded nothing changed; after, the version is installed and only what is left is reported.
       let phase: 'install' | 'check' | 'setup' | 'restart' = 'install';
       const previous = npmCommand(deps.execPath ?? process.execPath, info.version);
-      const previousShown = `${previous.file} ${previous.args.join(' ')}`;
-      /** The whole way back by hand when the updater could not take it: the running version's files, then its setup. */
-      const recovery = `${previousShown} && ${SETUP_COMMAND}`;
+      const previousShown = [previous.file, ...previous.args].map(shellWord).join(' ');
+      /** The global `node_modules` npm installs into, once known: the new copy's, then the one the running version went back to. */
+      let knownRoot: string | null = null;
+      /**
+       * The whole way back by hand when the updater could not take it: the running version's files, then its setup, run by
+       * the daemon's node from that npm's root, as the updater runs it, never a `ledge` found on the person's PATH. When no
+       * root is known, only npm's half is given and `detail` says why the setup's half is not.
+       */
+      const recovery = (detail: string): { detail: string; command: string } => {
+        if (!knownRoot) return { detail: `${detail}; npm's global root is unknown, its setup cannot be given`, command: previousShown };
+        const setup = setupCommand(deps.execPath ?? process.execPath, knownRoot);
+        return { detail, command: `${previousShown} && ${[setup.file, ...setup.args.filter(a => a !== '--from-update')].map(shellWord).join(' ')}` };
+      };
+      /** npm's root for `version` after `npm`: the folder, null when none holds it, or why asking failed. */
+      const findRoot = async (npm: string, v: string): Promise<{ root: string } | { error: string }> => {
+        try {
+          const root = await deps.npmRoot(npm, v);
+          return root ? { root } : { error: `${PACKAGE}@${v} not found where npm installs it` };
+        } catch (e) { return { error: `npm root failed: ${e instanceof Error ? e.message : String(e)}` }; }
+      };
       /** A step of the way back that throws is a failed step: the way back always ends with a report. */
       const attempt = async (step: () => Promise<{ code: number; stdout?: string; output: string }>) => {
         try { return await step(); } catch (e) { return { code: -1, stdout: '', output: e instanceof Error ? e.message : String(e) }; }
@@ -146,8 +165,9 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
         const execPath = deps.execPath ?? process.execPath;
         const back = await attempt(() => deps.npm(previous));
         if (back.code !== 0) return `npm failed (${back.code}): ${errorLine(back.output)}`;
-        const root = await deps.npmRoot(previous.file, info.version).catch(() => null);
-        if (!root) return `${PACKAGE}@${info.version} not found where npm installs it`;
+        const found = await findRoot(previous.file, info.version);
+        if ('error' in found) return found.error;
+        const root = found.root; knownRoot = root;
         const c = await attempt(() => deps.check(checkCommand(execPath, root)));
         const said = lastLine(c.stdout ?? '');
         if (c.code !== 0 || said !== info.version) return c.code !== 0 ? errorLine(c.output) : `${PACKAGE}@${info.version} runs as ${said ?? 'nothing'}`;
@@ -168,7 +188,7 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
           return send({ type: 'update.failed', version, reason: 'npm-failed', detail, command: previousShown });
         }
         log(`update: ${info.version} not put back: ${failed}`);
-        send({ type: 'update.failed', version, reason: 'npm-failed', detail: `${detail}; ${info.version} not put back: ${failed}`, command: recovery });
+        send({ type: 'update.failed', version, reason: 'npm-failed', ...recovery(`${detail}; ${info.version} not put back: ${failed}`) });
       };
       try {
         if (await deps.atRisk()) return send({ type: 'update.failed', version, reason: 'sessions-at-risk' });
@@ -176,14 +196,12 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
         log(`update: ${shown}`);
         const r = await deps.npm(cmd);
         if (r.code !== 0) { log(`update: npm failed (${r.code})\n${r.output}`); return send({ type: 'update.failed', version, reason: 'npm-failed', detail: lastLines(r.output), command: shown }); }
-        phase = 'setup';
-        const root = await deps.npmRoot(cmd.file, version);
-        if (!root) {
-          const detail = `${PACKAGE}@${version} not found where npm installs it`;
-          log(`update: ${detail}, setup not run`);
-          return setupFailed(detail);
-        }
         phase = 'check';
+        // npm succeeded, so the files the service runs may already be the new ones: a new copy that cannot be found is put
+        // back like one that does not load.
+        const found = await findRoot(cmd.file, version);
+        if ('error' in found) return await rollBack(found.error);
+        const root = found.root; knownRoot = root;
         // A check that throws proves nothing about the new copy, which npm already put in place: it is put back as well.
         const c = await attempt(() => deps.check(checkCommand(deps.execPath ?? process.execPath, root)));
         const said = lastLine(c.stdout ?? '');
@@ -203,7 +221,7 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
         const detail = e instanceof Error ? e.message : String(e);
         if (phase === 'install') send({ type: 'update.failed', version, reason: 'npm-failed', detail });
         // The check or the putting back threw: the new version may be on disk, the way back is the whole command given.
-        else if (phase === 'check') send({ type: 'update.failed', version, reason: 'npm-failed', detail, command: recovery });
+        else if (phase === 'check') send({ type: 'update.failed', version, reason: 'npm-failed', ...recovery(detail) });
         else if (phase === 'setup') setupFailed(detail);
         else send({ type: 'update.failed', version, reason: 'no-systemd', detail, command: RESTART_COMMAND });
       } finally { if (!restarting) busy = false; }
