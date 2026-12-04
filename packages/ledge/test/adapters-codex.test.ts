@@ -190,6 +190,16 @@ describe('codex adapter: keys', () => {
       // Another escape inside dim text (a hyperlink) is not read either.
       expect(boxEmpty(box(`${MARK} \x1b[2m\x1b]8;;http://x\x1b\\Ask\x1b[0m`))).toBe(false);
     });
+    // Review of 6e1df47e: a colon colour or underline style is read whole, its count and range checked, else not empty.
+    it('dim then a colon colour cut short, out of range or an unknown underline style, then text: not empty', () => {
+      for (const c of ['2;38:2', '2;38:5:', '2;38:2::255', '2;4:9', '2;38:5', '2;38:5:256', '2;38:5:1:2', '2;48:2::1:2', '2;58:2:1:2:3:4:5',
+        '2;38:2::256:0:0', '2;38:2:x:1:2:3', '2;4:', '2;4:1:2', '2;38;5;256', '2;38;2;1;2;300', '2;38;5;'])
+        expect(boxEmpty(box(`${MARK} \x1b[${c}mtexte\x1b[0m`)), c).toBe(false);
+    });
+    it('dim with a whole colon colour or a known underline style is still dim', () => {
+      for (const c of ['2;38:2::128:128:128', '2;38:2:128:128:128', '2;38:2:0:1:2:3', '2;48:5:255', '2;58:5:0', '2;4:0', '2;4:3', '2;4:5', '2;38;5;255'])
+        expect(boxEmpty(box(`${MARK} \x1b[${c}mAsk Codex to do anything\x1b[0m`)), c).toBe(true);
+    });
     it('no box on screen (a dialog, a pane without Codex) is never taken for empty', () => {
       expect(boxEmpty(fx('codex-permission-exec'))).toBe(false);
       expect(boxEmpty('')).toBe(false);

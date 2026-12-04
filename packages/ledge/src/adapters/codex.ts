@@ -207,11 +207,21 @@ const SGR = /\x1b\[([0-9;:]*)m/g;
 /** Attributes that leave intensity alone: italic, underline, blink, reverse, hidden, strike, their resets, overline, the 16 colours. */
 const OTHER_SGR = new Set([3, 4, 5, 6, 7, 8, 9, 21, 23, 24, 25, 27, 28, 29, 39, 49, 53, 55, 59]);
 const COLOUR_16 = (n: number) => (n >= 30 && n <= 37) || (n >= 40 && n <= 47) || (n >= 90 && n <= 97) || (n >= 100 && n <= 107);
+/** A colour component: 0 to 255, written. */
+const byte = (x: string) => /^\d{1,3}$/.test(x) && Number(x) <= 255;
+/**
+ * The sub-parameters after `38:`, `48:` or `58:` form a whole colour: `5:n`, one palette index, or `2:[cs:]r:g:b`, three
+ * components after a colour-space slot that may be absent or empty. Anything else, cut short or out of range, is not one.
+ */
+const colonColour = ([mode, ...rest]: string[]) =>
+  mode === '5' ? rest.length === 1 && byte(rest[0]!)
+    : mode === '2' && (rest.length === 3 || (rest.length === 4 && /^\d*$/.test(rest[0]!))) && rest.slice(-3).every(byte);
 /**
  * Whether text is dim after the SGR `params`, read as a terminal reads them, from `dim` before it (#85, review of 0823aee5): `2`
  * alone turns dim on, `22`, `0` or no parameter turn it off. 38, 48 and 58 take their colour with them (`;5;n`, `;2;r;g;b`,
  * or one `:` separated parameter), whose numbers are never attributes: in `38;2;255;255;255` the `2` means RGB, not dim.
- * Null for anything this reading does not know or a colour cut short: the box is then not taken for empty.
+ * Null for anything this reading does not know, a colour cut short or out of range, or an underline style past `4:5`: the
+ * box is then not taken for empty.
  */
 function sgrDim(params: string, dim: boolean): boolean | null {
   if (params === '') return false;
@@ -221,16 +231,15 @@ function sgrDim(params: string, dim: boolean): boolean | null {
     if (p.includes(':')) {
       // One parameter with its sub-parameters: a colour (38:5:n, 38:2::r:g:b) or an underline style (4:3); else unknown.
       const [head, ...sub] = p.split(':');
-      if (sub.some(x => !/^\d*$/.test(x))) return null;
-      if (head === '4') continue;
-      if (!['38', '48', '58'].includes(head!) || !['2', '5'].includes(sub[0]!)) return null;
-      continue;
+      if (head === '4' && sub.length === 1 && /^[0-5]$/.test(sub[0]!)) continue;
+      if (['38', '48', '58'].includes(head!) && colonColour(sub)) continue;
+      return null;
     }
     if (!/^\d*$/.test(p)) return null;
     const n = p === '' ? 0 : Number(p);
     if (n === 38 || n === 48 || n === 58) {
       const mode = ps[i + 1]; const take = mode === '5' ? 2 : mode === '2' ? 4 : -1;
-      if (take < 0 || i + take >= ps.length || ps.slice(i + 2, i + 1 + take).some(x => !/^\d+$/.test(x))) return null;
+      if (take < 0 || i + take >= ps.length || !ps.slice(i + 2, i + 1 + take).every(byte)) return null;
       i += take;
     } else if (n === 0 || n === 22) dim = false;
     else if (n === 2) dim = true;
