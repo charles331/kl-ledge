@@ -1203,6 +1203,21 @@ describe('server', () => {
       expect(tmux.sent).toEqual([]);
       c.close();
     }, 10_000);
+    it('a draft of the user drawn in RGB colour: the message fails and nothing is typed (#85, review of 0823aee5)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      const idle = fx('codex-idle-after-turn');
+      tmux.capture = async () => idle; tmux.hasSession = async () => true;
+      // The colour's `38;2;…` is no dim: the box holds a draft, whatever its colour.
+      tmux.captureStyled = async () => idle.replace('› Ask Codex to do anything', '\x1b[1m›\x1b[0m \x1b[38;2;255;255;255mmon brouillon\x1b[0m');
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      expect(tmux.sent).toEqual([]);
+      c.close();
+    }, 10_000);
     it('an empty input box, its placeholder showing: the message is typed and delivered (#85, option B)', async () => {
       tmux = fakeTmux({}); await srv.close();
       const idle = fx('codex-idle-after-turn');

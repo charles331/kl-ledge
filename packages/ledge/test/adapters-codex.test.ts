@@ -167,6 +167,29 @@ describe('codex adapter: keys', () => {
       // Dim, then normal text after it: a draft.
       expect(boxEmpty(box(`${MARK} \x1b[2mAsk\x1b[22m more`))).toBe(false);
     });
+    // Review of 0823aee5: a colour's own numbers are not attributes (the `2` of `38;2;r;g;b` means RGB, not dim).
+    it('a draft drawn in a colour is not empty, whatever the colour\'s numbers', () => {
+      expect(boxEmpty('\u001b[1m›\u001b[0m \u001b[38;2;255;255;255mmon brouillon\u001b[0m\n\n  GPT-5 · ~/demo')).toBe(false);
+      for (const c of ['38;2;255;255;255', '38;5;2', '48;2;0;0;0', '48;5;2', '58;2;1;2;3', '38:2::255:255:255', '38:5:2', '48:2::0:2:0', '1;38;5;2', '38;2;2;2;2'])
+        expect(boxEmpty(box(`${MARK} \x1b[${c}mmon brouillon\x1b[0m`)), c).toBe(false);
+    });
+    it('dim ended by 22 or 0 (or an empty m), then text: not empty; bold leaves dim on', () => {
+      expect(boxEmpty(box(`${MARK} \x1b[2mAsk\x1b[22m mon texte`))).toBe(false);
+      expect(boxEmpty(box(`${MARK} \x1b[2mAsk\x1b[0m mon texte`))).toBe(false);
+      expect(boxEmpty(box(`${MARK} \x1b[2mAsk\x1b[m mon texte`))).toBe(false);
+      expect(boxEmpty(box(`${MARK} \x1b[2mAsk \x1b[1mCodex\x1b[0m`))).toBe(true);
+    });
+    it('the placeholder dim and coloured is still empty', () => {
+      expect(boxEmpty(box(`${MARK} \x1b[2;38;5;8mAsk Codex to do anything\x1b[0m`))).toBe(true);
+      expect(boxEmpty(box(`${MARK} \x1b[38;2;128;128;128;2mAsk Codex to do anything\x1b[0m`))).toBe(true);
+      expect(boxEmpty(box(`${MARK} \x1b[2m\x1b[38:5:8mAsk Codex to do anything\x1b[39m\x1b[0m`))).toBe(true);
+    });
+    it('a sequence this reading does not know, or a colour cut short, is not empty', () => {
+      for (const c of ['38;2;255;255', '38;5', '38;9;1', '2;73', '38:7:1', '2;x'])
+        expect(boxEmpty(box(`${MARK} \x1b[${c}mAsk Codex to do anything\x1b[0m`)), c).toBe(false);
+      // Another escape inside dim text (a hyperlink) is not read either.
+      expect(boxEmpty(box(`${MARK} \x1b[2m\x1b]8;;http://x\x1b\\Ask\x1b[0m`))).toBe(false);
+    });
     it('no box on screen (a dialog, a pane without Codex) is never taken for empty', () => {
       expect(boxEmpty(fx('codex-permission-exec'))).toBe(false);
       expect(boxEmpty('')).toBe(false);

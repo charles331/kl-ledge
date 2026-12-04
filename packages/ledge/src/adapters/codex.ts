@@ -202,13 +202,48 @@ function inputBox(pane: string, lines: string[]): { box: number; end: number } |
   return { box, end: status > box ? status : last + 1 };
 }
 
-/** A colour or attribute change, as `tmux capture-pane -e` writes it. */
-const SGR = /\x1b\[([0-9;]*)m/g;
+/** A colour or attribute change, as `tmux capture-pane -e` writes it; its parameters, `;` or `:` separated. */
+const SGR = /\x1b\[([0-9;:]*)m/g;
+/** Attributes that leave intensity alone: italic, underline, blink, reverse, hidden, strike, their resets, overline, the 16 colours. */
+const OTHER_SGR = new Set([3, 4, 5, 6, 7, 8, 9, 21, 23, 24, 25, 27, 28, 29, 39, 49, 53, 55, 59]);
+const COLOUR_16 = (n: number) => (n >= 30 && n <= 37) || (n >= 40 && n <= 47) || (n >= 90 && n <= 97) || (n >= 100 && n <= 107);
+/**
+ * Whether text is dim after the SGR `params`, read as a terminal reads them, from `dim` before it (#85, review of 0823aee5): `2`
+ * alone turns dim on, `22`, `0` or no parameter turn it off. 38, 48 and 58 take their colour with them (`;5;n`, `;2;r;g;b`,
+ * or one `:` separated parameter), whose numbers are never attributes: in `38;2;255;255;255` the `2` means RGB, not dim.
+ * Null for anything this reading does not know or a colour cut short: the box is then not taken for empty.
+ */
+function sgrDim(params: string, dim: boolean): boolean | null {
+  if (params === '') return false;
+  const ps = params.split(';');
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i]!;
+    if (p.includes(':')) {
+      // One parameter with its sub-parameters: a colour (38:5:n, 38:2::r:g:b) or an underline style (4:3); else unknown.
+      const [head, ...sub] = p.split(':');
+      if (sub.some(x => !/^\d*$/.test(x))) return null;
+      if (head === '4') continue;
+      if (!['38', '48', '58'].includes(head!) || !['2', '5'].includes(sub[0]!)) return null;
+      continue;
+    }
+    if (!/^\d*$/.test(p)) return null;
+    const n = p === '' ? 0 : Number(p);
+    if (n === 38 || n === 48 || n === 58) {
+      const mode = ps[i + 1]; const take = mode === '5' ? 2 : mode === '2' ? 4 : -1;
+      if (take < 0 || i + take >= ps.length || ps.slice(i + 2, i + 1 + take).some(x => !/^\d+$/.test(x))) return null;
+      i += take;
+    } else if (n === 0 || n === 22) dim = false;
+    else if (n === 2) dim = true;
+    else if (n !== 1 && !OTHER_SGR.has(n) && !COLOUR_16(n)) return null;
+  }
+  return dim;
+}
 /**
  * Whether the input box is empty, read on a capture with its colours (issue #85, option B): nothing in it, or only the grey
  * placeholder Codex shows in an empty box (« Ask Codex to do anything » and the like), which it draws dim (SGR 2) while a
  * draft or a `[Pasted Content N chars]` is drawn in normal intensity. Ledge types only into an empty box: a draft of the
- * user, a paste, or a text Ledge left there would be sent with its own. False when no box is found: nothing proves it empty.
+ * user, a paste, or a text Ledge left there would be sent with its own. False when no box is found, or on any escape this
+ * reading does not know: nothing proves the box empty then, and a false « échoué » is better than typing into a draft.
  * Measured on codex-cli 0.173: an empty box is `\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m`, a draft
  * `\x1b[1m›\x1b[0m hello`.
  */
@@ -219,15 +254,17 @@ export function boxEmpty(styled: string): boolean {
   if (!at) return false;
   for (let i = at.box; i < at.end; i++) {
     // The `›` itself is the box's mark, not its content.
-    const row = i === at.box ? rows[i]!.replace(/^((?:\x1b\[[0-9;]*m)*)›/, '$1') : rows[i]!;
-    let dim = false; let from = 0;
+    const row = i === at.box ? rows[i]!.replace(/^((?:\x1b\[[0-9;:]*m)*)›/, '$1') : rows[i]!;
+    let dim: boolean | null = false; let from = 0;
+    // Visible text outside dim is a draft; any escape other than SGR, dim or not, is not read: not empty.
+    const draft = (t: string) => t.includes('\x1b') || (!dim && t.trim() !== '');
     for (const m of row.matchAll(SGR)) {
-      if (!dim && row.slice(from, m.index).trim() !== '') return false;
-      const codes = m[1] === '' ? [0] : m[1]!.split(';').map(Number);
-      for (const c of codes) { if (c === 2) dim = true; else if (c === 0 || c === 22) dim = false; }
+      if (draft(row.slice(from, m.index))) return false;
+      dim = sgrDim(m[1]!, dim);
+      if (dim === null) return false;
       from = m.index + m[0].length;
     }
-    if (!dim && row.slice(from).trim() !== '') return false;
+    if (draft(row.slice(from))) return false;
   }
   return true;
 }
