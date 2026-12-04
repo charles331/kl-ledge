@@ -2,12 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OpenRigMissionsChanged } from '@ledge/protocol';
 import type { DaemonClient } from './client';
 
-/** « Échanges »: how many entries are asked first, and how many more « Voir plus ancien » adds (the daemon's bound is 500). */
-export const EXCHANGES_FIRST = 50;
-export const EXCHANGES_STEP = 50;
-export const EXCHANGES_MOST = 500;
-
-type Read = Omit<OpenRigMissionsChanged, 'type' | 'requestId' | 'machineId' | 'error'>;
+type Read = Omit<OpenRigMissionsChanged, 'type' | 'requestId' | 'machineId' | 'error' | 'exchanges' | 'exchangesMore'>;
 export interface OpenRigMissionsView {
   /** The daemon's last read; null before the first answer. */
   read: Read | null;
@@ -15,8 +10,6 @@ export interface OpenRigMissionsView {
   error?: 'offline' | 'outdated';
   /** What is shown is an older read: the machine answered `offline` after it, or the connection is not open. */
   stale: boolean;
-  /** « Voir plus ancien »: asks for more entries. */
-  older(): void;
 }
 
 let next = 0;
@@ -28,51 +21,49 @@ function up(client: DaemonClient, machine: string | null): boolean {
   return client.fleet ? m?.ready === true : true;
 }
 
-/** The operator thread's « Missions » and « Échanges » on one machine (#54): asked when shown, again when the connection comes back,
+/** The operator thread's « Missions » on one machine (#54): asked when shown, again when the connection comes back,
  *  taken whole from every push. Null machine: nothing asked. */
 export function useOpenRigMissions(client: DaemonClient, machine: string | null): OpenRigMissionsView {
   const [state, setState] = useState<{ machine: string | null; read: Read | null; error?: 'offline' | 'outdated' }>({ machine, read: null });
-  const [want, setWant] = useState(EXCHANGES_FIRST);
   const [open, setOpen] = useState(() => up(client, machine));
   const asked = useRef<string | null>(null);
 
-  const ask = useCallback((exchanges: number) => {
+  const ask = useCallback(() => {
     if (machine === null) return;
     const requestId = `openrig-missions-${++next}`;
     asked.current = requestId;
-    client.send({ type: 'openrig.missions', requestId, machineId: machine, exchanges });
+    client.send({ type: 'openrig.missions', requestId, machineId: machine });
   }, [client, machine]);
 
   useEffect(() => {
     setState({ machine, read: null });
-    setWant(EXCHANGES_FIRST);
     if (machine === null) return;
     const off = client.onMessage(m => {
       if (m.type !== 'openrig.missionsChanged' || (m.machineId ?? 'local') !== machine) return;
       if (m.requestId !== undefined && m.requestId !== asked.current) return;
-      const { type: _t, requestId: _r, machineId: _m, error, ...read } = m;
+      // `exchanges` / `exchangesMore`: an older daemon's « Échanges » (#65), not kept.
+      const { type: _t, requestId: _r, machineId: _m, error, exchanges: _x, exchangesMore: _xm, ...read } = m;
       setState(s => (error ? { ...s, machine, error } : { machine, read }));
     });
     return off;
   }, [client, machine]);
 
-  // Asked at once with what « Échanges » wants, and again whenever the machine comes back.
+  // Asked at once, and again whenever the machine comes back.
   useEffect(() => {
     if (machine === null) return;
-    ask(want);
+    ask();
     let was = up(client, machine);
     setOpen(was);
     const check = () => {
       const now = up(client, machine);
-      if (now !== was) { was = now; setOpen(now); if (now) ask(want); }
+      if (now !== was) { was = now; setOpen(now); if (now) ask(); }
     };
     const offStatus = client.onStatus(check);
     const offFleet = client.fleet?.subscribe(check);
     return () => { offStatus(); offFleet?.(); };
-  }, [client, machine, want, ask]);
+  }, [client, machine, ask]);
 
-  const older = useCallback(() => setWant(w => Math.min(EXCHANGES_MOST, w + EXCHANGES_STEP)), []);
   const read = state.machine === machine ? state.read : null;
   const error = state.machine === machine ? state.error : undefined;
-  return { read, ...(error ? { error } : {}), stale: read !== null && (error === 'offline' || !open), older };
+  return { read, ...(error ? { error } : {}), stale: read !== null && (error === 'offline' || !open) };
 }

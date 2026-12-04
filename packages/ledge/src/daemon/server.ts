@@ -47,7 +47,7 @@ import { formatLedgeNotice, subRid } from './crossSession.js';
 import { createRetryKeys, isRetryKey, requestPrint, type RetryKeysJournal } from './retryKeys.js';
 import { createHumanChannel, type HumanChannelService } from './openrigHuman.js';
 import { createGoals, type GoalsService } from './openrigGoals.js';
-import { createMissions, EXCHANGES_DEFAULT, type MissionsService } from './openrigMissions.js';
+import { createMissions, type MissionsService } from './openrigMissions.js';
 import { externalNameOf, peerNameOf, seatOf, type MessageAck, type OpenRigState } from '@ledge/protocol';
 import { actionMessage, resolveRun, runGuard, type Resolved, type ResolveCtx } from './actions.js';
 import { adoptedSeat, createMailbox, free, isAmbiguous, MAX_SEEN, reachable as mailReachable, recipientNamed, type MailboxDeps, type MailJournal } from './mailbox.js';
@@ -351,29 +351,22 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       }).catch(e => log(`openrig goals: not read: ${(e as Error).message}`));
     }, 600);
   };
-  // #54: the operator's thread's « Missions » and « Échanges », read while a front that asked for them is connected, again on each queue
-  // event and on a timer (OpenRig sends no event for a message), pushed whole to those fronts when they change.
+  // #54: the operator's thread's « Missions », read while a front that asked for it is connected, again on each queue event and on a
+  // timer (a row's journal can change without an event), pushed whole to those fronts when it changes.
   const missions = opts.missions ?? createMissions({ state: () => openrig.state() });
-  /** Each front that asked, and how many exchanges it wants: one read with the most, each front its own count. */
-  const missionsAskers = new Map<Reply, number>();
+  /** Each front that asked. */
+  const missionsAskers = new Set<Reply>();
   let missionsTimer: NodeJS.Timeout | null = null, missionsPoll: NodeJS.Timeout | null = null;
   const lastMissions = new Map<Reply, string>();
-  const missionsMost = () => Math.max(EXCHANGES_DEFAULT, ...missionsAskers.values());
-  /** A read as one front wants it: its own count of exchanges, older ones said when the read had more. */
-  const missionsFor = (l: Awaited<ReturnType<MissionsService['list']>>, want: number) =>
-    ({ ...l, exchanges: l.exchanges.slice(0, want), exchangesMore: l.exchangesMore || l.exchanges.length > want });
   const pushMissions = () => {
     if (!missionsAskers.size || missionsTimer) return;
     missionsTimer = setTimeout(() => {
       missionsTimer = null;
       if (!missionsAskers.size) return;
-      const most = missionsMost();
-      void missions.list(most).then(l => {
-        for (const [r, want] of missionsAskers) {
-          // A front that asked for more since this read began gets the next one, never a shorter list.
-          if (want > most) continue;
-          const mine = missionsFor(l, want), key = JSON.stringify(mine);
-          if (key !== lastMissions.get(r)) { lastMissions.set(r, key); r({ type: 'openrig.missionsChanged', ...mine }); }
+      void missions.list().then(l => {
+        const key = JSON.stringify(l);
+        for (const r of missionsAskers) {
+          if (key !== lastMissions.get(r)) { lastMissions.set(r, key); r({ type: 'openrig.missionsChanged', ...l }); }
         }
       }).catch(e => log(`openrig missions: not read: ${(e as Error).message}`));
     }, 600);
@@ -1651,18 +1644,17 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         lastGoals = JSON.stringify(l);
         return reply({ type: 'openrig.goalsChanged', requestId: msg.requestId, ...l });
       }
-      // #54: asked by the operator's thread only. `exchanges`: what « Échanges » shows (« Voir plus ancien » asks for more).
+      // #54: asked by the operator's thread only.
       case 'openrig.missions': {
-        const want = msg.exchanges ?? EXCHANGES_DEFAULT;
-        missionsAskers.set(reply, want);
+        missionsAskers.add(reply);
         if (!missionsPoll) {
           followAsks();
           missionsPoll = setInterval(pushMissions, opts.missionsPollMs ?? 15_000);
           missionsPoll.unref?.();
         }
-        const mine = missionsFor(await missions.list(missionsMost()), want);
-        lastMissions.set(reply, JSON.stringify(mine));
-        return reply({ type: 'openrig.missionsChanged', requestId: msg.requestId, ...mine });
+        const l = await missions.list();
+        lastMissions.set(reply, JSON.stringify(l));
+        return reply({ type: 'openrig.missionsChanged', requestId: msg.requestId, ...l });
       }
       case 'openrig.goal.send': { const r = await goals.send(msg.goalId, msg.text, msg.folder); pushGoals(); return reply({ type: 'openrig.goal.sent', requestId: msg.requestId, goalId: msg.goalId, ...r }); }
       case 'openrig.goal.reply': { const r = await goals.reply(msg.goalId, msg.replyId, msg.text); pushGoals(); return reply({ type: 'openrig.goal.replied', requestId: msg.requestId, goalId: msg.goalId, replyId: msg.replyId, ...r }); }

@@ -100,7 +100,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     : a.kind === 'asks' ? { type: 'openrig.asksChanged', requestId, machineId, asks: [], error }
     : a.kind === 'answer' ? { type: 'openrig.answered', requestId, machineId, qitemId: a.qitemId ?? '', ok: false, error }
     : a.kind === 'goals' ? { type: 'openrig.goalsChanged', requestId, machineId, goals: [], error }
-    : a.kind === 'missions' ? { type: 'openrig.missionsChanged', requestId, machineId, openrig: 'unreachable', operator: null, missions: [], exchanges: [], exchangesMore: false, error }
+    : a.kind === 'missions' ? { type: 'openrig.missionsChanged', requestId, machineId, openrig: 'unreachable', operator: null, missions: [], error }
     : a.kind === 'goalSend' ? { type: 'openrig.goal.sent', requestId, machineId, goalId: a.goalId ?? '', ok: false, error }
     : a.kind === 'goalReply' ? { type: 'openrig.goal.replied', requestId, machineId, goalId: a.goalId ?? '', replyId: a.replyId ?? '', ok: false, error }
     : a.kind === 'graph' ? { type: 'openrig.graphState', requestId, machineId, rig: a.rig ?? '', error }
