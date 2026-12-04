@@ -22,6 +22,8 @@ export interface Tmux {
   sendKeys(name: string, keys: string[]): Promise<void>;
   /** Last `lines` lines, or null when the capture failed (distinct from an empty pane). */
   capture(name: string, lines: number): Promise<string | null>;
+  /** The same lines with each cell's colours and attributes as SGR escapes (`capture-pane -e`), or null when that failed. */
+  captureStyled?(name: string, lines: number): Promise<string | null>;
   /** The pane's width in columns, or null when tmux cannot tell. */
   width?(name: string): Promise<number | null>;
   /** The folder the pane's program runs in, or null when tmux cannot tell. */
@@ -171,6 +173,11 @@ export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => 
       if (r.code !== 0) return null;
       return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
     },
+    async captureStyled(name, lines) {
+      const r = await t(['capture-pane', '-p', '-J', '-e', '-t', `=${name}:`, '-S', String(-lines)]);
+      if (r.code !== 0) return null;
+      return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
+    },
     async width(name) {
       const r = await t(['display-message', '-p', '-t', `=${name}:`, '#{pane_width}']);
       const n = Number(r.stdout.trim());
@@ -268,6 +275,11 @@ export function paneTmux(holds: (address: string, panePid: number) => boolean | 
       if (r.code !== 0) return null;
       return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
     },
+    async captureStyled(name, lines) {
+      const r = await t(name, pane => ['capture-pane', '-p', '-J', '-e', '-t', pane, '-S', String(-lines)]);
+      if (r.code !== 0) return null;
+      return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
+    },
     async width(name) { const n = Number(await display(name, '#{pane_width}')); return Number.isInteger(n) && n > 0 ? n : null; },
     async paneCwd(name) { const p = await display(name, '#{pane_current_path}'); return p?.startsWith('/') ? p : null; },
     async panePid(name) { const n = Number(await display(name, '#{pane_pid}')); return Number.isInteger(n) && n > 1 ? n : null; },
@@ -302,6 +314,7 @@ export function routedTmux(own: Tmux, seats: Tmux, panes?: Tmux): Tmux {
     sendText: (n, text) => of(n).sendText(n, text),
     sendKeys: (n, keys) => of(n).sendKeys(n, keys),
     capture: (n, lines) => of(n).capture(n, lines),
+    captureStyled: async (n, lines) => { const t = of(n); return t.captureStyled ? t.captureStyled(n, lines) : null; },
     width: async n => { const t = of(n); return t.width ? t.width(n) : null; },
     paneCwd: async n => { const t = of(n); return t.paneCwd ? t.paneCwd(n) : null; },
     panePid: async n => { const t = of(n); return t.panePid ? t.panePid(n) : null; },

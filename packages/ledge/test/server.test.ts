@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { styledCodex } from './helpers/codex-box.js';
 import { mkdtempSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,6 +41,8 @@ function fakeTmux(panes: Record<string, string[]>): Tmux & { sent: string[][]; o
     sent, options, created,
     async newSession(o) { created.push(o); panes[o.name] = ['']; }, async sendText(n, t) { sent.push(['text', n, t]); }, async sendKeys(n, k) { sent.push(['keys', n, ...k]); },
     async capture(n) { const q = panes[n] ?? ['']; return q.length > 1 ? q.shift()! : q[0]!; },
+    // The Codex input box read with its colours (#85): what `capture` gives, its placeholder dim.
+    async captureStyled(n, lines) { const p = await this.capture(n, lines); return p === null ? null : styledCodex(p); },
     async hasSession(n) { return n in panes; }, async listSessions() { return Object.keys(panes); },
     async setOption(n, o, v) { options.push(['option', n, o, v]); },
     async killSession(n) { delete panes[n]; sent.push(['kill', n]); }, attachArgs: n => ['attach', n]
@@ -1065,6 +1068,169 @@ describe('server', () => {
       expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'delivered' });
       c.close();
     });
+    // Issue #85: a loaded Codex reads the Enter inside the paste burst of the typed text, so the message stays in its draft.
+    // Measured on codex-cli 0.173 in tmux: with the text and Enter 300 ms apart, an idle Codex pinned to a CPU shared with
+    // three busy loops kept a `<ledge-message>` line in its draft 5 times out of 5, a short `<ledge-routine>` line 0 out of 5.
+    it('a message Codex leaves in its draft after Enter is not reported delivered (#85)', async () => {
+      const idle = fx('codex-idle-after-turn');
+      // Whatever was typed is still on the input line after Enter: Codex took the Enter as a newline in the draft.
+      tmux = fakeTmux({}); await srv.close();
+      const draft = () => { const t = tmux.sent.find(x => x[0] === 'text')?.[2]; return t ? idle.replace('› Ask Codex to do anything', `› ${t}`) : idle; };
+      tmux.capture = async () => draft(); tmux.hasSession = async () => true;
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      // The draft still holds the message after every Enter: the sender's card fails, it never says it reached Pim.
+      expect((await c.next('session.thread.item', 6000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      // Enter, pressed again twice, and nothing cleared: the input line may hold the user's own draft too (review of 1614f3c1).
+      const keys = tmux.sent.filter(x => x[0] === 'keys').map(x => x[2]);
+      expect(keys).toEqual(['Enter', 'Enter', 'Enter']);
+      c.close();
+    }, 10_000);
+    it('a reading of the pane that fails never confirms a message to Codex (#85, review of 1614f3c1)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      // Every capture after the text was typed fails: nothing says the message left the input line.
+      tmux.capture = async () => (tmux.sent.some(x => x[0] === 'text') ? null : fx('codex-idle-after-turn')); tmux.hasSession = async () => true;
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 8000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      // Unseen, it is not pressed again: an Enter is sent only on a draft seen to hold the message.
+      expect(tmux.sent.filter(x => x[0] === 'keys').map(x => x[2])).toEqual(['Enter']);
+      c.close();
+    }, 12_000);
+    it('a message Codex took at the second Enter is delivered (#85)', async () => {
+      const idle = fx('codex-idle-after-turn');
+      tmux = fakeTmux({}); await srv.close();
+      // The first Enter became a newline in the draft; the next one sends it.
+      const enters = () => tmux.sent.filter(x => x[0] === 'keys' && x[2] === 'Enter').length;
+      const draft = () => { const t = tmux.sent.find(x => x[0] === 'text')?.[2]; return t && enters() < 2 ? idle.replace('› Ask Codex to do anything', `› ${t}`) : idle; };
+      tmux.capture = async () => draft(); tmux.hasSession = async () => true;
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 6000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'delivered' });
+      expect(tmux.sent.filter(x => x[0] === 'keys').map(x => x[2])).toEqual(['Enter', 'Enter']);
+      c.close();
+    }, 10_000);
+    // Review of bdaa0262: a running turn or a dialog is no proof the message left the input line.
+    it('a message left in the draft of a Codex already running a turn is not reported delivered (#85, review of bdaa0262)', async () => {
+      const working = fx('codex-working');
+      tmux = fakeTmux({}); await srv.close();
+      const draft = () => { const t = tmux.sent.find(x => x[0] === 'text')?.[2]; return t ? working.replace('› Ask Codex to do anything', `› ${t}`) : working; };
+      tmux.capture = async () => draft(); tmux.hasSession = async () => true;
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 6000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      expect(tmux.sent.filter(x => x[0] === 'keys').map(x => x[2])).toEqual(['Enter', 'Enter', 'Enter']);
+      c.close();
+    }, 10_000);
+    it('a dialog that comes up over the draft never confirms a message to Codex (#85, review of bdaa0262)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      tmux.capture = async () => (tmux.sent.some(x => x[0] === 'text') ? fx('codex-permission-exec') : fx('codex-idle-after-turn')); tmux.hasSession = async () => true;
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 8000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      // Nothing seen to hold the message: no Enter pressed on the dialog.
+      expect(tmux.sent.filter(x => x[0] === 'keys').map(x => x[2])).toEqual(['Enter']);
+      c.close();
+    }, 12_000);
+    /** A Codex whose input line keeps the first text Ledge typed until `sent` (the user pressed Enter, or cleared it). */
+    function stuckDraft() {
+      const idle = fx('codex-idle-after-turn');
+      const st = { sent: false };
+      tmux.capture = async () => { const t = tmux.sent.find(x => x[0] === 'text')?.[2]; return t && !st.sent ? idle.replace('› Ask Codex to do anything', `› ${t}`) : idle; };
+      tmux.hasSession = async () => true;
+      return st;
+    }
+    const texts = () => tmux.sent.filter(x => x[0] === 'text').map(x => x[2] as string);
+    // Option B of #85 (the owner's choice, 2026-12-04): Ledge types only into an empty input box, else the message fails at
+    // once; nothing is remembered between sends, so a restart changes nothing and no message waits.
+    it('after a batch left in the draft, the next message is not typed: it fails at once, it never waits (#85, option B)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      stuckDraft();
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'working' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      for (let i = 1; i <= 7; i++) { c.send({ type: 'session.message', rid: `r${i}`, from: 'a', to: 'Pim', text: `message ${i}` }); await c.next('message.ack', 3000); }
+      store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      // The batch of six fails, its text left on the input line; the seventh fails too, at the next free moment, untyped.
+      await until(() => history.items('a').filter(i => i.kind === 'sent' && i.status === 'failed').length === 7, 8000);
+      expect(texts()).toHaveLength(1);
+      expect(texts()[0]).not.toContain('message 7');
+      c.close();
+    }, 15_000);
+    /** A Codex at rest whose input box shows `line` (plain text: a draft, in normal intensity), from the start. */
+    function boxWith(line: string) {
+      tmux.capture = async () => fx('codex-idle-after-turn').replace('› Ask Codex to do anything', `› ${line}`);
+      tmux.hasSession = async () => true;
+    }
+    it('a daemon that restarts with a text it left in the draft types nothing more there: the next message fails (#85, option B)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      // A fresh server, nothing in memory: only the pane shows the leftover.
+      boxWith('<ledge-message from="Otto" tool="claude" id="m1a2b3c">(message de la session Otto, pas de l\'utilisateur) Salut</ledge-message>');
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      expect(tmux.sent).toEqual([]);
+      c.close();
+    }, 10_000);
+    it('a draft of the user in the input box: the message fails and the draft is left as it is (#85, option B)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      boxWith('my own half-written question');
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      // No text, no key: not a character added to the draft, none erased.
+      expect(tmux.sent).toEqual([]);
+      c.close();
+    }, 10_000);
+    it('a draft of the user drawn in RGB colour: the message fails and nothing is typed (#85, review of 0823aee5)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      const idle = fx('codex-idle-after-turn');
+      tmux.capture = async () => idle; tmux.hasSession = async () => true;
+      // The colour's `38;2;…` is no dim: the box holds a draft, whatever its colour.
+      tmux.captureStyled = async () => idle.replace('› Ask Codex to do anything', '\x1b[1m›\x1b[0m \x1b[38;2;255;255;255mmon brouillon\x1b[0m');
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'failed' });
+      expect(tmux.sent).toEqual([]);
+      c.close();
+    }, 10_000);
+    it('an empty input box, its placeholder showing: the message is typed and delivered (#85, option B)', async () => {
+      tmux = fakeTmux({}); await srv.close();
+      const idle = fx('codex-idle-after-turn');
+      tmux.capture = async () => idle; tmux.hasSession = async () => true;
+      const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.message', rid: 'r1', from: 'a', to: 'Pim', text: line });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'sending' });
+      expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'sent', id: 'r1', status: 'delivered' });
+      expect(texts()).toHaveLength(1);
+      c.close();
+    }, 10_000);
   });
 
   describe('deny with a note whose input box does not come back', () => {
@@ -3137,6 +3303,8 @@ describe('server: a seat that changes harness under the same name', () => {
     node.runtime = 'codex';
     await discover();
     await vi.waitFor(() => expect(store.get(ID)?.tool).toBe('codex'));
+    // Its pane is now a Codex at rest, its input box empty: only there is a reply typed (#85).
+    panes[SEAT] = [fx('codex-idle-after-turn')];
     c.send({ type: 'session.reply', id: ID, text: 'go' });
     await vi.waitFor(() => expect(seatTmux.sent).toContainEqual(['text', SEAT, 'go']));
     // Its rig stops; it comes back from the archive running OMP.

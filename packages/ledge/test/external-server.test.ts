@@ -1,5 +1,6 @@
 // A program outside Ledge through the real server: its identity checked, its messages typed, its tasks followed.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { styledCodex } from './helpers/codex-box.js';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +24,8 @@ function fakeTmux(panes: Record<string, string[]>): Tmux & { sent: string[][] } 
     sent,
     async newSession(o) { panes[o.name] = ['']; }, async sendText(n, t) { sent.push(['text', n, t]); }, async sendKeys(n, k) { sent.push(['keys', n, ...k]); },
     async capture(n) { const q = panes[n] ?? ['']; return q.length > 1 ? q.shift()! : q[0]!; },
+    // The Codex input box read with its colours (#85): what `capture` gives, its placeholder dim.
+    async captureStyled(n, lines) { const p = await this.capture(n, lines); return p === null ? null : styledCodex(p); },
     async hasSession(n) { return n in panes; }, async listSessions() { return Object.keys(panes); },
     async setOption() {}, async killSession(n) { delete panes[n]; }, attachArgs: n => ['attach', n]
   };
