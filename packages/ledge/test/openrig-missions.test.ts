@@ -119,7 +119,8 @@ describe('#54: missions', () => {
     expect(r.missions.map(x => x.qitemId)).toEqual(['m40', 'm44']);
     const x = r.missions[0]!;
     expect(x).toMatchObject({
-      qitemId: 'm40', rootQitemId: 'm40', rig: 'ledge-dev', state: 'blocked', since: t('19:00'), title: 'Commencer #40', from: MAX, to: LEAD,
+      // Blocked on its holder's own row, still worked on at QA: waiting (#66), since the block.
+      qitemId: 'm40', rootQitemId: 'm40', rig: 'ledge-dev', state: 'pending', since: t('19:00'), title: 'Commencer #40', from: MAX, to: LEAD,
       waitsOn: { kind: 'row', qitemId: 'q-2b', title: 'PR 2b, téléphone', holder: FRONT, state: 'handed-off' },
       lastNote: { at: t('19:00'), by: LEAD, text: 'Attend la 2b ; la TUI est qitem-20261127185000-0000c0de.' }
     });
@@ -167,6 +168,61 @@ describe('#54: missions', () => {
     expect(x.partial).toBe(true);
     expect(x.waitsOn).toEqual({ kind: 'row', qitemId: 'q-gone', title: null, holder: null, state: null });
     expect(x.lastNote).toBeNull();
+  });
+});
+
+describe('#66: a mission blocked on one of its own live rows is « en attente »', () => {
+  // The issue's example: mission #40 (qitem-20261127163313-68876c780e412540) is `blocked` on the row its holder gave dev-back
+  // (qitem-20261128125506-687a78046a7a2822, the site's media), which dev-back has `in-progress`. The owner chose « en attente »
+  // (docs/mockups/ledge-missions-blocked-child.html, 1B), since the block, still saying what it waits on.
+  const mission = row('m40', MAX, LEAD, 'blocked', '16:00', { blockedOn: 'q-media', summary: 'Commencer #40', tsUpdated: t('19:00') });
+  const steps = { m40: [step('pending', '16:00', MAX, 'created'), step('in-progress', '16:01', LEAD, 'claimed'), step('blocked', '19:00', LEAD, 'Attend les médias.')] };
+  const child = (state: string, extra: Record<string, unknown> = {}) => row('q-media', LEAD, BACK, state, '18:55', { summary: 'Médias du site', tsUpdated: t('18:56'), ...extra });
+
+  it('blocked on a daughter row in progress or pending: « en attente » since the block, what it waits on, the daughter below', async () => {
+    for (const state of ['in-progress', 'pending']) {
+      const r = await missionsOf({ rows: [mission, child(state)], steps }).m.list();
+      const x = r.missions[0]!;
+      expect(x.children.map(c => [c.qitemId, c.holder, c.state])).toEqual([['q-media', BACK, state]]);
+      expect(x).toMatchObject({ state: 'pending', since: t('19:00'), waitsOn: { kind: 'row', qitemId: 'q-media', title: 'Médias du site', holder: BACK } });
+    }
+  });
+
+  it('a daughter handed on is followed to its open end', async () => {
+    const rows = [mission, child('handed-off', { handedOffTo: QA }), row('q-media-qa', BACK, QA, 'in-progress', '18:58', { handedOffFrom: 'q-media', tsUpdated: t('18:59') })];
+    expect((await missionsOf({ rows, steps }).m.list()).missions[0]!.state).toBe('pending');
+    const ended = [mission, child('handed-off', { handedOffTo: QA }), row('q-media-qa', BACK, QA, 'failed', '18:58', { handedOffFrom: 'q-media', tsUpdated: t('18:59') })];
+    expect((await missionsOf({ rows: ended, steps }).m.list()).missions[0]!.state).toBe('blocked');
+  });
+
+  it('a daughter handed on to a person, or as a request to one, at the end of its chain: the mission waits on a person, « bloquée » (review)', async () => {
+    const toPerson = [mission, child('handed-off', { handedOffTo: 'ledge@external' }),
+      row('q-media-ask', BACK, 'ledge@external', 'pending', '18:58', { handedOffFrom: 'q-media', tsUpdated: t('18:59') })];
+    expect((await missionsOf({ rows: toPerson, steps }).m.list()).missions[0]!.state).toBe('blocked');
+    const asked = [mission, child('handed-off', { handedOffTo: QA }),
+      row('q-media-ask', BACK, QA, 'pending', '18:58', { handedOffFrom: 'q-media', humanIntent: 'ask', tsUpdated: t('18:59') })];
+    expect((await missionsOf({ rows: asked, steps }).m.list()).missions[0]!.state).toBe('blocked');
+  });
+
+  it('a real wait stays « bloquée »: a daughter blocked or failed, a row that is not its daughter, outside OpenRig, auth:, a person', async () => {
+    const cases: Row[][] = [
+      [mission, child('blocked', { blockedOn: 'external:accès au CDN' })],
+      [mission, child('failed')],
+      [mission, row('q-media', FRONT, BACK, 'in-progress', '18:55', { tsUpdated: t('18:56') })],
+      [{ ...mission, blockedOn: 'external:réponse du client' }],
+      [{ ...mission, blockedOn: 'auth:npm' }],
+      [{ ...mission, blockedOn: 'q-ask' }, row('q-ask', LEAD, 'ledge@external', 'pending', '18:55', { humanIntent: 'ask' })]
+    ];
+    for (const rows of cases) expect((await missionsOf({ rows, steps }).m.list()).missions[0]!.state).toBe('blocked');
+  });
+
+  it('a block on auth: says what it waits on, the word kept, never as a row it could not read', async () => {
+    const { m, calls } = missionsOf({ rows: [{ ...mission, blockedOn: 'auth:npm' }], steps });
+    const r = await m.list();
+    expect(r.partial).toBeUndefined();
+    expect(r.missions[0]).toMatchObject({ state: 'blocked', since: t('19:00'), waitsOn: { kind: 'external', text: 'auth:npm' } });
+    expect(r.missions[0]!.partial).toBeUndefined();
+    expect(calls.some(c => c.startsWith('/api/queue/auth'))).toBe(false);
   });
 });
 

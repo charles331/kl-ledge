@@ -85,6 +85,25 @@ test('#54 cards, q54 states (partial), dark, fr', async ({ page }, info) => {
   test.skip(!shots, 'set LEDGE_VISUAL=1 to capture the cards');
   await shoot(page, info, 'dark', 'fr', { partial: true, missions: [{ ...missions[0]!, state: 'blocked', partial: true, waitsOn: { kind: 'row', qitemId: 'x', title: null, holder: null, state: null } }] }, 'k54-states');
 });
+// #66 (docs/mockups/ledge-missions-blocked-child.html, 1B and 4A): a mission waiting on its holder's live row reads « en attente »,
+// one waiting on a blocked row stays « bloquée », and an auth: block reads « attend auth:npm » with no warning.
+const missions66: Mission[] = [
+  missions[0]!,
+  { qitemId: 'm44', rootQitemId: 'm44', rig: 'ledge-dev', state: 'blocked', since: min(35), title: 'Champ de réponse fermé (#44)',
+    from: OP, to: LEAD, waitsOn: { kind: 'row', qitemId: 'q44r', title: 'Relecture #44', holder: 'review-qa@ledge-dev', state: 'blocked' },
+    lastNote: { at: min(36), by: LEAD, text: 'Noé a fini, Sam relit.' },
+    children: [{ qitemId: 'q44r', title: 'Relecture #44', holder: 'review-qa@ledge-dev', state: 'blocked', since: min(34), by: 'blocked_on' }],
+    closed: { count: 0, titles: [] } },
+  { qitemId: 'm74', rootQitemId: 'm74', rig: 'ledge-dev', state: 'blocked', since: min(6), title: 'Publier la 0.74 sur npm',
+    from: OP, to: LEAD, waitsOn: { kind: 'external', text: 'auth:npm' },
+    lastNote: { at: min(6), by: LEAD, text: 'Tag v0.74.0 posé ; il faut ton jeton npm.' }, children: [], closed: { count: 0, titles: [] } }
+];
+for (const lang of ['fr', 'en'] as const) for (const theme of ['dark', 'light'] as const) {
+  test(`#66 cards, waiting / blocked / auth:, ${theme}, ${lang}`, async ({ page }, info) => {
+    test.skip(!shots, 'set LEDGE_VISUAL=1 to capture the cards');
+    await shoot(page, info, theme, lang, { missions: missions66, exchanges: [], exchangesMore: false }, 'k66');
+  });
+}
 test('#54 cards, OpenRig stopped, light, fr', async ({ page }, info) => {
   test.skip(!shots, 'set LEDGE_VISUAL=1 to capture the cards');
   await shoot(page, info, 'light', 'fr', { openrig: 'stopped', operator: null, missions: [] }, 'k54-stopped');

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseClientMessage, parseServerMessage, ServerMessageSchema, SessionSchema, SessionEventSchema, PROTOCOL_PORT, NAMES, pickName, ThreadItemSchema, offers, NOTE_NOT_TYPED, isArchived, ChatTurnSchema, RefusalCodeSchema, toolShortName, isBrowserCapture } from '../src/index.js';
+import { parseClientMessage, parseServerMessage, ServerMessageSchema, SessionSchema, SessionEventSchema, PROTOCOL_PORT, NAMES, pickName, ThreadItemSchema, offers, NOTE_NOT_TYPED, isArchived, ChatActionSchema, RefusalCodeSchema, toolShortName, isBrowserCapture } from '../src/index.js';
 
 const T0 = '2026-10-09T18:02:00.000Z';
 
@@ -115,10 +115,9 @@ describe('protocol', () => {
     expect(() => SessionEventSchema.parse({ name: 'UserPromptSubmit', at: T0, source: 'daemon', attachments: Array(6).fill(id) })).toThrow();
   });
 
-  it('carries image refs on a prompt and a chat turn', () => {
+  it('carries image refs on a prompt', () => {
     const ref = { id: 'c'.repeat(64), mime: 'image/jpeg', width: 10, height: 10, bytes: 99, preview: true };
     expect(ThreadItemSchema.parse({ kind: 'prompt', id: 'p', at: T0, turn: 1, text: 'hi', images: [ref] })).toMatchObject({ images: [ref] });
-    expect(ChatTurnSchema.parse({ qid: 'q', question: 'q', askedAt: T0, steps: [], attachments: [ref] }).attachments).toEqual([ref]);
   });
 
   it('knows the attachment refusals', () => {
@@ -436,10 +435,9 @@ describe('protocol: model and effort (#58)', () => {
   it('a generic row carries its words for each front (vars), a cut detail and an error code', () => {
     const row = { action: 'session.decide', args: { session: 's1', decision: 'deny' }, summary: 'Refuser la demande de plan de **Nova**', risk: 'reversible',
       vars: { session: 'Nova', decision: 'deny', kind: 'plan', note: 'Pas sur main' }, detail: 'Le plan…', detailCut: true, state: 'refused', error: 'Nova has exited', code: 'exited' };
-    const turn = { qid: 'q1', question: '?', askedAt: T0, steps: [] };
-    expect(ChatTurnSchema.parse({ ...turn, actions: [row] }).actions?.[0]).toMatchObject({ vars: row.vars, detailCut: true, code: 'exited' });
-    expect(() => ChatTurnSchema.parse({ ...turn, actions: [{ ...row, vars: { note: 'x'.repeat(301) } }] })).toThrow();
-    expect(() => ChatTurnSchema.parse({ ...turn, actions: [{ ...row, detailCut: false }] })).toThrow();
+    expect(ChatActionSchema.parse(row)).toMatchObject({ vars: row.vars, detailCut: true, code: 'exited' });
+    expect(() => ChatActionSchema.parse({ ...row, vars: { note: 'x'.repeat(301) } })).toThrow();
+    expect(() => ChatActionSchema.parse({ ...row, detailCut: false })).toThrow();
   });
 });
 

@@ -15,7 +15,7 @@ import { isPaneAddress, isSeatSession, type Tmux } from '../tmux.js';
 import { realProcesses, sameWhere, stopProcess, type Processes } from './processes.js';
 import { createAdopter, type AdoptOptions } from './adopt.js';
 import { adapterFor, type KeyPlan } from '../adapters/index.js';
-import { Refusal, STALE, bottomLines, dialogMismatch } from '../adapters/types.js';
+import { Refusal, STALE, bottomLines, dialogMismatch, type SubmitCheck } from '../adapters/types.js';
 import { verifyGone } from '../adapters/verify.js';
 import { claudeGutter } from '../adapters/claude.js';
 import { DETECT_LINES } from './poller.js';
@@ -846,6 +846,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       if ('text' in step) await tmux.sendText(s.tmuxSession, step.text);
       else if ('waitMs' in step) await new Promise(r => setTimeout(r, step.waitMs));
       else if ('keys' in step) await tmux.sendKeys(s.tmuxSession, step.keys);
+      else if ('submitted' in step) await confirmSubmitted(s.tmuxSession, step.submitted);
+      else if ('empty' in step) {
+        // Typed only into an empty input box (#85): a draft, a paste or a text Ledge left there would go with it.
+        const p = tmux.captureStyled ? await tmux.captureStyled(s.tmuxSession, CHECK_LINES) : null;
+        if (p === null || !step.empty(p)) { log(`reply to ${s.tmuxSession}: the input box is not empty, nothing typed`); throw new Refusal(NOT_TAKEN, 'not_taken'); }
+      }
       else {
         const end = Date.now() + UNTIL_MS;
         for (;;) {
@@ -856,6 +862,31 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         }
       }
     }
+  }
+
+  /** Readings of the pane, past the presses of `retry`, that may still find the input box when one could not (#85). */
+  const UNSEEN_READS = 2;
+  /**
+   * The prompt typed on the input line left it (#85): pressed again while the box still holds it. Still there after the last
+   * press, or never seen either way (a failed capture, no box found, a placeholder that may be the user's paste), it is
+   * refused as not taken: a reading that failed never confirms a delivery, and the text is left as it is. The next text finds
+   * the box not empty and is refused before any key (the plan's `empty` step), so nothing is added to it, restart or not.
+   */
+  async function confirmSubmitted(pane: string, c: SubmitCheck): Promise<void> {
+    let presses = 0; let unseen = 0;
+    for (;;) {
+      await new Promise(r => setTimeout(r, c.waitMs));
+      const p = await tmux.capture(pane, CHECK_LINES);
+      const state = p === null ? 'unknown' : c.state(p);
+      if (state === 'gone') return;
+      if (state === 'unknown') { if (++unseen > UNSEEN_READS + c.retries) break; continue; }
+      if (presses === c.retries) break;
+      presses++;
+      log(`reply to ${pane} still in the draft: ${c.retry.join(' ')} again`);
+      await tmux.sendKeys(pane, c.retry);
+    }
+    log(`reply to ${pane} not seen leaving the draft: not taken`);
+    throw new Refusal(NOT_TAKEN, 'not_taken');
   }
 
   const inFlight = new Set<string>();

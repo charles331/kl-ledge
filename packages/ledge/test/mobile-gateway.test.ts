@@ -1226,6 +1226,30 @@ describe('phone gateway: the chat, removed (#40)', () => {
     const snap = g.got('dev1').find(m => m.type === 'snapshot');
     expect(snap?.type === 'snapshot' && snap.device).not.toHaveProperty('chat');
   });
+  it('an older phone\'s chat messages, with all their old fields, get the same refusals, and the connection goes on (#62)', async () => {
+    const g = setup({ relayUrl: 'https://relay.test' });
+    const qid = randomUUID(); const att = 'f'.repeat(64);
+    const assertion = { id: 'a', clientDataJSON: 'b', authenticatorData: 'c', signature: 'd' };
+    g.send('dev1', { type: 'chat.ask', qid, text: 'hello', attachments: [att] });
+    g.send('dev1', { type: 'chat.conversation', id: 'c1' });
+    g.send('dev1', { type: 'chat.cancel', qid });
+    await flush();
+    expect(g.got('dev1')).toContainEqual({ type: 'chat.error', qid, code: 'failed' });
+    expect(g.got('dev1')).toContainEqual({ type: 'error', code: 'invalid', request: 'chat.conversation' });
+    expect(g.got('dev1')).toContainEqual({ type: 'error', code: 'invalid', request: 'chat.cancel' });
+    const ops = [
+      { type: 'chat.launch', op: randomUUID(), qid, rows: [0, 1] }, { type: 'chat.close', op: randomUUID(), qid, rows: [0], assertion },
+      { type: 'chat.act', op: randomUUID(), qid, rows: [1, 0], confirmed: true, assertion }, { type: 'chat.ignore', op: randomUUID(), qid, undo: true },
+      { type: 'point.act', op: randomUUID(), qid, item: 'i1', answer: 'a1' }
+    ];
+    for (const m of ops) g.send('dev1', m as never);
+    g.send('dev1', { type: 'confirm.prepare', purpose: 'launch', qid } as never);
+    await flush();
+    for (const m of ops) expect(g.results('dev1').filter(r => r.op === m.op && r.status !== 'received').at(-1)).toMatchObject({ status: 'rejected', reason: 'not_offered' });
+    // The phone is still served.
+    g.send('dev1', { type: 'snapshot.request' }); await flush();
+    expect(g.got('dev1').some(m => m.type === 'snapshot')).toBe(true);
+  });
 });
 
 describe('phone gateway: Ledge\'s tasks (ledge home spec §2.4)', () => {

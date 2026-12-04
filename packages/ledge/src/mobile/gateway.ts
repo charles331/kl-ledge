@@ -13,7 +13,7 @@ import { PHONE_FORGE_MESSAGE_MAX, PhoneForgeActErrorSchema, type ForgeStateMessa
 import { forgeSubject, phoneForgeDetail, phoneForgeState } from './forge.js';
 import { latestTodos, TODO_TOOLS, type PhoneChecklist, type PhoneChecklistSummary } from '@ledge/protocol';
 import { BROADCAST_SESSIONS_MAX, type DecidedBy, type DeviceKind } from '@ledge/protocol';
-import { PHONE_ROW_SUMMARY_MAX } from '@ledge/protocol';
+import { PHONE_ROW_SUMMARY_MAX, withOlderPhonePrefs } from '@ledge/protocol';
 import { folderSubject, newProjectSubject, normalizePath, FolderPathSchema, PHONE_FOLDER_ENTRIES_MAX, PHONE_RECENT_FOLDERS_MAX, projectNameKey, projectSubject, type BrainChoice, type PhoneFolderError, type PhoneServerMessage as PhoneOut, type Projects, type Routine, ROUTINES_MAX } from '@ledge/protocol';
 import { listFolder, resolveFolder } from '../daemon/folders.js';
 import { newProjectId, withoutProject } from '@ledge/fleet/projects';
@@ -308,7 +308,7 @@ export function createPhoneGateway(deps: {
       ...(deps.terminal ? { terminal: true as const, helperTerminal: true as const } : {}), ...(deps.terminal?.inputAllowed() ? { terminalInput: true as const } : {}), ...(deps.openrig ? { openrig: true as const } : {}), ...(deps.usage ? { usage: true as const } : {}), broadcast: true as const, ...(projects ? { atelier: true as const } : {}), ...(settings ? { settings: true as const } : {}), ...(projects ? { projectEdit: true as const, sessionOrder: true as const } : {}), ...(deps.tasks ? { taskAnswer: true as const } : {}), ...(projects && deps.folders ? { projectFolders: true as const } : {}), ...(deps.rigs ? { rigs: true as const } : {}), ...(projects && deps.launch ? { launch: true as const } : {}), ...(deps.forge ? { forge: true as const } : {}) },
     ...(projects ? { projects: toPhoneProjects(projects) } : {}),
     ...(projects && toPhoneSessionOrder(projects) ? { sessionOrder: toPhoneSessionOrder(projects)! } : {}),
-    device: { confirm: deps.credential(deviceId) !== null, ...(deps.credential(deviceId)?.recover ? { recover: true as const } : {}), push, ...(deps.contextNear ? { contextNear: deps.contextNear() } : {}), id: deviceId, ...ownInfo(deviceId), ...(settings ? { prefs: mobile.prefsOf!(deviceId) } : {}) }
+    device: { confirm: deps.credential(deviceId) !== null, ...(deps.credential(deviceId)?.recover ? { recover: true as const } : {}), push, ...(deps.contextNear ? { contextNear: deps.contextNear() } : {}), id: deviceId, ...ownInfo(deviceId), ...(settings ? { prefs: withOlderPhonePrefs(mobile.prefsOf!(deviceId)) } : {}) }
     };
     // The daemon takes `session.model` and lists an agent's models (#58).
     return deps.models ? { ...message, daemon: { ...message.daemon, models: true } } : message;
@@ -1437,7 +1437,7 @@ export function createPhoneGateway(deps: {
           const challenge = deps.challenges.issue({ deviceId, purpose: 'decide', subject: subjectOf(msg.id, msg.expect.key, live(msg.id)) });
           return push(deviceId, { type: 'confirm.challenge', purpose: 'decide', challenge, rpId: rp.rpId, credentialId: cred.id, expiresInMs: CHALLENGE_TTL_MS });
         }
-        if (msg.purpose === 'launch' && msg.qid === undefined && msg.launch) {
+        if (msg.purpose === 'launch' && msg.launch) {
           // « Nouvelle session »: bound to that very launch, for a project this PC knows.
           const cred = deps.credential(deviceId);
           if (!deps.launch || !cred || cred.rpId !== rp.rpId || !deps.projects?.().projects.some(p => p.id === msg.launch!.project)) return invalid();
@@ -1445,7 +1445,7 @@ export function createPhoneGateway(deps: {
           return push(deviceId, { type: 'confirm.challenge', purpose: 'launch', challenge, rpId: rp.rpId, credentialId: cred.id, expiresInMs: CHALLENGE_TTL_MS });
         }
         // A session's own « Fermer » or « Reprendre »: bound to the session, for a daemon that takes them.
-        if ((msg.purpose === 'close' || msg.purpose === 'act') && msg.qid === undefined && msg.id !== undefined) {
+        if ((msg.purpose === 'close' || msg.purpose === 'act') && msg.id !== undefined) {
           if (!deps.closeSession) return invalid();
           if (!live(msg.id)) return push(deviceId, { type: 'error', code: 'unknown_session', request: msg.type });
           const cred = deps.credential(deviceId);
@@ -1453,7 +1453,7 @@ export function createPhoneGateway(deps: {
           const challenge = deps.challenges.issue({ deviceId, purpose: msg.purpose, subject: sessionSubject(msg.id) });
           return push(deviceId, { type: 'confirm.challenge', purpose: msg.purpose, challenge, rpId: rp.rpId, credentialId: cred.id, expiresInMs: CHALLENGE_TTL_MS });
         }
-        // A chat card's launch, close or act (`qid`), or a point row's: the chat left Ledge (#40).
+        // A launch, close or act for anything else (an older phone's chat card or point row): the chat left Ledge (#40).
         if (msg.purpose === 'launch' || msg.purpose === 'close' || msg.purpose === 'act') return invalid();
         if (msg.purpose === 'register') {
           const challenge = deps.challenges.issue({ deviceId, purpose: 'register', subject: '' });
