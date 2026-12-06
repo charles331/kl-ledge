@@ -7,7 +7,7 @@ import type { DaemonClient } from '@ledge/fleet';
 import type { Session } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { cls } from '../../../apps/desktop/src/shell/cls';
-import { modeOf, subscribeComposer, toggleMode, type Mode } from './composer';
+import { modeOf, subscribeComposer, toggleMode, type Mode } from './composer-state';
 import { getVariant, subscribeVariant } from './variant';
 
 const MIC = ['M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z', 'M5 11a7 7 0 0 0 14 0', 'M12 18v3'];

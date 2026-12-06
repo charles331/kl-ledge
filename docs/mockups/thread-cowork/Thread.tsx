@@ -20,7 +20,7 @@ import { Thumbs } from '../../../apps/desktop/src/images/Thumbs';
 import { cls } from '../../../apps/desktop/src/shell/cls';
 import { SHELL_ICONS } from '../../../apps/desktop/src/shell/icons';
 import { StateBadge } from '../../../apps/desktop/src/shell/SessionBot';
-import { asidesOf, closeAside, subscribeComposer } from './composer';
+import { asidesOf, closeAside, subscribeComposer } from './composer-state';
 import { getPast, getVariant, subscribeVariant } from './variant';
 
 export { Tags } from '../../../apps/desktop/src/session/Thread';
