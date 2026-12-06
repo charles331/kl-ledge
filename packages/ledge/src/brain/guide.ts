@@ -20,7 +20,7 @@ export async function readGuide(files: readonly string[] = GUIDE_FILES): Promise
 /** The executable each harness runs by default (claude.ts, codex.ts, cursor.ts, omp.ts). */
 export const AGENT_BIN: Record<Tool, string> = { claude: 'claude', codex: 'codex', cursor: 'cursor-agent', omp: 'omp', agy: 'agy' };
 
-/** Cache PATH probes briefly: scanning every absent agent across WSL's `/mnt/c` dirs is expensive per chat turn. */
+/** Cache PATH probes briefly: scanning every absent agent across WSL's `/mnt/c` dirs is expensive. */
 const INSTALLED_TTL_MS = 30_000;
 const installedCache = new Map<string, { at: number; tools: Tool[] }>();
 

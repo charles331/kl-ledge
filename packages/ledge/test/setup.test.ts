@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterAll, describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, symlinkSync, readlinkSync, chmodSync, lstatSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -143,8 +143,9 @@ describe('mergeCursorHooks', () => {
 });
 
 describe('runSetup', () => {
-  // CODEX_HOME too: a test without codexDir must never reach the real ~/.codex.
-  const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'ledge-setup-')); process.env.LEDGE_HOME = join(d, 'ledge'); process.env.CODEX_HOME = join(d, 'no-codex'); return d; };
+  // CODEX_HOME and HOME too: a test without codexDir or agyDir must never reach the real ~/.codex or ~/.gemini.
+  const home = process.env.HOME; afterAll(() => { process.env.HOME = home; });
+  const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'ledge-setup-')); process.env.LEDGE_HOME = join(d, 'ledge'); process.env.CODEX_HOME = join(d, 'no-codex'); process.env.HOME = join(d, 'home'); return d; };
   it('creates settings.json when missing, then is idempotent', async () => {
     const d = tmp(); const p = join(d, 'claude', 'settings.json');
     await runSetup({ settingsPath: p, service: false, cursorDir: join(d, 'cursor') , codexDir: join(d, 'codex') });
@@ -233,7 +234,9 @@ describe('systemd service', () => {
     };
     return { run, calls, key: (c: Call) => `${c[0]} ${c[1].join(' ')}` };
   };
-  const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'ledge-svc-')); process.env.LEDGE_HOME = join(d, 'ledge'); return d; };
+  // HOME too: a runSetup without agyDir or cursorDir must never reach the real ~/.gemini or ~/.cursor.
+  const home = process.env.HOME; afterAll(() => { process.env.HOME = home; });
+  const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'ledge-svc-')); process.env.LEDGE_HOME = join(d, 'ledge'); process.env.HOME = join(d, 'home'); return d; };
 
   it('renders a user unit that runs the built CLI with a stable node and restarts on failure', () => {
     const u = systemdUnit({ node: '/opt/node/bin/node', script: '/repo/dist/cli/index.js' });
