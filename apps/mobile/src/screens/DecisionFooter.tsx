@@ -85,7 +85,7 @@ export function DecisionFooter(p: DecisionFooterProps) {
   // Allow and Deny as two plain buttons (no question, no device check, nothing on the PC): the only footer Y / N may answer.
   const plain = item.kind !== 'question' && !optionReply && !multi && !answerable && !onPc;
   // « Toujours » where the agent offers it, in the words of what it grants (m2-toujours.html §1); never for a high-impact accept (m1-a-toi.html §4).
-  const always = plain && offers(item.tool, item.kind, 'always');
+  const always = plain && offers(item.tool, item.kind, 'always', item);
   const scope = alwaysScope(item);
   // The full request says what « Toujours » grants under the buttons: a phone has no hover (Q67). On its side the line takes the
   // hint's place at 12 px, whole, never cut: it says what the button grants beyond this request (design-ux, c8cef0d4).

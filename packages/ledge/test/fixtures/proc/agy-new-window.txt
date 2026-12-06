@@ -1,0 +1,10 @@
+# An `agy -p` started with `tmux new-window` (its SessionStart): a child of the tmux server.
+# Recorded from a hook of agy 1.5.20 on WSL2 (2026-12-04), paths and ids replaced. pid ppid comm<TAB>args, hook first.
+25309 25308 bash	bash /home/dev/.local/bin/ledge-hook SessionStart
+25308 24998 sh	sh -c /home/dev/.local/bin/ledge-hook SessionStart
+24998 7154 agy	agy -p Run the shell command: echo window --print-timeout 120s
+7154 499 tmux: server	tmux -L ledge new-session -d -s ledge-a1b2 -x 160 -y 45 -c /home/dev/demo -e LEDGE_SESSION=a1b2 -e LEDGE_TOOL=agy -- agy
+499 498 Relay(500)	/init
+498 2 SessionLeader	/init
+2 1 init-systemd(Ub	/init
+1 0 systemd	/sbin/init

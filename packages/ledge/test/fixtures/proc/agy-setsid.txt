@@ -1,0 +1,9 @@
+# An `agy -p` detached with `setsid -f` (its SessionStart): adopted by WSL's init relay.
+# Recorded from a hook of agy 1.5.20 on WSL2 (2026-12-04), paths and ids replaced. pid ppid comm<TAB>args, hook first.
+22470 22469 bash	bash /home/dev/.local/bin/ledge-hook SessionStart
+22469 22126 sh	sh -c /home/dev/.local/bin/ledge-hook SessionStart
+22126 499 agy	agy -p Run the shell command: echo detached --print-timeout 120s
+499 498 Relay(500)	/init
+498 2 SessionLeader	/init
+2 1 init-systemd(Ub	/init
+1 0 systemd	/sbin/init

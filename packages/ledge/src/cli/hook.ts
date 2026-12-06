@@ -9,7 +9,7 @@ import { readPeers, resolveTarget } from '../daemon/peers.js';
 import { messageNote } from '../daemon/crossSession.js';
 import { readFileSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { CODEX_ENV_VAR, CODEX_HOOK_VAR } from '../spawn.js';
+import { AGY_PANE_VAR, CODEX_ENV_VAR, CODEX_HOOK_VAR } from '../spawn.js';
 import { presentedKey } from '../auth.js';
 import { sessionBrain } from '../brain/index.js';
 import { brainWriteOnClient } from '../brain/cli.js';
@@ -110,6 +110,31 @@ export function underCodexDaemon(read: (path: string) => string = p => readFileS
       pid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
       if (!pid || pid <= 1) return false;
       if (read(`/proc/${pid}/cmdline`).split('\0').includes('app-server')) return true;
+    } catch { return false; }
+  }
+  return false;
+}
+
+/**
+ * Whether this hook runs for an `agy` the session's agent started (an `agy -p` run through its shell), read from
+ * /proc. Recorded on agy 1.5.20 (`test/fixtures/proc/`): a hook runs under `sh -c` under the agy process whose turn
+ * it reports, a subagent's hook too (subagents run inside that process); the pane's agy sits right under the tmux
+ * server, or under the `sh` that records its exit code; an `agy -p` it runs is its direct child. So the session's
+ * agy is the only agy between the hook and the tmux server. A second agy, or no tmux server at all (a run detached by
+ * `nohup`, `setsid` or `&` is adopted by init, and so is a hook whose agy was killed under it), is a run of its own.
+ * An agy in another window of the session's tmux session is told by `AGY_PANE_VAR` instead. An unreadable /proc
+ * (another OS, a process gone) judges nothing, so the hook goes on.
+ */
+export function agyNested(read: (path: string) => string = p => readFileSync(p, 'utf8'), start: number = process.pid): boolean {
+  let pid = start, agys = 0;
+  for (let depth = 0; depth < 32; depth++) {
+    try {
+      const stat = read(`/proc/${pid}/stat`);
+      pid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+      if (!pid || pid <= 1) return true;
+      const comm = read(`/proc/${pid}/comm`).trim();
+      if (comm.startsWith('tmux')) return false;
+      if (comm === 'agy' && ++agys > 1) return true;
     } catch { return false; }
   }
   return false;
@@ -362,6 +387,156 @@ function mapCursorEvent(eventName: string, p: Payload, at: string, launched: boo
   }
 }
 
+/** One step of an Antigravity CLI transcript (`…/brain/<conversationId>/.system_generated/logs/transcript_full.jsonl`). */
+type AgyStep = { step_index?: number; source?: string; type?: string; content?: string; tool_calls?: unknown[] };
+
+/** The first `bytes` of an agy transcript as steps: where a conversation says how it began. */
+export function readAgyHead(path: string, bytes = 64 * 1024): AgyStep[] {
+  let raw: string;
+  try {
+    const fd = openSync(path, 'r');
+    try { const buf = Buffer.alloc(bytes); const n = readSync(fd, buf, 0, bytes, 0); raw = buf.subarray(0, n).toString('utf8'); } finally { closeSync(fd); }
+  } catch { return []; }
+  const out: AgyStep[] = [];
+  for (const line of raw.split('\n')) { try { if (line.trim()) out.push(JSON.parse(line)); } catch { /* cut or being written */ } }
+  return out;
+}
+
+/** The steps at the end of an agy transcript (the same reading as Claude's: its last 512 KB). */
+const readAgyTail = (path: string): AgyStep[] => readTranscript(path) as unknown as AgyStep[];
+
+/**
+ * A subagent's conversation starts with the message its parent sent it (`<SYSTEM_MESSAGE>[Message] … sender=<parent id>`),
+ * a person's with their prompt. Its hooks carry no parent id and an empty `lastUserInput` (agy 1.5.17).
+ */
+export function agyIsHelper(p: Payload, head: (path: string) => AgyStep[] = readAgyHead): boolean {
+  const path = str(p.transcriptPath);
+  const first = path ? head(path)[0] : undefined;
+  if (first) return first.type !== 'USER_INPUT' && /\bsender=[0-9a-f-]{36}\b/.test(first.content ?? '');
+  return str(p.lastUserInput) === '';
+}
+
+/** What a subagent was asked: the content of its parent's message. */
+function agyHelperTask(p: Payload, head: (path: string) => AgyStep[]): string | undefined {
+  const path = str(p.transcriptPath);
+  const first = path ? head(path)[0] : undefined;
+  return first?.content?.match(/\bcontent=([^\n]+)/)?.[1]?.trim().slice(0, 200) || undefined;
+}
+
+/** The agent's last words of the turn: the latest model step with text, from the transcript (agy's Stop carries none). */
+export function agyReply(steps: AgyStep[]): string | undefined {
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const s = steps[i]!;
+    if (s.type === 'USER_INPUT') return undefined; // nothing said since the prompt
+    if (s.type === 'PLANNER_RESPONSE' && s.content?.trim()) return cap(s.content.trim());
+  }
+  return undefined;
+}
+
+/**
+ * Whether a `PreInvocation` with `invocationNum` 0 starts a turn a person asked for: the step just before it is their
+ * prompt. A parent woken by its subagent's message starts again from 0 too, after a step that is not a prompt. Unread
+ * (no transcript yet), it is taken as a prompt.
+ */
+export function agyPromptStarts(p: Payload, tail: (path: string) => AgyStep[] = readAgyTail): boolean {
+  if (p.invocationNum !== 0) return false;
+  const path = str(p.transcriptPath); const n = typeof p.initialNumSteps === 'number' ? p.initialNumSteps : undefined;
+  if (!path || n === undefined) return true;
+  const before = tail(path).find(s => s.step_index === n - 1);
+  return before ? before.type === 'USER_INPUT' : true;
+}
+
+/** Antigravity CLI's tool call as Ledge shows it: the command, the file, or the question. */
+function describeAgyTool(name: string | undefined, args: Payload): string {
+  if (name === 'run_command') return str(args.CommandLine) ?? '';
+  return str(args.Path) ?? str(args.AbsolutePath) ?? str(args.toolSummary) ?? JSON.stringify(args).slice(0, 200);
+}
+
+/**
+ * Antigravity CLI 1.5.17 hooks (`~/.gemini/config/hooks.json`, see setup.ts). They report the turn (prompt, tools,
+ * stop) but never a permission or a question waiting: those come from the pane, like Cursor Agent's.
+ *
+ * Only a session Ledge launched is followed: the global hooks file is shared with Antigravity's app and IDE, whose
+ * hooks run without `LEDGE_SESSION`. A subagent (`invoke_subagent`) runs in the same pane and has the same
+ * environment, under a conversation of its own: it is that session's helper, named by its conversation id. Each of the
+ * parent's `Stop`s ends its turn (see mapAgyEvent).
+ */
+export function mapAgyHook(eventName: string, payload: unknown, at: string, env: NodeJS.ProcessEnv = process.env,
+  read: { head?: (path: string) => AgyStep[]; tail?: (path: string) => AgyStep[]; nested?: () => boolean } = {}): MappedHook | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload as Payload;
+  const id = env.LEDGE_SESSION;
+  const conversation = str(p.conversationId);
+  if (!id || !conversation) return null;
+  // Only the agy the session's pane runs carries its mark: one started in another window of its tmux session does not.
+  if (env[AGY_PANE_VAR] !== id) return null;
+  // A process launched inside another harness's Ledge session (e.g. Claude running `agy -p`) carries that harness's LEDGE_TOOL.
+  if (env.LEDGE_TOOL && env.LEDGE_TOOL !== 'agy') return null;
+  const head = read.head ?? readAgyHead; const tail = read.tail ?? readAgyTail;
+  const cwd = str(p.cwd) || undefined;
+  const helper = agyIsHelper(p, head);
+  // An `agy -p` the session's agent ran inherits its LEDGE_SESSION: its own turns are not the session's, nor are its
+  // subagents', which run inside it.
+  if ((read.nested ?? agyNested)()) return null;
+  const event = helper ? mapAgyHelperEvent(eventName, p, at, conversation, head) : mapAgyEvent(eventName, p, at, tail);
+  if (!event) return null;
+  // The conversation id (what `--conversation` takes) rides on the session's own events, never on a subagent's.
+  return { id, event: helper ? event : { ...event, agentSessionId: conversation }, agent: 'agy', ...(cwd ? { cwd } : {}) };
+}
+
+function agyCall(p: Payload): { tool?: string; args: Payload; toolUseId?: string } {
+  const call = (p.toolCall && typeof p.toolCall === 'object' ? p.toolCall : {}) as Payload;
+  const args = (call.args && typeof call.args === 'object' ? call.args : {}) as Payload;
+  return { tool: str(call.name) || undefined, args, toolUseId: str(call.id) || undefined };
+}
+
+function mapAgyHelperEvent(eventName: string, p: Payload, at: string, helperId: string, head: (path: string) => AgyStep[]): SessionEvent | null {
+  const base = { at, source: 'hook' as const, helperId };
+  const { tool, toolUseId } = agyCall(p);
+  switch (eventName) {
+    case 'SessionStart': { const task = agyHelperTask(p, head); return { name: 'SubagentStart', ...base, tool: 'subagent', ...(task ? { text: task } : {}) }; }
+    case 'PreToolUse': return { name: 'PreToolUse', ...base, tool, ...(toolUseId ? { toolUseId } : {}) };
+    case 'PostToolUse': return { name: str(p.error) ? 'PostToolUseFailure' : 'PostToolUse', ...base, tool, ...(toolUseId ? { toolUseId } : {}) };
+    case 'Stop': return p.fullyIdle === false ? null : { name: 'SubagentStop', ...base };
+    default: return null;
+  }
+}
+
+function mapAgyEvent(eventName: string, p: Payload, at: string, tail: (path: string) => AgyStep[]): SessionEvent | null {
+  const transcriptPath = str(p.transcriptPath);
+  const base = { at, source: 'hook' as const, ...(transcriptPath ? { transcriptPath } : {}) };
+  const { tool, args, toolUseId } = agyCall(p);
+  const call = { ...(toolUseId ? { toolUseId } : {}), ...(tool ? { toolInput: trimInput(args) ?? {} } : {}) };
+  switch (eventName) {
+    case 'SessionStart': return { name: 'SessionStart', ...base };
+    // agy has no prompt event: the first model call of a turn a person started is the prompt (see agyPromptStarts).
+    case 'PreInvocation': return agyPromptStarts(p, tail) ? { name: 'UserPromptSubmit', ...base, ...promptText({ prompt: p.lastUserInput }) } : null;
+    case 'PreToolUse': {
+      // A subagent is announced by its parent's call; its own SessionStart (a helper) follows.
+      return { name: 'PreToolUse', ...base, tool, text: describeAgyTool(tool, args), ...call };
+    }
+    case 'PostToolUse': {
+      const error = str(p.error) || undefined;
+      return error ? { name: 'PostToolUseFailure', ...base, tool, ...call, error } : { name: 'PostToolUse', ...base, tool, ...call };
+    }
+    case 'Stop': {
+      // Every Stop of the session ends its turn, `fullyIdle: false` too (a subagent still working): agy does not always stop
+      // again once that subagent is done (seen live on 1.5.18: the parent's last Stop said false, its subagent's Stop came
+      // after, nothing more), and its reply would be lost. A parent woken by its subagent works again through its tools.
+      const reason = str(p.terminationReason) ?? '';
+      if (reason === 'USER_CANCELED') return { name: 'PostToolUseFailure', ...base, interrupt: true };
+      if (reason === 'ERROR' || str(p.error)) {
+        const text = (str(p.error) || reason).slice(0, 300);
+        return { name: 'StopFailure', ...base, ...(text ? { text } : {}) };
+      }
+      const path = str(p.transcriptPath);
+      const text = path ? agyReply(tail(path)) : undefined;
+      return { name: 'Stop', ...base, ...(text ? { text } : {}) };
+    }
+    default: return null;
+  }
+}
+
 type Identity = Pick<Session, 'name' | 'tool' | 'project' | 'cwd'> & Partial<Pick<Session, 'repo' | 'branch' | 'worktree'>> & {
   /** The tasks it holds, open (context handover spec §2): kept by Ledge, not in its conversation. */
   tasks?: Task[];
@@ -412,6 +587,8 @@ export function identityContext(s: Identity): string {
     `Tu es ${s.name}, ${where} : une session lancée par Ledge (${s.tool}). Les autres sessions Ledge te connaissent sous le nom ${s.name}.`,
     'Pour voir les autres sessions (nom, outil, état, projet, branche, sujet), lance `ledge who`.',
     s.tool === 'claude' ? 'Pour écrire à une autre session Ledge, Claude ou Codex, utilise son nom Ledge (donné par `ledge who`) comme adresse SendMessage : Ledge le transmet. `ListAgents` montre les noms internes de Claude, pas les noms Ledge. Pour écrire à plusieurs sessions d\'un coup : @projet:<nom> (tout un projet) ou une liste Pim,Nova comme adresse.'
+      // Antigravity CLI runs `ledge` like any command (no sandbox to cross): no hook answers for it.
+      : s.tool === 'agy' ? 'Pour écrire à une autre session Ledge, lance `ledge send <nom> "<message>"`. Pour écrire à tout un projet : `ledge send @projet:<nom> "…"` ; à plusieurs sessions : `ledge send Pim,Nova "…"`.'
       : 'Pour écrire à une autre session Ledge, lance `ledge send <nom> "<message>"` (seul, sans && ni |). Ledge exécute lui-même `ledge send`, `ledge read`, `ledge task` et `ledge who` : leur résultat t\'arrive comme « Command blocked by PreToolUse hook: … », c\'est la réponse, pas une erreur. Pour écrire à tout un projet : `ledge send @projet:<nom> "…"` ; à plusieurs sessions : `ledge send Pim,Nova "…"`.',
     'Un long message d\'une autre session t\'arrive en aperçu avec son id : lance `ledge read <id>` pour le lire en entier. Une `<ledge-notice>` vient de Ledge : un de tes messages n\'a pas pu être remis.',
     'Un message sert à prévenir ; pour confier un travail qui ne doit pas se perdre, lance plutôt `ledge task give <nom> "<titre>" "<détail>"` (`ledge task` pour le reste). Une `<ledge-task>` t\'en confie une, ou te dit comment une des tiennes a fini : quand on t\'en confie une, prends-la (`ledge task take <id>`) et termine-la toujours (`ledge task done <id> "<résultat>"`, ou `refuse`). Une décision qui revient à l\'utilisateur se pose avec `ledge task give ledge "<question>" "<options, ta recommandation>"` : sa réponse te réveille, inutile d\'attendre la fin pour la poser.',
@@ -545,7 +722,7 @@ async function storeImages(client: Client, images: Array<{ mime: ImageMime; data
  * on SessionStart, a session Ledge launched gets its identity as `additionalContext` (Claude Code and Codex read it);
  * that one hook waits for the daemon's snapshot, within a second.
  */
-export async function runHook(eventName: string, stdin: string, opts: { port?: number; timeoutMs?: number; tool?: Tool; where?: typeof agentWhere } = {}): Promise<string | undefined> {
+export async function runHook(eventName: string, stdin: string, opts: { port?: number; timeoutMs?: number; tool?: Tool; where?: typeof agentWhere; agyNested?: () => boolean } = {}): Promise<string | undefined> {
   const agent = opts.tool ?? 'claude';
   const label = agent === 'claude' ? eventName : `${agent} ${eventName}`;
   let mapped: MappedHook | null = null;
@@ -555,10 +732,12 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
   let routines: Routine[] = [];
   try {
     const payload = JSON.parse(stdin || '{}');
-    mapped = agent === 'cursor' ? mapCursorHook(eventName, payload, new Date().toISOString()) : mapHook(agent, eventName, payload, new Date().toISOString());
+    const at = new Date().toISOString();
+    mapped = agent === 'cursor' ? mapCursorHook(eventName, payload, at) : agent === 'agy' ? mapAgyHook(eventName, payload, at, process.env, opts.agyNested ? { nested: opts.agyNested } : {}) : mapHook(agent, eventName, payload, at);
     if (!mapped) { log(`hook ${label} ignored: unknown event, malformed payload, non-terminal SessionEnd or subagent event without a session of its own`); return undefined; }
-    const launchedId = agent === 'codex' ? codexLedgeId() : agent === 'claude' ? process.env.LEDGE_SESSION : undefined;
-    identify = eventName === 'SessionStart' && !!launchedId && mapped.id === launchedId;
+    const launchedId = agent === 'codex' ? codexLedgeId() : agent === 'claude' || agent === 'agy' ? process.env.LEDGE_SESSION : undefined;
+    // An agy subagent's SessionStart is mapped to SubagentStart: the identity is the session's, not its helpers'.
+    identify = eventName === 'SessionStart' && mapped.event.name === 'SessionStart' && !!launchedId && mapped.id === launchedId;
     const input = ((payload as Payload).tool_input ?? {}) as Payload;
     const intercept = agent === 'claude' && eventName === 'PreToolUse' && str((payload as Payload).tool_name) === 'SendMessage'
       && typeof input.to === 'string' && typeof input.message === 'string' && !!input.message;
@@ -583,6 +762,13 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
       const snapshot = await client.next('snapshot', Math.max(0, deadline - Date.now())).catch(() => undefined);
       sessions = snapshot?.sessions ?? [];
       known = sessions.find(s => s.id === mapped!.id);
+      // An inherited LEDGE_SESSION from another harness (e.g. a Claude session running `agy -p`), or an unverified agy
+      // snapshot: never inject another session's identity. A nested `agy -p` is not mapped at all (agyNested); a new
+      // conversation of the session's own agy (`/switch`) gets its identity.
+      if (known && known.tool !== agent) identify = false;
+      else if (agent === 'agy' && !known) identify = false;
+    }
+    if (identify) {
       // Its own open tasks (§2), within the same deadline: none known is no block.
       client.send({ type: 'task.cmd', rid: randomUUID(), by: mapped.id, op: 'list' });
       // The routines that wake it (routines spec §3.3), asked at once and read within the same deadline: none known is no block.
@@ -603,11 +789,17 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
   }
   if (relayed) return relayed;
   if (!identify || !mapped) return undefined;
+  // For agy, never fall back blindly to LEDGE_NAME without a verified daemon session: a nested `agy -p` inside another
+  // session inherits LEDGE_SESSION and LEDGE_NAME and would otherwise receive its parent's identity.
+  if (agent === 'agy' && !known) return undefined;
   const found = await identity(agent, mapped.cwd, known, deadline);
   // The brain is read here, on this machine (no daemon needed); a failure leaves it out, never the identity.
   const brain = found ? await sessionBrain(found.cwd).catch(() => undefined) : undefined;
   const byId = new Map(sessions.map(s => [s.id, s] as const));
   const mine = found ? routinesOf(routines, { cwd: found.cwd, names: targetNames({ name: found.name, relieves: known?.relieves }, id => byId.get(id)) }) : [];
   const who = found ? { ...found, ...(held.length ? { tasks: held } : {}), ...(known?.relieves ? { relieves: known.relieves } : {}), ...(brain ? { brain } : {}), ...(mine.length ? { routines: mine } : {}) } : undefined;
-  return who ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: identityContext(who) } }) : undefined;
+  if (!who) return undefined;
+  // Antigravity CLI takes context as a system message added to the conversation.
+  if (agent === 'agy') return JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: identityContext(who) } }] });
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: identityContext(who) } });
 }

@@ -1,11 +1,11 @@
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseRigPrompt, rigCommand, rigCommandResult, rigKey, type RigBlock, type RigCommand, type RigInfo } from '@ledge/protocol';
-import type { AttachmentRef, NoticeItem, PeerHeld, ReceivedItem, SentItem, SessionEvent, Task, TaskTransmission, ThreadItem, ToolItem } from '@ledge/protocol';
+import type { AttachmentRef, NoticeItem, PeerHeld, ReceivedItem, SentItem, SessionEvent, Task, TaskTransmission, ThreadItem, Tool, ToolItem } from '@ledge/protocol';
 import { paths } from '../paths.js';
 import { log } from '../log.js';
 import { filesOf } from './files.js';
-import { agentMessages } from './transcript.js';
+import { agentMessages, agyMessages } from './transcript.js';
 import { QUESTION_TOOLS } from './state.js';
 import { quote } from './tasks.js';
 import { crossSession, crossSessionNotices, stripNote, ledgeBody, ledgeMessages, ledgeNotice, ledgeTask, mailId, type CrossSessionNotice } from './crossSession.js';
@@ -278,7 +278,7 @@ export class History {
   /** The row a result belongs to: by id, else the last running call of that tool in the same thread (Cursor gives no id). */
   /** Inserts the agent's messages the transcript holds and the thread lacks, from the current turn's prompt on (or the
    *  helper's start). At most once a second per thread unless forced (end of a turn). */
-  sync(id: string, path: string, opts: { helperId?: string; force?: boolean; now?: number } = {}): ThreadItem[] {
+  sync(id: string, path: string, opts: { helperId?: string; force?: boolean; now?: number; tool?: Tool } = {}): ThreadItem[] {
     const key = `${id}/${opts.helperId ?? ''}`; const now = opts.now ?? Date.now();
     if (!opts.force && now - (this.synced.get(key) ?? 0) < SYNC_MS) return [];
     this.synced.set(key, now);
@@ -288,7 +288,8 @@ export class History {
     const have = new Set(items.map(i => i.id));
     const turn = this.turns.get(id) ?? 0;
     const added: ThreadItem[] = [];
-    for (const m of agentMessages(path, { sidechain: !!opts.helperId })) {
+    const messages = opts.tool === 'agy' ? agyMessages(path) : agentMessages(path, { sidechain: !!opts.helperId });
+    for (const m of messages) {
       if (m.at < since || have.has(`msg-${m.id}`)) continue;
       added.push(this.put(id, { kind: 'message', id: `msg-${m.id}`, at: m.at, turn, text: m.text, ...(opts.helperId ? { helperId: opts.helperId } : {}) }));
     }

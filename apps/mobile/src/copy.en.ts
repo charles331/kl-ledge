@@ -222,7 +222,7 @@ export const en: Copy = {
   },
   /** A request's badge: the desktop's words for what waits on the user. */
   kind: { permission: 'Your approval', question: 'A question', plan: 'Plan', diff: 'Change' },
-  tools: { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent', omp: 'OMP' },
+  tools: { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent', agy: 'Antigravity CLI', omp: 'OMP' },
   /** Changing a live session's model and effort (the chip above the reply field and its sheet). */
   model: {
     title: 'Model and effort',
@@ -1016,7 +1016,7 @@ export const en: Copy = {
     permissions: 'Permissions',
     approvals: { 'always-ask': ['Ask', 'Before every write or command'], write: ['Auto files', 'Writes without asking, asks before commands'], yolo: ['Auto', 'Approves everything, commands included'] },
     onBranch: (branch: string) => `On ${branch}, in the project folder`, inFolder: 'In the project folder',
-    tools: { claude: 'Design, review', codex: 'Code and tests', cursor: 'In the editor', omp: 'Driven natively' },
+    tools: { claude: 'Design, review', codex: 'Code and tests', cursor: 'In the editor', agy: 'Gemini models', omp: 'Driven natively' },
     placeholder: 'What should the agent do? Describe the expected result.',
     ideas: ['Review the latest pull request', 'Fix the failing tests', 'Update the documentation'],
     pick: (model: string, effort: string | null) => (effort ? `${model} · ${effort}` : model),
@@ -1040,7 +1040,7 @@ export const en: Copy = {
     folder: {
       missing: (machine: string) => `Not found on ${machine}`,
       elsewhere: (other: string, machine: string) => `On ${other}: this phone launches on ${machine} only`,
-      single: 'Codex and Cursor Agent take a single folder; Claude Code and OMP can take several.'
+      single: 'On the phone, Codex, Cursor Agent and Antigravity CLI take a single folder; Claude Code and OMP can take several.'
     },
     kept: 'Nothing was launched. Your message is kept.',
     refused: {

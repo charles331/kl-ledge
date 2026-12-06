@@ -71,6 +71,29 @@ export function parseCursorModels(text: string): ModelChoice[] {
   return models;
 }
 
+/** `agy models` prints lowercase hyphenated model slugs (`gemini-4-neon-high`, `gpt-oss-120b-medium`), never headings or `Usage:`. */
+const AGY_MODEL_ID = /^[a-z0-9][a-z0-9._-]*-[a-z0-9._-]+$/;
+
+/**
+ * Antigravity CLI's catalog, from `agy models` (`id   Label` rows, with a leading spinner line on the terminal).
+ * `settingsModel` (settings.json's `model`, a display name or id) marks the default.
+ */
+export function parseAgyModels(text: string, settingsModel?: string): ModelChoice[] {
+  const models: ModelChoice[] = [];
+  // eslint-disable-next-line no-control-regex
+  for (const raw of text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/[\u200B-\u200D\uFEFF]/g, '').split('\n')) {
+    const line = raw.split('\r').pop() ?? '';
+    const m = /^\s*(\S+)\s{2,}(.+?)\s*$/.exec(line);
+    if (!m || !AGY_MODEL_ID.test(m[1]!) || !isModelId(m[1])) continue;
+    const id = m[1]!;
+    const label = m[2]!.trim();
+    if (models.some(x => x.id === id)) continue;
+    models.push({ id, label, ...(settingsModel && (label === settingsModel || id === settingsModel) ? { isDefault: true } : {}) });
+  }
+  if (models.length === 0) throw new Error('no model list');
+  return models;
+}
+
 /** config.toml's top-level `model` and `model_reasoning_effort`, before its first table. */
 export function codexConfig(toml: string): { model?: string; effort?: string } {
   const top = toml.split(/^\s*\[/m)[0] ?? '';
@@ -115,6 +138,14 @@ export function createModels(deps: ModelsDeps = {}): Models {
       return claudeModels(typeof model === 'string' ? model : undefined);
     }
     if (tool === 'omp') { if (!deps.omp) throw new Error('not available'); return deps.omp(); }
+    if (tool === 'agy') {
+      const r = await run('agy', ['models']);
+      if (r.code === null) throw new Error('not installed');
+      if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `exit ${r.code}`);
+      const settings = await readText(join(home, '.gemini', 'antigravity-cli', 'settings.json'));
+      let model: unknown; try { model = settings ? (JSON.parse(settings) as { model?: unknown }).model : undefined; } catch { /* not JSON: no default */ }
+      return parseAgyModels(r.stdout, typeof model === 'string' ? model : undefined);
+    }
     const r = tool === 'codex' ? await run('codex', ['debug', 'models']) : await run('cursor-agent', ['models']);
     if (r.code === null) throw new Error('not installed');
     if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `exit ${r.code}`);

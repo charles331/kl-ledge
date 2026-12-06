@@ -71,8 +71,8 @@ export function SessionCard({ s, note }: { s: Session; note?: boolean }) {
               : <>
                 <Button label={t.overview.allow} k="y" primary off={!canAct} />
                 <Button label={t.overview.deny} k="n" off={!canAct} />
-                {offers(s.tool, p.kind, 'always') ? <Button label={t.overview.always} k="A" off={!canAct} /> : null}
-                {note && offers(s.tool, p.kind, 'note') ? <Button label={t.overview.denyWithNote} k="r" off={!canAct} /> : null}
+                {offers(s.tool, p.kind, 'always', p) ? <Button label={t.overview.always} k="A" off={!canAct} /> : null}
+                {note && offers(s.tool, p.kind, 'note', p) ? <Button label={t.overview.denyWithNote} k="r" off={!canAct} /> : null}
               </>}
           </Box>
         </Box>

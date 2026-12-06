@@ -20,6 +20,9 @@ export interface InboxItem {
   text: string;
   /** The agent's own tool behind the request (`Bash`, `Edit`…): what « Toujours » grants depends on it. */
   pendingTool?: string;
+  /** Per-request offer overrides when the dialog does not support « Toujours » or a refusal note. */
+  noAlways?: true;
+  noNote?: true;
   body?: string;
   /** `body` was shortened; the whole one is asked with `session.pending`. */
   cut?: true;
@@ -49,6 +52,7 @@ export function requestsOf(sessions: PhoneSession[]): InboxItem[] {
       task: s.topic ?? s.project, botName: s.name, tool: s.tool, repo: s.repo ?? s.project,
       ...(s.branch ? { branch: s.branch } : {}), ...(s.worktree ? { worktree: true } : {}),
       since: s.lastActivityAt, text: p.text, ...(p.tool ? { pendingTool: p.tool } : {}),
+      ...(p.noAlways ? { noAlways: true as const } : {}), ...(p.noNote ? { noNote: true as const } : {}),
       ...(p.body !== undefined ? { body: p.body } : {}), ...(p.cut ? { cut: true as const } : {}),
       ...(p.options ? { options: p.options } : {}), ...(p.optionDetails ? { optionDetails: p.optionDetails } : {}),
       source: p.source, ...(p.questions ? { questions: p.questions } : {}), ...(p.requestId ? { requestId: p.requestId } : {}),

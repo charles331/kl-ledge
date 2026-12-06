@@ -94,7 +94,7 @@ function pendingFor(ev: SessionEvent): Pending | undefined {
     return { kind: 'question', text: ev.text ?? '', ...(ev.options?.length ? { options: ev.options } : {}), ...(ev.questions ? { questions: ev.questions } : {}), ...(ev.requestId ? { requestId: ev.requestId } : {}), source: 'rpc', tool: 'omp' };
   }
   if (ev.name === 'PanePrompt') {
-    return { kind: ev.kind ?? 'permission', text: ev.text ?? '', ...(ev.body ? { body: ev.body } : {}), options: ev.options, ...details(ev), source: 'pane' };
+    return { kind: ev.kind ?? 'permission', text: ev.text ?? '', ...(ev.tool ? { tool: ev.tool } : {}), ...(ev.body ? { body: ev.body } : {}), ...(ev.noAlways ? { noAlways: true as const } : {}), ...(ev.noNote ? { noNote: true as const } : {}), options: ev.options, ...details(ev), source: 'pane' };
   }
   return undefined;
 }
@@ -472,6 +472,9 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
     case 'PaneIdle': {
       // The pane shows Claude waiting for a prompt. Ends what no hook ends (a denied request, an Esc) and drops a
       // request answered or dismissed in the terminal. A recent hook describes the turn better; a helper may still wait.
+      // After a failed answer (error), a request read from the pane that the pane no longer shows was answered in the
+      // terminal: it goes, or it would refuse every reply and decision with nothing on screen to answer (seen with agy).
+      if (s.state === 'error' && s.pending?.source === 'pane' && !s.pending.helperId) return { ...s, state: 'idle', pending: undefined, lastActivityAt: at };
       if (s.state === 'idle' || s.state === 'error' || s.pending?.helperId) return s;
       if (lastHookAt && Date.parse(at) - Date.parse(lastHookAt) < HOOK_PRIORITY_MS) return s;
       return { ...s, state: 'idle', pending: undefined, lastActivityAt: at };

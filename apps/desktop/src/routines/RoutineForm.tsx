@@ -9,8 +9,8 @@ import type { DraftErrors, FormFault, Refusal, SpecDraft } from './model';
 import { sessionLook } from './RoutinesView';
 import { anchorWeek, dateLong, fillPrompt, hhmm, momentLabel } from './schedule';
 
-const TOOLS: readonly Tool[] = ['claude', 'codex', 'cursor', 'omp'];
-const TOOL_NAME: Record<Tool, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent', omp: 'OMP' };
+const TOOLS: readonly Tool[] = ['claude', 'codex', 'cursor', 'agy', 'omp'];
+const TOOL_NAME: Record<Tool, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent', agy: 'Antigravity CLI', omp: 'OMP' };
 const WEEK: readonly Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri'];
 
 /** The daemon's preview of the draft's next runs (card 20): its instants, why it cannot say, and whether it differs from what is
@@ -36,6 +36,8 @@ export interface RoutineFormProps {
   machines?: { choices: readonly { id: string; label: string; up: boolean }[]; value: string; onChange(id: string): void } | null;
   /** The models the tool offers on that machine, as « Nouvelle session » lists them; none: a free field. */
   models?: readonly { id: string; label: string }[];
+  /** Whether the target machine's daemon announces Antigravity CLI (`daemon.agy`). */
+  agySupported?: boolean;
   /** « Parcourir… »: the machine's folders; resolves with the one chosen. */
   onBrowse?(): Promise<string | null>;
 }
@@ -142,7 +144,7 @@ export function RoutineForm(p: RoutineFormProps): JSX.Element {
                 </div>{said('dir') ?? ((e.dir || p.fault === 'dir') && <span className="rtn-hint err">{r.err.dir}</span>)}</div></div>
               <div className="rtn-fld sm"><label htmlFor="rtn-tool">{f.tool}</label>
                 <span className={`rtn-inp rtn-sel${p.fault === 'tool' || bad('tool') ? ' err' : ''}`}><ProviderLogo provider={providerOf(d.target.tool)} size={12} />{TOOL_NAME[d.target.tool]}
-                  <select id="rtn-tool" value={d.target.tool} onChange={x => set({ target: { ...d.target, tool: x.target.value as Tool, model: '' } })}>{TOOLS.map(x => <option key={x} value={x}>{TOOL_NAME[x]}</option>)}</select></span>{said('tool')}</div>
+                  <select id="rtn-tool" value={d.target.tool} onChange={x => set({ target: { ...d.target, tool: x.target.value as Tool, model: '' } })}>{TOOLS.filter(x => x !== 'agy' || p.agySupported !== false || d.target.tool === 'agy').map(x => <option key={x} value={x}>{TOOL_NAME[x]}</option>)}</select></span>{said('tool')}</div>
               <div className="rtn-fld sm"><label htmlFor="rtn-model">{f.model}</label>
                 <div className="rtn-col">{p.models?.length
                   // The models « Nouvelle session » lists for this tool on this machine (design-ux point 6); none: a free field.

@@ -2,7 +2,7 @@
 
 # Ledge
 
-The workshop of one person who runs coding agents (Claude Code, Codex, Cursor Agent, OMP) across projects and machines. Ledge answers two questions: where all the work handed to agents stands, and how to steer it from wherever you are.
+The workshop of one person who runs coding agents (Claude Code, Codex, Cursor Agent, Antigravity CLI, OMP) across projects and machines. Ledge answers two questions: where all the work handed to agents stands, and how to steer it from wherever you are.
 
 - **Organise.** Ledge Desktop's atelier gives each project a table and seats its sessions around it, subagents at the ends. Messages between agents travel across the room.
 - **Launch and steer.** Start a session from an instruction, pick the project, machine, model and effort; change the model later, archive a session and resume it on the same conversation, read its thread, diffs and terminal.
@@ -39,7 +39,7 @@ You hold the organisation: Ledge proposes, you decide. Personal project. Windows
 ## How it works
 
 1. You start an agent with `ledge claude` instead of `claude`. The launcher puts the agent in a tmux session on a dedicated tmux server, registers it with the daemon, renames the Windows Terminal tab after the bot (`Otto · <topic or project>`) and attaches your terminal to it. Or you start one from « Nouvelle session » in Ledge Desktop (`N` in the app, `Ctrl+Alt+N` from anywhere): the daemon spawns the same tmux session itself, and Ledge Desktop can open a Windows Terminal tab on it (`ledge attach <id>`).
-2. The agent's own hooks (installed once by `ledge setup`) call `ledge hook <Event>` (Codex: `ledge hook codex <Event>`, Cursor Agent: `ledge hook cursor <event>`) on every lifecycle event. Each call forwards one message to the daemon and exits in a few milliseconds.
+2. The agent's own hooks (installed once by `ledge setup`) call `ledge hook <Event>` (Codex: `ledge hook codex <Event>`, Cursor Agent: `ledge hook cursor <event>`, Antigravity CLI: `ledge hook agy <Event>`) on every lifecycle event. Each call forwards one message to the daemon and exits in a few milliseconds.
 3. The daemon keeps the state of every session, polls each tmux pane once a second to detect prompts the hooks do not report and to build a terminal preview, and pushes every change over a local WebSocket.
 4. When a session waits for you, the island comes out of the top edge of the screen with its request, and sends your decision back. The daemon types it into the right pane and checks that the prompt went away.
 5. What waits for you is answered where it shows (#40, there is no chat with Ledge any more): a session's request in its tree row and page, OpenRig's asks in the Rigs view's « Demandes » block, a decision a session puts to you (`ledge task give ledge`) in the Tasks view on Desktop, the session's thread on the phone and its Session screen in `ledge tui`, a routine waiting for approval on its page and in the Routines screens.
@@ -102,8 +102,8 @@ One binary, `ledge`, with fourteen commands. Source under `src/`:
 | --- | --- |
 | `cli/index.ts` | Entry point and dispatch. The `hook` path is isolated so it can never throw or exit non-zero. |
 | `cli/launch.ts` | `ledge <claude\|codex\|cursor> [--name <bot>] [-- args]`: finds or spawns the daemon, picks an id and a name, creates the tmux session with `LEDGE_SESSION` and `LEDGE_NAME` in the agent's environment, registers, renames the tab, attaches, and reports the agent's exit code through `session.unregister`. |
-| `cli/hook.ts` | `ledge hook [codex\|cursor] <Event>`: maps a Claude Code, Codex or Cursor Agent hook payload (read on stdin) to a `SessionEvent` and sends it, with the agent and its folder for a session the daemon does not know yet. Subagent events carry `helperId`. An `AskUserQuestion` with several questions sends the first one's text and options; later questions and the review come from the pane. |
-| `cli/setup.ts` | `ledge setup`: creates `~/.ledge` and merges `ledge hook <Event>` entries into `~/.claude/settings.json` for the twelve Claude Code events, and `ledge hook codex <Event>` entries into `~/.codex/hooks.json` (or `$CODEX_HOME`) for the ten Codex events, and `ledge hook cursor <event>` entries into `~/.cursor/hooks.json` for eight Cursor Agent events, never overwriting what is there. |
+| `cli/hook.ts` | `ledge hook [codex\|cursor\|agy] <Event>`: maps a Claude Code, Codex, Cursor Agent or Antigravity CLI hook payload (read on stdin) to a `SessionEvent` and sends it, with the agent and its folder for a session the daemon does not know yet. Subagent events carry `helperId`. An `AskUserQuestion` with several questions sends the first one's text and options; later questions and the review come from the pane. |
+| `cli/setup.ts` | `ledge setup`: creates `~/.ledge` and merges `ledge hook <Event>` entries into `~/.claude/settings.json` for the twelve Claude Code events, and `ledge hook codex <Event>` entries into `~/.codex/hooks.json` (or `$CODEX_HOME`) for the ten Codex events, `ledge hook cursor <event>` entries into `~/.cursor/hooks.json` for eight Cursor Agent events, and Ledge's own `ledge` group into `~/.gemini/config/hooks.json` for five Antigravity CLI events, never overwriting what is there. |
 | `cli/uninstall.ts` | `ledge uninstall [--purge]`: removes only Ledge's hook entries, the systemd unit and `~/.local/bin/ledge` (the link, or the script `ledge setup` wrote in its place). `--purge` also deletes `~/.ledge`. |
 | `cli/status.ts` | `ledge status`: one line per session from a fresh snapshot. |
 | `cli/attach.ts` | `ledge attach [--read-only] <id>`: renames the tab after the session and puts this terminal on its pane (`--read-only`: watch without typing). What Ledge Desktop runs in a new Windows Terminal tab (`open_terminal`) for a session the daemon started. |
@@ -400,7 +400,7 @@ Ledge has two halves: the `ledge` CLI and its daemon in WSL2, and Ledge Desktop 
 
 | Side | Requirements |
 | --- | --- |
-| WSL2 | A Linux distribution with `systemd=true` in `/etc/wsl.conf`, Git, Node 22.13+, pnpm, tmux, and at least one agent: Claude Code, Codex or Cursor Agent. No root needed. |
+| WSL2 | A Linux distribution with `systemd=true` in `/etc/wsl.conf`, Git, Node 22.13+, pnpm, tmux, and at least one agent: Claude Code, Codex, Cursor Agent or Antigravity CLI. No root needed. |
 | Windows | Windows 10 or 11 and Windows Terminal. WebView2 is already there on Windows 11; the installer fetches it otherwise. To build the installer yourself: Git, Node, pnpm and Rust stable with the MSVC toolchain (the Visual Studio C++ Build Tools). |
 
 Get pnpm with `corepack enable` on either side if it is missing.
@@ -413,7 +413,7 @@ npm i -g @paradow/ledge && ledge setup
 
 Use the `npm` of the Node 22.13+ that will run the daemon. With nvm, that is the version active when you run the command: `ledge setup` writes that Node into the systemd unit. To work from a clone instead, see [Development](#development).
 
-`ledge setup` prints what it did. It writes `~/.ledge`, adds Ledge's hooks to Claude Code (`~/.claude/settings.json`), and to Codex (`~/.codex/hooks.json`) and Cursor Agent (`~/.cursor/hooks.json`) when their folders exist. It keeps whatever hooks you already have. Codex asks you to review the new hooks at its next start: trust them there or from Ledge.
+`ledge setup` prints what it did. It writes `~/.ledge`, adds Ledge's hooks to Claude Code (`~/.claude/settings.json`), and to Codex (`~/.codex/hooks.json`), Cursor Agent (`~/.cursor/hooks.json`) and Antigravity CLI (`~/.gemini/config/hooks.json`) when their folders exist. It keeps whatever hooks you already have. Codex asks you to review the new hooks at its next start: trust them there or from Ledge.
 
 It also installs and starts the `ledge-daemon.service` systemd user unit and enables linger, so the daemon runs as soon as WSL boots. Without systemd, setup says so and `ledge claude` starts the daemon on demand instead. Behind a corporate proxy, run it from a terminal where the proxy works: systemd gives the daemon no proxy (neither WSL's `autoProxy` nor one exported in `.bashrc` reaches it), so setup writes the proxy variables of its own shell (`http_proxy`, `https_proxy`, `no_proxy`, their upper-case forms, `NODE_EXTRA_CA_CERTS`) into the unit, readable by you only, and prints their names, never their values. Run it again when the proxy changes. Last, setup checks what Ledge Desktop will see from Windows and says so: see [When Ledge Desktop cannot reach a running daemon](#when-ledge-desktop-cannot-reach-a-running-daemon). Check it:
 
@@ -474,7 +474,7 @@ Test-NetConnection 127.0.0.1 -Port 47831                       # TcpTestSucceede
 In any WSL terminal, start your agent through Ledge:
 
 ```sh
-ledge claude          # or: ledge codex, ledge cursor
+ledge claude          # or: ledge codex, ledge cursor, ledge agy
 ```
 
 The Windows Terminal tab takes the bot's name, and the session shows in Ledge Desktop. `Ctrl+Alt+N`, from anywhere, opens « Nouvelle session » in Ledge Desktop. The [tour](docs/tour.md) shows every screen.
@@ -505,7 +505,7 @@ In WSL, one command undoes `ledge setup`:
 ledge uninstall           # add --purge to also delete ~/.ledge (session journal and log)
 ```
 
-It removes only Ledge's own entries from the Claude Code, Codex and Cursor Agent hooks, and keeps every other hook where it was. It stops the daemon, removes the `ledge-daemon.service` unit and deletes `~/.local/bin/ledge` (the link, or the script `ledge setup` wrote in its place). Sessions still running on Ledge's tmux server are reported, not killed. It leaves linger on, since other user services may need it. If a config file is not valid JSON, it is left untouched and the command ends with an error after doing the rest.
+It removes only Ledge's own entries from the Claude Code, Codex, Cursor Agent and Antigravity CLI hooks, and keeps every other hook where it was. It stops the daemon, removes the `ledge-daemon.service` unit and deletes `~/.local/bin/ledge` (the link, or the script `ledge setup` wrote in its place). Sessions still running on Ledge's tmux server are reported, not killed. It leaves linger on, since other user services may need it. If a config file is not valid JSON, it is left untouched and the command ends with an error after doing the rest.
 
 On Windows: Settings > Apps > Installed apps > Ledge Desktop > Uninstall. It also removes launch at login. Then delete the clones if you no longer need them.
 
@@ -575,9 +575,10 @@ The Desktop and overlay packages, the two crates and the npm package always carr
 
 ## Status and known limits
 
-- Claude Code, Codex and Cursor Agent have tmux adapters; OMP is driven over its own protocol (see « OMP »). Settings › Default harness picks the one offered at launch.
+- Claude Code, Codex, Cursor Agent and Antigravity CLI have tmux adapters; OMP is driven over its own protocol (see « OMP »). Settings › Default harness picks the one offered at launch.
 - An `AskUserQuestion` with several questions can be answered from Ledge, one dialog at a time, including the review screen.
 - Cursor Agent (verified on 2026.10.01): hooks give the turn (prompt, tools, `stop`) and the last reply (`afterAgentResponse`, rebuilt from the transcript so the turn's text blocks stay apart). They never report an approval, a question or a plan, so the pane gives them: the shell approval ("Run this command?", `y` runs once, `n` then an empty Enter skips), the workspace trust (`a` trusts, `q` quits), AskQuestion (an option number moves to it, ticks it with Space and goes on with Enter; Esc skips; a question that follows is a new prompt, not a failed answer) and Plan mode's "Ready to build?" (`b` builds locally, never in the cloud; refusing opens "Describe how to revise the plan", which reads as your turn: the next reply goes there). Keys that must not reach the agent in one read wait for the screen they are meant for (`until` steps). Ctrl-C interrupts (`stop` aborted, then a stray `error` that is ignored). Subagents fire no hook of their own kind: the parent's Task call names a helper, the subagent's hooks (its own `session_id`, but the parent's transcript in `CURSOR_TRANSCRIPT_PATH`) take it over, and the parent's next step ends it. Not covered: the "Other" free-text answer of a question, and the cloud build.
+- Antigravity CLI (verified on 1.5.17–1.5.18, `agy`): Ledge starts it in its asking mode (`--settings '{"agentMode":""}'`, its own default being Auto), the first prompt with `-i`, a resume with `--conversation <id>` and the model named again. Hooks (Ledge's `ledge` group in `~/.gemini/config/hooks.json`, which Antigravity's app and IDE share: only calls with `LEDGE_SESSION` count) give the turn (`SessionStart`, the first `PreInvocation` of a prompt, tools, `Stop` with `fullyIdle`); the reply, the thread's messages and the context use come from its transcript. `PreToolUse` prints nothing: agy reads `{}` as a refusal. A subagent has its own conversation id and is that session's helper. Approvals, questions and the trust prompt come from the pane: a number key answers at once, « always » is this conversation's option (never the one that writes agy's settings), a refusal with a note goes through `Tab` on « No ». A command or diff whose lines would pass for the dialog is not read: it is answered in the terminal. Plan mode writes `implementation_plan.md` and rests. Slash commands that open a panel (`/usage`, `/context`, `/model` alone…) are not typed. Not covered: the account's quota (agy publishes none).
 - Codex (verified on 0.162): hooks give the state, approvals (`y` runs once, Esc refuses), `request_user_input` questions and the last reply; the pane gives the Plan mode approval ("Implement this plan?", which has no hook) and the startup hooks review. Codex may run hooks in a shared app-server daemon that keeps the environment of the `codex` that started it, so a launched session names itself to its hooks through `-c shell_environment_policy.set.LEDGE_CODEX_HOOK_SESSION=<id>`, and `LEDGE_CODEX_SESSION` in the environment is trusted only when no app-server runs the hook. Plan mode itself is switched in the terminal (Shift+Tab).
 - On a question, free text reaches Claude Code (its adapter types into the dialog's own field) and OMP's input and editor dialogs. Codex and Cursor Agent take an option number only: their question dialog is a select, where typed text would pick the highlighted option. Answer those with an option number or in the terminal.
 - The Rust shell compiles on Windows and the installer builds, but the runtime checks of the first-build checklist in the overlay README have not all been run.

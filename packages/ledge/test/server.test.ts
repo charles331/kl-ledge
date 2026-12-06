@@ -2368,7 +2368,7 @@ describe('update.daemon', () => {
       updater: { running: () => false, update: async (v, send) => { seen.push(v); send({ type: 'update.progress', version: v, step: 'installing' }); }, restart: async () => {} } });
     const c = await connect({ port: srv.port });
     const snap = await c.next('snapshot');
-    expect(snap.daemon).toEqual({ version: '0.2.2', install: 'npm', systemd: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true });
+    expect(snap.daemon).toEqual({ version: '0.2.2', install: 'npm', systemd: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true });
     c.send({ type: 'update.daemon', version: '0.3.0' });
     expect(await c.next('update.progress')).toMatchObject({ step: 'installing' });
     expect(seen).toEqual(['0.3.0']);
@@ -3659,6 +3659,161 @@ describe('server: a seat tag its session does not carry (Atelier empty, 2026-11-
     c.send({ type: 'session.event', id: 'a', event: event(), agent: 'claude', rigSeat: SEAT });
     c.send({ type: 'session.event', id: 'h', event: event(), agent: 'claude', rigSeat: 'dev-back@ledge-dev' });
     await until(() => store.get('a')?.rig?.seat === SEAT && store.get('h')?.rig?.seat === 'dev-back@ledge-dev');
+    c.close();
+  });
+
+  it('ignores hook events whose agent does not match the stored session tool (inherited LEDGE_SESSION)', async () => {
+    store.upsert(mk('a', { tool: 'claude', state: 'working', agentSessionId: 'claude-conv-1' }));
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'SessionStart', at: T0, source: 'hook', agentSessionId: 'agy-conv-99' } });
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'Stop', at: T0, source: 'hook', text: 'agy reply', agentSessionId: 'agy-conv-99' } });
+    await new Promise(r => setTimeout(r, 80));
+    expect(store.get('a')?.agentSessionId).toBe('claude-conv-1');
+    expect(store.get('a')?.state).toBe('working');
+    expect(store.get('a')?.lastReply).toBeUndefined();
+    c.close();
+  });
+
+  it('follows an agy session onto another conversation (/resume, /switch in its terminal): its hooks still count', async () => {
+    store.upsert(mk('a', { tool: 'agy', state: 'working', agentSessionId: 'agy-conv-1' }));
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'SessionStart', at: T0, source: 'hook', agentSessionId: 'agy-conv-2' } });
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'Stop', at: T0, source: 'hook', text: 'reply on the new one', agentSessionId: 'agy-conv-2' } });
+    await new Promise(r => setTimeout(r, 80));
+    // The resume key follows the conversation the session is on now, and its turn is heard.
+    expect(store.get('a')?.agentSessionId).toBe('agy-conv-2');
+    expect(store.get('a')?.lastReply?.text).toBe('reply on the new one');
+    c.close();
+  });
+
+  it('never keeps a stale agy edit beside a newer one of the same file, and drops a finished edit by its file', async () => {
+    store.upsert(mk('a', { tool: 'agy', state: 'working' }));
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    const pre = (id: string, path: string, t: string) => c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PreToolUse', at: T0, source: 'hook', tool: 'edit_file', toolUseId: id, toolInput: { Path: path, Target: `old ${t}`, Replacement: `new ${t}` } } });
+    pre('c1', '/a.js', '1');            // its PostToolUse is lost
+    pre('c2', '/b.js', '2');
+    pre('c3', '/a.js', '3');            // a later edit of /a.js: the stale one goes
+    await until(() => srv.hookEdits('a').some(e => e.body.includes('new 3')));
+    expect(srv.hookEdits('a')).toEqual([{ path: '/b.js', body: '- old 2\n+ new 2', tool: 'edit_file' }, { path: '/a.js', body: '- old 3\n+ new 3', tool: 'edit_file' }]);
+    // A PostToolUse with no call id ends the edit of its own file, not the oldest edit of the tool.
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PostToolUse', at: T0, source: 'hook', tool: 'edit_file', toolInput: { Path: '/a.js' } } });
+    await until(() => srv.hookEdits('a').length === 1);
+    expect(srv.hookEdits('a')).toEqual([{ path: '/b.js', body: '- old 2\n+ new 2', tool: 'edit_file' }]);
+    // A read of a file being edited ends nothing: its edit is still held once a later hook has been handled.
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PostToolUse', at: T0, source: 'hook', tool: 'view_file', toolInput: { Path: '/b.js' } } });
+    pre('c4', '/d.js', '4');
+    await until(() => srv.hookEdits('a').some(e => e.path === '/d.js'));
+    expect(srv.hookEdits('a').map(e => e.path)).toEqual(['/b.js', '/d.js']);
+    c.close();
+  });
+
+  it('tracks full agy edit_file PreToolUse inputs on hookEdits and clears them on PostToolUse, PaneGone, and delete', async () => {
+    store.upsert(mk('a', { tool: 'agy', state: 'working' }));
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PreToolUse', at: T0, source: 'hook', tool: 'edit_file', toolUseId: 'c1', toolInput: { Path: '/a.js', Target: 'old1', Replacement: 'new1' } } });
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PreToolUse', at: T0, source: 'hook', tool: 'edit_file', toolUseId: 'c2', toolInput: { Path: '/b.js', Target: 'old2', Replacement: 'new2' } } });
+    await until(() => srv.hookEdits('a').length === 2);
+    expect(srv.hookEdits('a')).toEqual([
+      { path: '/a.js', body: '- old1\n+ new1', tool: 'edit_file' },
+      { path: '/b.js', body: '- old2\n+ new2', tool: 'edit_file' }
+    ]);
+    c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PostToolUse', at: T0, source: 'hook', tool: 'edit_file', toolUseId: 'c1' } });
+    await until(() => srv.hookEdits('a').length === 1);
+    expect(srv.hookEdits('a')).toEqual([{ path: '/b.js', body: '- old2\n+ new2', tool: 'edit_file' }]);
+    // PaneGone applied directly via store.apply (e.g. from the poller) also clears agyEdits.
+    store.apply('a', { name: 'PaneGone', at: T0, source: 'daemon' });
+    expect(srv.hookEdits('a')).toEqual([]);
+    // Deleting a session clears agyEdits too.
+    store.upsert(mk('b', { tool: 'agy', state: 'working' }));
+    c.send({ type: 'session.event', id: 'b', agent: 'agy', event: { name: 'PreToolUse', at: T0, source: 'hook', tool: 'write_file', toolUseId: 'c3', toolInput: { Path: '/c.js', Content: 'hi' } } });
+    await until(() => srv.hookEdits('b').length === 1);
+    store.remove('b');
+    expect(srv.hookEdits('b')).toEqual([]);
+    c.close();
+  });
+
+  it('decides on a headless tall agy edit dialog without failing STALE when the pane matches the full diff', async () => {
+    const tall = readFileSync(new URL('./fixtures/panes/agy-permission-edit-tall.txt', import.meta.url), 'utf8');
+    const headless = tall.split('\n').filter((_, i) => i !== 2).join('\n');
+    const rest = readFileSync(new URL('./fixtures/panes/agy-rest-ask.txt', import.meta.url), 'utf8');
+    const matchingBody = [
+      '-   set(key, value) {',
+      '-     this.map.set(key, { value, expires: this.now() + this.ttlMs });',
+      '-     if (this.map.size > this.max) {',
+      '-       const oldest = this.map.keys().next().value;',
+      '-       this.map.delete(oldest);',
+      '-     const e = this.map.get(key);',
+      '-     if (e.expires <= this.now()) {',
+      '-       this.map.delete(key);',
+      '-       return undefined;',
+      '-     }',
+      '+   set(key, value, options) {',
+      '+     const now = this.now();',
+      '+     const ttl = options?.ttlMs ?? this.ttlMs;',
+      '+     const expires = ttl === 0 ? Infinity : now + ttl;',
+      '+ ',
+      '+     if (this.map.has(key)) {',
+      '+       this.map.delete(key);',
+      '+     } else if (this.map.size >= this.max) {',
+      '+       this.#purgeExpired(now);',
+      '+       while (this.map.size >= this.max && this.map.size > 0) {',
+      '+         const oldest = this.map.keys().next().value;',
+      '+         this.map.delete(oldest);',
+      '+       }',
+      '+     }',
+      '+ ',
+      '+     if (this.max > 0) {',
+      '+       this.map.set(key, { value, expires });',
+      '+     const e = this.#getAlive(key);',
+      '+     this.map.delete(key);',
+      '+     this.map.set(key, e);'
+    ].join('\n');
+    await srv.close();
+    let pane = headless;
+    const sent: string[] = [];
+    const customTmux = {
+      ...tmux,
+      async capture() { return pane; },
+      async sendText(_s: string, t: string) { sent.push(t); pane = rest; }
+    } as typeof tmux;
+    srv = await startServer({ store, tmux: customTmux, port: 0, verify: { intervalMs: 5, attempts: 10 } });
+    // The request a headless dialog gets comes from the edit its PreToolUse held (the poller offers nothing else).
+    const lines = (sign: string) => matchingBody.split('\n').filter(l => l.startsWith(sign)).map(l => l.slice(2)).join('\n');
+    const hold = (c: Awaited<ReturnType<typeof connect>>, id: string, path: string) => c.send({ type: 'session.event', id: 'a', agent: 'agy', event: { name: 'PreToolUse', at: T0, source: 'hook', tool: 'edit_file', toolUseId: id, toolInput: { Path: path, Target: lines('-'), Replacement: lines('+') } } });
+    store.upsert(mk('a', { tool: 'agy', state: 'working' }));
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    hold(c, 'e1', '/home/dev/demo/src/cache.js');
+    await until(() => srv.hookEdits('a').length === 1);
+    // As the poller offers it: no tool on the request, the daemon takes it from the held edit.
+    const pending = { kind: 'diff' as const, text: 'Edit /home/dev/demo/src/cache.js', body: srv.hookEdits('a')[0]!.body, source: 'pane' as const };
+    store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending }));
+    c.send({ type: 'session.decide', id: 'a', decision: 'accept' });
+    await until(() => store.get('a')?.pending === undefined);
+    expect(sent).toEqual(['1']);
+    // A deny on the same headless dialog is typed too, after the same checks.
+    pane = headless;
+    store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending }));
+    c.send({ type: 'session.decide', id: 'a', decision: 'deny' });
+    await until(() => store.get('a')?.pending === undefined);
+    expect(sent).toEqual(['1', '2']);
+    sent.length = 0; sent.push('1');
+    // A different headless edit on screen is still refused as stale.
+    pane = headless.replace('set(key, value, options)', 'otherFn(options)');
+    store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending }));
+    const err = c.next('error');
+    c.send({ type: 'session.decide', id: 'a', decision: 'accept' });
+    expect((await err).code).toBe('stale');
+    expect(sent).toEqual(['1']);
+    // Two identical edits of two files held (a rename across files): the headless dialog could be either, the key would
+    // answer the other one, so nothing is typed.
+    pane = headless;
+    hold(c, 'e2', '/home/dev/demo/src/other.js');
+    await until(() => srv.hookEdits('a').length === 2);
+    store.upsert(mk('a', { tool: 'agy', state: 'waiting_permission', pending }));
+    const twice = c.next('error');
+    c.send({ type: 'session.decide', id: 'a', decision: 'accept' });
+    expect((await twice).code).toBe('no_prompt');
+    expect(sent).toEqual(['1']);
     c.close();
   });
 });

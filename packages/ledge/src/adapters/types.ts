@@ -26,12 +26,33 @@ export type KeyPlan = Array<{ text: string } | { keys: string[] } | { waitMs: nu
 export type ShownCommand = { lines: string[]; ends: number[]; ungutter?: { lines: string[]; ends: number[] } };
 /** `command`: the shell command an approval dialog shows as such, when it shows one (to check the request it answers). */
 /** `diff`: a permission that is a file change (Codex's edit dialog, #302); it answers like any permission. */
-export type PanePromptMatch = { kind: 'permission' | 'diff' | 'question' | 'plan'; text: string; options?: string[]; optionDetails?: string[]; body?: string; command?: ShownCommand };
+/** `truncated`: the dialog on screen was cut (taller than the pane or shortened by the harness); only shown if a hook supplied the full body. */
+export type PanePromptMatch = {
+  kind: 'permission' | 'diff' | 'question' | 'plan';
+  text: string;
+  tool?: string;
+  options?: string[];
+  optionDetails?: string[];
+  body?: string;
+  command?: ShownCommand;
+  truncated?: true;
+  /** Line counts from an edit dialog header (`+N -M`), when visible on screen, to verify a hook diff against the pane. */
+  editCounts?: { added: number; removed: number };
+  /** Per-request offer overrides when this dialog cannot take `always` or a refusal `note`. */
+  noAlways?: true;
+  noNote?: true;
+};
 
 export interface Adapter {
   tool: Tool;
   detectPrompt(pane: string): PanePromptMatch | null;
   promptStillVisible(pane: string): boolean;
+  /**
+   * Whether a request is on screen before keys are sent, read from the whole capture (DETECT_LINES) rather than its last
+   * lines. Optional: without it, `promptStillVisible` on the bottom lines decides. For a harness whose request can sit
+   * above its own input box and footer (an agy subagent's).
+   */
+  promptVisible?(pane: string): boolean;
   /**
    * `pane` is the bottom of the terminal right before the keys are sent, when the plan depends on the dialog. `always`
    * picks the dialog's own option that stops asking; `note` (with `deny`) is typed where the agent reads it. Either one
@@ -164,6 +185,70 @@ export function codexEditIs(hookText: string, shownText: string, cwd?: string): 
   return paths.some(p => (posix.isAbsolute(p) ? posix.normalize(p) : cwd ? posix.resolve(cwd, p) : null) === posix.normalize(shown));
 }
 
+/**
+ * A single changed line in an Antigravity CLI pane diff: the line number, two spaces, the marker, two spaces, the
+ * content (`   2  +  export …`, an empty one `   5  +`). A context line has five spaces after its number, so its own
+ * text starting with `-` or `+` (a Markdown or YAML list) is never taken for a marker.
+ */
+const PANE_DIFF_LINE = /^\s*\d+ {2}([+-])(?: {2}(.*))?$/;
+const rtrimLine = (l: string) => l.replace(/\s+$/, '');
+/** Whitespace runs as one space: the terminal draws a tab as spaces, the hook keeps the tab (Go, Makefiles). */
+const blanks = (l: string) => l.replace(/\s+/g, ' ').trim();
+const diffLineMatches = (paneLine: string, hookLine: string) => {
+  // The terminal draws a tab as spaces, so a line with a tab is compared with its blanks collapsed; any other keeps its
+  // indentation, which can be all an edit changes.
+  const norm = hookLine.includes('\t') ? blanks : (l: string) => l.trimEnd();
+  const pane = norm(paneLine), hook = norm(hookLine);
+  return pane === hook || (pane.length >= 40 && hook.startsWith(pane));
+};
+
+function isSubsequence(needle: readonly string[], haystack: readonly string[]): boolean {
+  let j = 0;
+  for (const item of needle) {
+    while (j < haystack.length && !diffLineMatches(item, haystack[j]!)) j++;
+    if (j >= haystack.length) return false;
+    j++;
+  }
+  return true;
+}
+
+/**
+ * Whether a truncated pane edit dialog (possibly headless when its path scrolled off the top) matches a full hook diff
+ * (`Edit <path>` with `- ` / `+ ` lines): path must match when visible, header counts must fit, and every visible
+ * added/removed line on screen must appear in order inside the full diff.
+ */
+export function truncatedEditMatches(
+  shown: Pick<PanePromptMatch, 'kind' | 'text' | 'body' | 'truncated' | 'editCounts'>,
+  target: { text: string; body?: string; tool?: string }
+): boolean {
+  if (!shown.truncated || shown.kind !== 'diff' || !target.body || !target.text.startsWith('Edit ')) return false;
+  if (shown.text !== 'Edit' && shown.text !== target.text) return false;
+  const paneRemoved: string[] = [];
+  const paneAdded: string[] = [];
+  for (const l of (shown.body ?? '').split('\n')) {
+    const m = PANE_DIFF_LINE.exec(l);
+    if (!m) continue;
+    const text = rtrimLine(m[2] ?? '');
+    if (m[1] === '-') paneRemoved.push(text);
+    else paneAdded.push(text);
+  }
+  if (paneRemoved.length + paneAdded.length === 0) return false;
+  const hookRemoved: string[] = [];
+  const hookAdded: string[] = [];
+  for (const l of target.body.split('\n')) {
+    if (l.startsWith('- ')) hookRemoved.push(rtrimLine(l.slice(2)));
+    else if (l.startsWith('+ ')) hookAdded.push(rtrimLine(l.slice(2)));
+  }
+  // A `write_file` over an existing file: the dialog shows the old lines as removed, the hook only has the new content.
+  // Its removed side cannot be checked; its added side still must match. Only a write_file: an `edit_file` that only
+  // inserts has no removed line either, and a dialog removing lines is then not it.
+  // The overwrite rule needs the header on screen: a headless dialog could otherwise take a held write of another file.
+  const overwrite = target.tool === 'write_file' && shown.text === target.text && hookRemoved.length === 0 && hookAdded.length > 0;
+  if (shown.editCounts && (hookAdded.length < shown.editCounts.added || (!overwrite && hookRemoved.length < shown.editCounts.removed))) return false;
+  if (overwrite && paneAdded.length === 0) return false; // nothing on screen it could be checked against
+  return (overwrite || isSubsequence(paneRemoved, hookRemoved)) && isSubsequence(paneAdded, hookAdded);
+}
+
 export function dialogMismatch(shown: PanePromptMatch | null, pending: Pending, width?: number, gutter?: boolean, cwd?: string): string | null {
   if (!shown) return UNCHECKED;
   if (dialogKind(shown.kind) !== dialogKind(pending.kind)) return STALE;
@@ -171,7 +256,12 @@ export function dialogMismatch(shown: PanePromptMatch | null, pending: Pending, 
   // Any other dialog (a command, an edit of another file) is not that patch: refused, whatever its kind.
   if (pending.source === 'hook' && pending.tool === 'apply_patch') return codexEditIs(pending.text, shown.text, cwd) ? null : STALE;
   if (pending.kind === 'question') return sameQuestion(shown.text, pending.text) ? null : STALE;
-  if (pending.source === 'pane') return shown.text === pending.text ? null : STALE;
+  if (pending.source === 'pane') {
+    if (shown.truncated && shown.kind === 'diff' && pending.kind === 'diff') return truncatedEditMatches(shown, pending) ? null : STALE;
+    // Two edits of the same file share a header, so a diff is the same request only when its body is the same too.
+    const sameBody = pending.kind !== 'diff' || shown.body === undefined || pending.body === undefined || shown.body === pending.body;
+    return shown.text === pending.text && sameBody ? null : STALE;
+  }
   if (pending.tool !== undefined && COMMAND_TOOLS.has(pending.tool)) return shown.command ? commandMismatch(shown.command, pending.text, width, gutter) : UNCHECKED;
   return null;
 }

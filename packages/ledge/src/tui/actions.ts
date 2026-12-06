@@ -39,7 +39,7 @@ export function useActions(o: { client: DaemonClient; sessions: readonly Session
      *  « no note » only when the tool takes none here, else nothing to answer. */
     const refused = (s: Session, note: boolean) => s.offline ? t.toast.offline(s.name) : s.source === 'hook_only' ? t.toast.readOnly(s.name)
       : !note || decisions.busy(s.id) ? t.toast.busy(s.name)
-      : s.pending && !offers(s.tool, s.pending.kind, 'note') ? t.toast.noNote(s.name) : t.toast.notNow(s.name);
+      : s.pending && !offers(s.tool, s.pending.kind, 'note', s.pending) ? t.toast.noNote(s.name) : t.toast.notNow(s.name);
     return {
       key(s, key) {
         const a = answerFor(s, key);

@@ -134,7 +134,7 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
   usage.start();
   forge.start();
   ompLive = () => server.omp.liveCount();
-  const poller = startPoller({ store, tmux, broadcastPreview: server.preview, labelExited: server.labelExited });
+  const poller = startPoller({ store, tmux, broadcastPreview: server.preview, labelExited: server.labelExited, hookEdits: server.hookEdits });
   await writeFile(paths().pid, String(process.pid));
   log(`daemon started on ${server.port} with ${store.all().length} sessions`);
   let stopping: Promise<void> | null = null;

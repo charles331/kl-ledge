@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { cleanName, nameHolder, nameRefusal, namesInUse, pickName, PHONE_LAUNCH_MULTI, type OperationReason, type PhoneFolder, type PhoneLaunch, type PhoneProject, type Tool } from '@ledge/protocol';
+import { ProviderLogo, providerOf } from '@ledge/ui/logos/ProviderLogo';
 import { copy } from '../copy';
 import { MOBILE_STORAGE_PREFIX } from '../link/keys';
 import { effortLabel, efforts, modelHint, type Pick } from '../model/modelChoice';
@@ -20,7 +21,8 @@ import { isApple } from './device';
 import { rememberStarted } from './launchStarted';
 
 const L = copy.launch;
-const TOOLS: readonly Tool[] = ['claude', 'codex', 'cursor', 'omp'];
+/** Antigravity CLI is offered only by a PC whose daemon says it has its capabilities (an older one refuses the tool). */
+const TOOLS: readonly Tool[] = ['claude', 'codex', 'cursor', 'agy', 'omp'];
 const APPROVALS = ['always-ask', 'write', 'yolo'] as const;
 type Approval = typeof APPROVALS[number];
 /** How long a sent launch may stay without a final answer before « n'a pas répondu » (Desktop's LAUNCH_TIMEOUT_MS, contract §6). */
@@ -56,8 +58,11 @@ export function NewSession({ store, storage }: { store: MobileStore; storage?: S
   const project: PhoneProject | undefined = projects.find(p => p.id === projectId) ?? projects[0];
   const prefs = readPrefs(kept);
   const last = project ? prefs[project.id] : undefined;
-  const [tool, setTool] = useState<Tool>(last?.tool ?? 'claude');
-  const [pick, setPick] = useState<Pick>({ model: last?.model ?? null, effort: last?.effort ?? null });
+  const hasAgy = !!state.capabilities?.agy;
+  const allowedTool = (t: Tool | undefined): Tool => (!t || (t === 'agy' && !hasAgy) ? 'claude' : t);
+  const initialTool = allowedTool(last?.tool);
+  const [tool, setTool] = useState<Tool>(initialTool);
+  const [pick, setPick] = useState<Pick>(initialTool === last?.tool ? { model: last?.model ?? null, effort: last?.effort ?? null } : { model: null, effort: null });
   const [approval, setApproval] = useState<Approval>('always-ask');
   const [chosen, setChosen] = useState<string[] | null>(null);
   const [prompt, setPrompt] = useState(() => read(kept, KEY.draft) ?? '');
@@ -78,8 +83,15 @@ export function NewSession({ store, storage }: { store: MobileStore; storage?: S
 
   // A new project: its folders from the PC, its last choice back.
   const pid = project?.id;
+  // Drop a remembered `agy` if the PC's snapshot arrives without `capabilities.agy` (older daemon).
+  useEffect(() => {
+    if (tool === 'agy' && state.capabilities && !state.capabilities.agy) {
+      setTool('claude');
+      setPick({ model: null, effort: null });
+    }
+  }, [tool, state.capabilities]);
   useEffect(() => { if (pid && state.fresh) store.requestProjectFolders(pid); }, [pid, state.fresh, store]);
-  useEffect(() => { if (state.fresh && state.daemon?.models) store.requestModels(tool); }, [tool, state.fresh, state.daemon?.models, store]);
+  useEffect(() => { if (state.fresh && state.daemon?.models && (tool !== 'agy' || hasAgy)) store.requestModels(tool); }, [tool, hasAgy, state.fresh, state.daemon?.models, store]);
 
   const listed = pid ? state.projectFolders[pid] : undefined;
   const folders = Array.isArray(listed) ? listed : [];
@@ -92,7 +104,9 @@ export function NewSession({ store, storage }: { store: MobileStore; storage?: S
   const chooseProject = (p: PhoneProject) => change(() => {
     setProjectId(p.id); write(kept, KEY.project, p.id); setChosen(null);
     const was = prefs[p.id];
-    setTool(was?.tool ?? 'claude'); setPick({ model: was?.model ?? null, effort: was?.effort ?? null });
+    const nextTool = allowedTool(was?.tool);
+    setTool(nextTool);
+    setPick(nextTool === was?.tool ? { model: was?.model ?? null, effort: was?.effort ?? null } : { model: null, effort: null });
     setSheet(null);
   });
   const chooseTool = (t: Tool) => change(() => {
@@ -251,10 +265,10 @@ export function NewSession({ store, storage }: { store: MobileStore; storage?: S
         )}
         <Field label={L.agent}>
           <div role="group" aria-label={L.agent} className="grid grid-cols-2 gap-2">
-            {TOOLS.map(t => (
+            {TOOLS.filter(t => t !== 'agy' || !!state.capabilities?.agy).map(t => (
               <button key={t} type="button" aria-pressed={t === tool} onClick={() => chooseTool(t)}
                 className="flex flex-col items-start gap-0.5 rounded-lg border border-input px-[11px] py-[9px] text-left text-[13.5px] font-medium aria-pressed:border-ring aria-pressed:bg-raised aria-pressed:shadow-[inset_0_0_0_1px_var(--color-ring)]">
-                {copy.tools[t]}<small className="text-[11.5px] font-normal text-muted">{L.tools[t]}</small>
+                <span className="flex items-center gap-2"><ProviderLogo provider={providerOf(t)} />{copy.tools[t]}</span><small className="text-[11.5px] font-normal text-muted">{L.tools[t]}</small>
               </button>
             ))}
           </div>

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ContextSchema, HandoverSchema, RelievesSchema } from './handover.js';
 import { DecidedBySchema, DecisionSchema } from './decisions.js';
 
-export const ToolSchema = z.enum(['claude', 'codex', 'cursor', 'omp']);
+export const ToolSchema = z.enum(['claude', 'codex', 'cursor', 'omp', 'agy']);
 /** OMP's `--approval-mode` as Ledge offers it: ask before writes and executions, approve file writes by themselves, or approve everything (auto). */
 export const OmpApprovalSchema = z.enum(['always-ask', 'write', 'yolo']);
 export type OmpApproval = z.infer<typeof OmpApprovalSchema>;
@@ -53,7 +53,10 @@ export const PendingSchema = z.object({
   /** Set when the request comes from a helper (subagent): it is routed through its parent. */
   helperId: z.string().optional(),
   /** For a helper-routed request: the state the parent returns to once it is answered (main thread may stop meanwhile). */
-  parentState: SessionStateSchema.optional()
+  parentState: SessionStateSchema.optional(),
+  /** Per-request offer overrides when a dialog lacks « always » or a refusal note despite its harness/kind (e.g. agy trust, file access, subagent). */
+  noAlways: z.literal(true).optional(),
+  noNote: z.literal(true).optional()
 });
 export type Pending = z.infer<typeof PendingSchema>;
 

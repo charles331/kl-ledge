@@ -903,7 +903,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   const routinesConnecting = !machines.find(m => m.id === 'local')?.daemon && !localDown;
   // The machines that keep routines (card 28): with more than one, a title per machine and the Machine field.
   const routineMachines = machines.filter(m => m.daemon?.routines || routines.some(r => r.machineId === m.id))
-    .map(m => ({ id: m.id, label: m.label ?? m.id, up: m.ready && m.status !== 'unreachable' }));
+    .map(m => ({ id: m.id, label: m.label ?? m.id, up: m.ready && m.status !== 'unreachable', agy: !m.daemon || !!m.daemon.agy }));
   const [newMachine, setNewMachine] = useState('local');
   // A routine's tab whose routine went (card 28): known gone once it was seen this run, or once its machine has answered a while.
   const seenRoutines = useRef(new Set<string>());
