@@ -1,80 +1,152 @@
 # Ledge — guidance for agents
 
-Ledge is a workshop for one person who runs coding agents (Claude Code, Codex, Cursor Agent, Antigravity CLI, OMP) across projects and
-machines: a WSL daemon and CLI that follow the agents in tmux, a Windows app (Ledge Desktop, with its island on the top
-edge), an end-to-end encrypted phone app, and a relay between the phone and the PC. `README.md` explains the whole;
-each project below has its own `AGENTS.md`, read it before working there.
+Ledge is one person's workshop for coding agents (Claude Code, Codex, Cursor Agent, Antigravity CLI, OMP) across projects and machines: a Node daemon and `ledge` CLI in WSL (tmux), Ledge Desktop (Tauri 2, with the island in its notch window), an end-to-end encrypted phone PWA, a relay that cannot read what it carries, and a static marketing site. `README.md` is the product tour. Read the nested `AGENTS.md` before editing that project.
 
-| Project | What it is |
-|---|---|
-| `packages/ledge` (`@paradow/ledge`) | The WSL daemon, the `ledge` CLI and its TUI; published to npm |
-| `packages/protocol` (`@ledge/protocol`) | The zod schemas every part speaks |
-| `packages/fleet` (`@ledge/fleet`) | The client of the daemons of several machines, shared by Desktop and the island |
-| `packages/ui` (`@ledge/ui`) | Shared React UI: mascots, chat cards, documents, themes, i18n |
-| `packages/seal` (`@ledge/seal`) | Phone↔PC end-to-end crypto |
-| `apps/desktop` (`desktop`) | Ledge Desktop: Tauri 2 + React; hosts the notch window |
-| `apps/overlay` (`overlay`) | The island's web app, built into Desktop's notch window |
-| `apps/mobile` (`@ledge/mobile`) | The phone/tablet PWA |
-| `apps/relay` (`@paradow/ledge-relay`) | The relay: routes encrypted bodies it cannot read |
-| `crates/ledge-native` | Win32 helpers shared by Desktop and the island |
+Talk to the owner in French. Code, comments, commit messages and these files stay in English. The owner decides what gets built.
 
-## The owner
+## Repo map
 
-Ledge is its owner's personal project: they decide what gets built. Talk to them in French. Code, comments, commit
-messages and these files are in English.
+| Path | Package | What it is |
+|---|---|---|
+| `packages/ledge` | `@paradow/ledge` | Daemon, CLI, Ink TUI. Published to npm. Has a build (`tsup`) |
+| `packages/protocol` | `@ledge/protocol` | Zod schemas every part speaks. No build; consumers import `src/*.ts` |
+| `packages/fleet` | `@ledge/fleet` | Client of several daemons. No build. React is a peer |
+| `packages/ui` | `@ledge/ui` | Shared React UI (mascots, documents, themes, i18n). No build |
+| `packages/seal` | `@ledge/seal` | Phone↔PC end-to-end crypto. No dependency, no build |
+| `apps/desktop` | `desktop` | Ledge Desktop: Tauri 2 + React. Hosts the notch window |
+| `apps/overlay` | `overlay` | The island's web app, built into Desktop's notch |
+| `apps/mobile` | `@ledge/mobile` | Phone/tablet PWA |
+| `apps/relay` | `@paradow/ledge-relay` | Relay. Docker image from the repo root. Node ≥22 |
+| `apps/site` | `@ledge/site` | Marketing site (Astro), English at `/`, French at `/fr/` |
+| `crates/ledge-native` | `ledge-native` | Win32 helpers shared by Desktop and the island |
+| `apps/desktop/src-tauri` | `ledge-desktop` | The Tauri shell. Member of the Cargo workspace |
+| `openrig/` | | The `ledge-dev` rig spec. Not a package. See below |
+| `scripts/`, `test/` | | Release scripts and their vitest files (`vitest.scripts.config.ts`) |
+| `docs/` | | Specs, plans, mockups, the tour |
+
+Workspace: `pnpm-workspace.yaml` (`packages/*`, `apps/*`). Package manager is `pnpm@10.12.1` (`packageManager` in the root `package.json`). Internal packages (`protocol`, `fleet`, `ui`, `seal`, `mobile`) stay at `0.1.0`. `pnpm version:set` does not stamp them.
+
+## Setup
+
+Node **24** is what CI (`.github/workflows/release.yml`) and Amplify (`amplify.yml`) install, and what the owner uses through nvm. Check `node -v` before testing: another `node` earlier on `PATH` will silently be 22. Published engines are lower: `@paradow/ledge` `>=22.13`, the relay `>=22` (the image is `node:22`).
+
+```sh
+nvm use 24
+corepack enable
+pnpm install --frozen-lockfile
+```
+
+`pnpm install` was run this way on Node 24.23.0. pnpm 10.12 prints that it ignored esbuild's install script even though `pnpm-workspace.yaml` sets `allowBuilds.esbuild: true`. Vitest still ran: the package ships its binary. If a later tool cannot spawn esbuild, `pnpm rebuild esbuild`.
+
+`pnpm --filter @ledge/protocol build` does not fail: that package has no `build` script, and pnpm exits 0 with "None of the selected packages has a build script".
 
 ## Commands
 
-- Node 24 is required (the default Node, through nvm). Tests failing under Node 18, and `hook.test` failing under load, fail on `main` too: not a regression.
-- `pnpm install` once per worktree, then `pnpm test`, `pnpm typecheck`, `pnpm build` for everything, or
-  `pnpm --filter <name> test|typecheck|test:e2e` for one project (names in the table above).
-- `cargo test --workspace` and `pnpm --filter desktop tauri dev|build` only run on Windows (CI's Windows runner). Say so
-  when a change there could not be checked from WSL.
+Root scripts (`package.json`):
+
+| Command | What it runs |
+|---|---|
+| `pnpm test` | `pnpm -r test`, then `vitest run --config vitest.scripts.config.ts` (`test/*.test.ts`) |
+| `pnpm typecheck` | `pnpm -r typecheck` |
+| `pnpm build` | `pnpm -r build` (skips packages with no `build` script) |
+| `pnpm version:set <x.y.z>` | `node scripts/set-version.mjs` |
+
+One project: `pnpm --filter <name> test`, `typecheck`, and `build` or `test:e2e` only where that script exists. Names are the package names in the table, not the folder (`@paradow/ledge`, `desktop`, `overlay`, `@ledge/mobile`, `@paradow/ledge-relay`, `@ledge/site`).
+
+There is no lint or format script, and no ESLint, Prettier, Biome, rustfmt or Clippy config. Do not add one as a drive-by. `pnpm typecheck` is the static check.
+
+Verified on Node 24.23.0, from a clean tree:
+
+- `@ledge/protocol` test (442) and typecheck
+- `@ledge/seal` test (38) and typecheck
+- `@ledge/fleet` test (332) and typecheck
+- `@ledge/ui` test (201) and typecheck
+- `@ledge/site` typecheck (`astro check`, 0 errors). No `test` script
+- `@paradow/ledge` typecheck, `build` (tsup), and `vitest run test/tmux.test.ts` (14, tmux 3.5a)
+- `@paradow/ledge-relay` typecheck. `test`: 214 passed, 8 skipped, **2 failed** in `apps/relay/test/terminal.test.ts` (readline left `\x7f` in the answer instead of deleting a character)
+- `overlay`, `desktop`, `@ledge/mobile` typecheck
+- `cargo test -p ledge-native`: 49 passed on Linux, rustc 1.83
+- root `vitest run --config vitest.scripts.config.ts`: **fails** `test/case-collisions.test.ts` because `docs/mockups/thread-cowork/Composer.tsx` and `composer.ts` differ only by case
+
+Those two failures are on the tree before any edit. Do not treat them as a regression of unrelated work, and do not "fix" them by weakening the test. `pnpm test` is therefore not green today: the relay failure stops `pnpm -r test` before the script tests run.
+
+Not run here: `pnpm --filter desktop|overlay|@ledge/mobile test` (large jsdom suites), every `test:e2e` (Playwright), `pnpm --filter desktop tauri dev|build`, and a full `pnpm build`. Dev servers (`vite`, `astro dev`, `tsx src/main.ts`) were not started.
+
+`cargo test --workspace` also builds `apps/desktop/src-tauri`. On rustc 1.83 it fails immediately: `tauri-plugin-autostart` 2.7 needs Cargo edition 2024. CI runs it on `windows-latest` with `dtolnay/rust-toolchain@stable`, after `pnpm tauri build`. Say so when the Tauri crate was not built. `pnpm --filter desktop tauri dev|build` is the Windows app (WebView2, NSIS); it does not run from a Linux checkout.
+
+Other commands that exist and were not started:
+
+- `pnpm --filter @paradow/ledge dev -- <args>` — CLI from sources (`tsx`)
+- `pnpm --filter overlay dev` — port 1420, strict. Real daemon: `VITE_LEDGE_TOKEN=$(cat ~/.ledge/token) pnpm --filter overlay dev`. Fake daemon: `pnpm --filter overlay exec tsx test/devMock.ts`
+- `pnpm --filter desktop dev` — port 1421. `dev:all` also starts the notch dev server
+- `pnpm --filter @ledge/mobile dev`, `serve:local` (`tsx e2e/harness.ts`)
+- `pnpm --filter @ledge/site dev` — port 4321. Set `ASTRO_TELEMETRY_DISABLED=1` if you do not want Astro's anonymous ping
+- `pnpm --filter @ledge/ui dev:mascots` — opens `/mascots-logos.html`
+- `pnpm --filter @paradow/ledge-relay dev` — port 8787 unless `PORT`. Without `DATABASE_URL` it needs `LEDGE_RELAY_DEV_TOKENS`
+- `pnpm --filter @paradow/ledge-relay vapid-keys` — generates push keys. Do not commit them
+- Screenshots: `LEDGE_SCREENSHOTS=1 pnpm --filter desktop exec playwright test e2e/screenshots.spec.ts`
+
+`@paradow/ledge` tests need `tmux`. Each file gets its own `LEDGE_HOME` (`packages/ledge/test/isolate-home.ts`). CI sets `TERM=xterm` because tmux will not attach without it. Do not point tests at the real `~/.ledge` or restart `ledge-daemon.service`.
+
+## Architecture boundaries
+
+The daemon (`packages/ledge`) is the source of truth for sessions. Desktop, the island, the TUI and the phone render what it pushes and send commands back. They do not talk to tmux or to the agent.
+
+- A new field on the wire is a zod schema in `@ledge/protocol` first. Parts of different versions talk (Desktop on Windows, daemon in WSL, a phone, another machine). A new field is optional or has a default. A reader tolerates values it does not know. Never rename or remove a field in one step. After a schema change, test the daemon and the apps that speak the message.
+- `@ledge/fleet` is the multi-machine client Desktop and the island share. A remote daemon may be older or offline.
+- `@ledge/ui` exports are explicit subpaths in its `package.json`. A new module is added there.
+- `@ledge/seal` is WebCrypto only. No dependency. A key, message or pairing format change must keep reading the old format. Failures are refusals, with a test. No key, secret or plaintext in a log or an error.
+- The relay routes opaque bodies on `/ws`. It never decrypts, stores or logs a body, and never logs a token. `NODE_ENV=production` without `DATABASE_URL` is refused. `docker build -f apps/relay/Dockerfile .` from the repo root.
+- The island has no native shell. The only file that may call Tauri `invoke` is `apps/overlay/src/tauri/bridge.ts` (no-ops in a browser). `src/surface/` keeps logic in the state machine, tested without a DOM.
+- `src/cli/index.ts` imports nothing statically. A hook must exit 0: agents keep calling `ledge hook` while npm rewrites the package.
+- Processes are `execFile` / `spawn` with an argument list. No shell.
+- `apps/site` does not talk to the daemon. It is a static Astro page. Amplify builds it (`amplify.yml`, `AMPLIFY_MONOREPO_APP_ROOT=apps/site`).
+
+## Code style
+
+Match the file you are in. Do not reformat an unrelated file: nothing enforces format.
+
+- `tsconfig.base.json`: `strict`, `noUncheckedIndexedAccess`, `module`/`moduleResolution` `NodeNext`, target ES2022. Relative imports end in `.js`.
+- `packages/ledge` overrides that to `Bundler` plus the DOM lib, because the TUI bundles `@ledge/fleet` and parts of `@ledge/ui`. Sources still import with `.js`. tsup `noExternal` is only `@ledge/protocol` and `@ledge/seal` (not fleet or ui). Target `node22`.
+- `apps/site` extends `astro/tsconfigs/strict`, adds `noUncheckedIndexedAccess`, and imports `./en.ts` with the `.ts` suffix.
+- Comments are prose: one full sentence saying what a thing is for or why, not what the next line does.
+- Visible text goes through the project's catalogue, French and English. French is the typed source (`typeof fr`, `Messages`, `Copy` or `Catalogue`); a missing or extra English key fails typecheck. The phone's strings live in `apps/mobile/src/copy.ts` (decision D13). The site's French is the approved mockup, word for word; English is the default locale at `/`, French at `/fr/`.
+- Tests sit in that project's `test/` (vitest) or `e2e/` (Playwright), not beside the source file. A bug fix comes with the test that would have caught it.
+
+## Screens
+
+Any visible change to Desktop, the island, the phone app or `ledge tui` starts from a mockup in `docs/mockups/` that **the owner** approved. Another agent's approval does not count. A state, text or interaction the mockup does not show is asked for, not invented. A purely technical fix with no visible effect needs no mockup. Before saying a Desktop screen is done: zoomed Playwright screenshots, alignment included, light and dark.
+
+## Security
+
+- No secret in code, logs, commits or messages: `~/.ledge/token`, `LEDGE_RELAY_DEV_TOKENS`, VAPID keys, OAuth client secrets, `PRODUCTION_PUSH_TOKEN`, `TAURI_SIGNING_PRIVATE_KEY`. Config errors name the variable, never its value.
+- The daemon listens on loopback only, checks `Host` and `Origin`, and requires the token (`Authorization: Bearer` or the `ledge.<token>` subprotocol). The token file is mode `0600`. It is not put in a URL, logged, or stored on the Windows side.
+- A hook never fails the agent (100 ms budget, errors swallowed).
+- The relay and `@ledge/seal` rules above are security boundaries, not style.
+
+## Commits, PRs, releases
+
+History uses `type(scope): summary`, often with an issue: `fix(ledge): … (#82)`, `fix(daemon): #66 — …`, `chore(site): …`, `test(desktop): …`, `feat/…`. Scopes seen: `ledge`, `daemon`, `desktop`, `mobile`, `protocol`, `site`, `setup`, `agy`. Messages are English, imperative, and say why. Nothing enforces this (no commitlint, no hook).
+
+GitHub merges show up as `Merge pull request #N`. Branch names look like `fix/issue82-update-restart`. There is no PR template, issue template, `CONTRIBUTING.md`, `SECURITY.md`, CODEOWNERS, Dependabot or Renovate. The only workflow is `.github/workflows/release.yml` (`v*` tags and `workflow_dispatch`). It does not run on pull requests. Run the tests yourself.
+
+A release is an annotated `vMAJOR.MINOR.PATCH` tag, only with the owner's go. The workflow stamps that version, publishes `@paradow/ledge` (and the relay only once it has a licence other than the placeholder check in `scripts/relay-pack.mjs`), builds the Windows installer, and fast-forwards `production` for Railway. `pnpm version:set` writes the same version into Desktop, the notch, both crates, `Cargo.lock`, the CLI, the relay and the site. It does not touch `protocol`, `fleet`, `ui`, `seal` or `mobile`.
 
 ## Hard rules
 
-- One git worktree per task. Never work in the owner's main checkout (the one the `ledge-dev` rig is launched from): the
-  owner often has uncommitted work there.
-- No push, PR, merge, release or destructive operation without the owner's explicit go for that very action.
-- No secret in code, logs, commits or messages (`~/.ledge/token`, VAPID keys, OAuth secrets, relay tokens).
-
-## Screens need an approved mockup
-
-Any visible change to a screen (Desktop, the island, the phone app, `ledge tui`) starts with a mockup in
-`docs/mockups/` that **the owner** approved; another agent's approval does not count. A state, text or interaction the
-mockup does not show is asked for, not invented. Purely technical fixes with no visible effect need no mockup. A
-Desktop screen is checked with zoomed Playwright screenshots (alignment included) before saying it is done.
-
-## Code conventions
-
-- Messages between the parts are zod schemas in `@ledge/protocol`; a new field goes there first.
-- Internal packages export their raw `src/*.ts` (no build step); relative imports end in `.js`.
-- Comments are prose: one full sentence saying what a thing is for or why, not what the next line does.
-- Processes are started with `execFile`/`spawn` and an argument list, never through a shell.
-- Every visible text goes through the project's i18n catalogue (French and English).
-- Tests sit next to their project in `test/` (vitest) and `e2e/` (Playwright); a bug fix comes with the test that
-  would have caught it.
-
-## Documents
-
-- Specs and plans: `docs/superpowers/specs/` and `docs/superpowers/plans/`, named `YYYY-MM-DD-<topic>.md`.
-- Mockups: `docs/mockups/`. User guide: `docs/ledge-guide.md`. Multi-machine: `docs/multi-machine.md`.
-- Version: `pnpm version:set <x.y.z>` (`scripts/set-version.mjs`) stamps every package and crate. A release is a `v*`
-  tag (`.github/workflows/release.yml`): only with the owner's go.
+- One git worktree per task. Never work in the checkout the `ledge-dev` rig is launched from: the owner often has uncommitted work there.
+- No push, PR, merge, release or destructive git operation without the owner's explicit go for that action.
+- Do not commit `CLAUDE.local.md` or anything between `<!-- BEGIN OpenRig MANAGED BLOCK: … -->` markers. OpenRig writes those locally.
+- Do not restart or replace the installed daemon to try a change. Use the tests, or `dev` with a separate `LEDGE_HOME`.
+- Ledge's agents use `tmux -L ledge`. `realTmux(null)` is the owner's default server, where OpenRig seats run: read and attach there, never change its global options or environment.
+- `rig` is started without `NO_COLOR` / `FORCE_COLOR` (`packages/ledge/src/daemon/openrig.ts`). Strip escapes from its output instead.
+- There is no chat with Ledge (#40). A decision for the user is a task (`ledge task give ledge`).
 
 ## This machine (WSL behind a corporate proxy)
 
-- Never let Docker pick a subnet: `192.168.40.0/24` carries the proxy and `172.17.192.0/20` the WSL interface. Every
-  `docker compose up` / `docker network create` declares an explicit subnet (e.g. `10.80.x.0/24`) after listing the
-  existing networks.
-- An HTTP 503 or `UNHEALTHY` from `rig` is the proxy answering for `127.0.0.1`: run it with `http_proxy`/`https_proxy`
-  unset.
+- Never let Docker pick a subnet. `192.168.40.0/24` is the proxy, `172.17.192.0/20` the WSL interface. Every `docker compose up` / `docker network create` sets an explicit subnet (for example `10.80.x.0/24`) after listing existing networks.
+- An HTTP 503 or `UNHEALTHY` from `rig` can be the proxy answering for `127.0.0.1`. Run it with `http_proxy` and `https_proxy` unset.
 
-## OpenRig in this repository
+## OpenRig
 
-`openrig/` holds the `ledge-dev` rig (a lead, a UX/UI designer, two developers, a Codex reviewer); its culture is
-`openrig/CULTURE.md`. Its seats start in the checkout the rig is launched from, wherever it lives: `cwd: ".."` in
-`openrig/rig.yaml` is the repository root next to the spec, so the rig is launched by that path (`rig up
-openrig/rig.yaml`), not from OpenRig's library copy, which has no repository beside it. There OpenRig writes guidance
-blocks marked `<!-- BEGIN OpenRig MANAGED BLOCK: … -->`: Claude seats get theirs in `CLAUDE.local.md` (ignored by
-git), the Codex reviewer appends its own to this `AGENTS.md`. **Never commit OpenRig's managed blocks.**
+`openrig/rig.yaml` is the `ledge-dev` rig (lead, UX, two developers, a Codex reviewer). Culture: `openrig/CULTURE.md`. Seats start in the checkout the rig is launched from (`cwd: ".."` is the repo root next to the spec). Launch `rig up openrig/rig.yaml` from that checkout, not from a library copy of the spec. Claude seats get their blocks in `CLAUDE.local.md`, which git ignores.

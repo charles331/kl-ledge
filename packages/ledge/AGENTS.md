@@ -5,7 +5,9 @@ tmux, answers hooks, and serves the apps over WebSocket on `127.0.0.1:47831` (`P
 
 ## Commands
 
-- `pnpm --filter @paradow/ledge test`, `typecheck`, `build` (tsup bundles the workspace packages in: `noExternal`).
+- `pnpm --filter @paradow/ledge test`, `typecheck`, `build`. tsup targets `node22` and bundles only
+  `@ledge/protocol` and `@ledge/seal` (`noExternal`). `@ledge/fleet` and `@ledge/ui` stay outside that list; the
+  package's tsconfig is `Bundler` plus the DOM lib so the TUI can import them.
 - `pnpm --filter @paradow/ledge dev -- <args>` runs the CLI from the sources (`tsx src/cli/index.ts`).
 - Tests need `tmux` installed. Each test file gets its own `LEDGE_HOME` (`test/isolate-home.ts`); pane fixtures are in
   `test/fixtures/panes/`.

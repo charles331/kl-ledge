@@ -5,9 +5,12 @@ integration, PTYs (`portable-pty`), shells, Windows Terminal focus and opening (
 
 ## Build and test
 
-- The `windows` crate sits behind `cfg(windows)`: from WSL only the portable code compiles.
-- `cargo test --workspace` runs on CI's Windows runner (`.github/workflows/release.yml`). When a change could not be
-  built or tested on Windows, say so in the report.
+- The `windows` crate sits behind `cfg(windows)`. `cargo test -p ledge-native` runs off Windows: 49 tests passed on
+  Linux with rustc 1.83.
+- `cargo test --workspace` also builds `apps/desktop/src-tauri`. rustc 1.83 stops on `tauri-plugin-autostart` 2.7, which
+  needs Cargo edition 2024. CI uses `dtolnay/rust-toolchain@stable` on `windows-latest`, after `pnpm tauri build`. There
+  is no `rust-toolchain` file. When that crate was not built, say so.
+- `pnpm --filter desktop tauri dev|build` is the Windows app. It does not run from WSL.
 
 ## Rules
 

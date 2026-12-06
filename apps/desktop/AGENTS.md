@@ -20,4 +20,6 @@ island built from `apps/overlay`.
   is the target: an ambiguous request about a screen means the IDE workspace, not the older screens.
 - Strings go in `src/i18n/{fr,en}.ts`.
 - Before saying a screen is done: zoomed Playwright screenshots of it, alignment and spacing checked, light and dark.
-- Native code (`src-tauri/src/*.rs`) cannot be built from WSL: say what was not checked.
+- `src-tauri` is the Windows shell. `pnpm --filter desktop tauri dev|build` does not run from WSL. `cargo test --workspace`
+  needs a current stable Rust (rustc 1.83 stops: Cargo edition 2024) and CI runs it on Windows. `ledge-native`'s own
+  tests do run on Linux; see `crates/ledge-native/AGENTS.md`. Say what was not checked.
