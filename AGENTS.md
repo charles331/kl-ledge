@@ -66,9 +66,9 @@ Verified on Node 24.23.0, from a clean tree:
 - `@paradow/ledge-relay` typecheck. `test`: 214 passed, 8 skipped, **2 failed** in `apps/relay/test/terminal.test.ts` (readline left `\x7f` in the answer instead of deleting a character)
 - `overlay`, `desktop`, `@ledge/mobile` typecheck
 - `cargo test -p ledge-native`: 49 passed on Linux, rustc 1.83
-- root `vitest run --config vitest.scripts.config.ts`: **fails** `test/case-collisions.test.ts` because `docs/mockups/thread-cowork/Composer.tsx` and `composer.ts` differ only by case
+- root `vitest run --config vitest.scripts.config.ts`: passes (7 files, 25 tests). The reply-field module is `docs/mockups/thread-cowork/composer-state.ts`, so it no longer collides with `Composer.tsx`
 
-Those two failures are on the tree before any edit. Do not treat them as a regression of unrelated work, and do not "fix" them by weakening the test. `pnpm test` is therefore not green today: the relay failure stops `pnpm -r test` before the script tests run.
+The relay failure above is still on the tree. Do not treat it as a regression of unrelated work, and do not "fix" it by weakening the test. `pnpm test` is therefore not green today: the relay failure stops `pnpm -r test` before the script tests run.
 
 Not run here: `pnpm --filter desktop|overlay|@ledge/mobile test` (large jsdom suites), every `test:e2e` (Playwright), `pnpm --filter desktop tauri dev|build`, and a full `pnpm build`. Dev servers (`vite`, `astro dev`, `tsx src/main.ts`) were not started.
 
