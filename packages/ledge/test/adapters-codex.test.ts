@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import type { Pending } from '@ledge/protocol';
-import { codexAdapter, REPLY_ENTER_DELAY_MS } from '../src/adapters/codex.js';
+import { boxEmpty, codexAdapter, draftState, REPLY_ENTER_DELAY_MS, SUBMIT_CHECK_MS, SUBMIT_RETRIES } from '../src/adapters/codex.js';
 import { adapterFor } from '../src/adapters/index.js';
 import { buildPreview } from '../src/adapters/preview.js';
 import { assertDialogIs, dialogMismatch } from '../src/adapters/types.js';
@@ -138,8 +138,113 @@ describe('codex adapter: keys', () => {
     expect(codexAdapter.keysFor('accept', pending('permission', { source: 'pane' }), p)).toEqual([{ text: '2' }, { keys: ['Enter'] }]);
     expect(codexAdapter.keysFor('deny', pending('permission', { source: 'pane' }), p)).toEqual([{ keys: ['Escape'] }]);
   });
-  it('a reply is typed, then Enter after a pause (Enter inside a paste burst is a newline)', () => {
-    expect(codexAdapter.replyPlan('run the\ntests')).toEqual([{ text: 'run the tests' }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }]);
+  it('a reply is typed only into an empty input box, then Enter after a pause (Enter inside a paste burst is a newline), then checked off the input line (#85)', () => {
+    const plan = codexAdapter.replyPlan('run the\ntests');
+    expect(plan[0]).toEqual({ empty: boxEmpty });
+    expect(plan.slice(1, 4)).toEqual([{ text: 'run the tests' }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }]);
+    expect(plan[4]).toEqual({ submitted: { state: expect.any(Function), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS } });
+    // A free-text answer to a question is checked by its dialog going, not by the input line.
+    expect(codexAdapter.replyPlan('Vert pomme', pending('question'))).toHaveLength(3);
+  });
+  // Option B of #85: the input box read with its colours, as `tmux capture-pane -e` gave it on codex-cli 0.173 (bold `›`, the
+  // placeholder dim, a draft and a paste in normal intensity).
+  describe('boxEmpty (#85)', () => {
+    const idle = fx('codex-idle-after-turn');
+    const box = (line: string) => idle.replace('› Ask Codex to do anything', line);
+    const MARK = '\x1b[1m›\x1b[0m';
+    it('the placeholder, dim, is an empty box; so is a box with nothing in it', () => {
+      expect(boxEmpty(box(`${MARK} \x1b[2mAsk Codex to do anything\x1b[0m`))).toBe(true);
+      expect(boxEmpty(box(`${MARK} \x1b[2mFind and fix a bug in @filename\x1b[0m`))).toBe(true);
+      expect(boxEmpty(box(MARK))).toBe(true);
+    });
+    it('a draft of the user, a text Ledge left, a paste or a second line is not empty', () => {
+      expect(boxEmpty(box(`${MARK} hello world draft`))).toBe(false);
+      expect(boxEmpty(box(`${MARK} <ledge-message from="Otto">Salut</ledge-message>`))).toBe(false);
+      expect(boxEmpty(box(`${MARK} \x1b[38;5;6m[Pasted Content 1500 chars]\x1b[39m`))).toBe(false);
+      expect(boxEmpty(box(`${MARK} multi\n  line`))).toBe(false);
+      // The placeholder's own words, typed by the user, are not dim: a draft.
+      expect(boxEmpty(box(`${MARK} Ask Codex to do anything`))).toBe(false);
+      // Dim, then normal text after it: a draft.
+      expect(boxEmpty(box(`${MARK} \x1b[2mAsk\x1b[22m more`))).toBe(false);
+    });
+    // Review of 0823aee5: a colour's own numbers are not attributes (the `2` of `38;2;r;g;b` means RGB, not dim).
+    it('a draft drawn in a colour is not empty, whatever the colour\'s numbers', () => {
+      expect(boxEmpty('\u001b[1m›\u001b[0m \u001b[38;2;255;255;255mmon brouillon\u001b[0m\n\n  GPT-5 · ~/demo')).toBe(false);
+      for (const c of ['38;2;255;255;255', '38;5;2', '48;2;0;0;0', '48;5;2', '58;2;1;2;3', '38:2::255:255:255', '38:5:2', '48:2::0:2:0', '1;38;5;2', '38;2;2;2;2'])
+        expect(boxEmpty(box(`${MARK} \x1b[${c}mmon brouillon\x1b[0m`)), c).toBe(false);
+    });
+    it('dim ended by 22 or 0 (or an empty m), then text: not empty; bold leaves dim on', () => {
+      expect(boxEmpty(box(`${MARK} \x1b[2mAsk\x1b[22m mon texte`))).toBe(false);
+      expect(boxEmpty(box(`${MARK} \x1b[2mAsk\x1b[0m mon texte`))).toBe(false);
+      expect(boxEmpty(box(`${MARK} \x1b[2mAsk\x1b[m mon texte`))).toBe(false);
+      expect(boxEmpty(box(`${MARK} \x1b[2mAsk \x1b[1mCodex\x1b[0m`))).toBe(true);
+    });
+    it('the placeholder dim and coloured is still empty', () => {
+      expect(boxEmpty(box(`${MARK} \x1b[2;38;5;8mAsk Codex to do anything\x1b[0m`))).toBe(true);
+      expect(boxEmpty(box(`${MARK} \x1b[38;2;128;128;128;2mAsk Codex to do anything\x1b[0m`))).toBe(true);
+      expect(boxEmpty(box(`${MARK} \x1b[2m\x1b[38:5:8mAsk Codex to do anything\x1b[39m\x1b[0m`))).toBe(true);
+    });
+    it('a sequence this reading does not know, or a colour cut short, is not empty', () => {
+      for (const c of ['38;2;255;255', '38;5', '38;9;1', '2;73', '38:7:1', '2;x'])
+        expect(boxEmpty(box(`${MARK} \x1b[${c}mAsk Codex to do anything\x1b[0m`)), c).toBe(false);
+      // Another escape inside dim text (a hyperlink) is not read either.
+      expect(boxEmpty(box(`${MARK} \x1b[2m\x1b]8;;http://x\x1b\\Ask\x1b[0m`))).toBe(false);
+    });
+    // Review of 6e1df47e: a colon colour or underline style is read whole, its count and range checked, else not empty.
+    it('dim then a colon colour cut short, out of range or an unknown underline style, then text: not empty', () => {
+      for (const c of ['2;38:2', '2;38:5:', '2;38:2::255', '2;4:9', '2;38:5', '2;38:5:256', '2;38:5:1:2', '2;48:2::1:2', '2;58:2:1:2:3:4:5',
+        '2;38:2::256:0:0', '2;38:2:x:1:2:3', '2;4:', '2;4:1:2', '2;38;5;256', '2;38;2;1;2;300', '2;38;5;'])
+        expect(boxEmpty(box(`${MARK} \x1b[${c}mtexte\x1b[0m`)), c).toBe(false);
+    });
+    it('dim with a whole colon colour or a known underline style is still dim', () => {
+      for (const c of ['2;38:2::128:128:128', '2;38:2:128:128:128', '2;38:2:0:1:2:3', '2;48:5:255', '2;58:5:0', '2;4:0', '2;4:3', '2;4:5', '2;38;5;255'])
+        expect(boxEmpty(box(`${MARK} \x1b[${c}mAsk Codex to do anything\x1b[0m`)), c).toBe(true);
+    });
+    it('no box on screen (a dialog, a pane without Codex) is never taken for empty', () => {
+      expect(boxEmpty(fx('codex-permission-exec'))).toBe(false);
+      expect(boxEmpty('')).toBe(false);
+    });
+  });
+  describe('draftState (#85)', () => {
+    const idle = fx('codex-idle-after-turn');
+    const withDraft = (lines: string[]) => idle.replace('› Ask Codex to do anything', ['› ' + lines[0], ...lines.slice(1).map(l => `  ${l}`)].join('\n'));
+    const msg = '<ledge-message from="Otto" tool="claude" id="m1a2b3c">(message de la session Otto, pas de l\'utilisateur) Salut</ledge-message>';
+    it('finds the typed text in the input box, wrapped or followed by the newline an early Enter made', () => {
+      expect(draftState(withDraft([msg]), msg)).toBe('held');
+      expect(draftState(withDraft([msg.slice(0, 30), msg.slice(30)]), msg)).toBe('held');
+      expect(draftState(withDraft([msg, '']), msg)).toBe('held');
+    });
+    it('a draft longer than ten lines in a narrow pane is still read (review of 1614f3c1)', () => {
+      const long = `${msg.slice(0, -16)} ${'mot '.repeat(200)}</ledge-message>`;
+      const rows = long.match(/.{1,30}/g)!;
+      expect(rows.length).toBeGreaterThan(10);
+      expect(draftState(withDraft(rows), long)).toBe('held');
+    });
+    it('the box at rest without it, or a running turn whose box is without it: gone', () => {
+      expect(draftState(idle, msg)).toBe('gone');
+      expect(draftState(`› ${msg}\n\n• OK\n\n${idle}`, msg)).toBe('gone');
+      expect(draftState(fx('codex-working'), msg)).toBe('gone');
+    });
+    it('a draft still under a running turn is held: the busy line proves nothing (review of bdaa0262)', () => {
+      const busy = fx('codex-working').replace('› Ask Codex to do anything', `› ${msg}`);
+      expect(draftState(busy, msg)).toBe('held');
+    });
+    it('a dialog that came up hides the box: unknown, never gone (review of bdaa0262)', () => {
+      expect(draftState(fx('codex-permission-exec'), msg)).toBe('unknown');
+    });
+    it('no input box on the capture (scrolled out, or an empty capture) is unknown, never gone (review of 1614f3c1)', () => {
+      expect(draftState('', msg)).toBe('unknown');
+      expect(draftState(`  ${msg.slice(20)}\n\n  GPT-5.6-Sol low · ~/demo`, msg)).toBe('unknown');
+    });
+    it('a pasted placeholder is unknown whatever its size: it may be the user\'s paste (review of bdaa0262)', () => {
+      expect(draftState(withDraft([`[Pasted Content ${msg.length} chars]`]), msg)).toBe('unknown');
+      expect(draftState(withDraft(['[Pasted Content 1204 chars]']), msg)).toBe('unknown');
+      // Ledge's own text, readable beside the user's paste, is still held.
+      expect(draftState(withDraft(['[Pasted Content 1204 chars] ' + msg]), msg)).toBe('held');
+    });
+    it('a title Codex shows in its status line is not the draft', () => {
+      expect(draftState(idle.replace('GPT-5.6-Sol low · ~/demo', `GPT-5.6-Sol low · ~/demo · ${msg}`), msg)).toBe('gone');
+    });
   });
   it('a digit answers a question at once', () => {
     expect(codexAdapter.replyPlan('2', pending('question'))).toEqual([{ text: '2' }]);

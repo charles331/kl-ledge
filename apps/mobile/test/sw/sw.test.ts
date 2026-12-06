@@ -321,7 +321,7 @@ describe('the pinned service worker', () => {
       const o = origin();
       const w = await firstVisit(o);
       const show = w.self.registration.showNotification;
-      for (const kind of ['request', 'question', 'chat', 'decision', 'finished'] as const) {
+      for (const kind of ['request', 'question', 'decision', 'finished'] as const) {
         show.mockClear();
         await w.push({ ...payload, kind });
         expect((show.mock.calls[0] as unknown as [string, { tag: string; renotify?: boolean }])[1]).toMatchObject({ tag: 's1-k1', ...(kind === 'finished' ? {} : { renotify: true }) });
@@ -372,6 +372,7 @@ describe('the pinned service worker', () => {
       const fixtures: Record<string, unknown> = {
         valid: payload,
         'v 2': { ...payload, v: 2 },
+        // #62: the chat's push left with the chat; no PC sends it any more.
         'kind chat': { ...payload, kind: 'chat', title: 'Ledge a répondu', body: 'Touchez pour lire la réponse.', url: '/#/chat', tag: 'chat' },
         'kind decision': { ...payload, kind: 'decision', title: 'Otto attend votre décision', body: 'Fusionner feat/roles ?', url: '/#/chat', tag: 't91b0d4' },
         'bad kind': { ...payload, kind: 'other' },
@@ -419,27 +420,24 @@ describe('the pinned service worker', () => {
       await w.message({ type: 'lang', lang: 'en' });
       await w.push({ ...payload, name: 'api' });
       await w.push({ ...payload, kind: 'decision', name: 'dev-front' });
-      await w.push({ ...payload, kind: 'chat', title: 'Ledge a répondu', body: 'Touchez pour lire la réponse.', url: '/#/chat', tag: 'chat' });
       await w.push(undefined);
       expect(show.mock.calls.map((c) => [(c as unknown[])[0], ((c as unknown[])[1] as { body: string }).body])).toEqual([
         ['Ledge', 'api · rm -rf build'],
         ['dev-front needs your decision', 'rm -rf build'],
-        ['Ledge has answered', 'Tap to read the answer.'],
         ['Ledge', 'A request is waiting']
       ]);
       show.mockClear();
       await w.message({ type: 'lang', lang: 'fr' });
-      await w.push({ ...payload, kind: 'chat', title: 'Ledge a répondu', body: 'Touchez pour lire la réponse.', url: '/#/chat', tag: 'chat' });
-      expect(show).toHaveBeenCalledWith('Ledge a répondu', expect.objectContaining({ body: 'Touche pour lire la réponse.' }));
+      await w.push({ ...payload, kind: 'decision', name: 'dev-front' });
+      expect(show).toHaveBeenCalledWith('dev-front attend ta décision', expect.anything());
     });
 
-    it('keeps the PC\'s title without a name (an older PC), and a chat\'s error body as the PC wrote it', async () => {
+    it('keeps the PC\'s title without a name (an older PC)', async () => {
       const w = await firstVisit(origin());
       await w.message({ type: 'lang', lang: 'en' });
       await w.push(payload);
-      await w.push({ ...payload, kind: 'chat', title: 'Ledge a répondu', body: 'Ledge n\'a pas pu répondre.', url: '/#/chat', tag: 'chat' });
       const calls = w.self.registration.showNotification.mock.calls.map((c) => [(c as unknown[])[0], ((c as unknown[])[1] as { body: string }).body]);
-      expect(calls).toEqual([['api attend votre accord', 'rm -rf build'], ['Ledge has answered', 'Ledge n\'a pas pu répondre.']]);
+      expect(calls).toEqual([['api attend votre accord', 'rm -rf build']]);
     });
 
     it('a language it does not know counts as French; a name over 100 characters is not a payload', async () => {

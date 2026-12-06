@@ -544,3 +544,65 @@ export type OpenRigGoalSent = z.infer<typeof OpenRigGoalSentSchema>;
 export type OpenRigGoalsChanged = z.infer<typeof OpenRigGoalsChangedSchema>;
 export type OpenRigGoalReply = z.infer<typeof OpenRigGoalReplySchema>;
 export type OpenRigGoalReplied = z.infer<typeof OpenRigGoalRepliedSchema>;
+
+// ── #54: the operator's thread, « Missions » (docs/mockups/ledge-operator-rigs-panel.html, version C) ──
+
+/** An open row's state. */
+export const MissionRowStateSchema = z.enum(['pending', 'in-progress', 'blocked']);
+export type MissionRowState = z.infer<typeof MissionRowStateSchema>;
+
+/** A row linked to a mission, at the end of its own chain of handoffs: who holds it now and since when. Attached only by an explicit link
+ *  (`by`), never by who made it when: `blocked_on` a `blockedOn` between it and the mission or one of the mission's rows (either way);
+ *  `cited` its id is in the holder's notes on the mission; `cites_mission` the mission's id is in its summary, body or notes. */
+export const MissionChildSchema = z.object({
+  qitemId: z.string(), title: z.string(), holder: z.string(), state: MissionRowStateSchema, since: z.string(),
+  by: z.enum(['blocked_on', 'cited', 'cites_mission'])
+});
+export type MissionChild = z.infer<typeof MissionChildSchema>;
+
+/** What a blocked mission waits on: another row (its title, holder and state when it was read, null otherwise), or something outside
+ *  OpenRig (`rig queue update --blocked-on external:<text>`). */
+export const MissionWaitSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('row'), qitemId: z.string(), title: z.string().nullable(), holder: z.string().nullable(), state: z.string().nullable() }),
+  z.object({ kind: z.literal('external'), text: z.string() })
+]);
+export type MissionWait = z.infer<typeof MissionWaitSchema>;
+
+/** A mission: a row the operator gave a seat of another rig, followed down its handoffs to the open row at the end. Read as OpenRig keeps
+ *  it, with no convention asked of the operator or the rigs. */
+export const MissionSchema = z.object({
+  /** The open row, at the end of the chain. */ qitemId: z.string(),
+  /** The operator's own row, where the chain starts (`qitemId` when it was not handed on). */ rootQitemId: z.string(),
+  rig: z.string(), state: MissionRowStateSchema,
+  /** Since when it is in that state: the open row's last change of state. */ since: z.string(),
+  /** The row's summary, else its body's first line. */ title: z.string(),
+  /** Who gave the open row, who holds it. */ from: z.string(), to: z.string(),
+  waitsOn: MissionWaitSchema.nullable(),
+  /** The holder's last note on the open row (`rig queue update --note`, a block's note…), the queue's own notes left out. */
+  lastNote: z.object({ at: z.string(), by: z.string(), text: z.string() }).nullable(),
+  /** The rows linked to it still open, the oldest first. */ children: z.array(MissionChildSchema),
+  /** The rows linked to it that ended: their count and titles, the most recent first. */
+  closed: z.object({ count: z.number().int().nonnegative(), titles: z.array(z.string()) }),
+  /** Part of this mission could not be read (its journal, a successor, the holder's rows): what is shown is what was read. */
+  partial: z.boolean().optional()
+});
+export type Mission = z.infer<typeof MissionSchema>;
+
+/** The operator's thread asks for « Missions »; the answer is pushed again when it changes, to every front that asked.
+ *  An older Desktop's `exchanges` (the removed « Échanges » card, #65) is dropped by the parse. */
+export const OpenRigMissionsSchema = z.object({
+  type: z.literal('openrig.missions'), requestId: z.string().min(1).max(100), machineId: z.string().optional()
+});
+/** `openrig`: `ok`, or why nothing could be read (`absent` not installed, `stopped`, `unreachable`); `operator`: the kernel's operator
+ *  seat, null when none runs (missions are then not known). An empty list with `ok` and no `partial` is empty.
+ *  `partial`: some read failed or was cut; what is shown is what was read.
+ *  @deprecated `exchanges` / `exchangesMore`: the « Échanges » card is gone (#65). The daemon still sends them empty for one version, so
+ *  that an older Desktop, which requires them, keeps its « Missions »; nothing reads them. Remove them in the next version. */
+export const OpenRigMissionsChangedSchema = z.object({
+  type: z.literal('openrig.missionsChanged'), requestId: z.string().optional(), machineId: z.string().optional(),
+  openrig: z.enum(['ok', 'absent', 'stopped', 'unreachable']), operator: z.string().nullable(),
+  missions: z.array(MissionSchema), exchanges: z.array(z.unknown()).optional(), exchangesMore: z.boolean().optional(),
+  partial: z.boolean().optional(), error: z.enum(['offline', 'outdated']).optional()
+});
+export type OpenRigMissions = z.infer<typeof OpenRigMissionsSchema>;
+export type OpenRigMissionsChanged = z.infer<typeof OpenRigMissionsChangedSchema>;

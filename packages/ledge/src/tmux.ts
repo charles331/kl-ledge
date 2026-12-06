@@ -1,9 +1,12 @@
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { paths } from './paths.js';
 import { log } from './log.js';
 import { optionValue } from './term/windowSize.js';
+import { isPaneAddress, paneAddress, parsePaneAddress } from '@ledge/protocol';
 
 /**
  * OpenRig's identity of the seat a shell belongs to. An agent is that seat only when launched from the seat's own shell
@@ -19,6 +22,8 @@ export interface Tmux {
   sendKeys(name: string, keys: string[]): Promise<void>;
   /** Last `lines` lines, or null when the capture failed (distinct from an empty pane). */
   capture(name: string, lines: number): Promise<string | null>;
+  /** The same lines with each cell's colours and attributes as SGR escapes (`capture-pane -e`), or null when that failed. */
+  captureStyled?(name: string, lines: number): Promise<string | null>;
   /** The pane's width in columns, or null when tmux cannot tell. */
   width?(name: string): Promise<number | null>;
   /** The folder the pane's program runs in, or null when tmux cannot tell. */
@@ -26,8 +31,8 @@ export interface Tmux {
   /** The pid of the program the pane runs, or null when tmux cannot tell. */
   panePid?(name: string): Promise<number | null>;
   hasSession(name: string): Promise<boolean>;
-  /** `variable` in the session's own environment (what its creation gave, not the server's global one): its value, null
-   *  when the session does not set it, undefined when that cannot be read (no such session, tmux failed). */
+  /** `variable` in the environment the session's pane was started with (what its creation gave, minus what it unset): its
+   *  value, null when the pane does not have it, undefined when that cannot be read (no such session, tmux failed, no /proc). */
   sessionEnv?(name: string, variable: string): Promise<string | null | undefined>;
   /** Empty when no tmux server runs; throws on any other failure. */
   listSessions(): Promise<string[]>;
@@ -74,28 +79,82 @@ export function newSessionCommand(tmuxArgs: string[], scoped: boolean, unit: str
   return { file: 'systemd-run', args: ['--user', '--scope', '--quiet', '--collect', `--unit=${unit}`, '--', 'tmux', ...tmuxArgs] };
 }
 
+/** Names a POSIX shell can `export`: the loader sets no other (tmux's `-e` took any, but put the value on the command line). */
+const SH_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Read-only in bash, which may be /bin/sh: assigning one would end the loader before the agent starts. */
+const SH_READONLY = new Set(['PPID', 'UID', 'EUID', 'SHELLOPTS', 'BASHOPTS', 'BASH_VERSINFO', 'BASH_ARGV0', 'GROUPS']);
+const shQuote = (v: string) => `'${v.replaceAll("'", `'\\''`)}'`;
+
+/** The shell lines that give a pane its environment: `unset` first, then every variable a shell can carry. */
+export function envScript(env: Record<string, string>, unset: readonly string[] = []): string {
+  const gone = unset.filter(v => SH_NAME.test(v) && !SH_READONLY.has(v));
+  const lines = gone.length ? [`unset ${gone.join(' ')}`] : [];
+  for (const [k, v] of Object.entries(env)) if (SH_NAME.test(k) && !SH_READONLY.has(k)) lines.push(`export ${k}=${shQuote(v)}`);
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Runs the pane's command with the environment kept in `$0`, a file only the user can read: the file is opened, deleted,
+ * then read, so it is gone before the agent starts. Values never reach a command line: tmux's `-e KEY=VALUE` left them in
+ * the argv of tmux and of the systemd scope that starts the server, where `ps` and `systemctl --user` show them to anyone.
+ */
+export const ENV_LOADER = 'exec 3<"$0" && rm -f -- "$0" && . /dev/fd/3 && exec 3<&- && exec "$@"';
+export const envLoaderCommand = (file: string, command: string[]): string[] => ['/bin/sh', '-c', ENV_LOADER, file, ...command];
+
+/** Where the environment files wait for their pane: the Ledge folder, closed to other users. */
+export const envDir = () => join(paths().dir, 'env');
+/** A file its pane never read (the session died before its command ran) is dropped after this long. */
+const ENV_STALE_MS = 10 * 60_000;
+
+/** Writes the pane's environment to a new file only the user can read, and returns its path. */
+export async function writeEnvFile(env: Record<string, string>, unset: readonly string[] = [], now = Date.now()): Promise<string> {
+  const dir = envDir();
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  for (const f of await readdir(dir).catch(() => [] as string[])) {
+    const p = join(dir, f);
+    const st = await stat(p).catch(() => null);
+    if (st && now - st.mtimeMs > ENV_STALE_MS) await rm(p, { force: true }).catch(() => undefined);
+  }
+  const file = join(dir, `${now}-${randomBytes(6).toString('hex')}`);
+  await writeFile(file, envScript(env, unset), { mode: 0o600, flag: 'wx' });
+  return file;
+}
+
+/** `variable` in a process's starting environment (/proc/<pid>/environ): null when it has none, undefined when unreadable. */
+export async function procEnv(pid: number, variable: string, read: (p: string) => Promise<Buffer> = p => readFile(p)): Promise<string | null | undefined> {
+  let raw: Buffer;
+  try { raw = await read(`/proc/${pid}/environ`); } catch { return undefined; }
+  for (const entry of raw.toString('utf8').split('\0')) if (entry.startsWith(`${variable}=`)) return entry.slice(variable.length + 1);
+  return null;
+}
+
 /** `socket` null: the user's default tmux server (OpenRig's seats run there), with its own configuration. */
-export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => Promise<boolean> } = {}): Tmux {
+export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => Promise<boolean>; runFile?: typeof runFile } = {}): Tmux {
   const scope = opts.scope ?? (async () => systemdAvailable());
+  const exec = opts.runFile ?? runFile;
   const base = () => (socket === null ? [] : ['-L', socket, '-f', paths().tmuxConf]);
-  const t = (args: string[], env?: NodeJS.ProcessEnv) => run([...base(), ...args], env);
+  const t = (args: string[], env?: NodeJS.ProcessEnv) => exec('tmux', [...base(), ...args], env);
   return {
     async newSession({ name, cwd, env, unset = [], command }) {
-      const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]);
-      if (unset.length) command = ['env', ...unset.flatMap(v => ['-u', v]), ...command];
       // tmux gives a detached session's pane the PATH of the client that created it, over `-e`: the client carries the pane's.
       // The client that starts the server gives it its global environment: never a seat's identity (SEAT_VARS).
       const clientEnv = Object.fromEntries(Object.entries({ ...process.env, ...(env.PATH !== undefined ? { PATH: env.PATH } : {}) })
         .filter(([k]) => !(SEAT_VARS as readonly string[]).includes(k)));
-      const args = [...base(), 'new-session', '-d', '-s', name, '-c', cwd, '-x', '200', '-y', '50', ...envArgs, '--', ...command];
-      // Only the call that starts the server needs a scope: later sessions are created by that server.
-      const serverUp = (await t(['list-sessions'])).code === 0;
-      const scoped = !serverUp && await scope();
-      const { file, args: argv } = newSessionCommand(args, scoped, `ledge-tmux-${Date.now()}`);
-      let r = await runFile(file, argv, clientEnv);
-      // No scope is no reason to refuse an agent: start tmux plain (update/guard.ts then refuses updates for this server).
-      if (r.code !== 0 && scoped) { log(`tmux: scoped start failed (${r.stderr.trim()}), starting unscoped`); r = await runFile('tmux', args, clientEnv); }
-      if (r.code !== 0) throw new Error(`tmux new-session failed: ${r.stderr.trim()}`);
+      const envFile = await writeEnvFile(env, unset);
+      const args = [...base(), 'new-session', '-d', '-s', name, '-c', cwd, '-x', '200', '-y', '50', '--', ...envLoaderCommand(envFile, command)];
+      try {
+        // Only the call that starts the server needs a scope: later sessions are created by that server.
+        const serverUp = (await t(['list-sessions'])).code === 0;
+        const scoped = !serverUp && await scope();
+        const { file, args: argv } = newSessionCommand(args, scoped, `ledge-tmux-${Date.now()}`);
+        let r = await exec(file, argv, clientEnv);
+        // No scope is no reason to refuse an agent: start tmux plain (update/guard.ts then refuses updates for this server).
+        if (r.code !== 0 && scoped) { log(`tmux: scoped start failed (${r.stderr.trim()}), starting unscoped`); r = await exec('tmux', args, clientEnv); }
+        if (r.code !== 0) throw new Error(`tmux new-session failed: ${r.stderr.trim()}`);
+      } catch (e) {
+        await rm(envFile, { force: true }).catch(() => undefined);
+        throw e;
+      }
     },
     async sendText(name, text) {
       if (/[\r\n]/.test(text)) throw new Error('sendText: text must not contain newlines; flatten it first');
@@ -114,6 +173,11 @@ export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => 
       if (r.code !== 0) return null;
       return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
     },
+    async captureStyled(name, lines) {
+      const r = await t(['capture-pane', '-p', '-J', '-e', '-t', `=${name}:`, '-S', String(-lines)]);
+      if (r.code !== 0) return null;
+      return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
+    },
     async width(name) {
       const r = await t(['display-message', '-p', '-t', `=${name}:`, '#{pane_width}']);
       const n = Number(r.stdout.trim());
@@ -123,13 +187,10 @@ export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => 
       return (await t(['has-session', '-t', `=${name}`])).code === 0;
     },
     async sessionEnv(name, variable) {
-      const r = await t(['show-environment', '-t', `=${name}`, variable]);
-      if (r.code === 0) {
-        const line = r.stdout.trim();
-        // `-NAME`: the session removes it (from the global environment) for its panes.
-        return line.startsWith(`${variable}=`) ? line.slice(variable.length + 1) : null;
-      }
-      return /unknown variable/i.test(r.stderr) ? null : undefined;
+      // The pane's own process, not tmux's session environment: the environment reaches the pane by a file, not by `-e`.
+      const r = await t(['display-message', '-p', '-t', `=${name}:`, '#{pane_pid}']);
+      const pid = Number(r.stdout.trim());
+      return r.code === 0 && Number.isInteger(pid) && pid > 1 ? procEnv(pid, variable) : undefined;
     },
     async paneCwd(name) {
       const r = await t(['display-message', '-p', '-t', `=${name}:`, '#{pane_current_path}']);
@@ -171,21 +232,89 @@ export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => 
   };
 }
 
-/** An OpenRig seat's tmux session: `pod-member@rig`. Ledge names its own `ledge-<id>`, never with an `@`. */
-export const isSeatSession = (name: string): boolean => name.includes('@');
+// A pane adopted where it runs is addressed as `%<n>:<socket path>` (@ledge/protocol, spec 2026-12-01 rattacher §4.2).
+export { isPaneAddress, paneAddress, parsePaneAddress };
+
+/** An OpenRig seat's tmux session: `pod-member@rig`. Ledge names its own `ledge-<id>`, never with an `@`; an adopted pane's address may hold one in its socket path. */
+export const isSeatSession = (name: string): boolean => name.includes('@') && !isPaneAddress(name);
+
+/** `tmux attach` on an adopted pane: a second client on its session, on its own server, its own configuration untouched. */
+export function paneAttachArgs(address: string, opts?: { readOnly?: boolean }): string[] {
+  const p = parsePaneAddress(address);
+  if (!p) throw new Error(`not a pane address: ${address}`);
+  return ['-S', p.socket, 'attach-session', ...(opts?.readOnly ? ['-r'] : []), '-t', p.pane];
+}
+
+/**
+ * The panes Ledge adopted on tmux servers it did not start (spec 2026-12-01 rattacher §4.2): their keys and screen only.
+ * Nothing on such a server is changed (options, size), no session is created there, and no pane is ever killed: the agent
+ * is stopped by its process (daemon/processes.ts). `holds(address)`: whether the pane still runs the agent recorded for it,
+ * which is what `hasSession` means here, so the poller's PaneGone follows the agent and not the shell it leaves.
+ */
+export function paneTmux(holds: (address: string, panePid: number) => boolean | Promise<boolean>): Tmux {
+  const at = (name: string) => { const p = parsePaneAddress(name); if (!p) throw new Error(`not a pane address: ${name}`); return p; };
+  const t = (name: string, args: (pane: string) => string[]) => { const p = at(name); return run(['-S', p.socket, ...args(p.pane)]); };
+  const display = async (name: string, format: string) => {
+    const r = await t(name, pane => ['display-message', '-p', '-t', pane, format]);
+    return r.code === 0 ? r.stdout.trim() : null;
+  };
+  return {
+    async newSession() { throw new Error('Ledge starts no session on a tmux server it did not start'); },
+    async sendText(name, text) {
+      if (/[\r\n]/.test(text)) throw new Error('sendText: text must not contain newlines; flatten it first');
+      const arg = text.endsWith(';') ? `${text.slice(0, -1)}\\;` : text;
+      const r = await t(name, pane => ['send-keys', '-t', pane, '-l', '--', arg]);
+      if (r.code !== 0) throw new Error(`tmux send-keys failed: ${r.stderr.trim()}`);
+    },
+    async sendKeys(name, keys) {
+      const r = await t(name, pane => ['send-keys', '-t', pane, ...keys]);
+      if (r.code !== 0) throw new Error(`tmux send-keys failed: ${r.stderr.trim()}`);
+    },
+    async capture(name, lines) {
+      const r = await t(name, pane => ['capture-pane', '-p', '-J', '-t', pane, '-S', String(-lines)]);
+      if (r.code !== 0) return null;
+      return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
+    },
+    async captureStyled(name, lines) {
+      const r = await t(name, pane => ['capture-pane', '-p', '-J', '-e', '-t', pane, '-S', String(-lines)]);
+      if (r.code !== 0) return null;
+      return r.stdout.replace(/\s+$/g, '').split('\n').slice(-lines).join('\n');
+    },
+    async width(name) { const n = Number(await display(name, '#{pane_width}')); return Number.isInteger(n) && n > 0 ? n : null; },
+    async paneCwd(name) { const p = await display(name, '#{pane_current_path}'); return p?.startsWith('/') ? p : null; },
+    async panePid(name) { const n = Number(await display(name, '#{pane_pid}')); return Number.isInteger(n) && n > 1 ? n : null; },
+    async hasSession(name) {
+      const n = Number(await display(name, '#{pane_pid}'));
+      return Number.isInteger(n) && n > 1 && await holds(name, n);
+    },
+    async sessionEnv() { return null; },
+    // Adopted panes are not listed: their life is read one by one (hasSession).
+    async listSessions() { return []; },
+    async killSession(name) { throw new Error(`Ledge never kills a pane it did not start (${name}): it stops the agent's process`); },
+    async setOption() { /* never on a server Ledge did not start */ },
+    async unsetWindowOption() { /* idem */ },
+    async windowOption() { return null; },
+    async setWindowOption() { /* idem */ },
+    async resizeWindow() { /* idem */ },
+    attachArgs: (name, opts) => paneAttachArgs(name, opts),
+    // No control client in this lot (spec §7): the pane may share its session with others, which `-C attach-session` follows whole.
+    controlArgs: () => null
+  };
+}
 
 /**
  * Ledge's own tmux server for its sessions, the user's default server for OpenRig's seats (docs/mockups/ledge-openrig.html,
  * view 3): each call goes to the server of the session it names. The list is both, so a seat is never taken for gone;
  * a default server that cannot be read leaves only Ledge's sessions, as before.
  */
-export function routedTmux(own: Tmux, seats: Tmux): Tmux {
-  const of = (name: string) => (isSeatSession(name) ? seats : own);
+export function routedTmux(own: Tmux, seats: Tmux, panes?: Tmux): Tmux {
+  const of = (name: string) => (panes && isPaneAddress(name) ? panes : isSeatSession(name) ? seats : own);
   return {
     newSession: o => own.newSession(o),
     sendText: (n, text) => of(n).sendText(n, text),
     sendKeys: (n, keys) => of(n).sendKeys(n, keys),
     capture: (n, lines) => of(n).capture(n, lines),
+    captureStyled: async (n, lines) => { const t = of(n); return t.captureStyled ? t.captureStyled(n, lines) : null; },
     width: async n => { const t = of(n); return t.width ? t.width(n) : null; },
     paneCwd: async n => { const t = of(n); return t.paneCwd ? t.paneCwd(n) : null; },
     panePid: async n => { const t = of(n); return t.panePid ? t.panePid(n) : null; },

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type JSX } from 'react';
 import type { DaemonClient, Fleet, MachineState } from '@ledge/fleet';
-import type { IslandPrefs, MobileState, Projects as ProjectsState, Session } from '@ledge/protocol';
+import { DEFAULT_ISLAND_PREFS, type IslandPrefs, type MobileState, type Projects as ProjectsState, type Session } from '@ledge/protocol';
+import { FIXED_SHORTCUTS } from '@ledge/ui/globalShortcuts';
 import { Button } from '@ledge/ui/ui/Button';
 import { Kbd } from '@ledge/ui/ui/Kbd';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
@@ -8,6 +9,7 @@ import { useI18n, type Lang } from '../i18n/lang';
 import { SECTIONS, type NavAction, type SectionId } from '../nav/state';
 import { useScreenKeys } from '../nav/screenKeys';
 import type { Alerts } from '../notify/useAlerts';
+import type { ToastMark } from '../shell/Toast';
 import type { DaemonUpdates } from '../update/daemon';
 import { updateReady, useUpdate } from '../update/store';
 import { General } from './General';
@@ -26,6 +28,7 @@ import { shownOf } from './machineDrafts';
 import { usePairingDialogOpen } from './pairingRequest';
 import { mobileRecovery } from './recovery';
 import { EscapeLayersContext, escapeLayers, type EscapeLayers } from './escape';
+import { inactive, useShortcutsStatus } from './globalShortcuts';
 
 /** What the sections receive from the shell: the app's toast (`saved` says « Setting saved · … » once a change is accepted,
  *  in `lang` when given), the fleet, its client (what a machine says of its folders) and its machines, the projects, the island's settings
@@ -33,7 +36,7 @@ import { EscapeLayersContext, escapeLayers, type EscapeLayers } from './escape';
  *  local daemon's mobile access (undefined until it speaks of it), the daemons' updates (one per machine), the language and how to change it (its strings load first: 'failed' leaves the language as it is),
  *  and whether the animations are frozen. */
 export interface SettingsContext {
-  notify(text: string): void;
+  notify(text: string, mark?: ToastMark): void;
   saved(what: string, lang?: Lang): void;
   fleet: Fleet;
   client: DaemonClient;
@@ -102,18 +105,24 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [section]);
   const { dispatch } = ctx;
   // As the sidebar's gear inside Settings: the chat closes, then Escape takes the place back.
-  const back = () => { dispatch({ type: 'chat', open: false }); dispatch({ type: 'escape' }); };
+  const back = () => { dispatch({ type: 'escape' }); };
   // Escape closes what a section has open first (a machine form or confirmation, an accent being edited), then goes back; a held
   // Escape closes the one thing its first press did, no more, and never leaves the page (its repeats are taken and do nothing).
   const layers = useRef<EscapeLayers>({ list: [] }).current;
   useScreenKeys(e => e.key === 'Escape' && (e.repeat || escapeLayers(layers)));
   const pairingOpen = usePairingDialogOpen();
   const recoveryPoints = mobileRecovery(ctx.mobile);
+  // A shortcut Windows did not give the island at startup: a dot on Keyboard shortcuts, and on Island for the reopen one (mockup
+  // ledge-shortcuts, states 2 and 8). No toast.
+  const shortcuts = useShortcutsStatus();
+  const reopenOff = inactive(shortcuts, 'reopen', (ctx.island ?? DEFAULT_ISLAND_PREFS).shortcut);
+  const shortcutOff = reopenOff || inactive(shortcuts, 'newSession', FIXED_SHORTCUTS.newSession) || inactive(shortcuts, 'theme', FIXED_SHORTCUTS.theme);
   const alert = (id: SectionId): string | null =>
     // A machine whose daemon restarts for its update is not « offline » (#48).
     id === 'machines' && ctx.machines.some(m => shownOf(m) === 'offline' && !ctx.daemonUpdates.updating.has(m.id)) ? s.machineOffline
     : id === 'mobile' && mobileDown(ctx.mobile) ? s.mobileOffline
     : id === 'about' && (updateReady(update) || ctx.machines.some(m => ctx.daemonUpdates.of(m.id).offer !== 'none')) ? s.updateWaiting
+    : (id === 'shortcuts' && shortcutOff) || (id === 'island' && reopenOff) ? s.shortcuts.navInactive
     : null;
 
   return (

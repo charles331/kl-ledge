@@ -1,26 +1,38 @@
 //! Reads the daemon's token (`${LEDGE_HOME:-$HOME/.ledge}/token`) from inside WSL. The token is never logged.
 
-/// What reading the token gave.
+/// What reading the token gave. `Absent` says who looked and where: the user and distro `wsl.exe` opened, so the app can
+/// tell a distro that opens as root (made by `wsl --import`) from a daemon that never ran.
 #[derive(Debug, PartialEq, Eq)]
-pub enum TokenRead { Token(String), Absent, Unavailable }
+pub enum TokenRead { Token(String), Absent { user: Option<String>, distro: Option<String> }, Unavailable }
 
 /// Exit code of the read command when the token file does not exist.
 pub const ABSENT_EXIT: i32 = 3;
 
-/// The arguments after `wsl.exe`: a fixed command, nothing interpolated.
+/// The arguments after `wsl.exe`: a fixed command, nothing interpolated. Without the file it prints the user and the
+/// distro, one per line, before exiting 3.
 pub fn wsl_args() -> [&'static str; 4] {
-    ["--exec", "sh", "-c", "f=\"${LEDGE_HOME:-$HOME/.ledge}/token\"; [ -f \"$f\" ] || exit 3; cat \"$f\""]
+    ["--exec", "sh", "-c", "f=\"${LEDGE_HOME:-$HOME/.ledge}/token\"; [ -f \"$f\" ] || { id -un; printf '%s\\n' \"$WSL_DISTRO_NAME\"; exit 3; }; cat \"$f\""]
+}
+
+/// One line of the absent answer: a plain name (letters, digits, `.`, `_`, `-`, at most 64), anything else is unknown.
+fn name(line: Option<&str>) -> Option<String> {
+    let l = line?.trim();
+    (!l.is_empty() && l.len() <= 64 && l.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))).then(|| l.to_string())
 }
 
 /// Maps the read command's exit code and stdout: a token is exactly 64 lowercase hex chars (surrounding whitespace
-/// trimmed), exit 3 means no file, anything else is unavailable.
+/// trimmed), exit 3 means no file (with the user and distro it printed), anything else is unavailable.
 pub fn outcome(code: Option<i32>, stdout: &[u8]) -> TokenRead {
     match code {
         Some(0) => match std::str::from_utf8(stdout).map(str::trim) {
             Ok(t) if t.len() == 64 && t.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) => TokenRead::Token(t.to_string()),
             _ => TokenRead::Unavailable,
         },
-        Some(ABSENT_EXIT) => TokenRead::Absent,
+        Some(ABSENT_EXIT) => {
+            let text = String::from_utf8_lossy(stdout);
+            let mut lines = text.lines();
+            TokenRead::Absent { user: name(lines.next()), distro: name(lines.next()) }
+        }
         _ => TokenRead::Unavailable,
     }
 }
@@ -60,7 +72,12 @@ mod tests {
     #[test] fn a_token_is_64_hex_chars() {
         assert_eq!(outcome(Some(0), format!("{HEX}\n").as_bytes()), TokenRead::Token(HEX.into()));
     }
-    #[test] fn exit_3_is_absent() { assert_eq!(outcome(Some(3), b""), TokenRead::Absent); }
+    #[test] fn exit_3_is_absent() { assert_eq!(outcome(Some(3), b""), TokenRead::Absent { user: None, distro: None }); }
+    #[test] fn absent_says_who_looked_and_where() {
+        assert_eq!(outcome(Some(3), b"root\nunbuntu\n"), TokenRead::Absent { user: Some("root".into()), distro: Some("unbuntu".into()) });
+        assert_eq!(outcome(Some(3), b"jo\n\n"), TokenRead::Absent { user: Some("jo".into()), distro: None });
+        assert_eq!(outcome(Some(3), b"j o\nUbuntu-22.04\n"), TokenRead::Absent { user: None, distro: Some("Ubuntu-22.04".into()) });
+    }
     #[test] fn anything_but_exit_3_or_a_token_is_unavailable() {
         let short = &HEX[..63];
         let upper = HEX.to_uppercase();
@@ -70,6 +87,6 @@ mod tests {
         for (code, out) in cases { assert_eq!(outcome(code, out), TokenRead::Unavailable, "{code:?} {out:?}"); }
     }
     #[test] fn the_command_is_fixed() {
-        assert_eq!(wsl_args(), ["--exec", "sh", "-c", "f=\"${LEDGE_HOME:-$HOME/.ledge}/token\"; [ -f \"$f\" ] || exit 3; cat \"$f\""]);
+        assert_eq!(wsl_args(), ["--exec", "sh", "-c", "f=\"${LEDGE_HOME:-$HOME/.ledge}/token\"; [ -f \"$f\" ] || { id -un; printf '%s\\n' \"$WSL_DISTRO_NAME\"; exit 3; }; cat \"$f\""]);
     }
 }

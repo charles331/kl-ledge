@@ -2,8 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { createECDH, randomBytes } from 'node:crypto';
 import { DEFAULT_DEVICE_PREFS, type DevicePrefs, type MobileState, type PushPayload, type PushSend, type PushSendResult } from '@ledge/protocol';
 import { createNotifier, wanted } from '../src/mobile/push/notifier.js';
-import { chatEndPayload, resolvedFor } from '../src/mobile/push/triggers.js';
-import { pointPush } from '../src/operator/notices.js';
+import { resolvedFor } from '../src/mobile/push/triggers.js';
+
+// The point's push left the daemon with the chat (#40): the notifier still knows its kind, which the protocol keeps for older
+// phones, so its payload is written out. The chat's own push left the protocol too (#62).
+const pointPush = (body: string, badge: number): PushPayload => ({ v: 1, kind: 'point', title: 'Ledge', body, url: '/#/chat', badge, tag: 'point' });
 
 const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/SECRET-ENDPOINT-TOKEN';
 const TEXT = 'private-words-of-the-agent';
@@ -228,50 +231,42 @@ describe('push notifier', () => {
     }
   });
 
-  it('the end of a device question: one push to that device only, urgency normal, never the text of the answer', async () => {
+  it('a push for one device goes to that device only, urgency normal', async () => {
     const t = setup();
     t.pushes.set('dev2', { ...t.pushes.get('dev1')!, endpoint: ENDPOINT + '-2' });
     t.visible.add('dev2');
-    await t.n.notify(chatEndPayload(undefined, 3), undefined, 'dev1');
+    await t.n.notify(pointPush('Un point', 3), undefined, 'dev1');
     expect(t.sent).toHaveLength(1);
-    expect(t.sent[0]).toMatchObject({ endpoint: ENDPOINT, urgency: 'normal', topic: 'chat' });
+    expect(t.sent[0]).toMatchObject({ endpoint: ENDPOINT, urgency: 'normal', topic: 'point' });
     // Hidden or not, `only` names who may be told; the visible one gets nothing.
-    await t.n.notify(chatEndPayload(undefined, 3), undefined, 'dev2');
+    await t.n.notify(pointPush('Un point', 3), undefined, 'dev2');
     expect(t.sent).toHaveLength(1);
     t.visible.clear();
-    await t.n.notify(chatEndPayload(undefined, 3), undefined, 'dev2');
+    await t.n.notify(pointPush('Un point', 3), undefined, 'dev2');
     expect(t.sent).toHaveLength(2);
     expect(t.sent[1]!.endpoint).toBe(ENDPOINT + '-2');
   });
 
-  it('chat payloads: the notification of the constraints, the text of the code on an error, a badge', () => {
-    expect(chatEndPayload(undefined, 2)).toEqual({ v: 1, kind: 'chat', title: 'Ledge a répondu', body: 'Touchez pour lire la réponse.', url: '/#/chat', badge: 2, tag: 'chat' });
-    expect(chatEndPayload('busy', 0).body).toBe('Ledge répond déjà à d\'autres questions. Réessayez dans un instant.');
-    expect(chatEndPayload('timeout', 0).body).toBe('Ledge n\'a pas répondu à temps.');
-    expect(chatEndPayload('failed', 0).body).toBe('Ledge n\'a pas pu répondre.');
-    expect(chatEndPayload('cancelled', 0).body).toBe('Question arrêtée.');
-  });
-
-  it('a chat end is not held back by the finished delay, and a device without a subscription gets nothing', async () => {
+  it('a push with no session is not held back by the finished delay, and a device without a subscription gets nothing', async () => {
     const t = setup();
-    await t.n.notify(chatEndPayload(undefined, 0), undefined, 'dev1');
-    await t.n.notify(chatEndPayload(undefined, 0), undefined, 'dev1');
+    await t.n.notify(pointPush('Un point', 0), undefined, 'dev1');
+    await t.n.notify(pointPush('Un point', 0), undefined, 'dev1');
     expect(t.sent).toHaveLength(2);
-    await t.n.notify(chatEndPayload(undefined, 0), undefined, 'nobody');
+    await t.n.notify(pointPush('Un point', 0), undefined, 'nobody');
     expect(t.sent).toHaveLength(2);
   });
 });
 
 describe('push notifier: the device\'s own settings (Réglages)', () => {
   const at = Date.parse('2026-11-05T12:00:00.000Z');
-  const off = (kind: 'finished' | 'chat' | 'decision'): DevicePrefs => ({ ...DEFAULT_DEVICE_PREFS, notify: { ...DEFAULT_DEVICE_PREFS.notify, [kind]: false } });
+  const off = (kind: 'finished' | 'decision'): DevicePrefs => ({ ...DEFAULT_DEVICE_PREFS, notify: { ...DEFAULT_DEVICE_PREFS.notify, [kind]: false } });
 
   it('wanted: each mutable kind follows its switch, requests and questions always go, no settings lets all through', () => {
-    for (const kind of ['finished', 'chat', 'decision'] as const) {
+    for (const kind of ['finished', 'decision'] as const) {
       expect(wanted({ kind }, off(kind), at)).toBe(false);
       expect(wanted({ kind }, DEFAULT_DEVICE_PREFS, at)).toBe(true);
     }
-    const all: DevicePrefs = { ...DEFAULT_DEVICE_PREFS, notify: { finished: false, chat: false, decision: false } };
+    const all: DevicePrefs = { ...DEFAULT_DEVICE_PREFS, notify: { finished: false, decision: false } };
     expect(wanted({ kind: 'request' }, all, at)).toBe(true);
     expect(wanted({ kind: 'question' }, all, at)).toBe(true);
     expect(wanted({ kind: 'finished' }, undefined, at)).toBe(true);
@@ -279,7 +274,7 @@ describe('push notifier: the device\'s own settings (Réglages)', () => {
 
   it('wanted: a pause holds every kind until it ends, but never a resolved', () => {
     const paused: DevicePrefs = { ...DEFAULT_DEVICE_PREFS, quietUntil: '2026-11-05T13:00:00.000Z' };
-    for (const kind of ['request', 'question', 'finished', 'chat', 'decision'] as const) expect(wanted({ kind }, paused, at)).toBe(false);
+    for (const kind of ['request', 'question', 'finished', 'decision'] as const) expect(wanted({ kind }, paused, at)).toBe(false);
     expect(wanted({ kind: 'resolved' }, paused, at)).toBe(true);
     expect(wanted({ kind: 'request' }, paused, Date.parse('2026-11-05T13:00:00.001Z'))).toBe(true);
   });

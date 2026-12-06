@@ -5,7 +5,7 @@ const at = (x: number, name: string | null, width: number, height: number, scale
 const native = vi.hoisted(() => ({ all: [] as unknown[], main: null as unknown }));
 vi.mock('@tauri-apps/api/window', () => ({ availableMonitors: async () => native.all, primaryMonitor: async () => native.main }));
 
-describe('the screens Settings › Notch offers', () => {
+describe('the screens Settings › Island offers', () => {
   afterEach(() => { delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__; });
 
   it('reads every monitor, three too: the primary first, the others by their OS name and number', async () => {

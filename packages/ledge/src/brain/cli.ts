@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { BrainProposalSchema, LEDGE_GIVER, type BrainProposal } from '@ledge/protocol';
 import { connect, type Client } from '../client.js';
 import { CODEX_HOOK_VAR } from '../spawn.js';
-import { SESSION_KEY_VAR } from '../auth.js';
+import { presentedKey } from '../auth.js';
 
 export const BRAIN_WRITE_USAGE = `ledge brain propose <nom|new:<nom>> "<fait>" ["<comment tu le sais>"] [--title "<titre>"] [--when "<quand la lire>"]
                                                                            proposer un fait durable pour une note (l'utilisateur valide ; --title et --when : une nouvelle note)
@@ -54,6 +54,6 @@ export async function runBrainWrite(args: string[], opts: { port?: number; env?:
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: BRAIN_MS }); }
   catch { return { line: 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)', code: 1 }; }
-  try { return await brainWriteOnClient(client, args, by, BRAIN_MS, env[SESSION_KEY_VAR]); }
+  try { return await brainWriteOnClient(client, args, by, BRAIN_MS, presentedKey(env)); }
   finally { await client.close(); }
 }

@@ -39,6 +39,9 @@
 .set-tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:5px;font-size:11px;color:var(--muted-foreground);background:var(--accent);white-space:nowrap}
 .set-tag.ok{color:var(--success);background:var(--status-success-soft)}
 .set-tag.warn{color:var(--warning);background:var(--status-warning-soft);margin-left:8px}
+/* The key recorder holding a « Inactif » tag beside the keys (mockup ledge-shortcuts, state 8). */
+.key-recorder .rec-keys{display:inline-flex;align-items:center;gap:0;border-left:none;padding:0}
+.key-recorder .rec-keys .set-tag.warn{font-weight:500}
 
 /* Switch: a button with role="switch"; the thumb follows aria-checked. */
 .set-switch{position:relative;width:36px;height:20px;flex-shrink:0;border-radius:999px!important;background:var(--muted)!important;border:1px solid var(--input)!important;transition:background-color .15s}
@@ -75,6 +78,13 @@
 
 .set-input{height:32px;padding:0 10px;font-size:13px;background:var(--well)!important}
 .set-input.hex{width:96px}
+/* « Cette machine » (#81): the name field beside its button, in the mono face of the addresses. */
+/* A machine whose daemon changed identity (#81): the old and new identity, what waits, the choice. */
+.machine-identity{gap:8px}.machine-identity>span{flex:none!important}.machine-identity>svg{color:var(--warning)}
+.machine-ids{display:grid;grid-template-columns:max-content 1fr;gap:3px 14px;margin:0;font-size:12px}.machine-ids dt{color:var(--muted-foreground)}.machine-ids dd{margin:0}
+.machine-ids code{font:11px 'Geist Mono',monospace}.machine-why{color:var(--muted-foreground)}.machine-identity .set-actions{margin-top:2px}.machine-identity>.set-well{margin-top:0;align-self:stretch}
+.machine-name{flex-wrap:nowrap;gap:8px;margin-top:0}.machine-name .set-input{width:220px;font-family:'Geist Mono',monospace;border:1px solid var(--border)}
+.machine-name .set-input[aria-invalid=true],.machine-name .set-input[aria-invalid=true]:focus,.machine-name .set-input[aria-invalid=true]:focus-visible{border-color:var(--destructive);outline-color:var(--destructive);box-shadow:0 0 0 1px var(--destructive)}
 .set-input[aria-invalid=true]{border-color:var(--destructive)}
 input[type=checkbox]{accent-color:var(--sidebar-primary);width:16px;height:16px;margin:0}
 input[type=color]{width:34px;height:32px;padding:2px;border-radius:var(--radius-md);cursor:pointer;background:var(--well)}

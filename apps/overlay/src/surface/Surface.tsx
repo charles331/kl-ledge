@@ -16,7 +16,8 @@ import { useSounds } from '../sounds/useSounds';
 import { createSilentPlayer, type SoundPlayer } from '../sounds/player';
 import { useMotionPreferences } from '../motionPreferences';
 import { useI18n } from '../i18n/lang';
-import { onShortcut, onNewSessionShortcut, focusOverlay, releaseFocus } from '../tauri/bridge';
+import { focusOverlay, releaseFocus } from '../tauri/bridge';
+import { useGlobalShortcuts } from '../useGlobalShortcuts';
 import { useNativeFrame } from '../tauri/useNativeFrame';
 
 /** No region at all: nothing on screen takes the mouse, every click goes through (dev-back's `set_frame` 0 × 0). */
@@ -35,6 +36,12 @@ export interface SurfaceProps {
   soundPlayer?: SoundPlayer;
   /** The island's settings from Ledge Desktop: hidden, nothing is drawn and nothing opens; `shows.finished` and `shows.quick` apply. */
   visible?: boolean; shows?: IslandPrefs['shows'];
+  /** The reopen shortcut Settings sets (`Ctrl Alt L`): registered across Windows, swapped live when it changes. */
+  reopenKeys?: string;
+  /** Ctrl Alt T, across Windows: the island's theme only (Desktop's own stays). */
+  onTheme?(): void;
+  /** D on an open card: Do not disturb on (Desktop's switch, shared), which folds the island. */
+  onDnd?(): void;
 }
 
 /** A turn's last reply on one line: its whitespace folded, cut where two lines could never reach. */
@@ -54,7 +61,7 @@ export function cardOf(item: Item, s: Session | undefined): Card | null {
   return { ...base, kind: p.kind, text: p.text };
 }
 
-export function Surface({ screenH, screenW = window.innerWidth, client, dnd, islandPosition = 'center', islandScale = 1, soundPlayer, visible = true, shows = DEFAULT_ISLAND_PREFS.shows }: SurfaceProps) {
+export function Surface({ screenH, screenW = window.innerWidth, client, dnd, islandPosition = 'center', islandScale = 1, soundPlayer, visible = true, shows = DEFAULT_ISLAND_PREFS.shows, reopenKeys = DEFAULT_ISLAND_PREFS.shortcut, onTheme, onDnd }: SurfaceProps) {
   const { sessions, byId, status, lastError } = useDaemon();
   const { t } = useI18n();
   const reduced = useMotionPreferences().reduced;
@@ -89,16 +96,20 @@ export function Surface({ screenH, screenW = window.innerWidth, client, dnd, isl
     if (c.kind === 'failed' && !byId.get(c.id)?.pending) dispatch({ type: 'notice', id: c.id, kind: 'error' });
   } });
   // Ledge's own notices: a rig's question, a decision, a routine (requests), a machine offline (a notice).
-  const ledge = useLedgeNotices({ client, dispatch, byId, status, lastError, t, dnd, visible, onAnswered: cue => sounds.user(cue) });
+  const ledge = useLedgeNotices({ client, dispatch, byId, status, t, dnd, visible, onAnswered: cue => sounds.user(cue) });
 
-  // Ctrl+Alt+L reopens the oldest request still waiting, and takes the focus so its keys arrive; without one it does nothing.
-  useEffect(() => onShortcut(() => {
-    if (!live.current.visible || ctl.state().queue.length === 0) return;
-    dispatch({ type: 'shortcut' });
-    void focusOverlay();
-  }), [ctl, dispatch]);
-  // Ctrl+Alt+N asks Ledge Desktop for a new session.
-  useEffect(() => onNewSessionShortcut(() => { openInLedge({ kind: 'launch' }); }), []);
+  // Across Windows: the reopen shortcut (Ctrl Alt L unless Settings changed it) reopens the oldest request still waiting and takes
+  // the focus so its keys arrive, without one it does nothing; Ctrl Alt N asks Ledge Desktop for a new session; Ctrl Alt T switches
+  // the island's theme.
+  useGlobalShortcuts(reopenKeys, {
+    reopen: () => {
+      if (!live.current.visible || ctl.state().queue.length === 0) return;
+      dispatch({ type: 'shortcut' });
+      void focusOverlay();
+    },
+    newSession: () => { openInLedge({ kind: 'launch' }); },
+    theme: () => { onTheme?.(); }
+  });
   // The island opened from the keyboard gives the focus back once it has left.
   const wasKeyboard = useRef(false);
   useEffect(() => {
@@ -149,7 +160,7 @@ export function Surface({ screenH, screenW = window.innerWidth, client, dnd, isl
     dispatch({ type: 'dismiss' });
   };
 
-  // The open island's keys: Y, N, 1-9, O, Esc. Letters never fire inside the field; Enter on a focused button keeps its click.
+  // The open island's keys: Y, N, 1-9, O, D, Esc. Letters never fire inside the field; Enter on a focused button keeps its click.
   const cardEl = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -161,6 +172,8 @@ export function Surface({ screenH, screenW = window.innerWidth, client, dnd, isl
       if (typing) return;
       const k = e.key.toLowerCase();
       if (k === 'o') { e.preventDefault(); open(); return; }
+      // D turns Do not disturb on, on any card: the island folds and the requests wait in Ledge Desktop.
+      if (k === 'd' && onDnd) { e.preventDefault(); onDnd(); return; }
       if (s.current.kind !== 'ask' || s.ack || !quick) return;
       const pending = byId.get(s.current.id)?.pending;
       if (pending?.kind === 'permission' && k === 'y') { e.preventDefault(); decide(s.current.id, 'accept'); }

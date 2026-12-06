@@ -1,15 +1,13 @@
 import { z } from 'zod';
-import { ATTACHMENTS_MAX, ATTACHMENT_MAX, AttachmentDataSchema, AttachmentErrorSchema, AttachmentGetSchema, AttachmentIdSchema, AttachmentPutSchema, AttachmentRefSchema, AttachmentStoredSchema, ImageUploadSchema, b64Max } from './attachments.js';
+import { ATTACHMENTS_MAX, ATTACHMENT_MAX, AttachmentDataSchema, AttachmentErrorSchema, AttachmentGetSchema, AttachmentIdSchema, AttachmentPutSchema, AttachmentStoredSchema, ImageUploadSchema, b64Max } from './attachments.js';
 import { ContextPrefsSchema, HandoverStateSchema } from './handover.js';
 import { HarnessUsageSchema, UsagePrefsSchema, dropUnknownHarnesses } from './usage.js';
-import { DOING_LABEL_MAX, DOING_TOOL_MAX, OmpApprovalSchema, PendingSchema, SessionSchema, ToolSchema, type Tool } from './session.js';
-import { ActionVarsSchema, ChatActionStateSchema, ChatStepSchema, MAX_PROPOSALS, type CloseHow } from './chat.js';
-import { ChatPointSchema, PointAnswerSchema } from './operator.js';
-import { ActionRiskSchema } from './actions.js';
+import { AdoptFailureSchema, AdoptPathSchema, AdoptStepSchema, DOING_LABEL_MAX, DOING_TOOL_MAX, OmpApprovalSchema, PendingSchema, SessionSchema, ToolSchema, type Tool } from './session.js';
+import type { CloseHow } from './chat.js';
 import { DecisionSchema, NOTE_MAX } from './decisions.js';
 import { ThreadItemSchema } from './thread.js';
 import type { TodoStatus } from './todos.js';
-import { MESSAGE_MAX, RefusalCodeSchema, SEMVER, UpdateFailureSchema } from './messages.js';
+import { MESSAGE_MAX, RefusalCodeSchema, SEMVER, SetupFailedSchema, UpdateFailureSchema } from './messages.js';
 import { BROADCAST_SESSIONS_MAX } from './broadcast.js';
 import { PushSubscriptionSchema } from './push.js';
 import { DeviceKindSchema, DeviceNameSchema } from './mobile.js';
@@ -101,7 +99,9 @@ export type OperationStatus = z.infer<typeof OperationStatusSchema>;
 /** `name_taken`: another project already has that name (case and accents aside), or a session the name given at launch (#15). `folder_taken`: another project has that folder.
  *  `not_found`: no such folder on this PC. */
 /** `not_pending`: the routine answered is no longer waiting for the owner. */
-export const OperationReasonSchema = z.enum([...RefusalCodeSchema.options, 'untypable', 'confirm_required', 'conflict', 'assertion_invalid', 'assertion_expired', 'scheduled', 'folder_taken', 'not_found', 'not_pending', ...ModelRefusalSchema.options]);
+export const OperationReasonSchema = z.enum([...RefusalCodeSchema.options, 'untypable', 'confirm_required', 'conflict', 'assertion_invalid', 'assertion_expired', 'scheduled', 'folder_taken', 'not_found', 'not_pending', ...ModelRefusalSchema.options,
+  /** « Rattacher à Ledge »'s own (AdoptFailureSchema), those the lists above do not already have. */
+  'unsupported', 'not_located', 'pane_not_found', 'process_gone', 'stop_failed', 'resume_failed', 'cancelled']);
 export type OperationReason = z.infer<typeof OperationReasonSchema>;
 
 /** What an adapter knows how to type for a phone, beyond accept, deny and an option number. A phone hides an answer its session's tool cannot give. */
@@ -170,6 +170,9 @@ export const PhoneSessionSchema = SwitchableSessionSchema.pick({
   doing: z.object({ tool: z.string().max(DOING_TOOL_MAX), label: z.string().max(DOING_LABEL_MAX), since: z.string().datetime() }).optional(), pending: PhonePendingSchema.optional(), unread: z.boolean(), handover: z.object({ state: HandoverStateSchema, toName: z.string().max(80).optional() }).strict().optional(),
   /** Absent: the agent has no checklist. */ checklist: PhoneChecklistSummarySchema.optional(),
   /** Started without Ledge (`hook_only`): the phone can neither close nor resume it. */ readOnly: z.literal(true).optional(),
+  /** « Rattacher à Ledge » on a read-only session: what it would do (`adoptPlan`, spec 2026-12-01 rattacher §3.3); absent, not offered. */
+  adopt: z.enum(['pane', 'resume', 'not_located']).optional(),
+  /** A « Rattacher à Ledge » under way: its step. */ adopting: z.object({ step: AdoptStepSchema }).strict().optional(),
   /** Its room in the Atelier (`daemon.atelier`): the user's project it belongs to, placed by the PC as the desktop places it; absent: none (« Sans projet »). */
   projectId: ProjectIdSchema.optional(),
   /** The OpenRig seat it is (`daemon.atelier`): its rig and its role once OpenRig named it. Never the seat's folder. */
@@ -211,50 +214,8 @@ export type Assertion = z.infer<typeof AssertionSchema>;
 export const ConfirmPurposeSchema = z.enum(['register', 'decide', 'launch', 'close', 'act', 'pc', 'terminal', 'rig', 'note', 'project', 'folder', 'rigs', 'forge', 'routine', 'decision']);
 export type ConfirmPurpose = z.infer<typeof ConfirmPurposeSchema>;
 
-/** The phone's chat: no folder, no path, no machine, no free error text; every object is strict, `pick` included. */
-export const PhoneChatStepSchema = ChatStepSchema.pick({ kind: true, id: true, name: true }).strict();
-export type PhoneChatStep = z.infer<typeof PhoneChatStepSchema>;
-
-export const PhoneChatProposalSchema = z.object({
-  project: z.string().max(80), tool: ToolSchema, prompt: z.string().max(TOOL_TEXT_MAX).optional(),
-  launchedId: z.string().optional(), failed: z.literal(true).optional()
-}).strict();
-export type PhoneChatProposal = z.infer<typeof PhoneChatProposalSchema>;
-
-export const PhoneChatRelaySchema = z.object({
-  id: z.string().min(1), name: z.string(), tool: ToolSchema, text: z.string().max(TOOL_TEXT_MAX),
-  status: z.enum(['queued', 'sent']).optional(), sentAt: z.string().datetime().optional(), failed: z.literal(true).optional(),
-  /** With `failed`: why, as the PC's code (never its text). */
-  code: z.string().max(40).optional()
-}).strict();
-export type PhoneChatRelay = z.infer<typeof PhoneChatRelaySchema>;
-
 /** How a close ended the agent: its exit command, or its terminal killed as a last resort. */
 export const CloseHowSchema = z.enum(['exit', 'killed'] as const satisfies readonly CloseHow[]);
-
-/** A session the card closes: no error text, `failed` says the last attempt did not work. */
-export const PhoneChatCloseSchema = z.object({
-  id: z.string().min(1), name: z.string(), tool: ToolSchema,
-  how: CloseHowSchema.optional(), closedAt: z.string().datetime().optional(), failed: z.literal(true).optional()
-}).strict();
-export type PhoneChatClose = z.infer<typeof PhoneChatCloseSchema>;
-
-/** A task the chat proposes to give, as the phone sees it; once given it follows its task. */
-export const PhoneChatTaskSchema = z.object({
-  to: z.string().max(80), toName: z.string().max(80).optional(), title: z.string().max(200), text: z.string().max(TOOL_TEXT_MAX).optional(),
-  taskId: z.string().max(40).optional(), ownerName: z.string().max(80).optional(), state: z.enum(['open', 'taken', 'done', 'refused', 'dropped']).optional(), failed: z.literal(true).optional()
-}).strict();
-export type PhoneChatTask = z.infer<typeof PhoneChatTaskSchema>;
-
-/** A row of the chat's generic card as the phone sees it: no args (the phone applies rows, never args), no error text but its
- *  `code`. A detail too long for the phone comes cut (`detailCut`): such a row can only be refused there, or opened on the PC. */
-export const PhoneChatActionSchema = z.object({
-  action: z.string().min(1).max(40), summary: z.string().max(300), vars: ActionVarsSchema.optional(),
-  detail: z.string().max(TOOL_TEXT_MAX).optional(), detailCut: z.literal(true).optional(), risk: ActionRiskSchema,
-  session: z.string().max(100).optional(),
-  state: ChatActionStateSchema.optional(), doneAt: z.string().datetime().optional(), code: z.string().max(40).optional()
-}).strict();
-export type PhoneChatAction = z.infer<typeof PhoneChatActionSchema>;
 
 /** A task Ledge gave, as the phone sees it: its owner, its state and the start of its result. */
 export const PhoneTaskSchema = z.object({
@@ -292,37 +253,10 @@ export type PhoneRoutineDetail = z.infer<typeof PhoneRoutineDetailSchema>;
 export const ChatErrorCodeSchema = z.enum(['busy', 'timeout', 'cancelled', 'failed']);
 export type ChatErrorCode = z.infer<typeof ChatErrorCodeSchema>;
 
-/** An answer that read the account limits (M3 Q31): its question and when the limits were read. */
-export const ChatLimitsReadSchema = z.object({ qid: OperationIdSchema, at: z.string().datetime() }).strict();
-export type ChatLimitsRead = z.infer<typeof ChatLimitsReadSchema>;
-
-/** A conversation the device keeps (M3 Q33), as « Conversations » lists it: its first question, cut, and how many it holds. */
-export const ChatConversationSummarySchema = z.object({
-  id: z.string().uuid(), startedAt: z.string().datetime(), lastAt: z.string().datetime(), first: z.string().max(200), count: z.number().int().min(1)
-}).strict();
-export type ChatConversationSummary = z.infer<typeof ChatConversationSummarySchema>;
-
-export const PhoneChatTurnSchema = z.object({
-  qid: OperationIdSchema, question: z.string().max(MESSAGE_MAX), askedAt: z.string().datetime(),
-  steps: z.array(PhoneChatStepSchema).max(50), answer: z.string().max(THREAD_TEXT_MAX).optional(), answeredAt: z.string().datetime().optional(),
-  error: ChatErrorCodeSchema.optional(), proposals: z.array(PhoneChatProposalSchema).max(MAX_PROPOSALS).optional(),
-  relay: PhoneChatRelaySchema.optional(), closes: z.array(PhoneChatCloseSchema).min(1).max(MAX_PROPOSALS).optional(), cut: z.literal(true).optional(),
-  tasks: z.array(PhoneChatTaskSchema).min(1).max(MAX_PROPOSALS).optional(),
-  actions: z.array(PhoneChatActionSchema).min(1).max(MAX_PROPOSALS).optional(), ignoredAt: z.string().datetime().optional(),
-  attachments: z.array(AttachmentRefSchema).max(ATTACHMENTS_MAX).optional(),
-  by: z.literal('ledge').optional(), point: ChatPointSchema.optional()
-}).strict();
-export type PhoneChatTurn = z.infer<typeof PhoneChatTurnSchema>;
-
-/** The `chat.history` sent to a phone keeps the most recent turns whose JSON fits: 60 % of `PLAIN_MAX`. */
-export const CHAT_HISTORY_BUDGET = 393_216;
-
 const sessionId = z.string().min(1).max(100);
 /** The request the phone showed, named by its key. */
 const PhoneExpectSchema = PendingSchema.pick({ kind: true, text: true }).extend({ key: z.string().min(1).max(64) });
 
-/** The rows of a card the phone acts on: indexes into the card, none twice. */
-const CardRowsSchema = z.array(z.number().int().min(0).max(MAX_PROPOSALS - 1)).min(1).max(MAX_PROPOSALS).refine(r => new Set(r).size === r.length, 'a row twice');
 
 /** A phone-made change of the PC itself: strict, and backed by a passkey assertion (purpose `pc`). */
 const pcOp = { op: OperationIdSchema, assertion: AssertionSchema.optional() };
@@ -391,25 +325,33 @@ export const TermExitWhySchema = z.enum(['ended', 'gone', 'closed', 'superseded'
 export type TermExitWhy = z.infer<typeof TermExitWhySchema>;
 
 /**
- * A device's own settings, kept by the PC with the device (Réglages on the phone): which notifications it gets, a pause of them
- * all until a moment, and the agent that runs its chat with Ledge. Requests and questions always notify, outside a pause.
- * Not strict, so a file written by a later daemon still reads; a phone's `device.prefs` is checked field by field.
+ * A device's own settings, kept by the PC with the device (Réglages on the phone): which notifications it gets and a pause of them
+ * all until a moment. Requests and questions always notify, outside a pause. Not strict, so a file written by a later daemon
+ * still reads; a phone's `device.prefs` is checked field by field.
+ * The chat's two settings (`notify.chat`, « Réponse de Ledge », and `chatTool`, its agent) left with it (#40, #62, D12): an
+ * older phone still sends them, accepted and ignored, and its snapshot still needs them (`withOlderPhonePrefs`).
  */
 export const DevicePrefsSchema = z.object({
   notify: z.object({
     /** « Le point de Ledge » (the key keeps its first name, « Agent terminé »): the operator's point. */ finished: z.boolean(),
-    /** « Réponse de Ledge »: the end of a question asked from this device. */ chat: z.boolean(),
-    /** « Décision à prendre »: a session puts a decision to the user. */ decision: z.boolean()
+    /** « Décision à prendre »: a session puts a decision to the user. */ decision: z.boolean(),
+    /** #62: ignored. */ chat: z.boolean().optional()
   }),
   /** No notification before this moment (a `resolved` still replaces one already shown); null: no pause. */
   quietUntil: z.string().datetime().nullable(),
-  /** The agent of this device's chat with Ledge; null: the PC's (the one its own chat last used). */
-  chatTool: ToolSchema.nullable()
+  /** #62: ignored. */ chatTool: ToolSchema.nullable().optional()
 });
 export type DevicePrefs = z.infer<typeof DevicePrefsSchema>;
-export const DEFAULT_DEVICE_PREFS: DevicePrefs = { notify: { finished: true, chat: true, decision: true }, quietUntil: null, chatTool: null };
+export const DEFAULT_DEVICE_PREFS: DevicePrefs = { notify: { finished: true, decision: true }, quietUntil: null };
 /** The kinds of notification a device may turn off: the others (requests, questions, `resolved`) are always sent. */
-export type MutableNotification = keyof DevicePrefs['notify'];
+export type MutableNotification = 'finished' | 'decision';
+/** The settings without the chat's two (#62): what the PC keeps, and what a phone sends from the next version on. */
+export const withoutChatPrefs = (p: DevicePrefs): DevicePrefs => ({ notify: { finished: p.notify.finished, decision: p.notify.decision }, quietUntil: p.quietUntil });
+/**
+ * The settings with the chat's two at their old defaults (#62): a phone of 0.73 or before requires them in its snapshot, and a PC of
+ * 0.73 or before in device.prefs, so the phone still sends this for one version.
+ */
+export const withOlderPhonePrefs = (p: DevicePrefs): DevicePrefs => ({ ...p, notify: { ...p.notify, chat: true }, chatTool: null });
 
 /** What the daemon accepts from a phone: this union is the whitelist. */
 export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
@@ -422,9 +364,9 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session.read'), id: sessionId, at: z.string().datetime() }),
   /**
    * Asks for a challenge. One object for every purpose: the gateway refuses a `decide` without `id` and `expect`. A `close`
-   * or `act` names a turn of the chat (`qid`) or a session (`id`, for `session.close` and `session.resume`).
+   * or `act` names a session (`id`, for `session.close` and `session.resume`).
    */
-  z.object({ type: z.literal('confirm.prepare'), purpose: ConfirmPurposeSchema, id: sessionId.optional(), expect: PhoneExpectSchema.optional(), qid: OperationIdSchema.optional(),
+  z.object({ type: z.literal('confirm.prepare'), purpose: ConfirmPurposeSchema, id: sessionId.optional(), expect: PhoneExpectSchema.optional(),
     /** A `pc` challenge: what it is for, and for an update the version it covers. */ action: PcActionSchema.optional(), version: z.string().regex(SEMVER).optional(),
     /** A `rig` challenge: the OpenRig row and the exact answer it covers. */ qitem: z.string().min(1).max(200).optional(), answer: HumanAnswerSchema.optional(),
     /** A `note` challenge: the proposal (a task) and the exact choice it covers. */ task: z.string().min(1).max(40).optional(), choice: BrainChoiceSchema.optional(),
@@ -435,8 +377,7 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
     /** A `folder` challenge for a project being created (issue #2): its name, in place of `project`. */ newProject: ProjectNameSchema.optional(),
     /** A `rigs` challenge: the action (`rigAct`) or the change of seats (`rigSeats`) it covers, exactly as it will be sent. */
     rigAct: OpenRigActionSchema.optional(), rigSeats: z.object({ rig: RigNameSchema, seats: RigSeatCountsSchema }).strict().optional(),
-    /** An `act` challenge for a point row (`qid` and `item`): bound to that row and to its `pointAnswer`, or to its suggestion when `suggest`. */ item: z.string().min(1).max(200).optional(), pointAnswer: PointAnswerSchema.optional(), suggest: z.literal(true).optional(),
-    /** A `launch` challenge without `qid`: the « Nouvelle session » it covers, exactly as it will be sent. */
+    /** A `launch` challenge: the « Nouvelle session » it covers, exactly as it will be sent. */
     launch: PhoneLaunchSchema.optional(),
     /** A `forge` challenge: the request and the action it covers, exactly as they will be sent. */
     forge: z.object({ prId: z.string().min(1).max(500), action: ForgeActionSchema }).strict().optional(),
@@ -472,6 +413,9 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session.resume'), op: OperationIdSchema, id: sessionId, assertion: AssertionSchema.optional() }),
   /** Changes a live session's model and effort, `null` for the agent's own default; answered by `operation.result` and, when refused, `session.model.failed`. */
   z.object({ type: z.literal('session.model'), op: OperationIdSchema, id: sessionId, model: ModelIdSchema.nullable(), effort: EffortSchema.nullable() }),
+  /** « Rattacher à Ledge » on a read-only session (`cancel`: withdraws one still waiting); answered by `operation.result`, then
+   *  `session.adopted` or `session.adopt.failed`. */
+  z.object({ type: z.literal('session.adopt'), op: OperationIdSchema, id: sessionId, cancel: z.literal(true).optional() }),
   /** One message to several sessions (ids); answered by `operation.result` with `sent` and `refused`. */
   z.object({ type: z.literal('session.broadcast'), op: OperationIdSchema, sessions: z.array(sessionId).min(1).max(BROADCAST_SESSIONS_MAX), text: z.string().trim().min(1).max(MESSAGE_MAX) }).strict(),
   /** The models an agent offers on the PC. */
@@ -486,6 +430,7 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('device.rename'), op: OperationIdSchema, name: DeviceNameSchema }),
   /** The device's own settings, whole (`daemon.settings`): applied to the sender only, told back in its next snapshot. */
   z.object({ type: z.literal('device.prefs'), op: OperationIdSchema, prefs: z.object({
+    /** An older phone's `notify.chat` and `chatTool` pass, ignored (#62). */
     notify: DevicePrefsSchema.shape.notify.strict(), quietUntil: DevicePrefsSchema.shape.quietUntil, chatTool: DevicePrefsSchema.shape.chatTool
   }).strict() }).strict(),
   /**
@@ -518,38 +463,22 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
    *  worker shows a `resolved` push, which replaces a request's notification once it is answered elsewhere. */
   z.object({ type: z.literal('push.subscribe'), op: OperationIdSchema, subscription: PushSubscriptionSchema, key: B64U.length(87), resolved: z.literal(true).optional() }),
   z.object({ type: z.literal('push.unsubscribe'), op: OperationIdSchema }),
-  /** The phone's own chat with Ledge. */
-  z.object({ type: z.literal('chat.ask'), qid: OperationIdSchema, text: z.string().trim().max(MESSAGE_MAX), attachments: z.array(AttachmentIdSchema).max(ATTACHMENTS_MAX).optional() }),
-  z.object({ type: z.literal('chat.cancel'), qid: OperationIdSchema }),
-  z.object({ type: z.literal('chat.reset') }),
-  z.object({ type: z.literal('chat.history') }),
-  /** The device's conversations, and one of them (`daemon.conversations`): answered to the asker alone. */
-  z.object({ type: z.literal('chat.conversations') }).strict(),
-  z.object({ type: z.literal('chat.conversation'), id: z.string().uuid() }).strict(),
+  /** #40: the chat, its cards and the operator's point left Ledge (#62: their schemas too). An older phone's message still parses,
+   *  by its name only, so the gateway refuses it by name (D12): `chat.ask` keeps its `qid`, answered with its `chat.error`. */
+  z.object({ type: z.literal('chat.ask'), qid: OperationIdSchema }),
+  ...(['chat.cancel', 'chat.reset', 'chat.history', 'chat.conversations', 'chat.conversation'] as const).map(type => z.object({ type: z.literal(type) })),
   /** An image to store, sent alone before the message that names it; no `id`, and at most `ATTACHMENT_MAX` bytes. */
   AttachmentPutSchema.pick({ type: true, requestId: true }).extend({ image: ImageUploadSchema.extend({ data: z.string().min(1).max(b64Max(ATTACHMENT_MAX)) }) }),
   AttachmentGetSchema.pick({ type: true, requestId: true, attachment: true, preview: true }),
-  z.object({ type: z.literal('chat.relay'), op: OperationIdSchema, qid: OperationIdSchema }),
-  /** Takes the card's queued instruction back out of the queue, as the local `session.relay.cancel`. */
-  z.object({ type: z.literal('chat.relay.cancel'), op: OperationIdSchema, qid: OperationIdSchema }),
-  z.object({ type: z.literal('chat.launch'), op: OperationIdSchema, qid: OperationIdSchema, rows: CardRowsSchema.optional(), assertion: AssertionSchema.optional() }),
   /** « Nouvelle session » (M2 §9): passkey, purpose `launch`, over this very launch. Applied, its result names the new session (`id`). */
   z.object({ type: z.literal('session.launch'), op: OperationIdSchema, launch: PhoneLaunchSchema, assertion: AssertionSchema.optional() }).strict(),
-  z.object({ type: z.literal('chat.close'), op: OperationIdSchema, qid: OperationIdSchema, rows: CardRowsSchema.optional(), assertion: AssertionSchema.optional() }),
-  /** A row of the turn's task card: given by Ledge. */
-  z.object({ type: z.literal('chat.task'), op: OperationIdSchema, qid: OperationIdSchema, row: z.number().int().min(0).max(MAX_PROPOSALS - 1) }),
-  /** Rows of the turn's generic card (action registry spec §5): `confirmed` as the local `chat.act`; a row whose action asks
-   *  for a device check (`phone`) needs one assertion, purpose `act`, over the turn. */
-  z.object({ type: z.literal('chat.act'), op: OperationIdSchema, qid: OperationIdSchema, rows: CardRowsSchema.optional(), confirmed: z.literal(true).optional(), assertion: AssertionSchema.optional(),
-    /** « Refuser », as the local `chat.act`: no passkey, no confirmation. */
-    deny: z.literal(true).optional() }),
-  /** « Ignorer » the turn's cards, or `undo` (« Revoir »), as the local `chat.ignore`. */
-  z.object({ type: z.literal('chat.ignore'), op: OperationIdSchema, qid: OperationIdSchema, undo: z.literal(true).optional() }),
-  /** The operator's point: `point.act` answers a row, `point.later` sets the point aside, `operator.read` marks events read for this device. */
-  z.object({ type: z.literal('point.act'), op: OperationIdSchema, qid: OperationIdSchema, item: z.string().min(1).max(200), answer: PointAnswerSchema.optional(), /** Applies the row's suggestion instead of answering it (exactly one of `answer` and `suggest`). */ suggest: z.literal(true).optional(),
-    /** A destructive answer says it was confirmed on the phone; the device check (`assertion`) is bound to this item and this answer. */ confirmed: z.literal(true).optional(), assertion: AssertionSchema.optional() }),
-  z.object({ type: z.literal('point.later'), op: OperationIdSchema, qid: OperationIdSchema }),
-  z.object({ type: z.literal('operator.read'), op: OperationIdSchema, eventId: z.number().int().min(0) }),
+  /** #40: an older phone's chat cards and point rows, by their name and `op` only, so each is answered `not_offered` (#62). */
+  // One object each, not mapped from a list: the gateway narrows them by name, which a union of names in one object defeats.
+  z.object({ type: z.literal('chat.relay'), op: OperationIdSchema }), z.object({ type: z.literal('chat.relay.cancel'), op: OperationIdSchema }),
+  z.object({ type: z.literal('chat.launch'), op: OperationIdSchema }), z.object({ type: z.literal('chat.close'), op: OperationIdSchema }),
+  z.object({ type: z.literal('chat.task'), op: OperationIdSchema }), z.object({ type: z.literal('chat.act'), op: OperationIdSchema }),
+  z.object({ type: z.literal('chat.ignore'), op: OperationIdSchema }), z.object({ type: z.literal('point.act'), op: OperationIdSchema }),
+  z.object({ type: z.literal('point.later'), op: OperationIdSchema }), z.object({ type: z.literal('operator.read'), op: OperationIdSchema }),
   /** The user's answer to a proposal about the notes (brain spec, lot 4): a `yes` carries an assertion of purpose `note` bound to the
    *  task and that exact choice; a `no` needs none. */
   z.object({ type: z.literal('brain.answer'), op: OperationIdSchema, task: z.string().min(1).max(40), choice: BrainChoiceSchema, assertion: AssertionSchema.optional() }),
@@ -649,6 +578,7 @@ export const PhoneServerMessageSchema = z.discriminatedUnion('type', [
     /** The daemon sends `session.checklist` and a session's `checklist` summary. */ checklist: z.literal(true).optional(),
     /** `update`: the daemon can install a version and restart (npm, systemd); `restart`: it can restart (systemd). */ update: z.literal(true).optional(), restart: z.literal(true).optional(),
     /** The daemon takes `session.close` and `session.resume`. */ sessionClose: z.literal(true).optional(),
+    /** The daemon takes `session.adopt` (« Rattacher à Ledge »). */ adopt: z.literal(true).optional(),
     /** The daemon streams a session's terminal (`term.open`). */ terminal: z.literal(true).optional(),
     /** The PC lets a phone type into a terminal (`term.hold`): its setting is on. */ terminalInput: z.literal(true).optional(),
     /** `term.open` takes `helper`: a subagent's terminal is its parent's, read-only for good. Absent (an older PC, which would drop
@@ -715,28 +645,23 @@ export const PhoneServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('models.listing'), tool: ToolSchema, models: z.array(PhoneModelChoiceSchema).max(40), error: z.literal(true).optional() }),
   /** A model change that was accepted and then failed (the agent could not restart). */
   z.object({ type: z.literal('session.model.failed'), id: z.string(), reason: ModelRefusalSchema }),
+  /** A « Rattacher à Ledge » done: the session is Ledge's now (`resume`: it was restarted on its conversation in Ledge's tmux). */
+  z.object({ type: z.literal('session.adopted'), id: z.string(), path: AdoptPathSchema }),
+  /** A « Rattacher à Ledge » that was accepted and then did not happen. */
+  z.object({ type: z.literal('session.adopt.failed'), id: z.string(), reason: AdoptFailureSchema,
+    /** `resume_failed`: the exit code of the resumed agent that quit at once (« claude a quitté au démarrage (code 1) »), when
+     *  known. Never the daemon's own words, which may hold a path. */
+    exitCode: z.number().int().optional() }),
   /** A session's slash commands; `error`: they could not be read (the agent is not listed, or did not answer in time): a command typed by hand still goes. */
   z.object({ type: z.literal('session.commands.listing'), id: z.string(), commands: z.array(PhoneSlashCommandSchema).max(PHONE_COMMANDS_MAX), error: z.literal(true).optional() }),
   /** A queue row's state, answering `openrig.row`: `row`, or `error`. */
   z.object({ type: z.literal('openrig.rowState'), qitem: z.string(), row: PhoneRigRowSchema.optional(), error: PhoneRowErrorSchema.optional() }),
-  z.object({ type: z.literal('chat.history'), turns: z.array(PhoneChatTurnSchema).max(50) }),
-  z.object({ type: z.literal('chat.step'), qid: OperationIdSchema, step: PhoneChatStepSchema }),
-  /** The whole text so far, not an increment. */
-  z.object({ type: z.literal('chat.delta'), qid: OperationIdSchema, text: z.string().max(THREAD_TEXT_MAX) }),
-  z.object({ type: z.literal('chat.done'), qid: OperationIdSchema, turn: PhoneChatTurnSchema }),
+  /** #40: the chat left Ledge; an older phone's `chat.ask` still ends with its turn's error (#62: the other `chat.*` are gone). */
   z.object({ type: z.literal('chat.error'), qid: OperationIdSchema, code: ChatErrorCodeSchema }),
-  /** The current conversation's answers that read the account limits, and when (M3 Q31): a phone shows the limits under each. Sent after a
-   *  `chat.history` or a `chat.done` that touches one, apart from the turn so that an older phone, whose turn schema is strict, loses nothing. */
-  z.object({ type: z.literal('chat.limits'), reads: z.array(ChatLimitsReadSchema).max(50) }),
-  /** The device's conversations (M3 Q33): the current one once it has a question, and the ones put away, the most recent first. */
-  z.object({ type: z.literal('chat.conversations'), current: ChatConversationSummarySchema.optional(), past: z.array(ChatConversationSummarySchema).max(200) }),
-  /** One conversation, read-only, as `chat.history` gives its turns (`limits` as `chat.limits`); `error`: it is no longer kept. */
-  z.object({ type: z.literal('chat.conversation'), id: z.string().uuid(), turns: z.array(PhoneChatTurnSchema).max(50).optional(),
-    limits: z.array(ChatLimitsReadSchema).max(50).optional(), error: z.literal('unknown').optional() }),
   /** The daemon updating or restarting itself, whoever asked: npm runs, then the service restarts (the link drops right after). */
   z.object({ type: z.literal('daemon.progress'), version: z.string().max(40), step: z.enum(['installing', 'restarting']) }),
-  /** Nothing was changed. Never npm's output nor a command: both hold the PC's paths. */
-  z.object({ type: z.literal('daemon.failed'), version: z.string().max(40), reason: UpdateFailureSchema }),
+  /** Nothing was changed, unless `setup` (the version is installed, its setup failed). Never npm's output nor a command: both hold the PC's paths. */
+  z.object({ type: z.literal('daemon.failed'), version: z.string().max(40), reason: UpdateFailureSchema, setup: SetupFailedSchema }),
   /** The tasks Ledge gave, open or closed lately, after each snapshot; then each change. */
   z.object({ type: z.literal('tasks'), tasks: z.array(PhoneTaskSchema).max(200) }),
   z.object({ type: z.literal('task.updated'), task: PhoneTaskSchema }),

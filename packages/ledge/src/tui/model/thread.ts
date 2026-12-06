@@ -1,4 +1,4 @@
-import type { AttachmentRef, RigRow, ThreadItem, ToolItem } from '@ledge/protocol';
+import { remoteAddress, type AttachmentRef, type RigRow, type ThreadItem, type ToolItem } from '@ledge/protocol';
 import { OPEN_TURNS, turns, type Turn } from '@ledge/ui/thread/turns';
 import { rawTarget, SPINNER } from '@ledge/ui/thread/tools';
 import type { Glyphs } from '../glyphs.js';
@@ -22,6 +22,12 @@ export const DIFF_MAX = 30;
 export const CAP = { tool: 3, error: 3, message: 3, notice: 2, permission: 3, helper: 2 } as const;
 /** The cells a running action's time takes, « 10 min 00 » included, so that it ticking never moves the rest. */
 const LIVE_PAD = 9;
+/** A session as a thread line names it: its name in bold, and when it is on another machine (`PC:Nova`, #81) the machine after it,
+ *  dim: « Nova (PC) ». A local one keeps its bare name. */
+export function whoSegs(address: string): Seg[] {
+  const remote = remoteAddress(address);
+  return remote ? [{ text: remote.name, color: C.fg, bold: true }, { text: ` (${remote.machine})`, color: C.dim }] : [{ text: address, color: C.fg, bold: true }];
+}
 
 /** `text` cut into lines of at most `width` cells, at spaces when it can; its own newlines kept. */
 export function wrap(text: string, width: number): string[] {
@@ -105,13 +111,31 @@ function itemLines(it: ThreadItem, o: Opts): Line[] {
       return row([{ text: `  ${g.helper} `, color: C.violet }], [{ text: it.agentType ? `${it.agentType} ` : '', color: C.dim }, { text: oneLine(it.task), color: C.violet }],
         [{ text: it.state === 'working' ? t.state.working : t.session.helperDone, color: C.faint }], width, { indent: 4, max: o.cap(CAP.helper), more: more() });
     case 'sent': {
+      // A send its daemon keeps while the other machine is down (#81): « … en attente : VM n'est pas joignable ».
+      if (it.status === 'sending' && it.held?.why === 'down')
+        return message([{ text: `${t.session.sentTo} `, color: C.dim }, ...whoSegs(it.to)], it.summary ?? it.text, [{ text: `… ${t.session.held(it.held.machine)}`, color: C.faint }]);
       const status = it.status === 'read' ? `${g.ok}${g.ok} ` : it.status === 'delivered' ? `${g.ok} ` : '';
-      return message([{ text: `${t.session.sentTo} `, color: C.dim }, { text: it.to, color: C.fg, bold: true }], it.summary ?? it.text,
+      return message([{ text: `${t.session.sentTo} `, color: C.dim }, ...whoSegs(it.to)], it.summary ?? it.text,
         [{ text: `${status}${t.session.sent[it.status]}`, color: it.status === 'failed' ? C.red : it.status === 'sending' ? C.faint : C.green }]);
     }
-    case 'received': return message([{ text: `${t.session.receivedFrom} `, color: C.dim }, { text: it.from, color: C.fg, bold: true }], it.text, null);
+    case 'received': return message([{ text: `${t.session.receivedFrom} `, color: C.dim }, ...whoSegs(it.from)], it.text, null);
     // A task the session handed over (#92): its plain line says to whom; the summary alone is the title.
-    case 'notice': return row([{ text: '  · ', color: C.faint }], [{ text: oneLine(it.outgoing ? it.text : it.summary ?? it.text), color: C.faint }], null, width, { max: o.cap(CAP.notice), more: more() });
+    // « Rattacher à Ledge »: the moment it came under Ledge, a dated rule across the thread (docs/mockups/ledge-rattacher.html s9 D).
+    case 'notice': if (it.adopted) return [[{ text: `── ${it.adopted === 'pane' ? t.adopt.markPane : t.adopt.markResume} · ${clock(it.at)} ──`, color: C.dim }]];
+      // An expired send whose wait an older daemon did not say keeps today's line and its reason, which says it.
+      if (it.dropped && (it.task ? it.dropped.code === 'task_expired' : it.dropped.code !== 'task_expired') && (it.dropped.code !== 'expired' || it.dropped.days !== undefined)) {
+        // A send to another machine given up before it arrived, or a task whose result expired there (#81): a warning line.
+        const d = it.dropped;
+        const remote = remoteAddress(d.address);
+        const to = remote ? `${remote.name} (${remote.machine})` : d.address;
+        const said = d.code === 'task_expired' ? t.session.taskExpired(it.task ?? '', d.machine) : t.session.dropped[d.code](to, d.machine, d.days ?? 0);
+        return row([{ text: '  · ', color: C.yellow }], [{ text: said, color: C.yellow }], null, width, { max: o.cap(CAP.notice), more: more() });
+      }
+      {
+        // A task from a session on another machine says whose it is: « Tâche de Nova (PC) · t-41 … » (mockup ledge-cross-machine, scenario 3).
+        const from = it.task && !it.outgoing && it.name && remoteAddress(it.name) ? `${t.session.taskFrom} ${remoteAddress(it.name)!.name} (${remoteAddress(it.name)!.machine}) · ` : '';
+        return row([{ text: '  · ', color: C.faint }], [{ text: `${from}${oneLine(it.outgoing ? it.text : it.summary ?? it.text)}`, color: C.faint }], null, width, { max: o.cap(CAP.notice), more: more() });
+      }
   }
 }
 
@@ -128,7 +152,9 @@ export function foldedLine(turn: Turn, o: Pick<Opts, 't' | 'g'>): Line {
 export type RigElement = { raw: string; title: string; reply?: { peer: Peer; text: string } };
 /** `heads`: each OpenRig element's first line, where its selection mark goes (`markRig`). */
 /** `cards`: the row each OpenRig task card is about, by its key (the rows to read while the card is in view). */
-export type ThreadView = { lines: Line[]; keys: string[]; turns: Map<string, string>; rig: Map<string, RigElement>; heads: Map<string, number>; cards: Map<string, string> };
+/** `remote`: the address of each message received from a session on another machine, by its key: selected like an OpenRig element,
+ *  it puts its sender's address at the head of the bar (mockup ledge-cross-machine, scenario 3). */
+export type ThreadView = { lines: Line[]; keys: string[]; turns: Map<string, string>; rig: Map<string, RigElement>; heads: Map<string, number>; cards: Map<string, string>; remote: Map<string, string> };
 
 /** The rows of the task cards with a line between `top` and `bottom` (line indexes), once each. */
 export function cardsInView(v: Pick<ThreadView, 'keys' | 'cards'>, top: number, bottom: number): string[] {
@@ -163,7 +189,7 @@ function rawOf(it: RigItem, packets: Map<string, RigItem[]>, t: Messages): { raw
  *  one line (unless unfolded), a stuck sweep left out. */
 export function threadView(items: ThreadItem[], o: Omit<Opts, 'cap'> & { unfolded: boolean }): ThreadView {
   const all = turns(items);
-  const lines: Line[] = [], keys: string[] = [], turnOf = new Map<string, string>(), rig = new Map<string, RigElement>(), heads = new Map<string, number>(), cards = new Map<string, string>();
+  const lines: Line[] = [], keys: string[] = [], turnOf = new Map<string, string>(), rig = new Map<string, RigElement>(), heads = new Map<string, number>(), cards = new Map<string, string>(), remote = new Map<string, string>();
   const opts: Opts = { ...o, cap: n => (o.unfolded ? Infinity : n) };
   // OpenRig's elements drawn in the width less their gutter.
   const inner: Opts = { ...opts, width: o.width - GUTTER };
@@ -199,7 +225,11 @@ export function threadView(items: ThreadItem[], o: Omit<Opts, 'cap'> & { unfolde
           continue;
         }
       }
-      if (!r) { push(it.id, itemLines(it, opts)); continue; }
+      if (!r) {
+        if (it.kind === 'received' && remoteAddress(it.from)) { heads.set(it.id, lines.length); remote.set(it.id, it.from); }
+        push(it.id, itemLines(it, opts));
+        continue;
+      }
       heads.set(it.id, lines.length);
       if (r.kind === 'notice' && r.rig.kind === 'handoff' && r.rig.qitem && r.status !== 'refused') cards.set(it.id, r.rig.qitem);
       push(it.id, gutter(rigLines(r, inner)));
@@ -209,12 +239,12 @@ export function threadView(items: ThreadItem[], o: Omit<Opts, 'cap'> & { unfolde
       if (o.raws?.has(it.id)) push(it.id, gutter(rawBox(raw, title, inner)));
     }
   });
-  return { lines, keys, turns: turnOf, rig, heads, cards };
+  return { lines, keys, turns: turnOf, rig, heads, cards, remote };
 }
 
 /** The OpenRig element key b and r act on: the lowest one with a line in the view (`top`…`bottom`, line indexes). */
-export function selectedRig(v: Pick<ThreadView, 'keys' | 'rig'>, top: number, bottom: number): string | undefined {
-  for (let i = Math.min(bottom, v.keys.length - 1); i >= Math.max(0, top); i--) { const k = v.keys[i]!; if (v.rig.has(k)) return k; }
+export function selectedRig(v: Pick<ThreadView, 'keys' | 'rig'> & Partial<Pick<ThreadView, 'remote'>>, top: number, bottom: number): string | undefined {
+  for (let i = Math.min(bottom, v.keys.length - 1); i >= Math.max(0, top); i--) { const k = v.keys[i]!; if (v.rig.has(k) || v.remote?.has(k)) return k; }
   return undefined;
 }
 

@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Session, Tool } from '@ledge/protocol';
 import { pickName } from '@ledge/protocol';
 import { paths } from './paths.js';
-import { sessionKey, SESSION_KEY_VAR } from './auth.js';
+import { sessionKey, sessionKeyFile, writeSessionKeyFile, SESSION_KEY_FILE_VAR, SESSION_KEY_VAR } from './auth.js';
 import { SEAT_VARS, type Tmux } from './tmux.js';
 import { claudeTranscriptPath } from './daemon/transcript.js';
 
@@ -116,12 +116,11 @@ export const AGY_PANE_VAR = 'LEDGE_AGY_PANE';
 export const CODEX_ENV_VAR = 'LEDGE_CODEX_SESSION';
 export const CODEX_HOOK_VAR = 'LEDGE_CODEX_HOOK_SESSION';
 
-/** Extra agent arguments naming the session for its hooks (see `CODEX_HOOK_VAR`), and its key with them: a shared Codex daemon's
- *  environment holds another session's. */
+/** Extra agent arguments naming the session for its hooks (see `CODEX_HOOK_VAR`), and where its key is: a shared Codex daemon's
+ *  environment holds another session's. The file's path, never the key: Codex's command line is open to `ps`. */
 export function agentIdArgs(tool: Tool, id: string): string[] {
   if (tool !== 'codex') return [];
-  const key = sessionKey(id);
-  return ['-c', `shell_environment_policy.set.${CODEX_HOOK_VAR}="${id}"`, ...(key ? ['-c', `shell_environment_policy.set.${SESSION_KEY_VAR}="${key}"`] : [])];
+  return ['-c', `shell_environment_policy.set.${CODEX_HOOK_VAR}="${id}"`, ...(sessionKey(id) ? ['-c', `shell_environment_policy.set.${SESSION_KEY_FILE_VAR}=${JSON.stringify(sessionKeyFile(id))}`] : [])];
 }
 
 /** Claude Code arguments that pick the conversation themselves: Ledge then names none. */
@@ -156,15 +155,23 @@ export function agentEnv(base: NodeJS.ProcessEnv, extra: Record<string, string>)
   // Launched from inside a Ledge session (an agent's own command): the agent is not the seat that session may be.
   const fromSession = base.LEDGE_SESSION !== undefined;
   for (const [k, v] of Object.entries(base)) {
-    if (v !== undefined && k !== 'TMUX' && !k.startsWith('TMUX_') && !PARENT_AGENT.has(k) && !(fromSession && SEAT.has(k))) env[k] = v;
+    if (v !== undefined && k !== 'TMUX' && !k.startsWith('TMUX_') && !CODEX_THREAD.has(k) && !PARENT_AGENT.has(k) && !(fromSession && SEAT.has(k))) env[k] = v;
   }
   return { ...env, ...extra };
 }
 
 const SEAT = new Set<string>(SEAT_VARS);
 export { SEAT_VARS };
-/** What the pane must not have from the server's global environment: a launching agent's variables, and a seat's identity the launch does not give. */
-export const unsetFor = (env: Record<string, string>): string[] => [...PARENT_AGENT_VARS, ...SEAT_VARS.filter(v => env[v] === undefined)];
+/**
+ * What a Codex thread's override gives the commands it runs (agentIdArgs): that session's id and key file. In another
+ * agent's environment (launched from a Codex shell, or from a tmux server such a shell started) they would make it
+ * present itself as the Codex session, whose key file `presentedKey` prefers to its own key.
+ */
+export const CODEX_THREAD_VARS = [CODEX_HOOK_VAR, SESSION_KEY_FILE_VAR] as const;
+const CODEX_THREAD = new Set<string>(CODEX_THREAD_VARS);
+/** What the pane must not have from the server's global environment: a launching agent's variables, a Codex thread's
+ *  identity, and a seat's identity the launch does not give. */
+export const unsetFor = (env: Record<string, string>): string[] => [...PARENT_AGENT_VARS, ...CODEX_THREAD_VARS.filter(v => env[v] === undefined), ...SEAT_VARS.filter(v => env[v] === undefined)];
 
 export interface SpawnOptions {
   tool: TmuxTool;
@@ -203,6 +210,7 @@ export async function spawnSession(opts: SpawnOptions): Promise<Session> {
   // the file passed as $0, so the session can die naturally and the code is still readable.
   const command = opts.recordExit ? ['sh', '-c', '"$@"; echo $? > "$0"', exitFile(id), ...agent] : agent;
   const key = sessionKey(id);
+  if (key && opts.tool === 'codex' && !opts.command) await writeSessionKeyFile(id, key);
   const paneEnv = agentEnv(env, { LEDGE_SESSION: id, LEDGE_TOOL: opts.tool, ...(key ? { [SESSION_KEY_VAR]: key } : {}), LEDGE_NAME: name, ...(opts.tool === 'codex' ? { [CODEX_ENV_VAR]: id } : {}) });
   // No session, no one to remove the private settings file written for it: it goes with the failed launch, unless a
   // live session of that id (a duplicate refused by tmux) is the one using it.

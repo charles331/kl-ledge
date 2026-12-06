@@ -1,5 +1,3 @@
-import { actionCopy } from '@ledge/ui/chat/actionCopy';
-import { pointCopy } from '@ledge/ui/chat/pointCopy';
 import { formatBytes } from '@ledge/ui/images/encode';
 import type { Messages } from './lang.js';
 import type { DeviceWord } from '@ledge/fleet';
@@ -64,7 +62,17 @@ export const en: Messages = {
     you: 'You', unfold: 'unfold', fold: 'fold', actions: n => `${n} ${plural(n, 'action', 'actions')}`,
     files: n => `${n} ${plural(n, 'file changed', 'files changed')}`,
     since: (label, t) => `${label} · for ${t}`,
-    wants: name => `${name} wants to run`, colon: ':', sentTo: 'sent to', receivedFrom: 'from',
+    wants: name => `${name} wants to run`, colon: ':', sentTo: 'sent to', receivedFrom: 'received from',
+    taskFrom: 'Task from',
+    held: (m: string) => `waiting: ${m} cannot be reached`,
+    dropped: {
+      // How long it waited is the daemon's: 7 days towards a declared machine, 30 towards a declaring one.
+        expired: (to: string, m: string, days: number) => `Message to ${to} dropped: ${m} unreachable for ${days} days`,
+      identity: (to: string, m: string) => `Message to ${to} dropped: ${m}’s new identity was accepted without sending it`,
+      removed: (to: string, m: string) => `Message to ${to} dropped: ${m} was removed from your machines`
+    },
+    taskExpired: (id: string, m: string) => `Task ${id} expired on ${m} before its result reached you`,
+    senderAddress: 'the sender’s address',
     decision: { accept: 'allowed', deny: 'denied', always: 'always allowed', unknown: 'answered in the terminal' },
     above: n => `↑ ${n} above`, scrolled: (above, below) => `${above ? `↑ ${above} above · ` : ''}↓ ${below} · G end`,
     sent: { sending: 'sending…', delivered: 'delivered', read: 'read', failed: 'failed' },
@@ -124,6 +132,24 @@ export const en: Messages = {
     tooLarge: 'Image too large, even reduced', notImage: 'This file is not an image', failed: 'Image not sent',
     max: '5 images per message at most', dialog: 'Answer the question first, the image will go after', none: 'No image in the clipboard',
     openFailed: (why: string) => `Image not opened: ${why}`
+  },
+  adopt: {
+    action: 'Bring into Ledge', yes: 'bring in', no: 'cancel', retry: 'Try again', resumeHere: 'Resume in Ledge',
+    confirm: n => `Bring ${n} into Ledge? Resumed there at its next pause; its terminal goes back to the shell.`,
+    confirmEnded: n => `Bring ${n} into Ledge? Resumed there on the same conversation.`,
+    waiting: n => `bringing in: waiting for ${n} to pause`, stopping: 'bringing in: stopping it in its terminal…', resuming: 'bringing in: resuming in Ledge…',
+    failed: {
+      resume_failed: why => `bringing in failed: the resume failed (${why})`,
+      process_gone: 'bringing in failed: stopped, conversation not resumable',
+      stop_failed: 'bringing in failed: it did not stop, nothing changed',
+      pane_not_found: 'bringing in failed: tmux pane not found',
+      not_located: 'cannot bring in: Ledge does not know where it runs',
+      no_conversation: 'bringing in refused: conversation not found'
+    },
+    done: n => `${n} is in Ledge now.`, cancelled: n => `Bringing ${n} into Ledge cancelled: nothing changed.`,
+    busy: n => `${n} is already being brought into Ledge.`, unsupported: 'Bringing into Ledge works for Claude Code and Codex only.',
+    readOnly: n => `${n} is read-only: bring it into Ledge with a, or answer in its terminal.`,
+    markPane: 'Brought into Ledge · in its tmux pane', markResume: 'Brought into Ledge · same conversation'
   },
   toast: {
     answerFailed: why => `Answer not sent: ${why}`,

@@ -1,0 +1,77 @@
+/* Spec #81 mockup: only what the mockup page needs, on the desktop's own tokens. */
+
+/* ── The mockup page around the window (not app UI), as in shortcuts.css. ── */
+#root { min-height: 100vh; height: auto; padding: 12px 18px 10px; gap: 10px; background: color-mix(in srgb, var(--background) 88%, var(--foreground)); }
+.mock-bar { flex-shrink: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 10px; border: 1px dashed color-mix(in srgb, var(--info) 55%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--info) 7%, var(--background)); font-size: 12px; }
+.mock-tag { height: 20px; padding: 0 8px; display: inline-flex; align-items: center; border-radius: 999px; background: var(--info); color: var(--background); font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.mock-group { display: flex; flex-wrap: wrap; gap: 4px; }
+.mock-group button, .mock-theme { height: 26px; padding: 0 10px; border-radius: 999px !important; border: 1px solid var(--border) !important; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; }
+.mock-group button:hover, .mock-theme:hover { color: var(--foreground); border-color: var(--input) !important; }
+.mock-group button[aria-checked=true] { background: var(--info) !important; border-color: transparent !important; color: var(--background); font-weight: 500; }
+.mock-window { height: 760px; flex-shrink: 0; width: 100%; max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--input); border-radius: 10px; background: var(--background); box-shadow: var(--shadow-overlay); transform: translateZ(0); }
+.mock-window .application { flex: 1; min-height: 0; height: auto; }
+.mock-window.place-tui, .mock-window.place-phone { background: color-mix(in srgb, var(--background) 94%, var(--foreground)); }
+
+/* ── The sender from another machine: the machine muted beside the name, the address as the tooltip. ── */
+.xm-who { font-weight: 500; color: var(--foreground); }
+.xm-machine { font-weight: 400; color: var(--muted-foreground); }
+.notice-title .xm-who { font-weight: inherit; color: inherit; }
+.xm-waiting { color: var(--warning) !important; }
+
+/* ── A session page reduced to its thread (the IDE's tabs and composer around it do not change). ── */
+.xm-session { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.xm-session-head { flex: none; display: flex; align-items: baseline; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.xm-session-head span { color: var(--muted-foreground); font-size: 12px; }
+.xm-session .session-thread { flex: 1; min-height: 0; overflow: auto; padding: 16px 0 24px; }
+
+/* ── `ledge tui` (the terminal's own palette, as in the other TUI mockups). ── */
+.xm-tui-pair { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px; overflow: auto; }
+.tui { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.tui figcaption { font-size: 12px; color: var(--muted-foreground); }
+.tui pre { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); font: 12.5px/17px 'Geist Mono', ui-monospace, monospace; white-space: pre; --t-bg: #fbfbfa; --t-bar: #ecebe8; --t-fg: #1d1d1f; --t-dim: #5d5d62; --t-faint: #9a9aa0; --t-sel: #e6e4df; --t-coral: #c2412d; --t-yellow: #9a6700; --t-green: #1a7f37; --t-key: #e2e0db; background: var(--t-bg); color: var(--t-fg); width: 640px; }
+:root[data-theme=dark] .tui pre { --t-bg: #0f0f10; --t-bar: #1b1b1d; --t-fg: #e8e8e8; --t-dim: #9a9a9a; --t-faint: #6f6f74; --t-sel: #26262a; --t-coral: #ff7a63; --t-yellow: #facc15; --t-green: #4ade80; --t-key: #2c2c30; }
+.tui .dim { color: var(--t-dim); } .tui .faint { color: var(--t-faint); } .tui .coral { color: var(--t-coral); } .tui .yellow { color: var(--t-yellow); } .tui .green { color: var(--t-green); }
+.tui b { font-weight: 700; } .tui .tb { background: var(--t-bar); display: inline-block; width: 100%; } .tui .sel { background: var(--t-sel); display: inline-block; width: 100%; }
+.tui .key { background: var(--t-key); padding: 0 3px; border-radius: 3px; }
+
+/* ── The phone, if Guillaume wants it (the phone app's look, simplified). ── */
+.xm-phone-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.xm-if { margin: 0; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--warning); background: var(--status-warning-soft); }
+.xm-phone { width: 380px; height: 640px; border-radius: 34px; border: 8px solid color-mix(in srgb, var(--foreground) 85%, var(--background)); background: var(--background); overflow: hidden; display: flex; flex-direction: column; }
+.xm-phone header { display: flex; align-items: baseline; gap: 8px; padding: 18px 16px 12px; border-bottom: 1px solid var(--border); font-size: 15px; }
+.xm-phone header .back { color: var(--muted-foreground); font-size: 20px; }
+.xm-phone header small { color: var(--muted-foreground); font-size: 12px; }
+.xm-phone-thread { flex: 1; padding: 14px; display: flex; flex-direction: column; gap: 8px; overflow: auto; font-size: 14px; }
+.xm-time { align-self: center; font-size: 11px; color: var(--muted-foreground); }
+.xm-bubble { align-self: flex-start; max-width: 88%; padding: 9px 12px; border-radius: 16px 16px 16px 4px; border: 1px solid var(--border); background: var(--card); display: flex; flex-direction: column; gap: 4px; }
+.xm-bubble p { margin: 0; line-height: 1.45; }
+.xm-bubble-who { font-size: 12px; color: var(--muted-foreground); }
+.xm-bubble-who b { color: var(--foreground); font-weight: 600; }
+.xm-line { font-size: 12.5px; color: var(--muted-foreground); padding: 6px 10px; border-left: 2px solid var(--border); }
+.xm-line b { color: var(--foreground); font-weight: 600; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+
+/* ── Tasks: the Tasks view as Desktop's right pane, at its real width. ── */
+.xm-tasks-stage { flex: 1; min-height: 0; display: flex; gap: 28px; padding: 0 28px 0 0; background: color-mix(in srgb, var(--background) 96%, var(--foreground)); }
+.xm-tasks-stage .ide-tasks { width: 420px; flex: none; border-right: 1px solid var(--border); background: var(--background); }
+.xm-aside-note { align-self: center; max-width: 380px; font-size: 13px; color: var(--muted-foreground); margin: 0; }
+.rt-trow small.xm-nonews { color: var(--warning); }
+.rt-trow small.xm-lost { color: var(--danger-text); }
+.xm-well { margin: 4px 0 2px; }
+.set-well.warn > svg { color: var(--warning); }
+.set-well.bad > svg { color: var(--danger-text); }
+.rt-log li.xm-log-warn { color: var(--warning); }
+
+/* ── Settings › Machines: the name field, the identity change. ── */
+.xm-name { display: inline-flex; align-items: center; gap: 8px; }
+.xm-name input { width: 200px; height: 30px; padding: 0 9px; border-radius: var(--radius-md); border: 1px solid var(--input); background: var(--background); font: 12.5px 'Geist Mono', monospace; color: var(--foreground); }
+.xm-name input[aria-invalid=true] { border-color: var(--danger-text); }
+.xm-name input::placeholder { color: var(--muted-foreground); }
+.xm-identity { flex-direction: column; gap: 8px; }
+.xm-identity > span { flex: none !important; }
+.xm-ids { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 0; font-size: 12px; }
+.xm-ids dt { color: var(--muted-foreground); }
+.xm-ids dd { margin: 0; }
+.xm-ids code { font: 11px 'Geist Mono', monospace; }
+.xm-why { color: var(--muted-foreground); }
+.xm-identity .set-actions { margin-top: 2px; }
+.rt-trow small.xm-hint { grid-column: 2; white-space: normal; }

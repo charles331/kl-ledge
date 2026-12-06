@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { CAPTURE_RAW_MAX, MESSAGE_MAX, RigSeatNameSchema, parseBroadcastAddress, type ImageMime, taskClosed, type Routine, type Session, type SessionEvent, type Task, type Tool } from '@ledge/protocol';
+import { CAPTURE_RAW_MAX, MESSAGE_MAX, RigSeatNameSchema, parseBroadcastAddress, splitAddress, type ImageMime, taskClosed, type Routine, type Session, type SessionEvent, type Task, type Tool } from '@ledge/protocol';
 import { connect, sendMessageAndAwaitAck, type Client } from '../client.js';
 import { log } from '../log.js';
 import { QUESTION_TOOLS } from '../daemon/state.js';
@@ -10,7 +10,7 @@ import { messageNote } from '../daemon/crossSession.js';
 import { readFileSync, openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { AGY_PANE_VAR, CODEX_ENV_VAR, CODEX_HOOK_VAR } from '../spawn.js';
-import { SESSION_KEY_VAR } from '../auth.js';
+import { presentedKey } from '../auth.js';
 import { sessionBrain } from '../brain/index.js';
 import { brainWriteOnClient } from '../brain/cli.js';
 import { broadcastLine, parseLedgeCommand, readOnClient, sendOnClient } from './send.js';
@@ -21,6 +21,7 @@ import { whoOnClient } from './who.js';
 import { takeImages } from '../attachmentText.js';
 import { paths } from '../paths.js';
 import { toolImages } from './toolImages.js';
+import { agentWhere } from './where.js';
 import { routineLive, routinesOf, scheduleText, targetNames } from '../routine-text.js';
 
 type Payload = Record<string, unknown>;
@@ -644,6 +645,18 @@ async function relayMessage(client: Client, from: string, toolUseId: string | un
       ? `Ledge n'a pas pu transmettre le message à ${to} : ${ack.reason ?? ack.recipients?.refused[0]?.reason ?? 'raison inconnue'}`
       : `Message transmis par Ledge à ${who.replace(/^remis à /, '')}${ack.outcome === 'queued' ? ' : ceux qui sont occupés le recevront dès qu\'ils seront libres.' : '.'}`);
   }
+  // Another machine's session (`VM:Otto`, cross-machine sessions): always through Ledge, never Claude's own tool, which
+  // cannot reach it. No `intercept`: the daemon carries it or refuses it with its reason.
+  if (splitAddress(to) && !snapshot.sessions.some(s => s.name === to)) {
+    const qsummary = str(input.summary);
+    let ack;
+    try { ack = await sendMessageAndAwaitAck(client, { type: 'session.message', rid: toolUseId, from, to, text: input.message as string, ...(qsummary ? { summary: qsummary } : {}) }, left()); }
+    catch { return deny(`Ledge n'a pas répondu pour ${to} : le message est peut-être déjà parti, ne le renvoie pas sans vérifier.`); }
+    return deny(ack.outcome === 'accepted' ? `Message transmis par Ledge à ${to} : il le reçoit maintenant.`
+      : ack.outcome === 'queued' ? `Message transmis par Ledge à ${to} : il le recevra dès qu'il sera libre.`
+      : ack.outcome === 'held' ? `Message gardé par Ledge pour ${to} : ${ack.reason ?? 'en attente'}. Ne le renvoie pas.`
+      : `Ledge n'a pas pu transmettre le message à ${to} : ${ack.reason ?? 'raison inconnue'}`);
+  }
   const r = resolveTarget(to, snapshot.sessions, readPeers());
   if (r.outcome === 'unknown') return undefined;
   if (r.outcome === 'refused') return deny(`Ledge n'a pas pu transmettre le message à ${to} : ${r.reason}`);
@@ -677,10 +690,10 @@ async function runLedgeCommand(client: Client, cmd: NonNullable<ReturnType<typeo
   if (cmd.cmd === 'who') line = await whoOnClient(client, from, left());
   else if (cmd.cmd === 'read') line = (await readOnClient(client, cmd.args, from, left())).line;
   // A task or a proposal acts in the session's name: its key, which Codex hands its hooks with the session's id (agentIdArgs).
-  else if (cmd.cmd === 'task') line = (await taskOnClient(client, cmd.args, from, left(), process.env[SESSION_KEY_VAR])).line;
+  else if (cmd.cmd === 'task') line = (await taskOnClient(client, cmd.args, from, left(), presentedKey(process.env))).line;
   else if (cmd.cmd === 'handover') line = (await handoverOnClient(client, cmd.args, from, left())).line;
-  else if (cmd.cmd === 'brain') line = (await brainWriteOnClient(client, cmd.args, from, left(), process.env[SESSION_KEY_VAR])).line;
-  else if (cmd.cmd === 'report') { const key = process.env[SESSION_KEY_VAR]; line = (await reportOnClient(client, cmd.args, { by: from, ...(key ? { key } : {}) }, left())).line; }
+  else if (cmd.cmd === 'brain') line = (await brainWriteOnClient(client, cmd.args, from, left(), presentedKey(process.env))).line;
+  else if (cmd.cmd === 'report') { const key = presentedKey(process.env); line = (await reportOnClient(client, cmd.args, { by: from, ...(key ? { key } : {}) }, left())).line; }
   else line = (await sendOnClient(client, cmd.args, from, left())).line;
   return deny(line);
 }
@@ -709,11 +722,9 @@ async function storeImages(client: Client, images: Array<{ mime: ImageMime; data
  * on SessionStart, a session Ledge launched gets its identity as `additionalContext` (Claude Code and Codex read it);
  * that one hook waits for the daemon's snapshot, within a second.
  */
-export async function runHook(eventName: string, stdin: string, opts: { port?: number; timeoutMs?: number; tool?: Tool; agyNested?: () => boolean } = {}): Promise<string | undefined> {
+export async function runHook(eventName: string, stdin: string, opts: { port?: number; timeoutMs?: number; tool?: Tool; where?: typeof agentWhere; agyNested?: () => boolean } = {}): Promise<string | undefined> {
   const agent = opts.tool ?? 'claude';
   const label = agent === 'claude' ? eventName : `${agent} ${eventName}`;
-  // Ledge's own chat runs Claude Code headless: its hooks (if any ran) must never make a session.
-  if (process.env.LEDGE_CHAT === '1') { log(`hook ${label} ignored: Ledge chat`); return undefined; }
   let mapped: MappedHook | null = null;
   let identify = false; let known: Session | undefined; let sessions: Session[] = []; let deadline = Date.now() + (opts.timeoutMs ?? 100);
   let relayed: string | undefined;
@@ -740,7 +751,13 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
     const seat = RigSeatNameSchema.safeParse(process.env.OPENRIG_SESSION_NAME);
     const stored = images.length ? await storeImages(client, images, deadline) : { ids: [], dropped: false };
     const event = { ...mapped.event, ...(stored.ids.length ? { attachments: stored.ids } : {}), ...(stored.dropped || cut ? { imagesDropped: true as const } : {}) };
-    client.send({ type: 'session.event', id: mapped.id, event, agent: mapped.agent, ...(mapped.cwd ? { cwd: mapped.cwd } : {}), ...(seat.success ? { rigSeat: seat.data } : {}) });
+    // Where an agent Ledge did not launch runs (spec 2026-12-01 rattacher §2.2): never for an OpenRig seat (adopted by its own
+    // path), nor under Codex's shared app-server, whose environment and ancestry are not the agent's.
+    let where: ReturnType<typeof agentWhere>;
+    if (!launchedId && !seat.success && (agent === 'claude' || (agent === 'codex' && !underCodexDaemon()))) {
+      try { where = (opts.where ?? agentWhere)(agent); } catch { where = undefined; }
+    }
+    client.send({ type: 'session.event', id: mapped.id, event, agent: mapped.agent, ...(mapped.cwd ? { cwd: mapped.cwd } : {}), ...(seat.success ? { rigSeat: seat.data } : {}), ...(where ? { where } : {}) });
     if (identify) {
       const snapshot = await client.next('snapshot', Math.max(0, deadline - Date.now())).catch(() => undefined);
       sessions = snapshot?.sessions ?? [];

@@ -38,13 +38,16 @@ function makeStore(over: Partial<TermDeps> = {}) {
 
 const NO_HOLDERS: ReadonlyMap<string, string> = new Map();
 /** What Workspace does around the view: the agent's screen is attached while the Terminal view shows it. */
+/** The fleet's machines, the same array each time, as the real fleet gives it (a new one each read would loop useMachines). */
+const NO_MACHINES: never[] = [];
+
 function Inner({ session, helper, on, client }: { session: Session; helper: { id: string; name: string } | null; on: Partial<Record<'notify' | 'onGoParent' | 'onOpenShell', () => void>>; client: DaemonClient }): JSX.Element {
   useLayoutEffect(() => { store.showAgent(session.id, agentMode(session, helper, env.backend !== null)); }, [session, helper]);
   const agent = useAgent(session, helper);
   return <AgentView client={client} session={session} helper={helper} agent={agent} notify={on.notify ?? (() => {})} onGoParent={on.onGoParent ?? (() => {})} onOpenShell={on.onOpenShell ?? (() => {})} />;
 }
 function View({ session, helper = null, on = {}, holders = NO_HOLDERS, release = () => {} }: { session: Session; helper?: { id: string; name: string } | null; on?: Partial<Record<'notify' | 'onGoParent' | 'onOpenShell', () => void>>; holders?: ReadonlyMap<string, string>; release?: (id: string) => void }): JSX.Element {
-  const client = { send: () => {}, fleet: { retry, machines: () => [], subscribe: () => () => {}, terminalHolders: () => holders, releaseTerminal: release } } as unknown as DaemonClient;
+  const client = { send: () => {}, fleet: { retry, machines: () => NO_MACHINES, subscribe: () => () => {}, terminalHolders: () => holders, releaseTerminal: release } } as unknown as DaemonClient;
   return (
     <LangProvider lang="fr">
       <TermStoreContext.Provider value={store}><Inner session={session} helper={helper} on={on} client={client} /></TermStoreContext.Provider>
@@ -190,7 +193,7 @@ it('launched outside Ledge, or ended: the preview and its banner (the shells are
   const { unmount } = render(<View session={{ ...nova, tmuxSession: null }} />);
   preview('nova', ['dernière ligne']);
   await tick();
-  expect(screen.getByText('Nova a été lancée hors de Ledge : pas d’écran à rattacher. Voici ses dernières lignes, en lecture seule.')).toBeInTheDocument();
+  expect(screen.getByText('Nova a été lancée hors de Ledge : voici ses dernières lignes, en lecture seule.')).toBeInTheDocument();
   expect(screen.getByText('dernière ligne')).toBeInTheDocument();
   expect(screen.getByText('Aperçu · lecture seule')).toBeInTheDocument();
   expect(screen.getByText('aucune session tmux')).toBeInTheDocument();
@@ -258,7 +261,7 @@ it('says when a phone types into the agent\'s terminal, and takes the hand back'
 
 /** Two IDE tabs of the same session (R2): their views, each in its tab place, with nothing shown until the test says. */
 function TwoTabs({ session, other = session }: { session: Session; other?: Session }): JSX.Element {
-  const client = { send: () => {}, fleet: { retry, machines: () => [], subscribe: () => () => {}, terminalHolders: () => NO_HOLDERS, releaseTerminal: () => {} } } as unknown as DaemonClient;
+  const client = { send: () => {}, fleet: { retry, machines: () => NO_MACHINES, subscribe: () => () => {}, terminalHolders: () => NO_HOLDERS, releaseTerminal: () => {} } } as unknown as DaemonClient;
   const Tab = ({ k, s }: { k: string; s: Session }) => {
     const agent = useAgent(s, null);
     return (
@@ -331,7 +334,7 @@ it('terminalViewTitle: « Vue terminal · attaché · tmux · ledge-otto », wha
 });
 
 it('in an IDE tab the agent screen has no footer, outside it keeps it; useAgentStatus gives each tab what its footer said', async () => {
-  const client = { send: () => {}, fleet: { retry, machines: () => [], subscribe: () => () => {}, terminalHolders: () => NO_HOLDERS, releaseTerminal: () => {} } } as unknown as DaemonClient;
+  const client = { send: () => {}, fleet: { retry, machines: () => NO_MACHINES, subscribe: () => () => {}, terminalHolders: () => NO_HOLDERS, releaseTerminal: () => {} } } as unknown as DaemonClient;
   const Probe = ({ k }: { k: string }) => {
     const agent = useAgent(nova, null);
     const st = useAgentStatus(nova, agent, k);

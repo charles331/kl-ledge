@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react';
 import { daemonStore, qualify, splitId, type DaemonClient } from '@ledge/fleet';
 import { doneCount, latestTodos, liveHelpers, type Helper, type HelperItem, type NoticeItem, type Pending, type ReceivedItem, type SentItem, type Session, type ThreadItem, type ToolItem } from '@ledge/protocol';
 import type { BotState } from '@ledge/ui/bots/poseFor';
@@ -17,6 +17,7 @@ import { SHELL_ICONS } from '../shell/icons';
 import { StateBadge } from '../shell/SessionBot';
 import { ActionGroup, Spin } from './ActionGroup';
 import { MessageCard } from './MessageCard';
+import { MachineNames, machineNamed, remoteOf } from './remote';
 import { NoticeLine } from './NoticeLine';
 import { foldable, packetRaw, PacketRawRow, rawOf, RigBubble, RigNoticeFold, RigNoticeLine, RigTaskCard, RigUnreadable, seatSession, type RigNotice } from './RigItems';
 import { changedFiles, nameOf, relativeTo } from './changedFiles';
@@ -24,6 +25,8 @@ import { parseDiff } from './diff';
 import { PlanCard } from './PlanCard';
 import { usePastExchanges } from './pastExchanges';
 import { WaitLine } from './WaitLine';
+import { Card } from './SideCard';
+import { OperatorCards, isOperatorThread } from './OperatorCards';
 import { closeAside, useAsides, type HeldAside } from './asides';
 import { machineOf } from '../nav/agents';
 import { waitOf, type Wait } from './waiting';
@@ -258,7 +261,8 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
     }
     const key = peerKey(item);
     const conv = convs.get(key) ?? [];
-    const peer = item.peer !== undefined ? peers.get(item.peer) ?? null : null;
+    const address = addressOf(item);
+    const peer = (item.peer !== undefined ? peers.get(item.peer) : address !== undefined ? peers.get(remoteKey(address)) : undefined) ?? null;
     const paired = item.kind === 'sent' ? item.received : item.sent;
     return <MessageCard item={item} self={session} peer={peer} header={conv[0] === item.id && conv.length > 1 ? { count: conv.length } : null}
       folded={folded2.has(key)} lit={flash === item.id} onFold={() => onFold(key)} time={clock(item.at)}
@@ -273,11 +277,19 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
       if (rig.rig.kind === 'handoff') return <RigTaskCard item={rig} self={session} client={client} peer={rigPeer(rig)} raw={raw} />;
       return <RigNoticeLine item={rig} raw={raw} />;
     }
+    // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html, s4, s6): a dated line across the thread, not a notice card.
+    if (item.adopted) {
+      return (
+        <li className="r adopt-mark" role="note">
+          <span><b>{item.adopted === 'pane' ? t.session.adopt.markPane : t.session.adopt.markResume}</b> · {clock(item.at)}</span>
+        </li>
+      );
+    }
     const peer = item.peer !== undefined ? peers.get(item.peer) ?? null : null;
     return (
       <li className="r notice-row">
         <span className="n node" aria-hidden="true"><Icon d={SHELL_ICONS.mail} size={12} /></span>
-        <NoticeLine item={item} peer={peer} onOpenPeer={() => peer && dispatch({ type: 'open', id: peer.id })} onOpenTask={task => dispatch({ type: 'ledge', tab: 'tasks', task })} />
+        <NoticeLine item={item} peer={peer} onOpenPeer={() => peer && dispatch({ type: 'open', id: peer.id })} onOpenTask={task => dispatch({ type: 'tasks', task })} />
         <span className="tm">{clock(item.at)}</span>
       </li>
     );
@@ -349,7 +361,7 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
         </li>
       );
     }
-    else if (s.kind === 'rigOut') node = notice(s.item);
+    else if (s.kind === 'rigOut' || s.kind === 'mark') node = notice(s.item);
     else node = message(s.item);
     return <Fragment key={item.id}>{marker(item.id)}{node}</Fragment>;
   };
@@ -418,19 +430,9 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
   );
 });
 
-/** A card of the summary beside the thread: a title, a figure, and its rows; it folds to its title. */
-function Card({ title, count, children }: { title: string; count?: string; children: ReactNode }): JSX.Element {
-  return (
-    <details className="cw-card" open>
-      <summary><span>{title}</span>{count !== undefined && <span className="cw-count mono">{count}</span>}<Icon d={SHELL_ICONS.chevronDown} size={13} /></summary>
-      <div className="cw-card-body">{children}</div>
-    </details>
-  );
-}
-
 /** Beside the column, when the session is wide enough: where the work plan stands, which files changed, which subagents ran.
  *  No work plan (Cursor keeps none), no Progression card. */
-function Summary({ session, helper, items, dispatch, onChange }: Pick<ThreadProps, 'session' | 'helper' | 'items' | 'dispatch' | 'onChange'>): JSX.Element {
+function Summary({ client, session, helper, items, now, dispatch, onChange }: Pick<ThreadProps, 'client' | 'session' | 'helper' | 'items' | 'now' | 'dispatch' | 'onChange'>): JSX.Element {
   const { t } = useI18n();
   const ts = t.session.thread.side;
   const todos = useMemo(() => latestTodos(items, helper?.id), [items, helper?.id]);
@@ -487,6 +489,8 @@ function Summary({ session, helper, items, dispatch, onChange }: Pick<ThreadProp
           </ul>
         </Card>
       )}
+      {/* #54: the operator's thread only, under « Fichiers modifiés » and « Sous-agents ». */}
+      {helper === null && isOperatorThread(session) && <OperatorCards client={client} session={session} now={now} />}
     </aside>
   );
 }
@@ -517,6 +521,10 @@ const pending = (x: Exchange, live: boolean) => x.segments.some(s => (live && s.
 const NONE: ReadonlySet<string> = new Set();
 
 /** The messages between agents of an exchange, in the order shown: the received ones that open it, then the sent ones. */
+/** The other end of a message: who sent it, or to whom it went. */
+const addressOf = (m: SentItem | ReceivedItem): string | undefined => (m.kind === 'received' ? m.from : m.to);
+/** A remote sender's key in the peers' map, apart from the daemon ids. */
+const remoteKey = (address: string) => `@${address}`;
 const messagesOf = (x: Exchange): (SentItem | ReceivedItem)[] => [...x.received, ...x.segments.flatMap(s => (s.kind === 'sent' ? [s.item] : []))];
 
 /** Each conversation's message ids in the thread's order, by peerKey: its first one carries the header. */
@@ -529,20 +537,29 @@ function conversations(xs: readonly Exchange[]): ReadonlyMap<string, readonly st
   return out;
 }
 
-/** The sessions of the thread's peers that Ledge knows, by `peer` (a raw daemon id, on this session's machine). The same
- *  map while none of them changes, so the store's other changes leave the exchanges alone. */
+/** The sessions of the thread's peers that Ledge knows, by `peer` (a raw daemon id, on this session's machine), and those of
+ *  senders on other machines by `remoteKey` of their address, when Desktop knows the machine that address names (`machineNamed`)
+ *  and a session of that name runs there (#81). The same map while none of them changes, so the store's other changes leave the exchanges alone. */
 function usePeers(session: Session, xs: readonly Exchange[]): ReadonlyMap<string, Session> {
   const ids = useMemo(() => [...new Set([...xs.flatMap(messagesOf), ...xs.flatMap(x => x.notices)].flatMap(m => (m.peer !== undefined ? [m.peer] : [])))], [xs]);
+  const addresses = useMemo(() => [...new Set(xs.flatMap(messagesOf).flatMap(m => { const a = addressOf(m); return m.peer === undefined && a && remoteOf(a) ? [a] : []; }))], [xs]);
+  const names = useContext(MachineNames);
   const machine = splitId(session.id)?.machine ?? 'local';
   const last = useRef<ReadonlyMap<string, Session>>(new Map());
   const select = useCallback(() => {
-    const byId = daemonStore.getState().byId;
+    const { byId, sessions } = daemonStore.getState();
     const next = new Map<string, Session>();
     for (const p of ids) { const s = byId.get(qualify(machine, p)); if (s) next.set(p, s); }
+    for (const a of addresses) {
+      const r = remoteOf(a)!;
+      const on = machineNamed(r.machine, machine, names);
+      const s = on === undefined ? undefined : sessions.find(x => x.name === r.name && (splitId(x.id)?.machine ?? 'local') === on);
+      if (s) next.set(remoteKey(a), s);
+    }
     const prev = last.current;
     if (prev.size === next.size && [...next].every(([k, v]) => prev.get(k) === v)) return prev;
     return (last.current = next);
-  }, [ids, machine]);
+  }, [ids, addresses, names, machine]);
   return useSyncExternalStore(daemonStore.subscribe, select, select);
 }
 
@@ -665,7 +682,7 @@ export const Thread = memo(function Thread({ client, session, helper, items, xs,
         <Foot key="foot" run={run} waiting={waiting} wait={wait} thinking={working ? helper?.kind ?? session.name : null} seedKey={lastX?.key ?? ''} now={now} />
         {helper === null && <Asides client={client} session={session} onDocument={onDocument} onTerminal={onTerminal} />}
       </ol>
-      <Summary session={session} helper={helper} items={items} dispatch={dispatch} onChange={onChange} />
+      <Summary client={client} session={session} helper={helper} items={items} now={now} dispatch={dispatch} onChange={onChange} />
     </div>
   );
 });

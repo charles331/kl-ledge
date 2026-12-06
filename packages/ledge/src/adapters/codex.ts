@@ -180,6 +180,135 @@ function atRest(pane: string): boolean {
   return input >= 0 && !lines.slice(Math.max(0, input - BUSY_SPAN), input).some(l => BUSY.test(l));
 }
 
+/**
+ * The input box's lines on `lines` (the pane, split): from the lowest line at column 0 starting with `›` that only indented or
+ * blank lines follow (the transcript's lines start at column 0), down to the status under it, `end` excluded; with no line
+ * cap, so a long draft in a narrow pane is still read. Null when no box is on screen: a dialog replaced it (its options start
+ * with `›` too), it scrolled out of the capture, or it is drawn in a way this reading does not know.
+ */
+function inputBox(pane: string, lines: string[]): { box: number; end: number } | null {
+  if (parseDialog(pane)) return null;
+  const last = lastLine(lines);
+  let box = -1;
+  for (let i = last; i >= 0; i--) {
+    if (/^›(?:\s|$)/.test(lines[i]!)) { box = i; break; }
+    if (!isBlank(lines[i]!) && !/^\s/.test(lines[i]!)) break;
+  }
+  if (box < 0) return null;
+  // The status is the block of lines at the bottom, under a blank line: what Codex shows there (a title it made of the
+  // conversation) is not the draft.
+  let status = last;
+  while (status > box && !isBlank(lines[status]!)) status--;
+  return { box, end: status > box ? status : last + 1 };
+}
+
+/** A colour or attribute change, as `tmux capture-pane -e` writes it; its parameters, `;` or `:` separated. */
+const SGR = /\x1b\[([0-9;:]*)m/g;
+/** Attributes that leave intensity alone: italic, underline, blink, reverse, hidden, strike, their resets, overline, the 16 colours. */
+const OTHER_SGR = new Set([3, 4, 5, 6, 7, 8, 9, 21, 23, 24, 25, 27, 28, 29, 39, 49, 53, 55, 59]);
+const COLOUR_16 = (n: number) => (n >= 30 && n <= 37) || (n >= 40 && n <= 47) || (n >= 90 && n <= 97) || (n >= 100 && n <= 107);
+/** A colour component: 0 to 255, written. */
+const byte = (x: string) => /^\d{1,3}$/.test(x) && Number(x) <= 255;
+/**
+ * The sub-parameters after `38:`, `48:` or `58:` form a whole colour: `5:n`, one palette index, or `2:[cs:]r:g:b`, three
+ * components after a colour-space slot that may be absent or empty. Anything else, cut short or out of range, is not one.
+ */
+const colonColour = ([mode, ...rest]: string[]) =>
+  mode === '5' ? rest.length === 1 && byte(rest[0]!)
+    : mode === '2' && (rest.length === 3 || (rest.length === 4 && /^\d*$/.test(rest[0]!))) && rest.slice(-3).every(byte);
+/**
+ * Whether text is dim after the SGR `params`, read as a terminal reads them, from `dim` before it (#85, review of 0823aee5): `2`
+ * alone turns dim on, `22`, `0` or no parameter turn it off. 38, 48 and 58 take their colour with them (`;5;n`, `;2;r;g;b`,
+ * or one `:` separated parameter), whose numbers are never attributes: in `38;2;255;255;255` the `2` means RGB, not dim.
+ * Null for anything this reading does not know, a colour cut short or out of range, or an underline style past `4:5`: the
+ * box is then not taken for empty.
+ */
+function sgrDim(params: string, dim: boolean): boolean | null {
+  if (params === '') return false;
+  const ps = params.split(';');
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i]!;
+    if (p.includes(':')) {
+      // One parameter with its sub-parameters: a colour (38:5:n, 38:2::r:g:b) or an underline style (4:3); else unknown.
+      const [head, ...sub] = p.split(':');
+      if (head === '4' && sub.length === 1 && /^[0-5]$/.test(sub[0]!)) continue;
+      if (['38', '48', '58'].includes(head!) && colonColour(sub)) continue;
+      return null;
+    }
+    if (!/^\d*$/.test(p)) return null;
+    const n = p === '' ? 0 : Number(p);
+    if (n === 38 || n === 48 || n === 58) {
+      const mode = ps[i + 1]; const take = mode === '5' ? 2 : mode === '2' ? 4 : -1;
+      if (take < 0 || i + take >= ps.length || !ps.slice(i + 2, i + 1 + take).every(byte)) return null;
+      i += take;
+    } else if (n === 0 || n === 22) dim = false;
+    else if (n === 2) dim = true;
+    else if (n !== 1 && !OTHER_SGR.has(n) && !COLOUR_16(n)) return null;
+  }
+  return dim;
+}
+/**
+ * Whether the input box is empty, read on a capture with its colours (issue #85, option B): nothing in it, or only the grey
+ * placeholder Codex shows in an empty box (« Ask Codex to do anything » and the like), which it draws dim (SGR 2) while a
+ * draft or a `[Pasted Content N chars]` is drawn in normal intensity. Ledge types only into an empty box: a draft of the
+ * user, a paste, or a text Ledge left there would be sent with its own. False when no box is found, or on any escape this
+ * reading does not know: nothing proves the box empty then, and a false « échoué » is better than typing into a draft.
+ * Measured on codex-cli 0.173: an empty box is `\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m`, a draft
+ * `\x1b[1m›\x1b[0m hello`.
+ */
+export function boxEmpty(styled: string): boolean {
+  const rows = styled.split('\n');
+  const lines = split(rows.map(r => r.replace(SGR, '')).join('\n'));
+  const at = inputBox(lines.join('\n'), lines);
+  if (!at) return false;
+  for (let i = at.box; i < at.end; i++) {
+    // The `›` itself is the box's mark, not its content.
+    const row = i === at.box ? rows[i]!.replace(/^((?:\x1b\[[0-9;:]*m)*)›/, '$1') : rows[i]!;
+    let dim: boolean | null = false; let from = 0;
+    // Visible text outside dim is a draft; any escape other than SGR, dim or not, is not read: not empty.
+    const draft = (t: string) => t.includes('\x1b') || (!dim && t.trim() !== '');
+    for (const m of row.matchAll(SGR)) {
+      if (draft(row.slice(from, m.index))) return false;
+      dim = sgrDim(m[1]!, dim);
+      if (dim === null) return false;
+      from = m.index + m[0].length;
+    }
+    if (draft(row.slice(from))) return false;
+  }
+  return true;
+}
+
+/** How much of a typed prompt's start and end, spaces left out, identifies it in the input box (a long one wraps there). */
+const DRAFT_EDGE = 40;
+const unspaced = (t: string) => t.replace(/\s+/g, '');
+/** A long paste Codex folds into a placeholder, with its size in characters. */
+const PASTED = /\[Pasted Content \d+ chars\]/;
+/** Where a prompt typed on the input line is, read on the pane (issue #85). */
+export type DraftState = 'held' | 'gone' | 'unknown';
+/**
+ * Whether the input box still holds `text`. `held`: its start or its end is in the box. `gone`: the box is on screen without
+ * it nor any pasted placeholder, the one proof it left (a running turn or a dialog proves nothing: Codex keeps a draft under
+ * both, and an Enter read as a newline leaves the turn running). `unknown`, which confirms nothing: no box can be found (a
+ * dialog replaced it, it scrolled out of the capture, or it is drawn in a way this reading does not know), or the box shows a
+ * `[Pasted Content N chars]` placeholder, which may be the user's paste as well as Ledge's text: no Enter is pressed on it.
+ * The box is found as `inputBox` finds it.
+ */
+export function draftState(pane: string, text: string): DraftState {
+  const lines = split(pane);
+  const at = inputBox(pane, lines);
+  if (!at) return 'unknown';
+  const draft = lines.slice(at.box, at.end).join('\n').replace(/^›/, '');
+  const flat = unspaced(draft);
+  const whole = unspaced(text);
+  const edges = [whole.slice(0, DRAFT_EDGE), whole.slice(-DRAFT_EDGE)].filter(e => e !== '');
+  if (edges.some(e => flat.includes(e))) return 'held';
+  // A placeholder's size is no proof of whose paste it is (review of bdaa0262): neither pressed again nor taken as gone.
+  return PASTED.test(draft) ? 'unknown' : 'gone';
+}
+/** Issue #85: a loaded Codex reads Enter inside the text's burst and makes it a newline; past these, it is not taken. */
+export const SUBMIT_RETRIES = 2;
+export const SUBMIT_CHECK_MS = 500;
+
 const digit = (n: number): KeyPlan => [{ text: String(n) }];
 /** 1-based number of the first option matching `re`, or null. */
 function optionNumber(options: string[], re: RegExp): number | null {
@@ -249,7 +378,11 @@ export const codexAdapter: Adapter = {
   replyPlan(text, pending) {
     const flat = flatten(text);
     if (pending?.kind === 'question' && /^[1-9]$/.test(flat)) return digit(Number(flat));
-    return [{ text: flat }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }];
+    if (pending) return [{ text: flat }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }];
+    // At rest the text goes to the input line: typed only into an empty one, it must then leave it (a dialog's free-text
+    // answer is checked by the dialog going).
+    return [{ empty: boxEmpty }, { text: flat }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] },
+      { submitted: { state: pane => draftState(pane, flat), retry: ['Enter'], retries: SUBMIT_RETRIES, waitMs: SUBMIT_CHECK_MS } }];
   },
   // Esc interrupts the turn; Ctrl+C clears the draft and a second one quits Codex.
   interruptKeys: () => ['Escape'],

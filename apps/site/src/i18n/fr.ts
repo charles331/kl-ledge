@@ -19,9 +19,9 @@ export const fr = {
     lead: 'Un atelier pour tous vos agents de code, sur votre PC et vos serveurs. Vous voyez ce que fait chacun, et vous répondez à ses demandes sans ouvrir son terminal.',
     seeMore: 'Voir ce qu\'il fait',
     agentsLabel: 'Agents pris en charge',
-    notchLabel: 'L\'encoche de Ledge : au repos elle montre l\'activité des agents, puis s\'étire en bulle quand Otto attend votre accord, et quand Ledge fait le point',
-    desktopVideoLabel: 'L\'atelier de Ledge Desktop en vidéo : les agents travaillent, Otto demande un accord et passe au rouge, on l\'approuve dans À toi, il repart, puis il écrit à Nova et Bix termine',
-    phoneVideoLabel: 'Ledge sur le téléphone, en vidéo : une question reçoit sa réponse, une commande est autorisée, puis les sessions et le point de Ledge où l\'on règle une demande sur place'
+    notchLabel: 'L\'île de Ledge : elle sort quand Otto attend votre accord et montre sa demande, puis une carte annonce qu\'une session a fini',
+    desktopVideoLabel: 'L\'atelier de Ledge Desktop en vidéo : les agents travaillent, Otto demande un accord et passe au rouge, il écrit à Nova, Bix termine, puis Otto repart',
+    phoneVideoLabel: 'Ledge sur le téléphone, en vidéo : une question reçoit sa réponse, une commande est autorisée, puis la demande d\'un rig se règle dans l\'onglet Rigs'
   },
   states: {
     label: 'Les états d\'un agent',
@@ -40,16 +40,6 @@ export const fr = {
       text: 'Le fil d’un agent avance sous vos yeux. Quand il demande un accord, autorisez, refusez, ou refusez en expliquant quoi faire à la place.',
       media: 'Une session en vidéo : le fil d\'Otto avance, la demande d\'accord arrive, on clique Autoriser, la commande tourne et les tests passent'
     },
-    yourTurn: {
-      tab: 'Tout ce qui vous attend',
-      text: 'Une seule page pour tout ce qui attend votre décision : les demandes des sessions, les questions de vos équipes, les PR prêtes à fusionner.',
-      media: 'La page À toi : demandes des sessions, questions des rigs, MR et PR à corriger ou fusionner, travaux terminés'
-    },
-    point: {
-      tab: 'Le point de Ledge',
-      text: 'Ledge prend la parole le premier : ce qui vous attend, ce qui est terminé, ce qui est en cours, vos rigs. Chaque ligne se règle sur place. Posez-lui aussi vos questions : il cite ses sources et propose l’action en carte.',
-      media: 'Le point de Ledge en vidéo : Ledge poste de lui-même ce qui attend, ce qui est terminé, ce qui est en cours et les rigs, une décision est réglée sur place, puis une question tapée reçoit sa réponse avec une carte pour passer le relais de Nova'
-    },
     launch: {
       tab: 'Lancer',
       text: 'Un premier message, puis l’agent, son modèle, le projet et la machine. La session rejoint sa table.',
@@ -64,11 +54,11 @@ export const fr = {
   openrig: {
     title: 'Une équipe entière, avec OpenRig.',
     lead: 'OpenRig fait travailler plusieurs agents comme une équipe : un pilote, des développeurs, une revue. Ledge en est le poste de pilotage. Vous lancez l\'équipe, vous la voyez s\'organiser, et ses questions vous arrivent comme celles de n\'importe quel agent.',
-    videoLabel: 'OpenRig dans Ledge Desktop, en vidéo : clic sur Lancer, choix de la spec equipe-produit, un siège ajouté, l\'équipe s\'assemble siège par siège dans la topologie, puis une question du pilote arrive dans À toi et reçoit sa réponse',
+    videoLabel: 'OpenRig dans Ledge Desktop, en vidéo : clic sur Lancer, choix de la spec equipe-produit, un siège ajouté, l\'équipe s\'assemble siège par siège dans la topologie, puis une question du pilote arrive dans les demandes de la vue Rigs et reçoit sa réponse',
     phoneAlt: 'Le même rig sur le téléphone : ses cinq sièges, ses permissions, sa topologie et sa file',
     launch: { term: 'Lancer', text: 'Depuis une spec enregistrée, un rig arrêté, ou en décrivant le besoin : l\'operator propose l\'équipe.' },
     tune: { term: 'Régler', text: 'Le nombre de sièges par rôle, leur agent, leur modèle et leurs permissions, même quand le rig tourne.' },
-    answer: { term: 'Répondre', text: 'Les décisions et les questions de l\'équipe arrivent dans « À toi », sur le PC comme sur le téléphone.' },
+    answer: { term: 'Répondre', text: 'Les décisions et les questions de l\'équipe arrivent dans les demandes de la vue Rigs, sur le PC comme sur le téléphone.' },
     control: { term: 'Garder la main', text: 'Chaque action affiche la commande {rig} qu\'elle lance. Un instantané permet de revenir en arrière.' },
     note: 'OpenRig s\'installe à part. Ledge le pilote, il ne le remplace pas.',
     link: 'Découvrir OpenRig'
@@ -121,7 +111,7 @@ export const fr = {
     terminal: {
       title: 'Dans un terminal',
       text: '{tui} ouvre le même Ledge dans un onglet WSL, sur un serveur en SSH ou dans un volet tmux. Une touche suffit pour répondre.',
-      spriteAlt: 'Ledge dans un terminal, en treize images : la vue d\'ensemble avec deux demandes, « y » autorise Otto, un chiffre répond à la question de Luna, le terminal d\'Iris avance, son fil s\'ouvre, puis Demander à Ledge et Nouvelle session',
+      spriteAlt: 'Ledge dans un terminal, en onze images : la vue d\'ensemble avec deux demandes, « y » autorise Otto, un chiffre répond à la question de Luna, le terminal d\'Iris avance, son fil s\'ouvre, puis Nouvelle session',
       play: 'Lire la démonstration',
       pause: 'Mettre la démonstration en pause',
       frames: {
@@ -134,29 +124,26 @@ export const fr = {
         green: 'Lighthouse repasse au vert.',
         thread: 'Entrée ouvre le fil de la session.',
         back: 'Retour à la vue d’ensemble.',
-        ask: 'Demander à Ledge : une question sur toutes les sessions.',
-        summary: 'Ledge lit les sessions et résume où en est chacune.',
         newSession: 'Nouvelle session : une consigne, un agent, un projet.',
         allWorking: 'Tout le monde travaille.'
       }
     },
     notch: {
       title: 'En haut de l\'écran',
-      text: 'L\'encoche, sur Windows. Une demande d\'accord y arrive tout de suite, avec ses deux réponses. Le reste, Ledge le regroupe et vous le dit en une fois, sans une bulle par agent. Vous continuez à taper là où vous étiez.',
-      videoLabel: 'L\'encoche en vidéo : une demande d\'accord arrive tout de suite et on clique Autoriser, puis Ledge annonce en une fois que Bix et Pim ont fini et qu\'une décision attend, puis la question urgente d\'un rig reçoit sa réponse sur place'
+      text: 'L\'île, sur Windows. Une demande d\'accord y arrive tout de suite, avec ses deux réponses. Le reste y passe une carte à la fois : un avis se ferme seul, une question attend votre réponse. Vous continuez à taper là où vous étiez.',
+      videoLabel: 'L\'île en vidéo : une demande d\'accord arrive tout de suite et on clique Autoriser, puis une carte annonce que Bix a fini son tour, puis la question urgente d\'un rig reçoit sa réponse sur place'
     },
     phone: {
       title: 'Dans la poche',
       text: 'Une application à poser sur l\'écran d\'accueil, chiffrée de bout en bout. Décidez, suivez une session, lancez-en une, fusionnez une PR, menez vos rigs. Ce qui engage demande Face ID ou votre empreinte.',
       sessionsAlt: 'L\'onglet Sessions : la liste par projet, les filtres et le bouton Nouvelle',
-      videoLabel: 'L\'application en vidéo : À toi, Sessions, le fil d\'une session, puis le chat avec Ledge',
+      videoLabel: 'L\'application en vidéo : Sessions, une question répondue dans son fil, une commande autorisée, le fil de Bix, puis la demande d\'un rig réglée dans Rigs',
       forgeAlt: 'L\'onglet MR et PR : trois demandes ouvertes avec l\'état de leur pipeline'
     }
   },
   security: {
     title: 'Rien sans votre clic.',
     lead: 'Ledge propose, vous décidez. Et personne d\'autre ne peut décider à votre place.',
-    readOnly: { term: 'L\'assistant lit, il n\'agit pas', text: 'Il tourne en lecture seule. Chaque action passe par une carte que vous confirmez.' },
     local: { term: 'Tout reste chez vous', text: 'Le démon n\'écoute que sur {ip}. Vos serveurs sont joints par votre SSH.' },
     relay: { term: 'Le relais ne lit rien', text: 'Entre le PC et le téléphone ne passent que des messages chiffrés. Vous pouvez héberger le relais.' },
     pairing: { term: 'Un code à comparer', text: 'Un appareil n\'accède à rien avant que vous ayez vérifié le même code à six chiffres sur les deux écrans.' },
@@ -166,11 +153,13 @@ export const fr = {
     title: 'Installez-vous.',
     requirements: 'Il vous faut Windows 10 ou 11 avec WSL2, Node 22.13 ou plus récent, Git et tmux, et au moins un agent déjà installé.',
     daemon: { title: 'Le démon, dans WSL', text: 'Branche vos agents et démarre le service.' },
-    desktop: { title: 'Ledge Desktop, sur Windows', download: 'Télécharger pour Windows', text: 'L\'encoche et la fenêtre, une seule application.' },
+    desktop: { title: 'Ledge Desktop, sur Windows', download: 'Télécharger pour Windows', text: 'L\'île et la fenêtre, une seule application.' },
     session: { title: 'Votre première session', text: 'Ou « Nouvelle session » dans Ledge Desktop.' },
     notes: {
-      platforms: 'Ledge Desktop et l\'encoche sont pour Windows. Le démon tourne sous Linux : WSL2 ou un serveur.',
-      readOnly: 'Une session lancée sans Ledge reste visible, en lecture seule.',
+      platforms: 'Ledge Desktop et l\'île sont pour Windows. Le démon tourne sous Linux : WSL2 ou un serveur.',
+      wsl: 'Installez le démon dans votre distribution WSL par défaut, sous votre utilisateur et non root : c\'est là que Ledge Desktop le cherche. « ledge setup » le vérifie.',
+      proxy: 'Derrière un proxy d\'entreprise, lancez « ledge setup » depuis un terminal où il fonctionne : le démon le reprend.',
+      readOnly: 'Une session lancée sans Ledge reste visible, en lecture seule, jusqu\'à ce que vous la rattachiez avec « Rattacher à Ledge » (Claude Code et Codex).',
       phone: 'Le téléphone agit sur le PC auquel il est lié, pas sur vos autres machines.',
       relay: 'Le relais hébergé est sur invitation. Vous pouvez héberger le vôtre.'
     }

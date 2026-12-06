@@ -58,3 +58,48 @@ describe('spawnSession', () => {
     expect(cmd.filter(a => a === '-n')).toHaveLength(1);
   });
 });
+
+describe('ledge who --json says who can be reached and how', () => {
+  it('a launched session through Ledge, a read-only one not, a seat through OpenRig', async () => {
+    const { WebSocketServer } = await import('ws');
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' }); await new Promise(r => wss.once('listening', r));
+    const sessions = [s('Pim'), s('Zed', { source: 'hook_only', tmuxSession: null }), s('Max', { source: 'hook_only', tmuxSession: null, rig: { seat: 'operator-agent@kernel', name: 'kernel' } })];
+    const state = { installed: true, daemon: { state: 'running' }, kernel: { state: 'ready' }, at: at, rigs: [{ id: 'k', name: 'kernel', status: 'running', lifecycleState: 'running', seats: 2, running: 2, attention: 0, uptime: null, snapshot: null,
+      nodes: [{ logicalId: 'operator.agent', session: 'operator-agent@kernel', runtime: 'claude-code', model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0 },
+        { logicalId: 'dev.back', session: 'dev-back@kernel', runtime: 'codex', model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'working', stopped: false, work: 1 },
+        { logicalId: 'dev.old', session: 'dev-old@kernel', runtime: 'codex', model: null, sessionStatus: 'stopped', lifecycleState: 'stopped', activity: 'unknown', stopped: true, work: 0 }] }] };
+    wss.on('connection', ws => {
+      ws.send(JSON.stringify({ type: 'snapshot', sessions }));
+      ws.on('message', d => { const m = JSON.parse(String(d)); if (m.type === 'openrig.status') ws.send(JSON.stringify({ type: 'openrig.state', requestId: m.requestId, state })); });
+    });
+    try {
+      const rows = JSON.parse(await printWho({ port: (wss.address() as { port: number }).port, json: true })) as Array<Record<string, unknown>>;
+      expect(rows.map(r => ({ name: r.name, via: r.via, reachable: r.reachable, seat: r.seat, reason: r.reason }))).toEqual([
+        { name: 'Pim', via: 'ledge', reachable: true, seat: undefined, reason: undefined },
+        { name: 'Zed', via: 'ledge', reachable: false, seat: undefined, reason: "Zed n'a pas été lancée par Ledge : impossible de lui écrire" },
+        { name: 'Max', via: 'openrig', reachable: true, seat: 'operator-agent@kernel', reason: undefined },
+        // Seats only OpenRig knows (review of 75e688a2, finding 5): reachable through it by their name.
+        { name: 'dev-back@kernel', via: 'openrig', reachable: true, seat: 'dev-back@kernel', reason: undefined },
+        { name: 'dev-old@kernel', via: 'openrig', reachable: false, seat: 'dev-old@kernel', reason: 'dev-old@kernel est arrêté dans OpenRig' }
+      ]);
+      expect(rows[3]).toMatchObject({ id: 'dev-back@kernel', tool: 'codex', state: 'working', rig: 'kernel' });
+      expect(rows[0]).toMatchObject({ id: 'Pim', tool: 'claude', readOnly: false });
+    } finally { wss.close(); }
+  });
+
+  it('an ended session that was a seat does not hide that seat running again in OpenRig (review of 0c45410c, finding 3)', async () => {
+    const { WebSocketServer } = await import('ws');
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' }); await new Promise(r => wss.once('listening', r));
+    const sessions = [s('Old', { state: 'exited', source: 'rig', rig: { seat: 'dev-back@kernel', name: 'kernel' } })];
+    const state = { installed: true, daemon: { state: 'running' }, kernel: { state: 'ready' }, at: at, rigs: [{ id: 'k', name: 'kernel', status: 'running', lifecycleState: 'running', seats: 1, running: 1, attention: 0, uptime: null, snapshot: null,
+      nodes: [{ logicalId: 'dev.back', session: 'dev-back@kernel', runtime: 'codex', model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0 }] }] };
+    wss.on('connection', ws => {
+      ws.send(JSON.stringify({ type: 'snapshot', sessions }));
+      ws.on('message', d => { const m = JSON.parse(String(d)); if (m.type === 'openrig.status') ws.send(JSON.stringify({ type: 'openrig.state', requestId: m.requestId, state })); });
+    });
+    try {
+      const rows = JSON.parse(await printWho({ port: (wss.address() as { port: number }).port, json: true })) as Array<Record<string, unknown>>;
+      expect(rows).toEqual([expect.objectContaining({ name: 'dev-back@kernel', via: 'openrig', reachable: true, seat: 'dev-back@kernel' })]);
+    } finally { wss.close(); }
+  });
+});

@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { boot, closeDaemons, TWO_PROJECTS } from './helpers';
 import { DEFAULT_ISLAND_PREFS } from '@ledge/protocol';
+import { SHORTCUTS_STATUS_KEY } from '@ledge/ui/globalShortcuts';
+import { desktopKeyRows, takenByLedge } from '../src/settings/globalShortcuts';
+import { fr } from '../src/i18n/fr';
+import { en } from '../src/i18n/en';
 
 beforeEach(() => localStorage.clear());
 afterEach(async () => { cleanup(); await closeDaemons(); });
@@ -21,7 +25,7 @@ describe('the Settings page', () => {
     expect(tab('General')).toHaveAttribute('aria-current', 'page');
     expect(nav().getAllByRole('button', { current: 'page' })).toHaveLength(1);
     expect(nav().getAllByRole('button').map(b => b.textContent)).toEqual([
-      'General', 'Workspace', 'Appearance', 'Notch', 'Notifications', 'Sounds', 'Machines', 'Mobile access', 'Projects', 'Notes', 'Keyboard shortcuts', 'About'
+      'General', 'Workspace', 'Appearance', 'Island', 'Notifications', 'Sounds', 'Machines', 'Mobile access', 'Projects', 'Notes', 'Keyboard shortcuts', 'About'
     ]);
   });
 
@@ -75,15 +79,24 @@ describe('the Settings page', () => {
     expect(within(tab('Machines')).getByRole('img', { name: 'A machine is offline' })).toBeVisible();
   });
 
-  it('Keyboard shortcuts: « Anywhere in Windows » first, the notch’s own as the daemon holds it with « Edit » to Settings › Notch, then the app’s table under « In Ledge Desktop », Ctrl , first', async () => {
+  it('Keyboard shortcuts: « Anywhere in Windows » first, the island’s own as the daemon holds it with « Edit » to Settings › Island, then the app’s table under « In Ledge Desktop », Ctrl , first', async () => {
     const { d, user } = await boot({ projects: TWO_PROJECTS });
     d.push({ type: 'island', prefs: { ...DEFAULT_ISLAND_PREFS, shortcut: 'Ctrl Shift K' } });
     await user.keyboard('{Control>},{/Control}');
     await user.click(tab('Keyboard shortcuts'));
-    expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(['Anywhere in Windows', 'In Ledge Desktop', 'Tabs and groups']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(['Anywhere in Windows', 'In the island', 'In Ledge Desktop', 'Tabs and groups']);
     const rowsOf = (name: string) => [...screen.getByRole('region', { name }).querySelectorAll('.set-row')].map(r => [r.querySelector('.set-label')!.textContent, r.querySelector('kbd')!.textContent]);
     await waitFor(() => expect(rowsOf('Anywhere in Windows')[0]).toEqual(['Reopen the oldest request', 'Ctrl Shift K']));
-    expect(rowsOf('Anywhere in Windows').slice(1)).toEqual([['New session', 'Ctrl Alt N'], ['Switch the theme', 'Ctrl Alt T'], ['Do not disturb, from the notch', 'D']]);
+    expect(rowsOf('Anywhere in Windows').slice(1)).toEqual([['New session', 'Ctrl Alt N'], ['Island theme, light or dark', 'Ctrl Alt T']]);
+    expect(screen.getByRole('region', { name: 'Anywhere in Windows' })).toHaveTextContent('Ledge reserves these combinations across Windows, even when Ledge Desktop is closed to the notification area: other apps no longer receive them.');
+    // The island's own keys, on an open card; its note names the reopen shortcut as it is set.
+    expect(rowsOf('In the island')).toEqual([
+      ['Allow / deny the request, when quick answers are on', 'Y / N'], ['Pick a suggested answer', '1…9'], ['Open in Ledge Desktop', 'O'],
+      ['Turn on Do not disturb', 'D'], ['Fold the island; the request keeps waiting', 'Esc']
+    ]);
+    expect(screen.getByRole('region', { name: 'In the island' })).toHaveTextContent('When an island card is open and has the focus: after Ctrl Shift K, or a click on the island.');
+    expect(screen.getByRole('region', { name: 'In the island' })).toHaveTextContent('The island folds. Turn it off from the title bar’s bell or the notification area icon.');
+    expect(screen.queryByRole('img', { name: 'A shortcut is not active' })).toBeNull();
     const rows = rowsOf('In Ledge Desktop');
     expect(rows[0]).toEqual(['Open the settings', 'Ctrl ,']);
     expect(rows[1]).toEqual(['Search and open a session', 'Ctrl / ⌘ K']);
@@ -91,9 +104,49 @@ describe('the Settings page', () => {
     expect(rows).not.toContainEqual(['Focus Ask Ledge', '/']);
     expect(rows).toContainEqual(['Copy from a terminal', 'Shift + drag, then Ctrl C']);
     expect(within(screen.getByRole('region', { name: 'In Ledge Desktop' })).getByText('Show these shortcuts')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Edit the notch’s shortcut' }));
-    expect(title()).toHaveTextContent('Notch');
-    expect(tab('Notch')).toHaveAttribute('aria-current', 'page');
+    await user.click(screen.getByRole('button', { name: 'Edit the island’s shortcut' }));
+    expect(title()).toHaveTextContent('Island');
+    expect(tab('Island')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('a shortcut Windows did not give the island at startup: « Not active » and its sentence on its row, a dot on the tab, no toast (state 2)', async () => {
+    localStorage.setItem(SHORTCUTS_STATUS_KEY, JSON.stringify({ reopen: { keys: 'Ctrl Alt L', active: false }, newSession: { keys: 'Ctrl Alt N', active: true }, theme: { keys: 'Ctrl Alt T', active: false } }));
+    const { user } = await boot({ projects: TWO_PROJECTS });
+    await user.keyboard('{Control>},{/Control}');
+    await user.click(tab('Keyboard shortcuts'));
+    const row = (label: string) => [...screen.getByRole('region', { name: 'Anywhere in Windows' }).querySelectorAll('.set-row')].find(r => r.querySelector('.set-label')!.textContent === label)!;
+    for (const label of ['Reopen the oldest request', 'Island theme, light or dark']) {
+      expect(row(label)).toHaveTextContent('Not active');
+      expect(row(label)).toHaveTextContent('Windows or another app already uses these keys.');
+    }
+    expect(row('New session')).not.toHaveTextContent('Not active');
+    expect(within(tab('Keyboard shortcuts')).getByRole('img', { name: 'A shortcut is not active' })).toBeInTheDocument();
+    expect(within(tab('Island')).getByRole('img', { name: 'A shortcut is not active' })).toBeInTheDocument();
+  });
+
+  it('the island publishing a shortcut not active reaches the open page at once', async () => {
+    const { user } = await boot({ projects: TWO_PROJECTS });
+    await user.keyboard('{Control>},{/Control}');
+    await user.click(tab('Keyboard shortcuts'));
+    expect(screen.queryByText('Not active')).toBeNull();
+    const value = JSON.stringify({ reopen: { keys: 'Ctrl Alt L', active: true }, newSession: { keys: 'Ctrl Alt N', active: false }, theme: { keys: 'Ctrl Alt T', active: true } });
+    act(() => { localStorage.setItem(SHORTCUTS_STATUS_KEY, value); window.dispatchEvent(new StorageEvent('storage', { key: SHORTCUTS_STATUS_KEY, newValue: value })); });
+    expect(await screen.findByText('Not active')).toBeVisible();
+    expect(within(tab('Island')).queryByRole('img', { name: 'A shortcut is not active' })).toBeNull();
+  });
+
+  it('every combination Ledge Desktop uses, which the reopen shortcut may not take, points at the catalogue row that shows it', () => {
+    for (const lang of [fr, en]) {
+      const shown = desktopKeyRows(lang).map(r => r.shown);
+      expect(shown.every(Boolean)).toBe(true);
+      expect(takenByLedge('Ctrl Alt N', lang)).toBe(lang.settings.shortcuts.globalRows.newSession);
+      expect(takenByLedge('Ctrl Alt J', lang)).toBeNull();
+    }
+    expect(desktopKeyRows(fr).map(r => r.shown)).toEqual([
+      'Ctrl / ⌘ K', 'Ctrl ,', 'Alt 1…9', 'Alt ← / →', 'Alt ↑ / ↓', 'Alt Début', 'Ctrl ⇧ E',
+      'Ctrl W', 'Ctrl ⇧ T', 'Ctrl Tab / Ctrl ⇧ Tab', 'Ctrl Pg↓ / Pg↑', 'Ctrl 1…9', 'Ctrl ⇧ `', 'Ctrl Alt ← / →', 'Ctrl \\', 'Ctrl B', 'Ctrl J', 'Ctrl /'
+    ]);
+    expect(takenByLedge('Ctrl Alt ArrowLeft', en)).toBe('Move the tab to the group on the left / right');
   });
 
   it('a radio row answers the pointer: its circle takes the ring colour, its text the foreground', () => {

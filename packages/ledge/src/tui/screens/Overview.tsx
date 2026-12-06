@@ -16,6 +16,7 @@ import { C, projectColor, STATE_COLOR } from '../theme.js';
 import { Field, fieldRows } from '../ui/Field.js';
 import { Frame } from '../ui/Frame.js';
 import { SessionCard } from '../ui/SessionCard.js';
+import { adoptKeys, aKey, aLabel, confirmBar, planOf, useAdoptState } from '../adopt.js';
 import { Tail } from '../ui/Tail.js';
 import { TitledBox } from '../ui/TitledBox.js';
 
@@ -70,6 +71,8 @@ export function Overview() {
     // A decision's answer being written or read again: its keys only.
     if (flow.onKey(input, key)) return true;
     if (writing) { if (key.escape) setWriting(null); return true; }
+    // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html s9): its confirmation, c while it waits, a on a read-only session.
+    if (adoptKeys(tui, selected, input, key)) return true;
     if (input === 'm' && selected && writable) {
       const id = projects ? projectOf({ machineId: machineOf(selected), cwd: selected.cwd }, projects) : null;
       const name = id ? projects?.projects.find(p => p.id === id)?.name : undefined;
@@ -153,15 +156,18 @@ export function Overview() {
   const kernelBox = groupBox(t.overview.kernelGroup, kernelRows, kernelHeight);
 
   const stopped = !!selected && isStoppedOmpSeat(selected);
-  const keys: Array<readonly [string, string]> = writing ? [['↵', t.keys.sendOnly], ['alt+↵', t.keys.newLine], ['esc', t.keys.cancel]] : flow.active ? flow.keys : [
+  useAdoptState();
+  const adoptA = selected ? aLabel(aKey(selected, planOf(tui.machines, selected)), t) : null;
+  const confirm = confirmBar(selected, t);
+  const keys: Array<readonly [string, string]> = confirm ? confirm.keys : writing ? [['↵', t.keys.sendOnly], ['alt+↵', t.keys.newLine], ['esc', t.keys.cancel]] : flow.active ? flow.keys : [
     // On an OMP seat ↵ attaches its terminal; on a stopped one, neither ↵ nor a has anything to attach.
     ['j k', t.keys.navigate], ...(stopped ? [] : [['↵', selected && isOmpSeat(selected) ? t.keys.attachSeat : t.keys.open] as const]), ...(view.yours.length || asking.size ? [['tab', t.keys.next] as const] : []), ...(view.yours.length ? [['y n', t.keys.answer] as const] : []),
-    ...(stopped ? [] : [['a', t.keys.attach] as const]), ...(writable ? [['m', t.keys.writeProject] as const] : []),
+    ...(stopped ? [] : [['a', adoptA ?? t.keys.attach] as const]), ...(writable ? [['m', t.keys.writeProject] as const] : []),
     ...(decisionOf(decisions, selected?.id) ? [['D', t.keys.decide] as const] : []), ...(near.length ? [['H', t.keys.handover] as const] : []),
     ['+', t.keys.launch], [',', t.keys.settings], ['?', t.keys.help], ['q', t.keys.quit]
   ];
   return (
-    <Frame crumb={tui.machines.map(m => `${m.label} ${m.ready ? g.machine : '○'}`).join('  ')} keys={keys}>
+    <Frame crumb={tui.machines.map(m => `${m.label} ${m.ready ? g.machine : '○'}`).join('  ')} keys={keys} {...(confirm ? { prompt: confirm.prompt } : {})}>
       <Box flexGrow={1}>
         <Box flexDirection="column" width={left} flexShrink={0}>{treeBox}{rigsBox}{kernelBox}</Box>
         {wide ? (

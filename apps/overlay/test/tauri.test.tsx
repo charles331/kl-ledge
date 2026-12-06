@@ -97,21 +97,38 @@ describe('bridge', () => {
     expect(calls('release_focus')).toEqual([undefined]);
   });
 
-  it('Ctrl+Alt+L and Ctrl+Alt+N are global shortcuts under Tauri and window keys in the browser', async () => {
+  it('a global shortcut is registered across Windows under Tauri, a window key in the browser; a refusal rejects', async () => {
     const browser = await loadBridge();
-    const list = vi.fn(); const launch = vi.fn();
-    const offL = browser.onShortcut(list); const offN = browser.onNewSessionShortcut(launch);
+    const k = vi.fn(); const n = vi.fn();
+    const offK = await browser.registerGlobal('Ctrl+Alt+K', k); const offN = await browser.registerGlobal('Ctrl+Alt+N', n);
     fireEvent.keyDown(window, { key: 'n', ctrlKey: true, altKey: true });
-    fireEvent.keyDown(window, { key: 'l', ctrlKey: true, altKey: true });
-    expect(launch).toHaveBeenCalledOnce(); expect(list).toHaveBeenCalledOnce();
-    offL(); offN();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true, altKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: 'k', code: 'KeyK', ctrlKey: true, altKey: true });
+    expect(n).toHaveBeenCalledOnce(); expect(k).toHaveBeenCalledOnce();
+    offK(); offN();
     enterTauri(); const b = await loadBridge();
-    const n = vi.fn(); const off = b.onNewSessionShortcut(n);
-    await vi.waitFor(() => expect(native.shortcuts.has('Ctrl+Alt+N')).toBe(true));
-    native.shortcuts.get('Ctrl+Alt+N')!({ state: 'Released' }); native.shortcuts.get('Ctrl+Alt+N')!({ state: 'Pressed' });
-    expect(n).toHaveBeenCalledOnce();
+    const t = vi.fn(); const off = await b.registerGlobal('Ctrl+Alt+T', t);
+    expect(native.shortcuts.has('Ctrl+Alt+T')).toBe(true);
+    native.shortcuts.get('Ctrl+Alt+T')!({ state: 'Released' }); native.shortcuts.get('Ctrl+Alt+T')!({ state: 'Pressed' });
+    expect(t).toHaveBeenCalledOnce();
     off();
-    await vi.waitFor(() => expect(native.shortcuts.has('Ctrl+Alt+N')).toBe(false));
+    await vi.waitFor(() => expect(native.shortcuts.has('Ctrl+Alt+T')).toBe(false));
+    // Windows refuses keys another application holds: the plugin's register rejects, and so does registerGlobal.
+    const { register } = await import('@tauri-apps/plugin-global-shortcut');
+    vi.mocked(register).mockRejectedValueOnce(new Error('HotKey already registered'));
+    await expect(b.registerGlobal('Ctrl+Alt+J', vi.fn())).rejects.toThrow(/already registered/);
+    expect(native.shortcuts.has('Ctrl+Alt+J')).toBe(false);
+  });
+
+  it('a key press matches an accelerator by its modifiers and its key, a letter by its place', async () => {
+    const b = await loadBridge();
+    const press = (o: Partial<KeyboardEvent>) => ({ key: '', code: '', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...o });
+    expect(b.matchesAccelerator(press({ key: 'k', code: 'KeyK', ctrlKey: true, altKey: true }), 'Ctrl+Alt+K')).toBe(true);
+    // AZERTY: the key at Q's place types A; the accelerator follows the place, as Settings records it.
+    expect(b.matchesAccelerator(press({ key: 'a', code: 'KeyQ', ctrlKey: true, altKey: true }), 'Ctrl+Alt+Q')).toBe(true);
+    expect(b.matchesAccelerator(press({ key: 'k', code: 'KeyK', ctrlKey: true }), 'Ctrl+Alt+K')).toBe(false);
+    expect(b.matchesAccelerator(press({ key: 'ArrowLeft', ctrlKey: true, metaKey: true }), 'Ctrl+Super+ArrowLeft')).toBe(true);
+    expect(b.matchesAccelerator(press({ key: ' ', code: 'Space', ctrlKey: true, altKey: true }), 'Ctrl+Alt+Space')).toBe(true);
   });
 
   it('a zoomed frame is rounded outward to whole monitor px; frames go out in order', async () => {

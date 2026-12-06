@@ -2,19 +2,20 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { homedir, hostname } from 'node:os';
-import { basename, join, resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
-import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, contextNear, isArchived, givenByLedge, LEDGE_GIVER, MAX_PROPOSALS, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type Goal, type HumanAsk } from '@ledge/protocol';
-import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ChatErrorCode, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, backendOf } from '@ledge/protocol';
+import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
+import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf } from '@ledge/protocol';
 import type { Store } from './store.js';
 import type { History } from './history.js';
 import { AttachmentError, AttachmentStore } from './attachments.js';
 import { CaptureReducer } from './captureReducer.js';
 import { withImages } from '../attachmentText.js';
-import { isSeatSession, type Tmux } from '../tmux.js';
+import { isPaneAddress, isSeatSession, type Tmux } from '../tmux.js';
+import { realProcesses, sameWhere, stopProcess, type Processes } from './processes.js';
+import { createAdopter, type AdoptOptions } from './adopt.js';
 import { adapterFor, type KeyPlan } from '../adapters/index.js';
-import { Refusal, STALE, UNCHECKED, bottomLines, dialogMismatch, truncatedEditMatches, type PanePromptMatch } from '../adapters/types.js';
+import { Refusal, STALE, UNCHECKED, bottomLines, dialogMismatch, truncatedEditMatches, type PanePromptMatch, type SubmitCheck } from '../adapters/types.js';
 import { verifyGone } from '../adapters/verify.js';
 import { claudeGutter } from '../adapters/claude.js';
 import { DETECT_LINES } from './poller.js';
@@ -33,9 +34,6 @@ import { extraRoots, scanRepos } from './scan.js';
 import { createFolder, listFolder, resolveFolder } from './folders.js';
 import { loginShellEnv } from '../shell-path.js';
 import { log } from '../log.js';
-import { type Chat, type ChatDeps } from '../chat/service.js';
-import { createChatThreads } from '../chat/threads.js';
-import { createForge } from '../chat/forge.js';
 import { paths } from '../paths.js';
 import { ensureDaemonToken, hostAllowed, requestAuthorized, selectDaemonProtocol, sessionKey, tokenEquals } from '../auth.js';
 import { readMachines, writeMachines } from './machines.js';
@@ -45,32 +43,33 @@ import { readDocument } from './documents.js';
 import { createModels, type Models } from './models.js';
 import { agySlashRefusal, claudeSlashRefusal, createCommands, type Commands } from './commands.js';
 import { createOpenRig, execRun, type OpenRig } from './openrig.js';
+import { checkExternal, externalRefusal, externalSenderName, keyReused, notSaved } from './external.js';
+import { createSeatForwarder, forwardEnv, rowId, type SeatForwarder, type SeatTaskOutcome } from './seatForward.js';
+import { formatLedgeNotice, subRid } from './crossSession.js';
+import { createRetryKeys, isRetryKey, requestPrint, type RetryKeysJournal } from './retryKeys.js';
 import { createHumanChannel, type HumanChannelService } from './openrigHuman.js';
 import { createGoals, type GoalsService } from './openrigGoals.js';
-import type { OpenRigState } from '@ledge/protocol';
-import { createRelay, free } from './relay.js';
-import { launchFromChat, LaunchRefused, refuseTooWide } from '../chat/launch.js';
-import { cardOf, closeFromChat, CloseRefused } from '../chat/close.js';
-import { actFromChat, ActRefused } from '../chat/act.js';
-import type { ChatMessage } from '../chat/service.js';
-import { actionMessage, cardRefusal, resolveAction, resolveRun, runGuard, type Resolved, type ResolveCtx } from './actions.js';
-import { createMailbox, type MailboxDeps, type MailJournal } from './mailbox.js';
+import { createMissions, type MissionsService } from './openrigMissions.js';
+import { externalNameOf, peerNameOf, seatOf, type MessageAck, type OpenRigState } from '@ledge/protocol';
+import { actionMessage, resolveRun, runGuard, type Resolved, type ResolveCtx } from './actions.js';
+import { adoptedSeat, createMailbox, free, isAmbiguous, MAX_SEEN, reachable as mailReachable, recipientNamed, type MailboxDeps, type MailJournal } from './mailbox.js';
 import { broadcastFromSession, broadcastFromUser } from './broadcast.js';
 import { addFromUser, applyProposal, checkProposal, clearFlag, markChecked, noteInfos } from '../brain/write.js';
 import { notesDir } from '../brain/notes.js';
-import { createTasks, type TasksJournal } from './tasks.js';
+import { createTasks, type TasksJournal, type TaskWire } from './tasks.js';
 import { createRoutines, routineSchemaRefusal, type Routines, type RoutinesJournal } from './routines.js';
 import { createHandovers, heldNames } from './handover.js';
 import { readTurn } from './context.js';
 import type { createDaemonUpdater } from '../update/run-update.js';
-import { createRouter } from '../chat/routing.js';
 import { serveSsh } from '../transport/ssh.js';
+import { createHub, type Hub, type HubDeps } from './remote/hub.js';
+import { attemptWithEnv } from './remote/link.js';
 import type { MobileService } from '../mobile/service.js';
 import { createPhoneGateway, type PhoneGateway } from '../mobile/gateway.js';
 import { phoneLaunch } from '../mobile/launch.js';
 import { createNotifier } from '../mobile/push/notifier.js';
-import { chatEndPayload, decisionPayload, rigAskPayload } from '../mobile/push/triggers.js';
-import { pointPush } from '../operator/notices.js';
+import { decisionPayload, rigAskPayload } from '../mobile/push/triggers.js';
+import { setAsideChatData, setAsideOperatorJournal } from './retired.js';
 import { createAskWatch, createNoticeFeed, noticesOf } from './notices.js';
 import { createAsides, type Asides } from './aside.js';
 import { pushFor, resolvedFor } from '../mobile/push/triggers.js';
@@ -89,10 +88,6 @@ import { execForge, installedCli, redact, type ForgeRun } from './forge/run.js';
 import { signedInHosts } from './forge/hosts.js';
 import { createIssue, issueBody, logExcerpt, systemLine } from './report.js';
 import { LEDGE_VERSION } from '../version.js';
-import type { OperatorWired } from '../operator/index.js';
-import { applySuggestionRow, createPointActor, rowWhere, type Fail } from '../operator/act.js';
-import { pointHandlers } from '../operator/point-handlers.js';
-import type { DeviceId } from '../operator/journal.js';
 import { withRule } from '@ledge/fleet/projects';
 
 /** A seat's session without what belonged to the harness it ran before: its request, its reply, its conversation, its model. */
@@ -177,7 +172,7 @@ function requestPath(url: string | undefined): string {
 /** Why a handshake is refused, or null when path, origin, host and token all pass. The reason is safe to log. */
 function refusal(req: IncomingMessage, token: string): 'path' | 'origin' | 'host' | 'auth' | null {
   const path = requestPath(req.url);
-  if (!(path === '/' || (path.startsWith('/ssh/') && SshAliasSchema.safeParse(path.slice(5)).success))) return 'path';
+  if (!(path === '/' || path === '/peer' || (path.startsWith('/ssh/') && SshAliasSchema.safeParse(path.slice(5)).success))) return 'path';
   if (!originAllowed(req.headers.origin)) return 'origin';
   if (!hostAllowed(req.headers.host)) return 'host';
   if (!requestAuthorized(req.headers, token)) return 'auth';
@@ -229,13 +224,16 @@ function logDroppedRequest(id: string, ev: SessionEvent, before: Session | undef
 /** The reports an agent may have waiting on the user at once (issue #9). */
 const REPORTS_OPEN_MAX = 5;
 
-export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; chat?: Chat; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; human?: HumanChannelService; goals?: GoalsService; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; peers?: () => readonly ClaudePeer[]; mail?: MailJournal; tasks?: TasksJournal; routines?: RoutinesJournal; handoverBriefMs?: number; attachments?: AttachmentStore;
+export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; processes?: Processes; adopt?: AdoptOptions; peers?: () => readonly ClaudePeer[];
+  /** Cross-machine sessions (spec 2026-12-02): the stores of the links to other machines' daemons; none, no link. */
+  remote?: Pick<HubDeps, 'state' | 'outbox' | 'seen'> & Partial<Pick<HubDeps, 'attempt' | 'ackWaitMs'>>; mail?: MailJournal; tasks?: TasksJournal; retryKeys?: RetryKeysJournal; routines?: RoutinesJournal; handoverBriefMs?: number; attachments?: AttachmentStore;
   /** Reports (issue #9): how `gh` runs, whether it can create an issue, the system line, the daemon log read; a test gives its own. */
   report?: { run?: ForgeRun; ready?: () => Promise<boolean>; system?: () => Promise<string>; logFile?: string; login?: () => Promise<string | undefined> };
   /** Each harness's account limits (docs/mockups/ledge-harness-usage.html): the daemon's own, started with it; tests give one or none. */ usage?: UsageService;
   /** The pull and merge requests of the sessions' branches (lot 8a): the daemon's own, started with it; tests give one or none. */ forge?: ForgeService;
-  /** The operator (journal, wakes, points in every chat thread): the daemon's own; tests leave it out, so no wake ever runs a harness. */ operator?: boolean;
-  /** Loads the operator's module, which needs `node:sqlite` (Node >= 22.13); tests give one that fails. */ loadOperator?: () => Promise<typeof import('../operator/index.js')> }): Promise<ServerHandle> {
+  /** The daemon's own (#40, D11): OpenRig's asks followed from the start, for the island's notices and the urgent asks' push, and the
+   *  retired operator's journal (`ledge.sqlite`) and the removed chat's data (`chat.json`, `chat/`, `mobile/chat/`) set aside, never
+   *  deleted. Tests leave it out. */ followRigs?: boolean }): Promise<ServerHandle> {
   const { store, tmux } = opts;
   const now = opts.now ?? (() => new Date().toISOString());
   const launcher = opts.launcher ?? [process.execPath, process.argv[1] ?? 'ledge'];
@@ -243,19 +241,11 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   // the login shell's on top of it, as a terminal would.
   const agentEnv = opts.agentEnv ?? (async () => ({ ...process.env, ...(await loginShellEnv()) }));
   const attachments = opts.attachments ?? new AttachmentStore(paths().attachments);
+  /** The agents' processes, read from /proc: « Rattacher à Ledge » finds, checks and stops them (spec 2026-12-01 rattacher). */
+  const processes = opts.processes ?? realProcesses();
   const reducer = new CaptureReducer();
-  /** The operator, once the threads, the tasks and OpenRig's channel exist (`opts.operator`). */
-  let operator: OperatorWired | undefined;
-  /** OpenRig's asks and Max's goals as last read: what the chat's attentes.md and rigs.md say. */
-  let rigAsks: readonly HumanAsk[] | undefined, rigGoals: readonly Goal[] | undefined;
-  // The chat's queue rows per rig are left out: OpenRig's queue is read per rig through `rig`, too costly at every question.
-  /** The routines' scheduler, made once the tasks exist: the mailbox tells it how each firing's line went, the chat and the relief read it. */
+  /** The routines' scheduler, made once the tasks exist: the mailbox tells it how each firing's line went, the relief reads it. */
   let routines: Routines | undefined;
-  const chatDeps: ChatDeps = { routines: () => routines?.all() ?? [], attachments, store, tmux, home: paths().dir, notesDir: join(paths().dir, 'context'), userHome: opts.home, env: agentEnv, bin: opts.claudeBin, now, projects: () => projects, forge: createForge({ env: agentEnv }), tasks: () => tasks.all(), rigs: () => openrig.peek?.(), usage: () => opts.usage?.state().harnesses,
-    asks: () => rigAsks, goals: () => rigGoals, prs: () => opts.forge?.state().prs, ...(opts.operator ? { journal: (t: DeviceId) => operator?.journalFor(t) ?? [] } : {}) };
-  const threads = createChatThreads(chatDeps);
-  const chat: Chat = opts.chat ?? threads.desktop;
-  const router = createRouter({ env: agentEnv });
   const omp = opts.omp ?? createOmpHost({ store, env: agentEnv, dir: join(paths().dir, 'omp'), now, attachments });
   // OpenRig on this machine (docs/mockups/ledge-openrig.html): `rig` runs with the login shell's PATH, as an agent would.
   const openrig = opts.openrig ?? createOpenRig({ env: agentEnv });
@@ -345,7 +335,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   // An OMP seat drives its browser through `eval`: its result is a moment to keep an image.
   const ompSeats = opts.ompSeats ?? createOmpSeats({ store, onTool: (id, tool) => { if (tool === 'eval' || /browser/i.test(tool)) browserLive.poke(id); } });
   ompSeats.start();
-  const seatTimer = setInterval(() => { void openrig.state().then(st => { operator?.rigsRead(st); return discoverSeats(st); }).catch(e => log(`openrig: seats not read: ${(e as Error).message}`)); }, SEATS_EVERY_MS);
+  const seatTimer = setInterval(() => { void openrig.state().then(st => discoverSeats(st)).catch(e => log(`openrig: seats not read: ${(e as Error).message}`)); }, SEATS_EVERY_MS);
   seatTimer.unref?.();
   // « À toi » (docs/vision/ledge-human-channel-contract.md): what OpenRig asks the person, pushed whole to every front when it changes.
   // Lot 2 (docs/vision/ledge-goal-contract.md): goals given to Max, pushed whole to every front when OpenRig's queue moves, once a front
@@ -356,27 +346,55 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     return e;
   };
   const goals = opts.goals ?? createGoals({ state: () => openrig.state(), run: execRun(asLedge) });
+  // Messages and tasks for OpenRig seats (external senders spec §5.5): `rig` as Ledge, without the proxy.
+  const seatForward = opts.seatForward ?? createSeatForwarder(execRun(async () => forwardEnv(await agentEnv())));
   let goalsFollowed = false, goalsTimer: NodeJS.Timeout | null = null, lastGoals = '';
   const pushGoals = () => {
     if (!goalsFollowed || goalsTimer) return;
     goalsTimer = setTimeout(() => {
       goalsTimer = null;
       void goals.list().then(l => {
-        rigGoals = l.goals; operator?.goalsChanged(l);
         const key = JSON.stringify(l);
         if (key !== lastGoals) { lastGoals = key; broadcast({ type: 'openrig.goalsChanged', ...l }); }
       }).catch(e => log(`openrig goals: not read: ${(e as Error).message}`));
     }, 600);
   };
-  const human = opts.human ?? createHumanChannel({ state: () => openrig.state(), run: execRun(agentEnv), onEvent: pushGoals });
+  // #54: the operator's thread's « Missions », read while a front that asked for it is connected, again on each queue event and on a
+  // timer (a row's journal can change without an event), pushed whole to those fronts when it changes.
+  const missions = opts.missions ?? createMissions({ state: () => openrig.state() });
+  /** Each front that asked. */
+  const missionsAskers = new Set<Reply>();
+  let missionsTimer: NodeJS.Timeout | null = null, missionsPoll: NodeJS.Timeout | null = null;
+  const lastMissions = new Map<Reply, string>();
+  const pushMissions = () => {
+    if (!missionsAskers.size || missionsTimer) return;
+    missionsTimer = setTimeout(() => {
+      missionsTimer = null;
+      if (!missionsAskers.size) return;
+      void missions.list().then(l => {
+        const key = JSON.stringify(l);
+        for (const r of missionsAskers) {
+          if (key !== lastMissions.get(r)) { lastMissions.set(r, key); r({ type: 'openrig.missionsChanged', ...l }); }
+        }
+      }).catch(e => log(`openrig missions: not read: ${(e as Error).message}`));
+    }, 600);
+  };
+  /** The last front that asked has gone: no more reading. */
+  const leaveMissions = (r: Reply) => {
+    lastMissions.delete(r);
+    if (!missionsAskers.delete(r) || missionsAskers.size) return;
+    if (missionsPoll) clearInterval(missionsPoll);
+    missionsPoll = null;
+  };
+  const onQueueEvent = () => { pushGoals(); pushMissions(); };
+  const human = opts.human ?? createHumanChannel({ state: () => openrig.state(), run: execRun(agentEnv), onEvent: onQueueEvent });
   /** « À toi »: OpenRig followed from the first front (desktop, TUI or phone) that asks; each change goes to all of them, and moves the goals. */
   const followAsks = () => human.start(l => {
-    rigAsks = l.asks; operator?.asksChanged(l);
-    // The island's notices and the urgent asks' push (#40, D11): the daemon's own, operator or not.
+    // The island's notices and the urgent asks' push (#40, D11): the daemon's own.
     const fresh = askWatch.read(l);
     if (fresh.length > 0) notifyAsks?.(fresh);
     tellNotices();
-    broadcast({ type: 'openrig.asksChanged', ...l }); pushGoals();
+    broadcast({ type: 'openrig.asksChanged', ...l }); onQueueEvent();
   });
   /** The seats recognised before and idle since (no hook to bring them): looked for again at start and at each OpenRig read. */
   const adoptSeats = () => { for (const s of store.all()) if (s.rig) adoptSeat(s.id, s.rig.seat); };
@@ -486,7 +504,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   // The pull and merge requests, after every snapshot and on each change: to the local clients, and to the phones that asked (B5), which
   // the gateway gives no CLI message.
   const forge = opts.forge;
-  const unsubscribeForge = forge?.onChange(() => { const m = forge.state(); operator?.forgeChanged(m); for (const c of localClients) send(c, m); gateway?.forward(m); });
+  const unsubscribeForge = forge?.onChange(() => { const m = forge.state(); for (const c of localClients) send(c, m); gateway?.forward(m); });
   /** A forge request that failed: a refusal keeps its code; an error of gh or glab its (redacted) message. */
   const forgeFailure = (e: unknown): { message: string; code?: RefusalCode } =>
     e instanceof ForgeRefusal ? { code: e.code, message: e.message } : e instanceof ForgeError ? { message: e.message } : { message: redact(e instanceof Error ? e.message : String(e)).slice(0, 400) };
@@ -499,35 +517,30 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   // Remote peers must never receive local snapshots, sessions, previews or chat broadcasts.
   const localClients = new Set<WebSocket>();
   const remoteClients = new Set<WebSocket>();
+  const peerClients = new Set<WebSocket>();
   /** The approved phones' way in and out, when mobile access is up; set once `dispatch` can run. */
   let gateway: PhoneGateway | undefined;
-  /** The notifier is made after the gateway: a chat end reaches it through this. */
-  let notifyChatEnd: ((deviceId: string, code?: ChatErrorCode) => void) | undefined;
   /** A new decision put to the user, pushed to the phones (set once the notifier is). */
   let notifyDecision: ((task: Task) => void) | undefined;
-  /** The operator's point, pushed to each paired phone with the chat turn it got (set once the notifier is). */
-  let notifyPoint: ((lead: string, qidByDevice: Map<DeviceId, string>) => void) | undefined;
   /** The urgent rig asks, pushed to every paired phone as they arrive (set once the notifier is). */
   let notifyAsks: ((asks: HumanAsk[]) => void) | undefined;
   /** The notices the island last got (`operator.state`), replayed after every snapshot: the daemon's own (#40, D11), told from the start. */
   const notices = createNoticeFeed(n => broadcast({ type: 'operator.state', notices: n }));
   /** OpenRig's asks as the notices and the urgent push see them (a channel not ready changes nothing). */
   const askWatch = createAskWatch();
-  /** Tells the island's notices again (only when they change): the urgent rig asks and the open decisions, and while the operator runs,
-   *  the chat point holding each ask, for the islands that still answer through it. */
-  const tellNotices = () => notices.tell(noticesOf(askWatch.asks(), tasks.all(), operator ? id => operator?.operator.holder(id) : undefined));
+  /** Tells the island's notices again (only when they change): the urgent rig asks and the open decisions. */
+  const tellNotices = () => notices.tell(noticesOf(askWatch.asks(), tasks.all()));
   /** Every local front gets it; the phone gateway passes on only what it knows. */
   const broadcast = (msg: ServerMessage) => { for (const c of localClients) send(c, msg); gateway?.forward(msg); };
   // The browsers' states reach the local fronts only: neither a phone nor a remote peer.
   emitBrowser = msg => { for (const c of localClients) send(c, msg); };
   browserLive.start();
-  threads.setEmitter('desktop', broadcast);
   const history = opts.history;
   await attachments.load().catch(e => log(`attachments not loaded: ${(e as Error).message}`));
-  // Unsent images go after a day; the ones a session history or a live chat turn refers to stay.
+  // Unsent images go after a day; the ones a session history refers to stay.
   const sweepAttachments = async () => {
     try {
-      const referenced = new Set([...(await history?.attachmentIds() ?? []), ...threads.attachmentIds(), ...chat.attachmentIds()]);
+      const referenced = new Set(await history?.attachmentIds() ?? []);
       const removed = await attachments.sweep(referenced);
       if (removed.length > 0) log(`attachments swept: ${removed.length}`);
     } catch (e) { log(`attachments sweep failed: ${(e as Error).message}`); }
@@ -602,37 +615,143 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   }) : null);
   /** Sessions being closed: neither the relay nor the mailbox delivers to them, even free; their queues fail once they exit. */
   const closing = new Set<string>();
-  // An injected chat (tests) is the only thread there is; otherwise the relay and the close cards work across the PC's and every device's.
-  const cardThreads: Pick<typeof threads, 'all' | 'owner' | 'emitterOf' | 'queuedRelays'> = opts.chat ? {
-    all: () => [['desktop', chat]], owner: qid => (chat.relay(qid) || chat.close(qid, 0) || chat.action(qid, 0) || chat.task(qid, 0) ? 'desktop' : undefined), emitterOf: () => broadcast,
-    queuedRelays: () => chat.queuedRelays(broadcast).map(q => ({ thread: 'desktop' as const, ...q }))
-  } : threads;
-  /** `replyTo` for the mailbox and the relay, which keep the refusal's text. */
+  /** `replyTo` for the mailbox, which keeps the refusal's text. */
   const replyText = async (id: string, text: string) => (await replyTo(id, text))?.message ?? null;
   /** The « sent » cards in the senders' threads: the mailbox's, and a broadcast's single one. */
-  const mailSent: MailboxDeps['sent'] = { record: (id, m) => { history?.recordSent(id, m); }, mark: (id, rid, status) => history?.markSent(id, rid, status) };
+  const mailSent: MailboxDeps['sent'] = { record: (id, m) => { history?.recordSent(id, m); }, mark: (id, rid, status) => history?.markSent(id, rid, status),
+    hold: (id, rid, held) => history?.holdSent(id, rid, held) };
   /** `session.broadcast` results by rid: a resend gets the first one. */
   const userBroadcasts = new Map<string, Extract<ServerMessage, { type: 'session.broadcast.result' }>>();
+  /** The links to the other machines' daemons, made below once the mailbox they deliver to exists. */
+  let hub: Hub | undefined;
+  const peerStateMsg = (h: Hub): ServerMessage => ({ type: 'peer.state', name: h.name(), hostname: peerNameOf(hostname()), machines: h.status() });
   const mailbox = createMailbox({
     store, replyTo: replyText, typing, closing, now, ...(opts.mail ? { journal: opts.mail } : {}),
     noticeDone: (rid, typed, reason) => routines?.noticeDone(rid, typed, reason),
-    relayQueued: id => cardThreads.queuedRelays().some(q => q.relay.id === id),
+    remoteFailed: (m, reason) => hub?.remoteFailed(m, reason),
     sent: mailSent
   });
-  // The relay keeps the refusal's code too: a phone words its card's failure from it, never from the PC's text.
-  const relay = createRelay({ threads: cardThreads, store, replyTo: async (id, text) => { const r = await replyTo(id, text); return r && { message: r.message, code: r.code }; }, now, typing, closing, next: id => mailbox.kick(id) });
-  const tasks = createTasks({ store, mailbox, now, ...(opts.tasks ? { journal: opts.tasks } : {}), brain: (p, answer, by, at) => applyProposal(p, answer, by, at, notesDir()), onTask: (task, entry) => {
+  /** How long a session's give to a seat waits for OpenRig's row before it is answered « transmise » (under Codex's 4 s hook). */
+  const SEAT_TASK_WAIT_MS = 3000;
+  /**
+   * The OpenRig seat `to` names (a Ledge name, a session id, or the seat's own `member@rig`), for a message or a task that
+   * goes through OpenRig. `typed`: the session whose pane Ledge types into (an adopted seat), whose messages keep the mailbox.
+   * A seat Ledge does not follow is found in OpenRig's own state, by its session name.
+   */
+  async function seatFor(to: string): Promise<{ seat: string; typed?: string } | undefined> {
+    const found = recipientNamed(store, to);
+    if (isAmbiguous(found)) return undefined;
+    const live = (x: Session) => x.state !== 'exited' && !isArchived(x);
+    const s = found && live(found) ? found : store.all().find(x => live(x) && x.rig?.seat === to);
+    if (s) {
+      const seat = seatOf(s);
+      if (!seat) return undefined;
+      const typable = s.source !== 'hook_only' && (!!s.tmuxSession || backendOf(s) === 'omp-rpc');
+      return { seat, ...(typable ? { typed: s.id } : {}) };
+    }
+    if (!/^[^@\s]+@[^@\s]+$/.test(to)) return undefined;
+    const st = await openrig.state().catch(() => undefined);
+    return st?.rigs.some(r => r.nodes.some(n => n.session === to)) ? { seat: to } : undefined;
+  }
+  /** A session that can be told later that its forward failed: one Ledge types into (launched, or an adopted seat). Any other
+   *  sender waits for OpenRig's answer instead, as a program does: no answer promises a notice that could not be typed. */
+  const notifiable = (id: string): boolean => { const s = store.get(id); return mailReachable(s) || adoptedSeat(s); };
+  const tellFailure = (to: string, seat: string, text: string, reason: string, rid: string) => {
+    if (!mailbox.notify(to, formatLedgeNotice({ to: seat, text, reason }), subRid(rid, 'notice'), { seat: true })) log(`forward ${rid} to ${seat}: failure not told to ${to} (${reason})`);
+  };
+  /** Who a forwarded message or task says it comes from: a session's name, or a program's label. */
+  const senderName = (id: string): string | undefined => externalSenderName(id) ?? store.get(id)?.name;
+  /** A forward per rid, the oldest forgotten past MAX_SEEN: a script retrying the same message does not send it twice. */
+  const forwards = new Map<string, Promise<MessageAck>>();
+  /** A message to a seat Ledge cannot type into, through `rig send`. A program waits for OpenRig's answer; a session is
+   *  answered `queued` at once (Codex's 4 s hook), and only a failure comes back, typed as the refused-delivery notice. */
+  function forwardMessage(msg: Extract<ClientMessage, { type: 'session.message' }>, seat: string): Promise<MessageAck> {
+    const again = forwards.get(msg.rid);
+    if (again) return again;
+    const sender = senderName(msg.from);
+    if (!sender) return Promise.resolve({ type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: 'session émettrice inconnue' });
+    const sent = seatForward.message(seat, sender, msg.text);
+    const waits = msg.external !== undefined || !notifiable(msg.from);
+    const ack: Promise<MessageAck> = waits
+      ? sent.then(r => r.ok ? { type: 'message.ack', rid: msg.rid, outcome: 'accepted' } : { type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: r.reason })
+      : Promise.resolve({ type: 'message.ack', rid: msg.rid, outcome: 'queued' });
+    if (!waits) void sent.then(r => { if (!r.ok) { log(`seat message ${msg.rid} to ${seat} failed: ${r.reason}`); tellFailure(msg.from, seat, msg.text, r.reason, msg.rid); } });
+    forwards.set(msg.rid, ack);
+    if (forwards.size > MAX_SEEN) forwards.delete(forwards.keys().next().value!);
+    // A refusal is not kept: the same rid may be tried again.
+    void ack.then(a => { if (a.outcome === 'refused') forwards.delete(msg.rid); });
+    return ack;
+  }
+  /** A task to a seat becomes an OpenRig queue row (fire and forget). A program waits for it; a session waits SEAT_TASK_WAIT_MS,
+   *  then is answered `forwarded` and told later only of a failure, as the refused-delivery notice. */
+  type TaskResultMsg = Extract<ServerMessage, { type: 'task.result' }>;
+  /** A give to a seat per giver and rid, the oldest forgotten past MAX_SEEN: a resent give answers again, never makes a second row. */
+  const taskForwards = new Map<string, Promise<SeatTaskOutcome>>();
+  async function forwardTask(msg: Extract<ClientMessage, { type: 'task.cmd' }>, seat: string): Promise<TaskResultMsg> {
+    const result = (x: { qitem?: string; reason?: string; code?: string; forwarded?: true }): TaskResultMsg => ({ type: 'task.result', rid: msg.rid, ...x });
+    // An older CLI reads `task` only: it would report a failure while the row exists, and a retry would make another.
+    if (!msg.seatRows) return result({ reason: `${seat} est un siège OpenRig : mets à jour ledge pour lui confier une tâche (ligne de queue OpenRig)` });
+    const name = senderName(msg.by);
+    if (!name) return result({ reason: 'session inconnue' });
+    if (!msg.title) return result({ reason: 'il faut un titre' });
+    const key = `${msg.by}\n${msg.rid}`;
+    let job = taskForwards.get(key);
+    const first = !job;
+    if (!job) {
+      // OpenRig already holding this row id for another seat or body (after a restart): the key's refusal too.
+      job = seatForward.task(seat, { name, source: externalNameOf(msg.by) ?? name }, msg.title, msg.text, rowId(msg.by, msg.rid))
+        .then(r => !r.ok && r.reused ? { ok: false as const, ...keyReused(msg.by, msg.rid) } : r);
+      taskForwards.set(key, job);
+      if (taskForwards.size > MAX_SEEN) taskForwards.delete(taskForwards.keys().next().value!);
+      // A refusal is not kept: the same give may be tried again.
+      void job.then(r => { if (!r.ok) taskForwards.delete(key); });
+    }
+    const late = Symbol('late');
+    const waits = msg.external !== undefined || !notifiable(msg.by);
+    const r = waits ? await job : await Promise.race([job, new Promise<typeof late>(res => setTimeout(() => res(late), SEAT_TASK_WAIT_MS).unref?.())]);
+    if (r !== late) return r.ok ? result({ qitem: r.qitem }) : result({ reason: r.reason, ...(r.code ? { code: r.code } : {}) });
+    if (first) void job.then(x => { if (!x.ok) { log(`seat task ${msg.rid} to ${seat} failed: ${x.reason}`); tellFailure(msg.by, seat, msg.title!, x.reason, msg.rid); } });
+    return result({ forwarded: true });
+  }
+  // A key is written once the mailbox's and the tasks' journals hold its effect (retryKeys.ts: at least once on a crash).
+  const retryKeys = createRetryKeys(opts.retryKeys, () => Promise.all([opts.mail?.flush?.(), opts.tasks?.flush?.()]));
+  /** A message from another machine's session, handed here as a local one is: a seat Ledge types into or OpenRig carries,
+   *  else the mailbox. A seat's forward is waited for: the other machine is acked once it is done. */
+  const deliverRemote: HubDeps['deliver'] = async (m, remote) => {
+    const seat = await seatFor(m.to);
+    if (seat?.typed) return mailbox.submit(m, { target: seat.typed, remote });
+    if (!seat) return mailbox.submit(m, { remote });
+    const r = await seatForward.message(seat.seat, remote.address, m.text);
+    return r.ok ? { type: 'message.ack', rid: m.rid, outcome: 'accepted' } : { type: 'message.ack', rid: m.rid, outcome: 'refused', reason: r.reason };
+  };
+  /** The tasks' way out to the other machines: the hub's, once it exists below. */
+  const taskWire: { current?: TaskWire } = {};
+  const tasks = createTasks({ store, mailbox, now, wire: taskWire, ...(opts.tasks ? { journal: opts.tasks } : {}), brain: (p, answer, by, at) => applyProposal(p, answer, by, at, notesDir()), onTask: (task, entry) => {
     broadcast({ type: 'task.updated', task });
-    operator?.tasksChanged();
     tellNotices();
-    // The card that gave it follows it, on whichever thread holds it: only Ledge gives from a card.
-    if (givenByLedge(task)) for (const [thread, c] of cardThreads.all()) c.followTask?.(task, cardThreads.emitterOf(thread) ?? broadcast);
     // A session that handed it over sees it in its thread, as a message it sent (issue #92); Ledge has no thread.
     const index = entry ? task.log.lastIndexOf(entry) : -1;
     const tr = transmissions(task).find(x => x.index === index);
     if (tr && tr.from !== LEDGE_GIVER) history?.recordTask(tr.from, { task, tr, ...(tr.to !== LEDGE_GIVER ? { peer: tr.to } : {}) });
     if (tr?.op === 'give' && tr.to === LEDGE_GIVER) notifyDecision?.(task);
   } });
+  /** A task given from another machine (§5.6): never to an OpenRig seat there (D7), else a Ledge task here. */
+  const deliverTask: HubDeps['deliverTask'] = async t => {
+    if (await seatFor(t.to)) return { reason: PEER_TEXT.task_seat_remote.fr(), code: 'task_seat_remote' };
+    return tasks.receive(t);
+  };
+  if (opts.remote) {
+    let peerTimer: NodeJS.Timeout | undefined;
+    hub = createHub({ ...opts.remote, attempt: opts.remote.attempt ?? attemptWithEnv(agentEnv), version: opts.daemon?.version ?? LEDGE_VERSION, store, deliver: deliverRemote,
+      // The fronts follow the links without asking (Settings › Machines): one `peer.state` per burst of changes.
+      changed: () => { if (peerTimer) return; peerTimer = setTimeout(() => { peerTimer = undefined; if (hub) broadcast(peerStateMsg(hub)); }, 200); peerTimer.unref?.(); },
+      notify: (target, text, rid) => mailbox.notify(target, text, rid), sent: mailSent,
+      // A received item is acked once its effect is kept: a message in the mailbox, a task in the tasks' journal.
+      flushLocal: async () => { await Promise.all([opts.mail?.flush?.(), opts.tasks?.flush?.()]); },
+      tasks, deliverTask });
+    taskWire.current = hub.wire;
+    hub.machinesChanged(machines);
+  }
   // The relief of a session whose context is nearly full (context handover spec §3.3). `launch` and `closeSession` are hoisted.
   const handovers = createHandovers({ store, mailbox, tasks, routines: () => routines?.all() ?? [], launch: req => launch(req), close: s => closeSession(s),
     dir: join(paths().dir, 'handovers'), now, ...(opts.handoverBriefMs !== undefined ? { briefMs: opts.handoverBriefMs } : {}) });
@@ -643,9 +762,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     launch: req => launch(req),
     // A routine's change also feeds « le point » (a new firing is a routine.fired event); `routines` is still unset when a firing
     // interrupted at restart is recorded failed during construction.
-    onChange: m => { broadcast(m); if (routines) operator?.routinesChanged(routines.all()); } });
+    onChange: m => broadcast(m) });
   const routineList = routines;
-  operator?.routinesChanged(routineList.all());
   // The island's notices from the start (the open decisions; the asks once OpenRig is read): replayed after every snapshot.
   tellNotices();
   /** Each session's state last seen: a turn's end (→ idle) is when its context is read again. */
@@ -720,7 +838,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, routing: true, archive: true, freeShell: true, models: true, modelSwitch: true, commands: true, omp: true, ompApproval: true, agy: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -728,10 +846,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     else if (unavailable) reply({ type: 'mobile', state: unavailable });
     for (const [id, lines] of previews) if (store.get(id)) reply({ type: 'session.preview', id, lines });
     for (const [id, list] of asides?.all() ?? []) if (store.get(id)) for (const aside of list) reply({ type: 'session.aside', id, aside }); // the asides kept (#41)
-    reply({ type: 'chat.history', turns: chat.history() });
     reply(contextMsg()); // the context threshold (context handover spec §3.2)
     const u = usageMsg(); if (u) reply(u); // the harnesses' limits
-    const on = notices.current(); if (on) reply({ type: 'operator.state', notices: on }); // what the notch should show of the operator
+    const on = notices.current(); if (on) reply({ type: 'operator.state', notices: on }); // what the island should show (urgent asks, decisions)
     if (forge) reply(forge.state()); // the pull and merge requests of the sessions' branches
     for (const m of browserLive.states()) reply(m); // last: the agents' browsers that are not `none`
   };
@@ -755,6 +872,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       if ('text' in step) await tmux.sendText(s.tmuxSession, step.text);
       else if ('waitMs' in step) await new Promise(r => setTimeout(r, step.waitMs));
       else if ('keys' in step) await tmux.sendKeys(s.tmuxSession, step.keys);
+      else if ('submitted' in step) await confirmSubmitted(s.tmuxSession, step.submitted);
+      else if ('empty' in step) {
+        // Typed only into an empty input box (#85): a draft, a paste or a text Ledge left there would go with it.
+        const p = tmux.captureStyled ? await tmux.captureStyled(s.tmuxSession, CHECK_LINES) : null;
+        if (p === null || !step.empty(p)) { log(`reply to ${s.tmuxSession}: the input box is not empty, nothing typed`); throw new Refusal(NOT_TAKEN, 'not_taken'); }
+      }
       else {
         const end = Date.now() + UNTIL_MS;
         for (;;) {
@@ -765,6 +888,31 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         }
       }
     }
+  }
+
+  /** Readings of the pane, past the presses of `retry`, that may still find the input box when one could not (#85). */
+  const UNSEEN_READS = 2;
+  /**
+   * The prompt typed on the input line left it (#85): pressed again while the box still holds it. Still there after the last
+   * press, or never seen either way (a failed capture, no box found, a placeholder that may be the user's paste), it is
+   * refused as not taken: a reading that failed never confirms a delivery, and the text is left as it is. The next text finds
+   * the box not empty and is refused before any key (the plan's `empty` step), so nothing is added to it, restart or not.
+   */
+  async function confirmSubmitted(pane: string, c: SubmitCheck): Promise<void> {
+    let presses = 0; let unseen = 0;
+    for (;;) {
+      await new Promise(r => setTimeout(r, c.waitMs));
+      const p = await tmux.capture(pane, CHECK_LINES);
+      const state = p === null ? 'unknown' : c.state(p);
+      if (state === 'gone') return;
+      if (state === 'unknown') { if (++unseen > UNSEEN_READS + c.retries) break; continue; }
+      if (presses === c.retries) break;
+      presses++;
+      log(`reply to ${pane} still in the draft: ${c.retry.join(' ')} again`);
+      await tmux.sendKeys(pane, c.retry);
+    }
+    log(`reply to ${pane} not seen leaving the draft: not taken`);
+    throw new Refusal(NOT_TAKEN, 'not_taken');
   }
 
   const inFlight = new Set<string>();
@@ -885,11 +1033,23 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const unknownSession = () => new Refusal('unknown session', 'unknown_session');
   const readOnly = () => new Refusal(READ_ONLY, 'read_only');
 
+  /**
+   * Ends the agent of a session's terminal: its tmux session killed, or, for a pane adopted where it runs (spec 2026-12-01
+   * rattacher §4.3), its process stopped, so the pane falls back to its shell and the user's tmux keeps everything else.
+   */
+  async function killAgent(s: Session): Promise<void> {
+    if (!s.tmuxSession) return;
+    if (!isPaneAddress(s.tmuxSession)) return tmux.killSession(s.tmuxSession);
+    if (!s.where) throw new Error(`no process known for the adopted pane ${s.tmuxSession}`);
+    const r = await stopProcess(s.where, processes);
+    if (r === 'alive') throw new Error(`the agent of ${s.tmuxSession} outlived SIGTERM and SIGKILL`);
+  }
+
   /** A live session Ledge launched is stopped (its tmux killed, a failure only logged) and marked exited; any other is left as it is. */
   async function endSession(s: Session): Promise<void> {
     if (s.source !== 'launcher' || s.state === 'exited') return;
     if (backendOf(s) === 'omp-rpc') { await omp.close(s.id).catch(e => log(`close of omp ${s.id} failed: ${(e as Error).message}`)); store.apply(s.id, { name: 'PaneGone', at: now(), source: 'daemon' }); return; }
-    if (s.tmuxSession) await tmux.killSession(s.tmuxSession).catch(e => log(`kill of ${s.tmuxSession} failed: ${(e as Error).message}`));
+    if (s.tmuxSession) await killAgent(s).catch(e => log(`kill of ${s.tmuxSession} failed: ${(e as Error).message}`));
     store.apply(s.id, { name: 'PaneGone', at: now(), source: 'daemon' });
   }
 
@@ -965,7 +1125,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       }
       const last = store.get(id);
       if (!last || last.state === 'exited') return { how: 'exit' };
-      if (last.tmuxSession) await tmux.killSession(last.tmuxSession).catch(e => log(`kill of ${last.tmuxSession} failed: ${(e as Error).message}`));
+      if (last.tmuxSession) await killAgent(last).catch(e => log(`kill of ${last.tmuxSession} failed: ${(e as Error).message}`));
       store.apply(id, { name: 'PaneGone', at: now(), source: 'daemon' });
       // Kept on the session, so every front can say « Fermée de force », not only the one whose close it was.
       store.patch(id, { closedHow: 'killed' });
@@ -978,7 +1138,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const typed = new Map<string, { ids: string[]; at: number }>();
   const TYPED_MS = 30_000;
 
-  /** session.reply's checks and typing (shared with the chat's relay): null once typed, the refusal otherwise; rejects when the injection fails. */
+  /** session.reply's checks and typing (shared with the mailbox): null once typed, the refusal otherwise; rejects when the injection fails. */
   async function replyTo(id: string, text: string, how: { steer?: boolean; attachments?: string[]; by?: DecidedBy } = {}): Promise<Refusal | null> {
     const s = store.get(id); if (!s) return unknownSession();
     if (s.source === 'hook_only') return readOnly();
@@ -1124,6 +1284,19 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
    * the apply rewrites the record without `modelNext`, so the later request is kept here and put back once it is done.
    */
   const applyingModel = new Map<string, { model?: string; effort?: string } | null>();
+  /** « Rattacher à Ledge » (spec 2026-12-01 rattacher): held as a model change holds a session, told to every front. */
+  const adopter = createAdopter({
+    store, tmux, processes, resumeKey, respawn, now, log,
+    held: id => typing.has(id) || closing.has(id) || applyingModel.has(id),
+    hold: id => {
+      for (const [k, at] of respawned) if (Date.now() - at > RESPAWN_HOOKS_MS) respawned.delete(k);
+      typing.add(id); respawned.set(id, Date.now());
+    },
+    release: (id, o) => { typing.delete(id); if (o?.forget) respawned.delete(id); },
+    adopted: (id, path) => { history?.recordAdopted(id, path, now()); broadcast({ type: 'session.adopted', id, path }); },
+    failed: (id, code, message) => broadcast({ type: 'error', id, message, request: 'session.adopt', code })
+  }, opts.adopt);
+  adopter.settle(store.all());
   /** After an apply: the change asked meanwhile waits again for a free moment, is dropped when it is what now runs, or is
    *  refused with its code when the session can no longer switch (the respawn failed: ended). */
   function afterModelApply(id: string): void {
@@ -1133,9 +1306,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (refusal) { store.patch(id, { modelNext: undefined }); return modelFailed(id, refusal.message, refusal.refused); }
     store.patch(id, { modelNext: later.model === s.model && later.effort === s.effort ? undefined : later });
   }
-  /** The session can take a model change at once: free, nothing typed into it, not being closed, no chat card waiting for it. */
+  /** The session can take a model change at once: free, nothing typed into it, not being closed. */
   function canApplyNow(id: string): boolean {
-    return free(store.get(id)) && !typing.has(id) && !closing.has(id) && !cardThreads.queuedRelays().some(q => q.relay.id === id);
+    return free(store.get(id)) && !typing.has(id) && !closing.has(id);
   }
   /** Why the session cannot change model, in the order a front is told (absent: it can). */
   function modelRefusal(s: Session, effort: string | null): { refused: ModelRefusal; message: string } | null {
@@ -1197,13 +1370,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     } finally { typing.delete(id); afterModelApply(id); }
   }
 
-  /** The chat cards being launched: a second click, or another overlay, is refused until the first one has answered. */
-  const chatLaunches = new Set<string>();
-  /** The close card rows being closed: a second click, or another overlay, is passed over until the first one has answered. */
-  const chatCloses = new Set<string>();
   /**
-   * The cards' closes under way, by session. Two cards can name one session (a phone's and Desktop's): the second waits for
-   * the first one's close and reads its outcome, closed rather than failed for a close another card is making.
+   * The closes under way through `action.run`, by session: a second one waits for the first one's close and reads its outcome,
+   * closed rather than failed for a close already being made.
    */
   const cardSessionCloses = new Map<string, Promise<{ how: CloseHow }>>();
   function closeForCard(id: string): Promise<{ how: CloseHow }> {
@@ -1216,12 +1385,6 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     p.then(done, done);
     return p;
   }
-  /** The generic card rows being applied: a second click, or another overlay, is passed over until the first one has answered. */
-  const chatActs = new Set<string>();
-  /**
-   * A generic card's rows (spec 2026-10-26 action registry §2.1), applied through the daemon's own handlers so their rules stay in
-   * one place: a row fails on the handler's `error`, or on the reason its `task.result` carries.
-   */
   /** The live state a row resolves against, read again for each row: an earlier row of the plan may have changed it. */
   const liveCtx = (): ResolveCtx => ({ sessions: store.all(), tasks: tasks.all(), rigs: openrig.peek?.(), projects, ...(forge ? { prs: forge.state().prs } : {}) });
   /** The asks and goals, read from OpenRig only for the rows that name them; a read that fails leaves them out, so those rows are refused. */
@@ -1232,21 +1395,10 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       return { asks: asked.asks, goals: given.goals };
     } catch (e) { log(`action: asks and goals not read: ${(e as Error).message}`); return {}; }
   }
-  async function actOnCard(card: { chat: Pick<Chat, 'action' | 'markAction'>; emit: (m: ChatMessage) => void }, qid: string, rid: string, rows?: number[], confirmed?: true, deny?: true, by?: DecidedBy) {
-    const rig = await rigCtx((rows ?? [...Array(MAX_PROPOSALS).keys()]).map(r => card.chat.action(qid, r)?.action));
-    return actFromChat({
-      chat: card.chat, emit: card.emit, inFlight: chatActs, now,
-      resolve: row => resolveAction(row.action, row.args, { ...liveCtx(), ...rig }),
-      apply: async (row, index) => { const r = await applyRow(row, rid, by, `${qid}#${index}`); if (r.failure !== undefined) throw new Error(r.failure); }
-    }, qid, rows, confirmed, deny);
-  }
-  /** The turn's cards were set aside (« Ignorer », on any thread's device): nothing of them applies until opened again. */
-  const setAside = (qid: string) => cardThreads.all().some(([, c]) => c.ignored(qid));
-  const SET_ASIDE = 'ignored card: open it again first';
   /** What a front may still send as `ledge` (#142): its lists, a task shown, a closed one marked seen. */
   const LEDGE_READS: ReadonlySet<Extract<ClientMessage, { type: 'task.cmd' }>['op']> = new Set(['list', 'show', 'seen']);
-  /** A resolved row through the daemon's own handler: its failure is the handler's `error`, or the reason its `task.result`
-   *  carries. Ledge's own task commands go straight to the tasks: `by: 'ledge'` is never taken from a client (handle refuses it). */
+  /** The chat left Ledge (#40): what an older front still sends for it is refused by name, nothing crashes. */
+  const NO_CHAT = 'the chat with Ledge was removed (#40): update this front';
   /** A proposal about the notes answered with its buttons (desktop, phone): closed by Ledge, written by the tasks' brain hook. */
   function answerProposal(task: string, choice: BrainChoice, rid: string): { reason?: string; result?: string } {
     const t = tasks.all().find(x => x.id === task);
@@ -1254,55 +1406,13 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     const r = tasks.run({ type: 'task.cmd', rid, by: LEDGE_GIVER, op: 'done', task, text: choice.yes ? 'oui' : 'non', choice });
     return r.reason !== undefined ? { reason: r.reason } : { ...(r.task?.result ? { result: r.task.result } : {}) };
   }
-  /**
-   * The operator's rows answered from a chat thread (`point.act`): each answer goes through the handler the daemon already has for what the
-   * row is about, so the guards are the cards' own. A destructive one (an accepted request, a decision) is refused unless `confirmed`.
-   */
-  const rowFail = async (id: 'session.decide' | 'task.answer', args: Record<string, unknown>, confirmed: boolean, by?: DecidedBy): Promise<Fail> => {
-    // A row the registry's own schema turns down (an answer too long, say) is the row's error, not an exception of the daemon.
-    const parsed = actionById(id)!.args.safeParse(args);
-    if (!parsed.success) return { message: parsed.error.issues.map(i => `${i.path.join('.') || '(root)'} ${i.message}`).join('; '), code: 'invalid' };
-    const r = resolveAction(id, parsed.data, liveCtx());
-    if ('refused' in r) return { message: r.refused, code: r.code };
-    const cut = id === 'session.decide' && args.decision === 'accept' ? cardRefusal(r) : null;
-    if (cut) return { message: cut.refused, code: cut.code };
-    if (r.risk === 'destructive' && !confirmed) return { message: 'confirm before applying a destructive action', code: 'confirm_required' };
-    const { failure } = await applyRow(r, randomUUID(), by);
-    return failure !== undefined ? { message: failure } : undefined;
-  };
-  const pointActor = createPointActor({
-    chatOf: device => { const c = cardThreads.all().find(([id]) => id === device)?.[1]; return c ? { chat: c, emit: cardThreads.emitterOf(device) ?? (() => {}) } : undefined; },
-    session: id => store.get(id), asks: () => rigAsks ?? [],
-    decide: (session, decision, confirmed, by) => rowFail('session.decide', { session, decision }, confirmed, by),
-    reply: async (id, text, by) => { const r = await replyTo(id, text, by ? { by } : {}); return r ? { message: r.message, ...(r.code ? { code: r.code } : {}) } : undefined; },
-    // Not `askAnswered`: the point settles the row itself, with where `chat`.
-    answerAsk: (qitem, answer) => human.answer(qitem, answer),
-    answerTask: (task, answer, confirmed) => rowFail('task.answer', { task, answer }, confirmed),
-    answerBrain: (task, yes) => { const r = answerProposal(task, { yes }, randomUUID()); return r.reason !== undefined ? { message: r.reason } : undefined; },
-    applySuggestion: (qid, itemId, row, confirmed, by, onMark) => applySuggestionRow(qid, itemId, row, confirmed, (card, cardQid, ok) => actOnCard(card, cardQid, randomUUID(), [0], ok, undefined, by), onMark),
-    isBrain: task => tasks.all().find(t => t.id === task)?.brain !== undefined,
-    // A routine's « À toi » row: « Relancer » fires it again as the owner would (routines spec §3.2).
-    routine: {
-      of: taskId => tasks.all().find(t => t.id === taskId)?.routine,
-      run: async id => { const r = await routineList.run({ type: 'routine.cmd', rid: randomUUID(), op: 'run', routine: id }, { kind: 'user' }); return r.code ? { message: r.reason ?? r.code } : undefined; }
-    },
-    operator: {
-      settle: (...a) => { try { operator?.operator.settle(...a); } catch (e) { log(`operator: point not settled: ${(e as Error).message}`); } },
-      expect: (...a) => operator?.operator.expect(...a) ?? (() => {})
-    }
-  });
-  const points = pointHandlers(pointActor, () => operator?.operator);
-  /** The rig asks a phone's card is answering now: the operator settles them `phone`, not the PC's `desktop`. */
-  const phoneAnswers = new Set<string>();
-  async function applyRow(row: Pick<ChatAction, 'action' | 'args'>, rid: string, by?: DecidedBy, card?: string): Promise<{ failure?: string }> {
-    const made = actionMessage(row, rid, card);
-    // A request answered from a device's card is that device's decision (`by`, the gateway's); from the PC's, none: the PC.
-    const out = by && made.type === 'session.decide' ? { ...made, by } : made;
+  /** A resolved row of the action registry through the daemon's own handler (`action.run`): its failure is the handler's `error`, or
+   *  the reason its result carries. Ledge's own task commands go straight to the tasks: `by: 'ledge'` is never taken from a client. */
+  async function applyRow(row: Pick<ChatAction, 'action' | 'args'>, rid: string): Promise<{ failure?: string }> {
+    const out = actionMessage(row, rid);
     if (out.type === 'task.cmd') { const r = tasks.run(out); return r.reason !== undefined ? { failure: r.reason } : {}; }
     let failure: string | undefined;
-    const fromPhone = out.type === 'openrig.answer' && rowWhere(by) === 'phone' && !phoneAnswers.has(out.qitemId) ? out.qitemId : undefined;
-    if (fromPhone) phoneAnswers.add(fromPhone);
-    try { await handle(out, m => {
+    await handle(out, m => {
       if (m.type === 'error') failure ??= m.message;
       else if (m.type === 'task.result' && m.reason) failure ??= m.reason;
       else if (m.type === 'brain.result' && m.reason) failure ??= m.reason;
@@ -1311,7 +1421,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       // The rows that answer an ask, give or answer a goal, or pass a session's relief end the same way.
       else if ((m.type === 'openrig.answered' || m.type === 'openrig.goal.sent' || m.type === 'openrig.goal.replied') && !m.ok) failure ??= m.message ?? m.error ?? 'failed';
       else if (m.type === 'session.handover.result' && !m.ok) failure ??= m.reason ?? 'failed';
-    }); } finally { if (fromPhone) phoneAnswers.delete(fromPhone); }
+    });
     return failure !== undefined ? { failure } : {};
   }
   /**
@@ -1476,19 +1586,6 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     return session;
   }
 
-  /** The chat's task card row: given by Ledge. */
-  function giveFromCard(msg: Extract<ClientMessage, { type: 'task.cmd' }>, reply: Reply): void {
-    const qid = msg.qid!; const row = msg.row ?? 0;
-    const card = cardOf(cardThreads, qid);
-    const c = card?.chat.task(qid, row);
-    if (!card || !c) return reply({ type: 'task.result', rid: msg.rid, reason: 'carte de tâche inconnue' });
-    if (c.taskId) return reply({ type: 'task.result', rid: msg.rid, reason: `déjà confiée (${c.taskId})` });
-    const r = tasks.run({ type: 'task.cmd', rid: msg.rid, by: LEDGE_GIVER, op: 'give', to: c.to, title: c.title, ...(c.text ? { text: c.text } : {}) });
-    if (r.task) card.chat.markTask(qid, row, { taskId: r.task.id, ownerName: r.task.ownerName, state: r.task.state, givenAt: now() }, card.emit);
-    else card.chat.markTask(qid, row, { error: r.reason ?? 'refusée' }, card.emit);
-    reply(r);
-  }
-
   /** The scan in flight (lot 11): a `repos.scan` arriving while one walks gets that walk's result, under its own requestId. */
   let scanning: ReturnType<typeof scanRepos> | null = null;
   function sharedScan(): ReturnType<typeof scanRepos> {
@@ -1513,7 +1610,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
 
   async function handle(msg: ClientMessage, reply: Reply): Promise<void> {
     /** A refusal names the request it answers, so a front can tell a refused reply from a refused decision; a coded one says why. */
-    const refuse = (r: { message: string; code: RefusalCode | ModelRefusal } | string, id?: string) => reply({ type: 'error', ...(id !== undefined ? { id } : {}), message: typeof r === 'string' ? r : r.message, request: msg.type, ...(typeof r === 'string' ? {} : { code: r.code }) });
+    const refuse = (r: { message: string; code: RefusalCode | ModelRefusal | AdoptFailure } | string, id?: string) => reply({ type: 'error', ...(id !== undefined ? { id } : {}), message: typeof r === 'string' ? r : r.message, request: msg.type, ...(typeof r === 'string' ? {} : { code: r.code }) });
     switch (msg.type) {
       case 'document.read': {
         const session = msg.sessionId ? store.get(msg.sessionId) : undefined;
@@ -1540,7 +1637,6 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       case 'openrig.status': {
         adoptSeats();
         const state = await openrig.state();
-        operator?.rigsRead(state);
         void discoverSeats(state).catch(e => log(`openrig: seats not followed: ${(e as Error).message}`));
         return reply({ type: 'openrig.state', requestId: msg.requestId, state });
       }
@@ -1573,35 +1669,36 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       case 'openrig.asks': followAsks(); return reply({ type: 'openrig.asksChanged', requestId: msg.requestId, ...await human.list() });
       case 'openrig.answer': {
         const r = await human.answer(msg.qitemId, msg.answer);
-        operator?.askAnswered(msg.qitemId, phoneAnswers.has(msg.qitemId) ? 'phone' : 'desktop', r);
         return reply({ type: 'openrig.answered', requestId: msg.requestId, ...r });
       }
       // Lot 2: the goals given to Max. Followed from the first front that asks, on the same OpenRig events as « À toi ».
       case 'openrig.goals': {
         goalsFollowed = true; followAsks();
         const l = await goals.list();
-        lastGoals = JSON.stringify(l); rigGoals = l.goals; operator?.goalsChanged(l);
+        lastGoals = JSON.stringify(l);
         return reply({ type: 'openrig.goalsChanged', requestId: msg.requestId, ...l });
+      }
+      // #54: asked by the operator's thread only.
+      case 'openrig.missions': {
+        missionsAskers.add(reply);
+        if (!missionsPoll) {
+          followAsks();
+          missionsPoll = setInterval(pushMissions, opts.missionsPollMs ?? 15_000);
+          missionsPoll.unref?.();
+        }
+        const l = await missions.list();
+        lastMissions.set(reply, JSON.stringify(l));
+        return reply({ type: 'openrig.missionsChanged', requestId: msg.requestId, ...l });
       }
       case 'openrig.goal.send': { const r = await goals.send(msg.goalId, msg.text, msg.folder); pushGoals(); return reply({ type: 'openrig.goal.sent', requestId: msg.requestId, goalId: msg.goalId, ...r }); }
       case 'openrig.goal.reply': { const r = await goals.reply(msg.goalId, msg.replyId, msg.text); pushGoals(); return reply({ type: 'openrig.goal.replied', requestId: msg.requestId, goalId: msg.goalId, replyId: msg.replyId, ...r }); }
       case 'openrig.act': {
-        // Every rig.act goes through here (a card, the Rigs view, the phone): a rig Ledge stops is not reported as fallen.
-        operator?.ledgeRigAct(msg.action);
         const done = await openrig.act(msg.action, { noPaths: msg.noPaths === true });
         reply({ type: 'openrig.done', requestId: msg.requestId, ...done });
         // Every front sees what the action changed, not only the one that asked.
         if (done.error !== 'busy') broadcast({ type: 'openrig.state', state: await openrig.state(true) });
         return;
       }
-      // The operator's point (Task 10): a row answered, the point set aside, the events read by this front's device (the PC's: `desktop`).
-      case 'point.act': {
-        const failed = await points.pc.act(msg);
-        if (failed) reply(failed);
-        return;
-      }
-      case 'point.later': return points.pc.later(msg.qid);
-      case 'operator.read': return points.pc.read(msg.eventId);
       case 'snapshot.request': return sendSnapshot(reply);
       case 'browser.watch': return browserLive.watch(msg.id, reply);
       case 'browser.unwatch': return browserLive.unwatch(msg.id, reply);
@@ -1634,9 +1731,19 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       case 'term.unwatch': return panes?.unwatch(reply, msg.id, msg.shell);
       // « Activer le direct… »: the message carries the person's confirmation (`confirmed: true`), never sent on its own.
       case 'browser.enable': return reply(await enableLive(msg.rid, opts.home ?? process.env.HOME ?? ''));
+      case 'peer.status': return reply({ type: 'peer.status.result', requestId: msg.requestId, name: hub?.name() ?? peerNameOf(hostname()), machines: hub?.status() ?? [], hostname: peerNameOf(hostname()) });
+      case 'peer.identity.accept': {
+        const r = hub?.acceptIdentity(msg.address, msg.mode) ?? { ok: false, sent: 0, dropped: 0, code: 'unavailable' };
+        return reply({ type: 'peer.identity.result', requestId: msg.requestId, ...r });
+      }
+      case 'peer.name.set': {
+        const ok = hub?.rename(msg.name) ?? false;
+        return reply({ type: 'peer.name.result', requestId: msg.requestId, ok, name: hub?.name() ?? peerNameOf(hostname()), ...(ok ? {} : { code: hub ? 'name_invalid' : 'unavailable' }) });
+      }
       case 'machines.set': {
         writeMachines(msg.machines, machinesFile); // first: a failing write leaves memory unchanged and reaches the sender
         machines = msg.machines; // already validated by parseClientMessage
+        hub?.machinesChanged(machines);
         return broadcast(machinesMsg()); // every local client, the sender included
       }
       case 'projects.set': {
@@ -1720,24 +1827,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       }
       case 'session.launch': {
         // Any failure (bad folder, tmux) reaches the requester as an `error` without id, through the caller's catch.
-        if (msg.qid === undefined) return reply({ type: 'session.launched', id: (await launch(msg)).id });
-        if (setAside(msg.qid)) return refuse(SET_ASIDE);
-        // A chat card (spec 2026-10-12 §4): the proposal's own fields, never the message's but the model chosen on the card (#58).
-        let failure: unknown = null;
-        try {
-          const done = await launchFromChat({
-            chat, emit: broadcast, inFlight: chatLaunches,
-            launch: async p => {
-              try {
-                const session = await launch({ tool: p.tool, cwd: p.cwd, prompt: p.prompt, model: msg.model ?? p.model, effort: msg.effort ?? p.effort });
-                reply({ type: 'session.launched', id: session.id });
-                return session.id;
-              } catch (e) { failure = e; throw e; }
-            }
-          }, msg.qid, msg.rows);
-          if (done.failed > 0 && failure) throw failure;
-        } catch (e) { if (e instanceof LaunchRefused) return refuse(e.message); throw e; }
-        return;
+        // A chat card's launch (`qid`) is from an older front: the chat left Ledge (#40).
+        if (msg.qid !== undefined) return refuse(NO_CHAT);
+        return reply({ type: 'session.launched', id: (await launch(msg)).id });
       }
       case 'folder.list': return reply(await listFolder(msg.path, opts.home, msg.requestId));
       case 'folder.create': {
@@ -1826,6 +1918,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           const taken = [...namesInUse(store.all()), ...heldNames(store.all())];
           const cwd = msg.cwd ?? '';
           const base: Session = { id: msg.id, name: pickName(taken), tool: msg.agent ?? 'claude', cwd, project: basename(cwd) || 'unknown', title: 'untracked session', tmuxSession: null, state: 'working', helpers: [], startedAt: msg.event.at, lastActivityAt: msg.event.at, source: 'hook_only',
+            ...(msg.where ? { where: msg.where } : {}),
             // Its first hook is not its start unless it is SessionStart: its duration counts from when Ledge saw it.
             ...(msg.event.name === 'SessionStart' ? {} : { startedSeen: true as const }) };
           store.upsert(base);
@@ -1833,6 +1926,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         } else {
           // The agent may have left its launch folder (a worktree it entered): its documents' relative links start there.
           if (msg.cwd) store.patch(msg.id, { workdir: msg.cwd });
+          // Where it runs (spec 2026-12-01 rattacher §2): kept while it is read-only, and for a pane adopted where it runs.
+          if (msg.where && (before.source === 'hook_only' || (before.tmuxSession && isPaneAddress(before.tmuxSession))) && !sameWhere(before.where, msg.where)) store.patch(msg.id, { where: msg.where });
           settleByHook(msg.id, ev); store.apply(msg.id, msg.event);
         }
         logDroppedRequest(msg.id, msg.event, before, store.get(msg.id));
@@ -1919,7 +2014,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (s.source === 'hook_only') return refuse(readOnly(), msg.id);
         if (s.source === 'rig') return refuse(rigOwned(s), msg.id);
         if (backendOf(s) === 'omp-rpc') return endSession(s);
-        if (s.tmuxSession) await tmux.killSession(s.tmuxSession);
+        if (s.tmuxSession) await killAgent(s);
         store.apply(msg.id, { name: 'PaneGone', at: now(), source: 'daemon' });
         return;
       }
@@ -1960,6 +2055,13 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if ('refused' in r) return refuse({ message: r.message, code: r.refused }, msg.id);
         return reply({ type: 'session.model.accepted', id: msg.id, when: r.when });
       }
+      case 'session.adopt': {
+        if (!store.get(msg.id)) return refuse(unknownSession(), msg.id);
+        // Accepted: its steps are on the session and its end reaches every front (`session.adopted`, or an `error` with this request).
+        const r = msg.cancel ? adopter.cancel(msg.id) : await adopter.adopt(msg.id);
+        if ('refused' in r) return refuse({ message: r.message, code: r.refused }, msg.id);
+        return;
+      }
       case 'session.delete': {
         const s = store.get(msg.id); if (!s) return refuse(unknownSession(), msg.id);
         // A running hook_only session is not stopped by Ledge: like a dismissed one, its next hook brings it back.
@@ -1971,12 +2073,42 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       // An agent's message to another session: acked at once, typed when the target is free.
       // To a project or a list (`@projet:x`, `Pim,Nova`): one message per recipient, one card, an ack that names who got it.
       case 'session.message': {
-        const to = parseBroadcastAddress(msg.to);
-        return reply(to ? broadcastFromSession({ store, projects, mailbox, sent: mailSent, now }, msg, to) : mailbox.submit(msg));
+        // A program outside Ledge (`--from`): its id must be its name's, and its name nobody else's.
+        const forged = checkExternal(msg) ?? (msg.external !== undefined ? externalRefusal(store, msg.external) : undefined);
+        if (forged) return reply({ type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: forged });
+        const route = async (): Promise<MessageAck> => {
+          const to = parseBroadcastAddress(msg.to);
+          if (to) return broadcastFromSession({ store, projects, mailbox, sent: mailSent, now }, msg, to);
+          // `<machine>:<nom>` (cross-machine sessions): another machine's session goes through its link, Claude's own SendMessage
+          // included; `local:` and this machine's own name come back here without it.
+          const addressed = hub?.address(msg.to);
+          if (addressed?.kind === 'refused') return addressed.ack(msg.rid);
+          if (addressed?.kind === 'remote') return addressed.send(msg);
+          if (addressed?.kind === 'local') return routeLocal({ ...msg, to: addressed.to });
+          return routeLocal(msg);
+        };
+        const routeLocal = async (msg: Extract<ClientMessage, { type: 'session.message' }>): Promise<MessageAck> => {
+          // An OpenRig seat: the mailbox types into one whose pane Ledge adopted, OpenRig carries it to the others. Claude's own
+          // SendMessage (`intercept`) keeps its path.
+          const seat = msg.intercept ? undefined : await seatFor(msg.to);
+          if (seat?.typed) return mailbox.submit(msg, { target: seat.typed });
+          if (seat) return forwardMessage(msg, seat.seat);
+          const ack = mailbox.submit(msg);
+          return hub ? hub.hint(msg.to, ack) : ack;
+        };
+        // A program's retry key is checked here, once, before any routing: whichever path the first send took.
+        if (msg.external === undefined || !isRetryKey(msg.from, msg.rid)) return reply(await route());
+        return reply(await retryKeys.once(msg.rid, requestPrint(['message', msg.to, msg.text, msg.summary ?? null]), route,
+          { refused: a => a.outcome === 'refused', reused: () => ({ type: 'message.ack', rid: msg.rid, outcome: 'refused', ...keyReused(msg.from, msg.rid) }),
+            notSaved: why => ({ type: 'message.ack', rid: msg.rid, outcome: 'refused', ...notSaved(why) }) }));
       }
       // The user's own: a notice to each recipient.
       case 'session.broadcast': return reply(broadcastFromUser({ store, projects, mailbox, seen: userBroadcasts }, msg));
-      case 'message.read': return reply(mailbox.read(msg));
+      case 'message.read': {
+        const forged = checkExternal(msg);
+        if (forged) return reply({ type: 'message.body', id: msg.id, reason: forged });
+        return reply(mailbox.read(msg));
+      }
       case 'session.handover': {
         const reason = handovers.start(msg.id);
         return reply({ type: 'session.handover.result', rid: msg.rid, ok: reason === null, ...(reason ? { reason } : {}) });
@@ -2056,13 +2188,16 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         return r.task ? answer({ task: { id: r.task.id, state: r.task.state } }) : answer({ reason: r.reason ?? 'refusé' });
       }
       case 'task.cmd': {
-        // The chat's task card gives through its turn, which then follows its task.
-        if (msg.qid !== undefined && msg.op === 'give') return setAside(msg.qid) ? reply({ type: 'task.result', rid: msg.rid, reason: SET_ASIDE }) : giveFromCard(msg, reply);
-        // A client naming itself `ledge` only reads (#142): Ledge acts from its chat's cards (giveFromCard above, actOnCard) and
-        // answers a decision through task.answer (the user's, confirmed), both straight to the tasks, never through here.
-        if (msg.by === LEDGE_GIVER && !LEDGE_READS.has(msg.op)) return reply({ type: 'task.result', rid: msg.rid, reason: 'seul le chat de Ledge, ou ledge decide, agit sur une tâche au nom de Ledge' });
+        // A chat card's task (`qid`) is from an older front: the chat left Ledge (#40).
+        if (msg.qid !== undefined) return reply({ type: 'task.result', rid: msg.rid, reason: NO_CHAT });
+        // A client naming itself `ledge` only reads (#142): a decision is answered through task.answer (the user's, confirmed),
+        // straight to the tasks, never through here.
+        if (msg.by === LEDGE_GIVER && !LEDGE_READS.has(msg.op)) return reply({ type: 'task.result', rid: msg.rid, reason: 'seul ledge decide agit sur une tâche au nom de Ledge' });
+        // A program outside Ledge (`--from`): its id must be its name's and its name nobody else's; the token is its only proof, no key.
+        const forged = checkExternal(msg) ?? (msg.external !== undefined ? externalRefusal(store, msg.external) : undefined);
+        if (forged) return reply({ type: 'task.result', rid: msg.rid, reason: forged });
         // A session acts on a task in its own name only, as `action.run` (#152): its key says who it is. Reading needs none.
-        if (msg.by !== LEDGE_GIVER && !LEDGE_READS.has(msg.op)) {
+        if (msg.by !== LEDGE_GIVER && msg.external === undefined && !LEDGE_READS.has(msg.op)) {
           const wrong = notItsKey(msg.by, msg.key);
           if (wrong) return reply({ type: 'task.result', rid: msg.rid, reason: wrong });
         }
@@ -2074,7 +2209,27 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           const why = msg.op === 'give' ? await checkProposal(msg.brain, pending, notesDir()) : 'une proposition de note se donne (give)';
           if (why) return reply({ type: 'task.result', rid: msg.rid, reason: why });
         }
-        return reply(tasks.run(msg));
+        const route = async (): Promise<TaskResultMsg> => {
+          if (msg.op === 'give' && msg.to && msg.to.trim().toLowerCase() !== LEDGE_GIVER) {
+            // A session of another machine (`VM:Otto`, §5.6): the giver's copy here, the task there.
+            const remote = hub?.address(msg.to);
+            if (remote?.kind === 'remote') return remote.give(msg);
+            if (remote?.kind === 'refused') { const a = remote.ack(msg.rid); return { type: 'task.result', rid: msg.rid, reason: a.reason ?? 'refusée', ...(a.code ? { code: a.code } : {}) }; }
+            // A task to an OpenRig seat becomes a queue row, never a Ledge task: its closure is OpenRig's.
+            const seat = await seatFor(remote?.kind === 'local' ? remote.to : msg.to);
+            if (seat) return forwardTask(msg, seat.seat);
+            if (remote?.kind === 'local') return tasks.run({ ...msg, to: remote.to }) as TaskResultMsg;
+          }
+          const r = tasks.run(msg) as TaskResultMsg;
+          // A copy of a task on a machine linked now: its state is the owner's own, fresh (`ledge task list`, §5.6).
+          const fresh = (t: Task): Task => t.ownerMachine && !taskClosed(t) && hub?.linked(t.ownerMachine.link) ? { ...t, seenAt: now() } : t;
+          return { ...r, ...(r.task ? { task: fresh(r.task) } : {}), ...(r.tasks ? { tasks: r.tasks.map(fresh) } : {}) };
+        };
+        // A program's give under its retry key is checked here, once, before any routing (a Ledge task or an OpenRig row).
+        if (msg.op !== 'give' || msg.external === undefined || !isRetryKey(msg.by, msg.rid)) return reply(await route());
+        return reply(await retryKeys.once(msg.rid, requestPrint(['task', msg.to ?? null, msg.title ?? null, msg.text ?? null]), route,
+          { refused: a => a.reason !== undefined, reused: () => ({ type: 'task.result', rid: msg.rid, ...keyReused(msg.by, msg.rid) }),
+            notSaved: why => ({ type: 'task.result', rid: msg.rid, ...notSaved(why) }) }));
       }
       // The brain's screens (lot 4): a proposal's buttons, Réglages › Notes and its two writes.
       // Routines: anyone local reads them; a session acts in its own name only, its key checked as for a task.
@@ -2088,11 +2243,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         return reply(await routineList.run(msg, { kind: 'session', session }));
       }
       case 'brain.answer': {
-        // From a local front: the PC's. A phone's goes through the gateway, which said `phone` first (the first hint wins).
-        const release = operator?.operator.expect('task', msg.task, 'desktop') ?? (() => {});
-        let r: ReturnType<typeof answerProposal>;
-        try { r = answerProposal(msg.task, msg.choice, msg.rid); } finally { release(); }
-        return reply({ type: 'brain.result', rid: msg.rid, ...r });
+        return reply({ type: 'brain.result', rid: msg.rid, ...answerProposal(msg.task, msg.choice, msg.rid) });
       }
       case 'brain.add': return reply({ type: 'brain.result', rid: msg.rid, ...addFromUser(msg.note, msg.fact, now(), notesDir(), msg.source) });
       case 'brain.list': return reply({ type: 'brain.result', rid: msg.rid, dir: notesDir(), notes: await noteInfos(notesDir()) });
@@ -2100,50 +2251,18 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         const reason = msg.op === 'checked' ? markChecked(msg.note, now().slice(0, 10), notesDir()) : clearFlag(msg.note, notesDir());
         return reply({ type: 'brain.result', rid: msg.rid, ...(reason ? { reason } : {}), dir: notesDir(), notes: await noteInfos(notesDir()) });
       }
-      // A chat card's instruction: a refusal reaches the requester as an `error`, the card's state everyone through chat.history.
-      case 'session.relay': return setAside(msg.qid) ? refuse(SET_ASIDE) : relay.request(msg.qid);
-      case 'session.relay.cancel': return relay.cancel(msg.qid);
-      // A chat's close card (spec 2026-10-21 close §4), on the thread that holds the turn: each row closed answers the
-      // requester, the card's state reaches the thread's clients through chat.history. A failed row is the requester's one
-      // `error`, once every row has settled.
-      case 'session.close': {
-        const card = cardOf(cardThreads, msg.qid);
-        if (!card) return refuse('unknown close');
-        if (setAside(msg.qid)) return refuse(SET_ASIDE);
-        try {
-          const done = await closeFromChat({
-            chat: card.chat, emit: card.emit, inFlight: chatCloses,
-            close: closeForCard,
-            onClosed: (row, id, how) => reply({ type: 'session.closed', qid: msg.qid, row, id, how })
-          }, msg.qid, msg.rows);
-          if (done.failed.length > 0) throw new Error(done.failed[0]!.message);
-        } catch (e) { if (e instanceof CloseRefused) return refuse(e.message); throw e; }
-        return;
-      }
+      // The chat's cards and its point left Ledge (#40): an older front's message is refused by name, nothing else happens.
+      case 'session.relay': case 'session.relay.cancel': case 'session.close': case 'chat.act': case 'chat.reset': case 'chat.ignore':
+      case 'point.act': case 'point.later': case 'operator.read':
+        return refuse(NO_CHAT);
       case 'action.run': return runAction(msg, reply);
-      // A chat's generic card (spec 2026-10-26 action registry §9.2), on the thread that holds the turn: the rows apply in order and
-      // stop at the first failure; the requester gets chat.acted, the thread's clients the rows' state through chat.history.
-      case 'chat.act': {
-        const card = cardOf(cardThreads, msg.qid);
-        if (!card) return refuse('unknown action');
-        if (setAside(msg.qid)) return reply({ type: 'error', message: SET_ASIDE, request: msg.type, code: 'ignored' });
-        try { return reply({ type: 'chat.acted', rid: msg.rid, qid: msg.qid, ...(await actOnCard(card, msg.qid, msg.rid, msg.rows, msg.confirmed, msg.deny)) }); }
-        catch (e) { if (e instanceof ActRefused) return reply({ type: 'error', message: e.message, request: msg.type, ...(e.code ? { code: e.code } : {}) }); throw e; }
-      }
       // Broadcast: every overlay shows the same progress, and the one that asked may be the one that reconnects.
       // A busy refusal goes to the asker only: it must not fail the flow the other overlays follow.
       case 'update.daemon':
         if (!opts.updater) return reply({ type: 'update.failed', version: msg.version, reason: 'no-systemd' });
         return opts.updater.update(msg.version, broadcast, reply);
-      case 'chat.ask': {
-        const uploads = msg.images ?? [];
-        // A refusal ends the asker's turn (a chat.error for its qid), as chat.route does: a generic error would leave it waiting.
-        if (msg.text.trim() === '' && uploads.length === 0) return reply({ type: 'chat.error', qid: msg.qid, message: 'empty question' });
-        const refs: AttachmentRef[] = [];
-        try { for (const u of uploads) refs.push(await storeUpload(u)); }
-        catch (e) { if (e instanceof AttachmentError) return reply({ type: 'chat.error', qid: msg.qid, message: `image refused: ${e.reason}` }); throw e; }
-        return chat.ask(msg.qid, msg.text, broadcast, msg.tool, refs);
-      }
+      // A question to Ledge's chat ends at once (its turn's `chat.error`): an older front stops waiting for it.
+      case 'chat.ask': case 'chat.route': return reply({ type: 'chat.error', qid: msg.qid, message: NO_CHAT });
       case 'attachment.put':
         try { return reply({ type: 'attachment.stored', requestId: msg.requestId, ref: await storeUpload(msg.image) }); }
         catch (e) { if (e instanceof AttachmentError) return reply({ type: 'attachment.error', requestId: msg.requestId, reason: e.reason }); throw e; }
@@ -2157,14 +2276,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (!found) return reply({ type: 'attachment.error', requestId: msg.requestId, reason: 'not_found' });
         return reply({ type: 'attachment.data', requestId: msg.requestId, attachment: msg.attachment, mime: found.mime, data: found.data.toString('base64') });
       }
-      case 'chat.route':
-        try { reply({ type: 'chat.routed', qid: msg.qid, result: await router.route(msg) }); }
-        catch (e) { reply({ type: 'chat.error', qid: msg.qid, message: (e as Error).message }); }
-        return;
-      case 'chat.cancel': router.cancel(msg.qid); return chat.cancel(msg.qid);
-      case 'chat.reset': return chat.reset(broadcast);
-      // « Ignorer » / « Revoir » a card of the PC's thread: every overlay gets the turn's ignoredAt through chat.history.
-      case 'chat.ignore': { const why = chat.ignore(msg.qid, msg.undo === true, broadcast); return why === null ? undefined : refuse(why); }
+      case 'chat.cancel': return;
       case 'session.focus':
         return; // handled by the overlay plan via wt.exe; the daemon only acknowledges
       // A refusal of the service (an unknown pairing, a sign-in while disabled) reaches the sender as an `error`.
@@ -2191,61 +2303,18 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     });
   }
 
-  // A passkey recovery moves the device's chat folder: its thread is quieted first, and the sessions its queued cards waited
-  // for go on, as when the thread is dropped.
-  mobile?.holdChats?.(async id => {
-    const waiting = [...new Set(threads.queuedRelays().filter(q => q.thread === `device:${id}`).map(q => q.relay.id))];
-    try { return await threads.hold(id); } finally { for (const sid of waiting) relay.settle(sid); }
-  });
   if (mobile) gateway = createPhoneGateway({
     mobile,
     // « À toi » on the phone (lot 3): this PC's OpenRig, as the desktop has it; a phone's answer goes through the same checks.
-    openrig: { list: () => human.list(), answer: async (qitemId, answer) => { const r = await human.answer(qitemId, answer); operator?.askAnswered(qitemId, 'phone', r); return r; }, follow: followAsks },
+    openrig: { list: () => human.list(), answer: (qitemId, answer) => human.answer(qitemId, answer), follow: followAsks },
     // Rigs and the kernel on the phone (refonte mobile B4): the Desktop's reads and actions through `dispatch`, and these two reads it does not make.
     ...(openrig.closed && openrig.routing ? { rigs: { closed: openrig.closed.bind(openrig), routing: openrig.routing.bind(openrig) } } : {}),
-    // A dropped device thread takes its queued cards with it: the sessions they waited for go on to what else waits.
-    chats: { ...threads, async drop(id: string) {
-      const waiting = [...new Set(threads.queuedRelays().filter(q => q.thread === `device:${id}`).map(q => q.relay.id))];
-      try { await threads.drop(id); } finally { for (const sid of waiting) relay.settle(sid); }
-    } },
     sessions: () => store.all(),
     session: id => store.get(id),
     thread: id => history?.items(id),
     preview: id => previews.get(id),
-    // A proposal answered from the phone is settled `phone`: said before the PC's own handler runs, whose hint is the PC's.
-    dispatch: (msg, reply) => {
-      const release = msg.type === 'brain.answer' ? operator?.operator.expect('task', msg.task, 'phone') : undefined;
-      return release ? dispatch(msg, reply).finally(release) : dispatch(msg, reply);
-    },
+    dispatch: (msg, reply) => dispatch(msg, reply),
     attachments,
-    relay,
-    launchChat: (thread, qid, rows) => {
-      const c = thread === 'desktop' ? threads.desktop : threads.device(thread.slice('device:'.length));
-      const userHome = resolve(opts.home ?? homedir());
-      return launchFromChat({
-        chat: c, emit: threads.emitterOf(thread) ?? (() => {}), inFlight: chatLaunches,
-        launch: async p => (await launch({ tool: p.tool, cwd: p.cwd, prompt: p.prompt, model: p.model, effort: p.effort })).id,
-        refuse: refuseTooWide(userHome)
-      }, qid, rows);
-    },
-    closeChat: (thread, qid, rows) => {
-      const card = cardOf(cardThreads, qid);
-      if (!card || card.thread !== thread) return Promise.reject(new CloseRefused('unknown close'));
-      // The phone learns of each row from chat.history, so nothing is sent on a close.
-      return closeFromChat({
-        chat: card.chat, emit: card.emit, inFlight: chatCloses,
-        close: closeForCard
-      }, qid, rows);
-    },
-    actChat: (thread, qid, rid, rows, confirmed, deny, by) => {
-      const card = cardOf(cardThreads, qid);
-      if (!card || card.thread !== thread) return Promise.reject(new ActRefused('unknown action'));
-      return actOnCard(card, qid, rid, rows, confirmed, deny, by);
-    },
-    point: {
-      ...points.phone
-    },
-    onChatEnd: (deviceId, end) => notifyChatEnd?.(deviceId, end.code),
     version: opts.daemon?.version ?? 'unknown',
     boot: randomUUID(),
     log,
@@ -2254,7 +2323,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     challenges: createChallengeStore(),
     credential: id => mobile.credential(id),
     setCredential: (id, c) => mobile.setCredential(id, c),
-    tasks: () => tasks.all(), routines: () => routineList.all(), contextNear: () => contextPrefs.near, ...(usage ? { usage: () => { const st = usage.state(); return { harnesses: st.harnesses, prefs: st.prefs }; } } : {}),
+    // A copy of a task given to another machine stays off the phone until lot 3 draws it (#81, the lead's interim).
+    tasks: () => tasks.all().filter(t => !t.ownerMachine), routines: () => routineList.all(), contextNear: () => contextPrefs.near, ...(usage ? { usage: () => { const st = usage.state(); return { harnesses: st.harnesses, prefs: st.prefs }; } } : {}),
     // The Atelier on the phone: the user's projects, the sessions placed in them as on the desktop; a `projects.set` follows by `forward`.
     projects: () => projects,
     // A project's folders from the phone: this machine's, browsed from its home, its recent folders first; the others by their label.
@@ -2292,10 +2362,6 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   let unsubscribePush: (() => void) | undefined;
   if (mobile) {
     const notifier = createNotifier({ mobile, presence: id => gateway?.visible(id) ?? false, log });
-    notifyChatEnd = (deviceId, code) => {
-      const badge = store.all().filter(s => s.pending).length;
-      void notifier.notify(chatEndPayload(code, badge), undefined, deviceId).catch(e => log(`push failed (${e instanceof Error ? e.name : 'error'})`));
-    };
     notifyDecision = task => {
       const badge = store.all().filter(s => s.pending).length + tasks.all().filter(openDecision).length;
       void notifier.notify(decisionPayload(task, badge), undefined).catch(e => log(`push failed (${e instanceof Error ? e.name : 'error'})`));
@@ -2303,13 +2369,6 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     notifyAsks = asks => {
       const badge = store.all().filter(s => s.pending).length + tasks.all().filter(openDecision).length;
       for (const a of asks) void notifier.notify(rigAskPayload(a, badge), undefined).catch(e => log(`push failed (${e instanceof Error ? e.name : 'error'})`));
-    };
-    notifyPoint = (lead, qidByDevice) => {
-      const badge = store.all().filter(s => s.pending).length + tasks.all().filter(openDecision).length;
-      for (const [device, qid] of qidByDevice) {
-        if (!device.startsWith('device:')) continue;
-        void notifier.notify(pointPush(lead, badge), undefined, device.slice('device:'.length)).catch(e => log(`push failed (${e instanceof Error ? e.name : 'error'})`));
-      }
     };
     /** Who answered each session's request, from its `Decided` (heard before the change it makes). */
     const answeredBy = new Map<string, DecidedBy | null>();
@@ -2326,41 +2385,26 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     unsubscribePush = () => { unsubscribeDecided(); unsubscribeApply(); };
   }
 
-  if (opts.operator) {
-    // OpenRig's asks are followed from the start where it is installed, operator or not: the island's notices and the urgent asks'
-    // push need them (#40, D11). The first list read is their baseline.
+  if (opts.followRigs) {
+    // OpenRig's asks are followed from the start where it is installed: the island's notices and the urgent asks' push need them
+    // (#40, D11). The first list read is their baseline.
     void openrig.state().then(st => { if (st.installed) followAsks(); }).catch(e => log(`openrig: asks not followed: ${(e as Error).message}`));
-    // The journal needs `node:sqlite`: on an older Node the daemon runs on without the operator rather than not at all.
-    let mod: typeof import('../operator/index.js') | undefined;
-    try { mod = await (opts.loadOperator ?? (() => import('../operator/index.js').then(m => { m.requireSqlite(); return m; })))(); }
-    catch (e) { log(`operator off: Node >= 22.13 needed (${(e as Error).message})`); }
-    if (mod) try {
-      operator = mod.wireOperator({ journalPath: join(paths().dir, 'ledge.sqlite'), machine: hostname(), threads, store, tasks: () => tasks.all(),
-        // Every paired phone gets its point, the ones that have not talked to this daemon run included.
-        devices: () => (mobile?.state().enabled ? mobile.state().devices.map(d => d.id) : []),
-        contextNear: () => contextPrefs.near, tool: () => threads.deviceTool(), chatDeps: { ...chatDeps, thread: 'desktop' },
-        // The notch hears the notices when they change; each paired phone gets its one push per point.
-        onPointsChanged: () => tellNotices(),
-        onPointPush: (lead, qidByDevice) => notifyPoint?.(lead, qidByDevice) });
-      operator.start();
-      // The routines as they are at start: their baseline, so a firing from before it is not news.
-      operator.routinesChanged(routineList.all());
-      // Max's goals are followed for the journal, where OpenRig is installed: the first list read is their baseline.
-      void openrig.state().then(st => {
-        if (!st.installed) return;
-        goalsFollowed = true;
-        void goals.list().then(l => { lastGoals = JSON.stringify(l); rigGoals = l.goals; operator?.goalsChanged(l); }).catch(e => log(`operator: goals not read: ${(e as Error).message}`));
-      }).catch(e => log(`operator: OpenRig not read: ${(e as Error).message}`));
-    } catch (e) {
-      // A start that failed half way closes the journal it opened.
-      try { operator?.stop(); } catch { /* already closed */ }
-      operator = undefined; log(`operator not started: ${(e as Error).message}`);
-    }
+    // The retired operator's journal and the removed chat's data are set aside, never deleted (the owner's condition, #40 D11).
+    const startedAt = new Date();
+    setAsideOperatorJournal(paths().dir, startedAt, log);
+    setAsideChatData(paths().dir, startedAt, log);
   }
 
   wss.on('connection', (ws, req) => {
     ws.on('error', e => log(`socket error: ${e.message}`));
     const path = requestPath(req.url);
+    // Another machine's daemon, through `ledge bridge --peer`: peer frames only, never a snapshot or a broadcast.
+    if (path === '/peer') {
+      if (!hub || peerClients.size >= 20) { ws.close(1013, hub ? 'Too many peer links' : 'No peer link here'); return; }
+      peerClients.add(ws); ws.once('close', () => peerClients.delete(ws));
+      hub.accept(ws);
+      return;
+    }
     if (path.startsWith('/ssh/')) {
       if (remoteClients.size >= 20) { ws.close(1013, 'Too many remote connections'); return; }
       remoteClients.add(ws); ws.once('close', () => remoteClients.delete(ws));
@@ -2374,7 +2418,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     localClients.add(ws); ws.once('close', () => localClients.delete(ws));
     const reply: Reply = m => send(ws, m);
     shellReplies.add(reply);
-    ws.once('close', () => { shellReplies.delete(reply); browserLive.unwatchAll(reply); panes?.release(reply); });
+    ws.once('close', () => { shellReplies.delete(reply); browserLive.unwatchAll(reply); panes?.release(reply); leaveMissions(reply); });
     sendSnapshot(reply);
     ws.on('message', data => {
       let msg: ClientMessage;
@@ -2406,6 +2450,6 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     closeSession: id => { const s = store.get(id); return s ? closeSession(s) : Promise.reject(unknownSession()); },
     labelExited,
     hookEdits: (id: string) => (agyEdits.get(id) ?? []).map(({ path, body, tool }) => ({ path, body, tool })),
-    close: () => new Promise(res => { clearInterval(sweepTimer); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); operator?.stop(); gateway?.stop(); relay.close(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
+    close: () => new Promise(res => { clearInterval(sweepTimer); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };
 }

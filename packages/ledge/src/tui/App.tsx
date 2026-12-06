@@ -3,6 +3,7 @@ import { useApp, useInput, useStdout, useWindowSize } from 'ink';
 import { isPending, useDaemon, useMobile, useMachines, useProjects, useTasks, type DaemonClient, type Fleet } from '@ledge/fleet';
 import type { Session } from '@ledge/protocol';
 import { useActions, type Toast } from './actions.js';
+import { useAdoptEvents } from './adopt.js';
 import { attachCommand, runAttached } from './attach.js';
 import { readClipboardImage, type ClipboardImage } from './clipboard.js';
 import { openImage } from './openImage.js';
@@ -155,6 +156,7 @@ function Shell({ client, lang, setLang: setLangState, saveLang, theme, setThemeS
   };
 
   useMobileToasts(tui);
+  useAdoptEvents(tui);
 
   useInput((input, key) => {
     if (key.ctrl && input === 'c') {

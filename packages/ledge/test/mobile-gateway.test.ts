@@ -8,10 +8,6 @@ import { createMailbox } from '../src/daemon/mailbox.js';
 import { Store } from '../src/daemon/store.js';
 import { createPhoneGateway } from '../src/mobile/gateway.js';
 import { challengeOf } from '../src/mobile/webauthn.js';
-import { launchFromChat } from '../src/chat/launch.js';
-import { CloseRefused } from '../src/chat/close.js';
-import { toPhoneTurn } from '../src/mobile/chat.js';
-import { tooWide } from '../src/chat/service.js';
 import { softAuthenticator } from './mobile-soft-authenticator.js';
 import { T0, T1, PUSH, LS, PICK, seen, SEEN_LS, mk, flush, setup, decide, stopAll } from './helpers/gateway.js';
 
@@ -95,13 +91,13 @@ describe('phone gateway: reads and forward', () => {
     expect(g.got('dev1').at(-1)).toEqual({ type: 'session.removed', id: 'c' });
   });
 
-  it('forward ignores what it does not know: chat.delta, mobile, machines, recents', async () => {
+  it('forward ignores what it does not know: an older daemon’s chat.delta, mobile, machines, recents', async () => {
     const g = setup();
     g.send('dev1', { type: 'snapshot.request' });
     g.send('dev1', { type: 'session.watch', id: 'b' });
     await flush();
     const before = g.fm.sent.length;
-    g.gw.forward({ type: 'chat.delta', qid: 'q', text: 'x' } as ServerMessage);
+    g.gw.forward({ type: 'chat.delta', qid: 'q', text: 'x' } as unknown as ServerMessage);
     g.gw.forward({ type: 'mobile', state: g.fm.mobile.state() });
     g.gw.forward({ type: 'machines', machines: [] });
     g.gw.forward({ type: 'recents', recents: [] });
@@ -1208,731 +1204,51 @@ function fakeChats() {
   return { chats, images, drops, emitters, asked, cancelled, resets, turns, dropping, touched };
 }
 
-describe('phone gateway: chat', () => {
-  const ask = (qid: string, text = 'hello') => ({ type: 'chat.ask', qid, text });
-  const Q1 = randomUUID();
-
-  it('answers only the device that asked, with its own chat tool, and registers its emitter', async () => {
-    const c = fakeChats();
-    const g = setup({ chats: c.chats });
-    g.send('dev1', ask(Q1));
-    await flush();
-    expect(c.asked).toEqual([{ id: 'dev1', qid: Q1, tool: 'codex' }]);
-    expect([...c.emitters.keys()]).toEqual(['device:dev1']);
-    expect(g.got('dev1').map(m => m.type)).toEqual(['chat.delta', 'chat.done']);
-    expect(g.got('dev2')).toEqual([]);
-    expect(g.dispatched).toEqual([]);
-  });
-
-  it('keeps a cancel to the device that owns the question', async () => {
-    const c = fakeChats();
-    const g = setup({ chats: c.chats });
-    g.send('dev1', ask(Q1));
-    await flush();
-    g.send('dev2', { type: 'chat.cancel', qid: Q1 });
-    await flush();
-    expect(c.cancelled).toEqual([]);
-    g.send('dev1', { type: 'chat.cancel', qid: Q1 });
-    await flush();
-    expect(c.cancelled).toEqual([{ id: 'dev1', qid: Q1 }]);
-  });
-
-  it('sends chat.history and reset results to the asking device only', async () => {
-    const c = fakeChats();
-    const g = setup({ chats: c.chats });
-    g.send('dev1', { type: 'snapshot.request' });
-    g.send('dev1', ask(Q1, 'mine'));
-    g.send('dev2', ask(randomUUID(), 'theirs'));
-    await flush();
+describe('phone gateway: the chat, removed (#40)', () => {
+  it('an older phone gets a clean refusal: a question ends at once, its reads are refused, its card and point operations are not offered', async () => {
+    const g = setup({ relayUrl: 'https://relay.test' });
+    const qid = randomUUID();
+    g.send('dev1', { type: 'chat.ask', qid, text: 'hello' });
     g.send('dev1', { type: 'chat.history' });
     await flush();
-    const h = g.got('dev1').filter(m => m.type === 'chat.history');
-    expect(h).toHaveLength(1);
-    expect(h[0]).toMatchObject({ turns: [{ qid: Q1, question: 'mine', answer: 'answer of dev1' }] });
-    g.send('dev1', { type: 'chat.reset' });
+    expect(g.got('dev1')).toContainEqual({ type: 'chat.error', qid, code: 'failed' });
+    expect(g.got('dev1')).toContainEqual({ type: 'error', code: 'invalid', request: 'chat.history' });
+    const ops = [
+      { type: 'chat.relay', op: randomUUID(), qid }, { type: 'chat.launch', op: randomUUID(), qid }, { type: 'chat.close', op: randomUUID(), qid },
+      { type: 'chat.act', op: randomUUID(), qid }, { type: 'chat.ignore', op: randomUUID(), qid }, { type: 'chat.task', op: randomUUID(), qid, row: 0 },
+      { type: 'point.later', op: randomUUID(), qid }, { type: 'operator.read', op: randomUUID(), eventId: 1 }
+    ];
+    for (const m of ops) g.send('dev1', m as never);
     await flush();
-    expect(c.resets).toEqual(['dev1']);
-    expect(g.got('dev2').filter(m => m.type === 'chat.history')).toEqual([]);
+    for (const m of ops) expect(g.results('dev1').filter(r => r.op === m.op && r.status !== 'received').at(-1)).toMatchObject({ status: 'rejected', reason: 'not_offered' });
+    // Nor does the snapshot say the device has a chat.
+    g.send('dev1', { type: 'snapshot.request' }); await flush();
+    const snap = g.got('dev1').find(m => m.type === 'snapshot');
+    expect(snap?.type === 'snapshot' && snap.device).not.toHaveProperty('chat');
   });
-
-  it('announces the chat in the snapshot only when threads are served', async () => {
-    const withChats = setup({ chats: fakeChats().chats });
-    withChats.send('dev1', { type: 'snapshot.request' });
-    const without = setup();
-    without.send('dev1', { type: 'snapshot.request' });
-    await flush();
-    expect((withChats.got('dev1')[0] as { device: unknown }).device).toMatchObject({ chat: true });
-    expect((without.got('dev1')[0] as { device: object }).device).not.toHaveProperty('chat');
-  });
-
-  it('refuses without crashing when the thread cannot be reached', async () => {
-    const c = fakeChats();
-    const g = setup({ chats: c.chats });
-    c.dropping.add('dev1');
-    g.send('dev1', ask(Q1));
-    g.send('dev1', { type: 'chat.history' });
-    g.send('dev1', { type: 'chat.reset' });
-    await flush();
-    expect(g.got('dev1')).toEqual([
-      { type: 'chat.error', qid: Q1, code: 'failed' },
-      { type: 'error', code: 'invalid', request: 'chat.history' },
-      { type: 'error', code: 'invalid', request: 'chat.reset' }
-    ]);
-    const bad = setup({ chats: c.chats, devices: ['../evil'] });
-    bad.send('../evil', ask(Q1));
-    await flush();
-    expect(bad.got('../evil')).toEqual([{ type: 'chat.error', qid: Q1, code: 'failed' }]);
-  });
-
-  it('survives a thread dropped while its question ends', async () => {
-    const c = fakeChats();
-    const g = setup({ chats: c.chats });
-    const emit = c.chats.device('dev1');
-    g.send('dev1', ask(Q1));
-    await flush();
-    c.dropping.add('dev1');
-    const e = c.emitters.get('device:dev1') as (m: unknown) => void;
-    expect(() => e({ type: 'chat.done', qid: randomUUID(), text: '', at: T0 })).not.toThrow();
-    void emit;
-  });
-
-  it('sends nothing to a device with no live channel, and still notifies its end', async () => {
-    const c = fakeChats();
-    const ends: Array<[string, unknown]> = [];
-    const g = setup({ chats: c.chats, onChatEnd: (d, e) => ends.push([d, e]) });
-    g.fm.setOnline('dev1', false);
-    g.send('dev1', ask(Q1));
-    await flush();
-    expect(c.asked).toHaveLength(1);
-    expect(g.got('dev1')).toEqual([]);
-    expect(g.logs.filter(l => l.includes('gone'))).toEqual([]);
-    expect(ends).toEqual([['dev1', { qid: Q1 }]]);
-  });
-
-  it('does not re-create a dropped thread when a late message reaches its emitter', async () => {
-    const c = fakeChats();
-    const g = setup({ chats: c.chats });
-    g.send('dev1', ask(Q1));
-    await flush();
-    const e = c.emitters.get('device:dev1') as (m: unknown) => void;
-    g.fm.setDevices(['dev2']);
-    await flush();
-    expect(c.drops).toEqual(['dev1']);
-    c.touched.length = 0;
-    e({ type: 'chat.done', qid: Q1, text: '', at: T0 });
-    e({ type: 'chat.history', turns: [] });
-    expect(c.touched).toEqual([]);
-  });
-
-  it('answers a chat message without threads with error invalid', async () => {
-    const g = setup();
-    g.send('dev1', { type: 'chat.history' });
-    await flush();
-    expect(g.got('dev1')).toEqual([{ type: 'error', code: 'invalid', request: 'chat.history' }]);
-  });
-
-  it('drops the thread of a revoked device, connected or not, and of a forgotten one', async () => {
-    const c = fakeChats();
-    const g = setup({ chats: c.chats });
-    g.send('dev1', ask(Q1));
-    g.send('dev1', { type: 'snapshot.request' });
-    await flush();
-    g.fm.setDevices(['dev2']);
-    await flush();
-    expect(c.drops).toEqual(['dev1']);
-    // dev2 never connected: it goes too.
-    g.fm.setDevices([]);
-    await flush();
-    expect(c.drops).toEqual(['dev1', 'dev2']);
-  });
-
-  it('drops the thread of a device that asked and then fell offline when it is revoked', async () => {
-    const c = fakeChats();
-    const g = setup({ chats: c.chats });
-    g.send('dev1', ask(Q1));
-    await flush();
-    g.fm.setOnline('dev1', false);
-    g.fm.setDevices(['dev2']);
-    await flush();
-    expect(c.drops).toEqual(['dev1']);
-  });
-
-  it('drops the thread on device.forget', async () => {
-    const c = fakeChats();
-    const g = setup({ chats: c.chats });
-    g.send('dev1', { type: 'snapshot.request' });
-    g.send('dev1', { type: 'device.forget', op: randomUUID() });
-    await new Promise(r => setTimeout(r, 50));
-    expect(c.drops).toEqual(['dev1']);
-  });
-});
-
-describe('phone gateway: chat cards', () => {
-  const rp = { rpId: 'relay.test', origin: 'https://relay.test' };
-  const QA = randomUUID(); const QB = randomUUID(); const QPC = randomUUID();
-  type Row = { project: string; tool: 'claude'; cwd: string; prompt: string; launchedId?: string; error?: string };
-  const row = (cwd: string, prompt = 'do it'): Row => ({ project: 'repo', tool: 'claude', cwd, prompt });
-
-  /** The device's thread holds QA (a card of `rows`, an instruction) and QB; the PC's QPC is not the device's. */
-  function cards(rows: Row[]) {
-    const c = fakeChats();
-    const turn = (qid: string) => ({ qid, question: 'q', askedAt: T0, steps: [] as never[], proposals: rows, relay: { id: 'sess', name: 'bot', tool: 'claude', text: 'go on' } });
-    c.turns.set('dev1', [turn(QA)] as never);
-    c.turns.set('dev2', [turn(QB)] as never);
-    const launches: Array<{ cwd: string; prompt?: string }> = [];
-    const relays: string[] = [];
-    const inFlight = new Set<string>();
-    const live = (qid: string) => ({ ...(c.chats.device('dev1') as object), proposal: (_q: string, r = 0) => rows[r], markLaunched: (_q: string, id: string, _e: unknown, r = 0) => { rows[r] = { ...rows[r]!, launchedId: id }; }, markFailed: (_q: string, m: string, _e: unknown, r = 0) => { rows[r] = { ...rows[r]!, error: m }; } }) as never;
-    const owner = c.chats.owner;
-    c.chats.owner = (qid: string) => (qid === QPC ? 'desktop' as never : owner(qid));
-    const launchChat = (_thread: string, qid: string, r?: number[]) => launchFromChat({
-      chat: live(qid), emit: () => {}, inFlight,
-      launch: async p => { launches.push({ cwd: p.cwd, prompt: p.prompt }); return `s${launches.length}`; },
-      refuse: p => { const w = tooWide(p.cwd, '/home/me'); return w ? `the folder is ${w}` : null; }
-    }, qid, r);
-    const cancels: string[] = [];
-    return { c, rows, launches, relays, cancels, launchChat, relay: { async request(qid: string) { relays.push(qid); }, cancel(qid: string) { if (cancels.includes(qid)) throw new Error('nothing queued'); cancels.push(qid); } } };
-  }
-  const enroll = async (g: ReturnType<typeof setup>) => {
-    const auth = softAuthenticator();
-    g.send('dev1', { type: 'confirm.prepare', purpose: 'register' });
-    await flush();
-    const reg = g.got('dev1').find(m => m.type === 'confirm.challenge');
-    if (reg?.type !== 'confirm.challenge') throw new Error('no challenge');
-    g.send('dev1', { type: 'credential.register', op: randomUUID(), credential: auth.create(rp, reg.challenge) });
-    await flush();
-    return auth;
-  };
-  const prepare = async (g: ReturnType<typeof setup>, qid: string) => {
-    const before = g.got('dev1').length;
-    g.send('dev1', { type: 'confirm.prepare', purpose: 'launch', qid });
-    await flush();
-    const m = g.got('dev1').slice(before).find(x => x.type === 'confirm.challenge');
-    if (m?.type !== 'confirm.challenge') throw new Error('no challenge');
-    return m;
-  };
-  const last = (g: ReturnType<typeof setup>) => g.results('dev1').at(-1);
-  const RELAYUrl = 'https://relay.test';
-  const make = (rows: Row[]) => { const k = cards(rows); return { k, g: setup({ chats: k.c.chats, relay: k.relay, launchChat: k.launchChat, relayUrl: RELAYUrl }) }; };
-
-  it('chat.relay on a turn of the device is applied; on the PC\'s or another device\'s turn unknown_session', async () => {
-    const { k, g } = make([row('/w/repo')]);
-    const op = randomUUID();
-    g.send('dev1', { type: 'chat.relay', op, qid: QA });
-    g.send('dev1', { type: 'chat.relay', op: randomUUID(), qid: QPC });
-    g.send('dev1', { type: 'chat.relay', op: randomUUID(), qid: QB });
-    await flush();
-    expect(g.results('dev1').filter(r => r.status !== 'received').map(r => r.status === 'applied' ? 'applied' : r.reason)).toEqual(['applied', 'unknown_session', 'unknown_session']);
-    expect(k.relays).toEqual([QA]);
-  });
-
-  it('chat.relay.cancel takes back the device\'s queued instruction; a second one is stale, another thread\'s unknown_session', async () => {
-    const { k, g } = make([row('/w/repo')]);
-    g.send('dev1', { type: 'chat.relay.cancel', op: randomUUID(), qid: QA });
-    g.send('dev1', { type: 'chat.relay.cancel', op: randomUUID(), qid: QA });
-    g.send('dev1', { type: 'chat.relay.cancel', op: randomUUID(), qid: QPC });
-    g.send('dev1', { type: 'chat.relay.cancel', op: randomUUID(), qid: QB });
-    await flush();
-    expect(g.results('dev1').filter(r => r.status !== 'received').map(r => r.status === 'applied' ? 'applied' : r.reason)).toEqual(['applied', 'stale', 'unknown_session', 'unknown_session']);
-    expect(k.cancels).toEqual([QA]);
-  });
-
-  it('chat.launch on a row of a card that is not projected is invalid, even when the targeted row is short', async () => {
-    const { k, g } = make([row('/w/repo', 'short'), row('/w/other', 'x'.repeat(2049))]);
-    await enroll(g);
-    g.send('dev1', { type: 'chat.launch', op: randomUUID(), qid: QA, rows: [0] });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'invalid' });
-    expect(k.launches).toEqual([]);
-  });
-
-  it('chat.relay is invalid for an over-long instruction and failed when the relay throws', async () => {
-    const long = make([]);
-    (long.k.c.turns.get('dev1')![0] as unknown as { relay: { text: string } }).relay.text = 'x'.repeat(2049);
-    long.g.send('dev1', { type: 'chat.relay', op: randomUUID(), qid: QA });
-    await flush();
-    expect(last(long.g)).toMatchObject({ status: 'rejected', reason: 'invalid' });
-    const k = cards([]);
-    const g = setup({ chats: k.c.chats, relay: { async request() { throw new Error('already sent'); }, cancel() {} } });
-    g.send('dev1', { type: 'chat.relay', op: randomUUID(), qid: QA });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'failed' });
-  });
-
-  it('confirm.prepare launch without qid or with another thread\'s qid is invalid; with the device\'s a launch challenge', async () => {
-    const { g } = make([row('/w/repo')]);
-    await enroll(g);
-    const before = g.got('dev1').length;
-    g.send('dev1', { type: 'confirm.prepare', purpose: 'launch' });
-    g.send('dev1', { type: 'confirm.prepare', purpose: 'launch', qid: QB });
-    g.send('dev1', { type: 'confirm.prepare', purpose: 'launch', qid: QPC });
-    await flush();
-    expect(g.got('dev1').slice(before)).toEqual(Array(3).fill({ type: 'error', code: 'invalid', request: 'confirm.prepare' }));
-    expect(await prepare(g, QA)).toMatchObject({ type: 'confirm.challenge', purpose: 'launch', rpId: 'relay.test' });
-  });
-
-  it('chat.launch needs an assertion: none is confirm_required, a device without credential too', async () => {
-    const { k, g } = make([row('/w/repo')]);
-    g.send('dev1', { type: 'chat.launch', op: randomUUID(), qid: QA });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'confirm_required' });
-    await enroll(g);
-    g.send('dev1', { type: 'chat.launch', op: randomUUID(), qid: QA });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'confirm_required' });
-    expect(k.launches).toEqual([]);
-  });
-
-  it('chat.launch with an assertion bound to its qid is applied and launches; the replay does not launch twice', async () => {
-    const { k, g } = make([row('/w/repo', 'first')]);
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA);
-    const m = { type: 'chat.launch', op: randomUUID(), qid: QA, assertion: auth.get(rp, ch.challenge, { counter: 1 }) };
-    g.send('dev1', m);
-    await flush();
-    expect(last(g)).toEqual({ type: 'operation.result', op: m.op, status: 'applied' });
-    expect(k.launches).toEqual([{ cwd: '/w/repo', prompt: 'first' }]);
-    g.send('dev1', m);
-    await flush();
-    expect(last(g)).toEqual({ type: 'operation.result', op: m.op, status: 'applied' });
-    expect(k.launches).toHaveLength(1);
-  });
-
-  it('an assertion bound to another qid is assertion_invalid, nothing is launched', async () => {
-    const { k, g } = make([row('/w/repo')]);
-    const auth = await enroll(g);
-    k.c.turns.get('dev1')!.push({ qid: QB, question: 'q', askedAt: T0, steps: [] } as never);
-    const other = await prepare(g, QB);
-    g.send('dev1', { type: 'chat.launch', op: randomUUID(), qid: QA, assertion: auth.get(rp, other.challenge, { counter: 1 }) });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'assertion_invalid' });
-    expect(k.launches).toEqual([]);
-  });
-
-  it('chat.launch on the PC\'s qid is unknown_session and launches nothing', async () => {
-    const { k, g } = make([row('/w/repo')]);
-    await enroll(g);
-    g.send('dev1', { type: 'chat.launch', op: randomUUID(), qid: QPC });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'unknown_session' });
-    expect(k.launches).toEqual([]);
-  });
-
-  it('a missing or over-long row is invalid before any challenge is spent', async () => {
-    const { k, g } = make([row('/w/repo', 'x'.repeat(2049))]);
-    await enroll(g);
-    g.send('dev1', { type: 'chat.launch', op: randomUUID(), qid: QA });
-    g.send('dev1', { type: 'chat.launch', op: randomUUID(), qid: QA, rows: [2] });
-    await flush();
-    expect(g.results('dev1').filter(r => r.status === 'rejected').map(r => r.reason)).toEqual(['invalid', 'invalid']);
-    expect(k.launches).toEqual([]);
-  });
-
-  it('a proposal in a folder too wide is failed and the card shows it', async () => {
-    const { k, g } = make([row('/home/me')]);
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA);
-    g.send('dev1', { type: 'chat.launch', op: randomUUID(), qid: QA, assertion: auth.get(rp, ch.challenge, { counter: 1 }) });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'failed' });
-    expect(k.launches).toEqual([]);
-    expect(k.rows[0]!.error).toBeDefined();
-    expect(toPhoneTurn({ qid: QA, question: 'q', askedAt: T0, steps: [], proposals: k.rows } as never).proposals?.[0]).toMatchObject({ failed: true });
-  });
-
-  it('rows named twice are rejected invalid by the schema and launch nothing', async () => {
-    const { k, g } = make([row('/w/repo')]);
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA);
-    const op = randomUUID();
-    g.send('dev1', { type: 'chat.launch', op, qid: QA, rows: [0, 0], assertion: auth.get(rp, ch.challenge, { counter: 1 }) });
-    await flush();
-    expect(g.got('dev1').at(-1)).toMatchObject({ type: 'operation.result', op, status: 'rejected', reason: 'invalid' });
-    expect(k.launches).toEqual([]);
-  });
-
-  it('a card already launched is failed before the assertion is spent', async () => {
-    const { k, g } = make([{ ...row('/w/repo'), launchedId: 'x' }]);
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA);
-    g.send('dev1', { type: 'chat.launch', op: randomUUID(), qid: QA, assertion: auth.get(rp, ch.challenge, { counter: 1 }) });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'failed' });
-    expect(k.launches).toEqual([]);
-    expect(g.creds.get('dev1')?.counter).toBe(0);
-  });
-});
-
-describe('phone gateway: close cards', () => {
-  const rp = { rpId: 'relay.test', origin: 'https://relay.test' };
-  const QA = randomUUID(); const QB = randomUUID(); const QN = randomUUID(); const QPC = randomUUID();
-  type Close = { id: string; name: string; tool: 'claude'; closedAt?: string; how?: 'exit' | 'killed'; error?: string };
-  const close = (id: string, extra: Partial<Close> = {}): Close => ({ id, name: `bot-${id}`, tool: 'claude', ...extra });
-  const DONE = '2026-10-21T08:00:00.000Z';
-
-  /**
-   * The device's thread holds QA (a close card of `rows`) and QN (no card); dev2's QB is not the device's, nor is the PC's
-   * QPC, though its card is listed with the device's turns: only its owner tells it apart.
-   */
-  function make(rows: Close[], result?: Awaited<ReturnType<NonNullable<Parameters<typeof createPhoneGateway>[0]['closeChat']>>> | Error) {
-    const c = fakeChats();
-    const turn = (qid: string, closes?: Close[]) => ({ qid, question: 'q', askedAt: T0, steps: [] as never[], ...(closes ? { closes } : {}) });
-    c.turns.set('dev1', [turn(QA, rows), turn(QN), turn(QPC, rows)] as never);
-    c.turns.set('dev2', [turn(QB, rows)] as never);
-    const owner = c.chats.owner;
-    c.chats.owner = (qid: string) => (qid === QPC ? 'desktop' as never : owner(qid));
-    const calls: Array<[string, string, number[] | undefined]> = [];
-    const closeChat = async (thread: string, qid: string, r?: number[]) => {
-      calls.push([thread, qid, r]);
-      if (result instanceof Error) throw result;
-      return result ?? { closed: (r ?? []).map(row => ({ row, id: rows[row]!.id, how: 'exit' as const })), failed: [] };
-    };
-    const g = setup({ chats: c.chats, closeChat: closeChat as never, relayUrl: 'https://relay.test' });
-    return { c, calls, g };
-  }
-  type G = ReturnType<typeof setup>;
-  const enroll = async (g: G) => {
-    const auth = softAuthenticator();
-    g.send('dev1', { type: 'confirm.prepare', purpose: 'register' });
-    await flush();
-    const reg = g.got('dev1').find(m => m.type === 'confirm.challenge');
-    if (reg?.type !== 'confirm.challenge') throw new Error('no challenge');
-    g.send('dev1', { type: 'credential.register', op: randomUUID(), credential: auth.create(rp, reg.challenge) });
-    await flush();
-    return auth;
-  };
-  const prepare = async (g: G, qid: string, purpose: 'close' | 'launch' = 'close') => {
-    const before = g.got('dev1').length;
-    g.send('dev1', { type: 'confirm.prepare', purpose, qid });
-    await flush();
-    const m = g.got('dev1').slice(before).find(x => x.type === 'confirm.challenge');
-    if (m?.type !== 'confirm.challenge') throw new Error('no challenge');
-    return m;
-  };
-  const last = (g: G) => g.results('dev1').at(-1);
-
-  it("closes the rows of the device's own close card after its passkey check", async () => {
-    const { calls, g } = make([close('a'), close('b')]);
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA);
-    expect(ch).toMatchObject({ purpose: 'close', rpId: 'relay.test' });
-    const m = { type: 'chat.close', op: randomUUID(), qid: QA, assertion: auth.get(rp, ch.challenge, { counter: 1 }) };
-    g.send('dev1', m);
-    await flush();
-    expect(last(g)).toEqual({ type: 'operation.result', op: m.op, status: 'applied' });
-    expect(calls).toEqual([['device:dev1', QA, [0, 1]]]);
-    // The challenge is spent: the replayed assertion under a new op is refused.
-    g.send('dev1', { ...m, op: randomUUID() });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'assertion_invalid' });
-    expect(calls).toHaveLength(1);
-  });
-
-  it('passes the named rows only', async () => {
-    const { calls, g } = make([close('a'), close('b')]);
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA);
-    g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QA, rows: [1], assertion: auth.get(rp, ch.challenge, { counter: 1 }) });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'applied' });
-    expect(calls).toEqual([['device:dev1', QA, [1]]]);
-  });
-
-  it('refuses a close without a passkey, then without an assertion', async () => {
-    const { calls, g } = make([close('a')]);
-    g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QA });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'confirm_required' });
-    await enroll(g);
-    g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QA });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'confirm_required' });
-    expect(calls).toEqual([]);
-  });
-
-  it('refuses a launch assertion for a close of the same turn', async () => {
-    const { calls, g } = make([close('a')]);
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA, 'launch');
-    g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QA, assertion: auth.get(rp, ch.challenge, { counter: 1 }) });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'assertion_invalid' });
-    expect(calls).toEqual([]);
-  });
-
-  it("refuses a close of another device's turn", async () => {
-    const { calls, g } = make([close('a')]);
-    await enroll(g);
-    g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QB });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'unknown_session' });
-    expect(calls).toEqual([]);
-  });
-
-  it("chat.close on the PC's qid is unknown_session and closes nothing", async () => {
-    const { calls, g } = make([close('a')]);
-    const auth = await enroll(g);
-    // Even with a close assertion of the device's own turn: the PC's card is not the phone's to act on.
-    const ch = await prepare(g, QA);
-    g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QPC, assertion: auth.get(rp, ch.challenge, { counter: 1 }) });
-    g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QPC, rows: [0] });
-    await flush();
-    expect(g.results('dev1').filter(r => r.status === 'rejected').map(r => r.reason)).toEqual(['unknown_session', 'unknown_session']);
-    expect(calls).toEqual([]);
-  });
-
-  it('refuses an unknown row, and a turn with no close card', async () => {
-    const { calls, g } = make([close('a')]);
-    await enroll(g);
-    g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QA, rows: [3] });
-    g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QN });
-    await flush();
-    expect(g.results('dev1').filter(r => r.status === 'rejected').map(r => r.reason)).toEqual(['invalid', 'invalid']);
-    expect(calls).toEqual([]);
-  });
-
-  it('answers failed when every row is already closed, before it spends the assertion', async () => {
-    const { calls, g } = make([close('a', { closedAt: DONE, how: 'exit' })]);
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA);
-    g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QA, assertion: auth.get(rp, ch.challenge, { counter: 1 }) });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'failed' });
-    expect(calls).toEqual([]);
-    expect(g.creds.get('dev1')?.counter).toBe(0);
-  });
-
-  it('answers failed when no row closed, and when the close is refused', async () => {
-    for (const result of [{ closed: [], failed: [{ row: 0, message: 'busy' }] }, new CloseRefused('already closed')]) {
-      const { calls, g } = make([close('a')], result);
-      const auth = await enroll(g);
-      const ch = await prepare(g, QA);
-      g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QA, assertion: auth.get(rp, ch.challenge, { counter: 1 }) });
-      await flush();
-      expect(last(g)).toMatchObject({ status: 'failed' });
-      expect(calls).toHaveLength(1);
-    }
-  });
-
-  it('is applied when every row left is already being closed, as after a reload mid-close', async () => {
-    const { calls, g } = make([close('a'), close('b', { closedAt: DONE, how: 'exit' })], new CloseRefused('already closed', true));
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA);
-    g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QA, assertion: auth.get(rp, ch.challenge, { counter: 1 }) });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'applied' });
-    expect(calls).toHaveLength(1);
-  });
-
-  it('is applied when at least one row closed', async () => {
-    const { g } = make([close('a'), close('b')], { closed: [{ row: 1, id: 'b', how: 'killed' }], failed: [{ row: 0, message: 'x' }] });
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA);
-    g.send('dev1', { type: 'chat.close', op: randomUUID(), qid: QA, assertion: auth.get(rp, ch.challenge, { counter: 1 }) });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'applied' });
-  });
-
-  it("prepares a close challenge only for the device's own turn", async () => {
-    const { g } = make([close('a')]);
-    await enroll(g);
-    const before = g.got('dev1').length;
-    g.send('dev1', { type: 'confirm.prepare', purpose: 'close' });
-    g.send('dev1', { type: 'confirm.prepare', purpose: 'close', qid: QB });
-    await flush();
-    expect(g.got('dev1').slice(before)).toEqual(Array(2).fill({ type: 'error', code: 'invalid', request: 'confirm.prepare' }));
-    expect(await prepare(g, QA)).toMatchObject({ type: 'confirm.challenge', purpose: 'close' });
-  });
-
-  it('answers an invalid chat.close from an approved device with rejected', async () => {
-    const { calls, g } = make([close('a')]);
-    await enroll(g);
-    const op = randomUUID();
-    g.send('dev1', { type: 'chat.close', op, qid: QA, rows: [1, 1] });
-    await flush();
-    expect(g.got('dev1').at(-1)).toMatchObject({ type: 'operation.result', op, status: 'rejected', reason: 'invalid' });
-    expect(calls).toEqual([]);
-  });
-});
-
-describe('phone gateway: generic cards (spec 2026-10-26 action registry §9)', () => {
-  const rp = { rpId: 'relay.test', origin: 'https://relay.test' };
-  const QA = randomUUID(); const QPC = randomUUID();
-  type Row = { action: string; args: Record<string, unknown>; summary: string; risk: 'reversible' | 'destructive'; state?: 'done'; detail?: string; detailCut?: true };
-  const archive: Row = { action: 'session.archive', args: { session: 'a' }, summary: 'Archiver **A**', risk: 'reversible' };
-  const resume: Row = { action: 'session.resume', args: { session: 'b' }, summary: 'Reprendre **B**', risk: 'reversible' };
-  const cancel: Row = { action: 'task.cancel', args: { task: 't000001' }, summary: 'Annuler **T**', risk: 'destructive' };
-
-  function make(rows: Row[], result?: { done: number[]; failed: Array<{ row: number; message: string }> } | Error) {
-    const c = fakeChats(); turnsOf = c.turns;
-    const turn = (qid: string) => ({ qid, question: 'q', askedAt: T0, steps: [] as never[], actions: rows });
-    c.turns.set('dev1', [turn(QA), turn(QPC)] as never);
-    const owner = c.chats.owner;
-    c.chats.owner = (qid: string) => (qid === QPC ? 'desktop' as never : owner(qid));
-    const calls: Array<[string, string, number[] | undefined, true | undefined]> = [];
-    const bys: unknown[] = [];
-    const actChat = async (thread: string, qid: string, _rid: string, r?: number[], confirmed?: true, deny?: true, by?: unknown) => {
-      calls.push([thread, qid, r, confirmed, ...(deny ? [deny] : [])] as never);
-      bys.push(by);
-      if (result instanceof Error) throw result;
-      return result ?? { done: r ?? [], failed: [] };
-    };
-    const g = setup({ chats: c.chats, actChat: actChat as never, relayUrl: 'https://relay.test' });
-    return { calls, g, bys };
-  }
-  type G = ReturnType<typeof setup>;
-  const enroll = async (g: G) => {
-    const auth = softAuthenticator();
-    g.send('dev1', { type: 'confirm.prepare', purpose: 'register' });
-    await flush();
-    const reg = g.got('dev1').find(m => m.type === 'confirm.challenge');
-    if (reg?.type !== 'confirm.challenge') throw new Error('no challenge');
-    g.send('dev1', { type: 'credential.register', op: randomUUID(), credential: auth.create(rp, reg.challenge) });
-    await flush();
-    return auth;
-  };
-  const prepare = async (g: G, qid: string) => {
-    const before = g.got('dev1').length;
-    g.send('dev1', { type: 'confirm.prepare', purpose: 'act', qid });
-    await flush();
-    const m = g.got('dev1').slice(before).find(x => x.type === 'confirm.challenge');
-    if (m?.type !== 'confirm.challenge') throw new Error('no challenge');
-    return m;
-  };
-  const last = (g: G) => g.results('dev1').at(-1);
-  let turnsOf: ReturnType<typeof fakeChats>['turns'];
-
-  it('« Ignorer » sets the device\'s turn aside, « Revoir » opens it again; an ignored card applies no more', async () => {
-    const { calls, g } = make([archive]);
-    const ignore = { type: 'chat.ignore', op: randomUUID(), qid: QA };
-    g.send('dev1', ignore);
-    await flush();
-    expect(last(g)).toEqual({ type: 'operation.result', op: ignore.op, status: 'applied' });
-    expect((turnsOf.get('dev1')![0] as { ignoredAt?: string }).ignoredAt).toBe(T0);
-    g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'stale' });
-    expect(calls).toEqual([]);
-    g.send('dev1', { type: 'chat.ignore', op: randomUUID(), qid: QA, undo: true });
-    g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'applied' });
-    // The PC's card is not the phone's to set aside.
-    g.send('dev1', { type: 'chat.ignore', op: randomUUID(), qid: QPC });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'unknown_session' });
-  });
-  it('a row whose request the phone only saw cut is refused there, never accepted', async () => {
-    const accept: Row = { action: 'session.decide', args: { session: 'a', decision: 'accept' }, summary: 'Accepter', risk: 'reversible', detail: 'x'.repeat(3000) };
-    const deny: Row = { ...accept, args: { session: 'a', decision: 'deny' }, summary: 'Refuser', detail: 'x…', detailCut: true };
-    const one = make([accept]);
-    one.g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA });
-    await flush();
-    expect(last(one.g)).toMatchObject({ status: 'rejected', reason: 'not_offered' });
-    expect(one.calls).toEqual([]);
-    const two = make([deny]);
-    two.g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA });
-    await flush();
-    // A deny goes on to its usual check (the passkey, here).
-    expect(last(two.g)).toMatchObject({ status: 'rejected', reason: 'confirm_required' });
-  });
-
-  it('« Refuser » a request: no passkey, no confirmation, and allowed on a request shown cut; only on a request', async () => {
-    const accept: Row = { action: 'session.decide', args: { session: 'a', decision: 'accept' }, summary: 'Accepter', risk: 'destructive', detail: 'x'.repeat(3000) };
-    const { calls, g, bys } = make([accept]);
-    const m = { type: 'chat.act', op: randomUUID(), qid: QA, deny: true };
-    g.send('dev1', m);
-    await flush();
-    expect(last(g)).toEqual({ type: 'operation.result', op: m.op, status: 'applied' });
-    expect(calls).toEqual([['device:dev1', QA, [0], undefined, true]]);
-    // The request is said refused by this device, as from its own « Refuser ».
-    expect(bys).toEqual([{ kind: 'device', id: 'dev1', name: 'dev1' }]);
-    // As on the PC, only the rows still open count: a row already done does not stop « Refuser ».
-    const mixed = make([{ ...cancel, state: 'done' }, { ...accept, detail: 'Bash: rm' }]);
-    mixed.g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA, deny: true });
-    await flush();
-    expect(last(mixed.g)).toMatchObject({ status: 'applied' });
-    expect(mixed.calls).toEqual([['device:dev1', QA, [1], undefined, true]]);
-    const other = make([cancel]);
-    other.g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA, deny: true });
-    await flush();
-    expect(last(other.g)).toMatchObject({ status: 'rejected', reason: 'invalid' });
-    expect(other.calls).toEqual([]);
-  });
-
-  it('applies rows with no device check without a passkey', async () => {
-    const { calls, g } = make([archive]);
-    const m = { type: 'chat.act', op: randomUUID(), qid: QA };
-    g.send('dev1', m);
-    await flush();
-    expect(last(g)).toEqual({ type: 'operation.result', op: m.op, status: 'applied' });
-    expect(calls).toEqual([['device:dev1', QA, [0], undefined]]);
-  });
-  it('asks the passkey for a row the registry checks, bound to the turn and spent once', async () => {
-    const { calls, g } = make([archive, resume]);
-    g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'confirm_required' });
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA);
-    expect(ch).toMatchObject({ purpose: 'act' });
-    const m = { type: 'chat.act', op: randomUUID(), qid: QA, assertion: auth.get(rp, ch.challenge, { counter: 1 }) };
-    g.send('dev1', m);
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'applied' });
-    g.send('dev1', { ...m, op: randomUUID() });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'assertion_invalid' });
-    expect(calls).toHaveLength(1);
-  });
-  it('a destructive row needs the confirmation and the passkey', async () => {
-    const { calls, g } = make([cancel]);
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA);
-    g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA, assertion: auth.get(rp, ch.challenge, { counter: 1 }) });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'confirm_required' });
-    const ch2 = await prepare(g, QA);
-    g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA, confirmed: true, assertion: auth.get(rp, ch2.challenge, { counter: 2 }) });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'applied' });
-    expect(calls).toEqual([['device:dev1', QA, [0], true]]);
-  });
-  it('a row the card marks destructive needs the passkey too, though its action names no device check (Max)', async () => {
-    const { calls, g } = make([{ ...archive, risk: 'destructive' }]);
-    g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA, confirmed: true });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'rejected', reason: 'confirm_required' });
-    expect(calls).toEqual([]);
-    const auth = await enroll(g);
-    const ch = await prepare(g, QA);
-    g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA, confirmed: true, assertion: auth.get(rp, ch.challenge, { counter: 1 }) });
-    await flush();
-    expect(last(g)).toMatchObject({ status: 'applied' });
-    expect(calls).toEqual([['device:dev1', QA, [0], true]]);
-  });
-  it('passes the done rows over, and answers failed when none is left or one failed', async () => {
-    const one = make([{ ...archive, state: 'done' }, archive]);
-    one.g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA });
-    await flush();
-    expect(one.calls).toEqual([['device:dev1', QA, [1], undefined]]);
-    const none = make([{ ...archive, state: 'done' }]);
-    none.g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA });
-    await flush();
-    expect(last(none.g)).toMatchObject({ status: 'failed' });
-    expect(none.calls).toEqual([]);
-    const failing = make([archive], { done: [], failed: [{ row: 0, message: 'busy' }] });
-    failing.g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA });
-    await flush();
-    expect(last(failing.g)).toMatchObject({ status: 'failed' });
-  });
-  it("refuses an unknown row, and the PC's card", async () => {
-    const { calls, g } = make([archive]);
-    g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QA, rows: [3] });
-    g.send('dev1', { type: 'chat.act', op: randomUUID(), qid: QPC });
-    await flush();
-    expect(g.results('dev1').filter(r => r.status === 'rejected').map(r => r.reason)).toEqual(['invalid', 'unknown_session']);
-    expect(calls).toEqual([]);
+  it('an older phone\'s chat messages, with all their old fields, get the same refusals, and the connection goes on (#62)', async () => {
+    const g = setup({ relayUrl: 'https://relay.test' });
+    const qid = randomUUID(); const att = 'f'.repeat(64);
+    const assertion = { id: 'a', clientDataJSON: 'b', authenticatorData: 'c', signature: 'd' };
+    g.send('dev1', { type: 'chat.ask', qid, text: 'hello', attachments: [att] });
+    g.send('dev1', { type: 'chat.conversation', id: 'c1' });
+    g.send('dev1', { type: 'chat.cancel', qid });
+    await flush();
+    expect(g.got('dev1')).toContainEqual({ type: 'chat.error', qid, code: 'failed' });
+    expect(g.got('dev1')).toContainEqual({ type: 'error', code: 'invalid', request: 'chat.conversation' });
+    expect(g.got('dev1')).toContainEqual({ type: 'error', code: 'invalid', request: 'chat.cancel' });
+    const ops = [
+      { type: 'chat.launch', op: randomUUID(), qid, rows: [0, 1] }, { type: 'chat.close', op: randomUUID(), qid, rows: [0], assertion },
+      { type: 'chat.act', op: randomUUID(), qid, rows: [1, 0], confirmed: true, assertion }, { type: 'chat.ignore', op: randomUUID(), qid, undo: true },
+      { type: 'point.act', op: randomUUID(), qid, item: 'i1', answer: 'a1' }
+    ];
+    for (const m of ops) g.send('dev1', m as never);
+    g.send('dev1', { type: 'confirm.prepare', purpose: 'launch', qid } as never);
+    await flush();
+    for (const m of ops) expect(g.results('dev1').filter(r => r.op === m.op && r.status !== 'received').at(-1)).toMatchObject({ status: 'rejected', reason: 'not_offered' });
+    // The phone is still served.
+    g.send('dev1', { type: 'snapshot.request' }); await flush();
+    expect(g.got('dev1').some(m => m.type === 'snapshot')).toBe(true);
   });
 });
 
@@ -1966,20 +1282,6 @@ describe('phone gateway: Ledge\'s tasks (ledge home spec §2.4)', () => {
     await flush();
     expect(g.dispatched).toEqual([expect.objectContaining({ type: 'task.cmd', by: 'ledge', op: 'seen', task: 't000001' }), expect.objectContaining({ type: 'task.cmd', task: 't0000ff' })]);
     expect(g.results('dev1').filter(r => r.status !== 'received').map(r => r.status)).toEqual(['applied', 'failed']);
-  });
-
-  it('a row of the task card is given by Ledge, without a device check', async () => {
-    const c = fakeChats();
-    const QA = randomUUID();
-    c.turns.set('dev1', [{ qid: QA, question: 'q', askedAt: T0, steps: [], tasks: [{ to: 'Nova', title: 'Implémenter' }] } as never]);
-    const g = setup({ chats: c.chats, relayUrl: 'https://relay.test', tasks: () => [], dispatch: async (msg, reply) => {
-      if (msg.type === 'task.cmd') reply({ type: 'task.result', rid: msg.rid, task: task('t91b0d4') } as ServerMessage);
-    } });
-    g.send('dev1', { type: 'chat.task', op: randomUUID(), qid: QA, row: 0 });
-    g.send('dev1', { type: 'chat.task', op: randomUUID(), qid: QA, row: 3 });
-    await flush();
-    expect(g.dispatched).toContainEqual(expect.objectContaining({ type: 'task.cmd', by: 'ledge', op: 'give', qid: QA, row: 0 }));
-    expect(g.results('dev1').filter(r => r.status !== 'received').map(r => r.status === 'rejected' ? r.reason : r.status).sort()).toEqual(['applied', 'unknown_session']);
   });
 
   it('task.updated reaches the following devices; another giver\'s task does not', async () => {
@@ -2089,19 +1391,6 @@ describe('phone gateway: images', () => {
     expect(g.results('dev1').at(-1)).toEqual({ type: 'operation.result', op: m.op, status: 'rejected', reason: 'attachments_not_accepted' });
   });
 
-  it('resolves a chat question\'s image ids to refs; a missing id fails the question', async () => {
-    const c = fakeChats();
-    const g = setup({ chats: c.chats });
-    g.send('dev1', put('r1', png(10, 10, 100)));
-    await until(() => g.got('dev1').length > 0);
-    const ref = (g.got('dev1')[0] as { ref: unknown }).ref as { id: string };
-    const q1 = randomUUID(), q2 = randomUUID();
-    g.send('dev1', { type: 'chat.ask', qid: q1, text: '', attachments: [ref.id] });
-    g.send('dev1', { type: 'chat.ask', qid: q2, text: 'x', attachments: ['b'.repeat(64)] });
-    await flush();
-    expect(c.images).toEqual([[ref]]);
-    expect(g.got('dev1')).toContainEqual({ type: 'chat.error', qid: q2, code: 'failed' });
-  });
 });
 
 describe('phone gateway: a session\'s slash commands', () => {
@@ -2618,7 +1907,7 @@ describe('phone gateway: a message to a group of sessions', () => {
     const typed: Array<[string, string]> = [];
     const seen = new Map<string, Extract<ServerMessage, { type: 'session.broadcast.result' }>>();
     const store = new Store();
-    const mailbox = createMailbox({ store, typing: new Set(), relayQueued: () => false, sent: { record() {}, mark() {} },
+    const mailbox = createMailbox({ store, typing: new Set(), sent: { record() {}, mark() {} },
       replyTo: async (id, text) => { const s = store.get(id); if (!s?.tmuxSession) return 'no terminal'; typed.push([id, text]); return null; } });
     let g!: ReturnType<typeof setup>;
     g = setup({
@@ -2705,5 +1994,75 @@ describe('phone gateway: a message to a group of sessions', () => {
     await flush();
     expect(g.results('dev1').filter(r => r.status === 'rejected').map(r => r.reason)).toEqual(['invalid', 'invalid', 'invalid', 'invalid']);
     expect(g.dispatched).toEqual([]);
+  });
+});
+
+describe('phone gateway: « Rattacher à Ledge » (spec 2026-12-01 rattacher)', () => {
+  const where = { pid: 700, pidStart: 1700 };
+  const adopt = (id: string, extra: object = {}) => ({ type: 'session.adopt', op: randomUUID(), id, ...extra });
+  const finals = (g: ReturnType<typeof setup>) => g.results('dev1').filter(r => r.status !== 'received').map(r => r.type === 'operation.result' && [r.status, r.reason ?? null]);
+
+  it('the snapshot offers it with its forecast and step, and says the daemon takes it', async () => {
+    const g = setup();
+    g.sessions.set('r', mk('r', { source: 'hook_only', tmuxSession: null, state: 'idle', where, adopting: { step: 'waiting', path: 'resume', since: T0 } }));
+    g.sessions.set('n', mk('n', { source: 'hook_only', tmuxSession: null, state: 'idle' }));
+    g.send('dev1', { type: 'snapshot.request' });
+    await flush();
+    const snap = g.got('dev1').find(m => m.type === 'snapshot');
+    expect(snap?.type === 'snapshot' && snap.daemon.adopt).toBe(true);
+    const sessions = snap?.type === 'snapshot' ? snap.sessions : [];
+    expect(sessions.find(s => s.id === 'r')).toMatchObject({ readOnly: true, adopt: 'resume', adopting: { step: 'waiting' } });
+    expect(sessions.find(s => s.id === 'n')).toMatchObject({ adopt: 'not_located' });
+    expect(sessions.find(s => s.id === 'b')?.adopt).toBeUndefined();
+  });
+
+  it('goes to the daemon, its refusals keep their code, and a session it was not offered for never reaches it', async () => {
+    const answers: ServerMessage[][] = [[], [{ type: 'error', id: 'r', message: 'no', request: 'session.adopt', code: 'not_located' }]];
+    const g = setup({ dispatch: async (msg, reply) => { if (msg.type === 'session.adopt') for (const m of answers.shift() ?? []) reply(m); } });
+    g.sessions.set('r', mk('r', { source: 'hook_only', tmuxSession: null, state: 'idle', where }));
+    g.send('dev1', adopt('r')); await flush();
+    g.send('dev1', adopt('r', { cancel: true })); await flush();
+    g.send('dev1', adopt('b')); await flush();
+    expect(finals(g)).toEqual([['applied', null], ['rejected', 'not_located'], ['rejected', 'unsupported']]);
+    expect(g.dispatched).toEqual([{ type: 'session.adopt', id: 'r' }, { type: 'session.adopt', id: 'r', cancel: true }]);
+  });
+
+  it('its end reaches the phone: session.adopted, or session.adopt.failed with its code and never the daemon\'s words', async () => {
+    const g = setup();
+    g.send('dev1', { type: 'snapshot.request' });
+    await flush();
+    const before = g.got('dev1').length;
+    g.gw.forward({ type: 'session.adopted', id: 'b', path: 'resume' });
+    g.gw.forward({ type: 'error', id: 'b', message: 'SECRET /home/u', request: 'session.adopt', code: 'stop_failed' });
+    g.gw.forward({ type: 'error', id: 'b', message: 'x', request: 'session.adopt', code: 'from_the_future' });
+    await flush();
+    const after = g.got('dev1').slice(before);
+    expect(after).toEqual([{ type: 'session.adopted', id: 'b', path: 'resume' }, { type: 'session.adopt.failed', id: 'b', reason: 'stop_failed' }]);
+    for (const m of after) expect(PhoneServerMessageSchema.safeParse(m).success).toBe(true);
+    expect(JSON.stringify(g.fm.sent)).not.toContain('SECRET');
+  });
+
+  it('a resume that quit at once carries the agent\'s exit code, never the daemon\'s words', async () => {
+    const g = setup();
+    g.sessions.set('b', mk('b', { state: 'exited', exitCode: 1 }));
+    g.sessions.set('c', mk('c', { state: 'exited' }));
+    g.send('dev1', { type: 'snapshot.request' });
+    await flush();
+    const before = g.got('dev1').length;
+    g.gw.forward({ type: 'error', id: 'b', message: 'b ended at once after its resume', request: 'session.adopt', code: 'resume_failed' });
+    g.gw.forward({ type: 'error', id: 'c', message: 'tmux new-session failed: /home/u/secret', request: 'session.adopt', code: 'resume_failed' });
+    await flush();
+    const after = g.got('dev1').slice(before).filter(m => m.type === 'session.adopt.failed');
+    expect(after).toEqual([{ type: 'session.adopt.failed', id: 'b', reason: 'resume_failed', exitCode: 1 }, { type: 'session.adopt.failed', id: 'c', reason: 'resume_failed' }]);
+    for (const m of after) expect(PhoneServerMessageSchema.safeParse(m).success).toBe(true);
+    expect(JSON.stringify(g.fm.sent)).not.toContain('secret');
+  });
+});
+
+describe('phone gateway: the thread line of « Rattacher à Ledge »', () => {
+  it('reaches the phone with its path', async () => {
+    const { toPhoneItem } = await import('../src/mobile/project.js');
+    const item = { kind: 'notice', id: 'adopted-1', at: T0, turn: 0, notice: 'other', adopted: 'resume', text: 'Rattachée à Ledge · même conversation' } as const;
+    expect(toPhoneItem(item).item).toMatchObject({ kind: 'notice', adopted: 'resume', text: 'Rattachée à Ledge · même conversation' });
   });
 });

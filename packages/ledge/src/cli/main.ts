@@ -6,22 +6,24 @@ ledge hook [codex|cursor|agy] <Event>                        receive a hook (rea
 ledge setup                                                  install hooks and ~/.ledge
 ledge uninstall [--purge]                                    remove hooks, service and link (--purge: ~/.ledge too)
 ledge status [--all] [--json]                                list the sessions with their ids (--all: the archived ones too)
-ledge who [--json]                                           list the live sessions (name, tool, state, project, branch, topic)
+ledge who [--json [--all-machines]]                          list the live sessions, on every machine (name, tool, state, project, branch, topic)
 ledge archive|unarchive|resume <session>… [--json]           archive (--close: close a running one first), restore, resume sessions
 ledge rename <session> "<topic>" | move <session> <project>  change a session's topic, file it in a project
 ledge delete <session>… --yes                                delete sessions for good (the user only, not an agent session)
-ledge send <nom> "<message>" [--summary <texte>]             write to another Ledge session
+ledge send [<machine>:]<nom> "<message>" [--summary <texte>] write to another Ledge session, here or on another machine
 ledge read <id>                                              print a long message whole (the id is in its pointer)
+ledge send|task|read … --from <programme>                    the same from a program outside Ledge (a script, a timer)
 ledge brain [<nom>]                                          what Ledge knows of itself and of your environment (your notes)
 ledge brain propose|flag …                                   a session proposes a fact for a note, or flags one; the user decides
-ledge task <give|list|show|take|done|refuse|pass> …         give another session work, take it, close it (ledge task: details)
+ledge task <give|list|show|take|done|refuse|pass|cancel> …   give another session work, take it, close it (ledge task: details)
 ledge routine <add|once|list|show|run|pause|resume|edit|rm> … wake a standing session at set times (ledge routine: details)
 ledge report bug|feature "<titre>" "<détail>" | status <id> an agent reports a bug of Ledge or an idea; the user creates the issue
 ledge decide [<id> "<réponse>"]                               the decisions sessions wait for from you; answer one
 ledge handover "<bilan>" | show                              the relief brief, when Ledge asks for it; show: read your predecessor's
 ledge close <session>… [--json]                              close sessions cleanly (their conversation stays resumable)
+ledge adopt <session>                                        Bring into Ledge: drive a session started without Ledge
 ledge tui [--notify bell|osc9|off] [--here]                  follow and answer the sessions (in a Ledge tab of Windows Terminal unless --here)
-ledge bridge                                                 exchange Ledge messages over SSH stdio
+ledge bridge [--peer]                                        exchange Ledge messages over SSH stdio (--peer: another machine's daemon)
 ledge --version                                              print the installed version`;
 
 
@@ -30,7 +32,8 @@ async function main(argv: string[]): Promise<number> {
   switch (cmd) {
     case 'daemon': { const { startDaemon } = await import('../daemon/index.js'); await startDaemon(); await new Promise(() => {}); return 0; }
     case '--version': case 'version': { const { LEDGE_VERSION } = await import('../version.js'); console.log(LEDGE_VERSION); return 0; }
-    case 'setup': { const { runSetup } = await import('./setup.js'); for (const l of await runSetup()) console.log(l); return 0; }
+    // `--from-update` is the daemon's own update running the setup of the version it just installed (run-update.ts).
+    case 'setup': { const { runSetup } = await import('./setup.js'); for (const l of await runSetup({ fromUpdate: rest.includes('--from-update') })) console.log(l); return 0; }
     case 'uninstall': {
       const { runUninstall, uninstallArgs } = await import('./uninstall.js');
       const args = uninstallArgs(rest);
@@ -39,8 +42,8 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'status': { const { runStatus } = await import('./sessions.js'); const r = await runStatus(rest); console.log(r.line); return r.code; }
     case 'who': {
-      if (rest.some(a => a !== '--json')) { console.log(USAGE); return 1; }
-      const { printWho } = await import('./who.js'); console.log(await printWho({ json: rest.includes('--json') })); return 0;
+      if (rest.some(a => a !== '--json' && a !== '--all-machines') || (rest.includes('--all-machines') && !rest.includes('--json'))) { console.log(USAGE); return 1; }
+      const { printWho } = await import('./who.js'); console.log(await printWho({ json: rest.includes('--json'), allMachines: rest.includes('--all-machines') })); return 0;
     }
     case 'archive': case 'unarchive': case 'resume': case 'rename': case 'move': case 'delete': {
       const { runSessionCommand } = await import('./sessions.js'); const r = await runSessionCommand(cmd, rest); console.log(r.line); return r.code;
@@ -56,9 +59,14 @@ async function main(argv: string[]): Promise<number> {
     case 'report': { const { runReport } = await import('./report.js'); const r = await runReport(rest); console.log(r.line); return r.code; }
     case 'decide': { const { runDecide } = await import('./decide.js'); const r = await runDecide(rest); console.log(r.line); return r.code; }
     case 'handover': { const { runHandover } = await import('./handover.js'); const r = await runHandover(rest); console.log(r.line); return r.code; }
+    case 'adopt': { const { runAdopt } = await import('./adopt.js'); const r = await runAdopt(rest); console.log(r.line); return r.code; }
     case 'close': { const { runClose } = await import('./action.js'); const r = await runClose(rest); console.log(r.line); return r.code; }
     case 'tui': { const { runTui } = await import('../tui/index.js'); return runTui(rest); }
-    case 'bridge': { const { bridge } = await import('./bridge.js'); await bridge(); return 0; }
+    case 'bridge': {
+      // `--peer`: another machine's daemon linking to this one (cross-machine sessions); without it, a front's link.
+      if (rest.includes('--peer')) { const { peerBridge } = await import('./bridge.js'); await peerBridge(); return 0; }
+      const { bridge } = await import('./bridge.js'); await bridge(); return 0;
+    }
     case 'claude': case 'codex': case 'cursor': case 'agy': { const { launch } = await import('./launch.js'); return launch(cmd, rest); }
     case 'shell': { const { shell } = await import('./shell.js'); return shell(rest); }
     case 'attach': { const { attach } = await import('./attach.js'); return attach(rest.find(a => !a.startsWith('--')) ?? '', { readOnly: rest.includes('--read-only') }); }

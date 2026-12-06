@@ -4,7 +4,7 @@
  *   focus_terminal { title }           bring the matching terminal window forward (true when found)
  *   open_terminal { title, command }   open a Windows Terminal tab running `command` in WSL (true once spawned)
  *   open_url { url }                   open a web URL in the default browser
- *   daemon_token                       the per-user daemon token read from WSL: { kind: 'token', token } | { kind: 'absent' } | { kind: 'unavailable' }
+ *   daemon_token                       the per-user daemon token read from WSL: { kind: 'token', token } | { kind: 'absent', user?, distro? } | { kind: 'unavailable' }
  *   get_autostart / set_autostart { on }   launch at login (null: not offered)
  *   foreground_is_terminal             whether a terminal window is in front (sounds: « only when the terminal is behind »)
  *   set_tray_labels { open, newSession, dnd, quit }   tray entries in the app's language

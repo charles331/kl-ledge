@@ -6,7 +6,6 @@ import type { ThreadItem } from '@ledge/protocol';
 import { createMockDaemon } from '@ledge/fleet/test/mockDaemon';
 import { App } from '../src/App';
 import { loadIde } from '../src/ide/lazy';
-import { loadChat } from '../src/chat/lazy';
 import { createDesktopFleet } from '../src/fleet/useFleet';
 import { loadWorkspace } from '../src/session/lazy';
 import { listSessions, PROJECTS, seedAtelier, type MockDaemon } from './helpers';
@@ -74,7 +73,7 @@ const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** Otto's page in French, its thread `items`; `threads`: what the daemon answers for the other sessions (unasked until a tab wants them). */
 async function openOtto(items: ThreadItem[], threads: Record<string, ThreadItem[]> = {}) {
-  await Promise.all([loadWorkspace(), loadIde(), loadChat()]);
+  await Promise.all([loadWorkspace(), loadIde()]);
   seedAtelier();
   localStorage.setItem('desktop.lang', 'fr');
   localStorage.setItem('desktop.overview', JSON.stringify({ view: 'list', helpers: true, paused: false }));
@@ -216,6 +215,31 @@ describe('the Conversation tab', () => {
       await waitFor(() => expect(pane().getByRole('tab', { name: 'Conversation · Nova' })).toHaveAttribute('aria-selected', 'true'));
       expect(pane().getAllByRole('tab')).toHaveLength(2);
       expect(thread().getByRole('button', { name: 'Ouvert à côté' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('a session on another machine (#81): its own exchange, kept apart from a local namesake; « Conversation · Nova (PC) »', async () => {
+      const { user } = await openOtto([...otto(),
+        received('rp1', 35, 1, { from: 'PC:Nova', peer: undefined, text: 'Bonjour du PC.' }),
+        sent('sp1', 36, 1, { to: 'PC:Nova', peer: undefined, summary: 'Salut le PC', text: 'Salut le PC.' })]);
+      await thread().findByText('Bonjour du PC.');
+      const heads = [...document.querySelectorAll('.session-thread .message-head')].map(h => h.textContent);
+      expect(heads.some(h => /^Échange avec Nova \(PC\) · 2 messages/.test(h ?? ''))).toBe(true);
+      expect(within(card('rp1')).getByRole('button', { name: 'suivre la conversation' })).toHaveAttribute('title', 'Suivre la conversation avec Nova (PC) à côté du fil');
+      await follow(user, 'rp1');
+      await screen.findByRole('complementary', { name: 'Volet de lecture' });
+      await waitFor(() => expect(logOf('Nova (PC)')).toBeInTheDocument());
+      expect(head()).toHaveTextContent('Nova (PC)');
+      expect(logOf('Nova (PC)')).toHaveTextContent('Bonjour du PC.');
+      expect(logOf('Nova (PC)')).not.toHaveTextContent('Merci, je regarde.');
+      // « lu » does not cross machines: what Otto sent stops at « Remis », said to « Nova (PC) », never to the raw address.
+      const status = [...logOf('Nova (PC)').querySelectorAll('.message-read')].at(-1)!;
+      expect(status).toHaveTextContent(/^✓Remis$/);
+      expect(status).toHaveAttribute('title', 'Remis à Nova (PC)');
+      // A sentence that names it twice names it twice.
+      expect(paneEl()).toHaveTextContent('Nova (PC) n’est pas une session que Ledge suit sur cette machine. La conversation est lue dans le fil d’Otto seulement : les messages de Nova (PC) apparaissent');
+      // The local Nova's conversation is another tab: the two do not merge.
+      await follow(user, 's1');
+      await waitFor(() => expect(pane().getAllByRole('tab').map(t => t.textContent)).toEqual(['Conversation · Nova (PC)', 'Conversation · Nova']));
     });
 
     it('one Conversation tab per peer: Nova\u2019s and Kit\u2019s side by side, each its own pair', async () => {

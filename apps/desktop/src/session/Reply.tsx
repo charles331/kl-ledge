@@ -23,6 +23,7 @@ import { SlashMenu, slashOptionId } from './SlashMenu';
 import { isFreeRow, PendingCard, sortOf, type PendingActions } from './PendingCard';
 import { MicButton } from '../voice/MicButton';
 import { askAside, useAsking, useTakesAsides } from './asides';
+import { AdoptNote, useAdoptNoteShown } from './AdoptNote';
 
 export interface ReplyProps {
   /** The parent on a subagent's page. */
@@ -58,6 +59,8 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
   const tr = t.session.reply;
   const offline = session.offline === true;
   const readOnly = session.source === 'hook_only';
+  // « Rattacher à Ledge »: a read-only session's note, which stays after a failed resume made it an ended Ledge session.
+  const adoptNote = useAdoptNoteShown(session);
   // Offline, no request; on a subagent's page, only the one it asks (its parent's own is not its business).
   const p = offline ? undefined : session.pending;
   const pending = p && (helper ? p.helperId === helper.id : true) ? p : undefined;
@@ -278,6 +281,8 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
           <span><strong>{tr.offline(machineOf(session))}</strong>{tr.offlineBody}</span>
           <Button variant="outline" size="sm" onClick={() => dispatch({ type: 'settings', section: 'machines' })}>{tr.seeMachine}</Button>
         </div>
+      ) : adoptNote && client ? (
+        <AdoptNote client={client} session={session} notify={notify} />
       ) : readOnly ? (
         <div className="reply-note"><span>{tr.readOnly}</span></div>
       ) : helper ? (

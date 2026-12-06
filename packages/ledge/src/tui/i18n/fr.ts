@@ -1,7 +1,5 @@
 import { formatBytes } from '@ledge/ui/images/encode';
 import type { BotState } from '@ledge/ui/bots/poseFor';
-import { actionCopy } from '@ledge/ui/chat/actionCopy';
-import { pointCopy } from '@ledge/ui/chat/pointCopy';
 import type { DeviceWord } from '@ledge/fleet';
 
 /** French counts 0 and 1 as singular; a device in a sentence takes its article (« l’iPad », « cet iPad », « de l’iPad »), a name the user gave is said bare. */
@@ -72,6 +70,20 @@ export const fr = {
     files: (n: number) => `${n} ${plural(n, 'fichier modifié', 'fichiers modifiés')}`,
     since: (label: string, t: string) => `${label} · depuis ${t}`,
     wants: (name: string) => `${name} veut exécuter`, colon: ' :', sentTo: 'envoyé à', receivedFrom: 'reçu de',
+    /** A task from a session on another machine (#81): « Tâche de Nova (PC) · t-41 … ». */
+    taskFrom: 'Tâche de',
+    /** A send kept in this daemon's outbox while its machine cannot be reached (#81). */
+    held: (m: string) => `en attente : ${m} n’est pas joignable`,
+    /** A send to another machine given up before it arrived, by why; a task whose result expired there (#81). */
+    dropped: {
+      // How long it waited is the daemon's: 7 days towards a declared machine, 30 towards a declaring one.
+        expired: (to: string, m: string, days: number) => `Message à ${to} jeté : ${m} injoignable depuis ${days} jours`,
+      identity: (to: string, m: string) => `Message à ${to} jeté : la nouvelle identité de ${m} a été acceptée sans l’envoyer`,
+      removed: (to: string, m: string) => `Message à ${to} jeté : ${m} a été retirée de vos machines`
+    },
+    taskExpired: (id: string, m: string) => `Tâche ${id} expirée sur ${m} avant que son résultat te parvienne`,
+    /** The bottom bar, a message from another machine in view: its address to type. */
+    senderAddress: 'adresse de l’expéditeur',
     decision: { accept: 'autorisé', deny: 'refusé', always: 'toujours autorisé', unknown: 'répondu au terminal' } as Record<'accept' | 'deny' | 'always' | 'unknown', string>,
     above: (n: number) => `↑ ${n} plus haut`, scrolled: (above: number, below: number) => `${above ? `↑ ${above} plus haut · ` : ''}↓ ${below} · G fin`,
     sent: { sending: 'envoi…', delivered: 'remis', read: 'lu', failed: 'échec' } as Record<'sending' | 'delivered' | 'read' | 'failed', string>,
@@ -138,6 +150,25 @@ export const fr = {
     tooLarge: 'Image trop lourde, même réduite', notImage: "Ce fichier n'est pas une image", failed: 'Image non envoyée',
     max: '5 images au plus par message', dialog: "Répondez d'abord à la question, l'image partira après", none: "Pas d'image dans le presse-papiers",
     openFailed: (why: string) => `Image non ouverte : ${why}`
+  },
+  /** « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html s9, complément ledge-rattacher-complement.md §1, §2, §9). */
+  adopt: {
+    action: 'Rattacher à Ledge', yes: 'rattacher', no: 'annuler', retry: 'Réessayer', resumeHere: 'Reprendre dans Ledge',
+    confirm: (n: string) => `Rattacher ${n} ? Reprise dans Ledge à sa prochaine pause ; son terminal revient au shell.`,
+    confirmEnded: (n: string) => `Rattacher ${n} ? Reprise dans Ledge sur la même conversation.`,
+    waiting: (n: string) => `rattachement : attend une pause de ${n}`, stopping: 'rattachement : arrêt dans son terminal…', resuming: 'rattachement : reprise dans Ledge…',
+    failed: {
+      resume_failed: (why: string) => `rattachement échoué : la reprise a échoué (${why})`,
+      process_gone: 'rattachement échoué : arrêtée, conversation non reprenable',
+      stop_failed: 'rattachement échoué : elle ne s’est pas arrêtée, rien n’a changé',
+      pane_not_found: 'rattachement échoué : volet tmux introuvable',
+      not_located: 'rattachement impossible : Ledge ne sait pas où elle tourne',
+      no_conversation: 'rattachement refusé : conversation introuvable'
+    },
+    done: (n: string) => `${n} est rattachée à Ledge.`, cancelled: (n: string) => `Rattachement de ${n} annulé : rien n’a changé.`,
+    busy: (n: string) => `Un rattachement de ${n} est déjà en cours.`, unsupported: 'Rattachement possible pour Claude Code et Codex seulement.',
+    readOnly: (n: string) => `${n} est en lecture seule : rattachez-la avec a, ou répondez dans son terminal.`,
+    markPane: 'Rattachée à Ledge · dans son volet tmux', markResume: 'Rattachée à Ledge · même conversation'
   },
   toast: {
     answerFailed: (why: string) => `Réponse non envoyée : ${why}`,

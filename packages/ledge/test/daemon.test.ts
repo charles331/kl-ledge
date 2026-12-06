@@ -130,3 +130,26 @@ describe('startDaemon', () => {
     expect(['live', 'dead', 'orphan'].filter(id => existsSync(join(dir, `${id}.jsonl`)))).toEqual(['live', 'dead']);
   });
 });
+
+describe('startDaemon: a program\'s retry keys (external senders spec §5.1)', () => {
+  it('a give answered under its key is in keys.json once the daemon has stopped, after tasks.json (review of c80a62bd, finding 2)', async () => {
+    process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-'));
+    await ensureLedgeDir();
+    const seed = new Store();
+    seed.upsert(mk('o1', { name: 'Otto', state: 'working' }));
+    await seed.save();
+    const tmux = { async listSessions() { return ['ledge-o1']; }, async hasSession() { return true; }, async capture() { return ''; }, async setOption() {}, async sendText() {}, async sendKeys() {} } as unknown as Tmux;
+    const d = await startDaemon({ port: 0, tmux });
+    let given: unknown;
+    try {
+      const c = await connect({ port: d.port }); await c.next('snapshot');
+      c.send({ type: 'task.cmd', rid: 'ext:gw:mr118', by: 'ext:gw', external: 'gw', op: 'give', to: 'Otto', title: 'Relis !118', seatRows: true });
+      given = await c.next('task.result', 5000); c.close();
+    } finally { await d.stop(); }
+    expect(given).toMatchObject({ task: { owner: 'o1', key: 'ext:gw:mr118' } });
+    const { readFileSync } = await import('node:fs');
+    const keys = JSON.parse(readFileSync(paths().keys, 'utf8')) as Array<{ rid: string }>;
+    expect(keys.map(k => k.rid)).toEqual(['ext:gw:mr118']);
+    expect((JSON.parse(readFileSync(paths().tasks, 'utf8')) as Array<{ key?: string }>).some(t => t.key === 'ext:gw:mr118')).toBe(true);
+  });
+});

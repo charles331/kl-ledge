@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import WebSocket from 'ws';
 import type { ThreadItem } from '@ledge/protocol';
-import { createMockDaemon } from '@ledge/fleet/test/mockDaemon';
+import { daemonStore } from '@ledge/fleet';
+import { createMockDaemon, fakeSession } from '@ledge/fleet/test/mockDaemon';
 import { App } from '../src/App';
 import { loadIde } from '../src/ide/lazy';
-import { loadChat } from '../src/chat/lazy';
 import { createDesktopFleet } from '../src/fleet/useFleet';
 import { loadWorkspace } from '../src/session/lazy';
 import { listSessions, PROJECTS, seedAtelier, type MockDaemon, unfoldPast } from './helpers';
@@ -24,8 +24,8 @@ const received = (id: string, s: number, turn: number, extra: Partial<Extract<Th
   ({ kind: 'received', id, at: at(s), turn, from: 'nova', peer: 'nova', text: `Texte ${id}`, ...extra });
 
 /** Otto's page in French, its thread `items`. */
-async function openOtto(items: ThreadItem[]) {
-  await Promise.all([loadWorkspace(), loadIde(), loadChat()]);
+async function openOtto(items: ThreadItem[], setup?: (d: MockDaemon) => void) {
+  await Promise.all([loadWorkspace(), loadIde()]);
   seedAtelier();
   localStorage.setItem('desktop.lang', 'fr');
   localStorage.setItem('desktop.overview', JSON.stringify({ view: 'list', helpers: true, paused: false }));
@@ -34,6 +34,7 @@ async function openOtto(items: ThreadItem[]) {
   d.projects(PROJECTS);
   for (const s of listSessions()) d.upsert(s);
   d.thread('otto', items);
+  setup?.(d);
   render(<App client={createDesktopFleet({ url: d.url, WebSocketImpl: WebSocket })} />);
   // Ready as `boot` is: the IDE's explorer lists the project's sessions.
   const side = within(await screen.findByRole('complementary', { name: 'Barre latérale' }));
@@ -122,6 +123,132 @@ describe('messages between agents in the thread', () => {
     const card = await screen.findByRole('article');
     expect(card.querySelector('.message-body')).not.toHaveClass('clamped');
     expect(within(card).queryByRole('button', { name: 'Lire tout le message' })).toBeNull();
+  });
+
+  it('a session on another machine (#81): « Nova (PC) », the machine muted, the address as the tooltip; a reply « À VM-test (VM) »', async () => {
+    await openOtto([
+      received('r1', 0, 1, { from: 'PC:Nova', peer: undefined, text: 'Peux-tu relancer les migrations ?' }),
+      sent('s1', 5, 1, { to: 'VM:VM-test', peer: undefined, text: 'La 0042 passe.' }),
+      { kind: 'notice', id: 'n1', at: at(8), turn: 1, notice: 'other', task: 't-41', name: 'PC:Nova', text: '<ledge-task id="t-41" from="PC:Nova">Vérifier les migrations</ledge-task>' }
+    ]);
+    const card = (await thread().findByText('Peux-tu relancer les migrations ?')).closest<HTMLElement>('[data-message="r1"]')!;
+    const who = within(card).getByTitle('Adresse : PC:Nova');
+    expect(who).toHaveTextContent('Nova (PC)');
+    expect(who.querySelector('.remote-machine')).toHaveTextContent('(PC)');
+    expect(within(card).queryByRole('button', { name: 'voir son fil' })).toBeNull();
+    const reply = document.querySelector<HTMLElement>('[data-message="s1"]')!;
+    expect(within(reply).getByTitle('Adresse : VM:VM-test')).toHaveTextContent('VM-test (VM)');
+    expect(document.querySelector('[data-notice="n1"] .notice-title')).toHaveTextContent('Tâche de Nova (PC)');
+  });
+
+  it('a sender on a machine this daemon declares, whose session Desktop knows, has « voir son fil »; another has none (scenario 2)', async () => {
+    // The local daemon writes VM's sessions as VM:<name> (its label serves as the address); NAS is not followed; PC is this
+    // machine's own name, which a local thread never uses for a sender.
+    const { user } = await openOtto([
+      received('r1', 0, 1, { from: 'VM:VM-test', peer: undefined, text: 'La 0042 passe.' }),
+      received('r2', 5, 1, { from: 'NAS:Bob', peer: undefined, text: 'La sauvegarde est passée.' }),
+      received('r3', 6, 1, { from: 'PC:Nova', peer: undefined, text: 'Moi-même ?' })
+    ], d => {
+      d.machines([{ id: 'local', label: 'Local' }, { id: 'vm', label: 'VM', ssh: 'vm-test' }]);
+      d.extras.daemon = { version: '0.73.0', install: 'npm', systemd: true, peer: true };
+      d.onMessage(m => { if (m.type === 'peer.status') d.reply({ type: 'peer.status.result', requestId: m.requestId, name: 'PC', hostname: 'GCH-LAPTOP',
+        machines: [{ address: 'VM', label: 'VM', direction: 'out', state: 'linked', rows: [] }] }); });
+    });
+    // VM-test runs on the VM, as the fleet would have it from that machine's daemon.
+    act(() => daemonStore.apply({ type: 'session.updated', session: fakeSession('vm:vmtest', { name: 'VM-test', cwd: '/w/vm' }) }));
+    const vm = (await thread().findByText('La 0042 passe.')).closest<HTMLElement>('[data-message="r1"]')!;
+    const bob = thread().getByText('La sauvegarde est passée.').closest<HTMLElement>('[data-message="r2"]')!;
+    const self = thread().getByText('Moi-même ?').closest<HTMLElement>('[data-message="r3"]')!;
+    const see = await within(vm).findByRole('button', { name: 'voir son fil' });
+    // Found, VM-test still says its machine.
+    expect(within(vm).getByTitle('Adresse : VM:VM-test')).toHaveTextContent('VM-test (VM)');
+    expect(within(bob).queryByRole('button', { name: 'voir son fil' })).toBeNull();
+    expect(within(self).queryByRole('button', { name: 'voir son fil' })).toBeNull();
+    await user.click(see);
+    await waitFor(() => expect(document.querySelector('.session-page')).toHaveAttribute('data-session', 'vm:vmtest'));
+  });
+
+  it('an exchange with a session on another machine is headed « Échange avec Nova (PC) »', async () => {
+    await openOtto([
+      received('r1', 0, 1, { from: 'PC:Nova', peer: undefined, text: 'Tu as le schéma ?' }),
+      sent('s1', 5, 1, { to: 'PC:Nova', peer: undefined, summary: 'Oui, le voici' })
+    ]);
+    await thread().findByText('Oui, le voici');
+    const heads = document.querySelectorAll('.session-thread .message-head');
+    expect(heads).toHaveLength(1);
+    expect(heads[0]).toHaveTextContent('Échange avec Nova (PC) · 2 messages');
+    expect(heads[0]!.querySelector('.remote-who')).toHaveAttribute('title', 'Adresse : PC:Nova');
+  });
+
+  it('a message to another machine stops at « Remis »: « lu » does not cross machines (#81)', async () => {
+    await openOtto([prompt('p1', 0, 1, 'Préviens'), sent('s1', 5, 1, { to: 'PC:Nova', peer: undefined, summary: 'Lancés', status: 'delivered' })]);
+    const card = (await thread().findByText('Lancés')).closest<HTMLElement>('[data-message="s1"]')!;
+    const status = card.querySelector('.message-read')!;
+    expect(status).toHaveTextContent(/^✓Remis$/);
+    expect(status).toHaveAttribute('title', 'Remis');
+    expect(card).not.toHaveTextContent('pas encore lu');
+  });
+
+  it('a send another machine cannot take yet waits, said in orange with when it goes (#81); waiting on an answer is « Envoi… »', async () => {
+    await openOtto([prompt('p1', 0, 1, 'Préviens'),
+      sent('s1', 5, 1, { to: 'VM:VM-test', peer: undefined, summary: 'Corrige la 0043', status: 'sending', held: { machine: 'VM', why: 'down' } }),
+      sent('s2', 6, 1, { to: 'VM:VM-test', peer: undefined, summary: 'Et relance', status: 'sending', held: { machine: 'VM', why: 'late' } })]);
+    const held = (await thread().findByText('Corrige la 0043')).closest<HTMLElement>('[data-message="s1"]')!.querySelector('.message-read')!;
+    expect(held).toHaveTextContent(/^…En attente : VM n’est pas joignable$/);
+    expect(held).toHaveClass('is-held');
+    expect(held).toHaveAttribute('title', 'Gardé par Ledge, envoyé dès que VM répond. Jeté au bout de 7 jours.');
+    const late = document.querySelector('[data-message="s2"] .message-read')!;
+    expect(late).toHaveTextContent(/^…Envoi…$/);
+    expect(late).not.toHaveClass('is-held');
+  });
+
+  it('a send given up before it reached another machine: one warning notice per cause (#81)', async () => {
+    const drop = (id: string, s: number, code: 'expired' | 'identity' | 'removed', days?: number): ThreadItem =>
+      ({ kind: 'notice', id, at: at(s), turn: 1, notice: 'other', status: 'dropped', name: 'VM:VM-test', text: '<ledge-notice>…</ledge-notice>', reason: 'jeté', dropped: { code, address: 'VM:VM-test', machine: 'VM', ...(days ? { days } : {}) } });
+    await openOtto([prompt('p1', 0, 1, 'Préviens'), drop('n1', 1, 'expired', 7), drop('n2', 2, 'identity'), drop('n3', 3, 'removed'), drop('n5', 5, 'expired', 30),
+      { kind: 'notice', id: 'n4', at: at(4), turn: 1, notice: 'other', task: 't-38', name: 'Ledge', summary: 'abandonnée : expirée sur VM avant que son résultat te parvienne', text: '<ledge-task id="t-38" from="Ledge">…</ledge-task>',
+        dropped: { code: 'task_expired', address: 'VM:VM-test', machine: 'VM' } }]);
+    await waitFor(() => expect(document.querySelector('[data-notice="n4"]')).not.toBeNull());
+    const line = (id: string) => document.querySelector<HTMLElement>(`[data-notice="${id}"]`)!;
+    expect(line('n1').querySelector('.notice-title')).toHaveTextContent('Message à VM-test (VM) jeté : VM injoignable depuis 7 jours');
+    // Towards a machine that declared this one, the daemon waited 30 days, and says so.
+    expect(line('n5').querySelector('.notice-title')).toHaveTextContent('Message à VM-test (VM) jeté : VM injoignable depuis 30 jours');
+    expect(line('n2').querySelector('.notice-title')).toHaveTextContent('Message à VM-test (VM) jeté : la nouvelle identité de VM a été acceptée sans l’envoyer');
+    expect(line('n3').querySelector('.notice-title')).toHaveTextContent('Message à VM-test (VM) jeté : VM a été retirée de vos machines');
+    expect(line('n4').querySelector('.notice-title')).toHaveTextContent('Tâche t-38 expirée sur VM avant que son résultat te parvienne');
+    for (const id of ['n1', 'n2', 'n3', 'n4']) { expect(line(id)).toHaveClass('warn'); expect(line(id).querySelector('.notice-summary')).toBeNull(); }
+    expect(line('n1').querySelector('.notice-kicker')).toHaveTextContent('Avis automatique');
+    expect(line('n4').querySelector('.notice-kicker')).toHaveTextContent('TÂCHE');
+    expect(within(line('n4')).getByRole('button', { name: 'Voir la tâche' })).toBeInTheDocument();
+  });
+
+  it('an expired send from an older daemon, which did not say how long it waited, keeps today’s notice and its reason (#81)', async () => {
+    await openOtto([prompt('p1', 0, 1, 'Préviens'),
+      { kind: 'notice', id: 'n1', at: at(1), turn: 1, notice: 'other', status: 'dropped', name: 'PC:Nova', text: '<ledge-notice>…</ledge-notice>',
+        reason: 'PC n’a pas été joignable pendant 30 jours', dropped: { code: 'expired', address: 'PC:Nova', machine: 'PC' } }]);
+    await waitFor(() => expect(document.querySelector('[data-notice="n1"]')).not.toBeNull());
+    const line = document.querySelector<HTMLElement>('[data-notice="n1"]')!;
+    expect(line).not.toHaveTextContent('depuis 7 jours');
+    expect(line).not.toHaveClass('warn');
+    expect(line.querySelector('.notice-title')).toHaveTextContent('Avis automatique entre sessions');
+    expect(line.querySelector('.notice-summary')).toHaveTextContent(/^PC n’a pas été joignable pendant 30 jours$/);
+  });
+
+  it('a task copy given up with a message’s cause keeps today’s task notice: the mockup draws only the expired one (#81)', async () => {
+    await openOtto([prompt('p1', 0, 1, 'Préviens'),
+      { kind: 'notice', id: 'n1', at: at(1), turn: 1, notice: 'other', task: 't-39', name: 'Ledge', summary: 'abandonnée : VM injoignable depuis 7 jours', text: '<ledge-task id="t-39" from="Ledge">…</ledge-task>',
+        dropped: { code: 'expired', address: 'VM:VM-test', machine: 'VM' } }]);
+    await waitFor(() => expect(document.querySelector('[data-notice="n1"]')).not.toBeNull());
+    const line = document.querySelector<HTMLElement>('[data-notice="n1"]')!;
+    expect(line).not.toHaveClass('warn');
+    expect(line.querySelector('.notice-title')).not.toHaveTextContent('Message à');
+    expect(line.querySelector('.notice-summary')).toHaveTextContent('abandonnée : VM injoignable depuis 7 jours');
+  });
+
+  it('a local sender keeps its bare name, with no machine', async () => {
+    await openOtto([received('r1', 0, 1, { text: 'Prêt.' })]);
+    const card = (await thread().findByText('Prêt.')).closest<HTMLElement>('[data-message="r1"]')!;
+    expect(card.querySelector('.remote-machine')).toBeNull();
   });
 
   it('a peer outside Ledge: its name, no « voir son fil »', async () => {

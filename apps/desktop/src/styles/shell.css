@@ -112,6 +112,8 @@ body:has(.titlebar) .modal-backdrop { top: var(--titlebar-h); }
 .toast-marked{display:flex;align-items:center;gap:10px;width:max-content}
 .toast-mk{width:14px;text-align:center;font-size:11px;flex-shrink:0}
 .toast-mk.bad{color:var(--danger-text)}
+.toast-mk.ok{color:var(--success);display:grid;place-items:center}
+.toast-mk.info{color:var(--muted-foreground);display:grid;place-items:center}
 .undo-toast button{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:var(--radius-sm);font-size:12px;font-weight:500;color:var(--foreground)}
 .undo-toast button:hover{background:var(--accent)}
 .undo-toast button kbd{font-size:10px}

@@ -4,7 +4,7 @@ import { PHONE_COMMANDS_MAX, PhoneSlashCommandSchema, type PhoneSlashCommand, ty
 import { CHECKLIST_TASKS_MAX, CHECKLIST_TEXT_MAX, doneCount } from '@ledge/protocol';
 import type { PhoneChecklist, PhoneChecklistSummary, Todo } from '@ledge/protocol';
 import type { RigInfo, CapabilitiesByTool, FileChange, Pending, PhonePending, PhoneSession, PhoneTask, Session, Task, ThreadItem, Tool } from '@ledge/protocol';
-import { PHONE_PROJECTS_MAX, PHONE_RIG_NAME_MAX, projectOf, type PhoneProject, type PhoneSessionOrder, type Projects } from '@ledge/protocol';
+import { adoptPlan, PHONE_PROJECTS_MAX, PHONE_RIG_NAME_MAX, projectOf, type PhoneProject, type PhoneSessionOrder, type Projects } from '@ledge/protocol';
 import { PHONE_ROUTINE_CWD_MAX, type PhoneRoutine, type PhoneRoutineDetail, type Routine } from '@ledge/protocol';
 import { adapterFor } from '../adapters/index.js';
 import { routineKey } from '../routineKey.js';
@@ -20,6 +20,9 @@ function pickSet<T extends object, K extends keyof T>(o: T, keys: readonly K[]):
 }
 
 /** `s` shortened to `max` characters, never inside a surrogate pair. */
+/** « Rattacher à Ledge » as the phone is offered it: the forecast, left out where there is nothing to offer. */
+const adoptOffer = (s: Session): 'pane' | 'resume' | 'not_located' | undefined => { const p = adoptPlan(s); return p === 'unsupported' ? undefined : p; };
+
 export function clip(s: string, max: number): { text: string; cut: boolean } {
   if (s.length <= max) return { text: s, cut: false };
   const end = /[\ud800-\udbff]/.test(s[max - 1] ?? '') ? max - 1 : max;
@@ -121,6 +124,9 @@ export function toPhoneSession(s: Session, readAt: string, checklist?: PhoneChec
     ...(doing ? { doing: { tool: clip(doing.tool, DOING_TOOL_MAX).text, label: clip(doing.label, DOING_LABEL_MAX).text, since: doing.since } } : {}),
     // Known up front: the phone shows neither Close nor Resume for it, rather than learning it from a refusal.
     ...(s.source === 'hook_only' ? { readOnly: true as const } : {}),
+    // « Rattacher à Ledge » (spec 2026-12-01 rattacher §3.3): what it would do, and its step while under way.
+    ...(adoptOffer(s) ? { adopt: adoptOffer(s)! } : {}),
+    ...(s.adopting ? { adopting: { step: s.adopting.step } } : {}),
     // Its relief's state only (context handover spec §3.2): the phone shows it, the PC starts it.
     ...(s.handover ? { handover: { state: s.handover.state, ...(s.handover.toName ? { toName: s.handover.toName.slice(0, 80) } : {}) } } : {}),
     // Its model, effort and the change waiting for its next free moment (#58), cut to the bounds of a model id and an effort.
@@ -200,7 +206,7 @@ export function toPhoneItem(item: ThreadItem): { item: ThreadItem; cut: boolean 
       const summary = optText(item.summary), reason = optText(item.reason);
       out = {
         kind: 'notice', ...base, notice: item.notice, text: text(item.text),
-        ...pickSet(item, ['name', 'peer', 'time', 'status', 'count', 'task', 'taskOp', 'outgoing']),
+        ...pickSet(item, ['name', 'peer', 'time', 'status', 'count', 'task', 'taskOp', 'outgoing', 'adopted']),
         ...(item.recipients ? { recipients: [...item.recipients] } : {}),
         ...(summary.v !== undefined ? { summary: summary.v } : {}),
         ...(reason.v !== undefined ? { reason: reason.v } : {}),

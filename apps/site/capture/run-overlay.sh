@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates notch.mp4 and the notch60-*.png stills (0.60.0; zz-notch-video-058.spec.ts is the 0.58.0 story): copies the temporary files into apps/overlay/e2e, runs them, removes them.
+# Regenerates notch.mp4, its poster and the island-*.png stills of the dynamic island: copies the temporary files into apps/overlay/e2e, runs them, removes them.
 set -u
 # ZZ_LANG=en records the English version into $SITE_CAPTURE_OUT/en/ (French, into $SITE_CAPTURE_OUT/video/, otherwise).
 if [ "${ZZ_LANG:-fr}" = en ]; then export ZZ_OUT="${SITE_CAPTURE_OUT:-/tmp/ledge-site-capture}/en/"; fi

@@ -1,5 +1,3 @@
-import { actionCopy } from '@ledge/ui/chat/actionCopy';
-import { pointCopy } from '@ledge/ui/chat/pointCopy';
 import type { Messages } from './messages';
 import type { DeviceWord } from '../settings/recovery';
 
@@ -54,7 +52,7 @@ export const en: Messages = {
     },
     rigs: 'Rigs', kernel: 'Kernel', rigOf: (name) => `The rig ${name} on the OpenRig page`, rigAsks: (n) => `${n} ${pluralEn(n, 'request', 'requests')}`, 
     label: 'Sidebar', newSession: 'New session', searchLabel: 'Search a session',
-    views: 'Views', atelier: 'Atelier', chat: 'Chat Ledge', projects: 'Projects', newProject: 'New project', unassigned: 'No project',
+    views: 'Views', atelier: 'Atelier', projects: 'Projects', newProject: 'New project', unassigned: 'No project',
     machines: 'Machines', agents: (n) => pluralEn(n, `${n} agent`, `${n} agents`), offline: 'offline', seatStopped: 'stopped', daemonUpdating: 'daemon updating', settings: 'Settings', shortcuts: 'Keyboard shortcuts',
     empty: {
       sessions: 'No session yet.', sessionsBody: 'A session runs an agent in a folder or a project.', newSession: 'Create a session',
@@ -288,7 +286,7 @@ export const en: Messages = {
   top: {
     grouping: 'Group OpenRig’s seats', groupingBy: { projects: 'Projects', rigs: 'Rigs' }, groupingHint: { projects: 'Your projects’ sessions, without OpenRig’s seats', rigs: 'OpenRig’s seats: each rig, the kernel apart' }, 
     helpersHide: 'Hide subagents', helpersShow: 'Show subagents', pause: 'Freeze animations', play: 'Animate',
-    chat: 'Chat Ledge', shortcuts: 'Keyboard shortcuts (?)',
+    shortcuts: 'Keyboard shortcuts (?)',
     panelHide: 'Hide the panel', panelHideTitle: 'Hide the panel (O)', terminalGone: 'Seat stopped: no terminal'
   },
   usage: {
@@ -315,9 +313,22 @@ export const en: Messages = {
     ack: 'Got it',
     and: ' and ', alertAt: (p: number) => `Alert at ${p} %`, settings: 'Settings', open: (h: string) => `${h} limits: detail`
   },
-  foot: { sessions: 'Local and SSH sessions', islandOn: 'Notch active', islandOff: 'Notch hidden', islandTitle: 'Notch settings' },
-  daemonOutdated: { title: 'The Ledge daemon must be updated', body: 'This Ledge Desktop needs a newer daemon in WSL. Run one of these commands in WSL; Ledge reconnects by itself.', npm: 'Installed with npm', git: 'Installed from a git clone' },
-  sections: { general: 'General', workspace: 'Workspace', appearance: 'Appearance', island: 'Notch', notifications: 'Notifications', sounds: 'Sounds', machines: 'Machines', mobile: 'Mobile access', projects: 'Projects', notes: 'Notes', shortcuts: 'Keyboard shortcuts', about: 'About' },
+  foot: { sessions: 'Local and SSH sessions', islandOn: 'Island active', islandOff: 'Island hidden', islandTitle: 'Island settings' },
+  daemonNotFound: {
+    root: {
+      title: 'Ledge Desktop opens WSL as root',
+      body: 'It looks for the daemon in the {distro} distribution, as the {user} user, and finds no token there. A distribution imported with {import} opens as root. In WSL, add to {conf}:',
+      yourUser: '<your user>', distro: '<distribution>',
+      then: 'Then in PowerShell, while no session is running: this command stops everything running in {distro}. Ledge reconnects by itself.'
+    },
+    other: {
+      title: 'Ledge Desktop cannot find the daemon in WSL',
+      body: 'It looks for it in the default distribution, {distro}, as the {user} user, and finds no token there. Run {setup} in the distribution where Ledge is installed: its last line says what is wrong. Ledge reconnects by itself.',
+      bodyUnknown: 'It looks for it in the default WSL distribution and finds no token there. Run {setup} in the distribution where Ledge is installed: its last line says what is wrong. Ledge reconnects by itself.',
+      older: 'Daemon older than this Ledge Desktop? Update it. Installed with npm', git: 'Installed from a git clone'
+    }
+  },
+  sections: { general: 'General', workspace: 'Workspace', appearance: 'Appearance', island: 'Island', notifications: 'Notifications', sounds: 'Sounds', machines: 'Machines', mobile: 'Mobile access', projects: 'Projects', notes: 'Notes', shortcuts: 'Keyboard shortcuts', about: 'About' },
   settings: {
     nav: 'Settings sections', back: 'Back to the atelier',
     saved: (what) => `Setting saved · ${what}`,
@@ -325,13 +336,13 @@ export const en: Messages = {
       general: 'Language, start-up, default agent, max context and updates.',
       workspace: 'The IDE interface: where a session opens, the status bar, the terminals.',
       appearance: 'Theme, Ledge’s color, scale and motion.',
-      island: 'The notch at the top of the screen: where it sits and what it signals.',
+      island: 'The island at the top of the screen: where it sits and what it signals.',
       notifications: 'Who lets you know, and when to leave you alone.',
       sounds: 'Your team’s sound cues.',
-      machines: 'This machine and your SSH servers. One list for the notch and Ledge Desktop.',
+      machines: 'This machine and your SSH servers. One list for the island and Ledge Desktop.',
       mobile: 'Drive your agents from your phone, through the relay server. The content is end-to-end encrypted: the server can neither read nor change it.',
       projects: 'Projects, repositories and remembered folders.',
-      notes: 'What Ledge knows of your environment: your notes, for the chat and the sessions.',
+      notes: 'What Ledge knows about your environment: your notes, for the sessions.',
       shortcuts: 'In the app, and anywhere in Windows.',
       about: 'Versions and updates.'
     },
@@ -422,7 +433,7 @@ export const en: Messages = {
       seatsSaved: (n) => `${n} agents around a table`
     },
     notifications: {
-      dnd: 'Do not disturb', dndHint: 'Holds the bubbles, the Windows notifications and the sounds. Requests stay visible in the notch and in the sessions.',
+      dnd: 'Do not disturb', dndHint: 'Holds the bubbles, the Windows notifications and the sounds. Requests stay visible in the island and in the sessions.',
       dndSaved: (on) => (on ? 'Do not disturb on' : 'Do not disturb off'),
       finished: 'When an agent is done', finishedHint: 'How Ledge Desktop tells you when a task comes to an end.',
       modes: { both: 'Bubble and sound', bubble: 'Bubble', sound: 'Sound', none: 'Session state only' },
@@ -442,11 +453,11 @@ export const en: Messages = {
       categorySaved: (label, on) => `${label}: ${on ? 'on' : 'off'}`,
       behind: 'Only when the terminal is behind', behindHint: 'If Windows Terminal is the front window, or Ledge is showing the agent’s screen, you are already looking: no sound, the bubble still shows.',
       behindSaved: (on) => (on ? 'Sounds only when the terminal is behind' : 'Sounds even when the terminal is in front'),
-      note: 'One sound at a time, for the notch and Ledge Desktop together: a burst of requests plays once. Opening, closing and hovering stay silent.'
+      note: 'One sound at a time, for the island and Ledge Desktop together: a burst of requests plays once. Opening, closing and hovering stay silent.'
     },
     machines: {
       title: 'Your machines',
-      noteLead: 'Ledge reaches your servers over SSH, from WSL. ', noteShared: 'Shared list', noteRest: ': the local daemon keeps it, the notch and Ledge Desktop show the same machines.',
+      noteLead: 'Ledge reaches your servers over SSH, from WSL. ', noteShared: 'Shared list', noteRest: ': the local daemon keeps it, the island and Ledge Desktop show the same machines.',
       status: { online: 'Connected', connecting: 'Connecting…', offline: 'Offline', disabled: 'Disabled' },
       local: 'This machine', localKind: 'Local · WSL',
       ssh: (alias) => `SSH · ${alias}`,
@@ -455,10 +466,31 @@ export const en: Messages = {
       reconnect: 'Reconnect', test: 'Test', edit: 'Edit', remove: 'Remove', cancel: 'Cancel', disable: 'Disable', enable: 'Enable',
       disabledHint: 'Ledge no longer connects to it. Its sessions come back when you enable it.',
       add: 'Add a machine',
+      identity: {
+        changed: 'Identity changed',
+        title: (m: string) => `${m} changed identity. Ledge sends it nothing until you choose.`,
+        why: 'This happens after Ledge is reinstalled, ~/.ledge is wiped, or the SSH alias points to another machine. If you do not recognise this change, choose nothing.',
+        before: 'Before', now: 'Now',
+        pending: (n: number, m: string) => (n === 0 ? `Nothing is waiting to be sent to ${m}.` : n === 1 ? `1 item is waiting to be sent to ${m}.` : `${n} items are waiting to be sent to ${m}.`),
+        send: (n: number) => (n === 1 ? 'Accept and send the item' : `Accept and send the ${n} items`),
+        drop: (n: number) => (n === 1 ? 'Accept and drop the item' : `Accept and drop the ${n} items`),
+        only: 'Accept the new identity',
+        sent: (m: string, n: number) => (n === 0 ? `${m}’s new identity accepted.` : `${m}’s new identity accepted: ${n === 1 ? '1 item sent' : `${n} items sent`}.`),
+        dropped: (m: string, n: number) => (n === 0 ? `${m}’s new identity accepted.` : `${m}’s new identity accepted: ${n === 1 ? '1 item dropped' : `${n} items dropped`}.`)
+      },
+      self: {
+        title: 'This machine', hint: 'The name other machines give this one.', field: 'Name of this machine',
+        writeTo: 'Sessions on other machines write to it as ', session: '<session name>',
+        rule: '. Letters without accents, digits, dot, dash or underscore; 32 at most.',
+        empty: { before: ' Empty: ', after: ', the machine\'s host name.' },
+        refused: (c: string) => `"${c}" is not allowed: letters without accents, digits, dot, dash or underscore, no space or ":".`,
+        save: 'Save',
+        saved: (name: string) => `Name saved: ${name}. Other machines will see it at their next link.`
+      },
       count: (n, max) => `${n} ${pluralEn(n, 'machine', 'machines')} · ${max} at most`,
       addTitle: 'Add a machine',
       editTitle: (label) => `Edit ${label}`,
-      label: 'Name', labelAria: 'Machine name', labelHint: 'As it shows in the atelier and the notch.', labelPlaceholder: 'Dev server',
+      label: 'Name', labelAria: 'Machine name', labelHint: 'As it shows in the atelier and the island.', labelPlaceholder: 'Dev server',
       alias: 'SSH alias', aliasHint: 'Name of a Host block in ~/.ssh/config in WSL.', aliasPlaceholder: 'gpu-box',
       aliasInvalid: 'Letters, digits, dot, dash or underscore, no spaces.',
       before: 'Before adding a server',
@@ -490,7 +522,7 @@ export const en: Messages = {
       removed: (label) => `${label} removed`,
       disabledDone: (label) => `${label} disabled`,
       enabledDone: (label) => `${label} enabled`,
-      confirm: { before: 'Remove ', after: '? Its sessions leave the list, in the notch as here. Nothing is stopped or deleted on the server.' }
+      confirm: { before: 'Remove ', after: '? Its sessions leave the list, in the island as here. Nothing is stopped or deleted on the server.' }
     },
     mobile: {
       connection: 'Connection',
@@ -576,55 +608,69 @@ export const en: Messages = {
       }
     },
     island: {
-      bannerTitle: 'The notch has no settings of its own any more.',
+      bannerTitle: 'The island has no settings of its own any more.',
       bannerBody: 'It lets you know when an agent needs you: allow or answer in one gesture, or open the session in Ledge Desktop.',
-      outdated: 'The local daemon is too old for the notch’s settings: update it.',
-      show: 'Show the notch', showHint: 'It comes out of the top of the screen when an agent needs you. Hidden, Ledge Desktop still lets you know.', shown: 'Notch shown', hidden: 'Notch hidden',
-      preview: 'Notch preview',
+      outdated: 'The local daemon is too old for the island’s settings: update it.',
+      show: 'Show the island', showHint: 'It comes out of the top of the screen when an agent needs you. Hidden, Ledge Desktop still lets you know.', shown: 'Island shown', hidden: 'Island hidden',
+      preview: 'Island preview',
       caption: {
         dnd: 'Do not disturb: nothing opens, requests wait in Ledge Desktop.',
-        rest: 'At rest, nothing is on screen. The notch opens here on a request.',
-        hidden: 'The notch is hidden. Ledge Desktop still lets you know.'
+        rest: 'At rest, nothing is on screen. The island opens here on a request.',
+        hidden: 'The island is hidden. Ledge Desktop still lets you know.'
       },
       screen: 'Screen', screens: { primary: 'Main', nth: (n) => `Screen ${n}`, missing: 'Unplugged' },
-      screenHint: (size) => (size ? `The notch sits at the top of this screen (${size}).` : 'The notch sits at the top of this screen.'),
+      screenHint: (size) => (size ? `The island sits at the top of this screen (${size}).` : 'The island sits at the top of this screen.'),
       screenSaved: { primary: 'Main screen', nth: (n) => `Screen ${n}` },
-      position: 'Notch position', positionHint: 'At the centre of the top edge, or a quarter of the way along to keep titles and tabs clear.',
+      position: 'Island position', positionHint: 'At the centre of the top edge, or a quarter of the way along to keep titles and tabs clear.',
       positions: { left: 'Left', center: 'Centre', right: 'Right' }, positionSaved: (p) => `Position: ${p}`,
-      islandScale: 'Notch size', islandScaleHint: 'The notch and its cards, at the top of the screen.', islandScaleSaved: (label) => `Notch size ${label}`,
-      does: 'What the notch does', doesNote: 'Approval requests and questions always show in the notch. The rest is up to you.',
-      quick: 'Allow and answer from the notch', quickHint: 'Allow, deny (Y / N) or answer in a line without opening Ledge Desktop.', quickOn: 'Quick answers in the notch', quickOff: 'Answers in Ledge Desktop only',
+      islandScale: 'Island size', islandScaleHint: 'The island and its cards, at the top of the screen.', islandScaleSaved: (label) => `Island size ${label}`,
+      does: 'What the island does', doesNote: 'Approval requests and questions always show in the island. The rest is up to you.',
+      quick: 'Allow and answer from the island', quickHint: 'Allow, deny (Y / N) or answer in a line without opening Ledge Desktop.', quickOn: 'Quick answers in the island', quickOff: 'Answers in Ledge Desktop only',
       finished: 'Notice when an agent is done', finishedHint: 'The 6 s “Done” card, with the start of its reply.', finishedOn: 'Task finished notice', finishedOff: 'No task finished notice',
       shortcut: 'Shortcut to reopen a request', shortcutHint: 'Reopens the oldest waiting request, anywhere in Windows.', recordingHint: 'Press the combination you want. Esc to cancel.',
       recorder: (keys) => `Shortcut to reopen a request: ${keys}. Edit`, press: 'Press…', edit: 'Edit', cancel: 'Cancel',
       needsModifier: 'Add Ctrl, Alt or ⊞: the shortcut has to work anywhere in Windows.', shortcutSaved: (keys) => `Reopen a request: ${keys}`,
+      keyNotGlobal: 'This key cannot be a shortcut across Windows: choose a letter, a digit or a function key.',
+      takenByLedge: (keys, what) => `${keys} is already used for “${what}”. Press another combination.`,
+      takenOutside: (keys, old) => `${keys} is already taken by Windows or another app. ${old} stays active.`,
+      islandSilent: (old) => `The island did not answer: ${old} stays active. Try again in a moment.`,
+      startupInactive: (keys) => `${keys} is not active: Windows or another app already uses it. Choose another one.`,
       keyNames: { Win: '⊞' },
       refused: {
-        offline: 'The local daemon is offline: nothing changed.', outdated: 'The local daemon is too old for the notch’s settings: update it.',
+        offline: 'The local daemon is offline: nothing changed.', outdated: 'The local daemon is too old for the island’s settings: update it.',
         invalid: 'The daemon refused this change. Nothing changed.', timeout: 'The daemon did not confirm this change.'
       }
     },
     shortcuts: {
-      global: 'Anywhere in Windows', globalNote: 'These shortcuts work even when Ledge Desktop is closed to the notification area.',
-      globalRows: { island: 'Reopen the oldest request', newSession: 'New session', theme: 'Switch the theme', dnd: 'Do not disturb, from the notch' },
-      edit: 'Edit', editLabel: 'Edit the notch’s shortcut',
+      global: 'Anywhere in Windows', globalNote: 'Ledge reserves these combinations across Windows, even when Ledge Desktop is closed to the notification area: other apps no longer receive them.',
+      globalRows: { island: 'Reopen the oldest request', newSession: 'New session', theme: 'Island theme, light or dark' },
+      island: 'In the island',
+      islandNote: (keys) => `When an island card is open and has the focus: after ${keys}, or a click on the island. Letters never act while you type an answer.`,
+      islandRows: {
+        yn: 'Allow / deny the request, when quick answers are on', digits: 'Pick a suggested answer', open: 'Open in Ledge Desktop',
+        dnd: 'Turn on Do not disturb', dndHint: 'The island folds. Turn it off from the title bar’s bell or the notification area icon.',
+        esc: 'Fold the island; the request keeps waiting'
+      },
+      inactive: 'Not active', inactiveHint: 'Windows or another app already uses these keys.', navInactive: 'A shortcut is not active',
+      edit: 'Edit', editLabel: 'Edit the island’s shortcut',
       title: 'In Ledge Desktop',
       note: 'Y and N act only on the pinned request of the open session, never while typing.'
     },
     notes: {
-      title: 'Notes', intro: 'The chat reads them at every question. A session Ledge launched gets the index of its project’s notes and reads one with `ledge brain <name>`.',
+      title: 'Notes', intro: 'A session Ledge launched gets the index of its project’s notes, and reads one with `ledge brain <name>`.',
       count: (n: number) => (n === 1 ? '1 note' : `${n} notes`), openFolder: 'Open the folder', openFolderHint: 'A terminal opens in the notes folder.',
       loading: 'Reading the notes…', failed: 'Ledge could not read the notes.', none: 'No notes. Add Markdown files to this folder, with a `title` and `when` header if you like.',
+      // #40 PR 4 (the owner's choice A, 11/27 19:25Z): a « chat only » note, which the sessions do not read.
+      noLongerRead: 'No longer read',
       when: (w: string) => `When to read it: ${w}`, firstLine: (l: string) => `First line: ${l}`,
-      scope: { all: 'Chat and sessions', chat: 'Chat only', sessions: 'Sessions only' } as Record<'all' | 'chat' | 'sessions', string>,
       allProjects: 'Every project', projects: (list: string) => `Projects: ${list}`,
       checked: (d: string) => `checked ${d}`, modified: (d: string) => `modified ${d}`, old: 'old', additions: (n: number) => (n === 1 ? '1 addition' : `${n} additions`), truncated: 'long: only its start is read',
       open: 'Open', close: 'Close', checkToday: 'Checked today', flagged: 'To check', flagBy: (by: string, d: string) => `${by}, ${d}`, unflag: 'Clear the flag',
-      readFailed: 'Ledge could not read this note.', footer: '“Chat only”, the projects and the date are set in the note’s header (`scope`, `projects`, `checked`). A note becomes “old” after 60 days without a check or a change.',
+      readFailed: 'Ledge could not read this note.', footer: 'The projects and the date are set in the note’s header (`projects`, `checked`). A note becomes “old” after 60 days without a check or a change.',
       done: { checked: (name: string) => `${name}: checked today`, unflag: (name: string) => `${name}: flag cleared` }
     },
     about: {
-      tagline: 'A new way of working with your agents. The notch and Ledge Desktop, one application.',
+      tagline: 'A new way of working with your agents. The island and Ledge Desktop, one application.',
       versions: 'Versions', app: 'Ledge Desktop', daemon: (label) => `Daemon · ${label}`,
       install: { npm: 'npm', git: 'git clone', unknown: 'unknown install' },
       unknown: 'Unknown version', behindTag: 'Update needed', latest: 'Latest version', latestUnknown: 'Not checked yet',
@@ -642,6 +688,7 @@ export const en: Messages = {
         'no-systemd': 'The daemon does not run as a service: it cannot restart itself.',
         'sessions-at-risk': 'Your sessions run inside the daemon service: a restart would close them. Close them, or restart WSL, then retry.',
         'npm-failed': 'The daemon could not update. Nothing changed.',
+        'setup-failed': 'The new version is installed, but ledge setup failed. Run it in WSL to finish the update:',
         busy: 'An update is already running.',
         offline: 'This daemon is not connected: nothing was sent.',
         timeout: 'The daemon is not answering.'
@@ -691,7 +738,7 @@ export const en: Messages = {
     title: 'Keyboard shortcuts',
     intro: 'Active while the window has focus. Navigation keys stay available for typing and the terminal when they have focus.',
     outro: 'Ctrl / ⌘ K opens the search from any view. Y and N only act on the pinned request of the open session, never while typing.',
-    rows: [['Ctrl / ⌘ K','Search and open a session'],['Ctrl ,','Open the settings'],['Alt 1…9','Jump to the main sessions'],['Alt ← / →','Previous / next session'],['J / K or ↓ / ↑','Walk through the sessions (atelier)'],['Enter','Open the selected session'],['← / →','Fold / unfold a project (sidebar)'],['Alt ↑ / ↓','Move the session or the project up / down (sidebar)'],['Alt Home','To the top of the project, or of the list (sidebar)'],['E','Archive the selected session'],['H','Only projects with a live agent, or all (sidebar)'],['Ctrl ⇧ E','Focus the sidebar'],['N','New session'],['+ / −','Zoom the atelier in / out'],['0','Fit the atelier to the screen'],['Ctrl + wheel / pinch','Zoom under the pointer or the fingers'],['Space + drag','Pan the view'],['R','Write a reply to the agent'],['Y / N','Allow / deny the pending request'],['1…9','Pick a suggested answer'],['J / K','Next / previous file (Changes tab)'],['Ctrl `','Switch between the thread and the agent’s screen, the keyboard follows'],['Shift + drag, then Ctrl C','Copy from a terminal'],['Esc','Close the menu or dialog, or step back (chat field, task detail, atelier filter)'],['?','Show these shortcuts']],
+    rows: [['Ctrl / ⌘ K','Search and open a session'],['Ctrl ,','Open the settings'],['Alt 1…9','Jump to the main sessions'],['Alt ← / →','Previous / next session'],['J / K or ↓ / ↑','Walk through the sessions (atelier)'],['Enter','Open the selected session'],['← / →','Fold / unfold a project (sidebar)'],['Alt ↑ / ↓','Move the session or the project up / down (sidebar)'],['Alt Home','To the top of the project, or of the list (sidebar)'],['E','Archive the selected session'],['H','Only projects with a live agent, or all (sidebar)'],['Ctrl ⇧ E','Focus the sidebar'],['N','New session'],['+ / −','Zoom the atelier in / out'],['0','Fit the atelier to the screen'],['Ctrl + wheel / pinch','Zoom under the pointer or the fingers'],['Space + drag','Pan the view'],['R','Write a reply to the agent'],['Y / N','Allow / deny the pending request'],['1…9','Pick a suggested answer'],['J / K','Next / previous file (Changes tab)'],['Ctrl `','Switch between the thread and the agent’s screen, the keyboard follows'],['Shift + drag, then Ctrl C','Copy from a terminal'],['Esc','Close the menu or dialog, or step back (task detail, atelier filter)'],['?','Show these shortcuts']],
     ide: { title: 'Tabs and groups', rows: [['Ctrl W','Close the tab, or the empty group'],['Ctrl ⇧ T','Reopen the last closed tab'],['Ctrl Tab / Ctrl ⇧ Tab','Next / previous tab of the group'],['Ctrl PgDn / PgUp','Next / previous tab of the group'],['Ctrl 1…9','Go to group N, from a terminal too'],['Ctrl ⇧ `','Leave the terminal for its tab (← / → walk the tabs), or go back into it'],['Ctrl Alt ← / →','Move the tab to the group on the left / right'],['Ctrl \\','Split right'],['Ctrl B','Show / hide the sidebar'],['Ctrl J','Show / hide the bottom panel (terminals)'],['Ctrl /','Open or close Tasks']] }
   },
   tray: { open: 'Open Ledge Desktop', newSession: 'New session', dnd: 'Do not disturb', dndOff: 'Resume alerts', quit: 'Quit Ledge Desktop' },
@@ -740,9 +787,7 @@ export const en: Messages = {
     }[op]}. See the task`,
     messageTo: (n) => `to ${n}`,
     messageLabel: (sender, n, summary) => `${sender} writes to ${n}: ${summary}. Open the conversation`,
-    desk: 'Talk to Ledge',
     watching: (n) => pluralEn(n, `I'm watching over ${n} agent.`, `I'm watching over ${n} agents.`),
-    listening: "I'm listening.",
     assistant: 'Your assistant',
     unassignedHint: 'Ledge links these sessions to no project. Drag them onto a table, or use “Move to…”.',
     empty: {
@@ -763,29 +808,6 @@ export const en: Messages = {
     invalid: (name) => `${name} could not be moved: Ledge cannot remember this folder.`,
     unconfirmed: (name) => `${name} was not moved: Ledge did not confirm. Try again.`
   },
-  home: {
-    operator: (sessions: number, machines: number) => `Operator · sees ${sessions} ${sessions === 1 ? 'session' : 'sessions'}, ${machines} ${machines === 1 ? 'machine' : 'machines'} · read only`,
-    tabsLabel: 'Ledge views',
-    tabs: { conversation: 'Conversation', tasks: (n: number) => `Tasks · ${n}`, history: 'History' },
-    point: {
-      title: 'The point', yours: 'Yours', given: 'Given by Ledge',
-      summarize: 'Summarise the day', summarizeQuestion: 'Summarise the day: what moved, what waits for my decision, what is stuck.',
-      nothingYours: 'Nothing waits for you.', noTask: 'Ledge gave no task today.',
-      allow: 'Yes', deny: 'No', see: 'See', dismiss: 'Dismiss',
-      closed: (owner: string, title: string, state: 'done' | 'refused' | 'dropped') => state === 'done' ? `${owner} finished “${title}”` : state === 'refused' ? `${owner} refused “${title}”` : `${owner} dropped “${title}”`,
-      ofLedge: 'Ledge’s task', owner: (owner: string, state: string) => `${owner} · ${state}`
-    },
-    suggestions: ['Give a task to…', 'Who needs me?'],
-    readOnly: 'read only · nothing without your click',
-    tasks: {
-      filters: 'Filters', all: 'All', open: 'Open', closed: 'Closed', giver: 'Giver', anyGiver: 'Anyone', ledge: 'Ledge', sessions: 'The sessions', decisions: 'Decisions',
-      none: 'No task.', result: 'Result', reason: 'Reason', log: 'History', from: (giver: string, owner: string) => `from ${giver} to ${owner}`, close: 'Close',
-      // The IDE's right panel (lot 12, docs/mockups/ledge-ide-tasks-history.html): the detail's way back, the filtered and the waiting lists.
-      back: 'Tasks', noneFiltered: 'No task matches these filters.', clearFilters: 'Clear filters',
-      connecting: 'Connecting to the local daemon…', offline: 'Local daemon offline: this is the last list received.'
-    },
-    history: { none: 'No conversation today.', open: 'See in the conversation' }
-  },
   decision: {
     asks: (giver: string) => `${giver} needs your decision`, answer: 'Answer',
     form: (title: string) => `Answer to “${title}”`, field: 'Your answer', placeholder: 'Write your answer, or pick an option…', options: 'Options offered',
@@ -799,6 +821,24 @@ export const en: Messages = {
       yes: 'Add', edit: 'Edit', no: 'Refuse', mark: 'Mark to check', ignore: 'Ignore', createYes: 'Create the note', editYes: 'Add this text', cancel: 'Cancel',
       field: 'The text added under “Ajouts”', titleField: 'Title', whenField: 'When to read it', sending: 'Sending…', failed: (reason: string) => `Refused: ${reason}`
     }
+  },
+  /** The Tasks view (#40 D3): the former right panel's « Tâches » texts, and a task's state. */
+  tasks: {
+    filters: 'Filters', all: 'All', open: 'Open', closed: 'Closed', giver: 'Giver', anyGiver: 'Anyone', ledge: 'Ledge', sessions: 'The sessions', decisions: 'Decisions',
+    none: 'No task.', result: 'Result', reason: 'Reason', log: 'History', from: (giver: string, owner: string) => `from ${giver} to ${owner}`, close: 'Close',
+    // The IDE's right panel (lot 12, docs/mockups/ledge-ide-tasks-history.html): the detail's way back, the filtered and the waiting lists.
+    back: 'Tasks', noneFiltered: 'No task matches these filters.', clearFilters: 'Clear filters',
+    connecting: 'Connecting to the local daemon…', offline: 'Local daemon offline: this is the last list received.',
+    // A task's state (the chat's « task.state » of before), in the Tasks view and a session's pinned task.
+    state: { open: 'to take', taken: 'taken', done: 'done', refused: 'refused', dropped: 'dropped' },
+    noNews: (m: string, since: string) => `no news from ${m} since ${since}`,
+    lost: 'result probably lost',
+    seenAt: (when: string) => `state seen at ${when}`,
+    noNewsWell: (m: string, since: string) => `No news from ${m} since ${since}. The task may be moving there: its state updates when ${m} answers.`,
+    lostWell: (m: string, since: string) => `No news from ${m} since ${since}. ${m} keeps a closed task for 90 days only: its result is probably lost. The next link will tell.`,
+    expiredLog: (m: string) => `expired on ${m} before its result reached you`,
+    day: (d: Date) => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'June', 'July', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'][d.getMonth()]} ${d.getDate()}`,
+    since: (day: string) => day
   },
   handover: {
     nearShort: (name: string, pct: number) => `${name} · context ${pct} %`, nearHint: 'near its limit', failedShort: (name: string) => `Relief of ${name} failed`, retry: 'Retry',
@@ -873,7 +913,7 @@ export const en: Messages = {
       archive: 'Archive', endAndArchive: 'End and archive…', delete: 'Delete…',
       kids: (n, name) => `${n} ${pluralEn(n, 'subagent leaves', 'subagents leave')} with ${name}.`,
       cannotEnd: (machine) => `${machine} is unreachable: Ledge cannot stop it.`,
-      rigOwned: (rig) => `Seat of the rig ${rig}: stop or restart it from the OpenRig page`, outsideLedge: 'Launched outside Ledge: Ledge cannot stop it.',
+      rigOwned: (rig) => `Seat of the rig ${rig}: stop or restart it from the OpenRig page`, outsideLedge: 'Launched outside Ledge: bring it into Ledge first.',
       deleteKey: 'Del', archiveFinished: 'Archive finished'
     },
     archivedBanner: {
@@ -967,7 +1007,7 @@ export const en: Messages = {
       retry: 'Retry',
       subagent: (h, p) => `${h} is a subagent of ${p} and has no terminal of its own: this is ${p}’s screen, read only.`,
       goParent: (p) => `Go to ${p}`,
-      outside: (n) => `${n} was started outside Ledge: no screen to attach. Here are its last lines, read only.`,
+      outside: (n) => `${n} was started outside Ledge: here are its last lines, read only.`,
       ended: (n) => `${n} has ended: here are its last lines, read only.`,
       shellIntro: (n, dir) => `Shell opened in ${n}’s folder: ${dir}`,
       shellIntroSsh: (host, n, dir) => `Shell on ${host}, in ${n}’s folder: ${dir}`,
@@ -994,6 +1034,30 @@ export const en: Messages = {
       },
       relay: (p) => `${p} passes this decision on.`, relayAnswer: (p) => `${p} will relay your answer.`,
       revise: 'Write what to revise, then Enter.', reviseKey: 'Write what to revise, then Enter: the plan goes back to planning.'
+    },
+    adopt: {
+      action: 'Bring into Ledge', readOnly: 'Started outside Ledge, read only.',
+      hintPane: 'Bring it in to answer from here: Ledge takes it over in its tmux pane, without stopping it.',
+      hintResume: 'Bring it in to answer from here: at its next pause, Ledge stops it and resumes the same conversation in a new tab. Its current terminal goes back to the shell.',
+      hintEnded: 'It has stopped: bring it into Ledge to resume the same conversation in a new tab.',
+      attaching: 'Bringing into Ledge…',
+      waiting: (n) => `Waiting for ${n} to pause.`, waitingBody: 'It finishes its turn; nothing is interrupted.',
+      pendingDropped: (n) => `${n} is waiting for an answer in its terminal: brought in, it is stopped at once. The pending request will be dropped: tell it to carry on after the resume.`,
+      stopping: (n) => `Stopping ${n} in its terminal…`, stoppingBody: 'Its conversation is saved; too late to cancel.',
+      resuming: (n) => `Resuming ${n} in Ledge…`, resumingBody: 'Same conversation, in Ledge’s tmux.',
+      steps: ['Pause', 'Stop', 'Resume in Ledge'],
+      cancel: 'Cancel', retry: 'Try again', resumeHere: 'Resume in Ledge', copy: 'Copy the command', copied: 'Command copied',
+      cancelled: (n) => `Bringing ${n} into Ledge cancelled: nothing changed.`,
+      donePane: (n) => `${n} is in Ledge now.`, doneResume: (n) => `${n} is in Ledge now: its terminal opens in a new tab.`,
+      markPane: 'Brought into Ledge · in its tmux pane', markResume: 'Brought into Ledge · same conversation',
+      gone: (n) => `${n} stopped and its conversation cannot be resumed.`, goneBody: 'Its thread stays readable here, read only.',
+      notLocated: (n) => `Ledge does not know where ${n} runs.`, notLocatedBody: 'It was started before Ledge’s update, or by the Codex app: answer in its terminal.',
+      noConversation: (n) => `Ledge cannot find ${n}’s conversation.`, noConversationBody: 'Without it, it cannot be resumed elsewhere: answer in its terminal.',
+      busy: (n) => `${n} is already being brought into Ledge.`, unsupported: 'Bringing into Ledge works for Claude Code and Codex only.',
+      stopFailed: (n) => `${n} did not stop.`, stopFailedBody: 'It still runs in its terminal; nothing changed.',
+      resumeFailed: (n, why) => `${n} is stopped, but resuming it in Ledge failed: ${why}.`,
+      resumeFailedBody: 'The session has ended, its conversation intact: resume it in Ledge, or by hand:',
+      paneNotFound: (n) => `${n}’s tmux pane cannot be found.`, paneNotFoundBody: (n) => `It was closed, or its tmux server does not answer; ${n} stays read only.`
     },
     reply: {
       label: 'Reply to the agent', send: 'Send', denyWith: 'Deny with this message',
@@ -1062,6 +1126,24 @@ export const en: Messages = {
       // The « Cowork » thread (#41): the texts of the mockup and its complement, approved by the owner on 2026-11-27.
       work: 'Work',
       side: { label: 'Session summary', progress: 'Progress', files: 'Changed files', helpers: 'Subagents' },
+      missions: {
+        title: 'Missions',
+        state: { pending: 'waiting', 'in-progress': 'in progress' } as Record<string, string>,
+        since: (at: string) => `since ${at}`,
+        waits: (title: string, holder: string) => `waits on ${title} from ${holder}`,
+        working: 'at work',
+        closed: (n: number) => `${n} closed ${n > 1 ? 'rows' : 'row'}`
+      },
+      q54: {
+        blocked: 'blocked',
+        openrig: { stopped: 'OpenRig is stopped.', absent: 'OpenRig isn’t installed.', unreachable: 'OpenRig isn’t answering.' } as Record<string, string>,
+        noOperator: 'The kernel’s operator isn’t running: missions aren’t known.',
+        noMission: 'No mission in progress.',
+        partial: 'List may be incomplete: OpenRig did not answer the last read.',
+        missionPartial: 'Incomplete read: some rows may be missing.',
+        waitsUnreadable: 'waits on an unreadable row',
+        waitsExternal: (text: string) => `waits on ${text}`
+      },
       thinks: (n) => `${n} is thinking…`,
       aside: {
         tag: 'btw', head: (n) => `Aside · outside the thread, ${n} keeps working`, close: 'Close the aside',
@@ -1134,9 +1216,13 @@ export const en: Messages = {
     },
     message: {
       sent: 'Message sent', received: 'Message received',
-      readBy: (n) => `Read by ${n}`, delivered: 'Delivered, not read yet', sending: 'Sending…', failed: 'Not delivered',
+      readBy: (n) => `Read by ${n}`, delivered: 'Delivered, not read yet', sending: 'Sending…',
+      deliveredRemote: 'Delivered', failed: 'Not delivered',
+      held: (m: string) => `Waiting: ${m} cannot be reached`,
+      heldTip: (m: string) => `Kept by Ledge, sent as soon as ${m} answers. Dropped after 7 days.`,
       conversation: (n, k) => `Conversation with ${n} · ${k} messages`, fold: 'Fold', unfold: 'Unfold',
       readAll: 'Read the whole message', showLess: 'Show less', seeIn: (n) => `See it in ${n}'s thread`,
+      address: (a) => `Address: ${a}`,
       to: 'To', from: 'From', seeTheirs: 'see their thread', seen: 'read'
     },
     /** The « Conversation » tab: the exchange between this agent and one other, merged from both threads, in the side pane. */
@@ -1196,6 +1282,7 @@ export const en: Messages = {
       count: (n) => pluralEn(n, '1 message', `${n} messages`),
       kicker: (from, to) => `Message from ${from} to ${to}`,
       readBy: (who) => `Read by ${who}`, deliveredTo: (who) => `Delivered to ${who}, not read yet`,
+      deliveredToRemote: (who) => `Delivered to ${who}`,
       inThread: 'in the thread', inThreadTitle: (a) => `Show it in ${a}'s thread`,
       fresh: (n) => pluralEn(n, '1 new message', `${n} new messages`),
       oneSidedLead: 'Seen from one side',
@@ -1211,6 +1298,13 @@ export const en: Messages = {
     },
     notice: {
       task: 'TASK', taskFrom: (name: string) => `Task from ${name}`, seeTask: 'See the task',
+      dropped: {
+        // How long it waited is the daemon's: 7 days towards a declared machine, 30 towards a declaring one.
+        expired: (to: string, m: string, days: number) => `Message to ${to} dropped: ${m} unreachable for ${days} days`,
+        identity: (to: string, m: string) => `Message to ${to} dropped: ${m}’s new identity was accepted without sending it`,
+        removed: (to: string, m: string) => `Message to ${to} dropped: ${m} was removed from your machines`
+      },
+      taskExpired: (id: string, m: string) => `Task ${id} expired on ${m} before its result reached you`,
       taskOut: {
         give: n => `Task given to ${n}`, pass: n => `Task passed to ${n}`, done: n => `Task handed back to ${n} (done)`,
         refuse: n => `Task refused, handed back to ${n}`, cancel: n => `Task cancelled for ${n}`
@@ -1352,8 +1446,7 @@ export const en: Messages = {
       : w.kind === 'agent' ? `Folder opened by ${andList(w.names)}`
       : w.kind === 'naming' ? `Named ${w.stem}-*`
       : w.kind === 'name' ? (w.in === 'remote' ? `Remote ${w.value} close to “${w.word}”` : w.in === 'manifest' ? `Manifest “${w.value}” close to “${w.word}”` : `Name close to “${w.word}”`)
-      : w.kind === 'folder' ? `Kept in ${w.parent}`
-      : w.text,
+      : `Kept in ${w.parent}`,
     ledge: {
       offerTitle: 'Rather not look for the repositories yourself?',
       offerBody: 'Ledge scans your machines, groups the repositories that go together and proposes a project for you to check.',
@@ -1399,52 +1492,12 @@ export const en: Messages = {
       createTimeout: (m) => `${m} did not answer: check the folder before trying again.`, createFailed: (why) => `The folder was not created: ${why}`
     }
   },
-  chat: {
-    title: 'Ledge', subtitle: (n: number, repos: number) => `Sees ${n} ${pluralEn(n, 'session', 'sessions')} · ${repos} ${pluralEn(repos, 'repository', 'repositories')} · read only`,
-    ask: 'Ask Ledge', askPlaceholder: 'Ask Ledge…', open: 'Open the conversation with Ledge', send: 'Send', stop: 'Stop', reset: 'New conversation', back: 'Back to sessions', close: 'Close',
-    emptyTitle: 'Ask me how things are going.',
-    emptyHint: (n: number) => `${n === 0 ? 'I see no session yet.' : n === 1 ? 'I see 1 session, its terminal and its repository.' : `I see ${n} sessions, the terminals and the repositories.`} I read, I touch nothing.`,
-    starters: 'To start with',
-    chips: ['How are the others doing?', 'What is waiting for my decision?', 'Which branches can be merged?'],
-    thinking: 'Ledge is looking…',
-    step: { sessions: 'Reads the sessions', pane: (name: string) => `Reads ${name}'s terminal`, reply: (name: string) => `Reads ${name}'s last reply`, git: (name: string) => `git in ${name}'s folder`, repo: (path: string) => `Reads ${path}` },
-    source: { sessions: 'the sessions', pane: (name: string) => `${name}'s terminal`, reply: (name: string) => `${name}'s last reply`, git: (name: string) => `git in ${name}'s folder`, repo: (path: string) => path },
-    sources: 'Sources', sourcesNone: 'nothing read', ago: (when: string) => `${when} ago`,
-    error: (why: string) => `Ledge could not answer: ${why}`,
-    interrupted: 'Ledge could not answer: the daemon stopped before the answer.',
-    stopped: 'Stopped.',
-    card: {
-      label: 'Proposed session', folder: 'Folder', tool: 'Harness', byDefault: (tool: string) => `${tool} · default`, prompt: 'Instruction', noPrompt: 'None, empty session',
-      launch: 'Start the session', launching: 'Starting…', retry: 'Retry', orRephrase: 'or rephrase your request', orFolder: 'or give me another folder',
-      failed: (why: string) => `Could not start: ${why}`, started: 'has started', startedUnknown: 'Session started', terminal: 'Terminal'
-    },
-    // #24: several sessions in one answer.
-    group: { label: (n: number) => `${n} proposed sessions`, launchAll: (n: number) => `Start all (${n})`, launchRow: 'Start', pick: (project: string) => `Start ${project}` },
-    closeGroup: { label: (n: number) => n === 1 ? 'Session to close' : `${n} sessions to close`, row: 'Close', all: (n: number) => `Close all (${n})`, closing: 'Closing…', closed: 'Closed', killed: 'Force closed', ended: 'Ended', retry: 'Retry', failed: (m: string) => `Failed: ${m}` },
-    relay: {
-      label: 'Instruction to send', session: 'Session', instruction: 'Instruction',
-      send: 'Send', sending: 'Sending…', cancel: 'Cancel', retry: 'Retry', orRephrase: 'or rephrase your request',
-      queued: "is working; I'll send it as soon as it's done", sentTo: 'Sent to', failed: (why: string) => `Could not send: ${why}`,
-      pill: { yours: 'your turn', working: 'working', waiting: 'waiting for you', stopped: 'stopped' }
-    },
-    task: {
-      label: (n: number) => n === 1 ? 'Task to give' : `${n} tasks to give`, to: 'to', give: 'Give', giving: 'Sending…', retry: 'Retry',
-      given: (owner: string, id: string, state: string) => `Given to ${owner} · ${id} · ${state}`,
-      state: { open: 'to take', taken: 'taken', done: 'done', refused: 'refused', dropped: 'dropped' }, failed: (why: string) => `Refused: ${why}`
-    },
-    // #94: the generic card, a row per action, a plan past one (docs/mockups/ledge-action-card.html).
-    action: actionCopy.en, point: pointCopy.en,
-    project: {
-      label: 'Project proposal', title: (name: string) => `Project proposal · ${name}`, complete: (name: string) => `Complete ${name}`,
-      repos: (n: number) => `${n} ${n === 1 ? 'repository' : 'repositories'}`, review: 'Review the proposal'
-    },
-  },
   images: {
     remove: 'Remove image', tooLarge: 'Image too large, even reduced', notImage: 'This file is not an image', max: '5 images per message at most',
     dialog: 'Answer the question first, the image will go after', lost: "This message's images were lost", failed: 'Image not sent',
     capture: 'Capture', unavailable: 'Image unavailable', close: 'Close', prev: 'Previous image', next: 'Next image', copy: 'Copy', copied: 'Copied', save: 'Save…'
   },
-  machines: { clarification: 'You can also answer in the chat.', destination: 'Destination', choose: (name: string) => `On ${name}.`, local: 'This machine', offline: 'Offline' },
+  machines: { destination: 'Destination', choose: (name: string) => `On ${name}.`, local: 'This machine', offline: 'Offline' },
   whatsNew: {
     title: (v: string) => `What’s new in Ledge ${v}`, updated: (v: string) => `Ledge was updated to ${v}`,
     none: 'This version’s notes are not on this machine. They are on its GitHub release.',
@@ -1575,7 +1628,7 @@ export const en: Messages = {
       lastClosed: 'Last terminal closed: the bottom panel hides. Ctrl+J opens it again with a shell.',
       broughtBack: 'Terminal brought back to the bottom panel.', onlyTerms: 'Only terminals go in the bottom panel.'
     },
-    sideToggle: 'Sidebar (Ctrl+B)', bottomToggle: 'Bottom panel (Ctrl+J)', rightToggle: 'Right panel',
+    sideToggle: 'Sidebar (Ctrl+B)', bottomToggle: 'Bottom panel (Ctrl+J)',
     activityLabel: 'Activity bar', projects: 'Projects', rigs: 'OpenRig rigs',
     atelierTab: 'Atelier (tab)', settingsTab: 'Settings (tab)',
     resizeEdge: 'Drag to resize · double-click: default width', resizeBottom: 'Drag to resize · double-click: default height',
@@ -1641,7 +1694,7 @@ export const en: Messages = {
     },
     welcome: {
       brand: 'Ledge', start: 'Start', recent: 'Recent', terminal: (name) => `Terminal · ${name}`, capture: (name) => `Capture · ${name}`,
-      newSession: 'New session', search: 'Go to a session', askLedge: 'Ask Ledge', nextAsk: 'Next request',
+      newSession: 'New session', search: 'Go to a session', nextAsk: 'Next request',
       openrig: 'OpenRig', atelier: 'Atelier', shell: 'Terminal', settings: 'Settings', allSessions: 'All sessions…',
       tip: 'Tip: link this group (the square left of the tabs) with the session’s: it will follow the chosen session.',
       reopenTip: 'Drag a session here from the explorer, or reopen the last closed tab:'

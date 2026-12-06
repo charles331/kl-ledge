@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { chmod, link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import type { IncomingHttpHeaders } from 'node:http';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { paths } from './paths.js';
 
 /** 32 random bytes, hex. The file keeps a trailing newline; comparisons use the trimmed token. */
@@ -134,6 +134,37 @@ export const SESSION_KEY_VAR = 'LEDGE_SESSION_KEY';
  */
 export function sessionKey(id: string, token: string | undefined = readDaemonToken()): string | undefined {
   return token ? createHmac('sha256', token).update(`ledge-session:${id}`).digest('hex') : undefined;
+}
+
+/**
+ * Where a Codex session's key waits for the commands a shared app-server daemon runs for it (see `agentIdArgs`): the
+ * thread's config override names this file, never the key itself, which would sit in Codex's command line for `ps` to show.
+ */
+export const SESSION_KEY_FILE_VAR = 'LEDGE_SESSION_KEY_FILE';
+export const sessionKeyFile = (id: string): string => join(paths().dir, 'keys', id);
+
+/** Writes the session's key where `sessionKeyFile` says, readable by the user only. */
+export async function writeSessionKeyFile(id: string, key: string): Promise<string> {
+  const file = sessionKeyFile(id);
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  await writeFile(file, `${key}\n`, { mode: 0o600 });
+  await chmod(file, 0o600);
+  return file;
+}
+
+/**
+ * The key a command presents for its session: the file a Codex thread names comes first, since a shared Codex daemon's
+ * environment holds the key of whichever session started it; otherwise the key Ledge put in the environment.
+ */
+export function presentedKey(env: NodeJS.ProcessEnv): string | undefined {
+  const file = env[SESSION_KEY_FILE_VAR];
+  if (file) {
+    try {
+      const key = readFileSync(file, 'utf8').trim();
+      if (isDaemonToken(key)) return key;
+    } catch { /* gone or unreadable: the environment's key, if any */ }
+  }
+  return env[SESSION_KEY_VAR] || undefined;
 }
 
 /** The token file, or undefined when the daemon has never started in this LEDGE_HOME. */

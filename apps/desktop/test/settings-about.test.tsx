@@ -42,7 +42,7 @@ async function open(daemon?: DaemonInfo, machines?: Machines) {
 describe('Settings › About', () => {
   it('shows Ledge, Desktop’s version and each machine’s daemon, « Update needed » on a daemon behind, then the latest version; a dot on About', async () => {
     await open(NPM_BEHIND);
-    expect(screen.getByText('A new way of working with your agents. The notch and Ledge Desktop, one application.')).toBeVisible();
+    expect(screen.getByText('A new way of working with your agents. The island and Ledge Desktop, one application.')).toBeVisible();
     await waitFor(() => expect(versions()).toEqual([
       ['Ledge Desktop', '0.6.0'],
       ['Daemon · Local', '0.5.0· npmUpdate needed'],
@@ -96,6 +96,16 @@ describe('Settings › About', () => {
     await user.click(screen.getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(steps()[3]).toBe('Request sent to the daemon of Local: 0.6.0'));
     expect(d.received.filter(m => m.type === 'update.daemon')).toHaveLength(2);
+  });
+
+  it('a failed ledge setup: the version is installed, the log says to run ledge setup, with its last error line', async () => {
+    const { d } = await open(NPM_BEHIND);
+    await waitFor(() => expect(steps()).toHaveLength(1));
+    act(() => d.push({ type: 'update.progress', version: '0.6.0', step: 'installing' }));
+    act(() => d.push({ type: 'update.failed', version: '0.6.0', reason: 'no-systemd', setup: true, detail: 'ledge: settings.json is not valid JSON, not modified', command: 'ledge setup' }));
+    await waitFor(() => expect(steps()).toHaveLength(3));
+    expect(steps()[2]).toBe('The new version is installed, but ledge setup failed. Run it in WSL to finish the update:ledge setupledge: settings.json is not valid JSON, not modified');
+    expect(within(log_()).getByText('ledge setup').tagName).toBe('CODE');
   });
 
   it('a daemon back with the version sent: the log says it is up to date', async () => {

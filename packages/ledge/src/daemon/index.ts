@@ -7,7 +7,8 @@ import { History } from './history.js';
 import { AttachmentStore } from './attachments.js';
 import { startServer } from './server.js';
 import { startPoller } from './poller.js';
-import { realTmux, routedTmux, type Tmux } from '../tmux.js';
+import { isPaneAddress, paneTmux, realTmux, routedTmux, type Tmux } from '../tmux.js';
+import { realProcesses } from './processes.js';
 import { ensureLedgeDir, paths } from '../paths.js';
 import { log } from '../log.js';
 import { daemonInfo } from '../update/self.js';
@@ -16,10 +17,15 @@ import { ledgePeer, readPeers } from './peers.js';
 import { createMobileService, type MobileService } from '../mobile/service.js';
 import { fileJournal } from './mailbox.js';
 import { tasksJournal } from './tasks.js';
+import { retryKeysJournal } from './retryKeys.js';
 import { routinesJournal } from './routines.js';
 import { createUsage } from './usage/service.js';
 import { createForgeService } from './forge/service.js';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
+import { PeerItemSchema, type PeerItem } from '@ledge/protocol';
+import { createPeerState, peersJournal } from './remote/state.js';
+import { createOutbox, outboxJournal } from './remote/outbox.js';
+import { createSeen, seenJournal } from './remote/seen.js';
 import { loginShellEnv } from '../shell-path.js';
 import { NO_SIZE, SIZE_MARK, keptOf } from '../term/windowSize.js';
 
@@ -61,12 +67,21 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
   await ensureLedgeDir();
   const store = new Store();
   const loaded = await store.load();
-  const tmux = opts.tmux ?? routedTmux(realTmux(opts.tmuxSocket ?? 'ledge'), realTmux(null));
+  const processes = realProcesses();
+  // A pane adopted where it runs (spec 2026-12-01 rattacher §4.2) is there while it still runs the agent recorded for it.
+  const holds = (address: string, panePid: number) => {
+    const w = store.all().find(s => s.tmuxSession === address && s.state !== 'exited')?.where;
+    return !!w && processes.alive(w.pid, w.pidStart) && processes.isAncestor(panePid, w.pid);
+  };
+  const tmux = opts.tmux ?? routedTmux(realTmux(opts.tmuxSocket ?? 'ledge'), realTmux(null), paneTmux(holds));
   let live: Set<string> | null = null;
   try { live = new Set(await tmux.listSessions()); }
   catch (e) { log(`startup prune skipped, tmux unavailable: ${(e as Error).message}`); }
   if (live) for (const s of store.all()) {
-    if (s.tmuxSession && !live.has(s.tmuxSession)) store.apply(s.id, { name: 'PaneGone', at: new Date().toISOString(), source: 'daemon' });
+    if (!s.tmuxSession || live.has(s.tmuxSession)) continue;
+    // Adopted panes are not listed: each is asked whether it still runs its agent.
+    if (isPaneAddress(s.tmuxSession) && await tmux.hasSession(s.tmuxSession).catch(() => false)) continue;
+    store.apply(s.id, { name: 'PaneGone', at: new Date().toISOString(), source: 'daemon' });
   }
   if (live) await settleTerminals(tmux, live, store.all());
   // An OMP process lives and dies with this daemon: after a restart its session is over, resumable from its journal.
@@ -98,7 +113,13 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
   catch (e) { log(`mobile access not available: ${(e as Error).message}`); mobileUnavailable = (e as Error).message.slice(0, 200); }
   const mail = fileJournal(paths().mail);
   const taskJournal = tasksJournal(paths().tasks);
+  const keysJournal = retryKeysJournal(paths().keys);
   const routineJournal = routinesJournal(paths().routines);
+  // Cross-machine sessions: the links to the declared machines and from the declaring ones (spec 2026-12-02).
+  const peersFile = peersJournal(paths().peers);
+  const outboxFile = outboxJournal(paths().outbox, (x: unknown): x is PeerItem => PeerItemSchema.safeParse(x).success);
+  const seenFile = seenJournal(paths().peerSeen);
+  const remote = { state: createPeerState({ idFile: paths().daemonId, hostname: hostname(), journal: peersFile }), outbox: createOutbox({ journal: outboxFile }), seen: createSeen({ journal: seenFile }) };
   // Each harness's account limits: Claude Code's from Anthropic's usage API (read-only token, the login shell's proxy), Codex's from its transcripts.
   const usage = createUsage({ home: homedir(), env: async () => ({ ...process.env, ...(await loginShellEnv()) }), file: join(paths().dir, 'usage.json') });
   // The pull and merge requests of the sessions' branches (lot 8a): gh and glab with the login shell's sign-in and proxy, no token through Ledge.
@@ -109,7 +130,7 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
     return { ...process.env, ...(await shellEnv.env) };
   };
   const forge = createForgeService({ store, env: forgeEnv });
-  const server = await startServer({ store, tmux, port: opts.port, daemon, updater, history, mobile, mobileUnavailable, mail, tasks: taskJournal, routines: routineJournal, attachments, usage, forge, operator: true });
+  const server = await startServer({ store, tmux, processes, port: opts.port, daemon, updater, history, mobile, mobileUnavailable, mail, tasks: taskJournal, retryKeys: keysJournal, routines: routineJournal, attachments, usage, forge, followRigs: true, remote });
   usage.start();
   forge.start();
   ompLive = () => server.omp.liveCount();
@@ -119,7 +140,10 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
   let stopping: Promise<void> | null = null;
   const stop = () => stopping ??= (async () => {
     process.off('SIGTERM', onSignal); process.off('SIGINT', onSignal);
-    poller.stop(); usage.stop(); forge.stop(); await server.close(); await mobile?.stop(); await store.save(); await history.flush(); await mail.flush(); await taskJournal.flush(); await routineJournal.flush(); await rm(paths().pid, { force: true }); log('daemon stopped');
+    poller.stop(); usage.stop(); forge.stop(); await server.close(); await mobile?.stop(); await store.save(); await history.flush();
+    // Every journal gets its last write, in this order (an effect before its key), even after one of them failed (logged).
+    for (const j of [mail, outboxFile, seenFile, peersFile, taskJournal, keysJournal, routineJournal]) await j.flush().catch(() => {});
+    await rm(paths().pid, { force: true }); log('daemon stopped');
   })();
   const onSignal = () => { stop().finally(() => process.exit(0)); };
   process.once('SIGTERM', onSignal);

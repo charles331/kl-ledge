@@ -13,8 +13,8 @@ export interface PcRun {
   /** The daemon's boot when it was asked: a restart is done once another boot answers. */
   boot: string | null;
   step: 'asked' | 'installing' | 'restarting' | 'done' | 'failed';
-  /** `timeout`: the PC did not come back within `PC_STALL_MS`. */
-  reason?: UpdateFailure | 'timeout';
+  /** `timeout`: the PC did not come back within `PC_STALL_MS`; `setup-failed`: npm installed the version, its setup failed. */
+  reason?: UpdateFailure | 'setup-failed' | 'timeout';
 }
 
 /** A run neither done nor failed. */
@@ -29,9 +29,9 @@ export function pcProgress(r: PcRun | null, m: Extract<PhoneServerMessage, { typ
   return { action: m.step === 'installing' ? 'update' : 'restart', version: m.version, boot, step: m.step };
 }
 
-/** The daemon refused: nothing changed. A refusal of a run this phone is not following is not its own. */
+/** The daemon refused: nothing changed, unless `setup` (the version is installed). A refusal of a run this phone is not following is not its own. */
 export const pcFailed = (r: PcRun | null, m: Extract<PhoneServerMessage, { type: 'daemon.failed' }>): PcRun | null =>
-  pcRunning(r) ? { ...r, step: 'failed', reason: m.reason } : r;
+  pcRunning(r) ? { ...r, step: 'failed', reason: m.setup ? 'setup-failed' : m.reason } : r;
 
 /** A snapshot: an update is done once the PC runs the version asked for, a restart once another boot answers. */
 export function pcSnapshot(r: PcRun | null, daemon: { version: string; boot?: string | undefined }): PcRun | null {

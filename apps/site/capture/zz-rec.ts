@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import type { Locator, Page } from '@playwright/test';
 
@@ -9,7 +9,12 @@ export const VIDEO = process.env.ZZ_OUT ?? `${process.env.SITE_CAPTURE_OUT ?? '/
 export const EN = process.env.ZZ_LANG === 'en';
 export const L = <T,>(fr: T, en: T): T => (EN ? en : fr);
 
-const FFMPEG = '/usr/bin/ffmpeg';
+/** The release the fake daemons announce: the daemon's npm package, read from the tree (this file runs from apps/<app>/e2e), so a
+ *  capture never shows a version older than the code it films. */
+export const LEDGE_VERSION: string = JSON.parse(readFileSync(new URL('../../../packages/ledge/package.json', import.meta.url), 'utf8')).version;
+
+// ZZ_FFMPEG points the capture at another ffmpeg (a prebuilt one in a temporary folder) on a machine without the system one.
+const FFMPEG = process.env.ZZ_FFMPEG ?? '/usr/bin/ffmpeg';
 
 /** A white arrow with a dark outline that follows `mousemove`, and a ripple on each press. Register before `page.goto`. */
 export async function installCursor(page: Page, at: { x: number; y: number; /** The pointer's size, 1 by default (2 on a page zoomed twice). */ k?: number }): Promise<void> {
@@ -62,8 +67,9 @@ export class Pointer {
 }
 
 /** Starts a CDP screencast of the page; the returned function stops it and writes `<name>.mp4` (H.264, 30 fps, at most 1920 px wide)
- *  and `<name>-poster.png` (its first frame). Frames come only when the page changes: each is held until the next one's timestamp. */
-export async function record(page: Page, name: string, o: { crf?: number; maxWidth?: number; /** A crop of each frame, in device pixels. */ crop?: { x: number; y: number; w: number; h: number } } = {}): Promise<() => Promise<void>> {
+ *  and `<name>-poster.png` (its first frame, or the one on screen when its `poster()` was called). Frames come only when the page
+ *  changes: each is held until the next one's timestamp. */
+export async function record(page: Page, name: string, o: { crf?: number; maxWidth?: number; /** A crop of each frame, in device pixels. */ crop?: { x: number; y: number; w: number; h: number } } = {}): Promise<(() => Promise<void>) & { poster(): void }> {
   const dir = `${VIDEO}.frames-${name}`;
   rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
   const cdp = await page.context().newCDPSession(page);
@@ -75,7 +81,8 @@ export async function record(page: Page, name: string, o: { crf?: number; maxWid
     cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
   });
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 95, everyNthFrame: 1 });
-  return async () => {
+  let posterFrame = 0;
+  const stop = async () => {
     await page.waitForTimeout(120);
     const end = Date.now() / 1000;
     await cdp.send('Page.stopScreencast').catch(() => {});
@@ -90,11 +97,13 @@ export async function record(page: Page, name: string, o: { crf?: number; maxWid
     const w = o.maxWidth ?? 1920;
     const scale = `${o.crop ? `crop=${o.crop.w}:${o.crop.h}:${o.crop.x}:${o.crop.y},` : ''}scale='min(${w},iw)':-2:flags=lanczos`;
     execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', `${dir}/list.txt`, '-vf', `fps=30,${scale}`, '-c:v', 'libx264', '-preset', 'slow', '-crf', String(o.crf ?? 18), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', `${VIDEO}${name}.mp4`]);
-    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', frames[0]!.file, '-vf', scale, '-frames:v', '1', `${VIDEO}${name}-poster.png`]);
+    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', frames[posterFrame]!.file, '-vf', scale, '-frames:v', '1', `${VIDEO}${name}-poster.png`]);
     console.log(`${name}: ${frames.length} frames over ${(end - frames[0]!.t).toFixed(1)} s`);
     // Captured frames per 2 s of the story: where the page was slow to draw.
     const per: number[] = []; for (const f of frames) { const i = Math.floor((f.t - frames[0]!.t) / 2); per[i] = (per[i] ?? 0) + 1; }
     console.log(`${name}: frames per 2 s: ${Array.from(per, n => n ?? 0).join(' ')}`);
     rmSync(dir, { recursive: true, force: true });
   };
+  // The page is drawn as its last frame until it changes: that frame is what is on screen now.
+  return Object.assign(stop, { poster: () => { posterFrame = Math.max(0, frames.length - 1); } });
 }

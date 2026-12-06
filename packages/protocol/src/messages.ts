@@ -1,23 +1,24 @@
 import { z } from 'zod';
-import { AskQuestionSchema, PendingSchema, SessionSchema, ToolSchema, OmpApprovalSchema } from './session.js';
-import { ChatStepSchema, ChatTurnSchema, ChatProposalSchema, ChatProposalsSchema, ChatRelaySchema, ChatClosesSchema, MAX_PROPOSALS, ChatProjectProposalSchema, ChatTasksSchema, ChatActionsSchema, ChatActionSchema } from './chat.js';
+import { AskQuestionSchema, PendingSchema, SessionSchema, ToolSchema, OmpApprovalSchema, AgentWhereSchema, AdoptPathSchema } from './session.js';
+import { ChatActionSchema } from './chat.js';
 import { BROADCAST_LABEL_MAX, BROADCAST_SESSIONS_MAX } from './broadcast.js';
-import { OperatorNoticeSchema, PointAnswerSchema } from './operator.js';
+import { ExternalNameSchema } from './external.js';
+import { OperatorNoticeSchema } from './operator.js';
 import { ActionIdSchema } from './actions.js';
-import { ATTACHMENTS_MAX, AttachmentCaptureSchema, AttachmentDataSchema, AttachmentErrorSchema, AttachmentGetSchema, AttachmentIdSchema, AttachmentPutSchema, AttachmentStoredSchema, ImageUploadSchema } from './attachments.js';
+import { ATTACHMENTS_MAX, AttachmentCaptureSchema, AttachmentDataSchema, AttachmentErrorSchema, AttachmentGetSchema, AttachmentIdSchema, AttachmentPutSchema, AttachmentStoredSchema } from './attachments.js';
 import { ReposInspectSchema, ReposInfoSchema } from './repos.js';
 import { SessionCommandsSchema, SessionCommandsListingSchema } from './commands.js';
 import { ModelsListSchema, ModelsListingSchema, ModelIdSchema, EffortSchema, SessionModelAcceptedSchema } from './models.js';
 import { ReposScanSchema, ReposFoundSchema } from './scan.js';
-import { RigSeatNameSchema, OpenRigGraphSchema, OpenRigGraphStateSchema, OpenRigSnapshotsSchema, OpenRigSnapshotListSchema, OpenRigPermissionsSchema, OpenRigPermissionListSchema, OpenRigActSchema, OpenRigGoalRepliedSchema, OpenRigGoalReplySchema, OpenRigGoalSendSchema, OpenRigGoalSentSchema, OpenRigGoalsChangedSchema, OpenRigGoalsSchema, OpenRigAnswerSchema, OpenRigAnsweredSchema, OpenRigAsksChangedSchema, OpenRigAsksSchema, OpenRigDoneSchema, OpenRigLaunchedSchema, OpenRigLaunchSchema, OpenRigReseatedSchema, OpenRigSeatsSchema, OpenRigSpecListSchema, OpenRigSpecsSchema, OpenRigStateMessageSchema, OpenRigStatusSchema } from './openrig.js';
+import { RigSeatNameSchema, OpenRigGraphSchema, OpenRigGraphStateSchema, OpenRigSnapshotsSchema, OpenRigSnapshotListSchema, OpenRigPermissionsSchema, OpenRigPermissionListSchema, OpenRigActSchema, OpenRigGoalRepliedSchema, OpenRigGoalReplySchema, OpenRigGoalSendSchema, OpenRigGoalSentSchema, OpenRigGoalsChangedSchema, OpenRigGoalsSchema, OpenRigMissionsChangedSchema, OpenRigMissionsSchema, OpenRigAnswerSchema, OpenRigAnsweredSchema, OpenRigAsksChangedSchema, OpenRigAsksSchema, OpenRigDoneSchema, OpenRigLaunchedSchema, OpenRigLaunchSchema, OpenRigReseatedSchema, OpenRigSeatsSchema, OpenRigSpecListSchema, OpenRigSpecsSchema, OpenRigStateMessageSchema, OpenRigStatusSchema } from './openrig.js';
 import { OpenRigRowSchema, OpenRigRowStateSchema, OpenRigQueueSchema, OpenRigQueueStateSchema } from './rigMessages.js';
 import { OpenRigRoleDetailSchema, OpenRigRoleDuplicateSchema, OpenRigRoleDuplicatedSchema, OpenRigRoleFileContentSchema, OpenRigRoleFileSchema, OpenRigRoleListSchema, OpenRigRoleSchema, OpenRigRolesSchema } from './openrigRoles.js';
 import { DocumentReadSchema, DocumentContentSchema, DocumentErrorSchema } from './documents.js';
 import { BrowserEnableSchema, BrowserEnabledSchema, BrowserFrameSchema, BrowserLiveSchema, BrowserUnwatchSchema, BrowserWatchSchema } from './browser.js';
 import { TermExitSchema, TermInputSchema, TermOpenedSchema, TermOutputSchema, TermResizeSchema, TermShellSchema, TermSizeSchema, TermUnwatchSchema, TermWatchSchema } from './term.js';
-import { RoutingContextSchema, RouteResultSchema } from './routing.js';
 import { SshAliasSchema } from './ssh.js';
 import { MachinesSchema } from './machines.js';
+import { PeerNameSchema, PeerStatusSchema } from './peer.js';
 import { IslandPrefsSchema } from './island.js';
 import { ProjectsSchema, SESSION_ORDER_MAX } from './projects.js';
 import { ThreadItemSchema } from './thread.js';
@@ -108,11 +109,13 @@ export type Pong = z.infer<typeof PongSchema>;
 
 /** What the daemon knows of itself (spec 2026-10-12 auto-update §6): its version, how it was installed, whether it runs
  *  as the systemd service, and the command a person runs by hand when it cannot update itself. */
-export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(['npm', 'git', 'unknown']), systemd: z.boolean(), manual: z.string().optional(), routing: z.boolean().optional(), archive: z.boolean().optional(),
+export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(['npm', 'git', 'unknown']), systemd: z.boolean(), manual: z.string().optional(), archive: z.boolean().optional(),
   /** Takes `model` and `effort` on `session.launch` and answers `models.list` (#58). */ models: z.boolean().optional(),
   /** Drives OMP over its RPC: launching `omp` sessions is possible when the binary is there (`models.list` says so). */ omp: z.boolean().optional(),
   /** Takes `session.model`: a live session's model and effort changed (#58, lot 2). */ modelSwitch: z.boolean().optional(),
+  /** Takes `session.adopt`: « Rattacher à Ledge » (spec 2026-12-01 rattacher). */ adopt: z.boolean().optional(),
   /** Answers `session.commands`: the slash commands a session's agent offers. */ commands: z.boolean().optional(),
+  /** Takes `/peer` links and answers `peer.status` and `peer.name.set` (cross-machine sessions, spec 2026-12-02). */ peer: z.boolean().optional(),
   /** Takes `approval` on an OMP `session.launch` (auto mode). */ ompApproval: z.boolean().optional(),
   /** Follows Antigravity CLI (`agy`) sessions: a `session.launch` with `tool: 'agy'` is understood (an older daemon refuses it). */ agy: z.boolean().optional(),
   /** Its home folder, so a client shows the folders under it as `~` (absent from older daemons). */ home: z.string().optional(), mobile: z.boolean().optional(),
@@ -126,6 +129,7 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Answers `openrig.row`: a queue row's state, for the OpenRig task cards of a thread. */ openrigRows: z.boolean().optional(),
   /** Answers `openrig.asks` and `openrig.answer`: what OpenRig asks the person, and their answers (« À toi »). */ openrigAsks: z.boolean().optional(),
   /** Answers `openrig.goal.send`, `openrig.goals` and `openrig.goal.reply`: goals given to Max (lot 2). */ openrigGoals: z.boolean().optional(),
+  /** Answers `openrig.missions`: the operator's thread's « Missions » card (#54). */ openrigMissions: z.boolean().optional(),
   /** Takes `session.broadcast` (its `ledge bridge` too, on this machine): a client sends it only when this is set. */ broadcast: z.boolean().optional(),
   /** Sends `browser.live` and answers `browser.watch`, `browser.unwatch` and `browser.enable`: the agent's browser, live. */ browserLive: z.boolean().optional(),
   /** Answers `term.watch` and `term.shell`: the pane and the shells as a tmux control stream, xterm.js the only emulator. */ terminalStream: z.boolean().optional(),
@@ -140,6 +144,12 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Its launcher answers `shell --nonce <N> <dir>` (#299): a free shell started through it gets the shell integration (OSC 633). */ freeShell: z.boolean().optional() });
 export type DaemonInfo = z.infer<typeof DaemonInfoSchema>;
 export const UpdateFailureSchema = z.enum(['git-install', 'no-systemd', 'sessions-at-risk', 'npm-failed', 'busy']);
+/**
+ * `setup` on a failed update: npm installed the version, then its `ledge setup` failed, and the daemon was not restarted
+ * (run-update.ts). It rides on `reason: 'no-systemd'`, which a reader older than the field already shows with its command:
+ * a new reason would make such a reader drop the whole message.
+ */
+export const SetupFailedSchema = z.literal(true).optional();
 export type UpdateFailure = z.infer<typeof UpdateFailureSchema>;
 
 export const ServerMessageSchema = z.discriminatedUnion('type', [
@@ -151,7 +161,6 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   TermSizeSchema,
   TermExitSchema,
   SessionModelAcceptedSchema,
-  z.object({ type: z.literal('chat.routed'), qid: z.string(), result: RouteResultSchema }),
   DocumentContentSchema,
   DocumentErrorSchema,
   AttachmentStoredSchema,
@@ -180,6 +189,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   OpenRigAnsweredSchema,
   OpenRigGoalSentSchema,
   OpenRigGoalsChangedSchema,
+  OpenRigMissionsChangedSchema,
   OpenRigGoalRepliedSchema,
   /** `recents`: the folders of past sessions, most recent first. `launcher`: the command that runs `ledge` inside WSL
    *  (`[node, cli]`), so the overlay can attach a terminal to a session with `<launcher> attach <id>`. `daemon`: absent
@@ -198,8 +208,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   SessionAsideSchema,
   /** Answer to the requester of a `session.launch`: the session exists (its `session.updated` is broadcast as usual). */
   z.object({ type: z.literal('session.launched'), id: z.string() }),
-  /** Answer to the requester of a `session.close`, once per row closed: the session `id` and how it ended. */
-  z.object({ type: z.literal('session.closed'), qid: z.string(), row: z.number().int().min(0), id: z.string(), how: z.enum(['exit', 'killed']) }),
+  /** Answer to the requester of a `session.adopt`: the session is Ledge's now; on `resume` the requester opens its terminal. */
+  z.object({ type: z.literal('session.adopted'), id: z.string(), path: AdoptPathSchema }),
   z.object({ type: z.literal('recents'), recents: z.array(RecentSchema) }),
   /** Answer to the requester of a `folder.list` or `folder.create`: `path` resolved (`~` expanded), `parent` null at the
    *  root, `entries` its subfolders by name (hidden ones left out). A failure keeps the asked path and says why in `error`,
@@ -207,22 +217,16 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('folder.listing'), path: z.string(), parent: z.string().nullable(), entries: z.array(z.string()), error: z.string().optional(),
     /** The request this answers, when it carried one. */ requestId: z.string().optional(),
     /** Those `entries` that are Git repositories, with their branch (the short commit when HEAD is detached). */ repos: z.array(z.object({ name: z.string(), branch: z.string() })).optional() }),
-  /** The chat (spec 2026-10-11 §5): what Ledge reads, its words as they come, the final text, or why it stopped; the day's turns after each snapshot. */
-  z.object({ type: z.literal('chat.step'), qid: z.string(), step: ChatStepSchema }),
-  z.object({ type: z.literal('chat.delta'), qid: z.string(), text: z.string() }),
-  z.object({ type: z.literal('chat.done'), qid: z.string(), text: z.string(), at: z.string().datetime(), proposal: ChatProposalSchema.optional(), proposals: ChatProposalsSchema.optional(), relay: ChatRelaySchema.optional(), closes: ChatClosesSchema.optional(), projectProposal: ChatProjectProposalSchema.optional(), tasks: ChatTasksSchema.optional(), actions: ChatActionsSchema.optional() }),
-  /** What a `chat.act` applied: the rows done, and the one that failed with why (the rows after it stay proposed). */
-  z.object({ type: z.literal('chat.acted'), rid: z.string(), qid: z.string(), done: z.array(z.number().int().min(0)), failed: z.array(z.object({ row: z.number().int().min(0), message: z.string(), /** nothing was sent */ refused: z.literal(true).optional() })) }),
   /** What an `action.run` came to: `row` the action as the daemon resolved it (its summary, its risk); `reason` why it was not
    *  done, with `code` (`refused`: not possible now; `agent`: a session may not run it; `confirm_required`: destructive, ask
    *  again; `failed`: the handler turned it down; a free string, as an `error`'s). */
   z.object({ type: z.literal('action.result'), rid: z.string(), action: z.string().min(1).max(40), row: ChatActionSchema.optional(), reason: z.string().optional(), code: z.string().optional() }),
+  /** #40: the chat left Ledge. An older front's `chat.ask` or `chat.route` is answered with this, so it stops waiting (D12). */
   z.object({ type: z.literal('chat.error'), qid: z.string(), message: z.string() }),
-  z.object({ type: z.literal('chat.history'), turns: z.array(ChatTurnSchema) }),
   /** The daemon updating itself: npm is running, then the service restarts (the socket closes right after). */
   z.object({ type: z.literal('update.progress'), version: z.string(), step: z.enum(['installing', 'restarting']) }),
-  /** Nothing was changed. `detail`: the useful end of npm's output; `command`: what the person can run instead. */
-  z.object({ type: z.literal('update.failed'), version: z.string(), reason: UpdateFailureSchema, detail: z.string().optional(), command: z.string().optional() }),
+  /** Nothing was changed, unless `setup` (the version is installed, its setup failed). `detail`: the useful end of npm's or setup's output; `command`: what the person can run instead. */
+  z.object({ type: z.literal('update.failed'), version: z.string(), reason: UpdateFailureSchema, detail: z.string().optional(), command: z.string().optional(), setup: SetupFailedSchema }),
   /** The shared machines list (spec 2026-10-14 §5), sent to local clients only. */
   z.object({ type: z.literal('machines'), machines: MachinesSchema }),
   /** The local daemon's projects and folder rules (spec 2026-10-16 build §5), sent to local clients only. */
@@ -235,8 +239,11 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('mobile.recovery') }).merge(MobileRecoveryEventSchema),
   /** The sessions a phone types into (« Téléphone au clavier »), after each snapshot and each change; `device` is its label. */
   z.object({ type: z.literal('terminal.holders'), holds: z.array(z.object({ id: z.string(), device: z.string() })) }),
-  /** The daemon's immediate answer to a `session.message`: delivered (`accepted`), held for later (`queued`), left to Claude's own SendMessage (`native`), or refused with a `reason`. */
-  z.object({ type: z.literal('message.ack'), rid: z.string(), outcome: z.enum(['accepted', 'queued', 'native', 'refused']), reason: z.string().optional(),
+  /** The daemon's immediate answer to a `session.message`: delivered (`accepted`), held for later (`queued`), left to Claude's own SendMessage (`native`), or refused with a `reason`;
+   *  `held`: for a session on another machine, kept in this daemon's outbox until that machine answers (`reason` says why it waits). */
+  z.object({ type: z.literal('message.ack'), rid: z.string(), outcome: z.enum(['accepted', 'queued', 'native', 'refused', 'held']), reason: z.string().optional(),
+    /** Why, for a refusal a sender reads in its own language (`key_reused`); a free string, so an older front ignores a new one. */ code: z.string().optional(),
+    /** The values a `code`'s text is written with (`PEER_TEXT`: the machine, the known machines…). */ args: z.record(z.string(), z.string().max(300)).optional(),
     /** A broadcast's per-recipient outcome, by name. */ recipients: z.object({ sent: z.array(z.string()), refused: z.array(z.object({ name: z.string(), reason: z.string() })) }).optional() }),
   /** The answer to a `session.broadcast`: who got it (`sent`) and who did not; `reason`: the whole broadcast was refused. */
   z.object({ type: z.literal('session.broadcast.result'), rid: z.string(), sent: z.array(z.object({ id: z.string(), name: z.string() })), refused: z.array(z.object({ name: z.string(), reason: z.string() })), reason: z.string().optional() }),
@@ -255,6 +262,16 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   BrainResultSchema,
   /** Routines (spec 2026-11-23): the list, a command's answer, and every change to every front. */
   RoutineListedSchema, RoutineResultSchema, RoutineChangedSchema, RoutinePreviewedSchema,
+  /** The answer to a `peer.status`: the other machines, their links and their sessions (spec 2026-12-02-cross-machine-sessions). */
+  z.object({ type: z.literal('peer.status.result'), requestId: z.string(), name: PeerNameSchema, machines: z.array(PeerStatusSchema).max(100),
+    /** The name this machine takes when none is set: its hostname, reduced. */ hostname: PeerNameSchema.optional() }),
+  /** The same, to every local front, each time a link, an identity, the name or what waits changes. */
+  z.object({ type: z.literal('peer.state'), name: PeerNameSchema, hostname: PeerNameSchema, machines: z.array(PeerStatusSchema).max(100) }),
+  /** The answer to a `peer.name.set`: the name now in use, or why the one asked was refused (`name_invalid`). */
+  z.object({ type: z.literal('peer.name.result'), requestId: z.string(), ok: z.boolean(), name: PeerNameSchema, code: z.string().optional() }),
+  /** The answer to a `peer.identity.accept`: how many waiting items left for the new daemon or were dropped, or why nothing
+   *  was done (`machine_unknown`, `identity_none`: that machine has no identity change waiting). */
+  z.object({ type: z.literal('peer.identity.result'), requestId: z.string(), ok: z.boolean(), sent: z.number().int().min(0), dropped: z.number().int().min(0), code: z.string().optional() }),
   /** The operator's notices, broadcast on change and in the snapshot. */
   z.object({ type: z.literal('operator.state'), notices: z.array(OperatorNoticeSchema).max(50) }),
   z.object({ type: z.literal('error'), message: z.string(), id: z.string().optional(), /** Le type du message client refusé. */ request: z.string().optional(),
@@ -268,7 +285,6 @@ export const MESSAGE_MAX = 20000;
 export const SUMMARY_MAX = 500;
 
 /** A card's rows to act on (#24), indexes into the turn's list, each once. */
-const launchRows = z.array(z.number().int().min(0).max(MAX_PROPOSALS - 1)).min(1).max(MAX_PROPOSALS).refine(r => new Set(r).size === r.length, 'a row twice');
 
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   BrowserWatchSchema,
@@ -279,7 +295,6 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   TermUnwatchSchema,
   TermInputSchema,
   TermResizeSchema,
-  z.object({ type: z.literal('chat.route'), qid: z.string().min(1).max(100), text: z.string().min(1).max(20000), tool: ToolSchema.optional(), context: RoutingContextSchema }),
   DocumentReadSchema,
   AttachmentPutSchema,
   AttachmentCaptureSchema,
@@ -307,16 +322,14 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   OpenRigAnswerSchema,
   OpenRigGoalSendSchema,
   OpenRigGoalsSchema,
+  OpenRigMissionsSchema,
   OpenRigGoalReplySchema,
   /** The overlay starts a session: `cwd` is a WSL path (`~` allowed), `name` a preferred bot name (the daemon picks a
    *  free one otherwise), `prompt` the agent's first instruction, `continue` resumes the folder's last conversation.
-   *  With `qid` it is the chat card of that turn: the daemon launches the turn's proposal and ignores the other fields
-   *  but `rows`, `model` and `effort`. */
+   *  `qid` named a chat card's turn: the chat left Ledge (#40), so the daemon refuses it (an older front, D12). */
   z.object({ type: z.literal('session.launch'), tool: ToolSchema, cwd: z.string().min(1), name: z.string().optional(), prompt: z.string().optional(), continue: z.boolean().optional(), qid: z.string().min(1).optional(),
-    /** With `qid`: the card's rows to launch (#24), indexes into the turn's `proposals`, each once; the first row without it. */
-    rows: launchRows.optional(),
     /** Folders in addition to `cwd` (Claude: `--add-dir`); resolved like `cwd`. */ dirs: z.array(z.string().min(1)).max(20).optional(),
-    /** The agent's model and effort (#58), the agent's own default when left out; with `qid`, for every row launched. */
+    /** The agent's model and effort (#58), the agent's own default when left out. */
     model: ModelIdSchema.optional(), effort: EffortSchema.optional(),
     /** OMP only: its approval mode, `always-ask` when left out. */ approval: OmpApprovalSchema.optional(),
     /** Routing by the fleet, removed before the message reaches the daemon. */ machineId: z.string().optional() }),
@@ -332,28 +345,9 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session.answer'), id: z.string(), requestId: z.string().min(1).max(200), answers: z.array(z.object({ id: z.string(), selected: z.array(z.string().max(2000)).max(100), text: z.string().max(20000).optional() })).max(50), cancel: z.boolean().optional() }),
   /** `by`: as session.decide's, who answers when the reply answers a request (set by the phone gateway for a device; absent, the PC). */
   z.object({ type: z.literal('session.reply'), id: z.string(), text: z.string(), attachments: z.array(AttachmentIdSchema).max(ATTACHMENTS_MAX).optional(), steer: z.boolean().optional(), by: DecidedBySchema.optional() }),
-  /** The chat card's instruction (spec 2026-10-12 relay §4): sent now if the session is free, else queued until it is. */
-  z.object({ type: z.literal('session.relay'), qid: z.string().min(1) }),
-  /** Takes the card's queued instruction back out of the queue. */
-  z.object({ type: z.literal('session.relay.cancel'), qid: z.string().min(1) }),
-  /** The chat's generic card (action registry spec §5.1): applies its rows in order (all of them without `rows`), stopping at
-   *  the first failure. `confirmed` says the front asked again; refused without it when a row is destructive. */
-  z.object({ type: z.literal('chat.act'), rid: z.string().min(1).max(100), qid: z.string().min(1), rows: launchRows.optional(), confirmed: z.literal(true).optional(),
-    /** « Refuser »: each row (session.decide only) answers its session's request with deny, whatever its own decision; never
-     *  confirmed, and allowed on a request shown cut. The rows become `denied`. */
-    deny: z.literal(true).optional() }),
-  /** « Ignorer » the turn's cards, for every device and for Ledge (who is told at the next question); `undo` opens them
-   *  again (« Revoir »). Refused while one of them is under way. Every client gets the turn's `ignoredAt` through chat.history. */
-  z.object({ type: z.literal('chat.ignore'), qid: z.string().min(1), undo: z.literal(true).optional() }),
-  /** The operator's point: answer a row (`item` is its id), set the point aside, or mark events up to `eventId` read by the sender's device. */
-  z.object({ type: z.literal('point.act'), qid: z.string().min(1), item: z.string().min(1).max(200), answer: PointAnswerSchema.optional(), /** Applies the row's suggestion instead of answering it (exactly one of `answer` and `suggest`). */ suggest: z.literal(true).optional(), /** The front's confirmation of a destructive answer (an accepted request, a decision), as `chat.act` takes it. */ confirmed: z.literal(true).optional() }),
-  z.object({ type: z.literal('point.later'), qid: z.string().min(1) }),
-  z.object({ type: z.literal('operator.read'), eventId: z.number().int().min(0) }),
   /** A registry action run outside the chat (#93, the CLI): the daemon resolves `args` as it does a generic card's row, then
    *  applies it through its own handler. `by` the session that asks, left out for the user; `confirmed` for a destructive one. */
   z.object({ type: z.literal('action.run'), rid: z.string().min(1).max(100), by: z.string().min(1).optional(), /** `by`'s key (LEDGE_SESSION_KEY) */ key: z.string().max(128).optional(), action: ActionIdSchema, args: z.record(z.unknown()), confirmed: z.literal(true).optional() }),
-  /** The chat's close card: closes the turn's sessions, `rows` (indexes into its `closes`) or all of them. */
-  z.object({ type: z.literal('session.close'), qid: z.string().min(1), rows: launchRows.optional() }),
   /** `always` and `note` only where the harness offers them (`offers`); a note goes with `deny`, for the agent to read. */
   z.object({
     type: z.literal('session.decide'), id: z.string(), decision: DecisionSchema, note: z.string().trim().min(1).max(NOTE_MAX).optional(),
@@ -390,13 +384,18 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session.register'), session: SessionSchema }),
   /** `agent` and `cwd` describe the session when the daemon does not know it yet (a hook from an agent started without ledge). */
   z.object({ type: z.literal('session.event'), id: z.string(), event: SessionEventSchema, agent: ToolSchema.optional(), cwd: z.string().optional(),
-    /** The OpenRig seat the agent runs in (`OPENRIG_SESSION_NAME`, `pod-member@rig`), when OpenRig launched it. */ rigSeat: RigSeatNameSchema.optional() }),
+    /** The OpenRig seat the agent runs in (`OPENRIG_SESSION_NAME`, `pod-member@rig`), when OpenRig launched it. */ rigSeat: RigSeatNameSchema.optional(),
+    /** Where the agent runs, from an agent Ledge did not launch (spec 2026-12-01 rattacher §2). */ where: AgentWhereSchema.optional() }),
+  /** « Rattacher à Ledge » on a read-only session (spec 2026-12-01 rattacher §3); `cancel` withdraws one still `waiting`. */
+  z.object({ type: z.literal('session.adopt'), id: z.string(), cancel: z.literal(true).optional() }),
   z.object({ type: z.literal('session.unregister'), id: z.string(), exitCode: z.number().int().nullable() }),
   z.object({ type: z.literal('snapshot.request') }),
-  z.object({ type: z.literal('chat.ask'), qid: z.string().min(1), text: z.string(), images: z.array(ImageUploadSchema).max(ATTACHMENTS_MAX).optional(), tool: ToolSchema.optional() }),
-  z.object({ type: z.literal('chat.cancel'), qid: z.string().min(1) }),
-  /** Starts a new conversation with Ledge: the day's turns are cleared and the next question opens a new harness session. */
-  z.object({ type: z.literal('chat.reset') }),
+  /** #40: the chat, its cards and the operator's point left Ledge. An older front's message still parses, by its name only, so
+   *  the daemon refuses it by name (D12); `chat.ask` and `chat.route` keep their `qid`, answered with a `chat.error`. */
+  z.object({ type: z.literal('chat.ask'), qid: z.string().min(1).max(100) }),
+  z.object({ type: z.literal('chat.route'), qid: z.string().min(1).max(100) }),
+  ...(['chat.cancel', 'chat.reset', 'chat.act', 'chat.ignore', 'point.act', 'point.later', 'operator.read', 'session.relay', 'session.relay.cancel', 'session.close'] as const)
+    .map(type => z.object({ type: z.literal(type) })),
   /** Installs `@paradow/ledge@version` and restarts the service (spec 2026-10-12 auto-update §6). */
   z.object({ type: z.literal('update.daemon'), version: z.string().regex(SEMVER) }),
   /** Replaces the daemon's machines list (first connected front wins); refused unless valid. */
@@ -430,13 +429,17 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   /** « Reprendre la main »: the phone typing into the session's terminal goes back to reading it. */
   z.object({ type: z.literal('terminal.release'), id: z.string().min(1) }),
   /** One session writing to another by Ledge name (`to` may end in ` [ref]`); `intercept` (the Claude hook): answer `native` unless `to` is a live non-Claude session. */
-  z.object({ type: z.literal('session.message'), rid: z.string().min(1), from: z.string().min(1), to: z.string().min(1), text: z.string().min(1).max(MESSAGE_MAX), summary: z.string().max(SUMMARY_MAX).optional(), intercept: z.boolean().optional() }),
+  z.object({ type: z.literal('session.message'), rid: z.string().min(1), from: z.string().min(1), to: z.string().min(1), text: z.string().min(1).max(MESSAGE_MAX), summary: z.string().max(SUMMARY_MAX).optional(), intercept: z.boolean().optional(),
+    /** A program outside Ledge writing (`ledge send --from <name>`): its name, `from` then being `externalId(name)`. */
+    external: ExternalNameSchema.optional() }),
   /** The user writing to every session of a project, or to several sessions (ids or names). */
   z.object({ type: z.literal('session.broadcast'), rid: z.string().min(1).max(100), to: z.union([z.object({ project: z.string().min(1).max(80) }), z.object({ sessions: z.array(z.string().min(1)).min(1).max(BROADCAST_SESSIONS_MAX) })]),
     text: z.string().trim().min(1).max(MESSAGE_MAX), summary: z.string().max(SUMMARY_MAX).optional(),
     /** How the recipients are told who it went to (« (à <label>) »), instead of the names: a project the fleet turned into sessions. */ label: z.string().min(1).max(BROADCAST_LABEL_MAX).optional() }),
-  /** `ledge read <id>`: a message's whole body, for its receiver or its sender (`by`, a session id). */
-  z.object({ type: z.literal('message.read'), id: z.string().min(1).max(40), by: z.string().min(1) }),
+  /** `ledge read <id>`: a message's whole body, for its receiver or its sender (`by`, a session id or an external sender's id). */
+  z.object({ type: z.literal('message.read'), id: z.string().min(1).max(40), by: z.string().min(1),
+    /** A program outside Ledge reading back what it sent (`ledge read <id> --from <name>`), `by` then being `externalId(name)`. */
+    external: ExternalNameSchema.optional() }),
   TaskCmdSchema,
   /** Reports (issue #9): the « Signaler » form's preview, creation and an agent's report ignored; `ledge report`. */
   ReportPreviewSchema, ReportCreateSchema, ReportIgnoreSchema, ReportAgentSchema,
@@ -450,7 +453,14 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   HandoverShowSchema,
   BrainAnswerSchema, BrainListSchema, BrainNoteSchema, BrainAddSchema,
   /** Routines (spec 2026-11-23): `ledge routine …` and the Routines screens. */
-  RoutineListSchema, RoutineCmdSchema, RoutinePreviewSchema
+  RoutineListSchema, RoutineCmdSchema, RoutinePreviewSchema,
+  /** `ledge who`: this machine's name and the other machines it is linked with. */
+  z.object({ type: z.literal('peer.status'), requestId: z.string().min(1).max(100) }),
+  /** « Nom de cette machine »: `null` goes back to the hostname. Checked by the daemon, so a bad name is answered, not dropped. */
+  z.object({ type: z.literal('peer.name.set'), requestId: z.string().min(1).max(100), name: z.string().max(80).nullable() }),
+  /** The user accepts the new daemon answering at a machine's address (Settings › Machines, spec §5.5): `send` pins it and
+   *  sends what waits; `drop` pins it and drops what waits, each live sender told. */
+  z.object({ type: z.literal('peer.identity.accept'), requestId: z.string().min(1).max(100), address: z.string().min(1).max(80), mode: z.enum(['send', 'drop']) })
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 /** The commands of the mobile access service. */

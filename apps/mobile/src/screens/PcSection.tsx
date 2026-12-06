@@ -53,7 +53,10 @@ function Steps({ run, fresh }: { run: PcRun; fresh: boolean }) {
   );
 }
 
-/** A run under way, or the end of one: done (dismissed by « Fermer »), or refused with why and « Réessayer ». */
+/**
+ * A run under way, or the end of one: done (dismissed by « Fermer »), or refused with why and « Réessayer ». A setup that
+ * failed after npm installed the version is « À finir », not refused: what is left is done on the PC, so « Fermer ».
+ */
 function RunCard({ store, run, fresh, from, onRetry }: { store: MobileStore; run: PcRun; fresh: boolean; from: string; onRetry: () => void }) {
   const update = run.action === 'update';
   if (pcRunning(run)) {
@@ -69,6 +72,15 @@ function RunCard({ store, run, fresh, from, onRetry }: { store: MobileStore; run
     return (
       <div className={`${CARD} border-ok/40`} role="status">
         <div className="flex items-baseline justify-between gap-3"><strong className="text-body">{update ? P.done(run.version) : P.restarted}</strong><span className="text-meta text-ok">{P.upToDate}</span></div>
+        <Button onClick={() => store.dismissPc()}>{P.close}</Button>
+      </div>
+    );
+  }
+  if (run.reason === 'setup-failed') {
+    return (
+      <div className={`${CARD} border-attention/40`} role="alert">
+        <div className="flex items-baseline justify-between gap-3"><strong className="text-body">{P.setupFailed}</strong><span className="text-meta text-attention">{P.toFinish}</span></div>
+        <p className="text-small text-muted">{P.setupFailedBody(run.version)}</p>
         <Button onClick={() => store.dismissPc()}>{P.close}</Button>
       </div>
     );

@@ -1,5 +1,3 @@
-import { actionCopy } from '@ledge/ui/chat/actionCopy';
-import { pointCopy } from '@ledge/ui/chat/pointCopy';
 import type { BotState } from '@ledge/ui/bots/poseFor';
 import type { SectionId } from '../nav/state';
 import type { Bucket, GroupBy } from '../list/model';
@@ -75,7 +73,7 @@ export const fr = {
     },
     rigs: 'Rigs', kernel: 'Kernel', rigOf: (name: string) => `Le rig ${name} sur la page OpenRig`, rigAsks: (n: number) => `${n} ${n > 1 ? 'demandes' : 'demande'}`, 
     label: 'Barre latérale', newSession: 'Nouvelle session', searchLabel: 'Rechercher une session',
-    views: 'Vues', atelier: 'Atelier', chat: 'Chat Ledge', projects: 'Projets', newProject: 'Nouveau projet', unassigned: 'Sans projet',
+    views: 'Vues', atelier: 'Atelier', projects: 'Projets', newProject: 'Nouveau projet', unassigned: 'Sans projet',
     machines: 'Machines', agents: (n: number) => plural(n, `${n} agent`, `${n} agents`), offline: 'hors ligne', seatStopped: 'arrêté', daemonUpdating: 'mise à jour du daemon', settings: 'Réglages', shortcuts: 'Raccourcis clavier',
     empty: {
       sessions: 'Aucune session pour l’instant.', sessionsBody: 'Une session lance un agent dans un dossier ou un projet.', newSession: 'Créer une session',
@@ -321,7 +319,7 @@ export const fr = {
   top: {
     grouping: 'Regrouper les sièges OpenRig', groupingBy: { projects: 'Projets', rigs: 'Rigs' }, groupingHint: { projects: 'Les sessions de tes projets, sans les sièges OpenRig', rigs: 'Les sièges OpenRig : chaque rig, le kernel à part' }, 
     helpersHide: 'Masquer les sous-agents', helpersShow: 'Afficher les sous-agents', pause: 'Figer les animations', play: 'Animer',
-    chat: 'Chat Ledge', shortcuts: 'Raccourcis clavier (?)',
+    shortcuts: 'Raccourcis clavier (?)',
     panelHide: 'Masquer le panneau', panelHideTitle: 'Masquer le panneau (O)', terminalGone: 'Siège arrêté : plus de terminal'
   },
   usage: {
@@ -346,9 +344,23 @@ export const fr = {
     ack: 'Compris',
     and: ' et ', alertAt: (p: number) => `Alerte à ${p} %`, settings: 'Réglages', open: (h: string) => `Limites de ${h} : détail`
   },
-  foot: { sessions: 'Sessions locales et SSH', islandOn: 'Encoche active', islandOff: 'Encoche masquée', islandTitle: 'Réglages de l’encoche' },
-  daemonOutdated: { title: 'Le démon Ledge doit être mis à jour', body: 'Ce Ledge Desktop a besoin d’un démon plus récent dans WSL. Lancez une de ces commandes dans WSL ; Ledge se reconnecte tout seul.', npm: 'Installé avec npm', git: 'Installé depuis un clone git' },
-  sections: { general: 'Général', workspace: 'Espace de travail', appearance: 'Apparence', island: 'Encoche', notifications: 'Notifications', sounds: 'Sons', machines: 'Machines', mobile: 'Accès mobile', projects: 'Projets', notes: 'Notes', shortcuts: 'Raccourcis clavier', about: 'À propos' } as Record<SectionId, string>,
+  foot: { sessions: 'Sessions locales et SSH', islandOn: 'Île active', islandOff: 'Île masquée', islandTitle: 'Réglages de l’île' },
+  /** Ledge Desktop finds no daemon token in WSL: `{name}` holes are filled with code (the distro, the user, a command). */
+  daemonNotFound: {
+    root: {
+      title: 'Ledge Desktop ouvre WSL en root',
+      body: 'Il cherche le démon dans la distribution {distro}, sous l’utilisateur {user}, et n’y trouve pas son jeton. Une distribution importée avec {import} s’ouvre en root. Dans WSL, ajoutez à {conf} :',
+      yourUser: '<votre utilisateur>', distro: '<distribution>',
+      then: 'Puis dans PowerShell, quand aucune session ne tourne : cette commande arrête tout ce qui tourne dans {distro}. Ledge se reconnecte tout seul.'
+    },
+    other: {
+      title: 'Ledge Desktop ne trouve pas le démon dans WSL',
+      body: 'Il le cherche dans la distribution par défaut, {distro}, sous l’utilisateur {user}, et n’y trouve pas son jeton. Lancez {setup} dans la distribution où Ledge est installé : sa dernière ligne dit ce qui ne va pas. Ledge se reconnecte tout seul.',
+      bodyUnknown: 'Il le cherche dans la distribution WSL par défaut et n’y trouve pas son jeton. Lancez {setup} dans la distribution où Ledge est installé : sa dernière ligne dit ce qui ne va pas. Ledge se reconnecte tout seul.',
+      older: 'Démon plus ancien que ce Ledge Desktop ? Mettez-le à jour. Installé avec npm', git: 'Installé depuis un clone git'
+    }
+  },
+  sections: { general: 'Général', workspace: 'Espace de travail', appearance: 'Apparence', island: 'Île', notifications: 'Notifications', sounds: 'Sons', machines: 'Machines', mobile: 'Accès mobile', projects: 'Projets', notes: 'Notes', shortcuts: 'Raccourcis clavier', about: 'À propos' } as Record<SectionId, string>,
   settings: {
     nav: 'Sections des réglages', back: 'Retour à l’atelier',
     saved: (what: string) => `Réglage enregistré · ${what}`,
@@ -356,13 +368,13 @@ export const fr = {
       general: 'Langue, démarrage, agent par défaut, contexte max et mises à jour.',
       workspace: 'L’interface IDE : où s’ouvre une session, la barre d’état, les terminaux.',
       appearance: 'Thème, couleur de Ledge, échelle et mouvements.',
-      island: 'L’encoche en haut de l’écran : où elle se pose et ce qu’elle signale.',
+      island: 'L’île en haut de l’écran : où elle se pose et ce qu’elle signale.',
       notifications: 'Qui vous prévient, et quand vous laisser tranquille.',
       sounds: 'Les signaux sonores de votre équipe.',
-      machines: 'Cette machine et vos serveurs SSH. Une seule liste pour l’encoche et Ledge Desktop.',
+      machines: 'Cette machine et vos serveurs SSH. Une seule liste pour l’île et Ledge Desktop.',
       mobile: 'Piloter vos agents depuis votre téléphone, via le serveur relais. Le contenu est chiffré de bout en bout : le serveur ne peut ni le lire ni le modifier.',
       projects: 'Projets, dépôts et dossiers mémorisés.',
-      notes: 'Ce que Ledge sait de ton environnement : tes notes, pour le chat et les sessions.',
+      notes: 'Ce que Ledge sait de votre environnement : vos notes, pour les sessions.',
       shortcuts: 'Dans l’application, et partout dans Windows.',
       about: 'Versions et mises à jour.'
     } as Record<SectionId, string>,
@@ -458,7 +470,7 @@ export const fr = {
       seatsSaved: (n: number) => `${n} agents autour d’une table`
     },
     notifications: {
-      dnd: 'Ne pas déranger', dndHint: 'Suspend les bulles, les notifications Windows et les sons. Les demandes restent visibles dans l’encoche et dans les sessions.',
+      dnd: 'Ne pas déranger', dndHint: 'Suspend les bulles, les notifications Windows et les sons. Les demandes restent visibles dans l’île et dans les sessions.',
       dndSaved: (on: boolean): string => (on ? 'Ne pas déranger activé' : 'Ne pas déranger désactivé'),
       finished: 'Quand un agent a terminé', finishedHint: 'Comment Ledge Desktop vous prévient quand une tâche arrive au bout.',
       modes: { both: 'Bulle et son', bubble: 'Bulle', sound: 'Son', none: 'État de session seul' } as Record<FinishedNotify, string>,
@@ -478,11 +490,11 @@ export const fr = {
       categorySaved: (label: string, on: boolean): string => `${label} : ${on ? 'activé' : 'désactivé'}`,
       behind: 'Seulement quand le terminal est derrière', behindHint: 'Si Windows Terminal est au premier plan, ou si Ledge montre l’écran de l’agent, vous regardez déjà : pas de son, la bulle s’affiche quand même.',
       behindSaved: (on: boolean): string => (on ? 'Sons seulement terminal derrière' : 'Sons toujours'),
-      note: 'Un seul son à la fois, pour l’encoche et Ledge Desktop ensemble : une rafale de demandes ne joue qu’une fois. Ouvrir, fermer et survoler restent silencieux.'
+      note: 'Un seul son à la fois, pour l’île et Ledge Desktop ensemble : une rafale de demandes ne joue qu’une fois. Ouvrir, fermer et survoler restent silencieux.'
     },
     machines: {
       title: 'Vos machines',
-      noteLead: 'Ledge rejoint vos serveurs par SSH, depuis WSL. ', noteShared: 'Liste partagée', noteRest: ' : le daemon local la garde, l’encoche et Ledge Desktop affichent les mêmes machines.',
+      noteLead: 'Ledge rejoint vos serveurs par SSH, depuis WSL. ', noteShared: 'Liste partagée', noteRest: ' : le daemon local la garde, l’île et Ledge Desktop affichent les mêmes machines.',
       status: { online: 'Connectée', connecting: 'Connexion…', offline: 'Hors ligne', disabled: 'Désactivée' } as Record<'online' | 'connecting' | 'offline' | 'disabled', string>,
       local: 'Cette machine', localKind: 'Local · WSL',
       ssh: (alias: string) => `SSH · ${alias}`,
@@ -491,10 +503,33 @@ export const fr = {
       reconnect: 'Reconnecter', test: 'Tester', edit: 'Modifier', remove: 'Retirer', cancel: 'Annuler', disable: 'Désactiver', enable: 'Activer',
       disabledHint: 'Ledge ne s’y connecte plus. Ses sessions reviennent quand vous l’activez.',
       add: 'Ajouter une machine',
+      // « Cette machine » (#81, docs/mockups/ledge-cross-machine.md, scenarios 10-13): the name other machines give this one.
+      /** Another machine whose daemon changed identity (#81, scenarios 14-17): what changed, what waits, and the choice. */
+      identity: {
+        changed: 'Identité changée',
+        title: (m: string) => `${m} a changé d’identité. Ledge ne lui envoie plus rien tant que vous n’avez pas choisi.`,
+        why: 'Cela arrive après une réinstallation de Ledge, un ~/.ledge effacé, ou un alias SSH qui pointe vers une autre machine. Si vous ne reconnaissez pas ce changement, ne choisissez rien.',
+        before: 'Avant', now: 'Maintenant',
+        pending: (n: number, m: string) => (n === 0 ? `Rien n’attend d’être envoyé à ${m}.` : n === 1 ? `1 élément attend d’être envoyé à ${m}.` : `${n} éléments attendent d’être envoyés à ${m}.`),
+        send: (n: number) => (n === 1 ? 'Accepter et envoyer l’élément' : `Accepter et envoyer les ${n} éléments`),
+        drop: (n: number) => (n === 1 ? 'Accepter et jeter l’élément' : `Accepter et jeter les ${n} éléments`),
+        only: 'Accepter la nouvelle identité',
+        sent: (m: string, n: number) => (n === 0 ? `Nouvelle identité de ${m} acceptée.` : `Nouvelle identité de ${m} acceptée : ${n === 1 ? '1 élément envoyé' : `${n} éléments envoyés`}.`),
+        dropped: (m: string, n: number) => (n === 0 ? `Nouvelle identité de ${m} acceptée.` : `Nouvelle identité de ${m} acceptée : ${n === 1 ? '1 élément jeté' : `${n} éléments jetés`}.`)
+      },
+      self: {
+        title: 'Cette machine', hint: 'Le nom que les autres machines donnent à celle-ci.', field: 'Nom de cette machine',
+        writeTo: 'Les sessions des autres machines lui écrivent à ', session: '<nom de session>',
+        rule: '. Lettres sans accent, chiffres, point, tiret ou souligné ; 32 au plus.',
+        empty: { before: ' Vide : ', after: ', le nom d’hôte de la machine.' },
+        refused: (c: string) => `« ${c} » n’est pas permis : lettres sans accent, chiffres, point, tiret ou souligné, sans espace ni « : ».`,
+        save: 'Enregistrer',
+        saved: (name: string) => `Nom enregistré : ${name}. Les autres machines le verront à leur prochain lien.`
+      },
       count: (n: number, max: number) => `${n} ${plural(n, 'machine', 'machines')} · ${max} au plus`,
       addTitle: 'Ajouter une machine',
       editTitle: (label: string) => `Modifier ${label}`,
-      label: 'Nom', labelAria: 'Nom de la machine', labelHint: 'Comme il apparaît dans l’atelier et l’encoche.', labelPlaceholder: 'Serveur de dev',
+      label: 'Nom', labelAria: 'Nom de la machine', labelHint: 'Comme il apparaît dans l’atelier et l’île.', labelPlaceholder: 'Serveur de dev',
       alias: 'Alias SSH', aliasHint: 'Nom d’un bloc Host de ~/.ssh/config dans WSL.', aliasPlaceholder: 'gpu-box',
       aliasInvalid: 'Lettres, chiffres, point, tiret ou souligné, sans espace.',
       before: 'Avant d’ajouter un serveur',
@@ -526,7 +561,7 @@ export const fr = {
       removed: (label: string) => `${label} retirée`,
       disabledDone: (label: string) => `${label} désactivée`,
       enabledDone: (label: string) => `${label} activée`,
-      confirm: { before: 'Retirer ', after: ' ? Ses sessions disparaissent de la liste, dans l’encoche comme ici. Rien n’est arrêté ni supprimé sur le serveur.' }
+      confirm: { before: 'Retirer ', after: ' ? Ses sessions disparaissent de la liste, dans l’île comme ici. Rien n’est arrêté ni supprimé sur le serveur.' }
     },
     mobile: {
       connection: 'Connexion',
@@ -616,56 +651,73 @@ export const fr = {
       } as Record<'offline' | 'outdated' | 'invalid' | 'timeout', string>
     },
     island: {
-      bannerTitle: 'L’encoche n’a plus de réglages à elle.',
+      bannerTitle: 'L’île n’a plus de réglages à elle.',
       bannerBody: 'Elle vous prévient quand un agent a besoin de vous : autoriser ou répondre d’un geste, ou ouvrir la session dans Ledge Desktop.',
-      outdated: 'Le daemon local est trop ancien pour les réglages de l’encoche : mettez-le à jour.',
-      show: 'Afficher l’encoche', showHint: 'Elle sort du haut de l’écran quand un agent a besoin de vous. Masquée, Ledge Desktop continue de vous prévenir.', shown: 'Encoche affichée', hidden: 'Encoche masquée',
-      preview: 'Aperçu de l’encoche',
+      outdated: 'Le daemon local est trop ancien pour les réglages de l’île : mettez-le à jour.',
+      show: 'Afficher l’île', showHint: 'Elle sort du haut de l’écran quand un agent a besoin de vous. Masquée, Ledge Desktop continue de vous prévenir.', shown: 'Île affichée', hidden: 'Île masquée',
+      preview: 'Aperçu de l’île',
       caption: {
         dnd: 'Ne pas déranger : rien ne s’ouvre, les demandes attendent dans Ledge Desktop.',
-        rest: 'Au repos, rien n’est à l’écran. L’encoche s’ouvre ici sur une demande.',
-        hidden: 'L’encoche est masquée. Ledge Desktop continue de vous prévenir.'
+        rest: 'Au repos, rien n’est à l’écran. L’île s’ouvre ici sur une demande.',
+        hidden: 'L’île est masquée. Ledge Desktop continue de vous prévenir.'
       },
       screen: 'Écran', screens: { primary: 'Principal', nth: (n: number) => `Écran ${n}`, missing: 'Débranché' },
-      screenHint: (size: string | null) => (size ? `L’encoche se pose en haut de cet écran (${size}).` : 'L’encoche se pose en haut de cet écran.'),
+      screenHint: (size: string | null) => (size ? `L’île se pose en haut de cet écran (${size}).` : 'L’île se pose en haut de cet écran.'),
       screenSaved: { primary: 'Écran principal', nth: (n: number) => `Écran ${n}` },
-      position: 'Position de l’encoche', positionHint: 'Au centre du bord supérieur, ou décalée au quart de l’écran pour laisser libres les titres et les onglets.',
+      position: 'Position de l’île', positionHint: 'Au centre du bord supérieur, ou décalée au quart de l’écran pour laisser libres les titres et les onglets.',
       positions: { left: 'À gauche', center: 'Centre', right: 'À droite' } as Record<'left' | 'center' | 'right', string>, positionSaved: (p: string) => `Position : ${p}`,
-      islandScale: 'Taille de l’encoche', islandScaleHint: 'L’encoche et ses cartes, en haut de l’écran.', islandScaleSaved: (label: string) => `Taille de l’encoche ${label}`,
-      does: 'Ce que fait l’encoche', doesNote: 'Les demandes d’accord et les questions s’affichent toujours dans l’encoche. Le reste est à votre choix.',
-      quick: 'Autoriser et répondre depuis l’encoche', quickHint: 'Autoriser, refuser (Y / N) ou répondre en une ligne sans ouvrir Ledge Desktop.', quickOn: 'Réponses rapides dans l’encoche', quickOff: 'Réponses dans Ledge Desktop seulement',
+      islandScale: 'Taille de l’île', islandScaleHint: 'L’île et ses cartes, en haut de l’écran.', islandScaleSaved: (label: string) => `Taille de l’île ${label}`,
+      does: 'Ce que fait l’île', doesNote: 'Les demandes d’accord et les questions s’affichent toujours dans l’île. Le reste est à votre choix.',
+      quick: 'Autoriser et répondre depuis l’île', quickHint: 'Autoriser, refuser (Y / N) ou répondre en une ligne sans ouvrir Ledge Desktop.', quickOn: 'Réponses rapides dans l’île', quickOff: 'Réponses dans Ledge Desktop seulement',
       finished: 'Avis quand un agent a terminé', finishedHint: 'La carte « Terminé » de 6 s, avec le début de sa réponse.', finishedOn: 'Avis de fin de tâche', finishedOff: 'Pas d’avis de fin de tâche',
       shortcut: 'Raccourci pour rouvrir une demande', shortcutHint: 'Rouvre la plus ancienne demande en attente, partout dans Windows.', recordingHint: 'Appuyez sur la combinaison voulue. Échap pour annuler.',
       recorder: (keys: string) => `Raccourci pour rouvrir une demande : ${keys}. Modifier`, press: 'Appuyez…', edit: 'Modifier', cancel: 'Annuler',
       needsModifier: 'Ajoutez Ctrl, Alt ou ⊞ : le raccourci doit marcher partout dans Windows.', shortcutSaved: (keys: string) => `Rouvrir une demande : ${keys}`,
+      /** The reopen shortcut's conflicts (mockup ledge-shortcuts, states 6 to 8, and its complement). */
+      keyNotGlobal: 'Cette touche ne peut pas servir de raccourci dans tout Windows : choisissez une lettre, un chiffre ou une touche de fonction.',
+      takenByLedge: (keys: string, what: string) => `${keys} sert déjà à « ${what} ». Appuyez sur une autre combinaison.`,
+      takenOutside: (keys: string, old: string) => `${keys} est déjà pris par Windows ou une autre application. ${old} reste actif.`,
+      islandSilent: (old: string) => `L’île n’a pas répondu : ${old} reste actif. Réessayez dans un instant.`,
+      startupInactive: (keys: string) => `${keys} n’est pas actif : Windows ou une autre application l’utilise déjà. Choisissez-en un autre.`,
       /** How a stored key name (`Ctrl Alt Shift Win L`) is shown. */
       keyNames: { Shift: 'Maj', Win: '⊞' } as Record<string, string>,
       refused: {
-        offline: 'Le daemon local est hors ligne : rien n’a changé.', outdated: 'Le daemon local est trop ancien pour les réglages de l’encoche : mettez-le à jour.',
+        offline: 'Le daemon local est hors ligne : rien n’a changé.', outdated: 'Le daemon local est trop ancien pour les réglages de l’île : mettez-le à jour.',
         invalid: 'Le daemon a refusé ce changement. Rien n’a changé.', timeout: 'Le daemon n’a pas confirmé ce changement.'
       } as Record<'offline' | 'outdated' | 'invalid' | 'timeout', string>
     },
     shortcuts: {
-      global: 'Partout dans Windows', globalNote: 'Ces raccourcis marchent même quand Ledge Desktop est fermé dans la zone de notification.',
-      globalRows: { island: 'Rouvrir la plus ancienne demande', newSession: 'Nouvelle session', theme: 'Changer le thème', dnd: 'Ne pas déranger, depuis l’encoche' },
-      edit: 'Modifier', editLabel: 'Modifier le raccourci de l’encoche',
+      global: 'Partout dans Windows', globalNote: 'Ledge réserve ces combinaisons dans tout Windows, même quand Ledge Desktop est fermé dans la zone de notification : les autres applications ne les reçoivent plus.',
+      globalRows: { island: 'Rouvrir la plus ancienne demande', newSession: 'Nouvelle session', theme: 'Thème de l’île, clair ou sombre' },
+      /** The island's own keys (mockup ledge-shortcuts, « Dans l'île »): they act on an open card that has the focus. */
+      island: 'Dans l’île',
+      islandNote: (keys: string) => `Quand une carte de l’île est ouverte et a le focus : après ${keys}, ou un clic sur l’île. Les lettres n’agissent jamais pendant la saisie d’une réponse.`,
+      islandRows: {
+        yn: 'Autoriser / refuser la demande, si les réponses rapides sont activées', digits: 'Choisir une réponse proposée', open: 'Ouvrir dans Ledge Desktop',
+        dnd: 'Activer Ne pas déranger', dndHint: 'L’île se replie. Coupez-le depuis la cloche de la barre de titre ou l’icône de la zone de notification.',
+        esc: 'Replier l’île ; la demande reste en attente'
+      },
+      /** A shortcut Windows did not give the island at startup (another application holds it). */
+      inactive: 'Inactif', inactiveHint: 'Windows ou une autre application utilise déjà ces touches.', navInactive: 'Un raccourci n’est pas actif',
+      edit: 'Modifier', editLabel: 'Modifier le raccourci de l’île',
       title: 'Dans Ledge Desktop',
       note: 'Y et N n’agissent que sur la demande épinglée de la session ouverte, jamais pendant la saisie.'
     },
     notes: {
-      title: 'Notes', intro: 'Le chat les lit à chaque question. Une session lancée par Ledge reçoit l’index de celles de son projet et en lit une avec `ledge brain <nom>`.',
+      title: 'Notes', intro: 'Une session lancée par Ledge reçoit l’index des notes de son projet, et en lit une avec `ledge brain <nom>`.',
       count: (n: number) => (n === 1 ? '1 note' : `${n} notes`), openFolder: 'Ouvrir le dossier', openFolderHint: 'Un terminal s’ouvre dans le dossier des notes.',
       loading: 'Lecture des notes…', failed: 'Ledge n’a pas pu lire les notes.', none: 'Aucune note. Ajoute des fichiers Markdown dans ce dossier, avec un en-tête `title` et `when` si tu veux.',
+      // #40 PR 4 (the owner's choice A, 11/27 19:25Z): a « chat only » note, which the sessions do not read.
+      noLongerRead: 'Plus lue',
       when: (w: string) => `Quand la lire : ${w}`, firstLine: (l: string) => `Première ligne : ${l}`,
-      scope: { all: 'Chat et sessions', chat: 'Chat seulement', sessions: 'Sessions seulement' } as Record<'all' | 'chat' | 'sessions', string>,
       allProjects: 'Tous les projets', projects: (list: string) => `Projets : ${list}`,
       checked: (d: string) => `vérifiée le ${d}`, modified: (d: string) => `modifiée le ${d}`, old: 'ancienne', additions: (n: number) => (n === 1 ? '1 ajout' : `${n} ajouts`), truncated: 'longue : seul le début est lu',
       open: 'Ouvrir', close: 'Fermer', checkToday: 'Vérifiée aujourd’hui', flagged: 'À revoir', flagBy: (by: string, d: string) => `${by}, le ${d}`, unflag: 'Effacer le signalement',
-      readFailed: 'Ledge n’a pas pu lire cette note.', footer: '« Chat seulement », les projets et la date se règlent dans l’en-tête de la note (`scope`, `projects`, `checked`). Une note devient « ancienne » après 60 jours sans vérification ni modification.',
+      readFailed: 'Ledge n’a pas pu lire cette note.', footer: 'Les projets et la date se règlent dans l’en-tête de la note (`projects`, `checked`). Une note devient « ancienne » après 60 jours sans vérification ni modification.',
       done: { checked: (name: string) => `${name} : vérifiée aujourd’hui`, unflag: (name: string) => `${name} : signalement effacé` }
     },
     about: {
-      tagline: 'Une nouvelle façon de travailler avec vos agents. L’encoche et Ledge Desktop, une seule application.',
+      tagline: 'Une nouvelle façon de travailler avec vos agents. L’île et Ledge Desktop, une seule application.',
       versions: 'Versions', app: 'Ledge Desktop', daemon: (label: string) => `Daemon · ${label}`,
       install: { npm: 'npm', git: 'clone git', unknown: 'installation inconnue' } as Record<DaemonInfo['install'], string>,
       unknown: 'Version inconnue', behindTag: 'À mettre à jour', latest: 'Dernière version', latestUnknown: 'Pas encore vérifiée',
@@ -683,10 +735,11 @@ export const fr = {
         'no-systemd': 'Le daemon ne tourne pas comme service : il ne peut pas se relancer seul.',
         'sessions-at-risk': 'Vos sessions tournent dans le service du daemon : un redémarrage les fermerait. Fermez-les, ou redémarrez WSL, puis réessayez.',
         'npm-failed': 'Le daemon n’a pas pu se mettre à jour. Rien n’a changé.',
+        'setup-failed': 'La nouvelle version est installée, mais ledge setup a échoué. Lancez-le dans WSL pour finir la mise à jour :',
         busy: 'Une mise à jour est déjà en cours.',
         offline: 'Ce daemon n’est pas connecté : rien n’a été envoyé.',
         timeout: 'Le daemon ne répond plus.'
-      } as Record<UpdateFailure | 'offline' | 'timeout', string>,
+      } as Record<UpdateFailure | 'setup-failed' | 'offline' | 'timeout', string>,
       timeoutCommand: 'systemctl --user status ledge-daemon',
       manualUnknown: 'Ledge ne sait pas comment votre daemon a été installé : mettez-le à jour vous-même.'
     }
@@ -734,7 +787,7 @@ export const fr = {
     title: 'Raccourcis clavier',
     intro: 'Actifs lorsque la fenêtre a le focus. Les touches de navigation restent disponibles pour la saisie et le terminal lorsqu’ils ont le focus.',
     outro: 'Ctrl / ⌘ K ouvre la recherche depuis n’importe quelle vue. Y et N n’agissent que sur la demande épinglée de la session ouverte, jamais pendant la saisie.',
-    rows: [['Ctrl / ⌘ K','Rechercher et ouvrir une session'],['Ctrl ,','Ouvrir les réglages'],['Alt 1…9','Accès direct aux sessions principales'],['Alt ← / →','Session précédente / suivante'],['J / K ou ↓ / ↑','Parcourir les sessions (atelier)'],['Entrée','Ouvrir la session sélectionnée'],['← / →','Plier / déplier un projet (barre latérale)'],['Alt ↑ / ↓','Monter / descendre la session ou le projet (barre latérale)'],['Alt Début','En haut du projet, ou de la liste (barre latérale)'],['E','Archiver la session sélectionnée'],['H','Seulement les projets avec un agent actif, ou tous (barre latérale)'],['Ctrl ⇧ E','Aller à la barre latérale'],['N','Nouvelle session'],['+ / −','Zoomer / dézoomer l’atelier'],['0','Ajuster l’atelier à l’écran'],['Ctrl + molette / pincer','Zoomer sous le pointeur ou les doigts'],['Espace + glisser','Déplacer la vue'],['R','Écrire une réponse à l’agent'],['Y / N','Autoriser / refuser la demande en attente'],['1…9','Choisir une réponse proposée'],['J / K','Fichier suivant / précédent (onglet Modifications)'],['Ctrl `','Basculer entre le fil et l’écran de l’agent, le clavier suit'],['Maj + glisser, puis Ctrl C','Copier depuis un terminal'],['Échap','Fermer le menu ou la fenêtre, ou revenir en arrière (champ du chat, détail d’une tâche, filtre de l’atelier)'],['?','Afficher ces raccourcis']] as ReadonlyArray<readonly [string, string]>,
+    rows: [['Ctrl / ⌘ K','Rechercher et ouvrir une session'],['Ctrl ,','Ouvrir les réglages'],['Alt 1…9','Accès direct aux sessions principales'],['Alt ← / →','Session précédente / suivante'],['J / K ou ↓ / ↑','Parcourir les sessions (atelier)'],['Entrée','Ouvrir la session sélectionnée'],['← / →','Plier / déplier un projet (barre latérale)'],['Alt ↑ / ↓','Monter / descendre la session ou le projet (barre latérale)'],['Alt Début','En haut du projet, ou de la liste (barre latérale)'],['E','Archiver la session sélectionnée'],['H','Seulement les projets avec un agent actif, ou tous (barre latérale)'],['Ctrl ⇧ E','Aller à la barre latérale'],['N','Nouvelle session'],['+ / −','Zoomer / dézoomer l’atelier'],['0','Ajuster l’atelier à l’écran'],['Ctrl + molette / pincer','Zoomer sous le pointeur ou les doigts'],['Espace + glisser','Déplacer la vue'],['R','Écrire une réponse à l’agent'],['Y / N','Autoriser / refuser la demande en attente'],['1…9','Choisir une réponse proposée'],['J / K','Fichier suivant / précédent (onglet Modifications)'],['Ctrl `','Basculer entre le fil et l’écran de l’agent, le clavier suit'],['Maj + glisser, puis Ctrl C','Copier depuis un terminal'],['Échap','Fermer le menu ou la fenêtre, ou revenir en arrière (détail d’une tâche, filtre de l’atelier)'],['?','Afficher ces raccourcis']] as ReadonlyArray<readonly [string, string]>,
     /** Interface IDE only: the tab keys (VS Code's), after the others. */
     ide: { title: 'Onglets et groupes', rows: [['Ctrl W','Fermer l’onglet, ou le groupe vide'],['Ctrl ⇧ T','Rouvrir le dernier onglet fermé'],['Ctrl Tab / Ctrl ⇧ Tab','Onglet suivant / précédent du groupe'],['Ctrl Pg↓ / Pg↑','Onglet suivant / précédent du groupe'],['Ctrl 1…9','Aller au groupe N, depuis un terminal aussi'],['Ctrl ⇧ `','Sortir du terminal vers son onglet (← / → parcourent les onglets), ou y revenir'],['Ctrl Alt ← / →','Déplacer l’onglet vers le groupe de gauche / de droite'],['Ctrl \\','Diviser à droite'],['Ctrl B','Afficher / masquer la barre latérale'],['Ctrl J','Afficher / masquer le panneau du bas (terminaux)'],['Ctrl /','Ouvrir ou fermer Tâches']] as ReadonlyArray<readonly [string, string]> }
   },
@@ -788,9 +841,7 @@ export const fr = {
     }[op]}. Voir la tâche`,
     messageTo: (n: string) => `à ${n}`,
     messageLabel: (sender: string, n: string, summary: string) => `${sender} écrit à ${n} : ${summary}. Ouvrir l’échange`,
-    desk: 'Parler à Ledge',
     watching: (n: number) => plural(n, `Je veille sur ${n} agent.`, `Je veille sur ${n} agents.`),
-    listening: 'Je vous écoute.',
     assistant: 'Votre assistant',
     unassignedHint: 'Ledge ne relie ces sessions à aucun projet. Glissez-les vers une table, ou utilisez « Ranger dans… ».',
     empty: {
@@ -811,29 +862,6 @@ export const fr = {
     invalid: (name: string) => `Impossible de ranger ${name} : Ledge ne peut pas mémoriser ce dossier.`,
     unconfirmed: (name: string) => `${name} n'a pas été rangé : Ledge n'a pas confirmé. Réessayez.`
   },
-  home: {
-    operator: (sessions: number, machines: number) => `Opérateur · voit ${plural(sessions, `${sessions} session`, `${sessions} sessions`)}, ${plural(machines, `${machines} machine`, `${machines} machines`)} · lecture seule`,
-    tabsLabel: 'Vues de Ledge',
-    tabs: { conversation: 'Conversation', tasks: (n: number) => `Tâches · ${n}`, history: 'Historique' },
-    point: {
-      title: 'Le point', yours: 'À toi', given: 'Confiées par Ledge',
-      summarize: 'Résumer la journée', summarizeQuestion: 'Résume la journée : ce qui a avancé, ce qui attend ma décision, ce qui bloque.',
-      nothingYours: 'Rien ne t’attend.', noTask: 'Ledge n’a confié aucune tâche aujourd’hui.',
-      allow: 'Oui', deny: 'Non', see: 'Voir', dismiss: 'Ranger',
-      closed: (owner: string, title: string, state: 'done' | 'refused' | 'dropped') => state === 'done' ? `${owner} a fini « ${title} »` : state === 'refused' ? `${owner} a refusé « ${title} »` : `${owner} a abandonné « ${title} »`,
-      ofLedge: 'tâche de Ledge', owner: (owner: string, state: string) => `${owner} · ${state}`
-    },
-    suggestions: ['Confie une tâche à…', 'Qui a besoin de moi ?'],
-    readOnly: 'lecture seule · rien sans ton clic',
-    tasks: {
-      filters: 'Filtres', all: 'Toutes', open: 'Ouvertes', closed: 'Closes', giver: 'Donneur', anyGiver: 'Tous', ledge: 'Ledge', sessions: 'Les sessions', decisions: 'Décisions',
-      none: 'Aucune tâche.', result: 'Résultat', reason: 'Raison', log: 'Historique', from: (giver: string, owner: string) => `de ${giver} à ${owner}`, close: 'Fermer',
-      // Le panneau de droite de l'IDE (lot 12, docs/mockups/ledge-ide-tasks-history.html) : le retour du détail, les listes filtrée et en attente.
-      back: 'Tâches', noneFiltered: 'Aucune tâche avec ces filtres.', clearFilters: 'Effacer les filtres',
-      connecting: 'Connexion au daemon local…', offline: 'Daemon local hors ligne : la liste est celle du dernier relevé.'
-    },
-    history: { none: 'Aucune conversation aujourd’hui.', open: 'Voir dans la conversation' }
-  },
   /** A decision a session put to the user (`ledge task give ledge …`), answered from the Tasks view (task.answer). */
   decision: {
     asks: (giver: string) => `${giver} attend votre décision`, answer: 'Répondre',
@@ -848,6 +876,28 @@ export const fr = {
       yes: 'Ajouter', edit: 'Modifier', no: 'Refuser', mark: 'Marquer à revoir', ignore: 'Ignorer', createYes: 'Créer la note', editYes: 'Ajouter ce texte', cancel: 'Annuler',
       field: 'Le texte ajouté sous « Ajouts »', titleField: 'Titre', whenField: 'Quand la lire', sending: 'Envoi…', failed: (reason: string) => `Refusé : ${reason}`
     }
+  },
+  /** The Tasks view (#40 D3): the former right panel's « Tâches » texts, and a task's state. */
+  tasks: {
+    filters: 'Filtres', all: 'Toutes', open: 'Ouvertes', closed: 'Closes', giver: 'Donneur', anyGiver: 'Tous', ledge: 'Ledge', sessions: 'Les sessions', decisions: 'Décisions',
+    none: 'Aucune tâche.', result: 'Résultat', reason: 'Raison', log: 'Historique', from: (giver: string, owner: string) => `de ${giver} à ${owner}`, close: 'Fermer',
+    // Le panneau de droite de l'IDE (lot 12, docs/mockups/ledge-ide-tasks-history.html) : le retour du détail, les listes filtrée et en attente.
+    back: 'Tâches', noneFiltered: 'Aucune tâche avec ces filtres.', clearFilters: 'Effacer les filtres',
+    connecting: 'Connexion au daemon local…', offline: 'Daemon local hors ligne : la liste est celle du dernier relevé.',
+    // A task's state (the chat's « task.state » of before), in the Tasks view and a session's pinned task.
+    state: { open: 'à prendre', taken: 'prise', done: 'finie', refused: 'refusée', dropped: 'abandonnée' },
+    /** A task given to another machine (#81), on the giver's copy: no news while that machine's link is down, its result
+     *  probably lost past the 90 days the owner keeps a closed task, and when its state was last told. */
+    noNews: (m: string, since: string) => `sans nouvelles de ${m} depuis ${since}`,
+    lost: 'résultat probablement perdu',
+    seenAt: (when: string) => `état vu à ${when}`,
+    // « depuis le 1er sept. » already ends the sentence: no second full stop.
+    noNewsWell: (m: string, since: string) => `Sans nouvelles de ${m} depuis ${since.replace(/\.?$/, '.')} La tâche avance peut-être là-bas : son état se met à jour quand ${m} répond.`,
+    lostWell: (m: string, since: string) => `Sans nouvelles de ${m} depuis ${since.replace(/\.?$/, '.')} ${m} ne garde une tâche close que 90 jours : son résultat est probablement perdu. Le prochain lien le dira.`,
+    expiredLog: (m: string) => `expirée sur ${m} avant que son résultat te parvienne`,
+    /** A day before today: « 1er sept. » in a date, « le 1er sept. » after « depuis ». */
+    day: (d: Date) => `${d.getDate() === 1 ? '1er' : d.getDate()} ${['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][d.getMonth()]}`,
+    since: (day: string) => `le ${day}`
   },
   handover: {
     nearShort: (name: string, pct: number) => `${name} · contexte ${pct} %`, nearHint: 'limite proche', failedShort: (name: string) => `Relève de ${name} échouée`, retry: 'Réessayer',
@@ -926,7 +976,7 @@ export const fr = {
       archive: 'Archiver', endAndArchive: 'Terminer et archiver…', delete: 'Supprimer…',
       kids: (n: number, name: string): string => `${n} ${plural(n, 'sous-agent part', 'sous-agents partent')} avec ${name}.`,
       cannotEnd: (machine: string): string => `${machine} est injoignable : Ledge ne peut pas l’arrêter.`,
-      rigOwned: (rig: string) => `Siège du rig ${rig} : arrêtez-le ou relancez-le depuis la page OpenRig`, outsideLedge: 'Lancée hors de Ledge : Ledge ne peut pas l’arrêter.',
+      rigOwned: (rig: string) => `Siège du rig ${rig} : arrêtez-le ou relancez-le depuis la page OpenRig`, outsideLedge: 'Lancée hors de Ledge : rattachez-la d’abord.',
       deleteKey: 'Suppr', archiveFinished: 'Archiver les terminées'
     },
     archivedBanner: {
@@ -1023,7 +1073,7 @@ export const fr = {
       retry: 'Réessayer',
       subagent: (h: string, p: string) => `${h} est un sous-agent de ${p} et n’a pas de terminal à lui : voici l’écran de ${p}, en lecture seule.`,
       goParent: (p: string) => `Aller à ${p}`,
-      outside: (n: string) => `${n} a été lancée hors de Ledge : pas d’écran à rattacher. Voici ses dernières lignes, en lecture seule.`,
+      outside: (n: string) => `${n} a été lancée hors de Ledge : voici ses dernières lignes, en lecture seule.`,
       ended: (n: string) => `${n} est terminée : voici ses dernières lignes, en lecture seule.`,
       shellIntro: (n: string, dir: string) => `Shell ouvert dans le dossier de ${n} : ${dir}`,
       shellIntroSsh: (host: string, n: string, dir: string) => `Shell sur ${host}, dans le dossier de ${n} : ${dir}`,
@@ -1051,6 +1101,31 @@ export const fr = {
       } as Record<'project' | 'edits' | 'session' | 'plan', string>,
       relay: (p: string) => `C’est ${p} qui transmet cette décision.`, relayAnswer: (p: string) => `${p} relaiera votre réponse.`,
       revise: 'Écrivez ce qu’il faut revoir, puis Entrée.', reviseKey: 'Écrivez ce qu’il faut revoir, puis Entrée : le plan repart en préparation.'
+    },
+    // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html, validée par Guillaume le 2026-12-01) : une session lancée hors de Ledge passe sous Ledge.
+    adopt: {
+      action: 'Rattacher à Ledge', readOnly: 'Lancée hors de Ledge, lecture seule.',
+      hintPane: 'Rattachez-la pour lui répondre d’ici : Ledge la prend en main dans son volet tmux, sans l’arrêter.',
+      hintResume: 'Rattachez-la pour lui répondre d’ici : à sa prochaine pause, Ledge l’arrête puis la reprend sur la même conversation, dans un nouvel onglet. Son terminal actuel revient au shell.',
+      hintEnded: 'Elle est arrêtée : rattachez-la pour la reprendre dans Ledge, sur la même conversation, dans un nouvel onglet.',
+      attaching: 'Rattachement…',
+      waiting: (n: string) => `En attente d’une pause de ${n}.`, waitingBody: 'Elle finit son tour ; rien n’est interrompu.',
+      pendingDropped: (n: string) => `${n} attend une réponse dans son terminal : rattachée, elle est arrêtée tout de suite. La demande en attente sera abandonnée : dites-lui de continuer après la reprise.`,
+      stopping: (n: string) => `Arrêt de ${n} dans son terminal…`, stoppingBody: 'Sa conversation est enregistrée ; il est trop tard pour annuler.',
+      resuming: (n: string) => `Reprise de ${n} dans Ledge…`, resumingBody: 'Même conversation, dans le tmux de Ledge.',
+      steps: ['Pause', 'Arrêt', 'Reprise dans Ledge'] as readonly string[],
+      cancel: 'Annuler', retry: 'Réessayer', resumeHere: 'Reprendre dans Ledge', copy: 'Copier la commande', copied: 'Commande copiée',
+      cancelled: (n: string) => `Rattachement de ${n} annulé : rien n’a changé.`,
+      donePane: (n: string) => `${n} est rattachée à Ledge.`, doneResume: (n: string) => `${n} est rattachée à Ledge : son terminal s’ouvre dans un nouvel onglet.`,
+      markPane: 'Rattachée à Ledge · dans son volet tmux', markResume: 'Rattachée à Ledge · même conversation',
+      gone: (n: string) => `${n} s’est arrêtée et sa conversation ne peut pas être reprise.`, goneBody: 'Son fil reste lisible ici, en lecture seule.',
+      notLocated: (n: string) => `Ledge ne sait pas où tourne ${n}.`, notLocatedBody: 'Elle a été lancée avant la mise à jour de Ledge, ou par l’app Codex : répondez dans son terminal.',
+      noConversation: (n: string) => `Ledge ne trouve pas la conversation de ${n}.`, noConversationBody: 'Sans elle, impossible de la reprendre ailleurs : répondez dans son terminal.',
+      busy: (n: string) => `Un rattachement de ${n} est déjà en cours.`, unsupported: 'Rattachement possible pour Claude Code et Codex seulement.',
+      stopFailed: (n: string) => `${n} ne s’est pas arrêtée.`, stopFailedBody: 'Elle tourne toujours dans son terminal ; rien n’a changé.',
+      resumeFailed: (n: string, why: string) => `${n} est arrêtée, mais sa reprise dans Ledge a échoué : ${why}.`,
+      resumeFailedBody: 'La session est terminée, sa conversation intacte : reprenez-la dans Ledge, ou à la main :',
+      paneNotFound: (n: string) => `Le volet tmux de ${n} est introuvable.`, paneNotFoundBody: (n: string) => `Il a été fermé, ou son serveur tmux ne répond plus ; ${n} reste en lecture seule.`
     },
     reply: {
       label: 'Répondre à l’agent', send: 'Envoyer', denyWith: 'Refuser avec ce message',
@@ -1122,6 +1197,26 @@ export const fr = {
       // Le fil « Cowork » (#41) : textes de la maquette et de son complément, validés par jde le 2026-11-27.
       work: 'Travail',
       side: { label: 'Résumé de la session', progress: 'Progression', files: 'Fichiers modifiés', helpers: 'Sous-agents' },
+      // #54, le fil de l'opérateur : la carte « Missions » (docs/mockups/ledge-operator-rigs-panel.html, version C ; « Échanges » retiré, #65).
+      missions: {
+        title: 'Missions',
+        state: { pending: 'en attente', 'in-progress': 'en cours' } as Record<string, string>,
+        since: (at: string) => `depuis ${at}`,
+        waits: (title: string, holder: string) => `attend ${title} de ${holder}`,
+        working: 'au travail',
+        closed: (n: number) => `${n} ${n > 1 ? 'lignes fermées' : 'ligne fermée'}`
+      },
+      // #54 : les textes absents de la maquette (state/pr/q54-texts.md), validés par l'utilisateur le 2026-11-27 (« AA Oui »).
+      q54: {
+        blocked: 'bloquée',
+        openrig: { stopped: 'OpenRig est arrêté.', absent: 'OpenRig n’est pas installé.', unreachable: 'OpenRig ne répond pas.' } as Record<string, string>,
+        noOperator: 'L’opérateur du kernel ne tourne pas : les missions ne sont pas connues.',
+        noMission: 'Aucune mission en cours.',
+        partial: 'Liste peut-être incomplète : OpenRig n’a pas répondu à la dernière lecture.',
+        missionPartial: 'Lecture incomplète : des lignes manquent peut-être.',
+        waitsUnreadable: 'attend une ligne illisible',
+        waitsExternal: (text: string) => `attend ${text}`
+      },
       thinks: (n: string) => `${n} réfléchit…`,
       aside: {
         tag: 'btw', head: (n: string) => `En aparté · hors du fil, ${n} continue son travail`, close: 'Fermer l’aparté',
@@ -1201,9 +1296,16 @@ export const fr = {
     },
     message: {
       sent: 'Message envoyé', received: 'Message reçu',
-      readBy: (n: string) => `Lu par ${n}`, delivered: 'Remis, pas encore lu', sending: 'Envoi…', failed: 'Non remis',
+      readBy: (n: string) => `Lu par ${n}`, delivered: 'Remis, pas encore lu', sending: 'Envoi…',
+      /** A message to another machine's session (#81): « lu » does not cross machines, its status stops at « Remis ». */
+      deliveredRemote: 'Remis', failed: 'Non remis',
+      /** A send to another machine kept in this daemon's outbox while that machine cannot be reached (#81), and its tooltip. */
+      held: (m: string) => `En attente : ${m} n’est pas joignable`,
+      heldTip: (m: string) => `Gardé par Ledge, envoyé dès que ${m} répond. Jeté au bout de 7 jours.`,
       conversation: (n: string, k: number) => `Échange avec ${n} · ${k} messages`, fold: 'Replier', unfold: 'Déplier',
       readAll: 'Lire tout le message', showLess: 'Réduire', seeIn: (n: string) => `Voir dans le fil de ${n}`,
+      /** A session on another machine (#81): the address to type, as the tooltip of « Nova (PC) ». */
+      address: (a: string) => `Adresse : ${a}`,
       to: 'À', from: 'De', seeTheirs: 'voir son fil', seen: 'lu'
     },
     /** The « Conversation » tab: the exchange between this agent and one other, merged from both threads, in the side pane. */
@@ -1266,6 +1368,8 @@ export const fr = {
       count: (n: number) => plural(n, '1 message', `${n} messages`),
       kicker: (from: string, to: string) => `Message ${deName(from)} à ${to}`,
       readBy: (who: string) => `Lu par ${who}`, deliveredTo: (who: string) => `Remis à ${who}, pas encore lu`,
+      /** To another machine's session (#81): delivered, and nothing said about reading. */
+      deliveredToRemote: (who: string) => `Remis à ${who}`,
       inThread: 'dans le fil', inThreadTitle: (a: string) => `Montrer dans le fil ${deName(a)}`,
       fresh: (n: number) => plural(n, '1 nouveau message', `${n} nouveaux messages`),
       oneSidedLead: 'Vue d’un seul côté',
@@ -1281,6 +1385,15 @@ export const fr = {
     },
     notice: {
       task: 'TÂCHE', taskFrom: (name: string) => `Tâche de ${name}`, seeTask: 'Voir la tâche',
+      /** A send to another machine given up before it arrived (#81): to whom, and why, by the daemon's code. */
+      dropped: {
+        // How long it waited is the daemon's: 7 days towards a declared machine, 30 towards a declaring one.
+        expired: (to: string, m: string, days: number) => `Message à ${to} jeté : ${m} injoignable depuis ${days} jours`,
+        identity: (to: string, m: string) => `Message à ${to} jeté : la nouvelle identité de ${m} a été acceptée sans l’envoyer`,
+        removed: (to: string, m: string) => `Message à ${to} jeté : ${m} a été retirée de vos machines`
+      },
+      /** A task given to another machine whose result expired there before it came back (#81). */
+      taskExpired: (id: string, m: string) => `Tâche ${id} expirée sur ${m} avant que son résultat te parvienne`,
       /** The sender's card of a task it handed over (issue #92), by what it did. */
       taskOut: {
         give: (n: string) => `Tâche confiée à ${n}`, pass: (n: string) => `Tâche passée à ${n}`, done: (n: string) => `Tâche rendue à ${n} (terminée)`,
@@ -1429,8 +1542,7 @@ export const fr = {
       : w.kind === 'agent' ? `Dossier ouvert par ${andList(w.names)}`
       : w.kind === 'naming' ? `Nommé ${w.stem}-*`
       : w.kind === 'name' ? (w.in === 'remote' ? `Remote ${w.value} proche de « ${w.word} »` : w.in === 'manifest' ? `Manifeste « ${w.value} » proche de « ${w.word} »` : `Nom proche de « ${w.word} »`)
-      : w.kind === 'folder' ? `Rangé dans ${w.parent}`
-      : w.text,
+      : `Rangé dans ${w.parent}`,
     /** « Laisser Ledge faire » (lot 11): the offer, the scan's steps, the proposal. */
     ledge: {
       offerTitle: 'Pas envie de chercher les dépôts vous-même ?',
@@ -1480,53 +1592,12 @@ export const fr = {
       createTimeout: (m: string) => `${m} n’a pas répondu : vérifiez le dossier avant de réessayer.`, createFailed: (why: string) => `Le dossier n’a pas été créé : ${why}`
     }
   },
-  /** The Ledge chat (shared ChatView): the notch's `chat`, `machines` (those its cards read) and `time` copy, word for word. */
-  chat: {
-    title: 'Ledge', subtitle: (n: number, repos: number) => `Voit ${n} ${plural(n, 'session', 'sessions')} · ${repos} ${plural(repos, 'dépôt', 'dépôts')} · lecture seule`,
-    ask: 'Demander à Ledge', askPlaceholder: 'Demander à Ledge…', open: 'Ouvrir la conversation avec Ledge', send: 'Envoyer', stop: 'Arrêter', reset: 'Nouvelle conversation', back: 'Retour aux sessions', close: 'Fermer',
-    emptyTitle: 'Demandez-moi des nouvelles.',
-    emptyHint: (n: number) => `${n === 0 ? 'Je ne vois aucune session pour l’instant.' : n === 1 ? 'Je vois 1 session, son terminal et son dépôt.' : `Je vois ${n} sessions, les terminaux et les dépôts.`} Je lis, je ne touche à rien.`,
-    starters: 'Pour commencer',
-    chips: ['Où en sont les autres ?', 'Qu’est-ce qui attend ma décision ?', 'Quelles branches peuvent être fusionnées ?'],
-    thinking: 'Ledge cherche…',
-    step: { sessions: 'Relit les sessions', pane: (name: string) => `Lit le terminal de ${name}`, reply: (name: string) => `Lit la dernière réponse de ${name}`, git: (name: string) => `git dans le dossier de ${name}`, repo: (path: string) => `Lit ${path}` },
-    source: { sessions: 'les sessions', pane: (name: string) => `le terminal de ${name}`, reply: (name: string) => `la dernière réponse de ${name}`, git: (name: string) => `git dans le dossier de ${name}`, repo: (path: string) => path },
-    sources: 'Sources', sourcesNone: 'aucune lecture', ago: (when: string) => `il y a ${when}`,
-    error: (why: string) => `Ledge n’a pas pu répondre : ${why}`,
-    interrupted: 'Ledge n’a pas pu répondre : le daemon s’est arrêté avant la réponse.',
-    stopped: 'Arrêté.',
-    card: {
-      label: 'Session proposée', folder: 'Dossier', tool: 'Harnais', byDefault: (tool: string) => `${tool} · par défaut`, prompt: 'Instruction', noPrompt: 'Aucune, session vide',
-      launch: 'Lancer la session', launching: 'Lancement…', retry: 'Réessayer', orRephrase: 'ou reformule ta demande', orFolder: 'ou donne-moi un autre dossier',
-      failed: (why: string) => `Échec du lancement : ${why}`, started: 'a démarré', startedUnknown: 'Session démarrée', terminal: 'Terminal'
-    },
-    // #24 : plusieurs sessions dans une réponse.
-    group: { label: (n: number) => `${n} sessions proposées`, launchAll: (n: number) => `Tout lancer (${n})`, launchRow: 'Lancer', pick: (project: string) => `Lancer ${project}` },
-    closeGroup: { label: (n: number) => n === 1 ? 'Session à fermer' : `${n} sessions à fermer`, row: 'Fermer', all: (n: number) => `Fermer tout (${n})`, closing: 'Fermeture…', closed: 'Fermée', killed: 'Fermée de force', ended: 'Terminée', retry: 'Réessayer', failed: (m: string) => `Échec : ${m}` },
-    relay: {
-      label: 'Instruction à envoyer', session: 'Session', instruction: 'Instruction',
-      send: 'Envoyer', sending: 'Envoi…', cancel: 'Annuler', retry: 'Réessayer', orRephrase: 'ou reformule ta demande',
-      queued: 'travaille, j’enverrai dès qu’il aura fini', sentTo: 'Envoyé à', failed: (why: string) => `Échec de l’envoi : ${why}`,
-      pill: { yours: 'à toi', working: 'travaille', waiting: 'attend ta réponse', stopped: 'arrêtée' }
-    },
-    task: {
-      label: (n: number) => n === 1 ? 'Tâche à confier' : `${n} tâches à confier`, to: 'à', give: 'Confier', giving: 'Envoi…', retry: 'Réessayer',
-      given: (owner: string, id: string, state: string) => `Confiée à ${owner} · ${id} · ${state}`,
-      state: { open: 'à prendre', taken: 'prise', done: 'finie', refused: 'refusée', dropped: 'abandonnée' }, failed: (why: string) => `Refusée : ${why}`
-    },
-    // #94 : la carte générique, une ligne par action, un plan au-delà d’une (docs/mockups/ledge-action-card.html).
-    action: actionCopy.fr, point: pointCopy.fr,
-    project: {
-      label: 'Proposition de projet', title: (name: string) => `Proposition de projet · ${name}`, complete: (name: string) => `Compléter ${name}`,
-      repos: (n: number) => `${n} dépôt${n > 1 ? 's' : ''}`, review: 'Vérifier la proposition'
-    },
-  },
   images: {
     remove: "Retirer l'image", tooLarge: 'Image trop lourde, même réduite', notImage: "Ce fichier n'est pas une image", max: '5 images au plus par message',
     dialog: "Répondez d'abord à la question, l'image partira après", lost: 'Les images de ce message ont été perdues', failed: 'Image non envoyée',
     capture: 'Capture', unavailable: 'Image indisponible', close: 'Fermer', prev: 'Image précédente', next: 'Image suivante', copy: 'Copier', copied: 'Copié', save: 'Enregistrer…'
   },
-  machines: { clarification: 'Vous pouvez aussi répondre dans le chat.', destination: 'Destination', choose: (name: string) => `Sur ${name}.`, local: 'Cette machine', offline: 'Hors ligne' },
+  machines: { destination: 'Destination', choose: (name: string) => `Sur ${name}.`, local: 'Cette machine', offline: 'Hors ligne' },
   whatsNew: {
     title: (v: string) => `Nouveautés de Ledge ${v}`, updated: (v: string) => `Ledge a été mis à jour en ${v}`,
     none: 'Les notes de cette version ne sont pas sur cette machine. Elles sont sur sa release GitHub.',
@@ -1540,7 +1611,7 @@ export const fr = {
     show: 'Afficher l’Atelier', attach: 'Rattacher ici', attachTitle: 'Remettre l’Atelier dans la fenêtre principale'
   },
   time: { seconds: (n: number) => `${n} s`, minutes: (n: number) => `${n} min`, hours: (n: number) => `${n} h`, locale: 'fr-FR' },
-  /** Why the chat cannot send while the local daemon is away. */
+  /** The local daemon is away. */
   offline: 'Le daemon local est hors ligne.',
   stateLabel: { approval: 'Votre accord', question: 'Une question', starting: 'Démarrage', idle: 'Disponible', working: 'Au travail', done: 'Terminée', error: 'Erreur', readonly: 'Lecture seule' } as Record<BotState, string>,
   botLabel: { starting: 'Démarrage', working: 'Au travail', approval: 'Attend votre accord', question: 'A une question', idle: 'Disponible', error: 'Erreur', done: 'Terminée', readonly: 'Lecture seule' } as Record<BotState, string>,
@@ -1662,7 +1733,7 @@ export const fr = {
       /** A dock tab dropped on the panel: a terminal comes back; anything else stays. */
       broughtBack: 'Terminal ramené dans le panneau du bas.', onlyTerms: 'Seuls les terminaux se rangent dans le panneau du bas.'
     },
-    sideToggle: 'Barre latérale (Ctrl+B)', bottomToggle: 'Panneau du bas (Ctrl+J)', rightToggle: 'Panneau de droite',
+    sideToggle: 'Barre latérale (Ctrl+B)', bottomToggle: 'Panneau du bas (Ctrl+J)',
     activityLabel: 'Barre d’activité', projects: 'Projets', rigs: 'Rigs OpenRig',
     atelierTab: 'Atelier (onglet)', settingsTab: 'Réglages (onglet)',
     resizeEdge: 'Glisser pour redimensionner · double-clic : largeur par défaut', resizeBottom: 'Glisser pour redimensionner · double-clic : hauteur par défaut',
@@ -1736,7 +1807,7 @@ export const fr = {
     welcome: {
       brand: 'Ledge', start: 'Démarrer', recent: 'Récentes', terminal: (name: string) => `Terminal · ${name}`,
       /** A seat's: its terminal is a read-only capture (R3). */ capture: (name: string) => `Capture · ${name}`,
-      newSession: 'Nouvelle session', search: 'Aller à une session', askLedge: 'Demander à Ledge', nextAsk: 'Prochaine demande',
+      newSession: 'Nouvelle session', search: 'Aller à une session', nextAsk: 'Prochaine demande',
       openrig: 'OpenRig', atelier: 'Atelier', shell: 'Terminal', settings: 'Réglages', allSessions: 'Toutes les sessions…',
       tip: 'Astuce : lie ce groupe (carré à gauche des onglets) avec celui de la session : il suivra la session choisie.',
       reopenTip: 'Glisse une session de l’explorateur ici, ou rouvre le dernier onglet fermé :'

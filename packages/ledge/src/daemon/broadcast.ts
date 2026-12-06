@@ -1,6 +1,7 @@
-import { backendOf, broadcastLabel, broadcastRecipient, isArchived, projectOf, type BroadcastAddress, type ClientMessage, type MessageAck, type Projects, type ServerMessage, type Session } from '@ledge/protocol';
+import { backendOf, broadcastLabel, broadcastRecipient, isArchived, isExternalId, projectOf, type BroadcastAddress, type ClientMessage, type MessageAck, type Projects, type ServerMessage, type Session } from '@ledge/protocol';
 import type { Store } from './store.js';
-import { MAX_SEEN, sessionNamed, type Mailbox, type MailboxDeps } from './mailbox.js';
+import { ambiguity, isAmbiguous, MAX_SEEN, recipientNamed, type Mailbox, type MailboxDeps } from './mailbox.js';
+import { subRid } from './crossSession.js';
 
 /** One refused recipient, by name, and why. */
 export interface BroadcastRefusal { name: string; reason: string }
@@ -58,7 +59,9 @@ export function recipientsOf(a: BroadcastAddress | { sessions: string[] }, d: De
   }
   const targets: Session[] = []; const refused: BroadcastRefusal[] = []; const seen = new Set<string>();
   for (const n of 'names' in a ? a.names : a.sessions) {
-    const s = d.store.get(n) ?? sessionNamed(d.store, n);
+    const found = recipientNamed(d.store, n);
+    if (isAmbiguous(found)) { refused.push({ name: n, reason: ambiguity(n, found.ambiguous) }); continue; }
+    const s = found ?? d.store.get(n);
     if (!s) { refused.push({ name: n, reason: `aucune session Ledge nommée ${n}` }); continue; }
     if (s.id === except || seen.has(s.id)) continue;
     seen.add(s.id);
@@ -79,18 +82,20 @@ type BroadcastResult = Extract<ServerMessage, { type: 'session.broadcast.result'
  * queued behind what already waits; one card in the sender's thread, of the message's rid, once at least one went.
  */
 export function broadcastFromSession(d: Deps & { mailbox: Pick<Mailbox, 'submit'>; sent: Pick<MailboxDeps['sent'], 'record'>; now: () => string }, msg: SessionMessage, a: BroadcastAddress): MessageAck {
-  if (!d.store.get(msg.from)) return { type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: 'session émettrice inconnue' };
+  // A program outside Ledge writes to a project or a list too; it has no card of its own.
+  const program = isExternalId(msg.from);
+  if (!program && !d.store.get(msg.from)) return { type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: 'session émettrice inconnue' };
   const r = recipientsOf(a, d, msg.from);
   const sent: string[] = []; const refused = [...r.refused]; let accepted = false;
   for (const t of r.targets) {
-    const ack = d.mailbox.submit({ type: 'session.message', rid: `${msg.rid}:${t.id}`, from: msg.from, to: t.name, text: `(à ${r.label}) ${msg.text}`, ...(msg.summary ? { summary: msg.summary } : {}) }, { card: msg.rid, target: t.id });
+    const ack = d.mailbox.submit({ type: 'session.message', rid: subRid(msg.rid, t.id), from: msg.from, to: t.name, text: `(à ${r.label}) ${msg.text}`, ...(msg.summary ? { summary: msg.summary } : {}) }, { card: msg.rid, target: t.id });
     if (ack.outcome === 'accepted' || ack.outcome === 'queued') { sent.push(t.name); accepted ||= ack.outcome === 'accepted'; }
     else refused.push({ name: t.name, reason: ack.reason ?? 'refusé' });
   }
   const recipients = { sent, refused };
   if (!sent.length) return { type: 'message.ack', rid: msg.rid, outcome: 'refused', reason: r.reason ?? 'personne à qui écrire', recipients };
   // The parts' outcomes come later (a typing is awaited): the card is there before any of them.
-  d.sent.record(msg.from, { rid: msg.rid, at: d.now(), to: 'project' in a ? msg.to.trim() : broadcastLabel({ names: sent }), text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}) });
+  if (!program) d.sent.record(msg.from, { rid: msg.rid, at: d.now(), to: 'project' in a ? msg.to.trim() : broadcastLabel({ names: sent }), text: msg.text, ...(msg.summary ? { summary: msg.summary } : {}) });
   return { type: 'message.ack', rid: msg.rid, outcome: accepted ? 'accepted' : 'queued', recipients };
 }
 
@@ -109,7 +114,7 @@ function userBroadcast(d: Deps & { mailbox: Pick<Mailbox, 'notify'> }, msg: Broa
   const r = recipientsOf('project' in msg.to ? { project: msg.to.project } : { sessions: msg.to.sessions }, d);
   const sent: { id: string; name: string }[] = []; const refused = [...r.refused];
   for (const t of r.targets) {
-    if (d.mailbox.notify(t.id, `Message de l'utilisateur (à ${msg.label ?? r.label}) : ${msg.text}`, `${msg.rid}:${t.id}`)) sent.push({ id: t.id, name: t.name });
+    if (d.mailbox.notify(t.id, `Message de l'utilisateur (à ${msg.label ?? r.label}) : ${msg.text}`, subRid(msg.rid, t.id))) sent.push({ id: t.id, name: t.name });
     else refused.push({ name: t.name, reason: `${t.name} : impossible de lui écrire` });
   }
   const reason = sent.length ? undefined : r.reason ?? 'personne à qui écrire';

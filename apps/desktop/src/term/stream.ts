@@ -1,6 +1,12 @@
 // The agent screen's side of the daemon's control stream (spec 2026-11-04). One xterm, no pseudo-terminal.
 import type { DaemonClient } from '@ledge/fleet';
-import { PANE_INPUT_MAX, type DaemonInfo, type ServerMessage, type Session, type TermModes } from '@ledge/protocol';
+import { isPaneAddress, PANE_INPUT_MAX, parsePaneAddress, type DaemonInfo, type ServerMessage, type Session, type TermModes } from '@ledge/protocol';
+
+/** What a pane brought into Ledge shows: its tmux server (the socket's file name, `default`) and its pane, never the socket's whole path. */
+export function paneLabel(name: string): string | null {
+  const p = parsePaneAddress(name);
+  return p ? `${p.socket.split('/').filter(Boolean).at(-1) ?? p.socket} · ${p.pane}` : null;
+}
 
 /** Where the shown agent's screen attaches. `wait`: the machine has not answered yet, so neither path may start. */
 export type AgentRoute = 'stream' | 'pty' | 'wait';
@@ -10,6 +16,8 @@ export type AgentRoute = 'stream' | 'pty' | 'wait';
 export function agentRoute(session: Pick<Session, 'tmuxSession'> | undefined, machine: { ready: boolean; daemon?: Pick<DaemonInfo, 'terminalStream' | 'terminalStreamSeats'> } | undefined): AgentRoute {
   if (!session || !machine?.ready) return 'wait';
   if (!session.tmuxSession) return 'pty';
+  // A pane brought into Ledge has no control stream (spec 2026-12-01 rattacher §4.2, §9): `ledge attach` shows it instead.
+  if (isPaneAddress(session.tmuxSession)) return 'pty';
   if (session.tmuxSession.includes('@') && !machine.daemon?.terminalStreamSeats) return 'pty';
   return machine.daemon?.terminalStream ? 'stream' : 'pty';
 }

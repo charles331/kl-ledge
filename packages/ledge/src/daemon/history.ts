@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseRigPrompt, rigCommand, rigCommandResult, rigKey, type RigBlock, type RigCommand, type RigInfo } from '@ledge/protocol';
-import type { AttachmentRef, NoticeItem, ReceivedItem, SentItem, SessionEvent, Task, TaskTransmission, ThreadItem, Tool, ToolItem } from '@ledge/protocol';
+import type { AttachmentRef, NoticeItem, PeerHeld, ReceivedItem, SentItem, SessionEvent, Task, TaskTransmission, ThreadItem, Tool, ToolItem } from '@ledge/protocol';
 import { paths } from '../paths.js';
 import { log } from '../log.js';
 import { filesOf } from './files.js';
@@ -165,6 +165,10 @@ export class History {
         if (failed) { // Ledge telling this session one of its messages was not delivered: a system event, no prompt
           this.turns.set(id, turn + 1);
           const peer = this.peerOf(failed.to);
+          // A send to another machine given up before it arrived (past its wait, its machine removed, a new identity's
+          // waiting items dropped): an `other` notice saying why, for lot 3's screens; an older front shows its text.
+          if (failed.dropped) return this.put(id, { kind: 'notice', id: `notice-${turn + 1}-0`, at: ev.at, turn: turn + 1, notice: 'other', status: 'dropped',
+            name: failed.to, ...(failed.reason ? { reason: failed.reason } : {}), text: failed.text, dropped: failed.dropped });
           return this.put(id, { kind: 'notice', id: `notice-${turn + 1}-0`, at: ev.at, turn: turn + 1, notice: 'delivery', status: 'refused', count: 1, recipients: [failed.to],
             name: failed.to, ...(peer ? { peer } : {}), ...(failed.reason ? { reason: failed.reason } : {}), text: failed.text });
         }
@@ -172,7 +176,8 @@ export class History {
         if (task) { // Ledge's pointer about a task: a system event, no prompt
           this.turns.set(id, turn + 1);
           const peer = task.from ? this.peerOf(task.from) : undefined;
-          return this.put(id, { kind: 'notice', id: `notice-${turn + 1}-0`, at: ev.at, turn: turn + 1, notice: 'other', task: task.id,
+          // A copy given up on carries why (`dropped`), as a dropped message's notice does: lot 3 draws it as a warning.
+          return this.put(id, { kind: 'notice', id: `notice-${turn + 1}-0`, at: ev.at, turn: turn + 1, notice: 'other', task: task.id, ...(task.dropped ? { dropped: task.dropped } : {}),
             ...(task.from ? { name: task.from } : {}), ...(peer ? { peer } : {}), summary: task.text.replaceAll(' ⏎ ', '\n'), text: task.text });
         }
         const blocks = parseRigPrompt(text, ev.at);
@@ -312,11 +317,23 @@ export class History {
       summary: said ? `${task.title}\n${quote(said)}` : task.title, text: `Tâche « ${task.title} » ${what} ${tr.toName}${tr.op === 'done' ? ' (terminée)' : ''}` });
   }
 
+  /** The moment a session was brought into Ledge (spec 2026-12-01 rattacher): one line of its thread, kept with it. */
+  recordAdopted(id: string, path: 'pane' | 'resume', at: string): ThreadItem {
+    return this.put(id, { kind: 'notice', id: `adopted-${at}`, at, turn: this.turns.get(id) ?? 0, notice: 'other', adopted: path,
+      text: path === 'pane' ? 'Rattachée à Ledge · dans son volet tmux' : 'Rattachée à Ledge · même conversation' });
+  }
+
   /** The mailbox's outcome for a card; a `read` card stays read, a `delivered` one is not failed (a broadcast's card: one
    *  recipient got it, another could not). */
   markSent(senderId: string, rid: string, status: 'delivered' | 'failed'): void {
     const sent = this.items(senderId).find((i): i is SentItem => i.kind === 'sent' && i.id === rid);
-    if (sent && sent.status !== 'read' && !(status === 'failed' && sent.status === 'delivered')) this.put(senderId, { ...sent, status });
+    if (sent && sent.status !== 'read' && !(status === 'failed' && sent.status === 'delivered')) { const { held: _held, ...rest } = sent; this.put(senderId, { ...rest, status }); }
+  }
+
+  /** A message to another machine kept in this daemon's outbox: its card says so while it is `sending`. */
+  holdSent(senderId: string, rid: string, held: PeerHeld): void {
+    const sent = this.items(senderId).find((i): i is SentItem => i.kind === 'sent' && i.id === rid);
+    if (sent && sent.status === 'sending') this.put(senderId, { ...sent, held });
   }
 
   /** A SendMessage's card, from its input: `to` the address used, `peer` the Ledge session that address is. */
