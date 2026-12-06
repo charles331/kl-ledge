@@ -52,7 +52,7 @@ const composer = {
     if (id.split('?')[0] !== reply) return null;
     for (const [from, to] of REPLY_EDITS) { if (!code.includes(from)) throw new Error('Reply.tsx changed: anchor not found: ' + from); code = code.replace(from, to); }
     const from = f => JSON.stringify(path.join(root, f));
-    return { code: `import { Composer, useComposerMode } from ${from('Composer.tsx')};\nimport { isBtw, takeBtw } from ${from('composer.ts')};\n` + code, map: null };
+    return { code: `import { Composer, useComposerMode } from ${from('Composer.tsx')};\nimport { isBtw, takeBtw } from ${from('composer-state.ts')};\n` + code, map: null };
   }
 };
 // Settings › General gets the « past exchanges » row (./PastRow.tsx) under « Vue par défaut d'une session ».
