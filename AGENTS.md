@@ -63,12 +63,10 @@ Verified on Node 24.23.0, from a clean tree:
 - `@ledge/ui` test (201) and typecheck
 - `@ledge/site` typecheck (`astro check`, 0 errors). No `test` script
 - `@paradow/ledge` typecheck, `build` (tsup), and `vitest run test/tmux.test.ts` (14, tmux 3.5a)
-- `@paradow/ledge-relay` typecheck. `test`: 214 passed, 8 skipped, **2 failed** in `apps/relay/test/terminal.test.ts` (readline left `\x7f` in the answer instead of deleting a character)
+- `@paradow/ledge-relay` typecheck and `test` (216 passed, 8 skipped). `apps/relay/vitest.config.ts` forces `TERM=xterm`, because under `TERM=dumb` Node 22 and 24 both use readline `_ttyWriteDumb` and leave `\x7f` in the line.
 - `overlay`, `desktop`, `@ledge/mobile` typecheck
 - `cargo test -p ledge-native`: 49 passed on Linux, rustc 1.83
 - root `vitest run --config vitest.scripts.config.ts`: passes (7 files, 25 tests). The reply-field module is `docs/mockups/thread-cowork/composer-state.ts`, so it no longer collides with `Composer.tsx`
-
-The relay failure above is still on the tree. Do not treat it as a regression of unrelated work, and do not "fix" it by weakening the test. `pnpm test` is therefore not green today: the relay failure stops `pnpm -r test` before the script tests run.
 
 Not run here: `pnpm --filter desktop|overlay|@ledge/mobile test` (large jsdom suites), every `test:e2e` (Playwright), `pnpm --filter desktop tauri dev|build`, and a full `pnpm build`. Dev servers (`vite`, `astro dev`, `tsx src/main.ts`) were not started.
 
