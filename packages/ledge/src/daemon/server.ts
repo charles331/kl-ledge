@@ -529,7 +529,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** OpenRig's asks as the notices and the urgent push see them (a channel not ready changes nothing). */
   const askWatch = createAskWatch();
   /** Tells the island's notices again (only when they change): the urgent rig asks and the open decisions. */
-  const tellNotices = () => notices.tell(noticesOf(askWatch.asks(), tasks.all()));
+  /** False while createTasks runs: its start sweep drops the tasks of ended sessions through onTask before `tasks` exists (the notices are told once after). */
+  let tasksBuilt = false;
+  const tellNotices = () => { if (tasksBuilt) notices.tell(noticesOf(askWatch.asks(), tasks.all())); };
   /** Every local front gets it; the phone gateway passes on only what it knows. */
   const broadcast = (msg: ServerMessage) => { for (const c of localClients) send(c, msg); gateway?.forward(msg); };
   // The browsers' states reach the local fronts only: neither a phone nor a remote peer.
@@ -735,6 +737,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (tr && tr.from !== LEDGE_GIVER) history?.recordTask(tr.from, { task, tr, ...(tr.to !== LEDGE_GIVER ? { peer: tr.to } : {}) });
     if (tr?.op === 'give' && tr.to === LEDGE_GIVER) notifyDecision?.(task);
   } });
+  tasksBuilt = true;
   /** A task given from another machine (§5.6): never to an OpenRig seat there (D7), else a Ledge task here. */
   const deliverTask: HubDeps['deliverTask'] = async t => {
     if (await seatFor(t.to)) return { reason: PEER_TEXT.task_seat_remote.fr(), code: 'task_seat_remote' };

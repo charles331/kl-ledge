@@ -153,3 +153,20 @@ describe('startDaemon: a program\'s retry keys (external senders spec §5.1)', (
     expect((JSON.parse(readFileSync(paths().tasks, 'utf8')) as Array<{ key?: string }>).some(t => t.key === 'ext:gw:mr118')).toBe(true);
   });
 });
+
+describe('startDaemon: open tasks of a session that ended while the daemon was down', () => {
+  it('starts, and drops the decision an ended session had put to the user', async () => {
+    process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-'));
+    await ensureLedgeDir();
+    const seed = new Store();
+    seed.upsert(mk('m1', { name: 'Max', state: 'exited', tmuxSession: null, exitedAt: T0 }));
+    await seed.save();
+    const log = [{ at: T0, by: 'Max', what: 'confiée à Ledge (décision)', op: 'give', from: 'm1', to: 'ledge', fromName: 'Max', toName: 'Ledge' }];
+    writeFileSync(paths().tasks, JSON.stringify([{ id: 'td1', title: 'Une décision ?', text: 'oui\nnon', giver: 'm1', giverName: 'Max', owner: 'ledge', ownerName: 'Ledge', state: 'open', at: T0, updatedAt: T0, log }]));
+    const tmux = { async listSessions() { return []; } } as unknown as Tmux;
+    const d = await startDaemon({ port: 0, tmux });
+    await d.stop();
+    const { readFileSync } = await import('node:fs');
+    expect((JSON.parse(readFileSync(paths().tasks, 'utf8')) as Array<{ id: string; state: string }>).find(t => t.id === 'td1')).toMatchObject({ state: 'dropped' });
+  });
+});
