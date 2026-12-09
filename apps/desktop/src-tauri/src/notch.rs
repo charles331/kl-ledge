@@ -192,6 +192,33 @@ fn hwnd_of(window: &WebviewWindow) -> Result<windows::Win32::Foundation::HWND, S
     Ok(windows::Win32::Foundation::HWND(raw as *mut core::ffi::c_void))
 }
 
+/// Gives the notch a hidden owner window, so it is not an application window: Windows only gives a taskbar button and
+/// an Alt+Tab entry to an unowned window, and so do the docks that rebuild the taskbar from window styles (Berth).
+/// `skipTaskbar` alone only deletes the button (`ITaskbarList::DeleteTab`): such a dock still listed the island as a
+/// second Ledge window, the topmost one, and a click on Ledge raised or minimized the island instead of the app.
+/// `WS_EX_TOOLWINDOW` would do the same but stops `WM_DPICHANGED` on Windows 11, and the island moves across monitors.
+#[cfg(windows)]
+fn own_by_hidden_window(window: &WebviewWindow) {
+    if let Ok(hwnd) = hwnd_of(window) {
+        if let Err(e) = own_by_hidden(hwnd) { eprintln!("notch: no hidden owner: {e}"); }
+    }
+}
+
+#[cfg(not(windows))]
+fn own_by_hidden_window(_window: &WebviewWindow) {}
+
+/// Creates a never-shown window (the system STATIC class, no webview) and makes it `hwnd`'s owner. It lives as long as
+/// the app: a hidden owner is never minimized, so the owned window is never hidden with it.
+#[cfg(windows)]
+fn own_by_hidden(hwnd: windows::Win32::Foundation::HWND) -> windows::core::Result<()> {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, SetWindowLongPtrW, GWLP_HWNDPARENT, WINDOW_EX_STYLE, WS_POPUP};
+    let owner = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("Ledge notch owner"), WS_POPUP, 0, 0, 0, 0, None, None, None, None) }?;
+    // GWLP_HWNDPARENT on a top-level window sets its owner, not a parent: the notch stays a top-level window.
+    unsafe { SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner.0 as isize) };
+    Ok(())
+}
+
 #[cfg(windows)]
 fn place_window(window: &WebviewWindow, x: i32, y: i32, w: u32, h: u32) -> Result<(), String> {
     use windows::Win32::Foundation::HWND;
@@ -306,9 +333,30 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window(NOTCH) {
         let _ = w.set_always_on_top(true);
         let _ = w.set_ignore_cursor_events(true);
+        own_by_hidden_window(&w);
     }
     spawn_cursor_poller(app.handle().clone());
     Ok(())
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::own_by_hidden;
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, GetWindow, IsWindowVisible, GW_OWNER, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    };
+
+    #[test] fn the_notch_gets_a_hidden_owner_so_docks_do_not_list_it() {
+        let hwnd = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("Ledge"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 10, 10, None, None, None, None) }.unwrap();
+        assert!(unsafe { GetWindow(hwnd, GW_OWNER) }.map_or(true, |o| o.is_invalid()), "a fresh window has no owner");
+        own_by_hidden(hwnd).unwrap();
+        let owner = unsafe { GetWindow(hwnd, GW_OWNER) }.expect("owned");
+        assert!(!owner.is_invalid());
+        assert!(!unsafe { IsWindowVisible(owner) }.as_bool(), "the owner is never shown");
+        assert!(unsafe { IsWindowVisible(hwnd) }.as_bool(), "the owned window stays shown");
+        unsafe { let _ = DestroyWindow(hwnd); let _ = DestroyWindow(owner); }
+    }
 }
 
 #[cfg(test)]
