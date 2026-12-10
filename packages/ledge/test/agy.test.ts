@@ -7,6 +7,7 @@ import { AGY_EVENTS, AGY_GROUP, guardedHook, mergeAgyHooks } from '../src/cli/se
 import { removeAgyHooks } from '../src/cli/uninstall.js';
 import { launchArgs, RESUME_ARGS, startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
+import { parseLaunchArgs } from '../src/cli/launch.js';
 import { AGY_PANE_VAR, dropAgySettings, spawnSession } from '../src/spawn.js';
 import { parseAgyModels } from '../src/daemon/models.js';
 import { agyHookEdit } from '../src/daemon/files.js';
@@ -133,6 +134,8 @@ describe('agy launch', () => {
     expect((await launched(launchArgs({ tool: 'agy', prompt: 'fix the build', model: 'm' }))).join(' ')).not.toMatch(/agentMode|--settings|--mode\b/);
     expect(await launched(['--mode', 'plan'])).toEqual(['--mode', 'plan']);
     expect(await launched(['--mode=accept-edits'])).toEqual(['--mode=accept-edits']);
+    // `ledge agy -- --mode auto`, as the CLI reads it.
+    expect(await launched(parseLaunchArgs(['--', '--mode', 'auto']).args)).toEqual(['--mode', 'auto']);
     // A settings file stays a path, its content never copied: what it says about the mode is agy's to apply.
     expect(await launched(['--settings', '/home/dev/agy.json', '--mode', 'auto'])).toEqual(['--settings', '/home/dev/agy.json', '--mode', 'auto']);
     expect(await launched(['--settings', '{"model":"x"}'])).toEqual(['--settings', '{"model":"x"}']);
@@ -142,7 +145,10 @@ describe('agy launch', () => {
     const file = join(dir, 'ab12.json'); writeFileSync(file, '{}');
     dropAgySettings('ab12');
     expect(() => statSync(file)).toThrow();
+    // A session id is never a path: nothing outside the folder goes.
+    const outside = join(process.env.LEDGE_HOME!, 'x.json'); writeFileSync(outside, '{}');
     dropAgySettings('../x');
+    expect(statSync(outside).isFile()).toBe(true);
   });
 });
 
