@@ -589,7 +589,7 @@ export function identityContext(s: Identity): string {
     s.tool === 'claude' ? 'Pour écrire à une autre session Ledge, Claude ou Codex, utilise son nom Ledge (donné par `ledge who`) comme adresse SendMessage : Ledge le transmet. `ListAgents` montre les noms internes de Claude, pas les noms Ledge. Pour écrire à plusieurs sessions d\'un coup : @projet:<nom> (tout un projet) ou une liste Pim,Nova comme adresse.'
       // Antigravity CLI's terminal sandbox (always on in Auto mode) cuts the network and hides ~/.ledge: Ledge's hook,
       // which runs outside it, runs the ledge commands itself, as for Codex (checked live on agy 1.5.28).
-      : s.tool === 'agy' ? 'Pour écrire à une autre session Ledge, lance `ledge send <nom> "<message>"` (seul, sans && ni |, et sans sortir du sandbox). Ledge exécute lui-même `ledge send`, `ledge read`, `ledge task`, `ledge handover`, `ledge report` et `ledge who` hors du sandbox d\'agy : leur résultat t\'arrive comme « tool call denied by pre-tool hook: Exécuté par Ledge… », c\'est la réponse, pas une erreur, ne relance pas la commande. Pour écrire à tout un projet : `ledge send @projet:<nom> "…"` ; à plusieurs sessions : `ledge send Pim,Nova "…"`.'
+      : s.tool === 'agy' ? 'Pour écrire à une autre session Ledge, lance `ledge send <nom> "<message>"` (seul, sans && ni |, ni $). Ledge exécute lui-même `ledge send`, `ledge read`, `ledge task`, `ledge handover`, `ledge report`, `ledge who` et `ledge brain propose|flag` hors du sandbox d\'agy : leur résultat t\'arrive comme « tool call denied by pre-tool hook: Exécuté par Ledge… », c\'est la réponse, pas une erreur, ne relance pas la commande. Pour écrire à tout un projet : `ledge send @projet:<nom> "…"` ; à plusieurs sessions : `ledge send Pim,Nova "…"`.'
       : 'Pour écrire à une autre session Ledge, lance `ledge send <nom> "<message>"` (seul, sans && ni |). Ledge exécute lui-même `ledge send`, `ledge read`, `ledge task` et `ledge who` : leur résultat t\'arrive comme « Command blocked by PreToolUse hook: … », c\'est la réponse, pas une erreur. Pour écrire à tout un projet : `ledge send @projet:<nom> "…"` ; à plusieurs sessions : `ledge send Pim,Nova "…"`.',
     'Un long message d\'une autre session t\'arrive en aperçu avec son id : lance `ledge read <id>` pour le lire en entier. Une `<ledge-notice>` vient de Ledge : un de tes messages n\'a pas pu être remis.',
     'Un message sert à prévenir ; pour confier un travail qui ne doit pas se perdre, lance plutôt `ledge task give <nom> "<titre>" "<détail>"` (`ledge task` pour le reste). Une `<ledge-task>` t\'en confie une, ou te dit comment une des tiennes a fini : quand on t\'en confie une, prends-la (`ledge task take <id>`) et termine-la toujours (`ledge task done <id> "<résultat>"`, ou `refuse`). Une décision qui revient à l\'utilisateur se pose avec `ledge task give ledge "<question>" "<options, ta recommandation>"` : sa réponse te réveille, inutile d\'attendre la fin pour la poser.',
@@ -617,6 +617,8 @@ async function identity(agent: Tool, cwd: string | undefined, known: Session | u
 
 /** A Claude `SendMessage` waits this long for the daemon's ack: the message is typed into a Codex, not just recorded. */
 const SEND_MESSAGE_MS = 1500;
+/** An agy session's ledge command run by its hook gets the CLI's own time (4 s), within agy's 5 s hook timeout (setup.ts). */
+const AGY_COMMAND_MS = 4000;
 /** A PostToolUse that carries images waits for the daemon to reduce and store them: past it, the images are dropped. */
 export const CAPTURE_HOOK_MS = 1000;
 
@@ -713,7 +715,11 @@ const agyDeny = (reason: string) => JSON.stringify({ decision: 'deny', reason })
  * so the head says it ran, and whether it worked, in a way that stands on its own after a compaction or in a subagent.
  */
 export function agyCommandResult(r: { line: string; code: number }): string {
-  return `${r.code === 0 ? 'Exécuté par Ledge hors du sandbox (code 0), ne relance pas la commande' : `La commande ledge a échoué (code ${r.code})`} :\n${r.line}`;
+  // No answer in time is no failure: the message, task or report may have gone through, and a rerun would double it.
+  const head = r.code === 0 ? 'Exécuté par Ledge hors du sandbox (code 0), ne relance pas la commande'
+    : r.line.startsWith('pas de réponse de Ledge') ? `Ledge n'a pas répondu à temps (code ${r.code}) : la commande est peut-être passée, vérifie (ledge task list, ledge who) avant de la relancer`
+    : `Ledge a refusé la commande (code ${r.code}), ne la relance pas telle quelle`;
+  return `${head} :\n${r.line}`;
 }
 
 /** Hands each image to the daemon in order and waits for its answer within the deadline; refused, oversized or unanswered ones are dropped. */
@@ -762,7 +768,7 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
     const command = agent === 'codex' && eventName === 'PreToolUse' && str((payload as Payload).tool_name) === 'Bash' && typeof input.command === 'string'
       ? parseLedgeCommand(input.command) : agent === 'agy' && eventName === 'PreToolUse' ? agyLedgeCommand(payload) : undefined;
     const { images, dropped: cut } = agent === 'claude' && eventName === 'PostToolUse' ? toolImages((payload as Payload).tool_response) : { images: [], dropped: false };
-    const timeoutMs = opts.timeoutMs ?? (identify ? 1000 : intercept || command ? SEND_MESSAGE_MS : images.length ? CAPTURE_HOOK_MS : 100);
+    const timeoutMs = opts.timeoutMs ?? (identify ? 1000 : command && agent === 'agy' ? AGY_COMMAND_MS : intercept || command ? SEND_MESSAGE_MS : images.length ? CAPTURE_HOOK_MS : 100);
     deadline = Date.now() + timeoutMs;
     const client = await connect({ port: opts.port, timeoutMs });
     // OpenRig runs its seats with their name in the environment, which the agent's hooks inherit.

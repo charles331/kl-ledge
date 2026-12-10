@@ -15,7 +15,7 @@ export const DAEMON_DOWN = 'daemon not running (start a session with `ledge clau
  * command that reached the sandbox anyway was chained, or is one the hook does not run. `ANTIGRAVITY_AGENT` is set
  * outside the sandbox too: the hint stays conditional, lest an agent retry forever against a daemon really stopped.
  */
-export const AGY_SANDBOX_HINT = "if this runs in Antigravity CLI's terminal sandbox, the daemon is out of reach from there: run `ledge send`, `read`, `task`, `handover`, `report` or `who` alone (no &&, |, ; or redirection) and Ledge's hook runs it outside the sandbox; outside the sandbox, the daemon really is stopped";
+export const AGY_SANDBOX_HINT = "if this runs in Antigravity CLI's terminal sandbox, the daemon is out of reach from there: run `ledge send`, `read`, `task`, `handover`, `report`, `who` or `brain propose|flag` alone (no &&, |, ;, redirection, $, backquote, ~, * or backslash) and Ledge's hook runs it outside the sandbox; outside the sandbox, the daemon really is stopped";
 /** What a CLI command says when the daemon cannot be reached, with the sandbox hint under Antigravity CLI. */
 export const daemonDown = (base: string = DAEMON_DOWN, env: NodeJS.ProcessEnv = process.env): string =>
   env.ANTIGRAVITY_AGENT ? `${base} — ${AGY_SANDBOX_HINT}` : base;
