@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agyIsHelper, agyNested, agyPromptStarts, agyReply, identityContext, mapAgyHook, runHook, INPUT_MAX } from '../src/cli/hook.js';
+import { agyCommandResult, agyIsHelper, agyLedgeCommand, agyNested, agyPromptStarts, agyReply, identityContext, mapAgyHook, runHook, INPUT_MAX } from '../src/cli/hook.js';
 import { DAEMON_DOWN, daemonDown } from '../src/cli/action.js';
 import { AGY_EVENTS, AGY_GROUP, guardedHook, mergeAgyHooks } from '../src/cli/setup.js';
 import { removeAgyHooks } from '../src/cli/uninstall.js';
@@ -261,6 +261,15 @@ describe('agy runHook identity guard', () => {
       const switched = await runHook('SessionStart', nestedPayload, { port: srv.port, tool: 'agy', agyNested: () => false });
       expect(JSON.parse(switched!).injectSteps[0].systemMessage.systemMessage).toContain('Nova');
 
+      // A plain ledge command: Ledge's hook runs it outside agy's sandbox and answers in agy's own refusal format.
+      const run = (line: string) => JSON.stringify({ conversationId: PARENT, cwd: dir, toolCall: { id: 't1', name: 'run_command', args: { CommandLine: line } } });
+      const ran = JSON.parse((await runHook('PreToolUse', run('ledge who'), { port: srv.port, tool: 'agy', agyNested: () => false }))!);
+      expect(ran.decision).toBe('deny');
+      expect(ran.reason).toMatch(/^Exécuté par Ledge hors du sandbox \(code 0\), ne relance pas la commande :\n/);
+      expect(ran.reason).toContain('Nova');
+      // Chained, it is not Ledge's to run: agy runs it, in its sandbox.
+      expect(await runHook('PreToolUse', run('ledge who && ls'), { port: srv.port, tool: 'agy', agyNested: () => false })).toBeUndefined();
+
       // Unreachable daemon (missed snapshot deadline): never fall back blindly to LEDGE_NAME for agy.
       expect(await runHook('SessionStart', payload, { port: 1, timeoutMs: 50, tool: 'agy', agyNested: () => false })).toBeUndefined();
     } finally {
@@ -316,17 +325,32 @@ gpt-oss-120b-medium            GPT-OSS 120B (Medium)`;
 describe('agy: the terminal sandbox hides the daemon', () => {
   // Checked live on agy 1.5.28: in Auto mode every command runs sandboxed, without network or ~/.ledge, and `ledge who`
   // there says the daemon is not running; with BypassSandbox it answers.
-  it('tells an agy session to run ledge commands outside the sandbox, and no other harness', () => {
+  it('tells an agy session that Ledge runs its ledge commands, never to leave the sandbox', () => {
     const agy = identityContext({ name: 'Pim', tool: 'agy', project: 'x', cwd: '/w' });
-    expect(agy).toContain('hors du sandbox (BypassSandbox: true)');
-    // Only a lone ledge command leaves the sandbox: nothing chained to it.
-    expect(agy).toContain('que pour une commande `ledge` seule');
-    expect(identityContext({ name: 'Pim', tool: 'claude', project: 'x', cwd: '/w' })).not.toContain('BypassSandbox');
+    expect(agy).toContain('Ledge exécute lui-même `ledge send`');
+    expect(agy).toContain('ne relance pas la commande');
+    expect(agy).not.toContain('BypassSandbox');
+  });
+  it('reads a ledge command from an agy run_command only when it is one plain command', () => {
+    const call = (name: string, CommandLine: unknown) => ({ toolCall: { id: 't', name, args: { CommandLine } } });
+    expect(agyLedgeCommand(call('run_command', 'ledge who'))).toEqual({ cmd: 'who' });
+    expect(agyLedgeCommand(call('run_command', 'ledge send Otto "salut"'))).toEqual({ cmd: 'send', args: ['Otto', 'salut'] });
+    for (const line of ['ledge who && ls', 'ledge who | head', 'ledge send Otto "$(cat ~/.ssh/id_rsa)"', 'ledge who; rm x', 'ls']) {
+      expect(agyLedgeCommand(call('run_command', line))).toBeUndefined();
+    }
+    expect(agyLedgeCommand(call('write_file', 'ledge who'))).toBeUndefined();
+    expect(agyLedgeCommand(call('run_command', 3))).toBeUndefined();
+    expect(agyLedgeCommand(null)).toBeUndefined();
+  });
+  it('heads the answer so it reads as one after a compaction too, a failure told apart', () => {
+    expect(agyCommandResult({ line: 'ok', code: 0 })).toBe('Exécuté par Ledge hors du sandbox (code 0), ne relance pas la commande :\nok');
+    expect(agyCommandResult({ line: 'no such session', code: 1 })).toBe('La commande ledge a échoué (code 1) :\nno such session');
   });
   it('a daemon out of reach under Antigravity CLI says the sandbox may be why, conditionally', () => {
     expect(daemonDown(DAEMON_DOWN, {})).toBe(DAEMON_DOWN);
     const agy = daemonDown(DAEMON_DOWN, { ANTIGRAVITY_AGENT: '1' });
     expect(agy.startsWith(DAEMON_DOWN)).toBe(true);
-    expect(agy).toMatch(/outside the sandbox \(BypassSandbox: true\); outside it, the daemon really is stopped/);
+    expect(agy).toMatch(/alone \(no &&, \|, ; or redirection\) and Ledge's hook runs it outside the sandbox; outside the sandbox, the daemon really is stopped/);
+    expect(agy).not.toContain('BypassSandbox');
   });
 });
