@@ -10,7 +10,7 @@ import { launchArgs, RESUME_ARGS, startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
 import { parseLaunchArgs } from '../src/cli/launch.js';
 import { AGY_PANE_VAR, dropAgySettings, spawnSession } from '../src/spawn.js';
-import { parseAgyModels } from '../src/daemon/models.js';
+import { createModels, parseAgyModels } from '../src/daemon/models.js';
 import { agyHookEdit } from '../src/daemon/files.js';
 
 // Payloads as Antigravity CLI 1.5.17 sent them (probe of 2026-11-25), the folders shortened.
@@ -332,11 +332,36 @@ gpt-oss-120b-medium            GPT-OSS 120B (Medium)`;
     expect(parseAgyModels(text, 'gemini-4-neon-medium').find(m => m.isDefault)?.id).toBe('gemini-4-neon-medium');
   });
   it('ignores headings, usage and error lines that happen to have two columns', () => {
-    const noisy = `ID   Name\nUsage:  agy models\nError:  transient warning\n${text}`;
+    const noisy = `ID   Name\nUsage:  agy models\nError:  transient warning\nnon-zero exit code\n${text}`;
     expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('ID');
     expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('Usage:');
     expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('Error:');
+    expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('non-zero');
     expect(() => parseAgyModels('ID   Name\nUsage:  agy models\nError:  not logged in')).toThrow(/no model list/);
+  });
+  it('parses the single-tab TSV output that `agy models` prints without a TTY', async () => {
+    // Captured verbatim from `NO_COLOR=1 agy models | cat` on agy 1.5.28: without a TTY, id and label are separated by one tab.
+    const tsv = [
+      'gemini-4-neon-high\tGemini 4 Neon (High)',
+      'gemini-pro-orchestrator\tOrchestrator (Carbon)',
+      'claude-opus-5-5-high\tClaude Opus 5.5 (High)',
+      'claude-sonnet-5-5-medium\tClaude Sonnet 5.5 (Medium)'
+    ].join('\n');
+    const parsed = parseAgyModels(tsv, 'Gemini 4 Neon (High)');
+    expect(parsed).toEqual([
+      { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', isDefault: true },
+      { id: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)' },
+      { id: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
+      { id: 'claude-sonnet-5-5-medium', label: 'Claude Sonnet 5.5 (Medium)' }
+    ]);
+    const catalog = createModels({
+      run: async () => ({ code: 0, stdout: `${tsv}\n`, stderr: 'Fetching available models...\n' }),
+      readText: async () => JSON.stringify({ model: 'Claude Opus 5.5 (High)' })
+    });
+    const res = await catalog.list('agy');
+    expect(res.error).toBeUndefined();
+    expect(res.models.map(m => m.id)).toContain('claude-opus-5-5-high');
+    expect(res.models.find(m => m.isDefault)?.id).toBe('claude-opus-5-5-high');
   });
 });
 
