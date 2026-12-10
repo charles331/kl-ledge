@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agyIsHelper, agyNested, agyPromptStarts, agyReply, mapAgyHook, runHook, INPUT_MAX } from '../src/cli/hook.js';
+import { agyIsHelper, agyNested, agyPromptStarts, agyReply, identityContext, mapAgyHook, runHook, INPUT_MAX } from '../src/cli/hook.js';
+import { DAEMON_DOWN, daemonDown } from '../src/cli/action.js';
 import { AGY_EVENTS, AGY_GROUP, guardedHook, mergeAgyHooks } from '../src/cli/setup.js';
 import { removeAgyHooks } from '../src/cli/uninstall.js';
 import { launchArgs, RESUME_ARGS, startServer } from '../src/daemon/server.js';
@@ -309,5 +310,20 @@ gpt-oss-120b-medium            GPT-OSS 120B (Medium)`;
     expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('Usage:');
     expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('Error:');
     expect(() => parseAgyModels('ID   Name\nUsage:  agy models\nError:  not logged in')).toThrow(/no model list/);
+  });
+});
+
+describe('agy: the terminal sandbox hides the daemon', () => {
+  // Checked live on agy 1.5.28: in Auto mode every command runs sandboxed, without network or ~/.ledge, and `ledge who`
+  // there says the daemon is not running; with BypassSandbox it answers.
+  it('tells an agy session to run ledge commands outside the sandbox, and no other harness', () => {
+    expect(identityContext({ name: 'Pim', tool: 'agy', project: 'x', cwd: '/w' })).toContain('hors du sandbox (BypassSandbox: true)');
+    expect(identityContext({ name: 'Pim', tool: 'claude', project: 'x', cwd: '/w' })).not.toContain('BypassSandbox');
+  });
+  it('a daemon out of reach under Antigravity CLI says the sandbox may be why, conditionally', () => {
+    expect(daemonDown(DAEMON_DOWN, {})).toBe(DAEMON_DOWN);
+    const agy = daemonDown(DAEMON_DOWN, { ANTIGRAVITY_AGENT: '1' });
+    expect(agy.startsWith(DAEMON_DOWN)).toBe(true);
+    expect(agy).toMatch(/outside the sandbox \(BypassSandbox: true\); outside it, the daemon really is stopped/);
   });
 });

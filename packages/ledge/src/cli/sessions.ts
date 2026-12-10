@@ -1,6 +1,6 @@
 import { isArchived, isStoppedOmpSeat, projectOf, type Projects, type Session } from '@ledge/protocol';
 import { connect, type Client } from '../client.js';
-import { callerOf, DAEMON_DOWN, resultLine, runOnClient, type ActionResult } from './action.js';
+import { callerOf, daemonDown, resultLine, runOnClient, type ActionResult } from './action.js';
 
 // Desktop's « Gérer la session » from a shell (issue « gestion des sessions en CLI »): list the sessions with their ids, then
 // archive, restore, resume, rename, file or delete them through `action.run`, so the daemon applies its own rules (#93).
@@ -69,7 +69,7 @@ export async function runStatus(args: string[], opts: { port?: number } = {}): P
   if (args.some(a => a !== '--all' && a !== '--json')) return { line: SESSIONS_USAGE, code: 1 };
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: 800 }); }
-  catch { return { line: DAEMON_DOWN, code: 1 }; }
+  catch { return { line: daemonDown(), code: 1 }; }
   try {
     const { sessions, projects } = await sessionsOnClient(client);
     const all = args.includes('--all');
@@ -126,7 +126,7 @@ export async function runSessionCommand(cmd: Command, args: string[], opts: { po
   if (!parsed) return { line: SESSIONS_USAGE, code: args.length ? 1 : 0 };
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: 1500 }); }
-  catch { return { line: DAEMON_DOWN, code: 1 }; }
+  catch { return { line: daemonDown(), code: 1 }; }
   const by = callerOf(opts.env ?? process.env);
   const targets = cmd === 'rename' || cmd === 'move' ? [parsed.words] : parsed.words.map(w => [w]);
   const lines: string[] = [];

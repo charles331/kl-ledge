@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { LEDGE_GIVER, TASK_TEXT_MAX } from '@ledge/protocol';
 import { connect } from '../client.js';
-import { runOnClient } from './action.js';
+import { runOnClient, daemonDown } from './action.js';
 import { CODEX_HOOK_VAR } from '../spawn.js';
 
 export const DECIDE_USAGE = `ledge decide                       les décisions que les sessions attendent de toi
@@ -24,7 +24,7 @@ export async function runDecide(args: string[], opts: { port?: number; env?: Nod
   if (env.LEDGE_SESSION || env[CODEX_HOOK_VAR]) return { line: "refusé : ledge decide est la réponse de l'utilisateur, pas celle d'une session", code: 1 };
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: DECIDE_MS }); }
-  catch { return { line: 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)', code: 1 }; }
+  catch { return { line: daemonDown(), code: 1 }; }
   try {
     if (op.op === 'list') {
       client.send({ type: 'task.cmd', rid: randomUUID(), by: LEDGE_GIVER, op: 'list' });

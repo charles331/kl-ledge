@@ -9,6 +9,7 @@ import { CODEX_HOOK_VAR } from '../spawn.js';
 import { presentedKey } from '../auth.js';
 import { defaultLang, loadSettings, type Settings } from '../tui/settings.js';
 import type { Lang } from '../tui/i18n/lang.js';
+import { daemonDown } from './action.js';
 
 /** The language of `ledge routine`'s words: the TUI's own setting (`~/.ledge/tui.json`), else the locale, as `ledge tui` picks it,
  *  so the user has one setting for both. */
@@ -324,7 +325,7 @@ export async function runRoutine(args: string[], opts: { port?: number; env?: No
   const left = () => Math.max(0, deadline - Date.now());
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: left() }); }
-  catch { return { line: TEXT[lang].noDaemon, code: 1 }; }
+  catch { return { line: daemonDown(TEXT[lang].noDaemon), code: 1 }; }
   const key = presentedKey(env);
   try { return await routineOnClient(client, args, { ...(by ? { by } : {}), ...(key ? { key } : {}), ms: left(), lang, ...(opts.cwd ? { cwd: opts.cwd } : {}) }); }
   finally { await client.close(); }

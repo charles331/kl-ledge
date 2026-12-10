@@ -9,6 +9,15 @@ import { presentedKey } from '../auth.js';
 
 export const CLOSE_USAGE = 'ledge close <session>… [--json]                 fermer proprement des sessions (leur conversation reste reprenable)';
 export const DAEMON_DOWN = 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)';
+/**
+ * Antigravity CLI runs commands in a terminal sandbox (always in its Auto mode) that cuts the network and hides
+ * ~/.ledge, so the daemon looks stopped from there. `ANTIGRAVITY_AGENT` is set outside the sandbox too: the hint stays
+ * conditional, lest an agent retry forever against a daemon that really is stopped.
+ */
+export const AGY_SANDBOX_HINT = "if this runs in Antigravity CLI's terminal sandbox, the daemon is out of reach from there: run this ledge command again outside the sandbox (BypassSandbox: true); outside it, the daemon really is stopped";
+/** What a CLI command says when the daemon cannot be reached, with the sandbox hint under Antigravity CLI. */
+export const daemonDown = (base: string = DAEMON_DOWN, env: NodeJS.ProcessEnv = process.env): string =>
+  env.ANTIGRAVITY_AGENT ? `${base} — ${AGY_SANDBOX_HINT}` : base;
 /** A deadline, not a delay: a clean close waits for the prompt, then for the exit. */
 export const RUN_MS = 60_000;
 
@@ -66,7 +75,7 @@ export async function runClose(args: string[], opts: { port?: number; env?: Node
   if (!parsed) return { line: CLOSE_USAGE, code: args.length ? 1 : 0 };
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: 1500 }); }
-  catch { return { line: DAEMON_DOWN, code: 1 }; }
+  catch { return { line: daemonDown(), code: 1 }; }
   const by = callerOf(opts.env ?? process.env);
   const lines: string[] = [];
   try {

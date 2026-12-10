@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BRIEF_MAX } from '@ledge/protocol';
 import { connect, type Client } from '../client.js';
 import { CODEX_HOOK_VAR } from '../spawn.js';
+import { daemonDown } from './action.js';
 
 export const HANDOVER_USAGE = `ledge handover "<bilan>"   ton bilan de relève, quand Ledge te le demande (fait, en cours, suite, pièges, fichiers clés)
 ledge handover show        relire le bilan de la session dont tu as pris la relève`;
@@ -40,7 +41,7 @@ export async function runHandover(args: string[], opts: { port?: number; env?: N
   const left = () => Math.max(0, deadline - Date.now());
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: left() }); }
-  catch { return { line: 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)', code: 1 }; }
+  catch { return { line: daemonDown(), code: 1 }; }
   try { return await handoverOnClient(client, args, by, left()); }
   finally { await client.close(); }
 }

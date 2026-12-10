@@ -3,6 +3,7 @@ import { HELD_TEXT, LEDGE_GIVER, TASK_TEXT_MAX, TASK_TITLE_MAX, taskClosed, type
 import { connect, type Client } from '../client.js';
 import { presentedKey } from '../auth.js';
 import { bareArgs, IN_SESSION, refusalLine, senderOf } from './from.js';
+import { daemonDown } from './action.js';
 
 export const TASK_USAGE = `ledge task give <nom> "<titre>" ["<détail>"]   confier un travail à une session
 ledge task give ledge "<question>" "<options, recommandation>"   une décision pour l'utilisateur ; sa réponse te réveille
@@ -126,7 +127,7 @@ export async function runTask(args: string[], opts: { port?: number; env?: NodeJ
   const left = () => Math.max(0, deadline - Date.now());
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: left() }); }
-  catch { return { line: 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)', code: 1 }; }
+  catch { return { line: daemonDown(), code: 1 }; }
   try { return await taskOnClient(client, args, by, left(), external ? undefined : presentedKey(env), external, rid); }
   finally { await client.close(); }
 }

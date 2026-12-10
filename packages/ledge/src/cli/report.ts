@@ -6,6 +6,7 @@ import { REPORT_REPO, ReportRequestSchema, RigSeatNameSchema, type ReportKind } 
 import { connect, type Client } from '../client.js';
 import { CODEX_HOOK_VAR } from '../spawn.js';
 import { presentedKey } from '../auth.js';
+import { daemonDown } from './action.js';
 
 export const REPORT_USAGE = `ledge report bug "<titre>" "<détail>"       signaler un bug de Ledge (l'utilisateur crée l'issue, ou non)
 ledge report feature "<titre>" "<détail>"   proposer une idée pour Ledge (idem)
@@ -64,7 +65,7 @@ export async function runReport(args: string[], opts: { port?: number; env?: Nod
   if (!who) return { line: 'ledge report marche dans une session lancée par Ledge ou un siège OpenRig : sinon, utilise le bouton « Signaler » de Ledge', code: 1 };
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: REPORT_MS }); }
-  catch { return { line: 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)', code: 1 }; }
+  catch { return { line: daemonDown(), code: 1 }; }
   try { return await reportOnClient(client, args, who, REPORT_MS); }
   finally { await client.close(); }
 }

@@ -2,6 +2,7 @@ import type { PeerStatus, Projects, Session } from '@ledge/protocol';
 import { isArchived, isStoppedOmpSeat, projectOf, recipientOf, seatOf, type OpenRigState } from '@ledge/protocol';
 import { basename } from 'node:path';
 import { connect, type Client } from '../client.js';
+import { daemonDown } from './action.js';
 
 /** The directory of the sessions an agent can reach (#20): the live ones, not archived, and the stopped OMP seats of OpenRig
  *  (`exited`), so an agent sees that one will not answer; `self` (LEDGE_SESSION) marked `*`. Its project is the daemon's project (`projects`, the name `@projet:` takes) when the session is in one, else the
@@ -106,7 +107,7 @@ export function seatRows(state: OpenRigState | undefined, known: ReadonlySet<str
 export async function printWho(opts: { port?: number; self?: string; json?: boolean; allMachines?: boolean } = {}): Promise<string> {
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: 800 }); }
-  catch { return 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)'; }
+  catch { return daemonDown(); }
   try {
     if (!opts.json) return await whoOnClient(client, opts.self ?? process.env.LEDGE_SESSION);
     const { reachable, sessionRow, sessionsOnClient } = await import('./sessions.js');
