@@ -69,7 +69,6 @@ main{padding:20px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap
 .agent small b{color:var(--foreground);font-weight:600}
 .field{border:1px solid var(--input);border-radius:8px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 .field .k{color:var(--muted-foreground)}
-.hintline{grid-column:2;color:var(--muted-foreground);font-size:11.5px;margin-top:-6px}
 /* Réglages */
 .setrow{display:grid;grid-template-columns:220px 1fr;gap:14px;align-items:start}
 .setrow .h{font-weight:600}.setrow .h small{display:block;font-weight:400;color:var(--muted-foreground);font-size:11.5px;margin-top:3px}
@@ -128,7 +127,7 @@ const T = {
     working: 'au travail', ask: 'votre accord', idle: 'disponible', head: 'tête · 16 px',
     s2: 'Nouvelle session (Desktop)', s2w: 'Antigravity CLI vient après Cursor Agent, avant OMP. Il prend un modèle, un effort et plusieurs dossiers, comme Claude Code.',
     agent: 'Agent', model: 'Modèle', effort: 'Effort', folders: 'Dossiers', limit: 'Limite 5 h', nolimit: 'Pas de limite lue',
-    agyModel: 'Gemini 4 Neon (Medium)', agyHint: 'Démarre en mode « demander » : chaque commande et chaque modification attend ton accord.',
+    agyModel: 'Gemini 4 Neon (Medium)',
     s3: 'Réglages › Général', s3w: 'L’agent par défaut des nouvelles sessions et des routines : Antigravity CLI rejoint la liste.',
     defTool: 'Agent par défaut', defToolH: 'Celui que « Nouvelle session » choisit d’abord.',
     s4: 'Explorateur et onglet de session', s4w: 'Une session agy porte sa mascotte et son logo comme les autres ; ses états viennent de son terminal et de ses hooks.',
@@ -154,7 +153,7 @@ const T = {
     working: 'working', ask: 'your approval', idle: 'available', head: 'head · 16 px',
     s2: 'New session (Desktop)', s2w: 'Antigravity CLI comes after Cursor Agent, before OMP. It takes a model, an effort and several folders, like Claude Code.',
     agent: 'Agent', model: 'Model', effort: 'Effort', folders: 'Folders', limit: '5 h limit', nolimit: 'No limit read',
-    agyModel: 'Gemini 4 Neon (Medium)', agyHint: 'Starts in the asking mode: every command and every edit waits for your approval.',
+    agyModel: 'Gemini 4 Neon (Medium)',
     s3: 'Settings › General', s3w: 'The default agent of new sessions and routines: Antigravity CLI joins the list.',
     defTool: 'Default agent', defToolH: 'The one “New session” picks first.',
     s4: 'Explorer and session tab', s4w: 'An agy session wears its mascot and logo like the others; its states come from its terminal and its hooks.',
@@ -216,8 +215,7 @@ function render() {
   const s2 = `<div class="modal"><span class="lbl">${x.agent}</span><div class="agents">${TOOLS.map((t, i) => `<div class="agent ${t[0] === 'agy' ? 'on' : ''}"><span class="an">${markOf(t)}${t[1]}</span><small>${t[3]}</small><small>${t[0] === 'agy' ? x.nolimit : `${x.limit} <b>${[34, 12, 8, 0, 0][i]} %</b>`}</small></div>`).join('')}</div>
     <span class="lbl">${x.model}</span><div class="field"><span>${x.agyModel}</span><span class="k">▾</span></div>
     <span class="lbl">${x.effort}</span><div class="field"><span>medium</span><span class="k">▾</span></div>
-    <span class="lbl">${x.folders}</span><div class="field"><span class="mono">~/work/shop · ~/work/shared</span><span class="k">+</span></div>
-    <span class="hintline">${x.agyHint}</span></div>`;
+    <span class="lbl">${x.folders}</span><div class="field"><span class="mono">~/work/shop · ~/work/shared</span><span class="k">+</span></div></div>`;
   const s3 = `<div class="setrow"><div class="h">${x.defTool}<small>${x.defToolH}</small></div><div class="segbig">${TOOLS.map(t => `<button class="${t[0] === 'agy' ? 'on' : ''}">${markOf(t)}${t[1]}</button>`).join('')}</div></div>`;
   const s4 = `<div class="explore"><div class="tree"><div class="proj">shop</div>
     <div class="sess on">${bot('spark', 18, 'wide', true)}<span class="nm">Nova</span><span class="tp">${x.topicA}</span><span class="st ask">${x.asking}</span></div>

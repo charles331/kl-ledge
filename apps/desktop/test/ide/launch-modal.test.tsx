@@ -278,7 +278,7 @@ describe('LaunchModal', () => {
   });
 });
 
-it('offers Antigravity after Cursor with its Google identity and asking hint', async () => {
+it('offers Antigravity after Cursor with its Google identity, and no mode hint: agy keeps its own mode', async () => {
   const user = userEvent.setup();
   render(ui(props()));
   const buttons = within(screen.getByRole('group', { name: 'Agent' })).getAllByRole('button');
@@ -287,5 +287,5 @@ it('offers Antigravity after Cursor with its Google identity and asking hint', a
   expect(agy).toHaveTextContent('Google');
   expect(agy).toHaveTextContent('Pas de limite lue');
   await user.click(agy);
-  expect(screen.getByText('Démarre en mode « demander » : chaque commande et chaque modification attend ton accord.')).toBeVisible();
+  expect(screen.queryByText(/mode « demander »/)).toBeNull();
 });

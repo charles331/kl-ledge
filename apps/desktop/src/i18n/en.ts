@@ -1350,7 +1350,6 @@ export const en: Messages = {
     isDefault: 'Preselected for your next sessions.', defaultStays: (n) => `Your default stays ${n}.`, setDefault: (n) => `Make ${n} the default`, doneChoosing: 'Done',
     onlyThisOne: (n) => `For this session only. Default: ${n}.`, backToDefault: 'Back to the default',
     switched: (n) => `${n} for this session. Instruction, project and repositories kept; model back to the agent’s default.`, defaultSaved: (n) => `${n} will be preselected for the next sessions.`,
-    agyHint: 'Starts in the asking mode: every command and every edit waits for your approval.',
     ompNative: 'The conversation is driven in Ledge. Only the free shell remains, with no OMP terminal to follow.',
     approval: 'Permissions', approvalOutdated: 'Update Ledge on this machine to choose OMP’s permissions: it will ask before every write or command.',
     approvals: { 'always-ask': ['Ask', 'Before every write or command'], write: ['Auto files', 'Writes without asking, asks before commands'], yolo: ['Auto', 'Approves everything, commands included'] },

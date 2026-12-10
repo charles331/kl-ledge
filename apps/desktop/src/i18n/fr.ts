@@ -1441,7 +1441,6 @@ export const fr = {
     isDefault: 'Présélectionné pour vos prochaines sessions.', defaultStays: (n: string) => `Votre défaut reste ${n}.`, setDefault: (n: string) => `Définir ${n} par défaut`, doneChoosing: 'Terminer le choix',
     onlyThisOne: (n: string) => `Pour cette session uniquement. Défaut : ${n}.`, backToDefault: 'Revenir au défaut',
     switched: (n: string) => `${n} pour cette session. Consigne, projet et dépôts conservés ; modèle remis au défaut de l’agent.`, defaultSaved: (n: string) => `${n} sera présélectionné pour les prochaines sessions.`,
-    agyHint: 'Démarre en mode « demander » : chaque commande et chaque modification attend ton accord.',
     ompNative: 'Conversation pilotée dans Ledge. Seul le shell libre reste disponible, sans suivi terminal OMP.',
     approval: 'Autorisations', approvalOutdated: 'Mettez à jour Ledge sur cette machine pour choisir les autorisations d’OMP : il demandera avant chaque écriture ou commande.',
     approvals: { 'always-ask': ['Demander', 'Avant chaque écriture ou commande'], write: ['Fichiers auto', 'Écrit sans demander, demande avant les commandes'], yolo: ['Auto', 'Approuve tout, commandes comprises'] } as Record<OmpApproval, readonly [string, string]>,

@@ -205,7 +205,6 @@ export function LaunchComposer(p: {
               <small className="chip-hint">{t.launch.approvals[form.approval][1]}</small>
             </fieldset>
           ) : online && <small className="models-note">{t.launch.approvalOutdated}</small>)}
-          {form.tool === 'agy' && <p className="harness-native">{t.launch.agyHint}</p>}
           {form.tool === 'omp' && <p className="harness-native">{t.launch.ompNative}</p>}
           <p className="harness-live" role="status">{feedback}</p>
         </section>
