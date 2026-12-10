@@ -1,7 +1,6 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Session, Tool } from '@ledge/protocol';
 import { pickName } from '@ledge/protocol';
 import { paths } from './paths.js';
@@ -13,92 +12,14 @@ import { claudeTranscriptPath } from './daemon/transcript.js';
 export type TmuxTool = Exclude<Tool, 'omp'>;
 export const AGENT_BIN: Record<Tool, string> = { claude: 'claude', codex: 'codex', cursor: 'cursor-agent', omp: 'omp', agy: 'agy' };
 
-/** Antigravity CLI arguments that explicitly choose its permission mode themselves: Ledge then sets none. */
-const AGY_OWN_MODE = /^(--mode|--dangerously-skip-permissions)(=|$)/;
 /**
- * Reads a `--settings` JSON object, inline or from a file path (`~/` is the home folder, as a shell would expand it);
- * null when invalid, unreadable, or not an object. `file` says it came from a file.
+ * Removes the private settings file Ledge 0.73 and before wrote for an agy session (a copy of a user's `--settings`
+ * file with `agentMode` added), once that session is gone. Ledge now passes agy's arguments untouched and writes none.
  */
-function parseAgySettings(value: string, cwd?: string): { settings: Record<string, unknown>; file: boolean } | null {
-  let parsed: unknown; let file = false;
-  try { parsed = JSON.parse(value); } catch {
-    const path = value === '~' || value.startsWith('~/') ? join(homedir(), value.slice(1)) : cwd ? resolve(cwd, value) : value;
-    try { parsed = JSON.parse(readFileSync(path, 'utf8')); file = true; }
-    catch { return null; }
-  }
-  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { settings: parsed as Record<string, unknown>, file } : null;
-}
-
-/**
- * Where settings read from a user's file go once `agentMode` is added: a file only its owner reads, in Ledge's folder,
- * one per session (`dropAgySettings` removes it with the session), else named after its content. Its content (tokens
- * an MCP server needs, say) never reaches the command line, where `ps` and tmux's `pane_start_command` would show it.
- * Unwritable, the launch fails: agy is never started without the asking mode, nor with the settings in clear.
- */
-function privateSettingsFile(json: string, session?: string): string {
-  const dir = join(paths().dir, 'agy-settings');
-  const file = join(dir, `${session ?? createHash('sha256').update(json).digest('hex').slice(0, 16)}.json`);
-  try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(file, json, { mode: 0o600 });
-    chmodSync(file, 0o600);
-  } catch (e) {
-    throw new Error(`agy settings could not be written to ${file}: ${(e as Error).message}`);
-  }
-  return file;
-}
-
-/** Removes the private settings file of an agy session, once the session is gone (nothing when it has none). */
 export function dropAgySettings(session: string): void {
   if (!/^[\w-]+$/.test(session)) return;
   try { rmSync(join(paths().dir, 'agy-settings', `${session}.json`), { force: true }); } catch { /* already gone */ }
 }
-
-/**
- * Antigravity CLI starts in Auto mode, which runs edits and the commands it deems safe without asking; Ledge starts it
- * in the mode that asks, as it does OMP, unless the arguments pick a mode (`--mode`, `--dangerously-skip-permissions`,
- * or `--settings` setting `agentMode`). When `--settings` carries a JSON object (inline or as a file path) without
- * `agentMode`, `agentMode: ""` is merged into it so the user's other settings stay and the asking mode is never
- * silently lost.
- */
-export function withAgentMode(tool: Tool, args: string[], cwd?: string, session?: string): string[] {
-  if (tool !== 'agy') return args;
-  let settingsAt = -1;
-  let settingsInline = false;
-  let settingsValue = '';
-  // Only options count, never the value an option takes: a first prompt (`-i`) reading `--mode` picks no mode.
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (AGY_TAKES_VALUE.has(a)) { i++; continue; }
-    if (AGY_OWN_MODE.test(a)) return args;
-    if (a === '--settings' && i + 1 < args.length) {
-      settingsAt = i; settingsInline = false; settingsValue = args[i + 1]!; i++;
-    } else if (a.startsWith('--settings=')) {
-      settingsAt = i; settingsInline = true; settingsValue = a.slice('--settings='.length);
-    }
-  }
-  if (settingsAt >= 0) {
-    const parsed = parseAgySettings(settingsValue, cwd);
-    // Unreadable file, invalid JSON, or non-object value: leave untouched so agy reports it without a duplicate flag.
-    if (!parsed || 'agentMode' in parsed.settings) return args;
-    const json = JSON.stringify({ agentMode: '', ...parsed.settings });
-    // Inline JSON was on the command line already; a file's content stays in a file.
-    const merged = parsed.file ? privateSettingsFile(json, session) : json;
-    const out = [...args];
-    if (settingsInline) out[settingsAt] = `--settings=${merged}`;
-    else out[settingsAt + 1] = merged;
-    return out;
-  }
-  return ['--settings', '{"agentMode":""}', ...args];
-}
-/** Kept for callers/tests checking the prepended mode flags when no inline `--settings` is rewritten. */
-export function agentModeArgs(tool: Tool, args: string[]): string[] {
-  const out = withAgentMode(tool, args);
-  return out.length === args.length + 2 ? out.slice(0, 2) : [];
-}
-/** agy's options that take the next argument as their value (agy --help, 1.5.17). */
-const AGY_TAKES_VALUE: ReadonlySet<string> = new Set(['-i', '--prompt-interactive', '-p', '--print', '--prompt', '--add-dir', '--model', '--effort',
-  '--conversation', '-r', '--resume', '--agent', '--project', '--log-file', '--input-format', '--output-format', '--json-schema', '--print-timeout']);
 
 /**
  * Marks the agy a session's pane runs, set on its own command (`env`), not in the tmux session's environment as
@@ -203,7 +124,7 @@ export async function spawnSession(opts: SpawnOptions): Promise<Session> {
   const tmuxSession = `ledge-${id}`;
   const agentSessionId = opts.command ? undefined : claudeSessionId(opts.tool, opts.args);
   const marker = opts.tool === 'agy' ? ['env', `${AGY_PANE_VAR}=${id}`] : [];
-  const agent = opts.command ?? [...marker, AGENT_BIN[opts.tool], ...agentIdArgs(opts.tool, id), ...(agentSessionId ? ['--session-id', agentSessionId] : []), ...withAgentMode(opts.tool, opts.args, opts.cwd, id)];
+  const agent = opts.command ?? [...marker, AGENT_BIN[opts.tool], ...agentIdArgs(opts.tool, id), ...(agentSessionId ? ['--session-id', agentSessionId] : []), ...opts.args];
   const env = opts.env ?? process.env;
   const transcriptPath = agentSessionId ? claudeTranscriptPath(opts.cwd, agentSessionId, env) : undefined;
   // With recordExit, sh runs the agent with its argv untouched ("$@") and writes its exit code to
@@ -212,15 +133,7 @@ export async function spawnSession(opts: SpawnOptions): Promise<Session> {
   const key = sessionKey(id);
   if (key && opts.tool === 'codex' && !opts.command) await writeSessionKeyFile(id, key);
   const paneEnv = agentEnv(env, { LEDGE_SESSION: id, LEDGE_TOOL: opts.tool, ...(key ? { [SESSION_KEY_VAR]: key } : {}), LEDGE_NAME: name, ...(opts.tool === 'codex' ? { [CODEX_ENV_VAR]: id } : {}) });
-  // No session, no one to remove the private settings file written for it: it goes with the failed launch, unless a
-  // live session of that id (a duplicate refused by tmux) is the one using it.
-  try { await opts.tmux.newSession({ name: tmuxSession, cwd: opts.cwd, env: paneEnv, unset: unsetFor(paneEnv), command }); }
-  catch (e) {
-    let live = true;
-    try { live = await opts.tmux.hasSession(tmuxSession); } catch { /* unknown: keep the file */ }
-    if (!live) dropAgySettings(id);
-    throw e;
-  }
+  await opts.tmux.newSession({ name: tmuxSession, cwd: opts.cwd, env: paneEnv, unset: unsetFor(paneEnv), command });
   const at = now();
   return { id, name, tool: opts.tool, cwd: opts.cwd, project, title: `${name} · ${project}`, tmuxSession, state: 'starting', helpers: [], startedAt: at, lastActivityAt: at, source: 'launcher', ...(agentSessionId ? { agentSessionId } : {}), ...(transcriptPath ? { transcriptPath } : {}) };
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { agyIsHelper, agyNested, agyPromptStarts, agyReply, mapAgyHook, runHook, INPUT_MAX } from '../src/cli/hook.js';
@@ -7,7 +7,7 @@ import { AGY_EVENTS, AGY_GROUP, guardedHook, mergeAgyHooks } from '../src/cli/se
 import { removeAgyHooks } from '../src/cli/uninstall.js';
 import { launchArgs, RESUME_ARGS, startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
-import { AGY_PANE_VAR, agentModeArgs, dropAgySettings, spawnSession, withAgentMode } from '../src/spawn.js';
+import { AGY_PANE_VAR, dropAgySettings, spawnSession } from '../src/spawn.js';
 import { parseAgyModels } from '../src/daemon/models.js';
 import { agyHookEdit } from '../src/daemon/files.js';
 
@@ -121,73 +121,28 @@ describe('agy launch', () => {
     expect(launchArgs({ tool: 'agy', continue: true })).toEqual(['--continue']);
     expect(RESUME_ARGS.agy('abc')).toEqual(['--conversation', 'abc']);
   });
-  it('starts in the mode that asks, unless the arguments explicitly choose a mode', async () => {
-    expect(agentModeArgs('agy', [])).toEqual(['--settings', '{"agentMode":""}']);
-    expect(agentModeArgs('agy', ['--mode', 'auto'])).toEqual([]);
-    expect(agentModeArgs('agy', ['--dangerously-skip-permissions'])).toEqual([]);
-    expect(agentModeArgs('claude', [])).toEqual([]);
-    // A value is not an option: a first prompt or a folder reading `--mode` picks no mode.
-    expect(agentModeArgs('agy', ['-i', '--mode'])).toEqual(['--settings', '{"agentMode":""}']);
-    expect(agentModeArgs('agy', ['--add-dir', '--dangerously-skip-permissions'])).toEqual(['--settings', '{"agentMode":""}']);
-    expect(agentModeArgs('agy', launchArgs({ tool: 'agy', prompt: '--settings' }))).toEqual(['--settings', '{"agentMode":""}']);
-    expect(agentModeArgs('agy', ['--mode=plan'])).toEqual([]);
-    // Inline `--settings` without `agentMode` keeps the asking mode by merging `agentMode: ""` into it.
-    expect(withAgentMode('agy', ['--settings', '{"model":"Gemini 4 Neon (High)"}']))
-      .toEqual(['--settings', '{"agentMode":"","model":"Gemini 4 Neon (High)"}']);
-    expect(withAgentMode('agy', ['--settings={"model":"Gemini 4 Neon (High)"}']))
-      .toEqual(['--settings={"agentMode":"","model":"Gemini 4 Neon (High)"}']);
-    // Inline `--settings` with `agentMode` is left untouched.
-    expect(withAgentMode('agy', ['--settings', '{"agentMode":"auto"}']))
-      .toEqual(['--settings', '{"agentMode":"auto"}']);
-    // `--settings` pointing to a JSON file merges `agentMode: ""` unless the file already sets `agentMode`.
-    const dir = mkdtempSync(join(tmpdir(), 'agy-settings-'));
-    try {
-      const noMode = join(dir, 'no-mode.json');
-      const withMode = join(dir, 'with-mode.json');
-      const badJson = join(dir, 'bad.json');
-      writeFileSync(noMode, JSON.stringify({ model: 'Gemini 4 Neon (High)' }));
-      writeFileSync(withMode, JSON.stringify({ agentMode: 'auto', model: 'Gemini 4 Neon (High)' }));
-      writeFileSync(badJson, '{not-json');
-      // A file's content never goes on the command line (`ps`, tmux's pane_start_command): the merged settings go to a
-      // file only its owner reads, whose path is passed.
-      const merged = '{"agentMode":"","model":"Gemini 4 Neon (High)"}';
-      const privateFile = (arg: string) => {
-        expect(arg).not.toContain('Gemini');
-        expect(readFileSync(arg, 'utf8')).toBe(merged);
-        expect(statSync(arg).mode & 0o777).toBe(0o600);
-      };
-      const spaced = withAgentMode('agy', ['--settings', noMode]);
-      expect(spaced[0]).toBe('--settings'); privateFile(spaced[1]!);
-      const joined = withAgentMode('agy', [`--settings=${noMode}`]);
-      expect(joined[0]!.startsWith('--settings=')).toBe(true); privateFile(joined[0]!.slice('--settings='.length));
-      privateFile(withAgentMode('agy', ['--settings', 'no-mode.json'], dir)[1]!);
-      // `~/` is the home folder, as a shell would have expanded it.
-      const prevHome = process.env.HOME; process.env.HOME = dir;
-      try { privateFile(withAgentMode('agy', ['--settings', '~/no-mode.json'])[1]!); } finally { process.env.HOME = prevHome; }
-      // One file per session, removed with it.
-      const own = withAgentMode('agy', ['--settings', noMode], undefined, 'ab12')[1]!;
-      privateFile(own);
-      expect(own.endsWith('/agy-settings/ab12.json')).toBe(true);
-      dropAgySettings('ab12');
-      expect(() => statSync(own)).toThrow();
-      // A launch whose tmux session could not be made leaves no copy behind: no session would ever remove it.
-      let written = '';
-      const failing = (live: boolean) => ({ async newSession(o: { command: string[] }) { written = o.command[o.command.indexOf('--settings') + 1]!; throw new Error('tmux: no server'); }, async hasSession() { return live; } }) as unknown as Parameters<typeof spawnSession>[0]['tmux'];
-      await expect(spawnSession({ tool: 'agy', args: ['--settings', noMode], cwd: dir, tmux: failing(false), id: 'cd34', taken: { names: [], ids: [] } })).rejects.toThrow(/no server/);
-      expect(written.endsWith('/agy-settings/cd34.json')).toBe(true);
-      expect(() => statSync(written)).toThrow();
-      // Refused because a live session of that id exists: the file is that session's, it stays.
-      await expect(spawnSession({ tool: 'agy', args: ['--settings', noMode], cwd: dir, tmux: failing(true), id: 'cd34', taken: { names: [], ids: [] } })).rejects.toThrow(/no server/);
-      expect(statSync(written).isFile()).toBe(true);
-      dropAgySettings('cd34');
-      expect(withAgentMode('agy', ['--settings', withMode]))
-        .toEqual(['--settings', withMode]);
-      // Invalid JSON, unreadable file, or non-object JSON: left untouched without adding a duplicate `--settings`.
-      expect(withAgentMode('agy', ['--settings', badJson])).toEqual(['--settings', badJson]);
-      expect(withAgentMode('agy', ['--settings', '123'])).toEqual(['--settings', '123']);
-      expect(withAgentMode('agy', ['--settings', '"str"'])).toEqual(['--settings', '"str"']);
-      expect(withAgentMode('agy', ['--settings', '[1]'])).toEqual(['--settings', '[1]']);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+  it('leaves agy its own mode: no mode of Ledge\'s, and the user\'s --mode or --settings passed as given', async () => {
+    const launched = async (args: string[]) => {
+      let command: string[] = [];
+      const tmux = { async newSession(o: { command: string[] }) { command = o.command; } } as unknown as Parameters<typeof spawnSession>[0]['tmux'];
+      await spawnSession({ tool: 'agy', args, cwd: '/tmp', tmux, id: 'ab12', taken: { names: [], ids: [] } });
+      return command.slice(command.indexOf('agy') + 1);
+    };
+    // agy's own default (Auto) applies: an empty `agentMode` made every session ask for nearly every action.
+    expect(await launched([])).toEqual([]);
+    expect((await launched(launchArgs({ tool: 'agy', prompt: 'fix the build', model: 'm' }))).join(' ')).not.toMatch(/agentMode|--settings|--mode\b/);
+    expect(await launched(['--mode', 'plan'])).toEqual(['--mode', 'plan']);
+    expect(await launched(['--mode=accept-edits'])).toEqual(['--mode=accept-edits']);
+    // A settings file stays a path, its content never copied: what it says about the mode is agy's to apply.
+    expect(await launched(['--settings', '/home/dev/agy.json', '--mode', 'auto'])).toEqual(['--settings', '/home/dev/agy.json', '--mode', 'auto']);
+    expect(await launched(['--settings', '{"model":"x"}'])).toEqual(['--settings', '{"model":"x"}']);
+  });
+  it('removes the settings copy an older Ledge wrote for a session', () => {
+    const dir = join(process.env.LEDGE_HOME!, 'agy-settings'); mkdirSync(dir, { recursive: true });
+    const file = join(dir, 'ab12.json'); writeFileSync(file, '{}');
+    dropAgySettings('ab12');
+    expect(() => statSync(file)).toThrow();
+    dropAgySettings('../x');
   });
 });
 
