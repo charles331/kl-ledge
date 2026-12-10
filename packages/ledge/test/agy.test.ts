@@ -317,7 +317,10 @@ describe('agy: the terminal sandbox hides the daemon', () => {
   // Checked live on agy 1.5.28: in Auto mode every command runs sandboxed, without network or ~/.ledge, and `ledge who`
   // there says the daemon is not running; with BypassSandbox it answers.
   it('tells an agy session to run ledge commands outside the sandbox, and no other harness', () => {
-    expect(identityContext({ name: 'Pim', tool: 'agy', project: 'x', cwd: '/w' })).toContain('hors du sandbox (BypassSandbox: true)');
+    const agy = identityContext({ name: 'Pim', tool: 'agy', project: 'x', cwd: '/w' });
+    expect(agy).toContain('hors du sandbox (BypassSandbox: true)');
+    // Only a lone ledge command leaves the sandbox: nothing chained to it.
+    expect(agy).toContain('que pour une commande `ledge` seule');
     expect(identityContext({ name: 'Pim', tool: 'claude', project: 'x', cwd: '/w' })).not.toContain('BypassSandbox');
   });
   it('a daemon out of reach under Antigravity CLI says the sandbox may be why, conditionally', () => {
