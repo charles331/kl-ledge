@@ -1,0 +1,112 @@
+# Runs the Playwright e2e of the web apps on a GitHub runner (#96, point 11).
+# The island's suite is short and green, so it runs on every pull request and push to main that can change it.
+# Desktop's and the phone's suites are long and not yet green on a runner, so they run only when started by hand.
+# No check is required by the repository: whether a red run blocks a merge stays the owner's setting.
+name: E2E
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/overlay/**'
+      - 'packages/ui/**'
+      - 'packages/fleet/**'
+      - 'packages/protocol/**'
+      - 'scripts/e2e-port.ts'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/e2e.yml'
+  push:
+    # TEMPORARY for the triage run: the branch runs every suite on push. Removed before review.
+    branches: [ci/96-e2e]
+
+# A newer push to the same pull request or branch makes the older run pointless.
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Playwright's HTML report is written for the upload, never opened.
+  PLAYWRIGHT_HTML_OPEN: never
+
+jobs:
+  island:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter overlay exec playwright install --with-deps chromium
+      # Retries let a test that passes on its second try show as flaky rather than fail the run.
+      - run: pnpm --filter overlay exec playwright test --retries=2 --trace=retain-on-failure --reporter=list,html
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-island
+          path: |
+            apps/overlay/playwright-report
+            apps/overlay/e2e/.results
+          retention-days: 14
+
+  desktop:
+    # TEMPORARY for the triage run: `|| github.ref_name == 'ci/96-e2e'` goes before review.
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'ci/96-e2e'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # Desktop has about 470 tests: three shards keep each job near a quarter of an hour on a 4-core runner.
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter desktop exec playwright install --with-deps chromium
+      - run: pnpm --filter desktop exec playwright test --shard=${{ matrix.shard }}/3 --retries=2 --trace=retain-on-failure --reporter=list,html
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-desktop-${{ matrix.shard }}
+          path: |
+            apps/desktop/playwright-report
+            apps/desktop/e2e/.results
+          retention-days: 14
+
+  phone:
+    # TEMPORARY for the triage run: `|| github.ref_name == 'ci/96-e2e'` goes before review.
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'ci/96-e2e'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The phone's harness serves the built PWA, so the build comes first.
+      - run: pnpm --filter @ledge/mobile build
+      # WebKit stands in for the iPhone; the specs skip it only where it is not installed.
+      - run: pnpm --filter @ledge/mobile exec playwright install --with-deps chromium webkit
+      - run: pnpm --filter @ledge/mobile exec playwright test --retries=2 --trace=retain-on-failure --reporter=list,html
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-phone
+          path: |
+            apps/mobile/playwright-report
+            apps/mobile/test-results
+          retention-days: 14
