@@ -69,6 +69,11 @@ describe('Desktop Tauri config', () => {
     const w = conf.app.windows.find((x: { label: string }) => x.label === 'notch');
     expect(w).toMatchObject({ url: 'notch/index.html', transparent: true, decorations: false, alwaysOnTop: true, skipTaskbar: true, resizable: false, focus: false, shadow: false });
   });
+  it('builds the notch in code, owned by a hidden window, so docks that read window styles do not list it as a Ledge window', () => {
+    // Built from the config, tao gives an unowned window WS_EX_APPWINDOW and writes it back at every style change.
+    expect(conf.app.windows.find((x: { label: string }) => x.label === 'notch').create).toBe(false);
+    expect(readFileSync(resolve(root, 'src-tauri/src/notch.rs'), 'utf8')).toContain('.owner_raw(');
+  });
   it('gives the notch its own capability: shortcut, exit, monitor and events, and no updater', () => {
     expect(notchCaps.windows).toEqual(['notch']);
     for (const p of ['global-shortcut:allow-register', 'global-shortcut:allow-unregister', 'process:allow-exit', 'core:window:allow-primary-monitor', 'core:event:allow-listen']) expect(notchCaps.permissions).toContain(p);
