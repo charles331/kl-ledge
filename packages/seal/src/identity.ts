@@ -1,6 +1,7 @@
 import { concat } from './bytes.js';
 import { b64u, fromB64u } from './encoding.js';
 import { SealError } from './errors.js';
+import { isP256Point } from './point.js';
 
 const subtle = globalThis.crypto.subtle;
 const ALGO = { name: 'ECDH', namedCurve: 'P-256' } as const;
@@ -34,9 +35,14 @@ export async function importIdentity(pkcs8: string): Promise<Identity> {
   return { publicKey, privateKey };
 }
 
+/**
+ * The only way a peer's public key enters seal: every key agreement, fingerprint and key digest goes through it. The point
+ * is checked here (`isP256Point`), whatever the platform's WebCrypto would accept.
+ */
 export async function importPublicKey(publicKey: string): Promise<CryptoKey> {
   const raw = fromB64u(publicKey);
   if (raw.length !== 65 || raw[0] !== 0x04) throw new SealError('bad_key', 'not an uncompressed P-256 point');
+  if (!isP256Point(raw)) throw new SealError('bad_key', 'not a point on P-256');
   try {
     return await subtle.importKey('raw', raw, ALGO, true, []);
   } catch {
