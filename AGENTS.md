@@ -28,7 +28,7 @@ Workspace: `pnpm-workspace.yaml` (`packages/*`, `apps/*`). Package manager is `p
 
 ## Setup
 
-Node **24** is what CI (`.github/workflows/release.yml`) and Amplify (`amplify.yml`) install, and what the owner uses through nvm. Check `node -v` before testing: another `node` earlier on `PATH` will silently be 22. Published engines are lower: `@paradow/ledge` `>=22.13`, the relay `>=22` (the image is `node:22`).
+Node **24** is what CI (`.github/workflows/ci.yml`, `release.yml`) and Amplify (`amplify.yml`) install to build and test, and what the owner uses through nvm. Check `node -v` before testing: another `node` earlier on `PATH` will silently be 22. What runs Ledge is lower, and `engines` says so: `@paradow/ledge` `>=22.13` (`node:sqlite` unflagged; CI starts the CLI on 22.13.0), the relay `>=22` (its image is `node:22`; CI runs its tests and image builds on Node 22). There is no root `engines`: the relay's image installs the workspace on Node 22.
 
 ```sh
 nvm use 24
@@ -55,7 +55,7 @@ One project: `pnpm --filter <name> test`, `typecheck`, and `build` or `test:e2e`
 
 There is no lint or format script for TypeScript, and no ESLint, Prettier, Biome or Clippy config. Do not add one as a drive-by. `pnpm typecheck` is the static check. The two crates keep rustfmt's default style: run `cargo fmt --all` before committing Rust.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request (on its merge with the base branch) and on pushes to main, on Linux: `pnpm typecheck`, the tests (Desktop's in their own job), `cargo fmt --all --check` with the pinned Rust's rustfmt, and the CLI's bundle started on Node 22.13. Playwright and the Windows build are not in it.
+CI (`.github/workflows/ci.yml`) runs on every pull request (on its merge with the base branch) and on pushes to main, on Linux: `pnpm typecheck`, the tests (Desktop's in their own job), `cargo fmt --all --check` with the pinned Rust's rustfmt, the CLI's bundle started on Node 22.13, and the relay's tests and image builds on Node 22. Playwright (`e2e.yml`) and the Windows build are not in it.
 
 Verified on Node 24.23.0, from a clean tree:
 
@@ -128,7 +128,7 @@ Any visible change to Desktop, the island, the phone app or `ledge tui` starts f
 
 History uses `type(scope): summary`, often with an issue: `fix(ledge): … (#82)`, `fix(daemon): #66 — …`, `chore(site): …`, `test(desktop): …`, `feat/…`. Scopes seen: `ledge`, `daemon`, `desktop`, `mobile`, `protocol`, `site`, `setup`, `agy`. Messages are English, imperative, and say why. Nothing enforces this (no commitlint, no hook).
 
-GitHub merges show up as `Merge pull request #N`. Branch names look like `fix/issue82-update-restart`. `CONTRIBUTING.md` and `SECURITY.md` sit at the root, the PR and issue templates in `.github/`. There is no CODEOWNERS, Dependabot or Renovate. Two workflows: `.github/workflows/ci.yml` on pull requests and main (see Commands), and `.github/workflows/release.yml` (`v*` tags and `workflow_dispatch`, whose dry run builds the Windows app). Run the tests yourself before pushing all the same.
+GitHub merges show up as `Merge pull request #N`. Branch names look like `fix/issue82-update-restart`. `CONTRIBUTING.md` and `SECURITY.md` sit at the root, the PR and issue templates in `.github/`. There is no CODEOWNERS. Dependabot (`.github/dependabot.yml`) opens weekly grouped minor and patch updates for npm, Cargo and the actions; majors are ignored for now. A Cargo update is not compiled by `ci.yml`: a release dry run proves it. Three workflows: `.github/workflows/ci.yml` on pull requests and main (see Commands), `e2e.yml` (the island's Playwright on pull requests and main that touch it, Desktop's and the phone's by hand), and `.github/workflows/release.yml` (`v*` tags and `workflow_dispatch`, whose dry run builds the Windows app). Run the tests yourself before pushing all the same.
 
 A release is an annotated `vMAJOR.MINOR.PATCH` tag, only with the owner's go. The workflow stamps that version, publishes `@paradow/ledge` (and the relay only once it has a licence other than the placeholder check in `scripts/relay-pack.mjs`), builds the Windows installer, and fast-forwards `production` for Railway. `pnpm version:set` writes the same version into Desktop, the notch, both crates, `Cargo.lock`, the CLI, the relay and the site. It does not touch `protocol`, `fleet`, `ui`, `seal` or `mobile`.
 
