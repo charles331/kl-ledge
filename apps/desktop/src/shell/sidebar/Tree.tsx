@@ -181,6 +181,18 @@ export function RoutineClock({ of }: { of: { tip: string; onClick(): void } | nu
   );
 }
 
+/**
+ * A row's fold chevron. It lives at module level so that a render of the tree keeps the same button: one defined inside the tree
+ * was a new component on every render, so its button was remounted, lost its focus, and its turn never animated.
+ */
+function Chevron({ open, label, onClick }: { open: boolean; label: string; onClick: () => void }): JSX.Element {
+  return (
+    <button type="button" tabIndex={-1} className="st-chev" aria-label={label} onClick={e => { e.stopPropagation(); onClick(); }}>
+      <span className={open ? 'open' : undefined}><Icon d={ICONS.chevronRight.d} size={12} /></span>
+    </button>
+  );
+}
+
 export function Tree(p: {
   groups: ProjectGroup[];
   /** « Contexte max »: past it a row says its context, compactly (docs/mockups/ledge-harness-usage.html, « ◔ 88 % »). */
@@ -351,12 +363,6 @@ export function Tree(p: {
     else done = false;
     if (done) { e.preventDefault(); e.stopPropagation(); }
   };
-
-  const Chevron = ({ open, label, onClick }: { open: boolean; label: string; onClick: () => void }) => (
-    <button type="button" tabIndex={-1} className="st-chev" aria-label={label} onClick={e => { e.stopPropagation(); onClick(); }}>
-      <span className={open ? 'open' : undefined}><Icon d={ICONS.chevronRight.d} size={12} /></span>
-    </button>
-  );
 
   const agentRows = (s: Session, depth: number, parentKey: string, helper?: Helper): ReactNode[] => {
     // Issue #47: a finished subagent leaves the tree (the session's thread keeps it).

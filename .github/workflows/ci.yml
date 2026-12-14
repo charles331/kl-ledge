@@ -32,12 +32,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
 
-  # Biome's opt-in list of bug rules (biome.jsonc), as annotations on the pull request. Not blocking while findings
-  # remain: the job shows red, the run stays green. Remove continue-on-error once `pnpm lint` finds nothing.
+  # Biome's opt-in list of bug rules (biome.jsonc), as annotations on the pull request. A finding fails the run.
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
