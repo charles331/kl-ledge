@@ -10,7 +10,8 @@ pub fn by_default(debug: bool, marker_exists: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn launch_at_login_is_switched_on_once_by_an_installed_build() {
+    #[test]
+    fn launch_at_login_is_switched_on_once_by_an_installed_build() {
         assert!(by_default(false, false));
         assert!(!by_default(false, true));
         assert!(!by_default(true, false));

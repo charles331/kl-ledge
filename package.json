@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "pnpm -r test && vitest run --config vitest.scripts.config.ts",
+    "test": "pnpm -r --workspace-concurrency=1 test && vitest run --config vitest.scripts.config.ts",
     "version:set": "node scripts/set-version.mjs",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck"

@@ -46,14 +46,16 @@ Root scripts (`package.json`):
 
 | Command | What it runs |
 |---|---|
-| `pnpm test` | `pnpm -r test`, then `vitest run --config vitest.scripts.config.ts` (`test/*.test.ts`) |
+| `pnpm test` | `pnpm -r --workspace-concurrency=1 test` (one project at a time: side by side, timing-bound tests time out), then `vitest run --config vitest.scripts.config.ts` (`test/*.test.ts`) |
 | `pnpm typecheck` | `pnpm -r typecheck` |
 | `pnpm build` | `pnpm -r build` (skips packages with no `build` script) |
 | `pnpm version:set <x.y.z>` | `node scripts/set-version.mjs` |
 
 One project: `pnpm --filter <name> test`, `typecheck`, and `build` or `test:e2e` only where that script exists. Names are the package names in the table, not the folder (`@paradow/ledge`, `desktop`, `overlay`, `@ledge/mobile`, `@paradow/ledge-relay`, `@ledge/site`).
 
-There is no lint or format script, and no ESLint, Prettier, Biome, rustfmt or Clippy config. Do not add one as a drive-by. `pnpm typecheck` is the static check.
+There is no lint or format script for TypeScript, and no ESLint, Prettier, Biome or Clippy config. Do not add one as a drive-by. `pnpm typecheck` is the static check. The two crates keep rustfmt's default style: run `cargo fmt --all` before committing Rust.
+
+CI (`.github/workflows/ci.yml`) runs on every pull request (on its merge with the base branch) and on pushes to main, on Linux: `pnpm typecheck`, the tests (Desktop's in their own job), `cargo fmt --all --check` with the pinned Rust's rustfmt, and the CLI's bundle started on Node 22.13. Playwright and the Windows build are not in it.
 
 Verified on Node 24.23.0, from a clean tree:
 
@@ -126,7 +128,7 @@ Any visible change to Desktop, the island, the phone app or `ledge tui` starts f
 
 History uses `type(scope): summary`, often with an issue: `fix(ledge): … (#82)`, `fix(daemon): #66 — …`, `chore(site): …`, `test(desktop): …`, `feat/…`. Scopes seen: `ledge`, `daemon`, `desktop`, `mobile`, `protocol`, `site`, `setup`, `agy`. Messages are English, imperative, and say why. Nothing enforces this (no commitlint, no hook).
 
-GitHub merges show up as `Merge pull request #N`. Branch names look like `fix/issue82-update-restart`. `CONTRIBUTING.md` and `SECURITY.md` sit at the root, the PR and issue templates in `.github/`. There is no CODEOWNERS, Dependabot or Renovate. The only workflow is `.github/workflows/release.yml` (`v*` tags and `workflow_dispatch`). It does not run on pull requests. Run the tests yourself.
+GitHub merges show up as `Merge pull request #N`. Branch names look like `fix/issue82-update-restart`. `CONTRIBUTING.md` and `SECURITY.md` sit at the root, the PR and issue templates in `.github/`. There is no CODEOWNERS, Dependabot or Renovate. Two workflows: `.github/workflows/ci.yml` on pull requests and main (see Commands), and `.github/workflows/release.yml` (`v*` tags and `workflow_dispatch`, whose dry run builds the Windows app). Run the tests yourself before pushing all the same.
 
 A release is an annotated `vMAJOR.MINOR.PATCH` tag, only with the owner's go. The workflow stamps that version, publishes `@paradow/ledge` (and the relay only once it has a licence other than the placeholder check in `scripts/relay-pack.mjs`), builds the Windows installer, and fast-forwards `production` for Railway. `pnpm version:set` writes the same version into Desktop, the notch, both crates, `Cargo.lock`, the CLI, the relay and the site. It does not touch `protocol`, `fleet`, `ui`, `seal` or `mobile`.
 

@@ -1,0 +1,107 @@
+# Typecheck and unit tests on every pull request and on main, so main stays green without relying on review alone. A
+# pull request runs on its merge with the base branch, so a change that only breaks once combined with main shows before
+# the merge. Linux only: the Windows build (Desktop, Rust) runs in release.yml, whose dry run (workflow_dispatch) exercises it.
+# Playwright runs in its own workflow.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A newer push to a pull request cancels the run it makes stale; every push to main keeps its own run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# Node 24 runs the tests, as release.yml does.
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+
+  # Desktop's suite alone takes about 8 minutes on a 4-core runner: its own job keeps the run's wall time down.
+  test-desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter desktop test
+
+  # The other projects one after another, as the root `pnpm test` runs them: run side by side, each vitest takes every
+  # core and timing-bound tests time out. Then the release scripts' tests.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: sudo apt-get install -y tmux
+      - run: pnpm install --frozen-lockfile
+      # The launch tests attach to real tmux sessions: tmux refuses to attach without a TERM, which the runner leaves unset.
+      - run: pnpm -r --workspace-concurrency=1 --filter '!desktop' test
+        env:
+          TERM: xterm
+      - run: pnpm exec vitest run --config vitest.scripts.config.ts
+
+  # The two crates keep rustfmt's default style (#96): checked with the rustfmt of the pinned Rust, so a newer stable's
+  # rustfmt never reformats under our feet. Linux is enough for a format check; Clippy would need Windows.
+  rust-format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned Rust version
+        id: rust
+        run: |
+          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml | head -1)"
+          if [ -z "$channel" ]; then echo "::error::rust-toolchain.toml names no channel"; exit 1; fi
+          echo "toolchain=$channel" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.rust.outputs.toolchain }}
+          components: rustfmt
+      - run: cargo +${{ steps.rust.outputs.toolchain }} fmt --all --check
+
+  # The CLI declares Node 22.13 or later: its bundle must load and answer there. The tests themselves need Node 24.
+  cli-oldest-node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @paradow/ledge build
+      # `--version` goes through main.js, the CLI's bundle; every bundle must at least parse on this Node.
+      - name: Start the CLI on Node 22.13
+        working-directory: packages/ledge
+        run: |
+          node --version
+          for f in dist/cli/*.js; do node --check "$f"; done
+          node dist/cli/index.js --version
