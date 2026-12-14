@@ -32,6 +32,22 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
 
+  # Biome's opt-in list of bug rules (biome.jsonc), as annotations on the pull request. Not blocking while findings
+  # remain: the job shows red, the run stays green. Remove continue-on-error once `pnpm lint` finds nothing.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec biome ci .
+
   # Desktop's suite alone takes about 8 minutes on a 4-core runner: its own job keeps the run's wall time down.
   test-desktop:
     runs-on: ubuntu-latest
