@@ -29,8 +29,9 @@
 .is-dragging .st-project:not(.drop-over){outline:1px dashed var(--input);outline-offset:-1px}
 .st .st-chev{width:16px;height:16px;flex:none;display:grid;place-items:center;color:var(--muted-foreground);border-radius:4px}
 .st .st-chev:hover{color:var(--sidebar-foreground)}
-/* The chevron turns at once, as Desktop has always shown it: the 0.15 s turn of the mockups never played while the button was remounted on every render, and bringing it in is design-ux's call. */
-.st-chev span{display:grid}
+/* The chevron turns over 0.15 s, as the mockups draw it, and at once with reduced motion. */
+.st-chev span{display:grid;transition:transform .15s}
+@media (prefers-reduced-motion:reduce){.st-chev span{transition:none}}
 .st-chev span.open{transform:rotate(90deg)}
 .st-gap{width:16px;flex:none}
 .st-none{background:none!important;border:1px dashed var(--muted-foreground)}
