@@ -32,9 +32,14 @@ matter there.
 
 ```sh
 pnpm typecheck
-pnpm test                                  # every project, then the release scripts' tests
-pnpm --filter <name> test|typecheck|test:e2e   # one project: @paradow/ledge, @ledge/protocol, desktop, overlay, …
+pnpm test                                    # every project, then the release scripts' tests
+pnpm --filter @paradow/ledge test            # one project's tests
+pnpm --filter @paradow/ledge typecheck       # one project's typecheck
+pnpm --filter desktop test:e2e               # one project's Playwright tests
 ```
+
+The project names are in `AGENTS.md`'s table: `@paradow/ledge`, `@ledge/protocol`, `@ledge/fleet`, `@ledge/ui`,
+`@ledge/seal`, `desktop`, `overlay`, `@ledge/mobile`, `@paradow/ledge-relay`.
 
 ## Commit
 
