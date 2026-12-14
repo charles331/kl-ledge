@@ -443,12 +443,15 @@ describe('Accès mobile › where the cursor opens', () => {
     expect(tui.sentMobile()).toEqual([{ type: 'mobile.signin' }]);
   });
 
-  it('on État when offline, and on Accès otherwise', async () => {
+  // One TUI per test: two starts in one test came close to its 5 s budget on a busy machine.
+  it('on État when offline', async () => {
     tui = await startTui({ mobile: state({ link: { state: 'offline', retryAt: at(1), error: 'x' } }) });
     await open(tui);
     await tui.press('\r');
     expect(tui.sentMobile()).toEqual([{ type: 'mobile.retry' }]);
-    await tui.cleanup();
+  });
+
+  it('on Accès otherwise', async () => {
     tui = await startTui({ mobile: state() });
     await open(tui);
     await tui.press('\r');
