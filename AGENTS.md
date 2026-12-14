@@ -53,7 +53,7 @@ Root scripts (`package.json`):
 
 One project: `pnpm --filter <name> test`, `typecheck`, and `build` or `test:e2e` only where that script exists. Names are the package names in the table, not the folder (`@paradow/ledge`, `desktop`, `overlay`, `@ledge/mobile`, `@paradow/ledge-relay`, `@ledge/site`).
 
-There is no lint or format script for TypeScript, and no ESLint, Prettier, Biome or Clippy config. Do not add one as a drive-by. `pnpm typecheck` is the static check. The two crates keep rustfmt's default style: run `cargo fmt --all` before committing Rust.
+TypeScript has no formatter (no Prettier, and Biome's formatter is off) and no ESLint or Clippy config. `pnpm lint` runs Biome as a linter only (`biome.jsonc`): an opt-in list of rules that catch real bugs, no preset. CI's `lint` job shows its findings as annotations without failing the run while some remain. Do not add a rule or a formatter as a drive-by. `pnpm typecheck` is the main static check. The two crates keep rustfmt's default style: run `cargo fmt --all` before committing Rust.
 
 CI (`.github/workflows/ci.yml`) runs on every pull request (on its merge with the base branch) and on pushes to main, on Linux: `pnpm typecheck`, the tests (Desktop's in their own job), `cargo fmt --all --check` with the pinned Rust's rustfmt, the CLI's bundle started on Node 22.13, and the relay's tests and image builds on Node 22. Playwright (`e2e.yml`) and the Windows build are not in it.
 

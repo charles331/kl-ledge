@@ -33,6 +33,7 @@ matter there.
 
 ```sh
 pnpm typecheck
+pnpm lint                                    # Biome, linter only: the opt-in bug rules in biome.jsonc
 pnpm test                                    # every project, then the release scripts' tests
 pnpm --filter @paradow/ledge test            # one project's tests
 pnpm --filter @paradow/ledge typecheck       # one project's typecheck
@@ -41,6 +42,9 @@ pnpm --filter desktop test:e2e               # one project's Playwright tests
 
 The project names are in `AGENTS.md`'s table: `@paradow/ledge`, `@ledge/protocol`, `@ledge/fleet`, `@ledge/ui`,
 `@ledge/seal`, `desktop`, `overlay`, `@ledge/mobile`, `@paradow/ledge-relay`.
+
+There is no formatter: keep the style of the file you edit. `pnpm lint` checks only rules that catch real bugs; CI
+shows its findings without failing yet. A rule is added to `biome.jsonc` on purpose, in its own pull request.
 
 ## Commit
 
