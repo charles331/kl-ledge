@@ -3,7 +3,7 @@
 // SHOTS=<dir> saves a capture of each screen there; compare with captures/ledge-mobile-refonte-m4-*.png.
 import { devices, expect, test, type Page } from '@playwright/test';
 import { copy, copyFor, type Lang } from '../src/copy';
-import { goal, kernelGraph, ledgeGraph, openrig, routing } from '../test/model/openrig-fixtures';
+import { goal, kernelGraph, ledgeGraph, openrig, routing, synapseGraph } from '../test/model/openrig-fixtures';
 import { startHarness, type Harness } from './harness';
 import { hasWebkit } from './webkit';
 
@@ -17,7 +17,7 @@ test.beforeEach(async () => {
   h = await startHarness();
   h.daemon.openrig = {
     state: openrig(),
-    graphs: { 'ledge-dev': ledgeGraph(), kernel: kernelGraph() },
+    graphs: { 'ledge-dev': ledgeGraph(), kernel: kernelGraph(), 'synapse-review': synapseGraph() },
     queues: {
       'ledge-dev': {
         rows: [

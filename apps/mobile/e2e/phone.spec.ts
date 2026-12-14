@@ -37,7 +37,9 @@ test('a phone signs in, pairs, decides, survives a relay restart and a session r
     const text = m.text();
     const ws = /^WebSocket connection to 'ws:\/\/localhost:\d+\/ws' failed: /.test(text);
     const me = text.startsWith('Failed to load resource: ') && m.location().url.endsWith('/auth/me');
-    if (expected === 'signed_out') return (ws && text.includes('HTTP Authentication failed')) || (me && text.includes('status of 401'));
+    // Chromium says the socket's 401 is an authentication failure; WebKit only that the handshake was refused.
+    const refused = text.includes('HTTP Authentication failed') || text.includes('The server did not accept the WebSocket handshake');
+    if (expected === 'signed_out') return (ws && refused) || (me && text.includes('status of 401'));
     if (expected === 'relay_down') return ws || (me && text.includes('net::ERR_CONNECTION_REFUSED'));
     return false;
   };

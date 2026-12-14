@@ -60,6 +60,17 @@ export const kernelGraph = (): RigGraph => ({
   links: []
 });
 
+/** A stopped rig's topology, which the daemon reads from its spec when no seat runs. */
+export const synapseGraph = (): RigGraph => ({
+  pods: [{ id: 'lead', label: 'lead' }, { id: 'rev', label: 'rev' }],
+  seats: [
+    { logicalId: 'lead.main', pod: 'lead', runtime: 'claude-code', status: 'stopped', session: 'lead-main@synapse-review', attention: false },
+    { logicalId: 'rev.one', pod: 'rev', runtime: 'claude-code', status: 'stopped', session: 'rev-one@synapse-review', attention: false },
+    { logicalId: 'rev.two', pod: 'rev', runtime: 'claude-code', status: 'stopped', session: 'rev-two@synapse-review', attention: false }
+  ],
+  links: [{ from: 'lead.main', to: 'rev.one', kind: 'delegates_to' }, { from: 'lead.main', to: 'rev.two', kind: 'delegates_to' }]
+});
+
 export const routing = (): Extract<PhoneServerMessage, { type: 'rigs.routing' }> => ({
   type: 'rigs.routing',
   // Oldest first, as OpenRig lists them.

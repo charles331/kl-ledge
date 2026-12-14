@@ -171,7 +171,12 @@ function runDaemon(pc: FakePc): FakeDaemon {
   const rigsMessage = async (o: FakeOpenRig, m: PhoneClientMessage) => {
     switch (m.type) {
       case 'rigs.state': return pc.send({ type: 'rigs.state', state: o.state });
-      case 'rigs.graph': return pc.send(o.graphs[m.rig] ? { type: 'rigs.graph', rig: m.rig, graph: o.graphs[m.rig] } : { type: 'rigs.graph', rig: m.rig, error: 'unknown_rig' });
+      // As the PC does: a rig OpenRig does not list is unknown; one it lists but whose topology it cannot read is unavailable.
+      case 'rigs.graph': {
+        const graph = o.graphs[m.rig];
+        if (graph) return pc.send({ type: 'rigs.graph', rig: m.rig, graph });
+        return pc.send({ type: 'rigs.graph', rig: m.rig, error: o.state.rigs.some(r => r.name === m.rig) ? 'unavailable' : 'unknown_rig' });
+      }
       case 'rigs.queue': return pc.send({ type: 'rigs.queue', rig: m.rig, rows: o.queues[m.rig]?.rows ?? [], closed: o.queues[m.rig]?.closed ?? [], truncated: false });
       case 'rigs.permissions': return pc.send({ type: 'rigs.permissions', rig: m.rig, seats: o.permissions[m.rig] ?? [] });
       case 'rigs.snapshots': return pc.send({ type: 'rigs.snapshots', rig: m.rig, snapshots: o.snapshots[m.rig] ?? [] });
