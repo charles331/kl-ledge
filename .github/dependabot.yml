@@ -1,0 +1,46 @@
+# Weekly dependency updates (#96, point 7). Minor and patch updates come grouped, one pull request per ecosystem;
+# major updates are ignored for now and taken on purpose, one at a time. Every pull request runs ci.yml.
+version: 2
+updates:
+  # The pnpm workspace: the root's pnpm-lock.yaml covers every package.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm:
+        patterns: ['*']
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+
+  # One Cargo workspace (ledge-native and Ledge Desktop's src-tauri) and one Cargo.lock, at the root. ci.yml does not
+  # compile Ledge Desktop: a release dry run on Windows proves a Cargo update.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      cargo:
+        patterns: ['*']
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+
+  # The actions used in .github/workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ['*']
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']

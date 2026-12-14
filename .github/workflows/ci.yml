@@ -17,7 +17,7 @@ concurrency:
 permissions:
   contents: read
 
-# Node 24 runs the tests, as release.yml does.
+# Node 24 runs the tests, as release.yml does. Two jobs check the Node 22 that users and the relay's image run.
 jobs:
   typecheck:
     runs-on: ubuntu-latest
@@ -105,3 +105,21 @@ jobs:
           node --version
           for f in dist/cli/*.js; do node --check "$f"; done
           node dist/cli/index.js --version
+
+  # The relay runs on Node 22 in production (apps/relay/Dockerfile, node:22, engines `>=22`): its tests, and the two
+  # builds its image makes, run on that Node too.
+  relay-node-22:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node --version
+      - run: pnpm --filter @paradow/ledge-relay test
+      - run: pnpm --filter @paradow/ledge-relay build
+      - run: pnpm --filter @ledge/mobile build

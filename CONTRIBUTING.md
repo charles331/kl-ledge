@@ -6,7 +6,8 @@ matter there.
 
 ## Set up
 
-- **Node 24** runs the tests (the CLI itself supports Node 22.13 or later). pnpm comes from the root `packageManager`
+- **Node 24** builds and runs the tests. What runs Ledge is lower: the CLI supports Node 22.13 or later, the relay Node 22
+  (`engines`; CI checks both). pnpm comes from the root `packageManager`
   field (pnpm 10.12.1): `corepack enable`, then `pnpm install`.
 - **tmux** for the daemon's tests (`packages/ledge`), with `TERM` set (tmux will not attach without it).
 - **Rust** only for Ledge Desktop and `ledge-native`: `rust-toolchain.toml` pins the version, and rustup picks it up.
@@ -57,6 +58,9 @@ Types seen: `feat`, `fix`, `docs`, `test`, `chore`. Scopes: `ledge`, `daemon`, `
 
 The template asks for **Why**, **What**, **Tests** and **Not verified**. Say what you could not check, for example the
 Windows build from Linux. The owner merges.
+
+Dependabot's weekly pull requests (one per ecosystem, minor and patch updates) go through the same CI. A Cargo update
+also needs a release dry run, the only build of Ledge Desktop.
 
 ## Versions and releases
 
