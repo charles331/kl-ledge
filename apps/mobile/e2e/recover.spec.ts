@@ -13,6 +13,7 @@ import { PC_NAME, startHarness, type Harness } from './harness';
 
 const { defaultBrowserType: _phone, ...iPhone13 } = devices['iPhone 13'];
 test.use(iPhone13);
+test.skip(({ browserName }) => browserName !== 'chromium', 'The virtual authenticator is a Chromium DevTools feature');
 
 let h: Harness;
 const LANG = process.env.SHOTS_LANG === 'en' ? 'en' : 'fr';
