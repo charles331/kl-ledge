@@ -183,11 +183,12 @@ export function RoutineClock({ of }: { of: { tip: string; onClick(): void } | nu
 
 /**
  * A row's fold chevron. It lives at module level so that a render of the tree keeps the same button: one defined inside the tree
- * was a new component on every render, so its button was remounted and lost its focus.
+ * was a new component on every render, so its button was remounted. A click gives the focus back, as that remount did: kept, it
+ * would hold the row's actions and grip shown (`.st-row:focus-within`) after the pointer leaves.
  */
 function Chevron({ open, label, onClick }: { open: boolean; label: string; onClick: () => void }): JSX.Element {
   return (
-    <button type="button" tabIndex={-1} className="st-chev" aria-label={label} onClick={e => { e.stopPropagation(); onClick(); }}>
+    <button type="button" tabIndex={-1} className="st-chev" aria-label={label} onClick={e => { e.stopPropagation(); e.currentTarget.blur(); onClick(); }}>
       <span className={open ? 'open' : undefined}><Icon d={ICONS.chevronRight.d} size={12} /></span>
     </button>
   );
