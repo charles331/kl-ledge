@@ -44,7 +44,7 @@ The project names are in `AGENTS.md`'s table: `@paradow/ledge`, `@ledge/protocol
 `@ledge/seal`, `desktop`, `overlay`, `@ledge/mobile`, `@paradow/ledge-relay`.
 
 There is no formatter: keep the style of the file you edit. `pnpm lint` checks only rules that catch real bugs; CI
-shows its findings without failing yet. A rule is added to `biome.jsonc` on purpose, in its own pull request.
+fails on any finding. A rule is added to `biome.jsonc` on purpose, in its own pull request.
 
 ## Commit
 

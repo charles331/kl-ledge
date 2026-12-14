@@ -262,15 +262,16 @@ it('says when a phone types into the agent\'s terminal, and takes the hand back'
 /** Two IDE tabs of the same session (R2): their views, each in its tab place, with nothing shown until the test says. */
 function TwoTabs({ session, other = session }: { session: Session; other?: Session }): JSX.Element {
   const client = { send: () => {}, fleet: { retry, machines: () => NO_MACHINES, subscribe: () => () => {}, terminalHolders: () => NO_HOLDERS, releaseTerminal: () => {} } } as unknown as DaemonClient;
-  const Tab = ({ k, s }: { k: string; s: Session }) => {
-    const agent = useAgent(s, null);
-    return (
-      <TabPlaceContext.Provider value={{ key: k, group: `g-${k}`, visible: true, active: k === 't1' }}>
-        <div data-tab={k}><AgentView client={client} session={s} helper={null} agent={agent} notify={() => {}} onGoParent={() => {}} onOpenShell={() => {}} /></div>
-      </TabPlaceContext.Provider>
-    );
-  };
-  return <LangProvider lang="fr"><TermStoreContext.Provider value={store}><Tab k="t1" s={session} /><Tab k="t2" s={other} /></TermStoreContext.Provider></LangProvider>;
+  return <LangProvider lang="fr"><TermStoreContext.Provider value={store}><OneTab client={client} k="t1" s={session} /><OneTab client={client} k="t2" s={other} /></TermStoreContext.Provider></LangProvider>;
+}
+/** One of TwoTabs' tabs: the session's view in its tab place. */
+function OneTab({ client, k, s }: { client: DaemonClient; k: string; s: Session }): JSX.Element {
+  const agent = useAgent(s, null);
+  return (
+    <TabPlaceContext.Provider value={{ key: k, group: `g-${k}`, visible: true, active: k === 't1' }}>
+      <div data-tab={k}><AgentView client={client} session={s} helper={null} agent={agent} notify={() => {}} onGoParent={() => {}} onOpenShell={() => {}} /></div>
+    </TabPlaceContext.Provider>
+  );
 }
 
 it('R2: the same session in two tabs: the tab holding its screen draws it, the other says where it is and brings it back', async () => {
