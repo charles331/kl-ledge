@@ -4,6 +4,9 @@
 // app) and Desktop packages, the daemon's npm package, the relay's and the marketing site's. The notch ships inside Ledge
 // Desktop, so they share one version. The site's footer reads the daemon's package at build time; its own package.json is
 // stamped too so that no file in the tree still names an older release.
+// The internal packages (@ledge/protocol, fleet, ui, seal and @ledge/mobile) stay at 0.1.0 on purpose: each is private,
+// is never published, and ships only inside a released artifact that carries the version (the phone app's build.json
+// takes the daemon's). Stamping them would change five files per release for no reader. CONTRIBUTING.md says the same.
 // Usage: node scripts/set-version.mjs 0.3.0   (or v0.3.0, as the release tag gives it)
 // Line endings may be CRLF: the Windows runner checks out with core.autocrlf.
 import { readFileSync, writeFileSync } from 'node:fs';

@@ -158,7 +158,22 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
+      # The Rust pinned in rust-toolchain.toml, not the stable of the day: a release builds with the version the repository names.
+      - name: Read the pinned Rust version
+        id: rust
+        run: |
+          $channel = (Select-String -Path rust-toolchain.toml -Pattern '^channel\s*=\s*"([^"]+)"').Matches | Select-Object -First 1
+          if (-not $channel) { throw "rust-toolchain.toml names no channel" }
+          "toolchain=$($channel.Groups[1].Value)" >> $env:GITHUB_OUTPUT
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.rust.outputs.toolchain }}
+      - name: Check the Rust in use is the pinned one
+        run: |
+          $want = '${{ steps.rust.outputs.toolchain }}'
+          $got = (rustc --version)
+          $got
+          if ($got -notmatch "^rustc $([regex]::Escape($want)) ") { throw "rustc is not $want" }
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: .

@@ -63,6 +63,16 @@ describe('version', () => {
     const l = readFileSync(join(dir, 'Cargo.lock'), 'utf8');
     for (const name of ['ledge-desktop', 'ledge-native']) expect(l).toMatch(new RegExp(`^name = "${name}"\\r?\\nversion = "9.9.9"`, 'm'));
   });
+  // #96 point 13: the internal packages are never published and ship only inside a released artifact, which carries the
+  // version; set-version.mjs leaves them at 0.1.0 on purpose. Private, so none can be published by mistake.
+  it('leaves the internal packages at 0.1.0, private, and never stamps them', () => {
+    const internal = ['packages/protocol', 'packages/fleet', 'packages/ui', 'packages/seal', 'apps/mobile'];
+    for (const dir of internal) {
+      const json = JSON.parse(read(`${dir}/package.json`)) as { version: string; private?: boolean };
+      expect(json, dir).toMatchObject({ version: '0.1.0', private: true });
+      expect(read('scripts/set-version.mjs'), dir).not.toContain(`'${dir}/package.json'`);
+    }
+  });
   it('refuses to touch anything when one file lacks a single version line', () => {
     const dir = copyTree();
     const broken = join(dir, 'apps/desktop/src-tauri/tauri.conf.json');

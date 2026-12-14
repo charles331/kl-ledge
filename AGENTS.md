@@ -24,7 +24,7 @@ Talk to the owner in French. Code, comments, commit messages and these files sta
 | `scripts/`, `test/` | | Release scripts and their vitest files (`vitest.scripts.config.ts`) |
 | `docs/` | | Specs, plans, mockups, the tour |
 
-Workspace: `pnpm-workspace.yaml` (`packages/*`, `apps/*`). Package manager is `pnpm@10.12.1` (`packageManager` in the root `package.json`). Internal packages (`protocol`, `fleet`, `ui`, `seal`, `mobile`) stay at `0.1.0`. `pnpm version:set` does not stamp them.
+Workspace: `pnpm-workspace.yaml` (`packages/*`, `apps/*`). Package manager is `pnpm@10.12.1` (`packageManager` in the root `package.json`). Internal packages (`protocol`, `fleet`, `ui`, `seal`, `mobile`) are private and stay at `0.1.0`. `pnpm version:set` does not stamp them: they ship only inside a released artifact, which carries the version (`CONTRIBUTING.md`, `scripts/set-version.mjs`).
 
 ## Setup
 
@@ -36,7 +36,7 @@ corepack enable
 pnpm install --frozen-lockfile
 ```
 
-`pnpm install` was run this way on Node 24.23.0. pnpm 10.12 prints that it ignored esbuild's install script even though `pnpm-workspace.yaml` sets `allowBuilds.esbuild: true`. Vitest still ran: the package ships its binary. If a later tool cannot spawn esbuild, `pnpm rebuild esbuild`.
+`pnpm install` runs esbuild's install script, which `onlyBuiltDependencies` in `pnpm-workspace.yaml` allows (pnpm 10.12 ignores the later name `allowBuilds`). `pnpm ignored-builds` lists none.
 
 `pnpm --filter @ledge/protocol build` does not fail: that package has no `build` script, and pnpm exits 0 with "None of the selected packages has a build script".
 
@@ -65,12 +65,12 @@ Verified on Node 24.23.0, from a clean tree:
 - `@paradow/ledge` typecheck, `build` (tsup), and `vitest run test/tmux.test.ts` (14, tmux 3.5a)
 - `@paradow/ledge-relay` typecheck and `test` (216 passed, 8 skipped). `apps/relay/vitest.config.ts` forces `TERM=xterm`, because under `TERM=dumb` Node 22 and 24 both use readline `_ttyWriteDumb` and leave `\x7f` in the line.
 - `overlay`, `desktop`, `@ledge/mobile` typecheck
-- `cargo test -p ledge-native`: 49 passed on Linux, rustc 1.83
-- root `vitest run --config vitest.scripts.config.ts`: passes (7 files, 25 tests). The reply-field module is `docs/mockups/thread-cowork/composer-state.ts`, so it no longer collides with `Composer.tsx`
+- `cargo test -p ledge-native`: 49 passed on Linux, rustc 1.100.1 (the version `rust-toolchain.toml` pins)
+- root `vitest run --config vitest.scripts.config.ts`: passes (7 files, 26 tests). The reply-field module is `docs/mockups/thread-cowork/composer-state.ts`, so it no longer collides with `Composer.tsx`
 
 Not run here: `pnpm --filter desktop|overlay|@ledge/mobile test` (large jsdom suites), every `test:e2e` (Playwright), `pnpm --filter desktop tauri dev|build`, and a full `pnpm build`. Dev servers (`vite`, `astro dev`, `tsx src/main.ts`) were not started.
 
-`cargo test --workspace` also builds `apps/desktop/src-tauri`. On rustc 1.83 it fails immediately: `tauri-plugin-autostart` 2.7 needs Cargo edition 2024. CI runs it on `windows-latest` with `dtolnay/rust-toolchain@stable`, after `pnpm tauri build`. Say so when the Tauri crate was not built. `pnpm --filter desktop tauri dev|build` is the Windows app (WebView2, NSIS); it does not run from a Linux checkout.
+`cargo test --workspace` also builds `apps/desktop/src-tauri`. `rust-toolchain.toml` pins Rust 1.100.1 (the locked crates need 1.90 or later: Tauri 2.10, edition 2024); rustup picks it up, and the release workflow installs that version on `windows-latest`, then runs it after `pnpm tauri build`. Say so when the Tauri crate was not built. `pnpm --filter desktop tauri dev|build` is the Windows app (WebView2, NSIS); it does not run from a Linux checkout.
 
 Other commands that exist and were not started:
 
@@ -126,7 +126,7 @@ Any visible change to Desktop, the island, the phone app or `ledge tui` starts f
 
 History uses `type(scope): summary`, often with an issue: `fix(ledge): … (#82)`, `fix(daemon): #66 — …`, `chore(site): …`, `test(desktop): …`, `feat/…`. Scopes seen: `ledge`, `daemon`, `desktop`, `mobile`, `protocol`, `site`, `setup`, `agy`. Messages are English, imperative, and say why. Nothing enforces this (no commitlint, no hook).
 
-GitHub merges show up as `Merge pull request #N`. Branch names look like `fix/issue82-update-restart`. There is no PR template, issue template, `CONTRIBUTING.md`, `SECURITY.md`, CODEOWNERS, Dependabot or Renovate. The only workflow is `.github/workflows/release.yml` (`v*` tags and `workflow_dispatch`). It does not run on pull requests. Run the tests yourself.
+GitHub merges show up as `Merge pull request #N`. Branch names look like `fix/issue82-update-restart`. `CONTRIBUTING.md` and `SECURITY.md` sit at the root, the PR and issue templates in `.github/`. There is no CODEOWNERS, Dependabot or Renovate. The only workflow is `.github/workflows/release.yml` (`v*` tags and `workflow_dispatch`). It does not run on pull requests. Run the tests yourself.
 
 A release is an annotated `vMAJOR.MINOR.PATCH` tag, only with the owner's go. The workflow stamps that version, publishes `@paradow/ledge` (and the relay only once it has a licence other than the placeholder check in `scripts/relay-pack.mjs`), builds the Windows installer, and fast-forwards `production` for Railway. `pnpm version:set` writes the same version into Desktop, the notch, both crates, `Cargo.lock`, the CLI, the relay and the site. It does not touch `protocol`, `fleet`, `ui`, `seal` or `mobile`.
 
