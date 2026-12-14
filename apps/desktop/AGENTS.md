@@ -21,5 +21,5 @@ island built from `apps/overlay`.
 - Strings go in `src/i18n/{fr,en}.ts`.
 - Before saying a screen is done: zoomed Playwright screenshots of it, alignment and spacing checked, light and dark.
 - `src-tauri` is the Windows shell. `pnpm --filter desktop tauri dev|build` does not run from WSL. `cargo test --workspace`
-  needs a current stable Rust (rustc 1.83 stops: Cargo edition 2024) and CI runs it on Windows. `ledge-native`'s own
+  uses the Rust `rust-toolchain.toml` pins (1.100.1) and runs on Windows, in the release workflow. `ledge-native`'s own
   tests do run on Linux; see `crates/ledge-native/AGENTS.md`. Say what was not checked.
