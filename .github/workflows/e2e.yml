@@ -1,6 +1,7 @@
 # Runs the Playwright e2e of the web apps on a GitHub runner (#96, point 11).
 # The island's suite is short and green, so it runs on every pull request and push to main that can change it.
-# Desktop's and the phone's suites are long and not yet green on a runner, so they run only when started by hand.
+# Desktop's and the phone's suites are long (about 6 and 8 minutes a job) and the phone's WebKit run is not yet green,
+# so both run only when started by hand.
 # No check is required by the repository: whether a red run blocks a merge stays the owner's setting.
 name: E2E
 
@@ -16,8 +17,15 @@ on:
       - 'pnpm-lock.yaml'
       - '.github/workflows/e2e.yml'
   push:
-    # TEMPORARY for the triage run: the branch runs every suite on push. Removed before review.
-    branches: [ci/96-e2e]
+    branches: [main]
+    paths:
+      - 'apps/overlay/**'
+      - 'packages/ui/**'
+      - 'packages/fleet/**'
+      - 'packages/protocol/**'
+      - 'scripts/e2e-port.ts'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/e2e.yml'
 
 # A newer push to the same pull request or branch makes the older run pointless.
 concurrency:
@@ -56,8 +64,7 @@ jobs:
           retention-days: 14
 
   desktop:
-    # TEMPORARY for the triage run: `|| github.ref_name == 'ci/96-e2e'` goes before review.
-    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'ci/96-e2e'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -85,8 +92,7 @@ jobs:
           retention-days: 14
 
   phone:
-    # TEMPORARY for the triage run: `|| github.ref_name == 'ci/96-e2e'` goes before review.
-    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'ci/96-e2e'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
