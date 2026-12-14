@@ -183,7 +183,7 @@ export function RoutineClock({ of }: { of: { tip: string; onClick(): void } | nu
 
 /**
  * A row's fold chevron. It lives at module level so that a render of the tree keeps the same button: one defined inside the tree
- * was a new component on every render, so its button was remounted, lost its focus, and its turn never animated.
+ * was a new component on every render, so its button was remounted and lost its focus.
  */
 function Chevron({ open, label, onClick }: { open: boolean; label: string; onClick: () => void }): JSX.Element {
   return (
