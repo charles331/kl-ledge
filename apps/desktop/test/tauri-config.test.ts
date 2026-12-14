@@ -10,6 +10,10 @@ const version = (pkg: string) => JSON.parse(readFileSync(resolve(root, pkg, 'pac
 const main = readFileSync(resolve(root, 'src-tauri/src/main.rs'), 'utf8');
 /** The commands in `generate_handler![…]`, whatever its line breaks (`notch::set_frame` reads `set_frame`). */
 const commands = (main.match(/generate_handler!\[([^\]]*)\]/)?.[1] ?? '').split(',').map((c) => c.trim().split('::').pop()).filter(Boolean);
+/** Rust with no whitespace and no trailing comma, so a check holds whatever line breaks rustfmt chose. */
+const squash = (rust: string) => rust.replace(/\s+/g, '').replace(/,([)\]}])/g, '$1');
+/** Whether `main.rs` has this Rust in it, layout aside. */
+const hasRust = (rust: string) => squash(main).includes(squash(rust));
 
 describe('Desktop Tauri config', () => {
   it('is its own app, versioned with its package and the notch\'s web app it carries', () => {
@@ -31,10 +35,10 @@ describe('Desktop Tauri config', () => {
   it('starts hidden and shows itself after the window state is restored, unless launched minimized', () => {
     expect(conf.app.windows[0].visible).toBe(false);
     expect(main).toContain('const MINIMIZED: &str = "--minimized";');
-    expect(main).toContain('tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![MINIMIZED]))');
-    expect(main.slice(main.indexOf('.setup('))).toMatch(/if !launched_minimized\(std::env::args\(\)\) \{ show_main\(app\.handle\(\)\); \}/);
+    expect(hasRust('tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![MINIMIZED]))')).toBe(true);
+    expect(squash(main.slice(main.indexOf('.setup(')))).toContain(squash('if !launched_minimized(std::env::args()) { show_main(app.handle()); }'));
     // the restored state must not show the window itself: the launch decides
-    expect(main).toContain('with_state_flags(StateFlags::all() & !(StateFlags::VISIBLE | StateFlags::DECORATIONS))');
+    expect(hasRust('with_state_flags(StateFlags::all() & !(StateFlags::VISIBLE | StateFlags::DECORATIONS))')).toBe(true);
   });
   it('lets sound cues play before any click, in both windows (WebView2 defaults kept)', () => {
     const args: string = conf.app.windows[0].additionalBrowserArgs;
@@ -47,7 +51,7 @@ describe('Desktop Tauri config', () => {
   it('runs a single instance: a second launch shows the first one and hands it the island\'s --open target, the plugin registered first', () => {
     const builder = main.slice(main.indexOf('tauri::Builder::default()'));
     expect(builder.indexOf('.plugin(')).toBe(builder.indexOf('.plugin(tauri_plugin_single_instance::init('));
-    expect(builder).toMatch(/tauri_plugin_single_instance::init\(\|app, args, _cwd\| \{\s*show_main\(app\);\s*if let Some\(target\) = ledge_native::desktop::open_target\(args\) \{ deliver_open\(app, target\); \}/);
+    expect(squash(builder)).toContain(squash('tauri_plugin_single_instance::init(|app, args, _cwd| { show_main(app); if let Some(target) = ledge_native::desktop::open_target(args) { deliver_open(app, target); }'));
     expect(commands).toContain('take_open_target');
     expect(readFileSync(resolve(root, 'src-tauri/Cargo.toml'), 'utf8')).toMatch(/^tauri-plugin-single-instance = "2"$/m);
   });
@@ -107,6 +111,6 @@ describe('Desktop Tauri config', () => {
     expect(caps.permissions).toContain('notification:default');
     expect(caps.permissions).toContain('core:webview:allow-set-webview-zoom');
     expect(main).toContain('.plugin(tauri_plugin_notification::init())');
-    expect(main).toContain('if tray_shows_window(id) { show_main(app); }');
+    expect(hasRust('if tray_shows_window(id) { show_main(app); }')).toBe(true);
   });
 });
