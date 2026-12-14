@@ -20,7 +20,8 @@ const daemons: Daemon[] = [];
 beforeEach(() => { localStorage.clear(); localStorage.setItem('desktop.lang', 'fr'); });
 afterEach(async () => { cleanup(); for (const d of daemons.splice(0)) await d.close(); localStorage.clear(); });
 
-async function mount() {
+/** `answer` is the daemon's extra answers, set before the app renders so that its first asks are answered too. */
+async function mount(answer?: (d: Daemon) => void) {
   await Promise.all([loadWorkspace(), loadSettings(), loadIde(), loadComposer()]);
  
   const d = await createMockDaemon(); daemons.push(d);
@@ -29,6 +30,7 @@ async function mount() {
   d.upsert(fakeSession('otto', { name: 'Otto', cwd: '/w/ledge', state: 'working' }));
   d.upsert(fakeSession('nova', { name: 'Nova', cwd: '/w/ledge', state: 'waiting_input' }));
   d.thread('otto', []); d.thread('nova', []);
+  answer?.(d);
   render(<App client={createDesktopFleet({ url: d.url, WebSocketImpl: WebSocket })} />);
   const side = within(await screen.findByRole('complementary', { name: 'Barre latérale' }));
   await side.findByRole('button', { name: /^Otto/ });
@@ -140,12 +142,12 @@ describe('the status bar’s « Dispositions »', () => {
   });
 
   it('applied with a rig deleted on a machine still there: that rig\'s tab stays out (the board, review E1); a stopped rig stays', async () => {
-    const { d, user } = await mount();
-    // OpenRig runs on the machine and lists « kept » (stopped), not « gone ».
+    // OpenRig runs on the machine and lists « kept » (stopped), not « gone ». It is answered from the start: the sidebar's first
+    // read, unanswered, would leave the disposition waiting on it until its read gives up and keeps every rig tab.
     const rig = (name: string) => ({ id: name, name, status: 'stopped', lifecycleState: 'stopped', seats: 0, running: 0, attention: 0, uptime: null, snapshot: null, nodes: [] });
-    d.onMessage(m => {
+    const { user } = await mount(d => d.onMessage(m => {
       if (m.type === 'openrig.status') d.reply({ type: 'openrig.state', requestId: m.requestId, machineId: m.machineId ?? 'local', state: { installed: true, daemon: { state: 'running' }, kernel: { state: 'ready' }, rigs: [rig('kept')], at: '2026-11-09T12:00:00.000Z' } } as never);
-    });
+    }));
     const ws = openTab(openTab(empty(), { kind: 'rig', ref: 'local:kept' }, 'active'), { kind: 'rig', ref: 'local:gone' }, 'active');
     saveDispositions([capture('Rigs', ws, { bottom: false, right: true })]);
     await user.click(layButton());
