@@ -194,6 +194,12 @@ describe('mapHook codex', () => {
   it('carries the agent and the folder, for a session Ledge did not launch', () => {
     expect(mapHook('codex', 'SessionStart', codex({ source: 'startup' }), at)).toMatchObject({ agent: 'codex', cwd: '/home/dev/demo' });
   });
+  it('SessionStart: /clear says so; /new starts up again on another conversation, which only the daemon can tell from a launch', () => {
+    expect(mapHook('codex', 'SessionStart', codex({ source: 'clear' }), at)?.event).toMatchObject({ cleared: true });
+    expect(mapHook('codex', 'SessionStart', codex({ source: 'startup' }), at)?.event).toMatchObject({ fresh: true });
+    for (const source of ['resume', 'fork', 'compact']) { const e = mapHook('codex', 'SessionStart', codex({ source }), at)?.event; expect(e).not.toHaveProperty('fresh'); expect(e).not.toHaveProperty('cleared'); }
+    expect(mapHook('claude', 'SessionStart', { session_id: 's', source: 'startup' }, at)?.event).not.toHaveProperty('fresh');
+  });
   it('maps a Bash PermissionRequest to the command', () => {
     const m = mapHook('codex', 'PermissionRequest', codex({ tool_name: 'Bash', tool_input: { command: "printf '%s\\n' hi > hello.txt", description: 'Allow the requested shell command?' } }), at);
     expect(m?.event).toEqual({ name: 'PermissionRequest', at, source: 'hook', agentSessionId: '01a12b05-ecd8', tool: 'Bash', text: "printf '%s\\n' hi > hello.txt", toolInput: { command: "printf '%s\\n' hi > hello.txt", description: 'Allow the requested shell command?' } });

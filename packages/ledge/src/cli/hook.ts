@@ -165,7 +165,9 @@ export function mapHook(agent: Tool, eventName: string, payload: unknown, at: st
   const task = agent === 'claude' && event.helperId ? helperDescription(str(p.transcript_path), event.helperId) : undefined;
   // The agent's own conversation id, which `--resume` takes; a subagent's hooks share the session's, so they add none.
   const agentSessionId = !event.helperId ? str(p.session_id) : undefined;
-  return { id, event: { ...event, ...(task ? { task } : {}), ...(agentSessionId ? { agentSessionId } : {}) }, agent, ...(cwd ? { cwd } : {}) };
+  // Codex says `clear` for /clear but `startup` for /new, as for a launch: the daemon, which knows the conversation before, tells them apart.
+  const fresh = agent === 'codex' && event.name === 'SessionStart' && !event.helperId && p.source === 'startup';
+  return { id, event: { ...event, ...(task ? { task } : {}), ...(fresh ? { fresh: true as const } : {}), ...(agentSessionId ? { agentSessionId } : {}) }, agent, ...(cwd ? { cwd } : {}) };
 }
 
 /**

@@ -195,6 +195,20 @@ export function createOmpHost(deps: OmpHostDeps) {
       if (mode !== 'prompt') store.apply(id, { name: 'Notification', at: now(), source: 'daemon' });
     },
 
+    /** Leaves the conversation for an empty one in the same process. The session is resumed from the new one's file from now on. */
+    async newConversation(id: string): Promise<void> {
+      const l = live.get(id); if (!l) throw new Error('the session is not running');
+      const { cancelled } = await l.rpc.request<{ cancelled?: boolean }>('new_session');
+      if (cancelled) throw new Error('OMP kept its conversation');
+      if (l.flush) { clearTimeout(l.flush); l.flush = null; }
+      l.held.clear();
+      l.tracking = newTracking(randomBytes(3).toString('hex'));
+      const state = await l.rpc.request<OmpState>('get_state');
+      const cur = store.get(id);
+      if (cur && state.sessionFile) store.upsert({ ...cur, agentSessionFile: state.sessionFile });
+      store.apply(id, { name: 'SessionStart', at: now(), source: 'daemon', cleared: true, ...(state.sessionId ? { agentSessionId: state.sessionId } : {}) });
+    },
+
     /** `abort_and_restore_queue`: stops the work and takes back what waited in OMP's queue (the draft returned, nothing sent again), each with its images. */
     async interruptAndRestore(id: string): Promise<{ entries: Array<{ text: string; attachments: string[] }>; imagesDropped: boolean }> {
       const l = live.get(id); if (!l) throw new Error('the session is not running');
