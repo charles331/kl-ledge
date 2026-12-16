@@ -221,7 +221,8 @@ function mapEvent(eventName: string, p: Payload, at: string, launched: boolean):
     }
     // Codex: Esc on a running turn or on an approval. Like Claude's interrupted tool run, no Stop follows.
     case 'Interrupt': return { name: 'PostToolUseFailure', ...base, interrupt: true };
-    case 'SessionStart': return { name: 'SessionStart', ...base };
+    // `source` is `clear` for /clear and its alias /new; a launch, a resume and a compaction keep the conversation.
+    case 'SessionStart': return { name: 'SessionStart', ...base, ...(p.source === 'clear' && !agentId ? { cleared: true as const } : {}) };
     case 'UserPromptSubmit': return { name: 'UserPromptSubmit', ...base, ...promptText(p), ...transcript };
     case 'Stop': {
       // Codex in Plan mode stops with a null last message: the plan of that turn, read from its rollout, is the reply.

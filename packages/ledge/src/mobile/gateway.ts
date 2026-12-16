@@ -1612,8 +1612,11 @@ export function createPhoneGateway(deps: {
 
   /** A main-thread checklist update, already in the thread: its watchers get the new list, the followers the session when its summary moved. */
   const checklistChanged = (id: string, item: ThreadItem) => {
-    if (item.kind !== 'tool' || item.helperId !== undefined || !TODO_TOOLS.has(item.tool) || !checklists.has(id)) return;
-    const before = checklists.get(id)!;
+    if (item.kind === 'tool' && item.helperId === undefined && TODO_TOOLS.has(item.tool)) refreshChecklist(id);
+  };
+  const refreshChecklist = (id: string) => {
+    const before = checklists.get(id);
+    if (!before) return;
     const now = computeChecklist(id);
     checklists.set(id, now);
     if (JSON.stringify(now.list) !== JSON.stringify(before.list)) {
@@ -1746,6 +1749,12 @@ export function createPhoneGateway(deps: {
               if (f.watching === m.id) push(deviceId, { type: 'session.preview', id: m.id, lines: [...m.lines] }, `session.preview:${m.id}`);
             }
             return;
+          // A thread replaced whole: the agent cleared its conversation.
+          case 'session.thread': {
+            for (const [deviceId, f] of followers) if (f.watching === m.id) push(deviceId, { type: 'session.thread', id: m.id, ...toPhoneThread(m.items) });
+            refreshChecklist(m.id);
+            return;
+          }
           case 'session.thread.item': {
             checklistChanged(m.id, m.item);
             const watchers = [...followers].filter(([, f]) => f.watching === m.id);

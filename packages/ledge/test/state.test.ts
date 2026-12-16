@@ -71,6 +71,13 @@ describe('reduce: transition table', () => {
     table.push([ev('Notification', { kind: 'permission', text: 'Claude needs your permission', helperId: 'a1' }), s, '=']);
     table.push([ev('PermissionRequest', { tool: 'Bash', text: 'npm test', helperId: 'a1' }), s, terminal ? '=' : 'waiting_permission']);
   }
+  it('a cleared conversation takes its last reply with it, a resumed or compacted one keeps it', () => {
+    const s = session('idle', { lastReply: { text: 'Fini.', at: later(0) } });
+    const cleared = reduce(s, ev('SessionStart', { cleared: true }));
+    expect(cleared).not.toHaveProperty('lastReply');
+    expect(cleared.state).toBe('idle');
+    expect(reduce(s, ev('SessionStart')).lastReply).toEqual(s.lastReply);
+  });
   it('SessionStart only moves the hook clocks: a launch stays starting, a /clear or resume stays idle', () => {
     for (const from of ['starting', 'idle'] as const) {
       const next = reduce(session(from), ev('SessionStart'));

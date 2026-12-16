@@ -561,6 +561,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       }
     }),
     store.onEvent((id, ev) => {
+      if (ev.name === 'SessionStart' && ev.cleared) {
+        codexAsks.delete(id);
+        // The whole thread again: every front already replaces the one it holds with it.
+        if (history.clear(id, ev.at)) broadcast({ type: 'session.thread', id, items: history.items(id) });
+        return;
+      }
       // #302: Codex's main-agent PermissionRequest becomes a permission row only once its dialog shows in the terminal; a request the
       // automatic review settled alone (its tool ran, or the turn ended) leaves none.
       const s = store.get(id);

@@ -796,6 +796,10 @@ describe('ledge hook (CLI)', () => {
 
 describe('prompts and the chat marker', () => {
   const at = '2026-10-11T10:00:00.000Z';
+  it('SessionStart says when the conversation was cleared (/clear, /new), and only then', () => {
+    expect(mapClaudeHook('SessionStart', { session_id: 's', source: 'clear' }, at)?.event).toMatchObject({ name: 'SessionStart', cleared: true });
+    for (const source of ['startup', 'resume', 'compact', undefined]) expect(mapClaudeHook('SessionStart', { session_id: 's', source }, at)?.event).not.toHaveProperty('cleared');
+  });
   it('UserPromptSubmit carries the prompt, cut to MESSAGE_MAX characters', () => {
     const m = mapClaudeHook('UserPromptSubmit', { session_id: 's', prompt: 'x'.repeat(MESSAGE_MAX + 100) }, at);
     expect(m?.event.name).toBe('UserPromptSubmit'); expect(m?.event.text).toHaveLength(MESSAGE_MAX);
