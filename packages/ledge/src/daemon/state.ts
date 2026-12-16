@@ -567,7 +567,7 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
         return { ...s, state, pending, lastHookAt: at, lastActivityAt: at };
       }
       // A launch, a /clear or a resume starts no turn (only UserPromptSubmit does): the state stays, so nothing "finishes".
-      if (ev.name === 'Notification' || ev.name === 'SessionStart') return { ...s, lastHookAt: at, lastActivityAt: at };
+      if (ev.name === 'Notification' || ev.name === 'SessionStart') return { ...(ev.cleared ? withoutReply(s) : s), lastHookAt: at, lastActivityAt: at };
       // A new prompt answers the last reply: it is no longer "your turn" on that text.
       const prompted = ev.name === 'UserPromptSubmit' && s.lastReply && !notice ? withoutReply(s) : s;
       // A helper's routed request outlives the main agent's own activity (background helpers).

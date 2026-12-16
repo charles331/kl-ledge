@@ -53,6 +53,10 @@ export const SessionEventSchema = z.object({
   noAlways: z.literal(true).optional(),
   noNote: z.literal(true).optional(),
   exitCode: z.number().int().nullable().optional(),
+  /** SessionStart: the agent restarted from an empty conversation (Claude Code's `/clear`, `/new`), so what Ledge shows of the old one goes. */
+  cleared: z.literal(true).optional(),
+  /** SessionStart: the conversation begins empty, whether the agent was launched or left another one (Codex says the same of both). */
+  fresh: z.literal(true).optional(),
   helperId: z.string().optional(),
   /** The helper's description, once known (Claude Code: its `.meta.json`, written after SubagentStart). */
   task: z.string().optional(),

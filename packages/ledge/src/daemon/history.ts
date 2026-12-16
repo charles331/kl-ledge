@@ -120,6 +120,17 @@ export class History {
     this.writes = this.writes.then(() => rm(join(this.dir, `${id}.jsonl`), { force: true })).catch(e => log(`history not removed for ${id}: ${(e as Error).message}`));
   }
 
+  /** The agent dropped its conversation at `at` (/clear): so does the thread. What is dated after it stays, as hooks can
+   *  arrive out of order. The turn count goes on, so an id is never given twice. Says whether anything was dropped. */
+  clear(id: string, at: string): boolean {
+    const items = this.items(id);
+    const kept = items.filter(i => i.at > at);
+    if (kept.length === items.length) return false;
+    this.threads.set(id, kept);
+    this.compact(id, kept);
+    return true;
+  }
+
   record(id: string, ev: SessionEvent): ThreadItem | undefined {
     const turn = this.turns.get(id) ?? 0;
     const common = { at: ev.at, turn, ...(ev.helperId ? { helperId: ev.helperId } : {}) };

@@ -519,6 +519,42 @@ describe('server', () => {
     c.close();
   });
 
+  it('a /clear in the agent empties the thread of every front, a resume or a compaction does not', async () => {
+    await srv.close();
+    const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history });
+    store.upsert(mk('a', { state: 'idle' }));
+    store.apply('a', { name: 'UserPromptSubmit', at: T0, source: 'hook', text: 'Avant' });
+    const after = (s: number) => new Date(Date.parse(T0) + s * 1000).toISOString();
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    c.send({ type: 'session.event', id: 'a', agent: 'claude', event: { name: 'SessionStart', at: after(1), source: 'hook' } });
+    await expect(c.next('session.thread', 300)).rejects.toThrow(/timeout/);
+    expect(history.items('a')).toHaveLength(1);
+    c.send({ type: 'session.event', id: 'a', agent: 'claude', event: { name: 'SessionStart', at: after(2), source: 'hook', cleared: true } });
+    expect(await c.next('session.thread', 3000)).toEqual({ type: 'session.thread', id: 'a', items: [] });
+    c.close();
+  });
+
+  it('Codex\'s /new (a fresh start on another conversation, at rest) empties the thread; a launch, a fork or a nested run does not', async () => {
+    await srv.close();
+    const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history });
+    const after = (s: number) => new Date(Date.parse(T0) + s * 1000).toISOString();
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    const start = (s: number, agentSessionId: string, extra = {}) => c.send({ type: 'session.event', id: 'a', agent: 'codex', event: { name: 'SessionStart', at: after(s), source: 'hook', agentSessionId, ...extra } });
+    const kept = async () => { await expect(c.next('session.thread', 300)).rejects.toThrow(/timeout/); expect(history.items('a')).toHaveLength(1); };
+    store.upsert(mk('a', { tool: 'codex', state: 'idle' }));
+    store.apply('a', { name: 'UserPromptSubmit', at: T0, source: 'hook', text: 'Avant' });
+    store.upsert({ ...store.get('a')!, state: 'idle' });
+    start(1, 'one', { fresh: true }); await kept(); // the first conversation Ledge hears of
+    start(2, 'one', { fresh: true }); await kept(); // the same one again
+    start(3, 'two'); await kept(); // a fork or a resume
+    store.upsert({ ...store.get('a')!, state: 'working' });
+    start(4, 'nested', { fresh: true }); await kept(); // `codex exec` run by the agent, mid-turn
+    store.upsert({ ...store.get('a')!, state: 'idle' });
+    start(5, 'three', { fresh: true });
+    expect(await c.next('session.thread', 3000)).toEqual({ type: 'session.thread', id: 'a', items: [] });
+    c.close();
+  });
+
   it('decide always on a Bash permission types the "always allow" option and lands as always in the thread', async () => {
     const pane = fx('claude2-permission-bash');
     tmux = fakeTmux({ 'ledge-a': [pane, pane, 'Running…'] }); await srv.close();

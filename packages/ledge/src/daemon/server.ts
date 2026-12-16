@@ -561,6 +561,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       }
     }),
     store.onEvent((id, ev) => {
+      if (ev.name === 'SessionStart' && ev.cleared) {
+        codexAsks.delete(id);
+        // The whole thread again: every front already replaces the one it holds with it.
+        if (history.clear(id, ev.at)) broadcast({ type: 'session.thread', id, items: history.items(id) });
+        return;
+      }
       // #302: Codex's main-agent PermissionRequest becomes a permission row only once its dialog shows in the terminal; a request the
       // automatic review settled alone (its tool ran, or the turn ended) leaves none.
       const s = store.get(id);
@@ -1191,6 +1197,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (s.state === 'exited') return new Refusal('the session has ended', 'unavailable');
     if (s.pending) { const refused = await omp.answer(s.id, text); return refused === null ? null : new Refusal(refused, 'not_offered'); }
     if (!omp.isLive(s.id)) return new Refusal('the session is not running', 'unavailable');
+    // OMP knows /new and /clear only in its own terminal: sent as an instruction, they would be words for the model.
+    if (refs.length === 0 && /^\/(new|clear)$/.test(text.trim())) {
+      if (s.state === 'working') return new Refusal('the session is working: start a new conversation once its turn is over', 'not_offered');
+      await omp.newConversation(s.id);
+      return null;
+    }
     // At rest an instruction starts a turn; while OMP works it waits for the turn's end, unless the user asked to redirect it now.
     await omp.send(s.id, text, s.state === 'working' ? (steer ? 'steer' : 'follow_up') : 'prompt', refs);
     return null;
@@ -1859,6 +1871,10 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           const t = typed.get(msg.id); typed.delete(msg.id);
           if (!ev.attachments && t && Date.parse(now()) - t.at <= TYPED_MS) { ev = { ...ev, attachments: t.ids }; msg.event = ev; }
         }
+        // Codex's /new: a fresh conversation where Ledge knew another. Only at rest: mid-turn, it is a `codex exec` the agent
+        // runs, which inherits the session's id and must not take its thread away.
+        if (ev.name === 'SessionStart' && ev.fresh && existing?.agentSessionId && ev.agentSessionId && ev.agentSessionId !== existing.agentSessionId
+          && (existing.state === 'idle' || existing.state === 'error')) { ev = { ...ev, cleared: true }; msg.event = ev; }
         const toolOfSession = existing?.tool ?? msg.agent;
         // Track full agy file edits from PreToolUse so tall truncated edit dialogs can show the complete scrollable diff.
         if (toolOfSession === 'agy' && !ev.helperId) {

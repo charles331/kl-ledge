@@ -28,8 +28,8 @@ const model = { id: arg('--model')?.split('/').pop() ?? 'claude-opus-5-5', provi
 let thinking = arg('--thinking') ?? 'high';
 const queueUpdate = () => out({ type: 'queue_update', steering: queued.steering.map(q => q.text), followUp: queued.followUp.map(q => q.text), liveSteered: 0 });
 let settled = true; let queued = { steering: [], followUp: [] };
-let sessionName = '';
-const state = () => ({ sessionName, model, thinkingLevel: thinking, isStreaming: !settled, isCompacting: false, sessionFile, sessionId: 'fake-session', isSettled: settled, queuedMessageCount: queued.steering.length + queued.followUp.length, queuedMessages: { steering: queued.steering.map(q => q.text), followUp: queued.followUp.map(q => q.text), liveSteered: 0 }, hasPendingAsyncWork: false, todoPhases: [], messageCount: 0 });
+let sessionName = ''; let sessionId = 'fake-session';
+const state = () => ({ sessionName, model, thinkingLevel: thinking, isStreaming: !settled, isCompacting: false, sessionFile, sessionId, isSettled: settled, queuedMessageCount: queued.steering.length + queued.followUp.length, queuedMessages: { steering: queued.steering.map(q => q.text), followUp: queued.followUp.map(q => q.text), liveSteered: 0 }, hasPendingAsyncWork: false, todoPhases: [], messageCount: 0 });
 
 out({ type: 'ready', protocolVersion: 1, supportedProtocolVersions: [1, 2], maxFrameBytes: 1048576, maxReassembledFrameBytes: 67108864 });
 out({ type: 'extension_ui_request', id: 'w1', method: 'setWidget', widgetKey: 'autoresearch' });
@@ -107,6 +107,7 @@ function handle(c) {
     case 'set_subagent_subscription': return out({ id: c.id, type: 'response', command: c.type, success: c.level === 'events', ...(c.level === 'events' ? { data: { level: c.level } } : { error: `Invalid subagent subscription level: ${c.level}` }) });
     case 'set_ask_dialog': return out({ id: c.id, type: 'response', command: c.type, success: true, data: { enabled: c.enabled === true } });
     case 'negotiate_protocol': v2 = c.protocolVersion === 2; return out({ id: c.id, type: 'response', command: c.type, success: true, data: { protocolVersion: v2 ? 2 : 1 } });
+    case 'new_session': sessionId = 'fake-session-2'; sessionFile = join(dir, 'fake-session-2.jsonl'); return out({ id: c.id, type: 'response', command: c.type, success: true, data: { cancelled: false } });
     case 'set_session_name': sessionName = c.name; return out({ id: c.id, type: 'response', command: c.type, success: true });
     case 'get_state': return out({ id: c.id, type: 'response', command: 'get_state', success: true, data: state() });
     case 'get_available_models': return out({ id: c.id, type: 'response', command: 'get_available_models', success: true, data: { models: [
