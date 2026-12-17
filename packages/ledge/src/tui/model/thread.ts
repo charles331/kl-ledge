@@ -1,4 +1,4 @@
-import { remoteAddress, type AttachmentRef, type RigRow, type ThreadItem, type ToolItem } from '@ledge/protocol';
+import { remoteAddress, type AttachmentRef, type RigRow, type ShellItem, type ThreadItem, type ToolItem } from '@ledge/protocol';
 import { OPEN_TURNS, turns, type Turn } from '@ledge/ui/thread/turns';
 import { rawTarget, SPINNER } from '@ledge/ui/thread/tools';
 import type { Glyphs } from '../glyphs.js';
@@ -75,6 +75,46 @@ function toolLines(it: ToolItem, o: Opts): Line[] {
 /** Read at each call: the palette changes with the theme. */
 const more = (): Seg => ({ text: ' …', color: C.faint });
 
+/** The field is in the harness's shell mode: a draft starting with `!`, to Claude Code or Codex, with no request open (as
+ *  Desktop's field). The text goes as typed; the harness runs it without the model. */
+export function shellDraft(s: { tool: string; pending?: unknown }, draft: string): boolean {
+  return (s.tool === 'claude' || s.tool === 'codex') && !s.pending && draft.startsWith('!');
+}
+
+/** The output lines a shell card shows folded: its last ones, since the end of an output (an error, a total) is what counts. */
+export const SHELL_TAIL = 8;
+
+/**
+ * A `!` command the person ran (docs/mockups/ledge-shell-mode-phone-tui.md §2): « Vous hh:mm shell », `$ command` with its
+ * time on the right (and Codex's exit code when it failed: Claude Code tells none), then its output under a rule, its last
+ * SHELL_TAIL lines unless unfolded, stderr in red, a long line going on under ↪.
+ */
+function shellLines(it: ShellItem, o: Opts): Line[] {
+  const { t, g, width } = o, now = o.now ?? Date.now(), s = t.session.shell;
+  const meta: Line = [];
+  if (it.exitCode !== undefined && it.exitCode !== 0) meta.push({ text: s.exit(it.exitCode), color: C.red });
+  if (it.status === 'running') {
+    const since = Date.parse(it.at);
+    meta.push(...(meta.length ? [pad(2)] : []), o.ascii ? { text: g.live, color: C.blue } : { text: spin(now), color: C.blue, live: { spin: true } },
+      { text: took(Math.max(0, now - since), t.time.decimal).padStart(LIVE_PAD), color: C.blue, live: { since, pad: LIVE_PAD } });
+  } else if (it.durationMs !== undefined) meta.push(...(meta.length ? [pad(2)] : []), { text: took(it.durationMs, t.time.decimal).padStart(5), color: C.faint });
+  const out: Line[] = [
+    [{ text: t.session.you, color: C.coral, bold: true }, { text: `  ${clock(it.at)}`, color: C.faint }, { text: `  ${s.tag}`, color: C.blue }],
+    ...row([pad(2), { text: '$ ', color: C.blue }], [{ text: it.command, color: C.fg }], meta, width, { indent: 4 })
+  ];
+  const rule: Seg = { text: `  ${g.bar} `, color: C.faint };
+  if (it.status === 'running') return [...out, [rule, o.ascii ? { text: g.live, color: C.blue } : { text: spin(now), color: C.blue, live: { spin: true } }, { text: ` ${s.running}`, color: C.faint }]];
+  const said = [...(it.output ? it.output.split('\n').map(text => ({ text, color: C.dim })) : []), ...(it.stderr ? it.stderr.split('\n').map(text => ({ text, color: C.red })) : [])];
+  if (said.length === 0) return [...out, [rule, { text: s.empty, color: C.faint }]];
+  const keep = o.cap(SHELL_TAIL);
+  if (said.length > keep) out.push([rule, { text: `${g.ellipsis} ${s.above(said.length - keep)}`, color: C.faint }]);
+  for (const l of said.slice(-keep)) {
+    if (!l.text.trim()) { out.push([{ ...rule, text: `  ${g.bar}` }]); continue; }
+    wrapSegs([{ text: l.text.replace(/\r/g, ''), color: l.color }], width - 6, width - 4).forEach((x, k) => out.push([rule, ...(k ? [{ text: `${g.cont} `, color: C.faint }] : []), ...x]));
+  }
+  return out;
+}
+
 /** `now` only for the line's first value: a running action's spinner and time then tick in `ui/Lines.tsx`. */
 /** `peer`: the Ledge session of a thread item's `peer` (an OpenRig sender's name, the reply `r` gives); `raws`: the OpenRig
  *  elements whose raw is open (key b). */
@@ -104,8 +144,7 @@ function itemLines(it: ThreadItem, o: Opts): Line[] {
     case 'message': return body(it.text, C.dim);
     case 'reply': return body(it.text, C.fg);
     case 'tool': return toolLines(it, o);
-    // A `!` command (docs/mockups/ledge-shell-mode.html covers Desktop only): the TUI does not draw it yet.
-    case 'shell': return [];
+    case 'shell': return shellLines(it, o);
     case 'permission':
       return row([pad(2), { text: g.approval, color: C.red }, { text: ` ${it.tool.padEnd(6)} `, color: C.dim }], [{ text: oneLine(it.text), color: C.fg }],
         it.decision ? [{ text: `${g.arrow} ${t.session.decision[it.decision]}`, color: C.faint }] : null, width, { max: o.cap(CAP.permission), more: more() });

@@ -19,9 +19,10 @@ const inHistory = (b: Browse | null): b is Browse => b !== null && b.i < b.items
  *  ← → by grapheme, ctrl or alt ← → by word, home end (ctrl+a ctrl+e) on the line, ↑ ↓ from row to row, suppr, ctrl+w the
  *  word before, ctrl+u all. ↑ on the first row goes back through `history` (oldest first), ↓ comes down to the draft, as it
  *  was; ↵ on an entry sends it and comes back to the draft, `fromHistory` telling the caller to keep it; `onSubmit` false, refused, the entry stays. The caller owns the draft; `active` false leaves the keys to the screen. */
-export function Field({ value, onChange, onSubmit, onEscape, onBrowse, history = [], active, placeholder, title, color = C.coral, titleColor }: {
+export function Field({ value, onChange, onSubmit, onEscape, onBrowse, history = [], active, placeholder, title, color = C.coral, titleColor, note }: {
   value: string; onChange(v: string): void; onSubmit(v: string, o: { fromHistory: boolean }): boolean | void; onEscape?(): void; onBrowse?(on: boolean): void;
   history?: readonly string[]; active: boolean; placeholder?: string; title: string; color?: string; titleColor?: string;
+  /** What the bottom border says when the field has nothing of its own to say there (lines above, history). */ note?: string;
 }) {
   const { t, g } = useTui();
   const { columns, rows: height } = useScreenSize();
@@ -109,7 +110,7 @@ export function Field({ value, onChange, onSubmit, onEscape, onBrowse, history =
   const where = lineAt(f);
   const foot = inHistory(browse) ? t.field.history(browse.i + 1, browse.items.length - 1)
     : [top.current > 0 ? t.field.above(top.current) : '', below > 0 ? t.field.below(below) : '',
-      pasted > 1 ? t.field.pasted(pasted) : active && where.lines > 1 ? t.field.line(where.line, where.lines) : ''].filter(Boolean).join(' · ');
+      pasted > 1 ? t.field.pasted(pasted) : active && where.lines > 1 ? t.field.line(where.line, where.lines) : ''].filter(Boolean).join(' · ') || note;
   return (
     <TitledBox title={title} color={active ? color : C.line} titleColor={titleColor ?? (active ? color : C.dim)} foot={foot || undefined} flexShrink={0}>
       {shown.map((l, i) => <Box key={i} flexShrink={0}><LineText line={l} /></Box>)}
