@@ -87,6 +87,9 @@ Seul un `!` envoyé depuis Ledge a l'état « En cours » : un `!` tapé dans le
 - **Le champ (touche `r`) :** quand il commence par `!` (Claude Code, Codex), son cadre passe en bleu. Il porte le titre
   `shell` et, en pied, « Rex la lance telle quelle, sans le modèle ». Dans la barre des touches, `↵` dit « lancer la
   commande » au lieu de « envoyer ». Le reste de la barre ne change pas.
+- **Images jointes (alt+v) avec un `!`** (2026-12-17) : la même règle que le téléphone et Desktop. La commande part seule ;
+  les images restent dans le champ et partent avec la prochaine consigne ordinaire. Un alt+v en mode shell ajoute l'image,
+  qui attend de même. Aucun texte nouveau.
 
 ## 3. Les textes (FR / EN)
 
