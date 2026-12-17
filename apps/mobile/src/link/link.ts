@@ -1,6 +1,6 @@
 // PhoneLink: the one object the UI talks to the PC through. It holds the relay socket, the pairing while there is one,
 // and the sealed channel to the pinned PC, and it reduces them to one LinkState.
-import { SealedFrameSchema, type PhoneClientMessage, type PhoneServerMessage, type SealedFrame } from '@ledge/protocol';
+import { LATE_THREAD_KINDS, SealedFrameSchema, type PhoneClientMessage, type PhoneServerMessage, type SealedFrame } from '@ledge/protocol';
 import type { Identity } from '@ledge/seal';
 import { openChannel, type ChannelEvent, type PhoneChannel } from './channel';
 import { ensureIdentity, type KeyStore, type PinnedPc } from './keys';
@@ -199,8 +199,11 @@ export function createPhoneLink(opts: {
     }
   };
 
-  /** The PC starts every channel blank: it gets the snapshot request, then the session the phone shows. */
+  /** The PC starts every channel blank: it first hears the late thread item kinds this app reads (a `shell` card: without
+   *  it the PC sends none, since an older app loses its whole thread on a kind it does not know), then gets the snapshot
+   *  request, then the session the phone shows. */
   const afterReady = async (ch: PhoneChannel) => {
+    if (!(await ch.send({ type: 'client.hello', thread: [...LATE_THREAD_KINDS] }))) return;
     if (!(await ch.send({ type: 'snapshot.request' }))) return;
     await ch.send({ type: 'session.watch', id: watched });
   };

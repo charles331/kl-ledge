@@ -550,6 +550,14 @@ describe('the store, device confirmation', () => {
     await expect(p).resolves.toMatchObject({ type: 'confirm.challenge', purpose: 'decide', challenge: 'Y2hhbGw' });
   });
 
+  it('an older PC refusing the hello (error on client.hello) settles nothing that waits', async () => {
+    const t = setup();
+    const p = t.store.prepareConfirm({ purpose: 'register' });
+    t.deliver({ type: 'error', code: 'invalid', request: 'client.hello' });
+    t.deliver(challenge('register'));
+    await expect(p).resolves.toMatchObject({ purpose: 'register' });
+  });
+
   it('prepareConfirm for register sends no id or expect', async () => {
     const t = setup();
     const p = t.store.prepareConfirm({ purpose: 'register' });
