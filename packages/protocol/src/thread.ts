@@ -28,6 +28,12 @@ export const ThreadItemSchema = z.discriminatedUnion('kind', [
    *  `byClose`: denied by Ledge closing the session; `by`: who answered it from Ledge (the PC or a device, its name then). */
   z.object({ kind: z.literal('permission'), ...base, tool: z.string(), text: z.string(), decision: z.enum(['accept', 'deny', 'always', 'unknown']).optional(), byClose: z.literal(true).optional(), by: DecidedBySchema.optional() }),
   z.object({ kind: z.literal('reply'), ...base, text: z.string() }),
+  /** A command the person ran in the harness's shell mode (a prompt starting with `!`, Claude Code and Codex): it never
+   *  reached the model as a prompt, but its output joins the agent's context. Read from the transcript (Claude's
+   *  `<bash-input>` / `<bash-stdout>` / `<bash-stderr>`, Codex's `user_shell` command), since no hook sees it.
+   *  `exitCode` once it ended, when the harness tells it; `stderr` apart when the harness keeps it apart. */
+  z.object({ kind: z.literal('shell'), ...base, command: z.string(), output: z.string().optional(), stderr: z.string().optional(),
+    exitCode: z.number().int().optional(), durationMs: z.number().nonnegative().optional(), status: z.enum(['running', 'success', 'failed']) }),
   z.object({ kind: z.literal('helper'), ...base, task: z.string(), agentType: z.string().optional(), state: z.enum(['working', 'exited']) }),
   /** A message this session sent to another agent; `id` is the tool_use_id, `to` the address it used, `peer` the Ledge session id, `received` the paired item's id in the peer's thread, `via` set when Ledge's mailbox carries it. */
   z.object({ kind: z.literal('sent'), ...base, to: z.string(), peer: z.string().optional(), summary: z.string().optional(), text: z.string(), status: z.enum(['sending', 'delivered', 'read', 'failed']), received: z.string().optional(), via: z.literal('ledge').optional(),
@@ -66,6 +72,7 @@ export type ToolItem = Extract<ThreadItem, { kind: 'tool' }>;
 export type HelperItem = Extract<ThreadItem, { kind: 'helper' }>;
 export type SentItem = Extract<ThreadItem, { kind: 'sent' }>;
 export type ReceivedItem = Extract<ThreadItem, { kind: 'received' }>;
+export type ShellItem = Extract<ThreadItem, { kind: 'shell' }>;
 export type NoticeItem = Extract<ThreadItem, { kind: 'notice' }>;
 
 /** The part of a tool name after the last `__` (an MCP tool is `mcp__<server>__<tool>`). */

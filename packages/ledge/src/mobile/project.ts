@@ -183,6 +183,12 @@ export function toPhoneItem(item: ThreadItem): { item: ThreadItem; cut: boolean 
       };
       break;
     }
+    case 'shell': {
+      const output = optText(item.output, TOOL_TEXT_MAX), stderr = optText(item.stderr, TOOL_TEXT_MAX);
+      out = { kind: 'shell', ...base, command: text(item.command, TOOL_TEXT_MAX), status: item.status, ...pickSet(item, ['exitCode', 'durationMs']),
+        ...(output.v !== undefined ? { output: output.v } : {}), ...(stderr.v !== undefined ? { stderr: stderr.v } : {}) };
+      break;
+    }
     case 'permission':
       out = { kind: 'permission', ...base, tool: item.tool, text: text(item.text), ...pickSet(item, ['decision', 'by']) };
       break;

@@ -104,6 +104,8 @@ function itemLines(it: ThreadItem, o: Opts): Line[] {
     case 'message': return body(it.text, C.dim);
     case 'reply': return body(it.text, C.fg);
     case 'tool': return toolLines(it, o);
+    // A `!` command (docs/mockups/ledge-shell-mode.html covers Desktop only): the TUI does not draw it yet.
+    case 'shell': return [];
     case 'permission':
       return row([pad(2), { text: g.approval, color: C.red }, { text: ` ${it.tool.padEnd(6)} `, color: C.dim }], [{ text: oneLine(it.text), color: C.fg }],
         it.decision ? [{ text: `${g.arrow} ${t.session.decision[it.decision]}`, color: C.faint }] : null, width, { max: o.cap(CAP.permission), more: more() });

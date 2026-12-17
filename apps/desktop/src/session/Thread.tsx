@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react';
 import { daemonStore, qualify, splitId, type DaemonClient } from '@ledge/fleet';
-import { doneCount, latestTodos, liveHelpers, type Helper, type HelperItem, type NoticeItem, type Pending, type ReceivedItem, type SentItem, type Session, type ThreadItem, type ToolItem } from '@ledge/protocol';
+import { doneCount, latestTodos, liveHelpers, type Helper, type HelperItem, type NoticeItem, type Pending, type ReceivedItem, type SentItem, type Session, type ShellItem, type ThreadItem, type ToolItem } from '@ledge/protocol';
 import type { BotState } from '@ledge/ui/bots/poseFor';
 import { ThreadMarkdown } from '@ledge/ui/documents/markdown';
 import type { DocumentReference } from '@ledge/ui/documents/references';
@@ -100,6 +100,45 @@ const Say = memo(function Say({ kind, text, at, onDocument }: { kind: 'message' 
     </li>
   );
 });
+
+/** How many of a shell command's last lines show before « N lignes au-dessus » unfolds the rest. */
+const SHELL_LINES = 8;
+const linesOf = (text: string | undefined): string[] => (text ? text.replace(/\n+$/, '').split('\n') : []);
+
+/** A command the person ran in the agent's shell mode (`!`): on their side as a prompt is, but read as a terminal: the
+ *  command, the end of what it printed (stderr in red), and how it ended. */
+function ShellRow({ item, at }: { item: ShellItem; at: string }): JSX.Element {
+  const { t, lang } = useI18n();
+  const ts = t.session.thread.shell;
+  const [open, setOpen] = useState(false);
+  const lines = [...linesOf(item.output).map(text => ({ text, err: false })), ...linesOf(item.stderr).map(text => ({ text, err: true }))];
+  const hidden = open ? 0 : Math.max(0, lines.length - SHELL_LINES);
+  return (
+    <li className={cls('cw-you cw-shell-row', item.status)}>
+      <div className="cw-shell">
+        <div className="cw-shell-cmd">
+          <b className="cw-shell-tag">{ts.tag}</b>
+          <code className="mono"><span className="cw-shell-dollar" aria-hidden="true">$ </span>{item.command}</code>
+        </div>
+        {lines.length > SHELL_LINES && (
+          <button type="button" className="cw-shell-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Icon d={ICONS.chevronRight.d} size={12} />{open ? ts.fold : ts.above(hidden)}
+          </button>
+        )}
+        {lines.length > 0
+          ? <pre className="cw-shell-out mono">{lines.slice(hidden).map((l, i) => <span key={i} className={l.err ? 'err' : undefined}>{l.text}{'\n'}</span>)}</pre>
+          : item.status === 'running'
+            ? <div className="cw-shell-out cw-shell-wait"><Spin live />{ts.running}</div>
+            : <div className="cw-shell-out cw-shell-wait">{ts.none}</div>}
+      </div>
+      <span className="cw-time mono">
+        {at}
+        {item.status === 'failed' && <> · <b className="cw-shell-code">{item.exitCode !== undefined ? ts.code(item.exitCode) : ts.failed}</b></>}
+        {item.durationMs !== undefined && ` · ${fmtDur(item.durationMs, lang)}`}
+      </span>
+    </li>
+  );
+}
 
 /** The Story / Objectif a prompt carried (`[synapse-obs]`), as the mockup's tags. */
 export function Tags({ tags }: { tags: SynapseTags }): JSX.Element {
@@ -340,6 +379,7 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
       </>;
     } else if (s.kind === 'decision') node = decision(s.item);
     else if (s.kind === 'plan') node = <li className="cw-plan plan-row"><PlanCard plan={s.plan} open={planOpen === s.plan.key} onOpen={onPlan} /></li>;
+    else if (s.kind === 'shell') node = <ShellRow item={s.item} at={clock(item.at)} />;
     else if (s.kind === 'helper') {
       const h = helperOf(session, items, s.item.id, t.session.subagent)!;
       const state = helperState(h);
@@ -510,7 +550,8 @@ function useWait(session: Session, helper: Helper | null, items: readonly Thread
   const x = xs[xs.length - 1];
   const working = session.offline !== true && asking === null && (helper ?? session).state === 'working';
   return useMemo(() => {
-    if (!working || !x || x.segments.some(s => s.kind === 'tools' && s.tools.some(tool => tool.status === 'running'))) return null;
+    // A shell command still running carries its own « En cours… »: the foot would say the agent thinks.
+    if (!working || !x || x.segments.some(s => (s.kind === 'tools' && s.tools.some(tool => tool.status === 'running')) || (s.kind === 'shell' && s.item.status === 'running'))) return null;
     const sub = (item: HelperItem) => helperOf(session, items, item.id, unnamed);
     if (x.segments.some(s => s.kind === 'helper' && sub(s.item)?.state === 'working')) return null;
     return waitOf(x, item => sub(item)?.kind ?? unnamed, item => {
@@ -684,7 +725,7 @@ export const Thread = memo(function Thread({ client, session, helper, items, xs,
               peers={peers} convs={convs} folded2={folded} onFold={onFold} marks={marks} onReplyTo={onReplyTo} />
           );
         })}
-        <Foot key="foot" run={run} waiting={waiting} wait={wait} thinking={working ? helper?.kind ?? session.name : null} seedKey={lastX?.key ?? ''} now={now} />
+        <Foot key="foot" run={run} waiting={waiting} wait={wait} thinking={working && !lastX?.segments.some(s => s.kind === 'shell' && s.item.status === 'running') ? helper?.kind ?? session.name : null} seedKey={lastX?.key ?? ''} now={now} />
         {helper === null && <Asides client={client} session={session} onDocument={onDocument} onTerminal={onTerminal} />}
       </ol>
       <Summary client={client} session={session} helper={helper} items={items} now={now} dispatch={dispatch} onChange={onChange} />

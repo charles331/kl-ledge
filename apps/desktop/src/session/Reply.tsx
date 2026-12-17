@@ -95,6 +95,9 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
   // « /btw … » (#41): an aside, on a Claude Code session whose daemon takes them, with no request open (the field is then a note).
   const takesAsides = useTakesAsides(client, session);
   const btw = ide && takesAsides && canAct && !pending && /^\/btw(\s|$)/.test(text);
+  // « !… » (docs/mockups/ledge-shell-mode.html): the harness's own shell mode, on Claude Code and Codex, with no request open.
+  // The text goes as typed; the harness runs it without the model and keeps its output in the agent's context.
+  const shell = ide && (session.tool === 'claude' || session.tool === 'codex') && canAct && !pending && draft.startsWith('!');
   // While an aside of the session is answered, its daemon takes no other text: send waits (stopping does not).
   const asking = useAsking(session.id);
   // The « / » list (lot 1: Claude Code), only where the field sends an instruction: no request waiting, the session drivable.
@@ -318,8 +321,10 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
           {client && modelChip && <SessionModel client={client} session={session} notify={notify} />}
           {(!ide || reason) && <span className="reply-hint">{hint}</span>}
           {ide ? (
-            <div className={cls('cw-tools', btw && 'btw')}>
-              {btw ? <span className="cw-btw-note"><b>{t.session.thread.aside.tag}</b>{tr.btwNote(name)}</span> : <span className="cw-bar-slot">{bar}</span>}
+            <div className={cls('cw-tools', btw && 'btw', shell && 'shell')}>
+              {btw ? <span className="cw-btw-note"><b>{t.session.thread.aside.tag}</b>{tr.btwNote(name)}</span>
+                : shell ? <span className="cw-btw-note cw-shell-note"><b>{t.session.thread.shell.tag}</b>{tr.shellNote(name)}</span>
+                : <span className="cw-bar-slot">{bar}</span>}
               <MicButton disabled={shut} />
               {/* One round button: it sends what is typed; with nothing typed it stops the agent at work (OMP: its own stop, which
                   gives its queue back, also while it waits). */}
@@ -328,7 +333,7 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
                     aria-label={stoppable ? (stopping ? tr.stopping : tr.stop(name)) : tr.interruptName(name)} title={stoppable ? tr.stopTitle : tr.interruptName(name)}>
                     {stopping ? <span className="reply-stop-spin" aria-hidden="true" /> : <i aria-hidden="true" />}</button>
                 : <button type="submit" className="cw-send" disabled={asking || (btw ? !asideQuestion(text) : (!text && !withImages) || shut || tooLong || busy || !imagesOk)}
-                    aria-label={btw ? tr.askAside : sort === 'approval' ? tr.denyWith : working ? tr.queue : tr.send} title={asking ? tr.asideWait(name) : btw ? tr.askAside : undefined}><Icon d={ICONS.send.d} size={15} /></button>}
+                    aria-label={btw ? tr.askAside : shell ? tr.runShell : sort === 'approval' ? tr.denyWith : working ? tr.queue : tr.send} title={asking ? tr.asideWait(name) : btw ? tr.askAside : shell ? tr.runShell : undefined}><Icon d={ICONS.send.d} size={15} /></button>}
             </div>
           ) : stoppable && client && !text && !askCard
             ? <Button variant="primary" size="icon" type="button" className="reply-stop" onClick={stop} disabled={stopping} aria-label={stopping ? tr.stopping : tr.stop(session.name)} title={tr.stopTitle}
