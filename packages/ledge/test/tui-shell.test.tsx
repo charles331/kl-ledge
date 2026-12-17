@@ -104,4 +104,35 @@ describe('the field in shell mode', () => {
       expect(replies()[0]).toEqual({ type: 'session.reply', id: 'bix', text: '!git log -5' });
     } finally { await tui.cleanup(); }
   });
+
+  it('images in the field stay there for the next ordinary instruction: a « ! » command goes alone (review c11cbefc)', async () => {
+    const sessions = mockupSessions().map(s => (s.id === 'bix' ? { ...s, tool: 'claude' as const } : s));
+    const tui = await startTui({ sessions, readImage: async () => ({ image: { mime: 'image/jpeg', data: 'cGl4ZWxz' }, width: 1440, height: 900, bytes: 6 }) });
+    tui.daemon.thread('bix', []);
+    const replies = () => tui.daemon.received.filter((m): m is Extract<ClientMessage, { type: 'session.reply' }> => m.type === 'session.reply');
+    try {
+      await tui.press('j'); await tui.press('j');
+      await until(() => tui.frame().includes('BIX · DOCUMENTER'));
+      await tui.press('\r');
+      await tui.press('r');
+      await tui.press('\u001bv');
+      await until(() => tui.frame().includes('▣ capture 1440×900 ✕'));
+      await tui.press('!ls');
+      await until(() => tui.frame().includes('SHELL'));
+      await tui.press('\r');
+      await until(() => replies().length === 1);
+      expect(replies()[0]).toEqual({ type: 'session.reply', id: 'bix', text: '!ls' });
+      // The command lands: the session moves, as the daemon tells it.
+      const bix = sessions.find(x => x.id === 'bix')!;
+      tui.daemon.upsert({ ...bix, lastActivityAt: new Date().toISOString() });
+      await new Promise(r => setTimeout(r, 100));
+      await tui.press('r');
+      await until(() => tui.frame().includes('RÉPONDRE À BIX'));
+      expect(tui.frame()).toContain('▣ capture 1440×900 ✕');
+      await tui.press('Regarde');
+      await tui.press('\r');
+      await until(() => replies().length === 2);
+      expect(replies()[1]).toEqual({ type: 'session.reply', id: 'bix', text: 'Regarde', attachments: [...tui.attachments.keys()] });
+    } finally { await tui.cleanup(); }
+  });
 });

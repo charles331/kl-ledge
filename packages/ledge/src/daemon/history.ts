@@ -41,9 +41,6 @@ export function handBack(text: string): { helperId: string; report: string } | u
   return { helperId: m[1]!, report: lines.map(l => l.slice(Number.isFinite(indent) ? indent : 0)).join('\n').trim() };
 }
 
-/** A command as typed and as the harness wrote it may differ in their spaces and line breaks only. */
-const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
-
 export class History {
   private threads = new Map<string, ThreadItem[]>();
   private turns = new Map<string, number>();
@@ -319,13 +316,17 @@ export class History {
    * while the agent works) puts it in the running one.
    */
   recordShellTyped(id: string, command: string, at: string, how: { midTurn: boolean }): ThreadItem {
+    // A quick command may already be read from the transcript while Ledge was checking its typing: that card is the one.
+    const done = this.items(id).find((i): i is ShellItem => i.kind === 'shell' && !i.id.startsWith('shell-ledge-') && i.command === command.trim() && i.at >= at);
+    if (done) return done;
     const turn = this.nextShellTurn(id, how.midTurn);
     return this.put(id, { kind: 'shell', id: `shell-ledge-${at}`, at, turn, command: command.trim(), status: 'running' });
   }
 
   /**
    * A shell-mode run read from the transcript. It updates the card it already has, else completes the running card Ledge
-   * typed for the same command, else is a new card when it started at or after `since` (older runs predate the watch).
+   * typed for the same command before it started, else is a new card when it started at or after `since` (older runs
+   * predate the watch).
    */
   recordShell(id: string, run: ShellRun, how: { since: string; midTurn: boolean }): ThreadItem | undefined {
     const items = this.items(id);
@@ -334,8 +335,10 @@ export class History {
       ...(run.output !== undefined ? { output: run.output } : {}), ...(run.stderr !== undefined ? { stderr: run.stderr } : {}),
       ...(run.exitCode !== undefined ? { exitCode: run.exitCode } : {}), ...(run.durationMs !== undefined ? { durationMs: run.durationMs } : {}) };
     const cardId = this.shellCards.get(alias) ?? `shell-${run.key}`;
+    // Else the oldest card Ledge typed for that very command and still running, sent at or before this run started: an
+    // older run of the same command (before the watch, or a previous one) never completes a newer card.
     const prev = items.find((i): i is ShellItem => i.kind === 'shell' && i.id === cardId)
-      ?? items.find((i): i is ShellItem => i.kind === 'shell' && i.status === 'running' && i.id.startsWith('shell-ledge-') && oneLine(i.command) === oneLine(run.command));
+      ?? items.find((i): i is ShellItem => i.kind === 'shell' && i.status === 'running' && i.id.startsWith('shell-ledge-') && i.command === run.command && run.at >= i.at);
     if (prev) {
       this.shellCards.set(alias, prev.id);
       const { kind, id: itemId, at, turn, helperId } = prev;

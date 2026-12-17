@@ -141,7 +141,8 @@ function SessionView({ s }: { s: Session }) {
 
   /** false when refused at once: the field keeps the text. */
   const send = (text: string, { fromHistory }: { fromHistory: boolean }): boolean => {
-    const withImages = mode === 'reply' && !fromHistory && chips.items.length > 0;
+    // A `!` command goes alone: the images wait in the field for the next ordinary instruction (the mockup's rule).
+    const withImages = mode === 'reply' && !fromHistory && chips.items.length > 0 && !shellDraft(s, text);
     if (!text.trim() && !withImages) { setMode('read'); return true; }
     // An image still uploading or refused holds the send; a dialog question takes words only, the image waits.
     if (withImages && !chips.ready) return false;

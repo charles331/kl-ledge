@@ -79,11 +79,43 @@ describe('the shell card in the thread', () => {
 
   it('a command Ledge typed is « running » at once, and the transcript\'s run completes that very card', () => {
     const h = new History();
-    h.recordShellTyped('a', 'npm   test', at(5), { midTurn: false });
-    expect(shells(h, 'a')).toEqual([{ kind: 'shell', id: `shell-ledge-${at(5)}`, at: at(5), turn: 1, command: 'npm   test', status: 'running' }]);
-    h.recordShell('a', run({ command: 'npm test', at: at(4), stderr: undefined, output: 'ok' }), { since: at(100), midTurn: false });
-    h.recordShell('a', run({ command: 'npm test', at: at(4), stderr: undefined, output: 'ok', durationMs: 41 }), { since: at(100), midTurn: false });
+    h.recordShellTyped('a', 'npm test', at(5), { midTurn: false });
+    expect(shells(h, 'a')).toEqual([{ kind: 'shell', id: `shell-ledge-${at(5)}`, at: at(5), turn: 1, command: 'npm test', status: 'running' }]);
+    h.recordShell('a', run({ command: 'npm test', at: at(6), stderr: undefined, output: 'ok' }), { since: at(100), midTurn: false });
+    h.recordShell('a', run({ command: 'npm test', at: at(6), stderr: undefined, output: 'ok', durationMs: 41 }), { since: at(100), midTurn: false });
     expect(shells(h, 'a')).toEqual([{ kind: 'shell', id: `shell-ledge-${at(5)}`, at: at(5), turn: 1, command: 'npm test', output: 'ok', durationMs: 41, status: 'success' }]);
+  });
+
+  it('an older run of the same command, from before the watch or before Ledge typed it, never completes the new card (review c11cbefc)', () => {
+    const h = new History();
+    // `git status` ran before the watch first saw the session: not a card. Ledge then types `!git status`.
+    expect(h.recordShell('a', run({ key: 'old', command: 'git status', at: at(-5), stderr: undefined, output: 'OLD' }), { since: T0, midTurn: false })).toBeUndefined();
+    h.recordShellTyped('a', 'git status', at(5), { midTurn: false });
+    // The transcript grows (a prompt, anything) and is read again from its tail: the old run comes first.
+    expect(h.recordShell('a', run({ key: 'old', command: 'git status', at: at(-5), stderr: undefined, output: 'OLD' }), { since: T0, midTurn: false })).toBeUndefined();
+    // Another run of it that started before Ledge typed (a `!` from the terminal) is a card of its own.
+    h.recordShell('a', run({ key: 'term', command: 'git status', at: at(3), stderr: undefined, output: 'TERM' }), { since: T0, midTurn: false });
+    expect(shells(h, 'a').find(s => s.id === `shell-ledge-${at(5)}`)).toMatchObject({ status: 'running' });
+    expect(shells(h, 'a').find(s => s.id === `shell-ledge-${at(5)}`)!.output).toBeUndefined();
+    // Its own run, started after Ledge typed, completes it; no second card.
+    h.recordShell('a', run({ key: 'new', command: 'git status', at: at(6), stderr: undefined, output: 'NEW' }), { since: T0, midTurn: false });
+    expect(shells(h, 'a').map(s => [s.id, s.output, s.status])).toEqual([[`shell-ledge-${at(5)}`, 'NEW', 'success'], ['shell-term', 'TERM', 'success']]);
+  });
+
+  it('the command is matched as typed: spaces inside quotes count', () => {
+    const h = new History();
+    h.recordShellTyped('a', 'echo "a  b"', at(5), { midTurn: false });
+    h.recordShell('a', run({ key: 'other', command: 'echo "a b"', at: at(6), stderr: undefined, output: 'a b' }), { since: T0, midTurn: false });
+    expect(shells(h, 'a').map(s => [s.command, s.status])).toEqual([['echo "a  b"', 'running'], ['echo "a b"', 'success']]);
+    h.recordShell('a', run({ key: 'mine', command: 'echo "a  b"', at: at(6), stderr: undefined, output: 'a  b' }), { since: T0, midTurn: false });
+    expect(shells(h, 'a').map(s => [s.command, s.output])).toEqual([['echo "a  b"', 'a  b'], ['echo "a b"', 'a b']]);
+  });
+
+  it('a quick command read from the transcript before Ledge noted its typing keeps its one card', () => {
+    const h = new History();
+    h.recordShell('a', run({ key: 'fast', command: 'pwd', at: at(6), stderr: undefined, output: '/w' }), { since: T0, midTurn: false });
+    expect(h.recordShellTyped('a', 'pwd', at(5), { midTurn: false })).toMatchObject({ id: 'shell-fast', status: 'success' });
+    expect(shells(h, 'a')).toHaveLength(1);
   });
 
   it('the agent\'s messages read after a shell card are anchored on it, not on the prompt before', () => {

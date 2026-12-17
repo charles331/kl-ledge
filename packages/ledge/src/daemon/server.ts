@@ -15,7 +15,7 @@ import { isPaneAddress, isSeatSession, type Tmux } from '../tmux.js';
 import { realProcesses, sameWhere, stopProcess, type Processes } from './processes.js';
 import { createAdopter, type AdoptOptions } from './adopt.js';
 import { adapterFor, type KeyPlan } from '../adapters/index.js';
-import { Refusal, STALE, UNCHECKED, bottomLines, dialogMismatch, truncatedEditMatches, type PanePromptMatch, type SubmitCheck } from '../adapters/types.js';
+import { Refusal, STALE, UNCHECKED, bottomLines, dialogMismatch, flatten, truncatedEditMatches, type PanePromptMatch, type SubmitCheck } from '../adapters/types.js';
 import { verifyGone } from '../adapters/verify.js';
 import { claudeGutter } from '../adapters/claude.js';
 import { DETECT_LINES } from './poller.js';
@@ -1166,16 +1166,23 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const typed = new Map<string, { ids: string[]; at: number }>();
   const TYPED_MS = 30_000;
 
+  /** The command a reply runs in the harness's shell mode, as the adapter types it (flattened), or undefined: not a `!` to
+   *  Claude Code or Codex with no request open. */
+  function shellCommand(s: Session, text: string): string | undefined {
+    if (s.pending || !SHELL_TOOLS.has(s.tool)) return undefined;
+    const flat = flatten(text);
+    return flat.startsWith('!') ? flat.slice(1).trim() : undefined;
+  }
+
   /**
    * A `!` command Ledge typed into Claude Code or Codex: its card « running » at once, since the harness writes the command
-   * only once it has ended. Claude Code queues one typed mid-turn and runs it after the turn: its card comes from the
-   * transcript then.
+   * only once it has ended. `sentAt`, taken before typing, dates it: only a run that started at or after it can complete it.
+   * Claude Code queues one typed mid-turn and runs it after the turn: its card comes from the transcript then.
    */
-  function shellTyped(s: Session, text: string, pending: Session['pending']): void {
-    if (!history || pending || !SHELL_TOOLS.has(s.tool) || !text.startsWith('!')) return;
-    const command = text.slice(1).replace(/\s+/g, ' ').trim();
-    if (!command || (s.tool === 'claude' && s.state === 'working')) return;
-    history.recordShellTyped(s.id, command, now(), { midTurn: s.tool === 'codex' && s.state === 'working' });
+  function shellTyped(s: Session, text: string, sentAt: string): void {
+    const command = shellCommand(s, text);
+    if (!history || !command || (s.tool === 'claude' && s.state === 'working')) return;
+    history.recordShellTyped(s.id, command, sentAt, { midTurn: s.tool === 'codex' && s.state === 'working' });
   }
 
   /** session.reply's checks and typing (shared with the mailbox): null once typed, the refusal otherwise; rejects when the injection fails. */
@@ -1198,6 +1205,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       refs.push(ref);
     }
     if (refs.length > 0 && s.pending) return new Refusal('reply with images while a dialog is open', 'attachments_not_accepted');
+    // An image's path is typed after the text: after a `!`, it would become arguments of the command the person typed.
+    if (refs.length > 0 && shellCommand(s, text) !== undefined) return new Refusal('a shell command (!) takes no image', 'attachments_not_accepted');
     if (backendOf(s) === 'omp-rpc') return replyOmp(s, text, how.steer === true, refs);
     if (refs.length > 0) text = withImages(text, ids.map(a => attachments.path(a)!));
     // A select dialog ignores typed text and Enter would pick option 1: those take decide only.
@@ -1214,9 +1223,10 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     // Noted before typing: the agent's hook can land before the injection is verified.
     if (ids.length > 0) typed.set(id, { ids, at: Date.parse(now()) });
     // A reply that answers a request says who answered it, as a decision does: the device the gateway names, else the PC.
+    const sentAt = now();
     try { await injectAndVerify(id, pane => adapter.replyPlan(text, pending, pane || undefined), !!pending, undefined, pending ? how.by ?? { kind: 'pc' } : undefined); }
     catch (e) { typed.delete(id); throw e; }
-    shellTyped(s, text, pending);
+    shellTyped(s, text, sentAt);
     return null;
   }
 
