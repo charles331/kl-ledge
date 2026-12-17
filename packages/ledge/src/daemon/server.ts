@@ -7,7 +7,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
 import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf } from '@ledge/protocol';
 import type { Store } from './store.js';
-import type { History } from './history.js';
+import { handBack, type History } from './history.js';
 import { AttachmentError, AttachmentStore } from './attachments.js';
 import { CaptureReducer } from './captureReducer.js';
 import { withImages } from '../attachmentText.js';
@@ -606,6 +606,15 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         codexAsks.delete(id);
         if (!s.pending && sameCodexAsk(s.codexAsk, ev, s.workdir ?? s.cwd)) history.record(id, { ...asked, at: ev.at });
       } else if (asked && s && endsCodexAsk(s, ev)) codexAsks.delete(id);
+      // A Claude turn that ended without its Stop reaching the daemon (a hook lost under load) gets its reply from the
+      // transcript, before a new turn opens.
+      // A helper's report handed back to the agent (`<agent-message>`) comes as a prompt mid-turn: no new turn, no end.
+      const over = !ev.helperId && (ev.name === 'PaneIdle' || ev.name === 'SessionEnd' || ev.name === 'PaneGone' || (ev.name === 'UserPromptSubmit' && !handBack(ev.text ?? '')));
+      const transcript = ev.transcriptPath ?? s?.transcriptPath;
+      if (over && s?.tool === 'claude' && transcript && !(ev.name === 'PaneIdle' && s.pending)) {
+        try { history.reconcile(id, transcript, { final: ev.name !== 'PaneIdle' }); }
+        catch (e) { log(`turn not reconciled for ${id}: ${(e as Error).message}`); }
+      }
       history.record(id, ev);
     }),
     store.onChange(c => { if (c.type === 'removed') history.forget(c.id); })
