@@ -71,11 +71,16 @@ function registryName(s: Session, projects: Projects | undefined): string | unde
   return id ? projects.projects.find(p => p.id === id)?.name : undefined;
 }
 
-/** The directory from a connected client: its snapshot, then the projects the daemon sends after it (none from an older one). */
+/**
+ * The directory from a connected client: its snapshot, then the projects the daemon sends after it (none from an older one).
+ * Every wait fits in `timeoutMs` (an agy hook answers within agy's own limit): projects or peers late, they are left out.
+ */
 export async function whoOnClient(client: Client, self: string | undefined, timeoutMs = 1500): Promise<string> {
+  const end = Date.now() + timeoutMs;
+  const left = (most: number) => Math.max(1, Math.min(most, end - Date.now()));
   const sessions = (await client.next('snapshot', timeoutMs)).sessions;
-  const projects = await client.next('projects', Math.min(timeoutMs, 500)).then(m => m.projects, () => undefined);
-  return formatWho(sessions, self, projects, await peersOnClient(client, Math.min(timeoutMs, 500)));
+  const projects = await client.next('projects', left(500)).then(m => m.projects, () => undefined);
+  return formatWho(sessions, self, projects, await peersOnClient(client, left(500)));
 }
 
 /** How long `ledge who --json` waits for OpenRig's state: a cold read runs `rig`. Past it, the seats Ledge follows only. */

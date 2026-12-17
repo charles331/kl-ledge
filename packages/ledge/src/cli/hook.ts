@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { performance } from 'node:perf_hooks';
+import { agyFooterMode, type AgyMode } from '../adapters/agy.js';
 import { CAPTURE_RAW_MAX, MESSAGE_MAX, RigSeatNameSchema, parseBroadcastAddress, splitAddress, type ImageMime, taskClosed, type Routine, type Session, type SessionEvent, type Task, type Tool } from '@ledge/protocol';
 import { connect, sendMessageAndAwaitAck, type Client } from '../client.js';
 import { log } from '../log.js';
@@ -592,7 +595,7 @@ export function identityContext(s: Identity): string {
     s.tool === 'claude' ? 'Pour écrire à une autre session Ledge, Claude ou Codex, utilise son nom Ledge (donné par `ledge who`) comme adresse SendMessage : Ledge le transmet. `ListAgents` montre les noms internes de Claude, pas les noms Ledge. Pour écrire à plusieurs sessions d\'un coup : @projet:<nom> (tout un projet) ou une liste Pim,Nova comme adresse.'
       // Antigravity CLI's terminal sandbox (always on in Auto mode) cuts the network and hides ~/.ledge: Ledge's hook,
       // which runs outside it, runs the ledge commands itself, as for Codex (checked live on agy 1.5.28).
-      : s.tool === 'agy' ? 'Pour écrire à une autre session Ledge, lance `ledge send <nom> "<message>"` (seul, sans && ni |, ni $). Ledge exécute lui-même `ledge send`, `ledge read`, `ledge task`, `ledge handover`, `ledge report`, `ledge who` et `ledge brain propose|flag` hors du sandbox d\'agy : leur résultat t\'arrive comme « tool call denied by pre-tool hook: Exécuté par Ledge… », c\'est la réponse, pas une erreur, ne relance pas la commande. Pour écrire à tout un projet : `ledge send @projet:<nom> "…"` ; à plusieurs sessions : `ledge send Pim,Nova "…"`.'
+      : s.tool === 'agy' ? 'Pour écrire à une autre session Ledge, lance `ledge send <nom> "<message>"` (seul, sans && ni |, ni $). En mode Auto, Ledge exécute lui-même `ledge send`, `ledge read`, `ledge task`, `ledge handover`, `ledge report`, `ledge who` et `ledge brain propose|flag` hors du sandbox d\'agy : leur résultat t\'arrive comme « tool call denied by pre-tool hook: Exécuté par Ledge… », c\'est la réponse, pas une erreur, ne relance pas la commande. Pour écrire à tout un projet : `ledge send @projet:<nom> "…"` ; à plusieurs sessions : `ledge send Pim,Nova "…"`.'
       : 'Pour écrire à une autre session Ledge, lance `ledge send <nom> "<message>"` (seul, sans && ni |). Ledge exécute lui-même `ledge send`, `ledge read`, `ledge task` et `ledge who` : leur résultat t\'arrive comme « Command blocked by PreToolUse hook: … », c\'est la réponse, pas une erreur. Pour écrire à tout un projet : `ledge send @projet:<nom> "…"` ; à plusieurs sessions : `ledge send Pim,Nova "…"`.',
     'Un long message d\'une autre session t\'arrive en aperçu avec son id : lance `ledge read <id>` pour le lire en entier. Une `<ledge-notice>` vient de Ledge : un de tes messages n\'a pas pu être remis.',
     'Un message sert à prévenir ; pour confier un travail qui ne doit pas se perdre, lance plutôt `ledge task give <nom> "<titre>" "<détail>"` (`ledge task` pour le reste). Une `<ledge-task>` t\'en confie une, ou te dit comment une des tiennes a fini : quand on t\'en confie une, prends-la (`ledge task take <id>`) et termine-la toujours (`ledge task done <id> "<résultat>"`, ou `refuse`). Une décision qui revient à l\'utilisateur se pose avec `ledge task give ledge "<question>" "<options, ta recommandation>"` : sa réponse te réveille, inutile d\'attendre la fin pour la poser.',
@@ -620,8 +623,24 @@ async function identity(agent: Tool, cwd: string | undefined, known: Session | u
 
 /** A Claude `SendMessage` waits this long for the daemon's ack: the message is typed into a Codex, not just recorded. */
 const SEND_MESSAGE_MS = 1500;
-/** An agy session's ledge command run by its hook gets the CLI's own time (4 s), within agy's 5 s hook timeout (setup.ts). */
-const AGY_COMMAND_MS = 4000;
+/**
+ * An agy session's ledge command run by its hook must answer within agy's 5 s hook timeout (setup.ts), counted from when
+ * agy starts the hook: past it, agy kills the hook and runs the command in its sandbox, after the daemon may have acted.
+ * So the budget runs from this process's start (`performance.timeOrigin`), which leaves 1.5 s for the shell wrapper
+ * (`guardedHook`), Node's own start before it, and writing the answer.
+ */
+export const AGY_COMMAND_BUDGET_MS = 3500;
+
+/**
+ * The mode of the agy whose pane this hook runs in, read from its footer: the hook runs in the pane's environment (`TMUX`,
+ * `TMUX_PANE`). Unreadable, undefined.
+ */
+export async function agyPaneMode(env: NodeJS.ProcessEnv = process.env): Promise<AgyMode | undefined> {
+  const socket = env.TMUX?.split(',')[0]; const pane = env.TMUX_PANE;
+  if (!socket || !pane) return undefined;
+  const out = await new Promise<string | undefined>(r => execFile('tmux', ['-S', socket, 'capture-pane', '-p', '-t', pane], { timeout: 500 }, (e, stdout) => r(e ? undefined : stdout)));
+  return out === undefined ? undefined : agyFooterMode(out);
+}
 /** A PostToolUse that carries images waits for the daemon to reduce and store them: past it, the images are dropped. */
 export const CAPTURE_HOOK_MS = 1000;
 /**
@@ -702,20 +721,25 @@ async function relayMessage(client: Client, from: string, toolUseId: string | un
 
 /**
  * Codex's shell cannot reach the daemon, its hook can: a lone `ledge send` / `ledge who` is run here and its output is the deny
- * reason the agent reads, sent on the hook's own connection so the daemon already knows the sender. A failure leaves the command to proceed; a send that got no ack is reported
+ * reason the agent reads, sent on the hook's own connection so the daemon already knows the sender. A failure is reported as no answer; a send that got no ack is reported
  * (the message may be delivered), not retried by the sandbox.
  */
-async function runLedgeCommand(client: Client, cmd: NonNullable<ReturnType<typeof parseLedgeCommand>>, from: string, deadline: number, agent: Tool): Promise<string | undefined> {
+export async function runLedgeCommand(client: Client, cmd: NonNullable<ReturnType<typeof parseLedgeCommand>>, from: string, deadline: number, agent: Tool): Promise<string | undefined> {
   const left = () => Math.max(0, deadline - Date.now());
   let r: { line: string; code: number };
-  if (cmd.cmd === 'who') r = { line: await whoOnClient(client, from, left()), code: 0 };
-  else if (cmd.cmd === 'read') r = await readOnClient(client, cmd.args, from, left());
-  // A task or a proposal acts in the session's name: its key, which Codex hands its hooks with the session's id (agentIdArgs).
-  else if (cmd.cmd === 'task') r = await taskOnClient(client, cmd.args, from, left(), presentedKey(process.env));
-  else if (cmd.cmd === 'handover') r = await handoverOnClient(client, cmd.args, from, left());
-  else if (cmd.cmd === 'brain') r = await brainWriteOnClient(client, cmd.args, from, left(), presentedKey(process.env));
-  else if (cmd.cmd === 'report') { const key = presentedKey(process.env); r = await reportOnClient(client, cmd.args, { by: from, ...(key ? { key } : {}) }, left()); }
-  else r = await sendOnClient(client, cmd.args, from, left());
+  // A failure past the parse is an answer too: left to the sandbox, the command would fail there and be retried.
+  try {
+    if (cmd.cmd === 'who') r = { line: await whoOnClient(client, from, left()), code: 0 };
+    else if (cmd.cmd === 'read') r = await readOnClient(client, cmd.args, from, left());
+    // A task or a proposal acts in the session's name: its key, which Codex hands its hooks with the session's id (agentIdArgs).
+    else if (cmd.cmd === 'task') r = await taskOnClient(client, cmd.args, from, left(), presentedKey(process.env));
+    else if (cmd.cmd === 'handover') r = await handoverOnClient(client, cmd.args, from, left());
+    else if (cmd.cmd === 'brain') r = await brainWriteOnClient(client, cmd.args, from, left(), presentedKey(process.env));
+    else if (cmd.cmd === 'report') { const key = presentedKey(process.env); r = await reportOnClient(client, cmd.args, { by: from, ...(key ? { key } : {}) }, left()); }
+    else r = await sendOnClient(client, cmd.args, from, left());
+  } catch (e) {
+    r = { line: `pas de réponse de Ledge : ${(e as Error).message}`, code: 1 };
+  }
   return agent === 'agy' ? agyDeny(agyCommandResult(r)) : deny(r.line);
 }
 
@@ -764,7 +788,7 @@ async function storeImages(client: Client, images: Array<{ mime: ImageMime; data
  * on SessionStart, a session Ledge launched gets its identity as `additionalContext` (Claude Code and Codex read it);
  * that one hook waits for the daemon's snapshot, within a second.
  */
-export async function runHook(eventName: string, stdin: string, opts: { port?: number; timeoutMs?: number; retryMs?: number; tool?: Tool; where?: typeof agentWhere; agyNested?: () => boolean } = {}): Promise<string | undefined> {
+export async function runHook(eventName: string, stdin: string, opts: { port?: number; timeoutMs?: number; retryMs?: number; tool?: Tool; where?: typeof agentWhere; agyNested?: () => boolean; agyMode?: () => Promise<AgyMode | undefined>; startedAt?: number } = {}): Promise<string | undefined> {
   const agent = opts.tool ?? 'claude';
   const label = agent === 'claude' ? eventName : `${agent} ${eventName}`;
   let mapped: MappedHook | null = null;
@@ -783,14 +807,22 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
     const input = ((payload as Payload).tool_input ?? {}) as Payload;
     const intercept = agent === 'claude' && eventName === 'PreToolUse' && str((payload as Payload).tool_name) === 'SendMessage'
       && typeof input.to === 'string' && typeof input.message === 'string' && !!input.message;
-    const command = agent === 'codex' && eventName === 'PreToolUse' && str((payload as Payload).tool_name) === 'Bash' && typeof input.command === 'string'
+    let command = agent === 'codex' && eventName === 'PreToolUse' && str((payload as Payload).tool_name) === 'Bash' && typeof input.command === 'string'
       ? parseLedgeCommand(input.command) : agent === 'agy' && eventName === 'PreToolUse' ? agyLedgeCommand(payload) : undefined;
     const { images, dropped: cut } = agent === 'claude' && eventName === 'PostToolUse' ? toolImages((payload as Payload).tool_response) : { images: [], dropped: false };
-    const timeoutMs = opts.timeoutMs ?? (identify ? 1000 : command && agent === 'agy' ? AGY_COMMAND_MS : intercept || command ? SEND_MESSAGE_MS : images.length ? CAPTURE_HOOK_MS : 100);
+    // Only agy's Auto mode runs its commands in the sandbox, and without asking: another mode asks the user first and runs
+    // them outside it, so the hook runs one only in Auto, never past an approval agy would have asked for.
+    if (command && agent === 'agy') {
+      const mode = await (opts.agyMode ?? agyPaneMode)().catch(() => undefined);
+      if (mode !== 'auto') { log(`hook ${label}: ledge ${command.cmd} left to agy (${mode ?? 'mode unread'})`); command = undefined; }
+    }
+    // An agy command answers within one budget from the process's start: no second wait after the connection, no retry.
+    const agyBudget = command && agent === 'agy' && opts.timeoutMs === undefined ? (opts.startedAt ?? performance.timeOrigin) + AGY_COMMAND_BUDGET_MS : undefined;
+    const timeoutMs = opts.timeoutMs ?? (agyBudget !== undefined ? Math.max(0, agyBudget - Date.now()) : identify ? 1000 : intercept || command ? SEND_MESSAGE_MS : images.length ? CAPTURE_HOOK_MS : 100);
     deadline = Date.now() + timeoutMs;
-    const client = await connectRetrying(opts.port, timeoutMs, opts.retryMs ?? HOOK_RETRY_MS);
-    // The work after the connection keeps its own wait, however long the connection took.
-    deadline = Date.now() + timeoutMs;
+    const client = await connectRetrying(opts.port, timeoutMs, agyBudget !== undefined ? 0 : opts.retryMs ?? HOOK_RETRY_MS);
+    // The work after the connection keeps its own wait, however long the connection took (not an agy command's).
+    deadline = agyBudget ?? Date.now() + timeoutMs;
     // OpenRig runs its seats with their name in the environment, which the agent's hooks inherit.
     const seat = RigSeatNameSchema.safeParse(process.env.OPENRIG_SESSION_NAME);
     const stored = images.length ? await storeImages(client, images, deadline) : { ids: [], dropped: false };

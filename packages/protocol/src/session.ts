@@ -207,6 +207,10 @@ export const SessionSchema =z.object({
   startedSeen: z.literal(true).optional(),
   /** OMP: the approval mode it was launched with, kept by a resume; left out, `always-ask`. */
   approval: OmpApprovalSchema.optional(),
+  /** agy: the mode arguments it was launched with (`--mode`, `--settings`), given again by a resume; empty, agy's own default
+   *  mode. Left out on a session Ledge 0.73 or before launched (always in agy's asking mode) or did not launch: a resume
+   *  then starts it in the asking mode, never in a more permissive one. */
+  agyModeArgs: z.array(z.string()).optional(),
   /** Its context as its agent last reported it, after a turn (context handover spec §3.1); left out, not measured. */
   context: ContextSchema.optional(),
   /** Its relief by a fresh session (§3.3): asked, launched, done or failed. */

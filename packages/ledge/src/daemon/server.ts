@@ -26,7 +26,7 @@ import { agyHookEdit } from './files.js';
 import { INPUT_MAX } from '../cli/hook.js';
 import { pickName } from '../names.js';
 import { readPeers, type ClaudePeer } from './peers.js';
-import { dropAgySettings, spawnSession, type TmuxTool } from '../spawn.js';
+import { agyResumeModeArgs, dropAgySettings, spawnSession, type TmuxTool } from '../spawn.js';
 import { createOmpHost, type OmpHost } from './omp/host.js';
 import { ompChoices } from './omp/catalog.js';
 import { createOmpSeats, isOmpSeat, type OmpSeats } from './omp/seats.js';
@@ -1284,7 +1284,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     try {
       const cwd = await resolveFolder(s.cwd, opts.home);
       const env = await agentEnv();
-      const spawned = await spawnSession({ tool: s.tool, id: s.id, name: s.name, args: [...RESUME_ARGS[s.tool](key), ...(model ? MODEL_ARGS[s.tool](model) : []), ...(effort ? EFFORT_ARGS[s.tool]?.(effort) ?? [] : [])], cwd, tmux, now, env,
+      const spawned = await spawnSession({ tool: s.tool, id: s.id, name: s.name, args: [...(s.tool === 'agy' ? agyResumeModeArgs(s) : []), ...RESUME_ARGS[s.tool](key), ...(model ? MODEL_ARGS[s.tool](model) : []), ...(effort ? EFFORT_ARGS[s.tool]?.(effort) ?? [] : [])], cwd, tmux, now, env,
         taken: { names: store.all().filter(o => o.id !== s.id && o.state !== 'exited').map(o => o.name), ids: [] } });
       // Deleted or archived while it spawned: that request wins, the agent just started is stopped and not recorded.
       const cur = store.get(s.id);

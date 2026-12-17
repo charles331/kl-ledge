@@ -29,6 +29,29 @@ export function dropAgySettings(session: string): void {
 export const AGY_PANE_VAR = 'LEDGE_AGY_PANE';
 
 /**
+ * The arguments that set an agy session's mode (`--mode`, `--settings`, either `--flag value` or `--flag=value`), kept on
+ * the session so a resume starts it in that mode again: agy's `--conversation` does not restore it.
+ */
+export function agyModeArgs(args: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if ((a === '--mode' || a === '--settings') && i + 1 < args.length) out.push(a, args[++i]!);
+    else if (a.startsWith('--mode=') || a.startsWith('--settings=')) out.push(a);
+  }
+  return out;
+}
+/** agy's asking mode, which Ledge 0.73 and before started every agy session in. */
+export const AGY_ASKING_MODE = ['--settings', '{"agentMode":""}'] as const;
+/**
+ * The mode arguments an agy session resumes with: the ones it was launched with, or, for a session launched before Ledge
+ * kept them (or not launched by Ledge), the asking mode, so that a resume never runs it in a more permissive mode.
+ */
+export function agyResumeModeArgs(s: Pick<Session, 'agyModeArgs'>): string[] {
+  return [...(s.agyModeArgs ?? AGY_ASKING_MODE)];
+}
+
+/**
  * How a Codex hook learns its Ledge session. Codex runs hooks either inside the `codex` process (they get its
  * environment: `LEDGE_CODEX_SESSION`) or in a shared app-server daemon, which keeps the environment of whichever `codex`
  * started it and so names the wrong session; there a per-thread config override sets `LEDGE_CODEX_HOOK_SESSION` for
@@ -135,5 +158,5 @@ export async function spawnSession(opts: SpawnOptions): Promise<Session> {
   const paneEnv = agentEnv(env, { LEDGE_SESSION: id, LEDGE_TOOL: opts.tool, ...(key ? { [SESSION_KEY_VAR]: key } : {}), LEDGE_NAME: name, ...(opts.tool === 'codex' ? { [CODEX_ENV_VAR]: id } : {}) });
   await opts.tmux.newSession({ name: tmuxSession, cwd: opts.cwd, env: paneEnv, unset: unsetFor(paneEnv), command });
   const at = now();
-  return { id, name, tool: opts.tool, cwd: opts.cwd, project, title: `${name} · ${project}`, tmuxSession, state: 'starting', helpers: [], startedAt: at, lastActivityAt: at, source: 'launcher', ...(agentSessionId ? { agentSessionId } : {}), ...(transcriptPath ? { transcriptPath } : {}) };
+  return { id, name, tool: opts.tool, cwd: opts.cwd, project, title: `${name} · ${project}`, tmuxSession, state: 'starting', helpers: [], startedAt: at, lastActivityAt: at, source: 'launcher', ...(agentSessionId ? { agentSessionId } : {}), ...(transcriptPath ? { transcriptPath } : {}), ...(opts.tool === 'agy' && !opts.command ? { agyModeArgs: agyModeArgs(opts.args) } : {}) };
 }

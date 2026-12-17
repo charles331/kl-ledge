@@ -24,6 +24,20 @@ const REST_FOOTER = /^\? for shortcuts\b/;
 const BUSY_FOOTER = /^esc to cancel\b/;
 /** The footer with a draft in the box: only the mode and model, pushed to the right edge. */
 const DRAFT_FOOTER = /^\s{20,}\S/;
+/** The mode at the footer's right edge, before the model (`auto · Gemini 4 Hydrogen · medium`); none, the asking mode. */
+const FOOTER_MODE = /(?:^|\s)(auto|plan|accept-edits) · [^·]+(?: · [^·]+)?$/;
+
+/** The agy modes its footer names; `ask` is the asking mode, which the footer shows as no mode at all. */
+export type AgyMode = 'auto' | 'plan' | 'accept-edits' | 'ask';
+/** The mode an agy pane's footer shows (checked on 1.5.28 and 1.6.0), or undefined when the pane does not end with a footer. */
+export function agyFooterMode(pane: string): AgyMode | undefined {
+  const lines = pane.split('\n');
+  const last = lines[lastNonBlank(lines)];
+  if (last === undefined) return undefined;
+  const line = last.trimEnd();
+  if (!REST_FOOTER.test(line.trim()) && !BUSY_FOOTER.test(line.trim()) && !DRAFT_FOOTER.test(line)) return undefined;
+  return (FOOTER_MODE.exec(line)?.[1] as AgyMode | undefined) ?? 'ask';
+}
 
 // A dialog replaces the input box: a title (`Command`, `Pending edit`, `Question`), one rule, its body, numbered
 // options with `>` on the focused one, a hint line, then the `esc to cancel` footer:

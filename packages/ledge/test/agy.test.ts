@@ -2,14 +2,18 @@ import { describe, it, expect } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agyCommandResult, agyIsHelper, agyLedgeCommand, agyNested, agyPromptStarts, agyReply, identityContext, mapAgyHook, runHook, INPUT_MAX } from '../src/cli/hook.js';
+import { AGY_COMMAND_BUDGET_MS, agyCommandResult, agyIsHelper, agyLedgeCommand, agyNested, agyPaneMode, agyPromptStarts, agyReply, identityContext, mapAgyHook, runHook, runLedgeCommand, INPUT_MAX } from '../src/cli/hook.js';
+import { agyFooterMode } from '../src/adapters/agy.js';
+import { whoOnClient } from '../src/cli/who.js';
+import { execFileSync } from 'node:child_process';
+import { createServer, type AddressInfo } from 'node:net';
 import { DAEMON_DOWN, daemonDown } from '../src/cli/action.js';
 import { AGY_EVENTS, AGY_GROUP, guardedHook, mergeAgyHooks } from '../src/cli/setup.js';
 import { removeAgyHooks } from '../src/cli/uninstall.js';
 import { launchArgs, RESUME_ARGS, startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
 import { parseLaunchArgs } from '../src/cli/launch.js';
-import { AGY_PANE_VAR, dropAgySettings, spawnSession } from '../src/spawn.js';
+import { AGY_ASKING_MODE, AGY_PANE_VAR, agyModeArgs, agyResumeModeArgs, dropAgySettings, spawnSession } from '../src/spawn.js';
 import { createModels, parseAgyModels } from '../src/daemon/models.js';
 import { agyHookEdit } from '../src/daemon/files.js';
 
@@ -141,6 +145,20 @@ describe('agy launch', () => {
     expect(await launched(['--settings', '/home/dev/agy.json', '--mode', 'auto'])).toEqual(['--settings', '/home/dev/agy.json', '--mode', 'auto']);
     expect(await launched(['--settings', '{"model":"x"}'])).toEqual(['--settings', '{"model":"x"}']);
   });
+  it('keeps the mode a session was launched in, and resumes it in that mode, an unknown one in the asking mode', async () => {
+    const tmux = { async newSession() {} } as unknown as Parameters<typeof spawnSession>[0]['tmux'];
+    const spawn = (args: string[]) => spawnSession({ tool: 'agy', args, cwd: '/tmp', tmux, id: 'ab12', taken: { names: [], ids: [] } });
+    expect((await spawn(['--mode', 'plan', '--model', 'm'])).agyModeArgs).toEqual(['--mode', 'plan']);
+    expect((await spawn(['--prompt-interactive=x', '--mode=accept-edits', '--settings', '/home/dev/agy.json'])).agyModeArgs).toEqual(['--mode=accept-edits', '--settings', '/home/dev/agy.json']);
+    expect((await spawn([])).agyModeArgs).toEqual([]);
+    expect((await spawnSession({ tool: 'claude', args: ['--mode', 'plan'], cwd: '/tmp', tmux, id: 'cd34', taken: { names: [], ids: [] } })).agyModeArgs).toBeUndefined();
+    expect(agyModeArgs(['--settings=/a.json', '--mode'])).toEqual(['--settings=/a.json']);
+    // A resume gives the launch's mode again: agy's --conversation does not restore it, and its default is Auto.
+    expect(agyResumeModeArgs({ agyModeArgs: ['--mode', 'plan'] })).toEqual(['--mode', 'plan']);
+    expect(agyResumeModeArgs({ agyModeArgs: [] })).toEqual([]);
+    // Launched by Ledge 0.73 or before (always the asking mode), or not by Ledge: never resumed more permissive.
+    expect(agyResumeModeArgs({})).toEqual([...AGY_ASKING_MODE]);
+  });
   it('removes the settings copy an older Ledge wrote for a session', () => {
     const dir = join(process.env.LEDGE_HOME!, 'agy-settings'); mkdirSync(dir, { recursive: true });
     const file = join(dir, 'ab12.json'); writeFileSync(file, '{}');
@@ -229,6 +247,9 @@ describe('agy runHook identity guard', () => {
     const prevName = process.env.LEDGE_NAME;
     const prevTool = process.env.LEDGE_TOOL;
     const prevHome = process.env.LEDGE_HOME;
+    // Run from an agy session, the test would inherit its pane's mark.
+    const prevMark = process.env[AGY_PANE_VAR];
+    delete process.env[AGY_PANE_VAR];
     const store = new Store({ journalPath: join(dir, 'journal.json') });
     const fakeTmux = {
       async hasSession() { return true; }, async capture() { return ''; }, async sendText() {}, async sendKeys() {},
@@ -263,35 +284,52 @@ describe('agy runHook identity guard', () => {
 
       // A plain ledge command: Ledge's hook runs it outside agy's sandbox and answers in agy's own refusal format.
       const run = (line: string) => JSON.stringify({ conversationId: PARENT, cwd: dir, toolCall: { id: 't1', name: 'run_command', args: { CommandLine: line } } });
-      const ran = JSON.parse((await runHook('PreToolUse', run('ledge who'), { port: srv.port, tool: 'agy', agyNested: () => false }))!);
+      const auto = { agyMode: async () => 'auto' as const };
+      const ran = JSON.parse((await runHook('PreToolUse', run('ledge who'), { port: srv.port, tool: 'agy', agyNested: () => false, ...auto }))!);
       expect(ran.decision).toBe('deny');
       expect(ran.reason).toMatch(/^Exécuté par Ledge hors du sandbox \(code 0\), ne relance pas la commande :\n/);
       expect(ran.reason).toContain('Nova');
       // Chained, it is not Ledge's to run: agy runs it, in its sandbox.
-      expect(await runHook('PreToolUse', run('ledge who && ls'), { port: srv.port, tool: 'agy', agyNested: () => false })).toBeUndefined();
+      expect(await runHook('PreToolUse', run('ledge who && ls'), { port: srv.port, tool: 'agy', agyNested: () => false, ...auto })).toBeUndefined();
       // A refusal reads as one, still answered by the hook.
-      const refused = JSON.parse((await runHook('PreToolUse', run('ledge send Fantome "x"'), { port: srv.port, tool: 'agy', agyNested: () => false }))!);
+      const refused = JSON.parse((await runHook('PreToolUse', run('ledge send Fantome "x"'), { port: srv.port, tool: 'agy', agyNested: () => false, ...auto }))!);
       expect(refused.decision).toBe('deny');
       expect(refused.reason).toMatch(/^Ledge a refusé la commande \(code 1\), ne la relance pas telle quelle :\n.*Fantome/);
       // Not the session's own agy (no mark, another mark, a nested run): nothing runs, agy keeps the command.
       const { [AGY_PANE_VAR]: mark } = process.env;
       delete process.env[AGY_PANE_VAR];
-      expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => false })).toBeUndefined();
+      expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => false, ...auto })).toBeUndefined();
       process.env[AGY_PANE_VAR] = 'other';
-      expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => false })).toBeUndefined();
+      expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => false, ...auto })).toBeUndefined();
       process.env[AGY_PANE_VAR] = mark;
-      expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => true })).toBeUndefined();
+      expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => true, ...auto })).toBeUndefined();
+      // Another mode than Auto asks the user before a command and runs it outside the sandbox: the hook leaves it to agy,
+      // never sending past an approval. An unread footer is no Auto.
+      for (const mode of ['ask', 'plan', 'accept-edits', undefined] as const) {
+        expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => false, agyMode: async () => mode })).toBeUndefined();
+      }
+      expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => false, agyMode: async () => { throw new Error('no tmux'); } })).toBeUndefined();
+      // The budget runs from the hook's start, through a slow connection, with no retry: a daemon that accepts and never
+      // answers holds the hook only for what is left of it.
+      const mute = createServer(() => {});
+      await new Promise<void>(r => mute.listen(0, '127.0.0.1', () => r()));
+      try {
+        const t0 = Date.now();
+        const port = (mute.address() as AddressInfo).port;
+        expect(await runHook('PreToolUse', run('ledge who'), { port, tool: 'agy', agyNested: () => false, ...auto, startedAt: Date.now() - AGY_COMMAND_BUDGET_MS + 300 })).toBeUndefined();
+        expect(Date.now() - t0).toBeLessThan(700);
+      } finally { mute.close(); }
       // Codex keeps its own refusal format for the same commands.
       const codex = await runHook('PreToolUse', JSON.stringify({ session_id: 'cx-1', hook_event_name: 'PreToolUse', cwd: dir, tool_name: 'Bash', tool_input: { command: 'ledge who' }, tool_use_id: 'u1' }), { port: srv.port, tool: 'codex' });
       expect(JSON.parse(codex!).hookSpecificOutput).toMatchObject({ hookEventName: 'PreToolUse', permissionDecision: 'deny' });
       expect(JSON.parse(codex!).hookSpecificOutput.permissionDecisionReason).not.toMatch(/^Exécuté par Ledge/);
       // No daemon: the hook stays out of the way, the command runs in the sandbox and says why it failed.
-      expect(await runHook('PreToolUse', run('ledge who'), { port: 1, timeoutMs: 50, tool: 'agy', agyNested: () => false })).toBeUndefined();
+      expect(await runHook('PreToolUse', run('ledge who'), { port: 1, timeoutMs: 50, tool: 'agy', agyNested: () => false, ...auto })).toBeUndefined();
 
       // Unreachable daemon (missed snapshot deadline): never fall back blindly to LEDGE_NAME for agy.
       expect(await runHook('SessionStart', payload, { port: 1, timeoutMs: 50, tool: 'agy', agyNested: () => false })).toBeUndefined();
     } finally {
-      delete process.env[AGY_PANE_VAR];
+      if (prevMark === undefined) delete process.env[AGY_PANE_VAR]; else process.env[AGY_PANE_VAR] = prevMark;
       await srv.close();
       if (prevSession === undefined) delete process.env.LEDGE_SESSION; else process.env.LEDGE_SESSION = prevSession;
       if (prevName === undefined) delete process.env.LEDGE_NAME; else process.env.LEDGE_NAME = prevName;
@@ -370,7 +408,7 @@ describe('agy: the terminal sandbox hides the daemon', () => {
   // there says the daemon is not running; Ledge's hook, outside it, runs a plain ledge command instead.
   it('tells an agy session that Ledge runs its ledge commands, never to leave the sandbox', () => {
     const agy = identityContext({ name: 'Pim', tool: 'agy', project: 'x', cwd: '/w' });
-    expect(agy).toContain('Ledge exécute lui-même `ledge send`');
+    expect(agy).toContain('En mode Auto, Ledge exécute lui-même `ledge send`');
     expect(agy).toContain('ne relance pas la commande');
     expect(agy).not.toContain('BypassSandbox');
   });
@@ -398,11 +436,46 @@ describe('agy: the terminal sandbox hides the daemon', () => {
     expect(agyCommandResult({ line: 'pas de réponse de Ledge : le message est peut-être déjà parti', code: 1 }))
       .toMatch(/^Ledge n'a pas répondu à temps \(code 1\) : la commande est peut-être passée, vérifie/);
   });
+  it('reads agy\'s mode from its footer (1.5.28, 1.6.0): no mode shown is the asking mode, no footer is none', () => {
+    const pane = (name: string) => readFileSync(new URL(`./fixtures/panes/${name}.txt`, import.meta.url), 'utf8');
+    expect(agyFooterMode(pane('agy-working'))).toBe('auto');
+    expect(agyFooterMode(pane('agy-rest-auto'))).toBe('auto');
+    expect(agyFooterMode(pane('agy-rest-plan'))).toBe('plan');
+    expect(agyFooterMode(pane('agy-rest-ask'))).toBe('ask');
+    expect(agyFooterMode('> x\n' + '─'.repeat(40) + '\n? for shortcuts' + ' '.repeat(60) + 'accept-edits · Gemini 4 Neon · high\n\n')).toBe('accept-edits');
+    expect(agyFooterMode('$ ls\nauto · not a footer')).toBeUndefined();
+    expect(agyFooterMode('')).toBeUndefined();
+  });
+  it('reads the mode from the hook\'s own tmux pane, none outside tmux', async () => {
+    expect(await agyPaneMode({})).toBeUndefined();
+    const dir = mkdtempSync(join(tmpdir(), 'agy-pane-'));
+    const sock = join(dir, 's');
+    writeFileSync(join(dir, 'pane'), `${'─'.repeat(40)}\n? for shortcuts${' '.repeat(40)}plan · Gemini 4 Neon · high\n`);
+    execFileSync('tmux', ['-S', sock, '-f', '/dev/null', 'new-session', '-d', '-x', '120', '-y', '10', 'sh', '-c', 'cat "$0"; sleep 30', join(dir, 'pane')], { env: { ...process.env, TERM: 'xterm' } });
+    try {
+      const pane = execFileSync('tmux', ['-S', sock, 'display-message', '-p', '#{pane_id}'], { encoding: 'utf8' }).trim();
+      let mode; for (let i = 0; i < 20 && mode === undefined; i++) { mode = await agyPaneMode({ TMUX: `${sock},1,0`, TMUX_PANE: pane }); if (!mode) await new Promise(r => setTimeout(r, 50)); }
+      expect(mode).toBe('plan');
+      expect(await agyPaneMode({ TMUX: `${sock},1,0`, TMUX_PANE: '%999' })).toBeUndefined();
+    } finally { execFileSync('tmux', ['-S', sock, 'kill-server']); }
+  });
+  it('answers a command whose wait failed as no answer, never leaving it to the sandbox; who keeps to its budget', async () => {
+    const failing = { send() {}, next: () => Promise.reject(new Error('timeout')) } as never;
+    const r = await runLedgeCommand(failing, { cmd: 'who' }, 'a1', Date.now() + 100, 'agy');
+    expect(JSON.parse(r!).reason).toMatch(/^Ledge n'a pas répondu à temps \(code 1\)/);
+    // The snapshot comes late, projects and peers never: who still ends within its time.
+    const slow = { send() {}, next: (type: string, ms: number) => type === 'snapshot' ? new Promise(res => setTimeout(() => res({ sessions: [] }), 250)) : new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)) } as never;
+    const t0 = Date.now();
+    await whoOnClient(slow, undefined, 400);
+    expect(Date.now() - t0).toBeLessThan(550);
+  });
   it('a daemon out of reach under Antigravity CLI says the sandbox may be why, conditionally', () => {
     expect(daemonDown(DAEMON_DOWN, {})).toBe(DAEMON_DOWN);
     const agy = daemonDown(DAEMON_DOWN, { ANTIGRAVITY_AGENT: '1' });
     expect(agy.startsWith(DAEMON_DOWN)).toBe(true);
-    expect(agy).toMatch(/alone \(no &&, \|, ;, redirection, \$, backquote, ~, \* or backslash\) and Ledge's hook runs it outside the sandbox; outside the sandbox, the daemon really is stopped/);
+    expect(agy).toMatch(/alone \(no &&, \|, ;, redirection, \$, backquote, ~, \* or backslash\) and Ledge's hook runs it outside the sandbox/);
+    // Ran alone already and still out of reach: no loop, the user is told.
+    expect(agy).toContain('if it already ran alone, do not run it again');
     expect(agy).not.toContain('BypassSandbox');
   });
 });
