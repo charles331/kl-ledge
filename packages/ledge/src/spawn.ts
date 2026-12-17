@@ -41,14 +41,13 @@ export function agyModeArgs(args: readonly string[]): string[] {
   }
   return out;
 }
-/** agy's asking mode, which Ledge 0.73 and before started every agy session in. */
-export const AGY_ASKING_MODE = ['--settings', '{"agentMode":""}'] as const;
 /**
- * The mode arguments an agy session resumes with: the ones it was launched with, or, for a session launched before Ledge
- * kept them (or not launched by Ledge), the asking mode, so that a resume never runs it in a more permissive mode.
+ * The mode arguments an agy session resumes with: the ones it was launched with (an explicit plan or accept-edits stays),
+ * else none, agy's own default (Auto). A session launched before Ledge kept them, or not by Ledge, resumes in Auto too:
+ * the owner wants an agy session never put back in the asking mode, which asked for nearly every action.
  */
 export function agyResumeModeArgs(s: Pick<Session, 'agyModeArgs'>): string[] {
-  return [...(s.agyModeArgs ?? AGY_ASKING_MODE)];
+  return [...(s.agyModeArgs ?? [])];
 }
 
 /**

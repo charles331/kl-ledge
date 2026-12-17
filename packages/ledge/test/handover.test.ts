@@ -292,6 +292,22 @@ describe('a relief and the routines of the session it relieves (routines spec §
     expect(prompt).toContain('Ses routines te reviennent : Ledge te tapera « briefing » (08:00, 16:30 (lun-ven)). À la première, relis d\'abord tes fichiers de mémoire.');
     expect(prompt).not.toContain('ailleurs');
   });
+  it('an agy relief starts in the mode its predecessor was launched in; launched without one, in agy\'s own (Auto)', async () => {
+    const reliefOf = async (who: Session) => {
+      const st = new Store(); st.upsert(who);
+      let req: Parameters<Parameters<typeof createHandovers>[0]['launch']>[0] | undefined;
+      const h = createHandovers({ store: st, mailbox: { notify: () => true }, tasks: { run: () => ({}), all: () => [] }, dir: mkdtempSync(join(tmpdir(), 'ledge-briefs-')),
+        launch: async r => { req = r; return { ...who, id: 'b2', name: 'Nova', tmuxSession: 'ledge-b2' }; }, close: async () => undefined });
+      expect(h.start(who.id)).toBeNull();
+      expect(h.brief(who.id, BRIEF)).toBeNull();
+      await until(() => req !== undefined);
+      h.close();
+      return req!;
+    };
+    expect((await reliefOf({ ...iris, tool: 'agy', agyModeArgs: ['--mode', 'plan'] })).agyModeArgs).toEqual(['--mode', 'plan']);
+    expect((await reliefOf({ ...iris, tool: 'agy', agyModeArgs: [] })).agyModeArgs).toBeUndefined();
+    expect((await reliefOf({ ...iris, tool: 'agy' })).agyModeArgs).toBeUndefined();
+  });
   it('after two reliefs, the third is still told the routines aimed at the first (review of b7093994)', async () => {
     const done = (to: string) => ({ state: 'exited' as const, handover: { state: 'done' as const, to, toName: '', at: T } });
     const chain = [{ ...iris, id: 'x1', ...done('x2') }, { ...iris, id: 'x2', name: 'Iris-2', relieves: { id: 'x1', name: 'Iris', at: T }, ...done('a3') }];

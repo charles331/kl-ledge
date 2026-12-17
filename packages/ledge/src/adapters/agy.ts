@@ -24,8 +24,9 @@ const REST_FOOTER = /^\? for shortcuts\b/;
 const BUSY_FOOTER = /^esc to cancel\b/;
 /** The footer with a draft in the box: only the mode and model, pushed to the right edge. */
 const DRAFT_FOOTER = /^\s{20,}\S/;
-/** The mode at the footer's right edge, before the model (`auto · Gemini 4 Hydrogen · medium`); none, the asking mode. */
-const FOOTER_MODE = /(?:^|\s)(auto|plan|accept-edits) · [^·]+(?: · [^·]+)?$/;
+/** The mode at the footer's right edge, before the model and effort, and the subagents when some run
+ *  (`auto · Gemini 4 Hydrogen · medium · 1 subagent(s)`); none, the asking mode. */
+const FOOTER_MODE = /(?:^|\s)(auto|plan|accept-edits) · [^·]+(?: · [^·]+)*$/;
 
 /** The agy modes its footer names; `ask` is the asking mode, which the footer shows as no mode at all. */
 export type AgyMode = 'auto' | 'plan' | 'accept-edits' | 'ask';

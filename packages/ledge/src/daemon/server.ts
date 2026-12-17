@@ -26,7 +26,7 @@ import { agyHookEdit } from './files.js';
 import { INPUT_MAX } from '../cli/hook.js';
 import { pickName } from '../names.js';
 import { readPeers, type ClaudePeer } from './peers.js';
-import { agyResumeModeArgs, dropAgySettings, spawnSession, type TmuxTool } from '../spawn.js';
+import { agyModeArgs, agyResumeModeArgs, dropAgySettings, spawnSession, type TmuxTool } from '../spawn.js';
 import { createOmpHost, type OmpHost } from './omp/host.js';
 import { ompChoices } from './omp/catalog.js';
 import { createOmpSeats, isOmpSeat, type OmpSeats } from './omp/seats.js';
@@ -1592,7 +1592,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   }
   /** The names given to launches still under way (#15): taken until their session is recorded. */
   const launchingNames = new Set<string>();
-  type LaunchReq = { tool: Tool; cwd: string; name?: string; prompt?: string; continue?: boolean; dirs?: string[]; model?: string; effort?: string; approval?: OmpApproval };
+  type LaunchReq = { tool: Tool; cwd: string; name?: string; prompt?: string; continue?: boolean; dirs?: string[]; model?: string; effort?: string; approval?: OmpApproval; agyModeArgs?: string[] };
   /** The old record put back over an interim one, with the nickname the interim one carries now (given, or removed, meanwhile). */
   function withLabelOf(old: Session, now: Session): Session {
     const { label: _l, ...rest } = old;
@@ -1643,7 +1643,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     const own = req.name !== undefined ? cleanName(req.name) : '';
     const names = [...namesInUse(live), ...heldNames(live), ...[...launchingNames].filter(n => n !== own)];
     const env = await agentEnv();
-    const spawned = await spawnSession({ tool: req.tool, args: launchArgs({ ...req, dirs }), name: openName(names, req.name), cwd, tmux, now, env,
+    const spawned = await spawnSession({ tool: req.tool, args: [...(req.tool === 'agy' && req.agyModeArgs ? agyModeArgs(req.agyModeArgs) : []), ...launchArgs({ ...req, dirs })], name: openName(names, req.name), cwd, tmux, now, env,
       taken: { names, ids: live.map(s => s.id) } });
     const session: Session = { ...spawned, ...(req.model ? { model: req.model } : {}), ...(req.effort ? { effort: req.effort } : {}) };
     store.upsert(session);

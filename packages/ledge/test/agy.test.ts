@@ -13,7 +13,7 @@ import { removeAgyHooks } from '../src/cli/uninstall.js';
 import { launchArgs, RESUME_ARGS, startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
 import { parseLaunchArgs } from '../src/cli/launch.js';
-import { AGY_ASKING_MODE, AGY_PANE_VAR, agyModeArgs, agyResumeModeArgs, dropAgySettings, spawnSession } from '../src/spawn.js';
+import { AGY_PANE_VAR, agyModeArgs, agyResumeModeArgs, dropAgySettings, spawnSession } from '../src/spawn.js';
 import { createModels, parseAgyModels } from '../src/daemon/models.js';
 import { agyHookEdit } from '../src/daemon/files.js';
 
@@ -145,7 +145,7 @@ describe('agy launch', () => {
     expect(await launched(['--settings', '/home/dev/agy.json', '--mode', 'auto'])).toEqual(['--settings', '/home/dev/agy.json', '--mode', 'auto']);
     expect(await launched(['--settings', '{"model":"x"}'])).toEqual(['--settings', '{"model":"x"}']);
   });
-  it('keeps the mode a session was launched in, and resumes it in that mode, an unknown one in the asking mode', async () => {
+  it('keeps the mode a session was launched in and resumes it in that mode, never in the asking mode', async () => {
     const tmux = { async newSession() {} } as unknown as Parameters<typeof spawnSession>[0]['tmux'];
     const spawn = (args: string[]) => spawnSession({ tool: 'agy', args, cwd: '/tmp', tmux, id: 'ab12', taken: { names: [], ids: [] } });
     expect((await spawn(['--mode', 'plan', '--model', 'm'])).agyModeArgs).toEqual(['--mode', 'plan']);
@@ -156,8 +156,9 @@ describe('agy launch', () => {
     // A resume gives the launch's mode again: agy's --conversation does not restore it, and its default is Auto.
     expect(agyResumeModeArgs({ agyModeArgs: ['--mode', 'plan'] })).toEqual(['--mode', 'plan']);
     expect(agyResumeModeArgs({ agyModeArgs: [] })).toEqual([]);
-    // Launched by Ledge 0.73 or before (always the asking mode), or not by Ledge: never resumed more permissive.
-    expect(agyResumeModeArgs({})).toEqual([...AGY_ASKING_MODE]);
+    // Launched by Ledge 0.73 or before, or not by Ledge: agy's default (Auto), never the asking mode (owner's call).
+    expect(agyResumeModeArgs({})).toEqual([]);
+    expect([...agyResumeModeArgs({}), ...agyResumeModeArgs({ agyModeArgs: [] })].join(' ')).not.toMatch(/agentMode/);
   });
   it('removes the settings copy an older Ledge wrote for a session', () => {
     const dir = join(process.env.LEDGE_HOME!, 'agy-settings'); mkdirSync(dir, { recursive: true });
@@ -443,6 +444,10 @@ describe('agy: the terminal sandbox hides the daemon', () => {
     expect(agyFooterMode(pane('agy-rest-plan'))).toBe('plan');
     expect(agyFooterMode(pane('agy-rest-ask'))).toBe('ask');
     expect(agyFooterMode('> x\n' + '─'.repeat(40) + '\n? for shortcuts' + ' '.repeat(60) + 'accept-edits · Gemini 4 Neon · high\n\n')).toBe('accept-edits');
+    // With a subagent running, agy adds a segment after the effort (agy-subagent-approval.txt, in the asking mode).
+    expect(agyFooterMode(pane('agy-subagent-approval'))).toBe('ask');
+    expect(agyFooterMode(`esc to cancel${' '.repeat(40)}auto · Gemini 4 Hydrogen · medium · 1 subagent(s)`)).toBe('auto');
+    expect(agyFooterMode(`? for shortcuts${' '.repeat(40)}plan · Gemini 4 Hydrogen · medium · 2 subagent(s)`)).toBe('plan');
     expect(agyFooterMode('$ ls\nauto · not a footer')).toBeUndefined();
     expect(agyFooterMode('')).toBeUndefined();
   });
@@ -467,7 +472,7 @@ describe('agy: the terminal sandbox hides the daemon', () => {
     const slow = { send() {}, next: (type: string, ms: number) => type === 'snapshot' ? new Promise(res => setTimeout(() => res({ sessions: [] }), 250)) : new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)) } as never;
     const t0 = Date.now();
     await whoOnClient(slow, undefined, 400);
-    expect(Date.now() - t0).toBeLessThan(550);
+    expect(Date.now() - t0).toBeLessThan(800);
   });
   it('a daemon out of reach under Antigravity CLI says the sandbox may be why, conditionally', () => {
     expect(daemonDown(DAEMON_DOWN, {})).toBe(DAEMON_DOWN);

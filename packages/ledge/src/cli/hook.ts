@@ -638,7 +638,7 @@ export const AGY_COMMAND_BUDGET_MS = 3500;
 export async function agyPaneMode(env: NodeJS.ProcessEnv = process.env): Promise<AgyMode | undefined> {
   const socket = env.TMUX?.split(',')[0]; const pane = env.TMUX_PANE;
   if (!socket || !pane) return undefined;
-  const out = await new Promise<string | undefined>(r => execFile('tmux', ['-S', socket, 'capture-pane', '-p', '-t', pane], { timeout: 500 }, (e, stdout) => r(e ? undefined : stdout)));
+  const out = await new Promise<string | undefined>(r => execFile('tmux', ['-S', socket, 'capture-pane', '-p', '-t', pane], { timeout: 300 }, (e, stdout) => r(e ? undefined : stdout)));
   return out === undefined ? undefined : agyFooterMode(out);
 }
 /** A PostToolUse that carries images waits for the daemon to reduce and store them: past it, the images are dropped. */
@@ -810,8 +810,9 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
     let command = agent === 'codex' && eventName === 'PreToolUse' && str((payload as Payload).tool_name) === 'Bash' && typeof input.command === 'string'
       ? parseLedgeCommand(input.command) : agent === 'agy' && eventName === 'PreToolUse' ? agyLedgeCommand(payload) : undefined;
     const { images, dropped: cut } = agent === 'claude' && eventName === 'PostToolUse' ? toolImages((payload as Payload).tool_response) : { images: [], dropped: false };
-    // Only agy's Auto mode runs its commands in the sandbox, and without asking: another mode asks the user first and runs
-    // them outside it, so the hook runs one only in Auto, never past an approval agy would have asked for.
+    // Only agy's Auto mode runs its commands in the sandbox, and without asking (`ledge send` and `ledge who` checked live on
+    // 1.6.0): another mode asks the user first or runs them outside it, so the hook runs one only in Auto, never past an
+    // approval agy would have asked for.
     if (command && agent === 'agy') {
       const mode = await (opts.agyMode ?? agyPaneMode)().catch(() => undefined);
       if (mode !== 'auto') { log(`hook ${label}: ledge ${command.cmd} left to agy (${mode ?? 'mode unread'})`); command = undefined; }
