@@ -73,6 +73,17 @@ export type HelperItem = Extract<ThreadItem, { kind: 'helper' }>;
 export type SentItem = Extract<ThreadItem, { kind: 'sent' }>;
 export type ReceivedItem = Extract<ThreadItem, { kind: 'received' }>;
 export type ShellItem = Extract<ThreadItem, { kind: 'shell' }>;
+
+/** The item kinds added after fronts were already out: a front that does not say it knows one (`client.hello`) never gets
+ *  it, since an older front's schema throws on an unknown kind and drops the whole `session.thread` message with it. */
+export const LATE_THREAD_KINDS = ['shell'] as const;
+export type LateThreadKind = (typeof LATE_THREAD_KINDS)[number];
+const LATE: ReadonlySet<string> = new Set(LATE_THREAD_KINDS);
+
+/** The items a front knowing the late kinds `knows` may get: the others' late items are left out. */
+export function itemsFor<T extends { kind: string }>(items: readonly T[], knows: ReadonlySet<string>): T[] {
+  return items.some(i => LATE.has(i.kind) && !knows.has(i.kind)) ? items.filter(i => !LATE.has(i.kind) || knows.has(i.kind)) : [...items];
+}
 export type NoticeItem = Extract<ThreadItem, { kind: 'notice' }>;
 
 /** The part of a tool name after the last `__` (an MCP tool is `mcp__<server>__<tool>`). */

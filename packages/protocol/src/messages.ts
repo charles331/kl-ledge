@@ -385,6 +385,9 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
    *  address, does not change. */
   z.object({ type: z.literal('session.label'), id: z.string(), label: z.string().max(200) }),
   z.object({ type: z.literal('session.thread'), id: z.string() }),
+  /** A front's first message: the thread item kinds it knows among the late ones (LATE_THREAD_KINDS). Without it a front
+   *  gets none of them. An older daemon refuses it by name (`error`, `request: 'client.hello'`), which the front ignores. */
+  z.object({ type: z.literal('client.hello'), thread: z.array(z.string().max(40)).max(50) }),
   z.object({ type: z.literal('session.register'), session: SessionSchema }),
   /** `agent` and `cwd` describe the session when the daemon does not know it yet (a hook from an agent started without ledge). */
   z.object({ type: z.literal('session.event'), id: z.string(), event: SessionEventSchema, agent: ToolSchema.optional(), cwd: z.string().optional(),

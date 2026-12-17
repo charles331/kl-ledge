@@ -20,7 +20,7 @@ const SESSIONS = [otto, bix, cleo, nova, kit];
 // The sidebar's OpenRig reads (openrig.status) are background polling, not an action.
 /** The IDE's tab in front of its group (the old top bar named the place: the IDE's tabs do). */
 const activeTab = () => screen.queryAllByRole('tab').filter(t => t.closest('.dv-tabs-container')).find(t => t.getAttribute('aria-selected') === 'true');
-const sent = (d: MockDaemon) => d.received.filter(m => m.type !== 'snapshot.request' && m.type !== 'openrig.status');
+const sent = (d: MockDaemon) => d.received.filter(m => m.type !== 'snapshot.request' && m.type !== 'openrig.status' && m.type !== 'client.hello');
 /** J walks the agents; stops on the one named. */
 async function walkTo(user: { keyboard(k: string): Promise<void> }, name: string) {
   for (let i = 0; i < 6 && document.activeElement !== seat(name); i++) await user.keyboard('j');

@@ -30,6 +30,17 @@ describe('daemon client + store', () => {
     detach(); client.close();
   });
 
+  it('says client.hello first, naming the late thread item kinds it reads; an older daemon\'s refusal of it reaches no one', async () => {
+    const client = createDaemonClient({ url: mock.url, WebSocketImpl: WebSocket as never });
+    const detach = attachClient(client); client.connect(); await sleep(100);
+    expect(mock.received[0]).toEqual({ type: 'client.hello', thread: ['shell'] });
+    const seen: string[] = []; const off = client.onMessage(m => seen.push(m.type));
+    mock.refuse('invalid message', undefined, 'client.hello'); await sleep(50);
+    expect(seen).toEqual([]);
+    expect(daemonStore.getState().lastError).toBeNull();
+    off(); detach(); client.close();
+  });
+
   it('an archived session leaves sessions for archived, and comes back on restore', async () => {
     mock.sessions.set('a', fakeSession('a')); mock.sessions.set('b', fakeSession('b', { archivedAt: '2026-10-09T19:00:00.000Z' })); mock.sessions.set('c', fakeSession('c', { archivedAt: '2026-10-09T20:00:00.000Z' }));
     const client = createDaemonClient({ url: mock.url, WebSocketImpl: WebSocket as never });
@@ -79,7 +90,7 @@ describe('daemon client + store', () => {
     const client = createDaemonClient({ url: mock.url, WebSocketImpl: WebSocket as never });
     client.connect(); await sleep(80);
     client.send({ type: 'session.decide', id: 'a', decision: 'accept' }); await sleep(50);
-    expect(mock.received).toEqual([{ type: 'session.decide', id: 'a', decision: 'accept' }]);
+    expect(mock.received).toEqual([{ type: 'client.hello', thread: ['shell'] }, { type: 'session.decide', id: 'a', decision: 'accept' }]);
     client.close();
   });
 
