@@ -1,0 +1,121 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import type { Session, SessionEvent, ThreadItem } from '@ledge/protocol';
+import { runHook } from '../src/cli/hook.js';
+import { History } from '../src/daemon/history.js';
+import { startServer } from '../src/daemon/server.js';
+import { Store } from '../src/daemon/store.js';
+import type { Tmux } from '../src/tmux.js';
+
+// A turn's final reply lost when its Stop hook could not reach a loaded daemon (Otto's turn 689, 2026-12-17).
+const TRANSCRIPT = fileURLToPath(new URL('./fixtures/claude-lost-stop.jsonl', import.meta.url));
+const ev = (name: SessionEvent['name'], at: string, extra: Partial<SessionEvent> = {}): SessionEvent => ({ name, at, source: 'hook', transcriptPath: TRANSCRIPT, ...extra });
+const PROMPT = ev('UserPromptSubmit', '2026-12-17T13:10:00.000Z', { text: 'Vérifie les tests du module notify' });
+const PRE = ev('PreToolUse', '2026-12-17T13:10:02.600Z', { tool: 'Bash', toolUseId: 'toolu_1', toolInput: { command: 'pnpm test notify' } });
+const STOP = ev('Stop', '2026-12-17T13:10:25.100Z', { text: 'Les 12 tests de notify passent.' });
+const shape = (items: ThreadItem[]) => items.map(i => [i.kind, i.id, i.turn, 'text' in i ? i.text : 'status' in i ? i.status : ''].join(' '));
+
+let home: string | undefined;
+beforeEach(() => { home = process.env.LEDGE_HOME; process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-lost-stop-')); });
+afterEach(() => { if (home === undefined) delete process.env.LEDGE_HOME; else process.env.LEDGE_HOME = home; });
+
+describe('a turn whose Stop never reached the daemon', () => {
+  /** What the daemon does on a hook: the transcript read before an action or the end, then the event recorded. */
+  const hook = (h: History, e: SessionEvent) => {
+    if (e.name === 'PreToolUse' || e.name === 'Stop') h.sync('a', TRANSCRIPT, { force: e.name === 'Stop' });
+    h.record('a', e);
+  };
+
+  it('gets its reply from the transcript once the turn is over, the same thread a delivered Stop gives', () => {
+    const delivered = new History();
+    for (const e of [PROMPT, PRE, STOP]) hook(delivered, e);
+    const lost = new History();
+    for (const e of [PROMPT, PRE]) hook(lost, e);
+    expect(lost.items('a').some(i => i.kind === 'reply')).toBe(false);
+    lost.reconcile('a', TRANSCRIPT);
+    expect(shape(lost.items('a'))).toEqual(shape(delivered.items('a')));
+    // The reply is the agent's last own message (not a helper's), at its time; the action still running is settled.
+    expect(lost.items('a').find(i => i.kind === 'reply')).toMatchObject({ id: 'reply-1', at: '2026-12-17T13:10:25.000Z', text: 'Les 12 tests de notify passent.' });
+    expect(lost.items('a').find(i => i.id === 'toolu_1')).toMatchObject({ status: 'unknown' });
+  });
+
+  it('a Stop that comes after all (the hook retried) replaces it: no second reply', () => {
+    const h = new History();
+    for (const e of [PROMPT, PRE]) hook(h, e);
+    h.reconcile('a', TRANSCRIPT);
+    hook(h, STOP);
+    h.reconcile('a', TRANSCRIPT, { final: true });
+    expect(h.items('a').filter(i => i.kind === 'reply').map(i => i.id)).toEqual(['reply-1']);
+  });
+
+  it('a turn whose Stop came is left alone, even one that ended without text', () => {
+    const h = new History();
+    for (const e of [PROMPT, PRE, { ...STOP, text: undefined }]) hook(h, e);
+    const before = shape(h.items('a'));
+    expect(h.reconcile('a', TRANSCRIPT, { final: true })).toBeUndefined();
+    expect(shape(h.items('a'))).toEqual(before);
+  });
+
+  it('on the daemon: the pane at rest after a lost Stop restores the reply; a new prompt opens the next turn after it', async () => {
+    const tmux = { async hasSession() { return true; }, async listSessions() { return []; }, async capture() { return ''; }, async setOption() {}, attachArgs: (n: string) => ['attach', n] } as unknown as Tmux;
+    const store = new Store();
+    const at0 = '2026-12-17T13:09:00.000Z';
+    const s: Session = { id: 'a', name: 'Otto', tool: 'claude', cwd: '/work/demo', project: 'demo', title: 't', tmuxSession: 'ledge-a', state: 'idle', helpers: [], startedAt: at0, lastActivityAt: at0, source: 'launcher', transcriptPath: TRANSCRIPT };
+    store.upsert(s);
+    const history = new History({ dir: mkdtempSync(join(tmpdir(), 'ledge-lost-stop-h-')) });
+    const srv = await startServer({ store, tmux, port: 0, history });
+    try {
+      store.apply('a', PROMPT); store.apply('a', PRE);
+      store.apply('a', { name: 'PaneIdle', at: '2026-12-17T13:10:30.000Z', source: 'pane' });
+      expect(history.items('a').find(i => i.kind === 'reply')).toMatchObject({ id: 'reply-1', turn: 1, text: 'Les 12 tests de notify passent.' });
+      store.apply('a', ev('UserPromptSubmit', '2026-12-17T13:11:00.000Z', { text: 'Merci' }));
+      expect(history.items('a').filter(i => i.kind === 'reply' || i.kind === 'prompt').map(i => `${i.kind}-${i.turn}`)).toEqual(['prompt-1', 'reply-1', 'prompt-2']);
+    } finally { await srv.close(); }
+  });
+});
+
+describe('Claude Code\'s own background model calls are no helpers', () => {
+  it('a SubagentStop with no start and no agent type (its prompt suggestion) leaves no helper row nor « report »', () => {
+    const h = new History();
+    h.record('a', PROMPT);
+    h.record('a', { name: 'SubagentStop', at: '2026-12-17T13:05:31.193Z', source: 'hook', helperId: 'ae93e26d', transcriptPath: '/nowhere/agent-ae93e26d.jsonl', text: 'ok préviens-moi quand les branches sont prêtes' });
+    expect(h.items('a').map(i => i.kind)).toEqual(['prompt']);
+    // A real helper whose start was lost (a daemon restart) still gets its row: it names its agent type.
+    h.record('a', { name: 'SubagentStop', at: '2026-12-17T13:06:00.000Z', source: 'hook', helperId: 'b1', tool: 'general-purpose', transcriptPath: '/h/agent-b1.jsonl', text: 'Rapport' });
+    expect(h.items('a').map(i => `${i.kind} ${i.id}`)).toEqual(['prompt prompt-1', 'helper b1', 'reply report-b1']);
+  });
+});
+
+describe('the hook client on a loaded machine', () => {
+  /** A daemon whose first handshake is never answered (too busy), the next ones are. */
+  const slowFirst = async () => {
+    const got: Array<Record<string, unknown>> = [];
+    const wss = new WebSocketServer({ noServer: true });
+    wss.on('connection', ws => ws.on('message', d => got.push(JSON.parse(String(d)) as Record<string, unknown>)));
+    let upgrades = 0;
+    const http: Server = createServer();
+    http.on('upgrade', (req, socket, head) => { if (++upgrades === 1) return; wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req)); });
+    await new Promise<void>(r => http.listen(0, '127.0.0.1', r));
+    return { got, port: (http.address() as { port: number }).port, upgrades: () => upgrades, close: () => { wss.close(); http.closeAllConnections(); http.close(); } };
+  };
+
+  it('a Stop whose first connection timed out is delivered by its retry', async () => {
+    const d = await slowFirst();
+    try {
+      await runHook('Stop', JSON.stringify({ session_id: 's', last_assistant_message: 'Fini.' }), { port: d.port, timeoutMs: 100 });
+      expect(d.upgrades()).toBe(2);
+      expect(d.got).toMatchObject([{ type: 'session.event', id: 's', event: { name: 'Stop', text: 'Fini.' } }]);
+    } finally { d.close(); }
+  });
+
+  it('a daemon that is not running is not waited for', async () => {
+    const t0 = Date.now();
+    await runHook('Stop', JSON.stringify({ session_id: 's' }), { port: 1, timeoutMs: 100 });
+    expect(Date.now() - t0).toBeLessThan(100);
+  });
+});

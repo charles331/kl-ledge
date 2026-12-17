@@ -606,6 +606,14 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         codexAsks.delete(id);
         if (!s.pending && sameCodexAsk(s.codexAsk, ev, s.workdir ?? s.cwd)) history.record(id, { ...asked, at: ev.at });
       } else if (asked && s && endsCodexAsk(s, ev)) codexAsks.delete(id);
+      // A Claude turn that ended without its Stop reaching the daemon (a hook lost under load) gets its reply from the
+      // transcript, before a new turn opens.
+      const over = !ev.helperId && (ev.name === 'PaneIdle' || ev.name === 'UserPromptSubmit' || ev.name === 'SessionEnd' || ev.name === 'PaneGone');
+      const transcript = ev.transcriptPath ?? s?.transcriptPath;
+      if (over && s?.tool === 'claude' && transcript && !(ev.name === 'PaneIdle' && s.pending)) {
+        try { history.reconcile(id, transcript, { final: ev.name !== 'PaneIdle' }); }
+        catch (e) { log(`turn not reconciled for ${id}: ${(e as Error).message}`); }
+      }
       history.record(id, ev);
     }),
     store.onChange(c => { if (c.type === 'removed') history.forget(c.id); })

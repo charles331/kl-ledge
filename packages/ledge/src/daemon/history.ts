@@ -45,6 +45,11 @@ export class History {
   private threads = new Map<string, ThreadItem[]>();
   private turns = new Map<string, number>();
   private synced = new Map<string, number>();
+  /** The last turn whose Stop the daemon received, by thread: that turn's end needs no reconciling. */
+  private stopped = new Map<string, number>();
+  /** The last turn reconcile() gave a reply, by thread, and the replies it wrote (a Stop that comes after replaces them). */
+  private reconciledTurn = new Map<string, number>();
+  private reconciled = new Set<string>();
   private listeners = new Set<Listener>();
   private writes: Promise<void> = Promise.resolve();
   /** The rids of the cards Ledge's mailbox recorded: their result is the mailbox's, not the tool call's (their `via`, read back at load). */
@@ -263,7 +268,7 @@ export class History {
         return this.put(id, { kind: 'reply', id: itemId, at: prev?.at ?? ev.at, turn: prev?.turn ?? turn, text: ev.text, ...(ev.helperId ? { helperId: ev.helperId } : {}) });
       }
       case 'Stop': {
-        if (!ev.helperId) this.settle(id, i => i.turn === turn && !i.helperId);
+        if (!ev.helperId) { this.settle(id, i => i.turn === turn && !i.helperId); this.stopped.set(id, turn); }
         if (ev.streamed) return undefined;
         return ev.text ? this.put(id, { kind: 'reply', id: `reply-${turn}`, at: ev.at, turn, text: ev.text }) : undefined;
       }
@@ -280,6 +285,9 @@ export class History {
         // Claude's placeholder stop for a backgrounded Task: never started, no transcript, the parent's reply as report.
         // With a transcript it is a real helper whose start was lost (a daemon restart): it gets its row.
         if (!prev && !ev.transcriptPath) return undefined;
+        // Nor a stop with no start and no agent type: Claude Code's own background model calls (its prompt suggestion,
+        // whose « report » is the next prompt it suggests to the user) are no helper of the session's.
+        if (!prev && !ev.tool) return undefined;
         const row = prev && prev.kind === 'helper' ? prev : { kind: 'helper' as const, id: ev.helperId, at: ev.at, turn, task: ev.task ?? '', ...(ev.tool ? { agentType: ev.tool } : {}), state: 'working' as const };
         this.put(id, { ...row, state: 'exited' });
         this.settle(id, i => i.helperId === ev.helperId);
@@ -308,6 +316,29 @@ export class History {
       added.push(this.put(id, { kind: 'message', id: `msg-${m.id}`, at: m.at, turn, text: m.text, ...(opts.helperId ? { helperId: opts.helperId } : {}) }));
     }
     return added;
+  }
+
+  /**
+   * The turn is over (the pane waits for a prompt, a new prompt came, the session ended) but its Stop never reached the
+   * daemon, as a hook lost on a loaded machine: the agent's last message, read from the transcript, is the turn's reply,
+   * and its actions still running are settled, as Stop does. A turn whose Stop came is left alone; a Stop that comes
+   * later replaces this reply (same id). `final` (a new prompt, the end) reads once more a turn already reconciled.
+   */
+  reconcile(id: string, path: string, opts: { final?: boolean; tool?: Tool } = {}): ThreadItem | undefined {
+    const turn = this.turns.get(id) ?? 0;
+    if (turn === 0 || this.stopped.get(id) === turn || (!opts.final && this.reconciledTurn.get(id) === turn)) return undefined;
+    this.reconciledTurn.set(id, turn);
+    const mine = (i: ThreadItem) => i.turn === turn && !i.helperId;
+    const had = this.items(id).find(i => i.kind === 'reply' && mine(i));
+    // A reply that is not ours (Codex streams its own, a hand-back's report…): the turn has it.
+    if (had && !this.reconciled.has(`${id}/${had.id}`)) return undefined;
+    this.sync(id, path, { force: true, ...(opts.tool ? { tool: opts.tool } : {}) });
+    this.settle(id, i => mine(i));
+    const last = [...this.items(id)].reverse().find(i => i.kind === 'message' && mine(i));
+    if (!last || last.kind !== 'message') return had;
+    if (had && had.kind === 'reply' && had.text === last.text) return had;
+    this.reconciled.add(`${id}/reply-${turn}`);
+    return this.put(id, { kind: 'reply', id: `reply-${turn}`, at: last.at, turn, text: last.text });
   }
 
   /**

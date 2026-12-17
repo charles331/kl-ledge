@@ -242,13 +242,13 @@ describe('runHook', () => {
     process.env.LEDGE_SESSION = '';
     expect(mapClaudeHook('Stop', { session_id: 'uuid-1' }, at)?.id).toBe('uuid-1');
   });
-  it('stays within one timeoutMs against a server that accepts and never answers', async () => {
+  it('stays within its wait and one retry against a server that accepts and never answers', async () => {
     const srv = createServer(() => {});
     await new Promise<void>(r => srv.listen(0, '127.0.0.1', r));
     const port = (srv.address() as { port: number }).port;
     const t0 = Date.now();
-    await runHook('Stop', JSON.stringify({ session_id: 's' }), { port, timeoutMs: 150 });
-    expect(Date.now() - t0).toBeLessThan(220);
+    await runHook('Stop', JSON.stringify({ session_id: 's' }), { port, timeoutMs: 150, retryMs: 100 });
+    expect(Date.now() - t0).toBeLessThan(320);
     srv.close();
   });
   it('returns quickly and never throws when no daemon listens', async () => {
