@@ -15,8 +15,10 @@
    1020 px plus its 14 px padding on each side. Measured on the thread's own box, its scrollbar moved the change, and the field,
    at 1068 px, followed the column only twenty pixels later. */
 @container cwm (min-width: 1048px) {
-  /* Only a summary with a card is drawn (Thread.tsx): without it, the column stays alone and centred. */
-  .cw:has(> .cw-side) { grid-template-columns: minmax(0, 720px) 288px; column-gap: 40px; max-width: 1048px; }
+  /* Only a summary with a card keeps a column (Thread.tsx draws none without one; the operator's, whose Missions card may not be
+     there yet, stays empty): without it, the column stays alone and centred. */
+  .cw:has(> .cw-side:not(:empty)) { grid-template-columns: minmax(0, 720px) 288px; column-gap: 40px; max-width: 1048px; }
+  .cw-side:empty { display: none; }
   .cw-side { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 6px; align-self: start; }
   /* The work plan is the first card of the summary: its bar over the thread would say it twice. */
   .session-thread > .todo-bar { display: none; }
@@ -31,7 +33,7 @@
   :root[data-skin="atelier"] .ide-reply.session-reply { padding-inline: max(2px, (100cqw - 784px) / 2); }
 }
 @container cwm (min-width: 1048px) {
-  :root[data-skin="atelier"] .session-main:has(.cw-side) .ide-reply.session-reply {
+  :root[data-skin="atelier"] .session-main:has(.cw-side:not(:empty)) .ide-reply.session-reply {
     padding-left: calc(2px + max(0px, (100cqw - 1076px) / 2));
     padding-right: calc(100cqw - 26px - max(0px, (100cqw - 1076px) / 2) - min(720px, 100cqw - 356px));
   }

@@ -443,7 +443,8 @@ function Summary({ client, session, helper, items, now, dispatch, onChange }: Pi
   const done = todos ? doneCount(todos) : 0;
   const operator = helper === null && isOperatorThread(session);
   // An empty summary is not drawn and keeps no column: the thread and the reply field stay centred (docs/mockups/
-  // ledge-thread-cowork-resume-vide.md, approved 2026-12-17). The operator's thread keeps its cards.
+  // ledge-thread-cowork-resume-vide.md, approved 2026-12-17). The operator's is drawn for its Missions card, which may not be
+  // there (an older daemon, offline, not answered yet): empty, it keeps no column either (thread-cowork.css).
   if (!(todos && todos.length > 0) && files.length === 0 && kids.length === 0 && !operator) return null;
   return (
     <aside className="cw-side" aria-label={ts.label}>
