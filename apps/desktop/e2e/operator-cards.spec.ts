@@ -3,7 +3,7 @@
 // cards (nominal fr/en, dark/light; the validated q54 states; OpenRig stopped), and of the whole column. Adapted from review-qa's spec.
 // LEDGE_VISUAL=1 pnpm --filter desktop exec playwright test e2e/operator-cards.spec.ts
 import type { Page, TestInfo } from '@playwright/test';
-import type { Mission, ThreadItem } from '@ledge/protocol';
+import { OpenRigMissionsChangedSchema, type Mission, type ThreadItem } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, twoProjects } from './daemon';
 import { at, fleet } from './thread';
@@ -58,22 +58,28 @@ const layout = (page: Page) => page.locator('.ide-dockview .session-main').filte
 });
 
 test('the operator\'s summary without its Missions card keeps no column: not answered yet, then an older daemon; the card arriving moves the thread left', async ({ page }) => {
-  const { d, answer, summary } = await openMax(page, 'dark', 'en');
+  const { d, summary } = await openMax(page, 'dark', 'en');
   // Not answered yet: no card, so the thread and the reply field stay centred (the empty-summary complement, 2026-12-17).
   await expect(page.locator('.cw-col').filter({ visible: true })).toBeVisible();
   let l = await layout(page);
   expect(Math.abs(l.offCentre)).toBeLessThanOrEqual(6);
   expect(l.form).toEqual(l.col);
-  // An older daemon answers that it cannot: still no card, still centred.
+  // An older daemon answers that it cannot: still no card, still centred. The answer is a valid message (checked against the
+  // protocol), so the client takes it rather than dropping it.
   const ask = d.received.filter((m): m is Extract<typeof m, { type: 'openrig.missions' }> => m.type === 'openrig.missions').at(-1)!;
-  d.push({ type: 'openrig.missionsChanged', requestId: ask.requestId, error: 'outdated' } as never);
+  const outdated = { type: 'openrig.missionsChanged', requestId: ask.requestId, openrig: 'unreachable', operator: null, missions: [], error: 'outdated' } as const;
+  expect(OpenRigMissionsChangedSchema.safeParse(outdated).success).toBe(true);
+  d.push(outdated as never);
   await page.waitForTimeout(300);
   l = await layout(page);
   expect(Math.abs(l.offCentre)).toBeLessThanOrEqual(6);
   expect(l.form).toEqual(l.col);
   if (process.env.SHOTS) await page.locator('.ide-dockview').screenshot({ path: `${process.env.SHOTS}/operator-no-card.png` });
-  // The card arrives: the summary shows beside the column, the field follows the column.
-  answer({});
+  // The card arrives, as a notification (the answer above used the request's id): the summary shows beside the column, the field
+  // follows the column.
+  const missionsCame = { type: 'openrig.missionsChanged', openrig: 'ok', operator: OP, missions, exchanges: [], exchangesMore: false } as const;
+  expect(OpenRigMissionsChangedSchema.safeParse(missionsCame).success).toBe(true);
+  d.push(missionsCame as never);
   await expect(summary).toBeVisible({ timeout: 20_000 });
   l = await layout(page);
   expect(l.offCentre).toBeLessThan(-100);
