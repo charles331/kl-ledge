@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseRigPrompt, rigCommand, rigCommandResult, rigKey, type RigBlock, type RigCommand, type RigInfo } from '@ledge/protocol';
@@ -47,8 +48,9 @@ export class History {
   private synced = new Map<string, number>();
   /** The last turn whose Stop the daemon received, by thread: that turn's end needs no reconciling. */
   private stopped = new Map<string, number>();
-  /** The last turn reconcile() gave a reply, by thread, and the replies it wrote (a Stop that comes after replaces them). */
-  private reconciledTurn = new Map<string, number>();
+  /** The turn reconcile() last read and the transcript's size then, by thread: read again only once it grew. */
+  private reconciledTurn = new Map<string, { turn: number; size: number }>();
+  /** The replies reconcile() wrote (a Stop that comes after replaces them; reconcile may update them). */
   private reconciled = new Set<string>();
   private listeners = new Set<Listener>();
   private writes: Promise<void> = Promise.resolve();
@@ -125,6 +127,9 @@ export class History {
 
   forget(id: string): void {
     this.threads.delete(id); this.turns.delete(id);
+    // A session found again under the same id (an OpenRig seat) starts its turns over: nothing of the old one may hold.
+    this.stopped.delete(id); this.reconciledTurn.delete(id);
+    for (const k of this.reconciled) if (k.startsWith(`${id}/`)) this.reconciled.delete(k);
     this.writes = this.writes.then(() => rm(join(this.dir, `${id}.jsonl`), { force: true })).catch(e => log(`history not removed for ${id}: ${(e as Error).message}`));
   }
 
@@ -322,12 +327,20 @@ export class History {
    * The turn is over (the pane waits for a prompt, a new prompt came, the session ended) but its Stop never reached the
    * daemon, as a hook lost on a loaded machine: the agent's last message, read from the transcript, is the turn's reply,
    * and its actions still running are settled, as Stop does. A turn whose Stop came is left alone; a Stop that comes
-   * later replaces this reply (same id). `final` (a new prompt, the end) reads once more a turn already reconciled.
+   * later replaces this reply (same id), and a later read with more words updates it. `final` (a new prompt, the end)
+   * reads the transcript whatever its size.
    */
   reconcile(id: string, path: string, opts: { final?: boolean; tool?: Tool } = {}): ThreadItem | undefined {
     const turn = this.turns.get(id) ?? 0;
-    if (turn === 0 || this.stopped.get(id) === turn || (!opts.final && this.reconciledTurn.get(id) === turn)) return undefined;
-    this.reconciledTurn.set(id, turn);
+    if (turn === 0 || this.stopped.get(id) === turn) return undefined;
+    // The pane at rest is reported on every poll: the transcript is read again only once it grew (its last words may be
+    // written after the first report, or not yet at all).
+    let size = -1;
+    try { size = statSync(path).size; } catch { /* not written yet */ }
+    const last0 = this.reconciledTurn.get(id);
+    if (!opts.final && last0?.turn === turn && last0.size === size) return undefined;
+    this.reconciledTurn.set(id, { turn, size });
+    if (size < 0) return undefined;
     const mine = (i: ThreadItem) => i.turn === turn && !i.helperId;
     const had = this.items(id).find(i => i.kind === 'reply' && mine(i));
     // A reply that is not ours (Codex streams its own, a hand-back's report…): the turn has it.

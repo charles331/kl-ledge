@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,6 +59,33 @@ describe('a turn whose Stop never reached the daemon', () => {
     const before = shape(h.items('a'));
     expect(h.reconcile('a', TRANSCRIPT, { final: true })).toBeUndefined();
     expect(shape(h.items('a'))).toEqual(before);
+  });
+
+  it('the pane at rest reported before the transcript has the last words: read again once it grew (review a69505fd)', () => {
+    const path = join(process.env.LEDGE_HOME!, 'live.jsonl');
+    const lines = readFileSync(TRANSCRIPT, 'utf8').trim().split('\n');
+    const h = new History();
+    for (const e of [PROMPT, { ...PRE, transcriptPath: path }]) h.record('a', e);
+    // Not written yet at the first report, then only up to the action, then whole.
+    expect(h.reconcile('a', path)).toBeUndefined();
+    writeFileSync(path, lines.slice(0, 4).join('\n') + '\n');
+    h.reconcile('a', path);
+    expect(h.items('a').find(i => i.kind === 'reply')).toMatchObject({ text: 'Je lance la suite de notify.' });
+    // The same size again: not read again (the pane at rest is reported on every poll).
+    expect(h.reconcile('a', path)).toBeUndefined();
+    writeFileSync(path, lines.join('\n') + '\n');
+    h.reconcile('a', path);
+    expect(h.items('a').filter(i => i.kind === 'reply')).toMatchObject([{ id: 'reply-1', text: 'Les 12 tests de notify passent.' }]);
+  });
+
+  it('a session forgotten then found again under the same id (an OpenRig seat) starts clean: its new turn 1 is reconciled', () => {
+    const h = new History();
+    for (const e of [PROMPT, PRE, STOP]) hook(h, e);
+    h.forget('a');
+    for (const e of [PROMPT, PRE]) hook(h, e);
+    expect(h.items('a').some(i => i.kind === 'reply')).toBe(false);
+    h.reconcile('a', TRANSCRIPT);
+    expect(h.items('a').find(i => i.kind === 'reply')).toMatchObject({ id: 'reply-1', text: 'Les 12 tests de notify passent.' });
   });
 
   it('on the daemon: the pane at rest after a lost Stop restores the reply; a new prompt opens the next turn after it', async () => {
