@@ -113,8 +113,11 @@ function ShellRow({ item, at }: { item: ShellItem; at: string }): JSX.Element {
   const [open, setOpen] = useState(false);
   const lines = [...linesOf(item.output).map(text => ({ text, err: false })), ...linesOf(item.stderr).map(text => ({ text, err: true }))];
   const hidden = open ? 0 : Math.max(0, lines.length - SHELL_LINES);
+  // A failure shows only with the code the harness gave (Codex): Claude Code gives none, so its card never looks failed, its
+  // stderr alone in red (the owner, 2026-12-17, « 1a »).
+  const code = item.status === 'failed' ? item.exitCode : undefined;
   return (
-    <li className={cls('cw-you cw-shell-row', item.status)}>
+    <li className={cls('cw-you cw-shell-row', item.status === 'running' && 'running', code !== undefined && 'failed')}>
       <div className="cw-shell">
         <div className="cw-shell-cmd">
           <b className="cw-shell-tag">{ts.tag}</b>
@@ -133,7 +136,7 @@ function ShellRow({ item, at }: { item: ShellItem; at: string }): JSX.Element {
       </div>
       <span className="cw-time mono">
         {at}
-        {item.status === 'failed' && <> · <b className="cw-shell-code">{item.exitCode !== undefined ? ts.code(item.exitCode) : ts.failed}</b></>}
+        {code !== undefined && <> · <b className="cw-shell-code">{ts.code(code)}</b></>}
         {item.durationMs !== undefined && ` · ${fmtDur(item.durationMs, lang)}`}
       </span>
     </li>

@@ -1147,7 +1147,7 @@ export const fr = {
       // La rangée du bas du champ (#41, #39), validée par jde le 2026-11-27.
       asideWait: (n: string) => `${n} répond en aparté : vous pourrez envoyer après sa réponse.`,
       interruptName: (n: string) => `Interrompre ${n}`, askAside: 'Demander en aparté', btwNote: (n: string) => `En aparté : ${n} répond sans s’interrompre, hors du fil`,
-      // Le mode shell (docs/mockups/ledge-shell-mode.html), à valider par l’utilisateur.
+      // Le mode shell (docs/mockups/ledge-shell-mode.html), validé par l’utilisateur le 2026-12-17.
       runShell: 'Lancer la commande', shellNote: (n: string) => `Commande shell : ${n} la lance telle quelle, sans le modèle ; le résultat rejoint son contexte`,
       dictate: 'Dicter', dictateTitle: 'Dicter (Win+H) · saisie vocale de Windows', dictateUnavailable: 'La dictée n’est disponible que dans Ledge Desktop.',
       noNote: 'Cet agent ne prend pas de message avec un refus : refusez avec N.', tooLong: (max: number) => `Une note tient en ${max} caractères au plus.`
@@ -1221,7 +1221,7 @@ export const fr = {
       },
       thinks: (n: string) => `${n} réfléchit…`,
       shell: {
-        tag: 'shell', running: 'En cours…', none: 'Aucune sortie', fold: 'Replier', failed: 'échec',
+        tag: 'shell', running: 'En cours…', none: 'Aucune sortie', fold: 'Replier',
         above: (n: number) => plural(n, `${n} ligne au-dessus`, `${n} lignes au-dessus`), code: (n: number) => `code ${n}`
       },
       aside: {

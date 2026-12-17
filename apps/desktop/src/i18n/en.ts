@@ -1147,7 +1147,7 @@ export const en: Messages = {
       },
       thinks: (n) => `${n} is thinking…`,
       shell: {
-        tag: 'shell', running: 'Running…', none: 'No output', fold: 'Fold', failed: 'failed',
+        tag: 'shell', running: 'Running…', none: 'No output', fold: 'Fold',
         above: (n: number) => n === 1 ? '1 line above' : `${n} lines above`, code: (n: number) => `exit ${n}`
       },
       aside: {
