@@ -30,7 +30,7 @@ const STATUS = ' M apps/desktop/src/session/Reply.tsx\n M apps/desktop/src/i18n/
 const TYPECHECK = '> desktop@0.73.4 typecheck /w/ledge/apps/desktop\n> tsc --noEmit\n\ntest/reply-shell.test.tsx(14,22): error TS2345: Argument of type \'"!ls"\' is not assignable to parameter of type \'Draft\'.\n ELIFECYCLE  Command failed with exit code 2.';
 const NOTIFY = ' FAIL  test/notify.test.ts > an expired subscription is dropped\nAssertionError: expected 410 to be 404\n ❯ test/notify.test.ts:42:24\n\n Test Files  1 failed | 1 passed (2)\n      Tests  1 failed | 2 passed (3)';
 
-const tool = (id: string, m: number, turn: number, name: string, label: string): ThreadItem => ({ kind: 'tool', id, at: at(m), turn, tool: name, label, status: 'success', files: [] });
+const tool = (id: string, m: number, turn: number, name: string, label: string, status: 'success' | 'running' = 'success'): ThreadItem => ({ kind: 'tool', id, at: at(m), turn, tool: name, label, status, files: [] });
 const shell = (id: string, m: number, turn: number, command: string, extra: Partial<Extract<ThreadItem, { kind: 'shell' }>> = {}): ThreadItem =>
   ({ kind: 'shell', id, at: at(m), turn, command, status: 'success', ...extra });
 const rexHead = (fr: boolean): ThreadItem[] => [
@@ -55,7 +55,7 @@ const threads = (fr: boolean): Record<string, ThreadItem[]> => ({
     tool('e7', 9, 3, 'shell', 'sed -n 30,50p test/notify.test.ts'), tool('e8', 9.5, 3, 'apply_patch', 'test/notify.test.ts'),
     // A « ! » typed in Codex's terminal while it works sits at its moment, between its actions (« 3a »).
     shell('e9', 10, 3, 'git diff --stat', { durationMs: 90, output: ' test/notify.test.ts | 3 ++-\n 1 file changed, 2 insertions(+), 1 deletion(-)' }),
-    { ...tool('e10', 11, 3, 'shell', 'pnpm test notify'), status: 'running' }]
+    tool('e10', 11, 3, 'shell', 'pnpm test notify', 'running')]
 });
 
 let h: Harness;
