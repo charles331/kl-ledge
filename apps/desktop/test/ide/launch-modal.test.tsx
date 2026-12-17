@@ -278,7 +278,7 @@ describe('LaunchModal', () => {
   });
 });
 
-it('offers Antigravity after Cursor with its Google identity, and no mode hint: agy keeps its own mode', async () => {
+it('offers Antigravity after Cursor with its Google identity, and says it starts in agy\'s own mode (Auto)', async () => {
   const user = userEvent.setup();
   render(ui(props()));
   const buttons = within(screen.getByRole('group', { name: 'Agent' })).getAllByRole('button');
@@ -287,5 +287,5 @@ it('offers Antigravity after Cursor with its Google identity, and no mode hint: 
   expect(agy).toHaveTextContent('Google');
   expect(agy).toHaveTextContent('Pas de limite lue');
   await user.click(agy);
-  expect(screen.queryByText(/mode « demander »/)).toBeNull();
+  expect(screen.getByText('Démarre dans le mode d’agy (Auto) ; ledge agy --mode plan pour un autre.')).toBeVisible();
 });

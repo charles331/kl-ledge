@@ -263,6 +263,8 @@ export function LaunchModal(p: {
           ))}
         </div>
 
+        {form.tool === 'agy' && <><span /><small className="models-note">{t.launch.agyHint}</small></>}
+
         <span />
         <div className="launch-modal-go">
           <Button variant="primary" type="submit" aria-disabled={refused || !!missing || launching || unavailable !== null}>
