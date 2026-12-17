@@ -197,7 +197,8 @@ describe('session replies with images', () => {
       c.send({ type: 'session.reply', id: s, text, attachments: [id] });
       expect(await c.next('error')).toMatchObject({ request: 'session.reply', code: 'attachments_not_accepted' });
     }
-    expect(sent).toEqual([]);
+    // Nothing typed (a late Enter of the previous test's injection may still land in the shared list: no text is ours).
+    expect(typedText()).toEqual([]);
     // Cursor has no shell mode: a leading « ! » is an ordinary instruction there, and takes its images.
     c.send({ type: 'session.reply', id: 'u', text: '!regarde', attachments: [id] });
     await vi.waitFor(() => expect(typedText()).toContain(withImages('!regarde', [atts.path(id)!])), { timeout: 3000 });

@@ -88,6 +88,24 @@ describe('a turn whose Stop never reached the daemon', () => {
     expect(h.items('a').find(i => i.kind === 'reply')).toMatchObject({ id: 'reply-1', text: 'Les 12 tests de notify passent.' });
   });
 
+  it('on the daemon: a helper\'s report handed back mid-turn (<agent-message>) does not end the turn (review faefb053)', async () => {
+    const tmux = { async hasSession() { return true; }, async listSessions() { return []; }, async capture() { return ''; }, async setOption() {}, attachArgs: (n: string) => ['attach', n] } as unknown as Tmux;
+    const store = new Store();
+    const at0 = '2026-12-17T13:09:00.000Z';
+    store.upsert({ id: 'a', name: 'Otto', tool: 'claude', cwd: '/work/demo', project: 'demo', title: 't', tmuxSession: 'ledge-a', state: 'idle', helpers: [], startedAt: at0, lastActivityAt: at0, source: 'launcher', transcriptPath: TRANSCRIPT });
+    const history = new History({ dir: mkdtempSync(join(tmpdir(), 'ledge-lost-stop-h-')) });
+    const srv = await startServer({ store, tmux, port: 0, history });
+    try {
+      store.apply('a', PROMPT);
+      store.apply('a', { name: 'SubagentStart', at: '2026-12-17T13:10:01.000Z', source: 'hook', helperId: 'h1', tool: 'general-purpose' });
+      store.apply('a', PRE);
+      const frame = '[Subagent hand-back] The text below is the final report of a subagent. The report follows:';
+      store.apply('a', ev('UserPromptSubmit', '2026-12-17T13:10:10.000Z', { text: `<agent-message from="h1">\n${frame}\n  Rapport du helper.\n</agent-message>` }));
+      expect(history.items('a').find(i => i.id === 'toolu_1')).toMatchObject({ status: 'running' });
+      expect(history.items('a').filter(i => i.kind === 'reply' && !i.helperId)).toEqual([]);
+    } finally { await srv.close(); }
+  });
+
   it('on the daemon: the pane at rest after a lost Stop restores the reply; a new prompt opens the next turn after it', async () => {
     const tmux = { async hasSession() { return true; }, async listSessions() { return []; }, async capture() { return ''; }, async setOption() {}, attachArgs: (n: string) => ['attach', n] } as unknown as Tmux;
     const store = new Store();
