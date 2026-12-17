@@ -6,7 +6,7 @@ réponse sont alors décalés d'environ 169 px à gauche du centre du panneau. G
 
 Captures : `ledge-thread-cowork-cplt-resume-vide-dark.png`, `…-light.png` (paramètres `?s=ida&resume=vide`).
 
-**À valider par Guillaume.**
+**Validé par Guillaume le 2026-12-17** (« ok », après avoir ouvert la maquette interactive), tel que proposé ci-dessous.
 
 ## Ce que disait la maquette approuvée
 
