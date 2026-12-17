@@ -365,3 +365,21 @@ describe('daemon token', () => {
     client.close();
   });
 });
+
+describe('the mock daemon answers a refusal to its sender', () => {
+  it('refuse(…, request) goes to the socket that sent that request, even when another one spoke since', async () => {
+    const open = async () => { const ws = new WebSocket(mock.url); await new Promise(r => ws.once('open', r)); const got: Array<{ type: string; message?: string }> = []; ws.on('message', d => got.push(JSON.parse(String(d)))); return { ws, got }; };
+    const a = await open(), b = await open();
+    a.ws.send(JSON.stringify({ type: 'sessions.order', project: '', ids: [] }));
+    await sleep(30);
+    // A second client (another machine's, in the Desktop tests) speaks after it, then goes away.
+    b.ws.send(JSON.stringify({ type: 'snapshot.request' }));
+    await sleep(30);
+    b.ws.close();
+    mock.refuse('invalid message', undefined, 'sessions.order');
+    await sleep(50);
+    expect(a.got.filter(m => m.type === 'error' && m.message === 'invalid message')).toHaveLength(1);
+    expect(b.got.filter(m => m.type === 'error' && m.message === 'invalid message')).toHaveLength(0);
+    a.ws.close();
+  });
+});
