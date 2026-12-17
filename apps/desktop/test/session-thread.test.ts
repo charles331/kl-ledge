@@ -69,6 +69,30 @@ describe('session thread model', () => {
     expect(shape(exchanges([{ ...tool('t0', 0, 'Read', 'a'), turn: 0 }]))).toEqual([[null, 'tools:t0']]);
     expect(exchanges([{ ...tool('t0', 0, 'Read', 'a'), turn: 0 }])[0]!.key).toBe('turn-0');
   });
+  it('a shell command (« ! ») opens its own exchange, with no prompt; the reply it caused follows it there', () => {
+    const shell = (id: string, s: number, turn: number): ThreadItem => ({ kind: 'shell', id, at: at(s), turn, command: 'ls /nope', status: 'success', output: 'x' });
+    const xs = exchanges([
+      { kind: 'prompt', id: 'p1', at: at(0), turn: 1, text: 'Regarde' },
+      { kind: 'reply', id: 'r1', at: at(5), turn: 1, text: 'Vu.' },
+      shell('s2', 10, 2),
+      { kind: 'reply', id: 'r2', at: at(14), turn: 2, text: 'Tu as lancé `ls /nope`.' },
+      shell('s3', 20, 3),
+      { kind: 'prompt', id: 'p4', at: at(30), turn: 4, text: 'Et alors ?' }
+    ]);
+    expect(shape(xs)).toEqual([['you:Regarde', 'say:r1'], [null, 'shell:s2', 'say:r2'], [null, 'shell:s3'], ['you:Et alors ?']]);
+    expect(xs.map(x => x.key)).toEqual(['p1', 'turn-2', 'turn-3', 'p4']);
+    expect(displayIds(xs)).toEqual(['p1', 'r1', 's2', 'r2', 's3', 'p4']);
+  });
+  it('a Codex « ! » typed mid-turn sits in the running exchange, at its place among the actions (« 3a »)', () => {
+    const xs = exchanges([
+      { kind: 'prompt', id: 'p1', at: at(0), turn: 1, text: 'Écris les tests' },
+      tool('t1', 1, 'shell', 'rg notify'),
+      tool('t2', 5, 'apply_patch', 'a.test.ts'),
+      { kind: 'shell', id: 's1', at: at(3), turn: 1, command: 'ls test', status: 'success', exitCode: 0, output: 'a.test.ts' },
+      tool('t3', 6, 'shell', 'pnpm test', { status: 'running' })
+    ]);
+    expect(shape(xs)).toEqual([['you:Écris les tests', 'tools:t1', 'shell:s1', 'tools:t2,t3']]);
+  });
   it('a summary counts kinds, changed files, failures and time; a live run shows its running action', () => {
     const run = items.slice(1, 4) as ToolItem[];
     expect(summarize(run, Date.parse(at(10)), true)).toEqual({ count: 3, kinds: { read: 1, search: 1, command: 0, edit: 1 }, files: 1, failed: 0, cut: 0, ms: 900, running: null, todos: 0 });

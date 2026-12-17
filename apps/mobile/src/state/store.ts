@@ -692,6 +692,8 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
         if (preparing?.purpose === m.purpose) settle(m);
         return;
       case 'error':
+        // An older PC refuses the hello by name: it sends no late item anyway, and nothing waits on that answer.
+        if (m.request === 'client.hello') return;
         settle(new Error('error'));
         if (m.code === 'unknown_session' && m.request === 'session.thread') {
           const id = threadAsks.shift();

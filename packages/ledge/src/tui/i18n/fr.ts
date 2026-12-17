@@ -37,7 +37,7 @@ export const fr = {
     nextField: 'champ suivant', choose: 'choisir', tick: 'cocher',
     start: 'lancer', cancel: 'annuler', change: 'changer', scroll: 'défiler', space: 'espace', redraw: 'autre nom',
     handover: 'passer le relais', writeProject: 'écrire à tout le projet', decide: 'répondre à la décision', sendAnswer: 'envoyer la réponse', edit: 'modifier',
-    sendOnly: 'envoyer', newLine: 'nouvelle ligne', keepAndLeave: 'garder et sortir', lineHistory: 'ligne · historique', history: 'historique',
+    sendOnly: 'envoyer', runCommand: 'lancer la commande', newLine: 'nouvelle ligne', keepAndLeave: 'garder et sortir', lineHistory: 'ligne · historique', history: 'historique',
     word: 'mot', clear: 'effacer', resend: 'renvoyer', backToDraft: 'revenir au brouillon', keep: 'garder', wipe: 'effacer',
     line: 'ligne', page: 'page', end: 'fin', question: 'question', conversation: 'conversation', cycle: 'cartes · conversation',
     applyRow: 'appliquer la ligne', apply: 'appliquer', applyAll: 'tout appliquer', deny: 'refuser', ignore: 'ignorer', review: 'revoir',
@@ -67,6 +67,9 @@ export const fr = {
   },
   session: {
     you: 'Vous', unfold: 'déplier', fold: 'replier', actions: (n: number) => `${n} ${plural(n, 'action', 'actions')}`,
+    /** A `!` command (docs/mockups/ledge-shell-mode-phone-tui.md §2, §3). */
+    shell: { tag: 'shell', running: 'En cours…', empty: 'Aucune sortie', exit: (n: number) => `code ${n}`,
+      above: (n: number) => `${n} ${plural(n, 'ligne', 'lignes')} au-dessus · espace déplier`, foot: (name: string) => `${name} la lance telle quelle, sans le modèle` },
     files: (n: number) => `${n} ${plural(n, 'fichier modifié', 'fichiers modifiés')}`,
     since: (label: string, t: string) => `${label} · depuis ${t}`,
     wants: (name: string) => `${name} veut exécuter`, colon: ' :', sentTo: 'envoyé à', receivedFrom: 'reçu de',

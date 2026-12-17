@@ -190,6 +190,20 @@ describe('session replies with images', () => {
     await c.close();
   });
 
+  it('refuses images with a « ! » command to Claude Code or Codex, typing nothing: their paths would become the command\'s arguments', async () => {
+    store.upsert(mk('a')); store.upsert(mk('x', { tool: 'codex' })); store.upsert(mk('u', { tool: 'cursor' }));
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    for (const [s, text] of [['a', '!echo ok'], ['x', '!echo ok'], ['a', '\n  !ls']] as const) {
+      c.send({ type: 'session.reply', id: s, text, attachments: [id] });
+      expect(await c.next('error')).toMatchObject({ request: 'session.reply', code: 'attachments_not_accepted' });
+    }
+    expect(sent).toEqual([]);
+    // Cursor has no shell mode: a leading « ! » is an ordinary instruction there, and takes its images.
+    c.send({ type: 'session.reply', id: 'u', text: '!regarde', attachments: [id] });
+    await vi.waitFor(() => expect(typedText()).toContain(withImages('!regarde', [atts.path(id)!])), { timeout: 3000 });
+    await c.close();
+  });
+
   it('refuses images to an OMP session with a dialog open, without answering it', async () => {
     store.upsert(mk('o', { tool: 'omp', backend: 'omp-rpc', tmuxSession: null, state: 'waiting_input', pending: { kind: 'question', text: 'Which?', options: ['a'], source: 'hook' } }));
     const c = await connect({ port: srv.port }); await c.next('snapshot');

@@ -29,6 +29,13 @@ export function clip(s: string, max: number): { text: string; cut: boolean } {
   return { text: s.slice(0, end), cut: true };
 }
 
+/** The last `max` characters of `s`, never starting inside a character: what counts in a command's output is its end. */
+export function clipEnd(s: string, max: number): { text: string; cut: boolean } {
+  if (s.length <= max) return { text: s, cut: false };
+  const start = /[\udc00-\udfff]/.test(s[s.length - max] ?? '') ? s.length - max + 1 : s.length - max;
+  return { text: s.slice(start), cut: true };
+}
+
 function toPhonePending(p: Pending, key: string, risk: PhonePending['risk'], riskReason: PhonePending['riskReason'], bodyMax: number): PhonePending {
   const body = p.body === undefined ? undefined : clip(p.body, bodyMax);
   return {
@@ -159,6 +166,12 @@ export function toPhoneItem(item: ThreadItem): { item: ThreadItem; cut: boolean 
     return c.text;
   };
   const optText = (s: string | undefined, max = THREAD_TEXT_MAX): { v?: string } => (s === undefined ? {} : { v: text(s, max) });
+  const optEnd = (s: string | undefined, max: number): { v?: string } => {
+    if (s === undefined) return {};
+    const c = clipEnd(s, max);
+    if (c.cut) cut = true;
+    return { v: c.text };
+  };
   const base = { id: item.id, at: item.at, turn: item.turn, ...pickSet(item, ['helperId']) };
   // OpenRig's side of an item (docs/mockups/ledge-openrig-messages.html): its texts shortened like the others.
   const rigOf = (i: { rig?: RigInfo }): { rig?: RigInfo } => i.rig ? { rig: { ...i.rig, raw: text(i.rig.raw), ...(i.rig.summary !== undefined ? { summary: text(i.rig.summary) } : {}), ...(i.rig.command !== undefined ? { command: text(i.rig.command, TOOL_TEXT_MAX) } : {}) } } : {};
@@ -181,6 +194,13 @@ export function toPhoneItem(item: ThreadItem): { item: ThreadItem; cut: boolean 
         ...(item.images?.length ? { images: item.images } : {}),
         files: item.files.map((f): FileChange => ({ path: f.path, ...pickSet(f, ['from']), change: f.change }))
       };
+      break;
+    }
+    case 'shell': {
+      // The phone shows a command's last lines (docs/mockups/ledge-shell-mode-phone-tui.md §4): its output's end is kept.
+      const output = optEnd(item.output, TOOL_TEXT_MAX), stderr = optEnd(item.stderr, TOOL_TEXT_MAX);
+      out = { kind: 'shell', ...base, command: text(item.command, TOOL_TEXT_MAX), status: item.status, ...pickSet(item, ['exitCode', 'durationMs']),
+        ...(output.v !== undefined ? { output: output.v } : {}), ...(stderr.v !== undefined ? { stderr: stderr.v } : {}) };
       break;
     }
     case 'permission':

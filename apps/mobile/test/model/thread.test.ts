@@ -187,3 +187,42 @@ describe('threadItems with a <task-notification>', () => {
     expect(threadItems([prompt('t1', 0, `Regarde ça : ${note}`)], s(), {})).toMatchObject([{ kind: 'me' }]);
   });
 });
+
+describe('the shell mode « ! » (docs/mockups/ledge-shell-mode-phone-tui.md §1, §4)', () => {
+  const shell = (id: string, m: number, command: string, extra: Partial<Extract<ThreadItem, { kind: 'shell' }>> = {}): ThreadItem =>
+    ({ kind: 'shell', ...base(id, m), command, status: 'success', ...extra });
+  const tool = (id: string, m: number): ThreadItem => ({ kind: 'tool', ...base(id, m), tool: 'Bash', label: 'ls', status: 'success', files: [] });
+  const bang = (extra: Partial<Op> = {}): Op => instruction({ message: { type: 'session.reply', op: OP, id: 'a', text: '!git log -5', expect: null }, ...extra });
+
+  it('a shell item is a card with how it ran; the actions before and after it stay in separate blocks', () => {
+    const items = threadItems([tool('t1', 0), shell('s1', 1, 'pnpm test', { status: 'failed', exitCode: 1, durationMs: 2400, output: 'FAIL', stderr: 'exit 1' }), tool('t2', 2)], s({ tool: 'codex' }), {}, Date.now(), ['s1']);
+    expect(items.map(i => i.kind)).toEqual(['tools', 'shell', 'tools']);
+    expect(items[1]).toEqual({ key: 's1', kind: 'shell', at: T(1), command: 'pnpm test', status: 'failed', exitCode: 1, durationMs: 2400, output: 'FAIL', stderr: 'exit 1', cut: true });
+  });
+
+  it('a « ! » on its way from this phone is a card of its command alone, never a bubble; « Envoi au PC… » then taken', () => {
+    expect(threadItems([], s(), ops(bang()))).toEqual([{ key: OP, kind: 'shell', command: 'git log -5', at: T(5), delivery: 'sending' }]);
+    expect(threadItems([], s({ tool: 'codex' }), ops(bang({ phase: 'uncertain' })))).toMatchObject([{ kind: 'shell', delivery: 'uncertain' }]);
+    const at = Date.parse(T(5));
+    expect(threadItems([], s(), ops(bang({ phase: 'applied' })), at + 5_000)).toMatchObject([{ kind: 'shell', command: 'git log -5', delivery: 'taken', fresh: true }]);
+  });
+
+  it('once the PC lists its shell item, that card stands for the instruction: shown once, not as a prompt', () => {
+    const items = threadItems([reply('r1', 0, 'Fait.'), shell('s1', 6, 'git log -5', { status: 'running' })], s(), ops(bang({ phase: 'applied' })), Date.parse(T(6)));
+    expect(items.map(i => [i.kind, i.key])).toEqual([['agent', 'r1'], ['shell', 's1']]);
+    expect(items[1]).not.toHaveProperty('delivery');
+  });
+
+  it('pairs only the shell item of the same command, each once; a prompt of the same text does not claim it', () => {
+    const items = threadItems([prompt('p0', 1, '!git log -5'), shell('s0', 2, 'ls'), shell('s1', 6, 'git log -5')], s(), ops(bang({ phase: 'applied' })), Date.parse(T(6)));
+    expect(items.map(i => [i.kind, i.key])).toEqual([['me', 'p0'], ['shell', 's0'], ['shell', 's1']]);
+    expect(items[0]).not.toHaveProperty('delivery');
+  });
+
+  it('on Cursor, OMP or agy a « ! » is an ordinary instruction: a bubble, paired with its prompt', () => {
+    for (const tool of ['cursor', 'omp', 'agy'] as const) {
+      expect(threadItems([], s({ tool }), ops(bang())), tool).toMatchObject([{ kind: 'me', text: '!git log -5', delivery: 'sending' }]);
+      expect(threadItems([prompt('p', 6, '!git log -5')], s({ tool }), ops(bang({ phase: 'applied' }))), tool).toMatchObject([{ kind: 'me', key: 'p', delivery: 'taken' }]);
+    }
+  });
+});

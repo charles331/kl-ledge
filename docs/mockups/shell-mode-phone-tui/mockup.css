@@ -1,0 +1,61 @@
+/* The mobile app's own stylesheet (Tailwind v4, tokens, Geist), its sources scanned, then this mockup's. */
+@import '../../../apps/mobile/src/styles.css';
+@source '../../../apps/mobile/src';
+@source './';
+
+/* styles.css makes the page one fixed screen: the mockup page scrolls (full-page captures). */
+html, body, #root { height: auto !important; min-height: 100%; overflow: visible !important; }
+#root { position: static !important; display: block !important; }
+body { font-family: 'Geist Variable', 'Geist', system-ui, sans-serif; background: var(--color-bg); color: var(--color-fg); }
+
+/* ── The mockup's chrome ── */
+.mk-bar { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 20px; background: var(--color-bg); border-bottom: 1px solid var(--color-line); font-size: 13px; }
+.mk-bar b { font-weight: 600; }
+.mk-fill { flex: 1; }
+.mk-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--color-line); border-radius: 8px; }
+.mk-seg button { padding: 3px 10px; border-radius: 6px; font-size: 12px; color: var(--color-muted); }
+.mk-seg button[aria-checked=true] { background: var(--color-raised); color: var(--color-fg); }
+.mk-main { padding: 20px; display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+.mk-fig { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.mk-fig figcaption { max-width: 390px; font-size: 12.5px; line-height: 18px; color: var(--color-muted); }
+.mk-fig figcaption b { color: var(--color-fg); font-weight: 600; }
+
+/* ── The phone: a bezel and a 390 × 844 screen (the containing block of the app's fixed parts) ── */
+.mk-phone { flex: none; padding: 12px; border-radius: 52px; background: #0b0b0c; box-shadow: 0 0 0 2px #2a2a2e, 0 18px 44px rgb(0 0 0/.3); }
+.mk-screen { position: relative; width: 390px; height: 844px; overflow: hidden; border-radius: 40px; background: var(--color-bg); transform: translateZ(0); display: flex; flex-direction: column; }
+.mk-status { flex: none; height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; font-size: 14px; font-weight: 600; color: var(--color-fg); }
+.mk-screen .app { height: auto !important; flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; max-width: none; }
+
+/* ── To build: the shell card, on the person's side like an instruction, read as a terminal ── */
+.sh-row { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sh-card { width: 94%; display: flex; flex-direction: column; overflow: hidden; border: 1px solid color-mix(in srgb, var(--color-info) 40%, var(--color-line)); border-radius: 16px 16px 4px 16px; background: var(--color-surface); }
+.sh-row.failed .sh-card { border-color: color-mix(in srgb, var(--color-danger-fg) 50%, var(--color-line)); }
+.sh-cmd { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; }
+.sh-tag { flex: none; display: inline-flex; align-items: center; height: 19px; margin-top: 1px; padding: 0 8px; border-radius: 10px; background: color-mix(in srgb, var(--color-info) 16%, transparent); color: var(--color-info); font: 500 11.5px/19px 'Geist Mono', ui-monospace, monospace; }
+.sh-cmd code { min-width: 0; font: 13px/21px 'Geist Mono', ui-monospace, monospace; color: var(--color-fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sh-dollar { color: var(--color-info); font-weight: 600; }
+.sh-more { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-top: 1px solid var(--color-line); font-size: 12.5px; color: var(--color-muted); text-align: left; }
+.sh-more svg { width: 13px; height: 13px; transition: transform .15s; }
+.sh-more[aria-expanded=true] svg { transform: rotate(90deg); }
+.sh-out { margin: 0; padding: 8px 12px 10px; border-top: 1px solid var(--color-line); font: 12px/17px 'Geist Mono', ui-monospace, monospace; color: var(--color-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sh-wait { display: flex; align-items: center; gap: 8px; padding: 9px 12px 10px; border-top: 1px solid var(--color-line); font-size: 13px; color: var(--color-muted); }
+.sh-spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--color-info) 30%, transparent); border-top-color: var(--color-info); animation: sh-turn .8s linear infinite; }
+@keyframes sh-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sh-spin { animation: none; } }
+.sh-meta { font-size: 12px; line-height: 16px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.sh-code { font-weight: 600; color: var(--color-danger-fg); }
+
+/* The field while it holds « !… »: the frame blue, the text mono; the note under it. */
+.sh-field textarea { border-color: color-mix(in srgb, var(--color-info) 70%, transparent) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-info) 14%, transparent); font-family: 'Geist Mono', ui-monospace, monospace; font-size: 14.5px; }
+.sh-note { display: flex; align-items: flex-start; gap: 7px; padding-top: 7px; font-size: 12px; line-height: 17px; color: var(--color-muted); }
+.sh-note .sh-tag { margin-top: -1px; }
+
+/* ── `ledge tui`: its lines, in the TUI's own palette (packages/ledge/src/tui/theme.ts) ── */
+.tui pre { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--color-line); font: 12.5px/18px 'Geist Mono', ui-monospace, monospace; white-space: pre; width: max-content; min-width: 640px;
+  --fg: #24201d; --dim: #6b625d; --faint: #9b928c; --sel: #e8e1da; --coral: #c44a2f; --blue: #2c64b0; --red: #c2412f; --green: #23824b; --bar: #ece6e0; --key: #e3dcd6; --line: #cfc6be;
+  background: #faf7f4; color: var(--fg); }
+:root[data-theme=dark] .tui pre { --fg: #e6e0dc; --dim: #8f8681; --faint: #5f5854; --sel: #2b2725; --coral: #f07a62; --blue: #7fb2ec; --red: #f0806e; --green: #86cf9d; --bar: #1f1d1b; --key: #2c2926; --line: #3a3532; background: #151312; }
+.tui .dim { color: var(--dim); } .tui .faint { color: var(--faint); } .tui .coral { color: var(--coral); } .tui .blue { color: var(--blue); }
+.tui .red { color: var(--red); } .tui .green { color: var(--green); } .tui .line { color: var(--line); }
+.tui b { font-weight: 700; } .tui .tb { background: var(--bar); display: inline-block; width: 100%; } .tui .sel { background: var(--sel); display: inline-block; width: 100%; }
+.tui .key { background: var(--key); padding: 0 3px; border-radius: 3px; }

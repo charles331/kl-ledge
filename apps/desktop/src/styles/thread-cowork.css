@@ -187,6 +187,28 @@ button.cw-send.stop { background: var(--at-ink); color: var(--at-pane); }
 button.cw-send.stop:disabled { opacity: .6; }
 button.cw-send.stop i { width: 10px; height: 10px; border-radius: 3px; background: currentColor; }
 
+/* While the field holds « !… », the harness's shell mode: the frame turns blue (not the aside's coral), the text mono. */
+:root[data-skin="atelier"] .ide-reply.session-reply > form:has(.cw-tools.shell) { border-color: color-mix(in srgb, var(--info) 65%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 12%, transparent); }
+:root[data-skin="atelier"] .ide-reply.session-reply > form:has(.cw-tools.shell) textarea { font-family: 'Geist Mono', monospace; font-size: 13.5px; }
+.cw-shell-note b { background: color-mix(in srgb, var(--info) 16%, transparent); color: var(--info); font-family: 'Geist Mono', monospace; }
+
+/* ---------- A shell command (« ! »): on the person's side like a prompt, read as a terminal ---------- */
+.cw-shell-row.cw-you { padding: 0; }
+.cw-shell { display: flex; flex-direction: column; width: min(82%, 680px); border: 1px solid color-mix(in srgb, var(--info) 35%, var(--at-line2)); border-radius: 14px 14px 5px 14px; background: var(--at-side); overflow: hidden; }
+.cw-shell-cmd { display: flex; align-items: flex-start; gap: 9px; padding: 8px 12px; }
+.cw-shell-cmd code { min-width: 0; font-size: 13px; line-height: 20px; color: var(--at-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cw-shell-dollar { color: var(--info); font-weight: 600; }
+.cw-shell-tag { flex: none; display: inline-flex; align-items: center; height: 18px; margin-top: 1px; padding: 0 8px; border-radius: 9px; background: color-mix(in srgb, var(--info) 16%, transparent); color: var(--info); font: 500 11.5px/18px 'Geist Mono', monospace; }
+.cw-shell-out { margin: 0; padding: 8px 12px 10px; border-top: 1px solid var(--at-line); font-size: 12px; line-height: 18px; color: var(--at-ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cw-shell-out .err { color: var(--danger-text); }
+.cw-shell-wait { display: flex; align-items: center; gap: 8px; font-family: inherit; font-size: 12.5px; }
+.cw-shell-more { display: flex; align-items: center; gap: 6px; padding: 5px 12px; border-top: 1px solid var(--at-line); font-size: 12px; color: var(--at-ink2); text-align: left; cursor: pointer; }
+.cw-shell-more:hover { color: var(--at-ink); background: var(--at-line); }
+.cw-shell-more[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.cw-shell-more[aria-expanded="true"] svg { transform: rotate(90deg); }
+.cw-shell-row.failed .cw-shell { border-color: color-mix(in srgb, var(--danger-text) 40%, var(--at-line2)); }
+.cw-shell-code { font-weight: 600; color: var(--danger-text); }
+
 /* ---------- An aside (« btw »): a question beside the thread, which the session answers without stopping ---------- */
 .cw-aside { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border: 1px dashed var(--at-line2); border-radius: 14px; background: var(--at-side); }
 .cw-aside-head { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--at-ink2); }

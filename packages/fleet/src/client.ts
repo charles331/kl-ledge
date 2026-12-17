@@ -1,4 +1,4 @@
-import { parseServerMessage, type ClientMessage, type ServerMessage } from '@ledge/protocol';
+import { LATE_THREAD_KINDS, parseServerMessage, type ClientMessage, type ServerMessage } from '@ledge/protocol';
 import type { Fleet } from './machines';
 import { DAEMON_PROTOCOL_PREFIX, type TokenSource } from './token';
 
@@ -12,6 +12,9 @@ type WsLike = { send(data: string): void; close(): void; onopen: null | (() => v
 type WsCtor = new (url: string, protocols?: string[]) => WsLike;
 
 /** With `token`, every socket offers `ledge.<token>` and none opens without one (an absent or unreadable token is « unreachable », retried). Without it, the socket carries no protocol. */
+/** This front reads every late thread item kind its protocol package knows. */
+const HELLO: ClientMessage = { type: 'client.hello', thread: [...LATE_THREAD_KINDS] };
+
 export function createDaemonClient(opts: { url: string; token?: TokenSource; WebSocketImpl?: WsCtor; minBackoffMs?: number; maxBackoffMs?: number }): DaemonClient {
   const Ws = (opts.WebSocketImpl ?? (globalThis as unknown as { WebSocket: WsCtor }).WebSocket);
   const min = opts.minBackoffMs ?? 2000, max = opts.maxBackoffMs ?? 30000, token = opts.token;
@@ -39,8 +42,17 @@ export function createDaemonClient(opts: { url: string; token?: TokenSource; Web
     ws = sock;
     // Only a socket that never opened casts doubt on the cached token; a peer that opened and then dropped (remote offline) keeps it.
     let opened = false;
-    sock.onopen = () => { if (ws !== sock) return; opened = true; setStatus('open'); };
-    sock.onmessage = ev => { if (ws !== sock) return; try { const m = parseServerMessage(JSON.parse(String(ev.data))); if (m.type === 'snapshot') { backoff = min; failed = false; } msgFns.forEach(f => f(m)); } catch { /* ignore malformed */ } };
+    // The hello goes first, so the daemon knows which late thread items this front reads before it asks for a thread.
+    sock.onopen = () => { if (ws !== sock) return; opened = true; sock.send(JSON.stringify(HELLO)); setStatus('open'); };
+    sock.onmessage = ev => {
+      if (ws !== sock) return;
+      try {
+        const m = parseServerMessage(JSON.parse(String(ev.data)));
+        if (m.type === 'error' && m.request === 'client.hello') return; // an older daemon, which sends no late item anyway
+        if (m.type === 'snapshot') { backoff = min; failed = false; }
+        msgFns.forEach(f => f(m));
+      } catch { /* ignore malformed */ }
+    };
     sock.onerror = () => { /* onclose follows */ };
     sock.onclose = () => { if (ws !== sock) return; ws = null; if (!opened) failed = true; setStatus('unreachable'); schedule(); };
   }

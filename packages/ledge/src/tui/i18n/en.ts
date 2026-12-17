@@ -32,7 +32,7 @@ export const en: Messages = {
     nextField: 'next field', choose: 'choose', tick: 'tick',
     start: 'launch', cancel: 'cancel', change: 'change', scroll: 'scroll', space: 'space', redraw: 'another name',
     handover: 'hand over', writeProject: 'write to the whole project', decide: 'answer the decision', sendAnswer: 'send the answer', edit: 'edit',
-    sendOnly: 'send', newLine: 'new line', keepAndLeave: 'keep and leave', lineHistory: 'line · history', history: 'history',
+    sendOnly: 'send', runCommand: 'run the command', newLine: 'new line', keepAndLeave: 'keep and leave', lineHistory: 'line · history', history: 'history',
     word: 'word', clear: 'clear', resend: 'send again', backToDraft: 'back to the draft', keep: 'keep', wipe: 'clear',
     line: 'line', page: 'page', end: 'end', question: 'question', conversation: 'conversation', cycle: 'cards · conversation',
     applyRow: 'apply the line', apply: 'apply', applyAll: 'apply all', deny: 'deny', ignore: 'ignore', review: 'review',
@@ -60,6 +60,8 @@ export const en: Messages = {
   },
   session: {
     you: 'You', unfold: 'unfold', fold: 'fold', actions: n => `${n} ${plural(n, 'action', 'actions')}`,
+    shell: { tag: 'shell', running: 'Running…', empty: 'No output', exit: n => `exit ${n}`,
+      above: n => `${n} ${plural(n, 'line', 'lines')} above · space unfolds`, foot: name => `${name} runs it as typed, without the model` },
     files: n => `${n} ${plural(n, 'file changed', 'files changed')}`,
     since: (label, t) => `${label} · for ${t}`,
     wants: name => `${name} wants to run`, colon: ':', sentTo: 'sent to', receivedFrom: 'received from',
