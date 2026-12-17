@@ -62,9 +62,12 @@ l'agent. Un `!` tapé sur le PC pendant ce travail s'affiche, lui, à son moment
 
 1. **En route :** la carte montre la commande seule, avec « Envoi au PC… » dessous. C'est le texte qu'a déjà une consigne
    en route.
-2. **Prise par le PC :** la carte du PC la remplace, avec « En cours… » jusqu'à la sortie. La ligne d'état du champ dit
+2. **Prise par le terminal, avant que le PC ne la montre** (une ou deux secondes) : la carte reste sans sortie, avec dessous
+   ce qu'une consigne prise affiche déjà : « Pris par le terminal · à l'instant », ou « Réception non confirmée » si le lien
+   a coupé avant la réponse du PC.
+3. **Montrée par le PC :** la carte du PC la remplace, avec « En cours… » jusqu'à la sortie. La ligne d'état du champ dit
    « Consigne reçue · l'agent reprend », comme pour une consigne.
-3. **Terminée :** la sortie s'affiche. Chez Claude, sa réponse suit.
+4. **Terminée :** la sortie s'affiche. Chez Claude, sa réponse suit.
 
 Seul un `!` envoyé depuis Ledge a l'état « En cours » : un `!` tapé dans le terminal n'apparaît qu'une fois terminé.
 
