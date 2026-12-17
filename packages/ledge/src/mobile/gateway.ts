@@ -9,10 +9,9 @@ import {
 import { AdoptFailureSchema, adoptPlan, ModelRefusalSchema, type HumanAnswer, type ModelRefusal, type OpenRigAnswered, type OpenRigAsksChanged, type Tool } from '@ledge/protocol';
 import { itemsFor, PHONE_LAUNCH_MULTI, type OmpApproval, type PhoneLaunch, type RepoInfo } from '@ledge/protocol';
 
-/** The phone draws no late thread item yet (LATE_THREAD_KINDS: the `!` command), and a phone app older than its daemon
- *  would drop the whole thread on one: it gets none of them. */
-const PHONE_KNOWS: ReadonlySet<string> = new Set();
-const phoneItems = (items: readonly ThreadItem[]): ThreadItem[] => itemsFor(items, PHONE_KNOWS);
+/** A phone app older than its daemon would drop a whole thread on a late item kind (LATE_THREAD_KINDS, the `!` command):
+ *  a device gets only the kinds its app named in its `client.hello`. */
+const KNOWS_NONE: ReadonlySet<string> = new Set();
 import { NO_PROJECT, placeSessions, sessionOrderKey, sortSessions } from '@ledge/protocol';
 import { PHONE_FORGE_MESSAGE_MAX, PhoneForgeActErrorSchema, type ForgeStateMessage } from '@ledge/protocol';
 import { forgeSubject, phoneForgeDetail, phoneForgeState } from './forge.js';
@@ -59,6 +58,8 @@ export interface PhoneGateway {
 
 /** What one device follows; forgotten whole when the device goes. */
 interface Follower {
+  /** The late thread item kinds its app reads (`client.hello`). */
+  knows?: ReadonlySet<string>;
   /** Asked for a snapshot: gets every session's update and removal. */
   subscribed: boolean;
   /** The session whose terminal and thread it shows. */
@@ -250,6 +251,7 @@ export function createPhoneGateway(deps: {
     if (!f) followers.set(deviceId, f = { subscribed: false, watching: null, reads: new Map(), visible: false });
     return f;
   };
+  const phoneItems = (deviceId: string, items: readonly ThreadItem[]): ThreadItem[] => itemsFor(items, followers.get(deviceId)?.knows ?? KNOWS_NONE);
   const forget = (deviceId: string) => {
     terminals?.deviceGone(deviceId);
     followers.delete(deviceId);
@@ -1405,6 +1407,9 @@ export function createPhoneGateway(deps: {
         const r = deps.routines?.().find(x => x.id === msg.routine);
         return push(deviceId, r ? { type: 'routine.detail', id: msg.routine, routine: toPhoneRoutineDetail(r) } : { type: 'routine.detail', id: msg.routine, gone: true });
       }
+      case 'client.hello':
+        follower(deviceId).knows = new Set(msg.thread);
+        return;
       case 'snapshot.request':
         follower(deviceId).subscribed = true;
         push(deviceId, snapshot(deviceId), 'snapshot');
@@ -1413,7 +1418,7 @@ export function createPhoneGateway(deps: {
         return sendTasks(deviceId);
       case 'session.thread': {
         if (!live(msg.id)) return push(deviceId, { type: 'error', code: 'unknown_session', request: msg.type });
-        push(deviceId, { type: 'session.thread', id: msg.id, ...toPhoneThread(phoneItems(deps.thread(msg.id) ?? [])) });
+        push(deviceId, { type: 'session.thread', id: msg.id, ...toPhoneThread(phoneItems(deviceId, deps.thread(msg.id) ?? [])) });
         return push(deviceId, { type: 'session.checklist', id: msg.id, checklist: checklistOf(msg.id).list }, `session.checklist:${msg.id}`);
       }
       case 'session.pending': {
@@ -1756,16 +1761,16 @@ export function createPhoneGateway(deps: {
             return;
           // A thread replaced whole: the agent cleared its conversation.
           case 'session.thread': {
-            for (const [deviceId, f] of followers) if (f.watching === m.id) push(deviceId, { type: 'session.thread', id: m.id, ...toPhoneThread(phoneItems(m.items)) });
+            for (const [deviceId, f] of followers) if (f.watching === m.id) push(deviceId, { type: 'session.thread', id: m.id, ...toPhoneThread(phoneItems(deviceId, m.items)) });
             refreshChecklist(m.id);
             return;
           }
           case 'session.thread.item': {
             checklistChanged(m.id, m.item);
             const watchers = [...followers].filter(([, f]) => f.watching === m.id);
-            if (watchers.length === 0 || phoneItems([m.item]).length === 0) return;
+            if (watchers.length === 0) return;
             const { item, cut } = toPhoneItem(m.item);
-            for (const [deviceId] of watchers) push(deviceId, { type: 'session.thread.item', id: m.id, item, ...(cut ? { cut: true as const } : {}) });
+            for (const [deviceId] of watchers) if (phoneItems(deviceId, [m.item]).length) push(deviceId, { type: 'session.thread.item', id: m.id, item, ...(cut ? { cut: true as const } : {}) });
             return;
           }
           default:

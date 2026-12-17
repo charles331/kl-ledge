@@ -105,6 +105,25 @@ describe('phone gateway: reads and forward', () => {
     expect(g.fm.sent.length).toBe(before);
   });
 
+  it('a shell card reaches only a phone whose app said client.hello with it: an older app keeps the rest of its thread', async () => {
+    const g = setup();
+    g.send('dev1', { type: 'client.hello', thread: ['shell'] });
+    g.send('dev1', { type: 'session.watch', id: 'a' });
+    g.send('dev2', { type: 'session.watch', id: 'a' });
+    await flush();
+    const shell = { kind: 'shell' as const, id: 's1', at: T1, turn: 2, command: 'ls /nope', stderr: 'no such file', status: 'success' as const };
+    const said = { kind: 'message' as const, id: 'm2', at: T1, turn: 1, text: 'hi' };
+    const before = { dev1: g.got('dev1').length, dev2: g.got('dev2').length };
+    g.gw.forward({ type: 'session.thread.item', id: 'a', item: shell });
+    g.gw.forward({ type: 'session.thread', id: 'a', items: [said, shell] });
+    await flush();
+    expect(g.got('dev1').slice(before.dev1)).toEqual([
+      { type: 'session.thread.item', id: 'a', item: shell },
+      { type: 'session.thread', id: 'a', items: [said, shell], cut: [], more: false }
+    ]);
+    expect(g.got('dev2').slice(before.dev2)).toEqual([{ type: 'session.thread', id: 'a', items: [said], cut: [], more: false }]);
+  });
+
   it('session.preview and session.thread.item reach only the device that watches that session', async () => {
     const g = setup();
     g.send('dev1', { type: 'session.watch', id: 'a' });

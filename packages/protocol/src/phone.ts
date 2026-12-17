@@ -357,6 +357,9 @@ export const withOlderPhonePrefs = (p: DevicePrefs): DevicePrefs => ({ ...p, not
 export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('snapshot.request') }),
   z.object({ type: z.literal('session.thread'), id: sessionId }),
+  /** The phone app's first message: the late thread item kinds it reads (LATE_THREAD_KINDS), as a PC front's hello. Without it
+   *  the phone gets none of them; an older daemon refuses it by name (`error`, `request: 'client.hello'`). */
+  z.object({ type: z.literal('client.hello'), thread: z.array(z.string().max(40)).max(50) }),
   /** The session's request with its whole body (up to `PENDING_BODY_MAX`). */
   z.object({ type: z.literal('session.pending'), id: sessionId }),
   /** The session whose terminal the phone shows; null when it shows none. */
