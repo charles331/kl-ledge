@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,6 +76,55 @@ describe('a turn whose Stop never reached the daemon', () => {
     writeFileSync(path, lines.join('\n') + '\n');
     h.reconcile('a', path);
     expect(h.items('a').filter(i => i.kind === 'reply')).toMatchObject([{ id: 'reply-1', text: 'Les 12 tests de notify passent.' }]);
+  });
+
+  describe('across a daemon restart (review 33ad71d4)', () => {
+    const restart = async (h: History, dir: string) => { await h.flush(); const next = new History({ dir }); await next.load(); return next; };
+
+    it('a turn whose Stop came without text stays untouched', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'ledge-lost-stop-r-'));
+      const h = new History({ dir });
+      for (const e of [PROMPT, PRE, { ...STOP, text: undefined }]) hook(h, e);
+      const after = await restart(h, dir);
+      const before = shape(after.items('a'));
+      expect(after.reconcile('a', TRANSCRIPT)).toBeUndefined();
+      expect(after.reconcile('a', TRANSCRIPT, { final: true })).toBeUndefined();
+      expect(shape(after.items('a'))).toEqual(before);
+    });
+
+    it('a partial reply reconciled before it is still brought up to the last words after it', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'ledge-lost-stop-r-'));
+      const path = join(dir, 'live.jsonl');
+      const lines = readFileSync(TRANSCRIPT, 'utf8').trim().split('\n');
+      writeFileSync(path, lines.slice(0, 4).join('\n') + '\n');
+      const h = new History({ dir });
+      for (const e of [PROMPT, { ...PRE, transcriptPath: path }]) h.record('a', e);
+      h.reconcile('a', path);
+      expect(h.items('a').find(i => i.kind === 'reply')).toMatchObject({ text: 'Je lance la suite de notify.' });
+      const after = await restart(h, dir);
+      writeFileSync(path, lines.join('\n') + '\n');
+      after.reconcile('a', path);
+      expect(after.items('a').filter(i => i.kind === 'reply')).toMatchObject([{ id: 'reply-1', text: 'Les 12 tests de notify passent.' }]);
+    });
+
+    it('a journal written before the markers existed: its last turn is taken as ended, never given a made-up reply', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'ledge-lost-stop-r-'));
+      const h = new History({ dir });
+      for (const e of [PROMPT, PRE]) hook(h, e);
+      await h.flush();
+      const after = new History({ dir }); await after.load();
+      expect(after.reconcile('a', TRANSCRIPT, { final: true })).toBeUndefined();
+      expect(after.items('a').some(i => i.kind === 'reply')).toBe(false);
+    });
+
+    it('forget() takes the markers away with the journal', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'ledge-lost-stop-r-'));
+      const h = new History({ dir });
+      for (const e of [PROMPT, PRE, STOP]) hook(h, e);
+      h.forget('a');
+      await h.flush();
+      expect(readdirSync(dir)).toEqual([]);
+    });
   });
 
   it('a session forgotten then found again under the same id (an OpenRig seat) starts clean: its new turn 1 is reconciled', () => {

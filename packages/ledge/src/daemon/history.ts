@@ -46,12 +46,13 @@ export class History {
   private threads = new Map<string, ThreadItem[]>();
   private turns = new Map<string, number>();
   private synced = new Map<string, number>();
-  /** The last turn whose Stop the daemon received, by thread: that turn's end needs no reconciling. */
+  /** The last turn whose Stop the daemon received, by thread: that turn's end needs no reconciling. Kept with the
+   *  reconciled turn in `<id>.turn.json`, so a restart neither reconciles a stopped turn nor freezes a partial reply. */
   private stopped = new Map<string, number>();
   /** The turn reconcile() last read and the transcript's size then, by thread: read again only once it grew. */
   private reconciledTurn = new Map<string, { turn: number; size: number }>();
-  /** The replies reconcile() wrote (a Stop that comes after replaces them; reconcile may update them). */
-  private reconciled = new Set<string>();
+  /** The turn whose reply reconcile() wrote, by thread (a Stop that comes after replaces it; reconcile may update it). */
+  private reconciled = new Map<string, number>();
   private listeners = new Set<Listener>();
   private writes: Promise<void> = Promise.resolve();
   /** The rids of the cards Ledge's mailbox recorded: their result is the mailbox's, not the tool call's (their `via`, read back at load). */
@@ -99,6 +100,15 @@ export class History {
       });
       this.threads.set(id, items);
       this.turns.set(id, items.reduce((n, it) => (typeof it.turn === 'number' ? Math.max(n, it.turn) : n), 0));
+      try {
+        const marks = JSON.parse(await readFile(join(this.dir, `${id}.turn.json`), 'utf8')) as { stopped?: unknown; reconciled?: unknown };
+        if (typeof marks.stopped === 'number') this.stopped.set(id, marks.stopped);
+        if (typeof marks.reconciled === 'number') this.reconciled.set(id, marks.reconciled);
+      } catch {
+        // No markers (a journal older than them, or unreadable): its last turn is taken as ended by its Stop, rather than
+        // risk making a reply of an intermediate message.
+        this.stopped.set(id, this.turns.get(id) ?? 0);
+      }
       if (lines > items.length || lost) this.compact(id, items);
     }
   }
@@ -128,9 +138,17 @@ export class History {
   forget(id: string): void {
     this.threads.delete(id); this.turns.delete(id);
     // A session found again under the same id (an OpenRig seat) starts its turns over: nothing of the old one may hold.
-    this.stopped.delete(id); this.reconciledTurn.delete(id);
-    for (const k of this.reconciled) if (k.startsWith(`${id}/`)) this.reconciled.delete(k);
-    this.writes = this.writes.then(() => rm(join(this.dir, `${id}.jsonl`), { force: true })).catch(e => log(`history not removed for ${id}: ${(e as Error).message}`));
+    this.stopped.delete(id); this.reconciledTurn.delete(id); this.reconciled.delete(id);
+    this.writes = this.writes.then(() => rm(join(this.dir, `${id}.jsonl`), { force: true })).then(() => rm(join(this.dir, `${id}.turn.json`), { force: true }))
+      .catch(e => log(`history not removed for ${id}: ${(e as Error).message}`));
+  }
+
+  /** Writes the thread's turn markers (see `stopped`). */
+  private saveMarks(id: string): void {
+    const marks = { stopped: this.stopped.get(id) ?? null, reconciled: this.reconciled.get(id) ?? null };
+    const file = join(this.dir, `${id}.turn.json`); const tmp = `${file}.tmp`;
+    this.writes = this.writes.then(() => mkdir(this.dir, { recursive: true })).then(() => writeFile(tmp, JSON.stringify(marks))).then(() => rename(tmp, file))
+      .catch(e => log(`turn markers not written for ${id}: ${(e as Error).message}`));
   }
 
   /** The agent dropped its conversation at `at` (/clear): so does the thread. What is dated after it stays, as hooks can
@@ -273,7 +291,7 @@ export class History {
         return this.put(id, { kind: 'reply', id: itemId, at: prev?.at ?? ev.at, turn: prev?.turn ?? turn, text: ev.text, ...(ev.helperId ? { helperId: ev.helperId } : {}) });
       }
       case 'Stop': {
-        if (!ev.helperId) { this.settle(id, i => i.turn === turn && !i.helperId); this.stopped.set(id, turn); }
+        if (!ev.helperId) { this.settle(id, i => i.turn === turn && !i.helperId); this.stopped.set(id, turn); this.reconciled.delete(id); this.saveMarks(id); }
         if (ev.streamed) return undefined;
         return ev.text ? this.put(id, { kind: 'reply', id: `reply-${turn}`, at: ev.at, turn, text: ev.text }) : undefined;
       }
@@ -344,13 +362,13 @@ export class History {
     const mine = (i: ThreadItem) => i.turn === turn && !i.helperId;
     const had = this.items(id).find(i => i.kind === 'reply' && mine(i));
     // A reply that is not ours (Codex streams its own, a hand-back's report…): the turn has it.
-    if (had && !this.reconciled.has(`${id}/${had.id}`)) return undefined;
+    if (had && this.reconciled.get(id) !== turn) return undefined;
     this.sync(id, path, { force: true, ...(opts.tool ? { tool: opts.tool } : {}) });
     this.settle(id, i => mine(i));
     const last = [...this.items(id)].reverse().find(i => i.kind === 'message' && mine(i));
     if (!last || last.kind !== 'message') return had;
     if (had && had.kind === 'reply' && had.text === last.text) return had;
-    this.reconciled.add(`${id}/reply-${turn}`);
+    if (this.reconciled.get(id) !== turn) { this.reconciled.set(id, turn); this.saveMarks(id); }
     return this.put(id, { kind: 'reply', id: `reply-${turn}`, at: last.at, turn, text: last.text });
   }
 
