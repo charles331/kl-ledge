@@ -30,6 +30,8 @@ shell. Le modèle est celui de `/btw`, avec une autre couleur pour ne pas confon
 - **La rangée du bas** remplace la barre de session par une étiquette `shell` et une note : « Commande shell : Rex la lance
   telle quelle, sans le modèle ; le résultat rejoint son contexte ».
 - **Le bouton rond** envoie le texte tel quel ; son libellé devient « Lancer la commande ».
+- **Images jointes avant le `!`** (2026-12-17) : la commande part seule. Les images restent dans le champ, sous forme de
+  vignettes, et partent avec la prochaine consigne ordinaire. Aucun texte nouveau.
 
 Sur Cursor, OMP ou agy, un `!` reste une consigne ordinaire : le champ ne change pas.
 

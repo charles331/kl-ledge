@@ -53,6 +53,8 @@ sur Desktop :
 - **Consignes rapides :** elles se retirent, puisqu'elles remplaceraient la commande ; la liste « / » les retire de la même
   façon.
 - **Bouton d'image :** il est désactivé, puisqu'une commande shell n'emporte pas d'image.
+- **Images jointes avant le `!`** (2026-12-17) : la commande part seule. Les images restent dans le champ, sous forme de
+  vignettes, et partent avec la prochaine consigne ordinaire. Aucun texte nouveau : les vignettes restent visibles.
 - Sur Cursor, OMP ou agy, un `!` reste une consigne ordinaire.
 
 Le champ du téléphone ne s'ouvre que quand l'agent est libre. Un `!` ne part donc jamais du téléphone pendant le travail de
