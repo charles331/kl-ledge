@@ -64,7 +64,8 @@ The template asks for **Why**, **What**, **Tests** and **Not verified**. Say wha
 Windows build from Linux. The owner merges.
 
 Dependabot's weekly pull requests (one per ecosystem, minor and patch updates) go through the same CI. A Cargo update
-also needs a release dry run, the only build of Ledge Desktop.
+also needs a release dry run, the only build of Ledge Desktop. Tauri is not among them: its Rust crates and its
+`@tauri-apps/*` packages must share their major.minor, so a Tauri bump moves both lockfiles in one pull request.
 
 ## Versions and releases
 

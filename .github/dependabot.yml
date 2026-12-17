@@ -1,5 +1,10 @@
 # Weekly dependency updates (#96, point 7). Minor and patch updates come grouped, one pull request per ecosystem;
 # major updates are ignored for now and taken on purpose, one at a time. Every pull request runs ci.yml.
+#
+# Tauri is moved by hand, never by Dependabot: its Rust crates (tauri, tauri-build, tauri-plugin-*) and its npm packages
+# (@tauri-apps/*) must share their major.minor, or `tauri build` stops on « mismatched Tauri packages ». The cargo and
+# npm groups would move each side alone. Even a patch is left out: a plugin's patch can require a newer tauri minor,
+# which Cargo then takes. A Tauri bump moves Cargo.lock and pnpm-lock.yaml together, proven by a release dry run.
 version: 2
 updates:
   # The pnpm workspace: the root's pnpm-lock.yaml covers every package.
@@ -15,6 +20,7 @@ updates:
     ignore:
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
+      - dependency-name: '@tauri-apps/*'
 
   # One Cargo workspace (ledge-native and Ledge Desktop's src-tauri) and one Cargo.lock, at the root. ci.yml does not
   # compile Ledge Desktop: a release dry run on Windows proves a Cargo update.
@@ -30,6 +36,9 @@ updates:
     ignore:
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
+      - dependency-name: 'tauri'
+      - dependency-name: 'tauri-build'
+      - dependency-name: 'tauri-plugin-*'
 
   # The actions used in .github/workflows.
   - package-ecosystem: github-actions
