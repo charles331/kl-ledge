@@ -21,10 +21,10 @@
     "ink": "7.1.1",
     "jpeg-js": "^0.4.4",
     "pngjs": "^7.0.0",
-    "react": "^19.3.0",
+    "react": "^19.3.1",
     "string-width": "^8.3.0",
-    "ws": "^8.18.0",
-    "yaml": "2.8.1",
+    "ws": "^8.23.2",
+    "yaml": "2.9.1",
     "zod": "^3.23.8"
   },
   "devDependencies": {
@@ -32,9 +32,9 @@
     "@ledge/protocol": "workspace:*",
     "@ledge/seal": "workspace:*",
     "@ledge/ui": "workspace:*",
-    "@types/node": "^22.7.0",
+    "@types/node": "^22.20.8",
     "@types/pngjs": "^6.0.5",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/ws": "^8.5.12",
     "ink-testing-library": "4.0.0",
     "tsup": "^8.3.0"
