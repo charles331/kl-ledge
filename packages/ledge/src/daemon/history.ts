@@ -1,11 +1,12 @@
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseRigPrompt, rigCommand, rigCommandResult, rigKey, type RigBlock, type RigCommand, type RigInfo } from '@ledge/protocol';
-import type { AttachmentRef, NoticeItem, PeerHeld, ReceivedItem, SentItem, SessionEvent, Task, TaskTransmission, ThreadItem, Tool, ToolItem } from '@ledge/protocol';
+import type { AttachmentRef, NoticeItem, PeerHeld, ReceivedItem, SentItem, SessionEvent, ShellItem, Task, TaskTransmission, ThreadItem, Tool, ToolItem } from '@ledge/protocol';
 import { paths } from '../paths.js';
 import { log } from '../log.js';
 import { filesOf } from './files.js';
 import { agentMessages, agyMessages } from './transcript.js';
+import type { ShellRun } from './shell.js';
 import { QUESTION_TOOLS } from './state.js';
 import { quote } from './tasks.js';
 import { crossSession, crossSessionNotices, stripNote, ledgeBody, ledgeMessages, ledgeNotice, ledgeTask, mailId, type CrossSessionNotice } from './crossSession.js';
@@ -40,6 +41,9 @@ export function handBack(text: string): { helperId: string; report: string } | u
   return { helperId: m[1]!, report: lines.map(l => l.slice(Number.isFinite(indent) ? indent : 0)).join('\n').trim() };
 }
 
+/** A command as typed and as the harness wrote it may differ in their spaces and line breaks only. */
+const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
 export class History {
   private threads = new Map<string, ThreadItem[]>();
   private turns = new Map<string, number>();
@@ -48,6 +52,8 @@ export class History {
   private writes: Promise<void> = Promise.resolve();
   /** The rids of the cards Ledge's mailbox recorded: their result is the mailbox's, not the tool call's (their `via`, read back at load). */
   private readonly mailed = new Set<string>();
+  /** `<session>/<run key>` → the card a run Ledge typed was read into (`shell-ledge-…`): its later reads update that card. */
+  private readonly shellCards = new Map<string, string>();
   private readonly dir: string;
   /** The Ledge session a SendMessage address or a sender's name is, when it is one (peers.ts). */
   private readonly peerOf: (target: string) => string | undefined;
@@ -294,7 +300,7 @@ export class History {
     if (!opts.force && now - (this.synced.get(key) ?? 0) < SYNC_MS) return [];
     this.synced.set(key, now);
     const items = this.items(id);
-    const since = opts.helperId ? items.find(i => i.id === opts.helperId)?.at : [...items].reverse().find(i => i.kind === 'prompt' || i.kind === 'received' || (i.kind === 'notice' && !i.outgoing))?.at; // an outgoing task card is mid-turn: not an anchor
+    const since = opts.helperId ? items.find(i => i.id === opts.helperId)?.at : [...items].reverse().find(i => i.kind === 'prompt' || i.kind === 'received' || i.kind === 'shell' || (i.kind === 'notice' && !i.outgoing))?.at; // an outgoing task card is mid-turn: not an anchor
     if (!since) return []; // a daemon that joined mid-turn: the old tail would flood the thread
     const have = new Set(items.map(i => i.id));
     const turn = this.turns.get(id) ?? 0;
@@ -305,6 +311,47 @@ export class History {
       added.push(this.put(id, { kind: 'message', id: `msg-${m.id}`, at: m.at, turn, text: m.text, ...(opts.helperId ? { helperId: opts.helperId } : {}) }));
     }
     return added;
+  }
+
+  /**
+   * Ledge typed a `!` command into the session (docs/mockups/ledge-shell-mode.md): its card, « running » until the
+   * transcript gives the run (recordShell). At rest it opens an exchange of its own; `midTurn` (Codex runs it at once
+   * while the agent works) puts it in the running one.
+   */
+  recordShellTyped(id: string, command: string, at: string, how: { midTurn: boolean }): ThreadItem {
+    const turn = this.nextShellTurn(id, how.midTurn);
+    return this.put(id, { kind: 'shell', id: `shell-ledge-${at}`, at, turn, command: command.trim(), status: 'running' });
+  }
+
+  /**
+   * A shell-mode run read from the transcript. It updates the card it already has, else completes the running card Ledge
+   * typed for the same command, else is a new card when it started at or after `since` (older runs predate the watch).
+   */
+  recordShell(id: string, run: ShellRun, how: { since: string; midTurn: boolean }): ThreadItem | undefined {
+    const items = this.items(id);
+    const alias = `${id}/${run.key}`;
+    const result = { command: run.command, status: run.exitCode !== undefined && run.exitCode !== 0 ? 'failed' as const : 'success' as const,
+      ...(run.output !== undefined ? { output: run.output } : {}), ...(run.stderr !== undefined ? { stderr: run.stderr } : {}),
+      ...(run.exitCode !== undefined ? { exitCode: run.exitCode } : {}), ...(run.durationMs !== undefined ? { durationMs: run.durationMs } : {}) };
+    const cardId = this.shellCards.get(alias) ?? `shell-${run.key}`;
+    const prev = items.find((i): i is ShellItem => i.kind === 'shell' && i.id === cardId)
+      ?? items.find((i): i is ShellItem => i.kind === 'shell' && i.status === 'running' && i.id.startsWith('shell-ledge-') && oneLine(i.command) === oneLine(run.command));
+    if (prev) {
+      this.shellCards.set(alias, prev.id);
+      const { kind, id: itemId, at, turn, helperId } = prev;
+      const next: ShellItem = { kind, id: itemId, at, turn, ...(helperId ? { helperId } : {}), ...result };
+      return JSON.stringify(next) === JSON.stringify(prev) ? prev : this.put(id, next);
+    }
+    if (run.at < how.since) return undefined;
+    return this.put(id, { kind: 'shell', id: cardId, at: run.at, turn: this.nextShellTurn(id, how.midTurn), ...result });
+  }
+
+  /** A shell card's turn: the running one mid-turn, else a new one, which the agent's reply on it (Claude) then shares. */
+  private nextShellTurn(id: string, midTurn: boolean): number {
+    const turn = this.turns.get(id) ?? 0;
+    if (midTurn) return turn;
+    this.turns.set(id, turn + 1);
+    return turn + 1;
   }
 
   /** The mailbox has a message to send: its card, `sending`. A card of that id already (Claude's own PreToolUse) stays, marked as the mailbox's. */

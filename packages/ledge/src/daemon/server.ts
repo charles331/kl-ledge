@@ -21,6 +21,7 @@ import { claudeGutter } from '../adapters/claude.js';
 import { DETECT_LINES } from './poller.js';
 import { answeredBy, codexAskOf, endsCodexAsk, isCodexAsk, pendingTool, sameCodexAsk } from './state.js';
 import { claudeOpenCall, claudeToolAnswered, claudeVersion, labelTranscript, resumeLabel } from './transcript.js';
+import { SHELL_TOOLS, startShellWatch } from './shell.js';
 import { agyHookEdit } from './files.js';
 import { INPUT_MAX } from '../cli/hook.js';
 import { pickName } from '../names.js';
@@ -50,7 +51,7 @@ import { createRetryKeys, isRetryKey, requestPrint, type RetryKeysJournal } from
 import { createHumanChannel, type HumanChannelService } from './openrigHuman.js';
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, type MissionsService } from './openrigMissions.js';
-import { externalNameOf, peerNameOf, seatOf, type MessageAck, type OpenRigState } from '@ledge/protocol';
+import { externalNameOf, itemsFor, peerNameOf, seatOf, type MessageAck, type OpenRigState } from '@ledge/protocol';
 import { actionMessage, resolveRun, runGuard, type Resolved, type ResolveCtx } from './actions.js';
 import { adoptedSeat, createMailbox, free, isAmbiguous, MAX_SEEN, reachable as mailReachable, recipientNamed, type MailboxDeps, type MailJournal } from './mailbox.js';
 import { broadcastFromSession, broadcastFromUser } from './broadcast.js';
@@ -91,6 +92,16 @@ import { LEDGE_VERSION } from '../version.js';
 import { withRule } from '@ledge/fleet/projects';
 
 /** A seat's session without what belonged to the harness it ran before: its request, its reply, its conversation, its model. */
+export const KNOWS_NONE: ReadonlySet<string> = new Set();
+
+/** A message as a front that knows the late thread item kinds `knows` may get it (`LATE_THREAD_KINDS`): a thread without the
+ *  late items it does not know, an item of such a kind not at all (null). Every other message goes as it is. */
+export function forFront(msg: ServerMessage, knows: ReadonlySet<string>): ServerMessage | null {
+  if (msg.type === 'session.thread') { const items = itemsFor(msg.items, knows); return items.length === msg.items.length ? msg : { ...msg, items }; }
+  if (msg.type === 'session.thread.item') return itemsFor([msg.item], knows).length ? msg : null;
+  return msg;
+}
+
 function withoutHarness(s: Session): Session {
   const { pending: _p, lastReply: _r, transcriptPath: _t, agentSessionId: _a, agentSessionFile: _f, model: _m, effort: _e, modelNext: _n, queue: _q, backend: _b, ...rest } = s;
   return { ...rest, helpers: [] };
@@ -513,7 +524,13 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const unavailable: MobileState | undefined = !mobile && opts.mobileUnavailable !== undefined
     ? { enabled: false, relayUrl: DEFAULT_RELAY_URL, account: null, signin: null, signinError: null, link: { state: 'unavailable', error: opts.mobileUnavailable.slice(0, 200) }, devices: [], pairings: [] }
     : undefined;
-  const send = (ws: WebSocket, msg: ServerMessage) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
+  /** The late thread item kinds each front said it knows (`client.hello`); a front that said nothing gets none of them. */
+  const knows = new WeakMap<WebSocket, ReadonlySet<string>>();
+  const send = (ws: WebSocket, msg: ServerMessage) => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    const out = forFront(msg, knows.get(ws) ?? KNOWS_NONE);
+    if (out) ws.send(JSON.stringify(out));
+  };
   // Remote peers must never receive local snapshots, sessions, previews or chat broadcasts.
   const localClients = new Set<WebSocket>();
   const remoteClients = new Set<WebSocket>();
@@ -593,6 +610,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     }),
     store.onChange(c => { if (c.type === 'removed') history.forget(c.id); })
   ] : [];
+  // The `!` commands, which no hook sees, read from the live sessions' transcripts (docs/mockups/ledge-shell-mode.md).
+  const shells = history ? startShellWatch({ sessions: () => store.all(), get: id => store.get(id), sink: (id, run, how) => { history.recordShell(id, run, how); } }) : undefined;
   // Mobile access: local fronts only, never a remote peer.
   // A change of « Taper dans les terminaux » reaches the gateway: turned off, the phones lose the hand; each hears the new setting.
   let terminalInput = mobile?.state().terminalInput === true;
@@ -1147,6 +1166,18 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const typed = new Map<string, { ids: string[]; at: number }>();
   const TYPED_MS = 30_000;
 
+  /**
+   * A `!` command Ledge typed into Claude Code or Codex: its card « running » at once, since the harness writes the command
+   * only once it has ended. Claude Code queues one typed mid-turn and runs it after the turn: its card comes from the
+   * transcript then.
+   */
+  function shellTyped(s: Session, text: string, pending: Session['pending']): void {
+    if (!history || pending || !SHELL_TOOLS.has(s.tool) || !text.startsWith('!')) return;
+    const command = text.slice(1).replace(/\s+/g, ' ').trim();
+    if (!command || (s.tool === 'claude' && s.state === 'working')) return;
+    history.recordShellTyped(s.id, command, now(), { midTurn: s.tool === 'codex' && s.state === 'working' });
+  }
+
   /** session.reply's checks and typing (shared with the mailbox): null once typed, the refusal otherwise; rejects when the injection fails. */
   async function replyTo(id: string, text: string, how: { steer?: boolean; attachments?: string[]; by?: DecidedBy } = {}): Promise<Refusal | null> {
     const s = store.get(id); if (!s) return unknownSession();
@@ -1185,6 +1216,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     // A reply that answers a request says who answered it, as a decision does: the device the gateway names, else the PC.
     try { await injectAndVerify(id, pane => adapter.replyPlan(text, pending, pane || undefined), !!pending, undefined, pending ? how.by ?? { kind: 'pc' } : undefined); }
     catch (e) { typed.delete(id); throw e; }
+    shellTyped(s, text, pending);
     return null;
   }
 
@@ -1918,6 +1950,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         // The agent's text precedes the action it announces: sync the parent's transcript before the row lands.
         const ownTurn = !ev.helperId && (ev.name === 'PreToolUse' || ev.name === 'PermissionRequest' || ev.name === 'Stop');
         const helperEnd = ev.name === 'SubagentStop' && !!ev.helperId;
+        // A `!` command's card comes before the agent's turn on it: the transcript is read for it first.
+        if (shells && ownTurn) { try { shells.read(msg.id); } catch (e) { log(`shell commands not read for ${msg.id}: ${(e as Error).message}`); } }
         if (history && ev.transcriptPath && (ownTurn || helperEnd)) {
           try { history.sync(msg.id, ev.transcriptPath, { helperId: helperEnd ? ev.helperId : undefined, force: ev.name === 'Stop' || helperEnd, ...(toolOfSession ? { tool: toolOfSession } : {}) }); }
           catch (e) { log(`transcript not read for ${msg.id}: ${(e as Error).message}`); }
@@ -2456,6 +2490,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         const named = typeof type === 'string' && type.length <= 64 ? type : undefined;
         return reply({ type: 'error', message: 'invalid message', ...((named?.startsWith('session.') || named?.startsWith('term.')) && typeof id === 'string' && id.length <= 200 ? { id } : {}), ...(named ? { request: named } : {}), code: 'invalid' });
       }
+      if (msg.type === 'client.hello') { knows.set(ws, new Set(msg.thread)); return; }
       void dispatch(msg, reply);
     });
   });
@@ -2469,6 +2504,6 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     closeSession: id => { const s = store.get(id); return s ? closeSession(s) : Promise.reject(unknownSession()); },
     labelExited,
     hookEdits: (id: string) => (agyEdits.get(id) ?? []).map(({ path, body, tool }) => ({ path, body, tool })),
-    close: () => new Promise(res => { clearInterval(sweepTimer); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
+    close: () => new Promise(res => { clearInterval(sweepTimer); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };
 }

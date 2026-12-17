@@ -7,7 +7,12 @@ import {
   ATTACHMENT_MAX, OperationIdSchema, PHONE_PROTOCOL, PhoneClientMessageSchema, pushEndpointAllowed, RefusalCodeSchema, UNTYPABLE, backendOf, isArchived, pendingKey,
   LEDGE_GIVER, SEMVER, pcSubject, PHONE_PROJECTS_MAX, type CloseHow, type ClientMessage, type PhoneTask, type Task, type OperationReason, type OperationStatus, type PhoneClientMessage, type PhoneServerMessage, type ServerMessage, type Session, type ThreadItem, type HarnessUsage, type UsagePrefs } from '@ledge/protocol';
 import { AdoptFailureSchema, adoptPlan, ModelRefusalSchema, type HumanAnswer, type ModelRefusal, type OpenRigAnswered, type OpenRigAsksChanged, type Tool } from '@ledge/protocol';
-import { PHONE_LAUNCH_MULTI, type OmpApproval, type PhoneLaunch, type RepoInfo } from '@ledge/protocol';
+import { itemsFor, PHONE_LAUNCH_MULTI, type OmpApproval, type PhoneLaunch, type RepoInfo } from '@ledge/protocol';
+
+/** The phone draws no late thread item yet (LATE_THREAD_KINDS: the `!` command), and a phone app older than its daemon
+ *  would drop the whole thread on one: it gets none of them. */
+const PHONE_KNOWS: ReadonlySet<string> = new Set();
+const phoneItems = (items: readonly ThreadItem[]): ThreadItem[] => itemsFor(items, PHONE_KNOWS);
 import { NO_PROJECT, placeSessions, sessionOrderKey, sortSessions } from '@ledge/protocol';
 import { PHONE_FORGE_MESSAGE_MAX, PhoneForgeActErrorSchema, type ForgeStateMessage } from '@ledge/protocol';
 import { forgeSubject, phoneForgeDetail, phoneForgeState } from './forge.js';
@@ -1408,7 +1413,7 @@ export function createPhoneGateway(deps: {
         return sendTasks(deviceId);
       case 'session.thread': {
         if (!live(msg.id)) return push(deviceId, { type: 'error', code: 'unknown_session', request: msg.type });
-        push(deviceId, { type: 'session.thread', id: msg.id, ...toPhoneThread(deps.thread(msg.id) ?? []) });
+        push(deviceId, { type: 'session.thread', id: msg.id, ...toPhoneThread(phoneItems(deps.thread(msg.id) ?? [])) });
         return push(deviceId, { type: 'session.checklist', id: msg.id, checklist: checklistOf(msg.id).list }, `session.checklist:${msg.id}`);
       }
       case 'session.pending': {
@@ -1751,14 +1756,14 @@ export function createPhoneGateway(deps: {
             return;
           // A thread replaced whole: the agent cleared its conversation.
           case 'session.thread': {
-            for (const [deviceId, f] of followers) if (f.watching === m.id) push(deviceId, { type: 'session.thread', id: m.id, ...toPhoneThread(m.items) });
+            for (const [deviceId, f] of followers) if (f.watching === m.id) push(deviceId, { type: 'session.thread', id: m.id, ...toPhoneThread(phoneItems(m.items)) });
             refreshChecklist(m.id);
             return;
           }
           case 'session.thread.item': {
             checklistChanged(m.id, m.item);
             const watchers = [...followers].filter(([, f]) => f.watching === m.id);
-            if (watchers.length === 0) return;
+            if (watchers.length === 0 || phoneItems([m.item]).length === 0) return;
             const { item, cut } = toPhoneItem(m.item);
             for (const [deviceId] of watchers) push(deviceId, { type: 'session.thread.item', id: m.id, item, ...(cut ? { cut: true as const } : {}) });
             return;
