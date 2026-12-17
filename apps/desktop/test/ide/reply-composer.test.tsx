@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DaemonClient } from '@ledge/fleet';
 import type { ClientMessage, ServerMessage, Session } from '@ledge/protocol';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
+import { setCodecForTests } from '@ledge/ui/images';
 import { LangProvider } from '../../src/i18n/lang';
 import type { Decisions } from '../../src/fleet/decisions';
 import { createSessionMemory } from '../../src/session/memory';
@@ -296,5 +297,43 @@ describe('« ! »: the harness\'s shell mode (docs/mockups/ledge-shell-mode.html
     await userEvent.setup().type(screen.getByRole('textbox'), '!ls');
     expect(row()).toHaveTextContent('shellCommande shell : Otto la lance telle quelle, sans le modèle ; le résultat rejoint son contexte');
     expect(screen.getByRole('button', { name: 'Lancer la commande' })).toBeInTheDocument();
+  });
+});
+
+describe('« ! » with images attached before it (design-ux, row 1ebb69ac)', () => {
+  const png = () => new File([new Uint8Array(8)], 'shot.png', { type: 'image/png' });
+  const chips = () => [...document.querySelectorAll('[data-chip]')];
+  beforeEach(() => {
+    setCodecForTests({ async decode() { return { width: 800, height: 600, async draw() { return { async encode(mime: 'image/webp' | 'image/jpeg') { return new Blob([new Uint8Array(1000)], { type: mime }); } }; } }; } });
+  });
+  afterEach(() => { setCodecForTests(null); });
+
+  it('the command goes alone; the chips stay for the next instruction, which takes them', async () => {
+    const { user, decisions, sent, emit } = shown();
+    fireEvent.paste(field(), { clipboardData: { files: [png()], items: [], types: ['Files'], getData: () => '' } });
+    await waitFor(() => expect(sent.some(m => m.type === 'attachment.put')).toBe(true));
+    const put = sent.find(m => m.type === 'attachment.put') as Extract<ClientMessage, { type: 'attachment.put' }>;
+    emit({ type: 'attachment.stored', requestId: put.requestId, ref: { id: 'a'.repeat(64), mime: 'image/webp', width: 800, height: 600, bytes: 12_000, preview: true } } as ServerMessage);
+    await waitFor(() => expect(chips()[0]).toHaveAttribute('data-chip', 'ready'));
+    await user.type(field(), '!git status');
+    expect(screen.getByRole('button', { name: 'Run the command' })).toBeEnabled();
+    await user.keyboard('{Enter}');
+    expect(decisions.reply).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'otto' }), '!git status', expect.anything(), expect.objectContaining({ attachments: [] }));
+    expect(chips()).toHaveLength(1);
+    await user.type(field(), 'Look');
+    await user.keyboard('{Enter}');
+    expect(decisions.reply).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'otto' }), 'Look', expect.anything(), expect.objectContaining({ attachments: ['a'.repeat(64)] }));
+    expect(chips()).toHaveLength(0);
+  });
+
+  it('an image still uploading does not hold the command back', async () => {
+    const { user, decisions } = shown();
+    fireEvent.paste(field(), { clipboardData: { files: [png()], items: [], types: ['Files'], getData: () => '' } });
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    await user.type(field(), '!ls');
+    expect(screen.getByRole('button', { name: 'Run the command' })).toBeEnabled();
+    await user.keyboard('{Enter}');
+    expect(decisions.reply).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'otto' }), '!ls', expect.anything(), expect.objectContaining({ attachments: [] }));
+    expect(chips()).toHaveLength(1);
   });
 });

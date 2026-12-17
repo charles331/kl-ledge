@@ -158,12 +158,13 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
     memory.set(key, { draft: back });
     if (mounted.current) setDraftState(back);
   };
-  /** The images go with a reply, never with a decision's note, and not while a dialog waits (the daemon would refuse them). */
-  const imagesOk = images.ready && !(withImages && pending);
-  /** Sends the text and the ready images; a refusal gives both back (the chips too). */
+  /** The images go with a reply, never with a decision's note, and not while a dialog waits (the daemon would refuse them).
+   *  A shell command never takes them and goes alone: they stay as chips for the next instruction, and do not hold it back. */
+  const imagesOk = shell || (images.ready && !(withImages && pending));
+  /** Sends the text and the ready images (none with a shell command); a refusal gives both back (the chips too). */
   const sendReply = (steerNow: boolean) => {
-    const attachments = images.ids();
-    const taken = images.items.length ? images.clear() : [];
+    const attachments = shell ? [] : images.ids();
+    const taken = !shell && images.items.length ? images.clear() : [];
     const back = (t: string) => { restore(t); if (taken.length) images.putBack(taken); };
     if (decisions.reply(session, text, back, { ...(steerNow ? { steer: true } : {}), attachments })) { setDraft(''); return true; }
     if (taken.length) images.putBack(taken);

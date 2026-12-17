@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { parseReply } from '@ledge/ui/reply/parse';
 import { copy } from '../copy';
 import { headline } from '../model/requests';
-import { composerState, messagesOf, TAKEN_WINDOW, threadItems, toolNames, type ThreadItem, type ToolLine } from '../model/thread';
+import { composerState, messagesOf, shellCommand, TAKEN_WINDOW, threadItems, toolNames, type ThreadItem, type ToolLine } from '../model/thread';
 import { cardMode } from '../model/cards';
 import { outcomeFor } from '../model/requestOutcome';
 import type { InboxItem } from '../model/requests';
@@ -293,10 +293,13 @@ export function Thread({ store, sessionId, storage, onReconnect, panel, forge }:
   const dialog = !!session.pending || session.state === 'waiting_input' || session.state === 'waiting_permission';
   const send = () => {
     const text = draft.trim();
-    if ((!text && images.items.length === 0) || !composer.enabled || replyProblem(draft) || !images.ready || (images.items.length > 0 && dialog)) return;
+    // A shell command goes alone: the images attached before it stay in the field for the next instruction (design-ux, row 1ebb69ac).
+    const command = draft.startsWith('!') && shellCommand(session.tool, text) !== null;
+    const held = !command && ((!text && images.items.length === 0) || !images.ready || (images.items.length > 0 && dialog));
+    if (held || !composer.enabled || replyProblem(draft)) return;
     setCleared(endOp);
-    const ids = images.ids();
-    const taken = images.clear();
+    const ids = command ? [] : images.ids();
+    const taken = command ? [] : images.clear();
     const sent = store.reply(sessionId, text, ids.length ? { attachments: ids } : {});
     if (!sent && taken.length) images.putBack(taken);
     else if (sent && taken.length) takenAtSend.current.set(sent, taken);

@@ -77,7 +77,8 @@ export function Reply({ name, tool, focusAtEnd = false, composer, draft, onDraft
   // without the model. The quick instructions would replace it, and a command takes no image.
   const shell = composer.enabled && tool !== undefined && draft.startsWith('!') && shellCommand(tool, draft) !== null;
   // Text or images; an image still uploading, or refused, holds the send back.
-  const canSend = composer.enabled && (!!draft.trim() || withImages) && problem === null && images.ready && !(withImages && dialog);
+  // A shell command goes alone, its images left in the field: they never hold it back.
+  const canSend = composer.enabled && problem === null && (shell ? !!draft.trim() : (!!draft.trim() || withImages) && images.ready && !(withImages && dialog));
   return (
     <footer className="flex-none border-t border-line bg-bg pt-2 pb-3 [@media(max-height:650px)]:pb-2">
       <div className={`flex items-center gap-1.5 pb-2 text-meta ${TONE[status.tone]}`}><i className="inline-block size-1.5 flex-none rounded-full bg-current" />{status.label}</div>
