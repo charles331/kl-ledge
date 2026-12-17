@@ -394,6 +394,12 @@ export const en: Copy = {
       commandDid: { killed: 'was stopped.', completed: 'finished in the background.', failed: 'failed in the background.', other: 'stopped.' },
       code: (c: string) => `exit ${c}`, raw: 'Raw notification', label: (status: string) => `Task · ${status}`
     },
+    shell: {
+      tag: 'shell', running: 'Running…', none: 'No output', fold: 'Fold', above: (n: number) => `${n} ${plural(n, 'line', 'lines')} above`,
+      code: (n: number) => `exit ${n}`, run: 'Run the command',
+      note: (bot: string) => `Shell command: ${bot} runs it as typed, without the model; the output joins its context`,
+      dur: (ms: number) => (ms < 60_000 ? `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s` : `${Math.round(ms / 60_000)} min`)
+    },
     delivery: { sending: 'Sending to the PC…', taken: 'Taken by the terminal', takenNow: 'Taken by the terminal · just now', uncertain: 'Receipt not confirmed' },
     /** OpenRig's messages in a seat's thread (docs/mockups/openrig-messages, section « Téléphone » and its copy table). */
     rig: {

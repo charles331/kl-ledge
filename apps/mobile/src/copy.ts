@@ -410,6 +410,13 @@ const fr = {
       commandDid: { killed: 'a été arrêtée.', completed: 's’est terminée en arrière-plan.', failed: 'a échoué en arrière-plan.', other: 's’est arrêtée.' },
       code: (c: string) => `code ${c}`, raw: 'Notification brute', label: (status: string) => `Tâche · ${status}`
     },
+    /** The agent's shell mode « ! » (docs/mockups/ledge-shell-mode-phone-tui.md §3, approved on 2026-12-17): Desktop's words. */
+    shell: {
+      tag: 'shell', running: 'En cours…', none: 'Aucune sortie', fold: 'Replier', above: (n: number) => `${n} ${n === 1 ? 'ligne' : 'lignes'} au-dessus`,
+      code: (n: number) => `code ${n}`, run: 'Lancer la commande',
+      note: (bot: string) => `Commande shell : ${bot} la lance telle quelle, sans le modèle ; le résultat rejoint son contexte`,
+      dur: (ms: number) => (ms < 60_000 ? `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0).replace('.', ',')} s` : `${Math.round(ms / 60_000)} min`)
+    },
     delivery: { sending: 'Envoi au PC…', taken: 'Pris par le terminal', takenNow: 'Pris par le terminal · à l’instant', uncertain: 'Réception non confirmée' },
     /** OpenRig's messages in a seat's thread (docs/mockups/openrig-messages, section « Téléphone » and its copy table). */
     rig: {
