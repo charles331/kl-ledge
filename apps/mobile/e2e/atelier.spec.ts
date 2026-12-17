@@ -12,6 +12,9 @@ const { defaultBrowserType: _webkit, ...iPad } = devices['iPad Pro 11 landscape'
 const LAND = { width: 1180, height: 820 }, PORT = { width: 820, height: 1180 };
 test.use({ ...iPad, viewport: LAND });
 test.skip(({ browserName }) => browserName === 'webkit' && !hasWebkit, 'WebKit is not installed');
+// A GitHub runner's WebKit has no GPU: it draws the Atelier's animated mascots, with their drop-shadow, at about 2–3 frames a
+// second, so each click waits seconds for a stable element. A real iPad is smooth (Guillaume, 2026-12-17): only the time grows.
+test.slow(({ browserName }) => browserName === 'webkit', 'WebKit without a GPU draws the Atelier at 2–3 frames a second');
 test.describe.configure({ mode: 'serial' });
 
 let h: Harness;
