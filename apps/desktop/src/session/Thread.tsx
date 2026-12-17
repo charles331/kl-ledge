@@ -431,8 +431,8 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
 });
 
 /** Beside the column, when the session is wide enough: where the work plan stands, which files changed, which subagents ran.
- *  No work plan (Cursor keeps none), no Progression card. */
-function Summary({ client, session, helper, items, now, dispatch, onChange }: Pick<ThreadProps, 'client' | 'session' | 'helper' | 'items' | 'now' | 'dispatch' | 'onChange'>): JSX.Element {
+ *  No work plan (Cursor keeps none), no Progression card; no card at all, no summary. */
+function Summary({ client, session, helper, items, now, dispatch, onChange }: Pick<ThreadProps, 'client' | 'session' | 'helper' | 'items' | 'now' | 'dispatch' | 'onChange'>): JSX.Element | null {
   const { t } = useI18n();
   const ts = t.session.thread.side;
   const todos = useMemo(() => latestTodos(items, helper?.id), [items, helper?.id]);
@@ -441,6 +441,11 @@ function Summary({ client, session, helper, items, now, dispatch, onChange }: Pi
   const live = new Set(liveHelpers(session).map(h => h.id));
   const kids = helper === null ? items.filter((i): i is HelperItem => i.kind === 'helper' && live.has(i.id)) : [];
   const done = todos ? doneCount(todos) : 0;
+  const operator = helper === null && isOperatorThread(session);
+  // An empty summary is not drawn and keeps no column: the thread and the reply field stay centred (docs/mockups/
+  // ledge-thread-cowork-resume-vide.md, approved 2026-12-17). The operator's is drawn for its Missions card, which may not be
+  // there (an older daemon, offline, not answered yet): empty, it keeps no column either (thread-cowork.css).
+  if (!(todos && todos.length > 0) && files.length === 0 && kids.length === 0 && !operator) return null;
   return (
     <aside className="cw-side" aria-label={ts.label}>
       {todos && todos.length > 0 && (
@@ -490,7 +495,7 @@ function Summary({ client, session, helper, items, now, dispatch, onChange }: Pi
         </Card>
       )}
       {/* #54: the operator's thread only, under « Fichiers modifiés » and « Sous-agents ». */}
-      {helper === null && isOperatorThread(session) && <OperatorCards client={client} session={session} now={now} />}
+      {operator && <OperatorCards client={client} session={session} now={now} />}
     </aside>
   );
 }

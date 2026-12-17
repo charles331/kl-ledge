@@ -11,21 +11,32 @@
 .cw-turn > .turn-rows { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .cw-turn > .turn-rows > .r { padding: 0; }
 .cw-side { display: none; }
-@container cwt (min-width: 1020px) {
-  .cw { grid-template-columns: minmax(0, 720px) 288px; column-gap: 40px; max-width: 1048px; }
+/* Measured on the session (cwm), as the reply field below is, so both change at the same pane width: 1048 px is the thread's
+   1020 px plus its 14 px padding on each side. Measured on the thread's own box, its scrollbar moved the change, and the field,
+   at 1068 px, followed the column only twenty pixels later. */
+@container cwm (min-width: 1048px) {
+  /* Only a summary with a card keeps a column (Thread.tsx draws none without one; the operator's, whose Missions card may not be
+     there yet, stays empty): without it, the column stays alone and centred. */
+  .cw:has(> .cw-side:not(:empty)) { grid-template-columns: minmax(0, 720px) 288px; column-gap: 40px; max-width: 1048px; }
+  .cw-side:empty { display: none; }
   .cw-side { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 6px; align-self: start; }
   /* The work plan is the first card of the summary: its bar over the thread would say it twice. */
   .session-thread > .todo-bar { display: none; }
 }
 
-/* The request waiting for an answer and the reply field keep to the reading column, under the conversation. The app gives each
-   of them a 12 px margin, counted here. */
+/* The request waiting for an answer and the reply field keep to the reading column, under the conversation, at every pane width.
+   The app gives each of them a 12 px margin, the thread a 14 px padding: both are counted here. One column, as with an empty
+   summary: up to 760 px, centred. With a summary beside it: the column takes what the pair leaves, up to 720 px, on the left of
+   the pair (1048 px at most, centred), so the field follows it rather than staying centred. */
 .session-main { container: cwm / inline-size; }
-@container cwm (min-width: 784px) {
-  :root[data-skin="atelier"] .ide-reply.session-reply { padding-inline: calc((100cqw - 784px) / 2); }
+@container cwm (min-width: 0) {
+  :root[data-skin="atelier"] .ide-reply.session-reply { padding-inline: max(2px, (100cqw - 784px) / 2); }
 }
-@container cwm (min-width: 1068px) {
-  :root[data-skin="atelier"] .ide-reply.session-reply { padding-left: calc((100cqw - 1048px) / 2 - 12px); padding-right: calc((100cqw - 1048px) / 2 + 316px); }
+@container cwm (min-width: 1048px) {
+  :root[data-skin="atelier"] .session-main:has(.cw-side:not(:empty)) .ide-reply.session-reply {
+    padding-left: calc(2px + max(0px, (100cqw - 1076px) / 2));
+    padding-right: calc(100cqw - 26px - max(0px, (100cqw - 1076px) / 2) - min(720px, 100cqw - 356px));
+  }
 }
 
 /* ---------- What the person wrote: a bubble on the right ---------- */

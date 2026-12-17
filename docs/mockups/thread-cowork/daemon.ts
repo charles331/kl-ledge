@@ -91,6 +91,15 @@ const threads: Record<string, ThreadItem[]> = {
     { kind: 'reply', id: 'r1', at: at(-6850), turn: 1, text: 'La maquette de l\'espace de travail est prête, avec ses captures en sombre et en clair.\n\n1. Un onglet se glisse d\'un groupe à l\'autre ou sur un bord pour scinder.\n2. Un groupe sort de la fenêtre par son menu ; il garde ses onglets.\n\nDis-moi si le repère du groupe actif te convient.' }
   ] as ThreadItem[]
 };
+// The complement of 2026-12-17, « résumé vide »: Ida only read and answered, so its summary has no card (no work plan, no changed
+// file, no subagent at work) and the thread stays centred on a wide session.
+if (new URLSearchParams(location.search).get('resume') === 'vide') threads.ida = [
+  { kind: 'prompt', id: 'p1', at: at(-600), turn: 1, text: 'Avant la maquette : à quel moment l\'espace de travail est-il restauré au démarrage ?' },
+  tool('t1', -590, 1, 'Grep', 'restoreWorkspace', { durationMs: 300 }),
+  tool('t2', -585, 1, 'Read', D + 'src/shell/workspace/store.ts', { durationMs: 200 }),
+  tool('t3', -580, 1, 'Read', D + 'src/App.tsx', { durationMs: 200 }),
+  { kind: 'reply', id: 'r1', at: at(-570), turn: 1, text: 'L\'espace de travail est restauré **après** le premier rendu de `App` : `restoreWorkspace` lit `ledge.ide.workspace` dans un effet, puis remplace les groupes par défaut.\n\n- Les onglets apparaissent donc un instant dans leur ordre par défaut.\n- L\'onglet actif est lu au même moment, ce qui explique qu\'il soit parfois perdu.\n\nJe n\'ai rien modifié.' }
+] as ThreadItem[];
 
 const snapshot = () => ({ type: 'snapshot', sessions, launcher: ['ledge'], daemon: { version: '0.63.0', install: 'npm', systemd: true, routing: true } });
 const projects = { projects: [
