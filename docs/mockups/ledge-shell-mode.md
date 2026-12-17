@@ -40,19 +40,25 @@ terminal :
 - **En-tête** : l'étiquette `shell`, puis `$ commande` en mono.
 - **Sortie** : en mono, sous un filet. Les **8 dernières lignes** sont affichées, parce que la fin d'une sortie (une erreur,
   un total) est ce qui compte. Au-delà, une ligne « N lignes au-dessus » déplie le reste, et « Replier » le replie.
-  La sortie d'erreur (stderr) est en rouge.
+  La sortie d'erreur (stderr) n'est en rouge que si l'agent la donne à part. Claude la mêle à la sortie et Codex donne une
+  sortie unique : aujourd'hui, rien n'est en rouge.
 - **En cours** : un indicateur qui tourne et « En cours… » à la place de la sortie. Le pied du fil ne dit pas « réfléchit »
-  ou « Enchaîne… » pendant ce temps.
-- **Sous la carte**, comme pour une consigne : l'heure et la durée. En cas d'échec, « code 2 » en rouge entre les deux, et
-  la bordure de la carte passe en rouge.
+  ou « Enchaîne… » pendant ce temps. Cet état n'existe que pour un `!` envoyé depuis Ledge : un `!` tapé dans le terminal
+  n'apparaît qu'une fois terminé.
+- **Sous la carte**, comme pour une consigne : l'heure et la durée.
+- **Échec, chez Codex seulement** : « code 2 » en rouge entre l'heure et la durée, et la bordure de la carte passe en rouge.
+  **Une carte Claude n'affiche jamais de code, ni de bordure rouge, ni aucun signe d'échec** (choix 1a de Guillaume,
+  2026-12-17) : Claude ne donne pas de code de retour. L'exemple de Rex est corrigé en ce sens (captures refaites).
 - Une commande sans sortie affiche « Aucune sortie ».
+- **Un `!` tapé pendant que l'agent travaille** (choix 3a de Guillaume) : Codex le lance aussitôt, et sa carte se place dans
+  l'échange en cours, à sa place dans le temps, entre les actions de l'agent. Claude le met en attente : sa carte vient
+  quand il le lance.
 
 ## Questions ouvertes
 
-1. **Quand l'agent travaille** : le prototype montre le mode shell même si l'agent est en plein tour. Je n'ai pas vérifié ce
-   que Claude Code et Codex font d'un `!` tapé à ce moment-là (exécution immédiate, ou mise en attente).
-2. **Le téléphone et `ledge tui`** : hors de cette maquette. Le téléphone reçoit déjà l'élément `shell` raccourci, mais ne
-   le dessine pas ; le TUI l'ignore.
+1. **Quand l'agent travaille** : réglé par les essais et le choix 3a (section 2) : Claude met le `!` en attente, Codex le
+   lance aussitôt, dans l'échange en cours.
+2. **Le téléphone et `ledge tui`** : dessinés à part, dans `ledge-shell-mode-phone-tui.md` (choix 2b de Guillaume).
 3. **OMP** : je n'ai pas vérifié s'il a un mode `!`.
 
 ## Ce que les essais réels ont appris (2026-12-17, Claude Code 2.1.351, Codex 0.178.0)
@@ -62,11 +68,11 @@ terminal :
   sans la commande qui l'a provoquée. La carte shell doit ouvrir l'échange, et la réponse de l'agent la suivre dans le même
   échange.
 - **Claude ne donne pas de code de retour** : seulement `<bash-stdout>` et `<bash-stderr>`, même pour `false`. Une carte
-  Claude n'affiche donc jamais « code N » ni la bordure rouge : seul stderr est en rouge. (L'exemple de la maquette, chez Rex,
-  montre « code 2 » : c'est un écart à faire valider ou à accepter tel quel.)
+  Claude n'affiche donc jamais « code N » ni la bordure rouge. Claude met aussi stderr dans stdout : rien n'y est en rouge.
+  Guillaume a choisi 1a : l'exemple de Rex, qui montrait « code 2 », est corrigé.
 - **Codex ne répond pas** : aucun tour du modèle, aucun hook. Il n'écrit qu'un `item_completed` (pas de `item_started`, même
-  pour une commande de 4 s), avec `exit_code` et `duration`. L'état « En cours » n'existe donc que chez Claude, entre
-  `<bash-input>` et `<bash-stdout>`.
+  pour une commande de 4 s), avec `exit_code` et `duration`. L'état « En cours » n'existe que pour un `!` envoyé depuis
+  Ledge, qui sait l'avoir lancé ; un `!` tapé dans le terminal n'apparaît qu'une fois terminé.
 - **Il faut un déclencheur qui ne dépende pas des hooks** (Codex n'en envoie aucun) : relire les transcripts des sessions
   Claude et Codex vivantes quand leur taille change. Il faut aussi les relire avant d'enregistrer un `Stop`, pour que la
   carte passe avant la réponse de Claude.

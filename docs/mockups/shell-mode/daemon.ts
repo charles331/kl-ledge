@@ -43,17 +43,17 @@ const threads: Record<string, ThreadItem[]> = {
     tool('t4', -1460, 1, 'Bash', 'pnpm --filter desktop typecheck', { durationMs: 6800 }),
     { kind: 'reply', id: 'r1', at: at(-1455), turn: 1, text: 'Le typecheck repasse : `btw` lisait `canAct` avant sa déclaration. Je n\'ai rien commité.' },
 
-    shell('s1', -1200, 2, 'git status --short', { durationMs: 40, exitCode: 0, output: ' M apps/desktop/src/session/Reply.tsx\n M apps/desktop/src/i18n/fr.ts\n?? apps/desktop/test/reply-shell.test.tsx' }),
-    shell('s2', -1100, 3, 'pnpm --filter desktop typecheck', { durationMs: 6900, exitCode: 2, status: 'failed',
-      output: '> desktop@0.73.4 typecheck /w/ledge/apps/desktop\n> tsc --noEmit\n',
-      stderr: 'test/reply-shell.test.tsx(14,22): error TS2345: Argument of type \'"!ls"\' is not assignable to parameter of type \'Draft\'.\n ELIFECYCLE  Command failed with exit code 2.' }),
+    shell('s1', -1200, 2, 'git status --short', { durationMs: 40, output: ' M apps/desktop/src/session/Reply.tsx\n M apps/desktop/src/i18n/fr.ts\n?? apps/desktop/test/reply-shell.test.tsx' }),
+    // Claude gives no exit code and puts stderr in stdout (Guillaume's 1a, 2026-12-17): its card never says it failed.
+    shell('s2', -1100, 3, 'pnpm --filter desktop typecheck', { durationMs: 6900,
+      output: '> desktop@0.73.4 typecheck /w/ledge/apps/desktop\n> tsc --noEmit\n\ntest/reply-shell.test.tsx(14,22): error TS2345: Argument of type \'"!ls"\' is not assignable to parameter of type \'Draft\'.\n ELIFECYCLE  Command failed with exit code 2.' }),
 
     { kind: 'prompt', id: 'p4', at: at(-1000), turn: 4, text: 'Regarde l\'erreur du typecheck juste au-dessus.' },
     tool('t5', -995, 4, 'Read', D + 'test/reply-shell.test.tsx', { durationMs: 300 }),
     tool('t6', -990, 4, 'Edit', D + 'test/reply-shell.test.tsx', { durationMs: 200, files: [{ path: D + 'test/reply-shell.test.tsx', change: 'edit', diff: '- type(\'!ls\');\n+ type(draft(\'!ls\'));' }] }),
     { kind: 'reply', id: 'r4', at: at(-985), turn: 4, text: 'Le test passait une chaîne là où `type` attend un `Draft`. C\'est corrigé ; relance le typecheck quand tu veux.' },
 
-    shell('s5', -300, 5, 'pnpm --filter desktop test reply', { durationMs: 14_200, exitCode: 0, output: TESTS })
+    shell('s5', -300, 5, 'pnpm --filter desktop test reply', { durationMs: 14_200, output: TESTS })
   ],
   echo: [
     { kind: 'prompt', id: 'e1', at: at(-900), turn: 1, text: 'Écris les tests des notifications du relais.' },
@@ -115,7 +115,10 @@ class FakeSocket {
         const run = { kind: 'shell', id: `run-${turn}`, at: now, turn, command, status: 'running' } as ThreadItem;
         list.push(run); this.push({ type: 'session.thread.item', id: m.id, item: run });
         setTimeout(() => {
-          const done = { ...run, status: 'success', durationMs: 1300, ...canned(command) } as ThreadItem;
+          // Codex tells the exit code; Claude does not, and puts stderr in stdout.
+          const said = canned(command);
+          const ended = m.id === 'echo' ? said : { output: [said.output, said.stderr].filter(Boolean).join('\n'), status: 'success' as const };
+          const done = { ...run, status: 'success', durationMs: 1300, ...ended } as ThreadItem;
           list[list.length - 1] = done; this.push({ type: 'session.thread.item', id: m.id, item: done });
         }, 1300);
       } else {
