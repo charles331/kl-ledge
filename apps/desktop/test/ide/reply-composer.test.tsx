@@ -233,3 +233,68 @@ describe('« /btw »: an aside (#41)', () => {
     expect(screen.getByRole('button', { name: 'Send' })).not.toHaveAttribute('title');
   });
 });
+
+describe('« ! »: the harness\'s shell mode (docs/mockups/ledge-shell-mode.html)', () => {
+  it('on Claude Code, from the « ! »: the frame says so, the round button runs the command, Enter sends the text as typed', async () => {
+    const { user, decisions } = shown();
+    await user.type(field(), 'git status');
+    expect(row()).not.toHaveClass('shell');
+    await user.clear(field());
+    await user.type(field(), '!git status');
+    expect(row()).toHaveClass('shell');
+    expect(row()).toHaveTextContent('shellShell command: Otto runs it as typed, without the model; the output joins its context');
+    expect(row().querySelector('.cw-bar-slot')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run the command' })).toHaveAttribute('title', 'Run the command');
+    await user.keyboard('{Enter}');
+    expect(decisions.reply).toHaveBeenCalledWith(expect.objectContaining({ id: 'otto' }), '!git status', expect.anything(), expect.anything());
+    expect(field()).toHaveValue('');
+    expect(row()).not.toHaveClass('shell');
+    expect(row().querySelector('.cw-bar-slot .test-bar')).not.toBeNull();
+  });
+
+  it('leaves the mode when the « ! » goes, and only a leading « ! » enters it', async () => {
+    const { user } = shown();
+    await user.type(field(), '!ls');
+    expect(row()).toHaveClass('shell');
+    await user.type(field(), '{Home}{Delete}');
+    expect(field()).toHaveValue('ls');
+    expect(row()).not.toHaveClass('shell');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    await user.clear(field());
+    await user.type(field(), 'say hi!');
+    expect(row()).not.toHaveClass('shell');
+  });
+
+  it('on Codex too; on Cursor, OMP or agy a « ! » stays an ordinary instruction; never while a request is open', async () => {
+    const codex = shown({ tool: 'codex' });
+    await codex.user.type(field(), '!ls');
+    expect(row()).toHaveClass('shell');
+    cleanup();
+    for (const tool of ['cursor', 'omp', 'agy'] as const) {
+      const other = shown({ tool } as Partial<Session>);
+      await other.user.type(field(), '!ls');
+      expect(row(), tool).not.toHaveClass('shell');
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+      cleanup();
+    }
+    const asked = shown({ state: 'waiting_permission', pending: { kind: 'permission', text: 'npm test', tool: 'Bash', source: 'hook' } } as Partial<Session>);
+    await asked.user.type(field(), '!ls');
+    expect(row()).not.toHaveClass('shell');
+    expect(screen.queryByRole('button', { name: 'Run the command' })).toBeNull();
+  });
+
+  it('in French', async () => {
+    const env = fakeClient(true);
+    const session = fakeSession('otto', { name: 'Otto', cwd: '/w/ledge', state: 'idle' });
+    const decisions = { busy: () => false, reply: vi.fn(() => true), decide: vi.fn(() => true), answer: vi.fn() } as unknown as Decisions;
+    render(
+      <LangProvider lang="fr">
+        <Reply session={session} helper={null} asker="Otto" since="" decisions={decisions} memory={createSessionMemory()} memoKey="otto" notify={() => {}} dispatch={() => {}}
+          focusOnArrival={false} keys={{ current: null }} onReadPlan={() => {}} client={env.client} modelChip={false} ide bar={<span className="test-bar" />} />
+      </LangProvider>
+    );
+    await userEvent.setup().type(screen.getByRole('textbox'), '!ls');
+    expect(row()).toHaveTextContent('shellCommande shell : Otto la lance telle quelle, sans le modèle ; le résultat rejoint son contexte');
+    expect(screen.getByRole('button', { name: 'Lancer la commande' })).toBeInTheDocument();
+  });
+});

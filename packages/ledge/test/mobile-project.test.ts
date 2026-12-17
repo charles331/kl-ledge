@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { CapabilitiesByToolSchema, PhoneSessionSchema, PhoneSessionSchema as S, pendingKey, THREAD_BUDGET, THREAD_ITEMS_MAX, type Session, type ThreadItem } from '@ledge/protocol';
+import { CapabilitiesByToolSchema, PhoneSessionSchema, PhoneSessionSchema as S, pendingKey, THREAD_BUDGET, THREAD_ITEMS_MAX, ThreadItemSchema, TOOL_TEXT_MAX, type Session, type ThreadItem } from '@ledge/protocol';
 import { adapterFor } from '../src/adapters/index.js';
 import { capabilities, toPhoneFullRequest, toPhoneItem, toPhoneSession, toPhoneThread } from '../src/mobile/project.js';
 import { checklistSummary, toPhoneChecklist } from '../src/mobile/project.js';
@@ -255,5 +255,32 @@ describe('background work on the phone (issue #1)', () => {
     expect(p.background![0]!.label.length).toBeLessThanOrEqual(120);
     expect(S.safeParse(p).success).toBe(true);
     expect(toPhoneSession({ ...s, background: undefined }, T)).not.toHaveProperty('background');
+  });
+});
+
+describe('a shell command (« ! ») on the phone', () => {
+  const shell = (extra: Partial<Extract<ThreadItem, { kind: 'shell' }>> = {}): ThreadItem =>
+    ({ kind: 'shell', id: 's1', at: T, turn: 2, command: 'pnpm typecheck', status: 'failed', exitCode: 2, durationMs: 6900, output: '> tsc --noEmit', stderr: 'error TS2345', ...extra });
+
+  it('keeps the command, how it ended, its output and stderr apart', () => {
+    const r = toPhoneItem(shell());
+    expect(r.item).toEqual(shell());
+    expect(r.cut).toBe(false);
+    expect(ThreadItemSchema.safeParse(r.item).success).toBe(true);
+  });
+
+  it('a running command without output or code keeps none', () => {
+    const r = toPhoneItem({ kind: 'shell', id: 's2', at: T, turn: 3, command: 'pnpm test', status: 'running' });
+    expect(r.item).toEqual({ kind: 'shell', id: 's2', at: T, turn: 3, command: 'pnpm test', status: 'running' });
+    expect(r.cut).toBe(false);
+  });
+
+  it('cuts a long output, stderr and command to the tool bound and reports it', () => {
+    const r = toPhoneItem(shell({ command: 'c'.repeat(5_000), output: 'o'.repeat(10_000), stderr: 'e'.repeat(10_000) }));
+    const out = r.item as Extract<ThreadItem, { kind: 'shell' }>;
+    expect([out.command.length, out.output!.length, out.stderr!.length]).toEqual([TOOL_TEXT_MAX, TOOL_TEXT_MAX, TOOL_TEXT_MAX]);
+    expect(out).toMatchObject({ status: 'failed', exitCode: 2, durationMs: 6900 });
+    expect(r.cut).toBe(true);
+    expect(toPhoneThread([shell({ output: 'o'.repeat(10_000) })]).cut).toEqual(['s1']);
   });
 });
