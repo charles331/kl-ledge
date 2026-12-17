@@ -58,7 +58,13 @@ export function useIpadView(refit: readonly unknown[]): IpadView {
     // desk's measured bottom (its height follows the fonts), never on its label (--ledge-clear, ipad.css). The rooms' rails start lower.
     const corner = shell.querySelector<HTMLElement>('.ledge-corner');
     s.setProperty('--ledge-clear', `${corner ? Math.max(0, corner.offsetTop + corner.offsetHeight + UNDER_LEDGE - IPAD_PAD.top) : 0}px`);
-    const rooms = [...shell.querySelectorAll<HTMLElement>(TILES)].map(r => ({ w: r.offsetWidth, h: r.offsetHeight })).filter(r => r.w > 0);
+    // Each tile at its own width, its basis or what its content needs, never grown to fill its line: how far the floor's
+    // max-content width lets the rooms grow differs between engines (WebKit stretched every room to the widest line, so the fit
+    // stopped at its floor and a room overflowed a portrait iPad).
+    const tiles = [...shell.querySelectorAll<HTMLElement>(TILES)];
+    for (const t of tiles) { t.style.flexGrow = '0'; t.style.minWidth = 'min-content'; }
+    const rooms = tiles.map(r => ({ w: r.offsetWidth, h: r.offsetHeight })).filter(r => r.w > 0);
+    for (const t of tiles) { t.style.flexGrow = ''; t.style.minWidth = ''; }
     const { zoom, along } = ipadFit(rooms, view, orient);
     if (along === 'row') { s.flexWrap = 'nowrap'; s.width = 'max-content'; s.justifyContent = 'flex-start'; }
     else {

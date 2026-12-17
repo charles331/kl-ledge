@@ -7,7 +7,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
 import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf } from '@ledge/protocol';
 import type { Store } from './store.js';
-import type { History } from './history.js';
+import { handBack, type History } from './history.js';
 import { AttachmentError, AttachmentStore } from './attachments.js';
 import { CaptureReducer } from './captureReducer.js';
 import { withImages } from '../attachmentText.js';
@@ -15,12 +15,13 @@ import { isPaneAddress, isSeatSession, type Tmux } from '../tmux.js';
 import { realProcesses, sameWhere, stopProcess, type Processes } from './processes.js';
 import { createAdopter, type AdoptOptions } from './adopt.js';
 import { adapterFor, type KeyPlan } from '../adapters/index.js';
-import { Refusal, STALE, UNCHECKED, bottomLines, dialogMismatch, truncatedEditMatches, type PanePromptMatch, type SubmitCheck } from '../adapters/types.js';
+import { Refusal, STALE, UNCHECKED, bottomLines, dialogMismatch, flatten, truncatedEditMatches, type PanePromptMatch, type SubmitCheck } from '../adapters/types.js';
 import { verifyGone } from '../adapters/verify.js';
 import { claudeGutter } from '../adapters/claude.js';
 import { DETECT_LINES } from './poller.js';
 import { answeredBy, codexAskOf, endsCodexAsk, isCodexAsk, pendingTool, sameCodexAsk } from './state.js';
 import { claudeOpenCall, claudeToolAnswered, claudeVersion, labelTranscript, resumeLabel } from './transcript.js';
+import { SHELL_TOOLS, startShellWatch } from './shell.js';
 import { agyHookEdit } from './files.js';
 import { INPUT_MAX } from '../cli/hook.js';
 import { pickName } from '../names.js';
@@ -50,7 +51,7 @@ import { createRetryKeys, isRetryKey, requestPrint, type RetryKeysJournal } from
 import { createHumanChannel, type HumanChannelService } from './openrigHuman.js';
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, type MissionsService } from './openrigMissions.js';
-import { externalNameOf, peerNameOf, seatOf, type MessageAck, type OpenRigState } from '@ledge/protocol';
+import { externalNameOf, itemsFor, peerNameOf, seatOf, type MessageAck, type OpenRigState } from '@ledge/protocol';
 import { actionMessage, resolveRun, runGuard, type Resolved, type ResolveCtx } from './actions.js';
 import { adoptedSeat, createMailbox, free, isAmbiguous, MAX_SEEN, reachable as mailReachable, recipientNamed, type MailboxDeps, type MailJournal } from './mailbox.js';
 import { broadcastFromSession, broadcastFromUser } from './broadcast.js';
@@ -91,6 +92,16 @@ import { LEDGE_VERSION } from '../version.js';
 import { withRule } from '@ledge/fleet/projects';
 
 /** A seat's session without what belonged to the harness it ran before: its request, its reply, its conversation, its model. */
+export const KNOWS_NONE: ReadonlySet<string> = new Set();
+
+/** A message as a front that knows the late thread item kinds `knows` may get it (`LATE_THREAD_KINDS`): a thread without the
+ *  late items it does not know, an item of such a kind not at all (null). Every other message goes as it is. */
+export function forFront(msg: ServerMessage, knows: ReadonlySet<string>): ServerMessage | null {
+  if (msg.type === 'session.thread') { const items = itemsFor(msg.items, knows); return items.length === msg.items.length ? msg : { ...msg, items }; }
+  if (msg.type === 'session.thread.item') return itemsFor([msg.item], knows).length ? msg : null;
+  return msg;
+}
+
 function withoutHarness(s: Session): Session {
   const { pending: _p, lastReply: _r, transcriptPath: _t, agentSessionId: _a, agentSessionFile: _f, model: _m, effort: _e, modelNext: _n, queue: _q, backend: _b, ...rest } = s;
   return { ...rest, helpers: [] };
@@ -513,7 +524,13 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const unavailable: MobileState | undefined = !mobile && opts.mobileUnavailable !== undefined
     ? { enabled: false, relayUrl: DEFAULT_RELAY_URL, account: null, signin: null, signinError: null, link: { state: 'unavailable', error: opts.mobileUnavailable.slice(0, 200) }, devices: [], pairings: [] }
     : undefined;
-  const send = (ws: WebSocket, msg: ServerMessage) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
+  /** The late thread item kinds each front said it knows (`client.hello`); a front that said nothing gets none of them. */
+  const knows = new WeakMap<WebSocket, ReadonlySet<string>>();
+  const send = (ws: WebSocket, msg: ServerMessage) => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    const out = forFront(msg, knows.get(ws) ?? KNOWS_NONE);
+    if (out) ws.send(JSON.stringify(out));
+  };
   // Remote peers must never receive local snapshots, sessions, previews or chat broadcasts.
   const localClients = new Set<WebSocket>();
   const remoteClients = new Set<WebSocket>();
@@ -561,6 +578,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       }
     }),
     store.onEvent((id, ev) => {
+      if (ev.name === 'SessionStart' && ev.cleared) {
+        codexAsks.delete(id);
+        // The whole thread again: every front already replaces the one it holds with it.
+        if (history.clear(id, ev.at)) broadcast({ type: 'session.thread', id, items: history.items(id) });
+        return;
+      }
       // #302: Codex's main-agent PermissionRequest becomes a permission row only once its dialog shows in the terminal; a request the
       // automatic review settled alone (its tool ran, or the turn ended) leaves none.
       const s = store.get(id);
@@ -583,10 +606,21 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         codexAsks.delete(id);
         if (!s.pending && sameCodexAsk(s.codexAsk, ev, s.workdir ?? s.cwd)) history.record(id, { ...asked, at: ev.at });
       } else if (asked && s && endsCodexAsk(s, ev)) codexAsks.delete(id);
+      // A Claude turn that ended without its Stop reaching the daemon (a hook lost under load) gets its reply from the
+      // transcript, before a new turn opens.
+      // A helper's report handed back to the agent (`<agent-message>`) comes as a prompt mid-turn: no new turn, no end.
+      const over = !ev.helperId && (ev.name === 'PaneIdle' || ev.name === 'SessionEnd' || ev.name === 'PaneGone' || (ev.name === 'UserPromptSubmit' && !handBack(ev.text ?? '')));
+      const transcript = ev.transcriptPath ?? s?.transcriptPath;
+      if (over && s?.tool === 'claude' && transcript && !(ev.name === 'PaneIdle' && s.pending)) {
+        try { history.reconcile(id, transcript, { final: ev.name !== 'PaneIdle' }); }
+        catch (e) { log(`turn not reconciled for ${id}: ${(e as Error).message}`); }
+      }
       history.record(id, ev);
     }),
     store.onChange(c => { if (c.type === 'removed') history.forget(c.id); })
   ] : [];
+  // The `!` commands, which no hook sees, read from the live sessions' transcripts (docs/mockups/ledge-shell-mode.md).
+  const shells = history ? startShellWatch({ sessions: () => store.all(), get: id => store.get(id), sink: (id, run, how) => { history.recordShell(id, run, how); } }) : undefined;
   // Mobile access: local fronts only, never a remote peer.
   // A change of « Taper dans les terminaux » reaches the gateway: turned off, the phones lose the hand; each hears the new setting.
   let terminalInput = mobile?.state().terminalInput === true;
@@ -1141,6 +1175,25 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const typed = new Map<string, { ids: string[]; at: number }>();
   const TYPED_MS = 30_000;
 
+  /** The command a reply runs in the harness's shell mode, as the adapter types it (flattened), or undefined: not a `!` to
+   *  Claude Code or Codex with no request open. */
+  function shellCommand(s: Session, text: string): string | undefined {
+    if (s.pending || !SHELL_TOOLS.has(s.tool)) return undefined;
+    const flat = flatten(text);
+    return flat.startsWith('!') ? flat.slice(1).trim() : undefined;
+  }
+
+  /**
+   * A `!` command Ledge typed into Claude Code or Codex: its card « running » at once, since the harness writes the command
+   * only once it has ended. `sentAt`, taken before typing, dates it: only a run that started at or after it can complete it.
+   * Claude Code queues one typed mid-turn and runs it after the turn: its card comes from the transcript then.
+   */
+  function shellTyped(s: Session, text: string, sentAt: string): void {
+    const command = shellCommand(s, text);
+    if (!history || !command || (s.tool === 'claude' && s.state === 'working')) return;
+    history.recordShellTyped(s.id, command, sentAt, { midTurn: s.tool === 'codex' && s.state === 'working' });
+  }
+
   /** session.reply's checks and typing (shared with the mailbox): null once typed, the refusal otherwise; rejects when the injection fails. */
   async function replyTo(id: string, text: string, how: { steer?: boolean; attachments?: string[]; by?: DecidedBy } = {}): Promise<Refusal | null> {
     const s = store.get(id); if (!s) return unknownSession();
@@ -1161,6 +1214,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       refs.push(ref);
     }
     if (refs.length > 0 && s.pending) return new Refusal('reply with images while a dialog is open', 'attachments_not_accepted');
+    // An image's path is typed after the text: after a `!`, it would become arguments of the command the person typed.
+    if (refs.length > 0 && shellCommand(s, text) !== undefined) return new Refusal('a shell command (!) takes no image', 'attachments_not_accepted');
     if (backendOf(s) === 'omp-rpc') return replyOmp(s, text, how.steer === true, refs);
     if (refs.length > 0) text = withImages(text, ids.map(a => attachments.path(a)!));
     // A select dialog ignores typed text and Enter would pick option 1: those take decide only.
@@ -1177,8 +1232,10 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     // Noted before typing: the agent's hook can land before the injection is verified.
     if (ids.length > 0) typed.set(id, { ids, at: Date.parse(now()) });
     // A reply that answers a request says who answered it, as a decision does: the device the gateway names, else the PC.
+    const sentAt = now();
     try { await injectAndVerify(id, pane => adapter.replyPlan(text, pending, pane || undefined), !!pending, undefined, pending ? how.by ?? { kind: 'pc' } : undefined); }
     catch (e) { typed.delete(id); throw e; }
+    shellTyped(s, text, sentAt);
     return null;
   }
 
@@ -1191,6 +1248,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (s.state === 'exited') return new Refusal('the session has ended', 'unavailable');
     if (s.pending) { const refused = await omp.answer(s.id, text); return refused === null ? null : new Refusal(refused, 'not_offered'); }
     if (!omp.isLive(s.id)) return new Refusal('the session is not running', 'unavailable');
+    // OMP knows /new and /clear only in its own terminal: sent as an instruction, they would be words for the model.
+    if (refs.length === 0 && /^\/(new|clear)$/.test(text.trim())) {
+      if (s.state === 'working') return new Refusal('the session is working: start a new conversation once its turn is over', 'not_offered');
+      await omp.newConversation(s.id);
+      return null;
+    }
     // At rest an instruction starts a turn; while OMP works it waits for the turn's end, unless the user asked to redirect it now.
     await omp.send(s.id, text, s.state === 'working' ? (steer ? 'steer' : 'follow_up') : 'prompt', refs);
     return null;
@@ -1859,6 +1922,10 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           const t = typed.get(msg.id); typed.delete(msg.id);
           if (!ev.attachments && t && Date.parse(now()) - t.at <= TYPED_MS) { ev = { ...ev, attachments: t.ids }; msg.event = ev; }
         }
+        // Codex's /new: a fresh conversation where Ledge knew another. Only at rest: mid-turn, it is a `codex exec` the agent
+        // runs, which inherits the session's id and must not take its thread away.
+        if (ev.name === 'SessionStart' && ev.fresh && existing?.agentSessionId && ev.agentSessionId && ev.agentSessionId !== existing.agentSessionId
+          && (existing.state === 'idle' || existing.state === 'error')) { ev = { ...ev, cleared: true }; msg.event = ev; }
         const toolOfSession = existing?.tool ?? msg.agent;
         // Track full agy file edits from PreToolUse so tall truncated edit dialogs can show the complete scrollable diff.
         if (toolOfSession === 'agy' && !ev.helperId) {
@@ -1902,6 +1969,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         // The agent's text precedes the action it announces: sync the parent's transcript before the row lands.
         const ownTurn = !ev.helperId && (ev.name === 'PreToolUse' || ev.name === 'PermissionRequest' || ev.name === 'Stop');
         const helperEnd = ev.name === 'SubagentStop' && !!ev.helperId;
+        // A `!` command's card comes before the agent's turn on it: the transcript is read for it first.
+        if (shells && ownTurn) { try { shells.read(msg.id); } catch (e) { log(`shell commands not read for ${msg.id}: ${(e as Error).message}`); } }
         if (history && ev.transcriptPath && (ownTurn || helperEnd)) {
           try { history.sync(msg.id, ev.transcriptPath, { helperId: helperEnd ? ev.helperId : undefined, force: ev.name === 'Stop' || helperEnd, ...(toolOfSession ? { tool: toolOfSession } : {}) }); }
           catch (e) { log(`transcript not read for ${msg.id}: ${(e as Error).message}`); }
@@ -2440,6 +2509,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         const named = typeof type === 'string' && type.length <= 64 ? type : undefined;
         return reply({ type: 'error', message: 'invalid message', ...((named?.startsWith('session.') || named?.startsWith('term.')) && typeof id === 'string' && id.length <= 200 ? { id } : {}), ...(named ? { request: named } : {}), code: 'invalid' });
       }
+      if (msg.type === 'client.hello') { knows.set(ws, new Set(msg.thread)); return; }
       void dispatch(msg, reply);
     });
   });
@@ -2453,6 +2523,6 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     closeSession: id => { const s = store.get(id); return s ? closeSession(s) : Promise.reject(unknownSession()); },
     labelExited,
     hookEdits: (id: string) => (agyEdits.get(id) ?? []).map(({ path, body, tool }) => ({ path, body, tool })),
-    close: () => new Promise(res => { clearInterval(sweepTimer); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
+    close: () => new Promise(res => { clearInterval(sweepTimer); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };
 }

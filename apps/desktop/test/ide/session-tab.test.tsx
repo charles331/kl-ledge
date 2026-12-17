@@ -102,6 +102,8 @@ describe('the session page in an IDE tab', () => {
     act(() => d.upsert(fakeSession('otto', { name: 'Otto', cwd: '/w/ledge', state: 'idle', helpers: [...done, { id: 'live', kind: 'Planner', task: 'Tâche live', state: 'exited', finishedAt: T }] })));
     await waitFor(() => expect(page()!.querySelector('.ide-bar-kids')).toBeNull());
     expect(card()).toBeUndefined();
+    // It was the summary's only card: an empty summary is not drawn, so the thread comes back to the centre.
+    expect(page()!.querySelector('.cw-side')).toBeNull();
   });
 
   it('lot 3 follow-up (option A): no heading row even with subagents, a relief, tags or on Terminal; the bar and the tab menu say them', async () => {

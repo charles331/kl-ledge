@@ -1,4 +1,4 @@
-import { type AttachmentRef, type FileChange, type Helper, type HelperItem, type NoticeItem, type Pending, type ReceivedItem, type SentItem, type Session, type ThreadItem, type ToolItem, TODO_TOOLS } from '@ledge/protocol';
+import { type AttachmentRef, type FileChange, type Helper, type HelperItem, type NoticeItem, type Pending, type ReceivedItem, type SentItem, type Session, type ShellItem, type ThreadItem, type ToolItem, TODO_TOOLS } from '@ledge/protocol';
 import { helperThread, turns } from '@ledge/ui/thread/turns';
 import { elapsedMs, liveTool } from '@ledge/ui/thread/tools';
 import { findDocumentReferences } from '@ledge/ui/documents/references';
@@ -32,7 +32,9 @@ export type Segment =
   | { kind: 'rigOut'; item: NoticeItem }
   /** « Rattacher à Ledge »: the dated line of the moment the session came under Ledge, where it falls in the turn. */
   | { kind: 'mark'; item: NoticeItem }
-  | { kind: 'plan'; item: ToolItem; plan: PlanDoc };
+  | { kind: 'plan'; item: ToolItem; plan: PlanDoc }
+  /** A command the person ran in the harness's shell mode (`!`): their own, never a prompt to the model. */
+  | { kind: 'shell'; item: ShellItem };
 export interface Exchange {
   key: string;
   at: string;
@@ -66,6 +68,7 @@ function segmentsOf(items: readonly ThreadItem[]): Segment[] {
     } else if (it.kind === 'message' || it.kind === 'reply') out.push({ kind: 'say', item: it });
     else if (it.kind === 'permission') { if (it.decision) out.push({ kind: 'decision', item: it }); }
     else if (it.kind === 'helper') out.push({ kind: 'helper', item: it });
+    else if (it.kind === 'shell') out.push({ kind: 'shell', item: it });
     else if (it.kind === 'sent') out.push({ kind: 'sent', item: it });
     else if (it.kind === 'notice' && it.rig && it.outgoing) out.push({ kind: 'rigOut', item: it });
     else if (it.kind === 'notice' && it.adopted) out.push({ kind: 'mark', item: it });

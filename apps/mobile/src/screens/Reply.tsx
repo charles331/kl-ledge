@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { UNTYPABLE, type PhoneSlashCommand } from '@ledge/protocol';
 import { completed, draftCommand, matchCommands, slashQuery } from '@ledge/ui/slash/match';
 import { copy } from '../copy';
-import { MESSAGE_MAX, QUICK_REPLIES, type Composer } from '../model/thread';
+import { MESSAGE_MAX, QUICK_REPLIES, shellCommand, type Composer } from '../model/thread';
 import type { Op } from '../state/operations';
 import { useBusy } from '../useBusy';
 import { Notice } from '../ui/Notice';
@@ -37,8 +37,9 @@ export function replyFailure(o: Op): { title: string; body: string } {
 /** The « / » list of a field: the session's agent, its commands as the PC said (undefined until it answers), and how to ask them. */
 export interface ReplySlash { tool: string; listing: { commands: readonly PhoneSlashCommand[]; error?: true } | undefined; ask(): void }
 
-export function Reply({ name, focusAtEnd = false, composer, draft, onDraft, onSend, fresh, taken, checking, error, alert, onReconnect, images, dialog, lead, leadNote, slash }: {
+export function Reply({ name, tool, focusAtEnd = false, composer, draft, onDraft, onSend, fresh, taken, checking, error, alert, onReconnect, images, dialog, lead, leadNote, slash }: {
   /** The « / » list, where the agent's commands can be listed; left out, none. */ slash?: ReplySlash | undefined;
+  /** The session's harness: a « !… » on Claude Code or Codex is a command for its shell mode. */ tool?: string | undefined;
   /** Focus the field on open, the cursor after its text (« Répondre » on an OpenRig message). */ focusAtEnd?: boolean;
   /** The chip that opens at the head of the quick row, and the line under the row it may need. */ lead?: ReactNode; leadNote?: ReactNode;
   /** Said above the field instead of `error`: why the session was not closed (the composer is back, the draft kept). */ alert?: ReactNode;
@@ -72,8 +73,12 @@ export function Reply({ name, focusAtEnd = false, composer, draft, onDraft, onSe
     : chosen.blocked ? { warn: true, text: copy.thread.slash.blocked[chosen.blocked]! }
     : chosen.bare && /^\/\S+\s*$/.test(draft) ? { warn: true, text: copy.thread.slash.bare(chosen.name) }
     : chosen.argumentHint ? { warn: false, text: `/${chosen.name} ${chosen.argumentHint}` } : null;
+  // « !… » on a free Claude Code or Codex (docs/mockups/ledge-shell-mode-phone-tui.md §1): a command the agent runs as typed,
+  // without the model. The quick instructions would replace it, and a command takes no image.
+  const shell = composer.enabled && tool !== undefined && draft.startsWith('!') && shellCommand(tool, draft) !== null;
   // Text or images; an image still uploading, or refused, holds the send back.
-  const canSend = composer.enabled && (!!draft.trim() || withImages) && problem === null && images.ready && !(withImages && dialog);
+  // A shell command goes alone, its images left in the field: they never hold it back.
+  const canSend = composer.enabled && problem === null && (shell ? !!draft.trim() : (!!draft.trim() || withImages) && images.ready && !(withImages && dialog));
   return (
     <footer className="flex-none border-t border-line bg-bg pt-2 pb-3 [@media(max-height:650px)]:pb-2">
       <div className={`flex items-center gap-1.5 pb-2 text-meta ${TONE[status.tone]}`}><i className="inline-block size-1.5 flex-none rounded-full bg-current" />{status.label}</div>
@@ -91,20 +96,23 @@ export function Reply({ name, focusAtEnd = false, composer, draft, onDraft, onSe
         </div>
       )}
       {open && <SlashList listing={slash!.listing} query={query} matches={matches} tool={slash!.tool} name={name} onPick={pick} />}
-      {!open && (composer.enabled || lead) && (
+      {!open && ((composer.enabled && !shell) || lead) && (
         <div role="group" aria-label={C.quickLabel} className="flex gap-1.5 overflow-x-auto pb-2 [scrollbar-width:none]">
           {lead}
-          {composer.enabled && QUICK_REPLIES.map(q => (
+          {composer.enabled && !shell && QUICK_REPLIES.map(q => (
             <button key={q} type="button" onClick={() => { onDraft(q); ref.current?.focus(); }} className={`${chipClass()} whitespace-nowrap`}>{q}</button>
           ))}
         </div>
       )}
       {leadNote}
-      <MessageField
-        id="draft" label={C.label(name)} sendLabel={C.send(name)} value={draft} onChange={onDraft} onSend={onSend} canSend={canSend}
-        oneLine images={images} placeholder={composer.placeholder} disabled={!composer.enabled} fieldRef={ref}
-        invalid={problem !== null} describedBy={problem ? 'draft-problem' : undefined}
-      />
+      <div className={shell ? 'sh-field' : undefined}>
+        <MessageField
+          id="draft" label={C.label(name)} sendLabel={shell ? copy.thread.shell.run : C.send(name)} value={draft} onChange={onDraft} onSend={onSend} canSend={canSend}
+          oneLine images={images} placeholder={composer.placeholder} disabled={!composer.enabled} attachDisabled={shell ? true : undefined} fieldRef={ref}
+          invalid={problem !== null} describedBy={problem ? 'draft-problem' : undefined}
+        />
+      </div>
+      {shell && <p className="sh-note"><b className="sh-tag">{copy.thread.shell.tag}</b><span>{copy.thread.shell.note(name)}</span></p>}
       {commandNote && <p role="status" className={`pt-1.5 text-meta ${commandNote.warn ? 'text-attention' : 'font-mono text-muted'}`}>{commandNote.text}</p>}
       {withImages && dialog && <p role="status" className="pt-1.5 text-meta text-attention">{copy.images.dialog}</p>}
       {images.error && <p role="alert" className="pt-1.5 text-meta text-attention">{images.error}</p>}

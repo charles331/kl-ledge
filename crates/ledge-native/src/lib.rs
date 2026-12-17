@@ -1,10 +1,10 @@
-pub mod daemon_token;
-pub mod terminal;
-pub mod browser;
 pub mod autostart;
+pub mod browser;
+pub mod daemon_token;
 pub mod desktop;
-pub mod pty;
-pub mod wsl_keepalive;
-pub mod shells;
 pub mod editor;
+pub mod pty;
+pub mod shells;
+pub mod terminal;
 pub mod voice;
+pub mod wsl_keepalive;

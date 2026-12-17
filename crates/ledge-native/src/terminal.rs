@@ -7,7 +7,9 @@ pub fn title_matches(title: &str, wanted: &str) -> bool {
 /// `s` as one `wt.exe` argument: Windows Terminal splits its whole command line into subcommands at every `;` not
 /// preceded by a backslash, inside an argument too, and turns `\;` back into `;`. A session title `demo;calc.exe`
 /// left as is would run `calc.exe` as a second `wt` command.
-fn wt_arg(s: &str) -> String { s.replace(';', "\\;") }
+fn wt_arg(s: &str) -> String {
+    s.replace(';', "\\;")
+}
 
 /// True when `s` reaches the Linux program as one argument, unchanged: Windows Terminal rebuilds the command line after
 /// `wsl.exe` by wrapping each argument holding a space in double quotes, escaping nothing, and `wsl.exe` splits it again
@@ -22,7 +24,10 @@ pub fn wsl_arg_ok(s: &str) -> bool {
 /// `attach <id>`; Windows Terminal hands everything after `wsl.exe --exec` to WSL, once its `;` escapes are undone, and
 /// WSL runs it as is, without the user's shell (which would read `$(…)` or `;` in a path or a remote id).
 pub fn terminal_args(title: &str, command: &[String]) -> Vec<String> {
-    let mut args: Vec<String> = ["-w", "0", "new-tab", "--title"].iter().map(|s| s.to_string()).collect();
+    let mut args: Vec<String> = ["-w", "0", "new-tab", "--title"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     args.push(wt_arg(title));
     args.extend(["wsl.exe", "--exec"].iter().map(|s| s.to_string()));
     args.extend(command.iter().map(|a| wt_arg(a)));
@@ -33,25 +38,49 @@ pub fn terminal_args(title: &str, command: &[String]) -> Vec<String> {
 #[cfg(windows)]
 pub fn focus(title: &str) -> bool {
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, IsWindowVisible, SetForegroundWindow};
-    struct Search { wanted: String, exact: Option<HWND>, any: Option<HWND> }
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, IsWindowVisible, SetForegroundWindow,
+    };
+    struct Search {
+        wanted: String,
+        exact: Option<HWND>,
+        any: Option<HWND>,
+    }
     unsafe extern "system" fn cb(hwnd: HWND, lp: LPARAM) -> BOOL {
         let s = &mut *(lp.0 as *mut Search);
-        if !IsWindowVisible(hwnd).as_bool() { return BOOL(1); }
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
         let mut buf = [0u16; 512];
         let n = GetWindowTextW(hwnd, &mut buf) as usize;
         let t = String::from_utf16_lossy(&buf[..n]);
-        if t.to_lowercase().contains(&s.wanted.to_lowercase()) { s.exact = Some(hwnd); return BOOL(0); }
-        if s.any.is_none() && t.to_lowercase().contains("windows terminal") { s.any = Some(hwnd); }
+        if t.to_lowercase().contains(&s.wanted.to_lowercase()) {
+            s.exact = Some(hwnd);
+            return BOOL(0);
+        }
+        if s.any.is_none() && t.to_lowercase().contains("windows terminal") {
+            s.any = Some(hwnd);
+        }
         BOOL(1)
     }
-    let mut search = Search { wanted: title.to_string(), exact: None, any: None };
-    unsafe { let _ = EnumWindows(Some(cb), LPARAM(&mut search as *mut Search as isize)); }
-    match search.exact.or(search.any) { Some(h) => unsafe { SetForegroundWindow(h).as_bool() }, None => false }
+    let mut search = Search {
+        wanted: title.to_string(),
+        exact: None,
+        any: None,
+    };
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut search as *mut Search as isize));
+    }
+    match search.exact.or(search.any) {
+        Some(h) => unsafe { SetForegroundWindow(h).as_bool() },
+        None => false,
+    }
 }
 
 #[cfg(not(windows))]
-pub fn focus(_title: &str) -> bool { false }
+pub fn focus(_title: &str) -> bool {
+    false
+}
 
 /// Windows Terminal's top-level window class (Cascadia). Its tab titles vary; the class does not.
 #[cfg(windows)]
@@ -59,7 +88,9 @@ pub fn foreground_is_terminal() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
     unsafe {
         let hwnd = GetForegroundWindow();
-        if hwnd.0.is_null() { return false; }
+        if hwnd.0.is_null() {
+            return false;
+        }
         let mut buf = [0u16; 128];
         let n = GetClassNameW(hwnd, &mut buf) as usize;
         String::from_utf16_lossy(&buf[..n]) == "CASCADIA_HOSTING_WINDOW_CLASS"
@@ -67,41 +98,122 @@ pub fn foreground_is_terminal() -> bool {
 }
 
 #[cfg(not(windows))]
-pub fn foreground_is_terminal() -> bool { false }
+pub fn foreground_is_terminal() -> bool {
+    false
+}
 
 /// Opens a Windows Terminal tab running `command` in WSL; true once `wt.exe` was spawned.
 pub fn open(title: &str, command: &[String]) -> Result<bool, String> {
-    if command.is_empty() { return Err("empty command".into()); }
-    if !command.iter().all(|a| wsl_arg_ok(a)) { return Err("an argument WSL cannot receive as is".into()); }
+    if command.is_empty() {
+        return Err("empty command".into());
+    }
+    if !command.iter().all(|a| wsl_arg_ok(a)) {
+        return Err("an argument WSL cannot receive as is".into());
+    }
     #[cfg(windows)]
-    { return std::process::Command::new("wt.exe").args(terminal_args(title, command)).spawn().map(|_| true).map_err(|e| format!("wt.exe: {e}")); }
+    {
+        return std::process::Command::new("wt.exe")
+            .args(terminal_args(title, command))
+            .spawn()
+            .map(|_| true)
+            .map_err(|e| format!("wt.exe: {e}"));
+    }
     #[cfg(not(windows))]
-    { let _ = title; Ok(false) }
+    {
+        let _ = title;
+        Ok(false)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn a_terminal_tab_runs_the_launcher_command_in_wsl() {
-        let cmd: Vec<String> = ["/usr/bin/node", "/opt/ledge/cli.js", "attach", "n1"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(terminal_args("Juno · api-gateway", &cmd), ["-w", "0", "new-tab", "--title", "Juno · api-gateway", "wsl.exe", "--exec", "/usr/bin/node", "/opt/ledge/cli.js", "attach", "n1"]);
+    #[test]
+    fn a_terminal_tab_runs_the_launcher_command_in_wsl() {
+        let cmd: Vec<String> = ["/usr/bin/node", "/opt/ledge/cli.js", "attach", "n1"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            terminal_args("Juno · api-gateway", &cmd),
+            [
+                "-w",
+                "0",
+                "new-tab",
+                "--title",
+                "Juno · api-gateway",
+                "wsl.exe",
+                "--exec",
+                "/usr/bin/node",
+                "/opt/ledge/cli.js",
+                "attach",
+                "n1"
+            ]
+        );
     }
-    #[test] fn a_path_with_a_space_or_an_accent_goes_through_a_quote_or_a_control_character_does_not() {
-        for ok in ["/opt/My Tools/cli.js", "/home/élise/cli.js", "a$(reboot)b", "'it'\\''s'", "a\\b"] { assert!(wsl_arg_ok(ok), "{ok}"); }
-        for bad in ["", "a\"b", "a\tb", "a\nb", "/opt/x\\"] { assert!(!wsl_arg_ok(bad), "{bad:?}"); }
-        let cmd: Vec<String> = ["/usr/bin/node", "/opt/x\"y/cli.js", "attach", "n1"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(open("x", &cmd), Err("an argument WSL cannot receive as is".into()));
+    #[test]
+    fn a_path_with_a_space_or_an_accent_goes_through_a_quote_or_a_control_character_does_not() {
+        for ok in [
+            "/opt/My Tools/cli.js",
+            "/home/élise/cli.js",
+            "a$(reboot)b",
+            "'it'\\''s'",
+            "a\\b",
+        ] {
+            assert!(wsl_arg_ok(ok), "{ok}");
+        }
+        for bad in ["", "a\"b", "a\tb", "a\nb", "/opt/x\\"] {
+            assert!(!wsl_arg_ok(bad), "{bad:?}");
+        }
+        let cmd: Vec<String> = ["/usr/bin/node", "/opt/x\"y/cli.js", "attach", "n1"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            open("x", &cmd),
+            Err("an argument WSL cannot receive as is".into())
+        );
     }
-    #[test] fn a_semicolon_in_the_title_or_the_command_never_starts_another_wt_command() {
-        let cmd: Vec<String> = ["ssh", "-t", "--", "box", "'node' 'cli.js' 'attach' 'a;b'"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(terminal_args("demo;calc.exe;", &cmd), ["-w", "0", "new-tab", "--title", "demo\\;calc.exe\\;", "wsl.exe", "--exec", "ssh", "-t", "--", "box", "'node' 'cli.js' 'attach' 'a\\;b'"]);
+    #[test]
+    fn a_semicolon_in_the_title_or_the_command_never_starts_another_wt_command() {
+        let cmd: Vec<String> = ["ssh", "-t", "--", "box", "'node' 'cli.js' 'attach' 'a;b'"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            terminal_args("demo;calc.exe;", &cmd),
+            [
+                "-w",
+                "0",
+                "new-tab",
+                "--title",
+                "demo\\;calc.exe\\;",
+                "wsl.exe",
+                "--exec",
+                "ssh",
+                "-t",
+                "--",
+                "box",
+                "'node' 'cli.js' 'attach' 'a\\;b'"
+            ]
+        );
         // A backslash already before a `;` is kept: wt reads `\\;` back as `\;`.
         assert_eq!(wt_arg("a\\;b"), "a\\\\;b");
     }
-    #[test] fn matches_bot_title_or_terminal() {
-        assert!(title_matches("Otto · harness-assistant - Windows Terminal", "Otto · harness-assistant"));
-        assert!(title_matches("PowerShell - Windows Terminal", "Pim · speos-api"));
+    #[test]
+    fn matches_bot_title_or_terminal() {
+        assert!(title_matches(
+            "Otto · harness-assistant - Windows Terminal",
+            "Otto · harness-assistant"
+        ));
+        assert!(title_matches(
+            "PowerShell - Windows Terminal",
+            "Pim · speos-api"
+        ));
         assert!(!title_matches("Visual Studio Code", "Pim · speos-api"));
     }
-    #[test] fn open_refuses_an_empty_command() { assert_eq!(open("x", &[]), Err("empty command".into())); }
+    #[test]
+    fn open_refuses_an_empty_command() {
+        assert_eq!(open("x", &[]), Err("empty command".into()));
+    }
 }

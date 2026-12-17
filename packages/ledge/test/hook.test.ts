@@ -194,6 +194,12 @@ describe('mapHook codex', () => {
   it('carries the agent and the folder, for a session Ledge did not launch', () => {
     expect(mapHook('codex', 'SessionStart', codex({ source: 'startup' }), at)).toMatchObject({ agent: 'codex', cwd: '/home/dev/demo' });
   });
+  it('SessionStart: /clear says so; /new starts up again on another conversation, which only the daemon can tell from a launch', () => {
+    expect(mapHook('codex', 'SessionStart', codex({ source: 'clear' }), at)?.event).toMatchObject({ cleared: true });
+    expect(mapHook('codex', 'SessionStart', codex({ source: 'startup' }), at)?.event).toMatchObject({ fresh: true });
+    for (const source of ['resume', 'fork', 'compact']) { const e = mapHook('codex', 'SessionStart', codex({ source }), at)?.event; expect(e).not.toHaveProperty('fresh'); expect(e).not.toHaveProperty('cleared'); }
+    expect(mapHook('claude', 'SessionStart', { session_id: 's', source: 'startup' }, at)?.event).not.toHaveProperty('fresh');
+  });
   it('maps a Bash PermissionRequest to the command', () => {
     const m = mapHook('codex', 'PermissionRequest', codex({ tool_name: 'Bash', tool_input: { command: "printf '%s\\n' hi > hello.txt", description: 'Allow the requested shell command?' } }), at);
     expect(m?.event).toEqual({ name: 'PermissionRequest', at, source: 'hook', agentSessionId: '01a12b05-ecd8', tool: 'Bash', text: "printf '%s\\n' hi > hello.txt", toolInput: { command: "printf '%s\\n' hi > hello.txt", description: 'Allow the requested shell command?' } });
@@ -236,13 +242,13 @@ describe('runHook', () => {
     process.env.LEDGE_SESSION = '';
     expect(mapClaudeHook('Stop', { session_id: 'uuid-1' }, at)?.id).toBe('uuid-1');
   });
-  it('stays within one timeoutMs against a server that accepts and never answers', async () => {
+  it('stays within its wait and one retry against a server that accepts and never answers', async () => {
     const srv = createServer(() => {});
     await new Promise<void>(r => srv.listen(0, '127.0.0.1', r));
     const port = (srv.address() as { port: number }).port;
     const t0 = Date.now();
-    await runHook('Stop', JSON.stringify({ session_id: 's' }), { port, timeoutMs: 150 });
-    expect(Date.now() - t0).toBeLessThan(220);
+    await runHook('Stop', JSON.stringify({ session_id: 's' }), { port, timeoutMs: 150, retryMs: 100 });
+    expect(Date.now() - t0).toBeLessThan(320);
     srv.close();
   });
   it('returns quickly and never throws when no daemon listens', async () => {
@@ -796,6 +802,10 @@ describe('ledge hook (CLI)', () => {
 
 describe('prompts and the chat marker', () => {
   const at = '2026-10-11T10:00:00.000Z';
+  it('SessionStart says when the conversation was cleared (/clear, /new), and only then', () => {
+    expect(mapClaudeHook('SessionStart', { session_id: 's', source: 'clear' }, at)?.event).toMatchObject({ name: 'SessionStart', cleared: true });
+    for (const source of ['startup', 'resume', 'compact', undefined]) expect(mapClaudeHook('SessionStart', { session_id: 's', source }, at)?.event).not.toHaveProperty('cleared');
+  });
   it('UserPromptSubmit carries the prompt, cut to MESSAGE_MAX characters', () => {
     const m = mapClaudeHook('UserPromptSubmit', { session_id: 's', prompt: 'x'.repeat(MESSAGE_MAX + 100) }, at);
     expect(m?.event.name).toBe('UserPromptSubmit'); expect(m?.event.text).toHaveLength(MESSAGE_MAX);

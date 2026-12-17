@@ -13,6 +13,9 @@ export function Modal({ title, onClose, wide = false, className, role = 'dialog'
   const id = useId();
   const box = useRef<HTMLElement>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  // A press that starts in the box and is released on the backdrop (a text selection dragged out) makes the browser
+  // send the click to the backdrop, their common ancestor: only a press that started on the backdrop may close.
+  const pressedOnBackdrop = useRef(false);
   // Captured during render: a child's autoFocus runs in the layout phase, before any effect.
   const [before] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
@@ -20,7 +23,8 @@ export function Modal({ title, onClose, wide = false, className, role = 'dialog'
     return () => { if (before?.isConnected) before.focus(); };
   }, [before]);
   return (
-    <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal-backdrop" onPointerDown={e => { pressedOnBackdrop.current = e.target === e.currentTarget; }}
+      onClick={e => { const pressed = pressedOnBackdrop.current; pressedOnBackdrop.current = false; if (pressed && e.target === e.currentTarget) onClose(); }}>
       <section ref={box} className={[wide ? 'modal composer-modal' : 'modal', className].filter(Boolean).join(' ')} role={role} aria-modal="true" aria-labelledby={id} aria-describedby={describedBy} tabIndex={-1}>
         <div className="modal-title">
           <h2 id={id}>{icon && <Icon d={icon} size={15} />}{title}</h2>

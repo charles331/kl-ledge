@@ -50,6 +50,8 @@ for (const theme of ['dark', 'light']) {
   await shot(`cplt-aparte-echec-${theme}`, `s=nova&aparte=echec&theme=${theme}`);
   await shot(`cplt-zoom-voix-${theme}`, `s=ida&theme=${theme}`, { act: async page => { await page.locator('.cw-mic').click(); await page.locator('.session-reply textarea').fill('Ajoute une capture en vue étroite et vérifie les alignements du groupe actif.'); }, clip: [400, 660, 780, 320], scale: 2 });
   await shot(`cplt-reglages-${theme}`, `theme=${theme}`, { act: async page => { await page.getByRole('button', { name: 'Réglages (onglet)' }).first().click(); await page.waitForTimeout(500); await page.getByText('Échanges passés', { exact: true }).first().scrollIntoViewIfNeeded(); } });
+  // The complement of 2026-12-17: a wide session whose summary is empty keeps the thread and the reply field centred.
+  await shot(`cplt-resume-vide-${theme}`, `s=ida&resume=vide&theme=${theme}`);
   // The thread at its narrowest: two groups, the chat and the bottom panel open.
   await shot(`etroit-${theme}`, `vue=split&theme=${theme}`);
   // Zooms, to check corners and alignments.

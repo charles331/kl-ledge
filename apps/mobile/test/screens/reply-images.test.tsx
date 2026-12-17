@@ -147,3 +147,39 @@ describe('an image in the thread', () => {
     await waitFor(() => expect(screen.getByText('Image indisponible')).toBeInTheDocument());
   });
 });
+
+describe('images and a shell command « ! » (design-ux, row 1ebb69ac)', () => {
+  it('the command goes alone; the images stay as chips and go with the next instruction', async () => {
+    const t = opened();
+    fireEvent.change(fileInput(), { target: { files: [png()] } });
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    await stored(t, 1);
+    fireEvent.change(field(), { target: { value: '!git status' } });
+    const run = screen.getByRole('button', { name: 'Lancer la commande' });
+    expect(run).toBeEnabled();
+    fireEvent.click(run);
+    expect(t.of('session.reply')).toHaveLength(1);
+    expect(t.of('session.reply')[0]).toMatchObject({ text: '!git status' });
+    expect(t.of('session.reply')[0]).not.toHaveProperty('attachments');
+    expect(chips()).toHaveLength(1);
+    const [sent] = t.of('session.reply') as Array<{ op: string }>;
+    act(() => t.deliver({ type: 'operation.result', op: sent!.op, status: 'applied' }));
+    // The agent takes it, then is free again: the field opens for the next instruction.
+    act(() => t.deliver(snapshot([session('a', { name: 'Kai', topic: 'Inbox mobile', state: 'working' })])));
+    act(() => t.deliver(snapshot([session('a', { name: 'Kai', topic: 'Inbox mobile' })])));
+    fireEvent.change(field(), { target: { value: 'Regarde' } });
+    await waitFor(() => expect(send()).toBeEnabled());
+    fireEvent.click(send());
+    expect(t.of('session.reply')[1]).toMatchObject({ text: 'Regarde', attachments: [ID] });
+  });
+
+  it('an image still uploading does not hold the command back', async () => {
+    const t = opened();
+    fireEvent.change(fileInput(), { target: { files: [png()] } });
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    fireEvent.change(field(), { target: { value: '!ls' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lancer la commande' }));
+    expect(t.of('session.reply')).toMatchObject([{ text: '!ls' }]);
+    expect(chips()).toHaveLength(1);
+  });
+});

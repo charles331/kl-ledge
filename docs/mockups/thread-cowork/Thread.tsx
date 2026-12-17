@@ -230,7 +230,7 @@ function Cowork({ client, onCapture, session, helper, items, xs, now, dispatch, 
           </li>
         ))}
       </ol>
-      <aside className="cw-side" aria-label="Résumé de la session">
+      {(todos || files.length > 0 || kids.length > 0) && <aside className="cw-side" aria-label="Résumé de la session">
         {todos && (
           <Card title="Progression" count={`${done}/${todos.length}`}>
             <span className="cw-bar" aria-hidden="true"><i style={{ width: `${(done / todos.length) * 100}%` }} /></span>
@@ -277,7 +277,7 @@ function Cowork({ client, onCapture, session, helper, items, xs, now, dispatch, 
             </ul>
           </Card>
         )}
-      </aside>
+      </aside>}
     </div>
   );
 }

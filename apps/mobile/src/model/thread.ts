@@ -18,6 +18,10 @@ export type ThreadItem =
     /** The images a prompt from the PC carried. */ images?: AttachmentRef[];
     /** The ids of the images of this phone's own instruction not yet shown by the PC. */ attachments?: string[] }
   | { key: string; kind: 'agent'; text: string; at: string; cut?: true }
+  /** A command run in the agent's shell mode (« ! », docs/mockups/ledge-shell-mode-phone-tui.md §1): the PC's, with how it
+   *  ran; or this phone's own on its way, without a status until the PC lists it. */
+  | { key: string; kind: 'shell'; command: string; at: string; status?: ShellStatus; output?: string; stderr?: string; exitCode?: number; durationMs?: number;
+    cut?: true; delivery?: Delivery; fresh?: boolean }
   /** A prompt that is Claude Code's `<task-notification>`: a background agent or command that stopped or ended. */
   | { key: string; kind: 'task'; task: TaskNotice; at: string; cut?: true }
   | { key: string; kind: 'event'; label: string; at: string }
@@ -28,6 +32,15 @@ export type ThreadItem =
   /** The centred time before OpenRig's elements (the mockup's `.pt`). */
   | { key: string; kind: 'time'; label: string }
   | RigElement;
+
+export type ShellStatus = Extract<PcItem, { kind: 'shell' }>['status'];
+
+/** The command of an instruction that the agent runs in its shell mode: a text starting with « ! », on Claude Code or Codex
+ *  (the harnesses that have one, as on Desktop); null for any other instruction. */
+export function shellCommand(tool: string, text: string): string | null {
+  const t = text.trim();
+  return (tool === 'claude' || tool === 'codex') && t.startsWith('!') ? t.slice(1).trim() : null;
+}
 
 /** One tool of a folded block: its short name, what it ran on, and whether it is done, running or failed. */
 export interface ToolLine { id: string; name: string; label: string; status: Extract<PcItem, { kind: 'tool' }>['status'] }
@@ -98,7 +111,11 @@ export function threadItems(items: PcItem[], session: PhoneSession, ops: Record<
   for (const o of mine) {
     if (o.phase !== 'applied') continue;
     const ids = o.message.attachments ?? [];
-    const hit = items.find(i => i.kind === 'prompt' && sameText(i.text, o.message.text, shortened.has(i.id)) && !claimed.has(i.id) && sameIds(i.images?.map(x => x.id) ?? [], ids));
+    // A « ! » the PC ran never shows as a prompt but as its shell item: the one of the same command.
+    const command = shellCommand(session.tool, o.message.text);
+    const hit = command !== null
+      ? items.find(i => i.kind === 'shell' && i.command.trim() === command && !claimed.has(i.id))
+      : items.find(i => i.kind === 'prompt' && sameText(i.text, o.message.text, shortened.has(i.id)) && !claimed.has(i.id) && sameIds(i.images?.map(x => x.id) ?? [], ids));
     if (hit) { claimed.add(hit.id); shown.add(o.op); }
   }
   const packets = packetRaws(items);
@@ -133,6 +150,11 @@ export function threadItems(items: PcItem[], session: PhoneSession, ops: Record<
     if (task) out.push({ key: i.id, kind: 'task', task, at: i.at, ...mark(i.id) });
     else if (i.kind === 'prompt') out.push({ key: i.id, kind: 'me', text: i.text, at: i.at, ...(i.images?.length ? { images: i.images } : {}), ...(claimed.has(i.id) ? { delivery: 'taken' as const } : {}), ...mark(i.id) });
     else if (i.kind === 'reply') out.push({ key: i.id, kind: 'agent', text: i.text, at: i.at, ...mark(i.id) });
+    else if (i.kind === 'shell') {
+      const { command, status, output, stderr, exitCode, durationMs } = i;
+      out.push({ key: i.id, kind: 'shell', command, at: i.at, status, ...(output !== undefined ? { output } : {}), ...(stderr !== undefined ? { stderr } : {}),
+        ...(exitCode !== undefined ? { exitCode } : {}), ...(durationMs !== undefined ? { durationMs } : {}), ...mark(i.id) });
+    }
     else if (i.kind === 'tool' && i.images?.length) out.push({ key: i.id, kind: 'capture', label: isBrowserCapture(i.tool) ? copy.thread.capture : toolShortName(i.tool), at: i.at, images: i.images });
     // « Rattacher à Ledge »: the dated line of the moment it came under Ledge (mockup s10 C).
     else if (i.kind === 'notice' && i.adopted) out.push({ key: i.id, kind: 'event', label: `${i.adopted === 'pane' ? copy.adopt.markPane : copy.adopt.markResume} · ${clock(i.at)}`, at: i.at });
@@ -146,12 +168,14 @@ export function threadItems(items: PcItem[], session: PhoneSession, ops: Record<
   const newest = Math.max(...items.map(i => Date.parse(i.at)));
   for (const o of mine) {
     const at = Date.parse(o.at);
-    const base = { key: o.op, kind: 'me' as const, text: o.message.text, at: o.at, ...(o.message.attachments?.length ? { attachments: o.message.attachments } : {}) };
+    const command = shellCommand(session.tool, o.message.text);
+    const base: Extract<ThreadItem, { kind: 'me' | 'shell' }> = command !== null ? { key: o.op, kind: 'shell', command, at: o.at }
+      : { key: o.op, kind: 'me', text: o.message.text, at: o.at, ...(o.message.attachments?.length ? { attachments: o.message.attachments } : {}) };
     if (o.phase === 'sending') out.push({ ...base, delivery: 'sending' });
     else if (o.phase === 'uncertain') out.push({ ...base, delivery: 'uncertain' });
     else if (o.phase === 'applied' && !shown.has(o.op) && !(newest - at > TAKEN_WINDOW)) {
       // Before the first of the PC's rows that came after it (a live one stays last: it is the newest).
-      const next = out.findIndex(i => i.kind !== 'awaiting' && i.kind !== 'time' && !(i.kind === 'me' && i.delivery && i.delivery !== 'taken') && Date.parse(i.at) > at);
+      const next = out.findIndex(i => i.kind !== 'awaiting' && i.kind !== 'time' && !((i.kind === 'me' || i.kind === 'shell') && i.delivery && i.delivery !== 'taken') && Date.parse(i.at) > at);
       // never between an OpenRig element and its time
       const place = next < 0 ? out.length : next > 0 && out[next - 1]!.kind === 'time' ? next - 1 : next;
       out.splice(place, 0, { ...base, delivery: 'taken', ...(now - at < TAKEN_WINDOW ? { fresh: true } : {}) });

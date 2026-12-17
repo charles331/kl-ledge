@@ -1079,6 +1079,7 @@ export const en: Messages = {
       // The reply field's bottom row (#41, #39), approved by the owner on 2026-11-27.
       asideWait: (n: string) => `${n} is answering aside: you can send once it has answered.`,
       interruptName: (n: string) => `Interrupt ${n}`, askAside: 'Ask aside', btwNote: (n: string) => `Aside: ${n} answers without stopping, outside the thread`,
+      runShell: 'Run the command', shellNote: (n: string) => `Shell command: ${n} runs it as typed, without the model; the output joins its context`,
       dictate: 'Dictate', dictateTitle: 'Dictate (Win+H) · Windows voice typing', dictateUnavailable: 'Dictation is only available in Ledge Desktop.',
       noNote: 'This agent takes no message with a refusal: deny with N.', tooLong: (max) => `A note holds ${max} characters at most.`
     },
@@ -1145,6 +1146,10 @@ export const en: Messages = {
         waitsExternal: (text: string) => `waits on ${text}`
       },
       thinks: (n) => `${n} is thinking…`,
+      shell: {
+        tag: 'shell', running: 'Running…', none: 'No output', fold: 'Fold',
+        above: (n: number) => n === 1 ? '1 line above' : `${n} lines above`, code: (n: number) => `exit ${n}`
+      },
       aside: {
         tag: 'btw', head: (n) => `Aside · outside the thread, ${n} keeps working`, close: 'Close the aside',
         asking: (n) => `${n} is answering aside…`,

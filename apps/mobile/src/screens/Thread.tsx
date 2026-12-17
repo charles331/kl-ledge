@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { parseReply } from '@ledge/ui/reply/parse';
 import { copy } from '../copy';
 import { headline } from '../model/requests';
-import { composerState, messagesOf, TAKEN_WINDOW, threadItems, toolNames, type ThreadItem, type ToolLine } from '../model/thread';
+import { composerState, messagesOf, shellCommand, TAKEN_WINDOW, threadItems, toolNames, type ThreadItem, type ToolLine } from '../model/thread';
 import { cardMode } from '../model/cards';
 import { outcomeFor } from '../model/requestOutcome';
 import type { InboxItem } from '../model/requests';
@@ -39,6 +39,7 @@ import { EndErrorNotice, EndFooter, EndSheet } from './SessionClose';
 import { closeHeld, endedAtLabel, endingOf, lastEndOp, resumeHeld } from '../model/sessionEnd';
 import { buttonClass, iconButtonClass } from '../ui/Button';
 import { Icon } from '../ui/icons';
+import { ShellCard } from '../ui/ShellCard';
 import { PrChip } from './prs/forgeMarks';
 import { SessionName } from '@ledge/ui/ui/SessionName';
 
@@ -125,6 +126,7 @@ function Bubble({ item, store, storage, inPanel = false, onReconnect, keys = fal
       </div>
     );
     case 'task': return <TaskCard task={item.task} cut={item.cut} />;
+    case 'shell': return <ShellCard item={item} />;
     case 'capture': {
       const first = item.images[0];
       return (
@@ -291,10 +293,13 @@ export function Thread({ store, sessionId, storage, onReconnect, panel, forge }:
   const dialog = !!session.pending || session.state === 'waiting_input' || session.state === 'waiting_permission';
   const send = () => {
     const text = draft.trim();
-    if ((!text && images.items.length === 0) || !composer.enabled || replyProblem(draft) || !images.ready || (images.items.length > 0 && dialog)) return;
+    // A shell command goes alone: the images attached before it stay in the field for the next instruction (design-ux, row 1ebb69ac).
+    const command = draft.startsWith('!') && shellCommand(session.tool, text) !== null;
+    const held = !command && ((!text && images.items.length === 0) || !images.ready || (images.items.length > 0 && dialog));
+    if (held || !composer.enabled || replyProblem(draft)) return;
     setCleared(endOp);
-    const ids = images.ids();
-    const taken = images.clear();
+    const ids = command ? [] : images.ids();
+    const taken = command ? [] : images.clear();
     const sent = store.reply(sessionId, text, ids.length ? { attachments: ids } : {});
     if (!sent && taken.length) images.putBack(taken);
     else if (sent && taken.length) takenAtSend.current.set(sent, taken);
@@ -361,7 +366,7 @@ export function Thread({ store, sessionId, storage, onReconnect, panel, forge }:
         : ending.kind === 'open' && (asked.length > 0 || answered !== null)
         ? <TaskFoot store={store} session={session} tasks={asked} sent={answered} onSent={setAnswered} />
         : ending.kind === 'open'
-        ? <Reply name={session.name} focusAtEnd={focusOnOpen} composer={wide && physicalKeyboard() ? { ...composer, placeholder: `${composer.placeholder} · ${copy.sessions.keysHint}` } : composer} draft={draft} onDraft={changeDraft} onSend={send} fresh={fresh} taken={takenNow} checking={last?.phase === 'uncertain' && fresh} error={error} onReconnect={onReconnect} images={images} dialog={dialog}
+        ? <Reply name={session.name} tool={session.tool} focusAtEnd={focusOnOpen} composer={wide && physicalKeyboard() ? { ...composer, placeholder: `${composer.placeholder} · ${copy.sessions.keysHint}` } : composer} draft={draft} onDraft={changeDraft} onSend={send} fresh={fresh} taken={takenNow} checking={last?.phase === 'uncertain' && fresh} error={error} onReconnect={onReconnect} images={images} dialog={dialog}
           {...(state.daemon?.commands && session.tool === 'claude' && !session.readOnly ? { slash: { tool: copy.tools[session.tool], listing: state.commands[sessionId], ask: () => store.requestCommands(sessionId) } } : {})}
           alert={endError && <EndErrorNotice error={endError} fresh={fresh} onRetry={() => openSheet('close')} onReconnect={onReconnect} />}
           {...(modelSwitchable(state.daemon, session) ? { lead: <SessionModelChip store={store} session={session} />, leadNote: <SessionModelNote store={store} session={session} /> } : {})} />

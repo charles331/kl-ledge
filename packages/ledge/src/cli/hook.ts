@@ -165,7 +165,9 @@ export function mapHook(agent: Tool, eventName: string, payload: unknown, at: st
   const task = agent === 'claude' && event.helperId ? helperDescription(str(p.transcript_path), event.helperId) : undefined;
   // The agent's own conversation id, which `--resume` takes; a subagent's hooks share the session's, so they add none.
   const agentSessionId = !event.helperId ? str(p.session_id) : undefined;
-  return { id, event: { ...event, ...(task ? { task } : {}), ...(agentSessionId ? { agentSessionId } : {}) }, agent, ...(cwd ? { cwd } : {}) };
+  // Codex says `clear` for /clear but `startup` for /new, as for a launch: the daemon, which knows the conversation before, tells them apart.
+  const fresh = agent === 'codex' && event.name === 'SessionStart' && !event.helperId && p.source === 'startup';
+  return { id, event: { ...event, ...(task ? { task } : {}), ...(fresh ? { fresh: true as const } : {}), ...(agentSessionId ? { agentSessionId } : {}) }, agent, ...(cwd ? { cwd } : {}) };
 }
 
 /**
@@ -221,7 +223,8 @@ function mapEvent(eventName: string, p: Payload, at: string, launched: boolean):
     }
     // Codex: Esc on a running turn or on an approval. Like Claude's interrupted tool run, no Stop follows.
     case 'Interrupt': return { name: 'PostToolUseFailure', ...base, interrupt: true };
-    case 'SessionStart': return { name: 'SessionStart', ...base };
+    // `source` is `clear` for /clear and its alias /new; a launch, a resume and a compaction keep the conversation.
+    case 'SessionStart': return { name: 'SessionStart', ...base, ...(p.source === 'clear' && !agentId ? { cleared: true as const } : {}) };
     case 'UserPromptSubmit': return { name: 'UserPromptSubmit', ...base, ...promptText(p), ...transcript };
     case 'Stop': {
       // Codex in Plan mode stops with a null last message: the plan of that turn, read from its rollout, is the reply.
@@ -621,6 +624,21 @@ const SEND_MESSAGE_MS = 1500;
 const AGY_COMMAND_MS = 4000;
 /** A PostToolUse that carries images waits for the daemon to reduce and store them: past it, the images are dropped. */
 export const CAPTURE_HOOK_MS = 1000;
+/**
+ * A loaded machine can make the daemon take longer than a hook's first wait to accept it, and the event was lost (a Stop
+ * lost is the turn's reply missing from the thread). The hook tries once more within this many ms; a daemon that refuses
+ * (not running) is not waited for, so an agent without Ledge never slows down.
+ */
+export const HOOK_RETRY_MS = 900;
+
+/** connect(), tried once more on a connect timeout (see HOOK_RETRY_MS). */
+async function connectRetrying(port: number | undefined, timeoutMs: number, retryMs: number): Promise<Client> {
+  try { return await connect({ port, timeoutMs }); }
+  catch (e) {
+    if ((e as Error).message !== 'connect timeout' || retryMs <= 0) throw e;
+    return connect({ port, timeoutMs: retryMs });
+  }
+}
 
 const deny = (reason: string) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
 
@@ -746,7 +764,7 @@ async function storeImages(client: Client, images: Array<{ mime: ImageMime; data
  * on SessionStart, a session Ledge launched gets its identity as `additionalContext` (Claude Code and Codex read it);
  * that one hook waits for the daemon's snapshot, within a second.
  */
-export async function runHook(eventName: string, stdin: string, opts: { port?: number; timeoutMs?: number; tool?: Tool; where?: typeof agentWhere; agyNested?: () => boolean } = {}): Promise<string | undefined> {
+export async function runHook(eventName: string, stdin: string, opts: { port?: number; timeoutMs?: number; retryMs?: number; tool?: Tool; where?: typeof agentWhere; agyNested?: () => boolean } = {}): Promise<string | undefined> {
   const agent = opts.tool ?? 'claude';
   const label = agent === 'claude' ? eventName : `${agent} ${eventName}`;
   let mapped: MappedHook | null = null;
@@ -770,7 +788,9 @@ export async function runHook(eventName: string, stdin: string, opts: { port?: n
     const { images, dropped: cut } = agent === 'claude' && eventName === 'PostToolUse' ? toolImages((payload as Payload).tool_response) : { images: [], dropped: false };
     const timeoutMs = opts.timeoutMs ?? (identify ? 1000 : command && agent === 'agy' ? AGY_COMMAND_MS : intercept || command ? SEND_MESSAGE_MS : images.length ? CAPTURE_HOOK_MS : 100);
     deadline = Date.now() + timeoutMs;
-    const client = await connect({ port: opts.port, timeoutMs });
+    const client = await connectRetrying(opts.port, timeoutMs, opts.retryMs ?? HOOK_RETRY_MS);
+    // The work after the connection keeps its own wait, however long the connection took.
+    deadline = Date.now() + timeoutMs;
     // OpenRig runs its seats with their name in the environment, which the agent's hooks inherit.
     const seat = RigSeatNameSchema.safeParse(process.env.OPENRIG_SESSION_NAME);
     const stored = images.length ? await storeImages(client, images, deadline) : { ids: [], dropped: false };

@@ -7,7 +7,7 @@ import { useEditing, useScreenKeys, useScreenSize, useTui } from '../context.js'
 import { ChipsLine, useChips, useOpenImage, usePaste } from '../images.js';
 import { machineLabel, modelLabel, paneName, TOOL_NAME } from '../model/labels.js';
 import { cells, pad, row, type Line } from '../model/cells.js';
-import { anchorLine, cardsInView, markRig, selectedRig, threadImages, threadView } from '../model/thread.js';
+import { anchorLine, cardsInView, markRig, selectedRig, shellDraft, threadImages, threadView } from '../model/thread.js';
 import { useRigRow } from '@ledge/fleet/openrig';
 import type { DaemonClient } from '@ledge/fleet';
 import type { RigRow } from '@ledge/protocol';
@@ -141,7 +141,8 @@ function SessionView({ s }: { s: Session }) {
 
   /** false when refused at once: the field keeps the text. */
   const send = (text: string, { fromHistory }: { fromHistory: boolean }): boolean => {
-    const withImages = mode === 'reply' && !fromHistory && chips.items.length > 0;
+    // A `!` command goes alone: the images wait in the field for the next ordinary instruction (the mockup's rule).
+    const withImages = mode === 'reply' && !fromHistory && chips.items.length > 0 && !shellDraft(s, text);
     if (!text.trim() && !withImages) { setMode('read'); return true; }
     // An image still uploading or refused holds the send; a dialog question takes words only, the image waits.
     if (withImages && !chips.ready) return false;
@@ -230,9 +231,10 @@ function SessionView({ s }: { s: Session }) {
   const above = lines.length - view - up;
   const foot = up > 0 ? t.session.scrolled(above, up) : lines.length > view ? t.session.above(lines.length - view) : undefined;
   const confirm = confirmBar(s, t);
+  const shell = mode === 'reply' && shellDraft(s, draft);
   const keys: Array<readonly [string, string]> = confirm ? confirm.keys : flow.active ? flow.keys : mode === 'model' ? [['↑ ↓', t.keys.choose], ['← →', t.launch.effort], ['↵', t.keys.choose], ['esc', t.keys.cancel]]
     : mode !== 'read' && browsing ? [['↵', t.keys.resend], ['↑ ↓', t.keys.history], ['esc', t.keys.backToDraft]]
-    : mode !== 'read' ? [['↵', t.keys.sendOnly], ...(mode === 'reply' ? [['alt+v', t.keys.image] as const] : []), ['alt+↵', t.keys.newLine], ['esc', t.keys.keepAndLeave], ['↑ ↓', t.keys.lineHistory], ['ctrl ← →', t.keys.word], ['ctrl+u', t.keys.clear]]
+    : mode !== 'read' ? [['↵', shell ? t.keys.runCommand : t.keys.sendOnly], ...(mode === 'reply' ? [['alt+v', t.keys.image] as const] : []), ['alt+↵', t.keys.newLine], ['esc', t.keys.keepAndLeave], ['↑ ↓', t.keys.lineHistory], ['ctrl ← →', t.keys.word], ['ctrl+u', t.keys.clear]]
     : [['esc', t.keys.back], ...(p ? [['y n A', t.keys.answer] as const] : []), ...(rigEl ? [['↵', t.keys.write] as const, ...(!p && rigEl.reply ? [['r', t.keys.replyTo(rigEl.reply.peer.name)] as const] : []), ['b', t.keys.raw] as const] : [['r', t.keys.write] as const]), ['j k', t.keys.scroll], [t.keys.space, t.keys.unfold], ['d', t.keys.diffs], ['t', t.keys.terminal], ['a', adoptA ?? t.keys.attach], ['m', t.keys.model], ['i', t.keys.interrupt], ...(images.length ? [['o', t.keys.openImage] as const] : []), ...(failedRelief ? [['H', t.keys.retry] as const] : []), ...(decision ? [['D', t.keys.decide] as const] : [])];
   // The rows, in this order: the request (its keys left out while writing), the field, the thread with what is left, drawn
   // only with room for a line. The request is cut only when even that does not fit.
@@ -269,7 +271,7 @@ function SessionView({ s }: { s: Session }) {
       {p && request ? <PendingBox s={s} a={request} /> : null}
       <ChipsLine chips={chips.items} />
       {flow.active ? flow.view(columns, rows) : mode === 'reply' || mode === 'note'
-        ? <Field title={mode === 'note' ? t.session.noteTitle(s.name) : t.session.replyTitle(s.name)} value={draft} onChange={setDraft} onSubmit={send} onEscape={leave}
+        ? <Field title={shell ? t.session.shell.tag : mode === 'note' ? t.session.noteTitle(s.name) : t.session.replyTitle(s.name)} {...(shell ? { color: C.blue, note: t.session.shell.foot(s.name) } : {})} value={draft} onChange={setDraft} onSubmit={send} onEscape={leave}
           onBrowse={setBrowsing} history={kept.sent.get(s.id) ?? []} active placeholder={mode === 'note' ? t.session.noteFor(s.name) : t.session.replyTo(s.name)} />
         // Read: the draft kept, its first line dimmed; or what r does.
         : <TitledBox title={draft ? t.session.writeDraft : t.keys.write} foot={draft ? t.session.draftLines(draft.split('\n').length) : undefined} flexShrink={0}>

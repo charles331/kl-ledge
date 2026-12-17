@@ -10,5 +10,5 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
-  "devDependencies": { "@types/node": "^22.7.0" }
+  "devDependencies": { "@types/node": "^22.20.8" }
 }

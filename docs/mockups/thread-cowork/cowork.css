@@ -9,7 +9,8 @@
 .cw-turn { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .cw-side { display: none; }
 @container cwt (min-width: 1020px) {
-  .cw { grid-template-columns: minmax(0, 720px) 288px; column-gap: 40px; max-width: 1048px; }
+  /* An empty summary (no card) is not drawn and keeps no column: the thread stays centred (complement of 2026-12-17). */
+  .cw:has(> .cw-side) { grid-template-columns: minmax(0, 720px) 288px; column-gap: 40px; max-width: 1048px; }
   .cw-side { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 6px; align-self: start; }
   /* The work plan is the first card of the summary: its bar over the thread would say it twice. */
   :root[data-fil="cowork"] .session-thread > .todo-bar { display: none; }
@@ -22,7 +23,7 @@
   :root[data-fil="cowork"] .ide-reply.session-reply { padding-inline: calc((100cqw - 784px) / 2); }
 }
 @container cwm (min-width: 1068px) {
-  :root[data-fil="cowork"] .ide-reply.session-reply { padding-left: calc((100cqw - 1048px) / 2 - 12px); padding-right: calc((100cqw - 1048px) / 2 + 316px); }
+  :root[data-fil="cowork"] .session-main:has(.cw-side) .ide-reply.session-reply { padding-left: calc((100cqw - 1048px) / 2 - 12px); padding-right: calc((100cqw - 1048px) / 2 + 316px); }
 }
 
 /* ---------- What the person wrote: a bubble on the right ---------- */
@@ -182,3 +183,15 @@ button.cw-send.stop i { width: 10px; height: 10px; border-radius: 3px; backgroun
 :root[data-fil="cowork"] .ide-reply.session-reply > form:has(.cw-win-voice) { position: relative; }
 .cw-aside-wait { margin: 0; font-size: 13.5px; line-height: 20px; }
 .cw-aside-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; line-height: 19px; color: var(--at-ink2); }
+
+/* ---------- Complement of 2026-12-17: an empty summary keeps no column ---------- */
+/* Desktop's own thread-cowork.css, which app.css now brings in, sets the two columns whatever the summary holds; these rules
+   win over it so that a session with no card keeps the thread and the reply field centred, as the narrow view does. */
+@container cwt (min-width: 1020px) {
+  .cw:not(:has(> .cw-side)) { grid-template-columns: minmax(0, 1fr); column-gap: 0; max-width: 760px; }
+}
+@container cwm (min-width: 1068px) {
+  :root[data-fil="cowork"] .session-main:not(:has(.cw-side)) .ide-reply.session-reply { padding-inline: calc((100cqw - 784px) / 2); }
+}
+/* Today's Desktop draws the field's bottom row itself; the mockup's second copy of it is hidden. */
+:root[data-fil="cowork"] .ide-reply.session-reply > form > .cw-tools ~ .cw-tools { display: none; }

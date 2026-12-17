@@ -24,11 +24,11 @@ Talk to the owner in French. Code, comments, commit messages and these files sta
 | `scripts/`, `test/` | | Release scripts and their vitest files (`vitest.scripts.config.ts`) |
 | `docs/` | | Specs, plans, mockups, the tour |
 
-Workspace: `pnpm-workspace.yaml` (`packages/*`, `apps/*`). Package manager is `pnpm@10.12.1` (`packageManager` in the root `package.json`). Internal packages (`protocol`, `fleet`, `ui`, `seal`, `mobile`) stay at `0.1.0`. `pnpm version:set` does not stamp them.
+Workspace: `pnpm-workspace.yaml` (`packages/*`, `apps/*`). Package manager is `pnpm@10.12.1` (`packageManager` in the root `package.json`). Internal packages (`protocol`, `fleet`, `ui`, `seal`, `mobile`) are private and stay at `0.1.0`. `pnpm version:set` does not stamp them: they ship only inside a released artifact, which carries the version (`CONTRIBUTING.md`, `scripts/set-version.mjs`).
 
 ## Setup
 
-Node **24** is what CI (`.github/workflows/release.yml`) and Amplify (`amplify.yml`) install, and what the owner uses through nvm. Check `node -v` before testing: another `node` earlier on `PATH` will silently be 22. Published engines are lower: `@paradow/ledge` `>=22.13`, the relay `>=22` (the image is `node:22`).
+Node **24** is what CI (`.github/workflows/ci.yml`, `release.yml`) and Amplify (`amplify.yml`) install to build and test, and what the owner uses through nvm. Check `node -v` before testing: another `node` earlier on `PATH` will silently be 22. What runs Ledge is lower, and `engines` says so: `@paradow/ledge` `>=22.13` (`node:sqlite` unflagged; CI starts the CLI on 22.13.0), the relay `>=22` (its image is `node:22`; CI runs its tests and image builds on Node 22). There is no root `engines`: the relay's image installs the workspace on Node 22.
 
 ```sh
 nvm use 24
@@ -36,7 +36,7 @@ corepack enable
 pnpm install --frozen-lockfile
 ```
 
-`pnpm install` was run this way on Node 24.23.0. pnpm 10.12 prints that it ignored esbuild's install script even though `pnpm-workspace.yaml` sets `allowBuilds.esbuild: true`. Vitest still ran: the package ships its binary. If a later tool cannot spawn esbuild, `pnpm rebuild esbuild`.
+`pnpm install` runs esbuild's install script, which `onlyBuiltDependencies` in `pnpm-workspace.yaml` allows (pnpm 10.12 ignores the later name `allowBuilds`). `pnpm ignored-builds` lists none.
 
 `pnpm --filter @ledge/protocol build` does not fail: that package has no `build` script, and pnpm exits 0 with "None of the selected packages has a build script".
 
@@ -46,14 +46,16 @@ Root scripts (`package.json`):
 
 | Command | What it runs |
 |---|---|
-| `pnpm test` | `pnpm -r test`, then `vitest run --config vitest.scripts.config.ts` (`test/*.test.ts`) |
+| `pnpm test` | `pnpm -r --workspace-concurrency=1 test` (one project at a time: side by side, timing-bound tests time out), then `vitest run --config vitest.scripts.config.ts` (`test/*.test.ts`) |
 | `pnpm typecheck` | `pnpm -r typecheck` |
 | `pnpm build` | `pnpm -r build` (skips packages with no `build` script) |
 | `pnpm version:set <x.y.z>` | `node scripts/set-version.mjs` |
 
 One project: `pnpm --filter <name> test`, `typecheck`, and `build` or `test:e2e` only where that script exists. Names are the package names in the table, not the folder (`@paradow/ledge`, `desktop`, `overlay`, `@ledge/mobile`, `@paradow/ledge-relay`, `@ledge/site`).
 
-There is no lint or format script, and no ESLint, Prettier, Biome, rustfmt or Clippy config. Do not add one as a drive-by. `pnpm typecheck` is the static check.
+TypeScript has no formatter (no Prettier, and Biome's formatter is off) and no ESLint or Clippy config. `pnpm lint` runs Biome as a linter only (`biome.jsonc`): an opt-in list of rules that catch real bugs, no preset. CI's `lint` job shows its findings as annotations and fails the run on any of them. Do not add a rule or a formatter as a drive-by. `pnpm typecheck` is the main static check. The two crates keep rustfmt's default style: run `cargo fmt --all` before committing Rust.
+
+CI (`.github/workflows/ci.yml`) runs on every pull request (on its merge with the base branch) and on pushes to main, on Linux: `pnpm typecheck`, the tests (Desktop's in their own job), `cargo fmt --all --check` with the pinned Rust's rustfmt, the CLI's bundle started on Node 22.13, and the relay's tests and image builds on Node 22. Playwright (`e2e.yml`) and the Windows build are not in it.
 
 Verified on Node 24.23.0, from a clean tree:
 
@@ -65,12 +67,12 @@ Verified on Node 24.23.0, from a clean tree:
 - `@paradow/ledge` typecheck, `build` (tsup), and `vitest run test/tmux.test.ts` (14, tmux 3.5a)
 - `@paradow/ledge-relay` typecheck and `test` (216 passed, 8 skipped). `apps/relay/vitest.config.ts` forces `TERM=xterm`, because under `TERM=dumb` Node 22 and 24 both use readline `_ttyWriteDumb` and leave `\x7f` in the line.
 - `overlay`, `desktop`, `@ledge/mobile` typecheck
-- `cargo test -p ledge-native`: 49 passed on Linux, rustc 1.83
-- root `vitest run --config vitest.scripts.config.ts`: passes (7 files, 25 tests). The reply-field module is `docs/mockups/thread-cowork/composer-state.ts`, so it no longer collides with `Composer.tsx`
+- `cargo test -p ledge-native`: 49 passed on Linux, rustc 1.100.1 (the version `rust-toolchain.toml` pins)
+- root `vitest run --config vitest.scripts.config.ts`: passes (7 files, 26 tests). The reply-field module is `docs/mockups/thread-cowork/composer-state.ts`, so it no longer collides with `Composer.tsx`
 
 Not run here: `pnpm --filter desktop|overlay|@ledge/mobile test` (large jsdom suites), every `test:e2e` (Playwright), `pnpm --filter desktop tauri dev|build`, and a full `pnpm build`. Dev servers (`vite`, `astro dev`, `tsx src/main.ts`) were not started.
 
-`cargo test --workspace` also builds `apps/desktop/src-tauri`. On rustc 1.83 it fails immediately: `tauri-plugin-autostart` 2.7 needs Cargo edition 2024. CI runs it on `windows-latest` with `dtolnay/rust-toolchain@stable`, after `pnpm tauri build`. Say so when the Tauri crate was not built. `pnpm --filter desktop tauri dev|build` is the Windows app (WebView2, NSIS); it does not run from a Linux checkout.
+`cargo test --workspace` also builds `apps/desktop/src-tauri`. `rust-toolchain.toml` pins Rust 1.100.1 (the locked crates need 1.90 or later: Tauri 2.10, edition 2024); rustup picks it up, and the release workflow installs that version on `windows-latest`, then runs it after `pnpm tauri build`. Say so when the Tauri crate was not built. `pnpm --filter desktop tauri dev|build` is the Windows app (WebView2, NSIS); it does not run from a Linux checkout.
 
 Other commands that exist and were not started:
 
@@ -126,7 +128,7 @@ Any visible change to Desktop, the island, the phone app or `ledge tui` starts f
 
 History uses `type(scope): summary`, often with an issue: `fix(ledge): … (#82)`, `fix(daemon): #66 — …`, `chore(site): …`, `test(desktop): …`, `feat/…`. Scopes seen: `ledge`, `daemon`, `desktop`, `mobile`, `protocol`, `site`, `setup`, `agy`. Messages are English, imperative, and say why. Nothing enforces this (no commitlint, no hook).
 
-GitHub merges show up as `Merge pull request #N`. Branch names look like `fix/issue82-update-restart`. There is no PR template, issue template, `CONTRIBUTING.md`, `SECURITY.md`, CODEOWNERS, Dependabot or Renovate. The only workflow is `.github/workflows/release.yml` (`v*` tags and `workflow_dispatch`). It does not run on pull requests. Run the tests yourself.
+GitHub merges show up as `Merge pull request #N`. Branch names look like `fix/issue82-update-restart`. `CONTRIBUTING.md` and `SECURITY.md` sit at the root, the PR and issue templates in `.github/`. There is no CODEOWNERS. Dependabot (`.github/dependabot.yml`) opens weekly grouped minor and patch updates for npm, Cargo and the actions; majors are ignored for now. Tauri is left out on both sides (`tauri*` crates, `@tauri-apps/*`): its crates and npm packages must share their major.minor, so a Tauri bump is made by hand, `Cargo.lock` and `pnpm-lock.yaml` together. A Cargo update is not compiled by `ci.yml`: a release dry run proves it. Three workflows: `.github/workflows/ci.yml` on pull requests and main (see Commands), `e2e.yml` (the island's Playwright on pull requests and main that touch it, Desktop's and the phone's by hand), and `.github/workflows/release.yml` (`v*` tags and `workflow_dispatch`, whose dry run builds the Windows app). Run the tests yourself before pushing all the same.
 
 A release is an annotated `vMAJOR.MINOR.PATCH` tag, only with the owner's go. The workflow stamps that version, publishes `@paradow/ledge` (and the relay only once it has a licence other than the placeholder check in `scripts/relay-pack.mjs`), builds the Windows installer, and fast-forwards `production` for Railway. `pnpm version:set` writes the same version into Desktop, the notch, both crates, `Cargo.lock`, the CLI, the relay and the site. It does not touch `protocol`, `fleet`, `ui`, `seal` or `mobile`.
 

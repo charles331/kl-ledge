@@ -287,16 +287,14 @@ describe('relay server', () => {
     expect(events).toEqual([{ ev: 'refused', reason: 'bad_peer', count: 1 }]);
   });
 
-  it('aggregates refusals per reason and flushes the rest on close', async () => {
-    const { port, events } = await start({ refusedLogMs: 50 });
+  // The interval's own flush is countedLog's, tested with fake timers in log.test.ts: here no interval tick may fall
+  // between the refusals (a 50 ms one did, between two real connections, and split the count).
+  it('aggregates refusals per reason and flushes them on close', async () => {
+    const { port, events } = await start({ refusedLogMs: 60_000 });
     for (let i = 0; i < 3; i++) await refused(new WebSocket(`ws://127.0.0.1:${port}/autre`));
-    await new Promise((r) => setTimeout(r, 120));
-    expect(events.filter((e) => e.ev === 'refused')).toEqual([{ ev: 'refused', reason: 'bad_path', count: 3 }]);
-    await refused(new WebSocket(`ws://127.0.0.1:${port}/autre`));
+    expect(events.filter((e) => e.ev === 'refused')).toEqual([]);
     await relay!.close();
-    expect(events.filter((e) => e.ev === 'refused')).toEqual([
-      { ev: 'refused', reason: 'bad_path', count: 3 }, { ev: 'refused', reason: 'bad_path', count: 1 }
-    ]);
+    expect(events.filter((e) => e.ev === 'refused')).toEqual([{ ev: 'refused', reason: 'bad_path', count: 3 }]);
   });
 
   it('gives an http hook the routes it handles, keeping /healthz and the 404', async () => {

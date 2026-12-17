@@ -221,6 +221,30 @@ describe('History', () => {
     expect(h.items('s')).toEqual([]);
   });
 
+  it('clear drops what came before it, in memory and in the journal, and never reuses a turn', async () => {
+    const h = new History();
+    h.record('s', ev('UserPromptSubmit', { text: 'Avant' }));
+    h.record('s', ev('Stop', { text: 'Fini.' }, 1));
+    h.record('other', ev('UserPromptSubmit', { text: 'Ailleurs' }));
+    expect(h.clear('s', later(2))).toBe(true);
+    expect(h.items('s')).toEqual([]);
+    expect(h.items('other')).toHaveLength(1);
+    expect(h.clear('s', later(3))).toBe(false);
+    h.record('s', ev('UserPromptSubmit', { text: 'Après' }, 4));
+    expect(h.items('s')).toMatchObject([{ kind: 'prompt', id: 'prompt-2', text: 'Après' }]);
+    await h.flush();
+    const reloaded = new History(); await reloaded.load();
+    expect(reloaded.items('s')).toEqual(h.items('s'));
+  });
+
+  it('clear keeps a prompt of the new conversation whose hook came first', () => {
+    const h = new History();
+    h.record('s', ev('UserPromptSubmit', { text: 'Avant' }));
+    h.record('s', ev('UserPromptSubmit', { text: 'Après' }, 5));
+    h.clear('s', later(4));
+    expect(h.items('s').map(i => i.kind === 'prompt' && i.text)).toEqual(['Après']);
+  });
+
   it('persists one line per change, reloads with the last line winning, caps the memory and survives a bad line', async () => {
     const h = new History();
     h.record('s', ev('PreToolUse', { tool: 'Bash', text: 'Bash · ls', toolUseId: 'toolu_1' }));

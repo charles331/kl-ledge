@@ -1,0 +1,6 @@
+# Commits that only reformat, which git blame skips: git config blame.ignoreRevsFile .git-blame-ignore-revs
+# (GitHub's blame view reads this file by itself). A SHA here holds only if its pull request was merged with a
+# merge commit: a squash or a rebase gives the commit another SHA.
+
+# style(rust): cargo fmt (#96)
+2a9c9bad04370b5f057dfb0a96cdf2278eb76968

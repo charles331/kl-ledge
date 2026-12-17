@@ -1,5 +1,7 @@
 packages:
   - packages/*
   - apps/*
-allowBuilds:
-  esbuild: true
+# The dependencies allowed to run their install scripts (pnpm 10 runs none by default). esbuild's puts its native binary
+# in place. This is pnpm 10.12's name for the list: `allowBuilds`, a later pnpm's, is ignored by it without a warning.
+onlyBuiltDependencies:
+  - esbuild

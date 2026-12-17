@@ -1,11 +1,13 @@
+import { statSync } from 'node:fs';
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseRigPrompt, rigCommand, rigCommandResult, rigKey, type RigBlock, type RigCommand, type RigInfo } from '@ledge/protocol';
-import type { AttachmentRef, NoticeItem, PeerHeld, ReceivedItem, SentItem, SessionEvent, Task, TaskTransmission, ThreadItem, Tool, ToolItem } from '@ledge/protocol';
+import type { AttachmentRef, NoticeItem, PeerHeld, ReceivedItem, SentItem, SessionEvent, ShellItem, Task, TaskTransmission, ThreadItem, Tool, ToolItem } from '@ledge/protocol';
 import { paths } from '../paths.js';
 import { log } from '../log.js';
 import { filesOf } from './files.js';
 import { agentMessages, agyMessages } from './transcript.js';
+import type { ShellRun } from './shell.js';
 import { QUESTION_TOOLS } from './state.js';
 import { quote } from './tasks.js';
 import { crossSession, crossSessionNotices, stripNote, ledgeBody, ledgeMessages, ledgeNotice, ledgeTask, mailId, type CrossSessionNotice } from './crossSession.js';
@@ -44,10 +46,22 @@ export class History {
   private threads = new Map<string, ThreadItem[]>();
   private turns = new Map<string, number>();
   private synced = new Map<string, number>();
+  /** The last turn whose Stop the daemon received, by thread: that turn's end needs no reconciling. Kept with the
+   *  reconciled turn in `<id>.turn.json`, so a restart neither reconciles a stopped turn nor freezes a partial reply. */
+  private stopped = new Map<string, number>();
+  /** The turn reconcile() last read and the transcript's size then, by thread: read again only once it grew. */
+  private reconciledTurn = new Map<string, { turn: number; size: number }>();
+  /** The turn whose reply reconcile() wrote, by thread (a Stop that comes after replaces it; reconcile may update it). */
+  private reconciled = new Map<string, number>();
+  /** The threads whose markers file exists: a thread this version starts writes it with its first item, so a journal
+   *  without one after a restart is truly older than the markers. */
+  private marked = new Set<string>();
   private listeners = new Set<Listener>();
   private writes: Promise<void> = Promise.resolve();
   /** The rids of the cards Ledge's mailbox recorded: their result is the mailbox's, not the tool call's (their `via`, read back at load). */
   private readonly mailed = new Set<string>();
+  /** `<session>/<run key>` → the card a run Ledge typed was read into (`shell-ledge-…`): its later reads update that card. */
+  private readonly shellCards = new Map<string, string>();
   private readonly dir: string;
   /** The Ledge session a SendMessage address or a sender's name is, when it is one (peers.ts). */
   private readonly peerOf: (target: string) => string | undefined;
@@ -89,6 +103,16 @@ export class History {
       });
       this.threads.set(id, items);
       this.turns.set(id, items.reduce((n, it) => (typeof it.turn === 'number' ? Math.max(n, it.turn) : n), 0));
+      try {
+        const marks = JSON.parse(await readFile(join(this.dir, `${id}.turn.json`), 'utf8')) as { stopped?: unknown; reconciled?: unknown };
+        if (typeof marks.stopped === 'number') this.stopped.set(id, marks.stopped);
+        if (typeof marks.reconciled === 'number') this.reconciled.set(id, marks.reconciled);
+        this.marked.add(id);
+      } catch {
+        // No markers (a journal older than them, or unreadable): its last turn is taken as ended by its Stop, rather than
+        // risk making a reply of an intermediate message.
+        this.stopped.set(id, this.turns.get(id) ?? 0);
+      }
       if (lines > items.length || lost) this.compact(id, items);
     }
   }
@@ -117,7 +141,30 @@ export class History {
 
   forget(id: string): void {
     this.threads.delete(id); this.turns.delete(id);
-    this.writes = this.writes.then(() => rm(join(this.dir, `${id}.jsonl`), { force: true })).catch(e => log(`history not removed for ${id}: ${(e as Error).message}`));
+    // A session found again under the same id (an OpenRig seat) starts its turns over: nothing of the old one may hold.
+    this.stopped.delete(id); this.reconciledTurn.delete(id); this.reconciled.delete(id); this.marked.delete(id);
+    this.writes = this.writes.then(() => rm(join(this.dir, `${id}.jsonl`), { force: true })).then(() => rm(join(this.dir, `${id}.turn.json`), { force: true }))
+      .catch(e => log(`history not removed for ${id}: ${(e as Error).message}`));
+  }
+
+  /** Writes the thread's turn markers (see `stopped`). */
+  private saveMarks(id: string): void {
+    this.marked.add(id);
+    const marks = { stopped: this.stopped.get(id) ?? null, reconciled: this.reconciled.get(id) ?? null };
+    const file = join(this.dir, `${id}.turn.json`); const tmp = `${file}.tmp`;
+    this.writes = this.writes.then(() => mkdir(this.dir, { recursive: true })).then(() => writeFile(tmp, JSON.stringify(marks))).then(() => rename(tmp, file))
+      .catch(e => log(`turn markers not written for ${id}: ${(e as Error).message}`));
+  }
+
+  /** The agent dropped its conversation at `at` (/clear): so does the thread. What is dated after it stays, as hooks can
+   *  arrive out of order. The turn count goes on, so an id is never given twice. Says whether anything was dropped. */
+  clear(id: string, at: string): boolean {
+    const items = this.items(id);
+    const kept = items.filter(i => i.at > at);
+    if (kept.length === items.length) return false;
+    this.threads.set(id, kept);
+    this.compact(id, kept);
+    return true;
   }
 
   record(id: string, ev: SessionEvent): ThreadItem | undefined {
@@ -249,7 +296,7 @@ export class History {
         return this.put(id, { kind: 'reply', id: itemId, at: prev?.at ?? ev.at, turn: prev?.turn ?? turn, text: ev.text, ...(ev.helperId ? { helperId: ev.helperId } : {}) });
       }
       case 'Stop': {
-        if (!ev.helperId) this.settle(id, i => i.turn === turn && !i.helperId);
+        if (!ev.helperId) { this.settle(id, i => i.turn === turn && !i.helperId); this.stopped.set(id, turn); this.reconciled.delete(id); this.saveMarks(id); }
         if (ev.streamed) return undefined;
         return ev.text ? this.put(id, { kind: 'reply', id: `reply-${turn}`, at: ev.at, turn, text: ev.text }) : undefined;
       }
@@ -266,6 +313,9 @@ export class History {
         // Claude's placeholder stop for a backgrounded Task: never started, no transcript, the parent's reply as report.
         // With a transcript it is a real helper whose start was lost (a daemon restart): it gets its row.
         if (!prev && !ev.transcriptPath) return undefined;
+        // Nor a stop with no start and no agent type: Claude Code's own background model calls (its prompt suggestion,
+        // whose « report » is the next prompt it suggests to the user) are no helper of the session's.
+        if (!prev && !ev.tool) return undefined;
         const row = prev && prev.kind === 'helper' ? prev : { kind: 'helper' as const, id: ev.helperId, at: ev.at, turn, task: ev.task ?? '', ...(ev.tool ? { agentType: ev.tool } : {}), state: 'working' as const };
         this.put(id, { ...row, state: 'exited' });
         this.settle(id, i => i.helperId === ev.helperId);
@@ -283,7 +333,7 @@ export class History {
     if (!opts.force && now - (this.synced.get(key) ?? 0) < SYNC_MS) return [];
     this.synced.set(key, now);
     const items = this.items(id);
-    const since = opts.helperId ? items.find(i => i.id === opts.helperId)?.at : [...items].reverse().find(i => i.kind === 'prompt' || i.kind === 'received' || (i.kind === 'notice' && !i.outgoing))?.at; // an outgoing task card is mid-turn: not an anchor
+    const since = opts.helperId ? items.find(i => i.id === opts.helperId)?.at : [...items].reverse().find(i => i.kind === 'prompt' || i.kind === 'received' || i.kind === 'shell' || (i.kind === 'notice' && !i.outgoing))?.at; // an outgoing task card is mid-turn: not an anchor
     if (!since) return []; // a daemon that joined mid-turn: the old tail would flood the thread
     const have = new Set(items.map(i => i.id));
     const turn = this.turns.get(id) ?? 0;
@@ -294,6 +344,104 @@ export class History {
       added.push(this.put(id, { kind: 'message', id: `msg-${m.id}`, at: m.at, turn, text: m.text, ...(opts.helperId ? { helperId: opts.helperId } : {}) }));
     }
     return added;
+  }
+
+  /**
+   * The turn is over (the pane waits for a prompt, a new prompt came, the session ended) but its Stop never reached the
+   * daemon, as a hook lost on a loaded machine: the agent's last message, read from the transcript, is the turn's reply,
+   * and its actions still running are settled, as Stop does. A turn whose Stop came is left alone; a Stop that comes
+   * later replaces this reply (same id), and a later read with more words updates it. `final` (a new prompt, the end)
+   * reads the transcript whatever its size.
+   *
+   * The markers, per thread: `stopped` S (last turn whose Stop came) and `reconciled` R (turn whose reply this wrote), kept
+   * in `<id>.turn.json`; `reconciledTurn` (the transcript size last read, in memory) and `marked` (that file exists).
+   * T is the current turn. Each row is a test in test/lost-stop.test.ts.
+   *
+   * | # | Event                                          | Markers after                    | reconcile(T) then        |
+   * |---|------------------------------------------------|----------------------------------|--------------------------|
+   * | 1 | a thread's first item                          | file written (S, R none)         | may reconcile            |
+   * | 2 | a new real prompt opens T+1                    | unchanged (S, R are older turns) | may reconcile T+1        |
+   * | 3 | Stop for T, with or without text               | S = T, R none                    | no-op                    |
+   * | 4 | PaneIdle, transcript partial or missing        | R = T if it wrote a reply        | reply = last message     |
+   * | 5 | PaneIdle again, same transcript size           | unchanged                        | no-op (no read)          |
+   * | 6 | PaneIdle or final once the transcript grew     | R = T                            | reply updated            |
+   * | 7 | Stop for T after a reconcile                   | S = T, R none                    | Stop's reply kept, no-op |
+   * | 8 | a helper's hand-back prompt mid-turn           | unchanged (server: not an end)   | not called               |
+   * | 9 | restart, markers file present                  | S, R read back; size forgotten   | as before; first read    |
+   * |10 | restart, journal without markers (older)       | S = last turn, file written next | no-op for it; T+1 may    |
+   * |11 | restart, markers file unreadable               | as 10                            | as 10                    |
+   * |12 | forget (session removed), then same id again   | all dropped, both files removed  | as 1                     |
+   * |13 | turn 0 (no prompt yet), or a reply not ours    | unchanged                        | no-op                    |
+   */
+  reconcile(id: string, path: string, opts: { final?: boolean; tool?: Tool } = {}): ThreadItem | undefined {
+    const turn = this.turns.get(id) ?? 0;
+    if (turn === 0 || this.stopped.get(id) === turn) return undefined;
+    // The pane at rest is reported on every poll: the transcript is read again only once it grew (its last words may be
+    // written after the first report, or not yet at all).
+    let size = -1;
+    try { size = statSync(path).size; } catch { /* not written yet */ }
+    const last0 = this.reconciledTurn.get(id);
+    if (!opts.final && last0?.turn === turn && last0.size === size) return undefined;
+    this.reconciledTurn.set(id, { turn, size });
+    if (size < 0) return undefined;
+    const mine = (i: ThreadItem) => i.turn === turn && !i.helperId;
+    const had = this.items(id).find(i => i.kind === 'reply' && mine(i));
+    // A reply that is not ours (Codex streams its own, a hand-back's report…): the turn has it.
+    if (had && this.reconciled.get(id) !== turn) return undefined;
+    this.sync(id, path, { force: true, ...(opts.tool ? { tool: opts.tool } : {}) });
+    this.settle(id, i => mine(i));
+    const last = [...this.items(id)].reverse().find(i => i.kind === 'message' && mine(i));
+    if (!last || last.kind !== 'message') return had;
+    if (had && had.kind === 'reply' && had.text === last.text) return had;
+    if (this.reconciled.get(id) !== turn) { this.reconciled.set(id, turn); this.saveMarks(id); }
+    return this.put(id, { kind: 'reply', id: `reply-${turn}`, at: last.at, turn, text: last.text });
+  }
+
+  /**
+   * Ledge typed a `!` command into the session (docs/mockups/ledge-shell-mode.md): its card, « running » until the
+   * transcript gives the run (recordShell). At rest it opens an exchange of its own; `midTurn` (Codex runs it at once
+   * while the agent works) puts it in the running one.
+   */
+  recordShellTyped(id: string, command: string, at: string, how: { midTurn: boolean }): ThreadItem {
+    // A quick command may already be read from the transcript while Ledge was checking its typing: that card is the one.
+    const done = this.items(id).find((i): i is ShellItem => i.kind === 'shell' && !i.id.startsWith('shell-ledge-') && i.command === command.trim() && i.at >= at);
+    if (done) return done;
+    const turn = this.nextShellTurn(id, how.midTurn);
+    return this.put(id, { kind: 'shell', id: `shell-ledge-${at}`, at, turn, command: command.trim(), status: 'running' });
+  }
+
+  /**
+   * A shell-mode run read from the transcript. It updates the card it already has, else completes the running card Ledge
+   * typed for the same command before it started, else is a new card when it started at or after `since` (older runs
+   * predate the watch).
+   */
+  recordShell(id: string, run: ShellRun, how: { since: string; midTurn: boolean }): ThreadItem | undefined {
+    const items = this.items(id);
+    const alias = `${id}/${run.key}`;
+    const result = { command: run.command, status: run.exitCode !== undefined && run.exitCode !== 0 ? 'failed' as const : 'success' as const,
+      ...(run.output !== undefined ? { output: run.output } : {}), ...(run.stderr !== undefined ? { stderr: run.stderr } : {}),
+      ...(run.exitCode !== undefined ? { exitCode: run.exitCode } : {}), ...(run.durationMs !== undefined ? { durationMs: run.durationMs } : {}) };
+    const cardId = this.shellCards.get(alias) ?? `shell-${run.key}`;
+    // Else the oldest card Ledge typed for that very command and still running, sent at or before this run started: an
+    // older run of the same command (before the watch, or a previous one) never completes a newer card.
+    const prev = items.find((i): i is ShellItem => i.kind === 'shell' && i.id === cardId)
+      ?? items.find((i): i is ShellItem => i.kind === 'shell' && i.status === 'running' && i.id.startsWith('shell-ledge-') && i.command === run.command && run.at >= i.at);
+    if (prev) {
+      this.shellCards.set(alias, prev.id);
+      const { kind, id: itemId, at, turn, helperId } = prev;
+      const next: ShellItem = { kind, id: itemId, at, turn, ...(helperId ? { helperId } : {}), ...result };
+      return JSON.stringify(next) === JSON.stringify(prev) ? prev : this.put(id, next);
+    }
+    if (run.at < how.since) return undefined;
+    return this.put(id, { kind: 'shell', id: cardId, at: run.at, turn: this.nextShellTurn(id, how.midTurn), ...result });
+  }
+
+  /** A shell card's turn: the running one mid-turn, else a new one, which the agent's reply on it (Claude) then shares. */
+  private nextShellTurn(id: string, midTurn: boolean): number {
+    const turn = this.turns.get(id) ?? 0;
+    if (midTurn) return turn;
+    this.turns.set(id, turn + 1);
+    return turn + 1;
   }
 
   /** The mailbox has a message to send: its card, `sending`. A card of that id already (Claude's own PreToolUse) stays, marked as the mailbox's. */
@@ -449,6 +597,7 @@ export class History {
     const items = [...this.items(id)];
     const at = items.findIndex(i => i.id === item.id);
     if (at >= 0) items[at] = item; else items.push(item);
+    if (!this.marked.has(id)) this.saveMarks(id);
     this.threads.set(id, items.length > MAX_ITEMS ? items.slice(items.length - MAX_ITEMS) : items);
     for (const l of this.listeners) { try { l(id, item); } catch (e) { log(`history listener failed: ${(e as Error).message}`); } }
     const line = JSON.stringify(item) + '\n';

@@ -7,6 +7,7 @@ import { Store } from '../src/daemon/store.js';
 import { startServer } from '../src/daemon/server.js';
 import { createOmpHost } from '../src/daemon/omp/host.js';
 import { connect } from '../src/client.js';
+import { History } from '../src/daemon/history.js';
 import type { Tmux } from '../src/tmux.js';
 import { until } from './helpers.js';
 
@@ -81,6 +82,38 @@ describe('server: OMP sessions', () => {
     await until(() => store.get(id)!.lastReply?.text === 'done: second turn');
     await c.close();
   });
+  it('/new and /clear start a new conversation instead of reaching the model, which empties the thread', async () => {
+    await srv.close(); const history = new History({ dir: join(dir, 'history') });
+    const env = async () => ({ ...process.env });
+    srv = await startServer({ store, tmux: noTmux, port: 0, home: dir, history, agentEnv: env, omp: createOmpHost({ store, env, dir: join(dir, 'omp'), command: FAKE }) });
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    c.send({ type: 'session.launch', tool: 'omp', cwd: dir });
+    const { id } = await c.next('session.launched');
+    for (const command of ['/new', ' /clear ']) {
+      c.send({ type: 'session.reply', id, text: 'say hello' });
+      await until(() => !!store.get(id)!.lastReply && store.get(id)!.state === 'idle', 3000);
+      expect(history.items(id).length).toBeGreaterThan(0);
+      c.send({ type: 'session.reply', id, text: command });
+      expect(await c.next('session.thread', 3000)).toEqual({ type: 'session.thread', id, items: [] });
+      expect(store.get(id)).toMatchObject({ state: 'idle', agentSessionId: 'fake-session-2', agentSessionFile: expect.stringContaining('fake-session-2.jsonl') });
+      expect(store.get(id)).not.toHaveProperty('lastReply');
+    }
+    expect(cmdTypes().filter(x => x.cmd?.type === 'new_session')).toHaveLength(2);
+    expect(JSON.stringify(cmdTypes().filter(x => x.cmd?.type === 'prompt'))).not.toMatch(/\/new|\/clear/);
+    await c.close();
+  });
+
+  it('/new is refused while OMP works: neither sent to it nor queued', async () => {
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    c.send({ type: 'session.launch', tool: 'omp', cwd: dir });
+    const { id } = await c.next('session.launched');
+    store.upsert({ ...store.get(id)!, state: 'working' });
+    c.send({ type: 'session.reply', id, text: '/new' });
+    expect(await c.next('error', 3000)).toMatchObject({ id, code: 'not_offered' });
+    expect(cmdTypes().some(x => x.cmd?.type === 'new_session' || x.cmd?.type === 'follow_up')).toBe(false);
+    await c.close();
+  });
+
   it('session.answer gives OMP\'s ask every answer at once; a stale request id is refused and nothing is written', async () => {
     const c = await connect({ port: srv.port }); await c.next('snapshot');
     c.send({ type: 'session.launch', tool: 'omp', cwd: dir, prompt: 'ask two things' });

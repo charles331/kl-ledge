@@ -224,3 +224,27 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 /* The harnesses' logos and gauges (docs/mockups/ledge-harness-usage.html): the providers' real logos carry their own colour. */
 :root { --u-gauge: color-mix(in srgb, var(--foreground) 42%, transparent); --u-track: color-mix(in srgb, var(--foreground) 9%, transparent); }
 :root[data-theme="dark"] { --u-gauge: color-mix(in srgb, var(--foreground) 48%, transparent); --u-track: color-mix(in srgb, var(--foreground) 11%, transparent); }
+
+/* The agent's shell mode « ! » (docs/mockups/ledge-shell-mode-phone-tui.md §1): a command's card on the person's side, read as
+   a terminal; the field while it holds « !… », its frame blue and its text mono, the note under it. */
+.sh-row { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sh-card { width: 94%; display: flex; flex-direction: column; overflow: hidden; border: 1px solid color-mix(in srgb, var(--color-info) 40%, var(--color-line)); border-radius: 16px 16px 4px 16px; background: var(--color-surface); }
+.sh-row.failed .sh-card { border-color: color-mix(in srgb, var(--color-danger-fg) 50%, var(--color-line)); }
+.sh-cmd { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; }
+.sh-tag { flex: none; display: inline-flex; align-items: center; height: 19px; margin-top: 1px; padding: 0 8px; border-radius: 10px; background: color-mix(in srgb, var(--color-info) 16%, transparent); color: var(--color-info); font: 500 11.5px/19px var(--font-mono); }
+.sh-cmd code { min-width: 0; font: 13px/21px var(--font-mono); color: var(--color-fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sh-dollar { color: var(--color-info); font-weight: 600; }
+.sh-more { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-top: 1px solid var(--color-line); font-size: 12.5px; color: var(--color-muted); text-align: left; }
+.sh-more svg { width: 13px; height: 13px; transition: transform .15s; }
+.sh-more[aria-expanded=true] svg { transform: rotate(90deg); }
+.sh-out { margin: 0; padding: 8px 12px 10px; border-top: 1px solid var(--color-line); font: 12px/17px var(--font-mono); color: var(--color-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sh-out .err { color: var(--color-danger-fg); }
+.sh-wait { display: flex; align-items: center; gap: 8px; padding: 9px 12px 10px; border-top: 1px solid var(--color-line); font-size: 13px; color: var(--color-muted); }
+.sh-spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--color-info) 30%, transparent); border-top-color: var(--color-info); animation: sh-turn .8s linear infinite; }
+@keyframes sh-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sh-spin { animation: none; } .sh-more svg { transition: none; } }
+.sh-meta { font-size: 12px; line-height: 16px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.sh-code { font-weight: 600; color: var(--color-danger-fg); }
+.sh-field textarea { border-color: color-mix(in srgb, var(--color-info) 70%, transparent) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-info) 14%, transparent); font-family: var(--font-mono); font-size: 14.5px; }
+.sh-note { display: flex; align-items: flex-start; gap: 7px; padding-top: 7px; font-size: 12px; line-height: 17px; color: var(--color-muted); }
+.sh-note .sh-tag { margin-top: -1px; }

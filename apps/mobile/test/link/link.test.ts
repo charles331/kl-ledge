@@ -108,7 +108,7 @@ function reachesOf(link: PhoneLink) {
 }
 
 const parsed = (pc: FakePc) => pc.received.map((t) => JSON.parse(t) as unknown);
-const afterReady = (watched: string | null) => [{ type: 'snapshot.request' }, { type: 'session.watch', id: watched }];
+const afterReady = (watched: string | null) => [{ type: 'client.hello', thread: ['shell'] }, { type: 'snapshot.request' }, { type: 'session.watch', id: watched }];
 
 describe('PhoneLink', () => {
   it('pairs, pins the PC of the offer, then opens the channel', async () => {
@@ -269,14 +269,14 @@ describe('PhoneLink', () => {
     expect(link.state()).toBe('pairing');
   });
 
-  it('after each ready, asks for a snapshot then watches the last session asked for', async () => {
+  it('after each ready, says the late kinds it reads, asks for a snapshot, then watches the last session asked for', async () => {
     const { pc, link } = await ready();
-    await until(() => pc.received.length === 2, 'snapshot.request and session.watch');
+    await until(() => pc.received.length === 3, 'client.hello, snapshot.request and session.watch');
     expect(parsed(pc)).toEqual(afterReady(null));
     expect(await link.send({ type: 'session.watch', id: 's1' })).toBe(true);
     pc.sendFrame({ k: 'rekey' });
-    await until(() => pc.received.length === 5, 'the second ready');
-    expect(parsed(pc).slice(2)).toEqual([{ type: 'session.watch', id: 's1' }, ...afterReady('s1')]);
+    await until(() => pc.received.length === 7, 'the second ready');
+    expect(parsed(pc).slice(3)).toEqual([{ type: 'session.watch', id: 's1' }, ...afterReady('s1')]);
   });
 
   it('delivers PC messages to its listeners, ignores an invalid one, and logs nothing of it', async () => {
@@ -298,7 +298,7 @@ describe('PhoneLink', () => {
     await pc.reconnect();
     await until(() => link.state() === 'ready', 'ready');
     expect(hellos()).toBe(1);
-    await until(() => pc.received.length === 2, 'snapshot.request and session.watch');
+    await until(() => pc.received.length === 3, 'client.hello, snapshot.request and session.watch');
     expect(parsed(pc)).toEqual(afterReady('s2'));
   });
 

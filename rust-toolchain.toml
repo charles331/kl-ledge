@@ -1,0 +1,6 @@
+# The Rust that builds Ledge Desktop and ledge-native, here and in the release workflow (which reads this file), so a
+# build does not change with the stable of the day. 1.100.1 built and tested v0.73.2; the locked crates need 1.90 or
+# later (Tauri 2.10 and its plugins, edition 2024). Raise it on purpose, in its own commit, after a release dry run.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"

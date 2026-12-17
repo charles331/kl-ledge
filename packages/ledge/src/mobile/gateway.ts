@@ -7,7 +7,11 @@ import {
   ATTACHMENT_MAX, OperationIdSchema, PHONE_PROTOCOL, PhoneClientMessageSchema, pushEndpointAllowed, RefusalCodeSchema, UNTYPABLE, backendOf, isArchived, pendingKey,
   LEDGE_GIVER, SEMVER, pcSubject, PHONE_PROJECTS_MAX, type CloseHow, type ClientMessage, type PhoneTask, type Task, type OperationReason, type OperationStatus, type PhoneClientMessage, type PhoneServerMessage, type ServerMessage, type Session, type ThreadItem, type HarnessUsage, type UsagePrefs } from '@ledge/protocol';
 import { AdoptFailureSchema, adoptPlan, ModelRefusalSchema, type HumanAnswer, type ModelRefusal, type OpenRigAnswered, type OpenRigAsksChanged, type Tool } from '@ledge/protocol';
-import { PHONE_LAUNCH_MULTI, type OmpApproval, type PhoneLaunch, type RepoInfo } from '@ledge/protocol';
+import { itemsFor, PHONE_LAUNCH_MULTI, type OmpApproval, type PhoneLaunch, type RepoInfo } from '@ledge/protocol';
+
+/** A phone app older than its daemon would drop a whole thread on a late item kind (LATE_THREAD_KINDS, the `!` command):
+ *  a device gets only the kinds its app named in its `client.hello`. */
+const KNOWS_NONE: ReadonlySet<string> = new Set();
 import { NO_PROJECT, placeSessions, sessionOrderKey, sortSessions } from '@ledge/protocol';
 import { PHONE_FORGE_MESSAGE_MAX, PhoneForgeActErrorSchema, type ForgeStateMessage } from '@ledge/protocol';
 import { forgeSubject, phoneForgeDetail, phoneForgeState } from './forge.js';
@@ -54,6 +58,8 @@ export interface PhoneGateway {
 
 /** What one device follows; forgotten whole when the device goes. */
 interface Follower {
+  /** The late thread item kinds its app reads (`client.hello`). */
+  knows?: ReadonlySet<string>;
   /** Asked for a snapshot: gets every session's update and removal. */
   subscribed: boolean;
   /** The session whose terminal and thread it shows. */
@@ -245,6 +251,7 @@ export function createPhoneGateway(deps: {
     if (!f) followers.set(deviceId, f = { subscribed: false, watching: null, reads: new Map(), visible: false });
     return f;
   };
+  const phoneItems = (deviceId: string, items: readonly ThreadItem[]): ThreadItem[] => itemsFor(items, followers.get(deviceId)?.knows ?? KNOWS_NONE);
   const forget = (deviceId: string) => {
     terminals?.deviceGone(deviceId);
     followers.delete(deviceId);
@@ -1400,6 +1407,9 @@ export function createPhoneGateway(deps: {
         const r = deps.routines?.().find(x => x.id === msg.routine);
         return push(deviceId, r ? { type: 'routine.detail', id: msg.routine, routine: toPhoneRoutineDetail(r) } : { type: 'routine.detail', id: msg.routine, gone: true });
       }
+      case 'client.hello':
+        follower(deviceId).knows = new Set(msg.thread);
+        return;
       case 'snapshot.request':
         follower(deviceId).subscribed = true;
         push(deviceId, snapshot(deviceId), 'snapshot');
@@ -1408,7 +1418,7 @@ export function createPhoneGateway(deps: {
         return sendTasks(deviceId);
       case 'session.thread': {
         if (!live(msg.id)) return push(deviceId, { type: 'error', code: 'unknown_session', request: msg.type });
-        push(deviceId, { type: 'session.thread', id: msg.id, ...toPhoneThread(deps.thread(msg.id) ?? []) });
+        push(deviceId, { type: 'session.thread', id: msg.id, ...toPhoneThread(phoneItems(deviceId, deps.thread(msg.id) ?? [])) });
         return push(deviceId, { type: 'session.checklist', id: msg.id, checklist: checklistOf(msg.id).list }, `session.checklist:${msg.id}`);
       }
       case 'session.pending': {
@@ -1612,8 +1622,11 @@ export function createPhoneGateway(deps: {
 
   /** A main-thread checklist update, already in the thread: its watchers get the new list, the followers the session when its summary moved. */
   const checklistChanged = (id: string, item: ThreadItem) => {
-    if (item.kind !== 'tool' || item.helperId !== undefined || !TODO_TOOLS.has(item.tool) || !checklists.has(id)) return;
-    const before = checklists.get(id)!;
+    if (item.kind === 'tool' && item.helperId === undefined && TODO_TOOLS.has(item.tool)) refreshChecklist(id);
+  };
+  const refreshChecklist = (id: string) => {
+    const before = checklists.get(id);
+    if (!before) return;
     const now = computeChecklist(id);
     checklists.set(id, now);
     if (JSON.stringify(now.list) !== JSON.stringify(before.list)) {
@@ -1746,12 +1759,18 @@ export function createPhoneGateway(deps: {
               if (f.watching === m.id) push(deviceId, { type: 'session.preview', id: m.id, lines: [...m.lines] }, `session.preview:${m.id}`);
             }
             return;
+          // A thread replaced whole: the agent cleared its conversation.
+          case 'session.thread': {
+            for (const [deviceId, f] of followers) if (f.watching === m.id) push(deviceId, { type: 'session.thread', id: m.id, ...toPhoneThread(phoneItems(deviceId, m.items)) });
+            refreshChecklist(m.id);
+            return;
+          }
           case 'session.thread.item': {
             checklistChanged(m.id, m.item);
             const watchers = [...followers].filter(([, f]) => f.watching === m.id);
             if (watchers.length === 0) return;
             const { item, cut } = toPhoneItem(m.item);
-            for (const [deviceId] of watchers) push(deviceId, { type: 'session.thread.item', id: m.id, item, ...(cut ? { cut: true as const } : {}) });
+            for (const [deviceId] of watchers) if (phoneItems(deviceId, [m.item]).length) push(deviceId, { type: 'session.thread.item', id: m.id, item, ...(cut ? { cut: true as const } : {}) });
             return;
           }
           default:

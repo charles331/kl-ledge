@@ -57,6 +57,19 @@ describe('phone gateway: the checklist', () => {
     expect(updated[0]!.session.checklist).toEqual({ done: 2, total: 3, current: 'Ship it' });
   });
 
+  it('a cleared thread empties the watcher\'s thread, its checklist and the summary', async () => {
+    const g = await watching();
+    const before = g.got('dev1').length;
+    g.threads.set('a', []);
+    g.gw.forward({ type: 'session.thread', id: 'a', items: [] });
+    await flush();
+    const got = g.got('dev1').slice(before);
+    expect(ofType(got, 'session.thread')).toEqual([{ type: 'session.thread', id: 'a', items: [], cut: [], more: false }]);
+    expect(ofType(got, 'session.checklist')).toEqual([{ type: 'session.checklist', id: 'a', checklist: null }]);
+    expect(ofType(got, 'session.updated')[0]!.session).not.toHaveProperty('checklist');
+    expect(g.got('dev2')).toEqual([]);
+  });
+
   it('a new text for a pending task reaches the watcher only', async () => {
     const g = await watching();
     const got = await g.add(update([...PLAN.slice(0, 2), { content: 'Ship it today', status: 'pending' }]));
