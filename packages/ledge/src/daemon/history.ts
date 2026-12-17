@@ -53,6 +53,9 @@ export class History {
   private reconciledTurn = new Map<string, { turn: number; size: number }>();
   /** The turn whose reply reconcile() wrote, by thread (a Stop that comes after replaces it; reconcile may update it). */
   private reconciled = new Map<string, number>();
+  /** The threads whose markers file exists: a thread this version starts writes it with its first item, so a journal
+   *  without one after a restart is truly older than the markers. */
+  private marked = new Set<string>();
   private listeners = new Set<Listener>();
   private writes: Promise<void> = Promise.resolve();
   /** The rids of the cards Ledge's mailbox recorded: their result is the mailbox's, not the tool call's (their `via`, read back at load). */
@@ -104,6 +107,7 @@ export class History {
         const marks = JSON.parse(await readFile(join(this.dir, `${id}.turn.json`), 'utf8')) as { stopped?: unknown; reconciled?: unknown };
         if (typeof marks.stopped === 'number') this.stopped.set(id, marks.stopped);
         if (typeof marks.reconciled === 'number') this.reconciled.set(id, marks.reconciled);
+        this.marked.add(id);
       } catch {
         // No markers (a journal older than them, or unreadable): its last turn is taken as ended by its Stop, rather than
         // risk making a reply of an intermediate message.
@@ -138,13 +142,14 @@ export class History {
   forget(id: string): void {
     this.threads.delete(id); this.turns.delete(id);
     // A session found again under the same id (an OpenRig seat) starts its turns over: nothing of the old one may hold.
-    this.stopped.delete(id); this.reconciledTurn.delete(id); this.reconciled.delete(id);
+    this.stopped.delete(id); this.reconciledTurn.delete(id); this.reconciled.delete(id); this.marked.delete(id);
     this.writes = this.writes.then(() => rm(join(this.dir, `${id}.jsonl`), { force: true })).then(() => rm(join(this.dir, `${id}.turn.json`), { force: true }))
       .catch(e => log(`history not removed for ${id}: ${(e as Error).message}`));
   }
 
   /** Writes the thread's turn markers (see `stopped`). */
   private saveMarks(id: string): void {
+    this.marked.add(id);
     const marks = { stopped: this.stopped.get(id) ?? null, reconciled: this.reconciled.get(id) ?? null };
     const file = join(this.dir, `${id}.turn.json`); const tmp = `${file}.tmp`;
     this.writes = this.writes.then(() => mkdir(this.dir, { recursive: true })).then(() => writeFile(tmp, JSON.stringify(marks))).then(() => rename(tmp, file))
@@ -347,6 +352,26 @@ export class History {
    * and its actions still running are settled, as Stop does. A turn whose Stop came is left alone; a Stop that comes
    * later replaces this reply (same id), and a later read with more words updates it. `final` (a new prompt, the end)
    * reads the transcript whatever its size.
+   *
+   * The markers, per thread: `stopped` S (last turn whose Stop came) and `reconciled` R (turn whose reply this wrote), kept
+   * in `<id>.turn.json`; `reconciledTurn` (the transcript size last read, in memory) and `marked` (that file exists).
+   * T is the current turn. Each row is a test in test/lost-stop.test.ts.
+   *
+   * | # | Event                                          | Markers after                    | reconcile(T) then        |
+   * |---|------------------------------------------------|----------------------------------|--------------------------|
+   * | 1 | a thread's first item                          | file written (S, R none)         | may reconcile            |
+   * | 2 | a new real prompt opens T+1                    | unchanged (S, R are older turns) | may reconcile T+1        |
+   * | 3 | Stop for T, with or without text               | S = T, R none                    | no-op                    |
+   * | 4 | PaneIdle, transcript partial or missing        | R = T if it wrote a reply        | reply = last message     |
+   * | 5 | PaneIdle again, same transcript size           | unchanged                        | no-op (no read)          |
+   * | 6 | PaneIdle or final once the transcript grew     | R = T                            | reply updated            |
+   * | 7 | Stop for T after a reconcile                   | S = T, R none                    | Stop's reply kept, no-op |
+   * | 8 | a helper's hand-back prompt mid-turn           | unchanged (server: not an end)   | not called               |
+   * | 9 | restart, markers file present                  | S, R read back; size forgotten   | as before; first read    |
+   * |10 | restart, journal without markers (older)       | S = last turn, file written next | no-op for it; T+1 may    |
+   * |11 | restart, markers file unreadable               | as 10                            | as 10                    |
+   * |12 | forget (session removed), then same id again   | all dropped, both files removed  | as 1                     |
+   * |13 | turn 0 (no prompt yet), or a reply not ours    | unchanged                        | no-op                    |
    */
   reconcile(id: string, path: string, opts: { final?: boolean; tool?: Tool } = {}): ThreadItem | undefined {
     const turn = this.turns.get(id) ?? 0;
@@ -572,6 +597,7 @@ export class History {
     const items = [...this.items(id)];
     const at = items.findIndex(i => i.id === item.id);
     if (at >= 0) items[at] = item; else items.push(item);
+    if (!this.marked.has(id)) this.saveMarks(id);
     this.threads.set(id, items.length > MAX_ITEMS ? items.slice(items.length - MAX_ITEMS) : items);
     for (const l of this.listeners) { try { l(id, item); } catch (e) { log(`history listener failed: ${(e as Error).message}`); } }
     const line = JSON.stringify(item) + '\n';

@@ -31,7 +31,7 @@ describe('a turn whose Stop never reached the daemon', () => {
     h.record('a', e);
   };
 
-  it('gets its reply from the transcript once the turn is over, the same thread a delivered Stop gives', () => {
+  it('row 4: gets its reply from the transcript once the turn is over, the same thread a delivered Stop gives', () => {
     const delivered = new History();
     for (const e of [PROMPT, PRE, STOP]) hook(delivered, e);
     const lost = new History();
@@ -44,7 +44,7 @@ describe('a turn whose Stop never reached the daemon', () => {
     expect(lost.items('a').find(i => i.id === 'toolu_1')).toMatchObject({ status: 'unknown' });
   });
 
-  it('a Stop that comes after all (the hook retried) replaces it: no second reply', () => {
+  it('row 7: a Stop that comes after all (the hook retried) replaces it: no second reply', () => {
     const h = new History();
     for (const e of [PROMPT, PRE]) hook(h, e);
     h.reconcile('a', TRANSCRIPT);
@@ -53,7 +53,7 @@ describe('a turn whose Stop never reached the daemon', () => {
     expect(h.items('a').filter(i => i.kind === 'reply').map(i => i.id)).toEqual(['reply-1']);
   });
 
-  it('a turn whose Stop came is left alone, even one that ended without text', () => {
+  it('row 3: a turn whose Stop came is left alone, even one that ended without text', () => {
     const h = new History();
     for (const e of [PROMPT, PRE, { ...STOP, text: undefined }]) hook(h, e);
     const before = shape(h.items('a'));
@@ -61,7 +61,7 @@ describe('a turn whose Stop never reached the daemon', () => {
     expect(shape(h.items('a'))).toEqual(before);
   });
 
-  it('the pane at rest reported before the transcript has the last words: read again once it grew (review a69505fd)', () => {
+  it('rows 4-6: the pane at rest reported before the transcript has the last words: read again once it grew (review a69505fd)', () => {
     const path = join(process.env.LEDGE_HOME!, 'live.jsonl');
     const lines = readFileSync(TRANSCRIPT, 'utf8').trim().split('\n');
     const h = new History();
@@ -76,12 +76,37 @@ describe('a turn whose Stop never reached the daemon', () => {
     writeFileSync(path, lines.join('\n') + '\n');
     h.reconcile('a', path);
     expect(h.items('a').filter(i => i.kind === 'reply')).toMatchObject([{ id: 'reply-1', text: 'Les 12 tests de notify passent.' }]);
+    // `final` reads whatever the size, and changes nothing more here.
+    expect(h.reconcile('a', path, { final: true })).toMatchObject({ id: 'reply-1', text: 'Les 12 tests de notify passent.' });
+    expect(h.items('a').filter(i => i.kind === 'reply')).toHaveLength(1);
+  });
+
+  it('row 2: a turn after a stopped one is reconciled; the stopped one keeps its reply', () => {
+    const h = new History();
+    for (const e of [PROMPT, PRE, STOP]) hook(h, e);
+    // The transcript goes on with turn 2's answer.
+    const path = join(process.env.LEDGE_HOME!, 'two.jsonl');
+    const turn2 = { parentUuid: 'a-3', isSidechain: false, type: 'assistant', message: { id: 'msg_3', role: 'assistant', content: [{ type: 'text', text: 'Tour deux fini.' }] }, uuid: 'a-4', timestamp: '2026-12-17T13:10:40.000Z' };
+    writeFileSync(path, readFileSync(TRANSCRIPT, 'utf8') + JSON.stringify(turn2) + '\n');
+    hook(h, ev('UserPromptSubmit', '2026-12-17T13:10:30.000Z', { text: 'Et maintenant ?' }));
+    h.reconcile('a', path, { final: true });
+    expect(h.items('a').filter(i => i.kind === 'reply').map(i => [i.id, i.text])).toEqual([['reply-1', 'Les 12 tests de notify passent.'], ['reply-2', 'Tour deux fini.']]);
+  });
+
+  it('row 13: turn 0 has nothing to reconcile; a reply that is not reconcile\'s (Codex streams its own) is kept', () => {
+    const h = new History();
+    expect(h.reconcile('a', TRANSCRIPT, { final: true })).toBeUndefined();
+    expect(h.items('a')).toEqual([]);
+    h.record('a', PROMPT);
+    h.record('a', { name: 'AgentMessage', at: '2026-12-17T13:10:03.000Z', source: 'hook', messageId: 'm1', text: 'Réponse diffusée.' });
+    expect(h.reconcile('a', TRANSCRIPT, { final: true })).toBeUndefined();
+    expect(h.items('a').filter(i => i.kind === 'reply').map(i => i.text)).toEqual(['Réponse diffusée.']);
   });
 
   describe('across a daemon restart (review 33ad71d4)', () => {
     const restart = async (h: History, dir: string) => { await h.flush(); const next = new History({ dir }); await next.load(); return next; };
 
-    it('a turn whose Stop came without text stays untouched', async () => {
+    it('row 9 (with row 3): a turn whose Stop came without text stays untouched', async () => {
       const dir = mkdtempSync(join(tmpdir(), 'ledge-lost-stop-r-'));
       const h = new History({ dir });
       for (const e of [PROMPT, PRE, { ...STOP, text: undefined }]) hook(h, e);
@@ -92,7 +117,7 @@ describe('a turn whose Stop never reached the daemon', () => {
       expect(shape(after.items('a'))).toEqual(before);
     });
 
-    it('a partial reply reconciled before it is still brought up to the last words after it', async () => {
+    it('row 9 (with row 6): a partial reply reconciled before it is still brought up to the last words after it', async () => {
       const dir = mkdtempSync(join(tmpdir(), 'ledge-lost-stop-r-'));
       const path = join(dir, 'live.jsonl');
       const lines = readFileSync(TRANSCRIPT, 'utf8').trim().split('\n');
@@ -107,17 +132,43 @@ describe('a turn whose Stop never reached the daemon', () => {
       expect(after.items('a').filter(i => i.kind === 'reply')).toMatchObject([{ id: 'reply-1', text: 'Les 12 tests de notify passent.' }]);
     });
 
-    it('a journal written before the markers existed: its last turn is taken as ended, never given a made-up reply', async () => {
+    it('row 10: a journal written before the markers existed: its last turn is taken as ended, never given a made-up reply', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'ledge-lost-stop-r-'));
+      // Its journal alone, as an older daemon wrote it: no markers file beside it.
+      writeFileSync(join(dir, 'a.jsonl'), [
+        { kind: 'prompt', id: 'prompt-1', at: PROMPT.at, turn: 1, text: PROMPT.text },
+        { kind: 'tool', id: 'toolu_1', at: PRE.at, turn: 1, tool: 'Bash', label: 'pnpm test notify', status: 'success', files: [] }
+      ].map(i => JSON.stringify(i) + '\n').join(''));
+      const after = new History({ dir }); await after.load();
+      expect(after.reconcile('a', TRANSCRIPT, { final: true })).toBeUndefined();
+      expect(after.items('a').some(i => i.kind === 'reply')).toBe(false);
+      // Its next turn is this version's: the markers file is written, and a lost Stop there is reconciled.
+      after.record('a', ev('UserPromptSubmit', '2026-12-17T13:10:24.000Z', { text: 'Et maintenant ?' }));
+      await after.flush();
+      expect(JSON.parse(readFileSync(join(dir, 'a.turn.json'), 'utf8'))).toEqual({ stopped: 1, reconciled: null });
+      // Turn 1 was never synced here: the transcript's words after turn 2's prompt are turn 2's.
+      expect(after.reconcile('a', TRANSCRIPT, { final: true })).toMatchObject({ id: 'reply-2', text: 'Les 12 tests de notify passent.' });
+    });
+
+    it('row 11: a markers file that cannot be read counts as none (row 10)', async () => {
       const dir = mkdtempSync(join(tmpdir(), 'ledge-lost-stop-r-'));
       const h = new History({ dir });
       for (const e of [PROMPT, PRE]) hook(h, e);
       await h.flush();
+      writeFileSync(join(dir, 'a.turn.json'), '{ not json');
       const after = new History({ dir }); await after.load();
       expect(after.reconcile('a', TRANSCRIPT, { final: true })).toBeUndefined();
-      expect(after.items('a').some(i => i.kind === 'reply')).toBe(false);
     });
 
-    it('forget() takes the markers away with the journal', async () => {
+    it('rows 1 and 9: a session this version started, restarted during its first turn, still gets its lost Stop reconciled (review e925294f)', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'ledge-lost-stop-r-'));
+      const h = new History({ dir });
+      for (const e of [PROMPT, PRE]) hook(h, e);
+      const after = await restart(h, dir);
+      expect(after.reconcile('a', TRANSCRIPT)).toMatchObject({ id: 'reply-1', text: 'Les 12 tests de notify passent.' });
+    });
+
+    it('row 12: forget() takes the markers away with the journal', async () => {
       const dir = mkdtempSync(join(tmpdir(), 'ledge-lost-stop-r-'));
       const h = new History({ dir });
       for (const e of [PROMPT, PRE, STOP]) hook(h, e);
@@ -127,7 +178,7 @@ describe('a turn whose Stop never reached the daemon', () => {
     });
   });
 
-  it('a session forgotten then found again under the same id (an OpenRig seat) starts clean: its new turn 1 is reconciled', () => {
+  it('row 12: a session forgotten then found again under the same id (an OpenRig seat) starts clean: its new turn 1 is reconciled', () => {
     const h = new History();
     for (const e of [PROMPT, PRE, STOP]) hook(h, e);
     h.forget('a');
@@ -137,7 +188,7 @@ describe('a turn whose Stop never reached the daemon', () => {
     expect(h.items('a').find(i => i.kind === 'reply')).toMatchObject({ id: 'reply-1', text: 'Les 12 tests de notify passent.' });
   });
 
-  it('on the daemon: a helper\'s report handed back mid-turn (<agent-message>) does not end the turn (review faefb053)', async () => {
+  it('row 8, on the daemon: a helper\'s report handed back mid-turn (<agent-message>) does not end the turn (review faefb053)', async () => {
     const tmux = { async hasSession() { return true; }, async listSessions() { return []; }, async capture() { return ''; }, async setOption() {}, attachArgs: (n: string) => ['attach', n] } as unknown as Tmux;
     const store = new Store();
     const at0 = '2026-12-17T13:09:00.000Z';
