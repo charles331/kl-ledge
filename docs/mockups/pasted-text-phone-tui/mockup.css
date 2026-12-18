@@ -49,3 +49,4 @@ body { font-family: 'Geist Variable', 'Geist', system-ui, sans-serif; background
 .tui .red { color: var(--red); } .tui .green { color: var(--green); } .tui .line { color: var(--line); }
 .tui b { font-weight: 700; } .tui .tb { background: var(--bar); display: inline-block; width: 100%; } .tui .sel { background: var(--sel); display: inline-block; width: 100%; }
 .tui .key { background: var(--key); padding: 0 3px; border-radius: 3px; }
+.pa-label.pa-empty { padding-bottom: 8px; }

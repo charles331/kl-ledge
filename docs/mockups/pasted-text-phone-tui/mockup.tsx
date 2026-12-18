@@ -39,9 +39,9 @@ function Pasted({ p, opened = false }: { p: Extract<Part, { kind: 'pasted' }>; o
   const long = folds(p);
   const [open, setOpen] = useState(opened);
   return (
-    <section className="pa-block" aria-label={p.cut ? N.ariaCut : N.aria(p.lines)}>
-      <span className="pa-label"><Clip />{p.cut ? N.labelCut : N.label(p.lines)}</span>
-      <pre className={long && !open ? 'pa-text folded' : 'pa-text'}>{p.text}</pre>
+    <section className="pa-block" aria-label={!p.lines ? N.ariaEmpty : p.cut ? N.ariaCut : N.aria(p.lines)}>
+      <span className={p.lines ? 'pa-label' : 'pa-label pa-empty'}><Clip />{!p.lines ? N.empty : p.cut ? N.labelCut : N.label(p.lines)}</span>
+      {p.lines > 0 && <pre className={long && !open ? 'pa-text folded' : 'pa-text'}>{p.text}</pre>}
       {long && <button type="button" className="pa-more" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chevron" />{open ? N.fold : N.showAll}</button>}
     </section>
   );
@@ -53,7 +53,7 @@ function Me({ text, open = false, cut = false }: { text: string; open?: boolean;
   const pasted = parts.some(p => p.kind === 'pasted');
   return (
     <div className="flex flex-col items-end gap-1">
-      <div className={`max-w-[94%] rounded-2xl rounded-br-[4px] bg-raised p-3.5 text-body [overflow-wrap:anywhere] ${pasted ? 'pa-me w-[94%]' : 'whitespace-pre-wrap'}`}>
+      <div className={`max-w-[94%] rounded-2xl rounded-br-[4px] bg-raised p-3.5 text-body [overflow-wrap:anywhere] ${pasted ? `pa-me ${parts.some(p => p.kind === 'pasted' && p.lines > 0) ? 'w-[94%]' : ''}` : 'whitespace-pre-wrap'}`}>
         {pasted ? parts.map((p, i) => p.kind === 'typed' ? <p key={i} className="pa-typed">{p.text}</p> : <Pasted key={i} p={p} opened={open} />) : text}
       </div>
       {cut && <div className="text-meta text-muted">{copy.thread.cut}</div>}
@@ -121,7 +121,10 @@ const phones: Shot[] = [
     node: <Phone name="Rex" sub="fix/relay-push"><Agent text={S.severalReply} /><Time label="10:26" /><Me text={S.only} /><Tools n={1} names={['Grep']} /><Agent text={S.onlyReply} /></Phone> },
   { id: 'tel-coupe', title: fr ? '6 · Un collage raccourci par le PC' : '6 · A paste shortened by the PC',
     caption: fr ? 'Le PC n’envoie au téléphone que les 8 192 premiers caractères : le bloc va jusqu’à la coupure, replié comme les autres, sous « Collé » sans nombre de lignes, et « Message raccourci » suit la bulle, comme aujourd’hui.' : 'The PC sends the phone only the first 8,192 characters: the block runs to the cut, folded like the others, under “Pasted” with no line count, and “Message shortened” follows the bubble, as today.',
-    node: <Phone name="Rex" sub="fix/relay-push"><Time label="10:06" /><Me text={CUT} cut /></Phone> }
+    node: <Phone name="Rex" sub="fix/relay-push"><Time label="10:06" /><Me text={CUT} cut /></Phone> },
+  { id: 'tel-vide', title: fr ? '10 · Une consigne qui n’est qu’un collage vide' : '10 · An instruction that is only an empty paste',
+    caption: fr ? 'Rien que des lignes blanches : la bulle garde le libellé seul, « Collé · vide ». À côté de mots tapés, un collage vide disparaît.' : 'Only blank lines: the bubble keeps the label alone, “Pasted · empty”. Beside typed words, an empty paste disappears.',
+    node: <Phone name="Mila" sub="main"><Time label="11:40" /><Me text={S.blank} /><Agent text={S.blankReply} /></Phone> }
 ];
 
 /* ───────────── `ledge tui` ───────────── */
@@ -148,6 +151,7 @@ const BAR: Seg = ['  │ ', 'coral'];
 const paste = (p: Extract<Part, { kind: 'pasted' }>, open = false): Seg[][] => {
   const all = p.text.split('\n');
   const shown = folds(p) && !open ? all.slice(0, FOLD_SHOW) : all;
+  if (!p.lines) return [[BAR, [N.tagEmpty, 'faint']]];
   const rows: Seg[][] = [[BAR, [N.tag(p.lines), 'faint']]];
   for (const l of shown) {
     if (!l) { rows.push([['  │', 'coral']]); continue; }
@@ -207,7 +211,10 @@ const tuis: Shot[] = [
     node: <TuiFil /> },
   { id: 'tui-deplie', title: fr ? '9 · ledge tui : le long collage déplié' : '9 · ledge tui: the long paste unfolded',
     caption: fr ? 'Toutes ses lignes ; une ligne trop longue continue sous « ↪ ». Espace le replie.' : 'All its lines; a line too long goes on under “↪”. Space folds it.',
-    node: <TuiDeplie /> }
+    node: <TuiDeplie /> },
+  { id: 'tui-vide', title: fr ? '11 · ledge tui : une consigne qui n’est qu’un collage vide' : '11 · ledge tui: an instruction that is only an empty paste',
+    caption: fr ? '« Vous », puis le filet avec « collé · vide » seul.' : '“You”, then the rule with “pasted · empty” alone.',
+    node: <pre>{bar('ledge › ⎇ main › Mila · WSL')}{'\n'}{'\n'}{R([...promptRows('11:40', S.blank), ...prose(S.blankReply)])}{'\n'}{keys(READ_KEYS)}</pre> }
 ];
 
 /* ───────────── The page ───────────── */

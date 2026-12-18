@@ -24,9 +24,9 @@ const trimLines = (lines: string[]): string[] => {
  */
 export function pastedParts(prompt: string): Part[] {
   const out: Part[] = [];
-  let typed: string[] = [], pasted: string[] | null = null;
+  let typed: string[] = [], pasted: string[] | null = null, blank = false;
   const flushTyped = () => { const l = trimLines(typed); typed = []; if (l.length) out.push({ kind: 'typed', text: l.join('\n') }); };
-  const flushPasted = (cut = false) => { const l = trimLines(pasted ?? []); pasted = null; if (l.length) out.push({ kind: 'pasted', text: l.join('\n'), lines: l.length, ...(cut ? { cut: true as const } : {}) }); };
+  const flushPasted = (cut = false) => { const l = trimLines(pasted ?? []); pasted = null; if (l.length) out.push({ kind: 'pasted', text: l.join('\n'), lines: l.length, ...(cut ? { cut: true as const } : {}) }); else blank = true; };
   for (const line of prompt.split('\n')) {
     const t = line.trim();
     if (pasted === null && OPEN.test(t)) { flushTyped(); pasted = []; continue; }
@@ -35,6 +35,8 @@ export function pastedParts(prompt: string): Part[] {
   }
   if (pasted !== null) flushPasted(true);
   flushTyped();
+  // A prompt that is only a blank paste keeps an empty block (« Collé · vide »); beside typed words a blank paste is dropped.
+  if (!out.length && blank) out.push({ kind: 'pasted', text: '', lines: 0 });
   return out;
 }
 

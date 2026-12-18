@@ -12,3 +12,4 @@
 .pa-more svg { transition: transform .15s; }
 .pa-more[aria-expanded=true] svg { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .pa-more svg { transition: none; } }
+.pa-label.pa-empty { padding-bottom: 7px; }

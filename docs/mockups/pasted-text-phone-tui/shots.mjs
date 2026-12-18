@@ -25,7 +25,7 @@ async function shot(id, theme, lang = 'fr') {
   await context.close();
 }
 
-const ids = ['tel-court', 'tel-long', 'tel-deplie', 'tel-plusieurs', 'tel-seul', 'tel-coupe', 'tui-court', 'tui-fil', 'tui-deplie'];
+const ids = ['tel-court', 'tel-long', 'tel-deplie', 'tel-plusieurs', 'tel-seul', 'tel-coupe', 'tui-court', 'tui-fil', 'tui-deplie', 'tel-vide', 'tui-vide'];
 for (const theme of ['dark', 'light']) for (const id of ids) await shot(id, theme);
 await shot('tel-long', 'dark', 'en');
 await shot('tui-fil', 'dark', 'en');

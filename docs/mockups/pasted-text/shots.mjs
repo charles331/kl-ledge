@@ -45,6 +45,7 @@ for (const theme of ['dark', 'light']) {
   await shot(`plusieurs-${theme}`, `s=rex&theme=${theme}`, { size: [1600, 1700], bubble: 2 });
   await shot(`seul-${theme}`, `s=rex&theme=${theme}`, { size: [1600, 1700], bubble: 3 });
   await shot(`sujet-${theme}`, `s=mila&theme=${theme}`);
+  await shot(`vide-${theme}`, `s=mila&theme=${theme}`, { bubble: 1 });
 }
 await shot('fil-dark-en', 's=rex&theme=dark&lang=en', { size: [1600, 1700], top: true });
 await shot('long-dark-en', 's=rex&theme=dark&lang=en', { size: [1600, 1700], bubble: 1 });

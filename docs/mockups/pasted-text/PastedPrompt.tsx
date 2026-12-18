@@ -21,9 +21,9 @@ function Pasted({ p }: { p: Extract<Part, { kind: 'pasted' }> }): JSX.Element {
   const long = folds(p);
   const [open, setOpen] = useState(false);
   return (
-    <section className="pa-block" aria-label={W.aria(p.lines)}>
-      <span className="pa-label"><Clip />{W.label(p.lines)}</span>
-      <pre className={long && !open ? 'pa-text folded' : 'pa-text'}>{p.text}</pre>
+    <section className="pa-block" aria-label={p.lines ? W.aria(p.lines) : W.ariaEmpty}>
+      <span className={p.lines ? 'pa-label' : 'pa-label pa-empty'}><Clip />{p.lines ? W.label(p.lines) : W.empty}</span>
+      {p.lines > 0 && <pre className={long && !open ? 'pa-text folded' : 'pa-text'}>{p.text}</pre>}
       {long && (
         <button type="button" className="pa-more" aria-expanded={open} onClick={() => setOpen(o => !o)}>
           <Chevron />{open ? W.fold : W.showAll}

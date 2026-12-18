@@ -10,6 +10,8 @@ export const WORDS = {
     label: (n: number) => `Collé · ${n} ${plural(n, 'ligne', 'lignes')}`,
     /** A paste the PC cut: the phone does not know how many lines it has. */
     labelCut: 'Collé', ariaCut: 'Texte collé',
+    /** A prompt that is only a blank paste. */
+    empty: 'Collé · vide', ariaEmpty: 'Texte collé, vide', tagEmpty: 'collé · vide',
     aria: (n: number) => `Texte collé, ${n} ${plural(n, 'ligne', 'lignes')}`,
     showAll: 'Tout afficher', fold: 'Replier',
     tag: (n: number) => `collé · ${n} ${plural(n, 'ligne', 'lignes')}`,
@@ -18,6 +20,7 @@ export const WORDS = {
   en: {
     label: (n: number) => `Pasted · ${n} ${plural(n, 'line', 'lines')}`,
     labelCut: 'Pasted', ariaCut: 'Pasted text',
+    empty: 'Pasted · empty', ariaEmpty: 'Pasted text, empty', tagEmpty: 'pasted · empty',
     aria: (n: number) => `Pasted text, ${n} ${plural(n, 'line', 'lines')}`,
     showAll: 'Show all', fold: 'Fold',
     tag: (n: number) => `pasted · ${n} ${plural(n, 'line', 'lines')}`,
@@ -80,6 +83,8 @@ export const SAMPLES = {
     severalReply: "Celle d'aujourd'hui. Celle d'hier écrit `label` au lieu de `name`, une date en secondes et `push` en texte.",
     only: P("Notes — revue du relais, 16/12\n- Les jetons de session expirent après 30 jours.\n- Un appareil retiré perd l'accès au message suivant.\n- Les journaux sont gardés 7 jours, sans corps de message."),
     onlyReply: "Noté. Les journaux sont déjà gardés 7 jours ; les jetons expirent aujourd'hui après 90 jours. Je passe à 30 ?",
+    blank: P('\n   \n'),
+    blankReply: 'Le collage est arrivé vide : il ne contient que des lignes blanches. Tu peux le recoller ?',
     mila: P('Résumé de la réunion produit : priorités de janvier\n1. Le partage de session entre deux machines.\n2. Les captures dans le fil.'),
     milaTopic: 'Résumé de la réunion produit : priorités de janvier'
   },
@@ -92,6 +97,8 @@ export const SAMPLES = {
     severalReply: "Today's. Yesterday's writes `label` instead of `name`, a date in seconds and `push` as text.",
     only: P('Notes — relay review, 12/16\n- Session tokens expire after 30 days.\n- A removed device loses access at the next message.\n- Logs are kept 7 days, with no message body.'),
     onlyReply: 'Noted. Logs are already kept 7 days; tokens expire after 90 days today. Shall I move it to 30?',
+    blank: P('\n   \n'),
+    blankReply: 'The paste arrived empty: it holds only blank lines. Can you paste it again?',
     mila: P('Product meeting summary: January priorities\n1. Sharing a session between two machines.\n2. Captures in the thread.'),
     milaTopic: 'Product meeting summary: January priorities'
   }

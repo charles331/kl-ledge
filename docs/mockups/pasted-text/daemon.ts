@@ -45,7 +45,10 @@ const threads: Record<string, ThreadItem[]> = {
   ],
   mila: [
     prompt('m1', -900, 1, S.mila),
-    reply('m2', -880, 1, lang === 'fr' ? 'Bien reçu. Par quoi veux-tu commencer ?' : 'Got it. Where do you want to start?')
+    reply('m2', -880, 1, lang === 'fr' ? 'Bien reçu. Par quoi veux-tu commencer ?' : 'Got it. Where do you want to start?'),
+    // A prompt that is only a blank paste (row ae14171d): the block keeps its label, « Collé · vide ».
+    prompt('m3', -300, 2, S.blank),
+    reply('m4', -290, 2, S.blankReply)
   ]
 };
 

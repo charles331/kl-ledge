@@ -114,6 +114,20 @@ priorités de janvier ».
   collage. Il s'affichera dans une bulle « Vous » sous la forme d'un bloc « Collé · N lignes », replié. C'est exact, et
   plus lisible qu'aujourd'hui.
 
+## 5 bis. Une consigne qui n'est qu'un collage vide (complément, à valider par Guillaume)
+
+Cas rare, défensif : Claude Code écrirait un collage qui ne contient que des lignes blanches.
+- **À côté de mots tapés**, le collage vide disparaît : seuls les mots s'affichent, sans bloc.
+- **Si la consigne n'est que ce collage vide**, la bulle garde le bloc avec son libellé seul, « Collé · vide », sans
+  contenu ni bouton. Dans la TUI : « Vous  hh:mm », puis le filet avec « collé · vide ». On voit qu'une consigne est partie
+  et pourquoi elle n'a rien à montrer.
+- La session ne tire pas de sujet de cette consigne.
+- Textes : « Collé · vide » / « Pasted · empty » ; lecteurs d'écran « Texte collé, vide » / « Pasted text, empty » ; TUI
+  « collé · vide » / « pasted · empty ».
+- Captures : `ledge-pasted-text-vide-*` (Desktop), `-tel-vide-*`, `-tui-vide-*`.
+- Écartés : aucune bulle (la réponse de l'agent arriverait sans ce qui l'a déclenchée) ; une bulle vide (on dirait un
+  bug).
+
 ## 6. Question pour toi
 
 1. **Les messages OpenRig** : leur collage est retiré sans rien montrer, comme aujourd'hui (**je le recommande**), ou leur
