@@ -85,11 +85,11 @@ export function Surface({ screenH, screenW = window.innerWidth, client, dnd, isl
     return () => document.removeEventListener('visibilitychange', sync);
   }, [dispatch]);
 
-  // Daemon changes drive the island: a request queues, a finish or an error becomes a 6 s notice, every change plays its cue.
+  // Daemon changes drive the island: a request queues, a finish or an error becomes a 6 s notice. Their cues are Desktop's
+  // (useSounds): the island only ticks an answer given on it, and only while it shows.
   const player = useMemo(() => soundPlayer ?? createSilentPlayer(), [soundPlayer]);
-  const sounds = useSounds({ player, dnd, status });
+  const sounds = useSounds({ player, dnd, visible });
   const asks = useDaemonAsks({ sessions, status, lastError, dnd, dispatch, onChange: c => {
-    sounds.onChange(c);
     if (!live.current.visible) return;
     if (c.kind === 'finished' && live.current.finished) dispatch({ type: 'notice', id: c.id, kind: 'finished' });
     // A failed decision keeps its request (the card says why): only a turn that stopped on its own is an error notice.

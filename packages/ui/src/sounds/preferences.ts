@@ -62,6 +62,14 @@ export function createSoundPrefs(prefix: string, opts: SoundPrefsOptions = {}) {
   }
   /** Test hook: forget the module state (the next read reloads from storage). */
   function resetSoundPrefsForTests(): void { finished = loadFinished(); sounds = loadSounds(); emit(); }
+  // Desktop's settings and the island are two windows on one storage: a change made in one reaches the other only as a
+  // `storage` event, and without it the island kept playing after the sounds were turned off in Desktop.
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', e => {
+      if (e.key !== null && e.key !== SOUNDS_KEY && e.key !== FINISHED_KEY) return;
+      finished = loadFinished(); sounds = loadSounds(); emit();
+    });
+  }
 
   function useSoundPrefs() {
     const f = useSyncExternalStore(subscribe, () => finished, () => finished);
