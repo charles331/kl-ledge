@@ -92,6 +92,13 @@ describe('pasted text in the person bubble', () => {
     expect(screen.getByRole('region', { name: 'Texte collé, vide' })).toHaveTextContent(/^Collé · vide$/);
   });
 
+  it('a paste whose end never came, before any line, is « Pasted » alone, never empty (review 001af7e2)', () => {
+    shown('<pasted_content id="p1">\n\n\n');
+    const block = screen.getByRole('region', { name: 'Pasted text' });
+    expect(block).toHaveTextContent(/^Pasted$/);
+    expect(block.querySelector('pre')).toBeNull();
+  });
+
   it('says it in French', () => {
     shown(paste(lines(12)), 'fr');
     expect(screen.getByText('Collé · 12 lignes')).toBeInTheDocument();

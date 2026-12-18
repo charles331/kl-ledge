@@ -86,6 +86,12 @@ describe('a paste in a prompt, in ledge tui', () => {
     expect(text([foldedLine(turns([prompt(paste(''))])[0]!, o)])[0]).toContain('[collé · vide]');
   });
 
+  it('a paste cut before any line is « collé » alone, never « collé · vide » (review 001af7e2)', () => {
+    const items = [prompt('<pasted_content id="p1">\n\n\n')];
+    expect(text(threadLines(items, o)).slice(1)).toEqual(['  │ collé']);
+    expect(text([foldedLine(turns(items)[0]!, o)])[0]).toContain('[collé]');
+  });
+
   it('a prompt with no paste renders as before', () => {
     expect(text(threadLines([prompt('Corrige **le** test')], o))).toEqual([`Vous  ${local(AT)}`, '  Corrige le test']);
   });

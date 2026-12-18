@@ -89,6 +89,15 @@ describe('pasted text in the person bubble', () => {
     expect([w.empty, w.ariaEmpty]).toEqual(['Pasted · empty', 'Pasted text, empty']);
   });
 
+  it('a paste the PC cut before any line is « Collé » alone, not « Collé · vide » (review 001af7e2)', () => {
+    opened(`<pasted_content id="p1">\n${'\n'.repeat(40)}`, ['p1']);
+    const block = screen.getByRole('region', { name: 'Texte collé' });
+    expect(block.querySelector('.pa-label')).toHaveTextContent(/^Collé$/);
+    expect(block.querySelector('pre')).toBeNull();
+    expect(document.body.textContent).not.toContain('vide');
+    expect(screen.getByText('Message raccourci')).toBeInTheDocument();
+  });
+
   it('has its English words', () => {
     const w = copyFor('en').thread.pasted;
     expect([w.label(1), w.label(12), w.labelCut, w.aria(3), w.ariaCut, w.showAll, w.fold]).toEqual(['Pasted · 1 line', 'Pasted · 12 lines', 'Pasted', 'Pasted text, 3 lines', 'Pasted text', 'Show all', 'Fold']);

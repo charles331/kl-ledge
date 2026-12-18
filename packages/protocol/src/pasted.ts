@@ -26,7 +26,8 @@ function trimLines(lines: string[]): string[] {
 /**
  * The prompt's parts in order. A paste whose closing line never comes runs to the end and is `cut`; a closing line with no
  * opening one is dropped; an opening line inside a paste is part of what was pasted. A blank paste beside typed words is
- * dropped; a prompt that is only blank pastes is one empty paste, `lines` 0 (sheet §5 bis). A prompt with no paste is one
+ * dropped; a prompt that is only blank pastes is one empty paste, `lines` 0 (sheet §5 bis). A paste cut before any non-blank
+ * line keeps its part, `lines` 0 and `cut`: its length is unknown, so it is never said empty. A prompt with no paste is one
  * typed part (none when it is blank).
  */
 export function pastedParts(prompt: string): PromptPart[] {
@@ -38,6 +39,8 @@ export function pastedParts(prompt: string): PromptPart[] {
   const flushPasted = (cut: boolean) => {
     const l = trimLines(pasted ?? []); pasted = null;
     if (l.length) out.push({ kind: 'pasted', text: l.join('\n'), lines: l.length, ...(cut ? { cut: true as const } : {}) });
+    // A paste cut before its first non-blank line is not known to be empty: it stays, « Collé » with nothing shown.
+    else if (cut) out.push({ kind: 'pasted', text: '', lines: 0, cut: true });
     else blank = true;
   };
   for (const raw of prompt.split('\n')) {
@@ -67,9 +70,9 @@ export const PASTE_FOLD_SHOW = 5;
 export const pasteFolds = (p: { text: string; lines: number }): boolean => p.lines > PASTE_FOLD_LINES || p.text.length > PASTE_FOLD_CHARS;
 
 /** The prompt in one line (a folded exchange): the typed words with their spaces collapsed, each paste as `[tag(lines)]`
- *  (`lines` 0 for a prompt that is only a blank paste). */
-export function promptOneLine(prompt: string, tag: (lines: number) => string): string {
-  return pastedParts(prompt).map(p => (p.kind === 'typed' ? p.text.replace(/\s+/g, ' ').trim() : `[${tag(p.lines)}]`)).join(' ');
+ *  (`lines` 0 for a prompt that is only a blank paste; `cut` for one whose end never came). */
+export function promptOneLine(prompt: string, tag: (lines: number, cut: boolean) => string): string {
+  return pastedParts(prompt).map(p => (p.kind === 'typed' ? p.text.replace(/\s+/g, ' ').trim() : `[${tag(p.lines, p.cut === true)}]`)).join(' ');
 }
 
 /** The words a session's topic is taken from: the typed ones first; a prompt that is only a paste gives the paste. */

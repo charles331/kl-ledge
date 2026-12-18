@@ -59,6 +59,13 @@ describe('pastedParts: a prompt split into what was typed and what was pasted', 
     expect(hasPaste('écris <pasted_content id="x"> dans la doc')).toBe(false);
   });
 
+  it('a paste cut before any non-blank line is kept, cut and lineless: never said empty (review 001af7e2)', () => {
+    const open = `<pasted_content id="${ID}">\n`;
+    expect(pastedParts(`${open}${'\n'.repeat(50)}`)).toEqual([{ kind: 'pasted', text: '', lines: 0, cut: true }]);
+    expect(pastedParts(`Regarde\n${open}  \n`)).toEqual([{ kind: 'typed', text: 'Regarde' }, { kind: 'pasted', text: '', lines: 0, cut: true }]);
+    expect(promptOneLine(`${open}\n`, (n, cut) => (cut ? 'collé' : tag(n)))).toBe('[collé]');
+  });
+
   it('an OpenRig envelope prompt is still read by parseRigPrompt first, as today', () => {
     const rig = `<pasted_content id="${ID}">\nFrom: pilot-lead@ledge-dev\nTo: dev-back@ledge-dev\nSent: 12-18 10:04Z\n---\nBonjour\n---\n</pasted_content id="${ID}">`;
     expect(parseRigPrompt(rig, '2026-12-18T10:04:00.000Z')).not.toBeNull();

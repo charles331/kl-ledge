@@ -1177,6 +1177,8 @@ export const fr = {
         aria: (n: number) => `Texte collé, ${n} ${plural(n, 'ligne', 'lignes')}`,
         /** A prompt that is only a blank paste (§5 bis). */
         empty: 'Collé · vide', ariaEmpty: 'Texte collé, vide',
+        /** A paste whose end never came, cut before any line: its length unknown, as on the phone. */
+        labelCut: 'Collé', ariaCut: 'Texte collé',
         showAll: 'Tout afficher', fold: 'Replier'
       },
       exchange: (at: string) => `Échange de ${at}`,

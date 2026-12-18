@@ -127,8 +127,9 @@ function pastedPromptLines(text: string, o: Opts): Line[] {
     if (part.kind === 'typed') return markdownLines(part.text, { width: width - 2, g, color: C.fg }).map(l => [pad(2), ...l]);
     const all = part.text.replace(/\r/g, '').split('\n');
     const shown = pasteFolds(part) ? all.slice(0, o.cap(PASTE_FOLD_SHOW)) : all;
-    // A prompt that is only a blank paste: the rule and « collé · vide » alone (docs/mockups/ledge-pasted-text.md §5 bis).
-    if (part.lines === 0) return [[rule, { text: p.empty, color: C.faint }]];
+    // A prompt that is only a blank paste: the rule and « collé · vide » alone (docs/mockups/ledge-pasted-text.md §5 bis); one
+    // cut before any line, « collé » alone, its length unknown.
+    if (part.lines === 0) return [[rule, { text: part.cut ? p.cut : p.empty, color: C.faint }]];
     const out: Line[] = [[rule, { text: part.cut ? p.cut : p.tag(part.lines), color: C.faint }]];
     for (const l of shown) {
       if (!l.trim()) { out.push([{ ...rule, text: `  ${g.bar}` }]); continue; }
@@ -141,7 +142,7 @@ function pastedPromptLines(text: string, o: Opts): Line[] {
 
 /** A prompt on one line (a folded exchange): each paste as « [collé · N lignes] », never its tags. */
 const promptLine = (text: string, t: Messages): string =>
-  oneLine(hasPaste(text) ? promptOneLine(text, n => (n ? t.session.pasted.tag(n) : t.session.pasted.empty)) : text);
+  oneLine(hasPaste(text) ? promptOneLine(text, (n, cut) => (cut ? t.session.pasted.cut : n ? t.session.pasted.tag(n) : t.session.pasted.empty)) : text);
 
 /** `now` only for the line's first value: a running action's spinner and time then tick in `ui/Lines.tsx`. */
 /** `peer`: the Ledge session of a thread item's `peer` (an OpenRig sender's name, the reply `r` gives); `raws`: the OpenRig
