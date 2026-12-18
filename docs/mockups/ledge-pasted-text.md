@@ -114,7 +114,9 @@ priorités de janvier ».
   collage. Il s'affichera dans une bulle « Vous » sous la forme d'un bloc « Collé · N lignes », replié. C'est exact, et
   plus lisible qu'aujourd'hui.
 
-## 5 bis. Une consigne qui n'est qu'un collage vide (complément, à valider par Guillaume)
+## 5 bis. Une consigne qui n'est qu'un collage vide (complément)
+
+**Validé par Guillaume le 2026-12-18** : il a choisi le bloc « Collé · vide » (réponse « 1 a », transmise par l'opérateur au lead).
 
 Cas rare, défensif : Claude Code écrirait un collage qui ne contient que des lignes blanches.
 - **À côté de mots tapés**, le collage vide disparaît : seuls les mots s'affichent, sans bloc.
