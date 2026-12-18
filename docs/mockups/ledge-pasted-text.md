@@ -70,6 +70,9 @@ Tous les textes d'exemple sont inventés.
   - le bloc va jusqu'à la coupure et se replie comme les autres ;
   - son libellé dit seulement « Collé », sans nombre de lignes, puisque le téléphone ne connaît pas la fin ;
   - « Message raccourci » suit la bulle, comme aujourd'hui (capture `tel-coupe`).
+  - Si la coupure tombe avant la première ligne non vide du collage, le bloc garde le libellé « Collé » seul, sans texte ni
+    bouton : ce n'est pas un collage vide, la suite est sur le PC. Il reste affiché même après des mots tapés, et « Message
+    raccourci » suit la bulle (revue review-qa, 2026-12-18).
 
 ### `ledge tui`
 
