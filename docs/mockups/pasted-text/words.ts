@@ -9,7 +9,7 @@ export const WORDS = {
   fr: {
     label: (n: number) => `Collé · ${n} ${plural(n, 'ligne', 'lignes')}`,
     /** A paste the PC cut: the phone does not know how many lines it has. */
-    labelCut: 'Collé',
+    labelCut: 'Collé', ariaCut: 'Texte collé',
     aria: (n: number) => `Texte collé, ${n} ${plural(n, 'ligne', 'lignes')}`,
     showAll: 'Tout afficher', fold: 'Replier',
     tag: (n: number) => `collé · ${n} ${plural(n, 'ligne', 'lignes')}`,
@@ -17,7 +17,7 @@ export const WORDS = {
   },
   en: {
     label: (n: number) => `Pasted · ${n} ${plural(n, 'line', 'lines')}`,
-    labelCut: 'Pasted',
+    labelCut: 'Pasted', ariaCut: 'Pasted text',
     aria: (n: number) => `Pasted text, ${n} ${plural(n, 'line', 'lines')}`,
     showAll: 'Show all', fold: 'Fold',
     tag: (n: number) => `pasted · ${n} ${plural(n, 'line', 'lines')}`,

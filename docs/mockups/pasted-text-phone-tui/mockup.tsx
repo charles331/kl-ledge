@@ -39,7 +39,7 @@ function Pasted({ p, opened = false }: { p: Extract<Part, { kind: 'pasted' }>; o
   const long = folds(p);
   const [open, setOpen] = useState(opened);
   return (
-    <section className="pa-block" aria-label={N.aria(p.lines)}>
+    <section className="pa-block" aria-label={p.cut ? N.ariaCut : N.aria(p.lines)}>
       <span className="pa-label"><Clip />{p.cut ? N.labelCut : N.label(p.lines)}</span>
       <pre className={long && !open ? 'pa-text folded' : 'pa-text'}>{p.text}</pre>
       {long && <button type="button" className="pa-more" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chevron" />{open ? N.fold : N.showAll}</button>}

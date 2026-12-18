@@ -94,6 +94,7 @@ priorités de janvier ».
 | Libellé du bloc | Collé · 1 ligne / Collé · N lignes | Pasted · 1 line / Pasted · N lines |
 | Libellé d'un collage raccourci (téléphone) | Collé | Pasted |
 | Nom du bloc pour les lecteurs d'écran | Texte collé, N lignes | Pasted text, N lines |
+| Nom d'un collage raccourci pour les lecteurs d'écran (téléphone) | Texte collé | Pasted text |
 | Bouton, replié | Tout afficher | Show all |
 | Bouton, déplié | Replier | Fold |
 | TUI, en tête du filet | collé · N lignes | pasted · N lines |
