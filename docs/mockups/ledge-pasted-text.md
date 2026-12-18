@@ -1,7 +1,9 @@
 # Texte collé dans tes consignes : Desktop, téléphone, `ledge tui`
 
-**À valider par Guillaume.** Rien n'est construit avant ta validation. Go de départ : « oui », 2026-12-18 (ligne de
-l'opérateur 5f612b90).
+**Validée par Guillaume le 2026-12-18**, directement à design-ux après avoir ouvert les pages : « ok pour telephone et
+TUI », puis « ok maquette » pour Desktop. La question du §6 n'a pas eu de réponse à part : la maquette est validée telle
+que dessinée, donc les messages OpenRig restent comme aujourd'hui, selon la recommandation. Go de départ : « oui »,
+2026-12-18 (ligne de l'opérateur 5f612b90).
 
 ## Le problème
 
