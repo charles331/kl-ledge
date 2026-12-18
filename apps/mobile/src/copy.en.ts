@@ -373,7 +373,7 @@ export const en: Copy = {
     cut: 'Message shortened', more: 'Older messages on the PC',
     pasted: {
       label: (n: number) => `Pasted · ${n} ${n === 1 ? 'line' : 'lines'}`, labelCut: 'Pasted',
-      aria: (n: number) => `Pasted text, ${n} ${n === 1 ? 'line' : 'lines'}`,
+      aria: (n: number) => `Pasted text, ${n} ${n === 1 ? 'line' : 'lines'}`, ariaCut: 'Pasted text',
       showAll: 'Show all', fold: 'Fold'
     },
     loading: 'Loading the thread…', unavailable: 'Thread unavailable offline', empty: 'No exchange yet.',

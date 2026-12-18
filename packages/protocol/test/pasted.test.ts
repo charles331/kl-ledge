@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanTopic, parseRigPrompt, pastedParts, pasteFolds, promptOneLine, topicSource } from '../src/index.js';
+import { cleanTopic, hasPaste, parseRigPrompt, pastedParts, pasteFolds, promptOneLine, topicSource } from '../src/index.js';
 
 // docs/mockups/ledge-pasted-text.md §7. Sample text invented.
 const ID = 'a1b2c3';
@@ -42,6 +42,20 @@ describe('pastedParts: a prompt split into what was typed and what was pasted', 
   it('a tag inside a line is text; a tag alone on its line with spaces around, or with CRLF, is a tag', () => {
     expect(pastedParts('écris <pasted_content id="x"> dans la doc')).toEqual([{ kind: 'typed', text: 'écris <pasted_content id="x"> dans la doc' }]);
     expect(pastedParts(`  <pasted_content id="x">  \r\nun\r\n</pasted_content id="x">\r\n`)).toEqual([{ kind: 'pasted', text: 'un', lines: 1 }]);
+  });
+
+  it('a blank or empty paste leaves no part, yet the prompt still has a paste: its tags never come back as text', () => {
+    for (const body of ['', '\n  \n\t']) {
+      const p = `<pasted_content id="${ID}">\n${body}\n</pasted_content id="${ID}">`;
+      expect(hasPaste(`avant\n${p}\naprès`)).toBe(true);
+      expect(pastedParts(`avant\n${p}\naprès`)).toEqual([{ kind: 'typed', text: 'avant' }, { kind: 'typed', text: 'après' }]);
+      expect(hasPaste(p)).toBe(true);
+      expect(pastedParts(p)).toEqual([]);
+      expect(cleanTopic(`${p}\nCorrige ça`)).toBe('Corrige ça');
+      expect(cleanTopic(p)).toBe('');
+    }
+    expect(hasPaste('Corrige le test')).toBe(false);
+    expect(hasPaste('écris <pasted_content id="x"> dans la doc')).toBe(false);
   });
 
   it('an OpenRig envelope prompt is still read by parseRigPrompt first, as today', () => {

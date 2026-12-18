@@ -49,8 +49,12 @@ export function pastedParts(prompt: string): PromptPart[] {
   return out;
 }
 
-/** Whether the prompt holds a paste: only then does it need the split. */
-export const hasPaste = (prompt: string): boolean => prompt.includes('<pasted_content');
+/** Whether the prompt holds a paste's opening or closing line: then it is drawn from its parts, never as its raw text, even
+ *  when every paste in it was blank and left no part (its tags must not show). */
+export function hasPaste(prompt: string): boolean {
+  if (!prompt.includes('pasted_content')) return false;
+  return prompt.split('\n').some(l => { const t = l.trim(); return OPEN.test(t) || CLOSE.test(t); });
+}
 
 /** A paste longer than this many lines, or than PASTE_FOLD_CHARS characters, is folded to its first PASTE_FOLD_SHOW lines. */
 export const PASTE_FOLD_LINES = 8;

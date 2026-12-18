@@ -1,7 +1,7 @@
 // The person's bubble text, with what they pasted drawn as blocks of its own (docs/mockups/ledge-pasted-text.md §2): the typed
 // words stay plain text; a text with no paste is the plain bubble it always was.
 import { useState, type JSX } from 'react';
-import { pastedParts, pasteFolds, type PromptPart } from '@ledge/protocol';
+import { hasPaste, pastedParts, pasteFolds, type PromptPart } from '@ledge/protocol';
 import { copy } from '../copy';
 import { Icon } from './icons';
 
@@ -20,7 +20,7 @@ function Pasted({ p }: { p: Extract<PromptPart, { kind: 'pasted' }> }): JSX.Elem
   const long = pasteFolds(p);
   const [open, setOpen] = useState(false);
   return (
-    <section className="pa-block" aria-label={w.aria(p.lines)}>
+    <section className="pa-block" aria-label={p.cut ? w.ariaCut : w.aria(p.lines)}>
       <span className="pa-label"><Clip />{p.cut ? w.labelCut : w.label(p.lines)}</span>
       <pre className={long && !open ? 'pa-text folded' : 'pa-text'}>{p.text}</pre>
       {long && <button type="button" className="pa-more" aria-expanded={open} onClick={() => setOpen(o => !o)}><Icon name="chevron" />{open ? w.fold : w.showAll}</button>}
@@ -29,8 +29,9 @@ function Pasted({ p }: { p: Extract<PromptPart, { kind: 'pasted' }> }): JSX.Elem
 }
 
 export function MeText({ text }: { text: string }): JSX.Element {
+  // A text with a paste's tags is drawn from its parts, even when a blank paste left none: its tags never show.
+  if (!hasPaste(text)) return <div className={`${BUBBLE} whitespace-pre-wrap`}>{text}</div>;
   const parts = pastedParts(text);
-  if (!parts.some(p => p.kind === 'pasted')) return <div className={`${BUBBLE} whitespace-pre-wrap`}>{text}</div>;
   return (
     <div className={`${BUBBLE} pa-me w-[94%]`}>
       {parts.map((p, i) => p.kind === 'typed' ? <p key={i} className="pa-typed">{p.text}</p> : <Pasted key={i} p={p} />)}

@@ -71,6 +71,20 @@ describe('pasted text in the person bubble', () => {
     expect(document.querySelector('.pa-text')).toHaveClass('folded');
   });
 
+  it('a blank or empty paste shows neither a block nor its tags, with or without typed words around (review b2efaa09)', () => {
+    for (const body of ['', '  \n\t']) {
+      shown(`before\n${paste(body)}\nafter`);
+      const bubble = document.querySelector('.cw-bubble')!;
+      expect([...bubble.children].map(c => c.textContent)).toEqual(['before', 'after']);
+      expect(bubble.textContent).not.toContain('pasted_content');
+      expect(document.querySelector('.pa-block')).toBeNull();
+      cleanup();
+      shown(paste(body));
+      expect(document.querySelector('.cw-bubble')!.textContent).not.toContain('pasted_content');
+      cleanup();
+    }
+  });
+
   it('says it in French', () => {
     shown(paste(lines(12)), 'fr');
     expect(screen.getByText('Collé · 12 lignes')).toBeInTheDocument();

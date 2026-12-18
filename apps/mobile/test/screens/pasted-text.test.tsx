@@ -62,13 +62,30 @@ describe('pasted text in the person bubble', () => {
     opened(`Regarde :\n<pasted_content id="p1">\n${lines(30)}`, ['p1']);
     const block = document.querySelector('.pa-block')!;
     expect(block.querySelector('.pa-label')).toHaveTextContent(/^Collé$/);
+    // Its screen-reader name tells no count either: the PC kept only part of it (review b2efaa09).
+    expect(block).toBe(screen.getByRole('region', { name: 'Texte collé' }));
     expect(block.querySelector('.pa-text')).toHaveClass('folded');
     expect(screen.getByText('Message raccourci')).toBeInTheDocument();
   });
 
+  it('a blank or empty paste shows neither a block nor its tags, with or without typed words around (review b2efaa09)', () => {
+    for (const body of ['', '  \n\t']) {
+      opened(`avant\n${paste(body)}\naprès`);
+      const bubble = document.querySelector('.pa-me')!;
+      expect([...bubble.children].map(c => c.textContent)).toEqual(['avant', 'après']);
+      expect(document.body.textContent).not.toContain('pasted_content');
+      cleanup();
+      opened(paste(body));
+      expect(document.body.textContent).not.toContain('pasted_content');
+      expect(document.querySelector('.pa-block')).toBeNull();
+      cleanup();
+    }
+  });
+
   it('has its English words', () => {
     const w = copyFor('en').thread.pasted;
-    expect([w.label(1), w.label(12), w.labelCut, w.aria(3), w.showAll, w.fold]).toEqual(['Pasted · 1 line', 'Pasted · 12 lines', 'Pasted', 'Pasted text, 3 lines', 'Show all', 'Fold']);
+    expect([w.label(1), w.label(12), w.labelCut, w.aria(3), w.ariaCut, w.showAll, w.fold]).toEqual(['Pasted · 1 line', 'Pasted · 12 lines', 'Pasted', 'Pasted text, 3 lines', 'Pasted text', 'Show all', 'Fold']);
+    expect(copyFor('fr').thread.pasted.ariaCut).toBe('Texte collé');
     expect(copyFor('fr').thread.pasted.label(1)).toBe('Collé · 1 ligne');
   });
 });

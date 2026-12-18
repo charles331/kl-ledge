@@ -77,6 +77,13 @@ describe('a paste in a prompt, in ledge tui', () => {
     expect(lines.at(-1)).toBe('  │ … 4 more lines · space unfolds');
   });
 
+  it('a blank or empty paste shows neither a block nor its tags (review b2efaa09)', () => {
+    for (const body of ['', '  \n\t']) {
+      expect(text(threadLines([prompt(`avant\n${paste(body)}\naprès`)], o))).toEqual([`Vous  ${local(AT)}`, '  avant', '  après']);
+      expect(text(threadLines([prompt(paste(body))], o))).toEqual([`Vous  ${local(AT)}`]);
+    }
+  });
+
   it('a prompt with no paste renders as before', () => {
     expect(text(threadLines([prompt('Corrige **le** test')], o))).toEqual([`Vous  ${local(AT)}`, '  Corrige le test']);
   });

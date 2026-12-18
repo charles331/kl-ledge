@@ -390,7 +390,7 @@ const fr = {
     // Text pasted in a prompt, drawn as a block of its own (docs/mockups/ledge-pasted-text.md §4); a paste the PC cut has no count.
     pasted: {
       label: (n: number) => `Collé · ${n} ${n > 1 ? 'lignes' : 'ligne'}`, labelCut: 'Collé',
-      aria: (n: number) => `Texte collé, ${n} ${n > 1 ? 'lignes' : 'ligne'}`,
+      aria: (n: number) => `Texte collé, ${n} ${n > 1 ? 'lignes' : 'ligne'}`, ariaCut: 'Texte collé',
       showAll: 'Tout afficher', fold: 'Replier'
     },
     loading: 'Chargement du fil…', unavailable: 'Fil indisponible hors connexion', empty: 'Aucun échange pour le moment.',

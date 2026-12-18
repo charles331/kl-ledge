@@ -1,7 +1,7 @@
 // The person's bubble in the thread, with what they pasted drawn as blocks of its own (docs/mockups/ledge-pasted-text.md §1):
 // the typed words stay plain text; a prompt with no paste is the plain paragraph it always was.
 import { useState, type JSX } from 'react';
-import { pastedParts, pasteFolds, type PromptPart } from '@ledge/protocol';
+import { hasPaste, pastedParts, pasteFolds, type PromptPart } from '@ledge/protocol';
 import { useI18n } from '../i18n/lang';
 
 /** A clipboard, drawn as Desktop's icons are (24-unit box, 1.8 stroke). */
@@ -33,8 +33,9 @@ function Pasted({ p }: { p: Extract<PromptPart, { kind: 'pasted' }> }): JSX.Elem
 }
 
 export function PromptBubble({ text }: { text: string }): JSX.Element {
+  // A prompt with a paste's tags is drawn from its parts, even when a blank paste left none: its tags never show.
+  if (!hasPaste(text)) return <p className="cw-bubble">{text}</p>;
   const parts = pastedParts(text);
-  if (!parts.some(p => p.kind === 'pasted')) return <p className="cw-bubble">{text}</p>;
   return (
     <div className="cw-bubble pa-bubble">
       {parts.map((p, i) => p.kind === 'typed' ? <p key={i} className="pa-typed">{p.text}</p> : <Pasted key={i} p={p} />)}
