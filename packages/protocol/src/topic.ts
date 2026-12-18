@@ -1,9 +1,12 @@
+import { topicSource } from './pasted.js';
+
 /** The longest topic a session carries: one line of a list row. */
 export const TOPIC_MAX = 80;
 
-/** A topic from free text: the first non-empty line, whitespace collapsed, cut to TOPIC_MAX with an ellipsis. */
+/** A topic from free text: the first non-empty line, whitespace collapsed, cut to TOPIC_MAX with an ellipsis. A prompt
+ *  with a paste gives its typed words, or the paste's first line when it is only a paste: never a `<pasted_content>` line. */
 export function cleanTopic(text: string): string {
-  const line = text.split(/\r?\n/).map(l => l.trim()).find(l => l.length > 0) ?? '';
+  const line = topicSource(text).split(/\r?\n/).map(l => l.trim()).find(l => l.length > 0) ?? '';
   const flat = line.replace(/\s+/g, ' ');
   return flat.length > TOPIC_MAX ? `${flat.slice(0, TOPIC_MAX - 1).trimEnd()}…` : flat;
 }
