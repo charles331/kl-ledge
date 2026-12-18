@@ -761,6 +761,11 @@ describe('topics', () => {
     s = reduce(s, { name: 'UserPromptSubmit', at, source: 'hook', text: 'Autre chose' });
     expect(s.topic).toBe('Ajoute un README');
   });
+  it('a prompt with a paste: the typed words are the topic, else the paste\'s first line; never its tag', () => {
+    const paste = '<pasted_content id="p1">\n\nRésumé de la réunion produit : priorités de janvier\n- point un\n</pasted_content id="p1">';
+    expect(reduce(mk('a'), { name: 'UserPromptSubmit', at, source: 'hook', text: paste }).topic).toBe('Résumé de la réunion produit : priorités de janvier');
+    expect(reduce(mk('a'), { name: 'UserPromptSubmit', at, source: 'hook', text: `${paste}\nRésume-moi ça` }).topic).toBe('Résume-moi ça');
+  });
   it('a message from another agent is not the session\'s topic', () => {
     const s = reduce(mk('a'), { name: 'UserPromptSubmit', at, source: 'hook', text: '<cross-session-message from="x" from-name="a-2d">\nHello' });
     expect(s.topic).toBeUndefined(); expect(s.state).toBe('working');
