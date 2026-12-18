@@ -30,13 +30,16 @@ const FOOTER_MODE = /(?:^|\s)(auto|plan|accept-edits) · [^·]+(?: · [^·]+)*$/
 
 /** The agy modes its footer names; `ask` is the asking mode, which the footer shows as no mode at all. */
 export type AgyMode = 'auto' | 'plan' | 'accept-edits' | 'ask';
-/** The mode an agy pane's footer shows (checked on 1.5.28 and 1.6.0), or undefined when the pane does not end with a footer. */
+/** The mode an agy pane's footer shows (checked on 1.5.28 and 1.6.0), or undefined when the pane does not end with agy's
+ *  input box and its footer. The whole box is required, not a footer-like last line alone: the hook runs a command without
+ *  agy's approval only on this answer, so any other text (an indented line reading `auto · …`) must not pass for Auto. */
 export function agyFooterMode(pane: string): AgyMode | undefined {
   const lines = pane.split('\n');
   const last = lines[lastNonBlank(lines)];
   if (last === undefined) return undefined;
   const line = last.trimEnd();
   if (!REST_FOOTER.test(line.trim()) && !BUSY_FOOTER.test(line.trim()) && !DRAFT_FOOTER.test(line)) return undefined;
+  if (inputTop(lines) < 0) return undefined;
   return (FOOTER_MODE.exec(line)?.[1] as AgyMode | undefined) ?? 'ask';
 }
 

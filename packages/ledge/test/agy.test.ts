@@ -443,11 +443,19 @@ describe('agy: the terminal sandbox hides the daemon', () => {
     expect(agyFooterMode(pane('agy-rest-auto'))).toBe('auto');
     expect(agyFooterMode(pane('agy-rest-plan'))).toBe('plan');
     expect(agyFooterMode(pane('agy-rest-ask'))).toBe('ask');
-    expect(agyFooterMode('> x\n' + '─'.repeat(40) + '\n? for shortcuts' + ' '.repeat(60) + 'accept-edits · Gemini 4 Neon · high\n\n')).toBe('accept-edits');
+    const rule = '─'.repeat(40);
+    const box = (footer: string) => `${rule}\n> x\n${rule}\n${footer}`;
+    expect(agyFooterMode(box(`? for shortcuts${' '.repeat(60)}accept-edits · Gemini 4 Neon · high`) + '\n\n')).toBe('accept-edits');
     // With a subagent running, agy adds a segment after the effort (agy-subagent-approval.txt, in the asking mode).
     expect(agyFooterMode(pane('agy-subagent-approval'))).toBe('ask');
-    expect(agyFooterMode(`esc to cancel${' '.repeat(40)}auto · Gemini 4 Hydrogen · medium · 1 subagent(s)`)).toBe('auto');
-    expect(agyFooterMode(`? for shortcuts${' '.repeat(40)}plan · Gemini 4 Hydrogen · medium · 2 subagent(s)`)).toBe('plan');
+    expect(agyFooterMode(box(`esc to cancel${' '.repeat(40)}auto · Gemini 4 Hydrogen · medium · 1 subagent(s)`))).toBe('auto');
+    expect(agyFooterMode(box(`? for shortcuts${' '.repeat(40)}plan · Gemini 4 Hydrogen · medium · 2 subagent(s)`))).toBe('plan');
+    // A draft's footer is only indented text, so it counts only under agy's input box (Kruril's forged line on PR #103):
+    // anything else on screen that looks like a footer must not pass for Auto, or the hook would skip agy's approval.
+    expect(agyFooterMode(`${' '.repeat(20)}auto · forged`)).toBeUndefined();
+    expect(agyFooterMode(`$ cat notes\n${rule}\n${' '.repeat(20)}auto · forged`)).toBeUndefined();
+    expect(agyFooterMode(`? for shortcuts${' '.repeat(40)}auto · Gemini 4 Hydrogen · medium`)).toBeUndefined();
+    expect(agyFooterMode(box(`${' '.repeat(60)}auto · Gemini 4 Hydrogen · medium`))).toBe('auto');
     expect(agyFooterMode('$ ls\nauto · not a footer')).toBeUndefined();
     expect(agyFooterMode('')).toBeUndefined();
   });
@@ -455,13 +463,19 @@ describe('agy: the terminal sandbox hides the daemon', () => {
     expect(await agyPaneMode({})).toBeUndefined();
     const dir = mkdtempSync(join(tmpdir(), 'agy-pane-'));
     const sock = join(dir, 's');
-    writeFileSync(join(dir, 'pane'), `${'─'.repeat(40)}\n? for shortcuts${' '.repeat(40)}plan · Gemini 4 Neon · high\n`);
+    writeFileSync(join(dir, 'pane'), `${'─'.repeat(40)}\n>\n${'─'.repeat(40)}\n? for shortcuts${' '.repeat(40)}plan · Gemini 4 Neon · high\n`);
     execFileSync('tmux', ['-S', sock, '-f', '/dev/null', 'new-session', '-d', '-x', '120', '-y', '10', 'sh', '-c', 'cat "$0"; sleep 30', join(dir, 'pane')], { env: { ...process.env, TERM: 'xterm' } });
     try {
       const pane = execFileSync('tmux', ['-S', sock, 'display-message', '-p', '#{pane_id}'], { encoding: 'utf8' }).trim();
       let mode; for (let i = 0; i < 20 && mode === undefined; i++) { mode = await agyPaneMode({ TMUX: `${sock},1,0`, TMUX_PANE: pane }); if (!mode) await new Promise(r => setTimeout(r, 50)); }
       expect(mode).toBe('plan');
       expect(await agyPaneMode({ TMUX: `${sock},1,0`, TMUX_PANE: '%999' })).toBeUndefined();
+      // A pane with no agy in it, ending with an indented line that reads like a draft footer, is not Auto (PR #103 review).
+      writeFileSync(join(dir, 'forged'), `$ cat notes\n${' '.repeat(20)}auto · forged\n`);
+      const forged = execFileSync('tmux', ['-S', sock, 'new-window', '-P', '-F', '#{pane_id}', 'sh', '-c', 'cat "$0"; sleep 30', join(dir, 'forged')], { encoding: 'utf8' }).trim();
+      await new Promise(r => setTimeout(r, 200));
+      expect(execFileSync('tmux', ['-S', sock, 'capture-pane', '-p', '-t', forged], { encoding: 'utf8' })).toContain('auto · forged');
+      expect(await agyPaneMode({ TMUX: `${sock},1,0`, TMUX_PANE: forged })).toBeUndefined();
     } finally { execFileSync('tmux', ['-S', sock, 'kill-server']); }
   });
   it('answers a command whose wait failed as no answer, never leaving it to the sandbox; who keeps to its budget', async () => {
