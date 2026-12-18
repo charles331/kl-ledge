@@ -255,6 +255,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .pa-typed { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pa-block { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); overflow: hidden; }
 .pa-label { display: flex; align-items: center; gap: 6px; padding: 7px 10px 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--color-muted); }
+.pa-label.pa-empty { padding-bottom: 8px; }
 .pa-label svg { flex: none; width: 13px; height: 13px; }
 .pa-text { margin: 0; padding: 4px 10px 8px; font: 12px/17px 'Geist Mono', ui-monospace, monospace; color: var(--color-fg); white-space: pre-wrap; overflow-wrap: anywhere; }
 .pa-text.folded { max-height: calc(5 * 17px + 4px); overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); }

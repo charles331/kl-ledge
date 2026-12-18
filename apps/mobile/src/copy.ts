@@ -391,6 +391,8 @@ const fr = {
     pasted: {
       label: (n: number) => `Collé · ${n} ${n > 1 ? 'lignes' : 'ligne'}`, labelCut: 'Collé',
       aria: (n: number) => `Texte collé, ${n} ${n > 1 ? 'lignes' : 'ligne'}`, ariaCut: 'Texte collé',
+      /** A text that is only a blank paste (§5 bis). */
+      empty: 'Collé · vide', ariaEmpty: 'Texte collé, vide',
       showAll: 'Tout afficher', fold: 'Replier'
     },
     loading: 'Chargement du fil…', unavailable: 'Fil indisponible hors connexion', empty: 'Aucun échange pour le moment.',

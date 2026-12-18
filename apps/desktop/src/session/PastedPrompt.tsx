@@ -14,15 +14,16 @@ const Chevron = () => (
   <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
 );
 
-/** One paste: mono, under its « Collé · N lignes »; past 8 lines or 800 characters it shows its first 5 until unfolded. */
+/** One paste: mono, under its « Collé · N lignes »; past 8 lines or 800 characters it shows its first 5 until unfolded. A prompt
+ *  that is only a blank paste keeps the label alone, « Collé · vide » (docs/mockups/ledge-pasted-text.md §5 bis). */
 function Pasted({ p }: { p: Extract<PromptPart, { kind: 'pasted' }> }): JSX.Element {
   const w = useI18n().t.session.thread.pasted;
   const long = pasteFolds(p);
   const [open, setOpen] = useState(false);
   return (
-    <section className="pa-block" aria-label={w.aria(p.lines)}>
-      <span className="pa-label"><Clip />{w.label(p.lines)}</span>
-      <pre className={long && !open ? 'pa-text folded' : 'pa-text'}>{p.text}</pre>
+    <section className="pa-block" aria-label={p.lines ? w.aria(p.lines) : w.ariaEmpty}>
+      <span className={p.lines ? 'pa-label' : 'pa-label pa-empty'}><Clip />{p.lines ? w.label(p.lines) : w.empty}</span>
+      {p.lines > 0 && <pre className={long && !open ? 'pa-text folded' : 'pa-text'}>{p.text}</pre>}
       {long && (
         <button type="button" className="pa-more" aria-expanded={open} onClick={() => setOpen(o => !o)}>
           <Chevron />{open ? w.fold : w.showAll}

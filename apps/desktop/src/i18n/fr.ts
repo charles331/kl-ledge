@@ -1175,6 +1175,8 @@ export const fr = {
       pasted: {
         label: (n: number) => `Collé · ${n} ${plural(n, 'ligne', 'lignes')}`,
         aria: (n: number) => `Texte collé, ${n} ${plural(n, 'ligne', 'lignes')}`,
+        /** A prompt that is only a blank paste (§5 bis). */
+        empty: 'Collé · vide', ariaEmpty: 'Texte collé, vide',
         showAll: 'Tout afficher', fold: 'Replier'
       },
       exchange: (at: string) => `Échange de ${at}`,

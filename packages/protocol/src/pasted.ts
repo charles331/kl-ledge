@@ -6,7 +6,7 @@
 /** A prompt's part: what the person typed, or one paste. */
 export type PromptPart =
   | { kind: 'typed'; text: string }
-  /** `lines`: the paste's lines, blank ones at its ends left out; `cut`: its closing line never came (the text was cut,
+  /** `lines`: the paste's lines, blank ones at its ends left out (0: a prompt that is only a blank paste, « Collé · vide »); `cut`: its closing line never came (the text was cut,
    *  as the phone's is past 8,192 characters), so the paste runs to the end and its length is unknown. */
   | { kind: 'pasted'; text: string; lines: number; cut?: true };
 
@@ -25,17 +25,20 @@ function trimLines(lines: string[]): string[] {
 
 /**
  * The prompt's parts in order. A paste whose closing line never comes runs to the end and is `cut`; a closing line with no
- * opening one is dropped; an opening line inside a paste is part of what was pasted. A prompt with no paste is one typed
- * part (none when it is blank).
+ * opening one is dropped; an opening line inside a paste is part of what was pasted. A blank paste beside typed words is
+ * dropped; a prompt that is only blank pastes is one empty paste, `lines` 0 (sheet §5 bis). A prompt with no paste is one
+ * typed part (none when it is blank).
  */
 export function pastedParts(prompt: string): PromptPart[] {
   const out: PromptPart[] = [];
   let typed: string[] = [];
   let pasted: string[] | null = null;
+  let blank = false;
   const flushTyped = () => { const l = trimLines(typed); typed = []; if (l.length) out.push({ kind: 'typed', text: l.join('\n') }); };
   const flushPasted = (cut: boolean) => {
     const l = trimLines(pasted ?? []); pasted = null;
     if (l.length) out.push({ kind: 'pasted', text: l.join('\n'), lines: l.length, ...(cut ? { cut: true as const } : {}) });
+    else blank = true;
   };
   for (const raw of prompt.split('\n')) {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
@@ -46,6 +49,7 @@ export function pastedParts(prompt: string): PromptPart[] {
   }
   if (pasted !== null) flushPasted(true);
   flushTyped();
+  if (out.length === 0 && blank) out.push({ kind: 'pasted', text: '', lines: 0 });
   return out;
 }
 
@@ -62,7 +66,8 @@ export const PASTE_FOLD_CHARS = 800;
 export const PASTE_FOLD_SHOW = 5;
 export const pasteFolds = (p: { text: string; lines: number }): boolean => p.lines > PASTE_FOLD_LINES || p.text.length > PASTE_FOLD_CHARS;
 
-/** The prompt in one line (a folded exchange): the typed words with their spaces collapsed, each paste as `[tag(lines)]`. */
+/** The prompt in one line (a folded exchange): the typed words with their spaces collapsed, each paste as `[tag(lines)]`
+ *  (`lines` 0 for a prompt that is only a blank paste). */
 export function promptOneLine(prompt: string, tag: (lines: number) => string): string {
   return pastedParts(prompt).map(p => (p.kind === 'typed' ? p.text.replace(/\s+/g, ' ').trim() : `[${tag(p.lines)}]`)).join(' ');
 }

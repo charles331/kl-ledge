@@ -77,11 +77,13 @@ describe('a paste in a prompt, in ledge tui', () => {
     expect(lines.at(-1)).toBe('  │ … 4 more lines · space unfolds');
   });
 
-  it('a blank or empty paste shows neither a block nor its tags (review b2efaa09)', () => {
+  it('a blank paste beside typed words goes; a prompt that is only one is the rule and « collé · vide » (§5 bis)', () => {
     for (const body of ['', '  \n\t']) {
       expect(text(threadLines([prompt(`avant\n${paste(body)}\naprès`)], o))).toEqual([`Vous  ${local(AT)}`, '  avant', '  après']);
-      expect(text(threadLines([prompt(paste(body))], o))).toEqual([`Vous  ${local(AT)}`]);
+      expect(text(threadLines([prompt(paste(body))], o))).toEqual([`Vous  ${local(AT)}`, '  │ collé · vide']);
     }
+    expect(text(threadLines([prompt(paste(''))], { ...o, t: en }))[1]).toBe('  │ pasted · empty');
+    expect(text([foldedLine(turns([prompt(paste(''))])[0]!, o)])[0]).toContain('[collé · vide]');
   });
 
   it('a prompt with no paste renders as before', () => {

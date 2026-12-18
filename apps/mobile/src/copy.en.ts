@@ -374,6 +374,7 @@ export const en: Copy = {
     pasted: {
       label: (n: number) => `Pasted · ${n} ${n === 1 ? 'line' : 'lines'}`, labelCut: 'Pasted',
       aria: (n: number) => `Pasted text, ${n} ${n === 1 ? 'line' : 'lines'}`, ariaCut: 'Pasted text',
+      empty: 'Pasted · empty', ariaEmpty: 'Pasted text, empty',
       showAll: 'Show all', fold: 'Fold'
     },
     loading: 'Loading the thread…', unavailable: 'Thread unavailable offline', empty: 'No exchange yet.',

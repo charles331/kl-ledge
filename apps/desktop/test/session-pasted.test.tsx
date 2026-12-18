@@ -71,7 +71,7 @@ describe('pasted text in the person bubble', () => {
     expect(document.querySelector('.pa-text')).toHaveClass('folded');
   });
 
-  it('a blank or empty paste shows neither a block nor its tags, with or without typed words around (review b2efaa09)', () => {
+  it('a blank or empty paste beside typed words shows neither a block nor its tags (review b2efaa09)', () => {
     for (const body of ['', '  \n\t']) {
       shown(`before\n${paste(body)}\nafter`);
       const bubble = document.querySelector('.cw-bubble')!;
@@ -80,9 +80,16 @@ describe('pasted text in the person bubble', () => {
       expect(document.querySelector('.pa-block')).toBeNull();
       cleanup();
       shown(paste(body));
+      // Only a blank paste: the block with its label alone, « Pasted · empty », no text and no button (sheet §5 bis).
+      const block = screen.getByRole('region', { name: 'Pasted text, empty' });
+      expect(block).toHaveTextContent(/^Pasted · empty$/);
+      expect(block.querySelector('pre')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull();
       expect(document.querySelector('.cw-bubble')!.textContent).not.toContain('pasted_content');
       cleanup();
     }
+    shown(paste(''), 'fr');
+    expect(screen.getByRole('region', { name: 'Texte collé, vide' })).toHaveTextContent(/^Collé · vide$/);
   });
 
   it('says it in French', () => {

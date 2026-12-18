@@ -14,15 +14,16 @@ const Clip = () => (
 );
 
 /** One paste: mono, under « Collé · N lignes » (« Collé » alone when the PC cut it, its count unknown); past 8 lines or 800
- *  characters it shows its first 5 until unfolded. */
+ *  characters it shows its first 5 until unfolded. A text that is only a blank paste keeps the label alone, « Collé · vide »
+ *  (§5 bis). */
 function Pasted({ p }: { p: Extract<PromptPart, { kind: 'pasted' }> }): JSX.Element {
   const w = copy.thread.pasted;
   const long = pasteFolds(p);
   const [open, setOpen] = useState(false);
   return (
-    <section className="pa-block" aria-label={p.cut ? w.ariaCut : w.aria(p.lines)}>
-      <span className="pa-label"><Clip />{p.cut ? w.labelCut : w.label(p.lines)}</span>
-      <pre className={long && !open ? 'pa-text folded' : 'pa-text'}>{p.text}</pre>
+    <section className="pa-block" aria-label={!p.lines ? w.ariaEmpty : p.cut ? w.ariaCut : w.aria(p.lines)}>
+      <span className={p.lines ? 'pa-label' : 'pa-label pa-empty'}><Clip />{!p.lines ? w.empty : p.cut ? w.labelCut : w.label(p.lines)}</span>
+      {p.lines > 0 && <pre className={long && !open ? 'pa-text folded' : 'pa-text'}>{p.text}</pre>}
       {long && <button type="button" className="pa-more" aria-expanded={open} onClick={() => setOpen(o => !o)}><Icon name="chevron" />{open ? w.fold : w.showAll}</button>}
     </section>
   );
@@ -33,7 +34,8 @@ export function MeText({ text }: { text: string }): JSX.Element {
   if (!hasPaste(text)) return <div className={`${BUBBLE} whitespace-pre-wrap`}>{text}</div>;
   const parts = pastedParts(text);
   return (
-    <div className={`${BUBBLE} pa-me w-[94%]`}>
+    // A bubble holding text in fixed pitch takes the full width; one holding only « Collé · vide » keeps its own.
+    <div className={`${BUBBLE} pa-me ${parts.some(p => p.kind === 'pasted' && p.lines > 0) ? 'w-[94%]' : ''}`}>
       {parts.map((p, i) => p.kind === 'typed' ? <p key={i} className="pa-typed">{p.text}</p> : <Pasted key={i} p={p} />)}
     </div>
   );

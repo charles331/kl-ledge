@@ -1105,6 +1105,7 @@ export const en: Messages = {
       pasted: {
         label: (n) => `Pasted · ${n} ${pluralEn(n, 'line', 'lines')}`,
         aria: (n) => `Pasted text, ${n} ${pluralEn(n, 'line', 'lines')}`,
+        empty: 'Pasted · empty', ariaEmpty: 'Pasted text, empty',
         showAll: 'Show all', fold: 'Fold'
       },
       exchange: (at) => `Exchange at ${at}`,

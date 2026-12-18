@@ -44,13 +44,14 @@ describe('pastedParts: a prompt split into what was typed and what was pasted', 
     expect(pastedParts(`  <pasted_content id="x">  \r\nun\r\n</pasted_content id="x">\r\n`)).toEqual([{ kind: 'pasted', text: 'un', lines: 1 }]);
   });
 
-  it('a blank or empty paste leaves no part, yet the prompt still has a paste: its tags never come back as text', () => {
+  it('a blank or empty paste beside typed words leaves no part; a prompt that is only one is one empty paste (§5 bis)', () => {
     for (const body of ['', '\n  \n\t']) {
       const p = `<pasted_content id="${ID}">\n${body}\n</pasted_content id="${ID}">`;
       expect(hasPaste(`avant\n${p}\naprès`)).toBe(true);
       expect(pastedParts(`avant\n${p}\naprès`)).toEqual([{ kind: 'typed', text: 'avant' }, { kind: 'typed', text: 'après' }]);
       expect(hasPaste(p)).toBe(true);
-      expect(pastedParts(p)).toEqual([]);
+      expect(pastedParts(p)).toEqual([{ kind: 'pasted', text: '', lines: 0 }]);
+      expect(pastedParts(`${p}\n${p}`)).toEqual([{ kind: 'pasted', text: '', lines: 0 }]);
       expect(cleanTopic(`${p}\nCorrige ça`)).toBe('Corrige ça');
       expect(cleanTopic(p)).toBe('');
     }

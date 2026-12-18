@@ -68,7 +68,7 @@ describe('pasted text in the person bubble', () => {
     expect(screen.getByText('Message raccourci')).toBeInTheDocument();
   });
 
-  it('a blank or empty paste shows neither a block nor its tags, with or without typed words around (review b2efaa09)', () => {
+  it('a blank or empty paste beside typed words shows neither a block nor its tags (review b2efaa09)', () => {
     for (const body of ['', '  \n\t']) {
       opened(`avant\n${paste(body)}\naprès`);
       const bubble = document.querySelector('.pa-me')!;
@@ -77,9 +77,16 @@ describe('pasted text in the person bubble', () => {
       cleanup();
       opened(paste(body));
       expect(document.body.textContent).not.toContain('pasted_content');
-      expect(document.querySelector('.pa-block')).toBeNull();
+      // Only a blank paste: the block with its label alone, « Collé · vide », no text and no button (sheet §5 bis).
+      const block = screen.getByRole('region', { name: 'Texte collé, vide' });
+      expect(block).toHaveTextContent(/^Collé · vide$/);
+      expect(block.querySelector('pre')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Tout afficher' })).toBeNull();
+      expect(document.querySelector('.pa-me')).not.toHaveClass('w-[94%]');
       cleanup();
     }
+    const w = copyFor('en').thread.pasted;
+    expect([w.empty, w.ariaEmpty]).toEqual(['Pasted · empty', 'Pasted text, empty']);
   });
 
   it('has its English words', () => {
