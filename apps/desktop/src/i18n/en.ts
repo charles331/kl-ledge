@@ -1102,6 +1102,11 @@ export const en: Messages = {
     thread: {
       label: 'Session thread',
       you: 'You', fromParent: (n) => `Instruction from ${n}`,
+      pasted: {
+        label: (n) => `Pasted · ${n} ${pluralEn(n, 'line', 'lines')}`,
+        aria: (n) => `Pasted text, ${n} ${pluralEn(n, 'line', 'lines')}`,
+        showAll: 'Show all', fold: 'Fold'
+      },
       exchange: (at) => `Exchange at ${at}`,
       actions: (n) => pluralEn(n, '1 action', `${n} actions`),
       kinds: {

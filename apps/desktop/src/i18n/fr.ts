@@ -1171,6 +1171,12 @@ export const fr = {
     thread: {
       label: 'Fil de la session',
       you: 'Vous', fromParent: (n: string) => `Consigne de ${n}`,
+      // Text pasted in a prompt, drawn as a block of its own (docs/mockups/ledge-pasted-text.md §4).
+      pasted: {
+        label: (n: number) => `Collé · ${n} ${plural(n, 'ligne', 'lignes')}`,
+        aria: (n: number) => `Texte collé, ${n} ${plural(n, 'ligne', 'lignes')}`,
+        showAll: 'Tout afficher', fold: 'Replier'
+      },
       exchange: (at: string) => `Échange de ${at}`,
       actions: (n: number) => plural(n, `${n} action`, `${n} actions`),
       kinds: {
