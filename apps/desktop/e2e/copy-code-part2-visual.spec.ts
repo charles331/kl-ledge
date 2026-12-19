@@ -57,7 +57,7 @@ for (const theme of ['dark', 'light'] as const) {
   test(`question card — ${theme}`, async ({ page }) => {
     await boot(page, theme);
     await page.getByRole('navigation', { name: /activité|Activity/ }).getByRole('button', { name: /^(Rigs OpenRig|OpenRig rigs)$/ }).click();
-    const card = page.locator('[data-ask="qitem-port"]');
+    const card = page.locator('.ide-rigs-req-card[data-ask="qitem-port"]');
     await expect(card).toBeVisible({ timeout: 20_000 });
     const more = card.getByRole('button', { name: 'Tout lire' });
     if (await more.count()) await more.click();
