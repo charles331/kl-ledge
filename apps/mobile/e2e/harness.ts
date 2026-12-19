@@ -96,6 +96,8 @@ export interface FakeDaemon {
   broadcasts: { sessions: string[]; text: string }[];
   /** Each session's thread, as `session.thread` answers it (none: an empty thread). */
   threads: Record<string, ThreadItem[]>;
+  /** The ids of the items the PC cut, per session, as its `session.thread` answer lists them (the PC cuts a text past 8,192 characters). */
+  cuts: Record<string, string[]>;
   /** Set: the snapshot says `daemon.usage`, and `usage.state` follows it with these limits and an 80 % threshold (docs/mockups/ledge-harness-usage.html). */
   usage: PhoneHarnessUsage[] | null;
   /** Set: the snapshot says `daemon.rigs`, and the PC answers the Rigs tab's reads with these (m4-rigs.html); null: an older PC. */
@@ -127,7 +129,7 @@ function runDaemon(pc: FakePc): FakeDaemon {
   let seen = 0;
   let busy = false;
   const d: FakeDaemon = {
-    sessions: [waiting()], typed: [], answer: true, device: null, push: null, subscription: null, chat: false, sessionClose: false, ended: [], resumed: [], terminal: false, termTyped: [], projects: null, projectFolders: null, sessionOrder: null, broadcast: false, launch: false, broadcasts: [], threads: {}, usage: null, openrig: null, rigActs: [], forge: null, forgeActs: [], routines: null, tasks: [], asks: null, taskAnswer: false, routineCmds: [],
+    sessions: [waiting()], typed: [], answer: true, device: null, push: null, subscription: null, chat: false, sessionClose: false, ended: [], resumed: [], terminal: false, termTyped: [], projects: null, projectFolders: null, sessionOrder: null, broadcast: false, launch: false, broadcasts: [], threads: {}, cuts: {}, usage: null, openrig: null, rigActs: [], forge: null, forgeActs: [], routines: null, tasks: [], asks: null, taskAnswer: false, routineCmds: [],
     async update(s) {
       d.sessions = [...d.sessions.filter((x) => x.id !== s.id), s];
       await pc.send({ type: 'session.updated', session: s });
@@ -246,7 +248,7 @@ function runDaemon(pc: FakePc): FakeDaemon {
     if (d.terminal && m.type.startsWith('term.')) return terminalMessage(m);
     if (d.openrig && m.type.startsWith('rigs.')) return rigsMessage(d.openrig, m);
     if (d.forge && m.type.startsWith('forge.')) return forgeMessage(d.forge, m);
-    if (m.type === 'session.thread') return pc.send({ type: 'session.thread', id: m.id, items: d.threads[m.id] ?? [], cut: [], more: false });
+    if (m.type === 'session.thread') return pc.send({ type: 'session.thread', id: m.id, items: d.threads[m.id] ?? [], cut: d.cuts[m.id] ?? [], more: false });
     if (m.type === 'session.broadcast' && d.broadcast) {
       d.broadcasts.push({ sessions: m.sessions, text: m.text });
       const names = m.sessions.map(id => d.sessions.find(x => x.id === id)?.name ?? id);

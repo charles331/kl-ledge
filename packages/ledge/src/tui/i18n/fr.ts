@@ -70,6 +70,9 @@ export const fr = {
     /** A `!` command (docs/mockups/ledge-shell-mode-phone-tui.md §2, §3). */
     shell: { tag: 'shell', running: 'En cours…', empty: 'Aucune sortie', exit: (n: number) => `code ${n}`,
       above: (n: number) => `${n} ${plural(n, 'ligne', 'lignes')} au-dessus · espace déplier`, foot: (name: string) => `${name} la lance telle quelle, sans le modèle` },
+    /** What the person pasted into a prompt (docs/mockups/ledge-pasted-text.md §4); `cut`: a paste whose end never came. */
+    pasted: { tag: (n: number) => `collé · ${n} ${plural(n, 'ligne', 'lignes')}`, cut: 'collé', empty: 'collé · vide',
+      more: (n: number) => `${n} ${plural(n, 'ligne', 'lignes')} de plus · espace déplier` },
     files: (n: number) => `${n} ${plural(n, 'fichier modifié', 'fichiers modifiés')}`,
     since: (label: string, t: string) => `${label} · depuis ${t}`,
     wants: (name: string) => `${name} veut exécuter`, colon: ' :', sentTo: 'envoyé à', receivedFrom: 'reçu de',

@@ -387,6 +387,14 @@ const fr = {
     terminal: (bot: string) => `Ouvrir le terminal de ${bot}`,
     log: (bot: string) => `Échanges avec ${bot}`,
     cut: 'Message raccourci', more: 'Messages plus anciens sur le PC',
+    // Text pasted in a prompt, drawn as a block of its own (docs/mockups/ledge-pasted-text.md §4); a paste the PC cut has no count.
+    pasted: {
+      label: (n: number) => `Collé · ${n} ${n > 1 ? 'lignes' : 'ligne'}`, labelCut: 'Collé',
+      aria: (n: number) => `Texte collé, ${n} ${n > 1 ? 'lignes' : 'ligne'}`, ariaCut: 'Texte collé',
+      /** A text that is only a blank paste (§5 bis). */
+      empty: 'Collé · vide', ariaEmpty: 'Texte collé, vide',
+      showAll: 'Tout afficher', fold: 'Replier'
+    },
     loading: 'Chargement du fil…', unavailable: 'Fil indisponible hors connexion', empty: 'Aucun échange pour le moment.',
     unknown: 'Cette session n’existe plus sur le PC.', unknownBack: 'Retour aux sessions',
     suggestion: 'Suggestion pour la suite',

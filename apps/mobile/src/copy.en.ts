@@ -371,6 +371,12 @@ export const en: Copy = {
     terminal: (bot: string) => `Open ${bot}’s terminal`,
     log: (bot: string) => `Exchanges with ${bot}`,
     cut: 'Message shortened', more: 'Older messages on the PC',
+    pasted: {
+      label: (n: number) => `Pasted · ${n} ${n === 1 ? 'line' : 'lines'}`, labelCut: 'Pasted',
+      aria: (n: number) => `Pasted text, ${n} ${n === 1 ? 'line' : 'lines'}`, ariaCut: 'Pasted text',
+      empty: 'Pasted · empty', ariaEmpty: 'Pasted text, empty',
+      showAll: 'Show all', fold: 'Fold'
+    },
     loading: 'Loading the thread…', unavailable: 'Thread unavailable offline', empty: 'No exchange yet.',
     unknown: 'This session no longer exists on the PC.', unknownBack: 'Back to sessions',
     suggestion: 'Suggestion for what’s next',

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { pastedParts } from '@ledge/protocol';
 import { CapabilitiesByToolSchema, PhoneSessionSchema, PhoneSessionSchema as S, pendingKey, THREAD_BUDGET, THREAD_ITEMS_MAX, ThreadItemSchema, TOOL_TEXT_MAX, type Session, type ThreadItem } from '@ledge/protocol';
 import { adapterFor } from '../src/adapters/index.js';
 import { capabilities, clipEnd, toPhoneFullRequest, toPhoneItem, toPhoneSession, toPhoneThread } from '../src/mobile/project.js';
@@ -126,6 +127,22 @@ describe('toPhoneThread', () => {
     expect(out.files).toEqual([{ path: 'a', change: 'edit' }]);
     expect(r.cut).toEqual(['t1']);
     expect(toPhoneItem(tool).cut).toBe(true);
+  });
+});
+
+describe('a paste the phone gets cut (review 001af7e2)', () => {
+  const T = '2026-12-18T10:00:00.000Z';
+  const open = '<pasted_content id="p1">', close = '</pasted_content id="p1">';
+  it('cut before its first non-blank line, the phone\'s paste is cut and lineless, never an empty paste', () => {
+    const text = `${open}\n${'\n'.repeat(8_200)}contenu réel\n${close}`;
+    expect(pastedParts(text)).toEqual([{ kind: 'pasted', text: 'contenu réel', lines: 1 }]);
+    const { item, cut } = toPhoneItem({ kind: 'prompt', id: 'p', at: T, turn: 1, text });
+    expect(cut).toBe(true);
+    expect(pastedParts((item as { text: string }).text)).toEqual([{ kind: 'pasted', text: '', lines: 0, cut: true }]);
+  });
+  it('a blank paste that came whole is the empty one', () => {
+    const { item } = toPhoneItem({ kind: 'prompt', id: 'p', at: T, turn: 1, text: `${open}\n\n  \n${close}` });
+    expect(pastedParts((item as { text: string }).text)).toEqual([{ kind: 'pasted', text: '', lines: 0 }]);
   });
 });
 

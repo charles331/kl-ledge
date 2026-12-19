@@ -9,6 +9,7 @@ import { outcomeFor } from '../model/requestOutcome';
 import type { InboxItem } from '../model/requests';
 import { dotOf } from '../model/sessions';
 import { DetailHeader } from '../ui/kit/Controls';
+import { MeText } from '../ui/PastedText';
 import { SessionCard } from './cards/SessionCard';
 import { usePlatform } from './device';
 import { modelOff, SessionMore } from './SessionMore';
@@ -106,7 +107,7 @@ function Bubble({ item, store, storage, inPanel = false, onReconnect, keys = fal
       const refs = item.images ?? (item.attachments ?? []).flatMap(id => store.knownImage(id) ?? []);
       return (
       <div className="flex flex-col items-end gap-1">
-        {item.text && <div className="max-w-[94%] rounded-2xl rounded-br-[4px] bg-raised p-3.5 text-body [overflow-wrap:anywhere] whitespace-pre-wrap">{item.text}</div>}
+        {item.text && <MeText text={item.text} />}
         <PhoneThumbs store={store} refs={refs} align="end" />
         {item.cut && <Cut align="end" />}
         {item.delivery && (

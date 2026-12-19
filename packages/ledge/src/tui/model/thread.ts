@@ -1,4 +1,4 @@
-import { remoteAddress, type AttachmentRef, type RigRow, type ShellItem, type ThreadItem, type ToolItem } from '@ledge/protocol';
+import { hasPaste, pastedParts, pasteFolds, PASTE_FOLD_SHOW, promptOneLine, remoteAddress, type AttachmentRef, type RigRow, type ShellItem, type ThreadItem, type ToolItem } from '@ledge/protocol';
 import { OPEN_TURNS, turns, type Turn } from '@ledge/ui/thread/turns';
 import { rawTarget, SPINNER } from '@ledge/ui/thread/tools';
 import type { Glyphs } from '../glyphs.js';
@@ -115,6 +115,35 @@ function shellLines(it: ShellItem, o: Opts): Line[] {
   return out;
 }
 
+/**
+ * A prompt holding what the person pasted (docs/mockups/ledge-pasted-text.md §2): the typed words as Markdown, each paste
+ * under a coral « │ » rule headed « collé · N lignes », its lines as they are (a `#` stays a character), a long line going on
+ * under ↪; a paste past 8 lines or 800 characters shows its first PASTE_FOLD_SHOW lines unless unfolded.
+ */
+function pastedPromptLines(text: string, o: Opts): Line[] {
+  const { t, g, width } = o, p = t.session.pasted;
+  const rule: Seg = { text: `  ${g.bar} `, color: C.coral };
+  return pastedParts(text).flatMap((part): Line[] => {
+    if (part.kind === 'typed') return markdownLines(part.text, { width: width - 2, g, color: C.fg }).map(l => [pad(2), ...l]);
+    const all = part.text.replace(/\r/g, '').split('\n');
+    const shown = pasteFolds(part) ? all.slice(0, o.cap(PASTE_FOLD_SHOW)) : all;
+    // A prompt that is only a blank paste: the rule and « collé · vide » alone (docs/mockups/ledge-pasted-text.md §5 bis); one
+    // cut before any line, « collé » alone, its length unknown.
+    if (part.lines === 0) return [[rule, { text: part.cut ? p.cut : p.empty, color: C.faint }]];
+    const out: Line[] = [[rule, { text: part.cut ? p.cut : p.tag(part.lines), color: C.faint }]];
+    for (const l of shown) {
+      if (!l.trim()) { out.push([{ ...rule, text: `  ${g.bar}` }]); continue; }
+      wrapSegs([{ text: l, color: C.dim }], width - 6, width - 4).forEach((x, k) => out.push([rule, ...(k ? [{ text: `${g.cont} `, color: C.faint }] : []), ...x]));
+    }
+    if (shown.length < all.length) out.push([rule, { text: `${g.ellipsis} ${p.more(all.length - shown.length)}`, color: C.faint }]);
+    return out;
+  });
+}
+
+/** A prompt on one line (a folded exchange): each paste as « [collé · N lignes] », never its tags. */
+const promptLine = (text: string, t: Messages): string =>
+  oneLine(hasPaste(text) ? promptOneLine(text, (n, cut) => (cut ? t.session.pasted.cut : n ? t.session.pasted.tag(n) : t.session.pasted.empty)) : text);
+
 /** `now` only for the line's first value: a running action's spinner and time then tick in `ui/Lines.tsx`. */
 /** `peer`: the Ledge session of a thread item's `peer` (an OpenRig sender's name, the reply `r` gives); `raws`: the OpenRig
  *  elements whose raw is open (key b). */
@@ -140,7 +169,8 @@ function itemLines(it: ThreadItem, o: Opts): Line[] {
   if (rig) return rigLines(rig, o);
   const message = (head: Line, text: string, meta: Line | null) => row([pad(2), { text: `${g.message} `, color: C.violet }, ...head, pad(2)], [{ text: `« ${oneLine(text)} »`, color: C.dim }], meta, width, { indent: 4, max: o.cap(CAP.message), more: more() });
   switch (it.kind) {
-    case 'prompt': return [[{ text: t.session.you, color: C.coral, bold: true }, { text: `  ${clock(it.at)}`, color: C.faint }], ...body(it.text, C.fg), ...(it.images ?? []).map(r => imageLine(r, t, 'o'))];
+    case 'prompt': return [[{ text: t.session.you, color: C.coral, bold: true }, { text: `  ${clock(it.at)}`, color: C.faint }],
+      ...(hasPaste(it.text) ? pastedPromptLines(it.text, o) : body(it.text, C.fg)), ...(it.images ?? []).map(r => imageLine(r, t, 'o'))];
     case 'message': return body(it.text, C.dim);
     case 'reply': return body(it.text, C.fg);
     case 'tool': return toolLines(it, o);
@@ -184,7 +214,7 @@ function itemLines(it: ThreadItem, o: Opts): Line[] {
 export function foldedLine(turn: Turn, o: Pick<Opts, 't' | 'g'>): Line {
   const tools = turn.items.filter((i): i is ToolItem => i.kind === 'tool');
   const files = new Set(tools.flatMap(i => i.status === 'success' ? i.files.map(f => f.path) : []));
-  const parts = [turn.prompt ? oneLine(turn.prompt.text) : '', o.t.session.actions(tools.length), ...(files.size ? [o.t.session.files(files.size)] : []), ...(turn.reply ? [oneLine(turn.reply.text)] : [])].filter(Boolean);
+  const parts = [turn.prompt ? promptLine(turn.prompt.text, o.t) : '', o.t.session.actions(tools.length), ...(files.size ? [o.t.session.files(files.size)] : []), ...(turn.reply ? [oneLine(turn.reply.text)] : [])].filter(Boolean);
   return [{ text: `${o.g.folded} ${clock(turn.prompt?.at ?? turn.items[0]?.at ?? new Date(0).toISOString())}  `, color: C.faint }, { text: parts.join(' · '), color: C.faint }];
 }
 

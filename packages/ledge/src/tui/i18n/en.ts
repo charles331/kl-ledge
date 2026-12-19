@@ -62,6 +62,7 @@ export const en: Messages = {
     you: 'You', unfold: 'unfold', fold: 'fold', actions: n => `${n} ${plural(n, 'action', 'actions')}`,
     shell: { tag: 'shell', running: 'Running…', empty: 'No output', exit: n => `exit ${n}`,
       above: n => `${n} ${plural(n, 'line', 'lines')} above · space unfolds`, foot: name => `${name} runs it as typed, without the model` },
+    pasted: { tag: n => `pasted · ${n} ${plural(n, 'line', 'lines')}`, cut: 'pasted', empty: 'pasted · empty', more: n => `${n} more ${plural(n, 'line', 'lines')} · space unfolds` },
     files: n => `${n} ${plural(n, 'file changed', 'files changed')}`,
     since: (label, t) => `${label} · for ${t}`,
     wants: name => `${name} wants to run`, colon: ':', sentTo: 'sent to', receivedFrom: 'received from',
