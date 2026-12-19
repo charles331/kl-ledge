@@ -39,11 +39,14 @@
 .ledge-thread-md blockquote { border-left:3px solid var(--sidebar-border); padding-left:10px; color:var(--muted-foreground); }
 .ledge-thread-md pre { overflow:auto; max-height:220px; padding:8px 10px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--well); font-size:11px; line-height:17px; }
 /* A fenced block's copy button (#71, ledge-thread-copy-code.html): always visible (the owner's choice), in a frame that does not scroll. */
+/* The button rules carry the frame class so they outrank the apps' own reset of buttons (Desktop's button:not(.ledge-btn)). */
 .ledge-thread-md .md-code { position:relative; margin:8px 0 0; }
 .ledge-thread-md .md-code > pre { margin:0; }
-.md-code-copy { position:absolute; top:5px; right:5px; display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; padding:0; border:1px solid var(--border); border-radius:6px; background:var(--well); color:var(--muted-foreground); cursor:pointer; }
-.md-code-copy:hover { color:var(--foreground); background:var(--muted); }
-.md-code-copy.done { color:var(--success); }
+/* What follows a block keeps the mockup's 8 px, which a host's paragraph rule (Desktop's .msg-body p, no top margin) would take away. */
+.ledge-thread-md .md-code + * { margin-top:8px; }
+.md-code .md-code-copy { position:absolute; top:5px; right:5px; display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; padding:0; border:1px solid var(--border); border-radius:6px; background:var(--well); color:var(--muted-foreground); cursor:pointer; }
+.md-code .md-code-copy:hover { color:var(--foreground); background:var(--muted); }
+.md-code .md-code-copy.done { color:var(--success); }
 .md-code-copy svg { width:14px; height:14px; }
 .md-code-live { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 .ledge-thread-md code { font-family:var(--font-mono, ui-monospace, monospace); }
