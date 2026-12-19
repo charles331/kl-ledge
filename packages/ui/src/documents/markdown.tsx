@@ -45,9 +45,11 @@ const hastText = (n: Hast): string => n.value ?? n.children?.map(hastText).join(
  *  not scroll, so it stays in the block's corner; it copies the code as written, without the fence's language or final newline. */
 function CodeBlock({ text, children }: { text: string; children: ReactNode }) {
   const t = useUiCopy();
-  const [done, setDone] = useState(false);
-  useEffect(() => { if (!done) return; const id = setTimeout(() => setDone(false), 1500); return () => clearTimeout(id); }, [done]);
-  const copy = () => { void navigator.clipboard?.writeText(text).then(() => setDone(true), () => {}); };
+  // Each successful copy bumps the count, so a second copy within 1.5 s restarts the « Copié » delay instead of sharing the first one's.
+  const [copies, setCopies] = useState(0);
+  const done = copies > 0;
+  useEffect(() => { if (!copies) return; const id = setTimeout(() => setCopies(0), 1500); return () => clearTimeout(id); }, [copies]);
+  const copy = () => { void navigator.clipboard?.writeText(text).then(() => setCopies(n => n + 1), () => {}); };
   return <div className="md-code">
     {children}
     <button type="button" className={done ? 'md-code-copy done' : 'md-code-copy'} aria-label={t.copyCode} title={done ? t.copied : t.copyCode} onClick={copy}>

@@ -53,6 +53,20 @@ describe('ThreadMarkdown copyCode', () => {
     expect(live.textContent).toBe('');
   });
 
+  it('restarts the 1.5 s on a second copy, so « Copié » lasts 1.5 s after the last click', async () => {
+    vi.useFakeTimers();
+    render(<LangProvider lang="fr"><ThreadMarkdown text={text} copyCode /></LangProvider>);
+    const button = screen.getAllByRole('button', { name: 'Copier le code' })[0]!;
+    await act(async () => { fireEvent.click(button); });
+    act(() => { vi.advanceTimersByTime(1000); });
+    await act(async () => { fireEvent.click(button); });
+    act(() => { vi.advanceTimersByTime(1499); });
+    expect(button.getAttribute('title')).toBe('Copié');
+    expect(button.classList.contains('done')).toBe(true);
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(button.getAttribute('title')).toBe('Copier le code');
+  });
+
   it('fails silently when the clipboard refuses', async () => {
     writeText.mockImplementation(() => Promise.reject(new Error('denied')));
     render(<LangProvider lang="fr"><ThreadMarkdown text={text} copyCode /></LangProvider>);
