@@ -1,6 +1,8 @@
-import { useContext, useEffect, useMemo } from 'react';
+import { useContext, useEffect, useMemo, type ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { useUiCopy } from '../i18n/copy';
+import { useCodeCopy } from './copy-code';
 import { MarkdownLinks } from './links';
 import { remarkHighlight } from './mdast';
 import { parseDocumentReference, type DocumentReference } from './references';
@@ -37,10 +39,35 @@ export function documentHeadings(root: Node): DocumentHeading[] {
   visit(root); return headings;
 }
 
+type Hast = { type: string; value?: string; children?: Hast[] };
+const hastText = (n: Hast): string => n.value ?? n.children?.map(hastText).join('') ?? '';
+
+/** A fenced block with its copy button (#71, ledge-thread-copy-code.html): the button sits in a frame that does
+ *  not scroll, so it stays in the block's corner; it copies the code as written, without the fence's language or final newline. */
+function CodeBlock({ text, children }: { text: string; children: ReactNode }) {
+  const t = useUiCopy();
+  const { done, copy } = useCodeCopy(text);
+  return <div className="md-code">
+    {children}
+    <button type="button" className={done ? 'md-code-copy done' : 'md-code-copy'} aria-label={t.copyCode} title={done ? t.copied : t.copyCode} onClick={copy}>
+      {done
+        ? <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
+        : <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5V3.8A1.3 1.3 0 0 0 9.2 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7" /></svg>}
+    </button>
+    <span className="md-code-live" aria-live="polite">{done ? t.copied : ''}</span>
+  </div>;
+}
+
 /** Links open where Ledge can: a Markdown document in the reader, a web address in the browser, an anchor in place.
- *  Without a reader, a document link stays text. Images are rendered as text, so their URLs are never fetched. */
-export function markdownComponents(onDocument?: (ref: DocumentReference) => void, openUrl: (url: string) => void = () => {}): Components {
+ *  Without a reader, a document link stays text. Images are rendered as text, so their URLs are never fetched.
+ *  With `copyCode`, each fenced code block gets a copy button. */
+export function markdownComponents(onDocument?: (ref: DocumentReference) => void, openUrl: (url: string) => void = () => {}, copyCode = false): Components {
   return {
+    ...(copyCode ? {
+      pre({ node, children, ...rest }) {
+        return <CodeBlock text={node ? hastText(node as Hast).replace(/\n$/, '') : ''}><pre {...rest}>{children}</pre></CodeBlock>;
+      }
+    } satisfies Components : {}),
     a({ href, children }) {
       if (!href) return <span>{children}</span>;
       if (href.startsWith('#')) return <a href={href} onClick={e => { e.preventDefault(); document.getElementById(decodeURIComponent(href.slice(1)))?.scrollIntoView(); }}>{children}</a>;
@@ -54,8 +81,8 @@ export function markdownComponents(onDocument?: (ref: DocumentReference) => void
   };
 }
 
-/** HTML is never parsed. */
-export function MarkdownDocument({ text, onDocument, onHeadings }: { text: string; onDocument: (ref: DocumentReference) => void; onHeadings: (headings: DocumentHeading[]) => void }) {
+/** HTML is never parsed. `copyCode` puts a copy button on its fenced code blocks (Desktop's reader beside the thread passes it). */
+export function MarkdownDocument({ text, onDocument, onHeadings, copyCode = false }: { text: string; onDocument: (ref: DocumentReference) => void; onHeadings: (headings: DocumentHeading[]) => void; copyCode?: boolean }) {
   const { source, headings, plugin } = useMemo(() => {
     const heads: DocumentHeading[] = [];
     const plugin = () => (tree: Node) => { heads.splice(0, heads.length, ...documentHeadings(tree)); };
@@ -64,16 +91,17 @@ export function MarkdownDocument({ text, onDocument, onHeadings }: { text: strin
   }, [text]);
   useEffect(() => { onHeadings(headings); }, [headings, onHeadings]);
   const openUrl = useContext(MarkdownLinks);
-  const components = useMemo(() => markdownComponents(onDocument, openUrl), [onDocument, openUrl]);
+  const components = useMemo(() => markdownComponents(onDocument, openUrl, copyCode), [onDocument, openUrl, copyCode]);
   return <div className="ledge-document" data-document-body>
     <Markdown remarkPlugins={[remarkGfm, remarkHighlight, plugin]} components={components}>{source}</Markdown>
   </div>;
 }
 
-/** An agent's message inside a session's thread: the same Markdown as a document, set at the thread's size. */
-export function ThreadMarkdown({ text, onDocument }: { text: string; onDocument?: (ref: DocumentReference) => void }) {
+/** An agent's message inside a session's thread: the same Markdown as a document, set at the thread's size.
+ *  `copyCode` puts a copy button on its fenced code blocks (the session thread and the question card pass it). */
+export function ThreadMarkdown({ text, onDocument, copyCode = false }: { text: string; onDocument?: (ref: DocumentReference) => void; copyCode?: boolean }) {
   const openUrl = useContext(MarkdownLinks);
-  const components = useMemo(() => markdownComponents(onDocument, openUrl), [onDocument, openUrl]);
+  const components = useMemo(() => markdownComponents(onDocument, openUrl, copyCode), [onDocument, openUrl, copyCode]);
   return <div className="ledge-thread-md" data-markdown>
     <Markdown remarkPlugins={[remarkGfm, remarkHighlight]} components={components}>{text}</Markdown>
   </div>;

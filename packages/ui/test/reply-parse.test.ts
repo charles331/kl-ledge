@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseReply, kindOf } from '../src/reply/parse';
+import { parseReply, kindOf, type Block } from '../src/reply/parse';
+import { parseMarkdown } from '../src/documents/mdast';
 
 const report = `## Three reducer findings fixed, transitions covered by a table test
 
@@ -65,7 +66,7 @@ describe('parseReply', () => {
     expect(done.items[1]!.checked).toBe(true);
     expect(done.items[1]!.sub).toEqual(['The richer `pending` wins; it now carries `source` and `tool`.']);
     const verified = d.sections[1]!.blocks;
-    expect(verified[1]).toEqual({ type: 'code', text: 'pnpm test --filter ledge' });
+    expect(verified[1]).toEqual({ type: 'code', text: 'pnpm test --filter ledge', raw: 'pnpm test --filter ledge' });
     const next = d.sections[3]!.blocks[0]!;
     expect(next.type === 'list' && next.ordered).toBe(true);
   });
@@ -220,7 +221,7 @@ describe('parseReply', () => {
     expect(d.title).toBe('Résultat');
     expect(d.lead).toBe('Tout passe.');
     expect(d.sections.map(s => [s.kind, s.title])).toEqual([['next', 'À faire ensuite']]);
-    expect(d.sections[0]!.blocks[1]).toEqual({ type: 'code', text: '  indented\n\nkept' });
+    expect(d.sections[0]!.blocks[1]).toEqual({ type: 'code', text: '  indented\n\nkept', raw: '  indented\n\nkept' });
   });
   it('never reads a question mark inside a code block as a question', () => {
     const d = parseReply('Ran it:\n\n```\nproceed? y\n```\n\nAll good.');
@@ -264,6 +265,59 @@ describe('parseReply', () => {
   it('is safe on empty or odd input', () => {
     expect(parseReply('').sections).toEqual([]);
     expect(parseReply('   \n\n').structured).toBe(false);
-    expect(parseReply('```\nunclosed fence').sections[0]!.blocks[0]).toEqual({ type: 'code', text: 'unclosed fence' });
+    expect(parseReply('```\nunclosed fence').sections[0]!.blocks[0]).toEqual({ type: 'code', text: 'unclosed fence', raw: 'unclosed fence' });
+  });
+});
+
+// #71 (review-qa): the phone copies a reply's code block as written, as Desktop copies it from react-markdown (the mdast
+// code value: the hast text less its final newline), trailing spaces, tabs and blank lines kept; only the shown text is trimmed.
+describe('a code block keeps its raw text for a faithful copy', () => {
+  const desktop = (md: string): string[] => {
+    const out: string[] = [];
+    const walk = (n: { type: string; value?: string; children?: unknown[] }) => { if (n.type === 'code') out.push(n.value ?? ''); (n.children as typeof n[] | undefined)?.forEach(walk); };
+    walk(parseMarkdown(md) as never);
+    return out;
+  };
+  const codes = (blocks: Block[]): string[] => blocks.flatMap(b => b.type === 'code' ? [b.raw] : b.type === 'quote' ? codes(b.blocks) : []);
+  const phone = (md: string): string[] => codes(parseReply(md).sections.flatMap(s => s.blocks));
+  const cases = [
+    '```\nabc  \n```',
+    '```sh\nrun\t\n\n```',
+    '```\nline 1\n\nline 3\n\n\n```',
+    '```\n  indented\n\nkept  \n```',
+    '  ```\n    two kept\n  zero\n   one\n  ```',
+    '~~~text\nend with spaces   \n~~~',
+    'Text.\n\n```\nfirst  \n```\n\nThen.\n\n```\n\nsecond\n```',
+    // CommonMark's fences (review-qa): a longer fence holds a shorter one, ~~~ inside ``` is text, a fence followed by text
+    // does not close, a backtick fence's info string cannot hold a backtick.
+    '````md\nouter\n```js\ninner\n```\nend\n````',
+    '`````\n````\n```\nx\n```\n````\n`````',
+    '```\na\n~~~\nb\n~~~\n```',
+    '~~~\na\n```\nb\n~~~~',
+    '```\na\n``` not a close\nb\n```',
+    '```\na\n``\nb\n```',
+    '```js ``x``\nnot code\n```\nthen\n```',
+    '- item\n\n  ```\n  in a list\n  ```',
+    // A fence closes only from its own indent's reach (review-qa): four spaces in a root block is code, not a close.
+    '```\nstart\n    ```\nend\n```',
+    '   ```\n  a\n      ```\n   ```',
+    '1. step\n\n   ```sh\n   run\n      ```\n   done\n   ```',
+    '> ```\n> quoted\n> ```\n\n```\nafter\n```',
+    'Text\n```\nright after a paragraph\n```'
+  ];
+  it.each(cases)('the same as Desktop for %j', md => { expect(phone(md)).toEqual(desktop(md)); });
+  it('splits a long fence as Desktop does: one block, its inner fences kept as text', () => {
+    const d = parseReply('Voici :\n\n````md\nouter\n```js\ninner\n```\nend\n````\n\nFin.');
+    const blocks = d.sections.flatMap(s => s.blocks);
+    expect(blocks.map(b => b.type)).toEqual(['p', 'code', 'p']);
+    expect(blocks[1]).toEqual({ type: 'code', text: 'outer\n```js\ninner\n```\nend', raw: 'outer\n```js\ninner\n```\nend' });
+  });
+  it('reads a four-space ``` inside a root block as code, one block as on Desktop', () => {
+    const blocks = parseReply('```\nstart\n    ```\nend\n```').sections.flatMap(s => s.blocks);
+    expect(blocks).toEqual([{ type: 'code', text: 'start\n    ```\nend', raw: 'start\n    ```\nend' }]);
+  });
+  it('trims only what is shown', () => {
+    const [b] = parseReply('```\nabc  \n\n```').sections[0]!.blocks;
+    expect(b).toEqual({ type: 'code', text: 'abc', raw: 'abc  \n' });
   });
 });

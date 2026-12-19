@@ -238,6 +238,14 @@ describe('Markdown bodies (the lead: folded = words without syntax, unfolded = r
     await userEvent.click(screen.getByRole('button', { name: 'Détails' }));
     expect(document.querySelectorAll('.ask-detail li')).toHaveLength(2);
   });
+
+  it('#71: a code block of the body and of « Détails » carries the thread’s copy button, in the same corner', async () => {
+    mount([ask({ body: 'Pour le déplacer :\n\n```sh\nLEDGE_RELAY_PORT=8790 ledge relay start\n```', detail: '```\nledge relay status\n```' })]);
+    expect(document.querySelectorAll('.ask-md .md-code > pre')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Détails' }));
+    expect(document.querySelectorAll('.ask-detail .md-code > pre')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Copier le code' })).toHaveLength(2);
+  });
 });
 
 describe('contract e9e276cd: typed answers, uncertain, words settle all', () => {
