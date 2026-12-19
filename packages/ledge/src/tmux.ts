@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { paths } from './paths.js';
@@ -128,10 +128,37 @@ export async function procEnv(pid: number, variable: string, read: (p: string) =
   return null;
 }
 
+/** WSLg's X11 and Wayland sockets, there whenever WSL runs Windows' graphics (WSLg), and the folder WSLg mounts. */
+export const WSLG_DIR = '/mnt/wslg';
+export const WSLG_X11 = '/tmp/.X11-unix/X0';
+export const WSLG_WAYLAND = '/mnt/wslg/runtime-dir/wayland-0';
+
+/** The uid owning a path, or null when it does not exist. */
+export function ownerOf(p: string): number | null {
+  try { return statSync(p).uid; } catch { return null; }
+}
+
+/**
+ * The display a pane lacks under WSLg: the daemon runs under systemd, which gives it no `DISPLAY` nor `WAYLAND_DISPLAY`,
+ * so its agents could not reach the clipboard (`xclip`, `wl-paste`) and an image would not paste (#137). Wayland takes
+ * the socket's full path, which leaves `XDG_RUNTIME_DIR` as systemd set it (`systemdAvailable` reads it). A value the pane
+ * already has is kept. Only under WSLg, and only a socket owned by root or by this user (WSLg's are the user's): in a
+ * shared `/tmp`, another user's socket would be a display that reads the clipboard and feeds what the agent pastes.
+ */
+export function wslgDisplayEnv(env: Record<string, string | undefined>, owner: (p: string) => number | null = ownerOf, uid: number = process.getuid?.() ?? -1): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (owner(WSLG_DIR) === null) return out;
+  const trusted = (p: string) => { const o = owner(p); return o !== null && (o === 0 || o === uid); };
+  if (!env.DISPLAY && trusted(WSLG_X11)) out.DISPLAY = ':0';
+  if (!env.WAYLAND_DISPLAY && trusted(WSLG_WAYLAND)) out.WAYLAND_DISPLAY = WSLG_WAYLAND;
+  return out;
+}
+
 /** `socket` null: the user's default tmux server (OpenRig's seats run there), with its own configuration. */
-export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => Promise<boolean>; runFile?: typeof runFile } = {}): Tmux {
+export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => Promise<boolean>; runFile?: typeof runFile; display?: (env: Record<string, string>) => Record<string, string> } = {}): Tmux {
   const scope = opts.scope ?? (async () => systemdAvailable());
   const exec = opts.runFile ?? runFile;
+  const display = opts.display ?? (env => wslgDisplayEnv(env));
   const base = () => (socket === null ? [] : ['-L', socket, '-f', paths().tmuxConf]);
   const t = (args: string[], env?: NodeJS.ProcessEnv) => exec('tmux', [...base(), ...args], env);
   return {
@@ -140,7 +167,7 @@ export function realTmux(socket: string | null = 'ledge', opts: { scope?: () => 
       // The client that starts the server gives it its global environment: never a seat's identity (SEAT_VARS).
       const clientEnv = Object.fromEntries(Object.entries({ ...process.env, ...(env.PATH !== undefined ? { PATH: env.PATH } : {}) })
         .filter(([k]) => !(SEAT_VARS as readonly string[]).includes(k)));
-      const envFile = await writeEnvFile(env, unset);
+      const envFile = await writeEnvFile({ ...env, ...display(env) }, unset);
       const args = [...base(), 'new-session', '-d', '-s', name, '-c', cwd, '-x', '200', '-y', '50', '--', ...envLoaderCommand(envFile, command)];
       try {
         // Only the call that starts the server needs a scope: later sessions are created by that server.
