@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledge — Copier un bloc de code du fil (#71)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Issue #71: a copy button on a code block of an agent's message, in a session's thread (Ledge Desktop). The screenshots beside
+   this page are the real Desktop thread (ledge-thread-cowork.html, built from the app) with the proposal drawn in by
+   thread-copy-code/inject.js and taken by thread-copy-code/shots.js. This page shows them and carries the hand-off sheet. */
+:root[data-theme="dark"]{color-scheme:dark;--foreground:oklch(0.985 0 0);--card:oklch(0.205 0 0);--muted:oklch(0.269 0 0);--muted-foreground:oklch(0.708 0 0);--border:#ffffff1a;--input:#ffffff26;--shell:#0d0d0d;--page:#000;--note:#a78bfa}
+:root[data-theme="light"]{color-scheme:light;--foreground:oklch(0.145 0 0);--card:oklch(1 0 0);--muted:oklch(0.97 0 0);--muted-foreground:oklch(0.556 0 0);--border:oklch(0.922 0 0);--input:oklch(0.922 0 0);--shell:oklch(0.985 0 0);--page:oklch(0.96 0 0);--note:#7c3aed}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Geist','Segoe UI',system-ui,sans-serif;background:var(--page);color:var(--foreground);font-size:13px;line-height:18px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+code{font-family:'Geist Mono',ui-monospace,Consolas,monospace;font-size:11.5px}
+header{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 20px;background:var(--shell);border-bottom:1px solid var(--border)}
+header h1{font-size:14px;font-weight:600;margin:0}
+header .sub{color:var(--muted-foreground);font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--input);border-radius:7px;overflow:hidden}
+.seg button{padding:3px 10px;font-size:12px;color:var(--muted-foreground)}
+.seg button.on{background:var(--muted);color:var(--foreground)}
+main{padding:20px;display:flex;flex-direction:column;gap:18px;max-width:1320px}
+section{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 18px}
+section h2{font-size:13px;margin:0 0 6px;display:flex;gap:8px;align-items:baseline}
+section h2 .n{font-family:'Geist Mono',monospace;font-size:11px;color:var(--muted-foreground)}
+section p{margin:4px 0;color:var(--muted-foreground);font-size:12.5px}
+section p b{color:var(--foreground);font-weight:500}
+section img{display:block;width:100%;max-width:1280px;border:1px solid var(--border);border-radius:8px;margin-top:10px}
+table{border-collapse:collapse;width:100%;font-size:12px;margin-top:6px}
+td,th{border-top:1px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top}
+th{color:var(--muted-foreground);font-weight:500}
+ol{margin:6px 0 0;padding-left:20px}li{margin:4px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="h1"></h1><span class="sub" id="sub"></span><span style="flex:1"></span>
+  <span class="seg" id="lang"><button data-v="fr">FR</button><button data-v="en">EN</button></span>
+  <span class="seg" id="theme"><button data-v="dark">Sombre</button><button data-v="light">Clair</button></span>
+</header>
+<main id="main"></main>
+<script>
+const T = {
+  fr: {
+    h1: 'Ledge Desktop — copier un bloc de code du fil (#71)', sub: 'Proposition, à valider. Le vrai fil de Desktop (« Cowork »), données d’exemple.',
+    s1: 'Au survol d’un bloc : le bouton', s1why: 'Un bouton-icône carré de <b>24 px</b>, dans le coin <b>en haut à droite</b> du bloc, à 5 px des bords. Il apparaît <b>au survol du bloc</b> (et au focus clavier), pour ne pas charger un fil qui aligne souvent plusieurs blocs. Même icône que les boutons « Copier » de Desktop (<code>CopyIcon</code>, rôles OpenRig). Son nom s’affiche en info-bulle : « Copier le code ». Ici, un bloc d’une ligne.',
+    s2: 'Après le clic : « Copié »', s2why: 'L’icône devient une <b>coche verte</b> et l’info-bulle dit « Copié » pendant <b>1,5 s</b>, puis le bouton revient : comme <code>CopyButton</code> (bits.tsx). <b>Pas de toast</b> : le retour est là où l’on a cliqué. Ici, un long bloc : il défile dans ses 220 px (inchangé), le bouton reste dans son coin quel que soit le défilement, vertical ou horizontal.',
+    s3: 'Fiche de transmission (dev-front)', point: 'Point', rule: 'Règle',
+    rows: [
+      ['Où', 'Chaque bloc de code délimité (<code>```</code>) d’un message d’agent, rendu par <code>ThreadMarkdown</code> (<code>packages/ui/src/documents/markdown.tsx</code>) : un composant <code>pre</code> dans <code>markdownComponents</code>, activé par une option de <code>ThreadMarkdown</code> que seul le fil passe (messages d’agent et réponses d’aparté de <code>Thread.tsx</code>) : les autres usages de <code>ThreadMarkdown</code> (carte de demande, plan, notes, nouveautés, MessageCard, ConversationTab, RigItems) ne changent pas. Le code en ligne (<code>`x`</code>), les sorties d’outils (<code>.cw-out</code>, <code>.cw-shell-out</code>) et le lecteur de documents ne changent pas.'],
+      ['Cadre', 'Le <code>&lt;pre&gt;</code> garde son style (<code>.ledge-thread-md pre</code> : 220 px max, défilement). Il est enveloppé d’un cadre <code>position: relative</code> qui ne défile pas ; le bouton est en <code>position: absolute; top: 5px; right: 5px</code> dans ce cadre, pas dans le <code>pre</code>, pour rester au coin pendant le défilement.'],
+      ['Bouton', '24 × 24 px, rayon 6 px, bordure 1 px <code>--border</code>, fond <code>--well</code> (il masque le code qui passe dessous), icône 14 px <code>--muted-foreground</code>. Survol du bouton : fond <code>--muted</code>, icône <code>--foreground</code>. Copié : coche <code>--success</code> (vert).'],
+      ['Visibilité', 'Opacité 0, 1 au survol du bloc, au <code>:focus-visible</code> du bouton et pendant « Copié » (transition 120 ms). Le bouton reste dans l’ordre de tabulation.'],
+      ['Ce qui est copié', 'Le texte du bloc tel quel (<code>navigator.clipboard.writeText</code>), sans la langue de la clôture ni le saut de ligne final. Échec silencieux, comme <code>CopyButton</code>.'],
+      ['Accessibilité', '<code>aria-label</code> « Copier le code », <code>title</code> idem puis « Copié ». À la copie, « Copié » est aussi annoncé (région <code>aria-live="polite"</code>), le nom du bouton ne change pas.'],
+      ['Textes', 'Deux, ci-dessous, dans le catalogue i18n de <code>@ledge/ui</code> (le fil est partagé).']
+    ],
+    texts: 'Textes (FR / EN)', key: 'Clé',
+    phone: 'Téléphone (hors périmètre, pour le lead)', phoneWhy: 'L’app téléphone a les mêmes blocs : <code>ReplyView.tsx</code> rend un bloc <code>code</code> en <code>&lt;pre&gt;</code> qui défile en largeur. Le même bouton y irait, au même coin, mais <b>toujours visible</b> (pas de survol au doigt) et avec une zone de toucher de 32 px. Rien n’est dessiné ici pour le téléphone : à décider par le propriétaire.',
+    open: 'Questions pour le propriétaire', opens: [
+      '<b>Au survol seulement</b> (proposé), ou toujours visible ? Toujours visible se voit mieux mais ajoute une icône à chaque bloc d’un long fil.',
+      'Le téléphone aussi (même bouton, toujours visible) ?',
+      'Seulement le fil de session (proposé), ou aussi les autres endroits qui affichent du Markdown d’agent (carte de demande, plan) ?'
+    ]
+  },
+  en: {
+    h1: 'Ledge Desktop — copy a code block from the thread (#71)', sub: 'Proposal, for approval. Desktop’s real thread (« Cowork »), sample data.',
+    s1: 'Hovering a block: the button', s1why: 'A <b>24 px</b> square icon button in the block’s <b>top right</b> corner, 5 px from the edges. It appears <b>on hovering the block</b> (and on keyboard focus), so a thread that often lines up several blocks stays calm. The same icon as Desktop’s « Copy » buttons (<code>CopyIcon</code>, OpenRig roles). Its name shows as a tooltip: « Copy the code ». Here, a one-line block.',
+    s2: 'After the click: « Copied »', s2why: 'The icon becomes a <b>green check</b> and the tooltip says « Copied » for <b>1.5 s</b>, then the button comes back: like <code>CopyButton</code> (bits.tsx). <b>No toast</b>: the feedback is where you clicked. Here, a long block: it scrolls within its 220 px (unchanged); the button stays in its corner whatever the scroll, vertical or horizontal.',
+    s3: 'Hand-off sheet (dev-front)', point: 'Point', rule: 'Rule',
+    rows: [
+      ['Where', 'Every fenced code block (<code>```</code>) of an agent’s message, rendered by <code>ThreadMarkdown</code> (<code>packages/ui/src/documents/markdown.tsx</code>): a <code>pre</code> component in <code>markdownComponents</code>, turned on by a <code>ThreadMarkdown</code> option only the thread passes (agent messages and aside answers in <code>Thread.tsx</code>): the other users of <code>ThreadMarkdown</code> (ask card, plan, notes, what’s new, MessageCard, ConversationTab, RigItems) do not change. Inline code (<code>`x`</code>), tool outputs (<code>.cw-out</code>, <code>.cw-shell-out</code>) and the document reader do not change.'],
+      ['Frame', 'The <code>&lt;pre&gt;</code> keeps its style (<code>.ledge-thread-md pre</code>: 220 px max, scrolling). It is wrapped in a <code>position: relative</code> frame that does not scroll; the button is <code>position: absolute; top: 5px; right: 5px</code> in that frame, not in the <code>pre</code>, so it stays in the corner while scrolling.'],
+      ['Button', '24 × 24 px, radius 6 px, 1 px <code>--border</code> border, <code>--well</code> background (it hides the code passing under it), 14 px icon in <code>--muted-foreground</code>. Hovering the button: <code>--muted</code> background, <code>--foreground</code> icon. Copied: <code>--success</code> (green) check.'],
+      ['Visibility', 'Opacity 0; 1 on hovering the block, on the button’s <code>:focus-visible</code> and while « Copied » (120 ms transition). The button stays in the tab order.'],
+      ['What is copied', 'The block’s text as is (<code>navigator.clipboard.writeText</code>), without the fence’s language or the final newline. Fails silently, like <code>CopyButton</code>.'],
+      ['Accessibility', '<code>aria-label</code> « Copy the code », <code>title</code> the same then « Copied ». On copy, « Copied » is also announced (an <code>aria-live="polite"</code> region); the button’s name does not change.'],
+      ['Texts', 'Two, below, in <code>@ledge/ui</code>’s i18n catalogue (the thread is shared).']
+    ],
+    texts: 'Texts (FR / EN)', key: 'Key',
+    phone: 'Phone (out of scope, for the lead)', phoneWhy: 'The phone app has the same blocks: <code>ReplyView.tsx</code> renders a <code>code</code> block as a <code>&lt;pre&gt;</code> that scrolls sideways. The same button would fit, in the same corner, but <b>always visible</b> (no hover with a finger) and with a 32 px touch area. Nothing is drawn here for the phone: the owner decides.',
+    open: 'Questions for the owner', opens: [
+      '<b>On hover only</b> (proposed), or always visible? Always visible is easier to find but adds an icon to every block of a long thread.',
+      'The phone too (same button, always visible)?',
+      'Only the session thread (proposed), or also the other places that show an agent’s Markdown (ask card, plan)?'
+    ]
+  }
+};
+const TEXTS = [['copyCode', 'Copier le code', 'Copy the code'], ['copied', 'Copié', 'Copied']];
+let lang = 'fr', theme = 'dark';
+function render() {
+  const t = T[lang];
+  document.documentElement.lang = lang;
+  document.getElementById('h1').textContent = t.h1; document.getElementById('sub').textContent = t.sub;
+  const img = s => `<img src="ledge-thread-copy-code-${s}-${theme}.png" alt="">`;
+  document.getElementById('main').innerHTML = `
+    <section><h2><span class="n">1</span>${t.s1}</h2><p>${t.s1why}</p>${img('hover')}</section>
+    <section><h2><span class="n">2</span>${t.s2}</h2><p>${t.s2why}</p>${img('copied')}</section>
+    <section><h2><span class="n">3</span>${t.s3}</h2>
+      <table><tr><th>${t.point}</th><th>${t.rule}</th></tr>${t.rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>
+      <h2 style="margin-top:14px">${t.texts}</h2>
+      <table><tr><th>${t.key}</th><th>FR</th><th>EN</th></tr>${TEXTS.map(([k, f, e]) => `<tr><td><code>${k}</code></td><td>${f}</td><td>${e}</td></tr>`).join('')}</table>
+      <h2 style="margin-top:14px">${t.phone}</h2><p>${t.phoneWhy}</p>
+      <h2 style="margin-top:14px">${t.open}</h2><ol>${t.opens.map(o => `<li>${o}</li>`).join('')}</ol></section>`;
+  document.querySelectorAll('#lang button').forEach(b => b.classList.toggle('on', b.dataset.v === lang));
+  document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.v === theme));
+  document.querySelector('#theme button[data-v="dark"]').textContent = lang === 'fr' ? 'Sombre' : 'Dark';
+  document.querySelector('#theme button[data-v="light"]').textContent = lang === 'fr' ? 'Clair' : 'Light';
+}
+document.getElementById('lang').addEventListener('click', e => { const v = e.target.dataset?.v; if (v) { lang = v; render(); } });
+document.getElementById('theme').addEventListener('click', e => { const v = e.target.dataset?.v; if (v) { theme = v; document.documentElement.dataset.theme = v; render(); } });
+const q = new URLSearchParams(location.search);
+lang = q.get('lang') === 'en' ? 'en' : 'fr'; theme = q.get('theme') === 'light' ? 'light' : 'dark';
+document.documentElement.dataset.theme = theme;
+render();
+</script>
+</body>
+</html>
