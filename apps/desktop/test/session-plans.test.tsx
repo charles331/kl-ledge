@@ -33,6 +33,19 @@ it('the plan card in the thread, read beside; the pinned plan sums it up and app
   await user.keyboard('y');
   await waitFor(() => expect(d.received.filter(m => m.type === 'session.decide')).toEqual([{ type: 'session.decide', id: 'pia', decision: 'accept', expect: { kind: 'plan', text: '# Plan : version 0.6.0', key: expect.any(String) } }]));
 });
+it('#71: the plan read beside carries the copy button on its code blocks; the plan card does not change', async () => {
+  const coded = '# Plan : version 0.6.0\n\n1. Construire\n2. Vérifier :\n\n```sh\npnpm --filter desktop test\n```';
+  const pia = fakeSession('pia', { name: 'Pia', cwd: '/w/ledge', state: 'waiting_permission', pending: { kind: 'plan', text: '# Plan : version 0.6.0', body: coded, source: 'hook' } });
+  const { d, user } = await boot({ sessions: [...listSessions(), pia], list: true });
+  d.thread('pia', [{ ...exit('p1', 'running'), input: JSON.stringify({ plan: coded }) }]);
+  await user.click(screen.getByRole('button', { name: /^Pia,/ }));
+  const plan = await screen.findByText('Proposed plan').then(e => e.closest<HTMLElement>('.plan-card')!);
+  expect(plan.querySelector('.md-code')).toBeNull();
+  await user.click(within(screen.getByRole('region', { name: 'Plan to approve' })).getByRole('button', { name: 'Read the plan' }));
+  expect(await side().findByText('pnpm --filter desktop test')).toBeVisible();
+  expect(document.querySelectorAll('.plan-doc .ledge-document .md-code > pre')).toHaveLength(1);
+  expect(side().getByRole('button', { name: 'Copy the code' })).toBeVisible();
+});
 it('keep planning with a note: the old card is revised, the new one and the pinned request follow it', async () => {
   const pia = fakeSession('pia', { name: 'Pia', cwd: '/w/ledge', state: 'waiting_permission', pending: { kind: 'plan', text: '# Plan : version 0.6.0', body: md, source: 'hook' } });
   const { d, user } = await boot({ sessions: [...listSessions(), pia], list: true });

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { ThreadMarkdown } from '../src/documents/markdown';
+import { MarkdownDocument, ThreadMarkdown } from '../src/documents/markdown';
 import { testI18n } from './fixtures';
 
 const { LangProvider } = testI18n;
@@ -80,5 +80,25 @@ describe('ThreadMarkdown copyCode', () => {
     const button = screen.getAllByRole('button', { name: 'Copy the code' })[0]!;
     await act(async () => { fireEvent.click(button); });
     expect(button.getAttribute('title')).toBe('Copied');
+  });
+});
+
+// #71 part 2: every document opened in Desktop's reader beside the thread (the plan and the others) carries the same button.
+describe('MarkdownDocument copyCode', () => {
+  beforeEach(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn(() => Promise.resolve()) }, configurable: true });
+  });
+
+  it('puts the button on its fenced blocks only with the option', async () => {
+    const none = () => {};
+    const { container, unmount } = render(<LangProvider lang="fr"><MarkdownDocument text={text} onDocument={none} onHeadings={none} copyCode /></LangProvider>);
+    expect(container.querySelectorAll('.ledge-document .md-code > pre')).toHaveLength(2);
+    const button = screen.getAllByRole('button', { name: 'Copier le code' })[0]!;
+    await act(async () => { fireEvent.click(button); });
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('pnpm --filter desktop test:e2e -- e2e/workspace.spec.ts');
+    expect(button.getAttribute('title')).toBe('Copié');
+    unmount();
+    const plain = render(<LangProvider lang="fr"><MarkdownDocument text={text} onDocument={none} onHeadings={none} /></LangProvider>);
+    expect(plain.container.querySelector('.md-code')).toBeNull();
   });
 });

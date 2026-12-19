@@ -181,14 +181,14 @@ export function AskCard({ ask, session, answer, onDone, onSource, onOpenSeat, fo
   const bodyBlock = <>
     {body && (all || (measured && !clamped)
       // Unfolded, or short enough to show whole: the Markdown rendered.
-      ? <div className="ask-body ask-md"><ThreadMarkdown text={body} {...docProps} /></div>
+      ? <div className="ask-body ask-md"><ThreadMarkdown text={body} {...docProps} copyCode /></div>
       : <p ref={bodyRef} className={cls('ask-body', pill === 'parked' || pill === 'update' ? 'clamp2' : 'clamp3')}>{plain}</p>)}
     {clamped && !all && <button type="button" className="ask-more" onClick={() => setAll(true)}>{a.readAll}</button>}
     {ask.detail && <>
       <button type="button" className="ask-fold" aria-expanded={details} onClick={() => setDetails(d => !d)}>
         <span className={cls('ask-chev', details && 'open')}><Icon d={ICONS.chevronRight.d} size={11} /></span>{a.details}
       </button>
-      {details && <div className="ask-body ask-md ask-detail"><ThreadMarkdown text={ask.detail} {...docProps} /></div>}
+      {details && <div className="ask-body ask-md ask-detail"><ThreadMarkdown text={ask.detail} {...docProps} copyCode /></div>}
     </>}
   </>;
 

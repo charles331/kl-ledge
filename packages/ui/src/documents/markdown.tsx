@@ -1,7 +1,8 @@
-import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, type ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useUiCopy } from '../i18n/copy';
+import { useCodeCopy } from './copy-code';
 import { MarkdownLinks } from './links';
 import { remarkHighlight } from './mdast';
 import { parseDocumentReference, type DocumentReference } from './references';
@@ -41,15 +42,11 @@ export function documentHeadings(root: Node): DocumentHeading[] {
 type Hast = { type: string; value?: string; children?: Hast[] };
 const hastText = (n: Hast): string => n.value ?? n.children?.map(hastText).join('') ?? '';
 
-/** A fenced block of the thread with its copy button (#71, ledge-thread-copy-code.html): the button sits in a frame that does
+/** A fenced block with its copy button (#71, ledge-thread-copy-code.html): the button sits in a frame that does
  *  not scroll, so it stays in the block's corner; it copies the code as written, without the fence's language or final newline. */
 function CodeBlock({ text, children }: { text: string; children: ReactNode }) {
   const t = useUiCopy();
-  // Each successful copy bumps the count, so a second copy within 1.5 s restarts the « Copié » delay instead of sharing the first one's.
-  const [copies, setCopies] = useState(0);
-  const done = copies > 0;
-  useEffect(() => { if (!copies) return; const id = setTimeout(() => setCopies(0), 1500); return () => clearTimeout(id); }, [copies]);
-  const copy = () => { void navigator.clipboard?.writeText(text).then(() => setCopies(n => n + 1), () => {}); };
+  const { done, copy } = useCodeCopy(text);
   return <div className="md-code">
     {children}
     <button type="button" className={done ? 'md-code-copy done' : 'md-code-copy'} aria-label={t.copyCode} title={done ? t.copied : t.copyCode} onClick={copy}>
@@ -84,8 +81,8 @@ export function markdownComponents(onDocument?: (ref: DocumentReference) => void
   };
 }
 
-/** HTML is never parsed. */
-export function MarkdownDocument({ text, onDocument, onHeadings }: { text: string; onDocument: (ref: DocumentReference) => void; onHeadings: (headings: DocumentHeading[]) => void }) {
+/** HTML is never parsed. `copyCode` puts a copy button on its fenced code blocks (Desktop's reader beside the thread passes it). */
+export function MarkdownDocument({ text, onDocument, onHeadings, copyCode = false }: { text: string; onDocument: (ref: DocumentReference) => void; onHeadings: (headings: DocumentHeading[]) => void; copyCode?: boolean }) {
   const { source, headings, plugin } = useMemo(() => {
     const heads: DocumentHeading[] = [];
     const plugin = () => (tree: Node) => { heads.splice(0, heads.length, ...documentHeadings(tree)); };
@@ -94,14 +91,14 @@ export function MarkdownDocument({ text, onDocument, onHeadings }: { text: strin
   }, [text]);
   useEffect(() => { onHeadings(headings); }, [headings, onHeadings]);
   const openUrl = useContext(MarkdownLinks);
-  const components = useMemo(() => markdownComponents(onDocument, openUrl), [onDocument, openUrl]);
+  const components = useMemo(() => markdownComponents(onDocument, openUrl, copyCode), [onDocument, openUrl, copyCode]);
   return <div className="ledge-document" data-document-body>
     <Markdown remarkPlugins={[remarkGfm, remarkHighlight, plugin]} components={components}>{source}</Markdown>
   </div>;
 }
 
 /** An agent's message inside a session's thread: the same Markdown as a document, set at the thread's size.
- *  `copyCode` puts a copy button on its fenced code blocks (the session thread passes it). */
+ *  `copyCode` puts a copy button on its fenced code blocks (the session thread and the question card pass it). */
 export function ThreadMarkdown({ text, onDocument, copyCode = false }: { text: string; onDocument?: (ref: DocumentReference) => void; copyCode?: boolean }) {
   const openUrl = useContext(MarkdownLinks);
   const components = useMemo(() => markdownComponents(onDocument, openUrl, copyCode), [onDocument, openUrl, copyCode]);

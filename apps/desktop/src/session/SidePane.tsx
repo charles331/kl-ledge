@@ -192,7 +192,7 @@ function DocTab({ path, head, session, client, onDocument }: { path: string; hea
   const errors: Record<string, string> = tp.errors;
   // Parsed again only when its text changes: the page's clock, a drag or the reply's height leave it alone.
   const text = doc.status === 'ready' ? doc.text : null;
-  const body = useMemo(() => (text === null ? null : <MarkdownDocument text={text} onDocument={follow} onHeadings={noHeadings} />), [text, follow]);
+  const body = useMemo(() => (text === null ? null : <MarkdownDocument text={text} onDocument={follow} onHeadings={noHeadings} copyCode />), [text, follow]);
   return (
     <>
       {head(doc.status === 'ready' ? doc.title ?? nameOf(path) : nameOf(path), path)}
@@ -212,7 +212,7 @@ function PlanTab({ entry, path, head, onDocument }: { entry: PanePlan | undefine
   const tp = t.session.plan;
   const follow = useCallback((ref: DocumentReference) => onDocument(ref.path), [onDocument]);
   const text = entry?.plan.markdown ?? null;
-  const body = useMemo(() => (text === null ? null : <MarkdownDocument text={text} onDocument={follow} onHeadings={noHeadings} />), [text, follow]);
+  const body = useMemo(() => (text === null ? null : <MarkdownDocument text={text} onDocument={follow} onHeadings={noHeadings} copyCode />), [text, follow]);
   if (!entry) return <>{head(tp.fallback, path)}<div className="side-body" /></>;
   const { plan, known, answer } = entry;
   const hint = tp.answerHint;

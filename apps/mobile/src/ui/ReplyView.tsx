@@ -1,4 +1,5 @@
 import { createContext, Fragment, useContext, type ReactNode } from 'react';
+import { useCodeCopy } from '@ledge/ui/documents/copy-code';
 import type { Block, ReplyDoc, Section } from '@ledge/ui/reply/parse';
 import { copy } from '../copy';
 
@@ -26,11 +27,30 @@ export function inline(text: string, depth = 0, plain?: Plain): ReactNode[] {
   return out;
 }
 
+/** A code block with its copy button (#71, ledge-phone-copy-code-*.png): always shown, as no finger hovers; 28 px with a 32 px
+ *  touch area, in a frame that does not scroll; after a tap it says « ✓ Copié » for 1.5 s. The block keeps a free corner on its
+ *  right (4 + 28 + 6 px), so a line scrolled to its end stops before the button. */
+function CodeBlock({ text }: { text: string }) {
+  const { done, copy: write } = useCodeCopy(text.replace(/\n$/, ''));
+  return (
+    <div className="relative my-2.5">
+      <pre className="overflow-x-auto rounded-lg bg-well p-2.5 pr-[38px] font-mono text-small leading-[1.6] whitespace-pre">{text}</pre>
+      <button type="button" aria-label={copy.ui.copyCode} onClick={write}
+        className={`absolute top-1 right-1 inline-flex h-7 min-w-7 items-center justify-center gap-[5px] rounded-lg border border-line bg-well px-[7px] text-[12px] leading-none font-medium after:absolute after:-inset-0.5 after:content-[''] ${done ? 'text-ok' : 'text-muted'}`}>
+        {done
+          ? <><svg className="size-[15px] flex-none" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>{copy.ui.copied}</>
+          : <svg className="size-[15px] flex-none" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5V3.8A1.3 1.3 0 0 0 9.2 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7" /></svg>}
+      </button>
+      <span className="sr-only" aria-live="polite">{done ? copy.ui.copied : ''}</span>
+    </div>
+  );
+}
+
 function BlockView({ b }: { b: Block }) {
   const plain = useContext(PlainText);
   switch (b.type) {
     case 'p': return <p className="[&+*]:mt-2.5">{inline(b.text, 0, plain)}</p>;
-    case 'code': return <pre className="my-2.5 overflow-x-auto rounded-lg bg-well p-2.5 font-mono text-small leading-[1.6] whitespace-pre">{b.text}</pre>;
+    case 'code': return <CodeBlock text={b.text} />;
     case 'list': {
       const L = b.ordered ? 'ol' : 'ul';
       return (

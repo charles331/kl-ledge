@@ -46,6 +46,10 @@
 /* What follows a block keeps the mockup's 8 px, which a host's paragraph rule (Desktop's .msg-body p, no top margin) would take away. */
 .ledge-thread-md .md-code + * { margin-top:8px; }
 .md-code .md-code-copy { position:absolute; top:5px; right:5px; display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; padding:0; border:1px solid var(--border); border-radius:6px; background:var(--well); color:var(--muted-foreground); cursor:pointer; }
+/* In the reader beside the thread (MarkdownDocument): its larger blocks, so the button sits 7 px in, on their background, and the corner is 7 + 24 + 7 px. */
+.ledge-document .md-code { position:relative; margin:0 0 16px; }
+.ledge-document .md-code > pre { margin:0; padding-right:38px; }
+.ledge-document .md-code .md-code-copy { top:7px; right:7px; background:var(--sidebar-accent); }
 .md-code .md-code-copy:hover { color:var(--foreground); background:var(--muted); }
 .md-code .md-code-copy.done { color:var(--success); }
 .md-code-copy svg { width:14px; height:14px; }

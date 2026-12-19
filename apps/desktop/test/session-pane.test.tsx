@@ -36,6 +36,15 @@ it('a document link opens beside the thread; the thread stays usable; Escape clo
   await user.keyboard('{Escape}');
   expect(document.querySelector('.session-page')).not.toBeNull();
 });
+it('#71: a document read beside the thread carries the copy button on its code blocks', async () => {
+  const { d, user } = await openOtto();
+  d.documents.set('docs/guide.md', '# Guide\n\nPour lancer :\n\n```sh\nledge relay start\n```');
+  await user.click(screen.getByRole('link', { name: 'docs/guide.md' }));
+  expect(await side().findByText('ledge relay start')).toBeVisible();
+  expect(document.querySelectorAll('.ledge-document .md-code > pre')).toHaveLength(1);
+  expect(side().getByRole('button', { name: 'Copy the code' })).toBeVisible();
+});
+
 it('a held Escape closes one layer, as one press does, and never leaves the page', async () => {
   const { user } = await openOtto([...withDoc, { kind: 'tool', id: 'w1', at: new Date().toISOString(), turn: 2, tool: 'Write', label: '/w/ledge/docs/guide.md', status: 'success', files: [{ path: '/w/ledge/docs/guide.md', change: 'write', diff: '+ # Guide' }] }]);
   await user.click(screen.getByRole('button', { name: /guide\.md.*Read/ }));
