@@ -32,7 +32,11 @@ const LIST = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/;
 const ORDERED = /^\s*\d+[.)]\s/;
 const CHECK = /^\[([ xX])\]\s+/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
-const FENCE = /^\s*(```|~~~)/;
+/** A fence opens on three or more backticks or tildes (CommonMark): a backtick fence's info string has no backtick, or the
+ *  line is inline code. Its indent is not limited to three spaces, as a fence in a list item comes indented by the item. */
+const FENCE = /^(\s*)(`{3,}|~{3,})(.*)$/;
+/** What closes a fence: the same character, at least as many, and nothing but blanks after them. */
+const closes = (line: string, mark: string) => { const m = /^\s*(`+|~+)\s*$/.exec(line); return !!m && m[1]![0] === mark[0] && m[1]!.length >= mark.length; };
 /** A GFM table opens on a row followed by its separator (`|---|:--:|`), with the same number of cells. */
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const UNESCAPED_PIPE = /(?<!\\)\|/;
@@ -65,11 +69,11 @@ function tokenize(text: string): Raw[] {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const fence = line.match(FENCE);
-    if (fence) {
+    if (fence && !(fence[2]![0] === '`' && fence[3]!.includes('`'))) {
       flushPara(); flushList();
       const body: string[] = [];
-      for (i++; i < lines.length && !lines[i]!.trim().startsWith(fence[1]!); i++) body.push(lines[i]!);
-      const indent = line.length - line.trimStart().length;
+      for (i++; i < lines.length && !closes(lines[i]!, fence[2]!); i++) body.push(lines[i]!);
+      const indent = fence[1]!.length;
       const raw = body.map(l => l.replace(new RegExp(`^ {0,${indent}}`), '')).join('\n');
       out.push({ type: 'code', text: body.join('\n').replace(/\s+$/, ''), raw });
       continue;

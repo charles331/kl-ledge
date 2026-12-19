@@ -286,9 +286,25 @@ describe('a code block keeps its raw text for a faithful copy', () => {
     '```\n  indented\n\nkept  \n```',
     '  ```\n    two kept\n  zero\n   one\n  ```',
     '~~~text\nend with spaces   \n~~~',
-    'Text.\n\n```\nfirst  \n```\n\nThen.\n\n```\n\nsecond\n```'
+    'Text.\n\n```\nfirst  \n```\n\nThen.\n\n```\n\nsecond\n```',
+    // CommonMark's fences (review-qa): a longer fence holds a shorter one, ~~~ inside ``` is text, a fence followed by text
+    // does not close, a backtick fence's info string cannot hold a backtick.
+    '````md\nouter\n```js\ninner\n```\nend\n````',
+    '`````\n````\n```\nx\n```\n````\n`````',
+    '```\na\n~~~\nb\n~~~\n```',
+    '~~~\na\n```\nb\n~~~~',
+    '```\na\n``` not a close\nb\n```',
+    '```\na\n``\nb\n```',
+    '```js ``x``\nnot code\n```\nthen\n```',
+    '- item\n\n  ```\n  in a list\n  ```'
   ];
   it.each(cases)('the same as Desktop for %j', md => { expect(phone(md)).toEqual(desktop(md)); });
+  it('splits a long fence as Desktop does: one block, its inner fences kept as text', () => {
+    const d = parseReply('Voici :\n\n````md\nouter\n```js\ninner\n```\nend\n````\n\nFin.');
+    const blocks = d.sections.flatMap(s => s.blocks);
+    expect(blocks.map(b => b.type)).toEqual(['p', 'code', 'p']);
+    expect(blocks[1]).toEqual({ type: 'code', text: 'outer\n```js\ninner\n```\nend', raw: 'outer\n```js\ninner\n```\nend' });
+  });
   it('trims only what is shown', () => {
     const [b] = parseReply('```\nabc  \n\n```').sections[0]!.blocks;
     expect(b).toEqual({ type: 'code', text: 'abc', raw: 'abc  \n' });
