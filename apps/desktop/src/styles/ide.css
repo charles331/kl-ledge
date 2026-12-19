@@ -244,6 +244,9 @@ body.ide-resizing-y { cursor: row-resize; user-select: none; }
 .ide-tab.preview .tab-name { font-style: italic; font-synthesis-style: auto; }
 .ide-tab .tab-term { font-family: var(--font-mono,'Geist Mono',ui-monospace,monospace); font-size: 11px; color: var(--muted-foreground); }
 .ide-tab .tab-rig { font-size: 11px; color: var(--muted-foreground); }
+/* The project's colour (issue #124, docs/mockups/ledge-ide-tab-project-colour-*.png): a 3 px line on top of the whole tab, in front or
+   not; the label sets its colour, atelier-skin.css rounds it with the tab. */
+.ide-dock .dv-tab .tab-project { position: absolute; inset: 0; border-top: 3px solid transparent; pointer-events: none; }
 /* The state dot (mockup `.dot`): 8 px, a halo round a request, a slow pulse while it works (unless motion is reduced).
    Colours of the notch's dots (settings.css `.preview-notch .d-*`); the other states stay muted. */
 .ide-tab .tab-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted-foreground); }

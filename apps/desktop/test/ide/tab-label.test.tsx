@@ -8,7 +8,8 @@ import type { DaemonClient } from '@ledge/fleet';
 import type { TermStore } from '../../src/term/store';
 import { TermStoreContext } from '../../src/term/useTerms';
 import { LangProvider } from '../../src/i18n/lang';
-import { ChangesTabLabel, SessionTabLabel } from '../../src/ide/SessionTabLabel';
+import { ChangesTabLabel, SessionTabLabel, tabProjectColour } from '../../src/ide/SessionTabLabel';
+import { PROJECT_COLORS, type Projects } from '@ledge/protocol';
 import type { Tab } from '../../src/workspace/model';
 
 afterEach(cleanup);
@@ -93,6 +94,47 @@ describe('SessionTabLabel', () => {
   it('the extras are aria-hidden: the accessible text is the title', () => {
     const { container } = draw(<SessionTabLabel session={fakeSession('otto', { name: 'Otto', tool: 'claude', rig: { seat: 's', name: 'ledge-dev' } })} tab={{ ...tab, view: 'terminal' }} title="Otto" />);
     for (const el of container.querySelectorAll('.logo, .tab-term, .tab-rig, .tab-dot')) expect(el.closest('[aria-hidden="true"]')).not.toBeNull();
+  });
+});
+
+// Issue #124 (docs/mockups/ledge-ide-tab-project-colour-*.png): a 3 px line in the project's colour on top of each session tab.
+describe('the project\'s colour on a session tab', () => {
+  // fakeSession works in /w/harness-assistant on this machine: in « ledge », red; « notes » holds another folder.
+  const projects: Projects = { rules: [], projects: [
+    { id: 'ledge', name: 'ledge', color: 'red', description: '', repos: [{ machine: 'local', path: '/w/harness-assistant' }] },
+    { id: 'notes', name: 'notes', color: 'amber', description: '', repos: [{ machine: 'local', path: '/w/notes' }] }
+  ] };
+  const otto = fakeSession('otto', { name: 'Otto' });
+  it('is the project\'s colour from the Projects list, the shade of its dot', () => {
+    expect(tabProjectColour(otto, projects, true)).toBe(PROJECT_COLORS.red);
+    expect(tabProjectColour(fakeSession('mia', { cwd: '/w/notes/sub' }), projects, true)).toBe(PROJECT_COLORS.amber);
+  });
+  it('none for a session without a project, before the projects are known, or when Settings turns it off', () => {
+    expect(tabProjectColour(fakeSession('zed', { cwd: '/w/elsewhere' }), projects, true)).toBeNull();
+    expect(tabProjectColour(otto, null, true)).toBeNull();
+    expect(tabProjectColour(undefined, projects, true)).toBeNull();
+    expect(tabProjectColour(otto, projects, false)).toBeNull();
+  });
+  it('a colour draws the line, aria-hidden, before the logo; none draws nothing', () => {
+    const { container } = draw(<SessionTabLabel session={otto} tab={tab} title="Otto" colour={PROJECT_COLORS.red} />);
+    const line = container.querySelector<HTMLElement>('.tab-project')!;
+    expect(line).toHaveAttribute('aria-hidden', 'true');
+    expect(line.style.borderTopColor).toBe('rgb(239, 68, 68)');
+    expect(line.nextElementSibling).toHaveClass('tab-logo');
+    cleanup();
+    expect(draw(<SessionTabLabel session={otto} tab={tab} title="Otto" colour={null} />).container.querySelector('.tab-project')).toBeNull();
+    cleanup();
+    expect(draw(<SessionTabLabel session={otto} tab={tab} title="Otto" />).container.querySelector('.tab-project')).toBeNull();
+  });
+  it('the line is 3 px on top of the whole tab, in front or not (ide.css), and follows the Atelier tab\'s corners', () => {
+    const css = readFileSync(resolve(__dirname, '../../src/styles/ide.css'), 'utf8');
+    const rule = /\.ide-dock \.dv-tab \.tab-project\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/position:\s*absolute/);
+    expect(rule).toMatch(/inset:\s*0/);
+    expect(rule).toMatch(/border-top:\s*3px solid/);
+    expect(rule).toMatch(/pointer-events:\s*none/);
+    const skin = readFileSync(resolve(__dirname, '../../src/styles/atelier-skin.css'), 'utf8');
+    expect(skin).toMatch(/\.ide-dock \.dv-tab \.tab-project\s*\{\s*border-radius:\s*8px;?\s*\}/);
   });
 });
 

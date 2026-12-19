@@ -4,7 +4,7 @@ import { Button } from '@ledge/ui/ui/Button';
 import { USAGE_ALERT_MAX, USAGE_ALERT_MIN } from '@ledge/protocol';
 import { useI18n } from '../i18n/lang';
 import { usageThreshold } from '../usage/model';
-import { useShowUsage } from '../workspace/prefs';
+import { useShowUsage, useTabColour } from '../workspace/prefs';
 import { useOpenSession, type OpenSession } from '../workspace/openPrefs';
 import { useWebglMax } from '../term/webglPrefs';
 import { WEBGL_MAX, WEBGL_MIN } from '../term/webgl';
@@ -12,7 +12,7 @@ import { useWheel, WHEEL_MAX, WHEEL_MIN } from '../term/wheelPrefs';
 import type { WheelPref } from '../term/wheel';
 import { EDITORS, EDITOR_NAMES, useEditor, useEditorsInstalled } from '../ide/openIn';
 import { bootShown, loadCurrent, remove, saveBoot, saveCurrent, saveDispositions, shapeOf, useBoot, useDispositions, type Boot } from '../workspace/dispositions';
-import { Card, Row } from './controls';
+import { Card, Row, SwitchRow } from './controls';
 import type { SettingsContext } from './SettingsPage';
 
 const WHERE: readonly OpenSession[] = ['active', 'right'];
@@ -21,7 +21,8 @@ const ALERT_MIN = Math.round(USAGE_ALERT_MIN * 100);
 const ALERT_MAX = Math.round(USAGE_ALERT_MAX * 100);
 
 /** Settings › Workspace (mockup settingsPage(), IDE only): « Ouvrir une session », in the active group or to its right, as radios;
- *  the status bar (the usage limits shown or not, the alert threshold the daemons keep, General's own); the terminals' WebGL budget.
+ *  the status bar (the usage limits shown or not, the alert threshold the daemons keep, General's own); the tabs (the project's colour
+ *  on them or not, issue #124); the terminals' WebGL budget.
  *  « Ouvrir dans… » (lot 11, docs/mockups/ledge-ide-open-in.html states 3 and 5): Cursor, VS Code or Zed; « non installé » in grey after an
  *  editor this PC lacks, once known (nothing before), and « pas les dossiers WSL » after Zed, always. « Au démarrage » (the last
  *  disposition, one chosen in a list, the atelier alone) and the saved dispositions, applied or deleted here (lot 10,
@@ -38,6 +39,7 @@ export function WorkspaceSection({ ctx }: { ctx: SettingsContext }): JSX.Element
   const [wheel, setWheelPref] = useWheel();
   const wheelName = useId();
   const [showUsage, setShowUsage] = useShowUsage();
+  const [tabColour, setTabColour] = useTabColour();
   // The usage alert: the same threshold as General's (one for every window and harness, kept by each machine's daemon), by 5 %.
   const usage = useUsage(ctx.client);
   const alert = Math.round(usageThreshold(usage) * 100);
@@ -131,6 +133,10 @@ export function WorkspaceSection({ ctx }: { ctx: SettingsContext }): JSX.Element
           </span>
         )}
       </Row>
+    </Card>
+    {/* Issue #124 (docs/mockups/ledge-ide-tab-project-colour.html): the project's colour on the session tabs, on by default. */}
+    <Card title={w.tabs}>
+      <SwitchRow label={w.tabColour} hint={w.tabColourHint} checked={tabColour} onChange={on => { setTabColour(on); ctx.saved(w.tabColourSaved(on)); }} />
     </Card>
     <Card>
       <Row label={w.openIn}>
