@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledge IDE — Couleur du projet sur les onglets (#124)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Issue #124, approved by the owner on #124 on 2026-12-18 (« Approved: the mockup is OK… »). The approved mockup is the
+   two screenshots beside this page (ledge-ide-tab-project-colour-dark.png / -light.png). This page adds nothing to them: it
+   places their « Tabs » card in Settings › Workspace as that page is built today (apps/desktop/src/settings/WorkspaceSection.tsx,
+   Card + SwitchRow from settings/controls.tsx), gives the French texts, and the hand-off sheet for dev-front. */
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --foreground:oklch(0.985 0 0);--card:oklch(0.205 0 0);--muted:oklch(0.269 0 0);
+  --muted-foreground:oklch(0.708 0 0);--border:#ffffff1a;--input:#ffffff26;
+  --shell:#0d0d0d;--page:#000;--sidebar:oklch(0.205 0 0);--coral:#ea6a58;--knob:#1a1a1a;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --foreground:oklch(0.145 0 0);--card:oklch(1 0 0);--muted:oklch(0.97 0 0);
+  --muted-foreground:oklch(0.556 0 0);--border:oklch(0.922 0 0);--input:oklch(0.922 0 0);
+  --shell:oklch(0.985 0 0);--page:oklch(0.96 0 0);--sidebar:oklch(0.985 0 0);--coral:#cc5241;--knob:#fff;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Geist','Segoe UI',system-ui,sans-serif;background:var(--page);color:var(--foreground);font-size:13px;line-height:18px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+code{font-family:'Geist Mono',ui-monospace,Consolas,monospace;font-size:11.5px}
+header{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 20px;background:var(--shell);border-bottom:1px solid var(--border)}
+header h1{font-size:14px;font-weight:600;margin:0}
+header .sub{color:var(--muted-foreground);font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--input);border-radius:7px;overflow:hidden}
+.seg button{padding:3px 10px;font-size:12px;color:var(--muted-foreground)}
+.seg button.on{background:var(--muted);color:var(--foreground)}
+main{padding:20px;display:flex;flex-direction:column;gap:18px;max-width:1100px}
+section.block{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 18px}
+section.block h2{font-size:13px;margin:0 0 6px}
+section.block p{margin:4px 0;color:var(--muted-foreground);font-size:12.5px}
+section.block p b{color:var(--foreground);font-weight:500}
+.shots img{display:none;width:100%;border:1px solid var(--border);border-radius:8px;margin-top:8px}
+:root[data-theme="dark"] .shots img.dark,:root[data-theme="light"] .shots img.light{display:block}
+/* Settings › Workspace, as settings.css draws it: a card of rows, the title on top, label and hint left, control right. */
+.settings{display:flex;flex-direction:column;gap:12px;max-width:640px;margin-top:10px}
+.set-card{border:1px solid var(--border);border-radius:14px;background:var(--sidebar)}
+.set-card>h3{margin:0;padding:14px 18px 0;font-size:13px;font-weight:600}
+.set-rows{display:flex;flex-direction:column;padding:4px 18px}
+.set-row{display:flex;align-items:center;gap:20px;padding:14px 0}
+.set-row+.set-row{border-top:1px solid var(--border)}
+.set-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.set-label{font-size:13px;font-weight:500}
+.set-hint{font-size:12px;line-height:17px;color:var(--muted-foreground)}
+.set-step{display:inline-flex;align-items:center;border:1px solid var(--input);border-radius:7px;margin-right:6px}
+.set-step span{padding:2px 8px;color:var(--muted-foreground)}
+.set-step output{padding:2px 6px}
+.check{width:16px;height:16px;border-radius:4px;background:var(--coral);display:inline-block}
+.set-switch{position:relative;width:36px;height:20px;border-radius:999px;background:var(--muted);border:1px solid var(--input)}
+.set-switch i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--muted-foreground);transition:left .15s}
+.set-switch[aria-checked=true]{background:var(--coral);border-color:transparent}
+.set-switch[aria-checked=true] i{left:18px;background:var(--knob)}
+.existing{opacity:.55}
+.new{outline:2px dashed color-mix(in srgb,var(--coral) 60%,transparent);outline-offset:4px}
+table{border-collapse:collapse;width:100%;font-size:12px;margin-top:6px}
+td,th{border-top:1px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top}
+th{color:var(--muted-foreground);font-weight:500}
+ol{margin:6px 0 0;padding-left:20px}li{margin:4px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="h1"></h1>
+  <span class="sub" id="sub"></span>
+  <span style="flex:1"></span>
+  <span class="seg" id="lang"><button data-v="fr">FR</button><button data-v="en">EN</button></span>
+  <span class="seg" id="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></span>
+</header>
+<main id="main"></main>
+<script>
+const T = {
+  fr: {
+    h1: 'Ledge IDE — la couleur du projet sur les onglets (#124)',
+    sub: 'Maquette validée par le propriétaire sur #124 le 2026-12-18. Cette page n’ajoute rien aux captures.',
+    shotsTitle: '1 · La maquette validée',
+    shotsWhy: 'Les deux captures jointes à #124 (sombre et clair) : aujourd’hui, la proposition (un trait de <b>3 px</b> à la couleur du projet en haut de chaque onglet de session, devant ou non), deux groupes côte à côte, et la carte « Tabs » de Réglages. Elles font foi.',
+    whereTitle: '2 · L’interrupteur dans Réglages › Espace de travail',
+    whereWhy: 'La carte « Tabs » des captures est une carte titrée avec une ligne à interrupteur : les composants <code>Card</code> et <code>SwitchRow</code> que la page utilise déjà (Barre d’état, Terminaux). Aucune mise en page nouvelle. Elle se place <b>juste après « Barre d’état »</b>, comme le dit la maquette (« à côté des réglages de la barre d’état »). Activée par défaut. En grisé, les cartes qui existent déjà.',
+    statusBar: 'Barre d’état', usage: 'Limites d’usage des comptes', alertBefore: 'Alerte à', alertAfter: '% d’une fenêtre (ambre au-delà)',
+    tabs: 'Onglets', label: 'Couleur du projet sur les onglets',
+    hint: 'Une ligne à la couleur du projet en haut de l’onglet d’une session. Un onglet sans projet n’en a pas.',
+    openIn: 'Ouvrir dans…',
+    ficheTitle: '3 · Fiche de transmission (dev-front)',
+    point: 'Point', rule: 'Règle',
+    rows: [
+      ['Où', 'Chaque onglet de session (<code>SessionTabLabel</code> dans <code>DockHost</code>), devant ou non, dans tous les groupes et les fenêtres détachées. Un onglet sans projet (une PR, une session sans projet) ne change pas.'],
+      ['Forme', 'Un trait de 3 px <b>en haut</b> de l’onglet, sur toute sa largeur, comme sur les captures. L’onglet devant garde son fond de carte (habillage Atelier), la pastille d’état reste la seule marque d’état : rien ne se mélange avec elle.'],
+      ['Couleur', 'La couleur du projet de la liste Projets (<code>ProjectColorSchema</code> : blue, green, amber, violet, teal, pink, red, slate), avec la même teinte que la pastille du projet dans la liste, en sombre comme en clair.'],
+      ['Réglage', 'Carte « Onglets » / « Tabs » après « Barre d’état » dans <code>WorkspaceSection.tsx</code>, une <code>SwitchRow</code>. Activé par défaut : seul un <code>false</code> enregistré l’éteint (comme <code>loadShowUsage</code> dans <code>workspace/prefs.ts</code>). Les onglets suivent tout de suite, sans redémarrage. Confirmation enregistrée : voir les textes.'],
+      ['Textes', 'Voir le tableau ci-dessous. Clés proposées sous <code>settings.workspace</code> : <code>tabs</code>, <code>tabColour</code>, <code>tabColourHint</code>, <code>tabColourSaved</code>.']
+    ],
+    textsTitle: 'Textes (FR / EN)',
+    key: 'Clé', textsRows: [
+      ['tabs', 'Onglets', 'Tabs'],
+      ['tabColour', 'Couleur du projet sur les onglets', 'Project colour on tabs'],
+      ['tabColourHint', 'Une ligne à la couleur du projet en haut de l’onglet d’une session. Un onglet sans projet n’en a pas.', 'A line in the project’s colour on top of a session’s tab. A tab without a project has none.'],
+      ['tabColourSaved (on)', 'Couleur du projet affichée sur les onglets', 'Project colour shown on tabs'],
+      ['tabColourSaved (off)', 'Couleur du projet retirée des onglets', 'Project colour removed from tabs']
+    ],
+    open: 'Points ouverts',
+    opens: [
+      'Le libellé FR de l’interrupteur et du titre « Onglets » est une proposition : le libellé EN est celui du propriétaire, l’aide EN vient de la capture validée.',
+      'Le message de confirmation (« Réglage enregistré · … ») suit le modèle de « Limites d’usage » ; il n’est pas sur les captures.'
+    ]
+  },
+  en: {
+    h1: 'Ledge IDE — the project’s colour on tabs (#124)',
+    sub: 'Mockup approved by the owner on #124 on 2026-12-18. This page adds nothing to the screenshots.',
+    shotsTitle: '1 · The approved mockup',
+    shotsWhy: 'The two screenshots attached to #124 (dark and light): today, the proposal (a <b>3 px</b> line in the project’s colour on top of each session tab, in front or not), two groups side by side, and the Settings « Tabs » card. They are the reference.',
+    whereTitle: '2 · The switch in Settings › Workspace',
+    whereWhy: 'The screenshots’ « Tabs » card is a titled card with one switch row: the <code>Card</code> and <code>SwitchRow</code> components the page already uses (Status bar, Terminals). No new layout. It sits <b>right after « Status bar »</b>, as the mockup says (« beside the status bar’s settings »). On by default. Greyed: the cards that already exist.',
+    statusBar: 'Status bar', usage: 'Accounts’ usage limits', alertBefore: 'Alert at', alertAfter: '% of a window (amber beyond)',
+    tabs: 'Tabs', label: 'Project colour on tabs',
+    hint: 'A line in the project’s colour on top of a session’s tab. A tab without a project has none.',
+    openIn: 'Open in…',
+    ficheTitle: '3 · Hand-off sheet (dev-front)',
+    point: 'Point', rule: 'Rule',
+    rows: [
+      ['Where', 'Every session tab (<code>SessionTabLabel</code> in <code>DockHost</code>), in front or not, in every group and detached window. A tab without a project (a PR, an unassigned session) does not change.'],
+      ['Shape', 'A 3 px line <b>on top</b> of the tab, across its width, as in the screenshots. The front tab keeps its card background (Atelier skin); the state dot stays the only state mark: nothing mixes with it.'],
+      ['Colour', 'The project’s colour from the Projects list (<code>ProjectColorSchema</code>: blue, green, amber, violet, teal, pink, red, slate), the same shade as the project’s dot in that list, dark and light.'],
+      ['Setting', '« Tabs » card after « Status bar » in <code>WorkspaceSection.tsx</code>, one <code>SwitchRow</code>. On by default: only a stored <code>false</code> turns it off (like <code>loadShowUsage</code> in <code>workspace/prefs.ts</code>). Tabs follow at once, no restart. Saved confirmation: see the texts.'],
+      ['Texts', 'See the table below. Proposed keys under <code>settings.workspace</code>: <code>tabs</code>, <code>tabColour</code>, <code>tabColourHint</code>, <code>tabColourSaved</code>.']
+    ],
+    textsTitle: 'Texts (FR / EN)',
+    key: 'Key', textsRows: null,
+    open: 'Open points',
+    opens: [
+      'The FR wording of the switch and of the « Onglets » title is a proposal: the EN label is the owner’s, the EN hint comes from the approved screenshot.',
+      'The saved confirmation (« Setting saved · … ») follows the « Usage limits » pattern; it is not in the screenshots.'
+    ]
+  }
+};
+T.en.textsRows = T.fr.textsRows;
+let lang = 'fr', on = true;
+function render() {
+  const t = T[lang];
+  document.documentElement.lang = lang;
+  document.getElementById('h1').textContent = t.h1;
+  document.getElementById('sub').textContent = t.sub;
+  const settings = `<div class="settings">
+    <section class="set-card existing"><h3>${t.statusBar}</h3><div class="set-rows">
+      <div class="set-row"><div class="set-copy"><span class="set-label">${t.usage}</span></div><span class="check"></span></div>
+      <div class="set-row"><div class="set-copy"><span class="set-label">${t.alertBefore}</span></div><span><span class="set-step"><span>−</span><output>80</output><span>+</span></span>${t.alertAfter}</span></div>
+    </div></section>
+    <section class="set-card new"><h3>${t.tabs}</h3><div class="set-rows">
+      <div class="set-row"><div class="set-copy"><span class="set-label">${t.label}</span><span class="set-hint">${t.hint}</span></div>
+      <button type="button" role="switch" class="set-switch" id="sw" aria-checked="${on}" aria-label="${t.label}"><i></i></button></div>
+    </div></section>
+    <section class="set-card existing"><div class="set-rows"><div class="set-row"><div class="set-copy"><span class="set-label">${t.openIn}</span></div></div></div></section>
+  </div>`;
+  const fiche = `<table><tr><th>${t.point}</th><th>${t.rule}</th></tr>${t.rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>
+    <h2 style="margin-top:14px">${t.textsTitle}</h2>
+    <table><tr><th>${t.key}</th><th>FR</th><th>EN</th></tr>${t.textsRows.map(([k, f, e]) => `<tr><td><code>${k}</code></td><td>${f}</td><td>${e}</td></tr>`).join('')}</table>
+    <h2 style="margin-top:14px">${t.open}</h2><ol>${t.opens.map(o => `<li>${o}</li>`).join('')}</ol>`;
+  document.getElementById('main').innerHTML = `
+    <section class="block shots"><h2>${t.shotsTitle}</h2><p>${t.shotsWhy}</p>
+      <img class="dark" src="ledge-ide-tab-project-colour-dark.png" alt=""><img class="light" src="ledge-ide-tab-project-colour-light.png" alt=""></section>
+    <section class="block"><h2>${t.whereTitle}</h2><p>${t.whereWhy}</p>${settings}</section>
+    <section class="block"><h2>${t.ficheTitle}</h2>${fiche}</section>`;
+  document.getElementById('sw').addEventListener('click', () => { on = !on; render(); });
+  document.querySelectorAll('#lang button').forEach(b => b.classList.toggle('on', b.dataset.v === lang));
+}
+function setTheme(v) {
+  document.documentElement.dataset.theme = v;
+  document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+}
+document.getElementById('theme').addEventListener('click', e => { const v = e.target.dataset?.v; if (v) setTheme(v); });
+document.getElementById('lang').addEventListener('click', e => { const v = e.target.dataset?.v; if (v) { lang = v; render(); } });
+const q = new URLSearchParams(location.search);
+lang = q.get('lang') === 'en' ? 'en' : 'fr';
+setTheme(q.get('theme') === 'light' ? 'light' : 'dark');
+render();
+</script>
+</body>
+</html>
