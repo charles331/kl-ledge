@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { parseMarkdown } from '@ledge/ui/documents/mdast';
 import { parseReply } from '@ledge/ui/reply/parse';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLang } from '../../src/copy';
@@ -39,6 +40,16 @@ describe('a code block in a reply on the phone', () => {
     act(() => { vi.advanceTimersByTime(1); });
     expect(button.textContent).toBe('');
     expect(live.textContent).toBe('');
+  });
+
+  it('copies the block as written, trailing spaces and blank lines kept as Desktop does, while showing it as before', async () => {
+    const md = 'Les données :\n\n```text\nnom  \tvaleur  \n\nfin   \n\n```';
+    const { container } = render(<ReplyView doc={parseReply(md)} />);
+    expect(container.querySelector('pre')!.textContent).toBe('nom  \tvaleur  \n\nfin');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copier le code' })); });
+    const desktop = (parseMarkdown(md).children.find(n => n.type === 'code') as { value: string }).value;
+    expect(desktop).toBe('nom  \tvaleur  \n\nfin   \n');
+    expect(writeText).toHaveBeenLastCalledWith(desktop);
   });
 
   it('stays quiet when the clipboard refuses', async () => {

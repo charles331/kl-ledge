@@ -8,7 +8,9 @@ export type SectionKind = 'done' | 'verified' | 'questions' | 'next' | 'other';
 export type Item = { text: string; sub: string[]; checked?: boolean; q?: number };
 export type Block =
   | { type: 'p'; text: string; q?: number }
-  | { type: 'code'; text: string }
+  /** `text` is what is shown (its trailing blanks trimmed); `raw` is the block as written, what a copy gives: its lines as
+   *  CommonMark reads them (the opening fence's indent taken off each), without the fences, so the same as Desktop copies. */
+  | { type: 'code'; text: string; raw: string }
   | { type: 'list'; ordered: boolean; items: Item[] }
   | { type: 'table'; header: string[]; rows: string[][]; align: Align[] }
   | { type: 'quote'; blocks: Block[] };
@@ -67,7 +69,9 @@ function tokenize(text: string): Raw[] {
       flushPara(); flushList();
       const body: string[] = [];
       for (i++; i < lines.length && !lines[i]!.trim().startsWith(fence[1]!); i++) body.push(lines[i]!);
-      out.push({ type: 'code', text: body.join('\n').replace(/\s+$/, '') });
+      const indent = line.length - line.trimStart().length;
+      const raw = body.map(l => l.replace(new RegExp(`^ {0,${indent}}`), '')).join('\n');
+      out.push({ type: 'code', text: body.join('\n').replace(/\s+$/, ''), raw });
       continue;
     }
     const sep = lines[i + 1];

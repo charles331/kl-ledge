@@ -30,8 +30,9 @@ export function inline(text: string, depth = 0, plain?: Plain): ReactNode[] {
 /** A code block with its copy button (#71, ledge-phone-copy-code-*.png): always shown, as no finger hovers; 28 px with a 32 px
  *  touch area, in a frame that does not scroll; after a tap it says « ✓ Copié » for 1.5 s. The block keeps a free corner on its
  *  right (4 + 28 + 6 px), so a line scrolled to its end stops before the button. */
-function CodeBlock({ text }: { text: string }) {
-  const { done, copy: write } = useCodeCopy(text.replace(/\n$/, ''));
+function CodeBlock({ text, raw }: { text: string; raw: string }) {
+  // The block as written, not as shown: trailing spaces and blank lines can be part of the code (review-qa, #71).
+  const { done, copy: write } = useCodeCopy(raw);
   return (
     <div className="relative my-2.5">
       <pre className="overflow-x-auto rounded-lg bg-well p-2.5 pr-[38px] font-mono text-small leading-[1.6] whitespace-pre">{text}</pre>
@@ -50,7 +51,7 @@ function BlockView({ b }: { b: Block }) {
   const plain = useContext(PlainText);
   switch (b.type) {
     case 'p': return <p className="[&+*]:mt-2.5">{inline(b.text, 0, plain)}</p>;
-    case 'code': return <CodeBlock text={b.text} />;
+    case 'code': return <CodeBlock text={b.text} raw={b.raw} />;
     case 'list': {
       const L = b.ordered ? 'ol' : 'ul';
       return (
