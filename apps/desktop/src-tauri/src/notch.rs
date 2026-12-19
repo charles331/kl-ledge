@@ -275,28 +275,35 @@ fn hwnd_of(window: &WebviewWindow) -> Result<windows::Win32::Foundation::HWND, S
     ))
 }
 
-/// Creates the hidden window that owns the notch, so the notch is not an application window: Windows only gives a
-/// taskbar button and an Alt+Tab entry to an unowned window, and so do the docks that rebuild the taskbar from window
-/// styles (Berth). The owner has to be given when the notch is built. tao marks a window built without one as a taskbar
-/// window and gives it `WS_EX_APPWINDOW`, which forces a button even on an owned window, and it writes the whole extended
-/// style again at every `set_ignore_cursor_events`, which the cursor poller calls all the time. An owner set afterwards
+/// Creates the window that owns the notch, so the notch is not an application window: Windows only gives a taskbar
+/// button to an unowned window, and so do the docks that rebuild the taskbar from window styles (Berth). The owner has to
+/// be given when the notch is built. tao marks a window built without one as a taskbar window and gives it
+/// `WS_EX_APPWINDOW`, which forces a button even on an owned window, and it writes the whole extended style again at
+/// every `set_ignore_cursor_events`, which the cursor poller calls all the time. An owner set afterwards
 /// (`GWLP_HWNDPARENT`) therefore left Ledge with a second window in Berth's dock, the topmost one, and a click on Ledge
 /// raised or minimized the island instead of the app. `skipTaskbar` alone only deletes the native button
-/// (`ITaskbarList::DeleteTab`). `WS_EX_TOOLWINDOW` would also hide it, but stops `WM_DPICHANGED` on Windows 11, and the
-/// island moves across monitors.
+/// (`ITaskbarList::DeleteTab`). `WS_EX_TOOLWINDOW` on the notch would also hide it, but stops `WM_DPICHANGED` on
+/// Windows 11, and the island moves across monitors.
 ///
-/// The owner is a never-shown window of the system STATIC class, with no webview. It lives as long as the app: a hidden
-/// owner is never minimized, so the owned notch is never hidden with it.
+/// Alt+Tab is another rule: it lists an owned window whose owner is not visible, once that window has been active (a
+/// click on a notification, a keyboard open). A hidden owner left the island in Alt+Tab, a second Ledge window over
+/// the whole work area. So the owner is shown, but as a 0×0 tool window: it draws nothing, tool windows are in neither
+/// the taskbar nor Alt+Tab, and an owned window whose owner is visible is left out of Alt+Tab.
+///
+/// The owner is a window of the system STATIC class, with no webview. It lives as long as the app and is never
+/// minimized, so the owned notch is never hidden with it.
 #[cfg(windows)]
-fn hidden_owner() -> windows::core::Result<windows::Win32::Foundation::HWND> {
+fn notch_owner() -> windows::core::Result<windows::Win32::Foundation::HWND> {
     use windows::core::w;
-    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WINDOW_EX_STYLE, WS_POPUP};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
+    };
     unsafe {
         CreateWindowExW(
-            WINDOW_EX_STYLE(0),
+            WS_EX_TOOLWINDOW,
             w!("STATIC"),
             w!("Ledge notch owner"),
-            WS_POPUP,
+            WS_POPUP | WS_VISIBLE,
             0,
             0,
             0,
@@ -309,24 +316,24 @@ fn hidden_owner() -> windows::core::Result<windows::Win32::Foundation::HWND> {
     }
 }
 
-/// Gives the notch window to be built its hidden owner ([`hidden_owner`]). Without one, the notch still works, and only
+/// Gives the notch window to be built its owner ([`notch_owner`]). Without one, the notch still works, and only
 /// shows in docks.
 #[cfg(windows)]
-fn owned_by_hidden_window<'a, R: tauri::Runtime>(
+fn owned_by_empty_window<'a, R: tauri::Runtime>(
     builder: tauri::WebviewWindowBuilder<'a, R, tauri::AppHandle<R>>,
 ) -> tauri::WebviewWindowBuilder<'a, R, tauri::AppHandle<R>> {
-    match hidden_owner() {
+    match notch_owner() {
         // Tauri takes the handle as its own `windows` crate's type: same pointer, another crate version.
         Ok(owner) => builder.owner_raw(tauri_windows::Win32::Foundation::HWND(owner.0)),
         Err(e) => {
-            eprintln!("notch: no hidden owner: {e}");
+            eprintln!("notch: no owner: {e}");
             builder
         }
     }
 }
 
 #[cfg(not(windows))]
-fn owned_by_hidden_window<'a, R: tauri::Runtime>(
+fn owned_by_empty_window<'a, R: tauri::Runtime>(
     builder: tauri::WebviewWindowBuilder<'a, R, tauri::AppHandle<R>>,
 ) -> tauri::WebviewWindowBuilder<'a, R, tauri::AppHandle<R>> {
     builder
@@ -487,8 +494,8 @@ fn spawn_cursor_poller(app: tauri::AppHandle) {
     });
 }
 
-/// Builds the notch window from its declaration in tauri.conf.json (`create: false`), owned by a hidden window
-/// ([`hidden_owner`]), and readies it: on top of everything, letting the mouse through until the poller finds the cursor
+/// Builds the notch window from its declaration in tauri.conf.json (`create: false`), owned by an empty tool window
+/// ([`notch_owner`]), and readies it: on top of everything, letting the mouse through until the poller finds the cursor
 /// on the island, and the poller itself. Runs whatever the launch shows, so the notch is there even from the tray.
 pub fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config = app
@@ -500,7 +507,7 @@ pub fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .cloned()
         .ok_or("no notch window in tauri.conf.json")?;
     let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
-    let w = owned_by_hidden_window(builder).build()?;
+    let w = owned_by_empty_window(builder).build()?;
     let _ = w.set_always_on_top(true);
     let _ = w.set_ignore_cursor_events(true);
     spawn_cursor_poller(app.handle().clone());
@@ -509,19 +516,34 @@ pub fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(all(test, windows))]
 mod windows_tests {
-    use super::hidden_owner;
+    use super::notch_owner;
     use windows::core::w;
+    use windows::Win32::Foundation::RECT;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, GetWindow, GetWindowLongPtrW, IsWindowVisible, GWL_EXSTYLE,
-        GW_OWNER, WINDOW_EX_STYLE, WS_EX_APPWINDOW, WS_POPUP, WS_VISIBLE,
+        CreateWindowExW, DestroyWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
+        IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WINDOW_EX_STYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+        WS_POPUP, WS_VISIBLE,
     };
 
     #[test]
-    fn the_notch_is_built_owned_by_a_hidden_window_so_docks_do_not_list_it() {
-        let owner = hidden_owner().unwrap();
+    fn the_notch_is_built_owned_by_an_empty_tool_window_so_docks_and_alt_tab_do_not_list_it() {
+        let owner = notch_owner().unwrap();
+        // Alt+Tab lists an owned window whose owner is not visible: the owner is shown, as an empty tool window.
         assert!(
-            !unsafe { IsWindowVisible(owner) }.as_bool(),
-            "the owner is never shown"
+            unsafe { IsWindowVisible(owner) }.as_bool(),
+            "the owner is visible, so Alt+Tab leaves the notch out"
+        );
+        assert_ne!(
+            unsafe { GetWindowLongPtrW(owner, GWL_EXSTYLE) } & WS_EX_TOOLWINDOW.0 as isize,
+            0,
+            "the owner is a tool window, in neither the taskbar nor Alt+Tab"
+        );
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(owner, &mut r) }.unwrap();
+        assert_eq!(
+            (r.right - r.left, r.bottom - r.top),
+            (0, 0),
+            "the owner draws nothing"
         );
         // What tao builds for a window given an owner: a shown popup with that owner and no `WS_EX_APPWINDOW`.
         let hwnd = unsafe {
