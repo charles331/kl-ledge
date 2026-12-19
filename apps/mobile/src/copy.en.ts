@@ -946,7 +946,8 @@ export const en: Copy = {
   ui: {
     stateLabel: { approval: 'Your approval', question: 'A question', starting: 'Starting', idle: 'Available', working: 'Working', done: 'Done', error: 'Error', readonly: 'Read only' },
     botLabel: { starting: 'Starting', working: 'Working', approval: 'Needs your approval', question: 'Has a question', idle: 'Available', error: 'Error', done: 'Finished', readonly: 'Read-only' },
-    botReadOnly: 'Read-only', botNotLive: 'Not live', residentName: 'Ledge', residentOffline: 'Ledge · connection lost'
+    botReadOnly: 'Read-only', botNotLive: 'Not live', residentName: 'Ledge', residentOffline: 'Ledge · connection lost',
+    copyCode: 'Copy the code', copied: 'Copied'
   },
   /** The host pill of the header (m0-socle.html, §1): the PC's name, « offline » when it does not answer. */
   host: {

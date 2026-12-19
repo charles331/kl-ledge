@@ -1524,6 +1524,7 @@ export const en: Messages = {
   botReadOnly: 'Read-only',
   botNotLive: 'Not live',
   resident: { name: 'Ledge', offline: 'Ledge · connection lost' },
+  codeBlock: { copy: 'Copy the code', copied: 'Copied' },
   /** The IDE interface (preview): its switch in Settings › General, then each lot's own copy. */
   ide: {
     setting: 'IDE interface (preview)',

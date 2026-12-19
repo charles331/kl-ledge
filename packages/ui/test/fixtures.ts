@@ -6,12 +6,14 @@ import { createI18n, type UiCopy } from '../src/i18n/lang';
 const en: UiCopy = {
   stateLabel: { approval: 'Approval', question: 'Question', starting: 'Starting', idle: 'Available', working: 'Running', done: 'Done', error: 'Error', readonly: 'Read only' },
   botLabel: { starting: 'Starting', working: 'Working', approval: 'Needs your approval', question: 'Has a question', idle: 'Available', error: 'Error', done: 'Finished', readonly: 'Read-only' },
-  botReadOnly: 'Read-only', botNotLive: 'Not live', residentName: 'Ledge', residentOffline: 'Ledge · connection lost'
+  botReadOnly: 'Read-only', botNotLive: 'Not live', residentName: 'Ledge', residentOffline: 'Ledge · connection lost',
+    copyCode: 'Copy the code', copied: 'Copied'
 };
 const fr: UiCopy = {
   stateLabel: { approval: 'Votre accord', question: 'Une question', starting: 'Démarrage', idle: 'Disponible', working: 'Au travail', done: 'Terminée', error: 'Erreur', readonly: 'Lecture seule' },
   botLabel: { starting: 'Démarrage', working: 'Au travail', approval: 'Attend votre accord', question: 'A une question', idle: 'Disponible', error: 'Erreur', done: 'Terminée', readonly: 'Lecture seule' },
-  botReadOnly: 'Lecture seule', botNotLive: 'Figé', residentName: 'Ledge', residentOffline: 'Ledge · connexion perdue'
+  botReadOnly: 'Lecture seule', botNotLive: 'Figé', residentName: 'Ledge', residentOffline: 'Ledge · connexion perdue',
+    copyCode: 'Copier le code', copied: 'Copié'
 };
 export const testI18n = createI18n({ langs: ['fr', 'en'] as const, messages: { fr, en }, fallback: 'en', prefix: 'ledge', uiCopy: m => m });
 

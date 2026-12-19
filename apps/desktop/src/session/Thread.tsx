@@ -88,7 +88,7 @@ const Say = memo(function Say({ kind, text, at, onDocument }: { kind: 'message' 
   const onLink = useCallback((ref: DocumentReference) => onDocument(ref.path), [onDocument]);
   return (
     <li className={`cw-say agent-message ${kind}`}>
-      <div className="msg-body"><ThreadMarkdown text={text} onDocument={onLink} /></div>
+      <div className="msg-body"><ThreadMarkdown text={text} onDocument={onLink} copyCode /></div>
       {refs.map(path => (
         <button key={path} type="button" className="document-card doc" onClick={() => onDocument(path)}>
           <span className="doc-ico"><Icon d={SHELL_ICONS.file} size={16} /></span>
@@ -672,7 +672,7 @@ function AsideCard({ aside, name, machine, onClose, onDocument, onTerminal }: { 
       </div>
       <p className="cw-aside-q">{aside.question}</p>
       {aside.state === 'answered' && aside.answer !== undefined ? <>
-        <div className="cw-aside-a agent-message"><div className="msg-body"><ThreadMarkdown text={aside.answer} onDocument={ref => onDocument(ref.path)} /></div></div>
+        <div className="cw-aside-a agent-message"><div className="msg-body"><ThreadMarkdown text={aside.answer} onDocument={ref => onDocument(ref.path)} copyCode /></div></div>
         {aside.truncated && <div className="cw-aside-cut"><span>{ta.truncated(name)}</span>{onTerminal && <button type="button" className="cw-link" onClick={onTerminal}>{ta.seeTerminal}</button>}</div>}
       </>
         : aside.state === 'asking' ? <p className="cw-aside-wait cw-shimmer" role="status">{ta.asking(name)}</p>

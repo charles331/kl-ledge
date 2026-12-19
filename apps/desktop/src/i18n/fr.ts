@@ -1627,6 +1627,8 @@ export const fr = {
   botReadOnly: 'Lecture seule',
   botNotLive: 'Figé',
   resident: { name: 'Ledge', offline: 'Ledge · connexion perdue' },
+  /** The copy button of a code block in a session's thread (#71). */
+  codeBlock: { copy: 'Copier le code', copied: 'Copié' },
   /** The IDE interface (preview): its switch in Settings › General, then each lot's own copy. */
   ide: {
     setting: 'Interface IDE (aperçu)',

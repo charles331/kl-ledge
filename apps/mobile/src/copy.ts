@@ -979,7 +979,8 @@ const fr = {
   ui: {
     stateLabel: { approval: 'Ton accord', question: 'Une question', starting: 'Démarrage', idle: 'Disponible', working: 'Au travail', done: 'Terminée', error: 'Erreur', readonly: 'Lecture seule' },
     botLabel: { starting: 'Démarrage', working: 'Au travail', approval: 'Attend ton accord', question: 'A une question', idle: 'Disponible', error: 'Erreur', done: 'Terminée', readonly: 'Lecture seule' },
-    botReadOnly: 'Lecture seule', botNotLive: 'Figé', residentName: 'Ledge', residentOffline: 'Ledge · connexion perdue'
+    botReadOnly: 'Lecture seule', botNotLive: 'Figé', residentName: 'Ledge', residentOffline: 'Ledge · connexion perdue',
+    copyCode: 'Copier le code', copied: 'Copié'
   },
   /** The host pill of the header (m0-socle.html, §1): the PC's name, « hors ligne » when it does not answer. */
   host: {
