@@ -30,9 +30,12 @@ const LONG = [
   '    > 60 |       .toHaveAttribute(\'aria-selected\', \'true\');', '',
   '  1 failed', '  5 passed (14.2s)'
 ].join('\n');
+// One line wider than the block (review-qa, #71): scrolled to its end, its last characters must stop before the button.
+const WIDE = 'LEDGE_VISUAL=1 LEDGE_SHOTS=/home/gch/shots pnpm --filter desktop exec playwright test e2e/workspace.spec.ts e2e/ide-groups.spec.ts --project=chromium --workers=2 --reporter=line --retries=0';
 const REPLY = 'Le scénario est écrit et la cause de l’échec est corrigée : l’onglet actif était lu **avant** la restauration de l’espace de travail.\n\n'
   + 'Je n’ai pas relancé le test après le correctif.\n\nPour relancer seulement ce scénario :\n\n```sh\n' + SHORT + '\n```\n\n'
-  + 'Et la sortie du dernier passage, pour comparer :\n\n```text\n' + LONG + '\n```';
+  + 'Et la sortie du dernier passage, pour comparer :\n\n```text\n' + LONG + '\n```\n\n'
+  + 'La commande complète, sur une ligne :\n\n```sh\n' + WIDE + '\n```';
 const THREAD: ThreadItem[] = [
   { kind: 'prompt', id: 'p1', at: at(-120), turn: 1, text: 'Écris le scénario et corrige la cause.' } as ThreadItem,
   { kind: 'reply', id: 'r1', at: at(-60), turn: 1, text: REPLY } as ThreadItem
@@ -56,7 +59,7 @@ const frames = (page: Page) => message(page).locator('.md-code');
 for (const theme of ['dark', 'light'] as const) {
   test(`copy button — ${theme}`, async ({ page }) => {
     await boot(page, theme);
-    await expect(frames(page)).toHaveCount(2, { timeout: 20_000 });
+    await expect(frames(page)).toHaveCount(3, { timeout: 20_000 });
     await message(page).scrollIntoViewIfNeeded();
     // At rest: both buttons shown, the message whole, then each block zoomed.
     await message(page).screenshot({ path: shot(`thread-rest-${theme}.png`) });
@@ -72,5 +75,20 @@ for (const theme of ['dark', 'light'] as const) {
     await long.screenshot({ path: shot(`block-long-copied-${theme}.png`) });
     await message(page).screenshot({ path: shot(`thread-copied-${theme}.png`) });
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(LONG);
+    // The one-line block, at the start and at the end of its sideways scroll: the button keeps its corner, the line ends before it.
+    const wide = frames(page).nth(2);
+    await wide.scrollIntoViewIfNeeded();
+    const button = wide.getByRole('button', { name: 'Copier le code' });
+    const before = await button.boundingBox();
+    await wide.screenshot({ path: shot(`block-wide-start-${theme}.png`) });
+    const gap = await wide.evaluate(frame => {
+      const pre = frame.querySelector('pre')!; pre.scrollLeft = pre.scrollWidth;
+      const range = document.createRange(); range.selectNodeContents(pre.querySelector('code')!);
+      const rects = [...range.getClientRects()];
+      return frame.querySelector('button')!.getBoundingClientRect().left - Math.max(...rects.map(r => r.right));
+    });
+    await wide.screenshot({ path: shot(`block-wide-end-${theme}.png`) });
+    expect(gap).toBeGreaterThan(0);
+    expect(await button.boundingBox()).toEqual(before);
   });
 }
