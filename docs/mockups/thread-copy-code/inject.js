@@ -14,6 +14,9 @@
   .ledge-thread-md .md-code{margin:8px 0 0}
   .ledge-document .md-code{margin:0 0 16px}
   .md-code>pre{margin:0!important}
+  /* The corner the button takes stays free at the end of a line: the block's padding on the right is the button and its margins. */
+  .ledge-thread-md .md-code>pre{padding-right:36px!important}
+  .ledge-document .md-code>pre{padding-right:38px!important}
   .md-code-copy{position:absolute;top:5px;right:5px;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0!important;
     border:1px solid var(--border)!important;border-radius:6px;background:var(--well)!important;color:var(--muted-foreground)!important;cursor:pointer}
   .ledge-document .md-code-copy{top:7px;right:7px;background:var(--sidebar-accent)!important}

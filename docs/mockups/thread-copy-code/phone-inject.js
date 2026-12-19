@@ -7,7 +7,7 @@
   const T = { copy: 'Copier le code', copied: 'Copié' };
   const css = `
   .mk-code{position:relative;margin:10px 0}
-  .mk-code>pre{margin:0!important}
+  .mk-code>pre{margin:0!important;padding-right:38px!important}
   .mk-code-copy{position:absolute;top:4px;right:4px;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:28px;height:28px;padding:0 7px;
     border:1px solid var(--border);border-radius:8px;background:var(--well);color:var(--muted-foreground);font:500 12px/1 var(--font-sans, inherit)}
   .mk-code-copy::after{content:"";position:absolute;inset:-2px}
