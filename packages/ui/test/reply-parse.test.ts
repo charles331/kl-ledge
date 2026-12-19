@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseReply, kindOf } from '../src/reply/parse';
+import { parseReply, kindOf, type Block } from '../src/reply/parse';
 import { parseMarkdown } from '../src/documents/mdast';
 
 const report = `## Three reducer findings fixed, transitions covered by a table test
@@ -278,7 +278,8 @@ describe('a code block keeps its raw text for a faithful copy', () => {
     walk(parseMarkdown(md) as never);
     return out;
   };
-  const phone = (md: string): string[] => parseReply(md).sections.flatMap(s => s.blocks).filter(b => b.type === 'code').map(b => (b as { raw: string }).raw);
+  const codes = (blocks: Block[]): string[] => blocks.flatMap(b => b.type === 'code' ? [b.raw] : b.type === 'quote' ? codes(b.blocks) : []);
+  const phone = (md: string): string[] => codes(parseReply(md).sections.flatMap(s => s.blocks));
   const cases = [
     '```\nabc  \n```',
     '```sh\nrun\t\n\n```',
@@ -296,7 +297,13 @@ describe('a code block keeps its raw text for a faithful copy', () => {
     '```\na\n``` not a close\nb\n```',
     '```\na\n``\nb\n```',
     '```js ``x``\nnot code\n```\nthen\n```',
-    '- item\n\n  ```\n  in a list\n  ```'
+    '- item\n\n  ```\n  in a list\n  ```',
+    // A fence closes only from its own indent's reach (review-qa): four spaces in a root block is code, not a close.
+    '```\nstart\n    ```\nend\n```',
+    '   ```\n  a\n      ```\n   ```',
+    '1. step\n\n   ```sh\n   run\n      ```\n   done\n   ```',
+    '> ```\n> quoted\n> ```\n\n```\nafter\n```',
+    'Text\n```\nright after a paragraph\n```'
   ];
   it.each(cases)('the same as Desktop for %j', md => { expect(phone(md)).toEqual(desktop(md)); });
   it('splits a long fence as Desktop does: one block, its inner fences kept as text', () => {
@@ -304,6 +311,10 @@ describe('a code block keeps its raw text for a faithful copy', () => {
     const blocks = d.sections.flatMap(s => s.blocks);
     expect(blocks.map(b => b.type)).toEqual(['p', 'code', 'p']);
     expect(blocks[1]).toEqual({ type: 'code', text: 'outer\n```js\ninner\n```\nend', raw: 'outer\n```js\ninner\n```\nend' });
+  });
+  it('reads a four-space ``` inside a root block as code, one block as on Desktop', () => {
+    const blocks = parseReply('```\nstart\n    ```\nend\n```').sections.flatMap(s => s.blocks);
+    expect(blocks).toEqual([{ type: 'code', text: 'start\n    ```\nend', raw: 'start\n    ```\nend' }]);
   });
   it('trims only what is shown', () => {
     const [b] = parseReply('```\nabc  \n\n```').sections[0]!.blocks;

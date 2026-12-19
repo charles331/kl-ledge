@@ -62,6 +62,16 @@ describe('a code block in a reply on the phone', () => {
     expect(writeText).toHaveBeenLastCalledWith(desktop);
   });
 
+  it('copies a block holding a four-space ``` whole, as Desktop does', async () => {
+    const md = 'Le script :\n\n```\nstart\n    ```\nend\n```';
+    const { container } = render(<ReplyView doc={parseReply(md)} />);
+    expect(container.querySelectorAll('pre')).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copier le code' })); });
+    const desktop = (parseMarkdown(md).children.find(n => n.type === 'code') as { value: string }).value;
+    expect(desktop).toBe('start\n    ```\nend');
+    expect(writeText).toHaveBeenLastCalledWith(desktop);
+  });
+
   it('stays quiet when the clipboard refuses', async () => {
     writeText.mockImplementation(() => Promise.reject(new Error('denied')));
     render(<ReplyView doc={parseReply(reply)} />);

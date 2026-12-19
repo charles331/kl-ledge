@@ -4,12 +4,15 @@
  * the agent asks, each with the options it proposes (a label, and the description that follows it, if any). Anything the parser does not recognise stays a paragraph, so a
  * plain reply still reads as prose; nothing is ever dropped except horizontal rules.
  */
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+
 export type SectionKind = 'done' | 'verified' | 'questions' | 'next' | 'other';
 export type Item = { text: string; sub: string[]; checked?: boolean; q?: number };
 export type Block =
   | { type: 'p'; text: string; q?: number }
-  /** `text` is what is shown (its trailing blanks trimmed); `raw` is the block as written, what a copy gives: its lines as
-   *  CommonMark reads them (the opening fence's indent taken off each), without the fences, so the same as Desktop copies. */
+  /** `text` is what is shown (its trailing blanks trimmed); `raw` is the block's code as CommonMark reads it, what a copy
+   *  gives: the same as Desktop copies. */
   | { type: 'code'; text: string; raw: string }
   | { type: 'list'; ordered: boolean; items: Item[] }
   | { type: 'table'; header: string[]; rows: string[][]; align: Align[] }
@@ -32,11 +35,24 @@ const LIST = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/;
 const ORDERED = /^\s*\d+[.)]\s/;
 const CHECK = /^\[([ xX])\]\s+/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
-/** A fence opens on three or more backticks or tildes (CommonMark): a backtick fence's info string has no backtick, or the
- *  line is inline code. Its indent is not limited to three spaces, as a fence in a list item comes indented by the item. */
-const FENCE = /^(\s*)(`{3,}|~{3,})(.*)$/;
-/** What closes a fence: the same character, at least as many, and nothing but blanks after them. */
-const closes = (line: string, mark: string) => { const m = /^\s*(`+|~+)\s*$/.exec(line); return !!m && m[1]![0] === mark[0] && m[1]!.length >= mark.length; };
+/** remark's CommonMark parser, the one Desktop renders with: where fenced code blocks start and end is read from it, so
+ *  the phone's blocks (and what their copy button copies) are Desktop's by construction (#71, review-qa). GFM is left
+ *  out: it adds tables, task lists and inline marks, none of which moves a fence. */
+const markdown = unified().use(remarkParse);
+type MdNode = { type: string; value?: string; children?: MdNode[]; position?: { start: { line: number; offset?: number }; end: { line: number } } };
+/** The fenced code blocks of a text, by the line they open on (0-based): the line they end on and their code. A block in a
+ *  quote is left to the quote, which reads its own lines again. */
+function fencedBlocks(text: string): Map<number, { end: number; value: string }> {
+  const out = new Map<number, { end: number; value: string }>();
+  const visit = (n: MdNode) => {
+    if (n.type === 'blockquote') return;
+    const at = n.position;
+    if (n.type === 'code' && at && /^(`{3,}|~{3,})/.test(text.slice(at.start.offset ?? 0))) out.set(at.start.line - 1, { end: at.end.line - 1, value: n.value ?? '' });
+    n.children?.forEach(visit);
+  };
+  visit(markdown.parse(text) as MdNode);
+  return out;
+}
 /** A GFM table opens on a row followed by its separator (`|---|:--:|`), with the same number of cells. */
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const UNESCAPED_PIPE = /(?<!\\)\|/;
@@ -60,7 +76,9 @@ export function kindOf(title: string): SectionKind {
 
 /** Lines to raw blocks: headings, paragraphs, lists (one level of nesting), quotes, tables and fenced code. */
 function tokenize(text: string): Raw[] {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const source = text.replace(/\r\n?/g, '\n');
+  const lines = source.split('\n');
+  const fenced = fencedBlocks(source);
   const out: Raw[] = [];
   let para: string[] = [];
   let list: { ordered: boolean; items: Item[]; indent: number } | null = null;
@@ -68,14 +86,11 @@ function tokenize(text: string): Raw[] {
   const flushList = () => { if (list) { out.push({ type: 'list', ordered: list.ordered, items: list.items }); list = null; } };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    const fence = line.match(FENCE);
-    if (fence && !(fence[2]![0] === '`' && fence[3]!.includes('`'))) {
+    const code = fenced.get(i);
+    if (code) {
       flushPara(); flushList();
-      const body: string[] = [];
-      for (i++; i < lines.length && !closes(lines[i]!, fence[2]!); i++) body.push(lines[i]!);
-      const indent = fence[1]!.length;
-      const raw = body.map(l => l.replace(new RegExp(`^ {0,${indent}}`), '')).join('\n');
-      out.push({ type: 'code', text: body.join('\n').replace(/\s+$/, ''), raw });
+      out.push({ type: 'code', text: code.value.replace(/\s+$/, ''), raw: code.value });
+      i = code.end;
       continue;
     }
     const sep = lines[i + 1];
