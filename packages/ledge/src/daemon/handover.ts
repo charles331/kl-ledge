@@ -19,7 +19,8 @@ export interface HandoverDeps {
   mailbox: Pick<Mailbox, 'notify'>;
   tasks: { run(cmd: TaskCmd): { reason?: string }; all(): Task[] };
   /** Launches the relief as `session.launch` would. */
-  launch(req: { tool: Tool; cwd: string; prompt: string; model?: string; effort?: string }): Promise<Session>;
+  /** `agyModeArgs`: an agy relief starts in the mode its predecessor was launched in. */
+  launch(req: { tool: Tool; cwd: string; prompt: string; model?: string; effort?: string; agyModeArgs?: string[] }): Promise<Session>;
   /** Stops the relieved session's agent. */
   close(s: Session): Promise<unknown>;
   /** Where briefs are kept, one `<session id>.md` each. */
@@ -119,7 +120,7 @@ export function createHandovers(d: HandoverDeps): Handovers {
     ].join('\n');
     let relief: Session;
     try {
-      relief = await d.launch({ tool: s.tool, cwd: s.cwd, prompt, ...(s.model ? { model: s.model } : {}), ...(s.effort ? { effort: s.effort } : {}) });
+      relief = await d.launch({ tool: s.tool, cwd: s.cwd, prompt, ...(s.model ? { model: s.model } : {}), ...(s.effort ? { effort: s.effort } : {}), ...(s.agyModeArgs?.length ? { agyModeArgs: s.agyModeArgs } : {}) });
     } catch (e) {
       const reason = (e as Error).message;
       log(`relief of ${s.name} (${id}) not launched: ${reason}`);

@@ -75,15 +75,16 @@ export function parseCursorModels(text: string): ModelChoice[] {
 const AGY_MODEL_ID = /^[a-z0-9][a-z0-9._-]*-[a-z0-9._-]+$/;
 
 /**
- * Antigravity CLI's catalog, from `agy models` (`id   Label` rows, with a leading spinner line on the terminal).
- * `settingsModel` (settings.json's `model`, a display name or id) marks the default.
+ * Antigravity CLI's catalog, from `agy models`: `id\tLabel` without a TTY (how the daemon invokes it), or `id   Label`
+ * padded with spaces and a leading spinner on a terminal. `settingsModel` (settings.json's `model`, a display name or id)
+ * marks the default.
  */
 export function parseAgyModels(text: string, settingsModel?: string): ModelChoice[] {
   const models: ModelChoice[] = [];
   // eslint-disable-next-line no-control-regex
-  for (const raw of text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/[\u200B-\u200D\uFEFF]/g, '').split('\n')) {
+  for (const raw of text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/[\u200B-\u200D\uFEFF]/g, '').split(/\r?\n/)) {
     const line = raw.split('\r').pop() ?? '';
-    const m = /^\s*(\S+)\s{2,}(.+?)\s*$/.exec(line);
+    const m = /^\s*(\S+)(?:[ \t]*\t[ \t]*| {2,})(.+?)\s*$/.exec(line);
     if (!m || !AGY_MODEL_ID.test(m[1]!) || !isModelId(m[1])) continue;
     const id = m[1]!;
     const label = m[2]!.trim();

@@ -27,7 +27,8 @@ permission": the pane shows it plainly. Questions do come through a hook, struct
   `--model` again on resume. `--continue` resumes the last one.
 - **Permission mode.** The default is `auto` (edits and "safe" commands approved without asking). `--mode` only takes
   `accept-edits|auto|plan`; the asking mode is `--settings '{"agentMode":""}'` (checked, footer then shows no mode).
-  Ledge should launch in asking mode unless the user picks otherwise, as it forces `always-ask` on OMP.
+  Ledge should launch in asking mode unless the user picks otherwise, as it forces `always-ask` on OMP. **Reversed
+  (2026-12-10):** the asking mode made every session ask for nearly every action; Ledge now leaves agy its own default.
 - First start in an untrusted folder: a trust dialog (below). Folders under a trusted parent (`trustedWorkspaces` in
   `~/.gemini/antigravity-cli/settings.json`) skip it.
 - Quit: `/exit` + Enter (checked). Interrupt: `Esc`. A key typed right after `Esc` is read as meta+key (`R` was eaten):

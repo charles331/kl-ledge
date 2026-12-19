@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { connect, sendMessageAndAwaitAck, type Client } from '../client.js';
 import { bareArgs, heldLine, IN_SESSION, refusalLine, SESSION_MS, senderOf } from './from.js';
+import { daemonDown } from './action.js';
 
 const USAGE = 'ledge send [<machine>:]<nom> "<message>" [--summary <texte>] [--from <programme> [--id <clé>]]   write to another Ledge session (--from: from a program outside Ledge; --id: the same key is delivered once)';
 
@@ -62,7 +63,7 @@ export async function sendMessage(args: string[], opts: { port?: number; env?: N
   const left = () => Math.max(0, deadline - Date.now());
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: left() }); }
-  catch { return { line: 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)', code: 1 }; }
+  catch { return { line: daemonDown(), code: 1 }; }
   try { return await sendOnClient(client, args, from, left(), external, rid); }
   finally { await client.close(); }
 }
@@ -97,7 +98,7 @@ export async function readMessage(args: string[], opts: { port?: number; env?: N
   const left = () => Math.max(0, deadline - Date.now());
   let client;
   try { client = await connect({ port: opts.port, timeoutMs: left() }); }
-  catch { return { line: 'daemon not running (start a session with `ledge claude`, or run `ledge daemon`)', code: 1 }; }
+  catch { return { line: daemonDown(), code: 1 }; }
   try { return await readOnClient(client, args, by, left(), external); }
   finally { await client.close(); }
 }

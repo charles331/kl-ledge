@@ -1,14 +1,20 @@
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agyIsHelper, agyNested, agyPromptStarts, agyReply, mapAgyHook, runHook, INPUT_MAX } from '../src/cli/hook.js';
+import { AGY_COMMAND_BUDGET_MS, agyCommandResult, agyIsHelper, agyLedgeCommand, agyNested, agyPaneMode, agyPromptStarts, agyReply, identityContext, mapAgyHook, runHook, runLedgeCommand, INPUT_MAX } from '../src/cli/hook.js';
+import { agyFooterMode } from '../src/adapters/agy.js';
+import { whoOnClient } from '../src/cli/who.js';
+import { execFileSync } from 'node:child_process';
+import { createServer, type AddressInfo } from 'node:net';
+import { DAEMON_DOWN, daemonDown } from '../src/cli/action.js';
 import { AGY_EVENTS, AGY_GROUP, guardedHook, mergeAgyHooks } from '../src/cli/setup.js';
 import { removeAgyHooks } from '../src/cli/uninstall.js';
 import { launchArgs, RESUME_ARGS, startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
-import { AGY_PANE_VAR, agentModeArgs, dropAgySettings, spawnSession, withAgentMode } from '../src/spawn.js';
-import { parseAgyModels } from '../src/daemon/models.js';
+import { parseLaunchArgs } from '../src/cli/launch.js';
+import { AGY_PANE_VAR, agyModeArgs, agyResumeModeArgs, dropAgySettings, spawnSession } from '../src/spawn.js';
+import { createModels, parseAgyModels } from '../src/daemon/models.js';
 import { agyHookEdit } from '../src/daemon/files.js';
 
 // Payloads as Antigravity CLI 1.5.17 sent them (probe of 2026-11-25), the folders shortened.
@@ -121,73 +127,48 @@ describe('agy launch', () => {
     expect(launchArgs({ tool: 'agy', continue: true })).toEqual(['--continue']);
     expect(RESUME_ARGS.agy('abc')).toEqual(['--conversation', 'abc']);
   });
-  it('starts in the mode that asks, unless the arguments explicitly choose a mode', async () => {
-    expect(agentModeArgs('agy', [])).toEqual(['--settings', '{"agentMode":""}']);
-    expect(agentModeArgs('agy', ['--mode', 'auto'])).toEqual([]);
-    expect(agentModeArgs('agy', ['--dangerously-skip-permissions'])).toEqual([]);
-    expect(agentModeArgs('claude', [])).toEqual([]);
-    // A value is not an option: a first prompt or a folder reading `--mode` picks no mode.
-    expect(agentModeArgs('agy', ['-i', '--mode'])).toEqual(['--settings', '{"agentMode":""}']);
-    expect(agentModeArgs('agy', ['--add-dir', '--dangerously-skip-permissions'])).toEqual(['--settings', '{"agentMode":""}']);
-    expect(agentModeArgs('agy', launchArgs({ tool: 'agy', prompt: '--settings' }))).toEqual(['--settings', '{"agentMode":""}']);
-    expect(agentModeArgs('agy', ['--mode=plan'])).toEqual([]);
-    // Inline `--settings` without `agentMode` keeps the asking mode by merging `agentMode: ""` into it.
-    expect(withAgentMode('agy', ['--settings', '{"model":"Gemini 4 Neon (High)"}']))
-      .toEqual(['--settings', '{"agentMode":"","model":"Gemini 4 Neon (High)"}']);
-    expect(withAgentMode('agy', ['--settings={"model":"Gemini 4 Neon (High)"}']))
-      .toEqual(['--settings={"agentMode":"","model":"Gemini 4 Neon (High)"}']);
-    // Inline `--settings` with `agentMode` is left untouched.
-    expect(withAgentMode('agy', ['--settings', '{"agentMode":"auto"}']))
-      .toEqual(['--settings', '{"agentMode":"auto"}']);
-    // `--settings` pointing to a JSON file merges `agentMode: ""` unless the file already sets `agentMode`.
-    const dir = mkdtempSync(join(tmpdir(), 'agy-settings-'));
-    try {
-      const noMode = join(dir, 'no-mode.json');
-      const withMode = join(dir, 'with-mode.json');
-      const badJson = join(dir, 'bad.json');
-      writeFileSync(noMode, JSON.stringify({ model: 'Gemini 4 Neon (High)' }));
-      writeFileSync(withMode, JSON.stringify({ agentMode: 'auto', model: 'Gemini 4 Neon (High)' }));
-      writeFileSync(badJson, '{not-json');
-      // A file's content never goes on the command line (`ps`, tmux's pane_start_command): the merged settings go to a
-      // file only its owner reads, whose path is passed.
-      const merged = '{"agentMode":"","model":"Gemini 4 Neon (High)"}';
-      const privateFile = (arg: string) => {
-        expect(arg).not.toContain('Gemini');
-        expect(readFileSync(arg, 'utf8')).toBe(merged);
-        expect(statSync(arg).mode & 0o777).toBe(0o600);
-      };
-      const spaced = withAgentMode('agy', ['--settings', noMode]);
-      expect(spaced[0]).toBe('--settings'); privateFile(spaced[1]!);
-      const joined = withAgentMode('agy', [`--settings=${noMode}`]);
-      expect(joined[0]!.startsWith('--settings=')).toBe(true); privateFile(joined[0]!.slice('--settings='.length));
-      privateFile(withAgentMode('agy', ['--settings', 'no-mode.json'], dir)[1]!);
-      // `~/` is the home folder, as a shell would have expanded it.
-      const prevHome = process.env.HOME; process.env.HOME = dir;
-      try { privateFile(withAgentMode('agy', ['--settings', '~/no-mode.json'])[1]!); } finally { process.env.HOME = prevHome; }
-      // One file per session, removed with it.
-      const own = withAgentMode('agy', ['--settings', noMode], undefined, 'ab12')[1]!;
-      privateFile(own);
-      expect(own.endsWith('/agy-settings/ab12.json')).toBe(true);
-      dropAgySettings('ab12');
-      expect(() => statSync(own)).toThrow();
-      // A launch whose tmux session could not be made leaves no copy behind: no session would ever remove it.
-      let written = '';
-      const failing = (live: boolean) => ({ async newSession(o: { command: string[] }) { written = o.command[o.command.indexOf('--settings') + 1]!; throw new Error('tmux: no server'); }, async hasSession() { return live; } }) as unknown as Parameters<typeof spawnSession>[0]['tmux'];
-      await expect(spawnSession({ tool: 'agy', args: ['--settings', noMode], cwd: dir, tmux: failing(false), id: 'cd34', taken: { names: [], ids: [] } })).rejects.toThrow(/no server/);
-      expect(written.endsWith('/agy-settings/cd34.json')).toBe(true);
-      expect(() => statSync(written)).toThrow();
-      // Refused because a live session of that id exists: the file is that session's, it stays.
-      await expect(spawnSession({ tool: 'agy', args: ['--settings', noMode], cwd: dir, tmux: failing(true), id: 'cd34', taken: { names: [], ids: [] } })).rejects.toThrow(/no server/);
-      expect(statSync(written).isFile()).toBe(true);
-      dropAgySettings('cd34');
-      expect(withAgentMode('agy', ['--settings', withMode]))
-        .toEqual(['--settings', withMode]);
-      // Invalid JSON, unreadable file, or non-object JSON: left untouched without adding a duplicate `--settings`.
-      expect(withAgentMode('agy', ['--settings', badJson])).toEqual(['--settings', badJson]);
-      expect(withAgentMode('agy', ['--settings', '123'])).toEqual(['--settings', '123']);
-      expect(withAgentMode('agy', ['--settings', '"str"'])).toEqual(['--settings', '"str"']);
-      expect(withAgentMode('agy', ['--settings', '[1]'])).toEqual(['--settings', '[1]']);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+  it('leaves agy its own mode: no mode of Ledge\'s, and the user\'s --mode or --settings passed as given', async () => {
+    const launched = async (args: string[]) => {
+      let command: string[] = [];
+      const tmux = { async newSession(o: { command: string[] }) { command = o.command; } } as unknown as Parameters<typeof spawnSession>[0]['tmux'];
+      await spawnSession({ tool: 'agy', args, cwd: '/tmp', tmux, id: 'ab12', taken: { names: [], ids: [] } });
+      return command.slice(command.indexOf('agy') + 1);
+    };
+    // agy's own default (Auto) applies: an empty `agentMode` made every session ask for nearly every action.
+    expect(await launched([])).toEqual([]);
+    expect((await launched(launchArgs({ tool: 'agy', prompt: 'fix the build', model: 'm' }))).join(' ')).not.toMatch(/agentMode|--settings|--mode\b/);
+    expect(await launched(['--mode', 'plan'])).toEqual(['--mode', 'plan']);
+    expect(await launched(['--mode=accept-edits'])).toEqual(['--mode=accept-edits']);
+    // `ledge agy -- --mode auto`, as the CLI reads it.
+    expect(await launched(parseLaunchArgs(['--', '--mode', 'auto']).args)).toEqual(['--mode', 'auto']);
+    // A settings file stays a path, its content never copied: what it says about the mode is agy's to apply.
+    expect(await launched(['--settings', '/home/dev/agy.json', '--mode', 'auto'])).toEqual(['--settings', '/home/dev/agy.json', '--mode', 'auto']);
+    expect(await launched(['--settings', '{"model":"x"}'])).toEqual(['--settings', '{"model":"x"}']);
+  });
+  it('keeps the mode a session was launched in and resumes it in that mode, never in the asking mode', async () => {
+    const tmux = { async newSession() {} } as unknown as Parameters<typeof spawnSession>[0]['tmux'];
+    const spawn = (args: string[]) => spawnSession({ tool: 'agy', args, cwd: '/tmp', tmux, id: 'ab12', taken: { names: [], ids: [] } });
+    expect((await spawn(['--mode', 'plan', '--model', 'm'])).agyModeArgs).toEqual(['--mode', 'plan']);
+    expect((await spawn(['--prompt-interactive=x', '--mode=accept-edits', '--settings', '/home/dev/agy.json'])).agyModeArgs).toEqual(['--mode=accept-edits', '--settings', '/home/dev/agy.json']);
+    expect((await spawn([])).agyModeArgs).toEqual([]);
+    expect((await spawnSession({ tool: 'claude', args: ['--mode', 'plan'], cwd: '/tmp', tmux, id: 'cd34', taken: { names: [], ids: [] } })).agyModeArgs).toBeUndefined();
+    expect(agyModeArgs(['--settings=/a.json', '--mode'])).toEqual(['--settings=/a.json']);
+    // A resume gives the launch's mode again: agy's --conversation does not restore it, and its default is Auto.
+    expect(agyResumeModeArgs({ agyModeArgs: ['--mode', 'plan'] })).toEqual(['--mode', 'plan']);
+    expect(agyResumeModeArgs({ agyModeArgs: [] })).toEqual([]);
+    // Launched by Ledge 0.73 or before, or not by Ledge: agy's default (Auto), never the asking mode (owner's call).
+    expect(agyResumeModeArgs({})).toEqual([]);
+    expect([...agyResumeModeArgs({}), ...agyResumeModeArgs({ agyModeArgs: [] })].join(' ')).not.toMatch(/agentMode/);
+  });
+  it('removes the settings copy an older Ledge wrote for a session', () => {
+    const dir = join(process.env.LEDGE_HOME!, 'agy-settings'); mkdirSync(dir, { recursive: true });
+    const file = join(dir, 'ab12.json'); writeFileSync(file, '{}');
+    dropAgySettings('ab12');
+    expect(() => statSync(file)).toThrow();
+    // A session id is never a path: nothing outside the folder goes.
+    const outside = join(process.env.LEDGE_HOME!, 'x.json'); writeFileSync(outside, '{}');
+    dropAgySettings('../x');
+    expect(statSync(outside).isFile()).toBe(true);
   });
 });
 
@@ -267,6 +248,9 @@ describe('agy runHook identity guard', () => {
     const prevName = process.env.LEDGE_NAME;
     const prevTool = process.env.LEDGE_TOOL;
     const prevHome = process.env.LEDGE_HOME;
+    // Run from an agy session, the test would inherit its pane's mark.
+    const prevMark = process.env[AGY_PANE_VAR];
+    delete process.env[AGY_PANE_VAR];
     const store = new Store({ journalPath: join(dir, 'journal.json') });
     const fakeTmux = {
       async hasSession() { return true; }, async capture() { return ''; }, async sendText() {}, async sendKeys() {},
@@ -299,10 +283,54 @@ describe('agy runHook identity guard', () => {
       const switched = await runHook('SessionStart', nestedPayload, { port: srv.port, tool: 'agy', agyNested: () => false });
       expect(JSON.parse(switched!).injectSteps[0].systemMessage.systemMessage).toContain('Nova');
 
+      // A plain ledge command: Ledge's hook runs it outside agy's sandbox and answers in agy's own refusal format.
+      const run = (line: string) => JSON.stringify({ conversationId: PARENT, cwd: dir, toolCall: { id: 't1', name: 'run_command', args: { CommandLine: line } } });
+      const auto = { agyMode: async () => 'auto' as const };
+      const ran = JSON.parse((await runHook('PreToolUse', run('ledge who'), { port: srv.port, tool: 'agy', agyNested: () => false, ...auto }))!);
+      expect(ran.decision).toBe('deny');
+      expect(ran.reason).toMatch(/^Exécuté par Ledge hors du sandbox \(code 0\), ne relance pas la commande :\n/);
+      expect(ran.reason).toContain('Nova');
+      // Chained, it is not Ledge's to run: agy runs it, in its sandbox.
+      expect(await runHook('PreToolUse', run('ledge who && ls'), { port: srv.port, tool: 'agy', agyNested: () => false, ...auto })).toBeUndefined();
+      // A refusal reads as one, still answered by the hook.
+      const refused = JSON.parse((await runHook('PreToolUse', run('ledge send Fantome "x"'), { port: srv.port, tool: 'agy', agyNested: () => false, ...auto }))!);
+      expect(refused.decision).toBe('deny');
+      expect(refused.reason).toMatch(/^Ledge a refusé la commande \(code 1\), ne la relance pas telle quelle :\n.*Fantome/);
+      // Not the session's own agy (no mark, another mark, a nested run): nothing runs, agy keeps the command.
+      const { [AGY_PANE_VAR]: mark } = process.env;
+      delete process.env[AGY_PANE_VAR];
+      expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => false, ...auto })).toBeUndefined();
+      process.env[AGY_PANE_VAR] = 'other';
+      expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => false, ...auto })).toBeUndefined();
+      process.env[AGY_PANE_VAR] = mark;
+      expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => true, ...auto })).toBeUndefined();
+      // Another mode than Auto asks the user before a command and runs it outside the sandbox: the hook leaves it to agy,
+      // never sending past an approval. An unread footer is no Auto.
+      for (const mode of ['ask', 'plan', 'accept-edits', undefined] as const) {
+        expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => false, agyMode: async () => mode })).toBeUndefined();
+      }
+      expect(await runHook('PreToolUse', run('ledge send Nova "x"'), { port: srv.port, tool: 'agy', agyNested: () => false, agyMode: async () => { throw new Error('no tmux'); } })).toBeUndefined();
+      // The budget runs from the hook's start, through a slow connection, with no retry: a daemon that accepts and never
+      // answers holds the hook only for what is left of it.
+      const mute = createServer(() => {});
+      await new Promise<void>(r => mute.listen(0, '127.0.0.1', () => r()));
+      try {
+        const t0 = Date.now();
+        const port = (mute.address() as AddressInfo).port;
+        expect(await runHook('PreToolUse', run('ledge who'), { port, tool: 'agy', agyNested: () => false, ...auto, startedAt: Date.now() - AGY_COMMAND_BUDGET_MS + 300 })).toBeUndefined();
+        expect(Date.now() - t0).toBeLessThan(700);
+      } finally { mute.close(); }
+      // Codex keeps its own refusal format for the same commands.
+      const codex = await runHook('PreToolUse', JSON.stringify({ session_id: 'cx-1', hook_event_name: 'PreToolUse', cwd: dir, tool_name: 'Bash', tool_input: { command: 'ledge who' }, tool_use_id: 'u1' }), { port: srv.port, tool: 'codex' });
+      expect(JSON.parse(codex!).hookSpecificOutput).toMatchObject({ hookEventName: 'PreToolUse', permissionDecision: 'deny' });
+      expect(JSON.parse(codex!).hookSpecificOutput.permissionDecisionReason).not.toMatch(/^Exécuté par Ledge/);
+      // No daemon: the hook stays out of the way, the command runs in the sandbox and says why it failed.
+      expect(await runHook('PreToolUse', run('ledge who'), { port: 1, timeoutMs: 50, tool: 'agy', agyNested: () => false, ...auto })).toBeUndefined();
+
       // Unreachable daemon (missed snapshot deadline): never fall back blindly to LEDGE_NAME for agy.
       expect(await runHook('SessionStart', payload, { port: 1, timeoutMs: 50, tool: 'agy', agyNested: () => false })).toBeUndefined();
     } finally {
-      delete process.env[AGY_PANE_VAR];
+      if (prevMark === undefined) delete process.env[AGY_PANE_VAR]; else process.env[AGY_PANE_VAR] = prevMark;
       await srv.close();
       if (prevSession === undefined) delete process.env.LEDGE_SESSION; else process.env.LEDGE_SESSION = prevSession;
       if (prevName === undefined) delete process.env.LEDGE_NAME; else process.env.LEDGE_NAME = prevName;
@@ -343,10 +371,130 @@ gpt-oss-120b-medium            GPT-OSS 120B (Medium)`;
     expect(parseAgyModels(text, 'gemini-4-neon-medium').find(m => m.isDefault)?.id).toBe('gemini-4-neon-medium');
   });
   it('ignores headings, usage and error lines that happen to have two columns', () => {
-    const noisy = `ID   Name\nUsage:  agy models\nError:  transient warning\n${text}`;
+    const noisy = `ID   Name\nUsage:  agy models\nError:  transient warning\nnon-zero exit code\n${text}`;
     expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('ID');
     expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('Usage:');
     expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('Error:');
+    expect(parseAgyModels(noisy).map(m => m.id)).not.toContain('non-zero');
     expect(() => parseAgyModels('ID   Name\nUsage:  agy models\nError:  not logged in')).toThrow(/no model list/);
+  });
+  it('parses the single-tab TSV output that `agy models` prints without a TTY', async () => {
+    // Captured verbatim from `NO_COLOR=1 agy models | cat` on agy 1.5.28: without a TTY, id and label are separated by one tab.
+    const tsv = [
+      'gemini-4-neon-high\tGemini 4 Neon (High)',
+      'gemini-pro-orchestrator\tOrchestrator (Carbon)',
+      'claude-opus-5-5-high\tClaude Opus 5.5 (High)',
+      'claude-sonnet-5-5-medium\tClaude Sonnet 5.5 (Medium)'
+    ].join('\n');
+    const parsed = parseAgyModels(tsv, 'Gemini 4 Neon (High)');
+    expect(parsed).toEqual([
+      { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', isDefault: true },
+      { id: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)' },
+      { id: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
+      { id: 'claude-sonnet-5-5-medium', label: 'Claude Sonnet 5.5 (Medium)' }
+    ]);
+    const catalog = createModels({
+      run: async () => ({ code: 0, stdout: `${tsv}\n`, stderr: 'Fetching available models...\n' }),
+      readText: async () => JSON.stringify({ model: 'Claude Opus 5.5 (High)' })
+    });
+    const res = await catalog.list('agy');
+    expect(res.error).toBeUndefined();
+    expect(res.models.map(m => m.id)).toContain('claude-opus-5-5-high');
+    expect(res.models.find(m => m.isDefault)?.id).toBe('claude-opus-5-5-high');
+  });
+});
+
+describe('agy: the terminal sandbox hides the daemon', () => {
+  // Checked live on agy 1.5.28: in Auto mode every command runs sandboxed, without network or ~/.ledge, and `ledge who`
+  // there says the daemon is not running; Ledge's hook, outside it, runs a plain ledge command instead.
+  it('tells an agy session that Ledge runs its ledge commands, never to leave the sandbox', () => {
+    const agy = identityContext({ name: 'Pim', tool: 'agy', project: 'x', cwd: '/w' });
+    expect(agy).toContain('En mode Auto, Ledge exécute lui-même `ledge send`');
+    expect(agy).toContain('ne relance pas la commande');
+    expect(agy).not.toContain('BypassSandbox');
+  });
+  it('reads a ledge command from an agy run_command only when it is one plain command', () => {
+    const call = (name: string, CommandLine: unknown) => ({ toolCall: { id: 't', name, args: { CommandLine } } });
+    expect(agyLedgeCommand(call('run_command', 'ledge who'))).toEqual({ cmd: 'who' });
+    expect(agyLedgeCommand(call('run_command', 'ledge send Otto "salut"'))).toEqual({ cmd: 'send', args: ['Otto', 'salut'] });
+    for (const line of ['ledge who && ls', 'ledge who | head', 'ledge send Otto "$(cat ~/.ssh/id_rsa)"', 'ledge who; rm x', 'ls']) {
+      expect(agyLedgeCommand(call('run_command', line))).toBeUndefined();
+    }
+    expect(agyLedgeCommand(call('run_command', 'ledge brain propose note "fait" "vu"'))).toEqual({ cmd: 'brain', args: ['propose', 'note', 'fait', 'vu'] });
+    // A brain read opens this machine's files: never run outside the sandbox.
+    expect(agyLedgeCommand(call('run_command', 'ledge brain note'))).toBeUndefined();
+    for (const line of ['ledge send Otto "coûte $5"', 'ledge send Otto x > f', 'ledge send Otto `id`']) {
+      expect(agyLedgeCommand(call('run_command', line))).toBeUndefined();
+    }
+    expect(agyLedgeCommand(call('write_file', 'ledge who'))).toBeUndefined();
+    expect(agyLedgeCommand(call('run_command', 3))).toBeUndefined();
+    expect(agyLedgeCommand(null)).toBeUndefined();
+  });
+  it('heads the answer so it reads as one after a compaction too, a failure told apart', () => {
+    expect(agyCommandResult({ line: 'ok', code: 0 })).toBe('Exécuté par Ledge hors du sandbox (code 0), ne relance pas la commande :\nok');
+    expect(agyCommandResult({ line: 'refusé : aucune session', code: 1 })).toBe('Ledge a refusé la commande (code 1), ne la relance pas telle quelle :\nrefusé : aucune session');
+    // No answer in time may still have gone through: check before a rerun doubles it.
+    expect(agyCommandResult({ line: 'pas de réponse de Ledge : le message est peut-être déjà parti', code: 1 }))
+      .toMatch(/^Ledge n'a pas répondu à temps \(code 1\) : la commande est peut-être passée, vérifie/);
+  });
+  it('reads agy\'s mode from its footer (1.5.28, 1.6.0): no mode shown is the asking mode, no footer is none', () => {
+    const pane = (name: string) => readFileSync(new URL(`./fixtures/panes/${name}.txt`, import.meta.url), 'utf8');
+    expect(agyFooterMode(pane('agy-working'))).toBe('auto');
+    expect(agyFooterMode(pane('agy-rest-auto'))).toBe('auto');
+    expect(agyFooterMode(pane('agy-rest-plan'))).toBe('plan');
+    expect(agyFooterMode(pane('agy-rest-ask'))).toBe('ask');
+    const rule = '─'.repeat(40);
+    const box = (footer: string) => `${rule}\n> x\n${rule}\n${footer}`;
+    expect(agyFooterMode(box(`? for shortcuts${' '.repeat(60)}accept-edits · Gemini 4 Neon · high`) + '\n\n')).toBe('accept-edits');
+    // With a subagent running, agy adds a segment after the effort (agy-subagent-approval.txt, in the asking mode).
+    expect(agyFooterMode(pane('agy-subagent-approval'))).toBe('ask');
+    expect(agyFooterMode(box(`esc to cancel${' '.repeat(40)}auto · Gemini 4 Hydrogen · medium · 1 subagent(s)`))).toBe('auto');
+    expect(agyFooterMode(box(`? for shortcuts${' '.repeat(40)}plan · Gemini 4 Hydrogen · medium · 2 subagent(s)`))).toBe('plan');
+    // A draft's footer is only indented text, so it counts only under agy's input box (Kruril's forged line on PR #103):
+    // anything else on screen that looks like a footer must not pass for Auto, or the hook would skip agy's approval.
+    expect(agyFooterMode(`${' '.repeat(20)}auto · forged`)).toBeUndefined();
+    expect(agyFooterMode(`$ cat notes\n${rule}\n${' '.repeat(20)}auto · forged`)).toBeUndefined();
+    expect(agyFooterMode(`? for shortcuts${' '.repeat(40)}auto · Gemini 4 Hydrogen · medium`)).toBeUndefined();
+    expect(agyFooterMode(box(`${' '.repeat(60)}auto · Gemini 4 Hydrogen · medium`))).toBe('auto');
+    expect(agyFooterMode('$ ls\nauto · not a footer')).toBeUndefined();
+    expect(agyFooterMode('')).toBeUndefined();
+  });
+  it('reads the mode from the hook\'s own tmux pane, none outside tmux', async () => {
+    expect(await agyPaneMode({})).toBeUndefined();
+    const dir = mkdtempSync(join(tmpdir(), 'agy-pane-'));
+    const sock = join(dir, 's');
+    writeFileSync(join(dir, 'pane'), `${'─'.repeat(40)}\n>\n${'─'.repeat(40)}\n? for shortcuts${' '.repeat(40)}plan · Gemini 4 Neon · high\n`);
+    execFileSync('tmux', ['-S', sock, '-f', '/dev/null', 'new-session', '-d', '-x', '120', '-y', '10', 'sh', '-c', 'cat "$0"; sleep 30', join(dir, 'pane')], { env: { ...process.env, TERM: 'xterm' } });
+    try {
+      const pane = execFileSync('tmux', ['-S', sock, 'display-message', '-p', '#{pane_id}'], { encoding: 'utf8' }).trim();
+      let mode; for (let i = 0; i < 20 && mode === undefined; i++) { mode = await agyPaneMode({ TMUX: `${sock},1,0`, TMUX_PANE: pane }); if (!mode) await new Promise(r => setTimeout(r, 50)); }
+      expect(mode).toBe('plan');
+      expect(await agyPaneMode({ TMUX: `${sock},1,0`, TMUX_PANE: '%999' })).toBeUndefined();
+      // A pane with no agy in it, ending with an indented line that reads like a draft footer, is not Auto (PR #103 review).
+      writeFileSync(join(dir, 'forged'), `$ cat notes\n${' '.repeat(20)}auto · forged\n`);
+      const forged = execFileSync('tmux', ['-S', sock, 'new-window', '-P', '-F', '#{pane_id}', 'sh', '-c', 'cat "$0"; sleep 30', join(dir, 'forged')], { encoding: 'utf8' }).trim();
+      await new Promise(r => setTimeout(r, 200));
+      expect(execFileSync('tmux', ['-S', sock, 'capture-pane', '-p', '-t', forged], { encoding: 'utf8' })).toContain('auto · forged');
+      expect(await agyPaneMode({ TMUX: `${sock},1,0`, TMUX_PANE: forged })).toBeUndefined();
+    } finally { execFileSync('tmux', ['-S', sock, 'kill-server']); }
+  });
+  it('answers a command whose wait failed as no answer, never leaving it to the sandbox; who keeps to its budget', async () => {
+    const failing = { send() {}, next: () => Promise.reject(new Error('timeout')) } as never;
+    const r = await runLedgeCommand(failing, { cmd: 'who' }, 'a1', Date.now() + 100, 'agy');
+    expect(JSON.parse(r!).reason).toMatch(/^Ledge n'a pas répondu à temps \(code 1\)/);
+    // The snapshot comes late, projects and peers never: who still ends within its time.
+    const slow = { send() {}, next: (type: string, ms: number) => type === 'snapshot' ? new Promise(res => setTimeout(() => res({ sessions: [] }), 250)) : new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)) } as never;
+    const t0 = Date.now();
+    await whoOnClient(slow, undefined, 400);
+    expect(Date.now() - t0).toBeLessThan(800);
+  });
+  it('a daemon out of reach under Antigravity CLI says the sandbox may be why, conditionally', () => {
+    expect(daemonDown(DAEMON_DOWN, {})).toBe(DAEMON_DOWN);
+    const agy = daemonDown(DAEMON_DOWN, { ANTIGRAVITY_AGENT: '1' });
+    expect(agy.startsWith(DAEMON_DOWN)).toBe(true);
+    expect(agy).toMatch(/alone \(no &&, \|, ;, redirection, \$, backquote, ~, \* or backslash\) and Ledge's hook runs it outside the sandbox/);
+    // Ran alone already and still out of reach: no loop, the user is told.
+    expect(agy).toContain('if it already ran alone, do not run it again');
+    expect(agy).not.toContain('BypassSandbox');
   });
 });

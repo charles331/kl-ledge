@@ -84,14 +84,14 @@ for (const theme of ['dark', 'light'] as const) test(`a group's + opens the moda
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await dialog.screenshot({ path: info.outputPath(`ide-launch-${theme}.png`), animations: 'disabled' });
   // Antigravity CLI chosen (docs/mockups/ledge-agy.html, card 2): its name on one line at the others' size, Gemini's mark, the
-  // asking-mode hint under the form; on a daemon that does not announce it, the launch is blocked with the reason.
+  // hint that it starts in agy's own mode (Auto); on a daemon that does not announce it, the launch is blocked with the reason.
   await tiles.nth(3).click();
   await expect(tiles.nth(3)).toHaveAttribute('aria-pressed', 'true');
   await expect(tiles.nth(3).locator('.logo')).toHaveAttribute('title', 'Google');
   const nameOf = (i: number) => tiles.nth(i).locator('.an');
   expect(Math.round((await box(nameOf(3))).height)).toBe(Math.round((await box(nameOf(0))).height));
   expect(await nameOf(3).evaluate(e => getComputedStyle(e).fontSize)).toBe(await nameOf(0).evaluate(e => getComputedStyle(e).fontSize));
-  await expect(form).toContainText('Démarre en mode « demander »');
+  await expect(form).toContainText('Démarre dans le mode d’agy (Auto)');
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await dialog.screenshot({ path: info.outputPath(`ide-launch-agy-${theme}.png`), animations: 'disabled' });
   await tiles.nth(0).click();
