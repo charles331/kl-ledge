@@ -79,7 +79,7 @@ import { dirLabel } from './term/shellMarks';
 import { ProjectDialog } from './projects/ProjectDialog';
 import { PairingDialog, usePairingDialogState } from './settings/PairingDialog';
 import { requestDeviceView, useRecoveryToast } from './settings/recovery';
-import { useResumeOnStart, useRigsMachine, useShowUsage } from './workspace/prefs';
+import { useResumeOnStart, useRigsMachine, useShowUsage, useTabColour } from './workspace/prefs';
 import { liveTabs, loadLiveTabs, machineOf, nextMemo, saveLiveTabs, toResume } from './workspace/resume';
 import { useOpenSession } from './workspace/openPrefs';
 import { useWebglMax } from './term/webglPrefs';
@@ -89,7 +89,7 @@ import { layoutFor, loadLayout, saveLayout, type LayoutAction, type SideView } f
 import { TasksView, tasksBadge, type ReportHandlers } from './tasks/TasksView';
 import { agentTerminalTab, beside, changesBeside, close as dropTab, closeGroup, cycleTab, emptyProposals, find as findTab, focusGroup, focusNth, focused, keyOf, MAIN, move as moveTab, moveActive, moveTo as moveTabTo, open as openTab, parseRigRef, pin, rigTabRef, sessionOf, reconcile as reconcileTabs, setView, split as splitGroup, windowOf, type Tab } from './workspace/model';
 import { hasTerminal, projectLabel, providerOf, tabAlert, tabView } from './workspace/sessionTab';
-import { ChangesTabLabel, SessionTabLabel } from './ide/SessionTabLabel';
+import { ChangesTabLabel, SessionTabLabel, tabProjectColour } from './ide/SessionTabLabel';
 import { TabMenu } from './ide/TabMenu';
 import { EDITOR_NAMES, openSessionInEditor, useEditor } from './ide/openIn';
 import { createTabExtras, TabExtrasContext, useTabExtras } from './ide/tabExtras';
@@ -410,6 +410,8 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   const [resumeOnStart] = useResumeOnStart();
   // Settings › Workspace › « Limites d’usage des comptes »: the IDE's status bar only (the old interface and New session keep theirs).
   const [showUsage] = useShowUsage();
+  // Settings › Workspace › « Couleur du projet sur les onglets » (issue #124): the project's line on top of each session tab.
+  const [tabColour] = useTabColour();
   const bootMemo = useRef<readonly string[] | null>(null);
   if (bootMemo.current === null) bootMemo.current = loadLiveTabs();
   const resumeSeen = useRef(new Set<string>());
@@ -961,6 +963,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     const badge = { perm: waiting.filter(s => dotOf(s) === 'approval').length, ask: waiting.filter(s => dotOf(s) === 'question').length };
     const label = (tab: Tab): ReactNode => (tab.kind === 'session' || tab.kind === 'seat'
       ? <SessionTabLabel session={known.find(s => s.id === tab.ref)} tab={tab} title={title(tab)} client={fleetClient}
+        colour={tabProjectColour(known.find(s => s.id === tab.ref), projects, tabColour)}
         helper={nav.place.kind === 'session' && nav.place.id === tab.ref && nav.place.helper ? { id: nav.place.helper } : null} />
       : tab.kind === 'changes' || (tab.kind === 'terminal' && sessionOf(tab) !== null) ? <ChangesTabLabel session={known.find(s => s.id === sessionOf(tab))} title={title(tab)} />
       : tab.kind === 'pr' ? <IdePrTabLabel pr={prOf(tab.ref)} title={title(tab)} />

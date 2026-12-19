@@ -5,6 +5,7 @@ import { displayedMachine } from '../ide/rigs/model';
 
 const RESUME_KEY = 'ledge.ide.resumeOnStart';
 const USAGE_KEY = 'ledge.ide.showUsage';
+const TAB_COLOUR_KEY = 'ledge.ide.tabColour';
 const listeners = new Set<() => void>();
 
 /** « Au démarrage, reprendre les sessions ouvertes »: on by default; only a stored `false` turns it off. */
@@ -23,6 +24,14 @@ export function saveShowUsage(on: boolean): void {
   listeners.forEach(l => l());
 }
 
+/** « Couleur du projet sur les onglets » (Settings › Workspace › Tabs, issue #124): on by default; only a stored `false` turns it off. */
+export const loadTabColour = (): boolean => readJson(TAB_COLOUR_KEY) !== false;
+
+export function saveTabColour(on: boolean): void {
+  writeJson(TAB_COLOUR_KEY, on);
+  listeners.forEach(l => l());
+}
+
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
 export function useResumeOnStart(): [boolean, (on: boolean) => void] {
@@ -31,6 +40,10 @@ export function useResumeOnStart(): [boolean, (on: boolean) => void] {
 
 export function useShowUsage(): [boolean, (on: boolean) => void] {
   return [useSyncExternalStore(subscribe, loadShowUsage), saveShowUsage];
+}
+
+export function useTabColour(): [boolean, (on: boolean) => void] {
+  return [useSyncExternalStore(subscribe, loadTabColour), saveTabColour];
 }
 
 const MACHINE_KEY = 'ledge.ide.rigsMachine';

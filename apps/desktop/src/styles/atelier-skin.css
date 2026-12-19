@@ -145,6 +145,8 @@
 :root[data-skin="atelier"] .ledge-btn kbd, :root[data-skin="atelier"] .fg-btn kbd, :root[data-skin="atelier"] .btn kbd { background: color-mix(in srgb, currentColor 16%, transparent) !important; border-color: transparent !important; color: inherit !important; }
 /* The keyboard's ring follows the tab's shape. */
 :root[data-skin="atelier"] .ide-dock .dv-tab::after { border-radius: 8px; }
+/* The project's line on top of a tab (issue #124) follows the tab's rounded corners. */
+:root[data-skin="atelier"] .ide-dock .dv-tab .tab-project { border-radius: 8px; }
 /* A notice's progress line stays inside its rounded corners. */
 :root[data-skin="atelier"] .toast { border-radius: var(--radius-lg); overflow: hidden; }
 /* What opens over the window: menus, the limits' detail, dialogs. */
