@@ -377,7 +377,7 @@ When `~/.cursor` exists, it appends one `ledge hook cursor <event>` hook (5 s ti
 
 The journal also keeps `recents`, the folders of the last twelve sessions, for the launch forms of the phone and of `ledge tui`.
 
-Windows side, the island keeps a few values in the WebView's `localStorage`: `ledge.island` (the last settings Ledge Desktop sent through the daemon, for an offline start), `ledge.islandPosition` (its axis on the top edge: `center`, `left` or `right`, a quarter of the way in; default `center`), `ledge.handleScale` (its size; the key keeps its historical name), `ledge.monitor`, `ledge.theme`, `ledge.reducedMotion`, `ledge.finished` and `ledge.sounds`. It reads Ledge Desktop's `desktop.lang`, `desktop.accent` and `desktop.dnd`, which the two windows share.
+Windows side, the island keeps a few values in the WebView's `localStorage`: `ledge.island` (the last settings Ledge Desktop sent through the daemon, for an offline start), `ledge.islandPosition` (its axis on the top edge: `center`, `left` or `right`, a quarter of the way in; default `center`), `ledge.handleScale` (its size; the key keeps its historical name), `ledge.monitor`, `ledge.theme` and `ledge.reducedMotion`. It reads Ledge Desktop's `desktop.lang`, `desktop.accent`, `desktop.dnd`, `desktop.sounds` and `desktop.notify`, which the two windows share. The island has no sound settings of its own and plays only the tick of an answer given on it, while it shows and Desktop's sounds are on; the cues of session changes are Desktop's, so a hidden island is silent and no cue plays twice.
 
 ## Security and failure model
 
