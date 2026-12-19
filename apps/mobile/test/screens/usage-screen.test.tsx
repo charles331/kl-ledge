@@ -1,7 +1,7 @@
 // #40 D9 (docs/mockups/ledge-remove-chat-p2.html, card 10): the point's « LIMITES » become Réglages › Usage: a row in Réglages,
 // with an amber dot while a usage alert is on (none on ⚙), and a screen with one block per harness and the alert at its head.
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { PhoneHarnessUsage, PhoneServerMessage } from '@ledge/protocol';
 import { copy } from '../../src/copy';
 import { forgetTabs } from '../../src/shell/tabs';
@@ -11,6 +11,10 @@ import { app } from './app-setup';
 vi.mock('../../src/link/webauthn', () => ({ platformAvailable: vi.fn(async () => false), createCredential: vi.fn(), getAssertion: vi.fn() }));
 afterEach(() => { localStorage.clear(); forgetTabs(); });
 
+// The alert's reset is an hour away: the clock is pinned at midday, so it stays today and reads `reprend à HH:MM`. On the
+// real clock, run after 23:00 (CI is on UTC) it fell on the next day and read `reprend à sam. 00:52`.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 18, 12, 0) });
+afterAll(() => { vi.useRealTimers(); });
 const NOW = Date.now();
 const at = (min: number) => new Date(NOW + min * 60_000).toISOString();
 const usage = (pct: number): PhoneHarnessUsage[] => [
