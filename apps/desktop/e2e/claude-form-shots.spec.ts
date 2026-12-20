@@ -44,5 +44,10 @@ for (const lang of ['fr', 'en'] as const) for (const theme of ['dark', 'light'] 
     await card.getByRole('checkbox', { name: /Lait/ }).click();
     await card.locator('input.ask-other').nth(1).fill('Miel');
     await card.screenshot({ path: `${OUT}/form-filled-${theme}-${lang}.png` });
+    // The card scrolls past its height: its buttons are at the end of it.
+    const send = card.getByRole('button', { name: lang === 'fr' ? 'Envoyer les réponses' : 'Send the answers' });
+    await send.scrollIntoViewIfNeeded();
+    await expect(send).toBeEnabled();
+    await page.locator('.pending-card').screenshot({ path: `${OUT}/card-end-${theme}-${lang}.png` });
   });
 }

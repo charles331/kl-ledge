@@ -656,6 +656,8 @@ button.tg:disabled{cursor:default}
 .ask-question label>span{display:flex;flex-direction:column;min-width:0}
 .ask-question label small{color:var(--muted-foreground)}
 .ask-other{padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--background);color:inherit;font:inherit}
+/* The card sits in the reply area, whose own form is a row (.session-reply form): the questions stay one under the other. */
+.session-reply form.ask-form{display:grid;gap:12px}
 
 /* OMP's queue (mockup omp-sessions, File B): a stack resting on the field, one row per instruction in the order they leave. */
 .session-reply>.reply-queue{width:calc(100% - 20px);max-width:740px;margin:0 auto -10px;}
