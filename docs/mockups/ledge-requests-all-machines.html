@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Ledge — Demandes de toutes les machines</title>
+<style>
+  /* Tokens of packages/ui/src/styles/tokens.css (dark), so the cards read as the Desktop's. */
+  :root {
+    --background: oklch(0.145 0 0); --foreground: oklch(0.985 0 0); --card: oklch(0.205 0 0);
+    --primary: oklch(0.444 0.177 26.899); --primary-foreground: oklch(0.971 0.013 17.38);
+    --muted-foreground: oklch(0.708 0 0); --accent: oklch(0.269 0 0);
+    --border: #ffffff1a; --input: #ffffff26; --sidebar: oklch(0.205 0 0); --sidebar-primary: oklch(0.637 0.237 25.331);
+    --success: #34d399; --warning: #fbbf24; --info: #60a5fa; --well: oklch(0.145 0 0);
+    --radius-sm: 6px; --radius-md: 8px; --radius-lg: 10px;
+    --new: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0b0c; color: var(--foreground); font: 13px/19px 'Geist', system-ui, sans-serif; padding: 28px 32px 60px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  .lead { color: var(--muted-foreground); max-width: 980px; margin: 0 0 26px; }
+  .row { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
+  .shot { display: flex; flex-direction: column; gap: 10px; width: 340px; }
+  .shot h2 { font-size: 13px; margin: 0; }
+  .shot .cap { color: var(--muted-foreground); font-size: 12px; line-height: 17px; margin: 0; min-height: 52px; }
+  .mono { font-family: 'Geist Mono', ui-monospace, monospace; }
+
+  /* The Rigs view (apps/desktop/src/styles/ide-rigs.css), reduced to what the screen shows. */
+  .rigs { background: var(--sidebar); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .rigs-h { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); border-bottom: 1px solid var(--border); }
+  .mach { display: inline-flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; color: var(--foreground); font-size: 12.5px; }
+  .mach .car { color: var(--muted-foreground); font-size: 10px; }
+  .fill { flex: 1; }
+  .launch { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--muted-foreground); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); flex: none; display: inline-block; }
+  .dot.off { background: #6b6b6b; }
+  .dot.info { background: var(--info); }
+  .pane { border-top: 1px solid var(--border); }
+  .pane:first-of-type { border-top: 0; }
+  .ph { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 10px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); }
+  .ph .n { margin-left: 6px; color: var(--warning); font-family: 'Geist Mono', monospace; letter-spacing: 0; }
+  .ph .fold { text-transform: none; letter-spacing: 0; font-size: 11.5px; }
+  .pb { padding: 2px 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+  .line { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 6px; font-size: 12.5px; }
+  .line .meta { margin-left: auto; color: var(--muted-foreground); font-family: 'Geist Mono', monospace; font-size: 11.5px; }
+  .line .role { color: var(--muted-foreground); font-size: 11.5px; }
+  .line.seat { padding-left: 22px; }
+  .note { padding: 2px 6px; font-size: 12px; color: var(--muted-foreground); }
+  .empty { display: flex; flex-direction: column; gap: 6px; padding: 6px; font-size: 12px; color: var(--muted-foreground); }
+  .empty b { color: var(--foreground); font-weight: 600; font-size: 12.5px; }
+  .pri { align-self: flex-start; height: 26px; padding: 0 10px; border-radius: var(--radius-sm); background: var(--primary); color: var(--primary-foreground); border: 0; font: 500 12px 'Geist', sans-serif; }
+
+  /* The banner and the cards (apps/desktop/src/styles/asks.css). */
+  .banner { display: flex; gap: 12px; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border)); background: color-mix(in srgb, var(--warning) 7%, var(--card)); }
+  .banner .t { display: flex; flex-direction: column; gap: 3px; }
+  .banner b { font-size: 13px; font-weight: 600; }
+  .banner p { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--muted-foreground); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .who { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; row-gap: 3px; font-size: 12px; color: var(--muted-foreground); }
+  .who strong { color: var(--foreground); font-weight: 600; }
+  .who time { font: 11px 'Geist Mono', monospace; margin-left: auto; }
+  .hex { color: var(--info); }
+  .pill { font: 500 10px 'Geist Mono', monospace; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
+  .pill.q { border-color: color-mix(in srgb, var(--warning) 50%, var(--border)); color: var(--warning); }
+  .pill.d { border-color: color-mix(in srgb, var(--sidebar-primary) 50%, var(--border)); color: var(--sidebar-primary); }
+  .pill.u { border-color: var(--sidebar-primary); background: var(--sidebar-primary); color: #fff; }
+  .card h4 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
+  .body { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--muted-foreground); }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn { height: 28px; padding: 0 11px; border-radius: var(--radius-sm); border: 1px solid var(--input); background: none; color: var(--foreground); font: 500 12px 'Geist', sans-serif; }
+  .btn.p { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+  .btn.g { border-color: transparent; color: var(--muted-foreground); }
+
+  /* What is new: the machine's tag on every card. */
+  .machtag { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--accent); color: var(--foreground); font: 500 10.5px 'Geist Mono', monospace; }
+  .machtag svg { width: 10px; height: 10px; }
+  .newmark { outline: 1.5px dashed var(--new); outline-offset: 3px; border-radius: 6px; }
+  .legend { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-foreground); margin-bottom: 18px; }
+  .legend i { width: 18px; height: 12px; border: 1.5px dashed var(--new); border-radius: 3px; }
+
+  .notes { max-width: 980px; margin-top: 34px; border-top: 1px solid var(--border); padding-top: 18px; color: var(--muted-foreground); }
+  .notes h3 { color: var(--foreground); font-size: 14px; margin: 0 0 8px; }
+  .notes li { margin: 4px 0; }
+  .notes b { color: var(--foreground); font-weight: 500; }
+</style>
+</head>
+<body>
+<h1>Demandes : celles de toutes les machines</h1>
+<p class="lead">Aujourd'hui le bloc « Demandes » ne lit que le laptop : les demandes de legion n'arrivent jamais dans le Desktop, et le laptop (OpenRig arrêté) affiche « OpenRig ne répond pas » même quand l'en-tête montre Legion.
+Ce que tu as choisi : <b>les demandes de toutes les machines</b>, <b>le bandeau ne parle que de la machine de l'en-tête</b>, <b>chaque carte porte toujours le nom de sa machine</b>.</p>
+<div class="legend"><i></i> ce qui change par rapport à aujourd'hui</div>
+
+<svg width="0" height="0" style="position:absolute"><symbol id="host" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2.5" width="12" height="8" rx="1.5"/><path d="M5.5 13.5h5M8 10.5v3"/></symbol>
+<symbol id="rig" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 1.5 14 5v6l-6 3.5L2 11V5z"/></symbol></svg>
+
+<div class="row">
+
+  <!-- 1. Legion in the header: its OpenRig runs, no banner; the laptop's stopped OpenRig says nothing here. -->
+  <section class="shot">
+    <h2>1 · En-tête Legion</h2>
+    <p class="cap">OpenRig de legion tourne : pas de bandeau. Le laptop a OpenRig arrêté, mais l'en-tête ne le montre pas : rien n'en est dit ici. Les demandes de legion arrivent, chacune avec « Legion ».</p>
+    <div class="rigs">
+      <div class="rigs-h">Rigs <span class="mach"><span class="dot"></span>Legion<span class="car">▾</span></span><span class="fill"></span><span class="launch">＋ Lancer</span></div>
+      <div class="pane">
+        <div class="ph"><span>Demandes<span class="n">2</span></span><span class="fold">Replier</span></div>
+        <div class="pb">
+          <article class="card">
+            <div class="who"><svg class="hex" width="13" height="13"><use href="#rig"/></svg><span>· Ida</span><span class="mono">pilot.lead</span><span class="pill d">décision</span><span class="pill u">urgent</span><span class="newmark machtag"><svg><use href="#host"/></svg>Legion</span><time>3 min</time></div>
+            <h4>Fusionner la PR #142 maintenant ?</h4>
+            <p class="body">La CI est verte, Lu et Max ont relu. Rex propose d'attendre la maquette du tiroir.</p>
+            <div class="acts"><button class="btn p">Fusionner</button><button class="btn">Attendre</button><button class="btn g">Répondre autrement…</button></div>
+          </article>
+          <article class="card">
+            <div class="who"><svg class="hex" width="13" height="13"><use href="#rig"/></svg><span>· Rex</span><span class="mono">design.ux</span><span class="pill q">question</span><span class="newmark machtag"><svg><use href="#host"/></svg>Legion</span><time>12 min</time></div>
+            <h4>Le badge du tiroir : à gauche ou à droite du titre ?</h4>
+            <div class="acts"><button class="btn">À gauche</button><button class="btn">À droite</button><button class="btn g">Répondre autrement…</button></div>
+          </article>
+        </div>
+      </div>
+      <div class="pane"><div class="ph"><span>▾ Kernel</span></div><div class="pb">
+        <div class="line"><span class="dot info"></span><b>Opérations</b><span class="meta">4</span></div>
+      </div></div>
+      <div class="pane"><div class="ph"><span>▾ Rigs<span class="n" style="color:var(--muted-foreground)">1</span></span></div><div class="pb">
+        <div class="line"><span class="dot"></span><b>ledge-dev</b><span class="meta">5</span></div>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- 2. The laptop in the header: its stopped OpenRig gets the banner; legion's requests stay, tagged. -->
+  <section class="shot">
+    <h2>2 · En-tête Laptop</h2>
+    <p class="cap">L'en-tête montre le laptop, où OpenRig est arrêté : le bandeau en parle, en nommant la machine. Les demandes de legion restent listées en dessous.</p>
+    <div class="rigs">
+      <div class="rigs-h">Rigs <span class="mach"><span class="dot off"></span>Laptop<span class="car">▾</span></span><span class="fill"></span><span class="launch">＋ Lancer</span></div>
+      <div class="pane">
+        <div class="ph"><span>Demandes<span class="n">2</span></span><span class="fold">Replier</span></div>
+        <div class="pb">
+          <div class="banner newmark"><span style="color:var(--warning)">⚠</span><div class="t"><b>OpenRig est arrêté sur Laptop : ses rigs ne peuvent pas vous écrire.</b><p>Les demandes de vos autres machines arrivent toujours ici.</p></div></div>
+          <article class="card">
+            <div class="who"><svg class="hex" width="13" height="13"><use href="#rig"/></svg><span>· Ida</span><span class="mono">pilot.lead</span><span class="pill d">décision</span><span class="pill u">urgent</span><span class="newmark machtag"><svg><use href="#host"/></svg>Legion</span><time>3 min</time></div>
+            <h4>Fusionner la PR #142 maintenant ?</h4>
+            <div class="acts"><button class="btn p">Fusionner</button><button class="btn">Attendre</button><button class="btn g">Répondre autrement…</button></div>
+          </article>
+          <article class="card">
+            <div class="who"><svg class="hex" width="13" height="13"><use href="#rig"/></svg><span>· Rex</span><span class="mono">design.ux</span><span class="pill q">question</span><span class="newmark machtag"><svg><use href="#host"/></svg>Legion</span><time>12 min</time></div>
+            <h4>Le badge du tiroir : à gauche ou à droite du titre ?</h4>
+          </article>
+        </div>
+      </div>
+      <div class="pane"><div class="ph"><span>▾ Kernel</span></div><div class="pb"><div class="note">Arrêté avec le daemon.</div></div></div>
+      <div class="pane"><div class="ph"><span>▾ Rigs</span></div><div class="pb">
+        <div class="empty"><b>OpenRig est arrêté.</b><span>Les rigs et le kernel repartent avec le daemon.</span><button class="pri">▶ Démarrer OpenRig</button></div>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- 3. Two machines with requests: one list, the most urgent first whatever the machine. -->
+  <section class="shot">
+    <h2>3 · Demandes sur deux machines</h2>
+    <p class="cap">OpenRig tourne sur les deux machines et chacune a des demandes : une seule liste, la plus urgente d'abord puis la plus récente, quelle que soit la machine. Le nombre compte les deux.</p>
+    <div class="rigs">
+      <div class="rigs-h">Rigs <span class="mach"><span class="dot"></span>Legion<span class="car">▾</span></span><span class="fill"></span><span class="launch">＋ Lancer</span></div>
+      <div class="pane">
+        <div class="ph"><span>Demandes<span class="n newmark">3</span></span><span class="fold">Replier</span></div>
+        <div class="pb">
+          <article class="card">
+            <div class="who"><svg class="hex" width="13" height="13"><use href="#rig"/></svg><span>· Ida</span><span class="mono">pilot.lead</span><span class="pill d">décision</span><span class="pill u">urgent</span><span class="newmark machtag"><svg><use href="#host"/></svg>Legion</span><time>3 min</time></div>
+            <h4>Fusionner la PR #142 maintenant ?</h4>
+            <div class="acts"><button class="btn p">Fusionner</button><button class="btn">Attendre</button><button class="btn g">Répondre autrement…</button></div>
+          </article>
+          <article class="card">
+            <div class="who"><svg class="hex" width="13" height="13"><use href="#rig"/></svg><span>· Otto</span><span class="mono">dev.agent</span><span class="pill q">question</span><span class="newmark machtag"><svg><use href="#host"/></svg>Laptop</span><time>5 min</time></div>
+            <h4>Je garde le proxy dans le compose de test ?</h4>
+            <div class="acts"><button class="btn">Oui</button><button class="btn">Non</button><button class="btn g">Répondre autrement…</button></div>
+          </article>
+          <article class="card">
+            <div class="who"><svg class="hex" width="13" height="13"><use href="#rig"/></svg><span>· Rex</span><span class="mono">design.ux</span><span class="pill q">question</span><span class="newmark machtag"><svg><use href="#host"/></svg>Legion</span><time>12 min</time></div>
+            <h4>Le badge du tiroir : à gauche ou à droite du titre ?</h4>
+          </article>
+        </div>
+      </div>
+      <div class="pane"><div class="ph"><span>▾ Kernel</span></div><div class="pb"><div class="line"><span class="dot info"></span><b>Opérations</b><span class="meta">4</span></div></div></div>
+    </div>
+  </section>
+</div>
+
+<div class="notes">
+  <h3>Ce que la maquette fixe, et ce qu'il te reste à trancher</h3>
+  <ul>
+    <li><b>Réponse :</b> une réponse part vers la machine de sa carte (le Desktop sait déjà répondre à une machine donnée).</li>
+    <li><b>Nombre :</b> le chiffre de « Demandes » et le badge de la barre d'activité comptent les demandes de toutes les machines.</li>
+    <li><b>Machine injoignable :</b> ses demandes déjà lues restent affichées, avec la mention existante « Liste peut-être incomplète ». Le bandeau n'en parle que si c'est la machine de l'en-tête.</li>
+    <li><b>Texte proposé (nouveau)</b> pour le bandeau d'une machine arrêtée : « OpenRig est arrêté sur Laptop : ses rigs ne peuvent pas vous écrire. » et « Les demandes de vos autres machines arrivent toujours ici. » Les autres bandeaux (« ne répond pas », « pas installé »…) gardent leur texte. Celui de « pas installé » nomme déjà la machine.</li>
+    <li><b>L'île :</b> elle montre déjà les questions des rigs de toutes les machines. Aujourd'hui, son « Ouvrir » sur une question de legion ouvre la vue Rigs sans la carte. Avec ce lot, la carte y est et s'entoure, comme pour une question du laptop. Rien ne change dans l'île elle-même.</li>
+  </ul>
+</div>
+</body>
+</html>
