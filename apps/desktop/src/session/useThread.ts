@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react';
-import { useDaemon, type DaemonClient } from '@ledge/fleet';
+import { useDaemonSelector, type DaemonClient } from '@ledge/fleet';
 import type { Session, ThreadItem } from '@ledge/protocol';
 
 /** Les fils de plusieurs sessions, par id : chacun demandé une fois par snapshot tant qu'il manque, jamais pour une session hors
  *  ligne (elle garde ce qu'elle avait) ; pendant la nouvelle demande après un snapshot, les derniers éléments de la même
  *  session. Ceux d'une session sortie de la liste sont oubliés. */
 export function useThreads(client: Pick<DaemonClient, 'send'>, sessions: readonly Session[]): ReadonlyMap<string, ThreadItem[] | undefined> {
-  const { threads, snapshotSeq } = useDaemon();
+  const threads = useDaemonSelector(s => s.threads);
+  const snapshotSeq = useDaemonSelector(s => s.snapshotSeq);
   const kept = useRef<ReadonlyMap<string, ThreadItem[]>>(new Map());
   // The snapshot each missing thread was last asked at.
   const asked = useRef(new Map<string, number>());

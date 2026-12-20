@@ -109,3 +109,9 @@ export function attachClient(client: DaemonClient): () => void {
   return () => { a(); b(); };
 }
 export const useDaemon = (): DaemonState => useSyncExternalStore(daemonStore.subscribe, daemonStore.getState, daemonStore.getState);
+/** One part of the daemon's state, the component rendered again only when that part changes (#126): `select` returns
+ *  something the store already holds (a map, an entry of one, a primitive), never a new object. */
+export function useDaemonSelector<T>(select: (s: DaemonState) => T): T {
+  const get = () => select(daemonStore.getState());
+  return useSyncExternalStore(daemonStore.subscribe, get, get);
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useDaemon, type DaemonClient } from '@ledge/fleet';
+import { useDaemonSelector, type DaemonClient } from '@ledge/fleet';
 import { toolShortName, type BrowserEnabled, type BrowserLive, type Session, type ThreadItem, type ToolItem } from '@ledge/protocol';
 
 /**
@@ -107,7 +107,7 @@ export function lastActionOf(items: readonly ThreadItem[] | undefined): BrowserA
 
 /** The session's browser, as the store keeps it. */
 export function useBrowser(session: Session): BrowserLive | undefined {
-  return useDaemon().browsers.get(session.id);
+  return useDaemonSelector(s => s.browsers.get(session.id));
 }
 
 export interface Frame { src: string; at: string; live: boolean; width?: number; height?: number; /** The page it is of (protocol `page`). */ page?: string }
@@ -127,7 +127,7 @@ export const ofPage = (frame: Frame, want: string | undefined): boolean => want 
  * kept) and after each reconnection. `fps`: frames of the film in the last two seconds, per second; null without any.
  */
 export function useBrowserFrames(client: DaemonClient, id: string, on: boolean, state: BrowserLive['state'] | undefined, page = '', want?: string): { frame: Frame | null; fps: number | null } {
-  const { snapshotSeq } = useDaemon();
+  const snapshotSeq = useDaemonSelector(s => s.snapshotSeq);
   const [frame, setFrame] = useState<Frame | null>(null);
   // Another page's image never takes the place of this page's (pilot-lead 17:38Z: shown only when its page is the tab followed).
   const wanted = useRef(want);
