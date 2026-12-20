@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { attachClient, createDaemonClient, createFleetClient, loadMachines, LOCAL_MACHINE, useDaemon, useMachines, type DaemonClient, type DaemonError, type DaemonStatus, type Fleet, type MachineState } from '@ledge/fleet';
+import { useEffect, useSyncExternalStore } from 'react';
+import { attachClient, createDaemonClient, createFleetClient, daemonStore, loadMachines, LOCAL_MACHINE, useMachines, type DaemonClient, type DaemonError, type DaemonState, type DaemonStatus, type Fleet, type MachineState } from '@ledge/fleet';
 import type { Session } from '@ledge/protocol';
 import { daemonTokenSource } from '../tauri/bridge';
 
@@ -39,9 +39,20 @@ function acquire(client: DaemonClient): () => void {
   return () => { const e = consumers.get(client)!; if (--e.count === 0) e.detach(); };
 }
 
+/** The part of the daemon's state the shell reads, the same object while none of it changes: a preview, a thread item or
+ *  a browser state (several a second while agents work) does not render the whole shell again (#126). */
+type ShellPart = Pick<DaemonState, 'sessions' | 'archived' | 'status' | 'lastError' | 'errors' | 'lastLaunched'>;
+let shellPart: ShellPart | null = null;
+function selectShellPart(): ShellPart {
+  const s = daemonStore.getState();
+  const p = shellPart;
+  if (p && p.sessions === s.sessions && p.archived === s.archived && p.status === s.status && p.lastError === s.lastError && p.errors === s.errors && p.lastLaunched === s.lastLaunched) return p;
+  return (shellPart = { sessions: s.sessions, archived: s.archived, status: s.status, lastError: s.lastError, errors: s.errors, lastLaunched: s.lastLaunched });
+}
+
 export function useFleet(client: DaemonClient = defaultClient()): FleetView {
   useEffect(() => acquire(client), [client]);
-  const daemon = useDaemon();
+  const daemon = useSyncExternalStore(daemonStore.subscribe, selectShellPart, selectShellPart);
   const machines = useMachines(client);
   // Only a settled failure counts: the first machine starts as 'connecting', which must not flash the notice at boot.
   const localDown = machines[0]?.status === 'unreachable';
