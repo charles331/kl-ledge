@@ -109,8 +109,9 @@ test('a session dropped on another project is filed there: the row ringed, « Re
     await expect(tree(page).locator('.st-mark-before, .st-mark-after')).toHaveCount(0);
     await tree(page).screenshot({ path: `${OUT}/file-into-dark-en.png` });
   });
-  // The rule « this folder → Website » is written (Ranger dans…, as today).
-  await expect.poll(() => daemon.received.some(m => m.type === 'projects.set' && (m as { projects: { rules: { project: string }[] } }).projects.rules.some(r => r.project === 'website'))).toBe(true);
+  // Ida alone is placed in Website (#127): an entry for the session, no « this folder → Website » rule.
+  await expect.poll(() => daemon.received.some(m => m.type === 'projects.set' && ((m as { projects: { sessions?: { project: string }[] } }).projects.sessions ?? []).some(x => x.project === 'website'))).toBe(true);
+  expect(daemon.received.some(m => m.type === 'projects.set' && (m as { projects: { rules: { project: string }[] } }).projects.rules.some(r => r.project === 'website'))).toBe(false);
 });
 
 test('a session never lands among another group\'s sessions: no line, nothing sent', async ({ page }) => {
