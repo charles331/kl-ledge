@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ReportDialog } from './report/ReportDialog';
 import { appVersion } from './update/bridge';
@@ -87,7 +88,7 @@ import { ATELIER_TAB, SETTINGS_TAB, createWorkspaceStore, loadWorkspace as loadI
 import { bootWorkspace, capture, loadBoot, loadDispositions, plan, saveCurrent, saveDispositions, signature, upsert, useCurrentDisposition, useDispositions } from './workspace/dispositions';
 import { layoutFor, loadLayout, saveLayout, type LayoutAction, type SideView } from './workspace/layout';
 import { TasksView, tasksBadge, type ReportHandlers } from './tasks/TasksView';
-import { agentTerminalTab, beside, changesBeside, close as dropTab, closeGroup, cycleTab, emptyProposals, find as findTab, focusGroup, focusNth, focused, keyOf, MAIN, move as moveTab, moveActive, moveTo as moveTabTo, open as openTab, parseRigRef, pin, rigTabRef, sessionOf, reconcile as reconcileTabs, setView, split as splitGroup, windowOf, type Tab } from './workspace/model';
+import { agentTerminalTab, beside, changesBeside, close as dropTab, closeGroup, cycleTab, detachGroup, emptyProposals, find as findTab, focusGroup, focusNth, focused, keyOf, MAIN, move as moveTab, moveActive, moveTo as moveTabTo, moveToWindow, open as openTab, pageMoves, pages, parseRigRef, pin, rigTabRef, sessionOf, reconcile as reconcileTabs, setView, split as splitGroup, windowOf, type Tab } from './workspace/model';
 import { hasTerminal, projectLabel, providerOf, tabAlert, tabView } from './workspace/sessionTab';
 import { ChangesTabLabel, SessionTabLabel, tabProjectColour } from './ide/SessionTabLabel';
 import { TabMenu } from './ide/TabMenu';
@@ -307,7 +308,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // « Toutes les modifications »: the file each session's Changes tab is asked to show (its `n` grows at each ask).
   const [changesWant, setChangesWant] = useState<Record<string, { path: string; n: number }>>({});
   // The IDE's tab right-click menu: which tab, and where.
-  const [tabMenu, setTabMenu] = useState<{ tab: Tab; at: { x: number; y: number } } | null>(null);
+  const [tabMenu, setTabMenu] = useState<{ tab: Tab; at: { x: number; y: number }; doc: Document } | null>(null);
   // Its tab gone (closed, its session deleted), the menu goes, and does not come back with a new tab of the same key.
   useEffect(() => { if (tabMenu && !findTab(ws, keyOf(tabMenu.tab))) setTabMenu(null); }, [ws, tabMenu]);
   // What a session tab's page publishes for its menu (it has no heading row): the external terminal, the Story / Objectif.
@@ -958,6 +959,24 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     const s = tab.kind === 'session' || tab.kind === 'seat' ? known.find(x => x.id === tab.ref) : undefined;
     return s ? `${labelledName(s)} · ${s.rig ? s.rig.name : projectName(s)}` : title(tab);
   };
+  /** #128 « Pages »: where tab `key` can go, named: a new window, the windows already open (a detached one under its
+   *  front tab's name, a second one of the same name numbered; the main window as null), its group into a new window. */
+  const tabMoves = (key: string) => {
+    const m = pageMoves(ws, key);
+    if (!m) return null;
+    const seen = new Map<string, number>();
+    const names = new Map(pages(ws).map(p => {
+      const base = p.front ? windowTitle(p.front) : '';
+      const n = (seen.get(base) ?? 0) + 1;
+      seen.set(base, n);
+      return [p.window, n > 1 ? `${base} (${n})` : base] as const;
+    }));
+    return {
+      newWindow: m.newWindow ? () => wsStore.update(w => moveTab(w, key, { window: 'new' })) : undefined,
+      to: m.to.map(win => ({ id: win, name: win === MAIN ? null : names.get(win) ?? win, onSelect: () => wsStore.update(w => moveToWindow(w, key, win)) })),
+      group: m.group ? () => wsStore.update(w => detachGroup(w, m.group!)) : undefined
+    };
+  };
   // The IDE shell: the pieces, in tabs and panels.
   const ideShell = (() => {
     const waiting = waitingSessions(sessions, waits);
@@ -1141,7 +1160,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
             onClose={panelClose} onHide={() => onLayout({ type: 'show', panel: 'bottom', on: false })}
             onDockDrop={dockToPanel} onArrange={next => panelStore.update(() => next)} onRefused={() => notify(t.ide.panel.onlyTerms)} />
         }
-        editor={<IdeDock ws={ws} store={wsStore} title={title} body={body} label={label} alert={alert} onTabMenu={(tab, at) => setTabMenu({ tab, at })} onNewSession={gid => { wsStore.update(w => focusGroup(w, gid)); dispatch({ type: 'modal', modal: { kind: 'launch', from: 'plus' } }); }} emptyGroup={emptyGroup} onPanelDrop={panelToDock} windowTitle={windowTitle} onWindowClosed={n => notify(t.ide.windows.closed(n))} />}
+        editor={<IdeDock ws={ws} store={wsStore} title={title} body={body} label={label} alert={alert} onTabMenu={(tab, at, doc) => setTabMenu({ tab, at, doc })} onNewSession={gid => { wsStore.update(w => focusGroup(w, gid)); dispatch({ type: 'modal', modal: { kind: 'launch', from: 'plus' } }); }} emptyGroup={emptyGroup} onPanelDrop={panelToDock} windowTitle={windowTitle} onWindowClosed={n => notify(t.ide.windows.closed(n))} />}
         footer={<Footer dispatch={dispatch} localDown={localDown} island={island} machines={footMachines} />}
         // No amber in the IDE's status bar: the alert is told once, in a toast (red stays at 100 %).
         usage={showUsage ? <UsageFooter groups={usage.groups} threshold={Infinity} alertAt={usage.threshold} label={usage.label} now={usage.now} onSettings={() => dispatch({ type: 'settings', section: 'general' })} /> : undefined} />
@@ -1165,11 +1184,15 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         const external = session && menuExtras?.external && view === 'terminal'
           ? () => { void openSessionTerminal(fleetClient, session).then(ok => { if (!ok) notify(t.session.terminal.openFailed(session.name)); }); }
           : undefined;
-        return <TabMenu at={tabMenu.at} tab={tab} name={title(tab)} terminal={view === 'terminal'} others={hit.group.tabs.length > 1}
+        const moves = tabMoves(key);
+        const menu = <TabMenu at={tabMenu.at} tab={tab} name={title(tab)} terminal={view === 'terminal'} others={hit.group.tabs.length > 1}
           {...(session && { session, editor: { name: editorEntry.name, open: () => openInEditor(session) } })} tags={menuExtras?.tags ?? null} {...(external && { onExternal: external })} onOpenSession={id => dispatch({ type: 'open', id })}
           {...(canSwitch && { onView: () => wsStore.update(w => setView(w, key, view === 'terminal' ? 'thread' : 'terminal')) })}
           {...(hit.group.window === MAIN && { onSplit: () => wsStore.update(w => { const h = findTab(w, key); return h ? splitGroup(w, h.group.id) : w; }) })}
+          {...(moves?.newWindow && { onNewWindow: moves.newWindow })} {...(moves && moves.to.length > 0 && { windows: moves.to })} {...(moves?.group && { onDetachGroup: moves.group })}
           onClose={() => wsStore.close(key)} onCloseOthers={() => wsStore.closeOthers(key)} onDismiss={() => setTabMenu(null)} />;
+        // In a detached window (#128) the menu is drawn in that window's document, where the right click was.
+        return tabMenu.doc === document ? menu : createPortal(menu, tabMenu.doc.body);
       })()}
       {nav.modal?.kind === 'search' && (() => {
         // The IDE palette (lot 10, mockup `palItems`): the sessions and seats (`@`), the commands (`>`).
@@ -1178,6 +1201,19 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         const rows = known.map((s): PaletteSession => ({ kind: 'session', id: s.id, label: labelledName(s), waiting: waitingIds.has(s.id), run: () => dispatch({ type: 'open', id: s.id }),
           hint: s.rig ? s.rig.name : fleetView.archived.includes(s) ? t.ide.palette.archived(projectName(s)) : projectName(s) }));
         const cmd = (id: string, label: string, run: () => void, hint?: string): PaletteCommand => ({ kind: 'command', id, label, run, ...(hint ? { hint } : {}) });
+        // #128 « Pages »: the focused group's active tab sent to a window, or its group into a new one, as its menu offers.
+        const pageCommands = (): PaletteCommand[] => {
+          const g = focused(ws);
+          const front = g.tabs[g.active];
+          const m = front ? tabMoves(keyOf(front)) : null;
+          if (!m) return [];
+          const win = t.ide.windows;
+          return [
+            ...(m.newWindow ? [cmd('tab-new-window', win.paletteNewWindow, m.newWindow)] : []),
+            ...m.to.map(x => cmd(`tab-to:${x.id}`, x.name === null ? win.paletteToMain : win.paletteMoveTo(x.name), x.onSelect)),
+            ...(m.group ? [cmd('group-new-window', win.paletteDetachGroup, m.group)] : [])
+          ];
+        };
         // Around OpenRig's (the palette makes them): « Nouvelle session » first; the dispositions, then « Enregistrer… », last.
         const before = [cmd('new-session', p.newSession, () => dispatch({ type: 'modal', modal: { kind: 'launch' } }))];
         const after: PaletteCommand[] = [
@@ -1185,6 +1221,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           cmd('settings', p.settings, () => dispatch(tabAction(SETTINGS_TAB)!)),
           cmd('terminal', p.terminal, () => { const k = pickDefault(); openShell(k, menuDir(k, shellDir()), id => wsStore.update(w => openTab(w, { kind: 'terminal', ref: id }, 'active'))); }),
           cmd('split', p.split, () => wsStore.update(w => splitGroup(w, w.focus))),
+          ...pageCommands(),
           cmd('bottom', p.bottom, () => onLayout({ type: 'toggle', panel: 'bottom' })),
           cmd('routines', p.routines, showRoutinesView),
           cmd('new-routine', p.newRoutine, () => openNewRoutine()),

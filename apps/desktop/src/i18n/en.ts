@@ -1677,7 +1677,11 @@ export const en: Messages = {
       closed: (n: number) => (n > 1 ? `Window closed: its ${n} tabs are back in the main window.` : 'Window closed: its tab is back in the main window.'),
       tearTab: 'Drop the tab outside the window to open it in a new window',
       tearTerm: 'Drop the terminal outside the window to open it in a new window',
-      tearOut: 'Drop: new window'
+      tearOut: 'Drop: new window',
+      newWindow: 'Open in new window', moveTo: name => `Move to “${name}”`, toMain: 'Bring back to the main window',
+      detachGroup: 'Whole group to a new window',
+      paletteNewWindow: 'Active tab: open in new window', paletteMoveTo: name => `Active tab: move to “${name}”`,
+      paletteToMain: 'Active tab: bring back to the main window', paletteDetachGroup: 'Move the group’s tabs to a new window'
     },
     dispositions: {
       title: 'Layouts', tip: 'Layouts: apply, save',

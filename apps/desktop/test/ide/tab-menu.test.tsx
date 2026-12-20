@@ -78,3 +78,38 @@ describe('the session tab\'s menu carries what its heading said', () => {
     } finally { delete (navigator as { keyboard?: unknown }).keyboard; }
   });
 });
+
+/** #128 « Pages »: a tab sent to a new detached window, to one already open, or its whole group into a new one. */
+describe('the tab\'s menu sends it to a window', () => {
+  it('« Ouvrir dans une nouvelle fenêtre » when offered, absent otherwise', async () => {
+    const onNewWindow = vi.fn();
+    const { menu, user } = shown({ onNewWindow });
+    await user.click(within(menu).getByRole('menuitem', { name: 'Ouvrir dans une nouvelle fenêtre' }));
+    expect(onNewWindow).toHaveBeenCalledTimes(1);
+    cleanup();
+    const again = shown();
+    expect(within(again.menu).queryByRole('menuitem', { name: 'Ouvrir dans une nouvelle fenêtre' })).toBeNull();
+  });
+
+  it('one entry per other window, named after it; the main window as « Ramener dans la fenêtre principale »', async () => {
+    const pim = vi.fn(), main = vi.fn();
+    const { menu, user } = shown({ windows: [{ id: 'main', name: null, onSelect: main }, { id: 'w3', name: 'Pim · ledge', onSelect: pim }, { id: 'w5', name: 'Nova · ledge', onSelect: vi.fn() }] });
+    await user.click(within(menu).getByRole('menuitem', { name: 'Déplacer vers « Pim · ledge »' }));
+    expect(pim).toHaveBeenCalledTimes(1);
+    expect(within(screen.getByRole('menu', { name: /Otto/ })).getByRole('menuitem', { name: 'Déplacer vers « Nova · ledge »' })).toBeInTheDocument();
+    cleanup();
+    const again = shown({ windows: [{ id: 'main', name: null, onSelect: main }] });
+    await again.user.click(within(again.menu).getByRole('menuitem', { name: 'Ramener dans la fenêtre principale' }));
+    expect(main).toHaveBeenCalledTimes(1);
+  });
+
+  it('« Regrouper les onglets du groupe dans une nouvelle fenêtre » when offered', async () => {
+    const onDetachGroup = vi.fn();
+    const { menu, user } = shown({ onDetachGroup });
+    await user.click(within(menu).getByRole('menuitem', { name: 'Tout le groupe dans une nouvelle fenêtre' }));
+    expect(onDetachGroup).toHaveBeenCalledTimes(1);
+    cleanup();
+    const again = shown();
+    expect(within(again.menu).queryByRole('menuitem', { name: /Tout le groupe/ })).toBeNull();
+  });
+});
