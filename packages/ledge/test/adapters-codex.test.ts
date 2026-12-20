@@ -294,3 +294,42 @@ describe('codex adapter: the dialog on screen must be the request (lot 6a review
     expect(codexAdapter.keysFor('accept', pending('permission'))).toEqual([{ text: 'y' }]);
   });
 });
+
+// Codex CLI 0.179 (seen in tmux, 2026-12-20): the input box is framed by two rules at column 0, and an edit approval names
+// its file on the « Destination: » line. 0.163 shows the questions waiting above the box while the turn runs.
+describe('codex adapter: Codex CLI 0.179 captures', () => {
+  it('the framed input box is at rest, empty, and a draft in it is read', () => {
+    expect(codexAdapter.atRest!(fx('codex179-idle'))).toBe(true);
+    expect(boxEmpty(fx('codex179-idle-styled'))).toBe(true);
+    expect(boxEmpty(fx('codex179-draft-styled'))).toBe(false);
+    const draft = fx('codex179-draft-styled').replace(/\x1b\[[0-9;:]*m/g, '');
+    expect(draftState(draft, 'a draft here')).toBe('held');
+    expect(draftState(draft, 'something else')).toBe('gone');
+  });
+  it('a box whose draft runs over two lines ends at its lower rule', () => {
+    const pane = fx('codex179-idle').replace('› Ask Codex to do anything', '› first line\n  second line');
+    expect(draftState(pane, 'first line second line')).toBe('held');
+    expect(boxEmpty(pane)).toBe(false);
+  });
+  it('the preview leaves out the box and its rules', () => {
+    const lines = buildPreview(fx('codex179-idle'), codexAdapter);
+    expect(lines.some(l => l.startsWith('───') || l.includes('Ask Codex to do anything'))).toBe(false);
+    expect(lines.at(-1)).toMatch(/Worked for/);
+  });
+  it('a turn running over the questions waiting is not at rest (0.163)', () => {
+    expect(codexAdapter.atRest!(fx('codex163-queued-questions'))).toBe(false);
+  });
+  it('still reads a command approval and the plan question', () => {
+    expect(codexAdapter.detectPrompt(fx('codex179-permission-exec'))).toMatchObject({ kind: 'permission', text: 'curl -sI https://example.com' });
+    expect(codexAdapter.detectPrompt(fx('codex179-plan'))).toMatchObject({ kind: 'plan', options: ['Yes, implement this plan', 'Yes, clear context and implement', 'No, stay in Plan mode'] });
+    expect(codexAdapter.atRest!(fx('codex179-permission-exec'))).toBe(false);
+  });
+  it('an edit approval names the file given on its Destination line', () => {
+    expect(codexAdapter.detectPrompt(fx('codex179-permission-patch'))).toMatchObject({ kind: 'diff', text: 'Edit ~/demo/notes.txt' });
+  });
+  it('a note is typed once the framed box is back', () => {
+    const plan = codexAdapter.keysFor('deny', pending('permission'), fx('codex179-permission-exec'), 'not now');
+    const until = plan.find(s => 'until' in s) as { until: (p: string) => boolean };
+    expect(until.until(fx('codex179-idle'))).toBe(true);
+  });
+});

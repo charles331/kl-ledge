@@ -10,7 +10,8 @@ import { NO_ALWAYS, NO_NOTE, Refusal, assertDialogIs, flatten, shownCommand, typ
 //     3. No, and tell Codex what to do differently (esc)
 //     Press enter to confirm or esc to cancel               footer
 //
-// An edit approval asks "Would you like to make the following edits?" and names the file under "Destination:".
+// An edit approval asks "Would you like to make the following edits?" and names the file under "Destination:" (0.162) or
+// after it on the same line (0.179).
 // request_user_input (Plan mode) indents its options and puts a description after two spaces:
 //
 //     Question 1/1 (1 unanswered)
@@ -80,6 +81,9 @@ function parseDialog(pane: string): Dialog | null {
   return { kind, header, options: raw.map(label), details: raw.map(detail), raw };
 }
 
+/** The line naming an edit's file: alone above the path (0.162), or followed by it (0.179). */
+const DESTINATION = /^\s*Destination:\s*/;
+
 /** The non-blank run of header lines starting at `from`, as drawn. */
 function rawRun(header: string[], from: number): string[] {
   const out: string[] = [];
@@ -93,8 +97,8 @@ function approvalText(header: string[]): string {
   const cmd = header.findIndex(l => /^\s*\$\s/.test(l));
   if (cmd >= 0) return run(header, cmd).join(' ').replace(/^\$\s+/, '');
   // Codex wraps the path at the pane width, mid-word: the pieces are joined back without a space.
-  const dest = header.findIndex(l => /^\s*Destination:\s*$/.test(l));
-  if (dest >= 0) { const path = run(header, dest + 1).join(''); if (path) return `Edit ${path}`; }
+  const dest = header.findIndex(l => DESTINATION.test(l));
+  if (dest >= 0) { const path = run(header, dest).join('').replace(DESTINATION, '').trim(); if (path) return `Edit ${path}`; }
   return header.map(l => l.trim()).find(l => /^Would you like to\b/.test(l)) ?? 'approval';
 }
 
@@ -127,7 +131,7 @@ function detectPrompt(pane: string): PanePromptMatch | null {
   const command = cmd >= 0 ? shownCommand(rawRun(d.header, cmd)) : undefined;
   if (command) command.lines[0] = command.lines[0]!.replace(/^\$\s+/, '');
   // An edit approval is a file change, as Codex's apply_patch hook used to say: since #302 the dialog alone makes the request.
-  const edit = d.header.some(l => /^\s*Destination:\s*$/.test(l) || /^\s*Would you like to make the following edits\b/.test(l));
+  const edit = d.header.some(l => DESTINATION.test(l) || /^\s*Would you like to make the following edits\b/.test(l));
   return { kind: edit ? 'diff' : 'permission', text: approvalText(d.header), options: d.options, ...(command ? { command } : {}) };
 }
 
@@ -145,18 +149,30 @@ function promptStillVisible(lastLines: string): boolean {
 //     GPT-5.6-Sol low · ~/demo          status, a line or two
 //     ← for agents · ? for shortcuts
 //
-// The transcript also starts the user's prompts with "› ", so the box is the lowest one, near the bottom.
+// The transcript also starts the user's prompts with "› ", so the box is the lowest one, near the bottom. Since 0.179 the
+// box is framed by two rules at column 0, the status under the lower one:
+//
+//   ────────────────────────────────────
+//   › Ask Codex to do anything
+//   ────────────────────────────────────
+//     GPT-6.1 Terra low · ~/demo
+//     ← for agents · ? for shortcuts
 /** Non-blank lines that can sit under the input line: draft continuation lines and the status. */
 const BELOW_INPUT = 10;
-/** A running turn shows `• Working (2s • esc to interrupt)` right above the input box. */
+/**
+ * A running turn shows `• Working (2s • esc to interrupt)` above the input box: right above it, or over the queued inputs
+ * (0.163: « Queued follow-up inputs », the questions waiting) and the box's upper rule (0.179).
+ */
 const BUSY = /\besc to interrupt\b/;
-const BUSY_SPAN = 6;
+const BUSY_SPAN = 10;
+/** One of the rules framing the input box since 0.179: a line of box-drawing dashes at column 0. */
+const isRule = (l: string) => /^─{8,}$/.test(l);
 
 function inputLine(lines: string[]): number {
   let below = 0;
   for (let i = lastLine(lines); i >= 0 && below <= BELOW_INPUT; i--) {
     if (/^›(?:\s|$)/.test(lines[i]!)) return i;
-    if (isBlank(lines[i]!)) continue;
+    if (isBlank(lines[i]!) || isRule(lines[i]!)) continue;
     // Draft continuation and status lines are indented: a line at column 0 (`• reply`, `■ interrupted`) is transcript.
     if (!/^\s/.test(lines[i]!)) return -1;
     below++;
@@ -167,8 +183,11 @@ function inputLine(lines: string[]): number {
 function previewLines(pane: string): string[] {
   const lines = split(pane);
   if (parseDialog(pane)) return lines;
-  const input = inputLine(lines);
-  return input < 0 ? lines : lines.slice(0, input);
+  let input = inputLine(lines);
+  if (input < 0) return lines;
+  // The box's upper rule goes with it.
+  while (input > 0 && isRule(lines[input - 1]!)) input--;
+  return lines.slice(0, input);
 }
 
 /** The input box is on screen, no dialog replaces it and no turn is running: Codex waits for a prompt. */
@@ -182,7 +201,7 @@ function atRest(pane: string): boolean {
 
 /**
  * The input box's lines on `lines` (the pane, split): from the lowest line at column 0 starting with `›` that only indented or
- * blank lines follow (the transcript's lines start at column 0), down to the status under it, `end` excluded; with no line
+ * blank lines and the box's rules follow (the transcript's lines start at column 0), down to the status under it, `end` excluded; with no line
  * cap, so a long draft in a narrow pane is still read. Null when no box is on screen: a dialog replaced it (its options start
  * with `›` too), it scrolled out of the capture, or it is drawn in a way this reading does not know.
  */
@@ -192,9 +211,12 @@ function inputBox(pane: string, lines: string[]): { box: number; end: number } |
   let box = -1;
   for (let i = last; i >= 0; i--) {
     if (/^›(?:\s|$)/.test(lines[i]!)) { box = i; break; }
-    if (!isBlank(lines[i]!) && !/^\s/.test(lines[i]!)) break;
+    if (!isBlank(lines[i]!) && !isRule(lines[i]!) && !/^\s/.test(lines[i]!)) break;
   }
   if (box < 0) return null;
+  // Since 0.179 the box ends at its lower rule, the status under it.
+  const rule = lines.findIndex((l, i) => i > box && isRule(l));
+  if (rule >= 0) return { box, end: rule };
   // The status is the block of lines at the bottom, under a blank line: what Codex shows there (a title it made of the
   // conversation) is not the draft.
   let status = last;

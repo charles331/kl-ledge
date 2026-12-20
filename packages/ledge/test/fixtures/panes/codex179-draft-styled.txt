@@ -1,0 +1,40 @@
+
+  [38;5;75m>_ [1m[39mOpenAI Codex[0;2m (v0.179.0)[0m
+     [2m~/demo[0m
+
+[38;5;255m[48;5;238m
+[1;2m› [0m[38;5;255m[48;5;238mRun this shell command and nothing else: printf 'hi\n' > hello.txt
+
+[2m[39m[49m    ▸ Ran printf 'hi\n' > hello.txt
+[0m
+[2m  Worked for 3s • 17:31
+[0m
+[38;5;255m[48;5;238m
+[1;2m› [0m[38;5;255m[48;5;238mRun this exact shell command and nothing else: curl -sI ]8;;https://example.com\https://example.com]8;;\
+
+[39m[49m
+[2m▸ Worked for 1m 26s • 17:33
+[0m
+[38;5;2m✔ [39mYou [1mapproved[0m codex to run [2mcurl -sI https://example.com[0;1m this time[0m
+
+[2m• [0mHTTP/2 200
+  date: Sun, 20 Dec 2026 16:33:29 GMT
+  content-type: text/html; charset=utf-8
+  server: cloudflare
+  last-modified: Fri, 18 Dec 2026 04:09:45 GMT
+  allow: GET, HEAD
+  accept-ranges: bytes
+  age: 7051
+  cf-cache-status: HIT
+  cf-ray: a6d00c8d4bed3ba1-BRU
+  alt-svc: h3=":443"; ma=86400
+
+
+
+
+
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[1m[39m›[0m a draft here
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;223mGPT-6.1 Terra low[39m · [38;5;151m~/demo[39m · [38;5;224mCreate hello.txt with greeting[39m
+
