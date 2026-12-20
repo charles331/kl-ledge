@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { DaemonInfo } from '@ledge/protocol';
+import type { ClientMessage, DaemonInfo } from '@ledge/protocol';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 import { boot, closeDaemons, type MockDaemon } from './helpers';
 
@@ -131,15 +131,33 @@ describe('the session menu in the atelier', () => {
     await waitFor(() => expect(sent(d).filter(m => m.type === 'session.archive')).toEqual([{ type: 'session.archive', id: 'bix' }, { type: 'session.archive', id: 'cleo' }]));
   });
 
-  it('Move to… files the session into the chosen project', async () => {
+  it('Move to… moves that session alone into the chosen project: no rule, its folder stays where it was (#127)', async () => {
     const { d, user } = await boot({ sessions: SESSIONS, daemon: CAN });
     fireEvent.contextMenu(seat('Bix'));
     const menu = await screen.findByRole('menu', { name: 'Manage Bix' });
     await user.click(within(menu).getByRole('menuitem', { name: 'Move to…' }));
     expect(within(menu).queryByRole('menuitem', { name: 'Ledge' })).toBeNull();
+    expect(within(menu).getByRole('menuitem', { name: 'Docs with its folder' })).toHaveTextContent('…with its folder');
     await user.click(within(menu).getByRole('menuitem', { name: 'Docs' }));
     await waitFor(() => expect(d.received.some(m => m.type === 'projects.set')).toBe(true));
-    expect(d.received.find(m => m.type === 'projects.set')).toMatchObject({ projects: { rules: [{ machine: 'local', path: '/w/ledge', project: 'docs' }] } });
+    const set = d.received.find(m => m.type === 'projects.set') as Extract<ClientMessage, { type: 'projects.set' }>;
+    expect(set.projects.sessions).toEqual([{ machine: 'local', session: 'bix', project: 'docs' }]);
+    expect(set.projects.rules).toEqual([]);
+    // Bix sits at Docs; Otto and Cleo, in the same folder, stay at Ledge.
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Docs table' })).getByRole('button', { name: /^Bix,/ })).toBeVisible());
+    expect(within(screen.getByRole('region', { name: 'Ledge table' })).getByRole('button', { name: /^Otto,/ })).toBeVisible();
+  });
+
+  it('« …with its folder » files the folder too: a rule, as before #127', async () => {
+    const { d, user } = await boot({ sessions: SESSIONS, daemon: CAN });
+    fireEvent.contextMenu(seat('Bix'));
+    const menu = await screen.findByRole('menu', { name: 'Manage Bix' });
+    await user.click(within(menu).getByRole('menuitem', { name: 'Move to…' }));
+    await user.click(within(menu).getByRole('menuitem', { name: 'Docs with its folder' }));
+    await waitFor(() => expect(d.received.some(m => m.type === 'projects.set')).toBe(true));
+    const set = d.received.find(m => m.type === 'projects.set') as Extract<ClientMessage, { type: 'projects.set' }>;
+    expect(set.projects.rules).toEqual([{ machine: 'local', path: '/w/ledge', project: 'docs' }]);
+    expect(set.projects.sessions ?? []).toEqual([]);
   });
 
   it('a card of No project has the menu too', async () => {

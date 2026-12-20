@@ -862,6 +862,10 @@ export const fr = {
     dropHelp: (name: string) => `Déposez sur un projet pour y ranger ${name}.`,
     dropHere: 'Déposer ici', dropNow: (name: string) => `Lâcher pour asseoir ${name}`,
     joined: (name: string, table: string) => `${name} rejoint la table ${table}. Ledge s'en souviendra pour ce dossier.`,
+    /** Issue #127: the session alone, its folder left where it was. */
+    joinedAlone: (name: string, table: string) => `${name} rejoint la table ${table}.`,
+    withFolder: (project: string) => `${project} avec son dossier`, withFolderShort: '…avec son dossier',
+    withFolderHint: 'Les autres sessions de ce dossier suivront.',
     offline: (name: string) => `Impossible de ranger ${name} : le daemon Ledge local n'est pas joignable.`,
     outdated: (name: string) => `Impossible de ranger ${name} : mettez à jour le daemon Ledge local, il ne connaît pas encore les projets.`,
     invalid: (name: string) => `Impossible de ranger ${name} : Ledge ne peut pas mémoriser ce dossier.`,

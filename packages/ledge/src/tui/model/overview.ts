@@ -40,7 +40,7 @@ export function overview(sessions: readonly Session[], projects: Projects | null
   };
   for (const s of live) {
     if (s.rig) { const node = rigNodeOf(s.rig.name); node.branches[0]!.sessions.push(s); node.count += 1; continue; }
-    const pid = projects ? projectOf({ machineId: machineOf(s), cwd: s.cwd }, projects) : null;
+    const pid = projects ? projectOf({ id: s.id, machineId: machineOf(s), cwd: s.cwd }, projects) : null;
     const key = pid && known.has(pid) ? `p:${pid}` : `r:${machineOf(s)}:${s.repoPath ?? s.cwd}`;
     let node = nodes.get(key);
     if (!node) { node = { key, label: s.repo ?? s.project, branches: [], count: 0 }; nodes.set(key, node); }

@@ -62,6 +62,34 @@ describe('projectOf', () => {
   it('ignores a rule naming a project that is gone', () => {
     expect(projectOf(at('/tmp/scratch'), { projects: [A], rules: [{ machine: 'local', path: '/tmp/scratch', project: 'zz' }] })).toBeNull();
   });
+  // Issue #127: a session moved on its own, its folder left where it was.
+  describe('a session moved on its own (#127)', () => {
+    const moved: Projects = { ...state, sessions: [{ machine: 'local', session: 's1', project: 'b' }, { machine: 'devbox', session: 's2', project: 'a' }] };
+    it('wins over its folder, for that session only', () => {
+      expect(projectOf({ id: 's1', cwd: '/w/ledge' }, moved)).toBe('b');
+      expect(projectOf({ id: 'other', cwd: '/w/ledge' }, moved)).toBe('a');
+      expect(projectOf({ id: 's1', cwd: '/nowhere' }, moved)).toBe('b');
+    });
+    it('reads the id as its own daemon gives it or as the fleet qualifies it', () => {
+      expect(projectOf({ id: 's1', machineId: 'local', cwd: '/w/ledge' }, moved)).toBe('b');
+      expect(projectOf({ id: 'local:s1', machineId: 'local', cwd: '/w/ledge' }, moved)).toBe('b');
+      expect(projectOf({ id: 'devbox:s2', machineId: 'devbox', cwd: '/w/api' }, moved)).toBe('a');
+    });
+    it('only on its machine', () => {
+      expect(projectOf({ id: 's1', machineId: 'devbox', cwd: '/w/ledge/x' }, moved)).toBeNull();
+      expect(projectOf({ id: 'devbox:s1', machineId: 'devbox', cwd: '/w/ledge/x' }, moved)).toBeNull();
+    });
+    it('ignores a session placed in a project that is gone', () => {
+      expect(projectOf({ id: 's1', cwd: '/w/ledge' }, { ...moved, sessions: [{ machine: 'local', session: 's1', project: 'zz' }] })).toBe('a');
+    });
+    it('is checked by the schema: a known project, once per session', () => {
+      expect(ProjectsSchema.safeParse(moved).success).toBe(true);
+      const bad = { ...state, sessions: [{ machine: 'local', session: 's1', project: 'zz' }, { machine: 'local', session: 's1', project: 'a' }] };
+      expect(projectsProblems(bad).map(x => x.code).sort()).toEqual(['duplicate_session', 'unknown_project']);
+      expect(projectsProblems(bad).map(x => x.path)).toContainEqual(['sessions', 1]);
+      expect(ProjectsSchema.safeParse({ ...state, sessions: [{ machine: 'local', session: '', project: 'a' }] }).success).toBe(false);
+    });
+  });
 });
 
 describe('a project keeps at least one folder (issue #2)', () => {

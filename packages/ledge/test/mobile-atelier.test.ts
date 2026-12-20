@@ -58,6 +58,14 @@ describe('phone Atelier: the snapshot', () => {
     expect(snap.sessions.find(s => s.id === 'a')).not.toHaveProperty('rig');
   });
 
+  it('places a session moved on its own (#127) where the desktop does, the others of its folder left in theirs', async () => {
+    const g = atelier({ ...PROJECTS, sessions: [{ machine: 'local', session: 'a', project: 'site' }] });
+    g.send('dev1', { type: 'snapshot.request' });
+    await flush();
+    const place = Object.fromEntries(snapshotOf(g.got('dev1')).sessions.map(s => [s.id, s.projectId ?? null]));
+    expect(place).toMatchObject({ a: 'site', b: 'ledge' });
+  });
+
   it('leaks no folder, rule nor seat, even with real projects', async () => {
     const g = atelier();
     g.send('dev1', { type: 'snapshot.request' });
