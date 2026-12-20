@@ -405,7 +405,7 @@ describe('the store keeps what a message does not touch (#126)', () => {
     expect(after.browsers.has('a')).toBe(true);
   });
 
-  it('a session update leaves the previews and threads alone; a message the state does not hold tells no one', () => {
+  it('a session update leaves the previews and threads alone; a message the state does not hold keeps every part as it was', () => {
     snap();
     daemonStore.apply({ type: 'session.preview', id: 'a', lines: ['$ ls'] });
     const before = daemonStore.getState();
@@ -416,10 +416,18 @@ describe('the store keeps what a message does not touch (#126)', () => {
     expect([after.previews, after.threads, after.browsers]).toEqual([before.previews, before.threads, before.browsers]);
     expect(after.previews).toBe(before.previews);
     const told = vi.fn(); const off = daemonStore.subscribe(told);
+    // A thread item for a thread not held: nothing at all.
     daemonStore.apply({ type: 'session.thread.item', id: 'b', item: { kind: 'prompt', id: 'p1', at: T0, turn: 1, text: 'go' } as never });
-    daemonStore.apply({ type: 'machines', machines: [] } as never);
-    off();
     expect(told).not.toHaveBeenCalled();
     expect(daemonStore.getState()).toBe(after);
+    // Another message still tells the store's readers, as before #126 (the TUI renders on it), but each part keeps its
+    // identity, so a selector (Desktop's shell, its session views) is not rendered again.
+    daemonStore.apply({ type: 'machines', machines: [] } as never);
+    off();
+    expect(told).toHaveBeenCalledTimes(1);
+    const later = daemonStore.getState();
+    expect(later).not.toBe(after);
+    expect(later.sessions).toBe(after.sessions);
+    expect(later.previews).toBe(after.previews);
   });
 });
