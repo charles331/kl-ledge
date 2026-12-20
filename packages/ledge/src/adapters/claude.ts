@@ -43,8 +43,35 @@ import { NO_ALWAYS, NO_NOTE, Refusal, assertDialogIs, bottomLines, flatten, show
 //   ────────────────────────
 //     Chat about this
 //   Enter to select · ↑/↓ to navigate · n to add notes · Esc to cancel
+//
+// 2.1.353 writes its footers in lowercase, « esc to cancel » last, and titles a question « Ask · <header> » (several
+// questions: « Ask  Taille ✔   Extras   Submit », the tabs). A question that takes several answers draws checkboxes and,
+// under its options, an unnumbered « Submit » (or « Next » before another question); its review lists the answers:
+//
+//    Ask · Langues                                         Ask  Taille ✔   Extras ✔   Submit
+//    Quelles langues ?                                     Taille:  M
+//    ❯ 1. [✔] Français                                     Extras:  Sucre
+//      2. [ ] Anglais                                      ❯ 1. Submit answers
+//      3. [ ] Type something else                            2. Cancel
+//         Submit                                           ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
+//    ↑/↓ to navigate · space to toggle · esc to cancel
+//
+//    tab to amend · ctrl+x r to report unwanted prompt · esc to cancel     footer (permission)
+//    ctrl+g to edit in Vim · ~/.claude/plans/….md · esc to cancel         footer (plan approval)
 const OPTION = /^\s*(?:❯\s*)?(\d+)\.\s+(\S.*?)\s*$/;
-const FOOTER = /^\s*(?:(?:Enter to select\b.*)?Esc to cancel\b|ctrl\+g to edit\b)/;
+const FOOTER = /^\s*(?:(?:Enter to select\b.*)?Esc to cancel\b|ctrl\+g to edit\b)|\s·\s+esc to cancel$/i;
+/** A footer that only a question has: choosing, ticking, typing in its free-text row, moving between its tabs. */
+const QUESTION_FOOTER = /\b(?:enter to select|space to toggle|enter to submit)\b|←\/→ to switch/i;
+/** 2.1.353's title of a question: « Ask · <header> », or the tabs of several questions after « Ask ». */
+const ASK_TITLE = /^\s*Ask(?: · |\s{2,})\S/;
+/** The tabs of several questions end with « Submit », the review's own. */
+const ASK_TABS = /^\s*Ask\s{2,}.*\sSubmit$/;
+/** A checkbox before the label of an option that can be ticked with others (2.1.353). */
+const CHECKBOX = /^\[[^\]]\]\s+/;
+/** The unnumbered row that sends the ticked options, or goes to the next question. */
+const NAV_ROW = /^\s*(?:❯\s*)?(?:Submit|Next)$/;
+/** What the review of several questions asks, as 2.1.296 wrote it above its options (2.1.353 lists the answers instead). */
+const REVIEW_TEXT = 'Ready to submit your answers?';
 const PLAN_FOOTER = /^\s*ctrl\+g to edit\b/;
 const PREVIEW_FOOTER = /\bn to add notes\b/;
 const CHAT_LINE = /^\s*(?:❯\s*)?Chat about this$/;
@@ -122,8 +149,9 @@ function optionsBetween(lines: string[], from: number, footer: number, cut = -1)
   for (let i = from; i < footer; i++) {
     const line = cut < 0 ? lines[i]! : lines[i]!.slice(0, cut).replace(/\s+$/, '');
     if (RULE.test(line.trim())) { ruled = true; continue; }
+    if (NAV_ROW.test(line)) continue;
     const m = line.match(OPTION);
-    if (m && Number(m[1]) === options.length + 1) { options.push(m[2]!.replace(/\s+✔$/, '')); details.push(''); }
+    if (m && Number(m[1]) === options.length + 1) { options.push(m[2]!.replace(/\s+✔$/, '').replace(CHECKBOX, '')); details.push(''); }
     else if (options.length && !ruled && !isBlank(line) && !isRule(line)) details[options.length - 1] = `${details[options.length - 1]} ${line.trim()}`.trim();
   }
   // A description that only repeats its label says nothing.
@@ -159,11 +187,14 @@ function parseDialog(pane: string): Dialog | null {
   while (top >= 0 && !RULE.test(lines[top]!.trim())) top--;
   if (top < 0) return null;
 
+  const title = lines.slice(top + 1, q + 1);
+  // 2.1.353's review has no question of its own: it is named as 2.1.296 named it.
+  const review = options.length === 2 && options[0] === 'Submit answers' && options[1] === 'Cancel' && title.some(l => ASK_TABS.test(l));
   return {
-    kind: /Enter to select/.test(lines[footer] ?? '') || REVIEW_QUESTION.test(questionLines.join(' '))
+    kind: QUESTION_FOOTER.test(lines[footer] ?? '') || REVIEW_QUESTION.test(questionLines.join(' ')) || title.some(l => ASK_TITLE.test(l))
       ? 'question' : PLAN_FOOTER.test(lines[footer] ?? '') ? 'plan' : 'permission',
-    title: lines.slice(top + 1, q + 1),
-    question: questionLines.join(' '),
+    title,
+    question: review ? REVIEW_TEXT : questionLines.join(' '),
     options,
     details,
     preview
@@ -230,7 +261,9 @@ function bashCommand(header: string[]): ShownCommand | undefined {
 //    ❯ No, exit
 //      Yes, I trust this folder
 //    Enter to confirm · Esc to cancel
-const TRUST_FOOTER = /^\s*Enter to confirm\b.*Esc to cancel\b/;
+// 2.1.353 titles it « Trust this folder? », the path on the next line, and writes its footer in lowercase.
+const TRUST_FOOTER = /^\s*Enter to confirm\b.*Esc to cancel\b/i;
+const TRUST_TITLE = /^\s*(?:Accessing workspace:|Trust this folder\?)\s*$/;
 const TRUST_OPTION = /\btrust this folder\b/i;
 
 type Trust = { path: string; options: string[]; selected: number; trust: number };
@@ -249,7 +282,7 @@ function parseTrust(pane: string): Trust | null {
   const trust = options.findIndex(l => TRUST_OPTION.test(l));
   const selected = block.findIndex(l => l.trim().startsWith('❯'));
   if (trust < 0 || selected < 0) return null;
-  const at = lines.findIndex(l => /^\s*Accessing workspace:/.test(l));
+  const at = lines.findIndex(l => TRUST_TITLE.test(l));
   const path = at < 0 ? '' : lines.slice(at + 1, footer).find(l => !isBlank(l))?.trim() ?? '';
   return { path, options, selected, trust };
 }
@@ -424,7 +457,8 @@ function optionNumber(text: string, pending: Pending | undefined): number | null
 // edit"), what is typed then replaces "Type something." and Enter sends it.
 //
 //   ❯ 3. Type something.        →        ❯ 3. Vert pomme
-const FREE_ROW = /^Type something\.?$/;
+// 2.1.353 calls it « Type something else ».
+const FREE_ROW = /^Type something(?: else)?\.?$/;
 // A question with a preview has no such row: « Chat about this », under the last option, declines it and gives the input
 // box back while Claude answers. Typed then, the text is queued and goes after that turn (2.1.310, seen in tmux).
 const CHAT_FOCUSED = /^\s*❯\s*Chat about this\s*$/m;

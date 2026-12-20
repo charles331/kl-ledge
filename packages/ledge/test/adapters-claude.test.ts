@@ -441,3 +441,80 @@ describe('claude adapter: a question with a preview (Claude Code 2.1.310 capture
     expect(claudeAdapter.replyPlan('Vert', verrou, plain)[0]).toEqual({ text: '4' });
   });
 });
+
+describe('claude adapter: lowercase footers and checkbox questions (Claude Code 2.1.353 captures)', () => {
+  const v = (n: string) => fx(`claude2-353-${n}`);
+  const visible = (pane: string) => claudeAdapter.promptStillVisible(bottomLines(pane));
+  it('detects a Bash permission whose footer starts with « tab to amend » and ends with « esc to cancel »', () => {
+    expect(claudeAdapter.detectPrompt(v('permission-bash'))).toMatchObject({
+      kind: 'permission', text: 'touch zz-probe && ls', command: { lines: ['touch zz-probe && ls'] },
+      options: ['Yes', 'Yes, and always allow access to /home/dev/probe from this project', 'Yes, and switch to auto mode · auto mode handles these prompts for you', 'No']
+    });
+    expect(visible(v('permission-bash'))).toBe(true);
+    const perm = { kind: 'permission' as const, text: 'touch zz-probe && ls', source: 'hook' as const };
+    expect(claudeAdapter.keysFor('accept', perm, v('permission-bash'))).toEqual([{ text: '1' }]);
+    expect(claudeAdapter.keysFor('always', perm, v('permission-bash'))).toEqual([{ text: '2' }]);
+  });
+  it('detects a file-creation permission', () => {
+    expect(claudeAdapter.detectPrompt(v('permission-write'))).toEqual({
+      kind: 'permission', text: 'Create file notes.txt',
+      options: ['Yes', 'Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)', 'No']
+    });
+    expect(visible(v('permission-write'))).toBe(true);
+  });
+  it('detects a question under its « Ask · header » title, the free-text row now « Type something else »', () => {
+    expect(claudeAdapter.detectPrompt(v('question'))).toEqual({
+      kind: 'question', text: 'Quelle couleur ?', options: ['Rouge', 'Vert', 'Bleu', 'Type something else'],
+      optionDetails: ["Couleur chaude, associée à l'énergie et à l'urgence.", 'Couleur associée à la nature et à la validation.', 'Couleur froide, associée au calme et à la confiance.', '']
+    });
+    expect(visible(v('question'))).toBe(true);
+    expect(claudeAdapter.atRest!(v('question'))).toBe(false);
+  });
+  it('a digit answers the question; free text goes through « Type something else »', () => {
+    const q = { kind: 'question' as const, text: 'Quelle couleur ?', options: ['Rouge', 'Vert', 'Bleu'], source: 'hook' as const };
+    expect(claudeAdapter.replyPlan('2', q, v('question'))).toEqual([{ text: '2' }]);
+    const plan = claudeAdapter.replyPlan('Vert pomme', q, v('question'));
+    expect(plan[0]).toEqual({ text: '4' });
+    const wait = plan[1] as { until: (p: string) => boolean };
+    expect(wait.until(tail(v('question-other-focused'), 30))).toBe(true);
+    expect(wait.until(tail(v('question'), 30))).toBe(false);
+    expect(visible(v('question-other-focused'))).toBe(true);
+  });
+  it('reads a multiple-choice question: the checkboxes left out of the labels, the unnumbered « Submit » row no description', () => {
+    const shown = { kind: 'question', text: 'Quelles langues ?', options: ['Français', 'Anglais', 'Néerlandais', 'Type something else'],
+      optionDetails: ['Langue française.', 'Langue anglaise.', 'Langue néerlandaise.', ''] };
+    expect(claudeAdapter.detectPrompt(v('multiselect'))).toEqual(shown);
+    expect(claudeAdapter.detectPrompt(v('multiselect-toggled'))).toEqual(shown);
+    for (const n of ['multiselect', 'multiselect-toggled', 'multiselect-submit-focused']) expect(visible(v(n))).toBe(true);
+    // With the cursor on « Submit » the footer says « enter to confirm »: the « Ask » title still makes it a question.
+    expect(claudeAdapter.detectPrompt(v('multiselect-submit-focused'))).toMatchObject({ kind: 'question', text: 'Quelles langues ?' });
+  });
+  it('several questions: each tab is a question, the review its own, and one is answered once the next replaces it', () => {
+    expect(claudeAdapter.detectPrompt(v('questions-first'))).toMatchObject({ kind: 'question', text: 'Quelle taille ?', options: ['S', 'M', 'L', 'Type something else'] });
+    expect(claudeAdapter.detectPrompt(v('questions-second'))).toMatchObject({ kind: 'question', text: 'Quels extras ?', options: ['Sucre', 'Lait', 'Type something else'] });
+    expect(claudeAdapter.detectPrompt(v('questions-review'))).toEqual({ kind: 'question', text: 'Ready to submit your answers?', options: ['Submit answers', 'Cancel'] });
+    for (const n of ['questions-first', 'questions-second', 'questions-review']) expect(visible(v(n))).toBe(true);
+    const size = { kind: 'question' as const, text: 'Quelle taille ?', options: ['S', 'M', 'L'], source: 'hook' as const };
+    expect(claudeAdapter.promptGone!(v('questions-first'), size)).toBe(false);
+    expect(claudeAdapter.promptGone!(v('questions-second'), size)).toBe(true);
+  });
+  it('detects the plan dialog and accepts it without auto mode', () => {
+    expect(claudeAdapter.detectPrompt(v('plan'))).toEqual({
+      kind: 'plan', text: 'Would you like to proceed?', options: ['Yes, and use auto mode', 'Yes, manually approve edits', 'Tell Claude what to change']
+    });
+    expect(claudeAdapter.keysFor('accept', { kind: 'plan', text: '# Plan', source: 'hook' }, v('plan'))).toEqual([{ text: '2' }]);
+  });
+  it('detects the trust dialog titled « Trust this folder? » with its lowercase footer', () => {
+    expect(claudeAdapter.detectPrompt(v('trust'))).toEqual({
+      kind: 'permission', text: 'Trust this folder? /home/dev/probe', options: ['No, exit', 'Yes, I trust this folder']
+    });
+    expect(visible(v('trust'))).toBe(true);
+    const p = { kind: 'permission' as const, text: 'Trust this folder? /home/dev/probe', source: 'pane' as const };
+    expect(claudeAdapter.keysFor('accept', p, v('trust'))).toEqual([{ keys: ['Down', 'Enter'] }]);
+  });
+  it('still takes chat quoting a 2.1.353 dialog above the idle input box for none', () => {
+    const pane = `${v('question')}\n${fx('claude2-idle')}`;
+    expect(claudeAdapter.detectPrompt(pane)).toBeNull();
+    expect(visible(pane)).toBe(false);
+  });
+});
