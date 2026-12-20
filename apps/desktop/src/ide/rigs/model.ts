@@ -1,6 +1,6 @@
 import type { HumanAsk, OpenRigAction, OpenRigState, Rig, RigSeat, Session } from '@ledge/protocol';
 import type { MachineState } from '@ledge/fleet';
-import { isAskSeat } from '../../asks/model';
+import { ASKS_MACHINE, askMachine, isAskSeat } from '../../asks/model';
 import { restingWithWork } from '../../session/background';
 import { commandsOf, isRunning, kernelRig, listedRigs, workingSeats } from '../../openrig/model';
 
@@ -21,7 +21,9 @@ const worst = (dots: readonly RigDot[]): RigDot => ORDER.find(d => dots.includes
 /** A seat's dot. Joined to a Ledge session: its state (and the asks it has raised). Not joined: what OpenRig says of the seat (`activity` running → work, `stopped` → off). */
 export function seatDot(session: Session | undefined, node: { activity: string; stopped?: boolean }, asks: readonly HumanAsk[] = [], machine?: string): RigDot {
   if (!session) return node.activity === 'running' ? 'work' : node.stopped ? 'off' : 'idle';
-  const asking = asks.some(a => isAskSeat(session, a.from.seat, machine));
+  // An ask held by another machine is another seat's, even with the same name.
+  const on = machine ?? ASKS_MACHINE;
+  const asking = asks.some(a => askMachine(a) === on && isAskSeat(session, a.from.seat, on));
   return session.state === 'waiting_permission' || session.state === 'error' ? 'perm'
     : session.state === 'waiting_input' || asking ? 'ask'
     : session.state === 'working' || session.state === 'starting' ? 'work' : restingWithWork(session) ? 'bg' : 'idle';

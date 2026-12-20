@@ -63,7 +63,7 @@ describe('#54: a holder\'s notes', () => {
 describe('#54: what OpenRig says when there is nothing to read', () => {
   it('no OpenRig, OpenRig stopped or unreachable: nothing, and why', async () => {
     const f = fakeRig({ rows: [] });
-    for (const [state, openrig] of [[{ ...RUNNING, installed: false }, 'absent'], [{ ...RUNNING, daemon: { state: 'stopped' } }, 'stopped'], [{ ...RUNNING, daemon: { state: 'unknown' } }, 'unreachable']] as const) {
+    for (const [state, openrig] of [[{ ...RUNNING, installed: false }, 'absent'], [{ ...RUNNING, daemon: { state: 'stopped' } }, 'stopped'], [{ ...RUNNING, daemon: { state: 'stale' } }, 'stopped'], [{ ...RUNNING, daemon: { state: 'unknown' } }, 'unreachable']] as const) {
       expect(await createMissions({ state: async () => state as OpenRigState, http: f.http }).list())
         .toEqual({ openrig, operator: null, missions: [], exchanges: [], exchangesMore: false });
     }

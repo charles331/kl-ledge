@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { HUMAN_ASK_BODY_MAX, HUMAN_ASKS_MAX, type HumanAnswer, type HumanAnswerError, type HumanAsk, type HumanChannel, type HumanQuestionAnswer, type OpenRigAnswered, type OpenRigState } from '@ledge/protocol';
+import { daemonDown, HUMAN_ASK_BODY_MAX, HUMAN_ASKS_MAX, type HumanAnswer, type HumanAnswerError, type HumanAsk, type HumanChannel, type HumanQuestionAnswer, type OpenRigAnswered, type OpenRigState } from '@ledge/protocol';
 import { log } from '../log.js';
 import { goalOf, parseTeam } from './goalTeam.js';
 import type { RigRun } from './openrig.js';
@@ -216,8 +216,8 @@ export function createHumanChannel(deps: HumanChannelDeps): HumanChannelService 
     const st = await deps.state();
     const none = (state: HumanChannel['state'], message?: string) => ({ channel: { state, person: null, slack: false, ...(message ? { message } : {}) } });
     if (!st.installed) return none('not_installed');
-    // Only a stop OpenRig confirms is one: `rig status` failing or printing nothing readable (`unknown`, `stale`) is not knowing.
-    if (st.daemon.state === 'stopped') return none('openrig_stopped');
+    // Only a stop OpenRig confirms is one (`stopped`, `stale`): `rig status` failing or printing nothing readable (`unknown`) is not knowing.
+    if (daemonDown(st.daemon.state)) return none('openrig_stopped');
     if (st.daemon.state !== 'running') return none('unreachable', `OpenRig's state is ${st.daemon.state}`);
     if (!st.daemon.port) return none('unreachable', 'OpenRig did not say its port');
     return { url: `http://127.0.0.1:${st.daemon.port}` };

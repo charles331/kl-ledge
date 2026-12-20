@@ -59,6 +59,9 @@ describe('rigsViewOf', () => {
     expect(dot([b('idle'), r('idle')])).toBe('idle');
     expect(dot([b('idle'), r('idle')], [ask('dev-review@ledge-dev')])).toBe('ask');
     expect(dot([b('working'), r('idle')], [ask('dev-review@ledge-dev')])).toBe('ask');
+    // The asks of every machine reach the view: one held by another machine's namesake seat never lights this one.
+    expect(dot([b('idle'), r('idle')], [{ ...ask('dev-review@ledge-dev'), machineId: 'legion' } as HumanAsk])).toBe('idle');
+    expect(dot([b('idle'), r('idle')], [{ ...ask('dev-review@ledge-dev'), machineId: 'local' } as HumanAsk])).toBe('ask');
   });
 });
 

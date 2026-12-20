@@ -4,8 +4,10 @@ import type { HumanAsk, OpenRigAnswered, Session } from '@ledge/protocol';
 export const pillOf = (a: HumanAsk): 'decision' | 'question' | 'update' | 'parked' =>
   a.kind === 'update' ? 'update' : a.kind === 'parked' ? 'parked' : a.questions.length > 0 ? 'decision' : 'question';
 
-/** The machine whose OpenRig the asks come from (lot 1: this computer's). */
+/** The machine of an ask that does not say its own: this computer's (an ask of the fleet's view of every machine says it, `machineId`). */
 export const ASKS_MACHINE = 'local';
+/** The machine whose OpenRig holds an ask: its seat is a seat of that machine, and an answer goes back there. */
+export const askMachine = (a: HumanAsk & { machineId?: string }): string => a.machineId ?? ASKS_MACHINE;
 /** Whether a session is the asking seat on the asks' machine: the same rig and seat on another machine is another seat (review). */
 export const isAskSeat = (s: Session, seat: string, machine = ASKS_MACHINE): boolean =>
   s.rig?.seat === seat && s.state !== 'exited' && (s.machineId ?? 'local') === machine;

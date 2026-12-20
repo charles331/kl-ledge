@@ -97,6 +97,7 @@ describe('sending a goal', () => {
     ran.length = 0;
     expect(await createGoals({ state: async () => ({ ...RUNNING, rigs: [] }), run }).send('g1', 'x')).toMatchObject({ ok: false, error: 'no_operator' });
     expect(await createGoals({ state: async () => ({ ...RUNNING, daemon: { state: 'stopped' } }), run }).send('g1', 'x')).toMatchObject({ ok: false, error: 'openrig_stopped' });
+    expect(await createGoals({ state: async () => ({ ...RUNNING, daemon: { state: 'stale' } }), run }).send('g1', 'x')).toMatchObject({ ok: false, error: 'openrig_stopped' });
     expect(await createGoals({ state: async () => ({ ...RUNNING, daemon: { state: 'unknown' } }), run }).send('g1', 'x')).toMatchObject({ ok: false, error: 'unreachable' });
     expect(ran).toEqual([]);
   });

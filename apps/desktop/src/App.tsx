@@ -45,7 +45,7 @@ import { WhatsNew } from './update/WhatsNew';
 import { useLaunch } from './launch/useLaunch';
 import { useTasksApi } from './tasks/useTasksApi';
 import { Atelier } from './atelier/Atelier';
-import { useOpenRigAsks } from '@ledge/fleet/openrigAsks';
+import { useOpenRigAsksAll } from '@ledge/fleet/openrigAsks';
 import { readOpenRigOnce, rigGone } from '@ledge/fleet/openrig';
 import { createRigOutput, useRigOutput } from './openrig/rigOutput';
 import { useSidebarOpenRig } from './openrig/sidebarState';
@@ -223,9 +223,12 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // Issue #9: the Desktop's version goes with a report (the daemon does not know it).
   const [desktopVersion, setDesktopVersion] = useState<string | null>(null);
   useEffect(() => { void appVersion().then(setDesktopVersion, () => {}); }, []);
-  // What OpenRig's rigs ask the person (the Rigs view's « Demandes »), on this computer (lot 1: one machine), once its daemon reads them.
+  // What OpenRig's rigs ask the person (the Rigs view's « Demandes »), on every machine whose daemon reads them
+  // (docs/mockups/ledge-requests-all-machines.html). A machine that drops stays followed: its asks are kept, marked partial.
   const localMachine = machines.find(m => m.id === 'local');
-  const asks = useOpenRigAsks(fleetClient, localMachine?.ready && localMachine.daemon?.openrigAsks ? 'local' : null);
+  const asksKey = machines.filter(m => m.daemon?.openrigAsks).map(m => m.id).join('\n');
+  const asksMachines = useMemo(() => (asksKey ? asksKey.split('\n') : []), [asksKey]);
+  const asks = useOpenRigAsksAll(fleetClient, asksMachines);
   // The local daemon's links to other machines (#81): whether a task given to one of them has news, in « Tâches ».
   const peer = usePeer(fleetClient, localMachine?.daemon?.peer === true);
   // The machines a sender's address may name, so its « voir son fil » finds the session there (#81).
@@ -1115,8 +1118,8 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           : layout.sideView === 'rigs'
           ? <IdeRigs client={fleetClient} machines={machines} sessions={sessions} asks={asks.asks} activeTab={front ?? null} dispatch={dispatch} onTab={onTab}
               onMenu={(id, at, opener) => sessionMenu.open(id, at, opener)}
-              requests={{ view: asks, sessions, machineLabel: localMachine?.label ?? 'local', focus: requestFocus, onFocused: () => setRequestFocus(null),
-                sourceOf: ask => { const s = sessionOfAsk(ask, sessions); return s ? (path: string) => dispatch({ type: 'open', id: s.id, doc: path }) : null; },
+              requests={{ view: asks, sessions, focus: requestFocus, onFocused: () => setRequestFocus(null),
+                sourceOf: ask => { const s = sessionOfAsk(ask, sessions, ask.machineId); return s ? (path: string) => dispatch({ type: 'open', id: s.id, doc: path }) : null; },
                 onOpenSeat: id => dispatch({ type: 'open', id }) }} />
           : <Sidebar nav={nav} dispatch={dispatch} sessions={sessions} archived={fleetView.archived} projects={projects} order={order} projectIdOf={projectIdOf} filing={filing}
             actions={actions} decisions={decisions} waits={waits} menu={sessionMenu} notify={notify} {...(orderWriter ? { orderWriter } : {})}

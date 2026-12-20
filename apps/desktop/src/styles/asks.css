@@ -21,6 +21,7 @@
 .ask-pill { font: 500 10px 'Geist Mono', monospace; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted-foreground); white-space: nowrap; }
 .ask-pill-decision { border-color: color-mix(in srgb, var(--sidebar-primary) 50%, var(--border)); color: var(--sidebar-primary); }
 .ask-pill-question, .ask-pill-parked { border-color: color-mix(in srgb, var(--warning) 50%, var(--border)); color: var(--warning); }
+.ask-mach { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--accent); color: var(--foreground); font: 500 10.5px 'Geist Mono', monospace; white-space: nowrap; }
 .ask-pill-urgent { border-color: var(--sidebar-primary); background: var(--sidebar-primary); color: #fff; }
 
 .ask-body { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--muted-foreground); white-space: pre-line; overflow-wrap: anywhere; }

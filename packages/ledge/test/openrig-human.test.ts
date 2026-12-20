@@ -257,6 +257,9 @@ describe('« À toi » reading', () => {
     const f = fake({ attention: { items: [] } });
     const stopped = createHumanChannel({ state: async () => ({ ...RUNNING, daemon: { state: 'stopped' } }), run: f.run, http: f.http });
     expect((await stopped.list()).channel.state).toBe('openrig_stopped');
+    // `stale` is OpenRig's own confirmed stop: its daemon record names a PID that no longer runs (« Daemon not running. »).
+    const stale = createHumanChannel({ state: async () => ({ ...RUNNING, daemon: { state: 'stale', message: 'Daemon not running.' } }), run: f.run, http: f.http });
+    expect((await stale.list()).channel).toEqual({ state: 'openrig_stopped', person: null, slack: false });
     const absent = createHumanChannel({ state: async () => ({ ...RUNNING, installed: false }), run: f.run, http: f.http });
     expect((await absent.list()).channel.state).toBe('not_installed');
     // No person registered: OpenRig's Feed has no perspective at all.

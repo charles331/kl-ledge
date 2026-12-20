@@ -34,7 +34,8 @@ export interface RigsViewProps {
   client: DaemonClient; machines: readonly MachineState[]; sessions: readonly Session[]; asks: readonly HumanAsk[]; activeTab: Tab | null;
   dispatch(a: NavAction): void; onTab(t: Tab, where?: 'right'): void; onMenu?(id: string, at: { x: number; y: number }, opener: HTMLElement | null): void;
   /** « Demandes » (#40 D1): OpenRig's requests, above the kernel and the rigs. */
-  requests?: Parameters<typeof RigRequests>[0];
+  /** « Demandes »: every machine's; the view gives it the machine its header shows and the machines' names. */
+  requests?: Omit<Parameters<typeof RigRequests>[0], 'machine' | 'labelOf'>;
 }
 
 export function RigsView({ client, machines, sessions, asks, activeTab, dispatch, onTab, onMenu, requests }: RigsViewProps): JSX.Element {
@@ -175,7 +176,7 @@ export function RigsView({ client, machines, sessions, asks, activeTab, dispatch
           onPick={id => { setMachine(id); closeMenu(); }} onManage={() => { closeMenu(); dispatch({ type: 'openrig', machine, section: 'machines' }); }} onAdd={() => { closeMenu(); dispatch({ type: 'settings', section: 'machines' }); }} />}
       </div>
       <div className="ide-rigs-main">
-        {requests && <RigRequests {...requests} />}
+        {requests && <RigRequests {...requests} machine={machine} labelOf={id => machines.find(m => m.id === id)?.label ?? id} />}
         {pane('kernel', t.side.kernel, null, kernelBody)}
         {pane('rigs', t.side.rigs, rv.status === 'running' ? rv.rigs.length : null, rigsBody)}
       </div>

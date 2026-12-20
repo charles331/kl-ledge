@@ -3,8 +3,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
-import type { OpenRigAsksView } from '@ledge/fleet/openrigAsks';
-import type { HumanAsk, Task } from '@ledge/protocol';
+import type { OpenRigAsksAllView } from '@ledge/fleet/openrigAsks';
+import type { HumanAsk, HumanChannel, Task } from '@ledge/protocol';
 import { LangProvider } from '../src/i18n/lang';
 import { openRequests } from '../src/asks/model';
 import { RigRequests, REQUEST_LIT_MS, requestOrder, requestsShown } from '../src/ide/rigs/RigRequests';
@@ -24,12 +24,15 @@ const ask = (id: string, o: Partial<HumanAsk> = {}): HumanAsk => ({
   questions: [{ id: 'q1', question: `Question ${id}?`, options: [{ id: 'a', label: 'Merge', recommended: true }, { id: 'b', label: 'Wait', recommended: false }], answer: null }],
   createdAt: T(0), updatedAt: T(0), ...o
 } as HumanAsk);
-const view = (asks: HumanAsk[], o: Partial<OpenRigAsksView> = {}): OpenRigAsksView => ({
-  channel: { state: 'ready', person: { address: 'ledge@external', name: 'Ledge' } } as OpenRigAsksView['channel'], asks, truncated: false, partial: false,
-  answer: vi.fn(() => Promise.resolve({ type: 'openrig.answered', requestId: 'r', qitemId: 'x', ok: true } as never)), refresh: vi.fn(), ...o
+const READY = { state: 'ready', person: { address: 'ledge@external', name: 'Ledge' } } as HumanChannel;
+/** This computer's « À toi », as the view of every machine carries it. */
+const view = (asks: HumanAsk[], o: { channel?: HumanChannel | null; partial?: boolean } = {}): OpenRigAsksAllView => ({
+  asks: asks.map(a => ({ ...a, machineId: 'local' })),
+  machines: { local: { channel: o.channel === undefined ? READY : o.channel, asks, partial: o.partial === true, truncated: false } }, partial: o.partial === true,
+  answer: vi.fn(() => Promise.resolve({ type: 'openrig.answered', requestId: 'r', qitemId: 'x', ok: true } as never)), refresh: vi.fn()
 });
-const requests = (v: OpenRigAsksView, focus: { id: string; n: number } | null = null, lang: 'fr' | 'en' = 'fr') =>
-  <LangProvider lang={lang}><RigRequests view={v} sessions={[]} machineLabel="WSL" focus={focus} /></LangProvider>;
+const requests = (v: OpenRigAsksAllView, focus: { id: string; n: number } | null = null, lang: 'fr' | 'en' = 'fr') =>
+  <LangProvider lang={lang}><RigRequests view={v} sessions={[]} machine="local" labelOf={() => 'WSL'} focus={focus} /></LangProvider>;
 
 describe('D1 « Demandes » at the top of Rigs', () => {
   it('the most urgent first, then the most recent; the badge leaves the updates out', () => {
@@ -40,9 +43,9 @@ describe('D1 « Demandes » at the top of Rigs', () => {
   });
 
   it('no request, a ready channel, a full read: no block; a banner or a partial read shows it', () => {
-    expect(requestsShown(view([]))).toBe(false);
-    expect(requestsShown(view([], { partial: true }))).toBe(true);
-    expect(requestsShown(view([], { channel: { state: 'openrig_stopped', person: null } as OpenRigAsksView['channel'] }))).toBe(true);
+    expect(requestsShown(view([]), 'local')).toBe(false);
+    expect(requestsShown(view([], { partial: true }), 'local')).toBe(true);
+    expect(requestsShown(view([], { channel: { state: 'openrig_stopped', person: null } as HumanChannel }), 'local')).toBe(true);
     const { container } = render(requests(view([])));
     expect(container).toBeEmptyDOMElement();
   });
@@ -74,7 +77,7 @@ describe('D1 « Demandes » at the top of Rigs', () => {
   });
 
   it('a channel not ready: the existing banner, in « vous » on Desktop', () => {
-    render(requests(view([], { channel: { state: 'openrig_stopped', person: null } as OpenRigAsksView['channel'] })));
+    render(requests(view([], { channel: { state: 'openrig_stopped', person: null } as HumanChannel })));
     expect(document.querySelector('[data-channel="openrig_stopped"]')).toHaveTextContent('OpenRig est arrêté : les rigs ne peuvent pas vous écrire.');
   });
 
