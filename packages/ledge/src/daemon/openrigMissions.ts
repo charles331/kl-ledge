@@ -1,4 +1,4 @@
-import { KERNEL_RIG, type Mission, type MissionChild, type MissionRowState, type MissionWait, type OpenRigMissionsChanged, type OpenRigState } from '@ledge/protocol';
+import { daemonDown, KERNEL_RIG, type Mission, type MissionChild, type MissionRowState, type MissionWait, type OpenRigMissionsChanged, type OpenRigState } from '@ledge/protocol';
 import { operatorOf } from './openrigGoals.js';
 import { fetchHttp, type RigHttp } from './openrigHuman.js';
 
@@ -85,7 +85,7 @@ export function createMissions(deps: MissionsDeps): MissionsService {
     const st = await deps.state();
     const none = (openrig: MissionsRead['openrig']): MissionsRead => ({ openrig, operator: null, missions: [], exchanges: [], exchangesMore: false });
     if (!st.installed) return none('absent');
-    if (st.daemon.state === 'stopped') return none('stopped');
+    if (daemonDown(st.daemon.state)) return none('stopped');
     if (st.daemon.state !== 'running' || !st.daemon.port) return none('unreachable');
     const url = `http://127.0.0.1:${st.daemon.port}`;
     let partial = false;

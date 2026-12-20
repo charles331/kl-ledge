@@ -1,4 +1,4 @@
-import { KERNEL_RIG, type Goal, type GoalError, type OpenRigState } from '@ledge/protocol';
+import { daemonDown, KERNEL_RIG, type Goal, type GoalError, type OpenRigState } from '@ledge/protocol';
 import { log } from '../log.js';
 import { GOAL_TAG, goalOf, goalTag, parseTeam, withoutTeam } from './goalTeam.js';
 import type { RigRun } from './openrig.js';
@@ -102,7 +102,7 @@ export function createGoals(deps: GoalsDeps): GoalsService {
   const reach = async (): Promise<{ url: string; operator: string } | { error: GoalError; message: string }> => {
     const st = await deps.state();
     if (!st.installed) return { error: 'openrig_stopped', message: 'OpenRig is not installed' };
-    if (st.daemon.state === 'stopped') return { error: 'openrig_stopped', message: 'OpenRig is stopped' };
+    if (daemonDown(st.daemon.state)) return { error: 'openrig_stopped', message: 'OpenRig is stopped' };
     if (st.daemon.state !== 'running' || !st.daemon.port) return { error: 'unreachable', message: `OpenRig's state is ${st.daemon.state}` };
     const operator = operatorOf(st);
     if (!operator) return { error: 'no_operator', message: 'the kernel has no operator.agent seat running' };
@@ -137,7 +137,7 @@ export function createGoals(deps: GoalsDeps): GoalsService {
   const read = async (): Promise<GoalsList> => {
     // Reading needs OpenRig only, not Max: only a stop OpenRig confirms (or no OpenRig at all) empties the list.
     const st = await deps.state();
-    if (!st.installed || st.daemon.state === 'stopped') { known = new Map(); return { goals: [] }; }
+    if (!st.installed || daemonDown(st.daemon.state)) { known = new Map(); return { goals: [] }; }
     // A read that fails is partial even with nothing known yet: an empty list is said only when read.
     const kept = (): GoalsList => ({ goals: [...known.values()], partial: true });
     if (st.daemon.state !== 'running' || !st.daemon.port) return kept();

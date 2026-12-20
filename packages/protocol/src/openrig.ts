@@ -43,6 +43,9 @@ export const RigSchema = z.object({
 export type Rig = z.infer<typeof RigSchema>;
 
 export const RigDaemonStateSchema = z.enum(['running', 'stopped', 'stale', 'unknown']);
+/** Whether OpenRig confirms its daemon is down: `stale` is its record of a PID that no longer runs (« Daemon not running. »), a stop
+ *  as sure as `stopped` (`rig up` starts the daemon again for both); only `unknown` is not knowing. */
+export const daemonDown = (state: z.infer<typeof RigDaemonStateSchema>): boolean => state === 'stopped' || state === 'stale';
 /** The kernel: `ready` its rig runs, `stopped` it does not, `skipped` the daemon was started without it, `absent` no such rig. */
 export const RigKernelStateSchema = z.enum(['ready', 'starting', 'stopped', 'skipped', 'absent', 'unknown']);
 
