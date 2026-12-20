@@ -443,6 +443,12 @@ describe('claude adapter: a question with a preview (Claude Code 2.1.310 capture
 });
 
 describe('claude adapter: lowercase footers and checkbox questions (Claude Code 2.1.353 captures)', () => {
+  it('an MCP server\'s form, its link and its wait for the page are no dialog of the pane\'s: the Elicitation hook tells them', () => {
+    for (const n of ['mcp-form', 'mcp-url', 'mcp-url-wait']) {
+      const pane = readFileSync(new URL(`./fixtures/panes/claude2-353-${n}.txt`, import.meta.url), 'utf8');
+      expect(claudeAdapter.detectPrompt(pane), n).toBeNull();
+    }
+  });
   const v = (n: string) => fx(`claude2-353-${n}`);
   const visible = (pane: string) => claudeAdapter.promptStillVisible(bottomLines(pane));
   it('detects a Bash permission whose footer starts with « tab to amend » and ends with « esc to cancel »', () => {

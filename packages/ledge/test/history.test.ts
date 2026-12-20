@@ -30,6 +30,19 @@ describe('History', () => {
   });
   it('journals under the ledge home', () => { expect(paths().history).toBe(join(dir, 'history')); });
 
+  it('a call auto mode refused: its row fails with the reason, and the refusal is said under it, once', () => {
+    const h = new History();
+    h.record('s', ev('UserPromptSubmit', { text: 'Nettoie' }));
+    h.record('s', ev('PreToolUse', { tool: 'Bash', text: 'Bash · rm -rf build', toolUseId: 'toolu_9', toolInput: { command: 'rm -rf build' } }, 1));
+    const denied = ev('PermissionDenied', { tool: 'Bash', text: 'rm -rf build', toolUseId: 'toolu_9', error: 'destructive command' }, 2);
+    h.record('s', denied);
+    h.record('s', denied);
+    expect(h.items('s').slice(1)).toMatchObject([
+      { kind: 'tool', id: 'toolu_9', status: 'failed', error: 'destructive command' },
+      { kind: 'permission', id: 'denied-toolu_9', tool: 'Bash', text: 'rm -rf build', decision: 'deny', auto: true, reason: 'destructive command' }
+    ]);
+  });
+
   it('builds the turn: prompt, running action, its result on the same row, the reply', () => {
     const h = new History(); const seen: string[] = []; h.onItem((id, it) => seen.push(`${id}:${it.kind}:${it.id}`));
     h.record('s', ev('UserPromptSubmit', { text: 'Lance les tests' }));

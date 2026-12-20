@@ -1013,6 +1013,19 @@ describe('phone gateway: OMP requests answered with their own questions', () => 
     expect(snap?.type === 'snapshot' && snap.capabilities.claude).toMatchObject({ decide: true, questions: true });
   });
 
+  it('an MCP server\'s form is answered in the terminal: a reply or a refusal from the phone is refused, nothing dispatched', async () => {
+    const g = setup();
+    const MCP = { kind: 'question' as const, text: 'Sign in.', tool: 'docs', source: 'hook' as const, mcp: { server: 'docs', mode: 'form' as const, fields: [] } };
+    g.sessions.set('c', mk('c', { tool: 'claude', state: 'waiting_input', pending: { ...MCP } }));
+    const expectIt = { kind: MCP.kind, text: MCP.text, key: pendingKey(MCP) };
+    const reply = { type: 'session.reply', op: randomUUID(), id: 'c', text: 'abc123', expect: expectIt };
+    const deny = { type: 'session.decide', op: randomUUID(), id: 'c', decision: 'deny', expect: expectIt };
+    g.send('dev1', reply); g.send('dev1', deny);
+    await flush();
+    expect(final(g)).toEqual([{ type: 'operation.result', op: reply.op, status: 'rejected', reason: 'not_offered' }, { type: 'operation.result', op: deny.op, status: 'rejected', reason: 'not_offered' }]);
+    expect(g.dispatched).toEqual([]);
+  });
+
   it('an answer to the ask of 2 questions reaches the local front with who answered, no field of the phone added', async () => {
     const g = omp();
     const m = answer({ cancel: true });

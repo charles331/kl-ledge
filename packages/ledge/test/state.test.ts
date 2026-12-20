@@ -383,13 +383,51 @@ describe('reduce: post-tool events', () => {
     const s = reduce(session('working'), ev('PermissionRequest', { tool: 'Edit', text: 'a.ts' }));
     expect(reduce(s, ev('PostToolUse', { tool: 'Edit', at: later(6000) })).pending).toBeUndefined();
   });
-  it('an MCP form or a call auto mode refused is activity: no request, no state of its own', () => {
-    const s = session('working');
-    for (const name of ['Elicitation', 'PermissionDenied'] as const) {
-      const next = reduce(s, ev(name, { tool: 'docs', text: 'Connecte-toi', at: later(3000) }));
-      expect(next).toMatchObject({ state: 'working', lastActivityAt: later(3000), lastHookAt: later(3000) });
-      expect(next.pending).toBeUndefined();
-    }
+  it('a call auto mode refused is activity: no request, no state of its own', () => {
+    const next = reduce(session('working'), ev('PermissionDenied', { tool: 'Bash', text: 'rm -rf build', at: later(3000) }));
+    expect(next).toMatchObject({ state: 'working', lastActivityAt: later(3000), lastHookAt: later(3000) });
+    expect(next.pending).toBeUndefined();
+  });
+  describe('an MCP server\'s form or link (Elicitation, docs/mockups/ledge-claude-mcp-forms.html)', () => {
+    // Captured from Claude Code 2.1.353 with a server asking for a token (required) and a space.
+    const schema = { type: 'object', properties: { token: { type: 'string', title: 'Access token' }, space: { type: 'string', title: 'Space' }, raw: { type: 'string' } }, required: ['token'] };
+    const form = (at = later(3000)) => ev('Elicitation', { tool: 'docs', text: 'Sign in so I can read the internal documentation.', toolInput: { mode: 'form', requested_schema: schema }, at });
+    it('a form is a question of the session: the server, its message, its fields in order, the required ones marked', () => {
+      const next = reduce(session('working'), form());
+      expect(next.state).toBe('waiting_input');
+      expect(next.pending).toEqual({ kind: 'question', text: 'Sign in so I can read the internal documentation.', tool: 'docs', source: 'hook',
+        mcp: { server: 'docs', mode: 'form', fields: [{ name: 'token', title: 'Access token', required: true }, { name: 'space', title: 'Space' }, { name: 'raw' }] } });
+    });
+    it('a link keeps its whole address', () => {
+      const url = 'https://docs.example.test/oauth/authorize?client=claude-code';
+      const next = reduce(session('working'), ev('Elicitation', { tool: 'docs', text: 'Sign in.', toolInput: { mode: 'url', url }, at: later(3000) }));
+      expect(next.pending?.mcp).toEqual({ server: 'docs', mode: 'url', url });
+    });
+    it('its answer in the terminal ends it (ElicitationResult, or the notice when that hook did not run), and the call goes on', () => {
+      const asked = reduce(session('working'), form());
+      for (const done of [ev('ElicitationResult', { tool: 'docs', text: 'accept', at: later(9000) }), ev('Notification', { text: 'Elicitation response for server "docs": accept', notice: 'elicitation_response', at: later(9000) }),
+        ev('Notification', { text: 'done', notice: 'elicitation_complete', at: later(9000) })]) {
+        const next = reduce(asked, done);
+        expect(next.state).toBe('working');
+        expect(next.pending).toBeUndefined();
+      }
+    });
+    it('the notice that it waits and a dialog read on the pane leave the card', () => {
+      const asked = reduce(session('working'), form());
+      expect(reduce(asked, ev('Notification', { text: 'Claude Code needs your input', notice: 'elicitation_dialog', at: later(9000) })).pending).toEqual(asked.pending);
+      expect(reduce(asked, ev('PanePrompt', { source: 'pane', kind: 'question', text: 'Sign in so I can read', options: ['Accept', 'Decline'], at: later(9000) })).pending).toEqual(asked.pending);
+    });
+    it('a hook\'s request already waiting keeps the card; one read from the pane gives way', () => {
+      const perm = reduce(session('working'), ev('PermissionRequest', { tool: 'Bash', text: 'ls' }));
+      expect(reduce(perm, form()).pending?.tool).toBe('Bash');
+      const pane = reduce(session('working'), ev('PanePrompt', { source: 'pane', kind: 'question', text: 'Pick one', options: ['a', 'b'] }));
+      expect(reduce(pane, form()).pending?.mcp?.server).toBe('docs');
+    });
+    it('the end of the turn or of the session ends it', () => {
+      const asked = reduce(session('working'), form());
+      expect(reduce(asked, ev('Stop', { at: later(9000) })).pending).toBeUndefined();
+      expect(reduce(asked, ev('SessionEnd', { at: later(9000) })).pending).toBeUndefined();
+    });
   });
   it('PostToolUse of AskUserQuestion clears a question pending', () => {
     const s = reduce(session('working'), ev('PreToolUse', { tool: 'AskUserQuestion', text: 'Which?', options: ['a'] }));

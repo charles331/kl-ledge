@@ -1,0 +1,40 @@
+ ▐▛███▛█   Claude Code v2.1.353
+▝▜██████▀  Opus 5.5 with high effort · Claude Team
+ ▝▝   ▝▝   /home/dev/probe
+
+
+❯ Call the docs MCP tool login now, nothing else.
+
+  Calling docs… (ctrl+o to expand)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  MCP server “docs” requests your input
+  Sign in so I can read the internal documentation.
+
+  ❯ Access token*:  Type something…
+    Space:          not set
+
+    Accept    Decline
+
+  ↑/↓ to navigate · backspace to unset · esc to cancel
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

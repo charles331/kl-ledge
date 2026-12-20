@@ -1466,6 +1466,25 @@ describe('server', () => {
     });
   });
 
+  describe('Claude Code 2.1.353: an MCP server\'s form waits in the terminal (docs/mockups/ledge-claude-mcp-forms.html)', () => {
+    const pane = readFileSync(new URL('./fixtures/panes/claude2-353-mcp-form.txt', import.meta.url), 'utf8');
+    const pending = { kind: 'question' as const, text: 'Sign in so I can read the internal documentation.', tool: 'docs', source: 'hook' as const,
+      mcp: { server: 'docs', mode: 'form' as const, fields: [{ name: 'token', title: 'Access token', required: true as const }] } };
+    it('a reply or a decision from Ledge is refused: typed blind, it would fill the form', async () => {
+      tmux = fakeTmux({ 'ledge-a': [pane] }); await srv.close();
+      srv = await startServer({ store, tmux, port: 0, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a', { tool: 'claude', state: 'waiting_input', pending }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.reply', id: 'a', text: 'abc123' });
+      expect(await c.next('error')).toMatchObject({ code: 'not_offered' });
+      c.send({ type: 'session.decide', id: 'a', decision: 'accept' });
+      expect(await c.next('error')).toMatchObject({ code: 'not_offered' });
+      expect(tmux.sent).toEqual([]);
+      expect(store.get('a')?.pending?.mcp?.server).toBe('docs');
+      c.close();
+    });
+  });
+
   describe('Claude Code: a reply confirmed by its PostToolUse or its tool_result, not by the screen (#35)', () => {
     // The dialog stays drawn as it was: read alone, the screen would call every answer not taken.
     const question = { kind: 'question' as const, text: 'Which?', options: ['Red', 'Blue'], source: 'hook' as const };

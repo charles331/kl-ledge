@@ -44,6 +44,10 @@ function toPhonePending(p: Pending, key: string, risk: PhonePending['risk'], ris
     ...pickSet(p, ['tool', 'helperId', 'parentState', 'noAlways', 'noNote']),
     ...(p.options ? { options: [...p.options] } : {}),
     ...(p.optionDetails ? { optionDetails: [...p.optionDetails] } : {}),
+    // A form (OMP's ask, Claude Code's AskUserQuestion) is answered whole, on its request id; an MCP server's form or link is shown.
+    ...(p.questions ? { questions: p.questions.map(q => ({ ...q, options: q.options.map(o => ({ ...o })) })) } : {}),
+    ...pickSet(p, ['requestId']),
+    ...(p.mcp ? { mcp: { ...p.mcp, ...(p.mcp.fields ? { fields: p.mcp.fields.map(f => ({ ...f })) } : {}) } } : {}),
     key, risk, riskReason,
     ...(body?.cut ? { cut: true as const } : {})
   };
@@ -204,7 +208,7 @@ export function toPhoneItem(item: ThreadItem): { item: ThreadItem; cut: boolean 
       break;
     }
     case 'permission':
-      out = { kind: 'permission', ...base, tool: item.tool, text: text(item.text), ...pickSet(item, ['decision', 'by']) };
+      out = { kind: 'permission', ...base, tool: item.tool, text: text(item.text), ...pickSet(item, ['decision', 'by', 'auto']), ...(item.reason ? { reason: text(item.reason) } : {}) };
       break;
     case 'helper':
       out = { kind: 'helper', ...base, task: text(item.task), state: item.state, ...pickSet(item, ['agentType']) };

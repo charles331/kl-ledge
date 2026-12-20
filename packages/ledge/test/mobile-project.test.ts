@@ -58,6 +58,14 @@ describe('toPhoneSession', () => {
     expect(full?.cut).toBe(true);
   });
 
+  it('carries a form whole (its questions and its id) and an MCP server\'s form or link: the phone shows what Desktop shows', () => {
+    const questions = [{ id: '1', question: 'Quelle taille ?', options: [{ label: 'S', description: 'Petite.' }] }, { id: '2', question: 'Extras ?', multi: true, options: [{ label: 'Lait' }] }];
+    const form = toPhoneFullRequest(session({ tool: 'claude', pending: { kind: 'question', text: 'Quelle taille ?', source: 'hook', requestId: 'toolu_9', questions } }));
+    expect(form).toMatchObject({ requestId: 'toolu_9', questions });
+    const mcp = { server: 'docs', mode: 'form' as const, fields: [{ name: 'token', title: 'Access token', required: true as const }] };
+    expect(toPhoneFullRequest(session({ tool: 'claude', pending: { kind: 'question', text: 'Sign in.', tool: 'docs', source: 'hook', mcp } }))?.mcp).toEqual(mcp);
+  });
+
   it('carries what it is running and a forced close, and an older phone ignores both without dropping the session', () => {
     const doing = { tool: 'Bash', label: 'pnpm --filter desktop test', since: T };
     const p = toPhoneSession(session({ running: [{ id: 'old', tool: 'Read', label: 'Read a.ts', since: T }, { id: 't', ...doing }] }), T);

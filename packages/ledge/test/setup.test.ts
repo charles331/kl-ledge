@@ -28,7 +28,7 @@ describe('mergeClaudeHooks', () => {
   });
   it('wires the post-tool, stop-failure and subagent events', () => {
     expect([...CLAUDE_EVENTS]).toEqual(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd',
-      'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'Elicitation', 'PermissionDenied']);
+      'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'Elicitation', 'ElicitationResult', 'PermissionDenied']);
   });
   it('on a file wired with the 7 earlier events, guards them where they are, adds the 5 new ones and keeps everything else', () => {
     const old = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd'];

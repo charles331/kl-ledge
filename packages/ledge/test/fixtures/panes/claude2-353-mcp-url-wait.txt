@@ -1,0 +1,40 @@
+ ▐▛███▛█   Claude Code v2.1.353
+▝▜██████▀  Opus 5.5 with high effort · Claude Team
+ ▝▝   ▝▝   /home/dev/probe
+
+
+❯ Call the docs MCP tool login now, nothing else.
+
+  Called docs (ctrl+o to expand)
+
+● I called the docs login tool and you accepted the sign-in prompt. The tool only returned your form submission, not a
+  message from the docs service, so nothing here confirms the login worked. I haven't repeated the token you entered.
+
+✻ Cogitated for 7s · done 4:15 PM
+
+❯ Call the docs MCP tool oauth now, nothing else.
+
+  Called docs (ctrl+o to expand)
+
+● I called the docs oauth tool and you accepted the web sign-in prompt. As with login, the tool returned only that
+  acceptance and no reply from the docs service, so I can't confirm the sign-in went through.
+
+✻ Brewed for 6s · done 4:16 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  MCP server “docs” — waiting for completion
+
+  Sign in so I can read the internal documentation.
+
+  https://docs.example.test/oauth/authorize?client=claude-code
+
+  Waiting for the server to confirm completion…
+
+  ❯ Reopen URL    Skip confirmation
+
+  ←/→ to switch · esc to cancel
+
+
+
+
+

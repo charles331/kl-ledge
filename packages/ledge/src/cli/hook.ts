@@ -288,6 +288,11 @@ function mapEvent(eventName: string, p: Payload, at: string, launched: boolean):
       const asked = trimInput({ ...(mode ? { mode } : {}), ...(url ? { url } : {}), ...(schema ? { requested_schema: schema } : {}) }, INPUT_MAX);
       return { name: 'Elicitation', ...base, ...(str(p.mcp_server_name) ? { tool: str(p.mcp_server_name)! } : {}), text: str(p.message) ?? '', ...(asked ? { toolInput: asked } : {}) };
     }
+    case 'ElicitationResult': {
+      // How the person answered the server, never what they typed: a form's content can be a password or a token.
+      const action = str(p.action) || undefined;
+      return { name: 'ElicitationResult', ...base, ...(str(p.mcp_server_name) ? { tool: str(p.mcp_server_name)! } : {}), ...(action ? { text: action.slice(0, 20) } : {}) };
+    }
     case 'PermissionDenied': {
       const reason = str(p.reason) || str(p.message) || undefined;
       return { name: 'PermissionDenied', ...base, tool, text: describeTool(tool, p.tool_input), ...call, ...(reason ? { error: reason.slice(0, 300) } : {}) };

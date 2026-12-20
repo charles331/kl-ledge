@@ -38,6 +38,14 @@ export const AskQuestionSchema = z.object({
 });
 export type AskQuestion = z.infer<typeof AskQuestionSchema>;
 
+/** An MCP server's form or link (Claude Code's Elicitation hook), shown while the terminal asks for it: never answered from Ledge
+ *  (docs/mockups/ledge-claude-mcp-forms.html, 1A and 2). `fields`: what the form asks for, in its order; `url`: the page to open. */
+export const McpAskSchema = z.object({
+  server: z.string().max(200), mode: z.enum(['form', 'url']), url: z.string().max(2000).optional(),
+  fields: z.array(z.object({ name: z.string().max(200), title: z.string().max(200).optional(), required: z.literal(true).optional() })).max(30).optional()
+});
+export type McpAsk = z.infer<typeof McpAskSchema>;
+
 export const PendingSchema = z.object({
   kind: z.enum(['question', 'permission', 'plan', 'diff']),
   text: z.string(),
@@ -52,6 +60,8 @@ export const PendingSchema = z.object({
   /** A form: every question of one OMP `ask` call or Claude Code AskUserQuestion, answered together with `session.answer`;
    *  `requestId` is the request it answers. */
   questions: z.array(AskQuestionSchema).optional(), requestId: z.string().optional(),
+  /** An MCP server's form or link: the terminal answers it, Ledge only shows it (`text` is the server's message). */
+  mcp: McpAskSchema.optional(),
   /** Set when the request comes from a helper (subagent): it is routed through its parent. */
   helperId: z.string().optional(),
   /** For a helper-routed request: the state the parent returns to once it is answered (main thread may stop meanwhile). */
