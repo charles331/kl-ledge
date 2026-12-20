@@ -277,6 +277,17 @@ export class History {
         if (last && last.kind === 'permission' && last.decision === undefined && last.text === ev.text) return last;
         return this.put(id, { kind: 'permission', id: `perm-${ev.at}-${this.items(id).length}`, ...common, tool: ev.tool, text: ev.text });
       }
+      case 'PermissionDenied': {
+        // Claude Code's auto mode refused the call: nobody was asked, the call never ran. Its row (PreToolUse) fails with the
+        // reason, and the refusal is said under it (docs/mockups/ledge-claude-mcp-forms.html, 3).
+        if (!ev.tool) return undefined;
+        const call = ev.toolUseId ? this.items(id).find((i): i is ToolItem => i.kind === 'tool' && i.id === ev.toolUseId) : undefined;
+        if (call?.status === 'running') this.put(id, { ...call, status: 'failed', ...(ev.error ? { error: ev.error } : {}) });
+        const own = `denied-${ev.toolUseId ?? ev.at}`;
+        const known = this.items(id).find(i => i.id === own);
+        if (known) return known;
+        return this.put(id, { kind: 'permission', id: own, ...common, tool: ev.tool, text: ev.text ?? ev.tool, decision: 'deny', auto: true, ...(ev.error ? { reason: ev.error.slice(0, 300) } : {}) });
+      }
       case 'Decided': {
         // Without a decision it answered a question (or the idle input line): no permission of the thread is its. Only a
         // close says so in the thread: it marks the question's own tool row (a question has no permission row) as dismissed.

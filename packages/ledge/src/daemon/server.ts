@@ -1067,6 +1067,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const NOT_TAKEN = 'the terminal did not take it';
   const FREE_TEXT = 'free-text answers are not supported yet, answer in the terminal';
   const NOT_OFFERED = 'this answer is not offered for this request, answer in the terminal';
+  /** An MCP server's form or link is only shown by Ledge: typed blind, keys would fill its fields or pick its buttons. */
+  const MCP_IN_TERMINAL = 'an MCP server waits for this in the terminal: answer it there';
   const unknownSession = () => new Refusal('unknown session', 'unknown_session');
   const readOnly = () => new Refusal(READ_ONLY, 'read_only');
 
@@ -1218,6 +1220,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (refs.length > 0 && shellCommand(s, text) !== undefined) return new Refusal('a shell command (!) takes no image', 'attachments_not_accepted');
     if (backendOf(s) === 'omp-rpc') return replyOmp(s, text, how.steer === true, refs);
     if (refs.length > 0) text = withImages(text, ids.map(a => attachments.path(a)!));
+    if (s.pending?.mcp) return new Refusal(MCP_IN_TERMINAL, 'not_offered');
     // A select dialog ignores typed text and Enter would pick option 1: those take decide only.
     if (s.pending && s.pending.kind !== 'question') return new Refusal(`a ${s.pending.kind} prompt takes accept or deny, not a reply`, 'not_offered');
     if (text.trim() === '') return new Refusal('empty reply', 'invalid');
@@ -2037,6 +2040,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (msg.expect && (s.pending?.kind !== msg.expect.kind || s.pending.text !== msg.expect.text
           || (msg.expect.key !== undefined && pendingKey(s.pending) !== msg.expect.key))) return refuse(new Refusal(STALE, 'stale'), msg.id);
         if (!s.pending) return refuse(new Refusal('nothing to decide', 'nothing_to_decide'), msg.id);
+        if (s.pending.mcp) return refuse(new Refusal(MCP_IN_TERMINAL, 'not_offered'), msg.id);
         // A request that came up during an aside sits behind its panel (#41): the aside closes it and lets the pane go first.
         await asides?.cancel(s.id);
         // OMP's requests are its own dialogs, answered with the option or the text they ask for (a reply), never accept/deny keys.

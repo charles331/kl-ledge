@@ -356,6 +356,19 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
         </li>
       );
     }
+    // Claude Code's auto mode refused the call (docs/mockups/ledge-claude-mcp-forms.html, 3): why, and that the turn goes on.
+    if (item.auto) {
+      return (
+        <li className="cw-decision decision-row auto-denied">
+          <span className="auto-denied-line">
+            <span className="auto-denied-icon" aria-hidden="true">⊘</span>
+            <span><b>{th.autoDenied.title}</b> · {item.tool} <code className="mono">{item.text}</code>
+              <small>{item.reason ? `${th.autoDenied.reason(item.reason.replace(/^\[(.*)\]$/, '$1'))} ` : ''}{th.autoDenied.after}</small></span>
+          </span>
+          <span className="cw-time mono">{clock(item.at)}</span>
+        </li>
+      );
+    }
     return (
       <li className={cls('cw-decision decision-row', d)}>
         <span className={`cw-decision-chip decision-chip ${d}`}><b>{item.byClose ? th.decided.denyByClose : th.decided[d]}</b><code className="mono">{item.text}</code></span>

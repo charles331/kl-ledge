@@ -264,3 +264,13 @@ button.cw-send.stop i { width: 10px; height: 10px; border-radius: 3px; backgroun
 .pa-more svg { transition: transform .15s; }
 .pa-more[aria-expanded=true] svg { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .pa-more svg { transition: none; } }
+
+/* A call Claude Code's auto mode refused (docs/mockups/ledge-claude-mcp-forms.html, 3): nobody answered it, so it sits on the agent's
+   side, where the call was, in the warning's colour. */
+.cw-decision.auto-denied { align-items: stretch; }
+.auto-denied-line { display: flex; align-items: flex-start; gap: 8px; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--warning) 40%, var(--at-line)); border-radius: 10px; background: color-mix(in srgb, var(--warning) 8%, transparent); font-size: 12.5px; line-height: 18px; }
+.auto-denied-icon { flex: none; color: var(--warning); font-weight: 600; }
+.auto-denied-line b { font-weight: 600; }
+.auto-denied-line code { padding: 0 5px; border-radius: 5px; background: var(--at-well); font-size: 12px; overflow-wrap: anywhere; }
+.auto-denied-line small { display: block; font-size: 12px; color: var(--at-ink2); }
+.cw-decision.auto-denied .cw-time { align-self: flex-start; }

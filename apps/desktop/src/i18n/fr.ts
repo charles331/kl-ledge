@@ -1105,6 +1105,11 @@ export const fr = {
         plan: 'Claude Code passe en mode auto, qui répond seul aux demandes suivantes, commandes comprises. Sur les versions sans mode auto (avant 2.1), il accepte les modifications automatiquement.'
       } as Record<'project' | 'edits' | 'session' | 'plan', string>,
       relay: (p: string) => `C’est ${p} qui transmet cette décision.`, relayAnswer: (p: string) => `${p} relaiera votre réponse.`,
+      // Le formulaire ou le lien d'un serveur MCP (docs/mockups/ledge-claude-mcp-forms.html, validée le 2026-12-20) : le terminal y répond.
+      mcp: {
+        form: (n: string, server: string) => `${n} attend votre réponse à ${server}`, url: (n: string, server: string) => `${n} : ${server} vous demande d’ouvrir une page`,
+        inTerminal: 'Ce formulaire se remplit dans le terminal.', openTerminal: 'Ouvrir le terminal', openPage: 'Ouvrir la page'
+      },
       revise: 'Écrivez ce qu’il faut revoir, puis Entrée.', reviseKey: 'Écrivez ce qu’il faut revoir, puis Entrée : le plan repart en préparation.'
     },
     // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html, validée par Guillaume le 2026-12-01) : une session lancée hors de Ledge passe sous Ledge.
@@ -1200,6 +1205,8 @@ export const fr = {
       verbs: { create: 'Création', delete: 'Suppression', read: 'Lecture', search: 'Recherche', command: 'Commande', edit: 'Modification' } as Record<Verb, string>,
       // `unknown` : seul un historique écrit avant le lot 6b le porte (un Decided sans décision ne marque plus de permission).
       decided: { accept: 'Autorisé', always: 'Toujours autorisé', deny: 'Refusé', unknown: 'Répondu dans le terminal', denyByClose: 'Refusé par la fermeture' } as Record<'accept' | 'always' | 'deny' | 'unknown' | 'denyByClose', string>,
+      // Un appel que le mode auto de Claude Code a refusé (docs/mockups/ledge-claude-mcp-forms.html, 3).
+      autoDenied: { title: 'Le mode auto a refusé', reason: (r: string) => `Raison : ${r}.`, after: 'Claude continue sans : il vous le dira dans sa réponse.' },
       questionByClose: 'Refusée par la fermeture',
       captureDropped: 'Capture trop lourde pour Ledge',
       seeChange: 'Voir la modification', seeChangeShort: 'Voir',

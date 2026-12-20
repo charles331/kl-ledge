@@ -25,8 +25,10 @@ export const ThreadItemSchema = z.discriminatedUnion('kind', [
     /** Images the tool returned (a browser screenshot), in order; `imagesDropped`: some were not kept. */
     images: z.array(AttachmentRefSchema).max(ATTACHMENTS_MAX).optional(), imagesDropped: z.literal(true).optional() }),
   /** `unknown`: answered in the terminal, the daemon only saw the prompt go away; `always`: allowed and not asked again;
-   *  `byClose`: denied by Ledge closing the session; `by`: who answered it from Ledge (the PC or a device, its name then). */
-  z.object({ kind: z.literal('permission'), ...base, tool: z.string(), text: z.string(), decision: z.enum(['accept', 'deny', 'always', 'unknown']).optional(), byClose: z.literal(true).optional(), by: DecidedBySchema.optional() }),
+   *  `byClose`: denied by Ledge closing the session; `by`: who answered it from Ledge (the PC or a device, its name then);
+   *  `auto`: Claude Code's auto mode refused it (a `deny` nobody was asked for), `reason` the one it gave. */
+  z.object({ kind: z.literal('permission'), ...base, tool: z.string(), text: z.string(), decision: z.enum(['accept', 'deny', 'always', 'unknown']).optional(), byClose: z.literal(true).optional(), by: DecidedBySchema.optional(),
+    auto: z.literal(true).optional(), reason: z.string().max(300).optional() }),
   z.object({ kind: z.literal('reply'), ...base, text: z.string() }),
   /** A command the person ran in the harness's shell mode (a prompt starting with `!`, Claude Code and Codex): it never
    *  reached the model as a prompt, but its output joins the agent's context. Read from the transcript (Claude's

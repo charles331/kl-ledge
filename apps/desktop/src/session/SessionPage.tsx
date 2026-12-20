@@ -605,7 +605,7 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
             </div>
           )}
           {view === 'thread' && !archived && seat === null && <Reply session={session} helper={helper} asker={asker} since={waitedFor} decisions={p.decisions} memory={memory} memoKey={key}
-            notify={p.notify} dispatch={p.dispatch} focusOnArrival={place.kind === 'session' && place.focus === 'reply'} keys={replyKeys} onReadPlan={readPlan} client={p.client} modelChip={!p.ide} ide={p.ide}
+            notify={p.notify} dispatch={p.dispatch} focusOnArrival={place.kind === 'session' && place.focus === 'reply'} keys={replyKeys} onReadPlan={readPlan} onTerminal={onAsideTerminal} client={p.client} modelChip={!p.ide} ide={p.ide}
             bar={barInField ? sessionBar(true) : undefined} />}
           {/* In an IDE tab, where there is no reply field (the Terminal view, a subagent's page, offline, read only, an OMP seat): the
               model, the context, where it works, and its changes, under the session (#41: with a field, they are in its bottom row). */}

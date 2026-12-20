@@ -87,6 +87,12 @@ describe('mapClaudeHook', () => {
     const url = mapClaudeHook('Elicitation', { session_id: 's', mcp_server_name: 'docs', message: 'Ouvre la page', mode: 'url', url: 'https://example.test/login' }, at);
     expect(url?.event).toMatchObject({ name: 'Elicitation', toolInput: { mode: 'url', url: 'https://example.test/login' } });
   });
+  it('maps the answer to an MCP server (ElicitationResult): how it was answered, never what was typed', () => {
+    // Captured from Claude Code 2.1.353: a form's content carries what the person typed (here a token).
+    const m = mapClaudeHook('ElicitationResult', { session_id: 's', mcp_server_name: 'docs', mode: 'form', action: 'accept', content: { token: 'abc123' } }, at);
+    expect(m?.event).toEqual({ name: 'ElicitationResult', at, source: 'hook', agentSessionId: 's', tool: 'docs', text: 'accept' });
+    expect(JSON.stringify(m)).not.toContain('abc123');
+  });
   it('maps a call auto mode refused (PermissionDenied): the tool, what it would have done, why', () => {
     const m = mapClaudeHook('PermissionDenied', { session_id: 's', tool_name: 'Bash', tool_use_id: 'toolu_3', tool_input: { command: 'rm -rf build' }, reason: 'Destructive command' }, at);
     expect(m?.event).toMatchObject({ name: 'PermissionDenied', tool: 'Bash', toolUseId: 'toolu_3', text: expect.stringContaining('rm -rf build'), error: 'Destructive command' });

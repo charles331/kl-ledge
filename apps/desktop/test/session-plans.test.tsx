@@ -147,6 +147,20 @@ it('a request refused by a close says so on its chip, in both languages', async 
   expect(chips.map(c => c.textContent)).toEqual(['Denied by the closenpm test', 'Deniedrm -rf dist']);
   expect(fr.session.thread.decided.denyByClose).toBe('Refusé par la fermeture');
 });
+it('a call auto mode refused is one line on the agent\'s side: what, why, and that the turn goes on (mockup ledge-claude-mcp-forms, 3)', async () => {
+  const { d, user } = await boot({ sessions: listSessions(), list: true });
+  const refused: ThreadItem = { kind: 'permission', id: 'denied-toolu_9', at: new Date().toISOString(), turn: 2, tool: 'Bash', text: 'rm -rf build', decision: 'deny', auto: true, reason: '[Destructive or Unwanted Actions]' };
+  d.thread('otto', [...ottoThread(), refused, { ...refused, id: 'denied-2', text: 'git push --force', reason: undefined }]);
+  await user.click(screen.getByRole('button', { name: /^Otto,/ }));
+  await screen.findByText('Corrige-les');
+  const lines = [...document.querySelectorAll('.auto-denied-line')];
+  expect(lines.map(l => l.textContent)).toEqual([
+    '⊘Auto mode refused · Bash rm -rf buildReason: Destructive or Unwanted Actions. Claude goes on without it: it will say so in its reply.',
+    '⊘Auto mode refused · Bash git push --forceClaude goes on without it: it will say so in its reply.'
+  ]);
+  expect(document.querySelectorAll('.decision-chip.deny')).toHaveLength(0);
+  expect(fr.session.thread.autoDenied.title).toBe('Le mode auto a refusé');
+});
 it('a question dismissed by a close says so on its action row, in both languages', async () => {
   const { d, user } = await boot({ sessions: listSessions(), list: true });
   const asked: ThreadItem = { kind: 'tool', id: 'toolu_q', at: new Date().toISOString(), turn: 2, tool: 'AskUserQuestion', label: 'Créer bye.txt ?', status: 'unknown', byClose: true, files: [] };

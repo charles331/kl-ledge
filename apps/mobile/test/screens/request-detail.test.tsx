@@ -405,3 +405,39 @@ describe('an OMP ask with several questions', () => {
     expect(screen.getByRole('heading', { name: 'Réponse prise en compte' })).toBeInTheDocument();
   });
 });
+
+// docs/mockups/ledge-claude-mcp-forms.html (approved 2026-12-20): what an MCP server asks, read only; the terminal answers it.
+describe('an MCP server\'s form or link (Claude Code)', () => {
+  const claudeCaps = { claude: { freeTextAnswer: true, decide: true, questions: true }, codex: { freeTextAnswer: true }, cursor: { freeTextAnswer: false }, agy: { freeTextAnswer: false }, omp: ompCaps };
+  function mcp(m: NonNullable<PhonePending['mcp']>) {
+    const p = question({ text: 'Sign in so I can read the internal documentation.', options: undefined as never, tool: 'docs', mcp: m });
+    const t = setup();
+    t.deliver({ ...snapshot([session('a', { name: 'Kai', tool: 'claude', state: 'waiting_input', pending: p })]), capabilities: claudeCaps } as never);
+    render(<RequestDetail store={t.store} sessionId="a" requestKey={p.key} />);
+    return t;
+  }
+  it('1A: the form\'s fields read only, that it is filled in the terminal, and the way there; no answer from here', () => {
+    const t = mcp({ server: 'docs', mode: 'form', fields: [{ name: 'token', title: 'Access token', required: true }, { name: 'space', title: 'Space' }] });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Kai attend ta réponse à docs');
+    expect(screen.getByText('Sign in so I can read the internal documentation.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Access token' })).toHaveAttribute('readonly');
+    expect(screen.getByRole('textbox', { name: 'Access token' })).toHaveAttribute('aria-required', 'true');
+    expect(screen.getByText('Ce formulaire se remplit dans le terminal.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Ouvrir le terminal/ })).toHaveAttribute('href', expect.stringContaining('terminal'));
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /réponse/i })).toBeNull();
+    expect([...t.of('session.reply'), ...t.of('session.decide'), ...t.of('session.answer')]).toEqual([]);
+  });
+  it('2: the link whole, « Ouvrir la page » opens it apart, the terminal stays a way', () => {
+    const url = 'https://docs.example.test/oauth/authorize?client=claude-code';
+    mcp({ server: 'docs', mode: 'url', url });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Kai : docs te demande d’ouvrir une page');
+    expect(screen.getByText(url)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ouvrir la page' })).toHaveAttribute('href', url);
+    expect(screen.getByRole('link', { name: 'Ouvrir la page' })).toHaveAttribute('target', '_blank');
+    expect(screen.getByRole('link', { name: /Ouvrir le terminal/ })).toBeInTheDocument();
+    expect(screen.queryByText('Ce formulaire se remplit dans le terminal.')).toBeNull();
+    // No « cannot receive a free answer » under it: nothing is missing, the terminal answers it.
+    expect(screen.queryByText(/réponse libre/)).toBeNull();
+  });
+});

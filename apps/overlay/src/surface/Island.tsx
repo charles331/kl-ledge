@@ -27,6 +27,9 @@ export interface Card {
   cmd?: string; tool?: string;
   /** A question's proposed answers. */
   options?: string[];
+  /** A question no quick answer fits: a form of several questions, or an MCP server's form or link (answered in the terminal).
+   *  Ledge Desktop opens it, as a plan. */
+  inDesktop?: true;
   /** Ledge's cards: the sentence (`bold`, its part in bold), the line under it, a rig's proposed answers (the suggested one
    *  first), a routine's state (how many « Activer » covers, whether each was read with its key, a refusal for a change). */
   sentence?: string; bold?: string; meta?: string;
@@ -141,7 +144,7 @@ export function Island(p: IslandProps) {
   const preview = card.kind === 'finished' || card.kind === 'error' || card.kind === 'diff' ? card.text : undefined;
   const review = card.kind === 'plan' || card.kind === 'diff';
   /** Decided in Ledge Desktop: a plan or a diff after reading it, and every request once the quick answers are off. */
-  const handOff = review || !quick;
+  const handOff = review || !quick || !!card.inDesktop;
   const answer = () => {
     if (locked) return;
     const text = reply.trim() || (choice !== null ? card.options?.[choice] ?? '' : '');
@@ -182,7 +185,7 @@ export function Island(p: IslandProps) {
         {hasBody && <div ref={body} className="di-body" data-scrolls={scrolls || undefined}>
           {card.kind === 'permission' && card.cmd && <div className="di-command"><span className="di-chip-k" title={card.tool || 'Bash'}>{card.tool || 'Bash'}</span><code>{card.cmd}</code></div>}
           {card.kind === 'question' && card.text && <p className="di-question">{card.text}</p>}
-          {card.kind === 'question' && quick && <>
+          {card.kind === 'question' && quick && !card.inDesktop && <>
             {!!card.options?.length && <div role="radiogroup" aria-label={c.choices} className="di-choices">
               {card.options.map((o, i) => <button key={`${i}:${o}`} type="button" role="radio" aria-checked={choice === i} disabled={locked} className="di-choice"
                 onFocus={e => e.currentTarget.scrollIntoView?.({ block: 'nearest' })}

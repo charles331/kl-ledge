@@ -6,7 +6,7 @@ import { ensureLedgeDir, paths } from '../paths.js';
 import { tmuxServerAtRisk } from '../update/guard.js';
 
 export const CLAUDE_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd',
-  'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'Elicitation', 'PermissionDenied'] as const;
+  'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'Elicitation', 'ElicitationResult', 'PermissionDenied'] as const;
 
 /** Codex CLI 0.162 hook events (~/.codex/hooks.json takes Claude Code's format), `Interrupt` being Codex's own. */
 export const CODEX_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop',

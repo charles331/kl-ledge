@@ -1,5 +1,5 @@
 import { copy } from '../copy';
-import type { AskQuestion, PhonePending, PhoneSession, RiskReason, Tool } from '@ledge/protocol';
+import type { AskQuestion, McpAsk, PhonePending, PhoneSession, RiskReason, Tool } from '@ledge/protocol';
 
 /** One request waiting on the PC, as the inbox and the detail show it. */
 export interface InboxItem {
@@ -32,6 +32,8 @@ export interface InboxItem {
   /** OMP's `ask`: every question of the dialog `requestId`, answered together. */
   questions?: AskQuestion[];
   requestId?: string;
+  /** An MCP server's form or link (Claude Code): shown, answered in the terminal. */
+  mcp?: McpAsk;
   optionDetails?: string[];
   /** `high` needs a device check before it can be accepted. */
   risk: 'low' | 'high';
@@ -55,7 +57,7 @@ export function requestsOf(sessions: PhoneSession[]): InboxItem[] {
       ...(p.noAlways ? { noAlways: true as const } : {}), ...(p.noNote ? { noNote: true as const } : {}),
       ...(p.body !== undefined ? { body: p.body } : {}), ...(p.cut ? { cut: true as const } : {}),
       ...(p.options ? { options: p.options } : {}), ...(p.optionDetails ? { optionDetails: p.optionDetails } : {}),
-      source: p.source, ...(p.questions ? { questions: p.questions } : {}), ...(p.requestId ? { requestId: p.requestId } : {}),
+      source: p.source, ...(p.questions ? { questions: p.questions } : {}), ...(p.requestId ? { requestId: p.requestId } : {}), ...(p.mcp ? { mcp: p.mcp } : {}),
       risk: p.risk, riskReason: p.riskReason
     });
   }

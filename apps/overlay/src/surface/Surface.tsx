@@ -57,7 +57,7 @@ export function cardOf(item: Item, s: Session | undefined): Card | null {
   if (item.kind !== 'ask' || !s.pending) return null;
   const p = s.pending;
   if (p.kind === 'permission') return { ...base, kind: 'permission', cmd: p.text, tool: p.tool };
-  if (p.kind === 'question') return { ...base, kind: 'question', text: p.text, options: p.options };
+  if (p.kind === 'question') return { ...base, kind: 'question', text: p.text, options: p.options, ...(p.questions?.length || p.mcp ? { inDesktop: true as const } : {}) };
   return { ...base, kind: p.kind, text: p.text };
 }
 

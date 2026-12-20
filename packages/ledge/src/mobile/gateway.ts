@@ -433,8 +433,8 @@ export function createPhoneGateway(deps: {
     switch (msg.type) {
       case 'session.decide':
         if (!s.pending || pendingKey(s.pending) !== msg.expect.key) return { status: 'rejected', reason: 'stale' };
-        // OMP's dialogs are answered with `session.answer`; refused before any challenge is spent.
-        if (backendOf(s) === 'omp-rpc') return { status: 'rejected', reason: 'not_offered' };
+        // OMP's dialogs are answered with `session.answer`, an MCP server's form or link in the terminal: refused before any challenge is spent.
+        if (backendOf(s) === 'omp-rpc' || s.pending.mcp) return { status: 'rejected', reason: 'not_offered' };
         // An assertion no check will bind means the request is not the one the phone confirmed: refused, its challenge untouched.
         if (msg.assertion && !needsAssertion(msg, s)) return { status: 'rejected', reason: 'stale' };
         if (needsAssertion(msg, s)) { const refused = assertionOutcome(deviceId, msg, s); if (refused) return refused; }
@@ -445,6 +445,7 @@ export function createPhoneGateway(deps: {
         if (msg.text === '' && !msg.attachments?.length) return { status: 'rejected', reason: 'invalid' };
         // The reply is meant for the request the phone showed (or for none): a newer one would read it as its answer.
         if (msg.expect ? !s.pending || pendingKey(s.pending) !== msg.expect.key : !!s.pending) return { status: 'rejected', reason: 'stale' };
+        if (s.pending?.mcp) return { status: 'rejected', reason: 'not_offered' };
         const options = s.pending?.kind === 'question' ? s.pending.options : undefined;
         if (options?.length && /^[1-9]$/.test(msg.text) && Number(msg.text) > options.length) return { status: 'rejected', reason: 'invalid' };
         if (msg.assertion && !needsAssertion(msg, s)) return { status: 'rejected', reason: 'stale' };

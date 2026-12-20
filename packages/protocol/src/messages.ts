@@ -39,8 +39,9 @@ export { RefusalCodeSchema, type RefusalCode } from './refusal.js';
 
 export const SessionEventSchema = z.object({
   name: z.enum(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd', 'PaneChanged', 'PaneGone', 'PanePrompt', 'PaneIdle', 'InjectFailed', 'Decided', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PaneTitle', 'Renamed', 'NativeRequest', 'AgentMessage', 'QueueUpdate', 'PaneUnreadable', 'PaneReadable',
-    /** Claude Code: an MCP server's form or link (`tool` the server, `toolInput` its mode, link and fields), a call auto mode refused. */
-    'Elicitation', 'PermissionDenied']),
+    /** Claude Code: an MCP server's form or link (`tool` the server, `toolInput` its mode, link and fields), its answer (`text`: accept,
+     *  decline or cancel, never what was typed), a call auto mode refused. */
+    'Elicitation', 'ElicitationResult', 'PermissionDenied']),
   at: z.string().datetime(),
   source: z.enum(['hook', 'pane', 'daemon']),
   tool: z.string().optional(),

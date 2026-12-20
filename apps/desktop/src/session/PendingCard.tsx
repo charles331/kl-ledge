@@ -1,5 +1,6 @@
-import type { JSX } from 'react';
-import type { AlwaysScope, Pending } from '@ledge/protocol';
+import { useContext, type JSX } from 'react';
+import type { AlwaysScope, McpAsk, Pending } from '@ledge/protocol';
+import { MarkdownLinks } from '@ledge/ui/documents/links';
 import { Badge } from '@ledge/ui/ui/Badge';
 import { Button } from '@ledge/ui/ui/Button';
 import { Kbd } from '@ledge/ui/ui/Kbd';
@@ -16,7 +17,35 @@ const COMMANDS = new Set(['Bash', 'shell', 'exec_command']);
 
 /** Claude Code's own free-text row in a question's dialog (adapters/claude.ts FREE_ROW): its digit only moves the cursor
  *  there, so it is no answer to pick; « Write your own answer » takes its place. */
-export const isFreeRow = (label: string) => /^Type something\.?$/.test(label);
+export const isFreeRow = (label: string) => /^Type something(?: else)?\.?$/.test(label);
+
+/** An MCP server's form or link (docs/mockups/ledge-claude-mcp-forms.html, 1A and 2): what it asks, read only; the terminal
+ *  answers it. A link is shown whole and opens in the browser. */
+function McpCard({ mcp, text, onTerminal }: { mcp: McpAsk; text: string; onTerminal?: () => void }): JSX.Element {
+  const { t } = useI18n();
+  const tm = t.session.pending.mcp;
+  const openUrl = useContext(MarkdownLinks);
+  const url = mcp.mode === 'url' ? mcp.url : undefined;
+  return <>
+    <p className="pending-question">{text}</p>
+    {mcp.mode === 'form' && (mcp.fields?.length ?? 0) > 0 && (
+      <div className="mcp-fields">
+        {mcp.fields!.map(f => (
+          <label key={f.name} className="mcp-field">
+            <span>{f.title ?? f.name}{f.required && <span className="mcp-required" aria-hidden="true"> *</span>}</span>
+            <input readOnly tabIndex={-1} aria-required={f.required ?? false} />
+          </label>
+        ))}
+      </div>
+    )}
+    {url && <code className="mcp-url">{url}</code>}
+    {mcp.mode === 'form' && <p className="pending-relay muted">{tm.inTerminal}</p>}
+    <div className="pending-actions">
+      {url && <Button variant="primary" size="sm" onClick={() => openUrl(url)}>{tm.openPage}</Button>}
+      {onTerminal && <Button variant={url ? 'ghost' : 'primary'} size="sm" onClick={onTerminal}>{tm.openTerminal}</Button>}
+    </div>
+  </>;
+}
 
 /** The pinned plan sums up this many steps, then « … ». */
 const SUMMED_STEPS = 4;
@@ -39,10 +68,12 @@ export interface PendingActions {
 
 /** The request pinned above the reply field (session.tsx `pendingCard`): who asks what, since when, and its answers;
  *  without `actions` (a subagent's page, a read-only session) the answers are only shown, and `relay` says who passes them on. */
-export function PendingCard({ pending, asker, since, actions, relay, onReadPlan }: {
+export function PendingCard({ pending, asker, since, actions, relay, onReadPlan, onTerminal }: {
   pending: Pending; asker: string; since: string; actions: PendingActions | null; relay: string | null;
   /** « Lire le plan »: the plan in the side pane (its card's, else the request's own). */
   onReadPlan(): void;
+  /** « Ouvrir le terminal » of an MCP server's form or link: the session's Terminal view; left out where there is none. */
+  onTerminal?: () => void;
 }): JSX.Element {
   const { t } = useI18n();
   const tp = t.session.pending;
@@ -50,7 +81,9 @@ export function PendingCard({ pending, asker, since, actions, relay, onReadPlan 
   // A plan is read from its markdown (body), else from its summary line.
   const plan = sort === 'plan' ? pending.body ?? pending.text : '';
   const steps = sort === 'plan' ? stepsOf(plan) : [];
+  const mcp = pending.mcp;
   const title = sort === 'plan' ? tp.plan(asker, planTitle(plan))
+    : mcp ? tp.mcp[mcp.mode](asker, mcp.server)
     : sort === 'question' ? tp.question(asker)
     : COMMANDS.has(pending.tool ?? '') ? tp.command(asker) : pending.kind === 'diff' ? tp.edit(asker) : tp.approval(asker);
   const busy = actions?.busy ?? false;
@@ -70,8 +103,9 @@ export function PendingCard({ pending, asker, since, actions, relay, onReadPlan 
       {sort === 'approval' && (
         <div className="pending-command">{pending.tool && <span className="tool-tag">{pending.tool}</span>}<code>{pending.text}</code></div>
       )}
-      {sort === 'question' && pending.questions && actions?.answer && <AskForm key={pending.requestId} questions={pending.questions} busy={busy} onSend={actions.answer} />}
-      {sort === 'question' && !(pending.questions && actions?.answer) && <>
+      {mcp && <McpCard mcp={mcp} text={pending.text} onTerminal={onTerminal} />}
+      {sort === 'question' && !mcp && pending.questions && actions?.answer && <AskForm key={pending.requestId} questions={pending.questions} busy={busy} onSend={actions.answer} />}
+      {sort === 'question' && !mcp && !(pending.questions && actions?.answer) && <>
         <p className="pending-question">{pending.text}</p>
         {((pending.options?.length ?? 0) > 0 || actions?.writeOwn) && (
           <ol className="pending-choices">

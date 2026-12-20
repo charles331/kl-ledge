@@ -77,6 +77,7 @@ export function decidedFrom(item: Extract<PcItem, { kind: 'permission' }>, sessi
 function eventLabel(item: Extract<PcItem, { kind: 'permission' }>, sessionId: string, ops: Record<string, Op>, self: string | null): string | null {
   const E = copy.thread.event;
   if (!item.decision) return null;
+  if (item.auto) return E.autoDenied(item.tool, item.text);
   if (item.decision === 'unknown') return E.resolved;
   const from = decidedFrom(item, sessionId, ops, self);
   return item.decision === 'deny' ? E.deny(from) : E.accept(from);

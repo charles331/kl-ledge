@@ -1037,6 +1037,10 @@ export const en: Messages = {
         plan: 'Claude Code switches to auto mode, which answers the next requests by itself, commands included. On versions without auto mode (before 2.1), it accepts edits automatically.'
       },
       relay: (p) => `${p} passes this decision on.`, relayAnswer: (p) => `${p} will relay your answer.`,
+      mcp: {
+        form: (n, server) => `${n} waits for your answer to ${server}`, url: (n, server) => `${n}: ${server} asks you to open a page`,
+        inTerminal: 'This form is filled in the terminal.', openTerminal: 'Open the terminal', openPage: 'Open the page'
+      },
       revise: 'Write what to revise, then Enter.', reviseKey: 'Write what to revise, then Enter: the plan goes back to planning.'
     },
     adopt: {
@@ -1126,6 +1130,7 @@ export const en: Messages = {
       marks: { running: 'Running', success: 'Succeeded', failed: 'Failed', unknown: 'Interrupted' },
       verbs: { create: 'Create', delete: 'Delete', read: 'Read', search: 'Search', command: 'Command', edit: 'Edit' },
       decided: { accept: 'Allowed', always: 'Always allowed', deny: 'Denied', unknown: 'Answered in the terminal', denyByClose: 'Denied by the close' },
+      autoDenied: { title: 'Auto mode refused', reason: (r: string) => `Reason: ${r}.`, after: 'Claude goes on without it: it will say so in its reply.' },
       questionByClose: 'Dismissed by the close',
       captureDropped: 'Capture too large for Ledge',
       seeChange: 'View the change', seeChangeShort: 'View',

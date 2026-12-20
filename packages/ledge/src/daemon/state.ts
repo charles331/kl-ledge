@@ -1,4 +1,4 @@
-import { BACKGROUND_MAX, cleanTopic, DOING_LABEL_MAX, helperAtWork, RUNNING_MAX, type BackgroundCommand, pendingKey, parseRigPrompt, sessionTitle, type RunningCall, type Session, type SessionEvent, type Pending, type Helper, type SessionState, type TopicSource } from '@ledge/protocol';
+import { BACKGROUND_MAX, cleanTopic, DOING_LABEL_MAX, helperAtWork, RUNNING_MAX, type BackgroundCommand, pendingKey, parseRigPrompt, sessionTitle, type RunningCall, type Session, type SessionEvent, type Pending, type McpAsk, type Helper, type SessionState, type TopicSource } from '@ledge/protocol';
 
 import { crossSession, crossSessionNotices, ledgeNotice, ledgeTask } from './crossSession.js';
 import { codexEditIs, sameQuestion } from '../adapters/types.js';
@@ -73,6 +73,28 @@ const details = (ev: SessionEvent) => (ev.optionDetails?.some(Boolean) ? { optio
 /** The request a held Codex PermissionRequest describes (#302). */
 export const codexAskOf = (ev: SessionEvent): Pending => pendingFor(ev)!;
 
+/** An MCP server's form or link as Ledge shows it (Elicitation): the form's fields from the JSON schema the server sent, in its order. */
+function mcpAskOf(ev: SessionEvent): McpAsk | undefined {
+  if (!ev.tool) return undefined;
+  const input = ev.toolInput ?? {};
+  const mode = input.mode === 'url' ? 'url' : 'form';
+  if (mode === 'url') return { server: ev.tool.slice(0, 200), mode, ...(typeof input.url === 'string' && input.url ? { url: input.url.slice(0, 2000) } : {}) };
+  const schema = (input.requested_schema && typeof input.requested_schema === 'object' ? input.requested_schema : {}) as { properties?: unknown; required?: unknown };
+  const required = new Set(Array.isArray(schema.required) ? schema.required.filter((r): r is string => typeof r === 'string') : []);
+  const props = schema.properties && typeof schema.properties === 'object' ? Object.entries(schema.properties as Record<string, unknown>) : [];
+  const fields = props.slice(0, 30).map(([name, prop]) => {
+    const title = prop && typeof prop === 'object' && typeof (prop as { title?: unknown }).title === 'string' ? (prop as { title: string }).title : '';
+    return { name: name.slice(0, 200), ...(title ? { title: title.slice(0, 200) } : {}), ...(required.has(name) ? { required: true as const } : {}) };
+  });
+  return { server: ev.tool.slice(0, 200), mode, fields };
+}
+
+/** The MCP server's form or link was answered in the terminal: its call goes on. */
+const withoutMcpAsk = (s: Session, at: string): Session => ({ ...s, state: 'working', pending: undefined, lastHookAt: at, lastActivityAt: at });
+
+/** The notices of Claude Code that say an MCP server's form or link was answered (or its page done with). */
+const MCP_ANSWERED = new Set(['elicitation_response', 'elicitation_complete']);
+
 function pendingFor(ev: SessionEvent): Pending | undefined {
   if (ev.name === 'PermissionRequest') {
     const diff = !!ev.tool && DIFF_TOOLS.has(ev.tool);
@@ -87,6 +109,10 @@ function pendingFor(ev: SessionEvent): Pending | undefined {
   if (ev.name === 'PreToolUse' && ev.tool === 'ExitPlanMode') {
     const plan = ev.toolInput?.plan;
     return { kind: 'plan', text: ev.text ?? '', ...(typeof plan === 'string' && plan.trim() ? { body: plan } : {}), source: 'hook' };
+  }
+  if (ev.name === 'Elicitation') {
+    const mcp = mcpAskOf(ev);
+    return mcp ? { kind: 'question', text: ev.text ?? '', tool: mcp.server, mcp, source: 'hook' } : undefined;
   }
   if (ev.name === 'Notification' && ev.kind === 'permission') {
     return { kind: 'permission', text: ev.text ?? '', source: 'hook' };
@@ -518,6 +544,8 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       return { ...s, state: rest, pending: undefined, lastHookAt: at, lastActivityAt: at };
     }
     case 'PanePrompt': {
+      // An MCP server's dialog is the hook's: whatever the pane is read as meanwhile does not replace it.
+      if (s.pending?.mcp) return s;
       const incoming = pendingFor(ev)!;
       // #302: Codex's dialog proves its held request waits: the hook's exact request is the one shown and answered.
       if (s.codexAsk) {
@@ -552,8 +580,15 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       if (s.pending) return s;
       return { ...s, state: 'waiting_input', pending: pendingFor(ev)!, lastActivityAt: at };
     }
-    // An MCP server's form waits in the terminal, a call auto mode refused is over: activity, no request of Ledge's (none is shown yet).
-    case 'Elicitation':
+    // An MCP server's form or link waits in the terminal: the card shows it until it is answered there (docs/mockups/
+    // ledge-claude-mcp-forms.html). A hook's request already waiting keeps the card; one read from the pane gives way.
+    case 'Elicitation': {
+      const ask = pendingFor(ev);
+      if (!ask || (s.pending && s.pending.source !== 'pane')) return { ...s, lastHookAt: at, lastActivityAt: at };
+      return { ...s, state: 'waiting_input', pending: ask, lastHookAt: at, lastActivityAt: at };
+    }
+    case 'ElicitationResult': return s.pending?.mcp ? withoutMcpAsk(s, at) : { ...s, lastHookAt: at, lastActivityAt: at };
+    // A call auto mode refused is over: the thread says so (history), nothing waits.
     case 'PermissionDenied': return { ...s, lastHookAt: at, lastActivityAt: at };
     case 'SessionStart':
     case 'UserPromptSubmit':
@@ -566,6 +601,8 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       // OMP's dialog is closed by OMP's own word (a cancel) or by the answer: an action starting meanwhile (its `ask` call is
       // announced after its dialog) is not the end of the request.
       if (s.pending?.source === 'rpc' && ev.name === 'PreToolUse') return { ...s, lastHookAt: at, lastActivityAt: at };
+      // Claude Code tells that an MCP server's form or link was answered (its ElicitationResult may not have run).
+      if (ev.name === 'Notification' && ev.notice && MCP_ANSWERED.has(ev.notice) && s.pending?.mcp) return withoutMcpAsk(s, at);
       const incoming = pendingFor(ev);
       if (incoming) {
         // A Notification never overwrites an existing pending, a hook's or the pane's (question 2 of an AskUserQuestion,
