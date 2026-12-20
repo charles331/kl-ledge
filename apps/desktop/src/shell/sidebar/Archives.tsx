@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type JSX } from 'react';
+import { useEffect, useState, type CSSProperties, type JSX } from 'react';
 import { isArchived, type Project, type Session } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../../i18n/lang';
@@ -30,13 +30,13 @@ function scrollArchive(id: string) {
 }
 
 /** Archives, pinned at the bottom of the sidebar. The line stays last; the list, when open, sits above it.
- *  Folded until one is opened or the header pill asks: archiving the session being read leaves them as they are. Past four, a filter; each row reads, puts back, resumes or deletes. */
+ *  Folded by default, and only its header unfolds it (#129): reading an archive (from a tab, the palette, at start) leaves it as
+ *  the user left it. Past four, a filter; each row reads, puts back, resumes or deletes. */
 export function Archives(p: {
   archived: readonly Session[];
   current: string | null;
   projectName: (s: Session) => string;
   project: (s: Session) => Pick<Project, 'color'> | null;
-  reveal: number;
   /** Unfolded: held by the sidebar, so its menu folds too. */
   open: boolean;
   onOpenChange(open: boolean): void;
@@ -54,31 +54,17 @@ export function Archives(p: {
   const { t } = useI18n();
   const { open, onOpenChange: setOpen } = p;
   const [q, setQ] = useState('');
-  const sectionRef = useRef<HTMLElement>(null);
   const reading = p.archived.some(s => s.id === p.current && isArchived(s));
   const showFilter = p.archived.length > 4;
   const shown = filterArchived(p.archived, showFilter ? q : '', p.projectName);
 
-  // The last current session seen live: archiving it while it is read must not unfold the section, opening an archive does.
-  const live = useRef<string | null>(null);
+  // Open, the archive being read is brought into view; folded, nothing unfolds it but its header.
   useEffect(() => {
-    if (!p.current) return;
-    if (!reading) { live.current = p.current; return; }
-    if (live.current === p.current) return;
-    setOpen(true);
-    scrollArchive(p.current);
-  }, [p.current, reading]);
-  // `reveal` only: a later navigation must not unfold again. The values below are the ones from the click.
-  useEffect(() => {
-    if (!p.reveal) return;
-    setOpen(true);
-    const id = reading ? p.current : null;
-    requestAnimationFrame(() => sectionRef.current?.scrollIntoView?.({ block: 'nearest' }));
-    if (id) scrollArchive(id);
-  }, [p.reveal]);
+    if (open && reading && p.current) scrollArchive(p.current);
+  }, [p.current, reading, open]);
 
   return (
-    <section ref={sectionRef} className="st-archives" aria-label={t.side.archives}>
+    <section className="st-archives" aria-label={t.side.archives}>
       {open && <div className="st-arch-body">
         {showFilter && (
           <label className="st-arch-q">

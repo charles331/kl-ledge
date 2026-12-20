@@ -21,7 +21,7 @@ const activeTab = () => screen.queryAllByRole('tab').filter(t => t.closest('.dv-
 const archivesOf = (side: ReturnType<typeof within>) => within(side.getByRole('region', { name: 'Archives' }));
 
 describe('archives in the sidebar', () => {
-  it('archives fold away; opening one reads it and unfolds the section', async () => {
+  it('archives fold away; the header unfolds them, a row reads one', async () => {
     const { d, side, user } = await boot({ sessions: [otto] });
     act(() => d.upsert(archived('old', 'Nova')));
     const region = side.getByRole('region', { name: 'Archives' });
