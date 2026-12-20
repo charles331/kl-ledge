@@ -44,6 +44,25 @@ describe('mapClaudeHook', () => {
     const m = mapClaudeHook('PreToolUse', payload, at);
     expect(m?.event).toEqual({ name: 'PreToolUse', at, source: 'hook', agentSessionId: 's', tool: 'AskUserQuestion', text: 'Which?', options: ['A', 'B'], toolInput: payload.tool_input });
   });
+  it('maps an AskUserQuestion of several questions, or of one taking several answers, as the questions of one form', () => {
+    const questions = [
+      { question: 'Quelle taille ?', header: 'Taille', options: [{ label: 'S', description: ' Petite. ' }, { label: 'M' }], multiSelect: false },
+      { question: 'Quels extras ?', header: 'Extras', options: [{ label: 'Sucre' }, { label: 'Lait' }], multiSelect: true }
+    ];
+    const payload = { session_id: 's', tool_name: 'AskUserQuestion', tool_use_id: 'toolu_1', tool_input: { questions } };
+    expect(mapClaudeHook('PreToolUse', payload, at)?.event).toEqual({
+      name: 'PreToolUse', at, source: 'hook', agentSessionId: 's', tool: 'AskUserQuestion', text: 'Quelle taille ?', toolUseId: 'toolu_1', toolInput: payload.tool_input,
+      requestId: 'toolu_1', questions: [
+        { id: '1', question: 'Quelle taille ?', header: 'Taille', options: [{ label: 'S', description: 'Petite.' }, { label: 'M' }] },
+        { id: '2', question: 'Quels extras ?', header: 'Extras', multi: true, options: [{ label: 'Sucre' }, { label: 'Lait' }] }
+      ]
+    });
+    const one = { session_id: 's', tool_name: 'AskUserQuestion', tool_input: { questions: [questions[1]] } };
+    const ev = mapClaudeHook('PreToolUse', one, at)?.event;
+    // Without a tool_use_id the form still has an id of its own.
+    expect(ev).toMatchObject({ text: 'Quels extras ?', requestId: expect.any(String), questions: [{ id: '1', multi: true }] });
+    expect(ev?.options).toBeUndefined();
+  });
   it('maps PreToolUse AskUserQuestion option descriptions, by index', () => {
     const payload = { session_id: 's', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which?', options: [{ label: 'A', description: ' Keeps it simple. ' }, { label: 'B' }] }] } };
     expect(mapClaudeHook('PreToolUse', payload, at)?.event).toEqual({ name: 'PreToolUse', at, source: 'hook', agentSessionId: 's', tool: 'AskUserQuestion', text: 'Which?', options: ['A', 'B'], optionDetails: ['Keeps it simple.', ''], toolInput: payload.tool_input });
@@ -51,6 +70,26 @@ describe('mapClaudeHook', () => {
   it('maps Notification permission_prompt to kind permission', () => {
     const m = mapClaudeHook('Notification', { session_id: 's', notification_type: 'permission_prompt', message: 'Claude needs your permission' }, at);
     expect(m?.event.kind).toBe('permission');
+  });
+  it('a Notification is a permission only when its type says so; its type travels as its notice', () => {
+    const n = (notification_type: string | undefined, message: string) => mapClaudeHook('Notification', { session_id: 's', ...(notification_type ? { notification_type } : {}), message }, at)?.event;
+    expect(n('agent_needs_input', 'A teammate needs your permission')).toEqual({ name: 'Notification', at, source: 'hook', agentSessionId: 's', notice: 'agent_needs_input', text: 'A teammate needs your permission' });
+    expect(n('elicitation_dialog', 'MCP server docs needs your input')).toMatchObject({ notice: 'elicitation_dialog' });
+    expect(n('elicitation_dialog', 'MCP server docs needs your permission')?.kind).toBeUndefined();
+    expect(n('permission_prompt', 'Claude needs your approval')).toMatchObject({ notice: 'permission_prompt', kind: 'permission' });
+    // Before notification_type (Claude Code 2.0), the message alone says it.
+    expect(n(undefined, 'Claude needs your permission to use Bash')).toMatchObject({ kind: 'permission' });
+  });
+  it('maps an MCP server\'s form (Elicitation): its server, its message, what it asks for', () => {
+    const schema = { type: 'object', properties: { token: { type: 'string', title: 'Jeton' } }, required: ['token'] };
+    const m = mapClaudeHook('Elicitation', { session_id: 's', mcp_server_name: 'docs', message: 'Connecte-toi à docs', mode: 'form', elicitation_id: 'e1', requested_schema: schema }, at);
+    expect(m?.event).toEqual({ name: 'Elicitation', at, source: 'hook', agentSessionId: 's', tool: 'docs', text: 'Connecte-toi à docs', toolInput: { mode: 'form', requested_schema: schema } });
+    const url = mapClaudeHook('Elicitation', { session_id: 's', mcp_server_name: 'docs', message: 'Ouvre la page', mode: 'url', url: 'https://example.test/login' }, at);
+    expect(url?.event).toMatchObject({ name: 'Elicitation', toolInput: { mode: 'url', url: 'https://example.test/login' } });
+  });
+  it('maps a call auto mode refused (PermissionDenied): the tool, what it would have done, why', () => {
+    const m = mapClaudeHook('PermissionDenied', { session_id: 's', tool_name: 'Bash', tool_use_id: 'toolu_3', tool_input: { command: 'rm -rf build' }, reason: 'Destructive command' }, at);
+    expect(m?.event).toMatchObject({ name: 'PermissionDenied', tool: 'Bash', toolUseId: 'toolu_3', text: expect.stringContaining('rm -rf build'), error: 'Destructive command' });
   });
   it('maps SessionEnd with no code', () => {
     expect(mapClaudeHook('SessionEnd', { session_id: 's' }, at)?.event).toEqual({ name: 'SessionEnd', at, source: 'hook', agentSessionId: 's', exitCode: null });

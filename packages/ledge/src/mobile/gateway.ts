@@ -28,6 +28,7 @@ import {
 } from '@ledge/protocol';
 import { compareVersions } from '@ledge/ui/semver';
 import type { MobileService } from './service.js';
+import { adapterFor } from '../adapters/index.js';
 import { AttachmentError, type AttachmentStore } from '../daemon/attachments.js';
 import { createOutbox } from './outbox.js';
 import { createTerminalHost, type SpawnControl, type TerminalHost } from './terminal.js';
@@ -452,7 +453,8 @@ export function createPhoneGateway(deps: {
       }
       case 'session.answer':
         if (!s.pending || pendingKey(s.pending) !== msg.expect.key) return { status: 'rejected', reason: 'stale' };
-        if (backendOf(s) !== 'omp-rpc') return { status: 'rejected', reason: 'not_offered' };
+        // A form: OMP's own dialog, or a Claude Code AskUserQuestion the daemon types into its terminal.
+        if (backendOf(s) !== 'omp-rpc' && !(s.pending.questions?.length && adapterFor(s.tool).answerPlan)) return { status: 'rejected', reason: 'not_offered' };
         return s.pending.requestId === msg.requestId ? undefined : { status: 'rejected', reason: 'stale' };
       case 'session.interrupt':
         // The local handler returns silently without a terminal: the phone would read a no-op as applied. OMP stops over its RPC.
@@ -475,7 +477,7 @@ export function createPhoneGateway(deps: {
         return { type: 'session.decide', id: msg.id, decision: msg.decision, ...(msg.note !== undefined ? { note: msg.note } : {}), expect: { kind: msg.expect.kind, text: msg.expect.text, key: msg.expect.key }, by: decidedBy(deviceId) };
       // `by` as for a decision: it only counts when the reply answers a request.
       case 'session.reply': return { type: 'session.reply', id: msg.id, text: msg.text, ...(msg.attachments?.length ? { attachments: msg.attachments } : {}), by: decidedBy(deviceId) };
-      case 'session.answer': return { type: 'session.answer', id: msg.id, requestId: msg.requestId, answers: msg.answers, ...(msg.cancel ? { cancel: true } : {}) };
+      case 'session.answer': return { type: 'session.answer', id: msg.id, requestId: msg.requestId, answers: msg.answers, ...(msg.cancel ? { cancel: true } : {}), by: decidedBy(deviceId) };
       case 'session.interrupt': return { type: 'session.interrupt', id: msg.id };
       case 'session.model': return { type: 'session.model', id: msg.id, model: msg.model, effort: msg.effort };
       case 'session.adopt': return { type: 'session.adopt', id: msg.id, ...(msg.cancel ? { cancel: true as const } : {}) };

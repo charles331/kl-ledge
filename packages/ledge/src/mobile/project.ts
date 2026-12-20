@@ -256,13 +256,14 @@ export function toPhoneThread(items: ThreadItem[]): { items: ThreadItem[]; cut: 
   return { items: kept.reverse(), cut: cut.reverse(), more: kept.length < items.length };
 }
 
-/** What each tool's adapter can type for a phone. OMP has no adapter: its dialogs are answered with their own options and questions (`session.answer`), never typed. */
+/** What each tool's adapter can type for a phone. OMP has no adapter: its dialogs are answered with their own options and questions (`session.answer`), never typed.
+ *  A tool whose adapter types a form's answers (`answerPlan`) takes them with `session.answer` too. */
 export function capabilities(): CapabilitiesByTool {
   const caps = {} as CapabilitiesByTool;
   for (const tool of ToolSchema.options as readonly Tool[]) {
     caps[tool] = tool === 'omp'
       ? { freeTextAnswer: false, decide: false, questions: true }
-      : { freeTextAnswer: !!adapterFor(tool).freeText, decide: true, questions: false };
+      : { freeTextAnswer: !!adapterFor(tool).freeText, decide: true, questions: !!adapterFor(tool).answerPlan };
   }
   return caps;
 }

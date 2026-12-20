@@ -393,3 +393,19 @@ describe('OMP: the ask card (one call, several questions)', () => {
     await waitFor(() => expect(sent(d, 'session.answer')).toEqual([{ type: 'session.answer', id: 'omp1', requestId: 'ask1', answers: [], cancel: true }]));
   });
 });
+
+describe('Claude Code: the form of an AskUserQuestion (several questions, or one taking several answers)', () => {
+  const asking = () => fakeSession('c9', { name: 'Quill', tool: 'claude', state: 'waiting_input', pending: {
+    kind: 'question' as const, text: 'Quelle taille ?', source: 'hook' as const, requestId: 'toolu_1',
+    questions: [{ id: '1', question: 'Quelle taille ?', header: 'Taille', options: [{ label: 'S' }, { label: 'M' }] }, { id: '2', question: 'Quels extras ?', multi: true, options: [{ label: 'Sucre' }, { label: 'Lait' }] }] } });
+  it('is answered on the same card as an OMP ask: every question, ticks where it takes several, sent together', async () => {
+    const { d, user } = await open('Quill', [asking(), ...listSessions()]);
+    const card = within(screen.getByRole('region', { name: 'Question from the agent' }));
+    expect(card.getByText('Quels extras ?')).toBeVisible();
+    await user.click(card.getByRole('radio', { name: /M/ }));
+    await user.click(card.getByRole('checkbox', { name: /Sucre/ })); await user.click(card.getByRole('checkbox', { name: /Lait/ }));
+    await user.click(card.getByRole('button', { name: 'Send the answers' }));
+    await waitFor(() => expect(sent(d, 'session.answer')).toEqual([{ type: 'session.answer', id: 'c9', requestId: 'toolu_1', answers: [{ id: '1', selected: ['M'] }, { id: '2', selected: ['Sucre', 'Lait'] }] }]));
+    expect(sent(d, 'session.reply')).toEqual([]);
+  });
+});

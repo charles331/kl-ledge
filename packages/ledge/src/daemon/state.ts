@@ -80,7 +80,9 @@ function pendingFor(ev: SessionEvent): Pending | undefined {
   }
   if (ev.name === 'PreToolUse' && ev.tool && QUESTION_TOOLS.has(ev.tool)) {
     // The tool is kept only when it is not Claude's, so its PostToolUse can still be matched (see pendingTool).
-    return { kind: 'question', text: ev.text ?? '', options: ev.options, ...details(ev), source: 'hook', ...(ev.tool !== 'AskUserQuestion' ? { tool: ev.tool } : {}) };
+    // Several questions, or one taking several answers, come as one form (its questions and its id) answered with session.answer.
+    const form = ev.questions?.length ? { questions: ev.questions, ...(ev.requestId ? { requestId: ev.requestId } : {}) } : {};
+    return { kind: 'question', text: ev.text ?? '', ...(ev.options ? { options: ev.options } : {}), ...details(ev), ...form, source: 'hook', ...(ev.tool !== 'AskUserQuestion' ? { tool: ev.tool } : {}) };
   }
   if (ev.name === 'PreToolUse' && ev.tool === 'ExitPlanMode') {
     const plan = ev.toolInput?.plan;
@@ -527,6 +529,10 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       // answered in the terminal) gives way to what the pane asks. No hook reports the next one: only the end of all.
       const moved = s.pending?.source === 'hook' && s.pending.kind === 'question' && incoming.kind === 'question'
         && !sameQuestion(incoming.text, s.pending.text);
+      // A form moved on in the terminal keeps the questions still to answer, the one on screen first; its review is the pane's.
+      const form = moved ? s.pending!.questions : undefined;
+      const shownAt = form ? form.findIndex(q => sameQuestion(incoming.text, q.question)) : -1;
+      if (form && shownAt > 0) return { ...s, pending: { ...s.pending!, text: form[shownAt]!.question, questions: form.slice(shownAt) }, lastActivityAt: at };
       // A Notification's request names no tool and no option: the pane's says more (question 2 of an AskUserQuestion
       // whose question 1 was answered from Ledge: its Decided emptied the card before the Notification came).
       const bare = s.pending?.source === 'hook' && s.pending.kind === 'permission' && !s.pending.tool;
@@ -546,6 +552,9 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       if (s.pending) return s;
       return { ...s, state: 'waiting_input', pending: pendingFor(ev)!, lastActivityAt: at };
     }
+    // An MCP server's form waits in the terminal, a call auto mode refused is over: activity, no request of Ledge's (none is shown yet).
+    case 'Elicitation':
+    case 'PermissionDenied': return { ...s, lastHookAt: at, lastActivityAt: at };
     case 'SessionStart':
     case 'UserPromptSubmit':
     case 'PreToolUse':

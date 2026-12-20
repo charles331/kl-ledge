@@ -1927,6 +1927,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (ev.name === 'SessionStart' && ev.fresh && existing?.agentSessionId && ev.agentSessionId && ev.agentSessionId !== existing.agentSessionId
           && (existing.state === 'idle' || existing.state === 'error')) { ev = { ...ev, cleared: true }; msg.event = ev; }
         const toolOfSession = existing?.tool ?? msg.agent;
+        // Neither is shown yet (docs/mockups/ledge-claude-mcp-forms.html waits for the owner): the daemon's log keeps them.
+        if (ev.name === 'Elicitation') log(`session ${msg.id}: MCP server ${ev.tool ?? '?'} asks in the terminal (${String(ev.toolInput?.mode ?? 'form')})`);
+        if (ev.name === 'PermissionDenied') log(`session ${msg.id}: auto mode refused ${ev.tool ?? '?'}${ev.error ? `: ${ev.error.slice(0, 120)}` : ''}`);
         // Track full agy file edits from PreToolUse so tall truncated edit dialogs can show the complete scrollable diff.
         if (toolOfSession === 'agy' && !ev.helperId) {
           if (ev.name === 'PreToolUse' && (ev.tool === 'edit_file' || ev.tool === 'write_file')) {
@@ -2056,9 +2059,20 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       }
       case 'session.answer': {
         const s = store.get(msg.id); if (!s) return refuse('unknown session', msg.id);
-        if (backendOf(s) !== 'omp-rpc') return refuse('this session has no set of questions to answer', msg.id);
-        const refused = await omp.answerAsk(msg.id, msg.requestId, msg.answers, msg.cancel === true);
-        if (refused) refuse(refused, msg.id);
+        if (backendOf(s) === 'omp-rpc') {
+          const refused = await omp.answerAsk(msg.id, msg.requestId, msg.answers, msg.cancel === true);
+          if (refused) refuse(refused, msg.id);
+          return;
+        }
+        if (s.source === 'hook_only') return refuse(readOnly(), msg.id);
+        const pending = s.pending; const adapter = adapterFor(s.tool);
+        if (!pending?.questions?.length || !adapter.answerPlan) return refuse('this session has no set of questions to answer', msg.id);
+        // The answers are for the form the user saw: another request (or none) since is refused before any key.
+        if (pending.requestId !== msg.requestId) return refuse(new Refusal(STALE, 'stale'), msg.id);
+        await asides?.cancel(s.id);
+        const { answers, cancel } = msg;
+        // Typed in the terminal like a decision: what it answered lands in the thread through the `Decided` it carries.
+        await injectAndVerify(msg.id, pane => adapter.answerPlan!(pending, answers, cancel === true, pane), true, cancel ? 'deny' : 'accept', msg.by ?? { kind: 'pc' });
         return;
       }
       case 'session.aside': {

@@ -1,0 +1,51 @@
+ ▐▛███▛█   Claude Code v2.1.353
+▝▜██████▀  Haiku 5.5 with medium effort · Claude Team
+ ▝▝   ▝▝   /home/dev/probe
+
+
+❯ Test d'interface : appelle l'outil AskUserQuestion avec UNE seule question 'Quelle couleur ?' (header Couleur), options Rouge/Vert/Bleu avec une description courte chacune, multiSelect false. Rien
+  d'autre.
+
+● Declined to answer Claude's questions:
+  ⎿  · Quelle couleur ? (Rouge / Vert / Bleu)
+
+❯ Test d'interface : appelle AskUserQuestion avec UNE question 'Quelles langues ?' (header Langues), options Français/Anglais/Néerlandais, multiSelect TRUE. Rien d'autre.
+
+● Answered Claude's questions:
+  ⎿  · Quelles langues ? → Français, Néerlandais
+
+● Tu as sélectionné : Français et Néerlandais.
+
+✻ Brewed for 1s · done 1:29 PM
+
+❯ Test d'interface : appelle AskUserQuestion avec DEUX questions dans le même appel : 1) 'Quelle taille ?' header Taille, options S/M/L, multiSelect false ; 2) 'Quels extras ?' header Extras, options
+  Sucre/Lait, multiSelect true. Rien d'autre.
+
+● Answered Claude's questions:
+  ⎿  · Quelle taille ? → M
+     · Quels extras ? → Sucre
+
+● Tes réponses : taille M, extras : Sucre.
+
+✻ Crunched for 1s · done 1:29 PM
+
+❯ Test d'interface : lance la commande Bash 'touch zz-probe && ls'. Rien d'autre.
+
+● Bash(touch zz-probe && ls)
+  ⎿  Waiting…
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Create zz-probe file and list directory
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ touch zz-probe && ls
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /home/dev/probe from this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel

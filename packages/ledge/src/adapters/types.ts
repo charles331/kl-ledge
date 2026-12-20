@@ -87,7 +87,16 @@ export interface Adapter {
    * one followed it. Optional: without it, `promptStillVisible` on the last lines decides.
    */
   promptGone?(pane: string, pending: Pending): boolean;
+  /**
+   * The keys that answer every question of a form (`pending.questions`) as `answers` says, or that decline it (`cancel`).
+   * `pane` is the dialog right before the keys, its first question the form's first. Optional: without it a form is answered
+   * by its harness alone (OMP).
+   */
+  answerPlan?(pending: Pending, answers: readonly FormAnswer[], cancel: boolean, pane?: string): KeyPlan;
 }
+
+/** One question's answer on a form: the labels of the options picked, and a text of one's own. */
+export type FormAnswer = { id: string; selected: string[]; text?: string };
 
 /** A request refused before it was applied, with the code a front reads (the text is what the desktop shows). */
 export class Refusal extends Error {

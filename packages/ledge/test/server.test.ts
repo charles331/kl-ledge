@@ -1428,6 +1428,44 @@ describe('server', () => {
     });
   });
 
+  describe('Claude Code 2.1.353: a form of questions answered from Ledge (session.answer)', () => {
+    const fx = (n: string) => readFileSync(new URL(`./fixtures/panes/claude2-353-${n}.txt`, import.meta.url), 'utf8').replace(/\s+$/, '');
+    const idle = readFileSync(new URL('./fixtures/panes/claude2-idle.txt', import.meta.url), 'utf8');
+    const questions = [
+      { id: '1', question: 'Quelle taille ?', options: [{ label: 'S' }, { label: 'M' }, { label: 'L' }] },
+      { id: '2', question: 'Quels extras ?', multi: true, options: [{ label: 'Sucre' }, { label: 'Lait' }] }
+    ];
+    const pending = { kind: 'question' as const, text: 'Quelle taille ?', source: 'hook' as const, requestId: 'toolu_9', questions };
+    async function open(panes: string[]) {
+      tmux = fakeTmux({ 'ledge-a': panes }); await srv.close();
+      srv = await startServer({ store, tmux, port: 0, untilMs: 300, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a', { tool: 'claude', state: 'waiting_input', pending }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      return c;
+    }
+    it('types each answer once its question is on screen, then sends the review', async () => {
+      const c = await open([fx('questions-first'), fx('questions-second'), fx('multiselect-submit-focused'), fx('questions-review'), idle]);
+      c.send({ type: 'session.answer', id: 'a', requestId: 'toolu_9', answers: [{ id: '1', selected: ['M'] }, { id: '2', selected: ['Sucre'] }] });
+      await vi.waitFor(() => expect(store.get('a')?.state).toBe('working'), { timeout: 3000 });
+      expect(tmux.sent).toEqual([['text', 'ledge-a', '2'], ['text', 'ledge-a', '1'], ['keys', 'ledge-a', 'Down', 'Down', 'Down'], ['keys', 'ledge-a', 'Enter'], ['text', 'ledge-a', '1']]);
+      c.close();
+    });
+    it('refuses answers meant for another request, typing nothing', async () => {
+      const c = await open([fx('questions-first')]);
+      c.send({ type: 'session.answer', id: 'a', requestId: 'toolu_other', answers: [{ id: '1', selected: ['M'] }, { id: '2', selected: ['Sucre'] }] });
+      expect(await c.next('error')).toMatchObject({ code: 'stale' });
+      expect(tmux.sent).toEqual([]);
+      c.close();
+    });
+    it('stops before the next question when the terminal did not move on to it', async () => {
+      const c = await open([fx('questions-first')]);
+      c.send({ type: 'session.answer', id: 'a', requestId: 'toolu_9', answers: [{ id: '1', selected: ['M'] }, { id: '2', selected: ['Sucre'] }] });
+      expect(await c.next('error', 3000)).toMatchObject({ code: 'not_taken' });
+      expect(tmux.sent).toEqual([['text', 'ledge-a', '2']]);
+      c.close();
+    });
+  });
+
   describe('Claude Code: a reply confirmed by its PostToolUse or its tool_result, not by the screen (#35)', () => {
     // The dialog stays drawn as it was: read alone, the screen would call every answer not taken.
     const question = { kind: 'question' as const, text: 'Which?', options: ['Red', 'Blue'], source: 'hook' as const };

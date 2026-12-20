@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mergeClaudeHooks, mergeCodexHooks, mergeCursorHooks, SERVICE, writeBin, type Runner } from '../src/cli/setup.js';
+import { CLAUDE_EVENTS, mergeClaudeHooks, mergeCodexHooks, mergeCursorHooks, SERVICE, writeBin, type Runner } from '../src/cli/setup.js';
 import { removeClaudeHooks, removeCursorHooks, removeService, runUninstall, uninstallArgs } from '../src/cli/uninstall.js';
 
 type Call = [string, string[]];
@@ -22,7 +22,7 @@ describe('removeClaudeHooks', () => {
   it('undoes setup on a file that had only Ledge, down to the hooks object', () => {
     const wired = mergeClaudeHooks({ model: 'opus' }).settings;
     const { settings, removed } = removeClaudeHooks(wired);
-    expect(removed).toBe(12);
+    expect(removed).toBe(CLAUDE_EVENTS.length);
     expect(settings).toEqual({ model: 'opus' });
   });
   it('keeps foreign hooks, their order and their groups', () => {
