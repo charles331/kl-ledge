@@ -518,3 +518,49 @@ describe('claude adapter: lowercase footers and checkbox questions (Claude Code 
     expect(visible(pane)).toBe(false);
   });
 });
+
+describe('claude adapter: a form of questions answered from Ledge (Claude Code 2.1.353 captures)', () => {
+  const v = (n: string) => fx(`claude2-353-${n}`);
+  const until = (step: unknown) => (step as { until: (p: string) => boolean }).until;
+  const langues = { id: '1', question: 'Quelles langues ?', multi: true, options: [{ label: 'Français' }, { label: 'Anglais' }, { label: 'Néerlandais' }] };
+  const lone = { kind: 'question' as const, text: 'Quelles langues ?', source: 'hook' as const, requestId: 'toolu_1', questions: [langues] };
+  const taille = { id: '1', question: 'Quelle taille ?', options: [{ label: 'S' }, { label: 'M' }, { label: 'L' }] };
+  const extras = { id: '2', question: 'Quels extras ?', multi: true, options: [{ label: 'Sucre' }, { label: 'Lait' }] };
+  const two = { kind: 'question' as const, text: 'Quelle taille ?', source: 'hook' as const, requestId: 'toolu_2', questions: [taille, extras] };
+  const plan = (p: typeof lone | typeof two, answers: Array<{ id: string; selected: string[]; text?: string }>, pane: string) => claudeAdapter.answerPlan!(p, answers, false, pane);
+
+  it('ticks each chosen option, then goes down to « Submit » and sends it', () => {
+    const keys = plan(lone, [{ id: '1', selected: ['Français', 'Néerlandais'] }], v('multiselect'));
+    expect(keys).toEqual([{ text: '1' }, { text: '3' }, { keys: ['Down', 'Down', 'Down', 'Down'] }, { until: expect.any(Function) }, { keys: ['Enter'] }]);
+    expect(until(keys[3])(v('multiselect-submit-focused'))).toBe(true);
+    expect(until(keys[3])(v('multiselect-toggled'))).toBe(false);
+  });
+  it('ticks or unticks only what differs from the boxes already ticked in the terminal', () => {
+    expect(plan(lone, [{ id: '1', selected: ['Français', 'Anglais'] }], v('multiselect-toggled')).slice(0, 2)).toEqual([{ text: '2' }, { text: '3' }]);
+  });
+  it('a free answer to a question taking several: its row ticked, the cursor down to it, the text, then « Submit »', () => {
+    const keys = plan(lone, [{ id: '1', selected: ['Anglais'], text: 'Allemand\nsurtout' }], v('multiselect'));
+    expect(keys).toEqual([{ text: '2' }, { text: '4' }, { keys: ['Down', 'Down', 'Down'] }, { until: expect.any(Function) }, { keys: ['C-u'] }, { text: 'Allemand surtout' },
+      { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Down'] }, { until: expect.any(Function) }, { keys: ['Enter'] }]);
+  });
+  it('several questions: each in turn once the dialog shows it, then the review is sent', () => {
+    const keys = plan(two, [{ id: '1', selected: ['M'] }, { id: '2', selected: ['Sucre'] }], v('questions-first'));
+    expect(keys).toEqual([{ text: '2' }, { until: expect.any(Function) }, { text: '1' }, { keys: ['Down', 'Down', 'Down'] }, { until: expect.any(Function) },
+      { keys: ['Enter'] }, { until: expect.any(Function) }, { text: '1' }]);
+    expect(until(keys[1])(v('questions-second'))).toBe(true);
+    expect(until(keys[1])(v('questions-first'))).toBe(false);
+    expect(until(keys[6])(v('questions-review'))).toBe(true);
+    expect(until(keys[6])(v('questions-second'))).toBe(false);
+  });
+  it('a free answer to a question taking one: its row, the text, Enter', () => {
+    const keys = plan(two, [{ id: '1', selected: [], text: 'XL' }, { id: '2', selected: ['Lait'] }], v('questions-first'));
+    expect(keys.slice(0, 6)).toEqual([{ text: '4' }, { until: expect.any(Function) }, { keys: ['C-u'] }, { text: 'XL' }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }]);
+    expect(until(keys[1])(v('question-other-focused').replace('Quelle couleur ?', 'Quelle taille ?'))).toBe(true);
+  });
+  it('types nothing when the dialog is not the form\'s first question, an answer is missing or not offered; cancel is Escape', () => {
+    expect(() => plan(two, [{ id: '1', selected: ['M'] }, { id: '2', selected: ['Sucre'] }], v('questions-second'))).toThrow(/answer in the terminal/);
+    expect(() => plan(two, [{ id: '1', selected: ['M'] }], v('questions-first'))).toThrow(/every question/);
+    expect(() => plan(two, [{ id: '1', selected: ['XXL'] }, { id: '2', selected: ['Sucre'] }], v('questions-first'))).toThrow(/not offered/);
+    expect(claudeAdapter.answerPlan!(two, [], true, v('questions-first'))).toEqual([{ keys: ['Escape'] }]);
+  });
+});

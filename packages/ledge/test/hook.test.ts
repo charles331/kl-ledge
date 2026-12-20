@@ -44,6 +44,25 @@ describe('mapClaudeHook', () => {
     const m = mapClaudeHook('PreToolUse', payload, at);
     expect(m?.event).toEqual({ name: 'PreToolUse', at, source: 'hook', agentSessionId: 's', tool: 'AskUserQuestion', text: 'Which?', options: ['A', 'B'], toolInput: payload.tool_input });
   });
+  it('maps an AskUserQuestion of several questions, or of one taking several answers, as the questions of one form', () => {
+    const questions = [
+      { question: 'Quelle taille ?', header: 'Taille', options: [{ label: 'S', description: ' Petite. ' }, { label: 'M' }], multiSelect: false },
+      { question: 'Quels extras ?', header: 'Extras', options: [{ label: 'Sucre' }, { label: 'Lait' }], multiSelect: true }
+    ];
+    const payload = { session_id: 's', tool_name: 'AskUserQuestion', tool_use_id: 'toolu_1', tool_input: { questions } };
+    expect(mapClaudeHook('PreToolUse', payload, at)?.event).toEqual({
+      name: 'PreToolUse', at, source: 'hook', agentSessionId: 's', tool: 'AskUserQuestion', text: 'Quelle taille ?', toolUseId: 'toolu_1', toolInput: payload.tool_input,
+      requestId: 'toolu_1', questions: [
+        { id: '1', question: 'Quelle taille ?', header: 'Taille', options: [{ label: 'S', description: 'Petite.' }, { label: 'M' }] },
+        { id: '2', question: 'Quels extras ?', header: 'Extras', multi: true, options: [{ label: 'Sucre' }, { label: 'Lait' }] }
+      ]
+    });
+    const one = { session_id: 's', tool_name: 'AskUserQuestion', tool_input: { questions: [questions[1]] } };
+    const ev = mapClaudeHook('PreToolUse', one, at)?.event;
+    // Without a tool_use_id the form still has an id of its own.
+    expect(ev).toMatchObject({ text: 'Quels extras ?', requestId: expect.any(String), questions: [{ id: '1', multi: true }] });
+    expect(ev?.options).toBeUndefined();
+  });
   it('maps PreToolUse AskUserQuestion option descriptions, by index', () => {
     const payload = { session_id: 's', tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which?', options: [{ label: 'A', description: ' Keeps it simple. ' }, { label: 'B' }] }] } };
     expect(mapClaudeHook('PreToolUse', payload, at)?.event).toEqual({ name: 'PreToolUse', at, source: 'hook', agentSessionId: 's', tool: 'AskUserQuestion', text: 'Which?', options: ['A', 'B'], optionDetails: ['Keeps it simple.', ''], toolInput: payload.tool_input });

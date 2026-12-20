@@ -2056,9 +2056,20 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       }
       case 'session.answer': {
         const s = store.get(msg.id); if (!s) return refuse('unknown session', msg.id);
-        if (backendOf(s) !== 'omp-rpc') return refuse('this session has no set of questions to answer', msg.id);
-        const refused = await omp.answerAsk(msg.id, msg.requestId, msg.answers, msg.cancel === true);
-        if (refused) refuse(refused, msg.id);
+        if (backendOf(s) === 'omp-rpc') {
+          const refused = await omp.answerAsk(msg.id, msg.requestId, msg.answers, msg.cancel === true);
+          if (refused) refuse(refused, msg.id);
+          return;
+        }
+        if (s.source === 'hook_only') return refuse(readOnly(), msg.id);
+        const pending = s.pending; const adapter = adapterFor(s.tool);
+        if (!pending?.questions?.length || !adapter.answerPlan) return refuse('this session has no set of questions to answer', msg.id);
+        // The answers are for the form the user saw: another request (or none) since is refused before any key.
+        if (pending.requestId !== msg.requestId) return refuse(new Refusal(STALE, 'stale'), msg.id);
+        await asides?.cancel(s.id);
+        const { answers, cancel } = msg;
+        // Typed in the terminal like a decision: what it answered lands in the thread through the `Decided` it carries.
+        await injectAndVerify(msg.id, pane => adapter.answerPlan!(pending, answers, cancel === true, pane), true, cancel ? 'deny' : 'accept', msg.by ?? { kind: 'pc' });
         return;
       }
       case 'session.aside': {

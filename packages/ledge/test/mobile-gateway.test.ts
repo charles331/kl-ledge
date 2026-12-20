@@ -1010,21 +1010,22 @@ describe('phone gateway: OMP requests answered with their own questions', () => 
     await flush();
     const snap = g.got('dev1').find(m => m.type === 'snapshot');
     expect(snap?.type === 'snapshot' && snap.capabilities.omp).toEqual({ freeTextAnswer: false, decide: false, questions: true });
-    expect(snap?.type === 'snapshot' && snap.capabilities.claude).toMatchObject({ decide: true, questions: false });
+    expect(snap?.type === 'snapshot' && snap.capabilities.claude).toMatchObject({ decide: true, questions: true });
   });
 
-  it('an answer to the ask of 2 questions reaches the local front, with no field of the phone added', async () => {
+  it('an answer to the ask of 2 questions reaches the local front with who answered, no field of the phone added', async () => {
     const g = omp();
     const m = answer({ cancel: true });
     g.send('dev1', m);
     await flush();
     expect(final(g)).toEqual([{ type: 'operation.result', op: m.op, status: 'applied' }]);
-    expect(g.dispatched).toEqual([{ type: 'session.answer', id: 'o', requestId: 'ask-2', answers: m.answers, cancel: true }]);
+    const by = { kind: 'device', id: 'dev1', name: 'dev1' };
+    expect(g.dispatched).toEqual([{ type: 'session.answer', id: 'o', requestId: 'ask-2', answers: m.answers, cancel: true, by }]);
     const plain = answer();
     g.send('dev1', plain);
     await flush();
-    expect(g.dispatched[1]).toEqual({ type: 'session.answer', id: 'o', requestId: 'ask-2', answers: plain.answers });
-    expect(Object.keys(g.dispatched[1]!).sort()).toEqual(['answers', 'id', 'requestId', 'type']);
+    expect(g.dispatched[1]).toEqual({ type: 'session.answer', id: 'o', requestId: 'ask-2', answers: plain.answers, by });
+    expect(Object.keys(g.dispatched[1]!).sort()).toEqual(['answers', 'by', 'id', 'requestId', 'type']);
   });
 
   it('the requestId of an earlier ask is stale', async () => {

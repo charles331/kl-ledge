@@ -1,5 +1,5 @@
 import type { Pending } from '@ledge/protocol';
-import { NO_ALWAYS, NO_NOTE, Refusal, assertDialogIs, bottomLines, flatten, shownCommand, type Adapter, type KeyPlan, type PanePromptMatch, type ShownCommand } from './types.js';
+import { NO_ALWAYS, NO_NOTE, Refusal, UNCHECKED, assertDialogIs, bottomLines, flatten, sameQuestion, shownCommand, type Adapter, type FormAnswer, type KeyPlan, type PanePromptMatch, type ShownCommand } from './types.js';
 
 // Claude Code 2.x draws a dialog at the bottom of the pane, without a box:
 //
@@ -560,6 +560,86 @@ function notePlan(note: string, pane: string | undefined): KeyPlan {
   return [{ keys: ['Escape'] }, { until: atRest, denied: true }, ...CLEAR, ...submit(text, true)];
 }
 
+// A form (several questions, or one taking several answers) is answered in its dialog as one would by hand (2.1.353, seen in
+// tmux). A question taking one answer: its digit, which goes on to the next; its free-text row: its digit puts the cursor in
+// it, then the text and Enter. A question taking several: each digit ticks or unticks its box without moving the cursor; a
+// free text is typed with the cursor on its row; « Submit » (« Next » before another question) is sent with Enter. Several
+// questions end on their review, whose first option sends them all.
+const NAV_FOCUSED = /^\s*❯\s*(?:Submit|Next)\s*$/m;
+const TICKED = /^\[✔\]/;
+const NOT_OFFERED_ANSWER = 'this answer is not offered for this request, answer in the terminal';
+const compact = (t: string) => t.replace(/\s+/g, '');
+
+/** The lines of the dialog at the bottom of the pane: under its top rule. */
+function dialogLines(pane: string): string[] {
+  const lines = pane.split('\n').map(l => l.replace(/\s+$/, ''));
+  let top = lines.length - 1;
+  while (top >= 0 && !RULE.test(lines[top]!.trim())) top--;
+  return lines.slice(top + 1);
+}
+
+/** The dialog on screen asks `question` (its start: the pane cuts a long one). */
+function asks(question: string): (pane: string) => boolean {
+  const want = compact(question).slice(0, 40);
+  return pane => dialogEnd(pane.split('\n').map(l => l.replace(/\s+$/, ''))) >= 0 && compact(dialogLines(pane).join('\n')).includes(want);
+}
+
+/** The review of several questions is on screen. */
+const reviewShown = (pane: string) => parseDialog(pane)?.question === REVIEW_TEXT;
+
+/** The row the cursor is on (its option's number; the one after the last option for « Submit »), and the options ticked. */
+function cursorAndTicks(pane: string, count: number): { cursor: number; ticked: Set<number> } {
+  let cursor = 1; const ticked = new Set<number>();
+  for (const l of dialogLines(pane)) {
+    const m = l.match(OPTION);
+    if (m) { const n = Number(m[1]); if (/^\s*❯/.test(l)) cursor = n; if (TICKED.test(m[2]!)) ticked.add(n); }
+    else if (NAV_FOCUSED.test(l)) cursor = count + 1;
+  }
+  return { cursor, ticked };
+}
+
+const moves = (from: number, to: number): KeyPlan => (to === from ? [] : [{ keys: Array<string>(Math.abs(to - from)).fill(to > from ? 'Down' : 'Up') }]);
+
+function answerPlan(pending: Pending, answers: readonly FormAnswer[], cancel: boolean, pane?: string): KeyPlan {
+  if (cancel) return [{ keys: ['Escape'] }];
+  const qs = pending.questions ?? [];
+  const d = pane ? parseDialog(pane) : null;
+  // Only the dialog of the form's first question, with the form's options and its free-text row, takes the keys.
+  if (!qs.length || !d || d.kind !== 'question' || !sameQuestion(d.question, qs[0]!.question) || d.options.length !== qs[0]!.options.length + 1) throw new Refusal(UNCHECKED, 'no_prompt');
+  // A question taking several answers is answered here only as 2.1.353 draws it, under its « Ask » title.
+  const asked = d.title.some(l => ASK_TITLE.test(l));
+  if (!asked && qs.some(q => q.multi)) throw new Refusal(UNCHECKED, 'no_prompt');
+  const tabs = d.title.some(l => ASK_TABS.test(l) || /^\s*←.*\sSubmit\s+→$/.test(l));
+  const plan: KeyPlan = [];
+  qs.forEach((q, i) => {
+    const a = answers.find(x => x.id === q.id);
+    const text = a?.text ? flatten(a.text) : '';
+    const picked = (a?.selected ?? []).map(label => {
+      const n = q.options.findIndex(o => o.label === label);
+      if (n < 0) throw new Refusal(NOT_OFFERED_ANSWER, 'not_offered');
+      return n + 1;
+    });
+    if (!text && !picked.length) throw new Refusal('every question needs an answer', 'invalid');
+    const free = q.options.length + 1;
+    if (!q.multi) {
+      if (text) plan.push(...rowPlan(free, text));
+      else plan.push(...digit(picked[0]!));
+    } else {
+      // The first question may have been touched in the terminal: only what differs from it is pressed.
+      const { cursor, ticked } = i === 0 ? cursorAndTicks(pane!, free) : { cursor: 1, ticked: new Set<number>() };
+      const want = new Set(text ? [...picked, free] : picked);
+      for (let n = 1; n <= free; n++) if (want.has(n) !== ticked.has(n)) plan.push(...digit(n));
+      if (text) plan.push(...moves(cursor, free), { until: focused(free) }, ...CLEAR, { text }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Down'] });
+      else plan.push(...moves(cursor, free + 1));
+      plan.push({ until: p => NAV_FOCUSED.test(p) }, { keys: ['Enter'] });
+    }
+    const next = qs[i + 1];
+    if (next) plan.push({ until: asks(next.question) });
+    else if (tabs) plan.push({ until: reviewShown }, ...digit(1));
+  });
+  return plan;
+}
+
 export const claudeAdapter: Adapter = {
   tool: 'claude',
   detectPrompt,
@@ -585,6 +665,7 @@ export const claudeAdapter: Adapter = {
     return pick(1, d);
   },
   freeText: true,
+  answerPlan,
   replyPlan(text, pending, pane) {
     const flat = flatten(text);
     const n = optionNumber(flat, pending);

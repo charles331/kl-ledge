@@ -110,7 +110,7 @@ export const CapabilitiesSchema = z.object({
   freeTextAnswer: z.boolean(),
   /** The session's accept/deny can be typed; absent = true. */
   decide: z.boolean().optional(),
-  /** OMP's dialog questions can be answered from the phone; absent = false. */
+  /** A form of questions (OMP's dialogs, Claude Code's AskUserQuestion) can be answered from the phone; absent = false. */
   questions: z.boolean().optional()
 });
 export type Capabilities = z.infer<typeof CapabilitiesSchema>;

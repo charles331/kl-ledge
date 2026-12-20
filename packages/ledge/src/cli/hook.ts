@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { agyFooterMode, type AgyMode } from '../adapters/agy.js';
-import { CAPTURE_RAW_MAX, MESSAGE_MAX, RigSeatNameSchema, parseBroadcastAddress, splitAddress, type ImageMime, taskClosed, type Routine, type Session, type SessionEvent, type Task, type Tool } from '@ledge/protocol';
+import { CAPTURE_RAW_MAX, MESSAGE_MAX, RigSeatNameSchema, parseBroadcastAddress, splitAddress, type ImageMime, taskClosed, type Routine, type AskQuestion, type Session, type SessionEvent, type Task, type Tool } from '@ledge/protocol';
 import { connect, sendMessageAndAwaitAck, type Client } from '../client.js';
 import { log } from '../log.js';
 import { QUESTION_TOOLS } from '../daemon/state.js';
@@ -186,6 +186,22 @@ function helperDescription(transcriptPath: string | undefined, agentId: string):
   } catch { return undefined; }
 }
 
+/**
+ * The questions of a Claude Code AskUserQuestion as one form, numbered in the order its dialog asks them; none when it is a
+ * lone question taking one answer, which its options answer as before.
+ */
+function askForm(qs: Array<Payload>): AskQuestion[] | undefined {
+  const form = qs.filter(q => !!str(q.question)).map((q, i): AskQuestion => {
+    const options = ((q.options as Array<Payload> | undefined) ?? []).filter(o => !!str(o.label)).map(o => {
+      const description = str(o.description)?.trim();
+      return { label: str(o.label)!, ...(description ? { description } : {}) };
+    });
+    const header = str(q.header)?.trim();
+    return { id: String(i + 1), question: str(q.question)!, ...(header ? { header } : {}), ...(q.multiSelect === true ? { multi: true } : {}), options };
+  });
+  return form.length > 1 || form.some(q => q.multi) ? form : undefined;
+}
+
 function mapEvent(eventName: string, p: Payload, at: string, launched: boolean): SessionEvent | null {
   const tool = str(p.tool_name);
   // agent_id is present only when the hook fires inside a subagent (absent on the main thread, even with --agent).
@@ -248,6 +264,9 @@ function mapEvent(eventName: string, p: Payload, at: string, launched: boolean):
       if (tool && QUESTION_TOOLS.has(tool)) {
         const qs = ((p.tool_input as Payload | undefined)?.questions as Array<Payload> | undefined) ?? [];
         const q = qs[0];
+        const form = tool === 'AskUserQuestion' ? askForm(qs) : undefined;
+        // Several questions, or one taking several answers, are answered on their form: a digit answers none of them.
+        if (form) return { name: 'PreToolUse', ...base, tool, text: str(q?.question) ?? '', requestId: toolUseId ?? randomUUID(), questions: form, ...call, ...transcript };
         const opts = ((q?.options as Array<Payload> | undefined) ?? []).filter(o => !!str(o.label));
         const options = opts.map(o => str(o.label)!);
         const optionDetails = opts.map(o => str(o.description)?.trim() ?? '');

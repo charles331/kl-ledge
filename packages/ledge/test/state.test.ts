@@ -160,6 +160,30 @@ describe('reduce: pending rules', () => {
     const review = reduce(next, ev('PanePrompt', { source: 'pane', kind: 'question', text: 'Ready to submit your answers?', options: ['Submit answers', 'Cancel'], at: later(9500) }));
     expect(review.pending).toMatchObject({ text: 'Ready to submit your answers?', options: ['Submit answers', 'Cancel'], source: 'pane' });
   });
+  describe('the form of a Claude Code AskUserQuestion (several questions, or one taking several answers)', () => {
+    const questions = [
+      { id: '1', question: 'Quelle taille ?', options: [{ label: 'S' }, { label: 'M' }] },
+      { id: '2', question: 'Quels extras ?', multi: true, options: [{ label: 'Sucre' }, { label: 'Lait' }] },
+      { id: '3', question: 'Quelle tasse ?', options: [{ label: 'Bol' }, { label: 'Mug' }] }
+    ];
+    const asked = () => reduce(session('working'), ev('PreToolUse', { tool: 'AskUserQuestion', text: 'Quelle taille ?', requestId: 'toolu_1', questions }));
+    it('is the pending question, with its questions and its id', () => {
+      expect(asked()).toMatchObject({ state: 'waiting_input', pending: { kind: 'question', text: 'Quelle taille ?', requestId: 'toolu_1', questions, source: 'hook' } });
+    });
+    it('keeps the questions the terminal has not answered when it moves to a later one; the review is the pane\'s', () => {
+      const s = asked();
+      expect(reduce(s, ev('PanePrompt', { source: 'pane', kind: 'question', text: 'Quelle taille ?', options: ['S', 'M', 'Type something else'], at: later(9000) }))).toBe(s);
+      const next = reduce(s, ev('PanePrompt', { source: 'pane', kind: 'question', text: 'Quels extras ?', options: ['Sucre', 'Lait', 'Type something else'], at: later(9000) }));
+      expect(next.pending).toMatchObject({ text: 'Quels extras ?', requestId: 'toolu_1', questions: questions.slice(1), source: 'hook' });
+      expect(reduce(next, ev('PanePrompt', { source: 'pane', kind: 'question', text: 'Quels extras ?', at: later(9100) }))).toBe(next);
+      const review = reduce(next, ev('PanePrompt', { source: 'pane', kind: 'question', text: 'Ready to submit your answers?', options: ['Submit answers', 'Cancel'], at: later(9500) }));
+      expect(review.pending).toMatchObject({ text: 'Ready to submit your answers?', options: ['Submit answers', 'Cancel'], source: 'pane' });
+      expect(review.pending?.questions).toBeUndefined();
+    });
+    it('is cleared by the PostToolUse of the whole call', () => {
+      expect(reduce(asked(), ev('PostToolUse', { tool: 'AskUserQuestion', at: later(6000) })).pending).toBeUndefined();
+    });
+  });
   it('question 1 answered from Ledge: the Notification that follows gives way to the next question the pane shows', () => {
     const asked = reduce(session('working'), ev('PreToolUse', { tool: 'AskUserQuestion', text: 'Quelle est la clé de la story ?', options: ['Hors story', 'Autre clé'] }));
     const decided = reduce(asked, ev('Decided', { source: 'daemon', at: later(8000) }));

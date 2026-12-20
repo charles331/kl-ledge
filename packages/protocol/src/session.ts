@@ -30,7 +30,8 @@ export const RUNNING_MAX = 20;
 export const SessionStateSchema = z.enum(['starting', 'working', 'waiting_input', 'waiting_permission', 'idle', 'exited', 'error']);
 export type SessionState = z.infer<typeof SessionStateSchema>;
 
-/** One question of OMP's `ask` tool: its choices (each may say more), whether several can be picked; a free answer is always possible. */
+/** One question of a form (OMP's `ask` tool, Claude Code's AskUserQuestion): its choices (each may say more), whether several can be
+ *  picked; a free answer is always possible. */
 export const AskQuestionSchema = z.object({
   id: z.string(), question: z.string(), header: z.string().optional(), multi: z.boolean().optional(),
   options: z.array(z.object({ label: z.string(), description: z.string().optional() }))
@@ -48,7 +49,8 @@ export const PendingSchema = z.object({
   optionDetails: z.array(z.string()).optional(),
   /** `rpc`: the harness's own protocol asked (OMP): answered on its request id, never by typing. */
   source: z.enum(['hook', 'pane', 'rpc']),
-  /** OMP: every question of one `ask` call, answered together with `session.answer`; `requestId` is the dialog it answers. */
+  /** A form: every question of one OMP `ask` call or Claude Code AskUserQuestion, answered together with `session.answer`;
+   *  `requestId` is the request it answers. */
   questions: z.array(AskQuestionSchema).optional(), requestId: z.string().optional(),
   /** Set when the request comes from a helper (subagent): it is routed through its parent. */
   helperId: z.string().optional(),

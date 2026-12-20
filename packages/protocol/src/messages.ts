@@ -70,7 +70,8 @@ export const SessionEventSchema = z.object({
   queue: z.array(z.object({ text: z.string(), mode: z.enum(['steer', 'follow_up']) })).optional(),
   /** AgentMessage: the harness's own message, its text so far (`streaming`) or whole. `messageId` is unique for the session's life. */
   messageId: z.string().optional(), streaming: z.boolean().optional(),
-  /** NativeRequest: the dialog's id, and OMP's `ask` questions when it is one. */
+  /** NativeRequest: the dialog's id, and OMP's `ask` questions when it is one. PreToolUse of a Claude Code AskUserQuestion that is
+   *  a form (several questions, or one taking several answers): its tool call's id and its questions. */
   requestId: z.string().optional(), questions: z.array(AskQuestionSchema).optional(),
   /** Stop: its text is already in the thread as AgentMessage cards, which the reply card must not repeat. */
   streamed: z.boolean().optional(),
@@ -345,8 +346,10 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('folder.create'), parent: z.string().min(1), name: z.string().min(1),
     /** As for `folder.list`: routing by the fleet, and the request its `folder.listing` answers. */ machineId: z.string().optional(), requestId: z.string().min(1).max(100).optional() }),
   /** `steer`: OMP only, redirect the turn running now instead of queueing the text after it. */
-  /** OMP's `ask`: the answers to every question of the dialog `requestId`, in order (`selected` labels, and/or free `text`); `cancel` declines it. */
-  z.object({ type: z.literal('session.answer'), id: z.string(), requestId: z.string().min(1).max(200), answers: z.array(z.object({ id: z.string(), selected: z.array(z.string().max(2000)).max(100), text: z.string().max(20000).optional() })).max(50), cancel: z.boolean().optional() }),
+  /** A form of questions (OMP's `ask`, a Claude Code AskUserQuestion of several questions or of one taking several answers): the
+   *  answers to every question of the request `requestId`, in order (`selected` labels, and/or free `text`); `cancel` declines it.
+   *  `by`: as session.decide's. */
+  z.object({ type: z.literal('session.answer'), id: z.string(), requestId: z.string().min(1).max(200), answers: z.array(z.object({ id: z.string(), selected: z.array(z.string().max(2000)).max(100), text: z.string().max(20000).optional() })).max(50), cancel: z.boolean().optional(), by: DecidedBySchema.optional() }),
   /** `by`: as session.decide's, who answers when the reply answers a request (set by the phone gateway for a device; absent, the PC). */
   z.object({ type: z.literal('session.reply'), id: z.string(), text: z.string(), attachments: z.array(AttachmentIdSchema).max(ATTACHMENTS_MAX).optional(), steer: z.boolean().optional(), by: DecidedBySchema.optional() }),
   /** A registry action run outside the chat (#93, the CLI): the daemon resolves `args` as it does a generic card's row, then
