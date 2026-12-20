@@ -1466,6 +1466,44 @@ describe('server', () => {
     });
   });
 
+  describe('Codex: its asynchronous questions are answered with one message (request_user_input_async)', () => {
+    const idle = readFileSync(new URL('./fixtures/panes/codex179-idle.txt', import.meta.url), 'utf8');
+    const questions = [
+      { id: '1', question: 'Choose a color', options: [{ label: 'Blue' }, { label: 'Green' }] },
+      { id: '2', question: 'Choose a size', options: [{ label: 'Small' }, { label: 'Large' }] }
+    ];
+    const pending = { kind: 'question' as const, text: 'Choose a color', tool: 'request_user_input_async', source: 'hook' as const, requestId: 'call_9', questions };
+    async function open() {
+      tmux = fakeTmux({ 'ledge-a': [idle] }); await srv.close();
+      srv = await startServer({ store, tmux, port: 0, untilMs: 300, verify: { attempts: 2, intervalMs: 20 } });
+      store.upsert(mk('a', { tool: 'codex', state: 'waiting_input', pending }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      return c;
+    }
+    it('types the answers as one message into the empty input box: no dialog is looked for', async () => {
+      const c = await open();
+      c.send({ type: 'session.answer', id: 'a', requestId: 'call_9', answers: [{ id: '1', selected: ['Blue'] }, { id: '2', selected: [], text: 'XL' }] });
+      await vi.waitFor(() => expect(store.get('a')?.pending).toBeUndefined(), { timeout: 3000 });
+      expect(tmux.sent).toEqual([['text', 'ledge-a', 'Choose a color → Blue · Choose a size → XL'], ['keys', 'ledge-a', 'Enter']]);
+      expect(store.get('a')?.lastAnswer).toMatchObject({ decision: 'accept', by: { kind: 'pc' } });
+      c.close();
+    });
+    it('declined, the card goes and nothing is typed', async () => {
+      const c = await open();
+      c.send({ type: 'session.answer', id: 'a', requestId: 'call_9', answers: [], cancel: true });
+      await vi.waitFor(() => expect(store.get('a')?.pending).toBeUndefined(), { timeout: 3000 });
+      expect(tmux.sent).toEqual([]);
+      c.close();
+    });
+    it('a reply of one\'s own answers them as a message too', async () => {
+      const c = await open();
+      c.send({ type: 'session.reply', id: 'a', text: 'Green, and small' });
+      await vi.waitFor(() => expect(store.get('a')?.pending).toBeUndefined(), { timeout: 3000 });
+      expect(tmux.sent).toEqual([['text', 'ledge-a', 'Green, and small'], ['keys', 'ledge-a', 'Enter']]);
+      c.close();
+    });
+  });
+
   describe('Claude Code 2.1.353: an MCP server\'s form waits in the terminal (docs/mockups/ledge-claude-mcp-forms.html)', () => {
     const pane = readFileSync(new URL('./fixtures/panes/claude2-353-mcp-form.txt', import.meta.url), 'utf8');
     const pending = { kind: 'question' as const, text: 'Sign in so I can read the internal documentation.', tool: 'docs', source: 'hook' as const,

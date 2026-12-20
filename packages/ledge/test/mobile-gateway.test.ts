@@ -1026,6 +1026,22 @@ describe('phone gateway: OMP requests answered with their own questions', () => 
     expect(g.dispatched).toEqual([]);
   });
 
+  it('Codex\'s questions, answered with a message, take their answers from the phone', async () => {
+    const g = setup();
+    const ASYNC: Pending = { kind: 'question', text: 'Choose a color', source: 'hook', tool: 'request_user_input_async', requestId: 'call_9',
+      questions: [{ id: '1', question: 'Choose a color', options: [{ label: 'Blue' }] }] };
+    g.sessions.set('x', mk('x', { tool: 'codex', state: 'waiting_input', pending: { ...ASYNC } }));
+    const m = { type: 'session.answer', op: randomUUID(), id: 'x', requestId: 'call_9', answers: [{ id: '1', selected: ['Blue'] }], expect: { kind: ASYNC.kind, text: ASYNC.text, key: pendingKey(ASYNC) } };
+    g.send('dev1', m);
+    await flush();
+    expect(final(g)).toEqual([{ type: 'operation.result', op: m.op, status: 'applied' }]);
+    expect(g.dispatched).toEqual([{ type: 'session.answer', id: 'x', requestId: 'call_9', answers: m.answers, by: { kind: 'device', id: 'dev1', name: 'dev1' } }]);
+    g.send('dev1', { type: 'snapshot.request' });
+    await flush();
+    const snap = g.got('dev1').find(x => x.type === 'snapshot');
+    expect(snap?.type === 'snapshot' && snap.capabilities.codex).toMatchObject({ questions: true });
+  });
+
   it('an answer to the ask of 2 questions reaches the local front with who answered, no field of the phone added', async () => {
     const g = omp();
     const m = answer({ cancel: true });

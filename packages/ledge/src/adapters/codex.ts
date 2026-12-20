@@ -368,6 +368,7 @@ function noteKeys(d: Dialog | null, note: string): KeyPlan {
 
 export const codexAdapter: Adapter = {
   tool: 'codex',
+  formsByMessage: true,
   detectPrompt,
   promptStillVisible,
   previewLines,

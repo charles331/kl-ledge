@@ -267,7 +267,7 @@ export function capabilities(): CapabilitiesByTool {
   for (const tool of ToolSchema.options as readonly Tool[]) {
     caps[tool] = tool === 'omp'
       ? { freeTextAnswer: false, decide: false, questions: true }
-      : { freeTextAnswer: !!adapterFor(tool).freeText, decide: true, questions: !!adapterFor(tool).answerPlan };
+      : { freeTextAnswer: !!adapterFor(tool).freeText, decide: true, questions: !!(adapterFor(tool).answerPlan || adapterFor(tool).formsByMessage) };
   }
   return caps;
 }

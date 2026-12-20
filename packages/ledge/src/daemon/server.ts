@@ -15,11 +15,11 @@ import { isPaneAddress, isSeatSession, type Tmux } from '../tmux.js';
 import { realProcesses, sameWhere, stopProcess, type Processes } from './processes.js';
 import { createAdopter, type AdoptOptions } from './adopt.js';
 import { adapterFor, type KeyPlan } from '../adapters/index.js';
-import { Refusal, STALE, UNCHECKED, bottomLines, dialogMismatch, flatten, truncatedEditMatches, type PanePromptMatch, type SubmitCheck } from '../adapters/types.js';
+import { Refusal, STALE, answersMessage, UNCHECKED, bottomLines, dialogMismatch, flatten, truncatedEditMatches, type PanePromptMatch, type SubmitCheck } from '../adapters/types.js';
 import { verifyGone } from '../adapters/verify.js';
 import { claudeGutter } from '../adapters/claude.js';
 import { DETECT_LINES } from './poller.js';
-import { answeredBy, codexAskOf, endsCodexAsk, isCodexAsk, pendingTool, sameCodexAsk } from './state.js';
+import { answeredBy, codexAskOf, endsCodexAsk, isAsyncAsk, isCodexAsk, pendingTool, sameCodexAsk } from './state.js';
 import { claudeOpenCall, claudeToolAnswered, claudeVersion, labelTranscript, resumeLabel } from './transcript.js';
 import { SHELL_TOOLS, startShellWatch } from './shell.js';
 import { agyHookEdit } from './files.js';
@@ -1215,7 +1215,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       if (!ref) return new Refusal('attachment missing', 'attachment_missing');
       refs.push(ref);
     }
-    if (refs.length > 0 && s.pending) return new Refusal('reply with images while a dialog is open', 'attachments_not_accepted');
+    // Codex's questions are answered by an ordinary message: no dialog waits for this one.
+    const dialog = isAsyncAsk(s.pending) ? undefined : s.pending;
+    if (refs.length > 0 && dialog) return new Refusal('reply with images while a dialog is open', 'attachments_not_accepted');
     // An image's path is typed after the text: after a `!`, it would become arguments of the command the person typed.
     if (refs.length > 0 && shellCommand(s, text) !== undefined) return new Refusal('a shell command (!) takes no image', 'attachments_not_accepted');
     if (backendOf(s) === 'omp-rpc') return replyOmp(s, text, how.steer === true, refs);
@@ -1229,14 +1231,14 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (slash) return new Refusal(slash.message, 'not_offered');
     // A question dialog is a select: typed text then Enter would silently pick the highlighted option, unless the
     // adapter knows the dialog's own free-text field.
-    const pending = s.pending; const adapter = adapterFor(s.tool);
+    const pending = dialog; const adapter = adapterFor(s.tool);
     if (pending?.kind === 'question' && !/^[1-9]$/.test(text.trim()) && !adapter.freeText) return new Refusal(FREE_TEXT, 'free_text');
     // With no pending (idle, your turn) the text goes to the input line: no prompt to check for.
     // Noted before typing: the agent's hook can land before the injection is verified.
     if (ids.length > 0) typed.set(id, { ids, at: Date.parse(now()) });
     // A reply that answers a request says who answered it, as a decision does: the device the gateway names, else the PC.
     const sentAt = now();
-    try { await injectAndVerify(id, pane => adapter.replyPlan(text, pending, pane || undefined), !!pending, undefined, pending ? how.by ?? { kind: 'pc' } : undefined); }
+    try { await injectAndVerify(id, pane => adapter.replyPlan(text, pending, pane || undefined), !!pending, undefined, s.pending ? how.by ?? { kind: 'pc' } : undefined); }
     catch (e) { typed.delete(id); throw e; }
     shellTyped(s, text, sentAt);
     return null;
@@ -2070,11 +2072,20 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         }
         if (s.source === 'hook_only') return refuse(readOnly(), msg.id);
         const pending = s.pending; const adapter = adapterFor(s.tool);
-        if (!pending?.questions?.length || !adapter.answerPlan) return refuse('this session has no set of questions to answer', msg.id);
+        const byMessage = isAsyncAsk(pending);
+        if (!pending?.questions?.length || (!adapter.answerPlan && !byMessage)) return refuse('this session has no set of questions to answer', msg.id);
         // The answers are for the form the user saw: another request (or none) since is refused before any key.
         if (pending.requestId !== msg.requestId) return refuse(new Refusal(STALE, 'stale'), msg.id);
         await asides?.cancel(s.id);
         const { answers, cancel } = msg;
+        if (byMessage) {
+          // Codex's questions wait for no dialog: declined, the card goes and Codex is told nothing; answered, the answers go as
+          // one message at the input box, which the next prompt's hook ends.
+          if (cancel) { store.apply(msg.id, { name: 'Decided', at: now(), source: 'daemon', decision: 'deny', by: msg.by ?? { kind: 'pc' } }); return; }
+          const text = answersMessage(pending.questions, answers);
+          await injectAndVerify(msg.id, pane => adapter.replyPlan(text, undefined, pane || undefined), false, 'accept', msg.by ?? { kind: 'pc' });
+          return;
+        }
         // Typed in the terminal like a decision: what it answered lands in the thread through the `Decided` it carries.
         await injectAndVerify(msg.id, pane => adapter.answerPlan!(pending, answers, cancel === true, pane), true, cancel ? 'deny' : 'accept', msg.by ?? { kind: 'pc' });
         return;

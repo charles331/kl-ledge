@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { formatWho } from '../src/cli/who.js';
 import { CAPTURE_RAW_MAX, MESSAGE_MAX } from '@ledge/protocol';
-import { mapClaudeHook, mapHook, mapCursorHook, runHook, codexLedgeId, underCodexDaemon, identityContext, tasksContext, routinesContext, REPLY_MAX, INPUT_MAX, toolOutput, trimInput } from '../src/cli/hook.js';
+import { mapClaudeHook, mapHook, mapCursorHook, runHook, codexLedgeId, underCodexDaemon, identityContext, tasksContext, routinesContext, REPLY_MAX, INPUT_MAX, questionReplyText, toolOutput, trimInput } from '../src/cli/hook.js';
 import type { Routine, Session, Weekday } from '@ledge/protocol';
 import { startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
@@ -258,6 +258,21 @@ describe('mapHook codex', () => {
     const tool_input = { questions: [{ header: 'Banner color', id: 'banner_color', question: 'Which color should the banner be?', options: [{ label: 'Blue (Recommended)', description: 'calm' }, { label: 'Red', description: 'bold' }] }] };
     const m = mapHook('codex', 'PreToolUse', codex({ tool_name: 'request_user_input', tool_input }), at);
     expect(m?.event).toEqual({ name: 'PreToolUse', at, source: 'hook', agentSessionId: '01a12b05-ecd8', tool: 'request_user_input', text: 'Which color should the banner be?', options: ['Blue (Recommended)', 'Red'], optionDetails: ['calm', 'bold'], toolInput: tool_input });
+  });
+  // Codex CLI 0.163 to 0.179 (seen in tmux, 2026-12-20): its questions are a tool that returns at once.
+  it('maps request_user_input_async to a form, whatever the number of its questions', () => {
+    const tool_input = { questions: [{ title: 'Choose a color', options: ['Blue', 'Green'] }, { title: 'Anything else?' }] };
+    const m = mapHook('codex', 'PreToolUse', codex({ tool_name: 'request_user_input_async', tool_input, tool_use_id: 'call_45d7' }), at);
+    expect(m?.event).toEqual({ name: 'PreToolUse', at, source: 'hook', agentSessionId: '01a12b05-ecd8', tool: 'request_user_input_async', text: 'Choose a color', requestId: 'call_45d7',
+      questions: [{ id: '1', question: 'Choose a color', options: [{ label: 'Blue' }, { label: 'Green' }] }, { id: '2', question: 'Anything else?', options: [] }], toolUseId: 'call_45d7', toolInput: tool_input });
+    const one = mapHook('codex', 'PreToolUse', codex({ tool_name: 'request_user_input_async', tool_input: { questions: [{ title: 'Choose a size', options: ['S'] }] }, tool_use_id: 'c2' }), at);
+    expect(one?.event).toMatchObject({ requestId: 'c2', questions: [{ id: '1', question: 'Choose a size', options: [{ label: 'S' }] }] });
+  });
+  it('shows the answers of Codex\'s questions panel as « question → answer » lines', () => {
+    const prompt = '<send_user_message_question_reply>\n[{"answer":"Blue","question":"What color should the banner be?","questionItemId":"[\\"request_user_input_async\\",\\"call_5e81\\",0]"}]\n</send_user_message_question_reply>';
+    expect(mapHook('codex', 'UserPromptSubmit', codex({ prompt }), at)?.event).toMatchObject({ name: 'UserPromptSubmit', text: 'What color should the banner be? → Blue' });
+    expect(questionReplyText('<send_user_message_question_reply>not json</send_user_message_question_reply>')).toBeUndefined();
+    expect(questionReplyText('Blue, Large')).toBeUndefined();
   });
   it('maps Stop with its last message, and a null one to a bare Stop', () => {
     expect(mapHook('codex', 'Stop', codex({ stop_hook_active: false, last_assistant_message: 'Created `hello.txt`.' }), at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: '01a12b05-ecd8', text: 'Created `hello.txt`.' });
