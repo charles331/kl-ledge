@@ -38,7 +38,9 @@ export const PROTOCOL_PORT = 47831;
 export { RefusalCodeSchema, type RefusalCode } from './refusal.js';
 
 export const SessionEventSchema = z.object({
-  name: z.enum(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd', 'PaneChanged', 'PaneGone', 'PanePrompt', 'PaneIdle', 'InjectFailed', 'Decided', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PaneTitle', 'Renamed', 'NativeRequest', 'AgentMessage', 'QueueUpdate', 'PaneUnreadable', 'PaneReadable']),
+  name: z.enum(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd', 'PaneChanged', 'PaneGone', 'PanePrompt', 'PaneIdle', 'InjectFailed', 'Decided', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PaneTitle', 'Renamed', 'NativeRequest', 'AgentMessage', 'QueueUpdate', 'PaneUnreadable', 'PaneReadable',
+    /** Claude Code: an MCP server's form or link (`tool` the server, `toolInput` its mode, link and fields), a call auto mode refused. */
+    'Elicitation', 'PermissionDenied']),
   at: z.string().datetime(),
   source: z.enum(['hook', 'pane', 'daemon']),
   tool: z.string().optional(),
@@ -47,6 +49,8 @@ export const SessionEventSchema = z.object({
   /** Each option's description, by index ('' when it has none); left out when no option has one. */
   optionDetails: z.array(z.string()).optional(),
   kind: z.enum(['question', 'permission', 'plan', 'diff']).optional(),
+  /** Notification: Claude Code's `notification_type` (permission_prompt, idle_prompt, elicitation_dialog, …), as it named it. */
+  notice: z.string().max(60).optional(),
   /** PanePrompt: what to review in full before deciding (a plan read in the terminal), when `text` is its summary. */
   body: z.string().optional(),
   /** PanePrompt: per-request offer overrides when a specific dialog does not support `always` or a refusal `note`. */

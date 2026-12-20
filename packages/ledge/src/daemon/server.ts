@@ -1927,6 +1927,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (ev.name === 'SessionStart' && ev.fresh && existing?.agentSessionId && ev.agentSessionId && ev.agentSessionId !== existing.agentSessionId
           && (existing.state === 'idle' || existing.state === 'error')) { ev = { ...ev, cleared: true }; msg.event = ev; }
         const toolOfSession = existing?.tool ?? msg.agent;
+        // Neither is shown yet (docs/mockups/ledge-claude-mcp-forms.html waits for the owner): the daemon's log keeps them.
+        if (ev.name === 'Elicitation') log(`session ${msg.id}: MCP server ${ev.tool ?? '?'} asks in the terminal (${String(ev.toolInput?.mode ?? 'form')})`);
+        if (ev.name === 'PermissionDenied') log(`session ${msg.id}: auto mode refused ${ev.tool ?? '?'}${ev.error ? `: ${ev.error.slice(0, 120)}` : ''}`);
         // Track full agy file edits from PreToolUse so tall truncated edit dialogs can show the complete scrollable diff.
         if (toolOfSession === 'agy' && !ev.helperId) {
           if (ev.name === 'PreToolUse' && (ev.tool === 'edit_file' || ev.tool === 'write_file')) {

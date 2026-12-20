@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Formulaires MCP et refus du mode auto</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;650&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Ce que Claude Code demande hors des dialogues que Ledge sait déjà lire (lot C, 2026-12-20) : le formulaire ou le lien d'un
+   serveur MCP (hook Elicitation), un appel refusé par le mode auto (hook PermissionDenied). Base : la carte de demande du fil
+   Cowork (PendingCard, thread-cowork.css), habillage Atelier palette « Établi » (tokens de docs/mockups/ide-atelier/atelier.css). */
+:root{ --at-base:#221f1b; --at-coral:#f27a63; --at-b:oklch(from var(--at-base) l min(c, .04) h);
+  --at-pane:var(--at-b); --at-side:oklch(from var(--at-b) calc(l - .018) c h); --at-well:oklch(from var(--at-b) calc(l - .04) c h);
+  --at-bench:oklch(from var(--at-b) calc(l - .068) calc(c * .9) h); --at-card:oklch(from var(--at-b) calc(l + .04) c h); --at-raise:oklch(from var(--at-b) calc(l + .075) c h);
+  --at-ink:oklch(from var(--at-b) .95 calc(c * .9 + .004) h); --at-ink2:oklch(from var(--at-b) .69 calc(c + .004) h);
+  --at-line:oklch(from var(--at-ink) l c h / .09); --at-line2:oklch(from var(--at-ink) l c h / .17);
+  --field:var(--at-well); --note:#a78bfa; --warn:#e0b04f; --ok:#5fb98b; --bad:#f08a7a; color-scheme:dark }
+:root[data-theme="light"]{ --at-base:#fbf7f1; --at-coral:#d6543d; --at-b:oklch(from var(--at-base) l min(c, .028) h);
+  --at-side:oklch(from var(--at-b) calc(l - .025) c h); --at-well:oklch(from var(--at-b) calc(l - .035) c h); --at-bench:oklch(from var(--at-b) calc(l - .08) calc(c * 1.1) h);
+  --at-card:oklch(from var(--at-b) min(1, l + .02) calc(c * .5) h); --at-raise:oklch(from var(--at-b) calc(l - .055) c h);
+  --at-ink:oklch(from var(--at-b) .24 calc(c + .012) h); --at-ink2:oklch(from var(--at-b) .52 calc(c + .012) h);
+  --at-line:oklch(from var(--at-ink) l c h / .11); --at-line2:oklch(from var(--at-ink) l c h / .2);
+  --field:var(--at-card); --note:#7c3aed; --warn:#a8730f; --ok:#2f8f5f; --bad:#b9382a; color-scheme:light }
+*{box-sizing:border-box}
+body{margin:0;font-family:'Geist','Segoe UI',system-ui,sans-serif;background:var(--at-bench);color:var(--at-ink);font-size:13px;line-height:18px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0}
+code{font-family:'Geist Mono',monospace;font-size:11.5px}
+header.bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 20px;background:var(--at-side);border-bottom:1px solid var(--at-line)}
+header.bar h1{font-size:14px;font-weight:600;margin:0}
+header.bar .sub{color:var(--at-ink2);font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--at-line2);border-radius:7px;overflow:hidden}
+.seg button{padding:3px 10px;font-size:12px;color:var(--at-ink2);cursor:pointer}
+.seg button.on{background:var(--at-raise);color:var(--at-ink)}
+main{padding:20px;display:flex;flex-direction:column;gap:18px;max-width:1120px;margin:0 auto}
+.card{background:var(--at-pane);border:1px solid var(--at-line);border-radius:12px;overflow:hidden}
+.card>h2{font-size:12.5px;font-weight:600;margin:0;padding:10px 14px 0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.card>h2 .n{font-family:'Geist Mono',monospace;font-size:11px;color:var(--at-ink2)}
+.card .why{padding:4px 14px 10px;color:var(--at-ink2);font-size:12px}
+.card .why b{color:var(--at-ink);font-weight:500}
+.tag{font-size:10.5px;border-radius:8px;padding:0 6px;border:1px solid;color:var(--note);border-color:color-mix(in srgb,var(--note) 45%,transparent)}
+.tag.reco{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 50%,transparent)}
+.scene{border-top:1px solid var(--at-line);background:var(--at-bench);padding:16px;display:flex;gap:16px;justify-content:center;flex-wrap:wrap}
+.col{width:520px;display:flex;flex-direction:column;gap:10px}
+/* La question en attente (carte de demande, fil Cowork). */
+.ask{border:1px solid color-mix(in srgb,var(--at-coral) 45%,var(--at-line));background:color-mix(in srgb,var(--at-coral) 10%,var(--at-pane));border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:12.5px}
+.ask .h{display:flex;gap:8px;align-items:center;color:var(--at-ink2);font-size:12px}
+.ask .h b{color:var(--at-ink);font-weight:500}
+.ask .lg{width:14px;height:14px;border-radius:4px;background:#5fb98b}
+.opts{display:flex;flex-direction:column;gap:5px}
+.opt{display:flex;gap:8px;align-items:center;border:1px solid var(--at-line2);border-radius:8px;padding:5px 8px;background:var(--at-card)}
+.opt kbd{font:10.5px 'Geist Mono',monospace;border:1px solid var(--at-line2);border-radius:4px;padding:0 5px;color:var(--at-ink2)}
+/* Ce que la maquette ajoute : la carte d'une demande MCP, un champ en lecture, la ligne d'un refus du mode auto. */
+.ask .msg{color:var(--at-ink)}
+.ask .srv{font:11px 'Geist Mono',monospace;color:var(--at-ink2)}
+.fields{display:flex;flex-direction:column;gap:6px}
+.fld{display:flex;flex-direction:column;gap:3px}
+.fld label{font-size:11.5px;color:var(--at-ink2)}
+.fld label .req{color:var(--at-coral)}
+.fld .in{border:1px solid var(--at-line2);border-radius:8px;padding:5px 8px;background:var(--at-card);min-height:28px;color:var(--at-ink2)}
+.fld .in.ro{background:transparent;border-style:dashed}
+.acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{border-radius:8px;padding:5px 12px;font-size:12.5px;cursor:pointer;border:1px solid var(--at-line2)}
+.btn.pri{background:var(--at-coral);border-color:var(--at-coral);color:#1b1410}
+:root[data-theme="light"] .btn.pri{color:#fff}
+.btn.link{border:0;color:var(--at-ink2);padding:5px 4px}
+.note{font-size:11.5px;color:var(--at-ink2)}
+.url{font:11.5px 'Geist Mono',monospace;color:var(--at-ink);background:var(--at-well);border-radius:6px;padding:4px 8px;word-break:break-all}
+.row{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;padding:6px 10px;border-radius:10px;border:1px solid color-mix(in srgb,var(--warn) 40%,var(--at-line));background:color-mix(in srgb,var(--warn) 8%,var(--at-pane))}
+.row .ic{color:var(--warn);font-weight:600}
+.row code{background:var(--at-well);border-radius:5px;padding:0 5px}
+.row .why2{color:var(--at-ink2)}
+.turn{font-size:12.5px;color:var(--at-ink2);padding:2px 2px}
+.tree{width:260px;background:var(--at-side);border:1px solid var(--at-line);border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:2px}
+.tree .it{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:6px;font-size:12.5px}
+.tree .it.sel{background:var(--at-raise)}
+.tree .dot{width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.tree .at-tag{margin-left:auto;font-size:10.5px;border:1px solid var(--at-line2);border-radius:8px;padding:0 6px;color:var(--at-ink2)}
+section.fiche{background:var(--at-pane);border:1px solid var(--at-line);border-radius:12px;padding:14px 18px;font-size:12.5px}
+section.fiche h2{font-size:13px;margin:0 0 6px}
+section.fiche table{border-collapse:collapse;width:100%;font-size:12px}
+section.fiche td,section.fiche th{border-top:1px solid var(--at-line);padding:5px 8px;text-align:left;vertical-align:top}
+section.fiche th{color:var(--at-ink2);font-weight:500}
+section.fiche ol{margin:6px 0 0;padding-left:20px}section.fiche li{margin:6px 0}
+@media (max-width:600px){main{padding:12px}.col{width:100%}}
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1 id="h1"></h1><span class="sub" id="hsub"></span><span style="flex:1"></span>
+  <span class="seg" id="theme"><button data-v="dark">Sombre</button><button data-v="light">Clair</button></span>
+  <span class="seg" id="lang"><button data-v="fr">FR</button><button data-v="en">EN</button></span>
+</header>
+<main id="main"></main>
+<script>
+const T = {
+  fr: { h1:'Formulaires MCP et refus du mode auto', hsub:'Lot C des communications Claude → Ledge. Rien de cela n’est affiché aujourd’hui. À valider par l’utilisateur.',
+    waits:(s,srv)=>`${s} attend ta réponse à ${srv}`, opens:(s,srv)=>`${s} : ${srv} te demande d’ouvrir une page`,
+    msg:'Connecte-toi pour que je lise la documentation interne.', token:'Jeton d’accès', space:'Espace', terminal:'Ouvrir le terminal',
+    onlyTerm:'Ce formulaire se remplit dans le terminal.', send:'Envoyer', decline:'Refuser', page:'Ouvrir la page', done:'C’est fait',
+    denied:'Le mode auto a refusé', because:'Raison :', reason:'commande destructive', after:'Claude continue sans : il te le dira dans sa réponse.',
+    tagQ:'Question', tagF:'Formulaire', more:'Pourquoi ?' },
+  en: { h1:'MCP forms and auto mode refusals', hsub:'Lot C of the Claude → Ledge communications. None of this is shown today. For the user to validate.',
+    waits:(s,srv)=>`${s} waits for your answer to ${srv}`, opens:(s,srv)=>`${s}: ${srv} asks you to open a page`,
+    msg:'Sign in so I can read the internal documentation.', token:'Access token', space:'Space', terminal:'Open the terminal',
+    onlyTerm:'This form is filled in the terminal.', send:'Send', decline:'Decline', page:'Open the page', done:'Done',
+    denied:'Auto mode refused', because:'Reason:', reason:'destructive command', after:'Claude goes on without it: it will say so in its reply.',
+    tagQ:'Question', tagF:'Form', more:'Why?' }
+};
+let L = 'fr';
+const t = () => T[L];
+const F = () => L==='fr';
+const head = (txt) => `<div class="h"><span class="lg"></span><b>${txt}</b></div>`;
+const fields = (ro) => { const x = t(); return `<div class="fields"><div class="fld"><label>${x.token} <span class="req">*</span></label><div class="in ${ro?'ro':''}">${ro?'':'&nbsp;'}</div></div><div class="fld"><label>${x.space}</label><div class="in ${ro?'ro':''}">${ro?'':'&nbsp;'}</div></div></div>`; };
+const formRO = () => { const x = t(); return `<div class="ask">${head(x.waits('Pim','docs'))}<div class="msg">${x.msg}</div>${fields(true)}<div class="note">${x.onlyTerm}</div><div class="acts"><button class="btn pri">${x.terminal}</button></div></div>`; };
+const formRW = () => { const x = t(); return `<div class="ask">${head(x.waits('Pim','docs'))}<div class="msg">${x.msg}</div>${fields(false)}<div class="acts"><button class="btn pri">${x.send}</button><button class="btn link">${x.decline}</button></div></div>`; };
+const urlCard = () => { const x = t(); return `<div class="ask">${head(x.opens('Pim','docs'))}<div class="msg">${x.msg}</div><div class="url">https://docs.example.test/oauth/authorize?client=claude-code</div><div class="acts"><button class="btn pri">${x.page}</button><button class="btn link">${x.terminal}</button></div></div>`; };
+const deniedRow = () => { const x = t(); return `<div class="turn">● ${F()?'Je nettoie le dossier de build.':'Cleaning the build folder.'}</div><div class="row"><span class="ic">⊘</span><div><div><b>${x.denied}</b> · Bash <code>rm -rf build</code></div><div class="why2">${x.because} ${x.reason}. ${x.after}</div></div></div>`; };
+const tree = (tag) => `<div class="tree"><div class="it"><span class="dot" style="background:var(--ok)"></span>Nova</div><div class="it sel"><span class="dot"></span>Pim<span class="at-tag">${tag}</span></div><div class="it"><span class="dot" style="background:var(--ok)"></span>Rex</div></div>`;
+
+function cards(){
+  const x = t(), fr = F(), C = [];
+  C.push({tag:fr?'recommandé':'recommended', reco:true, title:fr?'1A · Formulaire MCP : la carte le montre, le terminal le remplit (recommandé)':'1A · MCP form: the card shows it, the terminal fills it (recommended)',
+    why:fr?`Un serveur MCP demande des champs (hook <code>Elicitation</code>, mode <code>form</code>). La carte de demande dit qui attend, ce que le serveur écrit et quels champs il veut (<span style="color:var(--at-coral)">*</span> : obligatoire), en lecture seule. Un seul bouton : ouvrir le terminal de la session. Le terminal garde son formulaire, rien ne change pour qui y répond.`:`An MCP server asks for fields (<code>Elicitation</code> hook, <code>form</code> mode). The request card says who waits, what the server writes and which fields it wants (<span style="color:var(--at-coral)">*</span>: required), read-only. One button: open the session's terminal. The terminal keeps its form.`,
+    scene:`<div class="col">${formRO()}</div>`});
+  C.push({tag:'1B', title:fr?'1B · Formulaire MCP rempli dans Ledge':'1B · MCP form filled in Ledge',
+    why:fr?`Les champs se remplissent sur la carte et le hook répond au serveur (<code>action: accept</code> et le contenu). Contrepartie mesurée sur les questions : <b>tant que Ledge attend, le formulaire n’apparaît pas dans le terminal</b>. À réserver aux formulaires que tu remplis toujours depuis Ledge.`:`The fields are filled on the card and the hook answers the server (<code>action: accept</code> and the content). The cost, as for questions: <b>while Ledge waits, the form does not appear in the terminal</b>.`,
+    scene:`<div class="col">${formRW()}</div>`});
+  C.push({tag:'2', title:fr?'2 · Lien MCP (mode url) : ouvrir la page':'2 · MCP link (url mode): open the page',
+    why:fr?`Le serveur demande d’ouvrir une page (connexion OAuth…). La carte montre l’adresse entière, et « Ouvrir la page » l’ouvre dans le navigateur. Claude reprend seul quand le serveur a sa réponse ; « Ouvrir le terminal » reste là si la page ne suffit pas.`:`The server asks to open a page (OAuth sign-in…). The card shows the whole address, and “Open the page” opens it in the browser. Claude goes on by itself once the server has its answer.`,
+    scene:`<div class="col">${urlCard()}</div>`});
+  C.push({tag:'3', title:fr?'3 · Un appel refusé par le mode auto, dans le fil':'3 · A call auto mode refused, in the thread',
+    why:fr?`Le mode auto refuse un appel (hook <code>PermissionDenied</code>) : rien à décider, Claude continue. Une ligne dans le fil, à l’endroit de l’appel, dit ce qui a été refusé et pourquoi, pour qu’on ne le découvre pas seulement dans la réponse.`:`Auto mode refuses a call (<code>PermissionDenied</code> hook): nothing to decide, Claude goes on. One line in the thread, where the call was, says what was refused and why.`,
+    scene:`<div class="col">${deniedRow()}</div>`});
+  C.push({tag:'4', title:fr?'4 · L’étiquette dans l’arbre pendant un formulaire MCP':'4 · The tree tag during an MCP form',
+    why:fr?`À gauche, l’étiquette existante « Question » (recommandé : aucun texte nouveau, c’est bien une question qui attend la personne). À droite, une étiquette « Formulaire » qui le distingue.`:`Left, the existing “Question” tag (recommended: no new text). Right, a “Form” tag that tells it apart.`,
+    scene:`${tree(x.tagQ)}${tree(x.tagF)}`});
+  return C;
+}
+function fiche(){
+  const fr = F();
+  return `<section class="fiche"><h2>${fr?'Fiche (dev)':'Sheet (dev)'}</h2><table>
+  <tr><th>${fr?'Écran':'Screen'}</th><th>${fr?'Règle':'Rule'}</th></tr>
+  <tr><td>1A</td><td>${fr?'<code>Elicitation</code> (mode <code>form</code>) devient une demande <code>question</code> de la session, source <code>hook</code>, ses champs lus dans <code>requested_schema</code> (titre, obligatoire) ; un seul bouton qui ouvre le terminal. Effacée par <code>Notification elicitation_response</code>, la reprise du tour ou la fin de la session.':'<code>Elicitation</code> (<code>form</code> mode) becomes a <code>question</code> request of the session; its fields read from <code>requested_schema</code>; one button that opens the terminal. Cleared by <code>Notification elicitation_response</code>, the turn going on, or the session ending.'}</td></tr>
+  <tr><td>1B</td><td>${fr?'Le hook attend la réponse de Ledge puis renvoie <code>hookSpecificOutput {action, content}</code> ; refuser renvoie <code>decline</code>. Délai du hook à fixer (au-delà, le formulaire revient au terminal).':'The hook waits for Ledge’s answer then returns <code>hookSpecificOutput {action, content}</code>; declining returns <code>decline</code>. Hook timeout to set (past it, the form goes back to the terminal).'}</td></tr>
+  <tr><td>2</td><td>${fr?'Mode <code>url</code> : l’adresse entière, jamais raccourcie ; « Ouvrir la page » passe par l’ouverture de lien existante de Desktop.':'<code>url</code> mode: the whole address, never shortened; “Open the page” goes through Desktop’s existing link opening.'}</td></tr>
+  <tr><td>3</td><td>${fr?'<code>PermissionDenied</code> : une ligne du fil (outil, ce qu’il aurait fait, raison), sans action.':'<code>PermissionDenied</code>: one thread line (tool, what it would have done, reason), no action.'}</td></tr>
+  <tr><td>${fr?'Partout':'Everywhere'}</td><td>${fr?'Textes en français et en anglais dans le catalogue i18n ; même chose sur le téléphone, dans sa carte de demande.':'Texts in French and English in the i18n catalogue; the same on the phone, in its request card.'}</td></tr>
+  </table>
+  <h2 style="margin-top:14px">${fr?'Questions pour l’utilisateur':'Questions for the user'}</h2>
+  <ol>
+  <li>${fr?'<b>Formulaire MCP</b> : 1A) montré sur la carte, rempli dans le terminal (recommandé) ; 1B) rempli dans Ledge, invisible dans le terminal pendant l’attente.':'<b>MCP form</b>: 1A) shown on the card, filled in the terminal (recommended); 1B) filled in Ledge, hidden from the terminal while it waits.'}</li>
+  <li>${fr?'<b>Lien MCP</b> (2) et <b>refus du mode auto</b> (3) : comme montrés ?':'<b>MCP link</b> (2) and <b>auto mode refusal</b> (3): as shown?'}</li>
+  <li>${fr?'<b>Étiquette dans l’arbre</b> (4) : « Question » (recommandé) ou « Formulaire » ?':'<b>Tree tag</b> (4): “Question” (recommended) or “Form”?'}</li>
+  </ol></section>`;
+}
+function render(){
+  const x = t();
+  document.getElementById('h1').textContent = x.h1;
+  document.getElementById('hsub').textContent = x.hsub;
+  document.getElementById('main').innerHTML = cards().map((c,i)=>`<article class="card" id="s${i+1}"><h2><span class="n">${i+1}</span>${c.title}<span class="tag ${c.reco?'reco':''}">${c.tag}</span></h2><div class="why">${c.why}</div><div class="scene">${c.scene}</div></article>`).join('') + fiche();
+}
+function set(kind, v){
+  if (kind==='theme') document.documentElement.dataset.theme = v; else { L = v; document.documentElement.lang = v; }
+  document.querySelectorAll(`#${kind} button`).forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  render();
+}
+document.getElementById('theme').addEventListener('click', e => { if (e.target.dataset.v) set('theme', e.target.dataset.v); });
+document.getElementById('lang').addEventListener('click', e => { if (e.target.dataset.v) set('lang', e.target.dataset.v); });
+const qs = new URLSearchParams(location.search);
+set('theme', qs.get('theme')==='light'?'light':'dark'); set('lang', qs.get('lang')==='en'?'en':'fr');
+</script>
+</body>
+</html>

@@ -383,6 +383,14 @@ describe('reduce: post-tool events', () => {
     const s = reduce(session('working'), ev('PermissionRequest', { tool: 'Edit', text: 'a.ts' }));
     expect(reduce(s, ev('PostToolUse', { tool: 'Edit', at: later(6000) })).pending).toBeUndefined();
   });
+  it('an MCP form or a call auto mode refused is activity: no request, no state of its own', () => {
+    const s = session('working');
+    for (const name of ['Elicitation', 'PermissionDenied'] as const) {
+      const next = reduce(s, ev(name, { tool: 'docs', text: 'Connecte-toi', at: later(3000) }));
+      expect(next).toMatchObject({ state: 'working', lastActivityAt: later(3000), lastHookAt: later(3000) });
+      expect(next.pending).toBeUndefined();
+    }
+  });
   it('PostToolUse of AskUserQuestion clears a question pending', () => {
     const s = reduce(session('working'), ev('PreToolUse', { tool: 'AskUserQuestion', text: 'Which?', options: ['a'] }));
     const next = reduce(s, ev('PostToolUse', { tool: 'AskUserQuestion', at: later(6000) }));

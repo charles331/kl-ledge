@@ -277,8 +277,20 @@ function mapEvent(eventName: string, p: Payload, at: string, launched: boolean):
     case 'Notification': {
       const type = str(p.notification_type) ?? '';
       const message = str(p.message) ?? '';
-      const kind = type === 'permission_prompt' || /permission/i.test(message) ? 'permission' : undefined;
-      return { name: 'Notification', ...base, kind, text: message };
+      // Its type says what it is (a teammate's notice may speak of permission too); only without one does the message say it.
+      const kind = type ? (type === 'permission_prompt' ? 'permission' : undefined) : /permission/i.test(message) ? 'permission' : undefined;
+      return { name: 'Notification', ...base, ...(kind ? { kind } : {}), ...(type ? { notice: type.slice(0, 60) } : {}), text: message };
+    }
+    case 'Elicitation': {
+      // An MCP server's form or link, which the terminal shows: what it asks for is kept, nothing is answered here.
+      const mode = str(p.mode) || undefined; const url = str(p.url) || undefined;
+      const schema = p.requested_schema && typeof p.requested_schema === 'object' ? p.requested_schema : undefined;
+      const asked = trimInput({ ...(mode ? { mode } : {}), ...(url ? { url } : {}), ...(schema ? { requested_schema: schema } : {}) }, INPUT_MAX);
+      return { name: 'Elicitation', ...base, ...(str(p.mcp_server_name) ? { tool: str(p.mcp_server_name)! } : {}), text: str(p.message) ?? '', ...(asked ? { toolInput: asked } : {}) };
+    }
+    case 'PermissionDenied': {
+      const reason = str(p.reason) || str(p.message) || undefined;
+      return { name: 'PermissionDenied', ...base, tool, text: describeTool(tool, p.tool_input), ...call, ...(reason ? { error: reason.slice(0, 300) } : {}) };
     }
     default: return null;
   }

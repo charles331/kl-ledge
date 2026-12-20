@@ -552,6 +552,9 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       if (s.pending) return s;
       return { ...s, state: 'waiting_input', pending: pendingFor(ev)!, lastActivityAt: at };
     }
+    // An MCP server's form waits in the terminal, a call auto mode refused is over: activity, no request of Ledge's (none is shown yet).
+    case 'Elicitation':
+    case 'PermissionDenied': return { ...s, lastHookAt: at, lastActivityAt: at };
     case 'SessionStart':
     case 'UserPromptSubmit':
     case 'PreToolUse':
