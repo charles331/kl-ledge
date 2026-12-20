@@ -26,10 +26,16 @@ export interface TabMenuProps {
   onOpenSession?(id: string): void;
   /** « Diviser à droite »; absent in a detached window (v27: one group there). */
   onSplit?(): void; onClose(): void; onCloseOthers(): void; onDismiss(): void;
+  /** #128 « Pages »: « Ouvrir dans une nouvelle fenêtre »; absent for the only tab of a detached window (it is one already). */
+  onNewWindow?(): void;
+  /** The windows already open other than the tab's: « Déplacer vers « name » », the main window (name null) as « Ramener ». */
+  windows?: readonly { id: string; name: string | null; onSelect(): void }[];
+  /** « Regrouper les onglets du groupe dans une nouvelle fenêtre »: a main-window group of several tabs. */
+  onDetachGroup?(): void;
 }
 
 /** A tab's right-click menu (mockup `tabctx`). A session or seat names itself and offers the view toggle (`onView` absent
- *  when it has no terminal to switch to); every tab offers « Diviser à droite » (Ctrl \), « Fermer l'onglet », and « Fermer les autres » when others share its group.
+ *  when it has no terminal to switch to); every tab offers « Diviser à droite » (Ctrl \), the windows it can go to (#128 « Pages »), « Fermer l'onglet », and « Fermer les autres » when others share its group.
  *  An IDE session tab has no heading row (lot 3, option A): what it said that the bar does not is here, a relief under way
  *  and the Story / Objectif as lines under the name, the external terminal and the relief's sessions as entries. */
 export function TabMenu(p: TabMenuProps): JSX.Element {
@@ -70,6 +76,10 @@ export function TabMenu(p: TabMenuProps): JSX.Element {
           <small aria-hidden="true"><Kbd>{t.ide.splitKey}</Kbd></small>
         </MenuItem>
       )}
+      {p.onNewWindow && <MenuItem onSelect={p.onNewWindow}><span><Icon d={SHELL_ICONS.detach} size={14} />{t.ide.windows.newWindow}</span></MenuItem>}
+      {p.windows?.map(win => <MenuItem key={win.id} onSelect={win.onSelect}><span>{win.name === null ? t.ide.windows.toMain : t.ide.windows.moveTo(win.name)}</span></MenuItem>)}
+      {p.onDetachGroup && <MenuItem onSelect={p.onDetachGroup}><span>{t.ide.windows.detachGroup}</span></MenuItem>}
+      {(p.onNewWindow || !!p.windows?.length || p.onDetachGroup) && <hr />}
       <MenuItem onSelect={p.onClose}><span>{t.ide.closeThisTab}</span></MenuItem>
       {p.others && <MenuItem onSelect={p.onCloseOthers}><span>{t.ide.closeOthers}</span></MenuItem>}
     </Menu>

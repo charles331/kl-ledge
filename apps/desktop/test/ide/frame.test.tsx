@@ -473,6 +473,17 @@ describe('split and the empty group (lot 3)', () => {
     await waitFor(() => expect(groupviews()).toHaveLength(2));
     expect(within(groupviews()[1]!).getByRole('button', { name: 'Terminal · Otto' })).toBeVisible();
   });
+
+  it('#128: the tab menu offers a new window and, beside other tabs, the whole group in one; no window to move to yet', async () => {
+    const { tree, user } = await mount();
+    await user.dblClick(tree.getByRole('button', { name: /^Otto/ }));
+    await waitFor(() => expect(activeTab()).toHaveAccessibleName('Otto'));
+    fireEvent.contextMenu(tabs().find(t => t.getAttribute('aria-label') === 'Otto')!);
+    const menu = within(await screen.findByRole('menu', { name: /Otto/ }));
+    expect(menu.getByRole('menuitem', { name: 'Ouvrir dans une nouvelle fenêtre' })).toBeInTheDocument();
+    expect(menu.getByRole('menuitem', { name: 'Regrouper les onglets du groupe dans une nouvelle fenêtre' })).toBeInTheDocument();
+    expect(menu.queryByRole('menuitem', { name: /Déplacer vers|Ramener/ })).toBeNull();
+  });
 });
 
 describe('tab shortcuts and closing an empty group (lot 3 follow-up)', () => {

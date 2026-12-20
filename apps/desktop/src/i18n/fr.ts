@@ -1792,7 +1792,12 @@ export const fr = {
       closed: (n: number) => (n > 1 ? `Fenêtre fermée : ses ${n} onglets reviennent dans la fenêtre principale.` : 'Fenêtre fermée : son onglet revient dans la fenêtre principale.'),
       tearTab: "Lâchez l'onglet hors de la fenêtre pour l'ouvrir dans une nouvelle fenêtre",
       tearTerm: "Lâchez le terminal hors de la fenêtre pour l'ouvrir dans une nouvelle fenêtre",
-      tearOut: 'Lâchez : nouvelle fenêtre'
+      tearOut: 'Lâchez : nouvelle fenêtre',
+      /** #128 « Pages »: a tab's menu and the palette send tabs to a detached window. */
+      newWindow: 'Ouvrir dans une nouvelle fenêtre', moveTo: (name: string) => `Déplacer vers « ${name} »`, toMain: 'Ramener dans la fenêtre principale',
+      detachGroup: 'Regrouper les onglets du groupe dans une nouvelle fenêtre',
+      paletteNewWindow: 'Onglet actif : ouvrir dans une nouvelle fenêtre', paletteMoveTo: (name: string) => `Onglet actif : déplacer vers « ${name} »`,
+      paletteToMain: 'Onglet actif : ramener dans la fenêtre principale', paletteDetachGroup: 'Regrouper les onglets du groupe dans une nouvelle fenêtre'
     },
     /** « Dispositions » (mockup menuHtml() `layout`): the status bar's menu, the palette's commands, Settings › Workspace. */
     dispositions: {

@@ -254,6 +254,55 @@ export function place(w: Workspace, tab: Tab, to: { group: string; index?: numbe
   return activate(replaceGroup(out, { ...g, tabs }), g.id, at);
 }
 
+/** A detached window (#128 « Pages »): its id, its group (one per window, v27) and the tab in front, which names it. */
+export interface Page { window: string; group: Group; front: Tab | undefined }
+
+/** The detached windows, in the order they were opened. There is no cap on how many: each gets the next `w<n>`. */
+export function pages(w: Workspace): Page[] {
+  return w.windows.filter(win => win !== MAIN).flatMap(win => {
+    const group = w.groups.find(g => g.window === win);
+    return group ? [{ window: win, group, front: group.tabs[group.active] }] : [];
+  });
+}
+
+/** « Déplacer vers… » (#128): tab `key` sent to window `win`, already open: into its group (a detached window has one), or
+ *  for the main window into its focused group when that is there, else its first. A tab already in `win`: no change. */
+export function moveToWindow(w: Workspace, key: string, win: string): Workspace {
+  const hit = find(w, key);
+  if (!hit || hit.group.window === win || !w.windows.includes(win)) return w;
+  const f = focused(w);
+  const target = win === MAIN && f.window === MAIN ? f : w.groups.find(g => g.window === win);
+  return target ? move(w, key, { group: target.id }) : w;
+}
+
+/** « Regrouper dans une nouvelle fenêtre » (#128): every tab of a main-window group moved together into one new window,
+ *  in their order, its front tab and link colour kept, the new window focused. The group then goes like any emptied group
+ *  (the main window's last stays, empty). A detached window's group, already alone in its window: no change. */
+export function detachGroup(w: Workspace, groupId: string): Workspace {
+  const g = groupById(w, groupId);
+  if (!g || g.window !== MAIN || g.tabs.length === 0) return w;
+  const front = g.tabs[g.active] ?? g.tabs[0]!;
+  const [first, ...rest] = g.tabs.map(keyOf);
+  let out = move(w, first!, { window: 'new' });
+  const target = find(out, first!)!.group.id;
+  for (const k of rest) out = move(out, k, { group: target });
+  const moved = groupById(out, target)!;
+  // Moved, a preview is kept, as `move` keeps it.
+  out = replaceGroup(out, { ...moved, link: g.link });
+  return activate(out, target, moved.tabs.findIndex(t => keyOf(t) === keyOf(front)));
+}
+
+/** Where tab `key` can go (#128), for its menu and the palette: a new window (not for the only tab of a detached window,
+ *  which is one already), each other window already open (the main window first, when the tab is out of it), and its whole
+ *  group into a new window (a main-window group of several tabs). Null when the tab is not open. */
+export function pageMoves(w: Workspace, key: string): { newWindow: boolean; to: string[]; group: string | null } | null {
+  const hit = find(w, key);
+  if (!hit) return null;
+  const own = hit.group.window;
+  const to = [...(own === MAIN ? [] : [MAIN]), ...pages(w).map(p => p.window).filter(win => win !== own)];
+  return { newWindow: own === MAIN || hit.group.tabs.length > 1, to, group: own === MAIN && hit.group.tabs.length > 1 ? hit.group.id : null };
+}
+
 /** The window a tab is in (MAIN or a secondary window's id), null when it is not open. */
 export function windowOf(w: Workspace, key: string): string | null { return find(w, key)?.group.window ?? null; }
 
