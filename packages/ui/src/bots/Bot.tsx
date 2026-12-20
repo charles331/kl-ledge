@@ -1,4 +1,4 @@
-import { useId, useRef, type CSSProperties, type JSX } from 'react';
+import { memo, useId, useRef, type CSSProperties, type JSX } from 'react';
 import type { Tool } from '@ledge/protocol';
 import { MOTION, ms } from '../motion';
 import { useDefaultMotionPreferences, useOsReducedMotion } from '../motionPreferences';
@@ -98,7 +98,9 @@ const GAZE_REACH = 240;
  * across theme and state changes; only attributes and CSS variables change. A halo in the state colour
  * (data-halo, drawn by bots.css) distinguishes live sessions at a glance.
  */
-export function Bot({ tool, state, pose, size, shownSize, theme, seed, readOnly = false, frozen = false, paused = false, reducedMotion, askKey, nodKey, className }: BotProps): JSX.Element {
+export const Bot = memo(BotSvg);
+/** Bot's drawing; memo keeps the rows whose session did not change (all its props are plain values) from drawing again (#126). */
+function BotSvg({ tool, state, pose, size, shownSize, theme, seed, readOnly = false, frozen = false, paused = false, reducedMotion, askKey, nodKey, className }: BotProps): JSX.Element {
   const ref = useRef<SVGSVGElement>(null);
   const gradientId = `bot-shell-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
   const prefs = useDefaultMotionPreferences();

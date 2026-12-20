@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
-import { useDaemon, type DaemonClient } from '@ledge/fleet';
+import { useDaemonSelector, type DaemonClient } from '@ledge/fleet';
 import type { BrowserLive, Session, ThreadItem } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
@@ -210,7 +210,7 @@ function OffSide({ session, client }: { session: Session; client: DaemonClient }
   const [answer, setAnswer] = useState(enabledAnswer);
   const rid = useRef<string | null>(null);
   // The connection lost before the answer: nothing to wait for any more, the box again.
-  const { status } = useDaemon();
+  const status = useDaemonSelector(s => s.status);
   useEffect(() => { if (status !== 'open' && rid.current !== null) { rid.current = null; setAnswer(null); setStep('box'); } }, [status]);
   useEffect(() => client.onMessage(m => {
     if (m.type !== 'browser.enabled' || m.rid !== rid.current) return;

@@ -1,6 +1,6 @@
 import { placeSurface } from '../term/place';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type JSX, type ReactNode } from 'react';
-import { useDaemon, useMachines, useTerminalHolders, type DaemonClient } from '@ledge/fleet';
+import { useDaemonSelector, useMachines, useTerminalHolders, type DaemonClient } from '@ledge/fleet';
 import type { Session } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
@@ -18,6 +18,8 @@ import { useTabPlace } from '../workspace/tabPlace';
 import type { Messages } from '../i18n/messages';
 
 const OFF: AgentLink = { state: 'off', attempt: 0 };
+/** No preview yet: the same empty list each render. */
+const NO_LINES: readonly string[] = [];
 const noStore = () => () => {};
 
 export type AgentDot = 'on' | 'wait' | 'off';
@@ -127,7 +129,7 @@ export function AgentView(p: AgentViewProps): JSX.Element {
   // Another view holds the screen: the xterm stays there (it can sit in one place only). Outside the IDE the page draws it as
   // before, even while none holds it; an IDE tab only once it holds it, so a hidden tab never takes it from a shown one.
   const elsewhere = screenMode && holder !== null && holder !== viewer;
-  const lines = useDaemon().previews.get(sid) ?? [];
+  const lines = useDaemonSelector(s => s.previews.get(sid)) ?? NO_LINES;
   const phone = useTerminalHolders(p.client).get(sid);
   const screen = screenMode && (holder === viewer || (holder === null && tabPlace === null)) ? surface : undefined;
   const typing = mode.kind === 'live' && link.state === 'attached' && !elsewhere;

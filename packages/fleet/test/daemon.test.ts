@@ -383,3 +383,43 @@ describe('the mock daemon answers a refusal to its sender', () => {
     a.ws.close();
   });
 });
+
+describe('the store keeps what a message does not touch (#126)', () => {
+  const snap = () => daemonStore.apply({ type: 'snapshot', sessions: [fakeSession('a'), fakeSession('b', { startedAt: '2026-10-09T18:01:00.000Z' })] });
+
+  it('a preview, a thread, its items and a browser leave the session lists alone', () => {
+    snap();
+    const before = daemonStore.getState();
+    daemonStore.apply({ type: 'session.preview', id: 'a', lines: ['$ ls'] });
+    daemonStore.apply({ type: 'session.thread', id: 'a', items: [] });
+    daemonStore.apply({ type: 'session.thread.item', id: 'a', item: { kind: 'prompt', id: 'p1', at: T0, turn: 1, text: 'go' } as never });
+    daemonStore.apply({ type: 'browser.live', id: 'a', state: 'live' } as never);
+    const after = daemonStore.getState();
+    expect(after).not.toBe(before);
+    expect([after.sessions, after.archived, after.byId]).toEqual([before.sessions, before.archived, before.byId]);
+    expect(after.sessions).toBe(before.sessions);
+    expect(after.archived).toBe(before.archived);
+    expect(after.byId).toBe(before.byId);
+    expect(after.previews.get('a')).toEqual(['$ ls']);
+    expect(after.threads.get('a')?.map(i => i.id)).toEqual(['p1']);
+    expect(after.browsers.has('a')).toBe(true);
+  });
+
+  it('a session update leaves the previews and threads alone; a message the state does not hold tells no one', () => {
+    snap();
+    daemonStore.apply({ type: 'session.preview', id: 'a', lines: ['$ ls'] });
+    const before = daemonStore.getState();
+    daemonStore.apply({ type: 'session.updated', session: fakeSession('a', { state: 'idle' }) });
+    const after = daemonStore.getState();
+    expect(after.sessions).not.toBe(before.sessions);
+    expect(after.byId.get('a')?.state).toBe('idle');
+    expect([after.previews, after.threads, after.browsers]).toEqual([before.previews, before.threads, before.browsers]);
+    expect(after.previews).toBe(before.previews);
+    const told = vi.fn(); const off = daemonStore.subscribe(told);
+    daemonStore.apply({ type: 'session.thread.item', id: 'b', item: { kind: 'prompt', id: 'p1', at: T0, turn: 1, text: 'go' } as never });
+    daemonStore.apply({ type: 'machines', machines: [] } as never);
+    off();
+    expect(told).not.toHaveBeenCalled();
+    expect(daemonStore.getState()).toBe(after);
+  });
+});

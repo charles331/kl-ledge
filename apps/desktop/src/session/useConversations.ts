@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { qualify, splitId, useDaemon, type DaemonClient } from '@ledge/fleet';
+import { qualify, splitId, useDaemonSelector, type DaemonClient } from '@ledge/fleet';
 import type { Session, ThreadItem } from '@ledge/protocol';
 import { conversation, conversationName, conversationPeer, type Bubble } from './conversation';
 import { useThreads } from './useThread';
@@ -41,7 +41,7 @@ function remerge(prev: readonly Bubble[] | undefined, next: Bubble[]): readonly 
  *  B's thread is asked while its tab is open, active or not; each view's bubbles keep their identity while neither thread
  *  changes. `active`: the tab the reader sees (its peerKey, the pane shown), whose messages are all seen; null: none. */
 export function useConversations(client: Pick<DaemonClient, 'send'>, self: Session, items: readonly ThreadItem[] | undefined, keys: readonly string[], active: string | null): ReadonlyMap<string, ConversationView> {
-  const { byId } = useDaemon();
+  const byId = useDaemonSelector(s => s.byId);
   const a = items ?? NONE;
   const own = splitId(self.id);
   const machine = own?.machine ?? 'local';
