@@ -56,7 +56,7 @@ describe('Sidebar', () => {
     render(<LangProvider lang="en">
       <Sidebar nav={initialNav({ helpers: [], paused: false } as never)} dispatch={vi.fn()} sessions={[waiting]} archived={[]} projects={null} order={[waiting]} projectIdOf={() => null}
         filing={{ dragging: null } as unknown as Filing} actions={{ pending: null, allowed: () => true } as unknown as SessionActions} decisions={{ decide: vi.fn() } as unknown as Decisions}
-        waits={new Map()} menu={{ menu: null } as unknown as ContextMenuState} notify={vi.fn()} onTerminal={vi.fn()} revealArchives={0} revealCurrent={0} /></LangProvider>);
+        waits={new Map()} menu={{ menu: null } as unknown as ContextMenuState} notify={vi.fn()} onTerminal={vi.fn()} revealCurrent={0} /></LangProvider>);
     expect(screen.getByRole('region', { name: 'Archives' })).toBeVisible();
     expect(screen.getByRole('region', { name: 'Projects' })).toBeVisible();
     expect(document.querySelector('.st-ledge, .st-views, .st-grouping, .st-foot, .st-attn')).toBeNull();

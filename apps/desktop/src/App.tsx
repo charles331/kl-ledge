@@ -302,7 +302,6 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   const [lastShell, setLastShell] = useState(loadLastShell);
   const shellRows = useMemo(() => shellMenu(avail ?? NO_SHELLS, machines, lastShell, t), [avail, machines, lastShell, t]);
   // Archives unfold and scroll on each change of this (0 never counts): nothing in the IDE asks for it yet.
-  const revealArchives = 0;
   // The session page's « N sous-agents » bumps this; the tree unfolds that session and scrolls to it (0 never counts).
   const [revealCurrent, setRevealCurrent] = useState(0);
   // « Toutes les modifications »: the file each session's Changes tab is asked to show (its `n` grows at each ask).
@@ -1124,7 +1123,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           : <Sidebar nav={nav} dispatch={dispatch} sessions={sessions} archived={fleetView.archived} projects={projects} order={order} projectIdOf={projectIdOf} filing={filing}
             actions={actions} decisions={decisions} waits={waits} menu={sessionMenu} notify={notify} {...(orderWriter ? { orderWriter } : {})}
             broadcast={canBroadcast(machines)} broadcastSent={broadcastSent}
-            onTerminal={sessionMenu.terminal} revealArchives={revealArchives} revealCurrent={revealCurrent}
+            onTerminal={sessionMenu.terminal} revealCurrent={revealCurrent}
             tasksApi={tasksApi}
             clock={routineClock} />
         }

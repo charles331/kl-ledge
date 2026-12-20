@@ -36,7 +36,7 @@ export function Sidebar(p: {
   /** Bumped by each broadcast that reached someone: the selection is kept until then, emptied then. */
   broadcastSent?: number;
   onTerminal(s: Session): void;
-  revealArchives: number; revealCurrent: number;
+  revealCurrent: number;
   /** Ledge's tasks: the context threshold the tree's gauge reads. */
   tasksApi?: TasksApi;
   /** The small clock on a session a routine wakes (card 12): its tooltip and what a click does; null for none. */
@@ -145,7 +145,7 @@ export function Sidebar(p: {
           {p.filing.dragging && <p className="st-help">{t.side.dropHelp(p.filing.dragging.name)}</p>}
         </section>}
       </div>
-      {<Archives archived={p.archived} current={current} projectName={projectName} reveal={p.revealArchives} open={archivesOpen} onOpenChange={setArchivesOpen}
+      {<Archives archived={p.archived} current={current} projectName={projectName} open={archivesOpen} onOpenChange={setArchivesOpen}
         project={s => { const found = projectOf(s); return found ? { color: found.color } : null; }}
         onRead={id => p.dispatch({ type: 'open', id })} onRestore={id => p.actions.restore(id)} onResume={id => p.actions.resume(id)}
         onDelete={ids => p.actions.request('delete', ids)} allowed={p.actions.allowed} paused={p.nav.paused}
