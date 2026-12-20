@@ -42,6 +42,10 @@ export interface InboxItem {
 
 export type Filter = 'all' | 'permission' | 'question';
 
+/** Claude Code's own free-text row in a question's dialog (« Type something. », « Type something else » since 2.1.353): its digit
+ *  only moves the cursor there, so it is no answer to tap. It stays in `options`, which keeps every other option's digit. */
+export const isFreeRow = (label: string) => /^Type something(?: else)?\.?$/.test(label);
+
 /** Requests that carry a key (one without cannot be answered from here), the oldest first. */
 export function requestsOf(sessions: PhoneSession[]): InboxItem[] {
   const items: InboxItem[] = [];

@@ -143,6 +143,14 @@ describe('a question', () => {
     expect(t.of('session.reply')).toMatchObject([{ text: '2' }]);
   });
 
+  it('Claude Code\'s free-text row is no option to tap; the options after it keep their number', () => {
+    const t = opened(question({ text: 'Quelle taille ?', options: ['S', 'Type something else', 'Chat about this'] }), { tool: 'claude' });
+    expect(screen.queryByRole('radio', { name: /Type something/ })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Chat about this' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer ma réponse' }));
+    expect(t.of('session.reply')).toMatchObject([{ text: '3' }]);
+  });
+
   it('without a free answer, offers the options only and says why', () => {
     opened(question(), { tool: 'cursor' });
     expect(screen.queryByRole('radio', { name: 'Autre réponse' })).not.toBeInTheDocument();
