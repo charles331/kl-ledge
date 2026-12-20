@@ -1,0 +1,40 @@
+
+  >_ OpenAI Codex (v0.179.0)
+     ~/demo
+
+
+› Call the docs MCP server's ping tool now.
+
+
+    ▸ Calling docs.ping
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  Field 1/1
+  Allow the docs MCP server to run tool "ping"?
+  › 1. Allow                   Run the tool and continue
+    2. Allow for this session  Run the tool and remember this choice for this session
+    3. Always allow            Run the tool and remember this choice for future tool calls
+    4. Cancel                  Cancel this tool call
+  enter to submit | esc to cancel
+

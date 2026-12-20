@@ -442,6 +442,32 @@ describe('reduce: post-tool events', () => {
     expect(reduce(s, ev('PostToolUse', { tool: 'Bash', at: later(6000) })).pending).toBeDefined();
     expect(reduce(s, ev('PostToolUse', { tool: 'request_user_input', at: later(6000) })).pending).toBeUndefined();
   });
+  describe('Codex: its asynchronous questions (request_user_input_async, 0.163 to 0.179) wait for the next prompt', () => {
+    const questions = [{ id: '1', question: 'Choose a color', options: [{ label: 'Blue' }, { label: 'Green' }] }];
+    const asked = reduce(session('working', { tool: 'codex' }), ev('PreToolUse', { tool: 'request_user_input_async', text: 'Choose a color', requestId: 'call_1', questions }));
+    it('the form is the request', () => {
+      expect(asked.state).toBe('waiting_input');
+      expect(asked.pending).toMatchObject({ kind: 'question', tool: 'request_user_input_async', requestId: 'call_1', questions });
+    });
+    it('outlives its PostToolUse, the turn\'s end, the tools run meanwhile and the pane at rest (0.179 ends the turn, 0.163 sleeps)', () => {
+      let s = reduce(asked, ev('PostToolUse', { tool: 'request_user_input_async', at: later(1000) }));
+      s = reduce(s, ev('PreToolUse', { tool: 'clocksleep', at: later(2000) }));
+      s = reduce(s, ev('PostToolUse', { tool: 'clocksleep', at: later(3000) }));
+      s = reduce(s, ev('Stop', { text: 'Please choose a color above.', at: later(4000) }));
+      expect(s).toMatchObject({ state: 'waiting_input', pending: { requestId: 'call_1' }, lastReply: { text: 'Please choose a color above.' } });
+      expect(reduce(s, { name: 'PaneIdle', at: later(60_000), source: 'pane' }).pending).toBeDefined();
+    });
+    it('the next prompt ends it', () => {
+      const s = reduce(reduce(asked, ev('Stop', { at: later(1000) })), ev('UserPromptSubmit', { text: 'Blue', at: later(5000) }));
+      expect(s.pending).toBeUndefined();
+      expect(s.state).toBe('working');
+    });
+    it('gives way to a request the agent makes after it, or to a dialog on screen', () => {
+      expect(reduce(asked, ev('PreToolUse', { tool: 'ExitPlanMode', text: 'plan', at: later(1000) })).pending).toMatchObject({ kind: 'plan' });
+      const shown = reduce(asked, { name: 'PanePrompt', at: later(9000), source: 'pane', kind: 'permission', text: 'curl -sI https://example.com', options: ['Yes, proceed'] });
+      expect(shown.pending).toMatchObject({ kind: 'permission', source: 'pane' });
+    });
+  });
   it('#302 Codex: its main agent\'s PermissionRequest is no request until the terminal shows one (« Approve for me » settles it alone)', () => {
     const asked = reduce(session('working', { tool: 'codex' }), ev('PermissionRequest', { tool: 'Bash', text: 'touch /x' }));
     expect(asked.state).toBe('working');
@@ -460,6 +486,13 @@ describe('reduce: post-tool events', () => {
     expect(shown.pending).toEqual({ kind: 'diff', text: '/w/harness-assistant/README.md', tool: 'apply_patch', source: 'hook' });
     expect(shown.codexAsk).toBeUndefined();
     expect(reduce(shown, ev('PostToolUse', { tool: 'apply_patch', at: later(9000) })).pending).toBeUndefined();
+  });
+  it('#302 Codex: an MCP tool\'s approval on screen is the held request of that tool (0.179)', () => {
+    const asked = reduce(session('working', { tool: 'codex' }), ev('PermissionRequest', { tool: 'mcp__docs__ping', text: '{}' }));
+    const dialog = (text: string): SessionEvent => ({ name: 'PanePrompt', at: later(5500), source: 'pane', kind: 'permission', text, options: ['Allow', 'Allow for this session', 'Always allow', 'Cancel'] });
+    expect(reduce(asked, dialog('Allow the docs MCP server to run tool "ping"?')).pending).toMatchObject({ tool: 'mcp__docs__ping', source: 'hook', text: 'Allow the docs MCP server to run tool "ping"?' });
+    // Another tool's approval is the screen's own request.
+    expect(reduce(asked, dialog('Allow the docs MCP server to run tool "login"?')).pending).toMatchObject({ source: 'pane' });
   });
   it('#302 Codex: the phone judges an edit inside the folder as before the fix (low, no passkey)', () => {
     const codex = session('working', { tool: 'codex' });

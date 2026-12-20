@@ -163,10 +163,11 @@ describe('capabilities', () => {
   it('gives OMP, which has no adapter, no free text and no accept/deny, but its own questions', () => {
     expect(capabilities().omp).toEqual({ freeTextAnswer: false, decide: false, questions: true });
   });
-  it('lets every other tool accept and deny; only Claude Code types a form of questions', () => {
+  it('lets every other tool accept and deny; Claude Code types a form of questions, Codex answers its own with a message', () => {
     const c = capabilities();
-    for (const tool of ['codex', 'cursor'] as const) expect(c[tool]).toMatchObject({ decide: true, questions: false });
+    expect(c.cursor).toMatchObject({ decide: true, questions: false });
     expect(c.claude).toMatchObject({ decide: true, questions: true });
+    expect(c.codex).toMatchObject({ decide: true, questions: true });
   });
 });
 

@@ -1,0 +1,40 @@
+╭─────────────────────────────────────────────────╮
+│ ✨ Update available! 0.163.0 -> 0.179.0         │
+│ Run npm install -g @openai/codex to update.     │
+│                                                 │
+│ See full release notes:                         │
+│ https://github.com/openai/codex/releases/latest │
+╰─────────────────────────────────────────────────╯
+
+
+  >_ OpenAI Codex (v0.163.0)
+     ~/demo
+
+
+› Ask me two questions with your question tool: a color (offer Blue, Green) and a size (offer Small, Large). Wait for
+  my answers, then say them back.
+
+
+• Which color?
+
+  • Blue
+  • Green
+
+  Which size?
+
+  • Small
+  • Large
+
+
+
+◦ Working (29s • esc to interrupt)
+
+• Queued follow-up inputs
+  ? 2 questions · 2s
+    shift+← to answer
+
+
+› Ask Codex to do anything
+
+  GPT-6.1 Terra low · ~/demo · Ask color and size questions
+  ← for agents · ? for shortcuts                                                              ⚠ 3 warnings · f2 to view

@@ -1,7 +1,7 @@
 import { BACKGROUND_MAX, cleanTopic, DOING_LABEL_MAX, helperAtWork, RUNNING_MAX, type BackgroundCommand, pendingKey, parseRigPrompt, sessionTitle, type RunningCall, type Session, type SessionEvent, type Pending, type McpAsk, type Helper, type SessionState, type TopicSource } from '@ledge/protocol';
 
 import { crossSession, crossSessionNotices, ledgeNotice, ledgeTask } from './crossSession.js';
-import { codexEditIs, sameQuestion } from '../adapters/types.js';
+import { codexEditIs, mcpToolAsked, sameQuestion } from '../adapters/types.js';
 import { ledgeTitleRest } from '../names.js';
 
 export const HOOK_PRIORITY_MS = 2000;
@@ -27,6 +27,9 @@ export function sameCodexAsk(ask: Pending, shown: { kind?: Pending['kind']; text
   if (ask.kind !== (shown.kind ?? 'permission')) return false;
   const text = shown.text ?? '';
   if (ask.kind === 'diff') return codexEditIs(ask.text, text, cwd);
+  // An MCP tool's approval names its server and tool, which the hook's tool name joins (`mcp__docs__ping`).
+  const mcp = mcpToolAsked(text, ask.tool);
+  if (mcp !== undefined) return mcp;
   return flat(text) !== '' && flat(text) === flat(ask.text);
 }
 /** Whether `ev` settles a held Codex request (Session.codexAsk) no dialog showed: the end of the very call it is for (a helper's, or
@@ -62,8 +65,16 @@ export function isPending(s: Session): boolean {
   return s.state === 'waiting_permission' || s.state === 'waiting_input';
 }
 
-/** Tools that ask the user a multiple-choice question: Claude Code's, and Codex's (Plan mode). */
-export const QUESTION_TOOLS: ReadonlySet<string> = new Set(['AskUserQuestion', 'request_user_input']);
+/**
+ * Codex's questions since 0.163: the tool returns at once and the answer comes later as a message of the user (0.163 and
+ * 0.167 also offer them in a panel whose answers are sent that way; 0.179 ends the turn). Their request outlives the
+ * tool's PostToolUse, the turn's end and the tools run while the agent waits: the next prompt ends it.
+ */
+export const ASYNC_ASK_TOOL = 'request_user_input_async';
+/** Tools that ask the user a multiple-choice question: Claude Code's, and Codex's (Plan mode, then its asynchronous one). */
+export const QUESTION_TOOLS: ReadonlySet<string> = new Set(['AskUserQuestion', 'request_user_input', ASYNC_ASK_TOOL]);
+/** A request answered by a message typed at the input box, not by keys in a dialog: Codex's asynchronous questions. */
+export const isAsyncAsk = (p: Pending | undefined): boolean => p?.kind === 'question' && p.tool === ASYNC_ASK_TOOL;
 /** Tools whose permission request is a file change: Claude Code's, and Codex's patch. */
 const DIFF_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'apply_patch']);
 
@@ -129,7 +140,8 @@ function pendingFor(ev: SessionEvent): Pending | undefined {
 
 /** Richer wins: a hook pending is never replaced by a pane pending. */
 function mergePending(current: Pending | undefined, incoming: Pending): Pending {
-  if (!current) return incoming;
+  // A question answered by a message gives way to anything the agent asks after it: nothing on screen waits for it.
+  if (!current || isAsyncAsk(current)) return incoming;
   if (current.source === 'hook' && incoming.source === 'pane') return current;
   if (incoming.source === 'hook' && current.source === 'pane') return incoming;
   // Two requesters (main agent, helpers) never merge: the first request keeps the card.
@@ -163,6 +175,7 @@ export function answeredBy(p: Pending, ev: SessionEvent): boolean {
 
 /** A pane pending or a tool-less one (from a Notification) cannot be matched to a tool: any tool run ends it. */
 function clearedByToolRun(p: Pending, tool: string | undefined): boolean {
+  if (isAsyncAsk(p)) return false;
   const t = pendingTool(p);
   return p.source === 'pane' || t === undefined || t === tool;
 }
@@ -503,7 +516,7 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       // After a failed answer (error), a request read from the pane that the pane no longer shows was answered in the
       // terminal: it goes, or it would refuse every reply and decision with nothing on screen to answer (seen with agy).
       if (s.state === 'error' && s.pending?.source === 'pane' && !s.pending.helperId) return { ...s, state: 'idle', pending: undefined, lastActivityAt: at };
-      if (s.state === 'idle' || s.state === 'error' || s.pending?.helperId) return s;
+      if (s.state === 'idle' || s.state === 'error' || s.pending?.helperId || isAsyncAsk(s.pending)) return s;
       if (lastHookAt && Date.parse(at) - Date.parse(lastHookAt) < HOOK_PRIORITY_MS) return s;
       return { ...s, state: 'idle', pending: undefined, lastActivityAt: at };
     }
@@ -526,6 +539,8 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       // The turn's last message rides on the hook; a Stop without one keeps what the last Stop said.
       const lastReply = ev.text ? { text: ev.text, at, ...(ev.kind === 'plan' ? { plan: true } : {}) } : s.lastReply;
       if (s.pending?.helperId) return underHelper(s, 'idle', at, { lastReply });
+      // Codex's questions wait past the turn (0.179 ends it right after asking): the user's answer is the next prompt.
+      if (isAsyncAsk(s.pending)) return { ...s, state: 'waiting_input', lastReply, lastHookAt: at, lastActivityAt: at };
       return { ...s, state: 'idle', pending: undefined, lastReply, lastHookAt: at, lastActivityAt: at };
     }
     case 'StopFailure': {
@@ -546,12 +561,16 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
     case 'PanePrompt': {
       // An MCP server's dialog is the hook's: whatever the pane is read as meanwhile does not replace it.
       if (s.pending?.mcp) return s;
+      // A dialog on screen is what waits now: a question answered by a message gives way to it.
+      if (isAsyncAsk(s.pending)) { const { pending: _asked, ...rest } = s; s = rest; }
       const incoming = pendingFor(ev)!;
       // #302: Codex's dialog proves its held request waits: the hook's exact request is the one shown and answered.
       if (s.codexAsk) {
         const ask = s.codexAsk;
         s = withoutCodexAsk(s);
-        if (!s.pending && sameCodexAsk(ask, incoming, s.workdir ?? s.cwd)) return { ...s, state: 'waiting_permission', pending: ask, lastActivityAt: at };
+        // An MCP tool's call says nothing its input does not (often `{}`): its dialog's question is the request's text.
+        const shownAsk = ask.tool?.startsWith('mcp__') ? { ...ask, text: incoming.text } : ask;
+        if (!s.pending && sameCodexAsk(ask, incoming, s.workdir ?? s.cwd)) return { ...s, state: 'waiting_permission', pending: shownAsk, lastActivityAt: at };
       }
       // A hook question the pane has moved past (the next question of an AskUserQuestion, its review: the last one
       // answered in the terminal) gives way to what the pane asks. No hook reports the next one: only the end of all.
@@ -601,6 +620,8 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       // OMP's dialog is closed by OMP's own word (a cancel) or by the answer: an action starting meanwhile (its `ask` call is
       // announced after its dialog) is not the end of the request.
       if (s.pending?.source === 'rpc' && ev.name === 'PreToolUse') return { ...s, lastHookAt: at, lastActivityAt: at };
+      // Codex waits for the answers to its questions running other tools (0.163 sleeps in `clocksleep`): they stay asked.
+      if (isAsyncAsk(s.pending) && ev.name === 'PreToolUse' && !pendingFor(ev)) return { ...s, lastHookAt: at, lastActivityAt: at };
       // Claude Code tells that an MCP server's form or link was answered (its ElicitationResult may not have run).
       if (ev.name === 'Notification' && ev.notice && MCP_ANSWERED.has(ev.notice) && s.pending?.mcp) return withoutMcpAsk(s, at);
       const incoming = pendingFor(ev);

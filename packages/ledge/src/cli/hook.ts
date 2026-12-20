@@ -5,7 +5,7 @@ import { agyFooterMode, type AgyMode } from '../adapters/agy.js';
 import { CAPTURE_RAW_MAX, MESSAGE_MAX, RigSeatNameSchema, parseBroadcastAddress, splitAddress, type ImageMime, taskClosed, type Routine, type AskQuestion, type Session, type SessionEvent, type Task, type Tool } from '@ledge/protocol';
 import { connect, sendMessageAndAwaitAck, type Client } from '../client.js';
 import { log } from '../log.js';
-import { QUESTION_TOOLS } from '../daemon/state.js';
+import { ASYNC_ASK_TOOL, QUESTION_TOOLS } from '../daemon/state.js';
 import { codexPlan } from '../daemon/transcript.js';
 import { gitInfo } from '../daemon/git.js';
 import { readPeers, resolveTarget } from '../daemon/peers.js';
@@ -34,8 +34,28 @@ const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
  *  and the reducer cuts the topic it yields to one line of TOPIC_MAX. */
 const PROMPT_MAX = MESSAGE_MAX;
 /** The prompt's text, cut; the brackets Ledge typed for images in its store leave it as `attachments` ids. */
+/**
+ * The answers Codex 0.163 and 0.167 send from their questions panel, as the user's prompt:
+ * `<send_user_message_question_reply>[{"answer":"Blue","question":"Which color?","questionItemId":"…"}]</send_user_message_question_reply>`.
+ * The thread shows them as « question → answer » lines; anything else, or a body that does not parse, stays as it came.
+ */
+const QUESTION_REPLY = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/;
+export function questionReplyText(prompt: string): string | undefined {
+  const body = prompt.match(QUESTION_REPLY)?.[1]; if (body === undefined) return undefined;
+  try {
+    const items = JSON.parse(body) as unknown;
+    if (!Array.isArray(items)) return undefined;
+    const lines = items.map(i => (i && typeof i === 'object' ? i as Payload : {})).map(i => {
+      const q = str(i.question)?.trim(); const a = str(i.answer)?.trim() ?? '';
+      return q ? `${q} → ${a}` : a;
+    }).filter(Boolean);
+    return lines.length ? lines.join('\n') : undefined;
+  } catch { return undefined; }
+}
+
 const promptText = (p: Payload) => {
-  const raw = str(p.prompt)?.trim(); if (!raw) return {};
+  const said = str(p.prompt)?.trim(); if (!said) return {};
+  const raw = questionReplyText(said) ?? said;
   const taken = takeImages(raw, paths().attachments); const ids = taken.ids; const t = ids.length ? taken.text : raw; // untouched without brackets
   return { ...(t ? { text: t.slice(0, PROMPT_MAX) } : {}), ...(ids.length ? { attachments: ids } : {}) };
 };
@@ -261,6 +281,15 @@ function mapEvent(eventName: string, p: Payload, at: string, launched: boolean):
       return { name: 'SessionEnd', ...base, exitCode: null };
     case 'PermissionRequest': return { name: 'PermissionRequest', ...base, tool, text: describeTool(tool, p.tool_input), ...call, ...transcript };
     case 'PreToolUse': {
+      // Codex's questions are always a form: their answers go as one message, a digit answers none of them.
+      if (tool === ASYNC_ASK_TOOL) {
+        const qs = ((p.tool_input as Payload | undefined)?.questions as Array<Payload> | undefined) ?? [];
+        const form = qs.filter(q => !!str(q.title)).map((q, i): AskQuestion => ({
+          id: String(i + 1), question: str(q.title)!,
+          options: ((q.options as unknown[] | undefined) ?? []).filter((o): o is string => typeof o === 'string' && o.trim() !== '').map(label => ({ label }))
+        }));
+        if (form.length) return { name: 'PreToolUse', ...base, tool, text: form[0]!.question, requestId: toolUseId ?? randomUUID(), questions: form, ...call, ...transcript };
+      }
       if (tool && QUESTION_TOOLS.has(tool)) {
         const qs = ((p.tool_input as Payload | undefined)?.questions as Array<Payload> | undefined) ?? [];
         const q = qs[0];

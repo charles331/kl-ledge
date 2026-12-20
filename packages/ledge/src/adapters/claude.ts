@@ -1,5 +1,5 @@
 import type { Pending } from '@ledge/protocol';
-import { NO_ALWAYS, NO_NOTE, Refusal, UNCHECKED, assertDialogIs, bottomLines, flatten, sameQuestion, shownCommand, type Adapter, type FormAnswer, type KeyPlan, type PanePromptMatch, type ShownCommand } from './types.js';
+import { NOT_OFFERED_ANSWER, NO_ALWAYS, NO_NOTE, Refusal, UNCHECKED, assertDialogIs, bottomLines, flatten, sameQuestion, shownCommand, type Adapter, type FormAnswer, type KeyPlan, type PanePromptMatch, type ShownCommand } from './types.js';
 
 // Claude Code 2.x draws a dialog at the bottom of the pane, without a box:
 //
@@ -567,7 +567,6 @@ function notePlan(note: string, pane: string | undefined): KeyPlan {
 // questions end on their review, whose first option sends them all.
 const NAV_FOCUSED = /^\s*❯\s*(?:Submit|Next)\s*$/m;
 const TICKED = /^\[✔\]/;
-const NOT_OFFERED_ANSWER = 'this answer is not offered for this request, answer in the terminal';
 const compact = (t: string) => t.replace(/\s+/g, '');
 
 /** The lines of the dialog at the bottom of the pane: under its top rule. */

@@ -20,6 +20,7 @@ import { BROADCAST_SESSIONS_MAX, type DecidedBy, type DeviceKind } from '@ledge/
 import { PHONE_ROW_SUMMARY_MAX, withOlderPhonePrefs } from '@ledge/protocol';
 import { folderSubject, newProjectSubject, normalizePath, FolderPathSchema, PHONE_FOLDER_ENTRIES_MAX, PHONE_RECENT_FOLDERS_MAX, projectNameKey, projectSubject, type BrainChoice, type PhoneFolderError, type PhoneServerMessage as PhoneOut, type Projects, type Routine, ROUTINES_MAX } from '@ledge/protocol';
 import { listFolder, resolveFolder } from '../daemon/folders.js';
+import { isAsyncAsk } from '../daemon/state.js';
 import { newProjectId, withoutProject } from '@ledge/fleet/projects';
 import { openDecision, taskClosed } from '@ledge/protocol';
 import {
@@ -454,8 +455,9 @@ export function createPhoneGateway(deps: {
       }
       case 'session.answer':
         if (!s.pending || pendingKey(s.pending) !== msg.expect.key) return { status: 'rejected', reason: 'stale' };
-        // A form: OMP's own dialog, or a Claude Code AskUserQuestion the daemon types into its terminal.
-        if (backendOf(s) !== 'omp-rpc' && !(s.pending.questions?.length && adapterFor(s.tool).answerPlan)) return { status: 'rejected', reason: 'not_offered' };
+        // A form: OMP's own dialog, a Claude Code AskUserQuestion the daemon types into its terminal, or Codex's questions it
+        // answers with a message.
+        if (backendOf(s) !== 'omp-rpc' && !(s.pending.questions?.length && (adapterFor(s.tool).answerPlan || isAsyncAsk(s.pending)))) return { status: 'rejected', reason: 'not_offered' };
         return s.pending.requestId === msg.requestId ? undefined : { status: 'rejected', reason: 'stale' };
       case 'session.interrupt':
         // The local handler returns silently without a terminal: the phone would read a no-op as applied. OMP stops over its RPC.

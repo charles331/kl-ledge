@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import type { Decision, Pending, RefusalCode, Tool } from '@ledge/protocol';
+import type { AskQuestion, Decision, Pending, RefusalCode, Tool } from '@ledge/protocol';
 
 /**
  * Steps sent to the pane in order: literal text, tmux key names, a pause (some TUIs need one before Enter), or
@@ -93,10 +93,31 @@ export interface Adapter {
    * by its harness alone (OMP).
    */
   answerPlan?(pending: Pending, answers: readonly FormAnswer[], cancel: boolean, pane?: string): KeyPlan;
+  /** Its forms are answered by one message typed at the input box, not in a dialog (Codex's asynchronous questions). */
+  formsByMessage?: true;
 }
+
+export const NOT_OFFERED_ANSWER = 'this answer is not offered for this request, answer in the terminal';
 
 /** One question's answer on a form: the labels of the options picked, and a text of one's own. */
 export type FormAnswer = { id: string; selected: string[]; text?: string };
+
+/**
+ * A form's answers as the one message that answers it (Codex's questions, answered by the user's next prompt): the answer
+ * alone for one question, else « question → answer » for each, in the form's order, on one line (a prompt is typed as one). Each answer is its options
+ * picked then its own text. Refused when a question has no answer, or names an option the question does not offer.
+ */
+export function answersMessage(questions: readonly AskQuestion[], answers: readonly FormAnswer[]): string {
+  const said = questions.map(q => {
+    const a = answers.find(x => x.id === q.id);
+    for (const label of a?.selected ?? []) if (!q.options.some(o => o.label === label)) throw new Refusal(NOT_OFFERED_ANSWER, 'not_offered');
+    const text = a?.text ? flatten(a.text) : '';
+    const answer = [...(a?.selected ?? []), ...(text ? [text] : [])].join(', ');
+    if (!answer) throw new Refusal('every question needs an answer', 'invalid');
+    return { q, answer };
+  });
+  return said.length === 1 ? said[0]!.answer : said.map(({ q, answer }) => `${flatten(q.question)} → ${answer}`).join(' · ');
+}
 
 /** A request refused before it was applied, with the code a front reads (the text is what the desktop shows). */
 export class Refusal extends Error {
@@ -258,12 +279,22 @@ export function truncatedEditMatches(
   return (overwrite || isSubsequence(paneRemoved, hookRemoved)) && isSubsequence(paneAdded, hookAdded);
 }
 
+/** The question of Codex's approval of an MCP tool, naming its server and its tool (`mcp__<server>__<tool>` for its hooks). */
+export const MCP_TOOL_ASK = /\bAllow the (\S+) MCP server to run tool "([^"]+)"\?/;
+/** Whether a Codex MCP tool's approval on screen, if `text` is one, is for `tool`; undefined when it is not one. */
+export function mcpToolAsked(text: string, tool: string | undefined): boolean | undefined {
+  const m = text.match(MCP_TOOL_ASK);
+  return m ? tool === `mcp__${m[1]}__${m[2]}` : undefined;
+}
+
 export function dialogMismatch(shown: PanePromptMatch | null, pending: Pending, width?: number, gutter?: boolean, cwd?: string): string | null {
   if (!shown) return UNCHECKED;
   if (dialogKind(shown.kind) !== dialogKind(pending.kind)) return STALE;
   // Codex's edit dialog names its file (#302): a patch the hook described is answered only on a dialog for one of its files.
   // Any other dialog (a command, an edit of another file) is not that patch: refused, whatever its kind.
   if (pending.source === 'hook' && pending.tool === 'apply_patch') return codexEditIs(pending.text, shown.text, cwd) ? null : STALE;
+  // Codex's approval of an MCP tool answers that tool's request only.
+  if (pending.source === 'hook' && mcpToolAsked(shown.text, pending.tool) === false) return STALE;
   if (pending.kind === 'question') return sameQuestion(shown.text, pending.text) ? null : STALE;
   if (pending.source === 'pane') {
     if (shown.truncated && shown.kind === 'diff' && pending.kind === 'diff') return truncatedEditMatches(shown, pending) ? null : STALE;
