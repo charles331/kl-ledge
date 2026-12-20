@@ -27,8 +27,10 @@ type Sending = { key: string; answer: HumanAnswer };
  * « Répondre autrement… » for words, « Répondre… » on a row parked on the person, « Vu » on a piece of news. While it goes,
  * every control is off and the clicked one turns; « Pas envoyée : … » offers « Réessayer » (the same answer again).
  */
-export function AskCard({ ask, session, answer, onDone, onSource, onOpenSeat, focus }: {
+export function AskCard({ ask, session, machine, answer, onDone, onSource, onOpenSeat, focus }: {
   ask: HumanAsk; session: Session | undefined;
+  /** The name of the machine whose OpenRig holds the ask, shown on every card (docs/mockups/ledge-requests-all-machines.html). */
+  machine?: string;
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>;
   /** The answer went (or the ask was settled elsewhere): the card becomes its one-line end. */
   onDone(end: 'sent' | 'already'): void;
@@ -164,6 +166,7 @@ export function AskCard({ ask, session, answer, onDone, onSource, onOpenSeat, fo
       {who.role && <span className="ask-mono">{who.role}</span>}
       <span className={cls('ask-pill', `ask-pill-${pill}`)}>{a.pill[pill]}</span>
       {urgent && <span className="ask-pill ask-pill-urgent">{urgent}</span>}
+      {machine && <span className="ask-mach"><Icon d={SHELL_ICONS.machine} size={10} />{machine}</span>}
       <span className="ask-fill" />
       <time dateTime={ask.updatedAt}>{time}</time>
     </div>

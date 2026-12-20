@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { OpenRigAsksView } from '@ledge/fleet/openrigAsks';
+import type { OpenRigAsksAllView } from '@ledge/fleet/openrigAsks';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 import type { HumanAsk, HumanChannel, OpenRigAnswered, Session } from '@ledge/protocol';
 import { LangProvider } from '../src/i18n/lang';
@@ -24,11 +24,19 @@ const BIX: Session = fakeSession('bix', { name: 'Bix', cwd: '/w/ledge', state: '
 const ready: HumanChannel = { state: 'ready', person: { address: 'ledge@external', name: 'Ledge' }, slack: false };
 const answered = (o: Partial<OpenRigAnswered> = {}): OpenRigAnswered => ({ type: 'openrig.answered', requestId: 'r', qitemId: 'qitem-1', ok: true, outcome: 'answered', ...o });
 
-function mount(asks: HumanAsk[], o: { partial?: boolean; channel?: HumanChannel | null; answer?: OpenRigAsksView['answer']; sessions?: Session[]; lang?: 'fr' | 'en'; onSource?: (a: HumanAsk, p: string) => void } = {}) {
+type Answer = (qitemId: string, a: Parameters<OpenRigAsksAllView['answer']>[2]) => Promise<OpenRigAnswered>;
+/** One machine's « À toi » as the view of every machine carries it (the Desktop follows them all). */
+const allOf = (v: { channel: HumanChannel | null; asks: readonly HumanAsk[]; partial: boolean; answer: Answer }, machine = 'local'): OpenRigAsksAllView => ({
+  asks: v.asks.map(a => ({ ...a, machineId: machine })), machines: { [machine]: { channel: v.channel, asks: v.asks, partial: v.partial, truncated: false } },
+  partial: v.partial, answer: (_m, q, a) => v.answer(q, a), refresh: vi.fn()
+});
+const WSL = { machine: 'local', labelOf: () => 'WSL' };
+
+function mount(asks: HumanAsk[], o: { partial?: boolean; channel?: HumanChannel | null; answer?: Answer; sessions?: Session[]; lang?: 'fr' | 'en'; onSource?: (a: HumanAsk, p: string) => void } = {}) {
   const answer = o.answer ?? vi.fn(async () => answered());
-  const view: OpenRigAsksView = { channel: o.channel === undefined ? ready : o.channel, asks, truncated: false, partial: o.partial ?? false, answer, refresh: vi.fn() };
-  const r = render(<LangProvider lang={o.lang ?? 'fr'}><RigRequests view={view} focus={null} sessions={o.sessions ?? [BIX]} machineLabel="WSL" {...(o.onSource ? { sourceOf: (x: HumanAsk) => (p: string) => o.onSource!(x, p) } : {})} /></LangProvider>);
-  const rerender = (next: HumanAsk[]) => r.rerender(<LangProvider lang={o.lang ?? 'fr'}><RigRequests view={{ ...view, asks: next }} focus={null} sessions={o.sessions ?? [BIX]} machineLabel="WSL" /></LangProvider>);
+  const one = { channel: o.channel === undefined ? ready : o.channel, asks, partial: o.partial ?? false, answer };
+  const r = render(<LangProvider lang={o.lang ?? 'fr'}><RigRequests view={allOf(one)} focus={null} sessions={o.sessions ?? [BIX]} {...WSL} {...(o.onSource ? { sourceOf: (x: HumanAsk) => (p: string) => o.onSource!(x, p) } : {})} /></LangProvider>);
+  const rerender = (next: HumanAsk[]) => r.rerender(<LangProvider lang={o.lang ?? 'fr'}><RigRequests view={allOf({ ...one, asks: next })} focus={null} sessions={o.sessions ?? [BIX]} {...WSL} /></LangProvider>);
   return { answer, rerender };
 }
 
@@ -312,22 +320,22 @@ describe('review of 2f4cacdb (qitem-20261102211602-6b4204ae)', () => {
 
   it('P2: an HTML source, or one no session can open, is shown inert with its path as tooltip; a Markdown anchor opens the file', async () => {
     const opened = vi.fn();
-    const r1 = render(<LangProvider lang="fr"><RigRequests focus={null} view={{ channel: ready, asks: [ask({ evidenceRef: 'docs/mockups/x.html' })], truncated: false, partial: false, answer: vi.fn(), refresh: vi.fn() }} sessions={[BIX]} machineLabel="WSL" sourceOf={() => opened} /></LangProvider>);
+    const r1 = render(<LangProvider lang="fr"><RigRequests focus={null} view={allOf({ channel: ready, asks: [ask({ evidenceRef: 'docs/mockups/x.html' })], partial: false, answer: vi.fn() })} sessions={[BIX]} {...WSL} sourceOf={() => opened} /></LangProvider>);
     expect(screen.queryByRole('button', { name: 'docs/mockups/x.html' })).toBeNull();
     expect(screen.getByText('docs/mockups/x.html').closest('.ask-src-inert')).toHaveAttribute('title', 'docs/mockups/x.html');
     r1.unmount();
-    const r2 = render(<LangProvider lang="fr"><RigRequests focus={null} view={{ channel: ready, asks: [ask({ evidenceRef: 'docs/vision/note.md#regles' })], truncated: false, partial: false, answer: vi.fn(), refresh: vi.fn() }} sessions={[BIX]} machineLabel="WSL" sourceOf={() => opened} /></LangProvider>);
+    const r2 = render(<LangProvider lang="fr"><RigRequests focus={null} view={allOf({ channel: ready, asks: [ask({ evidenceRef: 'docs/vision/note.md#regles' })], partial: false, answer: vi.fn() })} sessions={[BIX]} {...WSL} sourceOf={() => opened} /></LangProvider>);
     await userEvent.click(screen.getByRole('button', { name: 'docs/vision/note.md#regles' }));
     expect(opened).toHaveBeenCalledWith('docs/vision/note.md');
     r2.unmount();
     // No session follows the seat: nothing can open it.
-    render(<LangProvider lang="fr"><RigRequests focus={null} view={{ channel: ready, asks: [ask({ evidenceRef: 'docs/vision/note.md' })], truncated: false, partial: false, answer: vi.fn(), refresh: vi.fn() }} sessions={[]} machineLabel="WSL" sourceOf={() => null} /></LangProvider>);
+    render(<LangProvider lang="fr"><RigRequests focus={null} view={allOf({ channel: ready, asks: [ask({ evidenceRef: 'docs/vision/note.md' })], partial: false, answer: vi.fn() })} sessions={[]} {...WSL} sourceOf={() => null} /></LangProvider>);
     expect(screen.queryByRole('button', { name: 'docs/vision/note.md' })).toBeNull();
   });
 
   it('P2: a Markdown link to a file in the body opens like the source', async () => {
     const opened = vi.fn();
-    render(<LangProvider lang="fr"><RigRequests focus={null} view={{ channel: ready, asks: [ask({ body: 'Voir [la note](docs/vision/note.md).' })], truncated: false, partial: false, answer: vi.fn(), refresh: vi.fn() }} sessions={[BIX]} machineLabel="WSL" sourceOf={() => opened} /></LangProvider>);
+    render(<LangProvider lang="fr"><RigRequests focus={null} view={allOf({ channel: ready, asks: [ask({ body: 'Voir [la note](docs/vision/note.md).' })], partial: false, answer: vi.fn() })} sessions={[BIX]} {...WSL} sourceOf={() => opened} /></LangProvider>);
     await userEvent.click(screen.getByText('la note'));
     expect(opened).toHaveBeenCalledWith('docs/vision/note.md');
   });
@@ -372,5 +380,69 @@ describe('review of f382bce6: the asks are this computer’s, never a namesake s
     expect(card).not.toHaveTextContent('Bix distant');
     expect(card.querySelector('.ask-hex')).not.toBeNull();
     expect(card).toHaveTextContent('ledge-dev· pilotdécision');
+  });
+});
+
+describe('the requests of every machine (docs/mockups/ledge-requests-all-machines.html)', () => {
+  const stopped: HumanChannel = { state: 'openrig_stopped', person: null, slack: false };
+  const LABELS: Record<string, string> = { local: 'Laptop', legion: 'Legion' };
+  const IDA = ask({ id: 'qitem-ida', priority: 'urgent', summary: 'Fusionner la PR #142 maintenant ?' });
+  const OTTO = ask({ id: 'qitem-otto', questions: [], summary: 'Je garde le proxy ?', from: { seat: 'dev-agent@tools', rig: 'tools', role: 'dev.agent' } });
+  const two = (o: { local?: HumanChannel; localAsks?: HumanAsk[]; legionPartial?: boolean; legionError?: 'offline' } = {}): OpenRigAsksAllView => ({
+    asks: [{ ...IDA, machineId: 'legion' }, ...(o.localAsks ?? []).map(a => ({ ...a, machineId: 'local' }))],
+    machines: {
+      local: { channel: o.local ?? stopped, asks: o.localAsks ?? [], partial: false, truncated: false },
+      legion: { channel: ready, asks: [IDA], partial: o.legionPartial === true, truncated: false, ...(o.legionError ? { error: o.legionError } : {}) }
+    },
+    partial: o.legionPartial === true || !!o.legionError, answer: vi.fn(async () => answered()), refresh: vi.fn()
+  });
+  const show = (view: OpenRigAsksAllView, machine: string) =>
+    render(<LangProvider lang="fr"><RigRequests view={view} focus={null} sessions={[]} machine={machine} labelOf={m => LABELS[m] ?? m} /></LangProvider>);
+
+  it('1 · Legion in the header: its OpenRig runs, no banner; the laptop’s stopped OpenRig says nothing; each card carries its machine', () => {
+    show(two(), 'legion');
+    expect(document.querySelector('.ask-banner')).toBeNull();
+    const card = screen.getByRole('article');
+    expect(card.querySelector('.ask-mach')).toHaveTextContent('Legion');
+  });
+
+  it('2 · the laptop in the header: its banner, naming it; legion’s requests stay below', () => {
+    show(two(), 'local');
+    expect(document.querySelector('[data-channel="openrig_stopped"]')).toHaveTextContent('OpenRig est arrêté sur Laptop : ses rigs ne peuvent pas vous écrire.Les demandes de vos autres machines arrivent toujours ici.');
+    expect(screen.getByRole('article').querySelector('.ask-mach')).toHaveTextContent('Legion');
+  });
+
+  it('English', () => {
+    render(<LangProvider lang="en"><RigRequests view={two()} focus={null} sessions={[]} machine="local" labelOf={m => LABELS[m] ?? m} /></LangProvider>);
+    expect(document.querySelector('[data-channel="openrig_stopped"]')).toHaveTextContent('OpenRig is stopped on Laptop: its rigs cannot write to you.Requests from your other machines still arrive here.');
+  });
+
+  it('3 · requests on two machines: one list in the order given, the count of both, each card tagged; an answer goes to its card’s machine', async () => {
+    const view = two({ local: ready, localAsks: [OTTO] });
+    show(view, 'legion');
+    const cards = [...document.querySelectorAll('.ide-rigs-req-card')];
+    expect(cards.map(c => c.querySelector('.ask-mach')?.textContent)).toEqual(['Legion', 'Laptop']);
+    expect(document.querySelector('.ide-rigs-req-n')).toHaveTextContent('2');
+    await userEvent.click(screen.getByRole('button', { name: /Un seul modèle/ }));
+    expect(view.answer).toHaveBeenCalledWith('legion', 'qitem-ida', expect.objectContaining({ kind: 'choice' }));
+  });
+
+  it('a machine that does not answer: its requests stay, with the partial line; no banner unless it is the header’s', () => {
+    show(two({ local: ready, legionError: 'offline' }), 'local');
+    expect(document.querySelector('.ask-banner')).toBeNull();
+    expect(document.querySelector('.ide-rigs-req-partial')).not.toBeNull();
+    expect(screen.getByRole('article').querySelector('.ask-mach')).toHaveTextContent('Legion');
+  });
+
+  it('a machine not heard yet is no partial read: nothing shows before the first answers', () => {
+    const view: OpenRigAsksAllView = { asks: [], machines: {}, partial: true, answer: vi.fn(), refresh: vi.fn() };
+    const { container } = show(view, 'legion');
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('a seat is matched on its own machine: a legion ask never takes a local namesake session', () => {
+    const local = { ...BIX, machineId: 'local' };
+    render(<LangProvider lang="fr"><RigRequests view={two()} focus={null} sessions={[local]} machine="legion" labelOf={m => LABELS[m] ?? m} /></LangProvider>);
+    expect(screen.getByRole('article')).not.toHaveTextContent('Bix');
   });
 });

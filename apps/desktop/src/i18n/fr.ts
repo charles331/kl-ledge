@@ -50,6 +50,8 @@ export const fr = {
     channel: {
       no_person: { title: 'Ledge n’est pas encore le canal humain d’OpenRig.', body: 'Les rigs passent encore par Max, ou par le TUI du kernel. Leurs demandes n’arrivent pas ici.' },
       openrig_stopped: { title: 'OpenRig est arrêté : les rigs ne peuvent pas vous écrire.', body: 'Les sessions de vos projets passent toujours par ici.' },
+      // docs/mockups/ledge-requests-all-machines.html, view 2: the header's machine stopped while other machines are followed.
+      openrig_stopped_on: { title: (machine: string) => `OpenRig est arrêté sur ${machine} : ses rigs ne peuvent pas vous écrire.`, body: 'Les demandes de vos autres machines arrivent toujours ici.' },
       unreachable: { title: 'OpenRig ne répond pas.', body: '' },
       no_default: { title: 'OpenRig a plusieurs personnes, et aucune n’est désignée par défaut.', body: 'Ses demandes n’arrivent donc pas ici. Pour en désigner une :' },
       not_installed: { title: (machine: string) => `OpenRig n’est pas installé sur ${machine}.`, body: 'Les sessions de vos projets passent toujours par ici.' }
