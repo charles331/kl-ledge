@@ -1,4 +1,4 @@
-import { NO_ALWAYS, NO_NOTE, Refusal, assertDialogIs, flatten, shownCommand, type Adapter, type KeyPlan, type PanePromptMatch } from './types.js';
+import { MCP_TOOL_ASK, NO_ALWAYS, NO_NOTE, Refusal, assertDialogIs, flatten, shownCommand, type Adapter, type KeyPlan, type PanePromptMatch } from './types.js';
 
 // Codex CLI 0.162 draws its dialogs at the bottom of the pane, without a box, the footer on the last line:
 //
@@ -22,11 +22,25 @@ import { NO_ALWAYS, NO_NOTE, Refusal, assertDialogIs, flatten, shownCommand, typ
 // The end of a Plan mode turn asks "Implement this plan?" over `enter select · esc back`, and the startup hooks
 // review ("Hooks need review") sits over `enter confirm · esc skip`. The footer is what makes a dialog live: a
 // copy quoted in the transcript has the input box under it, not a footer.
+//
+// An MCP tool's approval (0.163 to 0.179) uses the question footer, its header right above its options:
+//
+//     Field 1/1
+//     Allow the docs MCP server to run tool "ping"?
+//   › 1. Allow                   Run the tool and continue
+//     …
+//     4. Cancel                  Cancel this tool call
+//     enter to submit | esc to cancel
+//
+// Before the session starts, Codex may offer its update (« Update available · 0.163.0 → 0.179.0 », a digit answers it) or ask
+// to trust a git folder (« Trust this folder? », 0.179: a digit only moves the cursor), over `enter continue · esc …`.
 const APPROVAL_FOOTER = /^\s*Press enter to confirm or esc to cancel\s*$/;
 const QUESTION_FOOTER = /\benter to submit\b/;
 const SELECT_FOOTER = /^\s*enter select · esc back\s*$/;
 const CONFIRM_FOOTER = /^\s*enter confirm · esc skip\s*$/;
-const FOOTERS = [APPROVAL_FOOTER, QUESTION_FOOTER, SELECT_FOOTER, CONFIRM_FOOTER];
+const START_FOOTER = /^\s*enter continue · esc (?:skip|back)(?: · \^c quit)?\s*$/;
+const FOOTERS = [APPROVAL_FOOTER, QUESTION_FOOTER, SELECT_FOOTER, CONFIRM_FOOTER, START_FOOTER];
+
 const OPTION = /^\s*(?:›\s*)?(\d+)\.\s+(\S.*)$/;
 /** How far above its options a dialog's header (question, command, file) may start. */
 const HEADER_SPAN = 25;
@@ -43,7 +57,7 @@ function lastLine(lines: string[]): number {
 }
 
 /** `raw`: each option as drawn, its key hint (`(p)`) still at the end. */
-type Dialog = { kind: 'approval' | 'question' | 'plan' | 'confirm'; header: string[]; options: string[]; details: string[]; raw: string[] };
+type Dialog = { kind: 'approval' | 'question' | 'plan' | 'confirm' | 'mcp' | 'trust' | 'update'; header: string[]; options: string[]; details: string[]; raw: string[] };
 
 /** Option label: the description after two spaces and the key hint (`(y)`, `(esc)`) left out. */
 const label = (text: string) => text.split(/\s{2,}/)[0]!.replace(/\s+\([a-z]+\)$/, '').trim();
@@ -54,30 +68,39 @@ function parseDialog(pane: string): Dialog | null {
   const lines = split(pane);
   const footer = lastLine(lines);
   if (footer < 0 || !isFooter(lines[footer]!)) return null;
-  // The option block: the non-blank run right above the footer. A line that is not an option wraps the one above.
+  // The option block: the non-blank run right above the footer. A line that is not an option wraps the one above; the lines
+  // before the first option belong to the header (an MCP tool's approval draws no blank line between them).
   let end = footer - 1;
   while (end >= 0 && isBlank(lines[end]!)) end--;
   let start = end;
   while (start > 0 && !isBlank(lines[start - 1]!)) start--;
   const raw: string[] = [];
+  const above: string[] = [];
   for (let i = start; i <= end; i++) {
     const m = lines[i]!.match(OPTION);
     if (m && Number(m[1]) === raw.length + 1) raw.push(m[2]!);
     else if (raw.length > 0) raw[raw.length - 1] += ` ${lines[i]!.trim()}`;
+    else if (/^\s/.test(lines[i]!)) above.push(lines[i]!);
     else return null;
   }
   if (raw.length === 0) return null;
   // The header: indented lines above the options, up to the transcript (a line at column 0).
-  const header: string[] = [];
+  const header: string[] = [...above];
   for (let i = start - 1; i >= 0 && start - i <= HEADER_SPAN; i--) {
     const l = lines[i]!;
     if (!isBlank(l) && !/^\s/.test(l)) break;
     header.unshift(l);
   }
   const f = lines[footer]!;
-  const kind = APPROVAL_FOOTER.test(f) ? 'approval' : QUESTION_FOOTER.test(f) ? 'question' : SELECT_FOOTER.test(f) ? 'plan' : 'confirm';
+  let kind: Dialog['kind'] = APPROVAL_FOOTER.test(f) ? 'approval' : QUESTION_FOOTER.test(f) ? 'question' : SELECT_FOOTER.test(f) ? 'plan' : CONFIRM_FOOTER.test(f) ? 'confirm' : 'update';
   // A select footer is also any picker the user opens (/model, /permissions): only the plan question is the agent's.
   if (kind === 'plan' && !header.some(l => /^\s*Implement this plan\?\s*$/.test(l))) return null;
+  if (kind === 'question' && header.some(l => MCP_TOOL_ASK.test(l))) kind = 'mcp';
+  // Of the screens before the session, only those two are known: another one is answered in the terminal.
+  if (kind === 'update') {
+    if (header.some(l => /^\s*Trust this folder\?/.test(l))) kind = 'trust';
+    else if (!header.some(l => /^\s*Update available\b/.test(l))) return null;
+  }
   return { kind, header, options: raw.map(label), details: raw.map(detail), raw };
 }
 
@@ -115,6 +138,14 @@ function questionText(header: string[]): string {
   return out.join(' ');
 }
 
+/** The folder a trust screen names: the line under « Folder access ». */
+function trustText(header: string[]): string {
+  const lines = header.map(l => l.trim()).filter(Boolean);
+  const at = lines.indexOf('Folder access');
+  const folder = at >= 0 ? lines[at + 1] : undefined;
+  return folder && !/^Trust this folder\?/.test(folder) ? `Trust this folder? ${folder}` : 'Trust this folder?';
+}
+
 function confirmText(header: string[]): string {
   const lines = header.map(l => l.trim()).filter(Boolean);
   if (lines[0] === 'Hooks need review') return `Trust the new Codex hooks? ${lines[1] ?? ''}`.trim();
@@ -127,6 +158,13 @@ function detectPrompt(pane: string): PanePromptMatch | null {
   if (d.kind === 'question') return { kind: 'question', text: questionText(d.header), options: d.options, ...(d.details.some(Boolean) ? { optionDetails: d.details } : {}) };
   if (d.kind === 'plan') return { kind: 'plan', text: 'Implement this plan?', options: d.options };
   if (d.kind === 'confirm') return { kind: 'permission', text: confirmText(d.header), options: d.options };
+  if (d.kind === 'mcp') return { kind: 'permission', text: d.header.map(l => l.trim()).find(l => MCP_TOOL_ASK.test(l))!, options: d.options };
+  // The screens before the session take no note, and no « always ».
+  if (d.kind === 'trust') return { kind: 'permission', text: trustText(d.header), options: d.options, noAlways: true, noNote: true };
+  if (d.kind === 'update') {
+    const title = d.header.map(l => l.trim()).find(l => /^Update available\b/.test(l))!;
+    return { kind: 'question', text: title, options: d.options, noAlways: true, noNote: true };
+  }
   const cmd = d.header.findIndex(l => /^\s*\$\s/.test(l));
   const command = cmd >= 0 ? shownCommand(rawRun(d.header, cmd)) : undefined;
   if (command) command.lines[0] = command.lines[0]!.replace(/^\$\s+/, '');
@@ -350,6 +388,9 @@ export const REPLY_ENTER_DELAY_MS = 300;
 const ALWAYS = /don['’]t ask again/i;
 
 function alwaysKeys(d: Dialog | null): KeyPlan {
+  // An MCP tool's « Always allow »: a digit answers its approval at once.
+  const always = d?.kind === 'mcp' ? optionNumber(d.options, /^Always allow\b/) : null;
+  if (always) return digit(always);
   const i = d?.kind === 'approval' ? d.raw.findIndex(o => ALWAYS.test(o)) : -1;
   const key = i < 0 ? undefined : d!.raw[i]!.match(/\(([a-z])\)\s*$/)?.[1];
   if (!key) throw new Refusal(NO_ALWAYS, 'not_offered');
@@ -361,8 +402,9 @@ function alwaysKeys(d: Dialog | null): KeyPlan {
  * prompt, typed once the input box is back. On the plan question Esc only goes back: « No, stay in Plan mode » first.
  */
 function noteKeys(d: Dialog | null, note: string): KeyPlan {
-  if (d?.kind === 'confirm') throw new Refusal(NO_NOTE, 'not_offered');
-  const no = d?.kind === 'plan' ? optionNumber(d.options, /^No\b/) : null;
+  if (d?.kind === 'confirm' || d?.kind === 'trust' || d?.kind === 'update') throw new Refusal(NO_NOTE, 'not_offered');
+  // An MCP tool's approval is cancelled with its own option: Esc would interrupt the turn.
+  const no = d?.kind === 'plan' ? optionNumber(d.options, /^No\b/) : d?.kind === 'mcp' ? optionNumber(d.options, /^Cancel\b/) : null;
   return [...(no ? digit(no) : [{ keys: ['Escape'] }]), { until: atRest, denied: true }, { text: flatten(note) }, { waitMs: REPLY_ENTER_DELAY_MS }, { keys: ['Enter'] }];
 }
 
@@ -375,15 +417,32 @@ export const codexAdapter: Adapter = {
   atRest,
   keysFor(decision, pending, pane, note) {
     const d = pane ? parseDialog(pane) : null;
-    // An approval or the hooks review answers a permission (or a diff).
-    if (d) assertDialogIs(pending, d.kind === 'approval' || d.kind === 'confirm' ? 'permission' : d.kind);
+    // An approval, the hooks review, an MCP tool's approval or the folder's trust answers a permission (or a diff); the
+    // update offered before the session, a question.
+    if (d) assertDialogIs(pending, d.kind === 'approval' || d.kind === 'confirm' || d.kind === 'mcp' || d.kind === 'trust' ? 'permission' : d.kind === 'update' ? 'question' : d.kind);
     if (decision === 'always') return alwaysKeys(d);
     if (decision === 'deny' && note) return noteKeys(d, note);
     if (decision === 'deny') {
-      // Esc on the plan question only goes back; "No, stay in Plan mode" is the answer.
-      const no = d?.kind === 'plan' ? optionNumber(d.options, /^No\b/) : null;
+      // Esc on the plan question only goes back; "No, stay in Plan mode" is the answer. An MCP tool's approval is cancelled
+      // with its « Cancel », the update skipped.
+      const no = d?.kind === 'plan' ? optionNumber(d.options, /^No\b/) : d?.kind === 'mcp' ? optionNumber(d.options, /^Cancel\b/)
+        : d?.kind === 'update' ? optionNumber(d.options, /^Skip$/) : null;
       return no ? digit(no) : [{ keys: ['Escape'] }];
     }
+    // A digit answers an MCP tool's approval at once; « Allow » runs this one call.
+    if (d?.kind === 'mcp') {
+      const allow = optionNumber(d.options, /^Allow$/);
+      if (!allow) throw new Refusal('no allow option in this dialog, answer in the terminal', 'not_offered');
+      return digit(allow);
+    }
+    // On the folder's trust a digit only moves the cursor: Enter confirms.
+    if (d?.kind === 'trust') {
+      const trust = optionNumber(d.options, /^Trust\b/);
+      if (!trust) throw new Refusal('no trust option in this dialog, answer in the terminal', 'not_offered');
+      return [{ text: String(trust) }, { keys: ['Enter'] }];
+    }
+    // Accepting the update offered before the session goes on without it: installing is chosen among its options.
+    if (d?.kind === 'update') return digit(optionNumber(d.options, /^Skip$/) ?? 2);
     if (d?.kind === 'confirm') {
       // A digit only moves the cursor in this list: Enter confirms.
       const trust = optionNumber(d.options, /^Trust all\b|^Yes\b/i);

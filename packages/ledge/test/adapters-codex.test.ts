@@ -333,3 +333,44 @@ describe('codex adapter: Codex CLI 0.179 captures', () => {
     expect(until.until(fx('codex179-idle'))).toBe(true);
   });
 });
+
+// Codex CLI 0.163 to 0.179 (seen in tmux, 2026-12-20): an MCP tool's approval, and the screens before the session.
+describe('codex adapter: an MCP tool\'s approval and the screens before the session', () => {
+  it('reads an MCP tool\'s approval, its header right above its options', () => {
+    expect(codexAdapter.detectPrompt(fx('codex179-mcp-approval'))).toEqual({
+      kind: 'permission', text: 'Allow the docs MCP server to run tool "ping"?', options: ['Allow', 'Allow for this session', 'Always allow', 'Cancel']
+    });
+    // One whose form follows (Field 1/2) is the same approval.
+    expect(codexAdapter.detectPrompt(fx('codex179-mcp-approval-form'))).toMatchObject({ kind: 'permission', text: 'Allow the docs MCP server to run tool "login"?' });
+  });
+  it('answers it with its own options: a digit takes it at once, Esc would interrupt the turn', () => {
+    const p = fx('codex179-mcp-approval'); const ask = pending('permission');
+    expect(codexAdapter.keysFor('accept', ask, p)).toEqual([{ text: '1' }]);
+    expect(codexAdapter.keysFor('always', ask, p)).toEqual([{ text: '3' }]);
+    expect(codexAdapter.keysFor('deny', ask, p)).toEqual([{ text: '4' }]);
+    expect(codexAdapter.keysFor('deny', ask, p, 'not now')[0]).toEqual({ text: '4' });
+  });
+  it('a hook\'s request for another MCP tool is not the one on screen', () => {
+    const shown = codexAdapter.detectPrompt(fx('codex179-mcp-approval'));
+    expect(dialogMismatch(shown, pending('permission', { tool: 'mcp__docs__ping', text: '{}' }))).toBeNull();
+    expect(dialogMismatch(shown, pending('permission', { tool: 'mcp__docs__login', text: '{}' }))).not.toBeNull();
+  });
+  it('the folder\'s trust is a permission: its option then Enter; no note, no « always »', () => {
+    const p = fx('codex179-trust-folder');
+    expect(codexAdapter.detectPrompt(p)).toEqual({ kind: 'permission', text: 'Trust this folder? ~/demo', options: ['Trust and continue', 'Back to Agent Command Center'], noAlways: true, noNote: true });
+    expect(codexAdapter.keysFor('accept', pending('permission', { source: 'pane' }), p)).toEqual([{ text: '1' }, { keys: ['Enter'] }]);
+    expect(codexAdapter.keysFor('deny', pending('permission', { source: 'pane' }), p)).toEqual([{ keys: ['Escape'] }]);
+    expect(() => codexAdapter.keysFor('deny', pending('permission', { source: 'pane' }), p, 'why')).toThrow();
+  });
+  it('the update offered before the session is a question its digit answers; accepting it goes on without updating', () => {
+    const p = fx('codex163-update');
+    expect(codexAdapter.detectPrompt(p)).toEqual({ kind: 'question', text: 'Update available · 0.163.0 → 0.179.0', options: ['Update now (runs `npm install -g @openai/codex`)', 'Skip', 'Skip until next version'], noAlways: true, noNote: true });
+    expect(codexAdapter.replyPlan('3', pending('question', { source: 'pane' }))).toEqual([{ text: '3' }]);
+    expect(codexAdapter.keysFor('accept', pending('question', { source: 'pane' }), p)).toEqual([{ text: '2' }]);
+    expect(codexAdapter.promptStillVisible(tail(p))).toBe(true);
+  });
+  it('another screen over the same footer is left to the terminal', () => {
+    const p = fx('codex163-update').replace('Update available · 0.163.0 → 0.179.0', 'Something new');
+    expect(codexAdapter.detectPrompt(p)).toBeNull();
+  });
+});

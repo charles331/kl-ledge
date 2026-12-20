@@ -279,12 +279,22 @@ export function truncatedEditMatches(
   return (overwrite || isSubsequence(paneRemoved, hookRemoved)) && isSubsequence(paneAdded, hookAdded);
 }
 
+/** The question of Codex's approval of an MCP tool, naming its server and its tool (`mcp__<server>__<tool>` for its hooks). */
+export const MCP_TOOL_ASK = /\bAllow the (\S+) MCP server to run tool "([^"]+)"\?/;
+/** Whether a Codex MCP tool's approval on screen, if `text` is one, is for `tool`; undefined when it is not one. */
+export function mcpToolAsked(text: string, tool: string | undefined): boolean | undefined {
+  const m = text.match(MCP_TOOL_ASK);
+  return m ? tool === `mcp__${m[1]}__${m[2]}` : undefined;
+}
+
 export function dialogMismatch(shown: PanePromptMatch | null, pending: Pending, width?: number, gutter?: boolean, cwd?: string): string | null {
   if (!shown) return UNCHECKED;
   if (dialogKind(shown.kind) !== dialogKind(pending.kind)) return STALE;
   // Codex's edit dialog names its file (#302): a patch the hook described is answered only on a dialog for one of its files.
   // Any other dialog (a command, an edit of another file) is not that patch: refused, whatever its kind.
   if (pending.source === 'hook' && pending.tool === 'apply_patch') return codexEditIs(pending.text, shown.text, cwd) ? null : STALE;
+  // Codex's approval of an MCP tool answers that tool's request only.
+  if (pending.source === 'hook' && mcpToolAsked(shown.text, pending.tool) === false) return STALE;
   if (pending.kind === 'question') return sameQuestion(shown.text, pending.text) ? null : STALE;
   if (pending.source === 'pane') {
     if (shown.truncated && shown.kind === 'diff' && pending.kind === 'diff') return truncatedEditMatches(shown, pending) ? null : STALE;

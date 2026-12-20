@@ -1,7 +1,7 @@
 import { BACKGROUND_MAX, cleanTopic, DOING_LABEL_MAX, helperAtWork, RUNNING_MAX, type BackgroundCommand, pendingKey, parseRigPrompt, sessionTitle, type RunningCall, type Session, type SessionEvent, type Pending, type McpAsk, type Helper, type SessionState, type TopicSource } from '@ledge/protocol';
 
 import { crossSession, crossSessionNotices, ledgeNotice, ledgeTask } from './crossSession.js';
-import { codexEditIs, sameQuestion } from '../adapters/types.js';
+import { codexEditIs, mcpToolAsked, sameQuestion } from '../adapters/types.js';
 import { ledgeTitleRest } from '../names.js';
 
 export const HOOK_PRIORITY_MS = 2000;
@@ -27,6 +27,9 @@ export function sameCodexAsk(ask: Pending, shown: { kind?: Pending['kind']; text
   if (ask.kind !== (shown.kind ?? 'permission')) return false;
   const text = shown.text ?? '';
   if (ask.kind === 'diff') return codexEditIs(ask.text, text, cwd);
+  // An MCP tool's approval names its server and tool, which the hook's tool name joins (`mcp__docs__ping`).
+  const mcp = mcpToolAsked(text, ask.tool);
+  if (mcp !== undefined) return mcp;
   return flat(text) !== '' && flat(text) === flat(ask.text);
 }
 /** Whether `ev` settles a held Codex request (Session.codexAsk) no dialog showed: the end of the very call it is for (a helper's, or
@@ -565,7 +568,9 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       if (s.codexAsk) {
         const ask = s.codexAsk;
         s = withoutCodexAsk(s);
-        if (!s.pending && sameCodexAsk(ask, incoming, s.workdir ?? s.cwd)) return { ...s, state: 'waiting_permission', pending: ask, lastActivityAt: at };
+        // An MCP tool's call says nothing its input does not (often `{}`): its dialog's question is the request's text.
+        const shownAsk = ask.tool?.startsWith('mcp__') ? { ...ask, text: incoming.text } : ask;
+        if (!s.pending && sameCodexAsk(ask, incoming, s.workdir ?? s.cwd)) return { ...s, state: 'waiting_permission', pending: shownAsk, lastActivityAt: at };
       }
       // A hook question the pane has moved past (the next question of an AskUserQuestion, its review: the last one
       // answered in the terminal) gives way to what the pane asks. No hook reports the next one: only the end of all.

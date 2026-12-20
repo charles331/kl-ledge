@@ -487,6 +487,13 @@ describe('reduce: post-tool events', () => {
     expect(shown.codexAsk).toBeUndefined();
     expect(reduce(shown, ev('PostToolUse', { tool: 'apply_patch', at: later(9000) })).pending).toBeUndefined();
   });
+  it('#302 Codex: an MCP tool\'s approval on screen is the held request of that tool (0.179)', () => {
+    const asked = reduce(session('working', { tool: 'codex' }), ev('PermissionRequest', { tool: 'mcp__docs__ping', text: '{}' }));
+    const dialog = (text: string): SessionEvent => ({ name: 'PanePrompt', at: later(5500), source: 'pane', kind: 'permission', text, options: ['Allow', 'Allow for this session', 'Always allow', 'Cancel'] });
+    expect(reduce(asked, dialog('Allow the docs MCP server to run tool "ping"?')).pending).toMatchObject({ tool: 'mcp__docs__ping', source: 'hook', text: 'Allow the docs MCP server to run tool "ping"?' });
+    // Another tool's approval is the screen's own request.
+    expect(reduce(asked, dialog('Allow the docs MCP server to run tool "login"?')).pending).toMatchObject({ source: 'pane' });
+  });
   it('#302 Codex: the phone judges an edit inside the folder as before the fix (low, no passkey)', () => {
     const codex = session('working', { tool: 'codex' });
     // Before #302 the hook alone made this request.
