@@ -34,6 +34,11 @@ describe('threadItems', () => {
     expect(items[6]).toMatchObject({ kind: 'awaiting', key: 'awaiting-p1', item: { sessionId: 'a', key: 'p1' } });
   });
 
+  it('a call auto mode refused says so, not a refusal of the PC\'s (mockup ledge-claude-mcp-forms, 3)', () => {
+    const [item] = threadItems([{ ...permission('t2', 1, 'rm -rf build', 'deny'), auto: true, reason: 'destructive command' } as never], s(), {});
+    expect(item).toMatchObject({ kind: 'event', label: 'Le mode auto a refusé · Bash rm -rf build' });
+  });
+
   it('says a decision came from this phone when one of its applied decisions answered that request', () => {
     const D = '22222222-2222-4222-8222-222222222222';
     const decided: Op = { op: D, message: { type: 'session.decide', op: D, id: 'a', decision: 'accept', expect: { key: 'k', kind: 'permission', text: 'pnpm build' } }, phase: 'applied', at: T(1) };

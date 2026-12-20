@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
+import type { McpAsk } from '@ledge/protocol';
 import { copy } from '../copy';
 import { consequenceFor, lowRiskNoticeFor } from '../model/consequence';
 import { checkFreeAnswer } from '../model/freeAnswer';
@@ -25,6 +26,34 @@ import { buttonClass, iconButtonClass } from '../ui/Button';
 import { Icon } from '../ui/icons';
 import { DetailHeader, kitButtonClass } from '../ui/kit/Controls';
 import { Pill } from '../ui/kit/marks';
+
+/** An MCP server's form or link (docs/mockups/ledge-claude-mcp-forms.html, 1A and 2): what it asks, read only; the terminal
+ *  answers it. A link is shown whole and opens in the browser. */
+function McpBlock({ mcp, text, sessionId }: { mcp: McpAsk; text: string; sessionId: string }): JSX.Element {
+  const M = copy.detail.mcp;
+  const url = mcp.mode === 'url' ? mcp.url : undefined;
+  return (
+    <div className="mb-3.5 flex flex-col gap-3">
+      <p className="text-body [overflow-wrap:anywhere]">{text}</p>
+      {mcp.mode === 'form' && (mcp.fields?.length ?? 0) > 0 && (
+        <div className="flex flex-col gap-2.5">
+          {mcp.fields!.map(f => (
+            <label key={f.name} className="flex flex-col gap-1 text-small text-muted">
+              <span>{f.title ?? f.name}{f.required && <span className="text-danger-fg" aria-hidden="true"> *</span>}</span>
+              <input readOnly tabIndex={-1} aria-required={f.required ?? false} className="pointer-events-none min-h-11 rounded-control border border-dashed border-line bg-transparent px-3" />
+            </label>
+          ))}
+        </div>
+      )}
+      {url && <code className="block rounded-control border border-line bg-surface px-3 py-2 font-mono text-small [overflow-wrap:anywhere]">{url}</code>}
+      {mcp.mode === 'form' && <p className="text-small text-muted">{M.inTerminal}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        {url && <a href={url} target="_blank" rel="noopener noreferrer" className={buttonClass({ variant: 'primary' })}>{M.openPage}</a>}
+        <a href={href({ name: 'terminal', sessionId })} className={buttonClass({ variant: url ? 'ghost' : 'primary' })}><Icon name="terminal" />{M.openTerminal}</a>
+      </div>
+    </div>
+  );
+}
 
 function Lost({ onReconnect }: { onReconnect?: (() => void) | undefined }) {
   const [busy, setBusy] = useBusy();
@@ -196,11 +225,13 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
   const isQuestion = req.kind === 'question';
   const options = req.options ?? [];
   const caps = capabilities?.[req.tool];
-  const canOther = isQuestion && caps?.freeTextAnswer === true;
+  // An MCP server's form or link: nothing of it is answered from here.
+  const mcp = req.mcp;
+  const canOther = isQuestion && !mcp && caps?.freeTextAnswer === true;
   // OMP (capabilities say so): an ask of several questions is answered together; a dialog with options by tapping one. Else as before.
   const askQuestions = isQuestion && caps?.questions === true && req.requestId !== undefined && req.questions?.length ? req.questions : undefined;
-  const optionMode = !askQuestions && caps?.decide === false && options.length > 0;
-  const answerable = !askQuestions && !optionMode && isQuestion && (options.length > 0 || canOther);
+  const optionMode = !askQuestions && !mcp && caps?.decide === false && options.length > 0;
+  const answerable = !askQuestions && !optionMode && !mcp && isQuestion && (options.length > 0 || canOther);
   // The PC asks the device's check for any reply to an OMP dialog that is not low; a phone that cannot give it leaves it to the PC.
   const canConfirm = state.device?.confirm === true && platform;
   const guarded = req.risk !== 'low';
@@ -280,10 +311,11 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
         </div>}
         <div className="mt-[22px] mb-3">
           <Badge kind={req.kind} risk={req.risk} />
-          <h1 className={`mt-2.5 text-display leading-[1.25] font-semibold tracking-[-1px] [overflow-wrap:anywhere] ${req.kind === 'permission' ? 'phone-side:hidden' : ''}`}>{req.kind === 'permission' ? copy.detail.commandTitle : headline(req)}</h1>
+          <h1 className={`mt-2.5 text-display leading-[1.25] font-semibold tracking-[-1px] [overflow-wrap:anywhere] ${req.kind === 'permission' ? 'phone-side:hidden' : ''}`}>{req.kind === 'permission' ? copy.detail.commandTitle : mcp ? copy.detail.mcp[mcp.mode](req.botName, mcp.server) : headline(req)}</h1>
         </div>
         {isQuestion ? (
           <>
+            {mcp && <McpBlock mcp={mcp} text={req.text} sessionId={sessionId} />}
             {askQuestions && <MultiQuestionForm questions={askQuestions} selected={selected} onToggle={toggle} disabled={busy} />}
             {optionMode && optionList}
             {answerable && (
@@ -291,7 +323,7 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
                 other={canOther ? { text: otherText, onText: t => { setOtherText(t); setRefused(false); }, problem: free.problem } : undefined}
                 onSubmit={fresh && !changed && !busy && item !== undefined ? send : undefined} />
             )}
-            {!canOther && !optionMode && !askQuestions && options.length > 0 && <p className="mb-3.5 text-small text-muted">{copy.decide.otherUnsupported}</p>}
+            {!canOther && !optionMode && !askQuestions && !mcp && options.length > 0 && <p className="mb-3.5 text-small text-muted">{copy.decide.otherUnsupported}</p>}
           </>
         ) : (
           <>

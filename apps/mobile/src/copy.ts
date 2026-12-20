@@ -268,6 +268,11 @@ const fr = {
     back: 'Retour aux sessions',
     heading: { permission: 'Une autorisation', question: 'Une question', plan: 'Un plan', diff: 'Des modifications' },
     commandTitle: 'Commande à autoriser',
+    // Le formulaire ou le lien d'un serveur MCP (docs/mockups/ledge-claude-mcp-forms.html, validée le 2026-12-20) : le terminal y répond.
+    mcp: {
+      form: (n: string, server: string) => `${n} attend ta réponse à ${server}`, url: (n: string, server: string) => `${n} : ${server} te demande d’ouvrir une page`,
+      inTerminal: 'Ce formulaire se remplit dans le terminal.', openTerminal: 'Ouvrir le terminal', openPage: 'Ouvrir la page'
+    },
     branch: 'Branche', asked: 'Demandé',
     ago: (age: string) => `Il y a ${age}`,
     context: 'Contexte de la demande',
@@ -406,6 +411,8 @@ const fr = {
       deny: (from: string) => `Refus pris en compte · depuis ${from}`,
       answer: (option: string) => `Réponse prise en compte · ${option}`,
       resolved: 'Traitée dans le terminal', interrupt: 'Interruption transmise',
+      /** A call Claude Code's auto mode refused (docs/mockups/ledge-claude-mcp-forms.html, 3). */
+      autoDenied: (tool: string, what: string) => `Le mode auto a refusé · ${tool} ${what}`,
       fromPc: 'le PC', fromHere: 'cet appareil',
       /** Another linked device, by the name it had when it decided. */
       fromDevice: (name: string) => name

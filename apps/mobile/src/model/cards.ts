@@ -24,7 +24,8 @@ export type CardMode =
  * (`caps.decide === false`, `caps.questions`). A high-impact accept never offers « Toujours dans ce projet » (§4).
  */
 export function cardMode(item: InboxItem, caps: { decide?: boolean; freeTextAnswer?: boolean; questions?: boolean } | undefined, readOnly: boolean): CardMode {
-  if (item.kind === 'plan' || item.kind === 'diff') return { kind: 'examine' };
+  // An MCP server's form or link is answered in the terminal: its full request says what it asks and opens the terminal.
+  if (item.kind === 'plan' || item.kind === 'diff' || item.mcp) return { kind: 'examine' };
   if (caps?.decide === false || (item.kind === 'question' && caps?.questions === true && item.requestId !== undefined && item.questions?.length)) return { kind: 'examine' };
   if (item.kind === 'question') {
     if (readOnly) return { kind: 'readOnly' };

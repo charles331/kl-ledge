@@ -255,6 +255,10 @@ export const en: Copy = {
     back: 'Back to the sessions',
     heading: { permission: 'A permission', question: 'A question', plan: 'A plan', diff: 'Changes' },
     commandTitle: 'Command to allow',
+    mcp: {
+      form: (n: string, server: string) => `${n} waits for your answer to ${server}`, url: (n: string, server: string) => `${n}: ${server} asks you to open a page`,
+      inTerminal: 'This form is filled in the terminal.', openTerminal: 'Open the terminal', openPage: 'Open the page'
+    },
     branch: 'Branch', asked: 'Asked',
     ago: (age: string) => `${age} ago`,
     context: 'Context of the request',
@@ -388,6 +392,7 @@ export const en: Copy = {
       deny: (from: string) => `Denial taken · from ${from}`,
       answer: (option: string) => `Answer taken · ${option}`,
       resolved: 'Handled in the terminal', interrupt: 'Interrupt sent',
+      autoDenied: (tool: string, what: string) => `Auto mode refused · ${tool} ${what}`,
       fromPc: 'the PC', fromHere: 'this device',
       /** Another linked device, by the name it had when it decided. */
       fromDevice: (name: string) => name

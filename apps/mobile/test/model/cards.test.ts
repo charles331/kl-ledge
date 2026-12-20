@@ -57,6 +57,12 @@ describe('what a card decides in the list (cardMode)', () => {
     expect(cardMode(ask, { questions: true }, false)).toEqual({ kind: 'examine' });
   });
 
+  it('an MCP server\'s form or link is examined: the terminal answers it (mockup ledge-claude-mcp-forms)', () => {
+    const mcp = item({ kind: 'question', text: 'Sign in.', tool: 'docs', mcp: { server: 'docs', mode: 'form', fields: [] } } as never);
+    expect(mcp.mcp).toEqual({ server: 'docs', mode: 'form', fields: [] });
+    expect(cardMode(mcp, { freeTextAnswer: true, decide: true, questions: true }, false)).toEqual({ kind: 'examine' });
+  });
+
   it('a permission offers « Toujours » where the agent does, never on a high-impact accept', () => {
     expect(cardMode(item({}), undefined, false)).toEqual({ kind: 'permission', always: true });
     expect(cardMode(item({ risk: 'high', riskReason: 'pushes' }), undefined, false)).toEqual({ kind: 'high' });

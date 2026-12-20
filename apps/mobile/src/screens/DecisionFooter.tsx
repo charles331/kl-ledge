@@ -111,6 +111,8 @@ export function DecisionFooter(p: DecisionFooterProps) {
     </footer>
   );
 
+  // An MCP server's form or link: its card says it is answered in the terminal, and leads there; no free answer is missing.
+  if (item.mcp) return wrap(null);
   if (item.kind === 'question' && !answerable && !optionReply && !multi) return wrap(null, D.answerOnPc);
 
   // The device signs the PC's challenge here; without a credential, a platform authenticator or a PC that asks, it is the PC.
