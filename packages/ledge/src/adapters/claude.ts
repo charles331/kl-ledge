@@ -58,7 +58,21 @@ import { NOT_OFFERED_ANSWER, NO_ALWAYS, NO_NOTE, Refusal, UNCHECKED, assertDialo
 //
 //    tab to amend · ctrl+x r to report unwanted prompt · esc to cancel     footer (permission)
 //    ctrl+g to edit in Vim · ~/.claude/plans/….md · esc to cancel         footer (plan approval)
-const OPTION = /^\s*(?:❯\s*)?(\d+)\.\s+(\S.*?)\s*$/;
+//
+// A pane too short for every option shows a window of them (2.1.353): « ↑ » marks the top one when some are above it,
+// « ↓ » the bottom one when some are below, and « +N more options » counts those not shown. A digit still picks any:
+//
+//    Ask · Option                                      Ask · Option
+//    Quelle option ?                                   Quelle option ?
+//    ❯ 1. Alpha                                        ↑ 3. Gamma
+//      2. Beta                                           4. Delta
+//    ↓ 3. Gamma                                        ❯ 5. Type something else
+//    +2 more options                                   +2 more options
+const OPTION = /^\s*(?:[❯↑↓]\s*)?(\d+)\.\s+(\S.*?)\s*$/;
+/** Under a window of options, how many are not shown; inline, the lines scrolled off may be counted before them. */
+const MORE = /^\s*(?:[↑↓] \d+ more lines? · )?\+(\d+) more options?$/;
+/** The top option of a window that has options above it. */
+const SCROLLED_TOP = /^\s*↑\s*\d+\.\s/;
 const FOOTER = /^\s*(?:(?:Enter to select\b.*)?Esc to cancel\b|ctrl\+g to edit\b)|\s·\s+esc to cancel$/i;
 /** A footer that only a question has: choosing, ticking, typing in its free-text row, moving between its tabs. */
 const QUESTION_FOOTER = /\b(?:enter to select|space to toggle|enter to submit)\b|←\/→ to switch/i;
@@ -142,24 +156,29 @@ function previewColumn(lines: string[], from: number, footer: number): number {
  * Past a full-width rule only numbered rows count: the preview's « Chat about this » has no number. `cut`: the column the
  * preview box starts at, nothing right of it is the options'.
  */
-function optionsBetween(lines: string[], from: number, footer: number, cut = -1): { options: string[]; details: string[] } {
+function optionsBetween(lines: string[], from: number, footer: number, cut = -1, start = 1): { options: string[]; details: string[]; hidden: number } {
   const options: string[] = [];
   const details: string[] = [];
-  let ruled = false;
+  let ruled = false; let hidden = 0;
   for (let i = from; i < footer; i++) {
     const line = cut < 0 ? lines[i]! : lines[i]!.slice(0, cut).replace(/\s+$/, '');
     if (RULE.test(line.trim())) { ruled = true; continue; }
     if (NAV_ROW.test(line)) continue;
+    const more = line.match(MORE);
+    if (more) { hidden = Number(more[1]); continue; }
     const m = line.match(OPTION);
-    if (m && Number(m[1]) === options.length + 1) { options.push(m[2]!.replace(/\s+✔$/, '').replace(CHECKBOX, '')); details.push(''); }
+    if (m && Number(m[1]) === start + options.length) { options.push(m[2]!.replace(/\s+✔$/, '').replace(CHECKBOX, '')); details.push(''); }
     else if (options.length && !ruled && !isBlank(line) && !isRule(line)) details[options.length - 1] = `${details[options.length - 1]} ${line.trim()}`.trim();
   }
   // A description that only repeats its label says nothing.
-  return { options, details: details.map((d, i) => (d === options[i] ? '' : d)) };
+  return { options, details: details.map((d, i) => (d === options[i] ? '' : d)), hidden };
 }
 
-/** `preview`: a question with a preview box, whose digits only move the cursor. */
-type Dialog = { kind: 'permission' | 'question' | 'plan'; title: string[]; question: string; options: string[]; details: string[]; preview: boolean };
+/**
+ * `preview`: a question with a preview box, whose digits only move the cursor. `options` are the ones shown: in a window
+ * of them (a short pane), the first is option `offset + 1`, and `total` counts the hidden ones too.
+ */
+type Dialog = { kind: 'permission' | 'question' | 'plan'; title: string[]; question: string; options: string[]; details: string[]; preview: boolean; offset: number; total: number };
 
 function parseDialog(pane: string): Dialog | null {
   const lines = pane.split('\n').map(l => l.replace(/\s+$/, ''));
@@ -170,17 +189,22 @@ function parseDialog(pane: string): Dialog | null {
   for (let i = footer - 1; i >= 0; i--) {
     const m = lines[i]!.match(OPTION);
     if (m && m[1] === '1') { first = i; break; }
+    // A window scrolled past option 1 starts at its « ↑ » row.
+    if (m && SCROLLED_TOP.test(lines[i]!)) { first = i; break; }
   }
   if (first < 0) return null;
+  const start = Number(lines[first]!.match(OPTION)![1]);
   const preview = PREVIEW_FOOTER.test(lines[footer] ?? '');
-  const { options, details } = optionsBetween(lines, first, footer, preview ? previewColumn(lines, first, footer) : -1);
+  const { options, details, hidden } = optionsBetween(lines, first, footer, preview ? previewColumn(lines, first, footer) : -1, start);
 
   // The question is the block of text right above option 1 (wrapped lines joined). 2.1.304 draws some behind a `│ `
-  // gutter, which is not part of it.
+  // gutter, which is not part of it. Older versions cut a long question to three lines; 2.1.353 draws it whole behind the
+  // gutter, every line of which is the question's: cut to three, it would not start as the request does.
   let q = first - 1;
   while (q >= 0 && isBlank(lines[q]!)) q--;
   const questionLines: string[] = [];
-  while (q >= 0 && !isBlank(lines[q]!) && !isRule(lines[q]!) && questionLines.length < 3) questionLines.unshift(lines[q--]!.trim().replace(GUTTER, ''));
+  const guttered = q >= 0 && GUTTER.test(lines[q]!.trim());
+  while (q >= 0 && !isBlank(lines[q]!) && !isRule(lines[q]!) && (guttered ? GUTTER.test(lines[q]!.trim()) : questionLines.length < 3)) questionLines.unshift(lines[q--]!.trim().replace(GUTTER, ''));
   if (questionLines.length === 0) return null;
 
   let top = q;
@@ -197,7 +221,9 @@ function parseDialog(pane: string): Dialog | null {
     question: review ? REVIEW_TEXT : questionLines.join(' '),
     options,
     details,
-    preview
+    preview,
+    offset: start - 1,
+    total: options.length + hidden
   };
 }
 
@@ -293,7 +319,8 @@ function detectPrompt(pane: string): PanePromptMatch | null {
   const d = parseDialog(pane);
   if (!d) return null;
   // Only a question's lines under an option are its description; elsewhere they wrap a long option.
-  if (d.kind === 'question') return { kind: 'question', text: d.question, options: d.options, ...(d.details.some(Boolean) ? { optionDetails: d.details } : {}) };
+  // Options read in a window scrolled past option 1 would be numbered wrong: the request is then told without them.
+  if (d.kind === 'question') return { kind: 'question', text: d.question, ...(d.offset ? {} : { options: d.options, ...(d.details.some(Boolean) ? { optionDetails: d.details } : {}) }) };
   if (d.kind === 'plan') return { kind: 'plan', text: d.question, options: d.options };
   const command = bashCommand(d.title);
   return { kind: 'permission', text: permissionText(d.title, d.question), options: d.options, ...(command ? { command } : {}) };
@@ -306,7 +333,8 @@ function promptStillVisible(lastLines: string): boolean {
   const footer = dialogEnd(lines);
   // Under a preview's options come the box's bottom, the notes, a rule and « Chat about this »: the row stands for them.
   const above = lines.slice(0, footer);
-  return footer > 0 && (above.some(l => OPTION.test(l)) || (PREVIEW_FOOTER.test(lines[footer]!) && above.some(l => CHAT_LINE.test(l))));
+  // Under the last option shown in a window, its description can push it out of the capture: « +N more options » stays.
+  return footer > 0 && (above.some(l => OPTION.test(l) || MORE.test(l)) || (PREVIEW_FOOTER.test(lines[footer]!) && above.some(l => CHAT_LINE.test(l))));
 }
 
 const squash = (t: string) => t.replace(/\s+/g, ' ').trim();
@@ -509,12 +537,14 @@ function chatPlan(last: number, text: string): KeyPlan {
   return [...digit(last), { until: focused(last) }, { keys: ['Down'] }, { until: p => CHAT_FOCUSED.test(p) }, { keys: ['Enter'] }, { until: inputBack }, ...CLEAR, ...submit(text)];
 }
 
-function freeTextPlan(text: string, pane: string | undefined): KeyPlan {
+function freeTextPlan(text: string, pane: string | undefined, pending: Pending | undefined): KeyPlan {
   const d = pane ? parseDialog(pane) : null;
   if (d?.kind === 'question' && d.preview && d.options.length) return chatPlan(d.options.length, text);
   const i = d?.kind === 'question' ? d.options.findIndex(o => FREE_ROW.test(o)) : -1;
-  if (i < 0) throw new Refusal(NO_FREE_ROW, 'free_text');
-  return rowPlan(i + 1, text);
+  if (i >= 0) return rowPlan(d!.offset + i + 1, text);
+  // Hidden under a window of options, the free-text row is the last one, after the options the request offers.
+  if (d?.kind === 'question' && d.total > d.offset + d.options.length && d.total === (pending?.options?.length ?? -1) + 1) return rowPlan(d.total, text);
+  throw new Refusal(NO_FREE_ROW, 'free_text');
 }
 
 /** Accepting a plan keeps the permission mode as it was: never the option that turns on auto mode or auto edits. */
@@ -544,7 +574,7 @@ function alwaysOption(pane: string | undefined): number {
   const i = d?.kind === 'plan' ? full.findIndex(o => PLAN_ALWAYS.test(o) && !CLEAR_CONTEXT.test(o))
     : d?.kind === 'permission' ? full.findIndex(o => ALWAYS.test(o) && !AUTO_MODE.test(o)) : -1;
   if (i < 0) throw new Refusal(NO_ALWAYS, 'not_offered');
-  return i + 1;
+  return d!.offset + i + 1;
 }
 
 /**
@@ -556,7 +586,7 @@ function notePlan(note: string, pane: string | undefined): KeyPlan {
   const text = flatten(note);
   const d = pane ? parseDialog(pane) : null;
   const row = d?.kind === 'plan' ? d.options.findIndex(o => PLAN_NOTE_ROW.test(o)) : -1;
-  if (row >= 0) return rowPlan(row + 1, text);
+  if (row >= 0) return rowPlan(d!.offset + row + 1, text);
   return [{ keys: ['Escape'] }, { until: atRest, denied: true }, ...CLEAR, ...submit(text, true)];
 }
 
@@ -580,7 +610,8 @@ function dialogLines(pane: string): string[] {
 /** The dialog on screen asks `question` (its start: the pane cuts a long one). */
 function asks(question: string): (pane: string) => boolean {
   const want = compact(question).slice(0, 40);
-  return pane => dialogEnd(pane.split('\n').map(l => l.replace(/\s+$/, ''))) >= 0 && compact(dialogLines(pane).join('\n')).includes(want);
+  // A long question's lines carry the gutter (2.1.353): not part of its text.
+  return pane => dialogEnd(pane.split('\n').map(l => l.replace(/\s+$/, ''))) >= 0 && compact(dialogLines(pane).map(l => l.trim().replace(GUTTER, '')).join('\n')).includes(want);
 }
 
 /** The review of several questions is on screen. */
@@ -604,7 +635,7 @@ function answerPlan(pending: Pending, answers: readonly FormAnswer[], cancel: bo
   const qs = pending.questions ?? [];
   const d = pane ? parseDialog(pane) : null;
   // Only the dialog of the form's first question, with the form's options and its free-text row, takes the keys.
-  if (!qs.length || !d || d.kind !== 'question' || !sameQuestion(d.question, qs[0]!.question) || d.options.length !== qs[0]!.options.length + 1) throw new Refusal(UNCHECKED, 'no_prompt');
+  if (!qs.length || !d || d.kind !== 'question' || !sameQuestion(d.question, qs[0]!.question) || d.total !== qs[0]!.options.length + 1) throw new Refusal(UNCHECKED, 'no_prompt');
   // A question taking several answers is answered here only as 2.1.353 draws it, under its « Ask » title.
   const asked = d.title.some(l => ASK_TITLE.test(l));
   if (!asked && qs.some(q => q.multi)) throw new Refusal(UNCHECKED, 'no_prompt');
@@ -659,7 +690,7 @@ export const claudeAdapter: Adapter = {
     const d = pane ? parseDialog(pane) : null;
     if (pending.kind === 'plan' && d?.kind === 'plan') {
       const i = d.options.findIndex(o => PLAN_ACCEPT.test(o));
-      return digit(i < 0 ? 1 : i + 1);
+      return digit(i < 0 ? 1 : d.offset + i + 1);
     }
     return pick(1, d);
   },
@@ -669,7 +700,7 @@ export const claudeAdapter: Adapter = {
     const flat = flatten(text);
     const n = optionNumber(flat, pending);
     if (n !== null) return pick(n, pane ? parseDialog(pane) : null);
-    if (pending?.kind === 'question') return freeTextPlan(flat, pane);
+    if (pending?.kind === 'question') return freeTextPlan(flat, pane, pending);
     // `/name` alone keeps Claude Code's command menu open, and Enter would run its highlighted entry (`/pla` runs `/plan`):
     // a space after it closes the menu, and the command runs as typed (2.1.x, seen in tmux).
     return submit(/^\/\S+$/.test(flat) ? `${flat} ` : flat);

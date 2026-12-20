@@ -570,3 +570,54 @@ describe('claude adapter: a form of questions answered from Ledge (Claude Code 2
     expect(claudeAdapter.answerPlan!(two, [], true, v('questions-first'))).toEqual([{ keys: ['Escape'] }]);
   });
 });
+
+describe('claude adapter: a long question drawn whole behind its gutter (Claude Code 2.1.353 captures)', () => {
+  const long = "Avant de continuer la migration du module de facturation vers le nouveau schéma, faut-il conserver les anciennes colonnes de compatibilité pendant une version de transition, ou les supprimer immédiatement pour simplifier le code et les requêtes de reporting qui en dépendent encore ?";
+  const options = [{ label: 'Garder une version' }, { label: 'Supprimer maintenant' }, { label: 'Vue de compat' }, { label: "Demander à l'équipe data" }];
+
+  it('reads every line of the question, not its last three, so the request it answers is the one on screen', () => {
+    const pane = fx('claude2-353-question-long');
+    expect(claudeAdapter.detectPrompt(pane)?.text).toBe(long);
+    expect(dialogMismatch(claudeAdapter.detectPrompt(pane), { kind: 'question', text: long, source: 'hook' }, 100)).toBeNull();
+    expect(claudeAdapter.replyPlan('3', { kind: 'question', text: long, source: 'hook' }, pane)).toEqual([{ text: '3' }]);
+  });
+  it('a form whose first question is long takes its keys', () => {
+    const pane = fx('claude2-353-questions-long-first');
+    const form = { kind: 'question' as const, text: long, source: 'hook' as const, requestId: 'toolu_3',
+      questions: [{ id: '1', question: long, options }, { id: '2', question: 'Quelle taille ?', options: [{ label: 'S' }, { label: 'M' }] }] };
+    expect(dialogMismatch(claudeAdapter.detectPrompt(pane), form, 80)).toBeNull();
+    expect(claudeAdapter.answerPlan!(form, [{ id: '1', selected: ['Vue de compat'] }, { id: '2', selected: ['S'] }], false, pane)[0]).toEqual({ text: '3' });
+  });
+});
+
+describe('claude adapter: options scrolled in a short pane (Claude Code 2.1.353 captures)', () => {
+  // A pane too short for every option shows a window of them: « ↓ 3. » / « ↑ 2. » mark the edges, « +2 more options » the rest.
+  const four = ['Garder une version', 'Supprimer maintenant', 'Vue de compat', "Demander à l'équipe data"];
+  const asked = { kind: 'question' as const, text: 'Quelle option ?', source: 'hook' as const, options: four };
+
+  it('still sees the question, whichever window of its options is shown', () => {
+    for (const n of ['top', 'middle', 'free']) {
+      const pane = fx(`claude2-353-question-scrolled-${n}`);
+      expect(claudeAdapter.promptStillVisible(bottomLines(pane)), n).toBe(true);
+      expect(claudeAdapter.detectPrompt(pane), n).toMatchObject({ kind: 'question', text: 'Quelle option ?' });
+      expect(dialogMismatch(claudeAdapter.detectPrompt(pane), asked, 100), n).toBeNull();
+    }
+  });
+  it('a digit answers a hidden option as a shown one', () => {
+    expect(claudeAdapter.replyPlan('4', asked, fx('claude2-353-question-scrolled-top'))).toEqual([{ text: '4' }]);
+  });
+  it('a free answer goes to the free-text row, hidden below the window or shown', () => {
+    expect(claudeAdapter.replyPlan('Autre chose', asked, fx('claude2-353-question-scrolled-top'))[0]).toEqual({ text: '5' });
+    expect(claudeAdapter.replyPlan('Autre chose', asked, fx('claude2-353-question-scrolled-free'))[0]).toEqual({ text: '5' });
+  });
+  it('inline, the window also counts the lines scrolled off: « ↑ 1 more line · +2 more options »', () => {
+    const pane = fx('claude2-353-multiselect-scrolled-inline');
+    const lone = { kind: 'question' as const, text: 'Quelles options ?', source: 'hook' as const, requestId: 'toolu_5', questions: [{ id: '1', question: 'Quelles options ?', multi: true, options: four.map(label => ({ label })) }] };
+    expect(claudeAdapter.detectPrompt(pane)?.optionDetails?.[2]).toBe('Une vue SQL reprend les anciens noms.');
+    expect(claudeAdapter.answerPlan!(lone, [{ id: '1', selected: ['Vue de compat'] }], false, pane)[0]).toEqual({ text: '3' });
+  });
+  it('a form whose first question is scrolled takes its keys', () => {
+    const form = { ...asked, requestId: 'toolu_4', questions: [{ id: '1', question: 'Quelle option ?', options: four.map(label => ({ label })) }, { id: '2', question: 'Quelle taille ?', options: [{ label: 'S' }, { label: 'M' }] }] };
+    expect(claudeAdapter.answerPlan!(form, [{ id: '1', selected: ["Demander à l'équipe data"] }, { id: '2', selected: ['S'] }], false, fx('claude2-353-question-scrolled-top'))[0]).toEqual({ text: '4' });
+  });
+});
