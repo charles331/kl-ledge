@@ -153,6 +153,17 @@ describe('the island on a daemon (issue #27)', () => {
     expect(sent('session.reply')).toEqual([{ type: 'session.reply', id: 'b', text: 'Shadow table' }]);
   });
 
+  it('a form of questions or an MCP server\'s form has no quick answer: its text, and « Open » in Ledge, as a plan', async () => {
+    render(draw());
+    await say(pim({ tool: 'claude', state: 'waiting_input', pending: { kind: 'question', text: 'Sign in so I can read the internal documentation.', tool: 'docs', source: 'hook', mcp: { server: 'docs', mode: 'form', fields: [] } } }));
+    expect(card()).toHaveTextContent('Sign in so I can read the internal documentation.');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull();
+    fireEvent.click(within(card()).getAllByRole('button', { name: /^Open/ })[0]!);
+    expect(opened).toEqual([{ kind: 'session', id: 'b' }]);
+    expect(sent('session.reply')).toEqual([]);
+  });
+
   it('a question answered in a few words: Enter in the field sends them', async () => {
     render(draw());
     await say(pimQuestion());
