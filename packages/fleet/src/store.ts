@@ -62,8 +62,7 @@ export const daemonStore = {
     if (m.type === 'update.progress' || m.type === 'update.failed') { state = { ...state, lastUpdate: { msg: m, seq: (state.lastUpdate?.seq ?? 0) + 1 } }; emit(); return; }
     if (m.type === 'recents') { state = { ...state, recents: m.recents }; emit(); return; }
     // Only what the message touches gets a new identity (#126): a preview, a thread item or a browser leaves `sessions`,
-    // `archived` and the other maps as they were, so whoever reads only those (the shell, its memos) is left alone; a message
-    // the state does not hold changes nothing and tells no one.
+    // `archived` and the other maps as they were, so whoever reads only those (the shell, its memos) is left alone.
     switch (m.type) {
       case 'snapshot': {
         const byId = new Map<string, Session>(); for (const s of m.sessions) byId.set(s.id, s);
@@ -97,7 +96,7 @@ export const daemonStore = {
         break;
       }
       // Every other message (machines, projects, usage…) is read elsewhere: the state has nothing new to tell.
-      default: return;
+      default: state = { ...state }; break;
     }
     emit();
   }
