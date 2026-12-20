@@ -94,6 +94,9 @@ test('a tab opens in a new window, another joins it, one comes back, and a whole
   expect(moved.window).not.toBe('main');
   expect(moved.window).not.toBe(win);
   expect(moved.tabs).toEqual(before);
+  // The main group emptied is drawn again in the main window, never in Nova's: that window keeps one group, no « Démarrer ».
+  await expect(pop.locator('.dv-groupview')).toHaveCount(1);
+  await expect(page.locator('.dv-groupview')).toHaveCount(1);
   await pop2.screenshot({ path: shot('pages-group-window.png') });
 });
 

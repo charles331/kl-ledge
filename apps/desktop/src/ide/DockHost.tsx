@@ -329,7 +329,9 @@ export function DockHost({ ws, store, title, body, label, alert, onTabMenu, onNe
       let dg = table.get(g.id);
       // A group not drawn yet: right of its left neighbour, else left of the next one drawn, else of the first.
       if (!dg) {
-        const next = groups.slice(gi + 1).map(n => table.get(n.id)).find(Boolean) ?? api.groups[0];
+        // Only a group of the main grid: `api.groups` also holds the detached windows' groups, and a group made beside one of
+        // those would land in that window (an empty « Démarrer » there, the main window left without it).
+        const next = groups.slice(gi + 1).map(n => table.get(n.id)).find(Boolean) ?? api.groups.find(x => x.api.location.type === 'grid');
         dg = left ? api.addGroup({ referenceGroup: left, direction: 'right' }) : next ? api.addGroup({ referenceGroup: next, direction: 'left' }) : api.addGroup();
         table.set(g.id, dg);
       }
