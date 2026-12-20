@@ -5,7 +5,7 @@ import { alwaysLabel, alwaysScope, type CardMode } from '../../model/cards';
 import { consequenceFor } from '../../model/consequence';
 import { checkFreeAnswer, OTHER_MAX } from '../../model/freeAnswer';
 import type { Outcome } from '../../model/requestOutcome';
-import { ageLabel, headline, type InboxItem } from '../../model/requests';
+import { ageLabel, headline, isFreeRow, type InboxItem } from '../../model/requests';
 import { clock } from '../../clock';
 import { href } from '../../router';
 import type { MobileStore } from '../../state/store';
@@ -242,6 +242,7 @@ export function SessionCard(p: SessionCardProps) {
             {mode.options.length > 0 && (
               <div className="flex flex-wrap gap-2">
                 {mode.options.map((o, i) => {
+                  if (isFreeRow(o)) return null;
                   const s: Sent = { kind: 'reply', text: String(i + 1), label: o };
                   return <button key={`${i}:${o}`} type="button" disabled={!live} onClick={() => send(s)} className={kitButtonClass({ className: 'h-auto min-h-11 max-w-full py-2 text-left whitespace-normal [overflow-wrap:anywhere]' })}>{turning(s) && <Spin />}{o}</button>;
                 })}

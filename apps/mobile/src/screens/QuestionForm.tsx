@@ -1,6 +1,7 @@
 import type { AskQuestion } from '@ledge/protocol';
 import { copy } from '../copy';
 import { OTHER_MAX, type FreeAnswerProblem } from '../model/freeAnswer';
+import { isFreeRow } from '../model/requests';
 
 /**
  * The options of a question as radios, none preselected, then « Autre réponse » with its field when the tool takes a
@@ -23,7 +24,7 @@ export function QuestionForm({ options, value, onChange, disabled = false, botNa
   return (
     <fieldset disabled={disabled} className="my-3.5 flex min-w-0 flex-col gap-2 border-0 p-0">
       <legend className="sr-only">{copy.question.legend}</legend>
-      {options.map((o, i) => (
+      {options.map((o, i) => isFreeRow(o) ? null : (
         <label key={i} className={radio}>
           <input type="radio" name="answer" value={i} checked={value === i} onChange={() => onChange(i)} className="size-4 flex-none accent-fg" />
           <span className="min-w-0 [overflow-wrap:anywhere]">{o}</span>
