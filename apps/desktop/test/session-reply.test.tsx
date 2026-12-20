@@ -4,6 +4,9 @@ import { NOTE_MAX } from '@ledge/protocol';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 import { boot, closeDaemons, listSessions, type MockDaemon } from './helpers';
 import { MESSAGES } from '../src/i18n/messages';
+import { openUrl } from '../src/tauri/bridge';
+
+vi.mock('../src/tauri/bridge', async orig => ({ ...(await orig<typeof import('../src/tauri/bridge')>()), openUrl: vi.fn() }));
 
 // A plan that takes no note exists on no harness today: Cursor's plan is made noteless here to test that case.
 vi.mock('@ledge/protocol', async importOriginal => {
@@ -122,6 +125,13 @@ describe('the pinned request and the reply', () => {
     expect(field()).toHaveFocus();
     await user.keyboard('ST7-162{Enter}');
     await waitFor(() => expect(sent(d, 'session.reply')).toEqual([{ type: 'session.reply', id: 'kit', text: 'ST7-162' }]));
+  });
+  it('Claude Code 2.1.353 calls its free-text row « Type something else »: no choice either, and its digit does nothing', async () => {
+    const kit = { ...listSessions()[4]!, tool: 'claude' as const, pending: { kind: 'question' as const, text: 'Quelle taille ?', options: ['S', 'M', 'Type something else'], source: 'pane' as const } };
+    const { d } = await open('Kit', [...listSessions().slice(0, 4), kit]);
+    expect(card('Question from the agent').queryByRole('button', { name: /Type something/ })).toBeNull();
+    press('3');
+    expect(sent(d, 'session.reply')).toEqual([]);
   });
 
   it('a refused reply gives its text back', async () => {
@@ -407,5 +417,36 @@ describe('Claude Code: the form of an AskUserQuestion (several questions, or one
     await user.click(card.getByRole('button', { name: 'Send the answers' }));
     await waitFor(() => expect(sent(d, 'session.answer')).toEqual([{ type: 'session.answer', id: 'c9', requestId: 'toolu_1', answers: [{ id: '1', selected: ['M'] }, { id: '2', selected: ['Sucre', 'Lait'] }] }]));
     expect(sent(d, 'session.reply')).toEqual([]);
+  });
+});
+
+describe('Claude Code: an MCP server\'s form or link (docs/mockups/ledge-claude-mcp-forms.html)', () => {
+  const asking = (mcp: { server: string; mode: 'form' | 'url'; url?: string; fields?: Array<{ name: string; title?: string; required?: true }> }) =>
+    fakeSession('c9', { name: 'Quill', tool: 'claude', state: 'waiting_input', pending: { kind: 'question' as const, text: 'Sign in so I can read the internal documentation.', tool: 'docs', source: 'hook' as const, mcp } });
+  it('1A: the form is shown read only, the field is shut, and « Open the terminal » shows the agent\'s screen', async () => {
+    const { d, user } = await open('Quill', [asking({ server: 'docs', mode: 'form', fields: [{ name: 'token', title: 'Access token', required: true }, { name: 'space', title: 'Space' }] }), ...listSessions()]);
+    const req = card('Question from the agent');
+    expect(req.getByText('Quill waits for your answer to docs')).toBeVisible();
+    expect(req.getByText('Sign in so I can read the internal documentation.')).toBeVisible();
+    expect(req.getByRole('textbox', { name: 'Access token' })).toHaveAttribute('readonly');
+    expect(req.getByRole('textbox', { name: 'Access token' })).toHaveAttribute('aria-required', 'true');
+    expect(req.getByRole('textbox', { name: 'Space' })).toHaveAttribute('aria-required', 'false');
+    expect(req.getByText('This form is filled in the terminal.')).toBeVisible();
+    expect(field()).toBeDisabled();
+    expect(screen.getByText('Answer from the card above.')).toBeVisible();
+    await user.click(req.getByRole('button', { name: 'Open the terminal' }));
+    await waitFor(() => expect(document.querySelector('.session-reply')).toBeNull());
+    expect(d.received.filter(m => m.type === 'session.reply' || m.type === 'session.decide' || m.type === 'session.answer')).toEqual([]);
+  });
+  it('2: the link is shown whole and « Open the page » opens it in the browser', async () => {
+    const url = 'https://docs.example.test/oauth/authorize?client=claude-code';
+    const { user } = await open('Quill', [asking({ server: 'docs', mode: 'url', url }), ...listSessions()]);
+    const req = card('Question from the agent');
+    expect(req.getByText('Quill: docs asks you to open a page')).toBeVisible();
+    expect(req.getByText(url)).toBeVisible();
+    expect(req.queryByText('This form is filled in the terminal.')).toBeNull();
+    await user.click(req.getByRole('button', { name: 'Open the page' }));
+    expect(openUrl).toHaveBeenCalledWith(url);
+    expect(req.getByRole('button', { name: 'Open the terminal' })).toBeVisible();
   });
 });

@@ -40,6 +40,8 @@ export interface ReplyProps {
   keys: MutableRefObject<ScreenKeyHandler | null>;
   /** The pinned plan's « Lire le plan ». */
   onReadPlan(): void;
+  /** An MCP server's form or link: « Ouvrir le terminal » shows the session's Terminal view (none where it is stopped). */
+  onTerminal?: () => void;
   /** For the model chip (#58 lot 2); left out, no chip. */
   client?: DaemonClient;
   /** The model chip in the field (default); an IDE tab says the model in its bottom bar instead. */
@@ -53,7 +55,7 @@ export interface ReplyProps {
 
 /** The reply area under the thread (session.tsx `replyArea`): the pinned request, then the field, or a note saying why
  *  there is none (offline, read only, a subagent's page). The draft lives in the shell's memory, written at each keystroke. */
-export function Reply({ session, helper, asker, since, decisions, memory, memoKey: key, notify, dispatch, focusOnArrival, keys, onReadPlan, client, modelChip = true, ide = false, bar }: ReplyProps): JSX.Element {
+export function Reply({ session, helper, asker, since, decisions, memory, memoKey: key, notify, dispatch, focusOnArrival, keys, onReadPlan, onTerminal, client, modelChip = true, ide = false, bar }: ReplyProps): JSX.Element {
   const { t } = useI18n();
   const tp = t.session.pending;
   const tr = t.session.reply;
@@ -128,8 +130,9 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
   const tooLong = isNote && text.length > NOTE_MAX;
   // A question with options on a harness without free answers (the daemon refuses free text there): the digits only.
   const optionsOnly = sort === 'question' && (pending!.options?.length ?? 0) > 0 && session.tool !== 'claude';
-  // OMP's `ask`: its card answers every question at once; the field would answer one blind.
-  const askCard = sort === 'question' && !!pending?.questions;
+  // OMP's `ask`: its card answers every question at once; the field would answer one blind. An MCP server's form or link is
+  // answered in the terminal, which the card opens: typed from here, the text would fill its fields.
+  const askCard = sort === 'question' && (!!pending?.questions || !!pending?.mcp);
   const shut = noteless || optionsOnly || askCard;
   // OMP is driven over its protocol: what is typed while it works is queued for the turn's end, or redirects the turn now, and
   // « Interrompre » is its own command (spec 2026-10-20 §3.2).
@@ -278,7 +281,7 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
 
   return (
     <div className={cls('reply-area session-reply', ide && 'ide-reply')}>
-      {pending && <PendingCard pending={pending} asker={asker} since={since} actions={actions} relay={helper ? session.name : null} onReadPlan={onReadPlan} />}
+      {pending && <PendingCard pending={pending} asker={asker} since={since} actions={actions} relay={helper ? session.name : null} onReadPlan={onReadPlan} onTerminal={onTerminal} />}
       {offline ? (
         <div className="reply-note offline">
           <Icon d={SHELL_ICONS.offline} size={15} />

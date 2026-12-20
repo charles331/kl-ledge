@@ -317,6 +317,13 @@ button.tg:disabled{cursor:default}
 .pending-choices small{font-size:11px;color:var(--muted-foreground)}
 .pending-choices .pending-own button{border-style:dashed}
 .pending-relay{font-size:11px;margin:8px 0 0}
+/* An MCP server's form or link (docs/mockups/ledge-claude-mcp-forms.html, 1A and 2): its fields read only, its link whole. */
+.mcp-fields{display:grid;gap:8px;margin:0 0 4px}
+.mcp-field{display:grid;gap:4px;font-size:12px;color:var(--muted-foreground)}
+.mcp-required{color:var(--destructive)}
+.mcp-field input{height:28px;padding:0 10px;border:1px dashed var(--input);border-radius:var(--radius-md);background:transparent;color:inherit;pointer-events:none}
+.mcp-url{display:block;margin:0 0 10px;padding:6px 10px;background:var(--well);border:1px solid var(--border);border-radius:var(--radius-md);font:12px 'Geist Mono',monospace;overflow-wrap:anywhere}
+.pending-card .pending-relay+.pending-actions{margin-top:10px}
 .session-reply form{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px;background:var(--well);border:1px solid var(--input);border-radius:var(--radius-lg)}
 .session-reply form:focus-within{border-color:var(--ring)}
 /* Two rows: the prompt across the whole width (two lines at least, growing up to about ten), its controls under it. */
