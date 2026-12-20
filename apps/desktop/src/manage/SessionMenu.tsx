@@ -1,4 +1,4 @@
-import { useState, type JSX, type ReactNode } from 'react';
+import { Fragment, useState, type JSX, type ReactNode } from 'react';
 import type { Project, Session } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { Kbd } from '@ledge/ui/ui/Kbd';
@@ -91,7 +91,15 @@ export function SessionMenu({ session: s, at, actions, filing, projects, current
       </button>
       {filingOpen && (
         <div className="session-menu-sub" role="group" aria-label={m.moveTo}>
-          {projects.filter(p => p.id !== current).map(p => <MenuItem key={p.id} onSelect={() => filing.file(s, p.id)}><span>{p.name}</span></MenuItem>)}
+          {/* Issue #127: a project takes this session alone; its second line takes the session's folder too (a rule). */}
+          {projects.filter(p => p.id !== current).map(p => (
+            <Fragment key={p.id}>
+              <MenuItem onSelect={() => filing.file(s, p.id)}><span>{p.name}</span></MenuItem>
+              <MenuItem className="with-folder" aria-label={t.filing.withFolder(p.name)} title={t.filing.withFolderHint} onSelect={() => filing.file(s, p.id, { folder: true })}>
+                <span>{t.filing.withFolderShort}</span>
+              </MenuItem>
+            </Fragment>
+          ))}
         </div>
       )}
       {ro && (<>

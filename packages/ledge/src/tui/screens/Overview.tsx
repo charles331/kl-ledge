@@ -74,7 +74,7 @@ export function Overview() {
     // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html s9): its confirmation, c while it waits, a on a read-only session.
     if (adoptKeys(tui, selected, input, key)) return true;
     if (input === 'm' && selected && writable) {
-      const id = projects ? projectOf({ machineId: machineOf(selected), cwd: selected.cwd }, projects) : null;
+      const id = projects ? projectOf({ id: selected.id, machineId: machineOf(selected), cwd: selected.cwd }, projects) : null;
       const name = id ? projects?.projects.find(p => p.id === id)?.name : undefined;
       if (id && name) setWriting({ id, project: name, draft: '' }); else tui.toast({ text: t.toast.noProject, tone: 'info' });
       return true;

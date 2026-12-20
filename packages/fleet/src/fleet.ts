@@ -559,7 +559,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
           if (m === 'local') { parts.set('local', { to: { project: project.id } }); continue; }
           const p = peers.get(m); if (!p) continue;   // not a machine connected to (disabled, or gone from the list)
           if (!available(p)) { offline.add(m); continue; }
-          const ids = p.snapshot!.sessions.filter(s => broadcastRecipient(s) && projectOf({ machineId: m, cwd: s.cwd }, reg) === project.id).map(s => s.id);
+          const ids = p.snapshot!.sessions.filter(s => broadcastRecipient(s) && projectOf({ id: s.id, machineId: m, cwd: s.cwd }, reg) === project.id).map(s => s.id);
           if (ids.length > BROADCAST_SESSIONS_MAX) b.refused.push(machineRefusal(m, `${ids.length - BROADCAST_SESSIONS_MAX} session(s) de plus non atteintes (${BROADCAST_SESSIONS_MAX} au plus)`));
           // Its recipients are told the project, not each other's names.
           if (ids.length) parts.set(m, { to: { sessions: ids.slice(0, BROADCAST_SESSIONS_MAX) }, label: broadcastLabel({ project: project.name }).slice(0, BROADCAST_LABEL_MAX) });

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
-import { withRule, type Fleet } from '@ledge/fleet';
-import { normalizePath, type Projects, type Rule, type Session } from '@ledge/protocol';
+import { withoutSessionPlace, withRule, withSessionPlace, type Fleet } from '@ledge/fleet';
+import { normalizePath, ownSessionId, type Projects, type Rule, type Session, type SessionPlace } from '@ledge/protocol';
 import { useI18n } from '../i18n/lang';
 import { useMotionPreferences } from '../motionPreferences';
 
-/** Putting an agent away (spec § 2.3, § 3): a « dossier → projet » rule written to the local daemon, which applies it on its
- *  `projects` broadcast. Nothing moves before that broadcast. */
+/** Putting an agent away (spec § 2.3, § 3): written to the local daemon, which applies it on its `projects` broadcast. Nothing
+ *  moves before that broadcast. Issue #127: by default that session alone goes (`placeFor`), its folder and the project's left as
+ *  they are; « …avec son dossier » writes the « dossier → projet » rule instead (`ruleFor`). */
 export type FileResult = 'sent' | 'offline' | 'outdated' | 'invalid';
 
 /** A folder's own name: the last segment of its path. */
@@ -16,12 +17,19 @@ export function ruleFor(s: Session, project: string): Rule {
   return { machine: s.machineId ?? 'local', path: normalizePath(s.cwd), project };
 }
 
-/** Écrit la règle au daemon ; ne lève jamais. `projects` null : 'outdated' sans appel. Erreurs par `name` : DaemonOffline → 'offline',
+/** The place that puts this session alone, on its machine, in the project (#127). */
+export function placeFor(s: Session, project: string): SessionPlace {
+  return { machine: s.machineId ?? 'local', session: ownSessionId(s), project };
+}
+
+/** Écrit la place de la session (ou, `folder`, la règle de son dossier) au daemon ; ne lève jamais. `projects` null : 'outdated' sans appel. Erreurs par `name` : DaemonOffline → 'offline',
  *  DaemonOutdated → 'outdated', toute autre (zod : chemin non absolu…) → 'invalid'. */
-export function fileSession(fleet: Pick<Fleet, 'setProjects'>, projects: Projects | null, s: Session, project: string): FileResult {
+export function fileSession(fleet: Pick<Fleet, 'setProjects'>, projects: Projects | null, s: Session, project: string, o: { folder?: boolean } = {}): FileResult {
   if (projects === null) return 'outdated';
   try {
-    fleet.setProjects(withRule(projects, ruleFor(s, project)));
+    // With its folder, a place the session was given on its own goes: it would keep the session where it was.
+    const place = placeFor(s, project);
+    fleet.setProjects(o.folder ? withoutSessionPlace(withRule(projects, ruleFor(s, project)), place.machine, place.session) : withSessionPlace(projects, place));
     return 'sent';
   } catch (e) {
     const name = e instanceof Error ? e.name : '';
@@ -38,7 +46,8 @@ export interface Filing {
   seated: string | null;
   dragProps(s: Session): { draggable: true; onDragStart(e: DragEvent): void; onDragEnd(): void };
   dropProps(projectId: string): DropTarget;
-  file(s: Session, projectId: string): void;
+  /** That session alone goes to the project; `folder`, its folder too (a rule: the sessions that work there follow). */
+  file(s: Session, projectId: string, o?: { folder?: boolean }): void;
   /** A launched agent: its seat lights (just-seated) once the session is listed, and it is brought into view. */
   markSeated(id: string): void;
 }
@@ -52,7 +61,7 @@ const SCROLL_DELAY_MS = 80;
 const UNCONFIRMED_MS = 8000;
 
 /** The drag and drop of observatory.tsx (`dragProps`, `dropProps`, `assign`), on the real fleet: a drop or « Ranger dans… »
- *  writes the rule; once a broadcast places the session in that project, the toast says so and the agent pops into its seat.
+ *  writes the session's place (or its folder's rule); once a broadcast places the session in that project, the toast says so and the agent pops into its seat.
  *  A refusal (daemon down or outdated, a folder Ledge cannot remember) is said in plain words and nothing moves. */
 export function useFiling(o: { fleet: Pick<Fleet, 'setProjects'>; projects: Projects | null; sessions: readonly Session[]; projectIdOf: (s: Session) => string | null; notify: (text: string) => void }): Filing {
   const { fleet, projects, sessions, projectIdOf, notify } = o;
@@ -70,12 +79,13 @@ export function useFiling(o: { fleet: Pick<Fleet, 'setProjects'>; projects: Proj
   current.current = sessions;
   // The drag being carried, read by the targets' handlers whatever render they come from.
   const carried = useRef<Session | null>(null);
-  // Sent rules waiting for their broadcast: session id → the project and the clock that gives up on it.
-  const waiting = useRef(new Map<string, { projectId: string; timer: ReturnType<typeof setTimeout> }>());
+  // Sent places and rules waiting for their broadcast: session id → the project, whether its folder went too, and the clock
+  // that gives up on it.
+  const waiting = useRef(new Map<string, { projectId: string; folder: boolean; timer: ReturnType<typeof setTimeout> }>());
   useEffect(() => () => { for (const { timer } of waiting.current.values()) clearTimeout(timer); waiting.current.clear(); }, []);
 
-  const file = useCallback((s: Session, projectId: string) => {
-    const result = fileSession(fleet, projects, s, projectId);
+  const file = useCallback((s: Session, projectId: string, o: { folder?: boolean } = {}) => {
+    const result = fileSession(fleet, projects, s, projectId, o);
     if (result !== 'sent') { notify(t.filing[result](s.name)); return; }
     const before = waiting.current.get(s.id);
     if (before) clearTimeout(before.timer);
@@ -85,17 +95,18 @@ export function useFiling(o: { fleet: Pick<Fleet, 'setProjects'>; projects: Proj
       waiting.current.delete(s.id);
       notify(t.filing.unconfirmed(s.name));
     }, UNCONFIRMED_MS);
-    waiting.current.set(s.id, { projectId, timer });
+    waiting.current.set(s.id, { projectId, folder: o.folder === true, timer });
   }, [fleet, projects, notify, t]);
 
   // A broadcast placed a waiting session in its project: say so, seat it, forget it.
   useEffect(() => {
-    for (const [id, { projectId, timer }] of waiting.current) {
+    for (const [id, { projectId, folder, timer }] of waiting.current) {
       const s = sessions.find(x => x.id === id);
       if (!s || projectIdOf(s) !== projectId) continue;
       clearTimeout(timer);
       waiting.current.delete(id);
-      notify(t.filing.joined(s.name, projects?.projects.find(p => p.id === projectId)?.name ?? projectId));
+      const table = projects?.projects.find(p => p.id === projectId)?.name ?? projectId;
+      notify(folder ? t.filing.joined(s.name, table) : t.filing.joinedAlone(s.name, table));
       setSeated(id);
     }
   }, [sessions, projectIdOf, projects, notify, t]);

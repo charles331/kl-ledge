@@ -41,11 +41,20 @@ export type Project = z.infer<typeof ProjectSchema>;
 export const RuleSchema = z.object({ machine: MachineIdSchema, path: PathSchema, project: ProjectIdSchema });
 export type Rule = z.infer<typeof RuleSchema>;
 
-export type ProjectsProblemCode = 'duplicate_id' | 'duplicate_name' | 'duplicate_repo' | 'duplicate_rule' | 'unknown_project';
+/**
+ * Issue #127: one session put in a project on its own (« Ranger dans… »), its folder left where it was: neither a rule nor the
+ * project's folders change. `session` is its id as its own daemon gives it (kept across a resume), on `machine`.
+ */
+export const SessionPlaceSchema = z.object({ machine: MachineIdSchema, session: z.string().min(1).max(300), project: ProjectIdSchema });
+export type SessionPlace = z.infer<typeof SessionPlaceSchema>;
+/** The most sessions placed on their own that the projects keep; the oldest go first (`withSessionPlace`). */
+export const SESSION_PLACES_MAX = 1000;
+
+export type ProjectsProblemCode = 'duplicate_id' | 'duplicate_name' | 'duplicate_repo' | 'duplicate_rule' | 'duplicate_session' | 'unknown_project';
 export interface ProjectsProblem { code: ProjectsProblemCode; path: (string | number)[] }
 
 /** What makes a set of projects inconsistent as a whole; the editor shows them, the daemon refuses on them. */
-export function projectsProblems(p: { projects: readonly Project[]; rules: readonly Rule[] }): ProjectsProblem[] {
+export function projectsProblems(p: { projects: readonly Project[]; rules: readonly Rule[]; sessions?: readonly SessionPlace[] | undefined }): ProjectsProblem[] {
   const out: ProjectsProblem[] = [];
   const ids = new Set<string>(), names = new Set<string>(), repos = new Set<string>(), rules = new Set<string>();
   p.projects.forEach((project, i) => {
@@ -65,6 +74,13 @@ export function projectsProblems(p: { projects: readonly Project[]; rules: reado
     if (rules.has(key)) out.push({ code: 'duplicate_rule', path: ['rules', i] });
     rules.add(key);
     if (!ids.has(rule.project)) out.push({ code: 'unknown_project', path: ['rules', i, 'project'] });
+  });
+  const placed = new Set<string>();
+  p.sessions?.forEach((place, i) => {
+    const key = `${place.machine}\n${place.session}`;
+    if (placed.has(key)) out.push({ code: 'duplicate_session', path: ['sessions', i] });
+    placed.add(key);
+    if (!ids.has(place.project)) out.push({ code: 'unknown_project', path: ['sessions', i, 'project'] });
   });
   return out;
 }
@@ -98,7 +114,11 @@ export const SESSION_ORDER_MAX = 500;
 export const SessionOrderSchema = z.record(z.string().max(64), z.array(z.string().min(1).max(300)).max(SESSION_ORDER_MAX));
 export type SessionOrder = z.infer<typeof SessionOrderSchema>;
 
-export const ProjectsSchema = z.object({ projects: z.array(ProjectSchema).max(100), rules: z.array(RuleSchema).max(1000), order: SessionOrderSchema.optional() }).superRefine((p, ctx) => {
+export const ProjectsSchema = z.object({
+  projects: z.array(ProjectSchema).max(100), rules: z.array(RuleSchema).max(1000), order: SessionOrderSchema.optional(),
+  // Optional: a daemon or a front from before #127 neither sends nor needs it.
+  sessions: z.array(SessionPlaceSchema).max(SESSION_PLACES_MAX).optional()
+}).superRefine((p, ctx) => {
   for (const problem of projectsProblems(p)) ctx.addIssue({ code: 'custom', message: problem.code, path: problem.path });
 });
 export type Projects = z.infer<typeof ProjectsSchema>;
@@ -160,14 +180,27 @@ export function placeSessions(current: readonly string[], wanted: readonly strin
 
 const under = (cwd: string, path: string) => path === '/' || cwd === path || cwd.startsWith(`${path}/`);
 
+/** A session's id as its own daemon gives it: the fleet qualifies it (`<machine>:<encoded id>`) when it sets `machineId`. */
+export function ownSessionId(s: Pick<Session, 'id' | 'machineId'>): string {
+  const prefix = `${s.machineId}:`;
+  if (s.machineId === undefined || !s.id.startsWith(prefix)) return s.id;
+  try { return decodeURIComponent(s.id.slice(prefix.length)); } catch { return s.id; }
+}
+
 /**
- * The project a session belongs to (build spec §5): among the repos and rules of the session's machine whose folder holds its
- * `cwd`, the deepest wins; on the same folder a rule (the user put the agent away) wins over a repo. `null`: no project.
+ * The project a session belongs to (build spec §5): the one it was put in on its own (#127), if still there; otherwise, among
+ * the repos and rules of the session's machine whose folder holds its `cwd`, the deepest wins; on the same folder a rule (the
+ * user put the agent away) wins over a repo. `null`: no project. Without `id` (a folder, not a session) only folders count.
  */
-export function projectOf(session: Pick<Session, 'machineId' | 'cwd'>, state: Projects): string | null {
+export function projectOf(session: Pick<Session, 'machineId' | 'cwd'> & { id?: string }, state: Projects): string | null {
   const machine = session.machineId ?? 'local';
   const cwd = normalizePath(session.cwd);
   const known = new Set(state.projects.map(p => p.id));
+  if (session.id !== undefined && state.sessions?.length) {
+    const own = ownSessionId({ id: session.id, machineId: session.machineId });
+    const placed = state.sessions.find(x => x.machine === machine && x.session === own && known.has(x.project));
+    if (placed) return placed.project;
+  }
   const candidates = [
     ...state.projects.flatMap(p => p.repos.filter(r => r.machine === machine).map(r => ({ project: p.id, path: r.path, rule: false }))),
     ...state.rules.filter(r => r.machine === machine && known.has(r.project)).map(r => ({ project: r.project, path: r.path, rule: true }))

@@ -131,7 +131,7 @@ describe('action.run', () => {
 });
 
 describe('the CLI\'s own actions (chat: false)', () => {
-  it('session.move: the project by id or name, its folder ruled there through projects.set; unknown or already there refused', async () => {
+  it('session.move: the project by id or name, that session alone placed there through projects.set (#127); unknown or already there refused', async () => {
     const [ann] = await two();
     c.send({ type: 'projects.set', projects: { projects: [
       { id: 'api', name: 'API', color: 'blue', repos: [{ machine: 'local', path: '/tmp/api-folder' }] },
@@ -143,7 +143,8 @@ describe('the CLI\'s own actions (chat: false)', () => {
     expect(r).toMatchObject({ row: { action: 'session.move', args: { session: ann, project: 'chef' } } });
     expect(r.reason).toBeUndefined();
     const after = await c.next('projects', 3000);
-    expect(after.projects.rules).toEqual([{ machine: 'local', path: work, project: 'chef' }]);
+    expect(after.projects.rules).toEqual([]);
+    expect(after.projects.sessions).toEqual([{ machine: 'local', session: ann, project: 'chef' }]);
     expect(await run('session.move', { session: ann, project: 'Chef' })).toMatchObject({ code: 'refused', reason: expect.stringContaining('already in Chef') });
   });
 

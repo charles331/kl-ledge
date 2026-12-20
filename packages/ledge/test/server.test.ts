@@ -1828,6 +1828,17 @@ describe('server', () => {
       await until(() => store.get('h')?.archivedAt === undefined);
       c.close();
     });
+    it('a deleted session takes its own place in a project with it (#127)', async () => {
+      const placed = { projects: [{ id: 'p', name: 'P', color: 'blue', description: '', repos: [{ machine: 'local', path: '/w/p' }] }], rules: [], sessions: [{ machine: 'local', session: 'a', project: 'p' }, { machine: 'local', session: 'b', project: 'p' }] };
+      writeProjects(placed as Projects);
+      await srv.close(); srv = await startServer({ store, tmux, port: 0 });
+      store.upsert(mk('a', { state: 'exited', exitCode: 0, exitedAt: T0, tmuxSession: null }));
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.delete', id: 'a' });
+      for (;;) { const m = await c.next('projects'); if (m.projects.sessions?.length === 1) break; }
+      expect(JSON.parse(readFileSync(paths().projects, 'utf8')).sessions).toEqual([{ machine: 'local', session: 'b', project: 'p' }]);
+      c.close();
+    });
     it('a late hook for a deleted session does not bring it back', async () => {
       store.upsert(mk('a', { state: 'exited', exitCode: 0, exitedAt: T0, tmuxSession: null }));
       const c = await connect({ port: srv.port }); await c.next('snapshot');
@@ -2619,6 +2630,27 @@ describe('projects', () => {
     await until(() => gotA.filter(m => m.type === 'projects').length === 2);
     expect(JSON.parse(readFileSync(paths().projects, 'utf8'))).toEqual(projectsState);
     a.close(); b.close(); await s.close();
+  });
+  it('keeps the sessions placed on their own when a front from before #127 sends none, an empty list or a removed project forgets them', async () => {
+    const placed = { ...projectsState, sessions: [{ machine: 'local', session: 's1', project: 'ledge' }] };
+    writeProjects(placed as Projects);
+    const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });
+    const a = await open(s.port); const got = collect(a);
+    await until(() => got.some(m => m.type === 'projects'));
+    a.send(JSON.stringify({ type: 'projects.set', projects: projectsState }));
+    await until(() => got.filter(m => m.type === 'projects').length === 2);
+    expect(got.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: placed });
+    a.send(JSON.stringify({ type: 'projects.set', projects: { ...projectsState, sessions: [] } }));
+    await until(() => got.filter(m => m.type === 'projects').length === 3);
+    expect(got.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: projectsState });
+    writeProjects(placed as Projects);
+    const s2 = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });
+    const b = await open(s2.port); const got2 = collect(b);
+    await until(() => got2.some(m => m.type === 'projects'));
+    b.send(JSON.stringify({ type: 'projects.set', projects: { projects: [], rules: [] } }));
+    await until(() => got2.filter(m => m.type === 'projects').length === 2);
+    expect(got2.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: { projects: [], rules: [] } });
+    a.close(); b.close(); await s.close(); await s2.close();
   });
   it('refuses an invalid projects.set: nothing written, nothing broadcast, an error to the sender', async () => {
     const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });

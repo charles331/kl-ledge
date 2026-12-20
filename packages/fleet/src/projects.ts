@@ -1,4 +1,4 @@
-import { normalizePath, type Project, type Projects, type Repo, type Rule } from '@ledge/protocol';
+import { normalizePath, SESSION_PLACES_MAX, type Project, type Projects, type Repo, type Rule, type SessionPlace } from '@ledge/protocol';
 
 const sameFolder = (a: { machine: string; path: string }, b: { machine: string; path: string }) => a.machine === b.machine && a.path === b.path;
 
@@ -10,7 +10,8 @@ export function withProject(state: Projects, project: Project): Projects {
   return { ...state, projects: i < 0 ? [...state.projects, project] : state.projects.map((p, j) => (j === i ? project : p)) };
 }
 
-/** Removes a project. With `moveTo`, its rules point there and its repos join that project; with `null` they go too. */
+/** Removes a project. With `moveTo`, its rules and the sessions placed there on their own (#127) point there and its repos join
+ *  that project; with `null` they go too. */
 export function withoutProject(state: Projects, id: string, moveTo: string | null): Projects {
   const gone = state.projects.find(p => p.id === id);
   const target = moveTo !== null && moveTo !== id && state.projects.some(p => p.id === moveTo) ? moveTo : null;
@@ -21,13 +22,30 @@ export function withoutProject(state: Projects, id: string, moveTo: string | nul
     return { ...p, repos };
   });
   const rules = state.rules.flatMap(r => (r.project !== id ? [r] : target ? [{ ...r, project: target }] : []));
-  return { projects, rules };
+  if (!state.sessions) return { projects, rules };
+  const sessions = state.sessions.flatMap(x => (x.project !== id ? [x] : target ? [{ ...x, project: target }] : []));
+  return { projects, rules, sessions };
 }
 
 /** Remembers « this folder → this project »: replaces the rule for the same folder on the same machine, else adds it. */
 export function withRule(state: Projects, rule: Rule): Projects {
   const next = { ...rule, path: normalizePath(rule.path) };
   return { ...state, rules: [...state.rules.filter(r => !sameFolder(r, next)), next] };
+}
+
+const samePlace = (x: SessionPlace, machine: string, session: string) => x.machine === machine && x.session === session;
+
+/** Issue #127: puts one session in a project on its own, its folder, the rules and the projects' folders left as they are.
+ *  Replaces that session's place, else adds it; past SESSION_PLACES_MAX the oldest are forgotten. */
+export function withSessionPlace(state: Projects, place: SessionPlace): Projects {
+  const sessions = [...(state.sessions ?? []).filter(x => !samePlace(x, place.machine, place.session)), place];
+  return { ...state, sessions: sessions.slice(-SESSION_PLACES_MAX) };
+}
+
+/** Forgets the place a session was given on its own: its folder decides again. The state itself when it had none. */
+export function withoutSessionPlace(state: Projects, machine: string, session: string): Projects {
+  if (!state.sessions?.some(x => samePlace(x, machine, session))) return state;
+  return { ...state, sessions: state.sessions.filter(x => !samePlace(x, machine, session)) };
 }
 
 /** A readable id from the name (« Payment Service » → `payment-service`), suffixed `-2`, `-3`… when taken. */

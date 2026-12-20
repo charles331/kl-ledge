@@ -212,13 +212,14 @@ test('a resize refits without scrollbars', async ({ page }) => {
   expect(await noScroll(page)).toBe(true);
 });
 
-test('drag Kit from Sans projet onto a table: the daemon gets the rule, Kit sits there', async ({ page }) => {
+test('drag Kit from Sans projet onto a table: the daemon places Kit alone (#127), Kit sits there', async ({ page }) => {
   const daemon = await fakeDaemon(page, [...eight, kit], { projects: twoProjects });
   await page.goto('/'); await booted(page);
   await page.locator('.unassigned-card', { hasText: 'Kit' }).dragTo(page.getByRole('region', { name: 'Ledge table' }));
   await expect(page.getByRole('region', { name: 'Ledge table' }).getByRole('button', { name: /^Kit,/ })).toBeVisible();
-  expect(daemon.received).toContainEqual(expect.objectContaining({ type: 'projects.set', projects: expect.objectContaining({ rules: [{ machine: 'local', path: '/tmp/scratch', project: 'ledge' }] }) }));
-  await expect(page.locator('.toast')).toHaveText('Kit joins the Ledge table. Ledge will remember this folder.');
+  // The session alone: no folder rule, the project's folders unchanged.
+  expect(daemon.received).toContainEqual(expect.objectContaining({ type: 'projects.set', projects: expect.objectContaining({ rules: [], sessions: [expect.objectContaining({ machine: 'local', project: 'ledge' })] }) }));
+  await expect(page.locator('.toast')).toHaveText('Kit joins the Ledge table.');
 });
 
 test('a crowded table: six seats, four at the ends, +N filters the atelier on the project', async ({ page }) => {

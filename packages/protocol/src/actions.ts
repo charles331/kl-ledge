@@ -234,7 +234,7 @@ export const ACTIONS: readonly ActionDef[] = [
   def({
     id: 'session.move', args: z.object({ session: SessionRef, project: z.string().trim().min(1).max(80) }), card: 'generic', phone: null, risk: 'reversible', max: 8, chat: false,
     cli: 'ledge move <session> <projet>',
-    summary: 'ranger une session dans un projet (son id ou son nom) : son dossier y est rattaché, comme « Ranger dans… » de Desktop',
+    summary: 'ranger une session dans un projet (son id ou son nom) : elle seule, son dossier reste où il est, comme « Ranger dans… » de Desktop',
     when: 'quand l\'utilisateur demande de ranger ou de déplacer une session dans un projet',
     example: { session: 'Nova', project: 'iptv' }
   }),

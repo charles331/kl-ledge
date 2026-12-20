@@ -89,7 +89,7 @@ import { execForge, installedCli, redact, type ForgeRun } from './forge/run.js';
 import { signedInHosts } from './forge/hosts.js';
 import { createIssue, issueBody, logExcerpt, systemLine } from './report.js';
 import { LEDGE_VERSION } from '../version.js';
-import { withRule } from '@ledge/fleet/projects';
+import { withoutSessionPlace, withSessionPlace } from '@ledge/fleet/projects';
 
 /** A seat's session without what belonged to the harness it ran before: its request, its reply, its conversation, its model. */
 export const KNOWS_NONE: ReadonlySet<string> = new Set();
@@ -1583,12 +1583,13 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       const failure = await closeForCard(String(r.args.session)).then(() => undefined, e => (e as Error).message);
       return answer({ row: r, ...(failure !== undefined ? { reason: failure, code: 'failed' } : {}) });
     }
-    // « Ranger dans… » from the CLI: the same rule Desktop writes (its folder, on its machine, to the project), through projects.set.
+    // « Ranger dans… » from the CLI: as Desktop's (#127), that session alone goes to the project, its folder left where it was,
+    // through projects.set.
     if (r.action === 'session.move') {
       const s = store.get(String(r.args.session));
       if (!s) return answer({ row: r, reason: 'unknown session', code: 'failed' });
       let failure: string | undefined;
-      await handle({ type: 'projects.set', projects: withRule(projects, { machine: s.machineId ?? 'local', path: s.cwd, project: String(r.args.project) }) },
+      await handle({ type: 'projects.set', projects: withSessionPlace(projects, { machine: s.machineId ?? 'local', session: s.id, project: String(r.args.project) }) },
         m => { if (m.type === 'error') failure ??= m.message; });
       return answer({ row: r, ...(failure !== undefined ? { reason: failure, code: 'failed' } : {}) });
     }
@@ -1828,7 +1829,11 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         // Issue #16: the sessions' order is written by `sessions.order` alone; a front saving its projects keeps it (a removed
         // project's goes with it).
         const kept = sessionOrderFor(msg.projects, projects.order);
-        const next: Projects = { projects: msg.projects.projects, rules: msg.projects.rules, ...(kept ? { order: kept } : {}) };
+        // Issue #127: a front from before it sends no `sessions`; the sessions placed on their own then stay (those of a
+        // removed project go, or the file would no longer read).
+        const ids = new Set(msg.projects.projects.map(p => p.id));
+        const placed = msg.projects.sessions ?? projects.sessions?.filter(x => ids.has(x.project));
+        const next: Projects = { projects: msg.projects.projects, rules: msg.projects.rules, ...(kept ? { order: kept } : {}), ...(placed?.length ? { sessions: placed } : {}) };
         writeProjects(next, projectsFile); // first: a failing write leaves memory unchanged and reaches the sender
         projects = next; // already validated by parseClientMessage
         return broadcast(projectsMsg());
@@ -2169,6 +2174,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (s.source === 'launcher' || s.state === 'exited') markDeleted(msg.id);
         await endSession(s);
         store.remove(msg.id);
+        // A deleted session's own place in a project (#127) goes with it.
+        const unplaced = withoutSessionPlace(projects, 'local', msg.id);
+        if (unplaced !== projects) {
+          try { writeProjects(unplaced, projectsFile); projects = unplaced; broadcast(projectsMsg()); }
+          catch (e) { log(`projects not written after deleting ${msg.id}: ${(e as Error).message}`); }
+        }
         return;
       }
       // An agent's message to another session: acked at once, typed when the target is free.

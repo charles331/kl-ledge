@@ -6,18 +6,23 @@ import type { Projects } from '@ledge/protocol';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 import { boot, closeDaemons, declarations, transfer, PROJECTS } from './helpers';
 import { LangProvider } from '../src/i18n/lang';
-import { fileSession, ruleFor, useFiling } from '../src/atelier/filing';
+import { fileSession, placeFor, ruleFor, useFiling } from '../src/atelier/filing';
 import { Toast, useToast } from '../src/shell/Toast';
 
 const named = (name: string) => Object.assign(new Error(name), { name });
 const projects: Projects = { projects: [{ id: 'ledge', name: 'Ledge', color: 'blue', description: '', repos: [{ machine: 'local', path: '/w/ledge' }] }], rules: [] };
 
 describe('fileSession', () => {
-  it('writes the folder rule, and names each refusal', () => {
+  it('puts that session alone in the project (#127); with its folder, writes the folder rule; names each refusal', () => {
     const fleet = { setProjects: vi.fn() };
     const kit = fakeSession('dev:kit', { machineId: 'dev', cwd: '/home/me/scratch/' });
     expect(fileSession(fleet, projects, kit, 'ledge')).toBe('sent');
-    expect(fleet.setProjects).toHaveBeenCalledWith({ projects: projects.projects, rules: [{ machine: 'dev', path: '/home/me/scratch', project: 'ledge' }] });
+    expect(fleet.setProjects).toHaveBeenLastCalledWith({ ...projects, sessions: [{ machine: 'dev', session: 'kit', project: 'ledge' }] });
+    expect(placeFor(fakeSession('kit', { cwd: '/tmp' }), 'ledge')).toEqual({ machine: 'local', session: 'kit', project: 'ledge' });
+    // With its folder: the rule, and a place the session had on its own is forgotten (it would keep it where it was).
+    const placed: Projects = { ...projects, sessions: [{ machine: 'dev', session: 'kit', project: 'ledge' }] };
+    expect(fileSession(fleet, placed, kit, 'ledge', { folder: true })).toBe('sent');
+    expect(fleet.setProjects).toHaveBeenLastCalledWith({ projects: projects.projects, rules: [{ machine: 'dev', path: '/home/me/scratch', project: 'ledge' }], sessions: [] });
     expect(ruleFor(fakeSession('kit', { cwd: '/tmp' }), 'ledge')).toEqual({ machine: 'local', path: '/tmp', project: 'ledge' });
     for (const [error, result] of [['DaemonOffline', 'offline'], ['DaemonOutdated', 'outdated'], ['ZodError', 'invalid']] as const) {
       fleet.setProjects.mockImplementationOnce(() => { throw named(error); });
@@ -50,7 +55,7 @@ describe('useFiling', () => {
     const ruled: Projects = { ...projects, rules: [{ machine: 'local', path: '/w/ledge/tools', project: 'ledge' }] };
     const { result, rerender } = renderHook((p: Projects) => useFiling({ fleet, projects: p, sessions: [kit], projectIdOf: s => projectOf(s, p), notify }),
       { wrapper, initialProps: { ...projects, projects: [] } as Projects });
-    act(() => result.current.file(kit, 'ledge'));
+    act(() => result.current.file(kit, 'ledge', { folder: true }));
     expect(fleet.setProjects).toHaveBeenCalledOnce();
     expect(notify).not.toHaveBeenCalled();
     rerender(ruled);
@@ -60,6 +65,18 @@ describe('useFiling', () => {
     expect(result.current.seated).toBeNull();
     rerender({ ...ruled });
     expect(notify).toHaveBeenCalledOnce();
+  });
+
+  it('that session alone (#127): the toast says nothing of the folder', () => {
+    const notify = vi.fn();
+    const fleet = { setProjects: vi.fn() };
+    const placed: Projects = { ...projects, sessions: [{ machine: 'local', session: 'kit', project: 'ledge' }] };
+    const { result, rerender } = renderHook((p: Projects) => useFiling({ fleet, projects: p, sessions: [kit], projectIdOf: s => projectOf(s, p), notify }),
+      { wrapper, initialProps: { ...projects, projects: [] } as Projects });
+    act(() => result.current.file(kit, 'ledge'));
+    rerender(placed);
+    expect(notify).toHaveBeenCalledExactlyOnceWith('Kit joins the Ledge table.');
+    expect(result.current.seated).toBe('kit');
   });
 
   it('a rule Ledge never confirms: after 8 s, says so in plain words; nothing moves, nothing is seated', () => {
@@ -89,7 +106,7 @@ describe('useFiling', () => {
     const ruled: Projects = { ...projects, rules: [{ machine: 'local', path: '/w/ledge/tools', project: 'ledge' }] };
     const { result, rerender } = renderHook((p: Projects) => useFiling({ fleet, projects: p, sessions: [kit], projectIdOf: s => projectOf(s, p), notify }),
       { wrapper, initialProps: { ...projects, projects: [] } as Projects });
-    act(() => result.current.file(kit, 'ledge'));
+    act(() => result.current.file(kit, 'ledge', { folder: true }));
     act(() => { vi.advanceTimersByTime(5000); });
     rerender(ruled);
     act(() => { vi.advanceTimersByTime(10_000); });
@@ -201,7 +218,7 @@ describe('putting an agent away', () => {
     expect(document.querySelector('.ide-atelier')!.querySelectorAll('[draggable="true"]')).toHaveLength(1 + seats.length);
   });
 
-  it('dropping Kit on a table writes the rule; Kit sits there once the daemon broadcasts, once only', async () => {
+  it('dropping Kit on a table puts Kit alone there (#127), no rule; Kit sits there once the daemon broadcasts, once only', async () => {
     const { d } = await boot();
     const card = document.querySelector('.unassigned-card')!;
     const table = screen.getByRole('region', { name: 'Ledge table' });
@@ -215,11 +232,11 @@ describe('putting an agent away', () => {
     expect(within(table).getByText('Release to seat Kit')).toBeVisible();
     fireEvent.drop(table, { dataTransfer: dt });
     expect(document.querySelector('.ide')).not.toHaveClass('is-dragging');
-    await waitFor(() => expect(d.received).toContainEqual({ type: 'projects.set', projects: { projects: PROJECTS.projects, rules: [{ machine: 'local', path: '/tmp', project: 'ledge' }] } }));
+    await waitFor(() => expect(d.received).toContainEqual({ type: 'projects.set', projects: { ...PROJECTS, sessions: [{ machine: 'local', session: 'kit', project: 'ledge' }] } }));
     await waitFor(() => expect(within(table).getByRole('button', { name: /^Kit,/ })).toHaveClass('just-seated'));
     expect(screen.getAllByRole('button', { name: /^Kit,/ })).toHaveLength(1);
     expect(screen.queryByRole('region', { name: 'No project' })).toBeNull();
-    expect(toast()).toHaveTextContent('Kit joins the Ledge table. Ledge will remember this folder.');
+    expect(toast()).toHaveTextContent(/^Kit joins the Ledge table\.$/);
   });
 
   it('a project of the sidebar is a target too, and says so while dragging', async () => {
@@ -296,7 +313,7 @@ describe('putting an agent away', () => {
     const table = screen.getByRole('region', { name: 'Ledge table' });
     fireEvent.dragOver(table, { dataTransfer: dt });
     fireEvent.drop(table, { dataTransfer: dt });
-    await waitFor(() => expect(d.received).toContainEqual({ type: 'projects.set', projects: { projects: PROJECTS.projects, rules: [{ machine: 'local', path: '/tmp', project: 'ledge' }] } }));
+    await waitFor(() => expect(d.received).toContainEqual({ type: 'projects.set', projects: { ...PROJECTS, sessions: [{ machine: 'local', session: 'kit', project: 'ledge' }] } }));
     expect(document.querySelector('.ide')).not.toHaveClass('is-dragging');
   });
 
@@ -305,7 +322,7 @@ describe('putting an agent away', () => {
     await user.click(side.getByRole('button', { name: /^No project/ }));            // filter « Sans projet »
     const zone = within(screen.getByRole('region', { name: 'No project' }));
     await user.click(zone.getByRole('button', { name: 'Move to…' }));
-    expect(screen.getByRole('menuitem', { name: /^Ledge/ })).toHaveTextContent('ledge');
+    expect(screen.getByRole('menuitem', { name: /^Ledge(?! with)/ })).toHaveTextContent('ledge');
     expect(screen.getByRole('menuitem', { name: /New project…/ })).toHaveTextContent('From /tmp');
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
@@ -318,7 +335,7 @@ describe('putting an agent away', () => {
     expect(screen.getByRole('dialog', { name: 'New project' })).toBeVisible();
     await user.keyboard('{Escape}');
     await user.click(zone.getByRole('button', { name: 'Move to…' }));
-    await user.click(screen.getByRole('menuitem', { name: /^Ledge/ }));
+    await user.click(screen.getByRole('menuitem', { name: /^Ledge(?! with)/ }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'No project' })).toBeNull());      // the filter stays, the zone empties
     expect(abar().getByRole('button', { name: 'Remove the filter: show every project' })).toBeVisible();
     // An emptied « Sans projet » filter: Ledge's desk and the legend, no table, no crash.
@@ -335,7 +352,7 @@ describe('putting an agent away', () => {
     await waitFor(() => expect(document.querySelector('.ide')).toHaveAttribute('data-readonly', 'true'));
     const zone = within(screen.getByRole('region', { name: 'No project' }));
     await user.click(zone.getByRole('button', { name: 'Move to…' }));
-    await user.click(screen.getByRole('menuitem', { name: /^Ledge/ }));
+    await user.click(screen.getByRole('menuitem', { name: /^Ledge(?! with)/ }));
     expect(toast()).toHaveTextContent('Kit could not be moved: the local Ledge daemon is not reachable.');
     expect(zone.getByRole('button', { name: /^Kit,/ })).toBeVisible();
   });
