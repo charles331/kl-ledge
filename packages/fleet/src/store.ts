@@ -40,6 +40,10 @@ let state: DaemonState = empty();
 const subs = new Set<() => void>();
 const emit = () => subs.forEach(f => f());
 const sorted = (m: Map<string, Session>) => [...m.values()].filter(s => !isArchived(s)).sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id));
+/** The session lists that follow a new `byId`. */
+const sessionsOf = (byId: Map<string, Session>) => ({ byId, sessions: sorted(byId), archived: archivedOf(byId) });
+/** The map without `id`, the same one when it does not hold it. */
+const without = <V>(m: Map<string, V>, id: string): Map<string, V> => { if (!m.has(id)) return m; const next = new Map(m); next.delete(id); return next; };
 
 export const daemonStore = {
   getState: () => state,
@@ -57,33 +61,45 @@ export const daemonStore = {
     if (m.type === 'folder.listing') { const { type: _, ...l } = m; state = { ...state, lastListing: { ...l, seq: (state.lastListing?.seq ?? 0) + 1 } }; emit(); return; }
     if (m.type === 'update.progress' || m.type === 'update.failed') { state = { ...state, lastUpdate: { msg: m, seq: (state.lastUpdate?.seq ?? 0) + 1 } }; emit(); return; }
     if (m.type === 'recents') { state = { ...state, recents: m.recents }; emit(); return; }
-    const byId = new Map(state.byId); const previews = new Map(state.previews); const threads = new Map(state.threads); const browsers = new Map(state.browsers);
-    let { recents, launcher, daemon, snapshotSeq } = state;
+    // Only what the message touches gets a new identity (#126): a preview, a thread item or a browser leaves `sessions`,
+    // `archived` and the other maps as they were, so whoever reads only those (the shell, its memos) is left alone; a message
+    // the state does not hold changes nothing and tells no one.
     switch (m.type) {
-      case 'snapshot':
-        byId.clear(); for (const s of m.sessions) byId.set(s.id, s); for (const id of previews.keys()) if (!byId.has(id)) previews.delete(id);
-        // The daemon (and the fleet after each snapshot it publishes) sends again every browser that is not `none`.
-        browsers.clear();
-        recents = m.recents ?? []; launcher = m.launcher ?? null;
-        daemon = m.daemon ?? null; snapshotSeq += 1;
+      case 'snapshot': {
+        const byId = new Map<string, Session>(); for (const s of m.sessions) byId.set(s.id, s);
+        const previews = new Map(state.previews); for (const id of previews.keys()) if (!byId.has(id)) previews.delete(id);
         // A session frozen by keepStale (spec 2026-10-14 §6) keeps the thread already received: its machine cannot be
         // asked again, and Desktop reads it while it is offline. Every other thread is asked again after a snapshot.
-        for (const id of [...threads.keys()]) if (!byId.get(id)?.offline) threads.delete(id);
-        break;
-      case 'session.updated': byId.set(m.session.id, m.session); break;
-      case 'session.removed': byId.delete(m.id); previews.delete(m.id); threads.delete(m.id); browsers.delete(m.id); break;
-      case 'browser.live': if (m.state === 'none') browsers.delete(m.id); else browsers.set(m.id, m); break;
-      case 'session.preview': previews.set(m.id, m.lines); break;
-      case 'session.thread': threads.set(m.id, m.items); break;
-      case 'session.thread.item': {
-        const cur = threads.get(m.id);
-        if (!cur) break;
-        const at = cur.findIndex(i => i.id === m.item.id);
-        threads.set(m.id, at >= 0 ? cur.map((i, k) => (k === at ? m.item : i)) : [...cur, m.item]);
+        const threads = new Map(state.threads); for (const id of [...threads.keys()]) if (!byId.get(id)?.offline) threads.delete(id);
+        // The daemon (and the fleet after each snapshot it publishes) sends again every browser that is not `none`.
+        state = { ...state, ...sessionsOf(byId), previews, threads, browsers: new Map(), recents: m.recents ?? [], launcher: m.launcher ?? null, daemon: m.daemon ?? null, snapshotSeq: state.snapshotSeq + 1 };
         break;
       }
+      case 'session.updated': { const byId = new Map(state.byId); byId.set(m.session.id, m.session); state = { ...state, ...sessionsOf(byId) }; break; }
+      case 'session.removed': {
+        const byId = new Map(state.byId); byId.delete(m.id);
+        state = { ...state, ...sessionsOf(byId), previews: without(state.previews, m.id), threads: without(state.threads, m.id), browsers: without(state.browsers, m.id) };
+        break;
+      }
+      case 'browser.live': {
+        const browsers = new Map(state.browsers);
+        if (m.state === 'none') browsers.delete(m.id); else browsers.set(m.id, m);
+        state = { ...state, browsers };
+        break;
+      }
+      case 'session.preview': state = { ...state, previews: new Map(state.previews).set(m.id, m.lines) }; break;
+      case 'session.thread': state = { ...state, threads: new Map(state.threads).set(m.id, m.items) }; break;
+      case 'session.thread.item': {
+        const cur = state.threads.get(m.id);
+        if (!cur) return;
+        const at = cur.findIndex(i => i.id === m.item.id);
+        state = { ...state, threads: new Map(state.threads).set(m.id, at >= 0 ? cur.map((i, k) => (k === at ? m.item : i)) : [...cur, m.item]) };
+        break;
+      }
+      // Every other message (machines, projects, usage…) is read elsewhere: the state has nothing new to tell.
+      default: return;
     }
-    state = { ...state, byId, previews, threads, browsers, sessions: sorted(byId), archived: archivedOf(byId), recents, launcher, daemon, snapshotSeq }; emit();
+    emit();
   }
 };
 
