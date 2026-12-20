@@ -1,0 +1,14 @@
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Option
+
+  Quelle option ?
+  ↑ 2. Beta
+       Deuxième
+    3. Gamma
+       Troisième
+  ❯ 4. Delta
+       Quatrième
+  +2 more options
+  ↑/↓ to navigate · enter to select · esc to cancel

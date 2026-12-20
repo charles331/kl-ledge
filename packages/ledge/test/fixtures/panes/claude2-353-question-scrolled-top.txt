@@ -1,0 +1,14 @@
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Option
+
+  Quelle option ?
+  ❯ 1. Garder une version
+       Les colonnes restent une version, puis une migration les supprime une fois les rapports
+       passés au nouveau schéma, ce qui laisse le temps aux équipes de suivre.
+    2. Supprimer maintenant
+       Plus simple, mais les rapports cassent tant qu'ils ne sont pas réécrits.
+  ↓ 3. Vue de compat
+       Une vue SQL reprend les anciens noms.
+  +2 more options
+  ↑/↓ to navigate · enter to select · esc to cancel

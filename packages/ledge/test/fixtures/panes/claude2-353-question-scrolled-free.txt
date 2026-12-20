@@ -1,0 +1,14 @@
+  ça"},{"label":"Beta","description":"Deuxième"},{"label":"Gamma","description":"Troisième"},{"labe
+  l":"Delta","description":"Quatrième"}]}]} . Then reply DONE.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Option
+
+  Quelle option ?
+  ↑ 3. Gamma
+       Troisième
+    4. Delta
+       Quatrième
+  ❯ 5. Type something else
+  +2 more options
+  ↑/↓ to navigate · enter to submit · ctrl+g to edit in Vim · esc to cancel

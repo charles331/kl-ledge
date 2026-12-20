@@ -1,0 +1,24 @@
+  ":"petit"},{"label":"M","description":"moyen"}]}]} . After the user answers,
+  reply with the single word DONE and nothing else.
+
+────────────────────────────────────────────────────────────────────────────────
+  Ask  Migration   Taille   Submit
+
+  │ Avant de continuer la migration du module de facturation vers le nouveau
+  │ schéma, faut-il conserver les anciennes colonnes de compatibilité pendant
+  │ une version de transition, ou les supprimer immédiatement pour simplifier
+  │ le code et les requêtes de reporting qui en dépendent encore ?
+  ❯ 1. Garder une version
+       Les colonnes restent une version, puis une migration les supprime une
+       fois les rapports passés au nouveau schéma, ce qui laisse le temps aux
+       équipes de suivre.
+    2. Supprimer maintenant
+       Plus simple, mais les rapports cassent tant qu'ils ne sont pas
+       réécrits.
+    3. Vue de compat
+       Une vue SQL reprend les anciens noms.
+    4. Demander à l'équipe data
+       Attendre leur avis avant de trancher.
+    5. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

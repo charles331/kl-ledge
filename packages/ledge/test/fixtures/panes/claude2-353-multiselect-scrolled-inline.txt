@@ -1,0 +1,29 @@
+ ▐▛███▛█   Claude Code v2.1.353
+▝▜██████▀  Haiku 5.5 with medium effort · Claude Team
+ ▝▝   ▝▝   /tmp/claude-1000/s/843190339952/scratchpad/qbench/proj
+
+
+❯ Call the AskUserQuestion tool now, once, with exactly this input (copy it verbatim, do not change
+  any text): {"questions":[{"question":"Quelles options
+  ?","header":"Options","multiSelect":true,"options":[{"label":"Garder une
+  version","description":"Les colonnes restent une version, puis une migration les supprime une
+  fois les rapports passés au nouveau schéma."},{"label":"Supprimer maintenant","description":"Plus
+  simple, mais les rapports cassent tant qu'ils ne sont pas réécrits."},{"label":"Vue de
+  compat","description":"Une vue SQL reprend les anciens noms."},{"label":"Demander à l'équipe
+  data","description":"Attendre leur avis avant de trancher."}]}]} . After the user answers, reply
+  with the single word DONE and nothing else.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Options
+
+  Quelles options ?
+  ❯ 1. [ ] Garder une version
+           Les colonnes restent une version, puis une migration les supprime une fois les rapports
+           passés au nouveau schéma.
+    2. [ ] Supprimer maintenant
+           Plus simple, mais les rapports cassent tant qu'ils ne sont pas réécrits.
+  ↓ 3. [ ] Vue de compat
+           Une vue SQL reprend les anciens noms.
+       Submit
+ ↑ 1 more line · +2 more options
+  ↑/↓ to navigate · space to toggle · esc to cancel
