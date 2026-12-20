@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ReportDialog } from './report/ReportDialog';
 import { appVersion } from './update/bridge';
@@ -308,7 +309,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // « Toutes les modifications »: the file each session's Changes tab is asked to show (its `n` grows at each ask).
   const [changesWant, setChangesWant] = useState<Record<string, { path: string; n: number }>>({});
   // The IDE's tab right-click menu: which tab, and where.
-  const [tabMenu, setTabMenu] = useState<{ tab: Tab; at: { x: number; y: number } } | null>(null);
+  const [tabMenu, setTabMenu] = useState<{ tab: Tab; at: { x: number; y: number }; doc: Document } | null>(null);
   // Its tab gone (closed, its session deleted), the menu goes, and does not come back with a new tab of the same key.
   useEffect(() => { if (tabMenu && !findTab(ws, keyOf(tabMenu.tab))) setTabMenu(null); }, [ws, tabMenu]);
   // What a session tab's page publishes for its menu (it has no heading row): the external terminal, the Story / Objectif.
@@ -1160,7 +1161,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
             onClose={panelClose} onHide={() => onLayout({ type: 'show', panel: 'bottom', on: false })}
             onDockDrop={dockToPanel} onArrange={next => panelStore.update(() => next)} onRefused={() => notify(t.ide.panel.onlyTerms)} />
         }
-        editor={<IdeDock ws={ws} store={wsStore} title={title} body={body} label={label} alert={alert} onTabMenu={(tab, at) => setTabMenu({ tab, at })} onNewSession={gid => { wsStore.update(w => focusGroup(w, gid)); dispatch({ type: 'modal', modal: { kind: 'launch', from: 'plus' } }); }} emptyGroup={emptyGroup} onPanelDrop={panelToDock} windowTitle={windowTitle} onWindowClosed={n => notify(t.ide.windows.closed(n))} />}
+        editor={<IdeDock ws={ws} store={wsStore} title={title} body={body} label={label} alert={alert} onTabMenu={(tab, at, doc) => setTabMenu({ tab, at, doc })} onNewSession={gid => { wsStore.update(w => focusGroup(w, gid)); dispatch({ type: 'modal', modal: { kind: 'launch', from: 'plus' } }); }} emptyGroup={emptyGroup} onPanelDrop={panelToDock} windowTitle={windowTitle} onWindowClosed={n => notify(t.ide.windows.closed(n))} />}
         footer={<Footer dispatch={dispatch} localDown={localDown} island={island} machines={footMachines} />}
         // No amber in the IDE's status bar: the alert is told once, in a toast (red stays at 100 %).
         usage={showUsage ? <UsageFooter groups={usage.groups} threshold={Infinity} alertAt={usage.threshold} label={usage.label} now={usage.now} onSettings={() => dispatch({ type: 'settings', section: 'general' })} /> : undefined} />
@@ -1185,12 +1186,14 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           ? () => { void openSessionTerminal(fleetClient, session).then(ok => { if (!ok) notify(t.session.terminal.openFailed(session.name)); }); }
           : undefined;
         const moves = tabMoves(key);
-        return <TabMenu at={tabMenu.at} tab={tab} name={title(tab)} terminal={view === 'terminal'} others={hit.group.tabs.length > 1}
+        const menu = <TabMenu at={tabMenu.at} tab={tab} name={title(tab)} terminal={view === 'terminal'} others={hit.group.tabs.length > 1}
           {...(session && { session, editor: { name: editorEntry.name, open: () => openInEditor(session) } })} tags={menuExtras?.tags ?? null} {...(external && { onExternal: external })} onOpenSession={id => dispatch({ type: 'open', id })}
           {...(canSwitch && { onView: () => wsStore.update(w => setView(w, key, view === 'terminal' ? 'thread' : 'terminal')) })}
           {...(hit.group.window === MAIN && { onSplit: () => wsStore.update(w => { const h = findTab(w, key); return h ? splitGroup(w, h.group.id) : w; }) })}
           {...(moves?.newWindow && { onNewWindow: moves.newWindow })} {...(moves && moves.to.length > 0 && { windows: moves.to })} {...(moves?.group && { onDetachGroup: moves.group })}
           onClose={() => wsStore.close(key)} onCloseOthers={() => wsStore.closeOthers(key)} onDismiss={() => setTabMenu(null)} />;
+        // In a detached window (#128) the menu is drawn in that window's document, where the right click was.
+        return tabMenu.doc === document ? menu : createPortal(menu, tabMenu.doc.body);
       })()}
       {nav.modal?.kind === 'search' && (() => {
         // The IDE palette (lot 10, mockup `palItems`): the sessions and seats (`@`), the commands (`>`).

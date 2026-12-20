@@ -481,7 +481,7 @@ describe('split and the empty group (lot 3)', () => {
     fireEvent.contextMenu(tabs().find(t => t.getAttribute('aria-label') === 'Otto')!);
     const menu = within(await screen.findByRole('menu', { name: /Otto/ }));
     expect(menu.getByRole('menuitem', { name: 'Ouvrir dans une nouvelle fenêtre' })).toBeInTheDocument();
-    expect(menu.getByRole('menuitem', { name: 'Regrouper les onglets du groupe dans une nouvelle fenêtre' })).toBeInTheDocument();
+    expect(menu.getByRole('menuitem', { name: 'Tout le groupe dans une nouvelle fenêtre' })).toBeInTheDocument();
     expect(menu.queryByRole('menuitem', { name: /Déplacer vers|Ramener/ })).toBeNull();
   });
 });

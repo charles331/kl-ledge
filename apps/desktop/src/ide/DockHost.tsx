@@ -23,7 +23,8 @@ export interface DockHostProps {
   label(t: Tab): ReactNode;
   /** The alert a tab carries: a red or amber line under it. */
   alert(t: Tab): 'perm' | 'ask' | null;
-  onTabMenu(t: Tab, at: { x: number; y: number }): void;
+  /** A tab's right click: where, and the document of the window it was in (a detached window's own, #128) for the menu to show there. */
+  onTabMenu(t: Tab, at: { x: number; y: number }, doc: Document): void;
   /** The « + » at the right of each tab strip: the launch dialog. */
   /** A group's « + »: the group it was clicked in. */
   onNewSession(groupId: string): void;
@@ -42,7 +43,7 @@ export interface DockHostProps {
 export const GROUP_MIN_WIDTH = 300;
 
 /** What a panel reads to draw its tab's content: the latest of Shell's, each render. */
-const Content = createContext<{ tabOf(id: string): Tab | undefined; body: TabBody; title(t: Tab): string; label(t: Tab): ReactNode; alert(t: Tab): 'perm' | 'ask' | null; onTabMenu(t: Tab, at: { x: number; y: number }): void; onNewSession(groupId: string): void; groupOf(id: string): string | undefined; focus: string;
+const Content = createContext<{ tabOf(id: string): Tab | undefined; body: TabBody; title(t: Tab): string; label(t: Tab): ReactNode; alert(t: Tab): 'perm' | 'ask' | null; onTabMenu(t: Tab, at: { x: number; y: number }, doc: Document): void; onNewSession(groupId: string): void; groupOf(id: string): string | undefined; focus: string;
   /** The model group a dockview group draws. */ modelOf(dg: unknown): Group | undefined; emptyGroup(groupId: string): ReactNode; split(groupId: string): void; setLink(groupId: string, link: Link | null): void;
   /** How many other groups of the window carry `link`. */ linkUse(groupId: string, link: Link): number;
   /** « Fermer le groupe »: an empty group goes; `lone` when it is the window's only group (it stays, without the button). */ closeGroup(groupId: string): void; lone: boolean;
@@ -84,6 +85,23 @@ function CloseGlyph({ size = 9 }: { size?: number }): JSX.Element {
   return <svg width={size} height={size} viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" /></svg>;
 }
 
+/** The event a detached window sends to a tab's label on a right click anywhere on its tab (#128). */
+const TAB_MENU_EVENT = 'ledge:tab-menu';
+
+/** A window's right clicks on a tab, padding included, handed to that tab's label. Listening on the window, not on dockview's
+ *  tab element, holds when dockview draws the tab anew (in a detached window, and back in the main one). Returns the removal. */
+function handTabMenus(w: Window): () => void {
+  const on = (ev: MouseEvent) => {
+    const tab = (ev.target as Element | null)?.closest?.('.dv-tab');
+    const label = tab?.querySelector('.ide-tab');
+    if (!label) return;
+    ev.preventDefault();
+    label.dispatchEvent(new CustomEvent(TAB_MENU_EVENT, { detail: { x: ev.clientX, y: ev.clientY } }));
+  };
+  w.addEventListener('contextmenu', on);
+  return () => w.removeEventListener('contextmenu', on);
+}
+
 /** The tab of a panel: the label, the alert line (a class on dockview's own tab element, which draws the box), and the ×.
  *  The extras are aria-hidden in the label, so the tab's name (dockview's aria-label) stays the title. */
 function PanelTab({ api }: IDockviewPanelHeaderProps): JSX.Element | null {
@@ -92,20 +110,22 @@ function PanelTab({ api }: IDockviewPanelHeaderProps): JSX.Element | null {
   const mark = useRef<HTMLSpanElement>(null);
   const tab = c?.tabOf(api.id);
   const alert = tab ? c!.alert(tab) : null;
-  // The whole tab answers a right click, its padding included: a listener on dockview's element, not on our span.
-  const menuRef = useRef<(at: { x: number; y: number }) => void>(() => {});
-  menuRef.current = at => { if (tab) { api.setActive(); c!.onTabMenu(tab, at); } };
+  // The whole tab answers a right click, its padding included: its window hands it to our span (handTabMenus).
+  const menuRef = useRef<(at: { x: number; y: number }, doc: Document) => void>(() => {});
+  menuRef.current = (at, doc) => { if (tab) { api.setActive(); c!.onTabMenu(tab, at, doc); } };
   const keepRef = useRef<() => void>(() => {});
   keepRef.current = () => { if (c?.isPreview(api.id)) c.pin(api.id); };
   useLayoutEffect(() => {
     const el = mark.current?.closest<HTMLElement>('.dv-tab');
     if (!el) return;
-    const onMenu = (e: MouseEvent) => { e.preventDefault(); menuRef.current({ x: e.clientX, y: e.clientY }); };
     // A double click on a preview's tab keeps it (§5.4), on dockview's element so the padding answers too.
     const onKeep = () => keepRef.current();
-    el.addEventListener('contextmenu', onMenu);
+    // The right click comes from the window it was in (handTabMenus), whichever element dockview draws the tab in (#128).
+    const span = mark.current!;
+    const onHanded = (e: Event) => { const at = (e as CustomEvent<{ x: number; y: number }>).detail; menuRef.current(at, span.ownerDocument); };
     el.addEventListener('dblclick', onKeep);
-    return () => { el.removeEventListener('contextmenu', onMenu); el.removeEventListener('dblclick', onKeep); };
+    span.addEventListener(TAB_MENU_EVENT, onHanded);
+    return () => { el.removeEventListener('dblclick', onKeep); span.removeEventListener(TAB_MENU_EVENT, onHanded); };
   }, []);
   useLayoutEffect(() => {
     const el = mark.current?.closest('.dv-tab');
@@ -420,6 +440,7 @@ export function DockHost({ ws, store, title, body, label, alert, onTabMenu, onNe
     /** The window a dockview group is drawn in: a popout's, else this page's. */
     const windowOfDg = (dg: DockviewGroupPanel | undefined): Window => (dg?.api.location.type === 'popout' ? dg.api.location.getWindow() : window);
     const subs = [
+      { dispose: handTabMenus(window) },
       api.onDidActivePanelChange(ev => {
         const id = ev.panel?.id;
         if (syncing.current || !id) return;
@@ -480,6 +501,8 @@ export function DockHost({ ws, store, title, body, label, alert, onTabMenu, onNe
         w.addEventListener('dragend', ev => { tearOut(ev, w); endDrag(); }, true);
         for (const type of ends) w.addEventListener(type, lateEnd, true);
         watchLeave(w);
+        const offMenus = handTabMenus(w);
+        w.addEventListener('pagehide', offMenus, { once: true });
       }),
       api.onWillClosePopoutWindow(e => { const w = e.window; if (!w) return; unmirror.get(w)?.(); unmirror.delete(w); setPopped(p => p.filter(x => x.win !== w)); closeNative(w); }),
       api.onDidRemovePopoutGroup(e => {

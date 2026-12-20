@@ -1795,7 +1795,7 @@ export const fr = {
       tearOut: 'Lâchez : nouvelle fenêtre',
       /** #128 « Pages »: a tab's menu and the palette send tabs to a detached window. */
       newWindow: 'Ouvrir dans une nouvelle fenêtre', moveTo: (name: string) => `Déplacer vers « ${name} »`, toMain: 'Ramener dans la fenêtre principale',
-      detachGroup: 'Regrouper les onglets du groupe dans une nouvelle fenêtre',
+      detachGroup: 'Tout le groupe dans une nouvelle fenêtre',
       paletteNewWindow: 'Onglet actif : ouvrir dans une nouvelle fenêtre', paletteMoveTo: (name: string) => `Onglet actif : déplacer vers « ${name} »`,
       paletteToMain: 'Onglet actif : ramener dans la fenêtre principale', paletteDetachGroup: 'Regrouper les onglets du groupe dans une nouvelle fenêtre'
     },

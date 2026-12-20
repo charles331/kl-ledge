@@ -106,10 +106,10 @@ describe('the tab\'s menu sends it to a window', () => {
   it('« Regrouper les onglets du groupe dans une nouvelle fenêtre » when offered', async () => {
     const onDetachGroup = vi.fn();
     const { menu, user } = shown({ onDetachGroup });
-    await user.click(within(menu).getByRole('menuitem', { name: 'Regrouper les onglets du groupe dans une nouvelle fenêtre' }));
+    await user.click(within(menu).getByRole('menuitem', { name: 'Tout le groupe dans une nouvelle fenêtre' }));
     expect(onDetachGroup).toHaveBeenCalledTimes(1);
     cleanup();
     const again = shown();
-    expect(within(again.menu).queryByRole('menuitem', { name: /Regrouper/ })).toBeNull();
+    expect(within(again.menu).queryByRole('menuitem', { name: /Tout le groupe/ })).toBeNull();
   });
 });

@@ -77,8 +77,8 @@ export function TabMenu(p: TabMenuProps): JSX.Element {
         </MenuItem>
       )}
       {p.onNewWindow && <MenuItem onSelect={p.onNewWindow}><span><Icon d={SHELL_ICONS.detach} size={14} />{t.ide.windows.newWindow}</span></MenuItem>}
-      {p.windows?.map(win => <MenuItem key={win.id} onSelect={win.onSelect}><span>{win.name === null ? t.ide.windows.toMain : t.ide.windows.moveTo(win.name)}</span></MenuItem>)}
-      {p.onDetachGroup && <MenuItem onSelect={p.onDetachGroup}><span>{t.ide.windows.detachGroup}</span></MenuItem>}
+      {p.windows?.map(win => <MenuItem key={win.id} onSelect={win.onSelect}><span><Icon d={win.name === null ? SHELL_ICONS.restore : SHELL_ICONS.arrowRight} size={14} />{win.name === null ? t.ide.windows.toMain : t.ide.windows.moveTo(win.name)}</span></MenuItem>)}
+      {p.onDetachGroup && <MenuItem onSelect={p.onDetachGroup}><span><Icon d={SHELL_ICONS.files} size={14} />{t.ide.windows.detachGroup}</span></MenuItem>}
       {(p.onNewWindow || !!p.windows?.length || p.onDetachGroup) && <hr />}
       <MenuItem onSelect={p.onClose}><span>{t.ide.closeThisTab}</span></MenuItem>
       {p.others && <MenuItem onSelect={p.onCloseOthers}><span>{t.ide.closeOthers}</span></MenuItem>}
