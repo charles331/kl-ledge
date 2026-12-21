@@ -224,7 +224,13 @@ export function createSurface(opts: { theme: TermTheme; onThread(): void; openUr
   let webgl: WebglAddon | null = null;
   const setWebgl = (on: boolean) => {
     if (on === (webgl !== null)) return;
-    if (!on) { webgl?.dispose(); webgl = null; return; }
+    if (!on) {
+      // A dispose that throws must not leave the addon behind: the next `setWebgl(true)` would think it loaded and skip (#155).
+      const addon = webgl;
+      webgl = null;
+      try { addon?.dispose(); } catch { /* swallowed: hiding a terminal must not fail on its addon */ }
+      return;
+    }
     try {
       const addon = new WebglAddon();
       // Without the addon xterm draws with the DOM renderer: slower, but it draws.
