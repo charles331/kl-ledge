@@ -53,6 +53,9 @@ export class History {
   /** The last turn whose Stop the daemon received, by thread: that turn's end needs no reconciling. Kept with the
    *  reconciled turn in `<id>.turn.json`, so a restart neither reconciles a stopped turn nor freezes a partial reply. */
   private stopped = new Map<string, number>();
+  /** A refusal whose note went as the agent's next prompt, by thread, until that prompt comes (only the first one can be it).
+   *  In memory: after a restart the prompt is shown as any other. */
+  private awaitingNote = new Map<string, string>();
   /** The turn reconcile() last read and the transcript's size then, by thread: read again only once it grew. */
   private reconciledTurn = new Map<string, { turn: number; size: number }>();
   /** The turn whose reply reconcile() wrote, by thread (a Stop that comes after replaces it; reconcile may update it). */
@@ -146,7 +149,7 @@ export class History {
   forget(id: string): void {
     this.threads.delete(id); this.turns.delete(id);
     // A session found again under the same id (an OpenRig seat) starts its turns over: nothing of the old one may hold.
-    this.stopped.delete(id); this.reconciledTurn.delete(id); this.reconciled.delete(id); this.marked.delete(id);
+    this.stopped.delete(id); this.awaitingNote.delete(id); this.reconciledTurn.delete(id); this.reconciled.delete(id); this.marked.delete(id);
     this.writes = this.writes.then(() => rm(join(this.dir, `${id}.jsonl`), { force: true })).then(() => rm(join(this.dir, `${id}.turn.json`), { force: true }))
       .catch(e => log(`history not removed for ${id}: ${(e as Error).message}`));
   }
@@ -238,6 +241,7 @@ export class History {
         }
         this.turns.set(id, turn + 1);
         const noteOf = this.refusalOf(id, text);
+        this.awaitingNote.delete(id); // only the first prompt after a refusal can be its note
         return this.put(id, { kind: 'prompt', id: `prompt-${turn + 1}`, at: ev.at, turn: turn + 1, text: text, ...(images.length ? { images } : {}), ...(noteOf ? { noteOf } : {}) });
       }
       case 'PreToolUse': {
@@ -311,11 +315,13 @@ export class History {
         const { terminal: _t, ...asked } = perm;
         const note = ev.decision === 'deny' && ev.note ? ev.note : undefined;
         const done = this.put(id, { ...asked, decision: ev.decision, ...(ev.byClose ? { byClose: true as const } : {}), ...(ev.by ? { by: ev.by } : {}), ...(ev.toAuto && ev.decision === 'accept' ? { toAuto: true as const } : {}), ...(note ? { note } : {}) });
-        // The note became the next prompt before the refusal was confirmed: that prompt is the note.
-        if (note) {
+        // A note sent as the agent's next prompt is that prompt: the first one after the refusal, whether it came before this
+        // Decided (then it is already in the thread) or comes next (refusalOf). Any other prompt in between: none is.
+        if (note && ev.notePrompt && !perm.helperId) {
           const items = this.items(id); const from = items.findIndex(i => i.id === perm.id);
-          const said = items.slice(from + 1).find((i): i is Extract<ThreadItem, { kind: 'prompt' }> => i.kind === 'prompt' && !i.helperId && !i.noteOf && sameNote(i.text, note));
-          if (said) this.put(id, { ...said, noteOf: perm.id });
+          const first = items.slice(from + 1).find((i): i is Extract<ThreadItem, { kind: 'prompt' }> => i.kind === 'prompt' && !i.helperId);
+          if (!first) this.awaitingNote.set(id, perm.id);
+          else if (!first.noteOf && sameNote(first.text, note)) this.put(id, { ...first, noteOf: perm.id });
         }
         return done;
       }
@@ -614,13 +620,12 @@ export class History {
     for (const i of this.items(id)) if (i.kind === 'permission' && i.decision === undefined && !i.terminal && mine(i)) this.put(id, { ...i, terminal: true });
   }
 
-  /** The refusal whose note this prompt is: the newest permission of the main thread, refused from Ledge with this note, that no
-   *  prompt has taken yet. */
+  /** The refusal whose note this prompt is: the one whose note went as the next prompt (awaitingNote), when this is that
+   *  prompt's text. Only the first prompt after it is asked (the caller then forgets it). */
   private refusalOf(id: string, text: string): string | undefined {
-    const items = this.items(id);
-    const perm = [...items].reverse().find((i): i is PermissionItem => i.kind === 'permission' && !i.helperId);
-    if (!perm || perm.decision !== 'deny' || !perm.note || !sameNote(text, perm.note)) return undefined;
-    return items.some(i => i.kind === 'prompt' && i.noteOf === perm.id) ? undefined : perm.id;
+    const permId = this.awaitingNote.get(id);
+    const perm = permId ? this.items(id).find((i): i is PermissionItem => i.kind === 'permission' && i.id === permId) : undefined;
+    return perm?.note && sameNote(text, perm.note) ? perm.id : undefined;
   }
 
   private settle(id: string, mine: (i: ToolItem) => boolean): void {

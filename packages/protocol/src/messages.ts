@@ -105,6 +105,9 @@ export const SessionEventSchema = z.object({
   by: DecidedBySchema.optional(),
   /** Decided: the note the daemon typed with a `deny` (not set when it could not be typed). */
   note: z.string().max(NOTE_MAX).optional(),
+  /** Decided: that note went to the agent as its next prompt, after the refusal (Claude Code's and Codex's key plans); a plan's
+   *  note in Claude Code, Cursor's and agy's are typed in the dialog and make no prompt. */
+  notePrompt: z.literal(true).optional(),
   /** The agent's own session id when the hook names it, so the daemon can resume that conversation. */
   agentSessionId: z.string().optional()
 });

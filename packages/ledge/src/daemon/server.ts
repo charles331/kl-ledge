@@ -973,14 +973,14 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
    */
   const CONFIRM_MS = opts.confirmMs ?? 3000;
   /** The answers typed from Ledge that wait for their hook, by session: the hook that comes settles the request at once. */
-  const awaited = new Map<string, { pending: Pending; decision?: Decision; by?: DecidedBy; toAuto?: true; note?: string; settled: boolean; byHook: boolean }>();
+  const awaited = new Map<string, { pending: Pending; decision?: Decision; by?: DecidedBy; toAuto?: true; note?: string; notePrompt?: true; settled: boolean; byHook: boolean }>();
   /** A hook that confirms an awaited answer settles its request before it is applied: `Decided` (with the decision, so
    *  the thread names it) first, the PostToolUse on top. A request replaced meanwhile is left alone. */
   function settleByHook(id: string, ev: SessionEvent): void {
     const a = awaited.get(id); const cur = store.get(id)?.pending;
     if (!a || a.settled || !answeredBy(a.pending, ev) || !cur || pendingKey(cur) !== pendingKey(a.pending)) return;
     a.settled = true; a.byHook = true;
-    store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(a.decision ? { decision: a.decision } : {}), ...(a.by ? { by: a.by } : {}), ...(a.toAuto ? { toAuto: true as const } : {}), ...(a.note ? { note: a.note } : {}) });
+    store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(a.decision ? { decision: a.decision } : {}), ...(a.by ? { by: a.by } : {}), ...(a.toAuto ? { toAuto: true as const } : {}), ...(a.note ? { note: a.note } : {}), ...(a.note && a.notePrompt ? { notePrompt: true as const } : {}) });
   }
 
   /**
@@ -1034,6 +1034,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         }
       }
       const plan = typeof planFor === 'function' ? planFor(before ?? '') : planFor;
+      // A note typed once the refusal is done (the plan waits for it, `denied`) is the agent's next prompt; one typed in the
+      // dialog is not.
+      const notePrompt = note && plan.some(step => 'denied' in step && step.denied) ? true as const : undefined;
       // An adapter that can tell one prompt from the next reads more of the pane: a new prompt is not a failed answer.
       const stillShown = (p: string) => checked && adapter.promptGone ? !adapter.promptGone(p, checked) : adapter.promptStillVisible(bottomLines(p));
       // A Claude Code request a hook tied to a tool is confirmed by that tool's PostToolUse or its tool_result (#35); the
@@ -1041,7 +1044,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       const tool = s.tool === 'claude' && decided?.source === 'hook' ? pendingTool(decided) : undefined;
       // The note joins the answer only once typed: a hook that settles the refusal before that names no note (none is claimed
       // that the agent may not have got).
-      const answer: { pending: Pending; decision?: Decision; by?: DecidedBy; toAuto?: true; note?: string; settled: boolean; byHook: boolean } | undefined =
+      const answer: { pending: Pending; decision?: Decision; by?: DecidedBy; toAuto?: true; note?: string; notePrompt?: true; settled: boolean; byHook: boolean } | undefined =
         tool ? { pending: decided!, ...(decision ? { decision } : {}), ...(by ? { by } : {}), ...(toAuto ? { toAuto } : {}), settled: false, byHook: false } : undefined;
       const transcript = tool && !decided!.helperId && s.transcriptPath ? s.transcriptPath : undefined;
       const call = transcript ? claudeOpenCall(transcript, tool!) : undefined;
@@ -1057,7 +1060,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         }
       };
       if (answer) awaited.set(id, answer);
-      try { await runPlan(s, plan); if (answer && note) answer.note = note; }
+      try { await runPlan(s, plan); if (answer && note) { answer.note = note; if (notePrompt) answer.notePrompt = notePrompt; } }
       catch (e) {
         // The deny keys went and the input box never came back for the note: if the request is gone, the refusal
         // happened (the thread says so, unless a newer prompt came meanwhile: left alone) and only the note is missing;
@@ -1078,7 +1081,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       if (answer) answer.settled = true;
       if (answer?.byHook) return true; // its hook settled it
       if (!stillTheSame()) return false; // a newer prompt arrived meanwhile: leave it alone
-      if (gone) { store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(decision ? { decision } : {}), ...(by ? { by } : {}), ...(toAuto ? { toAuto } : {}), ...(note ? { note } : {}) }); return true; }
+      if (gone) { store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(decision ? { decision } : {}), ...(by ? { by } : {}), ...(toAuto ? { toAuto } : {}), ...(note ? { note } : {}), ...(notePrompt ? { notePrompt } : {}) }); return true; }
       // The client gets an `error` reply for that id (via the caller's catch), so a retry from `error` reads as failed.
       store.apply(id, { name: 'InjectFailed', at: now(), source: 'daemon', text: NOT_TAKEN });
       throw new Refusal(NOT_TAKEN, 'not_taken');

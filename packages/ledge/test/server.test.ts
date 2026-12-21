@@ -1052,10 +1052,15 @@ describe('server', () => {
     const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history });
     store.upsert(mk('a', { state: 'waiting_permission', pending: { kind: 'permission', text: 'mkdir zz-ledge-probe', tool: 'Bash', source: 'hook' } }));
     store.apply('a', { name: 'PermissionRequest', at: T0, source: 'hook', tool: 'Bash', text: 'mkdir zz-ledge-probe' });
+    const decided: SessionEvent[] = [];
+    store.onEvent((_id, e) => { if (e.name === 'Decided') decided.push(e); });
     const c = await connect({ port: srv.port }); await c.next('snapshot');
     c.send({ type: 'session.decide', id: 'a', decision: 'deny', note: 'Use\npnpm' });
     // The note typed rides on the decision (issue #64's card shows it), as the agent got it: on one line.
     expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'permission', decision: 'deny', note: 'Use\npnpm' });
+    // Typed after the refusal (Escape, then the input box): the agent's next prompt, which the thread will mark as the note.
+    await until(() => decided.length > 0);
+    expect(decided[0]).toMatchObject({ decision: 'deny', note: 'Use\npnpm', notePrompt: true });
     expect(tmux.sent).toEqual([['keys', 'ledge-a', 'Escape'], ['keys', 'ledge-a', 'C-u'], ['text', 'ledge-a', 'Use pnpm'], ['keys', 'ledge-a', 'Enter']]);
     c.close();
   });

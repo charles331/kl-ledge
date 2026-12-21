@@ -152,7 +152,7 @@ describe('History', () => {
         const h = new History();
         h.record('s', ev('UserPromptSubmit', { text: 'clean up' }));
         h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm -rf dist' }, 1));
-        const deny = ev('Decided', { source: 'daemon', decision: 'deny', by: { kind: 'pc' }, note: 'Keep dist:\nthe test relay uses it.' }, 3);
+        const deny = ev('Decided', { source: 'daemon', decision: 'deny', by: { kind: 'pc' }, note: 'Keep dist:\nthe test relay uses it.', notePrompt: true }, 3);
         const said = ev('UserPromptSubmit', { text: 'Keep dist: the test relay uses it.' }, 2); // typed flat, as the adapter does
         if (promptFirst) { h.record('s', said); h.record('s', deny); } else { h.record('s', deny); h.record('s', said); }
         const perm = h.items('s').find(i => i.kind === 'permission')!;
@@ -172,9 +172,34 @@ describe('History', () => {
       h.record('s', ev('Decided', { source: 'daemon', decision: 'accept', note: 'stray' }, 1));
       expect(h.items('s')[0]).not.toHaveProperty('note');
       h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm x' }, 2));
-      h.record('s', ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x' }, 3));
+      h.record('s', ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x', notePrompt: true }, 3));
       h.record('s', ev('UserPromptSubmit', { text: 'something else' }, 4));
       expect(h.items('s').at(-1)).not.toHaveProperty('noteOf');
+    });
+
+    it('only the first prompt after the refusal can be its note: a later one with the same words is the person\'s (review e20bd80b)', () => {
+      // A plan refused with a note typed in its dialog (no prompt), then « Continue », then the same words as a prompt.
+      for (const order of ['decided-first', 'prompt-between'] as const) {
+        const h = new History();
+        h.record('s', ev('PermissionRequest', { tool: 'ExitPlanMode', text: '# Plan\n1. x' }));
+        h.record('s', ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x' }, 1)); // no notePrompt: typed in the dialog
+        h.record('s', ev('UserPromptSubmit', { text: 'Continue' }, 2));
+        h.record('s', ev('Stop', {}, 3));
+        h.record('s', ev('UserPromptSubmit', { text: 'Keep x' }, 4));
+        expect(h.items('s').filter(i => i.kind === 'prompt').map(p => p.kind === 'prompt' ? p.noteOf : 'x')).toEqual([undefined, undefined]);
+        // The same with a note that did go as a prompt, but another prompt came first: still none (both event orders).
+        const g = new History();
+        g.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm x' }));
+        if (order === 'decided-first') {
+          g.record('s', ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x', notePrompt: true }, 1));
+          g.record('s', ev('UserPromptSubmit', { text: 'Continue' }, 2));
+        } else {
+          g.record('s', ev('UserPromptSubmit', { text: 'Continue' }, 1));
+          g.record('s', ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x', notePrompt: true }, 2));
+        }
+        g.record('s', ev('UserPromptSubmit', { text: 'Keep x' }, 4));
+        expect(g.items('s').filter(i => i.kind === 'prompt').map(p => p.kind === 'prompt' ? p.noteOf : 'x')).toEqual([undefined, undefined]);
+      }
     });
   });
 
