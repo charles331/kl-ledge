@@ -71,7 +71,7 @@ function segmentsOf(items: readonly ThreadItem[]): Segment[] {
     else if (it.kind === 'shell') out.push({ kind: 'shell', item: it });
     else if (it.kind === 'sent') out.push({ kind: 'sent', item: it });
     else if (it.kind === 'notice' && it.rig && it.outgoing) out.push({ kind: 'rigOut', item: it });
-    else if (it.kind === 'notice' && it.adopted) out.push({ kind: 'mark', item: it });
+    else if (it.kind === 'notice' && (it.adopted || it.mode)) out.push({ kind: 'mark', item: it });
   }
   return out;
 }
@@ -147,8 +147,8 @@ function exchangesOf(items: readonly ThreadItem[], helperId?: string): Exchange[
       key: t.prompt?.id ?? `turn-${t.n}`, at: t.prompt?.at ?? t.items[0]!.at,
       prompt: t.prompt ? { id: t.prompt.id, text: t.prompt.text, from: 'you' as const, ...(t.prompt.images?.length ? { images: t.prompt.images } : {}) } : null,
       received: t.items.filter((i): i is ReceivedItem => i.kind === 'received'),
-      notices: t.items.filter((i): i is NoticeItem => i.kind === 'notice' && !(i.rig && i.outgoing) && !i.adopted),
-      openers: t.items.filter((i): i is ReceivedItem | NoticeItem => i.kind === 'received' || (i.kind === 'notice' && !(i.rig && i.outgoing) && !i.adopted)),
+      notices: t.items.filter((i): i is NoticeItem => i.kind === 'notice' && !(i.rig && i.outgoing) && !i.adopted && !i.mode),
+      openers: t.items.filter((i): i is ReceivedItem | NoticeItem => i.kind === 'received' || (i.kind === 'notice' && !(i.rig && i.outgoing) && !i.adopted && !i.mode)),
       segments: segmentsOf(rest)
     };
   }));

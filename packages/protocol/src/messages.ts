@@ -9,6 +9,7 @@ import { ATTACHMENTS_MAX, AttachmentCaptureSchema, AttachmentDataSchema, Attachm
 import { ReposInspectSchema, ReposInfoSchema } from './repos.js';
 import { SessionCommandsSchema, SessionCommandsListingSchema } from './commands.js';
 import { ModelsListSchema, ModelsListingSchema, ModelIdSchema, EffortSchema, SessionModelAcceptedSchema } from './models.js';
+import { SessionModeSchema, SessionModeChangedSchema } from './modes.js';
 import { ReposScanSchema, ReposFoundSchema } from './scan.js';
 import { RigSeatNameSchema, OpenRigGraphSchema, OpenRigGraphStateSchema, OpenRigSnapshotsSchema, OpenRigSnapshotListSchema, OpenRigPermissionsSchema, OpenRigPermissionListSchema, OpenRigActSchema, OpenRigGoalRepliedSchema, OpenRigGoalReplySchema, OpenRigGoalSendSchema, OpenRigGoalSentSchema, OpenRigGoalsChangedSchema, OpenRigGoalsSchema, OpenRigMissionsChangedSchema, OpenRigMissionsSchema, OpenRigAnswerSchema, OpenRigAnsweredSchema, OpenRigAsksChangedSchema, OpenRigAsksSchema, OpenRigDoneSchema, OpenRigLaunchedSchema, OpenRigLaunchSchema, OpenRigReseatedSchema, OpenRigSeatsSchema, OpenRigSpecListSchema, OpenRigSpecsSchema, OpenRigStateMessageSchema, OpenRigStatusSchema } from './openrig.js';
 import { OpenRigRowSchema, OpenRigRowStateSchema, OpenRigQueueSchema, OpenRigQueueStateSchema } from './rigMessages.js';
@@ -184,6 +185,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   TermSizeSchema,
   TermExitSchema,
   SessionModelAcceptedSchema,
+  SessionModeChangedSchema,
   DocumentContentSchema,
   DocumentErrorSchema,
   AttachmentStoredSchema,
@@ -405,6 +407,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   /** Changes a live session's model and effort (#58, lot 2), `null` for the agent's own default: the daemon restarts the
    *  agent on the same conversation with them, at once when the session is free, else at its next free moment. */
   z.object({ type: z.literal('session.model'), id: z.string(), model: ModelIdSchema.nullable(), effort: EffortSchema.nullable() }),
+  /** Issue #64 lot 3: switch a Claude Code session's permission mode (Shift+Tab in its terminal). */
+  SessionModeSchema,
   /** Deletes a session for good, archived or not. */
   z.object({ type: z.literal('session.delete'), id: z.string() }),
   /** The user names the session's topic from the overlay (500 characters at most, the hook's prompt cap); an empty topic hands back to the automatic sources. */

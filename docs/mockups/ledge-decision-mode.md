@@ -103,8 +103,29 @@ Le daemon donne le mode dans les mots des hooks (`permissionMode`). Correspondan
   « Annuler » et « Passer en mode auto ».
 - **Chaque changement** laisse une ligne centrée dans le fil, comme « Rattaché à Ledge » aujourd'hui :
   « Mode passé à Plan · depuis ce PC · 10:42 », « … · dans le terminal · … », « … · depuis iPhone de Sam · … » (`mila-*`).
+- **Pendant le changement** (quelques secondes : le terminal reçoit un ou plusieurs Shift+Tab) : la liste, ou la
+  confirmation, se ferme tout de suite ; le pied garde le mode actuel, signe, nom et flèche estompés, sans roue, et ne
+  s'ouvre pas avant la réponse (`aria-busy`). Le champ de réponse reste utilisable. Puis le nouveau mode et sa ligne dans
+  le fil, ou la phrase d'échec. Aucun texte nouveau (complément du 2026-12-21, question de dev-front).
 - **Un changement qui échoue** (le terminal ne suit pas) : un message sous le champ, « Le mode de Rex n'a pas changé : son
   terminal affiche toujours Manuel. », et le pied garde l'ancien mode. Ce cas n'a pas de capture.
+- **Un changement arrêté en route** (complément du 2026-12-21, question de dev-back ; textes à confirmer par Guillaume).
+  Ledge appuie sur Shift+Tab une fois par mode traversé et s'arrête si l'agent pose une question (un appui y répondrait)
+  ou si le terminal ne suit plus. Le pied montre ce qu'affiche le terminal, et le fil garde la ligne du mode réellement
+  atteint (« Mode passé à Modifications auto · depuis ce PC »). Ledge ne revient pas en arrière. La phrase sous le champ
+  dépend du cas :
+
+  | Cas | FR | EN |
+  |---|---|---|
+  | Mode changé, puis l'agent demande quelque chose (`busy`) | Le mode de Rex s'est arrêté sur Modifications auto : Rex vous demande quelque chose. | Rex's mode stopped on Auto edits: Rex is asking you something. |
+  | Mode changé, puis le terminal ne suit plus (`not_changed`) | Le mode de Rex s'est arrêté sur Modifications auto. | Rex's mode stopped on Auto edits. |
+  | Rien changé, une question était déjà ouverte (`busy`) | Le mode de Rex n'a pas changé : Rex vous demande quelque chose. | Rex's mode did not change: Rex is asking you something. |
+  | Rien changé, le terminal ne suit pas (`not_changed`) | la phrase ci-dessus (« … son terminal affiche toujours … ») | |
+
+  « Changé » se lit en comparant le mode affiché avec celui du départ.
+- **Un plan approuvé** : Claude quitte le mode Plan de lui-même (Manuel ou Modifications auto selon le choix). La ligne du
+  fil porte la provenance de la décision : « Mode passé à Manuel · depuis iPhone de Sam » quand le plan a été approuvé
+  depuis le téléphone, « · dans le terminal » s'il l'a été là. La scène de Mila est corrigée en ce sens.
 
 ## 4. Avec le mode auto de #159
 

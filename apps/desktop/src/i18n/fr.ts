@@ -1219,7 +1219,20 @@ export const fr = {
       name: { manual: 'Manuel', edits: 'Modifications auto', plan: 'Plan', auto: 'Auto', bypass: 'Sans contrôle', dontAsk: 'Sans demande' } as Record<'manual' | 'edits' | 'plan' | 'auto' | 'bypass' | 'dontAsk', string>,
       readOnly: (tool: string) => `Le mode de ${tool} se change dans son terminal.`,
       // Les deux modes que Ledge ne propose jamais : au survol, ce qu'ils font, avant la phrase de lecture seule (§2 bis).
-      about: { bypass: 'Exécute tout sans rien demander : rien n’est vérifié.', dontAsk: 'Refuse tout ce qui n’est pas déjà autorisé, sans demander.' }
+      about: { bypass: 'Exécute tout sans rien demander : rien n’est vérifié.', dontAsk: 'Refuse tout ce qui n’est pas déjà autorisé, sans demander.' },
+      line: { manual: 'Demande avant chaque écriture et chaque commande.', edits: 'Écrit les fichiers sans demander, demande avant les commandes.', plan: 'Lit et propose un plan. N’écrit rien avant votre accord.', auto: 'Décide seul, ne demande presque plus rien.' } as Record<'manual' | 'edits' | 'plan' | 'auto', string>,
+      chipTitle: (name: string) => `Mode de ${name} : cliquez pour le changer`,
+      listLabel: 'Mode de l’agent',
+      changed: (mode: string) => `Mode passé à ${mode}`,
+      inTerminal: 'dans le terminal',
+      confirmTitle: (name: string) => `Passer ${name} en mode auto ?`,
+      confirmBody: (name: string) => `Claude Code décidera seul des prochaines demandes de ${name}, commandes comprises. Ledge ne vous les présentera plus.`,
+      confirm: 'Passer en mode auto', cancel: 'Annuler',
+      failed: (name: string, mode: string) => `Le mode de ${name} n’a pas changé : son terminal affiche toujours ${mode}.`,
+      // Un changement arrêté en route (complément du 2026-12-21, textes à confirmer par Guillaume).
+      stopped: (name: string, mode: string) => `Le mode de ${name} s’est arrêté sur ${mode}.`,
+      stoppedAsking: (name: string, mode: string) => `Le mode de ${name} s’est arrêté sur ${mode} : ${name} vous demande quelque chose.`,
+      unchangedAsking: (name: string) => `Le mode de ${name} n’a pas changé : ${name} vous demande quelque chose.`
     },
     thread: {
       label: 'Fil de la session',

@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseRigPrompt, rigCommand, rigCommandResult, rigKey, type RigBlock, type RigCommand, type RigInfo } from '@ledge/protocol';
-import type { AttachmentRef, NoticeItem, PeerHeld, ReceivedItem, SentItem, SessionEvent, ShellItem, Task, TaskTransmission, ThreadItem, Tool, ToolItem } from '@ledge/protocol';
+import type { AttachmentRef, DecidedBy, NoticeItem, PeerHeld, ReceivedItem, SentItem, SessionEvent, ShellItem, Task, TaskTransmission, ThreadItem, Tool, ToolItem } from '@ledge/protocol';
 
 type PermissionItem = Extract<ThreadItem, { kind: 'permission' }>;
 /** A note as typed (one line: adapters flatten it) and as the harness reports the prompt. */
@@ -14,6 +14,7 @@ import { agentMessages, agyMessages } from './transcript.js';
 import type { ShellRun } from './shell.js';
 import { QUESTION_TOOLS } from './state.js';
 import { quote } from './tasks.js';
+import { modeLabel } from './mode.js';
 import { crossSession, crossSessionNotices, stripNote, ledgeBody, ledgeMessages, ledgeNotice, ledgeTask, mailId, type CrossSessionNotice } from './crossSession.js';
 export { crossSession } from './crossSession.js';
 
@@ -516,6 +517,12 @@ export class History {
     return this.put(senderId, { kind: 'notice', id: `task-${task.id}-${tr.index}`, at: tr.at, turn: this.turns.get(senderId) ?? 0, notice: 'other',
       task: task.id, taskOp: tr.op, outgoing: true, name: tr.toName, ...(n.peer ? { peer: n.peer } : {}),
       summary: said ? `${task.title}\n${quote(said)}` : task.title, text: `Tâche « ${task.title} » ${what} ${tr.toName}${tr.op === 'done' ? ' (terminée)' : ''}` });
+  }
+
+  /** A change of the session's permission mode (issue #64 lot 3): one line of its thread; `by` left out, made in the terminal. */
+  recordMode(id: string, to: string, by: DecidedBy | undefined, at: string): ThreadItem {
+    return this.put(id, { kind: 'notice', id: `mode-${at}`, at, turn: this.turns.get(id) ?? 0, notice: 'other', mode: { to, ...(by ? { by } : {}) },
+      text: `Mode passé à ${modeLabel(to)}` });
   }
 
   /** The moment a session was brought into Ledge (spec 2026-12-01 rattacher): one line of its thread, kept with it. */

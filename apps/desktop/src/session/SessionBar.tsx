@@ -97,7 +97,7 @@ export function SessionBar({ client, session, project, files, besideLink, notify
       )}
       {/* A separator only between two things: the model or the context before it (both optional, none right after a launch); what
           follows it is the CSS's (styles/ide.css: under 560 px the project goes). */}
-      <ModeChip session={session} />
+      <ModeChip client={client} session={session} />
       {(switchable || session.model || session.context || modeOf(session)) && <span className="ide-bar-sep" aria-hidden="true" />}
       {session.branch && <span className="ide-bar-chip br mono" title={ti.branch(session.branch)}>{session.branch}</span>}
       {terminal && <span className="ide-bar-chip tm mono">{terminal}</span>}

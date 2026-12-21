@@ -443,6 +443,8 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     if (m.type === 'term.opened' || m.type === 'term.output' || m.type === 'term.size' || m.type === 'term.exit') { if (available(p)) emit({ ...m, id: qualify(machine, m.id) }); return; }
     if (m.type === 'session.preview') { p.previews.set(m.id, m.lines); if (available(p)) emit({ ...m, id: qualify(machine, m.id) }); return; }
     if (m.type === 'session.thread' || m.type === 'session.thread.item' || m.type === 'session.queue.restored' || m.type === 'session.aside') { if (available(p)) emit({ ...m, id: qualify(machine, m.id) }); return; }
+    // The answer to a mode switch (issue #64 lot 3) names the session: the front that asked compares it with the session's fleet id.
+    if (m.type === 'session.mode.changed') { if (available(p)) emit({ ...m, id: qualify(machine, m.id) }); return; }
     if (m.type === 'session.launched') { operations.delete(machine); emit({ ...m, id: qualify(machine, m.id) }); return; }
     // « Rattacher à Ledge » done (spec 2026-12-01 rattacher §3.1): every front hears it, qualified like the session it names.
     if (m.type === 'session.adopted') { emit({ ...m, id: qualify(machine, m.id) }); return; }

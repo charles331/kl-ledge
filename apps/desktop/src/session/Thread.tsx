@@ -25,6 +25,7 @@ import { changedFiles, nameOf, relativeTo } from './changedFiles';
 import { parseDiff } from './diff';
 import { PlanCard } from './PlanCard';
 import { DecisionCard } from './DecisionCard';
+import { MODE_MARK, modeOf } from './ModeChip';
 import { PromptBubble } from './PastedPrompt';
 import { usePastExchanges } from './pastExchanges';
 import { WaitLine } from './WaitLine';
@@ -323,6 +324,19 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
       if (rig.rig.kind === 'unreadable') return <RigUnreadable item={rig} />;
       if (rig.rig.kind === 'handoff') return <RigTaskCard item={rig} self={session} client={client} peer={rigPeer(rig)} raw={raw} />;
       return <RigNoticeLine item={rig} raw={raw} />;
+    }
+    // A change of mode (issue #64 lot 3, docs/mockups/ledge-decision-mode.md §3): the same dated line, with the mode's sign and
+    // where it was changed. A mode the footer cannot name leaves no line.
+    if (item.mode) {
+      const to = modeOf({ tool: session.tool, permissionMode: item.mode.to });
+      if (!to) return null;
+      const by = item.mode.by;
+      const from = by === undefined ? t.session.mode.inTerminal : by.kind === 'device' ? t.session.thread.card.fromDevice(by.name) : t.session.thread.card.fromPc;
+      return (
+        <li className="r adopt-mark mode-line" role="note">
+          <span><span className="mode-line-mark">{MODE_MARK[to](13)}</span><b>{t.session.mode.changed(t.session.mode.name[to])}</b> · {from} · {clock(item.at)}</span>
+        </li>
+      );
     }
     // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html, s4, s6): a dated line across the thread, not a notice card.
     if (item.adopted) {

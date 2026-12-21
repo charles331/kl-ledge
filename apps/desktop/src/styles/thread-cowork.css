@@ -378,3 +378,7 @@ button.cw-send.stop i { width: 10px; height: 10px; border-radius: 3px; backgroun
   background: var(--at-side, var(--sidebar)); font-size: 11.5px; color: var(--at-ink2, var(--muted-foreground));
 }
 
+
+/* A change of the agent's mode (issue #64 lot 3): the « Rattaché à Ledge » line, with the mode's sign. */
+.mode-line > span { display: inline-flex; align-items: center; gap: 6px; }
+.mode-line-mark { display: inline-flex; color: var(--foreground); }
