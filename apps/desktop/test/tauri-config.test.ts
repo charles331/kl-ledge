@@ -36,7 +36,9 @@ describe('Desktop Tauri config', () => {
     expect(conf.app.windows[0].visible).toBe(false);
     expect(main).toContain('const MINIMIZED: &str = "--minimized";');
     expect(hasRust('tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![MINIMIZED]))')).toBe(true);
-    expect(squash(main.slice(main.indexOf('.setup(')))).toContain(squash('if !launched_minimized(std::env::args()) { show_main(app.handle()); }'));
+    expect(squash(main.slice(main.indexOf('.setup(')))).toContain(squash('if !stays_in_tray(app) { show_main(app.handle()); }'));
+    // a `--minimized` start stays in the tray only into a version already run: the updater's restart carries the flag over
+    expect(hasRust('stays_in_tray(launched_minimized(std::env::args()), last.as_deref(), &current)')).toBe(true);
     // the restored state must not show the window itself: the launch decides
     expect(hasRust('with_state_flags(StateFlags::all() & !(StateFlags::VISIBLE | StateFlags::DECORATIONS))')).toBe(true);
   });
