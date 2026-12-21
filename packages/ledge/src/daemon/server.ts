@@ -246,6 +246,7 @@ const REPORTS_OPEN_MAX = 5;
 export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; gate?: GateService;
   /** #162: the Missions board, the person's requests and gestures, and its notices; the timer reads the board this often once a front
    *  asked for it or OpenRig is followed from the start. Tests give their own. */ board?: BoardService; requests?: RequestsService; boardWatch?: BoardWatch; boardPollMs?: number;
+  /** How long the gate's status is kept while OpenRig settles after a setup step or a daemon action (tests give a short one). */ gateSettleMs?: number;
   goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; processes?: Processes; adopt?: AdoptOptions; peers?: () => readonly ClaudePeer[];
   /** Cross-machine sessions (spec 2026-12-02): the stores of the links to other machines' daemons; none, no link. */
   remote?: Pick<HubDeps, 'state' | 'outbox' | 'seen'> & Partial<Pick<HubDeps, 'attempt' | 'ackWaitMs'>>; mail?: MailJournal; tasks?: TasksJournal; retryKeys?: RetryKeysJournal; routines?: RoutinesJournal; handoverBriefMs?: number; attachments?: AttachmentStore;
@@ -439,14 +440,23 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id) });
   const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge), http: fetchHttp, lastRow: id => board.lastRow(id) });
   const boardWatch = opts.boardWatch ?? createBoardWatch({ path: join(openrigDir, 'board-notices.json') });
-  const GATE_STATUS_MS = 30_000;
+  const GATE_STATUS_MS = 30_000, GATE_SETTLE_MS = opts.gateSettleMs ?? 5_000, GATE_SETTLE_WINDOW_MS = 90_000;
   let gateRead: { at: number; status: Promise<GateStatus> } | undefined;
+  /** Until when OpenRig may still be settling after a setup step or a daemon action: the status is then read again on every board
+   *  read (at most every GATE_SETTLE_MS), so a restart that worked is not shown « injoignable » for the whole 30 s cache. */
+  let gateSettlingUntil = 0;
   const gateStatus = (fresh = false): Promise<GateStatus> => {
-    if (fresh || !gateRead || Date.now() - gateRead.at >= GATE_STATUS_MS) {
-      gateRead = { at: Date.now(), status: gate.status().catch(e => { log(`openrig gate: status not read: ${(e as Error).message}`); return { state: 'unreachable' as const, isDefault: false, appAnswers: false }; }) };
+    const settling = Date.now() < gateSettlingUntil;
+    if (fresh || !gateRead || Date.now() - gateRead.at >= (settling ? GATE_SETTLE_MS : GATE_STATUS_MS)) {
+      gateRead = { at: Date.now(), status: gate.status().then(st => {
+        if (st.state === 'ready') gateSettlingUntil = 0;
+        return st;
+      }, e => { log(`openrig gate: status not read: ${(e as Error).message}`); return { state: 'unreachable' as const, isDefault: false, appAnswers: false }; }) };
     }
     return gateRead.status;
   };
+  /** OpenRig was just changed: the cached status is dropped and read again until it settles. */
+  const gateChanged = () => { gateRead = undefined; gateSettlingUntil = Date.now() + GATE_SETTLE_WINDOW_MS; };
   /** The board's notices on the phone (set once the notifier is). */
   let notifyBoard: ((e: BoardEvent) => void) | undefined;
   /** Whether a board notice can reach someone now (a phone that takes pushes). Without one, nothing is marked said: the notices stay
@@ -1890,6 +1900,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       case 'openrig.note': { const r = await requests.note(msg); pushBoard(); return reply({ type: 'openrig.noted', requestId: msg.requestId, ...r }); }
       case 'openrig.gate.setup': {
         const r = await gate.setup(msg.step);
+        gateChanged();
         await gateStatus(true);
         pushBoard();
         return reply({ type: 'openrig.gate.setupDone', requestId: msg.requestId, ...r });
@@ -1898,6 +1909,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       case 'openrig.goal.reply': { const r = await goals.reply(msg.goalId, msg.replyId, msg.text); pushGoals(); return reply({ type: 'openrig.goal.replied', requestId: msg.requestId, goalId: msg.goalId, replyId: msg.replyId, ...r }); }
       case 'openrig.act': {
         const done = await openrig.act(msg.action, { noPaths: msg.noPaths === true });
+        // Starting, stopping or restarting OpenRig's daemon changes what the gate can reach: the board says it soon, not in 30 s.
+        if (msg.action.kind.startsWith('daemon.')) { gateChanged(); pushBoard(); }
         reply({ type: 'openrig.done', requestId: msg.requestId, ...done });
         // Every front sees what the action changed, not only the one that asked.
         if (done.error !== 'busy') broadcast({ type: 'openrig.state', state: await openrig.state(true) });

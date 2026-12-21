@@ -212,16 +212,17 @@ function fakeBoard() {
   };
   return { board, set: (c: BoardCard[]) => { cards = c; }, reads, bindSeen: (f: (id: string) => string | undefined) => { seenFn = f; } };
 }
-function fakeGate(status: GateStatus = READY) {
+function fakeGate(initial: GateStatus = READY) {
   const calls: string[] = [];
+  let status = initial;
   const gate: GateService = {
     async status() { calls.push('status'); return status; }, async setup(step) { calls.push(`setup:${step}`); return { ok: true }; },
     async pull() { return []; }, async journal() { return []; }, async appToken() { return null; }
   };
-  return { gate, calls };
+  return { gate, calls, setStatus: (s: GateStatus) => { status = s; } };
 }
 const human = { async list() { return { channel: { state: 'ready' }, asks: [] }; }, async answer(q: string) { return { qitemId: q, ok: true }; }, start() {}, stop() {} } as unknown as HumanChannelService;
-const openrigFake = { async state() { return WITH_COORD; }, peek: () => undefined } as never;
+const openrigFake = { async state() { return WITH_COORD; }, peek: () => undefined, async act() { return { ok: true, commands: [] }; } } as never;
 
 function open(port: number): Promise<{ ws: WebSocket; got: ServerMessage[]; send: (m: unknown) => void }> {
   return new Promise((res, rej) => {
@@ -236,10 +237,10 @@ let close: Array<() => Promise<void>> = [];
 beforeEach(() => { process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-board-')); });
 afterEach(async () => { for (const c of close.splice(0).reverse()) await c(); });
 
-async function serve(o: { pollMs?: number; mobile?: MobileService; requests?: ReturnType<typeof createRequests>; status?: GateStatus; boardWatch?: BoardWatch } = {}) {
+async function serve(o: { pollMs?: number; gateSettleMs?: number; mobile?: MobileService; requests?: ReturnType<typeof createRequests>; status?: GateStatus; boardWatch?: BoardWatch } = {}) {
   const b = fakeBoard(), g = fakeGate(o.status);
   const srv = await startServer({ store: new Store(), tmux: fakeTmux(), port: 0, human, openrig: openrigFake, goals: { async list() { return { goals: [] }; } } as never,
-    board: b.board, gate: g.gate, boardPollMs: o.pollMs ?? 60_000, daemon: { version: '0.0.0', install: 'npm', systemd: false } as never,
+    board: b.board, gate: g.gate, boardPollMs: o.pollMs ?? 60_000, ...(o.gateSettleMs ? { gateSettleMs: o.gateSettleMs } : {}), daemon: { version: '0.0.0', install: 'npm', systemd: false } as never,
     ...(o.requests ? { requests: o.requests } : {}), ...(o.mobile ? { mobile: o.mobile } : {}), ...(o.boardWatch ? { boardWatch: o.boardWatch } : {}) });
   close.push(() => srv.close());
   const c = await open(srv.port); close.push(async () => { c.ws.close(); });
@@ -278,6 +279,32 @@ describe('#162 the server', () => {
     await until(() => of(c.got, 'openrig.gate.setupDone').length > 0);
     expect(of(c.got, 'openrig.gate.setupDone')[0]).toMatchObject({ requestId: 'g1', ok: true });
     expect(gate.calls).toEqual(['status', 'setup:connect', 'status']);
+  });
+
+  it('after « Redémarrer », the gate is read again on the next board reads until it is ready, not cached 30 s as unreachable (M5)', async () => {
+    const { c, gate } = await serve({ pollMs: 30, gateSettleMs: 20, status: { state: 'needs_restart', isDefault: true, appAnswers: true } });
+    c.send({ type: 'openrig.board', requestId: 'b1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 0);
+    // OpenRig is still starting when the step answers: the status read then says unreachable.
+    gate.setStatus({ state: 'unreachable', isDefault: true, appAnswers: true });
+    c.send({ type: 'openrig.gate.setup', requestId: 'g1', step: 'restart' });
+    await until(() => of(c.got, 'openrig.gate.setupDone').length > 0);
+    gate.setStatus(READY);
+    await until(() => of(c.got, 'openrig.boardChanged').some(m => m.gate.state === 'ready'));
+    // Once ready, the usual 30 s cache is back: no read on every tick.
+    const reads = gate.calls.filter(x => x === 'status').length;
+    await new Promise(r => setTimeout(r, 200));
+    expect(gate.calls.filter(x => x === 'status').length).toBe(reads);
+  });
+
+  it('an OpenRig daemon action through openrig.act also reads the gate again', async () => {
+    const { c, gate } = await serve({ pollMs: 60_000 });
+    c.send({ type: 'openrig.board', requestId: 'b1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 0);
+    gate.setStatus({ state: 'unreachable', isDefault: true, appAnswers: true });
+    c.send({ type: 'openrig.act', requestId: 'a1', action: { kind: 'daemon.stop' } });
+    await until(() => of(c.got, 'openrig.boardChanged').some(m => m.gate.state === 'unreachable'));
+    expect(gate.calls.filter(x => x === 'status')).toHaveLength(2);
   });
 
   it('openrig.card answers the detail and marks the card\'s updates seen, kept across a restart', async () => {
