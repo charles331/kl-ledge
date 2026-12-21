@@ -103,6 +103,10 @@ Le daemon donne le mode dans les mots des hooks (`permissionMode`). Correspondan
   « Annuler » et « Passer en mode auto ».
 - **Chaque changement** laisse une ligne centrée dans le fil, comme « Rattaché à Ledge » aujourd'hui :
   « Mode passé à Plan · depuis ce PC · 10:42 », « … · dans le terminal · … », « … · depuis iPhone de Sam · … » (`mila-*`).
+- **Pendant le changement** (quelques secondes : le terminal reçoit un ou plusieurs Shift+Tab) : la liste, ou la
+  confirmation, se ferme tout de suite ; le pied garde le mode actuel, signe, nom et flèche estompés, sans roue, et ne
+  s'ouvre pas avant la réponse (`aria-busy`). Le champ de réponse reste utilisable. Puis le nouveau mode et sa ligne dans
+  le fil, ou la phrase d'échec. Aucun texte nouveau (complément du 2026-12-21, question de dev-front).
 - **Un changement qui échoue** (le terminal ne suit pas) : un message sous le champ, « Le mode de Rex n'a pas changé : son
   terminal affiche toujours Manuel. », et le pied garde l'ancien mode. Ce cas n'a pas de capture.
 - **Un changement arrêté en route** (complément du 2026-12-21, question de dev-back ; textes à confirmer par Guillaume).
