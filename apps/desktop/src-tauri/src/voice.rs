@@ -272,6 +272,11 @@ impl Voice {
         (self.emit)(EVENT_STATE, json!({ "phase": phase }));
     }
 
+    /// A state that belongs to dictation `id`: the page drops it when that dictation is no longer the one it waits on.
+    fn session_phase(&self, id: u64, phase: &str) {
+        (self.emit)(EVENT_STATE, json!({ "phase": phase, "session": id }));
+    }
+
     fn fail(&self, error: &str, detail: Option<String>) {
         let mut payload = json!({ "phase": "error", "error": error });
         if let Some(d) = detail {
@@ -463,8 +468,8 @@ impl Voice {
 
     /// Opens the microphone and starts the listening thread; the model is loaded first if needed, while the audio
     /// already gathers. A stopped session still on its final pass is waited for, so its final text never lands in
-    /// this one.
-    pub fn start(self: &Arc<Self>) {
+    /// this one. Answers the new session's id, which its partial, final and state events carry, or None when refused.
+    pub fn start(self: &Arc<Self>) -> Option<u64> {
         let (mut i, _) = self
             .finished
             .wait_timeout_while(self.inner.lock().unwrap(), FINISH_WAIT, |i| {
@@ -474,23 +479,23 @@ impl Voice {
         // A final pass that never reported back is not waited for again.
         i.finishing = None;
         if i.session.is_some() || !i.enabled {
-            return;
+            return None;
         }
         let Some(backend) = self.backend.clone() else {
             drop(i);
             self.no_engine();
-            return;
+            return None;
         };
         let Some(config) = i.config.clone() else {
             drop(i);
             self.fail("model-missing", None);
-            return;
+            return None;
         };
         let ready = Self::ready(&i).is_some();
         if !ready && !ledge_voice::present(&self.dir, config.model) {
             drop(i);
             self.fail("model-missing", None);
-            return;
+            return None;
         }
         // Dictation and Settings' meter never hold the microphone together.
         i.meter = None;
@@ -501,7 +506,7 @@ impl Voice {
             Err(e) => {
                 drop(i);
                 self.fail_mic(e);
-                return;
+                return None;
             }
         };
         let (tx, rx) = mpsc::channel();
@@ -512,10 +517,11 @@ impl Voice {
         i.session = Some(Session { id, tx, mic });
         drop(i);
         if ready {
-            self.phase("listening");
+            self.session_phase(id, "listening");
         }
         let me = self.clone();
         std::thread::spawn(move || me.listen(id, generation, config, rx, buffer, lost));
+        Some(id)
     }
 
     /// Lets session `id` go, whether it was listening or on its final pass.
@@ -552,13 +558,22 @@ impl Voice {
         }
     }
 
-    /// Closes the microphone and drops the audio: no final text.
+    /// Closes the microphone and drops the audio: no final text. A cancel during the final pass gives up that pass's
+    /// claim, so its final text is never emitted and a dictation waiting for it starts at once.
     pub fn cancel(&self) {
-        let session = self.inner.lock().unwrap().session.take();
-        if let Some(Session { tx, mic, .. }) = session {
+        let (session, finishing) = {
+            let mut i = self.inner.lock().unwrap();
+            (i.session.take(), i.finishing.take())
+        };
+        if finishing.is_some() {
+            self.finished.notify_all();
+        }
+        if let Some(Session { id, tx, mic }) = session {
             drop(mic);
             let _ = tx.send(End::Cancel);
-            self.phase("idle");
+            self.session_phase(id, "idle");
+        } else if let Some(id) = finishing {
+            self.session_phase(id, "idle");
         }
     }
 
@@ -591,7 +606,7 @@ impl Voice {
             match rx.recv_timeout(PASS_EVERY) {
                 Ok(End::Stop) => {
                     if self.inner.lock().unwrap().finishing == Some(id) {
-                        self.phase("transcribing");
+                        self.session_phase(id, "transcribing");
                     }
                     let result = listener.finish(&snapshot());
                     {
@@ -600,11 +615,17 @@ impl Voice {
                         if i.finishing == Some(id) {
                             match result {
                                 Ok(ListenEvent::Final { text }) => {
-                                    (self.emit)(EVENT_FINAL, json!({ "text": text }));
-                                    self.phase("idle");
+                                    (self.emit)(
+                                        EVENT_FINAL,
+                                        json!({ "text": text, "session": id }),
+                                    );
+                                    self.session_phase(id, "idle");
                                 }
-                                Ok(ListenEvent::Partial { .. }) => self.phase("idle"),
-                                Err(e) => self.fail("engine", Some(e)),
+                                Ok(ListenEvent::Partial { .. }) => self.session_phase(id, "idle"),
+                                Err(e) => (self.emit)(
+                                    EVENT_STATE,
+                                    json!({ "phase": "error", "error": "engine", "detail": e, "session": id }),
+                                ),
                             }
                         }
                     }
@@ -617,7 +638,7 @@ impl Voice {
                         self.emit_listening(
                             id,
                             EVENT_STATE,
-                            json!({ "phase": "error", "error": "no-device", "detail": "the microphone stopped" }),
+                            json!({ "phase": "error", "error": "no-device", "detail": "the microphone stopped", "session": id }),
                         );
                         self.end_session(id);
                         return;
@@ -629,7 +650,7 @@ impl Voice {
                             self.emit_listening(
                                 id,
                                 EVENT_PARTIAL,
-                                json!({ "stable": stable, "tail": tail }),
+                                json!({ "stable": stable, "tail": tail, "session": id }),
                             );
                         }
                     }
@@ -1002,7 +1023,7 @@ pub async fn voice_unload(state: St<'_>) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn voice_start(state: St<'_>) -> Result<(), String> {
+pub async fn voice_start(state: St<'_>) -> Result<Option<u64>, String> {
     blocking(&state.0, |v| v.start()).await
 }
 
@@ -1237,6 +1258,13 @@ mod tests {
         }
     }
 
+    fn covers(v: &Value, payload: &Value) -> bool {
+        match (v.as_object(), payload.as_object()) {
+            (Some(v), Some(p)) => p.iter().all(|(k, x)| v.get(k) == Some(x)),
+            _ => v == payload,
+        }
+    }
+
     impl Rig {
         fn on(&self, model: ModelId) {
             put_model(&self.dir, model);
@@ -1246,12 +1274,13 @@ mod tests {
             assert!(self.voice.ensure_loaded(generation).is_some());
         }
 
+        /// Whether `event` was emitted with at least the fields of `payload` (session ids vary from test to test).
         fn has(&self, event: &str, payload: &Value) -> bool {
             self.events
                 .lock()
                 .unwrap()
                 .iter()
-                .any(|(e, v)| *e == event && v == payload)
+                .any(|(e, v)| *e == event && covers(v, payload))
         }
 
         fn wait_for(&self, event: &str, payload: Value) {
@@ -1441,7 +1470,7 @@ mod tests {
                 .unwrap()
                 .iter()
                 .enumerate()
-                .filter(|(_, (e, v))| *e == event && v == payload)
+                .filter(|(_, (e, v))| *e == event && covers(v, payload))
                 .map(|(n, _)| n)
                 .collect()
         }
@@ -1584,5 +1613,36 @@ mod tests {
         // The next dictation starts at once and works.
         r.voice.start();
         r.wait_for(EVENT_PARTIAL, json!({ "stable": "", "tail": "bonjour" }));
+    }
+
+    #[test]
+    fn a_cancel_during_the_final_pass_emits_no_final_and_frees_the_next_dictation() {
+        let r = rig("cancelfinal", true, no_download);
+        r.slow_passes(300);
+        r.on(ModelId::Small);
+        let first = r.voice.start().unwrap();
+        r.voice.stop();
+        r.wait_for(
+            EVENT_STATE,
+            json!({ "phase": "transcribing", "session": first }),
+        );
+        r.voice.cancel();
+        let asked = Instant::now();
+        let second = r.voice.start().unwrap();
+        assert!(asked.elapsed() < Duration::from_millis(200));
+        assert_ne!(first, second);
+        std::thread::sleep(Duration::from_millis(600));
+        let events = r.events.lock().unwrap();
+        assert!(!events.iter().any(|(e, _)| *e == EVENT_FINAL), "{events:?}");
+        assert!(events
+            .iter()
+            .any(|(e, v)| *e == EVENT_STATE && *v == json!({ "phase": "idle", "session": first })));
+        // Everything the new dictation hears is marked as its own.
+        assert!(events
+            .iter()
+            .filter(|(e, _)| *e == EVENT_PARTIAL)
+            .all(|(_, v)| v["session"] == second));
+        drop(events);
+        assert!(r.voice.inner.lock().unwrap().session.is_some());
     }
 }
