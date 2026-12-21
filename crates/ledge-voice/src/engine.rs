@@ -8,6 +8,7 @@ use whisper_rs::{
 };
 
 use crate::listen::{Lang, Transcriber};
+use crate::vulkan_guard;
 
 /// Room for the prompt's tokens; `PROMPT_MAX` characters never need more.
 const PROMPT_TOKENS: usize = 1024;
@@ -39,13 +40,16 @@ impl Engine {
     }
 
     /// Loads the model, on the GPU first when `want_gpu`. When the GPU cannot be used the model is loaded on the CPU
-    /// and the third value says why.
+    /// and the third value says why. Works on a PC without Vulkan: see `vulkan_guard`.
     pub fn load(path: &Path, want_gpu: bool) -> Result<(Engine, Accel, Option<String>), String> {
+        vulkan_guard::install();
         let mut reason = None;
         if want_gpu {
-            // whisper.cpp quietly runs on the CPU when it finds no GPU device, so the devices are counted first to
-            // tell that case apart from a real GPU load.
-            if whisper_rs::vulkan::list_devices().is_empty() {
+            if !vulkan_guard::present() {
+                reason = Some("Vulkan is not available on this PC".to_string());
+            } else if gpu_devices() == 0 {
+                // whisper.cpp quietly runs on the CPU when it finds no GPU device, so the devices are counted first
+                // to tell that case apart from a real GPU load.
                 reason = Some("no Vulkan GPU found".to_string());
             } else {
                 match Engine::open(path, true) {
@@ -56,6 +60,24 @@ impl Engine {
         }
         let engine = Engine::open(path, false)?;
         Ok((engine, Accel::Cpu, reason))
+    }
+}
+
+/// GPU devices ggml registered. Its registry swallows a failed Vulkan start (old driver, no device), unlike
+/// `whisper_rs::vulkan::list_devices`, whose C++ exception would abort the process.
+fn gpu_devices() -> usize {
+    use whisper_rs::whisper_rs_sys as sys;
+    // SAFETY: read-only calls into ggml's backend registry, which initializes itself on first use.
+    unsafe {
+        (0..sys::ggml_backend_dev_count())
+            .filter(|&i| {
+                matches!(
+                    sys::ggml_backend_dev_type(sys::ggml_backend_dev_get(i)),
+                    sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU
+                        | sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU
+                )
+            })
+            .count()
     }
 }
 

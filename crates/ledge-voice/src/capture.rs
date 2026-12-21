@@ -72,7 +72,7 @@ impl Sink {
         T: SizedSample,
         f32: FromSample<T>,
     {
-        let samples: Vec<f32> = data.iter().map(|s| f32::from_sample(*s)).collect();
+        let samples: Vec<f32> = data.iter().map(|s| s.to_sample::<f32>()).collect();
         let mono = to_mono_16k(&samples, self.channels, self.rate);
         if let Ok(mut buffer) = self.buffer.lock() {
             buffer.extend_from_slice(&mono);

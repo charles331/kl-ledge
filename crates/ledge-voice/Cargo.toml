@@ -11,11 +11,11 @@ serde = { version = "1", features = ["derive"] }
 ureq = "3"
 sha2 = "0.11"
 fs4 = "1"
-whisper-rs = { version = "0.16", features = ["vulkan"], optional = true }
+whisper-rs = { version = "0.16", features = ["vulkan", "raw-api"], optional = true }
 cpal = { version = "0.18", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.58", features = ["Win32_Graphics_Dxgi", "Networking_Connectivity", "Foundation"] }
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_System_LibraryLoader", "Networking_Connectivity", "Foundation"] }
 
 [dev-dependencies]
 serde_json = "1"

@@ -11,6 +11,8 @@ pub mod listen;
 pub mod models;
 pub mod probe;
 pub mod text;
+#[cfg(feature = "engine")]
+mod vulkan_guard;
 
 pub use audio::{rms, to_mono_16k, SAMPLE_RATE};
 #[cfg(feature = "engine")]
