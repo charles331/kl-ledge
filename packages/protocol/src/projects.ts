@@ -276,8 +276,9 @@ export function projectOf(session: Pick<Session, 'machineId' | 'cwd'> & Partial<
   return candidates[0]?.project ?? projectByOrigin(session, state);
 }
 
-/** A repository a session shows on a machine (#160): its main worktree's folder and its normalized origin; without `origin`,
- *  that repository was read and has none (its remote was removed, or it never had one). */
+/** A repository a session shows on a machine (#160): its main worktree's folder and its normalized origin. `origin` stays
+ *  optional on the wire, but one without it teaches nothing: a session's daemon cannot tell a removed remote from a git that
+ *  failed, so a stored origin is never forgotten from a session (the local daemon forgets its own, read by git: readOrigin). */
 export const SeenCloneSchema = z.object({ machine: MachineIdSchema, path: PathSchema, origin: RepoOriginSchema.optional() });
 export type SeenClone = z.infer<typeof SeenCloneSchema>;
 /** The most clones one `projects.clones` carries. */
@@ -288,8 +289,8 @@ const sameFolder = (a: { machine: string; path: string }, b: { machine: string; 
 /**
  * Issue #160 (option B): what the repositories the sessions of every machine show teach the projects, applied by the local
  * daemon to its projects as they are (`projects.clones`), so that it never undoes an edit on its way. A repository whose folder
- * a session shows takes that origin, the one it had or a new one after its remote changed, or loses it when the remote was
- * removed (it then files no clone); then the folder of a clone a project
+ * a session shows takes that origin, the one it had or a new one after its remote changed (never none: see SeenCloneSchema);
+ * then the folder of a clone a project
  * takes by its origin (projectByOrigin), and no folder of any project holds, joins that project as a found clone (`auto`).
  * Nothing is ever removed. The state itself when nothing is new.
  */
@@ -298,12 +299,10 @@ export function withFoundClones(state: Projects, clones: readonly SeenClone[]): 
   let projects = state.projects.map(p => {
     let touched = false;
     const repos = p.repos.map((r): Repo => {
-      const c = clones.find(x => sameFolder(x, r));
-      if (!c || r.origin === c.origin) return r;
+      const c = clones.find(x => x.origin && sameFolder(x, r));
+      if (!c?.origin || r.origin === c.origin) return r;
       touched = true;
-      if (c.origin) return { ...r, origin: c.origin };
-      const { origin: _gone, ...rest } = r;
-      return rest;
+      return { ...r, origin: c.origin };
     });
     if (!touched) return p;
     changed = true;
@@ -323,13 +322,13 @@ export function withFoundClones(state: Projects, clones: readonly SeenClone[]): 
   return next;
 }
 
-/** The repositories sessions show (#160), once each, for `projects.clones`: each absolute repository folder with its origin, or
- *  without one when the session's daemon read none (a session names its repository, `repoPath`, only once git answered). */
+/** The repositories sessions show (#160), once each, for `projects.clones`: each absolute repository folder with the origin a
+ *  session gives it; a session without one is left out (see SeenCloneSchema). */
 export function seenClones(sessions: readonly Pick<Session, 'machineId' | 'repoId' | 'repoPath'>[]): SeenClone[] {
   const out: SeenClone[] = [];
   for (const s of sessions) {
-    if (!s.repoPath?.startsWith('/')) continue;
-    const c = { machine: s.machineId ?? 'local', path: normalizePath(s.repoPath), ...(s.repoId ? { origin: s.repoId } : {}) };
+    if (!s.repoId || !s.repoPath?.startsWith('/')) continue;
+    const c = { machine: s.machineId ?? 'local', path: normalizePath(s.repoPath), origin: s.repoId };
     if (SeenCloneSchema.safeParse(c).success && !out.some(x => sameFolder(x, c))) out.push(c);
   }
   return out.slice(0, SEEN_CLONES_MAX);
