@@ -4,8 +4,10 @@
 # The version lives in the repository: `pnpm version:set X.Y.Z` writes it, in a pull request `chore: release vX.Y.Z`,
 # and the tag vX.Y.Z is pushed on that merged commit of main. The workflow never stamps a version: it refuses a tag
 # that differs from packages/ledge/package.json (test/version.test.ts keeps every other spot equal to it).
-# The tag's subject is the release title, its body the release notes and the updater's notes. The install block, the
-# installer's SHA-256 and the phone app's fingerprint are appended to the release page. Re-running on an existing
+# The release is titled « Ledge vX.Y.Z »; its notes and the updater's are the X.Y.Z section of CHANGELOG.md, which
+# `pnpm version:set` writes and the pull request reviews (scripts/changelog.mjs, ADR 0005). A tag whose version has no
+# section is refused before anything is published. The install block, the installer's SHA-256 and the phone app's
+# fingerprint are appended to the release page. Re-running on an existing
 # release replaces the assets and the notes.
 #
 # A tag with a « - » (v1.2.3-rc.1, on a repository at 1.2.3) is a pre-release: npm under the dist-tag `next`, a GitHub
@@ -66,6 +68,10 @@ jobs:
               echo "::error::tag $tag does not match packages/ledge/package.json ($v): merge the chore: release v$base pull request, then tag its commit"; exit 1
             fi
             npm="${tag#v}"
+            # The notes must exist before npm publishes anything; a pre-release reads its base version's section.
+            if ! node scripts/changelog.mjs section "$tag" > /dev/null; then
+              echo "::error::CHANGELOG.md has no $base section: pnpm version:set $base writes it in the chore: release v$base pull request"; exit 1
+            fi
           else
             tag="v$v"; npm="$v"
           fi
@@ -294,12 +300,10 @@ jobs:
           if (-not (Test-Path "$desktopExe.sig")) { throw "No updater signature next to $desktopName" }
           $desktopSha = (Get-FileHash $desktopExe -Algorithm SHA256).Hash.ToLower()
           $desktopSrc = Get-Item $desktopExe
-          # actions/checkout leaves a lightweight tag on the commit: fetch the annotated one back before reading it.
-          git fetch --force origin "refs/tags/$($env:TAG):refs/tags/$($env:TAG)"
-          if ($LASTEXITCODE -ne 0) { throw "could not fetch the annotated tag $env:TAG" }
-          $title = (git tag -l --format='%(contents:subject)' $env:TAG).Trim()
-          if (-not $title) { $title = "Ledge $env:TAG" }
-          $body = (git tag -l --format='%(contents:body)' $env:TAG).Trim()
+          $title = "Ledge $env:TAG"
+          # The version's CHANGELOG.md section (its base version's for a pre-release), checked by the version job.
+          $body = ((node scripts/changelog.mjs section $env:TAG) -join "`n").Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $body) { throw "CHANGELOG.md has no section for $env:TAG" }
           $version = ($env:TAG -replace '^v', '')
           $install = @'
 
@@ -319,7 +323,7 @@ jobs:
           Set-Content -Path notes.md -Value $notes -Encoding utf8
           $assets = @($desktopExe, "$desktopExe.sig", 'ledge-mobile-build.json')
           if (-not $prerelease) {
-            # The updater manifest carries the tag's own notes, without the install block.
+            # The updater manifest carries the CHANGELOG section alone, without the install block.
             Set-Content -Path release-notes.md -Value $body -Encoding utf8
             node scripts/latest-json.mjs $env:TAG $desktopExe release-notes.md | Set-Content -Path latest-desktop.json -Encoding utf8
             if ($LASTEXITCODE -ne 0) { throw "latest-json failed: no updater manifest" }
