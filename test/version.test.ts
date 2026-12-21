@@ -17,7 +17,7 @@ const FILES = [
 
 describe('version', () => {
   // The tray line, the exe's file version and the installer name come from tauri.conf.json; scripts/set-version.mjs
-  // writes every target at once (the release workflow runs it from the tag), so they never drift apart.
+  // writes every target at once (in the `chore: release` pull request; the release workflow refuses a tag that differs), so they never drift apart.
   const pkg = JSON.parse(read('apps/overlay/package.json')).version;
   const crate = (file: string, name: string) => new RegExp(`^\\[package\\]\\r?\\nname = "${name}"\\r?\\nversion = "${pkg}"`, 'm').test(read(file));
   const lock = (name: string) => new RegExp(`^name = "${name}"\\r?\\nversion = "${pkg}"`, 'm').test(read('Cargo.lock'));

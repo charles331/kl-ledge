@@ -69,8 +69,13 @@ also needs a release dry run, the only build of Ledge Desktop. Tauri is not amon
 
 ## Versions and releases
 
-- A release is an annotated `vMAJOR.MINOR.PATCH` tag, made by the owner. The workflow stamps that version with
-  `pnpm version:set`.
+- A release starts with a pull request `chore: release vX.Y.Z` that runs `pnpm version:set X.Y.Z`. Once it is merged,
+  the owner pushes the annotated tag `vX.Y.Z` on that commit of main: its subject is the release title, its body the
+  notes. The workflow never stamps a version; it refuses a tag that differs from `packages/ledge/package.json`.
+- A tag with a `-` (`v1.2.3-rc.1` on a repository at `1.2.3`) is a pre-release: npm under the dist-tag `next`, a GitHub
+  pre-release without `latest-desktop.json`, never marked latest, and `production` left alone.
+- `workflow_dispatch` is a dry run of the repository's version: it builds and checks everything, keeps the installer as
+  an artifact for 7 days, and publishes nothing.
 - `pnpm version:set` writes one version into everything that ships: the daemon and the relay on npm, Desktop and the
   island, both crates and `Cargo.lock`, and the site.
 - The internal packages stay at `0.1.0`: `@ledge/protocol`, `@ledge/fleet`, `@ledge/ui`, `@ledge/seal` and
