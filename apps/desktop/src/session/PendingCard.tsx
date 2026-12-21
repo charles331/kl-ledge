@@ -3,7 +3,9 @@ import type { AlwaysScope, McpAsk, Pending } from '@ledge/protocol';
 import { MarkdownLinks } from '@ledge/ui/documents/links';
 import { Badge } from '@ledge/ui/ui/Badge';
 import { Button } from '@ledge/ui/ui/Button';
+import { Icon } from '@ledge/ui/ui/icons';
 import { Kbd } from '@ledge/ui/ui/Kbd';
+import { SHELL_ICONS } from '../shell/icons';
 import { useI18n } from '../i18n/lang';
 import { planTitle, stepsOf } from './exchanges';
 import { AskForm } from './AskForm';
@@ -57,6 +59,8 @@ export interface PendingActions {
   /** offers(tool, kind, 'always'), and what it grants: `project` names the project on the button, the title says it all. */
   always: boolean; alwaysScope: Scope;
   decide(decision: 'accept' | 'deny' | 'always'): void;
+  /** « Autoriser et passer en mode auto »: present only where the dialog on screen offers it (offersAutoMode). */
+  toAuto?(): void;
   /** « Continuer à planifier » : sends the draft back as the note, else asks for one (a plain deny where no note is taken). */
   keepPlanning(): void;
   choose(i: number): void;
@@ -132,6 +136,11 @@ export function PendingCard({ pending, asker, since, actions, relay, onReadPlan,
             <Button variant="primary" size="sm" disabled={busy} onClick={() => actions.decide('accept')}>{tp.allow}<Kbd accent>Y</Kbd></Button>
             <Button variant="outline" size="sm" disabled={busy} onClick={() => actions.decide('deny')}>{tp.deny}<Kbd>N</Kbd></Button>
             {actions.always && <Button variant="ghost" size="sm" disabled={busy} title={tp.alwaysScope[actions.alwaysScope]} onClick={() => actions.decide('always')}>{actions.alwaysScope === 'project' ? tp.alwaysProject : tp.always}</Button>}
+            {actions.toAuto && <>
+              <Button variant="ghost" size="sm" className="auto-mode-btn" disabled={busy} title={tp.toAuto.title(asker)} onClick={actions.toAuto}><Icon d={SHELL_ICONS.gauge} size={13} />{tp.toAuto.button}</Button>
+              {/* It changes the whole session, not this request: said under the buttons, never only in a title. */}
+              <p className="auto-mode-note muted"><Icon d={SHELL_ICONS.gauge} size={13} />{tp.toAuto.note(asker)}</p>
+            </>}
           </div>
         ) : actions && sort === 'plan' ? (
           <div className="pending-actions">

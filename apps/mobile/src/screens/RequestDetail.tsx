@@ -1,3 +1,4 @@
+import { AutoResult } from './AutoMode';
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import type { McpAsk } from '@ledge/protocol';
 import { copy } from '../copy';
@@ -205,7 +206,7 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
   }, [key, scroller, commandBox]);
   const header = (title: string) => (panel ? <PanelHeader title={title} panel={panel} /> : <BackHeader title={title} fallback={backRoute} label={copy.detail.back} link={link} />);
 
-  if (outcome.kind === 'applied') return <Result store={store} title={resultTitle(outcome)} body={copy.result.body} item={last.current} final />;
+  if (outcome.kind === 'applied') return <Result store={store} title={resultTitle(outcome)} body={copy.result.body} item={last.current} final after={outcome.toAuto && last.current ? <AutoResult bot={last.current.botName} /> : undefined} />;
   // The request may vanish before its operation settles: the last version seen still says what was decided.
   const open = outcome.kind === 'sending' || outcome.kind === 'uncertain' || outcome.kind === 'rejected' || outcome.kind === 'failed' || outcome.kind === 'changed';
   const req = item ?? (open ? last.current : undefined);

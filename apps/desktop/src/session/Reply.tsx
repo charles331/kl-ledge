@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type 
 import { isBusy, type DaemonClient } from '@ledge/fleet';
 import { useSlashCommands } from '@ledge/fleet/slashCommands';
 import { completed, draftCommand, matchCommands, slashQuery } from '@ledge/ui/slash/match';
-import { alwaysScope, asideQuestion, isArchived, NOTE_MAX, offers, type Helper, type Session } from '@ledge/protocol';
+import { alwaysScope, asideQuestion, isArchived, NOTE_MAX, offers, offersAutoMode, type Helper, type Session } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { Kbd } from '@ledge/ui/ui/Kbd';
@@ -200,6 +200,7 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
     always: sort !== 'question' && offers(session.tool, pending.kind, 'always', pending),
     alwaysScope: alwaysScope(session.tool, pending),
     decide: d => { decisions.decide(session, d); },
+    ...(sort === 'approval' && offersAutoMode(pending) ? { toAuto: () => { decisions.decide(session, 'accept', undefined, undefined, true); } } : {}),
     keepPlanning: () => { if (text && !noteless) submit(); else askRevision(tp.revise); },
     choose: i => { decisions.reply(session, String(i + 1)); },
     ...(sort === 'question' && !shut ? { writeOwn: () => { input.current?.focus(); } } : {}),

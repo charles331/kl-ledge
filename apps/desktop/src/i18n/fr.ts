@@ -1101,6 +1101,13 @@ export const fr = {
       question: (n: string) => `${n} vous pose une question`, plan: (n: string, title: string) => `${n} propose un plan · ${title}`, planBadge: 'Plan à approuver',
       allow: 'Autoriser', deny: 'Refuser', always: 'Toujours autoriser pour cette session', alwaysProject: 'Toujours autoriser dans ce projet',
       approvePlan: 'Approuver le plan', keepPlanning: 'Continuer à planifier', approveAuto: 'Approuver en mode automatique',
+      // « Oui, et passer en mode auto » d'un dialogue de Claude (docs/mockups/ledge-claude-auto-mode.md, validée le 2026-12-21) :
+      // le bouton, son infobulle, et la ligne toujours visible sous les boutons.
+      toAuto: {
+        button: 'Autoriser et passer en mode auto',
+        title: (n: string) => `Autorise cette demande et passe toute la session de ${n} en mode auto : Claude Code décidera seul des demandes suivantes, commandes comprises. Ledge ne vous les présentera plus.`,
+        note: (n: string) => `Mode auto : Claude Code décidera seul des prochaines demandes de ${n}, commandes comprises. Ledge ne vous les présentera plus.`
+      },
       // What « always » really grants, in the button's title (adapters/claude.ts, codex.ts: the option each one picks).
       alwaysScope: {
         project: 'Claude Code enregistre la règle dans les réglages du projet : elle vaut aussi pour ses prochaines sessions dans ce projet.',
@@ -1208,7 +1215,7 @@ export const fr = {
       marks: { running: 'En cours', success: 'Réussi', failed: 'Échec', unknown: 'Interrompu' } as Record<ToolStatus, string>,
       verbs: { create: 'Création', delete: 'Suppression', read: 'Lecture', search: 'Recherche', command: 'Commande', edit: 'Modification' } as Record<Verb, string>,
       // `unknown` : seul un historique écrit avant le lot 6b le porte (un Decided sans décision ne marque plus de permission).
-      decided: { accept: 'Autorisé', always: 'Toujours autorisé', deny: 'Refusé', unknown: 'Répondu dans le terminal', denyByClose: 'Refusé par la fermeture' } as Record<'accept' | 'always' | 'deny' | 'unknown' | 'denyByClose', string>,
+      decided: { accept: 'Autorisé', always: 'Toujours autorisé', deny: 'Refusé', unknown: 'Répondu dans le terminal', denyByClose: 'Refusé par la fermeture', toAuto: 'Autorisé · mode auto' } as Record<'accept' | 'always' | 'deny' | 'unknown' | 'denyByClose' | 'toAuto', string>,
       // Un appel que le mode auto de Claude Code a refusé (docs/mockups/ledge-claude-mcp-forms.html, 3).
       autoDenied: { title: 'Le mode auto a refusé', reason: (r: string) => `Raison : ${r}.`, after: 'Claude continue sans : il vous le dira dans sa réponse.' },
       questionByClose: 'Refusée par la fermeture',

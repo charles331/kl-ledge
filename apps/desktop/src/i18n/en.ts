@@ -1033,6 +1033,11 @@ export const en: Messages = {
       question: (n) => `${n} asks you a question`, plan: (n, title) => `${n} proposes a plan · ${title}`, planBadge: 'Plan to approve',
       allow: 'Allow', deny: 'Deny', always: 'Always allow for this session', alwaysProject: 'Always allow in this project',
       approvePlan: 'Approve the plan', keepPlanning: 'Keep planning', approveAuto: 'Approve in auto mode',
+      toAuto: {
+        button: 'Allow and switch to auto mode',
+        title: (n) => `Allows this request and switches ${n}’s whole session to auto mode: Claude Code will decide the next requests on its own, commands included. Ledge will no longer show them to you.`,
+        note: (n) => `Auto mode: Claude Code will decide ${n}’s next requests on its own, commands included. Ledge will no longer show them to you.`
+      },
       alwaysScope: {
         project: 'Claude Code saves the rule in the project’s settings: it also holds for its later sessions in this project.',
         edits: 'Claude Code switches to accepting edits for the whole session: every edit after this one is accepted without asking you.',
@@ -1132,7 +1137,7 @@ export const en: Messages = {
       running: 'running · ', interrupted: 'interrupted', liveAction: 'Action running',
       marks: { running: 'Running', success: 'Succeeded', failed: 'Failed', unknown: 'Interrupted' },
       verbs: { create: 'Create', delete: 'Delete', read: 'Read', search: 'Search', command: 'Command', edit: 'Edit' },
-      decided: { accept: 'Allowed', always: 'Always allowed', deny: 'Denied', unknown: 'Answered in the terminal', denyByClose: 'Denied by the close' },
+      decided: { accept: 'Allowed', always: 'Always allowed', deny: 'Denied', unknown: 'Answered in the terminal', denyByClose: 'Denied by the close', toAuto: 'Allowed · auto mode' },
       autoDenied: { title: 'Auto mode refused', reason: (r: string) => `Reason: ${r}.`, after: 'Claude goes on without it: it will say so in its reply.' },
       questionByClose: 'Dismissed by the close',
       captureDropped: 'Capture too large for Ledge',

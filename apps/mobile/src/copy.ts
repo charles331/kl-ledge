@@ -314,6 +314,13 @@ const fr = {
     final: 'Une décision transmise ne peut pas être annulée.',
     back: 'Retour aux sessions'
   },
+  /** « Oui, et passer en mode auto » d'un dialogue de Claude (docs/mockups/ledge-claude-auto-mode.md §2.3, validée le 2026-12-21) :
+   *  le bouton, la ligne sous les boutons, et ce que dit l'écran « Demande traitée » ensuite. */
+  autoMode: {
+    button: 'Autoriser et passer en mode auto',
+    line: (bot: string) => `Autorise cette demande et passe toute la session de ${bot} en mode auto : Claude Code décidera seul des demandes suivantes. Ledge ne te les présentera plus.`,
+    result: (bot: string) => `${bot} est maintenant en mode auto : Claude Code décidera seul de ses prochaines demandes, qui ne passeront plus par Ledge.`
+  },
   /** Closing a session from its page, and resuming it once ended (mockup mobile-session-close). */
   sessionEnd: {
     close: (bot: string) => `Fermer ${bot}`, closingNamed: (bot: string) => `Fermeture de ${bot} en cours`,

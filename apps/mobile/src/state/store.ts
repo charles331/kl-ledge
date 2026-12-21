@@ -146,7 +146,8 @@ export interface MobileStore {
   getState(): MobileState;
   subscribe(fn: () => void): () => void;
   /** Answers the session's request. The op's id, or null when nothing was sent (no request, not ready, already answered). */
-  decide(id: string, decision: Decision, opts?: { note?: string; assertion?: Assertion; expect?: ConfirmedExpect }): string | null;
+  /** `toAuto` (with `accept`, where the request offers it): allow it and switch the session to auto mode; the PC wants the device's check with it. */
+  decide(id: string, decision: Decision, opts?: { note?: string; assertion?: Assertion; expect?: ConfirmedExpect; toAuto?: true }): string | null;
   /** An answer to the session's request when there is one, else an instruction. The op's id, or null when nothing was sent. */
   reply(id: string, text: string, opts?: { assertion?: Assertion; expect?: ConfirmedExpect; attachments?: string[] }): string | null;
   /** Stores an image on the PC, one at a time (the next goes once the previous is answered). Rejects with the server's `reason`, `timeout` or `offline`. */
@@ -826,7 +827,7 @@ export function createStore(link: PhoneLink, storage?: Storage): MobileStore {
       const p = state.sessions.get(id)?.pending;
       const expect = opts.expect ?? (p?.key ? expectOf(p) : null);
       if (!expect) return null;
-      return write(op => ({ type: 'session.decide', op, id, decision, ...(opts.note !== undefined ? { note: opts.note } : {}), expect, ...(opts.assertion ? { assertion: opts.assertion } : {}) }));
+      return write(op => ({ type: 'session.decide', op, id, decision, ...(opts.note !== undefined ? { note: opts.note } : {}), ...(opts.toAuto ? { toAuto: true as const } : {}), expect, ...(opts.assertion ? { assertion: opts.assertion } : {}) }));
     },
 
     reply(id, text, opts = {}) {
