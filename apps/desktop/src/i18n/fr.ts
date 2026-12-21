@@ -73,7 +73,7 @@ export const fr = {
       outdated: (n: string) => `Impossible de déplacer ${n} : mettez à jour le daemon Ledge local, il ne sait pas encore garder l'ordre.`,
       stale: (n: string) => `${n} n'a pas été déplacé : la liste a changé entre-temps. Réessayez.`
     },
-    rigs: 'Rigs', kernel: 'Kernel', rigOf: (name: string) => `Le rig ${name} sur la page OpenRig`, rigAsks: (n: number) => `${n} ${n > 1 ? 'demandes' : 'demande'}`, 
+    rigs: 'Rigs', kernel: 'Kernel', coordination: 'Coordination', rigOf: (name: string) => `Le rig ${name} sur la page OpenRig`, rigAsks: (n: number) => `${n} ${n > 1 ? 'demandes' : 'demande'}`, 
     label: 'Barre latérale', newSession: 'Nouvelle session', searchLabel: 'Rechercher une session',
     views: 'Vues', atelier: 'Atelier', projects: 'Projets', newProject: 'Nouveau projet', unassigned: 'Sans projet',
     machines: 'Machines', agents: (n: number) => plural(n, `${n} agent`, `${n} agents`), offline: 'hors ligne', seatStopped: 'arrêté', daemonUpdating: 'mise à jour du daemon', settings: 'Réglages', shortcuts: 'Raccourcis clavier',
@@ -144,7 +144,7 @@ export const fr = {
   openrig: {
     kernelSeats: 'Sièges du kernel', open: 'Ouvrir', openSeat: (role: string) => `Ouvrir la session de ${role}`, terminalSeat: 'terminal', notFollowedYet: 'Ledge le suit dans quelques secondes.',
     seatStatus: (st: string) => ({ detached: 'détaché', stopped: 'arrêté', starting: 'démarrage…' } as Record<string, string>)[st] ?? st,
-    talkToOperator: 'Parler à l’opérateur', operatorNotYet: 'Ledge ne suit pas encore la session de l’opérateur : elle apparaît dans quelques secondes.',
+    talkToOperator: 'Parler à l’opérateur', writeToLedge: 'Écrire à Ledge', operatorNotYet: 'Ledge ne suit pas encore la session de l’opérateur : elle apparaît dans quelques secondes.',
     seatOf: (rig: string, role?: string) => (role ? `Siège ${role} du rig ${rig}` : `Siège du rig ${rig}`),
     title: 'OpenRig', side: 'OpenRig', refresh: 'Actualiser', updated: (time: string) => `mis à jour à ${time}`, version: (v: string) => `OpenRig ${v}`,
     machines: 'Machines', machineOffline: 'hors ligne',
@@ -230,6 +230,8 @@ export const fr = {
     },
     /** The Roles view (docs/mockups/ledge-openrig-roles.html), read-only. */
     roles: {
+      edit: 'Modifier', save: 'Enregistrer', saving: 'Enregistrement…', cancel: 'Annuler',
+      editErrors: { no_coordinator: 'Le coordinateur n’est pas installé sur cette machine.', too_large: 'Ce rôle est trop long : 512 Kio au plus.', offline: 'Cette machine est hors ligne.', outdated: 'Le Ledge de cette machine est trop ancien pour modifier ce rôle.', uncertain: 'La connexion a coupé pendant l’enregistrement : relis le rôle avant de recommencer.' } as Record<string, string>,
       views: 'Rigs ou rôles', rigs: 'Rigs', roles: 'Rôles', crumb: 'Rôles', readOnly: 'Lecture seule',
       searchPh: 'Rôle, skill, fichier…', searchLabel: 'Chercher un rôle',
       filters: { all: 'Tous', used: 'Utilisés', mine: 'Mes specs', builtin: 'OpenRig' } satisfies Record<'all' | 'used' | 'mine' | 'builtin', string>,
@@ -308,7 +310,7 @@ export const fr = {
     confirm: {
       title: (what: string, machine: string) => `Arrêter ${what} sur ${machine} ?`,
       restartTitle: (what: string, machine: string) => `Redémarrer ${what} sur ${machine} ?`,
-      daemon: 'le daemon OpenRig', kernel: 'le kernel', rig: (name: string) => `le rig « ${name} »`,
+      daemon: 'le daemon OpenRig', kernel: 'le kernel', coordinator: 'la coordination', rig: (name: string) => `le rig « ${name} »`,
       working: (n: number) => (n === 0 ? 'Aucun siège ne travaille en ce moment.' : n > 1 ? `${n} sièges travaillent ; leur travail en cours s’arrête avec eux.` : '1 siège travaille ; son travail en cours s’arrête avec lui.'),
       restartNote: 'Un snapshot est pris d’abord ; chaque siège reprend ensuite sa conversation quand son harnais le permet.',
       snapshot: 'Prendre un snapshot avant (pour le relancer tel quel)',
@@ -920,7 +922,7 @@ export const fr = {
     relievedBy: (name: string) => `relevée par ${name}`, relieves: (name: string) => `relève de ${name}`,
     refused: (why: string) => `Relève refusée : ${why}`, auto: 'par Ledge'
   },
-  rooms: { rigRoom: (kind: 'rig' | 'kernel', name: string) => (kind === 'kernel' ? 'Salle du kernel OpenRig' : `Salle du rig ${name}`), kernel: 'Kernel', kernelWhere: 'OpenRig · opérateur, advisor, file', rigWhere: (folder: string, project: string | null) => `rig · ${folder}${project ? ` · projet ${project}` : ''}`, manageRig: 'Gérer', 
+  rooms: { rigRoom: (kind: 'rig' | 'kernel', name: string) => (kind === 'kernel' ? (name === 'ledge' ? 'Salle de la coordination' : 'Salle du kernel OpenRig') : `Salle du rig ${name}`), kernel: 'Kernel', coordination: 'Coordination', coordinationWhere: 'OpenRig · Ledge, coordinateur', kernelWhere: 'OpenRig · opérateur, advisor, file', rigWhere: (folder: string, project: string | null) => `rig · ${folder}${project ? ` · projet ${project}` : ''}`, manageRig: 'Gérer', 
     room: (name: string) => `Pièce ${name}`,
     plaqueCounts: (sessions: number) => plural(sessions, `${sessions} session`, `${sessions} sessions`),
     waiting: (n: number) => plural(n, `${n} attend`, `${n} attendent`), working: (n: number) => plural(n, `${n} au travail`, `${n} au travail`),
@@ -1719,7 +1721,7 @@ export const fr = {
       daemon: 'Daemon', fold: (name: string) => `Replier ${name}`, unfold: (name: string) => `Déplier ${name}`,
       stoppedTitle: 'OpenRig est arrêté.', stoppedBody: 'Les rigs et le kernel repartent avec le daemon.', startOpenrig: 'Démarrer OpenRig',
       kernelStopped: 'Arrêté avec le daemon.', noOperator: 'L’operator ne peut pas t’aider à composer un rig.',
-      whatDaemon: 'le daemon', whatKernel: 'le kernel',
+      whatDaemon: 'le daemon', whatKernel: 'le kernel', whatCoordinator: 'la coordination', coordinatorRow: 'Ledge',
       start: (what: string) => `Démarrer ${what}`, restart: (what: string) => `Redémarrer ${what}`, stop: (what: string) => `Arrêter ${what}`,
       confirmStop: 'Confirmer l’arrêt', confirmRestart: 'Confirmer le redémarrage', cancel: 'Annuler'
     },
@@ -1741,7 +1743,34 @@ export const fr = {
       onStart: 'Au démarrage', relaunch: 'Relancer les rigs qui tournaient', noKernel: 'Démarrer sans le kernel',
       perm: 'Permissions au lancement', permHint: 'Valeur proposée quand tu lances un rig. Chaque rig garde la sienne.',
       beforeStop: 'Avant un arrêt', snapshot: 'Prendre un snapshot du rig', askBusy: 'Demander confirmation si un siège travaille',
-      outputSub: 'les commandes rig lancées depuis Ledge'
+      outputSub: 'les commandes rig lancées depuis Ledge',
+      /** #163: the coordinator in place of the kernel (docs/mockups/ledge-openrig-gate-board-flow.html §11, « Page OpenRig · Coordination »). */
+      coord: {
+        title: 'Coordination',
+        kernelRuns: (n: number) => `Le kernel tourne (${n} ${n > 1 ? 'sièges' : 'siège'}).`,
+        offer: 'Tu peux le remplacer par un coordinateur : un seul agent, Ledge, que tu règles et vois ici.',
+        step: 'Étape', what: 'Ce que Ledge fait', state: 'État',
+        /** Each step: its name, then what Ledge does, text and code alternating (odd parts are code). */
+        steps: [
+          { name: '1 · Créer le coordinateur', what: ['Installe ', 'openrig/coordinator.yaml', ' et son ', 'role.md', ', lance ', 'rig up ledge'] },
+          { name: '2 · Le déclarer receveur', what: ['', 'rig config set agents.operator_session coord-agent@ledge'] },
+          { name: '3 · Arrêter le kernel', what: ['', 'rig down kernel', ' (il reste arrêté aux démarrages suivants) et ', 'OPENRIG_NO_KERNEL=1', ' au lancement du daemon'] },
+          { name: '4 · Vérifier', what: ['Le coordinateur répond, une ligne d’essai fait l’aller-retour, le kernel ne redémarre pas'] }
+        ] as ReadonlyArray<{ name: string; what: readonly string[] }>,
+        states: { running: 'en cours…', done: 'fait', failed: 'échec', skipped: 'non lancé' } as Record<'running' | 'done' | 'failed' | 'skipped', string>,
+        runtime: 'Runtime', model: 'Modèle', modelPlaceholder: 'par défaut', folder: 'Dossier', folderPlaceholder: '~ (ton dossier personnel)',
+        folderHint: 'Un chemin absolu, ou rien pour ton dossier personnel.',
+        warn: ['Les sièges du kernel s’arrêtent. Ce qu’ils tenaient (lignes ouvertes de Max) est repris par le coordinateur : Ledge les liste avant et les lui confie. Retour arrière possible : « Revenir au kernel » relance ', 'rig up kernel --existing', ' et rend le rôle de receveur à Max.'] as readonly string[],
+        rows: (n: number) => (n === 0 ? 'Aucune ligne ouverte de Max à confier au coordinateur' : n === 1 ? '1 ligne ouverte de Max sera confiée au coordinateur' : `${n} lignes ouvertes de Max seront confiées au coordinateur`),
+        later: 'Plus tard', replace: 'Remplacer le kernel', back: 'Revenir au kernel', cancel: 'Annuler',
+        switching: 'Remplacement en cours…',
+        tooOld: 'Le remplacement demande OpenRig 0.8.1 ou plus récent.',
+        confirmReplace: (machine: string) => `Remplacer le kernel sur ${machine} ?`,
+        stopping: (seats: string) => `S’arrêtent : ${seats}`,
+        confirmBack: (machine: string) => `Revenir au kernel sur ${machine} ?`,
+        backNote: ['Le coordinateur s’arrête, ', 'rig up kernel --existing', ' relance le kernel et Max redevient le receveur.'] as readonly string[],
+        seat: 'Ledge', seatRole: 'coordinateur'
+      }
     },
     /** The « Lancer un rig » modal (IDE lot 7d, mockup rigLaunchModal()). */
     launchRig: {
@@ -1781,7 +1810,7 @@ export const fr = {
       level: { spec: 'Spec', auto: 'Auto', standard: 'Standard', open: 'Ouvert', yolo: 'YOLO', locked: 'Verrouillé' } as Record<string, string>,
       specPolicy: (p: string) => `Spec : ${p}`, noSeats: 'Aucun siège connu : rien à régler pour l’instant.', specNoPolicy: 'La spec de ce rig ne donne aucune politique connue.',
       nextLaunch: 'Un changement vaut au prochain lancement du rig.', mixed: 'Mixte', mixedSeat: (name: string, summary: string) => `${name} : ${summary}`,
-      errors: { daemon_stopped: 'Le daemon OpenRig est arrêté.', unknown_rig: 'Ce rig n’existe plus sur cette machine.' } as Record<string, string>,
+      errors: { daemon_stopped: 'Le daemon OpenRig est arrêté.', unknown_rig: 'Ce rig n’existe plus sur cette machine.', openrig_too_old: 'Le remplacement demande OpenRig 0.8.1 ou plus récent.', queue_unreadable: 'La file d’OpenRig ne se lit pas : les lignes de Max ne peuvent pas être listées.', install_failed: 'La spec du coordinateur n’a pas pu être installée.', bad_model: 'Ce nom de modèle n’est pas accepté.', round_trip: 'Le coordinateur n’a pas pris la ligne d’essai à temps.', bad_row_id: 'Une ligne de Max a un identifiant refusé.' } as Record<string, string>,
       policyErrors: {
         spec_unknown: 'Ledge ne retrouve pas la spec de ce rig : « Spec » n’est pas possible.',
         spec_no_policy: 'La spec de ce rig ne donne aucune politique de permissions : « Spec » n’est pas possible.',
@@ -1794,6 +1823,7 @@ export const fr = {
       state: { pending: 'en attente', 'in-progress': 'en cours', blocked: 'bloquée' } as Record<string, string>,
       age: (a: 'now' | { n: number; unit: 'min' | 'h' | 'd' }) => (a === 'now' ? '< 1 min' : `${a.n} ${a.unit === 'd' ? 'j' : a.unit}`),
       role: 'Rôle', roleBody: ['Le rig d’OpenRig lui-même. L’', 'operator', ' t’aide à composer et lancer une équipe ; l’', 'advisor', ' relit les plans ; le ', 'queue worker', ' route les lignes de queue entre les sièges.'] as readonly string[],
+      coordRoleBody: ['Le coordinateur : un seul agent, ', 'Ledge', ', qui répartit le travail entre tes équipes et reçoit ce que recevait le kernel.'] as readonly string[],
       talkToOperator: 'Parler à l’operator', rigAbsent: (rig: string) => `Le rig « ${rig} » n’existe plus sur cette machine.`, badRef: 'Cet onglet ne désigne aucun rig.'
     },
     brand: 'Ledge', searchPlaceholder: 'Session, commande, tâche, rig…', searchKey: 'Ctrl K',

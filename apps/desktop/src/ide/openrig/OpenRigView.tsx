@@ -6,7 +6,7 @@ import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../../i18n/lang';
 import { OPENRIG_SECTIONS, type NavAction, type OpenRigSection } from '../../nav/state';
 import { OPENRIG_INSTALL_URL } from '../../openrig/OpenRigPage';
-import { isRunning, kernelRig, listedRigs, targetOf } from '../../openrig/model';
+import { coordinatorOffered, isRunning, kernelRig, listedRigs, targetOf } from '../../openrig/model';
 import type { RigOutputEntry } from '../../openrig/rigOutput';
 import { RolesView } from '../../openrig/roles/RolesView';
 import { SIDEBAR_POLL_MS } from '../../openrig/sidebarState';
@@ -51,6 +51,8 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
   // daemon, or the rig it is about, still runs.
   const offered = (a: OpenRigAction): boolean => {
     if (!up || !state) return false;
+    const co = coordinatorOffered(state, a);
+    if (co !== undefined) return co;
     const target = targetOf(a);
     if (target === 'daemon') return true;
     const r = target === 'kernel' ? kernelRig(state) : listedRigs(state).find(x => x.name === target);

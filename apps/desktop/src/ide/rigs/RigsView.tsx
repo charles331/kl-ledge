@@ -5,7 +5,7 @@ import type { HumanAsk, OpenRigAction, OpenRigDone, Session } from '@ledge/proto
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../../i18n/lang';
 import { openClick, type NavAction } from '../../nav/state';
-import { targetOf } from '../../openrig/model';
+import { coordinatorOffered, targetOf } from '../../openrig/model';
 import { SIDEBAR_POLL_MS } from '../../openrig/sidebarState';
 import { menuPoint } from '../../shell/sidebar/menuPoint';
 import { SHELL_ICONS } from '../../shell/icons';
@@ -63,6 +63,8 @@ export function RigsView({ client, machines, sessions, asks, activeTab, dispatch
 
   // A confirmation lives only while its action is still offered: the daemon, kernel or rig it is about must still be running.
   const offered = (a: OpenRigAction): boolean => {
+    const co = up && view.state ? coordinatorOffered(view.state, a) : undefined;
+    if (co !== undefined) return co;
     const target = targetOf(a);
     return up && (target === 'daemon' || (target === 'kernel' ? rv.kernel?.running === true : rv.rigs.find(r => r.name === target)?.running === true));
   };
@@ -74,7 +76,7 @@ export function RigsView({ client, machines, sessions, asks, activeTab, dispatch
   const ask = (target: PowerTarget, verb: Verb, button: HTMLElement | null) => conf.ask(prefAction(target, verb, prefs), button,
     () => [...(root.current?.querySelectorAll<HTMLElement>('.ide-rigs-row.rig') ?? [])].find(r => r.dataset.target === (target.kind === 'rig' ? target.name : target.kind))?.querySelector<HTMLElement>('.ide-rigs-name'));
 
-  const what = (target: PowerTarget) => target.kind === 'daemon' ? v.whatDaemon : target.kind === 'kernel' ? v.whatKernel : target.name;
+  const what = (target: PowerTarget) => target.kind === 'daemon' ? v.whatDaemon : target.kind === 'kernel' ? v.whatKernel : target.kind === 'coordinator' ? v.whatCoordinator : target.name;
   const power = (target: PowerTarget, running: boolean): JSX.Element => (
     <span className="ide-rigs-pw">
       {powerOf(running).map(verb => {
@@ -111,15 +113,16 @@ export function RigsView({ client, machines, sessions, asks, activeTab, dispatch
   // Under « Kernel », its row is « Opérations » (the user, 2026-11-09: Kernel › Opérations › its seats, not Kernel › kernel).
   const kernelName = t.ide.operations;
   const rigRow = (r: RigLine, isKernel: boolean): JSX.Element => {
-    const target: PowerTarget = isKernel ? { kind: 'kernel' } : { kind: 'rig', name: r.name };
+    // #163: the system rig is the coordinator's once it receives.
+    const target: PowerTarget = isKernel ? (rv.coordinator ? { kind: 'coordinator' } : { kind: 'kernel' }) : { kind: 'rig', name: r.name };
     const open = r.running && r.seats.length > 0, unfolded = isKernel || fold.rig(r.name);
     return (
       <div key={r.name}>
-        <div className={`ide-rigs-row rig${activeTab !== null && keyOf(activeTab) === keyOf(rigTab(machine, r.name)) ? ' sel' : ''}`} data-target={isKernel ? 'kernel' : r.name}>
+        <div className={`ide-rigs-row rig${activeTab !== null && keyOf(activeTab) === keyOf(rigTab(machine, r.name)) ? ' sel' : ''}`} data-target={isKernel ? target.kind : r.name}>
           {isKernel ? <span className="ide-rigs-chev">·</span>
             : <button type="button" className="ide-rigs-chev" disabled={!open} aria-label={(unfolded ? v.fold : v.unfold)(r.name)} onClick={() => fold.toggle(`r:${r.name}`)}>{open ? (unfolded ? '▾' : '▸') : '·'}</button>}
           <Dot dot={r.dot} />
-          <button type="button" className="ide-rigs-name" onClick={e => { const t = rigTab(machine, r.name); if (e.ctrlKey || e.metaKey) onTab(t, 'right'); else onTab(t); }}><b>{isKernel ? kernelName : r.name}</b></button>
+          <button type="button" className="ide-rigs-name" onClick={e => { const t = rigTab(machine, r.name); if (e.ctrlKey || e.metaKey) onTab(t, 'right'); else onTab(t); }}><b>{isKernel ? (rv.coordinator ? v.coordinatorRow : kernelName) : r.name}</b></button>
           <span className="ide-rigs-meta">{r.running && r.background > 0 && <span className="ide-rigs-bgn" title={v.background(r.background)}><i aria-hidden="true" />{r.background}</span>}{r.running ? r.count : ''}</span>
           {power(target, r.running)}
         </div>
@@ -177,7 +180,7 @@ export function RigsView({ client, machines, sessions, asks, activeTab, dispatch
       </div>
       <div className="ide-rigs-main">
         {requests && <RigRequests {...requests} machine={machine} labelOf={id => machines.find(m => m.id === id)?.label ?? id} />}
-        {pane('kernel', t.side.kernel, null, kernelBody)}
+        {pane('kernel', rv.coordinator ? t.side.coordination : t.side.kernel, null, kernelBody)}
         {pane('rigs', t.side.rigs, rv.status === 'running' ? rv.rigs.length : null, rigsBody)}
       </div>
       <div className="ide-rigs-foot">{pane('openrig', o.side, null, <>{daemonRow}{confirmBox(DAEMON)}{rv.status === 'stopped' ? null : failure(DAEMON)}</>)}</div>

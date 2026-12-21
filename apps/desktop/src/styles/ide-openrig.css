@@ -131,3 +131,41 @@
   .ide-orp .orr-list { border-right: 0; border-bottom: 1px solid var(--border); max-height: 300px; }
   .ide-orp .orr-detail { overflow: visible; }
 }
+
+/* #163: « Coordination », the offer to replace the kernel (docs/mockups/ledge-openrig-gate-board-flow.html §11, « Page OpenRig ·
+   Coordination »: .waits.held, .ntable, .kv, .warn, .dlg-f), above the cards. */
+.ide-orp-coord { border: 1px solid var(--border); border-radius: 9px; background: var(--card); min-width: 0; }
+.ide-orp-coord-h { display: flex; align-items: center; gap: 8px; padding: 12px 14px 4px; font-size: 13.5px; }
+.ide-orp-coord-h svg { color: var(--primary); flex: none; }
+.ide-orp-coord-h b { font-weight: 600; }
+.ide-orp-coord-b { display: flex; flex-direction: column; gap: 10px; padding: 6px 14px 12px; }
+.ide-orp-coord-lead { margin: 0; padding: 5px 7px; border-radius: 6px; font-size: 12.5px; line-height: 17px; background: color-mix(in srgb, var(--info) 10%, transparent); }
+.ide-orp-coord-lead b { font-weight: 600; }
+.ide-orp-coord-steps { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ide-orp-coord-steps th, .ide-orp-coord-steps td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.ide-orp-coord-steps th { font-weight: 500; }
+.ide-orp-coord-steps td:first-child { white-space: nowrap; }
+.ide-orp-coord-steps code, .ide-orp-coord-warn code, .ide-orp-coord .ide-rigs-conf code { font: 11px 'Geist Mono', monospace; padding: 0 3px; border-radius: var(--radius-sm); background: var(--muted); overflow-wrap: anywhere; }
+.ide-orp-coord-steps td[data-state] { white-space: nowrap; color: var(--muted-foreground); }
+.ide-orp-coord-steps td[data-state=done] { color: var(--success); }
+.ide-orp-coord-steps tr.failed td { color: var(--destructive); }
+.ide-orp-coord-steps tr.failed code { color: inherit; }
+.ide-orp-coord-out { margin: 6px 0 0; padding: 6px 8px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--destructive) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--destructive) 35%, var(--border));
+  font: 11px/16px 'Geist Mono', monospace; color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
+.ide-orp-coord-kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px 8px; align-items: center; margin: 0; font-size: 12px; }
+.ide-orp-coord-kv dt { color: var(--muted-foreground); }
+.ide-orp-coord-kv dd { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ide-orp-coord-kv .ledge-field { height: 28px; min-width: 0; width: 260px; max-width: 100%; padding: 0 8px; font-size: 12px; border-radius: var(--radius-sm); border: 1px solid var(--input); background: var(--well); color: var(--foreground); }
+.ide-orp-coord-kv .ledge-field.mono { font: 11.5px 'Geist Mono', monospace; }
+.ide-orp-coord-hint { font-size: 11.5px; color: var(--warning); }
+.ide-orp-coord-warn { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); font-size: 12px; line-height: 17px; border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border)); background: color-mix(in srgb, var(--warning) 7%, var(--card)); }
+.ide-orp-coord .ide-rigs-conf { margin: 0; }
+.ide-orp-coord-f { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--muted-foreground); }
+.ide-orp .ide-orp-btn { height: 28px; padding: 0 12px; border: 1px solid var(--input); border-radius: var(--radius-md); font-size: 12px; font-weight: 500; color: var(--foreground); white-space: nowrap; }
+.ide-orp .ide-orp-btn:hover:not(:disabled) { background: var(--muted); }
+.ide-orp .ide-orp-btn.pri { border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
+.ide-orp .ide-orp-btn:disabled { opacity: .5; }
+.ide-orp-card-f .ide-orp-lnk + .ide-orp-lnk { margin-left: 4px; }
+.ide-orp-card[data-target=coordinator] .ide-orp-comp { align-items: center; }
+.ide-orp-coord-rt { flex-basis: 100%; font-size: 11.5px; color: var(--muted-foreground); }
+.ide-orp-card[data-target=coordinator] .ide-orp-card-f > span { white-space: nowrap; }

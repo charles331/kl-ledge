@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, seedAtelier } from './fixtures';
 import type { OpenRigState } from '@ledge/protocol';
 import { fakeDaemon, session } from './daemon';
+import { COORDINATOR_STATE, KERNEL_QUEUE, KERNEL_STATE } from './openrig-fixtures';
 
 test.beforeEach(async ({ page }) => {
   await seedAtelier(page);
@@ -97,3 +98,56 @@ test('a running rig\'s seats: 3 builders and 3 reviewers, added while it runs', 
     { rig: 'starter', seats: { 'dev.build': 3, 'dev.review': 3 }, delegation: undefined, hasDelegation: false }
   ]);
 });
+
+// #163 (docs/mockups/ledge-openrig-gate-board-flow.html §11, « Page OpenRig · Coordination »): the coordinator replaces the kernel from
+// the Rigs section. The switch first fails at its check, goes back to the kernel, then runs (slowly) and holds.
+for (const theme of ['dark', 'light'] as const) {
+  test(`the coordinator replaces the kernel from the Rigs section (${theme})`, async ({ page }) => {
+    const shots = process.env.LEDGE_COORD_SHOTS;
+    const shot = async (name: string, el: import('@playwright/test').Locator) => { if (shots) await el.screenshot({ path: `${shots}/${name}-${theme}.png` }); };
+    await page.addInitScript(t => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', t); } catch { /* ignore */ } }, theme);
+    let enables = 0;
+    const daemon = await fakeDaemon(page, [session('otto')], {
+      openrig: KERNEL_STATE, rigQueues: KERNEL_QUEUE, daemon: { version: '0.81.0', install: 'npm', systemd: true, openrigRig: true },
+      rigAct: a => a.kind === 'coordinator.enable'
+        ? (++enables === 1 ? { done: { ok: false, error: 'round_trip', output: 'rig queue create: coord-agent@ledge did not take qitem-20261221100000-ffff0000ffff0000 within 60 s', check: { ok: false, failed: 'round_trip', step: 4 } } }
+          : { done: { ok: true, check: { ok: true } }, state: COORDINATOR_STATE, delayMs: 2500 })
+        : a.kind === 'coordinator.disable' ? { done: { ok: true, check: { ok: true } }, state: KERNEL_STATE } : { done: { ok: true } }
+    });
+    await page.goto('/');
+    await expect(page.locator('.ide')).toBeVisible({ timeout: 45_000 });
+    await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();
+    await view(page).getByRole('button', { name: 'Daemon', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Sections d’OpenRig' }).getByRole('button', { name: /^Rigs/ }).click();
+    const card = page.getByRole('region', { name: 'Coordination' });
+    await expect(card).toContainText('Le kernel tourne (4 sièges).');
+    await expect(card).toContainText('4 lignes ouvertes de Max seront confiées au coordinateur');
+    await shot('before', card);
+
+    // The first switch fails at its check: the step is red with OpenRig's words, and the way back is offered.
+    await card.getByRole('button', { name: 'Remplacer le kernel' }).click();
+    await expect(card.getByRole('group', { name: /Remplacer le kernel sur/ })).toContainText('operator.agent');
+    await card.getByRole('group').getByRole('button', { name: 'Remplacer le kernel' }).click();
+    await expect(card.locator('tr.failed')).toContainText('4 · Vérifier');
+    await expect(card).toContainText('did not take');
+    await shot('failed', card);
+    await card.getByRole('button', { name: 'Revenir au kernel' }).click();
+    await card.getByRole('group').getByRole('button', { name: 'Revenir au kernel' }).click();
+    await expect(card.getByRole('button', { name: 'Remplacer le kernel' })).toBeVisible();
+
+    // Then Codex isn't chosen: Claude Code and Opus by default; the switch runs, then holds.
+    await card.getByRole('button', { name: 'Remplacer le kernel' }).click();
+    await card.getByRole('group').getByRole('button', { name: 'Remplacer le kernel' }).click();
+    await expect(card).toContainText('Remplacement en cours…');
+    await shot('switching', card);
+    const coordinator = page.getByRole('article', { name: 'Coordination' });
+    await expect(coordinator).toContainText('coord-agent@ledge');
+    await expect(page.getByRole('region', { name: 'Coordination' })).toHaveCount(0);
+    await shot('done', coordinator);
+    await shot('done-section', page.getByRole('region', { name: 'Rigs' }));
+    await expect(view(page).getByRole('button', { name: /^Coordination/ })).toBeVisible();
+    expect(daemon.received.filter(m => m.type === 'openrig.act').map(m => m.type === 'openrig.act' && m.action)).toEqual([
+      { kind: 'coordinator.enable', runtime: 'claude-code', model: 'claude-opus-5-5' }, { kind: 'coordinator.disable' }, { kind: 'coordinator.enable', runtime: 'claude-code', model: 'claude-opus-5-5' }
+    ]);
+  });
+}

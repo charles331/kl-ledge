@@ -161,6 +161,17 @@ describe('OpenRig rooms in the atelier', () => {
     expect(sceneOf(order, projects, idOf, 'ledge').rooms.map(r => r.project.name)).toEqual(['Ledge']);
     expect(scene.unassigned).toEqual([]);
   });
+  it('#163: the ledge room (the coordinator) is where the kernel room was, before the kernel’s', async () => {
+    const { sceneOf } = await import('../src/atelier/layout');
+    const T = '2026-12-21T10:00:00.000Z';
+    const s = (id: string, cwd: string, rig?: { seat: string; name: string; role: string }) => ({ id, name: id, tool: 'claude' as const, cwd, project: 'x', title: id, tmuxSession: null, state: 'idle' as const, helpers: [], startedAt: T, lastActivityAt: T, source: rig ? 'rig' as const : 'launcher' as const, ...(rig ? { rig } : {}) });
+    const order = [s('otto', '/w/ledge'), s('bix', '/w/ledge', { seat: 'dev-build@ff', name: 'ff', role: 'dev.build' }), s('max', '/w/rigdev', { seat: 'operator-agent@kernel', name: 'kernel', role: 'operator.agent' }), s('coord', '/home/u', { seat: 'coord-agent@ledge', name: 'ledge', role: 'coord.agent' })];
+    const projects = { projects: [{ id: 'ledge', name: 'Ledge', color: 'blue' as const, description: '', repos: [{ machine: 'local', path: '/w/ledge' }] }], rules: [] };
+    const scene = sceneOf(order, projects, (x: { cwd: string }) => (x.cwd === '/w/ledge' ? 'ledge' : null), 'all');
+    expect(scene.rooms.map(r => [r.project.name, r.rig?.kind ?? 'project', r.tables[0]!.mains.map(m => m.id)])).toEqual([
+      ['ledge', 'kernel', ['coord']], ['kernel', 'kernel', ['max']], ['Ledge', 'project', ['otto']], ['ff', 'rig', ['bix']]
+    ]);
+  });
 });
 
 describe('sceneOf: Projets and Rigs agree once the false seats are back in their projects (Atelier empty, 2026-11-05)', () => {

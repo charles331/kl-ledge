@@ -1,4 +1,4 @@
-import type { RigGraph, RigRow, RigSeatPermission, RigSnapshot } from '@ledge/protocol';
+import type { OpenRigState, RigGraph, RigRow, RigSeat, RigSeatPermission, RigSnapshot } from '@ledge/protocol';
 
 /** OpenRig 0.7 answers as the daemon turns them into protocol types (lot 7a), taken from the sanitized survey in
  *  packages/ledge/test/fixtures/openrig-0.7/. They go to `fakeDaemon`'s `rigGraphs`, `rigSnapshots`, `rigPermissions` and `rigQueues`,
@@ -38,3 +38,21 @@ export const RIG_7A = {
   rigPermissions: { kernel: { policy: 'builtin:auto', seats: [advisor] } },
   rigQueues: { 'ledge-survey': queue }
 };
+
+// #163: the coordinator in place of the kernel (docs/mockups/ledge-openrig-gate-board-flow.html §11).
+const kseat = (logicalId: string, rig: string, o: Partial<RigSeat> = {}): RigSeat => ({ logicalId, session: `${logicalId.replace('.', '-')}@${rig}`, runtime: 'claude-code', model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0, ...o });
+const kernel = (running: boolean) => ({ id: 'k', name: 'kernel', status: running ? 'running' : 'stopped', lifecycleState: running ? 'running' : 'stopped', seats: 4, running: running ? 4 : 0, attention: 0, uptime: running ? '3d' : null, snapshot: null,
+  nodes: running ? [kseat('operator.agent', 'kernel', { runtime: 'codex' }), kseat('advisor.lead', 'kernel'), kseat('operator.human', 'kernel', { runtime: 'terminal' }), kseat('queue.worker', 'kernel')] : [] });
+const ledgeDev = { id: 'd', name: 'ledge-dev', status: 'running', lifecycleState: 'running', seats: 2, running: 2, attention: 0, uptime: '2h', snapshot: '5m ago', nodes: [kseat('dev.build', 'ledge-dev'), kseat('dev.review', 'ledge-dev', { runtime: 'codex' })] };
+/** OpenRig 0.8.1 with the kernel running: the switch is offered. */
+export const KERNEL_STATE: OpenRigState = {
+  installed: true, version: '0.8.1', daemon: { state: 'running', pid: 255259, port: 7433 }, kernel: { state: 'ready' }, at: '2026-12-21T10:00:00.000Z', rigs: [kernel(true), ledgeDev]
+};
+/** After the switch: the coordinator receives, the kernel is down. */
+export const COORDINATOR_STATE: OpenRigState = {
+  ...KERNEL_STATE, kernel: { state: 'stopped' }, receiver: 'coord-agent@ledge', coordinator: { state: 'ready', runtime: 'claude-code', model: 'claude-opus-5-5' },
+  rigs: [{ id: 'l', name: 'ledge', status: 'running', lifecycleState: 'running', seats: 1, running: 1, attention: 0, uptime: '1m', snapshot: null, nodes: [kseat('coord.agent', 'ledge', { model: 'claude-opus-5-5' })] }, kernel(false), ledgeDev]
+};
+const maxRow = (n: number): RigRow => row(`qitem-20261221090${n}00-aaaabbbbcccc000${n}`, 'pending', 'ledge@external', 'operator-agent@kernel', `Demande ${n}`, '2026-12-21T09:00:00.000Z', '2026-12-21T09:00:00.000Z');
+/** Max's four open rows (the mockup's « 4 lignes ouvertes de Max »). */
+export const KERNEL_QUEUE = { kernel: [1, 2, 3, 4].map(maxRow) };

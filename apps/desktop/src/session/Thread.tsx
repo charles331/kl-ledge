@@ -1,5 +1,6 @@
 import { Fragment, memo, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react';
 import { daemonStore, qualify, splitId, type DaemonClient } from '@ledge/fleet';
+import { OPENRIG_IDLE_POLL_MS, useOpenRig } from '@ledge/fleet/openrig';
 import { doneCount, latestTodos, type Helper, type HelperItem, type NoticeItem, type Pending, type ReceivedItem, type SentItem, type Session, type ShellItem, type ThreadItem, type ToolItem } from '@ledge/protocol';
 import type { BotState } from '@ledge/ui/bots/poseFor';
 import { ThreadMarkdown } from '@ledge/ui/documents/markdown';
@@ -496,7 +497,9 @@ function Summary({ client, session, helper, items, now, onChange }: Pick<ThreadP
   const todos = useMemo(() => latestTodos(items, helper?.id), [items, helper?.id]);
   const files = useMemo(() => changedFiles(items, session.cwd, helper?.id), [items, session.cwd, helper?.id]);
   const done = todos ? doneCount(todos) : 0;
-  const operator = helper === null && isOperatorThread(session);
+  // #163: OpenRig's receiver says whose thread it is (the coordinator's once it is enabled); only a seat's thread asks its machine.
+  const receiver = useOpenRig(client, session.rig ? splitId(session.id)?.machine ?? 'local' : null, OPENRIG_IDLE_POLL_MS).state?.receiver;
+  const operator = helper === null && isOperatorThread(session, receiver);
   // An empty summary is not drawn and keeps no column: the thread and the reply field stay centred (docs/mockups/
   // ledge-thread-cowork-resume-vide.md, approved 2026-12-17). The operator's is drawn for its Missions card, which may not be
   // there (an older daemon, offline, not answered yet): empty, it keeps no column either (thread-cowork.css).

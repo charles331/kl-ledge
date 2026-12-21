@@ -18,7 +18,7 @@ export function RigConfirm({ action, state, sessions, machine, label, onConfirm,
   const c = t.openrig.confirm, v = t.ide.rigsView;
   const target = targetOf(action);
   const { working, commands, restart } = confirmOf(state, action, sessions, machine);
-  const w = target === 'daemon' ? c.daemon : target === 'kernel' ? c.kernel : c.rig(target);
+  const w = target === 'daemon' ? c.daemon : action.kind.startsWith('coordinator.') ? c.coordinator : target === 'kernel' ? c.kernel : c.rig(target);
   const title = (restart ? c.restartTitle : c.title)(w, label);
   return (
     // Escape here only closes the confirmation: it goes no further, so neither the window's navigation nor an outer layer sees it.
