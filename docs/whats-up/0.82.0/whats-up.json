@@ -1,0 +1,16 @@
+{
+  "version": "0.82.0",
+  "items": [
+    {
+      "id": "dictation",
+      "title": "Dicte tes messages",
+      "text": "Active la dictée dans Réglages › Dictée, puis maintiens Ctrl+Espace : ta voix est transcrite sur ce PC.",
+      "video": "dictation.mp4",
+      "poster": "dictation-poster.png",
+      "en": {
+        "title": "Dictate your messages",
+        "text": "Turn dictation on in Settings › Dictation, then hold Ctrl+Space: your voice is transcribed on this PC."
+      }
+    }
+  ]
+}
