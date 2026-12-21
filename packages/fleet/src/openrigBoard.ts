@@ -44,9 +44,10 @@ export function useOpenRigBoard(client: DaemonClient, machine: string): OpenRigB
       if (m.type !== 'openrig.boardChanged' || (m.machineId ?? 'local') !== machine) return;
       if (m.requestId !== undefined && m.requestId !== asked.current) return;
       const { type: _t, requestId: _r, machineId: _m, error, cards, ...rest } = m;
-      // The daemon could not read OpenRig, or the fleet answered for a daemon that cannot: the last board stays.
-      if (error === 'outdated' || error === 'offline' || m.openrig === 'unreachable') {
-        setState(s => ({ machine, ...(s.machine === machine && s.read ? { read: s.read } : {}), error: error ?? 'unreachable' }));
+      // The daemon could not read OpenRig (unreachable, or stopped by its owner), or the fleet answered for a daemon that cannot:
+      // the last board stays, « hors ligne », rather than an empty grid.
+      if (error === 'outdated' || error === 'offline' || m.openrig === 'unreachable' || m.openrig === 'stopped') {
+        setState(s => ({ machine, ...(s.machine === machine && s.read ? { read: s.read } : {}), error: error ?? m.openrig }));
         return;
       }
       // Another error (`partial` reads say `partial`, not `error`) is the daemon's word on a board it did read: shown, not stale.

@@ -132,6 +132,16 @@ describe('#162 useOpenRigBoard', () => {
     set('open'); // asked again when the machine comes back
     expect(sent.filter(m => m.type === 'openrig.board')).toHaveLength(2);
   });
+
+  it('OpenRig stopped by its owner: the last board stays, marked stale, not emptied', () => {
+    const { client, sent, emit } = fake();
+    const { result } = renderHook(() => useOpenRigBoard(client, 'local'));
+    emit({ ...changed([card('a')], { requestId: rid(sent[0]) }), machineId: 'local' });
+    emit({ ...changed([], { openrig: 'stopped' }), machineId: 'local' });
+    expect(result.current).toMatchObject({ stale: true, error: 'stopped', read: { cards: [{ id: 'a' }] } });
+    emit({ ...changed([card('b')]), machineId: 'local' });
+    expect(result.current).toMatchObject({ stale: false, read: { cards: [{ id: 'b' }] } });
+  });
 });
 
 describe('#162 card detail and senders', () => {
