@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import type { PhoneOpenRigState } from '@ledge/protocol';
 import { copy } from '../../copy';
-import { attentionOf, daemonDown, kernelOf, kernelSeatName, listedRigs, rigDot, rigStatus, runs as isUp, STATUS_TONE } from '../../model/rigs';
+import { attentionOf, coordinatorOf, coordinatorOn, daemonDown, kernelOf, kernelSeatName, listedRigs, operatorName, panelStateOf, rigDot, rigStatus, runs as isUp, STATUS_TONE } from '../../model/rigs';
 import { href, useRoute } from '../../router';
 import { TabPage, hostName, useShell } from '../../shell/Shell';
 import { daemonAction, useDaemonPrefs } from '../../state/rigPrefs';
@@ -105,30 +105,33 @@ function Listing({ state, at, store, offline }: { state: PhoneOpenRigState; at: 
   const m = useMobile(store);
   const route = useRoute();
   const wide = useWide();
-  const kernel = kernelOf(state);
+  // With the coordinator as receiver the kernel's row is the coordination's (#163); without `receiver` (an older PC) nothing changes.
+  const coord = coordinatorOn(state);
+  const kernel = coord ? coordinatorOf(state) : kernelOf(state);
+  const panelState = panelStateOf(state);
   const listed = listedRigs(state);
   const up = listed.filter(r => isUp(rigStatus(r))).length;
   const sessions = [...m.sessions.values()];
-  const kernelNames = (kernel?.nodes ?? []).map(kernelSeatName);
+  const kernelNames = (kernel?.nodes ?? []).map(n => kernelSeatName(n, operatorName(state)));
   const daemonUp = state.daemon.state === 'running';
   return (
     <div className={`flex flex-col gap-3 ${offline ? 'opacity-50' : ''}`}>
       <Lbl aside={!offline && at ? C.updatedAt(clock(at)) : undefined}>{C.openrig}</Lbl>
       <Frame label={C.openrig}>
         <DaemonRow state={state} {...(offline ? {} : { href: href({ name: 'kernel' }) })} />
-        {state.kernel.state !== 'absent' && (
+        {panelState !== 'absent' && (
           <RRow
-            lead={<Dot state="rig" />} name={C.kernel} selected={route.name === 'kernel' && wide}
-            chip={<Chip tone={KERNEL_TONE[state.kernel.state]}>{C.kernelState[state.kernel.state]}</Chip>}
-            sub={kernelNames.length ? (offline || wide ? C.kernelSubShort(kernelNames) : C.kernelSub(kernelNames)) : ''}
+            lead={<Dot state="rig" />} name={coord ? C.coordination.title : C.kernel} selected={route.name === 'kernel' && wide}
+            chip={<Chip tone={KERNEL_TONE[panelState]}>{C.kernelState[panelState]}</Chip>}
+            sub={kernelNames.length ? (offline || wide ? C.kernelSubShort(kernelNames) : coord ? C.coordination.sub(kernelNames) : C.kernelSub(kernelNames)) : ''}
             {...(offline ? {} : { href: href({ name: 'kernel' }) })}
           />
         )}
       </Frame>
       {daemonUp && listed.length === 0 ? (
         <Frame>
-          <Empty title={C.empty.title} body={C.empty.body} list={false}>
-            <a href={href({ name: 'max' })} className={rigButtonClass({ size: 'sm', className: 'mt-1.5' })}>{C.empty.talk}</a>
+          <Empty title={C.empty.title} body={coord ? C.coordination.empty.body : C.empty.body} list={false}>
+            <a href={href({ name: 'max' })} className={rigButtonClass({ size: 'sm', className: 'mt-1.5' })}>{coord ? C.coordination.empty.talk : C.empty.talk}</a>
           </Empty>
         </Frame>
       ) : listed.length > 0 && (

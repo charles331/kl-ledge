@@ -47,7 +47,7 @@ export const fr = {
     /** H on a session whose handover failed (#40, D10). */
     retry: 'réessayer'
   },
-  overview: { rigsGroup: 'RIGS', kernelGroup: 'KERNEL', 
+  overview: { rigsGroup: 'RIGS', kernelGroup: 'KERNEL', coordinationGroup: 'COORDINATION', 
     rigSeat: (rig: string, role: string) => `rig ${rig} · ${role}`,
     projects: 'Projets', exchanges: 'Échanges', terminal: (name: string) => `Terminal · ${name}`,
     noSession: 'Aucune session. + pour en lancer une.', noPreview: 'Pas d’aperçu.', noExchange: 'Aucun échange.',
@@ -249,14 +249,15 @@ export const fr = {
   openrig: {
     operatorKey: 'opérateur', operatorHint: 'O : lui parler', operatorNotYet: 'Ledge ne suit pas encore la session de l’opérateur : réessayez dans quelques secondes.',
     activity: (a: string) => ({ running: 'au travail', idle: 'disponible', unknown: '—' } as Record<string, string>)[a] ?? a,
-    title: 'OpenRig', daemon: 'Daemon', kernel: 'Kernel', rigs: 'Rigs',
-    machine: 'machine', toggle: 'démarrer/arrêter', restart: 'redémarrer', unfold: 'déplier', daemonKey: 'daemon', kernelKey: 'kernel',
+    title: 'OpenRig', daemon: 'Daemon', kernel: 'Kernel', coordination: 'Coordination', rigs: 'Rigs',
+    machine: 'machine', toggle: 'démarrer/arrêter', restart: 'redémarrer', unfold: 'déplier', daemonKey: 'daemon', kernelKey: 'kernel', coordinationKey: 'coordination',
     daemonState: { running: 'actif', stopped: 'arrêté', stale: 'arrêté sans arrêt propre', unknown: 'inconnu' } as Record<string, string>,
     kernelState: { ready: 'prêt', starting: 'démarrage', stopped: 'arrêté', skipped: 'sans kernel', absent: 'absent', unknown: 'inconnu' } as Record<string, string>,
     look: { running: 'en marche', starting: 'démarrage', attention: 'à surveiller', stopped: 'arrêté' },
     daemonMeta: (port: number | undefined, pid: number | undefined) => [port ? `127.0.0.1:${port}` : '', pid ? `pid ${pid}` : ''].filter(Boolean).join(' · '),
     restoreHint: '↻ au démarrage : rigs relancés',
     kernelHint: 'l’opérateur qui aide à lancer un rig',
+    coordinationHint: 'Ledge, qui répartit le travail entre tes équipes',
     seats: (running: number, total: number) => `${running}/${total}`,
     attention: (n: number) => `${n} ${plural(n, 'siège demande', 'sièges demandent')} attention`,
     since: (uptime: string) => `depuis ${uptime}`, snapshot: (s: string) => `snapshot ${s}`,
@@ -270,7 +271,7 @@ export const fr = {
     confirmTitle: 'Confirmer',
     confirm: (what: string) => `${what} ?`,
     what: {
-      'daemon.stop': 'Arrêter le daemon OpenRig', 'daemon.restart': 'Redémarrer le daemon OpenRig', 'kernel.stop': 'Arrêter le kernel', 'kernel.restart': 'Redémarrer le kernel',
+      'daemon.stop': 'Arrêter le daemon OpenRig', 'daemon.restart': 'Redémarrer le daemon OpenRig', 'kernel.stop': 'Arrêter le kernel', 'kernel.restart': 'Redémarrer le kernel', 'coordinator.stop': 'Arrêter la coordination', 'coordinator.restart': 'Redémarrer la coordination',
       'rig.stop': (rig: string) => `Arrêter le rig « ${rig} »`, 'rig.restart': (rig: string) => `Redémarrer le rig « ${rig} »`
     },
     busy: (names: string, n: number) => (n ? `${n} ${plural(n, 'agent au travail s’arrête', 'agents au travail s’arrêtent')} : ${names}.` : 'Aucun agent au travail.'),

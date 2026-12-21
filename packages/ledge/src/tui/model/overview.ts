@@ -1,5 +1,5 @@
 import { isPending, liveHelpers, splitId } from '@ledge/fleet';
-import { contextNear, isStoppedOmpSeat, LEDGE_GIVER, openDecision, projectOf, transmissions, type Project, type ProjectColor, type Projects, type Session, type Task } from '@ledge/protocol';
+import { contextNear, COORDINATOR_SEAT, isStoppedOmpSeat, LEDGE_GIVER, openDecision, projectOf, transmissions, type Project, type ProjectColor, type Projects, type Session, type Task } from '@ledge/protocol';
 
 /** A session row of the tree under its branch. */
 export interface BranchRow { branch: string; sessions: Session[] }
@@ -31,15 +31,17 @@ export function overview(sessions: readonly Session[], projects: Projects | null
   for (const p of projects?.projects ?? []) nodes.set(`p:${p.id}`, { key: `p:${p.id}`, label: p.name, color: p.color, branches: [], count: 0 });
   const rigNodes = new Map<string, ProjectNode>();
   // An OpenRig seat goes to its rig's group, the kernel's to the kernel's, never to a project.
-  const rigNodeOf = (rig: string): ProjectNode => {
-    const kind = rig === 'kernel' ? 'kernel' as const : 'rig' as const;
-    const key = kind === 'kernel' ? 'g:kernel' : `g:rig:${rig}`;
+  // The coordinator's seat (#163) goes to the kernel's box, which then reads « Coordination ».
+  const rigNodeOf = (rig: string, seat?: string): ProjectNode => {
+    const coord = seat === COORDINATOR_SEAT;
+    const kind = rig === 'kernel' || coord ? 'kernel' as const : 'rig' as const;
+    const key = coord ? 'g:coordination' : kind === 'kernel' ? 'g:kernel' : `g:rig:${rig}`;
     let node = rigNodes.get(key);
-    if (!node) { node = { key, label: kind === 'kernel' ? 'Kernel' : rig, kind, branches: [{ branch: '', sessions: [] }], count: 0 }; rigNodes.set(key, node); }
+    if (!node) { node = { key, label: coord ? 'Coordination' : kind === 'kernel' ? 'Kernel' : rig, kind, branches: [{ branch: '', sessions: [] }], count: 0 }; rigNodes.set(key, node); }
     return node;
   };
   for (const s of live) {
-    if (s.rig) { const node = rigNodeOf(s.rig.name); node.branches[0]!.sessions.push(s); node.count += 1; continue; }
+    if (s.rig) { const node = rigNodeOf(s.rig.name, s.rig.seat); node.branches[0]!.sessions.push(s); node.count += 1; continue; }
     const pid = projects ? projectOf({ id: s.id, machineId: machineOf(s), cwd: s.cwd }, projects) : null;
     const key = pid && known.has(pid) ? `p:${pid}` : `r:${machineOf(s)}:${s.repoPath ?? s.cwd}`;
     let node = nodes.get(key);
@@ -52,7 +54,7 @@ export function overview(sessions: readonly Session[], projects: Projects | null
   // A stopped OMP seat stays under its rig, after its live seats, out of its count.
   for (const s of sessions) {
     if (!isStoppedOmpSeat(s) || !s.rig) continue;
-    const node = rigNodeOf(s.rig.name);
+    const node = rigNodeOf(s.rig.name, s.rig.seat);
     node.branches[0]!.sessions.push(s); node.shown = (node.shown ?? node.count) + 1;
   }
   const groups = [...rigNodes.values()].sort((a, b) => (a.kind === b.kind ? a.label.localeCompare(b.label) : a.kind === 'kernel' ? 1 : -1));
