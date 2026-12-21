@@ -104,12 +104,14 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   const held = useRef<'key' | 'mic' | null>(null);
   const stopped = useRef(false);
   const pendingCaret = useRef<number | null>(null);
-  const pendingSubmit = useRef(false);
+  /** Counts the finals that ask for a submit; the submit runs once the render carrying the final text is committed. */
+  const [submits, setSubmits] = useState(0);
   const combo = useMemo(() => parseCombo(prefs.holdKey), [prefs.holdKey]);
 
-  const download = voice.download && BUSY_DOWNLOAD.has(voice.download.state) ? voice.download : null;
+  // Only the configured model matters: a download of the other one (a switch) leaves dictation on the current model.
+  const download = voice.download && voice.download.model === prefs.model && BUSY_DOWNLOAD.has(voice.download.state) ? voice.download : null;
   const state: Dictation['state'] = !prefs.enabled || !voice.status?.available ? 'off'
-    : download || voice.phase === 'loading' ? 'preparing'
+    : !voice.status.models[prefs.model] || voice.phase === 'loading' ? 'preparing'
     : session ? 'listening'
     : voice.phase === 'error' ? 'error'
     : 'idle';
@@ -120,7 +122,10 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   const write = (value: string, caret: number) => {
     valueRef.current = value;
     written.current = value;
-    pendingCaret.current = caret;
+    const el = field.current;
+    // A value the field already holds brings no render to place the caret after, so it is placed now.
+    if (el && el.value === value) { pendingCaret.current = null; el.setSelectionRange(caret, caret); }
+    else pendingCaret.current = caret;
     latest.current.setValue(value);
   };
 
@@ -180,16 +185,17 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
     const r = current();
     if (!r) return;
     if (!text.trim()) {
-      write(r.before + r.after, r.before.length);
+      write(cancelRange(r), r.selEnd);
       drop();
       return;
     }
     const el = field.current;
     let inserted = false;
-    // insertText makes the whole dictation one undo step; it needs the field to have the focus.
+    // The field goes back to its text before dictation, with the replaced selection selected, so insertText makes
+    // the whole dictation one undo step that gives that text back (spec §5.3). It needs the field to have the focus.
     if (el && document.activeElement === el && typeof document.execCommand === 'function') {
-      setNativeValue(el, r.before + r.after);
-      el.setSelectionRange(r.before.length, r.before.length);
+      setNativeValue(el, cancelRange(r));
+      el.setSelectionRange(r.selStart, r.selEnd);
       inserted = document.execCommand('insertText', false, spaced(r, text));
       if (inserted) valueRef.current = el.value;
     }
@@ -197,7 +203,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
       const f = fill(r, text);
       write(f.value, f.caret);
     }
-    if (prefsRef.current.sendOnRelease) pendingSubmit.current = true;
+    if (prefsRef.current.sendOnRelease) setSubmits(n => n + 1);
     drop();
   };
 
@@ -210,17 +216,23 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   };
 
   // The shell's listeners are set once; they reach this render's handlers through the ref.
-  const handlers = useRef({ showPartial, insertFinal, restore });
-  handlers.current = { showPartial, insertFinal, restore };
+  /**
+   * A session that ends with no final text (a lost microphone, dictation turned off) leaves the field as it was. Once
+   * stopped, only a final or an error ends it: the first model load reports idle when the key was released before it
+   * finished, and the final pass still follows.
+   */
+  const onState = (phase: string) => {
+    if (phase === 'error' || (phase === 'idle' && !stopped.current)) restore();
+  };
+
+  const handlers = useRef({ showPartial, insertFinal, onState });
+  handlers.current = { showPartial, insertFinal, onState };
 
   useEffect(() => {
     const offs = [
       onVoice('partial', p => { if (owner === me) handlers.current.showPartial(p); }),
       onVoice('final', f => { if (owner === me) handlers.current.insertFinal(f.text); }),
-      onVoice('state', s => {
-        // A session that ends with no final text (a lost microphone, dictation turned off) leaves the field as it was.
-        if (owner === me && (s.phase === 'error' || s.phase === 'idle')) handlers.current.restore();
-      }),
+      onVoice('state', s => { if (owner === me) handlers.current.onState(s.phase); }),
     ];
     return () => {
       offs.forEach(off => off());
@@ -245,10 +257,8 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   }, [opts.value, field]);
 
   useEffect(() => {
-    if (!pendingSubmit.current) return;
-    pendingSubmit.current = false;
-    latest.current.onSubmit();
-  }, [opts.value]);
+    if (submits > 0) latest.current.onSubmit();
+  }, [submits]);
 
   useEffect(() => {
     if (!session) { setElapsedMs(0); return; }

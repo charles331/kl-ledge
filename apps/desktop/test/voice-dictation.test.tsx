@@ -130,22 +130,28 @@ describe('useDictation', () => {
     expect(dict.reply!.state).toBe('idle');
   });
 
-  it('final goes through execCommand when the field takes it', async () => {
-    const el = await mount('Bonjour');
+  it('final goes through execCommand over the text before dictation, the replaced selection selected', async () => {
+    const el = await mount('Relance le build stp');
+    el.setSelectionRange(8, 16);
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    const seen: { value: string; start: number; end: number }[] = [];
     const exec = vi.fn((_cmd: string, _ui: boolean, text: string) => {
-      const at = el.selectionStart;
-      el.value = el.value.slice(0, at) + text + el.value.slice(el.selectionEnd);
+      seen.push({ value: el.value, start: el.selectionStart, end: el.selectionEnd });
+      setValue.call(el, el.value.slice(0, el.selectionStart) + text + el.value.slice(el.selectionEnd));
       fireEvent.input(el);
       return true;
     });
     Object.defineProperty(document, 'execCommand', { value: exec, configurable: true });
     try {
       ctrlSpace(el);
-      emit('partial', { stable: 'relance', tail: '' });
+      emit('partial', { stable: 'les', tail: '' });
       release();
-      emit('final', { text: 'relance' });
-      expect(exec).toHaveBeenCalledWith('insertText', false, ' relance');
-      expect(el.value).toBe('Bonjour relance');
+      emit('final', { text: 'les tests' });
+      expect(exec).toHaveBeenCalledWith('insertText', false, 'les tests');
+      expect(seen).toEqual([{ value: 'Relance le build stp', start: 8, end: 16 }]);
+      expect(el.value).toBe('Relance les tests stp');
+      await flush();
+      expect(el.value).toBe('Relance les tests stp');
     } finally {
       delete (document as { execCommand?: unknown }).execCommand;
     }
@@ -163,6 +169,64 @@ describe('useDictation', () => {
     expect(submits.reply).toBeUndefined();
   });
 
+  it('send on release submits once when the final equals the last partial', async () => {
+    setDictationPrefs({ sendOnRelease: true });
+    const el = await mount();
+    ctrlSpace(el);
+    emit('partial', { stable: 'relance', tail: '' });
+    release();
+    emit('final', { text: 'relance' });
+    await flush();
+    expect(el.value).toBe('relance');
+    expect(submits.reply).toBe(1);
+    fireEvent.change(el, { target: { value: 'relance!' } });
+    await flush();
+    expect(submits.reply).toBe(1);
+  });
+
+  it('an idle after the first model load, once released, still waits for the final', async () => {
+    const el = await mount('Bonjour');
+    ctrlSpace(el);
+    emit('state', { phase: 'loading' });
+    release();
+    emit('state', { phase: 'idle' });
+    expect(dict.reply!.state).toBe('listening');
+    emit('state', { phase: 'transcribing' });
+    emit('final', { text: 'relance' });
+    expect(el.value).toBe('Bonjour relance');
+    expect(dict.reply!.state).toBe('idle');
+  });
+
+  it('an idle before any release ends the session and restores the field', async () => {
+    const el = await mount('Bonjour');
+    ctrlSpace(el);
+    emit('partial', { stable: 'relance', tail: '' });
+    emit('state', { phase: 'idle' });
+    expect(el.value).toBe('Bonjour');
+    expect(dict.reply!.state).toBe('idle');
+  });
+
+  it('an empty final keeps the selected text', async () => {
+    const el = await mount('Relance le build stp');
+    el.setSelectionRange(8, 16);
+    ctrlSpace(el);
+    emit('partial', { stable: 'euh', tail: '' });
+    expect(el.value).toBe('Relance euh stp');
+    release();
+    emit('final', { text: '' });
+    expect(el.value).toBe('Relance le build stp');
+  });
+
+  it('a repeated partial leaves no stale caret for the next edit', async () => {
+    const el = await mount('Bonjour');
+    ctrlSpace(el);
+    emit('partial', { stable: 'relance', tail: '' });
+    emit('partial', { stable: 'relance', tail: '' });
+    expect(el.selectionStart).toBe('Bonjour relance'.length);
+    fireEvent.change(el, { target: { value: `X${el.value}` } });
+    expect(el.selectionStart).toBe('XBonjour relance'.length);
+  });
+
   it('send on release submits after the final', async () => {
     setDictationPrefs({ sendOnRelease: true });
     const el = await mount();
@@ -176,11 +240,28 @@ describe('useDictation', () => {
   });
 
   it('nothing happens while preparing', async () => {
-    bridge.voiceStatus.mockResolvedValue(status({ download: { model: 'turbo', done: 25, total: 100, bps: 1, state: 'running' } }));
+    bridge.voiceStatus.mockResolvedValue(status({ models: { turbo: false, small: false }, loaded: null, download: { model: 'turbo', done: 25, total: 100, bps: 1, state: 'running' } }));
     const el = await mount();
     expect(dict.reply!).toMatchObject({ state: 'preparing', progress: 0.25 });
     expect(ctrlSpace(el)).toBe(true);
     act(() => dict.reply!.micClick());
+    expect(bridge.voiceStart).not.toHaveBeenCalled();
+  });
+
+  it('a download of the other model leaves dictation on the current one', async () => {
+    bridge.voiceStatus.mockResolvedValue(status({ download: { model: 'small', done: 25, total: 100, bps: 1, state: 'running' } }));
+    const el = await mount();
+    expect(dict.reply!.state).toBe('idle');
+    expect(dict.reply!.progress).toBeUndefined();
+    ctrlSpace(el);
+    expect(bridge.voiceStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('is preparing while the configured model is missing', async () => {
+    bridge.voiceStatus.mockResolvedValue(status({ models: { turbo: false, small: true }, loaded: 'small' }));
+    const el = await mount();
+    expect(dict.reply!.state).toBe('preparing');
+    ctrlSpace(el);
     expect(bridge.voiceStart).not.toHaveBeenCalled();
   });
 
