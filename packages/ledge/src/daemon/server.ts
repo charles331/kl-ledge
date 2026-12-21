@@ -5,7 +5,7 @@ import { homedir, hostname } from 'node:os';
 import { basename, join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
-import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf } from '@ledge/protocol';
+import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, offersAutoMode, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf } from '@ledge/protocol';
 import type { Store } from './store.js';
 import { handBack, type History } from './history.js';
 import { AttachmentError, AttachmentStore } from './attachments.js';
@@ -959,14 +959,14 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
    */
   const CONFIRM_MS = opts.confirmMs ?? 3000;
   /** The answers typed from Ledge that wait for their hook, by session: the hook that comes settles the request at once. */
-  const awaited = new Map<string, { pending: Pending; decision?: Decision; by?: DecidedBy; settled: boolean; byHook: boolean }>();
+  const awaited = new Map<string, { pending: Pending; decision?: Decision; by?: DecidedBy; toAuto?: true; settled: boolean; byHook: boolean }>();
   /** A hook that confirms an awaited answer settles its request before it is applied: `Decided` (with the decision, so
    *  the thread names it) first, the PostToolUse on top. A request replaced meanwhile is left alone. */
   function settleByHook(id: string, ev: SessionEvent): void {
     const a = awaited.get(id); const cur = store.get(id)?.pending;
     if (!a || a.settled || !answeredBy(a.pending, ev) || !cur || pendingKey(cur) !== pendingKey(a.pending)) return;
     a.settled = true; a.byHook = true;
-    store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(a.decision ? { decision: a.decision } : {}), ...(a.by ? { by: a.by } : {}) });
+    store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(a.decision ? { decision: a.decision } : {}), ...(a.by ? { by: a.by } : {}), ...(a.toAuto ? { toAuto: true as const } : {}) });
   }
 
   /**
@@ -976,7 +976,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
    * same capture, so the keys match the dialog actually on screen. True once `Decided` is applied (with `decision`, so
    * the thread names it at once), false when a newer prompt arrived meanwhile and was left alone.
    */
-  async function injectAndVerify(id: string, planFor: KeyPlan | ((pane: string) => KeyPlan), requirePrompt: boolean, decision?: Decision, by?: DecidedBy): Promise<boolean> {
+  async function injectAndVerify(id: string, planFor: KeyPlan | ((pane: string) => KeyPlan), requirePrompt: boolean, decision?: Decision, by?: DecidedBy, toAuto?: true): Promise<boolean> {
     const s = store.get(id);
     if (!s) throw new Refusal(`unknown session ${id}`, 'unknown_session');
     if (inFlight.has(id)) throw new Refusal('a decision is already in progress', 'busy');
@@ -1025,7 +1025,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       // A Claude Code request a hook tied to a tool is confirmed by that tool's PostToolUse or its tool_result (#35); the
       // screen, read meanwhile, still tells a step the tool does not end (question 1 of several). Any other: the screen.
       const tool = s.tool === 'claude' && decided?.source === 'hook' ? pendingTool(decided) : undefined;
-      const answer = tool ? { pending: decided!, ...(decision ? { decision } : {}), ...(by ? { by } : {}), settled: false, byHook: false } : undefined;
+      const answer = tool ? { pending: decided!, ...(decision ? { decision } : {}), ...(by ? { by } : {}), ...(toAuto ? { toAuto } : {}), settled: false, byHook: false } : undefined;
       const transcript = tool && !decided!.helperId && s.transcriptPath ? s.transcriptPath : undefined;
       const call = transcript ? claudeOpenCall(transcript, tool!) : undefined;
       const promptGone = async (): Promise<boolean> => {
@@ -1048,7 +1048,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (e instanceof NoteNotTyped) {
           if (await promptGone()) {
             if (answer) answer.settled = true;
-            if (!answer?.byHook && stillTheSame()) store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(decision ? { decision } : {}), ...(by ? { by } : {}) });
+            if (!answer?.byHook && stillTheSame()) store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(decision ? { decision } : {}), ...(by ? { by } : {}), ...(toAuto ? { toAuto } : {}) });
             throw e;
           }
           e = new Refusal(NOT_TAKEN, 'not_taken');
@@ -1061,7 +1061,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       if (answer) answer.settled = true;
       if (answer?.byHook) return true; // its hook settled it
       if (!stillTheSame()) return false; // a newer prompt arrived meanwhile: leave it alone
-      if (gone) { store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(decision ? { decision } : {}), ...(by ? { by } : {}) }); return true; }
+      if (gone) { store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(decision ? { decision } : {}), ...(by ? { by } : {}), ...(toAuto ? { toAuto } : {}) }); return true; }
       // The client gets an `error` reply for that id (via the caller's catch), so a retry from `error` reads as failed.
       store.apply(id, { name: 'InjectFailed', at: now(), source: 'daemon', text: NOT_TAKEN });
       throw new Refusal(NOT_TAKEN, 'not_taken');
@@ -2062,11 +2062,13 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         // What the harness cannot do is refused before any key (a question never takes `always` or a note).
         if (msg.decision === 'always' && !offers(s.tool, pending.kind, 'always', pending)) return refuse(new Refusal(NOT_OFFERED, 'not_offered'), msg.id);
         if (msg.note !== undefined && (msg.decision !== 'deny' || !offers(s.tool, pending.kind, 'note', pending))) return refuse(new Refusal(NOT_OFFERED, 'not_offered'), msg.id);
-        const { decision, note } = msg;
+        // Auto mode only as the dialog offered it (an accept, read on screen): the adapter types its row only if it is still there.
+        if (msg.toAuto && (msg.decision !== 'accept' || !offersAutoMode(pending))) return refuse(new Refusal(NOT_OFFERED, 'not_offered'), msg.id);
+        const { decision, note } = msg; const toAuto = msg.toAuto;
         // Only a decision the terminal took lands in the thread, through the `Decided` it carries: that settles the
         // permission it answered and no other (an older one answered in the terminal keeps its own state).
         // Who decides: the device the gateway names, else the PC (a local front).
-        await injectAndVerify(msg.id, pane => adapter.keysFor(decision, pending, pane, note), true, decision, msg.by ?? { kind: 'pc' });
+        await injectAndVerify(msg.id, pane => adapter.keysFor(decision, pending, pane, note, toAuto), true, decision, msg.by ?? { kind: 'pc' }, toAuto);
         return;
       }
       case 'session.reply': {

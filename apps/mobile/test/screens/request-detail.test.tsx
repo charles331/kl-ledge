@@ -105,14 +105,15 @@ describe('a phone on its side', () => {
     const phone = turnable();
     try {
       const t = opened(pending({ text: 'pnpm test' }));
-      expect(phone.listeners.size).toBe(1);
+      // Two watchers per request: the placement on its side, and the rule that unpins a footer taller than half the screen.
+      expect(phone.listeners.size).toBe(2);
       fireEvent.click(screen.getByRole('button', { name: 'Autoriser' }));
       act(() => t.deliver({ type: 'operation.result', op: t.of('session.decide')[0]!.op, status: 'rejected', reason: 'stale' }));
       act(() => t.deliver({ type: 'session.pending', id: 'a', pending: pending({ key: 'p2', text: 'pnpm build' }) }));
       expect(screen.getByText('pnpm build', { selector: 'pre' })).toBeInTheDocument();
       // The new request alone is watched: the old one's watchers are gone, the new one's were not unplugged.
-      expect(phone.listeners.size).toBe(1);
-      expect(phone.observers.size).toBe(1);
+      expect(phone.listeners.size).toBe(2);
+      expect(phone.observers.size).toBe(2);
       const main = screen.getByRole('main');
       const placed = vi.fn();
       Object.defineProperty(main, 'scrollTop', { configurable: true, get: () => 0, set: placed });

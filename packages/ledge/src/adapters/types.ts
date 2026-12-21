@@ -41,6 +41,8 @@ export type PanePromptMatch = {
   /** Per-request offer overrides when this dialog cannot take `always` or a refusal `note`. */
   noAlways?: true;
   noNote?: true;
+  /** The dialog offers to allow the request and switch the session to auto mode (Pending `autoMode`). */
+  autoMode?: true;
 };
 
 export interface Adapter {
@@ -56,9 +58,10 @@ export interface Adapter {
   /**
    * `pane` is the bottom of the terminal right before the keys are sent, when the plan depends on the dialog. `always`
    * picks the dialog's own option that stops asking; `note` (with `deny`) is typed where the agent reads it. Either one
-   * missing from the dialog on screen throws, for the client to answer in the terminal (NO_ALWAYS, NO_NOTE).
+   * missing from the dialog on screen throws, for the client to answer in the terminal (NO_ALWAYS, NO_NOTE). `toAuto`
+   * (with `accept`) picks the dialog's own option that allows it and switches the session to auto mode (NO_AUTO_MODE).
    */
-  keysFor(decision: Decision, pending: Pending, pane?: string, note?: string): KeyPlan;
+  keysFor(decision: Decision, pending: Pending, pane?: string, note?: string, toAuto?: boolean): KeyPlan;
   /** `pending` is what the reply answers, if anything: a question can take an option number. */
   /** `pane` is the bottom of the terminal right before the keys are sent, when a prompt is pending. */
   replyPlan(text: string, pending?: Pending, pane?: string): KeyPlan;
@@ -126,6 +129,7 @@ export class Refusal extends Error {
 
 /** `always` asked of a dialog that has no option to stop asking (or no dialog Ledge can read). */
 export const NO_ALWAYS = 'no "always" option in this dialog, answer in the terminal';
+export const NO_AUTO_MODE = 'no "auto mode" option in this dialog, answer in the terminal';
 /** A note asked of a dialog where nothing typed would reach the agent (a trust dialog). */
 export const NO_NOTE = 'no place for a note in this dialog, answer in the terminal';
 /** The request the user answered is not the one in front of them any more (another dialog, another request): nothing is typed. */

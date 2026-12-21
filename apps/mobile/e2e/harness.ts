@@ -306,7 +306,8 @@ function runDaemon(pc: FakePc): FakeDaemon {
     const s = d.sessions.find((x) => x.id === m.id);
     if (!s?.pending || s.pending.key !== m.expect.key) return pc.send({ type: 'operation.result', op: m.op, status: 'rejected', reason: 'stale' });
     // As the gateway: a changed request is stale first, then the device check, which spends its challenge.
-    if (d.device && m.decision !== 'deny' && s.pending.risk !== 'low') {
+    // Switching to auto mode always wants it, whatever the request (gateway.ts needsAssertion).
+    if (d.device && m.decision !== 'deny' && (m.toAuto === true || s.pending.risk !== 'low')) {
       const refused = d.device.assert(m);
       if (refused) return pc.send({ type: 'operation.result', op: m.op, status: 'rejected', reason: refused });
     }

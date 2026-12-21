@@ -12,6 +12,7 @@ import { OnPc, RiskConfirm, type ConfirmReason } from './RiskConfirm';
 import { buttonClass } from '../ui/Button';
 import { useShortcuts } from '../ui/keys';
 import { alwaysLabel, alwaysScope } from '../model/cards';
+import { AutoButton, AutoLine, AutoNotice, useAutoMode } from './AutoMode';
 
 const half = (variant?: 'primary') => buttonClass({ variant, className: 'flex-1' });
 const full = (variant?: 'primary' | 'ghost') => buttonClass({ variant, block: true });
@@ -99,6 +100,12 @@ export function DecisionFooter(p: DecisionFooterProps) {
     if (key === 'n') { onDecide('deny'); return true; }
     return false;
   });
+  // The device signs the PC's challenge here; without a credential, a platform authenticator or a PC that asks, it is the PC.
+  const guard = deviceConfirm && platform ? store : undefined;
+  // « Autoriser et passer en mode auto » where Claude's dialog offers it, and only where this phone can sign for it: the PC wants
+  // the device's check whatever the risk, and a choice it would refuse is never shown (design-ux, e65743a3).
+  const autoOffered = plain && item.kind === 'permission' && item.autoMode === true && guard !== undefined;
+  const auto = useAutoMode(autoOffered ? guard : undefined, item, autoOffered && live && shown);
 
   const thread = <a href={p.threadHref ?? href({ name: 'thread', sessionId: item.sessionId })} className={full('ghost')}>{copy.result.thread(item.botName)}</a>;
   // The board's order: what to do, then the way to the thread, then what a tap does. A phone on its side (under 500 px of height)
@@ -115,8 +122,6 @@ export function DecisionFooter(p: DecisionFooterProps) {
   if (item.mcp) return wrap(null);
   if (item.kind === 'question' && !answerable && !optionReply && !multi) return wrap(null, D.answerOnPc);
 
-  // The device signs the PC's challenge here; without a credential, a platform authenticator or a PC that asks, it is the PC.
-  const guard = deviceConfirm && platform ? store : undefined;
   const confirmable = optionReply ? optionReply.canConfirm && guard !== undefined : onPc && !answerable && guard !== undefined;
   const deviceReason: ConfirmReason | undefined = outcome.kind === 'rejected' && (outcome.reason === 'assertion_expired' || outcome.reason === 'assertion_invalid' || outcome.reason === 'confirm_required') ? outcome.reason : undefined;
   const buttons = (enabled: boolean) => optionReply ? (
@@ -140,9 +145,12 @@ export function DecisionFooter(p: DecisionFooterProps) {
       <button type="button" disabled={!enabled} onClick={() => onDecide('accept')} className={buttonClass({ variant: 'primary', className: 'min-w-[150px]' })}>{D.allow}</button>
       <button type="button" disabled={!enabled} onClick={() => onDecide('deny')} className={buttonClass({ className: 'min-w-[120px]' })}>{D.deny}</button>
       {always && <button type="button" disabled={!enabled} onClick={() => onDecide('always')} className={buttonClass({ variant: 'ghost' })}>{alwaysLabel(scope)}</button>}
+      {autoOffered && <AutoButton auto={auto} className={buttonClass({ variant: 'ghost' })} />}
       <span className="flex-1" />
       <span className="font-mono text-small text-muted">{copy.cards.keys}</span>
       {grants && <div className="basis-full">{grants}</div>}
+      {autoOffered && <div className="basis-full"><AutoLine bot={item.botName} /></div>}
+      {autoOffered && auto.problem && <div className="basis-full"><AutoNotice problem={auto.problem} /></div>}
     </div>
   ) : (
     <div className="flex flex-col gap-2.5">
@@ -154,8 +162,11 @@ export function DecisionFooter(p: DecisionFooterProps) {
             : <button type="button" disabled={!enabled} onClick={() => onDecide('accept')} className={half('primary')}>{D.allow}</button>}
         </div>
         {always && <button type="button" disabled={!enabled} onClick={() => onDecide('always')} className={buttonClass({ variant: 'ghost', block: true, className: 'phone-side:w-auto phone-side:flex-1' })}>{alwaysLabel(scope)}</button>}
+        {autoOffered && <AutoButton auto={auto} className={buttonClass({ variant: 'ghost', block: true, className: 'phone-side:w-auto phone-side:flex-1' })} />}
       </div>
       {grants}
+      {autoOffered && <AutoLine bot={item.botName} />}
+      {autoOffered && <AutoNotice problem={auto.problem} />}
     </div>
   );
   const linkHint = !fresh ? D.offlineHint : optionReply ? (confirmable ? D.answerHint : D.onPcHint) : multi ? D.answerHint : onPc && !answerable && !confirmable ? D.onPcHint : answerable ? D.answerHint : D.hint;

@@ -23,6 +23,8 @@ export const SHELL_ICONS = {
   subagents: ['M4 4h7v6H4z', 'M13 14h7v6h-7z', 'M7.5 10v7H13'],
   subagentsOff: ['M4 4h7v6H4z', 'M7.5 10v7H11', 'M14 15l5 5', 'M19 15l-5 5'],
   pause: ['M9 5v14', 'M15 5v14'],
+  // « Autoriser et passer en mode auto » (docs/mockups/ledge-claude-auto-mode.md §2.1): a gauge turning to « auto ».
+  gauge: ['M4 15a8 8 0 0 1 16 0', 'M12 15l4-5'],
   play: ['M7 5l12 7-12 7z'],
   help: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18', 'M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6', 'M12 17h.01'],
   collapse: ['M9 4v5H4', 'M15 4v5h5', 'M9 20v-5H4', 'M15 20v-5h5'],

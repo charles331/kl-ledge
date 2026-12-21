@@ -299,6 +299,11 @@ export const en: Copy = {
     final: 'A decision once sent cannot be cancelled.',
     back: 'Back to the sessions'
   },
+  autoMode: {
+    button: 'Allow and switch to auto mode',
+    line: (bot: string) => `Allows this request and switches ${bot}’s whole session to auto mode: Claude Code will decide the next requests on its own. Ledge will no longer show them to you.`,
+    result: (bot: string) => `${bot} is now in auto mode: Claude Code will decide its next requests on its own; they will no longer go through Ledge.`
+  },
   /** Closing a session from its page, and resuming it once ended (mockup mobile-session-close). */
   sessionEnd: {
     close: (bot: string) => `Close ${bot}`, closingNamed: (bot: string) => `Closing ${bot}`,

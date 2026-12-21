@@ -855,6 +855,72 @@ describe('server', () => {
       c.close();
     });
   });
+  describe('« allow and switch to auto mode » (Claude Code 2.1.353, docs/mockups/ledge-claude-auto-mode.md)', () => {
+    const bash = fx('claude2-353-permission-bash');
+    const offered = { kind: 'permission' as const, text: 'touch zz-probe && ls', tool: 'Bash', source: 'hook' as const, autoMode: true as const };
+    const start = async (panes: string[]) => {
+      tmux = fakeTmux({ 'ledge-a': panes }); await srv.close();
+      srv = await startServer({ store, tmux, port: 0 });
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      return c;
+    };
+    const expect_ = (p: typeof offered | Omit<typeof offered, 'autoMode'>) => ({ kind: p.kind, text: p.text, key: pendingKey(p) });
+    it('types the dialog\'s auto-mode row; the Decided it lands carries the marker (the thread reads it)', async () => {
+      const c = await start([bash, bash, 'Running…']);
+      const decided: SessionEvent[] = [];
+      store.onEvent((_id, ev) => { if (ev.name === 'Decided') decided.push(ev); });
+      store.upsert(mk('a', { state: 'waiting_permission', pending: offered }));
+      c.send({ type: 'session.decide', id: 'a', decision: 'accept', toAuto: true, expect: expect_(offered) });
+      await until(() => decided.length > 0);
+      expect(tmux.sent).toEqual([['text', 'ledge-a', '3']]);
+      expect(decided[0]).toMatchObject({ decision: 'accept', toAuto: true });
+      c.close();
+    });
+    it('refused before any key: no offer on the request, a deny or always with the marker, a dialog without the row', async () => {
+      const { autoMode: _o, ...plain } = offered;
+      for (const [pending, decision, pane] of [[plain, 'accept', bash], [offered, 'deny', bash], [offered, 'always', bash]] as const) {
+        const c = await start([pane, pane, 'Running…']);
+        store.upsert(mk('a', { state: 'waiting_permission', pending }));
+        c.send({ type: 'session.decide', id: 'a', decision, toAuto: true, expect: expect_(pending) });
+        expect(await c.next('error', 3000)).toMatchObject({ id: 'a', code: 'not_offered' });
+        expect(tmux.sent).toEqual([]);
+        c.close();
+      }
+      // The offer held, but the dialog on screen has lost the row (another layout): its row is never guessed.
+      const without = bash.replace(/ +3\. Yes, and switch to auto mode[^\n]*\n/, '').replace('4. No', '3. No');
+      const c = await start([without, without, 'Running…']);
+      store.upsert(mk('a', { state: 'waiting_permission', pending: offered }));
+      c.send({ type: 'session.decide', id: 'a', decision: 'accept', toAuto: true, expect: expect_(offered) });
+      expect(await c.next('error', 3000)).toMatchObject({ id: 'a', code: 'not_offered', message: 'no "auto mode" option in this dialog, answer in the terminal' });
+      expect(tmux.sent).toEqual([]);
+      c.close();
+    });
+    it('the dialog is still checked first: a newline drawn like a wrap needs the transcript\'s proof, auto mode or not (#157)', async () => {
+      const held = `true ${'a'.repeat(70)}\n&& touch /tmp/ledge-review-example`;
+      const newer = held.replace('\n', ' ');
+      const pane = ['x', '─'.repeat(80), ' Bash command', '', '╌'.repeat(80), ...held.split('\n').map(l => ` │ ${l}`), '╌'.repeat(80), '',
+        ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, and switch to auto mode · auto mode handles these prompts for you', '   3. No', '',
+        ' tab to amend · ctrl+x r to report unwanted prompt · esc to cancel'].join('\n');
+      const transcript = (command: string) => {
+        const p = join(tmpDir(), 'session.jsonl');
+        writeFileSync(p, `${JSON.stringify({ type: 'assistant', version: '2.1.353', message: { content: [{ type: 'tool_use', id: 't0', name: 'Bash', input: { command } }] } })}\n`);
+        return p;
+      };
+      const seen = { kind: 'permission' as const, text: held, tool: 'Bash', source: 'hook' as const, autoMode: true as const };
+      // The open call is a newer command drawn the same: no key. The held one: its auto-mode row, 2 on this dialog.
+      for (const [path, keys] of [[transcript(newer), []], [transcript(held), [['text', 'ledge-a', '2']]]] as const) {
+        tmux = fakeTmux({ 'ledge-a': [pane, pane, 'Running…'] }); tmux.width = async () => 80; await srv.close();
+        srv = await startServer({ store, tmux, port: 0 });
+        const c = await connect({ port: srv.port }); await c.next('snapshot');
+        store.upsert(mk('a', { state: 'waiting_permission', pending: seen, transcriptPath: path }));
+        c.send({ type: 'session.decide', id: 'a', decision: 'accept', toAuto: true, expect: expect_(seen) });
+        if (keys.length) await until(() => tmux.sent.length > 0);
+        else expect(await c.next('error', 3000)).toMatchObject({ id: 'a', code: 'stale' });
+        expect(tmux.sent).toEqual(keys);
+        c.close();
+      }
+    });
+  });
   it('a newer command whose hook is late, drawn the same but for a space where the request held has a newline: no key (review 7758bccc)', async () => {
     // The request held runs nothing (a syntax error); the one on screen runs `touch`. At 80 columns both draw these two lines.
     const held = `true ${'a'.repeat(70)}\n&& touch /tmp/ledge-review-example`;

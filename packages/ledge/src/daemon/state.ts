@@ -1,4 +1,4 @@
-import { BACKGROUND_MAX, cleanTopic, DOING_LABEL_MAX, helperAtWork, RUNNING_MAX, type BackgroundCommand, pendingKey, parseRigPrompt, sessionTitle, type RunningCall, type Session, type SessionEvent, type Pending, type McpAsk, type Helper, type SessionState, type TopicSource } from '@ledge/protocol';
+import { BACKGROUND_MAX, cleanTopic, offersAutoMode, DOING_LABEL_MAX, helperAtWork, RUNNING_MAX, type BackgroundCommand, pendingKey, parseRigPrompt, sessionTitle, type RunningCall, type Session, type SessionEvent, type Pending, type McpAsk, type Helper, type SessionState, type TopicSource } from '@ledge/protocol';
 
 import { crossSession, crossSessionNotices, ledgeNotice, ledgeTask } from './crossSession.js';
 import { codexEditIs, mcpToolAsked, sameQuestion } from '../adapters/types.js';
@@ -133,7 +133,7 @@ function pendingFor(ev: SessionEvent): Pending | undefined {
     return { kind: 'question', text: ev.text ?? '', ...(ev.options?.length ? { options: ev.options } : {}), ...(ev.questions ? { questions: ev.questions } : {}), ...(ev.requestId ? { requestId: ev.requestId } : {}), source: 'rpc', tool: 'omp' };
   }
   if (ev.name === 'PanePrompt') {
-    return { kind: ev.kind ?? 'permission', text: ev.text ?? '', ...(ev.tool ? { tool: ev.tool } : {}), ...(ev.body ? { body: ev.body } : {}), ...(ev.noAlways ? { noAlways: true as const } : {}), ...(ev.noNote ? { noNote: true as const } : {}), options: ev.options, ...details(ev), source: 'pane' };
+    return { kind: ev.kind ?? 'permission', text: ev.text ?? '', ...(ev.tool ? { tool: ev.tool } : {}), ...(ev.body ? { body: ev.body } : {}), ...(ev.noAlways ? { noAlways: true as const } : {}), ...(ev.noNote ? { noNote: true as const } : {}), ...(ev.autoMode ? { autoMode: true as const } : {}), options: ev.options, ...details(ev), source: 'pane' };
   }
   return undefined;
 }
@@ -143,7 +143,8 @@ function mergePending(current: Pending | undefined, incoming: Pending): Pending 
   // A question answered by a message gives way to anything the agent asks after it: nothing on screen waits for it.
   if (!current || isAsyncAsk(current)) return incoming;
   if (current.source === 'hook' && incoming.source === 'pane') return current;
-  if (incoming.source === 'hook' && current.source === 'pane') return incoming;
+  // The hook's request is the one the dialog read just before shows: what that dialog offers (auto mode) stays offered.
+  if (incoming.source === 'hook' && current.source === 'pane') return offersAutoMode(current) && incoming.kind === 'permission' ? { ...incoming, autoMode: true } : incoming;
   // Two requesters (main agent, helpers) never merge: the first request keeps the card.
   if (current.helperId !== incoming.helperId) return current;
   // A permission/diff request over a richer hook pending (plan, question) keeps that kind.
@@ -271,6 +272,14 @@ function reduceHelper(s: Session, ev: SessionEvent & { helperId: string }): Sess
 function withoutReply(s: Session): Session {
   const { lastReply: _gone, ...rest } = s;
   return rest;
+}
+
+/** A hook's permission, with the auto-mode offer of the permission dialog on screen (Claude Code's 2.1.318 on). */
+function withAutoOffer(s: Session, shown: Pending): Session {
+  const p = s.pending;
+  if (!p || p.kind !== 'permission' || shown.kind !== 'permission' || !!p.autoMode === !!shown.autoMode) return s;
+  const { autoMode: _was, ...rest } = p;
+  return { ...s, pending: shown.autoMode ? { ...rest, autoMode: true } : rest };
 }
 
 function samePending(a: Pending, b: Pending): boolean {
@@ -583,7 +592,9 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       // A Notification's request names no tool and no option: the pane's says more (question 2 of an AskUserQuestion
       // whose question 1 was answered from Ledge: its Decided emptied the card before the Notification came).
       const bare = s.pending?.source === 'hook' && s.pending.kind === 'permission' && !s.pending.tool;
-      if (s.pending?.source === 'hook' && !moved && !bare) return s;
+      // A hook's request keeps the card; the dialog read on screen only says whether it offers auto mode. The daemon checks
+      // the dialog is that request again before any key: an offer read off another one is refused then, never typed.
+      if (s.pending?.source === 'hook' && !moved && !bare) return withAutoOffer(s, incoming);
       if (!moved && hooksReportPrompts(s) && lastHookAt && Date.parse(at) - Date.parse(lastHookAt) < HOOK_PRIORITY_MS) return s;
       let pending = moved ? { ...incoming, ...(s.pending!.helperId ? { helperId: s.pending!.helperId } : {}) } : bare ? incoming : mergePending(s.pending, incoming);
       // Codex asks "Implement this plan?" under the plan it just proposed: its last reply is what to review.

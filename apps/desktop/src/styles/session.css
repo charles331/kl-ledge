@@ -308,6 +308,10 @@ button.tg:disabled{cursor:default}
 .pending-summary{margin:6px 0 10px;font-size:12px;line-height:18px;color:var(--muted-foreground)}
 .pending-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .pending-actions .ledge-btn kbd{margin-left:2px}
+/* « Autoriser et passer en mode auto »: its gauge in the approval's colour, and the line under the buttons, always shown. */
+.auto-mode-btn svg{flex:none;color:var(--destructive)}
+.auto-mode-note{flex-basis:100%;display:flex;align-items:flex-start;gap:6px;margin:2px 0 0;font-size:12px;line-height:17px}
+.auto-mode-note svg{flex:none;margin-top:2px;color:var(--destructive)}
 .pending-question{margin:10px 0 8px;font-size:13px;line-height:20px}
 .pending-choices{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .pending-choices button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--background)}

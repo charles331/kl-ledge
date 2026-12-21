@@ -13,8 +13,10 @@ import { Icon } from '../ui/icons';
  * The closing screen of a request (board « Demande traitée »): what the phone can honestly say, with the request it
  * concerns. `final` says a decision sent from here cannot be taken back; a request handled elsewhere has none.
  */
-export function Result({ store, title, body, item, final = false, children }: {
-  store: MobileStore; title: string; body: string; item?: InboxItem | undefined; final?: boolean; children?: ReactNode;
+export function Result({ store, title, body, item, final = false, after, children }: {
+  store: MobileStore; title: string; body: string; item?: InboxItem | undefined; final?: boolean;
+  /** A line under the body: what the decision changed beyond the request (auto mode). */
+  after?: ReactNode; children?: ReactNode;
 }) {
   const link = linkView(useMobile(store));
   const back = href({ name: 'sessions' });
@@ -35,6 +37,7 @@ export function Result({ store, title, body, item, final = false, children }: {
           )}
           <h1 className="text-display leading-[1.25] font-semibold tracking-[-1px] [overflow-wrap:anywhere]">{title}</h1>
           <p className="text-body text-muted">{body}</p>
+          {after}
           {item && (
             <div className="w-full">
               <Notice title={headline(item)}>

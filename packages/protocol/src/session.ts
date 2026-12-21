@@ -68,7 +68,11 @@ export const PendingSchema = z.object({
   parentState: SessionStateSchema.optional(),
   /** Per-request offer overrides when a dialog lacks « always » or a refusal note despite its harness/kind (e.g. agy trust, file access, subagent). */
   noAlways: z.literal(true).optional(),
-  noNote: z.literal(true).optional()
+  noNote: z.literal(true).optional(),
+  /** The dialog on screen offers to allow this request and switch the whole session to auto mode (Claude Code's « Yes, and
+   *  switch to auto mode », docs/mockups/ledge-claude-auto-mode.md): only then may a front offer it (`toAuto` on
+   *  `session.decide`). Set by the daemon from the dialog it read; an older one never sets it, an older front ignores it. */
+  autoMode: z.literal(true).optional()
 });
 export type Pending = z.infer<typeof PendingSchema>;
 

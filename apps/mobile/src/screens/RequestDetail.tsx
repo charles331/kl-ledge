@@ -1,3 +1,4 @@
+import { AutoResult } from './AutoMode';
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import type { McpAsk } from '@ledge/protocol';
 import { copy } from '../copy';
@@ -203,9 +204,40 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
       for (const e of HANDS) main.removeEventListener(e, took);
     };
   }, [key, scroller, commandBox]);
+  // A footer taller than half the visible height (a short phone in portrait with the auto-mode choice) would leave the request
+  // little more than its session: it is then no longer pinned, and the whole screen scrolls as one in the mockup's order, from
+  // the top. Keyed on the footer's own height, not the command's, so the layout holds from one request to the next on a phone;
+  // a phone on its side keeps its own rule above (design-ux 0220c963, sheet §2.3).
+  const [column, setColumn] = useState<HTMLDivElement | null>(null);
+  const [loose, setLoose] = useState(false);
+  useLayoutEffect(() => {
+    const box = column;
+    if (!box) return;
+    const side = globalThis.matchMedia?.(PHONE_SIDE);
+    const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(() => check()) : null;
+    let seen: Element | null = null;
+    function check() {
+      const foot = box!.querySelector(':scope > footer');
+      if (foot !== seen) { if (seen) sizes?.unobserve(seen); if (foot) sizes?.observe(foot); seen = foot; }
+      const visible = globalThis.innerHeight;
+      setLoose(foot !== null && !side?.matches && visible > 0 && foot.getBoundingClientRect().height > visible / 2);
+    }
+    check();
+    // The footer is replaced as the decision goes (sending, refused…): its new self is measured too.
+    const children = typeof MutationObserver === 'function' ? new MutationObserver(check) : null;
+    children?.observe(box, { childList: true });
+    globalThis.addEventListener?.('resize', check);
+    side?.addEventListener?.('change', check);
+    return () => {
+      sizes?.disconnect();
+      children?.disconnect();
+      globalThis.removeEventListener?.('resize', check);
+      side?.removeEventListener?.('change', check);
+    };
+  }, [column]);
   const header = (title: string) => (panel ? <PanelHeader title={title} panel={panel} /> : <BackHeader title={title} fallback={backRoute} label={copy.detail.back} link={link} />);
 
-  if (outcome.kind === 'applied') return <Result store={store} title={resultTitle(outcome)} body={copy.result.body} item={last.current} final />;
+  if (outcome.kind === 'applied') return <Result store={store} title={resultTitle(outcome)} body={copy.result.body} item={last.current} final after={outcome.toAuto && last.current ? <AutoResult bot={last.current.botName} /> : undefined} />;
   // The request may vanish before its operation settles: the last version seen still says what was decided.
   const open = outcome.kind === 'sending' || outcome.kind === 'uncertain' || outcome.kind === 'rejected' || outcome.kind === 'failed' || outcome.kind === 'changed';
   const req = item ?? (open ? last.current : undefined);
@@ -300,7 +332,8 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
   return (
     <>
       {paneHead || header(copy.detail.heading[req.kind])}
-      <main ref={setScroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[22px]">
+      <div ref={setColumn} data-scroll={loose ? 'page' : undefined} className={`flex min-h-0 flex-1 flex-col ${loose ? 'overflow-y-auto overscroll-contain' : ''}`}>
+      <main ref={setScroller} className={loose ? 'flex-none pb-[22px]' : 'min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[22px]'}>
         {!paneHead && <div className="mt-4 flex items-start gap-3 rounded-card border border-line bg-surface p-3.5">
           <MobileBot tool={req.tool} seed={req.sessionId} state={state.sessions.get(sessionId)?.state ?? 'idle'} frozen={!fresh} />
           <div className="min-w-0 flex-1">
@@ -364,6 +397,7 @@ export function RequestDetail({ store, sessionId, requestKey, onReconnect, panel
         multi={askQuestions ? { missing, onSend: () => sendAnswers(false), onCancel: () => sendAnswers(true) } : undefined}
         keys={keys}
       />
+      </div>
     </>
   );
 }

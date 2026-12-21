@@ -4,7 +4,7 @@ import { expectKey, type Op } from '../state/operations';
 export type Outcome =
   | { kind: 'idle' }
   | { kind: 'sending' }
-  | { kind: 'applied'; decision?: 'accept' | 'deny' | 'always'; answer?: string }
+  | { kind: 'applied'; decision?: 'accept' | 'deny' | 'always'; answer?: string; toAuto?: true }
   | { kind: 'rejected'; reason: OperationReason }
   | { kind: 'failed'; reason: OperationReason }
   | { kind: 'uncertain' }
@@ -28,7 +28,7 @@ export function outcomeFor(target: OutcomeTarget, sessions: PhoneSession[], ops:
       case 'uncertain': return { kind: 'uncertain' };
       case 'applied': return {
         kind: 'applied',
-        ...(m.type === 'session.decide' ? { decision: m.decision } : {}),
+        ...(m.type === 'session.decide' ? { decision: m.decision, ...(m.toAuto ? { toAuto: true as const } : {}) } : {}),
         ...(m.type === 'session.reply' ? { answer: m.text } : {}),
         ...(m.type === 'session.answer' ? { answer: m.answers.flatMap(a => a.selected).join(', ') } : {})
       };

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DaemonClient } from './client';
 import type { DaemonError } from './store';
-import { NOTE_MAX, NOTE_NOT_TYPED, offers, pendingKey, type Decision, type Session } from '@ledge/protocol';
+import { NOTE_MAX, NOTE_NOT_TYPED, offers, offersAutoMode, pendingKey, type Decision, type Session } from '@ledge/protocol';
 
 /** What a pending request is, whatever refreshes around it: its kind, its text and the helper it comes from; null without a request. */
 export function requestKey(s: Pick<Session, 'pending'>): string | null {
@@ -25,8 +25,9 @@ export interface Decisions {
   /** La session dont l'envoi vient d'aboutir, pendant 1,8 s (classe `flash` de la ligne). */
   landed: string | null;
   /** false sans envoi : hors ligne, lecture seule, sans demande, question, déjà en vol, `always` ou note que offers() refuse, note sans deny.
-   *  `onRefused` rend la note quand le daemon refuse. */
-  decide(s: Session, decision: Decision, note?: string, onRefused?: (text: string) => void): boolean;
+   *  `onRefused` rend la note quand le daemon refuse. `toAuto` (avec `accept`) : autoriser et passer la session en mode auto,
+   *  seulement si la demande l'offre (`offersAutoMode`), sinon false. */
+  decide(s: Session, decision: Decision, note?: string, onRefused?: (text: string) => void, toAuto?: boolean): boolean;
   /** false sans envoi : hors ligne, lecture seule, texte vide sans image, déjà en vol, demande autre qu'une question. `onRefused` rend le texte. */
   reply(s: Session, text: string, onRefused?: (text: string) => void, how?: { steer?: boolean; attachments?: string[] }): boolean;
   /** OMP's `ask`: every question's answer at once (or `cancel`), for the dialog the card shows. false without a send: offline, no such request, already in flight. */
@@ -147,15 +148,16 @@ export function useDecisions(o: { client: Pick<DaemonClient, 'send'>; sessions: 
   return {
     busy: id => inFlight.has(id),
     landed: landed?.id ?? null,
-    decide(s, decision, note, onRefused) {
+    decide(s, decision, note, onRefused, toAuto) {
       const p = s.pending;
       if (s.offline || s.source === 'hook_only' || !p || p.kind === 'question' || live.current.has(s.id)) return false;
       if (decision === 'always' && !offers(s.tool, p.kind, 'always', p)) return false;
+      if (toAuto && (decision !== 'accept' || note || !offersAutoMode(p))) return false;
       if (note) {
         if (decision !== 'deny' || note.length > NOTE_MAX || !offers(s.tool, p.kind, 'note', p)) return false;
       }
       // The request the user saw goes with it: the daemon refuses the decision if another one is pending by then.
-      const payload = { type: 'session.decide' as const, id: s.id, decision, ...(note ? { note } : {}), expect: { kind: p.kind, text: p.text, key: pendingKey(p) } };
+      const payload = { type: 'session.decide' as const, id: s.id, decision, ...(note ? { note } : {}), ...(toAuto ? { toAuto: true as const } : {}), expect: { kind: p.kind, text: p.text, key: pendingKey(p) } };
       return send(s, 'session.decide', payload, note ? { text: note, onRefused } : {});
     },
     answer(s, answers, cancel) {

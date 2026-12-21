@@ -371,7 +371,7 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
     }
     return (
       <li className={cls('cw-decision decision-row', d)}>
-        <span className={`cw-decision-chip decision-chip ${d}`}><b>{item.byClose ? th.decided.denyByClose : th.decided[d]}</b><code className="mono">{item.text}</code></span>
+        <span className={`cw-decision-chip decision-chip ${d}`}><b>{item.byClose ? th.decided.denyByClose : d === 'accept' && item.toAuto ? th.decided.toAuto : th.decided[d]}</b><code className="mono">{item.text}</code></span>
         <span className="cw-time mono">{clock(item.at)}</span>
       </li>
     );

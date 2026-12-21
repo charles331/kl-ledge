@@ -12,7 +12,7 @@ describe('claude adapter: detection (Claude Code 2.x captures)', () => {
   it('detects a Bash permission with the command between the dashed rules', () => {
     expect(claudeAdapter.detectPrompt(fx('claude2-permission-bash'))).toEqual({
       kind: 'permission', text: 'mkdir zz-ledge-probe', command: { lines: ['mkdir zz-ledge-probe'], ends: [21] },
-      options: ['Yes', 'Yes, and always allow access to', 'Yes, and switch to auto mode · auto mode handles these prompts for you', 'No']
+      options: ['Yes', 'Yes, and always allow access to', 'Yes, and switch to auto mode · auto mode handles these prompts for you', 'No'], autoMode: true
     });
   });
   it('detects a file-creation permission as title + file name', () => {
