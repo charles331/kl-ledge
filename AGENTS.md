@@ -117,6 +117,15 @@ Match the file you are in. Do not reformat an unrelated file: nothing enforces f
 
 Any visible change to Desktop, the island, the phone app or `ledge tui` starts from a mockup in `docs/mockups/` that **the owner** approved. Another agent's approval does not count. A state, text or interaction the mockup does not show is asked for, not invented. A purely technical fix with no visible effect needs no mockup. Before saying a Desktop screen is done: zoomed Playwright screenshots, alignment included, light and dark.
 
+## « What's up ? » video
+
+Every new user-facing feature (a new screen, action or visible flow on Desktop, the island, the phone or the TUI) ships with a « What's up ? » clip: the short video Ledge Desktop shows at its first start after the update that brings it. A purely technical fix needs none. The clip is made in the same PR as the feature, and its story is part of the mockup the owner approves; the owner approves the clip with the PR.
+
+- One folder per release: `docs/whats-up/<version>/` holds `whats-up.json` (`{ "version", "items": [{ "id", "title", "text", "video", "poster"? }] }`, French text, English optional under `en`), the clips (`<id>.mp4` or `.webm`, 1440×900, 15–45 s, no sound) and the Playwright story that records each one (`<id>.spec.ts`, master copy).
+- Record with the marketing site's pipeline: `apps/site/capture/zz-rec.ts` (`installCursor`, `Pointer`, `record(page, '<id>')` writes `<id>.mp4` and `<id>-poster.png` into `ZZ_OUT`). Copy it and the story into `apps/desktop/e2e/`, run `ZZ_OUT=$PWD/docs/whats-up/<version>/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-<id>.spec.ts --workers=1`, then delete the copies, as `apps/site/capture/run-rig.sh` does. Fake data only (the simulated daemon), French UI.
+
+`docs/whats-up/README.md` has the full contract, the spec skeleton and the rules. It is a proposal the owner may amend.
+
 ## Security
 
 - No secret in code, logs, commits or messages: `~/.ledge/token`, `LEDGE_RELAY_DEV_TOKENS`, VAPID keys, OAuth client secrets, `PRODUCTION_PUSH_TOKEN`, `TAURI_SIGNING_PRIVATE_KEY`. Config errors name the variable, never its value.
