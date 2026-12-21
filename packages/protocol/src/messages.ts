@@ -103,6 +103,8 @@ export const SessionEventSchema = z.object({
   byClose: z.literal(true).optional(),
   /** Decided: who answered, when the daemon typed it (absent: answered in the terminal, or an older daemon). */
   by: DecidedBySchema.optional(),
+  /** Decided: the note the daemon typed with a `deny` (not set when it could not be typed). */
+  note: z.string().max(NOTE_MAX).optional(),
   /** The agent's own session id when the hook names it, so the daemon can resume that conversation. */
   agentSessionId: z.string().optional()
 });

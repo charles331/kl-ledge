@@ -1054,7 +1054,8 @@ describe('server', () => {
     store.apply('a', { name: 'PermissionRequest', at: T0, source: 'hook', tool: 'Bash', text: 'mkdir zz-ledge-probe' });
     const c = await connect({ port: srv.port }); await c.next('snapshot');
     c.send({ type: 'session.decide', id: 'a', decision: 'deny', note: 'Use\npnpm' });
-    expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'permission', decision: 'deny' });
+    // The note typed rides on the decision (issue #64's card shows it), as the agent got it: on one line.
+    expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'permission', decision: 'deny', note: 'Use\npnpm' });
     expect(tmux.sent).toEqual([['keys', 'ledge-a', 'Escape'], ['keys', 'ledge-a', 'C-u'], ['text', 'ledge-a', 'Use pnpm'], ['keys', 'ledge-a', 'Enter']]);
     c.close();
   });
@@ -1408,6 +1409,8 @@ describe('server', () => {
       expect(await c.next('error', 3000)).toEqual({ type: 'error', id: 'a', message: 'denied, but the note could not be typed', request: 'session.decide', code: 'note_not_typed' });
       expect(tmux.sent).toEqual([['keys', 'ledge-a', 'Escape']]);
       expect(history.items('a').at(-1)).toMatchObject({ kind: 'permission', decision: 'deny' });
+      // The note never reached the agent: the refusal claims none.
+      expect(history.items('a').at(-1)).not.toHaveProperty('note');
       expect(store.get('a')).toMatchObject({ state: 'working' });
       expect(store.get('a')?.pending).toBeUndefined();
       c.close();

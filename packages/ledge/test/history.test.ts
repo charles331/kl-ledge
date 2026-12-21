@@ -103,6 +103,81 @@ describe('History', () => {
     expect(h.items('s')[2]).not.toHaveProperty('toAuto');
   });
 
+  describe('the decision card (issue #64)', () => {
+    it('a request names the call it asks about (PreToolUse came first), and no call twice', () => {
+      const h = new History();
+      h.record('s', ev('PreToolUse', { tool: 'Bash', text: 'ls', toolUseId: 'toolu_1' }));
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'ls' }, 1));
+      expect(h.items('s').at(-1)).toMatchObject({ kind: 'permission', toolId: 'toolu_1' });
+      // A second request for the same running call: not that call again.
+      h.record('s', ev('Decided', { source: 'daemon', decision: 'accept' }, 2));
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'pwd' }, 3));
+      expect(h.items('s').at(-1)).not.toHaveProperty('toolId');
+      // No call of that tool running: none.
+      h.record('s', ev('PermissionRequest', { tool: 'Write', text: '/w/a.ts' }, 4));
+      expect(h.items('s').at(-1)).not.toHaveProperty('toolId');
+    });
+
+    it('a request whose action ran with no decision from Ledge was answered in the terminal; a late Ledge decision corrects it', () => {
+      const h = new History();
+      h.record('s', ev('PreToolUse', { tool: 'Bash', text: 'ls', toolUseId: 'toolu_1' }));
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'ls' }, 1));
+      h.record('s', ev('PostToolUse', { tool: 'Bash', toolUseId: 'toolu_1', output: 'a' }, 2));
+      const perm = () => h.items('s').find(i => i.kind === 'permission')!;
+      expect(perm()).toMatchObject({ terminal: true });
+      expect(perm()).not.toHaveProperty('decision'); // an older reader shows nothing new
+      h.record('s', ev('Decided', { source: 'daemon', decision: 'accept', by: { kind: 'pc' } }, 3));
+      expect(perm()).toMatchObject({ decision: 'accept', by: { kind: 'pc' } });
+      expect(perm()).not.toHaveProperty('terminal');
+    });
+
+    it('the turn\'s end settles its undecided requests (and older ones) as the terminal\'s; a helper\'s at its stop; a decided one is left', () => {
+      const h = new History();
+      h.record('s', ev('UserPromptSubmit', { text: 'go' }));
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm -rf dist' }, 1)); // denied in the terminal: no call result
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'ls' }, 2));
+      h.record('s', ev('Decided', { source: 'daemon', decision: 'accept' }, 3));
+      h.record('s', ev('SubagentStart', { helperId: 'h1', text: 'look' }, 4));
+      h.record('s', ev('PermissionRequest', { tool: 'Read', text: '/x', helperId: 'h1' }, 5));
+      const perms = () => h.items('s').filter(i => i.kind === 'permission');
+      expect(perms().some(i => i.kind === 'permission' && i.terminal)).toBe(false); // nothing over yet
+      h.record('s', ev('Stop', {}, 6));
+      expect(perms().map(i => i.kind === 'permission' && i.terminal === true)).toEqual([true, false, false]);
+      h.record('s', ev('SubagentStop', { helperId: 'h1', tool: 'Explore' }, 7));
+      expect(perms().map(i => i.kind === 'permission' && i.terminal === true)).toEqual([true, false, true]);
+    });
+
+    it('a refusal keeps the note Ledge typed, and the prompt it became is marked as that note, whichever came first', () => {
+      for (const promptFirst of [true, false]) {
+        const h = new History();
+        h.record('s', ev('UserPromptSubmit', { text: 'clean up' }));
+        h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm -rf dist' }, 1));
+        const deny = ev('Decided', { source: 'daemon', decision: 'deny', by: { kind: 'pc' }, note: 'Keep dist:\nthe test relay uses it.' }, 3);
+        const said = ev('UserPromptSubmit', { text: 'Keep dist: the test relay uses it.' }, 2); // typed flat, as the adapter does
+        if (promptFirst) { h.record('s', said); h.record('s', deny); } else { h.record('s', deny); h.record('s', said); }
+        const perm = h.items('s').find(i => i.kind === 'permission')!;
+        expect(perm).toMatchObject({ decision: 'deny', note: 'Keep dist:\nthe test relay uses it.' });
+        expect(perm).not.toHaveProperty('terminal');
+        const prompts = h.items('s').filter(i => i.kind === 'prompt');
+        expect(prompts.map(p => p.kind === 'prompt' ? p.noteOf : undefined)).toEqual([undefined, perm.id]);
+        // The next prompt, even with the same words, is the person's own.
+        h.record('s', ev('UserPromptSubmit', { text: 'Keep dist: the test relay uses it.' }, 9));
+        expect(h.items('s').at(-1)).not.toHaveProperty('noteOf');
+      }
+    });
+
+    it('no note on an accept, nor a prompt taken for a note it is not', () => {
+      const h = new History();
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'ls' }));
+      h.record('s', ev('Decided', { source: 'daemon', decision: 'accept', note: 'stray' }, 1));
+      expect(h.items('s')[0]).not.toHaveProperty('note');
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm x' }, 2));
+      h.record('s', ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x' }, 3));
+      h.record('s', ev('UserPromptSubmit', { text: 'something else' }, 4));
+      expect(h.items('s').at(-1)).not.toHaveProperty('noteOf');
+    });
+  });
+
   it('a Decided keeps who decided on the permission, and none when it does not say', () => {
     const h = new History();
     h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm -rf dist' }));
