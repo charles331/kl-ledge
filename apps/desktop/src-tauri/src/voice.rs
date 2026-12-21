@@ -540,7 +540,10 @@ impl Voice {
         let session = {
             let mut i = self.inner.lock().unwrap();
             let session = i.session.take();
-            i.finishing = session.as_ref().map(|s| s.id);
+            // A second stop, or a stop after a cancel, has no session: the final pass already running keeps its claim.
+            if let Some(s) = &session {
+                i.finishing = Some(s.id);
+            }
             session
         };
         if let Some(Session { tx, mic, .. }) = session {
@@ -1544,5 +1547,42 @@ mod tests {
         assert!(!events[*idle.last().unwrap()..]
             .iter()
             .any(|(e, _)| *e == EVENT_PARTIAL));
+    }
+
+    #[test]
+    fn a_second_stop_during_the_final_pass_keeps_its_text() {
+        let r = rig("stop2", true, no_download);
+        r.slow_passes(300);
+        r.on(ModelId::Small);
+        r.voice.start();
+        r.voice.stop();
+        r.voice.stop();
+        r.wait_for(EVENT_FINAL, json!({ "text": "bonjour" }));
+        r.wait_for(EVENT_STATE, json!({ "phase": "idle" }));
+        let finals = r.index_of(EVENT_FINAL, &json!({ "text": "bonjour" }));
+        let idle = r.index_of(EVENT_STATE, &json!({ "phase": "idle" }));
+        assert_eq!(finals.len(), 1);
+        assert!(finals[0] < *idle.last().unwrap());
+    }
+
+    #[test]
+    fn a_stop_after_a_cancel_does_nothing() {
+        let r = rig("cancelstop", true, no_download);
+        r.on(ModelId::Small);
+        r.voice.start();
+        r.voice.cancel();
+        r.voice.stop();
+        std::thread::sleep(PASS_EVERY * 2);
+        assert!(!r
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(e, v)| *e == EVENT_FINAL
+                || *e == EVENT_PARTIAL
+                || v["phase"] == "transcribing"));
+        // The next dictation starts at once and works.
+        r.voice.start();
+        r.wait_for(EVENT_PARTIAL, json!({ "stable": "", "tail": "bonjour" }));
     }
 }
