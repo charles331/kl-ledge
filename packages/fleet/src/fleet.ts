@@ -4,6 +4,7 @@ import { LOCAL_MACHINE, loadMachines, machineUrl, parseMachines, probeMachine, q
 import type { TokenSource } from './token';
 import type { FleetFollowedSession, FleetForgeStatus, FleetPullRequest } from './forge';
 import { applyRoutineChange, fleetRoutines, type RoutineAsk, type RoutineFailure } from './routines';
+import { seenClones, withFoundClones } from '@ledge/protocol';
 
 type Snapshot = Extract<ServerMessage, { type: 'snapshot' }>;
 type Peer = { config: MachineConfig; client: DaemonClient; status: DaemonStatus; fresh: boolean; snapshot: Snapshot | null; previews: Map<string, string[]>;
@@ -57,6 +58,9 @@ export interface FleetOptions {
   machinesFromDaemon?: boolean;
   /** The daemon token every connection and probe presents (Ledge Desktop, the notch). Absent: no token, today's behaviour. */
   token?: TokenSource;
+  /** Issue #160: keep in the local daemon's projects the clones their origin files (withFoundClones), sending `projects.set` when
+   *  the sessions of any machine teach something new. One front does it (Ledge Desktop); off: the projects are only read. */
+  recordClones?: boolean;
 }
 
 /** An app-owned connection per host. No command is broadcast; a missing owner fails closed. */
@@ -156,6 +160,10 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   let source: 'daemon' | 'local' = 'local';
   /** The local daemon's projects (build spec §5); the last ones stay while it is down. */
   let projects: Projects | null = null;
+  /** The repositories recordClones last sent, and the projects it sent them against: it speaks again when the sessions change, or
+   *  when new projects still miss what they show (an edit elsewhere dropped a found clone). */
+  let clonesSent = '';
+  let clonesSentFor: Projects | null = null;
   /** The local daemon's island settings: undefined until it sends them, null while none was set. */
   let island: IslandPrefs | null | undefined;
   /** The local daemon's context threshold: undefined until it sends it. */
@@ -267,6 +275,23 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     state = active().map(c => { const p = peers.get(c.id)!; return { ...c, status: p.status, ready: available(p), recents: p.snapshot?.recents ?? [], sessions: stateSessions(p), launcher: p.snapshot?.launcher ?? null, version: p.snapshot?.daemon?.version, daemon: p.snapshot?.daemon, error: p.error }; });
     const next = status(); if (next !== lastStatus) { lastStatus = next; statuses.forEach(fn => fn(next)); }
     listeners.forEach(fn => fn());
+    recordClones();
+  }
+  /** Issue #160: the repositories the sessions of every machine shown point at, sent to the local daemon, which merges them into
+   *  its projects as they are (`projects.clones`): never a whole set, which could undo an edit on its way. Only to a daemon that
+   *  says `clones`, and only when they changed. */
+  function recordClones() {
+    if (!opts.recordClones || projects === null) return;
+    const local = peers.get('local');
+    if (!local || local.client.status() !== 'open' || !local.snapshot?.daemon?.clones) return;
+    const clones = seenClones([...peers.values()].filter(p => available(p) || stale(p)).flatMap(p => p.snapshot!.sessions.filter(s => !isArchived(s))
+      .map(s => ({ machineId: p.config.id, ...(s.repoId ? { repoId: s.repoId } : {}), ...(s.repoPath ? { repoPath: s.repoPath } : {}) }))));
+    // Nothing the projects do not know already: no message.
+    if (withFoundClones(projects, clones) === projects) return;
+    const key = JSON.stringify(clones);
+    if (key === clonesSent && projects === clonesSentFor) return;
+    clonesSent = key; clonesSentFor = projects;
+    local.client.send({ type: 'projects.clones', clones });
   }
   function publish() {
     if (configuring) return;
@@ -277,6 +302,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     for (const p of peers.values()) if (available(p)) for (const b of p.browsers.values()) emit({ ...b, id: qualify(p.config.id, b.id) });
     const next = status(); if (next !== lastStatus) { lastStatus = next; statuses.forEach(fn => fn(next)); }
     listeners.forEach(fn => fn());
+    recordClones();
   }
   /** Applies a confirmed list to the peers: no storage write, nothing for the overlay until `publish`. */
   function apply(next: MachineConfig[]) {
@@ -312,6 +338,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     if (m.type === 'projects') {
       if (machine !== 'local') return;
       projects = m.projects; listeners.forEach(fn => fn());
+      recordClones();
       return;
     }
     // So is the context threshold (context handover spec §3.2).

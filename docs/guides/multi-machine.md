@@ -8,6 +8,7 @@ Design validé : une liste par projet, provenance discrète dans les sessions, s
 - Le daemon reste lié au loopback. Chaque connexion distante passe par le daemon local, qui exécute la commande applicative `ledge bridge` via SSH et échange uniquement des messages Ledge sur stdin/stdout. Il ne transfère aucun port TCP.
 - Les lectures de documents et les commandes de session conservent leur machine d'origine. Un serveur indisponible ne déclenche jamais un repli silencieux vers le local.
 - Les dépôts sont regroupés par origine Git normalisée quand elle existe ; sans origine commune prouvée, les chemins restent propres à chaque machine.
+- Les projets appartiennent au daemon du PC (`~/.ledge/projects.json`) : les autres machines n'en envoient pas. Un projet range aussi les sessions des clones de ses dépôts sur les autres machines, reconnus par leur origine Git normalisée (`git@hôte:o/r` = `https://hôte/o/r`, casse ignorée) : Ledge les ajoute au projet comme « trouvés par leur origine » et les garde quand leur machine se déconnecte. Un fork (autre origine) ou un dossier sans origine n'est jamais rattaché tout seul. Chaque projet a un interrupteur pour couper ce rangement, et un clone peut en être exclu.
 - La mise à jour automatique existante vise uniquement le daemon local. Les daemons distants se mettent à jour séparément.
 
 ## Connexion distante

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { homedir, hostname } from 'node:os';
 import { basename, join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
-import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
+import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, withFoundClones, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
 import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, offersAutoMode, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf } from '@ledge/protocol';
 import type { Store } from './store.js';
 import { handBack, type History } from './history.js';
@@ -38,7 +38,8 @@ import { log } from '../log.js';
 import { paths } from '../paths.js';
 import { ensureDaemonToken, hostAllowed, requestAuthorized, selectDaemonProtocol, sessionKey, tokenEquals } from '../auth.js';
 import { readMachines, writeMachines } from './machines.js';
-import { readProjects, writeProjects } from './projects.js';
+import { localOrigins, readProjects, withLocalOrigins, writeProjects } from './projects.js';
+import { readOrigin } from './scan.js';
 import { readContextPrefs, readIsland, writeContextPrefs, writeIsland } from './island.js';
 import { readDocument } from './documents.js';
 import { createModels, type Models } from './models.js';
@@ -500,6 +501,17 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** The projects and folder rules shared by every local front (build spec §5); never sent to a remote peer. */
   let projects = readProjects(projectsFile);
   const projectsMsg = (): ServerMessage => ({ type: 'projects', projects });
+  /** Issue #160: this machine's project folders learn their Git origin, which files the sessions of their clones on the other
+   *  machines; applied to the projects as they are once read, written and broadcast only when one was learned. */
+  const learnOrigins = (): void => {
+    void localOrigins(projects, readOrigin).then(origins => {
+      const next = withLocalOrigins(projects, origins);
+      if (next === projects) return;
+      try { writeProjects(next, projectsFile); } catch (e) { log(`projects: origins not saved: ${(e as Error).message}`); return; }
+      projects = next;
+      broadcast(projectsMsg());
+    }, () => {});
+  };
   const islandFile = opts.islandFile ?? paths().island;
   /** The island's settings, set from Desktop (atelier spec §7); never sent to a remote peer. */
   let island = readIsland(islandFile);
@@ -551,6 +563,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const tellNotices = () => { if (tasksBuilt) notices.tell(noticesOf(askWatch.asks(), tasks.all())); };
   /** Every local front gets it; the phone gateway passes on only what it knows. */
   const broadcast = (msg: ServerMessage) => { for (const c of localClients) send(c, msg); gateway?.forward(msg); };
+  // Issue #160: the folders of projects saved before origins were kept learn theirs once at start.
+  learnOrigins();
   // The browsers' states reach the local fronts only: neither a phone nor a remote peer.
   emitBrowser = msg => { for (const c of localClients) send(c, msg); };
   browserLive.start();
@@ -875,7 +889,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -1842,6 +1856,15 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         const next: Projects = { projects: msg.projects.projects, rules: msg.projects.rules, ...(kept ? { order: kept } : {}), ...(placed?.length ? { sessions: placed } : {}) };
         writeProjects(next, projectsFile); // first: a failing write leaves memory unchanged and reaches the sender
         projects = next; // already validated by parseClientMessage
+        broadcast(projectsMsg());
+        return learnOrigins();
+      }
+      case 'projects.clones': {
+        // Issue #160: merged into the projects as they are now, so an edit a front sent meanwhile is never undone.
+        const next = withFoundClones(projects, msg.clones);
+        if (next === projects) return;
+        writeProjects(next, projectsFile);
+        projects = next;
         return broadcast(projectsMsg());
       }
       case 'sessions.order': {

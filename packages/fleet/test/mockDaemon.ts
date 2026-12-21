@@ -2,7 +2,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { parseClientMessage, type BrowserFrame, type BrowserLive, type ClientMessage, type DaemonInfo, type FoundRepo, type Machines, type Projects, type Recent, type RepoInfo, type ServerMessage, type Session, type ThreadItem } from '@ledge/protocol';
 
 /** `token`: like the daemon, refuse (HTTP 401) a handshake that does not offer the subprotocol `ledge.<token>`, and echo it back when it does. */
-type Folder = { entries: string[]; repos?: { name: string; branch: string }[] };
+type Folder = { entries: string[]; repos?: { name: string; branch: string; remote?: string }[] };
 
 export async function createMockDaemon(opts: { port?: number; token?: string } = {}) {
   /** Every handshake seen, refused ones included, with the subprotocols it offered (`[]` for none). */

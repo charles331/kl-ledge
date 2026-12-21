@@ -66,8 +66,9 @@ export function Projects({ ctx }: { ctx: SettingsContext }): JSX.Element {
                   {p.repos.length === 0 ? <span className="set-warn project-norepo">{c.noRepo}</span> : p.repos.map(r => {
                     const branch = branches.get(keyOf(r)) ?? null;
                     return (
-                      <span key={keyOf(r)} className="set-tag" title={`${r.path} · ${labelOf(r.machine)}${branch ? ` · ⎇ ${branch}` : ''}`}>
-                        <Icon d={branch ? ICONS.branch.d : ICONS.folder.d} size={11} />{basename(r.path)}<span className="tag-machine">{labelOf(r.machine)}</span>
+                      // A clone Ledge found by its origin (#160, option B): dashed, « VM · auto ».
+                      <span key={keyOf(r)} className={r.auto ? 'set-tag auto' : 'set-tag'} title={`${r.path} · ${labelOf(r.machine)}${branch ? ` · ⎇ ${branch}` : ''}`}>
+                        <Icon d={branch ? ICONS.branch.d : ICONS.folder.d} size={11} />{basename(r.path)}<span className="tag-machine">{labelOf(r.machine)}{r.auto ? ` · ${c.autoChip}` : ''}</span>
                       </span>
                     );
                   })}

@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Un même dépôt sur deux machines</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;650&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Issue kl-ledge/ledge#160 : un projet du PC reconnaît les clones du même dépôt sur une autre machine (la VM).
+   Base : apps/desktop/src/shell/sidebar/Tree.tsx (arbre Projets, ligne de session, « Sans projet »),
+   apps/desktop/src/projects/ProjectEditor.tsx + FolderPicker.tsx (fenêtre du projet), settings › Projets.
+   Même gabarit que docs/mockups/ledge-project-folders.html (#2). Textes du formulaire en vouvoiement, comme aujourd'hui. */
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --foreground:oklch(0.985 0 0);--card:oklch(0.205 0 0);--muted:oklch(0.269 0 0);--muted-foreground:oklch(0.708 0 0);
+  --primary:oklch(0.444 0.177 26.899);--border:#ffffff1a;--input:#ffffff26;--ring:oklch(0.556 0 0);
+  --shell:#0d0d0d;--side:#141414;--pane:#111112;--page:#000;--hover:#ffffff10;--note:#a78bfa;
+  --danger:#f87171;--warn:#fbbf24;--ok:#34d399;--coral:#ea6a58;--blue:#60a5fa;--accent:#ffffff12;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --foreground:oklch(0.145 0 0);--card:oklch(1 0 0);--muted:oklch(0.97 0 0);--muted-foreground:oklch(0.556 0 0);
+  --primary:oklch(0.505 0.213 27.518);--border:oklch(0.922 0 0);--input:oklch(0.922 0 0);--ring:oklch(0.708 0 0);
+  --shell:oklch(0.985 0 0);--side:oklch(0.975 0 0);--pane:#fff;--page:oklch(0.95 0 0);--hover:#0000000a;--note:#7c3aed;
+  --danger:#dc2626;--warn:#b45309;--ok:#059669;--coral:#cc5241;--blue:#2563eb;--accent:#0000000c;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Geist','Segoe UI',system-ui,sans-serif;background:var(--page);color:var(--foreground);font-size:13px;line-height:18px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+code,.mono{font-family:'Geist Mono',ui-monospace,Consolas,monospace;font-size:11px}
+header.bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 20px;background:var(--shell);border-bottom:1px solid var(--border)}
+header.bar h1{font-size:14px;font-weight:600;margin:0}
+header.bar .sub{color:var(--muted-foreground);font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--input);border-radius:7px;overflow:hidden}
+.seg button{padding:3px 10px;font-size:12px;color:var(--muted-foreground)}
+.seg button.on{background:var(--muted);color:var(--foreground)}
+main{padding:20px;display:flex;flex-direction:column;gap:18px;max-width:1440px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.card>h2{font-size:12.5px;font-weight:600;margin:0;padding:10px 14px 0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.card>h2 .n{font-family:'Geist Mono',monospace;font-size:11px;color:var(--muted-foreground)}
+.card .why{padding:4px 14px 8px;color:var(--muted-foreground);font-size:12px}
+.card .why b{color:var(--foreground);font-weight:500}
+.card .keys{padding:0 14px 10px;font-size:11px;color:var(--muted-foreground)}
+.tag{font-size:10.5px;border-radius:8px;padding:0 6px;border:1px solid}
+.tag.new{color:var(--note);border-color:color-mix(in srgb,var(--note) 45%,transparent)}
+.tag.a{color:var(--blue);border-color:color-mix(in srgb,var(--blue) 45%,transparent)}
+.tag.b{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,transparent)}
+.scene{border-top:1px solid var(--border);background:var(--page);padding:16px;display:flex;gap:18px;align-items:flex-start;justify-content:center;flex-wrap:wrap;overflow-x:auto}
+.cap{font-size:11px;color:var(--muted-foreground);text-align:center;margin-top:6px;max-width:600px}
+.cap.before{color:var(--danger)}
+.btn{height:28px;padding:0 11px;border-radius:7px;border:1px solid var(--input);font-size:12px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex-shrink:0;background:var(--pane)}
+.btn.sm{height:24px;padding:0 9px;font-size:11.5px}
+.btn.pri{background:var(--primary);border-color:transparent;color:#fff}
+.btn.ghost{border-color:transparent;background:none;color:var(--muted-foreground)}
+.btn.outline{background:none}
+kbd{font:10px 'Geist Mono',monospace;border:1px solid #ffffff40;border-radius:4px;padding:0 4px;opacity:.8}
+
+/* La barre latérale, onglet Projets (Tree.tsx). */
+.side{width:288px;background:var(--side);border:1px solid var(--border);border-radius:10px;padding:8px 8px 10px;display:flex;flex-direction:column;gap:1px;flex-shrink:0}
+.side .lbl{display:flex;align-items:center;height:26px;padding:0 4px 0 8px;font-size:11px;color:var(--muted-foreground)}
+.side .lbl .sp{flex:1}
+.row{display:flex;align-items:center;gap:6px;min-height:28px;padding:0 6px 0 4px;border-radius:6px;font-size:13px;color:var(--muted-foreground)}
+.row.d1{padding-left:18px}
+.row.sel{background:var(--accent);color:var(--foreground)}
+.row.flash{box-shadow:0 0 0 2px color-mix(in srgb,var(--note) 70%,transparent)}
+.row .chev{width:16px;text-align:center;font-size:9px;flex:none}
+.row .sw{width:9px;height:9px;border-radius:50%;flex:none}
+.row .none{width:9px;height:9px;border-radius:50%;border:1px dashed var(--muted-foreground);flex:none}
+.row .pm{flex:1;min-width:0;display:flex;align-items:baseline;gap:6px}
+.row .pm strong{font-weight:600;color:var(--foreground)}
+.row .pm span{font-size:11px}
+.row .bot{width:14px;height:14px;border-radius:4px;background:var(--coral);flex:none}
+.row .bot.cx{background:#6b7cf6}
+.row .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;padding:4px 0}
+.row .m strong{font-weight:500;color:var(--foreground);display:flex;align-items:center;gap:5px;white-space:nowrap}
+.row .m>span{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t{font:11px 'Geist Mono',monospace;color:var(--muted-foreground)}
+.row.off{opacity:.55}
+.btag{font:10px 'Geist Mono',monospace;color:var(--muted-foreground);border:1px solid var(--input);border-radius:5px;padding:0 4px;display:inline-flex;gap:3px;align-items:center;font-weight:400}
+/* Nouveau : la marque de machine d'une session qui ne tourne pas sur cette machine. */
+.mtag{font:10px 'Geist Mono',monospace;color:var(--foreground);background:color-mix(in srgb,var(--muted-foreground) 18%,transparent);border-radius:5px;padding:0 5px;display:inline-flex;gap:4px;align-items:center;font-weight:500}
+.mtag i{width:5px;height:5px;border-radius:50%;background:var(--ok)}
+.mtag.off i{background:transparent;border:1px solid var(--muted-foreground)}
+.cnt{min-width:18px;height:18px;padding:0 5px;border-radius:999px;display:grid;place-items:center;font:600 10px 'Geist Mono',monospace;background:color-mix(in srgb,var(--blue) 25%,transparent);color:var(--blue)}
+.attag{font-size:10.5px;font-weight:600;background:var(--warn);color:#1a1300;border-radius:5px;padding:0 5px}
+.foot-side{display:flex;align-items:center;gap:10px;padding:8px 6px 0;margin-top:6px;border-top:1px solid var(--border);font-size:11px;color:var(--muted-foreground)}
+.foot-side i{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:4px}
+.foot-side i.off{background:transparent;border:1px solid var(--muted-foreground)}
+/* Nouveau (option A) : la proposition sous une session de « Sans projet ». */
+.offer{margin:2px 6px 4px 22px;border:1px solid color-mix(in srgb,var(--note) 45%,var(--border));background:color-mix(in srgb,var(--note) 7%,transparent);border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.offer p{margin:0;color:var(--foreground)}
+.offer small{color:var(--muted-foreground);font:10.5px 'Geist Mono',monospace}
+.offer .acts{display:flex;gap:6px}
+.toast{width:288px;border:1px solid var(--input);background:var(--card);border-radius:9px;padding:8px 10px;font-size:12px;display:flex;align-items:center;gap:8px;box-shadow:0 8px 24px #0005}
+.toast span{flex:1}
+.toast button{color:var(--blue);font-weight:500}
+.tip{position:relative;display:inline-block}
+.tipb{position:absolute;left:-10px;top:-30px;background:var(--foreground);color:var(--card);font-size:11px;border-radius:6px;padding:4px 7px;white-space:nowrap;z-index:2}
+
+/* La fenêtre du projet (ProjectEditor), reprise de #2. */
+.dlg{width:600px;background:var(--card);border:1px solid var(--input);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;flex-shrink:0;box-shadow:0 12px 40px #0006}
+.dlg>.h{padding:14px 18px 6px;font-size:15px;font-weight:600;display:flex;align-items:center}
+.dlg>.h .x{margin-left:auto;color:var(--muted-foreground)}
+.body{padding:6px 18px 14px;display:flex;flex-direction:column;gap:12px}
+.lab{font-size:11.5px;color:var(--muted-foreground);font-weight:500}
+.fold{border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:9px;background:color-mix(in srgb,var(--pane) 60%,transparent)}
+.fold .top{display:flex;align-items:center;gap:8px}
+.fold .top .t{font-weight:600;font-size:12.5px}
+.req{font-size:10.5px;color:var(--note);border:1px solid color-mix(in srgb,var(--note) 45%,transparent);border-radius:8px;padding:0 6px;font-weight:500}
+.fold .hint{font-size:11.5px;color:var(--muted-foreground)}
+.subt{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-foreground);font-weight:500;display:flex;gap:6px;align-items:center}
+.subt .c{font-family:'Geist Mono',monospace;letter-spacing:0}
+.kept{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.kept li{display:flex;align-items:center;gap:9px;border:1px solid var(--border);border-radius:8px;padding:6px 8px;background:var(--pane)}
+.kept li.flash{box-shadow:0 0 0 2px color-mix(in srgb,var(--note) 70%,transparent)}
+.kept li.auto{border-style:dashed}
+.kept li.excl{opacity:.6}
+.kept .ck{color:var(--ok);font-size:12px;width:14px;text-align:center}
+.kept .main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.kept .line{display:flex;align-items:center;gap:8px;font-size:12.5px;flex-wrap:wrap}
+.kept .mach{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--muted-foreground)}
+.kept .mach i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.kept .mach i.off{background:transparent;border:1px solid var(--muted-foreground)}
+.kept .br{font:10.5px 'Geist Mono',monospace;color:var(--muted-foreground)}
+.kept code{color:var(--muted-foreground);font-size:10.5px}
+.kept .why2{font-size:11px;color:var(--note)}
+.kept .rm{color:var(--muted-foreground);width:24px;height:24px;display:grid;place-items:center;border-radius:6px}
+/* Nouveau : un dépôt (origine Git) qui regroupe ses clones. */
+.repo{border:1px solid var(--border);border-radius:9px;background:var(--pane);display:flex;flex-direction:column}
+.repo .rh{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border);font-size:12.5px}
+.repo .rh b{font-weight:500}
+.repo .rh code{color:var(--muted-foreground)}
+.repo .rh .sp{flex:1}
+.repo .cl{display:flex;align-items:center;gap:9px;padding:5px 9px 5px 22px;font-size:12px;border-bottom:1px solid var(--border)}
+.repo .cl:last-child{border-bottom:0}
+.repo .cl .mach{display:inline-flex;align-items:center;gap:5px;font-size:11px;min-width:44px}
+.repo .cl .mach i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.repo .cl .mach i.off{background:transparent;border:1px solid var(--muted-foreground)}
+.repo .cl code{flex:1;color:var(--muted-foreground);font-size:10.5px}
+.repo .cl small{font-size:11px;color:var(--muted-foreground)}
+.repo .cl small.n{color:var(--note)}
+.repo .cl.excl{opacity:.55}
+.repo .cl.excl code{text-decoration:line-through}
+.repo .cl .rm{color:var(--muted-foreground);width:22px;height:22px;display:grid;place-items:center}
+.repo .cl .lk{color:var(--blue);font-size:11px;font-weight:500}
+.switch{display:flex;align-items:flex-start;gap:9px;font-size:12px}
+.switch .tg{width:28px;height:16px;border-radius:999px;background:var(--ok);position:relative;flex:none;margin-top:1px}
+.switch .tg::after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#fff}
+.switch small{display:block;color:var(--muted-foreground);font-size:11px}
+/* Le navigateur (FolderPicker) sur la VM. */
+.picker{border:1px solid var(--input);border-radius:9px;overflow:hidden;background:var(--pane)}
+.picker .ph{display:flex;align-items:center;gap:7px;padding:6px 8px;border-bottom:1px solid var(--border);font-size:11.5px}
+.picker .msel{height:24px;border:1px solid var(--input);border-radius:6px;padding:0 8px;display:inline-flex;align-items:center;gap:6px}
+.picker .msel::after{content:"▾";font-size:9px;color:var(--muted-foreground)}
+.picker .crumb{color:var(--muted-foreground)}.picker .crumb b{color:var(--foreground);font-weight:500}
+.picker .prow{display:flex;align-items:center;gap:8px;padding:5px 9px;font-size:12px;border-bottom:1px solid var(--border)}
+.picker .prow:last-child{border-bottom:0}
+.picker .prow .nm{flex:1;display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.picker .prow small{color:var(--muted-foreground);font-size:11px}
+.picker .prow .same{font-size:10.5px;color:var(--note)}
+.picker .prow .diff{font-size:10.5px;color:var(--warn)}
+.foot{display:flex;align-items:center;gap:8px;padding:10px 18px;border-top:1px solid var(--border)}
+.foot .pv{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+.foot .fsw{width:14px;height:14px;border-radius:4px;background:var(--blue);flex-shrink:0}
+.foot .pv span{display:flex;flex-direction:column;font-size:12px}
+.foot .pv small{color:var(--muted-foreground);font-size:11px}
+/* Réglages › Projets. */
+.set{width:600px;background:var(--pane);border:1px solid var(--border);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column}
+.set h3{margin:0 0 2px;font-size:14px}
+.set .note{font-size:11.5px;color:var(--muted-foreground);margin-bottom:8px}
+.pe-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--border)}
+.pe-row .psw{width:14px;height:14px;border-radius:4px;flex-shrink:0}
+.pe-row .mn{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.chips{display:flex;gap:5px;flex-wrap:wrap}
+.chipt{font-size:11px;border:1px solid var(--input);border-radius:6px;padding:0 6px;display:inline-flex;gap:5px;align-items:center}
+.chipt .mm{color:var(--muted-foreground)}
+.chipt.auto{border-style:dashed}
+.pcnt{font-size:11.5px;color:var(--muted-foreground);white-space:nowrap}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:14px;width:100%;max-width:1240px}
+.col{border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px;align-items:center;background:var(--card)}
+.col h3{margin:0;font-size:13px;align-self:flex-start;display:flex;gap:8px;align-items:center}
+.col ul{margin:0;padding-left:18px;font-size:12px;color:var(--muted-foreground);align-self:stretch}
+.col li{margin:3px 0}.col li b{color:var(--foreground);font-weight:500}
+section.fiche{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 18px;font-size:12.5px}
+section.fiche h2{font-size:13px;margin:0 0 6px}
+section.fiche table{border-collapse:collapse;width:100%;font-size:12px}
+section.fiche td,section.fiche th{border-top:1px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top}
+section.fiche th{color:var(--muted-foreground);font-weight:500}
+section.fiche ol{margin:6px 0 0;padding-left:20px}section.fiche li{margin:6px 0}
+@media (max-width:900px){.compare{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1 id="h1"></h1><span class="sub" id="hsub"></span><span style="flex:1"></span>
+  <span class="seg" id="theme"><button data-v="dark">Sombre</button><button data-v="light">Clair</button></span>
+  <span class="seg" id="lang"><button data-v="fr">FR</button><button data-v="en">EN</button></span>
+</header>
+<main id="main"></main>
+<script>
+const T = {
+  fr: {
+    h1:'Un même dépôt sur le PC et la VM, dans un seul projet', hsub:'Issue kl-ledge/ledge#160. Deux façons de faire, à choisir par l’utilisateur.',
+    projects:'Projets', unassigned:'Sans projet', offline:'hors ligne', toi:'À toi',
+    mtagTip:m=>`Tourne sur ${m}`, mtagOffTip:m=>`${m} est déconnectée`,
+    offerP:(p,m)=>`Même dépôt que le projet ${p}, sur ${m}.`, offerAdd:p=>`Ajouter à ${p}`, offerNo:'Pas maintenant', offerNever:'Ne plus proposer',
+    toastAdded:(m,p)=>`Le dossier de ${m} a rejoint ${p}.`, undo:'Annuler',
+    editTitle:n=>`Modifier ${n}`, folders:'Dossiers du projet', required:'obligatoire',
+    foldersHint:'Les dossiers où travaillent les agents de ce projet. Ledge y range les sessions qui s’y lancent.',
+    kept:'Retenus', repos:'Dépôts', noGit:'sans Git',
+    autoTitle:'Inclure les clones de ces dépôts sur vos autres machines',
+    autoBody:'Ledge reconnaît un dépôt par son origine Git. Un clone sur la VM rejoint le projet sans rien faire.',
+    foundAuto:'trouvé par son origine', addedByYou:'ajouté par vous', exclude:'Exclure de ce projet', excluded:'exclu', reinclude:'Réinclure',
+    offMachine:m=>`${m} déconnectée · gardé`, noClone:m=>`aucun clone sur ${m}`,
+    sameOrigin:p=>`même dépôt que ${p}`, otherOrigin:'autre origine', noOrigin:'sans origine Git',
+    addBtn:'Ajouter', typedPh:m=>`Ou saisissez un chemin sur ${m}`,
+    addRepo:'Ajouter un dossier ou un dépôt', preview:(n,m)=>`${n} dépôt${n>1?'s':''} · ${m}`,
+    save:'Enregistrer', cancel:'Annuler', del:'Supprimer le projet',
+    setTitle:'Projets', setNote:'Chaque projet regroupe des dossiers ; ses sessions s’y rangent.', edit:'Modifier', delete:'Supprimer', agents:n=>`${n} agent${n>1?'s':''}`, autoChip:'auto',
+  },
+  en: {
+    h1:'One repository on the PC and the VM, in a single project', hsub:'Issue kl-ledge/ledge#160. Two ways to do it, for the user to choose.',
+    projects:'Projects', unassigned:'No project', offline:'offline', toi:'Yours',
+    mtagTip:m=>`Runs on ${m}`, mtagOffTip:m=>`${m} is disconnected`,
+    offerP:(p,m)=>`Same repository as the ${p} project, on ${m}.`, offerAdd:p=>`Add to ${p}`, offerNo:'Not now', offerNever:'Don’t suggest again',
+    toastAdded:(m,p)=>`The ${m} folder joined ${p}.`, undo:'Undo',
+    editTitle:n=>`Edit ${n}`, folders:'Project folders', required:'required',
+    foldersHint:'The folders this project’s agents work in. Ledge files the sessions started there.',
+    kept:'Kept', repos:'Repositories', noGit:'no Git',
+    autoTitle:'Include the clones of these repositories on your other machines',
+    autoBody:'Ledge recognises a repository by its Git origin. A clone on the VM joins the project with nothing to do.',
+    foundAuto:'found by its origin', addedByYou:'added by you', exclude:'Exclude from this project', excluded:'excluded', reinclude:'Include again',
+    offMachine:m=>`${m} disconnected · kept`, noClone:m=>`no clone on ${m}`,
+    sameOrigin:p=>`same repository as ${p}`, otherOrigin:'other origin', noOrigin:'no Git origin',
+    addBtn:'Add', typedPh:m=>`Or type a path on ${m}`,
+    addRepo:'Add a folder or repository', preview:(n,m)=>`${n} ${n>1?'repositories':'repository'} · ${m}`,
+    save:'Save', cancel:'Cancel', del:'Delete the project',
+    setTitle:'Projects', setNote:'Each project groups folders; its sessions are filed there.', edit:'Edit', delete:'Delete', agents:n=>`${n} agent${n>1?'s':''}`, autoChip:'auto',
+  }
+};
+let L = 'fr';
+const t = () => T[L];
+const F = () => L === 'fr';
+const svg = (d, s=13) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d.map(p=>`<path d="${p}"/>`).join('')}</svg>`;
+const I = { folder:['M3 6h6l2 2h10v11H3z'], branch:['M6 3v12','M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6','M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6','M18 9a9 9 0 0 1-9 9'], x:['M6 6l12 12','M18 6 6 18'], plus:['M12 5v14','M5 12h14'], undo:['M9 14 4 9l5-5','M4 9h10a6 6 0 0 1 0 12h-3'] };
+const ORIGIN = 'github.com/kl-ledge/ledge';
+
+/* Une ligne de session de l'arbre. o.m : la machine quand ce n'est pas le PC (la marque nouvelle). */
+const btag = b => `<span class="btag">${svg(I.branch,9)}${b}</span>`;
+const mtag = (m, off) => `<span class="mtag ${off?'off':''}" title="${off?t().mtagOffTip(m):t().mtagTip(m)}"><i></i>${m}</span>`;
+const sess = (name, task, time, o={}) => `<div class="row d1 ${o.sel?'sel':''} ${o.flash?'flash':''} ${o.off?'off':''}"><span class="chev"></span><span class="bot ${o.cx?'cx':''}"></span><span class="m"><strong>${name}${o.m?mtag(o.m,o.off):''}${o.b?btag(o.b):''}</strong><span>${task}</span></span><span class="t">${o.at?`<span class="attag">${t().toi}</span>`:o.off?t().offline:time}</span></div>`;
+const proj = (name, color, n, o={}) => `<div class="row ${o.sel?'sel':''}"><span class="chev">▾</span>${color?`<span class="sw" style="background:${color}"></span>`:'<span class="none"></span>'}<span class="pm"><strong>${name}</strong></span>${n?`<span class="cnt">${n}</span>`:''}</div>`;
+const side = (rows, o={}) => `<div class="side"><div class="lbl">${t().projects}<span class="sp"></span>${svg(I.branch,12)}&nbsp;&nbsp;${svg(I.plus,12)}</div>${rows.join('')}<div class="foot-side"><span><i></i>PC 3</span><span><i class="${o.vmOff?'off':''}"></i>VM${o.vmOff?'':' 2'}</span></div></div>`;
+const wrap = (html, cap, before) => `<div>${html}<div class="cap ${before?'before':''}">${cap}</div></div>`;
+
+/* La section des dossiers, regroupée par dépôt (option B) ou en liste (option A, comme aujourd'hui). */
+const clone = (m, path, note, o={}) => `<div class="cl ${o.excl?'excl':''}"><span class="mach"><i class="${o.off?'off':''}"></i>${m}</span><code>${path}</code><small class="${o.auto?'n':''}">${note}</small>${o.excl?`<button class="lk">${t().reinclude}</button>`:`<button class="rm" title="${t().exclude}">${svg(I.x,12)}</button>`}</div>`;
+const repo = (name, clones) => `<div class="repo"><div class="rh">${svg(I.branch,12)}<b>${name}</b><code>${ORIGIN.replace('ledge', name==='ledge'?'ledge':name)}</code><span class="sp"></span></div>${clones.join('')}</div>`;
+const keptRow = (name, path, mach, br, o={}) => `<li class="${o.flash?'flash':''}"><span class="ck">✓</span><span class="main"><span class="line"><b style="font-weight:500">${name}</b><span class="mach"><i class="${o.off?'off':''}"></i>${mach}</span><span class="br">⎇ ${br}</span>${o.why?`<span class="why2">${o.why}</span>`:''}</span><code>${path}</code></span><button class="rm">${svg(I.x,13)}</button></li>`;
+const dlg = (title, body, n, mach) => `<div class="dlg"><div class="h">${title}<span class="x">${svg(I.x,14)}</span></div><div class="body">${body}</div><div class="foot"><button class="btn ghost" style="color:var(--danger)">${t().del}</button><span class="pv"><span class="fsw"></span><span><b style="font-weight:500">ledge</b><small>${t().preview(n, mach)}</small></span></span><button class="btn ghost">${t().cancel}</button><button class="btn pri">${t().save} <kbd>Ctrl ↵</kbd></button></div></div>`;
+const foldSec = (inner, sub) => `<section class="fold"><div class="top"><span class="t">${t().folders}</span><span class="req">${t().required}</span></div><span class="hint">${t().foldersHint}</span><span class="subt">${sub}</span>${inner}<div><button class="btn sm outline">${svg(I.plus,12)}${t().addRepo}</button></div></section>`;
+const autoSwitch = () => `<div class="switch"><span class="tg"></span><span>${t().autoTitle}<small>${t().autoBody}</small></span></div>`;
+
+function cards(){
+  const x = t(), C = [], fr = F();
+  const P = '~/Workspace/ledge', V = '/home/dev/src/ledge';
+  /* 1. Ce que l'utilisateur voit aujourd'hui, et ce qu'il attend. */
+  C.push({title:fr?'Le besoin : la session de la VM tombe dans « Sans projet »':'The need: the VM session lands in “No project”', tag:'',
+    why:fr?`Aujourd’hui, le projet <b>ledge</b> ne connaît que <code>PC ${P}</code>. Otto travaille dans le même dépôt cloné sur la VM (<code>${V}</code>), et Ledge le range dans <b>Sans projet</b> : rien ne dit qu’il vient de la VM. Après #160, quelle que soit l’option : Otto est rangé dans <b>ledge</b> et sa ligne porte une <b>marque de machine</b> « VM » (pastille verte = connectée), juste après le nom, avant la branche. Les sessions du PC n’ont pas de marque : la machine de Ledge est l’implicite. La marque sert partout, pas seulement dans les projets mixtes.`
+      :`Today the <b>ledge</b> project only knows <code>PC ${P}</code>. Otto works in the same repository cloned on the VM (<code>${V}</code>), and Ledge files it under <b>No project</b>: nothing says it comes from the VM. After #160, whichever option: Otto is filed under <b>ledge</b> and its row carries a <b>machine mark</b> “VM” (green dot = connected), right after the name, before the branch. PC sessions have no mark: Ledge’s own machine is the default. The mark shows everywhere, not only in mixed projects.`,
+    keys:fr?'Nouveau : side.machineTag (infobulle « Tourne sur {m} » / « {m} est déconnectée »)':'New: side.machineTag (tooltip “Runs on {m}” / “{m} is disconnected”)',
+    scene: wrap(side([proj('ledge','#60a5fa',1), sess('Pim',(F()?'Tests e2e':'e2e tests'),'2 min',{b:'main',at:true}), proj(x.unassigned,null,1), sess('Otto',(F()?'Fusion des PR':'Merging PRs'),'4 min',{b:'main'})]), fr?'Aujourd’hui : Otto (VM) dans « Sans projet », sans marque':'Today: Otto (VM) in “No project”, no mark', true)
+      + wrap(side([proj('ledge','#60a5fa',2), sess('Pim',(F()?'Tests e2e':'e2e tests'),'2 min',{b:'main',at:true}), sess('Otto',(F()?'Fusion des PR':'Merging PRs'),'4 min',{b:'main',m:'VM',sel:true}), proj(x.unassigned,null,0)]), fr?'Après : Otto dans ledge, marqué VM':'After: Otto in ledge, marked VM')
+      + wrap(`<div class="side" style="width:288px;padding-top:40px"><div class="row d1 sel"><span class="chev"></span><span class="bot"></span><span class="m"><strong>Otto<span class="tip">${mtag('VM')}<span class="tipb">${x.mtagTip('VM')} · ${V}</span></span>${btag('main')}</strong><span>${F()?"Fusion des PR":"Merging PRs"}</span></span><span class="t">4 min</span></div></div>`, fr?'Survol de la marque : la machine et le chemin · zoom':'Hovering the mark: the machine and the path · zoom')});
+
+  /* 2. Option A : proposé. */
+  C.push({title:fr?'Option A — Ledge propose, vous ajoutez':'Option A — Ledge suggests, you add', tag:'a',
+    why:fr?`Le projet reste une liste de dossiers (machine + chemin), comme aujourd’hui. Quand une session de « Sans projet » travaille dans un dépôt qui a <b>la même origine Git</b> qu’un dossier d’un projet, une proposition s’affiche sous sa ligne : « Même dépôt que le projet ledge, sur VM. » avec <b>Ajouter à ledge</b>, <b>Pas maintenant</b> (elle revient à la prochaine session) et <b>Ne plus proposer</b> (pour ce dossier). « Ajouter » met <code>VM ${V}</code> dans les dossiers du projet : la session y passe aussitôt, entourée un instant, et un toast permet d’<b>Annuler</b>. Pour défaire plus tard : le × du dossier dans la fenêtre du projet (comme aujourd’hui) ; le dossier ajouté y dit « même dépôt que ${P} ».`
+      :`The project stays a list of folders (machine + path), as today. When a “No project” session works in a repository with <b>the same Git origin</b> as one of a project’s folders, a suggestion shows under its row: “Same repository as the ledge project, on VM.” with <b>Add to ledge</b>, <b>Not now</b> (it comes back with the next session) and <b>Don’t suggest again</b> (for that folder). “Add” puts <code>VM ${V}</code> in the project’s folders: the session moves there at once, outlined for a moment, and a toast offers <b>Undo</b>. To undo later: the folder’s × in the project window (as today); the added folder says “same repository as ${P}” there.`,
+    keys:fr?'Nouveaux : side.sameRepo.offer, .add, .notNow, .never, .added (toast), projects.sameOrigin · Repris : undo':'New: side.sameRepo.offer, .add, .notNow, .never, .added (toast), projects.sameOrigin · Reused: undo',
+    scene: wrap(side([proj('ledge','#60a5fa',1), sess('Pim',(F()?'Tests e2e':'e2e tests'),'2 min',{b:'main'}), proj(x.unassigned,null,1), sess('Otto',(F()?'Fusion des PR':'Merging PRs'),'4 min',{b:'main',m:'VM'}), `<div class="offer"><p>${x.offerP('ledge','VM')}</p><small>${ORIGIN}</small><div class="acts"><button class="btn sm pri">${x.offerAdd('ledge')}</button><button class="btn sm ghost">${x.offerNo}</button></div><button class="btn sm ghost" style="align-self:flex-start;padding:0;height:18px;font-size:11px">${x.offerNever}</button></div>`]), fr?'La proposition, sous la session de la VM':'The suggestion, under the VM session')
+      + `<div style="display:flex;flex-direction:column;gap:10px">${wrap(side([proj('ledge','#60a5fa',2), sess('Pim',(F()?'Tests e2e':'e2e tests'),'2 min',{b:'main'}), sess('Otto',(F()?'Fusion des PR':'Merging PRs'),'4 min',{b:'main',m:'VM',flash:true}), proj(x.unassigned,null,0)]), fr?'Ajouté : Otto passe dans ledge':'Added: Otto moves to ledge')}<div class="toast">${svg(I.folder,13)}<span>${x.toastAdded('VM','ledge')}</span><button>${x.undo}</button></div></div>`
+      + wrap(dlg(x.editTitle('ledge'), foldSec(`<ul class="kept">${keptRow('ledge', P, 'PC', 'main')}${keptRow('ledge', V, 'VM', 'main', {why:x.sameOrigin(P), flash:true})}</ul>`, `${x.kept} <span class="c">· 2</span>`), 2, 'PC, VM'), fr?'Dans la fenêtre du projet : le dossier de la VM, retirable par ×':'In the project window: the VM folder, removable with ×')});
+
+  /* 3. Option B : automatique. */
+  C.push({title:fr?'Option B — automatique : un projet regroupe des dépôts, sur toutes vos machines':'Option B — automatic: a project groups repositories, on all your machines', tag:'b',
+    why:fr?`C’est ce que promettait <code>docs/multi-machine.md</code> (« regroupés par origine Git normalisée »). Dans la fenêtre du projet, les dossiers retenus se regroupent <b>par dépôt</b> : le nom, l’origine, puis une ligne par clone et par machine. Le clone du PC est « ajouté par vous » ; celui de la VM est « <b>trouvé par son origine</b> » (violet de liaison), sans rien faire : Otto est rangé dans ledge dès qu’il démarre. Un nouveau clone ou worktree du même dépôt, sur n’importe quelle machine, suit le même chemin. Un interrupteur en tête permet de l’éteindre pour ce projet (on revient alors à l’option A). Pour défaire un clone : × « Exclure de ce projet » ; la ligne reste, barrée, avec <b>Réinclure</b>, pour que Ledge ne le reprenne pas au prochain démarrage.`
+      :`This is what <code>docs/multi-machine.md</code> promised (“grouped by normalised Git origin”). In the project window, kept folders are grouped <b>by repository</b>: the name, the origin, then one line per clone and machine. The PC clone is “added by you”; the VM one is “<b>found by its origin</b>” (link violet), with nothing to do: Otto is filed under ledge as soon as it starts. A new clone or worktree of the same repository, on any machine, goes the same way. A switch at the top turns it off for this project (back to option A). To undo a clone: × “Exclude from this project”; the line stays, struck through, with <b>Include again</b>, so Ledge doesn’t take it back on the next start.`,
+    keys:fr?'Nouveaux : projects.repos, .autoClones (titre + phrase), .foundAuto, .addedByYou, .exclude, .excluded, .reinclude':'New: projects.repos, .autoClones (title + sentence), .foundAuto, .addedByYou, .exclude, .excluded, .reinclude',
+    scene: wrap(dlg(x.editTitle('ledge'), foldSec(`${autoSwitch()}${repo('ledge',[clone('PC',P,x.addedByYou), clone('VM',V,x.foundAuto,{auto:true})])}`, `${x.repos} <span class="c">· 1</span>`), 1, 'PC, VM'), fr?'Le dépôt et ses deux clones':'The repository and its two clones')
+      + wrap(dlg(x.editTitle('ledge'), foldSec(`${autoSwitch()}${repo('ledge',[clone('PC',P,x.addedByYou), clone('VM',V,x.excluded,{excl:true})])}`, `${x.repos} <span class="c">· 1</span>`), 1, 'PC'), fr?'Le clone de la VM exclu : barré, Réinclure':'The VM clone excluded: struck through, Include again')});
+
+  /* 4. Cas limites. */
+  const vmPicker = `<div class="picker"><div class="ph"><span class="msel">VM</span><span class="crumb">~ / <b>src</b></span></div>
+    <div class="prow"><span class="nm">${svg(I.folder)}ledge <small>⎇ main</small><span class="same">${x.sameOrigin('PC')}</span></span><button class="btn sm">${x.addBtn}</button></div>
+    <div class="prow"><span class="nm">${svg(I.folder)}ledge-fork <small>⎇ main</small><span class="diff">${x.otherOrigin} · github.com/dev/ledge</span></span><button class="btn sm">${x.addBtn}</button></div>
+    <div class="prow"><span class="nm">${svg(I.folder)}scratch <small>${x.noGit}</small></span><button class="btn sm">${x.addBtn}</button></div></div>`;
+  C.push({title:fr?'Cas limites : sans origine, autre origine, VM déconnectée':'Edge cases: no origin, other origin, VM disconnected', tag:'',
+    why:fr?`<b>Sans origine Git</b> (dépôt local, ou dossier sans Git) : rien n’est reconnu, ni proposé (A) ni pris (B) ; la session reste dans « Sans projet » et s’ajoute à la main, comme aujourd’hui. <b>Autre origine</b> (un fork <code>github.com/dev/ledge</code>) : ce n’est pas le même dépôt, rien n’est proposé ni pris ; dans le navigateur, la ligne le dit en ambre et reste ajoutable à la main. L’origine se compare normalisée : <code>git@github.com:kl-ledge/ledge.git</code> et <code>https://github.com/kl-ledge/ledge</code> sont le même dépôt. <b>VM déconnectée</b> : ses sessions sont masquées, comme aujourd’hui ; le projet <b>garde</b> son clone, marqué « VM déconnectée · gardé », et rien n’est retiré.`
+      :`<b>No Git origin</b> (local repository, or a folder without Git): nothing is recognised, neither suggested (A) nor taken (B); the session stays in “No project” and is added by hand, as today. <b>Other origin</b> (a fork <code>github.com/dev/ledge</code>): not the same repository, nothing is suggested or taken; in the browser its line says so in amber and can still be added by hand. Origins are compared normalised: <code>git@github.com:kl-ledge/ledge.git</code> and <code>https://github.com/kl-ledge/ledge</code> are the same repository. <b>VM disconnected</b>: its sessions are hidden, as today; the project <b>keeps</b> its clone, marked “VM disconnected · kept”, and nothing is removed.`,
+    keys:fr?'Nouveaux : picker.sameOrigin, picker.otherOrigin, projects.offMachine · Repris : picker.noGit, side.offline':'New: picker.sameOrigin, picker.otherOrigin, projects.offMachine · Reused: picker.noGit, side.offline',
+    scene: wrap(`<div style="width:560px">${vmPicker}</div>`, fr?'Le navigateur sur la VM : même dépôt, autre origine, sans Git':'The browser on the VM: same repository, other origin, no Git')
+      + wrap(side([proj('ledge','#60a5fa',1), sess('Pim',(F()?'Tests e2e':'e2e tests'),'2 min',{b:'main'}), proj(x.unassigned,null,1), sess('Ida',(F()?'Essai local':'Local trial'),'9 min',{m:'VM'})]), fr?'Sans origine : Ida reste dans « Sans projet », sans proposition':'No origin: Ida stays in “No project”, no suggestion')
+      + wrap(side([proj('ledge','#60a5fa',1), sess('Pim',(F()?'Tests e2e':'e2e tests'),'2 min',{b:'main'})], {vmOff:true}) + `<div style="height:10px"></div><div style="width:420px">${repo('ledge',[clone('PC',P,x.addedByYou), clone('VM',V,x.offMachine('VM'),{off:true})])}</div>`, fr?'VM déconnectée : Otto masqué, le clone gardé (option B ; en A, la ligne dit pareil)':'VM disconnected: Otto hidden, the clone kept (option B; in A, the line says the same)')});
+
+  /* 5. Réglages › Projets. */
+  C.push({title:fr?'Réglages › Projets : chaque clone avec sa machine':'Settings › Projects: each clone with its machine', tag:'',
+    why:fr?`Les pastilles de dossiers disent déjà la machine (« ledge PC »). Le clone de la VM s’ajoute à côté. En option B, un clone trouvé par son origine a une bordure en pointillé et le mot « auto » ; en A, c’est une pastille ordinaire. Le compte d’agents compte ceux des deux machines.`
+      :`Folder chips already say the machine (“ledge PC”). The VM clone sits next to it. In option B, a clone found by its origin has a dashed border and the word “auto”; in A it is an ordinary chip. The agent count counts both machines.`,
+    keys:fr?'Nouveau (B) : settings.projects.autoChip':'New (B): settings.projects.autoChip',
+    scene: wrap(`<div class="set"><h3>${x.setTitle}</h3><span class="note">${x.setNote}</span>
+      <div class="pe-row"><span class="psw" style="background:#60a5fa"></span><span class="mn"><b style="font-weight:500">ledge</b><span class="chips"><span class="chipt">${svg(I.branch,10)}ledge<span class="mm">PC</span></span><span class="chipt auto">${svg(I.branch,10)}ledge<span class="mm">VM · ${x.autoChip}</span></span></span></span><span class="pcnt">${x.agents(2)}</span><button class="btn ghost sm">${x.edit}</button><button class="btn ghost sm">${x.delete}</button></div>
+      <div class="pe-row"><span class="psw" style="background:#34d399"></span><span class="mn"><b style="font-weight:500">Paper</b><span class="chips"><span class="chipt">${svg(I.branch,10)}paper-rendering<span class="mm">PC</span></span><span class="chipt">${svg(I.branch,10)}paper-fonts<span class="mm">PC</span></span></span></span><span class="pcnt">${x.agents(1)}</span><button class="btn ghost sm">${x.edit}</button><button class="btn ghost sm">${x.delete}</button></div></div>`, fr?'Option B (en A : la pastille VM sans pointillé ni « auto »)':'Option B (in A: the VM chip without dashes or “auto”)')});
+
+  /* 6. Les deux options côte à côte. */
+  C.push({title:fr?'A ou B : ce que chacune change':'A or B: what each one changes', tag:'',
+    why:fr?'Le reste (marque de machine, cas limites, Réglages) vaut pour les deux.':'The rest (machine mark, edge cases, Settings) holds for both.', keys:'—',
+    scene: `<div class="compare"><div class="col"><h3><span class="tag a">A</span>${fr?'Proposé':'Suggested'}</h3><ul>
+      <li>${fr?'<b>Un clic par clone</b> et par machine ; rien ne bouge sans vous.':'<b>One click per clone</b> and machine; nothing moves without you.'}</li>
+      <li>${fr?'Un nouveau worktree sur la VM dans un autre dossier redemande.':'A new worktree on the VM in another folder asks again.'}</li>
+      <li>${fr?'Le modèle de données ne change pas (machine + chemin) ; il faut l’origine des sessions de la VM.':'The data model doesn’t change (machine + path); it needs the origin of VM sessions.'}</li>
+      <li>${fr?'Une proposition de plus dans la barre latérale.':'One more suggestion in the sidebar.'}</li></ul></div>
+      <div class="col"><h3><span class="tag b">B</span>${fr?'Automatique':'Automatic'}</h3><ul>
+      <li>${fr?'<b>Rien à faire</b> : c’est ce que l’utilisateur de #160 attendait.':'<b>Nothing to do</b>: what the #160 user expected.'}</li>
+      <li>${fr?'Les worktrees et les nouveaux clones suivent aussi.':'Worktrees and new clones follow too.'}</li>
+      <li>${fr?'Le projet retient une origine par dépôt, et des exclusions ; plus de travail côté daemon.':'The project keeps one origin per repository, and exclusions; more daemon work.'}</li>
+      <li>${fr?'Une surprise possible : un clone de test sur la VM rejoint le projet (l’exclure le règle).':'A possible surprise: a test clone on the VM joins the project (excluding it settles it).'}</li></ul></div></div>`});
+  return C;
+}
+
+function fiche(){
+  return `<section class="fiche"><h2>Fiche de transmission (dev-front, dev-back)</h2><table>
+  <tr><th>Point</th><th>Règle</th></tr>
+  <tr><td>Marque de machine</td><td>Sur la ligne de session de l’arbre (Tree.tsx), après le nom et ses marques, avant <code>BranchTag</code> : <code>.st-mtag</code> avec le nom de la machine (Réglages › Machines) quand <code>splitId(s.id).machine !== 'local'</code>. Pastille verte = connectée ; creuse = déconnectée. Infobulle : « Tourne sur {m} » + chemin. Ne cède pas la place comme la branche (flex:none).</td></tr>
+  <tr><td>Origine</td><td>Chaque session (toutes machines) porte l’origine Git normalisée de son dossier : hôte + chemin, sans <code>.git</code>, sans utilisateur, <code>git@h:o/r</code> = <code>https://h/o/r</code>, casse ignorée. Pas d’origine = pas de rattachement. Nouveau champ dans <code>@ledge/protocol</code> d’abord.</td></tr>
+  <tr><td>Rangement</td><td><code>projectOf</code> garde le test machine + chemin en premier. A : rien d’autre ; la proposition vient de la comparaison d’origine. B : si aucun dossier ne correspond, une session dont l’origine égale celle d’un dossier du projet (et dont le clone n’est pas exclu) y est rangée.</td></tr>
+  <tr><td>Données (B)</td><td>Un projet retient pour chaque dépôt son origine, ses clones ajoutés et ses exclusions <code>{machine, path}</code> ; l’interrupteur par projet. Le daemon du PC reste le seul à tenir les projets.</td></tr>
+  <tr><td>Déconnexion</td><td>Rien n’est retiré quand une machine se déconnecte ; ses clones restent listés, pastille creuse, « {m} déconnectée · gardé ».</td></tr>
+  <tr><td>Textes</td><td>FR · EN dans les objets <code>T</code> de cette page (clés nommées sous chaque carte). Desktop : <code>apps/desktop/src/i18n/fr.ts</code> / <code>en.ts</code>.</td></tr>
+  </table>
+  <h2 style="margin-top:14px">Questions pour l’utilisateur (recommandation en premier)</h2>
+  <ol>
+    <li><b>Automatique ou proposé</b> : B) automatique, avec un interrupteur par projet et l’exclusion d’un clone (recommandé : c’est ce qu’attendait la personne de #160 et ce que promettait la doc, et les worktrees suivent) ; A) Ledge propose sous la session, vous ajoutez.</li>
+    <li><b>La marque de machine</b> sur les sessions : A) sur toute session qui ne tourne pas sur le PC (recommandé : la même règle partout) ; B) seulement dans un projet qui a des clones sur plusieurs machines.</li>
+    <li><b>Un fork</b> (autre origine) : A) jamais rattaché tout seul, ajoutable à la main (recommandé) ; B) proposé aussi, comme « dépôt voisin ».</li>
+    <li><b>« Laisser Ledge faire »</b> à la création d’un projet, qui parcourt déjà chaque machine : A) il retient d’office les clones des autres machines du même dépôt (recommandé avec B) ; B) il les montre décochés.</li>
+    <li><b>Les textes nouveaux</b> (sous chaque carte) : d’accord ?</li>
+  </ol></section>`;
+}
+
+function render(){
+  const x = t();
+  document.getElementById('h1').textContent = x.h1;
+  document.getElementById('hsub').textContent = x.hsub;
+  const lbl = { a:'A', b:'B' };
+  document.getElementById('main').innerHTML = cards().map((c,i)=>`<article class="card" id="s${i+1}"><h2><span class="n">${i+1}</span>${c.title}${c.tag?`<span class="tag ${c.tag}">${F()?'option':'option'} ${lbl[c.tag]}</span>`:''}</h2><div class="why">${c.why}</div><div class="keys">${c.keys!=='—'?'<code>'+c.keys+'</code>':''}</div><div class="scene">${c.scene}</div></article>`).join('') + fiche();
+}
+function set(kind, v){
+  if (kind==='theme') document.documentElement.dataset.theme = v; else { L = v; document.documentElement.lang = v; }
+  document.querySelectorAll(`#${kind} button`).forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  render();
+}
+document.getElementById('theme').addEventListener('click', e => { if (e.target.dataset.v) set('theme', e.target.dataset.v); });
+document.getElementById('lang').addEventListener('click', e => { if (e.target.dataset.v) set('lang', e.target.dataset.v); });
+const qs = new URLSearchParams(location.search);
+set('theme', qs.get('theme')==='light'?'light':'dark'); set('lang', qs.get('lang')==='en'?'en':'fr');
+</script>
+</body>
+</html>

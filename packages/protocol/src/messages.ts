@@ -20,7 +20,7 @@ import { SshAliasSchema } from './ssh.js';
 import { MachinesSchema } from './machines.js';
 import { PeerNameSchema, PeerStatusSchema } from './peer.js';
 import { IslandPrefsSchema } from './island.js';
-import { ProjectsSchema, SESSION_ORDER_MAX } from './projects.js';
+import { ProjectsSchema, SeenCloneSchema, SEEN_CLONES_MAX, SESSION_ORDER_MAX } from './projects.js';
 import { ThreadItemSchema } from './thread.js';
 import { DecidedBySchema, DecisionSchema, NOTE_MAX } from './decisions.js';
 import { DeviceNameSchema, MobileRecoveryEventSchema, MobileStateSchema, RelayUrlSchema } from './mobile.js';
@@ -131,6 +131,7 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Answers `session.commands`: the slash commands a session's agent offers. */ commands: z.boolean().optional(),
   /** Takes `/peer` links and answers `peer.status` and `peer.name.set` (cross-machine sessions, spec 2026-12-02). */ peer: z.boolean().optional(),
   /** Takes `approval` on an OMP `session.launch` (auto mode). */ ompApproval: z.boolean().optional(),
+  /** Takes `projects.clones` (#160): a client (the fleet) sends it only when this is set. */ clones: z.boolean().optional(),
   /** Follows Antigravity CLI (`agy`) sessions: a `session.launch` with `tool: 'agy'` is understood (an older daemon refuses it). */ agy: z.boolean().optional(),
   /** Its home folder, so a client shows the folders under it as `~` (absent from older daemons). */ home: z.string().optional(), mobile: z.boolean().optional(),
   /** Answers `openrig.status` and `openrig.act`: drives OpenRig on its machine. */ openrig: z.boolean().optional(),
@@ -230,7 +231,9 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
    *  never in an `error` message, which the launch form reads as a failed launch. */
   z.object({ type: z.literal('folder.listing'), path: z.string(), parent: z.string().nullable(), entries: z.array(z.string()), error: z.string().optional(),
     /** The request this answers, when it carried one. */ requestId: z.string().optional(),
-    /** Those `entries` that are Git repositories, with their branch (the short commit when HEAD is detached). */ repos: z.array(z.object({ name: z.string(), branch: z.string() })).optional() }),
+    /** Those `entries` that are Git repositories, with their branch (the short commit when HEAD is detached) and (#160) their
+     *  origin normalised like `FoundRepo.remote`, absent without one or from an older daemon. */
+    repos: z.array(z.object({ name: z.string(), branch: z.string(), remote: z.string().optional() })).optional() }),
   /** What an `action.run` came to: `row` the action as the daemon resolved it (its summary, its risk); `reason` why it was not
    *  done, with `code` (`refused`: not possible now; `agent`: a session may not run it; `confirm_required`: destructive, ask
    *  again; `failed`: the handler turned it down; a free string, as an `error`'s). */
@@ -424,6 +427,10 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('machines.set'), machines: MachinesSchema }),
   /** Replaces the local daemon's projects and rules as a whole; refused unless valid. */
   z.object({ type: z.literal('projects.set'), projects: ProjectsSchema }),
+  /** Issue #160: the repositories the sessions of every machine show (seenClones), merged by the local daemon into its projects as
+   *  they are (withFoundClones), never a whole set that could undo an edit; answered by `projects` when something changed. Sent
+   *  only to a daemon whose snapshot says `clones`. */
+  z.object({ type: z.literal('projects.clones'), clones: z.array(SeenCloneSchema).max(SEEN_CLONES_MAX) }),
   /** Issue #16: one project's sessions' order (its id, or NO_PROJECT ''), as session keys (placeSessions); answered by `projects`. */
   z.object({ type: z.literal('sessions.order'), project: z.string().max(64), ids: z.array(z.string().min(1).max(300)).max(SESSION_ORDER_MAX) }),
   /** Replaces the island's settings as a whole; refused unless valid. */

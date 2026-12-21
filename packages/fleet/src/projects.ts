@@ -1,8 +1,9 @@
-import { normalizePath, SESSION_PLACES_MAX, type Project, type Projects, type Repo, type Rule, type SessionPlace } from '@ledge/protocol';
+import { normalizePath, SESSION_PLACES_MAX, seenClones, withFoundClones as foundClones, type Project, type Projects, type Repo, type Rule, type Session, type SessionPlace } from '@ledge/protocol';
 
 const sameFolder = (a: { machine: string; path: string }, b: { machine: string; path: string }) => a.machine === b.machine && a.path === b.path;
 
 export { projectOf } from '@ledge/protocol';
+
 
 /** Adds a project, or replaces the one with its id where it stands. */
 export function withProject(state: Projects, project: Project): Projects {
@@ -54,4 +55,12 @@ export function newProjectId(name: string, taken: readonly string[]): string {
   const used = new Set(taken);
   if (!used.has(slug)) return slug;
   for (let n = 2; ; n++) if (!used.has(`${slug}-${n}`)) return `${slug}-${n}`;
+}
+
+type Seen = Pick<Session, 'machineId' | 'cwd' | 'repoId' | 'repoPath'>;
+
+/** Issue #160: the protocol's withFoundClones on what the sessions show (seenClones); the local daemon applies the same merge
+ *  to `projects.clones`, so a front never sends it a whole set. */
+export function withFoundClones(state: Projects, sessions: readonly Seen[]): Projects {
+  return foundClones(state, seenClones(sessions));
 }

@@ -13,7 +13,7 @@ export function createDesktopFleet(opts: { url?: string; WebSocketImpl?: unknown
   return createFleetClient(
     loadMachines('desktop'),
     (c) => createDaemonClient({ url: (c.url ?? LOCAL_URL).replace(LOCAL_URL, opts.url ?? LOCAL_URL), ...(opts.WebSocketImpl ? { WebSocketImpl: opts.WebSocketImpl as never } : {}), ...backoff, token: c.token }),
-    { prefix: 'desktop', keepStale: true, machinesFromDaemon: true, token: daemonTokenSource() },
+    { prefix: 'desktop', keepStale: true, machinesFromDaemon: true, token: daemonTokenSource(), recordClones: true },
   );
 }
 

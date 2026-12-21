@@ -1,4 +1,5 @@
-import { readdir as fsReaddir } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { readdir as fsReaddir, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { FoundRepo } from '@ledge/protocol';
 import { headBranch, inspectRepos, readGitFile } from './repos.js';
@@ -78,6 +79,38 @@ async function remoteOf(dir: string, dotIsFile: boolean, readFile: (p: string) =
     const url = originUrl(await readFile(join(gitDir, 'config')));
     return url ? repositoryId(url) : undefined;
   } catch { return undefined; }
+}
+
+/** Issue #160: the normalised origin of the repository at `dir` (its own `.git`, a folder or a file), undefined when it is none or
+ *  has no origin; read without running git, for the folder browser. */
+export async function originOfRepo(dir: string, readFile: (p: string) => Promise<string> = p => readGitFile(p)): Promise<string | undefined> {
+  let dot;
+  try { dot = await stat(join(dir, '.git')); } catch { return undefined; }
+  return dot.isFile() || dot.isDirectory() ? remoteOf(dir, dot.isFile(), readFile) : undefined;
+}
+
+/** `git args` in `cwd`: its exit code (null on an error or a timeout) and output. */
+export type GitRun = (cwd: string, args: string[]) => Promise<{ code: number | null; stdout: string }>;
+export const gitRun: GitRun = (cwd, args) => new Promise(res => {
+  execFile('git', args, { cwd, timeout: 3000, maxBuffer: 64 * 1024 }, (err, stdout) =>
+    res({ code: !err ? 0 : typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : null, stdout: String(stdout) }));
+});
+
+/**
+ * Issue #160 (review): the origin of the repository at `dir` as git itself resolves it (an `include.path` or `includeIf` config
+ * counted): the normalised origin; `null` only when git accepts the repository (`rev-parse --git-dir`) and answers cleanly that
+ * `remote.origin.url` is not set (its remote was removed); undefined when it cannot be told (no repository there, a folder out of
+ * reach, a repository git refuses (safe.directory), git missing, an error, a timeout, a URL that is no remote Ledge compares), so
+ * a stored origin is kept.
+ */
+export async function readOrigin(dir: string, git: GitRun = gitRun): Promise<string | null | undefined> {
+  try { await stat(join(dir, '.git')); } catch { return undefined; }
+  const run = (args: string[]) => git(dir, args).catch(() => ({ code: null, stdout: '' }));
+  // A repository git refuses (dubious ownership) answers `config --get` with 1 too: only one it accepts can say « not set ».
+  if ((await run(['rev-parse', '--git-dir'])).code !== 0) return undefined;
+  const r = await run(['config', '--get', 'remote.origin.url']);
+  if (r.code === 1 && !r.stdout.trim()) return null;
+  return r.code === 0 ? repositoryId(r.stdout) : undefined;
 }
 
 /** The manifests a repository may be named by (#22), in this order: the first one present counts. */
