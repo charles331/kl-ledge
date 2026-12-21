@@ -18,9 +18,41 @@ const PathSchema = z.string().max(4096).refine(p => p.startsWith('/') && p === n
 /** A folder as a project holds it: absolute, normalized (`normalizePath`), at most 4096 characters. */
 export const FolderPathSchema = PathSchema;
 
-/** A folder on one machine: a Git repository or a plain folder (the branch is detected when shown, never stored). */
-export const RepoSchema = z.object({ machine: MachineIdSchema, path: PathSchema });
+/**
+ * Issue #160: a Git remote as Ledge compares repositories across machines, host and path without credentials, port, query or
+ * `.git`: `git@github.com:kl-ledge/ledge.git` and `https://github.com/kl-ledge/ledge` are both `github.com/kl-ledge/ledge`.
+ * Undefined for what is no remote (a local path, a `file:` URL). The case is kept for display; `sameOrigin` ignores it.
+ */
+export function normalizeOrigin(remote: string): string | undefined {
+  const value = remote.trim();
+  try {
+    const url = new URL(value);
+    if (!['https:', 'http:', 'ssh:', 'git:'].includes(url.protocol)) return undefined;
+    return `${url.hostname.toLowerCase()}${url.pathname.replace(/\.git\/?$/, '').replace(/\/$/, '')}`;
+  } catch {
+    const scp = value.match(/^(?:[^@\s]+@)?([a-zA-Z0-9.-]+):([^\s]+)$/);
+    return scp ? `${scp[1]!.toLowerCase()}/${scp[2]!.replace(/\.git$/, '').replace(/\/$/, '')}` : undefined;
+  }
+}
+/** Whether two normalized origins (`normalizeOrigin`, a session's `repoId`) name the same repository: case aside. */
+export const sameOrigin = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+/** A normalized origin as a project keeps it: `host/path`, at most 500 characters. */
+export const RepoOriginSchema = z.string().min(3).max(500);
+
+/**
+ * A folder on one machine: a Git repository or a plain folder (the branch is detected when shown, never stored).
+ * Issue #160: `origin`, the folder's normalized Git origin when known (absent: no remote, or not read yet), which a session of
+ * another clone of the same repository is filed by; `auto`, a clone Ledge found by its origin (« trouvé par son origine »), not
+ * one the user added. Both optional: a daemon or a front from before #160 neither sends nor needs them.
+ */
+export const RepoSchema = z.object({ machine: MachineIdSchema, path: PathSchema, origin: RepoOriginSchema.optional(), auto: z.boolean().optional() });
 export type Repo = z.infer<typeof RepoSchema>;
+/** A clone left out of a project (« Exclure de ce projet », #160): its machine and folder. Ledge files nothing under it by origin
+ *  and never finds it again; « Réinclure » removes it from the list. */
+export const ExcludedCloneSchema = z.object({ machine: MachineIdSchema, path: PathSchema });
+export type ExcludedClone = z.infer<typeof ExcludedCloneSchema>;
+/** The most clones a project keeps excluded. */
+export const EXCLUDED_CLONES_MAX = 50;
 
 /** A project's name: trimmed, 1 to 80 characters. */
 export const ProjectNameSchema = z.string().trim().min(1).max(80);
@@ -33,7 +65,12 @@ export const ProjectSchema = z.object({
   name: ProjectNameSchema,
   color: ProjectColorSchema,
   description: z.string().max(500).default(''),
-  repos: z.array(RepoSchema).max(50)
+  repos: z.array(RepoSchema).max(50),
+  /** Issue #160, option B: the project takes, on every machine, the sessions of the clones of its repositories (same origin).
+   *  Absent or true: on; false: off for this project, only its folders count. */
+  autoClones: z.boolean().optional(),
+  /** Issue #160: the clones left out by the user; absent: none. */
+  excluded: z.array(ExcludedCloneSchema).max(EXCLUDED_CLONES_MAX).optional()
 });
 export type Project = z.infer<typeof ProjectSchema>;
 
@@ -180,6 +217,27 @@ export function placeSessions(current: readonly string[], wanted: readonly strin
 
 const under = (cwd: string, path: string) => path === '/' || cwd === path || cwd.startsWith(`${path}/`);
 
+/** Whether a project takes the clones of its repositories by their origin (#160): on unless switched off. */
+export const takesClones = (p: Pick<Project, 'autoClones'>): boolean => p.autoClones !== false;
+
+/** Whether a folder on a machine (a session's `cwd`, or its repository's main worktree `repoPath`) lies in a clone the project
+ *  excluded (#160). */
+export function isExcluded(p: Pick<Project, 'excluded'>, machine: string, ...paths: (string | undefined)[]): boolean {
+  return !!p.excluded?.some(x => x.machine === machine && paths.some(path => path !== undefined && under(normalizePath(path), x.path)));
+}
+
+/**
+ * The project that takes a session by its origin (#160, option B): the first, in the projects' order, that has a repository with
+ * the session's origin (`repoId`), takes clones (`takesClones`) and did not exclude the session's folder or repository. `null`
+ * without an origin (no remote, or a daemon from before the field): a fork, whose origin differs, is never taken.
+ */
+export function projectByOrigin(session: Pick<Session, 'machineId' | 'cwd' | 'repoId' | 'repoPath'>, state: Pick<Projects, 'projects'>): string | null {
+  if (!session.repoId) return null;
+  const machine = session.machineId ?? 'local';
+  const found = state.projects.find(p => takesClones(p) && p.repos.some(r => sameOrigin(r.origin, session.repoId)) && !isExcluded(p, machine, session.cwd, session.repoPath));
+  return found?.id ?? null;
+}
+
 /** A session's id as its own daemon gives it: the fleet qualifies it (`<machine>:<encoded id>`) when it sets `machineId`. */
 export function ownSessionId(s: Pick<Session, 'id' | 'machineId'>): string {
   const prefix = `${s.machineId}:`;
@@ -190,9 +248,10 @@ export function ownSessionId(s: Pick<Session, 'id' | 'machineId'>): string {
 /**
  * The project a session belongs to (build spec §5): the one it was put in on its own (#127), if still there; otherwise, among
  * the repos and rules of the session's machine whose folder holds its `cwd`, the deepest wins; on the same folder a rule (the
- * user put the agent away) wins over a repo. `null`: no project. Without `id` (a folder, not a session) only folders count.
+ * user put the agent away) wins over a repo; otherwise (#160) the project that takes it by its origin (`projectByOrigin`).
+ * `null`: no project. Without `id` (a folder, not a session) the placements of single sessions do not count.
  */
-export function projectOf(session: Pick<Session, 'machineId' | 'cwd'> & { id?: string }, state: Projects): string | null {
+export function projectOf(session: Pick<Session, 'machineId' | 'cwd'> & Partial<Pick<Session, 'repoId' | 'repoPath'>> & { id?: string }, state: Projects): string | null {
   const machine = session.machineId ?? 'local';
   const cwd = normalizePath(session.cwd);
   const known = new Set(state.projects.map(p => p.id));
@@ -206,5 +265,5 @@ export function projectOf(session: Pick<Session, 'machineId' | 'cwd'> & { id?: s
     ...state.rules.filter(r => r.machine === machine && known.has(r.project)).map(r => ({ project: r.project, path: r.path, rule: true }))
   ].filter(c => under(cwd, c.path));
   candidates.sort((x, y) => y.path.length - x.path.length || Number(y.rule) - Number(x.rule));
-  return candidates[0]?.project ?? null;
+  return candidates[0]?.project ?? projectByOrigin(session, state);
 }
