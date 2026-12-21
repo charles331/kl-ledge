@@ -11,7 +11,7 @@ import { cancelVoiceDownload, useVoice } from '../voice/store';
 import type { DeviceInfo, ModelId, VoiceDownload, VoiceLang, VoiceProbe } from '../voice/types';
 import { Card, Row, Segmented, SwitchRow } from './controls';
 import { DictationConfirm, DOWNLOAD_ICON } from './DictationConfirm';
-import { cpuFallback, driveOf, formatSize, freeAfter, percentOf, progressLine, shortGpu } from './dictationFormat';
+import { cpuFallback, driveOf, refusalText, formatSize, freeAfter, percentOf, progressLine, shortGpu } from './dictationFormat';
 import { takenByLedge } from './globalShortcuts';
 import { comboOf, shownKeys } from './Island';
 import type { SettingsContext } from './SettingsPage';
@@ -88,7 +88,7 @@ export function Dictation({ ctx }: { ctx: SettingsContext }): JSX.Element {
   const start = async (model: ModelId) => {
     setRefusal(null);
     const text = await voiceDownload('start', model);
-    if (text !== null) setRefusal({ text, model });
+    if (text !== null) setRefusal({ text: refusalText(text, 'download', t), model });
   };
   const confirmed = (model: ModelId) => {
     const was = confirm;
@@ -111,7 +111,7 @@ export function Dictation({ ctx }: { ctx: SettingsContext }): JSX.Element {
     // The model must be out of memory before its file goes.
     await voiceUnload();
     const text = await voiceDeleteModel(prefs.model);
-    if (text !== null) setRefusal({ text, model: prefs.model });
+    if (text !== null) setRefusal({ text: refusalText(text, 'delete', t), model: prefs.model });
     refresh();
   };
 
@@ -202,7 +202,9 @@ function ModelRows({ prefs, probe, switching, refusal, ctx, onChange, onDelete, 
   const { t } = useI18n();
   const c = t.settings.dictation;
   const { setPrefs } = useDictationPrefs();
-  const { status } = useVoice();
+  const { status, phase, error } = useVoice();
+  // The model failed to load (or to transcribe): said on its row, with what to do (spec §5.4: never silent).
+  const engineError = phase === 'error' && error === 'engine' ? c.engineFailed : null;
   const m = prefs.model;
   const target = switching?.model ?? refusal?.model ?? null;
   const buttons = (busy: boolean) => <>
@@ -216,7 +218,7 @@ function ModelRows({ prefs, probe, switching, refusal, ctx, onChange, onDelete, 
   return (
     <>
       {target === null ? (
-        <Row label={c.model} hint={<span className="dict-ok"><Icon d={CHECK} size={12} /> {c.modelReady(c.models[m], c.files[m], c.sizes[m])}</span>}>
+        <Row label={c.model} error={engineError} hint={<span className="dict-ok"><Icon d={CHECK} size={12} /> {c.modelReady(c.models[m], c.files[m], c.sizes[m])}</span>}>
           <span className="set-inline">{buttons(false)}</span>
         </Row>
       ) : (
@@ -356,7 +358,7 @@ function Usage({ ctx, keys }: { ctx: SettingsContext; keys: readonly string[] })
   const micHint: ReactNode = meter === 'mic-blocked' ? <>{tr.dictateBlocked} <button type="button" className="dict-link" onClick={openMicPrivacy}>{tr.dictateOpenWindows}</button></>
     : meter === 'no-device' ? `${nd.text}${nd.where}${nd.end}`
     : c.micHint;
-  const meterError = meter !== null && meter !== 'mic-blocked' && meter !== 'no-device' ? meter : null;
+  const meterError = meter !== null && meter !== 'mic-blocked' && meter !== 'no-device' ? refusalText(meter, 'meter', t) : null;
   const lit = meter === null ? Math.round(Math.min(1, Math.sqrt(Math.max(0, level)) * 2.4) * BARS.length) : 0;
 
   return (

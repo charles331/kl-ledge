@@ -68,7 +68,8 @@ pub struct VoiceDownload {
     pub total: u64,
     pub bps: u64,
     pub state: DownloadState,
-    /// `network`, `checksum` or `disk` when `state` is `error`.
+    /// `network`, `checksum` or `disk` when `state` is `error`; `engine` when the downloaded model was verified but did not
+    /// load (a switch keeps the current model).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<&'static str>,
 }
@@ -786,10 +787,13 @@ impl Voice {
             d.control.load(Ordering::SeqCst) == Control::Run as u8
         };
         let (state, error) = match &result {
-            Ok(DownloadEnd::Done) => {
-                self.switch_to(model);
-                (DownloadState::Done, None)
-            }
+            Ok(DownloadEnd::Done) => match self.switch_to(model) {
+                Ok(()) => (DownloadState::Done, None),
+                Err(e) => {
+                    eprintln!("ledge-voice: switching to {model:?} failed: {e}");
+                    (DownloadState::Error, Some("engine"))
+                }
+            },
             Ok(DownloadEnd::Paused) if resumed => {
                 // Resumed after the thread saw the pause: carry on from the part.
                 self.inner.lock().unwrap().download = None;
@@ -824,27 +828,27 @@ impl Voice {
 
     /// A verified model while dictation is on: it is loaded, then the model it replaces is deleted (spec §5.1 board
     /// 4b). The load is silent and the engines swap only once the new one is in memory, so dictation keeps working on
-    /// the current model meanwhile.
-    fn switch_to(&self, model: ModelId) {
+    /// the current model meanwhile. A load that fails leaves the current model in use and is answered, so the page can say so.
+    fn switch_to(&self, model: ModelId) -> Result<(), String> {
         let _one = self.loading.lock().unwrap();
         let (generation, want_gpu) = {
             let i = self.inner.lock().unwrap();
             let Some(c) = i.config.as_ref().filter(|_| i.enabled) else {
-                return;
+                return Ok(());
             };
             if i.engine.as_ref().is_some_and(|e| e.model == model) {
-                return;
+                return Ok(());
             }
             (i.generation, c.accel == Accel::Gpu)
         };
         let Some(backend) = &self.backend else {
-            return;
+            return Ok(());
         };
         match backend.load(&self.dir.join(spec(model).file), want_gpu) {
             Ok((transcriber, accel, reason)) => {
                 let mut i = self.inner.lock().unwrap();
                 if !Self::still_on(&i, generation) {
-                    return;
+                    return Ok(());
                 }
                 let previous = i
                     .engine
@@ -865,9 +869,9 @@ impl Voice {
                 if let Some(old) = previous.filter(|&old| old != model) {
                     let _ = ledge_voice::delete(&self.dir, old);
                 }
+                Ok(())
             }
-            // The current model stays; the page sees the failure when it reloads the new one.
-            Err(e) => eprintln!("ledge-voice: switching to {model:?} failed: {e}"),
+            Err(e) => Err(e),
         }
     }
 
@@ -1135,11 +1139,16 @@ mod tests {
         /// How long a model load and a pass take.
         load_delay: Mutex<Duration>,
         pass_delay: Mutex<Duration>,
+        /// Model files whose load fails, as a corrupt file of the right size would.
+        broken: Mutex<Vec<PathBuf>>,
     }
 
     impl Backend for Fake {
         fn load(&self, path: &Path, want_gpu: bool) -> Result<Loaded, String> {
             std::thread::sleep(*self.load_delay.lock().unwrap());
+            if self.broken.lock().unwrap().iter().any(|b| b == path) {
+                return Err("invalid model file".into());
+            }
             self.loads.lock().unwrap().push(path.to_path_buf());
             let accel = if want_gpu { Accel::Gpu } else { Accel::Cpu };
             let pass = *self.pass_delay.lock().unwrap();
@@ -1409,6 +1418,30 @@ mod tests {
     }
 
     #[test]
+    fn a_switch_whose_model_does_not_load_is_reported_and_keeps_the_current_one() {
+        let r = rig("swapfail", true, fake_download);
+        r.on(ModelId::Small);
+        r.fake
+            .broken
+            .lock()
+            .unwrap()
+            .push(r.dir.join(spec(ModelId::Turbo).file));
+        r.voice.download_start(ModelId::Turbo).unwrap();
+        r.wait_for(
+            EVENT_DOWNLOAD,
+            json!({ "model": "turbo", "state": "error", "error": "engine" }),
+        );
+        assert!(!r.has(EVENT_DOWNLOAD, &json!({ "state": "done" })));
+        let status = r.voice.status();
+        assert_eq!(status.loaded, Some(ModelId::Small));
+        assert!(status.models.small);
+        assert_eq!(
+            status.download.map(|d| (d.state, d.error)),
+            Some((DownloadState::Error, Some("engine")))
+        );
+    }
+
+    #[test]
     fn download_done_of_the_other_model_swaps_and_deletes_the_old_one() {
         let r = rig("swap", true, fake_download);
         r.on(ModelId::Small);
@@ -1517,7 +1550,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         r.voice.configure(config(ModelId::Small));
         drop(busy);
-        switch.join().unwrap();
+        switch.join().unwrap().unwrap();
         let loaded = r.voice.status().loaded.unwrap();
         assert_eq!(loaded, ModelId::Turbo);
         assert!(ledge_voice::present(&r.dir, loaded));
@@ -1539,7 +1572,7 @@ mod tests {
         r.wait_for(EVENT_STATE, json!({ "phase": "listening" }));
         assert!(asked.elapsed() < Duration::from_millis(200));
         assert_eq!(r.voice.status().loaded, Some(ModelId::Small));
-        switch.join().unwrap();
+        switch.join().unwrap().unwrap();
         assert!(!r.has(EVENT_STATE, &json!({ "phase": "loading" })));
         assert_eq!(r.voice.status().loaded, Some(ModelId::Turbo));
         r.wait_for(EVENT_PARTIAL, json!({ "stable": "", "tail": "bonjour" }));

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DaemonClient } from '@ledge/fleet';
 import type { ClientMessage, ServerMessage, Session } from '@ledge/protocol';
@@ -448,6 +448,25 @@ describe('local dictation in the reply field (docs/mockups/voice-dictation, boar
     expect(bridge.openMicPrivacy).toHaveBeenCalledTimes(1);
     // Acted on, the notice goes.
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('a model that fails shows a notice with the way to Settings, never the engine\'s words', async () => {
+    await on();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('state', { phase: 'error', error: 'engine', detail: 'failed to decode' });
+    const notice = screen.getByRole('status');
+    expect(notice).toHaveTextContent('Dictation failed: the model is not responding. If it happens again, delete it and download it again in Settings › Dictation.');
+    expect(notice).not.toHaveTextContent('failed to decode');
+    fireEvent.click(within(notice).getByRole('button', { name: 'Settings › Dictation' }));
+    expect(dispatch).toHaveBeenCalledWith({ type: 'settings', section: 'dictation' });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('a model file gone shows a notice with the way to Settings', async () => {
+    await on();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('state', { phase: 'error', error: 'model-missing' });
+    expect(screen.getByRole('status')).toHaveTextContent('The dictation model cannot be found. Download it again in Settings › Dictation.');
   });
 
   it('the notice belongs to the field that tried: an error of another field\'s dictation shows none here', async () => {

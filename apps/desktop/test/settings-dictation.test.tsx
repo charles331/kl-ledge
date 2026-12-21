@@ -262,14 +262,25 @@ describe('the download (board 3)', () => {
     expect(bridge.calls).toContain('voiceDownload "start" "turbo"');
   });
 
-  it('a refused start shows the shell\'s words in the same place', async () => {
+  it('a refused start says why in the catalogue\'s words, in the same place', async () => {
     mocked.voiceDownload.mockImplementation(async (a: string) => (a === 'start' ? 'another download is running' : null));
     const { user } = await open();
     await user.click(sw());
     await waitFor(() => expect(within(dialog()).getByRole('button', { name: 'Download and turn on' })).toBeEnabled());
     await user.click(within(dialog()).getByRole('button', { name: 'Download and turn on' }));
-    expect(await page().findByRole('alert')).toHaveTextContent('another download is running');
+    expect(await page().findByRole('alert')).toHaveTextContent('Another model download is still finishing. Try again in a moment.');
+    expect(page().queryByText(/another download is running/)).toBeNull();
     expect(screen.getByText('Downloading the model · failed')).toBeVisible();
+  });
+
+  it('a start refused with words the page does not know shows the generic line, never the shell\'s English', async () => {
+    mocked.voiceDownload.mockImplementation(async (a: string) => (a === 'start' ? 'Access is denied. (os error 5)' : null));
+    const { user } = await open();
+    await user.click(sw());
+    await waitFor(() => expect(within(dialog()).getByRole('button', { name: 'Download and turn on' })).toBeEnabled());
+    await user.click(within(dialog()).getByRole('button', { name: 'Download and turn on' }));
+    expect(await page().findByRole('alert')).toHaveTextContent('Dictation did not respond. Try again in a moment.');
+    expect(page().queryByText(/os error/)).toBeNull();
   });
 });
 
@@ -424,6 +435,48 @@ describe('ready (boards 4 and 4b)', () => {
     await waitFor(() => expect(bridge.calls).toContain('voiceDownload "cancel"'));
     await waitFor(() => expect(screen.queryByText(/Switching to the Light model/)).toBeNull());
     expect(loadDictationPrefs()).toMatchObject({ enabled: true, model: 'turbo' });
+  });
+
+  it('a refused delete says so in the catalogue\'s words', async () => {
+    mocked.voiceStatus.mockResolvedValue(READY());
+    vi.mocked(tauri.voiceDeleteModel).mockResolvedValueOnce('The process cannot access the file because it is being used by another process. (os error 32)');
+    const { user } = await open({ enabled: true });
+    await user.click(await screen.findByRole('button', { name: 'Delete the model' }));
+    expect(await page().findByText('The model could not be deleted. Try again in a moment.')).toBeVisible();
+    expect(page().queryByText(/os error/)).toBeNull();
+  });
+
+  it('a meter the shell refuses in its own words shows the catalogue\'s line on the Microphone row', async () => {
+    mocked.voiceStatus.mockResolvedValue(READY());
+    mocked.voiceMeter.mockImplementation(async (on: boolean) => (on ? 'engine unavailable' : null));
+    await open({ enabled: true });
+    const row = (await screen.findByRole('combobox', { name: 'Microphone' })).closest('.set-row') as HTMLElement;
+    await waitFor(() => expect(row).toHaveTextContent('Dictation is not available in this version of Ledge.'));
+    expect(row).not.toHaveTextContent('engine unavailable');
+  });
+
+  it('a model that fails to load says so on the Model row, with what to do', async () => {
+    mocked.voiceStatus.mockResolvedValue(READY());
+    await open({ enabled: true });
+    const row = (await screen.findByText(/Accurate · large-v3-turbo · 1.6 GB/)).closest('.set-row') as HTMLElement;
+    expect(row).not.toHaveTextContent('The model does not load.');
+    emit('state', { phase: 'error', error: 'engine', detail: 'invalid model file' });
+    expect(row).toHaveTextContent('The model does not load. Delete it, then download it again.');
+    expect(row).not.toHaveTextContent('invalid model file');
+    emit('state', { phase: 'idle' });
+    expect(row).not.toHaveTextContent('The model does not load.');
+  });
+
+  it('a switch whose new model does not load says the current one stays', async () => {
+    mocked.voiceStatus.mockResolvedValue(READY());
+    await open({ enabled: true });
+    await screen.findByText(/Accurate · large-v3-turbo · 1.6 GB/);
+    // The shell keeps the failed download in its status, as for any download error.
+    const failed: VoiceDownload = { model: 'small', done: 487_601_967, total: 487_601_967, bps: 0, state: 'error', error: 'engine' };
+    mocked.voiceStatus.mockResolvedValue({ ...READY(), models: { turbo: true, small: true }, download: failed });
+    emit('download', failed);
+    expect(await page().findByRole('alert')).toHaveTextContent('The new model does not load. The current one stays in use: try again, or cancel.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
   });
 
   it('Supprimer le modèle turns dictation off', async () => {

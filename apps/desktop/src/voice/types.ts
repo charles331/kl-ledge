@@ -22,8 +22,8 @@ export interface VoiceDownload {
   total: number;
   bps: number;
   state: DownloadState;
-  /** Present only when `state` is `error`. */
-  error?: 'network' | 'checksum' | 'disk';
+  /** Present only when `state` is `error`; `engine` when a verified model did not load (a switch keeps the current one). */
+  error?: 'network' | 'checksum' | 'disk' | 'engine';
 }
 
 /** The engine's own English words for why the model runs on the CPU although the GPU was asked for. */

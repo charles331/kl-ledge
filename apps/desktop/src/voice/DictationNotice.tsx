@@ -7,14 +7,14 @@ const WARN = ['M12 3l10 18H2z', 'M12 10v5', 'M12 18h.01'];
 
 /**
  * What stopped a dictation, above the field (spec §5.2, board 5 state 06): Windows refusing desktop apps the microphone, with
- * the button to its privacy page, or no microphone at all, whose « Réglages › Dictée » opens the section where one is chosen.
- * The engine's own failures have no notice on the board and show none.
+ * the button to its privacy page; or no microphone, a model that failed or a model file gone, whose « Réglages › Dictée » opens
+ * the section where that is put right. A failure is never silent (spec §5.4).
  */
 export function DictationNotice({ error, onOpenWindowsSettings, onOpenSettings }: { error: VoiceError | undefined; onOpenWindowsSettings(): void; onOpenSettings(): void }): JSX.Element | null {
   const { t } = useI18n();
   const tr = t.session.reply;
-  if (error !== 'mic-blocked' && error !== 'no-device') return null;
-  const nd = tr.dictateNoDevice;
+  if (!error) return null;
+  const nd = error === 'engine' ? tr.dictateEngine : error === 'model-missing' ? tr.dictateModelMissing : tr.dictateNoDevice;
   return (
     <div className="cw-notice" role="status">
       <span className="cw-notice-icon"><Icon d={WARN} size={15} /></span>

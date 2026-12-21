@@ -501,8 +501,15 @@ export const en: Messages = {
       errors: {
         network: 'The connection was cut. The download will resume where it stopped.',
         checksum: 'The file received does not match the expected model. It was deleted.',
-        disk: 'Not enough space on the disk.'
+        disk: 'Not enough space on the disk.',
+        engine: 'The new model does not load. The current one stays in use: try again, or cancel.'
       },
+      refusals: {
+        busy: 'Another model download is still finishing. Try again in a moment.',
+        delete: 'The model could not be deleted. Try again in a moment.',
+        other: 'Dictation did not respond. Try again in a moment.'
+      },
+      engineFailed: 'The model does not load. Delete it, then download it again.',
       pause: 'Pause', resume: 'Resume', cancel: 'Cancel', retry: 'Try again',
       progressLabel: 'Downloading the model',
       downloadNote: 'You can leave this page: the reply field’s mic shows the progress too. Ledge checks the file once downloaded.',
@@ -1203,6 +1210,8 @@ export const en: Messages = {
       dictateOff: 'Dictation off', dictateOffLink: 'turn it on in Settings',
       dictateBlocked: 'Windows does not let desktop apps use the microphone.', dictateOpenWindows: 'Open Windows settings',
       dictateNoDevice: { text: 'No microphone found. Plug one in or choose one in ', where: 'Settings › Dictation', end: '.' },
+      dictateEngine: { text: 'Dictation failed: the model is not responding. If it happens again, delete it and download it again in ', where: 'Settings › Dictation', end: '.' },
+      dictateModelMissing: { text: 'The dictation model cannot be found. Download it again in ', where: 'Settings › Dictation', end: '.' },
       noNote: 'This agent takes no message with a refusal: deny with N.', tooLong: (max) => `A note holds ${max} characters at most.`
     },
     slash: {

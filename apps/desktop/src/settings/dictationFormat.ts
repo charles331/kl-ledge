@@ -1,6 +1,15 @@
 import type { Messages } from '../i18n/messages';
 import type { Accel, VoiceDownload, VoiceProbe, VoiceStatus } from '../voice/types';
 
+/** Rust's refusal texts the page knows, by what was asked. The shell answers in English and with free `io::Error` text: none
+ *  of it reaches the screen; an unknown one shows the catalogue's generic line for what was asked. */
+export function refusalText(text: string, asked: 'download' | 'delete' | 'meter', t: Messages): string {
+  const c = t.settings.dictation;
+  if (text === 'another download is running') return c.refusals.busy;
+  if (text === 'engine unavailable' || text === 'dictation is not built into this version') return c.unavailable;
+  return asked === 'delete' ? c.refusals.delete : c.refusals.other;
+}
+
 /** Whether the engine runs on the CPU although the GPU was asked for (no Vulkan, no Vulkan device, a failed GPU load): the
  *  shell gives a reason only then, so a model still loaded as the CPU was asked before a change to the GPU is not one. */
 export const cpuFallback = (status: VoiceStatus | null | undefined, asked: Accel): boolean =>

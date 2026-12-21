@@ -543,8 +543,15 @@ export const fr = {
       errors: {
         network: 'La connexion a été coupée. Le téléchargement reprendra où il s’était arrêté.',
         checksum: 'Le fichier reçu ne correspond pas au modèle attendu. Il a été supprimé.',
-        disk: 'Pas assez de place sur le disque.'
-      } as Record<'network' | 'checksum' | 'disk', string>,
+        disk: 'Pas assez de place sur le disque.',
+        engine: 'Le nouveau modèle ne se charge pas. Le modèle actuel reste utilisé : réessayez, ou annulez.'
+      } as Record<'network' | 'checksum' | 'disk' | 'engine', string>,
+      refusals: {
+        busy: 'Un autre téléchargement du modèle se termine. Réessayez dans un instant.',
+        delete: 'Le modèle n’a pas pu être supprimé. Réessayez dans un instant.',
+        other: 'La dictée n’a pas répondu. Réessayez dans un instant.'
+      },
+      engineFailed: 'Le modèle ne se charge pas. Supprimez-le, puis téléchargez-le de nouveau.',
       pause: 'Pause', resume: 'Reprendre', cancel: 'Annuler', retry: 'Réessayer',
       progressLabel: 'Téléchargement du modèle',
       downloadNote: 'Vous pouvez quitter cette page : le micro du champ de réponse montre aussi la progression. Ledge vérifie le fichier une fois téléchargé.',
@@ -1282,6 +1289,8 @@ export const fr = {
       dictateOff: 'Dictée désactivée', dictateOffLink: 'l’activer dans Réglages',
       dictateBlocked: 'Windows ne laisse pas les applications de bureau utiliser le micro.', dictateOpenWindows: 'Ouvrir les réglages de Windows',
       dictateNoDevice: { text: 'Aucun micro trouvé. Branchez-en un ou choisissez-en un dans ', where: 'Réglages › Dictée', end: '.' },
+      dictateEngine: { text: 'La dictée a échoué : le modèle ne répond pas. Si cela se répète, supprimez-le et téléchargez-le de nouveau dans ', where: 'Réglages › Dictée', end: '.' },
+      dictateModelMissing: { text: 'Le modèle de dictée est introuvable. Téléchargez-le de nouveau dans ', where: 'Réglages › Dictée', end: '.' },
       noNote: 'Cet agent ne prend pas de message avec un refus : refusez avec N.', tooLong: (max: number) => `Une note tient en ${max} caractères au plus.`
     },
     slash: {
