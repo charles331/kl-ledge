@@ -56,7 +56,8 @@ export interface Fleet {
    *  daemon does not send projects (null); `unknown` until it speaks. A machine removed is gone. The same Map until one changes. */
   remoteProjects(): ReadonlyMap<string, RemoteProjects>;
   /** Asks `machine`'s daemon to replace its projects (`next` qualified, as remoteProjects gives them): edit, delete or reorder a
-   *  project there. Applied on its broadcast. Throws when invalid, `DaemonOffline` when not connected, `DaemonOutdated` unless online. */
+   *  project there. Applied on its broadcast. Throws when invalid, `ForeignFolder` when it adds a folder, rule or placement of another
+   *  machine (this PC's above all), `DaemonOffline` when not connected, `DaemonOutdated` unless online. */
   setRemoteProjects(machine: string, next: Projects): void;
   /** Issue #16: one project's sessions in a new order (its id, or NO_PROJECT ''; `ids` as placeSessions gives them), kept by the local
    *  daemon and applied on its `projects` broadcast. Throws `DaemonOffline` when not connected, `DaemonOutdated` when it never sent projects. */
