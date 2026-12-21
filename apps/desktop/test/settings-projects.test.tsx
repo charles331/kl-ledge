@@ -66,6 +66,13 @@ describe('Settings › Projects: the list', () => {
     expect(saved()).toEqual([]);
   });
 
+  it('#160, card 5: a clone Ledge found by its origin is a dashed chip, « NAS · auto »', async () => {
+    const O = 'github.com/me/pay';
+    await open({ ...STATE, projects: [LEDGE, { ...PAYMENT, repos: [{ machine: 'local', path: '/w/pay', origin: O }, { machine: 'nas', path: '/srv/pay', origin: O, auto: true }] }, DOCS] });
+    const chips = [...screen.getByRole('article', { name: 'Payment Service' }).querySelectorAll('.repo-chips .set-tag')];
+    expect(chips.map(c => [c.textContent, c.className])).toEqual([['payLocal', 'set-tag'], ['payNAS · auto', 'set-tag auto']]);
+  });
+
   it('« Edit » opens the project editor on that project', async () => {
     const { user } = await open();
     await user.click(project('Ledge').getByRole('button', { name: 'Edit Ledge' }));
