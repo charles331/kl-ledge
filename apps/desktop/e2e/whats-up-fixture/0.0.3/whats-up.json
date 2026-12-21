@@ -1,0 +1,6 @@
+{
+  "version": "0.0.3",
+  "items": [
+    { "id": "seat-detail", "title": "La fiche d’un siège", "text": "Clique sur un siège de la topologie : son rôle, sa session et ses actions au même endroit.", "video": "seat-detail.webm" }
+  ]
+}

@@ -1,4 +1,4 @@
-// « Nouvelle session » from the phone (refonte mobile M2 §9, docs/mobile-launch-contract.md): only a project's folders of this PC,
+// « Nouvelle session » from the phone (refonte mobile M2 §9, docs/contracts/mobile-launch-contract.md): only a project's folders of this PC,
 // the passkey over that very launch, and the new session's id in the result.
 import { describe, it, expect, afterEach } from 'vitest';
 import { randomUUID } from 'node:crypto';

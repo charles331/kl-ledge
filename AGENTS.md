@@ -22,7 +22,7 @@ Talk to the owner in French. Code, comments, commit messages and these files sta
 | `apps/desktop/src-tauri` | `ledge-desktop` | The Tauri shell. Member of the Cargo workspace |
 | `openrig/` | | The `ledge-dev` rig spec. Not a package. See below |
 | `scripts/`, `test/` | | Release scripts and their vitest files (`vitest.scripts.config.ts`) |
-| `docs/` | | Specs, plans, mockups, the tour |
+| `docs/` | | `adr/` (architecture decisions), `recette/` (tests by hand on the owner's machine), `contracts/` (phone↔daemon contracts), `guides/` (the user guide, multi-machine), `ide-workspace/`, `superpowers/{specs,plans}`, `mockups/`, `whats-up/`, the tour |
 
 Workspace: `pnpm-workspace.yaml` (`packages/*`, `apps/*`). Package manager is `pnpm@10.12.1` (`packageManager` in the root `package.json`). Internal packages (`protocol`, `fleet`, `ui`, `seal`, `mobile`) are private and stay at `0.1.0`. `pnpm version:set` does not stamp them: they ship only inside a released artifact, which carries the version (`CONTRIBUTING.md`, `scripts/set-version.mjs`).
 
@@ -36,7 +36,7 @@ corepack enable
 pnpm install --frozen-lockfile
 ```
 
-`pnpm install` runs esbuild's install script, which `onlyBuiltDependencies` in `pnpm-workspace.yaml` allows (pnpm 10.12 ignores the later name `allowBuilds`). `pnpm ignored-builds` lists none.
+`pnpm install` runs esbuild's install script, which `onlyBuiltDependencies` in `pnpm-workspace.yaml` allows (pnpm 10.12 ignores the later name `allowBuilds`). lefthook's is in `ignoredBuiltDependencies`: it would write into `.git/hooks`, shared by every worktree.
 
 `pnpm --filter @ledge/protocol build` does not fail: that package has no `build` script, and pnpm exits 0 with "None of the selected packages has a build script".
 
@@ -117,6 +117,15 @@ Match the file you are in. Do not reformat an unrelated file: nothing enforces f
 
 Any visible change to Desktop, the island, the phone app or `ledge tui` starts from a mockup in `docs/mockups/` that **the owner** approved. Another agent's approval does not count. A state, text or interaction the mockup does not show is asked for, not invented. A purely technical fix with no visible effect needs no mockup. Before saying a Desktop screen is done: zoomed Playwright screenshots, alignment included, light and dark.
 
+## « What's up ? » video
+
+Every new user-facing feature (a new screen, action or visible flow on Desktop, the island, the phone or the TUI) ships with a « What's up ? » clip: the short video Ledge Desktop shows at its first start after the update that brings it. A purely technical fix needs none. The clip is made in the same PR as the feature, and its story is part of the mockup the owner approves; the owner approves the clip with the PR.
+
+- One folder per release: `docs/whats-up/<version>/` holds `whats-up.json` (`{ "version", "items": [{ "id", "title", "text", "video", "poster"? }] }`, French text, English optional under `en`), the clips (`<id>.mp4` or `.webm`, 1440×900, no sound, as short as the story allows and 45 s at most, with no minimum: never pad a clip to reach a length; explanatory French captions burned in, one short sentence per step) and the Playwright story that records each one (`<id>.spec.ts`, master copy).
+- Record with the marketing site's pipeline: `apps/site/capture/zz-rec.ts` (`installCursor`, `Pointer`, `record(page, '<id>')` writes `<id>.mp4` and `<id>-poster.png` into `ZZ_OUT`). Copy it and the story into `apps/desktop/e2e/`, run `ZZ_OUT=$PWD/docs/whats-up/<version>/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-<id>.spec.ts --workers=1`, then delete the copies, as `apps/site/capture/run-rig.sh` does. Fake data only (the simulated daemon), French UI.
+
+`docs/whats-up/README.md` has the full contract, the spec skeleton and the rules. It is a proposal the owner may amend.
+
 ## Security
 
 - No secret in code, logs, commits or messages: `~/.ledge/token`, `LEDGE_RELAY_DEV_TOKENS`, VAPID keys, OAuth client secrets, `PRODUCTION_PUSH_TOKEN`, `TAURI_SIGNING_PRIVATE_KEY`. Config errors name the variable, never its value.
@@ -126,11 +135,11 @@ Any visible change to Desktop, the island, the phone app or `ledge tui` starts f
 
 ## Commits, PRs, releases
 
-History uses `type(scope): summary`, often with an issue: `fix(ledge): … (#82)`, `fix(daemon): #66 — …`, `chore(site): …`, `test(desktop): …`, `feat/…`. Scopes seen: `ledge`, `daemon`, `desktop`, `mobile`, `protocol`, `site`, `setup`, `agy`. Messages are English, imperative, and say why. Nothing enforces this (no commitlint, no hook).
+History uses `type(scope): summary`, often with an issue: `fix(ledge): … (#82)`, `fix(daemon): #66 — …`, `chore(site): …`, `test(desktop): …`, `feat/…`. Scopes seen: `ledge`, `daemon`, `desktop`, `mobile`, `protocol`, `site`, `setup`, `agy`. Messages are English, imperative, and say why. commitlint checks the format in the opt-in `commit-msg` hook (`CONTRIBUTING.md` › Git hooks); CI does not.
 
 GitHub merges show up as `Merge pull request #N`. Branch names look like `fix/issue82-update-restart`. `CONTRIBUTING.md` and `SECURITY.md` sit at the root, the PR and issue templates in `.github/`. There is no CODEOWNERS. Dependabot (`.github/dependabot.yml`) opens weekly grouped minor and patch updates for npm, Cargo and the actions; majors are ignored for now. Tauri is left out on both sides (`tauri*` crates, `@tauri-apps/*`): its crates and npm packages must share their major.minor, so a Tauri bump is made by hand, `Cargo.lock` and `pnpm-lock.yaml` together. A Cargo update is not compiled by `ci.yml`: a release dry run proves it. Three workflows: `.github/workflows/ci.yml` on pull requests and main (see Commands), `e2e.yml` (the island's Playwright on pull requests and main that touch it, Desktop's and the phone's by hand), and `.github/workflows/release.yml` (`v*` tags and `workflow_dispatch`, whose dry run builds the Windows app). Run the tests yourself before pushing all the same.
 
-A release is an annotated `vMAJOR.MINOR.PATCH` tag, only with the owner's go. The workflow stamps that version, publishes `@paradow/ledge` and the relay (`scripts/relay-pack.mjs` still refuses to publish a relay whose licence is `UNLICENSED`; the npm package needs its first version published by hand and its Trusted Publisher, see `apps/relay/README.md`), builds the Windows installer, and fast-forwards `production` for Railway. `pnpm version:set` writes the same version into Desktop, the notch, both crates, `Cargo.lock`, the CLI, the relay and the site. It does not touch `protocol`, `fleet`, `ui`, `seal` or `mobile`.
+A release is a pull request `chore: release vX.Y.Z` (`pnpm version:set X.Y.Z`, which also writes the version's `CHANGELOG.md` section: the release's notes), then an annotated `vX.Y.Z` tag on its merged commit, only with the owner's go. The workflow refuses a tag that differs from `packages/ledge/package.json` (a `-` suffix makes a pre-release: npm `next`, no `latest-desktop.json`, no `production`), publishes `@paradow/ledge` and the relay (`scripts/relay-pack.mjs` still refuses to publish a relay whose licence is `UNLICENSED`; the npm package needs its first version published by hand and its Trusted Publisher, see `apps/relay/README.md`), builds the Windows installer, and fast-forwards `production` for Railway. `pnpm version:set` writes the same version into Desktop, the notch, both crates, `Cargo.lock`, the CLI, the relay and the site. It does not touch `protocol`, `fleet`, `ui`, `seal` or `mobile`.
 
 ## Hard rules
 

@@ -223,3 +223,27 @@ export function onWindowResized(fn: () => void, label?: string): () => void {
   void appWindow(label).then(w => w.onResized(() => { if (!disposed) fn(); })).then(un => { if (disposed) un(); else off = un; }).catch(() => {});
   return () => { disposed = true; off(); };
 }
+
+/** Calls `fn` once the main window is on screen (decision D8 of docs/mockups/ledge-whats-up.html): at once when it already is,
+ *  else at its first showing, a `--minimized` start keeping it in the tray until then. Outside Tauri, the page's visibility.
+ *  The returned function cancels a call still waiting. */
+export function whenWindowShown(fn: () => void): () => void {
+  let done = false; let offs: Array<() => void> = [];
+  const fire = () => { if (done) return; done = true; for (const off of offs) off(); offs = []; fn(); };
+  const cancel = () => { done = true; for (const off of offs) off(); offs = []; };
+  const onVisible = () => { if (document.visibilityState === 'visible' && !isTauri()) fire(); };
+  if (!isTauri()) {
+    if (document.visibilityState !== 'hidden') { fire(); return cancel; }
+    document.addEventListener('visibilitychange', onVisible);
+    offs.push(() => document.removeEventListener('visibilitychange', onVisible));
+    return cancel;
+  }
+  void appWindow().then(async w => {
+    if (done) return;
+    if (await w.isVisible().catch(() => true)) { fire(); return; }
+    // The tray's « Ouvrir » and a second launch show and focus the window: its first focus is its first showing.
+    const un = await w.onFocusChanged(({ payload: focused }) => { if (focused) fire(); });
+    if (done) un(); else offs.push(un);
+  }).catch(() => fire());
+  return cancel;
+}

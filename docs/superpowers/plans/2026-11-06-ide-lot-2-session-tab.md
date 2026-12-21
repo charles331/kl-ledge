@@ -8,7 +8,7 @@
 
 **Tech Stack:** React 19, TypeScript, `dockview-react` 8.6.1 (on n'importe jamais `dockview-core`), vitest + Testing Library (jsdom), Playwright.
 
-**Spec:** [`docs/ide-workspace.md`](../../ide-workspace.md) (« Une session ou un siège dans un onglet », « Raccourcis », « Onglets et groupes »), [`docs/ide-workspace-plan.md`](../../ide-workspace-plan.md) (lot 2, D1 à D5, 4.1 point 1). Le prototype [`docs/mockups/ledge-ide-interactive.html`](../../mockups/ledge-ide-interactive.html) (v26) fait foi pour l'aspect : `tabLabel()`, `groupHtml()`, `agentView()`, `menuHtml()` (`tabctx`, `model`), `openBeside()`, le `keydown` global et la CSS `.tab.alert`, `.cbox`, `.sfoot.cbar.pfoot`, `.dchip` et les `@container`.
+**Spec:** [`docs/ide-workspace/ide-workspace.md`](../../ide-workspace/ide-workspace.md) (« Une session ou un siège dans un onglet », « Raccourcis », « Onglets et groupes »), [`docs/ide-workspace/ide-workspace-plan.md`](../../ide-workspace/ide-workspace-plan.md) (lot 2, D1 à D5, 4.1 point 1). Le prototype [`docs/mockups/ledge-ide-interactive.html`](../../mockups/ledge-ide-interactive.html) (v26) fait foi pour l'aspect : `tabLabel()`, `groupHtml()`, `agentView()`, `menuHtml()` (`tabctx`, `model`), `openBeside()`, le `keydown` global et la CSS `.tab.alert`, `.cbox`, `.sfoot.cbar.pfoot`, `.dchip` et les `@container`.
 
 ## Global Constraints
 

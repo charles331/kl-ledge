@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ledge : onglets « A · Pastilles »</title>
+<!-- Mockup only. The captures come from the real Desktop UI (Playwright, fake daemon, skin « Atelier »), before and after
+     ledge-tabs-pastilles/style-a.css is injected; ledge-tabs-pastilles/capture.spec.ts is their source. The strip below is an
+     interactive recreation in Ledge's Atelier tokens (packages/ui/src/skin.ts, default palette). -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #12100c; color: #f3eee6; font: 14px/1.5 Geist, system-ui, sans-serif; }
+  main { max-width: 1480px; margin: 0 auto; padding: 32px 28px 80px; }
+  h1 { font-size: 26px; font-weight: 600; letter-spacing: -.02em; margin: 0 0 6px; }
+  h2 { font-size: 18px; font-weight: 600; margin: 44px 0 6px; }
+  h3 { font-size: 13px; font-weight: 500; margin: 0 0 8px; color: #a09a93; letter-spacing: .02em; }
+  p, li { color: #c9c3ba; max-width: 980px; }
+  p.lead { font-size: 15px; }
+  code { font-family: 'Geist Mono', monospace; font-size: 12.5px; background: #2c2924; padding: 1px 5px; border-radius: 4px; color: #f3eee6; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 12px 0 22px; }
+  .pair.stack { grid-template-columns: 1fr; }
+  figure { margin: 0; }
+  figure img { display: block; width: 100%; border-radius: 10px; box-shadow: 0 0 0 1px #f3eee62b; background: #221f1b; }
+  figcaption { font-size: 12.5px; color: #a09a93; margin-top: 6px; }
+  figcaption b { color: #f3eee6; font-weight: 500; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; padding: 1px 7px; border-radius: 5px; margin-right: 6px; }
+  .tag.cur { background: #35312d; color: #a09a93; }
+  .tag.a { background: #f27a6326; color: #f27a63; }
+  table { border-collapse: collapse; margin: 10px 0 0; font-size: 13px; width: 100%; max-width: 1100px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #f3eee617; vertical-align: top; }
+  th { color: #a09a93; font-weight: 500; }
+  td:first-child { color: #f3eee6; white-space: nowrap; }
+  td code { white-space: nowrap; }
+  .dec { border: 1px solid #f3eee62b; border-radius: 12px; padding: 14px 18px; margin: 12px 0; background: #1e1b17; max-width: 1100px; }
+  .dec h3 { color: #f3eee6; font-size: 14px; font-weight: 600; margin: 0 0 4px; letter-spacing: 0; }
+  .dec p { margin: 4px 0; }
+  .dec .rec { color: #f3eee6; }
+  .dec .rec::before { content: "Recommandé : "; color: #f27a63; font-weight: 600; }
+  .valid { margin: 18px 0 8px; padding: 14px 18px; border-radius: 12px; border: 1px solid color-mix(in srgb, #4caf7a 45%, #3a3632); background: color-mix(in srgb, #4caf7a 9%, transparent); font-size: 13px; line-height: 19px; }
+  .valid h2 { margin: 0 0 6px; font-size: 15px; color: #6fcf97; } .valid ul { margin: 6px 0; padding-left: 18px; } .valid li { margin: 3px 0; }
+  .dec .ok { display: inline-block; margin-left: 8px; font: 500 10.5px 'Geist Mono', monospace; padding: 1px 7px; border-radius: 999px; color: #6fcf97; background: color-mix(in srgb, #4caf7a 15%, transparent); }
+  .note { font-size: 12.5px; color: #a09a93; }
+
+  /* ---------- The interactive recreation, in Ledge's Atelier tokens ---------- */
+  .demo { --pane:#221f1b; --side:#1e1b17; --bench:#12100c; --card:#2c2924; --raise:#35312d; --ink:#f3eee6; --ink2:#a09a93; --line:#f3eee617; --line2:#f3eee62b; --line3:#f3eee652; --coral:#f27a63; --warning:#fbbf24; --info:#60a5fa; --approval:#f27a63; }
+  .demo.light { --pane:#fbf7f1; --side:#f3efe9; --bench:#e1dcd6; --card:#fffefb; --raise:#e9e5df; --ink:#251e14; --ink2:#70685c; --line:#251e141c; --line2:#251e1433; --line3:#251e1461; --coral:#d6543d; --warning:#b45309; --info:#2563eb; --approval:#d6543d; }
+  .demo { background: var(--bench); padding: 6px; border-radius: 14px; color: var(--ink); font: 12.5px Geist, system-ui, sans-serif; box-shadow: 0 0 0 1px #f3eee62b; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
+  .controls button { font: 500 12.5px Geist, sans-serif; height: 28px; padding: 0 12px; border-radius: 7px; border: 0; background: #2c2924; color: #f3eee6; cursor: pointer; }
+  .controls button:hover { background: #35312d; }
+  .controls button.on { background: #f3eee6; color: #12100c; }
+  .controls label { font-size: 12.5px; color: #a09a93; display: flex; align-items: center; gap: 6px; }
+  .grp { background: var(--pane); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .strip { box-sizing: border-box; display: flex; align-items: center; height: 38px; border-bottom: 1px solid var(--line); background: var(--pane); padding-right: 6px; }
+  .lk { width: 24px; height: 100%; display: grid; place-items: center; flex: none; }
+  .lk i { width: 9px; height: 9px; border-radius: 2px; border: 1px dashed var(--ink2); }
+  .tabs { display: flex; align-items: center; gap: 4px; overflow-x: auto; min-width: 0; height: 100%; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .t { position: relative; display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px; border-radius: 7px; color: var(--ink2); white-space: nowrap; flex: none; cursor: default; user-select: none; transition: background-color .12s, color .12s; }
+  .t:hover { background: color-mix(in srgb, var(--raise) 55%, transparent); color: var(--ink); }
+  .t.on { background: var(--raise); color: var(--ink); }
+  .t.on .nm { font-weight: 500; }
+  .t.pv .nm { font-style: italic; }
+  .t .cap { position: absolute; left: 9px; right: 9px; top: 0; height: 2px; border-radius: 0 0 2px 2px; }
+  .demo.nocap .t .cap { display: none; }
+  .t .lg { width: 14px; height: 14px; display: grid; place-items: center; flex: none; }
+  .t .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--ink2); }
+  .t .dot.approval { background: var(--approval); box-shadow: 0 0 0 3px color-mix(in srgb, var(--approval) 20%, transparent); }
+  .t .dot.question { background: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 20%, transparent); }
+  .t .dot.working { background: var(--info); animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .t .x { display: none; width: 18px; height: 18px; place-items: center; border-radius: 4px; margin-right: -6px; color: var(--ink2); border: 0; background: none; padding: 0; cursor: pointer; }
+  .t:hover .x, .t.on .x { display: grid; }
+  .t:not(.on):hover .x { background: var(--raise); }
+  .t .x:hover { background: var(--line2) !important; color: var(--ink); }
+  .demo.reserve .t .x { display: grid; visibility: hidden; }
+  .demo.reserve .t:hover .x, .demo.reserve .t.on .x { visibility: visible; }
+  .t .lock { flex: none; }
+  .ov { display: flex; align-items: center; gap: 2px; height: 26px; padding: 0 6px; border-radius: 6px; color: var(--ink2); flex: none; font-size: 12px; cursor: pointer; }
+  .ov:hover { background: color-mix(in srgb, var(--raise) 55%, transparent); color: var(--ink); }
+  .tool { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: var(--ink2); flex: none; font-size: 16px; cursor: pointer; border: 0; background: none; }
+  .tool:hover { background: color-mix(in srgb, var(--raise) 55%, transparent); color: var(--ink); }
+  .body { height: 120px; padding: 14px 16px; color: var(--ink2); }
+  .ovmenu { position: absolute; z-index: 5; min-width: 200px; padding: 4px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line2), 0 8px 24px #0006; }
+  .ovmenu div { height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 9px; border-radius: 7px; color: var(--ink); }
+  .ovmenu div:hover { background: var(--raise); }
+  .wrap { position: relative; }
+  .ov[hidden], .ovmenu[hidden] { display: none; }
+  .demo { max-width: 900px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Onglets « A · Pastilles » dans Ledge Desktop</h1>
+<p class="lead">Le style validé pour Hold, appliqué aux onglets de l'éditeur IDE de Ledge (la bande de dockview de chaque groupe) et aux onglets des terminaux du panneau du bas. Palette Ledge, habillage <b>Atelier</b> (celui de l'app par défaut), sombre et clair.</p>
+<p class="note">Comment c'est fait : les captures « Actuel » et « A » sont <b>l'interface réelle</b> de Desktop (Vite + Chromium, démon simulé, 12 sessions ouvertes en onglets, 2 terminaux), capturée telle quelle puis avec la feuille <code>ledge-tabs-pastilles/style-a.css</code> injectée par-dessus. Source : <code>ledge-tabs-pastilles/capture.spec.ts</code>. Aucune ligne du produit n'est modifiée. L'ancien habillage (avant Atelier, ligne corail sous l'onglet actif) n'est plus celui de l'app (<code>SKIN_ON = true</code>) : il n'est pas montré.</p>
+
+<section class="valid" id="validation">
+<h2>Validé par jde le 2026-12-21 : version A</h2>
+<p>Ses mots : « Bande de 38 px sur la couleur du contenu, filet de 1 px dessous. Pastilles de 28 px ; l'actif rempli en « raise ». × seulement au survol ou sur l'actif. « + » et le partage juste après le dernier onglet. »</p>
+<ul>
+  <li><b>Bande</b> : 38 px, fond du contenu (<code>--at-pane</code>), filet de 1 px <code>--at-line</code> dessous ; plus de bande de couleur derrière les onglets.</li>
+  <li><b>Pastilles</b> : 28 px de haut, rayon 7 px, 12 px de côté, 4 px d'écart. Actif : fond <code>--at-raise</code>, encre pleine, graisse 500, sans ombre ; inactifs : sans fond, encre secondaire ; survol : <code>--at-raise</code> plus discret.</li>
+  <li><b>Croix</b> : carré de 18 px, rayon 4 px, seulement au survol ou sur l'onglet actif.</li>
+  <li><b>« + » et partage</b> : carrés de 26 px, encre secondaire, juste après le dernier onglet.</li>
+  <li><b>Accent</b> : plus utilisé sur les onglets ; il reste pour la sélection et le focus.</li>
+</ul>
+<p>Les décisions D1 à D7 (section 5), non commentées, sont appliquées selon la recommandation ; elles restent modifiables à la relecture de la PR. Issue : <a href="https://github.com/kl-ledge/ledge/issues/167">#167</a>.</p>
+</section>
+<h2>1 · La fenêtre entière</h2>
+<div class="pair">
+  <figure><img src="ledge-tabs-pastilles/cur-window-dark.png" alt="Ledge, onglets actuels, sombre"><figcaption><span class="tag cur">Actuel</span>Atelier : jetons arrondis sur la couleur du volet latéral, l'actif sur la couleur de carte, trait de projet de 3 px sur tout le haut de l'onglet, × sur chaque onglet.</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/a-window-dark.png" alt="Ledge, onglets en pastilles, sombre"><figcaption><span class="tag a">A</span>Bande de 38 px sur la couleur du contenu, filet de 1 px dessous. Pastilles de 28 px ; l'actif rempli en « raise ». × seulement au survol ou sur l'actif. « + » et le partage juste après le dernier onglet.</figcaption></figure>
+</div>
+<div class="pair">
+  <figure><img src="ledge-tabs-pastilles/cur-window-light.png" alt="Ledge, onglets actuels, clair"><figcaption><span class="tag cur">Actuel</span>Clair.</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/a-window-light.png" alt="Ledge, onglets en pastilles, clair"><figcaption><span class="tag a">A</span>Clair : mêmes règles, la pastille active en <code>#e9e5df</code> sur <code>#fbf7f1</code>.</figcaption></figure>
+</div>
+
+<h2>2 · La bande de près</h2>
+<h3>Ida devant (travaille), Otto (demande d'accord), Nova (question), Kai (Codex), Bo…</h3>
+<div class="pair stack">
+  <figure><img src="ledge-tabs-pastilles/cur-zoom-dark.png" alt=""><figcaption><span class="tag cur">Actuel</span>sombre</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/a-zoom-dark.png" alt=""><figcaption><span class="tag a">A</span>sombre</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/cur-zoom-light.png" alt=""><figcaption><span class="tag cur">Actuel</span>clair</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/a-zoom-light.png" alt=""><figcaption><span class="tag a">A</span>clair</figcaption></figure>
+</div>
+<h3>Survol de « Bo » (onglet de fond)</h3>
+<div class="pair stack">
+  <figure><img src="ledge-tabs-pastilles/cur-hover-dark.png" alt=""><figcaption><span class="tag cur">Actuel</span>sombre : le survol ne change presque rien, toutes les croix sont déjà là.</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/a-hover-dark.png" alt=""><figcaption><span class="tag a">A</span>sombre : Bo prend un fond « raise » à 55 % et sa croix apparaît (carré de 18 px, fond « raise »).</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/a-hover-light.png" alt=""><figcaption><span class="tag a">A</span>clair</figcaption></figure>
+</div>
+<h3>Toute la bande : débordement (12 onglets, le menu « ⌄ N » de dockview garde les onglets cachés)</h3>
+<div class="pair stack">
+  <figure><img src="ledge-tabs-pastilles/cur-strip-dark.png" alt=""><figcaption><span class="tag cur">Actuel</span>« ⌄ 2 », puis « + » et le partage tout à droite.</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/a-strip-dark.png" alt=""><figcaption><span class="tag a">A</span>« ⌄ 3 » (les pastilles sont un peu plus larges), « + » et le partage collés à la fin de la bande.</figcaption></figure>
+</div>
+<h3>Deux groupes : signal de focus d'Atelier, onglet d'aperçu en italique (Luna, ouvert d'un simple clic)</h3>
+<div class="pair stack">
+  <figure><img src="ledge-tabs-pastilles/cur-two-light.png" alt=""><figcaption><span class="tag cur">Actuel</span>clair : l'aperçu Luna est coupé au bord, derrière « ⌄ 1 ».</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/a-two-light.png" alt=""><figcaption><span class="tag a">A</span>clair : le groupe qui a le clavier garde son cadre plus marqué ; la pastille devant de l'autre groupe (Mia) reste remplie, en encre secondaire. Luna en italique : l'indice d'aperçu ne change pas.</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/a-two-dark.png" alt=""><figcaption><span class="tag a">A</span>sombre</figcaption></figure>
+</div>
+<h3>Panneau du bas : bascule Terminaux / Sortie, puis les onglets des terminaux</h3>
+<div class="pair">
+  <figure><img src="ledge-tabs-pastilles/cur-bottom-dark.png" alt=""><figcaption><span class="tag cur">Actuel</span>sombre</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/a-bottom-dark.png" alt=""><figcaption><span class="tag a">A</span>sombre : les onglets des terminaux suivent (même bande qu'un groupe d'éditeur).</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/cur-bottom-light.png" alt=""><figcaption><span class="tag cur">Actuel</span>clair</figcaption></figure>
+  <figure><img src="ledge-tabs-pastilles/a-bottom-light.png" alt=""><figcaption><span class="tag a">A</span>clair</figcaption></figure>
+</div>
+
+<h2>3 · À essayer : la bande A, recréée aux couleurs de Ledge</h2>
+<p class="note">Clic : mettre devant. Survol : fond discret et croix. × : fermer. Double clic sur l'aperçu (italique) : le garder. « + » : ajouter des onglets jusqu'au débordement ; « ⌄ N » liste ceux qui sont cachés. Le cadenas n'existe pas dans Ledge : il n'est montré qu'avec la case dédiée (voir D6).</p>
+<div class="controls">
+  <button type="button" id="th-dark" class="on">Sombre</button><button type="button" id="th-light">Clair</button>
+  <label><input type="checkbox" id="cap" checked> Couleur de projet (D2)</label>
+  <label><input type="checkbox" id="reserve"> Place de la croix réservée (D5)</label>
+  <label><input type="checkbox" id="lock"> Onglet verrouillé (D6, hors Ledge)</label>
+  <button type="button" id="many">Beaucoup d'onglets</button>
+</div>
+<div class="demo" id="demo">
+  <div class="grp wrap">
+    <div class="strip">
+      <span class="lk"><i></i></span>
+      <div class="tabs" id="tabs"></div>
+      <span class="ov" id="ov" hidden>⌄ <span id="ovn"></span></span>
+      <button type="button" class="tool" id="plus" title="Nouvelle session">+</button>
+      <button type="button" class="tool" title="Partager à droite"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg></button>
+      <span style="flex:1"></span>
+    </div>
+    <div class="body" id="body"></div>
+    <div class="ovmenu" id="ovmenu" hidden></div>
+  </div>
+</div>
+
+<h2>4 · Les valeurs proposées</h2>
+<p class="note">Tout reste sur les jetons d'Atelier (<code>packages/ui/src/skin.ts</code>) ; aucune couleur nouvelle. Les règles vivraient dans <code>apps/desktop/src/styles/atelier-skin.css</code> (lignes des onglets ~29–45 et du panneau ~147–165), à la place des jetons arrondis actuels. Feuille complète du prototype : <code>ledge-tabs-pastilles/style-a.css</code>.</p>
+<table>
+  <tr><th>Élément</th><th>Actuel (Atelier)</th><th>A · Pastilles</th><th>Sombre / clair</th></tr>
+  <tr><td>Bande</td><td>36 px, fond <code>--at-side</code>, sans filet</td><td>38 px, fond <code>--at-pane</code> (celui du contenu), filet 1 px <code>--at-line</code></td><td><code>#221f1b</code> / <code>#fbf7f1</code>, filet <code>#f3eee617</code> / <code>#251e141c</code></td></tr>
+  <tr><td>Onglet</td><td>26 px, rayon 8, marge 10, écart 3</td><td>28 px, rayon 7, marge 12, écart 4</td><td>—</td></tr>
+  <tr><td>Actif</td><td>fond <code>--at-card</code> + ombre 1 px <code>--at-line2</code></td><td>fond <code>--at-raise</code>, encre <code>--at-ink</code>, graisse 500, sans ombre</td><td><code>#35312d</code> / <code>#e9e5df</code></td></tr>
+  <tr><td>Inactif</td><td>sans fond, encre secondaire</td><td>sans fond, <code>--at-ink2</code></td><td><code>#a09a93</code> / <code>#70685c</code></td></tr>
+  <tr><td>Survol</td><td>—</td><td>fond <code>color-mix(--at-raise 55 %, transparent)</code>, encre pleine</td><td>—</td></tr>
+  <tr><td>Croix</td><td>9 px, toujours là, opacité .55</td><td>carré 18 px, rayon 4, <code>margin-right:-6px</code> ; au survol ou sur l'actif seulement ; fond <code>--at-raise</code> sur un onglet de fond, <code>--at-line2</code> sous la souris</td><td>—</td></tr>
+  <tr><td>« + », partage</td><td>22 px, tout à droite</td><td>carrés de 26 px, rayon 6, <code>--at-ink2</code>, juste après le dernier onglet</td><td>—</td></tr>
+  <tr><td>Couleur de projet</td><td>trait 3 px sur tout le haut</td><td>capuchon 2 px en haut de la pastille, retrait 9 px de chaque côté (D2)</td><td>couleurs de projet inchangées</td></tr>
+  <tr><td>Points d'état</td><td>8 px, halo sur une demande, pulsation au travail</td><td>inchangés</td><td>—</td></tr>
+  <tr><td>Aperçu</td><td>titre en italique</td><td>inchangé</td><td>—</td></tr>
+  <tr><td>Anneau clavier</td><td>rayon 8</td><td>rayon 7 ; l'accent reste pour le focus et la sélection</td><td>—</td></tr>
+  <tr><td>Terminaux (bas)</td><td>34 px, jetons 26 px</td><td>bande 38 px sur <code>--at-pane</code>, pastilles identiques à l'éditeur</td><td>—</td></tr>
+</table>
+<p class="note">Mesures prises sur l'interface réelle avec la feuille A : bande 38 px, pastilles 28 px centrées (4,5 px au-dessus, 4,5 px dessous, filet compris), écart 4 px, « + » 26 px centré, croix 18 px, rayon 7 px ; identique en sombre et en clair.</p>
+
+<h2>5 · Décisions (appliquées selon la recommandation)</h2>
+<div class="dec"><h3>D1 · Panneau du bas</h3>
+  <p>Les onglets des terminaux (<code>.ide-btile-tab</code>) sont dessinés comme une bande d'éditeur : ils suivent A. La bascule Terminaux / Sortie (<code>.ide-bp-tabs</code>) est déjà faite de petites pastilles ; passée en A, le panneau empile deux bandes de 38 px (76 px avant le premier terminal).</p>
+  <p class="rec"><span class="ok">appliquée</span> les terminaux suivent A ; la bascule garde 34 px avec des pastilles A de 26 px, pour ne pas alourdir le panneau.</p></div>
+<div class="dec"><h3>D2 · Couleur de projet (#124)</h3>
+  <p>A n'a ni bande ni trait coloré. Trois options : (a) un capuchon de 2 px en haut de la pastille (montré) ; (b) plus de couleur sur l'onglet, elle reste dans l'explorateur ; (c) un carré de 7 px avant le logo (risque de confusion avec le point d'état).</p>
+  <p class="rec"><span class="ok">appliquée</span> (a), c'est le réglage que tu as demandé, discret, et désactivable dans Réglages › Espace de travail.</p></div>
+<div class="dec"><h3>D3 · Points d'état et alertes</h3>
+  <p>Le point (accord corail avec halo, question ambre avec halo, travail bleu qui pulse) reste tel quel. Le trait d'alerte sous l'onglet est déjà retiré dans Atelier ; A ne le rétablit pas.</p>
+  <p class="rec"><span class="ok">appliquée</span> inchangé.</p></div>
+<div class="dec"><h3>D4 · Débordement</h3>
+  <p>dockview garde son menu « ⌄ N » ; « + » et le partage passent juste après le dernier onglet (ils restent visibles en débordement). Défauts constatés (déjà là aujourd’hui) : l’onglet devant peut être coupé au bord, et la fine barre de défilement de dockview apparaît sous les pastilles pendant un défilement (capture sombre à deux groupes).</p>
+  <p class="rec"><span class="ok">appliquée</span> garder « ⌄ N », faire défiler la bande pour que l’onglet devant soit toujours entier, et masquer la barre de défilement.</p></div>
+<div class="dec"><h3>D5 · Croix cachée : place réservée ou non</h3>
+  <p>A de Hold : la croix cachée ne prend pas de place, la pastille survolée s'élargit de 13 px et pousse les suivantes. Variante : place réservée (aucun décalage, pastilles de fond plus larges de 13 px). À essayer avec la case dans la section 3.</p>
+  <p class="rec"><span class="ok">appliquée</span> sans place réservée, comme Hold, pour que les deux apps se ressemblent.</p></div>
+<div class="dec"><h3>D6 · Onglet verrouillé</h3>
+  <p>Ledge n'a pas d'onglet verrouillé ni épinglé (le « garder » d'un aperçu n'est pas un verrou). Le cadenas de 12 px de Hold n'a donc pas de place aujourd'hui ; la case de la section 3 montre seulement à quoi il ressemblerait.</p>
+  <p class="rec"><span class="ok">appliquée</span> rien à faire tant que la fonction n'existe pas.</p></div>
+<div class="dec"><h3>D7 · Signal de focus à deux groupes</h3>
+  <p>Atelier distingue le groupe qui a le clavier par son cadre et l'encre pleine de son onglet devant. Avec A, la pastille devant de l'autre groupe garde son remplissage en encre secondaire.</p>
+  <p class="rec"><span class="ok">appliquée</span> inchangé.</p></div>
+</main>
+
+<script>
+  const LOGO = {
+    claude: '<svg width="14" height="14" viewBox="0 0 24 24" fill="#d97757"><path d="M12 2l1.6 7.2L20 5l-4.6 6.2L22 12l-6.6.8L20 19l-6.4-4.2L12 22l-1.6-7.2L4 19l4.6-6.2L2 12l6.6-.8L4 5l6.4 4.2z"/></svg>',
+    codex: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M8 10l3 2-3 2M13 15h3"/></svg>'
+  };
+  const LOCK = '<svg class="lock" aria-label="Verrouillé" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  const X = '<svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="1.4"/></svg>';
+  const P = { ledge: '#ef4444', website: '#10b981', hold: '#3b82f6' };
+  const POOL = [['Ida','ledge','claude','working'],['Otto','ledge','claude','approval'],['Nova','website','claude','question'],['Kai','hold','codex','idle'],['Bo','ledge','claude','idle'],['Mia','website','codex','working'],['Zed',null,'claude','idle'],['Luna','hold','claude','idle'],['Pim','ledge','claude','working'],['Rio','website','claude','idle'],['Echo','hold','claude','idle'],['Bix','ledge','claude','idle']];
+  let tabs = POOL.slice(0, 5).map(([n, p, l, s]) => ({ n, p, l, s, pv: false }));
+  tabs.push({ n: 'Luna', p: 'hold', l: 'claude', s: 'idle', pv: true });
+  let front = 0; let next = 6;
+  const $ = id => document.getElementById(id);
+  const demo = $('demo'), box = $('tabs');
+  function render() {
+    box.innerHTML = '';
+    tabs.forEach((t, i) => {
+      const el = document.createElement('span');
+      el.className = 't' + (i === front ? ' on' : '') + (t.pv ? ' pv' : '');
+      const locked = $('lock').checked && i === 0;
+      el.innerHTML = (t.p ? `<span class="cap" style="background:${P[t.p]}"></span>` : '') + (locked ? LOCK : '') +
+        `<span class="lg">${LOGO[t.l]}</span><span class="nm">${t.n}</span><span class="dot ${t.s}"></span>` +
+        (locked ? '' : `<button type="button" class="x" aria-label="Fermer ${t.n}">${X}</button>`);
+      el.onclick = e => { if (e.target.closest('.x')) { close(i); return; } front = i; render(); };
+      el.ondblclick = () => { t.pv = false; render(); };
+      el.onauxclick = e => { if (e.button === 1 && !locked) close(i); };
+      box.appendChild(el);
+    });
+    const t = tabs[front];
+    $('body').textContent = t ? `${t.n} · ${t.p ? '/w/' + t.p : '/tmp/scratch'}${t.pv ? ' — aperçu : un double clic sur l’onglet le garde' : ''}` : 'Aucun onglet.';
+    requestAnimationFrame(() => {
+      const on = box.querySelector('.t.on');
+      if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = box.getBoundingClientRect();
+      const hidden = [...box.children].filter(c => { const b = c.getBoundingClientRect(); return b.right > r.right + 1 || b.left < r.left - 1; });
+      $('ov').hidden = hidden.length === 0; $('ovn').textContent = hidden.length;
+      $('ovmenu').innerHTML = hidden.map(c => `<div>${c.querySelector('.lg').innerHTML}${c.querySelector('.nm').textContent}</div>`).join('');
+    });
+  }
+  function close(i) { tabs.splice(i, 1); if (front >= tabs.length) front = tabs.length - 1; else if (i < front) front--; render(); }
+  $('plus').onclick = () => { const [n, p, l, s] = POOL[next++ % POOL.length]; tabs.push({ n, p, l, s, pv: false }); front = tabs.length - 1; render(); };
+  $('many').onclick = () => { tabs = POOL.map(([n, p, l, s]) => ({ n, p, l, s, pv: false })); front = 0; render(); };
+  $('ov').onclick = e => { const m = $('ovmenu'); m.hidden = !m.hidden; const b = $('ov').getBoundingClientRect(), g = demo.querySelector('.grp').getBoundingClientRect(); m.style.left = (b.left - g.left) + 'px'; m.style.top = (b.bottom - g.top + 4) + 'px'; e.stopPropagation(); };
+  document.addEventListener('click', () => { $('ovmenu').hidden = true; });
+  $('th-dark').onclick = () => { demo.classList.remove('light'); $('th-dark').classList.add('on'); $('th-light').classList.remove('on'); };
+  $('th-light').onclick = () => { demo.classList.add('light'); $('th-light').classList.add('on'); $('th-dark').classList.remove('on'); };
+  $('cap').onchange = e => demo.classList.toggle('nocap', !e.target.checked);
+  $('reserve').onchange = e => demo.classList.toggle('reserve', e.target.checked);
+  $('lock').onchange = render;
+  render();
+</script>
+</body>
+</html>

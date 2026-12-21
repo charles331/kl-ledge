@@ -330,6 +330,7 @@ for (const [theme, lang] of [['dark', 'fr'], ['light', 'en']] as const) {
     await shot(page, `type-${theme}-${lang}`);
     // Card 4's close question.
     await page.locator('.dv-tab').filter({ hasText: 'briefing' }).hover();
+    await page.locator('.dv-tab').filter({ hasText: 'briefing' }).hover(); // Atelier (#167): a pill behind shows its × under the pointer only.
     await page.locator('.dv-tab').filter({ hasText: 'briefing' }).locator('.dv-default-tab-action').click();
     await expect(page.getByRole('alertdialog')).toContainText(fr ? 'Ne pas enregistrer' : 'Don’t save');
     await shot(page, `fermer-${theme}-${lang}`);

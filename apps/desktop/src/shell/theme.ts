@@ -50,5 +50,13 @@ export function useAppearance(): void {
     if (SKIN_ON) { applyAccent(a, t); applySkin({ theme: t, accent: a }, root); } else { applySkin(null, root); applyAccent(a, t); }
   }, [t, a]);
 }
+/** The notch is another window on the same storage: its Ctrl Alt T only reaches this one as a `storage` event. */
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', e => {
+    if (e.key !== KEY) return;
+    theme = e.newValue === 'light' ? 'light' : 'dark';
+    emit();
+  });
+}
 /** Test hook: the next read reloads from storage. */
 export function resetAppearanceForTests(): void { theme = loadTheme(); accent = loadAccent('desktop'); emit(); }

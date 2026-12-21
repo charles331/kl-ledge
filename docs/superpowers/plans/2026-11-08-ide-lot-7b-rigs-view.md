@@ -29,8 +29,8 @@ Le bouton OpenRig de la barre d'activité disparaît. Le bouton Rigs porte un «
 **Tech Stack :** React 19, TypeScript, vitest + Testing Library, Playwright.
 
 **Spec :**
-- [`docs/ide-workspace.md`](../../ide-workspace.md), section « OpenRig » : la vue Rigs ; Démarrer, redémarrer, arrêter ; Confirmations.
-- [`docs/ide-workspace-plan.md`](../../ide-workspace-plan.md), lot 7b (§5) et D6.
+- [`docs/ide-workspace/ide-workspace.md`](../../ide-workspace/ide-workspace.md), section « OpenRig » : la vue Rigs ; Démarrer, redémarrer, arrêter ; Confirmations.
+- [`docs/ide-workspace/ide-workspace-plan.md`](../../ide-workspace/ide-workspace-plan.md), lot 7b (§5) et D6.
 - Maquette [`docs/mockups/ledge-ide-rigs.html`](../../mockups/ledge-ide-rigs.html) :
   - `activity()` (l. 1035) ;
   - `rigsExplorer()` (l. 1123), `rxRig()` (l. 1109), `rxPower()` (l. 1091), `rxPane()` et `orConfirm()` (l. 1289) ;

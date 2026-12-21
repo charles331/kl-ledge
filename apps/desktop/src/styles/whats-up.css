@@ -1,0 +1,99 @@
+/* « What's up ? » (docs/mockups/ledge-whats-up.html, states 1 to 6): the mockup's sheet on the Atelier tokens (@ledge/ui/skin),
+   with the shared tokens behind them when the skin is off. */
+.wu-scrim {
+  --wu-pane: var(--at-pane, var(--popover)); --wu-side: var(--at-side, var(--sidebar)); --wu-well: var(--at-well, var(--well, var(--background)));
+  --wu-bench: var(--at-bench, var(--background)); --wu-card: var(--at-card, var(--card)); --wu-raise: var(--at-raise, var(--muted));
+  --wu-ink: var(--at-ink, var(--foreground)); --wu-ink2: var(--at-ink2, var(--muted-foreground));
+  --wu-line: var(--at-line, var(--border)); --wu-line2: var(--at-line2, var(--input));
+  --wu-coral: var(--at-coral, var(--primary)); --wu-coral-ink: var(--at-coral-ink, var(--primary-foreground));
+  position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px;
+  background: #0b0a09b8; backdrop-filter: blur(2px); color: var(--wu-ink); font-size: 13px; line-height: 19px;
+}
+:root[data-theme="light"] .wu-scrim { background: #2a221a66; }
+.wu-mono, .wu-vpill, .wu-time, .wu-k, .wu-grp, .wu-n, .wu-d, .wu-st, .wu-lh .wu-mono { font-family: 'Geist Mono', ui-monospace, monospace; }
+
+.wu { width: min(1060px, 100%); max-height: 100%; overflow: auto; background: var(--wu-pane); border: 1px solid var(--wu-line2); border-radius: 16px; box-shadow: 0 40px 100px #0009; display: flex; flex-direction: column; }
+.wu:focus { outline: none; }
+.wu.one { width: min(820px, 100%); }
+.wu svg { flex: none; }
+.wu-fill { flex: 1; }
+
+.wu-h { display: flex; align-items: center; gap: 12px; padding: 18px 20px 14px; }
+.wu-spark { width: 34px; height: 34px; border-radius: 10px; flex: none; display: grid; place-items: center; background: color-mix(in srgb, var(--wu-coral) 18%, transparent); color: var(--wu-coral); }
+.wu-spark svg { width: 18px; height: 18px; }
+.wu-h h2 { margin: 0; font-size: 18px; line-height: 22px; font-weight: 650; letter-spacing: -.01em; }
+.wu-sub { color: var(--wu-ink2); font-size: 12.5px; line-height: 17px; margin-top: 2px; }
+.wu-vpill { font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--wu-line2); color: var(--wu-ink2); vertical-align: 2px; margin-left: 6px; }
+.wu-x { width: 30px; height: 30px; border-radius: 8px; border: 0; background: none; color: var(--wu-ink2); display: grid; place-items: center; cursor: pointer; }
+.wu-x:hover { background: var(--wu-raise); color: var(--wu-ink); }
+.wu-x svg { width: 16px; height: 16px; }
+
+.wu-b { display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 18px; padding: 0 20px 18px; }
+.wu.one .wu-b { grid-template-columns: minmax(0, 1fr); }
+
+/* The clip: 16:10, like the 1440×900 recordings. */
+.wu-stage { position: relative; aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; background: var(--wu-bench); border: 1px solid var(--wu-line); }
+.wu-stage video, .wu-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+.wu-bigplay { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--wu-bench) 35%, transparent); border: 0; cursor: pointer; padding: 0; }
+.wu-bigplay span { width: 62px; height: 62px; border-radius: 50%; background: color-mix(in srgb, var(--wu-pane) 88%, transparent); border: 1px solid var(--wu-line2); display: grid; place-items: center; color: var(--wu-ink); }
+.wu-bigplay svg { width: 24px; height: 24px; margin-left: 3px; }
+.wu-stage.ended .wu-bigplay svg { margin-left: 0; }
+.wu-err { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+.wu-err div { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--wu-ink2); font-size: 12.5px; max-width: 360px; }
+.wu-err b { color: var(--wu-ink); font-weight: 600; font-size: 13.5px; }
+.wu-err svg { width: 26px; height: 26px; color: var(--wu-ink2); }
+
+.wu-ctrl { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.wu-ib { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--wu-line2); background: var(--wu-card); color: var(--wu-ink); display: grid; place-items: center; cursor: pointer; flex: none; padding: 0; }
+.wu-ib:hover { background: var(--wu-raise); }
+.wu-ib svg { width: 14px; height: 14px; }
+.wu-ib[disabled] { opacity: .4; cursor: default; }
+.wu-track { flex: 1; height: 6px; border-radius: 3px; background: var(--wu-raise); position: relative; cursor: pointer; }
+.wu-track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--wu-coral); }
+.wu-track b { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--wu-ink); box-shadow: 0 1px 3px #0006; }
+.wu-time { font-size: 11.5px; color: var(--wu-ink2); min-width: 78px; text-align: right; }
+
+.wu-cur { margin-top: 14px; }
+.wu-k { font-size: 11px; font-weight: 500; color: var(--wu-coral); }
+.wu-cur h3 { margin: 3px 0 4px; font-size: 16px; line-height: 21px; font-weight: 600; }
+.wu-cur p { margin: 0; color: var(--wu-ink2); font-size: 13px; line-height: 19px; max-width: 620px; }
+
+/* The release's items, in order; with skipped versions, grouped, the newest first. */
+.wu-list { display: flex; flex-direction: column; min-height: 0; }
+.wu-lh { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--wu-ink2); padding: 2px 2px 8px; }
+.wu-lh b { color: var(--wu-ink); font-weight: 600; font-size: 12.5px; }
+.wu-grp { font-size: 10.5px; font-weight: 500; color: var(--wu-ink2); padding: 10px 4px 5px; letter-spacing: .02em; }
+.wu-it { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; padding: 9px 10px; border-radius: 10px; border: 1px solid transparent; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; width: 100%; position: relative; }
+.wu-it:hover { background: color-mix(in srgb, var(--wu-raise) 55%, transparent); }
+.wu-it.on { background: var(--wu-card); border-color: var(--wu-line2); }
+.wu-n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--wu-raise); color: var(--wu-ink2); }
+.wu-it.on .wu-n { background: var(--wu-coral); color: var(--wu-coral-ink); }
+.wu-it.seen .wu-n { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+.wu-tt { font-size: 12.5px; line-height: 17px; font-weight: 500; padding-top: 2px; }
+.wu-it.on .wu-tt { font-weight: 600; }
+.wu-d { font-size: 11px; color: var(--wu-ink2); padding-top: 3px; }
+.wu-mp { grid-column: 2 / 4; height: 3px; border-radius: 2px; background: var(--wu-raise); overflow: hidden; margin-top: 2px; }
+.wu-mp i { display: block; height: 100%; background: var(--wu-coral); }
+
+.wu-f { display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--wu-line); background: var(--wu-side); }
+.wu-chk { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--wu-ink); cursor: pointer; user-select: none; }
+.wu-chk input { appearance: none; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--wu-line2); background: var(--wu-well); margin: 0; display: grid; place-items: center; cursor: pointer; }
+.wu-chk input:checked { background: var(--wu-coral); border-color: var(--wu-coral); }
+.wu-chk input:checked::after { content: ''; width: 8px; height: 4px; border: 2px solid var(--wu-coral-ink); border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
+.wu-chk input:focus-visible, .wu-lnk:focus-visible, .wu-btn:focus-visible, .wu-it:focus-visible, .wu-ib:focus-visible, .wu-x:focus-visible { outline: 2px solid var(--wu-coral); outline-offset: 2px; }
+.wu-lnk { border: 0; background: none; color: var(--wu-ink2); font: 500 12.5px 'Geist', sans-serif; cursor: pointer; padding: 0 4px; display: inline-flex; align-items: center; gap: 5px; height: 30px; }
+.wu-lnk:hover { color: var(--wu-ink); }
+.wu-lnk svg { width: 13px; height: 13px; }
+.wu-sep { width: 1px; height: 18px; background: var(--wu-line2); }
+.wu-btn { height: 32px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--wu-line2); background: var(--wu-card); color: var(--wu-ink); font: 500 12.5px 'Geist', sans-serif; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
+.wu-btn:hover { background: var(--wu-raise); }
+.wu-btn.ghost { background: none; border-color: transparent; color: var(--wu-ink2); }
+.wu-btn.ghost:hover { color: var(--wu-ink); background: var(--wu-raise); }
+.wu-btn.pri { background: var(--wu-coral); border-color: var(--wu-coral); color: var(--wu-coral-ink); font-weight: 600; }
+.wu-btn.pri:hover { background: oklch(from var(--wu-coral) calc(l - .05) c h); }
+.wu-btn svg { width: 14px; height: 14px; }
+.wu-st { font-size: 11px; font-weight: 500; opacity: .75; }
+
+@media (max-width: 900px) {
+  .wu-b { grid-template-columns: minmax(0, 1fr); }
+}

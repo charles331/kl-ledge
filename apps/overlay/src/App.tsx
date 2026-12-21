@@ -13,7 +13,7 @@ import { loadScale, migrateLegacyScale, resolveScale, saveScale, type UiScale } 
 import { loadMonitor, monitorOfScreen, saveMonitor, type MonitorInfo } from './monitor';
 import { LangProvider, loadLang, type Lang } from './i18n/lang';
 import { LANGS } from './i18n/messages';
-import { DND_KEY, loadDnd, onStorageKey, saveDnd } from './shared';
+import { DND_KEY, THEME_KEY, loadDnd, loadTheme, onStorageKey, saveDnd, saveTheme, type Theme } from './shared';
 import { createWebAudioPlayer } from './sounds/player';
 import { loadIslandPosition, saveIslandPosition, loadIslandPrefs, saveIslandPrefs, localIslandPrefs, type IslandPosition } from './island';
 
@@ -39,7 +39,9 @@ export function App() {
   // Do not disturb is Desktop's switch: the island starts from it and follows it.
   const [dnd, setDnd] = useState(loadDnd);
   useEffect(() => onStorageKey(DND_KEY, v => setDnd(v === '1')), []);
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => { try { return (localStorage.getItem('ledge.theme') as 'dark' | 'light') || 'dark'; } catch { return 'dark'; } });
+  // The theme is Desktop's (`desktop.theme`): the island follows it, and its Ctrl Alt T switches it for both windows.
+  const [theme, setTheme] = useState<Theme>(loadTheme);
+  useEffect(() => onStorageKey(THEME_KEY, v => setTheme(v === 'light' ? 'light' : 'dark')), []);
   // The island wears Desktop's « Atelier » skin (@ledge/ui/skin, issue #28) with Desktop's accent, so its coral is Desktop's.
   const [accent, setAccent] = useState<string | null>(() => loadAccent('desktop'));
   useEffect(() => onStorageKey('desktop.accent', () => setAccent(loadAccent('desktop'))), []);
@@ -80,13 +82,13 @@ export function App() {
   useEffect(() => { if (tauri) return; const h = () => { setWorkH(window.innerHeight); setWorkW(window.innerWidth); }; window.addEventListener('resize', h); return () => window.removeEventListener('resize', h); }, [tauri]);
   useEffect(() => { saveScale('handle', scale); }, [scale]);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
-  useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem('ledge.theme', theme); } catch { /* ignore */ } }, [theme]);
+  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => { applyAccent(accent, theme); applySkin({ theme, accent }); }, [theme, accent]);
   return (
     <LangProvider lang={lang}>
       <Surface screenH={workH} screenW={workW} islandScale={islandScale} client={client} dnd={dnd} soundPlayer={player}
         islandPosition={islandPosition} visible={applied.visible} shows={applied.shows} reopenKeys={applied.shortcut}
-        onTheme={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))} onDnd={() => { saveDnd(true); setDnd(true); }} />
+        onTheme={() => { const next: Theme = theme === 'dark' ? 'light' : 'dark'; saveTheme(next); setTheme(next); }} onDnd={() => { saveDnd(true); setDnd(true); }} />
     </LangProvider>
   );
 }

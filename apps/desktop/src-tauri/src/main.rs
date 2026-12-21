@@ -4,6 +4,7 @@ mod editor;
 mod notch;
 mod popout;
 mod pty;
+mod update;
 
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -253,6 +254,25 @@ fn launched_minimized<I: IntoIterator<Item = String>>(args: I) -> bool {
     args.into_iter().any(|a| a == MINIMIZED)
 }
 
+/// Whether this start stays in the tray, recording the version it runs so the next start can tell an update from a login.
+fn stays_in_tray(app: &tauri::App) -> bool {
+    let current = app.package_info().version.to_string();
+    let Ok(dir) = app.path().app_config_dir() else {
+        return launched_minimized(std::env::args());
+    };
+    let record = dir.join(ledge_native::autostart::LAST_VERSION);
+    let last = std::fs::read_to_string(&record).ok();
+    let stay = ledge_native::autostart::stays_in_tray(
+        launched_minimized(std::env::args()),
+        last.as_deref(),
+        &current,
+    );
+    if last.as_deref().map(str::trim) != Some(current.as_str()) {
+        let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&record, &current));
+    }
+    stay
+}
+
 /// Switched on once by an installed build, as the island does; the marker (written only after a successful
 /// enable, so a failure is retried next start) remembers the user's later choice.
 fn default_autostart(app: &tauri::App) {
@@ -302,6 +322,7 @@ fn main() {
         .manage(notch::PrevForeground::default())
         .manage(notch::Screen::default())
         .manage(pty::PtyState::default())
+        .manage(update::Updates::default())
         .invoke_handler(tauri::generate_handler![
             focus_terminal,
             foreground_is_terminal,
@@ -327,6 +348,10 @@ fn main() {
             pty::pty_close,
             editor::editors_available,
             editor::open_in_editor,
+            update::update_state,
+            update::update_check,
+            update::update_install,
+            update::update_set_auto,
         ])
         .setup(|app| {
             // The main window, from its declaration in tauri.conf.json (`create: false`: decorations, hidden until shown below,
@@ -350,9 +375,12 @@ fn main() {
             // Before the tray-only check: the notch shows even when the login item starts us minimized.
             notch::setup(app)?;
             default_autostart(app);
+            // Ledge Desktop's own updates, driven from Rust (update.rs): the views only read the state and send check/install.
+            update::start(app.handle());
             // The window is created hidden and the window-state plugin has already put it back in place: show it now,
-            // without a flash at the default size, unless the login item launched us into the tray.
-            if !launched_minimized(std::env::args()) {
+            // without a flash at the default size, unless the login item launched us into the tray. A start that follows
+            // an install or an update shows it even with `--minimized`, which the updater's restart carries over.
+            if !stays_in_tray(app) {
                 show_main(app.handle());
             } else if let Some(w) = app.get_webview_window(MAIN) {
                 // Restoring a maximized window can show it even without StateFlags::VISIBLE.

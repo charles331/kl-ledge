@@ -280,7 +280,7 @@ const token = (page: Page, v: string) => page.evaluate(name => {
 }, v);
 const bg = (l: Locator) => l.evaluate(el => getComputedStyle(el).backgroundColor);
 
-test('the mockup\'s look under Atelier: 8 px dots with a halo on a request, the tab in front on the card, no line under any tab, the reply box on the thread\'s reading column (#41), « + »', async ({ page }) => {
+test('the mockup\'s look under Atelier: 8 px dots with a halo on a request, the tab in front a « raise » pill (#167), no line under any tab, the reply box on the thread\'s reading column (#41), « + »', async ({ page }) => {
   await boot(page);
   await open(page, 'Otto');
   await open(page, 'Nova');
@@ -289,25 +289,38 @@ test('the mockup\'s look under Atelier: 8 px dots with a halo on a request, the 
   expect((await box(dot)).width).toBe(8);
   expect(await dot.evaluate(el => getComputedStyle(el).boxShadow)).toMatch(/0px 0px 0px 3px/);
   expect(await tabOf(page, 'Nova').locator('.tab-dot').evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
-  // Surfaces under the « Atelier » skin (#28, spec §4): the tab in front on the card's colour, a 26 px token with an 8 px radius in
-  // a 36 px strip; the editor on the pane's; the session bar transparent. No line under any tab: the coral one of the tab in front
-  // is gone (the owner, 2026-11-26), a 1 px shade of the line's colour under it instead.
+  // Surfaces under the « Atelier » skin, tabs « A · Pastilles » (#167, docs/mockups/ledge-tabs-pastilles.html): a 38 px strip on the
+  // pane's colour with a 1 px line under it; the tab in front a 28 px pill with a 7 px radius on « raise », the others bare; the
+  // session bar transparent. No line or shadow under any tab (the owner, 2026-11-26).
   const strip = page.locator('.ide-dockview .dv-tabs-and-actions-container').first();
   const front = tabOf(page, 'Nova'), behind = tabOf(page, 'Otto');
   const editor = pane(page, 'Nova').locator('.session-page');
-  expect(await bg(front)).toBe(await token(page, '--at-card'));
+  expect(await bg(front)).toBe(await token(page, '--at-raise'));
   expect(await bg(editor)).toBe(await token(page, '--at-pane'));
-  expect(await bg(front)).not.toBe(await bg(editor));
-  expect(await bg(behind)).not.toBe(await bg(front));
+  expect(await bg(strip)).toBe(await token(page, '--at-pane'));
+  expect(await strip.evaluate(el => getComputedStyle(el).borderBottom)).toBe(`1px solid ${await token(page, '--at-line')}`);
+  expect(await bg(behind)).toBe('rgba(0, 0, 0, 0)');
   expect(await bg(bar(page, 'Nova'))).toBe('rgba(0, 0, 0, 0)');
-  expect((await box(strip)).height).toBe(36);
-  expect((await box(front)).height).toBe(26);
-  expect(await front.evaluate(el => getComputedStyle(el).borderTopLeftRadius)).toBe('8px');
-  const coral = await token(page, '--ide-tab-front');
-  expect(await front.evaluate(el => getComputedStyle(el).boxShadow)).toBe(`${await token(page, '--at-line2')} 0px 1px 0px 0px`);
-  expect(await front.evaluate(el => getComputedStyle(el).boxShadow)).not.toContain(coral);
+  expect((await box(strip)).height).toBe(38);
+  expect((await box(front)).height).toBe(28);
+  expect(await front.evaluate(el => getComputedStyle(el).borderTopLeftRadius)).toBe('7px');
+  expect(await front.locator('.tab-name').evaluate(el => getComputedStyle(el).fontWeight)).toBe('500');
+  // Pills 4 px apart, centred in the strip above its line.
+  const sb0 = await box(strip), fb = await box(front), ob = await box(behind);
+  expect(Math.round(fb.x - (ob.x + ob.width))).toBe(4);
+  expect(fb.y - sb0.y).toBe(sb0.y + sb0.height - 1 - (fb.y + fb.height));
+  expect(await front.evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
   expect(await front.evaluate(el => getComputedStyle(el, '::before').content)).toBe('none');
   expect(await behind.evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
+  // The × : an 18 px square on the pill in front; on a pill behind, only under the pointer, which widens it (no room kept).
+  expect((await box(front.locator('.dv-default-tab-action'))).width).toBe(18);
+  await expect(behind.locator('.dv-default-tab-action')).toBeHidden();
+  const narrow = ob.width;
+  await behind.hover();
+  await expect(behind.locator('.dv-default-tab-action')).toBeVisible();
+  expect((await box(behind)).width).toBeGreaterThan(narrow);
+  expect(await bg(behind)).not.toBe('rgba(0, 0, 0, 0)');
+  await page.mouse.move(5, 795);
   // The reply box keeps to the thread's reading column (#41, docs/mockups/ledge-thread-cowork.html): same left and right edges.
   const form = await box(pane(page, 'Nova').locator('.session-reply form'));
   const col = await box(thread(page, 'Nova').locator('.cw-col'));
@@ -320,11 +333,13 @@ test('the mockup\'s look under Atelier: 8 px dots with a halo on a request, the 
   expect(Math.abs(cw.x - th.x - (th.x + th.width - (cw.x + cw.width)))).toBeLessThanOrEqual(20);
   await page.locator('.ide-dockview .dv-groupview').first().screenshot({ path: 'e2e/.results/ide-mockup-gaps-group.png' });
   await page.screenshot({ path: 'e2e/.results/ide-mockup-gaps-full.png' });
-  // « + » then the split (lot 3) at the right end of the strip; « + » opens the launch dialog.
+  // « + » then the split (lot 3) right after the last pill (#167), 26 px squares; « + » opens the launch dialog.
   const plus = strip.getByRole('button', { name: 'New session (N)' });
   const split = strip.getByRole('button', { name: 'Split right (Ctrl+\\)' });
-  const sb = await box(strip), pb = await box(plus), xb = await box(split);
-  expect(sb.x + sb.width - (xb.x + xb.width)).toBeLessThanOrEqual(8);
+  const pb = await box(plus), xb = await box(split), last = await box(front);
+  expect(pb.x - (last.x + last.width)).toBeGreaterThanOrEqual(0);
+  expect(pb.x - (last.x + last.width)).toBeLessThanOrEqual(8);
+  expect([pb.width, pb.height, xb.width, xb.height]).toEqual([26, 26, 26, 26]);
   expect(xb.x - (pb.x + pb.width)).toBeGreaterThanOrEqual(0);
   expect(xb.x - (pb.x + pb.width)).toBeLessThanOrEqual(4);
   await plus.click();
@@ -339,15 +354,16 @@ test('light theme: the same relation of surfaces, and the links\' darker violet'
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   const strip = page.locator('.ide-dockview .dv-tabs-and-actions-container').first();
   const front = tabOf(page, 'Nova');
-  // Atelier (#28): the tab in front on the card, the lightest surface in light; the editor on the pane.
-  expect(await bg(front)).toBe(await token(page, '--at-card'));
+  // Atelier, tabs « A · Pastilles » (#167): the tab in front a « raise » pill on a strip of the editor's own colour, the pane's.
+  expect(await bg(front)).toBe(await token(page, '--at-raise'));
   expect(await bg(pane(page, 'Nova').locator('.session-page'))).toBe(await token(page, '--at-pane'));
+  expect(await bg(strip)).toBe(await token(page, '--at-pane'));
   expect(await bg(strip)).not.toBe(await bg(front));
   expect(await token(page, '--ide-link-violet')).toBe('rgb(109, 40, 217)');
   await page.screenshot({ path: 'e2e/.results/ide-mockup-gaps-light.png' });
 });
 
-test('the tab\'s label sits in the middle of its 26 px token, in Geist 12.5 px (Atelier)', async ({ page }) => {
+test('the tab\'s label sits in the middle of its 28 px pill, in Geist 12.5 px (Atelier)', async ({ page }) => {
   await boot(page);
   await open(page, 'Nova');
   const t = tabOf(page, 'Nova');

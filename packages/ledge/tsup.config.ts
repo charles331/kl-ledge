@@ -20,5 +20,5 @@ export default defineConfig({
   removeNodeProtocol: false,
   define: { __LEDGE_VERSION__: JSON.stringify(version) },
   // The Ledge guide the chat writes into ledge.md (chat/guide.ts reads it beside dist/cli).
-  onSuccess: async () => { copyFileSync(new URL('../../docs/ledge-guide.md', import.meta.url), new URL('./dist/ledge-guide.md', import.meta.url)); }
+  onSuccess: async () => { copyFileSync(new URL('../../docs/guides/ledge-guide.md', import.meta.url), new URL('./dist/ledge-guide.md', import.meta.url)); }
 });

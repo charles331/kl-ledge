@@ -171,7 +171,7 @@ The island goes through `asPreview` in `App.tsx`. Windows notifications have no 
 
 ## Task 7: Documentation (§5.6)
 
-Update `docs/ide-workspace.md` (« Ouvrir », « Onglets et groupes ») and `docs/ledge-guide.md`:
+Update `docs/ide-workspace/ide-workspace.md` (« Ouvrir », « Onglets et groupes ») and `docs/guides/ledge-guide.md`:
 - a single click opens a preview;
 - a double click keeps it;
 - what pins.

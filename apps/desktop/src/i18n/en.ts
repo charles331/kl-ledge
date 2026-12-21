@@ -650,7 +650,7 @@ export const en: Messages = {
     },
     shortcuts: {
       global: 'Anywhere in Windows', globalNote: 'Ledge reserves these combinations across Windows, even when Ledge Desktop is closed to the notification area: other apps no longer receive them.',
-      globalRows: { island: 'Reopen the oldest request', newSession: 'New session', theme: 'Island theme, light or dark' },
+      globalRows: { island: 'Reopen the oldest request', newSession: 'New session', theme: 'Theme, light or dark' },
       island: 'In the island',
       islandNote: (keys) => `When an island card is open and has the focus: after ${keys}, or a click on the island. Letters never act while you type an answer.`,
       islandRows: {
@@ -1545,6 +1545,18 @@ export const en: Messages = {
     skipped: (from: string) => `You came from Ledge ${from}: the notes of the versions in between are on the GitHub releases.`,
     release: 'GitHub release', all: 'All releases', later: 'Later', update: 'Update', open: 'What’s new'
   },
+  whatsUp: {
+    title: 'What’s up?',
+    since: (n: number, from: string) => n === 1 ? `One new feature since ${from}` : `${n} new features since ${from}`,
+    skipped: (from: string, to: string, n: number) => `You’re moving from ${from} to ${to} · ${pluralEn(n, `${n} new feature`, `${n} new features`)}`,
+    count: (n: number) => n === 1 ? 'One new feature' : `${n} new features`,
+    inRelease: 'In this version', position: (i: number, n: number) => `${i} of ${n}`,
+    close: 'Close (Esc)', play: 'Play (Space)', pause: 'Pause (Space)', playBig: 'Play', seek: 'Seek in the video',
+    unreadable: 'The video doesn’t play', unreadableBody: (file: string) => `The file ${file} is missing or can’t be played here. The text below says what matters.`,
+    keep: 'Don’t show again for this version', notes: 'Release notes',
+    prev: 'Previous', prevTitle: 'Previous (←)', skip: 'Skip', next: 'Next', nextTitle: 'Next (→)', finish: 'Done', finishTitle: 'Close', closeOne: 'Close',
+    reopen: 'Replay What’s up?', palette: 'What’s up? — replay the new features', paletteHint: (v: string, n: number) => `${v} · ${pluralEn(n, `${n} video`, `${n} videos`)}`
+  },
   detached: {
     detach: 'Detach the Atelier', detachTitle: 'Open the Atelier in its own window',
     away: 'The Atelier is in its own window', awayBody: 'The sessions you open there show here.',
@@ -1690,7 +1702,7 @@ export const en: Messages = {
     operations: 'Operations', usageOnce: (harness, window, line) => `${harness} · ${window}: ${line}`,
     closeGroupTip: 'Close group (Ctrl+W)',
     dropNew: ['Drop here:', 'new group'],
-    // Lot 9, v27 (docs/ide-workspace.md, « Fenêtres détachées »).
+    // Lot 9, v27 (docs/ide-workspace/ide-workspace.md, « Fenêtres détachées »).
     windows: {
       taskbar: (tab: string) => `${tab} — Ledge`,
       closeTip: 'Close: the tabs go back to the main window',

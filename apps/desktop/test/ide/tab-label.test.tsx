@@ -126,7 +126,7 @@ describe('the project\'s colour on a session tab', () => {
     cleanup();
     expect(draw(<SessionTabLabel session={otto} tab={tab} title="Otto" />).container.querySelector('.tab-project')).toBeNull();
   });
-  it('the line is 3 px on top of the whole tab, in front or not (ide.css), and follows the Atelier tab\'s corners', () => {
+  it('the line is 3 px on top of the whole tab, in front or not (ide.css); under Atelier, a 2 px cap on the pill (#167, D2)', () => {
     const css = readFileSync(resolve(__dirname, '../../src/styles/ide.css'), 'utf8');
     const rule = /\.ide-dock \.dv-tab \.tab-project\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(rule).toMatch(/position:\s*absolute/);
@@ -134,7 +134,10 @@ describe('the project\'s colour on a session tab', () => {
     expect(rule).toMatch(/border-top:\s*3px solid/);
     expect(rule).toMatch(/pointer-events:\s*none/);
     const skin = readFileSync(resolve(__dirname, '../../src/styles/atelier-skin.css'), 'utf8');
-    expect(skin).toMatch(/\.ide-dock \.dv-tab \.tab-project\s*\{\s*border-radius:\s*8px;?\s*\}/);
+    const cap = /\[data-skin="atelier"\] \.ide-dock \.dv-tab \.tab-project\s*\{([^}]*)\}/.exec(skin)?.[1] ?? '';
+    expect(cap).toMatch(/inset:\s*0 9px auto/);
+    expect(cap).toMatch(/border-top-width:\s*2px/);
+    expect(cap).toMatch(/border-radius:\s*0 0 2px 2px/);
   });
 });
 

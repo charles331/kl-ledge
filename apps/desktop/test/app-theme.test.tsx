@@ -28,4 +28,13 @@ describe('the App owns the root theme and accent', () => {
     expect(document.documentElement.style.getPropertyValue('--primary')).toBe('#f27a63');
     expect(document.documentElement.dataset.skin).toBe('atelier');
   });
+
+  it('follows the theme the notch switches (Ctrl Alt T) through the storage event', async () => {
+    localStorage.clear(); resetAppearanceForTests();
+    daemon = await createMockDaemon();
+    render(<App client={createDesktopFleet({ url: daemon.url, WebSocketImpl: WebSocket })} />);
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'desktop.theme', newValue: 'light' })); });
+    expect(document.documentElement.dataset.theme).toBe('light');
+  });
 });

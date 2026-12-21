@@ -1,44 +1,105 @@
-# Builds the Windows installer (Ledge Desktop, which carries the notch, with its manifest latest-desktop.json) and publishes it on the GitHub release of a `v*` tag.
-# The tag is annotated: its subject is the release title, its body the release notes. The install block and the
-# SHA-256 of the installer are appended, with the phone app's fingerprint (its build.json is a release asset too). Re-running on an existing release replaces the asset and the notes.
-# The tag (vMAJOR.MINOR.PATCH) is the version: it is stamped into the build, whatever the repository says.
-# Once npm and the installer are published, the tagged commit is fast-forwarded onto the branch `production`, which Railway deploys.
+# Releases Ledge from an annotated tag: the daemon and the relay on npm, Ledge Desktop (which carries the notch) with its
+# updater manifest latest-desktop.json on the GitHub release, and the branch `production` that Railway deploys.
+#
+# The version lives in the repository: `pnpm version:set X.Y.Z` writes it, in a pull request `chore: release vX.Y.Z`,
+# and the tag vX.Y.Z is pushed on that merged commit of main. The workflow never stamps a version: it refuses a tag
+# that differs from packages/ledge/package.json (test/version.test.ts keeps every other spot equal to it).
+# The release is titled « Ledge vX.Y.Z »; its notes and the updater's are the X.Y.Z section of CHANGELOG.md, which
+# `pnpm version:set` writes and the pull request reviews (scripts/changelog.mjs, ADR 0005). A tag whose version has no
+# section is refused before anything is published. The install block, the installer's SHA-256 and the phone app's
+# fingerprint are appended to the release page. Re-running on an existing
+# release replaces the assets and the notes.
+#
+# A tag with a « - » (v1.2.3-rc.1, on a repository at 1.2.3) is a pre-release: npm under the dist-tag `next`, a GitHub
+# pre-release never marked latest and without latest-desktop.json, and production left alone. Installed Ledge Desktops
+# read releases/latest/download/latest-desktop.json, so they never see it.
+#
+# workflow_dispatch is a dry run of the repository's version: everything is built and checked, the installer is kept
+# as an artifact for 7 days, nothing is published.
+#
+# The signing key never sits beside a token that can write (ADR 0014 of kl-ledge/berth, the same contract):
+# `windows-build` holds TAURI_SIGNING_* with a read-only token; `npm` only gets the OIDC identity npm trusts;
+# `github-release` writes the release and never sees the key. Every action is pinned by commit, its version in a
+# comment, and checkouts do not keep the token in .git/config.
 name: Release
 
 on:
   push:
     tags: ['v*']
-  # Builds everything without publishing: checks the Rust (no toolchain on the dev machine) before a real tag.
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version to stamp, e.g. 0.3.0 (nothing is published)'
-        required: true
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   PUBLISH: ${{ github.event_name == 'push' }}
-  VERSION_TAG: ${{ github.event_name == 'push' && github.ref_name || format('v{0}', inputs.version) }}
+  PRERELEASE: ${{ github.event_name == 'push' && contains(github.ref_name, '-') }}
 
 jobs:
-  # The daemon goes to npm first: the installer's notes and Ledge Desktop's daemon update both point at that version.
-  npm:
+  # The version every later job uses, and the refusal of a tag the repository does not carry.
+  version:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      tag: ${{ steps.read.outputs.tag }}
+      npm: ${{ steps.read.outputs.npm }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Read the version and check the tag
+        id: read
+        run: |
+          set -euo pipefail
+          v="$(node -p "require('./packages/ledge/package.json').version")"
+          if [ "$PUBLISH" = "true" ]; then
+            tag="$GITHUB_REF_NAME"
+            if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+              echo "::error::$tag is not vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-PRE"; exit 1
+            fi
+            base="${tag#v}"; base="${base%%-*}"
+            if [ "$base" != "$v" ]; then
+              echo "::error::tag $tag does not match packages/ledge/package.json ($v): merge the chore: release v$base pull request, then tag its commit"; exit 1
+            fi
+            npm="${tag#v}"
+            # The notes must exist before npm publishes anything; a pre-release reads its base version's section.
+            if ! node scripts/changelog.mjs section "$tag" > /dev/null; then
+              echo "::error::CHANGELOG.md has no $base section: pnpm version:set $base writes it in the chore: release v$base pull request"; exit 1
+            fi
+          else
+            tag="v$v"; npm="$v"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "npm=$npm" >> "$GITHUB_OUTPUT"
+          echo "Release $tag (repository $v, npm $npm, publish $PUBLISH, prerelease $PRERELEASE)"
+
+  # Tests, builds and packs everything that is not Windows. The npm packages are packed here once; the job `npm`
+  # publishes these very tarballs, so the relay keeps the phone build its check compared.
+  checks:
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: pnpm
-          registry-url: 'https://registry.npmjs.org'
       - run: sudo apt-get install -y tmux
       - run: pnpm install --frozen-lockfile
-      - name: Stamp the version from the tag
-        run: node scripts/set-version.mjs "$VERSION_TAG"
+      # Every spot the version is written in agrees with packages/ledge/package.json (test/version.test.ts).
+      - run: pnpm vitest run --config vitest.scripts.config.ts
       - run: pnpm --filter @ledge/protocol test
       # The launch tests attach to real tmux sessions: tmux refuses to attach without a TERM, which the runner leaves unset.
       - run: pnpm --filter @paradow/ledge test
@@ -48,7 +109,7 @@ jobs:
       # The phone app is built here, on Linux: the Windows checkout's autocrlf would change the bytes, hence the fingerprint.
       # Only its build.json travels on, to the release.
       - run: pnpm --filter @ledge/mobile build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pwa-build
           path: apps/mobile/dist/build.json
@@ -61,100 +122,45 @@ jobs:
         run: |
           (cd apps/relay && npm pack --dry-run --json > "$RUNNER_TEMP/relay-pack.json")
           node scripts/relay-pack.mjs check "$RUNNER_TEMP/relay-pack.json"
-      # Trusted Publishing: npm accepts the workflow's OIDC identity (id-token: write) instead of a token. It needs
-      # npm 11.5.1 or later, newer than the one Node 22 ships.
-      - name: Publish to npm
-        if: env.PUBLISH == 'true'
-        working-directory: packages/ledge
+      # A pre-release's npm packages carry the tag's full version (1.2.3-rc.1), so npm never burns the final 1.2.3.
+      # Only these two package.json files, only in this job's copy: Windows file versions must stay numeric.
+      - name: Give the npm packages the pre-release version
+        if: env.PRERELEASE == 'true'
+        env:
+          NPM_VERSION: ${{ needs.version.outputs.npm }}
         run: |
-          npm install -g npm@11
-          npm --version
-          v="${VERSION_TAG#v}"
-          # A re-run of the same tag must not fail on a version npm already has.
-          if npm view "@paradow/ledge@$v" version >/dev/null 2>&1; then echo "@paradow/ledge@$v already published"; exit 0; fi
-          npm publish --access public --provenance
-      - name: Check the package without publishing
-        if: env.PUBLISH != 'true'
-        working-directory: packages/ledge
-        run: npm pack --dry-run
-      # The relay is licensed (PolyForm Noncommercial 1.0.0); scripts/relay-pack.mjs still refuses an UNLICENSED one. Its
-      # one-time owner action: publish the first version by hand and add the Trusted Publisher on npm, so the workflow can
-      # publish the next ones. See apps/relay/README.md.
-      - name: Publish the relay to npm
-        if: env.PUBLISH == 'true'
+          (cd packages/ledge && npm version "$NPM_VERSION" --no-git-tag-version --allow-same-version)
+          (cd apps/relay && npm version "$NPM_VERSION" --no-git-tag-version --allow-same-version)
+      - name: Pack the npm packages
         run: |
-          # Captured first: a crash of the script stops the step (bash -e) instead of reading as a licence.
-          publishable="$(node scripts/relay-pack.mjs publishable)"
-          if [ "$publishable" != "true" ]; then
-            echo "@paradow/ledge-relay not published: no licence yet"; exit 0
-          fi
-          cd apps/relay
-          v="${VERSION_TAG#v}"
-          # A re-run of the same tag must not fail on a version npm already has.
-          if npm view "@paradow/ledge-relay@$v" version >/dev/null 2>&1; then echo "@paradow/ledge-relay@$v already published"; exit 0; fi
-          npm publish --access public --provenance
+          mkdir -p "$RUNNER_TEMP/npm"
+          (cd packages/ledge && npm pack --pack-destination "$RUNNER_TEMP/npm")
+          (cd apps/relay && npm pack --pack-destination "$RUNNER_TEMP/npm")
+          ls -l "$RUNNER_TEMP/npm"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/npm/*.tgz
+          if-no-files-found: error
 
-  # Railway deploys the branch `production`: the relay and the phone app at app.kl-ledge.dev (apps/relay/README.md,
-  # "Deploy on Railway"). A real tag only, once the release is whole: the daemon on npm and the installer with the phone
-  # app's build.json on the GitHub release. Nothing when either fails or the run is cancelled.
-  # Fast-forward only, never forced. The push uses the secret PRODUCTION_PUSH_TOKEN (fine-grained PAT on this
-  # repository, Contents and Workflows read and write): the workflow's own token may not push a release that changed
-  # .github/workflows. A PAT's push does start workflows, but none listens to a branch: Release runs on `v*` tags only.
-  production:
-    needs: [npm, windows-installer]
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+  # Builds and signs Ledge Desktop. The signing key lives in this job: its token only reads.
+  windows-build:
+    needs: [version, checks]
+    runs-on: windows-latest
     permissions:
       contents: read
-    steps:
-      - name: Check the push token
-        env:
-          PRODUCTION_PUSH_TOKEN: ${{ secrets.PRODUCTION_PUSH_TOKEN }}
-        run: |
-          if [ -z "$PRODUCTION_PUSH_TOKEN" ]; then
-            echo "::error::secret PRODUCTION_PUSH_TOKEN is missing (fine-grained PAT on this repository, Contents and Workflows read and write): production left alone"; exit 1
-          fi
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.PRODUCTION_PUSH_TOKEN }}
-      - name: Fast-forward production to the release commit
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          sha="$(git rev-parse "refs/tags/$TAG^{commit}")"
-          # Railway builds the phone app from the repository, unstamped: only the `chore: X.Y.Z` commit serves the
-          # release's fingerprint.
-          v="$(node -p "require('./packages/ledge/package.json').version")"
-          if [ "v$v" != "$TAG" ]; then
-            echo "::error::packages/ledge/package.json says $v at $TAG, not ${TAG#v}: production left alone"; exit 1
-          fi
-          if git ls-remote --exit-code --heads origin production >/dev/null; then
-            git fetch --no-tags origin +refs/heads/production:refs/remotes/origin/production
-            prod="$(git rev-parse refs/remotes/origin/production)"
-            if ! git merge-base --is-ancestor "$prod" "$sha"; then
-              echo "::error::production (${prod:0:8}) is not an ancestor of $TAG (${sha:0:8}): not a fast-forward, production left alone"; exit 1
-            fi
-            if [ "$prod" = "$sha" ]; then echo "production is already at $TAG"; exit 0; fi
-          fi
-          if ! git push origin "$sha:refs/heads/production"; then
-            echo "::error::push to production refused (see above): check PRODUCTION_PUSH_TOKEN (expiry, Contents and Workflows write on this repository)"; exit 1
-          fi
-          echo "production -> $TAG (${sha:0:8})"
-
-  windows-installer:
-    needs: npm
-    runs-on: windows-latest
     defaults:
       run:
         shell: pwsh
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: pnpm
@@ -165,7 +171,7 @@ jobs:
           $channel = (Select-String -Path rust-toolchain.toml -Pattern '^channel\s*=\s*"([^"]+)"').Matches | Select-Object -First 1
           if (-not $channel) { throw "rust-toolchain.toml names no channel" }
           "toolchain=$($channel.Groups[1].Value)" >> $env:GITHUB_OUTPUT
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12
         with:
           toolchain: ${{ steps.rust.outputs.toolchain }}
       - name: Check the Rust in use is the pinned one
@@ -174,18 +180,10 @@ jobs:
           $got = (rustc --version)
           $got
           if ($got -notmatch "^rustc $([regex]::Escape($want)) ") { throw "rustc is not $want" }
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: .
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
-        with:
-          name: pwa-build
-          path: pwa-build
-      # The tag is the version: written into the Tauri config (tray line, exe file version, installer name), the crate
-      # and the package before anything is built, so the release never ships the version left in the repository.
-      - name: Stamp the version from the tag
-        run: node scripts/set-version.mjs $env:VERSION_TAG
       # Ledge Desktop's build also builds the notch's web app (apps/overlay) into its dist/notch/.
       - name: Typecheck the notch and Ledge Desktop
         run: |
@@ -199,28 +197,114 @@ jobs:
         working-directory: apps/desktop
       - name: Rust tests
         run: cargo test --workspace
-      - name: Publish
-        if: env.PUBLISH == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ env.VERSION_TAG }}
+      # GitHub turns the space of an uploaded asset name into a dot: name the file as the asset so the manifest url matches.
+      - name: Name the installer as its release asset
         run: |
-          $version = $env:TAG -replace '^v', ''
-          $desktopSrc = Get-ChildItem "target/release/bundle/nsis/Ledge Desktop_$($version)_*-setup.exe" | Select-Object -First 1
-          if (-not $desktopSrc) { throw "No Desktop installer for $version under bundle/nsis" }
+          $desktopSrc = Get-ChildItem "target/release/bundle/nsis/Ledge Desktop_$($env:VERSION)_*-setup.exe" | Select-Object -First 1
+          if (-not $desktopSrc) { throw "No Desktop installer for $env:VERSION under bundle/nsis" }
           if (-not (Test-Path "$($desktopSrc.FullName).sig")) { throw "No updater signature next to $($desktopSrc.Name)" }
-          # GitHub turns the space of an uploaded asset name into a dot: name the file as the asset so the manifest url matches.
-          $desktopName = "Ledge.Desktop_$($version)_x64-setup.exe"
-          $desktopExe = Join-Path $desktopSrc.DirectoryName $desktopName
-          Copy-Item $desktopSrc.FullName $desktopExe -Force
-          Copy-Item "$($desktopSrc.FullName).sig" "$desktopExe.sig" -Force
+          New-Item -ItemType Directory -Force -Path desktop-out | Out-Null
+          Copy-Item $desktopSrc.FullName "desktop-out/Ledge.Desktop_$($env:VERSION)_x64-setup.exe" -Force
+          Copy-Item "$($desktopSrc.FullName).sig" "desktop-out/Ledge.Desktop_$($env:VERSION)_x64-setup.exe.sig" -Force
+      - name: Show the updater manifest of a dry run
+        if: env.PUBLISH != 'true'
+        run: |
+          Set-Content -Path release-notes.md -Value "Dry run for $env:TAG" -Encoding utf8
+          node scripts/latest-json.mjs $env:TAG "desktop-out/Ledge.Desktop_$($env:VERSION)_x64-setup.exe" release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw "latest-json failed: no updater manifest" }
+      # A dry run keeps the installer it built for 7 days, so a branch can be tried on Windows without a release.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ledge-desktop-installer
+          path: desktop-out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Trusted Publishing: npm accepts the workflow's OIDC identity (id-token: write) instead of a token. It needs npm 11.5.1
+  # or later, newer than the one Node ships. It publishes the tarballs `checks` packed, once the installer is built.
+  npm:
+    needs: [version, checks, windows-build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NPM_VERSION: ${{ needs.version.outputs.npm }}
+      DIST_TAG: ${{ contains(github.ref_name, '-') && 'next' || 'latest' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-packages
+          path: npm-packages
+      - run: npm install -g npm@11 && npm --version
+      - name: Publish the daemon
+        run: |
+          set -euo pipefail
+          # A re-run of the same tag must not fail on a version npm already has.
+          if npm view "@paradow/ledge@$NPM_VERSION" version >/dev/null 2>&1; then echo "@paradow/ledge@$NPM_VERSION already published"; exit 0; fi
+          npm publish "npm-packages/paradow-ledge-$NPM_VERSION.tgz" --access public --provenance --tag "$DIST_TAG"
+      # The relay is licensed (PolyForm Noncommercial 1.0.0); scripts/relay-pack.mjs still refuses an UNLICENSED one. Its
+      # one-time owner action: publish the first version by hand and add the Trusted Publisher on npm, so the workflow can
+      # publish the next ones. See apps/relay/README.md.
+      - name: Publish the relay
+        run: |
+          set -euo pipefail
+          # Captured first: a crash of the script stops the step instead of reading as a licence.
+          publishable="$(node scripts/relay-pack.mjs publishable)"
+          if [ "$publishable" != "true" ]; then
+            echo "@paradow/ledge-relay not published: no licence yet"; exit 0
+          fi
+          if npm view "@paradow/ledge-relay@$NPM_VERSION" version >/dev/null 2>&1; then echo "@paradow/ledge-relay@$NPM_VERSION already published"; exit 0; fi
+          npm publish "npm-packages/paradow-ledge-relay-$NPM_VERSION.tgz" --access public --provenance --tag "$DIST_TAG"
+
+  # Writes the GitHub release from what `windows-build` signed. It can write releases and never sees the signing key.
+  github-release:
+    needs: [version, checks, windows-build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.version.outputs.tag }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ledge-desktop-installer
+          path: desktop-out
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: pwa-build
+          path: pwa-build
+      - name: Publish
+        run: |
+          $prerelease = $env:PRERELEASE -eq 'true'
+          $desktopName = "Ledge.Desktop_$($env:VERSION)_x64-setup.exe"
+          $desktopExe = Join-Path (Resolve-Path desktop-out) $desktopName
+          if (-not (Test-Path $desktopExe)) { throw "No installer $desktopName in the build's artifact" }
+          if (-not (Test-Path "$desktopExe.sig")) { throw "No updater signature next to $desktopName" }
           $desktopSha = (Get-FileHash $desktopExe -Algorithm SHA256).Hash.ToLower()
-          # actions/checkout leaves a lightweight tag on the commit: fetch the annotated one back before reading it.
-          git fetch --force origin "refs/tags/$($env:TAG):refs/tags/$($env:TAG)"
-          if ($LASTEXITCODE -ne 0) { throw "could not fetch the annotated tag $env:TAG" }
-          $title = (git tag -l --format='%(contents:subject)' $env:TAG).Trim()
-          if (-not $title) { $title = "Ledge $env:TAG" }
-          $body = (git tag -l --format='%(contents:body)' $env:TAG).Trim()
+          $desktopSrc = Get-Item $desktopExe
+          $title = "Ledge $env:TAG"
+          # The version's CHANGELOG.md section (its base version's for a pre-release), checked by the version job.
+          $body = ((node scripts/changelog.mjs section $env:TAG) -join "`n").Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $body) { throw "CHANGELOG.md has no section for $env:TAG" }
+          $version = ($env:TAG -replace '^v', '')
           $install = @'
 
           **Install**
@@ -237,48 +321,99 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "pwa-notes failed on build.json" }
           $notes = $body + "`n`n" + $phone + "`n" + ($install -replace '__VERSION__', $version -replace '__DESKTOP_EXE__', $desktopName -replace '__DESKTOP_SHA__', $desktopSha)
           Set-Content -Path notes.md -Value $notes -Encoding utf8
-          # The updater manifest carries the tag's own notes, without the install block.
-          Set-Content -Path release-notes.md -Value $body -Encoding utf8
-          node scripts/latest-json.mjs $env:TAG $desktopExe release-notes.md | Set-Content -Path latest-desktop.json -Encoding utf8
-          if ($LASTEXITCODE -ne 0) { throw "latest-json failed: no updater manifest" }
-          # The same installer under a name without the version, so releases/latest/download/<name> always serves the
-          # latest one: the site's download button points there.
-          $desktopLatest = Join-Path $desktopSrc.DirectoryName 'Ledge.Desktop_x64-setup.exe'
-          Copy-Item $desktopExe $desktopLatest -Force
-          $assets = @($desktopExe, "$desktopExe.sig", $desktopLatest, 'latest-desktop.json', 'ledge-mobile-build.json')
+          $assets = @($desktopExe, "$desktopExe.sig", 'ledge-mobile-build.json')
+          if (-not $prerelease) {
+            # The updater manifest carries the CHANGELOG section alone, without the install block.
+            Set-Content -Path release-notes.md -Value $body -Encoding utf8
+            node scripts/latest-json.mjs $env:TAG $desktopExe release-notes.md | Set-Content -Path latest-desktop.json -Encoding utf8
+            if ($LASTEXITCODE -ne 0) { throw "latest-json failed: no updater manifest" }
+            # The same installer under a name without the version, so releases/latest/download/<name> always serves the
+            # latest one: the site's download button points there.
+            $desktopLatest = Join-Path $desktopSrc.DirectoryName 'Ledge.Desktop_x64-setup.exe'
+            Copy-Item $desktopExe $desktopLatest -Force
+            $assets = @($desktopExe, "$desktopExe.sig", $desktopLatest, 'latest-desktop.json', 'ledge-mobile-build.json')
+          }
+          # A pre-release is never the latest: installed Ledge Desktops and the site's button keep the last final release.
+          $kind = if ($prerelease) { @('--prerelease', '--latest=false') } else { @('--latest') }
           # PowerShell does not stop on a failing command, and the step's result is the last one's: each is checked, so a
           # failed upload cannot pass for a published release (the job production waits on this one).
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:TAG @assets --clobber
             if ($LASTEXITCODE -ne 0) { throw "gh release upload failed: the release's assets are not all published" }
-            gh release edit $env:TAG --title $title --notes-file notes.md
+            gh release edit $env:TAG --title $title --notes-file notes.md @kind
             if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
           } else {
-            gh release create $env:TAG @assets --title $title --notes-file notes.md
+            gh release create $env:TAG @assets --title $title --notes-file notes.md --verify-tag @kind
             if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
           }
-      - name: Show the updater manifest
-        if: env.PUBLISH != 'true'
+      # latest-desktop.json is what every installed Ledge Desktop follows: the manifest and the installer it names must
+      # answer once the release is out. --retry covers the short delay before a new asset is served. This reports a
+      # broken URL, it cannot prevent it: the fix is a new release or editing this one by hand.
+      - name: Check the manifest and its installer answer
+        if: env.PRERELEASE != 'true'
+        shell: bash
         run: |
-          $version = $env:VERSION_TAG -replace '^v', ''
-          $desktopSrc = Get-ChildItem "target/release/bundle/nsis/Ledge Desktop_$($version)_*-setup.exe" | Select-Object -First 1
-          if (-not $desktopSrc) { throw "No Desktop installer for $version under bundle/nsis" }
-          if (-not (Test-Path "$($desktopSrc.FullName).sig")) { throw "No updater signature next to $($desktopSrc.Name)" }
-          $desktopExe = Join-Path $desktopSrc.DirectoryName "Ledge.Desktop_$($version)_x64-setup.exe"
-          Copy-Item $desktopSrc.FullName $desktopExe -Force
-          Copy-Item "$($desktopSrc.FullName).sig" "$desktopExe.sig" -Force
-          Set-Content -Path release-notes.md -Value "Dry run for $env:VERSION_TAG" -Encoding utf8
-          node scripts/latest-json.mjs $env:VERSION_TAG $desktopExe release-notes.md | Set-Content -Path latest-desktop.json -Encoding utf8
-          Get-Content latest-desktop.json
-          # The phone app block the release notes will carry.
-          node scripts/pwa-notes.mjs pwa-build/build.json
-          if ($LASTEXITCODE -ne 0) { throw "pwa-notes failed on build.json" }
-      # A dry run keeps the installer it built (7 days), so a branch can be tried on Windows without a release.
-      - name: Keep the installer of a dry run
-        if: env.PUBLISH != 'true'
-        uses: actions/upload-artifact@v4
+          set -euo pipefail
+          manifest="https://github.com/kl-ledge/ledge/releases/latest/download/latest-desktop.json"
+          # releases/latest may serve the previous release's manifest for a short while after the edit.
+          for i in 1 2 3 4 5 6; do
+            curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors "$manifest" -o served.json
+            served="$(node -p "require('./served.json').version")"
+            [ "$served" = "$VERSION" ] && break
+            sleep 20
+          done
+          if [ "$served" != "$VERSION" ]; then echo "::error::$manifest serves $served, not $VERSION"; exit 1; fi
+          url="$(node -p "require('./served.json').platforms['windows-x86_64'].url")"
+          printf 'Checking %s\n' "$url"
+          curl -fsIL --retry 5 --retry-delay 10 --retry-all-errors "$url" > /dev/null
+
+  # Railway deploys the branch `production`: the relay and the phone app at app.kl-ledge.dev (apps/relay/README.md,
+  # "Deploy on Railway"). A final tag only, once the release is whole: the daemon on npm and the installer with the
+  # phone app's build.json on the GitHub release. Nothing when either fails or the run is cancelled.
+  # Fast-forward only, never forced. The push uses the secret PRODUCTION_PUSH_TOKEN (fine-grained PAT on this
+  # repository, Contents and Workflows read and write): the workflow's own token may not push a release that changed
+  # .github/workflows. A PAT's push does start workflows, but none listens to a branch: Release runs on `v*` tags only.
+  production:
+    needs: [npm, github-release]
+    if: github.event_name == 'push' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check the push token
+        env:
+          PRODUCTION_PUSH_TOKEN: ${{ secrets.PRODUCTION_PUSH_TOKEN }}
+        run: |
+          if [ -z "$PRODUCTION_PUSH_TOKEN" ]; then
+            echo "::error::secret PRODUCTION_PUSH_TOKEN is missing (fine-grained PAT on this repository, Contents and Workflows read and write): production left alone"; exit 1
+          fi
+      # This checkout must keep the PAT: the push below uses it.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          name: ledge-desktop-installer
-          path: target/release/bundle/nsis/Ledge.Desktop_*_x64-setup.exe
-          retention-days: 7
+          fetch-depth: 0
+          token: ${{ secrets.PRODUCTION_PUSH_TOKEN }}
+      - name: Fast-forward production to the release commit
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse "refs/tags/$TAG^{commit}")"
+          # Railway builds the phone app from the repository: only the `chore: release` commit serves the release's
+          # fingerprint (the job version already refused any other tag).
+          v="$(node -p "require('./packages/ledge/package.json').version")"
+          if [ "v$v" != "$TAG" ]; then
+            echo "::error::packages/ledge/package.json says $v at $TAG, not ${TAG#v}: production left alone"; exit 1
+          fi
+          if git ls-remote --exit-code --heads origin production >/dev/null; then
+            git fetch --no-tags origin +refs/heads/production:refs/remotes/origin/production
+            prod="$(git rev-parse refs/remotes/origin/production)"
+            if ! git merge-base --is-ancestor "$prod" "$sha"; then
+              echo "::error::production (${prod:0:8}) is not an ancestor of $TAG (${sha:0:8}): not a fast-forward, production left alone"; exit 1
+            fi
+            if [ "$prod" = "$sha" ]; then echo "production is already at $TAG"; exit 0; fi
+          fi
+          if ! git push origin "$sha:refs/heads/production"; then
+            echo "::error::push to production refused (see above): check PRODUCTION_PUSH_TOKEN (expiry, Contents and Workflows write on this repository)"; exit 1
+          fi
+          echo "production -> $TAG (${sha:0:8})"

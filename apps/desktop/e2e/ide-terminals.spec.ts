@@ -161,8 +161,9 @@ for (const theme of ['light', 'dark'] as const) {
       const h = (sel: string) => document.querySelector(sel)?.getBoundingClientRect().height;
       return { panelH: h('.ide-bottom'), tabsH: h('.ide-bp-tabs'), tileBarH: h('.ide-btile-bar'), tab: css('.ide-bp-tabs [role=tab]', ['font-size', 'text-transform', 'letter-spacing']), chip: css('.ide-btile-tools .chip-k', ['font-size', 'font-family']), gap: css('.ide-bterms', ['gap']) };
     });
-    // Atelier (#28, spec §4): the panel's tabs and the tiles' bars are 34 px, the tiles flush (a 1 px line between them).
-    expect(m.panelH).toBe(240); expect(m.tabsH).toBe(34); expect(m.tileBarH).toBe(34);
+    // Atelier, tabs « A · Pastilles » (#167, D1): the panel's own switch keeps 34 px, a terminal's tabs take the editor's 38 px strip;
+    // the tiles flush (a 1 px line between them).
+    expect(m.panelH).toBe(240); expect(m.tabsH).toBe(34); expect(m.tileBarH).toBe(38);
     expect(m.gap).toMatchObject({ gap: '0px' });
     expect(m.tab).toMatchObject({ 'font-size': '11.5px', 'text-transform': 'uppercase' });
     expect(m.chip).toMatchObject({ 'font-size': '10.5px' });

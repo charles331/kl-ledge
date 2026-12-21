@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import WebSocket from 'ws';
 import { createMockDaemon, fakeSession, T0 } from './mockDaemon';
 import { createDaemonClient } from '../src/client';
-import { daemonStore, attachClient } from '../src/store';
+import { daemonStore, attachClient, THREAD_MAX } from '../src/store';
 import { createTokenSource, type TokenRead } from '../src/token';
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -381,6 +381,24 @@ describe('the mock daemon answers a refusal to its sender', () => {
     expect(a.got.filter(m => m.type === 'error' && m.message === 'invalid message')).toHaveLength(1);
     expect(b.got.filter(m => m.type === 'error' && m.message === 'invalid message')).toHaveLength(0);
     a.ws.close();
+  });
+});
+
+describe('a thread followed all day stays at the daemon\'s cap (#126)', () => {
+  it('keeps the newest 400 items as new ones arrive, and still updates one in place', () => {
+    daemonStore.reset();
+    daemonStore.apply({ type: 'snapshot', sessions: [fakeSession('a')] });
+    const item = (n: number) => ({ kind: 'message' as const, id: `m${n}`, at: T0, turn: 1, text: `line ${n}` });
+    daemonStore.apply({ type: 'session.thread', id: 'a', items: Array.from({ length: THREAD_MAX }, (_, n) => item(n)) });
+    for (let n = THREAD_MAX; n < THREAD_MAX + 50; n++) daemonStore.apply({ type: 'session.thread.item', id: 'a', item: item(n) });
+    const ids = daemonStore.getState().threads.get('a')!.map(i => i.id);
+    expect(ids).toHaveLength(THREAD_MAX);
+    expect(ids[0]).toBe('m50');
+    expect(ids.at(-1)).toBe(`m${THREAD_MAX + 49}`);
+    daemonStore.apply({ type: 'session.thread.item', id: 'a', item: { ...item(60), text: 'changed' } });
+    const after = daemonStore.getState().threads.get('a')!;
+    expect(after).toHaveLength(THREAD_MAX);
+    expect(after[10]).toMatchObject({ id: 'm60', text: 'changed' });
   });
 });
 

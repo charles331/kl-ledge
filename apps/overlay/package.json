@@ -1,7 +1,7 @@
 {
   "name": "overlay",
   "private": true,
-  "version": "0.79.3",
+  "version": "0.80.0",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {

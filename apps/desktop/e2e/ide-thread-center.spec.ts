@@ -83,6 +83,7 @@ test.beforeEach(async ({ page }) => {
 
 test('one pane: the column and the reply field line up at every width', async ({ page }) => {
   await open(page, 'Otto');
+  await tabs(page).filter({ hasText: 'Atelier' }).hover(); // Atelier (#167): a pill behind shows its × under the pointer only.
   await tabs(page).filter({ hasText: 'Atelier' }).locator('.dv-default-tab-action').click();
   expect(await misaligned(page, ['Otto'], range(920, 1700, 4))).toEqual([]);
   // Otto's summary has no card: it is not drawn, and the column stays centred however wide the pane (approved 2026-12-17).
@@ -91,6 +92,7 @@ test('one pane: the column and the reply field line up at every width', async ({
 
 test('one pane with a summary: it shows beside the column from a 1048 px pane, the field following the column', async ({ page }) => {
   await open(page, 'Nova');
+  await tabs(page).filter({ hasText: 'Atelier' }).hover(); // Atelier (#167): a pill behind shows its × under the pointer only.
   await tabs(page).filter({ hasText: 'Atelier' }).locator('.dv-default-tab-action').click();
   const seen = { side: 0, alone: 0 };
   expect(await misaligned(page, ['Nova'], range(1300, 1500, 2), seen)).toEqual([]);
@@ -109,6 +111,7 @@ test('one pane with a summary: it shows beside the column from a 1048 px pane, t
 
 test('two panes side by side: the column and the reply field line up in each, at every width', async ({ page }) => {
   await open(page, 'Otto');
+  await tabs(page).filter({ hasText: 'Atelier' }).hover(); // Atelier (#167): a pill behind shows its × under the pointer only.
   await tabs(page).filter({ hasText: 'Atelier' }).locator('.dv-default-tab-action').click();
   await page.getByRole('button', { name: 'Split right (Ctrl+\\)' }).first().click();
   await open(page, 'Nova');
@@ -119,6 +122,7 @@ test('two panes side by side: the column and the reply field line up in each, at
 
 test('three panes side by side: the column and the reply field line up in each, at every width', async ({ page }) => {
   await open(page, 'Otto');
+  await tabs(page).filter({ hasText: 'Atelier' }).hover(); // Atelier (#167): a pill behind shows its × under the pointer only.
   await tabs(page).filter({ hasText: 'Atelier' }).locator('.dv-default-tab-action').click();
   await page.getByRole('button', { name: 'Split right (Ctrl+\\)' }).first().click();
   await open(page, 'Nova');
@@ -133,6 +137,7 @@ test('three panes side by side: the column and the reply field line up in each, 
 test.describe('with a short window', () => {
   test('two panes: the column and the reply field stay within a scrollbar\'s width of each other, at every width', async ({ page }) => {
     await open(page, 'Otto');
+    await tabs(page).filter({ hasText: 'Atelier' }).hover(); // Atelier (#167): a pill behind shows its × under the pointer only.
     await tabs(page).filter({ hasText: 'Atelier' }).locator('.dv-default-tab-action').click();
     await page.getByRole('button', { name: 'Split right (Ctrl+\\)' }).first().click();
     await open(page, 'Nova');
@@ -150,6 +155,7 @@ test.describe('captures', () => {
     test(`two panes, the left one 1048–1067 px wide, ${theme}, ${lang}`, async ({ page }) => {
       test.skip(!process.env.SHOTS, 'SHOTS=<dir> saves the captures');
       await open(page, 'Otto');
+      await tabs(page).filter({ hasText: 'Atelier' }).hover(); // Atelier (#167): a pill behind shows its × under the pointer only.
       await tabs(page).filter({ hasText: 'Atelier' }).locator('.dv-default-tab-action').click();
       await page.getByRole('button', { name: 'Split right (Ctrl+\\)' }).first().click();
       await open(page, 'Nova');

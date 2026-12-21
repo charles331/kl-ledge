@@ -696,7 +696,7 @@ export const fr = {
     },
     shortcuts: {
       global: 'Partout dans Windows', globalNote: 'Ledge réserve ces combinaisons dans tout Windows, même quand Ledge Desktop est fermé dans la zone de notification : les autres applications ne les reçoivent plus.',
-      globalRows: { island: 'Rouvrir la plus ancienne demande', newSession: 'Nouvelle session', theme: 'Thème de l’île, clair ou sombre' },
+      globalRows: { island: 'Rouvrir la plus ancienne demande', newSession: 'Nouvelle session', theme: 'Thème, clair ou sombre' },
       /** The island's own keys (mockup ledge-shortcuts, « Dans l'île »): they act on an open card that has the focus. */
       island: 'Dans l’île',
       islandNote: (keys: string) => `Quand une carte de l’île est ouverte et a le focus : après ${keys}, ou un clic sur l’île. Les lettres n’agissent jamais pendant la saisie d’une réponse.`,
@@ -1652,8 +1652,21 @@ export const fr = {
   whatsNew: {
     title: (v: string) => `Nouveautés de Ledge ${v}`, updated: (v: string) => `Ledge a été mis à jour en ${v}`,
     none: 'Les notes de cette version ne sont pas sur cette machine. Elles sont sur sa release GitHub.',
-    skipped: (from: string) => `Vous veniez de Ledge ${from} : les notes des versions intermédiaires sont sur les releases GitHub.`,
+    skipped: (from: string) => `Tu venais de Ledge ${from} : les notes des versions intermédiaires sont sur les releases GitHub.`,
     release: 'Release GitHub', all: 'Toutes les releases', later: 'Plus tard', update: 'Mettre à jour', open: 'Nouveautés'
+  },
+  /** « What's up ? » (docs/mockups/ledge-whats-up.html): the release's clips at the first start after an update, and « Revoir ». */
+  whatsUp: {
+    title: 'What’s up ?',
+    since: (n: number, from: string) => n === 1 ? `Une nouveauté depuis la ${from}` : `${n} nouveautés depuis la ${from}`,
+    skipped: (from: string, to: string, n: number) => `Tu passes de la ${from} à la ${to} · ${plural(n, `${n} nouveauté`, `${n} nouveautés`)}`,
+    count: (n: number) => n === 1 ? 'Une nouveauté' : `${n} nouveautés`,
+    inRelease: 'Dans cette version', position: (i: number, n: number) => `${i} sur ${n}`,
+    close: 'Fermer (Échap)', play: 'Lire (Espace)', pause: 'Pause (Espace)', playBig: 'Lire', seek: 'Avancer dans la vidéo',
+    unreadable: 'La vidéo ne se lit pas', unreadableBody: (file: string) => `Le fichier ${file} manque ou ne se lit pas ici. Le texte ci-dessous dit l’essentiel.`,
+    keep: 'Ne plus afficher pour cette version', notes: 'Notes de version',
+    prev: 'Précédente', prevTitle: 'Précédente (←)', skip: 'Passer', next: 'Suivant', nextTitle: 'Suivante (→)', finish: 'Terminer', finishTitle: 'Fermer', closeOne: 'Fermer',
+    reopen: 'Revoir What’s up ?', palette: 'What’s up ? — revoir les nouveautés', paletteHint: (v: string, n: number) => `${v} · ${plural(n, `${n} vidéo`, `${n} vidéos`)}`
   },
   /** The detached Atelier (#21): its own window, beside the session the main window keeps. */
   detached: {
@@ -1808,7 +1821,7 @@ export const fr = {
     closeGroupTip: 'Fermer le groupe (Ctrl+W)',
     /** The zone at the right end of the editing area while a tab is dragged (mockup `.dropnew`), on two lines. */
     dropNew: ['Déposer ici :', 'nouveau groupe'],
-    // Lot 9, v27 (docs/ide-workspace.md, « Fenêtres détachées »).
+    // Lot 9, v27 (docs/ide-workspace/ide-workspace.md, « Fenêtres détachées »).
     windows: {
       taskbar: (tab: string) => `${tab} — Ledge`,
       closeTip: 'Fermer : les onglets reviennent dans la fenêtre principale',

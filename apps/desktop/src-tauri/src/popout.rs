@@ -148,7 +148,7 @@ pub fn with_hidden(mut had: Vec<String>, more: Vec<String>) -> Vec<String> {
     had
 }
 
-/// The main window hides (docs/ide-workspace.md, « Fenêtres détachées », v27): the visible popouts hide with it. Minimising the
+/// The main window hides (docs/ide-workspace/ide-workspace.md, « Fenêtres détachées », v27): the visible popouts hide with it. Minimising the
 /// main window does not come here; quitting closes every window anyway.
 pub fn hide_with_main(app: &AppHandle) {
     let mut hidden = Vec::new();

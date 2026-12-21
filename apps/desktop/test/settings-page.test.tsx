@@ -87,7 +87,7 @@ describe('the Settings page', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(['Anywhere in Windows', 'In the island', 'In Ledge Desktop', 'Tabs and groups']);
     const rowsOf = (name: string) => [...screen.getByRole('region', { name }).querySelectorAll('.set-row')].map(r => [r.querySelector('.set-label')!.textContent, r.querySelector('kbd')!.textContent]);
     await waitFor(() => expect(rowsOf('Anywhere in Windows')[0]).toEqual(['Reopen the oldest request', 'Ctrl Shift K']));
-    expect(rowsOf('Anywhere in Windows').slice(1)).toEqual([['New session', 'Ctrl Alt N'], ['Island theme, light or dark', 'Ctrl Alt T']]);
+    expect(rowsOf('Anywhere in Windows').slice(1)).toEqual([['New session', 'Ctrl Alt N'], ['Theme, light or dark', 'Ctrl Alt T']]);
     expect(screen.getByRole('region', { name: 'Anywhere in Windows' })).toHaveTextContent('Ledge reserves these combinations across Windows, even when Ledge Desktop is closed to the notification area: other apps no longer receive them.');
     // The island's own keys, on an open card; its note names the reopen shortcut as it is set.
     expect(rowsOf('In the island')).toEqual([
@@ -115,7 +115,7 @@ describe('the Settings page', () => {
     await user.keyboard('{Control>},{/Control}');
     await user.click(tab('Keyboard shortcuts'));
     const row = (label: string) => [...screen.getByRole('region', { name: 'Anywhere in Windows' }).querySelectorAll('.set-row')].find(r => r.querySelector('.set-label')!.textContent === label)!;
-    for (const label of ['Reopen the oldest request', 'Island theme, light or dark']) {
+    for (const label of ['Reopen the oldest request', 'Theme, light or dark']) {
       expect(row(label)).toHaveTextContent('Not active');
       expect(row(label)).toHaveTextContent('Windows or another app already uses these keys.');
     }

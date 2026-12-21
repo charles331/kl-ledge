@@ -252,7 +252,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('island'), prefs: IslandPrefsSchema.nullable() }),
   /** Mobile access (lot 3), after the island in each snapshot and on every change. Local clients only. */
   z.object({ type: z.literal('mobile'), state: MobileStateSchema }),
-  /** A passkey recovery as it happens (docs/mobile-passkey-recover-contract.md), for the local fronts' toast; the lasting trace is in `mobile`. */
+  /** A passkey recovery as it happens (docs/contracts/mobile-passkey-recover-contract.md), for the local fronts' toast; the lasting trace is in `mobile`. */
   z.object({ type: z.literal('mobile.recovery') }).merge(MobileRecoveryEventSchema),
   /** The sessions a phone types into (« Téléphone au clavier »), after each snapshot and each change; `device` is its label. */
   z.object({ type: z.literal('terminal.holders'), holds: z.array(z.object({ id: z.string(), device: z.string() })) }),

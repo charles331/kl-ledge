@@ -25,20 +25,37 @@
 /* dockview paints the pane's colour under all its groups: left there, it fills the gaps and squares every rounded corner. */
 :root[data-skin="atelier"] .ide-dock .dv-dockview, :root[data-skin="atelier"] .ide-dock .dv-grid-view, :root[data-skin="atelier"] .ide-dock .dv-view, :root[data-skin="atelier"] .ide-dock .dv-view-container, :root[data-skin="atelier"] .ide-dock .dv-split-view-container { background: transparent; }
 :root[data-skin="atelier"] .ide-dock .dv-groupview { background: var(--at-pane); border: 1px solid var(--at-line); border-radius: var(--radius-lg); overflow: hidden; }
+/* The tabs « A · Pastilles » (issue #167; docs/mockups/ledge-tabs-pastilles.html, the owner 2026-12-21): a 38 px strip on the content's
+   colour with a 1 px line under it; each tab a 28 px pill, 7 px round, 4 px apart; the one in front filled with « raise » in full ink,
+   the others bare in secondary ink. No line under a tab (the owner, 2026-11-26): a session's state is its dot. */
 :root[data-skin="atelier"] .ide-dock {
-  --dv-tabs-and-actions-container-height: 36px; --dv-tabs-and-actions-container-font-size: 12.5px; --dv-tab-font-size: 12.5px;
-  --dv-activegroup-visiblepanel-tab-background-color: var(--at-card); --dv-inactivegroup-visiblepanel-tab-background-color: var(--at-card);
+  --dv-tabs-and-actions-container-height: 38px; --dv-tabs-and-actions-container-font-size: 12.5px; --dv-tab-font-size: 12.5px;
+  --dv-tabs-and-actions-container-background-color: var(--at-pane);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--at-raise); --dv-inactivegroup-visiblepanel-tab-background-color: var(--at-raise);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent; --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--at-ink); --dv-inactivegroup-visiblepanel-tab-color: var(--at-ink);
+  --dv-activegroup-hiddenpanel-tab-color: var(--at-ink2); --dv-inactivegroup-hiddenpanel-tab-color: var(--at-ink2);
   --dv-tab-divider-color: transparent;
 }
-/* Tabs as rounded tokens on the strip. No line under a tab (the owner, 2026-11-26): neither the coral one of the tab in front
-   (docs/mockups/ledge-ide-tab-front.html) nor a waiting session's; the tab in front is the one on the card's colour, and a session's
-   state is its dot. */
-:root[data-skin="atelier"] .ide-dock .dv-tabs-and-actions-container { border-bottom: 0; padding-right: 2px; }
-:root[data-skin="atelier"] .ide-dock .dv-tabs-container { align-items: center; gap: 3px; }
-:root[data-skin="atelier"] .ide-dock .dv-tab { height: 26px; border-right: 0; border-radius: 8px; }
-:root[data-skin="atelier"] .ide-dock .dv-tab.dv-active-tab { box-shadow: 0 1px 0 var(--at-line2); }
-:root[data-skin="atelier"] .ide-dock .dv-tab.alert, :root[data-skin="atelier"] .ide-dock .dv-tab.alert-a { box-shadow: none; }
-:root[data-skin="atelier"] .ide-dock .dv-groupview .dv-tab.dv-active-tab, :root[data-skin="atelier"] .ide-dock .dv-groupview.dv-active-group .dv-tab.dv-active-tab:not(.alert):not(.alert-a) { box-shadow: 0 1px 0 var(--at-line2); }
+:root[data-skin="atelier"] .ide-dock .dv-tabs-and-actions-container { border-bottom: 1px solid var(--at-line); padding-right: 6px; }
+:root[data-skin="atelier"] .ide-dock .dv-tabs-container { align-items: center; gap: 4px; scrollbar-width: none; }
+/* dockview's thin scrollbar would show under the pills while the strip scrolls (D4): the strip still scrolls, the wheel and the
+   active tab's scroll into view move it. */
+:root[data-skin="atelier"] .ide-dock .dv-tabs-container::-webkit-scrollbar, :root[data-skin="atelier"] .ide-dock .dv-tabs-and-actions-container .dv-scrollbar { display: none; }
+/* « ⌄ N », « + » and the split right after the last pill (Hold's `.plus`), the strip's empty rest after them. The order of dockview's
+   own header boxes is changed here, not in DockHost, so the classic skin keeps its tools at the right end. */
+:root[data-skin="atelier"] .ide-dock .dv-right-actions-container { order: 2; }
+:root[data-skin="atelier"] .ide-dock .dv-void-container { order: 3; }
+:root[data-skin="atelier"] .ide-dock .dv-tab { height: 28px; padding: 0 12px; border-right: 0; border-radius: 7px; transition: background-color .12s ease, color .12s ease; }
+:root[data-skin="atelier"] .ide-dock .dv-tab, :root[data-skin="atelier"] .ide-dock .dv-tab.alert, :root[data-skin="atelier"] .ide-dock .dv-tab.alert-a,
+:root[data-skin="atelier"] .ide-dock .dv-groupview.dv-active-group .dv-tab.dv-active-tab:not(.alert):not(.alert-a) { box-shadow: none; }
+:root[data-skin="atelier"] .ide-dock .dv-tab.dv-active-tab .tab-name { font-weight: 500; }
+:root[data-skin="atelier"] .ide-dock .dv-groupview .dv-tabs-container > .dv-tab.dv-inactive-tab:hover { background-color: color-mix(in srgb, var(--at-raise) 55%, transparent); color: var(--at-ink); }
+/* The × : an 18 px square, only on hover or on the pill in front. Hidden, it takes no room (D5, as in Hold): a hovered pill widens. */
+:root[data-skin="atelier"] .ide-dock .dv-default-tab-action { display: none; place-items: center; width: 18px; height: 18px; padding: 0; margin-right: -6px; border-radius: 4px; color: var(--at-ink2); opacity: 1; }
+:root[data-skin="atelier"] .ide-dock .dv-tab:hover .dv-default-tab-action, :root[data-skin="atelier"] .ide-dock .dv-tab.dv-active-tab .dv-default-tab-action { display: grid; }
+:root[data-skin="atelier"] .ide-dock .dv-tab.dv-inactive-tab:hover .dv-default-tab-action { background: var(--at-raise); }
+:root[data-skin="atelier"] .ide-dock .dv-tab .dv-default-tab-action:hover { background: var(--at-line2); color: var(--at-ink); }
 :root[data-skin="atelier"] .ide-bar { height: 32px; padding: 0 14px; border-top: 0; background: transparent; }
 :root[data-skin="atelier"] .ide-reply.session-reply > form { border-radius: var(--radius-lg); }
 :root[data-skin="atelier"] .ide-pane .session-thread { padding-inline: 14px; }
@@ -48,13 +65,26 @@
 :root[data-skin="atelier"] .ide-bottom { border: 1px solid var(--at-line); border-radius: var(--radius-lg); background: var(--at-pane); }
 :root[data-skin="atelier"] .ide-bottom > .ide-bp-tabs { border-radius: 11px 11px 0 0; }
 :root[data-skin="atelier"] .ide-bottom > .ide-bp-body { border-radius: 0 0 11px 11px; } /* its own overflow: auto clips */
-:root[data-skin="atelier"] .ide-bp-tabs { height: 34px; background: var(--at-side); border-bottom: 0; }
+/* The panel's own switch (Terminaux / Sortie) keeps its 34 px with the same pills at 26 px (D1), on the pane's colour. */
+:root[data-skin="atelier"] .ide-bp-tabs { height: 34px; padding: 0 6px; gap: 4px; background: var(--at-pane); border-bottom: 1px solid var(--at-line); }
+:root[data-skin="atelier"] .ide-bottom .ide-bp-tabs [role=tablist] { gap: 4px; }
+:root[data-skin="atelier"] .ide-bottom .ide-bp-tabs [role=tablist] > button { height: 26px; padding: 0 10px; border-radius: 7px; }
+:root[data-skin="atelier"] .ide-bottom .ide-bp-tabs [role=tablist] > button:hover { background: color-mix(in srgb, var(--at-raise) 55%, transparent); }
+:root[data-skin="atelier"] .ide-bottom .ide-bp-tabs [role=tablist] > button.on { background: var(--at-raise); color: var(--at-ink); font-weight: 500; }
 :root[data-skin="atelier"] .ide-bterms { gap: 0; background: transparent; }
 :root[data-skin="atelier"] .ide-btile + .ide-btile { border-left: 1px solid var(--at-line); }
-:root[data-skin="atelier"] .ide-btile-bar { height: 34px; align-items: center; padding-left: 4px; border-bottom: 0; }
-:root[data-skin="atelier"] .ide-btile-tab { height: 26px; border-right: 0; border-radius: 8px; }
-:root[data-skin="atelier"] .ide-btile-tab.on { background: var(--at-card); box-shadow: 0 1px 0 var(--at-line2); }
+/* A terminal's tabs follow the editor's strip (D1): 38 px on the pane's colour, 28 px pills, the × on hover or on the one in front. */
+:root[data-skin="atelier"] .ide-btile-bar { height: 38px; align-items: center; gap: 4px; padding-left: 6px; background: var(--at-pane); border-bottom: 1px solid var(--at-line); }
+:root[data-skin="atelier"] .ide-btile-tabs { align-items: center; gap: 4px; scrollbar-width: none; }
+:root[data-skin="atelier"] .ide-btile-tab { height: 28px; padding: 0 12px; border-right: 0; border-radius: 7px; background: transparent; color: var(--at-ink2); transition: background-color .12s ease, color .12s ease; }
+:root[data-skin="atelier"] .ide-btile-tab:hover { background: color-mix(in srgb, var(--at-raise) 55%, transparent); color: var(--at-ink); }
+:root[data-skin="atelier"] .ide-btile-tab.on { background: var(--at-raise); color: var(--at-ink); font-weight: 500; }
 :root[data-skin="atelier"] .ide-btile-tab.on::before { display: none; }
+:root[data-skin="atelier"] .ide-btile-tools { background: transparent; }
+:root[data-skin="atelier"] .ide-bottom .ide-btile-tab .ide-tab-x { display: none; justify-content: center; width: 18px; height: 18px; padding: 0; margin-right: -6px; border-radius: 4px; opacity: 1; }
+:root[data-skin="atelier"] .ide-bottom .ide-btile-tab:hover .ide-tab-x, :root[data-skin="atelier"] .ide-bottom .ide-btile-tab.on .ide-tab-x { display: inline-flex; }
+:root[data-skin="atelier"] .ide-bottom .ide-btile-tab:not(.on):hover .ide-tab-x { background: var(--at-raise); }
+:root[data-skin="atelier"] .ide-bottom .ide-btile-tab .ide-tab-x:hover { background: var(--at-line2); color: var(--at-ink); }
 :root[data-skin="atelier"] .ide-btile-tools .chip-k, :root[data-skin="atelier"] .ide-term-kind .chip-k { border-radius: 9px; }
 
 
@@ -105,7 +135,7 @@
 :root[data-skin="atelier"] .side-swatch { border-radius: 50%; }
 :root[data-skin="atelier"] .ide-lk { border-radius: 3px; }
 /* Icon buttons of the title bar, the strips and the session bar. */
-:root[data-skin="atelier"] .ide-toggles button, :root[data-skin="atelier"] .ide-strip-tools button, :root[data-skin="atelier"] .st-icon,
+:root[data-skin="atelier"] .ide-toggles button, :root[data-skin="atelier"] .st-icon,
 :root[data-skin="atelier"] .ide-bottom .ide-bp-tabs button { border-radius: 8px; }
 :root[data-skin="atelier"] .ide-bar-stop { border-radius: 8px; }
 :root[data-skin="atelier"] .ide-bar-stop i { border-radius: 3px; }
@@ -144,9 +174,13 @@
 /* A key shown inside a coloured button borrows the button's ink, or it is coral on coral. */
 :root[data-skin="atelier"] .ledge-btn kbd, :root[data-skin="atelier"] .fg-btn kbd, :root[data-skin="atelier"] .btn kbd { background: color-mix(in srgb, currentColor 16%, transparent) !important; border-color: transparent !important; color: inherit !important; }
 /* The keyboard's ring follows the tab's shape. */
-:root[data-skin="atelier"] .ide-dock .dv-tab::after { border-radius: 8px; }
-/* The project's line on top of a tab (issue #124) follows the tab's rounded corners. */
-:root[data-skin="atelier"] .ide-dock .dv-tab .tab-project { border-radius: 8px; }
+:root[data-skin="atelier"] .ide-dock .dv-tab::after { border-radius: 7px; }
+/* The project's colour (issue #124) on a pill: a 2 px cap on its top edge, 9 px in from each side (D2), not a line across the tab. */
+:root[data-skin="atelier"] .ide-dock .dv-tab .tab-project { inset: 0 9px auto; height: 0; border-top-width: 2px; border-radius: 0 0 2px 2px; }
+/* The strip's tools: « + » and the split as 26 px squares in secondary ink, the overflow's « ⌄ N » as tall. */
+:root[data-skin="atelier"] .ide-strip-tools { gap: 2px; padding-left: 2px; }
+:root[data-skin="atelier"] .ide-strip-tools button { width: 26px; height: 26px; padding: 0; justify-content: center; border-radius: 6px; color: var(--at-ink2); font-size: 16px; }
+:root[data-skin="atelier"] .ide-strip-tools button:hover { background: color-mix(in srgb, var(--at-raise) 55%, transparent); color: var(--at-ink); }
 /* A notice's progress line stays inside its rounded corners. */
 :root[data-skin="atelier"] .toast { border-radius: var(--radius-lg); overflow: hidden; }
 /* What opens over the window: menus, the limits' detail, dialogs. */
