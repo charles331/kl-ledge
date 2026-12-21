@@ -197,6 +197,8 @@ export const CONFIG_TTL_MS = 30_000;
 /** A model id as it may go into the coordinator's YAML. */
 const MODEL_RE = /^[A-Za-z0-9._:\/-]+$/;
 /** A queue row id as it may go into argv: never a flag, never a space. */
+/** The queue states a row is still open in: those a switch hands over. */
+const OPEN_ROW_STATES = ['pending', 'in-progress', 'blocked'];
 const safeRowId = (id: string): boolean => id.length > 0 && !id.startsWith('-') && !/\s/.test(id);
 export interface OpenRig {
   /** This machine's OpenRig, read again unless a read is under `STATE_TTL_MS` old (`fresh` forces it). */
@@ -350,18 +352,21 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   const perms = new Map<string, { at: number; read: Promise<{ policy?: string; seats?: RigSeatPermission[]; error?: string }> }>();
   /** OpenRig config values already read (`rig config get`): an action may change them, so each one forgets all. */
   const config = new Map<string, { at: number; read: Promise<ConfigValue> }>();
+  /** The last value each config key was read with: a transient failure keeps it rather than flipping every front back to the kernel. */
+  const known = new Map<string, ConfigValue>();
   const absent = (): OpenRigState => ({ installed: false, daemon: { state: 'unknown' }, kernel: { state: 'unknown' }, rigs: [], at: new Date(now()).toISOString() });
 
   /** A config value of OpenRig, reused `CONFIG_TTL_MS`. `unknown`: this OpenRig has no such key (older than the coordinator); `value`
-   *  undefined: the key is unset, or the read failed otherwise. */
+   *  undefined: the key is unset. A read that fails otherwise (timeout, transient error) keeps the last value read. */
   function readConfig(key: string): Promise<ConfigValue> {
-    const known = config.get(key);
-    if (known && now() - known.at < CONFIG_TTL_MS) return known.read;
+    const cached = config.get(key);
+    if (cached && now() - cached.at < CONFIG_TTL_MS) return cached.read;
     const read = run(['config', 'get', key], STATUS_MS).then((r): ConfigValue => {
-      if (r.code === 0) { const value = r.stdout.split('\n').map(l => l.trim()).find(Boolean); return value ? { value } : {}; }
-      if (/unknown config key/i.test(`${r.stdout}\n${r.stderr}`)) return { unknown: true };
+      const keep = (v: ConfigValue): ConfigValue => { known.set(key, v); return v; };
+      if (r.code === 0) { const value = r.stdout.split('\n').map(l => l.trim()).find(Boolean); return keep(value ? { value } : {}); }
+      if (/unknown config key/i.test(`${r.stdout}\n${r.stderr}`)) return keep({ unknown: true });
       log(`openrig: rig config get ${key} failed: ${failure(r)}`);
-      return {};
+      return known.get(key) ?? {};
     });
     config.set(key, { at: now(), read });
     return read;
@@ -472,24 +477,36 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   async function switchCoordinator(action: Extract<OpenRigAction, { kind: 'coordinator.enable' | 'coordinator.disable' }>, opts: { noPaths?: boolean }): Promise<ActResult> {
     const show = opts.noPaths ? showRigCommandWithoutPaths : showCommand;
     if (action.kind === 'coordinator.enable' && action.model !== undefined && !MODEL_RE.test(action.model)) return { ok: false, commands: [], error: 'bad_model' };
+    // Any client may send a cwd: the spec's seat starts there, so a relative one or `~` would start it somewhere unintended.
+    if (action.kind === 'coordinator.enable' && action.cwd !== undefined && !isAbsolute(action.cwd)) return { ok: false, commands: [], error: 'bad_cwd' };
     if (acting) return { ok: false, commands: [], error: 'busy' };
     acting = true;
     try {
       if ((await readConfig(RECEIVER_KEY)).unknown) return { ok: false, commands: [], error: 'openrig_too_old' };
       let specPath = join(rigsDir, COORDINATOR_RIG, 'rig.yaml'), rows: string[] = [];
+      const operator = (seen ?? last?.state)?.rigs.find(r => r.name === KERNEL_RIG)?.nodes.find(n => n.logicalId === 'operator.agent')?.session ?? KERNEL_OPERATOR;
+      /** The open rows addressed to a seat. OpenRig may ignore the filters (as `rig=` once did): only open rows addressed to it count. */
+      const openRows = async (seat: string): Promise<string[] | undefined> => {
+        const listed = await http(`/api/queue/list?state=${OPEN_ROW_STATES.join(',')}&destinationSession=${encodeURIComponent(seat).replace(/%40/g, '@')}`).catch(() => undefined);
+        if (!Array.isArray(listed)) return undefined;
+        return listed.map(obj).filter(j => str(j.destinationSession) === seat && OPEN_ROW_STATES.includes(str(j.state) ?? '')).map(j => str(j.qitemId)).filter((id): id is string => id !== null);
+      };
+      if (action.kind === 'coordinator.disable') {
+        const listed = await openRows(COORDINATOR_SEAT);
+        if (!listed) return { ok: false, commands: [], error: 'queue_unreadable' };
+        rows = listed;
+      }
       if (action.kind === 'coordinator.enable') {
         const cwd = action.cwd ?? home;
         try { specPath = await installCoordinator({ rigsDir, runtime: action.runtime, ...(action.model ? { model: action.model } : {}), cwd }); } catch (e) {
           log(`openrig: the coordinator's spec could not be installed: ${(e as Error).message}`);
           return { ok: false, commands: [], error: 'install_failed', check: { ok: false, failed: 'coordinator', step: 0 } };
         }
-        const operator = (seen ?? last?.state)?.rigs.find(r => r.name === KERNEL_RIG)?.nodes.find(n => n.logicalId === 'operator.agent')?.session ?? KERNEL_OPERATOR;
-        const listed = await http(`/api/queue/list?state=pending,in-progress,blocked&destinationSession=${encodeURIComponent(operator).replace(/%40/g, '@')}`).catch(() => undefined);
-        if (!Array.isArray(listed)) return { ok: false, commands: [], error: 'queue_unreadable' };
-        // OpenRig may ignore the filter (as `rig=` once did): only rows addressed to Max move.
-        rows = listed.map(obj).filter(j => str(j.destinationSession) === operator).map(j => str(j.qitemId)).filter((id): id is string => id !== null);
+        const listed = await openRows(operator);
+        if (!listed) return { ok: false, commands: [], error: 'queue_unreadable' };
+        rows = listed;
       }
-      const plan = coordinatorSwitchCommands(action, { specPath, rows }), commands = plan.map(show);
+      const plan = coordinatorSwitchCommands(action, { specPath, rows, operator }), commands = plan.map(show);
       const stepOf = (args: string[]): CheckStep => (args[0] === 'config' || args[0] === 'queue' ? 'receiver' : args[1] === KERNEL_RIG ? 'kernel' : 'coordinator');
       let output = '';
       for (const [step, args] of plan.entries()) {
@@ -499,6 +516,8 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
         const r = await run(args, ACTION_MS[verb] ?? 120_000);
         if (r.code === null) return { ok: false, commands, error: 'not_installed' };
         output = `${r.stdout}${r.stderr}`.trim().slice(-2000);
+        // Going back to the kernel, a `ledge` rig that is not there (an enable that failed before it came up, a rig removed by hand) is already down.
+        if (r.code !== 0 && action.kind === 'coordinator.disable' && args[0] === 'down' && args[1] === COORDINATOR_RIG && /no rig found matching/i.test(output)) continue;
         if (r.code !== 0) { const error = failure(r); log(`openrig: ${showCommand(args)} failed: ${error}`); return failed(error); }
       }
       log(`openrig: ${plan.map(showCommand).join(' && ')}`);

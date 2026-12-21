@@ -288,12 +288,14 @@ export function rigCommands(a: OpenRigAction, specPolicies?: Record<string, stri
 
 /**
  * The commands of a switch to or from the coordinator. `enable`: the coordinator's rig comes up from `ctx.specPath`, the receiver is declared,
- * the kernel's pending operator rows (`ctx.rows`) go to the coordinator, then the kernel stops. `disable` does the reverse, the kernel first.
+ * the kernel's open operator rows (`ctx.rows`) go to the coordinator, then the kernel stops. `disable` does the reverse, the kernel first:
+ * the coordinator's open rows (`ctx.rows`) go back to Max (`ctx.operator`, else `operator-agent@kernel`) before its rig stops.
  */
-export function coordinatorSwitchCommands(a: { kind: 'coordinator.enable' | 'coordinator.disable' }, ctx: { specPath: string; rows: string[] }): string[][] {
+export function coordinatorSwitchCommands(a: { kind: 'coordinator.enable' | 'coordinator.disable' }, ctx: { specPath: string; rows: string[]; operator?: string }): string[][] {
   if (a.kind === 'coordinator.disable') return [
     ['up', KERNEL_RIG, '--existing', '--yes', '--json'],
     ['config', 'reset', RECEIVER_KEY],
+    ...ctx.rows.map(row => ['queue', 'fallback', row, '--destination', ctx.operator ?? KERNEL_OPERATOR, '--reason', 'back to the kernel']),
     ['down', COORDINATOR_RIG, '--snapshot', '--json']
   ];
   return [

@@ -336,6 +336,10 @@ describe('the coordinator (#163)', () => {
     return { http, paths };
   }
   const created = { code: 0, stdout: `note\n${JSON.stringify({ qitemId: 'qitem-check1', state: 'pending' })}` };
+  const COORD_ROWS = '/api/queue/list?state=pending,in-progress,blocked&destinationSession=coord-agent@ledge';
+  const coordRow = (id: string, state = 'pending') => ({ ...row(id, state), destinationSession: 'coord-agent@ledge' });
+  /** An `http` that answers the coordinator's open rows. */
+  const coordApi = (rows: unknown[]) => { const paths: string[] = []; return { paths, http: async (path: string) => { paths.push(path); return path === COORD_ROWS ? rows : undefined; } }; };
 
   it('the receiver comes from rig config get', async () => {
     const set = running({ [RECEIVER]: { code: 0, stdout: 'coord-agent@ledge\n' } });
@@ -430,9 +434,77 @@ describe('the coordinator (#163)', () => {
   });
   it('disable gives the receiver back to the kernel, then stops the coordinator', async () => {
     const { run, calls } = fakeRig({ [RECEIVER]: { code: 0, stdout: 'coord-agent@ledge\n' }, 'config reset': { code: 1, stderr: 'Error: no' } });
-    const r = await createOpenRig({ run, http: api([]).http, rigsDir: await rigsDir(), ...quiet }).act({ kind: 'coordinator.disable' });
+    const r = await createOpenRig({ run, http: coordApi([]).http, rigsDir: await rigsDir(), ...quiet }).act({ kind: 'coordinator.disable' });
     expect(calls).toEqual([RECEIVER, 'up kernel --existing --yes', 'config reset agents.operator_session']);
     expect(r).toMatchObject({ ok: false, check: { ok: false, failed: 'receiver', step: 1 } });
+  });
+  it("disable hands the coordinator's open rows back to Max after the kernel is up and the receiver reset", async () => {
+    const { run, calls } = fakeRig({ [RECEIVER]: { code: 0, stdout: 'coord-agent@ledge\n' } });
+    const { http, paths } = coordApi([coordRow('qitem-a1'), coordRow('qitem-b2', 'in-progress'), { ...coordRow('qitem-x'), destinationSession: 'dev-build@starter' }, coordRow('qitem-done', 'done')]);
+    const r = await createOpenRig({ run, http, rigsDir: await rigsDir(), ...quiet }).act({ kind: 'coordinator.disable' });
+    expect(paths).toEqual([COORD_ROWS]);
+    expect(calls).toEqual([RECEIVER, 'up kernel --existing --yes', 'config reset agents.operator_session',
+      'queue fallback qitem-a1 --destination operator-agent@kernel --reason back to the kernel',
+      'queue fallback qitem-b2 --destination operator-agent@kernel --reason back to the kernel',
+      'down ledge --snapshot']);
+    expect(r).toMatchObject({ ok: true, check: { ok: true } });
+  });
+  it('disable: a failed hand-back names the receiver step, and the coordinator stays up', async () => {
+    const { run, calls } = fakeRig({ [RECEIVER]: { code: 0, stdout: 'coord-agent@ledge\n' }, 'queue fallback qitem-b2': { code: 1, stderr: 'Error: gone' } });
+    const r = await createOpenRig({ run, http: coordApi([coordRow('qitem-a1'), coordRow('qitem-b2')]).http, rigsDir: await rigsDir(), ...quiet }).act({ kind: 'coordinator.disable' });
+    expect(r).toMatchObject({ ok: false, check: { ok: false, failed: 'receiver', step: 3 } });
+    expect(calls.some(c => c.startsWith('down ledge'))).toBe(false);
+  });
+  it('disable refuses a row id that reads as a flag, and an unreadable queue before anything runs', async () => {
+    const bad = fakeRig({ [RECEIVER]: { code: 0, stdout: 'coord-agent@ledge\n' } });
+    const r = await createOpenRig({ run: bad.run, http: coordApi([coordRow('--force')]).http, rigsDir: await rigsDir(), ...quiet }).act({ kind: 'coordinator.disable' });
+    expect(r).toMatchObject({ ok: false, error: 'bad_row_id', check: { ok: false, failed: 'receiver', step: 2 } });
+    expect(bad.calls.some(c => c.startsWith('queue fallback') || c.startsWith('down ledge'))).toBe(false);
+    const none = fakeRig({ [RECEIVER]: { code: 0, stdout: 'coord-agent@ledge\n' } });
+    const u = await createOpenRig({ run: none.run, http: async () => undefined, rigsDir: await rigsDir(), ...quiet }).act({ kind: 'coordinator.disable' });
+    expect(u).toMatchObject({ ok: false, error: 'queue_unreadable' });
+    expect(none.calls).toEqual([RECEIVER]);
+  });
+  it('disable treats a missing ledge rig as already down', async () => {
+    const gone = { code: 2, stderr: "Error: No rig found matching 'ledge'.\n  Nothing was torn down.\n  List rigs with: rig ps" };
+    const { run, calls } = fakeRig({ [RECEIVER]: { code: 0, stdout: 'coord-agent@ledge\n' }, 'down ledge': gone });
+    const r = await createOpenRig({ run, http: coordApi([]).http, rigsDir: await rigsDir(), ...quiet }).act({ kind: 'coordinator.disable' });
+    expect(calls.at(-1)).toBe('down ledge --snapshot');
+    expect(r).toMatchObject({ ok: true, check: { ok: true } });
+    const other = fakeRig({ [RECEIVER]: { code: 0, stdout: 'coord-agent@ledge\n' }, 'down ledge': { code: 1, stderr: 'Error: daemon unreachable' } });
+    expect(await createOpenRig({ run: other.run, http: coordApi([]).http, rigsDir: await rigsDir(), ...quiet }).act({ kind: 'coordinator.disable' }))
+      .toMatchObject({ ok: false, check: { ok: false, failed: 'coordinator', step: 2 } });
+  });
+  it('enable refuses a cwd that is not absolute before anything runs', async () => {
+    for (const cwd of ['p', '~/p', './p']) {
+      const { run, calls } = fakeRig({ [RECEIVER]: { code: 0, stdout: '' } });
+      const r = await createOpenRig({ run, http: api([]).http, rigsDir: await rigsDir(), home: '/h', ...quiet }).act({ kind: 'coordinator.enable', runtime: 'claude-code', cwd });
+      expect(r).toMatchObject({ ok: false, error: 'bad_cwd', commands: [] });
+      expect(calls).toEqual([]);
+    }
+  });
+  it('a failed config read keeps the last known receiver; only an empty answer clears it', async () => {
+    let t = 0, answer: { code: number; stdout?: string; stderr?: string } = { code: 0, stdout: 'coord-agent@ledge\n' };
+    const base = running();
+    const run: RigRun = async (args, ms) => (args[0] === 'config' ? { code: answer.code, stdout: answer.stdout ?? '', stderr: answer.stderr ?? '' } : base.run(args, ms));
+    const rig = createOpenRig({ run, now: () => t, ...quiet });
+    expect((await rig.state(true)).receiver).toBe('coord-agent@ledge');
+    answer = { code: 1, stderr: 'Error: timed out' }; t = 40_000;
+    expect((await rig.state(true)).receiver).toBe('coord-agent@ledge');
+    answer = { code: 0, stdout: '' }; t = 80_000;
+    expect((await rig.state(true)).receiver).toBeUndefined();
+    answer = { code: 0, stdout: 'coord-agent@ledge\n' }; t = 120_000; await rig.state(true);
+    answer = { code: 1, stderr: 'Error: Unknown config key: agents.operator_session' }; t = 160_000;
+    expect((await rig.state(true)).receiver).toBeUndefined();
+  });
+  it('daemon.restart with the coordinator as receiver starts without the kernel and brings the coordinator up', async () => {
+    const { run, calls } = fakeRig({ [RECEIVER]: { code: 0, stdout: 'coord-agent@ledge\n' } });
+    const r = await createOpenRig({ run, ...quiet }).act({ kind: 'daemon.restart' });
+    expect(calls).toEqual([RECEIVER, 'daemon stop', 'daemon start --no-kernel', 'up ledge --existing --yes']);
+    expect(r).toMatchObject({ ok: true });
+    const last = fakeRig({ [RECEIVER]: { code: 0, stdout: 'coord-agent@ledge\n' } });
+    await createOpenRig({ run: last.run, ...quiet }).act({ kind: 'daemon.restart', restore: 'last' });
+    expect(last.calls.some(c => c.includes('--no-kernel') || c.startsWith('up ledge'))).toBe(false);
   });
   it('daemon.start with the coordinator as receiver skips the kernel and brings the coordinator up', async () => {
     const { run, calls } = fakeRig({ [RECEIVER]: { code: 0, stdout: 'coord-agent@ledge\n' } });

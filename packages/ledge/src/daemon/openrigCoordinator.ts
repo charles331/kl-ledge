@@ -27,7 +27,8 @@ export async function installCoordinator(o: { rigsDir: string; runtime: Runtime;
   }
   const spec = (await fs.readFile(join(src, 'rig.yaml'), 'utf8'))
     .replace('{{runtime}}', () => o.runtime)
-    .replace('{{modelLine}}', () => (o.model ? `model: ${o.model}\n        ` : ''))
+    // A YAML double-quoted scalar (JSON's escaping is valid there): `1.5`, `true` or `null` stay strings.
+    .replace('{{modelLine}}', () => (o.model ? `model: ${JSON.stringify(o.model)}\n        ` : ''))
     .replace('{{cwd}}', () => o.cwd.replace(/\\/g, '\\\\').replace(/"/g, '\\"'));
   const path = join(dest, 'rig.yaml');
   await fs.writeFile(path, spec);

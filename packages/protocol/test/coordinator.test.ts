@@ -20,6 +20,15 @@ test('disable: kernel first, then give the receiver back, then stop the coordina
   expect(show(coordinatorSwitchCommands({ kind: 'coordinator.disable' }, { specPath: '', rows: [] }))).toEqual([
     'rig up kernel --existing --yes', 'rig config reset agents.operator_session', 'rig down ledge --snapshot']);
 });
+test("disable hands the coordinator's open rows back to Max once the kernel is up and the receiver reset", () => {
+  expect(show(coordinatorSwitchCommands({ kind: 'coordinator.disable' }, { specPath: '', rows: ['q1', 'q2'] }))).toEqual([
+    'rig up kernel --existing --yes', 'rig config reset agents.operator_session',
+    'rig queue fallback q1 --destination operator-agent@kernel --reason back to the kernel',
+    'rig queue fallback q2 --destination operator-agent@kernel --reason back to the kernel',
+    'rig down ledge --snapshot']);
+  expect(show(coordinatorSwitchCommands({ kind: 'coordinator.disable' }, { specPath: '', rows: ['q1'], operator: 'operator-agent@k2' }))[2])
+    .toBe('rig queue fallback q1 --destination operator-agent@k2 --reason back to the kernel');
+});
 test('start/stop/restart mirror the kernel on the ledge rig', () => {
   expect(show(rigCommands({ kind: 'coordinator.start' }))).toEqual(['rig up ledge --existing --yes']);
   expect(show(rigCommands({ kind: 'coordinator.stop' }))).toEqual(['rig down ledge']);

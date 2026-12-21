@@ -14,13 +14,20 @@ describe('installCoordinator', () => {
     expect(path).toBe(join(rigsDir, 'ledge', 'rig.yaml'));
     const spec = readFileSync(path, 'utf8');
     expect(spec).toContain('runtime: codex');
-    expect(spec).toContain('model: gpt-5.5');
+    expect(spec).toContain('model: "gpt-5.5"');
     expect(spec).toContain('cwd: "/w"');
     expect(spec).not.toContain('{{');
     const member = parse(spec).pods[0].members[0];
     expect(member).toMatchObject({ id: 'agent', runtime: 'codex', model: 'gpt-5.5', cwd: '/w', agent_ref: 'local:agents/coordinator' });
     expect(existsSync(join(rigsDir, 'ledge', 'agents', 'coordinator', 'agent.yaml'))).toBe(true);
     expect(existsSync(join(rigsDir, 'ledge', ROLE_PATH))).toBe(true);
+  });
+
+  it('a model YAML would read as another type stays a string', async () => {
+    for (const model of ['1.5', 'true', 'null']) {
+      const spec = readFileSync(await installCoordinator({ rigsDir: tmp(), runtime: 'codex', model, cwd: '/w' }), 'utf8');
+      expect(parse(spec).pods[0].members[0].model).toBe(model);
+    }
   });
 
   it('without a model, the spec has no model line', async () => {
