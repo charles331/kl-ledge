@@ -117,18 +117,25 @@ impl Listener {
         &buffer[self.start.min(buffer.len())..]
     }
 
-    /// Runs one partial pass over the uncommitted audio. An empty transcription yields a Partial with an empty
-    /// tail. A failed pass yields nothing: the next tick tries again.
+    /// Runs one partial pass over the uncommitted audio. A failed pass, silence, or an empty pass while words are
+    /// already shown yields nothing, so the text on screen is never blanked: the next tick tries again.
     pub fn tick(&mut self, buffer: &[f32]) -> Option<ListenEvent> {
         let audio = self.uncommitted(buffer);
-        if rms(audio) < SILENCE_RMS {
-            return None;
-        }
-        let text = self
-            .transcriber
-            .transcribe(audio, self.lang, &self.prompt)
-            .ok()?;
-        let text = strip_overlap(&self.committed, &text);
+        let heard = if rms(audio) < SILENCE_RMS {
+            None
+        } else {
+            self.transcriber
+                .transcribe(audio, self.lang, &self.prompt)
+                .ok()
+                .map(|t| strip_overlap(&self.committed, &t))
+        };
+        let text = match heard {
+            Some(text) if !(text.is_empty() && !self.prev.is_empty()) => text,
+            _ => {
+                self.drop_stale(buffer);
+                return None;
+            }
+        };
         let (mut stable, mut tail) = split_stable(&self.prev, &text);
         // The last word of a pass may be cut mid-word, so it is never stable even when the previous pass agrees.
         if tail.trim().is_empty() {
@@ -162,6 +169,14 @@ impl Listener {
             stable: stable_all,
             tail,
         })
+    }
+
+    /// Only a pass that hears something commits, so while passes keep failing (or hear only silence) the oldest
+    /// uncommitted audio is dropped: Whisper would choke on more than its 30 s window.
+    fn drop_stale(&mut self, buffer: &[f32]) {
+        if buffer.len().saturating_sub(self.start) > MAX_UNCOMMITTED {
+            self.start = buffer.len() - MAX_UNCOMMITTED;
+        }
     }
 
     /// Final pass over the uncommitted audio; the result is the committed text plus the last text, trimmed.
@@ -348,6 +363,48 @@ mod tests {
             })
         );
         assert!(f.lens.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn failing_passes_keep_at_most_the_last_25_s() {
+        let f = Fake::new(&[]);
+        let mut l = listener(&f);
+        assert_eq!(l.tick(&speech(30)), None);
+        f.script.lock().unwrap().push("bonjour");
+        assert_eq!(
+            l.finish(&speech(31)),
+            Ok(ListenEvent::Final {
+                text: "bonjour".into()
+            })
+        );
+        assert_eq!(*f.lens.lock().unwrap().last().unwrap(), 26 * SAMPLE_RATE);
+    }
+
+    #[test]
+    fn long_silence_is_dropped_too() {
+        let f = Fake::new(&["bonjour"]);
+        let mut l = listener(&f);
+        assert_eq!(l.tick(&vec![0.0; 40 * SAMPLE_RATE]), None);
+        let mut buf = vec![0.0; 40 * SAMPLE_RATE];
+        buf.extend(speech(1));
+        l.tick(&buf);
+        assert_eq!(*f.lens.lock().unwrap().last().unwrap(), 26 * SAMPLE_RATE);
+    }
+
+    #[test]
+    fn an_empty_pass_does_not_blank_the_words_shown() {
+        let f = Fake::new(&["relance les", "", "relance les tests"]);
+        let mut l = listener(&f);
+        let buf = speech(2);
+        l.tick(&buf);
+        assert_eq!(l.tick(&buf), None);
+        assert_eq!(
+            l.tick(&buf),
+            Some(ListenEvent::Partial {
+                stable: "relance les".into(),
+                tail: " tests".into()
+            })
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@ use whisper_rs::{
 };
 
 use crate::listen::{Lang, Transcriber};
+use crate::text::shorten_prompt;
 use crate::vulkan_guard;
 
 /// Room for the prompt's tokens; `PROMPT_MAX` characters never need more.
@@ -54,7 +55,7 @@ impl Engine {
             } else {
                 match Engine::open(path, true) {
                     Ok(engine) => return Ok((engine, Accel::Gpu, None)),
-                    Err(e) => reason = Some(e),
+                    Err(e) => reason = Some(format!("GPU load failed: {e}")),
                 }
             }
         }
@@ -81,17 +82,27 @@ fn gpu_devices() -> usize {
     }
 }
 
+impl Engine {
+    /// The vocabulary only biases the transcription, so it must never fail a pass: a prompt with more tokens than
+    /// `PROMPT_TOKENS` (emoji or CJK text can take several per character) is shortened from its start, where the least
+    /// important words sit, until it fits, and dropped as a last resort.
+    fn prompt_tokens(&self, prompt: &str) -> Vec<i32> {
+        let mut prompt = prompt;
+        while !prompt.is_empty() {
+            if let Ok(tokens) = self.ctx.tokenize(prompt, PROMPT_TOKENS) {
+                return tokens;
+            }
+            prompt = shorten_prompt(prompt);
+        }
+        vec![]
+    }
+}
+
 impl Transcriber for Engine {
     fn transcribe(&self, samples: &[f32], lang: Lang, prompt: &str) -> Result<String, String> {
         // The prompt is handed over as tokens rather than with `set_initial_prompt`, which leaks its string on every
         // call; whisper.cpp tokenizes the initial prompt into the same field. A NUL byte cannot cross into C.
-        let tokens = if prompt.is_empty() {
-            vec![]
-        } else {
-            self.ctx
-                .tokenize(&prompt.replace('\0', ""), PROMPT_TOKENS)
-                .map_err(|e| e.to_string())?
-        };
+        let tokens = self.prompt_tokens(&prompt.replace('\0', ""));
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_language(match lang {
             Lang::Auto => None,

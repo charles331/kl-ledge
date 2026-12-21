@@ -2078,6 +2078,7 @@ name = "ledge-desktop"
 version = "0.80.0"
 dependencies = [
  "ledge-native",
+ "ledge-voice",
  "serde",
  "serde_json",
  "tauri",

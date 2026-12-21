@@ -24,4 +24,4 @@ pub use engine::{Accel, Engine};
 pub use listen::{Lang, ListenEvent, Listener, Transcriber};
 pub use models::{delete, free_space, models_dir, present};
 pub use probe::{gpu_name, metered};
-pub use text::{build_prompt, split_stable, PROMPT_MAX};
+pub use text::{build_prompt, shorten_prompt, split_stable, PROMPT_MAX};

@@ -25,10 +25,12 @@ pub fn split_stable(prev: &str, cur: &str) -> (String, String) {
 }
 
 /// Builds the Whisper prompt from the user's own words, then the names of the agents and projects, so that the words
-/// the user cares about win the budget. Stops before the word that would overflow rather than cutting it.
+/// the user cares about win the budget. Stops before the word that would overflow rather than cutting it. The words
+/// are written in reverse order of importance, the user's first word last: whisper.cpp keeps only the end of a prompt
+/// that is too long for it (224 tokens), so the end is where the words that matter must sit.
 pub fn build_prompt(user: &[String], names: &[String], max_chars: usize) -> String {
     let mut seen = std::collections::HashSet::new();
-    let mut out = String::new();
+    let mut kept: Vec<String> = vec![];
     let mut len = 0;
     for word in user.iter().chain(names) {
         let clean: String = word.chars().filter(|c| !c.is_control()).collect();
@@ -36,17 +38,30 @@ pub fn build_prompt(user: &[String], names: &[String], max_chars: usize) -> Stri
         if clean.is_empty() || !seen.insert(clean.to_lowercase()) {
             continue;
         }
-        let added = clean.chars().count() + if out.is_empty() { 0 } else { 2 };
+        let added = clean.chars().count() + if kept.is_empty() { 0 } else { 2 };
         if len + added > max_chars {
             break;
         }
-        if !out.is_empty() {
-            out.push_str(", ");
-        }
-        out.push_str(clean);
+        kept.push(clean.to_string());
         len += added;
     }
-    out
+    kept.reverse();
+    kept.join(", ")
+}
+
+/// The prompt with about its first half dropped, cut after a separator so no word is split: the end of a prompt holds its
+/// most important words. Empty when nothing is left to drop.
+pub fn shorten_prompt(prompt: &str) -> &str {
+    let mid = prompt.len() / 2;
+    let mut seps = prompt.match_indices(", ").map(|(i, _)| i);
+    let first = seps.next();
+    let cut = first
+        .into_iter()
+        .chain(seps)
+        .take_while(|&i| i <= mid)
+        .last()
+        .or(first);
+    cut.map(|i| &prompt[i + 2..]).unwrap_or("")
 }
 
 #[cfg(test)]
@@ -91,10 +106,10 @@ mod tests {
     }
 
     #[test]
-    fn prompt_puts_user_words_first_and_dedups_case_insensitively() {
+    fn prompt_puts_user_words_last_and_dedups_case_insensitively() {
         assert_eq!(
             build_prompt(&s(&["kl-ledge", "OpenRig"]), &s(&["openrig", "Iris"]), 600),
-            "kl-ledge, OpenRig, Iris"
+            "Iris, OpenRig, kl-ledge"
         );
     }
 
@@ -108,12 +123,29 @@ mod tests {
         let words: Vec<String> = (0..100).map(|i| format!("word{i:05}x")).collect();
         let p = build_prompt(&words, &[], 50);
         assert!(p.chars().count() <= 50);
-        assert!(words.iter().any(|w| p.ends_with(w.as_str())));
-        assert_eq!(p, words[..4].join(", "));
+        let mut first: Vec<&str> = words[..4].iter().map(String::as_str).collect();
+        first.reverse();
+        assert_eq!(p, first.join(", "));
     }
 
     #[test]
     fn prompt_skips_empty_words() {
         assert_eq!(build_prompt(&s(&["", "  ", "a"]), &[], 600), "a");
+    }
+
+    #[test]
+    fn shortening_keeps_the_end_of_the_prompt_on_a_word_boundary() {
+        let p = "aaaa, bbbb, cccc, dddd";
+        assert_eq!(shorten_prompt(p), "cccc, dddd");
+        assert_eq!(shorten_prompt("cccc, dddd"), "dddd");
+        assert_eq!(shorten_prompt("dddd"), "");
+    }
+
+    #[test]
+    fn shortening_never_splits_a_multibyte_word() {
+        let p = "été, 日本語, ü";
+        let short = shorten_prompt(p);
+        assert!(p.ends_with(short));
+        assert!(short.len() < p.len());
     }
 }

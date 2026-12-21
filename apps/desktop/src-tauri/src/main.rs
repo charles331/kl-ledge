@@ -4,6 +4,7 @@ mod editor;
 mod notch;
 mod popout;
 mod pty;
+mod voice;
 
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -69,11 +70,6 @@ fn open_terminal(title: String, command: Vec<String>) -> Result<bool, String> {
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     ledge_native::browser::open_url(&url)
-}
-/// Opens or closes Windows' voice typing in the focused field (#41, #39): false outside Windows.
-#[tauri::command]
-fn voice_typing() -> bool {
-    ledge_native::voice::toggle()
 }
 
 /// The daemon's token, read from WSL: `{ kind: "token", token }`, `{ kind: "absent", user?, distro? }` or `{ kind: "unavailable" }`.
@@ -326,7 +322,6 @@ fn main() {
             foreground_is_terminal,
             open_terminal,
             open_url,
-            voice_typing,
             daemon_token,
             get_autostart,
             set_autostart,
@@ -346,6 +341,21 @@ fn main() {
             pty::pty_close,
             editor::editors_available,
             editor::open_in_editor,
+            voice::voice_status,
+            voice::voice_probe,
+            voice::voice_configure,
+            voice::voice_load,
+            voice::voice_unload,
+            voice::voice_start,
+            voice::voice_stop,
+            voice::voice_cancel,
+            voice::voice_devices,
+            voice::voice_meter,
+            voice::voice_download_start,
+            voice::voice_download_pause,
+            voice::voice_download_cancel,
+            voice::voice_model_delete,
+            voice::open_mic_privacy,
         ])
         .setup(|app| {
             // The main window, from its declaration in tauri.conf.json (`create: false`: decorations, hidden until shown below,
@@ -366,6 +376,8 @@ fn main() {
             // After the single-instance plugin, so a second launch never starts a second one.
             ledge_native::wsl_keepalive::start();
             build_tray(app)?;
+            // Nothing is loaded and no device opened until the page turns dictation on.
+            app.manage(voice::VoiceState::new(app.handle().clone()));
             // Before the tray-only check: the notch shows even when the login item starts us minimized.
             notch::setup(app)?;
             default_autostart(app);

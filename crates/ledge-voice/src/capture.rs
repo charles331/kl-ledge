@@ -1,5 +1,6 @@
 //! Microphone capture: the chosen input device, brought to mono 16 kHz in a shared buffer while the stream is open.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -55,9 +56,9 @@ fn classify(e: cpal::Error) -> CaptureError {
     }
 }
 
-/// What the audio callback owns: it appends to the buffer and reports the level.
+/// What the audio callback owns: it appends to the buffer, when audio is kept, and reports the level.
 struct Sink {
-    buffer: Arc<Mutex<Vec<f32>>>,
+    buffer: Option<Arc<Mutex<Vec<f32>>>>,
     on_level: Box<dyn Fn(f32) + Send>,
     channels: u16,
     rate: u32,
@@ -74,7 +75,7 @@ impl Sink {
     {
         let samples: Vec<f32> = data.iter().map(|s| s.to_sample::<f32>()).collect();
         let mono = to_mono_16k(&samples, self.channels, self.rate);
-        if let Ok(mut buffer) = self.buffer.lock() {
+        if let Some(Ok(mut buffer)) = self.buffer.as_ref().map(|b| b.lock()) {
             buffer.extend_from_slice(&mono);
         }
         self.since_level.extend_from_slice(&mono);
@@ -90,12 +91,14 @@ pub struct Capture {
     /// Held only to keep the stream open: dropping it closes the microphone.
     _stream: cpal::Stream,
     buffer: Arc<Mutex<Vec<f32>>>,
+    lost: Arc<AtomicBool>,
 }
 
 fn build<T>(
     device: &cpal::Device,
     config: StreamConfig,
     mut sink: Sink,
+    lost: Arc<AtomicBool>,
 ) -> Result<cpal::Stream, cpal::Error>
 where
     T: SizedSample,
@@ -104,8 +107,12 @@ where
     device.build_input_stream::<T, _, _>(
         config,
         move |data: &[T], _| sink.push(data),
-        // A stream error (device unplugged, for instance) only stops the audio; the caller sees the buffer stop growing.
-        |e| eprintln!("ledge-voice: capture stream error: {e}"),
+        // A stream error (device unplugged, for instance) stops the audio: the flag lets the caller tell a lost
+        // microphone from silence.
+        move |e| {
+            eprintln!("ledge-voice: capture stream error: {e}");
+            lost.store(true, Ordering::Relaxed);
+        },
         None,
     )
 }
@@ -115,6 +122,22 @@ impl Capture {
     pub fn start(
         device: Option<&str>,
         on_level: Box<dyn Fn(f32) + Send>,
+    ) -> Result<Capture, CaptureError> {
+        Capture::open(device, on_level, true)
+    }
+
+    /// Opens the device for its level only, as Settings' meter does: no audio is kept and the buffer stays empty.
+    pub fn meter(
+        device: Option<&str>,
+        on_level: Box<dyn Fn(f32) + Send>,
+    ) -> Result<Capture, CaptureError> {
+        Capture::open(device, on_level, false)
+    }
+
+    fn open(
+        device: Option<&str>,
+        on_level: Box<dyn Fn(f32) + Send>,
+        keep_audio: bool,
     ) -> Result<Capture, CaptureError> {
         let host = cpal::default_host();
         let device = match device {
@@ -127,8 +150,9 @@ impl Capture {
         let supported = device.default_input_config().map_err(classify)?;
         let config = supported.config();
         let buffer = Arc::new(Mutex::new(Vec::new()));
+        let lost = Arc::new(AtomicBool::new(false));
         let sink = Sink {
-            buffer: buffer.clone(),
+            buffer: keep_audio.then(|| buffer.clone()),
             on_level,
             channels: config.channels,
             rate: config.sample_rate,
@@ -136,10 +160,10 @@ impl Capture {
             since_level: vec![],
         };
         let stream = match supported.sample_format() {
-            SampleFormat::F32 => build::<f32>(&device, config, sink),
-            SampleFormat::I16 => build::<i16>(&device, config, sink),
-            SampleFormat::U16 => build::<u16>(&device, config, sink),
-            SampleFormat::I32 => build::<i32>(&device, config, sink),
+            SampleFormat::F32 => build::<f32>(&device, config, sink, lost.clone()),
+            SampleFormat::I16 => build::<i16>(&device, config, sink, lost.clone()),
+            SampleFormat::U16 => build::<u16>(&device, config, sink, lost.clone()),
+            SampleFormat::I32 => build::<i32>(&device, config, sink, lost.clone()),
             other => {
                 return Err(CaptureError::Other(format!(
                     "unsupported sample format {other}"
@@ -151,11 +175,17 @@ impl Capture {
         Ok(Capture {
             _stream: stream,
             buffer,
+            lost,
         })
     }
 
     /// The captured audio, mono 16 kHz, from the start of the stream.
     pub fn buffer(&self) -> Arc<Mutex<Vec<f32>>> {
         self.buffer.clone()
+    }
+
+    /// Set once the stream has failed after it started (the device was unplugged, for instance): no more audio comes.
+    pub fn lost(&self) -> Arc<AtomicBool> {
+        self.lost.clone()
     }
 }
