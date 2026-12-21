@@ -75,7 +75,7 @@ describe('projectOf by origin (#160 option B)', () => {
 
 describe('projects schema (#160)', () => {
   it('carries origins, found clones, exclusions and the switch, and stays valid without them', () => {
-    const full = { projects: [p('ledge', [r('local', '/home/me/ledge', { origin: ORIGIN }), r('vm', '/srv/ledge', { origin: ORIGIN, auto: true })], { autoClones: false, excluded: [{ machine: 'vm', path: '/tmp/test-clone' }] })], rules: [] };
+    const full = { projects: [p('ledge', [r('local', '/home/me/ledge', { origin: ORIGIN }), r('vm', '/srv/ledge', { origin: ORIGIN, auto: true })], { autoClones: false, excluded: [{ machine: 'vm', path: '/tmp/test-clone', origin: ORIGIN }, { machine: 'box', path: '/srv/x' }] })], rules: [] };
     expect(ProjectsSchema.parse(full)).toEqual(full);
     expect(ProjectsSchema.parse({ projects: [p('ledge', [r('local', '/home/me/ledge')])], rules: [] }).projects[0]).toEqual(p('ledge', [r('local', '/home/me/ledge')]));
   });

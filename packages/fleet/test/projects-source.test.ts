@@ -88,3 +88,44 @@ describe('projects from the local daemon', () => {
     api.close(); await d.close();
   });
 });
+
+// Issue #160 (option B): the fleet keeps in the local daemon's projects the clones their origin files.
+describe('recordClones', () => {
+  const ORIGIN = 'github.com/kl-ledge/ledge';
+  const pc: Project = { id: 'ledge', name: 'Ledge', color: 'blue', description: '', repos: [{ machine: 'local', path: '/home/me/ledge', origin: ORIGIN }] };
+  const otto = { id: 'otto', name: 'Otto', tool: 'claude', cwd: '/srv/ledge', project: 'ledge', title: 'Otto', tmuxSession: null, startedAt: '2026-12-21T10:00:00.000Z', status: 'working', repoId: ORIGIN, repoPath: '/srv/ledge' };
+  function remote(recordClones: boolean) {
+    const local = peer(), server = peer();
+    const api = createFleetClient([LOCAL_MACHINE], o => (o.url === LOCAL_MACHINE.url ? local.client : server.client), { machinesFromDaemon: true, recordClones });
+    api.connect(); local.set('open'); local.emit(snap());
+    local.emit(machinesMsg([{ id: 'local', label: 'Local' }, { id: 'vm', label: 'VM', ssh: 'vm' }]));
+    local.emit({ type: 'projects', projects: { projects: [pc], rules: [] } });
+    server.set('open');
+    return { local, server };
+  }
+  const vmSnap = (sessions: unknown[]) => ({ ...snap('vm'), sessions } as ServerMessage);
+
+  it('sends the clone a session of another machine shows, once', () => {
+    const { local, server } = remote(true);
+    expect(projectsSent(local)).toEqual([]);
+    server.emit(vmSnap([otto]));
+    const sent = projectsSent(local) as { projects: Projects }[];
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.projects.projects[0]!.repos).toEqual([...pc.repos, { machine: 'vm', path: '/srv/ledge', origin: ORIGIN, auto: true }]);
+    // The same again while the daemon's broadcast is on its way: nothing more.
+    server.emit({ type: 'session.updated', session: { ...otto, title: 'Otto 2' } } as unknown as ServerMessage);
+    expect(projectsSent(local)).toHaveLength(1);
+    // The broadcast comes back: nothing new to send.
+    local.emit({ type: 'projects', projects: sent[0]!.projects });
+    expect(projectsSent(local)).toHaveLength(1);
+  });
+  it('sends nothing without the option, or for a session without an origin', () => {
+    const off = remote(false);
+    off.server.emit(vmSnap([otto]));
+    expect(projectsSent(off.local)).toEqual([]);
+    const { local, server } = remote(true);
+    const { repoId: _, ...bare } = otto;
+    server.emit(vmSnap([bare]));
+    expect(projectsSent(local)).toEqual([]);
+  });
+});

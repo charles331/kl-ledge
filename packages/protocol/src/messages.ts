@@ -230,7 +230,9 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
    *  never in an `error` message, which the launch form reads as a failed launch. */
   z.object({ type: z.literal('folder.listing'), path: z.string(), parent: z.string().nullable(), entries: z.array(z.string()), error: z.string().optional(),
     /** The request this answers, when it carried one. */ requestId: z.string().optional(),
-    /** Those `entries` that are Git repositories, with their branch (the short commit when HEAD is detached). */ repos: z.array(z.object({ name: z.string(), branch: z.string() })).optional() }),
+    /** Those `entries` that are Git repositories, with their branch (the short commit when HEAD is detached) and (#160) their
+     *  origin normalised like `FoundRepo.remote`, absent without one or from an older daemon. */
+    repos: z.array(z.object({ name: z.string(), branch: z.string(), remote: z.string().optional() })).optional() }),
   /** What an `action.run` came to: `row` the action as the daemon resolved it (its summary, its risk); `reason` why it was not
    *  done, with `code` (`refused`: not possible now; `agent`: a session may not run it; `confirm_required`: destructive, ask
    *  again; `failed`: the handler turned it down; a free string, as an `error`'s). */

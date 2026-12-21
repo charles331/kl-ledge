@@ -115,3 +115,24 @@ describe('folders: the launch form browser', () => {
     });
   });
 });
+
+// Issue #160: the browser tells the same repository from a fork by each repository's origin.
+describe('repository origins in a listing and an inspection (#160)', () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+  it('names the normalized origin of each repository, none without a remote, and the same for a typed path', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ledge-origin-'));
+    for (const name of ['ledge', 'fork', 'local']) { mkdirSync(join(root, name)); git(join(root, name), 'init', '-q', '-b', 'main'); }
+    git(join(root, 'ledge'), 'remote', 'add', 'origin', 'git@github.com:kl-ledge/ledge.git');
+    git(join(root, 'fork'), 'remote', 'add', 'origin', 'https://user:secret@github.com/dev/ledge.git');
+    mkdirSync(join(root, 'plain'));
+    const listing = await listFolder(root, root);
+    expect(listing.repos).toEqual([
+      { name: 'fork', branch: 'main', remote: 'github.com/dev/ledge' },
+      { name: 'ledge', branch: 'main', remote: 'github.com/kl-ledge/ledge' },
+      { name: 'local', branch: 'main' }
+    ]);
+    const [typed, plain] = await inspectRepos([join(root, 'ledge'), join(root, 'plain')]);
+    expect(typed).toEqual({ path: join(root, 'ledge'), exists: true, branch: 'main', remote: 'github.com/kl-ledge/ledge' });
+    expect(plain).toEqual({ path: join(root, 'plain'), exists: true, branch: null });
+  });
+});
