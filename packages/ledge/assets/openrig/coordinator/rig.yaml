@@ -1,0 +1,18 @@
+version: "0.2"
+name: ledge
+summary: "Le coordinateur de Ledge : reformule les demandes et les confie aux équipes."
+
+pods:
+  - id: coord
+    label: Coordination
+    summary: Reçoit les demandes, les reformule et les confie aux équipes.
+    members:
+      - id: agent
+        label: Ledge
+        agent_ref: "local:agents/coordinator"
+        profile: default
+        runtime: {{runtime}}
+        {{modelLine}}cwd: "{{cwd}}"
+    edges: []
+
+edges: []

@@ -2,6 +2,7 @@ import { useEffect, type JSX } from 'react';
 import { useContextNear, type DaemonClient } from '@ledge/fleet';
 import { contextShare, isArchived, type Session } from '@ledge/protocol';
 import { useI18n } from '../i18n/lang';
+import { ModeChip, modeOf } from './ModeChip';
 import { cls } from '../shell/cls';
 import { modelName } from '../usage/model';
 import { changeTotals, modelProvider, providerOf } from '../workspace/sessionTab';
@@ -96,7 +97,8 @@ export function SessionBar({ client, session, project, files, besideLink, notify
       )}
       {/* A separator only between two things: the model or the context before it (both optional, none right after a launch); what
           follows it is the CSS's (styles/ide.css: under 560 px the project goes). */}
-      {(switchable || session.model || session.context) && <span className="ide-bar-sep" aria-hidden="true" />}
+      <ModeChip client={client} session={session} />
+      {(switchable || session.model || session.context || modeOf(session)) && <span className="ide-bar-sep" aria-hidden="true" />}
       {session.branch && <span className="ide-bar-chip br mono" title={ti.branch(session.branch)}>{session.branch}</span>}
       {terminal && <span className="ide-bar-chip tm mono">{terminal}</span>}
       <span className="ide-bar-chip pj">{project}</span>

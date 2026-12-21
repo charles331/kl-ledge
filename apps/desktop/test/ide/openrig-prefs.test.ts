@@ -9,7 +9,7 @@ beforeEach(() => localStorage.clear());
 describe('daemon preferences storage', () => {
   it('gives the defaults when nothing is stored, when the store is corrupt, or when it throws', () => {
     expect(loadDaemonPrefs('srv')).toEqual(DAEMON_PREFS_DEFAULT);
-    expect(DAEMON_PREFS_DEFAULT).toEqual({ relaunch: true, noKernel: false, perm: 'spec', snapshotBeforeStop: true, askAlways: true });
+    expect(DAEMON_PREFS_DEFAULT).toEqual({ relaunch: true, noKernel: false, perm: 'spec', snapshotBeforeStop: true, askAlways: true, coordinatorLater: false });
     localStorage.setItem(KEY, '{cassé');
     expect(loadDaemonPrefs('srv')).toEqual(DAEMON_PREFS_DEFAULT);
     localStorage.setItem(KEY, '[1]');

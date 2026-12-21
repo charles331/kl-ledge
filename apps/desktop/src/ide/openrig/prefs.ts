@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { KERNEL_RIG, type HumanAsk, type OpenRigAction, type OpenRigState, type Session } from '@ledge/protocol';
+import { COORDINATOR_RIG, KERNEL_RIG, type HumanAsk, type OpenRigAction, type OpenRigState, type Session } from '@ledge/protocol';
 import { isWorking } from '../../openrig/model';
 import { isAskSeat } from '../../asks/model';
 import { seatDot } from '../rigs/model';
@@ -18,9 +18,11 @@ export interface DaemonPrefs {
   snapshotBeforeStop: boolean;
   /** A stop or restart always asks; unticked, it asks only when a seat is working. */
   askAlways: boolean;
+  /** « Plus tard » on the Coordination card (#163): the offer to replace the kernel is not shown on this machine. */
+  coordinatorLater: boolean;
 }
 
-export const DAEMON_PREFS_DEFAULT: DaemonPrefs = { relaunch: true, noKernel: false, perm: 'spec', snapshotBeforeStop: true, askAlways: true };
+export const DAEMON_PREFS_DEFAULT: DaemonPrefs = { relaunch: true, noKernel: false, perm: 'spec', snapshotBeforeStop: true, askAlways: true, coordinatorLater: false };
 
 const KEY = 'ledge.ide.daemonPrefs';
 const listeners = new Set<() => void>();
@@ -34,6 +36,7 @@ const patchOf = (v: unknown): Partial<DaemonPrefs> => {
   if (typeof v.perm === 'string' && (PERM_LEVELS as readonly string[]).includes(v.perm)) p.perm = v.perm as PermLevel;
   if (typeof v.snapshotBeforeStop === 'boolean') p.snapshotBeforeStop = v.snapshotBeforeStop;
   if (typeof v.askAlways === 'boolean') p.askAlways = v.askAlways;
+  if (typeof v.coordinatorLater === 'boolean') p.coordinatorLater = v.coordinatorLater;
   return p;
 };
 
@@ -59,14 +62,16 @@ export function useDaemonPrefs(machine: string): [DaemonPrefs, (patch: Partial<D
   return [prefs, save];
 }
 
-/** What a power button is about. Tagged, so a rig named `daemon` or `kernel` is never taken for the daemon or the kernel. */
-export type PowerTarget = { kind: 'daemon' } | { kind: 'kernel' } | { kind: 'rig'; name: string };
+/** What a power button is about. Tagged, so a rig named `daemon` or `kernel` is never taken for the daemon or the kernel; `coordinator`
+ *  is the coordinator's rig and its switch (#163). */
+export type PowerTarget = { kind: 'daemon' } | { kind: 'kernel' } | { kind: 'coordinator' } | { kind: 'rig'; name: string };
 
 export const DAEMON: PowerTarget = { kind: 'daemon' };
 
 /** Whether an action is about this target (the daemon's, the kernel's, or that rig's). */
 export const isAbout = (a: OpenRigAction, t: PowerTarget): boolean =>
-  t.kind === 'daemon' ? a.kind.startsWith('daemon.') : t.kind === 'kernel' ? a.kind.startsWith('kernel.') : a.kind.startsWith('rig.') && (a as { rig: string }).rig === t.name;
+  t.kind === 'daemon' ? a.kind.startsWith('daemon.') : t.kind === 'kernel' ? a.kind.startsWith('kernel.') : t.kind === 'coordinator' ? a.kind.startsWith('coordinator.')
+    : a.kind.startsWith('rig.') && (a as { rig: string }).rig === t.name;
 
 /** The action a button sends, with the machine's preferences applied (R9). */
 export function prefAction(target: PowerTarget, verb: 'start' | 'restart' | 'stop', p: DaemonPrefs): OpenRigAction {
@@ -77,6 +82,7 @@ export function prefAction(target: PowerTarget, verb: 'start' | 'restart' | 'sto
     return { kind: 'daemon.stop' };
   }
   if (target.kind === 'kernel') return { kind: `kernel.${verb}` };
+  if (target.kind === 'coordinator') return { kind: `coordinator.${verb}` };
   if (verb === 'stop') return { kind: 'rig.stop', rig: target.name, ...(p.snapshotBeforeStop ? { snapshot: true } : {}) };
   return { kind: `rig.${verb}`, rig: target.name };
 }
@@ -88,9 +94,11 @@ export interface LiveSeats { sessions: readonly Session[]; asks: readonly HumanA
  *  or in Ledge's (`live`: a session working, waiting on a permission or an ask, as the screens draw it). */
 export function needsConfirm(action: OpenRigAction, state: OpenRigState, p: DaemonPrefs, live?: LiveSeats): boolean {
   if (action.kind.endsWith('.start')) return false;
-  if (p.askAlways) return true;
+  // Switching to or from the coordinator stops a whole rig and moves who receives: always asked.
+  if (p.askAlways || action.kind === 'coordinator.enable' || action.kind === 'coordinator.disable') return true;
   const rigs = action.kind.startsWith('daemon.') ? state.rigs
     : action.kind.startsWith('kernel.') ? state.rigs.filter(r => r.name === KERNEL_RIG)
+    : action.kind.startsWith('coordinator.') ? state.rigs.filter(r => r.name === COORDINATOR_RIG)
     : state.rigs.filter(r => r.name === (action as { rig: string }).rig);
   return rigs.some(r => r.nodes.some(n => {
     const session = live?.sessions.find(s => isAskSeat(s, n.session, live.machine));

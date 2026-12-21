@@ -16,7 +16,7 @@ island built from `apps/overlay`.
 
 ## Rules
 
-- Every screen change follows an owner-approved mockup in `docs/mockups/`. The IDE redesign (`docs/ide-workspace*.md`)
+- Every screen change follows an owner-approved mockup in `docs/mockups/`. The IDE redesign (`docs/ide-workspace/`)
   is the target: an ambiguous request about a screen means the IDE workspace, not the older screens.
 - Strings go in `src/i18n/{fr,en}.ts`.
 - Before saying a screen is done: zoomed Playwright screenshots of it, alignment and spacing checked, light and dark.

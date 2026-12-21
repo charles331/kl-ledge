@@ -13,10 +13,15 @@ import { Menu, MenuItem } from '../Menu';
 import type { ProjectGroup } from './model';
 import { projectKey } from './Tree';
 import { SessionName } from '@ledge/ui/ui/SessionName';
+import type { RemoteProjectActions } from '../../fleet/useRemoteProjectActions';
 
 export interface SidebarMenuHostProps {
   state: ContextMenuState;
   projects: Projects | null;
+  /** Projects of other machines (#160 follow-up, option A): « Modifier (sur VM) », « Reprendre sur ce PC », « Masquer sur ce PC ». */
+  remote?: RemoteProjectActions | undefined;
+  /** The local daemon is connected: « Reprendre » and « Masquer » write to it, off without it. */
+  remoteReady?: boolean;
   groups: readonly ProjectGroup[];
   archived: readonly Session[];
   actions: SessionActions;
@@ -71,19 +76,25 @@ export function SidebarMenuHost(p: SidebarMenuHostProps): JSX.Element | null {
       const id = project.id;
       const group = p.groups.find(g => g.id === id);
       const has = !!group && group.branches.some(b => b.sessions.length > 0);
+      const remote = p.remote?.of(id) ?? null;
       title = project.name;
       head = <div className="session-menu-head"><strong><ProjectSwatch project={project} />{project.name}</strong></div>;
       items = <>
         {item(c.newHere, ICONS.plus.d, () => go({ type: 'modal', modal: { kind: 'launch', project: id } }))}
         {p.broadcast && item(c.broadcast, SHELL_ICONS.mail, () => go({ type: 'modal', modal: { kind: 'broadcast', to: { project: id } } }))}
         {item(c.addFolder, ICONS.folder.d, () => go({ type: 'modal', modal: { kind: 'project', edit: id, addFolder: true } }))}
-        {item(c.edit, SHELL_ICONS.pencil, () => go({ type: 'modal', modal: { kind: 'project', edit: id } }))}
+        {item(remote ? c.editOn(remote.label) : c.edit, SHELL_ICONS.pencil, () => go({ type: 'modal', modal: { kind: 'project', edit: id } }))}
         {has && foldItem(projectKey(id))}
         {ro && (<>
           <hr />
           {item(m.up, [], () => ro.move('project', id, 'up'), { hint: m.upKey, keys: 'Alt+ArrowUp', disabled: !ro.can('project', id, 'up') })}
           {item(m.down, [], () => ro.move('project', id, 'down'), { hint: m.downKey, keys: 'Alt+ArrowDown', disabled: !ro.can('project', id, 'down') })}
           {item(m.topList, [], () => ro.move('project', id, 'top'), { hint: m.topKey, keys: 'Alt+Home', disabled: !ro.can('project', id, 'top') })}
+        </>)}
+        {remote && (<>
+          <hr />
+          {item(c.takeOver, ICONS.folder.d, () => p.remote!.takeOver(id), { disabled: !p.remoteReady })}
+          {item(c.hide, SHELL_ICONS.eyeOff, () => p.remote!.hide(id), { disabled: !p.remoteReady })}
         </>)}
         <hr />
         {item(c.deleteProject, SHELL_ICONS.trash, () => go({ type: 'modal', modal: { kind: 'project', edit: id, delete: true } }), { danger: true })}

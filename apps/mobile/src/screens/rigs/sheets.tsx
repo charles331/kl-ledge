@@ -94,15 +94,16 @@ export function MoreSheet({ rig, live, running, snapshots, level, onSnapshot, on
 }
 
 /** The kernel's « ⋯ » (Q73): read again, then its restart and stop, which open the same sheets as the buttons below. */
-export function KernelMenuSheet({ live, up, onRefresh, onRestart, onStop, onClose }: {
-  live: boolean; up: boolean; onRefresh: () => void; onRestart: () => void; onStop: () => void; onClose: () => void;
+export function KernelMenuSheet({ live, up, coordination = false, onRefresh, onRestart, onStop, onClose }: {
+  live: boolean; up: boolean; /** The coordinator's menu (#163), in its words. */ coordination?: boolean; onRefresh: () => void; onRestart: () => void; onStop: () => void; onClose: () => void;
 }) {
+  const menu = coordination ? C.coordination.view.menu : C.kernelView.menu;
   return (
-    <RigSheet title={C.kernel} onClose={onClose}>
+    <RigSheet title={coordination ? C.coordination.title : C.kernel} onClose={onClose}>
       <div role="menu" aria-label={C.more} className="flex flex-col overflow-hidden rounded-[10px] border border-line">
-        <MenuItem icon="refresh" label={C.kernelView.menu.refresh} disabled={!live} onClick={onRefresh} />
-        <MenuItem icon="refresh" label={C.kernelView.menu.restart} disabled={!live || !up} onClick={onRestart} />
-        <MenuItem icon="power" label={C.kernelView.menu.stop} danger disabled={!live || !up} onClick={onStop} />
+        <MenuItem icon="refresh" label={menu.refresh} disabled={!live} onClick={onRefresh} />
+        <MenuItem icon="refresh" label={menu.restart} disabled={!live || !up} onClick={onRestart} />
+        <MenuItem icon="power" label={menu.stop} danger disabled={!live || !up} onClick={onStop} />
       </div>
     </RigSheet>
   );

@@ -1,12 +1,16 @@
-import { KERNEL_RIG, rigCommands, showRigCommand, type OpenRigAction, type OpenRigState, type Rig, type RigSeat } from '@ledge/protocol';
+import { COORDINATOR_RIG, COORDINATOR_SEAT, KERNEL_RIG, rigCommands, showRigCommand, type OpenRigAction, type OpenRigState, type Rig, type RigSeat } from '@ledge/protocol';
 
 /**
  * The OpenRig screen's model (docs/mockups/ledge-openrig.html, view 4, « Écran OpenRig (6) »): what each key does on the
  * machine shown, and what a stop asks before it runs. Pure: the screen draws it and sends the action.
  */
 
-/** The rigs the list shows: the kernel has its own panel. */
-export const listedRigs = (s: OpenRigState | null): Rig[] => (s?.rigs ?? []).filter(r => r.name !== KERNEL_RIG);
+/** The coordinator replaced the kernel (#163): the daemon says so by naming its seat the receiver. An older daemon never does. */
+export const coordinatorOn = (s: OpenRigState | null): boolean => s?.receiver === COORDINATOR_SEAT;
+
+/** The rigs the list shows: the kernel has its own panel, and so has the coordinator once it is the receiver. A kernel still running
+ *  beside a receiving coordinator (a switch left half done) is listed: its seats stay in view and `s` can stop it. */
+export const listedRigs = (s: OpenRigState | null): Rig[] => (s?.rigs ?? []).filter(r => (r.name === KERNEL_RIG ? coordinatorOn(s) && rigRunning(r) : !(coordinatorOn(s) && r.name === COORDINATOR_RIG)));
 
 /** The daemon answers: kernel and rigs can be acted on. */
 export const daemonUp = (s: OpenRigState | null): boolean => !!s?.installed && s.daemon.state === 'running';
@@ -32,6 +36,11 @@ export const daemonToggle = (s: OpenRigState): OpenRigAction => (s.daemon.state 
 /** `K`: stop the kernel when it is up or coming up, else start it. */
 export const kernelToggle = (s: OpenRigState): OpenRigAction => (s.kernel.state === 'ready' || s.kernel.state === 'starting' ? { kind: 'kernel.stop' } : { kind: 'kernel.start' });
 
+/** `K` with the coordinator as receiver: stop it when it is up or coming up, else start it. */
+export const coordinatorToggle = (s: OpenRigState): OpenRigAction => (s.coordinator?.state === 'ready' || s.coordinator?.state === 'starting' ? { kind: 'coordinator.stop' } : { kind: 'coordinator.start' });
+/** `K`: the panel's own toggle, the coordinator's when it replaced the kernel. */
+export const panelToggle = (s: OpenRigState): OpenRigAction => (coordinatorOn(s) ? coordinatorToggle(s) : kernelToggle(s));
+
 /** An action that stops something (a restart stops first): it asks y / n. A start does not ask. */
 export const asksFirst = (a: OpenRigAction): boolean => a.kind.endsWith('.stop') || a.kind.endsWith('.restart');
 
@@ -40,6 +49,7 @@ export function busySeats(s: OpenRigState, a: OpenRigAction): string[] {
   const of = (r: Rig | undefined) => (r?.nodes ?? []).filter(seatBusy);
   if (a.kind === 'rig.stop' || a.kind === 'rig.restart') return of(s.rigs.find(r => r.name === a.rig)).map(n => n.logicalId);
   if (a.kind === 'kernel.stop' || a.kind === 'kernel.restart') return of(s.rigs.find(r => r.name === KERNEL_RIG)).map(n => n.logicalId);
+  if (a.kind === 'coordinator.stop' || a.kind === 'coordinator.restart') return of(s.rigs.find(r => r.name === COORDINATOR_RIG)).map(n => n.logicalId);
   if (a.kind === 'daemon.stop' || a.kind === 'daemon.restart') return s.rigs.flatMap(r => of(r).map(n => `${r.name} · ${n.logicalId}`));
   return [];
 }

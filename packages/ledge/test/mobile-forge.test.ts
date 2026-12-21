@@ -1,4 +1,4 @@
-// Pull and merge requests on the phone (refonte mobile B5, docs/mobile-forge-contract.md): the daemon's list without the CLIs' messages,
+// Pull and merge requests on the phone (refonte mobile B5, docs/contracts/mobile-forge-contract.md): the daemon's list without the CLIs' messages,
 // the detail cut to fit the frame, and every action behind the device's check over that very request and action.
 import { describe, it, expect, afterEach } from 'vitest';
 import { randomUUID } from 'node:crypto';

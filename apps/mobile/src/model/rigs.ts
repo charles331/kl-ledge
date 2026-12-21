@@ -1,7 +1,7 @@
 // What the Rigs tab draws from OpenRig's state (docs/mockups/ledge-mobile-refonte/m4-rigs.html): a rig's status, what in it waits on
 // the person, its seats' states, its queue rows' tones, the kernel's routing words. Pure, so the screens and the tests share it.
 import {
-  KERNEL_RIG, seatsByRole,
+  COORDINATOR_ID, COORDINATOR_RIG, COORDINATOR_SEAT, KERNEL_RIG, seatsByRole,
   type HumanAsk, type PhoneOpenRigState, type PhoneSession, type RigGraphSeat, type RigSeat, type RigSeatPermission
 } from '@ledge/protocol';
 import type { DotState } from '../ui/kit/marks';
@@ -26,10 +26,20 @@ export const runs = (s: RigStatus): boolean => s !== 'stopped';
 /** The kernel, OpenRig's own rig, apart from the others. */
 export const kernelOf = (s: PhoneOpenRigState): Rig | undefined => s.rigs.find(r => r.name === KERNEL_RIG);
 
+/** The coordinator replaced the kernel (#163): the PC says so by naming its seat the receiver. An older PC never does: all as before. */
+export const coordinatorOn = (s: PhoneOpenRigState | null): boolean => s?.receiver === COORDINATOR_SEAT;
+/** The coordinator's rig, apart from the others, once it is the receiver. */
+export const coordinatorOf = (s: PhoneOpenRigState): Rig | undefined => (coordinatorOn(s) ? s.rigs.find(r => r.name === COORDINATOR_RIG) : undefined);
+/** The agent that receives requests: Ledge (the coordinator), else Max (the kernel's operator). */
+export const operatorName = (s: PhoneOpenRigState | null): 'Max' | 'Ledge' => (coordinatorOn(s) ? 'Ledge' : 'Max');
+/** The state of what the kernel's place shows: the coordinator's when it is the receiver, else the kernel's. */
+export const panelStateOf = (s: PhoneOpenRigState): PhoneOpenRigState['kernel']['state'] => (coordinatorOn(s) ? s.coordinator?.state ?? 'unknown' : s.kernel.state);
+
 const RANK: Record<RigStatus, number> = { running: 0, partial: 0, starting: 0, stopped: 1 };
-/** The rigs of the list: the kernel out, those that run first, each group in OpenRig's order (Q38). */
+/** The rigs of the list: the kernel out (and the coordinator, once it is the receiver), those that run first, each group in OpenRig's order (Q38).
+ *  A kernel still running beside a receiving coordinator (a switch left half done) is listed, so its seats stay in view and can be stopped. */
 export const listedRigs = (s: PhoneOpenRigState): Rig[] =>
-  s.rigs.filter(r => r.name !== KERNEL_RIG).map((r, i) => ({ r, i })).sort((a, b) => RANK[rigStatus(a.r)] - RANK[rigStatus(b.r)] || a.i - b.i).map(x => x.r);
+  s.rigs.filter(r => (r.name === KERNEL_RIG ? coordinatorOn(s) && runs(rigStatus(r)) : !(r.name === COORDINATOR_RIG && coordinatorOn(s)))).map((r, i) => ({ r, i })).sort((a, b) => RANK[rigStatus(a.r)] - RANK[rigStatus(b.r)] || a.i - b.i).map(x => x.r);
 
 /** The Ledge session that follows a seat: its rig and its role (`pod.member`), as the PC names them. */
 export const sessionOfSeat = (sessions: Iterable<PhoneSession>, rig: string, logicalId: string): PhoneSession | undefined => {
@@ -192,11 +202,11 @@ export function daysAgo(d: Date, now: Date): number {
   return Math.round((day(now) - day(d)) / 86_400_000);
 }
 
-/** A seat id is the kernel's operator, Max (`operator.agent`). */
-export const isOperator = (logicalId: string): boolean => logicalId.startsWith('operator.');
+/** A seat id is the one that receives requests: the kernel's operator, Max (`operator.agent`), or the coordinator, Ledge (`coord.agent`). */
+export const isOperator = (logicalId: string): boolean => logicalId.startsWith('operator.') || logicalId === COORDINATOR_ID;
 
-/** A kernel seat's name as the list and the kernel's view write it: the operator is Max, the others their session's name. */
-export const kernelSeatName = (n: Pick<RigSeat, 'logicalId' | 'session'>): string => (isOperator(n.logicalId) ? 'Max' : seatName(n.logicalId, n.session));
+/** A kernel seat's name as the list and the kernel's view write it: the operator is Max (`operator`: Ledge for the coordinator), the others their session's name. */
+export const kernelSeatName = (n: Pick<RigSeat, 'logicalId' | 'session'>, operator: string = 'Max'): string => (isOperator(n.logicalId) ? operator : seatName(n.logicalId, n.session));
 
 /** The chip's tone of a rig's status (Q48): green, blue, amber, grey. */
 export const STATUS_TONE: Record<RigStatus, 'on' | 'go' | 'part' | 'plain'> = { running: 'on', starting: 'go', partial: 'part', stopped: 'plain' };

@@ -59,6 +59,40 @@
 .pe-repo-main code{font-size:11px;color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pe-repo-main .set-warn,.pe-repo-main .set-error{font-size:11px;font-weight:400}
 .pe-why{font-size:11px;color:var(--info)}.pe-why-mark{font-weight:500}
+/* Issue #160, option B (docs/mockups/ledge-same-repo-machines.html, cards 3 and 7): the switch, then the folders by repository,
+   one line per clone: [box] machine · state · path · note · ×, and under it Ledge's reason or « déjà dans ». */
+.pe-switch-row{display:flex;align-items:flex-start;gap:9px;font-size:12px}
+.pe-switch-row small{display:block;color:var(--muted-foreground);font-size:11px}
+.pe-switch-row .pe-switch{position:relative;width:28px;height:16px;flex:none;margin-top:1px;border-radius:999px;background:var(--input);border:0;padding:0;cursor:pointer}
+.pe-switch i{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--muted-foreground);transition:left .15s}
+.pe-switch-row .pe-switch[aria-checked=true]{background:var(--success)}
+.pe-switch[aria-checked=true] i{left:14px;background:#fff}
+@media(prefers-reduced-motion:reduce){.pe-switch i{transition:none}}
+.pe-repo-group{border:1px solid var(--border);border-radius:9px;background:var(--card);display:flex;flex-direction:column}
+.pe-repo-head{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border);font-size:12.5px}
+.pe-repo-head strong{font-weight:500}
+.pe-repo-head code{font-size:11px;color:var(--muted-foreground)}
+.pe-noorigin{font-size:11px;color:var(--muted-foreground)}
+.pe-clones{list-style:none;margin:0;padding:0}
+.pe-clone{display:flex;align-items:center;flex-wrap:wrap;gap:9px;padding:5px 9px 5px 22px;font-size:12px;border-bottom:1px solid var(--border)}
+.pe-clone:last-child{border-bottom:0}
+.pe-clone input[type=checkbox]{margin:0}
+.pe-clone .pe-machine{gap:5px;min-width:44px;color:var(--foreground)}
+.pe-state{font:10.5px 'Geist Mono',monospace;color:var(--muted-foreground);min-width:52px}
+.pe-state.warn{color:var(--warning);font-family:inherit;font-size:11px}
+.pe-clone code{flex:1;min-width:0;font-size:10.5px;color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pe-note{font-size:11px;color:var(--muted-foreground)}
+.pe-note.found{color:var(--ide-link-violet,#a78bfa)}
+.pe-clone .pe-repo-remove{width:22px!important;height:22px!important;min-width:22px!important;padding:0!important;color:var(--muted-foreground)}
+.pe-clone-more{flex-basis:100%;padding-left:62px;display:flex;flex-direction:column;gap:1px;margin-top:-2px}
+.pe-clone.box .pe-clone-more{padding-left:84px}
+.pe-clone-more .set-error{font-size:11px;font-weight:400}
+.pe-clone.off{opacity:.55}
+.pe-clone.excl{opacity:.55}
+.pe-clone.excl code{text-decoration:line-through}
+.pe-reinclude{background:none;border:0;padding:0;cursor:pointer;color:var(--info);font-size:11px;font-weight:500}
+.pe-clone.fresh{box-shadow:inset 0 0 0 2px var(--ide-link-violet,#a78bfa);border-radius:6px;transition:box-shadow .3s}
+@media(prefers-reduced-motion:reduce){.pe-clone.fresh{transition:none}}
 .pe-empty{margin:0;font-size:12px;color:var(--muted-foreground);padding:12px;border:1px dashed var(--input);border-radius:var(--radius-lg)}
 .pe-repos>.ledge-btn{align-self:flex-start}
 .pe-agents{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
@@ -101,6 +135,11 @@
 .picker-name>svg{color:var(--muted-foreground)}
 .picker-list li.is-git .picker-name>svg:first-child{color:var(--success)}
 .picker-branch{font-size:11px;color:var(--muted-foreground);white-space:nowrap}
+/* Issue #160 (card 4): a repository against the project's origins, after its branch: the same one (link violet), or a fork (amber). */
+.picker-origin{font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.picker-origin.same{color:var(--ide-link-violet,#a78bfa)}
+.picker-origin.other{color:var(--warning)}
+.picker-origin .mono{font-size:inherit}
 .picker-list .ledge-btn{height:28px!important;padding:0 10px!important;font-size:12px!important;gap:5px!important}
 .picker-offline{margin:0;padding:14px;font-size:12px;color:var(--warning);border:1px dashed var(--input);border-radius:var(--radius-md)}
 /* Not in the mockup: a listing that failed can be asked again. */
@@ -135,4 +174,7 @@
 .pe-banner{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:var(--radius-lg);border:1px solid color-mix(in srgb,var(--warning) 40%,transparent);background:color-mix(in srgb,var(--warning) 9%,transparent);color:var(--warning)}
 .pe-banner div{display:flex;flex-direction:column;gap:2px;color:var(--foreground);font-size:12.5px}
 .pe-banner span{color:var(--muted-foreground);font-size:12px}
+/* A project of another machine (docs/mockups/ledge-remote-projects.html, card 2): its banner is information, in blue. */
+.pe-banner.info{border-color:color-mix(in srgb,var(--info,#60a5fa) 45%,var(--border));background:color-mix(in srgb,var(--info,#60a5fa) 7%,transparent);color:var(--info,#60a5fa)}
+.pe-banner.info strong{font-weight:500}
 .project-actions{display:flex;align-items:center;gap:4px}

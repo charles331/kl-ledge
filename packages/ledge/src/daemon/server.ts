@@ -4,10 +4,11 @@ import { randomUUID } from 'node:crypto';
 import { homedir, hostname } from 'node:os';
 import { basename, join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
-import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
-import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, offersAutoMode, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf } from '@ledge/protocol';
+import { NO_PROJECT, isRemoteProjectKey, MachineIdSchema, ProjectIdSchema, SESSION_LABEL_MAX, sessionOrderFor, withFoundClones, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
+import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, offersAutoMode, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf, type ModeRefusal, CLAUDE_SWITCH_MODES } from '@ledge/protocol';
 import type { Store } from './store.js';
 import { handBack, type History } from './history.js';
+import { cycleTo, DECISION_MODE_MS, ModeOrigins } from './mode.js';
 import { AttachmentError, AttachmentStore } from './attachments.js';
 import { CaptureReducer } from './captureReducer.js';
 import { withImages } from '../attachmentText.js';
@@ -38,7 +39,8 @@ import { log } from '../log.js';
 import { paths } from '../paths.js';
 import { ensureDaemonToken, hostAllowed, requestAuthorized, selectDaemonProtocol, sessionKey, tokenEquals } from '../auth.js';
 import { readMachines, writeMachines } from './machines.js';
-import { readProjects, writeProjects } from './projects.js';
+import { localOrigins, readProjects, withLocalOrigins, writeProjects } from './projects.js';
+import { readOrigin } from './scan.js';
 import { readContextPrefs, readIsland, writeContextPrefs, writeIsland } from './island.js';
 import { readDocument } from './documents.js';
 import { createModels, type Models } from './models.js';
@@ -212,6 +214,8 @@ export interface ServerHandle {
   labelExited(): void;
   /** Full edit diffs captured from agy `PreToolUse` hooks, for truncated pane edit dialogs. */
   hookEdits(id: string): ReadonlyArray<{ path: string; body: string; tool: string }>;
+  /** A mode switch under way (issue #64 lot 3): the poller does not read the modes it passes through. */
+  modeBusy(id: string): boolean;
 }
 
 /**
@@ -236,6 +240,7 @@ function logDroppedRequest(id: string, ev: SessionEvent, before: Session | undef
 const REPORTS_OPEN_MAX = 5;
 
 export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; processes?: Processes; adopt?: AdoptOptions; peers?: () => readonly ClaudePeer[];
+  /** A mode switch's wait for each Shift+Tab (tests). */ modeTiming?: { stepMs?: number; waitMs?: number };
   /** Cross-machine sessions (spec 2026-12-02): the stores of the links to other machines' daemons; none, no link. */
   remote?: Pick<HubDeps, 'state' | 'outbox' | 'seen'> & Partial<Pick<HubDeps, 'attempt' | 'ackWaitMs'>>; mail?: MailJournal; tasks?: TasksJournal; retryKeys?: RetryKeysJournal; routines?: RoutinesJournal; handoverBriefMs?: number; attachments?: AttachmentStore;
   /** Reports (issue #9): how `gh` runs, whether it can create an issue, the system line, the daemon log read; a test gives its own. */
@@ -500,6 +505,17 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** The projects and folder rules shared by every local front (build spec §5); never sent to a remote peer. */
   let projects = readProjects(projectsFile);
   const projectsMsg = (): ServerMessage => ({ type: 'projects', projects });
+  /** Issue #160: this machine's project folders learn their Git origin, which files the sessions of their clones on the other
+   *  machines; applied to the projects as they are once read, written and broadcast only when one was learned. */
+  const learnOrigins = (): void => {
+    void localOrigins(projects, readOrigin).then(origins => {
+      const next = withLocalOrigins(projects, origins);
+      if (next === projects) return;
+      try { writeProjects(next, projectsFile); } catch (e) { log(`projects: origins not saved: ${(e as Error).message}`); return; }
+      projects = next;
+      broadcast(projectsMsg());
+    }, () => {});
+  };
   const islandFile = opts.islandFile ?? paths().island;
   /** The island's settings, set from Desktop (atelier spec §7); never sent to a remote peer. */
   let island = readIsland(islandFile);
@@ -551,6 +567,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const tellNotices = () => { if (tasksBuilt) notices.tell(noticesOf(askWatch.asks(), tasks.all())); };
   /** Every local front gets it; the phone gateway passes on only what it knows. */
   const broadcast = (msg: ServerMessage) => { for (const c of localClients) send(c, msg); gateway?.forward(msg); };
+  // Issue #160: the folders of projects saved before origins were kept learn theirs once at start.
+  learnOrigins();
   // The browsers' states reach the local fronts only: neither a phone nor a remote peer.
   emitBrowser = msg => { for (const c of localClients) send(c, msg); };
   browserLive.start();
@@ -568,6 +586,22 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const sweepTimer = setInterval(() => { void sweepAttachments(); }, 24 * 3_600_000); sweepTimer.unref();
   /** #302: Codex's main-agent PermissionRequest held until its dialog shows in the terminal (or forgotten when the tool ran). */
   const codexAsks = new Map<string, SessionEvent>();
+  /** Issue #64 lot 3: the sessions whose mode Ledge is switching (the mode before), and the end of a switch, which its last
+   *  reading takes as its own; a change after a decision taken in Ledge is that decision's. */
+  const modeSwitching = new Map<string, string | undefined>();
+  const modeSwitched = new Map<string, { from: string | undefined; by: DecidedBy; at: number }>();
+  const modeOrigins = new ModeOrigins();
+  /** A mode reading that changes the session's mode leaves a line in its thread, with who changed it. */
+  function noteMode(id: string, s: Session | undefined, ev: SessionEvent): void {
+    if (!history || !s || !ev.permissionMode || ev.helperId || s.state === 'exited' || modeSwitching.has(id)) return;
+    // A switch stopped before its last press could be read leaves its origin to the next reading, for a minute.
+    const ended = modeSwitched.get(id); modeSwitched.delete(id);
+    const done = ended && Date.now() - ended.at <= DECISION_MODE_MS ? ended : undefined;
+    const from = done ? done.from : s.permissionMode, to = ev.permissionMode;
+    // The first reading of a session is no change.
+    if (!from || from === to) return;
+    history.recordMode(id, to, done ? done.by : modeOrigins.originOf(id, from, to, ev.at), ev.at);
+  }
   const unsubscribeHistory = history ? [
     history.onItem((id, item) => {
       broadcast({ type: 'session.thread.item', id, item });
@@ -587,6 +621,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       // #302: Codex's main-agent PermissionRequest becomes a permission row only once its dialog shows in the terminal; a request the
       // automatic review settled alone (its tool ran, or the turn ended) leaves none.
       const s = store.get(id);
+      if (ev.name === 'Decided' && (ev.decision === 'accept' || ev.decision === 'always')) modeOrigins.decided(id, { toAuto: ev.toAuto, plan: s?.pending?.kind === 'plan', ...(ev.by ? { by: ev.by } : {}) }, ev.at);
+      noteMode(id, s, ev);
       if (isCodexAsk(s, ev)) {
         // Its dialog may already be on screen (the pane read before the hook came): then it does wait, and the row goes now.
         const shown = s?.pending?.source === 'pane' && !s.pending.helperId && sameCodexAsk(codexAskOf(ev), s.pending, s.workdir ?? s.cwd);
@@ -617,7 +653,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       }
       history.record(id, ev);
     }),
-    store.onChange(c => { if (c.type === 'removed') history.forget(c.id); })
+    store.onChange(c => { if (c.type === 'removed') { history.forget(c.id); modeOrigins.forget(c.id); } })
   ] : [];
   // The `!` commands, which no hook sees, read from the live sessions' transcripts (docs/mockups/ledge-shell-mode.md).
   const shells = history ? startShellWatch({ sessions: () => store.all(), get: id => store.get(id), sink: (id, run, how) => { history.recordShell(id, run, how); } }) : undefined;
@@ -875,7 +911,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -953,20 +989,22 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   }
 
   const inFlight = new Set<string>();
+  /** How long a decision waits for a mode switch to stop (it stops at its next press, or its next read). */
+  const MODE_SWITCH_WAIT_MS = 3000;
   /**
    * How long an answer to a request tied to a tool (a hook's, Claude Code) waits for its PostToolUse or its tool_result,
    * the screen read meanwhile: a tool may take a moment to run after its approval.
    */
   const CONFIRM_MS = opts.confirmMs ?? 3000;
   /** The answers typed from Ledge that wait for their hook, by session: the hook that comes settles the request at once. */
-  const awaited = new Map<string, { pending: Pending; decision?: Decision; by?: DecidedBy; toAuto?: true; settled: boolean; byHook: boolean }>();
+  const awaited = new Map<string, { pending: Pending; decision?: Decision; by?: DecidedBy; toAuto?: true; note?: string; notePrompt?: true; settled: boolean; byHook: boolean }>();
   /** A hook that confirms an awaited answer settles its request before it is applied: `Decided` (with the decision, so
    *  the thread names it) first, the PostToolUse on top. A request replaced meanwhile is left alone. */
   function settleByHook(id: string, ev: SessionEvent): void {
     const a = awaited.get(id); const cur = store.get(id)?.pending;
     if (!a || a.settled || !answeredBy(a.pending, ev) || !cur || pendingKey(cur) !== pendingKey(a.pending)) return;
     a.settled = true; a.byHook = true;
-    store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(a.decision ? { decision: a.decision } : {}), ...(a.by ? { by: a.by } : {}), ...(a.toAuto ? { toAuto: true as const } : {}) });
+    store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(a.decision ? { decision: a.decision } : {}), ...(a.by ? { by: a.by } : {}), ...(a.toAuto ? { toAuto: true as const } : {}), ...(a.note ? { note: a.note } : {}), ...(a.note && a.notePrompt ? { notePrompt: true as const } : {}) });
   }
 
   /**
@@ -976,12 +1014,14 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
    * same capture, so the keys match the dialog actually on screen. True once `Decided` is applied (with `decision`, so
    * the thread names it at once), false when a newer prompt arrived meanwhile and was left alone.
    */
-  async function injectAndVerify(id: string, planFor: KeyPlan | ((pane: string) => KeyPlan), requirePrompt: boolean, decision?: Decision, by?: DecidedBy, toAuto?: true): Promise<boolean> {
+  async function injectAndVerify(id: string, planFor: KeyPlan | ((pane: string) => KeyPlan), requirePrompt: boolean, decision?: Decision, by?: DecidedBy, toAuto?: true, note?: string): Promise<boolean> {
     const s = store.get(id);
     if (!s) throw new Refusal(`unknown session ${id}`, 'unknown_session');
     if (inFlight.has(id)) throw new Refusal('a decision is already in progress', 'busy');
     inFlight.add(id);
     try {
+      // A mode switch under way stops at its next press once this decision is in flight: its keys wait for it.
+      for (let t = 0; modeSwitching.has(id) && t < MODE_SWITCH_WAIT_MS; t += 25) await new Promise(res => setTimeout(res, 25));
       const adapter = adapterFor(s.tool);
       const decided = s.pending;
       // The agy edit answered, with the tool of the held edit it came from, for the checks of what is on screen.
@@ -1020,12 +1060,18 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         }
       }
       const plan = typeof planFor === 'function' ? planFor(before ?? '') : planFor;
+      // A note typed once the refusal is done (the plan waits for it, `denied`) is the agent's next prompt; one typed in the
+      // dialog is not.
+      const notePrompt = note && plan.some(step => 'denied' in step && step.denied) ? true as const : undefined;
       // An adapter that can tell one prompt from the next reads more of the pane: a new prompt is not a failed answer.
       const stillShown = (p: string) => checked && adapter.promptGone ? !adapter.promptGone(p, checked) : adapter.promptStillVisible(bottomLines(p));
       // A Claude Code request a hook tied to a tool is confirmed by that tool's PostToolUse or its tool_result (#35); the
       // screen, read meanwhile, still tells a step the tool does not end (question 1 of several). Any other: the screen.
       const tool = s.tool === 'claude' && decided?.source === 'hook' ? pendingTool(decided) : undefined;
-      const answer = tool ? { pending: decided!, ...(decision ? { decision } : {}), ...(by ? { by } : {}), ...(toAuto ? { toAuto } : {}), settled: false, byHook: false } : undefined;
+      // The note joins the answer only once typed: a hook that settles the refusal before that names no note (none is claimed
+      // that the agent may not have got).
+      const answer: { pending: Pending; decision?: Decision; by?: DecidedBy; toAuto?: true; note?: string; notePrompt?: true; settled: boolean; byHook: boolean } | undefined =
+        tool ? { pending: decided!, ...(decision ? { decision } : {}), ...(by ? { by } : {}), ...(toAuto ? { toAuto } : {}), settled: false, byHook: false } : undefined;
       const transcript = tool && !decided!.helperId && s.transcriptPath ? s.transcriptPath : undefined;
       const call = transcript ? claudeOpenCall(transcript, tool!) : undefined;
       const promptGone = async (): Promise<boolean> => {
@@ -1040,7 +1086,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         }
       };
       if (answer) awaited.set(id, answer);
-      try { await runPlan(s, plan); }
+      try { await runPlan(s, plan); if (answer && note) { answer.note = note; if (notePrompt) answer.notePrompt = notePrompt; } }
       catch (e) {
         // The deny keys went and the input box never came back for the note: if the request is gone, the refusal
         // happened (the thread says so, unless a newer prompt came meanwhile: left alone) and only the note is missing;
@@ -1061,7 +1107,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       if (answer) answer.settled = true;
       if (answer?.byHook) return true; // its hook settled it
       if (!stillTheSame()) return false; // a newer prompt arrived meanwhile: leave it alone
-      if (gone) { store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(decision ? { decision } : {}), ...(by ? { by } : {}), ...(toAuto ? { toAuto } : {}) }); return true; }
+      if (gone) { store.apply(id, { name: 'Decided', at: now(), source: 'daemon', ...(decision ? { decision } : {}), ...(by ? { by } : {}), ...(toAuto ? { toAuto } : {}), ...(note ? { note } : {}), ...(notePrompt ? { notePrompt } : {}) }); return true; }
       // The client gets an `error` reply for that id (via the caller's catch), so a retry from `error` reads as failed.
       store.apply(id, { name: 'InjectFailed', at: now(), source: 'daemon', text: NOT_TAKEN });
       throw new Refusal(NOT_TAKEN, 'not_taken');
@@ -1374,6 +1420,37 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     failed: (id, code, message) => broadcast({ type: 'error', id, message, request: 'session.adopt', code })
   }, opts.adopt);
   adopter.settle(store.all());
+  /** A request waits for an answer: the session's own or a helper's (Shift+Tab would answer its dialog). */
+  const asking = (x: Session) => !!x.pending || x.state === 'waiting_permission' || x.helpers.some(h => h.state === 'waiting_permission');
+  /**
+   * `session.mode` (issue #64 lot 3): Shift+Tab in the session's terminal until its mode line shows `mode`. Held as a typing
+   * (nothing else is typed meanwhile); the modes passed through are not read. Its last reading is the session's mode, with a
+   * line in the thread when it changed, even when it is not the one asked.
+   */
+  async function switchMode(s: Session, mode: string, by: DecidedBy): Promise<{ mode: string } | { refused: ModeRefusal; message: string }> {
+    if (s.source === 'hook_only') return { refused: 'not_launched', message: READ_ONLY };
+    if (s.state === 'exited') return { refused: 'ended', message: 'the session has ended' };
+    if (s.tool !== 'claude' || !s.tmuxSession || !(CLAUDE_SWITCH_MODES as readonly string[]).includes(mode)) return { refused: 'not_changeable', message: `Ledge does not switch ${s.tool} to ${mode}` };
+    if (modeSwitching.has(s.id) || typing.has(s.id) || closing.has(s.id) || applyingModel.has(s.id) || inFlight.has(s.id) || asking(s)) return { refused: 'busy', message: 'the session is busy' };
+    const pane = s.tmuxSession, adapter = adapterFor(s.tool);
+    modeSwitching.set(s.id, s.permissionMode); typing.add(s.id);
+    let r;
+    try {
+      r = await cycleTo({
+        capture: () => tmux.capture(pane, 80), shiftTab: () => tmux.sendKeys(pane, ['BTab']),
+        read: p => adapter.paneMode?.(p) ?? null, sleep: ms => new Promise(res => setTimeout(res, ms)),
+        safe: () => { const x = store.get(s.id); return !!x && !asking(x) && !inFlight.has(s.id); }
+      }, mode, opts.modeTiming);
+    } catch (e) { r = { ok: false as const, refused: 'not_changed' as const, message: (e as Error).message }; }
+    finally { typing.delete(s.id); }
+    const from = modeSwitching.get(s.id); modeSwitching.delete(s.id);
+    // What the terminal shows now is the session's mode: the one asked, the one it started from, or one on the way.
+    if (r.mode) { modeSwitched.set(s.id, { from, by, at: Date.now() }); store.apply(s.id, { name: 'PaneMode', at: now(), source: 'pane', permissionMode: r.mode }); modeSwitched.delete(s.id); }
+    else if (!r.ok && r.pressed) modeSwitched.set(s.id, { from, by, at: Date.now() });
+    if (r.ok) return { mode: r.mode };
+    const shown = r.mode ?? store.get(s.id)?.permissionMode;
+    return { refused: r.refused, message: r.refused === 'busy' ? 'no mode line on screen (a dialog is open)' : `the terminal still shows ${shown ?? 'another mode'}` };
+  }
   /** After an apply: the change asked meanwhile waits again for a free moment, is dropped when it is what now runs, or is
    *  refused with its code when the session can no longer switch (the respawn failed: ended). */
   function afterModelApply(id: string): void {
@@ -1731,6 +1808,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       case 'openrig.role': return reply({ type: 'openrig.roleDetail', requestId: msg.requestId, roleId: msg.roleId, ...await openrig.role(msg.roleId) });
       case 'openrig.roleFile': return reply({ type: 'openrig.roleFileContent', requestId: msg.requestId, roleId: msg.roleId, path: msg.path, ...await openrig.roleFile(msg.roleId, msg.path) });
       case 'openrig.role.duplicate': return reply({ type: 'openrig.roleDuplicated', requestId: msg.requestId, ...await openrig.duplicateRole(msg.roleId, msg.name) });
+      // #163: the coordinator's role, to the asker only; the path is the daemon's, never the message's.
+      case 'openrig.role.write': return reply({ type: 'openrig.role.written', requestId: msg.requestId, ...(openrig.writeRole ? await openrig.writeRole(msg.text) : { ok: false, error: 'failed' }) });
       case 'openrig.launch': {
         const done = await openrig.launch(msg.launch);
         reply({ type: 'openrig.launched', requestId: msg.requestId, ...done });
@@ -1839,13 +1918,27 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         // removed project go, or the file would no longer read).
         const ids = new Set(msg.projects.projects.map(p => p.id));
         const placed = msg.projects.sessions ?? projects.sessions?.filter(x => ids.has(x.project));
-        const next: Projects = { projects: msg.projects.projects, rules: msg.projects.rules, ...(kept ? { order: kept } : {}), ...(placed?.length ? { sessions: placed } : {}) };
+        // Other machines' projects (#160 follow-up): a front that does not know them sends none of these, and they stay.
+        const theirs = (['projectOrder', 'hiddenRemote', 'keptApart'] as const).flatMap(k => { const v = msg.projects[k] ?? projects[k]; return v?.length ? [[k, v]] : []; });
+        const next: Projects = { projects: msg.projects.projects, rules: msg.projects.rules, ...(kept ? { order: kept } : {}), ...(placed?.length ? { sessions: placed } : {}), ...Object.fromEntries(theirs) };
         writeProjects(next, projectsFile); // first: a failing write leaves memory unchanged and reaches the sender
         projects = next; // already validated by parseClientMessage
+        broadcast(projectsMsg());
+        return learnOrigins();
+      }
+      case 'projects.clones': {
+        // Issue #160: merged into the projects as they are now, so an edit a front sent meanwhile is never undone.
+        const next = withFoundClones(projects, msg.clones);
+        if (next === projects) return;
+        writeProjects(next, projectsFile);
+        projects = next;
         return broadcast(projectsMsg());
       }
       case 'sessions.order': {
-        if (msg.project !== NO_PROJECT && !projects.projects.some(p => p.id === msg.project)) return reply({ type: 'error', request: msg.type, code: 'stale', message: `no project ${msg.project}` });
+        // Another machine's project (`machine:id`, #160 follow-up): this PC keeps the order of its sessions under that key.
+        const remote = isRemoteProjectKey(msg.project) && MachineIdSchema.safeParse(msg.project.slice(0, msg.project.indexOf(':'))).success
+          && ProjectIdSchema.safeParse(msg.project.slice(msg.project.indexOf(':') + 1)).success;
+        if (msg.project !== NO_PROJECT && !remote && !projects.projects.some(p => p.id === msg.project)) return reply({ type: 'error', request: msg.type, code: 'stale', message: `no project ${msg.project}` });
         const ids = [...new Set(msg.ids)];
         const order = { ...projects.order };
         if (ids.length) order[msg.project] = ids; else delete order[msg.project];
@@ -2068,7 +2161,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         // Only a decision the terminal took lands in the thread, through the `Decided` it carries: that settles the
         // permission it answered and no other (an older one answered in the terminal keeps its own state).
         // Who decides: the device the gateway names, else the PC (a local front).
-        await injectAndVerify(msg.id, pane => adapter.keysFor(decision, pending, pane, note, toAuto), true, decision, msg.by ?? { kind: 'pc' }, toAuto);
+        await injectAndVerify(msg.id, pane => adapter.keysFor(decision, pending, pane, note, toAuto), true, decision, msg.by ?? { kind: 'pc' }, toAuto, note);
         return;
       }
       case 'session.reply': {
@@ -2168,6 +2261,12 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         const r = await changeModel(msg.id, msg.model, msg.effort);
         if ('refused' in r) return refuse({ message: r.message, code: r.refused }, msg.id);
         return reply({ type: 'session.model.accepted', id: msg.id, when: r.when });
+      }
+      case 'session.mode': {
+        const s = store.get(msg.id); if (!s) return refuse(unknownSession(), msg.id);
+        const r = await switchMode(s, msg.mode, msg.by ?? { kind: 'pc' });
+        if ('refused' in r) return refuse({ message: r.message, code: r.refused }, msg.id);
+        return reply({ type: 'session.mode.changed', id: msg.id, mode: r.mode });
       }
       case 'session.adopt': {
         if (!store.get(msg.id)) return refuse(unknownSession(), msg.id);
@@ -2571,6 +2670,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     closeSession: id => { const s = store.get(id); return s ? closeSession(s) : Promise.reject(unknownSession()); },
     labelExited,
     hookEdits: (id: string) => (agyEdits.get(id) ?? []).map(({ path, body, tool }) => ({ path, body, tool })),
+    modeBusy: (id: string) => modeSwitching.has(id),
     close: () => new Promise(res => { clearInterval(sweepTimer); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };
 }

@@ -6,7 +6,7 @@ import { SIDE_VIEWS } from '../src/workspace/layout';
 import { TAB_KINDS } from '../src/workspace/model';
 
 // The chat's ledge.md starts with this guide: every screen the app declares has its section, named by its id.
-const guide = readFileSync(resolve(__dirname, '../../../docs/ledge-guide.md'), 'utf8');
+const guide = readFileSync(resolve(__dirname, '../../../docs/guides/ledge-guide.md'), 'utf8');
 
 describe('the Ledge guide', () => {
   it.each([...SIDE_VIEWS, ...TAB_KINDS, ...SECTIONS, ...MODAL_KINDS])('describes the desktop screen %s', id => {

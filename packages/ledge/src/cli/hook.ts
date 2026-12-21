@@ -190,7 +190,9 @@ export function mapHook(agent: Tool, eventName: string, payload: unknown, at: st
   const agentSessionId = !event.helperId ? str(p.session_id) : undefined;
   // Codex says `clear` for /clear but `startup` for /new, as for a launch: the daemon, which knows the conversation before, tells them apart.
   const fresh = agent === 'codex' && event.name === 'SessionStart' && !event.helperId && p.source === 'startup';
-  return { id, event: { ...event, ...(task ? { task } : {}), ...(fresh ? { fresh: true as const } : {}), ...(agentSessionId ? { agentSessionId } : {}) }, agent, ...(cwd ? { cwd } : {}) };
+  // The session's permission mode at this hook (issue #64); a subagent's hooks speak for the session's, so they add none.
+  const permissionMode = !event.helperId ? str(p.permission_mode)?.slice(0, 40) || undefined : undefined;
+  return { id, event: { ...event, ...(task ? { task } : {}), ...(fresh ? { fresh: true as const } : {}), ...(agentSessionId ? { agentSessionId } : {}), ...(permissionMode ? { permissionMode } : {}) }, agent, ...(cwd ? { cwd } : {}) };
 }
 
 /**

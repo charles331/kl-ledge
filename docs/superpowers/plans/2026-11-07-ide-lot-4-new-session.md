@@ -13,8 +13,8 @@
 **Tech Stack:** React 19, TypeScript, `dockview-react` 8.6.1 (jamais `dockview-core` en import), vitest + Testing Library, Playwright.
 
 **Spec:**
-- [`docs/ide-workspace.md`](../../ide-workspace.md) : « Nouvelle session », « Raccourcis », « Limites d'usage ».
-- [`docs/ide-workspace-plan.md`](../../ide-workspace-plan.md) : lot 4 (§5), décisions D1 à D5.
+- [`docs/ide-workspace/ide-workspace.md`](../../ide-workspace/ide-workspace.md) : « Nouvelle session », « Raccourcis », « Limites d'usage ».
+- [`docs/ide-workspace/ide-workspace-plan.md`](../../ide-workspace/ide-workspace-plan.md) : lot 4 (§5), décisions D1 à D5.
 - Le prototype [`docs/mockups/ledge-ide-interactive.html`](../../mockups/ledge-ide-interactive.html) (v26), qui fait foi pour l'aspect :
   - `launchModal()`, `launchPage()` (l. 1017-1033), `launchGo()` (l. 1334) ;
   - le `keydown` global (l. 1477-1480 : `Ctrl+Entrée`, Échap, `N`) ;

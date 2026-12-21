@@ -1,4 +1,4 @@
-// Pull and merge requests on the phone (refonte mobile B5, docs/mobile-forge-contract.md): the daemon's own forge state and details, as a
+// Pull and merge requests on the phone (refonte mobile B5, docs/contracts/mobile-forge-contract.md): the daemon's own forge state and details, as a
 // phone may hold them. Nothing of the PC travels but what the forge itself says.
 import { createHash } from 'node:crypto';
 import {

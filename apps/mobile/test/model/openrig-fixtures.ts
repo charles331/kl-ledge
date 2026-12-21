@@ -1,6 +1,6 @@
 import type { Goal, PhoneOpenRigState, PhoneServerMessage, RigGraph, RigSeat } from '@ledge/protocol';
 
-// OpenRig on the PC as the Rigs tab gets it (docs/mobile-openrig-contract.md): a daemon, a kernel, two rigs (ledge-dev running with
+// OpenRig on the PC as the Rigs tab gets it (docs/contracts/mobile-openrig-contract.md): a daemon, a kernel, two rigs (ledge-dev running with
 // five seats, synapse-review stopped), the topology of each, a queue, routing and goals to Max.
 
 export const seat = (logicalId: string, extra: Partial<RigSeat> = {}, rig = 'ledge-dev'): RigSeat => ({

@@ -36,8 +36,8 @@ Le kernel a sa propre vue, sans réglages, avec « Parler à l'operator ». Dans
 **Tech Stack :** React 19, TypeScript, vitest + Testing Library, Playwright.
 
 **Spec :**
-- [`docs/ide-workspace.md`](../../ide-workspace.md), section « OpenRig » : « Vue Rig » (l. 119-125) et « Confirmations » (l. 152).
-- [`docs/ide-workspace-plan.md`](../../ide-workspace-plan.md), lot 7c et D6.
+- [`docs/ide-workspace/ide-workspace.md`](../../ide-workspace/ide-workspace.md), section « OpenRig » : « Vue Rig » (l. 119-125) et « Confirmations » (l. 152).
+- [`docs/ide-workspace/ide-workspace-plan.md`](../../ide-workspace/ide-workspace-plan.md), lot 7c et D6.
 - Maquette [`docs/mockups/ledge-ide-rigs.html`](../../mockups/ledge-ide-rigs.html) :
   - `topoPage()` (l. 1505), `topoBox()` (l. 1490) et `orConfirm()` (l. 1289) ;
   - les styles `.rp-*`, `.blk*`, `.tnode`, `.topo-box`, `.rx-seg`, `.rx-kv`, `.step`, `.pill`.
@@ -89,7 +89,7 @@ Le kernel a sa propre vue, sans réglages, avec « Parler à l'operator ». Dans
 ### Task 0 : l'action `rig.policy` (daemon et protocole, option B de R2)
 
 **Files :**
-- Modify : `packages/protocol/src/openrig.ts` (`OpenRigActionSchema`, `rigCommands`, `RigSeatPermissionSchema`) ; `packages/ledge/src/daemon/openrig.ts` (lecture de `policy` dans `readSeatPermission`, délai de l'action) ; `packages/fleet/src/fleet.ts` (la porte `openrigRig`) ; `docs/openrig-releve-0.7.md` §4 (ce que dit la source)
+- Modify : `packages/protocol/src/openrig.ts` (`OpenRigActionSchema`, `rigCommands`, `RigSeatPermissionSchema`) ; `packages/ledge/src/daemon/openrig.ts` (lecture de `policy` dans `readSeatPermission`, délai de l'action) ; `packages/fleet/src/fleet.ts` (la porte `openrigRig`) ; `docs/openrig/openrig-releve-0.7.md` §4 (ce que dit la source)
 - Test : `packages/protocol/test/` (le fichier qui couvre `rigCommands`), `packages/ledge/test/openrig-permissions.test.ts`, `packages/fleet/test/fleet.test.ts`
 
 **Interfaces :**

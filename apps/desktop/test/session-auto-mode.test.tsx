@@ -59,7 +59,9 @@ describe('allow and switch to auto mode', () => {
       { kind: 'permission', id: 'perm-plain', at: new Date(now - 1000).toISOString(), turn: 2, tool: 'Bash', text: 'ls', decision: 'accept' }];
     await open(undefined, thread);
     await waitFor(() => expect(screen.getByText('Allowed · auto mode')).toBeVisible());
-    expect(screen.getByText('Allowed · auto mode').closest('.decision-chip')).toHaveTextContent('npm run lint');
-    expect(screen.getByText('ls').closest('.decision-chip')).toHaveTextContent(/^Allowed/);
+    const auto = screen.getByText('Allowed · auto mode').closest('.dc-card')!;
+    expect(auto).toHaveTextContent('npm run lint');
+    expect(auto.querySelector('.dc-scope')).toHaveTextContent('Otto’s whole session switched to auto mode');
+    expect(screen.getByText('ls').closest('.dc-card')).toHaveTextContent(/^Allowed/);
   });
 });

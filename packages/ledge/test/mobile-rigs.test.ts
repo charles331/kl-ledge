@@ -7,7 +7,7 @@ import { redactMessage, rigsSubject } from '../src/mobile/gateway.js';
 
 afterEach(stopAll);
 
-// Rigs and the kernel on the phone (refonte mobile B4, docs/mobile-openrig-contract.md).
+// Rigs and the kernel on the phone (refonte mobile B4, docs/contracts/mobile-openrig-contract.md).
 
 type G = ReturnType<typeof setup>;
 const rp = { rpId: 'relay.test', origin: 'https://relay.test' };
@@ -125,6 +125,17 @@ describe('phone gateway: rigs and the kernel', () => {
     expect(g.got('dev1').filter(m => m.type === 'rigs.state')).toHaveLength(2);
     expect(last(g, 'rigs.state')).toMatchObject({ state: { kernel: { state: 'stopped' } } });
     expect(g.got('dev2').some(m => m.type === 'rigs.state')).toBe(false);
+  });
+
+  it('#163: phoneRigState carries the receiver and the coordinator', async () => {
+    const { g } = make();
+    g.send('dev1', { type: 'rigs.state' });
+    await flush();
+    g.gw.forward({ type: 'openrig.state', state: { ...STATE, receiver: 'coord-agent@ledge', coordinator: { state: 'ready', runtime: 'claude-code', model: 'sonnet' } } });
+    await flush();
+    const st = last(g, 'rigs.state');
+    expect(PhoneServerMessageSchema.parse(st)).toBeTruthy();
+    expect(st).toMatchObject({ state: { receiver: 'coord-agent@ledge', coordinator: { state: 'ready', runtime: 'claude-code', model: 'sonnet' } } });
   });
 
   it('reads a rig\'s topology, queue (open and closed), permissions, snapshots and the routing, as codes and within bounds', async () => {

@@ -6,7 +6,7 @@ import type { PhoneServerMessage } from '@ledge/protocol';
 import { copy } from '../../src/copy';
 import { clock } from '../../src/clock';
 import { session } from '../model/fixtures';
-import { goal, kernelGraph, ledgeGraph, openrig, routing } from '../model/openrig-fixtures';
+import { goal, kernel, kernelGraph, ledgeGraph, openrig, routing, seat } from '../model/openrig-fixtures';
 import { snapshot } from '../state/helpers';
 import { app } from './app-setup';
 
@@ -325,5 +325,53 @@ describe('on a wide screen', () => {
     expect(screen.getByText(`${C.kernelView.max} · ${clock('2026-11-11T13:52:00.000Z')}`)).toBeTruthy();
     expect(screen.queryByText(C.max.trail.taken)).toBeNull();
     expect(screen.queryByText(C.max.proposalBody)).toBeNull();
+  });
+});
+
+describe('the coordinator in place of the kernel (#163)', () => {
+  const coordRig = () => ({ ...kernel(), id: 'c', name: 'ledge', seats: 1, running: 1, nodes: [seat('coord.agent', {}, 'ledge')] });
+  const withCoord = (extra: Parameters<typeof openrig>[0] = {}) => openrig({ rigs: [kernel(), coordRig(), ...openrig().rigs.filter(r => r.name !== 'kernel')], receiver: 'coord-agent@ledge', coordinator: { state: 'ready' }, kernel: { state: 'stopped' }, ...extra });
+  const coordGraph = () => ({ pods: [{ id: 'coord', label: 'coord' }], seats: [{ logicalId: 'coord.agent', pod: 'coord', runtime: 'claude-code' as const, status: 'running', session: 'coord-agent@ledge', attention: false, context: 9 }], links: [] });
+
+  it('the list reads « Coordination » with Ledge, not the kernel, and the coordinator\'s rig is not a row', () => {
+    const t = open('#/rigs', { state: false });
+    act(() => t.deliver({ type: 'rigs.state', state: withCoord() }));
+    expect(screen.getByText(C.coordination.title)).toBeTruthy();
+    expect(screen.queryByText(C.kernel)).toBeNull();
+    expect(screen.getByText(C.coordination.sub(['Ledge']))).toBeTruthy();
+    expect(document.querySelector('a[href="#/rigs/ledge"]')).toBeNull();
+  });
+
+  it('the page is titled « Coordination », reads the coordinator\'s rig and stops it through the check', async () => {
+    const t = open('#/kernel', { state: false, confirm: true });
+    act(() => t.deliver({ type: 'rigs.state', state: withCoord() }));
+    expect(t.of('rigs.graph').map(m => m.rig)).toContain('ledge');
+    act(() => t.deliver({ type: 'rigs.graph', rig: 'ledge', graph: coordGraph() }));
+    expect(screen.getAllByRole('heading', { name: C.coordination.title })[0]).toBeTruthy();
+    expect(screen.getByText('Ledge')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: C.more }));
+    expect(screen.getAllByRole('menuitem').map(b => b.textContent)).toEqual([C.coordination.view.menu.refresh, C.coordination.view.menu.restart, C.coordination.view.menu.stop]);
+    fireEvent.click(screen.getByRole('menuitem', { name: C.coordination.view.menu.stop }));
+    expect(within(screen.getByRole('dialog')).getByText(C.coordination.confirm.stop('WSL'))).toBeTruthy();
+  });
+
+  it('offers to start a stopped coordination with coordinator.start, no check', async () => {
+    const t = open('#/kernel', { state: false });
+    act(() => t.deliver({ type: 'rigs.state', state: withCoord({ coordinator: { state: 'stopped' } }) }));
+    fireEvent.click(screen.getByRole('button', { name: C.coordination.view.startKernel }));
+    await waitFor(() => expect(t.of('rigs.act')[0]?.action).toEqual({ kind: 'coordinator.start' }));
+  });
+
+  it('the goals screen names Ledge, not Max', () => {
+    const t = open('#/max', { state: false });
+    act(() => t.deliver({ type: 'rigs.state', state: withCoord() }));
+    expect(screen.getByRole('heading', { name: C.coordination.goals.title })).toBeTruthy();
+    expect(screen.queryByText(C.max.title)).toBeNull();
+  });
+
+  it('without a receiver (an older PC) the kernel and Max read as before', () => {
+    open('#/kernel');
+    expect(screen.getAllByRole('heading', { name: C.kernel }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(C.coordination.title)).toBeNull();
   });
 });

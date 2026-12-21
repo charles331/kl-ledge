@@ -102,18 +102,20 @@ describe('the session page', () => {
     expect(thread().queryByRole('status', { name: 'Action running' })).toBeNull();
   });
 
-  it('past decisions are chips on the person\'s side; a subagent is a row that opens its own thread', async () => {
+  it('past decisions are cards on the person\'s side; a subagent is a row that opens its own thread', async () => {
     const { user } = await openOtto();
     await unfoldPast(user);
-    const chip = document.querySelector('.decision-row.accept .decision-chip')!;
+    const chip = document.querySelector('.decision-row.accept .dc-card')!;
     expect(chip.querySelector('b')).toHaveTextContent('Allowed');
-    expect(chip).toHaveTextContent('npm test');
+    expect(chip.querySelector('.dc-head')).toHaveTextContent('Allowed· a command');
+    expect(chip.querySelector('.dc-text')).toHaveTextContent('npm test');
+    expect(chip.querySelector('.dc-scope')).toHaveTextContent('Once');
     expect(chip.closest('.cw-decision')!.querySelector('.cw-time')).toHaveTextContent(/\d\d:\d\d/);
     const card = document.querySelector<HTMLElement>('.cw-helper[data-helper="h1"]')!;
     expect(card).toHaveTextContent('Explore');
     expect(card).toHaveTextContent('Lire le code');
-    // The undecided request is pinned (task 7), never a chip.
-    expect(document.querySelectorAll('.decision-chip')).toHaveLength(1);
+    // The undecided request is pinned (task 7), never a card.
+    expect(document.querySelectorAll('.dc-card')).toHaveLength(1);
     await user.click(thread().getByRole('button', { name: "Open Explore's thread" }));
     expect(await thread().findByText('Je lis.')).toBeVisible();
     expect(document.querySelector('.session-page')).toHaveAttribute('data-helper', 'h1');

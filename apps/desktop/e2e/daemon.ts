@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import type { RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, HumanAsk, HumanChannel, OpenRigAnswered, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus } from '@ledge/protocol';
+import type { RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus } from '@ledge/protocol';
 
 /** How long a launched session stays `starting` in the fake daemon before it is `working`. */
 /** A routine's key as the fake daemon gives it: a digest of what « Activer » applies, as the real `routineKey` (not its bytes). */
@@ -20,7 +20,7 @@ export function session(id: string, extra: Partial<Session> = {}): Session {
 }
 
 /** A folder of the fake daemon's disk: its parent (null at `/`), its subfolders by name, the Git repositories among them with their branch. */
-export interface Folder { parent: string | null; entries: string[]; repos?: { name: string; branch: string }[] }
+export interface Folder { parent: string | null; entries: string[]; repos?: { name: string; branch: string; remote?: string }[] }
 
 /** A machine's answer to `repos.scan`: its repositories, or the fleet's `error` for a machine it cannot ask. */
 export type Found = { repos: FoundRepo[]; truncated?: boolean } | 'offline' | 'outdated';
@@ -40,7 +40,7 @@ export type Found = { repos: FoundRepo[]; truncated?: boolean } | 'offline' | 'o
  *  The route is anchored so it never catches `/ssh/<alias>` (see `fakeRemote`). Register before `page.goto`. */
 /** What a daemon answers about OpenRig's roles: the list, each role by library id, each file by absolute path. */
 export interface FakeRoles { list: RoleSummary[]; details: Record<string, RoleDetail>; files: Record<string, string>; openrigVersion?: string }
-export async function fakeDaemon(page: Page, initial: Session[], extras: { machines?: Machines; launcher?: string[]; recents?: Recent[]; daemon?: DaemonInfo; projects?: Projects; threads?: Record<string, ThreadItem[]>; documents?: Record<string, string>; repoInfo?: Record<string, { exists: boolean; branch: string | null }>; folders?: Record<string, Folder>; home?: string; launches?: 'auto' | 'manual'; found?: Record<string, Found>; scanDelayMs?: number; island?: IslandPrefs | null | 'unknown'; models?: Partial<Record<Tool, ModelChoice[]>>; /** What `session.commands` answers, for every session. */ commands?: SlashCommand[]; openrig?: OpenRigState; /** The `rig` commands an `openrig.act` reports having run (the bottom panel's Output logs the actions that ran some). */ rigCommands?: string[]; rigSpecs?: RigSpec[]; /** Images the daemon already holds, by id (no preview: a preview get is served the whole image). */ images?: Record<string, { mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string }>; roles?: FakeRoles; /** Lot 7a, by rig name (see RIG_7A in openrig-fixtures.ts): a rig's topology, snapshots, permissions and queue. */ rigGraphs?: Record<string, RigGraph>; rigSnapshots?: Record<string, RigSnapshot[]>; rigPermissions?: Record<string, { policy?: string; seats: RigSeatPermission[] }>; rigQueues?: Record<string, RigRow[]>; /** « À toi » (docs/vision/ledge-human-channel-contract.md): the channel and what OpenRig asks the person; answers end as `answered`. */ asks?: { channel: HumanChannel; asks: HumanAsk[]; answered?: Partial<OpenRigAnswered> }; /** Ledge's tasks, oldest first, answered to the fleet's `task.cmd list` (it asks only a daemon from 0.17: give `extras.daemon` a version). */ tasks?: Task[]; /** Issue #9: what a report's preview attaches (and its log excerpt), and how a creation ends (never a real issue). */ report?: { items: { key: string; value: string }[]; log?: string; created: { ok: boolean; number?: number; url?: string; code?: string; message?: string } };
+export async function fakeDaemon(page: Page, initial: Session[], extras: { machines?: Machines; launcher?: string[]; recents?: Recent[]; daemon?: DaemonInfo; projects?: Projects; threads?: Record<string, ThreadItem[]>; documents?: Record<string, string>; repoInfo?: Record<string, { exists: boolean; branch: string | null }>; folders?: Record<string, Folder>; home?: string; launches?: 'auto' | 'manual'; found?: Record<string, Found>; scanDelayMs?: number; island?: IslandPrefs | null | 'unknown'; models?: Partial<Record<Tool, ModelChoice[]>>; /** What `session.commands` answers, for every session. */ commands?: SlashCommand[]; openrig?: OpenRigState; /** The `rig` commands an `openrig.act` reports having run (the bottom panel's Output logs the actions that ran some). */ rigCommands?: string[]; rigSpecs?: RigSpec[]; /** #163: how an `openrig.act` ends instead of `ok`: `hold` never answers (an action still running); otherwise the end's fields, and the state OpenRig is in afterwards. */ rigAct?: (action: OpenRigAction) => 'hold' | { done: Partial<OpenRigDone>; state?: OpenRigState; /** Answers this late (the action runs meanwhile). */ delayMs?: number }; /** Images the daemon already holds, by id (no preview: a preview get is served the whole image). */ images?: Record<string, { mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string }>; roles?: FakeRoles; /** Lot 7a, by rig name (see RIG_7A in openrig-fixtures.ts): a rig's topology, snapshots, permissions and queue. */ rigGraphs?: Record<string, RigGraph>; rigSnapshots?: Record<string, RigSnapshot[]>; rigPermissions?: Record<string, { policy?: string; seats: RigSeatPermission[] }>; rigQueues?: Record<string, RigRow[]>; /** « À toi » (docs/vision/ledge-human-channel-contract.md): the channel and what OpenRig asks the person; answers end as `answered`. */ asks?: { channel: HumanChannel; asks: HumanAsk[]; answered?: Partial<OpenRigAnswered> }; /** Ledge's tasks, oldest first, answered to the fleet's `task.cmd list` (it asks only a daemon from 0.17: give `extras.daemon` a version). */ tasks?: Task[]; /** Issue #9: what a report's preview attaches (and its log excerpt), and how a creation ends (never a real issue). */ report?: { items: { key: string; value: string }[]; log?: string; created: { ok: boolean; number?: number; url?: string; code?: string; message?: string } };
   /** The agents' browsers (docs/mockups/ledge-browser-live.html), by session: their state, and the image a `browser.watch` gets (JPEG, base64). */
   browsers?: Record<string, { live: Omit<BrowserLive, 'type'>; frame?: string }>;
   /** The harnesses' limits (`usage.state`, docs/mockups/ledge-harness-usage.html), sent after the island; `usage.set` and
@@ -58,6 +58,8 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
   forge?: { prs: PullRequest[]; /** Issue #3: the account's own requests no session follows. */ mine?: PullRequest[]; forges?: ForgeStatus[]; followed?: FollowedSession[]; details?: Record<string, Omit<PrDetail, 'pr'>>; logs?: Record<string, string>; commands?: Partial<Record<ForgeAction['kind'], string>>; /** An action refused, by kind: its code and message. */ actFails?: Partial<Record<ForgeAction['kind'], { code?: string; message: string }>> } } = {}) {
   const threads = new Map(Object.entries(extras.threads ?? {}).map(([id, items]) => [id, [...items]]));
   const sessions = new Map(initial.map(s => [s.id, s]));
+  /** OpenRig's state once an action changed it (`rigAct`). */
+  let rigState: OpenRigState | undefined;
   const received: ClientMessage[] = [];
   let machines: Machines = extras.machines ?? [{ id: 'local', label: 'Local' }];
   let projects: Projects | undefined = extras.projects;
@@ -88,7 +90,7 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
         if (b?.frame) ws.send(JSON.stringify({ type: 'browser.frame', id: msg.id, data: b.frame, at: b.live.image?.at ?? new Date().toISOString(), width: 1280, height: 800, live: b.live.state === 'live' }));
       }
       // OpenRig (docs/mockups/ledge-openrig.html): a status answers `extras.openrig`; an action succeeds and broadcasts it again.
-      if (msg.type === 'openrig.status' && extras.openrig) ws.send(JSON.stringify({ type: 'openrig.state', requestId: msg.requestId, state: extras.openrig }));
+      if (msg.type === 'openrig.status' && extras.openrig) ws.send(JSON.stringify({ type: 'openrig.state', requestId: msg.requestId, state: rigState ?? extras.openrig }));
       if (msg.type === 'openrig.seats') ws.send(JSON.stringify({ type: 'openrig.reseated', requestId: msg.requestId, ok: true, commands: [], added: ['dev.build-2', 'dev.build-3', 'dev.review-2', 'dev.review-3'], removed: [], links: 4 }));
       // OpenRig's roles (docs/mockups/ledge-openrig-roles.html): the list, a role by id, a file by absolute path, from `extras.roles`.
       if (msg.type === 'openrig.roles' && extras.roles) ws.send(JSON.stringify({ type: 'openrig.roleList', requestId: msg.requestId, roles: extras.roles.list, ...(extras.roles.openrigVersion ? { openrigVersion: extras.roles.openrigVersion } : {}) }));
@@ -162,7 +164,14 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
           yaml: `name: ${msg.launch.name}\npods:\n  - id: dev\n    members:\n      - id: build\n      - id: build-2\n      - id: build-3\n      - id: review\n      - id: review-2\n      - id: review-3\n`,
           ...(msg.launch.plan ? { check: { status: 'planned', errors: [], warnings: Array.from({ length: n }, (_, i) => `dev.s${i}: permission_policy absent; launch_posture=floor`) } } : {}) }));
       }
-      if (msg.type === 'openrig.act' && extras.openrig) { ws.send(JSON.stringify({ type: 'openrig.done', requestId: msg.requestId, ok: true, commands: extras.rigCommands ?? [], ...(extras.rigCommands ? { output: 'rig down: starter stopped\n' } : {}) })); ws.send(JSON.stringify({ type: 'openrig.state', state: extras.openrig })); }
+      if (msg.type === 'openrig.act' && extras.openrig && extras.rigAct) {
+        const end = extras.rigAct(msg.action);
+        if (end !== 'hold') setTimeout(() => {
+          if (end.state) rigState = end.state;
+          ws.send(JSON.stringify({ type: 'openrig.done', requestId: msg.requestId, ok: true, commands: [], ...end.done }));
+          ws.send(JSON.stringify({ type: 'openrig.state', state: rigState ?? extras.openrig }));
+        }, end.delayMs ?? 0);
+      } else if (msg.type === 'openrig.act' && extras.openrig) { ws.send(JSON.stringify({ type: 'openrig.done', requestId: msg.requestId, ok: true, commands: extras.rigCommands ?? [], ...(extras.rigCommands ? { output: 'rig down: starter stopped\n' } : {}) })); ws.send(JSON.stringify({ type: 'openrig.state', state: extras.openrig })); }
       if (msg.type === 'forge.detail' && extras.forge) {
         const pr = [...extras.forge.prs, ...(extras.forge.mine ?? [])].find(p => p.id === msg.prId);
         const d = extras.forge.details?.[msg.prId];
@@ -305,8 +314,9 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
 /** A second machine reached through the daemon's `/ssh/<alias>` relay. `close()` drops it and refuses new connections until `reopen()`,
  *  after which the fleet's own retry gets through. `threads`: what `session.thread` answers, by the machine's raw session id.
  *  `openrig` answers `openrig.status`; `asks` answers `openrig.asks` and ends every `openrig.answer` as answered, as `fakeDaemon` does. */
-export async function fakeRemote(page: Page, alias: string, initial: Session[], extras: { recents?: Recent[]; daemon?: DaemonInfo; threads?: Record<string, ThreadItem[]>; openrig?: OpenRigState; asks?: { channel: HumanChannel; asks: HumanAsk[] } } = {}) {
+export async function fakeRemote(page: Page, alias: string, initial: Session[], extras: { recents?: Recent[]; daemon?: DaemonInfo; threads?: Record<string, ThreadItem[]>; openrig?: OpenRigState; asks?: { channel: HumanChannel; asks: HumanAsk[] }; /** That machine's own projects (its folders `local`), sent after its snapshot; `projects.set` replaces them. */ projects?: Projects } = {}) {
   let sessions = initial;
+  let projects = extras.projects;
   let daemon = extras.daemon;
   let up = true;
   let socket: WebSocketRoute | null = null;
@@ -315,11 +325,13 @@ export async function fakeRemote(page: Page, alias: string, initial: Session[], 
     if (!up) { ws.close(); return; }
     socket = ws;
     ws.send(JSON.stringify({ type: 'snapshot', sshAlias: alias, sessions, ...(extras.recents ? { recents: extras.recents } : {}), ...(daemon ? { daemon } : {}) }));
+    if (projects) ws.send(JSON.stringify({ type: 'projects', projects }));
     ws.onMessage(m => {
       let parsed: ClientMessage;
       try { parsed = JSON.parse(String(m)) as ClientMessage; } catch { return; }
       const msg = parsed;
       received.push(msg);
+      if (msg.type === 'projects.set' && projects) { projects = msg.projects; ws.send(JSON.stringify({ type: 'projects', projects })); }
       if (msg.type === 'openrig.status' && extras.openrig) ws.send(JSON.stringify({ type: 'openrig.state', requestId: msg.requestId, state: extras.openrig }));
       if (msg.type === 'openrig.asks' && extras.asks) ws.send(JSON.stringify({ type: 'openrig.asksChanged', requestId: msg.requestId, channel: extras.asks.channel, asks: extras.asks.asks }));
       if (msg.type === 'openrig.answer' && extras.asks) ws.send(JSON.stringify({ type: 'openrig.answered', requestId: msg.requestId, qitemId: msg.qitemId, ok: true, outcome: 'answered' }));

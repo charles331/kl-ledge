@@ -1,6 +1,7 @@
 import { Fragment, memo, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react';
 import { daemonStore, qualify, splitId, type DaemonClient } from '@ledge/fleet';
-import { doneCount, latestTodos, liveHelpers, type Helper, type HelperItem, type NoticeItem, type Pending, type ReceivedItem, type SentItem, type Session, type ShellItem, type ThreadItem, type ToolItem } from '@ledge/protocol';
+import { OPENRIG_IDLE_POLL_MS, useOpenRig } from '@ledge/fleet/openrig';
+import { doneCount, latestTodos, type Helper, type HelperItem, type NoticeItem, type Pending, type ReceivedItem, type SentItem, type Session, type ShellItem, type ThreadItem, type ToolItem } from '@ledge/protocol';
 import type { BotState } from '@ledge/ui/bots/poseFor';
 import { ThreadMarkdown } from '@ledge/ui/documents/markdown';
 import type { DocumentReference } from '@ledge/ui/documents/references';
@@ -23,6 +24,8 @@ import { foldable, packetRaw, PacketRawRow, rawOf, RigBubble, RigNoticeFold, Rig
 import { changedFiles, nameOf, relativeTo } from './changedFiles';
 import { parseDiff } from './diff';
 import { PlanCard } from './PlanCard';
+import { DecisionCard } from './DecisionCard';
+import { MODE_MARK, modeOf } from './ModeChip';
 import { PromptBubble } from './PastedPrompt';
 import { usePastExchanges } from './pastExchanges';
 import { WaitLine } from './WaitLine';
@@ -35,7 +38,6 @@ import { clock, displayIds, docRefs, fmtDur, helperOf, peerKey, planTitle, summa
 import { marksOf, tagLabel, taskOf, type Marked, type SynapseTags, type TaskNotice } from './markers';
 import '../styles/thread-cowork.css';
 
-type Decision = 'accept' | 'always' | 'deny' | 'unknown';
 /** A task notification's tone: its node, its icon, its badge's colour. */
 const TASK: Record<TaskNotice['status'], { node: string; icon: readonly string[]; badge: BotState }> = {
   killed: { node: 'warning', icon: SHELL_ICONS.stop, badge: 'question' }, completed: { node: 'success', icon: ICONS.check.d, badge: 'idle' },
@@ -68,6 +70,8 @@ export interface ThreadProps {
   planOpen: string | null;
   /** « Lire le plan »: the plan in the side pane. Stable (the page's callback). */
   onPlan(key: string): void;
+  /** « Voir le résultat → » on a decision card: that action brought into view and lit. Stable (the page's callback). */
+  onResult?(toolId: string): void;
   /** The conversation whose tab is the pane's active one (its peerKey: « Ouvert à côté »); null: none. */
   convOpen: string | null;
   /** « Répondre à Bix » on an OpenRig message: the sender's composer, prefixed with what it is about. Stable. */
@@ -263,12 +267,13 @@ interface TurnProps {
   /** The thread's `[synapse-obs]` markers, by item id. */
   marks: ReadonlyMap<string, Marked>;
   onReplyTo?(peer: Session, about: string): void;
+  onResult?(toolId: string): void;
 }
 
 /** One exchange: the request (or the task it was told of), then what the agent said, decided and did. A past one keeps its
  *  request and its answer in sight and folds everything between under « Travail »; the one under way shows each text as it
  *  comes. Rendered again only when what it shows changes: the clock's tick reaches the exchange whose action runs. */
-const Turn = memo(function Turn({ client, session, helper, items, x, at, last, foldable: canFold, unfolded, onUnfold, busy, live, now, unread, since, dispatch, flash, onChange, onCapture, onDocument, planOpen, onPlan, convOpen, onConversation, peers, convs, folded2, onFold, marks, onReplyTo }: TurnProps): JSX.Element {
+const Turn = memo(function Turn({ client, session, helper, items, x, at, last, foldable: canFold, unfolded, onUnfold, busy, live, now, unread, since, dispatch, flash, onChange, onCapture, onDocument, planOpen, onPlan, convOpen, onConversation, peers, convs, folded2, onFold, marks, onReplyTo, onResult }: TurnProps): JSX.Element {
   const { t, lang } = useI18n();
   const th = t.session.thread;
   const offline = session.offline === true;
@@ -320,6 +325,19 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
       if (rig.rig.kind === 'handoff') return <RigTaskCard item={rig} self={session} client={client} peer={rigPeer(rig)} raw={raw} />;
       return <RigNoticeLine item={rig} raw={raw} />;
     }
+    // A change of mode (issue #64 lot 3, docs/mockups/ledge-decision-mode.md §3): the same dated line, with the mode's sign and
+    // where it was changed. A mode the footer cannot name leaves no line.
+    if (item.mode) {
+      const to = modeOf({ tool: session.tool, permissionMode: item.mode.to });
+      if (!to) return null;
+      const by = item.mode.by;
+      const from = by === undefined ? t.session.mode.inTerminal : by.kind === 'device' ? t.session.thread.card.fromDevice(by.name) : t.session.thread.card.fromPc;
+      return (
+        <li className="r adopt-mark mode-line" role="note">
+          <span><span className="mode-line-mark">{MODE_MARK[to](13)}</span><b>{t.session.mode.changed(t.session.mode.name[to])}</b> · {from} · {clock(item.at)}</span>
+        </li>
+      );
+    }
     // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html, s4, s6): a dated line across the thread, not a notice card.
     if (item.adopted) {
       return (
@@ -340,23 +358,9 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
   // The marker opens the exchange above its prompt, else above the first message received or notice that opens it.
   const opener = x.prompt?.id ?? x.openers[0]?.id;
 
-  /** An answer the person gave to a request, on their side: what they decided, on what, and when. */
+  /** An answer to a request, on the person's side: the decision card (docs/mockups/ledge-decision-mode.md §1), or, when
+   *  Claude Code's auto mode refused the call (docs/mockups/ledge-claude-mcp-forms.html, 3), why, and that the turn goes on. */
   const decision = (item: Extract<Segment, { kind: 'decision' }>['item']): ReactNode => {
-    const d: Decision = item.decision!;
-    if (item.tool === 'ExitPlanMode') {
-      const title = planTitle(item.text);
-      const plan = x.segments.find((s): s is Extract<Segment, { kind: 'plan' }> => s.kind === 'plan' && s.plan.title === title);
-      return (
-        <li className={cls('cw-decision decision-row plan', d)}>
-          <span className={`cw-decision-chip decision-chip plan ${d}`}>
-            <span>{th.planDecided[d]}</span><strong>{th.quote(title)}</strong>
-            {plan && <button type="button" className="cw-link" onClick={() => onPlan(plan.plan.key)}>{t.session.plan.readPlan}</button>}
-          </span>
-          <span className="cw-time mono">{clock(item.at)}</span>
-        </li>
-      );
-    }
-    // Claude Code's auto mode refused the call (docs/mockups/ledge-claude-mcp-forms.html, 3): why, and that the turn goes on.
     if (item.auto) {
       return (
         <li className="cw-decision decision-row auto-denied">
@@ -369,12 +373,12 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
         </li>
       );
     }
-    return (
-      <li className={cls('cw-decision decision-row', d)}>
-        <span className={`cw-decision-chip decision-chip ${d}`}><b>{item.byClose ? th.decided.denyByClose : d === 'accept' && item.toAuto ? th.decided.toAuto : th.decided[d]}</b><code className="mono">{item.text}</code></span>
-        <span className="cw-time mono">{clock(item.at)}</span>
-      </li>
-    );
+    const title = item.tool === 'ExitPlanMode' ? planTitle(item.text) : null;
+    const plan = title === null ? undefined : x.segments.find((s): s is Extract<Segment, { kind: 'plan' }> => s.kind === 'plan' && s.plan.title === title);
+    // « Voir le résultat → » only reaches an action this thread holds.
+    const ran = item.toolId !== undefined && onResult && items.some(i => i.kind === 'tool' && i.id === item.toolId) ? item.toolId : undefined;
+    return <DecisionCard item={item} who={name} tool={session.tool} at={clock(item.at)} onPlan={plan && (() => onPlan(plan.plan.key))}
+      onResult={ran !== undefined ? () => onResult!(ran) : undefined} />;
   };
 
   const segment = (s: Segment): ReactNode => {
@@ -487,22 +491,22 @@ const Turn = memo(function Turn({ client, session, helper, items, x, at, last, f
   );
 });
 
-/** Beside the column, when the session is wide enough: where the work plan stands, which files changed, which subagents ran.
- *  No work plan (Cursor keeps none), no Progression card; no card at all, no summary. */
-function Summary({ client, session, helper, items, now, dispatch, onChange }: Pick<ThreadProps, 'client' | 'session' | 'helper' | 'items' | 'now' | 'dispatch' | 'onChange'>): JSX.Element | null {
+/** Beside the column, when the session is wide enough: where the work plan stands and which files changed.
+ *  No work plan (Cursor keeps none), no Progression card; no card at all, no summary. Subagents live in the dock above the
+ *  reply field instead (docs/mockups/ledge-subagents-dock.html, D4). */
+function Summary({ client, session, helper, items, now, onChange }: Pick<ThreadProps, 'client' | 'session' | 'helper' | 'items' | 'now' | 'onChange'>): JSX.Element | null {
   const { t } = useI18n();
   const ts = t.session.thread.side;
   const todos = useMemo(() => latestTodos(items, helper?.id), [items, helper?.id]);
   const files = useMemo(() => changedFiles(items, session.cwd, helper?.id), [items, session.cwd, helper?.id]);
-  // Issue #47: the « Sous-agents » card lists the ones still at work (liveHelpers); a finished one stays in the thread above.
-  const live = new Set(liveHelpers(session).map(h => h.id));
-  const kids = helper === null ? items.filter((i): i is HelperItem => i.kind === 'helper' && live.has(i.id)) : [];
   const done = todos ? doneCount(todos) : 0;
-  const operator = helper === null && isOperatorThread(session);
+  // #163: OpenRig's receiver says whose thread it is (the coordinator's once it is enabled); only a seat's thread asks its machine.
+  const receiver = useOpenRig(client, session.rig ? splitId(session.id)?.machine ?? 'local' : null, OPENRIG_IDLE_POLL_MS).state?.receiver;
+  const operator = helper === null && isOperatorThread(session, receiver);
   // An empty summary is not drawn and keeps no column: the thread and the reply field stay centred (docs/mockups/
   // ledge-thread-cowork-resume-vide.md, approved 2026-12-17). The operator's is drawn for its Missions card, which may not be
   // there (an older daemon, offline, not answered yet): empty, it keeps no column either (thread-cowork.css).
-  if (!(todos && todos.length > 0) && files.length === 0 && kids.length === 0 && !operator) return null;
+  if (!(todos && todos.length > 0) && files.length === 0 && !operator) return null;
   return (
     <aside className="cw-side" aria-label={ts.label}>
       {todos && todos.length > 0 && (
@@ -533,25 +537,7 @@ function Summary({ client, session, helper, items, now, dispatch, onChange }: Pi
           </ul>
         </Card>
       )}
-      {kids.length > 0 && (
-        <Card title={ts.helpers} count={String(kids.length)}>
-          <ul className="cw-rows">
-            {kids.map(k => {
-              const h = helperOf(session, items, k.id, t.session.subagent)!;
-              return (
-                <li key={k.id}>
-                  <button type="button" title={k.task} onClick={() => dispatch({ type: 'open', id: session.id, helper: k.id })}>
-                    <Icon d={SHELL_ICONS.subagents} size={14} />
-                    <span className="cw-row-name">{h.kind}</span>
-                    <StateBadge state={helperState(h)} offline={session.offline === true} />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-      )}
-      {/* #54: the operator's thread only, under « Fichiers modifiés » and « Sous-agents ». */}
+      {/* #54: the operator's thread only, under « Fichiers modifiés ». */}
       {operator && <OperatorCards client={client} session={session} now={now} />}
     </aside>
   );
@@ -706,7 +692,7 @@ function Asides({ client, session, onDocument, onTerminal }: Pick<ThreadProps, '
  *  between two texts folded to one line, and, when the session is wide enough, the summary beside the column. Memoised: the
  *  store's changes elsewhere leave it alone, its props being the session, its items and their exchanges, the clock and the
  *  page's stable callbacks. */
-export const Thread = memo(function Thread({ client, session, helper, items, xs, now, unread, since, dispatch, flash, onChange, onCapture, onDocument, planOpen, onPlan, convOpen, onConversation, waiting = null, onReplyTo, onTerminal }: ThreadProps): JSX.Element {
+export const Thread = memo(function Thread({ client, session, helper, items, xs, now, unread, since, dispatch, flash, onChange, onCapture, onDocument, planOpen, onPlan, convOpen, onConversation, waiting = null, onReplyTo, onTerminal, onResult }: ThreadProps): JSX.Element {
   const { t, lang } = useI18n();
   const offline = session.offline === true;
   const past = usePastExchanges();
@@ -739,13 +725,13 @@ export const Thread = memo(function Thread({ client, session, helper, items, xs,
               flash={lit ? flash : null} onChange={onChange} onCapture={onCapture} onDocument={onDocument}
               planOpen={planOpen !== null && holdsPlan(x, planOpen) ? planOpen : null} onPlan={onPlan}
               convOpen={convHead !== undefined && messagesOf(x).some(m => m.id === convHead) ? convOpen : null} onConversation={onConversation}
-              peers={peers} convs={convs} folded2={folded} onFold={onFold} marks={marks} onReplyTo={onReplyTo} />
+              peers={peers} convs={convs} folded2={folded} onFold={onFold} marks={marks} onReplyTo={onReplyTo} onResult={onResult} />
           );
         })}
         <Foot key="foot" run={run} waiting={waiting} wait={wait} thinking={working && !lastX?.segments.some(s => s.kind === 'shell' && s.item.status === 'running') ? helper?.kind ?? session.name : null} seedKey={lastX?.key ?? ''} now={now} />
         {helper === null && <Asides client={client} session={session} onDocument={onDocument} onTerminal={onTerminal} />}
       </ol>
-      <Summary client={client} session={session} helper={helper} items={items} now={now} dispatch={dispatch} onChange={onChange} />
+      <Summary client={client} session={session} helper={helper} items={items} now={now} onChange={onChange} />
     </div>
   );
 });

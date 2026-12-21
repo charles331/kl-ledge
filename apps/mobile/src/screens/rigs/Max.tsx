@@ -5,6 +5,7 @@ import { href } from '../../router';
 import { LinkStrip, hostName, useShell } from '../../shell/Shell';
 import type { Run, RigsStore } from '../../state/rigs';
 import { useRigs } from '../../state/rigs';
+import { coordinatorOn } from '../../model/rigs';
 import { useMobile, type MobileStore } from '../../state/store';
 import { BackLink } from '../../ui/Header';
 import { Composer } from '../../ui/kit/Controls';
@@ -23,7 +24,10 @@ import { snapWhen } from './sheets';
  */
 
 const C = copy.rigs;
-const M = C.max;
+type GoalCopy = typeof C.max;
+
+/** Max's words, or Ledge's once the coordinator is the receiver (#163). */
+export function useGoalCopy(rigs: RigsStore): GoalCopy { return coordinatorOn(useRigs(rigs).state) ? C.coordination.goals : C.max; }
 
 type GoalState = Goal['state'];
 
@@ -42,7 +46,7 @@ export const maxAt = (g: Goal): string | null => {
 };
 
 /** A goal's line under its text in the list (« Max te pose une question · 14:05 », « en cours · docs-pass · depuis hier »). */
-function goalSub(g: Goal): string {
+function goalSub(g: Goal, M: GoalCopy): string {
   const when = snapWhen(goalAt(g)).short;
   if (g.state === 'asking') return `${M.asks} · ${when}`;
   if (g.state === 'running') return [M.state.running, g.current?.seat.split('@')[0] ?? '', M.since(when)].filter(Boolean).join(' · ');
@@ -53,7 +57,7 @@ function goalSub(g: Goal): string {
 export const maxWord = (g: Goal): string | null => g.question?.text ?? g.proposal?.text ?? null;
 
 /** A run of this screen that failed, in Desktop's words (GoalError), with « Renvoyer » when sending again can help. */
-function GoalReceipt({ run, pc, onAgain, onClose }: { run: Run; pc: string; onAgain: () => void; onClose: () => void }) {
+function GoalReceipt({ run, pc, M, onAgain, onClose }: { run: Run; pc: string; M: GoalCopy; onAgain: () => void; onClose: () => void }) {
   const close = { onClose, closeLabel: C.done.close };
   const again = <button type="button" onClick={onAgain} className={rigButtonClass({ size: 'xs', className: 'mt-1.5' })}>{M.sendAgain}</button>;
   // No word from the PC in time: the same receipt as the PC's own « uncertain », « Renvoyer » sends the same id again.
@@ -71,6 +75,7 @@ const sent = (r: Run): boolean => r.phase === 'done' && !!r.sent?.ok;
 
 /** The runs of the goals and replies sent from this page: while they go, then their failures. */
 function GoalRuns({ runs, rigs, pc, bubble }: { runs: readonly Run[]; rigs: RigsStore; pc: string; bubble: boolean }) {
+  const M = useGoalCopy(rigs);
   return (
     <>
       {runs.filter(r => !sent(r)).map(r => {
@@ -84,14 +89,14 @@ function GoalRuns({ runs, rigs, pc, bubble }: { runs: readonly Run[]; rigs: Rigs
           rigs.dismiss(r.id);
           void (s.kind === 'goal' ? rigs.sendGoal(s.text, s.goalId) : rigs.replyGoal(s.goalId, s.text, s.replyId));
         };
-        return <GoalReceipt key={r.id} run={r} pc={pc} onAgain={again} onClose={() => rigs.dismiss(r.id)} />;
+        return <GoalReceipt key={r.id} run={r} pc={pc} M={M} onAgain={again} onClose={() => rigs.dismiss(r.id)} />;
       })}
     </>
   );
 }
 
 /** A step of a goal's trail, in words. */
-function trailWords(t: Goal['trail'][number]): string {
+function trailWords(t: Goal['trail'][number], M: GoalCopy): string {
   switch (t.kind) {
     case 'sent': return M.trail.sent;
     case 'taken': return M.trail.taken;
@@ -110,6 +115,7 @@ export function GoalThread({ goal, runs, rigs, pc, compact = false, asks = null 
   /** OpenRig's open requests: a question or proposal among them opens itself (#40 D1); else « Voir la demande » leads to Rigs. */
   asks?: readonly { id: string }[] | null;
 }) {
+  const M = useGoalCopy(rigs);
   const word = maxWord(goal);
   const said = maxAt(goal);
   const open = goal.question ?? (goal.proposal && !goal.proposal.answer ? goal.proposal : null);
@@ -120,13 +126,13 @@ export function GoalThread({ goal, runs, rigs, pc, compact = false, asks = null 
       {!compact && goal.trail.some(t => t.kind !== 'sent') && (
         <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[12.5px] text-muted">
           {goal.trail.filter(t => t.kind !== 'sent').map((t, i) => (
-            <li key={`${t.at}-${i}`} className="flex gap-2"><span className="font-mono text-[11.5px]">{clock(iso(t.at))}</span><span className="min-w-0 [overflow-wrap:anywhere]">{trailWords(t)}</span></li>
+            <li key={`${t.at}-${i}`} className="flex gap-2"><span className="font-mono text-[11.5px]">{clock(iso(t.at))}</span><span className="min-w-0 [overflow-wrap:anywhere]">{trailWords(t, M)}</span></li>
           ))}
         </ul>
       )}
       {word && (
         <div className="flex flex-col gap-1 text-[13.5px] leading-[19px]">
-          <span className="flex items-center gap-1.5 text-[12px] text-muted"><Dot state="idle" />{said ? `${C.kernelView.max} · ${clock(iso(said))}` : C.kernelView.max}</span>
+          <span className="flex items-center gap-1.5 text-[12px] text-muted"><Dot state="idle" />{said ? `${M.title} · ${clock(iso(said))}` : M.title}</span>
           <span className="[overflow-wrap:anywhere]">{word}</span>
         </div>
       )}
@@ -144,6 +150,7 @@ export function GoalThread({ goal, runs, rigs, pc, compact = false, asks = null 
 
 /** The field under a goal: a word to Max about it (`rigs.goal.reply`). */
 export function ReplyField({ goalId, rigs, live }: { goalId: string; rigs: RigsStore; live: boolean }) {
+  const M = useGoalCopy(rigs);
   const [text, setText] = useState('');
   return (
     <Composer
@@ -156,6 +163,8 @@ export function ReplyField({ goalId, rigs, live }: { goalId: string; rigs: RigsS
 /** Max's goals (`#/max`), or one of them as a thread (`#/max/<goalId>`). */
 export function Max({ goalId, rigs, store }: { goalId?: string | undefined; rigs: RigsStore; store: MobileStore }) {
   const r = useRigs(rigs);
+  const M = useGoalCopy(rigs);
+  const coord = coordinatorOn(r.state);
   const m = useMobile(store);
   const { pc, look } = useShell();
   const wide = useWide();
@@ -179,7 +188,7 @@ export function Max({ goalId, rigs, store }: { goalId?: string | undefined; rigs
     return (
       <>
         <header className={headClass}>
-          <BackLink fallback={{ name: 'max' }} label={C.backMax} />
+          <BackLink fallback={{ name: 'max' }} label={coord ? C.coordination.backGoals : C.backMax} />
           <h1 className="min-w-0 truncate text-base font-semibold">{goal?.text ?? M.title}</h1>
           {goal && <span className="flex-none"><Pill tone={GOAL_PILL[goal.state]}>{M.statePill[goal.state]}</Pill></span>}
         </header>
@@ -199,7 +208,7 @@ export function Max({ goalId, rigs, store }: { goalId?: string | undefined; rigs
   return (
     <>
       <header className={headClass}>
-        <BackLink fallback={{ name: 'kernel' }} label={C.backKernel} />
+        <BackLink fallback={{ name: 'kernel' }} label={coord ? C.coordination.back : C.backKernel} />
         <h1 className="flex-none text-base font-semibold">{M.title}</h1>
         <span className="min-w-0 truncate text-[12.5px] text-muted">{M.role}</span>
         <span className="flex-1" />
@@ -217,7 +226,7 @@ export function Max({ goalId, rigs, store }: { goalId?: string | undefined; rigs
                     <span className="mt-1.5"><Dot state={GOAL_DOT[g.state]} pulse={g.state === 'running'} /></span>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="line-clamp-2 text-[14px] leading-5 [overflow-wrap:anywhere]">{g.text}</span>
-                      <small className={`text-[12px] ${g.state === 'asking' ? 'text-attention' : 'text-muted'}`}>{goalSub(g)}</small>
+                      <small className={`text-[12px] ${g.state === 'asking' ? 'text-attention' : 'text-muted'}`}>{goalSub(g, M)}</small>
                     </span>
                   </a>
                 ))}

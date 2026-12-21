@@ -14,8 +14,8 @@
 **Tech Stack:** React 19, TypeScript, xterm.js (`@xterm/addon-webgl`), `dockview-react` 8.6.1 (API d'import externe : `onUnhandledDragOver`, `onDidDrop`), Tauri 2, Rust (`portable-pty`), vitest + Testing Library, Playwright.
 
 **Spec :**
-- [`docs/ide-workspace.md`](../../ide-workspace.md) : « La fenêtre » (panneau du bas), « Terminaux », « Réglages » (Terminaux), « Raccourcis » (`Ctrl+J`).
-- [`docs/ide-workspace-plan.md`](../../ide-workspace-plan.md) : lot 5 (§5), §3.1 (un seul document, les mêmes `Channel` PTY), §3.5 (WebGL), D1.
+- [`docs/ide-workspace/ide-workspace.md`](../../ide-workspace/ide-workspace.md) : « La fenêtre » (panneau du bas), « Terminaux », « Réglages » (Terminaux), « Raccourcis » (`Ctrl+J`).
+- [`docs/ide-workspace/ide-workspace-plan.md`](../../ide-workspace/ide-workspace-plan.md) : lot 5 (§5), §3.1 (un seul document, les mêmes `Channel` PTY), §3.5 (WebGL), D1.
 - Le prototype [`docs/mockups/ledge-ide-interactive.html`](../../mockups/ledge-ide-interactive.html) (v26), qui fait foi pour l'aspect :
   - `bottomPanel()` (l. 1103-1114), CSS `.bpanel`, `.bp-tabs` (l. 224-228), `.bterms` (l. 447-448), `.chip-k` (l. 388), `.term` (l. 203) ;
   - le menu `m.kind==='term'` (l. 1141), `SHELLS` et `newShell()` (l. 1171-1175) ;
@@ -33,7 +33,7 @@
 - Échecs déjà présents sur `main` : e2e `island.spec.ts:166`, `proposals.spec.ts:36`, `daemon-update.spec.ts:8` (instable), `atelier.spec.ts:208` (instable sous charge) ; vitest « reconnect asks Nova's thread again » ; mobile `link.test.ts`, « relay out of reach ».
 - Textes en français et en anglais (`src/i18n/fr.ts`, `en.ts`), sous `ide.panel`. Le français reprend la maquette mot pour mot.
 - Couleurs par les jetons du thème (clair et sombre), jamais les hex de la maquette. Le reset `button:not(.ledge-btn)` d'`app.css` écrase les règles à une seule classe sur un bouton : sélecteurs préfixés (`.ide-bottom .ide-bp-tabs button`).
-- Tout état absent de la maquette se demande à `design-ux` et ne s'invente pas. On le note dans `docs/ide-lot-5-questions.md`, reporté dans le compte rendu puis supprimé avant la PR. En attendant, on reprend le texte existant le plus proche (cité dans chaque tâche).
+- Tout état absent de la maquette se demande à `design-ux` et ne s'invente pas. On le note dans `docs/ide-workspace/ide-lot-5-questions.md`, reporté dans le compte rendu puis supprimé avant la PR. En attendant, on reprend le texte existant le plus proche (cité dans chaque tâche).
 - « Nouvelle fenêtre » (lot 9) reste masqué : on ne détache pas un terminal hors de la fenêtre.
 - Node 22 (`eval "$(fnm env)"; fnm use 22`). Tests : `pnpm --filter desktop test`, `pnpm --filter desktop typecheck`, `pnpm --filter desktop e2e` ; Rust : `cargo test -p ledge-native` (WSL), puis `cargo test` côté Windows avant l'installeur.
 - Commits terminés par `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Jamais `apps/desktop/test-results/*.png`. Jamais `git stash` nu.
@@ -201,7 +201,7 @@ export function OutputView({ entries }: { entries: readonly RigOutputEntry[] }):
 
 ### Task 6 : Le panneau du bas
 
-**Files:** Create `apps/desktop/src/workspace/panel.ts`, `apps/desktop/src/ide/BottomPanel.tsx`, `apps/desktop/src/session/FreeShellView.tsx` (exporté par `session/Workspace.tsx` et `session/lazy.tsx`, comme `AgentTerminalTab` : xterm vit dans ce chunk). Modify `apps/desktop/src/ide/IdeFrame.tsx` (le panneau sort du fichier, prop `bottom: ReactNode`), `apps/desktop/src/ide/EmptyGroup.tsx` (bouton « Terminal »), `apps/desktop/src/ide/tabs.tsx` (titre de `terminal:shell:*`), `apps/desktop/src/App.tsx` (corps des onglets `terminal:shell:*`, `reconcile`), `apps/desktop/src/styles/ide.css`, i18n, `docs/ide-lot-5-questions.md`. Test `apps/desktop/test/ide/panel-model.test.ts`, `apps/desktop/test/ide/bottom-panel.test.tsx`.
+**Files:** Create `apps/desktop/src/workspace/panel.ts`, `apps/desktop/src/ide/BottomPanel.tsx`, `apps/desktop/src/session/FreeShellView.tsx` (exporté par `session/Workspace.tsx` et `session/lazy.tsx`, comme `AgentTerminalTab` : xterm vit dans ce chunk). Modify `apps/desktop/src/ide/IdeFrame.tsx` (le panneau sort du fichier, prop `bottom: ReactNode`), `apps/desktop/src/ide/EmptyGroup.tsx` (bouton « Terminal »), `apps/desktop/src/ide/tabs.tsx` (titre de `terminal:shell:*`), `apps/desktop/src/App.tsx` (corps des onglets `terminal:shell:*`, `reconcile`), `apps/desktop/src/styles/ide.css`, i18n, `docs/ide-workspace/ide-lot-5-questions.md`. Test `apps/desktop/test/ide/panel-model.test.ts`, `apps/desktop/test/ide/bottom-panel.test.tsx`.
 
 **Interfaces :**
 - Consumes : Tasks 2, 3, 5 ; `Menu` (`shell/Menu.tsx`) ; `AgentTerminalPlace`.
@@ -227,7 +227,7 @@ export function FreeShellView({ id }: { id: string }): JSX.Element; // le xterm 
   - un onglet `terminal:shell:<n>` du dock se rend par `FreeShellView` sous la rangée `.ide-term-kind` (`chip-k` « shell ») ; son titre est `>_ <titre>` ; le fermer tue le shell (R9) ;
   - `reconcile` retire `terminal:shell:*` que le store ne connaît pas ;
   - le groupe vide gagne le bouton « Terminal » (maquette l. 895, après Atelier) : un shell par défaut, en onglet dans ce groupe.
-- États absents → `docs/ide-lot-5-questions.md` : (1) la Sortie vide ; (2) le menu quand aucun shell n'est disponible (navigateur) ; (3) le titre `title` de la tuile sans « hors de la fenêtre » ; (4) le bandeau d'un shell libre terminé (on reprend `shellEnded` / `shellLost` / `shellEndedNoCode` + « Rouvrir ») ; (5) un shell indisponible (on reprend `shellUnavailable`).
+- États absents → `docs/ide-workspace/ide-lot-5-questions.md` : (1) la Sortie vide ; (2) le menu quand aucun shell n'est disponible (navigateur) ; (3) le titre `title` de la tuile sans « hors de la fenêtre » ; (4) le bandeau d'un shell libre terminé (on reprend `shellEnded` / `shellLost` / `shellEndedNoCode` + « Rouvrir ») ; (5) un shell indisponible (on reprend `shellUnavailable`).
 - [ ] **Step 1 : tests qui échouent** : `panel-model` : `addTerm` deux fois la même ref → une seule ; `removeTerm` d'une ref absente → même objet ; `isTerminalRef('terminal:shell:2')` vrai, `'session:x'` faux. `bottom-panel` (Testing Library) : deux terminaux → deux tuiles et le nombre `2` sur l'onglet Terminaux ; « + ▾ » ouvre le menu avec « Nouveau terminal », « Locaux », la ligne « par défaut » ; choisir PowerShell appelle `onNewShell('powershell')` ; « × » d'une tuile appelle `onClose(ref)` ; l'onglet Sortie montre `output` et le nombre `outputCount` ; « Masquer le panneau » appelle `onHide`.
 - [ ] **Step 2 :** `pnpm --filter desktop test panel-model bottom-panel` → FAIL.
 - [ ] **Step 3 :** implémenter ; ajouter un test App-niveau dans `test/ide/bottom-panel.test.tsx` (ou `frame.test.tsx`) : panneau affiché vide → un shell ouvert, un seul même après deux `toggle` rapides ; fermer le dernier → panneau masqué et le message.

@@ -39,7 +39,7 @@ export type Modal =
   // Issue #9 : « Signaler » (le drapeau de la barre de titre) ; task : le signalement d'un agent ouvert par « Modifier avant »
   | { kind: 'report'; task?: string }
   | null;
-/** Every dialog kind, as the Ledge guide (docs/ledge-guide.md) must describe them: a Record, so a new kind fails to compile until it is listed here. */
+/** Every dialog kind, as the Ledge guide (docs/guides/ledge-guide.md) must describe them: a Record, so a new kind fails to compile until it is listed here. */
 const MODAL_KIND: Record<NonNullable<Modal>['kind'], true> = { search: true, shortcuts: true, launch: true, project: true, broadcast: true, rigLaunch: true, report: true };
 export const MODAL_KINDS = Object.keys(MODAL_KIND) as NonNullable<Modal>['kind'][];
 export interface NavState { place: Place; modal: Modal; helpers: boolean; paused: boolean }

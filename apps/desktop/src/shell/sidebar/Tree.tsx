@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction, type JSX, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type DragEvent } from 'react';
 import { contextShare, liveHelpers, SESSION_LABEL_MAX, type Helper, type Projects, type Session } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
+import { splitId } from '@ledge/fleet';
 import type { Filing } from '../../atelier/filing';
 import { useI18n } from '../../i18n/lang';
 import { spanOf } from '../../list/time';
@@ -19,6 +20,7 @@ import { useReorder, type OrderWriter } from './useReorder';
 import type { MenuTarget } from '../../manage/useContextMenu';
 import { isMenuKey, menuPoint } from './menuPoint';
 import type { ProjectGroup } from './model';
+import type { RemoteProjectActions } from '../../fleet/useRemoteProjectActions';
 import { SessionName } from '@ledge/ui/ui/SessionName';
 
 const branchIcon = ['M6 3v12', 'M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6', 'M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6', 'M18 9a9 9 0 0 1-9 9'];
@@ -35,6 +37,40 @@ function BranchTag({ session }: { session: Session }): JSX.Element | null {
     <span className={cls('st-btag', DEFAULT_BRANCHES.has(b) && 'default')} title={t.side.branchTag(b)}>
       <Icon d={branchIcon} size={9} /><span className="st-btag-name">{b}</span>{session.worktree && <i>wt</i>}
     </span>
+  );
+}
+
+/** The machine a session runs on, when it is not this one (issue #160, mockup ledge-same-repo-machines, card 1): its name from
+ *  Settings › Machines, a filled dot while it is connected and a hollow one once it dropped. Sessions on this machine have none. */
+export function MachineTag({ session }: { session: Session }): JSX.Element | null {
+  const { t } = useI18n();
+  const machine = splitId(session.id)?.machine ?? session.machineId ?? 'local';
+  if (machine === 'local') return null;
+  const name = session.machineName ?? machine;
+  const tip = session.offline ? t.side.machineTag.off(name) : `${t.side.machineTag.tip(name)} · ${session.workdir ?? session.cwd}`;
+  return <span className={cls('st-mtag', session.offline && 'off')} title={tip}><i />{name}</span>;
+}
+
+/** The machine a project lives on, when it is another machine's (#160 follow-up, docs/mockups/ledge-remote-projects.html, card 1):
+ *  the same mark, after its name. This PC's projects have none. */
+export function ProjectMachineTag({ label }: { label: string }): JSX.Element {
+  const { t } = useI18n();
+  return <span className="st-mtag" title={t.side.machineTag.project(label)}><i />{label}</span>;
+}
+
+/** Under another machine's project on the same repository as one of this PC's (card 3): « Réunir dans … » or « Garder les deux ». */
+function SameRepoOffer({ remote, id, target, name, origin, ready }: { remote: RemoteProjectActions; id: string; target: string; name: string; origin?: string | undefined; ready: boolean }): JSX.Element {
+  const { t } = useI18n();
+  const r = t.side.remote;
+  return (
+    <div className="st-offer" role="group" aria-label={r.sameRepo(name)}>
+      <p>{r.sameRepo(name)}</p>
+      {origin && <small>{origin}</small>}
+      <div className="st-offer-acts">
+        <button type="button" className="st-offer-go" disabled={!ready} aria-disabled={!ready || undefined} onClick={() => remote.bringIn(id, target)}>{r.merge(name)}</button>
+        <button type="button" className="st-offer-no" disabled={!ready} aria-disabled={!ready || undefined} onClick={() => remote.keepBoth(id, target)}>{r.keepBoth}</button>
+      </div>
+    </div>
   );
 }
 
@@ -213,7 +249,7 @@ const AgentRow = memo(function AgentRow({ s, helper, depth, treeKey, selected, p
         {/* No « Name, » label: boot() and the title bar find the atelier seat with /^Name,/. */}
         {editing ? <RenameField session={s} outdated={editing.outdated} onDone={label => api.renamed(label, treeKey)} /> :
         <button type="button" className="st-main" data-tree-key={treeKey} tabIndex={tabIndex} title={bgTip} onClick={e => api.open(e, s, helper)}>
-          <strong><span className="st-aname">{helper ? name : <SessionName session={s} />}</span>{!helper && <RoutineClock of={clock} />}{!helper && <AutoMark session={s} />}{!helper && <RigTag session={s} />}{!helper && !byBranch && <BranchTag session={s} />}{!helper && near !== undefined && <CtxSignal session={s} near={near} />}</strong>{task && <span>{task}</span>}
+          <strong><span className="st-aname">{helper ? name : <SessionName session={s} />}</span>{!helper && <RoutineClock of={clock} />}{!helper && <AutoMark session={s} />}{!helper && <RigTag session={s} />}{!helper && <MachineTag session={s} />}{!helper && !byBranch && <BranchTag session={s} />}{!helper && near !== undefined && <CtxSignal session={s} near={near} />}</strong>{task && <span>{task}</span>}
           {cmd && <span className="st-bgcmd"><Icon d={SHELL_ICONS.terminal} size={11} /><span>{cmd.label} · {t.side.background}{cmd.others > 0 ? ` +${cmd.others}` : ''}</span></span>}
         </button>}
         {subs.length > 0 && !open && <span className={cls('st-kids', atWork > 0 && 'on')} title={atWork > 0 ? t.side.kidsWorking(subs.length, atWork) : t.side.kids(subs.length)}>
@@ -276,6 +312,12 @@ export function Tree(p: {
   onClosed: Dispatch<SetStateAction<Set<string>>>;
   sessions: readonly Session[];
   projects: Projects | null;
+  /** Projects of other machines (#160 follow-up, option A): their mark, and « Réunir » under one on a repository this PC has. */
+  remote?: RemoteProjectActions | undefined;
+  /** The local daemon is connected: « Réunir » and « Garder les deux » write to it, off without it. */
+  remoteReady?: boolean;
+  /** A project just taken over from another machine: its row ringed a moment. */
+  fresh?: string | null;
   current: string | null;
   filter: string;
   hideDone: boolean;
@@ -556,6 +598,11 @@ export function Tree(p: {
     const branch = g.branches.length === 1 ? g.branches[0]!.branch : undefined;
     const sub = p.byBranch && g.flatten && branch && g.repo ? `${g.repo} · ${branch}` : (g.repo ?? '');
     const project = g.id ? p.projects?.projects.find(x => x.id === g.id) ?? null : null;
+    const remoteOf = g.id ? p.remote?.of(g.id) ?? null : null;
+    const sameAs = remoteOf ? p.remote!.sameAs(g.id!) : null;
+    const sameName = sameAs ? p.projects?.projects.find(x => x.id === sameAs)?.name ?? null : null;
+    const offer = sameAs && sameName ? <SameRepoOffer key={`${pkey}:offer`} remote={p.remote!} id={g.id!} target={sameAs} name={sameName} ready={p.remoteReady ?? false}
+      origin={remoteOf!.project.repos.find(r => !r.auto && r.origin)?.origin} /> : null;
     const target: MenuTarget = g.id ? { kind: 'project', id: g.id } : { kind: 'unassigned' };
     nav.current.set(pkey, { toggle, open, target });
     // Issue #16: a project row moves among the projects (drag, the keys); a session from another project dropped on it is filed
@@ -580,7 +627,8 @@ export function Tree(p: {
           const after = half(e); if (ro.mark?.id !== gid || ro.mark.after !== after) ro.setMark({ id: gid, after });
         } else if (draggedSession) {
           if (ro.mark) ro.setMark(null);
-          if (ownSession) return;
+          // Another machine's project takes only its own sessions (design-ux, qitem-20261221194014): no « Lâcher pour ranger ».
+          if (ownSession || !p.filing.canFile(draggedSession, gid)) return;
           e.preventDefault(); e.dataTransfer.dropEffect = 'move';
           if (ro.fileOver !== gid) ro.setFileOver(gid);
         } else fileDrop!.onDragOver(e);
@@ -591,7 +639,7 @@ export function Tree(p: {
       },
       onDrop: (e: DragEvent<HTMLElement>) => {
         if (ro.dragged?.kind === 'project') { if (ro.accepts('project', gid) && ro.mark) { e.preventDefault(); ro.drop(ro.mark); } }
-        else if (draggedSession) { if (!ownSession) { e.preventDefault(); p.filing.file(draggedSession, gid); } ro.setDragged(null); ro.setFileOver(null); }
+        else if (draggedSession) { if (!ownSession && p.filing.canFile(draggedSession, gid)) { e.preventDefault(); p.filing.file(draggedSession, gid); } ro.setDragged(null); ro.setFileOver(null); }
         else fileDrop!.onDrop(e);
       }
     } : {};
@@ -599,14 +647,14 @@ export function Tree(p: {
       <div key={pkey} role="treeitem" aria-level={1} aria-expanded={has ? open : undefined}
         className={cls('st-row st-project', p.filter === (g.id ?? 'none') && !p.current && 'sel', filingHere && 'drop-over',
           gid !== null && canDrag && 'st-grab', ro.dragged?.kind === 'project' && ro.dragged.id === gid && 'st-lifted',
-          lineBefore(gid) && 'st-mark-before')}
+          lineBefore(gid) && 'st-mark-before', gid !== null && p.fresh === gid && 'st-fresh')}
         style={{ '--d': 0 } as CSSProperties} {...dnd} onContextMenu={e => menuOn(target, e)}>
         {gid !== null && canDrag && <Grip title={t.side.reorder.grip} />}
         {filingHere && <span className="st-drop-tip" role="status">{t.side.reorder.fileInto(filedName, label)}</span>}
         {toggle ? <Chevron open={open} label={open ? t.side.fold(label) : t.side.unfold(label)} onClick={toggle} /> : <span className="st-gap" />}
         <ProjectSwatch project={project} />
         <button type="button" className="st-main" data-tree-key={pkey} tabIndex={tabOf(pkey)} title={t.side.filterProject(label)} onClick={() => p.onHome(g.id ?? 'none')}>
-          <strong>{label}</strong>{sub && <span className="mono">{sub}</span>}
+          <strong>{label}</strong>{remoteOf && <ProjectMachineTag label={remoteOf.label} />}{sub && <span className="mono">{sub}</span>}
         </button>
         <span className="st-tally">{tally(g).map(x => <span key={x.c} className={x.c} title={`${x.n} ${x.label}`}><i />{x.n}</span>)}</span>
         {g.id && <span className="st-acts">
@@ -615,7 +663,7 @@ export function Tree(p: {
         </span>}
       </div>
     );
-    if (!open) continue;
+    if (!open) { if (offer) rows.push(offer); continue; }
     if (g.flatten || !p.byBranch) rows.push(...sessionRows(sessions, 1, pkey, pkey));
     else for (const b of g.branches) {
       const bkey = `${pkey}:${b.branch}`;
@@ -639,6 +687,7 @@ export function Tree(p: {
       );
       if (bopen) rows.push(...sessionRows(b.sessions, 2, bkey, bkey));
     }
+    if (offer) rows.push(offer);
   }
 
   // The pressed eye hides projects: a last row says how many, and opens them all (the eye released). Alone under the

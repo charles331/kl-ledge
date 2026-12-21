@@ -8,7 +8,7 @@ export const ModalTitleSlot = createContext<HTMLElement | null>(null);
 
 /** The mockup's dialog: a blurred backdrop that closes on its own click, a titled box with « Fermer ».
  *  Focus moves into the box unless a field already took it, and goes back where it was on close. */
-export function Modal({ title, onClose, wide = false, className, role = 'dialog', describedBy, icon, children }: { title: string; onClose: () => void; wide?: boolean; className?: string; role?: 'dialog' | 'alertdialog'; describedBy?: string; /** A line icon before the title (« Signaler »'s flag, issue #9). */ icon?: readonly string[]; children: ReactNode }) {
+export function Modal({ title, onClose, wide = false, className, role = 'dialog', describedBy, icon, tag, children }: { title: string; onClose: () => void; wide?: boolean; className?: string; role?: 'dialog' | 'alertdialog'; describedBy?: string; /** A line icon before the title (« Signaler »'s flag, issue #9). */ icon?: readonly string[]; /** A mark after the title (another machine's project, #160 follow-up). */ tag?: ReactNode; children: ReactNode }) {
   const { t } = useI18n();
   const id = useId();
   const box = useRef<HTMLElement>(null);
@@ -27,7 +27,7 @@ export function Modal({ title, onClose, wide = false, className, role = 'dialog'
       onClick={e => { const pressed = pressedOnBackdrop.current; pressedOnBackdrop.current = false; if (pressed && e.target === e.currentTarget) onClose(); }}>
       <section ref={box} className={[wide ? 'modal composer-modal' : 'modal', className].filter(Boolean).join(' ')} role={role} aria-modal="true" aria-labelledby={id} aria-describedby={describedBy} tabIndex={-1}>
         <div className="modal-title">
-          <h2 id={id}>{icon && <Icon d={icon} size={15} />}{title}</h2>
+          <h2 id={id}>{icon && <Icon d={icon} size={15} />}{title}{tag}</h2>
           <span className="modal-title-slot" ref={setSlot} />
           <Button variant="ghost" size="icon" aria-label={t.close} onClick={onClose}><Icon d={ICONS.close.d} /></Button>
         </div>

@@ -1,5 +1,8 @@
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { parse as parseYaml, stringify, YAMLParseError } from 'yaml';
+import * as nodeFs from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { COORDINATOR_RIG, ROLE_FILE_MAX } from '@ledge/protocol';
 import type { Origin, RoleDetail, RoleFileError, RoleImport, RoleProfile, RoleResource, RoleResourceCategory, RoleSeat, RoleSummary, RoleUsesList, SourcedString, StartupEntry, StartupLayer } from '@ledge/protocol';
 
 /**
@@ -13,6 +16,28 @@ const obj = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const has = (o: Obj, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+/**
+ * #163: the coordinator's role, as the person edits it from Ledge. Only `<rigsDir>/ledge/<ROLE_PATH>` is ever written, and only once the
+ * coordinator is installed (its `rig.yaml` there): written beside it, then renamed over it, so a reader never sees half a role.
+ * `error`: `no_coordinator`, `too_large` (over `ROLE_FILE_MAX` bytes), `failed`.
+ */
+export async function writeCoordinatorRole(o: { rigsDir: string; rolePath: string; text: string; fs?: Pick<typeof nodeFs, 'access' | 'writeFile' | 'rename' | 'rm'> }): Promise<{ ok: boolean; error?: string }> {
+  const fs = o.fs ?? nodeFs;
+  if (Buffer.byteLength(o.text, 'utf8') > ROLE_FILE_MAX) return { ok: false, error: 'too_large' };
+  const dir = join(o.rigsDir, COORDINATOR_RIG);
+  const target = join(dir, o.rolePath);
+  if (!await fs.access(join(dir, 'rig.yaml')).then(() => true, () => false) || !await fs.access(dirname(target)).then(() => true, () => false)) return { ok: false, error: 'no_coordinator' };
+  const temp = `${target}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(temp, o.text, { encoding: 'utf8', flag: 'wx' });
+    await fs.rename(temp, target);
+    return { ok: true };
+  } catch {
+    await fs.rm(temp, { force: true }).catch(() => {});
+    return { ok: false, error: 'failed' };
+  }
+}
 
 /** Files as the role builder reads them; `null` when absent or unreadable. */
 export interface RoleIo {

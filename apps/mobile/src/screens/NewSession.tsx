@@ -46,7 +46,7 @@ const local = (f: PhoneFolder) => f.machine === 'local';
 const usable = (f: PhoneFolder) => local(f) && f.exists !== false;
 
 /**
- * « Nouvelle session » (m2-sessions.html §9, its refusals and checks m2-lancement.html, contract docs/mobile-launch-contract.md):
+ * « Nouvelle session » (m2-sessions.html §9, its refusals and checks m2-lancement.html, contract docs/contracts/mobile-launch-contract.md):
  * the Desktop modal's fields, the button that says what is missing, then the device's check over this very launch.
  */
 export function NewSession({ store, storage }: { store: MobileStore; storage?: Storage }) {

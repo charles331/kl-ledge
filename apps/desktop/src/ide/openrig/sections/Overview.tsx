@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { KERNEL_RIG, type HumanAsk, type OpenRigState, type Session } from '@ledge/protocol';
+import { type HumanAsk, type OpenRigState, type Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import { openClick, type NavAction, type OpenRigSection } from '../../../nav/state';
 import type { RigOutputEntry } from '../../../openrig/rigOutput';
@@ -30,8 +30,9 @@ export function Overview({ state, machine, label, sessions, asks, output, dispat
         <button type="button" className="ide-orp-tile" onClick={() => go('daemon')}>
           <small>{o.daemon}</small><b>{d.up ? p.running : p.stopped}</b><span>{d.up && d.version ? (d.since ? p.since(d.version, d.since) : d.version) : '—'}</span>
         </button>
-        <button type="button" className="ide-orp-tile" onClick={() => onTab(rigTab(machine, KERNEL_RIG))}>
-          <small>{o.kernel}</small><b>{tiles.kernel.up ? p.seats(tiles.kernel.seats) : p.stopped}</b><span>{tiles.kernel.roles.join(', ') || '—'}</span>
+        <button type="button" className="ide-orp-tile" onClick={() => onTab(rigTab(machine, tiles.kernel.rig))}>
+          <small>{tiles.kernel.coordinator ? p.coord.title : o.kernel}</small><b>{tiles.kernel.up ? p.seats(tiles.kernel.seats) : p.stopped}</b>
+          <span>{tiles.kernel.coordinator ? p.coord.seat : tiles.kernel.roles.join(', ') || '—'}</span>
         </button>
         <button type="button" className="ide-orp-tile" onClick={() => go('rigs')}>
           <small>{o.rigs}</small><b>{p.rigsOf(tiles.rigs.running, tiles.rigs.total)}</b><span>{p.runningOn(label)}</span>

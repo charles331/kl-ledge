@@ -360,7 +360,7 @@ The release packs the package with the phone build of the same job, and publishe
 ### Task 7: Docs
 
 **Files:**
-- Modify: `apps/relay/README.md`, `docs/ledge-guide.md`, `apps/relay/AGENTS.md`
+- Modify: `apps/relay/README.md`, `docs/guides/ledge-guide.md`, `apps/relay/AGENTS.md`
 
 - [ ] **Step 1: README.** Title `@paradow/ledge-relay`. The first section, "Run your own relay", covers:
   1. requirements: Node ≥ 22, a domain, an HTTPS proxy;
@@ -376,7 +376,7 @@ The release packs the package with the phone build of the same job, and publishe
   The existing sections follow, unchanged apart from the rename. A "Publishing (owner)" note covers: choose a licence
   and set `license`; publish once by hand (`pnpm --filter @ledge/mobile build`, build, `pack:web`, `npm publish --access public`
   in `apps/relay`); set the Trusted Publisher on npmjs.com for `release.yml`; from then on, releases publish it.
-- [ ] **Step 2: Guide.** In `docs/ledge-guide.md` › Ledge mobile, add one line in French: the relay can be your own
+- [ ] **Step 2: Guide.** In `docs/guides/ledge-guide.md` › Ledge mobile, add one line in French: the relay can be your own
   (`ledge-relay launch`, see `apps/relay/README.md`).
 - [ ] **Step 3: AGENTS.** `apps/relay/AGENTS.md` gets the `ledge-relay launch` entry, the data directory, and the rule
   that the launcher never prints a secret.

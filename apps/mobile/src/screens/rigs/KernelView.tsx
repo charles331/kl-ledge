@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { KERNEL_RIG, type OpenRigAction, type RigGraph, type RigGraphSeat } from '@ledge/protocol';
+import { COORDINATOR_RIG, KERNEL_RIG, type OpenRigAction, type RigGraph, type RigGraphSeat } from '@ledge/protocol';
 import { copy } from '../../copy';
 import {
-  attentionOf, changeOf, isOperator, kernelOf, kernelSeatName, listedRigs, permLevelOf, rigDot, rigStatus, seatState, workingSeats, type RigStatus
+  attentionOf, changeOf, coordinatorOf, coordinatorOn, isOperator, kernelOf, kernelSeatName, listedRigs, operatorName, panelStateOf, permLevelOf, rigDot, rigStatus, seatState, workingSeats, type RigStatus
 } from '../../model/rigs';
 import { href } from '../../router';
 import { LinkStrip, hostName, useShell } from '../../shell/Shell';
@@ -30,14 +30,14 @@ import { ConfirmSheet, KernelMenuSheet } from './sheets';
  */
 
 const C = copy.rigs;
-const K = C.kernelView;
 type Sheet = 'menu' | 'kernel.restart' | 'kernel.stop' | 'daemon.restart' | 'daemon.stop' | null;
 
 /** A queue row's id as Desktop shortens it in « attend la ligne …c8a66d5a »; any other word of OpenRig as it comes. */
 const rowId = (on: string): string => (/^qitem-\d{14}-[0-9a-f]{8,}$/.test(on) ? `…${on.slice(-8)}` : on);
 
 /** The kernel's topology, flat: Max on top, the other seats side by side under him (no pod boxes). */
-function KernelTopology({ graph, status, near }: { graph: RigGraph; status: RigStatus; near: number }) {
+function KernelTopology({ graph, status, near, operator }: { graph: RigGraph; status: RigStatus; near: number; operator: string }) {
+  const K = C.kernelView;
   const m = graph.seats;
   const top = m.find(s => isOperator(s.logicalId));
   const rest = m.filter(s => s !== top);
@@ -48,7 +48,7 @@ function KernelTopology({ graph, status, near }: { graph: RigGraph; status: RigS
     const words = [isTop ? pod : '', state === 'idle' ? '' : C.seatState[state]].filter(Boolean).join(' · ');
     return (
       <Node
-        key={s.logicalId} seat={s} state={state} pod={pod} top={isTop} near={near} isNew={false} name={kernelSeatName({ logicalId: s.logicalId, session: s.session ?? '' })}
+        key={s.logicalId} seat={s} state={state} pod={pod} top={isTop} near={near} isNew={false} name={kernelSeatName({ logicalId: s.logicalId, session: s.session ?? '' }, operator)}
         words={words} tag={isTop || s.runtime !== leadRuntime} pulse={state === 'starting'}
       />
     );
@@ -63,6 +63,7 @@ function KernelTopology({ graph, status, near }: { graph: RigGraph; status: RigS
 
 /** The queue's routing on the PC, every rig, newest first (Q43): « pilot-lead » a passé à design-ux. */
 function Routing({ rigs }: { rigs: RigsStore }) {
+  const K = C.kernelView;
   const read = useRigs(rigs).routing;
   const entries = read?.data ? [...read.data].reverse() : null;
   const words = (change: string): string => {
@@ -102,11 +103,16 @@ export function KernelView({ rigs, store }: { rigs: RigsStore; store: MobileStor
   const [sheet, setSheet] = useState<Sheet>(null);
   const live = m.fresh;
   const offline = look === 'offline';
+  // With the coordinator as receiver this is the coordination's page (#163): its rig, its words, its actions; an older PC keeps the kernel's.
+  const coord = coordinatorOn(r.state);
+  const panelRig = coord ? COORDINATOR_RIG : KERNEL_RIG;
+  const K = coord ? { ...C.kernelView, ...C.coordination.view } : C.kernelView;
+  const kind = coord ? 'coordinator' : 'kernel';
   useEffect(() => {
     rigs.follow();
     rigs.followGoals();
-    if (live) { rigs.openRig(KERNEL_RIG); rigs.readRouting(); }
-  }, [rigs, live]);
+    if (live) { rigs.openRig(panelRig); rigs.readRouting(); }
+  }, [rigs, live, panelRig]);
   // The level of each running rig in « Rigs pilotés », read once per rig on opening the kernel (m4-complement.html, F).
   const running = r.state ? listedRigs(r.state).filter(x => rigStatus(x) !== 'stopped').map(x => x.name).join(' ') : '';
   useEffect(() => {
@@ -119,7 +125,7 @@ export function KernelView({ rigs, store }: { rigs: RigsStore; store: MobileStor
   const header = (chip: ReactNode) => (
     <header className={wide ? 'pane-head flex h-[58px] flex-none items-center gap-2 border-b border-line pr-1.5' : 'flex h-14 flex-none items-center gap-2 border-b border-line pr-1.5 pl-0.5'}>
       <BackLink fallback={{ name: 'rigs' }} label={C.back} />
-      <h1 className={`min-w-0 truncate font-semibold ${wide ? 'text-[17px]' : 'text-base'}`}>{C.kernel}</h1>
+      <h1 className={`min-w-0 truncate font-semibold ${wide ? 'text-[17px]' : 'text-base'}`}>{coord ? C.coordination.title : C.kernel}</h1>
       {chip}
       <span className="flex-1" />
       {chip && (
@@ -129,7 +135,7 @@ export function KernelView({ rigs, store }: { rigs: RigsStore; store: MobileStor
       )}
     </header>
   );
-  const refresh = () => { rigs.retry(); rigs.openRig(KERNEL_RIG); rigs.readRouting(); };
+  const refresh = () => { rigs.retry(); rigs.openRig(panelRig); rigs.readRouting(); };
 
   if (!state) {
     const why = r.error ? C.readError[r.error] : null;
@@ -146,13 +152,13 @@ export function KernelView({ rigs, store }: { rigs: RigsStore; store: MobileStor
     );
   }
 
-  const kernel = kernelOf(state);
-  const kstate = state.kernel.state;
+  const kernel = coord ? coordinatorOf(state) : kernelOf(state);
+  const kstate = panelStateOf(state);
   const status: RigStatus = kernel ? rigStatus(kernel) : 'stopped';
-  const graph = r.graphs[KERNEL_RIG];
+  const graph = r.graphs[panelRig];
   const near = m.device?.contextNear ?? 70;
   const confirm = !!m.device?.confirm;
-  const run = lastRun(r.runs, x => x.subject.kind === 'act' && /^(kernel|daemon)\./.test(x.subject.action.kind));
+  const run = lastRun(r.runs, x => x.subject.kind === 'act' && /^(kernel|coordinator|daemon)\./.test(x.subject.action.kind));
   const busy = isRunning(run);
   const can = live && !busy;
   const act = (a: OpenRigAction) => { void rigs.act(a); };
@@ -167,7 +173,7 @@ export function KernelView({ rigs, store }: { rigs: RigsStore; store: MobileStor
       <Strip lead={<span className="mt-[5px]"><Dot state="off" /></span>}>
         <span><b className="font-semibold">{K.stoppedTitle}</b></span>
         <span className="text-muted">{K.stoppedBody}</span>
-        <button type="button" disabled={!can || !daemonUp} onClick={() => act({ kind: 'kernel.start' })} className={rigButtonClass({ tone: 'primary', size: 'sm', className: 'self-start' })}>
+        <button type="button" disabled={!can || !daemonUp} onClick={() => act({ kind: `${kind}.start` })} className={rigButtonClass({ tone: 'primary', size: 'sm', className: 'self-start' })}>
           <IconLabel icon="power">{K.startKernel}</IconLabel>
         </button>
       </Strip>
@@ -236,12 +242,13 @@ export function KernelView({ rigs, store }: { rigs: RigsStore; store: MobileStor
       <button type="button" disabled={!can} onClick={stop} className={rigButtonClass({ tone: 'danger' })}><IconLabel icon="power">{C.actions.stop}</IconLabel></button>
     </div>
   );
+  const note = coord ? C.coordination.confirm.note : C.confirm.kernelNote;
   const kernelBox = kernelUp && (
     <>
-      <Lbl>{C.kernel}</Lbl>
+      <Lbl>{coord ? C.coordination.title : C.kernel}</Lbl>
       <Frame>
         <div className="flex flex-col gap-2 p-3">
-          <span className="text-[12.5px] leading-[18px] text-muted">{C.confirm.kernelNote}</span>
+          <span className="text-[12.5px] leading-[18px] text-muted">{note}</span>
           {pair(() => setSheet('kernel.restart'), () => setSheet('kernel.stop'))}
         </div>
       </Frame>
@@ -261,7 +268,7 @@ export function KernelView({ rigs, store }: { rigs: RigsStore; store: MobileStor
 
   const working = listed.flatMap(x => workingSeats(x)).length;
   const runningRigs = listed.filter(x => rigStatus(x) !== 'stopped').length;
-  const daemonConseq = [C.confirm.daemonStops(runningRigs), working ? C.confirm.working(working) : ''].filter(Boolean).join(' ');
+  const daemonConseq = [(coord ? C.coordination.confirm : C.confirm).daemonStops(runningRigs), working ? C.confirm.working(working) : ''].filter(Boolean).join(' ');
   const close = () => setSheet(null);
 
   return (
@@ -274,7 +281,7 @@ export function KernelView({ rigs, store }: { rigs: RigsStore; store: MobileStor
           {strip}
           <p className="text-[12.5px] leading-[18px] text-muted">{K.role}</p>
           {kernelUp && (graph?.data
-            ? <KernelTopology graph={graph.data} status={status} near={near} />
+            ? <KernelTopology graph={graph.data} status={status} near={near} operator={operatorName(state)} />
             : <Frame><p role={graph?.error ? 'alert' : 'status'} className="p-3 text-[13px] text-muted">{graph?.error ? C.readError[graph.error] : C.loading}</p></Frame>)}
           {kernelUp && maxBox}
           {driven}
@@ -285,12 +292,12 @@ export function KernelView({ rigs, store }: { rigs: RigsStore; store: MobileStor
       </main>
       {sheet === 'menu' && (
         <KernelMenuSheet
-          live={live} up={kernelUp && !busy} onClose={close} onRefresh={() => { close(); refresh(); }}
+          coordination={coord} live={live} up={kernelUp && !busy} onClose={close} onRefresh={() => { close(); refresh(); }}
           onRestart={() => setSheet('kernel.restart')} onStop={() => setSheet('kernel.stop')}
         />
       )}
-      {sheet === 'kernel.restart' && <ConfirmSheet title={C.confirm.restartKernel(name)} conseq={{ title: C.confirm.kernelNote }} verb={C.actions.restart} confirm={confirm} live={can} onConfirm={() => act({ kind: 'kernel.restart' })} onClose={close} />}
-      {sheet === 'kernel.stop' && <ConfirmSheet title={C.confirm.stopKernel(name)} conseq={{ title: C.confirm.kernelNote }} verb={C.actions.stop} confirm={confirm} live={can} onConfirm={() => act({ kind: 'kernel.stop' })} onClose={close} />}
+      {sheet === 'kernel.restart' && <ConfirmSheet title={coord ? C.coordination.confirm.restart(name) : C.confirm.restartKernel(name)} conseq={{ title: note }} verb={C.actions.restart} confirm={confirm} live={can} onConfirm={() => act({ kind: `${kind}.restart` })} onClose={close} />}
+      {sheet === 'kernel.stop' && <ConfirmSheet title={coord ? C.coordination.confirm.stop(name) : C.confirm.stopKernel(name)} conseq={{ title: note }} verb={C.actions.stop} confirm={confirm} live={can} onConfirm={() => act({ kind: `${kind}.stop` })} onClose={close} />}
       {sheet === 'daemon.restart' && <ConfirmSheet title={C.confirm.restartDaemon(name)} conseq={{ title: daemonConseq }} verb={C.actions.restart} confirm={confirm} live={can} onConfirm={() => act(daemonAction('restart', prefs))} onClose={close} />}
       {sheet === 'daemon.stop' && <ConfirmSheet title={C.confirm.stopDaemon(name)} conseq={{ title: daemonConseq }} verb={C.actions.stop} confirm={confirm} live={can} onConfirm={() => act({ kind: 'daemon.stop' })} onClose={close} />}
     </>

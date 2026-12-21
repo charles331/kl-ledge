@@ -103,6 +103,165 @@ describe('History', () => {
     expect(h.items('s')[2]).not.toHaveProperty('toAuto');
   });
 
+  describe('the decision card (issue #64)', () => {
+    it('a request names the call it asks about (PreToolUse came first), and no call twice', () => {
+      const h = new History();
+      h.record('s', ev('PreToolUse', { tool: 'Bash', text: 'ls', toolUseId: 'toolu_1' }));
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'ls' }, 1));
+      expect(h.items('s').at(-1)).toMatchObject({ kind: 'permission', toolId: 'toolu_1' });
+      // A second request for the same running call: not that call again.
+      h.record('s', ev('Decided', { source: 'daemon', decision: 'accept' }, 2));
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'pwd' }, 3));
+      expect(h.items('s').at(-1)).not.toHaveProperty('toolId');
+      // No call of that tool running: none.
+      h.record('s', ev('PermissionRequest', { tool: 'Write', text: '/w/a.ts' }, 4));
+      expect(h.items('s').at(-1)).not.toHaveProperty('toolId');
+    });
+
+    it('a request whose action ran with no decision from Ledge was answered in the terminal; a late Ledge decision corrects it', () => {
+      const h = new History();
+      h.record('s', ev('PreToolUse', { tool: 'Bash', text: 'ls', toolUseId: 'toolu_1' }));
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'ls' }, 1));
+      h.record('s', ev('PostToolUse', { tool: 'Bash', toolUseId: 'toolu_1', output: 'a' }, 2));
+      const perm = () => h.items('s').find(i => i.kind === 'permission')!;
+      expect(perm()).toMatchObject({ terminal: true });
+      expect(perm()).not.toHaveProperty('decision'); // an older reader shows nothing new
+      h.record('s', ev('Decided', { source: 'daemon', decision: 'accept', by: { kind: 'pc' } }, 3));
+      expect(perm()).toMatchObject({ decision: 'accept', by: { kind: 'pc' } });
+      expect(perm()).not.toHaveProperty('terminal');
+    });
+
+    it('the turn\'s end settles its undecided requests (and older ones) as the terminal\'s; a helper\'s at its stop; a decided one is left', () => {
+      const h = new History();
+      h.record('s', ev('UserPromptSubmit', { text: 'go' }));
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm -rf dist' }, 1)); // denied in the terminal: no call result
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'ls' }, 2));
+      h.record('s', ev('Decided', { source: 'daemon', decision: 'accept' }, 3));
+      h.record('s', ev('SubagentStart', { helperId: 'h1', text: 'look' }, 4));
+      h.record('s', ev('PermissionRequest', { tool: 'Read', text: '/x', helperId: 'h1' }, 5));
+      const perms = () => h.items('s').filter(i => i.kind === 'permission');
+      expect(perms().some(i => i.kind === 'permission' && i.terminal)).toBe(false); // nothing over yet
+      h.record('s', ev('Stop', {}, 6));
+      expect(perms().map(i => i.kind === 'permission' && i.terminal === true)).toEqual([true, false, false]);
+      h.record('s', ev('SubagentStop', { helperId: 'h1', tool: 'Explore' }, 7));
+      expect(perms().map(i => i.kind === 'permission' && i.terminal === true)).toEqual([true, false, true]);
+    });
+
+    it('a refusal keeps the note Ledge typed, and the prompt it became is marked as that note, whichever came first', () => {
+      for (const promptFirst of [true, false]) {
+        const h = new History();
+        h.record('s', ev('UserPromptSubmit', { text: 'clean up' }));
+        h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm -rf dist' }, 1));
+        const deny = ev('Decided', { source: 'daemon', decision: 'deny', by: { kind: 'pc' }, note: 'Keep dist:\nthe test relay uses it.', notePrompt: true }, 3);
+        const said = ev('UserPromptSubmit', { text: 'Keep dist: the test relay uses it.' }, 2); // typed flat, as the adapter does
+        if (promptFirst) { h.record('s', said); h.record('s', deny); } else { h.record('s', deny); h.record('s', said); }
+        const perm = h.items('s').find(i => i.kind === 'permission')!;
+        expect(perm).toMatchObject({ decision: 'deny', note: 'Keep dist:\nthe test relay uses it.' });
+        expect(perm).not.toHaveProperty('terminal');
+        const prompts = h.items('s').filter(i => i.kind === 'prompt');
+        expect(prompts.map(p => p.kind === 'prompt' ? p.noteOf : undefined)).toEqual([undefined, perm.id]);
+        // The next prompt, even with the same words, is the person's own.
+        h.record('s', ev('UserPromptSubmit', { text: 'Keep dist: the test relay uses it.' }, 9));
+        expect(h.items('s').at(-1)).not.toHaveProperty('noteOf');
+      }
+    });
+
+    it('no note on an accept, nor a prompt taken for a note it is not', () => {
+      const h = new History();
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'ls' }));
+      h.record('s', ev('Decided', { source: 'daemon', decision: 'accept', note: 'stray' }, 1));
+      expect(h.items('s')[0]).not.toHaveProperty('note');
+      h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm x' }, 2));
+      h.record('s', ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x', notePrompt: true }, 3));
+      h.record('s', ev('UserPromptSubmit', { text: 'something else' }, 4));
+      expect(h.items('s').at(-1)).not.toHaveProperty('noteOf');
+    });
+
+    it('anything submitted between the refusal and a prompt (here another agent\'s message) ends the wait: both orders (review f74920ae)', () => {
+      const message = formatLedgeMessage({ from: 'Pim', text: 'done on my side', to: 'claude' });
+      for (const order of ['decided-first', 'decided-last'] as const) {
+        const h = new History();
+        h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm x' }));
+        const deny = ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x', notePrompt: true }, 1);
+        if (order === 'decided-first') h.record('s', deny);
+        h.record('s', ev('UserPromptSubmit', { text: message }, 2));
+        if (order === 'decided-last') h.record('s', deny);
+        h.record('s', ev('UserPromptSubmit', { text: 'Keep x' }, 3));
+        expect(h.items('s').some(i => i.kind === 'received')).toBe(true);
+        expect(h.items('s').at(-1)).toMatchObject({ kind: 'prompt', text: 'Keep x' });
+        expect(h.items('s').at(-1)).not.toHaveProperty('noteOf');
+      }
+    });
+
+    it('a helper\'s report or a shell command of the person\'s between the refusal and a prompt ends the wait too: both orders (review 05b623b0)', () => {
+      for (const between of ['report', 'shell'] as const) for (const order of ['decided-first', 'decided-last'] as const) {
+        const h = new History();
+        h.record('s', ev('UserPromptSubmit', { text: 'go' }));
+        h.record('s', ev('SubagentStart', { helperId: 'h1', text: 'look' }, 1));
+        h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm x' }, 2));
+        const deny = ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x', notePrompt: true }, 3);
+        if (order === 'decided-first') h.record('s', deny);
+        const report = '<agent-message from="h1">\n[Subagent hand-back] The text below is the final report of a subagent. The report follows:\n  found it\n</agent-message>';
+        if (between === 'report') h.record('s', ev('UserPromptSubmit', { text: report }, 4));
+        else h.recordShellTyped('s', 'ls', later(4), { midTurn: false });
+        if (order === 'decided-last') h.record('s', deny);
+        h.record('s', ev('UserPromptSubmit', { text: 'Keep x' }, 5));
+        expect(h.items('s').at(-1)).toMatchObject({ kind: 'prompt', text: 'Keep x' });
+        expect(h.items('s').at(-1), `${between} ${order}`).not.toHaveProperty('noteOf');
+      }
+    });
+
+    it('a helper\'s own stop submits nothing: the note is still linked, in both orders, wherever its report sits (review 891a9690)', () => {
+      const report = '<agent-message from="h1">\n[Subagent hand-back] The text below is the final report of a subagent. The report follows:\n  found it\n</agent-message>';
+      // P3-a: the helper stops while the dialog is open, then the real note. P3-b: it stopped before the request, and its
+      // hand-back is submitted between the refusal and a prompt with the note's words.
+      for (const scene of ['stop-during-dialog', 'stopped-before-then-hand-back'] as const) for (const order of ['decided-first', 'decided-last'] as const) {
+        const h = new History();
+        h.record('s', ev('UserPromptSubmit', { text: 'go' }));
+        h.record('s', ev('SubagentStart', { helperId: 'h1', text: 'look' }, 1));
+        if (scene === 'stopped-before-then-hand-back') h.record('s', ev('SubagentStop', { helperId: 'h1', tool: 'Explore', text: 'found it' }, 2));
+        h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm x' }, 3));
+        const deny = ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x', notePrompt: true }, 4);
+        if (order === 'decided-first') h.record('s', deny);
+        if (scene === 'stop-during-dialog') h.record('s', ev('SubagentStop', { helperId: 'h1', tool: 'Explore', text: 'found it' }, 5));
+        else h.record('s', ev('UserPromptSubmit', { text: report }, 5));
+        h.record('s', ev('UserPromptSubmit', { text: 'Keep x' }, 6));
+        if (order === 'decided-last') h.record('s', deny);
+        const last = h.items('s').filter(i => i.kind === 'prompt').at(-1)!;
+        expect(last).toMatchObject({ text: 'Keep x' });
+        const perm = h.items('s').find(i => i.kind === 'permission')!;
+        // A stop submits nothing: the prompt is the note. A hand-back was submitted first: it is not.
+        if (scene === 'stop-during-dialog') expect(last, `${scene} ${order}`).toMatchObject({ noteOf: perm.id });
+        else expect(last, `${scene} ${order}`).not.toHaveProperty('noteOf');
+      }
+    });
+
+    it('only the first prompt after the refusal can be its note: a later one with the same words is the person\'s (review e20bd80b)', () => {
+      // A plan refused with a note typed in its dialog (no prompt), then « Continue », then the same words as a prompt.
+      for (const order of ['decided-first', 'prompt-between'] as const) {
+        const h = new History();
+        h.record('s', ev('PermissionRequest', { tool: 'ExitPlanMode', text: '# Plan\n1. x' }));
+        h.record('s', ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x' }, 1)); // no notePrompt: typed in the dialog
+        h.record('s', ev('UserPromptSubmit', { text: 'Continue' }, 2));
+        h.record('s', ev('Stop', {}, 3));
+        h.record('s', ev('UserPromptSubmit', { text: 'Keep x' }, 4));
+        expect(h.items('s').filter(i => i.kind === 'prompt').map(p => p.kind === 'prompt' ? p.noteOf : 'x')).toEqual([undefined, undefined]);
+        // The same with a note that did go as a prompt, but another prompt came first: still none (both event orders).
+        const g = new History();
+        g.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm x' }));
+        if (order === 'decided-first') {
+          g.record('s', ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x', notePrompt: true }, 1));
+          g.record('s', ev('UserPromptSubmit', { text: 'Continue' }, 2));
+        } else {
+          g.record('s', ev('UserPromptSubmit', { text: 'Continue' }, 1));
+          g.record('s', ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x', notePrompt: true }, 2));
+        }
+        g.record('s', ev('UserPromptSubmit', { text: 'Keep x' }, 4));
+        expect(g.items('s').filter(i => i.kind === 'prompt').map(p => p.kind === 'prompt' ? p.noteOf : 'x')).toEqual([undefined, undefined]);
+      }
+    });
+  });
+
   it('a Decided keeps who decided on the permission, and none when it does not say', () => {
     const h = new History();
     h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm -rf dist' }));

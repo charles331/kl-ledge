@@ -5,7 +5,7 @@ import type { Projects, Session } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { Icon } from '@ledge/ui/ui/icons';
 import { useI18n } from '../../i18n/lang';
-import { commandsOf, folderChoices } from '../../openrig/model';
+import { commandsOf, coordinationOf, coordinatorRig, folderChoices, isRunning } from '../../openrig/model';
 import { SHELL_ICONS } from '../../shell/icons';
 import { prefAction, useDaemonPrefs } from '../openrig/prefs';
 import { rigErrorText } from '../rig/errors';
@@ -36,7 +36,8 @@ export function RigLaunchModal({ client, machines, machine: first, projects, ses
   const state = view.state;
   const error = view.error ?? (shown && !ready ? 'offline' : undefined);
   const daemonUp = state?.installed === true && state.daemon.state === 'running';
-  const kernelReady = daemonUp && state.kernel.state === 'ready';
+  // #163: the operator choice needs someone to receive the goal: the kernel, or the coordinator once it receives.
+  const kernelReady = daemonUp && (coordinationOf(state).mode === 'coordinator' ? state.coordinator?.state === 'ready' || isRunning(coordinatorRig(state)) : state.kernel.state === 'ready');
   // Nothing is asked of a stopped daemon (`daemon_stopped`): the specs are read once it runs.
   const specs = useRigSpecs(client, ready && daemonUp ? machine : null);
   const [prefs] = useDaemonPrefs(machine);

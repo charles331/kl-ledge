@@ -4,6 +4,45 @@
 const plural = (n: number, one: string, many: string) => (n <= 1 ? one : many);
 const list = (names: string[]) => names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} et ${names.at(-1)}`;
 
+/** Max's words, the base of Ledge's when the coordinator replaces him. */
+const maxCopy = {
+  title: 'Max', role: 'opérateur du kernel',
+  newGoal: 'Objectif',
+  goalPlaceholder: 'Un nouvel objectif pour Max…',
+  replyPlaceholder: 'Écrire à Max sur cet objectif…',
+  offlinePlaceholder: 'Reconnecte-toi pour écrire',
+  send: 'Envoyer à Max',
+  goalsLabel: 'Objectifs donnés à Max',
+  none: 'Aucun objectif pour l\'instant. Écris le premier ci-dessous.',
+  asks: 'Max te pose une question',
+  state: { sent: 'envoyé', taken: 'pris', asking: 'question', proposed: 'équipe proposée', running: 'en cours', done: 'fini', closed: 'clos' },
+  statePill: { sent: 'envoyé', taken: 'pris', asking: 'question', proposed: 'proposée', running: 'en cours', done: 'fini', closed: 'clos' },
+  since: (t: string) => `depuis ${t}`,
+  requestsNote: 'Les propositions et questions de Max attendent aussi dans les Demandes, en tête de Rigs, où elles se répondent.',
+  trail: {
+    sent: 'Tu l\'as donné', taken: 'Max l\'a pris', note: (text: string) => `Tu as écrit : « ${text} »`, handed: (to: string) => `passé à ${to}`, closed: 'clos'
+  },
+  taken: 'pris',
+  proposal: 'Équipe proposée',
+  proposalBody: 'Réponds dans les Demandes, en tête de Rigs : la même carte, les mêmes boutons.',
+  question: 'Max te pose une question',
+  questionBody: 'Réponds dans les Demandes, en tête de Rigs.',
+  seeAsk: 'Voir la demande',
+  partial: 'Les plus anciens ne sont pas montrés.',
+  errors: {
+    no_operator: { title: 'Le kernel n\'a pas d\'operator pour recevoir la demande.', body: 'Démarre le kernel, puis renvoie.' },
+    openrig_stopped: { title: (pc: string) => `OpenRig est arrêté sur ${pc}.`, body: 'Démarre OpenRig, puis renvoie.' },
+    unreachable: { title: 'Max ne répond pas.', body: 'Pas envoyé. Réessaie.' },
+    uncertain: { title: 'La demande est peut-être partie, sans confirmation.', body: 'La renvoyer est sans risque : Max ne la recevra pas deux fois.' },
+    refused: { title: 'Max a refusé la demande.', body: '' }
+  },
+  sendAgain: 'Renvoyer',
+  unsent: 'Pas envoyé : le PC ne répond pas.',
+  keeps: 'Le champ garde ton texte.',
+  sending: 'Envoi à Max…',
+  goalsUnavailable: 'Les objectifs de Max n\'ont pas pu être lus.'
+};
+
 export const rigsFr = {
   updatedAt: (t: string) => `mis à jour à ${t}`,
   openrig: 'OpenRig',
@@ -113,6 +152,7 @@ export const rigsFr = {
     'seat.set': (seat: string) => `Réglages de ${seat}…`, seats: (rig: string) => `Sièges de ${rig}…`,
     'daemon.start': () => 'Démarrage d\'OpenRig…', 'daemon.stop': () => 'Arrêt du daemon…', 'daemon.restart': () => 'Redémarrage du daemon…',
     'kernel.start': () => 'Démarrage du kernel…', 'kernel.stop': () => 'Arrêt du kernel…', 'kernel.restart': () => 'Redémarrage du kernel…',
+    'coordinator.enable': () => 'Activation du coordinateur…', 'coordinator.disable': () => 'Désactivation du coordinateur…', 'coordinator.start': () => 'Démarrage de la coordination…', 'coordinator.stop': () => 'Arrêt de la coordination…', 'coordinator.restart': () => 'Redémarrage de la coordination…',
     note: 'le rig répond quand c\'est fait',
     checking: 'Vérification de l\'appareil…'
   },
@@ -122,6 +162,7 @@ export const rigsFr = {
     'seat.set': (seat: string) => `Réglages de ${seat} enregistrés`,
     'daemon.start': () => 'OpenRig démarré', 'daemon.stop': () => 'Daemon arrêté', 'daemon.restart': () => 'Daemon redémarré',
     'kernel.start': () => 'Kernel démarré', 'kernel.stop': () => 'Kernel arrêté', 'kernel.restart': () => 'Kernel redémarré',
+    'coordinator.enable': () => 'Coordinateur activé', 'coordinator.disable': () => 'Coordinateur désactivé', 'coordinator.start': () => 'Coordination démarrée', 'coordinator.stop': () => 'Coordination arrêtée', 'coordinator.restart': () => 'Coordination redémarrée',
     snapshotFirst: 'snapshot pris avant',
     close: 'Fermer'
   },
@@ -129,7 +170,8 @@ export const rigsFr = {
   notDone: {
     'rig.stop': 'Pas arrêté', 'rig.restart': 'Pas redémarré', 'rig.start': 'Pas démarré', 'rig.snapshot': 'Pas de snapshot', 'rig.permissions': 'Pas appliqué', 'rig.policy': 'Pas appliqué',
     'seat.set': 'Pas enregistré', seats: 'Rien n\'a changé',
-    'daemon.start': 'Pas démarré', 'daemon.stop': 'Pas arrêté', 'daemon.restart': 'Pas redémarré', 'kernel.start': 'Pas démarré', 'kernel.stop': 'Pas arrêté', 'kernel.restart': 'Pas redémarré'
+    'daemon.start': 'Pas démarré', 'daemon.stop': 'Pas arrêté', 'daemon.restart': 'Pas redémarré', 'kernel.start': 'Pas démarré', 'kernel.stop': 'Pas arrêté', 'kernel.restart': 'Pas redémarré',
+    'coordinator.enable': 'Pas activé', 'coordinator.disable': 'Pas désactivé', 'coordinator.start': 'Pas démarré', 'coordinator.stop': 'Pas arrêté', 'coordinator.restart': 'Pas redémarré'
   },
   rejected: {
     confirm_required: 'Protège d\'abord tes accords depuis Réglages.',
@@ -250,42 +292,49 @@ export const rigsFr = {
     daemonNote: 'Arrêter le daemon arrête tous les rigs et le kernel. Ces deux choix vivent sur cet appareil ; Desktop garde les siens.'
   },
   /** §9: Max. */
-  max: {
-    title: 'Max', role: 'opérateur du kernel',
-    newGoal: 'Objectif',
-    goalPlaceholder: 'Un nouvel objectif pour Max…',
-    replyPlaceholder: 'Écrire à Max sur cet objectif…',
-    offlinePlaceholder: 'Reconnecte-toi pour écrire',
-    send: 'Envoyer à Max',
-    goalsLabel: 'Objectifs donnés à Max',
-    none: 'Aucun objectif pour l\'instant. Écris le premier ci-dessous.',
-    asks: 'Max te pose une question',
-    state: { sent: 'envoyé', taken: 'pris', asking: 'question', proposed: 'équipe proposée', running: 'en cours', done: 'fini', closed: 'clos' },
-    statePill: { sent: 'envoyé', taken: 'pris', asking: 'question', proposed: 'proposée', running: 'en cours', done: 'fini', closed: 'clos' },
-    since: (t: string) => `depuis ${t}`,
-    requestsNote: 'Les propositions et questions de Max attendent aussi dans les Demandes, en tête de Rigs, où elles se répondent.',
-    trail: {
-      sent: 'Tu l\'as donné', taken: 'Max l\'a pris', note: (text: string) => `Tu as écrit : « ${text} »`, handed: (to: string) => `passé à ${to}`, closed: 'clos'
+  max: maxCopy,
+  /** #163: the coordinator in place of the kernel and Max (docs/mockups/ledge-openrig-gate-board-flow.html §11: « Coordination », Ledge). Same shapes as
+   *  `kernelView` and `max`, in Ledge's name; Desktop's words (apps/desktop/src/i18n/fr.ts, openrig coordination). */
+  coordination: {
+    title: 'Coordination', backGoals: 'Retour à Ledge', back: 'Retour à la coordination',
+    sub: (seats: string[]) => `${seats.join(', ')} · le coordinateur d'OpenRig`,
+    empty: { body: 'Un rig est une équipe d\'agents. Ledge, le coordinateur, peut t\'aider à en composer un.', talk: 'Parler à Ledge' },
+    confirm: {
+      daemonStops: (rigs: number) => `${rigs === 0 ? 'La coordination s\'arrête' : rigs === 1 ? '1 rig et la coordination s\'arrêtent' : `${rigs} rigs et la coordination s'arrêtent`} avec lui.`,
+      stop: (pc: string) => `Arrêter la coordination sur ${pc} ?`,
+      restart: (pc: string) => `Redémarrer la coordination sur ${pc} ?`,
+      note: 'Arrêter ou redémarrer la coordination arrête Ledge : une équipe en cours de composition attend.'
     },
-    taken: 'pris',
-    proposal: 'Équipe proposée',
-    proposalBody: 'Réponds dans les Demandes, en tête de Rigs : la même carte, les mêmes boutons.',
-    question: 'Max te pose une question',
-    questionBody: 'Réponds dans les Demandes, en tête de Rigs.',
-    seeAsk: 'Voir la demande',
-    partial: 'Les plus anciens ne sont pas montrés.',
-    errors: {
-      no_operator: { title: 'Le kernel n\'a pas d\'operator pour recevoir la demande.', body: 'Démarre le kernel, puis renvoie.' },
-      openrig_stopped: { title: (pc: string) => `OpenRig est arrêté sur ${pc}.`, body: 'Démarre OpenRig, puis renvoie.' },
-      unreachable: { title: 'Max ne répond pas.', body: 'Pas envoyé. Réessaie.' },
-      uncertain: { title: 'La demande est peut-être partie, sans confirmation.', body: 'La renvoyer est sans risque : Max ne la recevra pas deux fois.' },
-      refused: { title: 'Max a refusé la demande.', body: '' }
+    view: {
+      role: 'Le coordinateur : un seul agent, Ledge, qui répartit le travail entre tes équipes et reçoit ce que recevait le kernel.',
+      max: 'Ledge',
+      lastMessage: (t: string | null) => (t ? `Ledge · dernier message · ${t}` : 'Ledge · dernier message'),
+      talk: 'Parler à Ledge',
+      stoppedTitle: 'La coordination est arrêtée.', stoppedBody: 'Ledge ne peut pas t\'aider à composer un rig.', startKernel: 'Démarrer la coordination',
+      daemonNote: 'Arrêter le daemon arrête tous les rigs et la coordination. Ces deux choix vivent sur cet appareil ; Desktop garde les siens.',
+      menu: { refresh: 'Actualiser', restart: 'Redémarrer la coordination', stop: 'Arrêter la coordination' }
     },
-    sendAgain: 'Renvoyer',
-    unsent: 'Pas envoyé : le PC ne répond pas.',
-    keeps: 'Le champ garde ton texte.',
-    sending: 'Envoi à Max…',
-    goalsUnavailable: 'Les objectifs de Max n\'ont pas pu être lus.'
+    goals: {
+      ...maxCopy,
+      title: 'Ledge', role: 'coordinateur',
+      goalPlaceholder: 'Un nouvel objectif pour Ledge…',
+      replyPlaceholder: 'Écrire à Ledge sur cet objectif…',
+      send: 'Envoyer à Ledge',
+      goalsLabel: 'Objectifs donnés à Ledge',
+      asks: 'Ledge te pose une question',
+      requestsNote: 'Les propositions et questions de Ledge attendent aussi dans les Demandes, en tête de Rigs, où elles se répondent.',
+      trail: { ...maxCopy.trail, taken: 'Ledge l\'a pris' },
+      question: 'Ledge te pose une question',
+      errors: {
+        ...maxCopy.errors,
+        no_operator: { title: 'La coordination n\'a pas d\'agent pour recevoir la demande.', body: 'Démarre la coordination, puis renvoie.' },
+        unreachable: { title: 'Ledge ne répond pas.', body: 'Pas envoyé. Réessaie.' },
+        uncertain: { title: 'La demande est peut-être partie, sans confirmation.', body: 'La renvoyer est sans risque : Ledge ne la recevra pas deux fois.' },
+        refused: { title: 'Ledge a refusé la demande.', body: '' }
+      },
+      sending: 'Envoi à Ledge…',
+      goalsUnavailable: 'Les objectifs de Ledge n\'ont pas pu être lus.'
+    }
   },
   readError: { unknown_rig: 'Ce rig n\'existe plus sur le PC.', not_installed: 'OpenRig n\'est pas installé sur le PC.', daemon_stopped: 'OpenRig est arrêté.', unavailable: 'OpenRig n\'a pas répondu à temps.' },
   /** Sessions › a rig's group (Q48): its rig opens in the Rigs tab. */

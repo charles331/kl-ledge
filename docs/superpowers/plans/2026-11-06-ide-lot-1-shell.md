@@ -8,7 +8,7 @@
 
 **Tech Stack:** React 19, TypeScript, `dockview-react` + `dockview-core` 8.6.1 (version du POC), vitest + Testing Library (jsdom), Playwright.
 
-**Spec:** [`docs/ide-workspace.md`](../../ide-workspace.md) (« La fenêtre », « Raccourcis »), [`docs/ide-workspace-plan.md`](../../ide-workspace-plan.md) (lot 1, D1, D3), [`docs/ide-workspace-l0.md`](../../ide-workspace-l0.md) (leçons du lot 0). Le prototype [`docs/mockups/ledge-ide-interactive.html`](../../mockups/ledge-ide-interactive.html) (v26) fait foi pour l'aspect.
+**Spec:** [`docs/ide-workspace/ide-workspace.md`](../../ide-workspace/ide-workspace.md) (« La fenêtre », « Raccourcis »), [`docs/ide-workspace/ide-workspace-plan.md`](../../ide-workspace/ide-workspace-plan.md) (lot 1, D1, D3), [`docs/ide-workspace/ide-workspace-l0.md`](../../ide-workspace/ide-workspace-l0.md) (leçons du lot 0). Le prototype [`docs/mockups/ledge-ide-interactive.html`](../../mockups/ledge-ide-interactive.html) (v26) fait foi pour l'aspect.
 
 ## Global Constraints
 
@@ -35,7 +35,7 @@
 ### Task 1: Le socle — modèle du lot 0, dockview, docs
 
 **Files:**
-- Add (déjà dans l'index du worktree) : `apps/desktop/src/workspace/model.ts`, `apps/desktop/test/workspace/model.test.ts`, `docs/ide-workspace.md`, `docs/ide-workspace-plan.md`, `docs/ide-workspace-l0.md`, `docs/mockups/ledge-ide-interactive.html`
+- Add (déjà dans l'index du worktree) : `apps/desktop/src/workspace/model.ts`, `apps/desktop/test/workspace/model.test.ts`, `docs/ide-workspace/ide-workspace.md`, `docs/ide-workspace/ide-workspace-plan.md`, `docs/ide-workspace/ide-workspace-l0.md`, `docs/mockups/ledge-ide-interactive.html`
 - Modify: `apps/desktop/package.json`, `pnpm-lock.yaml`
 
 **Interfaces:**

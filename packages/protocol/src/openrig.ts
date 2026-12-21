@@ -20,6 +20,19 @@ export type SeatPermissions = z.infer<typeof SeatPermissionsSchema>;
 
 /** The kernel's own rig, which OpenRig starts with its daemon unless told `--no-kernel`. */
 export const KERNEL_RIG = 'kernel';
+/** Max's session: the kernel's `operator.agent` seat, as OpenRig names it when Ledge cannot read the kernel's seats. */
+export const KERNEL_OPERATOR = 'operator-agent@kernel';
+
+/** The harness a seat runs on. */
+const RuntimeSchema = z.enum(['claude-code', 'codex']);
+export type Runtime = z.infer<typeof RuntimeSchema>;
+
+/** The coordinator replaces the kernel as the OpenRig agent that answers Ledge (#163): the rig it lives in, its seat, its logical id, and
+ *  the OpenRig config key that names the seat receiving the operator's messages. */
+export const COORDINATOR_RIG = 'ledge';
+export const COORDINATOR_SEAT = 'coord-agent@ledge';
+export const COORDINATOR_ID = 'coord.agent';
+export const RECEIVER_KEY = 'agents.operator_session';
 
 /** An OpenRig snapshot's id: a ULID, as `rig restore` takes it (never a leading `-`, which `rig` would read as a flag). */
 export const RigSnapshotIdSchema = z.string().regex(/^[0-9A-Z]{26}$/, 'not a snapshot id');
@@ -56,9 +69,18 @@ export const OpenRigStateSchema = z.object({
     /** When the running daemon started (ISO), from OpenRig's `daemon.json`. */ startedAt: z.string().optional() }),
   kernel: z.object({ state: RigKernelStateSchema }),
   rigs: z.array(RigSchema),
+  /** The seat OpenRig sends the operator's messages to (the value of `agents.operator_session`), when one is set. */ receiver: z.string().min(1).optional(),
+  /** The coordinator's rig, when the daemon reports it. */
+  coordinator: z.object({ state: RigKernelStateSchema, runtime: RuntimeSchema.optional(), model: z.string().nullable().optional() }).optional(),
   /** When it was read (ISO). */ at: z.string()
 });
 export type OpenRigState = z.infer<typeof OpenRigStateSchema>;
+
+/** The seat Ledge's requests go to (#163): the receiver OpenRig is configured with (the coordinator once it is enabled), else the kernel's
+ *  `operator.agent` seat (Max); null when there is neither. Goals, missions and every front follow this one rule. */
+export function operatorOf(state: OpenRigState): string | null {
+  return state.receiver ?? state.rigs.find(r => r.name === KERNEL_RIG)?.nodes.find(n => n.logicalId === 'operator.agent')?.session ?? null;
+}
 
 /** What Ledge can do to OpenRig on a machine. The rig ones name it in `rig`. */
 /** OpenRig's built-in permission policies (`builtin:<name>`): `auto` Claude's auto mode, `yolo` no prompt at all, `open` / `standard`
@@ -76,6 +98,12 @@ const OpenRigActionUnion = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('kernel.start') }),
   z.object({ kind: z.literal('kernel.stop') }),
   z.object({ kind: z.literal('kernel.restart') }),
+  /** The coordinator replaces the kernel: `enable` brings its rig up and hands the operator's messages to it, `disable` gives them back to the kernel. */
+  z.object({ kind: z.literal('coordinator.enable'), runtime: RuntimeSchema, model: ModelIdSchema.optional(), cwd: z.string().min(1).max(4096).optional() }),
+  z.object({ kind: z.literal('coordinator.disable') }),
+  z.object({ kind: z.literal('coordinator.start') }),
+  z.object({ kind: z.literal('coordinator.stop') }),
+  z.object({ kind: z.literal('coordinator.restart') }),
   /** `snapshot`: brings the rig back from that snapshot (`rig restore <id> --rig <rig>`); without it, from the last usable one (`rig up --existing`). */
   z.object({ kind: z.literal('rig.start'), rig: RigNameSchema, snapshot: RigSnapshotIdSchema.optional(),
     /** Seats (`pod.member`, logical ids) that start fresh instead of resuming their session (`rig up --existing --fresh …`, lot 7d); not with `snapshot`. */
@@ -127,7 +155,9 @@ export const OpenRigDoneSchema = z.object({
   commands: z.array(z.string()), output: z.string().optional(), error: z.string().optional(),
   /** On a failed `rig.permissions` or `rig.policy`: how many seats (in order) went through before the one that failed. For `rig.policy`,
    *  the failed seat may already have lost its explicit selection (`--mode inherit` ran, `policy apply` did not). */
-  completed: z.number().int().min(0).optional()
+  completed: z.number().int().min(0).optional(),
+  /** On a coordinator switch: the check that followed it. `failed` names the step that did not hold, `step` the command that was running. */
+  check: z.object({ ok: z.boolean(), failed: z.enum(['coordinator', 'receiver', 'kernel', 'round_trip']).optional(), step: z.number().int().min(0).optional() }).optional()
 });
 /** A rig's topology (lot 7a): one seat of a pod, keyed by `logicalId` (`dev.build`). `status` is OpenRig's own word (`running`,
  *  `exited`…; `unknown` when only the spec could be read); `attention` is its `needsAttention`; `role` the agent spec it runs
@@ -228,6 +258,11 @@ export function rigCommands(a: OpenRigAction, specPolicies?: Record<string, stri
     case 'kernel.start': return [up(KERNEL_RIG)];
     case 'kernel.stop': return [down(KERNEL_RIG)];
     case 'kernel.restart': return [down(KERNEL_RIG, { snapshot: true }), up(KERNEL_RIG)];
+    case 'coordinator.start': return [up(COORDINATOR_RIG)];
+    case 'coordinator.stop': return [down(COORDINATOR_RIG)];
+    case 'coordinator.restart': return [down(COORDINATOR_RIG, { snapshot: true }), up(COORDINATOR_RIG)];
+    // The daemon plans these with context (`coordinatorSwitchCommands`).
+    case 'coordinator.enable': case 'coordinator.disable': return [];
     case 'rig.start': return [a.snapshot ? ['restore', a.snapshot, '--rig', a.rig] : a.fresh ? ['up', a.rig, '--existing', '--fresh', ...a.fresh, '--yes', '--json'] : up(a.rig)];
     case 'rig.snapshot': return [['snapshot', a.rig]];
     case 'rig.stop': return [down(a.rig, a)];
@@ -249,6 +284,26 @@ export function rigCommands(a: OpenRigAction, specPolicies?: Record<string, stri
       ];
     }
   }
+}
+
+/**
+ * The commands of a switch to or from the coordinator. `enable`: the coordinator's rig comes up from `ctx.specPath`, the receiver is declared,
+ * the kernel's open operator rows (`ctx.rows`) go to the coordinator, then the kernel stops. `disable` does the reverse, the kernel first:
+ * the coordinator's open rows (`ctx.rows`) go back to Max (`ctx.operator`, else `operator-agent@kernel`) before its rig stops.
+ */
+export function coordinatorSwitchCommands(a: { kind: 'coordinator.enable' | 'coordinator.disable' }, ctx: { specPath: string; rows: string[]; operator?: string }): string[][] {
+  if (a.kind === 'coordinator.disable') return [
+    ['up', KERNEL_RIG, '--existing', '--yes', '--json'],
+    ['config', 'reset', RECEIVER_KEY],
+    ...ctx.rows.map(row => ['queue', 'fallback', row, '--destination', ctx.operator ?? KERNEL_OPERATOR, '--reason', 'back to the kernel']),
+    ['down', COORDINATOR_RIG, '--snapshot', '--json']
+  ];
+  return [
+    ['up', ctx.specPath, '--yes', '--json'],
+    ['config', 'set', RECEIVER_KEY, COORDINATOR_SEAT],
+    ...ctx.rows.map(row => ['queue', 'fallback', row, '--destination', COORDINATOR_SEAT, '--reason', 'coordinator replaces the kernel']),
+    ['down', KERNEL_RIG, '--snapshot', '--json']
+  ];
 }
 
 /** How a command reads in a front: `rig down starter --snapshot`, without the `--json` Ledge adds for itself. */
@@ -290,7 +345,6 @@ export const OpenRigSpecListSchema = z.object({
 
 /** A role as `pod.member`. */
 export const RigRoleSchema = z.string().min(3).max(201).regex(/^[A-Za-z0-9][A-Za-z0-9_-]*\.[A-Za-z0-9][A-Za-z0-9_-]*$/, 'not a role');
-const RuntimeSchema = z.enum(['claude-code', 'codex']);
 /** What the launch form asks for. `seats`: how many of each role (1 when absent, 0 drops it); `runtimes` / `models` replace the spec's
  *  for a role; `delegation`: how added seats delegate (`pairs`: build-2 → review-2, `all`: each to each); `save`: keep the composed
  *  spec in the person's OpenRig library; `plan`: check only (`rig up --plan`). */
@@ -493,7 +547,8 @@ export type OpenRigAnswered = z.infer<typeof OpenRigAnsweredSchema>;
 
 // ── Lot 2 : the goal written to Ledge, Max proposes the team (docs/vision/ledge-goal-contract.md) ──
 
-/** Why a goal (or a word to Max about it) did not go: `no_operator` there is no Max (the kernel does not run, or has no operator.agent);
+/** Why a goal (or a word to Max about it) did not go: `no_operator` there is no one to receive it (no receiver configured, and the kernel
+ *  does not run or has no operator.agent: `operatorOf` is null);
  *  `uncertain` it may have gone (sending the same id again is safe); the others as for an answer. */
 export const GoalErrorSchema = z.enum(['no_operator', 'openrig_stopped', 'unreachable', 'uncertain', 'refused', 'offline', 'outdated']);
 export type GoalError = z.infer<typeof GoalErrorSchema>;

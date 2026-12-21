@@ -1,5 +1,5 @@
 /**
- * The IDE's secondary windows (lot 9, docs/ide-workspace-plan.md 3.1): dockview popouts of the same document. Each holds one
+ * The IDE's secondary windows (lot 9, docs/ide-workspace/ide-workspace-plan.md 3.1): dockview popouts of the same document. Each holds one
  * group (jde, 2026-11-09, option A). The page is opened by `window.open` (dockview's `addPopoutGroup`); in Tauri the main
  * window answers it with a real window in the same WebView2 environment, labelled after the model's window id, so the
  * window-state plugin keeps its screen and size.

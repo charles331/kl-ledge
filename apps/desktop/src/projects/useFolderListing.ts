@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { useI18n } from '../i18n/lang';
 
+/** A Git repository among a folder's subfolders: its branch, and its origin normalised when the daemon gives one (#160). */
+export interface ListedRepo { branch: string; remote?: string }
+
 export type Listing =
   | { status: 'loading' }
-  | { status: 'ready'; path: string; parent: string | null; entries: string[]; repos: ReadonlyMap<string, string> }
+  | { status: 'ready'; path: string; parent: string | null; entries: string[]; repos: ReadonlyMap<string, ListedRepo> }
   | { status: 'error'; message: string };
 
 /** How long a listing may take: an older daemon drops the requestId, and the fleet relays no answer without it. */
@@ -29,7 +32,7 @@ export function useFolderListing(client: DaemonClient, machine: string | null, p
       if (m.type !== 'folder.listing' || m.requestId !== requestId) return;
       settle(m.error !== undefined
         ? { status: 'error', message: m.error }
-        : { status: 'ready', path: m.path, parent: m.parent, entries: m.entries, repos: new Map((m.repos ?? []).map(r => [r.name, r.branch])) });
+        : { status: 'ready', path: m.path, parent: m.parent, entries: m.entries, repos: new Map((m.repos ?? []).map(r => [r.name, { branch: r.branch, ...(r.remote ? { remote: r.remote } : {}) }])) });
     });
     const timer = setTimeout(() => settle({ status: 'error', message: timeout }), LISTING_TIMEOUT_MS);
     client.send({ type: 'folder.list', ...(path === undefined ? {} : { path }), machineId: machine, requestId });

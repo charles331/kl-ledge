@@ -106,13 +106,31 @@ button.cw-file { display: inline-flex; align-items: center; gap: 7px; height: 30
 
 /* An answer the person gave to a request: on their side. */
 .cw-decision { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.cw-decision-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 82%; min-height: 30px; padding: 0 12px; border: 1px solid var(--at-line2); border-radius: 12px 12px 5px 12px; font-size: 12.5px; }
-.cw-decision-chip b { flex: none; font-weight: 500; color: var(--success); }
-.cw-decision.deny .cw-decision-chip b { color: var(--danger-text); }
-.cw-decision.unknown .cw-decision-chip b { color: var(--at-ink2); }
-.cw-decision-chip code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--at-ink2); }
-.cw-decision.plan .cw-decision-chip > span { flex: none; color: var(--at-ink2); }
-.cw-decision.plan .cw-decision-chip > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+/* The decision card (issue #64, docs/mockups/ledge-decision-mode.md §1): green for allowed and approved, red for denied,
+   no colour for « Répondu dans le terminal ». */
+.decision-row.dc-row { padding: 0; }
+.dc-card { --tone: var(--success); display: flex; flex-direction: column; gap: 6px; width: min(520px, 82%); padding: 9px 12px 8px; border: 1px solid color-mix(in srgb, var(--tone) 35%, var(--at-line2)); border-radius: 14px 14px 5px 14px; background: color-mix(in srgb, var(--tone) 7%, var(--at-pane)); font-size: 12.5px; line-height: 18px; color: var(--at-ink); }
+.dc-card[data-tone=bad] { --tone: var(--danger-text); }
+.dc-card[data-tone=none] { border-color: var(--at-line2); background: var(--at-pane); }
+.dc-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dc-head b { font-weight: 600; color: var(--tone); }
+.dc-card[data-tone=none] .dc-head b, .dc-card[data-tone=none] .dc-mark { color: var(--at-ink2); }
+.dc-mark { display: inline-flex; color: var(--tone); }
+.dc-dim { color: var(--at-ink2); }
+.dc-textbox { padding: 6px 9px; border-radius: 8px; background: var(--at-well); }
+.dc-text { display: block; background: none; font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--at-ink); }
+.dc-text.folded { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dc-plan { margin: 0; font-weight: 500; }
+.dc-link { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--at-ink2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.dc-link:hover { color: var(--at-ink); }
+.dc-more { align-self: flex-start; }
+.dc-note { padding: 6px 9px; border-left: 2px solid color-mix(in srgb, var(--tone) 50%, transparent); }
+.dc-note small { display: block; font-size: 11px; color: var(--at-ink2); }
+.dc-note p { margin: 2px 0 0; white-space: pre-wrap; }
+.dc-foot { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--at-line); font-size: 12px; color: var(--at-ink2); }
+.dc-scope { display: inline-flex; align-items: center; gap: 5px; }
+.dc-gauge { display: inline-flex; color: var(--danger-text); }
+.dc-sp { flex: 1; }
 
 /* A subagent it launched: one row that opens its thread. */
 button.cw-helper { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 12px; border: 1px solid var(--at-line); border-radius: 12px; background: var(--at-card); color: var(--at-ink); text-align: left; cursor: pointer; }
@@ -308,3 +326,93 @@ button.cw-send.stop i { width: 10px; height: 10px; border-radius: 3px; backgroun
 .auto-denied-line code { padding: 0 5px; border-radius: 5px; background: var(--at-well); font-size: 12px; overflow-wrap: anywhere; }
 .auto-denied-line small { display: block; font-size: 12px; color: var(--at-ink2); }
 .cw-decision.auto-denied .cw-time { align-self: flex-start; }
+
+/* ---------- Active subagents dock above the reply field (docs/mockups/ledge-subagents-dock.html, Variant A) ---------- */
+.session-reply > .sa-dock {
+  position: relative; z-index: 1;
+  width: calc(100% - 20px); max-width: 740px; margin: 0 auto -1px;
+  border: 1px solid var(--at-line2, var(--input)); border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background: var(--at-side, var(--card));
+  overflow: hidden;
+}
+.session-reply > .sa-dock.detached {
+  width: 100%; max-width: 760px; margin: 0 auto 6px;
+  border-bottom: 1px solid var(--at-line2, var(--input));
+  border-radius: 12px;
+}
+.ide-reply.session-reply > .sa-dock { width: auto; max-width: none; margin: 6px 22px -7px; }
+.ide-reply.session-reply > .sa-dock.detached { margin: 6px 12px 0; }
+:root[data-skin="atelier"] .ide-reply.session-reply > form { z-index: 2; }
+
+.sa-head {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; min-height: 34px; padding: 0 10px 0 12px;
+  color: var(--at-ink, var(--foreground)); font-size: 12px; text-align: left; cursor: pointer;
+  transition: background-color .12s;
+}
+.sa-head:hover { background: var(--at-line, var(--accent)); }
+.sa-head:focus-visible, .sa-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.sa-ico { flex: none; display: inline-flex; color: var(--at-ink2, var(--muted-foreground)); }
+.sa-head strong { flex: none; font-weight: 600; font-size: 12px; }
+.sa-summary {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+  overflow: hidden; white-space: nowrap; font-size: 12px; color: var(--at-ink2, var(--muted-foreground));
+}
+.sa-pill {
+  flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 7px;
+  border-radius: 8px; font-size: 10.5px; font-weight: 500; white-space: nowrap;
+}
+.sa-pill.working { color: var(--info); background: color-mix(in srgb, var(--info) 12%, transparent); }
+.sa-pill.urgent { color: var(--at-coral, var(--danger-text)); background: color-mix(in srgb, var(--at-coral, var(--danger-text)) 16%, transparent); }
+.sa-pill.bg { color: var(--at-ink2, var(--muted-foreground)); background: var(--at-line, var(--muted)); }
+.sa-folded-names { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sa-chev { flex: none; display: inline-flex; color: var(--at-ink2, var(--muted-foreground)); transition: transform .15s ease; }
+.sa-dock.folded .sa-chev { transform: rotate(-90deg); }
+
+.sa-list {
+  list-style: none; margin: 0; padding: 0;
+  border-top: 1px solid var(--at-line, var(--border));
+  max-height: 156px; overflow-y: auto;
+}
+.sa-row {
+  display: flex; align-items: center; gap: 9px;
+  width: 100%; min-height: 36px; padding: 4px 10px 4px 12px;
+  border-top: 1px solid var(--at-line, var(--border));
+  color: var(--at-ink, var(--foreground)); font-size: 12.5px; text-align: left; cursor: pointer;
+  transition: background-color .1s;
+}
+.sa-list > li:first-child > .sa-row { border-top: 0; }
+.sa-row:hover { background: color-mix(in srgb, var(--at-raise, var(--accent)) 65%, transparent); }
+.sa-row.is-active { background: color-mix(in srgb, var(--info) 10%, transparent); }
+.sa-row.is-urgent { background: color-mix(in srgb, var(--at-coral, var(--danger-text)) 8%, transparent); }
+.sa-row-mark { flex: none; width: 16px; display: inline-flex; align-items: center; justify-content: center; }
+.sa-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+.sa-dot.approval { background: var(--at-coral, var(--danger-text)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--at-coral, var(--danger-text)) 22%, transparent); }
+.sa-dot.question { background: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 22%, transparent); }
+.sa-dot.error { width: auto; height: auto; color: var(--danger-text); font-size: 11px; font-weight: 700; line-height: 1; }
+.sa-row-name { flex: none; max-width: 140px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sa-row-act { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--at-ink2, var(--muted-foreground)); }
+.sa-row-act code { font-size: 11.5px; color: var(--at-ink, var(--foreground)); }
+.sa-row.is-urgent .sa-row-act { color: var(--at-coral, var(--danger-text)); font-weight: 500; }
+.sa-row-time { flex: none; font-size: 11px; color: var(--at-ink2, var(--muted-foreground)); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sa-row-go { flex: none; display: inline-flex; color: var(--at-ink2, var(--muted-foreground)); opacity: .6; transition: transform .12s, opacity .12s; }
+.sa-row:hover .sa-row-go { opacity: 1; transform: translateX(2px); }
+@media (prefers-reduced-motion: reduce) { .sa-chev, .sa-row-go { transition: none; } }
+
+/* ---------- Subagent thread in the side pane (HelperPane, D6) ---------- */
+.helper-pane-head .helper-pane-title { display: inline-flex; align-items: center; gap: 8px; }
+.helper-pane-ico { flex: none; display: inline-flex; color: var(--at-ink2, var(--muted-foreground)); }
+.helper-pane-full { flex: none; margin-right: 4px; font-size: 11.5px; }
+.helper-pane-body { padding: 14px 18px 24px; }
+.helper-pane-body .cw { max-width: none; padding: 0; }
+.helper-pane-body .cw-side { display: none; }
+.helper-pane-foot {
+  flex: none; padding: 8px 14px; border-top: 1px solid var(--at-line, var(--border));
+  background: var(--at-side, var(--sidebar)); font-size: 11.5px; color: var(--at-ink2, var(--muted-foreground));
+}
+
+
+/* A change of the agent's mode (issue #64 lot 3): the « Rattaché à Ledge » line, with the mode's sign. */
+.mode-line > span { display: inline-flex; align-items: center; gap: 6px; }
+.mode-line-mark { display: inline-flex; color: var(--foreground); }

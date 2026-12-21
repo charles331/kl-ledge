@@ -9,10 +9,11 @@ import { ATTACHMENTS_MAX, AttachmentCaptureSchema, AttachmentDataSchema, Attachm
 import { ReposInspectSchema, ReposInfoSchema } from './repos.js';
 import { SessionCommandsSchema, SessionCommandsListingSchema } from './commands.js';
 import { ModelsListSchema, ModelsListingSchema, ModelIdSchema, EffortSchema, SessionModelAcceptedSchema } from './models.js';
+import { SessionModeSchema, SessionModeChangedSchema } from './modes.js';
 import { ReposScanSchema, ReposFoundSchema } from './scan.js';
 import { RigSeatNameSchema, OpenRigGraphSchema, OpenRigGraphStateSchema, OpenRigSnapshotsSchema, OpenRigSnapshotListSchema, OpenRigPermissionsSchema, OpenRigPermissionListSchema, OpenRigActSchema, OpenRigGoalRepliedSchema, OpenRigGoalReplySchema, OpenRigGoalSendSchema, OpenRigGoalSentSchema, OpenRigGoalsChangedSchema, OpenRigGoalsSchema, OpenRigMissionsChangedSchema, OpenRigMissionsSchema, OpenRigAnswerSchema, OpenRigAnsweredSchema, OpenRigAsksChangedSchema, OpenRigAsksSchema, OpenRigDoneSchema, OpenRigLaunchedSchema, OpenRigLaunchSchema, OpenRigReseatedSchema, OpenRigSeatsSchema, OpenRigSpecListSchema, OpenRigSpecsSchema, OpenRigStateMessageSchema, OpenRigStatusSchema } from './openrig.js';
 import { OpenRigRowSchema, OpenRigRowStateSchema, OpenRigQueueSchema, OpenRigQueueStateSchema } from './rigMessages.js';
-import { OpenRigRoleDetailSchema, OpenRigRoleDuplicateSchema, OpenRigRoleDuplicatedSchema, OpenRigRoleFileContentSchema, OpenRigRoleFileSchema, OpenRigRoleListSchema, OpenRigRoleSchema, OpenRigRolesSchema } from './openrigRoles.js';
+import { OpenRigRoleDetailSchema, OpenRigRoleDuplicateSchema, OpenRigRoleDuplicatedSchema, OpenRigRoleFileContentSchema, OpenRigRoleFileSchema, OpenRigRoleListSchema, OpenRigRoleSchema, OpenRigRolesSchema, OpenRigRoleWriteSchema, OpenRigRoleWrittenSchema } from './openrigRoles.js';
 import { DocumentReadSchema, DocumentContentSchema, DocumentErrorSchema } from './documents.js';
 import { BrowserEnableSchema, BrowserEnabledSchema, BrowserFrameSchema, BrowserLiveSchema, BrowserUnwatchSchema, BrowserWatchSchema } from './browser.js';
 import { TermExitSchema, TermInputSchema, TermOpenedSchema, TermOutputSchema, TermResizeSchema, TermShellSchema, TermSizeSchema, TermUnwatchSchema, TermWatchSchema } from './term.js';
@@ -20,7 +21,7 @@ import { SshAliasSchema } from './ssh.js';
 import { MachinesSchema } from './machines.js';
 import { PeerNameSchema, PeerStatusSchema } from './peer.js';
 import { IslandPrefsSchema } from './island.js';
-import { ProjectsSchema, SESSION_ORDER_MAX } from './projects.js';
+import { ProjectsSchema, SeenCloneSchema, SEEN_CLONES_MAX, SESSION_ORDER_MAX } from './projects.js';
 import { ThreadItemSchema } from './thread.js';
 import { DecidedBySchema, DecisionSchema, NOTE_MAX } from './decisions.js';
 import { DeviceNameSchema, MobileRecoveryEventSchema, MobileStateSchema, RelayUrlSchema } from './mobile.js';
@@ -38,7 +39,7 @@ export const PROTOCOL_PORT = 47831;
 export { RefusalCodeSchema, type RefusalCode } from './refusal.js';
 
 export const SessionEventSchema = z.object({
-  name: z.enum(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd', 'PaneChanged', 'PaneGone', 'PanePrompt', 'PaneIdle', 'InjectFailed', 'Decided', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PaneTitle', 'Renamed', 'NativeRequest', 'AgentMessage', 'QueueUpdate', 'PaneUnreadable', 'PaneReadable',
+  name: z.enum(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd', 'PaneChanged', 'PaneGone', 'PanePrompt', 'PaneIdle', 'InjectFailed', 'Decided', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PaneTitle', 'Renamed', 'NativeRequest', 'AgentMessage', 'QueueUpdate', 'PaneUnreadable', 'PaneReadable', 'PaneMode',
     /** Claude Code: an MCP server's form or link (`tool` the server, `toolInput` its mode, link and fields), its answer (`text`: accept,
      *  decline or cancel, never what was typed), a call auto mode refused. */
     'Elicitation', 'ElicitationResult', 'PermissionDenied']),
@@ -103,6 +104,13 @@ export const SessionEventSchema = z.object({
   byClose: z.literal(true).optional(),
   /** Decided: who answered, when the daemon typed it (absent: answered in the terminal, or an older daemon). */
   by: DecidedBySchema.optional(),
+  /** A hook's `permission_mode` (Claude Code, Codex); PaneMode: the mode the pane's mode line shows, in the same words. */
+  permissionMode: z.string().max(40).optional(),
+  /** Decided: the note the daemon typed with a `deny` (not set when it could not be typed). */
+  note: z.string().max(NOTE_MAX).optional(),
+  /** Decided: that note went to the agent as its next prompt, after the refusal (Claude Code's and Codex's key plans); a plan's
+   *  note in Claude Code, Cursor's and agy's are typed in the dialog and make no prompt. */
+  notePrompt: z.literal(true).optional(),
   /** The agent's own session id when the hook names it, so the daemon can resume that conversation. */
   agentSessionId: z.string().optional()
 });
@@ -131,6 +139,7 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Answers `session.commands`: the slash commands a session's agent offers. */ commands: z.boolean().optional(),
   /** Takes `/peer` links and answers `peer.status` and `peer.name.set` (cross-machine sessions, spec 2026-12-02). */ peer: z.boolean().optional(),
   /** Takes `approval` on an OMP `session.launch` (auto mode). */ ompApproval: z.boolean().optional(),
+  /** Takes `projects.clones` (#160): a client (the fleet) sends it only when this is set. */ clones: z.boolean().optional(),
   /** Follows Antigravity CLI (`agy`) sessions: a `session.launch` with `tool: 'agy'` is understood (an older daemon refuses it). */ agy: z.boolean().optional(),
   /** Its home folder, so a client shows the folders under it as `~` (absent from older daemons). */ home: z.string().optional(), mobile: z.boolean().optional(),
   /** Answers `openrig.status` and `openrig.act`: drives OpenRig on its machine. */ openrig: z.boolean().optional(),
@@ -144,6 +153,7 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Answers `openrig.asks` and `openrig.answer`: what OpenRig asks the person, and their answers (« À toi »). */ openrigAsks: z.boolean().optional(),
   /** Answers `openrig.goal.send`, `openrig.goals` and `openrig.goal.reply`: goals given to Max (lot 2). */ openrigGoals: z.boolean().optional(),
   /** Answers `openrig.missions`: the operator's thread's « Missions » card (#54). */ openrigMissions: z.boolean().optional(),
+  /** Answers `openrig.role.write`: writes the coordinator's role (#163). */ openrigRoleWrite: z.boolean().optional(),
   /** Takes `session.broadcast` (its `ledge bridge` too, on this machine): a client sends it only when this is set. */ broadcast: z.boolean().optional(),
   /** Sends `browser.live` and answers `browser.watch`, `browser.unwatch` and `browser.enable`: the agent's browser, live. */ browserLive: z.boolean().optional(),
   /** Answers `term.watch` and `term.shell`: the pane and the shells as a tmux control stream, xterm.js the only emulator. */ terminalStream: z.boolean().optional(),
@@ -175,6 +185,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   TermSizeSchema,
   TermExitSchema,
   SessionModelAcceptedSchema,
+  SessionModeChangedSchema,
   DocumentContentSchema,
   DocumentErrorSchema,
   AttachmentStoredSchema,
@@ -199,6 +210,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   OpenRigRoleDetailSchema,
   OpenRigRoleFileContentSchema,
   OpenRigRoleDuplicatedSchema,
+  OpenRigRoleWrittenSchema,
   OpenRigAsksChangedSchema,
   OpenRigAnsweredSchema,
   OpenRigGoalSentSchema,
@@ -230,7 +242,9 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
    *  never in an `error` message, which the launch form reads as a failed launch. */
   z.object({ type: z.literal('folder.listing'), path: z.string(), parent: z.string().nullable(), entries: z.array(z.string()), error: z.string().optional(),
     /** The request this answers, when it carried one. */ requestId: z.string().optional(),
-    /** Those `entries` that are Git repositories, with their branch (the short commit when HEAD is detached). */ repos: z.array(z.object({ name: z.string(), branch: z.string() })).optional() }),
+    /** Those `entries` that are Git repositories, with their branch (the short commit when HEAD is detached) and (#160) their
+     *  origin normalised like `FoundRepo.remote`, absent without one or from an older daemon. */
+    repos: z.array(z.object({ name: z.string(), branch: z.string(), remote: z.string().optional() })).optional() }),
   /** What an `action.run` came to: `row` the action as the daemon resolved it (its summary, its risk); `reason` why it was not
    *  done, with `code` (`refused`: not possible now; `agent`: a session may not run it; `confirm_required`: destructive, ask
    *  again; `failed`: the handler turned it down; a free string, as an `error`'s). */
@@ -249,7 +263,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('island'), prefs: IslandPrefsSchema.nullable() }),
   /** Mobile access (lot 3), after the island in each snapshot and on every change. Local clients only. */
   z.object({ type: z.literal('mobile'), state: MobileStateSchema }),
-  /** A passkey recovery as it happens (docs/mobile-passkey-recover-contract.md), for the local fronts' toast; the lasting trace is in `mobile`. */
+  /** A passkey recovery as it happens (docs/contracts/mobile-passkey-recover-contract.md), for the local fronts' toast; the lasting trace is in `mobile`. */
   z.object({ type: z.literal('mobile.recovery') }).merge(MobileRecoveryEventSchema),
   /** The sessions a phone types into (« Téléphone au clavier »), after each snapshot and each change; `device` is its label. */
   z.object({ type: z.literal('terminal.holders'), holds: z.array(z.object({ id: z.string(), device: z.string() })) }),
@@ -332,6 +346,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   OpenRigRoleSchema,
   OpenRigRoleFileSchema,
   OpenRigRoleDuplicateSchema,
+  OpenRigRoleWriteSchema,
   OpenRigAsksSchema,
   OpenRigAnswerSchema,
   OpenRigGoalSendSchema,
@@ -392,6 +407,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   /** Changes a live session's model and effort (#58, lot 2), `null` for the agent's own default: the daemon restarts the
    *  agent on the same conversation with them, at once when the session is free, else at its next free moment. */
   z.object({ type: z.literal('session.model'), id: z.string(), model: ModelIdSchema.nullable(), effort: EffortSchema.nullable() }),
+  /** Issue #64 lot 3: switch a Claude Code session's permission mode (Shift+Tab in its terminal). */
+  SessionModeSchema,
   /** Deletes a session for good, archived or not. */
   z.object({ type: z.literal('session.delete'), id: z.string() }),
   /** The user names the session's topic from the overlay (500 characters at most, the hook's prompt cap); an empty topic hands back to the automatic sources. */
@@ -424,6 +441,10 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('machines.set'), machines: MachinesSchema }),
   /** Replaces the local daemon's projects and rules as a whole; refused unless valid. */
   z.object({ type: z.literal('projects.set'), projects: ProjectsSchema }),
+  /** Issue #160: the repositories the sessions of every machine show (seenClones), merged by the local daemon into its projects as
+   *  they are (withFoundClones), never a whole set that could undo an edit; answered by `projects` when something changed. Sent
+   *  only to a daemon whose snapshot says `clones`. */
+  z.object({ type: z.literal('projects.clones'), clones: z.array(SeenCloneSchema).max(SEEN_CLONES_MAX) }),
   /** Issue #16: one project's sessions' order (its id, or NO_PROJECT ''), as session keys (placeSessions); answered by `projects`. */
   z.object({ type: z.literal('sessions.order'), project: z.string().max(64), ids: z.array(z.string().min(1).max(300)).max(SESSION_ORDER_MAX) }),
   /** Replaces the island's settings as a whole; refused unless valid. */

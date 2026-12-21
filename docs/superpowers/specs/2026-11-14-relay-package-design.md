@@ -159,7 +159,7 @@ left to the builder, as long as Railway's behaviour and variables do not change.
   (`relay.example.com { reverse_proxy 127.0.0.1:8787 }`), a systemd unit, then in Ledge Desktop: Réglages › Accès
   mobile › relay address. The Railway runbook stays as the owner's production section.
 - The package's npm README is that section.
-- `docs/ledge-guide.md`: one line in Ledge mobile pointing to self-hosting.
+- `docs/guides/ledge-guide.md`: one line in Ledge mobile pointing to self-hosting.
 
 ### Tests
 

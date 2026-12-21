@@ -42,7 +42,7 @@ const Fingerprint = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
 const B64U = z.string().regex(/^[A-Za-z0-9_-]*$/);
 
 /**
- * Why the PC refused a passkey recovery (`recover_no`), or why the phone stopped before sending (docs/mobile-passkey-recover-contract.md):
+ * Why the PC refused a passkey recovery (`recover_no`), or why the phone stopped before sending (docs/contracts/mobile-passkey-recover-contract.md):
  * - from the phone, before anything is sent: `none` no passkey was used (none, or Face ID cancelled: iOS says the same),
  *   `old` the passkey predates recovery (no « L1 » in its userHandle), `offline` the PC is not on the relay,
  *   `otherPc` the passkey was made for another PC key, `timeout` no answer in time;

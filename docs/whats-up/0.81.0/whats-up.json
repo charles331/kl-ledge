@@ -1,0 +1,71 @@
+{
+  "version": "0.81.0",
+  "items": [
+    {
+      "id": "subagents-dock",
+      "title": "Les sous-agents actifs au-dessus du champ",
+      "text": "Un tiroir posé juste au-dessus du champ de saisie garde tes sous-agents en cours toujours sous la main, même en parcourant le fil. Clique une ligne pour suivre son fil dans le volet latéral sans quitter la session.",
+      "video": "subagents-dock.mp4",
+      "poster": "subagents-dock-poster.png",
+      "en": {
+        "title": "Active subagents above the composer",
+        "text": "A compact tray docked right above the reply field keeps your running subagents always at hand, even while scrolling the thread. Click any row to watch its thread in the side pane without leaving the session."
+      }
+    },
+    {
+      "id": "coordinator",
+      "title": "Ledge remplace le kernel d'OpenRig",
+      "text": "Dans OpenRig › Rigs, « Remplacer le kernel » met un seul agent, Ledge, à la place de Max et de ses sièges. Tu le règles et tu lui écris depuis Ledge ; « Revenir au kernel » défait tout.",
+      "video": "coordinator.mp4",
+      "poster": "coordinator-poster.png",
+      "en": {
+        "title": "Ledge replaces OpenRig's kernel",
+        "text": "In OpenRig › Rigs, “Replace the kernel” puts a single agent, Ledge, in place of Max and its seats. You set it up and write to it from Ledge; “Back to the kernel” undoes it all."
+      }
+    },
+    {
+      "id": "decision-card",
+      "title": "Chaque décision, une carte dans le fil",
+      "text": "Ce qui a été décidé, sur quoi, d’où et jusqu’où ça vaut. Un refus garde ta note, et « Voir le résultat » te mène à l’action qui a tourné.",
+      "video": "decision-card.mp4",
+      "poster": "decision-card-poster.png",
+      "en": {
+        "title": "Every decision, a card in the thread",
+        "text": "What was decided, on what, from where and how far it goes. A refusal keeps your note, and “See the result” takes you to the action that ran."
+      }
+    },
+    {
+      "id": "agent-mode",
+      "title": "Le mode de l’agent au pied du champ",
+      "text": "Manuel, Modifications auto, Plan ou Auto : le mode suit le terminal. « Sans contrôle » et « Sans demande » s’affichent aussi, en lecture seule.",
+      "video": "agent-mode.mp4",
+      "poster": "agent-mode-poster.png",
+      "en": {
+        "title": "The agent’s mode under the reply field",
+        "text": "Manual, Auto edits, Plan or Auto: the mode follows the terminal. “No checks” and “Don’t ask” show too, read-only."
+      }
+    },
+    {
+      "id": "mode-switch",
+      "title": "Changer le mode depuis Ledge",
+      "text": "Clique le mode et choisis : le terminal suit, et le fil garde une ligne datée. Le mode auto demande d’abord ta confirmation.",
+      "video": "mode-switch.mp4",
+      "poster": "mode-switch-poster.png",
+      "en": {
+        "title": "Switch the mode from Ledge",
+        "text": "Click the mode and pick one: the terminal follows, and the thread keeps a dated line. Auto mode asks you to confirm first."
+      }
+    },
+    {
+      "id": "remote-projects",
+      "title": "Les projets de ta VM sur le PC",
+      "text": "Les projets créés dans le Ledge d’une autre machine s’affichent dans l’arbre du PC, marqués de leur machine. Le même dépôt des deux côtés ? Réunis-les en un clic, ou modifie, reprends ou masque un projet de la VM d’un clic droit.",
+      "video": "remote-projects.mp4",
+      "poster": "remote-projects-poster.png",
+      "en": {
+        "title": "Your VM’s projects on the PC",
+        "text": "Projects made in another machine’s Ledge show in the PC’s tree, marked with their machine. Same repository on both sides? Merge them in one click, or edit, take over or hide a VM project with a right-click."
+      }
+    }
+  ]
+}

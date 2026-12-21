@@ -223,7 +223,7 @@ export function createPhoneGateway(deps: {
     follow(): void;
   };
   /**
-   * Rigs and the kernel on the phone (refonte mobile B4, docs/mobile-openrig-contract.md): given, the phone gets `daemon.rigs`. The
+   * Rigs and the kernel on the phone (refonte mobile B4, docs/contracts/mobile-openrig-contract.md): given, the phone gets `daemon.rigs`. The
    * Desktop's reads and actions go through `dispatch`; these two reads, which the Desktop does not make, come from the daemon's OpenRig.
    */
   rigs?: {
@@ -231,7 +231,7 @@ export function createPhoneGateway(deps: {
     routing(): Promise<{ entries: RigRoutingEntry[]; error?: string }>;
   };
   /**
-   * Pull and merge requests on the phone (refonte mobile B5, docs/mobile-forge-contract.md): given, the phone gets `daemon.forge`. The
+   * Pull and merge requests on the phone (refonte mobile B5, docs/contracts/mobile-forge-contract.md): given, the phone gets `daemon.forge`. The
    * list is the daemon's own; the detail and the actions go through `dispatch`, as the Desktop's `forge.detail` and `forge.act`.
    */
   forge?: { state(): ForgeStateMessage };
@@ -828,7 +828,7 @@ export function createPhoneGateway(deps: {
     });
   };
 
-  // ── Rigs and the kernel (`daemon.rigs`, docs/mobile-openrig-contract.md) ──
+  // ── Rigs and the kernel (`daemon.rigs`, docs/contracts/mobile-openrig-contract.md) ──
 
   /**
    * Asks the local daemon as a Desktop does and reads the answer with the same `requestId`. `wait`: how long a read waits before it is
@@ -850,6 +850,8 @@ export function createPhoneGateway(deps: {
   /** OpenRig's state as a phone may hold it: no spec file path, no daemon pid nor message (which may hold a path), within the phone's bounds. */
   const phoneRigState = (st: OpenRigState): PhoneOpenRigState => ({
     installed: st.installed, ...(st.version !== undefined ? { version: st.version } : {}), kernel: st.kernel, at: st.at,
+    // #163: who receives the requests, and the coordinator's rig (no path in either).
+    ...(st.receiver !== undefined ? { receiver: st.receiver } : {}), ...(st.coordinator !== undefined ? { coordinator: st.coordinator } : {}),
     daemon: { state: st.daemon.state, ...(st.daemon.port !== undefined ? { port: st.daemon.port } : {}), ...(st.daemon.startedAt !== undefined ? { startedAt: st.daemon.startedAt } : {}) },
     rigs: st.rigs.slice(0, PHONE_RIGS_MAX).map(({ specPath: _p, ...r }) => ({ ...r, nodes: r.nodes.slice(0, PHONE_RIG_SEATS_MAX) }))
   });

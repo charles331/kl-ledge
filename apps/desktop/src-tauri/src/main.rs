@@ -4,6 +4,7 @@ mod editor;
 mod notch;
 mod popout;
 mod pty;
+mod update;
 mod voice;
 
 use serde::Serialize;
@@ -317,6 +318,7 @@ fn main() {
         .manage(notch::PrevForeground::default())
         .manage(notch::Screen::default())
         .manage(pty::PtyState::default())
+        .manage(update::Updates::default())
         .invoke_handler(tauri::generate_handler![
             focus_terminal,
             foreground_is_terminal,
@@ -356,6 +358,10 @@ fn main() {
             voice::voice_download_cancel,
             voice::voice_model_delete,
             voice::open_mic_privacy,
+            update::update_state,
+            update::update_check,
+            update::update_install,
+            update::update_set_auto,
         ])
         .setup(|app| {
             // The main window, from its declaration in tauri.conf.json (`create: false`: decorations, hidden until shown below,
@@ -381,6 +387,8 @@ fn main() {
             // Before the tray-only check: the notch shows even when the login item starts us minimized.
             notch::setup(app)?;
             default_autostart(app);
+            // Ledge Desktop's own updates, driven from Rust (update.rs): the views only read the state and send check/install.
+            update::start(app.handle());
             // The window is created hidden and the window-state plugin has already put it back in place: show it now,
             // without a flash at the default size, unless the login item launched us into the tray. A start that follows
             // an install or an update shows it even with `--minimized`, which the updater's restart carries over.

@@ -34,4 +34,10 @@ Si un siège attend à une demande de permission, dis à l'utilisateur lequel, c
 le joindre (`rig ps --nodes --json --fields canonicalSessionName,agentActivity,tmuxAttachCommand`). Ne réponds pas
 à la place de l'utilisateur.
 
+## Remonter hors de l'équipe
+
+Ce qui sort de l'équipe (une décision, un blocage, un compte rendu pour l'utilisateur) va au receveur d'OpenRig :
+`rig config get agents.operator_session`. Si c'est `coord-agent@ledge`, le coordinateur Ledge remplace le kernel :
+écris-lui, jamais à `operator-agent@kernel`. Sinon, `operator-agent@kernel` comme avant.
+
 `rig down`, `rig seat stop` et `rig up` sur l'équipe : seulement sur demande de l'utilisateur.

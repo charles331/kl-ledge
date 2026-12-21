@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ledge : run des sous-agents au-dessus du champ de saisie</title>
+<!-- Mockup only. Interactive recreation in Ledge's Atelier tokens (packages/ui/src/skin.ts, Établi palette). -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+  :root { color-scheme: dark; }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; background: #12100c; color: #f3eee6; font: 14px/1.5 Geist, system-ui, sans-serif; }
+  main { max-width: 1320px; margin: 0 auto; padding: 32px 28px 80px; }
+  h1 { font-size: 26px; font-weight: 600; letter-spacing: -.02em; margin: 0 0 6px; }
+  h2 { font-size: 18px; font-weight: 600; margin: 36px 0 10px; }
+  p, li { color: #c9c3ba; max-width: 980px; }
+  p.lead { font-size: 15px; margin-top: 0; }
+  code, .mono { font-family: 'Geist Mono', ui-monospace, monospace; }
+  p code, li code, td code { font-size: 12.5px; background: #2c2924; padding: 1px 5px; border-radius: 4px; color: #f3eee6; }
+  .valid { margin: 18px 0 24px; padding: 14px 18px; border-radius: 12px; border: 1px solid color-mix(in srgb, #4caf7a 45%, #3a3632); background: color-mix(in srgb, #4caf7a 9%, transparent); font-size: 13px; line-height: 19px; }
+  .valid h2 { margin: 0 0 6px; font-size: 15px; color: #6fcf97; }
+  .valid ul { margin: 6px 0; padding-left: 18px; }
+  .valid li { margin: 3px 0; }
+  .dec { border: 1px solid #f3eee62b; border-radius: 12px; padding: 14px 18px; margin: 10px 0; background: #1e1b17; max-width: 1100px; }
+  .dec h3 { color: #f3eee6; font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+  .dec p { margin: 4px 0; }
+  .dec .rec { color: #f3eee6; }
+  .dec .rec::before { content: "Retenu : "; color: #6fcf97; font-weight: 600; }
+  .ok { display: inline-block; margin-left: 8px; font: 500 10.5px 'Geist Mono', monospace; padding: 1px 7px; border-radius: 999px; color: #6fcf97; background: color-mix(in srgb, #4caf7a 15%, transparent); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
+  .controls button { font: 500 12.5px Geist, sans-serif; height: 28px; padding: 0 12px; border-radius: 7px; border: 0; background: #2c2924; color: #f3eee6; cursor: pointer; }
+  .controls button:hover { background: #35312d; }
+  .controls button.on { background: #f3eee6; color: #12100c; }
+  .controls label { font-size: 12.5px; color: #a09a93; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .note { font-size: 12.5px; color: #a09a93; }
+  table { border-collapse: collapse; margin: 10px 0 0; font-size: 13px; width: 100%; max-width: 1100px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #f3eee617; vertical-align: top; }
+  th { color: #a09a93; font-weight: 500; }
+  td:first-child { color: #f3eee6; white-space: nowrap; }
+
+  /* ---------- Ledge Desktop · Atelier Établi tokens ---------- */
+  .ledge-app {
+    --at-pane: #221f1b; --at-side: #1e1b17; --at-well: #191612; --at-bench: #12100c;
+    --at-card: #2c2924; --at-raise: #35312d; --at-field: #191612;
+    --at-ink: #f3eee6; --at-ink2: #a09a93;
+    --at-line: #f3eee617; --at-line2: #f3eee62b; --at-line3: #f3eee652;
+    --at-coral: #f27a63; --at-coral-ink: #2a130e;
+    --at-info: #60a5fa; --at-success: #4ade80; --at-warning: #fbbf24; --at-danger: #f87171;
+    background: var(--at-bench); color: var(--at-ink); border-radius: 14px; padding: 6px;
+    box-shadow: 0 0 0 1px var(--at-line2); margin: 12px 0; max-width: 1120px;
+  }
+  .ledge-app.light {
+    --at-pane: #fbf7f1; --at-side: #f3efe9; --at-well: #efeae4; --at-bench: #e1dcd6;
+    --at-card: #fffefb; --at-raise: #e9e5df; --at-field: #fffefb;
+    --at-ink: #251e14; --at-ink2: #70685c;
+    --at-line: #251e141c; --at-line2: #251e1433; --at-line3: #251e1461;
+    --at-coral: #d6543d; --at-coral-ink: #ffffff;
+    --at-info: #2563eb; --at-success: #16a34a; --at-warning: #b45309; --at-danger: #dc2626;
+  }
+  .ledge-app.narrow { max-width: 640px; }
+  .grp { background: var(--at-pane); border: 1px solid var(--at-line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; height: 560px; }
+  .strip { flex: none; height: 38px; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--at-line); }
+  .tab { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px; border-radius: 7px; font-size: 12.5px; color: var(--at-ink2); }
+  .tab.on { background: var(--at-raise); color: var(--at-ink); font-weight: 500; }
+  .tab .cap { position: absolute; left: 9px; right: 9px; top: 0; height: 2px; border-radius: 0 0 2px 2px; background: #ef4444; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--at-info); }
+  .dot.approval { background: var(--at-coral); box-shadow: 0 0 0 3px color-mix(in srgb, var(--at-coral) 22%, transparent); }
+  .dot.bg { background: transparent; border: 1.5px solid var(--at-info); width: 9px; height: 9px; }
+  .split { flex: 1; min-height: 0; display: flex; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .thread { flex: 1; min-height: 0; overflow: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; max-width: 760px; width: 100%; margin: 0 auto; }
+  .bubble { align-self: flex-end; max-width: 82%; padding: 9px 14px; border-radius: 16px 16px 5px 16px; background: color-mix(in srgb, var(--at-coral) 15%, var(--at-pane)); font-size: 13.5px; line-height: 21px; }
+  .say { font-size: 13.5px; line-height: 22px; color: var(--at-ink); }
+  .reply { flex: none; padding: 0 20px 10px; max-width: 760px; width: 100%; margin: 0 auto; }
+  .dock { margin: 0 10px -1px; border: 1px solid var(--at-line2); border-bottom: 0; border-radius: 12px 12px 0 0; background: var(--at-side); overflow: hidden; }
+  .dock.detached { margin: 0 0 6px; border-bottom: 1px solid var(--at-line2); border-radius: 12px; }
+  .dock-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 10px 0 12px; border: 0; background: transparent; color: var(--at-ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+  .dock-head:hover { background: var(--at-line); }
+  .dock-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--at-line); max-height: 156px; overflow-y: auto; }
+  .dock-row { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 4px 10px 4px 12px; border: 0; border-top: 1px solid var(--at-line); background: transparent; color: var(--at-ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+  .dock-list > li:first-child > .dock-row { border-top: 0; }
+  .dock-row:hover { background: color-mix(in srgb, var(--at-raise) 65%, transparent); }
+  .dock-row.active { background: color-mix(in srgb, var(--at-info) 10%, transparent); }
+  .dock-row.urgent { background: color-mix(in srgb, var(--at-coral) 8%, transparent); }
+  .dock-act { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--at-ink2); }
+  .dock-act code { color: var(--at-ink); font-size: 11.5px; background: none; padding: 0; }
+  .spin { display: inline-block; flex: none; width: 11px; height: 11px; border: 1.5px solid var(--at-info); border-top-color: transparent; border-radius: 50%; animation: sp .85s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .badge { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 8px; font-size: 10.5px; font-weight: 500; }
+  .badge.info { color: var(--at-info); background: color-mix(in srgb, var(--at-info) 14%, transparent); }
+  .badge.coral { color: var(--at-coral); background: color-mix(in srgb, var(--at-coral) 16%, transparent); }
+  .badge.muted { color: var(--at-ink2); background: var(--at-line); }
+  .pending { margin-bottom: 6px; padding: 10px 13px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--at-coral) 45%, transparent); background: color-mix(in srgb, var(--at-coral) 10%, var(--at-pane)); font-size: 12.5px; }
+  .composer { border: 1px solid var(--at-line2); border-radius: 16px; background: var(--at-field); padding: 10px 12px 8px; }
+  .composer .ph { color: var(--at-ink2); font-size: 13px; margin-bottom: 10px; }
+  .composer .bar { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--at-ink2); }
+  .send { margin-left: auto; width: 30px; height: 30px; border-radius: 50%; background: var(--at-ink); color: var(--at-pane); display: inline-grid; place-items: center; }
+  .send i { width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
+  .side { width: 320px; flex: none; border-left: 1px solid var(--at-line); background: var(--at-side); display: flex; flex-direction: column; }
+  .side-h { height: 40px; padding: 0 12px; border-bottom: 1px solid var(--at-line); display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+  .side-b { flex: 1; padding: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; overflow: auto; }
+  .step { padding: 6px 8px; border-radius: 8px; background: var(--at-well); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Run des sous-agents au-dessus du champ de saisie</h1>
+  <p class="lead">Tiroir posé directement au-dessus du champ de saisie dans le fil « Cowork » de Ledge Desktop (habillage Atelier), pour garder en permanence la vue en direct sur les sous-agents actifs à toutes les largeurs.</p>
+
+  <section class="valid" id="validation">
+    <h2>Validé par le propriétaire le 2026-12-21 : variante A · actifs uniquement</h2>
+    <ul>
+      <li><b>D1 · Forme (A · Tiroir posé)</b> : posé directement sur le haut du champ (retrait de 10 px, coins supérieurs 12 px, fond <code>--at-side</code>, bordure <code>--at-line2</code> sans bordure basse), façon <code>.reply-queue</code> OMP. Repliable en un clic sur l'en-tête en une barre de 34 px.</li>
+      <li><b>D2 · Actifs uniquement</b> : affiche uniquement les sous-agents actifs (<code>liveHelpers</code>, cohérent avec #47). Disparaît dès que le dernier se termine ; les terminés restent dans le fil (<code>.cw-helper-row</code>).</li>
+      <li><b>D3 · Plafond et tri</b> : demandes d'accord / question en premier, puis au travail ; hauteur plafonnée à 4 lignes (<code>156 px</code>) avec défilement interne.</li>
+      <li><b>D4 · Doublons retirés</b> : la carte <code>Sous-agents</code> du résumé à droite (<code>.cw-side</code>) et la pilule <code>N sous-agents</code> de la barre du champ (<code>inField</code>) sont retirées ; la pilule reste uniquement quand il n'y a pas de champ (vue Terminal, hors ligne, lecture seule).</li>
+      <li><b>D5 · Empilement avec PendingCard</b> : quand une demande d'accord / question attend, le tiroir passe au-dessus de <code>PendingCard</code> en carte fermée et se replie automatiquement sur 1 ligne (dépliable au clic).</li>
+      <li><b>D6 · Clic sur un sous-agent</b> : ouvre le fil du sous-agent dans le volet latéral (<code>SidePane</code>, nouvel onglet <code>{ kind: 'helper', id }</code>) à côté du fil parent, sans quitter la session ni perdre le tiroir.</li>
+      <li><b>D7 · Trace dans le fil et arrière-plan (#1)</b> : <code>.cw-helper-row</code> reste dans le fil ; le tiroir reste visible quand la session parente est disponible mais que des sous-agents travaillent encore en arrière-plan.</li>
+    </ul>
+  </section>
+
+  <h2>1 · Aperçu interactif (variante A validée)</h2>
+  <div class="controls">
+    <button type="button" class="on" data-sc="two">2 actifs</button>
+    <button type="button" data-sc="many">5 actifs (défilement)</button>
+    <button type="button" data-sc="approval">Accord demandé (D5)</button>
+    <button type="button" data-sc="bg">Arrière-plan (#1)</button>
+    <button type="button" id="th-dark" class="on">Sombre</button>
+    <button type="button" id="th-light">Clair</button>
+    <label><input type="checkbox" id="opt-narrow"> Vue étroite (&lt; 1048 px)</label>
+  </div>
+  <div class="ledge-app" id="app"></div>
+
+  <h2>2 · Décisions enregistrées (D1 à D7)</h2>
+  <div class="dec"><h3>D1 · Tiroir posé sur le champ <span class="ok">validé</span></h3><p class="rec">Variante A, 10 px de retrait latéral, rayon haut 12 px, fond <code>--at-side</code>, repliable en 1 barre de 34 px.</p></div>
+  <div class="dec"><h3>D2 · Cycle de vie <span class="ok">validé</span></h3><p class="rec">Actifs uniquement (<code>liveHelpers</code>). Disparaît quand aucun sous-agent n'est actif.</p></div>
+  <div class="dec"><h3>D3 · Tri et plafond <span class="ok">validé</span></h3><p class="rec">Urgents (accord / question) d'abord, puis au travail ; plafond 4 lignes (<code>156 px</code>) + défilement interne.</p></div>
+  <div class="dec"><h3>D4 · Doublons <span class="ok">validé</span></h3><p class="rec">Carte <code>Sous-agents</code> retirée de <code>.cw-side</code> et pilule <code>.ide-bar-kids</code> masquée dans le champ (conservée sans champ / vue Terminal).</p></div>
+  <div class="dec"><h3>D5 · Empilement avec PendingCard <span class="ok">validé</span></h3><p class="rec">Au-dessus de <code>PendingCard</code> en carte fermée, repli automatique sur 1 ligne tant qu'une demande attend.</p></div>
+  <div class="dec"><h3>D6 · Ouverture au clic <span class="ok">validé</span></h3><p class="rec">Volet latéral <code>SidePane</code> à côté du fil principal (avec lien optionnel « Ouvrir en pleine page »).</p></div>
+  <div class="dec"><h3>D7 · Fil et arrière-plan (#1) <span class="ok">validé</span></h3><p class="rec"><code>.cw-helper-row</code> conservé dans le fil ; tiroir affiché même quand le parent est au repos mais ses sous-agents travaillent.</p></div>
+</main>
+<script>
+const SC = {
+  two: { pending: false, bg: false, list: [
+    { id: 'h1', kind: 'Explore', state: 'working', act: 'Lecture apps/desktop/src/session/Reply.tsx', sec: '34 s', task: 'Cartographier Reply.tsx et thread-cowork.css' },
+    { id: 'h2', kind: 'code-reviewer', state: 'working', act: 'Recherche @container cwm apps/desktop/', sec: '19 s', task: 'Vérifier les alignements @container cwm' }
+  ]},
+  many: { pending: false, bg: false, list: [
+    { id: 'm1', kind: 'Explore', state: 'working', act: 'Lecture apps/desktop/src/session/SessionPage.tsx', sec: '47 s', task: 'Analyser SessionPage.tsx' },
+    { id: 'm2', kind: 'design-audit', state: 'working', act: 'Lecture packages/ui/src/skin.ts', sec: '31 s', task: 'Vérifier les jetons Atelier' },
+    { id: 'm3', kind: 'i18n-check', state: 'working', act: 'Recherche kidsPill apps/desktop/src/i18n/', sec: '22 s', task: 'Recenser les chaînes FR et EN' },
+    { id: 'm4', kind: 'e2e-scout', state: 'working', act: 'Commande rg -n cw-helper apps/desktop/e2e/', sec: '12 s', task: 'Vérifier les sélecteurs Playwright' },
+    { id: 'm5', kind: 'test-runner', state: 'working', act: 'Commande pnpm --filter desktop test reply', sec: '8 s', task: 'Lancer la suite vitest' }
+  ]},
+  approval: { pending: true, bg: false, list: [
+    { id: 'a1', kind: 'deploy-check', state: 'approval', act: 'Attend votre accord · Bash playwright test', sec: '52 s', task: 'Exécuter les captures Playwright' },
+    { id: 'a2', kind: 'Explore', state: 'working', act: 'Lecture apps/desktop/src/styles/ide.css', sec: '26 s', task: 'Vérifier la vue étroite' }
+  ]},
+  bg: { pending: false, bg: true, list: [
+    { id: 'b1', kind: 'bench-runner', state: 'working', act: 'Commande pnpm --filter desktop test perf', sec: '1 min 24 s', task: 'Mesurer les temps de rendu (#126)' },
+    { id: 'b2', kind: 'doc-indexer', state: 'working', act: 'Lecture docs/mockups/ledge-background-work.html', sec: '41 s', task: 'Vérifier la cohérence #1' }
+  ]}
+};
+let sc = 'two', folded = false, openId = null, light = false, narrow = false;
+function render() {
+  const s = SC[sc];
+  const app = document.getElementById('app');
+  app.className = 'ledge-app' + (light ? ' light' : '') + (narrow ? ' narrow' : '');
+  const openH = s.list.find(x => x.id === openId);
+  const urg = s.list.filter(x => x.state === 'approval').length;
+  const wrk = s.list.length - urg;
+  app.innerHTML = `<div class="grp">
+    <div class="strip"><span class="tab on"><span class="cap"></span>Ida <span class="dot ${s.pending ? 'approval' : s.bg ? 'bg' : ''}"></span></span></div>
+    <div class="split">
+      <div class="main">
+        <div class="thread">
+          <div class="bubble">Garde la vue sur les sous-agents toujours sous la main au-dessus du champ de saisie.</div>
+          <div class="say">Les sous-agents tournent en parallèle. Cliquez une ligne du tiroir ci-dessous pour ouvrir son fil dans le volet latéral sans quitter Ida.</div>
+        </div>
+        <div class="reply">
+          <div class="dock ${s.pending ? 'detached' : ''}">
+            <button type="button" class="dock-head" id="tog">
+              <strong>Sous-agents</strong>
+              ${urg ? `<span class="badge coral">${urg} attend</span>` : ''}
+              ${wrk ? `<span class="badge info">${wrk} au travail</span>` : ''}
+              ${s.bg ? `<span class="badge muted">en arrière-plan</span>` : ''}
+              ${folded ? `<span style="color:var(--at-ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">· ${s.list.map(x => x.kind).join(', ')}</span>` : ''}
+              <span style="margin-left:auto;color:var(--at-ink2)">${folded ? '▸' : '▾'}</span>
+            </button>
+            ${folded ? '' : `<ul class="dock-list">${s.list.map(h => `<li><button type="button" class="dock-row ${h.state === 'approval' ? 'urgent' : ''} ${openId === h.id ? 'active' : ''}" data-h="${h.id}">
+              ${h.state === 'approval' ? '<span class="dot approval"></span>' : '<span class="spin"></span>'}
+              <strong>${h.kind}</strong>
+              <span class="dock-act"><code>${h.act}</code></span>
+              <span class="mono" style="font-size:11px;color:var(--at-ink2)">${h.sec}</span>
+              <span style="color:var(--at-ink2)">›</span>
+            </button></li>`).join('')}</ul>`}
+          </div>
+          ${s.pending ? `<div class="pending"><strong>deploy-check</strong> attend votre accord · <code>pnpm --filter desktop exec playwright test</code></div>` : ''}
+          <div class="composer"><div class="ph">${s.bg ? 'Ida est disponible (2 sous-agents tournent en arrière-plan)…' : 'Écrire à Ida…'}</div><div class="bar">Opus 5.5 · 42 % · <span class="mono">feat/subagents-dock</span><span class="send"><i></i></span></div></div>
+        </div>
+      </div>
+      ${openH ? `<aside class="side"><div class="side-h"><strong>${openH.kind}</strong><span class="badge ${openH.state === 'approval' ? 'coral' : 'info'}">${openH.state === 'approval' ? 'Votre accord' : 'Au travail'}</span><button type="button" id="cls" style="margin-left:auto;background:none;border:0;color:var(--at-ink2);cursor:pointer">✕</button></div><div class="side-b"><div class="step"><strong>Mission</strong><div>${openH.task}</div></div><div class="step"><code>${openH.act}</code></div></div></aside>` : ''}
+    </div>
+  </div>`;
+  document.getElementById('tog').onclick = () => { folded = !folded; render(); };
+  app.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { openId = openId === b.dataset.h ? null : b.dataset.h; render(); });
+  const cls = document.getElementById('cls'); if (cls) cls.onclick = () => { openId = null; render(); };
+}
+document.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { sc = b.dataset.sc; folded = SC[sc].pending; openId = null; document.querySelectorAll('[data-sc]').forEach(x => x.classList.toggle('on', x === b)); render(); });
+document.getElementById('th-dark').onclick = () => { light = false; document.getElementById('th-dark').classList.add('on'); document.getElementById('th-light').classList.remove('on'); render(); };
+document.getElementById('th-light').onclick = () => { light = true; document.getElementById('th-light').classList.add('on'); document.getElementById('th-dark').classList.remove('on'); render(); };
+document.getElementById('opt-narrow').onchange = e => { narrow = e.target.checked; render(); };
+render();
+</script>
+</body>
+</html>

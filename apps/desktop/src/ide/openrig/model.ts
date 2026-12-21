@@ -1,5 +1,5 @@
-import { KERNEL_RIG, roleOf, seatsByRole, type HumanAsk, type OpenRigState, type Rig, type Session } from '@ledge/protocol';
-import { isRunning, kernelRig, listedRigs } from '../../openrig/model';
+import { KERNEL_RIG, roleOf, seatsByRole, type HumanAsk, type OpenRigDone, type OpenRigState, type Rig, type Session } from '@ledge/protocol';
+import { coordinationOf, coordinatorRig, isRunning, kernelRig, listedRigs } from '../../openrig/model';
 import type { OpenRigSection } from '../../nav/state';
 import type { RigOutputEntry } from '../../openrig/rigOutput';
 import { seatLine, type SeatLine } from '../rigs/model';
@@ -13,7 +13,8 @@ export function navCounts(state: OpenRigState | null, roles: number | null, mach
 
 export interface Tiles {
   daemon: { up: boolean; version?: string; since?: string };
-  kernel: { up: boolean; seats: number; roles: string[] };
+  /** The system rig's tile: the kernel's, or the coordinator's (`coordinator`, its rig `rig`) once it receives (#163). */
+  kernel: { up: boolean; seats: number; roles: string[]; coordinator?: boolean; rig: string };
   rigs: { running: number; total: number };
   seats: { active: number; waiting: number };
 }
@@ -32,13 +33,15 @@ export function tilesOf(state: OpenRigState, sessions: readonly Session[], asks:
   const up = state.daemon.state === 'running';
   const started = up && state.daemon.startedAt ? new Date(state.daemon.startedAt) : null;
   const since = started && !Number.isNaN(started.getTime()) ? started.toLocaleTimeString(lang === 'fr' ? 'fr-FR' : 'en-GB', { hour: '2-digit', minute: '2-digit' }) : undefined;
-  const k = up ? kernelRig(state) : undefined;
+  const coordinator = coordinationOf(state).mode === 'coordinator';
+  const k = !up ? undefined : coordinator ? coordinatorRig(state) : kernelRig(state);
   const kernelUp = !!k && isRunning(k);
   const listed = listedRigs(state);
   const active = running(state).flatMap(r => r.nodes.map(n => seatLine(n, machine, sessions, asks))).filter(s => s.dot !== 'off').length;
   return {
     daemon: { up, ...(state.version ? { version: state.version } : {}), ...(since ? { since } : {}) },
-    kernel: { up: kernelUp, seats: kernelUp ? k.nodes.length : 0, roles: kernelUp ? [...new Set(k.nodes.map(n => roleLabel(KERNEL_RIG, n.logicalId)))].sort() : [] },
+    kernel: { up: kernelUp, seats: kernelUp ? k.nodes.length : 0, roles: kernelUp && !coordinator ? [...new Set(k.nodes.map(n => roleLabel(KERNEL_RIG, n.logicalId)))].sort() : [],
+      ...(coordinator ? { coordinator } : {}), rig: k?.name ?? KERNEL_RIG },
     rigs: { running: up ? listed.filter(isRunning).length : 0, total: listed.length },
     seats: { active, waiting: waitingSeats(state, sessions, asks, machine).length }
   };
@@ -60,4 +63,19 @@ export function roleChips(rig: Rig): Array<{ key: string; role: string; runtime:
   return [...seatsByRole(rig.nodes)].map(([key, ids]) => ({
     key, role: roleLabel(rig.name, ids[0]!), runtime: rig.nodes.find(n => n.logicalId === ids[0])?.runtime ?? '', count: ids.length
   }));
+}
+
+/** A step of the switch to the coordinator as its card shows it (#163). */
+export type SwitchStep = 'running' | 'done' | 'failed' | 'skipped';
+const STEP_OF = { coordinator: 0, receiver: 1, kernel: 2, round_trip: 3 } as const;
+/** The four steps' states: all `running` while the switch runs (the daemon answers once, at the end), all `done` once it held, and on a
+ *  failed check the ones before the failing step done, it failed, the rest not run. Null when nothing ran or the failure stopped nothing. */
+export function switchSteps(running: boolean, ended: OpenRigDone | null): SwitchStep[] | null {
+  if (running) return ['running', 'running', 'running', 'running'];
+  if (!ended) return null;
+  if (ended.ok) return ['done', 'done', 'done', 'done'];
+  const failed = ended.check?.failed;
+  if (!failed) return null;
+  const at = STEP_OF[failed];
+  return [0, 1, 2, 3].map(i => (i < at ? 'done' : i === at ? 'failed' : 'skipped'));
 }

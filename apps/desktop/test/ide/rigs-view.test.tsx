@@ -68,6 +68,34 @@ describe('the IDE Rigs view', () => {
     expect(screen.getByText('a.one')).toBeInTheDocument();
   });
 
+  it('#163: with the coordinator as receiver, the pane is « Coordination », its row « Ledge » with its seat, its buttons coordinator.*', async () => {
+    const m = mount();
+    m.f.state('local', state({ receiver: 'coord-agent@ledge', kernel: { state: 'stopped' }, coordinator: { state: 'ready' },
+      rigs: [rig('ledge', 'running', [seat('coord.agent', 'ledge')]), rig('kernel', 'stopped', []), rig('ledge-dev', 'running', [seat('dev.build', 'ledge-dev')])] }));
+    expect(screen.getByRole('button', { name: /^Coordination/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Kernel/ })).toBeNull();
+    const row = rowOf('Ledge');
+    expect(row).toHaveAttribute('data-target', 'coordinator');
+    expect(screen.getByText('coord.agent')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Rigs\s*1/ })).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole('button', { name: 'Arrêter la coordination' }));
+    await userEvent.click(within(row.nextElementSibling as HTMLElement).getByRole('button', { name: 'Confirmer l’arrêt' }));
+    expect(m.f.acts()).toMatchObject([{ action: { kind: 'coordinator.stop' }, machineId: 'local' }]);
+  });
+
+  it('#163: a half switch keeps the kernel\'s row under « Coordination », with its own buttons and a note', async () => {
+    const m = mount();
+    m.f.state('local', state({ receiver: 'coord-agent@ledge', coordinator: { state: 'ready' },
+      rigs: [rig('ledge', 'running', [seat('coord.agent', 'ledge')]), rig('kernel', 'running', [seat('operator.agent', 'kernel')]), rig('ledge-dev', 'running', [seat('dev.build', 'ledge-dev')])] }));
+    expect(rowOf('Ledge')).toHaveAttribute('data-target', 'coordinator');
+    const k = rowOf('Opérations');
+    expect(k).toHaveAttribute('data-target', 'kernel');
+    expect(screen.getByText('Bascule incomplète : le kernel tourne encore.')).toBeInTheDocument();
+    await userEvent.click(within(k).getByRole('button', { name: 'Arrêter le kernel' }));
+    await userEvent.click(within(k.nextElementSibling as HTMLElement).getByRole('button', { name: 'Confirmer l’arrêt' }));
+    expect(m.f.acts()).toMatchObject([{ action: { kind: 'kernel.stop' }, machineId: 'local' }]);
+  });
+
   it('a stop asks under its row (nothing sent), with the command; confirming sends it on the machine', async () => {
     const m = running();
     await userEvent.click(screen.getByRole('button', { name: 'Arrêter ledge-dev' }));

@@ -17,7 +17,7 @@ const FILES = [
 
 describe('version', () => {
   // The tray line, the exe's file version and the installer name come from tauri.conf.json; scripts/set-version.mjs
-  // writes every target at once (the release workflow runs it from the tag), so they never drift apart.
+  // writes every target at once (in the `chore: release` pull request; the release workflow refuses a tag that differs), so they never drift apart.
   const pkg = JSON.parse(read('apps/overlay/package.json')).version;
   const crate = (file: string, name: string) => new RegExp(`^\\[package\\]\\r?\\nname = "${name}"\\r?\\nversion = "${pkg}"`, 'm').test(read(file));
   const lock = (name: string) => new RegExp(`^name = "${name}"\\r?\\nversion = "${pkg}"`, 'm').test(read('Cargo.lock'));
@@ -73,6 +73,20 @@ describe('version', () => {
       expect(json, dir).toMatchObject({ version: '0.1.0', private: true });
       expect(read('scripts/set-version.mjs'), dir).not.toContain(`'${dir}/package.json'`);
     }
+  });
+  // ADR 0005: the release's notes come from CHANGELOG.md, whose section version:set writes for the chore: release pull request.
+  it('starts CHANGELOG.md with the version\'s section, then refuses that version again', () => {
+    const dir = copyTree();
+    const r = spawnSync('node', [join(ROOT, 'scripts/set-version.mjs'), '9.9.9'], { cwd: dir, env: { ...process.env, LEDGE_VERSION_ROOT: dir, LEDGE_RELEASE_DATE: '2026-12-22' }, encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    const log = readFileSync(join(dir, 'CHANGELOG.md'), 'utf8');
+    expect(log).toMatch(/^# Changelog\n/);
+    expect(log).toContain('## 9.9.9 - 2026-12-22\n\nNo commits since the start.\n');
+    const before = readFileSync(join(dir, 'apps/overlay/package.json'), 'utf8');
+    const again = run(dir, '9.9.9');
+    expect(again.status).toBe(1);
+    expect(again.stderr).toMatch(/CHANGELOG\.md already has a 9\.9\.9 section/);
+    expect(readFileSync(join(dir, 'apps/overlay/package.json'), 'utf8')).toBe(before);
   });
   it('refuses to touch anything when one file lacks a single version line', () => {
     const dir = copyTree();

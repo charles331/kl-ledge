@@ -2,9 +2,10 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { listFolder, createFolder, gitBranchOf } from '../src/daemon/folders.js';
 import { inspectRepos } from '../src/daemon/repos.js';
+import { readOrigin } from '../src/daemon/scan.js';
 
 describe('folders: the launch form browser', () => {
   let home: string;
@@ -113,5 +114,74 @@ describe('folders: the launch form browser', () => {
       repo(join(home, 'main'), 'trunk'); const wt = join(home, 'wt'); git(join(home, 'main'), 'worktree', 'add', '-q', '-b', 'side', wt);
       expect(await gitBranchOf(wt)).toBe('side');
     });
+  });
+});
+
+// Issue #160: the browser tells the same repository from a fork by each repository's origin.
+describe('repository origins in a listing and an inspection (#160)', () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+  it('names the normalized origin of each repository, none without a remote, and the same for a typed path', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ledge-origin-'));
+    for (const name of ['ledge', 'fork', 'local']) { mkdirSync(join(root, name)); git(join(root, name), 'init', '-q', '-b', 'main'); }
+    git(join(root, 'ledge'), 'remote', 'add', 'origin', 'git@github.com:kl-ledge/ledge.git');
+    git(join(root, 'fork'), 'remote', 'add', 'origin', 'https://user:secret@github.com/dev/ledge.git');
+    mkdirSync(join(root, 'plain'));
+    const listing = await listFolder(root, root);
+    expect(listing.repos).toEqual([
+      { name: 'fork', branch: 'main', remote: 'github.com/dev/ledge' },
+      { name: 'ledge', branch: 'main', remote: 'github.com/kl-ledge/ledge' },
+      { name: 'local', branch: 'main' }
+    ]);
+    const [typed, plain] = await inspectRepos([join(root, 'ledge'), join(root, 'plain')]);
+    expect(typed).toEqual({ path: join(root, 'ledge'), exists: true, branch: 'main', remote: 'github.com/kl-ledge/ledge' });
+    expect(plain).toEqual({ path: join(root, 'plain'), exists: true, branch: null });
+  });
+});
+
+describe('readOrigin (#160 review)', () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+  it('reads the origin as git resolves it, null only when git says it is not set, undefined when it cannot tell', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ledge-origin-'));
+    const repo = join(root, 'ledge');
+    mkdirSync(repo); git(repo, 'init', '-q');
+    git(repo, 'remote', 'add', 'origin', 'git@github.com:kl-ledge/ledge.git');
+    expect(await readOrigin(repo)).toBe('github.com/kl-ledge/ledge');
+    git(repo, 'remote', 'remove', 'origin');
+    expect(await readOrigin(repo)).toBeNull();
+    // An origin set in an included config counts (re-review 3).
+    writeFileSync(join(root, 'remote.inc'), '[remote "origin"]\n\turl = https://github.com/kl-ledge/included.git\n');
+    git(repo, 'config', 'include.path', join(root, 'remote.inc'));
+    expect(await readOrigin(repo)).toBe('github.com/kl-ledge/included');
+    expect(await readOrigin(join(root, 'missing'))).toBeUndefined();
+    expect(await readOrigin(root)).toBeUndefined();
+    // git failing, missing or too slow: undefined, never null.
+    const answers = (revParse: number | null, config: { code: number | null; stdout: string }) => async (_: string, args: string[]) =>
+      (args[0] === 'rev-parse' ? { code: revParse, stdout: revParse === 0 ? '.git\n' : '' } : config);
+    expect(await readOrigin(repo, answers(0, { code: 128, stdout: '' }))).toBeUndefined();
+    expect(await readOrigin(repo, answers(0, { code: null, stdout: '' }))).toBeUndefined();
+    expect(await readOrigin(repo, async () => { throw new Error('ENOENT'); })).toBeUndefined();
+    expect(await readOrigin(repo, answers(0, { code: 0, stdout: '/srv/git/ledge.git\n' }))).toBeUndefined();
+    // A repository git refuses (safe.directory): `config --get` exits 1 with nothing, but rev-parse fails (re-review 4).
+    expect(await readOrigin(repo, answers(128, { code: 1, stdout: '' }))).toBeUndefined();
+    expect(await readOrigin(repo, answers(0, { code: 1, stdout: '' }))).toBeNull();
+  });
+  it('keeps the origin of a repository git refuses for its owner (safe.directory), with a real git', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ledge-origin-'));
+    const repo = join(root, 'dub');
+    mkdirSync(repo); git(repo, 'init', '-q');
+    // Only this test's config counts: a runner's system or global `safe.directory = *` (GitHub's ubuntu images) trusts every
+    // repository, and git would then rightly answer « not set ».
+    const env = { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+    const refused = (cwd: string, args: string[]) => new Promise<{ code: number | null; stdout: string }>(res =>
+      execFile('git', args, { cwd, env }, (err, stdout) =>
+        res({ code: err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : null) : 0, stdout: String(stdout) })));
+    expect(await readOrigin(repo, refused)).toBeUndefined();
+    // The same repository trusted by a system-wide `safe.directory = *`: git accepts it, so « not set » is a real answer.
+    const sys = join(root, 'system.gitconfig');
+    writeFileSync(sys, '[safe]\n\tdirectory = *\n');
+    const trusted = (cwd: string, args: string[]) => new Promise<{ code: number | null; stdout: string }>(res =>
+      execFile('git', args, { cwd, env: { ...env, GIT_CONFIG_NOSYSTEM: '', GIT_CONFIG_SYSTEM: sys } }, (err, stdout) =>
+        res({ code: err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : null) : 0, stdout: String(stdout) })));
+    expect(await readOrigin(repo, trusted)).toBeNull();
   });
 });

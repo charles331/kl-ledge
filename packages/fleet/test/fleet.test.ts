@@ -75,6 +75,13 @@ describe('multi-machine connections', () => {
     server.emit({ type: 'session.thread.item', id: 'same', item });
     expect(got.filter(m => m.type === 'session.thread' || m.type === 'session.thread.item').map(m => (m as { id: string }).id)).toEqual(['local:same', 'server:same']);
   });
+  it('qualifies the session of a mode switch\'s answer (issue #64 lot 3), whichever machine sent it', () => {
+    const { got, local, server } = setup();
+    local.emit({ type: 'session.mode.changed', id: 'same', mode: 'plan' });
+    server.emit({ type: 'session.mode.changed', id: 'same', mode: 'auto' });
+    expect(got.filter(m => m.type === 'session.mode.changed')).toEqual([{ type: 'session.mode.changed', id: 'local:same', mode: 'plan' }, { type: 'session.mode.changed', id: 'server:same', mode: 'auto' }]);
+  });
+
   it('qualifies the session of an aside (#41), and sends an aside to the session\'s machine', () => {
     const { got, local, server, client } = setup();
     const aside = { rid: 'r1', question: 'q', askedAt: new Date().toISOString(), state: 'asking' as const };
@@ -813,6 +820,34 @@ describe('multi-machine connections', () => {
     expect(dup().at(-1)).toEqual({ type: 'openrig.roleDuplicated', requestId: 'd3', machineId: 'server', ok: false, error: 'uncertain' });
     client.send({ type: 'openrig.role.duplicate', requestId: 'd4', machineId: 'server', roleId: 'f95e', name: 'mine4' });
     expect(dup().at(-1)).toEqual({ type: 'openrig.roleDuplicated', requestId: 'd4', machineId: 'server', ok: false, error: 'offline' });
+    expect(got.filter(m => m.type === 'error')).toEqual([]);
+  });
+  it('#163: routes a coordinator role write to its machine: outdated without openrigRoleWrite (nothing sent), uncertain if it drops after, offline before', () => {
+    const { client, server, got } = setup();
+    const written = () => got.filter(m => m.type === 'openrig.role.written');
+    // The setup's daemon predates #163: answered here, nothing sent.
+    client.send({ type: 'openrig.role.write', requestId: 'w1', machineId: 'server', text: '# rôle' });
+    expect(server.sent).toEqual([]);
+    expect(written().at(-1)).toEqual({ type: 'openrig.role.written', requestId: 'w1', machineId: 'server', ok: false, error: 'outdated' });
+    const newer = { type: 'snapshot', sessions: [], daemon: { version: '0.80.0', install: 'npm', systemd: true, openrig: true, openrigRig: true, openrigRoleWrite: true } } as ServerMessage;
+    server.emit({ ...newer, sshAlias: remote.ssh } as ServerMessage); server.sent.length = 0;
+    client.send({ type: 'openrig.role.write', requestId: 'w2', machineId: 'server', text: '# rôle' });
+    expect(server.sent).toEqual([{ type: 'openrig.role.write', requestId: 'w2', text: '# rôle' }]);
+    server.emit({ type: 'openrig.role.written', requestId: 'w2', ok: true });
+    server.emit({ type: 'openrig.role.written', requestId: 'w2', ok: false, error: 'failed' }); // once only
+    expect(written().at(-1)).toEqual({ type: 'openrig.role.written', requestId: 'w2', machineId: 'server', ok: true });
+    expect(written()).toHaveLength(2);
+    // A refusal by name fails only that ask, outdated; the pending status stays.
+    client.send({ type: 'openrig.status', requestId: 'w3', machineId: 'server' });
+    client.send({ type: 'openrig.role.write', requestId: 'w4', machineId: 'server', text: 'x' });
+    server.emit({ type: 'error', message: 'invalid message', request: 'openrig.role.write' });
+    expect(written().at(-1)).toEqual({ type: 'openrig.role.written', requestId: 'w4', machineId: 'server', ok: false, error: 'outdated' });
+    expect(got.some(m => m.type === 'openrig.state' && m.requestId === 'w3')).toBe(false);
+    client.send({ type: 'openrig.role.write', requestId: 'w5', machineId: 'server', text: 'y' });
+    server.set('unreachable');
+    expect(written().at(-1)).toEqual({ type: 'openrig.role.written', requestId: 'w5', machineId: 'server', ok: false, error: 'uncertain' });
+    client.send({ type: 'openrig.role.write', requestId: 'w6', machineId: 'server', text: 'z' });
+    expect(written().at(-1)).toEqual({ type: 'openrig.role.written', requestId: 'w6', machineId: 'server', ok: false, error: 'offline' });
     expect(got.filter(m => m.type === 'error')).toEqual([]);
   });
   describe('a daemon without openrigRig (lot 7a)', () => {

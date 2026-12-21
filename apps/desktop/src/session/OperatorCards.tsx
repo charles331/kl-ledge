@@ -15,8 +15,10 @@ import '../styles/operator-cards.css';
  * The texts the mockup does not show (states, variants) are in t…q54, validated by the owner (« AA Oui »).
  */
 
-/** The kernel's operator seat (`operator.agent`): only its thread carries the card. */
-export const isOperatorThread = (s: Session): boolean => s.rig?.role === 'operator.agent' && (s.rig.seat.split('@')[1] ?? '') === 'kernel';
+/** The thread of the seat Ledge's requests go to carries the card: the receiver OpenRig names (the coordinator, #163), else (no
+ *  receiver, as from an older daemon) the kernel's operator seat (`operator.agent`). */
+export const isOperatorThread = (s: Session, receiver: string | undefined): boolean =>
+  receiver !== undefined ? s.rig?.seat === receiver : s.rig?.role === 'operator.agent' && (s.rig.seat.split('@')[1] ?? '') === 'kernel';
 
 /** A seat as the thread names it: its Ledge session's name, else its seat. */
 function useSeatName(machine: string): (address: string) => string {

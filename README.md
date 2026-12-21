@@ -112,7 +112,7 @@ One binary, `ledge`, with fourteen commands. Source under `src/`:
 | `cli/task.ts` | `ledge task give\|list\|show\|take\|done\|refuse\|pass …`: work given to another session, taken and closed. See [Tasks between sessions](#tasks-between-sessions). |
 | `cli/action.ts` | `ledge close <session>…`: clean closes from a terminal or an agent, a registry action sent as `action.run`. See [Closing from the command line](#closing-from-the-command-line). |
 | `tui/` | `ledge tui [--notify bell\|osc9\|off]`: Ledge in a terminal (Ink, React). See [Ledge in a terminal](#ledge-in-a-terminal). |
-| `cli/bridge.ts` | `ledge bridge`: exchanges Ledge messages over SSH stdin/stdout, for a local daemon that reaches this machine (see [docs/multi-machine.md](docs/multi-machine.md)). |
+| `cli/bridge.ts` | `ledge bridge`: exchanges Ledge messages over SSH stdin/stdout, for a local daemon that reaches this machine (see [docs/guides/multi-machine.md](docs/guides/multi-machine.md)). |
 | `spawn.ts` | `spawnSession`: the tmux session that runs the agent (with `LEDGE_SESSION` and `LEDGE_NAME`) and the `starting` session record. Shared by the launcher and the daemon's `session.launch`. |
 | `daemon/index.ts` | `ledge daemon`: loads the journal, prunes sessions whose tmux session is gone, starts the server and the poller, writes `daemon.pid`, saves on SIGTERM/SIGINT. |
 | `daemon/store.ts` | In-memory session map with change listeners; applies events through the reducer and saves the journal 200 ms after the last change (atomic write). Also the twelve most recent folders, for the launch forms of the phone and of `ledge tui`, and `patch` for repo/branch fields that skip the reducer. |
@@ -555,6 +555,7 @@ packages/ledge/      src/cli, src/daemon, src/adapters, src/brain, src/tui, test
 packages/ui/         shared React UI: mascots, i18n, accent, scale, motion, sounds
 packages/fleet/      shared multi-machine daemon client (fleet)
 crates/ledge-native/ shared Rust: terminal focus/open, URL opening, autostart marker
+crates/ledge-voice/  local dictation: whisper.cpp engine, model download, microphone
 apps/overlay/        the island's web app: src/ (React), e2e/ (Playwright); its window is Ledge Desktop's
 apps/desktop/        src/ (React), src-tauri/ (Rust shell): Ledge Desktop
 scripts/ test/       release scripts (set-version, latest-json) and their tests
@@ -565,7 +566,7 @@ docs/                design specs, implementation plans, mockups, the approved p
 
 `apps/desktop` is the Windows app: its main window (an IDE-like workspace: tab groups, detached windows, the terminals panel), the island as a second window (`apps/overlay`, built into `dist/notch/`), the tray and the updater. Run it with `pnpm --filter desktop dev` (UI) or `pnpm --filter desktop tauri dev` (Windows only), against a daemon in WSL.
 Its installer, `Ledge.Desktop_<version>_x64-setup.exe`, is the only one on a release, with its updater manifest (`latest-desktop.json`).
-The Desktop and overlay packages, the two crates and the npm package always carry the same version: `pnpm version:set <x.y.z>` stamps all of them, and the release workflow does it from the tag.
+The Desktop and overlay packages, the three crates and the npm package always carry the same version: `pnpm version:set <x.y.z>` stamps all of them, and the release workflow does it from the tag.
 
 ## Design documents
 

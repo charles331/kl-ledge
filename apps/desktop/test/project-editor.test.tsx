@@ -43,7 +43,7 @@ describe('the project editor: a new project from the sidebar', () => {
     await user.click(dialog.getByRole('button', { name: 'New folder' }));
     await user.type(dialog.getByRole('textbox', { name: 'Name of the new folder in /home/me on Local' }), 'atlas{Enter}');
     await waitFor(() => expect(list.getByRole('button', { name: 'Add atlas (Local)' })).toHaveFocus());
-    expect(dialog.getByText('Kept · 0')).toBeVisible();
+    expect(dialog.getByText('Repositories · 0')).toBeVisible();
     await user.keyboard('{Enter}');
     expect(dialog.getByRole('button', { name: 'Remove atlas (Local)' })).toBeVisible();
     expect(d.received.filter(m => m.type === 'folder.create')).toEqual([expect.objectContaining({ parent: '/home/me', name: 'atlas', requestId: expect.any(String) })]);
@@ -59,7 +59,7 @@ describe('the project editor: a new project from the sidebar', () => {
     expect(name).toHaveAttribute('placeholder', 'E.g. Paper Rendering');
     expect(dialog.getByRole('textbox', { name: /^Description/ })).toHaveAttribute('maxLength', '120');
     const list = within(await dialog.findByRole('list', { name: 'Contents of /home/me on Local' }));
-    expect(dialog.getByText('Kept · 0')).toBeVisible();
+    expect(dialog.getByText('Repositories · 0')).toBeVisible();
     // The browser is open: no « No folder or repository yet », no « Add a folder or repository ».
     expect(document.querySelector('p.pe-empty')).toBeNull();
     expect(dialog.queryByRole('button', { name: 'Add a folder or repository' })).toBeNull();
@@ -85,7 +85,7 @@ describe('the project editor: a new project from the sidebar', () => {
     expect(within(row).getByText('⎇ main')).toHaveAttribute('title', 'Default branch detected');
     expect(row.querySelector('code')).toHaveTextContent('/home/me/paper');
     expect(row.querySelector('.pe-machine')).toHaveTextContent('Local');
-    expect(dialog.getByText('Kept · 1')).toBeVisible();
+    expect(dialog.getByText('Repositories · 1')).toBeVisible();
     expect(document.querySelector('.pe .composer-preview')!.textContent).toBe('Paper Rendering1 repository on Local · the table appears with the first session');
 
     await user.click(dialog.getByRole('button', { name: /^Create the project/ }));
@@ -251,17 +251,18 @@ describe('the project editor: editing a project', () => {
     expect(name).toHaveFocus();
     expect(dialog.getByRole('textbox', { name: /^Description/ })).toHaveValue('Agents at work');
     expect(dialog.getByRole('radio', { name: 'Blue' })).toBeChecked();
-    expect(dialog.getByText('Kept · 4')).toBeVisible();
+    expect(dialog.getByText('Repositories · 4')).toBeVisible();
     // The browser stays closed for a project that has repositories.
     expect(dialog.queryByRole('radiogroup', { name: 'Machine to browse' })).toBeNull();
     expect(dialog.getByRole('button', { name: 'Add a folder or repository' })).toBeVisible();
     // The saved repositories' branches come from repos.inspect on their machine: the client asks Local only (Dev SSH is offline).
     expect(await within(rowOf(dialog, 'ledge', 'Local')).findByText('⎇ main')).toHaveAttribute('title', 'Default branch detected');
     expect(sent.mock.calls.map(c => c[0]).filter(m => m.type === 'repos.inspect')).toEqual([expect.objectContaining({ machineId: 'local', paths: ['/w/ledge', '/w/notes', '/w/gone'] })]);
-    expect(within(rowOf(dialog, 'notes', 'Local')).getByText('Folder without Git')).toBeVisible();
-    expect(within(rowOf(dialog, 'gone', 'Local')).getByText('not found')).toHaveClass('set-warn');
+    expect(within(rowOf(dialog, 'notes', 'Local')).getByText('no Git')).toBeVisible();
+    expect(within(rowOf(dialog, 'gone', 'Local')).getByText('not found')).toHaveClass('pe-state', 'warn');
     const remote = rowOf(dialog, 'ledge', 'Dev SSH');
-    expect(within(remote).getByText('offline')).toBeVisible();
+    // Card 7: a machine offline has no state; the note says so and that the folder is kept.
+    expect(within(remote).getByText('Dev SSH disconnected · kept')).toBeVisible();
     expect(remote.querySelector('.machine-dot.off')).not.toBeNull();
     expect(remote).not.toHaveTextContent('⎇');
     expect(dialog.queryByText(/^Also in/)).toBeNull();
@@ -284,10 +285,79 @@ describe('the project editor: editing a project', () => {
   it('« Remove » takes a repository out of the draft; saving sends the list without it', async () => {
     const { d, user, dialog } = await editLedge();
     await user.click(dialog.getByRole('button', { name: 'Remove gone (Local)' }));
-    expect(dialog.getByText('Kept · 3')).toBeVisible();
+    expect(dialog.getByText('Repositories · 3')).toBeVisible();
     await user.click(dialog.getByRole('button', { name: /^Save/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(setsOf(d)[0]!.projects.projects[0]!.repos).toEqual([{ machine: 'local', path: '/w/ledge' }, { machine: 'local', path: '/w/notes' }, { machine: 'dev', path: '/srv/ledge' }]);
+  });
+
+  it('#160: the folders grouped by repository; × on a found clone excludes it (struck, « Include again »); the switch hides found clones', async () => {
+    const O = 'github.com/kl-ledge/ledge';
+    const grouped: Projects = { ...EDITED, projects: [{ ...EDITED.projects[0]!, repos: [{ machine: 'local', path: '/w/ledge', origin: O }, { machine: 'dev', path: '/srv/ledge', origin: O, auto: true }, { machine: 'local', path: '/w/notes' }] }, EDITED.projects[1]!] };
+    const { d, user, dialog } = await editLedge(grouped);
+    expect(dialog.getByText('Repositories · 2')).toBeVisible();
+    expect(dialog.getByText(O)).toBeVisible();
+    expect(dialog.getByText('no Git origin')).toBeVisible();
+    const sw = dialog.getByRole('switch', { name: 'Include the clones of these repositories on your other machines' });
+    expect(sw).toBeChecked();
+    // The × of a folder the user added removes it; of a found clone, excludes it.
+    expect(dialog.getByRole('button', { name: 'Remove ledge (Local)' })).toHaveAttribute('title', 'Remove ledge (Local)');
+    await user.click(dialog.getByRole('button', { name: 'Exclude from this project' }));
+    const struck = dialog.getByText('/srv/ledge').closest('li')!;
+    expect(struck).toHaveClass('excl');
+    expect(within(struck).getByText('excluded')).toBeVisible();
+    expect(dialog.getByText('Repositories · 2')).toBeVisible();
+    await user.click(within(struck).getByRole('button', { name: 'Include again' }));
+    expect(dialog.getByText('/srv/ledge').closest('li')).not.toHaveClass('excl');
+    await user.click(dialog.getByRole('button', { name: 'Exclude from this project' }));
+    // Off: the found clones and the exclusions are no longer listed, but they are kept.
+    await user.click(sw);
+    expect(sw).not.toBeChecked();
+    expect(dialog.queryByText('/srv/ledge')).toBeNull();
+    await user.click(dialog.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(setsOf(d)[0]!.projects.projects[0]).toMatchObject({
+      repos: [{ machine: 'local', path: '/w/ledge', origin: O }, { machine: 'local', path: '/w/notes' }],
+      autoClones: false, excluded: [{ machine: 'dev', path: '/srv/ledge', origin: O }]
+    });
+  });
+
+  it('#160: a clone Ledge finds while the window is open is kept when it saves', async () => {
+    const O = 'github.com/kl-ledge/ledge';
+    const ledge = { ...EDITED.projects[0]!, repos: [{ machine: 'local', path: '/w/ledge', origin: O }] };
+    const { d, user, dialog } = await editLedge({ ...EDITED, projects: [ledge, EDITED.projects[1]!] });
+    // The daemon records the VM's clone (projects.clones) while the window is open.
+    d.projects({ ...EDITED, projects: [{ ...ledge, repos: [...ledge.repos, { machine: 'dev', path: '/srv/ledge', origin: O, auto: true }] }, EDITED.projects[1]!] });
+    const name = dialog.getByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'Ledge Desktop');
+    await user.click(dialog.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(setsOf(d).at(-1)!.projects.projects[0]).toMatchObject({
+      name: 'Ledge Desktop', repos: [{ machine: 'local', path: '/w/ledge', origin: O }, { machine: 'dev', path: '/srv/ledge', origin: O, auto: true }]
+    });
+  });
+
+  it('#160, card 4: the browser says « same repository as » for the project\'s origin, « other origin » for a fork; the added one joins its repository', async () => {
+    const O = 'github.com/kl-ledge/ledge';
+    const withOrigin: Projects = { ...EDITED, projects: [{ ...EDITED.projects[0]!, repos: [{ machine: 'dev', path: '/srv/ledge', origin: O }, { machine: 'local', path: '/w/ledge' }] }, EDITED.projects[1]!] };
+    const { d, user, dialog } = await editLedge(withOrigin);
+    d.options.home = '/home/me';
+    d.folders.set('/home/me', {
+      entries: ['ledge', 'ledge-fork', 'site', 'scratch'],
+      repos: [{ name: 'ledge', branch: 'main', remote: O }, { name: 'ledge-fork', branch: 'main', remote: 'github.com/dev/ledge' }, { name: 'site', branch: 'main', remote: 'github.com/me/site' }]
+    });
+    await user.click(dialog.getByRole('button', { name: 'Add a folder or repository' }));
+    const list = within(await dialog.findByRole('list', { name: 'Contents of /home/me on Local' }));
+    const row = (name: string) => list.getByRole('button', { name: `Add ${name} (Local)` }).closest('li')!;
+    expect(within(row('ledge')).getByText('same repository as Dev SSH')).toHaveClass('picker-origin', 'same');
+    expect(row('ledge-fork').querySelector('.picker-origin.other')).toHaveTextContent('other origin · github.com/dev/ledge');
+    expect(row('site').querySelector('.picker-origin')).toBeNull();
+    expect(row('scratch').querySelector('.picker-origin')).toBeNull();
+    await user.click(list.getByRole('button', { name: 'Add ledge (Local)' }));
+    // The folder added carries its origin: it joins the repository of the Dev SSH clone (/w/ledge, without origin, stays alone).
+    expect(dialog.getByText('Repositories · 2')).toBeVisible();
+    expect(dialog.getByText('/home/me/ledge').closest('.pe-repo-group')).toHaveTextContent(O);
   });
 
   it('removing a repository moves the focus to the next row\'s « Remove », else the previous one\'s, else « Add a folder or repository »', async () => {
@@ -299,7 +369,7 @@ describe('the project editor: editing a project', () => {
     await user.keyboard('{Enter}');
     expect(dialog.getByRole('button', { name: 'Remove ledge (Local)' })).toHaveFocus();
     await user.keyboard('{Enter}');
-    expect(dialog.getByText('Kept · 0')).toBeVisible();
+    expect(dialog.getByText('Repositories · 0')).toBeVisible();
     expect(dialog.getByRole('button', { name: 'Add a folder or repository' })).toHaveFocus();
   });
 
@@ -318,8 +388,8 @@ describe('the project editor: editing a project', () => {
     const [ledge, docs] = EDITED.projects;
     d.projects({ ...EDITED, projects: [ledge!, { ...docs!, repos: [...docs!.repos, { machine: 'local', path: '/w/extra' }] }] });
     await waitFor(() => expect(within(extra).getByText('This folder is already in Docs')).toHaveClass('set-error'));
-    expect(within(extra).getByText('Folder without Git')).toBeVisible();
-    expect(dialog.getByText('Kept · 5')).toBeVisible();
+    expect(within(extra).getByText('no Git')).toBeVisible();
+    expect(dialog.getByText('Repositories · 5')).toBeVisible();
     await user.click(dialog.getByRole('button', { name: /^Save/ }));
     const alert = dialog.getByRole('alert');
     expect(alert).toHaveTextContent('This folder is already in Docs');
@@ -383,7 +453,7 @@ describe('the project editor: « Move to › New project… »', () => {
     const dialog = within(screen.getByRole('dialog', { name: 'New project' }));
     const row = dialog.getByRole('button', { name: 'Remove tmp (Local)' }).closest('li')!;
     expect(row.querySelector('code')).toHaveTextContent('/tmp');
-    expect(dialog.getByText('Kept · 1')).toBeVisible();
+    expect(dialog.getByText('Repositories · 1')).toBeVisible();
     expect(dialog.queryByRole('radiogroup', { name: 'Machine to browse' })).toBeNull();
     expect(dialog.getByText('Also file')).toBeVisible();
     const kit = dialog.getByRole('checkbox', { name: 'Kit' });
@@ -450,6 +520,34 @@ describe('the project dialog', () => {
     const plain = within(screen.getByRole('dialog', { name: 'Edit Ledge' }));
     await plain.findByRole('textbox', { name: /name/i });
     expect(plain.queryByRole('radiogroup', { name: 'Machine to browse' })).toBeNull();
+  });
+});
+
+describe('the window of another machine\'s project (#160 follow-up, card 2)', () => {
+  // The VM's Paper as the fleet gives it: its folder on `vm`, and a clone of it found on the VM by its origin.
+  const VM: Projects = { projects: [{ id: 'paper', name: 'Paper', color: 'green', description: '', repos: [
+    { machine: 'vm', path: '/home/c/paper', origin: 'github.com/c/paper' }, { machine: 'vm', path: '/home/c/paper-old', origin: 'github.com/c/paper', auto: true }
+  ] }], rules: [] };
+  const client = { send: vi.fn(), request: vi.fn(() => new Promise(() => {})), on: vi.fn(() => () => {}), onMessage: vi.fn(() => () => {}) } as unknown as DaemonClient;
+  const machines = [{ id: 'vm', label: 'VM', status: 'connected', ready: true, recents: [], sessions: [], launcher: null }] as never;
+
+  it('says where it lives, without « Ask Ledge », the #160 switch or the clones found by their origin; the browser is on the VM alone', async () => {
+    const user = (await import('@testing-library/user-event')).default.setup();
+    render(<LangProvider lang="en"><ProjectDialog edit="paper" projects={VM} sessions={[]} machines={machines} client={client} fleet={{ setProjects: vi.fn() }} livesOn="VM"
+      projectIdOf={() => null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} /></LangProvider>);
+    const dialog = screen.getByRole('dialog', { name: /^Edit Paper/ });
+    const editor = within(dialog);
+    await editor.findByRole('textbox', { name: /name/i });
+    expect(dialog.querySelector('.modal-title .st-mtag')).toHaveTextContent('VM');
+    expect(editor.getByRole('note')).toHaveTextContent('This project lives in VM’s Ledge.Your changes are saved there; VM and this PC see the same project.');
+    expect(editor.queryByRole('button', { name: 'Ask Ledge' })).toBeNull();
+    expect(editor.queryByRole('switch')).toBeNull();
+    expect(editor.queryByText('/home/c/paper-old')).toBeNull();
+    expect(editor.getByText('/home/c/paper')).toBeInTheDocument();
+    await user.click(editor.getByRole('button', { name: 'Add a folder or repository' }));
+    const radios = within(await editor.findByRole('radiogroup', { name: 'Machine to browse' })).getAllByRole('radio');
+    expect(radios).toHaveLength(1);
+    expect(radios[0]).toHaveAccessibleName(/^VM/);
   });
 });
 
@@ -568,7 +666,7 @@ describe('the project editor: folders required (issue #2)', () => {
     const { d, user, dialog, name } = await openNew();
     expect(dialog.getByText('Project folders')).toBeVisible();
     expect(dialog.getByText('required')).toBeVisible();
-    expect(dialog.getByText('Kept · 0')).toBeVisible();
+    expect(dialog.getByText('Repositories · 0')).toBeVisible();
     expect(dialog.getByText('No folder kept yet. Pick one below.')).toBeVisible();
     expect(document.querySelector('.pe .composer-preview small')).toHaveTextContent('no folder');
     await user.type(name, 'Paper');

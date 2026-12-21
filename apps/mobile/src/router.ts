@@ -33,7 +33,7 @@ export type Route =
   /** A pull or merge request of the MR/PR tab (`#/prs/<id>`, its id `host/repo#n` escaped): docs/mockups/ledge-mobile-refonte/m5-mr-pr.html. */
   | { name: 'pr'; id: string };
 
-/** Every route, as the Ledge guide (docs/ledge-guide.md) must describe them: a Record, so a new route fails to compile until it is listed here. */
+/** Every route, as the Ledge guide (docs/guides/ledge-guide.md) must describe them: a Record, so a new route fails to compile until it is listed here. */
 const ROUTE_NAME: Record<Route['name'], true> = { sessions: true, routines: true, prs: true, rigs: true, atelier: true, thread: true, terminal: true, request: true, ask: true, connection: true, rig: true, kernel: true, max: true, launch: true, pr: true };
 export const ROUTE_NAMES = Object.keys(ROUTE_NAME) as Route['name'][];
 

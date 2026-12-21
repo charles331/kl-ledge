@@ -23,8 +23,8 @@ Le nouveau logo de Ledge remplace le robot comme icône du produit, partout.
 **Tech Stack:** React 19, TypeScript, `dockview-react` 8.6.1 (jamais `dockview-core` en import), Tauri 2, vitest + Testing Library, Playwright.
 
 **Spec:**
-- [`docs/ide-workspace.md`](../../ide-workspace.md) : « Onglets et groupes », « Terminaux » (les quatre sortes), « Réglages », « Raccourcis ».
-- [`docs/ide-workspace-plan.md`](../../ide-workspace-plan.md) : lot 3.
+- [`docs/ide-workspace/ide-workspace.md`](../../ide-workspace/ide-workspace.md) : « Onglets et groupes », « Terminaux » (les quatre sortes), « Réglages », « Raccourcis ».
+- [`docs/ide-workspace/ide-workspace-plan.md`](../../ide-workspace/ide-workspace-plan.md) : lot 3.
 - Le prototype [`docs/mockups/ledge-ide-interactive.html`](../../mockups/ledge-ide-interactive.html) (v26), qui fait foi pour l'aspect :
   - fonctions `groupHtml()`, `emptyGroup()`, `menuHtml()` (`ctx`, `tabctx`), `doSplit()`, `openBeside()`, `settingsPage()`, `ledgeMark()` ;
   - gestion du glisser `dragstart` / `dragover` / `drop` (lignes ~1498-1517) ;
@@ -174,7 +174,7 @@ retryNow(sessionId: string): void; refreshAgent(): void;             // refreshA
 ### Task 6 : Ouvrir : le menu de l'explorateur, `Ctrl`+clic, Réglages › Espace de travail
 
 **Files :**
-- Modify : `src/manage/SessionMenu.tsx` (entrées IDE), `src/shell/sidebar/Tree.tsx`, `RigGroups.tsx`, `src/atelier/ProjectTable.tsx`, `Unassigned.tsx`, `ProjectRoom.tsx` (`Ctrl`+clic), `src/nav/state.ts` (section `workspace`), `src/settings/SettingsPage.tsx`, `src/i18n/*`, `docs/ledge-guide.md`.
+- Modify : `src/manage/SessionMenu.tsx` (entrées IDE), `src/shell/sidebar/Tree.tsx`, `RigGroups.tsx`, `src/atelier/ProjectTable.tsx`, `Unassigned.tsx`, `ProjectRoom.tsx` (`Ctrl`+clic), `src/nav/state.ts` (section `workspace`), `src/settings/SettingsPage.tsx`, `src/i18n/*`, `docs/guides/ledge-guide.md`.
 - Create : `src/settings/WorkspaceSection.tsx`.
 - Tests : `test/ide/explorer-menu.test.tsx`, `test/settings-page.test.tsx`, `test/ledge-guide.test.ts`.
 
@@ -192,7 +192,7 @@ retryNow(sessionId: string): void; refreshAgent(): void;             // refreshA
   - le réglage « Ouvrir une session » : « Dans le groupe actif » / « À droite », en boutons radio (« Nouvelle fenêtre » masqué) ;
   - l'enregistrement passe par `ctx.saved(...)` ;
   - la section n'apparaît que lorsque l'IDE est activé ;
-  - `docs/ledge-guide.md` la décrit (le test `ledge-guide` l'exige).
+  - `docs/guides/ledge-guide.md` la décrit (le test `ledge-guide` l'exige).
 - [ ] **Tests :**
   - menu : clic droit sur Otto dans l'IDE → « Ouvrir », « Ouvrir à droite », « Son terminal ». Sur un siège → « Capture dans un terminal » et « Envoyer un message… ». Aucune entrée « nouvelle fenêtre », « éditeur » ni « Redémarrer ». Interrupteur coupé → le menu d'aujourd'hui, sans ces entrées.
   - `Ctrl`+clic sur Nova dans l'arbre → un groupe à droite.

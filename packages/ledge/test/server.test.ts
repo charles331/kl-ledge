@@ -1052,9 +1052,15 @@ describe('server', () => {
     const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history });
     store.upsert(mk('a', { state: 'waiting_permission', pending: { kind: 'permission', text: 'mkdir zz-ledge-probe', tool: 'Bash', source: 'hook' } }));
     store.apply('a', { name: 'PermissionRequest', at: T0, source: 'hook', tool: 'Bash', text: 'mkdir zz-ledge-probe' });
+    const decided: SessionEvent[] = [];
+    store.onEvent((_id, e) => { if (e.name === 'Decided') decided.push(e); });
     const c = await connect({ port: srv.port }); await c.next('snapshot');
     c.send({ type: 'session.decide', id: 'a', decision: 'deny', note: 'Use\npnpm' });
-    expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'permission', decision: 'deny' });
+    // The note typed rides on the decision (issue #64's card shows it), as the agent got it: on one line.
+    expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'permission', decision: 'deny', note: 'Use\npnpm' });
+    // Typed after the refusal (Escape, then the input box): the agent's next prompt, which the thread will mark as the note.
+    await until(() => decided.length > 0);
+    expect(decided[0]).toMatchObject({ decision: 'deny', note: 'Use\npnpm', notePrompt: true });
     expect(tmux.sent).toEqual([['keys', 'ledge-a', 'Escape'], ['keys', 'ledge-a', 'C-u'], ['text', 'ledge-a', 'Use pnpm'], ['keys', 'ledge-a', 'Enter']]);
     c.close();
   });
@@ -1408,6 +1414,8 @@ describe('server', () => {
       expect(await c.next('error', 3000)).toEqual({ type: 'error', id: 'a', message: 'denied, but the note could not be typed', request: 'session.decide', code: 'note_not_typed' });
       expect(tmux.sent).toEqual([['keys', 'ledge-a', 'Escape']]);
       expect(history.items('a').at(-1)).toMatchObject({ kind: 'permission', decision: 'deny' });
+      // The note never reached the agent: the refusal claims none.
+      expect(history.items('a').at(-1)).not.toHaveProperty('note');
       expect(store.get('a')).toMatchObject({ state: 'working' });
       expect(store.get('a')?.pending).toBeUndefined();
       c.close();
@@ -2633,7 +2641,7 @@ describe('update.daemon', () => {
       updater: { running: () => false, update: async (v, send) => { seen.push(v); send({ type: 'update.progress', version: v, step: 'installing' }); }, restart: async () => {} } });
     const c = await connect({ port: srv.port });
     const snap = await c.next('snapshot');
-    expect(snap.daemon).toEqual({ version: '0.2.2', install: 'npm', systemd: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true });
+    expect(snap.daemon).toEqual({ version: '0.2.2', install: 'npm', systemd: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true });
     c.send({ type: 'update.daemon', version: '0.3.0' });
     expect(await c.next('update.progress')).toMatchObject({ step: 'installing' });
     expect(seen).toEqual(['0.3.0']);
@@ -2775,6 +2783,33 @@ describe('projects', () => {
     expect(got2.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: { projects: [], rules: [] } });
     a.close(); b.close(); await s.close(); await s2.close();
   });
+  // Issue #160 review: a clone found by its origin is merged into the projects as they are, never sent as a whole set that
+  // would undo an edit on its way (a rename here).
+  it('merges projects.clones into the projects as they are now, keeping an edit sent just before', async () => {
+    const ORIGIN = 'github.com/kl-ledge/ledge';
+    const withOrigin = { projects: [{ ...projectsState.projects[0]!, repos: [{ machine: 'local', path: '/w/ledge', origin: ORIGIN }] }], rules: [] };
+    writeProjects(withOrigin as Projects);
+    const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0, daemon: { version: '0.0.0', install: 'npm', systemd: false } });
+    const a = await open(s.port); const got = collect(a);
+    await until(() => got.some(m => m.type === 'projects'));
+    expect((got.find(m => m.type === 'snapshot') as { daemon?: { clones?: boolean } }).daemon?.clones).toBe(true);
+    const renamed = { projects: [{ ...withOrigin.projects[0]!, name: 'Renamed' }], rules: [] };
+    a.send(JSON.stringify({ type: 'projects.set', projects: renamed }));
+    a.send(JSON.stringify({ type: 'projects.clones', clones: [{ machine: 'vm', path: '/srv/ledge', origin: ORIGIN }] }));
+    await until(() => got.filter(m => m.type === 'projects').length === 3);
+    const last = got.filter(m => m.type === 'projects').at(-1) as { projects: Projects };
+    expect(last.projects.projects[0]!.name).toBe('Renamed');
+    expect(last.projects.projects[0]!.repos).toEqual([{ machine: 'local', path: '/w/ledge', origin: ORIGIN }, { machine: 'vm', path: '/srv/ledge', origin: ORIGIN, auto: true }]);
+    expect(JSON.parse(readFileSync(paths().projects, 'utf8'))).toEqual(last.projects);
+    // Nothing new: no broadcast.
+    a.send(JSON.stringify({ type: 'projects.clones', clones: [{ machine: 'vm', path: '/srv/ledge', origin: ORIGIN }] }));
+    a.send(JSON.stringify({ type: 'sessions.order', project: 'ledge', ids: [] }));
+    await until(() => got.filter(m => m.type === 'projects').length === 4);
+    await new Promise(r => setTimeout(r, 100));
+    // The 4th is the order's answer: the clones already known made none.
+    expect(got.filter(m => m.type === 'projects')).toHaveLength(4);
+    a.close(); await s.close();
+  });
   it('refuses an invalid projects.set: nothing written, nothing broadcast, an error to the sender', async () => {
     const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });
     const a = await open(s.port), b = await open(s.port); const gotA = collect(a), gotB = collect(b);
@@ -2806,6 +2841,33 @@ describe('projects', () => {
     const reordered = { ...old, projects: [old.projects[1], { ...old.projects[0], color: 'pink' }] };
     expect(await set(reordered)).toMatchObject({ type: 'projects', projects: reordered });
     expect(await set({ ...old, projects: [old.projects[0]] })).toMatchObject({ type: 'projects' });
+    a.close(); await s.close();
+  });
+  it('keeps what this PC holds about other machines\' projects: their sessions\' order, and through a front that does not know them (#160 follow-up)', async () => {
+    writeProjects(projectsState as Projects);
+    const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });
+    const a = await open(s.port); const got = collect(a);
+    await until(() => got.some(m => m.type === 'projects'));
+    const last = () => got.filter(m => m.type === 'projects').at(-1) as Extract<ServerMessage, { type: 'projects' }>;
+    const count = () => got.filter(m => m.type === 'projects').length;
+    let n = count();
+    // Another machine's project, by its key: its sessions' order is kept here.
+    a.send(JSON.stringify({ type: 'sessions.order', project: 'vm:paper', ids: ['vm:otto'] }));
+    await until(() => count() > n);
+    expect(last().projects.order).toEqual({ 'vm:paper': ['vm:otto'] });
+    a.send(JSON.stringify({ type: 'sessions.order', project: 'vm:Bad Id', ids: ['vm:otto'] }));
+    await until(() => got.some(m => m.type === 'error'));
+    expect(got.find(m => m.type === 'error')).toMatchObject({ request: 'sessions.order', code: 'stale' });
+    // Hidden, kept apart, placed: saved; a front that does not send them leaves them; an empty list clears one.
+    const held = { projectOrder: ['vm:paper', 'ledge'], hiddenRemote: [{ machine: 'vm', id: 'ledge' }], keptApart: [{ machine: 'vm', id: 'ledge', project: 'ledge' }] };
+    n = count(); a.send(JSON.stringify({ type: 'projects.set', projects: { ...projectsState, ...held } })); await until(() => count() > n);
+    expect(last().projects).toMatchObject({ ...held, order: { 'vm:paper': ['vm:otto'] } });
+    n = count(); a.send(JSON.stringify({ type: 'projects.set', projects: projectsState })); await until(() => count() > n);
+    expect(last().projects).toMatchObject(held);
+    expect(JSON.parse(readFileSync(paths().projects, 'utf8'))).toMatchObject(held);
+    n = count(); a.send(JSON.stringify({ type: 'projects.set', projects: { ...projectsState, hiddenRemote: [] } })); await until(() => count() > n);
+    expect(last().projects.hiddenRemote).toBeUndefined();
+    expect(last().projects.keptApart).toEqual(held.keptApart);
     a.close(); await s.close();
   });
   it('sessions.order keeps a project\'s sessions\' order: written, broadcast, still there after a restart; a projects.set keeps it (#16)', async () => {
@@ -3186,11 +3248,17 @@ describe('server: OpenRig', () => {
       async roles() { asked.push('roles'); return { roles: [summary], openrigVersion: '0.7.7' }; },
       async role(id) { asked.push(`role ${id}`); return { error: 'role_not_found' }; },
       async roleFile(id, path) { asked.push(`file ${id} ${path}`); return { content: '# Rôle', size: 7 }; },
-      async duplicateRole(id, name) { asked.push(`dup ${id} ${name}`); return { ok: true, roleId: 'abc1', path: '/p/mine' }; }
+      async duplicateRole(id, name) { asked.push(`dup ${id} ${name}`); return { ok: true, roleId: 'abc1', path: '/p/mine' }; },
+      async writeRole(text) { asked.push(`write ${text}`); return { ok: true }; }
     } });
     const c = await connect({ port: srv2.port }), other = await connect({ port: srv2.port });
-    expect((await c.next('snapshot')).daemon).toMatchObject({ openrig: true, openrigRoles: true });
+    expect((await c.next('snapshot')).daemon).toMatchObject({ openrig: true, openrigRoles: true, openrigRoleWrite: true });
     await other.next('snapshot');
+    // #163: the coordinator's role, written from its text alone; its end to the asker only.
+    c.send({ type: 'openrig.role.write', requestId: 'r0', text: '# Coordinateur' });
+    expect(await c.next('openrig.role.written')).toEqual({ type: 'openrig.role.written', requestId: 'r0', ok: true });
+    await expect(other.next('openrig.role.written', 150)).rejects.toThrow();
+    asked.length = 0;
     c.send({ type: 'openrig.roles', requestId: 'r1' });
     expect(await c.next('openrig.roleList')).toEqual({ type: 'openrig.roleList', requestId: 'r1', roles: [summary], openrigVersion: '0.7.7' });
     c.send({ type: 'openrig.role.duplicate', requestId: 'r9', roleId: 'f95e', name: 'mine' });

@@ -1,5 +1,5 @@
 /**
- * The IDE workspace (docs/ide-workspace.md, « Onglets et groupes »): windows, tab groups, tabs, colour links.
+ * The IDE workspace (docs/ide-workspace/ide-workspace.md, « Onglets et groupes »): windows, tab groups, tabs, colour links.
  * Pure and serialisable: no DOM, no React. The panel library (dockview) draws it; Ledge's own rules live here:
  * - a tab is never duplicated: opening one already open brings it forward, in whichever window;
  * - a group emptied disappears, except the last one of the main window; a secondary window without groups closes;
@@ -11,7 +11,7 @@
  */
 
 export type TabKind = 'session' | 'seat' | 'changes' | 'terminal' | 'pr' | 'rig' | 'openrig' | 'atelier' | 'settings' | 'routine';
-/** Every tab kind, as the Ledge guide (docs/ledge-guide.md) describes the screens: a Record, so a new kind fails to compile until it is listed. */
+/** Every tab kind, as the Ledge guide (docs/guides/ledge-guide.md) describes the screens: a Record, so a new kind fails to compile until it is listed. */
 const TAB_KIND: Record<TabKind, true> = { session: true, seat: true, changes: true, terminal: true, pr: true, rig: true, openrig: true, atelier: true, settings: true, routine: true };
 export const TAB_KINDS = Object.keys(TAB_KIND) as TabKind[];
 export type View = 'thread' | 'terminal' | 'role';

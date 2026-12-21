@@ -51,7 +51,7 @@ export const en: Messages = {
       outdated: (n) => `Could not move ${n}: update the local Ledge daemon, it can't keep the order yet.`,
       stale: (n) => `${n} was not moved: the list changed meanwhile. Try again.`
     },
-    rigs: 'Rigs', kernel: 'Kernel', rigOf: (name) => `The rig ${name} on the OpenRig page`, rigAsks: (n) => `${n} ${pluralEn(n, 'request', 'requests')}`, 
+    rigs: 'Rigs', kernel: 'Kernel', coordination: 'Coordination', rigOf: (name) => `The rig ${name} on the OpenRig page`, rigAsks: (n) => `${n} ${pluralEn(n, 'request', 'requests')}`, 
     label: 'Sidebar', newSession: 'New session', searchLabel: 'Search a session',
     views: 'Views', atelier: 'Atelier', projects: 'Projects', newProject: 'New project', unassigned: 'No project',
     machines: 'Machines', agents: (n) => pluralEn(n, `${n} agent`, `${n} agents`), offline: 'offline', seatStopped: 'stopped', daemonUpdating: 'daemon updating', settings: 'Settings', shortcuts: 'Keyboard shortcuts',
@@ -68,7 +68,15 @@ export const en: Messages = {
     allow: 'Yes', deny: 'No', reply: 'Reply', see: 'View',
     ofHelper: (parent) => `↳ ${parent}`,
     hideDone: 'Only projects with a live agent (H)', moreProjects: (n) => `+${n} ${pluralEn(n, 'project', 'projects')} with no live agent`,
-    dense: 'Compact mode (D)', byBranch: 'Group by branch (B)', branchTag: (b: string) => `Branch ${b}`, foldAll: 'Fold all',
+    dense: 'Compact mode (D)', byBranch: 'Group by branch (B)', branchTag: (b: string) => `Branch ${b}`,
+    machineTag: { tip: (m: string) => `Runs on ${m}`, off: (m: string) => `${m} is disconnected`, project: (m) => `Project of ${m}’s Ledge` }, foldAll: 'Fold all',
+    remote: {
+      hidden: (n) => `${n} hidden on this PC`, show: 'Show',
+      offline: { title: (m) => `${m} disconnected`, body: 'Its projects come back when it reconnects.' },
+      outdated: { title: (m) => `${m}’s projects don’t show`, body: (m) => `${m}’s Ledge is too old. Update it.` },
+      sameRepo: (p) => `Same repository as ${p} (PC).`, merge: (p) => `Bring into ${p}`, keepBoth: 'Keep both',
+      merged: (v, m, p) => `${v} (${m}) is brought into ${p}. The project stays on ${m}, hidden here.`
+    },
     tree: 'Projects, branches and sessions',
     fold: (name) => `Fold ${name}`, unfold: (name) => `Unfold ${name}`,
     foldKids: (name) => `Hide ${name}’s subagents`,
@@ -93,6 +101,7 @@ export const en: Messages = {
       label: (name) => `Actions for ${name}`,
       newHere: 'New session here', broadcast: 'Write to the whole project…', addFolder: 'Add a folder…', edit: 'Edit project…',
       fold: 'Fold', unfold: 'Unfold', deleteProject: 'Delete project…', newSession: 'New session…', newProject: 'New project…',
+      editOn: (m) => `Edit (on ${m})`, takeOver: 'Take over on this PC', hide: 'Hide on this PC',
       deleteAll: (n) => `Delete all (${n})…`,
       skipped: (k) => `${k} kept: their machine must update Ledge`,
       restoreAll: 'Restore all', restoredAll: (n) => `${n} ${pluralEn(n, 'session', 'sessions')} put back at ${pluralEn(n, 'its', 'their')} table.`,
@@ -118,7 +127,7 @@ export const en: Messages = {
   openrig: {
     kernelSeats: 'Kernel seats', open: 'Open', openSeat: (role) => `Open ${role}’s session`, terminalSeat: 'terminal', notFollowedYet: 'Ledge follows it in a few seconds.',
     seatStatus: (st) => ({ detached: 'detached', stopped: 'stopped', starting: 'starting…' } as Record<string, string>)[st] ?? st,
-    talkToOperator: 'Talk to the operator', operatorNotYet: 'Ledge does not follow the operator’s session yet: it shows up in a few seconds.',
+    talkToOperator: 'Talk to the operator', writeToLedge: 'Write to Ledge', operatorNotYet: 'Ledge does not follow the operator’s session yet: it shows up in a few seconds.',
     seatOf: (rig, role) => (role ? `Seat ${role} of the rig ${rig}` : `Seat of the rig ${rig}`),
     title: 'OpenRig', side: 'OpenRig', refresh: 'Refresh', updated: (time) => `updated at ${time}`, version: (v) => `OpenRig ${v}`,
     machines: 'Machines', machineOffline: 'offline',
@@ -203,6 +212,8 @@ export const en: Messages = {
       seePlan: 'See the plan', planTitle: 'Plan', planEmpty: 'OpenRig described nothing.', move: (to) => `Move to ${to}`, save: 'Save', applying: 'Applying…'
     },
     roles: {
+      edit: 'Edit', save: 'Save', saving: 'Saving…', cancel: 'Cancel',
+      editErrors: { no_coordinator: 'The coordinator is not installed on this machine.', too_large: 'This role is too long: 512 KiB at most.', offline: 'This machine is offline.', outdated: 'This machine’s Ledge is too old to edit this role.', uncertain: 'The connection dropped while saving: read the role again before retrying.' } as Record<string, string>,
       views: 'Rigs or roles', rigs: 'Rigs', roles: 'Roles', crumb: 'Roles', readOnly: 'Read-only',
       searchPh: 'Role, skill, file…', searchLabel: 'Search a role',
       filters: { all: 'All', used: 'In use', mine: 'My specs', builtin: 'OpenRig' },
@@ -273,7 +284,7 @@ export const en: Messages = {
     confirm: {
       title: (what, machine) => `Stop ${what} on ${machine}?`,
       restartTitle: (what, machine) => `Restart ${what} on ${machine}?`,
-      daemon: 'the OpenRig daemon', kernel: 'the kernel', rig: (name) => `the rig “${name}”`,
+      daemon: 'the OpenRig daemon', kernel: 'the kernel', coordinator: 'the coordination', rig: (name) => `the rig “${name}”`,
       working: (n) => (n === 0 ? 'No seat is working right now.' : `${n} ${pluralEn(n, 'seat is', 'seats are')} working; work in progress stops with ${pluralEn(n, 'it', 'them')}.`),
       restartNote: 'A snapshot is taken first; each seat then resumes its conversation where its harness allows.',
       snapshot: 'Take a snapshot first (to bring it back as it is)',
@@ -664,7 +675,10 @@ export const en: Messages = {
     },
     projects: {
       title: 'Projects',
+      onThisPc: 'On this PC', onMachine: (m) => `On ${m}`, takeOver: 'Take over',
       note: 'A project groups working repositories, on one or more machines, and their conversations. Its table shows in the atelier as soon as an agent works there.',
+      /** A clone found by its Git origin (#160, docs/mockups/ledge-same-repo-machines.html, card 5). */
+      autoChip: 'auto',
       noRepo: 'No folder: to complete', addFolder: 'Add a folder', addFolderLabel: (n) => `Add a folder to ${n}`, edit: 'Edit', editLabel: (n) => `Edit ${n}`, delete: 'Delete', deleteLabel: (n) => `Delete ${n}`,
       add: 'New project',
       rules: 'Remembered folders',
@@ -724,7 +738,7 @@ export const en: Messages = {
     },
     shortcuts: {
       global: 'Anywhere in Windows', globalNote: 'Ledge reserves these combinations across Windows, even when Ledge Desktop is closed to the notification area: other apps no longer receive them.',
-      globalRows: { island: 'Reopen the oldest request', newSession: 'New session', theme: 'Island theme, light or dark' },
+      globalRows: { island: 'Reopen the oldest request', newSession: 'New session', theme: 'Theme, light or dark' },
       island: 'In the island',
       islandNote: (keys) => `When an island card is open and has the focus: after ${keys}, or a click on the island. Letters never act while you type an answer.`,
       islandRows: {
@@ -933,7 +947,7 @@ export const en: Messages = {
     relievedBy: (name: string) => `relieved by ${name}`, relieves: (name: string) => `relieves ${name}`,
     refused: (why: string) => `Relief refused: ${why}`, auto: 'by Ledge'
   },
-  rooms: { rigRoom: (kind, name) => (kind === 'kernel' ? 'The OpenRig kernel’s room' : `The rig ${name}’s room`), kernel: 'Kernel', kernelWhere: 'OpenRig · operator, advisor, queue', rigWhere: (folder, project) => `rig · ${folder}${project ? ` · project ${project}` : ''}`, manageRig: 'Manage', 
+  rooms: { rigRoom: (kind, name) => (kind === 'kernel' ? (name === 'ledge' ? 'The coordination room' : 'The OpenRig kernel’s room') : `The rig ${name}’s room`), kernel: 'Kernel', coordination: 'Coordination', coordinationWhere: 'OpenRig · Ledge, coordinator', kernelWhere: 'OpenRig · operator, advisor, queue', rigWhere: (folder, project) => `rig · ${folder}${project ? ` · project ${project}` : ''}`, manageRig: 'Manage', 
     room: (name: string) => `${name} room`,
     plaqueCounts: (sessions: number) => `${sessions} ${sessions === 1 ? 'session' : 'sessions'}`,
     waiting: (n: number) => `${n} waiting`, working: (n: number) => `${n} working`,
@@ -1039,6 +1053,15 @@ export const en: Messages = {
     rigStopped: { title: 'Seat stopped.', body: 'Its terminal is gone: the OpenRig page shows its rig.' }, badgeStopped: 'Stopped',
     subagent: 'Subagent',
     kidsPill: (n) => pluralEn(n, '1 subagent', `${n} subagents`), kidsPillTitle: 'Show the subagents in the sidebar',
+    subagentsDock: {
+      label: 'Active subagents',
+      title: 'Subagents',
+      working: (n) => `${n} working`,
+      waiting: (n) => `${n} waiting`,
+      waitsApproval: 'Waiting for your approval',
+      waitsQuestion: 'Asking you a question',
+      openPage: 'Open full page'
+    },
     views: { label: 'Session view', thread: 'Thread', terminal: 'Terminal', changes: 'Changes' },
     panel: { label: 'Panel: shells and changes', resize: 'Panel width', max: 'Enlarge the panel', unmax: 'Shrink the panel' },
     changes: {
@@ -1198,6 +1221,23 @@ export const en: Messages = {
       scheduleHint: (n) => `${n} is working: the change applies at the end of this turn.`,
       refused: (m) => `Model change refused: ${m}`
     },
+    mode: {
+      name: { manual: 'Manual', edits: 'Auto edits', plan: 'Plan', auto: 'Auto', bypass: 'No checks', dontAsk: 'Don’t ask' },
+      readOnly: (tool: string) => `${tool}’s mode is changed in its terminal.`,
+      about: { bypass: 'Runs everything without asking: nothing is checked.', dontAsk: 'Denies anything not already allowed, without asking.' },
+      line: { manual: 'Asks before every write and every command.', edits: 'Writes files without asking, asks before commands.', plan: 'Reads and proposes a plan. Writes nothing before your go.', auto: 'Decides on its own, hardly asks anything.' },
+      chipTitle: (name: string) => `${name}’s mode: click to change it`,
+      listLabel: 'Agent mode',
+      changed: (mode: string) => `Mode switched to ${mode}`,
+      inTerminal: 'in the terminal',
+      confirmTitle: (name: string) => `Switch ${name} to auto mode?`,
+      confirmBody: (name: string) => `Claude Code will decide ${name}’s next requests on its own, commands included. Ledge will no longer show them to you.`,
+      confirm: 'Switch to auto mode', cancel: 'Cancel',
+      failed: (name: string, mode: string) => `${name}’s mode did not change: its terminal still shows ${mode}.`,
+      stopped: (name: string, mode: string) => `${name}’s mode stopped on ${mode}.`,
+      stoppedAsking: (name: string, mode: string) => `${name}’s mode stopped on ${mode}: ${name} is asking you something.`,
+      unchangedAsking: (name: string) => `${name}’s mode did not change: ${name} is asking you something.`
+    },
     thread: {
       label: 'Session thread',
       you: 'You', fromParent: (n) => `Instruction from ${n}`,
@@ -1221,6 +1261,18 @@ export const en: Messages = {
       marks: { running: 'Running', success: 'Succeeded', failed: 'Failed', unknown: 'Interrupted' },
       verbs: { create: 'Create', delete: 'Delete', read: 'Read', search: 'Search', command: 'Command', edit: 'Edit' },
       decided: { accept: 'Allowed', always: 'Always allowed', deny: 'Denied', unknown: 'Answered in the terminal', denyByClose: 'Denied by the close', toAuto: 'Allowed · auto mode' },
+      card: {
+        what: { command: 'a command', edit: 'an edit', action: 'an action' },
+        fromPc: 'from this PC', fromDevice: (name: string) => `from ${name}`,
+        showAll: 'Show all', fold: 'Fold', result: 'See the result →',
+        scope: {
+          once: 'Once', project: 'In this project: for its next sessions too',
+          edits: (n: string) => `For this session: ${n} will not ask again for edits`,
+          session: (n: string) => `For this session: ${n} will not ask again`,
+          auto: (n: string) => `${n}’s whole session switched to auto mode`
+        },
+        note: (n: string) => `Your note, read by ${n}`
+      },
       autoDenied: { title: 'Auto mode refused', reason: (r: string) => `Reason: ${r}.`, after: 'Claude goes on without it: it will say so in its reply.' },
       questionByClose: 'Dismissed by the close',
       captureDropped: 'Capture too large for Ledge',
@@ -1508,6 +1560,7 @@ export const en: Messages = {
     }
   },
   projects: {
+    livesOn: { title: (m) => `This project lives in ${m}’s Ledge.`, body: (m) => `Your changes are saved there; ${m} and this PC see the same project.` },
     titles: {
       new: 'New project', edit: (n) => `Edit ${n}`, delete: (n) => `Delete ${n}`,
       scan: 'Ledge is preparing a project', proposal: 'Ledge proposal', proposalFor: (n) => `Ledge proposal for ${n}`
@@ -1523,6 +1576,13 @@ export const en: Messages = {
     previewNone: 'no folder', branchTitle: 'Default branch detected', noGit: 'Folder without Git',
     notFound: 'not found', offline: 'offline', remove: (n, m) => `Remove ${n} (${m})`, addRepo: 'Add a folder or repository',
     fileToo: 'Also file',
+    /** Issue #160, option B (docs/mockups/ledge-same-repo-machines.html, cards 3 and 4): the folders grouped by repository, the
+     *  clones of other machines found by their Git origin, the switch, the excluded clones. */
+    repos: 'Repositories',
+    autoClones: { title: 'Include the clones of these repositories on your other machines', body: 'Ledge recognises a repository by its Git origin. A clone on the VM joins the project with nothing to do.' },
+    foundAuto: 'found by its origin', addedByYou: 'added by you', exclude: 'Exclude from this project', excluded: 'excluded', reinclude: 'Include again',
+    offMachine: (m) => `${m} disconnected · kept`,
+    noOrigin: 'no Git origin',
     problems: { name_empty: 'Give the project a name', no_folder: 'Add at least one folder to the project: without one, Ledge cannot file its sessions.', name_taken: 'This name is already used by another project', repo_duplicate: 'This folder is listed twice', gone: 'This project was deleted meanwhile',
       repo_taken: (p) => `This folder is already in ${p}` },
     refused: {
@@ -1591,6 +1651,8 @@ export const en: Messages = {
       offlineBody: (m) => `${m} is offline. Reconnect it in Settings › Machines to browse its folders.`,
       crumbs: 'Current folder', root: 'root', parent: 'Parent folder', contents: (d, m) => `Contents of ${d} on ${m}`,
       open: (n) => `Open ${n}`,
+      /** A repository in the browser against the project's (#160, card 4): the same origin, or another one (a fork, still addable). */
+      sameOrigin: (p) => `same repository as ${p}`, otherOrigin: 'other origin',
       noGit: 'no Git', add: 'Add', added: 'Added', addLabel: (n, m) => `Add ${n} (${m})`, addedLabel: (n) => `${n} already added`,
       typed: (m) => `Path on ${m}`, typedPlaceholder: (m) => `Or type a path on ${m}`,
       offlinePath: (m) => `${m} is offline: this path cannot be checked.`, notFound: (m) => `Folder not found on ${m}.`,
@@ -1665,7 +1727,7 @@ export const en: Messages = {
       daemon: 'Daemon', fold: (name) => `Fold ${name}`, unfold: (name) => `Unfold ${name}`,
       stoppedTitle: 'OpenRig is stopped.', stoppedBody: 'The rigs and the kernel come back with the daemon.', startOpenrig: 'Start OpenRig',
       kernelStopped: 'Stopped with the daemon.', noOperator: 'The operator cannot help you compose a rig.',
-      whatDaemon: 'the daemon', whatKernel: 'the kernel',
+      whatDaemon: 'the daemon', whatKernel: 'the kernel', whatCoordinator: 'the coordination', coordinatorRow: 'Ledge', halfSwitch: 'Incomplete switch: the kernel is still running.',
       start: (what) => `Start ${what}`, restart: (what) => `Restart ${what}`, stop: (what) => `Stop ${what}`,
       confirmStop: 'Confirm the stop', confirmRestart: 'Confirm the restart', cancel: 'Cancel'
     },
@@ -1687,7 +1749,33 @@ export const en: Messages = {
       onStart: 'On start', relaunch: 'Relaunch the rigs that were running', noKernel: 'Start without the kernel',
       perm: 'Permissions at launch', permHint: 'The level offered when you launch a rig. Each rig keeps its own.',
       beforeStop: 'Before a stop', snapshot: 'Take a snapshot of the rig', askBusy: 'Ask for confirmation if a seat is working',
-      outputSub: 'the rig commands run from Ledge'
+      outputSub: 'the rig commands run from Ledge',
+      coord: {
+        title: 'Coordination',
+        kernelRuns: (n) => `The kernel is running (${n} ${pluralEn(n, 'seat', 'seats')}).`,
+        offer: 'You can replace it with a coordinator: a single agent, Ledge, that you set up and see here.',
+        step: 'Step', what: 'What Ledge does', state: 'State',
+        steps: [
+          { name: '1 · Create the coordinator', what: ['Installs ', 'openrig/coordinator.yaml', ' and its ', 'role.md', ', runs ', 'rig up ledge'] },
+          { name: '2 · Make it the receiver', what: ['', 'rig config set agents.operator_session coord-agent@ledge'] },
+          { name: '3 · Stop the kernel', what: ['', 'rig down kernel', ' (it stays stopped on later starts) and ', 'OPENRIG_NO_KERNEL=1', ' when the daemon starts'] },
+          { name: '4 · Check', what: ['The coordinator answers, a test row makes the round trip, the kernel does not restart'] }
+        ],
+        states: { running: 'running…', done: 'done', failed: 'failed', skipped: 'not run' },
+        runtime: 'Runtime', model: 'Model', modelPlaceholder: 'default', folder: 'Folder', folderPlaceholder: '~ (your home folder)',
+        folderHint: 'An absolute path, or nothing for your home folder.',
+        warn: ['The kernel’s seats stop. What they held (Max’s open rows) is taken over by the coordinator: Ledge lists them first and hands them over. You can go back: “Back to the kernel” runs ', 'rig up kernel --existing', ' and gives the receiver role back to Max.'],
+        rows: (n) => (n === 0 ? 'No open row of Max to hand to the coordinator' : n === 1 ? '1 open row of Max will go to the coordinator' : `${n} open rows of Max will go to the coordinator`),
+        later: 'Later', again: 'Replace with a coordinator…', replace: 'Replace the kernel', back: 'Back to the kernel', cancel: 'Cancel',
+        switching: 'Replacing…',
+        tooOld: 'Replacing the kernel needs OpenRig 0.8.1 or later.',
+        confirmReplace: (machine) => `Replace the kernel on ${machine}?`,
+        stopping: (seats) => `Stopping: ${seats}`,
+        confirmBack: (machine) => `Back to the kernel on ${machine}?`,
+        backNote: ['The coordinator stops, ', 'rig up kernel --existing', ' brings the kernel back and Max is the receiver again. Its open rows go back to Max.'],
+        incomplete: 'Incomplete switch: the kernel is still running while the coordinator receives the requests.',
+        seat: 'Ledge', seatRole: 'coordinator'
+      }
     },
     /** The “Launch a rig” modal (IDE lot 7d, mockup rigLaunchModal()). */
     launchRig: {
@@ -1727,7 +1815,7 @@ export const en: Messages = {
       level: { spec: 'Spec', auto: 'Auto', standard: 'Standard', open: 'Open', yolo: 'YOLO', locked: 'Locked' } as Record<string, string>,
       specPolicy: (p: string) => `Spec: ${p}`, noSeats: 'No known seat: nothing to set for now.', specNoPolicy: 'This rig’s spec gives no known policy.',
       nextLaunch: 'A change applies at the rig’s next launch.', mixed: 'Mixed', mixedSeat: (name: string, summary: string) => `${name}: ${summary}`,
-      errors: { daemon_stopped: 'The OpenRig daemon is stopped.', unknown_rig: 'This rig no longer exists on this machine.' } as Record<string, string>,
+      errors: { daemon_stopped: 'The OpenRig daemon is stopped.', unknown_rig: 'This rig no longer exists on this machine.', openrig_too_old: 'Replacing the kernel needs OpenRig 0.8.1 or later.', queue_unreadable: 'OpenRig’s queue cannot be read: Max’s rows cannot be listed.', install_failed: 'The coordinator’s spec could not be installed.', bad_model: 'This model name is not accepted.', round_trip: 'The coordinator did not take the test row in time.', bad_row_id: 'One of Max’s rows has a refused id.' } as Record<string, string>,
       policyErrors: {
         spec_unknown: 'Ledge cannot find this rig’s spec: “Spec” is not possible.',
         spec_no_policy: 'This rig’s spec gives no permission policy: “Spec” is not possible.',
@@ -1740,6 +1828,7 @@ export const en: Messages = {
       state: { pending: 'pending', 'in-progress': 'in progress', blocked: 'blocked' } as Record<string, string>,
       age: (a: 'now' | { n: number; unit: 'min' | 'h' | 'd' }) => (a === 'now' ? '< 1 min' : `${a.n} ${a.unit}`),
       role: 'Role', roleBody: ['OpenRig’s own rig. The ', 'operator', ' helps you compose and launch a team; the ', 'advisor', ' reviews the plans; the ', 'queue worker', ' routes queue lines between the seats.'] as readonly string[],
+      coordRoleBody: ['The coordinator: a single agent, ', 'Ledge', ', that shares the work out between your teams and receives what the kernel received.'] as readonly string[],
       talkToOperator: 'Talk to the operator', rigAbsent: (rig: string) => `The rig “${rig}” no longer exists on this machine.`, badRef: 'This tab points at no rig.'
     },
     brand: 'Ledge', searchPlaceholder: 'Session, command, task, rig…', searchKey: 'Ctrl K',
@@ -1773,7 +1862,7 @@ export const en: Messages = {
     operations: 'Operations', usageOnce: (harness, window, line) => `${harness} · ${window}: ${line}`,
     closeGroupTip: 'Close group (Ctrl+W)',
     dropNew: ['Drop here:', 'new group'],
-    // Lot 9, v27 (docs/ide-workspace.md, « Fenêtres détachées »).
+    // Lot 9, v27 (docs/ide-workspace/ide-workspace.md, « Fenêtres détachées »).
     windows: {
       taskbar: (tab: string) => `${tab} — Ledge`,
       closeTip: 'Close: the tabs go back to the main window',
