@@ -125,3 +125,29 @@ describe('allow and switch to auto mode, on the phone', () => {
     expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
   });
 });
+
+describe('a footer taller than half the screen', () => {
+  // jsdom lays nothing out: the footer's height and the screen's are given, as a 664 px iPhone 13 in Safari would.
+  function sized(footer: number, screenHeight = 664) {
+    Object.defineProperty(globalThis, 'innerHeight', { value: screenHeight, configurable: true });
+    return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return { height: this.tagName === 'FOOTER' ? footer : 0, width: 0, top: 0, left: 0, bottom: 0, right: 0, x: 0, y: 0, toJSON() {} } as DOMRect;
+    });
+  }
+  it('is no longer pinned: the whole screen scrolls as one (design-ux 0220c963)', async () => {
+    const spy = sized(387);
+    try {
+      opened(command());
+      await screen.findByRole('button', { name: BUTTON });
+      expect(document.querySelector('[data-scroll="page"]')).not.toBeNull();
+    } finally { spy.mockRestore(); }
+  });
+  it('under half, it stays pinned as before', async () => {
+    const spy = sized(300);
+    try {
+      opened(command());
+      await screen.findByRole('button', { name: BUTTON });
+      expect(document.querySelector('[data-scroll="page"]')).toBeNull();
+    } finally { spy.mockRestore(); }
+  });
+});

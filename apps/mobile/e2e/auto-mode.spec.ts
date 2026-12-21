@@ -23,6 +23,7 @@ const T = new Date(Date.now() - 600_000).toISOString();
 const base = { project: 'ledge', repo: 'ledge', helpers: [], startedAt: T, lastActivityAt: T, unread: true, tool: 'claude' as const, state: 'waiting_permission' as const };
 const rex = (lang: Lang): PhoneSession => ({ ...base, id: 's-rex', name: 'Rex', title: 'Rex · ledge', branch: 'fix/relay-push', topic: lang === 'fr' ? 'Relancer les notifications perdues' : 'Retry the lost notifications',
   pending: { key: 'k-rex', kind: 'permission', tool: 'Bash', text: 'pnpm --filter @paradow/ledge-relay test -- push', source: 'pane', risk: 'low', riskReason: 'read_only_command', autoMode: true } });
+const REX_COMMAND = 'pnpm --filter @paradow/ledge-relay test -- push';
 const mila = (lang: Lang): PhoneSession => ({ ...base, id: 's-mila', name: 'Mila', title: 'Mila · ledge', branch: 'feat/retry-queue', topic: lang === 'fr' ? 'File de nouvelles tentatives' : 'Retry queue',
   pending: { key: 'k-mila', kind: 'diff', tool: 'Write', text: 'apps/relay/src/push/retry.ts', source: 'pane', risk: 'low', riskReason: 'edit_inside_folder' } });
 
@@ -69,12 +70,22 @@ for (const lang of ['fr', 'en'] as const) {
         const order = await page.locator('footer button, footer p').allTextContents();
         expect(order.indexOf(c.autoMode.button)).toBe(order.findIndex(x => x.startsWith(lang === 'fr' ? 'Toujours' : 'Always')) + 1);
         await expect(page.getByText(c.autoMode.line('Rex'))).toBeVisible();
+        // A 664 px screen: the footer would take more than half of it, so the screen scrolls as one and opens at the top, the
+        // command and Refuser / Autoriser on the first screen (design-ux 0220c963).
+        await expect(page.locator('[data-scroll="page"]')).toHaveCount(1);
+        await expect(page.getByText(REX_COMMAND).first()).toBeInViewport({ ratio: 1 });
+        await expect(page.getByRole('button', { name: c.decide.allow, exact: true })).toBeInViewport();
         await shot(page, `tel-rex-${theme}-${lang}`);
+        await page.locator('[data-scroll="page"]').evaluate(e => { e.scrollTop = e.scrollHeight; });
+        await expect(page.getByText(c.autoMode.line('Rex'))).toBeInViewport();
+        await shot(page, `tel-rex-bas-${theme}-${lang}`);
 
         await openRequest(page, 'k-mila', 's-mila');
         await expect(page.getByRole('button', { name: c.decide.allow })).toBeVisible();
         await expect(page.getByRole('button', { name: c.autoMode.button })).toHaveCount(0);
         await expect(page.getByText(c.autoMode.line('Mila'))).toHaveCount(0);
+        // Without the auto choice the footer stays under half the screen, pinned as before.
+        await expect(page.locator('[data-scroll="page"]')).toHaveCount(0);
         await shot(page, `tel-mila-${theme}-${lang}`);
 
         await openRequest(page, 'k-rex', 's-rex');
@@ -98,7 +109,23 @@ for (const theme of ['dark', 'light'] as const) {
       const button = page.getByRole('button', { name: c.autoMode.button });
       await expect(button).toBeEnabled();
       await expect(page.getByText(c.autoMode.line('Rex'))).toBeVisible();
+      await expect(page.locator('[data-scroll="page"]')).toHaveCount(0);
+      await expect(page.getByText(REX_COMMAND).first()).toBeInViewport({ ratio: 1 });
       await shot(page, `tel-large-${theme}`);
+    });
+  });
+}
+
+for (const theme of ['dark', 'light'] as const) {
+  test.describe(() => {
+    test.use({ ...iPhone13, viewport: { width: 664, height: 390 } });
+    test(`a phone on its side keeps its own rule: the footer pinned, the command whole above it (${theme})`, async ({ page }) => {
+      const c = await pair(page, theme, 'fr');
+      await openRequest(page, 'k-rex', 's-rex');
+      await expect(page.getByRole('button', { name: c.autoMode.button })).toBeEnabled();
+      await expect(page.locator('[data-scroll="page"]')).toHaveCount(0);
+      await expect(page.getByText(REX_COMMAND).first()).toBeInViewport({ ratio: 1 });
+      await shot(page, `tel-couche-${theme}`);
     });
   });
 }
