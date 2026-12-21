@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Ledge — « What's up ? » au démarrage</title>
+<style>
+  /* Atelier skin tokens (docs/mockups/ide-atelier/atelier.css), resolved for base #221f1b (dark) and #fbf7f1 (light). */
+  :root, .th-dark {
+    --at-base: #221f1b; --at-coral: #f27a63; --at-coral-ink: #2a1712;
+    --pane: oklch(from var(--at-base) l min(c, .04) h);
+    --side: oklch(from var(--pane) calc(l - .018) c h);
+    --well: oklch(from var(--pane) calc(l - .04) c h);
+    --bench: oklch(from var(--pane) calc(l - .068) calc(c * .9) h);
+    --card: oklch(from var(--pane) calc(l + .04) c h);
+    --raise: oklch(from var(--pane) calc(l + .075) c h);
+    --ink: oklch(from var(--pane) .95 calc(c * .9 + .004) h);
+    --ink2: oklch(from var(--pane) .69 calc(c + .004) h);
+    --line: oklch(from var(--ink) l c h / .09);
+    --line2: oklch(from var(--ink) l c h / .17);
+    --coral: var(--at-coral);
+    --scrim: #0b0a09b8;
+    --success: #34d399; --warning: #fbbf24; --info: #60a5fa; --new: #a78bfa; --danger: #f87171;
+    --r-sm: 8px; --r-md: 10px; --r-lg: 12px; --r-xl: 16px; --gap: 6px;
+    color: var(--ink);
+  }
+  .th-light {
+    --at-base: #fbf7f1; --at-coral: #d6543d; --at-coral-ink: #fff;
+    --pane: oklch(from var(--at-base) l min(c, .028) h);
+    --side: oklch(from var(--pane) calc(l - .025) c h);
+    --well: oklch(from var(--pane) calc(l - .035) c h);
+    --bench: oklch(from var(--pane) calc(l - .08) calc(c * 1.1) h);
+    --card: oklch(from var(--pane) min(1, l + .02) calc(c * .5) h);
+    --raise: oklch(from var(--pane) calc(l - .055) c h);
+    --ink: oklch(from var(--pane) .24 calc(c + .012) h);
+    --ink2: oklch(from var(--pane) .52 calc(c + .012) h);
+    --line: oklch(from var(--ink) l c h / .11);
+    --line2: oklch(from var(--ink) l c h / .2);
+    --scrim: #2a221a66;
+    --success: #059669; --warning: #b45309; --info: #2563eb; --danger: #dc2626;
+    color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d0c0b; color: var(--ink); font: 13px/19px 'Geist', system-ui, sans-serif; padding: 28px 32px 70px; }
+  .mono { font-family: 'Geist Mono', ui-monospace, monospace; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  .lead { color: var(--ink2); max-width: 1100px; margin: 0 0 14px; }
+  .lead b { color: var(--ink); font-weight: 500; }
+  h2.shot { font-size: 14px; margin: 38px 0 4px; }
+  p.cap { color: var(--ink2); font-size: 12.5px; margin: 0 0 12px; max-width: 1100px; }
+  p.cap b { color: var(--ink); font-weight: 500; }
+  .newmark { outline: 1.5px dashed var(--new); outline-offset: 3px; }
+  .legend { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); margin-bottom: 6px; }
+  .legend i { width: 18px; height: 12px; border: 1.5px dashed var(--new); border-radius: 3px; }
+
+  /* ---------- The IDE frame behind the page (static, dimmed) ---------- */
+  .ide { position: relative; width: 1440px; height: 860px; background: var(--bench); border-radius: 14px; border: 1px solid var(--line); display: grid; grid-template-rows: 38px 1fr 30px; overflow: hidden; box-shadow: 0 30px 80px #0008; }
+  .tb { display: flex; align-items: center; gap: 12px; padding: 0 12px; color: var(--ink2); font-size: 12px; }
+  .tb .lights { display: flex; gap: 7px; } .tb .lights i { width: 11px; height: 11px; border-radius: 50%; background: var(--raise); }
+  .tb .brand { color: var(--ink); font-weight: 600; }
+  .tb .search { margin: 0 auto; width: 420px; height: 26px; border-radius: 13px; background: var(--side); display: flex; align-items: center; padding: 0 13px; gap: 8px; }
+  .body { display: grid; grid-template-columns: 52px 300px 1fr; gap: var(--gap); padding-right: var(--gap); min-height: 0; }
+  .act { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 6px; }
+  .act i { width: 38px; height: 38px; border-radius: 10px; background: var(--side); }
+  .act i.on { background: color-mix(in srgb, var(--coral) 18%, transparent); }
+  .panel { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); min-height: 0; overflow: hidden; padding: 14px; display: flex; flex-direction: column; gap: 9px; }
+  .panel.side { background: var(--side); }
+  .ghostline { height: 10px; border-radius: 5px; background: var(--raise); opacity: .7; }
+  .status { display: flex; align-items: center; gap: 8px; padding: 0 10px; font-size: 11.5px; color: var(--ink2); }
+  .scrim { position: absolute; inset: 0; background: var(--scrim); backdrop-filter: blur(2px); display: grid; place-items: center; }
+
+  /* ---------- The « What's up ? » sheet ---------- */
+  .wu { width: 1060px; background: var(--pane); border: 1px solid var(--line2); border-radius: var(--r-xl); box-shadow: 0 40px 100px #0009; display: flex; flex-direction: column; overflow: hidden; }
+  .wu.one { width: 820px; }
+  .wu-h { display: flex; align-items: center; gap: 12px; padding: 18px 20px 14px; }
+  .spark { width: 34px; height: 34px; border-radius: 10px; flex: none; display: grid; place-items: center; background: color-mix(in srgb, var(--coral) 18%, transparent); color: var(--coral); }
+  .spark svg { width: 18px; height: 18px; }
+  .wu-h h2 { margin: 0; font-size: 18px; line-height: 22px; font-weight: 650; letter-spacing: -.01em; }
+  .wu-h .sub { color: var(--ink2); font-size: 12.5px; line-height: 17px; margin-top: 2px; }
+  .wu-h .fill { flex: 1; }
+  .vpill { font: 500 11px 'Geist Mono', monospace; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line2); color: var(--ink2); vertical-align: 2px; margin-left: 6px; }
+  .x { width: 30px; height: 30px; border-radius: 8px; border: 0; background: none; color: var(--ink2); display: grid; place-items: center; cursor: pointer; }
+  .x:hover { background: var(--raise); color: var(--ink); }
+  .x svg { width: 16px; height: 16px; }
+
+  .wu-b { display: grid; grid-template-columns: 1fr 292px; gap: 18px; padding: 0 20px 18px; }
+  .wu.one .wu-b { grid-template-columns: 1fr; }
+
+  /* The clip: 16:10 like the 1440×900 recordings. Here a CSS animation stands in for the video. */
+  .stage { position: relative; aspect-ratio: 16 / 10; border-radius: var(--r-md); overflow: hidden; background: var(--bench); border: 1px solid var(--line); }
+  .stage .mini { position: absolute; inset: 0; display: grid; grid-template-rows: 9% 1fr; padding: 3%; gap: 3%; }
+  .mini .mt { display: flex; gap: 2%; align-items: center; }
+  .mini .mt i { height: 32%; border-radius: 4px; background: var(--side); }
+  .mini .mb { display: grid; grid-template-columns: 26% 1fr; gap: 2.5%; }
+  .mini .ms, .mini .mm { border-radius: 8px; background: var(--side); border: 1px solid var(--line); padding: 5%; display: flex; flex-direction: column; gap: 7%; overflow: hidden; }
+  .mini .mm { background: var(--pane); padding: 4%; gap: 5%; }
+  .mini .ln { height: 7px; border-radius: 4px; background: var(--raise); }
+  .mini .card { border-radius: 7px; border: 1px solid var(--line2); background: var(--card); height: 22%; transform: translateY(14px); opacity: 0; }
+  .playing .mini .card { animation: rise 2.6s ease-out infinite; }
+  .mini .card:nth-child(2) { animation-delay: .35s !important; }
+  .mini .card:nth-child(3) { animation-delay: .7s !important; }
+  .mini .card.hl { border-color: var(--coral); background: color-mix(in srgb, var(--coral) 10%, var(--card)); }
+  @keyframes rise { 0% { opacity: 0; transform: translateY(14px); } 25%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+  .paused .mini .card { opacity: 1; transform: none; }
+  .cursor { position: absolute; left: 62%; top: 58%; width: 18px; height: 18px; filter: drop-shadow(0 2px 3px #0008); }
+  .playing .cursor { animation: roam 5.2s ease-in-out infinite; }
+  @keyframes roam { 0% { left: 62%; top: 58%; } 30% { left: 20%; top: 40%; } 55% { left: 44%; top: 30%; } 80% { left: 70%; top: 72%; } 100% { left: 62%; top: 58%; } }
+  .clipname { position: absolute; left: 10px; top: 9px; font: 10.5px 'Geist Mono', monospace; color: var(--ink2); background: color-mix(in srgb, var(--bench) 80%, transparent); padding: 1px 7px; border-radius: 5px; }
+  .bigplay { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--bench) 35%, transparent); border: 0; cursor: pointer; }
+  .bigplay span { width: 62px; height: 62px; border-radius: 50%; background: color-mix(in srgb, var(--pane) 88%, transparent); border: 1px solid var(--line2); display: grid; place-items: center; color: var(--ink); }
+  .bigplay svg { width: 24px; height: 24px; margin-left: 3px; }
+  .playing .bigplay { display: none; }
+  .ended .bigplay svg { margin-left: 0; }
+  .broken .mini, .broken .cursor { display: none; }
+  .broken .bigplay { display: none; }
+  .err { display: none; position: absolute; inset: 0; place-items: center; text-align: center; }
+  .broken .err { display: grid; }
+  .err div { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--ink2); font-size: 12.5px; max-width: 360px; }
+  .err b { color: var(--ink); font-weight: 600; font-size: 13.5px; }
+  .err svg { width: 26px; height: 26px; color: var(--ink2); }
+
+  .ctrl { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .ib { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line2); background: var(--card); color: var(--ink); display: grid; place-items: center; cursor: pointer; flex: none; }
+  .ib:hover { background: var(--raise); }
+  .ib svg { width: 14px; height: 14px; }
+  .ib[disabled] { opacity: .4; cursor: default; }
+  .track { flex: 1; height: 6px; border-radius: 3px; background: var(--raise); position: relative; cursor: pointer; }
+  .track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--coral); }
+  .track b { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--ink); box-shadow: 0 1px 3px #0006; }
+  .time { font: 11.5px 'Geist Mono', monospace; color: var(--ink2); min-width: 78px; text-align: right; }
+
+  .cur { margin-top: 14px; }
+  .cur .k { font: 500 11px 'Geist Mono', monospace; color: var(--coral); }
+  .cur h3 { margin: 3px 0 4px; font-size: 16px; line-height: 21px; font-weight: 600; }
+  .cur p { margin: 0; color: var(--ink2); font-size: 13px; line-height: 19px; max-width: 620px; }
+
+  /* The release's items, in order. */
+  .list { display: flex; flex-direction: column; min-height: 0; }
+  .list .lh { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--ink2); padding: 2px 2px 8px; }
+  .list .lh b { color: var(--ink); font-weight: 600; font-size: 12.5px; }
+  .list .lh .fill { flex: 1; }
+  .grp { font: 500 10.5px 'Geist Mono', monospace; color: var(--ink2); padding: 10px 4px 5px; letter-spacing: .02em; }
+  .grp:first-of-type { padding-top: 2px; }
+  .it { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; padding: 9px 10px; border-radius: var(--r-md); border: 1px solid transparent; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; width: 100%; position: relative; }
+  .it:hover { background: color-mix(in srgb, var(--raise) 55%, transparent); }
+  .it.on { background: var(--card); border-color: var(--line2); }
+  .it .n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 600 11px 'Geist Mono', monospace; background: var(--raise); color: var(--ink2); }
+  .it.on .n { background: var(--coral); color: var(--at-coral-ink); }
+  .it.seen .n { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
+  .it .tt { font-size: 12.5px; line-height: 17px; font-weight: 500; padding-top: 2px; }
+  .it.on .tt { font-weight: 600; }
+  .it .d { font: 11px 'Geist Mono', monospace; color: var(--ink2); padding-top: 3px; }
+  .it .mp { grid-column: 2 / 4; height: 3px; border-radius: 2px; background: var(--raise); overflow: hidden; margin-top: 2px; display: none; }
+  .it.on .mp { display: block; }
+  .it .mp i { display: block; height: 100%; background: var(--coral); }
+
+  .wu-f { display: flex; align-items: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--side); }
+  .wu-f .fill { flex: 1; }
+  .chk { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink); cursor: pointer; user-select: none; }
+  .chk input { appearance: none; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line2); background: var(--well); margin: 0; display: grid; place-items: center; cursor: pointer; }
+  .chk input:checked { background: var(--coral); border-color: var(--coral); }
+  .chk input:checked::after { content: ''; width: 8px; height: 4px; border: 2px solid var(--at-coral-ink); border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
+  .lnk { border: 0; background: none; color: var(--ink2); font: 500 12.5px 'Geist', sans-serif; cursor: pointer; padding: 0 4px; display: inline-flex; align-items: center; gap: 5px; height: 30px; }
+  .lnk:hover { color: var(--ink); }
+  .lnk svg { width: 13px; height: 13px; }
+  .sep { width: 1px; height: 18px; background: var(--line2); }
+  .btn { height: 32px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid var(--line2); background: var(--card); color: var(--ink); font: 500 12.5px 'Geist', sans-serif; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
+  .btn:hover { background: var(--raise); }
+  .btn.ghost { background: none; border-color: transparent; color: var(--ink2); }
+  .btn.ghost:hover { color: var(--ink); background: var(--raise); }
+  .btn.pri { background: var(--coral); border-color: var(--coral); color: var(--at-coral-ink); font-weight: 600; }
+  .btn.pri:hover { background: oklch(from var(--coral) calc(l - .05) c h); }
+  .btn svg { width: 14px; height: 14px; }
+  .btn .st { font: 500 11px 'Geist Mono', monospace; opacity: .75; }
+  .kbd { font: 10.5px 'Geist Mono', monospace; color: var(--ink2); }
+
+  /* ---------- Where it comes back ---------- */
+  .pair { display: grid; grid-template-columns: 700px 700px; gap: 24px; }
+  .settings { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+  .settings .sh { display: flex; gap: 8px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); font-weight: 600; }
+  .settings .sh span { color: var(--ink2); font-weight: 400; }
+  .srow { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .srow:last-child { border-bottom: 0; }
+  .srow .l { flex: 1; }
+  .srow .l b { display: block; font-weight: 500; }
+  .srow .l small { color: var(--ink2); font-size: 12px; }
+  .srow .btns { display: flex; gap: 8px; }
+  .pal { background: var(--card); border: 1px solid var(--line2); border-radius: var(--r-lg); box-shadow: 0 20px 60px #0008; overflow: hidden; }
+  .pal .q { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .pal .q .caret { width: 1.5px; height: 17px; background: var(--coral); margin-left: -8px; }
+  .pal .q svg { width: 15px; height: 15px; color: var(--ink2); }
+  .pal .grpn { font: 500 10.5px 'Geist Mono', monospace; color: var(--ink2); padding: 9px 14px 4px; }
+  .pal .r { display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 13px; }
+  .pal .r.on { background: var(--raise); }
+  .pal .r svg { width: 15px; height: 15px; color: var(--ink2); }
+  .pal .r.on svg { color: var(--coral); }
+  .pal .r .fill { flex: 1; }
+  .pal .r small { color: var(--ink2); font-size: 12px; }
+  .pal .r em { font-style: normal; color: var(--coral); }
+
+  /* ---------- Notes ---------- */
+  .notes { max-width: 1100px; margin-top: 44px; border-top: 1px solid var(--line); padding-top: 18px; color: var(--ink2); }
+  .notes h2 { color: var(--ink); font-size: 16px; margin: 8px 0 10px; }
+  .notes h3 { color: var(--ink); font-size: 14px; margin: 22px 0 8px; }
+  .notes li { margin: 6px 0; }
+  .notes b { color: var(--ink); font-weight: 500; }
+  .notes code { font: 11.5px 'Geist Mono', monospace; color: var(--ink); background: var(--side); padding: 1px 5px; border-radius: 4px; }
+  .dec { display: grid; grid-template-columns: 44px 1fr; gap: 4px 12px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: color-mix(in srgb, var(--pane) 60%, transparent); }
+  .dec > b:first-child { font: 600 12px 'Geist Mono', monospace; color: var(--coral); padding-top: 1px; }
+  .dec p { margin: 0; }
+  .dec .rec { color: var(--success); }
+</style>
+</head>
+<body>
+<h1>« What's up ? » — les nouveautés en vidéo au démarrage</h1>
+<p class="lead">Au premier démarrage de Ledge Desktop après une mise à jour qui apporte quelque chose de nouveau, une page montre chaque
+nouveauté en <b>courte vidéo</b> (15–45 s, sans son), avec un titre et deux lignes de texte. Elle s'affiche <b>une fois par version</b>,
+se ferme d'un geste, et se revoit depuis <b>Réglages › À propos</b> ou la <b>palette</b>. Le contenu vient du dossier
+<code class="mono">docs/whats-up/&lt;version&gt;/</code> (<code class="mono">whats-up.json</code> + clips <code class="mono">.mp4</code>).
+Ici, une animation CSS remplace la vidéo. Les écrans 1 à 3 sont cliquables : lecture/pause, barre de progression, liste, Suivant, Passer.</p>
+<div class="legend"><i></i> ce qui est nouveau dans un écran existant</div>
+
+<h2 class="shot">1 · Au démarrage après la mise à jour (cliquable)</h2>
+<p class="cap">La page s'ouvre par-dessus l'IDE, déjà chargé derrière. Le premier clip démarre tout seul, muet. À la fin d'un clip, le suivant
+enchaîne. <b>Suivant</b> passe à la nouveauté d'après, <b>Passer</b> ferme tout de suite. La case <b>Ne plus afficher pour cette version</b> est
+cochée par défaut : décochée, la page revient au prochain démarrage. Clavier : ← → pour naviguer, Espace pour pause, Échap pour fermer.</p>
+<div class="ide th-dark" data-wu='{"mode":"full"}'></div>
+
+<h2 class="shot">2 · Dernière nouveauté</h2>
+<p class="cap">Sur la dernière, <b>Suivant</b> devient <b>Terminer</b> et <b>Passer</b> disparaît. Les nouveautés vues portent une coche verte.</p>
+<div class="ide th-dark" data-wu='{"mode":"full","start":3,"seen":[0,1,2],"progress":1,"paused":true}'></div>
+
+<h2 class="shot">3 · Une seule nouveauté dans la version</h2>
+<p class="cap">Pas de liste ni de Suivant : la vidéo, son texte, et <b>Fermer</b>. La page est plus étroite.</p>
+<div class="ide th-dark" data-wu='{"mode":"one"}'></div>
+
+<h2 class="shot">4 · Mise à jour qui saute des versions</h2>
+<p class="cap">Passé de 0.78.2 à 0.80.0 : les nouveautés de 0.79.0 (embarquées dans l'app) suivent celles de 0.80.0, groupées par version, la
+plus récente d'abord. Le sous-titre dit d'où tu viens.</p>
+<div class="ide th-dark" data-wu='{"mode":"skip","start":0,"paused":true,"progress":0.35}'></div>
+
+<h2 class="shot">5 · Vidéo illisible</h2>
+<p class="cap">Fichier absent ou codec refusé par WebView2 : l'affiche (<code class="mono">poster</code>) si elle existe, sinon ce message. Le titre et
+le texte restent, la navigation aussi.</p>
+<div class="ide th-dark" data-wu='{"mode":"full","start":1,"seen":[0],"broken":true}'></div>
+
+<h2 class="shot">6 · Thème clair</h2>
+<p class="cap">Mêmes règles, tokens Atelier clairs (base #fbf7f1, corail #d6543d).</p>
+<div class="ide th-light" data-wu='{"mode":"full","start":1,"seen":[0],"progress":0.6,"paused":true}'></div>
+
+<h2 class="shot">7 · La revoir</h2>
+<p class="cap">Dans <b>Réglages › À propos</b>, à côté du bouton existant « Nouveautés » (les notes de version) : <b>Revoir What's up ?</b>, grisé quand
+la version installée n'a pas de vidéo. Dans la <b>palette</b> (Ctrl+K) : la commande « What's up ? — revoir les nouveautés ». Les deux panneaux sont schématiques : seul ce qui est encadré en pointillé est nouveau.</p>
+<div class="pair th-dark">
+  <div class="settings">
+    <div class="sh">À propos <span>· Réglages</span></div>
+    <div class="srow"><div class="l"><b>Ledge Desktop 0.80.0</b><small>À jour · vérifié il y a 3 min</small></div><div class="btns"><button class="btn">Rechercher une mise à jour</button></div></div>
+    <div class="srow"><div class="l"><b>Cette version</b><small>Les notes de version et les vidéos des nouveautés.</small></div>
+      <div class="btns"><button class="btn">Nouveautés</button><button class="btn newmark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>Revoir What's up ?</button></div></div>
+  </div>
+  <div class="pal">
+    <div class="q"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>what<span class="caret"></span></div>
+    <div class="grpn">COMMANDES</div>
+    <div class="r on newmark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span class="fill"><em>What</em>'s up ? — revoir les nouveautés</span><small>0.80.0 · 4 vidéos</small></div>
+    <div class="r"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span class="fill">Nouveautés — notes de version</span><small>Réglages</small></div>
+    <div class="r"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span class="fill">Rechercher une mise à jour</span><small>Réglages</small></div>
+  </div>
+</div>
+
+<div class="notes">
+<h2>Ce que la page ne fait pas</h2>
+<ul>
+  <li><b>Première installation</b> : pas de page (rien n'a « changé » pour toi). La version est notée comme vue.</li>
+  <li><b>Version sans dossier <code>docs/whats-up/&lt;version&gt;/</code></b> (correctif, rien de visible) : pas de page. Le panneau existant « Nouveautés »
+  (notes de la release, #26) garde son comportement actuel.</li>
+  <li><b>Version avec vidéos</b> : la page remplace, au démarrage, le panneau « Ledge a été mis à jour » ; ses notes restent à un clic (lien
+  <b>Notes de version</b> en pied de page).</li>
+  <li>Pas de son, pas de plein écran, pas de lecture en boucle d'un même clip.</li>
+</ul>
+
+<h2>Décisions à prendre</h2>
+<div class="dec"><b>D1</b><p><b>Avec la page vidéo, le panneau « Ledge a été mis à jour » (notes Markdown) ne s'ouvre plus au démarrage</b> : il reste derrière le lien
+« Notes de version ». <span class="rec">Recommandé.</span> Alternative : les deux, l'un après l'autre (deux fenêtres de suite au démarrage).</p></div>
+<div class="dec"><b>D2</b><p><b>La case « Ne plus afficher pour cette version » cochée par défaut</b> : un seul passage suffit, ce qui tient la règle « une fois par
+version ». <span class="rec">Recommandé.</span> Alternative : décochée par défaut, la page revient à chaque démarrage tant que tu ne la coches pas, ou tant
+que tu n'as pas atteint la dernière nouveauté.</p></div>
+<div class="dec"><b>D3</b><p><b>Enchaînement automatique</b> d'un clip au suivant à la fin de la vidéo. <span class="rec">Recommandé.</span> Alternative : s'arrêter sur
+la dernière image et attendre « Suivant ».</p></div>
+<div class="dec"><b>D4</b><p><b>Versions sautées</b> (écran 4) : montrer les nouveautés de chaque version passée embarquée dans l'app, groupées. <span class="rec">Recommandé,
+limité aux 3 dernières versions embarquées</span> (voir D5). Alternative : seulement la version installée.</p></div>
+<div class="dec"><b>D5</b><p><b>Embarquer les clips dans l'installeur</b> (≈ 3 Mo par clip) plutôt que les télécharger depuis GitHub. Hors ligne et derrière le proxy,
+ça marche ; pas de changement de CSP. <span class="rec">Recommandé</span>, avec les dossiers des 3 dernières versions seulement, pour garder l'installeur
+raisonnable. Alternative : téléchargement depuis la release GitHub au premier affichage (installeur léger, mais CSP <code>media-src</code> à ouvrir,
+proxy, et page vide hors ligne).</p></div>
+<div class="dec"><b>D6</b><p><b>Le nom</b> : « What's up ? » partout, en français comme en anglais (c'est le nom de la page). Le bouton existant reste « Nouveautés ».
+Note : le panneau « Nouveautés » existant vouvoie ; la nouvelle page tutoie, comme demandé. Faut-il passer l'existant au tutoiement dans le même lot ?</p></div>
+<div class="dec"><b>D7</b><p><b>Langue des textes</b> : français par défaut, <code>en.title</code>/<code>en.text</code> du manifeste quand l'app est en anglais, repli
+sur le français s'ils manquent. Les vidéos sont filmées en français (une seule version du clip).</p></div>
+<div class="dec"><b>D8</b><p><b>Ouverture au démarrage</b> : la page attend que la fenêtre soit visible. Lancé par le démarrage de session (<code>--minimized</code>,
+dans la zone de notification), Ledge la garde pour la première ouverture de la fenêtre au lieu de la jouer cachée.</p></div>
+
+<h2>Plan d'implémentation (après validation de la maquette)</h2>
+<h3>Contenu et embarquement</h3>
+<ul>
+  <li>Source : <code>docs/whats-up/&lt;version&gt;/whats-up.json</code> + <code>&lt;id&gt;.mp4</code> + <code>&lt;id&gt;-poster.png</code> (contrat de
+  <code>docs/whats-up/README.md</code> : <code>id</code>, <code>title</code>, <code>text</code>, <code>video</code>, <code>poster?</code>, <code>en?</code>).</li>
+  <li>Un plugin Vite dans <code>apps/desktop/vite.config.ts</code> (module <code>apps/desktop/scripts/whats-up-assets.ts</code>) lit les dossiers, garde
+  les 3 versions les plus récentes ≤ la version de l'app (D5), valide chaque manifeste (zod, dans <code>apps/desktop/src/whats-up/manifest.ts</code> :
+  <code>id</code> kebab-case unique, fichier vidéo présent, extension <code>.mp4</code>/<code>.webm</code>) et copie les fichiers dans
+  <code>dist/whats-up/&lt;version&gt;/</code> au build, en les servant tels quels en <code>dev</code>. Il génère aussi un index
+  <code>virtual:whats-up</code> (versions + manifestes). Un manifeste invalide <b>fait échouer le build</b>.</li>
+  <li>Servis par le protocole de l'app (<code>'self'</code>) : la CSP actuelle suffit (<code>default-src 'self'</code> couvre <code>media-src</code>). L'autoplay
+  est déjà permis (<code>--autoplay-policy=no-user-gesture-required</code> dans <code>tauri.conf.json</code>) ; la vidéo est de toute façon <code>muted</code>.
+  H.264 en MP4 : WebView2 (Edge) le lit.</li>
+</ul>
+<h3>Contrat du manifeste : rien à changer</h3>
+<ul>
+  <li>Les durées de la liste viennent des métadonnées de chaque clip (<code>preload="metadata"</code>), pas d'un champ du manifeste. L'affiche
+  <code>&lt;id&gt;-poster.png</code> sert aussi d'image de repli quand la vidéo ne se lit pas (écran 5).</li>
+  <li>L'ordre des <code>items</code> est l'ordre de la liste ; avec des versions sautées, la plus récente d'abord, chacune dans son ordre.</li>
+</ul>
+<h3>Où ça se branche dans <code>apps/desktop</code></h3>
+<ul>
+  <li><b>Version</b> : <code>update.app</code> du store de mise à jour (<code>src/update/store.ts</code>, via <code>getVersion()</code>), déjà utilisé par
+  <code>takeWhatsNew</code> dans <code>src/App.tsx</code>.</li>
+  <li><b>Vu / pas vu</b> : nouveau <code>src/whats-up/seen.ts</code>, clé <code>desktop.whatsup.seen</code> (dernière version vue) en <code>localStorage</code>,
+  comme <code>desktop.update.seen</code> de <code>src/update/notes.ts</code>. « D'où on vient » = <code>desktop.update.seen</code> /
+  <code>desktop.update.from</code>, déjà notés par le store. <code>takeWhatsUp(app, from)</code> rend les manifestes à montrer (versions
+  &gt; <code>from</code> et ≤ <code>app</code>, D4) ou <code>null</code> (première installation, rien embarqué, déjà vu).</li>
+  <li><b>Démarrage</b> : dans l'effet de <code>App.tsx</code> qui appelle <code>takeWhatsNew</code> : si <code>takeWhatsUp</code> rend quelque chose,
+  ouvrir la page et ne pas ouvrir le panneau de notes (D1). La case cochée à la fermeture écrit <code>desktop.whatsup.seen</code> ; décochée, rien.</li>
+  <li><b>Page</b> : <code>src/whats-up/WhatsUp.tsx</code> (calque sur l'IDE, comme <code>src/update/WhatsNew.tsx</code>) + <code>whatsUpView.ts</code>
+  (store <code>open/close</code>, comme <code>whatsNewView.ts</code>). Logique de lecture (index, enchaînement, fin) dans un petit état pur testé sans DOM.</li>
+  <li><b>Revoir</b> : bouton dans <code>src/settings/About.tsx</code> à côté de « Nouveautés » ; commande de palette. Textes de l'interface dans
+  <code>src/i18n/fr.ts</code> / <code>en.ts</code> (titre, Suivant, Passer, Terminer, Fermer, la case, le message d'erreur).</li>
+</ul>
+<h3>Tests</h3>
+<ul>
+  <li>vitest (<code>apps/desktop/test/</code>) : le schéma du manifeste ; <code>takeWhatsUp</code> (première installation, même version, saut de versions,
+  version sans dossier, case décochée) ; l'état de lecture (Suivant/Terminer, enchaînement, Passer) ; le plugin (sélection des 3 versions, refus
+  d'un manifeste invalide).</li>
+  <li>Test racine (<code>test/</code>, <code>vitest.scripts.config.ts</code>) : chaque <code>docs/whats-up/*/whats-up.json</code> du dépôt est valide et ses
+  fichiers existent (attrape un clip oublié dans une PR).</li>
+  <li>Playwright (<code>apps/desktop/e2e/</code>) : la page s'ouvre au démarrage avec <code>desktop.update.seen</code> plus ancien, pas au second
+  démarrage, se rouvre depuis À propos ; captures zoomées clair/sombre avant de dire fini.</li>
+</ul>
+</div>
+
+<script>
+  /* Sample release: what docs/whats-up/0.80.0/whats-up.json could carry. */
+  const R80 = { version: '0.80.0', items: [
+    { id: 'rig-launch', title: 'Lancer un rig depuis Ledge', text: 'Choisis une spec, ajoute un siège, lance : les agents arrivent un par un.', d: 34 },
+    { id: 'openrig-gate', title: 'Les missions OpenRig dans Ledge', text: 'Les questions de tes rigs arrivent ici : réponds sans quitter ton fil, la tâche repart.', d: 28 },
+    { id: 'seat-detail', title: 'La fiche d\u2019un siège', text: 'Clique sur un siège de la topologie : son rôle, sa session et ses actions au même endroit.', d: 22 },
+    { id: 'infrastructure', title: 'L\u2019écran Infrastructure', text: 'Démarre, arrête ou relance le daemon OpenRig, et vois ce qui tourne, depuis un seul écran.', d: 18 }
+  ] };
+  const R79 = { version: '0.79.0', items: [
+    { id: 'thread-cowork', title: 'Le fil Cowork', text: 'Ta conversation avec l\u2019agent, bloc par bloc, et la barre de session dans le champ.', d: 26 },
+    { id: 'island-dnd', title: 'Ne pas déranger depuis l\u2019île', text: 'Coupe les demandes le temps d\u2019une réunion ; elles t\u2019attendent à ton retour.', d: 16 }
+  ] };
+  const ONE = { version: '0.80.1', items: [R80.items[2]] };
+
+  const I = {
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>',
+    replay: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+    prev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+    next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+    check: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>',
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
+    notes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 3h10l4 4v14H5z"/><path d="M9 12h6M9 16h6"/></svg>',
+    film: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M3 15h18M8 5v4M16 5v4M8 15v4M16 15v4"/><path d="m4 4 16 16"/></svg>',
+    cursor: '<svg class="cursor" viewBox="0 0 24 24"><path d="M4 2.5v17l4.6-4.3 3 6.6 2.9-1.3-3-6.5H18z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>'
+  };
+  const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const total = items => items.reduce((a, b) => a + b.d, 0);
+
+  function backdrop() {
+    return `<div class="tb"><div class="lights"><i></i><i></i><i></i></div><span class="brand">Ledge</span><div class="search">Rechercher, commande…</div><span>WSL</span></div>
+      <div class="body"><div class="act"><i class="on"></i><i></i><i></i><i></i></div>
+        <div class="panel side">${'<div class="ghostline"></div>'.repeat(14)}</div>
+        <div class="panel">${['70%','55%','82%','40%','66%','74%','38%'].map(w => `<div class="ghostline" style="width:${w}"></div>`).join('')}</div></div>
+      <div class="status">Daemon · connecté<span style="flex:1"></span>0.80.0</div>`;
+  }
+
+  function mount(host) {
+    const cfg = JSON.parse(host.dataset.wu);
+    const groups = cfg.mode === 'skip' ? [R80, R79] : cfg.mode === 'one' ? [ONE] : [R80];
+    const flat = groups.flatMap(g => g.items.map(it => ({ ...it, v: g.version })));
+    const one = flat.length === 1;
+    const st = { i: cfg.start ?? 0, t: (cfg.progress ?? 0) * flat[cfg.start ?? 0].d, playing: !cfg.paused && !cfg.broken, seen: new Set(cfg.seen ?? []), closed: false, keep: true };
+    host.innerHTML = backdrop() + '<div class="scrim"></div>';
+    const scrim = host.querySelector('.scrim');
+    const sub = cfg.mode === 'skip' ? `Tu passes de la 0.78.2 à la 0.80.0 · ${flat.length} nouveautés · ${fmt(total(flat))}`
+      : one ? `Une nouveauté depuis la 0.80.0 · ${fmt(total(flat))}` : `${flat.length} nouveautés depuis la 0.79.3 · ${fmt(total(flat))}`;
+
+    function render() {
+      if (st.closed) {
+        scrim.style.background = 'none'; scrim.style.backdropFilter = 'none';
+        scrim.innerHTML = `<button class="btn" style="box-shadow:0 10px 30px #0006">${I.play}Rouvrir la maquette</button>`;
+        scrim.querySelector('button').onclick = () => { st.closed = false; scrim.style = ''; st.i = 0; st.t = 0; st.playing = true; st.seen.clear(); render(); };
+        return;
+      }
+      const it = flat[st.i]; const last = st.i === flat.length - 1;
+      const pct = Math.min(1, st.t / it.d);
+      const state = cfg.broken && st.i === (cfg.start ?? 0) ? 'broken' : st.playing ? 'playing' : (pct >= 1 ? 'paused ended' : 'paused');
+      let list = '';
+      if (!one) {
+        let lastV = null;
+        list = `<div class="list"><div class="lh"><b>Dans cette version</b><span class="fill"></span><span class="mono">${st.i + 1} / ${flat.length}</span></div>` +
+          flat.map((x, k) => {
+            let g = '';
+            if (groups.length > 1 && x.v !== lastV) { g = `<div class="grp">${x.v}</div>`; lastV = x.v; }
+            const cls = ['it', k === st.i ? 'on' : '', k !== st.i && st.seen.has(k) ? 'seen' : ''].join(' ');
+            return g + `<button class="${cls}" data-k="${k}"><span class="n">${k !== st.i && st.seen.has(k) ? I.check : k + 1}</span><span class="tt">${x.title}</span><span class="d">${fmt(x.d)}</span>${k === st.i ? `<span class="mp"><i style="width:${pct * 100}%"></i></span>` : ''}</button>`;
+          }).join('') + '</div>';
+      }
+      scrim.innerHTML = `<div class="wu ${one ? 'one' : ''}" role="dialog" aria-label="What's up ?">
+        <div class="wu-h"><div class="spark">${I.spark}</div><div><h2>What's up ?<span class="vpill">${groups[0].version}</span></h2><div class="sub">${sub}</div></div><span class="fill"></span><button class="x" title="Fermer (Échap)">${I.x}</button></div>
+        <div class="wu-b"><div>
+          <div class="stage ${state}">
+            <div class="mini"><div class="mt"><i style="width:14%"></i><i style="width:40%;margin:0 auto"></i></div><div class="mb"><div class="ms">${'<div class="ln"></div>'.repeat(7)}</div><div class="mm"><div class="ln" style="width:45%;height:9px"></div><div class="card"></div><div class="card hl"></div><div class="card"></div></div></div></div>
+            ${I.cursor}
+            <span class="clipname">${it.id}.mp4 · 1440×900</span>
+            <button class="bigplay" title="Lire">${'<span>' + (pct >= 1 ? I.replay : I.play) + '</span>'}</button>
+            <div class="err"><div>${I.film}<b>La vidéo ne se lit pas</b>Le fichier ${it.id}.mp4 manque ou ne se lit pas ici. Le texte ci-dessous dit l'essentiel.</div></div>
+          </div>
+          <div class="ctrl">
+            <button class="ib pp" title="${st.playing ? 'Pause (Espace)' : 'Lire (Espace)'}" ${state === 'broken' ? 'disabled' : ''}>${st.playing ? I.pause : pct >= 1 ? I.replay : I.play}</button>
+            <div class="track"><i style="width:${pct * 100}%"></i><b style="left:${pct * 100}%"></b></div>
+            <span class="time">${fmt(st.t)} / ${fmt(it.d)}</span>
+          </div>
+          <div class="cur">${one ? '' : `<div class="k">${groups.length > 1 ? it.v + ' · ' : ''}${st.i + 1} sur ${flat.length}</div>`}<h3>${it.title}</h3><p>${it.text}</p></div>
+        </div>${list}</div>
+        <div class="wu-f">
+          <label class="chk"><input type="checkbox" ${st.keep ? 'checked' : ''}>Ne plus afficher pour cette version</label>
+          <span class="sep"></span>
+          <button class="lnk relnotes">${I.notes}Notes de version</button>
+          <span class="fill"></span>
+          ${one ? '<button class="btn pri close">Fermer</button>' : `
+            ${st.i > 0 ? `<button class="btn ghost prev" title="Précédente (←)">${I.prev}Précédente</button>` : ''}
+            ${last ? '' : '<button class="btn ghost close">Passer</button>'}
+            <button class="btn pri ${last ? 'close' : 'next'}" title="${last ? 'Fermer' : 'Suivante (→)'}">${last ? 'Terminer' : `Suivant<span class="st">${st.i + 2}/${flat.length}</span>${I.next}`}</button>`}
+        </div></div>`;
+      const q = s => scrim.querySelector(s);
+      q('.x').onclick = close;
+      scrim.querySelectorAll('.close').forEach(b => b.onclick = close);
+      q('.chk input').onchange = e => { st.keep = e.target.checked; };
+      if (q('.next')) q('.next').onclick = () => go(st.i + 1);
+      if (q('.prev')) q('.prev').onclick = () => go(st.i - 1);
+      q('.pp').onclick = toggle; q('.bigplay').onclick = toggle;
+      q('.track').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); st.t = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * it.d; render(); };
+      scrim.querySelectorAll('.it').forEach(b => b.onclick = () => go(+b.dataset.k));
+    }
+    function close() { st.closed = true; st.playing = false; render(); }
+    function toggle() { const it = flat[st.i]; if (st.t >= it.d) st.t = 0; st.playing = !st.playing; render(); }
+    function go(k) { if (k < 0 || k >= flat.length) return; st.seen.add(st.i); st.i = k; st.t = 0; st.playing = true; cfg.broken = false; render(); }
+    render();
+    let prev = performance.now();
+    (function tick(now) {
+      const dt = (now - prev) / 1000; prev = now;
+      if (st.playing && !st.closed) {
+        const it = flat[st.i];
+        st.t = Math.min(it.d, st.t + dt * 4);   /* 4× in the mockup so the auto-advance shows */
+        if (st.t >= it.d) { if (st.i < flat.length - 1) { st.seen.add(st.i); st.i++; st.t = 0; } else st.playing = false; render(); }
+        else {
+          const pct = st.t / it.d;
+          const tr = scrim.querySelector('.track'); if (tr) { tr.children[0].style.width = pct * 100 + '%'; tr.children[1].style.left = pct * 100 + '%'; }
+          const mp = scrim.querySelector('.it.on .mp i'); if (mp) mp.style.width = pct * 100 + '%';
+          const tm = scrim.querySelector('.time'); if (tm) tm.textContent = `${fmt(st.t)} / ${fmt(it.d)}`;
+        }
+      }
+      requestAnimationFrame(tick);
+    })(prev);
+    host.addEventListener('keydown', e => {
+      if (e.key === 'ArrowRight') go(st.i + 1); else if (e.key === 'ArrowLeft') go(st.i - 1);
+      else if (e.key === ' ') { e.preventDefault(); toggle(); } else if (e.key === 'Escape') close();
+    });
+    host.tabIndex = 0;
+  }
+  document.querySelectorAll('[data-wu]').forEach(mount);
+</script>
+</body>
+</html>
