@@ -2,11 +2,14 @@ import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ReportDialog } from './report/ReportDialog';
 import { appVersion } from './update/bridge';
-import { canBroadcast, daemonStore, qualify, prOfSession, prsFailing, sessionForge, projectOf, splitId, type BroadcastTo, type FleetPullRequest, useIsland, useMobile, useMobileError, useProjects, useTokenAbsence, usePeer, type DaemonClient } from '@ledge/fleet';
-import { isOmpSeat, labelledName, type Project, type Projects, type Session } from '@ledge/protocol';
+import { canBroadcast, daemonStore, qualify, prOfSession, prsFailing, sessionForge, projectOf, splitId, withProjectOrder, type BroadcastTo, type FleetPullRequest, useIsland, useMobile, useMobileError, useProjects, useTokenAbsence, usePeer, type DaemonClient } from '@ledge/fleet';
+import { isOmpSeat, labelledName, remoteProjectKey, sortSessions, type Project, type Projects, type Session } from '@ledge/protocol';
 import { LangProvider, loadLang, messagesFor, saveLang, useI18n, type Lang } from './i18n/lang';
 import { loadMessages } from './i18n/messages';
 import { useFleet } from './fleet/useFleet';
+import { fleetProjectIdOf, fleetProjects, orderAfterMove, useRemoteProjects } from './fleet/remoteProjects';
+import { useRemoteProjectActions } from './fleet/useRemoteProjectActions';
+import { ProjectMachines } from './fleet/ProjectMark';
 import { useDecisions, type Decisions } from './fleet/decisions';
 import { useWaits } from './fleet/waits';
 import { useAlerts, usePairingAlerts, useUsageNotify } from './notify/useAlerts';
@@ -224,6 +227,10 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // The bottom panel's Sortie: the rig commands this Desktop ran.
   const rigOutput = useRigOutputLog(fleetClient);
   const projects = useProjects(fleetClient);
+  // Projects of other machines (#160 follow-up, option A): the tree shows them with this PC's, by their key (`machine:id`).
+  const remoteProjects = useRemoteProjects(fleet);
+  const fleetProj = useMemo(() => fleetProjects(projects, remoteProjects), [projects, remoteProjects]);
+  const treeProjects = fleetProj.view;
   const tasksApi = useTasksApi(fleetClient);
   // Issue #9: the Desktop's version goes with a report (the daemon does not know it).
   const [desktopVersion, setDesktopVersion] = useState<string | null>(null);
@@ -483,14 +490,15 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     }
   }, [frontKey, known, place, tabAction]);
 
-  const projectIdOf = useCallback((s: Session) => (projects ? projectOf(s, projects) : null), [projects]);
+  const projectIdOf = useCallback((s: Session) => fleetProjectIdOf(s, projects, fleetProj.remotes), [projects, fleetProj.remotes]);
   const projectName = useCallback((s: Session) => {
     const id = projectIdOf(s);
-    return (id && projects?.projects.find(p => p.id === id)?.name) || t.side.unassigned;
-  }, [projectIdOf, projects, t]);
+    return (id && treeProjects?.projects.find(p => p.id === id)?.name) || t.side.unassigned;
+  }, [projectIdOf, treeProjects, t]);
   const waits = useWaits(sessions);
   // Issue #16: the order the person chose, kept by the daemon (orderedSessions, shared with the phone and the TUI).
-  const order = useMemo(() => mainOrder(sessions, projects), [sessions, projects]);
+  const order = useMemo(() => (treeProjects ? sortSessions(sessions, { projectIds: treeProjects.projects.map(p => p.id), order: treeProjects.order, projectOf: projectIdOf }) : mainOrder(sessions, null)),
+    [sessions, treeProjects, projectIdOf]);
   // Putting an agent away: drag and drop or « Ranger dans… » write a folder rule; the toast says how it went.
   const { notice, action: noticeAction, mark: noticeMark, notify, act: toastAct, undo } = useToast();
   // A device back with its passkey, or an attempt refused (docs/mockups/ledge-mobile-passkey, 5): « Voir » opens its row in Settings.
@@ -563,7 +571,19 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     const line = a.level === 'full' ? u.alertFull(at, !!w.resetsAt && resetIsDate(w.resetsAt, Date.now())) : u.alertThreshold(w.pct, at);
     return t.ide.usageOnce(u.harness[a.harness] ?? a.harness, alertWindowName(u, a.harness, w), line);
   });
-  const filing = useFiling({ fleet, projects, sessions, projectIdOf, notify });
+  // « Ranger dans… » and a drop: a session of another machine, or into one of its projects, is a placement (remoteSessionPlaced).
+  const remoteFiling = useMemo(() => ({ remotes: fleetProj.remotes, setRemote: (machine: string, next: Projects) => fleet.setRemoteProjects(machine, next) }), [fleetProj.remotes, fleet]);
+  const filing = useFiling({ fleet, projects, sessions, projectIdOf, notify, remote: remoteFiling, view: treeProjects });
+  // A project taken over is ringed 1.5 s in the tree (design-ux, qitem-20261221185830-ca4b0717750e13ff).
+  const [freshProject, setFreshProject] = useState<string | null>(null);
+  useEffect(() => { if (!freshProject) return; const id = setTimeout(() => setFreshProject(null), 1500); return () => clearTimeout(id); }, [freshProject]);
+  const remoteActions = useRemoteProjectActions({ fleet, projects: fleetProj, machines, notify, onTakenOver: setFreshProject });
+  const sideRemote = useMemo(() => ({ actions: remoteActions, hidden: fleetProj.hidden, ready: !localDown && !!projects, fresh: freshProject,
+    notes: fleetProj.notes.map(n => ({ ...n, label: machines.find(m => m.id === n.machine)?.label ?? n.machine })) }), [remoteActions, fleetProj, machines, localDown, projects, freshProject]);
+  // Another machine's project, by its key: that machine's label (its mark in the atelier and « Ranger dans… »).
+  const projectMachine = useCallback((id: string) => remoteActions.of(id)?.label ?? null, [remoteActions, fleetProj]);
+  const remotesNow = useRef(fleetProj.remotes);
+  remotesNow.current = fleetProj.remotes;
   // Issue #16: the order of projects and sessions, written to the local daemon (sessions.order, projects.set); a refusal is said.
   const orderWriter = useMemo<OrderWriter | undefined>(() => {
     if (!fleet) return undefined;
@@ -573,7 +593,11 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     };
     return {
       sessions: (project, ids) => run(() => fleet.orderSessions(project, ids)),
-      projects: next => run(() => fleet.setProjects(next)),
+      // The tree's projects, other machines' included (by key): this PC keeps their order (projectOrder), nothing goes to them.
+      projects: next => run(() => {
+        const pc = fleet.projects();
+        if (pc) fleet.setProjects(withProjectOrder(pc, orderAfterMove(pc, remotesNow.current, next.projects.map(p => p.id))));
+      }),
       onRefused: fn => fleet.onMachineMessage((machine, m) => {
         if (machine === 'local' && m.type === 'error' && m.request === 'sessions.order') fn(m.code ?? '');
       })
@@ -585,7 +609,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   resumeNow.current = { actions, notify };
   // The session menu, from the atelier's seats and the session page's header « … » (one at a time).
   // A rename asked from the session page or the atelier happens in the sidebar's tree: it is brought into view first.
-  const sessionMenu = useContextMenu({ client: fleetClient, sessions, archived: fleetView.archived, projects: projects?.projects ?? NO_PROJECTS, onShowTerminal: showTerminal,
+  const sessionMenu = useContextMenu({ client: fleetClient, sessions, archived: fleetView.archived, projects: treeProjects?.projects ?? NO_PROJECTS, onShowTerminal: showTerminal,
     onRenameStart: () => { if (!(layout.sideOpen && layout.sideView === 'projects')) onLayout({ type: 'view', view: 'projects' }); } });
   const shared = useDecisions({ client: fleetClient, sessions, errors, notify });
   // Answering a request or sending a message keeps the session's tab, should it be a preview, from wherever it is done (spec
@@ -825,7 +849,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // A project the daemon confirmed: the editor closes and the notice says what happened (with the agents filed, for a new one).
   const projectSaved = (id: string, created: boolean, filed: Session[]) => {
     dispatch({ type: 'modal', modal: null });
-    const name = projects?.projects.find(p => p.id === id)?.name ?? id;
+    const name = treeProjects?.projects.find(p => p.id === id)?.name ?? projects?.projects.find(p => p.id === id)?.name ?? id;
     notify(!created ? t.projects.saved(name)
       : filed.length > 0 ? t.projects.createdWith(name, filed.map(s => s.name))
       : t.projects.created(name));
@@ -837,14 +861,14 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     dispatch({ type: 'modal', modal: null });
     if (base.project === id) dispatch({ type: 'filter', project: 'all' });
     const d = t.projects.delete;
-    const to = moveTo === null ? null : projects?.projects.find(p => p.id === moveTo)?.name ?? moveTo;
+    const to = moveTo === null ? null : treeProjects?.projects.find(p => p.id === moveTo)?.name ?? projects?.projects.find(p => p.id === moveTo)?.name ?? moveTo;
     notify(d.done(name) + (agents === 0 ? '' : to === null ? d.doneNone(agents) : d.doneMoved(agents, to)));
   };
 
   // What the Settings page's sections receive; « Setting saved · … » goes through the app's toast, once per accepted change
   // (in the language just chosen, for the language itself: the render that speaks it has not happened yet).
   const settings: SettingsContext = {
-    notify: (text, mark) => notify(text, undefined, mark), saved: (what, l) => notify((l ? messagesFor(l) : t).settings.saved(what)), fleet, client: fleetClient, machines, projects, island, mobile, mobileError, projectIdOf, sessions, dispatch, alerts, daemonUpdates,
+    notify: (text, mark) => notify(text, undefined, mark), saved: (what, l) => notify((l ? messagesFor(l) : t).settings.saved(what)), fleet, client: fleetClient, machines, projects, island, mobile, mobileError, projectIdOf, remote: { fleet: fleetProj, actions: remoteActions, ready: !localDown && !!projects }, sessions, dispatch, alerts, daemonUpdates,
     lang, setLang, paused: nav.paused, applyDisposition: applyAndTell
   };
 
@@ -1052,7 +1076,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
               grouping={offersRigs(sessions, sidebarOpenRig?.installed) ? grouping : null} onGrouping={setGrouping}
               helpers={nav.helpers} onHelpers={() => dispatch({ type: 'helpers' })} paused={nav.paused} onPaused={() => dispatch({ type: 'paused' })}
               {...(windowOf(ws, keyOf(ATELIER_TAB)) === MAIN ? { onDetach: detachAtelier } : { onAttach: attachAtelier })} />
-            <Atelier nav={tnav} dispatch={dispatch} sessions={sessions} projects={projects} order={order} projectIdOf={projectIdOf} filing={filing} actions={actions} menu={sessionMenu}
+            <Atelier nav={tnav} dispatch={dispatch} sessions={sessions} projects={treeProjects} order={order} projectIdOf={projectIdOf} filing={filing} actions={actions} menu={sessionMenu}
               tasks={tasksApi.tasks} broadcast={canBroadcast(machines)} requests={openRequests(asks)}
               onRequests={() => onLayout({ type: 'showView', view: 'rigs' })} />
           </div>
@@ -1155,8 +1179,8 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
               requests={{ view: asks, sessions, focus: requestFocus, onFocused: () => setRequestFocus(null),
                 sourceOf: ask => { const s = sessionOfAsk(ask, sessions, ask.machineId); return s ? (path: string) => dispatch({ type: 'open', id: s.id, doc: path }) : null; },
                 onOpenSeat: id => dispatch({ type: 'open', id }) }} />
-          : <Sidebar nav={nav} dispatch={dispatch} sessions={sessions} archived={fleetView.archived} projects={projects} order={order} projectIdOf={projectIdOf} filing={filing}
-            actions={actions} decisions={decisions} waits={waits} menu={sessionMenu} notify={notify} {...(orderWriter ? { orderWriter } : {})}
+          : <Sidebar nav={nav} dispatch={dispatch} sessions={sessions} archived={fleetView.archived} projects={treeProjects} order={order} projectIdOf={projectIdOf} filing={filing}
+            actions={actions} decisions={decisions} waits={waits} menu={sessionMenu} notify={notify} {...(orderWriter ? { orderWriter } : {})} remote={sideRemote}
             broadcast={canBroadcast(machines)} broadcastSent={broadcastSent}
             onTerminal={sessionMenu.terminal} revealCurrent={revealCurrent}
             tasksApi={tasksApi}
@@ -1183,7 +1207,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     );
   })();
   return (
-    <ScreenKeysContext.Provider value={screenKeys}><TermStoreContext.Provider value={termStore}><TabExtrasContext.Provider value={tabExtras}><MachineNames.Provider value={names}>
+    <ScreenKeysContext.Provider value={screenKeys}><TermStoreContext.Provider value={termStore}><TabExtrasContext.Provider value={tabExtras}><MachineNames.Provider value={names}><ProjectMachines.Provider value={projectMachine}>
       {ideShell}
       {tabMenu && (() => {
         const key = keyOf(tabMenu.tab);
@@ -1280,7 +1304,21 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
             onOperator={id => { close(); if (id) dispatch({ type: 'open', id }); else notify(t.ide.launchRig.composing); }} />
         </Modal>
       )}
-      {nav.modal?.kind === 'project' && (
+      {nav.modal?.kind === 'project' && nav.modal.edit !== undefined && remoteActions.of(nav.modal.edit) && (() => {
+        // A project of another machine (#160 follow-up, card 2): that machine's projects, edited there; saved through its daemon.
+        const r = remoteActions.of(nav.modal.edit)!;
+        const key = (id: string) => remoteProjectKey(r.machine, id);
+        const own = (s: Session) => { const k = projectIdOf(s); return k?.startsWith(`${r.machine}:`) ? k.slice(r.machine.length + 1) : null; };
+        return <ProjectDialog key={`${nav.modal.edit}|${nav.modal.delete ? 'delete' : ''}|${nav.modal.addFolder ? 'add' : ''}`} edit={r.id} startDeleting={nav.modal.delete} addFolder={nav.modal.addFolder}
+          projects={fleetProj.remotes.get(r.machine) ?? null} paused={nav.paused} client={fleetClient}
+          // Only that machine: a folder, a scan or a session of another machine has no place in its projects (review, constat 1).
+          sessions={sessions.filter(s => s.machineId === r.machine)} machines={machines.filter(m => m.id === r.machine)}
+          fleet={{ setProjects: next => fleet.setRemoteProjects(r.machine, next) }} projectIdOf={own} livesOn={r.label}
+          onMessage={fn => fleet.onMachineMessage((machine, m) => { if (machine === r.machine) fn(m); })}
+          notify={notify} onClose={close} onSaved={(id, created, filed) => projectSaved(key(id), created, filed)}
+          onDeleted={(id, name, moveTo, agents) => projectDeleted(key(id), name, moveTo === null ? null : key(moveTo), agents)} />;
+      })()}
+      {nav.modal?.kind === 'project' && !(nav.modal.edit !== undefined && remoteActions.of(nav.modal.edit)) && (
         <ProjectDialog key={`${nav.modal.edit ?? ''}|${nav.modal.file ?? ''}|${nav.modal.delete ? 'delete' : ''}|${nav.modal.proposal ?? ''}|${nav.modal.addFolder ? 'add' : ''}`} edit={nav.modal.edit} file={nav.modal.file} startDeleting={nav.modal.delete} addFolder={nav.modal.addFolder}
           proposal={nav.modal.proposal} projects={projects} sessions={sessions} machines={machines} client={fleetClient} fleet={fleet} projectIdOf={projectIdOf} paused={nav.paused}
           notify={notify} onClose={close} onSaved={projectSaved} onDeleted={projectDeleted} />
@@ -1296,7 +1334,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         <BroadcastDialog to={nav.modal.to} fleet={fleet} onClose={close} onSent={report => { close(); notify(report); setBroadcastSent(n => n + 1); }}
           label={addressees(nav.modal.to)} />
       )}
-      <SessionMenuHost state={sessionMenu} actions={actions} filing={filing} projects={projects?.projects ?? NO_PROJECTS} currentOf={projectIdOf} onOpen={s => dispatch({ type: 'open', id: s.id })} onHandover={s => { void tasksApi.handover(s.id); }}
+      <SessionMenuHost state={sessionMenu} actions={actions} filing={filing} projects={treeProjects?.projects ?? NO_PROJECTS} projectMachine={projectMachine} currentOf={projectIdOf} onOpen={s => dispatch({ type: 'open', id: s.id })} onHandover={s => { void tasksApi.handover(s.id); }}
         ide={ideSessionMenu} />
       <WhatsUp />
       <WhatsNew />
@@ -1319,7 +1357,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         );
       })()}
       <Toast notice={notice} action={noticeAction} mark={noticeMark} onAction={toastAct} />
-    </MachineNames.Provider></TabExtrasContext.Provider></TermStoreContext.Provider></ScreenKeysContext.Provider>
+    </ProjectMachines.Provider></MachineNames.Provider></TabExtrasContext.Provider></TermStoreContext.Provider></ScreenKeysContext.Provider>
   );
 }
 

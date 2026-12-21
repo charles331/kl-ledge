@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { homedir, hostname } from 'node:os';
 import { basename, join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
-import { NO_PROJECT, SESSION_LABEL_MAX, sessionOrderFor, withFoundClones, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
+import { NO_PROJECT, isRemoteProjectKey, MachineIdSchema, ProjectIdSchema, SESSION_LABEL_MAX, sessionOrderFor, withFoundClones, type Projects, cleanName, folderProblems, nameHolder, nameRefusal, nameTaken, namesInUse, openName, actionById, isArchived, LEDGE_GIVER, taskClosed, type BrainChoice, openDecision, REPORT_REPO, type ReportItem, transmissions, type Task, projectOf, type ChatAction, parseBroadcastAddress, type HumanAsk, PEER_TEXT } from '@ledge/protocol';
 import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, offersAutoMode, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf } from '@ledge/protocol';
 import type { Store } from './store.js';
 import { handBack, type History } from './history.js';
@@ -1861,7 +1861,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         // removed project go, or the file would no longer read).
         const ids = new Set(msg.projects.projects.map(p => p.id));
         const placed = msg.projects.sessions ?? projects.sessions?.filter(x => ids.has(x.project));
-        const next: Projects = { projects: msg.projects.projects, rules: msg.projects.rules, ...(kept ? { order: kept } : {}), ...(placed?.length ? { sessions: placed } : {}) };
+        // Other machines' projects (#160 follow-up): a front that does not know them sends none of these, and they stay.
+        const theirs = (['projectOrder', 'hiddenRemote', 'keptApart'] as const).flatMap(k => { const v = msg.projects[k] ?? projects[k]; return v?.length ? [[k, v]] : []; });
+        const next: Projects = { projects: msg.projects.projects, rules: msg.projects.rules, ...(kept ? { order: kept } : {}), ...(placed?.length ? { sessions: placed } : {}), ...Object.fromEntries(theirs) };
         writeProjects(next, projectsFile); // first: a failing write leaves memory unchanged and reaches the sender
         projects = next; // already validated by parseClientMessage
         broadcast(projectsMsg());
@@ -1876,7 +1878,10 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         return broadcast(projectsMsg());
       }
       case 'sessions.order': {
-        if (msg.project !== NO_PROJECT && !projects.projects.some(p => p.id === msg.project)) return reply({ type: 'error', request: msg.type, code: 'stale', message: `no project ${msg.project}` });
+        // Another machine's project (`machine:id`, #160 follow-up): this PC keeps the order of its sessions under that key.
+        const remote = isRemoteProjectKey(msg.project) && MachineIdSchema.safeParse(msg.project.slice(0, msg.project.indexOf(':'))).success
+          && ProjectIdSchema.safeParse(msg.project.slice(msg.project.indexOf(':') + 1)).success;
+        if (msg.project !== NO_PROJECT && !remote && !projects.projects.some(p => p.id === msg.project)) return reply({ type: 'error', request: msg.type, code: 'stale', message: `no project ${msg.project}` });
         const ids = [...new Set(msg.ids)];
         const order = { ...projects.order };
         if (ids.length) order[msg.project] = ids; else delete order[msg.project];

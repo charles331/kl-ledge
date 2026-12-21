@@ -152,10 +152,28 @@ export const SESSION_ORDER_MAX = 500;
 export const SessionOrderSchema = z.record(z.string().max(64), z.array(z.string().min(1).max(300)).max(SESSION_ORDER_MAX));
 export type SessionOrder = z.infer<typeof SessionOrderSchema>;
 
+/** Another machine's project, as this PC names it (#160 follow-up, option A): its machine and its id there. */
+export const RemoteProjectRefSchema = z.object({ machine: MachineIdSchema, id: ProjectIdSchema });
+export type RemoteProjectRef = z.infer<typeof RemoteProjectRefSchema>;
+/** « Garder les deux »: that project of another machine and this PC's `project`, on the same repository, are not offered to be
+ *  brought together again. */
+export const KeptApartSchema = RemoteProjectRefSchema.extend({ project: ProjectIdSchema });
+export type KeptApart = z.infer<typeof KeptApartSchema>;
+/** The most projects of other machines this PC hides, keeps apart or places. */
+export const REMOTE_PROJECTS_MAX = 300;
+/** A project's key in `projectOrder`: its id for this PC's, `machine:id` for another machine's (remoteProjectKey). */
+export const ProjectKeySchema = z.string().min(1).max(200);
+
 export const ProjectsSchema = z.object({
   projects: z.array(ProjectSchema).max(100), rules: z.array(RuleSchema).max(1000), order: SessionOrderSchema.optional(),
   // Optional: a daemon or a front from before #127 neither sends nor needs it.
-  sessions: z.array(SessionPlaceSchema).max(SESSION_PLACES_MAX).optional()
+  sessions: z.array(SessionPlaceSchema).max(SESSION_PLACES_MAX).optional(),
+  /** Projects of other machines (#160 follow-up, option A), held by this PC only, nothing sent to those machines: the order of
+   *  the tree, this PC's projects and theirs together (keys; absent: this PC's in their order, then each machine's in its own);
+   *  those hidden on this PC (« Masquer », « Réunir », « Reprendre »); the pairs kept apart (« Garder les deux »). */
+  projectOrder: z.array(ProjectKeySchema).max(REMOTE_PROJECTS_MAX).optional(),
+  hiddenRemote: z.array(RemoteProjectRefSchema).max(REMOTE_PROJECTS_MAX).optional(),
+  keptApart: z.array(KeptApartSchema).max(REMOTE_PROJECTS_MAX).optional()
 }).superRefine((p, ctx) => {
   for (const problem of projectsProblems(p)) ctx.addIssue({ code: 'custom', message: problem.code, path: problem.path });
 });
@@ -163,11 +181,13 @@ export type Projects = z.infer<typeof ProjectsSchema>;
 
 export const DEFAULT_PROJECTS: Projects = { projects: [], rules: [] };
 
-/** The order kept once the projects change (#16): the lists of the projects still there and of « Sans projet »; undefined when none is left. */
+/** The order kept once the projects change (#16): the lists of the projects still there, of other machines' projects and of « Sans
+ *  projet »; undefined when none is left. */
 export function sessionOrderFor(next: Pick<Projects, 'projects'>, order: SessionOrder | undefined): SessionOrder | undefined {
   if (!order) return undefined;
   const ids = new Set([NO_PROJECT, ...next.projects.map(p => p.id)]);
-  const kept = Object.fromEntries(Object.entries(order).filter(([k, v]) => ids.has(k) && v.length > 0));
+  // Another machine's project (`machine:id`, held by this PC under its key) is not among them: its list stays.
+  const kept = Object.fromEntries(Object.entries(order).filter(([k, v]) => (ids.has(k) || k.includes(':')) && v.length > 0));
   return Object.keys(kept).length ? kept : undefined;
 }
 

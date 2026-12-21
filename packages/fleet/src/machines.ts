@@ -10,6 +10,8 @@ import type { DaemonClient, DaemonStatus } from './client';
 import { parseServerMessage, type ClientMessage, type DaemonInfo, type Projects, type Recent, type Session, type ServerMessage, type Task } from '@ledge/protocol';
 import { useSyncExternalStore } from 'react';
 import { DAEMON_PROTOCOL_PREFIX, type TokenSource } from './token';
+/** Another machine's projects, as the fleet reads them (remoteProjects). */
+export interface RemoteProjects { status: 'online' | 'offline' | 'outdated' | 'unknown'; projects: Projects | null }
 
 /** Where a `session.broadcast` goes, and its answer. */
 export type BroadcastTo = Extract<ClientMessage, { type: 'session.broadcast' }>['to'];
@@ -49,6 +51,14 @@ export interface Fleet {
   projects(): Projects | null;
   /** Asks the local daemon to replace them; applied on its broadcast. Throws when invalid, `DaemonOffline` when not connected, `DaemonOutdated` when it never sent projects. */
   setProjects(next: Projects): void;
+  /** Projects of other machines (#160 follow-up, option A), by machine, qualified (qualifyRemote): `online` as its daemon last
+   *  sent them; `offline` while it is down (the last ones kept, so they keep their place; the tree hides them); `outdated` when its
+   *  daemon does not send projects (null); `unknown` until it speaks. A machine removed is gone. The same Map until one changes. */
+  remoteProjects(): ReadonlyMap<string, RemoteProjects>;
+  /** Asks `machine`'s daemon to replace its projects (`next` qualified, as remoteProjects gives them): edit, delete or reorder a
+   *  project there. Applied on its broadcast. Throws when invalid, `ForeignFolder` when it adds a folder, rule or placement of another
+   *  machine (this PC's above all), `DaemonOffline` when not connected, `DaemonOutdated` unless online. */
+  setRemoteProjects(machine: string, next: Projects): void;
   /** Issue #16: one project's sessions in a new order (its id, or NO_PROJECT ''; `ids` as placeSessions gives them), kept by the local
    *  daemon and applied on its `projects` broadcast. Throws `DaemonOffline` when not connected, `DaemonOutdated` when it never sent projects. */
   orderSessions(project: string, ids: readonly string[]): void;

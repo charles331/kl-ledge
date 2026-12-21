@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { BROADCAST_SESSIONS_MAX, type Project, type Projects, type Session } from '@ledge/protocol';
-import { Icon } from '@ledge/ui/ui/icons';
+import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import type { Filing } from '../../atelier/filing';
 import type { Decisions } from '../../fleet/decisions';
 import { useI18n } from '../../i18n/lang';
@@ -18,6 +18,17 @@ import { Tree } from './Tree';
 import { SidebarMenuHost } from './SidebarMenus';
 import type { OrderWriter } from './useReorder';
 import type { TasksApi } from '../../tasks/useTasksApi';
+import type { RemoteProjectActions } from '../../fleet/useRemoteProjectActions';
+
+/** Projects of other machines (#160 follow-up, option A): their actions, how many this PC hides, and each machine whose projects
+ *  do not show (disconnected, or a Ledge too old to send them). */
+export interface SidebarRemote {
+  actions: RemoteProjectActions; hidden: number; notes: readonly { machine: string; label: string; kind: 'offline' | 'outdated' }[];
+  /** The local daemon is connected: hiding, showing, « Réunir », « Garder les deux » and « Reprendre » write to it, else they are off. */
+  ready: boolean;
+  /** A project just taken over, its row ringed a moment. */
+  fresh: string | null;
+}
 
 /** The IDE's « Projets » view (lot 12c): the project tree, then Archives pinned at the bottom. « À toi » left it (#40 PR 3). */
 export function Sidebar(p: {
@@ -43,6 +54,7 @@ export function Sidebar(p: {
   clock?(s: Session): { tip: string; onClick(): void } | null;
   /** Issue #16: writes the order of projects and sessions the tree is put in; none, nothing moves. */
   orderWriter?: OrderWriter;
+  remote?: SidebarRemote;
 }): JSX.Element {
   const { t } = useI18n();
   const [prefs, setPrefs] = useStored(loadSidebarPrefs, saveSidebarPrefs);
@@ -129,7 +141,7 @@ export function Sidebar(p: {
       <div className="st-scroll">
         {<section aria-label={t.side.projects}>
           <Tree reorder={{ ...(p.orderWriter ? { write: p.orderWriter } : {}), all: project => p.order.filter(s => p.projectIdOf(s) === project), notify: p.notify }}
-            near={p.tasksApi?.near} groups={shownGroups} closed={closed} onClosed={setClosed} sessions={p.sessions} projects={p.projects} current={current} filter={base.project}
+            remote={p.remote?.actions} remoteReady={p.remote?.ready ?? false} fresh={p.remote?.fresh ?? null} near={p.tasksApi?.near} groups={shownGroups} closed={closed} onClosed={setClosed} sessions={p.sessions} projects={p.projects} current={current} filter={base.project}
             hideDone={prefs.hideDone} hiddenProjects={hiddenProjects} anySession={groups.some(g => g.branches.some(b => b.sessions.length > 0))} dense={prefs.dense} byBranch={prefs.byBranch} filing={p.filing} revealCurrent={p.revealCurrent} paused={p.nav.paused}
             onHome={project => p.dispatch({ type: 'home', ...(project !== undefined ? { project } : {}) })}
             onOpen={(id, helper) => p.dispatch({ type: 'open', id, ...(helper !== undefined ? { helper } : {}) })}
@@ -143,6 +155,15 @@ export function Sidebar(p: {
             onToggleBranches={() => setPrefs(v => ({ ...v, byBranch: !v.byBranch }))}
             onNewProject={() => p.dispatch({ type: 'modal', modal: { kind: 'project' } })} ide {...(p.clock ? { clock: p.clock } : {})} />
           {p.filing.dragging && <p className="st-help">{t.side.dropHelp(p.filing.dragging.name)}</p>}
+          {/* Under the tree (docs/mockups/ledge-remote-projects.html, cards 2 and 5): the projects hidden here, and each machine whose
+              projects do not show. */}
+          {p.remote && p.remote.hidden > 0 && (
+            <div className="st-rnote"><Icon d={ICONS.eye.d} size={12} /><span>{t.side.remote.hidden(p.remote.hidden)}</span>
+              <button type="button" disabled={!p.remote.ready} aria-disabled={!p.remote.ready || undefined} onClick={() => p.remote!.actions.showAll()}>{t.side.remote.show}</button></div>
+          )}
+          {p.remote?.notes.map(n => n.kind === 'offline'
+            ? <div key={n.machine} className="st-rnote" role="status"><i className="dot" /><span><b>{t.side.remote.offline.title(n.label)}</b> · {t.side.remote.offline.body}</span></div>
+            : <div key={n.machine} className="st-rnote warn" role="status"><Icon d={ICONS.warning.d} size={12} /><span><b>{t.side.remote.outdated.title(n.label)}</b> · {t.side.remote.outdated.body(n.label)}</span></div>)}
         </section>}
       </div>
       {<Archives archived={p.archived} current={current} projectName={projectName} open={archivesOpen} onOpenChange={setArchivesOpen}
@@ -150,7 +171,7 @@ export function Sidebar(p: {
         onRead={id => p.dispatch({ type: 'open', id })} onRestore={id => p.actions.restore(id)} onResume={id => p.actions.resume(id)}
         onDelete={ids => p.actions.request('delete', ids)} allowed={p.actions.allowed} paused={p.nav.paused}
         onMenu={(target, at, opener) => p.menu.openOn(target, at, opener)} {...(p.clock ? { clock: p.clock } : {})} />}
-      <SidebarMenuHost state={p.menu} projects={p.projects} groups={groups} archived={p.archived} actions={p.actions} dispatch={p.dispatch}
+      <SidebarMenuHost state={p.menu} projects={p.projects} remote={p.remote?.actions} remoteReady={p.remote?.ready ?? false} groups={groups} archived={p.archived} actions={p.actions} dispatch={p.dispatch}
         broadcast={!!p.broadcast} closed={closed} onClosed={setClosed} archivesOpen={archivesOpen} onArchivesOpen={setArchivesOpen} notify={p.notify} />
       {p.broadcast && pickedIds.length >= 2 && (
         <div className="st-picked" role="region" aria-label={t.broadcast.picked}>

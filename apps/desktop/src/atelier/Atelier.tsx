@@ -22,6 +22,7 @@ import { Unassigned } from './Unassigned';
 import { useAtelierView } from './useAtelierView';
 import { folderOf, type Filing } from './filing';
 import { ZONE_TILE } from './zoom';
+import { ProjectMark } from '../fleet/ProjectMark';
 import { ProjectSwatch } from '../projects/ProjectSwatch';
 
 export interface AtelierProps {
@@ -51,7 +52,7 @@ function EmptyProject({ project, dispatch }: { project: Project; dispatch: (a: N
   return (
     <div className="empty-project">
       <ProjectSwatch project={project} />
-      <h2>{t.atelier.empty.title(project.name)}</h2>
+      <h2>{t.atelier.empty.title(project.name)}<ProjectMark id={project.id} /></h2>
       <p>{t.atelier.empty.body(where)}</p>
       <Button variant="primary" onClick={() => dispatch({ type: 'modal', modal: { kind: 'launch', project: project.id } })}>
         <Icon d={ICONS.plus.d} size={14} />{t.atelier.newSession}

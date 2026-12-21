@@ -47,6 +47,9 @@ function Inspect({ client, machine, paths, onInfos }: { client: DaemonClient; ma
  *  « Laisser Ledge faire » / « Demander à Ledge » (lot 11): Ledge scans the machines step by step (useLedgeScan), then `proposeFor`
  *  fills the draft: its repositories checked, each with its reason, its sessions to file checked; a proposal on an existing project is
  *  « Ajouter à » it. « Annuler » during the scan goes back to the form as it was. Nothing is written before the main button. */
+/** The banner's link (card 2): a project held elsewhere. */
+const LINK_ICON = ['M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1', 'M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'];
+
 export function ProjectEditor(p: {
   mode: 'new' | 'edit'; initial: ProjectDraft; projects: Projects; sessions: readonly Session[]; machines: readonly MachineState[];
   /** A proposal opened by the navigation (its draft is `initial`). */
@@ -59,6 +62,10 @@ export function ProjectEditor(p: {
   deleting: boolean; onDeleting(on: boolean): void;
   /** A deletion the daemon confirmed: the project (its name as it was), where its agents went (`moveTo`, or null: no project), how many. */
   onDeleted(id: string, name: string, moveTo: string | null, agents: number): void;
+  /** A project of another machine's Ledge (#160 follow-up, docs/mockups/ledge-remote-projects.html, card 2): that machine's label,
+   *  said in a banner; its daemon's answers come through `onMessage` rather than the client's. */
+  livesOn?: string | undefined;
+  onMessage?: DaemonClient['onMessage'] | undefined;
 }): JSX.Element {
   const { t } = useI18n();
   const c = t.projects;
@@ -87,7 +94,8 @@ export function ProjectEditor(p: {
   // What is known of each repository (by machine and path): from the browser when added, from repos.inspect for the saved ones.
   const [known, setKnown] = useState<ReadonlyMap<string, Known>>(() => new Map());
   // The daemon's refusal of a project left without a folder (issue #2) ends the save at once.
-  const listen = useCallback((fn: Parameters<DaemonClient['onMessage']>[0]) => p.client.onMessage?.(fn) ?? (() => {}), [p.client]);
+  const ownListen = p.onMessage;
+  const listen = useCallback((fn: Parameters<DaemonClient['onMessage']>[0]) => (ownListen ? ownListen(fn) : p.client.onMessage?.(fn)) ?? (() => {}), [p.client, ownListen]);
   const { state, confirming, send, reset } = useProjectSave(p.fleet, projects, listen as never);
   const nameRef = useRef<HTMLInputElement>(null);
   // Deleting: where its agents go (null: « Sans projet »). Entering the view focuses that choice; leaving it, « Supprimer le projet ».
@@ -297,8 +305,12 @@ export function ProjectEditor(p: {
   const showName = tried && nameProblem;
   const kept = keptRepos(d);
   // Issue #160: the folders grouped by repository; the preview counts the repositories listed and their machines.
-  const groups = repoGroups(d);
-  const listed = listedRepos(d);
+  // Another machine's project (design-ux, qitem-20261221194014): its folders by repository, without the clones found by their
+  // origin, which only this PC's projects take (the switch is not shown); what it holds is kept as it is.
+  const remote = p.livesOn !== undefined;
+  const asShown = remote ? { ...d, autoClones: false } : d;
+  const groups = repoGroups(asShown);
+  const listed = listedRepos(asShown);
   const reposShown = repoGroups({ ...d, repos: listed }).filter(g => g.clones.some(l => l.index !== null)).length;
   const machinesShown = [...new Set(listed.map(r => labelOf(r.machine)))].join(', ');
 
@@ -383,11 +395,15 @@ export function ProjectEditor(p: {
   const limitedNote = limited.length > 0 ? c.ledge.limited(limited) : '';
   // A scan cut short may have missed a deeper repository: the folder browser adds it by hand (#22).
   const browse = limited.length > 0 && !adding ? <Button variant="ghost" size="sm" onClick={() => setAdding(true)}>{c.ledge.browse}</Button> : null;
-  const canAsk = !proposal && !offer && !nothing && (d.name.trim() !== '' || d.repos.length > 0);
+  // « Demander à Ledge » walks this PC's machines for this PC's projects: not in another machine's project.
+  const canAsk = !remote && !proposal && !offer && !nothing && (d.name.trim() !== '' || d.repos.length > 0);
   return (
     <form className="pe" onSubmit={e => { e.preventDefault(); save(); }} onKeyDown={onKeyDown}>
       {inspected.map(([machine, paths]) => <Inspect key={machine} client={p.client} machine={machine} paths={paths} onInfos={onInfos} />)}
       <div className="pe-body">
+        {p.livesOn !== undefined && (
+          <div className="pe-banner info" role="note"><Icon d={LINK_ICON} size={14} /><div><strong>{c.livesOn.title(p.livesOn)}</strong><span>{c.livesOn.body(p.livesOn)}</span></div></div>
+        )}
         {mode === 'edit' && kept.length === 0 && !proposal && (
           <div className="pe-banner" role="status"><Icon d={ICONS.warning.d} size={15} /><div><strong>{c.bannerTitle}</strong><span>{c.bannerBody}</span></div></div>
         )}
@@ -442,11 +458,11 @@ export function ProjectEditor(p: {
           <span className="pe-sub">{c.repos} · {reposShown}</span>
           {/* Issue #160, option B (docs/mockups/ledge-same-repo-machines.html, cards 3 and 7): the clones of these repositories on the
               other machines join by their Git origin; off, the found clones and the exclusions are kept but not listed. */}
-          <div className="pe-switch-row">
+          {!remote && <div className="pe-switch-row">
             <button type="button" role="switch" className="pe-switch" aria-checked={takesDraftClones(d)} aria-labelledby={`${ids}-auto`} aria-describedby={`${ids}-auto-body`}
               onClick={() => set({ autoClones: !takesDraftClones(d) })}><i /></button>
             <span><span id={`${ids}-auto`}>{c.autoClones.title}</span><small id={`${ids}-auto-body`}>{c.autoClones.body}</small></span>
-          </div>
+          </div>}
           {groups.length > 0 && (() => {
             let at = -1;
             const line = (l: CloneLine) => {

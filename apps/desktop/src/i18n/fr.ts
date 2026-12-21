@@ -92,7 +92,15 @@ export const fr = {
     ofHelper: (parent: string) => `↳ ${parent}`,
     hideDone: 'Seulement les projets avec un agent actif (H)', moreProjects: (n: number) => `+${n} ${plural(n, 'projet', 'projets')} sans agent actif`,
     dense: 'Mode compact (D)', byBranch: 'Grouper par branche (B)', branchTag: (b: string) => `Branche ${b}`,
-    machineTag: { tip: (m: string) => `Tourne sur ${m}`, off: (m: string) => `${m} est déconnectée` }, foldAll: 'Tout replier',
+    machineTag: { tip: (m: string) => `Tourne sur ${m}`, off: (m: string) => `${m} est déconnectée`, project: (m: string) => `Projet du Ledge de ${m}` }, foldAll: 'Tout replier',
+    /** Projects of other machines (#160 follow-up, option A, docs/mockups/ledge-remote-projects.html). */
+    remote: {
+      hidden: (n: number) => `${n} ${plural(n, 'masqué', 'masqués')} sur ce PC`, show: 'Afficher',
+      offline: { title: (m: string) => `${m} déconnectée`, body: 'Ses projets reviendront à la reconnexion.' },
+      outdated: { title: (m: string) => `Les projets de ${m} ne s’affichent pas`, body: (m: string) => `Le Ledge de ${m} est trop ancien. Mettez-le à jour.` },
+      sameRepo: (p: string) => `Même dépôt que ${p} (PC).`, merge: (p: string) => `Réunir dans ${p}`, keepBoth: 'Garder les deux',
+      merged: (v: string, m: string, p: string) => `${v} (${m}) est réuni dans ${p}. Le projet reste sur ${m}, masqué ici.`
+    },
     tree: 'Projets, branches et sessions',
     fold: (name: string) => `Replier ${name}`, unfold: (name: string) => `Déplier ${name}`,
     foldKids: (name: string) => `Masquer les sous-agents de ${name}`,
@@ -119,6 +127,7 @@ export const fr = {
       label: (name: string) => `Actions pour ${name}`,
       newHere: 'Nouvelle session ici', broadcast: 'Écrire à tout le projet…', addFolder: 'Ajouter un dossier…', edit: 'Modifier le projet…',
       fold: 'Replier', unfold: 'Déplier', deleteProject: 'Supprimer le projet…', newSession: 'Nouvelle session…', newProject: 'Nouveau projet…',
+      editOn: (m: string) => `Modifier (sur ${m})`, takeOver: 'Reprendre sur ce PC', hide: 'Masquer sur ce PC',
       deleteAll: (n: number) => `Tout supprimer (${n})…`,
       skipped: (k: number) => `${k} ${plural(k, 'gardée', 'gardées')} : leur machine doit mettre Ledge à jour`,
       restoreAll: 'Tout restaurer', restoredAll: (n: number) => `${n} ${plural(n, 'session remise à sa table', 'sessions remises à leur table')}.`,
@@ -634,6 +643,7 @@ export const fr = {
     },
     projects: {
       title: 'Projets',
+      onThisPc: 'Sur ce PC', onMachine: (m: string) => `Sur ${m}`, takeOver: 'Reprendre',
       note: 'Un projet regroupe des dépôts de travail, sur une ou plusieurs machines, et leurs conversations. Sa table apparaît dans l’atelier dès qu’un agent y travaille.',
       /** A clone found by its Git origin (#160, docs/mockups/ledge-same-repo-machines.html, card 5). */
       autoChip: 'auto',
@@ -1556,6 +1566,8 @@ export const fr = {
     }
   },
   projects: {
+    /** A project of another machine's Ledge, edited from this PC (docs/mockups/ledge-remote-projects.html, card 2). */
+    livesOn: { title: (m: string) => `Ce projet vit dans le Ledge de ${m}.`, body: (m: string) => `Vos changements y sont enregistrés ; ${m} et ce PC voient le même projet.` },
     titles: {
       new: 'Nouveau projet', edit: (n: string) => `Modifier ${n}`, delete: (n: string) => `Supprimer ${n}`,
       scan: 'Ledge prépare un projet', proposal: 'Proposition de Ledge', proposalFor: (n: string) => `Proposition de Ledge pour ${n}`

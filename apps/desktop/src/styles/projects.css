@@ -174,4 +174,7 @@
 .pe-banner{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:var(--radius-lg);border:1px solid color-mix(in srgb,var(--warning) 40%,transparent);background:color-mix(in srgb,var(--warning) 9%,transparent);color:var(--warning)}
 .pe-banner div{display:flex;flex-direction:column;gap:2px;color:var(--foreground);font-size:12.5px}
 .pe-banner span{color:var(--muted-foreground);font-size:12px}
+/* A project of another machine (docs/mockups/ledge-remote-projects.html, card 2): its banner is information, in blue. */
+.pe-banner.info{border-color:color-mix(in srgb,var(--info,#60a5fa) 45%,var(--border));background:color-mix(in srgb,var(--info,#60a5fa) 7%,transparent);color:var(--info,#60a5fa)}
+.pe-banner.info strong{font-weight:500}
 .project-actions{display:flex;align-items:center;gap:4px}
