@@ -56,6 +56,10 @@ export const SessionEventSchema = z.object({
   body: z.string().optional(),
   /** PanePrompt: per-request offer overrides when a specific dialog does not support `always` or a refusal `note`. */
   noAlways: z.literal(true).optional(),
+  /** PanePrompt: the dialog offers to switch the session to auto mode (Pending `autoMode`). */
+  autoMode: z.literal(true).optional(),
+  /** Decided: an `accept` that switched the session to auto mode (`toAuto` on `session.decide`). */
+  toAuto: z.literal(true).optional(),
   noNote: z.literal(true).optional(),
   exitCode: z.number().int().nullable().optional(),
   /** SessionStart: the agent restarted from an empty conversation (Claude Code's `/clear`, `/new`), so what Ledge shows of the old one goes. */
@@ -363,6 +367,9 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   /** `always` and `note` only where the harness offers them (`offers`); a note goes with `deny`, for the agent to read. */
   z.object({
     type: z.literal('session.decide'), id: z.string(), decision: DecisionSchema, note: z.string().trim().min(1).max(NOTE_MAX).optional(),
+    /** With `accept`, where the request offers it (Pending `autoMode`): allow it and switch the session to auto mode. A marker,
+     *  not a new decision: an older daemon or front reading the message whole still reads an `accept`. */
+    toAuto: z.literal(true).optional(),
     /** The request the user saw when deciding: refused (the request changed) unless it is still the pending one. Left out by older fronts and the island.
      *  `key` (pendingKey) covers its whole content; older fronts send kind and text only. */
     expect: PendingSchema.pick({ kind: true, text: true }).extend({ key: z.string().max(64).optional() }).optional(),

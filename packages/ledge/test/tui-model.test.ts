@@ -185,6 +185,16 @@ describe('tui thread', () => {
     expect(all.some(l => l.includes('…'))).toBe(false);
   });
 
+  it('a permission allowed with the session switched to auto mode reads « → autorisé · mode auto » (an older daemon\'s accept, « → autorisé »)', () => {
+    const items: ThreadItem[] = [
+      { kind: 'permission', id: 'q', at: at(2), turn: 1, tool: 'Bash', text: 'pnpm --filter @paradow/ledge-relay test -- push', decision: 'accept', toAuto: true },
+      { kind: 'permission', id: 'r', at: at(3), turn: 1, tool: 'Bash', text: 'ls', decision: 'accept' }
+    ];
+    const lines = text(threadLines(items, { ...o, width: 120 }));
+    expect(lines.find(l => l.includes('pnpm --filter'))).toMatch(/→ autorisé · mode auto$/);
+    expect(lines.find(l => l.includes(' ls'))).toMatch(/→ autorisé$/);
+  });
+
   it('wraps each diff line, what goes on marked ↪', () => {
     const diff = `--- a\n+++ b\n+${'const line: Line = [{ text: status.g, color: status.c }, { text: target(it), color: C.fg }];'}`;
     const lines = text(threadLines([{ kind: 'tool', id: 'e', at: at(0), turn: 0, tool: 'Edit', label: 'thread.ts', status: 'success', files: [{ path: 'thread.ts', change: 'edit', diff }] }], { ...o, width: 50, diffs: true }));

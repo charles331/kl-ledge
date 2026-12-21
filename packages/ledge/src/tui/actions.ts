@@ -46,10 +46,10 @@ export function useActions(o: { client: DaemonClient; sessions: readonly Session
         if (!a) return false;
         if (a.kind === 'refused') { toast({ text: t.toast[a.why](s.name), tone: 'info' }); return true; }
         if (decisions.busy(s.id)) { toast({ text: t.toast.busy(s.name), tone: 'info' }); return true; }
-        const sent = a.kind === 'decide' ? decisions.decide(s, a.decision)
+        const sent = a.kind === 'decide' ? decisions.decide(s, a.decision, undefined, undefined, a.toAuto)
           : a.kind === 'option' ? decisions.reply(s, String(a.n))
           : decisions.answer(s, [{ id: a.questionId, selected: [a.label] }]);
-        if (sent) onLand.current.set(s.id, a.kind === 'decide' ? t.toast[a.decision](s.name) : t.toast.option(s.name, a.n));
+        if (sent) onLand.current.set(s.id, a.kind === 'decide' ? (a.toAuto ? t.toast.autoMode(s.name) : t.toast[a.decision](s.name)) : t.toast.option(s.name, a.n));
         else toast({ text: t.toast.notNow(s.name), tone: 'info' });
         return true;
       },

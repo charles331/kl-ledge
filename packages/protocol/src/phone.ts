@@ -392,6 +392,8 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('credential.register'), op: OperationIdSchema, credential: CredentialSchema, userId: B64U.max(128).optional() }),
   z.object({
     type: z.literal('session.decide'), op: OperationIdSchema, id: sessionId, decision: DecisionSchema, note: z.string().trim().min(1).max(NOTE_MAX).optional(),
+    /** With `accept`, where the request offers it (Pending `autoMode`): allow it and switch the session to auto mode. */
+    toAuto: z.literal(true).optional(),
     /** The request the phone showed: refused unless it is still the pending one. */
     expect: PhoneExpectSchema,
     /** The device check over the challenge of `confirm.prepare`; required by the daemon for a high-risk accept. */

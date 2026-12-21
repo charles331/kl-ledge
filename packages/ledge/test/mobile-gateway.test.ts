@@ -855,6 +855,21 @@ describe('phone gateway: a high-impact accept carries a device assertion', () =>
     expect(g.dispatched.map(d => d.type === 'session.decide' && [d.id, d.decision])).toEqual([['a', 'deny'], ['b', 'accept']]);
   });
 
+  it('auto mode always needs the device check, even on a low request; with it, the marker reaches the daemon', async () => {
+    const { g, auth } = await enrolled();
+    const low = { ...decide('b', 'accept', LS), toAuto: true };
+    g.send('dev1', low);
+    await flush();
+    expect(last(g)).toEqual({ type: 'operation.result', op: low.op, status: 'rejected', reason: 'confirm_required' });
+    expect(g.dispatched).toEqual([]);
+    const m = { ...decide('b', 'accept', LS), toAuto: true };
+    const challenge = await challengeFor(g, 'b', LS);
+    g.send('dev1', withAssertion(m, auth.get(rp, challenge, { counter: 1 })));
+    await flush();
+    expect(last(g)).toEqual({ type: 'operation.result', op: m.op, status: 'applied' });
+    expect(g.dispatched).toEqual([{ type: 'session.decide', id: 'b', decision: 'accept', toAuto: true, expect: { kind: 'permission', text: 'ls src', key: pendingKey(LS) }, by: { kind: 'device', id: 'dev1', name: 'dev1' } }]);
+  });
+
   it('a stale expect.key is stale even with a valid assertion, and the challenge stays usable', async () => {
     const { g, auth } = await enrolled();
     const challenge = await challengeFor(g, 'a', PUSH);

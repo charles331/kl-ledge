@@ -177,7 +177,7 @@ function itemLines(it: ThreadItem, o: Opts): Line[] {
     case 'shell': return shellLines(it, o);
     case 'permission':
       return row([pad(2), { text: g.approval, color: C.red }, { text: ` ${it.tool.padEnd(6)} `, color: C.dim }], [{ text: oneLine(it.text), color: C.fg }],
-        it.decision ? [{ text: `${g.arrow} ${t.session.decision[it.decision]}`, color: C.faint }] : null, width, { max: o.cap(CAP.permission), more: more() });
+        it.decision ? [{ text: `${g.arrow} ${it.toAuto && it.decision === 'accept' ? t.session.decisionAuto : t.session.decision[it.decision]}`, color: C.faint }] : null, width, { max: o.cap(CAP.permission), more: more() });
     case 'helper':
       return row([{ text: `  ${g.helper} `, color: C.violet }], [{ text: it.agentType ? `${it.agentType} ` : '', color: C.dim }, { text: oneLine(it.task), color: C.violet }],
         [{ text: it.state === 'working' ? t.state.working : t.session.helperDone, color: C.faint }], width, { indent: 4, max: o.cap(CAP.helper), more: more() });

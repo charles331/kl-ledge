@@ -1,5 +1,5 @@
 import type { Pending } from '@ledge/protocol';
-import { NOT_OFFERED_ANSWER, NO_ALWAYS, NO_NOTE, Refusal, UNCHECKED, assertDialogIs, bottomLines, flatten, sameQuestion, shownCommand, type Adapter, type FormAnswer, type KeyPlan, type PanePromptMatch, type ShownCommand } from './types.js';
+import { NOT_OFFERED_ANSWER, NO_ALWAYS, NO_AUTO_MODE, NO_NOTE, Refusal, UNCHECKED, assertDialogIs, bottomLines, flatten, sameQuestion, shownCommand, type Adapter, type FormAnswer, type KeyPlan, type PanePromptMatch, type ShownCommand } from './types.js';
 
 // Claude Code 2.x draws a dialog at the bottom of the pane, without a box:
 //
@@ -323,7 +323,8 @@ function detectPrompt(pane: string): PanePromptMatch | null {
   if (d.kind === 'question') return { kind: 'question', text: d.question, ...(d.offset ? {} : { options: d.options, ...(d.details.some(Boolean) ? { optionDetails: d.details } : {}) }) };
   if (d.kind === 'plan') return { kind: 'plan', text: d.question, options: d.options };
   const command = bashCommand(d.title);
-  return { kind: 'permission', text: permissionText(d.title, d.question), options: d.options, ...(command ? { command } : {}) };
+  const autoMode = d.options.some(o => AUTO_MODE.test(o));
+  return { kind: 'permission', text: permissionText(d.title, d.question), options: d.options, ...(command ? { command } : {}), ...(autoMode ? { autoMode } : {}) };
 }
 
 /** Works on the server's short capture: the bottom of a dialog is its last options and the footer. */
@@ -577,6 +578,15 @@ function alwaysOption(pane: string | undefined): number {
   return d!.offset + i + 1;
 }
 
+/** The 1-based option of the permission dialog on screen that allows it and switches the session to auto mode (« Yes, and
+ *  switch to auto mode », 2.1.318 on; never a plan's), or NO_AUTO_MODE: only the row read on screen is ever typed. */
+function autoModeOption(pane: string | undefined): number {
+  const d = pane ? parseDialog(pane) : null;
+  const i = d?.kind === 'permission' ? d.options.findIndex(o => AUTO_MODE.test(o)) : -1;
+  if (i < 0) throw new Refusal(NO_AUTO_MODE, 'not_offered');
+  return d!.offset + i + 1;
+}
+
 /**
  * Deny with a note: a plan takes it in its own row; elsewhere Esc refuses (the turn stops) and the note is the next
  * prompt, typed once the input box is back.
@@ -678,8 +688,12 @@ export const claudeAdapter: Adapter = {
   previewLines,
   atRest,
   paneTitle,
-  keysFor(decision, pending, pane, note) {
+  keysFor(decision, pending, pane, note, toAuto) {
     if (pane) assertDialogIs(pending, parseTrust(pane) ? 'permission' : parseDialog(pane)?.kind ?? null);
+    if (toAuto) {
+      if (decision !== 'accept' || pending.kind !== 'permission' || (pane && parseTrust(pane))) throw new Refusal(NO_AUTO_MODE, 'not_offered');
+      return digit(autoModeOption(pane));
+    }
     if (decision === 'always') return digit(alwaysOption(pane));
     if (decision === 'deny') return note ? notePlan(note, pane) : [{ keys: ['Escape'] }];
     const t = pane ? parseTrust(pane) : null;

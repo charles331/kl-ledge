@@ -53,7 +53,7 @@ export const fr = {
     noSession: 'Aucune session. + pour en lancer une.', noPreview: 'Pas d’aperçu.', noExchange: 'Aucun échange.',
     sessions: (n: number) => `${n} ${plural(n, 'session', 'sessions')}`, sessionsOf: (live: number, all: number) => `${live} ${plural(live, 'session', 'sessions')} sur ${all}`, outside: 'Hors projet', offline: 'hors ligne', readOnly: 'lecture seule',
     wantsToRun: 'Veut exécuter :', asks: 'Demande :', plan: 'Propose un plan :', diff: 'Veut modifier :',
-    allow: 'Autoriser', deny: 'Refuser', always: 'Toujours', denyWithNote: 'Refuser en expliquant',
+    allow: 'Autoriser', deny: 'Refuser', always: 'Toujours', autoMode: 'Mode auto', denyWithNote: 'Refuser en expliquant',
     ledge: 'Ledge',
     near: (name: string, pct: number) => `${name} · ctx ${pct} % · H relève`,
     reliefFailed: (name: string, why: string) => `La relève de ${name} a échoué : ${why}`,
@@ -91,6 +91,10 @@ export const fr = {
     /** The bottom bar, a message from another machine in view: its address to type. */
     senderAddress: 'adresse de l’expéditeur',
     decision: { accept: 'autorisé', deny: 'refusé', always: 'toujours autorisé', unknown: 'répondu au terminal' } as Record<'accept' | 'deny' | 'always' | 'unknown', string>,
+    /** A permission allowed with the session switched to auto mode. */
+    decisionAuto: 'autorisé · mode auto',
+    /** Under the request's keys, where its dialog offers auto mode: what `M` does. */
+    autoModeLine: (name: string) => `M : Claude Code décidera seul des prochaines demandes de ${name}, commandes comprises. Ledge ne les verra plus.`,
     above: (n: number) => `↑ ${n} plus haut`, scrolled: (above: number, below: number) => `${above ? `↑ ${above} plus haut · ` : ''}↓ ${below} · G fin`,
     sent: { sending: 'envoi…', delivered: 'remis', read: 'lu', failed: 'échec' } as Record<'sending' | 'delivered' | 'read' | 'failed', string>,
     helperWorking: (n: number) => `au travail · ${n} ${plural(n, 'action', 'actions')}`, helperDone: 'terminé',
@@ -183,11 +187,11 @@ export const fr = {
     broadcastNobody: (why: string) => `Non envoyé : ${why}`,
     broadcastSilent: "aucune machine n'a répondu : il est peut-être parti, vérifie avant de renvoyer",
     handover: (n: string) => `${n} écrit son bilan : une nouvelle session prendra sa place`, handoverRefused: (why: string) => `Relève refusée : ${why}`,
-    accept: (n: string) => `✓ ${n} : autorisé`, deny: (n: string) => `✓ ${n} : refusé`, always: (n: string) => `✓ ${n} : toujours autorisé`,
+    accept: (n: string) => `✓ ${n} : autorisé`, deny: (n: string) => `✓ ${n} : refusé`, always: (n: string) => `✓ ${n} : toujours autorisé`, autoMode: (n: string) => `✓ ${n} : autorisé, session en mode auto`,
     option: (n: string, k: number) => `✓ ${n} : option ${k} envoyée`, reply: (n: string) => `✓ Réponse envoyée à ${n}`,
     interrupted: (n: string) => `${n} : interruption demandée`, model: (n: string, m: string) => `${n} : modèle ${m}`,
     notNow: (n: string) => `Rien à répondre pour ${n}.`, offline: (n: string) => `${n} est hors ligne.`, readOnly: (n: string) => `${n} est en lecture seule : répondez dans son terminal.`,
-    busy: (n: string) => `Un envoi pour ${n} est déjà en cours.`, noAlways: (n: string) => `${n} ne propose pas « toujours » ici.`,
+    busy: (n: string) => `Un envoi pour ${n} est déjà en cours.`, noAlways: (n: string) => `${n} ne propose pas « toujours » ici.`, noAutoMode: (n: string) => `${n} ne propose pas le mode auto ici.`,
     noteTooLong: (max: number) => `Note trop longue : ${max} caractères au plus. Elle reste dans le champ.`,
     noNote: (n: string) => `${n} ne prend pas de note ici.`,
     noTerminalOmp: (n: string) => `${n} est piloté par Ledge via le protocole d’OMP : pas de terminal à attacher.`,

@@ -191,6 +191,38 @@ describe('ledge tui: the session thread (#95 lot A)', () => {
     } finally { await tui.cleanup(); }
   });
 
+  it('auto mode where the dialog offers it: « Mode auto M » after « Toujours A », its line under the keys, M sends an accept with the marker', async () => {
+    const otto = mockupSessions()[0]!;
+    const tui = await startTui({ sessions: [{ ...otto, pending: { ...otto.pending!, autoMode: true } }, ...mockupSessions().slice(1)] });
+    try {
+      await tui.resize(160, 40);
+      await tui.press('\r');
+      await until(() => tui.frame().includes('Otto veut exécuter'));
+      const f = tui.frame();
+      expect(f).toMatch(/Autoriser y +Refuser n +Toujours A +Mode auto M +Refuser en expliquant r/);
+      expect(f).toContain('M : Claude Code décidera seul des prochaines demandes de Otto, commandes comprises. Ledge ne les verra plus.');
+      expect(f.split('\n').at(-1)).toMatch(/y n A M +répondre/);
+      await tui.press('M');
+      await until(() => tui.daemon.received.some(m => m.type === 'session.decide'));
+      expect(tui.daemon.received.filter(m => m.type === 'session.decide')).toEqual([expect.objectContaining({ id: otto.id, decision: 'accept', toAuto: true })]);
+    } finally { await tui.cleanup(); }
+  });
+
+  it('no auto mode in the dialog: no button, no line, the bar keeps « y n A »; M says it is not offered and sends nothing', async () => {
+    const tui = await startTui();
+    try {
+      await tui.resize(160, 40);
+      await tui.press('\r');
+      await until(() => tui.frame().includes('Otto veut exécuter'));
+      expect(tui.frame()).not.toContain('Mode auto');
+      expect(tui.frame()).not.toContain('Claude Code décidera seul');
+      expect(tui.frame().split('\n').at(-1)).toMatch(/y n A +répondre/);
+      await tui.press('M');
+      await until(() => tui.frame().includes('Otto ne propose pas le mode auto ici.'));
+      expect(tui.daemon.received.filter(m => m.type === 'session.decide')).toEqual([]);
+    } finally { await tui.cleanup(); }
+  });
+
   it('at 60×16 a four-line request keeps the field whole: the request, then the field, the thread takes what is left', async () => {
     const long = `rm -rf coverage node_modules/.vite && ${'pnpm --filter @ledge/ledge test -- --run --coverage --reporter=verbose && '.repeat(4)}echo fin`;
     const otto = mockupSessions()[0]!;

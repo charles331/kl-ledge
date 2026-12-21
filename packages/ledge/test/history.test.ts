@@ -90,6 +90,19 @@ describe('History', () => {
     expect(h.items('s')[1]).not.toHaveProperty('byClose');
   });
 
+  it('a Decided that switched to auto mode marks its accept; a plain one, or a deny that says so, carries no marker', () => {
+    const h = new History();
+    h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'touch zz-probe && ls' }));
+    h.record('s', ev('Decided', { source: 'daemon', decision: 'accept', toAuto: true }, 1));
+    expect(h.items('s')[0]).toMatchObject({ kind: 'permission', decision: 'accept', toAuto: true });
+    h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'ls' }, 2));
+    h.record('s', ev('Decided', { source: 'daemon', decision: 'accept' }, 3));
+    expect(h.items('s')[1]).not.toHaveProperty('toAuto');
+    h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'pwd' }, 4));
+    h.record('s', ev('Decided', { source: 'daemon', decision: 'deny', toAuto: true }, 5));
+    expect(h.items('s')[2]).not.toHaveProperty('toAuto');
+  });
+
   it('a Decided keeps who decided on the permission, and none when it does not say', () => {
     const h = new History();
     h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm -rf dist' }));

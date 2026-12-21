@@ -41,7 +41,7 @@ function toPhonePending(p: Pending, key: string, risk: PhonePending['risk'], ris
   return {
     kind: p.kind, text: p.text, source: p.source,
     ...(body ? { body: body.text } : {}),
-    ...pickSet(p, ['tool', 'helperId', 'parentState', 'noAlways', 'noNote']),
+    ...pickSet(p, ['tool', 'helperId', 'parentState', 'noAlways', 'noNote', 'autoMode']),
     ...(p.options ? { options: [...p.options] } : {}),
     ...(p.optionDetails ? { optionDetails: [...p.optionDetails] } : {}),
     // A form (OMP's ask, Claude Code's AskUserQuestion) is answered whole, on its request id; an MCP server's form or link is shown.

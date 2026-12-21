@@ -39,6 +39,9 @@ export function offers(tool: Tool, kind: Pending['kind'], what: 'always' | 'note
   return true;
 }
 
+/** Whether a front may offer « allow and switch to auto mode » on this request: an `accept` the dialog on screen offers. */
+export const offersAutoMode = (p: Pick<Pending, 'kind' | 'autoMode'> | undefined): boolean => p?.kind === 'permission' && p.autoMode === true;
+
 /** What an offered « always » grants, so every front names it the same: Desktop's button and title, the phone's card. */
 export type AlwaysScope = 'project' | 'edits' | 'session' | 'plan';
 

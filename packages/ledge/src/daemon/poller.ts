@@ -128,6 +128,7 @@ export function startPoller(opts: {
       ...(m.tool ? { tool: m.tool } : {}), options: m.options,
       ...(m.optionDetails ? { optionDetails: m.optionDetails } : {}),
       ...(m.noAlways ? { noAlways: true as const } : {}), ...(m.noNote ? { noNote: true as const } : {}),
+      ...(m.autoMode ? { autoMode: true as const } : {}),
       ...withBody(s, m)
     });
     if (prev === h) {

@@ -855,6 +855,47 @@ describe('server', () => {
       c.close();
     });
   });
+  describe('« allow and switch to auto mode » (Claude Code 2.1.353, docs/mockups/ledge-claude-auto-mode.md)', () => {
+    const bash = fx('claude2-353-permission-bash');
+    const offered = { kind: 'permission' as const, text: 'touch zz-probe && ls', tool: 'Bash', source: 'hook' as const, autoMode: true as const };
+    const start = async (panes: string[]) => {
+      tmux = fakeTmux({ 'ledge-a': panes }); await srv.close();
+      srv = await startServer({ store, tmux, port: 0 });
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      return c;
+    };
+    const expect_ = (p: typeof offered | Omit<typeof offered, 'autoMode'>) => ({ kind: p.kind, text: p.text, key: pendingKey(p) });
+    it('types the dialog\'s auto-mode row; the Decided it lands carries the marker (the thread reads it)', async () => {
+      const c = await start([bash, bash, 'Running…']);
+      const decided: SessionEvent[] = [];
+      store.onEvent((_id, ev) => { if (ev.name === 'Decided') decided.push(ev); });
+      store.upsert(mk('a', { state: 'waiting_permission', pending: offered }));
+      c.send({ type: 'session.decide', id: 'a', decision: 'accept', toAuto: true, expect: expect_(offered) });
+      await until(() => decided.length > 0);
+      expect(tmux.sent).toEqual([['text', 'ledge-a', '3']]);
+      expect(decided[0]).toMatchObject({ decision: 'accept', toAuto: true });
+      c.close();
+    });
+    it('refused before any key: no offer on the request, a deny or always with the marker, a dialog without the row', async () => {
+      const { autoMode: _o, ...plain } = offered;
+      for (const [pending, decision, pane] of [[plain, 'accept', bash], [offered, 'deny', bash], [offered, 'always', bash]] as const) {
+        const c = await start([pane, pane, 'Running…']);
+        store.upsert(mk('a', { state: 'waiting_permission', pending }));
+        c.send({ type: 'session.decide', id: 'a', decision, toAuto: true, expect: expect_(pending) });
+        expect(await c.next('error', 3000)).toMatchObject({ id: 'a', code: 'not_offered' });
+        expect(tmux.sent).toEqual([]);
+        c.close();
+      }
+      // The offer held, but the dialog on screen has lost the row (another layout): its row is never guessed.
+      const without = bash.replace(/ +3\. Yes, and switch to auto mode[^\n]*\n/, '').replace('4. No', '3. No');
+      const c = await start([without, without, 'Running…']);
+      store.upsert(mk('a', { state: 'waiting_permission', pending: offered }));
+      c.send({ type: 'session.decide', id: 'a', decision: 'accept', toAuto: true, expect: expect_(offered) });
+      expect(await c.next('error', 3000)).toMatchObject({ id: 'a', code: 'not_offered', message: 'no "auto mode" option in this dialog, answer in the terminal' });
+      expect(tmux.sent).toEqual([]);
+      c.close();
+    });
+  });
   it('a dialog taller than the capture is read whole before any key, or gets none', async () => {
     const command = ['cat > notes.txt <<EOF', ...Array.from({ length: 70 }, (_, i) => `line ${i}`), 'EOF'].join('\n');
     const tall = bashPrompt(command);

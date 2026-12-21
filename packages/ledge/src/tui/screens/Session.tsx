@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Box, Text, useInput } from 'ink';
 import { isPending, modelName, putImage, span, splitId } from '@ledge/fleet';
-import { contextShare, offers, type Pending, type Session } from '@ledge/protocol';
+import { contextShare, offers, offersAutoMode, type Pending, type Session } from '@ledge/protocol';
 import { botState } from '@ledge/ui/bots/poseFor';
 import { useEditing, useScreenKeys, useScreenSize, useTui } from '../context.js';
 import { ChipsLine, useChips, useOpenImage, usePaste } from '../images.js';
@@ -213,7 +213,7 @@ function SessionView({ s }: { s: Session }) {
       return true;
     }
     if (/^[1-9]$/.test(input) && p?.kind !== 'question') return false;
-    if (input === 'y' || input === 'n' || input === 'A' || /^[1-9]$/.test(input)) return actions.key(s, input);
+    if (input === 'y' || input === 'n' || input === 'A' || input === 'M' || /^[1-9]$/.test(input)) return actions.key(s, input);
     return false;
   });
 
@@ -235,7 +235,7 @@ function SessionView({ s }: { s: Session }) {
   const keys: Array<readonly [string, string]> = confirm ? confirm.keys : flow.active ? flow.keys : mode === 'model' ? [['↑ ↓', t.keys.choose], ['← →', t.launch.effort], ['↵', t.keys.choose], ['esc', t.keys.cancel]]
     : mode !== 'read' && browsing ? [['↵', t.keys.resend], ['↑ ↓', t.keys.history], ['esc', t.keys.backToDraft]]
     : mode !== 'read' ? [['↵', shell ? t.keys.runCommand : t.keys.sendOnly], ...(mode === 'reply' ? [['alt+v', t.keys.image] as const] : []), ['alt+↵', t.keys.newLine], ['esc', t.keys.keepAndLeave], ['↑ ↓', t.keys.lineHistory], ['ctrl ← →', t.keys.word], ['ctrl+u', t.keys.clear]]
-    : [['esc', t.keys.back], ...(p ? [['y n A', t.keys.answer] as const] : []), ...(rigEl ? [['↵', t.keys.write] as const, ...(!p && rigEl.reply ? [['r', t.keys.replyTo(rigEl.reply.peer.name)] as const] : []), ['b', t.keys.raw] as const] : [['r', t.keys.write] as const]), ['j k', t.keys.scroll], [t.keys.space, t.keys.unfold], ['d', t.keys.diffs], ['t', t.keys.terminal], ['a', adoptA ?? t.keys.attach], ['m', t.keys.model], ['i', t.keys.interrupt], ...(images.length ? [['o', t.keys.openImage] as const] : []), ...(failedRelief ? [['H', t.keys.retry] as const] : []), ...(decision ? [['D', t.keys.decide] as const] : [])];
+    : [['esc', t.keys.back], ...(p ? [[offersAutoMode(p) ? 'y n A M' : 'y n A', t.keys.answer] as const] : []), ...(rigEl ? [['↵', t.keys.write] as const, ...(!p && rigEl.reply ? [['r', t.keys.replyTo(rigEl.reply.peer.name)] as const] : []), ['b', t.keys.raw] as const] : [['r', t.keys.write] as const]), ['j k', t.keys.scroll], [t.keys.space, t.keys.unfold], ['d', t.keys.diffs], ['t', t.keys.terminal], ['a', adoptA ?? t.keys.attach], ['m', t.keys.model], ['i', t.keys.interrupt], ...(images.length ? [['o', t.keys.openImage] as const] : []), ...(failedRelief ? [['H', t.keys.retry] as const] : []), ...(decision ? [['D', t.keys.decide] as const] : [])];
   // The rows, in this order: the request (its keys left out while writing), the field, the thread with what is left, drawn
   // only with room for a line. The request is cut only when even that does not fit.
   const editing = mode === 'reply' || mode === 'note';
@@ -289,7 +289,8 @@ function RowWatch({ client, machine, qitem, onRow }: { client: DaemonClient; mac
   return null;
 }
 
-export type Ask = { lines: Line[]; buttons: Array<{ label: string; k: string; primary?: boolean }> };
+/** `under`: the faint lines under the keys (what `M` does, where the dialog offers auto mode), folded at the box's width. */
+export type Ask = { lines: Line[]; buttons: Array<{ label: string; k: string; primary?: boolean }>; under?: Line[] };
 
 /** The request folded at `width` under an indent, at most `max` lines, and the keys that answer it (none while a field is
  *  open: the field has the keyboard). */
@@ -303,8 +304,10 @@ function ask(s: Session, p: Pending, t: Messages, width: number, max: number, bu
     ? choices(p).slice(0, 9).map((c, i) => ({ label: `${c.n} · ${c.label}`, k: String(c.n), primary: i === 0 }))
     : [{ label: t.overview.allow, k: 'y', primary: true }, { label: t.overview.deny, k: 'n' },
       ...(offers(s.tool, p.kind, 'always', p) ? [{ label: t.overview.always, k: 'A' }] : []),
+      ...(offersAutoMode(p) ? [{ label: t.overview.autoMode, k: 'M' }] : []),
       ...(offers(s.tool, p.kind, 'note', p) ? [{ label: t.overview.denyWithNote, k: 'r' }] : [])];
-  return { lines, buttons: all };
+  const under = buttons && offersAutoMode(p) ? row([], [{ text: t.session.autoModeLine(s.name), color: C.faint }], null, width) : undefined;
+  return { lines, buttons: all, ...(under ? { under } : {}) };
 }
 
 /** The rows the request's box takes: its borders, its lines, then a blank row and its keys, wrapped as Ink wraps them. */
@@ -315,7 +318,7 @@ export function askRows(a: Ask, width: number): number {
     // A key wider than the box wraps on as many rows.
     if (used + 2 + w > width) { rows += Math.max(1, Math.ceil(w / width)); used = Math.min(w, width); } else used += 2 + w;
   }
-  return 2 + a.lines.length + (rows ? 1 + rows : 0);
+  return 2 + a.lines.length + (rows ? 1 + rows : 0) + (a.under?.length ?? 0);
 }
 
 /** What the session waits for: the request and how to answer. */
@@ -332,6 +335,7 @@ function PendingBox({ s, a }: { s: Session; a: Ask }) {
           {a.buttons.map(b => <Button key={b.k} label={b.label} k={b.k} primary={b.primary} />)}
         </Box>
       ) : null}
+      {a.under?.map((l, i) => <LineText key={`u${i}`} line={l} />)}
     </TitledBox>
   );
 }
