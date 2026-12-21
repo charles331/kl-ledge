@@ -1,0 +1,23 @@
+# Git hooks, run by the committed scripts in .githooks/ once a clone opts in with
+# `git config core.hooksPath .githooks`. Never `lefthook install`: .git/hooks is shared by every worktree of the clone.
+# Linux-only checks. Skip every hook for one command with LEFTHOOK=0.
+no_auto_install: true
+
+pre-commit:
+  parallel: true
+  commands:
+    rustfmt:
+      glob: "*.rs"
+      # Rust builds on Windows; a WSL checkout without cargo skips this instead of failing.
+      skip:
+        - run: "! command -v cargo >/dev/null 2>&1"
+      run: cargo fmt --all -- --check
+    biome:
+      glob: "*.{ts,tsx,js,mjs,cjs,json,jsonc}"
+      # The same opt-in rules as `pnpm lint` and CI's lint job (biome.jsonc), on the staged files only.
+      run: pnpm exec biome lint --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+
+commit-msg:
+  commands:
+    commitlint:
+      run: pnpm exec commitlint --edit {1}
