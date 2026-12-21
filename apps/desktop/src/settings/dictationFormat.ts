@@ -1,5 +1,10 @@
 import type { Messages } from '../i18n/messages';
-import type { VoiceDownload, VoiceProbe } from '../voice/types';
+import type { Accel, VoiceDownload, VoiceProbe, VoiceStatus } from '../voice/types';
+
+/** Whether the engine runs on the CPU although the GPU was asked for (no Vulkan, no Vulkan device, a failed GPU load): the
+ *  shell gives a reason only then, so a model still loaded as the CPU was asked before a change to the GPU is not one. */
+export const cpuFallback = (status: VoiceStatus | null | undefined, asked: Accel): boolean =>
+  asked === 'gpu' && status?.accel === 'cpu' && status.accelReason != null;
 
 /** Bytes as the boards write them: « 1,6 Go » under ten gigabytes, « 210 Go » above, « 684 Mo » below one (decimal units, as Windows' drives). */
 export function formatSize(bytes: number, t: Messages): string {

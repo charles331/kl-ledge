@@ -6,7 +6,9 @@ import { voiceProbe } from '../tauri/bridge';
 import { MIC } from '../voice/MicButton';
 import type { ModelId, VoiceProbe } from '../voice/types';
 import { useEscapeLayer } from './escape';
-import { driveOf, formatSize, freeAfter, shortGpu } from './dictationFormat';
+import { cpuFallback, driveOf, formatSize, freeAfter, shortGpu } from './dictationFormat';
+import { useDictationPrefs } from '../voice/prefs';
+import { useVoice } from '../voice/store';
 
 export const DOWNLOAD_ICON = ['M12 4v12', 'M6 11l6 6 6-6', 'M5 20h14'];
 const WARN = ['M12 3l10 18H2z', 'M12 10v5', 'M12 18h.01'];
@@ -22,6 +24,10 @@ export function DictationConfirm({ initial, onCancel, onConfirm }: { initial: Mo
   const c = t.settings.dictation;
   const [model, setModel] = useState<ModelId>(initial);
   const [probe, setProbe] = useState<VoiceProbe | null | undefined>(undefined);
+  const { prefs } = useDictationPrefs();
+  const { status } = useVoice();
+  // The card is named only while the engine has not fallen back to the CPU on this PC (a switch, with a model loaded).
+  const gpu = cpuFallback(status, prefs.accel) ? null : probe?.gpu ?? null;
   const titleId = useId();
   const box = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -70,7 +76,7 @@ export function DictationConfirm({ initial, onCancel, onConfirm }: { initial: Mo
         <dl className="dict-details">
           {probe && <div><dt>{c.freeAfter(driveOf(probe))}</dt><dd>{formatSize(freeAfter(probe), t)}</dd></div>}
           <div><dt>{c.storedIn}</dt><dd><code>{c.folder}</code></dd></div>
-          {probe && <div><dt>{c.accel}</dt><dd>{probe.gpu ? c.vulkan(shortGpu(probe.gpu)) : c.accelCpu}</dd></div>}
+          {probe && <div><dt>{c.accel}</dt><dd>{gpu ? c.vulkan(shortGpu(gpu)) : c.accelCpu}</dd></div>}
         </dl>
         {probe?.metered && <p className="dict-confirm-warn"><Icon d={WARN} size={15} /><span>{c.metered}</span></p>}
         {tooFull && <p className="dict-confirm-warn bad" role="alert"><Icon d={WARN} size={15} /><span>{c.missing(formatSize(missing, t))}</span></p>}

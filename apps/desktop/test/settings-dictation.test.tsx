@@ -384,6 +384,24 @@ describe('ready (boards 4 and 4b)', () => {
     expect(within(group).getAllByRole('radio').map(r => r.closest('label')?.textContent)).toEqual(['Processor']);
   });
 
+  it('a model that fell back to the CPU shows Processor chosen, here and in the switch dialog', async () => {
+    mocked.voiceStatus.mockResolvedValue(status({ models: { turbo: true, small: false }, loaded: 'turbo', accel: 'cpu', accelReason: 'Vulkan is not available on this PC' }));
+    const { user } = await open({ enabled: true, accel: 'gpu' });
+    await screen.findByText(/Accurate · large-v3-turbo · 1.6 GB/);
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Processor' })).toBeChecked());
+    expect(screen.getByRole('radio', { name: 'Graphics card · RX 7900 XTX' })).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await waitFor(() => expect(within(dialog()).getByText('Processor')).toBeVisible());
+    expect(within(dialog()).queryByText(/RX 7900 XTX/)).toBeNull();
+  });
+
+  it('a model still loaded for the processor right after choosing the graphics card shows the card chosen', async () => {
+    mocked.voiceStatus.mockResolvedValue(status({ models: { turbo: true, small: false }, loaded: 'turbo', accel: 'cpu', accelReason: null }));
+    await open({ enabled: true, accel: 'gpu' });
+    await screen.findByText(/Accurate · large-v3-turbo · 1.6 GB/);
+    expect(screen.getByRole('radio', { name: 'Graphics card · RX 7900 XTX' })).toBeChecked();
+  });
+
   it('Changer reopens the confirm with the other model and shows the switch progress', async () => {
     mocked.voiceStatus.mockResolvedValue(READY());
     const { user } = await open({ enabled: true });

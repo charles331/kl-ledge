@@ -11,7 +11,7 @@ import { cancelVoiceDownload, useVoice } from '../voice/store';
 import type { DeviceInfo, ModelId, VoiceDownload, VoiceLang, VoiceProbe } from '../voice/types';
 import { Card, Row, Segmented, SwitchRow } from './controls';
 import { DictationConfirm, DOWNLOAD_ICON } from './DictationConfirm';
-import { driveOf, formatSize, freeAfter, percentOf, progressLine, shortGpu } from './dictationFormat';
+import { cpuFallback, driveOf, formatSize, freeAfter, percentOf, progressLine, shortGpu } from './dictationFormat';
 import { takenByLedge } from './globalShortcuts';
 import { comboOf, shownKeys } from './Island';
 import type { SettingsContext } from './SettingsPage';
@@ -202,6 +202,7 @@ function ModelRows({ prefs, probe, switching, refusal, ctx, onChange, onDelete, 
   const { t } = useI18n();
   const c = t.settings.dictation;
   const { setPrefs } = useDictationPrefs();
+  const { status } = useVoice();
   const m = prefs.model;
   const target = switching?.model ?? refusal?.model ?? null;
   const buttons = (busy: boolean) => <>
@@ -209,6 +210,8 @@ function ModelRows({ prefs, probe, switching, refusal, ctx, onChange, onDelete, 
     <Button size="sm" variant="outline" className="dict-danger" disabled={busy} onClick={onDelete}>{c.delete}</Button>
   </>;
   const gpu = probe?.gpu ?? null;
+  // A fallback to the CPU shows as Processeur chosen (spec §5.4): the page never claims a GPU the engine does not use.
+  const accel = !gpu || cpuFallback(status, prefs.accel) ? 'cpu' : prefs.accel;
   const accelLabel = (a: 'gpu' | 'cpu') => (a === 'gpu' && gpu ? c.accelGpu(shortGpu(gpu)) : c.accelCpu);
   return (
     <>
@@ -229,7 +232,7 @@ function ModelRows({ prefs, probe, switching, refusal, ctx, onChange, onDelete, 
         </div>
       )}
       <Row label={c.accel} hint={c.accelHint}>
-        {describedBy => <Segmented label={c.accel} describedBy={describedBy} value={gpu ? prefs.accel : 'cpu'}
+        {describedBy => <Segmented label={c.accel} describedBy={describedBy} value={accel}
           options={(gpu ? (['gpu', 'cpu'] as const) : (['cpu'] as const)).map(a => ({ value: a, label: accelLabel(a) }))}
           onChange={a => { if (a === prefs.accel) return; setPrefs({ accel: a }); ctx.saved(c.accelSaved(accelLabel(a))); }} />}
       </Row>
