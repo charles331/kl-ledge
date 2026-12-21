@@ -106,13 +106,31 @@ button.cw-file { display: inline-flex; align-items: center; gap: 7px; height: 30
 
 /* An answer the person gave to a request: on their side. */
 .cw-decision { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.cw-decision-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 82%; min-height: 30px; padding: 0 12px; border: 1px solid var(--at-line2); border-radius: 12px 12px 5px 12px; font-size: 12.5px; }
-.cw-decision-chip b { flex: none; font-weight: 500; color: var(--success); }
-.cw-decision.deny .cw-decision-chip b { color: var(--danger-text); }
-.cw-decision.unknown .cw-decision-chip b { color: var(--at-ink2); }
-.cw-decision-chip code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--at-ink2); }
-.cw-decision.plan .cw-decision-chip > span { flex: none; color: var(--at-ink2); }
-.cw-decision.plan .cw-decision-chip > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+/* The decision card (issue #64, docs/mockups/ledge-decision-mode.md §1): green for allowed and approved, red for denied,
+   no colour for « Répondu dans le terminal ». */
+.decision-row.dc-row { padding: 0; }
+.dc-card { --tone: var(--success); display: flex; flex-direction: column; gap: 6px; width: min(520px, 82%); padding: 9px 12px 8px; border: 1px solid color-mix(in srgb, var(--tone) 35%, var(--at-line2)); border-radius: 14px 14px 5px 14px; background: color-mix(in srgb, var(--tone) 7%, var(--at-pane)); font-size: 12.5px; line-height: 18px; color: var(--at-ink); }
+.dc-card[data-tone=bad] { --tone: var(--danger-text); }
+.dc-card[data-tone=none] { border-color: var(--at-line2); background: var(--at-pane); }
+.dc-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dc-head b { font-weight: 600; color: var(--tone); }
+.dc-card[data-tone=none] .dc-head b, .dc-card[data-tone=none] .dc-mark { color: var(--at-ink2); }
+.dc-mark { display: inline-flex; color: var(--tone); }
+.dc-dim { color: var(--at-ink2); }
+.dc-textbox { padding: 6px 9px; border-radius: 8px; background: var(--at-well); }
+.dc-text { display: block; background: none; font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--at-ink); }
+.dc-text.folded { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dc-plan { margin: 0; font-weight: 500; }
+.dc-link { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--at-ink2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.dc-link:hover { color: var(--at-ink); }
+.dc-more { align-self: flex-start; }
+.dc-note { padding: 6px 9px; border-left: 2px solid color-mix(in srgb, var(--tone) 50%, transparent); }
+.dc-note small { display: block; font-size: 11px; color: var(--at-ink2); }
+.dc-note p { margin: 2px 0 0; white-space: pre-wrap; }
+.dc-foot { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--at-line); font-size: 12px; color: var(--at-ink2); }
+.dc-scope { display: inline-flex; align-items: center; gap: 5px; }
+.dc-gauge { display: inline-flex; color: var(--danger-text); }
+.dc-sp { flex: 1; }
 
 /* A subagent it launched: one row that opens its thread. */
 button.cw-helper { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 12px; border: 1px solid var(--at-line); border-radius: 12px; background: var(--at-card); color: var(--at-ink); text-align: left; cursor: pointer; }

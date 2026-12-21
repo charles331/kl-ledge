@@ -1152,6 +1152,18 @@ export const en: Messages = {
       marks: { running: 'Running', success: 'Succeeded', failed: 'Failed', unknown: 'Interrupted' },
       verbs: { create: 'Create', delete: 'Delete', read: 'Read', search: 'Search', command: 'Command', edit: 'Edit' },
       decided: { accept: 'Allowed', always: 'Always allowed', deny: 'Denied', unknown: 'Answered in the terminal', denyByClose: 'Denied by the close', toAuto: 'Allowed · auto mode' },
+      card: {
+        what: { command: 'a command', edit: 'an edit', action: 'an action' },
+        fromPc: 'from this PC', fromDevice: (name: string) => `from ${name}`,
+        showAll: 'Show all', fold: 'Fold', result: 'See the result →',
+        scope: {
+          once: 'Once', project: 'In this project: for its next sessions too',
+          edits: (n: string) => `For this session: ${n} will not ask again for edits`,
+          session: (n: string) => `For this session: ${n} will not ask again`,
+          auto: (n: string) => `${n}’s whole session switched to auto mode`
+        },
+        note: (n: string) => `Your note, read by ${n}`
+      },
       autoDenied: { title: 'Auto mode refused', reason: (r: string) => `Reason: ${r}.`, after: 'Claude goes on without it: it will say so in its reply.' },
       questionByClose: 'Dismissed by the close',
       captureDropped: 'Capture too large for Ledge',

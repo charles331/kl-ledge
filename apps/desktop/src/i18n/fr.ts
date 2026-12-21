@@ -1231,6 +1231,19 @@ export const fr = {
       verbs: { create: 'Création', delete: 'Suppression', read: 'Lecture', search: 'Recherche', command: 'Commande', edit: 'Modification' } as Record<Verb, string>,
       // `unknown` : seul un historique écrit avant le lot 6b le porte (un Decided sans décision ne marque plus de permission).
       decided: { accept: 'Autorisé', always: 'Toujours autorisé', deny: 'Refusé', unknown: 'Répondu dans le terminal', denyByClose: 'Refusé par la fermeture', toAuto: 'Autorisé · mode auto' } as Record<'accept' | 'always' | 'deny' | 'unknown' | 'denyByClose' | 'toAuto', string>,
+      // La carte d'une décision dans le fil (issue #64, docs/mockups/ledge-decision-mode.md §1 et §5).
+      card: {
+        what: { command: 'une commande', edit: 'une modification', action: 'une action' },
+        fromPc: 'depuis ce PC', fromDevice: (name: string) => `depuis ${name}`,
+        showAll: 'Tout voir', fold: 'Replier', result: 'Voir le résultat →',
+        scope: {
+          once: 'Une fois', project: 'Dans ce projet : aussi pour ses prochaines sessions',
+          edits: (n: string) => `Pour cette session : ${n} ne redemandera pas pour les modifications`,
+          session: (n: string) => `Pour cette session : ${n} ne redemandera pas`,
+          auto: (n: string) => `Toute la session de ${n} est passée en mode auto`
+        },
+        note: (n: string) => `Votre note, lue par ${n}`
+      },
       // Un appel que le mode auto de Claude Code a refusé (docs/mockups/ledge-claude-mcp-forms.html, 3).
       autoDenied: { title: 'Le mode auto a refusé', reason: (r: string) => `Raison : ${r}.`, after: 'Claude continue sans : il vous le dira dans sa réponse.' },
       questionByClose: 'Refusée par la fermeture',
