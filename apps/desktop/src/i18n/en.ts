@@ -647,7 +647,7 @@ export const en: Messages = {
     },
     shortcuts: {
       global: 'Anywhere in Windows', globalNote: 'Ledge reserves these combinations across Windows, even when Ledge Desktop is closed to the notification area: other apps no longer receive them.',
-      globalRows: { island: 'Reopen the oldest request', newSession: 'New session', theme: 'Island theme, light or dark' },
+      globalRows: { island: 'Reopen the oldest request', newSession: 'New session', theme: 'Theme, light or dark' },
       island: 'In the island',
       islandNote: (keys) => `When an island card is open and has the focus: after ${keys}, or a click on the island. Letters never act while you type an answer.`,
       islandRows: {

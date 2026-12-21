@@ -693,7 +693,7 @@ export const fr = {
     },
     shortcuts: {
       global: 'Partout dans Windows', globalNote: 'Ledge réserve ces combinaisons dans tout Windows, même quand Ledge Desktop est fermé dans la zone de notification : les autres applications ne les reçoivent plus.',
-      globalRows: { island: 'Rouvrir la plus ancienne demande', newSession: 'Nouvelle session', theme: 'Thème de l’île, clair ou sombre' },
+      globalRows: { island: 'Rouvrir la plus ancienne demande', newSession: 'Nouvelle session', theme: 'Thème, clair ou sombre' },
       /** The island's own keys (mockup ledge-shortcuts, « Dans l'île »): they act on an open card that has the focus. */
       island: 'Dans l’île',
       islandNote: (keys: string) => `Quand une carte de l’île est ouverte et a le focus : après ${keys}, ou un clic sur l’île. Les lettres n’agissent jamais pendant la saisie d’une réponse.`,

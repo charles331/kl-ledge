@@ -13,6 +13,11 @@ const read = (key: string): string | null => { try { return localStorage.getItem
 export function loadDnd(): boolean { return read(DND_KEY) === '1'; }
 /** D on an open card (mockup ledge-shortcuts): Do not disturb on, in Desktop's own switch, which Desktop follows by its `storage` event. */
 export function saveDnd(on: boolean): void { try { localStorage.setItem(DND_KEY, on ? '1' : '0'); } catch { /* storage unavailable: this window's state still applies */ } }
+/** Desktop's theme, 'dark' (default) or 'light': the island wears it and its Ctrl Alt T switches it, for both windows. */
+export const THEME_KEY = 'desktop.theme';
+export type Theme = 'dark' | 'light';
+export function loadTheme(): Theme { return read(THEME_KEY) === 'light' ? 'light' : 'dark'; }
+export function saveTheme(theme: Theme): void { try { localStorage.setItem(THEME_KEY, theme); } catch { /* storage unavailable: this window's state still applies */ } }
 export function loadDesktopUpdate(): string | null { return read(UPDATE_KEY) || null; }
 
 /** Calls `fn` with the new value whenever another window changes `key` (null: removed). Returns the unsubscribe. */

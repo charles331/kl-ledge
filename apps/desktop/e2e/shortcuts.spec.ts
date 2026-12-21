@@ -38,7 +38,7 @@ for (const [lang, theme] of RUNS) test.describe(`${lang} ${theme}`, () => {
   test('1 · the shortcuts, global and the island’s', async ({ page }) => {
     await open(page, 'shortcuts', islandHolds('Ctrl Alt L'));
     const global = page.getByRole('region', { name: L('Partout dans Windows', 'Anywhere in Windows') });
-    await expect(global.locator('.set-label')).toHaveText([L('Rouvrir la plus ancienne demande', 'Reopen the oldest request'), L('Nouvelle session', 'New session'), L('Thème de l’île, clair ou sombre', 'Island theme, light or dark')]);
+    await expect(global.locator('.set-label')).toHaveText([L('Rouvrir la plus ancienne demande', 'Reopen the oldest request'), L('Nouvelle session', 'New session'), L('Thème, clair ou sombre', 'Theme, light or dark')]);
     await expect(page.getByRole('region', { name: L('Dans l’île', 'In the island') }).locator('kbd')).toHaveText(['Y / N', '1…9', 'O', 'D', L('Échap', 'Esc')]);
     await expect(page.getByText(L('Inactif', 'Not active'))).toHaveCount(0);
     await page_(page, 'list');

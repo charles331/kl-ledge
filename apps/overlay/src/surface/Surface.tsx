@@ -38,7 +38,7 @@ export interface SurfaceProps {
   visible?: boolean; shows?: IslandPrefs['shows'];
   /** The reopen shortcut Settings sets (`Ctrl Alt L`): registered across Windows, swapped live when it changes. */
   reopenKeys?: string;
-  /** Ctrl Alt T, across Windows: the island's theme only (Desktop's own stays). */
+  /** Ctrl Alt T, across Windows: Desktop's theme, which the island wears. */
   onTheme?(): void;
   /** D on an open card: Do not disturb on (Desktop's switch, shared), which folds the island. */
   onDnd?(): void;
@@ -100,7 +100,7 @@ export function Surface({ screenH, screenW = window.innerWidth, client, dnd, isl
 
   // Across Windows: the reopen shortcut (Ctrl Alt L unless Settings changed it) reopens the oldest request still waiting and takes
   // the focus so its keys arrive, without one it does nothing; Ctrl Alt N asks Ledge Desktop for a new session; Ctrl Alt T switches
-  // the island's theme.
+  // Desktop's theme, which the island wears.
   useGlobalShortcuts(reopenKeys, {
     reopen: () => {
       if (!live.current.visible || ctl.state().queue.length === 0) return;
