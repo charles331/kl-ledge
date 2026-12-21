@@ -1727,7 +1727,7 @@ export const fr = {
     },
     /** The OpenRig page of the IDE (lot 7d, mockup orPageB()). */
     openrigPage: {
-      sections: { overview: 'Vue d’ensemble', rigs: 'Rigs', roles: 'Rôles', machines: 'Machines', daemon: 'Daemon', output: 'Sortie' } as Record<'overview' | 'rigs' | 'roles' | 'machines' | 'daemon' | 'output', string>,
+      sections: { missions: 'Missions', overview: 'Vue d’ensemble', rigs: 'Rigs', roles: 'Rôles', machines: 'Machines', daemon: 'Daemon', output: 'Sortie' } as Record<'missions' | 'overview' | 'rigs' | 'roles' | 'machines' | 'daemon' | 'output', string>,
       nav: 'Sections d’OpenRig', rail: (machine: string) => `OpenRig sur ${machine}`,
       unknownMachine: 'Machine inconnue : elle ne fait plus partie de tes machines.',
       running: 'en marche', stopped: 'arrêté', since: (version: string, time: string) => `${version} · depuis ${time}`,
@@ -1772,6 +1772,76 @@ export const fr = {
         /** The switch half done, read from OpenRig: the coordinator receives while the kernel still runs. */
         incomplete: 'Bascule incomplète : le kernel tourne encore alors que le coordinateur reçoit les demandes.',
         seat: 'Ledge', seatRole: 'coordinateur'
+      },
+      /** #162: the Missions board (docs/mockups/ledge-openrig-gate-board-flow.html §1-8, ledge-openrig-gate-missions.html §2). */
+      missions: {
+        search: 'Chercher une mission, une tâche, un siège…',
+        gateway: (version: string) => `Passerelle Ledge · relay (pull) · OpenRig ${version}`,
+        live: (ago: string) => `en direct · dernier événement il y a ${ago}`, liveNow: 'en direct', offline: 'hors ligne', partial: 'lecture partielle',
+        defaultPerson: 'ledge · personne par défaut',
+        coordinator: 'coordinateur', handling: (n: number) => `répartit ${n} ${n > 1 ? 'demandes' : 'demande'}`, coordinatorName: 'Ledge',
+        write: 'Écrire à Ledge', hideDelivered: 'Masquer les livrées', newRequest: '+ Nouvelle demande',
+        columns: { mine: 'À toi', waiting: 'En attente', running: 'En cours', delivered: 'Livré' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
+        columnSub: { mine: 'question, décision', waiting: 'bloquée, prévue, lâchée', running: 'quelqu’un y travaille', delivered: 'fini' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
+        lane: 'Coordinateur', laneSub: 'pas encore confié', mineCount: (n: number) => `${n} à toi`,
+        kinds: {
+          question: 'Question', permission: 'Autorisation', team_choice: 'Choix d’équipe', blocked: 'Bloquée', held: 'Attente prévue', stalled: 'Lâchée',
+          unclaimed: 'En attente', working: 'En cours', delivered: '✓ Livré', denied: 'Refusée', canceled: 'Annulée'
+        } as Record<'question' | 'permission' | 'team_choice' | 'blocked' | 'held' | 'stalled' | 'unclaimed' | 'working' | 'delivered' | 'denied' | 'canceled', string>,
+        step: (step: string) => `En cours · ${step}`,
+        nobody: 'personne n’y travaille', nobodySince: (d: string) => `depuis ${d}`, waitsRow: 'Attend', wakeAt: (time: string) => `réveil à ${time}`,
+        acts: { waits: 't’attend', works: 'travaille', prompt: 'à l’invite' },
+        details: 'Détails ›', updates: (n: number) => `${n} ${n > 1 ? 'nouveautés' : 'nouveauté'}`,
+        empty: 'Rien ici.',
+        drawer: (title: string) => `Carte : ${title}`, close: 'Fermer',
+        tabs: { thread: 'Fil', proofs: 'Preuves', history: 'Historique' },
+        loading: 'Chargement…', you: 'toi',
+        noThread: 'Rien dans le fil pour l’instant.', noProofs: 'Aucune preuve pour l’instant.', noHistory: 'Aucun passage de main pour l’instant.',
+        proofKinds: { branch: 'Branche', pr: 'PR', ci: 'CI', review: 'Revue', evidence: 'Preuve' } as Record<'branch' | 'pr' | 'ci' | 'review' | 'evidence', string>,
+        modes: { answer: 'Répondre', comment: 'Commenter', say_now: 'Dire maintenant', relaunch: 'Relancer' } as Record<'answer' | 'comment' | 'say_now' | 'relaunch', string>,
+        placeholders: {
+          answer: (who: string) => `Ta réponse à ${who}…`, comment: 'Une note dans l’historique : elle ne réveille personne…',
+          say_now: (who: string) => `Tapé dans le terminal de ${who} : il l’interrompt…`, relaunch: 'Une nouvelle demande liée à celle-ci…'
+        },
+        foot: { answer: 'débloque et réveille', comment: 'annotate · ne réveille pas', say_now: 'rig send · interrompt', relaunch: 'nouvelle ligne liée à celle-ci' } as Record<'answer' | 'comment' | 'say_now' | 'relaunch', string>,
+        send: 'Envoyer', sent: 'Envoyé.', failed: (why: string) => `Pas envoyé : ${why}`,
+        gestures: {
+          wake: (who: string) => `Réveiller ${who}`, reassign: 'Réassigner…', resume: 'Lever l’attente', cancel: 'Annuler la tâche', goto: 'Aller à ce qui bloque'
+        },
+        gestureNotes: {
+          wake: 'Réveiller : un message court dans le terminal du siège.',
+          reassign: 'Réassigner : à un autre siège du rig, avec ta raison dans l’historique.',
+          resume: 'Si tu sais que l’attente est finie, tu la lèves avec ce qui s’est passé.',
+          cancel: 'Ferme la tâche comme annulée, avec ta raison.',
+          goto: 'La carte nomme la ligne bloquante et qui la tient.'
+        },
+        toSeat: 'Siège', toSeatPlaceholder: 'dev@ledge-dev', reason: 'Ta raison (facultatif)', confirm: 'Confirmer', cancelForm: 'Annuler', done: 'Fait.',
+        errors: {
+          offline: 'cette machine est hors ligne', outdated: 'le Ledge de cette machine est trop ancien', uncertain: 'peut-être parti, sans confirmation : regarde la carte avant de renvoyer',
+          openrig_stopped: 'OpenRig est arrêté', unreachable: 'OpenRig ne répond pas', not_found: 'ligne introuvable', refused: 'OpenRig a refusé',
+          to_required: 'choisis un siège', invalid: 'adresse de siège invalide (nom@rig)', seat_stopped: 'ce siège n’existe pas ou est arrêté',
+          no_coordinator: 'aucun coordinateur pour recevoir la demande', no_lead: 'cette mission n’a pas de tête d’équipe'
+        } as Record<string, string>,
+        dialog: {
+          title: 'Nouvelle demande', want: 'Ce que tu veux', project: 'Projet', branch: 'Branche de départ', mission: 'Mission', newMission: 'Nouvelle mission',
+          target: 'Pour qui', coordinator: 'Ledge choisit l’équipe', seat: 'Un siège précis…', doneWhen: 'Fini quand', urgency: 'Urgence et réveils',
+          routine: 'Normale', urgent: 'Urgente', askBeforeTeam: 'Me demander avant de lancer une équipe',
+          from: 'part de', to: 'vers', cancel: 'Annuler', send: 'Envoyer', sending: 'Envoi…'
+        },
+        gate: {
+          title: 'Ledge comme passerelle',
+          state: { not_set_up: 'non branchée', needs_restart: 'à redémarrer', openrig_too_old: 'OpenRig trop ancien', unreachable: 'injoignable' } as Record<'not_set_up' | 'needs_restart' | 'openrig_too_old' | 'unreachable', string>,
+          intro: 'Aujourd’hui, ce qu’OpenRig te demande attend dans son Feed. Une fois Ledge branché, tout arrive ici, avec un accusé de réception pour chaque envoi.',
+          inbound: 'OpenRig → Ledge', inboundWhat: 'questions, décisions, escalades, points d’étape et résumés (relay, mode pull)',
+          outbound: 'Ledge → OpenRig', outboundWhat: 'tes réponses et tes commentaires (app « ledge », attribuée à ledge@external)',
+          person: 'Personne', personValue: 'ledge · ledge@external', becomesDefault: 'devient la personne par défaut', isDefault: 'par défaut',
+          connectNote: 'Connecter Ledge fait de ledge la personne par défaut d’OpenRig : ses questions arrivent ici.',
+          restartNote: 'Le daemon OpenRig doit redémarrer pour prendre le lien. Les sièges de ses rigs continuent dans tmux. Les messages envoyés pendant la minute du redémarrage arrivent ensuite.',
+          connect: 'Connecter Ledge à OpenRig', restart: 'Redémarrer OpenRig', working: 'En cours…',
+          tooOld: 'La passerelle demande OpenRig 0.8.1 ou plus récent.', unreachableNote: 'OpenRig ne répond pas sur cette machine.',
+          failed: (step: string, why: string) => `Échec (${step}) : ${why}`,
+          steps: { env: 'fichier du lien', binding: 'lien de la personne', default: 'personne par défaut', credential: 'jeton d’app', restart: 'redémarrage' } as Record<'env' | 'binding' | 'default' | 'credential' | 'restart', string>
+        }
       }
     },
     /** The « Lancer un rig » modal (IDE lot 7d, mockup rigLaunchModal()). */
