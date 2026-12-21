@@ -1640,7 +1640,7 @@ export const fr = {
   whatsNew: {
     title: (v: string) => `Nouveautés de Ledge ${v}`, updated: (v: string) => `Ledge a été mis à jour en ${v}`,
     none: 'Les notes de cette version ne sont pas sur cette machine. Elles sont sur sa release GitHub.',
-    skipped: (from: string) => `Vous veniez de Ledge ${from} : les notes des versions intermédiaires sont sur les releases GitHub.`,
+    skipped: (from: string) => `Tu venais de Ledge ${from} : les notes des versions intermédiaires sont sur les releases GitHub.`,
     release: 'Release GitHub', all: 'Toutes les releases', later: 'Plus tard', update: 'Mettre à jour', open: 'Nouveautés'
   },
   /** « What's up ? » (docs/mockups/ledge-whats-up.html): the release's clips at the first start after an update, and « Revoir ». */
