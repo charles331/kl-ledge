@@ -42,6 +42,10 @@ const emit = () => subs.forEach(f => f());
 const sorted = (m: Map<string, Session>) => [...m.values()].filter(s => !isArchived(s)).sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id));
 /** The session lists that follow a new `byId`. */
 const sessionsOf = (byId: Map<string, Session>) => ({ byId, sessions: sorted(byId), archived: archivedOf(byId) });
+/** The most items a thread keeps, the daemon's own cap (packages/ledge history.ts MAX_ITEMS): a session followed all day no longer
+ *  grows past what reopening it would show, which made a long thread heavy to draw and to update (#126). */
+export const THREAD_MAX = 400;
+
 /** The map without `id`, the same one when it does not hold it. */
 const without = <V>(m: Map<string, V>, id: string): Map<string, V> => { if (!m.has(id)) return m; const next = new Map(m); next.delete(id); return next; };
 
@@ -92,7 +96,8 @@ export const daemonStore = {
         const cur = state.threads.get(m.id);
         if (!cur) return;
         const at = cur.findIndex(i => i.id === m.item.id);
-        state = { ...state, threads: new Map(state.threads).set(m.id, at >= 0 ? cur.map((i, k) => (k === at ? m.item : i)) : [...cur, m.item]) };
+        const next = at >= 0 ? cur.map((i, k) => (k === at ? m.item : i)) : [...cur, m.item];
+        state = { ...state, threads: new Map(state.threads).set(m.id, next.length > THREAD_MAX ? next.slice(next.length - THREAD_MAX) : next) };
         break;
       }
       // Every other message (machines, projects, usage…) is read elsewhere: the state has nothing new to tell.
