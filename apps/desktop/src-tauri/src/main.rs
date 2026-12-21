@@ -253,6 +253,25 @@ fn launched_minimized<I: IntoIterator<Item = String>>(args: I) -> bool {
     args.into_iter().any(|a| a == MINIMIZED)
 }
 
+/// Whether this start stays in the tray, recording the version it runs so the next start can tell an update from a login.
+fn stays_in_tray(app: &tauri::App) -> bool {
+    let current = app.package_info().version.to_string();
+    let Ok(dir) = app.path().app_config_dir() else {
+        return launched_minimized(std::env::args());
+    };
+    let record = dir.join(ledge_native::autostart::LAST_VERSION);
+    let last = std::fs::read_to_string(&record).ok();
+    let stay = ledge_native::autostart::stays_in_tray(
+        launched_minimized(std::env::args()),
+        last.as_deref(),
+        &current,
+    );
+    if last.as_deref().map(str::trim) != Some(current.as_str()) {
+        let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&record, &current));
+    }
+    stay
+}
+
 /// Switched on once by an installed build, as the island does; the marker (written only after a successful
 /// enable, so a failure is retried next start) remembers the user's later choice.
 fn default_autostart(app: &tauri::App) {
@@ -351,8 +370,9 @@ fn main() {
             notch::setup(app)?;
             default_autostart(app);
             // The window is created hidden and the window-state plugin has already put it back in place: show it now,
-            // without a flash at the default size, unless the login item launched us into the tray.
-            if !launched_minimized(std::env::args()) {
+            // without a flash at the default size, unless the login item launched us into the tray. A start that follows
+            // an install or an update shows it even with `--minimized`, which the updater's restart carries over.
+            if !stays_in_tray(app) {
                 show_main(app.handle());
             } else if let Some(w) = app.get_webview_window(MAIN) {
                 // Restoring a maximized window can show it even without StateFlags::VISIBLE.
