@@ -4,7 +4,7 @@ import { LOCAL_MACHINE, loadMachines, machineUrl, parseMachines, probeMachine, q
 import type { TokenSource } from './token';
 import type { FleetFollowedSession, FleetForgeStatus, FleetPullRequest } from './forge';
 import { applyRoutineChange, fleetRoutines, type RoutineAsk, type RoutineFailure } from './routines';
-import { withFoundClones } from './projects';
+import { seenClones, withFoundClones } from '@ledge/protocol';
 
 type Snapshot = Extract<ServerMessage, { type: 'snapshot' }>;
 type Peer = { config: MachineConfig; client: DaemonClient; status: DaemonStatus; fresh: boolean; snapshot: Snapshot | null; previews: Map<string, string[]>;
@@ -160,7 +160,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   let source: 'daemon' | 'local' = 'local';
   /** The local daemon's projects (build spec §5); the last ones stay while it is down. */
   let projects: Projects | null = null;
-  /** The last projects recordClones sent, so that it asks once per change while the daemon's broadcast is on its way. */
+  /** The repositories recordClones last sent, so that it speaks once per change. */
   let clonesSent = '';
   /** The local daemon's island settings: undefined until it sends them, null while none was set. */
   let island: IslandPrefs | null | undefined;
@@ -275,21 +275,21 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     listeners.forEach(fn => fn());
     recordClones();
   }
-  /** Issue #160: the clones and origins the sessions of every machine shown teach the local daemon's projects, sent to it. */
+  /** Issue #160: the repositories the sessions of every machine shown point at, sent to the local daemon, which merges them into
+   *  its projects as they are (`projects.clones`): never a whole set, which could undo an edit on its way. Only to a daemon that
+   *  says `clones`, and only when they changed. */
   function recordClones() {
     if (!opts.recordClones || projects === null) return;
     const local = peers.get('local');
-    if (!local || local.client.status() !== 'open') return;
-    const seen = [...peers.values()].filter(p => available(p) || stale(p)).flatMap(p => p.snapshot!.sessions.filter(s => !isArchived(s))
-      .map(s => ({ machineId: p.config.id, cwd: s.cwd, ...(s.repoId ? { repoId: s.repoId } : {}), ...(s.repoPath ? { repoPath: s.repoPath } : {}) })));
-    const next = withFoundClones(projects, seen);
-    if (next === projects) return;
-    const valid = ProjectsSchema.safeParse(next);
-    if (!valid.success) return;
-    const key = JSON.stringify(valid.data);
+    if (!local || local.client.status() !== 'open' || !local.snapshot?.daemon?.clones) return;
+    const clones = seenClones([...peers.values()].filter(p => available(p) || stale(p)).flatMap(p => p.snapshot!.sessions.filter(s => !isArchived(s))
+      .map(s => ({ machineId: p.config.id, ...(s.repoId ? { repoId: s.repoId } : {}), ...(s.repoPath ? { repoPath: s.repoPath } : {}) }))));
+    // Nothing the projects do not know already: no message.
+    if (withFoundClones(projects, clones) === projects) return;
+    const key = JSON.stringify(clones);
     if (key === clonesSent) return;
     clonesSent = key;
-    local.client.send({ type: 'projects.set', projects: valid.data });
+    local.client.send({ type: 'projects.clones', clones });
   }
   function publish() {
     if (configuring) return;

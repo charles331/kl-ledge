@@ -41,10 +41,10 @@ describe('local origins (#160)', () => {
     ],
     rules: []
   };
-  it('reads only the local folders without an origin, once each, and keeps those found', async () => {
+  it('reads every local folder once (a remote may have changed), and keeps those found', async () => {
     const asked: string[] = [];
     const origins = await localOrigins(state, async path => { asked.push(path); return path === '/w/ledge' ? ORIGIN : undefined; });
-    expect(asked).toEqual(['/w/ledge', '/w/notes']);
+    expect(asked).toEqual(['/w/ledge', '/w/known', '/w/notes']);
     expect([...origins]).toEqual([['/w/ledge', ORIGIN]]);
   });
   it('sets them on the local folders only, and is the state itself when nothing is learned', () => {
@@ -52,7 +52,12 @@ describe('local origins (#160)', () => {
     expect(next.projects[0]!.repos).toEqual([{ machine: 'local', path: '/w/ledge', origin: ORIGIN }, { machine: 'vm', path: '/w/ledge' }, state.projects[0]!.repos[2]]);
     expect(next.projects[1]).toBe(state.projects[1]);
     expect(withLocalOrigins(state, new Map())).toBe(state);
-    expect(withLocalOrigins(next, new Map([['/w/ledge', 'github.com/other/x']]))).toBe(next);
+    expect(withLocalOrigins(next, new Map([['/w/ledge', ORIGIN]]))).toBe(next);
+  });
+  it('follows a remote that changed, and keeps the origin of a folder that lost its remote', () => {
+    const moved = withLocalOrigins(state, new Map([['/w/known', 'github.com/x/renamed']]));
+    expect(moved.projects[0]!.repos[2]).toEqual({ machine: 'local', path: '/w/known', origin: 'github.com/x/renamed' });
+    expect(withLocalOrigins(state, new Map())).toBe(state);
   });
   it('treats a failing read as no origin', async () => {
     expect((await localOrigins(state, async () => { throw new Error('EACCES'); })).size).toBe(0);

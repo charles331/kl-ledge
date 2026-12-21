@@ -2633,7 +2633,7 @@ describe('update.daemon', () => {
       updater: { running: () => false, update: async (v, send) => { seen.push(v); send({ type: 'update.progress', version: v, step: 'installing' }); }, restart: async () => {} } });
     const c = await connect({ port: srv.port });
     const snap = await c.next('snapshot');
-    expect(snap.daemon).toEqual({ version: '0.2.2', install: 'npm', systemd: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true });
+    expect(snap.daemon).toEqual({ version: '0.2.2', install: 'npm', systemd: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true });
     c.send({ type: 'update.daemon', version: '0.3.0' });
     expect(await c.next('update.progress')).toMatchObject({ step: 'installing' });
     expect(seen).toEqual(['0.3.0']);
@@ -2774,6 +2774,33 @@ describe('projects', () => {
     await until(() => got2.filter(m => m.type === 'projects').length === 2);
     expect(got2.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: { projects: [], rules: [] } });
     a.close(); b.close(); await s.close(); await s2.close();
+  });
+  // Issue #160 review: a clone found by its origin is merged into the projects as they are, never sent as a whole set that
+  // would undo an edit on its way (a rename here).
+  it('merges projects.clones into the projects as they are now, keeping an edit sent just before', async () => {
+    const ORIGIN = 'github.com/kl-ledge/ledge';
+    const withOrigin = { projects: [{ ...projectsState.projects[0]!, repos: [{ machine: 'local', path: '/w/ledge', origin: ORIGIN }] }], rules: [] };
+    writeProjects(withOrigin as Projects);
+    const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0, daemon: { version: '0.0.0', install: 'npm', systemd: false } });
+    const a = await open(s.port); const got = collect(a);
+    await until(() => got.some(m => m.type === 'projects'));
+    expect((got.find(m => m.type === 'snapshot') as { daemon?: { clones?: boolean } }).daemon?.clones).toBe(true);
+    const renamed = { projects: [{ ...withOrigin.projects[0]!, name: 'Renamed' }], rules: [] };
+    a.send(JSON.stringify({ type: 'projects.set', projects: renamed }));
+    a.send(JSON.stringify({ type: 'projects.clones', clones: [{ machine: 'vm', path: '/srv/ledge', origin: ORIGIN }] }));
+    await until(() => got.filter(m => m.type === 'projects').length === 3);
+    const last = got.filter(m => m.type === 'projects').at(-1) as { projects: Projects };
+    expect(last.projects.projects[0]!.name).toBe('Renamed');
+    expect(last.projects.projects[0]!.repos).toEqual([{ machine: 'local', path: '/w/ledge', origin: ORIGIN }, { machine: 'vm', path: '/srv/ledge', origin: ORIGIN, auto: true }]);
+    expect(JSON.parse(readFileSync(paths().projects, 'utf8'))).toEqual(last.projects);
+    // Nothing new: no broadcast.
+    a.send(JSON.stringify({ type: 'projects.clones', clones: [{ machine: 'vm', path: '/srv/ledge', origin: ORIGIN }] }));
+    a.send(JSON.stringify({ type: 'sessions.order', project: 'ledge', ids: [] }));
+    await until(() => got.filter(m => m.type === 'projects').length === 4);
+    await new Promise(r => setTimeout(r, 100));
+    // The 4th is the order's answer: the clones already known made none.
+    expect(got.filter(m => m.type === 'projects')).toHaveLength(4);
+    a.close(); await s.close();
   });
   it('refuses an invalid projects.set: nothing written, nothing broadcast, an error to the sender', async () => {
     const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });

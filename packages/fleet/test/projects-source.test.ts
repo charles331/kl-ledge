@@ -89,43 +89,53 @@ describe('projects from the local daemon', () => {
   });
 });
 
-// Issue #160 (option B): the fleet keeps in the local daemon's projects the clones their origin files.
+// Issue #160 (option B): the fleet tells the local daemon the clones the sessions show; the daemon merges them (projects.clones).
 describe('recordClones', () => {
   const ORIGIN = 'github.com/kl-ledge/ledge';
   const pc: Project = { id: 'ledge', name: 'Ledge', color: 'blue', description: '', repos: [{ machine: 'local', path: '/home/me/ledge', origin: ORIGIN }] };
   const otto = { id: 'otto', name: 'Otto', tool: 'claude', cwd: '/srv/ledge', project: 'ledge', title: 'Otto', tmuxSession: null, startedAt: '2026-12-21T10:00:00.000Z', status: 'working', repoId: ORIGIN, repoPath: '/srv/ledge' };
-  function remote(recordClones: boolean) {
+  const knowsClones = (): ServerMessage => ({ type: 'snapshot', sessions: [], recents: [], daemon: { version: '0.80.0', install: 'npm', systemd: true, clones: true } });
+  function remote(recordClones: boolean, daemon: ServerMessage = knowsClones()) {
     const local = peer(), server = peer();
     const api = createFleetClient([LOCAL_MACHINE], o => (o.url === LOCAL_MACHINE.url ? local.client : server.client), { machinesFromDaemon: true, recordClones });
-    api.connect(); local.set('open'); local.emit(snap());
+    api.connect(); local.set('open'); local.emit(daemon);
     local.emit(machinesMsg([{ id: 'local', label: 'Local' }, { id: 'vm', label: 'VM', ssh: 'vm' }]));
     local.emit({ type: 'projects', projects: { projects: [pc], rules: [] } });
     server.set('open');
-    return { local, server };
+    return { api, local, server };
   }
   const vmSnap = (sessions: unknown[]) => ({ ...snap('vm'), sessions } as ServerMessage);
+  const clonesSent = (p: { sent: unknown[] }) => p.sent.filter(m => (m as { type: string }).type === 'projects.clones');
 
-  it('sends the clone a session of another machine shows, once', () => {
+  it('sends the repositories the sessions show once, never a whole set of projects', () => {
     const { local, server } = remote(true);
-    expect(projectsSent(local)).toEqual([]);
     server.emit(vmSnap([otto]));
-    const sent = projectsSent(local) as { projects: Projects }[];
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.projects.projects[0]!.repos).toEqual([...pc.repos, { machine: 'vm', path: '/srv/ledge', origin: ORIGIN, auto: true }]);
+    expect(clonesSent(local)).toEqual([{ type: 'projects.clones', clones: [{ machine: 'vm', path: '/srv/ledge', origin: ORIGIN }] }]);
+    expect(projectsSent(local)).toEqual([]);
     // The same again while the daemon's broadcast is on its way: nothing more.
     server.emit({ type: 'session.updated', session: { ...otto, title: 'Otto 2' } } as unknown as ServerMessage);
-    expect(projectsSent(local)).toHaveLength(1);
-    // The broadcast comes back: nothing new to send.
-    local.emit({ type: 'projects', projects: sent[0]!.projects });
-    expect(projectsSent(local)).toHaveLength(1);
+    expect(clonesSent(local)).toHaveLength(1);
+    // The broadcast comes back with the clone: nothing new to send.
+    local.emit({ type: 'projects', projects: { projects: [{ ...pc, repos: [...pc.repos, { machine: 'vm', path: '/srv/ledge', origin: ORIGIN, auto: true }] }], rules: [] } });
+    expect(clonesSent(local)).toHaveLength(1);
   });
-  it('sends nothing without the option, or for a session without an origin', () => {
+  it('a discovery while an edit is on its way sends no projects with the old edit (review of #160)', () => {
+    const { api, local, server } = remote(true);
+    api.fleet!.setProjects({ projects: [{ ...pc, name: 'Renamed' }], rules: [] });
+    server.emit(vmSnap([otto]));
+    expect(projectsSent(local).map(m => (m as { projects: Projects }).projects.projects[0]!.name)).toEqual(['Renamed']);
+    expect(clonesSent(local)).toHaveLength(1);
+  });
+  it('sends nothing without the option, to a daemon that does not know projects.clones, or for a session without an origin', () => {
     const off = remote(false);
     off.server.emit(vmSnap([otto]));
-    expect(projectsSent(off.local)).toEqual([]);
+    expect(clonesSent(off.local)).toEqual([]);
+    const old = remote(true, snap());
+    old.server.emit(vmSnap([otto]));
+    expect([...clonesSent(old.local), ...projectsSent(old.local)]).toEqual([]);
     const { local, server } = remote(true);
     const { repoId: _, ...bare } = otto;
     server.emit(vmSnap([bare]));
-    expect(projectsSent(local)).toEqual([]);
+    expect(clonesSent(local)).toEqual([]);
   });
 });

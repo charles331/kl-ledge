@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
-import { DEFAULT_PROJECTS, ProjectsSchema, type Projects } from '@ledge/protocol';
+import { DEFAULT_PROJECTS, ProjectsSchema, type Projects, type Repo } from '@ledge/protocol';
 import { paths } from '../paths.js';
 import { log } from '../log.js';
 
@@ -18,20 +18,23 @@ export function writeProjects(state: Projects, file = paths().projects): void {
   renameSync(tmp, file);
 }
 
-/** Issue #160: the origins of this machine's project folders that have none yet, read with `originOf`; by path, only those found. */
+/** Issue #160: the origins of this machine's project folders, read with `originOf` (a remote may have changed since it was
+ *  stored); by path, only those found. */
 export async function localOrigins(state: Projects, originOf: (path: string) => Promise<string | undefined>): Promise<Map<string, string>> {
-  const paths = [...new Set(state.projects.flatMap(p => p.repos.filter(r => r.machine === 'local' && !r.origin).map(r => r.path)))];
+  const paths = [...new Set(state.projects.flatMap(p => p.repos.filter(r => r.machine === 'local').map(r => r.path)))];
   const found = await Promise.all(paths.map(async path => [path, await originOf(path).catch(() => undefined)] as const));
   return new Map(found.flatMap(([path, origin]) => (origin ? [[path, origin] as [string, string]] : [])));
 }
 
-/** The projects with the `origins` learned for their local folders still without one; the state itself when nothing changes. */
+/** The projects with the `origins` read for their local folders, where they differ from the stored one; the state itself when
+ *  none does. A folder that has lost its remote keeps the origin it had. */
 export function withLocalOrigins(state: Projects, origins: ReadonlyMap<string, string>): Projects {
+  const learns = (r: Repo) => r.machine === 'local' && origins.has(r.path) && origins.get(r.path) !== r.origin;
   let changed = false;
   const projects = state.projects.map(p => {
-    if (!p.repos.some(r => r.machine === 'local' && !r.origin && origins.has(r.path))) return p;
+    if (!p.repos.some(learns)) return p;
     changed = true;
-    return { ...p, repos: p.repos.map(r => (r.machine === 'local' && !r.origin && origins.has(r.path) ? { ...r, origin: origins.get(r.path)! } : r)) };
+    return { ...p, repos: p.repos.map(r => (learns(r) ? { ...r, origin: origins.get(r.path)! } : r)) };
   });
   return changed ? { ...state, projects } : state;
 }
