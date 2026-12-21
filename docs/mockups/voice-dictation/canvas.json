@@ -2,7 +2,7 @@
   "v": 3,
   "createdOnFiles": {
     "v": 1,
-    "at": "2026-12-21T17:02:28.856Z"
+    "at": "2026-12-21T17:10:18.163Z"
   },
   "title": "Ledge — dictée locale (Whisper)",
   "launch": {
@@ -44,6 +44,13 @@
       "w": 820,
       "h": 1640,
       "title": "5 · Le micro dans le champ de réponse"
+    },
+    "Switch.dc.html": {
+      "x": 4480,
+      "y": 0,
+      "w": 1040,
+      "h": 640,
+      "title": "4b · Changer de modèle"
     }
   },
   "order": [
@@ -51,7 +58,8 @@
     "Confirm.dc.html",
     "Download.dc.html",
     "Ready.dc.html",
-    "Composer.dc.html"
+    "Composer.dc.html",
+    "Switch.dc.html"
   ],
   "notes": {
     "t1": {
@@ -59,7 +67,7 @@
       "y": -300,
       "text": "Réglages › Dictée",
       "kind": "title1",
-      "maxW": 4400
+      "maxW": 5520
     },
     "t2": {
       "x": 0,

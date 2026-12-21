@@ -1,6 +1,6 @@
 # Voice dictation: Whisper on the PC, in every Ledge Desktop text field
 
-Date: 2026-12-21. Status: **draft, mockup validated by the owner on 2026-12-21**
+Date: 2026-12-21. Status: **draft, mockup validated by the owner on 2026-12-21** (board 4b « Changer de modèle » added the same day after the owner agreed to the flow)
 (https://claude.ai/artifact/3jzey3qAqdeE2mrdtGa6DS, five boards; copy of the boards in
 `docs/mockups/voice-dictation/`, drawn in the Atelier « Établi » dark theme; light follows the same skin tokens). Approach chosen by the owner on 2026-12-21.
 
@@ -84,6 +84,12 @@ first visited. Built from `settings/controls.tsx` (Card, Row, SwitchRow, Segment
   list, « Micro par défaut de Windows » first, live level meter while the page is open), Envoyer en relâchant (switch),
   Vocabulaire (chips + add field, plus a dashed chip « + N noms de sessions et projets »). Footnote on privacy and disk.
 
+- **Changer de modèle** (board 4b): « Changer » reopens the confirm dialog (board 2) with the other model selected.
+  During the download, the Modèle row says the current model is still used, with a progress block under it (percent,
+  MB, speed, time left, Pause / Annuler); Changer and Supprimer are disabled. Dictation keeps working on the current
+  model. Once the new file is verified, Rust loads it, then deletes the old model. Free-space check counts only the new
+  model (+ 1 GB margin). Annuler deletes the partial file and keeps the current model.
+
 Every change goes through `ctx.saved(...)` like the other sections.
 
 ### 5.2 The mic in text fields (board 5)
@@ -99,9 +105,11 @@ Every change goes through `ctx.saved(...)` like the other sections.
 6. problem — a notice above the field when dictation is attempted and fails: Windows blocks desktop apps' mic access
    (button « Ouvrir les réglages de Windows » → `ms-settings:privacy-microphone`), or no input device.
 
-Coverage: the reply field today (`session/Reply.tsx`), and every other multi-line text field of Desktop that sends text
-to an agent or a session. The shortcut works in **any focused text input or textarea** of Desktop even without a
-button; the button is added where a field already has a bottom row.
+Coverage (owner, 2026-12-21, option a): **only the fields that carry the mic button** in this version: the reply field
+(`session/Reply.tsx`) and the session launch field (LaunchComposer). The shortcut works only while one of these has the
+focus; elsewhere Ctrl+Espace does what it does today. Other fields (asks, broadcast, routines, decisions…) come later,
+each with its own mockup. Terminals (xterm) and password inputs are never targets (my call): Ctrl+Espace keeps reaching
+the PTY untouched.
 
 ### 5.3 How text gets into the field
 
@@ -145,7 +153,9 @@ build — builder's call), used by `apps/desktop/src-tauri`:
 
 Source: the ggml files published for whisper.cpp on Hugging Face (`ggml-large-v3-turbo.bin`, `ggml-small.bin`), URLs
 and SHA-256 pinned in the code. Downloaded by Rust into `%LOCALAPPDATA%\Ledge\models\` as `<name>.part`, renamed
-after the checksum passes. Resumable (Range). One download at a time. Progress events throttled (~4 Hz).
+after the checksum passes. Resumable (Range). One download at a time. Progress events throttled (~4 Hz). Checked 2026-12-21: the owner's Windows
+reaches huggingface.co directly (no system proxy, no PAC), so a plain HTTP client is enough; it still honours
+`HTTPS_PROXY` if set.
 
 ### 5.6 Settings storage
 
@@ -158,6 +168,8 @@ state and model presence are Rust's truth, asked with `voice_status`.
 
 - The Windows release job (`.github/workflows/release.yml`, `windows-latest`) installs the Vulkan SDK (and CMake if
   missing) before `pnpm tauri build`. Local build recipe updated the same way.
+- The owner's PC got CMake and the Vulkan SDK through winget on 2026-12-21 (owner's go), so the local NSIS recipe can
+  build the engine; the recipe notes the two prerequisites.
 - Non-Windows builds (CI tests on Ubuntu): whisper and cpal behind `cfg(windows)` or a cargo feature, so the Linux CI
   and `cargo test --workspace` keep working without the SDK; the commands answer « unavailable ».
 - Win+H code (`voice.rs` toggle, `voice_typing` command, `voiceTyping` bridge) is removed: the new engine replaces it.
