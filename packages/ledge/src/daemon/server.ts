@@ -52,6 +52,7 @@ import { createRetryKeys, isRetryKey, requestPrint, type RetryKeysJournal } from
 import { createHumanChannel, type HumanChannelService } from './openrigHuman.js';
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, type MissionsService } from './openrigMissions.js';
+import { createGate, type GateService } from './openrigGate.js';
 import { externalNameOf, itemsFor, peerNameOf, seatOf, type MessageAck, type OpenRigState } from '@ledge/protocol';
 import { actionMessage, resolveRun, runGuard, type Resolved, type ResolveCtx } from './actions.js';
 import { adoptedSeat, createMailbox, free, isAmbiguous, MAX_SEEN, reachable as mailReachable, recipientNamed, type MailboxDeps, type MailJournal } from './mailbox.js';
@@ -236,7 +237,7 @@ function logDroppedRequest(id: string, ev: SessionEvent, before: Session | undef
 /** The reports an agent may have waiting on the user at once (issue #9). */
 const REPORTS_OPEN_MAX = 5;
 
-export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; processes?: Processes; adopt?: AdoptOptions; peers?: () => readonly ClaudePeer[];
+export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; gate?: GateService; goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; processes?: Processes; adopt?: AdoptOptions; peers?: () => readonly ClaudePeer[];
   /** Cross-machine sessions (spec 2026-12-02): the stores of the links to other machines' daemons; none, no link. */
   remote?: Pick<HubDeps, 'state' | 'outbox' | 'seen'> & Partial<Pick<HubDeps, 'attempt' | 'ackWaitMs'>>; mail?: MailJournal; tasks?: TasksJournal; retryKeys?: RetryKeysJournal; routines?: RoutinesJournal; handoverBriefMs?: number; attachments?: AttachmentStore;
   /** Reports (issue #9): how `gh` runs, whether it can create an issue, the system line, the daemon log read; a test gives its own. */
@@ -399,7 +400,14 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     missionsPoll = null;
   };
   const onQueueEvent = () => { pushGoals(); pushMissions(); };
-  const human = opts.human ?? createHumanChannel({ state: () => openrig.state(), run: execRun(agentEnv), onEvent: onQueueEvent });
+  /** Ledge's relay connector for the person `ledge` (#162): its outbox read every few seconds, and on each OpenRig event. Nothing is
+   *  asked of OpenRig before the gate is set up. The envelopes are kept in its journal; the board shows them (Task 5). */
+  const GATE_PULL_MS = 5_000;
+  const gate = opts.gate ?? createGate({ state: () => openrig.state(), run: execRun(agentEnv), act: a => openrig.act(a), dir: join(paths().dir, 'openrig') });
+  const pullGate = () => { void gate.pull().catch(e => log(`openrig gate: ${(e as Error).message}`)); };
+  const gateTimer = setInterval(pullGate, GATE_PULL_MS);
+  gateTimer.unref?.();
+  const human = opts.human ?? createHumanChannel({ state: () => openrig.state(), run: execRun(agentEnv), onEvent: () => { onQueueEvent(); pullGate(); } });
   /** « À toi »: OpenRig followed from the first front (desktop, TUI or phone) that asks; each change goes to all of them, and moves the goals. */
   const followAsks = () => human.start(l => {
     // The island's notices and the urgent asks' push (#40, D11): the daemon's own.
@@ -2596,6 +2604,6 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     closeSession: id => { const s = store.get(id); return s ? closeSession(s) : Promise.reject(unknownSession()); },
     labelExited,
     hookEdits: (id: string) => (agyEdits.get(id) ?? []).map(({ path, body, tool }) => ({ path, body, tool })),
-    close: () => new Promise(res => { clearInterval(sweepTimer); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
+    close: () => new Promise(res => { clearInterval(sweepTimer); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); clearInterval(gateTimer); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };
 }
