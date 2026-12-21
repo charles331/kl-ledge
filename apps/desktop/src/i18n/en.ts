@@ -1139,8 +1139,9 @@ export const en: Messages = {
       refused: (m) => `Model change refused: ${m}`
     },
     mode: {
-      name: { manual: 'Manual', edits: 'Auto edits', plan: 'Plan', auto: 'Auto' },
-      readOnly: (tool: string) => `${tool}’s mode is changed in its terminal.`
+      name: { manual: 'Manual', edits: 'Auto edits', plan: 'Plan', auto: 'Auto', bypass: 'No checks', dontAsk: 'Don’t ask' },
+      readOnly: (tool: string) => `${tool}’s mode is changed in its terminal.`,
+      about: { bypass: 'Runs everything without asking: nothing is checked.', dontAsk: 'Denies anything not already allowed, without asking.' }
     },
     thread: {
       label: 'Session thread',

@@ -58,3 +58,22 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
     await foot(page, `nova-${theme}-${lang}`);
   });
 }
+
+// §2 bis (approved 2026-12-21): the two modes Ledge never offers, read-only, their hover saying what they do.
+for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] as const) {
+  test(`« Sans contrôle » and « Sans demande », ${theme} ${lang}`, async ({ page }) => {
+    const fr = lang === 'fr';
+    const daemon = await open(page, theme, lang, 'Rex');
+    const rex = sessions(fr)[0]!;
+    const chip = page.locator('.ide-bar .ide-bar-mode').last();
+    for (const [wire, name, file, about] of [
+      ['bypassPermissions', fr ? 'Sans contrôle' : 'No checks', 'sans-controle', fr ? 'Exécute tout sans rien demander : rien n’est vérifié.' : 'Runs everything without asking: nothing is checked.'],
+      ['dontAsk', fr ? 'Sans demande' : 'Don’t ask', 'sans-demande', fr ? 'Refuse tout ce qui n’est pas déjà autorisé, sans demander.' : 'Denies anything not already allowed, without asking.']
+    ] as const) {
+      daemon.upsert({ ...rex, permissionMode: wire });
+      await expect(chip).toHaveText(name);
+      await expect(chip).toHaveAttribute('title', `${about} ${fr ? 'Le mode de Claude Code se change dans son terminal.' : 'Claude Code’s mode is changed in its terminal.'}`);
+      await foot(page, `${file}-${theme}-${lang}`);
+    }
+  });
+}

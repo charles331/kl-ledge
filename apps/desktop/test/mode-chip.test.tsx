@@ -14,9 +14,11 @@ describe('the agent mode in the reply field footer (issue #64 lot 2)', () => {
     expect(modeOf({ tool: 'claude', permissionMode: 'plan' })).toBe('plan');
     expect(modeOf({ tool: 'claude', permissionMode: 'auto' })).toBe('auto');
     expect(modeOf({ tool: 'codex', permissionMode: 'default' })).toBe('manual');
-    // Not in the mockup: no mode made up.
-    expect(modeOf({ tool: 'claude', permissionMode: 'bypassPermissions' })).toBeUndefined();
-    expect(modeOf({ tool: 'codex', permissionMode: 'bypassPermissions' })).toBeUndefined();
+    // The two modes Ledge never offers (§2 bis, approved 2026-12-21).
+    expect(modeOf({ tool: 'claude', permissionMode: 'bypassPermissions' })).toBe('bypass');
+    expect(modeOf({ tool: 'claude', permissionMode: 'dontAsk' })).toBe('dontAsk');
+    expect(modeOf({ tool: 'codex', permissionMode: 'bypassPermissions' })).toBe('bypass');
+    expect(modeOf({ tool: 'codex', permissionMode: 'dontAsk' })).toBeUndefined();
     expect(modeOf({ tool: 'cursor', permissionMode: 'default' })).toBeUndefined();
     expect(modeOf({ tool: 'claude' })).toBeUndefined();
     const { container } = render(<ModeChip session={{ tool: 'claude', permissionMode: 'someday' }} />);
@@ -40,6 +42,12 @@ describe('the agent mode in the reply field footer (issue #64 lot 2)', () => {
     d.push({ type: 'session.updated', session: otto('plan') });
     await waitFor(() => expect(document.querySelector('.ide-bar .ide-bar-mode')).toHaveTextContent('Plan'));
     d.push({ type: 'session.updated', session: otto('bypassPermissions') });
+    await waitFor(() => expect(document.querySelector('.ide-bar .ide-bar-mode')).toHaveTextContent('No checks'));
+    expect(document.querySelector('.ide-bar .ide-bar-mode')).toHaveAttribute('title', 'Runs everything without asking: nothing is checked. Claude Code’s mode is changed in its terminal.');
+    d.push({ type: 'session.updated', session: otto('dontAsk') });
+    await waitFor(() => expect(document.querySelector('.ide-bar .ide-bar-mode')).toHaveTextContent('Don’t ask'));
+    expect(document.querySelector('.ide-bar .ide-bar-mode')).toHaveAttribute('title', 'Denies anything not already allowed, without asking. Claude Code’s mode is changed in its terminal.');
+    d.push({ type: 'session.updated', session: otto('someday') });
     await waitFor(() => expect(document.querySelector('.ide-bar .ide-bar-mode')).toBeNull());
   });
 });
