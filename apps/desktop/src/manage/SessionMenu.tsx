@@ -97,8 +97,8 @@ export function SessionMenu({ session: s, at, actions, filing, projects, project
           {/* Issue #127: a project takes this session alone; its second line takes the session's folder too (a rule). */}
           {/* #160 follow-up (design-ux, qitem-20261221194014): another machine's projects take only its sessions, with its mark,
               and always as a placement (no « …avec son dossier »). */}
-          {projects.filter(p => p.id !== current && filing.canFile(s, p.id)).map(p => projectMachine?.(p.id) ? (
-            <MenuItem key={p.id} onSelect={() => filing.file(s, p.id)}><span>{p.name}<ProjectMachineTag label={projectMachine(p.id)!} /></span></MenuItem>
+          {projects.filter(p => p.id !== current && filing.canFile(s, p.id)).map(p => !filing.canFileWithFolder(s, p.id) ? (
+            <MenuItem key={p.id} onSelect={() => filing.file(s, p.id)}><span>{p.name}{projectMachine?.(p.id) && <ProjectMachineTag label={projectMachine(p.id)!} />}</span></MenuItem>
           ) : (
             <Fragment key={p.id}>
               <MenuItem onSelect={() => filing.file(s, p.id)}><span>{p.name}</span></MenuItem>

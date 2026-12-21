@@ -39,6 +39,15 @@ export function canFile(s: Pick<Session, 'machineId'>, project: string, remote?:
   return to.machine === 'local' || (to.machine === (s.machineId ?? 'local') && !!remote?.remotes.get(to.machine)?.projects.some(p => p.id === to.project));
 }
 
+/** Whether « …avec son dossier » is offered: a rule of this PC's, into one of this PC's projects, for a session whose machine
+ *  sent no projects. A machine's own projects come before this PC's rules (fleetProjectOf), so such a rule on its folder would
+ *  not move the session and would fight that machine's projects (design-ux, qitem-20261221194014, point 3; review P3). */
+export function canFileWithFolder(s: Pick<Session, 'machineId'>, project: string, remote?: RemoteFiling): boolean {
+  if (isRemoteProjectKey(project)) return false;
+  const machine = s.machineId ?? 'local';
+  return machine === 'local' || !remote?.remotes.get(machine);
+}
+
 /** Écrit la place de la session (ou, `folder`, la règle de son dossier) au daemon ; ne lève jamais. `projects` null : 'outdated' sans appel. Erreurs par `name` : DaemonOffline → 'offline',
  *  DaemonOutdated → 'outdated', toute autre (zod : chemin non absolu…) → 'invalid'. */
 export function fileSession(fleet: Pick<Fleet, 'setProjects'>, projects: Projects | null, s: Session, project: string, o: { folder?: boolean; remote?: RemoteFiling } = {}): FileResult {
@@ -47,7 +56,7 @@ export function fileSession(fleet: Pick<Fleet, 'setProjects'>, projects: Project
     // A session of another machine, or a project of another machine: always a placement (remoteSessionPlaced), this PC's
     // before that machine's projects; its folder's rule stays this PC's own (« …avec son dossier », into this PC's projects).
     const machine = s.machineId ?? 'local';
-    if (o.remote && (isRemoteProjectKey(project) || (machine !== 'local' && !o.folder))) {
+    if (o.remote && (isRemoteProjectKey(project) || (machine !== 'local' && (!o.folder || !canFileWithFolder(s, project, o.remote))))) {
       const placed = remoteSessionPlaced(s, targetOf(project), projects, machine === 'local' ? null : o.remote.remotes.get(machine) ?? null);
       if (!placed) return 'invalid';
       if (placed.theirs) o.remote.setRemote(machine, placed.theirs);
@@ -75,6 +84,8 @@ export interface Filing {
   dropProps(projectId: string): DropTarget;
   /** Whether that session may go to that project (another machine's takes only its own sessions). */
   canFile(s: Session, projectId: string): boolean;
+  /** Whether « …avec son dossier » is offered for that session and project (canFileWithFolder). */
+  canFileWithFolder(s: Session, projectId: string): boolean;
   /** That session alone goes to the project; `folder`, its folder too (a rule: the sessions that work there follow). */
   file(s: Session, projectId: string, o?: { folder?: boolean }): void;
   /** A launched agent: its seat lights (just-seated) once the session is listed, and it is brought into view. */
@@ -218,5 +229,6 @@ export function useFiling(o: { fleet: Pick<Fleet, 'setProjects'>; projects: Proj
     }
   });
 
-  return { dragging, over, seated, dragProps, dropProps, canFile: (s, projectId) => canFile(s, projectId, remote), file, markSeated };
+  return { dragging, over, seated, dragProps, dropProps, canFile: (s, projectId) => canFile(s, projectId, remote),
+    canFileWithFolder: (s, projectId) => canFileWithFolder(s, projectId, remote), file, markSeated };
 }

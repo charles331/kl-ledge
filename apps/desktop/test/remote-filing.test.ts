@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Projects, Session } from '@ledge/protocol';
-import { canFile, fileSession, type RemoteFiling } from '../src/atelier/filing';
+import { canFile, canFileWithFolder, fileSession, type RemoteFiling } from '../src/atelier/filing';
 
 // « Ranger dans… » and a drop with projects of other machines (#160 follow-up, design-ux qitem-20261221194014-14b481d46949ee69).
 const PC: Projects = { projects: [{ id: 'ledge', name: 'ledge', color: 'blue', description: '', repos: [] }], rules: [] };
@@ -34,6 +34,16 @@ describe('filing with projects of other machines', () => {
     expect(fileSession(fleet, PC, otto, 'ledge', { remote: r })).toBe('sent');
     expect(fleet.setProjects).toHaveBeenCalledWith(expect.objectContaining({ rules: [], sessions: [{ machine: 'vm', session: 'otto', project: 'ledge' }] }));
     expect(r.setRemote).not.toHaveBeenCalled();
+  });
+
+  it('« …with its folder » for a VM session that sent its projects: offered nowhere, and a placement if asked anyway (review P3)', () => {
+    expect(canFileWithFolder(otto, 'ledge', remote())).toBe(false);
+    expect(canFileWithFolder(otto, 'vm:paper', remote())).toBe(false);
+    expect(canFileWithFolder(otto, 'ledge', remote(null))).toBe(true);
+    expect(canFileWithFolder(kit, 'ledge', remote())).toBe(true);
+    const fleet = { setProjects: vi.fn() };
+    expect(fileSession(fleet, PC, otto, 'ledge', { folder: true, remote: remote() })).toBe('sent');
+    expect(fleet.setProjects).toHaveBeenCalledWith(expect.objectContaining({ rules: [], sessions: [{ machine: 'vm', session: 'otto', project: 'ledge' }] }));
   });
 
   it('a PC session cannot go to a VM project; with its folder into a PC project, it stays this PC\'s rule', () => {
