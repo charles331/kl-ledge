@@ -135,6 +135,11 @@
 .picker-name>svg{color:var(--muted-foreground)}
 .picker-list li.is-git .picker-name>svg:first-child{color:var(--success)}
 .picker-branch{font-size:11px;color:var(--muted-foreground);white-space:nowrap}
+/* Issue #160 (card 4): a repository against the project's origins, after its branch: the same one (link violet), or a fork (amber). */
+.picker-origin{font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.picker-origin.same{color:var(--ide-link-violet,#a78bfa)}
+.picker-origin.other{color:var(--warning)}
+.picker-origin .mono{font-size:inherit}
 .picker-list .ledge-btn{height:28px!important;padding:0 10px!important;font-size:12px!important;gap:5px!important}
 .picker-offline{margin:0;padding:14px;font-size:12px;color:var(--warning);border:1px dashed var(--input);border-radius:var(--radius-md)}
 /* Not in the mockup: a listing that failed can be asked again. */

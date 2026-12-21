@@ -37,6 +37,9 @@ type Creation = { id: string; machine: string; label: string; parent: string; na
 export function FolderPicker(p: {
   client: DaemonClient; machines: readonly MachineState[];
   taken(machine: string, path: string): boolean; owner?(machine: string, path: string): string | null; onAdd(repo: Repo & { branch: string | null }): void;
+  /** Issue #160 (card 4): what a listed repository's origin says against the project's: the machine of a folder with the same one,
+   *  or another origin for a repository of the same name (a fork, a copy); null: nothing. */
+  originNote?(origin: string): { same: string } | { other: true } | null;
 }): JSX.Element {
   const { t } = useI18n();
   const c = t.projects.picker;
@@ -87,7 +90,7 @@ export function FolderPicker(p: {
       if (taken.current(check.machine, check.path)) { setError(c.alreadyListed); return; }   // added from the list meanwhile
       const other = owner.current(check.machine, check.path);
       if (other !== null) { setError(c.ownedBy(other)); return; }                             // another project took it meanwhile
-      onAdd.current({ machine: check.machine, path: check.path, branch: info.branch });
+      onAdd.current({ machine: check.machine, path: check.path, branch: info.branch, ...(info.remote ? { origin: info.remote } : {}) });
       setTyped(''); setError('');
     });
     const timer = setTimeout(() => { setCheck(null); setError(c.timeout); }, LISTING_TIMEOUT_MS);
@@ -198,8 +201,10 @@ export function FolderPicker(p: {
                   )}
                   {listing.entries.map(name => {
                     const path = childOf(listing.path, name);
-                    const branch = listing.repos.get(name);
-                    const git = branch !== undefined;
+                    const repo = listing.repos.get(name);
+                    const branch = repo?.branch;
+                    const git = repo !== undefined;
+                    const note = repo?.remote ? p.originNote?.(repo.remote) ?? null : null;
                     const added = p.taken(machineId!, path);
                     const other = added ? null : ownerOf(machineId!, path);
                     return (
@@ -208,7 +213,10 @@ export function FolderPicker(p: {
                           <Icon d={git ? ICONS.branch.d : ICONS.folder.d} size={14} /><span>{name}</span><Icon d={ICONS.chevronRight.d} size={12} />
                         </button>
                         {git ? <span className="picker-branch mono">⎇ {branch}</span> : <span className="picker-branch">{c.noGit}</span>}
-                        <Button size="sm" variant={git ? 'outline' : 'ghost'} data-add disabled={added || other !== null} onClick={() => p.onAdd({ machine: machineId!, path, branch: branch ?? null })}
+                        {note && ('same' in note
+                          ? <span className="picker-origin same">{c.sameOrigin(note.same)}</span>
+                          : <span className="picker-origin other">{c.otherOrigin} · <span className="mono">{repo!.remote}</span></span>)}
+                        <Button size="sm" variant={git ? 'outline' : 'ghost'} data-add disabled={added || other !== null} onClick={() => p.onAdd({ machine: machineId!, path, branch: branch ?? null, ...(repo?.remote ? { origin: repo.remote } : {}) })}
                           aria-label={added ? c.addedLabel(name) : other !== null ? c.ownedLabel(name, other) : c.addLabel(name, label)}>
                           {added ? <><Icon d={ICONS.check.d} size={13} />{c.added}</> : other !== null ? c.ownedBy(other) : c.add}
                         </Button>

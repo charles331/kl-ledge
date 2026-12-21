@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent, type ReactNode } from 'react';
 import { proposeFor, proposeProjects, withoutProject, type DaemonClient, type Fleet, type MachineState, type Proposal } from '@ledge/fleet';
-import { normalizePath, PROJECT_COLORS, type Projects, type Repo, type RepoInfo, type Session } from '@ledge/protocol';
+import { normalizePath, PROJECT_COLORS, sameOrigin, type Projects, type Repo, type RepoInfo, type Session } from '@ledge/protocol';
 import { ResidentMascot } from '@ledge/ui/bots/ResidentMascot';
 import { Button } from '@ledge/ui/ui/Button';
 import { Kbd } from '@ledge/ui/ui/Kbd';
@@ -12,7 +12,7 @@ import { ruleFor } from '../atelier/filing';
 import { isUp } from '../launch/model';
 import { useRepoInfo } from '../launch/useRepoInfo';
 import { SessionBot } from '../shell/SessionBot';
-import { afterSave, alsoIn, applyProposal, COLOR_ORDER, deletion, draftProblem, excludeClone, keptRepos, listedRepos, reincludeClone, removed, removeFolder, repoGroups, repoKey, saved, sameDraft, takesDraftClones, type CloneLine, type ProjectDraft } from './draft';
+import { afterSave, alsoIn, applyProposal, COLOR_ORDER, deletion, draftProblem, excludeClone, keptRepos, listedRepos, reincludeClone, removed, removeFolder, repoGroups, repoKey, saved, sameDraft, takesDraftClones, repoName, type CloneLine, type ProjectDraft } from './draft';
 import { FolderPicker } from './FolderPicker';
 import type { EditorPhase } from './ProjectDialog';
 import { ProjectSwatch } from './ProjectSwatch';
@@ -208,6 +208,16 @@ export function ProjectEditor(p: {
     setFresh(repoKey(repo.machine, repo.path));
     setD(x => ({ ...x, repos: [...x.repos, repo] }));
     setKnown(prev => new Map(prev).set(repoKey(repo.machine, repo.path), { exists: true, branch }));
+  };
+  // Issue #160 (card 4, design-ux's rule on qitem-20261221145123): a repository in the browser with the origin of one of the
+  // project's folders says on which machine that is; one whose origin names the same repository from elsewhere (a fork, a copy) says
+  // it is another origin; any other says nothing.
+  const originNote = (origin: string): { same: string } | { other: true } | null => {
+    const kept = keptRepos(d);
+    const same = kept.find(x => sameOrigin(x.origin, origin));
+    if (same) return { same: labelOf(same.machine) };
+    const name = repoName(origin);
+    return kept.some(x => x.origin && repoName(x.origin) === name) ? { other: true } : null;
   };
   // « Ranger aussi »: the sessions the editor was opened to file (« Ranger dans… › Nouveau projet… ») or Ledge proposes, still listed.
   const candidates = [...new Set([...p.initial.file, ...(proposal?.file ?? [])])].map(id => p.sessions.find(s => s.id === id)).filter((s): s is Session => s !== undefined);
@@ -517,7 +527,7 @@ export function ProjectEditor(p: {
           {adding ? <>
               <div className="pe-sub-row"><span className="pe-sub">{c.add}</span>
                 <Button size="sm" variant="ghost" onClick={() => { setAdding(false); requestAnimationFrame(() => addRef.current?.focus()); }}>{c.closeBrowser}</Button></div>
-              <FolderPicker client={p.client} machines={machines} taken={taken} owner={ownerOf} onAdd={onAdd} />
+              <FolderPicker client={p.client} machines={machines} taken={taken} owner={ownerOf} onAdd={onAdd} originNote={originNote} />
             </>
             : <Button ref={addRef} size="sm" variant="outline" onClick={() => setAdding(true)}><Icon d={ICONS.plus.d} size={14} />{c.addRepo}</Button>}
         </section>

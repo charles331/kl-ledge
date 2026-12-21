@@ -322,6 +322,28 @@ describe('the project editor: editing a project', () => {
     });
   });
 
+  it('#160, card 4: the browser says « same repository as » for the project\'s origin, « other origin » for a fork; the added one joins its repository', async () => {
+    const O = 'github.com/kl-ledge/ledge';
+    const withOrigin: Projects = { ...EDITED, projects: [{ ...EDITED.projects[0]!, repos: [{ machine: 'dev', path: '/srv/ledge', origin: O }, { machine: 'local', path: '/w/ledge' }] }, EDITED.projects[1]!] };
+    const { d, user, dialog } = await editLedge(withOrigin);
+    d.options.home = '/home/me';
+    d.folders.set('/home/me', {
+      entries: ['ledge', 'ledge-fork', 'site', 'scratch'],
+      repos: [{ name: 'ledge', branch: 'main', remote: O }, { name: 'ledge-fork', branch: 'main', remote: 'github.com/dev/ledge' }, { name: 'site', branch: 'main', remote: 'github.com/me/site' }]
+    });
+    await user.click(dialog.getByRole('button', { name: 'Add a folder or repository' }));
+    const list = within(await dialog.findByRole('list', { name: 'Contents of /home/me on Local' }));
+    const row = (name: string) => list.getByRole('button', { name: `Add ${name} (Local)` }).closest('li')!;
+    expect(within(row('ledge')).getByText('same repository as Dev SSH')).toHaveClass('picker-origin', 'same');
+    expect(row('ledge-fork').querySelector('.picker-origin.other')).toHaveTextContent('other origin · github.com/dev/ledge');
+    expect(row('site').querySelector('.picker-origin')).toBeNull();
+    expect(row('scratch').querySelector('.picker-origin')).toBeNull();
+    await user.click(list.getByRole('button', { name: 'Add ledge (Local)' }));
+    // The folder added carries its origin: it joins the repository of the Dev SSH clone (/w/ledge, without origin, stays alone).
+    expect(dialog.getByText('Repositories · 2')).toBeVisible();
+    expect(dialog.getByText('/home/me/ledge').closest('.pe-repo-group')).toHaveTextContent(O);
+  });
+
   it('removing a repository moves the focus to the next row\'s « Remove », else the previous one\'s, else « Add a folder or repository »', async () => {
     const { user, dialog } = await editLedge();
     await user.click(dialog.getByRole('button', { name: 'Remove notes (Local)' }));

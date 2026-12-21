@@ -163,6 +163,8 @@ export interface CloneLine { machine: string; path: string; origin?: string; aut
 export interface RepoGroup { origin: string | null; name: string; clones: CloneLine[] }
 
 const lastSegment = (s: string) => s.slice(s.lastIndexOf('/') + 1) || s;
+/** A repository's name from its origin: the last segment, without `.git`, case aside (#160, card 4). */
+export const repoName = (origin: string): string => lastSegment(origin.replace(/\.git$/i, '').replace(/\/+$/, '')).toLowerCase();
 /** Whether the draft takes the clones of its repositories by their origin (#160): on unless switched off. */
 export const takesDraftClones = (d: Pick<ProjectDraft, 'autoClones'>): boolean => d.autoClones !== false;
 
