@@ -21,6 +21,7 @@ beforeEach(() => {
   fs.writeFileSync(path.join(root, 'sw.js'), '//sw');
   fs.writeFileSync(path.join(root, 'build.json'), '{}');
   fs.writeFileSync(path.join(root, 'manifest.webmanifest'), '{}');
+  fs.writeFileSync(path.join(root, 'LICENSE.txt'), 'Required Notice: x');
   fs.writeFileSync(path.join(root, 'assets', 'app-abc123.js'), '//app');
   fs.writeFileSync(path.join(dir, 'package.json'), '{"secret":true}');
 });
@@ -90,6 +91,14 @@ describe('staticRoutes', () => {
   it.each(['/sw.js', '/index.html', '/build.json', '/manifest.webmanifest'])('%s is no-cache', async (p) => {
     const port = await start();
     expect((await get(port, p)).headers['cache-control']).toBe('no-cache');
+  });
+
+  it('serves the phone app\'s licence as plain text (its Required Notice goes with the app)', async () => {
+    const port = await start();
+    const r = await get(port, '/LICENSE.txt');
+    expect(r.status).toBe(200);
+    expect(r.headers['content-type']).toBe('text/plain; charset=utf-8');
+    expect(r.body).toBe('Required Notice: x');
   });
 
   it('caches assets for a year, immutable', async () => {

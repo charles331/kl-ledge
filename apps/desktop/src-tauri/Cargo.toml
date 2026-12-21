@@ -2,6 +2,7 @@
 name = "ledge-desktop"
 version = "0.79.3"
 edition = "2021"
+license = "Apache-2.0"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
