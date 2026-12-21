@@ -46,9 +46,9 @@ const thread = (cwd: string): ThreadItem[] => [
 ];
 const THREADS = Object.fromEntries(SESSIONS.map(x => [x.id, thread(x.cwd)]));
 const tab = (id: string) => ({ kind: 'session', ref: `local:${id}` });
-// Six sessions open in one group, Ida in front; the six others are opened during the clip.
+// Nine sessions open in one group, Ida in front; the three others are opened during the clip, which makes the strip overflow.
 const WORKSPACE = { version: 1, windows: ['main'], focus: 'g1', next: 2,
-  groups: [{ id: 'g1', window: 'main', tabs: ['ida', 'otto', 'nova', 'kai', 'bo', 'mia'].map(tab), active: 0, link: null }] };
+  groups: [{ id: 'g1', window: 'main', tabs: ['ida', 'otto', 'nova', 'kai', 'bo', 'mia', 'zed', 'luna', 'pim'].map(tab), active: 0, link: null }] };
 
 const tabOf = (page: Page, name: string) =>
   page.locator('.ide-dockview .dv-tab').filter({ has: page.locator('.tab-name', { hasText: new RegExp(`^${name}`) }) });
@@ -68,49 +68,59 @@ test('what\'s up: tabs-pastilles', async ({ page }) => {
   await expect(page.locator('.ide-dockview .session-thread').first()).toBeVisible({ timeout: 20_000 });
   const p = new Pointer(page, 900, 420);
   await p.park();
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${OUT}tabs-pastilles-poster.png` });
 
+  // A caption per step (docs/whats-up/README.md, « The clip »): on screen before the step, for about 1.5 s plus 0.5 s per 5 words.
   await page.screencast.start({ path: `${OUT}tabs-pastilles.webm`, size: { width: 1440, height: 900 }, quality: 40 });
   const pause = (ms: number) => page.waitForTimeout(ms);
-  await pause(600);
-  // A calm strip: the tab in front filled, the others bare. The pointer over a tab behind: its fill and its ×.
-  await p.over(tabOf(page, 'Otto'), 800); await pause(800);
-  await p.over(tabOf(page, 'Nova'), 500); await pause(600);
-  await p.click(tabOf(page, 'Nova'), 250); await pause(800);
-  // « + » and the split right after the last tab.
-  // Reached from below: crossing a pill would widen it (its ×) and push « + » away from under the pointer.
-  const plus = (await page.locator('.ide-dockview .ide-strip-tools button').first().boundingBox())!;
-  await p.to(plus.x + plus.width / 2, plus.y + 70, 700);
-  await p.to(plus.x + plus.width / 2, plus.y + plus.height / 2, 400); await pause(900);
-  await p.to(900, 420, 600);
-  await page.screenshot({ path: `${OUT}tabs-pastilles-poster.png` });
-  await pause(300);
-  // Six more sessions from the explorer: the strip overflows, the newest in front always whole, « ⌄ N » keeps the others.
-  for (const name of ['Zed', 'Luna', 'Pim', 'Rio', 'Echo', 'Bix']) {
-    await p.over(row(page, name), 420);
-    await pause(120);
+  await caption(page, 'L’onglet devant est rempli, les autres restent discrets');
+  await pause(2800);
+  await caption(page, 'Survole un onglet : sa croix apparaît');
+  await p.over(tabOf(page, 'Otto'), 700); await pause(1900);
+  await caption(page, '« + » suit le dernier onglet');
+  // Reached from below: crossing a pill would widen it (its ×) and push « + » away from under the pointer. Its place is read once
+  // the pointer has left Otto, whose × widened it.
+  const plusBtn = page.locator('.ide-dockview .ide-strip-tools button').first();
+  const near = (await plusBtn.boundingBox())!;
+  await p.to(near.x + near.width / 2, near.y + 70, 600);
+  const plus = (await plusBtn.boundingBox())!;
+  await p.to(plus.x + plus.width / 2, plus.y + plus.height / 2, 350); await pause(1400);
+  // Three more sessions from the explorer: the strip overflows, the newest in front always whole, « ⌄ N » keeps the others.
+  await caption(page, 'Beaucoup d’onglets : celui devant reste entier');
+  for (const name of ['Rio', 'Echo', 'Bix']) {
+    await p.over(row(page, name), 450);
+    await pause(100);
     await page.mouse.dblclick(p.x, p.y);
     await expect(tabOf(page, name)).toHaveClass(/dv-active-tab/);
-    await pause(300);
+    await pause(250);
   }
-  await p.to(900, 420, 600); await pause(700);
-  // Back to the first one through « ⌄ N »: it comes in whole.
-  await p.click(page.locator('.ide-dockview .dv-tabs-overflow-dropdown-root'), 800); await pause(600);
-  const pick = page.locator('.dv-tabs-overflow-container .dv-tab').filter({ hasText: 'Ida' });
-  await p.click(pick, 600);
-  await expect(tabOf(page, 'Ida')).toHaveClass(/dv-active-tab/);
-  await p.to(900, 420, 600); await pause(700);
+  await p.to(900, 420, 500); await pause(1400);
   // The bottom panel's terminals: the same pills.
+  await caption(page, 'Les terminaux du panneau du bas aussi');
   await page.keyboard.press('Control+j');
   const panel = page.locator('.ide-bottom');
   await expect(panel).toBeVisible();
-  await pause(400);
   const menuBtn = panel.getByRole('button', { name: /^(Nouveau terminal|New terminal)$/ });
-  await p.click(menuBtn, 800); await pause(400);
-  await p.click(page.getByRole('menuitem', { name: /PowerShell/ }), 600);
+  await p.click(menuBtn, 700); await pause(250);
+  await p.click(page.getByRole('menuitem', { name: /PowerShell/ }), 450);
   await expect(panel.locator('.ide-btile-tab')).toHaveCount(2);
-  await pause(500);
-  await p.over(panel.locator('.ide-btile-tab').first(), 700); await pause(900);
-  await p.to(1000, 520, 600); await pause(900);
+  await p.over(panel.locator('.ide-btile-tab').first(), 600); await pause(1500);
   await page.screencast.stop();
 });
+
+/** The step's caption, burned into the frames: a band at the bottom centre of the page, replaced by the next one, cleared by ''
+ *  (docs/whats-up/README.md). */
+async function caption(page: Page, text: string): Promise<void> {
+  await page.evaluate(t => {
+    let el = document.getElementById('zz-caption');
+    if (!el) {
+      el = Object.assign(document.createElement('div'), { id: 'zz-caption' });
+      el.style.cssText = 'position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:2147483646;max-width:70%;' +
+        'padding:10px 18px;border-radius:10px;background:rgba(20,18,16,.82);color:#fff;font:500 22px/1.35 system-ui,sans-serif;' +
+        'text-align:center;pointer-events:none;transition:opacity .2s';
+      document.body.append(el);
+    }
+    el.textContent = t; el.style.opacity = t ? '1' : '0';
+  }, text);
+}
