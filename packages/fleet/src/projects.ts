@@ -1,8 +1,10 @@
-import { normalizePath, SESSION_PLACES_MAX, type Project, type Projects, type Repo, type Rule, type SessionPlace } from '@ledge/protocol';
+import { normalizePath, projectByOrigin, projectOf, SESSION_PLACES_MAX, type Project, type Projects, type Repo, type Rule, type Session, type SessionPlace } from '@ledge/protocol';
 
 const sameFolder = (a: { machine: string; path: string }, b: { machine: string; path: string }) => a.machine === b.machine && a.path === b.path;
 
 export { projectOf } from '@ledge/protocol';
+
+const REPOS_MAX = 50;
 
 /** Adds a project, or replaces the one with its id where it stands. */
 export function withProject(state: Projects, project: Project): Projects {
@@ -54,4 +56,44 @@ export function newProjectId(name: string, taken: readonly string[]): string {
   const used = new Set(taken);
   if (!used.has(slug)) return slug;
   for (let n = 2; ; n++) if (!used.has(`${slug}-${n}`)) return `${slug}-${n}`;
+}
+
+type Seen = Pick<Session, 'machineId' | 'cwd' | 'repoId' | 'repoPath'>;
+
+/**
+ * Issue #160 (option B): what the sessions of every machine teach the projects, kept by the local daemon so that a clone stays
+ * listed while its machine is away. A repository without an origin takes the one of a session whose repository is that folder;
+ * then the repository of a session a project takes by its origin (projectByOrigin), and no folder of any project holds, joins that
+ * project as a found clone (`auto`), with its origin. Nothing is ever removed. The state itself when nothing is new, so a caller
+ * sends `projects.set` only on a change.
+ */
+export function withFoundClones(state: Projects, sessions: readonly Seen[]): Projects {
+  const repoOf = (s: Seen) => (s.repoId && s.repoPath?.startsWith('/') ? { machine: s.machineId ?? 'local', path: normalizePath(s.repoPath), origin: s.repoId } : null);
+  const clones = sessions.flatMap(s => { const c = repoOf(s); return c ? [c] : []; });
+  let changed = false;
+  let projects = state.projects.map(p => {
+    let touched = false;
+    const repos = p.repos.map(r => {
+      if (r.origin) return r;
+      const c = clones.find(x => sameFolder(x, r));
+      if (!c) return r;
+      touched = true;
+      return { ...r, origin: c.origin };
+    });
+    if (!touched) return p;
+    changed = true;
+    return { ...p, repos };
+  });
+  let next: Projects = changed ? { ...state, projects } : state;
+  for (const c of clones) {
+    // Filed by its folder, a rule or a placement first: only a clone the origin alone files is found.
+    const folder = { machineId: c.machine, cwd: c.path, repoId: c.origin, repoPath: c.path };
+    const target = projectByOrigin(folder, next);
+    if (target === null || projectOf({ machineId: c.machine, cwd: c.path }, next) !== null) continue;
+    if (next.projects.some(p => p.repos.some(r => sameFolder(r, c)))) continue;
+    if ((next.projects.find(p => p.id === target)?.repos.length ?? REPOS_MAX) >= REPOS_MAX) continue;
+    projects = next.projects.map(p => (p.id === target ? { ...p, repos: [...p.repos, { ...c, auto: true }] } : p));
+    next = { ...next, projects };
+  }
+  return next;
 }
