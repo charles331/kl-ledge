@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { agentMessages, agyMessages, claudeOpenCall, claudeVersion, claudePlan, claudeToolAnswered, claudeTranscriptPath, codexPlan, labelTranscript, resumeLabel, tailLines, TAIL_BYTES } from '../src/daemon/transcript.js';
+import { dirname, join } from 'node:path';
+import { agentMessages, agyMessages, claudeOpenCall, claudeOpenCommand, claudeVersion, claudePlan, claudeToolAnswered, claudeTranscriptPath, codexPlan, labelTranscript, resumeLabel, tailLines, TAIL_BYTES } from '../src/daemon/transcript.js';
 
 describe('agyMessages', () => {
   it('reads model response text and timestamps from the sample transcript', () => {
@@ -216,5 +216,31 @@ describe('claudeVersion', () => {
     writeFileSync(p, '{"type":"user"}\n');
     expect(claudeVersion(p)).toBeUndefined();
     expect(claudeVersion(join(dir, 'missing.jsonl'))).toBeUndefined();
+  });
+});
+
+describe('claudeOpenCommand: the one open call, proved from every transcript of the session', () => {
+  const call = (id: string, name: string, command?: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input: command ? { command } : {} }] } });
+  const result = (id: string) => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id }] } });
+  const file = (...lines: string[]) => { const p = join(mkdtempSync(join(tmpdir(), 'ledge-proof-')), 's.jsonl'); writeFileSync(p, lines.join('\n') + '\n'); return p; };
+  it('the only open call, of that tool: its command; answered calls before it do not count', () => {
+    expect(claudeOpenCommand(file(call('a', 'Bash', 'ls'), result('a'), call('b', 'Bash', 'pwd')), 'Bash')).toBe('pwd');
+  });
+  it('nothing proved: two open calls (any tool), none, another tool, a subagent\'s open call, an unreadable or unfinished line, no file', () => {
+    expect(claudeOpenCommand(file(call('a', 'Bash', 'ls'), call('b', 'Bash', 'pwd')), 'Bash')).toBeUndefined();
+    expect(claudeOpenCommand(file(call('a', 'Read'), call('b', 'Bash', 'pwd')), 'Bash')).toBeUndefined();
+    expect(claudeOpenCommand(file(call('a', 'Bash', 'ls'), result('a')), 'Bash')).toBeUndefined();
+    expect(claudeOpenCommand(file(call('a', 'Read')), 'Bash')).toBeUndefined();
+    const p = file(call('b', 'Bash', 'pwd'));
+    mkdirSync(join(dirname(p), 's', 'subagents'), { recursive: true });
+    writeFileSync(join(dirname(p), 's', 'subagents', 'agent-x.jsonl'), call('s1', 'Bash', 'rm -rf x') + '\n');
+    expect(claudeOpenCommand(p, 'Bash')).toBeUndefined();
+    // The subagent's call answered: the main call is proved again.
+    writeFileSync(join(dirname(p), 's', 'subagents', 'agent-x.jsonl'), [call('s1', 'Bash', 'rm -rf x'), result('s1')].join('\n') + '\n');
+    expect(claudeOpenCommand(p, 'Bash')).toBe('pwd');
+    expect(claudeOpenCommand(file('{not json', call('b', 'Bash', 'pwd')), 'Bash')).toBeUndefined();
+    const cut = file(call('b', 'Bash', 'pwd')); writeFileSync(cut, readFileSync(cut, 'utf8') + '{"type":"assistant","mess');
+    expect(claudeOpenCommand(cut, 'Bash')).toBeUndefined();
+    expect(claudeOpenCommand('/nonexistent/s.jsonl', 'Bash')).toBeUndefined();
   });
 });

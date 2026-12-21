@@ -1,6 +1,6 @@
-import { appendFileSync, closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { ledgeTitleRest } from '../names.js';
 
 /** Native tracking (spec 2026-10-13 §2, §4): the agent's own messages, read from the tail of what the harness writes. */
@@ -152,11 +152,42 @@ export function claudeOpenCall(path: string, tool: string): string | undefined {
   return last && !last.answered ? last.id : undefined;
 }
 
-/** The shell command of the `tool` call Claude Code waits on, as the call wrote it: only when it is the one call of that tool
- *  with no result yet. With several open (parallel calls), nothing says which one the dialog on screen asks about. */
+/** Above this (the transcript and its subagents' together), nothing is read to prove a command (`claudeOpenCommand`). */
+export const PROOF_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * The shell command of the call Claude Code waits on, as the call wrote it, when its transcripts prove the dialog on screen
+ * is that call's: it is of `tool` and it is the only call that has no result yet, of any tool, in the session's transcript
+ * and in each of its subagents' (`<session>/subagents/agent-*.jsonl`, 2.1: a subagent's own calls can ask, one left in the
+ * background too). Another open call may be the one asking, so then nothing is proved. Read whole, never a tail (an older
+ * open call must not fall outside it); a line that cannot be read, one still being written, a folder that cannot be listed
+ * or too much to read: nothing is proved either.
+ */
 export function claudeOpenCommand(path: string, tool: string): string | undefined {
-  const open = claudeCalls(path).filter(c => c.name === tool && !c.answered);
-  return open.length === 1 ? open[0]!.command : undefined;
+  const open = new Map<string, { name: string; command?: string }>();
+  let files: string[];
+  try {
+    const dir = join(dirname(path), basename(path, '.jsonl'), 'subagents');
+    files = [path, ...(existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.jsonl')).map(f => join(dir, f)) : [])];
+    if (files.reduce((n, f) => n + statSync(f).size, 0) > PROOF_MAX_BYTES) return undefined;
+  } catch { return undefined; }
+  for (const file of files) {
+    let text: string;
+    try { text = readFileSync(file, 'utf8'); } catch { return undefined; }
+    if (text && !text.endsWith('\n')) return undefined;
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      let e: { type?: string; message?: { content?: unknown } };
+      try { e = JSON.parse(line); } catch { return undefined; }
+      if (!Array.isArray(e.message?.content)) continue;
+      for (const b of e.message!.content as ToolBlock[]) {
+        if (e.type === 'assistant' && b?.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') open.set(b.id, { name: b.name, ...(typeof b.input?.command === 'string' ? { command: b.input.command } : {}) });
+        else if (e.type === 'user' && b?.type === 'tool_result' && typeof b.tool_use_id === 'string') open.delete(b.tool_use_id);
+      }
+    }
+  }
+  const [only, ...more] = [...open.values()];
+  return only && !more.length && only.name === tool ? only.command : undefined;
 }
 
 /** Whether the call `id` has its result in the transcript: the agent took the answer (#35). */
