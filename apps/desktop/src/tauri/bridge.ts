@@ -9,6 +9,7 @@
  *   foreground_is_terminal             whether a terminal window is in front (sounds: « only when the terminal is behind »)
  *   set_tray_labels { open, newSession, dnd, quit }   tray entries in the app's language
  *   voice_status / voice_probe { model } / voice_configure { config } / voice_load / voice_unload / voice_start / voice_stop / voice_cancel / voice_devices / voice_meter { on }   local dictation (Whisper, on this PC)
+ *   voice_meter, voice_download_start and voice_model_delete resolve to Rust's refusal text (or null), as they emit no event for it
  *   voice_download_start { model } / voice_download_pause / voice_download_cancel / voice_model_delete { model } / open_mic_privacy   the model file and the microphone privacy page
  *   events `ledge://voice-state|level|partial|final|download`   dictation progress, level meter, partial and final text, model download
  *   plugin notification                Windows toasts (spec §10)
@@ -113,10 +114,14 @@ export async function voiceDevices(): Promise<DeviceInfo[]> {
   return invoke<DeviceInfo[]>('voice_devices').catch(() => []);
 }
 
-/** Turns the level meter on or off (the settings' microphone test). */
-export function voiceMeter(on: boolean): void {
-  if (!isTauri()) return;
-  void invoke('voice_meter', { on }).catch(() => {});
+/** The text Rust refused with (a rejected invoke arrives as a string), or `null` on success and outside Tauri. */
+const refusal = (e: unknown): string => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e));
+
+/** Turns the level meter on or off (the settings' microphone test). Resolves to why it refused (`mic-blocked`, `no-device`,
+ *  `dictation is off`; no state event follows), `null` when it worked. */
+export async function voiceMeter(on: boolean): Promise<string | null> {
+  if (!isTauri()) return null;
+  return invoke('voice_meter', { on }).then(() => null, refusal);
 }
 
 /** Opens Windows' microphone privacy settings. */
@@ -125,16 +130,18 @@ export function openMicPrivacy(): void {
   void invoke('open_mic_privacy').catch(() => {});
 }
 
-/** Starts, pauses or cancels the model download; a cancel emits no event, so the caller refreshes `voiceStatus`. */
-export function voiceDownload(action: 'start' | 'pause' | 'cancel', model?: ModelId): void {
-  if (!isTauri()) return;
-  if (action === 'start') { if (model) void invoke('voice_download_start', { model }).catch(() => {}); return; }
-  void invoke(action === 'pause' ? 'voice_download_pause' : 'voice_download_cancel').catch(() => {});
+/** Starts, pauses or cancels the model download; a cancel emits no event, so the caller refreshes `voiceStatus`. Resolves to
+ *  why Rust refused (`another download is running`), `null` otherwise. */
+export async function voiceDownload(action: 'start' | 'pause' | 'cancel', model?: ModelId): Promise<string | null> {
+  if (!isTauri()) return null;
+  if (action === 'start') return model ? invoke('voice_download_start', { model }).then(() => null, refusal) : null;
+  return invoke(action === 'pause' ? 'voice_download_pause' : 'voice_download_cancel').then(() => null, refusal);
 }
 
-export function voiceDeleteModel(model: ModelId): void {
-  if (!isTauri()) return;
-  void invoke('voice_model_delete', { model }).catch(() => {});
+/** Deletes a downloaded model; resolves to why Rust refused, `null` on success. */
+export async function voiceDeleteModel(model: ModelId): Promise<string | null> {
+  if (!isTauri()) return null;
+  return invoke('voice_model_delete', { model }).then(() => null, refusal);
 }
 
 /** A dictation event. Never fires outside Tauri; the returned function stops listening, even before the listener is ready. */

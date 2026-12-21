@@ -10,7 +10,7 @@ const events = vi.hoisted(() => ({ listen: vi.fn(), unlisten: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: events.listen }));
 const notification = vi.hoisted(() => ({ isPermissionGranted: vi.fn(), requestPermission: vi.fn(), sendNotification: vi.fn() }));
 vi.mock('@tauri-apps/plugin-notification', () => notification);
-import { foregroundIsTerminal, onVoice, openMicPrivacy, openPty, setTrayLabels, showToast, voiceAvailable, voiceConfigure, voiceDevices, voiceDownload, voiceProbe, voiceStatus } from '../src/tauri/bridge';
+import { foregroundIsTerminal, onVoice, openMicPrivacy, openPty, setTrayLabels, showToast, voiceAvailable, voiceConfigure, voiceDeleteModel, voiceDevices, voiceDownload, voiceMeter, voiceProbe, voiceStatus } from '../src/tauri/bridge';
 
 const inTauri = () => { (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}; };
 afterEach(() => { channels.length = 0; delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__; vi.clearAllMocks(); });
@@ -127,7 +127,10 @@ describe('local dictation', () => {
     expect(await voiceStatus()).toBeNull();
     expect(await voiceProbe('small')).toBeNull();
     expect(await voiceDevices()).toEqual([]);
-    expect(() => { voiceConfigure({ model: 'small', accel: 'cpu', lang: 'auto' }); voiceDownload('start', 'small'); openMicPrivacy(); }).not.toThrow();
+    expect(() => { voiceConfigure({ model: 'small', accel: 'cpu', lang: 'auto' }); openMicPrivacy(); }).not.toThrow();
+    expect(await voiceMeter(true)).toBeNull();
+    expect(await voiceDownload('start', 'small')).toBeNull();
+    expect(await voiceDeleteModel('small')).toBeNull();
     const off = onVoice('partial', () => {});
     expect(() => off()).not.toThrow();
     expect(core.invoke).not.toHaveBeenCalled();
@@ -144,13 +147,26 @@ describe('local dictation', () => {
   it('voiceDownload maps the action to its command', async () => {
     inTauri();
     core.invoke.mockResolvedValue(undefined);
-    voiceDownload('start', 'small');
-    voiceDownload('pause');
-    voiceDownload('cancel');
+    await voiceDownload('start', 'small');
+    await voiceDownload('pause');
+    await voiceDownload('cancel');
     await vi.waitFor(() => expect(core.invoke).toHaveBeenCalledTimes(3));
     expect(core.invoke).toHaveBeenNthCalledWith(1, 'voice_download_start', { model: 'small' });
     expect(core.invoke).toHaveBeenNthCalledWith(2, 'voice_download_pause', undefined);
     expect(core.invoke).toHaveBeenNthCalledWith(3, 'voice_download_cancel', undefined);
+  });
+
+  it('a refusal from Rust surfaces as its text, success as null', async () => {
+    inTauri();
+    core.invoke.mockRejectedValueOnce('mic-blocked');
+    expect(await voiceMeter(true)).toBe('mic-blocked');
+    expect(core.invoke).toHaveBeenCalledWith('voice_meter', { on: true });
+    core.invoke.mockRejectedValueOnce('another download is running');
+    expect(await voiceDownload('start', 'turbo')).toBe('another download is running');
+    core.invoke.mockRejectedValueOnce('boom');
+    expect(await voiceDeleteModel('small')).toBe('boom');
+    core.invoke.mockResolvedValueOnce(undefined);
+    expect(await voiceMeter(false)).toBeNull();
   });
 
   it('onVoice listens on ledge://voice-partial and unsubscribes', async () => {
