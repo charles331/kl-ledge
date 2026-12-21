@@ -323,3 +323,14 @@ describe('a shell command (« ! ») on the phone', () => {
     expect(toPhoneThread([shell({ output: 'o'.repeat(10_000) })]).cut).toEqual(['s1']);
   });
 });
+
+// Issue #160: the phone files a session by its origin as the desktop does: a worktree outside the project's folders.
+describe('atelierOf by origin (#160)', () => {
+  it('files a local worktree of a project repository, never a fork', async () => {
+    const { atelierOf } = await import('../src/mobile/project.js');
+    const projects = { projects: [{ id: 'ledge', name: 'Ledge', color: 'blue' as const, description: '', repos: [{ machine: 'local', path: '/w/ledge', origin: 'github.com/kl-ledge/ledge' }] }], rules: [] };
+    const s = (repoId: string) => ({ id: 's1', cwd: '/w/wt/feat', repoId, repoPath: '/w/ledge' }) as unknown as Session;
+    expect(atelierOf(s('github.com/kl-ledge/ledge'), projects).projectId).toBe('ledge');
+    expect(atelierOf(s('github.com/dev/ledge'), projects).projectId).toBeUndefined();
+  });
+});
