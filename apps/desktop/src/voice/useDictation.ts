@@ -42,13 +42,13 @@ export interface DictationOptions {
  */
 let owner: object | null = null;
 
-interface Combo { ctrl: boolean; alt: boolean; shift: boolean; meta: boolean; key: string }
+export interface Combo { ctrl: boolean; alt: boolean; shift: boolean; meta: boolean; key: string }
 
 const MODIFIERS: Record<string, keyof Omit<Combo, 'key'>> = { ctrl: 'ctrl', control: 'ctrl', alt: 'alt', shift: 'shift', meta: 'meta', win: 'meta', cmd: 'meta' };
 const MODIFIER_KEY: Record<keyof Omit<Combo, 'key'>, string> = { ctrl: 'Control', alt: 'Alt', shift: 'Shift', meta: 'Meta' };
 
 /** Reads a shortcut written as in Settings, such as `Ctrl+Space`. */
-function parseCombo(text: string): Combo {
+export function parseCombo(text: string): Combo {
   const combo: Combo = { ctrl: false, alt: false, shift: false, meta: false, key: '' };
   for (const part of text.split('+').map(p => p.trim()).filter(Boolean)) {
     const mod = MODIFIERS[part.toLowerCase()];

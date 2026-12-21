@@ -25,7 +25,7 @@ describe('the Settings page', () => {
     expect(tab('General')).toHaveAttribute('aria-current', 'page');
     expect(nav().getAllByRole('button', { current: 'page' })).toHaveLength(1);
     expect(nav().getAllByRole('button').map(b => b.textContent)).toEqual([
-      'General', 'Workspace', 'Appearance', 'Island', 'Notifications', 'Sounds', 'Machines', 'Mobile access', 'Projects', 'Notes', 'Keyboard shortcuts', 'About'
+      'General', 'Workspace', 'Appearance', 'Island', 'Notifications', 'Sounds', 'Dictationnew', 'Machines', 'Mobile access', 'Projects', 'Notes', 'Keyboard shortcuts', 'About'
     ]);
   });
 

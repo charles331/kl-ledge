@@ -342,6 +342,10 @@ Photo de profil, thème (Galet clair, Signal sombre), couleur d'accent, échelle
 
 Marche ou arrêt, volume et bouton de test, catégories de sons, « Seulement quand le terminal est derrière ».
 
+##### Dictée (`dictation`)
+
+La dictée locale : la voix est transcrite par Whisper sur ce PC, rien n'est enregistré ni envoyé. Désactivée par défaut ; l'activer demande de choisir le modèle (Précis, 1,6 Go, recommandé, ou Léger, 490 Mo) et le télécharge une fois dans `%LOCALAPPDATA%\Ledge\models` (Pause, Annuler, Réessayer). Prête, elle se règle : changer ou supprimer le modèle, carte graphique ou processeur, la touche à maintenir pour parler (`Ctrl+Espace` par défaut), le clic sur le micro (marche / arrêt ou maintenir), la langue, le micro et son niveau, « Envoyer en relâchant », et le vocabulaire à bien écrire. La dictée marche dans le champ de réponse et le champ de lancement, jamais dans un terminal. Y renvoyer l'utilisateur quand le micro du champ est grisé ou dit que le modèle manque.
+
 ##### Machines (`machines`)
 
 La machine locale (WSL) et les serveurs SSH : « Ajouter une machine » (un alias `Host` de `~/.ssh/config`), Tester, Modifier, Retirer. Y renvoyer l'utilisateur pour suivre des agents sur un serveur.

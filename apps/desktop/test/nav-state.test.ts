@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { Projects, Session } from '@ledge/protocol';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
-import { initialNav, navReducer, reconcile, type NavState } from '../src/nav/state';
+import { initialNav, navReducer, reconcile, SECTIONS, type NavState } from '../src/nav/state';
 import { loadOverview, saveOverview, type Overview } from '../src/nav/overview';
 
 const o: Overview = { view: 'atelier', helpers: true, paused: false };
@@ -11,6 +11,11 @@ const sess = (id: string, extra: Partial<Session> = {}) => fakeSession(id, { mac
 
 describe('nav state', () => {
   beforeEach(() => localStorage.clear());
+
+  it('dictation sits between sounds and machines', () => {
+    const i = SECTIONS.indexOf('dictation');
+    expect(SECTIONS.slice(i - 1, i + 2)).toEqual(['sounds', 'dictation', 'machines']);
+  });
 
   it('starts on the atelier (lot 12c: no home view), even when a list view was stored', () => {
     expect(s0).toEqual({ place: { kind: 'overview', view: 'atelier', project: 'all' }, modal: null, helpers: true, paused: false });

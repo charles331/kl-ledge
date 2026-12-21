@@ -30,6 +30,8 @@ import { mobileRecovery } from './recovery';
 import { EscapeLayersContext, escapeLayers, type EscapeLayers } from './escape';
 import { inactive, useShortcutsStatus } from './globalShortcuts';
 import { MIC } from '../voice/MicButton';
+import { setDictationPrefs, useDictationPrefs } from '../voice/prefs';
+import { Dictation } from './Dictation';
 
 /** What the sections receive from the shell: the app's toast (`saved` says « Setting saved · … » once a change is accepted,
  *  in `lang` when given), the fleet, its client (what a machine says of its folders) and its machines, the projects, the island's settings
@@ -84,8 +86,7 @@ function SectionBody({ section, ctx }: { section: SectionId; ctx: SettingsContex
   if (section === 'island') return <Island ctx={ctx} />;
   if (section === 'notifications') return <Notifications ctx={ctx} />;
   if (section === 'sounds') return <Sounds ctx={ctx} />;
-  // Placeholder until Task 10 of the voice dictation plan builds the section: the mic's link lands here meanwhile.
-  if (section === 'dictation') return <></>;
+  if (section === 'dictation') return <Dictation ctx={ctx} />;
   if (section === 'machines') return <Machines ctx={ctx} />;
   if (section === 'mobile') return <Mobile ctx={ctx} />;
   if (section === 'projects') return <Projects ctx={ctx} />;
@@ -107,6 +108,9 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
   // Espace de travail is the IDE's: switched off, the nav is today's, and a page left on it (the switch turned off there) shows General.
   const section: SectionId = asked;
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [section]);
+  // Dictation wears « nouveau » until it was visited: the pill stays while the section is open (board 1) and goes once it is left.
+  const dictationSeen = useDictationPrefs().prefs.seen;
+  useEffect(() => { if (section === 'dictation') return () => { setDictationPrefs({ seen: true }); }; }, [section]);
   const { dispatch } = ctx;
   // As the sidebar's gear inside Settings: the chat closes, then Escape takes the place back.
   const back = () => { dispatch({ type: 'escape' }); };
@@ -138,7 +142,7 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
           return (
             <button key={id} type="button" className={id === section ? 'settings-tab active' : 'settings-tab'} aria-current={id === section ? 'page' : undefined}
               onClick={() => dispatch({ type: 'settings', section: id })}>
-              <Icon d={SECTION_ICONS[id]} size={15} /><span>{t.sections[id]}</span>{note && <b className="side-alert" role="img" aria-label={note} />}
+              <Icon d={SECTION_ICONS[id]} size={15} /><span>{t.sections[id]}</span>{id === 'dictation' && !dictationSeen && <b className="settings-new">{s.dictation.newPill}</b>}{note && <b className="side-alert" role="img" aria-label={note} />}
               {id === 'mobile' && mobileAsks(ctx.mobile, pairingOpen) && <b className="side-alert mob-ask" role="img" aria-label={s.mobileAsks} />}
               {id === 'mobile' && recoveryPoints.length > 0 && <b className="side-alert" role="img" aria-label={recoveryPoints.length === 1 ? s.mobileRecovery[recoveryPoints[0]!] : s.mobileRecovery.several(recoveryPoints.length)} />}
             </button>

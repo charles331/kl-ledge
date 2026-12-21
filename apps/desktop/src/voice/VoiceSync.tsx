@@ -56,7 +56,7 @@ export function VoiceSync({ sessions, projects }: { sessions: readonly Session[]
   const available = status?.available === true;
   useEffect(() => {
     if (!enabled) {
-      if (loadedAs.current) { voiceUnload(); statusStale.current = true; }
+      if (loadedAs.current) { void voiceUnload(); statusStale.current = true; }
       loadedAs.current = null;
       return;
     }

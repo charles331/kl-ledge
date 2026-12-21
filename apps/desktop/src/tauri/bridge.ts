@@ -89,9 +89,10 @@ export function voiceLoad(): void {
   void invoke('voice_load').catch(() => {});
 }
 
-export function voiceUnload(): void {
+/** Unloads the model; resolves once the shell has let go of it (Settings waits for that before deleting the file). */
+export async function voiceUnload(): Promise<void> {
   if (!isTauri()) return;
-  void invoke('voice_unload').catch(() => {});
+  await invoke('voice_unload').catch(() => {});
 }
 
 export function voiceStart(): void {

@@ -5,7 +5,7 @@ export type View = 'atelier';
 /** 'all', 'none' (Sans projet) or a project id. */
 export type ProjectFilter = string;
 export type SectionId = 'general' | 'workspace' | 'appearance' | 'island' | 'notifications' | 'sounds' | 'dictation' | 'machines' | 'mobile' | 'projects' | 'notes' | 'shortcuts' | 'about';
-export const SECTIONS: readonly SectionId[] = ['general', 'workspace', 'appearance', 'island', 'notifications', 'sounds', 'machines', 'mobile', 'projects', 'notes', 'shortcuts', 'about'];
+export const SECTIONS: readonly SectionId[] = ['general', 'workspace', 'appearance', 'island', 'notifications', 'sounds', 'dictation', 'machines', 'mobile', 'projects', 'notes', 'shortcuts', 'about'];
 /** A dialog of the OpenRig page to open on arrival (docs/mockups/ledge-sidebar-tidy.html): the rig launch form, or a running rig's seats. */
 export type OpenRigOpen = { launch: true } | { reseat: string };
 

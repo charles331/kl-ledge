@@ -390,3 +390,69 @@ input[type=color]{width:34px;height:32px;padding:2px;border-radius:var(--radius-
 .set-account-state.warn > span { color: var(--warning); }
 .set-account-state.warn small { font-size: 12px; color: var(--muted-foreground); }
 @media (max-width: 700px) { .set-account { grid-template-columns: 1fr auto; } .set-account-state { grid-column: 1 / -1; } }
+
+/* Settings › Dictation (docs/mockups/voice-dictation, boards 1 to 4b). */
+.settings-new{margin-left:auto;font-size:10.5px;font-weight:500;line-height:16px;padding:0 6px;border-radius:999px;color:var(--sidebar-primary);border:1px solid color-mix(in srgb,var(--sidebar-primary) 40%,transparent)}
+.dict-facts{list-style:none;margin:0;padding:0}
+.dict-facts li{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--border)}
+.dict-fact-icon{flex:none;width:28px;height:28px;border-radius:8px;background:var(--muted);color:var(--muted-foreground);display:grid;place-items:center}
+.dict-fact-text{font-size:12.5px;line-height:18px;color:var(--muted-foreground)}
+.dict-fact-text strong{color:var(--foreground);font-weight:500}
+.dict-facts code,.set-footnote code,.dict-details code{font:11px 'Geist Mono',monospace;color:var(--foreground);background:var(--well);border:1px solid var(--border);border-radius:4px;padding:0 4px}
+.dict-keys{display:inline-flex;gap:4px}
+.dict-ok{display:inline-flex;align-items:center;gap:4px;color:var(--success)}
+.dict-ok svg{flex:none}
+.dict-danger{color:var(--danger-text)!important;border-color:color-mix(in srgb,var(--danger-text) 35%,transparent)!important;background:transparent!important}
+.dict-link{padding:0;border:0;background:none;color:var(--sidebar-primary);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.dict-recording{font-size:12px;color:var(--muted-foreground)}
+.dict-select{width:auto;max-width:240px;height:32px;font-size:12.5px}
+.dict-later>.set-row:first-of-type{border-top:0}
+/* The download: a row of the card (board 3), or a block in a well under the Model row (board 4b). */
+.dict-progress{display:flex;flex-direction:column;gap:10px;padding:14px 0;border-top:1px solid var(--border)}
+.dict-progress.block{gap:8px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--well)}
+.dict-progress-top,.dict-switch-top{display:flex;align-items:center;gap:12px}
+.dict-progress-top .ledge-btn,.dict-switch-top .ledge-btn{flex-shrink:0}
+.dict-progress-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dict-progress-title{font-size:13px;font-weight:500}
+.dict-progress.block .dict-progress-title{font-size:12.5px}
+.dict-progress-sub,.dict-progress-note{font-size:12px;color:var(--muted-foreground)}
+.dict-progress-sub.bad{color:var(--danger-text)}
+.dict-bar{height:6px;border-radius:999px;background:var(--muted);overflow:hidden}
+.dict-bar i{display:block;height:100%;border-radius:999px;background:var(--sidebar-primary)}
+.dict-switch{gap:10px}
+.dict-switch-top .ledge-btn:disabled{opacity:.45}
+/* The microphone's level beside its list: green to the level, grey past it. */
+.dict-meter{display:inline-flex;align-items:flex-end;gap:2px;height:16px}
+.dict-meter i{display:block;width:3px;border-radius:2px;background:var(--muted)}
+.dict-meter i.on{background:var(--success)}
+.dict-meter.off{opacity:.45}
+.dict-chips{display:flex;flex-wrap:wrap;gap:6px}
+.dict-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 6px 0 10px;border-radius:7px;background:var(--muted);border:1px solid var(--input);font:12px 'Geist Mono',monospace;color:var(--foreground)}
+.dict-chip button{width:18px;height:18px;border:0;padding:0;border-radius:4px;background:transparent;color:var(--muted-foreground);display:grid;place-items:center;cursor:pointer}
+.dict-chip button:hover{color:var(--foreground);background:var(--accent)}
+.dict-chip.names{padding:0 10px;background:transparent;border-style:dashed;color:var(--muted-foreground)}
+.dict-add{height:26px;width:150px;box-sizing:border-box;padding:0 10px;border-radius:7px;border:1px solid var(--input);background:var(--well);color:var(--foreground);font:12px Geist,sans-serif}
+/* Board 2: the confirmation before a download. */
+.modal.dict-confirm{width:480px;padding:22px 22px 18px;border-radius:16px;display:flex;flex-direction:column;gap:14px}
+.dict-confirm:focus{outline:none}
+.dict-confirm-head{display:flex;gap:12px;align-items:center}
+.dict-confirm-head h2{margin:0;font-size:15px;font-weight:600}
+.dict-confirm-icon{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;color:var(--sidebar-primary);background:color-mix(in srgb,var(--sidebar-primary) 16%,transparent)}
+.dict-confirm-intro{margin:0;font-size:12.5px;line-height:19px;color:var(--muted-foreground)}
+.dict-models{display:flex;flex-direction:column;gap:8px}
+.dict-models-label{font-size:12px;font-weight:500}
+.dict-model{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;border:1px solid var(--input);cursor:pointer}
+.dict-model.on{border-color:var(--sidebar-primary);background:color-mix(in srgb,var(--sidebar-primary) 7%,transparent)}
+.dict-model input{accent-color:var(--sidebar-primary);margin:2px 0 0}
+.dict-model-copy{display:flex;flex-direction:column;gap:2px}
+.dict-model-name{font-size:12.5px;font-weight:500}
+.dict-recommended{color:var(--sidebar-primary)}
+.dict-model-desc{font-size:12px;color:var(--muted-foreground)}
+.dict-details{margin:0}
+.dict-details>div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-top:1px solid var(--border);font-size:12.5px}
+.dict-details dt{color:var(--muted-foreground)}
+.dict-details dd{margin:0;text-align:right}
+.dict-confirm-warn{margin:0;display:flex;gap:8px;font-size:12px;line-height:18px;color:var(--warning)}
+.dict-confirm-warn svg{flex:none;margin-top:1px}
+.dict-confirm-warn.bad{color:var(--danger-text)}
+.dict-confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
