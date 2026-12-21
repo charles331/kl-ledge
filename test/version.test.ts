@@ -55,7 +55,7 @@ describe('version', () => {
   const run = (dir: string, v: string) =>
     spawnSync('node', [join(ROOT, 'scripts/set-version.mjs'), v], { cwd: dir, env: { ...process.env, LEDGE_VERSION_ROOT: dir }, encoding: 'utf8' });
 
-  it('stamps all ten targets, once each', () => {
+  it('stamps all twelve targets, once each', () => {
     const dir = copyTree();
     const r = run(dir, 'v9.9.9');
     expect(r.status).toBe(0);
