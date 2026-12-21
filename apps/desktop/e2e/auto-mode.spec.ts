@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import type { Session, ThreadItem } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session } from './daemon';
+import { realFonts } from './fonts';
 
 // « Autoriser et passer en mode auto » (docs/mockups/ledge-claude-auto-mode.md §2.1, approved 1a 2a 3a): Rex's command
 // dialog offers it, Mila's file dialog does not, Ivo already chose it. The mockup's invented sessions and commands.
@@ -31,19 +32,6 @@ const ivo = (fr: boolean): ThreadItem[] => {
     { kind: 'reply', id: 'i9', at: at(-1330), turn: 1, text: fr ? 'Les 9 dépendances mineures sont à jour et les 216 tests passent.' : 'The 9 minor dependencies are up to date and the 216 tests pass.' }
   ];
 };
-
-/** Geist and Geist Mono as Desktop gets them from Google Fonts (index.html), from the mobile app's @fontsource copies: the
- *  fixtures answer Google Fonts with nothing, and a wider system font would wrap a row the mockup keeps on one line. */
-const FONT = (pkg: string, file: string) => readFileSync(new URL(`../../mobile/node_modules/@fontsource-variable/${pkg}/files/${file}`, import.meta.url));
-const GEIST = FONT('geist', 'geist-latin-wght-normal.woff2');
-const GEIST_MONO = FONT('geist-mono', 'geist-mono-latin-wght-normal.woff2');
-async function realFonts(page: Page): Promise<void> {
-  await page.route(/fonts\.googleapis\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body:
-    "@font-face { font-family: 'Geist'; font-style: normal; font-weight: 100 900; src: url(https://fonts.gstatic.com/geist.woff2) format('woff2'); }\n" +
-    "@font-face { font-family: 'Geist Mono'; font-style: normal; font-weight: 100 900; src: url(https://fonts.gstatic.com/geist-mono.woff2) format('woff2'); }" }));
-  await page.route(/fonts\.gstatic\.com\/geist\.woff2/, r => r.fulfill({ status: 200, contentType: 'font/woff2', body: GEIST }));
-  await page.route(/fonts\.gstatic\.com\/geist-mono\.woff2/, r => r.fulfill({ status: 200, contentType: 'font/woff2', body: GEIST_MONO }));
-}
 
 /** Desktop runs on Windows only: with Google Fonts out of reach, `Geist, system-ui` falls to Segoe UI there. Read from this
  *  machine's Windows install (WSL), never kept in the repository, and served under Geist's name so the stack lands on it. */
@@ -108,7 +96,7 @@ for (const [theme, lang] of [['dark', 'fr'], ['light', 'fr'], ['dark', 'en'], ['
   test(`Ivo chose auto mode: his thread reads « Autorisé · mode auto » (${theme}, ${lang})`, async ({ page }) => {
     await open(page, theme, lang, 'Ivo');
     const decisions = page.locator('.cw-decision');
-    await expect(decisions.first().locator('.decision-chip b')).toHaveText(fr ? 'Autorisé · mode auto' : 'Allowed · auto mode');
+    await expect(decisions.first().locator('.dc-head b')).toHaveText(fr ? 'Autorisé · mode auto' : 'Allowed · auto mode');
     await expect(decisions.first()).toContainText('pnpm --filter @paradow/ledge-relay up');
     if (process.env.SHOTS) {
       const first = (await decisions.first().boundingBox())!, end = (await decisions.last().boundingBox())!, col = (await page.locator('.cw-col').first().boundingBox())!;

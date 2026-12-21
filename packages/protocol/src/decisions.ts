@@ -45,6 +45,17 @@ export const offersAutoMode = (p: Pick<Pending, 'kind' | 'autoMode'> | undefined
 /** What an offered « always » grants, so every front names it the same: Desktop's button and title, the phone's card. */
 export type AlwaysScope = 'project' | 'edits' | 'session' | 'plan';
 
+/** What a decision of the thread granted, for its card (issue #64): `once` an `accept`, `auto` an `accept` that switched the
+ *  session to auto mode, else what its « always » grants (alwaysScope). Nothing for a refusal, an auto-mode refusal, or no
+ *  decision. `tool` is the session's agent; the item's own `tool` (ExitPlanMode for a plan) says what was asked. */
+export type DecisionScope = 'once' | 'auto' | AlwaysScope;
+export function decisionScope(tool: Tool, item: { tool: string; decision?: string; toAuto?: true; auto?: true }): DecisionScope | undefined {
+  if (item.auto) return undefined;
+  if (item.decision === 'accept') return item.toAuto ? 'auto' : 'once';
+  if (item.decision !== 'always') return undefined;
+  return alwaysScope(tool, { kind: item.tool === 'ExitPlanMode' ? 'plan' : 'permission', tool: item.tool });
+}
+
 /** Claude Code's file tools: their « always » turns on accept-edits for the whole session. */
 const EDIT_TOOLS: ReadonlySet<string> = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 

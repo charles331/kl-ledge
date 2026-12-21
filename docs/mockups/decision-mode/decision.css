@@ -1,0 +1,51 @@
+/* To build (issue #64): the decision card, on the person's side with the bubbles' corner; green for allowed and approved,
+   red for denied, no colour for « Répondu dans le terminal ». */
+.dm-row { align-items: flex-end; }
+.dm-card { --tone: var(--success); display: flex; flex-direction: column; gap: 6px; width: min(520px, 82%); padding: 9px 12px 8px; border: 1px solid color-mix(in srgb, var(--tone) 35%, var(--at-line2)); border-radius: 14px 14px 5px 14px; background: color-mix(in srgb, var(--tone) 7%, var(--at-pane)); font-size: 12.5px; line-height: 18px; color: var(--at-ink); }
+.dm-card[data-tone=bad] { --tone: var(--danger-text); }
+.dm-card[data-tone=none] { border-color: var(--at-line2); background: var(--at-pane); }
+.dm-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dm-head b { font-weight: 600; color: var(--tone); }
+.dm-card[data-tone=none] .dm-head b, .dm-card[data-tone=none] .dm-mark { color: var(--at-ink2); }
+.dm-mark { display: inline-flex; color: var(--tone); }
+.dm-what, .dm-from { color: var(--at-ink2); }
+.dm-textbox { padding: 6px 9px; border-radius: 8px; background: var(--at-well); }
+.dm-text { display: block; background: none; font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--at-ink); }
+.dm-text.folded { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dm-plan { margin: 0; font-weight: 500; }
+.dm-link { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--at-ink2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.dm-link:hover { color: var(--at-ink); }
+.dm-more { align-self: flex-start; }
+.dm-note { padding: 6px 9px; border-left: 2px solid color-mix(in srgb, var(--tone) 50%, transparent); }
+.dm-note small { display: block; font-size: 11px; color: var(--at-ink2); }
+.dm-note p { margin: 2px 0 0; white-space: pre-wrap; }
+.dm-foot { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--at-line); font-size: 12px; color: var(--at-ink2); }
+.dm-scope { display: inline-flex; align-items: center; gap: 5px; }
+.dm-gauge { display: inline-flex; color: var(--danger-text); }
+.dm-sp { flex: 1; }
+
+/* A change of mode: the line « Rattacher à Ledge » draws across the thread, with the mode's mark. */
+.dm-mode-line > span { display: inline-flex; align-items: center; gap: 6px; }
+.dm-mode-mark { display: inline-flex; color: var(--foreground); }
+
+/* The mode in the reply field's footer: a small mark and the name, no colour. */
+.dm-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border: 1px solid transparent; border-radius: 6px; background: none; font: inherit; font-size: 12px; color: var(--muted-foreground); cursor: pointer; white-space: nowrap; }
+.dm-chip:hover, .dm-chip[aria-expanded=true] { border-color: var(--border); color: var(--foreground); }
+.dm-chip.ro { cursor: default; }
+.dm-chip.ro:hover { border-color: transparent; color: var(--muted-foreground); }
+.dm-menu { position: fixed; z-index: 2000; width: 340px; padding: 5px; border: 1px solid var(--border); border-radius: 10px; background: var(--popover); color: var(--foreground); box-shadow: 0 12px 32px rgb(0 0 0/.28); }
+.dm-opt { display: grid; grid-template-columns: 22px 1fr 16px; align-items: start; gap: 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: 7px; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.dm-opt:hover, .dm-opt[aria-selected=true] { background: color-mix(in srgb, var(--foreground) 7%, transparent); }
+.dm-opt-mark { display: inline-flex; padding-top: 1px; color: var(--foreground); }
+.dm-opt-text b { display: block; font-size: 13px; font-weight: 500; }
+.dm-opt-text small { display: block; font-size: 12px; line-height: 17px; color: var(--muted-foreground); }
+.dm-opt-check { font-size: 13px; color: var(--foreground); }
+.dm-scrim { position: fixed; inset: 0; z-index: 2100; display: grid; place-items: center; background: rgb(0 0 0/.45); }
+.dm-dialog { width: 420px; padding: 20px 22px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--popover); color: var(--foreground); box-shadow: 0 24px 60px rgb(0 0 0/.35); }
+.dm-dialog-mark { display: inline-flex; color: var(--danger-text); }
+.dm-dialog h2 { margin: 8px 0 6px; font-size: 16px; font-weight: 600; }
+.dm-dialog p { margin: 0; font-size: 13.5px; line-height: 20px; color: var(--muted-foreground); }
+.dm-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.dm-btn { height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; }
+.dm-btn.ghost { border: 1px solid var(--border); background: none; color: var(--foreground); }
+.dm-btn.primary { border: 1px solid transparent; background: var(--primary); color: var(--primary-foreground); }

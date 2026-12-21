@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { TRANSMISSION_OPS } from './tasks.js';
 import { ATTACHMENTS_MAX, AttachmentRefSchema } from './attachments.js';
 import { RigInfoSchema } from './rigMessages.js';
-import { DecidedBySchema } from './decisions.js';
+import { DecidedBySchema, NOTE_MAX } from './decisions.js';
 import { PeerDroppedSchema, PeerHeldSchema } from './peerRefs.js';
 
 /** Native session tracking (spec 2026-10-13 §3): what a session's thread is made of. */
@@ -17,7 +17,9 @@ export type FileChange = z.infer<typeof FileChangeSchema>;
 /** `turn` counts the prompts so far (0 before the first); `helperId` marks an item of a subagent's own thread. */
 const base = { id: z.string().min(1), at: z.string().datetime(), turn: z.number().int().nonnegative(), helperId: z.string().optional() };
 export const ThreadItemSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('prompt'), ...base, text: z.string(), images: z.array(AttachmentRefSchema).optional() }),
+  /** `noteOf`: the prompt is the note typed with a refusal from Ledge (the harness takes it as the next prompt), that
+   *  permission item's id: a front that shows the note on the refusal need not show it twice (issue #64). */
+  z.object({ kind: z.literal('prompt'), ...base, text: z.string(), images: z.array(AttachmentRefSchema).optional(), noteOf: z.string().optional() }),
   z.object({ kind: z.literal('message'), ...base, text: z.string() }),
   /** `id` is the harness's tool_use_id when it gives one, so the result updates the same row; `byClose`: a question
    *  dismissed by Ledge closing the session. */
@@ -27,9 +29,13 @@ export const ThreadItemSchema = z.discriminatedUnion('kind', [
   /** `unknown`: answered in the terminal, the daemon only saw the prompt go away; `always`: allowed and not asked again;
    *  `byClose`: denied by Ledge closing the session; `by`: who answered it from Ledge (the PC or a device, its name then);
    *  `auto`: Claude Code's auto mode refused it (a `deny` nobody was asked for), `reason` the one it gave; `toAuto`: allowed
-   *  with the session switched to auto mode (an `accept`: an older reader reads « allowed »). */
+   *  with the session switched to auto mode (an `accept`: an older reader reads « allowed »).
+   *  Issue #64's decision card: `note`, the note Ledge typed with a `deny`; `terminal`, no decision came from Ledge and the
+   *  request is over (its action ran, or its turn ended): answered in the terminal, `decision` left unset so an older
+   *  reader shows nothing new; `toolId`, the tool item of the action asked for, when the daemon could tell which. */
   z.object({ kind: z.literal('permission'), ...base, tool: z.string(), text: z.string(), decision: z.enum(['accept', 'deny', 'always', 'unknown']).optional(), byClose: z.literal(true).optional(), by: DecidedBySchema.optional(),
-    auto: z.literal(true).optional(), reason: z.string().max(300).optional(), toAuto: z.literal(true).optional() }),
+    auto: z.literal(true).optional(), reason: z.string().max(300).optional(), toAuto: z.literal(true).optional(),
+    note: z.string().max(NOTE_MAX).optional(), terminal: z.literal(true).optional(), toolId: z.string().optional() }),
   z.object({ kind: z.literal('reply'), ...base, text: z.string() }),
   /** A command the person ran in the harness's shell mode (a prompt starting with `!`, Claude Code and Codex): it never
    *  reached the model as a prompt, but its output joins the agent's context. Read from the transcript (Claude's
