@@ -4,9 +4,9 @@ import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, fakeRemote, session } from './daemon';
 import { installCursor, Pointer, record } from './zz-rec';
 
-// « What's up ? » 0.81.0, item `remote-projects` (#160: #179 and #185, docs/mockups/ledge-remote-projects.html and
+// « What's up ? » 0.81.1, item `remote-projects` (#160: #179 and #185, docs/mockups/ledge-remote-projects.html and
 // ledge-same-repo-machines.html). Master copy: it runs from apps/desktop/e2e/ (docs/whats-up/README.md, « Recording »):
-//   V=0.81.0 ID=remote-projects E2E=apps/desktop/e2e
+//   V=0.81.1 ID=remote-projects E2E=apps/desktop/e2e
 //   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
 //   ZZ_OUT=$PWD/docs/whats-up/$V/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-$ID.spec.ts --workers=1
 //   rm -f $E2E/zz-rec.ts $E2E/zz-whats-up-$ID.spec.ts

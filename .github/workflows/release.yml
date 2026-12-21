@@ -281,9 +281,10 @@ jobs:
 
   # Trusted Publishing: npm accepts the workflow's OIDC identity (id-token: write) instead of a token. It needs npm 11.5.1
   # or later, newer than the one Node ships. It publishes the tarballs `checks` packed, once the installer is built.
+  # A dry run runs the same publish with --dry-run, so a command that cannot publish fails there, before a tag does.
+  # npm reads `dir/file.tgz` as GitHub's `owner/repo` shorthand: a tarball path starts with `./`.
   npm:
     needs: [version, checks, windows-build]
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -307,9 +308,11 @@ jobs:
       - name: Publish the daemon
         run: |
           set -euo pipefail
+          tgz="./npm-packages/paradow-ledge-$NPM_VERSION.tgz"
+          if [ "$PUBLISH" != "true" ]; then npm publish "$tgz" --access public --tag "$DIST_TAG" --dry-run; exit 0; fi
           # A re-run of the same tag must not fail on a version npm already has.
           if npm view "@paradow/ledge@$NPM_VERSION" version >/dev/null 2>&1; then echo "@paradow/ledge@$NPM_VERSION already published"; exit 0; fi
-          npm publish "npm-packages/paradow-ledge-$NPM_VERSION.tgz" --access public --provenance --tag "$DIST_TAG"
+          npm publish "$tgz" --access public --provenance --tag "$DIST_TAG"
       # The relay is licensed (PolyForm Noncommercial 1.0.0); scripts/relay-pack.mjs still refuses an UNLICENSED one. Its
       # one-time owner action: publish the first version by hand and add the Trusted Publisher on npm, so the workflow can
       # publish the next ones. See apps/relay/README.md.
@@ -321,13 +324,15 @@ jobs:
           if [ "$publishable" != "true" ]; then
             echo "@paradow/ledge-relay not published: no licence yet"; exit 0
           fi
+          tgz="./npm-packages/paradow-ledge-relay-$NPM_VERSION.tgz"
+          if [ "$PUBLISH" != "true" ]; then npm publish "$tgz" --access public --tag "$DIST_TAG" --dry-run; exit 0; fi
           if npm view "@paradow/ledge-relay@$NPM_VERSION" version >/dev/null 2>&1; then echo "@paradow/ledge-relay@$NPM_VERSION already published"; exit 0; fi
-          npm publish "npm-packages/paradow-ledge-relay-$NPM_VERSION.tgz" --access public --provenance --tag "$DIST_TAG"
+          npm publish "$tgz" --access public --provenance --tag "$DIST_TAG"
 
   # Writes the GitHub release from what `windows-build` signed. It can write releases and never sees the signing key.
+  # A dry run writes the notes, the manifest and the gh arguments the same way and checks them, without calling gh.
   github-release:
     needs: [version, checks, windows-build]
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -393,7 +398,16 @@ jobs:
             $assets = @($desktopExe, "$desktopExe.sig", $desktopLatest, 'latest-desktop.json', 'ledge-mobile-build.json')
           }
           # A pre-release is never the latest: installed Ledge Desktops and the site's button keep the last final release.
-          $kind = if ($prerelease) { @('--prerelease', '--latest=false') } else { @('--latest') }
+          # Wrapped in @(): an `if` statement's output is unrolled, so a single flag would come back as a string, and
+          # @kind would then splat it one character at a time (gh read `-` as an asset: « no matches found for `-` »).
+          $kind = @(if ($prerelease) { '--prerelease'; '--latest=false' } else { '--latest' })
+          if ($kind -isnot [array] -or ($kind | Where-Object { $_ -notlike '--*' })) { throw "gh release flags are not a list of flags: $kind" }
+          $missing = @($assets | Where-Object { -not (Test-Path $_) })
+          if ($missing.Count -gt 0) { throw "release assets missing: $($missing -join ', ')" }
+          if ($env:PUBLISH -ne 'true') {
+            Write-Output "Dry run: gh release create $env:TAG $($assets -join ' ') --title '$title' --notes-file notes.md --verify-tag $($kind -join ' ')"
+            exit 0
+          }
           # PowerShell does not stop on a failing command, and the step's result is the last one's: each is checked, so a
           # failed upload cannot pass for a published release (the job production waits on this one).
           gh release view $env:TAG *> $null
@@ -410,7 +424,7 @@ jobs:
       # answer once the release is out. --retry covers the short delay before a new asset is served. This reports a
       # broken URL, it cannot prevent it: the fix is a new release or editing this one by hand.
       - name: Check the manifest and its installer answer
-        if: env.PRERELEASE != 'true'
+        if: env.PUBLISH == 'true' && env.PRERELEASE != 'true'
         shell: bash
         run: |
           set -euo pipefail

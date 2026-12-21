@@ -4,7 +4,9 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
-## 0.81.0 - 2026-12-21
+## 0.81.1 - 2026-12-21
+
+La 0.81.0 n'a jamais été publiée (sa publication a échoué) : ses nouveautés arrivent avec cette version.
 
 ### Nouveautés
 
@@ -23,3 +25,7 @@ Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 ### Corrections
 
 - L'île prend le thème de Desktop, et Ctrl Alt T change les deux.
+
+## 0.81.0 - 2026-12-21
+
+Jamais publiée : sa publication a échoué. Ses nouveautés sont dans la 0.81.1.
