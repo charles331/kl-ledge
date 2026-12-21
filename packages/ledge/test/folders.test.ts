@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { listFolder, createFolder, gitBranchOf } from '../src/daemon/folders.js';
 import { inspectRepos } from '../src/daemon/repos.js';
 import { readOrigin } from '../src/daemon/scan.js';
@@ -155,9 +155,23 @@ describe('readOrigin (#160 review)', () => {
     expect(await readOrigin(join(root, 'missing'))).toBeUndefined();
     expect(await readOrigin(root)).toBeUndefined();
     // git failing, missing or too slow: undefined, never null.
-    expect(await readOrigin(repo, async () => ({ code: 128, stdout: '' }))).toBeUndefined();
-    expect(await readOrigin(repo, async () => ({ code: null, stdout: '' }))).toBeUndefined();
+    const answers = (revParse: number | null, config: { code: number | null; stdout: string }) => async (_: string, args: string[]) =>
+      (args[0] === 'rev-parse' ? { code: revParse, stdout: revParse === 0 ? '.git\n' : '' } : config);
+    expect(await readOrigin(repo, answers(0, { code: 128, stdout: '' }))).toBeUndefined();
+    expect(await readOrigin(repo, answers(0, { code: null, stdout: '' }))).toBeUndefined();
     expect(await readOrigin(repo, async () => { throw new Error('ENOENT'); })).toBeUndefined();
-    expect(await readOrigin(repo, async () => ({ code: 0, stdout: '/srv/git/ledge.git\n' }))).toBeUndefined();
+    expect(await readOrigin(repo, answers(0, { code: 0, stdout: '/srv/git/ledge.git\n' }))).toBeUndefined();
+    // A repository git refuses (safe.directory): `config --get` exits 1 with nothing, but rev-parse fails (re-review 4).
+    expect(await readOrigin(repo, answers(128, { code: 1, stdout: '' }))).toBeUndefined();
+    expect(await readOrigin(repo, answers(0, { code: 1, stdout: '' }))).toBeNull();
+  });
+  it('keeps the origin of a repository git refuses for its owner (safe.directory), with a real git', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ledge-origin-'));
+    const repo = join(root, 'dub');
+    mkdirSync(repo); git(repo, 'init', '-q');
+    const refused = (cwd: string, args: string[]) => new Promise<{ code: number | null; stdout: string }>(res =>
+      execFile('git', args, { cwd, env: { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } }, (err, stdout) =>
+        res({ code: err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : null) : 0, stdout: String(stdout) })));
+    expect(await readOrigin(repo, refused)).toBeUndefined();
   });
 });
