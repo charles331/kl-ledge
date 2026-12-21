@@ -1,0 +1,161 @@
+//! Microphone capture: the chosen input device, brought to mono 16 kHz in a shared buffer while the stream is open.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{DeviceId, FromSample, SampleFormat, SizedSample, StreamConfig};
+
+use crate::audio::{rms, to_mono_16k};
+
+/// The level callback fires at most this often, about 20 times a second.
+const LEVEL_EVERY: Duration = Duration::from_millis(50);
+
+/// Windows' E_ACCESSDENIED as cpal prints it: `std::io::Error::from_raw_os_error` of the HRESULT 0x80070005, so the
+/// text ends in "(os error -2147024891)" whatever the system language.
+const ACCESS_DENIED_HRESULT: &str = "-2147024891";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceInfo {
+    /// cpal's device id as text (`wasapi:{…}`), stable across restarts, so it can be saved in the settings.
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CaptureError {
+    NoDevice,
+    /// Windows refuses the microphone to desktop apps (Settings › Privacy › Microphone).
+    Blocked,
+    Other(String),
+}
+
+/// Input devices of the default host, those whose id or name cannot be read left out.
+pub fn devices() -> Vec<DeviceInfo> {
+    let Ok(list) = cpal::default_host().input_devices() else {
+        return vec![];
+    };
+    list.filter_map(|d| {
+        Some(DeviceInfo {
+            id: d.id().ok()?.to_string(),
+            name: d.description().ok()?.name().to_string(),
+        })
+    })
+    .collect()
+}
+
+fn classify(e: cpal::Error) -> CaptureError {
+    let text = e.to_string();
+    if e.kind() == cpal::ErrorKind::PermissionDenied || text.contains(ACCESS_DENIED_HRESULT) {
+        CaptureError::Blocked
+    } else if e.kind() == cpal::ErrorKind::DeviceNotAvailable {
+        CaptureError::NoDevice
+    } else {
+        CaptureError::Other(text)
+    }
+}
+
+/// What the audio callback owns: it appends to the buffer and reports the level.
+struct Sink {
+    buffer: Arc<Mutex<Vec<f32>>>,
+    on_level: Box<dyn Fn(f32) + Send>,
+    channels: u16,
+    rate: u32,
+    last_level: Instant,
+    /// Audio heard since the last level report.
+    since_level: Vec<f32>,
+}
+
+impl Sink {
+    fn push<T>(&mut self, data: &[T])
+    where
+        T: SizedSample,
+        f32: FromSample<T>,
+    {
+        let samples: Vec<f32> = data.iter().map(|s| f32::from_sample(*s)).collect();
+        let mono = to_mono_16k(&samples, self.channels, self.rate);
+        if let Ok(mut buffer) = self.buffer.lock() {
+            buffer.extend_from_slice(&mono);
+        }
+        self.since_level.extend_from_slice(&mono);
+        if self.last_level.elapsed() >= LEVEL_EVERY {
+            (self.on_level)(rms(&self.since_level));
+            self.since_level.clear();
+            self.last_level = Instant::now();
+        }
+    }
+}
+
+pub struct Capture {
+    /// Held only to keep the stream open: dropping it closes the microphone.
+    _stream: cpal::Stream,
+    buffer: Arc<Mutex<Vec<f32>>>,
+}
+
+fn build<T>(
+    device: &cpal::Device,
+    config: StreamConfig,
+    mut sink: Sink,
+) -> Result<cpal::Stream, cpal::Error>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    device.build_input_stream::<T, _, _>(
+        config,
+        move |data: &[T], _| sink.push(data),
+        // A stream error (device unplugged, for instance) only stops the audio; the caller sees the buffer stop growing.
+        |e| eprintln!("ledge-voice: capture stream error: {e}"),
+        None,
+    )
+}
+
+impl Capture {
+    /// Opens `device` (a `DeviceInfo::id`), or the default input when `None`, and starts filling the buffer.
+    pub fn start(
+        device: Option<&str>,
+        on_level: Box<dyn Fn(f32) + Send>,
+    ) -> Result<Capture, CaptureError> {
+        let host = cpal::default_host();
+        let device = match device {
+            Some(id) => {
+                let id: DeviceId = id.parse().map_err(|_| CaptureError::NoDevice)?;
+                host.device_by_id(&id).ok_or(CaptureError::NoDevice)?
+            }
+            None => host.default_input_device().ok_or(CaptureError::NoDevice)?,
+        };
+        let supported = device.default_input_config().map_err(classify)?;
+        let config = supported.config();
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let sink = Sink {
+            buffer: buffer.clone(),
+            on_level,
+            channels: config.channels,
+            rate: config.sample_rate,
+            last_level: Instant::now(),
+            since_level: vec![],
+        };
+        let stream = match supported.sample_format() {
+            SampleFormat::F32 => build::<f32>(&device, config, sink),
+            SampleFormat::I16 => build::<i16>(&device, config, sink),
+            SampleFormat::U16 => build::<u16>(&device, config, sink),
+            SampleFormat::I32 => build::<i32>(&device, config, sink),
+            other => {
+                return Err(CaptureError::Other(format!(
+                    "unsupported sample format {other}"
+                )))
+            }
+        }
+        .map_err(classify)?;
+        stream.play().map_err(classify)?;
+        Ok(Capture {
+            _stream: stream,
+            buffer,
+        })
+    }
+
+    /// The captured audio, mono 16 kHz, from the start of the stream.
+    pub fn buffer(&self) -> Arc<Mutex<Vec<f32>>> {
+        self.buffer.clone()
+    }
+}

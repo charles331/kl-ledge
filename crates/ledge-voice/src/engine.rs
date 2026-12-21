@@ -1,0 +1,97 @@
+//! Whisper behind the `Transcriber` trait, on the GPU through Vulkan when it can, on the CPU otherwise.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use whisper_rs::{
+    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState,
+};
+
+use crate::listen::{Lang, Transcriber};
+
+/// Room for the prompt's tokens; `PROMPT_MAX` characters never need more.
+const PROMPT_TOKENS: usize = 1024;
+
+/// Where the model ended up running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Accel {
+    Gpu,
+    Cpu,
+}
+
+pub struct Engine {
+    ctx: WhisperContext,
+    /// One state is kept for the engine's life, since creating it allocates the model's buffers again. The mutex also
+    /// keeps two passes from running at once on it.
+    state: Mutex<WhisperState>,
+}
+
+impl Engine {
+    fn open(path: &Path, gpu: bool) -> Result<Engine, String> {
+        let mut params = WhisperContextParameters::default();
+        params.use_gpu(gpu);
+        let ctx = WhisperContext::new_with_params(path, params).map_err(|e| e.to_string())?;
+        let state = ctx.create_state().map_err(|e| e.to_string())?;
+        Ok(Engine {
+            ctx,
+            state: Mutex::new(state),
+        })
+    }
+
+    /// Loads the model, on the GPU first when `want_gpu`. When the GPU cannot be used the model is loaded on the CPU
+    /// and the third value says why.
+    pub fn load(path: &Path, want_gpu: bool) -> Result<(Engine, Accel, Option<String>), String> {
+        let mut reason = None;
+        if want_gpu {
+            // whisper.cpp quietly runs on the CPU when it finds no GPU device, so the devices are counted first to
+            // tell that case apart from a real GPU load.
+            if whisper_rs::vulkan::list_devices().is_empty() {
+                reason = Some("no Vulkan GPU found".to_string());
+            } else {
+                match Engine::open(path, true) {
+                    Ok(engine) => return Ok((engine, Accel::Gpu, None)),
+                    Err(e) => reason = Some(e),
+                }
+            }
+        }
+        let engine = Engine::open(path, false)?;
+        Ok((engine, Accel::Cpu, reason))
+    }
+}
+
+impl Transcriber for Engine {
+    fn transcribe(&self, samples: &[f32], lang: Lang, prompt: &str) -> Result<String, String> {
+        // The prompt is handed over as tokens rather than with `set_initial_prompt`, which leaks its string on every
+        // call; whisper.cpp tokenizes the initial prompt into the same field. A NUL byte cannot cross into C.
+        let tokens = if prompt.is_empty() {
+            vec![]
+        } else {
+            self.ctx
+                .tokenize(&prompt.replace('\0', ""), PROMPT_TOKENS)
+                .map_err(|e| e.to_string())?
+        };
+        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        params.set_language(match lang {
+            Lang::Auto => None,
+            Lang::Fr => Some("fr"),
+            Lang::En => Some("en"),
+        });
+        if !tokens.is_empty() {
+            params.set_tokens(&tokens);
+        }
+        params.set_no_timestamps(true);
+        params.set_single_segment(true);
+        params.set_print_special(false);
+        params.set_print_progress(false);
+        params.set_print_realtime(false);
+        params.set_print_timestamps(false);
+
+        let mut state = self.state.lock().map_err(|e| e.to_string())?;
+        state.full(params, samples).map_err(|e| e.to_string())?;
+        let mut text = String::new();
+        for segment in state.as_iter() {
+            text.push_str(&segment.to_str_lossy().map_err(|e| e.to_string())?);
+        }
+        Ok(text.trim().to_string())
+    }
+}
