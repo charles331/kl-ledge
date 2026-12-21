@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction, type JSX, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type DragEvent } from 'react';
 import { contextShare, liveHelpers, SESSION_LABEL_MAX, type Helper, type Projects, type Session } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
+import { splitId } from '@ledge/fleet';
 import type { Filing } from '../../atelier/filing';
 import { useI18n } from '../../i18n/lang';
 import { spanOf } from '../../list/time';
@@ -36,6 +37,17 @@ function BranchTag({ session }: { session: Session }): JSX.Element | null {
       <Icon d={branchIcon} size={9} /><span className="st-btag-name">{b}</span>{session.worktree && <i>wt</i>}
     </span>
   );
+}
+
+/** The machine a session runs on, when it is not this one (issue #160, mockup ledge-same-repo-machines, card 1): its name from
+ *  Settings › Machines, a filled dot while it is connected and a hollow one once it dropped. Sessions on this machine have none. */
+export function MachineTag({ session }: { session: Session }): JSX.Element | null {
+  const { t } = useI18n();
+  const machine = splitId(session.id)?.machine ?? session.machineId ?? 'local';
+  if (machine === 'local') return null;
+  const name = session.machineName ?? machine;
+  const tip = session.offline ? t.side.machineTag.off(name) : `${t.side.machineTag.tip(name)} · ${session.workdir ?? session.cwd}`;
+  return <span className={cls('st-mtag', session.offline && 'off')} title={tip}><i />{name}</span>;
 }
 
 /** A row the keyboard walks: Left folds it (or goes to its parent), Right unfolds it. `session` is set only for a principal. */
@@ -409,7 +421,7 @@ export function Tree(p: {
         {editing ? <RenameField session={s} outdated={editing.outdated} onDone={label => { if (!p.onRenamed?.(label)) keepFocus(treeKey); }} /> :
         <button type="button" className="st-main" data-tree-key={treeKey} tabIndex={tabOf(treeKey)} title={bgTip}
           onClick={e => { const mod = e.ctrlKey || e.metaKey; if (!helper && p.onOpenRight && mod) p.onOpenRight(s.id); else if (!helper && p.onPick && (p.onOpenRight ? e.shiftKey : mod)) p.onPick(s.id); else if (helper) p.onOpen(s.id, helper.id); else p.onOpen(s.id); }}>
-          <strong><span className="st-aname">{helper ? name : <SessionName session={s} />}</span>{!helper && <RoutineClock of={p.clock?.(s)} />}{!helper && <AutoMark session={s} />}{!helper && <RigTag session={s} />}{!helper && !p.byBranch && <BranchTag session={s} />}{!helper && p.near !== undefined && <CtxSignal session={s} near={p.near} />}</strong>{task && <span>{task}</span>}
+          <strong><span className="st-aname">{helper ? name : <SessionName session={s} />}</span>{!helper && <RoutineClock of={p.clock?.(s)} />}{!helper && <AutoMark session={s} />}{!helper && <RigTag session={s} />}{!helper && <MachineTag session={s} />}{!helper && !p.byBranch && <BranchTag session={s} />}{!helper && p.near !== undefined && <CtxSignal session={s} near={p.near} />}</strong>{task && <span>{task}</span>}
           {cmd && <span className="st-bgcmd"><Icon d={SHELL_ICONS.terminal} size={11} /><span>{cmd.label} · {t.side.background}{cmd.others > 0 ? ` +${cmd.others}` : ''}</span></span>}
         </button>}
         {subs.length > 0 && !open && <span className={cls('st-kids', atWork > 0 && 'on')} title={atWork > 0 ? t.side.kidsWorking(subs.length, atWork) : t.side.kids(subs.length)}>
