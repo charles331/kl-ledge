@@ -70,6 +70,52 @@ describe('voice store', () => {
   });
 });
 
+describe('status reads race', () => {
+  const deferred = () => { let resolve!: (s: VoiceStatus | null) => void; const p = new Promise<VoiceStatus | null>(r => { resolve = r; }); return { p, resolve }; };
+
+  it('a null read keeps the known status', async () => {
+    const { result } = renderHook(() => useVoice());
+    await flush();
+    bridge.voiceStatus.mockResolvedValue(null);
+    act(() => result.current.refresh());
+    await flush();
+    expect(result.current.status).toEqual(status());
+  });
+
+  it('an older read resolving after a newer one is dropped', async () => {
+    const old = deferred();
+    bridge.voiceStatus.mockReturnValueOnce(old.p).mockResolvedValueOnce(status({ loaded: 'small' }));
+    const { result } = renderHook(() => useVoice());
+    act(() => result.current.refresh());
+    await flush();
+    expect(result.current.status?.loaded).toBe('small');
+    old.resolve(status({ loaded: 'turbo' }));
+    await flush();
+    expect(result.current.status?.loaded).toBe('small');
+  });
+
+  it('after done, a stale read landing first does not make VoiceSync re-send the old model', async () => {
+    const stale = deferred(); const fresh = deferred();
+    bridge.voiceStatus.mockResolvedValueOnce(status({ loaded: 'turbo', models: { turbo: true, small: false } }));
+    setDictationPrefs({ enabled: true });
+    mount(); await flush();
+    bridge.voiceConfigure.mockClear();
+    // A read issued before the done event, still in flight, resolves first with the old picture.
+    bridge.voiceStatus.mockReturnValueOnce(stale.p).mockReturnValueOnce(fresh.p);
+    emit('state', { phase: 'loading' });
+    emit('state', { phase: 'idle' });
+    emit('download', { model: 'small', done: 1, total: 1, bps: 0, state: 'done' });
+    stale.resolve(status({ loaded: 'turbo', models: { turbo: true, small: false } }));
+    await flush();
+    expect(bridge.voiceConfigure).not.toHaveBeenCalled();
+    fresh.resolve(status({ loaded: 'small', models: { turbo: false, small: true } }));
+    await flush();
+    expect(loadDictationPrefs().model).toBe('small');
+    expect(bridge.voiceConfigure.mock.calls.every(c => c[0].model === 'small')).toBe(true);
+    expect(bridge.voiceLoad).not.toHaveBeenCalled();
+  });
+});
+
 const sess = (name: string, title: string, at: string, extra: Partial<Session> = {}): Session => fakeSession(name, { title, lastActivityAt: at, ...extra });
 const mount = (sessions: Session[] = [], projects: Projects | null = null) => render(createElement(VoiceSync, { sessions, projects }));
 const lastConfig = () => bridge.voiceConfigure.mock.calls.at(-1)![0];

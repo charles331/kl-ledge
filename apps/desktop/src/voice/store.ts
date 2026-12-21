@@ -19,16 +19,28 @@ let snap: VoiceSnapshot = INITIAL;
 const listeners = new Set<() => void>();
 const set = (patch: Partial<VoiceSnapshot>) => { snap = { ...snap, ...patch }; listeners.forEach(l => l()); };
 
-/** Reads the shell's truth (model files, loaded model, download). A failed read keeps what the page already knows. */
+let issued = 0;
+let applied = 0;
+/** The read counter at the moment a download ended: only a read issued after it may settle the switch. */
+let settleAfter = 0;
+
+/**
+ * Reads the shell's truth (model files, loaded model, download). Reads race: a failed one (null) keeps what the page knows, and one
+ * that lands after a newer one is dropped. A read issued after a finished download also ends the settling the download began.
+ */
 export async function refreshVoice(): Promise<void> {
+  const n = ++issued;
   const status = await voiceStatus();
-  set({ status, download: status?.download ?? null });
+  if (!status || n < applied) return;
+  applied = n;
+  set({ status, download: status.download ?? null, ...(snap.settling && n > settleAfter ? { settling: false, settled: snap.settled + 1 } : {}) });
 }
 
-/** A finished download ends in a status read: the shell loads a switched-to model and drops the old one by itself, and a cancel emits nothing at all. */
-async function refreshAfterDownload(): Promise<void> {
-  await refreshVoice();
-  set({ settling: false, settled: snap.settled + 1 });
+/** A finished download ends in a status read: the shell loads a switched-to model and drops the old one by itself. */
+function refreshAfterDownload(): void {
+  settleAfter = issued;
+  set({ settling: true });
+  void refreshVoice();
 }
 
 /** Cancels the running download, then reads the status, as the shell emits no event for a cancel. Resolves to the shell's refusal text, if any. */
@@ -51,8 +63,8 @@ function start(): void {
     }),
     onVoice('level', e => set({ level: e.rms })),
     onVoice('download', d => {
-      set({ download: d, ...(d.state === 'done' ? { settling: true } : {}) });
-      if (d.state === 'done') void refreshAfterDownload();
+      set({ download: d });
+      if (d.state === 'done') refreshAfterDownload();
       else if (d.state === 'error') void refreshVoice();
     }),
   ];
@@ -83,5 +95,5 @@ export function useVoiceSettling(): { settling: boolean; settled: number } {
 
 /** Test hook: back to the state of a fresh window. */
 export function resetVoiceStoreForTests(): void {
-  stop?.(); stop = null; users = 0; snap = INITIAL;
+  stop?.(); stop = null; users = 0; snap = INITIAL; issued = 0; applied = 0; settleAfter = 0;
 }
