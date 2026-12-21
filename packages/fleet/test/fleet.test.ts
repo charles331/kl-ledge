@@ -815,6 +815,34 @@ describe('multi-machine connections', () => {
     expect(dup().at(-1)).toEqual({ type: 'openrig.roleDuplicated', requestId: 'd4', machineId: 'server', ok: false, error: 'offline' });
     expect(got.filter(m => m.type === 'error')).toEqual([]);
   });
+  it('#163: routes a coordinator role write to its machine: outdated without openrigRoleWrite (nothing sent), uncertain if it drops after, offline before', () => {
+    const { client, server, got } = setup();
+    const written = () => got.filter(m => m.type === 'openrig.role.written');
+    // The setup's daemon predates #163: answered here, nothing sent.
+    client.send({ type: 'openrig.role.write', requestId: 'w1', machineId: 'server', text: '# rôle' });
+    expect(server.sent).toEqual([]);
+    expect(written().at(-1)).toEqual({ type: 'openrig.role.written', requestId: 'w1', machineId: 'server', ok: false, error: 'outdated' });
+    const newer = { type: 'snapshot', sessions: [], daemon: { version: '0.80.0', install: 'npm', systemd: true, openrig: true, openrigRig: true, openrigRoleWrite: true } } as ServerMessage;
+    server.emit({ ...newer, sshAlias: remote.ssh } as ServerMessage); server.sent.length = 0;
+    client.send({ type: 'openrig.role.write', requestId: 'w2', machineId: 'server', text: '# rôle' });
+    expect(server.sent).toEqual([{ type: 'openrig.role.write', requestId: 'w2', text: '# rôle' }]);
+    server.emit({ type: 'openrig.role.written', requestId: 'w2', ok: true });
+    server.emit({ type: 'openrig.role.written', requestId: 'w2', ok: false, error: 'failed' }); // once only
+    expect(written().at(-1)).toEqual({ type: 'openrig.role.written', requestId: 'w2', machineId: 'server', ok: true });
+    expect(written()).toHaveLength(2);
+    // A refusal by name fails only that ask, outdated; the pending status stays.
+    client.send({ type: 'openrig.status', requestId: 'w3', machineId: 'server' });
+    client.send({ type: 'openrig.role.write', requestId: 'w4', machineId: 'server', text: 'x' });
+    server.emit({ type: 'error', message: 'invalid message', request: 'openrig.role.write' });
+    expect(written().at(-1)).toEqual({ type: 'openrig.role.written', requestId: 'w4', machineId: 'server', ok: false, error: 'outdated' });
+    expect(got.some(m => m.type === 'openrig.state' && m.requestId === 'w3')).toBe(false);
+    client.send({ type: 'openrig.role.write', requestId: 'w5', machineId: 'server', text: 'y' });
+    server.set('unreachable');
+    expect(written().at(-1)).toEqual({ type: 'openrig.role.written', requestId: 'w5', machineId: 'server', ok: false, error: 'uncertain' });
+    client.send({ type: 'openrig.role.write', requestId: 'w6', machineId: 'server', text: 'z' });
+    expect(written().at(-1)).toEqual({ type: 'openrig.role.written', requestId: 'w6', machineId: 'server', ok: false, error: 'offline' });
+    expect(got.filter(m => m.type === 'error')).toEqual([]);
+  });
   describe('a daemon without openrigRig (lot 7a)', () => {
     const old = { type: 'snapshot', sessions: [], daemon: { version: '0.4.0', install: 'npm', systemd: true, openrig: true } } as ServerMessage;
     const gated: ClientMessage[] = [

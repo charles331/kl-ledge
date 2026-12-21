@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ClientMessageSchema, RoleDetailSchema, RoleSummarySchema } from '@ledge/protocol';
+import { ClientMessageSchema, ROLE_FILE_MAX, RoleDetailSchema, RoleSummarySchema, ServerMessageSchema } from '@ledge/protocol';
 import { createServer } from 'node:http';
 import { createOpenRig, localGet, type RigRun } from '../src/daemon/openrig.js';
 import { hasManagedBlock, importPath, layerOf, parseSpec, specPath } from '../src/daemon/openrigRoles.js';
@@ -577,5 +577,55 @@ describe('OpenRig roles: duplicating one into the library (R7)', () => {
     expect(ok({ type: 'openrig.role.duplicate', requestId: 'r', roleId: 'f95e', name: 'mine' })).toBe(true);
     expect(ok({ type: 'openrig.role.duplicate', requestId: 'r', roleId: 'f95e', name: '../x' })).toBe(false);
     expect(ok({ type: 'openrig.role.duplicate', requestId: 'r', roleId: '../f', name: 'mine' })).toBe(false);
+  });
+});
+
+describe('#163: the coordinator\'s role, edited from Ledge', () => {
+  const install = async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ledge-role-write-'));
+    const rigsDir = join(root, 'rigs');
+    const dir = join(rigsDir, 'ledge', 'agents', 'coordinator', 'guidance');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(rigsDir, 'ledge', 'rig.yaml'), 'name: ledge\n');
+    await writeFile(join(rigsDir, 'ledge', 'agents', 'coordinator', 'agent.yaml'), 'name: coordinator\n');
+    await writeFile(join(dir, 'role.md'), '# Ancien rôle\n');
+    const run: RigRun = async () => ({ code: 0, stdout: '', stderr: '' });
+    return { root, rigsDir, dir, rig: createOpenRig({ run, home: root, rigsDir }) };
+  };
+
+  it('role.write replaces the coordinator\'s role.md and nothing else', async () => {
+    const { root, rigsDir, dir, rig } = await install();
+    try {
+      expect(await rig.writeRole!('# Nouveau rôle\n\nRéponds en français.\n')).toEqual({ ok: true });
+      expect(await readFile(join(dir, 'role.md'), 'utf8')).toBe('# Nouveau rôle\n\nRéponds en français.\n');
+      // No temp file left behind, the spec and the agent untouched.
+      expect(await readdir(dir)).toEqual(['role.md']);
+      expect(await readFile(join(rigsDir, 'ledge', 'rig.yaml'), 'utf8')).toBe('name: ledge\n');
+      expect(await readFile(join(rigsDir, 'ledge', 'agents', 'coordinator', 'agent.yaml'), 'utf8')).toBe('name: coordinator\n');
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it('a text over ROLE_FILE_MAX bytes is refused, the role left as it was', async () => {
+    const { root, dir, rig } = await install();
+    try {
+      expect(await rig.writeRole!('é'.repeat(ROLE_FILE_MAX / 2 + 1))).toEqual({ ok: false, error: 'too_large' });
+      expect(await readFile(join(dir, 'role.md'), 'utf8')).toBe('# Ancien rôle\n');
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it('without an installed coordinator: no_coordinator, nothing written', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ledge-role-write-'));
+    try {
+      const rig = createOpenRig({ run: async () => ({ code: 0, stdout: '', stderr: '' }), home: root, rigsDir: join(root, 'rigs') });
+      expect(await rig.writeRole!('x')).toEqual({ ok: false, error: 'no_coordinator' });
+      expect(await readdir(root)).toEqual([]);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
+  it('the protocol: a write names no path; its answer says ok or why not', () => {
+    expect(ClientMessageSchema.parse({ type: 'openrig.role.write', requestId: 'r1', text: '# rôle' })).toEqual({ type: 'openrig.role.write', requestId: 'r1', text: '# rôle' });
+    expect(ClientMessageSchema.parse({ type: 'openrig.role.write', requestId: 'r1', text: 'x', path: '/etc/passwd' })).not.toHaveProperty('path');
+    expect(ClientMessageSchema.safeParse({ type: 'openrig.role.write', requestId: 'r1', text: 'x'.repeat(ROLE_FILE_MAX + 1) }).success).toBe(false);
+    expect(ServerMessageSchema.parse({ type: 'openrig.role.written', requestId: 'r1', ok: false, error: 'no_coordinator' })).toMatchObject({ ok: false, error: 'no_coordinator' });
   });
 });

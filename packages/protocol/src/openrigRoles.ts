@@ -205,6 +205,16 @@ export const OpenRigRoleDuplicatedSchema = z.object({
   ok: z.boolean(), roleId: z.string().optional(), path: z.string().optional(), error: RoleErrorSchema.optional()
 });
 export const ROLE_FILE_MAX = 512 * 1024;
+/** A front writes the coordinator's role (#163): always `<rigsDir>/ledge/agents/coordinator/guidance/role.md`, never a path it names.
+ *  `text` is at most `ROLE_FILE_MAX` bytes (the daemon counts them; the schema bounds its characters). */
+export const OpenRigRoleWriteSchema = z.object({
+  type: z.literal('openrig.role.write'), requestId: z.string().min(1).max(100), machineId: z.string().optional(), text: z.string().max(ROLE_FILE_MAX)
+});
+/** The end of a role write. `error`: `no_coordinator` (not installed on that machine), `too_large`, `failed` (the file system said no),
+ *  the fleet's `offline` / `outdated` / `uncertain`. */
+export const OpenRigRoleWrittenSchema = z.object({
+  type: z.literal('openrig.role.written'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), error: RoleErrorSchema.optional()
+});
 
 export type OpenRigRoles = z.infer<typeof OpenRigRolesSchema>;
 export type OpenRigRoleList = z.infer<typeof OpenRigRoleListSchema>;
@@ -214,3 +224,5 @@ export type OpenRigRoleFile = z.infer<typeof OpenRigRoleFileSchema>;
 export type OpenRigRoleFileContent = z.infer<typeof OpenRigRoleFileContentSchema>;
 export type OpenRigRoleDuplicate = z.infer<typeof OpenRigRoleDuplicateSchema>;
 export type OpenRigRoleDuplicated = z.infer<typeof OpenRigRoleDuplicatedSchema>;
+export type OpenRigRoleWrite = z.infer<typeof OpenRigRoleWriteSchema>;
+export type OpenRigRoleWritten = z.infer<typeof OpenRigRoleWrittenSchema>;

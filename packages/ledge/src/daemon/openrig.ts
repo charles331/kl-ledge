@@ -8,8 +8,8 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { COORDINATOR_ID, COORDINATOR_RIG, COORDINATOR_SEAT, coordinatorSwitchCommands, KERNEL_RIG, QitemIdSchema, RECEIVER_KEY, RigNameSchema, RIG_ROW_REFRESH_MS, ROLE_FILE_MAX, type RigRow, type RoleDetail, type RoleSummary, rigCommands as planAction, showRigCommand as showCommand, type OpenRigAction, type OpenRigState, type Rig, type RigGraph, type RigGraphSeat, type RigSnapshot, type RigSeatPermission, RIG_SNAPSHOTS_MAX, type RigLink, type RigLaunch, type RigSeat, type RigSpec, roleOf, seatPlan, seatsByRole, composes, launchCommands, RIG_CLOSED_STATES, RIG_QUEUE_CLOSED_MAX, RIG_ROUTING_MAX, type RigRoutingEntry, showRigCommandWithoutPaths } from '@ledge/protocol';
 import { log } from '../log.js';
-import { installCoordinator } from './openrigCoordinator.js';
-import { buildDetail, declaredPlugins, parseSpec, readLibrary, readPlugin, resolveImports, rigMembers, seatCounts, summarize, writtenMember, type KnownSeat, type LibraryEntry, type PluginInfo, type RoleIo } from './openrigRoles.js';
+import { installCoordinator, ROLE_PATH } from './openrigCoordinator.js';
+import { buildDetail, declaredPlugins, parseSpec, readLibrary, readPlugin, resolveImports, rigMembers, seatCounts, summarize, writeCoordinatorRole, writtenMember, type KnownSeat, type LibraryEntry, type PluginInfo, type RoleIo } from './openrigRoles.js';
 
 /**
  * OpenRig on this machine (docs/mockups/ledge-openrig.html): its state read from `rig status --json` and `rig ps --json`,
@@ -224,6 +224,9 @@ export interface OpenRig {
   duplicateRole(roleId: string, name: string): Promise<DuplicateResult>;
   /** A file of a role: only a path its detail lists (`not_allowed` otherwise), `ROLE_FILE_MAX` bytes at most. */
   roleFile(id: string, path: string): Promise<RoleFileResult>;
+  /** #163: replaces the coordinator's role (`<rigsDir>/ledge/agents/coordinator/guidance/role.md`, no other path), atomically.
+   *  `error`: `no_coordinator`, `too_large`, `failed`. Optional only for older tests' doubles. */
+  writeRole?(text: string): Promise<{ ok: boolean; error?: string }>;
   /** A queue row's state (`rig queue show <id> --json`), for the OpenRig task cards of a thread: reused under `ROW_TTL_MS`,
    *  one read at a time per row. `error`: `not_found`, `not_installed`, `daemon_stopped`, or what `rig` said. */
   row(qitem: string): Promise<{ row?: RigRow; error?: string }>;
@@ -916,7 +919,12 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
 
   const peek = (): OpenRigState | undefined => seen;
 
-  return { state, peek, act, specs, launch, reseat, roles, role, roleFile, duplicateRole, row, graph, snapshots, permissions, queue, closed, routing };
+  const writeRole = async (text: string) => {
+    const r = await writeCoordinatorRole({ rigsDir, rolePath: ROLE_PATH, text });
+    if (!r.ok) log(`openrig: coordinator role not written (${r.error})`);
+    return r;
+  };
+  return { state, peek, act, specs, launch, reseat, roles, role, roleFile, duplicateRole, writeRole, row, graph, snapshots, permissions, queue, closed, routing };
 }
 
 /** A seat's permissions from `rig seat status <session> --json` (`permissions.effective.{effectiveMode, source, launchPosture}`,

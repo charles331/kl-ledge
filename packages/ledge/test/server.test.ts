@@ -2633,7 +2633,7 @@ describe('update.daemon', () => {
       updater: { running: () => false, update: async (v, send) => { seen.push(v); send({ type: 'update.progress', version: v, step: 'installing' }); }, restart: async () => {} } });
     const c = await connect({ port: srv.port });
     const snap = await c.next('snapshot');
-    expect(snap.daemon).toEqual({ version: '0.2.2', install: 'npm', systemd: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true });
+    expect(snap.daemon).toEqual({ version: '0.2.2', install: 'npm', systemd: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true });
     c.send({ type: 'update.daemon', version: '0.3.0' });
     expect(await c.next('update.progress')).toMatchObject({ step: 'installing' });
     expect(seen).toEqual(['0.3.0']);
@@ -3213,11 +3213,17 @@ describe('server: OpenRig', () => {
       async roles() { asked.push('roles'); return { roles: [summary], openrigVersion: '0.7.7' }; },
       async role(id) { asked.push(`role ${id}`); return { error: 'role_not_found' }; },
       async roleFile(id, path) { asked.push(`file ${id} ${path}`); return { content: '# Rôle', size: 7 }; },
-      async duplicateRole(id, name) { asked.push(`dup ${id} ${name}`); return { ok: true, roleId: 'abc1', path: '/p/mine' }; }
+      async duplicateRole(id, name) { asked.push(`dup ${id} ${name}`); return { ok: true, roleId: 'abc1', path: '/p/mine' }; },
+      async writeRole(text) { asked.push(`write ${text}`); return { ok: true }; }
     } });
     const c = await connect({ port: srv2.port }), other = await connect({ port: srv2.port });
-    expect((await c.next('snapshot')).daemon).toMatchObject({ openrig: true, openrigRoles: true });
+    expect((await c.next('snapshot')).daemon).toMatchObject({ openrig: true, openrigRoles: true, openrigRoleWrite: true });
     await other.next('snapshot');
+    // #163: the coordinator's role, written from its text alone; its end to the asker only.
+    c.send({ type: 'openrig.role.write', requestId: 'r0', text: '# Coordinateur' });
+    expect(await c.next('openrig.role.written')).toEqual({ type: 'openrig.role.written', requestId: 'r0', ok: true });
+    await expect(other.next('openrig.role.written', 150)).rejects.toThrow();
+    asked.length = 0;
     c.send({ type: 'openrig.roles', requestId: 'r1' });
     expect(await c.next('openrig.roleList')).toEqual({ type: 'openrig.roleList', requestId: 'r1', roles: [summary], openrigVersion: '0.7.7' });
     c.send({ type: 'openrig.role.duplicate', requestId: 'r9', roleId: 'f95e', name: 'mine' });
