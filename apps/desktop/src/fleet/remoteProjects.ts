@@ -47,7 +47,8 @@ export function fleetProjects(pc: Projects | null, remote: ReadonlyMap<string, R
     remoteOf.set(o.key, { machine: o.machine, id: o.project.id, project: o.project });
     projects.push({ ...o.project, id: o.key });
   }
-  const notes = [...remote].flatMap(([machine, r]): RemoteNote[] => (r.status === 'offline' || r.status === 'outdated' ? [{ machine, kind: r.status }] : []));
+  // A disconnected machine is said only when it had projects to show: one that never sent any has nothing coming back.
+  const notes = [...remote].flatMap(([machine, r]): RemoteNote[] => ((r.status === 'offline' && !!r.projects?.projects.length) || r.status === 'outdated' ? [{ machine, kind: r.status }] : []));
   return { view: pc ? { ...pc, projects } : null, remoteOf, remotes, hidden, notes };
 }
 
