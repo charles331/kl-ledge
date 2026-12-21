@@ -79,6 +79,17 @@ question 3 du §6.
 - **Écran large (tablette, téléphone à plat) :** le bouton suit « Toujours… » sur la rangée, et sa ligne suit celle de
   « Toujours ». Il passe à la ligne si la rangée est pleine. Capture : `-tel-large-*`.
 - **Une demande à fort impact,** qui se confirme sur le PC, ne montre ni « Toujours » ni le mode auto, comme aujourd'hui.
+- **La vérification de l'appareil** (complément du 2026-12-21, sans texte nouveau). Le PC exige la vérification de l'appareil
+  (Face ID, empreinte, code, la même que pour un accord à fort impact) pour passer en mode auto, quel que soit le risque de la
+  demande. Le bouton reste un seul geste : le toucher ouvre directement la vérification du téléphone, sans carte Ledge en plus.
+  - La vérification se prépare à l'ouverture de l'écran, comme pour un accord à fort impact ; le bouton est désactivé pendant
+    ce temps, bien moins d'une seconde.
+  - Les échecs affichent sous les boutons les textes qui existent déjà : « Vérification annulée. Rien n'a été envoyé. »,
+    « La vérification de l'appareil n'a pas abouti. Rien n'a été envoyé. Réessaie. », « La vérification a expiré.
+    Recommence. » (une nouvelle se prépare au toucher suivant).
+  - Un téléphone qui ne peut pas signer (pas de passkey, pas de vérification intégrée, ou un PC qui ne vérifie pas l'appareil)
+    n'affiche ni le bouton ni sa ligne : on passe alors en mode auto depuis Desktop ou la TUI.
+  - Desktop et la TUI ne changent pas.
 
 ### 2.4 `ledge tui`
 
