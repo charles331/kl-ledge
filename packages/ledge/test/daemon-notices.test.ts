@@ -1,7 +1,9 @@
 // The island's notices and the urgent asks' push, the daemon's own (#40, D11): pure, operator or not.
 import { describe, it, expect } from 'vitest';
-import type { HumanAsk, Task } from '@ledge/protocol';
+import { PushPayloadSchema, type BoardCard, type HumanAsk, type Task } from '@ledge/protocol';
 import { createAskWatch, createNoticeFeed, noticesOf } from '../src/daemon/notices.js';
+import { boardPushPayload, createBoardWatch, EVENING_HOUR } from '../src/daemon/boardNotices.js';
+import type { GateEnvelope } from '../src/daemon/openrigGate.js';
 
 const T = (m: number): string => new Date(Date.UTC(2026, 10, 13, 10, m)).toISOString();
 const ask = (id: string, over: Partial<HumanAsk> = {}): HumanAsk => ({
@@ -17,9 +19,11 @@ describe('noticesOf', () => {
     expect(n).toEqual([{ id: 'decision:t1', kind: 'decision', text: 'Fusionner #309 ?', who: 'Nova', priority: 'routine', at: T(4) }]);
   });
 
-  it('only urgent and critical rig asks not settled, with their qitem and the first open question\'s three options', () => {
-    const n = noticesOf([ask('r1'), ask('r2', { priority: 'urgent' }), ask('r3', { priority: 'critical', from: { seat: 'max', rig: null, role: null } })]);
-    expect(n.map(x => x.id)).toEqual(['rig.ask:r2', 'rig.ask:r3']);
+  it('#162: every rig question not settled, routine too (« tout de suite »), but not an update; with its qitem and the first open question\'s three options', () => {
+    const n = noticesOf([ask('r1'), ask('r2', { priority: 'urgent' }), ask('r3', { priority: 'critical', from: { seat: 'max', rig: null, role: null } }), ask('r7', { kind: 'update' })]);
+    expect(n.map(x => x.id)).toEqual(['rig.ask:r1', 'rig.ask:r2', 'rig.ask:r3']);
+    expect(n[0]).toMatchObject({ priority: 'routine', qitem: 'r1' });
+    n.shift();
     expect(noticesOf([])).toEqual([]);
     expect(n[0]).toEqual({ id: 'rig.ask:r2', kind: 'rig.ask', text: 'Which team?', who: 'max', rig: 'kernel', qitem: 'r2', priority: 'urgent', at: T(0),
       options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }], questionId: 'k' });
@@ -73,11 +77,11 @@ describe('createNoticeFeed', () => {
 
 describe('createAskWatch', () => {
   const ready = { state: 'ready' };
-  it('the first list is the baseline; then a new urgent or critical ask is fresh once, a routine one never', () => {
+  it('the first list is the baseline; then a new question, routine or not, is fresh once (#162: « tout de suite »); an update never', () => {
     const w = createAskWatch();
     expect(w.read({ channel: ready, asks: [ask('q0', { priority: 'urgent' })] })).toEqual([]);
-    const fresh = w.read({ channel: ready, asks: [ask('q0', { priority: 'urgent' }), ask('q1', { priority: 'critical' }), ask('q2')] });
-    expect(fresh.map(a => a.id)).toEqual(['q1']);
+    const fresh = w.read({ channel: ready, asks: [ask('q0', { priority: 'urgent' }), ask('q1', { priority: 'critical' }), ask('q2'), ask('q3', { kind: 'update' })] });
+    expect(fresh.map(a => a.id)).toEqual(['q1', 'q2']);
     expect(w.read({ channel: ready, asks: [ask('q0', { priority: 'urgent' }), ask('q1', { priority: 'critical' }), ask('q2')] })).toEqual([]);
     expect(w.asks().map(a => a.id)).toEqual(['q0', 'q1', 'q2']);
   });
@@ -99,5 +103,100 @@ describe('createAskWatch', () => {
     expect(w.read({ asks: [ask('q1', { priority: 'urgent' }), ask('q2', { priority: 'urgent' })] })).toEqual([]);
     w.read({ asks: [ask('q2', { priority: 'urgent' })] });
     expect(w.asks().map(a => a.id)).toEqual(['q2']);
+  });
+});
+
+// #162: what the Missions board says beyond its columns (« La suivre », D5, D6).
+describe('createBoardWatch', () => {
+  const card = (id: string, over: Partial<BoardCard> = {}): BoardCard =>
+    ({ id, column: 'running', kind: 'working', since: T(0), title: `Carte ${id}`, asks: [], updates: 0, holder: { seat: 'dev@r' }, ...over });
+  const stalled = (id: string, since: string) => card(id, { column: 'waiting', kind: 'stalled', since, stalledSince: since });
+  const delivered = (id: string) => card(id, { column: 'delivered', kind: 'delivered' });
+  /** A watch over a file kept in memory, as a restarted daemon finds it on disk. */
+  const disk = () => { const f = { text: null as string | null }; return { f, deps: { load: async () => f.text, save: async (x: string) => { f.text = x; } } }; };
+
+  it('the first read ever is the baseline: what was there before Ledge watched is not said', async () => {
+    const { f, deps } = disk();
+    const w = createBoardWatch(deps);
+    expect(await w.read([stalled('a', T(1)), delivered('b')])).toEqual([]);
+    expect(f.text).not.toBeNull();
+  });
+
+  it('a card turning « lâchée » is said once for its stalledSince, again only for a new one', async () => {
+    const w = createBoardWatch(disk().deps);
+    await w.read([card('a')]);
+    const e = await w.read([stalled('a', T(1))]);
+    expect(e).toEqual([{ kind: 'stalled', card: stalled('a', T(1)) }]);
+    expect(await w.read([stalled('a', T(1))])).toEqual([]);
+    // Back to work, then stalled again at the same moment (nothing moved): not said again.
+    expect(await w.read([card('a')])).toEqual([]);
+    expect(await w.read([stalled('a', T(1))])).toEqual([]);
+    expect((await w.read([stalled('a', T(30))])).map(x => x.kind)).toEqual(['stalled']);
+  });
+
+  it('a delivered card is said once; a refused or canceled one, an update or a handoff are not said', async () => {
+    const w = createBoardWatch(disk().deps);
+    await w.read([card('a'), card('b'), card('c')]);
+    const e = await w.read([delivered('a'), card('b', { kind: 'denied', column: 'delivered' }), card('c', { updates: 3, holder: { seat: 'other@r' } })]);
+    expect(e).toEqual([{ kind: 'delivered', card: delivered('a') }]);
+    expect(await w.read([delivered('a')])).toEqual([]);
+  });
+
+  it('what was said is kept before it is said: a daemon restarted on the same file says nothing twice', async () => {
+    const { deps } = disk();
+    await createBoardWatch(deps).read([card('a')]);
+    expect(await createBoardWatch(deps).read([stalled('a', T(1)), delivered('b')])).toHaveLength(2);
+    expect(await createBoardWatch(deps).read([stalled('a', T(1)), delivered('b')])).toEqual([]);
+  });
+
+  it('a save that fails says nothing (better a notice lost than said twice)', async () => {
+    const w = createBoardWatch({ load: async () => '{"v":1,"stalled":{},"delivered":[]}', save: async () => { throw new Error('disk full'); } });
+    await expect(w.read([stalled('a', T(1))])).rejects.toThrow('disk full');
+  });
+
+  describe('the evening summary', () => {
+    const at = (h: number, m = 0) => new Date(2026, 10, 13, h, m).getTime();
+    const env = (id: string, qitemId: string, hour: number, extra: Partial<GateEnvelope> = {}): GateEnvelope =>
+      ({ deliveryId: id, intent: 'update', outcome: 'digest', summary: `s-${id}`, body: '', replyRef: null, qitemId, receivedAt: new Date(at(hour)).toISOString(), ...extra });
+    const cardOf = (q: string) => ({ r1: 'A', r2: 'A', r3: 'B' } as Record<string, string>)[q];
+    const titles = new Map([['A', 'Export CSV'], ['B', 'Doc']]);
+
+    it('at 18:00 local, once a day, the day\'s updates by card; none before the hour', async () => {
+      let now = at(17, 59);
+      const { deps } = disk();
+      const w = createBoardWatch({ ...deps, now: () => now });
+      const journal = [env('d1', 'r1', 9), env('d2', 'r2', 11), env('d3', 'r3', 12), env('d0', 'r1', -1 + 8, { receivedAt: new Date(at(8) - 24 * 3_600_000).toISOString() }),
+        env('dd', 'r3', 13, { intent: 'decision' })];
+      expect(await w.evening(journal, cardOf, titles)).toBeNull();
+      now = at(EVENING_HOUR);
+      expect(await w.evening(journal, cardOf, titles)).toEqual({ kind: 'evening', day: '2026-11-13', cards: [{ id: 'A', title: 'Export CSV', updates: 2 }, { id: 'B', title: 'Doc', updates: 1 }] });
+      now = at(21);
+      expect(await w.evening(journal, cardOf, titles)).toBeNull();
+      // Restarted the same evening: already said.
+      expect(await createBoardWatch({ ...deps, now: () => now }).evening(journal, cardOf, titles)).toBeNull();
+    });
+
+    it('no update that day: no summary (and the day is done)', async () => {
+      const w = createBoardWatch({ ...disk().deps, now: () => at(18, 5) });
+      expect(await w.evening([env('x', 'zz', 9)], cardOf, titles)).toBeNull();
+      expect(await w.evening([env('d1', 'r1', 9)], cardOf, titles)).toBeNull();
+    });
+
+    it('the same news handed over again under another delivery id (after a crash) counts once', async () => {
+      const w = createBoardWatch({ ...disk().deps, now: () => at(18) });
+      const e = await w.evening([env('d1', 'r1', 9), env('d1-again', 'r1', 10, { summary: 's-d1' })], cardOf, titles);
+      expect(e).toMatchObject({ cards: [{ id: 'A', updates: 1 }] });
+    });
+  });
+
+  it('the push: « lâchée » rings with its seat, a delivery and the evening are quiet; all open the Rigs tab', () => {
+    const s = boardPushPayload({ kind: 'stalled', card: stalled('a', T(1)) }, 2);
+    expect(s).toMatchObject({ kind: 'request', title: 'Ledge', name: 'dev@r', body: 'dev@r · Lâchée : Carte a', url: '/#/rigs', badge: 2 });
+    expect(() => PushPayloadSchema.parse(s)).not.toThrow();
+    const d = boardPushPayload({ kind: 'delivered', card: delivered('b') }, 0);
+    expect(d).toMatchObject({ kind: 'point', body: 'Livré : Carte b' });
+    const ev = boardPushPayload({ kind: 'evening', day: 'd', cards: [{ id: 'A', title: 'Export CSV', updates: 2 }, { id: 'B', title: 'Doc', updates: 1 }] }, 0);
+    expect(ev).toMatchObject({ kind: 'point', body: 'Points d\'étape du jour : Export CSV (2) · Doc' });
+    for (const p of [d, ev]) expect(() => PushPayloadSchema.parse(p)).not.toThrow();
   });
 });

@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+// #162: the Missions board through the fleet — its messages routed to their machine, an older daemon refused here, and the board
+// hook keeping its last read, marked stale, when the machine cannot give a fresh one.
+import { describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import type { BoardCard, ClientMessage, OpenRigBoardChanged, ServerMessage } from '@ledge/protocol';
+import type { DaemonClient, DaemonStatus } from '../src/client';
+import { createFleetClient } from '../src/fleet';
+import { LOCAL_MACHINE } from '../src/machines';
+import { fakeSession } from './mockDaemon';
+import { sendNote, sendRequest, sendUnblock, setupGate, useCardDetail, useOpenRigBoard } from '../src/openrigBoard';
+
+const remote = { id: 'server', label: 'dev-server', url: 'ws://127.0.0.1:47832', ssh: 'dev-server' };
+function peer() {
+  let status: DaemonStatus = 'connecting';
+  const messages = new Set<(m: ServerMessage) => void>(), statuses = new Set<(s: DaemonStatus) => void>();
+  const sent: ClientMessage[] = [];
+  const set = (s: DaemonStatus) => { status = s; statuses.forEach(f => f(s)); };
+  const client: DaemonClient = { connect: () => set('open'), close: () => set('unreachable'), status: () => status, send: m => { sent.push(m); }, onMessage: f => { messages.add(f); return () => { messages.delete(f); }; }, onStatus: f => { statuses.add(f); return () => { statuses.delete(f); }; } };
+  return { client, sent, set, emit: (m: ServerMessage) => act(() => { messages.forEach(f => f(m)); }) };
+}
+const daemon = (board: boolean) => ({ version: '0.81.0', install: 'npm' as const, systemd: true, openrig: true, openrigRig: true, ...(board ? { openrigBoard: true } : {}) });
+function setup(board = { local: true, server: true }) {
+  const local = peer(), server = peer(), extra = peer();
+  const client = createFleetClient([LOCAL_MACHINE, remote], o => o.url === LOCAL_MACHINE.url ? local.client : o.url.endsWith('/ssh/dev-server') ? server.client : extra.client);
+  const got: ServerMessage[] = []; client.onMessage(m => got.push(m)); client.connect();
+  local.emit({ type: 'snapshot', sessions: [fakeSession('l')], daemon: daemon(board.local) });
+  server.emit({ type: 'snapshot', sessions: [fakeSession('s')], daemon: daemon(board.server), sshAlias: remote.ssh } as ServerMessage);
+  return { client, local, server, got };
+}
+const GATE = { state: 'ready' as const, isDefault: true, appAnswers: true };
+const card = (id: string, over: Partial<BoardCard> = {}): BoardCard => ({ id, column: 'running', kind: 'working', since: '2026-12-21T10:00:00.000Z', title: id, asks: [], updates: 0, ...over });
+const changed = (cards: unknown[], over: Partial<OpenRigBoardChanged> = {}): OpenRigBoardChanged =>
+  ({ type: 'openrig.boardChanged', openrig: 'ok', gate: GATE, missions: [], cards, ...over });
+const rid = (m: ClientMessage | undefined) => (m as { requestId: string }).requestId;
+
+describe('#162 fleet routing', () => {
+  it('routes openrig.board to its machine; the answer and the pushes come back tagged with it, never from another machine', () => {
+    const { client, server, local, got } = setup();
+    const boards = () => got.filter(m => m.type === 'openrig.boardChanged');
+    client.send({ type: 'openrig.board', requestId: 'b1', machineId: 'server' });
+    expect(server.sent.at(-1)).toEqual({ type: 'openrig.board', requestId: 'b1' });
+    expect(local.sent.some(m => m.type === 'openrig.board')).toBe(false);
+    server.emit(changed([card('a')], { requestId: 'b1' }));
+    local.emit(changed([card('x')], { requestId: 'b1' })); // not the machine asked
+    server.emit(changed([card('a'), card('b')])); // a push
+    expect(boards()).toEqual([
+      { ...changed([card('a')], { requestId: 'b1' }), machineId: 'server' },
+      { ...changed([card('a'), card('b')]), machineId: 'server' }
+    ]);
+  });
+
+  it('every board message of a daemon without daemon.openrigBoard is refused here, outdated, nothing sent', () => {
+    const { client, server, got } = setup({ local: true, server: false });
+    client.send({ type: 'openrig.board', requestId: 'b1', machineId: 'server' });
+    client.send({ type: 'openrig.card', requestId: 'c1', machineId: 'server', id: 'a' });
+    client.send({ type: 'openrig.request', requestId: 'r1', machineId: 'server', id: 'abcd1234', text: 'x', target: { kind: 'coordinator' }, urgency: 'routine', askBeforeTeam: true });
+    client.send({ type: 'openrig.unblock', requestId: 'u1', machineId: 'server', qitemId: 'a', gesture: 'wake' });
+    client.send({ type: 'openrig.note', requestId: 'n1', machineId: 'server', qitemId: 'a', mode: 'comment', text: 'x' });
+    client.send({ type: 'openrig.gate.setup', requestId: 'g1', machineId: 'server', step: 'connect' });
+    expect(server.sent.filter(m => m.type.startsWith('openrig.'))).toEqual([]);
+    expect(got.filter(m => 'requestId' in m && ['b1', 'c1', 'r1', 'u1', 'n1', 'g1'].includes(String(m.requestId)))).toEqual([
+      { type: 'openrig.boardChanged', requestId: 'b1', machineId: 'server', openrig: 'unreachable', gate: { state: 'unreachable', isDefault: false, appAnswers: false }, missions: [], cards: [], error: 'outdated' },
+      { type: 'openrig.cardDetail', requestId: 'c1', machineId: 'server', id: 'a', thread: [], proofs: [], history: [], error: 'outdated' },
+      { type: 'openrig.requested', requestId: 'r1', machineId: 'server', ok: false, error: 'outdated' },
+      { type: 'openrig.unblocked', requestId: 'u1', machineId: 'server', ok: false, error: 'outdated' },
+      { type: 'openrig.noted', requestId: 'n1', machineId: 'server', ok: false, error: 'outdated' },
+      { type: 'openrig.gate.setupDone', requestId: 'g1', machineId: 'server', ok: false, error: 'outdated' }
+    ]);
+  });
+
+  it('a gesture sent whose machine drops is uncertain; a board read stays offline; a refusal by name fails only the board\'s asks', () => {
+    const { client, server, got } = setup();
+    client.send({ type: 'openrig.asks', requestId: 'a1', machineId: 'server' });
+    client.send({ type: 'openrig.board', requestId: 'b1', machineId: 'server' });
+    server.emit({ type: 'error', message: 'invalid message', request: 'openrig.board' });
+    expect(got.at(-1)).toMatchObject({ type: 'openrig.boardChanged', requestId: 'b1', error: 'outdated' });
+    expect(got.some(m => m.type === 'openrig.asksChanged')).toBe(false); // still pending
+    client.send({ type: 'openrig.request', requestId: 'r1', machineId: 'server', id: 'abcd1234', text: 'x', target: { kind: 'coordinator' }, urgency: 'routine', askBeforeTeam: true });
+    client.send({ type: 'openrig.board', requestId: 'b2', machineId: 'server' });
+    act(() => server.set('unreachable'));
+    expect(got.find(m => m.type === 'openrig.requested')).toMatchObject({ requestId: 'r1', ok: false, error: 'uncertain' });
+    expect(got.find(m => m.type === 'openrig.boardChanged' && m.requestId === 'b2')).toMatchObject({ error: 'offline' });
+  });
+});
+
+/** A client whose messages the test answers (one machine, `local`). */
+function fake() {
+  const listeners = new Set<(m: ServerMessage) => void>(), statuses = new Set<(s: DaemonStatus) => void>(), sent: ClientMessage[] = [];
+  let status: DaemonStatus = 'open';
+  const client = {
+    send: (m: ClientMessage) => { sent.push(m); }, status: () => status,
+    onMessage: (f: (m: ServerMessage) => void) => { listeners.add(f); return () => { listeners.delete(f); }; },
+    onStatus: (f: (s: DaemonStatus) => void) => { statuses.add(f); return () => { statuses.delete(f); }; }
+  } as unknown as DaemonClient;
+  return { client, sent, emit: (m: ServerMessage) => act(() => listeners.forEach(f => f(m))), set: (s: DaemonStatus) => act(() => { status = s; statuses.forEach(f => f(s)); }) };
+}
+
+describe('#162 useOpenRigBoard', () => {
+  it('asks once, takes its answer and every push of its machine, cards read leniently', () => {
+    const { client, sent, emit } = fake();
+    const { result } = renderHook(() => useOpenRigBoard(client, 'local'));
+    expect(sent).toEqual([{ type: 'openrig.board', requestId: rid(sent[0]), machineId: 'local' }]);
+    expect(result.current).toEqual({ stale: false });
+    emit({ ...changed([card('a'), { id: 'z', kind: 'from-the-future' }], { requestId: rid(sent[0]) }), machineId: 'local' });
+    expect(result.current.stale).toBe(false);
+    expect(result.current.read?.cards.map(c => c.id)).toEqual(['a']);
+    expect(result.current.read?.gate).toEqual(GATE);
+    emit({ ...changed([card('a'), card('b')]), machineId: 'other' });
+    expect(result.current.read?.cards).toHaveLength(1);
+    emit({ ...changed([card('a'), card('b')]), machineId: 'local' });
+    expect(result.current.read?.cards).toHaveLength(2);
+  });
+
+  it('an older daemon (no daemon.openrigBoard): no board, stale, error outdated', () => {
+    const { client, sent, emit } = fake();
+    const { result } = renderHook(() => useOpenRigBoard(client, 'local'));
+    emit({ ...changed([], { requestId: rid(sent[0]), openrig: 'unreachable', error: 'outdated' }), machineId: 'local' });
+    expect(result.current).toEqual({ error: 'outdated', stale: true });
+  });
+
+  it('OpenRig unreachable or the machine offline: the last board stays, marked stale; a fresh one clears it', () => {
+    const { client, sent, emit, set } = fake();
+    const { result } = renderHook(() => useOpenRigBoard(client, 'local'));
+    emit({ ...changed([card('a')], { requestId: rid(sent[0]) }), machineId: 'local' });
+    emit({ ...changed([], { openrig: 'unreachable', error: 'offline' }), machineId: 'local' });
+    expect(result.current).toMatchObject({ stale: true, read: { cards: [{ id: 'a' }] } });
+    emit({ ...changed([card('b')]), machineId: 'local' });
+    expect(result.current).toMatchObject({ stale: false, read: { cards: [{ id: 'b' }] } });
+    set('unreachable');
+    expect(result.current).toMatchObject({ stale: true, read: { cards: [{ id: 'b' }] } });
+    set('open'); // asked again when the machine comes back
+    expect(sent.filter(m => m.type === 'openrig.board')).toHaveLength(2);
+  });
+});
+
+describe('#162 card detail and senders', () => {
+  it('useCardDetail asks for one card and keeps its own answer', () => {
+    const { client, sent, emit } = fake();
+    const { result, rerender } = renderHook(({ id }) => useCardDetail(client, 'local', id), { initialProps: { id: 'a' as string | null } });
+    expect(sent).toEqual([{ type: 'openrig.card', requestId: rid(sent[0]), machineId: 'local', id: 'a' }]);
+    emit({ type: 'openrig.cardDetail', requestId: 'other', id: 'a', thread: [], proofs: [], history: [], error: 'x' });
+    expect(result.current).toEqual({ loading: true });
+    emit({ type: 'openrig.cardDetail', requestId: rid(sent[0]), machineId: 'local', id: 'a', thread: [{ at: 't', by: 'b', text: 'x', kind: 'note' }], proofs: [], history: [] });
+    expect(result.current).toMatchObject({ loading: false, detail: { id: 'a', thread: [{ text: 'x' }] } });
+    rerender({ id: null });
+    expect(result.current).toEqual({ loading: false });
+  });
+
+  it('each sender sends its message to one machine and resolves with its own answer only', async () => {
+    const { client, sent, emit } = fake();
+    const r = sendRequest(client, 'server', { id: 'abcd1234', text: 'x', target: { kind: 'coordinator' }, urgency: 'routine', askBeforeTeam: true });
+    expect(sent.at(-1)).toMatchObject({ type: 'openrig.request', machineId: 'server', id: 'abcd1234' });
+    emit({ type: 'openrig.requested', requestId: 'other', ok: false });
+    emit({ type: 'openrig.requested', requestId: rid(sent.at(-1)), ok: true, qitemId: 'qitem-ledge-req-abcd1234' });
+    await expect(r).resolves.toMatchObject({ ok: true, qitemId: 'qitem-ledge-req-abcd1234' });
+    const u = sendUnblock(client, 'server', { qitemId: 'a', gesture: 'reassign', to: 'x@y' });
+    expect(sent.at(-1)).toMatchObject({ type: 'openrig.unblock', qitemId: 'a', gesture: 'reassign', to: 'x@y' });
+    emit({ type: 'openrig.unblocked', requestId: rid(sent.at(-1)), ok: true });
+    await expect(u).resolves.toMatchObject({ ok: true });
+    const n = sendNote(client, 'server', { qitemId: 'a', mode: 'comment', text: 'x' });
+    emit({ type: 'openrig.noted', requestId: rid(sent.at(-1)), ok: true });
+    await expect(n).resolves.toMatchObject({ ok: true });
+    const g = setupGate(client, 'server', 'restart');
+    expect(sent.at(-1)).toMatchObject({ type: 'openrig.gate.setup', step: 'restart' });
+    emit({ type: 'openrig.gate.setupDone', requestId: rid(sent.at(-1)), ok: false, failed: 'restart' });
+    await expect(g).resolves.toMatchObject({ ok: false, failed: 'restart' });
+  });
+});

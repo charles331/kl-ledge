@@ -22,12 +22,12 @@ const env = (deliveryId: string, intent: GateEnvelope['intent'], qitemId?: strin
   ({ deliveryId, intent, outcome: 'notify', summary: 's', body: 'b', replyRef: null, receivedAt: t('19:00'), ...(qitemId ? { qitemId } : {}), ...extra });
 
 function boardOf(o: { rows: Row[]; steps?: Record<string, unknown[]>; asks?: HumanAsk[]; journal?: GateEnvelope[]; state?: OpenRigState;
-  now?: () => number; seen?: (id: string) => number; fail?: (path: string) => boolean; asksFail?: boolean }) {
+  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean }) {
   const f = fakeRig({ rows: o.rows, steps: o.steps, fail: o.fail });
   const board = createBoard({
     state: async () => o.state ?? stateWith(), http: f.http, now: o.now ?? (() => NOW),
     asks: async () => { if (o.asksFail) throw new Error('down'); return o.asks ?? []; },
-    journal: async () => o.journal ?? [], seen: o.seen ?? (() => 0)
+    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined)
   });
   return { ...f, board };
 }
@@ -167,7 +167,7 @@ describe('#162 board: En attente', () => {
     let now = Date.parse(t('19:20'));
     let st = stateWith({ [BACK]: 'running' });
     const f = fakeRig({ rows: [row('s2', PERSON, BACK, 'in-progress', '18:50', { claimedAt: t('18:51'), tsUpdated: t('19:00') })] });
-    const board = createBoard({ state: async () => st, http: f.http, now: () => now, asks: async () => [], journal: async () => [], seen: () => 0 });
+    const board = createBoard({ state: async () => st, http: f.http, now: () => now, asks: async () => [], journal: async () => [], seen: () => undefined });
     await board.read();
     st = stateWith({ [BACK]: 'idle' }); now = Date.parse(t('19:30'));
     expect(card((await board.read()).cards, 's2')!.kind).toBe('working');
@@ -266,11 +266,26 @@ describe('#162 board: updates', () => {
     ];
     const journal = [env('a', 'update', 'u1'), env('b', 'update', 'n1'), env('c', 'decision', 'u2'), env('d', 'update', 'o1'),
       env('e', 'update', undefined, { outcome: 'digest', items: [{ qitemId: 'u2', summary: '', replyRef: null }, { qitemId: 'zz', summary: '', replyRef: null }] })];
-    const r = await boardOf({ rows, journal, seen: id => (id === 'o1' ? 1 : 0) }).board.read();
+    const r = await boardOf({ rows, journal, seen: id => (id === 'o1' ? t('19:30') : undefined) }).board.read();
     expect(card(r.cards, 'u1')!.updates).toBe(3);
     expect(card(r.cards, 'o1')!.updates).toBe(0);
-    // Seen more than there are: never below zero.
-    expect(card((await boardOf({ rows, journal, seen: () => 9 }).board.read()).cards, 'u1')!.updates).toBe(0);
+    // Opened after every envelope: none left; an envelope received after the opening counts again.
+    expect(card((await boardOf({ rows, journal, seen: () => t('19:30') }).board.read()).cards, 'u1')!.updates).toBe(0);
+    const later = [...journal, env('f', 'update', 'u2', { receivedAt: t('19:45') })];
+    expect(card((await boardOf({ rows, journal: later, seen: () => t('19:30') }).board.read()).cards, 'u1')!.updates).toBe(1);
+  });
+
+  it('lastRow names the chain\'s open row a gesture acts on, cardOf the card a row or a piece of news belongs to', async () => {
+    const rows = [
+      row('u1', PERSON, COORD, 'handed-off', '17:00', { handedOffTo: LEAD }),
+      row('u2', COORD, LEAD, 'in-progress', '17:05', { handedOffFrom: 'u1', claimedAt: t('17:06') }),
+      row('n1', LEAD, PERSON, 'done', '18:00', { humanIntent: 'update', replyTo: 'u2', tsUpdated: t('18:00') })
+    ];
+    const { board } = boardOf({ rows });
+    await board.read();
+    expect(board.lastRow('u1')).toBe('u2');
+    expect(board.lastRow('nope')).toBeUndefined();
+    expect([board.cardOf('u1'), board.cardOf('u2'), board.cardOf('n1'), board.cardOf('zz')]).toEqual(['u1', 'u1', 'u1', undefined]);
   });
 });
 
@@ -278,7 +293,7 @@ describe('#162 board: reads that fail', () => {
   it('the open rows cannot be read: OpenRig unreachable, not an emptied board; the last « lâchée » cards are kept', async () => {
     let down = false;
     const f = fakeRig({ rows: [row('s1', PERSON, BACK, 'in-progress', '18:00', { claimedAt: t('18:01'), tsUpdated: t('18:00') })], fail: p => down && p.includes('state=') });
-    const board = createBoard({ state: async () => stateWith(), http: f.http, now: () => NOW, asks: async () => [ask('lone')], journal: async () => [], seen: () => 0 });
+    const board = createBoard({ state: async () => stateWith(), http: f.http, now: () => NOW, asks: async () => [ask('lone')], journal: async () => [], seen: () => undefined });
     expect(board.stalledNow().map(c => c.id)).toEqual([]);
     await board.read();
     expect(board.stalledNow().map(c => c.id)).toEqual(['s1']);

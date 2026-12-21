@@ -40,12 +40,15 @@ export interface BoardDeps {
   /** What waits on the person (`HumanChannelService.list()`'s asks). */ asks: () => Promise<HumanAsk[]>;
   /** The envelopes the gate received (`GateService.journal()`). */ journal: () => Promise<GateEnvelope[]>;
   now?: () => number;
-  /** How many of a card's updates the person has already seen. */ seen: (cardId: string) => number;
+  /** When the person last opened the card (ISO): only update envelopes received after it count. Undefined: never opened. A time,
+   *  not a count, so the journal keeping only its last envelopes never hides a new one. */ seen: (cardId: string) => string | undefined;
 }
 export interface BoardService {
   read(): Promise<BoardRead>;
   detail(id: string): Promise<CardDetail>;
   /** The « lâchée » cards of the last read. */ stalledNow(): BoardCard[];
+  /** The chain's last open row of a card of the last read (the row a gesture acts on); undefined for a card not read or ended. */ lastRow(cardId: string): string | undefined;
+  /** The card of the last read that a row belongs to: one of its chain's rows, or a piece of news that answers one (`replyTo`). */ cardOf(qitemId: string): string | undefined;
 }
 
 const tagsOf = (r: Json): string[] => (Array.isArray(r.tags) ? r.tags.filter((t): t is string => typeof t === 'string') : []);
@@ -65,6 +68,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   /** When each seat was last seen working, so that a seat busy on a row it has not touched is not « lâchée ». */
   const seenWorking = new Map<string, number>();
   let stalled: BoardCard[] = [];
+  let lastRows = new Map<string, string>(), rowCards = new Map<string, string>();
 
   /** Whether OpenRig can be read, and the givers whose chains are cards: the person, the operator (coordinator), and Max (#163). */
   const reach = (st: OpenRigState): { url: string } | { openrig: BoardRead['openrig'] } => {
@@ -128,7 +132,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       return isSweep(r) || !!str(r.humanIntent) || (OPERATOR_RIGS.has(rigOf(d)) && d !== operator);
     };
 
-    const cards = new Map<string, { card: BoardCard; ids: Set<string>; updated?: number }>();
+    const cards = new Map<string, { card: BoardCard; ids: Set<string>; updated?: number; last?: string }>();
     const attached = new Set<string>();
     const holderOf = (seat: string): BoardCard['holder'] => {
       const n = seats.get(seat);
@@ -200,7 +204,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       };
       // Two open rows of one chain (a handoff made twice): the one changed last speaks for it.
       const updated = ms(str(last.tsUpdated)), had = cards.get(id);
-      if (!had || updated > (had.updated ?? 0)) cards.set(id, { card, ids, updated });
+      if (!had || updated > (had.updated ?? 0)) cards.set(id, { card, ids, updated, last: str(last.qitemId) ?? undefined });
     }
 
     // « Livré »: chains that ended within DELIVERED_MS, done with nothing to follow, refused or canceled.
@@ -237,18 +241,22 @@ export function createBoard(deps: BoardDeps): BoardService {
     // Updates: the gate's `update` envelopes for one of the chain's rows, or for a piece of news that answers one (`replyTo`).
     const chainOfRow = new Map<string, string>();
     for (const [id, { ids }] of cards) for (const r of ids) chainOfRow.set(r, id);
+    for (const [r, x] of listed) { const id = chainOfRow.get(str(x.replyTo) ?? ''); if (id && !chainOfRow.has(r)) chainOfRow.set(r, id); }
     const counts = new Map<string, number>();
-    const count = (qitemId: string | undefined) => {
-      if (!qitemId) return;
-      const id = chainOfRow.get(qitemId) ?? chainOfRow.get(str(listed.get(qitemId)?.replyTo) ?? '');
-      if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+    const count = (qitemId: string | undefined, at: string) => {
+      const id = qitemId ? chainOfRow.get(qitemId) : undefined;
+      if (!id) return;
+      const seen = deps.seen(id);
+      if (!seen || at > seen) counts.set(id, (counts.get(id) ?? 0) + 1);
     };
     for (const e of envelopes) {
       if (e.intent !== 'update') continue;
-      count(e.qitemId);
-      e.items?.forEach(i => count(i.qitemId));
+      count(e.qitemId, e.receivedAt);
+      e.items?.forEach(i => count(i.qitemId, e.receivedAt));
     }
-    for (const [id, { card }] of cards) card.updates = Math.max(0, (counts.get(id) ?? 0) - deps.seen(id));
+    for (const [id, { card }] of cards) card.updates = counts.get(id) ?? 0;
+    rowCards = chainOfRow;
+    lastRows = new Map([...cards].flatMap(([id, c]) => (c.last && c.card.column !== 'delivered' ? [[id, c.last] as const] : [])));
 
     const out = [...cards.values()].map(c => c.card)
       .sort((a, b) => COLUMN_ORDER.indexOf(a.column) - COLUMN_ORDER.indexOf(b.column) || b.since.localeCompare(a.since) || a.id.localeCompare(b.id));
@@ -321,5 +329,5 @@ export function createBoard(deps: BoardDeps): BoardService {
     reading = next.catch(() => undefined);
     return next;
   };
-  return { read: serial, detail, stalledNow: () => stalled };
+  return { read: serial, detail, stalledNow: () => stalled, lastRow: id => lastRows.get(id), cardOf: r => rowCards.get(r) };
 }
