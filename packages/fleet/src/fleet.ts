@@ -4,7 +4,8 @@ import { LOCAL_MACHINE, loadMachines, machineUrl, parseMachines, probeMachine, q
 import type { TokenSource } from './token';
 import type { FleetFollowedSession, FleetForgeStatus, FleetPullRequest } from './forge';
 import { applyRoutineChange, fleetRoutines, type RoutineAsk, type RoutineFailure } from './routines';
-import { seenClones, withFoundClones } from '@ledge/protocol';
+import { qualifyRemote, seenClones, unqualifyRemote, withFoundClones } from '@ledge/protocol';
+import type { RemoteProjects } from './machines';
 
 type Snapshot = Extract<ServerMessage, { type: 'snapshot' }>;
 type Peer = { config: MachineConfig; client: DaemonClient; status: DaemonStatus; fresh: boolean; snapshot: Snapshot | null; previews: Map<string, string[]>;
@@ -164,6 +165,35 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
    *  when new projects still miss what they show (an edit elsewhere dropped a found clone). */
   let clonesSent = '';
   let clonesSentFor: Projects | null = null;
+  /** Projects of other machines (#160 follow-up, option A), by machine: the last ones each sent, qualified (kept while it is down,
+   *  so that they come back at their place); `waiting` from its snapshot to its next message, which is `projects` (after `machines`)
+   *  from a daemon that knows them; `outdated` when it was something else. */
+  const remoteSeen = new Map<string, { projects: Projects | null; waiting: boolean; outdated: boolean }>();
+  let remoteView: ReadonlyMap<string, RemoteProjects> = new Map();
+  /** remoteView again from remoteSeen and who is connected; the same Map when nothing changed (useSyncExternalStore). */
+  function viewRemote(): boolean {
+    const next = new Map<string, RemoteProjects>();
+    for (const [machine, r] of remoteSeen) {
+      if (!peers.has(machine)) continue;
+      const status = !available(peers.get(machine)) ? 'offline' : r.outdated ? 'outdated' : r.projects ? 'online' : 'unknown';
+      next.set(machine, { status, projects: r.projects });
+    }
+    const same = next.size === remoteView.size && [...next].every(([k, v]) => remoteView.get(k)?.status === v.status && remoteView.get(k)?.projects === v.projects);
+    if (same) return false;
+    remoteView = next;
+    return true;
+  }
+  /** What a message of another machine says of its projects. */
+  function noteRemote(machine: string, m: ServerMessage) {
+    const r = remoteSeen.get(machine) ?? { projects: null, waiting: false, outdated: false };
+    remoteSeen.set(machine, r);
+    if (m.type === 'snapshot') { r.waiting = true; return; }
+    if (m.type === 'projects') { r.projects = qualifyRemote(machine, m.projects); r.waiting = false; r.outdated = false; }
+    else if (m.type === 'machines' || !r.waiting) return;
+    // Its daemon sent something else first: it does not know projects (« Ledge trop ancien »).
+    else { r.waiting = false; r.outdated = true; r.projects = null; }
+    if (viewRemote()) listeners.forEach(fn => fn());
+  }
   /** The local daemon's island settings: undefined until it sends them, null while none was set. */
   let island: IslandPrefs | null | undefined;
   /** The local daemon's context threshold: undefined until it sends it. */
@@ -274,6 +304,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     if (configuring) return;
     state = active().map(c => { const p = peers.get(c.id)!; return { ...c, status: p.status, ready: available(p), recents: p.snapshot?.recents ?? [], sessions: stateSessions(p), launcher: p.snapshot?.launcher ?? null, version: p.snapshot?.daemon?.version, daemon: p.snapshot?.daemon, error: p.error }; });
     const next = status(); if (next !== lastStatus) { lastStatus = next; statuses.forEach(fn => fn(next)); }
+    viewRemote();
     listeners.forEach(fn => fn());
     recordClones();
   }
@@ -310,6 +341,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     const before = [...peers.values()].map(p => ({ p, label: p.config.label })), selectedBefore = selected;
     for (const [id, p] of peers) if (!next.some(c => !c.disabled && c.id === id && c.url === p.config.url && c.ssh === p.config.ssh)) { p.client.close(); p.off.forEach(off => off()); peers.delete(id); answerFailedForge(id, 'offline'); dropForge(id); answerFailedRoutines(id, 'offline'); setRoutines(id, null); if (usage.has(id)) { const next = new Map(usage); next.delete(id); usage = next; } if (operatorNotices.has(id)) { const next = new Map(operatorNotices); next.delete(id); operatorNotices = next; } if (owedPrefs.delete(id)) keepOwed(); }
     configs = next;
+    for (const id of [...remoteSeen.keys()]) if (!next.some(c => !c.disabled && c.id === id)) remoteSeen.delete(id);
     for (const c of active()) { const p = peers.get(c.id); if (p) p.config = c; else add(c); }
     if (!peers.has(selected)) selected = 'local';
     configuring = false;
@@ -321,6 +353,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   }
   function receive(p: Peer, m: ServerMessage) {
     const machine = p.config.id;
+    if (machine !== 'local') noteRemote(machine, m);
     // The daemon's machine list is consumed here, never relayed; from anyone else (or with the option off) it is ignored.
     if (m.type === 'machines') {
       if (machine !== 'local' || !opts.machinesFromDaemon) return;
@@ -334,7 +367,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
       apply(next);
       return;
     }
-    // The local daemon's projects are consumed here, never relayed; from a remote machine they are ignored (private to their host).
+    // The local daemon's projects are consumed here, never relayed; another machine's were noted by noteRemote.
     if (m.type === 'projects') {
       if (machine !== 'local') return;
       projects = m.projects; listeners.forEach(fn => fn());
@@ -818,6 +851,15 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
         // A daemon that knows projects sends them after its snapshot; one that never did would refuse projects.set as invalid.
         if (projects === null) throw Object.assign(new Error('Update the local Ledge daemon: it does not know projects'), { name: 'DaemonOutdated' });
         local.send({ type: 'projects.set', projects: valid });
+      },
+      // Read again on each call (who is connected changes on paths that do not publish), the same Map while nothing changed.
+      remoteProjects: () => { viewRemote(); return remoteView; },
+      setRemoteProjects(machine, next) {
+        const valid = ProjectsSchema.parse(unqualifyRemote(machine, next));
+        const p = peers.get(machine);
+        if (machine === 'local' || !p || !available(p)) throw Object.assign(new Error(`${machine} is not connected`), { name: 'DaemonOffline' });
+        if (remoteView.get(machine)?.status !== 'online') throw Object.assign(new Error(`Update the Ledge daemon of ${machine}: it does not know projects`), { name: 'DaemonOutdated' });
+        p.client.send({ type: 'projects.set', projects: valid });
       },
       orderSessions(project, ids) {
         const local = peers.get('local')!.client;

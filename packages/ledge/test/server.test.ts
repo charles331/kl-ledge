@@ -2835,6 +2835,33 @@ describe('projects', () => {
     expect(await set({ ...old, projects: [old.projects[0]] })).toMatchObject({ type: 'projects' });
     a.close(); await s.close();
   });
+  it('keeps what this PC holds about other machines\' projects: their sessions\' order, and through a front that does not know them (#160 follow-up)', async () => {
+    writeProjects(projectsState as Projects);
+    const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });
+    const a = await open(s.port); const got = collect(a);
+    await until(() => got.some(m => m.type === 'projects'));
+    const last = () => got.filter(m => m.type === 'projects').at(-1) as Extract<ServerMessage, { type: 'projects' }>;
+    const count = () => got.filter(m => m.type === 'projects').length;
+    let n = count();
+    // Another machine's project, by its key: its sessions' order is kept here.
+    a.send(JSON.stringify({ type: 'sessions.order', project: 'vm:paper', ids: ['vm:otto'] }));
+    await until(() => count() > n);
+    expect(last().projects.order).toEqual({ 'vm:paper': ['vm:otto'] });
+    a.send(JSON.stringify({ type: 'sessions.order', project: 'vm:Bad Id', ids: ['vm:otto'] }));
+    await until(() => got.some(m => m.type === 'error'));
+    expect(got.find(m => m.type === 'error')).toMatchObject({ request: 'sessions.order', code: 'stale' });
+    // Hidden, kept apart, placed: saved; a front that does not send them leaves them; an empty list clears one.
+    const held = { projectOrder: ['vm:paper', 'ledge'], hiddenRemote: [{ machine: 'vm', id: 'ledge' }], keptApart: [{ machine: 'vm', id: 'ledge', project: 'ledge' }] };
+    n = count(); a.send(JSON.stringify({ type: 'projects.set', projects: { ...projectsState, ...held } })); await until(() => count() > n);
+    expect(last().projects).toMatchObject({ ...held, order: { 'vm:paper': ['vm:otto'] } });
+    n = count(); a.send(JSON.stringify({ type: 'projects.set', projects: projectsState })); await until(() => count() > n);
+    expect(last().projects).toMatchObject(held);
+    expect(JSON.parse(readFileSync(paths().projects, 'utf8'))).toMatchObject(held);
+    n = count(); a.send(JSON.stringify({ type: 'projects.set', projects: { ...projectsState, hiddenRemote: [] } })); await until(() => count() > n);
+    expect(last().projects.hiddenRemote).toBeUndefined();
+    expect(last().projects.keptApart).toEqual(held.keptApart);
+    a.close(); await s.close();
+  });
   it('sessions.order keeps a project\'s sessions\' order: written, broadcast, still there after a restart; a projects.set keeps it (#16)', async () => {
     writeProjects(projectsState as Projects);
     const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });
