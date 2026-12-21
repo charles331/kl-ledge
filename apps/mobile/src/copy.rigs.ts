@@ -113,6 +113,7 @@ export const rigsFr = {
     'seat.set': (seat: string) => `Réglages de ${seat}…`, seats: (rig: string) => `Sièges de ${rig}…`,
     'daemon.start': () => 'Démarrage d\'OpenRig…', 'daemon.stop': () => 'Arrêt du daemon…', 'daemon.restart': () => 'Redémarrage du daemon…',
     'kernel.start': () => 'Démarrage du kernel…', 'kernel.stop': () => 'Arrêt du kernel…', 'kernel.restart': () => 'Redémarrage du kernel…',
+    'coordinator.enable': () => 'Activation du coordinateur…', 'coordinator.disable': () => 'Désactivation du coordinateur…', 'coordinator.start': () => 'Démarrage du coordinateur…', 'coordinator.stop': () => 'Arrêt du coordinateur…', 'coordinator.restart': () => 'Redémarrage du coordinateur…',
     note: 'le rig répond quand c\'est fait',
     checking: 'Vérification de l\'appareil…'
   },
@@ -122,6 +123,7 @@ export const rigsFr = {
     'seat.set': (seat: string) => `Réglages de ${seat} enregistrés`,
     'daemon.start': () => 'OpenRig démarré', 'daemon.stop': () => 'Daemon arrêté', 'daemon.restart': () => 'Daemon redémarré',
     'kernel.start': () => 'Kernel démarré', 'kernel.stop': () => 'Kernel arrêté', 'kernel.restart': () => 'Kernel redémarré',
+    'coordinator.enable': () => 'Coordinateur activé', 'coordinator.disable': () => 'Coordinateur désactivé', 'coordinator.start': () => 'Coordinateur démarré', 'coordinator.stop': () => 'Coordinateur arrêté', 'coordinator.restart': () => 'Coordinateur redémarré',
     snapshotFirst: 'snapshot pris avant',
     close: 'Fermer'
   },
@@ -129,7 +131,8 @@ export const rigsFr = {
   notDone: {
     'rig.stop': 'Pas arrêté', 'rig.restart': 'Pas redémarré', 'rig.start': 'Pas démarré', 'rig.snapshot': 'Pas de snapshot', 'rig.permissions': 'Pas appliqué', 'rig.policy': 'Pas appliqué',
     'seat.set': 'Pas enregistré', seats: 'Rien n\'a changé',
-    'daemon.start': 'Pas démarré', 'daemon.stop': 'Pas arrêté', 'daemon.restart': 'Pas redémarré', 'kernel.start': 'Pas démarré', 'kernel.stop': 'Pas arrêté', 'kernel.restart': 'Pas redémarré'
+    'daemon.start': 'Pas démarré', 'daemon.stop': 'Pas arrêté', 'daemon.restart': 'Pas redémarré', 'kernel.start': 'Pas démarré', 'kernel.stop': 'Pas arrêté', 'kernel.restart': 'Pas redémarré',
+    'coordinator.enable': 'Pas activé', 'coordinator.disable': 'Pas désactivé', 'coordinator.start': 'Pas démarré', 'coordinator.stop': 'Pas arrêté', 'coordinator.restart': 'Pas redémarré'
   },
   rejected: {
     confirm_required: 'Protège d\'abord tes accords depuis Réglages.',

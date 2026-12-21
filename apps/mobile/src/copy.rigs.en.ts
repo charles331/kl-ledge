@@ -106,6 +106,7 @@ export const rigsEn: RigsCopy = {
     'seat.set': (seat: string) => `Settings of ${seat}…`, seats: (rig: string) => `Seats of ${rig}…`,
     'daemon.start': () => 'Starting OpenRig…', 'daemon.stop': () => 'Stopping the daemon…', 'daemon.restart': () => 'Restarting the daemon…',
     'kernel.start': () => 'Starting the kernel…', 'kernel.stop': () => 'Stopping the kernel…', 'kernel.restart': () => 'Restarting the kernel…',
+    'coordinator.enable': () => 'Enabling the coordinator…', 'coordinator.disable': () => 'Disabling the coordinator…', 'coordinator.start': () => 'Starting the coordinator…', 'coordinator.stop': () => 'Stopping the coordinator…', 'coordinator.restart': () => 'Restarting the coordinator…',
     note: 'the rig answers when it is done',
     checking: 'Checking the device…'
   },
@@ -115,13 +116,15 @@ export const rigsEn: RigsCopy = {
     'seat.set': (seat: string) => `Settings of ${seat} saved`,
     'daemon.start': () => 'OpenRig started', 'daemon.stop': () => 'Daemon stopped', 'daemon.restart': () => 'Daemon restarted',
     'kernel.start': () => 'Kernel started', 'kernel.stop': () => 'Kernel stopped', 'kernel.restart': () => 'Kernel restarted',
+    'coordinator.enable': () => 'Coordinator enabled', 'coordinator.disable': () => 'Coordinator disabled', 'coordinator.start': () => 'Coordinator started', 'coordinator.stop': () => 'Coordinator stopped', 'coordinator.restart': () => 'Coordinator restarted',
     snapshotFirst: 'snapshot taken first',
     close: 'Close'
   },
   notDone: {
     'rig.stop': 'Not stopped', 'rig.restart': 'Not restarted', 'rig.start': 'Not started', 'rig.snapshot': 'No snapshot', 'rig.permissions': 'Not applied', 'rig.policy': 'Not applied',
     'seat.set': 'Not saved', seats: 'Nothing changed',
-    'daemon.start': 'Not started', 'daemon.stop': 'Not stopped', 'daemon.restart': 'Not restarted', 'kernel.start': 'Not started', 'kernel.stop': 'Not stopped', 'kernel.restart': 'Not restarted'
+    'daemon.start': 'Not started', 'daemon.stop': 'Not stopped', 'daemon.restart': 'Not restarted', 'kernel.start': 'Not started', 'kernel.stop': 'Not stopped', 'kernel.restart': 'Not restarted',
+    'coordinator.enable': 'Not enabled', 'coordinator.disable': 'Not disabled', 'coordinator.start': 'Not started', 'coordinator.stop': 'Not stopped', 'coordinator.restart': 'Not restarted'
   },
   rejected: {
     confirm_required: 'Protect your approvals first, from Settings.',

@@ -56,7 +56,7 @@ const RigAnswer = z.union([
 
 /** What the chat may do to OpenRig (refonte mobile B4): a rig's or the kernel's power, and a snapshot. Never the daemon itself, nor
  *  permissions: those stay on the Rigs screens. */
-export const RIG_CHAT_KINDS = ['rig.start', 'rig.stop', 'rig.restart', 'rig.snapshot', 'kernel.start', 'kernel.stop', 'kernel.restart'] as const;
+export const RIG_CHAT_KINDS = ['rig.start', 'rig.stop', 'rig.restart', 'rig.snapshot', 'kernel.start', 'kernel.stop', 'kernel.restart', 'coordinator.start', 'coordinator.stop', 'coordinator.restart'] as const;
 const RigActArgs = z.object({ kind: z.enum(RIG_CHAT_KINDS), rig: RigNameSchema.optional() })
   .refine(a => (a.kind.startsWith('rig.') ? a.rig !== undefined : a.rig === undefined), 'rig names the rig of a rig.* kind, and only of one');
 

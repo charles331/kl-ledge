@@ -50,7 +50,8 @@ export const RigSeatCountsSchema = z.record(RigRoleSchema, z.number().int().min(
  */
 export function rigActNeedsCheck(a: OpenRigAction): boolean {
   switch (a.kind) {
-    case 'daemon.stop': case 'daemon.restart': case 'kernel.stop': case 'kernel.restart': case 'rig.stop': case 'rig.restart': return true;
+    case 'daemon.stop': case 'daemon.restart': case 'kernel.stop': case 'kernel.restart': case 'rig.stop': case 'rig.restart':
+    case 'coordinator.stop': case 'coordinator.restart': case 'coordinator.disable': return true;
     // A move to the other harness stops the seat now (a successor takes its context).
     case 'seat.set': return a.permissions === 'full_bypass' || (a.runtime !== undefined && !a.dryRun);
     case 'rig.permissions': return a.mode === 'full_bypass';
