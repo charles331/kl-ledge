@@ -26,7 +26,7 @@ describe('the release install block', () => {
     expect(step1).toContain(`Node ${lowest}+`);
     // The install guides say the same.
     expect(read('README.md')).toContain(`Use the \`npm\` of the Node ${lowest}+ that will run the daemon`);
-    expect(read('docs/multi-machine.md')).toContain(`Installer Node ${lowest}+`);
+    expect(read('docs/guides/multi-machine.md')).toContain(`Installer Node ${lowest}+`);
   });
 
   // The daemon update runs the new version's setup (packages/ledge/src/update/run-update.ts), but an update is run by the

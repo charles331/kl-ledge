@@ -1,6 +1,6 @@
 # Contrat : rigs, kernel et queue OpenRig sur le téléphone (refonte mobile B4)
 
-> Note (#40) : le chat de Ledge, « le point », l'opérateur et « À toi » ont été retirés depuis l'écriture de ce document. Ses mentions de ces surfaces sont historiques ; l'état actuel est dans `docs/ledge-guide.md`. Les demandes d'OpenRig se répondent dans le bloc « Demandes » de la vue Rigs (Desktop) et de l'onglet Rigs (téléphone), les décisions dans la vue Tâches et dans le fil de la session.
+> Note (#40) : le chat de Ledge, « le point », l'opérateur et « À toi » ont été retirés depuis l'écriture de ce document. Ses mentions de ces surfaces sont historiques ; l'état actuel est dans `docs/guides/ledge-guide.md`. Les demandes d'OpenRig se répondent dans le bloc « Demandes » de la vue Rigs (Desktop) et de l'onglet Rigs (téléphone), les décisions dans la vue Tâches et dans le fil de la session.
 
 Pour `dev-front`, qui code M4 (onglets Rigs et Kernel du téléphone et de la tablette) sans avoir à demander. Les schémas zod font
 foi : `packages/protocol/src/phone.ts` (messages `rigs.*`) et `packages/protocol/src/phoneRigs.ts` (types, bornes, règle de
@@ -86,7 +86,7 @@ navigateur (`apps/desktop/src/ide/openrig/prefs.ts`) ; le téléphone garde les 
 
 Une action dure autant que `rig` : pas de délai côté passerelle, le téléphone garde `received` jusque-là. Rejouer le même `op`
 renvoie le même `rigs.done` sans relancer l'action, tant que le PC le garde : au moins 6 min (la fenêtre de renvoi du
-téléphone, 5 min, plus le trajet ; détail au § 6 de `docs/mobile-launch-contract.md`), jamais après un redémarrage du
+téléphone, 5 min, plus le trajet ; détail au § 6 de `docs/contracts/mobile-launch-contract.md`), jamais après un redémarrage du
 daemon.
 
 ## 5. Passkey (but `rigs`)

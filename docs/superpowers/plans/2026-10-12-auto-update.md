@@ -21,7 +21,7 @@
 - Les ajouts au protocole sont tous optionnels : un vieux client et un nouveau daemon (et l'inverse) continuent de fonctionner.
 - Textes visibles en français et en anglais via `apps/overlay/src/i18n/messages.ts`. Pas de tiret cadratin en incise ; phrases courtes.
 - Tests (le filtre `ledge` devient `@paradow/ledge` à partir de la tâche 6) : `pnpm --filter @paradow/ledge test`, `pnpm --filter @ledge/protocol test`, `pnpm --filter overlay test`, `pnpm typecheck` à la racine. Pas de Rust en local : le code Rust n'est compilé que par le workflow (voir tâche 9).
-- Commits au style du dépôt (`feat(daemon): …`, `ci: …`), terminés par `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Ne jamais ajouter `docs/island-test-guide.md` (fichier non suivi de l'utilisateur).
+- Commits au style du dépôt (`feat(daemon): …`, `ci: …`), terminés par `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Ne jamais ajouter `docs/recette/island.md` (fichier non suivi de l'utilisateur).
 - Environnement de test : voir la mémoire « Ledge test env quirks » (Node 26, Playwright 1.49 face au Chromium installé, flakiness e2e connue).
 
 ## Review Focus
@@ -851,7 +851,7 @@ Dans `runSetup`, avant le bloc `service` :
   }
 ```
 
-Remplacer partout `pnpm --filter ledge` par `pnpm --filter @paradow/ledge` : `README.md` (lignes 334 et 391), `docs/island-test-guide.md` **non** (fichier de l'utilisateur, non suivi).
+Remplacer partout `pnpm --filter ledge` par `pnpm --filter @paradow/ledge` : `README.md` (lignes 334 et 391), `docs/recette/island.md` **non** (fichier de l'utilisateur, non suivi).
 
 - [ ] **Step 4 : vérifier le paquet**
 

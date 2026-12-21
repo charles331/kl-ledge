@@ -11,7 +11,7 @@ const tmp = () => mkdtempSync(join(tmpdir(), 'guide-'));
 describe('ledge.md', () => {
   it('finds the hand-written guide in the repository docs', async () => {
     const guide = await readGuide();
-    expect(guide).toBe(readFileSync(new URL('../../../docs/ledge-guide.md', import.meta.url), 'utf8'));
+    expect(guide).toBe(readFileSync(new URL('../../../docs/guides/ledge-guide.md', import.meta.url), 'utf8'));
   });
 
   it('holds the guide, then the version, the agents, every action and what is never proposed', () => {

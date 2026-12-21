@@ -121,7 +121,7 @@ packages/ledge/src/cli/who.ts        MACHINE column, remote rows, --all-machines
 11. **Daemon wiring** (`daemon/index.ts`).
     - The hub starts with the machines list and follows `machines.set`.
     - At stop, the outbox, seen and state journals are flushed after mail and before keys.
-12. **Docs.** `docs/multi-machine.md` (the link, update every machine, the identity-change state), `docs/ledge-guide.md`
+12. **Docs.** `docs/guides/multi-machine.md` (the link, update every machine, the identity-change state), `docs/guides/ledge-guide.md`
     (`machine:session`, `who`). The spec's §5.1 note says the pins live in `peers.json`.
 13. **Real SSH test.**
     - Two daemons on separate homes and ports, the « VM » being a container with sshd on an explicit `10.80.x.0/24`

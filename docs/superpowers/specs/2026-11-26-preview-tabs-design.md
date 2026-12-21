@@ -19,7 +19,7 @@ Checked on `main` at `b304be74` (0.63.0).
 - The clicks reach it through `onTab` (`App.tsx:1093`) or the `open` nav action (`nav/state.ts:57`, `openClick`):
   the Projets tree, Rigs (`ide/rigs/RigsView.tsx:118`), À toi, MR et PR, Routines, the Atelier, the activity bar's
   Atelier and Réglages (`ide/ActivityBar.tsx:24`), the session bar's PR button, the status bar's waiting requests.
-- The workspace is persisted as is (`workspace/store.ts`); `docs/ide-workspace.md` « Ouvrir » describes the rules.
+- The workspace is persisted as is (`workspace/store.ts`); `docs/ide-workspace/ide-workspace.md` « Ouvrir » describes the rules.
 
 ## 3. Goals, non-goals, anti-goals
 
@@ -90,7 +90,7 @@ and the same group after a double click.
 
 ### 5.6 Documentation
 
-`docs/ide-workspace.md` (« Ouvrir », « Onglets et groupes ») and `docs/ledge-guide.md` describe single click = preview,
+`docs/ide-workspace/ide-workspace.md` (« Ouvrir », « Onglets et groupes ») and `docs/guides/ledge-guide.md` describe single click = preview,
 double click = kept, and what pins.
 
 ## 6. Calls made without the owner (to check)

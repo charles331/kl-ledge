@@ -43,11 +43,11 @@ Le lot 7 se termine avec lui.
 **Tech Stack :** React 19, TypeScript, zod, vitest + Testing Library, Playwright.
 
 **Spec :**
-- [`docs/ide-workspace.md`](../../ide-workspace.md), section « OpenRig » : « Lancer un rig » (l. 127-140), « Page OpenRig » (l. 141-150), « Confirmations » (l. 152).
-- [`docs/ide-workspace-plan.md`](../../ide-workspace-plan.md), lot 7d et D6.
+- [`docs/ide-workspace/ide-workspace.md`](../../ide-workspace/ide-workspace.md), section « OpenRig » : « Lancer un rig » (l. 127-140), « Page OpenRig » (l. 141-150), « Confirmations » (l. 152).
+- [`docs/ide-workspace/ide-workspace-plan.md`](../../ide-workspace/ide-workspace-plan.md), lot 7d et D6.
 - Maquette [`docs/mockups/ledge-ide-rigs.html`](../../mockups/ledge-ide-rigs.html) : `rigLaunchModal()` (l. 1375), `rlPick()` / `rlGo()` (l. 1406-1422), `orPageB()` (l. 1311), `orConfirm()` (l. 1289) ; styles `.orb-*`, `.rl-*`, `.segc`, `.agents`, `.agent`, `.modal`, `.fld`, `.chk`, `.blk*`, `.term`.
 - Décisions de l'utilisateur (PR #232) : préférences du daemon côté Ledge ; commande affichée = commande lancée ; un nouveau rig ne part jamais d'un snapshot ; un rôle intégré ne se modifie pas ; « rig vide » = une spec composée par le lancement existant.
-- Relevé OpenRig : [`docs/openrig-releve-0.7.md`](../../openrig-releve-0.7.md) §« Reprendre au lancement » (`rig up <rig> --existing`, `--fresh <sièges…>`).
+- Relevé OpenRig : [`docs/openrig/openrig-releve-0.7.md`](../../openrig/openrig-releve-0.7.md) §« Reprendre au lancement » (`rig up <rig> --existing`, `--fresh <sièges…>`).
 
 ## Global Constraints
 

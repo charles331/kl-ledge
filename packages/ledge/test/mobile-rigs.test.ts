@@ -7,7 +7,7 @@ import { redactMessage, rigsSubject } from '../src/mobile/gateway.js';
 
 afterEach(stopAll);
 
-// Rigs and the kernel on the phone (refonte mobile B4, docs/mobile-openrig-contract.md).
+// Rigs and the kernel on the phone (refonte mobile B4, docs/contracts/mobile-openrig-contract.md).
 
 type G = ReturnType<typeof setup>;
 const rp = { rpId: 'relay.test', origin: 'https://relay.test' };

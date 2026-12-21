@@ -271,7 +271,7 @@ Order and rendering as in the mockup states `online`, `empty`, `rename`, `revoke
 
 **Files:**
 - Create: `packages/ledge/src/tui/model/mobileToasts.ts` (a hook), used once in `App.tsx`.
-- Modify: `docs/ledge-guide.md`: in « Ledge mobile », and in the `ledge tui` section, the PC side can be done from
+- Modify: `docs/guides/ledge-guide.md`: in « Ledge mobile », and in the `ledge tui` section, the PC side can be done from
   `ledge tui` › Réglages › Accès mobile (French, one or two lines). The help screen lines added in Task 5 cover the key.
 - Test: `packages/ledge/test/tui-mobile-pairing.test.tsx` (or `tui-mobile.test.tsx`)
 

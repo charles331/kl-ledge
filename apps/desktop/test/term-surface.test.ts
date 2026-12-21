@@ -251,7 +251,7 @@ it('read-only over a program that holds the mouse: a plain press reaches xterm a
   expect(t.write).not.toHaveBeenCalled();
 });
 
-// Lot 9 (docs/ide-workspace-l0.md, point 1): an xterm keeps the document it was opened in; shown in a popout, it is made again.
+// Lot 9 (docs/ide-workspace/ide-workspace-l0.md, point 1): an xterm keeps the document it was opened in; shown in a popout, it is made again.
 it('adopt: another document makes a new xterm there, fed the output, with the same listeners and the WebGL slot kept', () => {
   const { s, t } = surface();
   const input = vi.fn(); const resize = vi.fn();

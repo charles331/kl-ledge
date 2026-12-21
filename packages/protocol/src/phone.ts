@@ -265,7 +265,7 @@ const pcOp = { op: OperationIdSchema, assertion: AssertionSchema.optional() };
 export const PHONE_LAUNCH_MULTI: readonly Tool[] = ['claude', 'omp'];
 export const PHONE_LAUNCH_FOLDERS_MAX = 20;
 /**
- * A session started from the phone's « Nouvelle session » (refonte mobile M2 §9, docs/mobile-launch-contract.md): the fields of the
+ * A session started from the phone's « Nouvelle session » (refonte mobile M2 §9, docs/contracts/mobile-launch-contract.md): the fields of the
  * Desktop's launch form. `folders` are folders of this PC the project declares, the first being where the agent starts; more than one
  * only for Claude Code and OMP. `approval` is OMP's alone. The PC picks the agent's name.
  */
@@ -387,7 +387,7 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
     /** A `routine` challenge: the pending routine its « Activer » covers, and its key as the phone showed it; `routineOthers`, the
      *  other routines of a grouped request « Activer les N » covers with the same check. */
     routine: RoutineIdSchema.optional(), routineKey: RoutineKeySchema.optional(), routineOthers: z.array(PhoneRoutineRefSchema).max(ROUTINES_ACTIVE_MAX - 1).optional() }),
-  /** `userId`: the passkey's `user.id` as the phone made it (« L1 » ‖ the PC key's digest ‖ random, docs/mobile-passkey-recover-contract.md);
+  /** `userId`: the passkey's `user.id` as the phone made it (« L1 » ‖ the PC key's digest ‖ random, docs/contracts/mobile-passkey-recover-contract.md);
    *  given and made for this PC, the passkey can bring the device back after a reinstall (the snapshot's `device.recover`). */
   z.object({ type: z.literal('credential.register'), op: OperationIdSchema, credential: CredentialSchema, userId: B64U.max(128).optional() }),
   z.object({
@@ -526,7 +526,7 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('daemon.update'), ...pcOp, version: z.string().regex(SEMVER) }).strict(),
   /** Restarts the PC's daemon without installing anything. Passkey, purpose `pc`. */
   z.object({ type: z.literal('daemon.restart'), ...pcOp }).strict(),
-  // ── Rigs and the kernel (`daemon.rigs`, docs/mobile-openrig-contract.md) ──
+  // ── Rigs and the kernel (`daemon.rigs`, docs/contracts/mobile-openrig-contract.md) ──
   /** OpenRig on this PC, answered by `rigs.state`, then each change, whole, while the phone follows. */
   z.object({ type: z.literal('rigs.state') }).strict(),
   z.object({ type: z.literal('rigs.graph'), rig: RigNameSchema }).strict(),
@@ -540,7 +540,7 @@ export const PhoneClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('rigs.goals') }).strict(),
   /** An action on OpenRig, every kind the Desktop's `openrig.act` takes. One that `rigActNeedsCheck` names carries a passkey, purpose `rigs`. */
   z.object({ type: z.literal('rigs.act'), op: OperationIdSchema, action: OpenRigActionSchema, assertion: AssertionSchema.optional() }).strict(),
-  // ── Pull and merge requests (`daemon.forge`, docs/mobile-forge-contract.md) ──
+  // ── Pull and merge requests (`daemon.forge`, docs/contracts/mobile-forge-contract.md) ──
   /** The requests of this PC's sessions and seats; subscribes the device to each change. */
   z.object({ type: z.literal('forge.state') }).strict(),
   /** A request's detail; `log`: also that job's last lines. */

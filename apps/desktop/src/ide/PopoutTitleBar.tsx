@@ -5,7 +5,7 @@ import { LedgeMark } from '../shell/LedgeMark';
 import { WindowCaps } from '../shell/WindowCaps';
 import '../styles/ide.css';
 
-/** A detached window's bar (v27, docs/ide-workspace.md « Fenêtres détachées »; mockup `win2()`): the main one's without the
+/** A detached window's bar (v27, docs/ide-workspace/ide-workspace.md « Fenêtres détachées »; mockup `win2()`): the main one's without the
  *  search nor the panel toggles. The Ledge mark, the active tab's name in the middle, the window buttons acting on this
  *  window (`label`, its Tauri label); its ✕ gives the tabs back to the main window (`onClose`). A left press on the bar outside its
  *  buttons moves this window, a double press maximises or restores it. No `data-tauri-drag-region`: Tauri's drag.js never runs in

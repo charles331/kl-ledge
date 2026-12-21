@@ -1,11 +1,11 @@
 # Ledge Desktop en espace de travail IDE
 
-Design validé par l'utilisateur le 2026-11-05, puis dans sa version 26 le 2026-11-06. La version 27 (2026-11-09, à valider) ne change que les fenêtres détachées : une fenêtre détachée porte un seul groupe (décision de l'utilisateur, option A du lot 9). La fenêtre principale de Ledge Desktop est un espace de travail à la manière de VS Code ou de Cursor. Depuis le lot 12, c'est sa seule interface : l'Accueil, l'ancienne barre latérale, la barre du haut, l'ancienne page OpenRig, le plein écran et l'interrupteur « Interface IDE (aperçu) » ont disparu. Ce document décrit ce que le code fait ; le guide de l'utilisateur est [`docs/ledge-guide.md`](ledge-guide.md). Il est centré sur les agents, avec des panneaux divisés, plusieurs fenêtres et plusieurs terminaux. OpenRig, l'atelier, et les MR et PR y sont intégrés.
+Design validé par l'utilisateur le 2026-11-05, puis dans sa version 26 le 2026-11-06. La version 27 (2026-11-09, à valider) ne change que les fenêtres détachées : une fenêtre détachée porte un seul groupe (décision de l'utilisateur, option A du lot 9). La fenêtre principale de Ledge Desktop est un espace de travail à la manière de VS Code ou de Cursor. Depuis le lot 12, c'est sa seule interface : l'Accueil, l'ancienne barre latérale, la barre du haut, l'ancienne page OpenRig, le plein écran et l'interrupteur « Interface IDE (aperçu) » ont disparu. Ce document décrit ce que le code fait ; le guide de l'utilisateur est [`docs/guides/ledge-guide.md`](../guides/ledge-guide.md). Il est centré sur les agents, avec des panneaux divisés, plusieurs fenêtres et plusieurs terminaux. OpenRig, l'atelier, et les MR et PR y sont intégrés.
 
-- **Référence pour coder :** [`docs/mockups/ledge-ide-interactive.html`](mockups/ledge-ide-interactive.html), version 26, publiée sur https://claude.ai/artifact/GFWW4nhGxs2DLSxFW5R62B. C'est un prototype interactif en 1920×1080, où chaque bouton et chaque option agissent. En cas de doute, c'est lui qui fait foi.
-- **Rigs et OpenRig :** [`docs/mockups/ledge-ide-rigs.html`](mockups/ledge-ide-rigs.html), validée par l'utilisateur le 2026-11-07. Elle part de la version 26 et la remplace pour tout ce qui touche aux rigs : la vue Rigs, la vue Rig d'un rig, la fenêtre « Lancer un rig » et la page OpenRig.
+- **Référence pour coder :** [`docs/mockups/ledge-ide-interactive.html`](../mockups/ledge-ide-interactive.html), version 26, publiée sur https://claude.ai/artifact/GFWW4nhGxs2DLSxFW5R62B. C'est un prototype interactif en 1920×1080, où chaque bouton et chaque option agissent. En cas de doute, c'est lui qui fait foi.
+- **Rigs et OpenRig :** [`docs/mockups/ledge-ide-rigs.html`](../mockups/ledge-ide-rigs.html), validée par l'utilisateur le 2026-11-07. Elle part de la version 26 et la remplace pour tout ce qui touche aux rigs : la vue Rigs, la vue Rig d'un rig, la fenêtre « Lancer un rig » et la page OpenRig.
 - **Vues statiques d'origine :** [`docs/mockups/ledge-ide-workspace.html`](mockups/ledge-ide-workspace.html). Elles sont dépassées par le prototype.
-- **Plan d'implémentation :** [`docs/ide-workspace-plan.md`](ide-workspace-plan.md).
+- **Plan d'implémentation :** [`docs/ide-workspace/ide-workspace-plan.md`](ide-workspace-plan.md).
 - **Périmètre :** Ledge Desktop seulement. Le TUI suivra plus tard. Le téléphone et l'encoche ne changent pas.
 
 ## Pour qui, pour quoi
@@ -149,7 +149,7 @@ Ledge suit les MR GitLab et les PR GitHub des branches des sessions et des sièg
 
 ## OpenRig
 
-Tout OpenRig passe par **un seul bouton** de la barre d'activité, **Rigs**. Il n'y a plus de bouton OpenRig à part. Maquette : [`docs/mockups/ledge-ide-rigs.html`](mockups/ledge-ide-rigs.html).
+Tout OpenRig passe par **un seul bouton** de la barre d'activité, **Rigs**. Il n'y a plus de bouton OpenRig à part. Maquette : [`docs/mockups/ledge-ide-rigs.html`](../mockups/ledge-ide-rigs.html).
 
 - **Vue Rigs**, de haut en bas :
   - **En-tête :** le titre, la **machine affichée** et « + Lancer ». La machine est un petit bouton (`● WSL ▾`) qui ouvre un menu. Il liste chaque machine avec son type (locale, SSH), le nombre de rigs en marche, et une coche sur celle affichée. Il propose aussi « Gérer les machines… », qui ouvre la page OpenRig sur Machines, et « Ajouter une machine ». Tout ce qui suit concerne la machine affichée.

@@ -4,7 +4,7 @@ import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session, twoProjects } from './daemon';
 import { fleet } from './thread';
 
-// Lot 9: several windows (docs/ide-workspace.md, « Fenêtres détachées », v27). A detached window is a popout of the same
+// Lot 9: several windows (docs/ide-workspace/ide-workspace.md, « Fenêtres détachées », v27). A detached window is a popout of the same
 // document (`window.open`), holding one group: in Chromium it is a page of the same context.
 test.use({ viewport: { width: 1920, height: 1080 } });
 test.setTimeout(90_000);

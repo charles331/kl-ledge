@@ -167,7 +167,7 @@ other seats get messages through `rig send`, and every task to a seat becomes an
 ### Task 6: `ledge who --json` recipients, and the guide
 
 **Files:**
-- Modify: `packages/ledge/src/cli/sessions.ts:22-36` (`SessionRow`, `sessionRow`), `packages/ledge/src/cli/who.ts:40-50`; `docs/ledge-guide.md` (section under « Ledge dans un terminal »)
+- Modify: `packages/ledge/src/cli/sessions.ts:22-36` (`SessionRow`, `sessionRow`), `packages/ledge/src/cli/who.ts:40-50`; `docs/guides/ledge-guide.md` (section under « Ledge dans un terminal »)
 - Test: extend `packages/ledge/test/who.test.ts`
 
 **Interfaces:**

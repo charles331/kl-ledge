@@ -6,7 +6,7 @@ import { RigRowSchema } from './rigMessages.js';
 
 /**
  * Rigs and the kernel on the phone (refonte mobile B4, `daemon.rigs`): what the Desktop's Rigs view, Rig tab and kernel read and do on this
- * PC's OpenRig (lots 7a-7d), passed through the phone gateway, with the PC's paths left out. Contract: docs/mobile-openrig-contract.md.
+ * PC's OpenRig (lots 7a-7d), passed through the phone gateway, with the PC's paths left out. Contract: docs/contracts/mobile-openrig-contract.md.
  */
 
 /** Why a read could not be answered, as a code (never the PC's words): `unknown_rig`, `not_installed` (no `rig` on the PC), `daemon_stopped`

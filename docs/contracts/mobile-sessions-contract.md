@@ -5,8 +5,8 @@ schémas zod font foi : `packages/protocol/src/phone.ts` (`PhoneSessionSchema`, 
 `session.ts` (`SessionSchema`, `HelperSchema`, `PendingSchema`) et `decisions.ts` (`offers`, `alwaysScope`).
 
 Maquette validée : `docs/mockups/ledge-mobile-refonte/m2-sessions.html` (branche `design/mobile-refonte-m0-m1`), Q17 à Q27
-de `QUESTIONS.md`. « Nouvelle session » (§ 9) a son propre contrat : `docs/mobile-launch-contract.md`. Les rigs et le
-kernel (§ 1, § 7) : `docs/mobile-openrig-contract.md`. La pastille MR/PR : `docs/mobile-forge-contract.md`.
+de `QUESTIONS.md`. « Nouvelle session » (§ 9) a son propre contrat : `docs/contracts/mobile-launch-contract.md`. Les rigs et le
+kernel (§ 1, § 7) : `docs/contracts/mobile-openrig-contract.md`. La pastille MR/PR : `docs/contracts/mobile-forge-contract.md`.
 
 Ce lot ajoute trois choses au PC : `doing` (§ 2, calculé à partir de `Session.running`), `closedHow` (§ 5) et `alwaysScope` partagé (§ 4). Tout le reste existait.
 
@@ -71,7 +71,7 @@ doing?: { tool: string, label: string, since: datetime }
 
 ## 3. Les sous-agents « +2 » (Q21)
 
-`helpers: [{ id, kind, task, state, finishedAt? }]` sur chaque session. Détail : `docs/mobile-launch-contract.md` § 10.
+`helpers: [{ id, kind, task, state, finishedAt? }]` sur chaque session. Détail : `docs/contracts/mobile-launch-contract.md` § 10.
 
 - `task` : ce que le parent lui a demandé ; `kind` : le type d'agent (`Explore`, `Review`…) ou `subagent`.
 - `state` : un état de session : `working`, puis `exited` avec `finishedAt`, et aussi `waiting_permission` ou `idle`. Un
@@ -131,13 +131,13 @@ contextuelles (« 1 Oui », « 2 Toujours », « 3 Non ») viennent de l'écran 
 - `unknown_session` : une session inconnue ou archivée, ou un sous-agent (`helper`) qu'elle ne liste plus.
 
 Le terminal d'un sous-agent est celui de son parent, en lecture seule (`term.open` avec `helper`, seulement si le PC
-annonce `daemon.helperTerminal` ; voir `docs/mobile-launch-contract.md` § 10).
+annonce `daemon.helperTerminal` ; voir `docs/contracts/mobile-launch-contract.md` § 10).
 
 ## 7. L'Atelier sur téléphone, l'appui long (Q22)
 
 Îlots par projet (`projects` + `projectId`) ou par rig (`rig.name`), sous-agents en pointillés (`helpers`). L'appui long
 ouvre les actions de § 4. « Redémarrer le siège » est retiré de M2 (décision de l'utilisateur du 2026-11-11) ; piste notée
-dans `docs/mobile-openrig-contract.md` § 9.
+dans `docs/contracts/mobile-openrig-contract.md` § 9.
 
 ## 8. Vérifié, et non vérifié
 

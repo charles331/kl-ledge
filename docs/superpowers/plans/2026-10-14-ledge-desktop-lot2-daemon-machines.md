@@ -49,7 +49,7 @@
 | `packages/fleet/src/machines.ts` (modifier) | `parseMachines` bâti sur `MachinesSchema` ; `MachineConfig` = `Machine & { url?: string }` |
 | `apps/overlay/src/App.tsx` (modifier, ou le fichier qui appelle `createFleetClient`) | `{ machinesFromDaemon: true }` |
 | `apps/overlay/test/fleet-app.test.tsx` (créer) | L'île active bien l'option : le premier `machines` du mock bascule la source |
-| `packages/ledge/README.md` ou `docs/multi-machine.md` (modifier) | Une phrase : la liste vit dans `~/.ledge/machines.json`, partagée par les fronts |
+| `packages/ledge/README.md` ou `docs/guides/multi-machine.md` (modifier) | Une phrase : la liste vit dans `~/.ledge/machines.json`, partagée par les fronts |
 
 ---
 
@@ -440,7 +440,7 @@ Supprimer `MachineConfigSchema` (le refine loopback n'a plus d'objet : l'URL n'e
 - Modify: le fichier de l'overlay qui appelle `createFleetClient` (`grep -rn "createFleetClient(" apps/overlay/src` — `App.tsx` ou `surface/useFleet.ts`)
 - Create: `apps/overlay/test/fleet-app.test.tsx`
 - Modify: `packages/fleet/test/mockDaemon.ts` (gagne `machines(list)` pour pousser un message `machines` ; les `machines.set` reçus sont déjà gardés dans `received`)
-- Modify: `docs/multi-machine.md`
+- Modify: `docs/guides/multi-machine.md`
 
 **Interfaces:**
 - Produces: `createFleetClient(loadMachines(), makeClient, { machinesFromDaemon: true })` dans l'île ; `createMockDaemon().machines(list: Machines)` envoie `{ type: 'machines', machines: list }` à tous les clients.
@@ -490,7 +490,7 @@ Dans `packages/fleet/test/mockDaemon.ts`, à côté de `upsert`/`remove` : `mach
 
 Dans l'overlay, à l'appel de `createFleetClient(…)`, ajouter le troisième argument `fleetOptions`. Les clés restent `ledge.*` (préfixe par défaut).
 
-`docs/multi-machine.md` : remplacer la phrase qui dit que la liste est gardée dans le navigateur/overlay par : « La liste des machines vit dans `~/.ledge/machines.json`, tenue par le daemon local et partagée par toutes les fenêtres Ledge ; une liste gardée par une ancienne version de l'île est reprise une fois au premier démarrage. »
+`docs/guides/multi-machine.md` : remplacer la phrase qui dit que la liste est gardée dans le navigateur/overlay par : « La liste des machines vit dans `~/.ledge/machines.json`, tenue par le daemon local et partagée par toutes les fenêtres Ledge ; une liste gardée par une ancienne version de l'île est reprise une fois au premier démarrage. »
 
 - [ ] **Step 4: Run, expect PASS** : `pnpm -r typecheck && pnpm -r test && pnpm --filter overlay build && pnpm --filter overlay test:e2e`
 Expected: vert ; les specs Playwright `fleet.spec.ts` et `handle.spec.ts` passent sans changement (le fake daemon en page n'envoie jamais `machines` → source `local`, comportement actuel : à vérifier explicitement, c'est le cas « ancien daemon » de la spec §14).
@@ -500,7 +500,7 @@ Expected: vert ; les specs Playwright `fleet.spec.ts` et `handle.spec.ts` passen
 - [ ] **Step 6: Commit et MR**
 
 ```bash
-git add apps/overlay packages/fleet docs/multi-machine.md
+git add apps/overlay packages/fleet docs/guides/multi-machine.md
 git commit -m "feat(overlay): machines list from the local daemon"
 git push -u origin desktop/lot2-daemon-machines
 ```

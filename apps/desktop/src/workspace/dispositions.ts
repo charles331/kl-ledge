@@ -4,7 +4,7 @@ import type { ShellKind } from '../term/shells';
 import { close, deserialize, keyOf, MAIN, type Tab, type Workspace } from './model';
 
 /**
- * « Dispositions » (docs/ide-workspace.md, « La fenêtre » › barre d'état; Réglages › Espace de travail; validated states:
+ * « Dispositions » (docs/ide-workspace/ide-workspace.md, « La fenêtre » › barre d'état; Réglages › Espace de travail; validated states:
  * docs/mockups/ledge-ide-layouts-palette.html): named snapshots of the workspace — its windows, groups, tabs and links (lot 9) —,
  * of the bottom panel's terminals and of the bottom and right panels' visibility. A shell is a process: a disposition keeps its
  * type and folder, and applying it opens a new one where it is gone. Pure functions, plus their persisted form

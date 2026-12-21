@@ -191,7 +191,7 @@ ledge routine rm <id|name>
   says so (« briefing de 08:00, lancé à 08:42 au réveil »). No « À toi » badge, except §3.2 failures and §3.4 requests.
 - Chat context (`packages/ledge/src/chat/context.ts`): a `routines.md` file, so « qu'est-ce qui est programmé ? » and
   « est-ce que le briefing de ce matin est parti ? » have an answer.
-- Brain: `@ledge` (the generated guide, `chat/guide.ts`) and `docs/ledge-guide.md` describe routines, the CLI and the
+- Brain: `@ledge` (the generated guide, `chat/guide.ts`) and `docs/guides/ledge-guide.md` describe routines, the CLI and the
   screen, as every new screen requires.
 
 ### 3.6 Relief
@@ -232,7 +232,7 @@ zoomed Playwright screenshots, alignment included, before being called done.
 
 ## 4. The owner's routines, as the first users
 
-Not part of Ledge's code; the recipe `docs/ledge-guide.md` will show as an example, and the acceptance set: every kind
+Not part of Ledge's code; the recipe `docs/guides/ledge-guide.md` will show as an example, and the acceptance set: every kind
 of schedule is exercised by it.
 
 Two standing sessions:
@@ -286,7 +286,7 @@ Independent enough to run in parallel once the protocol lot is merged into the f
    resume / launch / fail), overlap, journal; wiring in `server.ts`. Tests below.
 3. **CLI**: `ledge routine …`, the `pending` path for sessions, « À toi » items for activation and failure.
 4. **Operator, chat, brain**: « le point » line, `routines.md` in the chat context, `identityContext()` section, guide
-   (`docs/ledge-guide.md` + generated `@ledge`).
+   (`docs/guides/ledge-guide.md` + generated `@ledge`).
 5. **Mockup** (`design-uxui`), then **owner's approval**, then **UI**: Desktop view, « À toi » items, phone, TUI.
 
 ## 7. Tests

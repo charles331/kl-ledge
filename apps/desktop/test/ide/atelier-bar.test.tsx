@@ -13,7 +13,7 @@ import { loadSettings } from '../../src/settings/lazy';
 import { loadIde } from '../../src/ide/lazy';
 import { PROJECTS, seedAtelier } from '../helpers';
 
-// The IDE's Atelier tab (docs/ide-workspace.md « Atelier », mockup atelierPage() `.abar`): the bar the old top bar gave it.
+// The IDE's Atelier tab (docs/ide-workspace/ide-workspace.md « Atelier », mockup atelierPage() `.abar`): the bar the old top bar gave it.
 type Daemon = Awaited<ReturnType<typeof createMockDaemon>>;
 const daemons: Daemon[] = [];
 beforeEach(() => { localStorage.clear(); localStorage.setItem('desktop.lang', 'fr'); });

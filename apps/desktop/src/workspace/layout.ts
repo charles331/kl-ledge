@@ -2,7 +2,7 @@ import { isRecord, readJson, writeJson } from '../state/storage';
 
 /** The IDE shell's panel layout: pure state, plus its persisted form (`ledge.ide.layout`). */
 export type SideView = 'projects' | 'rigs' | 'prs' | 'routines' | 'tasks';
-/** Every sidebar view, as the Ledge guide (docs/ledge-guide.md) describes them: a Record, so a new view fails to compile until it is listed. */
+/** Every sidebar view, as the Ledge guide (docs/guides/ledge-guide.md) describes them: a Record, so a new view fails to compile until it is listed. */
 const SIDE_VIEW: Record<SideView, true> = { projects: true, rigs: true, prs: true, routines: true, tasks: true };
 export const SIDE_VIEWS = Object.keys(SIDE_VIEW) as SideView[];
 /** `right`: the right panel's flag, no longer drawn since the chat left (#40 PR 4); kept so the dispositions saved before read the same. */

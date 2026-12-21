@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { RefusalCodeSchema } from './refusal.js';
 
 /**
- * GitHub pull requests and GitLab merge requests (IDE lot 8a, docs/ide-workspace.md « MR et PR »). Each daemon reads, with the
+ * GitHub pull requests and GitLab merge requests (IDE lot 8a, docs/ide-workspace/ide-workspace.md « MR et PR »). Each daemon reads, with the
  * machine's own `gh` and `glab`, the requests whose source branch is the branch of one of its sessions or OpenRig seats, and
  * pushes them in `forge.state`. The detail and the actions are requests answered with the same `requestId`. No token ever
  * travels here: the CLIs use the machine's own sign-in.

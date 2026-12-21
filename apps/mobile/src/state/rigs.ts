@@ -1,4 +1,4 @@
-// OpenRig on the paired PC, as the Rigs tab shows it and acts on it (docs/mobile-openrig-contract.md, mockup
+// OpenRig on the paired PC, as the Rigs tab shows it and acts on it (docs/contracts/mobile-openrig-contract.md, mockup
 // docs/mockups/ledge-mobile-refonte/m4-rigs.html). Beside the store rather than in it: the reads, the two subscriptions and the
 // actions of `rigs.*` live and end with the link, and only the last OpenRig state is kept for an offline start.
 import { useSyncExternalStore } from 'react';

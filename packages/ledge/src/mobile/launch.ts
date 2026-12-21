@@ -1,4 +1,4 @@
-// « Nouvelle session » from the phone (refonte mobile M2 §9, docs/mobile-launch-contract.md): the PC's own launch, with the folders
+// « Nouvelle session » from the phone (refonte mobile M2 §9, docs/contracts/mobile-launch-contract.md): the PC's own launch, with the folders
 // checked first so that a refusal reaches the phone as a code it can show.
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
