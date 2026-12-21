@@ -169,9 +169,19 @@ describe('readOrigin (#160 review)', () => {
     const root = mkdtempSync(join(tmpdir(), 'ledge-origin-'));
     const repo = join(root, 'dub');
     mkdirSync(repo); git(repo, 'init', '-q');
+    // Only this test's config counts: a runner's system or global `safe.directory = *` (GitHub's ubuntu images) trusts every
+    // repository, and git would then rightly answer « not set ».
+    const env = { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
     const refused = (cwd: string, args: string[]) => new Promise<{ code: number | null; stdout: string }>(res =>
-      execFile('git', args, { cwd, env: { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } }, (err, stdout) =>
+      execFile('git', args, { cwd, env }, (err, stdout) =>
         res({ code: err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : null) : 0, stdout: String(stdout) })));
     expect(await readOrigin(repo, refused)).toBeUndefined();
+    // The same repository trusted by a system-wide `safe.directory = *`: git accepts it, so « not set » is a real answer.
+    const sys = join(root, 'system.gitconfig');
+    writeFileSync(sys, '[safe]\n\tdirectory = *\n');
+    const trusted = (cwd: string, args: string[]) => new Promise<{ code: number | null; stdout: string }>(res =>
+      execFile('git', args, { cwd, env: { ...env, GIT_CONFIG_NOSYSTEM: '', GIT_CONFIG_SYSTEM: sys } }, (err, stdout) =>
+        res({ code: err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : null) : 0, stdout: String(stdout) })));
+    expect(await readOrigin(repo, trusted)).toBeNull();
   });
 });
