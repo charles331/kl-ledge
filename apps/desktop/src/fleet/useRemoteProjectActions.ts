@@ -27,6 +27,8 @@ export interface RemoteProjectActions {
 export function useRemoteProjectActions(o: {
   fleet: Pick<Fleet, 'projects' | 'setProjects'> | null | undefined; projects: FleetProjects; machines: readonly MachineState[];
   notify(text: string, action?: ToastAction): void;
+  /** A project taken over: its new id on this PC, whose row the tree rings a moment (design-ux, qitem-20261221185830). */
+  onTakenOver?(id: string): void;
 }): RemoteProjectActions {
   const { t } = useI18n();
   const latest = useRef(o);
@@ -53,7 +55,13 @@ export function useRemoteProjectActions(o: {
       sameAs: key => { const r = of(key); return r ? sameRepository(latest.current.fleet?.projects() ?? null, r.machine, r.project) : null; },
       hide: key => { const r = of(key); if (r) change(pc => withRemoteHidden(pc, r.machine, r.id)); },
       showAll: () => { change(pc => withRemoteShown(pc)); },
-      takeOver: key => { const r = of(key); if (r) change(pc => withRemoteTakenOver(pc, r.machine, r.label, r.project)?.next ?? null); },
+      takeOver: key => {
+        const r = of(key);
+        if (!r) return;
+        let id: string | null = null;
+        const sent = change(pc => { const done = withRemoteTakenOver(pc, r.machine, r.label, r.project); id = done?.id ?? null; return done?.next ?? null; });
+        if (sent && id) latest.current.onTakenOver?.(id);
+      },
       keepBoth: (key, target) => { const r = of(key); if (r) change(pc => withKeptApart(pc, r.machine, r.id, target)); },
       bringIn: (key, target) => {
         const r = of(key);

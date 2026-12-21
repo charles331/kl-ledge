@@ -85,7 +85,7 @@ export function Projects({ ctx }: { ctx: SettingsContext }): JSX.Element {
           {/* Issue #2: a project saved without a folder before the rule: « Ajouter un dossier » opens the editor on the browser. */}
           {p.repos.length === 0 && <Button size="sm" variant="outline" aria-label={c.addFolderLabel(p.name)} onClick={() => dispatch({ type: 'modal', modal: { kind: 'project', edit: key, addFolder: true } })}>{c.addFolder}</Button>}
           <Button size="sm" variant="ghost" aria-label={c.editLabel(p.name)} onClick={() => dispatch({ type: 'modal', modal: { kind: 'project', edit: key } })}>{c.edit}</Button>
-          {machine !== undefined && <Button size="sm" variant="outline" onClick={() => ctx.remote?.actions.takeOver(key)}>{c.takeOver}</Button>}
+          {machine !== undefined && <Button size="sm" variant="outline" disabled={!ctx.remote?.ready} onClick={() => ctx.remote?.actions.takeOver(key)}>{c.takeOver}</Button>}
           <Button size="sm" variant="ghost" aria-label={c.deleteLabel(p.name)} onClick={() => dispatch({ type: 'modal', modal: { kind: 'project', edit: key, delete: true } })}>{c.delete}</Button>
         </span>
       </article>

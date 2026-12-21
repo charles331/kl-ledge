@@ -571,9 +571,12 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     return t.ide.usageOnce(u.harness[a.harness] ?? a.harness, alertWindowName(u, a.harness, w), line);
   });
   const filing = useFiling({ fleet, projects, sessions, projectIdOf, notify });
-  const remoteActions = useRemoteProjectActions({ fleet, projects: fleetProj, machines, notify });
-  const sideRemote = useMemo(() => ({ actions: remoteActions, hidden: fleetProj.hidden,
-    notes: fleetProj.notes.map(n => ({ ...n, label: machines.find(m => m.id === n.machine)?.label ?? n.machine })) }), [remoteActions, fleetProj, machines]);
+  // A project taken over is ringed 1.5 s in the tree (design-ux, qitem-20261221185830-ca4b0717750e13ff).
+  const [freshProject, setFreshProject] = useState<string | null>(null);
+  useEffect(() => { if (!freshProject) return; const id = setTimeout(() => setFreshProject(null), 1500); return () => clearTimeout(id); }, [freshProject]);
+  const remoteActions = useRemoteProjectActions({ fleet, projects: fleetProj, machines, notify, onTakenOver: setFreshProject });
+  const sideRemote = useMemo(() => ({ actions: remoteActions, hidden: fleetProj.hidden, ready: !localDown && !!projects, fresh: freshProject,
+    notes: fleetProj.notes.map(n => ({ ...n, label: machines.find(m => m.id === n.machine)?.label ?? n.machine })) }), [remoteActions, fleetProj, machines, localDown, projects, freshProject]);
   const remotesNow = useRef(fleetProj.remotes);
   remotesNow.current = fleetProj.remotes;
   // Issue #16: the order of projects and sessions, written to the local daemon (sessions.order, projects.set); a refusal is said.
@@ -860,7 +863,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // What the Settings page's sections receive; « Setting saved · … » goes through the app's toast, once per accepted change
   // (in the language just chosen, for the language itself: the render that speaks it has not happened yet).
   const settings: SettingsContext = {
-    notify: (text, mark) => notify(text, undefined, mark), saved: (what, l) => notify((l ? messagesFor(l) : t).settings.saved(what)), fleet, client: fleetClient, machines, projects, island, mobile, mobileError, projectIdOf, remote: { fleet: fleetProj, actions: remoteActions }, sessions, dispatch, alerts, daemonUpdates,
+    notify: (text, mark) => notify(text, undefined, mark), saved: (what, l) => notify((l ? messagesFor(l) : t).settings.saved(what)), fleet, client: fleetClient, machines, projects, island, mobile, mobileError, projectIdOf, remote: { fleet: fleetProj, actions: remoteActions, ready: !localDown && !!projects }, sessions, dispatch, alerts, daemonUpdates,
     lang, setLang, paused: nav.paused, applyDisposition: applyAndTell
   };
 

@@ -50,7 +50,7 @@ export interface SettingsContext {
   mobileError?: { request: string; message: string; code?: string };
   projectIdOf(s: Session): string | null;
   /** Projects of other machines (#160 follow-up, option A): Settings › Projects lists them by machine. */
-  remote?: { fleet: FleetProjects; actions: RemoteProjectActions };
+  remote?: { fleet: FleetProjects; actions: RemoteProjectActions; /** The local daemon is connected: « Reprendre » writes to it. */ ready: boolean };
   sessions: readonly Session[];
   dispatch(a: NavAction): void;
   alerts: Alerts;

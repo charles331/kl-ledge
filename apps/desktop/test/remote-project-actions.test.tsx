@@ -18,9 +18,10 @@ function setup(state: Projects = pc) {
   let held = state;
   const fleet = { projects: () => held, setProjects: vi.fn((next: Projects) => { held = next; }) };
   const notify = vi.fn();
+  const onTakenOver = vi.fn();
   const wrapper = ({ children }: { children: ReactNode }) => <LangProvider lang="fr">{children}</LangProvider>;
-  const { result } = renderHook(() => useRemoteProjectActions({ fleet, projects: fleetProjects(state, remote), machines: [{ id: 'vm', label: 'VM' } as never], notify }), { wrapper });
-  return { actions: result.current, fleet, notify, held: () => held };
+  const { result } = renderHook(() => useRemoteProjectActions({ fleet, projects: fleetProjects(state, remote), machines: [{ id: 'vm', label: 'VM' } as never], notify, onTakenOver }), { wrapper });
+  return { actions: result.current, fleet, notify, onTakenOver, held: () => held };
 }
 
 describe('another machine\'s project, from this PC', () => {
@@ -54,6 +55,8 @@ describe('another machine\'s project, from this PC', () => {
     c.actions.takeOver('vm:ledge');
     expect(c.held().projects.map(p => p.name)).toEqual(['ledge', 'ledge (VM)']);
     expect(c.held().hiddenRemote).toEqual([{ machine: 'vm', id: 'ledge' }]);
+    // Its row is ringed a moment (design-ux, qitem-20261221185830): the new id goes up.
+    expect(c.onTakenOver).toHaveBeenCalledWith(c.held().projects[1]!.id);
   });
 
   it('a local daemon that refuses leaves the tree as it was, and says nothing was brought in', () => {

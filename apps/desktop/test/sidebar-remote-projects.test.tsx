@@ -23,10 +23,10 @@ const remote = (): RemoteProjectActions => ({
   of: key => (key === 'vm:paper' ? { machine: 'vm', id: 'paper', project: { ...VIEW.projects[1]!, id: 'paper' }, label: 'VM' } : null),
   sameAs: () => null, hide: vi.fn(), showAll: vi.fn(), takeOver: vi.fn(), bringIn: vi.fn(), keepBoth: vi.fn()
 });
-const menuOn = (id: string, r: RemoteProjectActions, lang: 'en' | 'fr' = 'en') => {
+const menuOn = (id: string, r: RemoteProjectActions, lang: 'en' | 'fr' = 'en', ready = true) => {
   const dispatch = vi.fn();
   const state = { menu: { target: { kind: 'project', id }, at: { x: 0, y: 0 }, opener: null }, session: null, renaming: null, renameOutdated: null, open: vi.fn(), openOn: vi.fn(), close: vi.fn(), terminal: vi.fn(), rename: vi.fn(), closeRename: vi.fn(() => false), sendRename: vi.fn(() => false) } as ContextMenuState;
-  render(<LangProvider lang={lang}><SidebarMenuHost state={state} projects={VIEW} remote={r} groups={[]} archived={[]} actions={{} as SessionActions} dispatch={dispatch} broadcast={false}
+  render(<LangProvider lang={lang}><SidebarMenuHost state={state} projects={VIEW} remote={r} remoteReady={ready} groups={[]} archived={[]} actions={{} as SessionActions} dispatch={dispatch} broadcast={false}
     closed={new Set()} onClosed={vi.fn()} archivesOpen={false} onArchivesOpen={vi.fn()} notify={vi.fn()} /></LangProvider>);
   return dispatch;
 };
@@ -66,6 +66,15 @@ describe('the menu of another machine\'s project', () => {
     menuOn('vm:paper', r);
     await user.click(screen.getByRole('menuitem', { name: 'Take over on this PC' }));
     expect(r.takeOver).toHaveBeenCalledWith('vm:paper');
+  });
+});
+
+describe('without the local daemon', () => {
+  it('« Take over on this PC » and « Hide on this PC » are off (design-ux, qitem-20261221185830)', () => {
+    menuOn('vm:paper', remote(), 'en', false);
+    expect(screen.getByRole('menuitem', { name: 'Take over on this PC' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Hide on this PC' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Edit (on VM)' })).not.toBeDisabled();
   });
 });
 

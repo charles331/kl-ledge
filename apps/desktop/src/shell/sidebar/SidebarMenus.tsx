@@ -20,6 +20,8 @@ export interface SidebarMenuHostProps {
   projects: Projects | null;
   /** Projects of other machines (#160 follow-up, option A): « Modifier (sur VM) », « Reprendre sur ce PC », « Masquer sur ce PC ». */
   remote?: RemoteProjectActions | undefined;
+  /** The local daemon is connected: « Reprendre » and « Masquer » write to it, off without it. */
+  remoteReady?: boolean;
   groups: readonly ProjectGroup[];
   archived: readonly Session[];
   actions: SessionActions;
@@ -91,8 +93,8 @@ export function SidebarMenuHost(p: SidebarMenuHostProps): JSX.Element | null {
         </>)}
         {remote && (<>
           <hr />
-          {item(c.takeOver, ICONS.folder.d, () => p.remote!.takeOver(id))}
-          {item(c.hide, SHELL_ICONS.eyeOff, () => p.remote!.hide(id))}
+          {item(c.takeOver, ICONS.folder.d, () => p.remote!.takeOver(id), { disabled: !p.remoteReady })}
+          {item(c.hide, SHELL_ICONS.eyeOff, () => p.remote!.hide(id), { disabled: !p.remoteReady })}
         </>)}
         <hr />
         {item(c.deleteProject, SHELL_ICONS.trash, () => go({ type: 'modal', modal: { kind: 'project', edit: id, delete: true } }), { danger: true })}

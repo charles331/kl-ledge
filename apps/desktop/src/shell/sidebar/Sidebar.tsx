@@ -22,7 +22,13 @@ import type { RemoteProjectActions } from '../../fleet/useRemoteProjectActions';
 
 /** Projects of other machines (#160 follow-up, option A): their actions, how many this PC hides, and each machine whose projects
  *  do not show (disconnected, or a Ledge too old to send them). */
-export interface SidebarRemote { actions: RemoteProjectActions; hidden: number; notes: readonly { machine: string; label: string; kind: 'offline' | 'outdated' }[] }
+export interface SidebarRemote {
+  actions: RemoteProjectActions; hidden: number; notes: readonly { machine: string; label: string; kind: 'offline' | 'outdated' }[];
+  /** The local daemon is connected: hiding, showing, « Réunir », « Garder les deux » and « Reprendre » write to it, else they are off. */
+  ready: boolean;
+  /** A project just taken over, its row ringed a moment. */
+  fresh: string | null;
+}
 
 /** The IDE's « Projets » view (lot 12c): the project tree, then Archives pinned at the bottom. « À toi » left it (#40 PR 3). */
 export function Sidebar(p: {
@@ -135,7 +141,7 @@ export function Sidebar(p: {
       <div className="st-scroll">
         {<section aria-label={t.side.projects}>
           <Tree reorder={{ ...(p.orderWriter ? { write: p.orderWriter } : {}), all: project => p.order.filter(s => p.projectIdOf(s) === project), notify: p.notify }}
-            remote={p.remote?.actions} near={p.tasksApi?.near} groups={shownGroups} closed={closed} onClosed={setClosed} sessions={p.sessions} projects={p.projects} current={current} filter={base.project}
+            remote={p.remote?.actions} remoteReady={p.remote?.ready ?? false} fresh={p.remote?.fresh ?? null} near={p.tasksApi?.near} groups={shownGroups} closed={closed} onClosed={setClosed} sessions={p.sessions} projects={p.projects} current={current} filter={base.project}
             hideDone={prefs.hideDone} hiddenProjects={hiddenProjects} anySession={groups.some(g => g.branches.some(b => b.sessions.length > 0))} dense={prefs.dense} byBranch={prefs.byBranch} filing={p.filing} revealCurrent={p.revealCurrent} paused={p.nav.paused}
             onHome={project => p.dispatch({ type: 'home', ...(project !== undefined ? { project } : {}) })}
             onOpen={(id, helper) => p.dispatch({ type: 'open', id, ...(helper !== undefined ? { helper } : {}) })}
@@ -153,7 +159,7 @@ export function Sidebar(p: {
               projects do not show. */}
           {p.remote && p.remote.hidden > 0 && (
             <div className="st-rnote"><Icon d={ICONS.eye.d} size={12} /><span>{t.side.remote.hidden(p.remote.hidden)}</span>
-              <button type="button" onClick={() => p.remote!.actions.showAll()}>{t.side.remote.show}</button></div>
+              <button type="button" disabled={!p.remote.ready} aria-disabled={!p.remote.ready || undefined} onClick={() => p.remote!.actions.showAll()}>{t.side.remote.show}</button></div>
           )}
           {p.remote?.notes.map(n => n.kind === 'offline'
             ? <div key={n.machine} className="st-rnote" role="status"><i className="dot" /><span><b>{t.side.remote.offline.title(n.label)}</b> · {t.side.remote.offline.body}</span></div>
@@ -165,7 +171,7 @@ export function Sidebar(p: {
         onRead={id => p.dispatch({ type: 'open', id })} onRestore={id => p.actions.restore(id)} onResume={id => p.actions.resume(id)}
         onDelete={ids => p.actions.request('delete', ids)} allowed={p.actions.allowed} paused={p.nav.paused}
         onMenu={(target, at, opener) => p.menu.openOn(target, at, opener)} {...(p.clock ? { clock: p.clock } : {})} />}
-      <SidebarMenuHost state={p.menu} projects={p.projects} remote={p.remote?.actions} groups={groups} archived={p.archived} actions={p.actions} dispatch={p.dispatch}
+      <SidebarMenuHost state={p.menu} projects={p.projects} remote={p.remote?.actions} remoteReady={p.remote?.ready ?? false} groups={groups} archived={p.archived} actions={p.actions} dispatch={p.dispatch}
         broadcast={!!p.broadcast} closed={closed} onClosed={setClosed} archivesOpen={archivesOpen} onArchivesOpen={setArchivesOpen} notify={p.notify} />
       {p.broadcast && pickedIds.length >= 2 && (
         <div className="st-picked" role="region" aria-label={t.broadcast.picked}>

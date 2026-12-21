@@ -59,7 +59,7 @@ export function ProjectMachineTag({ label }: { label: string }): JSX.Element {
 }
 
 /** Under another machine's project on the same repository as one of this PC's (card 3): « Réunir dans … » or « Garder les deux ». */
-function SameRepoOffer({ remote, id, target, name, origin }: { remote: RemoteProjectActions; id: string; target: string; name: string; origin?: string | undefined }): JSX.Element {
+function SameRepoOffer({ remote, id, target, name, origin, ready }: { remote: RemoteProjectActions; id: string; target: string; name: string; origin?: string | undefined; ready: boolean }): JSX.Element {
   const { t } = useI18n();
   const r = t.side.remote;
   return (
@@ -67,8 +67,8 @@ function SameRepoOffer({ remote, id, target, name, origin }: { remote: RemotePro
       <p>{r.sameRepo(name)}</p>
       {origin && <small>{origin}</small>}
       <div className="st-offer-acts">
-        <button type="button" className="st-offer-go" onClick={() => remote.bringIn(id, target)}>{r.merge(name)}</button>
-        <button type="button" className="st-offer-no" onClick={() => remote.keepBoth(id, target)}>{r.keepBoth}</button>
+        <button type="button" className="st-offer-go" disabled={!ready} aria-disabled={!ready || undefined} onClick={() => remote.bringIn(id, target)}>{r.merge(name)}</button>
+        <button type="button" className="st-offer-no" disabled={!ready} aria-disabled={!ready || undefined} onClick={() => remote.keepBoth(id, target)}>{r.keepBoth}</button>
       </div>
     </div>
   );
@@ -314,6 +314,10 @@ export function Tree(p: {
   projects: Projects | null;
   /** Projects of other machines (#160 follow-up, option A): their mark, and « Réunir » under one on a repository this PC has. */
   remote?: RemoteProjectActions | undefined;
+  /** The local daemon is connected: « Réunir » and « Garder les deux » write to it, off without it. */
+  remoteReady?: boolean;
+  /** A project just taken over from another machine: its row ringed a moment. */
+  fresh?: string | null;
   current: string | null;
   filter: string;
   hideDone: boolean;
@@ -597,7 +601,7 @@ export function Tree(p: {
     const remoteOf = g.id ? p.remote?.of(g.id) ?? null : null;
     const sameAs = remoteOf ? p.remote!.sameAs(g.id!) : null;
     const sameName = sameAs ? p.projects?.projects.find(x => x.id === sameAs)?.name ?? null : null;
-    const offer = sameAs && sameName ? <SameRepoOffer key={`${pkey}:offer`} remote={p.remote!} id={g.id!} target={sameAs} name={sameName}
+    const offer = sameAs && sameName ? <SameRepoOffer key={`${pkey}:offer`} remote={p.remote!} id={g.id!} target={sameAs} name={sameName} ready={p.remoteReady ?? false}
       origin={remoteOf!.project.repos.find(r => !r.auto && r.origin)?.origin} /> : null;
     const target: MenuTarget = g.id ? { kind: 'project', id: g.id } : { kind: 'unassigned' };
     nav.current.set(pkey, { toggle, open, target });
@@ -642,7 +646,7 @@ export function Tree(p: {
       <div key={pkey} role="treeitem" aria-level={1} aria-expanded={has ? open : undefined}
         className={cls('st-row st-project', p.filter === (g.id ?? 'none') && !p.current && 'sel', filingHere && 'drop-over',
           gid !== null && canDrag && 'st-grab', ro.dragged?.kind === 'project' && ro.dragged.id === gid && 'st-lifted',
-          lineBefore(gid) && 'st-mark-before')}
+          lineBefore(gid) && 'st-mark-before', gid !== null && p.fresh === gid && 'st-fresh')}
         style={{ '--d': 0 } as CSSProperties} {...dnd} onContextMenu={e => menuOn(target, e)}>
         {gid !== null && canDrag && <Grip title={t.side.reorder.grip} />}
         {filingHere && <span className="st-drop-tip" role="status">{t.side.reorder.fileInto(filedName, label)}</span>}
