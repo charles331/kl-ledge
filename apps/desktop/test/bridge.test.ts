@@ -6,9 +6,11 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: core.invoke,
   Channel: class { onmessage: (m: unknown) => void = () => {}; constructor() { channels.push(this); } },
 }));
+const events = vi.hoisted(() => ({ listen: vi.fn(), unlisten: vi.fn() }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: events.listen }));
 const notification = vi.hoisted(() => ({ isPermissionGranted: vi.fn(), requestPermission: vi.fn(), sendNotification: vi.fn() }));
 vi.mock('@tauri-apps/plugin-notification', () => notification);
-import { foregroundIsTerminal, openPty, setTrayLabels, showToast } from '../src/tauri/bridge';
+import { foregroundIsTerminal, onVoice, openMicPrivacy, openPty, setTrayLabels, showToast, voiceAvailable, voiceConfigure, voiceDevices, voiceDownload, voiceProbe, voiceStatus } from '../src/tauri/bridge';
 
 const inTauri = () => { (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}; };
 afterEach(() => { channels.length = 0; delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__; vi.clearAllMocks(); });
@@ -116,5 +118,53 @@ describe('the pseudo-terminal', () => {
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__; core.invoke.mockClear();
     expect(await openPty(['sh'], { cols: 80, rows: 24 }, { data: vi.fn(), exit: vi.fn() })).toBeNull();
     expect(core.invoke).not.toHaveBeenCalled();
+  });
+});
+
+describe('local dictation', () => {
+  it('outside the app every voice call is a quiet no-op', async () => {
+    expect(voiceAvailable()).toBe(false);
+    expect(await voiceStatus()).toBeNull();
+    expect(await voiceProbe('small')).toBeNull();
+    expect(await voiceDevices()).toEqual([]);
+    expect(() => { voiceConfigure({ model: 'small', accel: 'cpu', lang: 'auto' }); voiceDownload('start', 'small'); openMicPrivacy(); }).not.toThrow();
+    const off = onVoice('partial', () => {});
+    expect(() => off()).not.toThrow();
+    expect(core.invoke).not.toHaveBeenCalled();
+    expect(events.listen).not.toHaveBeenCalled();
+  });
+
+  it('voiceProbe sends the model with the Rust argument name', async () => {
+    inTauri();
+    core.invoke.mockResolvedValueOnce({ gpu: null, freeBytes: 1, needBytes: 2, metered: false, folder: 'C:\\m' });
+    expect((await voiceProbe('turbo'))?.needBytes).toBe(2);
+    expect(core.invoke).toHaveBeenCalledWith('voice_probe', { model: 'turbo' });
+  });
+
+  it('voiceDownload maps the action to its command', async () => {
+    inTauri();
+    core.invoke.mockResolvedValue(undefined);
+    voiceDownload('start', 'small');
+    voiceDownload('pause');
+    voiceDownload('cancel');
+    await vi.waitFor(() => expect(core.invoke).toHaveBeenCalledTimes(3));
+    expect(core.invoke).toHaveBeenNthCalledWith(1, 'voice_download_start', { model: 'small' });
+    expect(core.invoke).toHaveBeenNthCalledWith(2, 'voice_download_pause', undefined);
+    expect(core.invoke).toHaveBeenNthCalledWith(3, 'voice_download_cancel', undefined);
+  });
+
+  it('onVoice listens on ledge://voice-partial and unsubscribes', async () => {
+    inTauri();
+    events.listen.mockImplementation(async () => events.unlisten);
+    const got: unknown[] = [];
+    const off = onVoice('partial', p => got.push(p));
+    await vi.waitFor(() => expect(events.listen).toHaveBeenCalledWith('ledge://voice-partial', expect.any(Function)));
+    const handler = events.listen.mock.calls[0]![1] as (e: { payload: unknown }) => void;
+    handler({ payload: { stable: 'a', tail: 'b' } });
+    expect(got).toEqual([{ stable: 'a', tail: 'b' }]);
+    off();
+    expect(events.unlisten).toHaveBeenCalled();
+    handler({ payload: { stable: 'c', tail: 'd' } });
+    expect(got).toHaveLength(1);
   });
 });

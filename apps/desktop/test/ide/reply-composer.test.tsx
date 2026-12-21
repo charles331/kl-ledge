@@ -12,14 +12,6 @@ import { Reply } from '../../src/session/Reply';
 import { Thread } from '../../src/session/Thread';
 import { failAsking, resetAsidesForTests } from '../../src/session/asides';
 
-// Ledge Desktop or not, and what the voice command was asked.
-const voice = vi.hoisted(() => ({ available: false, calls: 0 }));
-vi.mock('../../src/tauri/bridge', async importOriginal => ({
-  ...(await importOriginal<typeof import('../../src/tauri/bridge')>()),
-  canVoiceType: () => voice.available,
-  voiceTyping: async () => { voice.calls++; return true; }
-}));
-
 /** A client whose local daemon takes asides or not (DaemonInfo.aside). */
 function fakeClient(aside: boolean) {
   const sent: ClientMessage[] = [];
@@ -52,7 +44,7 @@ const onTerminal = vi.fn();
 const field = () => screen.getByRole('textbox', { name: 'Reply to the agent' });
 const row = () => document.querySelector<HTMLElement>('.cw-tools')!;
 
-afterEach(() => { cleanup(); localStorage.clear(); resetAsidesForTests(); onTerminal.mockReset(); voice.available = false; voice.calls = 0; });
+afterEach(() => { cleanup(); localStorage.clear(); resetAsidesForTests(); onTerminal.mockReset(); });
 
 describe('the reply field\'s bottom row (#41)', () => {
   it('carries the session bar, the voice and one round button that sends what is typed', async () => {
@@ -98,24 +90,11 @@ describe('the reply field\'s bottom row (#41)', () => {
     expect(field().getAttribute('placeholder')).not.toBe('');
   });
 
-  it('the voice button: outside Ledge Desktop greyed, and says why', () => {
+  it('the voice button: greyed until the dictation button lands (Task 9)', () => {
     shown();
     const mic = screen.getByRole('button', { name: 'Dictate' });
     expect(mic).toBeDisabled();
     expect(mic).toHaveAttribute('title', 'Dictation is only available in Ledge Desktop.');
-  });
-
-  it('the voice button in Ledge Desktop toggles Windows\' voice typing and leaves the focus in the field (Windows writes there)', async () => {
-    voice.available = true;
-    const { user } = shown();
-    const mic = screen.getByRole('button', { name: 'Dictate' });
-    expect(mic).toHaveAttribute('title', 'Dictate (Win+H) · Windows voice typing');
-    await user.click(field());
-    await user.click(mic);
-    expect(voice.calls).toBe(1);
-    expect(field()).toHaveFocus();
-    // No state of its own: Ledge cannot tell whether Windows listens.
-    expect(mic).not.toHaveAttribute('aria-pressed');
   });
 });
 
