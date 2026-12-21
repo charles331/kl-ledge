@@ -126,6 +126,17 @@ describe('recordClones', () => {
     expect(projectsSent(local).map(m => (m as { projects: Projects }).projects.projects[0]!.name)).toEqual(['Renamed']);
     expect(clonesSent(local)).toHaveLength(1);
   });
+  it('sends the same repositories again when new projects drop a found clone, the sessions unchanged (re-review of #160)', () => {
+    const { local, server } = remote(true);
+    server.emit(vmSnap([otto]));
+    const found = { projects: [{ ...pc, repos: [...pc.repos, { machine: 'vm', path: '/srv/ledge', origin: ORIGIN, auto: true }] }], rules: [] };
+    local.emit({ type: 'projects', projects: found });
+    expect(clonesSent(local)).toHaveLength(1);
+    // Another front saves the project without it.
+    local.emit({ type: 'projects', projects: { projects: [{ ...pc, name: 'Edited' }], rules: [] } });
+    expect(clonesSent(local)).toHaveLength(2);
+    expect(clonesSent(local)[1]).toEqual(clonesSent(local)[0]);
+  });
   it('sends nothing without the option, to a daemon that does not know projects.clones, or for a session without an origin', () => {
     const off = remote(false);
     off.server.emit(vmSnap([otto]));

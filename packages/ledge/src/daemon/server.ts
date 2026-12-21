@@ -39,7 +39,7 @@ import { paths } from '../paths.js';
 import { ensureDaemonToken, hostAllowed, requestAuthorized, selectDaemonProtocol, sessionKey, tokenEquals } from '../auth.js';
 import { readMachines, writeMachines } from './machines.js';
 import { localOrigins, readProjects, withLocalOrigins, writeProjects } from './projects.js';
-import { originOfRepo } from './scan.js';
+import { readOrigin } from './scan.js';
 import { readContextPrefs, readIsland, writeContextPrefs, writeIsland } from './island.js';
 import { readDocument } from './documents.js';
 import { createModels, type Models } from './models.js';
@@ -504,7 +504,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** Issue #160: this machine's project folders learn their Git origin, which files the sessions of their clones on the other
    *  machines; applied to the projects as they are once read, written and broadcast only when one was learned. */
   const learnOrigins = (): void => {
-    void localOrigins(projects, originOfRepo).then(origins => {
+    void localOrigins(projects, readOrigin).then(origins => {
       const next = withLocalOrigins(projects, origins);
       if (next === projects) return;
       try { writeProjects(next, projectsFile); } catch (e) { log(`projects: origins not saved: ${(e as Error).message}`); return; }

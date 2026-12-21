@@ -59,7 +59,13 @@ describe('local origins (#160)', () => {
     expect(moved.projects[0]!.repos[2]).toEqual({ machine: 'local', path: '/w/known', origin: 'github.com/x/renamed' });
     expect(withLocalOrigins(state, new Map())).toBe(state);
   });
-  it('treats a failing read as no origin', async () => {
+  it('keeps the stored origin when a folder cannot be told (an error, out of reach), forgets it when the remote was removed', async () => {
     expect((await localOrigins(state, async () => { throw new Error('EACCES'); })).size).toBe(0);
+    expect((await localOrigins(state, async () => undefined)).size).toBe(0);
+    const origins = await localOrigins(state, async path => (path === '/w/known' ? null : undefined));
+    expect([...origins]).toEqual([['/w/known', null]]);
+    const next = withLocalOrigins(state, origins);
+    expect(next.projects[0]!.repos[2]).toEqual({ machine: 'local', path: '/w/known' });
+    expect(withLocalOrigins(next, origins)).toBe(next);
   });
 });

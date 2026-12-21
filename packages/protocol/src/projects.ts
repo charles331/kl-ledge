@@ -276,8 +276,9 @@ export function projectOf(session: Pick<Session, 'machineId' | 'cwd'> & Partial<
   return candidates[0]?.project ?? projectByOrigin(session, state);
 }
 
-/** A repository a session shows on a machine (#160): its main worktree's folder and its normalized origin. */
-export const SeenCloneSchema = z.object({ machine: MachineIdSchema, path: PathSchema, origin: RepoOriginSchema });
+/** A repository a session shows on a machine (#160): its main worktree's folder and its normalized origin; without `origin`,
+ *  that repository was read and has none (its remote was removed, or it never had one). */
+export const SeenCloneSchema = z.object({ machine: MachineIdSchema, path: PathSchema, origin: RepoOriginSchema.optional() });
 export type SeenClone = z.infer<typeof SeenCloneSchema>;
 /** The most clones one `projects.clones` carries. */
 export const SEEN_CLONES_MAX = 500;
@@ -287,7 +288,8 @@ const sameFolder = (a: { machine: string; path: string }, b: { machine: string; 
 /**
  * Issue #160 (option B): what the repositories the sessions of every machine show teach the projects, applied by the local
  * daemon to its projects as they are (`projects.clones`), so that it never undoes an edit on its way. A repository whose folder
- * a session shows takes that origin, the one it had or a new one after its remote changed; then the folder of a clone a project
+ * a session shows takes that origin, the one it had or a new one after its remote changed, or loses it when the remote was
+ * removed (it then files no clone); then the folder of a clone a project
  * takes by its origin (projectByOrigin), and no folder of any project holds, joins that project as a found clone (`auto`).
  * Nothing is ever removed. The state itself when nothing is new.
  */
@@ -295,11 +297,13 @@ export function withFoundClones(state: Projects, clones: readonly SeenClone[]): 
   let changed = false;
   let projects = state.projects.map(p => {
     let touched = false;
-    const repos = p.repos.map(r => {
+    const repos = p.repos.map((r): Repo => {
       const c = clones.find(x => sameFolder(x, r));
       if (!c || r.origin === c.origin) return r;
       touched = true;
-      return { ...r, origin: c.origin };
+      if (c.origin) return { ...r, origin: c.origin };
+      const { origin: _gone, ...rest } = r;
+      return rest;
     });
     if (!touched) return p;
     changed = true;
@@ -307,6 +311,7 @@ export function withFoundClones(state: Projects, clones: readonly SeenClone[]): 
   });
   let next: Projects = changed ? { ...state, projects } : state;
   for (const c of clones) {
+    if (!c.origin) continue;
     // Filed by its folder, a rule or a placement first: only a clone the origin alone files is found.
     const target = projectByOrigin({ machineId: c.machine, cwd: c.path, repoId: c.origin, repoPath: c.path }, next);
     if (target === null || projectOf({ machineId: c.machine, cwd: c.path }, next) !== null) continue;
@@ -318,12 +323,13 @@ export function withFoundClones(state: Projects, clones: readonly SeenClone[]): 
   return next;
 }
 
-/** The repositories sessions show (#160), once each, for `projects.clones`: those with an origin and an absolute folder. */
+/** The repositories sessions show (#160), once each, for `projects.clones`: each absolute repository folder with its origin, or
+ *  without one when the session's daemon read none (a session names its repository, `repoPath`, only once git answered). */
 export function seenClones(sessions: readonly Pick<Session, 'machineId' | 'repoId' | 'repoPath'>[]): SeenClone[] {
   const out: SeenClone[] = [];
   for (const s of sessions) {
-    if (!s.repoId || !s.repoPath?.startsWith('/')) continue;
-    const c = { machine: s.machineId ?? 'local', path: normalizePath(s.repoPath), origin: s.repoId };
+    if (!s.repoPath?.startsWith('/')) continue;
+    const c = { machine: s.machineId ?? 'local', path: normalizePath(s.repoPath), ...(s.repoId ? { origin: s.repoId } : {}) };
     if (SeenCloneSchema.safeParse(c).success && !out.some(x => sameFolder(x, c))) out.push(c);
   }
   return out.slice(0, SEEN_CLONES_MAX);
