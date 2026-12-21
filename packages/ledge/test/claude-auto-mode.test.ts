@@ -32,6 +32,22 @@ describe('Claude Code 2.1.353: the auto-mode row, read on the dialog (real captu
     expect(claudeAdapter.keysFor('accept', perm, moved, undefined, true)).toEqual([{ text: '2' }]);
   });
 
+  it('« auto mode » elsewhere in an option is not the offer: a folder named so (review f6f4dd66)', () => {
+    const folder = bash.replace('/home/dev/probe from this project', '/home/dev/auto mode from this project');
+    expect(folder).toContain('always allow access to /home/dev/auto mode');
+    // The real row is still the one typed; « always » is the folder's row.
+    expect(claudeAdapter.detectPrompt(folder)).toMatchObject({ autoMode: true });
+    expect(claudeAdapter.keysFor('accept', perm, folder, undefined, true)).toEqual([{ text: '3' }]);
+    // Without the real row, nothing is offered and nothing typed, whatever the folder is called.
+    const noRow = folder.replace(/ +3\. Yes, and switch to auto mode[^\n]*\n/, '').replace('4. No', '3. No');
+    expect(claudeAdapter.detectPrompt(noRow)).not.toHaveProperty('autoMode');
+    expect(() => claudeAdapter.keysFor('accept', perm, noRow, undefined, true)).toThrow('no "auto mode" option in this dialog, answer in the terminal');
+    // Two rows that read as the switch cannot be told apart: neither is offered nor typed.
+    const twice = bash.replace('2. Yes, and always allow access to /home/dev/probe from this project', '2. Yes, and switch to auto mode now');
+    expect(claudeAdapter.detectPrompt(twice)).not.toHaveProperty('autoMode');
+    expect(() => claudeAdapter.keysFor('accept', perm, twice, undefined, true)).toThrow('no "auto mode" option in this dialog, answer in the terminal');
+  });
+
   it('refused where the dialog has no such row: the Write dialog, a question, a plan, nothing read', () => {
     const refused = 'no "auto mode" option in this dialog, answer in the terminal';
     expect(() => claudeAdapter.keysFor('accept', diff, write, undefined, true)).toThrow(refused);

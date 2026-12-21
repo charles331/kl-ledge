@@ -323,7 +323,7 @@ function detectPrompt(pane: string): PanePromptMatch | null {
   if (d.kind === 'question') return { kind: 'question', text: d.question, ...(d.offset ? {} : { options: d.options, ...(d.details.some(Boolean) ? { optionDetails: d.details } : {}) }) };
   if (d.kind === 'plan') return { kind: 'plan', text: d.question, options: d.options };
   const command = bashCommand(d.title);
-  const autoMode = d.options.some(o => AUTO_MODE.test(o));
+  const autoMode = autoRows(d.options).length === 1;
   return { kind: 'permission', text: permissionText(d.title, d.question), options: d.options, ...(command ? { command } : {}), ...(autoMode ? { autoMode } : {}) };
 }
 
@@ -563,6 +563,11 @@ const PLAN_ACCEPT = /\bmanually approve\b/i;
 //   2. Yes, allow reading from /tmp from this project                              Bash (2.1.318, a command that reads)
 const ALWAYS = /don't ask again|always allow|\ballow\b.*\bfrom this project\b|accept edits|for this session/i;
 const AUTO_MODE = /auto mode/i;
+// The option that allows the request and switches the session to auto mode, by its own opening words: « auto mode » further
+// on is not it (a folder named so, in « always allow access to /home/dev/auto mode from this project »).
+const AUTO_ROW = /^Yes,\s+and\s+switch\s+to\s+auto\s+mode\b/i;
+/** The indexes of the options that switch to auto mode: one, or none read (several cannot be told apart). */
+const autoRows = (options: readonly string[]): number[] => options.flatMap((o, i) => (AUTO_ROW.test(o.trim()) ? [i] : []));
 const PLAN_ALWAYS = /accept edits|auto mode/i;
 const CLEAR_CONTEXT = /clear context/i;
 // A plan's own row for feedback: its digit selects it and the text typed replaces it, Enter sends it.
@@ -582,7 +587,8 @@ function alwaysOption(pane: string | undefined): number {
  *  switch to auto mode », 2.1.318 on; never a plan's), or NO_AUTO_MODE: only the row read on screen is ever typed. */
 function autoModeOption(pane: string | undefined): number {
   const d = pane ? parseDialog(pane) : null;
-  const i = d?.kind === 'permission' ? d.options.findIndex(o => AUTO_MODE.test(o)) : -1;
+  const rows = d?.kind === 'permission' ? autoRows(d.options) : [];
+  const i = rows.length === 1 ? rows[0]! : -1;
   if (i < 0) throw new Refusal(NO_AUTO_MODE, 'not_offered');
   return d!.offset + i + 1;
 }
