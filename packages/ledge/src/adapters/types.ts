@@ -167,9 +167,10 @@ export function shownCommand(raw: string[]): ShownCommand {
 
 /**
  * Null when `asked` is the command drawn, read at the pane's `width`; else why not. Every character counts. A line
- * break where the line leaves room for the next line's first word is one in the command (its indentation aside); one
- * where it does not is the TUI's wrap, at a space, or mid-word when the line reaches the edge. A command the screen
- * cuts with `…`, or drawn over several lines with no width to read them at, is not checked.
+ * break where the line leaves room for the next line's first word is one in the command (its indentation aside). One
+ * where it does not can be the TUI's wrap, at a space, or mid-word when the line reaches the edge, or a newline of the
+ * command followed by a long word: the screen cannot tell, so either is read. A command the screen cuts with `…`, or
+ * drawn over several lines with no width to read them at, is not checked.
  */
 function commandMismatch(drawn: ShownCommand, asked: string, width: number | undefined, gutter: boolean | undefined): string | null {
   // A gutter or the command's own `│`: the version says which, and a version not known is not guessed.
@@ -188,7 +189,11 @@ function commandMismatch(drawn: ShownCommand, asked: string, width: number | und
       if (!nl) return STALE;
       at += nl[0].length;
     } else if (a[at] === ' ') at++;
-    else if (ends[i]! < edge) return STALE; // only a line that reaches the edge is cut mid-word
+    else {
+      const nl = /^[ \t]*\n[ \t]*/.exec(a.slice(at));
+      if (nl) at += nl[0].length;
+      else if (ends[i]! < edge) return STALE; // only a line that reaches the edge is cut mid-word
+    }
   }
   return at === a.length ? null : STALE;
 }

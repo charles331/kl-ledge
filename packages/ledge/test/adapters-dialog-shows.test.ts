@@ -40,10 +40,11 @@ describe('dialogMismatch: the dialog on screen is the request answered', () => {
   });
   it('a line the TUI wrapped joins the next at a space, or mid-word only when it reaches the edge', () => {
     const long = `echo ${'a'.repeat(60)}`;
-    // The next word does not fit on the line: the TUI wrapped it there, the space it took is the command's.
+    // The next word does not fit on the line: the TUI may have wrapped it there (the space it took is the command's), or the
+    // command has a newline there; the screen cannot tell, so both are read (2026-12-21, a real multi-line command refused).
     expect(dialogMismatch(claudeBash(long, '/tmp/some-file'), bash(`${long} /tmp/some-file`), 80)).toBeNull();
+    expect(dialogMismatch(claudeBash(long, '/tmp/some-file'), bash(`${long}\n/tmp/some-file`), 80)).toBeNull();
     expect(dialogMismatch(claudeBash(long, '/tmp/some-file'), bash(`${long}/tmp/some-file`), 80)).toBe(STALE);
-    expect(dialogMismatch(claudeBash(long, '/tmp/some-file'), bash(`${long}\n/tmp/some-file`), 80)).toBe(STALE);
     // The same short word would have fitted: that break is the command's own newline.
     expect(dialogMismatch(claudeBash(long, 'file'), bash(`${long} file`), 80)).toBe(STALE);
     // A line cut at the edge may have lost a space or nothing.
@@ -108,9 +109,11 @@ describe('dialogMismatch: Claude Code 2.1.318 draws the command behind a `│ ` 
     expect(dialogMismatch(shown, bash(one.replace('head -150', 'head  -150')), 120, GUTTER)).toBe(STALE);
     expect(dialogMismatch(shown, bash(`│ ${one}`), 120, GUTTER)).toBe(STALE);
     const wrapped = claudeAdapter.detectPrompt(fx('claude2-318-permission-bash-wrapped'));
-    // The command's own newline is not a space; the TUI's wrap is not a newline.
+    // The command's own newline is not a space, where the next word would have fitted.
     expect(dialogMismatch(wrapped, bash(two.replace('\necho', ' echo')), 70, GUTTER)).toBe(STALE);
-    expect(dialogMismatch(wrapped, bash(two.replace('force wrapping', 'force\nwrapping')), 70, GUTTER)).toBe(STALE);
+    // Where the next word did not fit, a newline looks the same as the wrap: read either (the multi-line dialog of 2026-12-21).
+    expect(dialogMismatch(wrapped, bash(two.replace('force wrapping', 'force\nwrapping')), 70, GUTTER)).toBeNull();
+    expect(dialogMismatch(wrapped, bash(two.replace('force wrapping', 'forcewrapping')), 70, GUTTER)).toBe(STALE);
     // On a wider pane that line had room left for the next word: there the break would be a newline.
     expect(dialogMismatch(wrapped, bash(two), 120, GUTTER)).toBe(STALE);
   });
@@ -137,5 +140,51 @@ describe('dialogMismatch: Claude Code 2.1.318 draws the command behind a `│ ` 
     for (const v of ['2.1.318', '2.1.319', '2.2.0', '3.0.0', '2.1.318-beta']) expect(claudeGutter(v)).toBe(true);
     for (const v of ['2.1.317', '2.1.316', '2.0.999', '1.9.400']) expect(claudeGutter(v)).toBe(false);
     for (const v of [undefined, '', 'next', '2.1']) expect(claudeGutter(v)).toBeUndefined();
+  });
+});
+
+describe('dialogMismatch: a multi-line command whose newline is followed by a word too long for the line (2.1.353)', () => {
+  // The dialog Guillaume could not approve on 2026-12-21 (« the request changed, look again »), paths changed, same lengths.
+  const cmd = [
+    `D=~/.xpenrig/backups/openrig-before-0.8.1-20261221T0750.sqlite; python3 - "$D" <<'EOF'`,
+    'import sqlite3, sys, os',
+    `src=sqlite3.connect(os.path.expanduser('~/.xpenrig/openrig.sqlite')); dst=sqlite3.connect(sys.argv[1])`,
+    'src.backup(dst); src.close()',
+    `print('integrity', dst.execute('PRAGMA integrity_check').fetchone()[0])`,
+    `print('tables', dst.execute("select count(*) from sqlite_master where type='table'").fetchone()[0])`,
+    'dst.close()',
+    'EOF',
+    'ls -la $D'
+  ].join('\n');
+  /** Each command line as Claude Code 2.1.353 draws it on a `width`-column pane: behind ` │ `, wrapped at a space. */
+  const drawn = (text: string, width: number) => text.split('\n').flatMap(line => {
+    const room = width - 3, rows: string[] = [];
+    let rest = line;
+    while (rest.length > room) { const cut = rest.lastIndexOf(' ', room); const at = cut > 0 ? cut : room; rows.push(rest.slice(0, at)); rest = rest.slice(at).replace(/^ /, ''); }
+    return [...rows, rest];
+  });
+  const dialog = (text: string, width: number) => claudeAdapter.detectPrompt([
+    '─'.repeat(width), ' Bash command', ' Back up OpenRig SQLite database and verify the copy', '', '╌'.repeat(width),
+    ...drawn(text, width).map(l => ` │ ${l}`), '╌'.repeat(width), '',
+    " A ~ in a variable's value can't be checked before this command runs", '', ' Do you want to proceed?', ' ❯ 1. Yes',
+    '   2. Yes, and switch to auto mode · auto mode handles these prompts for you', '   3. No', '',
+    ' tab to amend · ctrl+x r to report unwanted prompt · esc to cancel'
+  ].join('\n'));
+
+  it('is approved at every width, 120 and 80 among them, where a newline was taken for the TUI\'s wrap', () => {
+    // At 120 the line ending `sys.argv[1])` leaves no room for `src.backup(dst);`; at 80, `import sqlite3, sys, os` none for the next.
+    expect(drawn(cmd, 120)).toHaveLength(9);
+    expect(drawn(cmd, 80).length).toBeGreaterThan(9);
+    for (const width of [80, 100, 110, 120, 140, 160, 200]) expect(dialogMismatch(dialog(cmd, width), bash(cmd), width, true), `width ${width}`).toBeNull();
+  });
+
+  it('every character still counts: a word changed, a line joined to the next or a break added is another request', () => {
+    for (const width of [80, 120]) {
+      const shown = dialog(cmd, width);
+      expect(dialogMismatch(shown, bash(cmd.replace('src.backup(dst)', 'src.backup(dsx)')), width, true)).toBe(STALE);
+      expect(dialogMismatch(shown, bash(cmd.replace('\nimport sqlite3', ' import sqlite3')), width, true)).toBe(STALE);
+      expect(dialogMismatch(shown, bash(cmd.replace('ls -la $D', 'ls -la\n$D')), width, true)).toBe(STALE);
+      expect(dialogMismatch(shown, bash(`${cmd}\nrm -rf $D`), width, true)).toBe(STALE);
+    }
   });
 });
