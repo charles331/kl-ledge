@@ -96,12 +96,15 @@ Only with the owner's go. The contract is the one Berth and Hold follow ([ADR 00
 2. When the release carries Rust or Cargo changes, run the dry run on `main` first:
    `gh workflow run release.yml -R kl-ledge/ledge --ref main`, and wait for it to pass. `ci.yml` does not build the
    Windows app.
-3. On a branch, run `pnpm version:set <x.y.z>` and commit `chore: release vX.Y.Z`. Open the pull request, let CI pass,
-   and merge it.
-4. Tag that commit of `main` with an annotated tag: `git tag -a vX.Y.Z --cleanup=verbatim`. The subject is the release
-   title, the body the French notes the GitHub release and Desktop's « Quoi de neuf » show. Then
-   `git push kl vX.Y.Z`.
-5. Watch `release.yml`. It refuses a tag that differs from `packages/ledge/package.json`, publishes npm, then the
+3. On a branch, run `pnpm version:set <x.y.z>`. Besides the version, it prepends the `## X.Y.Z - <date>` section of
+   `CHANGELOG.md`, grouped into Features, Fixes and Other from the Conventional Commit subjects since the last final
+   tag, and refuses a version that already has one. Read that section and fix any line a reader would not follow: it is
+   the GitHub release's notes and what Desktop's « Quoi de neuf » shows. Commit `chore: release vX.Y.Z`, open the pull
+   request, let CI pass, and merge it.
+4. Tag that commit of `main`: `git tag -a vX.Y.Z -m "Ledge X.Y.Z"`, then `git push kl vX.Y.Z`. The tag's text is not
+   the notes any more; the release is titled « Ledge vX.Y.Z ».
+5. Watch `release.yml`. It refuses a tag that differs from `packages/ledge/package.json` or whose version has no
+   `CHANGELOG.md` section, publishes npm, then the
    GitHub release with the signed installer and `latest-desktop.json`, reads that manifest back and checks its
    installer URL, and fast-forwards `production` for Railway.
 6. A failed run after npm published is never fixed by moving the tag: cut the next patch release.
@@ -111,10 +114,10 @@ A tag with a `-` makes a pre-release (below): same steps, the repository stays a
 ### Versions and releases
 
 - A release starts with a pull request `chore: release vX.Y.Z` that runs `pnpm version:set X.Y.Z`. Once it is merged,
-  the owner pushes the annotated tag `vX.Y.Z` on that commit of main: its subject is the release title, its body the
-  notes. The workflow never stamps a version; it refuses a tag that differs from `packages/ledge/package.json`.
+  the owner pushes the annotated tag `vX.Y.Z` on that commit of main. The notes are the version's `CHANGELOG.md`
+  section. The workflow never stamps a version; it refuses a tag that differs from `packages/ledge/package.json`.
 - A tag with a `-` (`v1.2.3-rc.1` on a repository at `1.2.3`) is a pre-release: npm under the dist-tag `next`, a GitHub
-  pre-release without `latest-desktop.json`, never marked latest, and `production` left alone.
+  pre-release without `latest-desktop.json`, whose notes are the section of its base version, never marked latest, and `production` left alone.
 - `workflow_dispatch` is a dry run of the repository's version: it builds and checks everything, keeps the installer as
   an artifact for 7 days, and publishes nothing.
 - `pnpm version:set` writes one version into everything that ships: the daemon and the relay on npm, Desktop and the
