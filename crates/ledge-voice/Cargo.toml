@@ -1,0 +1,16 @@
+[package]
+name = "ledge-voice"
+version = "0.80.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Voice dictation for Ledge Desktop: model catalogue, text helpers and the Whisper engine"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[features]
+# Filled in by the engine task: whisper and audio capture live behind it so Linux CI builds without the Vulkan SDK.
+engine = []

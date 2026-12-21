@@ -1950,6 +1950,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ledge-voice"
+version = "0.80.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "libappindicator"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

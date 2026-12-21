@@ -11,7 +11,7 @@ const read = (f: string) => readFileSync(join(ROOT, f), 'utf8');
 const FILES = [
   'apps/overlay/package.json',
   'apps/desktop/package.json', 'apps/desktop/src-tauri/tauri.conf.json', 'apps/desktop/src-tauri/Cargo.toml',
-  'crates/ledge-native/Cargo.toml', 'Cargo.lock', 'packages/ledge/package.json', 'apps/relay/package.json',
+  'crates/ledge-native/Cargo.toml', 'crates/ledge-voice/Cargo.toml', 'Cargo.lock', 'packages/ledge/package.json', 'apps/relay/package.json',
   'apps/site/package.json'
 ];
 
@@ -35,10 +35,11 @@ describe('version', () => {
     expect(JSON.parse(read('apps/site/package.json')).version).toBe(pkg);
     expect(read('apps/site/src/config.ts')).not.toMatch(/version: '\d+\.\d+\.\d+'/);
   });
-  it('is the same in the two crates and their lock entries', () => {
+  it('is the same in the three crates and their lock entries', () => {
     expect(crate('apps/desktop/src-tauri/Cargo.toml', 'ledge-desktop')).toBe(true);
     expect(crate('crates/ledge-native/Cargo.toml', 'ledge-native')).toBe(true);
-    for (const name of ['ledge-desktop', 'ledge-native']) {
+    expect(crate('crates/ledge-voice/Cargo.toml', 'ledge-voice')).toBe(true);
+    for (const name of ['ledge-desktop', 'ledge-native', 'ledge-voice']) {
       expect(lock(name), name).toBe(true);
       expect(read('Cargo.lock').match(new RegExp(`^name = "${name}"\\r?$`, 'gm'))?.length, name).toBe(1);
     }
@@ -61,7 +62,7 @@ describe('version', () => {
     for (const f of FILES.filter((f) => f.endsWith('.json'))) expect(JSON.parse(readFileSync(join(dir, f), 'utf8')).version).toBe('9.9.9');
     expect(readFileSync(join(dir, 'apps/desktop/src-tauri/Cargo.toml'), 'utf8')).toMatch(/^version = "9.9.9"/m);
     const l = readFileSync(join(dir, 'Cargo.lock'), 'utf8');
-    for (const name of ['ledge-desktop', 'ledge-native']) expect(l).toMatch(new RegExp(`^name = "${name}"\\r?\\nversion = "9.9.9"`, 'm'));
+    for (const name of ['ledge-desktop', 'ledge-native', 'ledge-voice']) expect(l).toMatch(new RegExp(`^name = "${name}"\\r?\\nversion = "9.9.9"`, 'm'));
   });
   // #96 point 13: the internal packages are never published and ship only inside a released artifact, which carries the
   // version; set-version.mjs leaves them at 0.1.0 on purpose. Private, so none can be published by mistake.
