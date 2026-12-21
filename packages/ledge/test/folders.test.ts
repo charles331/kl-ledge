@@ -139,16 +139,25 @@ describe('repository origins in a listing and an inspection (#160)', () => {
 });
 
 describe('readOrigin (#160 review)', () => {
-  it('tells a removed remote (null) from what cannot be read (undefined)', async () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+  it('reads the origin as git resolves it, null only when git says it is not set, undefined when it cannot tell', async () => {
     const root = mkdtempSync(join(tmpdir(), 'ledge-origin-'));
     const repo = join(root, 'ledge');
-    mkdirSync(repo); execFileSync('git', ['init', '-q'], { cwd: repo });
-    execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:kl-ledge/ledge.git'], { cwd: repo });
+    mkdirSync(repo); git(repo, 'init', '-q');
+    git(repo, 'remote', 'add', 'origin', 'git@github.com:kl-ledge/ledge.git');
     expect(await readOrigin(repo)).toBe('github.com/kl-ledge/ledge');
-    execFileSync('git', ['remote', 'remove', 'origin'], { cwd: repo });
+    git(repo, 'remote', 'remove', 'origin');
     expect(await readOrigin(repo)).toBeNull();
+    // An origin set in an included config counts (re-review 3).
+    writeFileSync(join(root, 'remote.inc'), '[remote "origin"]\n\turl = https://github.com/kl-ledge/included.git\n');
+    git(repo, 'config', 'include.path', join(root, 'remote.inc'));
+    expect(await readOrigin(repo)).toBe('github.com/kl-ledge/included');
     expect(await readOrigin(join(root, 'missing'))).toBeUndefined();
     expect(await readOrigin(root)).toBeUndefined();
-    expect(await readOrigin(repo, async () => { throw new Error('EACCES'); })).toBeUndefined();
+    // git failing, missing or too slow: undefined, never null.
+    expect(await readOrigin(repo, async () => ({ code: 128, stdout: '' }))).toBeUndefined();
+    expect(await readOrigin(repo, async () => ({ code: null, stdout: '' }))).toBeUndefined();
+    expect(await readOrigin(repo, async () => { throw new Error('ENOENT'); })).toBeUndefined();
+    expect(await readOrigin(repo, async () => ({ code: 0, stdout: '/srv/git/ledge.git\n' }))).toBeUndefined();
   });
 });

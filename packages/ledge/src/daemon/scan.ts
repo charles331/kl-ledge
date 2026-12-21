@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { readdir as fsReaddir, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { FoundRepo } from '@ledge/protocol';
@@ -66,9 +67,8 @@ export function originUrl(config: string): string | undefined {
 }
 
 /** The normalised origin of the repository at `dir`, read from its config without running git. A `.git` file (linked worktree,
- *  submodule) points to its git dir with `gitdir:`; a worktree's config is in the main repository (`commondir`). Never logged.
- *  `null`: the config was read and names no origin Ledge can compare (none, or a local path); undefined: it could not be read. */
-async function remoteState(dir: string, dotIsFile: boolean, readFile: (p: string) => Promise<string>): Promise<string | null | undefined> {
+ *  submodule) points to its git dir with `gitdir:`; a worktree's config is in the main repository (`commondir`). Never logged. */
+async function remoteOf(dir: string, dotIsFile: boolean, readFile: (p: string) => Promise<string>): Promise<string | undefined> {
   try {
     let gitDir = join(dir, '.git');
     if (dotIsFile) {
@@ -77,24 +77,36 @@ async function remoteState(dir: string, dotIsFile: boolean, readFile: (p: string
       try { gitDir = resolve(gitDir, (await readFile(join(gitDir, 'commondir'))).trim()); } catch { /* a submodule: its own config */ }
     }
     const url = originUrl(await readFile(join(gitDir, 'config')));
-    return (url ? repositoryId(url) : undefined) ?? null;
+    return url ? repositoryId(url) : undefined;
   } catch { return undefined; }
 }
-const remoteOf = async (dir: string, dotIsFile: boolean, readFile: (p: string) => Promise<string>): Promise<string | undefined> =>
-  (await remoteState(dir, dotIsFile, readFile)) ?? undefined;
 
 /** Issue #160: the normalised origin of the repository at `dir` (its own `.git`, a folder or a file), undefined when it is none or
- *  has no origin; read without running git. */
+ *  has no origin; read without running git, for the folder browser. */
 export async function originOfRepo(dir: string, readFile: (p: string) => Promise<string> = p => readGitFile(p)): Promise<string | undefined> {
-  return (await readOrigin(dir, readFile)) ?? undefined;
-}
-
-/** Issue #160 (review): like originOfRepo, but `null` when the repository was read and has no origin (its remote was removed),
- *  and undefined when it could not be told (no repository there, a folder out of reach, an unreadable config). */
-export async function readOrigin(dir: string, readFile: (p: string) => Promise<string> = p => readGitFile(p)): Promise<string | null | undefined> {
   let dot;
   try { dot = await stat(join(dir, '.git')); } catch { return undefined; }
-  return dot.isFile() || dot.isDirectory() ? remoteState(dir, dot.isFile(), readFile) : undefined;
+  return dot.isFile() || dot.isDirectory() ? remoteOf(dir, dot.isFile(), readFile) : undefined;
+}
+
+/** `git config --get` in `cwd`: its exit code (1: the key is not set; 2 and more, or null, an error or a timeout) and output. */
+export type GitConfig = (cwd: string, key: string) => Promise<{ code: number | null; stdout: string }>;
+export const gitConfig: GitConfig = (cwd, key) => new Promise(res => {
+  execFile('git', ['config', '--get', key], { cwd, timeout: 3000, maxBuffer: 64 * 1024 }, (err, stdout) =>
+    res({ code: !err ? 0 : typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : null, stdout: String(stdout) }));
+});
+
+/**
+ * Issue #160 (review): the origin of the repository at `dir` as git itself resolves it (an `include.path` or `includeIf` config
+ * counted): the normalised origin; `null` only when git answered cleanly that `remote.origin.url` is not set (its remote was
+ * removed); undefined when it cannot be told (no repository there, a folder out of reach, git missing, an error, a timeout, a URL
+ * that is no remote Ledge compares), so a stored origin is kept.
+ */
+export async function readOrigin(dir: string, config: GitConfig = gitConfig): Promise<string | null | undefined> {
+  try { await stat(join(dir, '.git')); } catch { return undefined; }
+  const r = await config(dir, 'remote.origin.url').catch(() => ({ code: null, stdout: '' }));
+  if (r.code === 1 && !r.stdout.trim()) return null;
+  return r.code === 0 ? repositoryId(r.stdout) : undefined;
 }
 
 /** The manifests a repository may be named by (#22), in this order: the first one present counts. */
