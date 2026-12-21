@@ -1214,6 +1214,11 @@ export const fr = {
       scheduleHint: (n: string) => `${n} travaille : le changement s’appliquera à la fin de ce tour.`,
       refused: (m: string) => `Changement de modèle refusé : ${m}`
     },
+    // Le mode de l'agent dans le pied du champ (issue #64 lot 2, docs/mockups/ledge-decision-mode.md §2 et §5).
+    mode: {
+      name: { manual: 'Manuel', edits: 'Modifications auto', plan: 'Plan', auto: 'Auto' } as Record<'manual' | 'edits' | 'plan' | 'auto', string>,
+      readOnly: (tool: string) => `Le mode de ${tool} se change dans son terminal.`
+    },
     thread: {
       label: 'Fil de la session',
       you: 'Vous', fromParent: (n: string) => `Consigne de ${n}`,

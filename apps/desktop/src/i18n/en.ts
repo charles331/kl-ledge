@@ -1138,6 +1138,10 @@ export const en: Messages = {
       scheduleHint: (n) => `${n} is working: the change applies at the end of this turn.`,
       refused: (m) => `Model change refused: ${m}`
     },
+    mode: {
+      name: { manual: 'Manual', edits: 'Auto edits', plan: 'Plan', auto: 'Auto' },
+      readOnly: (tool: string) => `${tool}’s mode is changed in its terminal.`
+    },
     thread: {
       label: 'Session thread',
       you: 'You', fromParent: (n) => `Instruction from ${n}`,

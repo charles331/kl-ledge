@@ -1,0 +1,58 @@
+import type { Page } from '@playwright/test';
+import type { Session } from '@ledge/protocol';
+import { test, expect, seedAtelier } from './fixtures';
+import { fakeDaemon, session } from './daemon';
+import { realFonts } from './fonts';
+
+// Issue #64, lot 2: the agent's mode in the reply field's footer (docs/mockups/ledge-decision-mode.md §2, approved « all a »).
+// Rex (Claude Code) and Nova (Codex) are the mockup's footer scenes, with the mode the daemon sends (`permissionMode`).
+// SHOTS=<dir> saves the footer at 2×, as the mockup's « pied » and « nova » captures.
+test.use({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 2 });
+test.setTimeout(90_000);
+
+const AT = new Date().toISOString();
+const ctx = (used: number) => ({ used, window: 200_000, at: AT });
+const sessions = (fr: boolean): Session[] => [
+  session('rex', { name: 'Rex', tool: 'claude', project: 'ledge', cwd: '/w/ledge', branch: 'fix/relay-push', model: 'claude-opus-5-5', context: ctx(62_000), state: 'idle', permissionMode: 'default', topic: fr ? 'Relancer les notifications perdues' : 'Retry the lost notifications' }),
+  session('nova', { name: 'Nova', tool: 'codex', project: 'ledge', cwd: '/w/ledge', branch: 'feat/export-csv', model: 'gpt-5.5-codex', context: ctx(40_000), state: 'idle', permissionMode: 'default', topic: fr ? 'Export CSV des appareils' : 'Devices CSV export' })
+];
+
+async function open(page: Page, theme: 'dark' | 'light', lang: 'fr' | 'en', name: string) {
+  await seedAtelier(page);
+  await realFonts(page);
+  await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* about:blank */ } }, [theme, lang]);
+  const daemon = await fakeDaemon(page, sessions(lang === 'fr'));
+  await page.goto('/');
+  await expect(page.locator('.ide')).toBeVisible({ timeout: 30_000 });
+  await page.locator('.ide-explorer').getByRole('button', { name: new RegExp(`^${name}`) }).first().dblclick();
+  await expect(page.locator('.session-page')).toBeVisible({ timeout: 20_000 });
+  await page.evaluate(() => document.fonts.ready);
+  return daemon;
+}
+
+/** The reply field's footer at 2×, framed as the mockup's « foot » captures. */
+async function foot(page: Page, name: string) {
+  if (!process.env.SHOTS) return;
+  const bar = (await page.locator('.ide-bar').last().boundingBox())!;
+  const y = bar.y - 60;
+  await page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, clip: { x: bar.x - 20, y, width: Math.max(bar.width, 520) + 40, height: bar.y + bar.height + 16 - y } });
+}
+
+for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] as const) {
+  test(`Rex's and Nova's mode in the footer, ${theme} ${lang}`, async ({ page }) => {
+    const fr = lang === 'fr';
+    await open(page, theme, lang, 'Rex');
+    const chip = page.locator('.ide-bar .ide-bar-mode').last();
+    await expect(chip).toHaveText(fr ? 'Manuel' : 'Manual');
+    await expect(chip).toHaveAttribute('title', fr ? 'Le mode de Claude Code se change dans son terminal.' : 'Claude Code’s mode is changed in its terminal.');
+    // After the context gauge, on the same line.
+    const gauge = (await page.locator('.ide-bar .ide-bar-ctx').last().boundingBox())!;
+    const box = (await chip.boundingBox())!;
+    expect(box.x).toBeGreaterThan(gauge.x + gauge.width);
+    expect(Math.abs(box.y + box.height / 2 - (gauge.y + gauge.height / 2))).toBeLessThan(2);
+    await foot(page, `pied-${theme}-${lang}`);
+    await page.locator('.ide-explorer').getByRole('button', { name: /^Nova/ }).first().dblclick();
+    await expect(page.locator('.ide-bar .ide-bar-mode').last()).toHaveAttribute('title', fr ? 'Le mode de Codex se change dans son terminal.' : 'Codex’s mode is changed in its terminal.');
+    await foot(page, `nova-${theme}-${lang}`);
+  });
+}
