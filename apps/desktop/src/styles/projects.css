@@ -63,9 +63,9 @@
    one line per clone: [box] machine · state · path · note · ×, and under it Ledge's reason or « déjà dans ». */
 .pe-switch-row{display:flex;align-items:flex-start;gap:9px;font-size:12px}
 .pe-switch-row small{display:block;color:var(--muted-foreground);font-size:11px}
-.pe-switch{position:relative;width:28px;height:16px;flex:none;margin-top:1px;border-radius:999px;background:var(--input);border:0;padding:0;cursor:pointer}
+.pe-switch-row .pe-switch{position:relative;width:28px;height:16px;flex:none;margin-top:1px;border-radius:999px;background:var(--input);border:0;padding:0;cursor:pointer}
 .pe-switch i{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--muted-foreground);transition:left .15s}
-.pe-switch[aria-checked=true]{background:var(--success)}
+.pe-switch-row .pe-switch[aria-checked=true]{background:var(--success)}
 .pe-switch[aria-checked=true] i{left:14px;background:#fff}
 @media(prefers-reduced-motion:reduce){.pe-switch i{transition:none}}
 .pe-repo-group{border:1px solid var(--border);border-radius:9px;background:var(--card);display:flex;flex-direction:column}
@@ -83,7 +83,7 @@
 .pe-clone code{flex:1;min-width:0;font-size:10.5px;color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pe-note{font-size:11px;color:var(--muted-foreground)}
 .pe-note.found{color:var(--ide-link-violet,#a78bfa)}
-.pe-clone .pe-repo-remove{width:22px;height:22px;color:var(--muted-foreground)}
+.pe-clone .pe-repo-remove{width:22px!important;height:22px!important;min-width:22px!important;padding:0!important;color:var(--muted-foreground)}
 .pe-clone-more{flex-basis:100%;padding-left:62px;display:flex;flex-direction:column;gap:1px;margin-top:-2px}
 .pe-clone.box .pe-clone-more{padding-left:84px}
 .pe-clone-more .set-error{font-size:11px;font-weight:400}

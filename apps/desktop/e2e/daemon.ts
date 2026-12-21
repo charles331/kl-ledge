@@ -20,7 +20,7 @@ export function session(id: string, extra: Partial<Session> = {}): Session {
 }
 
 /** A folder of the fake daemon's disk: its parent (null at `/`), its subfolders by name, the Git repositories among them with their branch. */
-export interface Folder { parent: string | null; entries: string[]; repos?: { name: string; branch: string }[] }
+export interface Folder { parent: string | null; entries: string[]; repos?: { name: string; branch: string; remote?: string }[] }
 
 /** A machine's answer to `repos.scan`: its repositories, or the fleet's `error` for a machine it cannot ask. */
 export type Found = { repos: FoundRepo[]; truncated?: boolean } | 'offline' | 'outdated';

@@ -258,7 +258,7 @@ describe('the project editor: editing a project', () => {
     // The saved repositories' branches come from repos.inspect on their machine: the client asks Local only (Dev SSH is offline).
     expect(await within(rowOf(dialog, 'ledge', 'Local')).findByText('⎇ main')).toHaveAttribute('title', 'Default branch detected');
     expect(sent.mock.calls.map(c => c[0]).filter(m => m.type === 'repos.inspect')).toEqual([expect.objectContaining({ machineId: 'local', paths: ['/w/ledge', '/w/notes', '/w/gone'] })]);
-    expect(within(rowOf(dialog, 'notes', 'Local')).getByText('Folder without Git')).toBeVisible();
+    expect(within(rowOf(dialog, 'notes', 'Local')).getByText('no Git')).toBeVisible();
     expect(within(rowOf(dialog, 'gone', 'Local')).getByText('not found')).toHaveClass('pe-state', 'warn');
     const remote = rowOf(dialog, 'ledge', 'Dev SSH');
     // Card 7: a machine offline has no state; the note says so and that the folder is kept.
@@ -372,7 +372,7 @@ describe('the project editor: editing a project', () => {
     const [ledge, docs] = EDITED.projects;
     d.projects({ ...EDITED, projects: [ledge!, { ...docs!, repos: [...docs!.repos, { machine: 'local', path: '/w/extra' }] }] });
     await waitFor(() => expect(within(extra).getByText('This folder is already in Docs')).toHaveClass('set-error'));
-    expect(within(extra).getByText('Folder without Git')).toBeVisible();
+    expect(within(extra).getByText('no Git')).toBeVisible();
     expect(dialog.getByText('Repositories · 5')).toBeVisible();
     await user.click(dialog.getByRole('button', { name: /^Save/ }));
     const alert = dialog.getByRole('alert');

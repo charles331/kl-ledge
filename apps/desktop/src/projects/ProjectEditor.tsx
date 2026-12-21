@@ -481,7 +481,7 @@ export function ProjectEditor(p: {
                   {!online || info === undefined ? <span className="pe-state" />
                     : !info.exists ? <span className="pe-state warn">{c.notFound}</span>
                     : info.branch ? <span className="pe-state mono" title={c.branchTitle}>⎇ {info.branch}</span>
-                    : <span className="pe-state mono">{c.noGit}</span>}
+                    : <span className="pe-state mono">{c.picker.noGit}</span>}
                   <code className="mono">{l.path}</code>
                   <small className={l.auto && online ? 'pe-note found' : 'pe-note'}>{note}</small>
                   <Button size="icon" variant="ghost" className="pe-repo-remove" title={tip} aria-label={tip} onClick={() => removeRepo(l.index!, place)}>
