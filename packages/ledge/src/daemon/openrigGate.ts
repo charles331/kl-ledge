@@ -28,6 +28,7 @@ const HTTP_MS = 10_000;
 export interface GateEnvelope {
   deliveryId: string; intent: 'decision' | 'update'; outcome: 'interrupt' | 'notify' | 'digest';
   summary: string; body: string; replyRef: string | null;
+  /** The row a single-item envelope was composed from (OpenRig ≥ 0.8.1 sends it; older journal lines lack it). */ qitemId?: string;
   items?: { qitemId: string; summary: string; replyRef: string | null }[];
   receivedAt: string;
 }
@@ -112,6 +113,8 @@ export function readEnvelope(raw: unknown, receivedAt: string): GateEnvelope | n
   if (e.intent !== 'decision' && e.intent !== 'update') return null;
   if (e.outcome !== 'interrupt' && e.outcome !== 'notify' && e.outcome !== 'digest') return null;
   const env: GateEnvelope = { deliveryId, intent: e.intent, outcome: e.outcome, summary, body, replyRef: str(e.replyRef), receivedAt };
+  const qitemId = str(e.qitemId);
+  if (qitemId) env.qitemId = qitemId;
   if (Array.isArray(e.items)) {
     env.items = e.items.flatMap(i => {
       const it = obj(i), qitemId = str(it.qitemId);

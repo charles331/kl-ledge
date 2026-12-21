@@ -174,7 +174,8 @@ describe('gate outbox', () => {
     s.calls.length = 0;
     const fresh = await s.gate.pull();
     expect(fresh.map(e => e.deliveryId)).toEqual(['d1', 'd2']);
-    expect(fresh[0]).toEqual({ deliveryId: 'd1', intent: 'decision', outcome: 'interrupt', summary: 'Question d1', body: 'Body d1', replyRef: 'ref-d1', receivedAt: '2026-12-21T10:00:00.000Z' });
+    // #162 Task 4: the row a single-item envelope comes from is kept, so the board can count a chain's updates.
+    expect(fresh[0]).toEqual({ deliveryId: 'd1', intent: 'decision', outcome: 'interrupt', summary: 'Question d1', body: 'Body d1', replyRef: 'ref-d1', qitemId: 'q-d1', receivedAt: '2026-12-21T10:00:00.000Z' });
     const order = s.calls.map(c => c.kind === 'fs' ? `${c.op}` : c.kind === 'http' ? `${c.method} ${c.path} ${JSON.stringify(c.body ?? '')}` : 'rig');
     expect(order).toEqual([
       'GET /api/gateway/relay/outbox?limit=200 ""',
