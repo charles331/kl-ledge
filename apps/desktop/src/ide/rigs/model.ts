@@ -2,7 +2,7 @@ import type { HumanAsk, OpenRigAction, OpenRigState, Rig, RigSeat, Session } fro
 import type { MachineState } from '@ledge/fleet';
 import { ASKS_MACHINE, askMachine, isAskSeat } from '../../asks/model';
 import { restingWithWork } from '../../session/background';
-import { commandsOf, coordinationOf, coordinatorRig, isRunning, kernelRig, listedRigs, workingSeats } from '../../openrig/model';
+import { commandsOf, coordinationOf, coordinatorRig, isRunning, kernelLeft, kernelRig, listedRigs, workingSeats } from '../../openrig/model';
 
 /** The IDE's Rigs view (docs/mockups/ledge-ide-rigs.html) as pure functions: one machine's rows, the machine menu, a confirmation. */
 
@@ -12,8 +12,9 @@ export type RigDot = 'perm' | 'ask' | 'work' | 'bg' | 'idle' | 'off';
 export interface SeatLine { logicalId: string; name: string; role?: string; dot: RigDot; session?: Session; ctx?: number }
 /** `background` (issue #1): its seats available with work in the background. */
 export interface RigLine { name: string; running: boolean; dot: RigDot; count: number; background: number; seats: SeatLine[] }
-/** `kernel`: the system rig's line, the coordinator's once it receives (`coordinator` true, #163), else the kernel's. */
-export interface RigsView { status: 'loading' | 'offline' | 'absent' | 'stopped' | 'running'; version?: string; kernel: RigLine | null; coordinator?: boolean; rigs: RigLine[] }
+/** `kernel`: the system rig's line, the coordinator's once it receives (`coordinator` true, #163), else the kernel's. `leftKernel`: the
+ *  kernel's line while it still runs beside a receiving coordinator (a half switch, `kernelLeft`). */
+export interface RigsView { status: 'loading' | 'offline' | 'absent' | 'stopped' | 'running'; version?: string; kernel: RigLine | null; coordinator?: boolean; leftKernel?: RigLine; rigs: RigLine[] }
 
 /** Worst first. */
 const ORDER: readonly RigDot[] = ['perm', 'ask', 'work', 'bg', 'idle', 'off'];
@@ -53,7 +54,8 @@ export function rigsViewOf(input: { state: OpenRigState | undefined; error?: str
   if (state.daemon.state !== 'running') return { status: 'stopped', ...version, kernel: null, rigs: [] };
   const coordinator = coordinationOf(state).mode === 'coordinator';
   const k = coordinator ? coordinatorRig(state) : kernelRig(state);
-  return { status: 'running', ...version, kernel: k ? rigLine(k, machine, sessions, asks) : null, ...(coordinator ? { coordinator } : {}), rigs: listedRigs(state).map(r => rigLine(r, machine, sessions, asks)) };
+  const left = kernelLeft(state);
+  return { status: 'running', ...version, kernel: k ? rigLine(k, machine, sessions, asks) : null, ...(coordinator ? { coordinator } : {}), ...(left ? { leftKernel: rigLine(left, machine, sessions, asks) } : {}), rigs: listedRigs(state).map(r => rigLine(r, machine, sessions, asks)) };
 }
 
 export interface MachineEntry { id: string; label: string; kind: 'local' | 'ssh'; status: 'running' | 'stopped' | 'absent' | 'offline' | 'loading'; running: number }

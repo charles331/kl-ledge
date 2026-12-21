@@ -1721,7 +1721,7 @@ export const fr = {
       daemon: 'Daemon', fold: (name: string) => `Replier ${name}`, unfold: (name: string) => `Déplier ${name}`,
       stoppedTitle: 'OpenRig est arrêté.', stoppedBody: 'Les rigs et le kernel repartent avec le daemon.', startOpenrig: 'Démarrer OpenRig',
       kernelStopped: 'Arrêté avec le daemon.', noOperator: 'L’operator ne peut pas t’aider à composer un rig.',
-      whatDaemon: 'le daemon', whatKernel: 'le kernel', whatCoordinator: 'la coordination', coordinatorRow: 'Ledge',
+      whatDaemon: 'le daemon', whatKernel: 'le kernel', whatCoordinator: 'la coordination', coordinatorRow: 'Ledge', halfSwitch: 'Bascule incomplète : le kernel tourne encore.',
       start: (what: string) => `Démarrer ${what}`, restart: (what: string) => `Redémarrer ${what}`, stop: (what: string) => `Arrêter ${what}`,
       confirmStop: 'Confirmer l’arrêt', confirmRestart: 'Confirmer le redémarrage', cancel: 'Annuler'
     },
@@ -1768,7 +1768,9 @@ export const fr = {
         confirmReplace: (machine: string) => `Remplacer le kernel sur ${machine} ?`,
         stopping: (seats: string) => `S’arrêtent : ${seats}`,
         confirmBack: (machine: string) => `Revenir au kernel sur ${machine} ?`,
-        backNote: ['Le coordinateur s’arrête, ', 'rig up kernel --existing', ' relance le kernel et Max redevient le receveur.'] as readonly string[],
+        backNote: ['Le coordinateur s’arrête, ', 'rig up kernel --existing', ' relance le kernel et Max redevient le receveur. Ses lignes ouvertes reviennent à Max.'] as readonly string[],
+        /** The switch half done, read from OpenRig: the coordinator receives while the kernel still runs. */
+        incomplete: 'Bascule incomplète : le kernel tourne encore alors que le coordinateur reçoit les demandes.',
         seat: 'Ledge', seatRole: 'coordinateur'
       }
     },

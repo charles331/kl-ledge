@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, seedAtelier } from './fixtures';
 import type { OpenRigState } from '@ledge/protocol';
 import { fakeDaemon, session } from './daemon';
-import { COORDINATOR_STATE, KERNEL_QUEUE, KERNEL_STATE } from './openrig-fixtures';
+import { COORDINATOR_STATE, HALF_STATE, KERNEL_QUEUE, KERNEL_STATE } from './openrig-fixtures';
 
 test.beforeEach(async ({ page }) => {
   await seedAtelier(page);
@@ -173,5 +173,32 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(view(page).getByRole('button', { name: /^Coordination/ })).toBeVisible();
     const enable = { kind: 'coordinator.enable', runtime: 'claude-code', model: 'claude-opus-5-5' };
     expect(daemon.received.filter(m => m.type === 'openrig.act').map(m => m.type === 'openrig.act' && m.action)).toEqual([enable, { kind: 'coordinator.disable' }, enable, { kind: 'coordinator.disable' }, enable]);
+  });
+
+  // A half switch read from OpenRig's state alone (a fresh page, no action in memory): the kernel keeps its card, the coordinator's
+  // says so and offers the way back; the sidebar keeps the kernel's row under « Coordination ».
+  test(`a half switch shows the kernel beside the coordinator (${theme})`, async ({ page }) => {
+    const shots = process.env.LEDGE_COORD_SHOTS;
+    await page.addInitScript(t => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', t); } catch { /* ignore */ } }, theme);
+    const daemon = await fakeDaemon(page, [session('otto')], {
+      openrig: HALF_STATE, rigQueues: KERNEL_QUEUE, daemon: { version: '0.81.0', install: 'npm', systemd: true, openrigRig: true },
+      rigAct: a => (a.kind === 'coordinator.disable' ? { done: { ok: true, check: { ok: true } }, state: KERNEL_STATE } : { done: { ok: true } })
+    });
+    await page.goto('/');
+    await expect(page.locator('.ide')).toBeVisible({ timeout: 45_000 });
+    await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();
+    await expect(view(page).getByText('Bascule incomplète : le kernel tourne encore.')).toBeVisible();
+    await view(page).getByRole('button', { name: 'Daemon', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Sections d’OpenRig' }).getByRole('button', { name: /^Rigs/ }).click();
+    const section = page.getByRole('region', { name: 'Rigs' });
+    const coordinator = page.getByRole('article', { name: 'Coordination' });
+    await expect(section.getByRole('article', { name: 'kernel' })).toBeVisible();
+    await expect(coordinator.getByRole('status')).toContainText('Bascule incomplète');
+    if (shots) { await coordinator.screenshot({ path: `${shots}/incomplete-${theme}.png` }); await section.screenshot({ path: `${shots}/incomplete-section-${theme}.png` }); }
+    await coordinator.getByRole('button', { name: 'Revenir au kernel' }).click();
+    await expect(coordinator.getByRole('group')).toContainText('Ses lignes ouvertes reviennent à Max.');
+    await coordinator.getByRole('group').getByRole('button', { name: 'Revenir au kernel' }).click();
+    await expect(page.getByRole('region', { name: 'Coordination' })).toBeVisible();
+    expect(daemon.received.filter(m => m.type === 'openrig.act').map(m => m.type === 'openrig.act' && m.action)).toEqual([{ kind: 'coordinator.disable' }]);
   });
 }

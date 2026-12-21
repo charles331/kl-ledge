@@ -53,6 +53,8 @@ export const COORDINATOR_STATE: OpenRigState = {
   ...KERNEL_STATE, kernel: { state: 'stopped' }, receiver: 'coord-agent@ledge', coordinator: { state: 'ready', runtime: 'claude-code', model: 'claude-opus-5-5' },
   rigs: [{ id: 'l', name: 'ledge', status: 'running', lifecycleState: 'running', seats: 1, running: 1, attention: 0, uptime: '1m', snapshot: null, nodes: [kseat('coord.agent', 'ledge', { model: 'claude-opus-5-5' })] }, kernel(false), ledgeDev]
 };
+/** A switch left half done: the coordinator receives while the kernel still runs (its stop failed, or it was brought back by hand). */
+export const HALF_STATE: OpenRigState = { ...COORDINATOR_STATE, kernel: { state: 'ready' }, rigs: COORDINATOR_STATE.rigs.map(r => (r.name === 'kernel' ? kernel(true) : r)) };
 const maxRow = (n: number): RigRow => row(`qitem-20261221090${n}00-aaaabbbbcccc000${n}`, 'pending', 'ledge@external', 'operator-agent@kernel', `Demande ${n}`, '2026-12-21T09:00:00.000Z', '2026-12-21T09:00:00.000Z');
 /** Max's four open rows (the mockup's « 4 lignes ouvertes de Max »). */
 export const KERNEL_QUEUE = { kernel: [1, 2, 3, 4].map(maxRow) };

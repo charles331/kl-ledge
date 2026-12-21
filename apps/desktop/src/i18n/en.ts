@@ -1605,7 +1605,7 @@ export const en: Messages = {
       daemon: 'Daemon', fold: (name) => `Fold ${name}`, unfold: (name) => `Unfold ${name}`,
       stoppedTitle: 'OpenRig is stopped.', stoppedBody: 'The rigs and the kernel come back with the daemon.', startOpenrig: 'Start OpenRig',
       kernelStopped: 'Stopped with the daemon.', noOperator: 'The operator cannot help you compose a rig.',
-      whatDaemon: 'the daemon', whatKernel: 'the kernel', whatCoordinator: 'the coordination', coordinatorRow: 'Ledge',
+      whatDaemon: 'the daemon', whatKernel: 'the kernel', whatCoordinator: 'the coordination', coordinatorRow: 'Ledge', halfSwitch: 'Incomplete switch: the kernel is still running.',
       start: (what) => `Start ${what}`, restart: (what) => `Restart ${what}`, stop: (what) => `Stop ${what}`,
       confirmStop: 'Confirm the stop', confirmRestart: 'Confirm the restart', cancel: 'Cancel'
     },
@@ -1650,7 +1650,8 @@ export const en: Messages = {
         confirmReplace: (machine) => `Replace the kernel on ${machine}?`,
         stopping: (seats) => `Stopping: ${seats}`,
         confirmBack: (machine) => `Back to the kernel on ${machine}?`,
-        backNote: ['The coordinator stops, ', 'rig up kernel --existing', ' brings the kernel back and Max is the receiver again.'],
+        backNote: ['The coordinator stops, ', 'rig up kernel --existing', ' brings the kernel back and Max is the receiver again. Its open rows go back to Max.'],
+        incomplete: 'Incomplete switch: the kernel is still running while the coordinator receives the requests.',
         seat: 'Ledge', seatRole: 'coordinator'
       }
     },

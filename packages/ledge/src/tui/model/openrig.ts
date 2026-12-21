@@ -8,8 +8,9 @@ import { COORDINATOR_RIG, COORDINATOR_SEAT, KERNEL_RIG, rigCommands, showRigComm
 /** The coordinator replaced the kernel (#163): the daemon says so by naming its seat the receiver. An older daemon never does. */
 export const coordinatorOn = (s: OpenRigState | null): boolean => s?.receiver === COORDINATOR_SEAT;
 
-/** The rigs the list shows: the kernel has its own panel, and so has the coordinator once it is the receiver. */
-export const listedRigs = (s: OpenRigState | null): Rig[] => (s?.rigs ?? []).filter(r => r.name !== KERNEL_RIG && !(coordinatorOn(s) && r.name === COORDINATOR_RIG));
+/** The rigs the list shows: the kernel has its own panel, and so has the coordinator once it is the receiver. A kernel still running
+ *  beside a receiving coordinator (a switch left half done) is listed: its seats stay in view and `s` can stop it. */
+export const listedRigs = (s: OpenRigState | null): Rig[] => (s?.rigs ?? []).filter(r => (r.name === KERNEL_RIG ? coordinatorOn(s) && rigRunning(r) : !(coordinatorOn(s) && r.name === COORDINATOR_RIG)));
 
 /** The daemon answers: kernel and rigs can be acted on. */
 export const daemonUp = (s: OpenRigState | null): boolean => !!s?.installed && s.daemon.state === 'running';

@@ -36,9 +36,10 @@ export const operatorName = (s: PhoneOpenRigState | null): 'Max' | 'Ledge' => (c
 export const panelStateOf = (s: PhoneOpenRigState): PhoneOpenRigState['kernel']['state'] => (coordinatorOn(s) ? s.coordinator?.state ?? 'unknown' : s.kernel.state);
 
 const RANK: Record<RigStatus, number> = { running: 0, partial: 0, starting: 0, stopped: 1 };
-/** The rigs of the list: the kernel out (and the coordinator, once it is the receiver), those that run first, each group in OpenRig's order (Q38). */
+/** The rigs of the list: the kernel out (and the coordinator, once it is the receiver), those that run first, each group in OpenRig's order (Q38).
+ *  A kernel still running beside a receiving coordinator (a switch left half done) is listed, so its seats stay in view and can be stopped. */
 export const listedRigs = (s: PhoneOpenRigState): Rig[] =>
-  s.rigs.filter(r => r.name !== KERNEL_RIG && !(r.name === COORDINATOR_RIG && coordinatorOn(s))).map((r, i) => ({ r, i })).sort((a, b) => RANK[rigStatus(a.r)] - RANK[rigStatus(b.r)] || a.i - b.i).map(x => x.r);
+  s.rigs.filter(r => (r.name === KERNEL_RIG ? coordinatorOn(s) && runs(rigStatus(r)) : !(r.name === COORDINATOR_RIG && coordinatorOn(s)))).map((r, i) => ({ r, i })).sort((a, b) => RANK[rigStatus(a.r)] - RANK[rigStatus(b.r)] || a.i - b.i).map(x => x.r);
 
 /** The Ledge session that follows a seat: its rig and its role (`pod.member`), as the PC names them. */
 export const sessionOfSeat = (sessions: Iterable<PhoneSession>, rig: string, logicalId: string): PhoneSession | undefined => {

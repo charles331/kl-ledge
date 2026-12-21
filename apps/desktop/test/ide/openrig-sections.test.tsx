@@ -291,6 +291,30 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
     await userEvent.click(within(confirmIn(c)).getByRole('button', { name: 'Confirmer l’arrêt' }));
     expect(m.f.acts().map(a => a.action)).toEqual([{ kind: 'coordinator.stop' }]);
   });
+  it('a half switch read from the state (no action in memory): the kernel keeps its card, the coordinator\'s says « Bascule incomplète » with « Revenir au kernel »', async () => {
+    const half = coordinated({ kernel: { state: 'ready' }, rigs: [rig('ledge', 'running', [seat('coord.agent', 'ledge')]), rig('kernel', 'running', [seat('operator.agent', 'kernel')]), rig('ledge-dev', 'running', [])] });
+    const m = mount({ section: 'rigs' }); m.f.state('local', half);
+    expect(within(body('Rigs')).getAllByRole('article').map(c => c.getAttribute('aria-label'))).toEqual(['Coordination', 'kernel', 'ledge-dev']);
+    const c = screen.getByRole('article', { name: 'Coordination' });
+    expect(within(c).getByRole('status')).toHaveTextContent('Bascule incomplète : le kernel tourne encore alors que le coordinateur reçoit les demandes.');
+    expect(screen.queryByRole('region', { name: 'Coordination' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Revenir au kernel' })).toHaveLength(1);
+    await userEvent.click(within(c).getByRole('button', { name: 'Revenir au kernel' }));
+    await userEvent.click(within(confirmIn(c)).getByRole('button', { name: 'Revenir au kernel' }));
+    expect(m.f.acts().map(a => a.action)).toEqual([{ kind: 'coordinator.disable' }]);
+    // The kernel's own card can stop it.
+    await userEvent.click(within(screen.getByRole('article', { name: 'kernel' })).getByRole('button', { name: 'Arrêter le kernel' }));
+    expect(confirmIn(screen.getByRole('article', { name: 'kernel' }))).toBeInTheDocument();
+    // Once the kernel is down the warning goes.
+    m.f.state('local', coordinated());
+    expect(within(screen.getByRole('article', { name: 'Coordination' })).queryByRole('status')).toBeNull();
+  });
+  it('the confirm of « Revenir au kernel » says the coordinator\'s open rows go back to Max', async () => {
+    mount({ section: 'rigs' }).f.state('local', coordinated());
+    const c = screen.getByRole('article', { name: 'Coordination' });
+    await userEvent.click(within(c).getByRole('button', { name: 'Revenir au kernel' }));
+    expect(confirmIn(c)).toHaveTextContent('Ses lignes ouvertes reviennent à Max.');
+  });
   it('« Revenir au kernel » sends coordinator.disable after confirm', async () => {
     const m = mount({ section: 'rigs' }); m.f.state('local', coordinated());
     const c = screen.getByRole('article', { name: 'Coordination' });

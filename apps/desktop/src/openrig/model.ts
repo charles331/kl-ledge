@@ -17,6 +17,13 @@ export function coordinationOf(s: OpenRigState): { mode: 'kernel' | 'coordinator
   const k = s.rigs.find(r => r.name === KERNEL_RIG);
   return k ? { mode: 'kernel', rig: k } : { mode: 'none' };
 }
+/** The kernel's rig while it still runs although the coordinator receives (#163): a switch left half done (the kernel's stop failed, or
+ *  it was brought back by hand). Read from OpenRig's state, so every front and every reload sees it; undefined otherwise. */
+export function kernelLeft(s: OpenRigState): Rig | undefined {
+  if (s.receiver !== COORDINATOR_SEAT) return undefined;
+  const k = kernelRig(s);
+  return k && isRunning(k) ? k : undefined;
+}
 /** The coordinator's rig as the page draws it: OpenRig's when it lists it, else (down and not listed) a stopped one without seats. */
 export const coordinatorRig = (s: OpenRigState): Rig => s.rigs.find(r => r.name === COORDINATOR_RIG)
   ?? { id: COORDINATOR_RIG, name: COORDINATOR_RIG, status: 'stopped', lifecycleState: 'stopped', seats: 0, running: 0, attention: 0, uptime: null, snapshot: null, nodes: [] };

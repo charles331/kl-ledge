@@ -117,7 +117,8 @@ describe('the kernel operator in the TUI', () => {
 
 describe('the coordinator in the TUI (#163)', () => {
   const COORD = rig('ledge', { status: 'running', running: 1, nodes: [seat('coord.agent', { session: 'coord-agent@ledge', work: 1 })] });
-  const WITH: OpenRigState = { ...STATE, receiver: 'coord-agent@ledge', coordinator: { state: 'ready' }, kernel: { state: 'stopped' }, rigs: [...STATE.rigs, COORD] };
+  const KERNEL_DOWN = { ...KERNEL, status: 'stopped', running: 0 };
+  const WITH: OpenRigState = { ...STATE, receiver: 'coord-agent@ledge', coordinator: { state: 'ready' }, kernel: { state: 'stopped' }, rigs: [...STATE.rigs.filter(r => r !== KERNEL), KERNEL_DOWN, COORD] };
   it('K toggles the coordinator once it is the receiver; without a receiver nothing changes', () => {
     expect(coordinatorOn(WITH)).toBe(true);
     expect(coordinatorOn(STATE)).toBe(false);
@@ -132,6 +133,11 @@ describe('the coordinator in the TUI (#163)', () => {
   it('the coordinator\'s rig has its own panel, not a row of the list', () => {
     expect(listedRigs(WITH).map(r => r.name)).toEqual(['epic-split', 'starter']);
     expect(listedRigs({ ...STATE, rigs: [...STATE.rigs, COORD] }).map(r => r.name)).toContain('ledge');
+  });
+  it('a half switch (the coordinator receives, the kernel still runs) lists the kernel, and s stops it', () => {
+    const half: OpenRigState = { ...WITH, rigs: [...STATE.rigs, COORD] };
+    expect(listedRigs(half).map(r => r.name)).toEqual(['epic-split', 'starter', 'kernel']);
+    expect(rigToggle(listedRigs(half).at(-1)!)).toMatchObject({ kind: 'rig.stop', rig: 'kernel' });
   });
   it('the panel reads « Coordination » with the seat, and K asks before stopping it', async () => {
     const tui = await startTui();

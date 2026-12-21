@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 import type { OpenRigState, Rig, RigSeat } from '@ledge/protocol';
-import { coordinationOf, listedRigs, operatorOf, targetOf, workingSeats } from '../src/openrig/model';
+import { coordinationOf, kernelLeft, listedRigs, operatorOf, targetOf, workingSeats } from '../src/openrig/model';
+import { rigsViewOf } from '../src/ide/rigs/model';
 import { DAEMON_PREFS_DEFAULT, isAbout, needsConfirm, prefAction } from '../src/ide/openrig/prefs';
 
 // #163: the coordinator `coord-agent@ledge` replaces the kernel's operator as the receiver of OpenRig's operator messages.
@@ -31,6 +32,17 @@ describe('coordinationOf', () => {
     expect(coordinationOf(state({ receiver: 'coord-agent@ledge', rigs: [] }))).toEqual({ mode: 'coordinator' });
     expect(coordinationOf(state())).toMatchObject({ mode: 'kernel', rig: { name: 'kernel' } });
     expect(coordinationOf(state({ rigs: [] }))).toEqual({ mode: 'none' });
+  });
+  it('a half switch (the coordinator receives, the kernel still runs) is read from the state: the kernel stays in view', () => {
+    const half = state({ receiver: 'coord-agent@ledge' });
+    expect(kernelLeft(half)?.name).toBe('kernel');
+    expect(kernelLeft(state())).toBeUndefined();
+    expect(kernelLeft(state({ receiver: 'coord-agent@ledge', rigs: [rig('kernel', 'stopped', []), rig('ledge', 'running', [])] }))).toBeUndefined();
+    const v = rigsViewOf({ state: half, machine: 'local', sessions: [], asks: [] });
+    expect(v.coordinator).toBe(true);
+    expect(v.kernel?.name).toBe('ledge');
+    expect(v.leftKernel).toMatchObject({ name: 'kernel', running: true });
+    expect(rigsViewOf({ state: state({ receiver: 'coord-agent@ledge', rigs: [rig('kernel', 'stopped', [])] }), machine: 'local', sessions: [], asks: [] }).leftKernel).toBeUndefined();
   });
   it('the list leaves out the kernel, and the coordinator’s rig once it receives', () => {
     expect(listedRigs(state()).map(r => r.name)).toEqual(['ledge', 'ledge-dev']);

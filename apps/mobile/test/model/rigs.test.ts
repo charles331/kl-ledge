@@ -115,7 +115,8 @@ describe('rigs model', () => {
 
   describe('the coordinator in place of the kernel (#163)', () => {
     const coord = () => ({ ...kernel(), id: 'c', name: 'ledge', seats: 1, running: 1, nodes: [seat('coord.agent', {}, 'ledge')] });
-    const withCoord = () => openrig({ rigs: [kernel(), coord(), ledgeDev()], receiver: 'coord-agent@ledge', coordinator: { state: 'ready' }, kernel: { state: 'stopped' } });
+    const kernelDown = () => ({ ...kernel(), status: 'stopped', lifecycleState: 'stopped', running: 0 });
+    const withCoord = () => openrig({ rigs: [kernelDown(), coord(), ledgeDev()], receiver: 'coord-agent@ledge', coordinator: { state: 'ready' }, kernel: { state: 'stopped' } });
     it('names the operator Ledge when the coordinator is the receiver, Max otherwise', () => {
       expect(operatorName(withCoord())).toBe('Ledge');
       expect(operatorName(openrig())).toBe('Max');
@@ -134,6 +135,11 @@ describe('rigs model', () => {
     it('the coordinator\'s rig leaves the list once it is the receiver, and says its own state', () => {
       expect(listedRigs(withCoord()).map(r => r.name)).toEqual(['ledge-dev']);
       expect(listedRigs(openrig({ rigs: [kernel(), coord(), ledgeDev()] })).map(r => r.name)).toEqual(['ledge', 'ledge-dev']);
+    });
+    it('a half switch (the coordinator receives, the kernel still runs) keeps the kernel in the list', () => {
+      const half = openrig({ rigs: [kernel(), coord(), ledgeDev()], receiver: 'coord-agent@ledge', coordinator: { state: 'ready' } });
+      expect(listedRigs(half).map(r => r.name)).toEqual(['kernel', 'ledge-dev']);
+      expect(coordinatorOf(half)?.name).toBe('ledge');
       expect(coordinatorOf(withCoord())?.name).toBe('ledge');
       expect(coordinatorOf(openrig())).toBeUndefined();
       expect(panelStateOf(withCoord())).toBe('ready');

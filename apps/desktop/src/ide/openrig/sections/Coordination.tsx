@@ -154,11 +154,12 @@ function BackConfirm({ label, conf }: { label: string; conf: RigConfirmControl }
 export interface CoordinatorCardProps {
   view: OpenRigView; conf: RigConfirmControl; state: OpenRigState; rig: Rig; dot: RigDot; machine: string; label: string; prefs: DaemonPrefs;
   sessions: readonly Session[]; onOpen(): void;
+  /** The kernel still runs while the coordinator receives (`kernelLeft`, read from OpenRig's state). */ incomplete?: boolean;
 }
 
 /** The kernel's slot once the coordinator receives (mockup: « le bloc Kernel devient Coordination »): one seat, its power buttons
  *  (`coordinator.*`, confirmed like the kernel's) and « Revenir au kernel ». */
-export function CoordinatorCard({ view, conf, state, rig, dot, machine, label, prefs, sessions, onOpen }: CoordinatorCardProps): JSX.Element {
+export function CoordinatorCard({ view, conf, state, rig, dot, machine, label, prefs, sessions, onOpen, incomplete = false }: CoordinatorCardProps): JSX.Element {
   const { t } = useI18n();
   const p = t.ide.openrigPage, c = p.coord, v = t.ide.rigsView;
   const running = isRunning(rig) || state.coordinator?.state === 'ready';
@@ -191,6 +192,10 @@ export function CoordinatorCard({ view, conf, state, rig, dot, machine, label, p
       {confirm?.kind === 'coordinator.disable' ? <BackConfirm label={label} conf={conf} />
         : confirm && confirm.kind !== 'coordinator.enable' ? <RigConfirm action={confirm} state={state} sessions={sessions} machine={machine} label={label} onConfirm={() => conf.run(confirm)} onCancel={conf.close} /> : null}
       {failed && <div className="ide-orp-err" role="alert">{failed}</div>}
+      {incomplete && !switchFailed && (
+        // The card's own « Revenir au kernel » (its foot) is the way back.
+        <div className="ide-orp-coord-failed" role="status"><b>{c.incomplete}</b></div>
+      )}
       {switchFailed && (
         <div className="ide-orp-coord-failed" role="alert">
           {failedAt >= 0 && <b>{c.steps[failedAt]!.name} · {c.states.failed}</b>}

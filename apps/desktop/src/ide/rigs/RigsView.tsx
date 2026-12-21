@@ -66,7 +66,7 @@ export function RigsView({ client, machines, sessions, asks, activeTab, dispatch
     const co = up && view.state ? coordinatorOffered(view.state, a) : undefined;
     if (co !== undefined) return co;
     const target = targetOf(a);
-    return up && (target === 'daemon' || (target === 'kernel' ? rv.kernel?.running === true : rv.rigs.find(r => r.name === target)?.running === true));
+    return up && (target === 'daemon' || (target === 'kernel' ? (rv.coordinator ? rv.leftKernel : rv.kernel)?.running === true : rv.rigs.find(r => r.name === target)?.running === true));
   };
   const [prefs] = useDaemonPrefs(machine);
   const conf = useRigConfirm(view, offered, { prefs, state: view.state, sessions, asks, machine });
@@ -112,9 +112,9 @@ export function RigsView({ client, machines, sessions, asks, activeTab, dispatch
 
   // Under « Kernel », its row is « Opérations » (the user, 2026-11-09: Kernel › Opérations › its seats, not Kernel › kernel).
   const kernelName = t.ide.operations;
-  const rigRow = (r: RigLine, isKernel: boolean): JSX.Element => {
-    // #163: the system rig is the coordinator's once it receives.
-    const target: PowerTarget = isKernel ? (rv.coordinator ? { kind: 'coordinator' } : { kind: 'kernel' }) : { kind: 'rig', name: r.name };
+  const rigRow = (r: RigLine, isKernel: boolean, left = false): JSX.Element => {
+    // #163: the system rig is the coordinator's once it receives; the kernel left running beside it (`left`) keeps its own row.
+    const target: PowerTarget = left ? { kind: 'kernel' } : isKernel ? (rv.coordinator ? { kind: 'coordinator' } : { kind: 'kernel' }) : { kind: 'rig', name: r.name };
     const open = r.running && r.seats.length > 0, unfolded = isKernel || fold.rig(r.name);
     return (
       <div key={r.name}>
@@ -122,7 +122,7 @@ export function RigsView({ client, machines, sessions, asks, activeTab, dispatch
           {isKernel ? <span className="ide-rigs-chev">·</span>
             : <button type="button" className="ide-rigs-chev" disabled={!open} aria-label={(unfolded ? v.fold : v.unfold)(r.name)} onClick={() => fold.toggle(`r:${r.name}`)}>{open ? (unfolded ? '▾' : '▸') : '·'}</button>}
           <Dot dot={r.dot} />
-          <button type="button" className="ide-rigs-name" onClick={e => { const t = rigTab(machine, r.name); if (e.ctrlKey || e.metaKey) onTab(t, 'right'); else onTab(t); }}><b>{isKernel ? (rv.coordinator ? v.coordinatorRow : kernelName) : r.name}</b></button>
+          <button type="button" className="ide-rigs-name" onClick={e => { const t = rigTab(machine, r.name); if (e.ctrlKey || e.metaKey) onTab(t, 'right'); else onTab(t); }}><b>{left ? kernelName : isKernel ? (rv.coordinator ? v.coordinatorRow : kernelName) : r.name}</b></button>
           <span className="ide-rigs-meta">{r.running && r.background > 0 && <span className="ide-rigs-bgn" title={v.background(r.background)}><i aria-hidden="true" />{r.background}</span>}{r.running ? r.count : ''}</span>
           {power(target, r.running)}
         </div>
@@ -156,7 +156,7 @@ export function RigsView({ client, machines, sessions, asks, activeTab, dispatch
         <button type="button" className="pri" disabled={pendingOn(DAEMON)} onClick={e => ask(DAEMON, 'start', e.currentTarget)}><Icon d={SHELL_ICONS.play} size={13} />{v.startOpenrig}</button>{failure(DAEMON)}</div>
     : rv.rigs.map(r => rigRow(r, false)));
   const kernelBody = rv.status === 'stopped' ? note(v.kernelStopped)
-    : rv.status === 'running' ? (rv.kernel ? <>{rigRow(rv.kernel, true)}{!rv.kernel.running && note(v.noOperator)}</> : note(o.kernelState.absent)) : null;
+    : rv.status === 'running' ? (rv.kernel ? <>{rigRow(rv.kernel, true)}{!rv.kernel.running && note(v.noOperator)}{rv.leftKernel && <>{rigRow(rv.leftKernel, true, true)}{note(v.halfSwitch, 'status')}</>}</> : note(o.kernelState.absent)) : null;
   const daemonOn = activeTab !== null && keyOf(activeTab) === keyOf(openrigTab(machine));
   const daemonRow = (
     <div className={`ide-rigs-row rig daemon${daemonOn ? ' sel' : ''}`} data-target="daemon">
