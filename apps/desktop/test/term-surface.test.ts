@@ -177,6 +177,15 @@ it('is born on the DOM renderer; WebGL loads on demand, falls back when it throw
   expect(xt.webgl[1]!.dispose).toHaveBeenCalledTimes(1);
 });
 
+it('#155: an addon that throws as it is freed is let go all the same, and the next show loads a new one', () => {
+  const { s } = surface();
+  s.setWebgl(true);
+  xt.webgl[0]!.dispose.mockImplementation(() => { throw new TypeError("Cannot read properties of undefined (reading '_isDisposed')"); });
+  expect(() => s.setWebgl(false)).not.toThrow();
+  s.setWebgl(true);
+  expect(xt.webgl).toHaveLength(2);
+});
+
 it('links the terminal prints open in the system browser, not in the webview', () => {
   const openUrl = vi.fn();
   const { t } = surface(vi.fn(), openUrl);
