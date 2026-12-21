@@ -179,11 +179,12 @@ for (const theme of ['dark', 'light'] as const) {
     await tabOf(pop, 'Nova').click();
     expect(await look(tabOf(pop, 'Nova'))).toEqual(await look(tabOf(page, 'Otto')));
     // The « Atelier » skin reaches the detached window (#28, spec §9): its root mirrors data-skin and the tokens, its tabs are 12.5 px
-    // tokens with no line under them (the coral one of the tab in front is gone), a 1 px shade of the line's colour instead.
+    // pills with no line or shadow under them (#167), the one in front filled with « raise ».
     expect(await pop.evaluate(() => document.documentElement.dataset.skin)).toBe('atelier');
     expect((await look(tabOf(pop, 'Nova'))).size).toBe('12.5px');
-    const line2 = await pop.evaluate(() => { const i = document.createElement('i'); i.style.color = 'var(--at-line2)'; document.body.append(i); const c = getComputedStyle(i).color; i.remove(); return c; });
-    await expect.poll(() => tabOf(pop, 'Nova').evaluate(el => getComputedStyle(el).boxShadow)).toBe(`${line2} 0px 1px 0px 0px`);
+    const raise = await pop.evaluate(() => { const i = document.createElement('i'); i.style.color = 'var(--at-raise)'; document.body.append(i); const c = getComputedStyle(i).color; i.remove(); return c; });
+    await expect.poll(() => tabOf(pop, 'Nova').evaluate(el => getComputedStyle(el).backgroundColor)).toBe(raise);
+    expect(await tabOf(pop, 'Nova').evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
     expect(await tabOf(pop, 'Nova').evaluate(el => getComputedStyle(el, '::before').content)).toBe('none');
     await pop.screenshot({ path: shot(`lot9-window-${theme}.png`) });
     await bar.screenshot({ path: shot(`lot9-window-bar-${theme}.png`) });

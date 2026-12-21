@@ -1,0 +1,16 @@
+{
+  "version": "0.80.0",
+  "items": [
+    {
+      "id": "tabs-pastilles",
+      "title": "Des onglets en pastilles",
+      "text": "Une bande plus calme sur le fond du contenu : l'onglet devant est rempli, la croix vient au survol et « + » suit le dernier onglet. Même avec beaucoup d'onglets, celui devant reste entier.",
+      "video": "tabs-pastilles.webm",
+      "poster": "tabs-pastilles-poster.png",
+      "en": {
+        "title": "Tabs as pills",
+        "text": "A calmer strip on the content's colour: the tab in front is filled, the × shows on hover and « + » follows the last tab. Even with many tabs, the one in front stays whole."
+      }
+    }
+  ]
+}
