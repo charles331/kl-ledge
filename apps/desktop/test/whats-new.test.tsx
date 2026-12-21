@@ -1,16 +1,13 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
-import type { AvailableUpdate } from '../src/update/bridge';
 
-// The app runs Ledge 0.9.0, just updated from 0.7.0 (its notes kept at install); 0.9.1 waits on the server.
+// The app runs Ledge 0.9.0, just updated from 0.7.0 (its notes kept at install); 0.9.1 is downloaded and ready (Rust's updater).
 const up = vi.hoisted(() => ({ notes: '## Fixes\n- **Faster** start\n- `ledge who`\n\n<img src=x onerror="alert(1)"> <b>raw</b>', install: null as unknown as ReturnType<typeof vi.fn> }));
-vi.mock('../src/update/bridge', () => {
-  up.install = vi.fn(async () => {});
-  return {
-    appVersion: async () => '0.9.0',
-    relaunchApp: async () => {},
-    checkForUpdate: async (): Promise<AvailableUpdate> => ({ version: '0.9.1', notes: up.notes, downloadAndInstall: up.install as AvailableUpdate['downloadAndInstall'] })
-  };
+vi.mock('../src/update/bridge', async () => {
+  const { fakeNative } = await import('./update-helpers');
+  const native = fakeNative({ state: 'ready', version: '0.9.1', notes: up.notes } as never);
+  up.install = native.bridge.install as ReturnType<typeof vi.fn>;
+  return { appVersion: async () => '0.9.0', nativeUpdates: async () => native.bridge };
 });
 const opened = vi.hoisted(() => [] as string[]);
 vi.mock('../src/tauri/bridge', async importOriginal => ({ ...(await importOriginal<typeof import('../src/tauri/bridge')>()), openUrl: (u: string) => { opened.push(u); } }));

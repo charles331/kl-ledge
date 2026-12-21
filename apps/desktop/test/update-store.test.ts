@@ -1,174 +1,127 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AvailableUpdate } from '../src/update/bridge';
-import { createUpdater, UPDATE_EVERY_MS, updateReady } from '../src/update/store';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createUpdater, phaseOf, updateReady } from '../src/update/store';
 import { installedNotes } from '../src/update/notes';
+import { fakeNative } from './update-helpers';
 
-function release(version = '0.6.0') {
-  let finish!: () => void; let fail!: (e: Error) => void;
-  const done = new Promise<void>((res, rej) => { finish = res; fail = rej; });
-  const u: AvailableUpdate = { version, notes: 'Fixes', downloadAndInstall: vi.fn(async (progress: (d: number, t: number | null) => void) => { progress(50, 100); await done; }) };
-  return { u, finish, fail };
-}
-function deps(check: () => Promise<AvailableUpdate | null>) {
-  const ticks: Array<() => void> = [];
-  const d = { check: vi.fn(check), relaunch: vi.fn(async () => {}), version: vi.fn(async () => '0.5.0'), now: () => 42, every: vi.fn((fn: () => void, ms: number) => { expect(ms).toBe(UPDATE_EVERY_MS); ticks.push(fn); return () => {}; }) };
-  return { d, ticks };
+// Rust drives the updater (src-tauri/src/update.rs, kl-ledge/berth ADR 0014): the store only mirrors its state and sends
+// check, install and the automatic-check switch. These tests stand in for Rust with `fakeNative`.
+function setup(initial: Parameters<typeof fakeNative>[0] = {}) {
+  const native = fakeNative(initial);
+  const up = createUpdater({ bridge: async () => native.bridge, version: async () => '0.5.0' });
+  return { native, up };
 }
 
 beforeEach(() => localStorage.clear());
 
-describe('nothing is installed without a click (Review Focus 5)', () => {
-  it('the start-up and the 6-hour checks only check', async () => {
-    const r = release();
-    const { d, ticks } = deps(async () => r.u);
+describe('Rust\'s state in the views\' words', () => {
+  it('a download being verified still reads as a check: « available » only once the installer is ready', () => {
+    expect(phaseOf({ state: 'downloading', version: '0.6.0', auto: true, checkedAt: 1 })).toEqual({ kind: 'checking' });
+    expect(phaseOf({ state: 'ready', version: '0.6.0', notes: 'Fixes', auto: true, checkedAt: 1 })).toEqual({ kind: 'available', version: '0.6.0', notes: 'Fixes' });
+    expect(phaseOf({ state: 'upToDate', auto: true, checkedAt: 1 })).toEqual({ kind: 'current' });
+    expect(phaseOf({ state: 'installing', version: '0.6.0', auto: true, checkedAt: 1 })).toEqual({ kind: 'installing', version: '0.6.0', percent: null });
+    expect(phaseOf({ state: 'failed', during: 'install', auto: true, checkedAt: 1 })).toEqual({ kind: 'failed', during: 'install' });
+    expect(phaseOf({ state: 'idle', auto: true, checkedAt: null })).toEqual({ kind: 'idle' });
+  });
+});
+
+describe('the start', () => {
+  it('reads Rust\'s state, hands it the saved switch and never checks by itself (Rust waits two minutes)', async () => {
+    localStorage.setItem('desktop.update.auto', '0');
     localStorage.setItem('desktop.update.attempted', '0.6.0');
-    const up = createUpdater(d);
+    const { native, up } = setup({ state: 'upToDate', checkedAt: 42 } as never);
     await up.start();
+    expect(native.bridge.setAuto).toHaveBeenCalledWith(false);
+    expect(native.bridge.check).not.toHaveBeenCalled();
+    expect(up.get()).toMatchObject({ phase: { kind: 'current' }, auto: false, checkedAt: 42, app: '0.5.0' });
+    expect(localStorage.getItem('desktop.update.checkedAt')).toBe('42');
     expect(localStorage.getItem('desktop.update.attempted')).toBeNull();
+  });
+
+  it('outside the app (no native updater) a check says up to date and nothing else happens', async () => {
+    const up = createUpdater({ bridge: async () => null, version: async () => null });
+    await up.start();
+    expect(up.get().phase).toEqual({ kind: 'idle' });
+    await up.check();
+    expect(up.get().phase).toEqual({ kind: 'current' });
+  });
+});
+
+describe('nothing is installed without a click', () => {
+  it('a ready update shows the button; Rust installs only on install()', async () => {
+    const { native, up } = setup();
+    await up.start();
+    native.emit({ state: 'checking' });
+    expect(up.get().phase).toEqual({ kind: 'checking' });
+    native.emit({ state: 'downloading', version: '0.6.0', checkedAt: 7 } as never);
+    expect(updateReady(up.get())).toBe(false);
+    native.emit({ state: 'ready', version: '0.6.0', notes: 'Fixes' } as never);
     expect(up.get().phase).toEqual({ kind: 'available', version: '0.6.0', notes: 'Fixes' });
     expect(updateReady(up.get())).toBe(true);
-    expect(localStorage.getItem('desktop.update.checkedAt')).toBe('42');
-    ticks[0]!(); await vi.waitFor(() => expect(d.check).toHaveBeenCalledTimes(2));
-    expect(r.u.downloadAndInstall).not.toHaveBeenCalled();
-    expect(d.relaunch).not.toHaveBeenCalled();
-  });
-
-  it('automatic checks off: no check at start nor every 6 hours, a manual check still works', async () => {
-    localStorage.setItem('desktop.update.auto', '0');
-    const { d, ticks } = deps(async () => null);
-    const up = createUpdater(d);
-    await up.start();
-    ticks.forEach(t => t());
-    expect(d.check).not.toHaveBeenCalled();
-    expect(up.get().auto).toBe(false);
-    await up.check();
-    expect(up.get().phase).toEqual({ kind: 'current' });
-  });
-
-  it('a double click downloads once, notes the version it came from, then relaunches', async () => {
-    const r = release();
-    const { d } = deps(async () => r.u);
-    const up = createUpdater(d);
-    await up.start();
-    const a = up.install(); const b = up.install();
-    expect(up.get().phase).toEqual({ kind: 'installing', version: '0.6.0', percent: 50 });
-    r.finish(); await Promise.all([a, b]);
-    expect(r.u.downloadAndInstall).toHaveBeenCalledTimes(1);
+    expect(native.bridge.install).not.toHaveBeenCalled();
+    await up.install();
+    expect(native.bridge.install).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem('desktop.update.from')).toBe('0.5.0');
     expect(installedNotes('0.6.0')).toBe('Fixes');   // what the next launch shows once (#26)
-    expect(d.relaunch).toHaveBeenCalledTimes(1);
   });
 
-  it('a check asked during the install is ignored', async () => {
-    const r = release();
-    const { d, ticks } = deps(async () => r.u);
-    const up = createUpdater(d);
+  it('install() without a ready update sends nothing', async () => {
+    const { native, up } = setup({ state: 'downloading', version: '0.6.0' } as never);
     await up.start();
-    const installing = up.install();
-    await up.check(); ticks[0]!();
-    expect(d.check).toHaveBeenCalledTimes(1);
+    await up.install();
+    expect(native.bridge.install).not.toHaveBeenCalled();
+  });
+
+  it('a failed install is shown; Rust checks again later', async () => {
+    const { native, up } = setup({ state: 'ready', version: '0.6.0', notes: '' } as never);
+    await up.start();
+    await up.install();
+    native.emit({ state: 'installing', version: '0.6.0' } as never);
     expect(up.get().phase.kind).toBe('installing');
-    r.finish(); await installing;
+    native.emit({ state: 'failed', during: 'install' } as never);
+    expect(up.get().phase).toEqual({ kind: 'failed', during: 'install' });
+  });
+
+  it('a refused install call shows the failure', async () => {
+    const { native, up } = setup({ state: 'ready', version: '0.6.0', notes: '' } as never);
+    native.bridge.install = async () => { throw new Error('ipc'); };
+    await up.start();
+    await up.install();
+    expect(up.get().phase).toEqual({ kind: 'failed', during: 'install' });
   });
 });
 
-describe('failures are shown, and can be retried', () => {
-  it('no network: the check fails, the next one succeeds', async () => {
-    const { d } = deps(async () => { throw new Error('offline'); });
-    const up = createUpdater(d);
+describe('the check button and the switch', () => {
+  it('« Check » asks Rust, which reports through its event', async () => {
+    const { native, up } = setup();
     await up.start();
-    expect(up.get().phase).toEqual({ kind: 'failed', during: 'check' });
-    expect(up.get().checkedAt).toBeNull();
-    d.check.mockResolvedValueOnce(null);
     await up.check();
-    expect(up.get().phase).toEqual({ kind: 'current' });
+    expect(native.bridge.check).toHaveBeenCalledTimes(1);
   });
 
-  it('a broken download: failed, then the same version installs on the next click', async () => {
-    const r = release();
-    const { d } = deps(async () => r.u);
-    const up = createUpdater(d);
+  it('the switch is remembered and handed to Rust', async () => {
+    const { native, up } = setup();
     await up.start();
-    const first = up.install(); r.fail(new Error('broken')); await first;
-    expect(up.get().phase).toEqual({ kind: 'failed', during: 'install' });
-    expect(d.relaunch).not.toHaveBeenCalled();
-    vi.mocked(r.u.downloadAndInstall).mockResolvedValueOnce(undefined);
-    await up.install();
-    expect(d.relaunch).toHaveBeenCalledTimes(1);
-  });
-
-  it('turning automatic checks back on checks at once and is remembered', async () => {
-    localStorage.setItem('desktop.update.auto', '0');
-    const { d } = deps(async () => null);
-    const up = createUpdater(d);
-    await up.start();
-    up.setAuto(true);
-    await vi.waitFor(() => expect(d.check).toHaveBeenCalledTimes(1));
-    expect(localStorage.getItem('desktop.update.auto')).toBe('1');
     up.setAuto(false);
     expect(localStorage.getItem('desktop.update.auto')).toBe('0');
-  });
-});
-
-describe('a recheck keeps a previously found update (M1)', () => {
-  it('in progress or failed: still available; up to date: cleared', async () => {
-    const r = release();
-    let mode: 'found' | 'fail' | 'none' = 'found';
-    let gate: Promise<void> | null = null;
-    const { d } = deps(async () => { if (gate) await gate; if (mode === 'fail') throw new Error('offline'); return mode === 'found' ? r.u : null; });
-    const up = createUpdater(d);
-    await up.start();
-    const avail = { kind: 'available', version: '0.6.0', notes: 'Fixes' };
-    expect(up.get().phase).toEqual(avail);
-    let open!: () => void; gate = new Promise<void>(res => { open = res; });
-    mode = 'fail';
-    const p = up.check();
-    expect(up.get().phase).toEqual(avail);
-    open(); await p;
-    expect(up.get().phase).toEqual(avail);
-    expect(updateReady(up.get())).toBe(true);
-    gate = null; mode = 'none';
-    await up.check();
-    expect(up.get().phase).toEqual({ kind: 'current' });
-  });
-});
-
-describe('an install clicked during a recheck (round 2)', () => {
-  it('the recheck result does not bring the button back nor replace the held update', async () => {
-    const r = release();
-    let gate: Promise<void> | null = null;
-    const { d } = deps(async () => { if (gate) await gate; return r.u; });
-    const up = createUpdater(d);
-    await up.start();
-    let open!: () => void; gate = new Promise<void>(res => { open = res; });
-    const p = up.check();
-    const i = up.install();
-    expect(up.get().phase.kind).toBe('installing');
-    open(); await p;
-    expect(up.get().phase.kind).toBe('installing');
-    await up.install();
-    r.finish(); await i;
-    expect(r.u.downloadAndInstall).toHaveBeenCalledTimes(1);
-    expect(d.relaunch).toHaveBeenCalledTimes(1);
+    expect(native.bridge.setAuto).toHaveBeenLastCalledWith(false);
+    up.setAuto(true);
+    expect(localStorage.getItem('desktop.update.auto')).toBe('1');
+    expect(native.bridge.setAuto).toHaveBeenLastCalledWith(true);
+    expect(up.get().auto).toBe(true);
   });
 });
 
 describe('the notch learns of a waiting update', () => {
-  it('holds the version in desktop.update.available while available or installing, and drops it otherwise', async () => {
-    const r = release('0.7.1');
-    const { d } = deps(async () => r.u);
-    const up = createUpdater(d);
-    await up.check();
+  it('holds the version in desktop.update.available while ready or installing, and drops it otherwise', async () => {
+    const { native, up } = setup();
+    await up.start();
+    native.emit({ state: 'ready', version: '0.7.1', notes: '' } as never);
     expect(localStorage.getItem('desktop.update.available')).toBe('0.7.1');
-    const installing = up.install();
-    expect(up.get().phase.kind).toBe('installing');
+    native.emit({ state: 'installing', version: '0.7.1' } as never);
     expect(localStorage.getItem('desktop.update.available')).toBe('0.7.1');
-    r.fail(new Error('network')); await installing;
-    expect(up.get().phase.kind).toBe('failed');
+    native.emit({ state: 'failed', during: 'install' } as never);
     expect(localStorage.getItem('desktop.update.available')).toBeNull();
-    const none = createUpdater(deps(async () => null).d);
-    localStorage.setItem('desktop.update.available', '0.7.1');
-    await none.check();
+    native.emit({ state: 'upToDate' } as never);
     expect(localStorage.getItem('desktop.update.available')).toBeNull();
   });
 });

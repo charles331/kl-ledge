@@ -10,11 +10,14 @@ import { About } from '../src/settings/About';
 import type { SettingsContext } from '../src/settings/SettingsPage';
 
 // The app is Ledge 0.6.0, and the release feed has nothing newer: the daemons follow 0.6.0.
-vi.mock('../src/update/bridge', async importOriginal => ({
-  ...(await importOriginal<typeof import('../src/update/bridge')>()),
-  appVersion: () => Promise.resolve('0.6.0'),
-  checkForUpdate: () => Promise.resolve(null)
-}));
+vi.mock('../src/update/bridge', async importOriginal => {
+  const { fakeNative } = await import('./update-helpers');
+  return {
+    ...(await importOriginal<typeof import('../src/update/bridge')>()),
+    appVersion: () => Promise.resolve('0.6.0'),
+    nativeUpdates: async () => fakeNative({ state: 'upToDate' } as never).bridge
+  };
+});
 
 let log: string[] = [];
 beforeAll(async () => { await updater.start(); });
