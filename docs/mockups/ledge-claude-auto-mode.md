@@ -90,6 +90,17 @@ question 3 du §6.
   - Un téléphone qui ne peut pas signer (pas de passkey, pas de vérification intégrée, ou un PC qui ne vérifie pas l'appareil)
     n'affiche ni le bouton ni sa ligne : on passe alors en mode auto depuis Desktop ou la TUI.
   - Desktop et la TUI ne changent pas.
+- **Un téléphone en portrait trop court** (complément du 2026-12-21, sans texte nouveau). Avec le mode auto, le bas de l'écran
+  (boutons, lignes, « Voir le fil », la phrase d'aide) fait environ 387 px ; sur un iPhone 13 dans Safari (664 px visibles), il
+  ne laissait que la carte de la session au-dessus, et la commande était hors de l'écran.
+  - Règle : quand ce bas d'écran prendrait plus de la moitié de la hauteur visible, il n'est plus fixé en bas ; tout l'écran
+    défile d'un bloc, dans l'ordre de la maquette (session, « Ton accord », titre, commande, branche et heure, Refuser /
+    Autoriser, « Toujours », le mode auto, leurs lignes, « Voir le fil », la phrase d'aide). L'écran s'ouvre en haut.
+  - Sur un iPhone 13, le premier écran montre la commande et Refuser / Autoriser ; « Toujours », le mode auto et leurs lignes
+    sont juste en dessous.
+  - La règle dépend de la hauteur du bas d'écran, pas de la longueur de la commande : la mise en page ne change pas d'une
+    demande à l'autre sur un même téléphone.
+  - Ailleurs (téléphones plus hauts, iPad, téléphone couché qui a déjà sa règle), rien ne change.
 
 ### 2.4 `ledge tui`
 
