@@ -1,0 +1,76 @@
+/* « A · Pastilles » on Ledge Desktop's IDE tabs — mockup override, NOT product code.
+   Injected over the real app (page.addStyleTag) by capture.spec.ts, after atelier-skin.css, on the default « Atelier » skin.
+   The `html:root[data-skin]` prefix only out-weighs atelier-skin.css's `:root[data-skin="atelier"]` selectors; a real change
+   would edit atelier-skin.css's own rules instead. Values follow Hold's proposal A (Onglets.dc.html `.tA`, `.a`, `.plus`, `i`). */
+
+/* ---- The editor's strip: 38 px, on the pane's colour, a 1 px line under it ---- */
+html:root[data-skin] .ide-dock {
+  --dv-tabs-and-actions-container-height: 38px;
+  --dv-tabs-and-actions-container-font-size: 12.5px;
+  --dv-tab-font-size: 12.5px;
+  --dv-tabs-and-actions-container-background-color: var(--at-pane);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--at-raise);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--at-raise);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--at-ink);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--at-ink);
+  --dv-activegroup-hiddenpanel-tab-color: var(--at-ink2);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--at-ink2);
+  --dv-tab-divider-color: transparent;
+}
+html:root[data-skin] .ide-dock .dv-tabs-and-actions-container { border-bottom: 1px solid var(--at-line); padding-right: 6px; }
+html:root[data-skin] .ide-dock .dv-tabs-container { align-items: center; gap: 4px; }
+/* « + » and the split right after the last pill (Hold `.plus`), the empty rest of the strip after them. */
+html:root[data-skin] .ide-dock .dv-right-actions-container { order: 2; }
+html:root[data-skin] .ide-dock .dv-void-container { order: 3; }
+
+/* ---- A tab is a pill: 28 px, 7 px radius, 12 px sides, 4 px apart ---- */
+html:root[data-skin] .ide-dock .dv-tab {
+  height: 28px; padding: 0 12px; border-radius: 7px; border-right: 0; box-shadow: none !important;
+  transition: background-color .12s ease, color .12s ease;
+}
+/* The one in front: filled with « raise », full ink, weight 500. No line under it, no shadow (the accent stays for focus/selection). */
+html:root[data-skin] .ide-dock .dv-tab.dv-active-tab .tab-name { font-weight: 500; }
+/* The others: no fill, secondary ink; the hover takes the same fill, more discreet. */
+html:root[data-skin] .ide-dock .dv-tab.dv-inactive-tab:hover { background-color: color-mix(in srgb, var(--at-raise) 55%, transparent); color: var(--at-ink); }
+/* Atelier's focus cue (two groups): the other groups' front pill keeps its fill but in secondary ink, as today. */
+
+/* ---- The × : 18 px square, 4 px radius, only on hover or on the pill in front. Hidden, it takes no room (Hold's `.a`): a hovered
+   pill widens by 13 px. ---- */
+html:root[data-skin] .ide-dock .dv-default-tab-action {
+  width: 18px; height: 18px; padding: 0; margin-right: -6px; display: grid; place-items: center; border-radius: 4px;
+  color: var(--at-ink2); display: none;
+}
+html:root[data-skin] .ide-dock .dv-tab:hover .dv-default-tab-action,
+html:root[data-skin] .ide-dock .dv-tab.dv-active-tab .dv-default-tab-action { display: grid; opacity: 1; }
+html:root[data-skin] .ide-dock .dv-tab.dv-inactive-tab:hover .dv-default-tab-action { background: var(--at-raise); }
+html:root[data-skin] .ide-dock .dv-default-tab-action:hover { background: var(--at-line2) !important; color: var(--at-ink); }
+
+/* ---- The project's colour (issue #124): a short cap on the pill's top edge instead of a line across the whole tab ---- */
+html:root[data-skin] .ide-dock .dv-tab .tab-project { inset: 0 9px auto; height: 0; border-top-width: 2px; border-radius: 0 0 2px 2px; }
+
+/* ---- Keyboard ring follows the pill ---- */
+html:root[data-skin] .ide-dock .dv-tab::after { border-radius: 7px; }
+
+/* ---- The strip's tools: « + » 26 px square, secondary ink ---- */
+html:root[data-skin] .ide-strip-tools { gap: 2px; padding-left: 2px; }
+html:root[data-skin] .ide-strip-tools button { width: 26px; height: 26px; padding: 0; justify-content: center; border-radius: 6px; color: var(--at-ink2); font-size: 16px; }
+html:root[data-skin] .ide-strip-tools button:hover { background: color-mix(in srgb, var(--at-raise) 55%, transparent); color: var(--at-ink); }
+
+/* ---- Bottom panel: the terminals' tiles follow (same strip as an editor group) ---- */
+html:root[data-skin] .ide-btile-bar { height: 38px; padding-left: 6px; gap: 4px; background: var(--at-pane); border-bottom: 1px solid var(--at-line); }
+html:root[data-skin] .ide-btile-tabs { align-items: center; gap: 4px; }
+html:root[data-skin] .ide-btile-tab { height: 28px; padding: 0 12px; border-radius: 7px; background: transparent; color: var(--at-ink2); box-shadow: none; }
+html:root[data-skin] .ide-btile-tab:hover { background: color-mix(in srgb, var(--at-raise) 55%, transparent); color: var(--at-ink); }
+html:root[data-skin] .ide-btile-tab.on { background: var(--at-raise); color: var(--at-ink); font-weight: 500; box-shadow: none; }
+html:root[data-skin] .ide-btile-tools { background: transparent; }
+html:root[data-skin] .ide-bottom .ide-btile-tab .ide-tab-x { width: 18px; height: 18px; justify-content: center; margin-right: -6px; border-radius: 4px; display: none; }
+html:root[data-skin] .ide-bottom .ide-btile-tab:hover .ide-tab-x, html:root[data-skin] .ide-bottom .ide-btile-tab.on .ide-tab-x { display: inline-flex; opacity: 1; }
+html:root[data-skin] .ide-bottom .ide-btile-tab .ide-tab-x:hover { background: var(--at-line2); }
+/* The panel's own switch (TERMINAUX / SORTIE): same pills, kept in capitals, on the pane's colour. */
+html:root[data-skin] .ide-bp-tabs { height: 38px; padding: 0 6px; gap: 4px; background: var(--at-pane); border-bottom: 1px solid var(--at-line); }
+html:root[data-skin] .ide-bottom .ide-bp-tabs [role=tablist] { gap: 4px; }
+html:root[data-skin] .ide-bottom .ide-bp-tabs [role=tablist] > button { height: 28px; padding: 0 12px; border-radius: 7px; }
+html:root[data-skin] .ide-bottom .ide-bp-tabs [role=tablist] > button:hover { background: color-mix(in srgb, var(--at-raise) 55%, transparent); }
+html:root[data-skin] .ide-bottom .ide-bp-tabs [role=tablist] > button.on { background: var(--at-raise); color: var(--at-ink); font-weight: 500; }
