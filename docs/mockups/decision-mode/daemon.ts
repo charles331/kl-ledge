@@ -65,7 +65,7 @@ const threads: Record<string, ThreadItem[]> = {
     tool('m3', -1490, 1, 'Read', '/w/ledge/apps/relay/src/push/send.ts', { durationMs: 200 }),
     decided('m4', -1400, 1, 'ExitPlanMode', PLAN(fr ? 'File de nouvelles tentatives' : 'Retry queue'), { decision: 'deny', by: PC, reason: `__note:${fr ? 'Garde les essais en mémoire, pas de nouvelle table.' : 'Keep the attempts in memory, no new table.'}` }),
     decided('m5', -1200, 1, 'ExitPlanMode', PLAN(fr ? 'File de nouvelles tentatives en mémoire' : 'In-memory retry queue'), { decision: 'accept', by: PHONE }),
-    mode('m6', -1199, 1, 'manual', 'pc'),
+    mode('m6', -1199, 1, 'manual', PHONE.name),
     tool('m7', -1190, 1, 'Write', '/w/ledge/apps/relay/src/push/retry.ts', { durationMs: 200 }),
     mode('m8', -900, 2, 'plan', 'terminal'),
     reply('m9', -880, 2, fr ? 'La file est en place. Je repasse en plan pour la suite, comme demandé.' : 'The queue is in. Back to planning for what comes next, as asked.')
