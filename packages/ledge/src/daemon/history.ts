@@ -322,7 +322,8 @@ export class History {
         // in between (a message, a notice, a block, another prompt): none is.
         if (note && ev.notePrompt && !perm.helperId) {
           const items = this.items(id); const from = items.findIndex(i => i.id === perm.id);
-          const next = items.slice(from + 1).find(i => !i.helperId && i.turn > perm.turn);
+          // A helper's report (`report-<helper>`) was submitted too, though it opens no turn.
+          const next = items.slice(from + 1).find(i => (!i.helperId && i.turn > perm.turn) || i.id.startsWith('report-'));
           if (!next) this.awaitingNote.set(id, perm.id);
           else if (next.kind === 'prompt' && next.id === `prompt-${next.turn}` && !next.noteOf && sameNote(next.text, note)) this.put(id, { ...next, noteOf: perm.id });
         }
@@ -481,6 +482,7 @@ export class History {
   private nextShellTurn(id: string, midTurn: boolean): number {
     const turn = this.turns.get(id) ?? 0;
     if (midTurn) return turn;
+    this.awaitingNote.delete(id); // a command of the person's own, submitted: a refusal's note is no longer the next thing
     this.turns.set(id, turn + 1);
     return turn + 1;
   }

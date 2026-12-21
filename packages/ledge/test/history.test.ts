@@ -193,6 +193,24 @@ describe('History', () => {
       }
     });
 
+    it('a helper\'s report or a shell command of the person\'s between the refusal and a prompt ends the wait too: both orders (review 05b623b0)', () => {
+      for (const between of ['report', 'shell'] as const) for (const order of ['decided-first', 'decided-last'] as const) {
+        const h = new History();
+        h.record('s', ev('UserPromptSubmit', { text: 'go' }));
+        h.record('s', ev('SubagentStart', { helperId: 'h1', text: 'look' }, 1));
+        h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm x' }, 2));
+        const deny = ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x', notePrompt: true }, 3);
+        if (order === 'decided-first') h.record('s', deny);
+        const report = '<agent-message from="h1">\n[Subagent hand-back] The text below is the final report of a subagent. The report follows:\n  found it\n</agent-message>';
+        if (between === 'report') h.record('s', ev('UserPromptSubmit', { text: report }, 4));
+        else h.recordShellTyped('s', 'ls', later(4), { midTurn: false });
+        if (order === 'decided-last') h.record('s', deny);
+        h.record('s', ev('UserPromptSubmit', { text: 'Keep x' }, 5));
+        expect(h.items('s').at(-1)).toMatchObject({ kind: 'prompt', text: 'Keep x' });
+        expect(h.items('s').at(-1), `${between} ${order}`).not.toHaveProperty('noteOf');
+      }
+    });
+
     it('only the first prompt after the refusal can be its note: a later one with the same words is the person\'s (review e20bd80b)', () => {
       // A plan refused with a note typed in its dialog (no prompt), then « Continue », then the same words as a prompt.
       for (const order of ['decided-first', 'prompt-between'] as const) {
