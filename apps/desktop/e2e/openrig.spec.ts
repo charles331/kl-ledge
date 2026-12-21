@@ -100,7 +100,8 @@ test('a running rig\'s seats: 3 builders and 3 reviewers, added while it runs', 
 });
 
 // #163 (docs/mockups/ledge-openrig-gate-board-flow.html §11, « Page OpenRig · Coordination »): the coordinator replaces the kernel from
-// the Rigs section. The switch first fails at its check, goes back to the kernel, then runs (slowly) and holds.
+// the Rigs section. « Plus tard » and back; the switch fails before the receiver is set (the offer shows the step), then after it (the
+// coordinator's card alone shows it), each time back to the kernel; then it runs (slowly) and holds.
 for (const theme of ['dark', 'light'] as const) {
   test(`the coordinator replaces the kernel from the Rigs section (${theme})`, async ({ page }) => {
     const shots = process.env.LEDGE_COORD_SHOTS;
@@ -109,45 +110,68 @@ for (const theme of ['dark', 'light'] as const) {
     let enables = 0;
     const daemon = await fakeDaemon(page, [session('otto')], {
       openrig: KERNEL_STATE, rigQueues: KERNEL_QUEUE, daemon: { version: '0.81.0', install: 'npm', systemd: true, openrigRig: true },
-      rigAct: a => a.kind === 'coordinator.enable'
-        ? (++enables === 1 ? { done: { ok: false, error: 'round_trip', output: 'rig queue create: coord-agent@ledge did not take qitem-20261221100000-ffff0000ffff0000 within 60 s', check: { ok: false, failed: 'round_trip', step: 4 } } }
-          : { done: { ok: true, check: { ok: true } }, state: COORDINATOR_STATE, delayMs: 2500 })
-        : a.kind === 'coordinator.disable' ? { done: { ok: true, check: { ok: true } }, state: KERNEL_STATE } : { done: { ok: true } }
+      rigAct: a => {
+        if (a.kind === 'coordinator.disable') return { done: { ok: true, check: { ok: true } }, state: KERNEL_STATE };
+        if (a.kind !== 'coordinator.enable') return { done: { ok: true } };
+        enables++;
+        if (enables === 1) return { done: { ok: false, error: 'Unknown config key', output: 'rig config set agents.operator_session coord-agent@ledge: Unknown seat coord-agent@ledge', check: { ok: false, failed: 'receiver', step: 1 } } };
+        if (enables === 2) return { done: { ok: false, error: 'round_trip', output: 'coord-agent@ledge did not take qitem-20261221100000-ffff0000ffff0000 within 60 s', check: { ok: false, failed: 'round_trip', step: 4 } }, state: COORDINATOR_STATE };
+        return { done: { ok: true, check: { ok: true } }, state: COORDINATOR_STATE, delayMs: 2500 };
+      }
     });
     await page.goto('/');
     await expect(page.locator('.ide')).toBeVisible({ timeout: 45_000 });
     await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();
     await view(page).getByRole('button', { name: 'Daemon', exact: true }).click();
     await page.getByRole('navigation', { name: 'Sections d’OpenRig' }).getByRole('button', { name: /^Rigs/ }).click();
+    const section = page.getByRole('region', { name: 'Rigs' });
     const card = page.getByRole('region', { name: 'Coordination' });
+    const coordinator = page.getByRole('article', { name: 'Coordination' });
     await expect(card).toContainText('Le kernel tourne (4 sièges).');
     await expect(card).toContainText('4 lignes ouvertes de Max seront confiées au coordinateur');
     await shot('before', card);
 
-    // The first switch fails at its check: the step is red with OpenRig's words, and the way back is offered.
+    // « Plus tard » leaves a quiet link that brings the offer back.
+    await card.getByRole('button', { name: 'Plus tard' }).click();
+    await expect(card).toHaveCount(0);
+    await shot('later', section);
+    await section.getByRole('button', { name: 'Remplacer par un coordinateur…' }).click();
+    await expect(card).toBeVisible();
+
+    // The first switch fails before the receiver is set: the offer shows the step in red, and the way back.
     await card.getByRole('button', { name: 'Remplacer le kernel' }).click();
     await expect(card.getByRole('group', { name: /Remplacer le kernel sur/ })).toContainText('operator.agent');
     await card.getByRole('group').getByRole('button', { name: 'Remplacer le kernel' }).click();
-    await expect(card.locator('tr.failed')).toContainText('4 · Vérifier');
-    await expect(card).toContainText('did not take');
+    await expect(card.locator('tr.failed')).toContainText('2 · Le déclarer receveur');
+    await expect(card).toContainText('Unknown seat');
     await shot('failed', card);
     await card.getByRole('button', { name: 'Revenir au kernel' }).click();
     await card.getByRole('group').getByRole('button', { name: 'Revenir au kernel' }).click();
     await expect(card.getByRole('button', { name: 'Remplacer le kernel' })).toBeVisible();
 
-    // Then Codex isn't chosen: Claude Code and Opus by default; the switch runs, then holds.
+    // The second fails at its check, the receiver already set: the coordinator's card alone, with the step and one way back.
+    await card.getByRole('button', { name: 'Remplacer le kernel' }).click();
+    await card.getByRole('group').getByRole('button', { name: 'Remplacer le kernel' }).click();
+    await expect(coordinator.getByRole('alert')).toContainText('4 · Vérifier');
+    await expect(card).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Revenir au kernel' })).toHaveCount(1);
+    await shot('failed-coordinator', coordinator);
+    await coordinator.getByRole('button', { name: 'Revenir au kernel' }).click();
+    await expect(page.getByRole('group', { name: /Revenir au kernel sur/ })).toHaveCount(1);
+    await coordinator.getByRole('group').getByRole('button', { name: 'Revenir au kernel' }).click();
+    await expect(card.getByRole('button', { name: 'Remplacer le kernel' })).toBeVisible();
+
+    // The third runs, then holds: Claude Code and Opus by default.
     await card.getByRole('button', { name: 'Remplacer le kernel' }).click();
     await card.getByRole('group').getByRole('button', { name: 'Remplacer le kernel' }).click();
     await expect(card).toContainText('Remplacement en cours…');
     await shot('switching', card);
-    const coordinator = page.getByRole('article', { name: 'Coordination' });
     await expect(coordinator).toContainText('coord-agent@ledge');
-    await expect(page.getByRole('region', { name: 'Coordination' })).toHaveCount(0);
+    await expect(card).toHaveCount(0);
     await shot('done', coordinator);
-    await shot('done-section', page.getByRole('region', { name: 'Rigs' }));
+    await shot('done-section', section);
     await expect(view(page).getByRole('button', { name: /^Coordination/ })).toBeVisible();
-    expect(daemon.received.filter(m => m.type === 'openrig.act').map(m => m.type === 'openrig.act' && m.action)).toEqual([
-      { kind: 'coordinator.enable', runtime: 'claude-code', model: 'claude-opus-5-5' }, { kind: 'coordinator.disable' }, { kind: 'coordinator.enable', runtime: 'claude-code', model: 'claude-opus-5-5' }
-    ]);
+    const enable = { kind: 'coordinator.enable', runtime: 'claude-code', model: 'claude-opus-5-5' };
+    expect(daemon.received.filter(m => m.type === 'openrig.act').map(m => m.type === 'openrig.act' && m.action)).toEqual([enable, { kind: 'coordinator.disable' }, enable, { kind: 'coordinator.disable' }, enable]);
   });
 }

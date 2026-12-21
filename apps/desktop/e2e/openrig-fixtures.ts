@@ -44,9 +44,9 @@ const kseat = (logicalId: string, rig: string, o: Partial<RigSeat> = {}): RigSea
 const kernel = (running: boolean) => ({ id: 'k', name: 'kernel', status: running ? 'running' : 'stopped', lifecycleState: running ? 'running' : 'stopped', seats: 4, running: running ? 4 : 0, attention: 0, uptime: running ? '3d' : null, snapshot: null,
   nodes: running ? [kseat('operator.agent', 'kernel', { runtime: 'codex' }), kseat('advisor.lead', 'kernel'), kseat('operator.human', 'kernel', { runtime: 'terminal' }), kseat('queue.worker', 'kernel')] : [] });
 const ledgeDev = { id: 'd', name: 'ledge-dev', status: 'running', lifecycleState: 'running', seats: 2, running: 2, attention: 0, uptime: '2h', snapshot: '5m ago', nodes: [kseat('dev.build', 'ledge-dev'), kseat('dev.review', 'ledge-dev', { runtime: 'codex' })] };
-/** OpenRig 0.8.1 with the kernel running: the switch is offered. */
+/** OpenRig 0.8.1 with the kernel running, read by a Ledge daemon that can switch (it reports the coordinator, absent): the switch is offered. */
 export const KERNEL_STATE: OpenRigState = {
-  installed: true, version: '0.8.1', daemon: { state: 'running', pid: 255259, port: 7433 }, kernel: { state: 'ready' }, at: '2026-12-21T10:00:00.000Z', rigs: [kernel(true), ledgeDev]
+  installed: true, version: '0.8.1', daemon: { state: 'running', pid: 255259, port: 7433 }, kernel: { state: 'ready' }, coordinator: { state: 'absent' }, at: '2026-12-21T10:00:00.000Z', rigs: [kernel(true), ledgeDev]
 };
 /** After the switch: the coordinator receives, the kernel is down. */
 export const COORDINATOR_STATE: OpenRigState = {

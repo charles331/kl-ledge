@@ -169,6 +169,10 @@ export function CoordinatorCard({ view, conf, state, rig, dot, machine, label, p
   const d = view.last;
   const failed = d && !d.ok && conf.lastAction && isAbout(conf.lastAction, COORDINATOR) && conf.lastAction.kind !== 'coordinator.enable' ? rigErrorText(t, d.error ?? '') : null;
   const confirm = conf.confirm && isAbout(conf.confirm, COORDINATOR) ? conf.confirm : null;
+  // A switch that failed once the coordinator already received (the kernel's stop, the round trip): this card owns the slot and says
+  // which step did not hold, with OpenRig's words; its « Revenir au kernel » is the way back.
+  const switchFailed = d && !d.ok && conf.lastAction?.kind === 'coordinator.enable' ? d : null;
+  const failedAt = switchSteps(false, switchFailed)?.indexOf('failed') ?? -1;
   return (
     <article className={cls('ide-orp-card', !running && 'off')} aria-label={c.title} data-target="coordinator">
       <div className="ide-orp-card-h">
@@ -187,6 +191,12 @@ export function CoordinatorCard({ view, conf, state, rig, dot, machine, label, p
       {confirm?.kind === 'coordinator.disable' ? <BackConfirm label={label} conf={conf} />
         : confirm && confirm.kind !== 'coordinator.enable' ? <RigConfirm action={confirm} state={state} sessions={sessions} machine={machine} label={label} onConfirm={() => conf.run(confirm)} onCancel={conf.close} /> : null}
       {failed && <div className="ide-orp-err" role="alert">{failed}</div>}
+      {switchFailed && (
+        <div className="ide-orp-coord-failed" role="alert">
+          {failedAt >= 0 && <b>{c.steps[failedAt]!.name} · {c.states.failed}</b>}
+          <pre className="ide-orp-coord-out">{[rigErrorText(t, switchFailed.error ?? ''), switchFailed.output].filter(Boolean).join('\n')}</pre>
+        </div>
+      )}
       <div className="ide-orp-comp">
         <span className="ide-orp-chip">{runtime && <ProviderLogo provider={providerOf(runtime === 'codex' ? 'codex' : 'claude')} size={11} />}<span>{c.seat}</span></span>
         <span className="ide-orp-mut mono">{seat?.session ?? COORDINATOR_SEAT}</span>

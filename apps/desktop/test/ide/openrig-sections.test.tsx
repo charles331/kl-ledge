@@ -179,9 +179,43 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
     rigs: [rig('ledge', 'running', [seat('coord.agent', 'ledge')]), rig('kernel', 'stopped', []), rig('ledge-dev', 'running', [seat('dev.build', 'ledge-dev')])], ...o
   });
   const confirmIn = (el: HTMLElement) => within(el).getByRole('group');
+  /** A Ledge daemon that can switch: it reports the coordinator (`absent` here), as every daemon from #163 does while OpenRig runs. */
+  const switchable = (o: Partial<OpenRigState> = {}) => state({ version: '0.8.1', coordinator: { state: 'absent' }, ...o });
+
+  it('an older Ledge daemon (no coordinator in its state): the kernel slot is exactly as before, no offer, no link', () => {
+    const m = mount({ section: 'rigs' }); m.f.state('local', state({ version: '0.8.1' }));
+    expect(screen.queryByRole('region', { name: 'Coordination' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remplacer par un coordinateur…' })).toBeNull();
+    expect(within(body('Rigs')).getAllByRole('article').map(c => c.getAttribute('aria-label'))).toEqual(['kernel', 'ledge-dev', 'synapse-review']);
+  });
+  it('« Plus tard » leaves a quiet « Remplacer par un coordinateur… » that brings the card back', async () => {
+    const m = mount({ section: 'rigs' }); m.f.state('local', switchable());
+    await userEvent.click(within(switchCard()).getByRole('button', { name: 'Plus tard' }));
+    expect(screen.queryByRole('region', { name: 'Coordination' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Remplacer par un coordinateur…' }));
+    expect(loadDaemonPrefs('local').coordinatorLater).toBe(false);
+    expect(switchCard()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remplacer par un coordinateur…' })).toBeNull();
+  });
+  it('a switch that fails after the receiver was set: one card, the coordinator’s, with the failed step and one « Revenir au kernel »', async () => {
+    const m = mount({ section: 'rigs' }); m.f.state('local', switchable());
+    await userEvent.click(within(switchCard()).getByRole('button', { name: 'Remplacer le kernel' }));
+    await userEvent.click(within(confirmIn(switchCard())).getByRole('button', { name: 'Remplacer le kernel' }));
+    ended(m, { ok: false, error: 'round_trip', output: 'coord-agent@ledge did not take the row', check: { ok: false, failed: 'round_trip', step: 4 } });
+    m.f.state('local', coordinated());
+    expect(screen.queryByRole('region', { name: 'Coordination' })).toBeNull();
+    const c = screen.getByRole('article', { name: 'Coordination' });
+    expect(within(c).getByRole('alert')).toHaveTextContent('4 · Vérifier');
+    expect(within(c).getByRole('alert')).toHaveTextContent('coord-agent@ledge did not take the row');
+    expect(screen.getAllByRole('button', { name: 'Revenir au kernel' })).toHaveLength(1);
+    await userEvent.click(within(c).getByRole('button', { name: 'Revenir au kernel' }));
+    expect(screen.getAllByRole('group')).toHaveLength(1);
+    await userEvent.click(within(confirmIn(c)).getByRole('button', { name: 'Revenir au kernel' }));
+    expect(m.f.acts().map(a => a.action).at(-1)).toEqual({ kind: 'coordinator.disable' });
+  });
 
   it('Rigs shows the switch card while the kernel runs, with the mockup’s words, and sends coordinator.enable after confirm', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state({ version: '0.8.1' }));
+    const m = mount({ section: 'rigs' }); m.f.state('local', switchable());
     const c = switchCard();
     expect(c).toHaveTextContent('Le kernel tourne (2 sièges). Tu peux le remplacer par un coordinateur : un seul agent, Ledge, que tu règles et vois ici.');
     for (const step of ['1 · Créer le coordinateur', '2 · Le déclarer receveur', '3 · Arrêter le kernel', '4 · Vérifier']) expect(within(c).getByRole('cell', { name: step })).toBeInTheDocument();
@@ -207,7 +241,7 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
     expect(m.f.acts().map(a => a.action)).toEqual([{ kind: 'coordinator.enable', runtime: 'claude-code', model: 'claude-opus-5-5' }]);
   });
   it('Codex and a folder go with the switch; « Plus tard » hides the card for this machine', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state({ version: '0.8.1' }));
+    const m = mount({ section: 'rigs' }); m.f.state('local', switchable());
     await userEvent.selectOptions(within(switchCard()).getByRole('combobox', { name: 'Runtime' }), 'codex');
     expect(within(switchCard()).getByRole('textbox', { name: 'Modèle' })).toHaveValue('');
     await userEvent.type(within(switchCard()).getByRole('textbox', { name: 'Dossier' }), '/home/u/Workspace');
@@ -221,7 +255,7 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
     expect(loadDaemonPrefs('srv').coordinatorLater).toBe(false);
   });
   it('while switching each step says so; a failed check turns its step red with the output, and offers « Revenir au kernel »', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state({ version: '0.8.1' }));
+    const m = mount({ section: 'rigs' }); m.f.state('local', switchable());
     await userEvent.click(within(switchCard()).getByRole('button', { name: 'Remplacer le kernel' }));
     await userEvent.click(within(confirmIn(switchCard())).getByRole('button', { name: 'Remplacer le kernel' }));
     const c = switchCard();
@@ -237,7 +271,7 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
     expect(m.f.acts().map(a => a.action).at(-1)).toEqual({ kind: 'coordinator.disable' });
   });
   it('OpenRig too old: the card says the switch needs 0.8.1 and hides the button', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state());
+    const m = mount({ section: 'rigs' }); m.f.state('local', switchable({ version: '0.7.10' }));
     await userEvent.click(within(switchCard()).getByRole('button', { name: 'Remplacer le kernel' }));
     await userEvent.click(within(confirmIn(switchCard())).getByRole('button', { name: 'Remplacer le kernel' }));
     ended(m, { ok: false, error: 'openrig_too_old' });

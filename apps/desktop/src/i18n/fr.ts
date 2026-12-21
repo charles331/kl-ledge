@@ -1762,7 +1762,7 @@ export const fr = {
         folderHint: 'Un chemin absolu, ou rien pour ton dossier personnel.',
         warn: ['Les sièges du kernel s’arrêtent. Ce qu’ils tenaient (lignes ouvertes de Max) est repris par le coordinateur : Ledge les liste avant et les lui confie. Retour arrière possible : « Revenir au kernel » relance ', 'rig up kernel --existing', ' et rend le rôle de receveur à Max.'] as readonly string[],
         rows: (n: number) => (n === 0 ? 'Aucune ligne ouverte de Max à confier au coordinateur' : n === 1 ? '1 ligne ouverte de Max sera confiée au coordinateur' : `${n} lignes ouvertes de Max seront confiées au coordinateur`),
-        later: 'Plus tard', replace: 'Remplacer le kernel', back: 'Revenir au kernel', cancel: 'Annuler',
+        later: 'Plus tard', again: 'Remplacer par un coordinateur…', replace: 'Remplacer le kernel', back: 'Revenir au kernel', cancel: 'Annuler',
         switching: 'Remplacement en cours…',
         tooOld: 'Le remplacement demande OpenRig 0.8.1 ou plus récent.',
         confirmReplace: (machine: string) => `Remplacer le kernel sur ${machine} ?`,

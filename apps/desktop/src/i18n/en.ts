@@ -1644,7 +1644,7 @@ export const en: Messages = {
         folderHint: 'An absolute path, or nothing for your home folder.',
         warn: ['The kernel’s seats stop. What they held (Max’s open rows) is taken over by the coordinator: Ledge lists them first and hands them over. You can go back: “Back to the kernel” runs ', 'rig up kernel --existing', ' and gives the receiver role back to Max.'],
         rows: (n) => (n === 0 ? 'No open row of Max to hand to the coordinator' : n === 1 ? '1 open row of Max will go to the coordinator' : `${n} open rows of Max will go to the coordinator`),
-        later: 'Later', replace: 'Replace the kernel', back: 'Back to the kernel', cancel: 'Cancel',
+        later: 'Later', again: 'Replace with a coordinator…', replace: 'Replace the kernel', back: 'Back to the kernel', cancel: 'Cancel',
         switching: 'Replacing…',
         tooOld: 'Replacing the kernel needs OpenRig 0.8.1 or later.',
         confirmReplace: (machine) => `Replace the kernel on ${machine}?`,
