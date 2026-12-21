@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Les projets d’une autre machine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;650&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Suite de kl-ledge/ledge#160 : afficher sur le PC les projets créés dans le Ledge d'une autre machine (la VM).
+   Styles repris de docs/mockups/ledge-same-repo-machines.html (#160), où la marque de machine et la vue par dépôt sont validées.
+   Base : apps/desktop/src/shell/sidebar/Tree.tsx (arbre Projets, ligne de session, « Sans projet »),
+   apps/desktop/src/projects/ProjectEditor.tsx + FolderPicker.tsx (fenêtre du projet), settings › Projets.
+   Même gabarit que docs/mockups/ledge-project-folders.html (#2). Textes du formulaire en vouvoiement, comme aujourd'hui. */
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --foreground:oklch(0.985 0 0);--card:oklch(0.205 0 0);--muted:oklch(0.269 0 0);--muted-foreground:oklch(0.708 0 0);
+  --primary:oklch(0.444 0.177 26.899);--border:#ffffff1a;--input:#ffffff26;--ring:oklch(0.556 0 0);
+  --shell:#0d0d0d;--side:#141414;--pane:#111112;--page:#000;--hover:#ffffff10;--note:#a78bfa;
+  --danger:#f87171;--warn:#fbbf24;--ok:#34d399;--coral:#ea6a58;--blue:#60a5fa;--accent:#ffffff12;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --foreground:oklch(0.145 0 0);--card:oklch(1 0 0);--muted:oklch(0.97 0 0);--muted-foreground:oklch(0.556 0 0);
+  --primary:oklch(0.505 0.213 27.518);--border:oklch(0.922 0 0);--input:oklch(0.922 0 0);--ring:oklch(0.708 0 0);
+  --shell:oklch(0.985 0 0);--side:oklch(0.975 0 0);--pane:#fff;--page:oklch(0.95 0 0);--hover:#0000000a;--note:#7c3aed;
+  --danger:#dc2626;--warn:#b45309;--ok:#059669;--coral:#cc5241;--blue:#2563eb;--accent:#0000000c;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Geist','Segoe UI',system-ui,sans-serif;background:var(--page);color:var(--foreground);font-size:13px;line-height:18px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+code,.mono{font-family:'Geist Mono',ui-monospace,Consolas,monospace;font-size:11px}
+header.bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 20px;background:var(--shell);border-bottom:1px solid var(--border)}
+header.bar h1{font-size:14px;font-weight:600;margin:0}
+header.bar .sub{color:var(--muted-foreground);font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--input);border-radius:7px;overflow:hidden}
+.seg button{padding:3px 10px;font-size:12px;color:var(--muted-foreground)}
+.seg button.on{background:var(--muted);color:var(--foreground)}
+main{padding:20px;display:flex;flex-direction:column;gap:18px;max-width:1440px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.card>h2{font-size:12.5px;font-weight:600;margin:0;padding:10px 14px 0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.card>h2 .n{font-family:'Geist Mono',monospace;font-size:11px;color:var(--muted-foreground)}
+.card .why{padding:4px 14px 8px;color:var(--muted-foreground);font-size:12px}
+.card .why b{color:var(--foreground);font-weight:500}
+.card .keys{padding:0 14px 10px;font-size:11px;color:var(--muted-foreground)}
+.tag{font-size:10.5px;border-radius:8px;padding:0 6px;border:1px solid}
+.tag.new{color:var(--note);border-color:color-mix(in srgb,var(--note) 45%,transparent)}
+.tag.a{color:var(--blue);border-color:color-mix(in srgb,var(--blue) 45%,transparent)}
+.tag.b{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,transparent)}
+.scene{border-top:1px solid var(--border);background:var(--page);padding:16px;display:flex;gap:18px;align-items:flex-start;justify-content:center;flex-wrap:wrap;overflow-x:auto}
+.cap{font-size:11px;color:var(--muted-foreground);text-align:center;margin-top:6px;max-width:600px}
+.cap.before{color:var(--danger)}
+.btn{height:28px;padding:0 11px;border-radius:7px;border:1px solid var(--input);font-size:12px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex-shrink:0;background:var(--pane)}
+.btn.sm{height:24px;padding:0 9px;font-size:11.5px}
+.btn.pri{background:var(--primary);border-color:transparent;color:#fff}
+.btn.ghost{border-color:transparent;background:none;color:var(--muted-foreground)}
+.btn.outline{background:none}
+kbd{font:10px 'Geist Mono',monospace;border:1px solid #ffffff40;border-radius:4px;padding:0 4px;opacity:.8}
+
+/* La barre latérale, onglet Projets (Tree.tsx). */
+.side{width:288px;background:var(--side);border:1px solid var(--border);border-radius:10px;padding:8px 8px 10px;display:flex;flex-direction:column;gap:1px;flex-shrink:0}
+.side .lbl{display:flex;align-items:center;height:26px;padding:0 4px 0 8px;font-size:11px;color:var(--muted-foreground)}
+.side .lbl .sp{flex:1}
+.row{display:flex;align-items:center;gap:6px;min-height:28px;padding:0 6px 0 4px;border-radius:6px;font-size:13px;color:var(--muted-foreground)}
+.row.d1{padding-left:18px}
+.row.sel{background:var(--accent);color:var(--foreground)}
+.row.flash{box-shadow:0 0 0 2px color-mix(in srgb,var(--note) 70%,transparent)}
+.row .chev{width:16px;text-align:center;font-size:9px;flex:none}
+.row .sw{width:9px;height:9px;border-radius:50%;flex:none}
+.row .none{width:9px;height:9px;border-radius:50%;border:1px dashed var(--muted-foreground);flex:none}
+.row .pm{flex:1;min-width:0;display:flex;align-items:baseline;gap:6px}
+.row .pm strong{font-weight:600;color:var(--foreground)}
+.row .pm span{font-size:11px}
+.row .bot{width:14px;height:14px;border-radius:4px;background:var(--coral);flex:none}
+.row .bot.cx{background:#6b7cf6}
+.row .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;padding:4px 0}
+.row .m strong{font-weight:500;color:var(--foreground);display:flex;align-items:center;gap:5px;white-space:nowrap}
+.row .m>span{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t{font:11px 'Geist Mono',monospace;color:var(--muted-foreground)}
+.row.off{opacity:.55}
+.btag{font:10px 'Geist Mono',monospace;color:var(--muted-foreground);border:1px solid var(--input);border-radius:5px;padding:0 4px;display:inline-flex;gap:3px;align-items:center;font-weight:400}
+/* Nouveau : la marque de machine d'une session qui ne tourne pas sur cette machine. */
+.mtag{font:10px 'Geist Mono',monospace;color:var(--foreground);background:color-mix(in srgb,var(--muted-foreground) 18%,transparent);border-radius:5px;padding:0 5px;display:inline-flex;gap:4px;align-items:center;font-weight:500}
+.mtag i{width:5px;height:5px;border-radius:50%;background:var(--ok)}
+.mtag.off i{background:transparent;border:1px solid var(--muted-foreground)}
+.cnt{min-width:18px;height:18px;padding:0 5px;border-radius:999px;display:grid;place-items:center;font:600 10px 'Geist Mono',monospace;background:color-mix(in srgb,var(--blue) 25%,transparent);color:var(--blue)}
+.attag{font-size:10.5px;font-weight:600;background:var(--warn);color:#1a1300;border-radius:5px;padding:0 5px}
+.foot-side{display:flex;align-items:center;gap:10px;padding:8px 6px 0;margin-top:6px;border-top:1px solid var(--border);font-size:11px;color:var(--muted-foreground)}
+.foot-side i{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block;margin-right:4px}
+.foot-side i.off{background:transparent;border:1px solid var(--muted-foreground)}
+/* Nouveau (option A) : la proposition sous une session de « Sans projet ». */
+.offer{margin:2px 6px 4px 22px;border:1px solid color-mix(in srgb,var(--note) 45%,var(--border));background:color-mix(in srgb,var(--note) 7%,transparent);border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.offer p{margin:0;color:var(--foreground)}
+.offer small{color:var(--muted-foreground);font:10.5px 'Geist Mono',monospace}
+.offer .acts{display:flex;gap:6px}
+.toast{width:288px;border:1px solid var(--input);background:var(--card);border-radius:9px;padding:8px 10px;font-size:12px;display:flex;align-items:center;gap:8px;box-shadow:0 8px 24px #0005}
+.toast span{flex:1}
+.toast button{color:var(--blue);font-weight:500}
+.tip{position:relative;display:inline-block}
+.tipb{position:absolute;left:-10px;top:-30px;background:var(--foreground);color:var(--card);font-size:11px;border-radius:6px;padding:4px 7px;white-space:nowrap;z-index:2}
+
+/* La fenêtre du projet (ProjectEditor), reprise de #2. */
+.dlg{width:600px;background:var(--card);border:1px solid var(--input);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;flex-shrink:0;box-shadow:0 12px 40px #0006}
+.dlg>.h{padding:14px 18px 6px;font-size:15px;font-weight:600;display:flex;align-items:center}
+.dlg>.h .x{margin-left:auto;color:var(--muted-foreground)}
+.body{padding:6px 18px 14px;display:flex;flex-direction:column;gap:12px}
+.lab{font-size:11.5px;color:var(--muted-foreground);font-weight:500}
+.fold{border:1px solid var(--border);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:9px;background:color-mix(in srgb,var(--pane) 60%,transparent)}
+.fold .top{display:flex;align-items:center;gap:8px}
+.fold .top .t{font-weight:600;font-size:12.5px}
+.req{font-size:10.5px;color:var(--note);border:1px solid color-mix(in srgb,var(--note) 45%,transparent);border-radius:8px;padding:0 6px;font-weight:500}
+.fold .hint{font-size:11.5px;color:var(--muted-foreground)}
+.subt{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-foreground);font-weight:500;display:flex;gap:6px;align-items:center}
+.subt .c{font-family:'Geist Mono',monospace;letter-spacing:0}
+.kept{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.kept li{display:flex;align-items:center;gap:9px;border:1px solid var(--border);border-radius:8px;padding:6px 8px;background:var(--pane)}
+.kept li.flash{box-shadow:0 0 0 2px color-mix(in srgb,var(--note) 70%,transparent)}
+.kept li.auto{border-style:dashed}
+.kept li.excl{opacity:.6}
+.kept .ck{color:var(--ok);font-size:12px;width:14px;text-align:center}
+.kept .main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.kept .line{display:flex;align-items:center;gap:8px;font-size:12.5px;flex-wrap:wrap}
+.kept .mach{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--muted-foreground)}
+.kept .mach i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.kept .mach i.off{background:transparent;border:1px solid var(--muted-foreground)}
+.kept .br{font:10.5px 'Geist Mono',monospace;color:var(--muted-foreground)}
+.kept code{color:var(--muted-foreground);font-size:10.5px}
+.kept .why2{font-size:11px;color:var(--note)}
+.kept .rm{color:var(--muted-foreground);width:24px;height:24px;display:grid;place-items:center;border-radius:6px}
+/* Nouveau : un dépôt (origine Git) qui regroupe ses clones. */
+.repo{border:1px solid var(--border);border-radius:9px;background:var(--pane);display:flex;flex-direction:column}
+.repo .rh{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--border);font-size:12.5px}
+.repo .rh b{font-weight:500}
+.repo .rh code{color:var(--muted-foreground)}
+.repo .rh .sp{flex:1}
+.repo .cl{display:flex;align-items:center;gap:9px;padding:5px 9px 5px 22px;font-size:12px;border-bottom:1px solid var(--border)}
+.repo .cl:last-child{border-bottom:0}
+.repo .cl .mach{display:inline-flex;align-items:center;gap:5px;font-size:11px;min-width:44px}
+.repo .cl .mach i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.repo .cl .mach i.off{background:transparent;border:1px solid var(--muted-foreground)}
+.repo .cl code{flex:1;color:var(--muted-foreground);font-size:10.5px}
+.repo .cl small{font-size:11px;color:var(--muted-foreground)}
+.repo .cl small.n{color:var(--note)}
+.repo .cl.excl{opacity:.55}
+.repo .cl.excl code{text-decoration:line-through}
+.repo .cl .rm{color:var(--muted-foreground);width:22px;height:22px;display:grid;place-items:center}
+/* Complément (ligne dev-front, 21/12) : la ligne d'un clone garde les états d'aujourd'hui. */
+.repo .cl{flex-wrap:wrap}
+.repo .cl input{margin:0;accent-color:var(--primary)}
+.repo .cl .st{font:10.5px 'Geist Mono',monospace;color:var(--muted-foreground);min-width:52px}
+.repo .cl .st.warn{color:var(--warn);font-family:inherit;font-size:11px}
+.repo .cl .l2{flex-basis:100%;padding-left:62px;display:flex;flex-direction:column;gap:1px;margin-top:-2px}
+.repo .cl.box .l2{padding-left:84px}
+.repo .cl .l2 .why{font-size:11px;color:var(--muted-foreground)}.repo .cl .l2 .why b{color:var(--note);font-weight:500}
+.repo .cl .l2 .err{font-size:11px;color:var(--danger)}
+.repo .cl.unchk{opacity:.55}
+.repo .cl.flash{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--note) 70%,transparent);border-radius:6px}
+.repo .rh .noo{font-size:11px;color:var(--muted-foreground)}
+.switch.off .tg{background:var(--input)}
+.switch.off .tg::after{right:auto;left:2px;background:var(--muted-foreground)}
+.tipr{font-size:10.5px;background:var(--foreground);color:var(--card);border-radius:5px;padding:1px 6px;white-space:nowrap}
+.repo .cl .lk{color:var(--blue);font-size:11px;font-weight:500}
+.switch{display:flex;align-items:flex-start;gap:9px;font-size:12px}
+.switch .tg{width:28px;height:16px;border-radius:999px;background:var(--ok);position:relative;flex:none;margin-top:1px}
+.switch .tg::after{content:"";position:absolute;right:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#fff}
+.switch small{display:block;color:var(--muted-foreground);font-size:11px}
+/* Le navigateur (FolderPicker) sur la VM. */
+.picker{border:1px solid var(--input);border-radius:9px;overflow:hidden;background:var(--pane)}
+.picker .ph{display:flex;align-items:center;gap:7px;padding:6px 8px;border-bottom:1px solid var(--border);font-size:11.5px}
+.picker .msel{height:24px;border:1px solid var(--input);border-radius:6px;padding:0 8px;display:inline-flex;align-items:center;gap:6px}
+.picker .msel::after{content:"▾";font-size:9px;color:var(--muted-foreground)}
+.picker .crumb{color:var(--muted-foreground)}.picker .crumb b{color:var(--foreground);font-weight:500}
+.picker .prow{display:flex;align-items:center;gap:8px;padding:5px 9px;font-size:12px;border-bottom:1px solid var(--border)}
+.picker .prow:last-child{border-bottom:0}
+.picker .prow .nm{flex:1;display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.picker .prow small{color:var(--muted-foreground);font-size:11px}
+.picker .prow .same{font-size:10.5px;color:var(--note)}
+.picker .prow .diff{font-size:10.5px;color:var(--warn)}
+.foot{display:flex;align-items:center;gap:8px;padding:10px 18px;border-top:1px solid var(--border)}
+.foot .pv{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+.foot .fsw{width:14px;height:14px;border-radius:4px;background:var(--blue);flex-shrink:0}
+.foot .pv span{display:flex;flex-direction:column;font-size:12px}
+.foot .pv small{color:var(--muted-foreground);font-size:11px}
+/* Réglages › Projets. */
+.set{width:600px;background:var(--pane);border:1px solid var(--border);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column}
+.set h3{margin:0 0 2px;font-size:14px}
+.set .note{font-size:11.5px;color:var(--muted-foreground);margin-bottom:8px}
+.pe-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--border)}
+.pe-row .psw{width:14px;height:14px;border-radius:4px;flex-shrink:0}
+.pe-row .mn{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.chips{display:flex;gap:5px;flex-wrap:wrap}
+.chipt{font-size:11px;border:1px solid var(--input);border-radius:6px;padding:0 6px;display:inline-flex;gap:5px;align-items:center}
+.chipt .mm{color:var(--muted-foreground)}
+.chipt.auto{border-style:dashed}
+.pcnt{font-size:11.5px;color:var(--muted-foreground);white-space:nowrap}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:14px;width:100%;max-width:1240px}
+.col{border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px;align-items:center;background:var(--card)}
+.col h3{margin:0;font-size:13px;align-self:flex-start;display:flex;gap:8px;align-items:center}
+.col ul{margin:0;padding-left:18px;font-size:12px;color:var(--muted-foreground);align-self:stretch}
+.col li{margin:3px 0}.col li b{color:var(--foreground);font-weight:500}
+section.fiche{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 18px;font-size:12.5px}
+section.fiche h2{font-size:13px;margin:0 0 6px}
+section.fiche table{border-collapse:collapse;width:100%;font-size:12px}
+section.fiche td,section.fiche th{border-top:1px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top}
+section.fiche th{color:var(--muted-foreground);font-weight:500}
+section.fiche ol{margin:6px 0 0;padding-left:20px}section.fiche li{margin:6px 0}
+@media (max-width:900px){.compare{grid-template-columns:1fr}}
+
+/* Propres à cette maquette. */
+.rnote{display:flex;align-items:center;gap:7px;margin:8px 4px 0;padding:7px 9px;border:1px dashed var(--input);border-radius:8px;font-size:11.5px;color:var(--muted-foreground)}
+.rnote b{color:var(--foreground);font-weight:500}
+.rnote .lk,.lk{color:var(--blue);font-size:11.5px;font-weight:500;margin-left:auto}
+.rnote.warn{border-color:color-mix(in srgb,var(--warn) 55%,transparent);color:var(--warn)}.rnote.warn b{color:var(--warn)}
+.rnote .dot{width:7px;height:7px;border-radius:50%;flex:none}.rnote .dot.off{border:1px solid var(--muted-foreground)}
+.menu{width:200px;background:var(--card);border:1px solid var(--input);border-radius:8px;padding:4px;box-shadow:0 10px 30px #0007;font-size:12.5px}
+.menu .mi{padding:5px 8px;border-radius:5px}.menu .mi:nth-child(2){background:var(--accent)}.menu .mi.danger{color:var(--danger)}
+.menu .sep{height:1px;background:var(--border);margin:4px 0}
+.banner.info{border-color:color-mix(in srgb,var(--blue) 45%,var(--border));background:color-mix(in srgb,var(--blue) 7%,transparent)}
+.side-ban{margin:2px 2px 8px;flex-direction:row}.side-ban .acts{display:flex;gap:6px;margin-top:7px}
+.dlg>.h .mtag{margin-left:8px}
+.lead{margin:0;font-size:12px;color:var(--muted-foreground)}
+.imp{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.imp li{display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:8px;padding:7px 9px;background:var(--pane)}
+.imp li.unchk{opacity:.7}.imp input{margin:0;accent-color:var(--primary)}
+.imp .sw2{width:12px;height:12px;border-radius:4px;flex:none}
+.imp .mn{display:flex;flex-direction:column;gap:1px;font-size:12.5px}.imp .mn b{font-weight:500}.imp .mn small{font-size:11px;color:var(--muted-foreground)}.imp .mn small.n{color:var(--note)}
+.set .grp{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-foreground);font-weight:500;padding:10px 0 4px;display:flex;gap:6px;align-items:center}
+.set .grp .mtag{text-transform:none;letter-spacing:0}
+.banner{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--border);border-radius:9px;padding:8px 10px;font-size:12px}
+.banner b{font-weight:500}.banner p{margin:2px 0 0;color:var(--muted-foreground);font-size:11.5px}
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1 id="h1"></h1><span class="sub" id="hsub"></span><span style="flex:1"></span>
+  <span class="seg" id="theme"><button data-v="dark">Sombre</button><button data-v="light">Clair</button></span>
+  <span class="seg" id="lang"><button data-v="fr">FR</button><button data-v="en">EN</button></span>
+</header>
+<main id="main"></main>
+<script>
+const T = {
+  fr: {
+    h1:'Les projets d’une autre machine, sur le PC', hsub:'Suite de kl-ledge/ledge#160. Deux façons de faire, à choisir par l’utilisateur.',
+    projects:'Projets', unassigned:'Sans projet', toi:'À toi',
+    mtagTip:m=>`Projet du Ledge de ${m}`,
+    menuEdit:m=>`Modifier (sur ${m})`, menuTake:'Reprendre sur ce PC', menuHide:'Masquer sur ce PC', menuNew:'Nouvelle session',
+    editTitle:n=>`Modifier ${n}`, livesOn:m=>`Ce projet vit dans le Ledge de ${m}.`, livesOnB:m=>`Vos changements y sont enregistrés ; ${m} et ce PC voient le même projet.`,
+    sameRepo:p=>`Même dépôt que ${p} (PC).`, merge:p=>`Réunir dans ${p}`, keepBoth:'Garder les deux',
+    mergedToast:(v,p)=>`${v} (VM) est réuni dans ${p}. Le projet reste sur la VM, masqué ici.`, undo:'Annuler',
+    hidden:n=>`${n} masqué${n>1?'s':''} sur ce PC`, show:'Afficher',
+    offTitle:m=>`${m} déconnectée`, offBody:m=>`Ses projets reviendront à la reconnexion.`,
+    oldTitle:m=>`Les projets de ${m} ne s’affichent pas`, oldBody:m=>`Le Ledge de ${m} est trop ancien. Mettez-le à jour.`,
+    banT:(m,n)=>`${m} a ${n} projet${n>1?'s':''} que ce PC ne montre pas.`, banB:'Les reprendre ici : ce PC les tiendra, avec les dossiers de la VM.', banGo:'Voir et reprendre', banNo:'Plus tard',
+    impTitle:m=>`Reprendre les projets de ${m}`, impBody:m=>`Chaque projet coché devient un projet de ce PC, avec ses dossiers sur ${m}. Rien ne change sur ${m}.`,
+    impSame:p=>`même dépôt que ${p} : ses dossiers y seront ajoutés`, impGo:n=>`Reprendre ${n} projet${n>1?'s':''}`, cancel:'Annuler',
+    folders:n=>`${n} dossier${n>1?'s':''}`,
+    setTitle:'Projets', setNote:'Chaque projet regroupe des dossiers ; ses sessions s’y rangent.', onPC:'Sur ce PC', onM:m=>`Sur ${m}`, edit:'Modifier', delete:'Supprimer', take:'Reprendre', agents:n=>`${n} agent${n>1?'s':''}`,
+  },
+  en: {
+    h1:'Another machine’s projects, on the PC', hsub:'Follow-up to kl-ledge/ledge#160. Two ways to do it, for the user to choose.',
+    projects:'Projects', unassigned:'No project', toi:'Yours',
+    mtagTip:m=>`Project of ${m}’s Ledge`,
+    menuEdit:m=>`Edit (on ${m})`, menuTake:'Take over on this PC', menuHide:'Hide on this PC', menuNew:'New session',
+    editTitle:n=>`Edit ${n}`, livesOn:m=>`This project lives in ${m}’s Ledge.`, livesOnB:m=>`Your changes are saved there; ${m} and this PC see the same project.`,
+    sameRepo:p=>`Same repository as ${p} (PC).`, merge:p=>`Bring into ${p}`, keepBoth:'Keep both',
+    mergedToast:(v,p)=>`${v} (VM) is brought into ${p}. The project stays on the VM, hidden here.`, undo:'Undo',
+    hidden:n=>`${n} hidden on this PC`, show:'Show',
+    offTitle:m=>`${m} disconnected`, offBody:m=>`Its projects come back when it reconnects.`,
+    oldTitle:m=>`${m}’s projects don’t show`, oldBody:m=>`${m}’s Ledge is too old. Update it.`,
+    banT:(m,n)=>`${m} has ${n} ${n>1?'projects':'project'} this PC doesn’t show.`, banB:'Take them over here: this PC will hold them, with the VM’s folders.', banGo:'See and take over', banNo:'Later',
+    impTitle:m=>`Take over ${m}’s projects`, impBody:m=>`Each checked project becomes a project of this PC, with its folders on ${m}. Nothing changes on ${m}.`,
+    impSame:p=>`same repository as ${p}: its folders will be added there`, impGo:n=>`Take over ${n} ${n>1?'projects':'project'}`, cancel:'Cancel',
+    folders:n=>`${n} ${n>1?'folders':'folder'}`,
+    setTitle:'Projects', setNote:'Each project groups folders; its sessions are filed there.', onPC:'On this PC', onM:m=>`On ${m}`, edit:'Edit', delete:'Delete', take:'Take over', agents:n=>`${n} agent${n>1?'s':''}`,
+  }
+};
+let L = 'fr';
+const t = () => T[L];
+const F = () => L === 'fr';
+const svg = (d, s=13) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d.map(p=>`<path d="${p}"/>`).join('')}</svg>`;
+const I = { folder:['M3 6h6l2 2h10v11H3z'], branch:['M6 3v12','M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6','M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6','M18 9a9 9 0 0 1-9 9'], x:['M6 6l12 12','M18 6 6 18'], plus:['M12 5v14','M5 12h14'], alert:['M12 3 2 21h20z','M12 10v5','M12 18h.01'], eye:['M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z','M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6'], link:['M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1','M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'] };
+
+const btag = b => `<span class="btag">${svg(I.branch,9)}${b}</span>`;
+const mtag = (m, off) => `<span class="mtag ${off?'off':''}" title="${t().mtagTip(m)}"><i></i>${m}</span>`;
+const tx = (fr, en) => F() ? fr : en;
+const sess = (name, task, time, o={}) => `<div class="row d1 ${o.sel?'sel':''} ${o.flash?'flash':''}"><span class="chev"></span><span class="bot ${o.cx?'cx':''}"></span><span class="m"><strong>${name}${o.m?mtag(o.m):''}${o.b?btag(o.b):''}</strong><span>${task}</span></span><span class="t">${o.at?`<span class="attag">${t().toi}</span>`:time}</span></div>`;
+/* Nouveau : la marque de machine sur la ligne d'un projet qui vit dans le Ledge d'une autre machine. */
+const proj = (name, color, n, o={}) => `<div class="row ${o.sel?'sel':''} ${o.dim?'off':''} ${o.flash?'flash':''}"><span class="chev">${o.closed?'▸':'▾'}</span>${color?`<span class="sw" style="background:${color}"></span>`:'<span class="none"></span>'}<span class="pm"><strong>${name}</strong>${o.m?mtag(o.m,o.off):''}</span>${n?`<span class="cnt">${n}</span>`:''}</div>`;
+const note = (html, cls='') => `<div class="rnote ${cls}">${html}</div>`;
+const side = (rows, o={}) => `<div class="side"><div class="lbl">${t().projects}<span class="sp"></span>${svg(I.branch,12)}&nbsp;&nbsp;${svg(I.plus,12)}</div>${rows.join('')}<div class="foot-side"><span><i></i>PC 3</span><span><i class="${o.vmOff?'off':''}"></i>VM${o.vmOff?'':' 2'}</span></div></div>`;
+const wrap = (html, cap, before) => `<div>${html}<div class="cap ${before?'before':''}">${cap}</div></div>`;
+const menu = items => `<div class="menu">${items.map(i => i==='-'?'<div class="sep"></div>':`<div class="mi ${i[1]||''}">${i[0]}</div>`).join('')}</div>`;
+
+function cards(){
+  const x = t(), C = [], fr = F();
+  const pcRows = [proj('ledge','#60a5fa',1), sess('Pim',tx('Tests e2e','e2e tests'),'2 min',{b:'main',at:true})];
+  /* 1. Le besoin et l'option A. */
+  C.push({title:tx('Le besoin : les projets créés sur la VM n’apparaissent pas sur le PC','The need: projects created on the VM don’t show on the PC'), tag:'a',
+    why:tx(`La personne de #160 a créé <b>Paper</b> et <b>Atlas</b> dans le Ledge de sa VM. Sur le PC, la VM est connectée : ses sessions s’affichent (dans « Sans projet »), pas ses projets. <b>Option A</b> : les projets de la VM s’affichent dans le même arbre que ceux du PC, à leur place dans l’ordre, avec la <b>marque de machine</b> de #160 (« VM ») sur leur ligne. Ils restent les projets de la VM : le PC les lit en direct, et ses sessions de la VM s’y rangent comme sur la VM. Les projets du PC n’ont pas de marque.`,
+      `The #160 reporter created <b>Paper</b> and <b>Atlas</b> in their VM’s Ledge. On the PC the VM is connected: its sessions show (in “No project”), its projects don’t. <b>Option A</b>: the VM’s projects show in the same tree as the PC’s, in order, with #160’s <b>machine mark</b> (“VM”) on their row. They remain the VM’s projects: the PC reads them live, and the VM’s sessions are filed in them as on the VM. PC projects have no mark.`),
+    keys:tx('Repris : side.machineTag (#160) · Nouveau : infobulle « Projet du Ledge de {m} »','Reused: side.machineTag (#160) · New: tooltip “Project of {m}’s Ledge”'),
+    scene: wrap(side([...pcRows, proj(x.unassigned,null,2), sess('Otto',tx('Rendu PDF','PDF rendering'),'4 min',{b:'main',m:'VM'}), sess('Ida',tx('Carte des tuiles','Tile map'),'7 min',{b:'dev',m:'VM'})]), tx('Aujourd’hui : les sessions de la VM, sans ses projets','Today: the VM’s sessions, without its projects'), true)
+      + wrap(side([...pcRows, proj('Paper','#34d399',1,{m:'VM'}), sess('Otto',tx('Rendu PDF','PDF rendering'),'4 min',{b:'main',m:'VM'}), proj('Atlas','#a78bfa',1,{m:'VM'}), sess('Ida',tx('Carte des tuiles','Tile map'),'7 min',{b:'dev',m:'VM'}), proj(x.unassigned,null,0)]), tx('Option A : Paper et Atlas, marqués VM, avec leurs sessions','Option A: Paper and Atlas, marked VM, with their sessions'))});
+
+  /* 2. Option A : ce qu'on en fait. */
+  C.push({title:tx('Option A — ce qu’on fait d’un projet de la VM depuis le PC','Option A — what you can do with a VM project from the PC'), tag:'a',
+    why:tx(`Le clic droit sur un projet de la VM offre ce qu’offre un projet du PC, et deux choses de plus. <b>Modifier (sur VM)</b> ouvre la même fenêtre ; un bandeau dit que le projet vit dans le Ledge de la VM, et l’enregistrement part au daemon de la VM : la VM et le PC voient le même projet. <b>Reprendre sur ce PC</b> en fait un projet du PC (ses dossiers gardent leur machine, VM), et le masque ici. <b>Masquer sur ce PC</b> le retire de cet arbre seulement ; une ligne en bas de l’arbre dit combien sont masqués, avec <b>Afficher</b>. <b>Supprimer</b> supprime sur la VM, après la confirmation d’aujourd’hui.`,
+      `Right-clicking a VM project offers what a PC project offers, plus two things. <b>Edit (on VM)</b> opens the same window; a banner says the project lives in the VM’s Ledge, and saving goes to the VM’s daemon: the VM and the PC see the same project. <b>Take over on this PC</b> makes it a PC project (its folders keep their machine, VM) and hides it here. <b>Hide on this PC</b> removes it from this tree only; a line at the bottom of the tree says how many are hidden, with <b>Show</b>. <b>Delete</b> deletes on the VM, after today’s confirmation.`),
+    keys:tx('Nouveaux : side.project.editOn, .takeOver, .hide, .hiddenCount, .show, projects.livesOn (2 phrases)','New: side.project.editOn, .takeOver, .hide, .hiddenCount, .show, projects.livesOn (2 sentences)'),
+    scene: wrap(`<div style="position:relative">${side([...pcRows, proj('Paper','#34d399',1,{m:'VM',sel:true}), sess('Otto',tx('Rendu PDF','PDF rendering'),'4 min',{b:'main',m:'VM'}), proj('Atlas','#a78bfa',1,{m:'VM'}), proj(x.unassigned,null,0), note(`${svg(I.eye,12)}<span>${x.hidden(1)}</span><button class="lk">${x.show}</button>`)])}<div style="position:absolute;left:180px;top:150px">${menu([[x.menuNew],[x.menuEdit('VM')],'-',[x.menuTake],[x.menuHide],'-',[x.delete,'danger']])}</div></div>`, tx('Le clic droit sur Paper (VM), et une ligne « masqué »','Right-click on Paper (VM), and a “hidden” line'))
+      + wrap(`<div class="dlg"><div class="h">${x.editTitle('Paper')}${mtag('VM')}<span class="x">${svg(I.x,14)}</span></div><div class="body"><div class="banner info">${svg(I.link,14)}<div><b>${x.livesOn('VM')}</b><p>${x.livesOnB('VM')}</p></div></div><div class="field"><span class="lab">${tx('Nom','Name')}</span><div class="in">Paper</div></div>
+        <section class="fold"><div class="top"><span class="t">${tx('Dossiers du projet','Project folders')}</span><span class="req">${tx('obligatoire','required')}</span></div><div class="repo"><div class="rh">${svg(I.branch,12)}<b>paper</b><code>github.com/charles/paper</code></div><div class="cl"><span class="mach"><i></i>VM</span><span class="st">⎇ main</span><code>/home/charles/paper</code><small>${tx('ajouté par vous','added by you')}</small><button class="rm">${svg(I.x,12)}</button></div></div></section></div>
+        <div class="foot"><button class="btn ghost" style="color:var(--danger)">${tx('Supprimer le projet','Delete the project')}</button><span class="pv"><span class="fsw" style="background:#34d399"></span><span><b style="font-weight:500">Paper</b><small>${tx('1 dépôt · VM','1 repository · VM')}</small></span></span><button class="btn ghost">${x.cancel}</button><button class="btn pri">${tx('Enregistrer','Save')} <kbd>Ctrl ↵</kbd></button></div></div>`, tx('Modifier un projet de la VM : le bandeau, la marque dans le titre','Editing a VM project: the banner, the mark in the title'))});
+
+  /* 3. Même dépôt des deux côtés. */
+  C.push({title:tx('Option A — un projet du PC et un de la VM sur le même dépôt','Option A — a PC project and a VM project on the same repository'), tag:'a',
+    why:tx(`Le PC a <b>ledge</b>, la VM a aussi <b>ledge</b> (même origine Git). Règle proposée : <b>chaque session se range d’abord dans un projet de sa machine</b> ; la règle de #160 (même origine) ne joue que si sa machine n’en a pas. Donc les deux projets s’affichent, chacun avec ses sessions, et rien ne se range deux fois. Sous le projet de la VM, une ligne dit « Même dépôt que ledge (PC). » avec <b>Réunir dans ledge</b> et <b>Garder les deux</b>. Réunir : les dossiers du projet de la VM rejoignent ledge (PC), le projet de la VM est masqué ici et <b>reste intact sur la VM</b> ; un toast permet d’annuler. « Garder les deux » ne propose plus.`,
+      `The PC has <b>ledge</b>, the VM also has <b>ledge</b> (same Git origin). Proposed rule: <b>each session is filed first in a project of its own machine</b>; #160’s rule (same origin) only applies when its machine has none. So both projects show, each with its sessions, and nothing is filed twice. Under the VM project, a line says “Same repository as ledge (PC).” with <b>Bring into ledge</b> and <b>Keep both</b>. Bringing in: the VM project’s folders join ledge (PC), the VM project is hidden here and <b>stays intact on the VM</b>; a toast offers undo. “Keep both” stops suggesting.`),
+    keys:tx('Nouveaux : side.project.sameRepo, .merge, .keepBoth, .merged (toast) · Repris : undo','New: side.project.sameRepo, .merge, .keepBoth, .merged (toast) · Reused: undo'),
+    scene: wrap(side([...pcRows, proj('ledge','#f472b6',1,{m:'VM'}), sess('Otto',tx('Fusion des PR','Merging PRs'),'4 min',{b:'main',m:'VM'}), `<div class="offer"><p>${x.sameRepo('ledge')}</p><small>github.com/kl-ledge/ledge</small><div class="acts"><button class="btn sm pri">${x.merge('ledge')}</button><button class="btn sm ghost">${x.keepBoth}</button></div></div>`, proj('Paper','#34d399',0,{m:'VM',closed:true})]), tx('Deux « ledge » : la proposition sous celui de la VM','Two “ledge”: the suggestion under the VM one'))
+      + `<div style="display:flex;flex-direction:column;gap:10px">${wrap(side([proj('ledge','#60a5fa',2), sess('Pim',tx('Tests e2e','e2e tests'),'2 min',{b:'main'}), sess('Otto',tx('Fusion des PR','Merging PRs'),'4 min',{b:'main',m:'VM',flash:true}), proj('Paper','#34d399',0,{m:'VM',closed:true}), note(`${svg(I.eye,12)}<span>${x.hidden(1)}</span><button class="lk">${x.show}</button>`)]), tx('Réuni : Otto passe dans ledge (PC)','Brought in: Otto moves to ledge (PC)'))}<div class="toast">${svg(I.folder,13)}<span>${x.mergedToast('ledge','ledge')}</span><button>${x.undo}</button></div></div>`});
+
+  /* 4. Option B : reprendre (importer). */
+  C.push({title:tx('Option B — reprendre les projets de la VM sur le PC, une fois','Option B — take the VM’s projects over on the PC, once'), tag:'b',
+    why:tx(`Le PC reste le seul à tenir des projets (comme aujourd’hui et comme #160). Quand une machine connectée a des projets que le PC ne montre pas, un bandeau en tête de l’arbre le dit : <b>Voir et reprendre</b> ou <b>Plus tard</b> (il revient au prochain démarrage). La fenêtre liste ses projets, cochés, avec leurs dossiers ; un projet dont le dépôt est déjà dans un projet du PC est décoché, avec « même dépôt que ledge : ses dossiers y seront ajoutés » s’il est coché. Reprendre crée des projets du PC aux dossiers de la VM ; #160 range alors les sessions. <b>Rien ne change sur la VM</b>, et ce qu’on y modifie ensuite ne suit pas.`,
+      `The PC stays the only one holding projects (as today and as #160). When a connected machine has projects the PC doesn’t show, a banner at the top of the tree says so: <b>See and take over</b> or <b>Later</b> (it comes back on the next start). The window lists its projects, checked, with their folders; a project whose repository is already in a PC project is unchecked, with “same repository as ledge: its folders will be added there” if checked. Taking over creates PC projects with the VM’s folders; #160 then files the sessions. <b>Nothing changes on the VM</b>, and later changes there don’t follow.`),
+    keys:tx('Nouveaux : side.remoteProjects.banner (2 phrases), .go, .later, projects.import.title, .body, .same, .go','New: side.remoteProjects.banner (2 sentences), .go, .later, projects.import.title, .body, .same, .go'),
+    scene: wrap(side([`<div class="banner info side-ban">${svg(I.folder,13)}<div><b>${x.banT('VM',3)}</b><p>${x.banB}</p><div class="acts"><button class="btn sm pri">${x.banGo}</button><button class="btn sm ghost">${x.banNo}</button></div></div></div>`, ...pcRows, proj(x.unassigned,null,2), sess('Otto',tx('Rendu PDF','PDF rendering'),'4 min',{b:'main',m:'VM'})]), tx('Le bandeau en tête de l’arbre','The banner at the top of the tree'))
+      + wrap(`<div class="dlg"><div class="h">${x.impTitle('VM')}<span class="x">${svg(I.x,14)}</span></div><div class="body"><p class="lead">${x.impBody('VM')}</p>
+        <ul class="imp">
+          <li><input type="checkbox" checked><span class="sw2" style="background:#34d399"></span><span class="mn"><b>Paper</b><small>${x.folders(1)} · VM · github.com/charles/paper</small></span></li>
+          <li><input type="checkbox" checked><span class="sw2" style="background:#a78bfa"></span><span class="mn"><b>Atlas</b><small>${x.folders(2)} · VM · github.com/charles/atlas</small></span></li>
+          <li class="unchk"><input type="checkbox"><span class="sw2" style="background:#f472b6"></span><span class="mn"><b>ledge</b><small>${x.folders(1)} · VM</small><small class="n">${x.impSame('ledge (PC)')}</small></span></li>
+        </ul></div><div class="foot"><span class="pv"></span><button class="btn ghost">${x.cancel}</button><button class="btn pri">${x.impGo(2)}</button></div></div>`, tx('La fenêtre : Paper et Atlas cochés, ledge décoché (déjà sur le PC)','The window: Paper and Atlas checked, ledge unchecked (already on the PC)'))});
+
+  /* 5. Cas limites. */
+  C.push({title:tx('VM déconnectée, Ledge trop ancien','VM disconnected, Ledge too old'), tag:'',
+    why:tx(`<b>VM déconnectée</b> (A) : ses sessions sont masquées, comme aujourd’hui ; ses projets aussi, remplacés par une seule ligne en bas de l’arbre « VM déconnectée · Ses projets reviendront à la reconnexion. » Un projet repris (B) ou réuni ne bouge pas : c’est un projet du PC, ses dossiers de la VM sont « VM déconnectée · gardé » (#160). <b>Ledge trop ancien sur la VM</b> (il ne sait pas envoyer ses projets) : même place, « Les projets de VM ne s’affichent pas · Le Ledge de VM est trop ancien. Mettez-le à jour. » en ambre. Rien d’autre ne change pour cette machine.`,
+      `<b>VM disconnected</b> (A): its sessions are hidden, as today; its projects too, replaced by one line at the bottom of the tree “VM disconnected · Its projects come back when it reconnects.” A project taken over (B) or brought in doesn’t move: it’s a PC project, its VM folders are “VM disconnected · kept” (#160). <b>Ledge too old on the VM</b> (it can’t send its projects): same place, “VM’s projects don’t show · VM’s Ledge is too old. Update it.” in amber. Nothing else changes for that machine.`),
+    keys:tx('Nouveaux : side.remoteProjects.offline (2 phrases), .outdated (2 phrases)','New: side.remoteProjects.offline (2 sentences), .outdated (2 sentences)'),
+    scene: wrap(side([...pcRows, proj(x.unassigned,null,0), note(`<i class="dot off"></i><span><b>${x.offTitle('VM')}</b> · ${x.offBody('VM')}</span>`)], {vmOff:true}), tx('VM déconnectée','VM disconnected'))
+      + wrap(side([...pcRows, proj(x.unassigned,null,1), sess('Otto',tx('Rendu PDF','PDF rendering'),'4 min',{b:'main',m:'VM'}), note(`${svg(I.alert,12)}<span><b>${x.oldTitle('VM')}</b> · ${x.oldBody('VM')}</span>`, 'warn')]), tx('Ledge trop ancien sur la VM','Ledge too old on the VM'))});
+
+  /* 6. Réglages › Projets. */
+  C.push({title:tx('Réglages › Projets : par machine (option A)','Settings › Projects: by machine (option A)'), tag:'a',
+    why:tx(`La liste se range par machine : <b>Sur ce PC</b>, puis <b>Sur VM</b>. Les projets de la VM ont <b>Modifier</b> (sur la VM), <b>Reprendre</b> et <b>Supprimer</b>. Une machine déconnectée garde son titre, avec la ligne de la carte 5. En option B, la liste ne change pas (tous les projets sont ceux du PC).`,
+      `The list is grouped by machine: <b>On this PC</b>, then <b>On VM</b>. VM projects have <b>Edit</b> (on the VM), <b>Take over</b> and <b>Delete</b>. A disconnected machine keeps its heading, with card 5’s line. In option B, the list doesn’t change (all projects are the PC’s).`),
+    keys:tx('Nouveaux : settings.projects.onThisPc, .onMachine, .takeOver','New: settings.projects.onThisPc, .onMachine, .takeOver'),
+    scene: wrap(`<div class="set"><h3>${x.setTitle}</h3><span class="note">${x.setNote}</span>
+      <div class="grp">${x.onPC}</div>
+      <div class="pe-row"><span class="psw" style="background:#60a5fa"></span><span class="mn"><b style="font-weight:500">ledge</b><span class="chips"><span class="chipt">${svg(I.branch,10)}ledge<span class="mm">PC</span></span><span class="chipt auto">${svg(I.branch,10)}ledge<span class="mm">VM · auto</span></span></span></span><span class="pcnt">${x.agents(2)}</span><button class="btn ghost sm">${x.edit}</button><button class="btn ghost sm">${x.delete}</button></div>
+      <div class="grp">${mtag('VM')} ${x.onM('VM')}</div>
+      <div class="pe-row"><span class="psw" style="background:#34d399"></span><span class="mn"><b style="font-weight:500">Paper</b><span class="chips"><span class="chipt">${svg(I.branch,10)}paper<span class="mm">VM</span></span></span></span><span class="pcnt">${x.agents(1)}</span><button class="btn ghost sm">${x.edit}</button><button class="btn sm">${x.take}</button><button class="btn ghost sm">${x.delete}</button></div>
+      <div class="pe-row"><span class="psw" style="background:#a78bfa"></span><span class="mn"><b style="font-weight:500">Atlas</b><span class="chips"><span class="chipt">${svg(I.branch,10)}atlas<span class="mm">VM</span></span><span class="chipt">${svg(I.branch,10)}atlas-web<span class="mm">VM</span></span></span></span><span class="pcnt">${x.agents(1)}</span><button class="btn ghost sm">${x.edit}</button><button class="btn sm">${x.take}</button><button class="btn ghost sm">${x.delete}</button></div></div>`, tx('Option A : deux groupes','Option A: two groups'))});
+
+  /* 7. A ou B. */
+  C.push({title:tx('A ou B : ce que chacune change','A or B: what each one changes'), tag:'',
+    why:tx('Les cartes 5 et la marque de machine valent pour les deux.','Card 5 and the machine mark hold for both.'), keys:'—',
+    scene: `<div class="compare"><div class="col"><h3><span class="tag a">A</span>${tx('Les projets de chaque machine, en direct','Each machine’s projects, live')}</h3><ul>
+      <li>${tx('<b>Rien à faire</b> : ce qu’attendait la personne de #160, et la VM et le PC restent d’accord.','<b>Nothing to do</b>: what the #160 reporter expected, and the VM and PC stay in agreement.')}</li>
+      <li>${tx('Modifier depuis le PC modifie sur la VM.','Editing from the PC edits on the VM.')}</li>
+      <li>${tx('Deux projets sur le même dépôt possibles (réunir à la main).','Two projects on the same repository possible (bring in by hand).')}</li>
+      <li>${tx('Plus de travail : le daemon de la VM envoie et reçoit les projets par le lien SSH ; règle de rangement par machine.','More work: the VM daemon sends and receives projects over the SSH link; filing rule by machine.')}</li></ul></div>
+      <div class="col"><h3><span class="tag b">B</span>${tx('Reprendre une fois sur le PC','Take over once on the PC')}</h3><ul>
+      <li>${tx('<b>Un seul endroit</b> tient les projets (le PC), comme #160.','<b>One place</b> holds the projects (the PC), like #160.')}</li>
+      <li>${tx('Un clic par machine, puis plus rien.','One click per machine, then nothing more.')}</li>
+      <li>${tx('Les projets de la VM et ceux du PC divergent ensuite (deux listes à tenir si on se sert des deux).','The VM’s and PC’s projects drift apart afterwards (two lists to keep if both are used).')}</li>
+      <li>${tx('Moins de travail : lire les projets de la VM une fois.','Less work: read the VM’s projects once.')}</li></ul></div></div>`});
+  return C;
+}
+
+function fiche(){
+  return `<section class="fiche"><h2>Fiche de transmission (dev-front, dev-back)</h2><table>
+  <tr><th>Point</th><th>Règle</th></tr>
+  <tr><td>Lecture</td><td>Aujourd’hui <code>fleet.ts</code> ignore le message <code>projects</code> d’une machine distante (« private to their host »). A : le garder par machine (<code>projectsBy[machine]</code>), chaque projet qualifié par sa machine ; B : le lire pour le bandeau et la fenêtre seulement.</td></tr>
+  <tr><td>Écriture (A)</td><td>Modifier, supprimer, réordonner un projet de la VM : le message part au daemon de la VM par le lien existant (comme les commandes de session, qui gardent leur machine). Un Ledge trop ancien : lecture seule + ligne ambre (carte 5).</td></tr>
+  <tr><td>Rangement (A)</td><td>Une session se range d’abord par les projets de sa machine (le <code>projectOf</code> de cette machine) ; puis par #160 (origine) dans un projet du PC. Jamais deux fois.</td></tr>
+  <tr><td>Masquer / Réunir (A)</td><td>Masqué : liste tenue par le PC (<code>hiddenRemoteProjects</code>), rien n’est envoyé à la VM. Réunir : ajoute les dossiers du projet de la VM au projet du PC (comme un ajout #160) puis masque ; Annuler défait les deux. « Garder les deux » : mémorisé par paire.</td></tr>
+  <tr><td>Reprendre (A et B)</td><td>Crée un projet du PC : nom, couleur, description, dossiers <code>{machine:'VM', path}</code>, et masque l’original (A). Nom déjà pris sur le PC : suffixe « (VM) ».</td></tr>
+  <tr><td>Marque</td><td>La <code>.st-mtag</code> de #160 sur la ligne d’un projet, après le nom ; infobulle « Projet du Ledge de {m} ». Dans la fenêtre du projet, après le titre.</td></tr>
+  <tr><td>Textes</td><td>FR · EN dans les objets <code>T</code> de cette page (clés sous chaque carte).</td></tr>
+  </table>
+  <h2 style="margin-top:14px">Questions pour l’utilisateur (recommandation en premier)</h2>
+  <ol>
+    <li><b>La façon de faire</b> : A) les projets de chaque machine affichés en direct avec ceux du PC, marqués de leur machine, modifiables (recommandé : c’est ce qu’attendait la personne de #160, et la VM et le PC ne divergent pas) ; B) les reprendre une fois sur le PC.</li>
+    <li><b>Où ils s’affichent</b> (A) : A) mêlés aux projets du PC dans l’ordre choisi, avec la marque (recommandé : l’arbre reste un seul arbre) ; B) un groupe par machine dans l’arbre (« VM » comme en-tête).</li>
+    <li><b>Même dépôt des deux côtés</b> (A) : A) les deux s’affichent, une session se range d’abord chez sa machine, « Réunir » proposé (recommandé : rien ne se fait dans le dos) ; B) le projet du PC prime, celui de la VM est masqué d’office ; C) fusion automatique en un seul projet affiché.</li>
+    <li><b>Modifier depuis le PC</b> (A) : A) oui, enregistré sur la VM (recommandé) ; B) lecture seule, « Reprendre » pour modifier.</li>
+    <li><b>VM déconnectée</b> (A) : A) ses projets masqués avec une ligne qui le dit (recommandé : comme ses sessions) ; B) affichés estompés, sans sessions.</li>
+    <li><b>Les textes nouveaux</b> (sous chaque carte) : d’accord ?</li>
+  </ol></section>`;
+}
+
+function render(){
+  const x = t();
+  document.getElementById('h1').textContent = x.h1;
+  document.getElementById('hsub').textContent = x.hsub;
+  const lbl = { a:'A', b:'B' };
+  document.getElementById('main').innerHTML = cards().map((c,i)=>`<article class="card" id="s${i+1}"><h2><span class="n">${i+1}</span>${c.title}${c.tag?`<span class="tag ${c.tag}">option ${lbl[c.tag]}</span>`:''}</h2><div class="why">${c.why}</div><div class="keys">${c.keys!=='—'?'<code>'+c.keys+'</code>':''}</div><div class="scene">${c.scene}</div></article>`).join('') + fiche();
+}
+function set(kind, v){
+  if (kind==='theme') document.documentElement.dataset.theme = v; else { L = v; document.documentElement.lang = v; }
+  document.querySelectorAll(`#${kind} button`).forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  render();
+}
+document.getElementById('theme').addEventListener('click', e => { if (e.target.dataset.v) set('theme', e.target.dataset.v); });
+document.getElementById('lang').addEventListener('click', e => { if (e.target.dataset.v) set('lang', e.target.dataset.v); });
+const qs = new URLSearchParams(location.search);
+set('theme', qs.get('theme')==='light'?'light':'dark'); set('lang', qs.get('lang')==='en'?'en':'fr');
+</script>
+</body>
+</html>
