@@ -15,7 +15,9 @@ const TOOL: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', cu
 export function ModeChip({ session }: { session: Session }): JSX.Element | null {
   // The fleet qualifies a session's id with its machine (`local:mila`).
   const own = session.id.replace(/^.*:/, '');
-  const info = modes()[own];
+  // `mode=bypass|dontAsk` in the URL shows a mode Ledge only reads (complement of 2026-12-21).
+  const forced = new URLSearchParams(location.search).get('mode') as Mode | null;
+  const info = forced && new URLSearchParams(location.search).get('s') === own ? { mode: forced, changeable: false } : modes()[own];
   const L = W[lang()];
   const ui = new URLSearchParams(location.search).get('ui');
   const mine = new URLSearchParams(location.search).get('s') === own;
@@ -33,7 +35,7 @@ export function ModeChip({ session }: { session: Session }): JSX.Element | null 
   if (!info || !mode) return null;
   const name = L.mode.name[mode];
   if (!info.changeable) {
-    return <span className="dm-chip ro" title={L.mode.readOnly(TOOL[session.tool] ?? session.tool)}>{MODE_MARK[mode](13)}<span>{name}</span></span>;
+    return <span className="dm-chip ro" title={mode === 'bypass' || mode === 'dontAsk' ? `${L.mode.line[mode]} ${L.mode.readOnly(TOOL[session.tool] ?? session.tool)}` : L.mode.readOnly(TOOL[session.tool] ?? session.tool)}>{MODE_MARK[mode](13)}<span>{name}</span></span>;
   }
   const pick = (m: Mode) => { setMenu(false); if (m === mode) return; if (m === 'auto') setConfirm(true); else setMode(m); };
   return (

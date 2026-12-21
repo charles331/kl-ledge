@@ -14,7 +14,7 @@ const errors = [];
 
 /** `zoom`: the thread column alone at 2×; `foot`: the reply field and what opens above it; `top`: the thread from its top;
  *  `unfold`: open the long command first. */
-async function shot(name, query, { zoom = false, foot = false, top = false, unfold = false, size = [1600, 1000] } = {}) {
+async function shot(name, query, { zoom = false, foot = false, top = false, unfold = false, hover = false, size = [1600, 1000] } = {}) {
   if (only && !name.includes(only)) return;
   const context = await browser.newContext({ viewport: { width: size[0], height: size[1] }, deviceScaleFactor: zoom || foot ? 2 : 1 });
   const page = await context.newPage();
@@ -25,6 +25,7 @@ async function shot(name, query, { zoom = false, foot = false, top = false, unfo
   await page.waitForTimeout(1300);
   if (unfold) await page.locator('.dm-more').first().click();
   await page.evaluate(t => { for (const el of document.querySelectorAll('.session-thread')) el.scrollTop = t ? 0 : el.scrollHeight; }, top);
+  if (hover) await page.locator('.dm-chip').first().hover();
   await page.waitForTimeout(300);
   const path = resolve(out, `ledge-decision-mode-${name}.png`);
   if (zoom) {
@@ -50,6 +51,8 @@ for (const theme of ['dark', 'light']) {
   await shot(`liste-${theme}`, `s=mila&theme=${theme}&ui=menu`, { foot: true });
   await shot(`confirmer-${theme}`, `s=rex&theme=${theme}&ui=confirm`);
   await shot(`nova-${theme}`, `s=nova&theme=${theme}`, { foot: true });
+  await shot(`sans-controle-${theme}`, `s=rex&theme=${theme}&mode=bypass`, { foot: true, hover: true });
+  await shot(`sans-demande-${theme}`, `s=rex&theme=${theme}&mode=dontAsk`, { foot: true, hover: true });
 }
 await shot('cartes-dark-en', 's=rex&theme=dark&lang=en', { zoom: true, size: [1600, 1500], top: true });
 await shot('liste-dark-en', 's=mila&theme=dark&lang=en&ui=menu', { foot: true });

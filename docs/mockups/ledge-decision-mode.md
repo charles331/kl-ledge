@@ -68,6 +68,33 @@ Après le modèle et la jauge de contexte : un petit signe et le nom du mode, sa
   s'ouvre pas, et le survol dit « Le mode de Codex se change dans son terminal. » (`nova-*`).
 - **Un agent dont Ledge ne sait pas lire le mode** (Cursor, agy) : rien. Aucun mode inventé.
 
+### 2 bis. Ce que le daemon envoie, et deux modes de plus (complément du 2026-12-21, question de dev-front)
+
+Le daemon donne le mode dans les mots des hooks (`permissionMode`). Correspondance :
+
+| Agent | Valeur | Affiché |
+|---|---|---|
+| Claude Code | `default` | Manuel |
+| Claude Code | `acceptEdits` | Modifications auto |
+| Claude Code | `plan` | Plan |
+| Claude Code | `auto` | Auto |
+| Claude Code, Codex | `bypassPermissions` | **Sans contrôle** (à valider) |
+| Claude Code | `dontAsk` | **Sans demande** (à valider) |
+| Codex | `default` | Manuel (lecture seule, comme Nova) |
+| toute autre valeur, ou rien | | rien |
+
+- **Lot 2, avant le lot 3** : le mode de Claude s'affiche aussi en lecture seule (signe et nom, sans flèche), avec au survol
+  « Le mode de Claude Code se change dans son terminal. » / « Claude Code's mode is changed in its terminal. ». Le lot 3
+  en fait le bouton avec la flèche et « Mode de {nom} : cliquez pour le changer ».
+- **Sans contrôle** (`bypassPermissions`, lancé avec `--dangerously-skip-permissions` ou l'équivalent de Codex) : bouclier
+  barré, « Sans contrôle » / « No checks ». Au survol : « Exécute tout sans rien demander : rien n'est vérifié. » suivi de
+  la phrase de lecture seule. EN : « Runs everything without asking: nothing is checked. »
+- **Sans demande** (`dontAsk`) : bulle barrée, « Sans demande » / « Don't ask ». Au survol : « Refuse tout ce qui n'est pas
+  déjà autorisé, sans demander. » EN : « Denies anything not already allowed, without asking. »
+- Ces deux modes sont toujours en lecture seule et n'entrent pas dans la liste du lot 3 : Ledge ne les propose pas.
+- Captures : `sans-controle-*`, `sans-demande-*` (sombre et clair). Le survol est une bulle d'aide du système, non capturée.
+- **En attendant la validation**, ces deux valeurs n'affichent rien, comme toute valeur inconnue.
+
 ## 3. Changer de mode (lot 3)
 
 - Un clic sur le mode ouvre la liste au-dessus : signe, nom, ligne, ✓ sur le mode actuel (`liste-*`).
