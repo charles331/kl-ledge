@@ -6,8 +6,9 @@ import { parse as parseYaml } from 'yaml';
 import { composeSpec, fragmentOf, linksFor, memberOf, readSpec, specSeats } from './rigSpec.js';
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { KERNEL_RIG, QitemIdSchema, RigNameSchema, RIG_ROW_REFRESH_MS, ROLE_FILE_MAX, type RigRow, type RoleDetail, type RoleSummary, rigCommands as planAction, showRigCommand as showCommand, type OpenRigAction, type OpenRigState, type Rig, type RigGraph, type RigGraphSeat, type RigSnapshot, type RigSeatPermission, RIG_SNAPSHOTS_MAX, type RigLink, type RigLaunch, type RigSeat, type RigSpec, roleOf, seatPlan, seatsByRole, composes, launchCommands, RIG_CLOSED_STATES, RIG_QUEUE_CLOSED_MAX, RIG_ROUTING_MAX, type RigRoutingEntry, showRigCommandWithoutPaths } from '@ledge/protocol';
+import { COORDINATOR_ID, COORDINATOR_RIG, COORDINATOR_SEAT, coordinatorSwitchCommands, KERNEL_RIG, QitemIdSchema, RECEIVER_KEY, RigNameSchema, RIG_ROW_REFRESH_MS, ROLE_FILE_MAX, type RigRow, type RoleDetail, type RoleSummary, rigCommands as planAction, showRigCommand as showCommand, type OpenRigAction, type OpenRigState, type Rig, type RigGraph, type RigGraphSeat, type RigSnapshot, type RigSeatPermission, RIG_SNAPSHOTS_MAX, type RigLink, type RigLaunch, type RigSeat, type RigSpec, roleOf, seatPlan, seatsByRole, composes, launchCommands, RIG_CLOSED_STATES, RIG_QUEUE_CLOSED_MAX, RIG_ROUTING_MAX, type RigRoutingEntry, showRigCommandWithoutPaths } from '@ledge/protocol';
 import { log } from '../log.js';
+import { installCoordinator } from './openrigCoordinator.js';
 import { buildDetail, declaredPlugins, parseSpec, readLibrary, readPlugin, resolveImports, rigMembers, seatCounts, summarize, writtenMember, type KnownSeat, type LibraryEntry, type PluginInfo, type RoleIo } from './openrigRoles.js';
 
 /**
@@ -59,7 +60,7 @@ export function toSeat(raw: unknown): RigSeat | null {
  * and `nodes` (`rig ps --nodes -A --json`), the last two only while the daemon runs. Unknown fields are ignored, missing
  * ones read as nothing: OpenRig's JSON grows between versions.
  */
-export function readState(input: { status: unknown; rigs?: unknown; nodes?: unknown; version?: string; startedAt?: string; at: string }): OpenRigState {
+export function readState(input: { status: unknown; rigs?: unknown; nodes?: unknown; version?: string; startedAt?: string; receiver?: string; at: string }): OpenRigState {
   const status = obj(input.status), daemon = obj(status.daemon);
   const raw = str(daemon.state);
   const state = raw === 'running' || raw === 'stopped' || raw === 'stale' ? raw : 'unknown';
@@ -86,12 +87,18 @@ export function readState(input: { status: unknown; rigs?: unknown; nodes?: unkn
     : told === 'skipped' ? 'skipped'
     : kernelRig && kernelRig.running > 0 ? 'starting'
     : kernelRig ? 'stopped' : 'absent';
+  // The coordinator: `ready` while its rig runs its seat, `stopped` while the rig is there but down, `absent` with no such rig.
+  const coordRig = rigs.find(r => r.name === COORDINATOR_RIG), coordSeat = coordRig?.nodes.find(n => n.logicalId === COORDINATOR_ID);
+  const coordinator: NonNullable<OpenRigState['coordinator']> = !coordRig ? { state: 'absent' }
+    : { state: coordRig.status === 'running' && coordSeat ? 'ready' : coordRig.running > 0 ? 'starting' : 'stopped',
+      ...(coordSeat && (coordSeat.runtime === 'claude-code' || coordSeat.runtime === 'codex') ? { runtime: coordSeat.runtime } : {}),
+      ...(coordSeat ? { model: coordSeat.model } : {}) };
   const pid = typeof daemon.pid === 'number' ? daemon.pid : undefined, port = typeof daemon.port === 'number' ? daemon.port : undefined;
   const message = str(daemon.message);
   return {
     installed: true, ...(input.version ? { version: input.version } : {}),
     daemon: { state, ...(running && pid !== undefined ? { pid } : {}), ...(running && port !== undefined ? { port } : {}), ...(running && input.startedAt ? { startedAt: input.startedAt } : {}), ...(!running && message ? { message } : {}) },
-    kernel: { state: kernel }, rigs: rigs.sort((a, b) => (a.name === KERNEL_RIG ? 1 : b.name === KERNEL_RIG ? -1 : a.name.localeCompare(b.name))), at: input.at
+    kernel: { state: kernel }, ...(input.receiver ? { receiver: input.receiver } : {}), ...(running ? { coordinator } : {}), rigs: rigs.sort((a, b) => (a.name === KERNEL_RIG ? 1 : b.name === KERNEL_RIG ? -1 : a.name.localeCompare(b.name))), at: input.at
   };
 }
 
@@ -164,6 +171,7 @@ export interface OpenRigDeps {
   /** OpenRig's home (`$OPENRIG_HOME`, `~/.openrig`). */ openrigHome?: string;
   /** The parsed `daemon.json` of OpenRig's home (`{ pid, port, host, db, startedAt }`, not contractual), for tests; may throw or give anything. */ daemonRecord?: () => Promise<unknown>;
   /** Where a role duplicate is built before `rig specs add` (the system's temp folder), for tests. */ tmpDir?: string;
+  /** Waits between two reads of the coordinator's check row, for tests. */ sleep?: (ms: number) => Promise<void>;
 }
 export interface LaunchResult { ok: boolean; plan: boolean; commands: string[]; yaml?: string; seats?: number; output?: string; error?: string; check?: { status: string; errors: string[]; warnings: string[] } }
 
@@ -175,7 +183,21 @@ export function readCheck(output: string): { status: string; errors: string[]; w
   const texts = (v: unknown) => (Array.isArray(v) ? v : []).map(x => (typeof x === 'string' ? x : str(obj(x).message) ?? JSON.stringify(x))).slice(0, 30);
   return { status, errors: texts(j.errors), warnings: texts(j.warnings) };
 }
-export interface ActResult { ok: boolean; commands: string[]; output?: string; error?: string; completed?: number }
+export interface ActResult { ok: boolean; commands: string[]; output?: string; error?: string; completed?: number;
+  /** On a coordinator switch: the check that followed it (`OpenRigDone.check`). */ check?: { ok: boolean; failed?: CheckStep; step?: number } }
+type CheckStep = 'coordinator' | 'receiver' | 'kernel' | 'round_trip';
+
+/** How long the coordinator has to take the switch's test row, and how often the row is read meanwhile. */
+export const COORDINATOR_CHECK_MS = 60_000;
+const COORDINATOR_POLL_MS = 2_000;
+/** How long a read of OpenRig's config (the receiver) is reused. */
+export const CONFIG_TTL_MS = 30_000;
+/** Max's session, when the kernel runs no `operator.agent` seat Ledge can name. */
+const KERNEL_OPERATOR = 'operator-agent@kernel';
+/** A model id as it may go into the coordinator's YAML. */
+const MODEL_RE = /^[A-Za-z0-9._:\/-]+$/;
+/** A queue row id as it may go into argv: never a flag, never a space. */
+const safeRowId = (id: string): boolean => id.length > 0 && !id.startsWith('-') && !/\s/.test(id);
 export interface OpenRig {
   /** This machine's OpenRig, read again unless a read is under `STATE_TTL_MS` old (`fresh` forces it). */
   state(fresh?: boolean): Promise<OpenRigState>;
@@ -300,6 +322,8 @@ export function rewriteDuplicate(yaml: string, name: string, originalDir: string
   }).join('\n');
 }
 
+type ConfigValue = { value?: string; unknown?: boolean };
+
 export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   const run = deps.run ?? execRun(deps.env ?? (async () => process.env));
   const files = deps.fs ?? realFs;
@@ -314,13 +338,31 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     return localGet(port, path, HTTP_MS);
   });
   const daemonRecord = deps.daemonRecord ?? (async () => parse(await readFile(join(openrigHome, 'daemon.json'), 'utf8')));
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
   let version: string | undefined, versionAt = 0, last: { at: number; state: OpenRigState } | undefined;
   let reading: Promise<OpenRigState> | undefined, acting = false;
   /** The state last read, kept when an action makes `last` stale (the next read replaces it). */
   let seen: OpenRigState | undefined;
   /** A rig's permissions already read: any action may change them, so each one forgets all. */
   const perms = new Map<string, { at: number; read: Promise<{ policy?: string; seats?: RigSeatPermission[]; error?: string }> }>();
+  /** OpenRig config values already read (`rig config get`): an action may change them, so each one forgets all. */
+  const config = new Map<string, { at: number; read: Promise<ConfigValue> }>();
   const absent = (): OpenRigState => ({ installed: false, daemon: { state: 'unknown' }, kernel: { state: 'unknown' }, rigs: [], at: new Date(now()).toISOString() });
+
+  /** A config value of OpenRig, reused `CONFIG_TTL_MS`. `unknown`: this OpenRig has no such key (older than the coordinator); `value`
+   *  undefined: the key is unset, or the read failed otherwise. */
+  function readConfig(key: string): Promise<ConfigValue> {
+    const known = config.get(key);
+    if (known && now() - known.at < CONFIG_TTL_MS) return known.read;
+    const read = run(['config', 'get', key], STATUS_MS).then((r): ConfigValue => {
+      if (r.code === 0) { const value = r.stdout.split('\n').map(l => l.trim()).find(Boolean); return value ? { value } : {}; }
+      if (/unknown config key/i.test(`${r.stdout}\n${r.stderr}`)) return { unknown: true };
+      log(`openrig: rig config get ${key} failed: ${failure(r)}`);
+      return {};
+    });
+    config.set(key, { at: now(), read });
+    return read;
+  }
 
   async function read(): Promise<OpenRigState> {
     const at = new Date(now()).toISOString();
@@ -332,8 +374,8 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if (parsed === undefined) log(`openrig: rig status printed no JSON (${failure(status)})`);
     const daemon = obj(obj(parsed).daemon);
     if (daemon.state !== 'running' || daemon.reachable === false) return readState({ status: parsed, version, at });
-    const [rigs, nodes, startedAt] = await Promise.all([run(['ps', '--json'], STATUS_MS), run(['ps', '--nodes', '-A', '--json'], STATUS_MS), startedAtOf(daemon.pid)]);
-    const st = readState({ status: parsed, rigs: parse(rigs.stdout), nodes: parse(nodes.stdout), version, ...(startedAt ? { startedAt } : {}), at });
+    const [rigs, nodes, startedAt, receiver] = await Promise.all([run(['ps', '--json'], STATUS_MS), run(['ps', '--nodes', '-A', '--json'], STATUS_MS), startedAtOf(daemon.pid), readConfig(RECEIVER_KEY)]);
+    const st = readState({ status: parsed, rigs: parse(rigs.stdout), nodes: parse(nodes.stdout), version, ...(startedAt ? { startedAt } : {}), ...(receiver.value ? { receiver: receiver.value } : {}), at });
     for (const r of st.rigs) { const specPath = await specPathOf(r.name); if (specPath) r.specPath = specPath; }
     return st;
   }
@@ -364,6 +406,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   }
 
   async function act(action: OpenRigAction, opts: { noPaths?: boolean } = {}): Promise<ActResult> {
+    if (action.kind === 'coordinator.enable' || action.kind === 'coordinator.disable') return switchCoordinator(action, opts);
     let specPolicies: Record<string, string> | undefined;
     if (action.kind === 'rig.policy' && action.policy === 'spec') {
       // OpenRig cannot clear a seat's stored policy: `spec` records, per seat, what the rig's spec gives it (its member's policy, else the rig's).
@@ -383,7 +426,13 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
         specPolicies[seat] = policy;
       }
     }
-    const plan = planAction(action, specPolicies), commands = plan.map(opts.noPaths ? showRigCommandWithoutPaths : showCommand);
+    let plan = planAction(action, specPolicies);
+    // With the coordinator as receiver, a fresh daemon start must not bring the kernel back: the coordinator's rig comes up instead.
+    // `start --last` brings back what was running, which already is the coordinator and not the kernel.
+    if ((action.kind === 'daemon.start' || action.kind === 'daemon.restart') && action.restore !== 'last' && (await readConfig(RECEIVER_KEY)).value === COORDINATOR_SEAT) {
+      plan = [...plan.map(a => (a[0] === 'daemon' && a[1] === 'start' && !a.includes('--no-kernel') ? [...a, '--no-kernel'] : a)), ['up', COORDINATOR_RIG, '--existing', '--yes', '--json']];
+    }
+    const commands = plan.map(opts.noPaths ? showRigCommandWithoutPaths : showCommand);
     if (acting) return { ok: false, commands, error: 'busy' };
     acting = true;
     try {
@@ -405,7 +454,72 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       return { ok: true, commands, ...(output ? { output } : {}) };
     } finally {
       acting = false;
-      last = undefined; perms.clear(); graphs.clear();
+      forget();
+    }
+  }
+
+  /** What an action may have changed is read again. */
+  function forget(): void { last = undefined; perms.clear(); graphs.clear(); config.clear(); }
+
+  /**
+   * The switch to the coordinator (`enable`) or back to the kernel (`disable`), then, for `enable`, a round trip: a test row sent to the
+   * coordinator must leave `pending` within `COORDINATOR_CHECK_MS`. A failed step stops the switch where it is (nothing is undone: « Revenir
+   * au kernel » works from any partial state) and is named in `check.failed`.
+   */
+  async function switchCoordinator(action: Extract<OpenRigAction, { kind: 'coordinator.enable' | 'coordinator.disable' }>, opts: { noPaths?: boolean }): Promise<ActResult> {
+    const show = opts.noPaths ? showRigCommandWithoutPaths : showCommand;
+    if (action.kind === 'coordinator.enable' && action.model !== undefined && !MODEL_RE.test(action.model)) return { ok: false, commands: [], error: 'bad_model' };
+    if (acting) return { ok: false, commands: [], error: 'busy' };
+    acting = true;
+    try {
+      if ((await readConfig(RECEIVER_KEY)).unknown) return { ok: false, commands: [], error: 'openrig_too_old' };
+      let specPath = join(rigsDir, COORDINATOR_RIG, 'rig.yaml'), rows: string[] = [];
+      if (action.kind === 'coordinator.enable') {
+        const cwd = action.cwd ?? home;
+        try { specPath = await installCoordinator({ rigsDir, runtime: action.runtime, ...(action.model ? { model: action.model } : {}), cwd }); } catch (e) {
+          log(`openrig: the coordinator's spec could not be installed: ${(e as Error).message}`);
+          return { ok: false, commands: [], error: 'install_failed', check: { ok: false, failed: 'coordinator', step: 0 } };
+        }
+        const operator = (seen ?? last?.state)?.rigs.find(r => r.name === KERNEL_RIG)?.nodes.find(n => n.logicalId === 'operator.agent')?.session ?? KERNEL_OPERATOR;
+        const listed = await http(`/api/queue/list?state=pending,in-progress,blocked&destinationSession=${encodeURIComponent(operator).replace(/%40/g, '@')}`).catch(() => undefined);
+        if (!Array.isArray(listed)) return { ok: false, commands: [], error: 'queue_unreadable' };
+        // OpenRig may ignore the filter (as `rig=` once did): only rows addressed to Max move.
+        rows = listed.map(obj).filter(j => str(j.destinationSession) === operator).map(j => str(j.qitemId)).filter((id): id is string => id !== null);
+      }
+      const plan = coordinatorSwitchCommands(action, { specPath, rows }), commands = plan.map(show);
+      const stepOf = (args: string[]): CheckStep => (args[0] === 'config' || args[0] === 'queue' ? 'receiver' : args[1] === KERNEL_RIG ? 'kernel' : 'coordinator');
+      let output = '';
+      for (const [step, args] of plan.entries()) {
+        const failed = (error: string): ActResult => ({ ok: false, commands, ...(output ? { output } : {}), error, check: { ok: false, failed: stepOf(args), step } });
+        if (args[0] === 'queue' && !safeRowId(args[2] ?? '')) { log(`openrig: coordinator switch refused a queue row id`); return failed('bad_row_id'); }
+        const verb = args[0] === 'daemon' ? args[1]! : args[0]!;
+        const r = await run(args, ACTION_MS[verb] ?? 120_000);
+        if (r.code === null) return { ok: false, commands, error: 'not_installed' };
+        output = `${r.stdout}${r.stderr}`.trim().slice(-2000);
+        if (r.code !== 0) { const error = failure(r); log(`openrig: ${showCommand(args)} failed: ${error}`); return failed(error); }
+      }
+      log(`openrig: ${plan.map(showCommand).join(' && ')}`);
+      if (action.kind === 'coordinator.disable') return { ok: true, commands, ...(output ? { output } : {}), check: { ok: true } };
+      const answered = await roundTrip();
+      return answered ? { ok: true, commands, check: { ok: true } } : { ok: false, commands, error: 'round_trip', check: { ok: false, failed: 'round_trip', step: plan.length } };
+    } finally {
+      acting = false;
+      forget();
+    }
+  }
+
+  /** Sends the coordinator a test row and waits for it to leave `pending`; false when it was not created or did not move in time. */
+  async function roundTrip(): Promise<boolean> {
+    const r = await run(['queue', 'create', '--source', 'ledge@external', '--destination', COORDINATOR_SEAT, '--summary', 'Ledge : essai du coordinateur', '--tags', 'ledge-check', '--json'], 30_000);
+    const i = r.stdout.indexOf('{');
+    const id = r.code === 0 && i >= 0 ? str(obj(parse(r.stdout.slice(i))).qitemId) : null;
+    if (!id || !QitemIdSchema.safeParse(id).success) { log(`openrig: the coordinator's check row was not created: ${failure(r)}`); return false; }
+    const deadline = now() + COORDINATOR_CHECK_MS;
+    for (;;) {
+      const state = str(obj(await http(`/api/queue/${encodeURIComponent(id)}`).catch(() => undefined)).state);
+      if (state && state !== 'pending') return true;
+      if (now() >= deadline) { log(`openrig: the coordinator did not take ${id} within ${COORDINATOR_CHECK_MS / 1000} s`); return false; }
+      await sleep(COORDINATOR_POLL_MS);
     }
   }
 
@@ -427,7 +541,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     const out: RigSpec[] = [];
     for (const raw of Array.isArray(listed) ? listed : []) {
       const e = obj(raw), name = str(e.name), path = str(e.resolvedSourcePath) ?? str(e.sourcePath);
-      if (e.kind !== 'rig' || !name || !path || name === KERNEL_RIG) continue;
+      if (e.kind !== 'rig' || !name || !path || name === KERNEL_RIG || name === COORDINATOR_RIG) continue;
       const text = await files.read(path).catch(() => null);
       const spec = text === null ? null : readSpec(text, { name, source: specSource(e.sourceType), path, ...(str(e.summary) ? { summary: str(e.summary)!.trim() } : {}) });
       if (spec) out.push(spec);

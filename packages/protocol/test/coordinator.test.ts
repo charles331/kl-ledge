@@ -48,10 +48,11 @@ test('a done may carry the check that followed', () => {
   expect(OpenRigDoneSchema.parse(base).check).toBeUndefined();
   expect(OpenRigDoneSchema.parse({ ...base, check: { ok: false, failed: 'round_trip', step: 2 } }).check?.failed).toBe('round_trip');
 });
-test('what stops the coordinator needs the passkey on the phone; a start does not', () => {
+test('what stops the coordinator or the kernel needs the passkey on the phone; a start does not', () => {
   expect(['coordinator.stop', 'coordinator.restart', 'coordinator.disable'].map(kind => rigActNeedsCheck({ kind } as never))).toEqual([true, true, true]);
   expect(rigActNeedsCheck({ kind: 'coordinator.start' })).toBe(false);
-  expect(rigActNeedsCheck({ kind: 'coordinator.enable', runtime: 'codex' })).toBe(false);
+  // The switch ends with `rig down kernel`: it stops Max, as `kernel.stop` does.
+  expect(rigActNeedsCheck({ kind: 'coordinator.enable', runtime: 'codex' })).toBe(true);
 });
 test('the chat may start, stop and restart the coordinator', () => {
   expect(RIG_CHAT_KINDS).toEqual(expect.arrayContaining(['coordinator.start', 'coordinator.stop', 'coordinator.restart']));
