@@ -962,6 +962,15 @@ export const en: Messages = {
     rigStopped: { title: 'Seat stopped.', body: 'Its terminal is gone: the OpenRig page shows its rig.' }, badgeStopped: 'Stopped',
     subagent: 'Subagent',
     kidsPill: (n) => pluralEn(n, '1 subagent', `${n} subagents`), kidsPillTitle: 'Show the subagents in the sidebar',
+    subagentsDock: {
+      label: 'Active subagents',
+      title: 'Subagents',
+      working: (n) => `${n} working`,
+      waiting: (n) => `${n} waiting`,
+      waitsApproval: 'Waiting for your approval',
+      waitsQuestion: 'Asking you a question',
+      openPage: 'Open full page'
+    },
     views: { label: 'Session view', thread: 'Thread', terminal: 'Terminal', changes: 'Changes' },
     panel: { label: 'Panel: shells and changes', resize: 'Panel width', max: 'Enlarge the panel', unmax: 'Shrink the panel' },
     changes: {

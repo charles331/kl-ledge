@@ -51,11 +51,13 @@ export interface ReplyProps {
   ide?: boolean;
   /** In an IDE tab: the session bar's content, drawn in the field's bottom row (#41) beside the voice and the round button. */
   bar?: ReactNode;
+  /** Active subagents tray docked above the reply field (docs/mockups/ledge-subagents-dock.html, Variant A). */
+  dock?: ReactNode;
 }
 
-/** The reply area under the thread (session.tsx `replyArea`): the pinned request, then the field, or a note saying why
+/** The reply area under the thread (session.tsx `replyArea`): the active subagents dock, the pinned request, then the field, or a note saying why
  *  there is none (offline, read only, a subagent's page). The draft lives in the shell's memory, written at each keystroke. */
-export function Reply({ session, helper, asker, since, decisions, memory, memoKey: key, notify, dispatch, focusOnArrival, keys, onReadPlan, onTerminal, client, modelChip = true, ide = false, bar }: ReplyProps): JSX.Element {
+export function Reply({ session, helper, asker, since, decisions, memory, memoKey: key, notify, dispatch, focusOnArrival, keys, onReadPlan, onTerminal, client, modelChip = true, ide = false, bar, dock }: ReplyProps): JSX.Element {
   const { t } = useI18n();
   const tp = t.session.pending;
   const tr = t.session.reply;
@@ -282,6 +284,7 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
 
   return (
     <div className={cls('reply-area session-reply', ide && 'ide-reply')}>
+      {dock}
       {pending && <PendingCard pending={pending} asker={asker} since={since} actions={actions} relay={helper ? session.name : null} onReadPlan={onReadPlan} onTerminal={onTerminal} />}
       {offline ? (
         <div className="reply-note offline">

@@ -1028,6 +1028,16 @@ export const fr = {
     rigStopped: { title: 'Siège arrêté.', body: 'Son terminal n’existe plus : la page OpenRig montre son rig.' }, badgeStopped: 'Arrêté',
     subagent: 'Sous-agent',
     kidsPill: (n: number) => plural(n, `${n} sous-agent`, `${n} sous-agents`), kidsPillTitle: 'Voir les sous-agents dans la barre latérale',
+    /** Active subagents dock above the reply field (docs/mockups/ledge-subagents-dock.html, D1–D7). */
+    subagentsDock: {
+      label: 'Sous-agents actifs',
+      title: 'Sous-agents',
+      working: (n: number) => `${n} au travail`,
+      waiting: (n: number) => plural(n, `${n} attend`, `${n} attendent`),
+      waitsApproval: 'Attend votre accord',
+      waitsQuestion: 'Vous pose une question',
+      openPage: 'Ouvrir en pleine page'
+    },
     views: { label: 'Vue de la session', thread: 'Fil', terminal: 'Terminal', changes: 'Modifications' },
     /** The right panel (Fil | Terminal v3): « ± Modifications », then the shells. */
     panel: { label: 'Panneau : shells et modifications', resize: 'Largeur du panneau', max: 'Agrandir le panneau', unmax: 'Réduire le panneau' },

@@ -84,7 +84,7 @@ async function toTerminal(user: ReturnType<typeof userEvent.setup>, name: string
 }
 
 describe('the session page in an IDE tab', () => {
-  it('#47: the « Sous-agents » card and the bar\'s pill count the subagents still at work only; none at work, neither shows; the thread keeps them all', async () => {
+  it('#47 + D2/D4: the subagents dock lists live subagents only (no duplicate card or in-field pill); none at work, it disappears; the thread keeps them all', async () => {
     const T = '2026-11-27T10:00:00.000Z';
     const helperRow = (id: string, agentType: string, state: 'working' | 'exited') => ({ kind: 'helper' as const, id, at: T, turn: 1, task: `Tâche ${id}`, agentType, state });
     const done = Array.from({ length: 12 }, (_, i) => ({ id: `d${i}`, kind: 'Finished', task: `Tâche d${i}`, state: 'exited' as const, finishedAt: T }));
@@ -94,19 +94,19 @@ describe('the session page in an IDE tab', () => {
     act(() => d.thread('otto', [{ kind: 'prompt', id: 'p', at: T, turn: 1, text: 'Va' }, ...done.map(h => helperRow(h.id, 'Finished', 'exited')), helperRow('stop', 'Stopped', 'exited'), helperRow('live', 'Planner', 'working')]));
     await user.click(tree.getByRole('button', { name: /^Otto/ }));
     await waitFor(() => expect(page()?.dataset.session).toMatch(/otto/));
-    await waitFor(() => expect(page()!.querySelector('.ide-bar-kids .n')?.textContent).toBe('1'));
-    const card = () => [...page()!.querySelectorAll<HTMLElement>('.cw-side .cw-card')].find(c => c.querySelector('summary')?.textContent?.startsWith('Sous-agents'));
-    await waitFor(() => expect(card()).toBeTruthy());
-    expect([...card()!.querySelectorAll('.cw-row-name')].map(x => x.textContent)).toEqual(['Planner']);
-    // The last one finishes: no pill, no card, as for a session that never started one.
-    act(() => d.upsert(fakeSession('otto', { name: 'Otto', cwd: '/w/ledge', state: 'idle', helpers: [...done, { id: 'live', kind: 'Planner', task: 'Tâche live', state: 'exited', finishedAt: T }] })));
-    await waitFor(() => expect(page()!.querySelector('.ide-bar-kids')).toBeNull());
-    expect(card()).toBeUndefined();
-    // It was the summary's only card: an empty summary is not drawn, so the thread comes back to the centre.
+    // Active subagents appear in SubagentsDock above the composer; no duplicate in the composer bar or right summary (D4).
+    const dock = () => page()!.querySelector<HTMLElement>('.sa-dock');
+    await waitFor(() => expect(dock()).not.toBeNull());
+    expect([...dock()!.querySelectorAll('.sa-row-name')].map(x => x.textContent)).toEqual(['Planner']);
+    expect(page()!.querySelector('.ide-bar-kids')).toBeNull();
     expect(page()!.querySelector('.cw-side')).toBeNull();
+    // The last one finishes: the dock disappears, while the thread keeps every launched helper row.
+    act(() => d.upsert(fakeSession('otto', { name: 'Otto', cwd: '/w/ledge', state: 'idle', helpers: [...done, { id: 'live', kind: 'Planner', task: 'Tâche live', state: 'exited', finishedAt: T }] })));
+    await waitFor(() => expect(dock()).toBeNull());
+    expect(page()!.querySelectorAll('.cw-helper').length).toBe(14);
   });
 
-  it('lot 3 follow-up (option A): no heading row even with subagents, a relief, tags or on Terminal; the bar and the tab menu say them', async () => {
+  it('lot 3 follow-up (option A) + D4: no heading row; thread shows SubagentsDock, Terminal restores the bar pill', async () => {
     const T = '2026-11-06T10:00:00.000Z';
     const { d, tree, user } = await mount({ stream: true });
     act(() => d.upsert(fakeSession('otto', { name: 'Otto', cwd: '/w/ledge', state: 'working', branch: 'feat/x', helpers: [{ id: 'h1', kind: 'Explore', task: 'Lire', state: 'working' }],
@@ -114,7 +114,8 @@ describe('the session page in an IDE tab', () => {
     act(() => d.thread('otto', [{ kind: 'prompt', id: 'p', at: T, turn: 1, text: '[synapse-obs] story=ST7-123 objectif=analyse\nRegarde' }]));
     await user.click(tree.getByRole('button', { name: /^Otto/ }));
     await waitFor(() => expect(page()?.dataset.session).toMatch(/otto/));
-    await waitFor(() => expect(page()!.querySelector('.ide-bar-kids')).not.toBeNull());
+    await waitFor(() => expect(page()!.querySelector('.sa-dock')).not.toBeNull());
+    expect(page()!.querySelector('.ide-bar-kids')).toBeNull();
     expect(page()!.querySelector('.pane-heading')).toBeNull();
     const bar = page()!.querySelector<HTMLElement>('.ide-bar')!;
     expect(bar.querySelector('.ide-bar-relief')).toHaveTextContent('relève : bilan demandé');
@@ -122,6 +123,9 @@ describe('the session page in an IDE tab', () => {
     expect(bar.querySelector('.ide-bar-chip.tm')).toBeNull();
     await toTerminal(user, 'Otto');
     await waitFor(() => expect(page()!.querySelector('.ide-bar-chip.tm')).toHaveTextContent('wsl'));
+    // On Terminal (no composer/dock), the bar pill returns (D4).
+    expect(page()!.querySelector('.sa-dock')).toBeNull();
+    expect(page()!.querySelector('.ide-bar-kids')).not.toBeNull();
     expect(page()!.querySelector('.pane-heading')).toBeNull();
     // The agent's screen has no footer: the tab's >_ says its state and its pane.
     await waitFor(() => expect(page()!.querySelector('.agent-view')).not.toBeNull());
