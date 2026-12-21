@@ -1,4 +1,4 @@
-import { normalizePath, PROJECT_COLORS, projectOf, type FoundRepo, type Project, type ProjectColor, type Projects, type Session } from '@ledge/protocol';
+import { normalizePath, PROJECT_COLORS, projectOf, sameOrigin, type FoundRepo, type Project, type ProjectColor, type Projects, type Session } from '@ledge/protocol';
 
 /** One machine's answer to `repos.scan`, as the app gathers them; only `ok` machines are proposed. `label`: the machine's name, for the texts. */
 export interface ScanOf { machine: string; label: string; status: 'ok' | 'offline' | 'outdated'; repos: FoundRepo[]; truncated: boolean }
@@ -79,8 +79,24 @@ function survey(input: Input) {
 }
 type Survey = ReturnType<typeof survey>;
 
+/** Issue #160: the group with, after its own repositories, the free clones of the same repositories (same origin) on the other
+ *  machines or folders, each with its reason: « Laisser Ledge faire » keeps them at once. */
+function withClones(g: Group, s: Survey): Group {
+  const has = new Set(g.repos.map(r => at(r.machine, r.path)));
+  const remotes = unique(g.repos.flatMap(r => { const rm = s.scanned.find(x => x.machine === r.machine && x.path === r.path)?.remote; return rm ? [rm] : []; }));
+  const clones: ProposedRepo[] = [];
+  for (const remote of remotes) {
+    const rs = s.free.filter(r => !has.has(at(r.machine, r.path)) && sameOrigin(r.remote, remote));
+    if (!rs.length) continue;
+    const why: Why = { kind: 'remote', remote, machines: unique([...g.repos, ...rs].filter(r => sameOrigin(s.scanned.find(x => x.machine === r.machine && x.path === r.path)?.remote, remote)).map(r => s.label(r.machine))) };
+    for (const r of rs) { has.add(at(r.machine, r.path)); clones.push({ machine: r.machine, path: r.path, why }); }
+  }
+  return clones.length ? { ...g, repos: [...g.repos, ...clones] } : g;
+}
+
 /** The finished proposal: target's name, colour and description, else the given colour; its summary and pid. */
-function finish(g: Group, projects: readonly Project[], color: ProjectColor, s: Survey, sessions: readonly Session[]): Proposal {
+function finish(group: Group, projects: readonly Project[], color: ProjectColor, s: Survey, sessions: readonly Session[]): Proposal {
+  const g = withClones(group, s);
   const target = g.targetId === undefined ? undefined : projects.find(p => p.id === g.targetId);
   const names = g.file.map(id => sessions.find(x => x.id === id)?.name ?? id);
   const summary: Summary = { repos: g.repos.length, machines: unique(g.repos.map(r => s.label(r.machine))), ...(target ? { target: target.name } : {}), agents: names };

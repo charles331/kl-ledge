@@ -311,3 +311,20 @@ describe('proposeFor', () => {
     expect(proposeFor({ name: 'paper', file: ['local:otto'] }, proposeProjects(taken), taken)).toBeNull();
   });
 });
+
+// Issue #160: « Laisser Ledge faire » keeps at once the clones of the same repository on the other machines.
+describe('clones of the same repository (#160)', () => {
+  const pc: ScanOf = { machine: 'local', label: 'PC', status: 'ok', truncated: false, repos: [{ path: '/home/me/atelier', branch: 'main', remote: 'github.com/kl/core' }] };
+  const vm: ScanOf = { machine: 'vm', label: 'VM', status: 'ok', truncated: false, repos: [
+    { path: '/srv/code', branch: 'main', remote: 'github.com/KL/core' },
+    { path: '/srv/other', branch: 'main', remote: 'github.com/dev/core' }
+  ] };
+  const vmInput = { projects: { projects: [], rules: [] }, scans: [pc, vm], sessions: [] };
+  it('adds the clone a typed name did not find, with its reason, and never a fork', () => {
+    const p = proposeFor({ name: 'Atelier', file: [] }, proposeProjects(vmInput), vmInput)!;
+    expect(p.repos).toEqual([
+      { machine: 'local', path: '/home/me/atelier', why: { kind: 'name', word: 'atelier' } },
+      { machine: 'vm', path: '/srv/code', why: { kind: 'remote', remote: 'github.com/kl/core', machines: ['PC', 'VM'] } }
+    ]);
+  });
+});
