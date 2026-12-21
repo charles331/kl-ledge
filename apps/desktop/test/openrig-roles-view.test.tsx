@@ -11,21 +11,22 @@ import { DEVELOPER, FILES, ROLES } from './openrig-roles-fixture';
 afterEach(() => { cleanup(); forgetRoleFiles(); });
 
 /** A client whose daemon answers the roles from the fixture (and `roleError` / `listError` when given). */
-function fake(o: { listError?: string; details?: Record<string, RoleDetail>; state?: OpenRigState } = {}) {
+function fake(o: { listError?: string; details?: Record<string, RoleDetail>; state?: OpenRigState; roles?: typeof ROLES } = {}) {
   const listeners = new Set<(m: ServerMessage) => void>(), sent: ClientMessage[] = [];
   const emit = (m: ServerMessage) => queueMicrotask(() => act(() => listeners.forEach(f => f(m))));
   const client = {
     send: (m: ClientMessage) => {
       sent.push(m);
-      if (m.type === 'openrig.roles') emit({ type: 'openrig.roleList', requestId: m.requestId, machineId: 'local', roles: o.listError ? [] : ROLES, openrigVersion: '0.7.7', ...(o.listError ? { error: o.listError } : {}) });
+      if (m.type === 'openrig.roles') emit({ type: 'openrig.roleList', requestId: m.requestId, machineId: 'local', roles: o.listError ? [] : o.roles ?? ROLES, openrigVersion: '0.7.7', ...(o.listError ? { error: o.listError } : {}) });
       if (m.type === 'openrig.role') { const d = (o.details ?? { u1: DEVELOPER })[m.roleId]; emit({ type: 'openrig.roleDetail', requestId: m.requestId, machineId: 'local', roleId: m.roleId, ...(d ? { role: d } : { error: 'role_not_found' }) }); }
       if (m.type === 'openrig.roleFile') emit({ type: 'openrig.roleFileContent', requestId: m.requestId, machineId: 'local', roleId: m.roleId, path: m.path, ...(FILES[m.path] !== undefined ? { content: FILES[m.path], size: FILES[m.path]!.length } : { error: 'missing' }) });
       if (m.type === 'openrig.status' && o.state) emit({ type: 'openrig.state', requestId: m.requestId, machineId: 'local', state: o.state });
     },
     onMessage: (f: (m: ServerMessage) => void) => { listeners.add(f); return () => { listeners.delete(f); }; }
   } as unknown as DaemonClient;
-  return { client, sent };
+  return { client, sent, listeners };
 }
+const listenersOf = (f: { listeners: Set<(m: ServerMessage) => void> }) => f.listeners;
 const MACHINES = [{ id: 'local', label: 'Local', ready: true, status: 'open', recents: [], sessions: [], launcher: null }] as unknown as MachineState[];
 const mount = (client: DaemonClient, props: { role?: string; seat?: string; section?: 'rigs' | 'roles' } = {}, dispatch = vi.fn()) =>
   render(<LangProvider lang="fr"><OpenRigPage client={client} machines={MACHINES} section="roles" {...props} dispatch={dispatch} /></LangProvider>);
@@ -46,6 +47,40 @@ describe('the Roles view', () => {
     expect(screen.getByText(/= dépôt ~\/Workspace\/ledge\/openrig\/agents\/developer\/agent.yaml · identique/)).toBeInTheDocument();
     // Read-only: no button changes a spec.
     expect(screen.queryByRole('button', { name: /Modifier|Enregistrer|Supprimer/ })).toBeNull();
+  });
+
+  it('#163: the coordinator’s role can be edited and saved; other roles stay read-only', async () => {
+    const COORD_MD = '/home/u/.ledge/rigs/ledge/agents/coordinator/guidance/role.md';
+    const coordSummary = { ...ROLES[0]!, id: 'c1', name: 'ledge-coordinator', path: '/home/u/.ledge/rigs/ledge/agents/coordinator/agent.yaml', seatRefs: [{ rig: 'ledge', logicalId: 'coord.agent', session: 'coord-agent@ledge' }] };
+    const coordMd = { ...DEVELOPER.profiles[0]!.startup[0]!, absolutePath: COORD_MD } as typeof DEVELOPER.profiles[0]['startup'][0];
+    const COORD: RoleDetail = { ...DEVELOPER, summary: coordSummary, file: { path: coordSummary.path, copies: [] }, role: { ...DEVELOPER.role!, absolutePath: COORD_MD },
+      profiles: [{ ...DEVELOPER.profiles[0]!, startup: [coordMd] }], seats: [] };
+    FILES[COORD_MD] = '# Ledge, le coordinateur';
+    const f = fake({ details: { c1: COORD, u1: DEVELOPER }, roles: [coordSummary, ...ROLES] });
+    const written: string[] = [];
+    const send = f.client.send.bind(f.client);
+    (f.client as { send: (m: ClientMessage) => void }).send = (m: ClientMessage) => {
+      send(m);
+      if (m.type === 'openrig.role.write') { written.push(m.text); FILES[COORD_MD] = m.text; queueMicrotask(() => act(() => listenersOf(f).forEach(l => l({ type: 'openrig.role.written', requestId: m.requestId, machineId: 'local', ok: true } as ServerMessage)))); }
+    };
+    mount(f.client, { role: 'c1' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier' }));
+    const box = await screen.findByRole('textbox', { name: 'guidance/role.md' });
+    expect(box).toHaveValue('# Ledge, le coordinateur');
+    await userEvent.clear(box);
+    await userEvent.type(box, '# Ledge, revu');
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(written).toEqual(['# Ledge, revu']);
+    expect(f.sent.find(m => m.type === 'openrig.role.write')).toMatchObject({ type: 'openrig.role.write', machineId: 'local', text: '# Ledge, revu' });
+    expect(await screen.findByRole('button', { name: 'Modifier' })).toBeInTheDocument();
+    delete FILES[COORD_MD];
+  });
+  it('#163: a role that is not the coordinator’s has no « Modifier »', async () => {
+    const f = fake();
+    mount(f.client, { role: 'u1' });
+    expect(await screen.findByRole('heading', { name: 'Rôle : développeur de ledge-dev' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Modifier' })).toBeNull();
+    expect(screen.getByText('Lecture seule')).toBeInTheDocument();
   });
 
   it('marks each parameter with its provenance: here, inherited, not declared, unknown', async () => {

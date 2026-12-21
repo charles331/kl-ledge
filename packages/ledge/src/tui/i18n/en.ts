@@ -40,7 +40,7 @@ export const en: Messages = {
     raw: 'raw', replyTo: name => `reply to ${name}`,
     retry: 'retry'
   },
-  overview: { rigsGroup: 'RIGS', kernelGroup: 'KERNEL', 
+  overview: { rigsGroup: 'RIGS', kernelGroup: 'KERNEL', coordinationGroup: 'COORDINATION', 
     rigSeat: (rig, role) => `rig ${rig} · ${role}`,
     projects: 'Projects', exchanges: 'Messages', terminal: name => `Terminal · ${name}`,
     noSession: 'No session. Press + to start one.', noPreview: 'No preview.', noExchange: 'No message yet.',
@@ -224,14 +224,15 @@ export const en: Messages = {
   openrig: {
     operatorKey: 'operator', operatorHint: 'O: talk to it', operatorNotYet: 'Ledge does not follow the operator’s session yet: try again in a few seconds.',
     activity: (a) => ({ running: 'working', idle: 'available', unknown: '—' } as Record<string, string>)[a] ?? a,
-    title: 'OpenRig', daemon: 'Daemon', kernel: 'Kernel', rigs: 'Rigs',
-    machine: 'machine', toggle: 'start/stop', restart: 'restart', unfold: 'unfold', daemonKey: 'daemon', kernelKey: 'kernel',
+    title: 'OpenRig', daemon: 'Daemon', kernel: 'Kernel', coordination: 'Coordination', rigs: 'Rigs',
+    machine: 'machine', toggle: 'start/stop', restart: 'restart', unfold: 'unfold', daemonKey: 'daemon', kernelKey: 'kernel', coordinationKey: 'coordination',
     daemonState: { running: 'running', stopped: 'stopped', stale: 'stopped uncleanly', unknown: 'unknown' },
     kernelState: { ready: 'ready', starting: 'starting', stopped: 'stopped', skipped: 'no kernel', absent: 'absent', unknown: 'unknown' },
     look: { running: 'running', starting: 'starting', attention: 'needs a look', stopped: 'stopped' },
     daemonMeta: (port, pid) => [port ? `127.0.0.1:${port}` : '', pid ? `pid ${pid}` : ''].filter(Boolean).join(' · '),
     restoreHint: '↻ on start: rigs brought back',
     kernelHint: 'the operator that helps start a rig',
+    coordinationHint: 'Ledge, who spreads the work across your teams',
     seats: (running, total) => `${running}/${total}`,
     attention: n => `${n} ${plural(n, 'seat needs', 'seats need')} attention`,
     since: uptime => `up ${uptime}`, snapshot: s => `snapshot ${s}`,
@@ -245,7 +246,7 @@ export const en: Messages = {
     confirmTitle: 'Confirm',
     confirm: what => `${what}?`,
     what: {
-      'daemon.stop': 'Stop the OpenRig daemon', 'daemon.restart': 'Restart the OpenRig daemon', 'kernel.stop': 'Stop the kernel', 'kernel.restart': 'Restart the kernel',
+      'daemon.stop': 'Stop the OpenRig daemon', 'daemon.restart': 'Restart the OpenRig daemon', 'kernel.stop': 'Stop the kernel', 'kernel.restart': 'Restart the kernel', 'coordinator.stop': 'Stop the coordination', 'coordinator.restart': 'Restart the coordination',
       'rig.stop': rig => `Stop the rig “${rig}”`, 'rig.restart': rig => `Restart the rig “${rig}”`
     },
     busy: (names, n) => (n ? `${n} working ${plural(n, 'agent stops', 'agents stop')}: ${names}.` : 'No agent at work.'),

@@ -850,6 +850,8 @@ export function createPhoneGateway(deps: {
   /** OpenRig's state as a phone may hold it: no spec file path, no daemon pid nor message (which may hold a path), within the phone's bounds. */
   const phoneRigState = (st: OpenRigState): PhoneOpenRigState => ({
     installed: st.installed, ...(st.version !== undefined ? { version: st.version } : {}), kernel: st.kernel, at: st.at,
+    // #163: who receives the requests, and the coordinator's rig (no path in either).
+    ...(st.receiver !== undefined ? { receiver: st.receiver } : {}), ...(st.coordinator !== undefined ? { coordinator: st.coordinator } : {}),
     daemon: { state: st.daemon.state, ...(st.daemon.port !== undefined ? { port: st.daemon.port } : {}), ...(st.daemon.startedAt !== undefined ? { startedAt: st.daemon.startedAt } : {}) },
     rigs: st.rigs.slice(0, PHONE_RIGS_MAX).map(({ specPath: _p, ...r }) => ({ ...r, nodes: r.nodes.slice(0, PHONE_RIG_SEATS_MAX) }))
   });

@@ -209,6 +209,18 @@ describe('rig.act and rig.seats', () => {
     expect(code('rig.act', { kind: 'kernel.start' }, ctx())).toBe('unknown');
     expect(code('rig.act', { kind: 'kernel.start' }, withRigs({ installed: false }))).toBe('unknown');
   });
+  it('#163: rig.act on the coordinator checks its state; stop and restart cut its seat', () => {
+    const coord = { id: 'c', name: 'ledge', status: 'running', lifecycleState: 'running', seats: 1, running: 1, attention: 0, uptime: '1h', snapshot: null,
+      nodes: [{ ...seat('coord.agent'), session: 'coord-agent@ledge' }] };
+    const running = withRigs({ coordinator: { state: 'ready' }, rigs: [...RIGS.rigs, coord] });
+    expect(code('rig.act', { kind: 'coordinator.stop' }, withRigs({ coordinator: { state: 'stopped' } }))).toBe('not_running');
+    expect(code('rig.act', { kind: 'coordinator.stop' }, withRigs())).toBe('not_running');
+    expect(code('rig.act', { kind: 'coordinator.start' }, running)).toBe('running');
+    expect(ok('rig.act', { kind: 'coordinator.start' }, withRigs({ coordinator: { state: 'stopped' } }))).toMatchObject({ args: { kind: 'coordinator.start' }, risk: 'reversible' });
+    const restart = ok('rig.act', { kind: 'coordinator.restart' }, running);
+    expect(restart).toMatchObject({ risk: 'destructive', cuts: ['coord-agent@ledge'], vars: { kind: 'coordinator.restart', rig: 'ledge', seats: 'coord-agent', seatCount: '1' } });
+    expect(actionMessage(restart, 'r1')).toEqual({ type: 'openrig.act', requestId: 'r1', action: { kind: 'coordinator.restart' } });
+  });
   it('rig.act takes only a rig\'s or the kernel\'s power: never the daemon, a rig.* always names its rig, a kernel.* never', () => {
     const args = actionById('rig.act')!.args;
     expect(args.safeParse({ kind: 'daemon.stop' }).success).toBe(false);

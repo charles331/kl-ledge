@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Ledge — Missions : quatre propositions de mise en page</title>
+<style>
+  /* Atelier skin tokens (docs/mockups/ide-atelier/atelier.css), resolved for the dark theme and base #221f1b. */
+  :root {
+    --at-base: #221f1b; --at-coral: #f27a63; --at-coral-ink: #2a1712;
+    --pane: oklch(from var(--at-base) l min(c, .04) h);
+    --side: oklch(from var(--pane) calc(l - .018) c h);
+    --well: oklch(from var(--pane) calc(l - .04) c h);
+    --bench: oklch(from var(--pane) calc(l - .068) calc(c * .9) h);
+    --card: oklch(from var(--pane) calc(l + .04) c h);
+    --raise: oklch(from var(--pane) calc(l + .075) c h);
+    --ink: oklch(from var(--pane) .95 calc(c * .9 + .004) h);
+    --ink2: oklch(from var(--pane) .69 calc(c + .004) h);
+    --line: oklch(from var(--ink) l c h / .09);
+    --line2: oklch(from var(--ink) l c h / .17);
+    --coral: var(--at-coral);
+    --success: #34d399; --warning: #fbbf24; --info: #60a5fa; --new: #a78bfa; --danger: #f87171;
+    --r-sm: 8px; --r-md: 10px; --r-lg: 12px; --gap: 6px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d0c0b; color: var(--ink); font: 13px/19px 'Geist', system-ui, sans-serif; padding: 28px 32px 70px; }
+  .mono { font-family: 'Geist Mono', ui-monospace, monospace; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  .lead { color: var(--ink2); max-width: 1100px; margin: 0 0 14px; }
+  .lead b { color: var(--ink); font-weight: 500; }
+  .legend { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); margin-bottom: 18px; }
+  .legend i { width: 18px; height: 12px; border: 1.5px dashed var(--new); border-radius: 3px; }
+  .newmark { outline: 1.5px dashed var(--new); outline-offset: 3px; }
+  h2.shot { font-size: 14px; margin: 34px 0 4px; }
+  p.cap { color: var(--ink2); font-size: 12.5px; margin: 0 0 12px; max-width: 1100px; }
+
+  /* ---------- The IDE frame ---------- */
+  .ide { width: 1440px; height: 860px; background: var(--bench); border-radius: 14px; border: 1px solid var(--line); display: grid; grid-template-rows: 38px 1fr 30px; overflow: hidden; box-shadow: 0 30px 80px #0008; }
+  .tb { display: flex; align-items: center; gap: 12px; padding: 0 12px; color: var(--ink2); font-size: 12px; }
+  .tb .lights { display: flex; gap: 7px; } .tb .lights i { width: 11px; height: 11px; border-radius: 50%; background: var(--raise); }
+  .tb .brand { color: var(--ink); font-weight: 600; }
+  .tb .search { margin: 0 auto; width: 420px; height: 26px; border-radius: 13px; background: var(--side); display: flex; align-items: center; padding: 0 13px; gap: 8px; }
+  .tb .mach { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); display: inline-block; flex: none; }
+  .body { display: grid; grid-template-columns: 52px 330px 1fr 312px; gap: var(--gap); padding-right: var(--gap); min-height: 0; }
+  .act { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 4px; }
+  .act button { position: relative; width: 38px; height: 38px; border-radius: 10px; border: 0; background: none; color: var(--ink2); display: grid; place-items: center; cursor: pointer; }
+  .act button svg { width: 19px; height: 19px; }
+  .act button.on { background: color-mix(in srgb, var(--coral) 18%, transparent); color: var(--coral); }
+  .act .bub { position: absolute; top: 3px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--coral); color: var(--at-coral-ink); font: 600 10px/16px 'Geist Mono', monospace; }
+  .act .sp { flex: 1; }
+  .panel { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .panel.side { background: var(--side); }
+  .ph { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; font-weight: 600; font-size: 12.5px; }
+  .ph .fill { flex: 1; }
+  .ph .ghost { font-weight: 400; color: var(--ink2); font-size: 12px; }
+  .scroll { overflow: auto; min-height: 0; flex: 1; }
+  .status { display: flex; align-items: center; gap: 8px; padding: 0 10px; font-size: 11.5px; color: var(--ink2); }
+  .spill { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 9px; border-radius: 10px; background: var(--side); }
+  .status .fill { flex: 1; }
+
+  /* ---------- Explorer: missions and their tasks ---------- */
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 12px 10px; }
+  .chip { height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid var(--line2); background: none; color: var(--ink2); font: 500 11.5px 'Geist', sans-serif; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  .chip.on { background: var(--raise); color: var(--ink); border-color: transparent; }
+  .chip .n { font-family: 'Geist Mono', monospace; font-size: 10.5px; }
+  .chip.mine .n { color: var(--coral); }
+  .mis { margin: 0 8px 8px; border-radius: var(--r-md); background: var(--pane); border: 1px solid var(--line); }
+  .mis-h { display: flex; align-items: center; gap: 8px; padding: 9px 10px 4px; }
+  .mis-h b { font-weight: 600; font-size: 12.5px; }
+  .mis-h .rig { white-space: nowrap; color: var(--ink2); font: 11px 'Geist Mono', monospace; margin-left: auto; }
+  .prog { display: flex; align-items: center; gap: 8px; padding: 0 10px 6px; font-size: 11px; color: var(--ink2); }
+  .bar { flex: 1; height: 4px; border-radius: 2px; background: var(--raise); overflow: hidden; display: flex; }
+  .bar i { display: block; height: 100%; }
+  .row { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; font-size: 12.5px; cursor: pointer; border-top: 1px solid var(--line); }
+  .row:hover { background: color-mix(in srgb, var(--raise) 50%, transparent); }
+  .row.sel { background: var(--raise); }
+  .row .t { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row.sel .t { font-weight: 600; }
+  .row time { color: var(--ink2); font: 11px 'Geist Mono', monospace; }
+  .st { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .st.mine { background: var(--coral); box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 25%, transparent); }
+  .st.run { background: var(--info); }
+  .st.blk { background: var(--warning); }
+  .st.done { background: transparent; border: 1.5px solid var(--success); }
+  .st.upd { background: var(--new); }
+  .pill { font: 500 10px 'Geist Mono', monospace; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line2); white-space: nowrap; color: var(--ink2); }
+  .pill.mine { border-color: var(--coral); background: var(--coral); color: var(--at-coral-ink); }
+  .pill.q { border-color: color-mix(in srgb, var(--warning) 50%, var(--line)); color: var(--warning); }
+  .pill.i { border-color: color-mix(in srgb, var(--info) 50%, var(--line)); color: var(--info); }
+  .pill.u { border-color: color-mix(in srgb, var(--new) 50%, var(--line)); color: var(--new); }
+  .pill.ok { border-color: color-mix(in srgb, var(--success) 50%, var(--line)); color: var(--success); }
+  .newreq { margin: 4px 12px 12px; height: 30px; border-radius: var(--r-sm); border: 1px dashed var(--line2); background: none; color: var(--ink2); font: 500 12px 'Geist', sans-serif; cursor: pointer; }
+
+  /* ---------- The task, its chain and its thread ---------- */
+  .task-h { padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
+  .crumb { color: var(--ink2); font-size: 11.5px; display: flex; gap: 6px; align-items: center; }
+  .crumb .mono { font-size: 11px; }
+  .task-h h3 { margin: 6px 0 8px; font-size: 17px; line-height: 23px; font-weight: 600; }
+  .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--ink2); }
+  .meta .sep { opacity: .4; }
+  .chain { display: flex; align-items: center; gap: 0; margin-top: 12px; }
+  .hop { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-radius: var(--r-sm); background: var(--side); border: 1px solid var(--line); min-width: 0; }
+  .hop b { font-size: 12px; font-weight: 600; }
+  .hop span { white-space: nowrap; font: 10.5px 'Geist Mono', monospace; color: var(--ink2); }
+  .hop.now { border-color: var(--coral); background: color-mix(in srgb, var(--coral) 10%, var(--side)); }
+  .hop.now b { color: var(--coral); }
+  .hop.done b::before { content: '✓ '; color: var(--success); }
+  .arrow { flex: none; width: 16px; height: 1px; background: var(--line2); position: relative; }
+  .arrow::after { content: ''; position: absolute; right: 0; top: -3px; border: 3.5px solid transparent; border-left-color: var(--line2); }
+  .thread { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .ev { display: grid; grid-template-columns: 28px 1fr; gap: 10px; }
+  .av { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-weight: 600; font-size: 12px; background: var(--raise); color: var(--ink); }
+  .av.me { background: color-mix(in srgb, var(--coral) 22%, var(--raise)); color: var(--coral); }
+  .av.sys { background: none; border: 1px dashed var(--line2); color: var(--ink2); font-size: 11px; }
+  .ev-h { display: flex; gap: 7px; align-items: center; font-size: 12px; color: var(--ink2); }
+  .ev-h strong { color: var(--ink); font-weight: 600; }
+  .ev-h time { margin-left: auto; font: 11px 'Geist Mono', monospace; }
+  .ev p { margin: 4px 0 0; font-size: 13px; line-height: 19px; }
+  .ev.sysline { grid-template-columns: 28px 1fr; align-items: center; }
+  .ev.sysline p { margin: 0; color: var(--ink2); font-size: 12px; }
+  .ask { margin-top: 8px; border-radius: var(--r-lg); border: 1px solid color-mix(in srgb, var(--coral) 55%, var(--line)); background: color-mix(in srgb, var(--coral) 6%, var(--card)); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .ask.answered { border-color: var(--line); background: var(--card); }
+  .ask h4 { margin: 0; font-size: 14px; font-weight: 600; }
+  .ask .q + .q { border-top: 1px solid var(--line); padding-top: 10px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .opt { height: 28px; padding: 0 11px; border-radius: var(--r-sm); border: 1px solid var(--line2); background: none; color: var(--ink); font: 500 12px 'Geist', sans-serif; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .opt.rec::after { content: 'recommandé'; font: 500 9.5px 'Geist Mono', monospace; color: var(--success); }
+  .opt.pick { background: var(--coral); border-color: var(--coral); color: var(--at-coral-ink); }
+  .opt.pick::after { color: var(--at-coral-ink); }
+  .ans { font-size: 12.5px; color: var(--ink2); } .ans b { color: var(--ink); font-weight: 500; }
+  .evid { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .evid a { display: inline-flex; gap: 5px; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--side); color: var(--ink); font: 11px 'Geist Mono', monospace; text-decoration: none; }
+  .note { margin-top: 6px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--side); font-size: 12.5px; border-left: 2px solid var(--new); }
+
+  .composer { margin: 0 14px 14px; border-radius: var(--r-lg); border: 1px solid var(--line2); background: var(--well); }
+  .tabs { display: flex; gap: 2px; padding: 6px 6px 0; }
+  .tabs button { height: 26px; padding: 0 10px; border-radius: 7px; border: 0; background: none; color: var(--ink2); font: 500 12px 'Geist', sans-serif; cursor: pointer; }
+  .tabs button.on { background: var(--raise); color: var(--ink); }
+  .composer textarea { width: 100%; min-height: 54px; border: 0; background: none; color: var(--ink); font: 13px/19px 'Geist', sans-serif; padding: 8px 12px; resize: none; outline: none; }
+  .composer .foot { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px 12px; font-size: 11.5px; color: var(--ink2); }
+  .composer .foot .fill { flex: 1; }
+  .send { height: 28px; padding: 0 12px; border-radius: var(--r-sm); border: 0; background: var(--coral); color: var(--at-coral-ink); font: 600 12px 'Geist', sans-serif; cursor: pointer; }
+  .send.sec { background: var(--raise); color: var(--ink); }
+
+  /* ---------- Right panel: the mission ---------- */
+  .sec { padding: 4px 14px 14px; }
+  .sec h5 { margin: 6px 0 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); font-weight: 500; }
+  .slice { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); font-size: 12.5px; }
+  .slice:nth-child(odd) { background: var(--side); }
+  .slice .c { margin-left: auto; font: 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .seat { display: flex; align-items: center; gap: 8px; font-size: 12.5px; height: 26px; }
+  .seat .mono { color: var(--ink2); font-size: 11px; margin-left: auto; }
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 8px; font-size: 12px; }
+  .kv dt { color: var(--ink2); } .kv dd { margin: 0; }
+
+  /* ---------- Small shots below ---------- */
+  .row2 { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; }
+  .gate { width: 560px; background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+  .gate .gh { padding: 14px 16px 6px; display: flex; gap: 10px; align-items: center; }
+  .gate .gh b { font-size: 14px; }
+  .gate .gb { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; }
+  .gate .gb p { margin: 0; color: var(--ink2); }
+  .flow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .flow div { background: var(--side); border-radius: var(--r-sm); padding: 8px 10px; }
+  .flow div b { display: block; font-size: 12px; margin-bottom: 2px; }
+  .flow div span { color: var(--ink2); font-size: 11.5px; }
+  .warn { border-radius: var(--r-sm); padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--line)); background: color-mix(in srgb, var(--warning) 7%, var(--card)); font-size: 12px; }
+  .acts { display: flex; gap: 6px; }
+  .btn { height: 28px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--line2); background: none; color: var(--ink); font: 500 12px 'Geist', sans-serif; }
+  .btn.p { background: var(--coral); border-color: var(--coral); color: var(--at-coral-ink); }
+  .island { width: 420px; border-radius: 22px; background: #000; color: #fff; padding: 12px 16px; display: flex; gap: 12px; align-items: center; box-shadow: 0 10px 30px #0009; }
+  .island .av { background: #222; color: #fff; }
+  .island .t { flex: 1; font-size: 12.5px; line-height: 17px; } .island .t span { color: #aaa; display: block; font-size: 11.5px; }
+  .island button { height: 26px; padding: 0 11px; border-radius: 13px; border: 0; background: var(--coral); color: var(--at-coral-ink); font: 600 12px 'Geist', sans-serif; }
+
+  .notes { max-width: 1100px; margin-top: 40px; border-top: 1px solid var(--line); padding-top: 18px; color: var(--ink2); }
+  .notes h3 { color: var(--ink); font-size: 14px; margin: 22px 0 8px; }
+  .notes li { margin: 5px 0; }
+  .notes b { color: var(--ink); font-weight: 500; }
+  .notes code { font: 11.5px 'Geist Mono', monospace; color: var(--ink); background: var(--side); padding: 1px 5px; border-radius: 4px; }
+  table.t { border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+  table.t td, table.t th { border-bottom: 1px solid var(--line); padding: 6px 12px 6px 0; text-align: left; vertical-align: top; }
+  table.t th { color: var(--ink); font-weight: 500; }
+
+  /* ---------- Variants page ---------- */
+  .vtabs { display: flex; gap: 8px; margin: 6px 0 14px; flex-wrap: wrap; }
+  .vtab { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; width: 260px; padding: 10px 12px; border-radius: var(--r-lg); border: 1px solid var(--line2); background: var(--pane); color: var(--ink); cursor: pointer; text-align: left; font: inherit; }
+  .vtab b { font-size: 13px; } .vtab span { font-size: 11.5px; color: var(--ink2); line-height: 16px; }
+  .vtab.on { border-color: var(--coral); background: color-mix(in srgb, var(--coral) 9%, var(--pane)); }
+  .vtab.on b { color: var(--coral); }
+  .why { max-width: 1440px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0 0; }
+  .why div { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; font-size: 12.5px; color: var(--ink2); }
+  .why div b { display: block; color: var(--ink); font-weight: 600; margin-bottom: 4px; font-size: 12px; }
+  .ide.v .body { grid-template-columns: 52px 1fr; }
+  .stage { min-height: 0; display: flex; gap: var(--gap); position: relative; }
+  .stage > .panel { flex: 1; }
+
+  /* A · Inbox */
+  .inbox { flex: 0 0 420px !important; }
+  .grp { padding: 10px 14px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); display: flex; gap: 6px; }
+  .grp .n { font-family: 'Geist Mono', monospace; letter-spacing: 0; }
+  .grp.mine .n { color: var(--coral); }
+  .mail { display: grid; grid-template-columns: 10px 1fr auto; gap: 2px 10px; padding: 9px 14px; border-top: 1px solid var(--line); cursor: pointer; align-items: center; }
+  .mail:hover { background: color-mix(in srgb, var(--raise) 50%, transparent); }
+  .mail.sel { background: var(--raise); }
+  .mail .t { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mail.unread .t { font-weight: 600; }
+  .mail time { font: 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .mail .sub { grid-column: 2 / 4; display: flex; gap: 6px; align-items: center; font-size: 11.5px; color: var(--ink2); white-space: nowrap; overflow: hidden; }
+  .mtag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--side); color: var(--ink); font: 500 10.5px 'Geist Mono', monospace; }
+  .quick { display: flex; gap: 5px; grid-column: 2 / 4; margin-top: 5px; }
+  .quick .opt { height: 24px; font-size: 11.5px; padding: 0 9px; }
+  .ctx { display: flex; gap: 14px; align-items: center; padding: 8px 18px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink2); background: var(--side); }
+  .ctx .bar { max-width: 160px; }
+
+  /* B · Kanban */
+  .kan { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--gap); min-width: 0; }
+  .col { background: var(--side); border: 1px solid var(--line); border-radius: var(--r-lg); display: flex; flex-direction: column; min-height: 0; }
+  .col-h { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px; font-weight: 600; font-size: 12.5px; }
+  .col-h .n { font: 500 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .col.mine .col-h { color: var(--coral); }
+  .col.mine { border-color: color-mix(in srgb, var(--coral) 35%, var(--line)); }
+  .col-b { padding: 0 8px 8px; display: flex; flex-direction: column; gap: 6px; overflow: auto; }
+  .kc { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+  .kc:hover { border-color: var(--line2); }
+  .kc.sel { border-color: var(--coral); }
+  .kc .t { font-size: 12.5px; font-weight: 500; line-height: 17px; }
+  .kc .f { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--ink2); }
+  .kc .f time { margin-left: auto; font-family: 'Geist Mono', monospace; }
+  .kc .why2 { font-size: 11.5px; color: var(--warning); }
+  .kbar { display: flex; gap: 6px; align-items: center; padding: 2px 2px 8px; flex-wrap: wrap; }
+  .drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 600px; background: var(--pane); border: 1px solid var(--line2); border-radius: var(--r-lg); box-shadow: -20px 0 50px #0007; display: flex; flex-direction: column; overflow: hidden; z-index: 2; }
+  .drawer .x { position: absolute; top: 10px; right: 12px; border: 0; background: var(--raise); color: var(--ink); width: 26px; height: 26px; border-radius: 7px; cursor: pointer; }
+
+  /* C · Cockpit */
+  .cock { flex: 1; overflow: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); }
+  .strip { display: flex; gap: 8px; overflow: auto; padding-bottom: 2px; }
+  .sc { flex: 0 0 330px; border-radius: var(--r-lg); border: 1px solid color-mix(in srgb, var(--coral) 50%, var(--line)); background: color-mix(in srgb, var(--coral) 6%, var(--card)); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+  .sc .t { font-weight: 600; font-size: 13px; line-height: 18px; }
+  .sc .f { font-size: 11.5px; color: var(--ink2); display: flex; gap: 6px; align-items: center; }
+  .sc .opts { margin-top: 2px; } .sc .opt { height: 24px; font-size: 11.5px; padding: 0 9px; }
+  .h2 { font-size: 12px; font-weight: 600; color: var(--ink2); text-transform: uppercase; letter-spacing: .06em; display: flex; gap: 8px; align-items: center; }
+  .mgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .mc { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .mc-h { display: flex; gap: 8px; align-items: center; } .mc-h b { font-size: 14px; } .mc-h .rig { margin-left: auto; font: 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .steps { display: flex; gap: 3px; }
+  .steps div { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--ink2); min-width: 0; }
+  .steps i { height: 5px; border-radius: 3px; background: var(--raise); display: block; }
+  .steps .done i { background: var(--success); } .steps .active i { background: var(--info); } .steps .blocked i { background: var(--warning); }
+  .steps span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mrow { display: flex; gap: 8px; align-items: center; font-size: 12.5px; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+  .mrow:hover { background: var(--raise); }
+  .mrow .t { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mrow time { font: 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .faces { display: flex; gap: 4px; align-items: center; font-size: 11.5px; color: var(--ink2); }
+  .face { width: 22px; height: 22px; border-radius: 6px; background: var(--raise); display: grid; place-items: center; font-size: 11px; font-weight: 600; color: var(--ink); position: relative; }
+  .face::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--card); background: var(--info); }
+  .face.blk::after { background: var(--warning); }
+
+  /* D · Mission thread */
+  .mlist { flex: 0 0 280px !important; }
+  .mi { padding: 10px 14px; border-top: 1px solid var(--line); cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+  .mi:hover { background: color-mix(in srgb, var(--raise) 50%, transparent); }
+  .mi.sel { background: var(--raise); }
+  .mi .h { display: flex; gap: 6px; align-items: center; font-weight: 600; font-size: 12.5px; }
+  .mi .h .pill { margin-left: auto; }
+  .mi .bar { flex: none; }
+  .mi .s { font-size: 11.5px; color: var(--ink2); }
+  .tl { padding: 16px 22px; display: flex; flex-direction: column; gap: 14px; position: relative; }
+  .tl-task { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ink2); margin: 6px 0 -4px; }
+  .tl-task::before, .tl-task::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+  .tl-task b { color: var(--ink); font-weight: 500; }
+  .mside { flex: 0 0 290px !important; }
+</style></head><body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-proj" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 5.5h5l1.5 2H17v8H3z"/></symbol>
+  <symbol id="i-rig" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 2.5 16.5 6v8L10 17.5 3.5 14V6z"/></symbol>
+  <symbol id="i-mis" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="4" height="14" rx="1.2"/><rect x="8.5" y="3" width="4" height="9" rx="1.2"/><rect x="14" y="3" width="3" height="6" rx="1.2"/></symbol>
+  <symbol id="i-rout" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.5 2"/></symbol>
+  <symbol id="i-task" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5.5h12M4 10h12M4 14.5h7"/></symbol>
+  <symbol id="i-set" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.5"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></symbol>
+</svg>
+
+<h1>Missions : quatre façons de ranger le même écran</h1>
+<p class="lead">Mêmes données et même circuit qu'en <a href="ledge-openrig-gate-missions.html" style="color:var(--coral)">proposition 0</a> (trois volets : missions, tâche, suivi) : tout ce qu'OpenRig t'adresse arrive par la passerelle Ledge, et tu réponds, commentes ou relances dans la tâche. Ce qui change, c'est <b>l'entrée principale</b> de l'écran : ta boîte, les statuts, les missions, ou l'histoire d'une mission. Tout est cliquable : tâches, cartes, options, onglets du champ.</p>
+
+<div class="vtabs" id="vtabs"></div>
+
+<div class="ide v">
+  <div class="tb">
+    <span class="lights"><i></i><i></i><i></i></span><span class="brand">Ledge</span>
+    <div class="search">⌕ <span>Chercher une mission, une tâche, un siège…</span></div>
+    <span class="mach"><span class="dot"></span>Laptop</span>
+  </div>
+  <div class="body">
+    <nav class="act">
+      <button title="Projets"><svg><use href="#i-proj"/></svg></button>
+      <button title="Rigs"><svg><use href="#i-rig"/></svg></button>
+      <button class="on" title="Missions"><svg><use href="#i-mis"/></svg><span class="bub">3</span></button>
+      <button title="Routines"><svg><use href="#i-rout"/></svg></button>
+      <button title="Tâches"><svg><use href="#i-task"/></svg></button>
+      <span class="sp"></span>
+      <button title="Réglages"><svg><use href="#i-set"/></svg></button>
+    </nav>
+    <div class="stage" id="stage"></div>
+  </div>
+  <div class="status">
+    <span class="spill"><span class="dot"></span>Passerelle Ledge · relay (pull) · OpenRig 0.8.1</span>
+    <span class="spill">dernier reçu 14:02 · 0 en attente d'accusé</span>
+    <span class="fill"></span>
+    <span class="spill">jde · personne par défaut</span>
+  </div>
+</div>
+<div class="why" id="why"></div>
+
+<div class="notes">
+  <h3>Comparaison rapide</h3>
+  <table class="t">
+    <tr><th></th><th>Ce qu'on voit d'abord</th><th>Répondre</th><th>Suivre une mission</th><th>Coût en plus de la proposition 0</th></tr>
+    <tr><td><b>0 · Trois volets</b></td><td>Les missions, avec leurs tâches</td><td>Dans la tâche ouverte</td><td>Volet de droite, toujours visible</td><td>—</td></tr>
+    <tr><td><b>A · Boîte</b></td><td>Ce qui t'attend, trié par urgence</td><td>Depuis la liste (réponse rapide) ou dans la tâche</td><td>Bandeau au-dessus du fil</td><td>Faible : une liste, un fil</td></tr>
+    <tr><td><b>B · Tableau</b></td><td>Les statuts de tout, d'un coup d'œil</td><td>Dans un tiroir à droite</td><td>Filtre par mission</td><td>Moyen : colonnes, tiroir</td></tr>
+    <tr><td><b>C · Cockpit</b></td><td>Les missions et leur avancement, et une bande « À toi »</td><td>Sur la bande (réponse rapide) ou dans le tiroir</td><td>Cartes de mission, étapes et sièges</td><td>Moyen : vue d'ensemble, tiroir</td></tr>
+    <tr><td><b>D · Fil de mission</b></td><td>L'histoire d'une mission, de bout en bout</td><td>Dans le fil, à l'endroit de la question</td><td>C'est l'écran lui-même</td><td>Plus élevé : fusionner les fils de toutes les lignes</td></tr>
+  </table>
+  <h3>Ma recommandation</h3>
+  <ul>
+    <li><b>A · Boîte</b> pour l'entrée par défaut : ton besoin premier est de ne rater aucune question et d'y répondre vite. C'est la plus simple à construire et elle remplace sans heurt Rigs › Demandes et les décisions de Tâches.</li>
+    <li>Avec <b>C · Cockpit</b> comme seconde vue (un bouton « Vue d'ensemble » en haut de la boîte) pour suivre toutes les missions et leurs statuts.</li>
+    <li>Tout ce qui est en dessous du choix de mise en page (passerelle, D1–D5) reste valable tel que décrit en proposition 0.</li>
+  </ul>
+</div>
+<script>
+const T = {
+  t1: { mission: 'm1', slice: 'miniatures', id: 'q-8f21', state: 'mine', kind: 'décision', urgent: true, title: 'Fusionner la PR #12 (miniatures) maintenant ?', from: 'Rex', seat: 'review@hold-dev', age: '3 min',
+    chain: [['Max','operator@kernel','done'],['Nova','orch-lead@hold-dev','done'],['Otto','dev-build@hold-dev','done'],['Rex','review@hold-dev','done'],['Toi','jde@external','now']],
+    thread: [
+      ['sys', null, '11:45', 'Nova a passé la PR #12 en relecture à review@hold-dev.'],
+      ['ag', 'Otto', '11:40', 'Implémenté : les miniatures se génèrent au premier scan, en tâche de fond, 256 px. PR ouverte.', ['fix/thumbs-first-scan','PR #12','a3c91e0']],
+      ['me', 'Toi', '12:05', 'Pense à vérifier le cas d\'un dossier de 10 000 photos.', null, 'comment'],
+      ['ag', 'Rex', '13:58', 'Relu. Testé sur 10 000 photos : 41 s, mémoire stable. CI verte. Une seule remarque mineure, corrigée.'],
+      ['ask', 'Rex', '13:59', [['Fusionner la PR #12 maintenant ?', ['Fusionner','Attendre la maquette du tiroir','Non, d\'abord les tests Mica'], 0]]],
+    ] },
+  t2: { mission: 'm1', slice: 'miniatures', id: 'q-8f02', state: 'run', kind: 'travail', title: 'Générer les miniatures au premier scan', from: 'Max', seat: 'dev-build@hold-dev', age: '2 h',
+    chain: [['Max','operator@kernel','done'],['Nova','orch-lead@hold-dev','done'],['Otto','dev-build@hold-dev','now']],
+    thread: [
+      ['sys', null, '09:12', 'Max a confié la tâche à orch-lead@hold-dev.'],
+      ['sys', null, '09:20', 'Nova l\'a passée à dev-build@hold-dev.'],
+      ['ag', 'Otto', '11:40', 'PR #12 ouverte, en relecture chez Rex.', ['PR #12']],
+    ] },
+  t3: { mission: 'm1', slice: 'tests', id: 'q-8f33', state: 'blk', kind: 'travail', title: 'Tests d\'intégration Mica', from: 'Nova', seat: 'qa@hold-dev', age: '40 min', blocked: 'Attend ta décision sur la PR #12',
+    chain: [['Nova','orch-lead@hold-dev','done'],['Ada','qa@hold-dev','now']],
+    thread: [
+      ['sys', null, '13:20', 'Bloquée sur q-8f21 (« Fusionner la PR #12 maintenant ? »), qui t\'attend.'],
+      ['ag', 'Ada', '13:21', 'Je démarre dès que les miniatures sont sur la branche du lot.'],
+    ] },
+  t4: { mission: 'm2', slice: 'tiroir', id: 'q-77a0', state: 'mine', kind: 'question', title: 'Le badge du tiroir : à gauche ou à droite du titre ?', from: 'Ida', seat: 'design@ledge-dev', age: '12 min',
+    chain: [['Max','operator@kernel','done'],['Ida','design@ledge-dev','done'],['Toi','jde@external','now']],
+    thread: [
+      ['ag', 'Ida', '13:50', 'Les deux tiennent dans la largeur. À gauche, il se lit avant le titre ; à droite, il s\'aligne avec le compteur.', ['ledge-thread-drawer.html']],
+      ['ask', 'Ida', '13:50', [['Le badge du tiroir : où ?', ['À gauche','À droite'], 0]]],
+    ] },
+  t5: { mission: 'm2', slice: 'relecture', id: 'q-7790', state: 'upd', kind: 'point d\'étape', title: 'Relecture de la maquette du fil : 2 remarques', from: 'Lu', seat: 'review@ledge-dev', age: '25 min',
+    chain: [['Lu','review@ledge-dev','done'],['Toi','jde@external','now']],
+    thread: [
+      ['ag', 'Lu', '13:37', 'Deux remarques : le bloc de code dépasse à 1280 px ; le bouton voix n\'a pas de libellé. Ida les reprend, rien à décider.'],
+    ] },
+  t6: { mission: 'm2', slice: 'fil', id: 'q-7701', state: 'done', kind: 'travail', title: 'Corriger le saut de ligne des blocs', from: 'Max', seat: 'dev@ledge-dev', age: 'hier',
+    chain: [['Max','operator@kernel','done'],['Pim','dev@ledge-dev','done'],['Lu','review@ledge-dev','done']],
+    thread: [
+      ['ag', 'Pim', 'hier', 'Corrigé et testé.', ['fix/thread-wrap','b71f0c2']],
+      ['ag', 'Lu', 'hier', 'Relu : OK, rien à reprendre.'],
+      ['sys', null, 'hier', 'Livrée : fusionnée dans la branche du lot.'],
+    ] },
+  t7: { mission: 'm3', slice: 'opérations', id: 'q-9c10', state: 'mine', kind: 'escalade', title: 'codex@ledge-dev attend une permission : git push', from: 'OpenRig', seat: 'codex@ledge-dev', age: '1 min',
+    chain: [['Kernel','watchdog@kernel','done'],['Toi','jde@external','now']],
+    thread: [
+      ['sys', null, '14:01', 'Le siège codex@ledge-dev est arrêté sur une demande de permission depuis 4 min.'],
+      ['ag', 'OpenRig', '14:01', 'Commande demandée : git push origin fix/proxy-compose. Le siège travaillait sur « Garder le proxy dans le compose de test ».'],
+      ['ask', 'OpenRig', '14:01', [['Que réponds-tu au siège ?', ['Autoriser une fois','Refuser'], -1]]],
+    ] },
+};
+const M = {
+  m1: { name: 'Hold · lot 1', rig: 'hold-dev', slices: [['spec','done','3/3'],['miniatures','active','4/5'],['tests','blocked','0/2'],['watcher','draft','—']], prog: [40,30,10],
+    seats: [['Nova','orch-lead','run'],['Otto','dev-build','run'],['Rex','review','run'],['Ada','qa','blk']], branch: 'lot-1', since: '20 déc.' },
+  m2: { name: 'Ledge · fil de session #258', rig: 'ledge-dev', slices: [['fil','done','6/6'],['tiroir','active','1/3'],['relecture','active','1/1']], prog: [60,20,0],
+    seats: [['Ida','design','run'],['Pim','dev','run'],['Lu','review','run']], branch: 'docs/thread-ux', since: '10 nov.' },
+  m3: { name: 'Kernel · opérations', rig: 'kernel', slices: [['opérations','active','1']], prog: [0,50,0],
+    seats: [['Max','operator','run'],['Watchdog','watchdog','run']], branch: '—', since: 'toujours' },
+};
+
+const V = [
+  ['A', 'A · Boîte', 'Ce qui t\'attend d\'abord, comme une boîte de réception. Réponse rapide depuis la liste.',
+    [['Pour qui', 'Tu passes vider ta boîte entre deux choses : une question, une réponse, suivante.'], ['Force', 'Zéro clic pour voir ce qui t\'attend ; les boutons d\'options sont dans la liste.'], ['Limite', 'La vue d\'ensemble des missions se réduit à un bandeau.']]],
+  ['B', 'B · Tableau', 'Quatre colonnes de statut, toutes missions confondues. La tâche s\'ouvre dans un tiroir.',
+    [['Pour qui', 'Tu veux voir où en est tout le travail, d\'un coup d\'œil, comme un kanban.'], ['Force', 'Les blocages et ce qui t\'attend sautent aux yeux ; filtre par mission en un clic.'], ['Limite', 'Peu de place pour le fil ; le tiroir masque une partie du tableau.']]],
+  ['C', 'C · Cockpit', 'Une bande « À toi » en haut, puis une carte par mission : étapes, sièges, tâches.',
+    [['Pour qui', 'Tu pilotes plusieurs missions et veux leur avancement, sans perdre les questions.'], ['Force', 'L\'avancement de chaque mission est visible ; répondre reste à portée.'], ['Limite', 'Plus dense ; avec beaucoup de missions il faut faire défiler.']]],
+  ['D', 'D · Fil de mission', 'Une mission à la fois, racontée comme une conversation : toutes ses lignes dans un seul fil.',
+    [['Pour qui', 'Tu suis une mission de près et veux comprendre le pourquoi de chaque étape.'], ['Force', 'Le contexte complet autour de chaque question, comme dans le fil de Max.'], ['Limite', 'Moins bon pour trier ce qui t\'attend sur plusieurs missions.']]],
+];
+let variant = 'A', sel = 't1', mode = 'answer', drawerOpen = false, kanMission = 'all', curMission = 'm1';
+const stName = { mine: 'À toi', run: 'En cours', blk: 'Bloquée', done: 'Livrée', upd: 'Point d\'étape' };
+const kindPill = k => ({ 'décision': 'q', 'question': 'q', 'escalade': 'q', 'point d\'étape': 'u', 'travail': 'i' }[k] || '');
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const short = m => ({ m1: 'Hold lot 1', m2: 'Ledge #258', m3: 'Kernel' })[m];
+
+function ev(e, t) {
+  const [type, who, time, x, extra] = e;
+  if (type === 'sys') return `<div class="ev sysline"><span class="av sys">↳</span><p>${esc(x)} <span class="mono" style="font-size:11px;margin-left:6px">${time}</span></p></div>`;
+  if (type === 'ask') {
+    const open = t.state === 'mine';
+    return `<div class="ev"><span class="av">${who[0]}</span><div><div class="ev-h"><strong>${who}</strong><span class="mono">${t.seat}</span><span class="pill ${kindPill(t.kind)}">${t.kind}</span>${t.urgent?'<span class="pill mine">urgent</span>':''}<time>${time}</time></div>
+      <div class="ask ${open?'':'answered'}">${x.map(([q, opts, rec]) => `<div class="q"><h4>${esc(q)}</h4><div class="opts">${opts.map((o,i) => `<button class="opt ${i===rec?'rec':''}">${esc(o)}</button>`).join('')}</div></div>`).join('')}
+      <div class="ans">Ou réponds avec tes mots dans le champ : ta réponse part telle quelle à <b>${who}</b> et le débloque.</div></div></div></div>`;
+  }
+  const me = type === 'me';
+  return `<div class="ev"><span class="av ${me?'me':''}">${who[0]}</span><div><div class="ev-h"><strong>${who}</strong>${me ? '<span class="pill">commentaire</span>' : `<span class="mono">${t.chain.find(c=>c[0]===who)?.[1] || t.seat}</span>`}<time>${time}</time></div>
+    ${me ? `<div class="note">${esc(x)}</div>` : `<p>${esc(x)}</p>`}
+    ${extra ? `<div class="evid">${extra.map(a => `<a href="#">${esc(a)}</a>`).join('')}</div>` : ''}</div></div>`;
+}
+function composer(t) {
+  const tabs = t.state === 'mine' ? [['answer','Répondre'],['comment','Commenter'],['relaunch','Relancer']] : [['comment','Commenter'],['relaunch','Relancer']];
+  if (!tabs.some(x => x[0] === mode)) mode = tabs[0][0];
+  const ph = { answer: `Ta réponse à ${t.from}…`, comment: 'Une note pour l\'équipe : elle reste dans le fil et ne débloque rien…', relaunch: 'Une nouvelle demande, liée à celle-ci…' }[mode];
+  const btn = { answer: 'Répondre et débloquer', comment: 'Commenter', relaunch: 'Envoyer la demande' }[mode];
+  const foot = { answer: `part vers ${t.seat}`, comment: 'visible par l\'équipe', relaunch: `nouvelle ligne vers ${t.seat}` }[mode];
+  return `<div class="composer"><div class="tabs">${tabs.map(([k,l]) => `<button class="${k===mode?'on':''}" data-m="${k}">${l}</button>`).join('')}</div>
+    <textarea placeholder="${ph}"></textarea><div class="foot"><span>${foot}</span><span class="fill"></span><button class="send ${mode==='answer'?'':'sec'}">${btn}</button></div></div>`;
+}
+function head(t, withChain = true) {
+  const m = M[t.mission];
+  return `<div class="task-h"><div class="crumb">${m.name}<span>›</span>${t.slice}<span>›</span><span class="mono">${t.id}</span></div>
+    <h3>${esc(t.title)}</h3>
+    <div class="meta"><span class="st ${t.state}"></span><b style="color:var(--ink);font-weight:500">${stName[t.state]}</b><span class="sep">·</span><span class="pill ${kindPill(t.kind)}">${t.kind}</span><span class="sep">·</span>de ${t.from}<span class="sep">·</span><span class="mono">${t.seat}</span><span class="sep">·</span>${t.age}${t.blocked ? `<span class="sep">·</span><span style="color:var(--warning)">${t.blocked}</span>` : ''}</div>
+    ${withChain ? `<div class="chain">${t.chain.map(([n,s,st],i) => `${i?'<span class="arrow"></span>':''}<div class="hop ${st}"><b>${n}</b><span>${s}</span></div>`).join('')}</div>` : ''}</div>`;
+}
+const taskPane = t => `${head(t)}<div class="scroll"><div class="thread">${t.thread.map(e => ev(e, t)).join('')}</div></div>${composer(t)}`;
+const quickOpts = t => { const a = t.thread.find(e => e[0] === 'ask'); return a ? `<div class="opts">${a[3][0][1].map((o,i) => `<button class="opt ${i===a[3][0][2]?'rec':''}">${esc(o)}</button>`).join('')}</div>` : ''; };
+const order = { mine: 0, blk: 1, run: 2, upd: 3, done: 4 };
+const sorted = () => Object.entries(T).sort((a,b) => order[a[1].state]-order[b[1].state]);
+const prog = m => `<div class="bar"><i style="width:${m.prog[0]}%;background:var(--success)"></i><i style="width:${m.prog[1]}%;background:var(--info)"></i><i style="width:${m.prog[2]}%;background:var(--warning)"></i></div>`;
+
+/* A · Inbox */
+function vA() {
+  const t = T[sel], m = M[t.mission];
+  const groups = [['mine','À toi'],['upd','Pour info'],['blk','Bloquées'],['run','En cours'],['done','Livrées']];
+  const list = groups.map(([s,l]) => {
+    const ts = sorted().filter(([,x]) => x.state === s); if (!ts.length) return '';
+    return `<div class="grp ${s==='mine'?'mine':''}">${l}<span class="n">${ts.length}</span></div>` + ts.map(([k,x]) => `
+      <div class="mail ${k===sel?'sel':''} ${x.state==='mine'||x.state==='upd'?'unread':''}" data-t="${k}">
+        <span class="st ${x.state}"></span><span class="t">${esc(x.title)}</span><time>${x.age}</time>
+        <div class="sub"><span class="mtag">${short(x.mission)}</span>${x.from} · <span class="mono">${x.seat}</span>${x.urgent?'<span class="pill mine">urgent</span>':''}${x.blocked?`<span style="color:var(--warning)">attend ta décision</span>`:''}</div>
+        ${x.state==='mine' && k!==sel ? `<div class="quick">${quickOpts(x).replace('<div class="opts">','').replace(/<\/div>$/,'')}</div>` : ''}
+      </div>`).join('');
+  }).join('');
+  return `<section class="panel side inbox"><div class="ph">À traiter<span class="fill"></span><span class="ghost">toutes les missions ▾</span></div><div class="scroll">${list}</div><button class="newreq">+ Nouvelle demande à l'équipe</button></section>
+    <section class="panel"><div class="ctx"><b style="color:var(--ink)">${m.name}</b><span class="mono">${m.rig}</span>${prog(m)}<span>${m.slices.map(s=>s[0]+' '+s[2]).join(' · ')}</span><span style="margin-left:auto">Vue d'ensemble ↗</span></div>${taskPane(t)}</section>`;
+}
+/* B · Kanban */
+function vB() {
+  const cols = [['mine','À toi'],['run','En cours'],['blk','Bloquées'],['done','Livrées']];
+  const inM = x => kanMission === 'all' || x.mission === kanMission;
+  const filt = `<div class="kbar"><button class="chip ${kanMission==='all'?'on':''}" data-km="all">Toutes les missions</button>${Object.keys(M).map(k => `<button class="chip ${kanMission===k?'on':''}" data-km="${k}">${M[k].name}</button>`).join('')}</div>`;
+  const board = cols.map(([s,l]) => {
+    const ts = sorted().filter(([,x]) => (x.state === s || (s==='run' && x.state==='upd')) && inM(x));
+    return `<div class="col ${s==='mine'?'mine':''}"><div class="col-h"><span class="st ${s}"></span>${l}<span class="n">${ts.length}</span></div><div class="col-b">${ts.map(([k,x]) => `
+      <div class="kc ${drawerOpen&&k===sel?'sel':''}" data-t="${k}"><span class="t">${esc(x.title)}</span>
+        ${x.blocked?`<span class="why2">${x.blocked}</span>`:''}
+        <div class="f"><span class="mtag">${short(x.mission)}</span><span class="pill ${kindPill(x.kind)}">${x.kind}</span>${x.urgent?'<span class="pill mine">urgent</span>':''}<time>${x.age}</time></div>
+        <div class="f"><span class="av" style="width:18px;height:18px;font-size:10px;border-radius:5px">${x.from[0]}</span>${x.from} · <span class="mono">${x.seat}</span></div></div>`).join('')}</div></div>`;
+  }).join('');
+  return `<div style="flex:1;display:flex;flex-direction:column;min-width:0">${filt}<div class="kan">${board}</div></div>
+    ${drawerOpen ? `<aside class="drawer"><button class="x" data-close>✕</button>${taskPane(T[sel])}</aside>` : ''}`;
+}
+/* C · Cockpit */
+function vC() {
+  const mine = sorted().filter(([,x]) => x.state === 'mine');
+  const strip = mine.map(([k,x]) => `<div class="sc" data-t="${k}"><div class="f"><span class="mtag">${short(x.mission)}</span><span class="pill ${kindPill(x.kind)}">${x.kind}</span>${x.urgent?'<span class="pill mine">urgent</span>':''}<span style="margin-left:auto" class="mono">${x.age}</span></div><span class="t">${esc(x.title)}</span><div class="f">${x.from} · <span class="mono">${x.seat}</span></div>${quickOpts(x)}</div>`).join('');
+  const cards = Object.entries(M).map(([mk,m]) => {
+    const ts = sorted().filter(([,x]) => x.mission === mk);
+    const n = ts.filter(([,x]) => x.state==='mine').length;
+    return `<div class="mc"><div class="mc-h"><b>${m.name}</b>${n?`<span class="pill mine">${n} à toi</span>`:''}<span class="rig">${m.rig}</span></div>
+      <div class="steps">${m.slices.map(([s,st,c]) => `<div class="${st}"><i></i><span>${s} · ${c}</span></div>`).join('')}</div>
+      <div>${ts.map(([k,x]) => `<div class="mrow" data-t="${k}"><span class="st ${x.state}"></span><span class="t">${esc(x.title)}</span><time>${x.age}</time></div>`).join('')}</div>
+      <div class="faces">${m.seats.map(([n,,s]) => `<span class="face ${s}" title="${n}">${n[0]}</span>`).join('')}<span style="margin-left:6px">${m.seats.length} sièges · <span class="mono">${m.branch}</span></span></div></div>`;
+  }).join('');
+  return `<div class="cock"><div class="h2"><span class="st mine"></span>À toi · ${mine.length}</div><div class="strip">${strip}</div>
+    <div class="h2">Missions · ${Object.keys(M).length}<span style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400">+ Nouvelle demande à l'équipe</span></div><div class="mgrid">${cards}</div></div>
+    ${drawerOpen ? `<aside class="drawer"><button class="x" data-close>✕</button>${taskPane(T[sel])}</aside>` : ''}`;
+}
+/* D · Mission thread */
+function vD() {
+  const m = M[curMission];
+  const list = Object.entries(M).map(([mk,x]) => { const n = Object.values(T).filter(t=>t.mission===mk&&t.state==='mine').length;
+    return `<div class="mi ${mk===curMission?'sel':''}" data-mi="${mk}"><div class="h">${x.name}${n?`<span class="pill mine">${n}</span>`:''}</div>${prog(x)}<span class="s mono">${x.rig} · ${x.slices.length} étapes</span></div>`; }).join('');
+  const key = s => s === 'hier' ? '00:00' : s;
+  const evs = [];
+  Object.entries(T).filter(([,t]) => t.mission === curMission).forEach(([k,t]) => t.thread.forEach((e,i) => evs.push({ k, t, e, at: key(e[2]) + String(i).padStart(2,'0') })));
+  evs.sort((a,b) => a.at.localeCompare(b.at));
+  let last = null;
+  const tl = evs.map(({k,t,e}) => { const sep = k !== last ? `<div class="tl-task"><span class="st ${t.state}"></span><b>${esc(t.title)}</b><span class="mono">${t.id}</span></div>` : ''; last = k; return sep + ev(e, t); }).join('');
+  const open = Object.values(T).find(t => t.mission === curMission && t.state === 'mine');
+  const side = `<div class="ph">Suivi<span class="fill"></span><span class="ghost">Ouvrir le rig ↗</span></div><div class="scroll">
+    <div class="sec"><h5>Étapes</h5>${m.slices.map(([n,s,c]) => `<div class="slice"><span>${n}</span><span class="pill ${({done:'ok',active:'i',blocked:'q'})[s]||''}">${({done:'livrée',active:'active',blocked:'bloquée',draft:'brouillon'})[s]}</span><span class="c">${c}</span></div>`).join('')}</div>
+    <div class="sec"><h5>Tâches</h5>${sorted().filter(([,x])=>x.mission===curMission).map(([k,x]) => `<div class="seat"><span class="st ${x.state}"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.title)}</span></div>`).join('')}</div>
+    <div class="sec"><h5>Sièges</h5>${m.seats.map(([n,r,s]) => `<div class="seat"><span class="st ${s}"></span>${n}<span class="mono">${r}</span></div>`).join('')}</div></div>`;
+  return `<section class="panel side mlist"><div class="ph">Missions</div><div class="scroll">${list}</div></section>
+    <section class="panel"><div class="task-h"><div class="crumb"><span class="mono">${m.rig}</span><span>·</span>depuis ${m.since}<span>·</span><span class="mono">${m.branch}</span></div><h3>${m.name}</h3><div style="max-width:360px">${prog(m)}</div></div>
+      <div class="scroll"><div class="tl">${tl}</div></div>${open ? composer(open) : `<div class="composer"><div class="tabs"><button class="on">Nouvelle demande</button></div><textarea placeholder="Une demande à l'équipe de cette mission…"></textarea><div class="foot"><span>part vers l'opérateur de ${m.rig}</span><span class="fill"></span><button class="send sec">Envoyer</button></div></div>`}</section>
+    <section class="panel side mside">${side}</section>`;
+}
+
+function render() {
+  document.getElementById('vtabs').innerHTML = V.map(([k,l,d]) => `<button class="vtab ${k===variant?'on':''}" data-v="${k}"><b>${l}</b><span>${d}</span></button>`).join('');
+  document.getElementById('why').innerHTML = V.find(x => x[0] === variant)[3].map(([h,p]) => `<div><b>${h}</b>${p}</div>`).join('');
+  document.getElementById('stage').innerHTML = { A: vA, B: vB, C: vC, D: vD }[variant]();
+  document.querySelectorAll('.vtab').forEach(b => b.onclick = () => { variant = b.dataset.v; drawerOpen = false; mode = 'answer'; render(); });
+  document.querySelectorAll('[data-t]').forEach(r => r.onclick = ev2 => { if (ev2.target.closest('.opt') && !r.classList.contains('sel')) { pick(ev2.target); return; } sel = r.dataset.t; mode = T[sel].state === 'mine' ? 'answer' : 'comment'; drawerOpen = true; render(); });
+  document.querySelectorAll('[data-km]').forEach(b => b.onclick = () => { kanMission = b.dataset.km; render(); });
+  document.querySelectorAll('[data-mi]').forEach(b => b.onclick = () => { curMission = b.dataset.mi; mode = 'answer'; render(); });
+  document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { drawerOpen = false; render(); });
+  document.querySelectorAll('.tabs button[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; render(); });
+  document.querySelectorAll('.opt').forEach(b => { if (!b.closest('[data-t]')) b.onclick = () => pick(b); });
+}
+function pick(b) { b.parentElement.querySelectorAll('.opt').forEach(o => o.classList.remove('pick')); b.classList.add('pick'); }
+render();
+</script></body></html>

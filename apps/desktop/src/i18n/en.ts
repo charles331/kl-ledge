@@ -51,7 +51,7 @@ export const en: Messages = {
       outdated: (n) => `Could not move ${n}: update the local Ledge daemon, it can't keep the order yet.`,
       stale: (n) => `${n} was not moved: the list changed meanwhile. Try again.`
     },
-    rigs: 'Rigs', kernel: 'Kernel', rigOf: (name) => `The rig ${name} on the OpenRig page`, rigAsks: (n) => `${n} ${pluralEn(n, 'request', 'requests')}`, 
+    rigs: 'Rigs', kernel: 'Kernel', coordination: 'Coordination', rigOf: (name) => `The rig ${name} on the OpenRig page`, rigAsks: (n) => `${n} ${pluralEn(n, 'request', 'requests')}`, 
     label: 'Sidebar', newSession: 'New session', searchLabel: 'Search a session',
     views: 'Views', atelier: 'Atelier', projects: 'Projects', newProject: 'New project', unassigned: 'No project',
     machines: 'Machines', agents: (n) => pluralEn(n, `${n} agent`, `${n} agents`), offline: 'offline', seatStopped: 'stopped', daemonUpdating: 'daemon updating', settings: 'Settings', shortcuts: 'Keyboard shortcuts',
@@ -119,7 +119,7 @@ export const en: Messages = {
   openrig: {
     kernelSeats: 'Kernel seats', open: 'Open', openSeat: (role) => `Open ${role}’s session`, terminalSeat: 'terminal', notFollowedYet: 'Ledge follows it in a few seconds.',
     seatStatus: (st) => ({ detached: 'detached', stopped: 'stopped', starting: 'starting…' } as Record<string, string>)[st] ?? st,
-    talkToOperator: 'Talk to the operator', operatorNotYet: 'Ledge does not follow the operator’s session yet: it shows up in a few seconds.',
+    talkToOperator: 'Talk to the operator', writeToLedge: 'Write to Ledge', operatorNotYet: 'Ledge does not follow the operator’s session yet: it shows up in a few seconds.',
     seatOf: (rig, role) => (role ? `Seat ${role} of the rig ${rig}` : `Seat of the rig ${rig}`),
     title: 'OpenRig', side: 'OpenRig', refresh: 'Refresh', updated: (time) => `updated at ${time}`, version: (v) => `OpenRig ${v}`,
     machines: 'Machines', machineOffline: 'offline',
@@ -204,6 +204,8 @@ export const en: Messages = {
       seePlan: 'See the plan', planTitle: 'Plan', planEmpty: 'OpenRig described nothing.', move: (to) => `Move to ${to}`, save: 'Save', applying: 'Applying…'
     },
     roles: {
+      edit: 'Edit', save: 'Save', saving: 'Saving…', cancel: 'Cancel',
+      editErrors: { no_coordinator: 'The coordinator is not installed on this machine.', too_large: 'This role is too long: 512 KiB at most.', offline: 'This machine is offline.', outdated: 'This machine’s Ledge is too old to edit this role.', uncertain: 'The connection dropped while saving: read the role again before retrying.' } as Record<string, string>,
       views: 'Rigs or roles', rigs: 'Rigs', roles: 'Roles', crumb: 'Roles', readOnly: 'Read-only',
       searchPh: 'Role, skill, file…', searchLabel: 'Search a role',
       filters: { all: 'All', used: 'In use', mine: 'My specs', builtin: 'OpenRig' },
@@ -274,7 +276,7 @@ export const en: Messages = {
     confirm: {
       title: (what, machine) => `Stop ${what} on ${machine}?`,
       restartTitle: (what, machine) => `Restart ${what} on ${machine}?`,
-      daemon: 'the OpenRig daemon', kernel: 'the kernel', rig: (name) => `the rig “${name}”`,
+      daemon: 'the OpenRig daemon', kernel: 'the kernel', coordinator: 'the coordination', rig: (name) => `the rig “${name}”`,
       working: (n) => (n === 0 ? 'No seat is working right now.' : `${n} ${pluralEn(n, 'seat is', 'seats are')} working; work in progress stops with ${pluralEn(n, 'it', 'them')}.`),
       restartNote: 'A snapshot is taken first; each seat then resumes its conversation where its harness allows.',
       snapshot: 'Take a snapshot first (to bring it back as it is)',
@@ -859,7 +861,7 @@ export const en: Messages = {
     relievedBy: (name: string) => `relieved by ${name}`, relieves: (name: string) => `relieves ${name}`,
     refused: (why: string) => `Relief refused: ${why}`, auto: 'by Ledge'
   },
-  rooms: { rigRoom: (kind, name) => (kind === 'kernel' ? 'The OpenRig kernel’s room' : `The rig ${name}’s room`), kernel: 'Kernel', kernelWhere: 'OpenRig · operator, advisor, queue', rigWhere: (folder, project) => `rig · ${folder}${project ? ` · project ${project}` : ''}`, manageRig: 'Manage', 
+  rooms: { rigRoom: (kind, name) => (kind === 'kernel' ? (name === 'ledge' ? 'The coordination room' : 'The OpenRig kernel’s room') : `The rig ${name}’s room`), kernel: 'Kernel', coordination: 'Coordination', coordinationWhere: 'OpenRig · Ledge, coordinator', kernelWhere: 'OpenRig · operator, advisor, queue', rigWhere: (folder, project) => `rig · ${folder}${project ? ` · project ${project}` : ''}`, manageRig: 'Manage', 
     room: (name: string) => `${name} room`,
     plaqueCounts: (sessions: number) => `${sessions} ${sessions === 1 ? 'session' : 'sessions'}`,
     waiting: (n: number) => `${n} waiting`, working: (n: number) => `${n} working`,
@@ -1603,7 +1605,7 @@ export const en: Messages = {
       daemon: 'Daemon', fold: (name) => `Fold ${name}`, unfold: (name) => `Unfold ${name}`,
       stoppedTitle: 'OpenRig is stopped.', stoppedBody: 'The rigs and the kernel come back with the daemon.', startOpenrig: 'Start OpenRig',
       kernelStopped: 'Stopped with the daemon.', noOperator: 'The operator cannot help you compose a rig.',
-      whatDaemon: 'the daemon', whatKernel: 'the kernel',
+      whatDaemon: 'the daemon', whatKernel: 'the kernel', whatCoordinator: 'the coordination', coordinatorRow: 'Ledge', halfSwitch: 'Incomplete switch: the kernel is still running.',
       start: (what) => `Start ${what}`, restart: (what) => `Restart ${what}`, stop: (what) => `Stop ${what}`,
       confirmStop: 'Confirm the stop', confirmRestart: 'Confirm the restart', cancel: 'Cancel'
     },
@@ -1625,7 +1627,33 @@ export const en: Messages = {
       onStart: 'On start', relaunch: 'Relaunch the rigs that were running', noKernel: 'Start without the kernel',
       perm: 'Permissions at launch', permHint: 'The level offered when you launch a rig. Each rig keeps its own.',
       beforeStop: 'Before a stop', snapshot: 'Take a snapshot of the rig', askBusy: 'Ask for confirmation if a seat is working',
-      outputSub: 'the rig commands run from Ledge'
+      outputSub: 'the rig commands run from Ledge',
+      coord: {
+        title: 'Coordination',
+        kernelRuns: (n) => `The kernel is running (${n} ${pluralEn(n, 'seat', 'seats')}).`,
+        offer: 'You can replace it with a coordinator: a single agent, Ledge, that you set up and see here.',
+        step: 'Step', what: 'What Ledge does', state: 'State',
+        steps: [
+          { name: '1 · Create the coordinator', what: ['Installs ', 'openrig/coordinator.yaml', ' and its ', 'role.md', ', runs ', 'rig up ledge'] },
+          { name: '2 · Make it the receiver', what: ['', 'rig config set agents.operator_session coord-agent@ledge'] },
+          { name: '3 · Stop the kernel', what: ['', 'rig down kernel', ' (it stays stopped on later starts) and ', 'OPENRIG_NO_KERNEL=1', ' when the daemon starts'] },
+          { name: '4 · Check', what: ['The coordinator answers, a test row makes the round trip, the kernel does not restart'] }
+        ],
+        states: { running: 'running…', done: 'done', failed: 'failed', skipped: 'not run' },
+        runtime: 'Runtime', model: 'Model', modelPlaceholder: 'default', folder: 'Folder', folderPlaceholder: '~ (your home folder)',
+        folderHint: 'An absolute path, or nothing for your home folder.',
+        warn: ['The kernel’s seats stop. What they held (Max’s open rows) is taken over by the coordinator: Ledge lists them first and hands them over. You can go back: “Back to the kernel” runs ', 'rig up kernel --existing', ' and gives the receiver role back to Max.'],
+        rows: (n) => (n === 0 ? 'No open row of Max to hand to the coordinator' : n === 1 ? '1 open row of Max will go to the coordinator' : `${n} open rows of Max will go to the coordinator`),
+        later: 'Later', again: 'Replace with a coordinator…', replace: 'Replace the kernel', back: 'Back to the kernel', cancel: 'Cancel',
+        switching: 'Replacing…',
+        tooOld: 'Replacing the kernel needs OpenRig 0.8.1 or later.',
+        confirmReplace: (machine) => `Replace the kernel on ${machine}?`,
+        stopping: (seats) => `Stopping: ${seats}`,
+        confirmBack: (machine) => `Back to the kernel on ${machine}?`,
+        backNote: ['The coordinator stops, ', 'rig up kernel --existing', ' brings the kernel back and Max is the receiver again. Its open rows go back to Max.'],
+        incomplete: 'Incomplete switch: the kernel is still running while the coordinator receives the requests.',
+        seat: 'Ledge', seatRole: 'coordinator'
+      }
     },
     /** The “Launch a rig” modal (IDE lot 7d, mockup rigLaunchModal()). */
     launchRig: {
@@ -1665,7 +1693,7 @@ export const en: Messages = {
       level: { spec: 'Spec', auto: 'Auto', standard: 'Standard', open: 'Open', yolo: 'YOLO', locked: 'Locked' } as Record<string, string>,
       specPolicy: (p: string) => `Spec: ${p}`, noSeats: 'No known seat: nothing to set for now.', specNoPolicy: 'This rig’s spec gives no known policy.',
       nextLaunch: 'A change applies at the rig’s next launch.', mixed: 'Mixed', mixedSeat: (name: string, summary: string) => `${name}: ${summary}`,
-      errors: { daemon_stopped: 'The OpenRig daemon is stopped.', unknown_rig: 'This rig no longer exists on this machine.' } as Record<string, string>,
+      errors: { daemon_stopped: 'The OpenRig daemon is stopped.', unknown_rig: 'This rig no longer exists on this machine.', openrig_too_old: 'Replacing the kernel needs OpenRig 0.8.1 or later.', queue_unreadable: 'OpenRig’s queue cannot be read: Max’s rows cannot be listed.', install_failed: 'The coordinator’s spec could not be installed.', bad_model: 'This model name is not accepted.', round_trip: 'The coordinator did not take the test row in time.', bad_row_id: 'One of Max’s rows has a refused id.' } as Record<string, string>,
       policyErrors: {
         spec_unknown: 'Ledge cannot find this rig’s spec: “Spec” is not possible.',
         spec_no_policy: 'This rig’s spec gives no permission policy: “Spec” is not possible.',
@@ -1678,6 +1706,7 @@ export const en: Messages = {
       state: { pending: 'pending', 'in-progress': 'in progress', blocked: 'blocked' } as Record<string, string>,
       age: (a: 'now' | { n: number; unit: 'min' | 'h' | 'd' }) => (a === 'now' ? '< 1 min' : `${a.n} ${a.unit}`),
       role: 'Role', roleBody: ['OpenRig’s own rig. The ', 'operator', ' helps you compose and launch a team; the ', 'advisor', ' reviews the plans; the ', 'queue worker', ' routes queue lines between the seats.'] as readonly string[],
+      coordRoleBody: ['The coordinator: a single agent, ', 'Ledge', ', that shares the work out between your teams and receives what the kernel received.'] as readonly string[],
       talkToOperator: 'Talk to the operator', rigAbsent: (rig: string) => `The rig “${rig}” no longer exists on this machine.`, badRef: 'This tab points at no rig.'
     },
     brand: 'Ledge', searchPlaceholder: 'Session, command, task, rig…', searchKey: 'Ctrl K',

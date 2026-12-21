@@ -89,7 +89,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   const modelLists = new Map<string, { machine: string; tool: Tool }>();
   /** `session.commands` requestId -> the machine asked and the session's qualified id, so only its listing answers it (a drop or a refusal answers « offline » or « outdated »). */
   const commandLists = new Map<string, { machine: string; id: string }>();
-  type RigKind = 'status' | 'act' | 'specs' | 'launch' | 'seats' | 'roles' | 'role' | 'roleFile' | 'roleDuplicate' | 'asks' | 'answer' | 'goals' | 'goalSend' | 'goalReply' | 'missions' | 'row' | 'graph' | 'snapshots' | 'permissions' | 'queue' | 'ping';
+  type RigKind = 'status' | 'act' | 'specs' | 'launch' | 'seats' | 'roles' | 'role' | 'roleFile' | 'roleDuplicate' | 'roleWrite' | 'asks' | 'answer' | 'goals' | 'goalSend' | 'goalReply' | 'missions' | 'row' | 'graph' | 'snapshots' | 'permissions' | 'queue' | 'ping';
   type RigAsk = { machine: string; kind: RigKind; roleId?: string; path?: string; qitemId?: string; goalId?: string; replyId?: string; qitem?: string; rig?: string };
   const rigFailure = (a: RigAsk, requestId: string, machineId: string, error: 'offline' | 'outdated'): ServerMessage =>
     a.kind === 'ping' ? { type: 'pong', requestId, machineId, error }
@@ -101,6 +101,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     : a.kind === 'role' ? { type: 'openrig.roleDetail', requestId, machineId, roleId: a.roleId ?? '', error }
     : a.kind === 'roleFile' ? { type: 'openrig.roleFileContent', requestId, machineId, roleId: a.roleId ?? '', path: a.path ?? '', error }
     : a.kind === 'roleDuplicate' ? { type: 'openrig.roleDuplicated', requestId, machineId, ok: false, error }
+    : a.kind === 'roleWrite' ? { type: 'openrig.role.written', requestId, machineId, ok: false, error }
     : a.kind === 'asks' ? { type: 'openrig.asksChanged', requestId, machineId, asks: [], error }
     : a.kind === 'answer' ? { type: 'openrig.answered', requestId, machineId, qitemId: a.qitemId ?? '', ok: false, error }
     : a.kind === 'goals' ? { type: 'openrig.goalsChanged', requestId, machineId, goals: [], error }
@@ -114,10 +115,11 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     : a.kind === 'row' ? { type: 'openrig.rowState', requestId, machineId, qitem: a.qitem ?? '', error }
     : { type: 'openrig.state', requestId, machineId, error };
   /** The OpenRig writes whose end is told `uncertain` when their machine drops after they were sent (a refusal before sending stays `offline`). */
-  const SENT_WRITES: ReadonlySet<RigKind> = new Set(['answer', 'goalSend', 'goalReply', 'roleDuplicate']);
+  const SENT_WRITES: ReadonlySet<RigKind> = new Set(['answer', 'goalSend', 'goalReply', 'roleDuplicate', 'roleWrite']);
   const rigUncertain = (a: RigAsk, requestId: string, machineId: string): ServerMessage =>
     a.kind === 'answer' ? { type: 'openrig.answered', requestId, machineId, qitemId: a.qitemId ?? '', ok: false, error: 'uncertain', message: 'the machine dropped before the answer came back' }
     : a.kind === 'roleDuplicate' ? { type: 'openrig.roleDuplicated', requestId, machineId, ok: false, error: 'uncertain' }
+    : a.kind === 'roleWrite' ? { type: 'openrig.role.written', requestId, machineId, ok: false, error: 'uncertain' }
     : a.kind === 'goalSend' ? { type: 'openrig.goal.sent', requestId, machineId, goalId: a.goalId ?? '', ok: false, error: 'uncertain', message: 'the machine dropped before the answer came back' }
     : { type: 'openrig.goal.replied', requestId, machineId, goalId: a.goalId ?? '', replyId: a.replyId ?? '', ok: false, error: 'uncertain', message: 'the machine dropped before the answer came back' };
   /** `openrig.status` / `openrig.act` requestId -> the machine asked, so only its answer is emitted (a drop or a refusal answers « offline » or « outdated »). */
@@ -407,7 +409,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     if (m.type === 'attachment.stored' || m.type === 'attachment.data' || m.type === 'attachment.error') { if (attachmentAsks.get(m.requestId) === machine) { attachmentAsks.delete(m.requestId); emit(m); } return; }
     if (m.type === 'repos.found') { if (scans.get(m.requestId) === machine) { scans.delete(m.requestId); emit(m); } return; }
     if (m.type === 'openrig.state' || m.type === 'openrig.done' || m.type === 'openrig.specList' || m.type === 'openrig.launched' || m.type === 'openrig.reseated'
-      || m.type === 'openrig.roleList' || m.type === 'openrig.roleDetail' || m.type === 'openrig.roleFileContent' || m.type === 'openrig.roleDuplicated' || m.type === 'openrig.asksChanged' || m.type === 'openrig.answered'
+      || m.type === 'openrig.roleList' || m.type === 'openrig.roleDetail' || m.type === 'openrig.roleFileContent' || m.type === 'openrig.roleDuplicated' || m.type === 'openrig.role.written' || m.type === 'openrig.asksChanged' || m.type === 'openrig.answered'
       || m.type === 'openrig.goalsChanged' || m.type === 'openrig.missionsChanged' || m.type === 'openrig.goal.sent' || m.type === 'openrig.goal.replied' || m.type === 'openrig.rowState' || m.type === 'openrig.graphState' || m.type === 'openrig.snapshotList' || m.type === 'openrig.permissionList' || m.type === 'openrig.queueState' || m.type === 'pong') {
       // An answer goes out once, from the machine asked; a state that follows an action goes out from any machine.
       if (m.requestId !== undefined) { if (rigAsks.get(m.requestId)?.machine !== machine) return; rigAsks.delete(m.requestId); }
@@ -502,6 +504,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
       if (m.request === 'session.commands') { answerFailedCommands(machine, 'outdated'); return; }
       if (m.request === 'openrig.roles' || m.request === 'openrig.role' || m.request === 'openrig.roleFile') { answerFailedRigs(machine, 'outdated', ['roles', 'role', 'roleFile']); return; }
       if (m.request === 'openrig.role.duplicate') { answerFailedRigs(machine, 'outdated', ['roleDuplicate']); return; }
+      if (m.request === 'openrig.role.write') { answerFailedRigs(machine, 'outdated', ['roleWrite']); return; }
       // Likewise a daemon that predates « À toi » refuses only its asks and answers.
       if (m.request === 'openrig.asks' || m.request === 'openrig.answer') { answerFailedRigs(machine, 'outdated', ['asks', 'answer']); return; }
       if (m.request === 'openrig.goals' || m.request === 'openrig.goal.send' || m.request === 'openrig.goal.reply') { answerFailedRigs(machine, 'outdated', ['goals', 'goalSend', 'goalReply']); return; }
@@ -720,12 +723,12 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
         modelLists.set(msg.requestId, { machine, tool: msg.tool });
       }
       if (msg.type === 'openrig.status' || msg.type === 'openrig.act' || msg.type === 'openrig.specs' || msg.type === 'openrig.launch' || msg.type === 'openrig.seats'
-        || msg.type === 'openrig.roles' || msg.type === 'openrig.role' || msg.type === 'openrig.roleFile' || msg.type === 'openrig.role.duplicate' || msg.type === 'openrig.asks' || msg.type === 'openrig.answer'
+        || msg.type === 'openrig.roles' || msg.type === 'openrig.role' || msg.type === 'openrig.roleFile' || msg.type === 'openrig.role.duplicate' || msg.type === 'openrig.role.write' || msg.type === 'openrig.asks' || msg.type === 'openrig.answer'
         || msg.type === 'openrig.goals' || msg.type === 'openrig.goal.send' || msg.type === 'openrig.goal.reply' || msg.type === 'openrig.missions' || msg.type === 'openrig.row' || msg.type === 'openrig.graph' || msg.type === 'openrig.snapshots' || msg.type === 'openrig.permissions' || msg.type === 'openrig.queue' || msg.type === 'ping') {
         machine = msg.machineId ?? 'local';
         const { machineId: _m, ...rest } = msg; outgoing = rest;
         const kind: RigKind = msg.type === 'openrig.status' ? 'status' : msg.type === 'openrig.act' ? 'act' : msg.type === 'openrig.specs' ? 'specs' : msg.type === 'openrig.seats' ? 'seats'
-          : msg.type === 'openrig.roles' ? 'roles' : msg.type === 'openrig.role' ? 'role' : msg.type === 'openrig.roleFile' ? 'roleFile' : msg.type === 'openrig.role.duplicate' ? 'roleDuplicate'
+          : msg.type === 'openrig.roles' ? 'roles' : msg.type === 'openrig.role' ? 'role' : msg.type === 'openrig.roleFile' ? 'roleFile' : msg.type === 'openrig.role.duplicate' ? 'roleDuplicate' : msg.type === 'openrig.role.write' ? 'roleWrite'
           : msg.type === 'openrig.asks' ? 'asks' : msg.type === 'openrig.answer' ? 'answer'
           : msg.type === 'openrig.goals' ? 'goals' : msg.type === 'openrig.goal.send' ? 'goalSend' : msg.type === 'openrig.goal.reply' ? 'goalReply' : msg.type === 'openrig.missions' ? 'missions' : msg.type === 'openrig.row' ? 'row' : msg.type === 'openrig.graph' ? 'graph' : msg.type === 'openrig.snapshots' ? 'snapshots' : msg.type === 'openrig.permissions' ? 'permissions' : msg.type === 'openrig.queue' ? 'queue' : msg.type === 'ping' ? 'ping' : 'launch';
         const ask: RigAsk = { machine, kind, ...(msg.type === 'openrig.role' || msg.type === 'openrig.roleFile' || msg.type === 'openrig.role.duplicate' ? { roleId: msg.roleId } : {}), ...(msg.type === 'openrig.roleFile' ? { path: msg.path } : {}), ...(msg.type === 'openrig.answer' ? { qitemId: msg.qitemId } : {}),
@@ -738,6 +741,8 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
         if (needsRig && peers.get(machine)?.snapshot?.daemon?.openrigRig !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
         // #54: a daemon without the operator thread's cards would refuse them, failing every pending OpenRig ask of the machine.
         if (msg.type === 'openrig.missions' && peers.get(machine)?.snapshot?.daemon?.openrigMissions !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
+        // #163: likewise the coordinator's role write (an older daemon would refuse it, failing every pending OpenRig ask of the machine).
+        if (msg.type === 'openrig.role.write' && peers.get(machine)?.snapshot?.daemon?.openrigRoleWrite !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
         // Lot 7c: `rig.policy` has its own flag (a lot-7a daemon has `openrigRig` but would refuse the action, failing every pending ask).
         if (msg.type === 'openrig.act' && msg.action.kind === 'rig.policy' && peers.get(machine)?.snapshot?.daemon?.openrigPolicy !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
         // Lot 7d: `rig.start` with `fresh` and `ping` each have their own flag; an older daemon would drop `fresh` (and resume every seat) or not answer.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HumanAsk, PhoneSession } from '@ledge/protocol';
 import {
-  attentionOf, changeOf, closedTone, daysAgo, kernelSeatName, listedRigs, newestFirst, parseRigTime, permLevelOf, podsOf, rigDot, rigStatus, roleCounts,
+  attentionOf, changeOf, closedTone, coordinatorOf, coordinatorOn, daysAgo, isOperator, kernelSeatName, operatorName, panelStateOf, listedRigs, newestFirst, parseRigTime, permLevelOf, podsOf, rigDot, rigStatus, roleCounts,
   rowTone, runRig, seatLinks, seatName, seatState, specLevel, topSeat, workingSeats
 } from '../../src/model/rigs';
 import { kernel, ledgeDev, ledgeGraph, openrig, seat, synapse } from './openrig-fixtures';
@@ -111,5 +111,40 @@ describe('rigs model', () => {
     expect(runRig({ kind: 'act', action: { kind: 'seat.set', seat: 'dev-front@ledge-dev' } })).toBe('ledge-dev');
     expect(runRig({ kind: 'act', action: { kind: 'kernel.stop' } })).toBeNull();
     expect(runRig({ kind: 'goal' })).toBeNull();
+  });
+
+  describe('the coordinator in place of the kernel (#163)', () => {
+    const coord = () => ({ ...kernel(), id: 'c', name: 'ledge', seats: 1, running: 1, nodes: [seat('coord.agent', {}, 'ledge')] });
+    const kernelDown = () => ({ ...kernel(), status: 'stopped', lifecycleState: 'stopped', running: 0 });
+    const withCoord = () => openrig({ rigs: [kernelDown(), coord(), ledgeDev()], receiver: 'coord-agent@ledge', coordinator: { state: 'ready' }, kernel: { state: 'stopped' } });
+    it('names the operator Ledge when the coordinator is the receiver, Max otherwise', () => {
+      expect(operatorName(withCoord())).toBe('Ledge');
+      expect(operatorName(openrig())).toBe('Max');
+      expect(operatorName(openrig({ receiver: 'operator-agent@kernel' }))).toBe('Max');
+      expect(operatorName(null)).toBe('Max');
+      expect(coordinatorOn(withCoord())).toBe(true);
+      expect(coordinatorOn(openrig())).toBe(false);
+    });
+    it('the operator seat is the receiver\'s: coord.agent as well as operator.*', () => {
+      expect(isOperator('coord.agent')).toBe(true);
+      expect(isOperator('operator.agent')).toBe(true);
+      expect(isOperator('advisor.lead')).toBe(false);
+      expect(kernelSeatName({ logicalId: 'coord.agent', session: 'coord-agent@ledge' }, 'Ledge')).toBe('Ledge');
+      expect(kernelSeatName({ logicalId: 'operator.agent', session: 'operator-agent@kernel' })).toBe('Max');
+    });
+    it('the coordinator\'s rig leaves the list once it is the receiver, and says its own state', () => {
+      expect(listedRigs(withCoord()).map(r => r.name)).toEqual(['ledge-dev']);
+      expect(listedRigs(openrig({ rigs: [kernel(), coord(), ledgeDev()] })).map(r => r.name)).toEqual(['ledge', 'ledge-dev']);
+    });
+    it('a half switch (the coordinator receives, the kernel still runs) keeps the kernel in the list', () => {
+      const half = openrig({ rigs: [kernel(), coord(), ledgeDev()], receiver: 'coord-agent@ledge', coordinator: { state: 'ready' } });
+      expect(listedRigs(half).map(r => r.name)).toEqual(['kernel', 'ledge-dev']);
+      expect(coordinatorOf(half)?.name).toBe('ledge');
+      expect(coordinatorOf(withCoord())?.name).toBe('ledge');
+      expect(coordinatorOf(openrig())).toBeUndefined();
+      expect(panelStateOf(withCoord())).toBe('ready');
+      expect(panelStateOf(openrig())).toBe('ready');
+      expect(panelStateOf(openrig({ receiver: 'coord-agent@ledge' }))).toBe('unknown');
+    });
   });
 });

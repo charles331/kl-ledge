@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import { reseatRig, useOpenRig, useRigGraph, useRigPermissions, useRigQueue, useRigSnapshots } from '@ledge/fleet/openrig';
-import { KERNEL_RIG, type HumanAsk, type OpenRigAction, type OpenRigDone, type Session } from '@ledge/protocol';
+import { COORDINATOR_RIG, KERNEL_RIG, type HumanAsk, type OpenRigAction, type OpenRigDone, type Session } from '@ledge/protocol';
 import { Icon } from '@ledge/ui/ui/icons';
 import { useI18n } from '../../i18n/lang';
 import { openClick, type NavAction } from '../../nav/state';
-import { isRunning, operatorOf, targetOf } from '../../openrig/model';
+import { coordinationOf, coordinatorOffered, isRunning, operatorOf, targetOf } from '../../openrig/model';
 import { SHELL_ICONS } from '../../shell/icons';
 import { RigConfirm, useRigConfirm } from '../rigs/RigConfirm';
 import { RigQueue } from './RigQueue';
@@ -30,9 +30,11 @@ export function RigView({ client, machines, sessions, asks = NO_ASKS, machine, r
   const r = t.ide.rigTab, o = t.openrig;
   const shown = machines.find(m => m.id === machine);
   const label = shown?.label ?? machine;
-  const isKernel = name === KERNEL_RIG;
   const view = useOpenRig(client, shown?.ready ? machine : null);
   const state = view.state;
+  // #163: the coordinator's rig is the system's once it receives, and shows the kernel's variant (its role, and the way to write to it).
+  const isCoordinator = name === COORDINATOR_RIG && !!state && coordinationOf(state).mode === 'coordinator';
+  const isKernel = name === KERNEL_RIG || isCoordinator;
   const rig = state?.rigs.find(x => x.name === name);
   const error = view.error ?? (shown && !shown.ready ? 'offline' : undefined);
   const daemonUp = state?.installed === true && state.daemon.state === 'running';
@@ -57,8 +59,8 @@ export function RigView({ client, machines, sessions, asks = NO_ASKS, machine, r
     reloadAll();
   }, [stateKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const target: PowerTarget = isKernel ? { kind: 'kernel' } : { kind: 'rig', name };
-  const offered = (a: OpenRigAction): boolean => daemonUp && running && targetOf(a) === name;
+  const target: PowerTarget = isCoordinator ? { kind: 'coordinator' } : isKernel ? { kind: 'kernel' } : { kind: 'rig', name };
+  const offered = (a: OpenRigAction): boolean => daemonUp && !!state && (coordinatorOffered(state, a) ?? (running && targetOf(a) === name));
   const [prefs] = useDaemonPrefs(machine);
   const conf = useRigConfirm(view, offered, { prefs, state, sessions, asks, machine });
   const [policyError, setPolicyError] = useState<string | null>(null);
@@ -135,10 +137,10 @@ export function RigView({ client, machines, sessions, asks = NO_ASKS, machine, r
           <section className="ide-rig-block">
             <header className="ide-rig-head"><b>{r.role}</b></header>
             <div className="ide-rig-body">
-              <span className="ide-rig-sub">{r.roleBody.map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part))}</span>
+              <span className="ide-rig-sub">{(isCoordinator ? r.coordRoleBody : r.roleBody).map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part))}</span>
               <div className="ide-rig-go">
                 <button type="button" className="ide-rig-btn pri" disabled={!operator} title={operator ? undefined : o.operatorNotYet}
-                  onClick={e => operator && dispatch(openClick(operator.id, e))}>{r.talkToOperator}</button>
+                  onClick={e => operator && dispatch(openClick(operator.id, e))}>{isCoordinator ? o.writeToLedge : r.talkToOperator}</button>
               </div>
             </div>
           </section>

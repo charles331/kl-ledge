@@ -1,4 +1,4 @@
-import { daemonDown, KERNEL_RIG, type Goal, type GoalError, type OpenRigState } from '@ledge/protocol';
+import { daemonDown, operatorOf, type Goal, type GoalError, type OpenRigState } from '@ledge/protocol';
 import { log } from '../log.js';
 import { GOAL_TAG, goalOf, goalTag, parseTeam, withoutTeam } from './goalTeam.js';
 import type { RigRun } from './openrig.js';
@@ -75,10 +75,8 @@ export interface GoalsService {
   list(): Promise<GoalsList>;
 }
 
-/** Max: the kernel's `operator.agent` seat. */
-export function operatorOf(state: OpenRigState): string | null {
-  return state.rigs.find(r => r.name === KERNEL_RIG)?.nodes.find(n => n.logicalId === 'operator.agent')?.session ?? null;
-}
+/** Who receives the goals: OpenRig's receiver, else Max (`@ledge/protocol`'s rule, #163). */
+export { operatorOf };
 
 /** What `rig queue create` said: the row made (or found again on a retry), or why not. A failure after the request may have reached the
  *  daemon is `uncertain`: sending the same id again is safe. */
@@ -105,7 +103,7 @@ export function createGoals(deps: GoalsDeps): GoalsService {
     if (daemonDown(st.daemon.state)) return { error: 'openrig_stopped', message: 'OpenRig is stopped' };
     if (st.daemon.state !== 'running' || !st.daemon.port) return { error: 'unreachable', message: `OpenRig's state is ${st.daemon.state}` };
     const operator = operatorOf(st);
-    if (!operator) return { error: 'no_operator', message: 'the kernel has no operator.agent seat running' };
+    if (!operator) return { error: 'no_operator', message: 'no receiver is configured and the kernel has no operator.agent seat running' };
     return { url: `http://127.0.0.1:${st.daemon.port}`, operator };
   };
 

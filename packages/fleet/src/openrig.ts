@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { RIG_QUEUE_REFRESH_MS, RIG_ROW_REFRESH_MS } from '@ledge/protocol';
-import type { RigRow, OpenRigAction, OpenRigDone, OpenRigLaunched, OpenRigReseated, OpenRigRoleDuplicated, OpenRigRoleFileContent, OpenRigState, RigGraph, RigLaunch, RigSeatPermission, RigSnapshot, RigSpec, RoleDetail, RoleSummary } from '@ledge/protocol';
+import type { RigRow, OpenRigAction, OpenRigDone, OpenRigLaunched, OpenRigReseated, OpenRigRoleDuplicated, OpenRigRoleWritten, OpenRigRoleFileContent, OpenRigState, RigGraph, RigLaunch, RigSeatPermission, RigSnapshot, RigSpec, RoleDetail, RoleSummary } from '@ledge/protocol';
 import type { DaemonClient } from './client';
 
 /** How often a screen that shows a machine's OpenRig asks it again. */
@@ -428,6 +428,19 @@ export function duplicateRole(client: DaemonClient, machine: string, roleId: str
       off(); resolve(m);
     });
     client.send({ type: 'openrig.role.duplicate', requestId, machineId: machine, roleId, name });
+  });
+}
+
+/** Writes the coordinator's role on a machine (#163; the daemon picks the file, never the front); resolves with its end: `ok`, or `error`
+ *  (`no_coordinator`, `too_large`, `failed`, the fleet's `offline` / `outdated` / `uncertain`). */
+export function writeRole(client: DaemonClient, machine: string, text: string): Promise<OpenRigRoleWritten> {
+  const requestId = `openrig-role-write-${++next}`;
+  return new Promise(resolve => {
+    const off = client.onMessage(m => {
+      if (m.type !== 'openrig.role.written' || m.requestId !== requestId) return;
+      off(); resolve(m);
+    });
+    client.send({ type: 'openrig.role.write', requestId, machineId: machine, text });
   });
 }
 

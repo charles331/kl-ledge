@@ -44,9 +44,18 @@ const m40: Mission = {
 
 describe('#54: the operator thread\'s card', () => {
   it('only the kernel operator\'s thread has it', () => {
-    expect(isOperatorThread(operator)).toBe(true);
-    expect(isOperatorThread({ ...operator, rig: { seat: 'pilot-lead@ledge-dev', name: 'ledge-dev', role: 'pilot.lead' } } as Session)).toBe(false);
-    expect(isOperatorThread({ id: 'local:x', name: 'x' } as Session)).toBe(false);
+    expect(isOperatorThread(operator, undefined)).toBe(true);
+    expect(isOperatorThread({ ...operator, rig: { seat: 'pilot-lead@ledge-dev', name: 'ledge-dev', role: 'pilot.lead' } } as Session, undefined)).toBe(false);
+    expect(isOperatorThread({ id: 'local:x', name: 'x' } as Session, undefined)).toBe(false);
+  });
+
+  it('#163: is true for coord-agent@ledge when it is the receiver, false for Max then', () => {
+    const coord = { id: 'local:coord', name: 'Ledge', rig: { seat: 'coord-agent@ledge', name: 'ledge', role: 'coord.agent' } } as unknown as Session;
+    expect(isOperatorThread(coord, 'coord-agent@ledge')).toBe(true);
+    expect(isOperatorThread(operator, 'coord-agent@ledge')).toBe(false);
+    // No receiver (an older daemon): Max, as before.
+    expect(isOperatorThread(coord, undefined)).toBe(false);
+    expect(isOperatorThread(operator, undefined)).toBe(true);
   });
 
   it('asks its machine once shown; nothing before the answer', () => {

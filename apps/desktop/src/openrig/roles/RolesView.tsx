@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
-import { useOpenRigRole, type RolesView as RolesData } from '@ledge/fleet/openrig';
-import type { RoleDetail, RoleSeat, RoleSummary } from '@ledge/protocol';
+import { readRoleFile, useOpenRigRole, writeRole, type RolesView as RolesData } from '@ledge/fleet/openrig';
+import { COORDINATOR_ID, COORDINATOR_RIG, type RoleDetail, type RoleSeat, type RoleSummary } from '@ledge/protocol';
 import { useI18n } from '../../i18n/lang';
 import type { NavAction } from '../../nav/state';
 import { cls } from '../../shell/cls';
-import { CopyButton, Seg } from './bits';
+import { CopyButton, Seg, forgetRoleFiles } from './bits';
 import { groupRoles, pieces, profileOf, ROLE_FILTERS, roleDocs, seatKey, seatName, seatOf, tilde, type RoleFilter } from './model';
 import { ContextTab, DiffView, ParamsTab, RoleTab, YamlTab, type TabCtx } from './tabs';
 
@@ -13,7 +13,8 @@ type Tab = 'role' | 'params' | 'context' | 'yaml';
 
 /**
  * OpenRig › Rôles (docs/mockups/ledge-openrig-roles.html): the machine's roles on the left, the one chosen on the right,
- * seen from its spec or from one of its seats. Read-only: copying is the only action.
+ * seen from its spec or from one of its seats. Read-only: copying is the only action, but for the coordinator's role (#163), whose
+ * role.md the person edits here (the daemon writes it, at the one path it allows).
  */
 export function RolesView({ client, machine, machineLabel, roles, roleId, seat, refreshed = 0, dispatch }: { client: DaemonClient; machine: string; machineLabel: string; roles: RolesData; roleId?: string; seat?: string; /** Bumped by « Actualiser »: the open role is read again. */ refreshed?: number; dispatch: (a: NavAction) => void }) {
   const { t } = useI18n();
@@ -101,6 +102,44 @@ function Loading({ label }: { label: string }) {
   return <div className="orr-state" role="status"><h4><span className="or-dot or-info" />{label}</h4><div className="orr-skel" style={{ width: '80%' }} /><div className="orr-skel" style={{ width: '60%' }} /><div className="orr-skel" style={{ width: '72%' }} /></div>;
 }
 
+/** The coordinator's role (#163): the one Ledge installed under `<rigsDir>/ledge/agents/coordinator`, or the one its seat runs. */
+export const isCoordinatorRole = (d: RoleDetail): boolean =>
+  /\/ledge\/agents\/coordinator\/guidance\/role\.md$/.test(d.role?.absolutePath ?? '') || d.summary.seatRefs.some(s => s.rig === COORDINATOR_RIG && s.logicalId === COORDINATOR_ID);
+
+/** The coordinator's role.md in a text field: read when it opens, written whole by « Enregistrer ». */
+function RoleEditor({ client, machine, d, onClose }: { client: DaemonClient; machine: string; d: RoleDetail; onClose(saved: boolean): void }) {
+  const { t } = useI18n();
+  const r = t.openrig.roles;
+  const path = d.role!.absolutePath;
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void readRoleFile(client, machine, d.summary.id, path).then(f => { if (!live) return; if (f.content !== undefined) setText(f.content); else setError(r.failed(f.error ?? '')); });
+    return () => { live = false; };
+  }, [client, machine, d.summary.id, path]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async () => {
+    if (text === null) return;
+    setSaving(true); setError(null);
+    const w = await writeRole(client, machine, text);
+    setSaving(false);
+    if (w.ok) onClose(true); else setError(r.editErrors[w.error ?? ''] ?? r.failed(w.error ?? ''));
+  };
+  return (
+    <div className="orr-edit">
+      <div className="orr-rhead"><h4 className="mono">{d.role!.path}</h4><span className="orr-fill" /><span className="orr-muted mono">{tilde(path)}</span></div>
+      {text === null && !error ? <Loading label={r.loadingRole} />
+        : text !== null && <textarea className="orr-edit-ta mono" aria-label={d.role!.path} value={text} spellCheck={false} disabled={saving} onChange={e => setText(e.target.value)} />}
+      {error && <div className="orr-err-box" role="alert">{error}</div>}
+      <div className="orr-acts">
+        <button type="button" className="orr-btn orr-pri" disabled={text === null || saving} onClick={() => void save()}>{saving ? r.saving : r.save}</button>
+        <button type="button" className="orr-btn" disabled={saving} onClick={() => onClose(false)}>{r.cancel}</button>
+      </div>
+    </div>
+  );
+}
+
 function Detail({ client, machine, summary: listed, seat: seatKeyNav, refreshed, openrigVersion, dispatch }: { client: DaemonClient; machine: string; summary: RoleSummary; seat?: string; refreshed: number; openrigVersion?: string; dispatch: (a: NavAction) => void }) {
   const { t } = useI18n();
   const r = t.openrig.roles;
@@ -118,6 +157,7 @@ function Detail({ client, machine, summary: listed, seat: seatKeyNav, refreshed,
   const [raw, setRaw] = useState(false);
   const [copy, setCopy] = useState<'library' | 'repo'>('library');
   const [diff, setDiff] = useState(false);
+  const [editing, setEditing] = useState(false);
   // Changing « Vu » keeps the tab; arriving from the Rigs page mounts the view afresh, on the role's words.
   const head = (
     <div className="orr-dtitle">
@@ -129,6 +169,11 @@ function Detail({ client, machine, summary: listed, seat: seatKeyNav, refreshed,
   );
   if (view.status !== 'ready') return <div className="orr-dhead">{head}<Loading label={r.loadingRole} /></div>;
   if (!d) return <div className="orr-dhead">{head}<div className="orr-err-box">{view.error === 'role_not_found' ? r.missingFile : r.failed(view.error ?? '')}</div></div>;
+  const editable = !!d.role && isCoordinatorRole(d);
+  if (editing && editable) return <>
+    <div className="orr-dhead">{head}</div>
+    <RoleEditor client={client} machine={machine} d={d} onClose={saved => { setEditing(false); if (saved) { forgetRoleFiles(); reload(); } }} />
+  </>;
   const profile = profileOf(d, profileName, seat);
   const ctx: TabCtx = { client, machine, detail: d, seat, profile, raw, setRaw };
   const tabs: Tab[] = summary.importOnly ? ['params', 'yaml'] : ['role', 'params', 'context', 'yaml'];
@@ -145,7 +190,7 @@ function Detail({ client, machine, summary: listed, seat: seatKeyNav, refreshed,
   };
   return <>
     <div className="orr-dhead">
-      {head}
+      {editable ? <div className="orr-dtitle-row">{head}<button type="button" className="orr-btn" onClick={() => { setTab('role'); setEditing(true); }}>{r.edit}</button></div> : head}
       {summary.description && <p className="orr-ddesc">{summary.description}</p>}
       <div className="orr-srcline">
         <span>{summary.source === 'builtin' ? r.builtinSrc(openrigVersion) : r.library}</span>

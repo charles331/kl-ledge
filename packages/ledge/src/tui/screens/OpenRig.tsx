@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Box, Text } from 'ink';
 import { reseatRig, useOpenRig, useOpenRigRoles } from '@ledge/fleet/openrig';
-import type { OpenRigAction, OpenRigState, Rig, RoleSummary, Session } from '@ledge/protocol';
+import { COORDINATOR_RIG, KERNEL_RIG, operatorOf, type OpenRigAction, type OpenRigState, type Rig, type RoleSummary, type Session } from '@ledge/protocol';
 import { useScreenKeys, useTui } from '../context.js';
 import {
-  asksFirst, confirmOf, daemonToggle, daemonUp, keepRig, kernelToggle, listedRigs, rigLook, rigToggle, seatBusy, step, type Confirm, type RigLook
+  asksFirst, confirmOf, coordinatorOn, daemonToggle, daemonUp, keepRig, listedRigs, panelToggle, rigLook, rigToggle, seatBusy, step, type Confirm, type RigLook
 } from '../model/openrig.js';
 import type { Messages } from '../i18n/lang.js';
 import { C } from '../theme.js';
@@ -24,7 +24,7 @@ function question(t: Messages, a: OpenRigAction): string {
   const w = t.openrig.what;
   if (a.kind === 'rig.stop') return t.openrig.confirm(w['rig.stop'](a.rig));
   if (a.kind === 'rig.restart') return t.openrig.confirm(w['rig.restart'](a.rig));
-  if (a.kind === 'daemon.stop' || a.kind === 'daemon.restart' || a.kind === 'kernel.stop' || a.kind === 'kernel.restart') return t.openrig.confirm(w[a.kind]);
+  if (a.kind === 'daemon.stop' || a.kind === 'daemon.restart' || a.kind === 'kernel.stop' || a.kind === 'kernel.restart' || a.kind === 'coordinator.stop' || a.kind === 'coordinator.restart') return t.openrig.confirm(w[a.kind]);
   return '';
 }
 
@@ -156,7 +156,7 @@ function RigsView({ initialMachine, onRoles }: { initialMachine: string | null; 
     // One action at a time on a machine: the keys wait for the one running.
     const busy = rig.pending !== null;
     if (input === 'D') { if (state?.installed && !busy) ask(daemonToggle(state)); return true; }
-    if (input === 'K') { if (daemonUp(state) && !busy) ask(kernelToggle(state!)); return true; }
+    if (input === 'K') { if (daemonUp(state) && !busy) ask(panelToggle(state!)); return true; }
     // The kernel's operator, a seat Ledge follows: its session screen, to talk to it.
     if (input === 'O') {
       const op = operatorSession(state, tui.d.sessions, machine?.id ?? 'local');
@@ -177,7 +177,7 @@ function RigsView({ initialMachine, onRoles }: { initialMachine: string | null; 
     ? [['↑ ↓', t.rigSeats.role], ['- +', t.rigSeats.count], ['← →', t.rigSeats.delegationKey], ['↵', t.rigSeats.apply], ['esc', t.rigSeats.cancel]]
     : confirm
     ? [['y', o.yes], ['n', o.no]]
-    : [['tab', o.machine], ['v', t.roles.k.view], ['j k', t.keys.navigate], ['↵', o.unfold], ...(seatSel !== null ? [['i', t.roles.k.role] as [string, string]] : []), ['s', o.toggle], ['R', o.restart], ['± =', t.rigSeats.key], ['+', t.rigLaunch.launchKey], ['D', o.daemonKey], ['K', o.kernelKey], ['O', o.operatorKey], ['esc', t.keys.back]];
+    : [['tab', o.machine], ['v', t.roles.k.view], ['j k', t.keys.navigate], ['↵', o.unfold], ...(seatSel !== null ? [['i', t.roles.k.role] as [string, string]] : []), ['s', o.toggle], ['R', o.restart], ['± =', t.rigSeats.key], ['+', t.rigLaunch.launchKey], ['D', o.daemonKey], ['K', coordinatorOn(state) ? o.coordinationKey : o.kernelKey], ['O', o.operatorKey], ['esc', t.keys.back]];
   const crumb = [state?.version ? o.version(state.version) : o.title, machine?.label, t.roles.rigs].filter(Boolean).join(' · ');
 
   return (
@@ -200,7 +200,10 @@ function Body({ state, rigs, at, seatAt, open, machineLabel, roleOf }: { state: 
   const { t } = useTui();
   const o = t.openrig;
   const up = daemonUp(state);
-  const kernelColor = state.kernel.state === 'ready' ? C.green : state.kernel.state === 'starting' ? C.blue : C.faint;
+  // With the coordinator as receiver the panel is its (#163): « Coordination », its state, its seat; else the kernel's, as before.
+  const coord = coordinatorOn(state);
+  const panelState = coord ? state.coordinator?.state ?? 'unknown' : state.kernel.state;
+  const kernelColor = panelState === 'ready' ? C.green : panelState === 'starting' ? C.blue : C.faint;
   return (
     <Box flexDirection="column" flexGrow={1}>
       <Box>
@@ -208,16 +211,16 @@ function Body({ state, rigs, at, seatAt, open, machineLabel, roleOf }: { state: 
           <Text wrap="truncate"><Text color={up ? C.green : C.faint}>{up ? '● ' : '○ '}{o.daemonState[state.daemon.state] ?? state.daemon.state}</Text><Text color={C.dim}>{'   '}{up ? o.daemonMeta(state.daemon.port, state.daemon.pid) : state.daemon.message ?? ''}</Text></Text>
           <Text wrap="truncate" color={C.faint}>{up ? o.restoreHint : o.stoppedDaemon}</Text>
         </TitledBox>
-        <TitledBox title={o.kernel} flexGrow={1} width="50%">
-          <Text wrap="truncate" color={up ? kernelColor : C.faint}>{state.kernel.state === 'ready' ? '● ' : '○ '}{o.kernelState[state.kernel.state] ?? state.kernel.state}</Text>
-          <Text wrap="truncate" color={C.faint}>{o.kernelHint}</Text>
-          {up && (state.rigs.find(r => r.name === 'kernel')?.nodes ?? []).map(n => (
+        <TitledBox title={coord ? o.coordination : o.kernel} flexGrow={1} width="50%">
+          <Text wrap="truncate" color={up ? kernelColor : C.faint}>{panelState === 'ready' ? '● ' : '○ '}{o.kernelState[panelState] ?? panelState}</Text>
+          <Text wrap="truncate" color={C.faint}>{coord ? o.coordinationHint : o.kernelHint}</Text>
+          {up && (state.rigs.find(r => r.name === (coord ? COORDINATOR_RIG : KERNEL_RIG))?.nodes ?? []).map(n => (
             <Text key={n.session} wrap="truncate">
               <Text color={n.sessionStatus !== 'running' ? C.faint : n.activity === 'running' ? C.blue : C.green}>{'◆ '}</Text>
-              <Text color={C.fg}>{n.logicalId.padEnd(16)}</Text>
+              <Text color={C.fg}>{(coord ? n.session : n.logicalId).padEnd(coord ? 20 : 16)}</Text>
               <Text color={C.dim}>{n.runtime.padEnd(13)}</Text>
               <Text color={C.dim}>{n.sessionStatus === 'running' ? o.activity(n.activity) : n.sessionStatus}</Text>
-              {n.logicalId === 'operator.agent' && <Text color={C.faint}>{'  '}{o.operatorHint}</Text>}
+              {(coord || n.logicalId === 'operator.agent') && <Text color={C.faint}>{'  '}{o.operatorHint}</Text>}
             </Text>
           ))}
         </TitledBox>
@@ -286,8 +289,8 @@ function ConfirmBox({ confirm }: { confirm: Confirm }) {
   );
 }
 
-/** The Ledge session of the kernel's operator seat (`operator.agent`) on that machine, once Ledge follows it. */
+/** The Ledge session of the seat OpenRig's requests go to (the coordinator's, else the kernel's `operator.agent`) on that machine, once Ledge follows it. */
 export function operatorSession(state: OpenRigState | null, sessions: readonly Session[], machine: string): Session | undefined {
-  const seat = state?.rigs.find(r => r.name === 'kernel')?.nodes.find(n => n.logicalId === 'operator.agent')?.session;
+  const seat = state ? operatorOf(state) : null;
   return seat ? sessions.find(x => x.rig?.seat === seat && x.state !== 'exited' && (x.machineId ?? 'local') === machine) : undefined;
 }

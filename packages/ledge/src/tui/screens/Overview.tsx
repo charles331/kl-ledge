@@ -153,7 +153,8 @@ export function Overview() {
     </TitledBox>
   );
   const rigsBox = groupBox(t.overview.rigsGroup, rigRows, rigsHeight);
-  const kernelBox = groupBox(t.overview.kernelGroup, kernelRows, kernelHeight);
+  const coordOnly = view.tree.filter(n => n.kind === 'kernel').every(n => n.key === 'g:coordination');
+  const kernelBox = groupBox(coordOnly ? t.overview.coordinationGroup : t.overview.kernelGroup, kernelRows, kernelHeight);
 
   const stopped = !!selected && isStoppedOmpSeat(selected);
   useAdoptState();

@@ -11,6 +11,17 @@
         "title": "Active subagents above the composer",
         "text": "A compact tray docked right above the reply field keeps your running subagents always at hand, even while scrolling the thread. Click any row to watch its thread in the side pane without leaving the session."
       }
+    },
+    {
+      "id": "coordinator",
+      "title": "Ledge remplace le kernel d'OpenRig",
+      "text": "Dans OpenRig › Rigs, « Remplacer le kernel » met un seul agent, Ledge, à la place de Max et de ses sièges. Tu le règles et tu lui écris depuis Ledge ; « Revenir au kernel » défait tout.",
+      "video": "coordinator.mp4",
+      "poster": "coordinator-poster.png",
+      "en": {
+        "title": "Ledge replaces OpenRig's kernel",
+        "text": "In OpenRig › Rigs, “Replace the kernel” puts a single agent, Ledge, in place of Max and its seats. You set it up and write to it from Ledge; “Back to the kernel” undoes it all."
+      }
     }
   ]
 }

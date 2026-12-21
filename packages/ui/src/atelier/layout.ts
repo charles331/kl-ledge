@@ -1,4 +1,4 @@
-import { liveHelpers, type Helper, type ProjectColor } from '@ledge/protocol';
+import { COORDINATOR_RIG, liveHelpers, type Helper, type ProjectColor } from '@ledge/protocol';
 import type { BotState } from '../bots/poseFor';
 
 /**
@@ -132,12 +132,15 @@ export function sceneOf<S extends AtelierSession, P extends AtelierProject>(orde
 }
 
 export const KERNEL_ROOM = 'kernel';
-/** One room per rig whose seats Ledge follows, the kernel's first; a rig's folder is its first seat's. */
+/** The rooms of the system's rigs, first: the coordinator's (`ledge`, #163), which takes the kernel's place, then the kernel's. */
+const SYSTEM_ROOMS: readonly string[] = [COORDINATOR_RIG, KERNEL_ROOM];
+const systemRank = (name: string): number => { const i = SYSTEM_ROOMS.indexOf(name); return i < 0 ? SYSTEM_ROOMS.length : i; };
+/** One room per rig whose seats Ledge follows, the system's first (kind `kernel`); a rig's folder is its first seat's. */
 export function rigRooms<S extends AtelierSession, P extends AtelierProject>(seats: readonly S[], projectName: (id: string) => string | null, projectIdOf: (s: S) => string | null, rigProject: RigProject<P>): AtelierRoom<S, P>[] {
   const by = new Map<string, S[]>();
   for (const s of seats) by.set(s.rig!.name, [...(by.get(s.rig!.name) ?? []), s]);
-  return [...by].sort(([a], [b]) => (a === KERNEL_ROOM ? -1 : b === KERNEL_ROOM ? 1 : a.localeCompare(b))).map(([name, mains]) => {
-    const kind = name === KERNEL_ROOM ? 'kernel' as const : 'rig' as const;
+  return [...by].sort(([a], [b]) => systemRank(a) - systemRank(b) || a.localeCompare(b)).map(([name, mains]) => {
+    const kind = SYSTEM_ROOMS.includes(name) ? 'kernel' as const : 'rig' as const;
     const pid = projectIdOf(mains[0]!);
     return {
       project: rigProject({ id: `rig:${name}`, name, kind }),

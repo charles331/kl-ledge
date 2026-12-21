@@ -55,6 +55,11 @@ describe('the goal row', () => {
     expect(operatorOf({ ...RUNNING, rigs: [] })).toBeNull();
   });
 
+  it('#163: the configured receiver comes before the kernel\'s Max', () => {
+    expect(operatorOf({ ...RUNNING, receiver: 'coord-agent@ledge' })).toBe('coord-agent@ledge');
+    expect(operatorOf({ ...RUNNING, rigs: [], receiver: 'coord-agent@ledge' })).toBe('coord-agent@ledge');
+  });
+
   it('reads what rig queue create said: created, found again, refused, or uncertain', () => {
     expect(createOutcome({ code: 0, stdout: 'Queue create request ID: q (not proof)\n{"qitemId":"q","state":"pending"}', stderr: '' }, 'q')).toEqual({ ok: true, qitemId: 'q' });
     expect(createOutcome({ code: 1, stdout: '', stderr: 'error: qitem_id_reuse: …' }, 'q')).toMatchObject({ ok: false, error: 'refused' });
@@ -91,6 +96,15 @@ describe('sending a goal', () => {
     const a = ran[0]!;
     expect(a[a.indexOf('--tags') + 1]).toBe('ledge-goal-reply:qitem-ledge-goal-g1');
     expect(a[a.indexOf('--body') + 1]).toContain('Prends plutôt Ida');
+  });
+
+  it('#163: a goal goes to the configured receiver, even with the kernel running', async () => {
+    ran.length = 0;
+    expect(await createGoals({ state: async () => ({ ...RUNNING, receiver: 'coord-agent@ledge' }), run }).send('g1', 'x')).toMatchObject({ ok: true });
+    const a = ran[0]!;
+    expect(a[a.indexOf('--destination') + 1]).toBe('coord-agent@ledge');
+    await createGoals({ state: async () => ({ ...RUNNING, receiver: 'coord-agent@ledge' }), run }).reply('g1', 'r1', 'y');
+    expect(ran[1]![ran[1]!.indexOf('--destination') + 1]).toBe('coord-agent@ledge');
   });
 
   it('says why it cannot go: no Max, OpenRig stopped, its state unknown', async () => {

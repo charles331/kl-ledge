@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type JSX, type ReactNode } from 'react';
-import { PROJECT_COLORS, type Project, type Session } from '@ledge/protocol';
+import { COORDINATOR_ID, COORDINATOR_RIG, PROJECT_COLORS, type Project, type Session } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { openClick, type NavAction } from '../nav/state';
@@ -66,15 +66,17 @@ function RigPlaque({ rig, sessions, dispatch }: { rig: RigRoomInfo; sessions: re
   const { t } = useI18n();
   const mine = sessions.filter(s => s.rig?.name === rig.name && s.state !== 'exited');
   const waiting = mine.filter(waitingOf).length, working = mine.filter(s => s.state === 'working').length;
-  const operator = rig.kind === 'kernel' ? mine.find(s => s.rig?.role === 'operator.agent') : undefined;
+  // #163: the coordinator's room (rig `ledge`) stands where the kernel's was; its seat is the one to write to.
+  const coordinator = rig.kind === 'kernel' && rig.name === COORDINATOR_RIG;
+  const operator = rig.kind === 'kernel' ? mine.find(s => s.rig?.role === (coordinator ? COORDINATOR_ID : 'operator.agent')) : undefined;
   return (
     <div className="room-plaque rig-plaque">
       <span className="rig-hex" aria-hidden="true"><Icon d={SHELL_ICONS.rig} size={13} /></span>
-      <strong className="plaque-name" title={rig.name}>{rig.kind === 'kernel' ? t.rooms.kernel : rig.name}</strong>
-      <span className="plaque-where" title={rig.folder}>{rig.kind === 'kernel' ? t.rooms.kernelWhere : t.rooms.rigWhere(tilde(rig.folder), rig.project)}</span>
+      <strong className="plaque-name" title={rig.name}>{coordinator ? t.rooms.coordination : rig.kind === 'kernel' ? t.rooms.kernel : rig.name}</strong>
+      <span className="plaque-where" title={rig.folder}>{coordinator ? t.rooms.coordinationWhere : rig.kind === 'kernel' ? t.rooms.kernelWhere : t.rooms.rigWhere(tilde(rig.folder), rig.project)}</span>
       {waiting > 0 && <span className="plaque-waiting"><i className="approval-dot" />{t.rooms.waiting(waiting)}</span>}
       {working > 0 && <span className="plaque-working"><i className="live-dot" />{t.rooms.working(working)}</span>}
-      {operator && <button type="button" className="plaque-btn" onClick={e => dispatch(openClick(operator.id, e))}>{t.openrig.talkToOperator}</button>}
+      {operator && <button type="button" className="plaque-btn" onClick={e => dispatch(openClick(operator.id, e))}>{coordinator ? t.openrig.writeToLedge : t.openrig.talkToOperator}</button>}
       <button type="button" className="plaque-btn" onClick={() => dispatch({ type: 'openrig', ...(mine[0]?.machineId ? { machine: mine[0].machineId } : {}) })}>{t.rooms.manageRig}</button>
     </div>
   );

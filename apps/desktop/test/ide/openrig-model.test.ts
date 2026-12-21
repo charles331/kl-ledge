@@ -32,7 +32,7 @@ describe('tilesOf', () => {
     const t = tilesOf(state(), [], [], 'local', 'fr');
     expect(t.rigs).toEqual({ running: 1, total: 2 });
     expect(t.daemon).toMatchObject({ up: true, version: '0.7.10', since: new Date(STARTED).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) });
-    expect(t.kernel).toEqual({ up: true, seats: 2, roles: ['advisor', 'operator'] });
+    expect(t.kernel).toEqual({ up: true, seats: 2, roles: ['advisor', 'operator'], rig: 'kernel' });
   });
   it('counts a seat whose session waits for a permission as waiting', () => {
     const t = tilesOf(state(), [waiting()], [], 'local', 'en');
@@ -68,6 +68,20 @@ describe('roleChips', () => {
   it('groups the seats by role', () => {
     const r = rig('x', 'running', [seat('dev.build', 'x'), seat('dev.build-2', 'x', { runtime: 'codex' }), seat('dev.review', 'x', { runtime: 'codex' })]);
     expect(roleChips(r)).toEqual([{ key: 'dev.build', role: 'build', runtime: 'claude-code', count: 2 }, { key: 'dev.review', role: 'review', runtime: 'codex', count: 1 }]);
+  });
+  it('#163: the system tile is the coordinator’s once it receives', () => {
+    const t = tilesOf(state({ receiver: 'coord-agent@ledge', rigs: [rig('ledge', 'running', [seat('coord.agent', 'ledge')])] }), [], [], 'local', 'fr');
+    expect(t.kernel).toEqual({ up: true, seats: 1, roles: [], coordinator: true, rig: 'ledge' });
+  });
+  it('#163: switchSteps — all running while it runs, all done when it held, and around a failed step', async () => {
+    const { switchSteps } = await import('../../src/ide/openrig/model');
+    const done = (o: object) => ({ type: 'openrig.done' as const, requestId: 'r', commands: [], ...o }) as unknown as Parameters<typeof switchSteps>[1];
+    expect(switchSteps(true, null)).toEqual(['running', 'running', 'running', 'running']);
+    expect(switchSteps(false, null)).toBeNull();
+    expect(switchSteps(false, done({ ok: true, check: { ok: true } }))).toEqual(['done', 'done', 'done', 'done']);
+    expect(switchSteps(false, done({ ok: false, check: { ok: false, failed: 'kernel', step: 3 } }))).toEqual(['done', 'done', 'failed', 'skipped']);
+    expect(switchSteps(false, done({ ok: false, check: { ok: false, failed: 'round_trip', step: 4 } }))).toEqual(['done', 'done', 'done', 'failed']);
+    expect(switchSteps(false, done({ ok: false, error: 'busy' }))).toBeNull();
   });
   it('names the kernel’s roles by their pod (its members are all lead, agent or worker)', () => {
     const k = rig('kernel', 'running', [seat('operator.agent', 'kernel'), seat('advisor.lead', 'kernel'), seat('queue.worker', 'kernel')]);

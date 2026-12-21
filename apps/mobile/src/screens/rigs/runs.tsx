@@ -35,8 +35,8 @@ function againVerb(run: Run): string | null {
   const k = kindOf(run);
   const V = C.rejected.againVerb;
   if (k === 'seats') return V.remove;
-  if (k === 'rig.stop' || k === 'daemon.stop' || k === 'kernel.stop') return V.stop;
-  if (k === 'rig.restart' || k === 'daemon.restart' || k === 'kernel.restart') return V.restart;
+  if (k === 'rig.stop' || k === 'daemon.stop' || k === 'kernel.stop' || k === 'coordinator.stop') return V.stop;
+  if (k === 'rig.restart' || k === 'daemon.restart' || k === 'kernel.restart' || k === 'coordinator.restart') return V.restart;
   if (k === 'rig.policy' || k === 'rig.permissions') return V.apply;
   if (k === 'seat.set') return V.save;
   return null;

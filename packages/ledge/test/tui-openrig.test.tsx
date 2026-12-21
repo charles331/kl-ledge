@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { OpenRigAction, OpenRigState, Rig } from '@ledge/protocol';
-import { asksFirst, busySeats, confirmOf, daemonToggle, keepRig, kernelToggle, listedRigs, rigLook, rigToggle, step } from '../src/tui/model/openrig.js';
+import { asksFirst, busySeats, confirmOf, coordinatorOn, coordinatorToggle, daemonToggle, keepRig, kernelToggle, listedRigs, panelToggle, rigLook, rigToggle, step } from '../src/tui/model/openrig.js';
 import { startTui } from './tui-fixture.js';
 import { until } from './helpers.js';
 
@@ -112,5 +112,61 @@ describe('the kernel operator in the TUI', () => {
     expect(operatorSession(state, [s('old', undefined, 'exited'), s('remote', 'ec2'), s('here', undefined)], 'local')?.id).toBe('here');
     expect(operatorSession(state, [s('remote', 'ec2')], 'local')).toBeUndefined();
     expect(operatorSession(null, [s('here', undefined)], 'local')).toBeUndefined();
+  });
+});
+
+describe('the coordinator in the TUI (#163)', () => {
+  const COORD = rig('ledge', { status: 'running', running: 1, nodes: [seat('coord.agent', { session: 'coord-agent@ledge', work: 1 })] });
+  const KERNEL_DOWN = { ...KERNEL, status: 'stopped', running: 0 };
+  const WITH: OpenRigState = { ...STATE, receiver: 'coord-agent@ledge', coordinator: { state: 'ready' }, kernel: { state: 'stopped' }, rigs: [...STATE.rigs.filter(r => r !== KERNEL), KERNEL_DOWN, COORD] };
+  it('K toggles the coordinator once it is the receiver; without a receiver nothing changes', () => {
+    expect(coordinatorOn(WITH)).toBe(true);
+    expect(coordinatorOn(STATE)).toBe(false);
+    expect(coordinatorToggle(WITH)).toEqual({ kind: 'coordinator.stop' });
+    expect(coordinatorToggle({ ...WITH, coordinator: { state: 'stopped' } })).toEqual({ kind: 'coordinator.start' });
+    expect(panelToggle(WITH)).toEqual({ kind: 'coordinator.stop' });
+    expect(panelToggle(STATE)).toEqual({ kind: 'kernel.stop' });
+    expect(asksFirst({ kind: 'coordinator.stop' }) && asksFirst({ kind: 'coordinator.restart' })).toBe(true);
+    expect(asksFirst({ kind: 'coordinator.start' })).toBe(false);
+    expect(busySeats(WITH, { kind: 'coordinator.stop' })).toEqual(['coord.agent']);
+  });
+  it('the coordinator\'s rig has its own panel, not a row of the list', () => {
+    expect(listedRigs(WITH).map(r => r.name)).toEqual(['epic-split', 'starter']);
+    expect(listedRigs({ ...STATE, rigs: [...STATE.rigs, COORD] }).map(r => r.name)).toContain('ledge');
+  });
+  it('a half switch (the coordinator receives, the kernel still runs) lists the kernel, and s stops it', () => {
+    const half: OpenRigState = { ...WITH, rigs: [...STATE.rigs, COORD] };
+    expect(listedRigs(half).map(r => r.name)).toEqual(['epic-split', 'starter', 'kernel']);
+    expect(rigToggle(listedRigs(half).at(-1)!)).toMatchObject({ kind: 'rig.stop', rig: 'kernel' });
+  });
+  it('the panel reads « Coordination » with the seat, and K asks before stopping it', async () => {
+    const tui = await startTui();
+    try {
+      const acts: OpenRigAction[] = [];
+      tui.daemon.onMessage(m => {
+        if (m.type === 'openrig.status') tui.daemon.push({ type: 'openrig.state', requestId: m.requestId, state: WITH });
+        if (m.type === 'openrig.act') { acts.push(m.action); tui.daemon.push({ type: 'openrig.done', requestId: m.requestId, ok: true, commands: ['rig down ledge'] }); }
+      });
+      await tui.press('5');
+      await until(() => tui.frame().includes('COORDINATION'));
+      expect(tui.frame()).toContain('coord-agent@ledge');
+      expect(tui.frame()).not.toContain('KERNEL');
+      await tui.press('K');
+      await until(() => tui.frame().includes('Arrêter la coordination ?'));
+      await tui.press('y');
+      await until(() => acts.length === 1);
+      expect(acts[0]).toEqual({ kind: 'coordinator.stop' });
+    } finally { await tui.cleanup(); }
+  });
+  it('O finds the coordinator\'s session when it is the receiver', async () => {
+    const { operatorSession } = await import('../src/tui/screens/OpenRig.js');
+    const s = { id: 'c', name: 'c', tool: 'claude' as const, cwd: '/w', project: 'w', title: 'c', tmuxSession: 'coord-agent@ledge', state: 'idle' as const, helpers: [], startedAt: '2026-11-02T09:00:00.000Z', lastActivityAt: '2026-11-02T09:00:00.000Z', source: 'rig' as const, rig: { seat: 'coord-agent@ledge', name: 'ledge', role: 'coord.agent' } };
+    expect(operatorSession(WITH, [s], 'local')?.id).toBe('c');
+  });
+  it('the overview puts the coordinator\'s seat in the kernel\'s box, named « Coordination »', async () => {
+    const { overview } = await import('../src/tui/model/overview.js');
+    const mk = (id: string, rig: { seat: string; name: string; role: string }) => ({ id, name: id, tool: 'claude' as const, cwd: '/w', project: 'w', title: id, tmuxSession: rig.seat, state: 'idle' as const, helpers: [], startedAt: '2026-11-02T09:00:00.000Z', lastActivityAt: '2026-11-02T09:00:00.000Z', source: 'rig' as const, rig });
+    const tree = overview([mk('c', { seat: 'coord-agent@ledge', name: 'ledge', role: 'coord.agent' }), mk('k', { seat: 'operator-agent@kernel', name: 'kernel', role: 'operator.agent' }), mk('d', { seat: 'dev-build@starter', name: 'starter', role: 'dev.build' })], null).tree;
+    expect(tree.map(n => [n.label, n.kind])).toEqual([['starter', 'rig'], ['Coordination', 'kernel'], ['Kernel', 'kernel']]);
   });
 });
