@@ -401,6 +401,37 @@ describe('local dictation in the first message (docs/mockups/voice-dictation, bo
     expect(vi.mocked(p.onLaunch).mock.calls[0]![0]).toMatchObject({ prompt: 'relance les tests' });
   });
 
+  it('« Lancer » while listening stops, then launches once with the final text', async () => {
+    const p = await on();
+    fireEvent.click(screen.getByRole('button', { name: 'Dicter' }));
+    voice('partial', { stable: 'relance', tail: ' les' });
+    fireEvent.click(screen.getByRole('button', { name: /Lancer/ }));
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    expect(p.onLaunch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Lancer/ }));
+    voice('state', { phase: 'transcribing' });
+    voice('final', { text: 'relance les tests' });
+    voice('state', { phase: 'idle' });
+    await flush();
+    expect(p.onLaunch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(p.onLaunch).mock.calls[0]![0]).toMatchObject({ prompt: 'relance les tests' });
+  });
+
+  it('Ctrl+Entrée from another control while listening waits for the final text; an empty one launches nothing', async () => {
+    const p = await on();
+    fireEvent.click(screen.getByRole('button', { name: 'Dicter' }));
+    voice('partial', { stable: '', tail: 'euh' });
+    const other = screen.getAllByRole('radio')[0]!;
+    other.focus();
+    fireEvent.keyDown(other, { key: 'Enter', ctrlKey: true });
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    expect(p.onLaunch).not.toHaveBeenCalled();
+    voice('final', { text: '' });
+    await flush();
+    expect(p.onLaunch).not.toHaveBeenCalled();
+    expect(message()).toHaveValue('');
+  });
+
   it('dictation off: the mic is greyed and leads to Settings › Dictée', async () => {
     const p = props();
     render(ui(p));

@@ -202,6 +202,9 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
   const voice = useDictation(input, { value: draft, setValue: setDraft, onSubmit: submit, disabled: shut || !ide });
   const focusFirst = (go: () => void) => () => { input.current?.focus(); go(); };
   const dictation = { ...voice, micClick: focusFirst(voice.micClick), micDown: focusFirst(voice.micDown) };
+  // Every send of the form (the round button, Enter, « keep planning ») waits for the final text while this field dictates:
+  // the partial's tail is never sent, and the field is not emptied under a dictation that goes on.
+  const send = () => { if (!voice.submit()) submit(); };
   const listening = voice.state === 'listening';
   const tail = listening ? voice.tailAt : undefined;
   const openDictationSettings = () => dispatch({ type: 'settings', section: 'dictation' });
@@ -219,7 +222,7 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
     alwaysScope: alwaysScope(session.tool, pending),
     decide: d => { decisions.decide(session, d); },
     ...(sort === 'approval' && offersAutoMode(pending) ? { toAuto: () => { decisions.decide(session, 'accept', undefined, undefined, true); } } : {}),
-    keepPlanning: () => { if (text && !noteless) submit(); else askRevision(tp.revise); },
+    keepPlanning: () => { if (text && !noteless) send(); else askRevision(tp.revise); },
     choose: i => { decisions.reply(session, String(i + 1)); },
     ...(sort === 'question' && !shut ? { writeOwn: () => { input.current?.focus(); } } : {}),
     ...(pending.questions ? { answer: (answers: ReadonlyArray<{ id: string; selected: string[]; text?: string }>, cancel?: boolean) => { decisions.answer(session, answers, cancel); } } : {})
@@ -334,7 +337,7 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
           </div>
         )}
         {ide && voice.state === 'error' && <DictationNotice error={voice.error} onOpenWindowsSettings={actOnNotice(openMicPrivacy)} onOpenSettings={actOnNotice(openDictationSettings)} />}
-        <form className={cls(pending && 'with-pending', (session.queue?.length ?? 0) > 0 && native && 'under-queue')} onSubmit={e => { e.preventDefault(); submit(); }}
+        <form className={cls(pending && 'with-pending', (session.queue?.length ?? 0) > 0 && native && 'under-queue')} onSubmit={e => { e.preventDefault(); send(); }}
           onDragOver={client && !shut ? e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); } : undefined}
           onDrop={client && !shut ? e => { if (e.dataTransfer.files.length === 0) return; e.preventDefault(); images.add([...e.dataTransfer.files]); } : undefined}>
           {slashOpen && <SlashMenu id={listId} state={slash} query={query!} matches={matches} selected={selected} tool={toolName(session.tool)} name={name} onPick={pick} onHover={setSelected} />}

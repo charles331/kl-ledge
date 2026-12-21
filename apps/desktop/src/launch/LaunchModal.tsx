@@ -162,7 +162,6 @@ export function LaunchModal(p: {
   // Ledge's pick kept as it is is not pinned: another machine, or a launch elsewhere, may change it before « Lancer ».
   const keepName = () => { setForm(f => (cleanName(f.name ?? '') === auto ? { ...f, name: '' } : f)); setEditing(false); };
   const dropName = () => { setForm(f => ({ ...f, name: '' })); setEditing(false); };
-  const keys = launchKeys(submit);
   const shown = clean || auto;
   // Local dictation into the first message (spec §5.2, docs/mockups/voice-dictation board 5b): the reply field's mic and states.
   // Enter while listening launches once the final text is in; a click on the mic gives the field the focus first, so the final
@@ -174,9 +173,12 @@ export function LaunchModal(p: {
   const listening = voice.state === 'listening';
   const tail = listening ? voice.tailAt : undefined;
   const actOnNotice = (go: () => void) => () => { voice.dismiss(); go(); };
+  // « Lancer » and Ctrl+Entrée from any control wait for the final text while the field dictates, as Enter in it does.
+  const send = () => { if (!voice.submit()) submit(); };
+  const keys = launchKeys(send);
 
   return (
-    <form className="launch-modal" onSubmit={e => { e.preventDefault(); submit(); }}
+    <form className="launch-modal" onSubmit={e => { e.preventDefault(); send(); }}
       onKeyDown={e => { if (e.key === 'F2' && !editing) { e.preventDefault(); edit(); return; } keys(e); }}>
       {slot && createPortal(editing ? (
         <span className="launch-modal-tname">

@@ -22,6 +22,11 @@ export interface Dictation {
   micClick(): void;
   micDown(): void;
   micUp(): void;
+  /**
+   * The form's send while this field dictates: ends the dictation and submits once the final text is in (nothing when it
+   * is empty), never the partial with its revisable tail. False when the field is not dictating: the caller sends at once.
+   */
+  submit(): boolean;
   /** The latest partial result, split as the field shows it: confirmed words, then the still-revisable tail. */
   stable: string;
   tail: string;
@@ -296,12 +301,18 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
 
   const mine = () => owner === me && range.current !== null;
 
+  const submit = (): boolean => {
+    if (!mine()) return false;
+    submitAfter.current = true;
+    end();
+    return true;
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if (e.key === 'Enter' && !e.shiftKey && mine()) {
       // Enter ends the dictation and sends once the final text is in, never the partial with its revisable tail.
       e.preventDefault();
-      submitAfter.current = true;
-      end();
+      submit();
       return true;
     }
     if (e.key === 'Escape' && mine()) {
@@ -354,7 +365,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
     ends,
     elapsedMs,
     level: session ? voice.level : 0,
-    onKeyDown, micClick, micDown, micUp,
+    onKeyDown, micClick, micDown, micUp, submit,
     stable: partial.stable,
     tail: partial.tail,
     ...(tailAt ? { tailAt } : {}),

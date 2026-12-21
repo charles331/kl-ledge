@@ -509,6 +509,37 @@ describe('local dictation in the reply field (docs/mockups/voice-dictation, boar
     expect(field()).toHaveValue('');
   });
 
+  it('the round send button while listening waits for the final text, sends it once, and leaves the field to it', async () => {
+    const { decisions } = await on();
+    fireEvent.click(mic('Dictate'));
+    voice('partial', { stable: 'relance', tail: ' les' });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    expect(decisions.reply).not.toHaveBeenCalled();
+    expect(field()).toHaveValue('relance les');
+    // A second click while the final pass runs asks nothing more.
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    voice('state', { phase: 'transcribing' });
+    voice('final', { text: 'relance les tests' });
+    voice('state', { phase: 'idle' });
+    await flush();
+    expect(decisions.reply).toHaveBeenCalledTimes(1);
+    expect(decisions.reply).toHaveBeenCalledWith(expect.objectContaining({ id: 'otto' }), 'relance les tests', expect.any(Function), expect.anything());
+    expect(field()).toHaveValue('');
+  });
+
+  it('the round send button while listening with an empty final sends nothing', async () => {
+    const { decisions } = await on();
+    fireEvent.click(mic('Dictate'));
+    voice('partial', { stable: '', tail: 'euh' });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    voice('final', { text: '' });
+    await flush();
+    expect(decisions.reply).not.toHaveBeenCalled();
+    expect(field()).toHaveValue('');
+  });
+
   it('after a mic click (toggle mode) the hint says to click again; after a hold, to release', async () => {
     await on();
     fireEvent.click(mic('Dictate'));
