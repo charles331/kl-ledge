@@ -1,6 +1,7 @@
 {
   "name": "ledge-workspace",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "test": "pnpm -r --workspace-concurrency=1 test && vitest run --config vitest.scripts.config.ts",

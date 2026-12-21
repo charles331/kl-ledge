@@ -175,7 +175,10 @@ sw.addEventListener('fetch', (e) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== sw.location.origin || NETWORK.test(url.pathname)) return;
-  e.respondWith(answer(request, request.mode === 'navigate' ? '/index.html' : url.pathname));
+  // A navigation to a client route (a path with no extension, as the relay reads it) is the app; one to a file of the build
+  // (/LICENSE.txt, the terms that go with the app) is that file.
+  const route = request.mode === 'navigate' && !/\.[^/]+$/.test(url.pathname);
+  e.respondWith(answer(request, route ? '/index.html' : url.pathname));
 });
 
 sw.addEventListener('message', (e) => {

@@ -171,11 +171,14 @@ export function shownCommand(raw: string[]): ShownCommand {
 
 /**
  * Null when `asked` is the command drawn, read at the pane's `width`; else why not. Every character counts. A line
- * break where the line leaves room for the next line's first word is one in the command (its indentation aside); one
- * where it does not is the TUI's wrap, at a space, or mid-word when the line reaches the edge. A command the screen
- * cuts with `…`, or drawn over several lines with no width to read them at, is not checked.
+ * break where the line leaves room for the next line's first word is one in the command (its indentation aside). One
+ * where it does not is the TUI's wrap, at a space, or mid-word when the line reaches the edge; or a newline of the command
+ * followed by a long word, which the screen draws the same: read as a newline only when `sure` (another source than the
+ * screen, Claude Code's transcript) says the command on screen is `asked`. Else such a command is another one (a newer
+ * request whose hook is late may differ only there, and a newline is not a space to the shell). A command the screen cuts
+ * with `…`, or drawn over several lines with no width to read them at, is not checked.
  */
-function commandMismatch(drawn: ShownCommand, asked: string, width: number | undefined, gutter: boolean | undefined): string | null {
+function commandMismatch(drawn: ShownCommand, asked: string, width: number | undefined, gutter: boolean | undefined, sure?: () => boolean): string | null {
   // A gutter or the command's own `│`: the version says which, and a version not known is not guessed.
   if (drawn.ungutter && gutter === undefined) return UNCHECKED;
   const { lines, ends } = drawn.ungutter && gutter ? drawn.ungutter : drawn;
@@ -192,7 +195,11 @@ function commandMismatch(drawn: ShownCommand, asked: string, width: number | und
       if (!nl) return STALE;
       at += nl[0].length;
     } else if (a[at] === ' ') at++;
-    else if (ends[i]! < edge) return STALE; // only a line that reaches the edge is cut mid-word
+    else {
+      const nl = /^[ \t]*\n[ \t]*/.exec(a.slice(at));
+      if (nl) { if (!sure?.()) return STALE; at += nl[0].length; }
+      else if (ends[i]! < edge) return STALE; // only a line that reaches the edge is cut mid-word
+    }
   }
   return at === a.length ? null : STALE;
 }
@@ -206,6 +213,8 @@ function commandMismatch(drawn: ShownCommand, asked: string, width: number | und
  * a dialog of their kind.
  *
  * `gutter`: whether the harness on screen draws a gutter before a command's lines (Claude Code 2.1.318 on), when known.
+ * `sure`: whether a source other than the screen says the dialog's command is the request's (Claude Code's open call in its
+ * transcript), asked only where the screen cannot tell a newline from the TUI's wrap.
  */
 /**
  * Whether Codex's edit dialog (`Edit <path>`, its path joined back from the pane) is for a file of the patch its hook named
@@ -291,7 +300,7 @@ export function mcpToolAsked(text: string, tool: string | undefined): boolean | 
   return m ? tool === `mcp__${m[1]}__${m[2]}` : undefined;
 }
 
-export function dialogMismatch(shown: PanePromptMatch | null, pending: Pending, width?: number, gutter?: boolean, cwd?: string): string | null {
+export function dialogMismatch(shown: PanePromptMatch | null, pending: Pending, width?: number, gutter?: boolean, cwd?: string, sure?: () => boolean): string | null {
   if (!shown) return UNCHECKED;
   if (dialogKind(shown.kind) !== dialogKind(pending.kind)) return STALE;
   // Codex's edit dialog names its file (#302): a patch the hook described is answered only on a dialog for one of its files.
@@ -306,7 +315,7 @@ export function dialogMismatch(shown: PanePromptMatch | null, pending: Pending, 
     const sameBody = pending.kind !== 'diff' || shown.body === undefined || pending.body === undefined || shown.body === pending.body;
     return shown.text === pending.text && sameBody ? null : STALE;
   }
-  if (pending.tool !== undefined && COMMAND_TOOLS.has(pending.tool)) return shown.command ? commandMismatch(shown.command, pending.text, width, gutter) : UNCHECKED;
+  if (pending.tool !== undefined && COMMAND_TOOLS.has(pending.tool)) return shown.command ? commandMismatch(shown.command, pending.text, width, gutter, sure) : UNCHECKED;
   return null;
 }
 /**

@@ -1,7 +1,8 @@
 {
   "name": "@ledge/site",
   "private": true,
-  "version": "0.79.2",
+  "version": "0.79.3",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "astro dev",

@@ -5,6 +5,10 @@
 # (@tauri-apps/*) must share their major.minor, or `tauri build` stops on « mismatched Tauri packages ». The cargo and
 # npm groups would move each side alone. Even a patch is left out: a plugin's patch can require a newer tauri minor,
 # which Cargo then takes. A Tauri bump moves Cargo.lock and pnpm-lock.yaml together, proven by a release dry run.
+#
+# xterm is moved by hand too (#155): each @xterm/addon-* minor is built for one @xterm/xterm major and declares no peer
+# dependency since xterm 6, so a grouped minor bump took addons made for xterm 6 onto xterm 5.5 and blanked the terminals.
+# The core and its addons move together, on purpose.
 version: 2
 updates:
   # The pnpm workspace: the root's pnpm-lock.yaml covers every package.
@@ -21,6 +25,7 @@ updates:
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
       - dependency-name: '@tauri-apps/*'
+      - dependency-name: '@xterm/*'
 
   # One Cargo workspace (ledge-native and Ledge Desktop's src-tauri) and one Cargo.lock, at the root. ci.yml does not
   # compile Ledge Desktop: a release dry run on Windows proves a Cargo update.

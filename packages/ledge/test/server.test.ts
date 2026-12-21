@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { styledCodex } from './helpers/codex-box.js';
 import { mkdtempSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect as tcp } from 'node:net';
 import type { ChatAction, Projects, ServerMessage, Session, SessionEvent } from '@ledge/protocol';
@@ -895,6 +895,63 @@ describe('server', () => {
       expect(tmux.sent).toEqual([]);
       c.close();
     });
+  });
+  it('a newer command whose hook is late, drawn the same but for a space where the request held has a newline: no key (review 7758bccc)', async () => {
+    // The request held runs nothing (a syntax error); the one on screen runs `touch`. At 80 columns both draw these two lines.
+    const held = `true ${'a'.repeat(70)}\n&& touch /tmp/ledge-review-example`;
+    const newer = held.replace('\n', ' ');
+    const pane = ['x', '─'.repeat(80), ' Bash command', '', '╌'.repeat(80), ...held.split('\n').map(l => ` │ ${l}`), '╌'.repeat(80), '',
+      ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, and switch to auto mode · auto mode handles these prompts for you', '   3. No', '',
+      ' tab to amend · ctrl+x r to report unwanted prompt · esc to cancel'].join('\n');
+    /** Claude Code 2.1.353's transcript with these Bash calls, all still open (none has its result). */
+    const transcript = (...calls: string[]) => {
+      const p = join(tmpDir(), 'session.jsonl');
+      writeFileSync(p, calls.map((command, i) => JSON.stringify({ type: 'assistant', version: '2.1.353', message: { content: [{ type: 'tool_use', id: `t${i}`, name: 'Bash', input: { command } }] } })).join('\n') + '\n');
+      return p;
+    };
+    const seen = { kind: 'permission' as const, text: held, tool: 'Bash', source: 'hook' as const };
+    // Two calls open in parallel, in either order: nothing says which one the dialog asks about (re-review e65ece05).
+    for (const [path, keys] of [[transcript(newer), []], [transcript(held, newer), []], [transcript(newer, held), []], [transcript(held), [['text', 'ledge-a', '1']]]] as const) {
+      tmux = fakeTmux({ 'ledge-a': [pane, pane, 'Running…'] }); tmux.width = async () => 80; await srv.close();
+      srv = await startServer({ store, tmux, port: 0 });
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      store.upsert(mk('a', { state: 'waiting_permission', pending: seen, transcriptPath: path }));
+      c.send({ type: 'session.decide', id: 'a', decision: 'accept', expect: { kind: 'permission', text: held, key: pendingKey(seen) } });
+      if (keys.length) await until(() => tmux.sent.length > 0);
+      else expect(await c.next('error', 3000)).toMatchObject({ id: 'a', code: 'stale' });
+      expect(tmux.sent).toEqual(keys);
+      c.close();
+    }
+    // Another open call far back, out of any tail window (re-review d67e4f13), a subagent's open call in its own file, or an
+    // open call of another tool: any of them may be the one asking. No key.
+    const far = transcript(newer, held);
+    writeFileSync(far, [JSON.stringify({ type: 'assistant', version: '2.1.353', message: { content: [{ type: 'tool_use', id: 'old', name: 'Bash', input: { command: newer } }] } }),
+      JSON.stringify({ type: 'user', message: { content: 'x'.repeat(530_000) } }),
+      JSON.stringify({ type: 'assistant', version: '2.1.353', message: { content: [{ type: 'tool_use', id: 'held', name: 'Bash', input: { command: held } }] } })].join('\n') + '\n');
+    const sub = transcript(held);
+    mkdirSync(join(dirname(sub), 'session', 'subagents'), { recursive: true });
+    writeFileSync(join(dirname(sub), 'session', 'subagents', 'agent-a1.jsonl'), `${JSON.stringify({ isSidechain: true, type: 'assistant', message: { content: [{ type: 'tool_use', id: 's1', name: 'Bash', input: { command: newer } }] } })}\n`);
+    const read = transcript(held);
+    writeFileSync(read, readFileSync(read, 'utf8') + `${JSON.stringify({ type: 'assistant', version: '2.1.353', message: { content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: '/tmp/x' } }] } })}\n`);
+    for (const path of [far, sub, read]) {
+      tmux = fakeTmux({ 'ledge-a': [pane, pane, 'Running…'] }); tmux.width = async () => 80; await srv.close();
+      srv = await startServer({ store, tmux, port: 0 });
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      store.upsert(mk('a', { state: 'waiting_permission', pending: seen, transcriptPath: path }));
+      c.send({ type: 'session.decide', id: 'a', decision: 'accept', expect: { kind: 'permission', text: held, key: pendingKey(seen) } });
+      expect(await c.next('error', 3000)).toMatchObject({ id: 'a', code: 'stale' });
+      expect(tmux.sent).toEqual([]);
+      c.close();
+    }
+    // The held call alone open, but a helper at work: its calls (not in this transcript) may be the dialog's. No key.
+    tmux = fakeTmux({ 'ledge-a': [pane, pane, 'Running…'] }); tmux.width = async () => 80; await srv.close();
+    srv = await startServer({ store, tmux, port: 0 });
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    store.upsert(mk('a', { state: 'waiting_permission', pending: seen, transcriptPath: transcript(held), helpers: [{ id: 'h1', kind: 'subagent', task: 'look', state: 'working' }] }));
+    c.send({ type: 'session.decide', id: 'a', decision: 'accept', expect: { kind: 'permission', text: held, key: pendingKey(seen) } });
+    expect(await c.next('error', 3000)).toMatchObject({ id: 'a', code: 'stale' });
+    expect(tmux.sent).toEqual([]);
+    c.close();
   });
   it('a dialog taller than the capture is read whole before any key, or gets none', async () => {
     const command = ['cat > notes.txt <<EOF', ...Array.from({ length: 70 }, (_, i) => `line ${i}`), 'EOF'].join('\n');

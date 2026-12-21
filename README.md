@@ -584,3 +584,7 @@ The Desktop and overlay packages, the two crates and the npm package always carr
 - The Rust shell compiles on Windows and the installer builds, but the runtime checks of the first-build checklist in the overlay README have not all been run.
 - The daemon trusts whatever connects on the loopback.
 - A session the daemon starts itself (from Ledge Desktop, the phone or `ledge tui`) runs with the daemon's environment (the systemd service's, or the shell that first ran `ledge claude`) with the login shell's (`$SHELL -l`) laid on top when it can be read, or the daemon's alone (logged) when it cannot; never your current terminal's, so a variable exported only in an open shell is not there. Under WSLg, a pane with no display gets WSLg's (`DISPLAY=:0`, `WAYLAND_DISPLAY=/mnt/wslg/runtime-dir/wayland-0`, when those sockets exist) so its agent can read the clipboard and paste an image; `XDG_RUNTIME_DIR` stays systemd's. `open_terminal` runs `wt.exe` and the default WSL distribution; neither has been exercised on a real Windows machine yet.
+
+## License
+
+Ledge is licensed under the [Apache License 2.0](LICENSE) (see [NOTICE](NOTICE)), except the relay (`apps/relay`) and the phone app (`apps/mobile`), which are licensed under the [PolyForm Noncommercial License 1.0.0](apps/relay/LICENSE) (each folder has its own `LICENSE`).
