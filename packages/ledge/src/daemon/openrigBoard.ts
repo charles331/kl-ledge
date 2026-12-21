@@ -29,7 +29,8 @@ const COLUMN_ORDER: readonly BoardColumn[] = BoardColumnSchema.options;
 /** Seat activities, as OpenRig's `agentActivity.state` and arbitrated activity name them. */
 const WORKING = new Set(['running', 'working', 'busy']);
 const IDLE = new Set(['idle', 'idle-at-prompt']);
-const NEEDS_INPUT = new Set(['needs_input', 'needs-input']);
+/** OpenRig's escalation of a seat's permission prompt (runner-permissions.js): a decision row to the person, tagged so, whose question id is this. */
+const PERMISSION_TAG = 'runner-permission', PERMISSION_QUESTION = 'permission';
 
 export type BoardRead = Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId' | 'gate'>;
 export type CardDetail = Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId'>;
@@ -99,8 +100,20 @@ export function createBoard(deps: BoardDeps): BoardService {
       q.list('/api/queue/list?state=pending,in-progress,blocked'),
       q.list(`/api/queue/list?updatedSince=${encodeURIComponent(iso(t - Math.max(DELIVERED_MS, CHANGED_MS)))}`)
     ]);
+    // Without the open rows the board would look emptied: say OpenRig cannot be read, so a front keeps its last board « hors ligne ».
+    if (!open) return { openrig: 'unreachable', missions: [], cards: [], error: 'offline' };
     const listed = new Map<string, Json>();
-    for (const r of [...(changed ?? []), ...(open ?? [])]) { q.keep(r); const id = str(r.qitemId); if (id) listed.set(id, r); }
+    for (const r of [...(changed ?? []), ...open]) { q.keep(r); const id = str(r.qitemId); if (id) listed.set(id, r); }
+
+    /** A permission escalation goes on the card its asking seat is working on: that seat's claimed or in-progress row changed last. */
+    const isPermission = (a: HumanAsk): boolean => a.questions.some(x => x.id === PERMISSION_QUESTION) || tagsOf(listed.get(a.id) ?? {}).includes(PERMISSION_TAG);
+    const permissionsOn = new Map<string, HumanAsk[]>();
+    for (const a of openAsks.filter(isPermission)) {
+      const work = open.filter(r => str(r.destinationSession) === a.from.seat && (str(r.state) === 'in-progress' || !!str(r.claimedAt)) && !isSweep(r) && !str(r.humanIntent))
+        .sort((x, y) => ms(str(y.tsUpdated)) - ms(str(x.tsUpdated)))[0];
+      const id = work && str(work.qitemId);
+      if (id) permissionsOn.set(id, [...(permissionsOn.get(id) ?? []), a]);
+    }
 
     /** A row's chain from its root, and whether the person, the operator or Max started it; a chain not read whole is always shown. */
     const chainOf = async (r: Json): Promise<{ chain: Json[]; whole: boolean } | null> => {
@@ -122,7 +135,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       return { seat, ...(n ? { activity: n.activity, step: roleOf(n.logicalId) } : {}) };
     };
 
-    for (const r of open ?? []) {
+    for (const r of open) {
       if (skipped(r)) continue;
       const dest = str(r.destinationSession) ?? '';
       // A row handed on to the person (no request of its own): its chain waits on them, if an ask says so.
@@ -135,7 +148,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       const ids = new Set(chain.map(c => str(c.qitemId)!));
       const state = str(last.state) ?? '';
       const blockedOn = str(last.blockedOn);
-      const mine = openAsks.filter(a => ids.has(a.id) || a.id === blockedOn);
+      const mine = [...new Set([...openAsks.filter(a => ids.has(a.id) || a.id === blockedOn), ...(permissionsOn.get(str(last.qitemId) ?? '') ?? [])])];
       let cardPartial = !whole;
       const sinceRow = async (): Promise<string> => {
         const s = await q.journal(last);
@@ -149,12 +162,12 @@ export function createBoard(deps: BoardDeps): BoardService {
 
       if (mine.length) {
         const a = [...mine].sort((x, y) => y.createdAt.localeCompare(x.createdAt))[0]!;
-        column = 'mine'; kind = mine.some(x => x.goalId) ? 'team_choice' : 'question'; since = a.createdAt;
+        column = 'mine'; kind = mine.some(isPermission) ? 'permission' : mine.some(x => x.goalId) ? 'team_choice' : 'question'; since = a.createdAt;
         waitsOn = { kind: 'question', text: askText(a), qitemId: a.id, at: a.createdAt };
         mine.forEach(x => attached.add(x.id));
       } else if (state === 'blocked' && blockedOn && isPerson(blockedOn)) {
         column = 'mine'; kind = 'question'; since = await sinceRow(); waitsOn = { kind: 'question', text: titleOf(last) };
-      } else if ((inputReason && /permission/i.test(inputReason)) || ((state === 'in-progress' || !!str(last.claimedAt)) && NEEDS_INPUT.has(node?.activity ?? ''))) {
+      } else if (inputReason && /permission/i.test(inputReason)) {
         column = 'mine'; kind = 'permission'; since = await sinceRow();
         if (inputReason) waitsOn = { kind: 'question', text: oneLine(inputReason) };
       } else if (state === 'blocked' && blockedOn && isExternal(blockedOn)) {
@@ -216,7 +229,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     for (const a of openAsks) {
       if (attached.has(a.id) || cards.has(a.id)) continue;
       cards.set(a.id, { ids: new Set([a.id]), card: {
-        id: a.id, column: 'mine', kind: a.goalId ? 'team_choice' : 'question', since: a.createdAt, title: oneLine(a.summary), asks: [a.id], updates: 0,
+        id: a.id, column: 'mine', kind: isPermission(a) ? 'permission' : a.goalId ? 'team_choice' : 'question', since: a.createdAt, title: oneLine(a.summary), asks: [a.id], updates: 0,
         waitsOn: { kind: 'question', text: askText(a), qitemId: a.id, at: a.createdAt }, holder: { seat: a.from.seat }
       } });
     }

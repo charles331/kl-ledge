@@ -87,10 +87,39 @@ describe('#162 board: À toi', () => {
     expect(card(r.cards, 'g1')).toMatchObject({ column: 'mine', kind: 'team_choice', asks: ['g1'] });
   });
 
-  it('a seat stopped on a permission prompt: an authorisation, from the seat or from the row\'s waiting view', async () => {
+  // OpenRig 0.8.1's escalation of a seat's permission prompt (daemon/dist/domain/runner-permissions.js): a decision row from the seat to
+  // the person, tagged `runner-permission`, whose one question has the id `permission`.
+  const permRow = (id: string, extra: Record<string, unknown> = {}) => row(id, BACK, PERSON, 'pending', '19:20', { humanIntent: 'decision',
+    summary: `Permission: ${BACK} asks to git push (execute)`, tags: ['runner-permission', 'openrig-node:n1', 'openrig-turn:t1'], tsUpdated: t('19:20'), ...extra });
+  const permAsk = (id: string, questionId = 'permission') => ask(id, { from: { seat: BACK, rig: 'ledge-dev', role: 'dev' }, summary: `Permission: ${BACK} asks to git push (execute)`,
+    createdAt: t('19:20'), updatedAt: t('19:20'),
+    questions: [{ id: questionId, question: `Allow ${BACK} to git push (execute)?`, options: [{ id: 'allow', label: 'Allow once', recommended: false }, { id: 'reject', label: 'Reject', recommended: false }], answer: null }] });
+
+  it('OpenRig\'s permission escalation is an authorisation on the card its seat is working on, not a second card', async () => {
+    const rows = [
+      row('older', PERSON, BACK, 'in-progress', '17:00', { claimedAt: t('17:01'), tsUpdated: t('17:30') }),
+      row('p1', PERSON, BACK, 'in-progress', '19:00', { claimedAt: t('19:01'), tsUpdated: t('19:10') }),
+      permRow('perm1')
+    ];
+    const r = await boardOf({ rows, asks: [permAsk('perm1')], state: stateWith({ [BACK]: 'needs_input' }) }).board.read();
+    expect(card(r.cards, 'p1')).toMatchObject({ column: 'mine', kind: 'permission', asks: ['perm1'], since: t('19:20'),
+      waitsOn: { kind: 'question', text: `Allow ${BACK} to git push (execute)?`, qitemId: 'perm1' }, holder: { seat: BACK } });
+    expect(card(r.cards, 'older')).toMatchObject({ kind: 'working', asks: [] });
+    expect(card(r.cards, 'perm1')).toBeUndefined();
+    // Known by its tag alone too.
+    const byTag = await boardOf({ rows, asks: [permAsk('perm1', 'q1')] }).board.read();
+    expect(card(byTag.cards, 'p1')).toMatchObject({ kind: 'permission', asks: ['perm1'] });
+  });
+
+  it('a permission escalation from a seat holding no card is its own authorisation card', async () => {
+    const r = await boardOf({ rows: [permRow('perm2')], asks: [permAsk('perm2')] }).board.read();
+    expect(parseBoardCards(r.cards).map(c => [c.id, c.column, c.kind, c.asks])).toEqual([['perm2', 'mine', 'permission', ['perm2']]]);
+  });
+
+  it('a seat waiting on input with no permission named is not an authorisation; the row\'s waiting view naming one is', async () => {
     const rows = [row('p1', PERSON, BACK, 'in-progress', '19:00', { claimedAt: t('19:01') })];
     const bySeat = await boardOf({ rows, state: stateWith({ [BACK]: 'needs_input' }) }).board.read();
-    expect(card(bySeat.cards, 'p1')).toMatchObject({ column: 'mine', kind: 'permission', holder: { seat: BACK, activity: 'needs_input' } });
+    expect(card(bySeat.cards, 'p1')).toMatchObject({ column: 'running', kind: 'working', holder: { seat: BACK, activity: 'needs_input' } });
     const viewed = [{ ...rows[0]!, waiting: { liveness: { activity: 'idle', needsInput: { count: 1, reason: 'permission prompt' } } } }];
     const byRow = await boardOf({ rows: viewed }).board.read();
     expect(card(byRow.cards, 'p1')).toMatchObject({ column: 'mine', kind: 'permission', waitsOn: { kind: 'question', text: 'permission prompt' } });
@@ -246,6 +275,18 @@ describe('#162 board: updates', () => {
 });
 
 describe('#162 board: reads that fail', () => {
+  it('the open rows cannot be read: OpenRig unreachable, not an emptied board; the last « lâchée » cards are kept', async () => {
+    let down = false;
+    const f = fakeRig({ rows: [row('s1', PERSON, BACK, 'in-progress', '18:00', { claimedAt: t('18:01'), tsUpdated: t('18:00') })], fail: p => down && p.includes('state=') });
+    const board = createBoard({ state: async () => stateWith(), http: f.http, now: () => NOW, asks: async () => [ask('lone')], journal: async () => [], seen: () => 0 });
+    expect(board.stalledNow().map(c => c.id)).toEqual([]);
+    await board.read();
+    expect(board.stalledNow().map(c => c.id)).toEqual(['s1']);
+    down = true;
+    expect(await board.read()).toEqual({ openrig: 'unreachable', missions: [], cards: [], error: 'offline' });
+    expect(board.stalledNow().map(c => c.id)).toEqual(['s1']);
+  });
+
   it('asks, the journal or a list that cannot be read: the board says partial', async () => {
     const rows = [row('x1', PERSON, BACK, 'pending', '19:00')];
     expect((await boardOf({ rows, asksFail: true }).board.read()).partial).toBe(true);
