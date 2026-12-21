@@ -49,8 +49,15 @@ export function requestBody(m: Pick<OpenRigRequest, 'text' | 'project' | 'branch
 
 /** The request's tags: `ledge-request`, its project, and whether the coordinator must ask before launching a team. */
 export function requestTags(m: Pick<OpenRigRequest, 'project' | 'askBeforeTeam'>): string {
-  return [REQUEST_TAG, ...(m.project ? [`project:${m.project}`] : []), ...(m.askBeforeTeam ? ['ask-before-team'] : [])].join(',');
+  // A comma would start another tag: the project's name keeps it out.
+  const project = m.project?.replace(/,/g, ' ').trim();
+  return [REQUEST_TAG, ...(project ? [`project:${project}`] : []), ...(m.askBeforeTeam ? ['ask-before-team'] : [])].join(',');
 }
+
+/** A row id as OpenRig makes them (`qitem-…`, a ULID): never a leading dash, so it can never read as an option of `rig`. */
+export const ROW_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+/** A seat's session name (`member@rig`): never a leading dash, never a space. */
+export const SEAT = /^[A-Za-z0-9][^@\s]*@[^@\s]+$/;
 
 const seatRunning = (st: OpenRigState, seat: string): boolean =>
   st.rigs.some(r => r.nodes.some(n => n.session === seat && !n.stopped && n.lifecycleState !== 'stopped' && n.sessionStatus !== 'stopped'));
@@ -79,7 +86,17 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     const r = await deps.http('GET', `${url}/api/queue/${encodeURIComponent(qitemId)}`);
     if (r.status === 404) return null;
     if (r.status !== 200) return 'unreachable';
-    return str(obj(r.json).destinationSession);
+    const seat = str(obj(r.json).destinationSession);
+    return seat && SEAT.test(seat) ? seat : null;
+  };
+
+  /** One of the person's mission-control acts on a row (OpenRig's `/api/mission-control/action`, as its Feed and TUI do): the person at
+   *  the terminal acts, never a seat. `rig queue update` would need a seat (OpenRig 0.8.1 refuses a state change without one). */
+  const act = async (url: string, body: Json, what: string): Promise<{ ok: boolean; error?: string }> => {
+    const res = await deps.http('POST', `${url}/api/mission-control/action`, { ...body, actorSession: PERSON, authority: 'primary-user', auditNotes: { client: 'ledge' } });
+    if (res.status >= 200 && res.status < 300) return { ok: true };
+    log(`openrig ${what}: refused (HTTP ${res.status} ${str(obj(res.json).error) ?? ''})`);
+    return { ok: false, error: res.status === 0 ? 'unreachable' : res.status === 404 ? 'not_found' : 'refused' };
   };
 
   /** A `rig` command's outcome: ok, or why not (logged with OpenRig's words, which the wire does not carry). */
@@ -103,9 +120,10 @@ export function createRequests(deps: RequestsDeps): RequestsService {
       if (!to) return { ok: false, error: 'no_coordinator' };
     } else if (m.target.kind === 'mission') {
       to = await leadOf(at.url, m.target.id);
-      if (!to) return { ok: false, error: 'no_lead' };
+      if (!to || !SEAT.test(to)) return { ok: false, error: 'no_lead' };
     } else {
       to = m.target.seat;
+      if (!SEAT.test(to)) return { ok: false, error: 'invalid' };
       if (!seatRunning(at.st, to)) return { ok: false, error: 'seat_stopped' };
     }
     const qitemId = `${REQUEST_PREFIX}${m.id}`;
@@ -122,40 +140,45 @@ export function createRequests(deps: RequestsDeps): RequestsService {
   };
 
   const unblock: RequestsService['unblock'] = async m => {
-    if (m.gesture === 'reassign' && !m.to?.trim()) return { ok: false, error: 'to_required' };
+    const to = m.to?.trim() ?? '';
+    if (m.gesture === 'reassign' && !to) return { ok: false, error: 'to_required' };
+    if (m.gesture === 'reassign' && !SEAT.test(to)) return { ok: false, error: 'invalid' };
+    const row = deps.lastRow?.(m.qitemId) ?? m.qitemId;
+    if (!ROW_ID.test(row)) return { ok: false, error: 'invalid' };
     const at = await reach();
     if ('error' in at) return { ok: false, error: at.error };
-    const row = deps.lastRow?.(m.qitemId) ?? m.qitemId;
     const reason = m.reason?.trim() ?? '';
     switch (m.gesture) {
       case 'wake': {
         const holder = await holderOf(at.url, row);
         if (holder === 'unreachable') return { ok: false, error: 'unreachable' };
         if (!holder) return { ok: false, error: 'not_found' };
-        return ran(['send', holder, `Ledge : la ligne ${row} attend ton travail.`], `wake ${row}`);
+        // `--` ends the options: what follows is the seat and the text, whatever they start with.
+        return ran(['send', '--', holder, `Ledge : la ligne ${row} attend ton travail.`], `wake ${row}`);
       }
-      case 'reassign': return ran(['queue', 'fallback', row, '--destination', m.to!.trim(), '--reason', reason || 'Ledge : réassignée par la personne', '--json'], `reassign ${row}`);
-      case 'resume': return ran(['queue', 'update', row, '--state', 'pending', '--note', `Ledge : attente levée — ${reason}`.trim(), '--json'], `resume ${row}`);
-      case 'cancel': return ran(['queue', 'update', row, '--state', 'done', '--closure-reason', 'canceled', '--note', reason || 'Ledge : annulée par la personne', '--json'], `cancel ${row}`);
+      // `rig queue fallback` takes no seat (OpenRig 0.8.1's route reroutes the row in place, so the card keeps its chain).
+      case 'reassign': return ran(['queue', 'fallback', '--destination', to, '--reason', reason || 'Ledge : réassignée par la personne', '--json', '--', row], `reassign ${row}`);
+      // A wait lifted: mission control's `resolve` (blocked on a person or a typed gate → in progress, the decision in the journal).
+      case 'resume': return act(at.url, { verb: 'resolve', qitemId: row, decision: reason ? `Ledge : attente levée — ${reason}` : 'Ledge : attente levée' }, `resume ${row}`);
+      // Canceled: mission control's `drop` (done, closure reason canceled, the reason recorded).
+      case 'cancel': return act(at.url, { verb: 'drop', qitemId: row, reason: reason || 'Ledge : annulée par la personne' }, `cancel ${row}`);
     }
   };
 
   const note: RequestsService['note'] = async m => {
+    const row = deps.lastRow?.(m.qitemId) ?? m.qitemId;
+    if (!ROW_ID.test(row)) return { ok: false, error: 'invalid' };
     const at = await reach();
     if ('error' in at) return { ok: false, error: at.error };
-    const row = deps.lastRow?.(m.qitemId) ?? m.qitemId;
     if (m.mode === 'comment') {
-      const res = await deps.http('POST', `${at.url}/api/mission-control/action`, {
-        verb: 'annotate', qitemId: row, text: m.text, actorSession: PERSON, authority: 'primary-user', auditNotes: { client: 'ledge' }
-      });
-      if (res.status >= 200 && res.status < 300) return { ok: true, qitemId: row };
-      log(`openrig note: ${row} not annotated (HTTP ${res.status})`);
-      return { ok: false, error: res.status === 0 ? 'unreachable' : res.status === 404 ? 'not_found' : 'refused' };
+      // OpenRig's `annotate` takes its words as `annotation` (an `annotation_required` refusal otherwise).
+      const r = await act(at.url, { verb: 'annotate', qitemId: row, annotation: m.text }, `note ${row}`);
+      return r.ok ? { ok: true, qitemId: row } : r;
     }
     const holder = await holderOf(at.url, row);
     if (holder === 'unreachable') return { ok: false, error: 'unreachable' };
     if (!holder) return { ok: false, error: 'not_found' };
-    if (m.mode === 'say_now') { const r = await ran(['send', holder, m.text], `say_now ${row}`); return r.ok ? { ok: true, qitemId: row } : r; }
+    if (m.mode === 'say_now') { const r = await ran(['send', '--', holder, m.text], `say_now ${row}`); return r.ok ? { ok: true, qitemId: row } : r; }
     // Relaunch: a new row of due work for the holder, linked to the card's. `rig queue create --reply-to` takes only an update to a
     // person (reply_to_requires_update), so the link is a tag and a line of the body.
     const qitemId = `${REQUEST_PREFIX}relaunch-${relaunchId(m.requestId)}`;

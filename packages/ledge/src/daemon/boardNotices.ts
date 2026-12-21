@@ -52,7 +52,7 @@ function parseSaid(text: string | null): Said | null {
     const stalled = j.stalled && typeof j.stalled === 'object' ? Object.fromEntries(Object.entries(j.stalled).filter((e): e is [string, string] => typeof e[1] === 'string')) : {};
     const delivered = Array.isArray(j.delivered) ? j.delivered.filter((x): x is string => typeof x === 'string') : [];
     return { v: 1, stalled, delivered, ...(typeof j.evening === 'string' ? { evening: j.evening } : {}) };
-  } catch { return { v: 1, stalled: {}, delivered: [] }; }
+  } catch { return null; } // unreadable: start again from a baseline rather than say every card at once
 }
 
 /** Writes the whole file anew and renames it over the old one, so a crash leaves the old or the new, never half. */
@@ -92,7 +92,10 @@ export function createBoardWatch(deps: BoardWatchDeps): BoardWatch {
     for (const [id, since] of Object.entries(s.stalled)) if (ids.has(id)) stalled[id] = since;
     const delivered = new Set(s.delivered.filter(id => ids.has(id)));
     for (const c of cards) {
-      if (c.kind === 'stalled' && c.stalledSince && stalled[c.id] !== c.stalledSince) {
+      // A new episode only when its start is later than the one already said. After a restart the board no longer knows when the
+      // holder was last seen working (kept in memory), so the same episode can come back with an earlier start: it is the same.
+      const kept = stalled[c.id];
+      if (c.kind === 'stalled' && c.stalledSince && (!kept || Date.parse(c.stalledSince) > Date.parse(kept))) {
         stalled[c.id] = c.stalledSince;
         if (!baseline) events.push({ kind: 'stalled', card: c });
       }

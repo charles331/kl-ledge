@@ -364,7 +364,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   // has asked for them. `rig` runs there as Ledge, never as a seat: `--source ledge@external` is then the source OpenRig records.
   const asLedge = async (): Promise<NodeJS.ProcessEnv> => {
     const e = { ...(await agentEnv()) };
-    for (const k of Object.keys(e)) if (k.startsWith('OPENRIG_SESSION')) delete e[k];
+    // Nor a seat's tmux pane: OpenRig also finds the sender from the pane, so a daemon started by hand in a seat would act as it.
+    for (const k of Object.keys(e)) if (k.startsWith('OPENRIG_SESSION') || k === 'TMUX' || k === 'TMUX_PANE') delete e[k];
     return e;
   };
   const goals = opts.goals ?? createGoals({ state: () => openrig.state(), run: execRun(asLedge) });
@@ -448,12 +449,16 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   };
   /** The board's notices on the phone (set once the notifier is). */
   let notifyBoard: ((e: BoardEvent) => void) | undefined;
+  /** Whether a board notice can reach someone now (a phone that takes pushes). Without one, nothing is marked said: the notices stay
+   *  pending until one can (#162, I2). */
+  let boardHeard: () => boolean = () => false;
   /** What the board tells beyond its columns: a whole read only (a partial one would forget the cards it missed). */
   const watchBoard = async (r: BoardRead) => {
-    if (r.openrig !== 'ok') return;
+    if (r.openrig !== 'ok' || !notifyBoard || !boardHeard()) return;
     try {
       const cards = parseBoardCards(r.cards);
-      if (!r.partial) for (const e of await boardWatch.read(cards)) notifyBoard?.(e);
+      if (r.partial) return; // a partial read would drop the missing cards' updates and close the day
+      for (const e of await boardWatch.read(cards)) notifyBoard?.(e);
       const evening = await boardWatch.evening(await gate.journal(), q => board.cardOf(q), new Map(cards.map(c => [c.id, c.title])));
       if (evening) notifyBoard?.(evening);
     } catch (e) { log(`openrig board: notices not told: ${(e as Error).message}`); }
@@ -2616,6 +2621,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       const badge = store.all().filter(s => s.pending).length + tasks.all().filter(openDecision).length;
       void notifier.notify(decisionPayload(task, badge), undefined).catch(e => log(`push failed (${e instanceof Error ? e.name : 'error'})`));
     };
+    boardHeard = () => { const st = mobile.state(); return st.enabled && st.devices.some(d => mobile.pushOf(d.id)); };
     notifyBoard = e => {
       const badge = store.all().filter(s => s.pending).length + tasks.all().filter(openDecision).length;
       void notifier.notify(boardPushPayload(e, badge), undefined).catch(err => log(`push failed (${err instanceof Error ? err.name : 'error'})`));

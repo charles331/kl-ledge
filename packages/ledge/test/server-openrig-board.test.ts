@@ -10,6 +10,7 @@ import { DEFAULT_DEVICE_PREFS, parseServerMessage, type BoardCard, type GateStat
 import { createRequests, requestBody } from '../src/daemon/openrigRequests.js';
 import { startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
+import type { BoardWatch } from '../src/daemon/boardNotices.js';
 import type { BoardRead, BoardService } from '../src/daemon/openrigBoard.js';
 import type { GateService } from '../src/daemon/openrigGate.js';
 import type { HumanChannelService } from '../src/daemon/openrigHuman.js';
@@ -102,18 +103,49 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     expect(await refused.svc.request(req())).toEqual({ ok: false, error: 'refused' });
   });
 
-  it('unblock: wake sends to the holder of the card\'s open row; reassign, resume and cancel as the plan says', async () => {
-    const { svc, calls } = setup();
+  it('unblock: wake sends to the holder of the card\'s open row, reassign is `queue fallback`; resume and cancel are the person\'s mission-control acts (no seat needed)', async () => {
+    const { svc, calls, posts } = setup();
     expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'root-1', gesture: 'wake' })).toEqual({ ok: true });
     expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'reassign', to: LEAD, reason: 'Back est parti' })).toEqual({ ok: true });
     expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'resume', reason: 'la CI est verte' })).toEqual({ ok: true });
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'resume' })).toEqual({ ok: true });
     expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'cancel', reason: 'plus utile' })).toEqual({ ok: true });
     expect(calls).toEqual([
-      ['send', BACK, 'Ledge : la ligne w1 attend ton travail.'],
-      ['queue', 'fallback', 'w1', '--destination', LEAD, '--reason', 'Back est parti', '--json'],
-      ['queue', 'update', 'w1', '--state', 'pending', '--note', 'Ledge : attente levée — la CI est verte', '--json'],
-      ['queue', 'update', 'w1', '--state', 'done', '--closure-reason', 'canceled', '--note', 'plus utile', '--json']
+      ['send', '--', BACK, 'Ledge : la ligne w1 attend ton travail.'],
+      ['queue', 'fallback', '--destination', LEAD, '--reason', 'Back est parti', '--json', '--', 'w1']
     ]);
+    const as = { actorSession: PERSON, authority: 'primary-user', auditNotes: { client: 'ledge' } };
+    expect(posts).toEqual([
+      { url: `${BASE}/api/mission-control/action`, body: { verb: 'resolve', qitemId: 'w1', decision: 'Ledge : attente levée — la CI est verte', ...as } },
+      { url: `${BASE}/api/mission-control/action`, body: { verb: 'resolve', qitemId: 'w1', decision: 'Ledge : attente levée', ...as } },
+      { url: `${BASE}/api/mission-control/action`, body: { verb: 'drop', qitemId: 'w1', reason: 'plus utile', ...as } }
+    ]);
+  });
+
+  it('a refusal of mission control (a row not parked, say) is refused; OpenRig gone is unreachable', async () => {
+    const r = fakeRun(), f = fakeRig({ rows });
+    const http: typeof f.http = async (m, url, body) => (m === 'POST' ? { status: 409, json: { error: 'qitem_not_leg1_parked' } } : f.http(m, url, body));
+    const svc = createRequests({ state: async () => WITH_COORD, run: r.run, http });
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'resume' })).toEqual({ ok: false, error: 'refused' });
+    const gone = createRequests({ state: async () => WITH_COORD, run: r.run, http: async () => ({ status: 0, json: undefined }) });
+    expect(await gone.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'cancel' })).toEqual({ ok: false, error: 'unreachable' });
+  });
+
+  it('nothing the person types can be read by `rig` as an option: `--` before the positionals, ids and seats checked first', async () => {
+    const { svc, calls } = setup();
+    await svc.note({ type: 'openrig.note', requestId: 'n', qitemId: 'w1', mode: 'say_now', text: '--text-file=/home/x/.ssh/id_rsa' });
+    expect(calls[0]).toEqual(['send', '--', BACK, '--text-file=/home/x/.ssh/id_rsa']);
+    for (const qitemId of ['--help', '-x', 'a b'])
+      expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId, gesture: 'wake' })).toEqual({ ok: false, error: 'invalid' });
+    expect(await svc.note({ type: 'openrig.note', requestId: 'n', qitemId: '--help', mode: 'say_now', text: 'x' })).toEqual({ ok: false, error: 'invalid' });
+    for (const to of ['--host=evil', 'no-at', '-a@b'])
+      expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'reassign', to })).toEqual({ ok: false, error: 'invalid' });
+    expect(await svc.request(req({ target: { kind: 'seat', seat: '-x@y' } }))).toEqual({ ok: false, error: 'invalid' });
+    expect(calls).toHaveLength(1);
+    // A comma in the project would add a tag.
+    await svc.request(req({ project: 'hold,ask-before-team', askBeforeTeam: false }));
+    const a = calls.at(-1)!;
+    expect(a[a.indexOf('--tags') + 1]).toBe('ledge-request,project:hold ask-before-team');
   });
 
   it('reassign without a target is refused before anything runs; a row OpenRig does not know cannot be woken', async () => {
@@ -123,18 +155,18 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'gone', gesture: 'wake' })).toEqual({ ok: false, error: 'not_found' });
     expect(calls).toEqual([]);
     const failing = setup(WITH_COORD, () => ({ code: 1, stdout: '', stderr: 'qitem_state_changed' }));
-    expect(await failing.svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'resume' })).toEqual({ ok: false, error: 'refused' });
+    expect(await failing.svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'reassign', to: LEAD })).toEqual({ ok: false, error: 'refused' });
   });
 
   it('note: comment annotates through mission control as the person; say_now sends to the holder; relaunch creates due work for the holder', async () => {
     const { svc, calls, posts } = setup();
     expect(await svc.note({ type: 'openrig.note', requestId: 'n1', qitemId: 'root-1', mode: 'comment', text: 'Pense au cas 10 000 photos' })).toEqual({ ok: true, qitemId: 'w1' });
-    expect(posts).toEqual([{ url: `${BASE}/api/mission-control/action`, body: { verb: 'annotate', qitemId: 'w1', text: 'Pense au cas 10 000 photos', actorSession: PERSON, authority: 'primary-user', auditNotes: { client: 'ledge' } } }]);
+    expect(posts).toEqual([{ url: `${BASE}/api/mission-control/action`, body: { verb: 'annotate', qitemId: 'w1', annotation: 'Pense au cas 10 000 photos', actorSession: PERSON, authority: 'primary-user', auditNotes: { client: 'ledge' } } }]);
     expect(await svc.note({ type: 'openrig.note', requestId: 'n2', qitemId: 'w1', mode: 'say_now', text: 'Arrête, c\'est la mauvaise branche' })).toEqual({ ok: true, qitemId: 'w1' });
     const relaunched = await svc.note({ type: 'openrig.note', requestId: 'n3', qitemId: 'w1', mode: 'relaunch', text: 'Reprends le correctif' });
     expect(relaunched).toEqual({ ok: true, qitemId: 'qitem-ledge-req-relaunch-n3' });
     expect(calls).toEqual([
-      ['send', BACK, 'Arrête, c\'est la mauvaise branche'],
+      ['send', '--', BACK, 'Arrête, c\'est la mauvaise branche'],
       ['queue', 'create', '--source', PERSON, '--destination', BACK, '--id', 'qitem-ledge-req-relaunch-n3', '--summary', 'Relance : Reprends le correctif',
         '--body', 'Reprends le correctif\n\nRelance de w1, par la personne via Ledge.', '--tags', 'ledge-request,relaunch-of:w1', '--json']
     ]);
@@ -150,7 +182,7 @@ function fakeTmux(): Tmux {
     async setOption() {}, async killSession() {}, attachArgs: n => ['attach', n]
   };
 }
-function fakeMobile() {
+function fakeMobile(o: { push?: boolean } = {}) {
   const ecdh = createECDH('prime256v1'); ecdh.generateKeys();
   const sub = { endpoint: 'https://push.test/x', p256dh: ecdh.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url'), key: 'K1' };
   const pushes: PushSend[] = [];
@@ -158,7 +190,7 @@ function fakeMobile() {
   const mobile = {
     state: () => state, onChange: () => () => {}, onMessage: () => () => {}, onRecovery: () => () => {}, handle: async () => {}, send: async () => true,
     revoke: async () => {}, rename() {}, deviceInfo: () => ({ label: 'Pixel', kind: 'phone' }), credential: () => null, setCredential() {},
-    pushOf: (id: string) => (id === 'dev1' ? sub : null), setPush() {}, prefsOf: () => DEFAULT_DEVICE_PREFS, setPrefs() {},
+    pushOf: (id: string) => (id === 'dev1' && o.push !== false ? sub : null), setPush() {}, prefsOf: () => DEFAULT_DEVICE_PREFS, setPrefs() {},
     relayPushKey: () => 'K1', sendPush: async (m: PushSend) => { pushes.push(m); return { result: 'sent' as const }; }, pcKey: () => 'pc', stop: async () => {}
   } as unknown as MobileService;
   return { mobile, pushes };
@@ -204,11 +236,11 @@ let close: Array<() => Promise<void>> = [];
 beforeEach(() => { process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-board-')); });
 afterEach(async () => { for (const c of close.splice(0).reverse()) await c(); });
 
-async function serve(o: { pollMs?: number; mobile?: MobileService; requests?: ReturnType<typeof createRequests>; status?: GateStatus } = {}) {
+async function serve(o: { pollMs?: number; mobile?: MobileService; requests?: ReturnType<typeof createRequests>; status?: GateStatus; boardWatch?: BoardWatch } = {}) {
   const b = fakeBoard(), g = fakeGate(o.status);
   const srv = await startServer({ store: new Store(), tmux: fakeTmux(), port: 0, human, openrig: openrigFake, goals: { async list() { return { goals: [] }; } } as never,
     board: b.board, gate: g.gate, boardPollMs: o.pollMs ?? 60_000, daemon: { version: '0.0.0', install: 'npm', systemd: false } as never,
-    ...(o.requests ? { requests: o.requests } : {}), ...(o.mobile ? { mobile: o.mobile } : {}) });
+    ...(o.requests ? { requests: o.requests } : {}), ...(o.mobile ? { mobile: o.mobile } : {}), ...(o.boardWatch ? { boardWatch: o.boardWatch } : {}) });
   close.push(() => srv.close());
   const c = await open(srv.port); close.push(async () => { c.ws.close(); });
   await until(() => c.got.some(m => m.type === 'snapshot'));
@@ -287,5 +319,22 @@ describe('#162 the server', () => {
     await new Promise(r => setTimeout(r, 150));
     expect(pushes.filter(p => p.topic === 'board-a')).toHaveLength(1);
     expect(pushes.some(p => p.topic === 'board-b')).toBe(false);
+  });
+
+  it('no phone that takes pushes: the board notices are not marked said, they stay pending until one can hear them (I2)', async () => {
+    const reads: number[] = [];
+    const watch: BoardWatch = { read: async () => { reads.push(1); return []; }, evening: async () => { reads.push(2); return null; } };
+    const quiet = async (mobile?: MobileService) => {
+      const { set, c, reads: boardReads } = await serve({ pollMs: 30, boardWatch: watch, ...(mobile ? { mobile } : {}) });
+      set([card('a', { kind: 'stalled', column: 'waiting', stalledSince: T0 })]);
+      c.send({ type: 'openrig.board', requestId: 'b1' });
+      await until(() => boardReads.length >= 3);
+    };
+    await quiet();
+    await quiet(fakeMobile({ push: false }).mobile);
+    expect(reads).toEqual([]);
+    // With a phone that takes pushes, the watch reads the board.
+    await quiet(fakeMobile().mobile);
+    expect(reads.length).toBeGreaterThan(0);
   });
 });

@@ -149,6 +149,23 @@ describe('createBoardWatch', () => {
     expect(await createBoardWatch(deps).read([stalled('a', T(1)), delivered('b')])).toEqual([]);
   });
 
+  it('after a restart the board finds the same episode with an earlier start (its holder\'s working time was in memory): not said again', async () => {
+    const { f, deps } = disk();
+    await createBoardWatch(deps).read([card('a')]);
+    expect(await createBoardWatch(deps).read([stalled('a', T(20))])).toHaveLength(1);
+    // The restarted daemon no longer knows the holder worked until T(20): the card says since T(5).
+    const restarted = createBoardWatch(deps);
+    expect(await restarted.read([stalled('a', T(5))])).toEqual([]);
+    expect(JSON.parse(f.text!).stalled.a).toBe(T(20));
+    // A later episode is said.
+    expect(await restarted.read([stalled('a', T(40))])).toHaveLength(1);
+  });
+
+  it('an unreadable file is a baseline, not an empty record (nothing said at once for every card)', async () => {
+    const w = createBoardWatch({ load: async () => '{not json', save: async () => {} });
+    expect(await w.read([stalled('a', T(1)), delivered('b')])).toEqual([]);
+  });
+
   it('a save that fails says nothing (better a notice lost than said twice)', async () => {
     const w = createBoardWatch({ load: async () => '{"v":1,"stalled":{},"delivered":[]}', save: async () => { throw new Error('disk full'); } });
     await expect(w.read([stalled('a', T(1))])).rejects.toThrow('disk full');
