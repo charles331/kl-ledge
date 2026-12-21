@@ -1,0 +1,6 @@
+/* To build: « Autoriser et passer en mode auto », a quiet button after « Toujours… », its gauge in the approval's colour. */
+.pending-actions { flex-wrap: wrap; }
+.auto-mode-btn svg { flex: none; color: var(--destructive); }
+/* The line under the buttons: what the button does to the whole session, always visible. */
+.auto-mode-note { flex-basis: 100%; display: flex; align-items: flex-start; gap: 6px; margin: 2px 0 0; font-size: 12px; line-height: 17px; }
+.auto-mode-note svg { flex: none; margin-top: 2px; color: var(--destructive); }
