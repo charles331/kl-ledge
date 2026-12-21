@@ -64,6 +64,16 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
     // Cards 1 and 3: the VM's projects with their mark, « Réunir » under the VM's ledge.
     await tree.screenshot({ path: `${out}/c1-tree-${theme}-${lang}.png` });
 
+    // design-ux (qitem-20261221194014): the atelier names the VM's projects with their mark, as the tree does.
+    await expect(page.locator('.ide-atelier .st-mtag').first()).toBeVisible();
+    await page.locator('.ide-atelier').screenshot({ path: `${out}/c7-atelier-${theme}-${lang}.png` });
+    // « Move to… » on Otto (VM): this PC's projects, and the VM's with their mark, without « …with its folder ».
+    await page.locator('.ide-atelier button[data-agent]').filter({ hasText: 'Otto' }).first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: fr ? 'Ranger dans…' : 'Move to…' }).click();
+    await expect(page.getByRole('group', { name: fr ? 'Ranger dans…' : 'Move to…' }).locator('.st-mtag').first()).toBeVisible();
+    await page.screenshot({ path: `${out}/c7-moveto-${theme}-${lang}.png` });
+    await page.keyboard.press('Escape');
+
     // Card 2: the menu of Paper (VM), then its window.
     await projectRow(page, 'Paper').locator('.st-main').click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: fr ? 'Masquer sur ce PC' : 'Hide on this PC' })).toBeVisible();
