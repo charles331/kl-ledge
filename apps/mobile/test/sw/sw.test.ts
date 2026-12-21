@@ -8,7 +8,7 @@ const ORIGIN = 'https://relay.test';
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
 type App = Record<string, string>;
-const V1: App = { '/index.html': '<html>v1</html>', '/assets/index-abc.js': 'console.log(1)', '/icon-192.png': 'png' };
+const V1: App = { '/index.html': '<html>v1</html>', '/assets/index-abc.js': 'console.log(1)', '/icon-192.png': 'png', '/LICENSE.txt': 'Required Notice: example' };
 const V2: App = { '/index.html': '<html>v2</html>', '/assets/index-def.js': 'console.log(2)', '/icon-192.png': 'png' };
 const manifestOf = (app: App) => Object.entries(app).map(([path, body]) => ({ path, sha256: sha(body) }));
 /** The build.json of an app whose worker script is `script`. */
@@ -225,7 +225,16 @@ describe('the pinned service worker', () => {
   });
 
   describe('requests', () => {
-    it('a navigation, whatever its path, answers /index.html from the cache', async () => {
+    it('a navigation to a file of the build (the licence) answers that file from the cache, offline too', async () => {
+      const o = origin();
+      const w = await firstVisit(o);
+      o.serve(V2, 'sw v2');
+      o.fetch.mockClear();
+      expect(await w.page('/LICENSE.txt')).toBe('Required Notice: example');
+      expect(o.fetch).not.toHaveBeenCalled();
+    });
+
+    it('a navigation to a client route answers /index.html from the cache', async () => {
       const o = origin();
       const w = await firstVisit(o);
       // The server has moved on since: the cache answers all the same.
