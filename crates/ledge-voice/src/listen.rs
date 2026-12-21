@@ -65,6 +65,9 @@ fn norm(word: &str) -> String {
         .to_lowercase()
 }
 
+/// Shorter runs are kept: a single repeated word such as "non non" is more likely speech than an echo.
+const MIN_OVERLAP: usize = 2;
+
 /// Drops from the start of `text` the longest run of words that repeats the end of `committed`: after a commit the
 /// kept audio window is heard again, and those words must not be added twice.
 fn strip_overlap(committed: &str, text: &str) -> String {
@@ -83,7 +86,7 @@ fn strip_overlap(committed: &str, text: &str) -> String {
         out
     };
     let max = done.len().min(new.len());
-    let k = (1..=max)
+    let k = (MIN_OVERLAP..=max)
         .rev()
         .find(|&k| {
             done[done.len() - k..]
@@ -114,7 +117,8 @@ impl Listener {
         &buffer[self.start.min(buffer.len())..]
     }
 
-    /// Runs one partial pass over the uncommitted audio. An empty transcription yields a Partial with an empty tail. A failed pass yields nothing: the next tick tries again.
+    /// Runs one partial pass over the uncommitted audio. An empty transcription yields a Partial with an empty
+    /// tail. A failed pass yields nothing: the next tick tries again.
     pub fn tick(&mut self, buffer: &[f32]) -> Option<ListenEvent> {
         let audio = self.uncommitted(buffer);
         if rms(audio) < SILENCE_RMS {
@@ -135,17 +139,24 @@ impl Listener {
             }
         }
         let stable_all = join(&self.committed, stable.trim());
-        let tail = if stable.is_empty() && !self.committed.is_empty() && !tail.starts_with(' ') {
+        let tail = if stable.is_empty()
+            && !tail.is_empty()
+            && !self.committed.is_empty()
+            && !tail.starts_with(' ')
+        {
             format!(" {tail}")
         } else {
             tail
         };
         let too_long = audio.len() > MAX_UNCOMMITTED;
-        self.prev = text;
         if too_long {
-            self.committed = stable_all.clone();
+            // The whole pass is committed, tail included: words spoken before the new window would be lost otherwise,
+            // and strip_overlap removes the ones heard again inside it.
+            self.committed = join(&self.committed, &text);
             self.start = buffer.len().saturating_sub(KEEP_AFTER_COMMIT);
             self.prev.clear();
+        } else {
+            self.prev = text;
         }
         Some(ListenEvent::Partial {
             stable: stable_all,
@@ -240,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn long_utterance_commits_stable_text() {
+    fn long_utterance_commits_the_whole_pass_so_tail_words_survive() {
         let f = Fake::new(&["relance les tests", "relance les tests vitest", "et plus"]);
         let mut l = listener(&f);
         l.tick(&speech(10));
@@ -257,7 +268,10 @@ mod tests {
         match ev {
             Some(ListenEvent::Partial { stable, tail }) => {
                 assert!(stable.starts_with("relance les tests"));
-                assert_eq!(format!("{stable}{tail}"), "relance les tests et plus");
+                assert_eq!(
+                    format!("{stable}{tail}"),
+                    "relance les tests vitest et plus"
+                );
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -289,6 +303,27 @@ mod tests {
     }
 
     #[test]
+    fn a_single_repeated_word_is_kept() {
+        assert_eq!(strip_overlap("tu lui dis non", "non merci"), "non merci");
+        assert_eq!(strip_overlap("tu lui dis non", "dis non merci"), "merci");
+    }
+
+    #[test]
+    fn an_empty_pass_after_a_commit_has_an_empty_tail() {
+        let f = Fake::new(&["relance les tests", "relance les tests vitest", ""]);
+        let mut l = listener(&f);
+        l.tick(&speech(10));
+        l.tick(&speech(26));
+        assert_eq!(
+            l.tick(&speech(27)),
+            Some(ListenEvent::Partial {
+                stable: "relance les tests vitest".into(),
+                tail: String::new()
+            })
+        );
+    }
+
+    #[test]
     fn finish_joins_committed_and_last_text() {
         let f = Fake::new(&["relance les tests", "relance les tests vitest", " et plus "]);
         let mut l = listener(&f);
@@ -297,7 +332,7 @@ mod tests {
         assert_eq!(
             l.finish(&speech(27)),
             Ok(ListenEvent::Final {
-                text: "relance les tests et plus".into()
+                text: "relance les tests vitest et plus".into()
             })
         );
     }
