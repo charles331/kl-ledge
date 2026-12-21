@@ -1,4 +1,4 @@
-import { normalizePath, REMOTE_PROJECTS_MAX, remoteProjectKey, takenOverName, SESSION_PLACES_MAX, seenClones, withFoundClones as foundClones, type Project, type Projects, type Repo, type Rule, type Session, type SessionPlace } from '@ledge/protocol';
+import { normalizePath, ownSessionId, REMOTE_PROJECTS_MAX, type FiledProject, remoteProjectKey, takenOverName, SESSION_PLACES_MAX, seenClones, withFoundClones as foundClones, type Project, type Projects, type Repo, type Rule, type Session, type SessionPlace } from '@ledge/protocol';
 
 const sameFolder = (a: { machine: string; path: string }, b: { machine: string; path: string }) => a.machine === b.machine && a.path === b.path;
 
@@ -136,4 +136,20 @@ export function withProjectOrder(state: Projects, keys: readonly string[]): Proj
   const at = (p: Project) => rank.get(p.id) ?? Number.MAX_SAFE_INTEGER;
   const projects = state.projects.map((p, i) => ({ p, i })).sort((a, b) => at(a.p) - at(b.p) || a.i - b.i).map(x => x.p);
   return { ...state, projects, projectOrder: order };
+}
+
+/**
+ * « Ranger dans… » or a drop for a session of another machine (design-ux, qitem-20261221194014-14b481d46949ee69): always a
+ * placement (#127), never a folder rule. Into one of this PC's projects: placed on this PC, which comes before that machine's
+ * projects (fleetProjectOf). Into a project of the session's own machine: placed there (`theirs`, its projects qualified, to send
+ * with setRemoteProjects), and this PC's placement goes. What changes, each to send; null when it cannot be (a project of
+ * another machine, or of a machine that sent no projects).
+ */
+export function remoteSessionPlaced(session: Pick<Session, 'id' | 'machineId'>, to: FiledProject, pc: Projects, theirs: Projects | null): { pc?: Projects; theirs?: Projects } | null {
+  const machine = session.machineId ?? 'local';
+  const own = ownSessionId(session);
+  if (to.machine === 'local') return pc.projects.some(p => p.id === to.project) ? { pc: withSessionPlace(pc, { machine, session: own, project: to.project }) } : null;
+  if (to.machine !== machine || !theirs?.projects.some(p => p.id === to.project)) return null;
+  const mine = withoutSessionPlace(pc, machine, own);
+  return { theirs: withSessionPlace(theirs, { machine, session: own, project: to.project }), ...(mine !== pc ? { pc: mine } : {}) };
 }
