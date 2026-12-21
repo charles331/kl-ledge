@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "items": [
+    { "id": "thread-cowork", "title": "Le fil Cowork", "text": "Ta conversation avec l’agent, bloc par bloc, et la barre de session dans le champ.", "video": "thread-cowork.webm" }
+  ]
+}

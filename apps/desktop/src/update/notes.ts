@@ -35,17 +35,24 @@ export function skipsVersions(from: string, to: string): boolean {
   return to !== from && !next.includes(to);
 }
 
+/** The version this launch of `app` comes from, read before `takeWhatsNew` notes `app` as seen: the last version seen, else the one
+ *  an install started from; null on a first install or once `app` is seen. Writes nothing. */
+export function versionBefore(app: string): string | null {
+  const seen = get(SEEN_KEY);
+  if (seen === app) return null;
+  const from = get(FROM_KEY);
+  return seen ?? (from !== app ? from : null);
+}
+
 export interface WhatsNew { version: string; notes: string; from: string | null; skipped: boolean }
 
 /** At start-up: the installed version's notes the first time it runs after an update, once; null otherwise. A first install
  *  (nothing seen, no install noted) only remembers its version. */
 export function takeWhatsNew(app: string | null): WhatsNew | null {
   if (!app) return null;
-  const seen = get(SEEN_KEY);
-  if (seen === app) return null;
+  if (get(SEEN_KEY) === app) return null;
+  const before = versionBefore(app);
   set(SEEN_KEY, app);
-  const from = get(FROM_KEY);
-  const before = seen ?? (from !== app ? from : null);
   const notes = installedNotes(app);
   if (!before || !notes) return null;
   return { version: app, notes, from: before, skipped: skipsVersions(before, app) };

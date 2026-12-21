@@ -16,7 +16,7 @@ import { MarkdownLinks } from '@ledge/ui/documents/links';
 // The reader's styles stay in the first bundle, before app.css (as when the reader itself was there): session.css overrides them.
 import '@ledge/ui/documents/markdown.css';
 import { DaemonNotFound } from './shell/DaemonNotFound';
-import { daemonTokenSource, onOpenTarget, shellsAvailable, onTrayAction, openUrl, setTrayLabels } from './tauri/bridge';
+import { daemonTokenSource, onOpenTarget, shellsAvailable, onTrayAction, openUrl, setTrayLabels, whenWindowShown } from './tauri/bridge';
 import { parseTarget, targetAction } from './open/target';
 import { useAppearance } from './shell/theme';
 import { initialNav, navReducer, reconcile, type NavAction, type NavState, type OpenRigSection, type SectionId } from './nav/state';
@@ -40,9 +40,13 @@ import { SettingsPlace } from './settings/lazy';
 import type { SettingsContext } from './settings/SettingsPage';
 import { daemonTarget, useDaemonUpdates } from './update/daemon';
 import { useUpdate } from './update/store';
-import { takeWhatsNew } from './update/notes';
-import { openWhatsNew, useWhatsNew } from './update/whatsNewView';
+import { installedNotes, takeWhatsNew } from './update/notes';
+import { openWhatsNew, useWhatsNew, type WhatsNewView } from './update/whatsNewView';
 import { WhatsNew } from './update/WhatsNew';
+import { WHATS_UP_RELEASES } from './whats-up/releases';
+import { installedWhatsUp, takeWhatsUp } from './whats-up/seen';
+import { WhatsUp } from './whats-up/WhatsUp';
+import { openWhatsUp, useWhatsUp } from './whats-up/whatsUpView';
 import { useLaunch } from './launch/useLaunch';
 import { useTasksApi } from './tasks/useTasksApi';
 import { Atelier } from './atelier/Atelier';
@@ -317,9 +321,21 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // Every machine's daemon follows Desktop on its own, or from Settings › About (#48); while one updates, its restart is expected and silent.
   const update = useUpdate();
   const daemonUpdates = useDaemonUpdates(fleet, machines, daemonTarget(update), update.app);
-  // The first launch on a new version shows its notes, once (#26).
-  useEffect(() => { const w = takeWhatsNew(update.app); if (w) openWhatsNew({ mode: 'updated', ...w }); }, [update.app]);
-  const whatsNew = useWhatsNew() !== null;
+  // The first launch on a new version shows its notes, once (#26). A version that brings clips shows « What's up ? » instead, its
+  // notes one click away (D1 of docs/mockups/ledge-whats-up.html), and only once the window is on screen (D8).
+  useEffect(() => {
+    const app = update.app;
+    const up = takeWhatsUp(app, WHATS_UP_RELEASES);
+    const w = takeWhatsNew(app);
+    if (up && app) {
+      const notes: WhatsNewView = w ? { mode: 'updated', ...w } : { mode: 'installed', version: app, notes: installedNotes(app) };
+      return whenWindowShown(() => openWhatsUp({ show: up, startup: true, notes }));
+    }
+    if (w) openWhatsNew({ mode: 'updated', ...w });
+  }, [update.app]);
+  const whatsNewShown = useWhatsNew() !== null;
+  const whatsUpShown = useWhatsUp() !== null;
+  const whatsNew = whatsNewShown || whatsUpShown;
   // Toasts and sounds from session changes (spec 2026-10-14 §10); `test()` is the Sounds section's Test.
   // Read at the moment an alert fires, never captured: set below once the place and the prefs are known.
   const watching = useRef<() => string | null>(() => null);
@@ -1219,6 +1235,12 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         const after: PaletteCommand[] = [
           cmd('atelier', p.atelier, () => dispatch(tabAction(ATELIER_TAB)!)),
           cmd('settings', p.settings, () => dispatch(tabAction(SETTINGS_TAB)!)),
+          // « Revoir What's up ? » (docs/mockups/ledge-whats-up.html, state 7): only when the installed version has clips.
+          ...(() => {
+            const again = installedWhatsUp(update.app, WHATS_UP_RELEASES);
+            const n = again?.releases[0]?.items.length ?? 0;
+            return again ? [cmd('whats-up', t.whatsUp.palette, () => openWhatsUp({ show: again, startup: false, notes: { mode: 'installed', version: again.app, notes: installedNotes(again.app) } }), t.whatsUp.paletteHint(again.app, n))] : [];
+          })(),
           cmd('terminal', p.terminal, () => { const k = pickDefault(); openShell(k, menuDir(k, shellDir()), id => wsStore.update(w => openTab(w, { kind: 'terminal', ref: id }, 'active'))); }),
           cmd('split', p.split, () => wsStore.update(w => splitGroup(w, w.focus))),
           ...pageCommands(),
@@ -1276,6 +1298,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
       )}
       <SessionMenuHost state={sessionMenu} actions={actions} filing={filing} projects={projects?.projects ?? NO_PROJECTS} currentOf={projectIdOf} onOpen={s => dispatch({ type: 'open', id: s.id })} onHandover={s => { void tasksApi.handover(s.id); }}
         ide={ideSessionMenu} />
+      <WhatsUp />
       <WhatsNew />
       {actions.pending && <ConfirmDialog c={actions.pending} onConfirm={actions.confirm} onCancel={actions.cancel} />}
       <PairingDialog shown={pairing} mobile={mobile} fleet={fleet} notify={notify} />

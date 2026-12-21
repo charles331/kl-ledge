@@ -1,9 +1,17 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { whatsUpAssets } from './scripts/whats-up-assets';
+
+const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+const app = (JSON.parse(readFileSync(here('./package.json'), 'utf8')) as { version: string }).version;
+// The « What's up ? » release folders (docs/whats-up/README.md); the e2e run points LEDGE_WHATS_UP_DIR at its fixtures.
+const whatsUpDir = process.env.LEDGE_WHATS_UP_DIR || here('../../docs/whats-up');
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), whatsUpAssets({ dir: whatsUpDir, app })],
   clearScreen: false,
   server: {
     port: 1421,

@@ -1,0 +1,10 @@
+{
+  "version": "0.0.2",
+  "items": [
+    { "id": "rig-launch", "title": "Lancer un rig depuis Ledge", "text": "Choisis une spec, ajoute un siège, lance : les agents arrivent un par un.", "video": "rig-launch.webm", "poster": "rig-launch-poster.png",
+      "en": { "title": "Launch a rig from Ledge", "text": "Pick a spec, add a seat, launch: the agents come up one by one." } },
+    { "id": "openrig-gate", "title": "Les missions OpenRig dans Ledge", "text": "Les questions de tes rigs arrivent ici : réponds sans quitter ton fil, la tâche repart.", "video": "openrig-gate.webm" },
+    { "id": "seat-detail", "title": "La fiche d’un siège", "text": "Clique sur un siège de la topologie : son rôle, sa session et ses actions au même endroit.", "video": "seat-detail.webm" },
+    { "id": "infrastructure", "title": "L’écran Infrastructure", "text": "Démarre, arrête ou relance le daemon OpenRig, et vois ce qui tourne, depuis un seul écran.", "video": "infrastructure.webm" }
+  ]
+}
