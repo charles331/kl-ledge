@@ -507,6 +507,7 @@ export const en: Messages = {
       holdHint: 'Talk while the key is held, release to finish. Works in the reply field and the launch field.',
       holdHintLater: 'Talk while the key is held, the text is written in the active field.',
       holdSaved: (keys) => `Hold to talk: ${keys}`,
+      takenByField: (keys) => `${keys} is already used in text fields. Press another combination.`,
       click: 'Clicking the mic', clickHint: { toggle: 'One click starts listening, a second one stops it.', hold: 'Keep the click held while you talk, release to finish.' },
       clickModes: { toggle: 'On / off', hold: 'Hold' },
       clickSaved: (label) => `Clicking the mic: ${label}`,

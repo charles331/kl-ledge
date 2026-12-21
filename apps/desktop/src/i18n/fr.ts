@@ -548,6 +548,7 @@ export const fr = {
       holdHint: 'Parlez tant que la touche est enfoncée, relâchez pour finir. Marche dans le champ de réponse et le champ de lancement.',
       holdHintLater: 'Parlez tant que la touche est enfoncée, le texte s’écrit dans le champ actif.',
       holdSaved: (keys: string) => `Maintenir pour parler : ${keys}`,
+      takenByField: (keys: string) => `${keys} sert déjà dans les champs de texte. Appuyez sur une autre combinaison.`,
       click: 'Clic sur le micro', clickHint: { toggle: 'Un clic lance l’écoute, un second l’arrête.', hold: 'Maintenez le clic tant que vous parlez, relâchez pour finir.' } as Record<'toggle' | 'hold', string>,
       clickModes: { toggle: 'Marche / arrêt', hold: 'Maintenir' } as Record<'toggle' | 'hold', string>,
       clickSaved: (label: string) => `Clic sur le micro : ${label}`,

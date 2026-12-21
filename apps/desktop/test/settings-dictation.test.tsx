@@ -174,6 +174,51 @@ describe('the confirm dialog (board 2)', () => {
   });
 });
 
+describe('the confirm dialog and the keyboard', () => {
+  it('Escape and Annuler give the focus back to what opened it', async () => {
+    const { user } = await open();
+    sw().focus();
+    await user.keyboard('{Enter}');
+    expect(dialog()).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sw()).toHaveFocus();
+    await user.click(sw());
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    expect(sw()).toHaveFocus();
+  });
+
+  it('confirming gives the focus back too, and « Changer » gets it back after Annuler', async () => {
+    mocked.voiceStatus.mockResolvedValue(status({ models: { turbo: true, small: true }, loaded: 'turbo', accel: 'gpu' }));
+    const { user } = await open({ enabled: true });
+    const change = await screen.findByRole('button', { name: 'Change' });
+    await user.click(change);
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    expect(change).toHaveFocus();
+    await user.click(change);
+    await waitFor(() => expect(within(dialog()).getByRole('button', { name: 'Download and turn on' })).toBeEnabled());
+    await user.click(within(dialog()).getByRole('button', { name: 'Download and turn on' }));
+    expect(change).toHaveFocus();
+  });
+
+  it('Tab and Shift+Tab stay inside the dialog', async () => {
+    const { user } = await open();
+    await user.click(sw());
+    const d = within(dialog());
+    const go = d.getByRole('button', { name: 'Download and turn on' });
+    await waitFor(() => expect(go).toBeEnabled());
+    go.focus();
+    await user.tab();
+    expect(d.getByRole('radio', { name: /Accurate/ })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(go).toHaveFocus();
+    // From the dialog box itself (where the focus lands on opening), Shift+Tab goes to its last control, not to the page behind.
+    (dialog() as HTMLElement).focus();
+    await user.tab({ shift: true });
+    expect(go).toHaveFocus();
+  });
+});
+
 describe('the download (board 3)', () => {
   it('downloading shows percent, MB, speed and time left; Pause and Annuler call the bridge', async () => {
     mocked.voiceStatus.mockResolvedValue(status({ download: running() }));
@@ -275,6 +320,48 @@ describe('ready (boards 4 and 4b)', () => {
     expect(stored).toBe('Ctrl+Space');
     expect(parseCombo(stored)).toEqual({ ctrl: true, alt: false, shift: false, meta: false, key: 'Space' });
     expect(saved()).toEqual(['Setting saved · Hold to talk: Ctrl Space']);
+  });
+
+  it('Modifier refuses the keys the text fields use, and keeps listening', async () => {
+    mocked.voiceStatus.mockResolvedValue(READY());
+    const { user } = await open({ enabled: true });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    for (const [e, shown] of [
+      [{ key: 'v', code: 'KeyV', ctrlKey: true }, 'Ctrl V'],
+      [{ key: 'Enter', code: 'Enter', ctrlKey: true }, 'Ctrl Enter'],
+      [{ key: 'z', code: 'KeyZ', ctrlKey: true, shiftKey: true }, 'Ctrl Shift Z'],
+      [{ key: 'ArrowLeft', code: 'ArrowLeft', ctrlKey: true, shiftKey: true }, 'Ctrl Shift ArrowLeft'],
+      [{ key: 'Backspace', code: 'Backspace', ctrlKey: true }, 'Ctrl Backspace'],
+    ] as const) {
+      fireEvent.keyDown(window, e);
+      expect(screen.getByText(`${shown} is already used in text fields. Press another combination.`)).toBeVisible();
+      expect(screen.getByText('Press…')).toBeVisible();
+    }
+    expect(loadDictationPrefs().holdKey).toBe('Ctrl+Space');
+    expect(saved()).toEqual([]);
+    // Another combination is still taken.
+    fireEvent.keyDown(window, { key: 'd', code: 'KeyD', altKey: true });
+    expect(loadDictationPrefs().holdKey).toBe('Alt+D');
+  });
+
+  it('turning dictation off during a model switch cancels that download', async () => {
+    mocked.voiceStatus.mockResolvedValue(READY());
+    const { user } = await open({ enabled: true });
+    await screen.findByText(/Accurate · large-v3-turbo · 1.6 GB/);
+    emit('download', { model: 'small', done: 284e6, total: 487_601_967, bps: 41e6, state: 'running' });
+    await screen.findByText('Switching to the Light model · 58%');
+    await user.click(sw());
+    await waitFor(() => expect(bridge.calls).toContain('voiceDownload "cancel"'));
+    expect(loadDictationPrefs().enabled).toBe(false);
+  });
+
+  it('turning dictation off with no switch running cancels nothing', async () => {
+    mocked.voiceStatus.mockResolvedValue(READY());
+    const { user } = await open({ enabled: true });
+    await screen.findByText(/Accurate · large-v3-turbo · 1.6 GB/);
+    await user.click(sw());
+    expect(loadDictationPrefs().enabled).toBe(false);
+    expect(bridge.calls.filter(c => c.startsWith('voiceDownload'))).toEqual([]);
   });
 
   it('a microphone Windows blocks replaces the level hint with the way to its settings', async () => {

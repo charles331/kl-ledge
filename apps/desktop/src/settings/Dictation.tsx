@@ -30,6 +30,16 @@ const FACT_ICONS = {
 /** The level meter's bars as board 4 draws them (px); the ones past the level are low and grey. */
 const BARS = [5, 9, 14, 11, 7, 12, 16, 8, 13, 10, 15, 6];
 const LANGS: readonly VoiceLang[] = ['auto', 'fr', 'en'];
+/** Keys the reply and launch fields already use with Ctrl (with or without Shift): sending now, clipboard, undo, select all,
+ *  word deletion and word or line moves. A hold key on one of them would take it from the field. */
+const FIELD_KEYS = new Set(['Enter', 'A', 'C', 'V', 'X', 'Y', 'Z', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
+
+/** Whether a recorded combination (`Ctrl Shift V`, the island's form) is one the text fields use: Ctrl or ⌘ with one of
+ *  FIELD_KEYS, Shift allowed, nothing else. */
+export function usedByField(combo: string): boolean {
+  const parts = combo.split(' ').filter(p => p !== 'Shift');
+  return parts.length === 2 && (parts[0] === 'Ctrl' || parts[0] === 'Win') && FIELD_KEYS.has(parts[1]!);
+}
 
 /** A stored hold key (`Ctrl+Space`, the form useDictation's parser reads) from a recorded press (`Ctrl Space`, the island's form). */
 export const holdKeyOf = (combo: string): string => combo.split(' ').join('+');
@@ -71,8 +81,9 @@ export function Dictation({ ctx }: { ctx: SettingsContext }): JSX.Element {
     setRefusal(null);
     setPrefs({ enabled: false });
     saved(c.enabledSaved(false));
-    // Turned off while its first model downloads: the download goes with it.
-    if (phase === 'downloading' && mine && mine.state !== 'done') await cancelVoiceDownload();
+    // Turned off while its first model downloads, or while the other model downloads for a switch: the download goes with it,
+    // so no unused model is left on disk.
+    if ((phase === 'downloading' && mine && mine.state !== 'done') || switching) await cancelVoiceDownload();
   };
   const start = async (model: ModelId) => {
     setRefusal(null);
@@ -319,6 +330,7 @@ function Usage({ ctx, keys }: { ctx: SettingsContext; keys: readonly string[] })
       const { prefs, setPrefs, saved, t } = latest;
       const hold = holdKeyOf(combo);
       const shown = holdKeys(hold, t).join(' ');
+      if (usedByField(combo)) { setRecError(t.settings.dictation.takenByField(shownKeys(combo, t.settings.island.keyNames))); return; }
       const what = takenByLedge(combo, t);
       if (what !== null) { setRecError(t.settings.island.takenByLedge(shownKeys(combo, t.settings.island.keyNames), what)); return; }
       setRecording(false); setRecError(null);
