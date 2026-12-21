@@ -1293,7 +1293,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           <LaunchModalPlace client={fleetClient} projects={projects?.projects ?? NO_PROJECTS} machines={machines} sessions={sessions} projectIdOf={projectIdOf}
             wanted={{ ...(nav.modal.project !== undefined && { project: nav.modal.project }), ...(filter && { filter }) }}
             usage={{ groups: usage.groups, threshold: usage.threshold, now: usage.now }} where={openWhere(openSession, nav.modal.from === 'plus' ? 'plus' : 'other')}
-            onNewProject={() => dispatch({ type: 'modal', modal: { kind: 'project' } })}
+            onNewProject={() => dispatch({ type: 'modal', modal: { kind: 'project' } })} onDictationSettings={() => dispatch({ type: 'settings', section: 'dictation' })}
             launch={launcher.state} onLaunch={(msg, preview, where) => { launched.current = { ...preview, where }; launcher.launch(msg); }} onCancel={close} />
         </Modal>
       )}

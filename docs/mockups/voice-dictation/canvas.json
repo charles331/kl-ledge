@@ -51,6 +51,13 @@
       "w": 1040,
       "h": 640,
       "title": "4b · Changer de modèle"
+    },
+    "Launch.dc.html": {
+      "x": 900,
+      "y": 1600,
+      "w": 820,
+      "h": 1080,
+      "title": "5b · Le micro dans le champ de Lancer (non validé)"
     }
   },
   "order": [
@@ -59,6 +66,7 @@
     "Download.dc.html",
     "Ready.dc.html",
     "Composer.dc.html",
+    "Launch.dc.html",
     "Switch.dc.html"
   ],
   "notes": {

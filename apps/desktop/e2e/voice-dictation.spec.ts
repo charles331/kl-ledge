@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect, seedAtelier } from './fixtures';
-import { fakeDaemon, session } from './daemon';
+import { fakeDaemon, session, twoProjects } from './daemon';
 
 // Local dictation in the reply field (docs/mockups/voice-dictation, board 5, approved by the owner on 2026-12-21). The page is
 // given a stand-in for the Tauri shell: its voice commands answer from `window.__voice`, and the test emits the shell's
@@ -51,7 +51,7 @@ async function fakeShell(page: Page, status: Status) {
   }, status);
 }
 
-async function open(page: Page, o: { theme?: 'dark' | 'light'; enabled?: boolean; status?: Status } = {}) {
+async function open(page: Page, o: { theme?: 'dark' | 'light'; enabled?: boolean; status?: Status; projects?: boolean } = {}) {
   await seedAtelier(page);
   await page.addInitScript(([theme, enabled]) => {
     try {
@@ -60,7 +60,7 @@ async function open(page: Page, o: { theme?: 'dark' | 'light'; enabled?: boolean
     } catch { /* ignore */ }
   }, [o.theme ?? 'dark', o.enabled ?? true] as const);
   await fakeShell(page, o.status ?? READY);
-  await fakeDaemon(page, [otto]);
+  await fakeDaemon(page, [otto], o.projects ? { projects: twoProjects } : undefined);
   await page.goto('/');
   await expect(page.locator('.ide')).toBeVisible({ timeout: 30_000 });
   await page.locator('.ide-explorer').getByRole('button', { name: /^Otto/ }).first().dblclick();
@@ -188,5 +188,45 @@ for (const theme of ['dark', 'light'] as const) {
     await shot(page, `05-off-${theme}`);
     await page.getByRole('button', { name: 'l’activer dans Réglages' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Dictée' })).toBeVisible();
+  });
+}
+
+// The same mic in the first message of « Nouvelle session » (docs/mockups/voice-dictation, board 5b, not yet approved by the
+// owner): idle with its tooltip, then listening, light and dark. Escape cancels the dictation and leaves the dialog open.
+for (const theme of ['dark', 'light'] as const) {
+  test(`the launch field's mic, idle and listening (${theme})`, async ({ page }) => {
+    await open(page, { theme, projects: true });
+    await page.locator('.ide-dock').getByRole('button', { name: 'Nouvelle session (N)' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Nouvelle session' });
+    const ta = dialog.getByRole('textbox', { name: 'Premier message' });
+    await expect(ta).toBeFocused();
+    const launchShot = async (name: string) => {
+      if (!process.env.SHOTS) return;
+      await page.waitForTimeout(250);
+      const box = (await dialog.locator('.launch-modal-dict').boundingBox())!;
+      const label = (await dialog.locator('.launch-modal-fld > label.launch-modal-lbl').boundingBox())!;
+      // The label beside the field, and 60 px over it for the tooltip.
+      await page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, clip: { x: label.x - 12, y: box.y - 60, width: box.x + box.width - label.x + 24, height: box.height + 72 } });
+    };
+    await dialog.locator('.launch-modal-msg .cw-mic').hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Dicter · maintenir Ctrl Espace');
+    await launchShot(`L1-launch-idle-${theme}`);
+    await ta.click();
+    await page.keyboard.type('Corrige le test e2e du sélecteur de modèle et');
+    await page.keyboard.down('Control');
+    await page.keyboard.press('Space');
+    await emit(page, 'state', { phase: 'listening' });
+    await emit(page, 'level', { rms: 0.08 });
+    await emit(page, 'partial', { stable: '', tail: 'relance la suite' });
+    await expect(dialog.locator('.cw-listen')).toContainText('Relâchez pour finir · Échap annule');
+    await expect(dialog.getByRole('button', { name: 'Arrêter la dictée' })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await launchShot(`L2-launch-listening-${theme}`);
+    await page.keyboard.up('Control');
+    await page.keyboard.press('Escape');
+    await expect(ta).toHaveValue('Corrige le test e2e du sélecteur de modèle et');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
   });
 }

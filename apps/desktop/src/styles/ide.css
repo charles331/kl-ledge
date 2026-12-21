@@ -455,6 +455,17 @@ button.ide-bar-mode[aria-busy=true]:hover { border-color: transparent; color: va
 .launch-modal-ta { height: 80px; padding: 8px 10px; resize: vertical; border: 1px solid var(--input); border-radius: 7px; background: var(--background); color: var(--foreground); font: inherit; }
 .launch-modal-ta:focus { outline: none; border-color: var(--ring); }
 .launch-modal-ta[aria-invalid=true] { border-color: var(--destructive); }
+/* The first message carries the reply field's mic (docs/mockups/voice-dictation, board 5b): the box takes the field's border, the
+   textarea inside it none, and its bottom row holds the listening row and the mic. */
+.launch-modal-dict { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.launch-modal-msg { position: relative; display: flex; flex-direction: column; border: 1px solid var(--input); border-radius: 7px; background: var(--background); }
+.launch-modal-msg:focus-within { border-color: var(--ring); }
+:root[data-skin="atelier"] .launch-modal-msg { border-radius: 8px; }
+.launch-modal-msg:has(> .launch-modal-ta[aria-invalid=true]) { border-color: var(--destructive); }
+.launch-modal-msg > .launch-modal-ta, .launch-modal-msg > .launch-modal-ta:focus { border: 0; border-radius: 7px 7px 0 0; background: transparent; }
+.launch-modal-msg > .launch-modal-ta.cw-dictating { color: transparent; caret-color: var(--at-coral); }
+.launch-modal-voice { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 10px 10px; }
+.launch-modal-voice-gap { flex: 1; }
 .launch-modal-radios { display: flex; gap: 16px; padding-top: 5px; }
 .launch-modal-radio { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .launch-modal-radio input { appearance: none; margin: 0; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--input); display: grid; place-items: center; }
