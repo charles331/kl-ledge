@@ -60,6 +60,44 @@ fn join(head: &str, tail: &str) -> String {
     }
 }
 
+fn norm(word: &str) -> String {
+    word.trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase()
+}
+
+/// Drops from the start of `text` the longest run of words that repeats the end of `committed`: after a commit the
+/// kept audio window is heard again, and those words must not be added twice.
+fn strip_overlap(committed: &str, text: &str) -> String {
+    let done: Vec<String> = committed.split_whitespace().map(norm).collect();
+    let new: Vec<(usize, String)> = {
+        let mut out = vec![];
+        let mut rest = text;
+        let mut base = 0;
+        while let Some(i) = rest.find(|c: char| !c.is_whitespace()) {
+            let w = &rest[i..];
+            let len = w.find(char::is_whitespace).unwrap_or(w.len());
+            out.push((base + i + len, norm(&w[..len])));
+            base += i + len;
+            rest = &rest[i + len..];
+        }
+        out
+    };
+    let max = done.len().min(new.len());
+    let k = (1..=max)
+        .rev()
+        .find(|&k| {
+            done[done.len() - k..]
+                .iter()
+                .eq(new[..k].iter().map(|(_, w)| w))
+        })
+        .unwrap_or(0);
+    if k == 0 {
+        text.trim().to_string()
+    } else {
+        text[new[k - 1].0..].trim().to_string()
+    }
+}
+
 impl Listener {
     pub fn new(t: Arc<dyn Transcriber>, lang: Lang, prompt: String) -> Self {
         Self {
@@ -76,7 +114,7 @@ impl Listener {
         &buffer[self.start.min(buffer.len())..]
     }
 
-    /// Runs one partial pass over the uncommitted audio. A failed pass yields nothing: the next tick tries again.
+    /// Runs one partial pass over the uncommitted audio. An empty transcription yields a Partial with an empty tail. A failed pass yields nothing: the next tick tries again.
     pub fn tick(&mut self, buffer: &[f32]) -> Option<ListenEvent> {
         let audio = self.uncommitted(buffer);
         if rms(audio) < SILENCE_RMS {
@@ -86,7 +124,7 @@ impl Listener {
             .transcriber
             .transcribe(audio, self.lang, &self.prompt)
             .ok()?;
-        let text = text.trim().to_string();
+        let text = strip_overlap(&self.committed, &text);
         let (mut stable, mut tail) = split_stable(&self.prev, &text);
         // The last word of a pass may be cut mid-word, so it is never stable even when the previous pass agrees.
         if tail.trim().is_empty() {
@@ -125,7 +163,9 @@ impl Listener {
                 .transcribe(audio, self.lang, &self.prompt)?
         };
         Ok(ListenEvent::Final {
-            text: join(&self.committed, last.trim()).trim().to_string(),
+            text: join(&self.committed, &strip_overlap(&self.committed, &last))
+                .trim()
+                .to_string(),
         })
     }
 }
@@ -221,6 +261,31 @@ mod tests {
             }
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn re_heard_words_after_a_commit_are_not_duplicated() {
+        let f = Fake::new(&[
+            "relance les tests",
+            "relance les tests vitest",
+            "Les tests, vitest",
+            "les tests vitest ok",
+        ]);
+        let mut l = listener(&f);
+        l.tick(&speech(10));
+        l.tick(&speech(26));
+        match l.tick(&speech(27)) {
+            Some(ListenEvent::Partial { stable, tail }) => {
+                assert_eq!(format!("{stable}{tail}"), "relance les tests vitest");
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        assert_eq!(
+            l.finish(&speech(28)),
+            Ok(ListenEvent::Final {
+                text: "relance les tests vitest ok".into()
+            })
+        );
     }
 
     #[test]
