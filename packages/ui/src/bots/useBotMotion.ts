@@ -28,16 +28,42 @@ const STILL: ReadonlySet<BotState> = new Set<BotState>(['done', 'error', 'readon
 interface Clock { h: number; blinkAt: number; lookAt: number; idleAt: number; blinks: number; looks: number; idles: number }
 const idleDelay = (h: number, cycle: number) => cycle === 0 ? 3500 + h % 4000 : 5500 + (h + cycle * 557) % 3500;
 
-const active = (el: SVGSVGElement) => !document.hidden && !el.closest('[inert]');
-/** Recheck at callbacks too: mutation observers are asynchronous. */
+/** The bots the window does not show (scrolled out of their list, clipped, in a hidden panel): their loops and
+ *  microgestures stop like a hidden document's, since nobody sees them (#126: thirty animated SVGs cost most of an idle
+ *  Desktop's CPU). A bot counts as shown until the observer first says otherwise, so what plays on mount is unchanged. */
+const offscreen = new WeakSet<Element>();
+const onScreenChange = new Map<Element, Set<() => void>>();
+let screen: IntersectionObserver | undefined;
+function screenObserver(): IntersectionObserver | undefined {
+  if (!screen && typeof IntersectionObserver !== 'undefined') {
+    screen = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (e.isIntersecting) offscreen.delete(e.target); else offscreen.add(e.target);
+        for (const fn of onScreenChange.get(e.target) ?? []) fn();
+      }
+    });
+  }
+  return screen;
+}
+
+const active = (el: SVGSVGElement) => !document.hidden && !el.closest('[inert]') && !offscreen.has(el);
+/** Recheck at callbacks too: mutation and intersection observers are asynchronous. */
 function watchActivity(el: SVGSVGElement, change: () => void) {
   document.addEventListener('visibilitychange', change);
   const observer = new MutationObserver(change);
   observer.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['inert'] });
-  return () => { document.removeEventListener('visibilitychange', change); observer.disconnect(); };
+  const io = screenObserver();
+  let fns = onScreenChange.get(el);
+  if (!fns) { onScreenChange.set(el, fns = new Set()); io?.observe(el); }
+  fns.add(change);
+  return () => {
+    document.removeEventListener('visibilitychange', change); observer.disconnect();
+    fns.delete(change);
+    if (fns.size === 0) { onScreenChange.delete(el); offscreen.delete(el); io?.unobserve(el); }
+  };
 }
 
-/** CSS loops also stop in a hidden document, including on small bots with no JS microgestures. */
+/** CSS loops also stop in a hidden document and off screen, including on small bots with no JS microgestures. */
 export function useBotVisibility(ref: RefObject<SVGSVGElement | null>): void {
   useEffect(() => {
     const el = ref.current;
