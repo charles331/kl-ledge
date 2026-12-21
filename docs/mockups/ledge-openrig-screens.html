@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Ledge — OpenRig : topologie, spécifications, daemon et infra</title>
+<style>
+  /* Atelier skin tokens (docs/mockups/ide-atelier/atelier.css), resolved for the dark theme and base #221f1b. */
+  :root {
+    --at-base: #221f1b; --at-coral: #f27a63; --at-coral-ink: #2a1712;
+    --pane: oklch(from var(--at-base) l min(c, .04) h);
+    --side: oklch(from var(--pane) calc(l - .018) c h);
+    --well: oklch(from var(--pane) calc(l - .04) c h);
+    --bench: oklch(from var(--pane) calc(l - .068) calc(c * .9) h);
+    --card: oklch(from var(--pane) calc(l + .04) c h);
+    --raise: oklch(from var(--pane) calc(l + .075) c h);
+    --ink: oklch(from var(--pane) .95 calc(c * .9 + .004) h);
+    --ink2: oklch(from var(--pane) .69 calc(c + .004) h);
+    --line: oklch(from var(--ink) l c h / .09);
+    --line2: oklch(from var(--ink) l c h / .17);
+    --coral: var(--at-coral);
+    --success: #34d399; --warning: #fbbf24; --info: #60a5fa; --new: #a78bfa; --danger: #f87171;
+    --r-sm: 8px; --r-md: 10px; --r-lg: 12px; --gap: 6px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d0c0b; color: var(--ink); font: 13px/19px 'Geist', system-ui, sans-serif; padding: 28px 32px 70px; }
+  .mono { font-family: 'Geist Mono', ui-monospace, monospace; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  .lead { color: var(--ink2); max-width: 1100px; margin: 0 0 14px; }
+  .lead b { color: var(--ink); font-weight: 500; }
+  .legend { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); margin-bottom: 18px; }
+  .legend i { width: 18px; height: 12px; border: 1.5px dashed var(--new); border-radius: 3px; }
+  .newmark { outline: 1.5px dashed var(--new); outline-offset: 3px; }
+  h2.shot { font-size: 14px; margin: 34px 0 4px; }
+  p.cap { color: var(--ink2); font-size: 12.5px; margin: 0 0 12px; max-width: 1100px; }
+
+  /* ---------- The IDE frame ---------- */
+  .ide { width: 1440px; height: 860px; background: var(--bench); border-radius: 14px; border: 1px solid var(--line); display: grid; grid-template-rows: 38px 1fr 30px; overflow: hidden; box-shadow: 0 30px 80px #0008; }
+  .tb { display: flex; align-items: center; gap: 12px; padding: 0 12px; color: var(--ink2); font-size: 12px; }
+  .tb .lights { display: flex; gap: 7px; } .tb .lights i { width: 11px; height: 11px; border-radius: 50%; background: var(--raise); }
+  .tb .brand { color: var(--ink); font-weight: 600; }
+  .tb .search { margin: 0 auto; width: 420px; height: 26px; border-radius: 13px; background: var(--side); display: flex; align-items: center; padding: 0 13px; gap: 8px; }
+  .tb .mach { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); display: inline-block; flex: none; }
+  .body { display: grid; grid-template-columns: 52px 330px 1fr 312px; gap: var(--gap); padding-right: var(--gap); min-height: 0; }
+  .act { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 4px; }
+  .act button { position: relative; width: 38px; height: 38px; border-radius: 10px; border: 0; background: none; color: var(--ink2); display: grid; place-items: center; cursor: pointer; }
+  .act button svg { width: 19px; height: 19px; }
+  .act button.on { background: color-mix(in srgb, var(--coral) 18%, transparent); color: var(--coral); }
+  .act .bub { position: absolute; top: 3px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--coral); color: var(--at-coral-ink); font: 600 10px/16px 'Geist Mono', monospace; }
+  .act .sp { flex: 1; }
+  .panel { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .panel.side { background: var(--side); }
+  .ph { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; font-weight: 600; font-size: 12.5px; }
+  .ph .fill { flex: 1; }
+  .ph .ghost { font-weight: 400; color: var(--ink2); font-size: 12px; }
+  .scroll { overflow: auto; min-height: 0; flex: 1; }
+  .status { display: flex; align-items: center; gap: 8px; padding: 0 10px; font-size: 11.5px; color: var(--ink2); }
+  .spill { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 9px; border-radius: 10px; background: var(--side); }
+  .status .fill { flex: 1; }
+
+  /* ---------- Explorer: missions and their tasks ---------- */
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 12px 10px; }
+  .chip { height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid var(--line2); background: none; color: var(--ink2); font: 500 11.5px 'Geist', sans-serif; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  .chip.on { background: var(--raise); color: var(--ink); border-color: transparent; }
+  .chip .n { font-family: 'Geist Mono', monospace; font-size: 10.5px; }
+  .chip.mine .n { color: var(--coral); }
+  .mis { margin: 0 8px 8px; border-radius: var(--r-md); background: var(--pane); border: 1px solid var(--line); }
+  .mis-h { display: flex; align-items: center; gap: 8px; padding: 9px 10px 4px; }
+  .mis-h b { font-weight: 600; font-size: 12.5px; }
+  .mis-h .rig { white-space: nowrap; color: var(--ink2); font: 11px 'Geist Mono', monospace; margin-left: auto; }
+  .prog { display: flex; align-items: center; gap: 8px; padding: 0 10px 6px; font-size: 11px; color: var(--ink2); }
+  .bar { flex: 1; height: 4px; border-radius: 2px; background: var(--raise); overflow: hidden; display: flex; }
+  .bar i { display: block; height: 100%; }
+  .row { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; font-size: 12.5px; cursor: pointer; border-top: 1px solid var(--line); }
+  .row:hover { background: color-mix(in srgb, var(--raise) 50%, transparent); }
+  .row.sel { background: var(--raise); }
+  .row .t { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row.sel .t { font-weight: 600; }
+  .row time { color: var(--ink2); font: 11px 'Geist Mono', monospace; }
+  .st { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .st.mine { background: var(--coral); box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 25%, transparent); }
+  .st.run { background: var(--info); }
+  .st.blk { background: var(--warning); }
+  .st.done { background: transparent; border: 1.5px solid var(--success); }
+  .st.upd { background: var(--new); }
+  .pill { font: 500 10px 'Geist Mono', monospace; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line2); white-space: nowrap; color: var(--ink2); }
+  .pill.mine { border-color: var(--coral); background: var(--coral); color: var(--at-coral-ink); }
+  .pill.q { border-color: color-mix(in srgb, var(--warning) 50%, var(--line)); color: var(--warning); }
+  .pill.i { border-color: color-mix(in srgb, var(--info) 50%, var(--line)); color: var(--info); }
+  .pill.u { border-color: color-mix(in srgb, var(--new) 50%, var(--line)); color: var(--new); }
+  .pill.ok { border-color: color-mix(in srgb, var(--success) 50%, var(--line)); color: var(--success); }
+  .newreq { margin: 4px 12px 12px; height: 30px; border-radius: var(--r-sm); border: 1px dashed var(--line2); background: none; color: var(--ink2); font: 500 12px 'Geist', sans-serif; cursor: pointer; }
+
+  /* ---------- The task, its chain and its thread ---------- */
+  .task-h { padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
+  .crumb { color: var(--ink2); font-size: 11.5px; display: flex; gap: 6px; align-items: center; }
+  .crumb .mono { font-size: 11px; }
+  .task-h h3 { margin: 6px 0 8px; font-size: 17px; line-height: 23px; font-weight: 600; }
+  .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--ink2); }
+  .meta .sep { opacity: .4; }
+  .chain { display: flex; align-items: center; gap: 0; margin-top: 12px; }
+  .hop { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-radius: var(--r-sm); background: var(--side); border: 1px solid var(--line); min-width: 0; }
+  .hop b { font-size: 12px; font-weight: 600; }
+  .hop span { white-space: nowrap; font: 10.5px 'Geist Mono', monospace; color: var(--ink2); }
+  .hop.now { border-color: var(--coral); background: color-mix(in srgb, var(--coral) 10%, var(--side)); }
+  .hop.now b { color: var(--coral); }
+  .hop.done b::before { content: '✓ '; color: var(--success); }
+  .arrow { flex: none; width: 16px; height: 1px; background: var(--line2); position: relative; }
+  .arrow::after { content: ''; position: absolute; right: 0; top: -3px; border: 3.5px solid transparent; border-left-color: var(--line2); }
+  .thread { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .ev { display: grid; grid-template-columns: 28px 1fr; gap: 10px; }
+  .av { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-weight: 600; font-size: 12px; background: var(--raise); color: var(--ink); }
+  .av.me { background: color-mix(in srgb, var(--coral) 22%, var(--raise)); color: var(--coral); }
+  .av.sys { background: none; border: 1px dashed var(--line2); color: var(--ink2); font-size: 11px; }
+  .ev-h { display: flex; gap: 7px; align-items: center; font-size: 12px; color: var(--ink2); }
+  .ev-h strong { color: var(--ink); font-weight: 600; }
+  .ev-h time { margin-left: auto; font: 11px 'Geist Mono', monospace; }
+  .ev p { margin: 4px 0 0; font-size: 13px; line-height: 19px; }
+  .ev.sysline { grid-template-columns: 28px 1fr; align-items: center; }
+  .ev.sysline p { margin: 0; color: var(--ink2); font-size: 12px; }
+  .ask { margin-top: 8px; border-radius: var(--r-lg); border: 1px solid color-mix(in srgb, var(--coral) 55%, var(--line)); background: color-mix(in srgb, var(--coral) 6%, var(--card)); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .ask.answered { border-color: var(--line); background: var(--card); }
+  .ask h4 { margin: 0; font-size: 14px; font-weight: 600; }
+  .ask .q + .q { border-top: 1px solid var(--line); padding-top: 10px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .opt { height: 28px; padding: 0 11px; border-radius: var(--r-sm); border: 1px solid var(--line2); background: none; color: var(--ink); font: 500 12px 'Geist', sans-serif; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .opt.rec::after { content: 'recommandé'; font: 500 9.5px 'Geist Mono', monospace; color: var(--success); }
+  .opt.pick { background: var(--coral); border-color: var(--coral); color: var(--at-coral-ink); }
+  .opt.pick::after { color: var(--at-coral-ink); }
+  .ans { font-size: 12.5px; color: var(--ink2); } .ans b { color: var(--ink); font-weight: 500; }
+  .evid { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .evid a { display: inline-flex; gap: 5px; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--side); color: var(--ink); font: 11px 'Geist Mono', monospace; text-decoration: none; }
+  .note { margin-top: 6px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--side); font-size: 12.5px; border-left: 2px solid var(--new); }
+
+  .composer { margin: 0 14px 14px; border-radius: var(--r-lg); border: 1px solid var(--line2); background: var(--well); }
+  .tabs { display: flex; gap: 2px; padding: 6px 6px 0; }
+  .tabs button { height: 26px; padding: 0 10px; border-radius: 7px; border: 0; background: none; color: var(--ink2); font: 500 12px 'Geist', sans-serif; cursor: pointer; }
+  .tabs button.on { background: var(--raise); color: var(--ink); }
+  .composer textarea { width: 100%; min-height: 54px; border: 0; background: none; color: var(--ink); font: 13px/19px 'Geist', sans-serif; padding: 8px 12px; resize: none; outline: none; }
+  .composer .foot { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px 12px; font-size: 11.5px; color: var(--ink2); }
+  .composer .foot .fill { flex: 1; }
+  .send { height: 28px; padding: 0 12px; border-radius: var(--r-sm); border: 0; background: var(--coral); color: var(--at-coral-ink); font: 600 12px 'Geist', sans-serif; cursor: pointer; }
+  .send.sec { background: var(--raise); color: var(--ink); }
+
+  /* ---------- Right panel: the mission ---------- */
+  .sec { padding: 4px 14px 14px; }
+  .sec h5 { margin: 6px 0 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); font-weight: 500; }
+  .slice { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); font-size: 12.5px; }
+  .slice:nth-child(odd) { background: var(--side); }
+  .slice .c { margin-left: auto; font: 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .seat { display: flex; align-items: center; gap: 8px; font-size: 12.5px; height: 26px; }
+  .seat .mono { color: var(--ink2); font-size: 11px; margin-left: auto; }
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 8px; font-size: 12px; }
+  .kv dt { color: var(--ink2); } .kv dd { margin: 0; }
+
+  /* ---------- Small shots below ---------- */
+  .row2 { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; }
+  .gate { width: 560px; background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+  .gate .gh { padding: 14px 16px 6px; display: flex; gap: 10px; align-items: center; }
+  .gate .gh b { font-size: 14px; }
+  .gate .gb { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; }
+  .gate .gb p { margin: 0; color: var(--ink2); }
+  .flow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .flow div { background: var(--side); border-radius: var(--r-sm); padding: 8px 10px; }
+  .flow div b { display: block; font-size: 12px; margin-bottom: 2px; }
+  .flow div span { color: var(--ink2); font-size: 11.5px; }
+  .warn { border-radius: var(--r-sm); padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--line)); background: color-mix(in srgb, var(--warning) 7%, var(--card)); font-size: 12px; }
+  .acts { display: flex; gap: 6px; }
+  .btn { height: 28px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--line2); background: none; color: var(--ink); font: 500 12px 'Geist', sans-serif; }
+  .btn.p { background: var(--coral); border-color: var(--coral); color: var(--at-coral-ink); }
+  .island { width: 420px; border-radius: 22px; background: #000; color: #fff; padding: 12px 16px; display: flex; gap: 12px; align-items: center; box-shadow: 0 10px 30px #0009; }
+  .island .av { background: #222; color: #fff; }
+  .island .t { flex: 1; font-size: 12.5px; line-height: 17px; } .island .t span { color: #aaa; display: block; font-size: 11.5px; }
+  .island button { height: 26px; padding: 0 11px; border-radius: 13px; border: 0; background: var(--coral); color: var(--at-coral-ink); font: 600 12px 'Geist', sans-serif; }
+
+  .notes { max-width: 1100px; margin-top: 40px; border-top: 1px solid var(--line); padding-top: 18px; color: var(--ink2); }
+  .notes h3 { color: var(--ink); font-size: 14px; margin: 22px 0 8px; }
+  .notes li { margin: 5px 0; }
+  .notes b { color: var(--ink); font-weight: 500; }
+  .notes code { font: 11.5px 'Geist Mono', monospace; color: var(--ink); background: var(--side); padding: 1px 5px; border-radius: 4px; }
+  table.t { border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+  table.t td, table.t th { border-bottom: 1px solid var(--line); padding: 6px 12px 6px 0; text-align: left; vertical-align: top; }
+  table.t th { color: var(--ink); font-weight: 500; }
+
+  /* ---------- Board + flow page ---------- */
+  a { color: var(--coral); }
+  .toc { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 18px; }
+  .toc a { text-decoration: none; height: 26px; display: inline-flex; align-items: center; padding: 0 11px; border-radius: 13px; background: var(--pane); border: 1px solid var(--line2); color: var(--ink); font-size: 12px; }
+  section.part { margin-top: 46px; max-width: 1440px; }
+  section.part > h2 { font-size: 17px; margin: 0 0 6px; }
+  section.part > p.cap { font-size: 13px; }
+  .ide.v .body { grid-template-columns: 52px 1fr; }
+  .stage { min-height: 0; display: flex; flex-direction: column; gap: var(--gap); position: relative; }
+  .ico { width: 13px; height: 13px; flex: none; }
+
+  /* Board */
+  .bbar { display: flex; align-items: center; gap: 6px; padding: 2px 2px 0; }
+  .bbar .fill { flex: 1; }
+  .mine-strip { display: flex; gap: 6px; align-items: center; padding: 8px 10px; border-radius: var(--r-lg); background: color-mix(in srgb, var(--coral) 8%, var(--pane)); border: 1px solid color-mix(in srgb, var(--coral) 40%, var(--line)); overflow: hidden; }
+  .mine-strip .lbl { font-weight: 600; color: var(--coral); font-size: 12.5px; white-space: nowrap; margin-right: 4px; }
+  .mchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--line2); font-size: 12px; white-space: nowrap; cursor: pointer; max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+  .mchip:hover { border-color: var(--coral); }
+  .mchip .k { font: 500 10px 'Geist Mono', monospace; color: var(--warning); }
+  .board { flex: 1; min-height: 0; overflow: auto; background: var(--side); border: 1px solid var(--line); border-radius: var(--r-lg); }
+  .bgrid { display: grid; grid-template-columns: repeat(5, minmax(232px, 1fr)); }
+  .bh { position: sticky; top: 0; z-index: 1; background: var(--side); padding: 10px 12px 8px; font-weight: 600; font-size: 12.5px; display: flex; gap: 7px; align-items: center; border-bottom: 1px solid var(--line); }
+  .bh .n { font: 500 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .bh small { font-weight: 400; color: var(--ink2); font-size: 11px; margin-left: auto; }
+  .lane { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 9px 12px 7px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--pane) 60%, var(--side)); }
+  .lane b { font-size: 13px; }
+  .lane .rig { font: 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .lane .slices { display: flex; gap: 3px; margin-left: 10px; }
+  .lane .slices span { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 5px; font-size: 10.5px; background: var(--raise); color: var(--ink2); }
+  .lane .slices span.done { color: var(--success); } .lane .slices span.active { color: var(--info); } .lane .slices span.blocked { color: var(--warning); }
+  .lane .right { margin-left: auto; display: flex; gap: 10px; align-items: center; font-size: 11.5px; color: var(--ink2); }
+  .cell { padding: 6px; display: flex; flex-direction: column; gap: 6px; min-height: 60px; border-left: 1px solid var(--line); }
+  .cell:first-of-type { border-left: 0; }
+  .lanecells { display: contents; }
+
+  .kc { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: 9px 10px 8px; display: flex; flex-direction: column; gap: 7px; cursor: pointer; }
+  .kc:hover { border-color: var(--line2); }
+  .kc.sel { box-shadow: 0 0 0 1.5px var(--ink2); }
+  .kc.mine { border-color: color-mix(in srgb, var(--coral) 70%, var(--line)); }
+  .kc.blk { border-left: 3px solid var(--warning); }
+  .kc.parked { border: 1px dashed var(--danger); }
+  .kc.held { border-left: 3px solid var(--info); }
+  .kc.done { opacity: .78; }
+  .kc .t { font-size: 12.5px; font-weight: 500; line-height: 17px; }
+  .kc .top { display: flex; align-items: center; gap: 6px; }
+  .kc .top .pill { margin-left: auto; }
+  .path { display: flex; align-items: center; gap: 0; }
+  .path i { width: 7px; height: 7px; border-radius: 50%; background: var(--success); flex: none; }
+  .path i.now { width: 9px; height: 9px; background: var(--info); box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 25%, transparent); }
+  .path i.now.mine { background: var(--coral); box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 25%, transparent); }
+  .path i.now.blk { background: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 25%, transparent); }
+  .path i.now.parked { background: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent); }
+  .path i.todo { background: none; border: 1.5px solid var(--line2); }
+  .path b { flex: 1; height: 1.5px; background: var(--success); min-width: 6px; }
+  .path b.todo { background: var(--line2); }
+  .path span { margin-left: 8px; font: 10.5px 'Geist Mono', monospace; color: var(--ink2); white-space: nowrap; }
+  .live { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink2); min-width: 0; }
+  .live .av { width: 18px; height: 18px; font-size: 10px; border-radius: 5px; flex: none; }
+  .live .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .live .what b { color: var(--ink); font-weight: 500; }
+  .live time { margin-left: auto; font-family: 'Geist Mono', monospace; font-size: 10.5px; white-space: nowrap; }
+  .act-w { width: 7px; height: 7px; border-radius: 50%; background: var(--success); flex: none; animation: pulse 1.6s infinite; }
+  .act-i { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--ink2); flex: none; }
+  .act-n { width: 7px; height: 7px; border-radius: 2px; background: var(--coral); flex: none; }
+  .act-u { width: 7px; height: 7px; border-radius: 50%; background: var(--line2); flex: none; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .waits { font-size: 11.5px; line-height: 16px; padding: 5px 7px; border-radius: 6px; display: flex; gap: 6px; align-items: flex-start; }
+  .waits.mine { background: color-mix(in srgb, var(--coral) 12%, transparent); color: var(--ink); }
+  .waits.blk { background: color-mix(in srgb, var(--warning) 10%, transparent); color: var(--ink); }
+  .waits.held { background: color-mix(in srgb, var(--info) 10%, transparent); color: var(--ink); }
+  .waits.parked { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--ink); }
+  .waits b { font-weight: 600; }
+  .proofs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .pf { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--side); font: 10.5px 'Geist Mono', monospace; color: var(--ink2); }
+  .pf.ok { color: var(--success); } .pf.ko { color: var(--danger); } .pf.run { color: var(--info); }
+  .kc .qa { display: flex; gap: 4px; flex-wrap: wrap; }
+  .kc .qa .opt { height: 24px; font-size: 11.5px; padding: 0 8px; }
+  .kc .qa .opt.rec::after { content: '★'; font-size: 10px; }
+  .mini-act { display: flex; gap: 4px; }
+  .mini-act button { height: 24px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line2); background: none; color: var(--ink); font: 500 11.5px 'Geist', sans-serif; cursor: pointer; }
+  .mini-act button.p { background: var(--coral); border-color: var(--coral); color: var(--at-coral-ink); }
+
+  .drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 620px; background: var(--pane); border: 1px solid var(--line2); border-radius: var(--r-lg); box-shadow: -20px 0 50px #0008; display: flex; flex-direction: column; overflow: hidden; z-index: 3; }
+  .drawer .x { position: absolute; top: 10px; right: 12px; border: 0; background: var(--raise); color: var(--ink); width: 26px; height: 26px; border-radius: 7px; cursor: pointer; z-index: 2; }
+  .dtabs { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+  .dtabs button { height: 32px; padding: 0 10px; border: 0; background: none; color: var(--ink2); font: 500 12px 'Geist', sans-serif; border-bottom: 2px solid transparent; cursor: pointer; }
+  .dtabs button.on { color: var(--ink); border-bottom-color: var(--coral); }
+  .lin { padding: 14px 18px; display: flex; flex-direction: column; }
+  .lstep { display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; padding-bottom: 14px; position: relative; }
+  .lstep::before { content: ''; position: absolute; left: 8px; top: 14px; bottom: 0; width: 1.5px; background: var(--line2); }
+  .lstep:last-child::before { display: none; }
+  .lstep i { width: 11px; height: 11px; margin: 3px 0 0 3px; border-radius: 50%; background: var(--success); }
+  .lstep.now i { background: var(--coral); } .lstep.todo i { background: none; border: 1.5px solid var(--line2); }
+  .lstep b { font-size: 12.5px; } .lstep p { margin: 2px 0 0; font-size: 12px; color: var(--ink2); }
+  .lstep time { font: 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .ptable { padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
+  .ptable div { display: grid; grid-template-columns: 120px 1fr; gap: 10px; padding: 7px 10px; background: var(--side); border-radius: var(--r-sm); }
+  .ptable div span:first-child { color: var(--ink2); }
+
+  /* Analysis blocks */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .box { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; font-size: 12.5px; color: var(--ink2); }
+  .box h4 { margin: 0 0 6px; color: var(--ink); font-size: 13px; }
+  .box ul { margin: 6px 0 0; padding-left: 18px; } .box li { margin: 3px 0; }
+  .box b { color: var(--ink); font-weight: 500; }
+  .box code, .tech code, .notes code { font: 11.5px 'Geist Mono', monospace; color: var(--ink); background: var(--side); padding: 1px 5px; border-radius: 4px; }
+  .box.rec { border-color: color-mix(in srgb, var(--success) 45%, var(--line)); }
+  .box .tag { display: inline-block; font: 500 10px 'Geist Mono', monospace; padding: 1px 6px; border-radius: 999px; margin-bottom: 6px; }
+  .tag.ok { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+  .tag.no { background: var(--raise); color: var(--ink2); }
+  .anat { display: grid; grid-template-columns: 330px 1fr; gap: 26px; align-items: start; }
+  .anat .kc { cursor: default; }
+  .callout { position: relative; }
+  .num { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--new); color: #1b1530; font: 700 10.5px 'Geist Mono', monospace; flex: none; }
+  .kc .num { position: absolute; left: -26px; }
+  .anat ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  .anat li { display: grid; grid-template-columns: 18px 1fr; gap: 10px; font-size: 12.5px; color: var(--ink2); }
+  .anat li b { color: var(--ink); font-weight: 500; }
+  .states { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .state { display: flex; flex-direction: column; gap: 8px; }
+  .state h5 { margin: 0; font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
+  .state p { margin: 0; font-size: 11.5px; color: var(--ink2); line-height: 16px; }
+  .state .src { font: 10.5px 'Geist Mono', monospace; color: var(--ink2); background: var(--side); border-radius: 6px; padding: 5px 7px; line-height: 15px; }
+
+  .step { display: grid; grid-template-columns: 44px 1fr; gap: 14px; margin-top: 26px; }
+  .step > .n { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font: 700 18px 'Geist Mono', monospace; background: color-mix(in srgb, var(--coral) 15%, var(--pane)); color: var(--coral); }
+  .step h3 { margin: 0 0 4px; font-size: 16px; }
+  .step > div > p { margin: 0 0 12px; color: var(--ink2); max-width: 1100px; }
+  .split { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; align-items: start; }
+  .tech { background: var(--well); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; font-size: 12px; color: var(--ink2); }
+  .tech h4 { margin: 0 0 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
+  .tech ol { margin: 0; padding-left: 18px; } .tech li { margin: 5px 0; line-height: 17px; }
+  .tech b { color: var(--ink); font-weight: 500; }
+  .dlg { background: var(--pane); border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 20px 60px #0008; overflow: hidden; }
+  .dlg-h { padding: 14px 16px 6px; font-weight: 600; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+  .dlg-b { padding: 6px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .fld { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--ink2); }
+  .inp { min-height: 30px; border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--line2); padding: 6px 10px; color: var(--ink); font-size: 12.5px; line-height: 18px; display: flex; align-items: center; gap: 8px; }
+  .inp.area { min-height: 76px; align-items: flex-start; }
+  .seg { display: flex; gap: 4px; flex-wrap: wrap; }
+  .seg span { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line2); display: inline-flex; align-items: center; font-size: 12px; color: var(--ink); gap: 5px; }
+  .seg span.on { background: var(--raise); border-color: var(--ink2); }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .dlg-f { display: flex; gap: 6px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--ink2); }
+  .dlg-f .fill { flex: 1; }
+  .evo { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; align-items: start; }
+  .evo > div { display: flex; flex-direction: column; gap: 6px; }
+  .evo .lbl { font: 500 10.5px 'Geist Mono', monospace; color: var(--ink2); }
+  .ntable { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .ntable td, .ntable th { border-bottom: 1px solid var(--line); padding: 6px 8px 6px 0; text-align: left; vertical-align: top; }
+  .ntable th { color: var(--ink); font-weight: 500; }
+  .ub { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .seq { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; overflow: auto; }
+  .seq-g { display: grid; grid-template-columns: repeat(5, 1fr); position: relative; min-width: 1100px; }
+  .seq-g .actor { text-align: center; font-weight: 600; font-size: 12px; padding: 6px; background: var(--side); border-radius: var(--r-sm); margin: 0 6px 6px; }
+  .seq-g .actor small { display: block; font-weight: 400; color: var(--ink2); font: 10.5px 'Geist Mono', monospace; }
+  .msg { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); height: 34px; position: relative; }
+  .msg .ln { position: absolute; top: 19px; height: 1.5px; background: var(--ink2); }
+  .msg .ln::after { content: ''; position: absolute; top: -4px; border: 5px solid transparent; }
+  .msg .ln.r::after { right: -2px; border-left-color: var(--ink2); }
+  .msg .ln.l::after { left: -2px; border-right-color: var(--ink2); }
+  .msg .ln.coral { background: var(--coral); } .msg .ln.coral.r::after { border-left-color: var(--coral); } .msg .ln.coral.l::after { border-right-color: var(--coral); }
+  .msg .tx { position: absolute; top: 0; font-size: 11px; color: var(--ink); white-space: nowrap; transform: translateX(-50%); }
+  .msg .tx code { font-size: 10.5px; padding: 0 4px; }
+  .msg .self { position: absolute; top: 9px; font-size: 11px; color: var(--ink2); padding: 2px 8px; border-radius: 6px; background: var(--side); border-left: 2px solid var(--new); white-space: nowrap; }
+  .vl { position: absolute; top: 40px; bottom: 0; width: 1px; border-left: 1px dashed var(--line2); }
+  .arch { display: grid; grid-template-columns: 1fr 96px 1fr 96px 1fr; align-items: stretch; gap: 0; }
+  .arch .col { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; font-size: 12px; color: var(--ink2); }
+  .arch .col h4 { margin: 0 0 8px; color: var(--ink); font-size: 13px; }
+  .arch .mod { background: var(--side); border-radius: var(--r-sm); padding: 7px 9px; margin-top: 6px; }
+  .arch .mod b { color: var(--ink); font-weight: 500; display: block; font-size: 12px; }
+  .arch .mod.new { outline: 1.5px dashed var(--new); outline-offset: 2px; }
+  .arch .wire { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; font: 10px 'Geist Mono', monospace; color: var(--ink2); text-align: center; }
+  .arch .wire i { width: 100%; height: 1.5px; background: var(--line2); display: block; }
+
+  /* ---------- Cards v2: fewer things, bigger, the status first; details on click ---------- */
+  .bgrid { grid-template-columns: repeat(3, minmax(280px, 1fr)) 230px; }
+  .cell { padding: 8px; gap: 8px; }
+  .kc { padding: 10px 12px 11px 13px; gap: 5px; border-left: 4px solid var(--line2); }
+  .kc.mine { border-color: color-mix(in srgb, var(--coral) 55%, var(--line)); border-left-color: var(--coral); background: color-mix(in srgb, var(--coral) 7%, var(--card)); }
+  .kc.blk { border-left: 4px solid var(--warning); }
+  .kc.held { border-left: 4px solid var(--info); }
+  .kc.parked { border: 1px dashed var(--danger); border-left: 4px solid var(--danger); }
+  .kc.run { border-left-color: var(--success); }
+  .kc.done { opacity: 1; border-left-color: transparent; background: none; padding: 7px 10px; gap: 2px; min-height: 0; }
+  .kc .sl { display: flex; align-items: center; gap: 6px; font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .04em; text-transform: uppercase; }
+  .kc .sl time { margin-left: auto; font-weight: 400; color: var(--ink2); letter-spacing: 0; text-transform: none; }
+  .kc.mine .sl { color: var(--coral); } .kc.blk .sl { color: var(--warning); } .kc.held .sl { color: var(--info); } .kc.parked .sl { color: var(--danger); } .kc.run .sl { color: var(--success); } .kc.done .sl { color: var(--ink2); }
+  .kc .t { font-size: 14px; font-weight: 600; line-height: 19px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .kc.done .t { font-size: 12.5px; font-weight: 500; color: var(--ink2); -webkit-line-clamp: 1; }
+  .kc .w1 { font-size: 12.5px; line-height: 17px; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .kc.blk .w1, .kc.held .w1, .kc.parked .w1 { color: var(--ink2); }
+  .kc .w1 b { font-weight: 600; color: var(--ink); }
+  .kc .who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink2); margin-top: 2px; }
+  .kc .who .av { width: 18px; height: 18px; font-size: 10px; border-radius: 5px; }
+  .kc .who b { color: var(--ink); font-weight: 500; }
+  .kc .more { margin-left: auto; font-size: 11px; color: var(--ink2); opacity: 0; }
+  .kc:hover .more { opacity: 1; }
+  .lane { padding: 8px 12px 6px; }
+
+  /* ---------- OpenRig screens page ---------- */
+  a { color: var(--coral); }
+  section.part { margin-top: 40px; max-width: 1440px; }
+  section.part > h2 { font-size: 17px; margin: 0 0 6px; }
+  .ide.v .body { grid-template-columns: 52px 196px 1fr; }
+  .rail { background: var(--side); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .rail .h { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); padding: 6px 8px 4px; }
+  .rail button { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 9px; border-radius: 8px; border: 0; background: none; color: var(--ink2); font: 500 12.5px 'Geist', sans-serif; text-align: left; cursor: pointer; }
+  .rail button:hover { background: var(--raise); color: var(--ink); }
+  .rail button.on { background: var(--raise); color: var(--ink); }
+  .rail button .n { margin-left: auto; font: 500 10.5px 'Geist Mono', monospace; color: var(--coral); }
+  .rail button .ok { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+  .rail button .wr { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
+  .rail .sp { flex: 1; }
+  .rail .daemon { margin-top: 8px; padding: 9px; border-radius: 9px; background: var(--pane); font-size: 11.5px; color: var(--ink2); display: flex; flex-direction: column; gap: 3px; }
+  .rail .daemon b { color: var(--ink); font-weight: 500; }
+  .main { min-height: 0; display: flex; gap: var(--gap); }
+  .main > .panel { flex: 1; min-width: 0; }
+  .main > .panel.side { flex: 0 0 290px; }
+  .ph2 { display: flex; align-items: center; gap: 8px; padding: 12px 16px 10px; border-bottom: 1px solid var(--line); }
+  .ph2 b { font-size: 14px; } .ph2 .sub { color: var(--ink2); font-size: 12px; }
+  .ph2 .fill { flex: 1; }
+  .newmark2 { outline: 1.5px dashed var(--new); outline-offset: 2px; }
+
+  /* Topology */
+  .topo { position: relative; flex: 1; overflow: auto; background: radial-gradient(circle, var(--line) 1px, transparent 1px) 0 0 / 18px 18px; }
+  .topo svg.edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .zone { position: absolute; border: 1px dashed var(--line2); border-radius: 14px; }
+  .zone > .zl { position: absolute; top: -10px; left: 12px; background: var(--pane); padding: 0 6px; font-size: 11.5px; color: var(--ink2); display: flex; gap: 6px; align-items: center; }
+  .rigbox { position: absolute; background: color-mix(in srgb, var(--pane) 85%, transparent); border: 1px solid var(--line2); border-radius: 12px; padding: 26px 10px 10px; }
+  .rigbox > .rl { position: absolute; top: 7px; left: 10px; right: 10px; display: flex; gap: 6px; align-items: center; font-size: 12px; font-weight: 600; }
+  .rigbox > .rl .mono { font-weight: 400; color: var(--ink2); font-size: 10.5px; margin-left: auto; }
+  .seatn { position: absolute; width: 150px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; display: flex; flex-direction: column; gap: 3px; cursor: pointer; font-size: 12px; }
+  .seatn:hover { border-color: var(--line2); }
+  .seatn.sel { box-shadow: 0 0 0 1.5px var(--coral); }
+  .seatn .r1 { display: flex; align-items: center; gap: 6px; }
+  .seatn .r1 b { font-weight: 600; }
+  .seatn .r1 .rt { margin-left: auto; font: 600 9.5px 'Geist Mono', monospace; padding: 0 4px; border-radius: 4px; background: var(--raise); color: var(--ink2); }
+  .seatn .r2 { font: 10.5px 'Geist Mono', monospace; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .seatn .ctx { height: 3px; border-radius: 2px; background: var(--raise); overflow: hidden; } .seatn .ctx i { display: block; height: 100%; background: var(--info); }
+  .seatn .wk { position: absolute; top: -7px; right: -7px; min-width: 16px; height: 16px; border-radius: 8px; font: 600 10px/16px 'Geist Mono', monospace; text-align: center; padding: 0 4px; background: var(--raise); color: var(--ink); border: 1px solid var(--line2); }
+  .seatn .wk.mine { background: var(--coral); color: var(--at-coral-ink); border-color: var(--coral); }
+  .seatn.coord { width: 190px; border-color: color-mix(in srgb, var(--new) 50%, var(--line)); background: color-mix(in srgb, var(--new) 8%, var(--card)); }
+  .seatn.person { width: 130px; border-style: dashed; background: var(--pane); }
+  .legend2 { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 12px; font-size: 11px; color: var(--ink2); background: var(--pane); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+  .legend2 i { display: inline-block; width: 18px; height: 0; border-top: 1.5px solid var(--ink2); vertical-align: middle; margin-right: 5px; }
+  .legend2 i.esc { border-top-style: dashed; border-color: var(--warning); }
+  .legend2 i.work { border-top: 2.5px solid var(--info); }
+  .det { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; }
+  .det h5 { margin: 0 0 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); font-weight: 500; }
+  .det .row { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .det .row span:first-child { color: var(--ink2); width: 92px; flex: none; }
+  .det .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .bigbar { height: 6px; border-radius: 3px; background: var(--raise); overflow: hidden; } .bigbar i { display: block; height: 100%; background: var(--info); }
+
+  /* Specs */
+  .slist { overflow: auto; flex: 1; padding: 4px 0 10px; }
+  .slist .g { padding: 10px 14px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
+  .slist .it { display: flex; align-items: center; gap: 8px; padding: 6px 14px; font-size: 12.5px; cursor: pointer; }
+  .slist .it:hover { background: var(--raise); }
+  .slist .it.on { background: var(--raise); font-weight: 600; }
+  .slist .it .k { font: 10px 'Geist Mono', monospace; color: var(--ink2); margin-left: auto; }
+  .slist .it .run { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+  .stabs { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .stabs button { height: 34px; padding: 0 10px; border: 0; background: none; color: var(--ink2); font: 500 12.5px 'Geist', sans-serif; border-bottom: 2px solid transparent; cursor: pointer; }
+  .stabs button.on { color: var(--ink); border-bottom-color: var(--coral); }
+  .comp { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+  .pod { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--side); }
+  .pod > .pl { font-size: 12px; font-weight: 600; margin-bottom: 8px; display: flex; gap: 8px; }
+  .pod > .pl span { font-weight: 400; color: var(--ink2); }
+  .mems { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .mem { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+  .mem .t { display: flex; gap: 6px; align-items: center; } .mem .t b { font-size: 12.5px; }
+  .mem .t .rt { margin-left: auto; font: 600 9.5px 'Geist Mono', monospace; padding: 0 4px; border-radius: 4px; background: var(--raise); color: var(--ink2); }
+  .mem dl { display: grid; grid-template-columns: 62px 1fr; gap: 2px 6px; margin: 2px 0 0; font-size: 11.5px; }
+  .mem dt { color: var(--ink2); } .mem dd { margin: 0; font-family: 'Geist Mono', monospace; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mem .role { font-size: 11.5px; color: var(--ink2); line-height: 16px; border-top: 1px solid var(--line); padding-top: 5px; margin-top: 2px; }
+  .code { margin: 0; padding: 14px 16px; font: 12px/18px 'Geist Mono', monospace; color: var(--ink); white-space: pre; overflow: auto; flex: 1; background: var(--well); }
+  .code .c { color: var(--ink2); } .code .k { color: var(--info); } .code .s { color: var(--success); }
+  .md { padding: 16px 20px; font-size: 13px; line-height: 20px; overflow: auto; flex: 1; }
+  .md h3 { margin: 0 0 8px; font-size: 16px; } .md h4 { margin: 14px 0 6px; font-size: 13px; }
+  .md p, .md li { color: var(--ink); } .md ul { padding-left: 20px; margin: 4px 0; }
+  .chk { display: flex; flex-direction: column; gap: 6px; }
+  .chk div { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; padding: 6px 9px; border-radius: 8px; background: var(--side); }
+  .chk .y { color: var(--success); } .chk .w { color: var(--warning); }
+
+  /* Infra */
+  .igrid { padding: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; overflow: auto; align-content: start; }
+  .ic { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
+  .ic.wide { grid-column: span 2; }
+  .ic.bad { border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); background: color-mix(in srgb, var(--danger) 6%, var(--card)); }
+  .ic.good { border-color: color-mix(in srgb, var(--success) 40%, var(--line)); }
+  .ic .h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+  .ic .h .st2 { margin-left: auto; font: 500 10.5px 'Geist Mono', monospace; padding: 1px 7px; border-radius: 999px; }
+  .st2.ok { color: var(--success); background: color-mix(in srgb, var(--success) 13%, transparent); }
+  .st2.wr { color: var(--warning); background: color-mix(in srgb, var(--warning) 13%, transparent); }
+  .st2.ko { color: var(--danger); background: color-mix(in srgb, var(--danger) 13%, transparent); }
+  .ic .kv2 { display: grid; grid-template-columns: 120px 1fr; gap: 3px 8px; font-size: 12px; }
+  .ic .kv2 span:nth-child(odd) { color: var(--ink2); }
+  .ic .kv2 span:nth-child(even) { font-family: 'Geist Mono', monospace; font-size: 11.5px; }
+  .ic p { margin: 0; color: var(--ink2); font-size: 12px; line-height: 17px; }
+  .ic .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+  .tree { font: 11.5px/17px 'Geist Mono', monospace; color: var(--ink2); background: var(--well); border-radius: 8px; padding: 8px 10px; white-space: pre; }
+  .tree b { color: var(--ink); font-weight: 500; } .tree .ok { color: var(--success); } .tree .ko { color: var(--danger); }
+  .tog { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--side); }
+  .tog button { height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: none; color: var(--ink2); font: 500 11.5px 'Geist', sans-serif; cursor: pointer; }
+  .tog button.on { background: var(--raise); color: var(--ink); }
+  .spark { display: flex; align-items: flex-end; gap: 2px; height: 26px; }
+  .spark i { flex: 1; background: color-mix(in srgb, var(--info) 60%, transparent); border-radius: 1px; }
+
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .box { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; font-size: 12.5px; color: var(--ink2); }
+  .box h4 { margin: 0 0 6px; color: var(--ink); font-size: 13px; }
+  .box ul, .box ol { margin: 6px 0 0; padding-left: 18px; } .box li { margin: 4px 0; line-height: 17px; }
+  .box b { color: var(--ink); font-weight: 500; }
+  .box code, .notes code, .ic code { font: 11.5px 'Geist Mono', monospace; color: var(--ink); background: var(--side); padding: 1px 5px; border-radius: 4px; }
+  .box.rec { border-color: color-mix(in srgb, var(--success) 45%, var(--line)); }
+  .box.bad { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+  .tag { display: inline-block; font: 500 10px 'Geist Mono', monospace; padding: 1px 6px; border-radius: 999px; margin-bottom: 6px; }
+  .tag.ok { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+  .tag.no { background: var(--raise); color: var(--ink2); }
+  .tag.ko { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+  pre.cmd { margin: 8px 0 0; padding: 9px 11px; border-radius: 8px; background: var(--well); font: 11.5px/17px 'Geist Mono', monospace; color: var(--ink); white-space: pre-wrap; }
+  .composition { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-proj" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 5.5h5l1.5 2H17v8H3z"/></symbol>
+  <symbol id="i-rig" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 2.5 16.5 6v8L10 17.5 3.5 14V6z"/></symbol>
+  <symbol id="i-mis" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="4" height="14" rx="1.2"/><rect x="8.5" y="3" width="4" height="9" rx="1.2"/><rect x="14" y="3" width="3" height="6" rx="1.2"/></symbol>
+  <symbol id="i-rout" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.5 2"/></symbol>
+  <symbol id="i-task" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5.5h12M4 10h12M4 14.5h7"/></symbol>
+  <symbol id="i-set" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.5"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 8V3.5a1 1 0 0 1 2 0V7M7 7V2.5a1 1 0 0 1 2 0V7M9 7V3.5a1 1 0 0 1 2 0V9M5 8 4 6.5a1 1 0 0 0-1.7 1L5 12.5c.8 1.3 2 2 3.5 2H9a3.5 3.5 0 0 0 3.5-3.5V6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 1.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M5.5 10.5l5-5"/></symbol>
+</svg>
+
+<h1>OpenRig dans Ledge : topologie, spécifications, daemon et infra</h1>
+<p class="lead">Les autres écrans de la page OpenRig, à côté du tableau des missions (<a href="ledge-openrig-gate-board-flow.html">page précédente</a>). Même règle partout : <b>Ledge lit OpenRig tel qu'il le tient</b> et n'agit qu'en passant par <code>rig</code> ou l'API du daemon. Tout ce qui arrête ou démarre un agent te demande d'abord.</p>
+<div class="toc">
+  <a href="#s0">0 · Navigation</a><a href="#s1">1 · Topologie</a><a href="#s2">2 · Spécifications</a><a href="#s3">3 · Daemon et infra</a><a href="#s4">4 · Ledge redémarre, OpenRig aussi : le correctif</a><a href="#s5">Décisions</a>
+</div>
+
+<section class="part" id="s0">
+  <h2>0 · La page OpenRig, réorganisée</h2>
+  <p class="cap">Aujourd'hui la page a six sections (Vue d'ensemble, Rigs, Rôles, Machines, Daemon, Sortie). Je propose cinq écrans, rangés de ce qu'on regarde tous les jours à ce qu'on règle rarement.</p>
+  <div class="grid3" style="grid-template-columns:repeat(5,1fr)">
+    <div class="box"><h4>Missions</h4>Le tableau : ce qui avance, ce qui t'attend. Remplace « Vue d'ensemble ».</div>
+    <div class="box newmark2"><h4>Topologie</h4>Qui est là et qui parle à qui : machines, rigs, sièges, coordinateur, lignes en vol. Remplace « Rigs ».</div>
+    <div class="box newmark2"><h4>Spécifications</h4>Les équipes qu'on peut lancer, leur composition, leur YAML, leurs rôles ; vérifier avant de lancer. Absorbe « Rôles ».</div>
+    <div class="box newmark2"><h4>Daemon et infra</h4>Le daemon, sa supervision, le coordinateur, la passerelle, tmux, les machines, la santé, les mises à jour. Absorbe « Daemon », « Machines » et « Sortie ».</div>
+    <div class="box"><h4>Réglages OpenRig</h4>Ce que Ledge fait au démarrage, ce que le coordinateur décide seul. Reste dans Réglages.</div>
+  </div>
+</section>
+
+<section class="part" id="s1">
+  <h2>1 · Topologie (cliquable)</h2>
+  <p class="cap">Une carte vivante de l'installation, pas un schéma figé. Deux lectures avec le même dessin : <b>Équipes</b> (qui est là, dans quel rig, sur quelle machine) et <b>Flux</b> (les lignes de file en vol entre sièges, épaisses selon leur nombre). Clique un siège pour son détail à droite.</p>
+  <div class="ide v"><div class="tb"><span class="lights"><i></i><i></i><i></i></span><span class="brand">Ledge</span><div class="search">⌕ <span>Chercher un siège, un rig…</span></div><span class="mach"><span class="dot"></span>Laptop</span></div>
+    <div class="body">
+      <nav class="act"><button><svg><use href="#i-proj"/></svg></button><button class="on"><svg><use href="#i-rig"/></svg></button><button><svg><use href="#i-mis"/></svg></button><button><svg><use href="#i-task"/></svg></button><span class="sp"></span><button><svg><use href="#i-set"/></svg></button></nav>
+      <div class="rail" data-rail="topo"></div>
+      <div class="main">
+        <div class="panel">
+          <div class="ph2"><b>Topologie</b><span class="sub">2 machines · 4 rigs · 13 sièges · 9 lignes en vol</span><span class="fill"></span>
+            <div class="tog" id="tmode"><button class="on" data-m="team">Équipes</button><button data-m="flow">Flux</button></div>
+            <button class="btn">Toutes les machines ▾</button></div>
+          <div class="topo" id="topo"></div>
+        </div>
+        <div class="panel side" id="sdet"></div>
+      </div>
+    </div>
+    <div class="status"><span class="spill"><span class="dot"></span>OpenRig 0.8.1 · 127.0.0.1:7433</span><span class="spill">rig ps --nodes · /api/events</span><span class="fill"></span><span class="spill">mise à jour en direct</span></div>
+  </div>
+  <div class="composition">
+    <div class="box"><h4>Ce qu'on voit</h4><ul>
+      <li><b>Machine</b> = zone pointillée (Laptop, le PC du bureau appairé).</li>
+      <li><b>Rig</b> = cadre, avec son état et sa spec ; un rig arrêté est grisé mais reste à sa place.</li>
+      <li><b>Siège</b> = carte : rôle, runtime (CC, CX), modèle, activité (point vert qui pulse, jaune en attente, rouge lâché), remplissage du contexte, nombre de lignes ouvertes (corail si l'une t'attend).</li>
+      <li><b>Le coordinateur</b> en haut, relié aux têtes d'équipe ; <b>toi</b> (jde) en bas, relié par les escalades.</li></ul></div>
+    <div class="box"><h4>D'où Ledge le lit</h4><ul>
+      <li><code>rig ps --nodes --json</code> : rigs, sièges, runtime, modèle, contexte (déjà lu par <code>openrig.ts</code>).</li>
+      <li>Les liens : la spec (pods et <code>edges</code>) en Équipes ; les lignes de file ouvertes (<code>sourceSession → destinationSession</code>) en Flux.</li>
+      <li>Activité et besoin d'entrée : le flux <code>/api/events</code>, sans interrogation en boucle.</li>
+      <li>Autre machine : par <code>rig host</code>, comme aujourd'hui dans Machines.</li></ul></div>
+    <div class="box"><h4>Ce qu'on y fait</h4><ul>
+      <li>Ouvrir le terminal d'un siège, lui écrire, capturer son écran (sans risque).</li>
+      <li>Changer son modèle, le relancer à neuf, l'arrêter : <b>avec confirmation</b>, qui dit ce que ça coupe (les lignes qu'il tient).</li>
+      <li>Démarrer ou arrêter un rig entier depuis son cadre.</li>
+      <li>Depuis un lien du Flux : ouvrir la carte de mission correspondante.</li></ul></div>
+  </div>
+</section>
+
+<section class="part" id="s2">
+  <h2>2 · Spécifications (cliquable)</h2>
+  <p class="cap">Toutes les specs qu'OpenRig connaît (<code>rig specs ls</code>) : les tiennes, celles des dépôts (<code>openrig/rig.yaml</code> de Ledge), celles livrées avec OpenRig. On lit une équipe comme un organigramme, on ouvre le YAML ou le rôle d'un membre, et on <b>vérifie avant de lancer</b> (<code>rig up --plan</code>).</p>
+  <div class="ide v"><div class="tb"><span class="lights"><i></i><i></i><i></i></span><span class="brand">Ledge</span><div class="search">⌕ <span>Chercher une spec, un agent…</span></div><span class="mach"><span class="dot"></span>Laptop</span></div>
+    <div class="body">
+      <nav class="act"><button><svg><use href="#i-proj"/></svg></button><button class="on"><svg><use href="#i-rig"/></svg></button><button><svg><use href="#i-mis"/></svg></button><button><svg><use href="#i-task"/></svg></button><span class="sp"></span><button><svg><use href="#i-set"/></svg></button></nav>
+      <div class="rail" data-rail="spec"></div>
+      <div class="main">
+        <div class="panel side" style="flex:0 0 250px">
+          <div class="ph2"><b>Specs</b><span class="fill"></span><button class="btn">+ Nouvelle</button></div>
+          <div class="slist" id="slist"></div>
+        </div>
+        <div class="panel">
+          <div class="ph2"><b id="sname">ledge-dev</b><span class="pill" id="ssrc">dépôt · openrig/rig.yaml</span><span class="fill"></span><button class="btn">Dupliquer</button><button class="btn">Modifier</button><button class="btn p" id="sgo">Lancer…</button></div>
+          <div class="stabs" id="stabs"><button class="on" data-t="comp">Composition</button><button data-t="yaml">YAML</button><button data-t="role">Rôles</button><button data-t="check">Vérifier</button></div>
+          <div id="sbody" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>
+        </div>
+      </div>
+    </div>
+    <div class="status"><span class="spill"><span class="dot"></span>25 specs · 6 rigs, 19 agents</span><span class="fill"></span><span class="spill">rig specs ls · rig specs preview</span></div>
+  </div>
+  <div class="composition">
+    <div class="box"><h4>Composition</h4>Un cadre par pod, une carte par membre : runtime, modèle, politique de permission, dossier, résumé du rôle. Si le rig tourne, un écart entre la spec et ce qui tourne est signalé (« dev2 tourne sur Sonnet, la spec dit Opus »).</div>
+    <div class="box"><h4>Modifier sans casser</h4>Une spec livrée avec OpenRig ne se modifie pas : « Dupliquer » en fait une copie à toi (<code>~/.openrig/specs</code>). Une spec de dépôt s'ouvre dans son worktree. Chaque enregistrement relance la vérification.</div>
+    <div class="box"><h4>Lancer</h4>« Lancer… » montre d'abord le plan (<code>rig up --plan --json</code>) : sièges créés, connexions nécessaires, fichiers écrits dans le dépôt. Rien ne démarre sans ton oui ; c'est le dialogue de lancement qui existe déjà.</div>
+  </div>
+</section>
+
+<section class="part" id="s3">
+  <h2>3 · Daemon et infra (cliquable)</h2>
+  <p class="cap">Tout ce qui fait tourner OpenRig sur cette machine, en cartes : ce qui va bien est calme, ce qui demande une action remonte en premier, en couleur, avec le bouton qui la règle. Ici la carte <b>Supervision</b> est rouge : c'est le problème de la section 4.</p>
+  <div class="ide v"><div class="tb"><span class="lights"><i></i><i></i><i></i></span><span class="brand">Ledge</span><div class="search">⌕ <span>Chercher…</span></div><span class="mach"><span class="dot"></span>Laptop</span></div>
+    <div class="body">
+      <nav class="act"><button><svg><use href="#i-proj"/></svg></button><button class="on"><svg><use href="#i-rig"/></svg></button><button><svg><use href="#i-mis"/></svg></button><button><svg><use href="#i-task"/></svg></button><span class="sp"></span><button><svg><use href="#i-set"/></svg></button></nav>
+      <div class="rail" data-rail="infra"></div>
+      <div class="main"><div class="panel">
+        <div class="ph2"><b>Daemon et infra</b><span class="sub">Laptop · 1 point à régler</span><span class="fill"></span><button class="btn">Copier le rapport</button><button class="btn">Journal du daemon</button></div>
+        <div class="igrid" id="igrid"></div>
+      </div></div>
+    </div>
+    <div class="status"><span class="spill"><span class="dot"></span>OpenRig 0.8.1 · pid 739600</span><span class="spill">/healthz · rig health · systemctl --user</span><span class="fill"></span><span class="spill">relu il y a 3 s</span></div>
+  </div>
+  <div class="composition">
+    <div class="box"><h4>Les cartes</h4><ul>
+      <li><b>Supervision</b> : dans quel groupe systemd vivent le daemon et son tmux, et si Ledge peut les arrêter en s'arrêtant (section 4).</li>
+      <li><b>Daemon</b> : version, adresse, depuis quand, boucle d'événements, Node utilisé (26 « non testé » : avertissement).</li>
+      <li><b>Coordinateur</b>, <b>Passerelle</b> (relay Ledge, personne par défaut), <b>tmux</b> (serveur d'OpenRig, sessions), <b>Machines</b> (appairées, joignables).</li>
+      <li><b>Santé</b> : <code>rig health</code>, sièges coincés, réveils en attente. <b>Usage</b> : jetons par siège. <b>Mises à jour</b> et <b>Sauvegardes</b>.</li></ul></div>
+    <div class="box"><h4>D'où Ledge le lit</h4><ul>
+      <li><code>/healthz</code> du daemon : version, boucle, <code>stuckSweep</code>, <code>wakeLadder</code>, terminaux.</li>
+      <li><code>daemon.json</code> (pid, début), <code>/proc/&lt;pid&gt;/cgroup</code> et <code>systemctl --user</code> pour la supervision.</li>
+      <li><code>rig health --json</code>, <code>rig usage</code>, <code>rig host</code>, <code>rig gateway participants</code>, <code>npm view @openrig/cli version</code>.</li></ul></div>
+    <div class="box"><h4>Ce qu'on y fait</h4><ul>
+      <li>Démarrer, arrêter, redémarrer le daemon (avec la liste de ce que ça coupe), avec ou sans reprise des équipes.</li>
+      <li>Archiver un <code>daemon.json</code> périmé après un redémarrage de WSL (le cas « Don't start another daemon »).</li>
+      <li>Mettre à jour OpenRig : sauvegarde de la base, installation, rafraîchissement du plugin, redémarrage, comme fait aujourd'hui à la main.</li></ul></div>
+  </div>
+</section>
+
+<section class="part" id="s4">
+  <h2>4 · « Si Ledge redémarre, OpenRig aussi » : à corriger</h2>
+  <p class="cap">Vérifié sur cette machine le 2026-12-21. Le correctif est technique et invisible, sauf la carte Supervision ci-dessus.</p>
+  <div class="grid2">
+    <div class="box bad"><span class="tag ko">le problème</span><h4>Le daemon OpenRig naît dans le groupe de Ledge</h4><ul>
+      <li>Ledge tourne dans <code>ledge-daemon.service</code> (systemd utilisateur), avec <code>KillMode=control-group</code> : à l'arrêt, systemd tue <b>tout</b> ce que le service a lancé.</li>
+      <li>Quand Ledge démarre OpenRig (bouton Démarrer, reprise au démarrage, action du chat), il lance <code>rig daemon start</code> par <code>execFile</code>. Le daemon OpenRig hérite du groupe : <code>…/app.slice/ledge-daemon.service</code>.</li>
+      <li>Une mise à jour de Ledge, un <code>systemctl --user restart ledge-daemon</code> ou un plantage relancé arrêtent donc aussi le daemon OpenRig.</li>
+      <li>Il hérite aussi de l'environnement de Ledge : <code>TMUX</code> (il pilote alors le tmux de Ledge) et le proxy (son API répond 503).</li>
+      <li><b>Aujourd'hui</b> : le daemon tourne hors de Ledge (<code>openrig-daemon-….scope</code>) parce que je l'ai relancé à la main ; son tmux est dans <code>openrig-tmux-….scope</code>, qu'OpenRig 0.8.1 crée lui-même. Le prochain démarrage par Ledge recréera le problème.</li></ul></div>
+    <div class="box rec"><span class="tag ok">correctif proposé</span><h4>OpenRig dans son propre service systemd</h4><ol>
+      <li><code>ledge setup</code> installe un service utilisateur <code>openrig-daemon.service</code> : il lance <code>rig daemon start</code> sans <code>TMUX</code>, <code>TMUX_PANE</code> ni variables de proxy, depuis le dossier personnel.</li>
+      <li>Ledge démarre, arrête et redémarre OpenRig par <code>systemctl --user start|stop|restart openrig-daemon</code>, plus jamais en enfant de son processus.</li>
+      <li>Sans systemd (WSL sans systemd, autre Linux) : repli sur <code>systemd-run --user --scope</code> si disponible, sinon <code>setsid</code> + environnement nettoyé ; la carte Supervision dit lequel est en place.</li>
+      <li>Garde-fou : avant de se redémarrer (mise à jour), Ledge vérifie qu'aucun processus OpenRig n'est dans son groupe ; s'il en trouve, il prévient au lieu de couper.</li>
+      <li>Un test : le plan de démarrage passe par <code>systemctl</code> / <code>systemd-run</code> et l'environnement donné à <code>rig</code> n'a ni <code>TMUX</code> ni proxy.</li></ol>
+      <pre class="cmd"># openrig-daemon.service (écrit par ledge setup)
+[Service]
+Type=forking
+WorkingDirectory=%h
+UnsetEnvironment=TMUX TMUX_PANE http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
+ExecStart=&lt;dossier de rig&gt;/rig daemon start
+ExecStop=&lt;dossier de rig&gt;/rig daemon stop
+KillMode=process   # le tmux des sièges a son propre scope</pre></div>
+  </div>
+  <div class="grid3" style="margin-top:12px">
+    <div class="box"><h4>Ce que ça change pour toi</h4>Rien à l'écran sauf la carte Supervision. Mettre à jour Ledge ne coupe plus tes équipes ; il n'y a plus besoin de la procédure manuelle (<code>systemd-run</code>, <code>env -u TMUX</code>).</div>
+    <div class="box"><h4>Où dans le code</h4><code>packages/protocol/src/openrig.ts</code> (plan de <code>daemon.start/stop/restart</code>), <code>packages/ledge/src/daemon/openrig.ts</code> (exécution, environnement), <code>packages/ledge/src/cli/setup.ts</code> (unité), plus le garde-fou de mise à jour.</div>
+    <div class="box"><h4>Taille et ordre</h4>Petit lot à part, sans maquette nécessaire (technique). Peut passer <b>avant</b> le tableau et le coordinateur : c'est un vrai défaut aujourd'hui. Issue à ouvrir sur ton go.</div>
+  </div>
+</section>
+
+<section class="part notes" id="s5">
+  <h2>Décisions à prendre</h2>
+  <ul>
+    <li><b>E1 · Navigation :</b> cinq écrans Missions · Topologie · Spécifications · Daemon et infra · (Réglages), qui remplacent les six sections actuelles. <i>Recommandé.</i></li>
+    <li><b>E2 · Topologie :</b> vue par défaut Équipes, Flux en bascule ; ou Flux par défaut.</li>
+    <li><b>E3 · Spécifications :</b> modifier une spec dans Ledge (éditeur YAML simple + vérification), ou seulement lire, dupliquer et lancer, et ouvrir le fichier dans ton éditeur.</li>
+    <li><b>E4 · Infra :</b> Ledge propose la mise à jour d'OpenRig (sauvegarde + installation + redémarrage) avec ton oui, ou se contente de la signaler.</li>
+    <li><b>E5 · Correctif du redémarrage :</b> service <code>openrig-daemon.service</code> installé par <code>ledge setup</code> (recommandé), ou <code>systemd-run --scope</code> à chaque démarrage sans fichier installé. Lot à part, à faire en premier.</li>
+  </ul>
+</section>
+
+<script>
+const $ = s => document.querySelector(s);
+/* Rail shared by the three screens. */
+const RAIL = [['mis', 'Missions', '<span class="n">4</span>'], ['topo', 'Topologie', ''], ['spec', 'Spécifications', ''], ['infra', 'Daemon et infra', '<span class="wr"></span>']];
+document.querySelectorAll('.rail').forEach(r => {
+  r.innerHTML = '<div class="h">OpenRig</div>' + RAIL.map(([k, l, x]) => `<button class="${r.dataset.rail === k ? 'on' : ''}">${l}${x}</button>`).join('') +
+    '<span class="sp"></span><button>Réglages OpenRig</button><div class="daemon"><span><b>OpenRig 0.8.1</b></span><span>daemon · 7433 · 2 h</span><span>Ledge (coordinateur) · prêt</span></div>';
+});
+
+/* ---------- Topology ---------- */
+const SEATS = [
+  // id, label, role, runtime, model, activity, ctx %, open lines, mine?, x, y, rig
+  { id: 'coord', l: 'Ledge', r: 'coordinateur', rt: 'CC', m: 'opus-5-5', a: 'working', c: 38, n: 2, x: 560, y: 34, cls: 'coord', rig: 'ledge', s: 'coord-agent@ledge' },
+  { id: 'lead', l: 'Pilot', r: 'pilot.lead', rt: 'CC', m: 'opus-5-5', a: 'working', c: 61, n: 3, x: 60, y: 172, rig: 'ledge-dev', s: 'pilot-lead@ledge-dev' },
+  { id: 'ux', l: 'Ida', r: 'design.ux', rt: 'CC', m: 'opus-5-5', a: 'idle', c: 22, n: 1, mine: 1, x: 230, y: 172, rig: 'ledge-dev', s: 'design-ux@ledge-dev' },
+  { id: 'd1', l: 'Dev 1', r: 'dev.impl', rt: 'CC', m: 'sonnet-5-5', a: 'working', c: 74, n: 1, x: 60, y: 242, rig: 'ledge-dev', s: 'dev-impl@ledge-dev' },
+  { id: 'd2', l: 'Dev 2', r: 'dev.impl-2', rt: 'CC', m: 'sonnet-5-5', a: 'parked', c: 49, n: 1, x: 230, y: 242, rig: 'ledge-dev', s: 'dev-impl-2@ledge-dev' },
+  { id: 'rv', l: 'Relecteur', r: 'review.codex', rt: 'CX', m: 'gpt-5.6', a: 'idle', c: 12, n: 0, x: 145, y: 312, rig: 'ledge-dev', s: 'review-codex@ledge-dev' },
+  { id: 'hl', l: 'Lead Hold', r: 'orch.lead', rt: 'CC', m: 'opus-5-5', a: 'working', c: 44, n: 2, x: 470, y: 172, rig: 'hold-dev', s: 'orch-lead@hold-dev' },
+  { id: 'hb', l: 'Builder', r: 'dev.build', rt: 'CX', m: 'gpt-5.6', a: 'working', c: 58, n: 1, x: 640, y: 172, rig: 'hold-dev', s: 'dev-build@hold-dev' },
+  { id: 'hq', l: 'QA', r: 'dev.qa', rt: 'CC', m: 'sonnet-5-5', a: 'held', c: 18, n: 1, x: 555, y: 242, rig: 'hold-dev', s: 'dev-qa@hold-dev' },
+  { id: 'r1', l: 'Analyste', r: 'research.analyst', rt: 'CC', m: 'opus-5-5', a: 'idle', c: 9, n: 0, x: 866, y: 172, rig: 'research', s: 'research-analyst@research', off: 1 },
+  { id: 'r2', l: 'Synthèse', r: 'research.synth', rt: 'CX', m: 'gpt-5.6', a: 'idle', c: 0, n: 0, x: 866, y: 242, rig: 'research', s: 'research-synth@research', off: 1 },
+  { id: 'jde', l: 'jde', r: 'personne par défaut', rt: '', m: 'jde@external', a: 'person', c: 0, n: 4, mine: 1, x: 585, y: 430, cls: 'person', s: 'jde@external' },
+];
+const TEAM = [['coord', 'lead'], ['coord', 'hl'], ['coord', 'r1'], ['lead', 'ux'], ['lead', 'd1'], ['lead', 'd2'], ['d1', 'rv'], ['d2', 'rv'], ['hl', 'hb'], ['hl', 'hq'], ['r1', 'r2']];
+const FLOW = [['coord', 'lead', 1], ['coord', 'hl', 1], ['lead', 'd1', 2], ['lead', 'd2', 1], ['d1', 'rv', 1], ['hl', 'hb', 1], ['hb', 'hq', 1]];
+const ESC = [['ux', 'jde'], ['hb', 'jde'], ['coord', 'jde'], ['d2', 'jde']];
+const ACOL = { working: 'var(--success)', idle: 'var(--ink2)', parked: 'var(--danger)', held: 'var(--warning)', person: 'var(--coral)' };
+const ALAB = { working: 'travaille', idle: 'à l\'invite', parked: 'lâché (travail ouvert, inactif)', held: 'attente prévue (réveil 15:00)', person: '' };
+let mode = 'team', sel = 'd2';
+const ctr = id => { const s = SEATS.find(x => x.id === id); const w = s.cls === 'coord' ? 190 : s.cls === 'person' ? 130 : 150; return [s.x + w / 2, s.y + 26]; };
+function topo() {
+  const W = 1060, H = 500;
+  const zones = `<div class="zone" style="left:24px;top:118px;width:780px;height:272px"><span class="zl"><span class="dot" style="width:7px;height:7px;border-radius:50%;background:var(--success);display:inline-block"></span>Laptop · cette machine</span></div>
+    <div class="zone" style="left:830px;top:118px;width:222px;height:272px"><span class="zl"><span style="width:7px;height:7px;border-radius:50%;background:var(--success);display:inline-block"></span>PC du bureau · appairé</span></div>
+    <div class="rigbox" style="left:44px;top:138px;width:362px;height:234px"><div class="rl">ledge-dev<span class="mono">en marche · 5 sièges</span></div></div>
+    <div class="rigbox" style="left:454px;top:138px;width:334px;height:164px"><div class="rl">hold-dev<span class="mono">en marche · 3 sièges</span></div></div>
+    <div class="rigbox" style="left:850px;top:138px;width:184px;height:164px;opacity:.55"><div class="rl">research<span class="mono">arrêté</span></div></div>
+    <div class="rigbox" style="left:540px;top:8px;width:230px;height:94px;border-color:color-mix(in srgb,var(--new) 45%,var(--line2))"><div class="rl">ledge<span class="mono">coordination</span></div></div>`;
+  const line = ([a, b], st) => { const [x1, y1] = ctr(a), [x2, y2] = ctr(b); const my = (y1 + y2) / 2; return `<path d="M${x1} ${y1} V${my} H${x2} V${y2}" fill="none" ${st}/>`; };
+  let edges = '';
+  if (mode === 'team') edges += TEAM.map(e => line(e, 'stroke="var(--line2)" stroke-width="1.5"')).join('');
+  else edges += FLOW.map(e => line(e, `stroke="var(--info)" stroke-width="${1.5 + e[2] * 1.5}" opacity=".85"`)).join('');
+  edges += ESC.map(e => line(e, 'stroke="var(--warning)" stroke-width="1.3" stroke-dasharray="4 4" opacity=".8"')).join('');
+  const seats = SEATS.map(s => `<div class="seatn ${s.cls || ''} ${sel === s.id ? 'sel' : ''}" data-id="${s.id}" style="left:${s.x}px;top:${s.y}px;${s.off ? 'opacity:.55' : ''}">
+      ${s.n ? `<span class="wk ${s.mine ? 'mine' : ''}">${s.n}</span>` : ''}
+      <div class="r1"><span style="width:7px;height:7px;border-radius:50%;background:${ACOL[s.a]};flex:none"></span><b>${s.l}</b>${s.rt ? `<span class="rt">${s.rt}</span>` : ''}</div>
+      <div class="r2">${s.r}${s.cls === 'person' ? '' : ' · ' + s.m}</div>
+      ${s.cls === 'person' ? '' : `<div class="ctx"><i style="width:${s.c}%"></i></div>`}</div>`).join('');
+  $('#topo').innerHTML = `<div style="position:relative;width:${W}px;height:${H}px;zoom:.82;margin:10px 0 0 6px">${zones}<svg class="edges" viewBox="0 0 ${W} ${H}" style="width:${W}px;height:${H}px">${edges}</svg>${seats}</div>
+    <div class="legend2">${mode === 'team' ? '<span><i></i>qui dirige qui (spec)</span>' : '<span><i class="work"></i>lignes de file en vol</span>'}<span><i class="esc"></i>escalade vers toi</span><span>● vert travaille · jaune attente prévue · rouge lâché</span></div>`;
+  document.querySelectorAll('.seatn').forEach(n => n.onclick = () => { sel = n.dataset.id; topo(); det(); });
+}
+function det() {
+  const s = SEATS.find(x => x.id === sel);
+  if (s.cls === 'person') { $('#sdet').innerHTML = `<div class="ph2"><b>jde</b><span class="sub">personne par défaut</span></div><div class="det"><div><h5>Te demandent</h5>
+    <div class="row"><span>Ida</span>Question · maquette de l'export</div><div class="row"><span>Builder</span>Autorisation · npm install</div><div class="row"><span>Ledge</span>Choix d'équipe · export CSV</div><div class="row"><span>Dev 2</span>Lâché depuis 40 min</div></div>
+    <div class="acts"><button class="btn p">Ouvrir « À toi »</button></div></div>`; return; }
+  const lines = { d2: [['Ledge · fil de session #258', 'in-progress, 1 h 10'], ['Relance automatique', 'aucune']], coord: [['Export CSV des rapports', 'attend ton choix d\'équipe'], ['Miniatures au scan', 'confiée à hold-dev']] }[s.id] || [['Ligne en cours', s.n ? 'in-progress' : '—']];
+  $('#sdet').innerHTML = `<div class="ph2"><b>${s.l}</b><span class="sub mono">${s.s}</span></div><div class="det">
+    ${s.a === 'parked' ? '<div class="waits parked" style="font-size:12px"><span><b>Lâché</b> : il tient une ligne ouverte mais n\'a rien fait depuis 40 min.</span></div>' : ''}
+    <div><h5>Siège</h5>
+      <div class="row"><span>Rig</span>${s.rig}</div><div class="row"><span>Rôle</span><span class="mono">${s.r}</span></div>
+      <div class="row"><span>Runtime</span>${s.rt === 'CC' ? 'Claude Code' : 'Codex'}</div><div class="row"><span>Modèle</span><span class="mono" style="width:auto;color:var(--ink)">${s.m}</span></div>
+      <div class="row"><span>Activité</span><span style="color:${ACOL[s.a]};width:auto">${ALAB[s.a].replace(/ \(.*/, '')}</span></div>
+      <div class="row" style="border:0"><span>Contexte</span><div style="flex:1"><div class="bigbar"><i style="width:${s.c}%"></i></div></div><span class="mono" style="width:auto">${s.c} %</span></div></div>
+    <div><h5>Lignes qu'il tient</h5>${lines.map(([a, b]) => `<div class="row"><span style="width:auto;flex:1;color:var(--ink)">${a}</span><span class="mono" style="width:auto;font-size:11px">${b}</span></div>`).join('')}</div>
+    <div><h5>Actions</h5><div class="acts">
+      <button class="btn">Ouvrir le terminal</button><button class="btn">Écrire</button><button class="btn">Capturer l'écran</button>
+      ${s.a === 'parked' ? '<button class="btn p">Réveiller</button>' : ''}
+      <button class="btn">Changer de modèle…</button><button class="btn">Relancer à neuf…</button><button class="btn">Arrêter…</button></div>
+      <p style="margin:8px 0 0;color:var(--ink2);font-size:11.5px">Les trois dernières demandent confirmation et disent ce qu'elles coupent.</p></div></div>`;
+}
+document.querySelectorAll('#tmode button').forEach(b => b.onclick = () => { mode = b.dataset.m; document.querySelectorAll('#tmode button').forEach(x => x.classList.toggle('on', x === b)); topo(); });
+topo(); det();
+
+/* ---------- Specs ---------- */
+const SPECS = [
+  ['Tes rigs', [['ledge-dev', 'dépôt', 1], ['hold-dev', 'dépôt', 1], ['ledge', 'Ledge · coordinateur', 1], ['bugfix', 'à toi', 0]]],
+  ['Livrés avec OpenRig', [['starter', 'rig', 0], ['code-review', 'rig', 0], ['research', 'rig', 0], ['factory', 'rig', 0], ['kernel', 'rig', 0]]],
+  ['Agents', [['implementer', 'agent', 0], ['qa', 'agent', 0], ['independent-reviewer', 'agent', 0], ['product-designer', 'agent', 0], ['orchestrator', 'agent', 0]]],
+];
+let spec = 'ledge-dev', tab = 'comp';
+function slist() {
+  $('#slist').innerHTML = SPECS.map(([g, it]) => `<div class="g">${g}</div>` + it.map(([n, k, r]) => `<div class="it ${spec === n ? 'on' : ''}" data-n="${n}">${r ? '<span class="run"></span>' : '<span style="width:7px"></span>'}${n}<span class="k">${k}</span></div>`).join('')).join('');
+  document.querySelectorAll('.slist .it').forEach(i => i.onclick = () => { spec = i.dataset.n; slist(); sbody(); });
+}
+const MEM = {
+  'ledge-dev': [['pilot', 'pilote', [['lead', 'Pilot', 'CC', 'opus-5-5', 'builtin:standard', 'Reçoit les demandes de Ledge, découpe, répartit, ouvre la PR sur ton go.']]],
+    ['design', 'conception', [['ux', 'Ida', 'CC', 'opus-5-5', 'builtin:standard', 'Maquettes dans docs/mockups/, jamais de code d\'écran avant ta validation.']]],
+    ['dev', 'développement', [['impl', 'Dev 1', 'CC', 'sonnet-5-5', 'builtin:auto', 'Un worktree par tâche, tests avec le correctif.'], ['impl-2', 'Dev 2', 'CC', 'opus-5-5', 'builtin:auto', 'Idem ; prend le back et le protocole.', 'tourne sur sonnet-5-5']]],
+    ['review', 'relecture', [['codex', 'Relecteur', 'CX', 'gpt-5.6', 'builtin:locked', 'Relit chaque livraison, ne modifie rien.']]]],
+  ledge: [['coord', 'coordination', [['agent', 'Ledge', 'CC', 'opus-5-5', 'builtin:standard', 'Reformule, confie aux équipes qui tournent, te demande pour lancer ou arrêter une équipe.']]]],
+};
+function sbody() {
+  $('#sname').textContent = spec;
+  $('#ssrc').textContent = { 'ledge-dev': 'dépôt · openrig/rig.yaml', 'hold-dev': 'dépôt · kl-ledge/hold', ledge: 'livré avec Ledge · openrig/coordinator.yaml', bugfix: '~/.openrig/specs/bugfix' }[spec] || 'livré avec OpenRig · lecture seule';
+  document.querySelectorAll('#stabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+  const pods = MEM[spec] || MEM['ledge-dev'];
+  let h = '';
+  if (tab === 'comp') h = `<div class="comp">${spec === 'ledge-dev' ? '<div class="waits held" style="font-size:12px"><span><b>Écart avec ce qui tourne</b> : Dev 2 tourne sur sonnet-5-5, la spec dit opus-5-5 (changé à la main le 19/12).</span><button class="btn" style="margin-left:auto">Aligner…</button></div>' : ''}
+    ${pods.map(([id, l, ms]) => `<div class="pod"><div class="pl">${id}<span>${l} · ${ms.length} membre${ms.length > 1 ? 's' : ''}</span></div><div class="mems">${ms.map(m => `<div class="mem" ${m[6] ? 'style="border-color:color-mix(in srgb,var(--warning) 55%,var(--line))"' : ''}><div class="t"><b>${m[1]}</b><span class="mono" style="color:var(--ink2);font-size:10.5px">${id}.${m[0]}</span><span class="rt">${m[2]}</span></div>
+      <dl><dt>Modèle</dt><dd>${m[3]}${m[6] ? ` <span style="color:var(--warning)">· ${m[6]}</span>` : ''}</dd><dt>Politique</dt><dd>${m[4]}</dd><dt>Dossier</dt><dd>..</dd></dl><div class="role">${m[5]}</div></div>`).join('')}</div></div>`).join('')}</div>`;
+  else if (tab === 'yaml') h = `<pre class="code"><span class="c"># openrig/rig.yaml · ${spec}</span>
+<span class="k">name</span>: ${spec}
+<span class="k">version</span>: <span class="s">"0.2"</span>
+<span class="k">cwd</span>: <span class="s">".."</span>
+<span class="k">policy</span>: builtin:standard
+<span class="k">pods</span>:
+${pods.map(([id, , ms]) => `  - <span class="k">id</span>: ${id}
+    <span class="k">members</span>:
+${ms.map(m => `      - <span class="k">id</span>: ${m[0]}
+        <span class="k">runtime</span>: ${m[2] === 'CC' ? 'claude-code' : 'codex'}
+        <span class="k">model</span>: ${m[3]}
+        <span class="k">policy</span>: ${m[4]}
+        <span class="k">role</span>: roles/${id}-${m[0]}.md`).join('\n')}`).join('\n')}
+<span class="k">edges</span>:
+  - { <span class="k">from</span>: pilot.lead, <span class="k">to</span>: [design.ux, dev.impl, dev.impl-2] }</pre>`;
+  else if (tab === 'role') h = `<div class="md"><h3>Rôle · ${pods[0][2][0][1]} <span class="pill">roles/${pods[0][0]}-${pods[0][2][0][0]}.md</span></h3>
+    <p>${pods[0][2][0][5]}</p><h4>Ce que tu fais</h4><ul><li>Lire chaque demande en entier avant de la découper.</li><li>Confier chaque morceau par une ligne de file, avec <code>--mission</code>.</li><li>Passer la main à un propriétaire nommé quand tu as fini (hot-potato).</li></ul>
+    <h4>Ce que tu ne fais jamais</h4><ul><li>Pousser, ouvrir une PR, fusionner sans le go de jde.</li><li>Répondre à une question adressée à jde.</li></ul>
+    <p style="color:var(--ink2)">Modifiable ici ou dans la page Rôles ; une modification s'applique au prochain lancement du siège.</p></div>`;
+  else h = `<div class="comp"><div class="chk">
+    <div><span class="y">✓</span>Spec valide (rig up --plan : status ready)</div>
+    <div><span class="y">✓</span>Claude Code connecté · Codex connecté</div>
+    <div><span class="y">✓</span>Politiques reconnues (standard, auto, locked)</div>
+    <div><span class="w">!</span>Écrit dans le dépôt : CLAUDE.local.md, .claude/settings.local.json (ignorés par git)</div>
+    <div><span class="w">!</span>Le rig tourne déjà : « Lancer » proposera de le relancer ou d'en démarrer une copie</div></div>
+    <div class="box"><h4>Plan</h4><pre class="cmd" style="margin:0">rig up openrig/rig.yaml  # depuis le checkout du dépôt
+  5 sièges · 4 pods · 2 runtimes</pre></div></div>`;
+  $('#sbody').innerHTML = h;
+}
+document.querySelectorAll('#stabs button').forEach(b => b.onclick = () => { tab = b.dataset.t; sbody(); });
+slist(); sbody();
+
+/* ---------- Infra ---------- */
+const spark = a => `<div class="spark">${a.map(v => `<i style="height:${v}%"></i>`).join('')}</div>`;
+let fixed = false;
+function infra() {
+  const sup = fixed
+    ? `<div class="ic good"><div class="h">Supervision<span class="st2 ok">indépendant de Ledge</span></div>
+        <div class="tree"><b>openrig-daemon.service</b>  <span class="ok">✓</span> daemon OpenRig (pid 739600)
+<b>openrig-tmux-612241e8.scope</b>  <span class="ok">✓</span> tmux des sièges (13)
+<b>ledge-daemon.service</b>  Ledge seul</div>
+        <p>Redémarrer ou mettre à jour Ledge ne touche plus à OpenRig.</p></div>`
+    : `<div class="ic bad wide"><div class="h">Supervision<span class="st2 ko">s'arrête avec Ledge</span></div>
+        <div class="tree"><b>ledge-daemon.service</b>  (KillMode=control-group)
+ ├─ node ledge daemon
+ └─ <span class="ko">rig daemon · OpenRig (pid 739600)</span>   <span class="ko">← démarré par Ledge</span>
+<b>openrig-tmux-612241e8.scope</b>  <span class="ok">✓</span> tmux des sièges (13)</div>
+        <p>Le daemon OpenRig a été démarré par Ledge : il vit dans le groupe systemd de Ledge. Un redémarrage ou une mise à jour de Ledge l'arrêtera, et tes équipes perdront leur daemon. Le tmux des sièges, lui, est déjà dans son propre scope.</p>
+        <div class="acts"><button class="btn p" id="fix">Installer openrig-daemon.service…</button><button class="btn">Pourquoi ?</button></div>
+        <p style="font-size:11.5px">L'installation déplace OpenRig au prochain redémarrage du daemon OpenRig (les équipes reviennent avec <code>rig start --last</code>) ; Ledge te propose le moment.</p></div>`;
+  $('#igrid').innerHTML = sup + `
+    <div class="ic"><div class="h">Daemon<span class="st2 ok">en marche</span></div>
+      <div class="kv2"><span>Version</span><span>0.8.1 (à jour)</span><span>Adresse</span><span>127.0.0.1:7433</span><span>Depuis</span><span>2 h 04</span><span>Boucle</span><span>p99 4 ms</span><span>Node</span><span style="color:var(--warning)">26.7 · non testé</span></div>
+      <div class="acts"><button class="btn">Redémarrer…</button><button class="btn">Arrêter…</button></div></div>
+    <div class="ic"><div class="h">Coordinateur<span class="st2 ok">prêt</span></div>
+      <div class="kv2"><span>Agent</span><span>Ledge · coord-agent@ledge</span><span>Runtime</span><span>Claude Code · opus-5-5</span><span>Receveur</span><span>agents.operator_session ✓</span><span>Kernel</span><span>arrêté (rig down kernel)</span></div>
+      <div class="acts"><button class="btn">Ouvrir son fil</button><button class="btn">Relancer…</button></div></div>
+    <div class="ic"><div class="h">Passerelle<span class="st2 ok">branchée</span></div>
+      <div class="kv2"><span>Connecteur</span><span>relay:ledge (pull)</span><span>Personne</span><span>jde · par défaut</span><span>Dernier relevé</span><span>il y a 4 s</span><span>En attente</span><span>0 livraison</span></div></div>
+    <div class="ic"><div class="h">tmux<span class="st2 ok">13 sessions</span></div>
+      <div class="kv2"><span>Serveur</span><span>par défaut (OpenRig)</span><span>Scope</span><span>openrig-tmux-612241e8</span><span>Ledge</span><span>tmux -L ledge · séparé</span></div></div>
+    <div class="ic"><div class="h">Machines<span class="st2 ok">2 joignables</span></div>
+      <div class="kv2"><span>Laptop</span><span>cette machine</span><span>PC du bureau</span><span>appairé · 0.8.1 · 38 ms</span></div>
+      <div class="acts"><button class="btn">Appairer une machine…</button></div></div>
+    <div class="ic"><div class="h">Santé<span class="st2 wr">1 remarque</span></div>
+      <div class="kv2"><span>Sièges coincés</span><span>0</span><span>Réveils en attente</span><span>1 (QA, 15:00)</span><span>Lâchés</span><span style="color:var(--danger)">1 · Dev 2</span></div>
+      <div class="acts"><button class="btn">Voir rig health</button></div></div>
+    <div class="ic"><div class="h">Usage aujourd'hui<span class="st2 ok">normal</span></div>${spark([20, 35, 30, 55, 70, 40, 65, 80, 60, 45, 50, 72])}
+      <div class="kv2"><span>Plus gros</span><span>Dev 1 · 2,1 M jetons</span><span>Limite</span><span>aucune atteinte</span></div></div>
+    <div class="ic"><div class="h">Mises à jour et sauvegardes</div>
+      <div class="kv2"><span>OpenRig</span><span>0.8.1 · à jour</span><span>Plugin core</span><span>à jour (42 fichiers le 21/12)</span><span>Base</span><span>sauvegardée le 21/12</span></div>
+      <div class="acts"><button class="btn">Vérifier</button><button class="btn">Sauvegarder maintenant</button></div></div>`;
+  const f = $('#fix'); if (f) f.onclick = () => { fixed = true; infra(); };
+}
+infra();
+</script>
+</body></html>

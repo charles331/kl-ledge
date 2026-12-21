@@ -501,7 +501,7 @@
   <h2>Le flux, de bout en bout</h2>
   <div class="step"><span class="n">1</span><div>
     <h3>Introduire une demande</h3>
-    <p>« + Nouvelle demande » en haut du tableau, ou « Relancer » dans une carte. Par défaut la demande part à <b>Max, le coordinateur</b> (section 11), qui choisit l'équipe : tu n'as pas à savoir quel siège la prendra. Tu peux aussi viser directement une mission en cours (sa tête d'équipe) ou un siège précis.</p>
+    <p>« + Nouvelle demande » en haut du tableau, ou « Relancer » dans une carte. Par défaut la demande part à <b>Ledge, le coordinateur</b> (section 11), qui choisit l'équipe : tu n'as pas à savoir quel siège la prendra. Tu peux aussi viser directement une mission en cours (sa tête d'équipe) ou un siège précis.</p>
     <div class="split">
       <div class="dlg">
         <div class="dlg-h"><svg width="16" height="16" style="color:var(--coral)"><use href="#i-mis"/></svg>Nouvelle demande<span style="flex:1"></span><span class="pill">Laptop</span></div>
@@ -512,14 +512,14 @@
             <div class="fld">Branche de départ<div class="inp mono">main</div></div>
             <div class="fld">Mission<div class="inp">Nouvelle mission ▾</div></div>
           </div>
-          <div class="fld">Pour qui<div class="seg"><span class="on">Max choisit l'équipe</span><span>Hold · lot 1 (Nova)</span><span>Un siège précis…</span></div></div>
+          <div class="fld">Pour qui<div class="seg"><span class="on">Ledge choisit l'équipe</span><span>Hold · lot 1 (Nova)</span><span>Un siège précis…</span></div></div>
           <div class="fld">Fini quand<div class="inp">L'export marche sur un mois de données, testé, PR ouverte et relue.</div></div>
           <div class="fld">Urgence et réveils<div class="seg"><span class="on">Normale</span><span>Urgente</span><span style="margin-left:8px" class="on">Me demander avant de lancer une équipe</span></div></div>
         </div>
-        <div class="dlg-f"><span>part de <span class="mono">jde@external</span> vers <span class="mono">coord-agent@coord</span></span><span class="fill"></span><button class="btn">Annuler</button><button class="btn p">Envoyer</button></div>
+        <div class="dlg-f"><span>part de <span class="mono">jde@external</span> vers <span class="mono">coord-agent@ledge</span></span><span class="fill"></span><button class="btn">Annuler</button><button class="btn p">Envoyer</button></div>
       </div>
       <div class="tech"><h4>Côté OpenRig</h4><ol>
-        <li><b>Ledge crée la ligne</b> : <code>POST /api/queue/create</code> (<code>rig queue create</code>) de <code>jde@external</code> vers le coordinateur <code>coord-agent@coord</code> (aujourd'hui <code>operator-agent@kernel</code>), avec un <b>id stable</b> pour qu'un nouvel essai ne crée jamais de doublon (le contrat « but » de Ledge, <code>openrigGoals.ts</code>, le fait déjà), <code>--summary</code>, le corps (projet, branche, « fini quand »), <code>--tags project:hold</code>, <code>--priority</code>, et <code>--verify</code> pour savoir si Max a été réveillé.</li>
+        <li><b>Ledge crée la ligne</b> : <code>POST /api/queue/create</code> (<code>rig queue create</code>) de <code>jde@external</code> vers le coordinateur <code>coord-agent@ledge</code> (aujourd'hui <code>operator-agent@kernel</code>), avec un <b>id stable</b> pour qu'un nouvel essai ne crée jamais de doublon (le contrat « but » de Ledge, <code>openrigGoals.ts</code>, le fait déjà), <code>--summary</code>, le corps (projet, branche, « fini quand »), <code>--tags project:hold</code>, <code>--priority</code>, et <code>--verify</code> pour savoir si Max a été réveillé.</li>
         <li><b>La carte apparaît tout de suite</b> en « En attente », avec le résultat du réveil (<code>verified</code>, <code>retained</code>, <code>failed</code>…). Un réveil raté ne perd rien : la ligne reste due ; Ledge propose « Réveiller Max ».</li>
         <li><b>Max propose une équipe</b> par une question adressée à toi, liée à ta demande (tag <code>ledge-goal:&lt;id&gt;</code>) : elle s'accroche à la carte, en corail. C'est la case « Me demander avant de lancer une équipe ».</li>
         <li><b>Sur ton oui</b>, Max lance le rig (<code>rig up</code>) puis passe la ligne à sa tête d'équipe (<code>handoff-and-complete</code>) : la carte passe en « En cours ». La tête d'équipe crée la mission et ses slices (<code>rig scope</code>) : la ligne de mission apparaît dans le tableau.</li>
@@ -648,7 +648,7 @@
 
 <section class="part" id="p11">
   <h2>11 · Un coordinateur à la place du kernel</h2>
-  <p class="cap">Le kernel est le rig qu'OpenRig démarre tout seul : 4 sièges, dont Max. Je propose de le remplacer par <b>un seul agent coordinateur</b>, défini par Ledge, que tu vois et règles dans Ledge. Il garde le nom <b>Max</b> pour ne rien changer à tes habitudes ; c'est la décision D9.</p>
+  <p class="cap">Le kernel est le rig qu'OpenRig démarre tout seul : 4 sièges, dont Max, l'opérateur. Je propose de le remplacer par <b>un seul agent coordinateur</b>, défini par Ledge, que tu vois et règles dans Ledge. Il s'appelle <b>Ledge</b> : c'est Ledge qui répartit le travail entre tes équipes (décision D9).</p>
 
   <div class="grid2">
     <div class="box"><span class="tag no">aujourd'hui</span><h4>Le kernel : 4 sièges qu'OpenRig démarre</h4>
@@ -658,12 +658,13 @@
         <tr><td class="mono">operator-human</td><td>Un terminal qui fait tourner le TUI d'OpenRig.</td><td><b>Retiré</b> : Ledge est ton écran. <code>rig tui</code> reste lançable à la main.</td></tr>
         <tr><td class="mono">queue-worker</td><td>Classement expérimental des flux en file, désactivé par défaut.</td><td><b>Retiré</b> : rien ne l'utilise ici</td></tr>
       </table></div>
-    <div class="box rec"><span class="tag ok">proposé</span><h4>Le coordinateur : 1 siège, rig <span class="mono">coord</span></h4>
+    <div class="box rec"><span class="tag ok">proposé</span><h4>Le coordinateur : 1 siège, rig <span class="mono">ledge</span></h4>
       <ul>
-        <li><b>Un rig à un siège</b>, <code>coord-agent@coord</code>, décrit par une spec livrée avec Ledge (<code>openrig/coord.yaml</code>) et un <code>role.md</code> que tu peux lire et modifier dans la page Rôles.</li>
+        <li><b>Un rig à un siège</b>, <code>coord-agent@ledge</code>, décrit par une spec livrée avec Ledge (<code>openrig/coordinator.yaml</code>) et un <code>role.md</code> que tu peux lire et modifier dans la page Rôles.</li>
         <li><b>Lancé par OpenRig</b>, comme un siège normal : OpenRig le réveille quand une ligne lui arrive, le relance après un redémarrage, garde sa transcription. C'est ce qui rend la file fiable ; un agent hors d'OpenRig ne serait pas réveillé.</li>
-        <li><b>Déclaré « agent receveur »</b> : <code>rig config set agents.operator_session coord-agent@coord</code>. OpenRig lui envoie ce que le kernel recevait : réponses sans propriétaire, appairage d'une machine, Slack non routé.</li>
-        <li><b>Visible dans Ledge</b> : son fil (comme celui de Max aujourd'hui), son état dans la barre du tableau, sa ligne « Coordinateur » pour les demandes pas encore confiées à une équipe.</li>
+        <li><b>Déclaré « agent receveur »</b> : <code>rig config set agents.operator_session coord-agent@ledge</code>. OpenRig lui envoie ce que le kernel recevait : réponses sans propriétaire, appairage d'une machine, Slack non routé.</li>
+        <li><b>Visible dans Ledge</b> : son fil (à la place de celui de Max), son état dans la barre du tableau, sa ligne « Coordinateur » pour les demandes pas encore confiées à une équipe.</li>
+        <li><b>Nom</b> : Ledge, siège <code>coord-agent@ledge</code>. À ne pas confondre avec <code>ledge@external</code>, l'adresse sous laquelle le daemon Ledge écrit aujourd'hui à OpenRig : les deux restent distinctes dans la file.</li>
         <li><b>Runtime et modèle au choix</b> (D10) : Claude Code par défaut ; Max tourne aujourd'hui sur Codex.</li>
       </ul></div>
   </div>
@@ -693,11 +694,11 @@
       <div class="dlg" style="box-shadow:none">
         <div class="dlg-h"><svg width="16" height="16" style="color:var(--coral)"><use href="#i-rig"/></svg>Page OpenRig · Coordination<span style="flex:1"></span><span class="pill">Laptop</span></div>
         <div class="dlg-b">
-          <div class="waits held" style="font-size:12.5px"><span><b>Le kernel tourne (4 sièges).</b> Tu peux le remplacer par un coordinateur : un seul agent, Max, que Ledge règle et affiche.</span></div>
+          <div class="waits held" style="font-size:12.5px"><span><b>Le kernel tourne (4 sièges).</b> Tu peux le remplacer par un coordinateur : un seul agent, Ledge, que tu règles et vois ici.</span></div>
           <table class="ntable">
             <tr><th>Étape</th><th>Ce que Ledge fait</th></tr>
-            <tr><td>1 · Créer le coordinateur</td><td>Installe <code>openrig/coord.yaml</code> et son <code>role.md</code>, lance <code>rig up coord</code></td></tr>
-            <tr><td>2 · Le déclarer receveur</td><td><code>rig config set agents.operator_session coord-agent@coord</code></td></tr>
+            <tr><td>1 · Créer le coordinateur</td><td>Installe <code>openrig/coordinator.yaml</code> et son <code>role.md</code>, lance <code>rig up ledge</code></td></tr>
+            <tr><td>2 · Le déclarer receveur</td><td><code>rig config set agents.operator_session coord-agent@ledge</code></td></tr>
             <tr><td>3 · Arrêter le kernel</td><td><code>rig down kernel</code> (il reste arrêté aux démarrages suivants) et <code>OPENRIG_NO_KERNEL=1</code> au lancement du daemon</td></tr>
             <tr><td>4 · Vérifier</td><td>Le coordinateur répond, une ligne d'essai fait l'aller-retour, le kernel ne redémarre pas</td></tr>
           </table>
@@ -709,14 +710,14 @@
     </div>
     <div style="display:flex;flex-direction:column;gap:12px">
       <div class="box"><h4>Dans le tableau</h4>
-        <div class="bbar" style="padding:0 0 8px"><span class="spill" style="background:var(--side);height:26px;border-radius:13px;display:inline-flex;align-items:center;gap:7px;padding:0 11px;font-size:12px"><span class="av" style="width:18px;height:18px;font-size:10px;border-radius:5px">M</span><span class="act-w"></span><b style="color:var(--ink);font-weight:500">Max</b> coordinateur · répartit 2 demandes</span><span class="fill"></span><button class="btn">Écrire à Max</button><button class="btn p">+ Nouvelle demande</button></div>
+        <div class="bbar" style="padding:0 0 8px"><span class="spill" style="background:var(--side);height:26px;border-radius:13px;display:inline-flex;align-items:center;gap:7px;padding:0 11px;font-size:12px"><span class="av" style="width:18px;height:18px;font-size:10px;border-radius:5px">L</span><span class="act-w"></span><b style="color:var(--ink);font-weight:500">Ledge</b> coordinateur · répartit 2 demandes</span><span class="fill"></span><button class="btn">Écrire à Ledge</button><button class="btn p">+ Nouvelle demande</button></div>
         <ul style="margin-top:4px">
-          <li>La barre du tableau montre le coordinateur et ce qu'il fait ; « Écrire à Max » ouvre son fil.</li>
+          <li>La barre du tableau montre le coordinateur et ce qu'il fait ; « Écrire à Ledge » ouvre son fil.</li>
           <li>La ligne « Demandes sans équipe » devient <b>« Coordinateur »</b> : ce qu'il n'a pas encore confié.</li>
-          <li>« + Nouvelle demande » part au coordinateur (<code>coord-agent@coord</code>) au lieu de <code>operator-agent@kernel</code>.</li></ul></div>
+          <li>« + Nouvelle demande » part au coordinateur (<code>coord-agent@ledge</code>) au lieu de <code>operator-agent@kernel</code>.</li></ul></div>
       <div class="box"><h4>Ailleurs dans Ledge</h4><ul>
         <li><b>Rigs</b> : le bloc « Kernel » devient « Coordination » (un siège, ses boutons démarrer / arrêter).</li>
-        <li><b>Fil de Max</b> : inchangé pour toi, il lit le coordinateur.</li>
+        <li><b>Fil de Max</b> : devient le fil de Ledge, le coordinateur.</li>
         <li><b>Rôles</b> : le <code>role.md</code> du coordinateur, modifiable.</li>
         <li><b>TUI et téléphone</b> : le groupe « Kernel » devient « Coordination ».</li></ul></div>
     </div>
@@ -749,10 +750,10 @@
     <li><b>D1 · Colonnes :</b> À toi · En attente · En cours · Livré, une ligne par mission, sans bande « À toi ». <i>Choisi.</i></li>
     <li><b>D2 · Une carte par chaîne</b> (et non par ligne de file), les questions accrochées à la carte qu'elles bloquent. <i>Recommandé.</i></li>
     <li><b>D3 · Gestes de déblocage permis à Ledge :</b> réveiller, réassigner, lever une attente, annuler, répondre à une permission de siège (« une fois » / « refuser », jamais « ne plus demander »). Lesquels gardes-tu ?</li>
-    <li><b>D4 · Cible par défaut d'une nouvelle demande :</b> Max (il choisit l'équipe) avec « me demander avant de lancer une équipe » coché. <i>Recommandé.</i></li>
+    <li><b>D4 · Cible par défaut d'une nouvelle demande :</b> Ledge, le coordinateur (il choisit l'équipe) avec « me demander avant de lancer une équipe » coché. <i>Recommandé.</i></li>
     <li><b>D5 · Seuil « lâchée » :</b> 15 min sans activité avec du travail ouvert avant que la carte vire au rouge et te prévienne.</li>
     <li><b>D6 · Points d'étape :</b> pastille sur la carte et résumé du soir, sans notification.</li>
-    <li><b>D9 · Coordinateur :</b> remplacer le kernel par un seul agent (rig <code>coord</code>), qui garde le nom Max. <i>Recommandé.</i></li>
+    <li><b>D9 · Coordinateur :</b> remplacer le kernel par un seul agent nommé <b>Ledge</b> (rig <code>ledge</code>). <i>Recommandé.</i></li>
     <li><b>D10 · Son runtime :</b> Claude Code (Opus) par défaut, ou Codex comme Max aujourd'hui.</li>
     <li><b>D11 · Ce qu'il fait seul :</b> confier à une équipe qui tourne déjà, fermer l'inutile, réveiller une fois ; lancer ou arrêter une équipe toujours sur ta réponse.</li>
     <li><b>D7 – D8 :</b> Slack en plus ou non ; les autres machines (repris de la proposition 0).</li>
@@ -764,14 +765,14 @@ const PH = [['À toi','question, décision'],['En attente','bloquée, prévue, l
 const STAGE = ['Nouvelle','Spec','Dev','Relecture','Livrée'];
 const col = c => ({ mine: 0, blk: 1, held: 1, parked: 1, run: 2, done: 3 })[c.st];
 const M = {
-  n: { name: 'Coordinateur · pas encore confié', rig: 'coord', slices: [], seats: 'Max' },
+  n: { name: 'Coordinateur · pas encore confié', rig: 'ledge', slices: [], seats: 'Ledge' },
   m1: { name: 'Hold · lot 1', rig: 'hold-dev', slices: [['spec','done'],['miniatures','active'],['tests','blocked'],['watcher','draft']], seats: 'Nova, Otto, Rex, Ada' },
   m2: { name: 'Ledge · fil de session #258', rig: 'ledge-dev', slices: [['fil','done'],['tiroir','active'],['relecture','active']], seats: 'Ida, Pim, Lu, Codex, Dev-2' },
 };
 const C = [
-  { id: 'n1', m: 'n', ph: 0, st: 'mine', title: 'Export CSV des rapports', who: ['Max','coord-agent@coord'], act: 'n', actT: '<b>Max</b> t\'attend', since: '1 min', path: [1,5],
+  { id: 'n1', m: 'n', ph: 0, st: 'mine', title: 'Export CSV des rapports', who: ['Ledge','coord-agent@ledge'], act: 'n', actT: '<b>Ledge</b> t\'attend', since: '1 min', path: [1,5],
     ask: ['Lancer l\'équipe « starter » sur kl-ledge/hold pour ça ?', ['Lancer','Plutôt Hold · lot 1','Pas maintenant'], 0], proofs: [],
-    thread: [['Toi','me','14:02','Ajouter l\'export CSV des rapports dans Hold, avec le même filtre de dates que l\'écran. Pas de nouvelle dépendance.'],['Max','ag','14:03','Hold · lot 1 est occupé (3 lignes ouvertes). Je propose une équipe « starter » (un dev Claude, un relecteur Codex) sur une branche feat/csv-export.']] },
+    thread: [['Toi','me','14:02','Ajouter l\'export CSV des rapports dans Hold, avec le même filtre de dates que l\'écran. Pas de nouvelle dépendance.'],['Ledge','ag','14:03','Hold · lot 1 est occupé (3 lignes ouvertes). Je propose une équipe « starter » (un dev Claude, un relecteur Codex) sur une branche feat/csv-export.']] },
   { id: 'h3', m: 'm1', ph: 1, st: 'run', title: 'Watcher de dossier', who: ['Nova','orch-lead@hold-dev'], act: 'w', actT: '<b>Nova</b> rédige la spec', since: '12 min', path: [2,5], proofs: [['SPEC.md','']],
     thread: [['Max','ag','13:40','Lot 3 du plan : surveiller le dossier et générer les miniatures des nouveaux fichiers.'],['Nova','ag','13:52','Je rédige la spec ; question probable sur le dossier réseau.']] },
   { id: 'h2', m: 'm1', ph: 2, st: 'blk', title: 'Tests d\'intégration Mica', who: ['Ada','qa@hold-dev'], act: 'i', actT: '<b>Ada</b> à l\'invite', since: '40 min', path: [2,4], waits: ['blk','Attend <b>Miniatures au premier scan</b>, qui t\'attend'], proofs: [],
@@ -795,9 +796,9 @@ const C = [
   { id: 'l5', m: 'm2', ph: 4, st: 'done', title: 'Saut de ligne des blocs', who: ['Lu','review@ledge-dev'], act: 'i', actT: 'livrée, relue par <b>Lu</b>', since: 'hier', path: [3,3], proofs: [['PR #155',''],['fusionnée','ok'],['revue ✓','ok']], thread: [['Pim','ag','hier','Corrigé et testé.'],['Lu','ag','hier','Relu : OK.']] },
 ];
 const LIN = {
-  h1: [['Toi','jde@external','Demande « Miniatures au premier scan »','09:10','done'],['Max','coord-agent@coord','Confie à Hold · lot 1','09:12','done'],['Nova','orch-lead@hold-dev','Cadre la slice miniatures, passe au dev','09:20','done'],['Otto','dev-build@hold-dev','Implémente, ouvre la PR #12','11:40','done'],['Rex','review@hold-dev','Relit, teste, te demande la fusion','13:59','now'],['Livrée','—','Fusion et clôture','—','todo']],
+  h1: [['Toi','jde@external','Demande « Miniatures au premier scan »','09:10','done'],['Ledge','coord-agent@ledge','Confie à Hold · lot 1','09:12','done'],['Nova','orch-lead@hold-dev','Cadre la slice miniatures, passe au dev','09:20','done'],['Otto','dev-build@hold-dev','Implémente, ouvre la PR #12','11:40','done'],['Rex','review@hold-dev','Relit, teste, te demande la fusion','13:59','now'],['Livrée','—','Fusion et clôture','—','todo']],
 };
-const lin = c => LIN[c.id] || [['Max','coord-agent@coord','Confie la tâche','—','done'], ...Array.from({length: c.path[0]-1}, (_, i) => i === c.path[0]-2 ? [c.who[0], c.who[1], 'Tient la ligne', c.since, 'now'] : ['…','—','Passage de main','—','done']), ['Livrée','—','Clôture','—','todo']];
+const lin = c => LIN[c.id] || [['Ledge','coord-agent@ledge','Confie la tâche','—','done'], ...Array.from({length: c.path[0]-1}, (_, i) => i === c.path[0]-2 ? [c.who[0], c.who[1], 'Tient la ligne', c.since, 'now'] : ['…','—','Passage de main','—','done']), ['Livrée','—','Clôture','—','todo']];
 let sel = null, tab = 'fil', mode = 'answer', filt = 'all';
 const FILTERS = [['all','Tout'],['mine','À toi'],['stuck','Arrêtées'],['live','En mouvement']];
 const passes = c => filt === 'all' || (filt === 'mine' && c.st === 'mine') || (filt === 'stuck' && ['blk','parked','held'].includes(c.st)) || (filt === 'live' && c.act === 'w');
@@ -828,7 +829,7 @@ function card(c) {
 function board() {
   const mine = C.filter(c => c.st === 'mine');
   const _unused = `<div class="mine-strip"><span class="lbl">À toi · ${mine.length}</span>${mine.map(c => `<span class="mchip" data-c="${c.id}"><span class="k">${c.perm?'autorisation':c.m==='n'?'équipe':'question'}</span>${esc(c.ask[0])}</span>`).join('')}</div>`;
-  const bar = `<div class="bbar"><button class="chip on">Toutes les missions ▾</button><span class="spill" style="height:26px;border-radius:13px;display:inline-flex;align-items:center;gap:7px;padding:0 11px;font-size:12px;background:var(--pane);border:1px solid var(--line)"><span class="av" style="width:18px;height:18px;font-size:10px;border-radius:5px">M</span><span class="act-w"></span><b style="font-weight:500">Max</b><span style="color:var(--ink2)">coordinateur · répartit 2 demandes</span></span><span class="fill"></span><button class="chip">Écrire à Max</button><button class="chip">Masquer les livrées</button><button class="btn p" style="margin-left:6px">+ Nouvelle demande</button></div>`;
+  const bar = `<div class="bbar"><button class="chip on">Toutes les missions ▾</button><span class="spill" style="height:26px;border-radius:13px;display:inline-flex;align-items:center;gap:7px;padding:0 11px;font-size:12px;background:var(--pane);border:1px solid var(--line)"><span class="av" style="width:18px;height:18px;font-size:10px;border-radius:5px">L</span><span class="act-w"></span><b style="font-weight:500">Ledge</b><span style="color:var(--ink2)">coordinateur · répartit 2 demandes</span></span><span class="fill"></span><button class="chip">Écrire à Ledge</button><button class="chip">Masquer les livrées</button><button class="btn p" style="margin-left:6px">+ Nouvelle demande</button></div>`;
   let grid = PH.map(([p,s], i) => `<div class="bh" ${i===0?'style="color:var(--coral)"':''}>${p}<span class="n">${C.filter(c=>col(c)===i).length}</span><small>${s}</small></div>`).join('');
   for (const [mk, m] of Object.entries(M)) {
     const cs = C.filter(c => c.m === mk);
@@ -885,7 +886,7 @@ function states() {
 }
 function evo() {
   const steps = [
-    ['À toi · 14:02', { st: 'mine', m: 'n', ph: 0, path: [1,5], act: 'n', actT: '<b>Max</b> t\'attend', since: '1 min', waits: ['mine','<b>Lancer l\'équipe starter ?</b>'] }],
+    ['À toi · 14:02', { st: 'mine', m: 'n', ph: 0, path: [1,5], act: 'n', actT: '<b>Ledge</b> t\'attend', since: '1 min', waits: ['mine','<b>Lancer l\'équipe starter ?</b>'] }],
     ['En cours · 14:20', { st: 'run', ph: 1, path: [2,5], act: 'w', actT: '<b>Nova</b> rédige la spec', since: '8 min', proofs: [['SPEC.md','']] }],
     ['En cours · 15:10', { st: 'run', ph: 2, path: [3,5], act: 'w', actT: '<b>Otto</b> écrit les tests', since: '6 min', proofs: [['feat/csv-export',''],['3 commits','']] }],
     ['À toi · 16:40', { st: 'mine', ph: 3, path: [4,5], act: 'n', actT: '<b>Rex</b> t\'attend', since: '2 min', waits: ['mine','<b>Fusionner la PR #31 ?</b>'], proofs: [['PR #31',''],['CI ✓','ok'],['revue ✓','ok']] }],
