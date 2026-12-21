@@ -64,7 +64,13 @@ later release than planned, the folder is renamed with it.
 
 - 1440×900 viewport (the marketing site's capture size), `deviceScaleFactor: 1`. Something close is fine for the phone or the
   island (the phone pipeline films a phone viewport).
-- 15 to 45 seconds. One feature, one story: start on a screen the user knows, show the new thing being used, end on its result.
+- As short as the story allows, 45 seconds at most, with no minimum: a feature shown in 8 seconds stays 8 seconds long. Never pad a
+  clip with waits to reach a length. One feature, one story: start on a screen the user knows, show the new thing being used, end on
+  its result.
+- Explanatory captions, burned into the frames: one short French sentence per step, in tutoiement, saying what the user is looking at
+  or what the step does (« Survole un onglet : sa croix apparaît »). Bottom centre, above the content, white text on a dark
+  translucent band, large enough to read on the « What's up ? » page; each caption stays on screen long enough to be read (about
+  1.5 s plus 0.5 s per five words) and never covers what it explains. They are part of the page, so every player shows them.
 - No sound. The fake pointer (`installCursor`, `Pointer`) shows where the clicks go; move it at a human pace.
 - French UI and French fixture texts (`desktop.lang` = `fr`), dark theme unless the feature is about the theme.
 - Fake data only: the simulated daemon (`apps/desktop/e2e/daemon.ts`), the shared fixtures (`thread.ts`, `openrig-fixtures.ts`).
@@ -101,10 +107,29 @@ test('what\'s up: rig-launch', async ({ page }) => {
   const pointer = new Pointer(page, 720, 450);
   await pointer.park();
   const stop = await record(page, 'rig-launch');   // the item's id
-  // … the story, with pointer.click(locator) and short waits
+  // … the story, with pointer.click(locator), short waits and a caption per step:
+  await caption(page, 'Lance une équipe depuis le projet');
   await stop();
 });
+
+/** The step's caption, burned into the frames: a band at the bottom centre of the page, replaced by the next one, cleared by ''. */
+async function caption(page: Page, text: string): Promise<void> {
+  await page.evaluate(t => {
+    let el = document.getElementById('zz-caption');
+    if (!el) {
+      el = Object.assign(document.createElement('div'), { id: 'zz-caption' });
+      el.style.cssText = 'position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:2147483646;max-width:70%;' +
+        'padding:10px 18px;border-radius:10px;background:rgba(20,18,16,.82);color:#fff;font:500 22px/1.35 system-ui,sans-serif;' +
+        'text-align:center;pointer-events:none;transition:opacity .2s';
+      document.body.append(el);
+    }
+    el.textContent = t; el.style.opacity = t ? '1' : '0';
+  }, text);
+}
 ```
+
+Import `Page` from `@playwright/test` for it. Put the caption on screen before the step it explains, and give it its reading time
+before the pointer moves on.
 
 Record it from the worktree root (Node 24, `pnpm install` done). Copy, run, remove, as the `run-*.sh` scripts do; `ZZ_OUT` is
 absolute and ends with `/`:
@@ -121,7 +146,7 @@ Never commit the `zz-*` copies in `apps/*/e2e/`. `record` needs an ffmpeg with l
 pointing at one. For the phone, build the PWA and run `@ledge/mobile`'s Playwright with `--project=chromium`, as `run-phone.sh` does.
 
 Watch the clip before committing it: no flicker, no frozen stretch (the run prints frames per 2 s), no frame showing a test
-artefact, the pointer never jumping.
+artefact, the pointer never jumping, every caption readable and in front of nothing it explains.
 
 ## Review
 
