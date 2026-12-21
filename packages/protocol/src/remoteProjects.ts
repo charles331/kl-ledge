@@ -1,4 +1,4 @@
-import { projectNameKey, projectOf, sameOrigin, type Project, type Projects, type RemoteProjectRef } from './projects.js';
+import { ownSessionId, projectNameKey, projectOf, sameOrigin, type Project, type Projects, type RemoteProjectRef } from './projects.js';
 import type { Session } from './session.js';
 
 /**
@@ -36,7 +36,8 @@ export const isHiddenRemote = (pc: Pick<Projects, 'hiddenRemote'> | null, machin
 export interface FiledProject { machine: string; project: string }
 
 /**
- * The project of a session of any machine: first a project of its own machine that this PC does not hide, as that machine files
+ * The project of a session of any machine: first one of this PC's it was put in on this PC (#127); then a project of its own
+ * machine that this PC does not hide, as that machine files
  * it (its folders, rules, placements, and #160 by origin there); else one of this PC's (projectOf: its folders on that machine,
  * then #160 by origin). Never two. A machine that sent no projects (outdated, or not yet) leaves only this PC's.
  */
@@ -47,6 +48,13 @@ export function fleetProjectOf(
 ): FiledProject | null {
   const machine = session.machineId;
   const theirs = machine && machine !== 'local' ? remotes.get(machine) : null;
+  // Put in one of this PC's projects on this PC (« Ranger dans… », #127): an explicit gesture here comes first (design-ux,
+  // qitem-20261221194014-14b481d46949ee69).
+  if (theirs && pc && session.id !== undefined) {
+    const own = ownSessionId({ id: session.id, machineId: machine });
+    const placed = pc.sessions?.find(x => x.machine === machine && x.session === own && pc.projects.some(p => p.id === x.project));
+    if (placed) return { machine: 'local', project: placed.project };
+  }
   if (theirs) {
     const shown = { ...theirs, projects: theirs.projects.filter(p => !isHiddenRemote(pc, machine!, p.id)) };
     const id = projectOf(session, shown);

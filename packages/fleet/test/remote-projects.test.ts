@@ -3,7 +3,7 @@ import type { Machines, Project, Projects, ServerMessage } from '@ledge/protocol
 import { createFleetClient } from '../src/fleet';
 import type { DaemonClient, DaemonStatus } from '../src/client';
 import { LOCAL_MACHINE } from '../src/machines';
-import { withKeptApart, withoutProject, withProjectOrder, withRemoteBroughtIn, withRemoteHidden, withRemoteShown, withRemoteTakenOver } from '../src/projects';
+import { remoteSessionPlaced, withKeptApart, withoutProject, withProjectOrder, withRemoteBroughtIn, withRemoteHidden, withRemoteShown, withRemoteTakenOver } from '../src/projects';
 
 // Projects of other machines (#160 follow-up, option A, docs/mockups/ledge-remote-projects.html).
 function peer() {
@@ -132,6 +132,19 @@ describe('what this PC holds about other machines\' projects', () => {
     const next = withProjectOrder(two, ['b', 'vm:paper', 'ledge']);
     expect(next.projectOrder).toEqual(['b', 'vm:paper', 'ledge']);
     expect(next.projects.map(p => p.id)).toEqual(['b', 'ledge']);
+  });
+  it('files a session of the VM by a placement: on this PC for its projects, on the VM for the VM\'s (review, design-ux)', () => {
+    const otto = { id: 'vm:otto', machineId: 'vm' };
+    const theirs: Projects = { projects: [{ ...PAPER, repos: [{ machine: 'vm', path: '/home/c/paper' }] }], rules: [] };
+    const toPc = remoteSessionPlaced(otto, { machine: 'local', project: 'ledge' }, pc, theirs)!;
+    expect(toPc).toEqual({ pc: { ...pc, sessions: [{ machine: 'vm', session: 'otto', project: 'ledge' }] } });
+    const toVm = remoteSessionPlaced(otto, { machine: 'vm', project: 'paper' }, toPc.pc!, theirs)!;
+    expect(toVm.theirs!.sessions).toEqual([{ machine: 'vm', session: 'otto', project: 'paper' }]);
+    expect(toVm.pc!.sessions).toEqual([]);
+    expect(remoteSessionPlaced(otto, { machine: 'vm', project: 'paper' }, pc, theirs)!.pc).toBeUndefined();
+    expect(remoteSessionPlaced(otto, { machine: 'vm', project: 'paper' }, pc, null)).toBeNull();
+    expect(remoteSessionPlaced(otto, { machine: 'nas', project: 'paper' }, pc, theirs)).toBeNull();
+    expect(remoteSessionPlaced(otto, { machine: 'local', project: 'gone' }, pc, theirs)).toBeNull();
   });
   it('deleting a PC project keeps what this PC holds about other machines', () => {
     const held = { ...pc, hiddenRemote: [{ machine: 'vm', id: 'paper' }], keptApart: [{ machine: 'vm', id: 'ledge', project: 'ledge' }], projectOrder: ['vm:paper'] };

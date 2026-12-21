@@ -48,6 +48,13 @@ describe('projects of other machines', () => {
     expect(fleetProjectOf({ machineId: 'local', cwd: '/srv/paper' }, pc, remotes)).toBeNull();
     expect(fleetProjectOf({ machineId: 'local', cwd: '/w/ledge' }, null, remotes)).toBeNull();
   });
+  it('files a session of the VM put in one of this PC\'s projects on this PC there first (review, design-ux)', () => {
+    const placed = { ...pc, sessions: [{ machine: 'vm', session: 'pim', project: 'ledge' }] };
+    expect(fleetProjectOf(on('/srv/paper', { id: 'vm:pim' }), placed, remotes)).toEqual({ machine: 'local', project: 'ledge' });
+    expect(fleetProjectOf(on('/srv/paper', { id: 'vm:other' }), placed, remotes)).toEqual({ machine: 'vm', project: 'paper' });
+    // A placement to a project gone counts for nothing.
+    expect(fleetProjectOf(on('/srv/paper', { id: 'vm:pim' }), { ...placed, sessions: [{ machine: 'vm', session: 'pim', project: 'gone' }] }, remotes)).toEqual({ machine: 'vm', project: 'paper' });
+  });
   it('offers « Réunir » for the same repository, unless that pair was kept apart', () => {
     expect(sameRepository(pc, 'vm', vm.projects[0]!)).toBe('ledge');
     expect(sameRepository(pc, 'vm', vm.projects[1]!)).toBeNull();
