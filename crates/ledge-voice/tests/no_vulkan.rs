@@ -25,9 +25,11 @@ fn loads_on_cpu_when_vulkan_is_missing() {
         reason.as_deref(),
         Some("Vulkan is not available on this PC")
     );
+    let started = std::time::Instant::now();
     engine
         .transcribe(&vec![0.0; 2 * SAMPLE_RATE], Lang::Auto, "")
         .expect("a pass runs on the CPU");
+    eprintln!("CPU pass in {:?}", started.elapsed());
     // SAFETY: only asks whether the module is loaded.
     let loaded = unsafe { GetModuleHandleW(w!("vulkan-1.dll")) }.is_ok();
     assert!(!loaded, "vulkan-1.dll was loaded");

@@ -30,9 +30,11 @@ fn loads_tiny_model_on_gpu() {
         .transcribe(&silence, Lang::Auto, "")
         .expect("silence transcribes");
     eprintln!("2 s of silence -> {text:?} in {:?}", started.elapsed());
+    let started = Instant::now();
     engine
         .transcribe(&silence, Lang::Fr, "relance les tests")
         .expect("a pass with a language and a prompt succeeds");
+    eprintln!("warm pass in {:?}", started.elapsed());
 }
 
 #[test]
