@@ -1141,7 +1141,16 @@ export const en: Messages = {
     mode: {
       name: { manual: 'Manual', edits: 'Auto edits', plan: 'Plan', auto: 'Auto', bypass: 'No checks', dontAsk: 'Don’t ask' },
       readOnly: (tool: string) => `${tool}’s mode is changed in its terminal.`,
-      about: { bypass: 'Runs everything without asking: nothing is checked.', dontAsk: 'Denies anything not already allowed, without asking.' }
+      about: { bypass: 'Runs everything without asking: nothing is checked.', dontAsk: 'Denies anything not already allowed, without asking.' },
+      line: { manual: 'Asks before every write and every command.', edits: 'Writes files without asking, asks before commands.', plan: 'Reads and proposes a plan. Writes nothing before your go.', auto: 'Decides on its own, hardly asks anything.' },
+      chipTitle: (name: string) => `${name}’s mode: click to change it`,
+      listLabel: 'Agent mode',
+      changed: (mode: string) => `Mode switched to ${mode}`,
+      inTerminal: 'in the terminal',
+      confirmTitle: (name: string) => `Switch ${name} to auto mode?`,
+      confirmBody: (name: string) => `Claude Code will decide ${name}’s next requests on its own, commands included. Ledge will no longer show them to you.`,
+      confirm: 'Switch to auto mode', cancel: 'Cancel',
+      failed: (name: string, mode: string) => `${name}’s mode did not change: its terminal still shows ${mode}.`
     },
     thread: {
       label: 'Session thread',
