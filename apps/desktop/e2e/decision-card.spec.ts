@@ -32,7 +32,7 @@ function threads(fr: boolean): Record<string, ThreadItem[]> {
   const plan = (id: string, s: number, md: string, status: 'failed' | 'success'): ThreadItem =>
     ({ kind: 'tool', id, at: at(s), turn: 1, tool: 'ExitPlanMode', label: md.split('\n')[0]!, input: JSON.stringify({ plan: md }), status, files: [], durationMs: 1000 });
   // A change of mode (lot 3): the notice the daemon writes, `by` absent when it was changed in the terminal.
-  const mode = (id: string, s: number, to: string, by?: typeof PC): ThreadItem =>
+  const mode = (id: string, s: number, to: string, by?: typeof PC | typeof PHONE): ThreadItem =>
     ({ kind: 'notice', id, at: at(s), turn: 1, notice: 'other', text: `Mode → ${to}`, mode: { to, ...(by ? { by } : {}) } }) as ThreadItem;
   const note = fr ? 'Ne supprime pas dist : le relais de test s’en sert. Relance seulement le build.' : 'Don’t delete dist: the test relay uses it. Just rerun the build.';
   const planNote = fr ? 'Garde les essais en mémoire, pas de nouvelle table.' : 'Keep the attempts in memory, no new table.';
@@ -60,7 +60,7 @@ function threads(fr: boolean): Record<string, ThreadItem[]> {
       asked('m4', -1400, 'ExitPlanMode', PLAN(fr ? 'File de nouvelles tentatives' : 'Retry queue'), { decision: 'deny', by: PC, note: planNote }),
       plan('mp2', -1201, PLAN(fr ? 'File de nouvelles tentatives en mémoire' : 'In-memory retry queue'), 'success'),
       asked('m5', -1200, 'ExitPlanMode', PLAN(fr ? 'File de nouvelles tentatives en mémoire' : 'In-memory retry queue'), { decision: 'accept', by: PHONE }),
-      mode('m6', -1199, 'default', PC),
+      mode('m6', -1199, 'default', PHONE),
       tool('m7', -1190, 'Write', '/w/ledge/apps/relay/src/push/retry.ts', 200),
       mode('m8', -900, 'plan'),
       { kind: 'reply', id: 'm9', at: at(-880), turn: 1, text: fr ? 'La file est en place. Je repasse en plan pour la suite, comme demandé.' : 'The queue is in. Back to planning for what comes next, as asked.' }
@@ -127,7 +127,7 @@ for (const [theme, lang] of [['dark', 'fr'], ['light', 'fr'], ['dark', 'en'], ['
     const lines = page.locator('.mode-line');
     await expect(lines).toHaveCount(3);
     await expect(lines.nth(0)).toContainText(fr ? 'Mode passé à Plan · depuis ce PC · ' : 'Mode switched to Plan · from this PC · ');
-    await expect(lines.nth(1)).toContainText(fr ? 'Mode passé à Manuel · depuis ce PC · ' : 'Mode switched to Manual · from this PC · ');
+    await expect(lines.nth(1)).toContainText(fr ? 'Mode passé à Manuel · depuis iPhone de Sam · ' : 'Mode switched to Manual · from Sam’s iPhone · ');
     await expect(lines.nth(2)).toContainText(fr ? 'Mode passé à Plan · dans le terminal · ' : 'Mode switched to Plan · in the terminal · ');
     await column(page, `mila-${theme}-${lang}`);
     // « Lire le plan » opens the plan the card answered, beside the thread.

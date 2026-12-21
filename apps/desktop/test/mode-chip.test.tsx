@@ -133,10 +133,30 @@ describe('the agent mode in the reply field footer (issue #64 lots 2 and 3)', ()
     await waitFor(() => expect(screen.queryByText(/did not change/)).toBeNull());
   });
 
+  it('a switch that stopped: the sentence tells « stopped on » from « did not change », and whether the agent asks', async () => {
+    const { d, user } = await open('default');
+    const stop = async (code: string, now: string) => {
+      await user.click(chip()!);
+      await user.click(within(screen.getByRole('listbox')).getAllByRole('option')[3]!);
+      await user.click(screen.getByRole('button', { name: 'Switch to auto mode' }));
+      d.push({ type: 'session.updated', session: otto(now) });
+      d.push({ type: 'error', id: 'otto', request: 'session.mode', code, message: 'x' });
+      await waitFor(() => expect(document.querySelector('.mode-failed[role=alert]')).not.toBeNull());
+      return document.querySelector('.mode-failed')!.textContent;
+    };
+    // From Manual, stopped on Auto edits while the agent asks.
+    expect(await stop('busy', 'acceptEdits')).toBe('Otto’s mode stopped on Auto edits: Otto is asking you something.');
+    // From Auto edits, stopped on Plan: the terminal no longer follows.
+    expect(await stop('not_changed', 'plan')).toBe('Otto’s mode stopped on Plan.');
+    // From Plan, nothing moved: a question was already open.
+    expect(await stop('busy', 'plan')).toBe('Otto’s mode did not change: Otto is asking you something.');
+    expect(await stop('not_changed', 'plan')).toBe('Otto’s mode did not change: its terminal still shows Plan.');
+  });
+
   it('a switch never answered (the machine dropped) does not keep the chip closed for good', () => {
     vi.useFakeTimers();
     try {
-      setModeSwitch('local:otto', { pending: true, failed: false });
+      setModeSwitch('local:otto', { pending: true, failed: null });
       vi.advanceTimersByTime(MODE_SWITCH_WAIT_MS - 1);
       expect(modeSwitchOf('local:otto').pending).toBe(true);
       vi.advanceTimersByTime(1);

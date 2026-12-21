@@ -1228,7 +1228,11 @@ export const fr = {
       confirmTitle: (name: string) => `Passer ${name} en mode auto ?`,
       confirmBody: (name: string) => `Claude Code décidera seul des prochaines demandes de ${name}, commandes comprises. Ledge ne vous les présentera plus.`,
       confirm: 'Passer en mode auto', cancel: 'Annuler',
-      failed: (name: string, mode: string) => `Le mode de ${name} n’a pas changé : son terminal affiche toujours ${mode}.`
+      failed: (name: string, mode: string) => `Le mode de ${name} n’a pas changé : son terminal affiche toujours ${mode}.`,
+      // Un changement arrêté en route (complément du 2026-12-21, textes à confirmer par Guillaume).
+      stopped: (name: string, mode: string) => `Le mode de ${name} s’est arrêté sur ${mode}.`,
+      stoppedAsking: (name: string, mode: string) => `Le mode de ${name} s’est arrêté sur ${mode} : ${name} vous demande quelque chose.`,
+      unchangedAsking: (name: string) => `Le mode de ${name} n’a pas changé : ${name} vous demande quelque chose.`
     },
     thread: {
       label: 'Fil de la session',

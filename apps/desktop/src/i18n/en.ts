@@ -1150,7 +1150,10 @@ export const en: Messages = {
       confirmTitle: (name: string) => `Switch ${name} to auto mode?`,
       confirmBody: (name: string) => `Claude Code will decide ${name}’s next requests on its own, commands included. Ledge will no longer show them to you.`,
       confirm: 'Switch to auto mode', cancel: 'Cancel',
-      failed: (name: string, mode: string) => `${name}’s mode did not change: its terminal still shows ${mode}.`
+      failed: (name: string, mode: string) => `${name}’s mode did not change: its terminal still shows ${mode}.`,
+      stopped: (name: string, mode: string) => `${name}’s mode stopped on ${mode}.`,
+      stoppedAsking: (name: string, mode: string) => `${name}’s mode stopped on ${mode}: ${name} is asking you something.`,
+      unchangedAsking: (name: string) => `${name}’s mode did not change: ${name} is asking you something.`
     },
     thread: {
       label: 'Session thread',

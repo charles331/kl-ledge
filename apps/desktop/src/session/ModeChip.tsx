@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type JSX, type ReactNode 
 import { createPortal } from 'react-dom';
 import { CLAUDE_SWITCH_MODES, type ClaudeSwitchMode, type Session } from '@ledge/protocol';
 import type { DaemonClient } from '@ledge/fleet';
-import { setModeSwitch, useModeSwitch } from './modeSwitch';
+import { modeSwitchOf, setModeSwitch, useModeSwitch } from './modeSwitch';
 import { useI18n } from '../i18n/lang';
 import { toolName } from '../nav/agents';
 
@@ -85,9 +85,10 @@ export function ModeChip({ client, session }: { client: DaemonClient; session: S
   }, [menu, confirm]);
   // The answer to this session's switch: the new mode comes with the session, a failure leaves the sentence under the field.
   useEffect(() => client.onMessage(m => {
-    if (m.type === 'session.mode.changed' && m.id === sid) setModeSwitch(sid, { pending: false, failed: false });
+    if (m.type === 'session.mode.changed' && m.id === sid) setModeSwitch(sid, { pending: false, failed: null });
     else if (m.type === 'error' && m.request === 'session.mode' && m.id === sid) {
-      setModeSwitch(sid, { pending: false, failed: m.code === 'not_changed' || m.code === 'busy' });
+      const failed = m.code === 'not_changed' || m.code === 'busy' ? m.code : null;
+      setModeSwitch(sid, { pending: false, before: modeSwitchOf(sid).before, failed });
     }
   }), [client, sid]);
   if (!mode) return null;
@@ -95,7 +96,7 @@ export function ModeChip({ client, session }: { client: DaemonClient; session: S
   const name = <span>{tm.name[mode]}</span>;
   if (!can) return <span className="ide-bar-mode" title={modeTitle(tm, mode, toolName(session.tool))}>{mark}{name}</span>;
   const send = (wire: ClaudeSwitchMode) => {
-    setModeSwitch(sid, { pending: true, failed: false });
+    setModeSwitch(sid, { pending: true, before: session.permissionMode, failed: null });
     client.send({ type: 'session.mode', id: sid, mode: wire });
   };
   const pick = (wire: ClaudeSwitchMode) => {
@@ -137,11 +138,16 @@ export function ModeChip({ client, session }: { client: DaemonClient; session: S
   );
 }
 
-/** Under the field: the switch the terminal did not follow, with the mode it still shows (§3). */
+/** Under the field: a switch that stopped (§3, « Un changement arrêté en route »). The mode the terminal shows now, compared
+ *  with the one the switch started from, tells « stopped on » from « did not change »; the code says whether the agent asks. */
 export function ModeFailed({ session }: { session: Pick<Session, 'id' | 'name' | 'tool' | 'permissionMode'> }): JSX.Element | null {
   const { t } = useI18n();
   const sw = useModeSwitch(session.id);
   const mode = modeOf(session);
-  if (!sw.failed || !mode) return null;
-  return <span className="reply-hint reply-images-error mode-failed" role="alert">{t.session.mode.failed(session.name, t.session.mode.name[mode])}</span>;
+  if (sw.failed === null || !mode) return null;
+  const tm = t.session.mode, name = tm.name[mode];
+  const moved = session.permissionMode !== sw.before;
+  const text = sw.failed === 'busy' ? (moved ? tm.stoppedAsking(session.name, name) : tm.unchangedAsking(session.name))
+    : moved ? tm.stopped(session.name, name) : tm.failed(session.name, name);
+  return <span className="reply-hint reply-images-error mode-failed" role="alert">{text}</span>;
 }
