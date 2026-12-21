@@ -37,9 +37,11 @@ import type { CaptureFocus } from './BrowserTab';
 import { capturesOf } from './captures';
 import { isLocal, kindOf, pillOf, useBrowser } from './browserLive';
 import { SidePane, tabId, type PanePlan, type PaneTab } from './SidePane';
+import { SubagentsDock } from './SubagentsDock';
 import { Tags, Thread } from './Thread';
 import { marksOf } from './markers';
 import { TodoBar } from './TodoBar';
+import { isNative } from '../term/mode';
 import type { TasksApi } from '../tasks/useTasksApi';
 import { useConversations } from './useConversations';
 import { atEnd, displayIds, exchanges, helperOf, pendingPlan, unreadFrom, type PlanDoc, type Segment } from './exchanges';
@@ -128,9 +130,11 @@ export function SessionPage(p: SessionPageProps): JSX.Element {
   const unread = useRef<string | null | undefined>(undefined);
   if (unread.current === undefined && items !== undefined) unread.current = unreadFrom(ids, memo.seen);
 
-  // The clock: every second while an action runs or the agent works (online: the waiting line counts), every 30 s otherwise
+  // Active subagents (issue #47, D2): also drives the 1 s clock while subagents work in the background (#1).
+  const kids = useMemo(() => (helper === null ? liveHelpers(session) : []), [helper, session]);
+  // The clock: every second while an action runs, the agent works, or a subagent runs (online), every 30 s otherwise
   // (« il y a » keeps up). The spinner turns on its own (Spinner), so neither tick renders more than the times.
-  const running = !offline && ((helper ?? session).state === 'working'
+  const running = !offline && ((helper ?? session).state === 'working' || kids.length > 0
     || xs.some(x => x.segments.some(s => s.kind === 'tools' && s.tools.some(tool => tool.status === 'running'))));
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -244,6 +248,12 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
   const paneShown = active !== undefined && (view === 'thread' || (seat !== null && active.kind === 'browser'));
   const planOpen = active?.kind === 'plan' ? active.key : null;
   const convOpen = active?.kind === 'conv' ? active.peer : null;
+  const helperOpen = paneShown && active?.kind === 'helper' ? active.id : null;
+  const openHelper = (id: string) => {
+    const target = tabId({ kind: 'helper', id });
+    if (paneShown && activeTab === target) closeTab(target);
+    else openTab({ kind: 'helper', id });
+  };
   // The open Conversation tabs, active or not: each one's peer thread is asked and its bubbles merged here (SidePane mounts
   // only the active tab).
   const convKeys = useMemo(() => tabs.flatMap(x => (x.kind === 'conv' ? [x.peer] : [])), [tabs]);
@@ -499,8 +509,6 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
   const waitedFor = whenOf(session, p.waits.get(session.id)?.since, now, t.list.when).text;
   const place = p.nav.place;
   const near = useContextNear(p.client);
-  // Issue #47: the bar's « N sous-agents » counts the ones still at work (liveHelpers).
-  const kids = helper === null ? liveHelpers(session) : [];
   const tb = t.session.browser;
   const pill = pillOf(kindOf(browser, isLocal(session)), captures.length);
   const termChip = view === 'terminal' && agent.mode.kind !== 'native';
@@ -517,12 +525,17 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
   useEffect(() => () => forgetAsides(session.id), [session.id]);
   // Offline, an aside still waiting will not be answered: the daemon keeps them in memory only.
   useEffect(() => { if (session.offline === true) failAsking(session.id); }, [session.offline, session.id]);
+  // Active subagents dock above the reply field (docs/mockups/ledge-subagents-dock.html, D1–D7).
+  const showDock = view === 'thread' && !archived && seat === null && !helper && kids.length > 0;
+  const hasQueue = isNative(session) && !offline && (session.queue?.length ?? 0) > 0;
+  const dockDetached = shown !== undefined || hasQueue || offline || session.source === 'hook_only';
   // The session bar goes in the reply field's bottom row when there is a field (#41).
+  // D4: when the subagents dock is shown above the field, drop the duplicate kids pill from the bar; keep it on Terminal.
   const barInField = !!p.ide && view === 'thread' && !archived && seat === null && session.offline !== true && session.source !== 'hook_only' && !helper;
   const sessionBar = (inField: boolean) => (
     <SessionBar client={p.client} session={session} project={p.project ?? ''} files={files} besideLink={p.besideLink ?? null} notify={p.notify} onChanges={() => p.onChanges?.()} pr={p.pr ?? null} onPr={p.onPr ?? noop} prUnknown={p.prUnknown ?? null} prMachine={p.prMachine ?? ''} onPrUnknown={p.onPrUnknown ?? noop}
       terminal={termChip ? (agent.remote ? t.session.terminal.remote(agent.host) : t.session.terminal.local) : null}
-      kids={kids.length} onShowKids={p.onShowKids} browser={pill === null ? null : { pill, captures: captures.length }} onBrowser={() => openCapture(null)} inField={inField} />
+      kids={showDock ? 0 : kids.length} onShowKids={p.onShowKids} browser={pill === null ? null : { pill, captures: captures.length }} onBrowser={() => openCapture(null)} inField={inField} />
   );
   return (
     <section className="conversation session-page" data-session={session.id} data-helper={helper?.id}>
@@ -606,7 +619,8 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
           )}
           {view === 'thread' && !archived && seat === null && <Reply session={session} helper={helper} asker={asker} since={waitedFor} decisions={p.decisions} memory={memory} memoKey={key}
             notify={p.notify} dispatch={p.dispatch} focusOnArrival={place.kind === 'session' && place.focus === 'reply'} keys={replyKeys} onReadPlan={readPlan} onTerminal={onAsideTerminal} client={p.client} modelChip={!p.ide} ide={p.ide}
-            bar={barInField ? sessionBar(true) : undefined} />}
+            bar={barInField ? sessionBar(true) : undefined}
+            dock={showDock ? <SubagentsDock session={session} items={items} helpers={kids} hasPending={shown !== undefined} detached={dockDetached} activeHelperId={helperOpen} onOpenHelper={openHelper} now={times} offline={offline} /> : undefined} />}
           {/* In an IDE tab, where there is no reply field (the Terminal view, a subagent's page, offline, read only, an OMP seat): the
               model, the context, where it works, and its changes, under the session (#41: with a field, they are in its bottom row). */}
           {p.ide && !barInField && sessionBar(false)}
@@ -614,7 +628,9 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
         {paneShown && (
           <SidePane tabs={tabs} active={activeTab!} onActive={setActiveTab} onClose={closeTab} split={p.split} onSplit={onSplit}
             onAllChanges={p.onAllChanges} onDocument={openDoc} session={session} files={files} client={p.client} plans={plans} convs={convs}
-            onLight={lightMessage} captures={captures} captureFocus={captureFocus} items={items} seat={seat !== null} helperName={helperName} onShowInThread={showCapture} onOpenPeer={(peer, item) => p.dispatch({ type: 'open', id: peer.id, ...(item !== undefined && { item }) })} />
+            onLight={lightMessage} captures={captures} captureFocus={captureFocus} items={items} seat={seat !== null} helperName={helperName} onShowInThread={showCapture}
+            onOpenPeer={(peer, item) => p.dispatch({ type: 'open', id: peer.id, ...(item !== undefined && { item }) })}
+            now={times} since={since} dispatch={p.dispatch} onChange={openDiff} onCapture={onCapture} planOpen={planOpen} onPlan={openPlan} />
         )}
       </div>
     </section>

@@ -15,15 +15,17 @@ import type { Capture } from './captures';
 import { findFile, nameOf, relativeTo, type ChangedFile } from './changedFiles';
 import { ConversationTab } from './ConversationTab';
 import { Delta, FileDiffs } from './DiffView';
+import { HelperPane } from './HelperPane';
 import { clampSplit } from './prefs';
 import type { PlanDoc } from './exchanges';
 import type { ConversationView } from './useConversations';
 import { useDocument } from './useDocument';
 import { whoText } from './remote';
+import type { NavAction } from '../nav/state';
 
-export type PaneTab = { kind: 'doc'; path: string } | { kind: 'diff'; path: string } | { kind: 'plan'; key: string } | { kind: 'conv'; peer: string } | { kind: 'browser' };
+export type PaneTab = { kind: 'doc'; path: string } | { kind: 'diff'; path: string } | { kind: 'plan'; key: string } | { kind: 'conv'; peer: string } | { kind: 'browser' } | { kind: 'helper'; id: string };
 /** One « Navigateur » tab per page: 'browser'. */
-export const tabId = (t: PaneTab): string => (t.kind === 'browser' ? 'browser' : `${t.kind}:${t.kind === 'plan' ? t.key : t.kind === 'conv' ? t.peer : t.path}`);
+export const tabId = (t: PaneTab): string => (t.kind === 'browser' ? 'browser' : `${t.kind}:${t.kind === 'plan' ? t.key : t.kind === 'conv' ? t.peer : t.kind === 'helper' ? t.id : t.path}`);
 
 /** A plan the pane can show, by its key (a card's action id, or 'pending' for the request's own). */
 export interface PanePlan {
@@ -74,10 +76,14 @@ export interface SidePaneProps {
   onOpenPeer(peer: Session, item?: string): void;
   /** The « Navigateur » tab: the page's captures, where it is asked to open, a subagent's name by its id. */
   captures: readonly Capture[]; captureFocus: CaptureFocus; helperName(id: string): string | undefined;
-  /** The thread (the agent's last browser action) and whether the page is an OMP seat's (docs/mockups/ledge-browser-live.html). */
+  /** The thread (the agent's last browser action, and a subagent's own items) and whether the page is an OMP seat's. */
   items: readonly ThreadItem[] | undefined; seat: boolean;
   /** « dans le fil » on a capture: its tool row lit in the thread; `covered` as for onLight. */
   onShowInThread(toolId: string, covered: boolean): void;
+  /** For a subagent tab (D6): live clock, session age label, navigation and thread callbacks. */
+  now?: number; since?: string; dispatch?: (a: NavAction) => void;
+  onChange?: (path: string) => void; onCapture?: (toolId: string, index: number) => void;
+  planOpen?: string | null; onPlan?: (key: string) => void;
 }
 
 /** The side pane (session.tsx `sidePane`, `paneDoc`, `dragSplit`): the handle, then the documents and changes opened beside
@@ -92,7 +98,7 @@ export function SidePane(p: SidePaneProps): JSX.Element | null {
   // A change is named by its file as it is now (a renamed one by its new name), below the cwd.
   const plan = (key: string) => p.plans.get(key);
   const pathOf = (x: PaneTab) => {
-    if (x.kind === 'conv' || x.kind === 'browser') return '';
+    if (x.kind === 'conv' || x.kind === 'browser' || x.kind === 'helper') return '';
     if (x.kind !== 'plan') return x.kind === 'doc' ? x.path : shownOf(files, x.path, session.cwd);
     const by = plan(x.key)?.by;
     return by === undefined ? '' : t.session.plan.by(by);
@@ -100,6 +106,7 @@ export function SidePane(p: SidePaneProps): JSX.Element | null {
   const labelOf = (x: PaneTab) => (x.kind === 'doc' ? nameOf(x.path) : x.kind === 'diff' ? tp.diffLabel(nameOf(pathOf(x)))
     : x.kind === 'conv' ? t.session.conversation.tab(whoText(p.convs.get(x.peer)?.name ?? x.peer))
     : x.kind === 'browser' ? t.session.browser.tab
+    : x.kind === 'helper' ? (p.helperName(x.id) ?? t.session.subagent)
     : t.session.plan.tab(plan(x.key)?.plan.title || t.session.plan.fallback));
 
   // Dragged: the pane takes what is right of the pointer (the pointer captured, so leaving the handle does not let go); the
@@ -159,7 +166,7 @@ export function SidePane(p: SidePaneProps): JSX.Element | null {
                 <div key={id} className={cls('pane-tab', id === active && 'current')}>
                   <button type="button" role="tab" aria-selected={id === active} onClick={() => p.onActive(id)} title={pathOf(x) || undefined}
                     aria-label={view && unseen > 0 ? t.session.conversation.tabNew(whoText(view.name), unseen) : undefined}>
-                    <Icon d={x.kind === 'diff' ? SHELL_ICONS.diff : x.kind === 'plan' ? SHELL_ICONS.plan : x.kind === 'conv' ? SHELL_ICONS.mail : x.kind === 'browser' ? SHELL_ICONS.browser : SHELL_ICONS.file} size={12} /><span>{label}</span>
+                    <Icon d={x.kind === 'diff' ? SHELL_ICONS.diff : x.kind === 'plan' ? SHELL_ICONS.plan : x.kind === 'conv' ? SHELL_ICONS.mail : x.kind === 'browser' ? SHELL_ICONS.browser : x.kind === 'helper' ? SHELL_ICONS.subagents : SHELL_ICONS.file} size={12} /><span>{label}</span>
                     {unseen > 0 && <i className="conv-tab-dot" aria-hidden="true" />}
                   </button>
                   <button type="button" className="tab-close" aria-label={tp.closeTab(label)} onClick={() => p.onClose(id)}><Icon d={ICONS.close.d} size={11} /></button>
@@ -174,6 +181,9 @@ export function SidePane(p: SidePaneProps): JSX.Element | null {
           : tab.kind === 'plan' ? <PlanTab key={active} entry={plan(tab.key)} path={pathOf(tab)} head={head} onDocument={p.onDocument} />
           : tab.kind === 'browser' ? <BrowserPane key={`${active}:${session.id}`} captures={p.captures} focus={p.captureFocus} client={p.client} session={session} helperName={p.helperName} items={p.items} seat={p.seat}
               head={head} onShowInThread={id => p.onShowInThread(id, covered())} onClose={() => p.onClose(active)} />
+          : tab.kind === 'helper' && p.dispatch ? <HelperPane key={active} client={p.client} session={session} helperId={tab.id} items={p.items}
+              now={p.now ?? Date.now()} since={p.since ?? ''} dispatch={p.dispatch} buttons={buttons}
+              onChange={p.onChange ?? (() => {})} onCapture={p.onCapture} onDocument={p.onDocument} planOpen={p.planOpen ?? null} onPlan={p.onPlan ?? (() => {})} />
           : conv && <ConversationTab key={active} self={session} view={conv} buttons={buttons}
               onLight={id => p.onLight(id, covered())} onOpenPeer={item => conv.peer && p.onOpenPeer(conv.peer, item)} />}
       </aside>

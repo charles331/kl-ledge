@@ -1,0 +1,16 @@
+{
+  "version": "0.81.0",
+  "items": [
+    {
+      "id": "subagents-dock",
+      "title": "Les sous-agents actifs au-dessus du champ",
+      "text": "Un tiroir posé juste au-dessus du champ de saisie garde tes sous-agents en cours toujours sous la main, même en parcourant le fil. Clique une ligne pour suivre son fil dans le volet latéral sans quitter la session.",
+      "video": "subagents-dock.mp4",
+      "poster": "subagents-dock-poster.png",
+      "en": {
+        "title": "Active subagents above the composer",
+        "text": "A compact tray docked right above the reply field keeps your running subagents always at hand, even while scrolling the thread. Click any row to watch its thread in the side pane without leaving the session."
+      }
+    }
+  ]
+}

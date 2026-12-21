@@ -71,10 +71,14 @@ describe('the sidebar tree', () => {
     expect(stops()).toEqual(['local:otto']);
   });
 
-  it('the subagents pill unfolds the open session in the tree and scrolls to its row', async () => {
+  it('the subagents pill (on Terminal, where the dock is not shown) unfolds the open session in the tree and scrolls to its row', async () => {
     const { side, user } = await boot({ projects: PROJECTS, sessions: listSessions() });
     await user.click(side.getByRole('button', { name: /^Otto/ }));
     expect(side.queryByRole('button', { name: /^Explore/ })).toBeNull();
+    // On the thread view, SubagentsDock replaces the bar's kids pill (D4); switch to Terminal to exercise the pill.
+    const tab = screen.getAllByRole('tab').find(t => t.closest('.dv-tabs-container') && t.getAttribute('aria-label') === 'Otto')!;
+    fireEvent.contextMenu(tab);
+    await user.click(within(await screen.findByRole('menu', { name: /Otto/ })).getByRole('menuitem', { name: /Switch to the terminal/ }));
     const row = side.getByRole('button', { name: /^Otto/ });
     const scrolled = vi.fn();
     row.scrollIntoView = scrolled;
@@ -186,9 +190,8 @@ describe('the sidebar tree', () => {
     expect(time(/^Nova/)).toHaveTextContent('3 min');
     expect(time(/^Rio/).querySelector('.at-tag')).toBeNull();
     expect(time(/^Rio/)).toHaveTextContent('offline');
-    // A sub-agent row is unchanged: its time, never the pill (the session page's « 1 subagent » unfolds it in the tree).
-    await user.click(side.getByRole('button', { name: /^Otto/ }));
-    await user.click(await screen.findByRole('button', { name: '1 subagent' }));
+    // A sub-agent row is unchanged: its time, never the pill.
+    await user.click(side.getByRole('button', { name: 'Show Otto’s subagents' }));
     const explore = (await side.findByRole('button', { name: /^Explore/ })).closest('[role=treeitem]')!;
     expect(explore.querySelector(':scope > .st-time')).toHaveTextContent(/min/);
     expect(explore.querySelector('.at-tag')).toBeNull();
