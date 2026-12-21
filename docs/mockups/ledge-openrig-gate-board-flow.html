@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Ledge — Missions B : avancement et flux avec OpenRig</title>
+<style>
+  /* Atelier skin tokens (docs/mockups/ide-atelier/atelier.css), resolved for the dark theme and base #221f1b. */
+  :root {
+    --at-base: #221f1b; --at-coral: #f27a63; --at-coral-ink: #2a1712;
+    --pane: oklch(from var(--at-base) l min(c, .04) h);
+    --side: oklch(from var(--pane) calc(l - .018) c h);
+    --well: oklch(from var(--pane) calc(l - .04) c h);
+    --bench: oklch(from var(--pane) calc(l - .068) calc(c * .9) h);
+    --card: oklch(from var(--pane) calc(l + .04) c h);
+    --raise: oklch(from var(--pane) calc(l + .075) c h);
+    --ink: oklch(from var(--pane) .95 calc(c * .9 + .004) h);
+    --ink2: oklch(from var(--pane) .69 calc(c + .004) h);
+    --line: oklch(from var(--ink) l c h / .09);
+    --line2: oklch(from var(--ink) l c h / .17);
+    --coral: var(--at-coral);
+    --success: #34d399; --warning: #fbbf24; --info: #60a5fa; --new: #a78bfa; --danger: #f87171;
+    --r-sm: 8px; --r-md: 10px; --r-lg: 12px; --gap: 6px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d0c0b; color: var(--ink); font: 13px/19px 'Geist', system-ui, sans-serif; padding: 28px 32px 70px; }
+  .mono { font-family: 'Geist Mono', ui-monospace, monospace; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  .lead { color: var(--ink2); max-width: 1100px; margin: 0 0 14px; }
+  .lead b { color: var(--ink); font-weight: 500; }
+  .legend { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink2); margin-bottom: 18px; }
+  .legend i { width: 18px; height: 12px; border: 1.5px dashed var(--new); border-radius: 3px; }
+  .newmark { outline: 1.5px dashed var(--new); outline-offset: 3px; }
+  h2.shot { font-size: 14px; margin: 34px 0 4px; }
+  p.cap { color: var(--ink2); font-size: 12.5px; margin: 0 0 12px; max-width: 1100px; }
+
+  /* ---------- The IDE frame ---------- */
+  .ide { width: 1440px; height: 860px; background: var(--bench); border-radius: 14px; border: 1px solid var(--line); display: grid; grid-template-rows: 38px 1fr 30px; overflow: hidden; box-shadow: 0 30px 80px #0008; }
+  .tb { display: flex; align-items: center; gap: 12px; padding: 0 12px; color: var(--ink2); font-size: 12px; }
+  .tb .lights { display: flex; gap: 7px; } .tb .lights i { width: 11px; height: 11px; border-radius: 50%; background: var(--raise); }
+  .tb .brand { color: var(--ink); font-weight: 600; }
+  .tb .search { margin: 0 auto; width: 420px; height: 26px; border-radius: 13px; background: var(--side); display: flex; align-items: center; padding: 0 13px; gap: 8px; }
+  .tb .mach { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); display: inline-block; flex: none; }
+  .body { display: grid; grid-template-columns: 52px 330px 1fr 312px; gap: var(--gap); padding-right: var(--gap); min-height: 0; }
+  .act { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 4px; }
+  .act button { position: relative; width: 38px; height: 38px; border-radius: 10px; border: 0; background: none; color: var(--ink2); display: grid; place-items: center; cursor: pointer; }
+  .act button svg { width: 19px; height: 19px; }
+  .act button.on { background: color-mix(in srgb, var(--coral) 18%, transparent); color: var(--coral); }
+  .act .bub { position: absolute; top: 3px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--coral); color: var(--at-coral-ink); font: 600 10px/16px 'Geist Mono', monospace; }
+  .act .sp { flex: 1; }
+  .panel { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .panel.side { background: var(--side); }
+  .ph { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; font-weight: 600; font-size: 12.5px; }
+  .ph .fill { flex: 1; }
+  .ph .ghost { font-weight: 400; color: var(--ink2); font-size: 12px; }
+  .scroll { overflow: auto; min-height: 0; flex: 1; }
+  .status { display: flex; align-items: center; gap: 8px; padding: 0 10px; font-size: 11.5px; color: var(--ink2); }
+  .spill { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 9px; border-radius: 10px; background: var(--side); }
+  .status .fill { flex: 1; }
+
+  /* ---------- Explorer: missions and their tasks ---------- */
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 12px 10px; }
+  .chip { height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid var(--line2); background: none; color: var(--ink2); font: 500 11.5px 'Geist', sans-serif; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  .chip.on { background: var(--raise); color: var(--ink); border-color: transparent; }
+  .chip .n { font-family: 'Geist Mono', monospace; font-size: 10.5px; }
+  .chip.mine .n { color: var(--coral); }
+  .mis { margin: 0 8px 8px; border-radius: var(--r-md); background: var(--pane); border: 1px solid var(--line); }
+  .mis-h { display: flex; align-items: center; gap: 8px; padding: 9px 10px 4px; }
+  .mis-h b { font-weight: 600; font-size: 12.5px; }
+  .mis-h .rig { white-space: nowrap; color: var(--ink2); font: 11px 'Geist Mono', monospace; margin-left: auto; }
+  .prog { display: flex; align-items: center; gap: 8px; padding: 0 10px 6px; font-size: 11px; color: var(--ink2); }
+  .bar { flex: 1; height: 4px; border-radius: 2px; background: var(--raise); overflow: hidden; display: flex; }
+  .bar i { display: block; height: 100%; }
+  .row { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; font-size: 12.5px; cursor: pointer; border-top: 1px solid var(--line); }
+  .row:hover { background: color-mix(in srgb, var(--raise) 50%, transparent); }
+  .row.sel { background: var(--raise); }
+  .row .t { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row.sel .t { font-weight: 600; }
+  .row time { color: var(--ink2); font: 11px 'Geist Mono', monospace; }
+  .st { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .st.mine { background: var(--coral); box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 25%, transparent); }
+  .st.run { background: var(--info); }
+  .st.blk { background: var(--warning); }
+  .st.done { background: transparent; border: 1.5px solid var(--success); }
+  .st.upd { background: var(--new); }
+  .pill { font: 500 10px 'Geist Mono', monospace; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line2); white-space: nowrap; color: var(--ink2); }
+  .pill.mine { border-color: var(--coral); background: var(--coral); color: var(--at-coral-ink); }
+  .pill.q { border-color: color-mix(in srgb, var(--warning) 50%, var(--line)); color: var(--warning); }
+  .pill.i { border-color: color-mix(in srgb, var(--info) 50%, var(--line)); color: var(--info); }
+  .pill.u { border-color: color-mix(in srgb, var(--new) 50%, var(--line)); color: var(--new); }
+  .pill.ok { border-color: color-mix(in srgb, var(--success) 50%, var(--line)); color: var(--success); }
+  .newreq { margin: 4px 12px 12px; height: 30px; border-radius: var(--r-sm); border: 1px dashed var(--line2); background: none; color: var(--ink2); font: 500 12px 'Geist', sans-serif; cursor: pointer; }
+
+  /* ---------- The task, its chain and its thread ---------- */
+  .task-h { padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
+  .crumb { color: var(--ink2); font-size: 11.5px; display: flex; gap: 6px; align-items: center; }
+  .crumb .mono { font-size: 11px; }
+  .task-h h3 { margin: 6px 0 8px; font-size: 17px; line-height: 23px; font-weight: 600; }
+  .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--ink2); }
+  .meta .sep { opacity: .4; }
+  .chain { display: flex; align-items: center; gap: 0; margin-top: 12px; }
+  .hop { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-radius: var(--r-sm); background: var(--side); border: 1px solid var(--line); min-width: 0; }
+  .hop b { font-size: 12px; font-weight: 600; }
+  .hop span { white-space: nowrap; font: 10.5px 'Geist Mono', monospace; color: var(--ink2); }
+  .hop.now { border-color: var(--coral); background: color-mix(in srgb, var(--coral) 10%, var(--side)); }
+  .hop.now b { color: var(--coral); }
+  .hop.done b::before { content: '✓ '; color: var(--success); }
+  .arrow { flex: none; width: 16px; height: 1px; background: var(--line2); position: relative; }
+  .arrow::after { content: ''; position: absolute; right: 0; top: -3px; border: 3.5px solid transparent; border-left-color: var(--line2); }
+  .thread { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .ev { display: grid; grid-template-columns: 28px 1fr; gap: 10px; }
+  .av { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-weight: 600; font-size: 12px; background: var(--raise); color: var(--ink); }
+  .av.me { background: color-mix(in srgb, var(--coral) 22%, var(--raise)); color: var(--coral); }
+  .av.sys { background: none; border: 1px dashed var(--line2); color: var(--ink2); font-size: 11px; }
+  .ev-h { display: flex; gap: 7px; align-items: center; font-size: 12px; color: var(--ink2); }
+  .ev-h strong { color: var(--ink); font-weight: 600; }
+  .ev-h time { margin-left: auto; font: 11px 'Geist Mono', monospace; }
+  .ev p { margin: 4px 0 0; font-size: 13px; line-height: 19px; }
+  .ev.sysline { grid-template-columns: 28px 1fr; align-items: center; }
+  .ev.sysline p { margin: 0; color: var(--ink2); font-size: 12px; }
+  .ask { margin-top: 8px; border-radius: var(--r-lg); border: 1px solid color-mix(in srgb, var(--coral) 55%, var(--line)); background: color-mix(in srgb, var(--coral) 6%, var(--card)); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .ask.answered { border-color: var(--line); background: var(--card); }
+  .ask h4 { margin: 0; font-size: 14px; font-weight: 600; }
+  .ask .q + .q { border-top: 1px solid var(--line); padding-top: 10px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .opt { height: 28px; padding: 0 11px; border-radius: var(--r-sm); border: 1px solid var(--line2); background: none; color: var(--ink); font: 500 12px 'Geist', sans-serif; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .opt.rec::after { content: 'recommandé'; font: 500 9.5px 'Geist Mono', monospace; color: var(--success); }
+  .opt.pick { background: var(--coral); border-color: var(--coral); color: var(--at-coral-ink); }
+  .opt.pick::after { color: var(--at-coral-ink); }
+  .ans { font-size: 12.5px; color: var(--ink2); } .ans b { color: var(--ink); font-weight: 500; }
+  .evid { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .evid a { display: inline-flex; gap: 5px; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--side); color: var(--ink); font: 11px 'Geist Mono', monospace; text-decoration: none; }
+  .note { margin-top: 6px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--side); font-size: 12.5px; border-left: 2px solid var(--new); }
+
+  .composer { margin: 0 14px 14px; border-radius: var(--r-lg); border: 1px solid var(--line2); background: var(--well); }
+  .tabs { display: flex; gap: 2px; padding: 6px 6px 0; }
+  .tabs button { height: 26px; padding: 0 10px; border-radius: 7px; border: 0; background: none; color: var(--ink2); font: 500 12px 'Geist', sans-serif; cursor: pointer; }
+  .tabs button.on { background: var(--raise); color: var(--ink); }
+  .composer textarea { width: 100%; min-height: 54px; border: 0; background: none; color: var(--ink); font: 13px/19px 'Geist', sans-serif; padding: 8px 12px; resize: none; outline: none; }
+  .composer .foot { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px 12px; font-size: 11.5px; color: var(--ink2); }
+  .composer .foot .fill { flex: 1; }
+  .send { height: 28px; padding: 0 12px; border-radius: var(--r-sm); border: 0; background: var(--coral); color: var(--at-coral-ink); font: 600 12px 'Geist', sans-serif; cursor: pointer; }
+  .send.sec { background: var(--raise); color: var(--ink); }
+
+  /* ---------- Right panel: the mission ---------- */
+  .sec { padding: 4px 14px 14px; }
+  .sec h5 { margin: 6px 0 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); font-weight: 500; }
+  .slice { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); font-size: 12.5px; }
+  .slice:nth-child(odd) { background: var(--side); }
+  .slice .c { margin-left: auto; font: 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .seat { display: flex; align-items: center; gap: 8px; font-size: 12.5px; height: 26px; }
+  .seat .mono { color: var(--ink2); font-size: 11px; margin-left: auto; }
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 8px; font-size: 12px; }
+  .kv dt { color: var(--ink2); } .kv dd { margin: 0; }
+
+  /* ---------- Small shots below ---------- */
+  .row2 { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; }
+  .gate { width: 560px; background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+  .gate .gh { padding: 14px 16px 6px; display: flex; gap: 10px; align-items: center; }
+  .gate .gh b { font-size: 14px; }
+  .gate .gb { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; }
+  .gate .gb p { margin: 0; color: var(--ink2); }
+  .flow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .flow div { background: var(--side); border-radius: var(--r-sm); padding: 8px 10px; }
+  .flow div b { display: block; font-size: 12px; margin-bottom: 2px; }
+  .flow div span { color: var(--ink2); font-size: 11.5px; }
+  .warn { border-radius: var(--r-sm); padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--line)); background: color-mix(in srgb, var(--warning) 7%, var(--card)); font-size: 12px; }
+  .acts { display: flex; gap: 6px; }
+  .btn { height: 28px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--line2); background: none; color: var(--ink); font: 500 12px 'Geist', sans-serif; }
+  .btn.p { background: var(--coral); border-color: var(--coral); color: var(--at-coral-ink); }
+  .island { width: 420px; border-radius: 22px; background: #000; color: #fff; padding: 12px 16px; display: flex; gap: 12px; align-items: center; box-shadow: 0 10px 30px #0009; }
+  .island .av { background: #222; color: #fff; }
+  .island .t { flex: 1; font-size: 12.5px; line-height: 17px; } .island .t span { color: #aaa; display: block; font-size: 11.5px; }
+  .island button { height: 26px; padding: 0 11px; border-radius: 13px; border: 0; background: var(--coral); color: var(--at-coral-ink); font: 600 12px 'Geist', sans-serif; }
+
+  .notes { max-width: 1100px; margin-top: 40px; border-top: 1px solid var(--line); padding-top: 18px; color: var(--ink2); }
+  .notes h3 { color: var(--ink); font-size: 14px; margin: 22px 0 8px; }
+  .notes li { margin: 5px 0; }
+  .notes b { color: var(--ink); font-weight: 500; }
+  .notes code { font: 11.5px 'Geist Mono', monospace; color: var(--ink); background: var(--side); padding: 1px 5px; border-radius: 4px; }
+  table.t { border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+  table.t td, table.t th { border-bottom: 1px solid var(--line); padding: 6px 12px 6px 0; text-align: left; vertical-align: top; }
+  table.t th { color: var(--ink); font-weight: 500; }
+
+  /* ---------- Board + flow page ---------- */
+  a { color: var(--coral); }
+  .toc { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 18px; }
+  .toc a { text-decoration: none; height: 26px; display: inline-flex; align-items: center; padding: 0 11px; border-radius: 13px; background: var(--pane); border: 1px solid var(--line2); color: var(--ink); font-size: 12px; }
+  section.part { margin-top: 46px; max-width: 1440px; }
+  section.part > h2 { font-size: 17px; margin: 0 0 6px; }
+  section.part > p.cap { font-size: 13px; }
+  .ide.v .body { grid-template-columns: 52px 1fr; }
+  .stage { min-height: 0; display: flex; flex-direction: column; gap: var(--gap); position: relative; }
+  .ico { width: 13px; height: 13px; flex: none; }
+
+  /* Board */
+  .bbar { display: flex; align-items: center; gap: 6px; padding: 2px 2px 0; }
+  .bbar .fill { flex: 1; }
+  .mine-strip { display: flex; gap: 6px; align-items: center; padding: 8px 10px; border-radius: var(--r-lg); background: color-mix(in srgb, var(--coral) 8%, var(--pane)); border: 1px solid color-mix(in srgb, var(--coral) 40%, var(--line)); overflow: hidden; }
+  .mine-strip .lbl { font-weight: 600; color: var(--coral); font-size: 12.5px; white-space: nowrap; margin-right: 4px; }
+  .mchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; background: var(--card); border: 1px solid var(--line2); font-size: 12px; white-space: nowrap; cursor: pointer; max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+  .mchip:hover { border-color: var(--coral); }
+  .mchip .k { font: 500 10px 'Geist Mono', monospace; color: var(--warning); }
+  .board { flex: 1; min-height: 0; overflow: auto; background: var(--side); border: 1px solid var(--line); border-radius: var(--r-lg); }
+  .bgrid { display: grid; grid-template-columns: repeat(5, minmax(232px, 1fr)); }
+  .bh { position: sticky; top: 0; z-index: 1; background: var(--side); padding: 10px 12px 8px; font-weight: 600; font-size: 12.5px; display: flex; gap: 7px; align-items: center; border-bottom: 1px solid var(--line); }
+  .bh .n { font: 500 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .bh small { font-weight: 400; color: var(--ink2); font-size: 11px; margin-left: auto; }
+  .lane { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 9px 12px 7px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--pane) 60%, var(--side)); }
+  .lane b { font-size: 13px; }
+  .lane .rig { font: 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .lane .slices { display: flex; gap: 3px; margin-left: 10px; }
+  .lane .slices span { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 5px; font-size: 10.5px; background: var(--raise); color: var(--ink2); }
+  .lane .slices span.done { color: var(--success); } .lane .slices span.active { color: var(--info); } .lane .slices span.blocked { color: var(--warning); }
+  .lane .right { margin-left: auto; display: flex; gap: 10px; align-items: center; font-size: 11.5px; color: var(--ink2); }
+  .cell { padding: 6px; display: flex; flex-direction: column; gap: 6px; min-height: 60px; border-left: 1px solid var(--line); }
+  .cell:first-of-type { border-left: 0; }
+  .lanecells { display: contents; }
+
+  .kc { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: 9px 10px 8px; display: flex; flex-direction: column; gap: 7px; cursor: pointer; }
+  .kc:hover { border-color: var(--line2); }
+  .kc.sel { box-shadow: 0 0 0 1.5px var(--ink2); }
+  .kc.mine { border-color: color-mix(in srgb, var(--coral) 70%, var(--line)); }
+  .kc.blk { border-left: 3px solid var(--warning); }
+  .kc.parked { border: 1px dashed var(--danger); }
+  .kc.held { border-left: 3px solid var(--info); }
+  .kc.done { opacity: .78; }
+  .kc .t { font-size: 12.5px; font-weight: 500; line-height: 17px; }
+  .kc .top { display: flex; align-items: center; gap: 6px; }
+  .kc .top .pill { margin-left: auto; }
+  .path { display: flex; align-items: center; gap: 0; }
+  .path i { width: 7px; height: 7px; border-radius: 50%; background: var(--success); flex: none; }
+  .path i.now { width: 9px; height: 9px; background: var(--info); box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 25%, transparent); }
+  .path i.now.mine { background: var(--coral); box-shadow: 0 0 0 3px color-mix(in srgb, var(--coral) 25%, transparent); }
+  .path i.now.blk { background: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 25%, transparent); }
+  .path i.now.parked { background: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent); }
+  .path i.todo { background: none; border: 1.5px solid var(--line2); }
+  .path b { flex: 1; height: 1.5px; background: var(--success); min-width: 6px; }
+  .path b.todo { background: var(--line2); }
+  .path span { margin-left: 8px; font: 10.5px 'Geist Mono', monospace; color: var(--ink2); white-space: nowrap; }
+  .live { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink2); min-width: 0; }
+  .live .av { width: 18px; height: 18px; font-size: 10px; border-radius: 5px; flex: none; }
+  .live .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .live .what b { color: var(--ink); font-weight: 500; }
+  .live time { margin-left: auto; font-family: 'Geist Mono', monospace; font-size: 10.5px; white-space: nowrap; }
+  .act-w { width: 7px; height: 7px; border-radius: 50%; background: var(--success); flex: none; animation: pulse 1.6s infinite; }
+  .act-i { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--ink2); flex: none; }
+  .act-n { width: 7px; height: 7px; border-radius: 2px; background: var(--coral); flex: none; }
+  .act-u { width: 7px; height: 7px; border-radius: 50%; background: var(--line2); flex: none; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .waits { font-size: 11.5px; line-height: 16px; padding: 5px 7px; border-radius: 6px; display: flex; gap: 6px; align-items: flex-start; }
+  .waits.mine { background: color-mix(in srgb, var(--coral) 12%, transparent); color: var(--ink); }
+  .waits.blk { background: color-mix(in srgb, var(--warning) 10%, transparent); color: var(--ink); }
+  .waits.held { background: color-mix(in srgb, var(--info) 10%, transparent); color: var(--ink); }
+  .waits.parked { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--ink); }
+  .waits b { font-weight: 600; }
+  .proofs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .pf { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--side); font: 10.5px 'Geist Mono', monospace; color: var(--ink2); }
+  .pf.ok { color: var(--success); } .pf.ko { color: var(--danger); } .pf.run { color: var(--info); }
+  .kc .qa { display: flex; gap: 4px; flex-wrap: wrap; }
+  .kc .qa .opt { height: 24px; font-size: 11.5px; padding: 0 8px; }
+  .kc .qa .opt.rec::after { content: '★'; font-size: 10px; }
+  .mini-act { display: flex; gap: 4px; }
+  .mini-act button { height: 24px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line2); background: none; color: var(--ink); font: 500 11.5px 'Geist', sans-serif; cursor: pointer; }
+  .mini-act button.p { background: var(--coral); border-color: var(--coral); color: var(--at-coral-ink); }
+
+  .drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 620px; background: var(--pane); border: 1px solid var(--line2); border-radius: var(--r-lg); box-shadow: -20px 0 50px #0008; display: flex; flex-direction: column; overflow: hidden; z-index: 3; }
+  .drawer .x { position: absolute; top: 10px; right: 12px; border: 0; background: var(--raise); color: var(--ink); width: 26px; height: 26px; border-radius: 7px; cursor: pointer; z-index: 2; }
+  .dtabs { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+  .dtabs button { height: 32px; padding: 0 10px; border: 0; background: none; color: var(--ink2); font: 500 12px 'Geist', sans-serif; border-bottom: 2px solid transparent; cursor: pointer; }
+  .dtabs button.on { color: var(--ink); border-bottom-color: var(--coral); }
+  .lin { padding: 14px 18px; display: flex; flex-direction: column; }
+  .lstep { display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; padding-bottom: 14px; position: relative; }
+  .lstep::before { content: ''; position: absolute; left: 8px; top: 14px; bottom: 0; width: 1.5px; background: var(--line2); }
+  .lstep:last-child::before { display: none; }
+  .lstep i { width: 11px; height: 11px; margin: 3px 0 0 3px; border-radius: 50%; background: var(--success); }
+  .lstep.now i { background: var(--coral); } .lstep.todo i { background: none; border: 1.5px solid var(--line2); }
+  .lstep b { font-size: 12.5px; } .lstep p { margin: 2px 0 0; font-size: 12px; color: var(--ink2); }
+  .lstep time { font: 11px 'Geist Mono', monospace; color: var(--ink2); }
+  .ptable { padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
+  .ptable div { display: grid; grid-template-columns: 120px 1fr; gap: 10px; padding: 7px 10px; background: var(--side); border-radius: var(--r-sm); }
+  .ptable div span:first-child { color: var(--ink2); }
+
+  /* Analysis blocks */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .box { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; font-size: 12.5px; color: var(--ink2); }
+  .box h4 { margin: 0 0 6px; color: var(--ink); font-size: 13px; }
+  .box ul { margin: 6px 0 0; padding-left: 18px; } .box li { margin: 3px 0; }
+  .box b { color: var(--ink); font-weight: 500; }
+  .box code, .tech code, .notes code { font: 11.5px 'Geist Mono', monospace; color: var(--ink); background: var(--side); padding: 1px 5px; border-radius: 4px; }
+  .box.rec { border-color: color-mix(in srgb, var(--success) 45%, var(--line)); }
+  .box .tag { display: inline-block; font: 500 10px 'Geist Mono', monospace; padding: 1px 6px; border-radius: 999px; margin-bottom: 6px; }
+  .tag.ok { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+  .tag.no { background: var(--raise); color: var(--ink2); }
+  .anat { display: grid; grid-template-columns: 330px 1fr; gap: 26px; align-items: start; }
+  .anat .kc { cursor: default; }
+  .callout { position: relative; }
+  .num { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--new); color: #1b1530; font: 700 10.5px 'Geist Mono', monospace; flex: none; }
+  .kc .num { position: absolute; left: -26px; }
+  .anat ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  .anat li { display: grid; grid-template-columns: 18px 1fr; gap: 10px; font-size: 12.5px; color: var(--ink2); }
+  .anat li b { color: var(--ink); font-weight: 500; }
+  .states { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .state { display: flex; flex-direction: column; gap: 8px; }
+  .state h5 { margin: 0; font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
+  .state p { margin: 0; font-size: 11.5px; color: var(--ink2); line-height: 16px; }
+  .state .src { font: 10.5px 'Geist Mono', monospace; color: var(--ink2); background: var(--side); border-radius: 6px; padding: 5px 7px; line-height: 15px; }
+
+  .step { display: grid; grid-template-columns: 44px 1fr; gap: 14px; margin-top: 26px; }
+  .step > .n { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font: 700 18px 'Geist Mono', monospace; background: color-mix(in srgb, var(--coral) 15%, var(--pane)); color: var(--coral); }
+  .step h3 { margin: 0 0 4px; font-size: 16px; }
+  .step > div > p { margin: 0 0 12px; color: var(--ink2); max-width: 1100px; }
+  .split { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; align-items: start; }
+  .tech { background: var(--well); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; font-size: 12px; color: var(--ink2); }
+  .tech h4 { margin: 0 0 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
+  .tech ol { margin: 0; padding-left: 18px; } .tech li { margin: 5px 0; line-height: 17px; }
+  .tech b { color: var(--ink); font-weight: 500; }
+  .dlg { background: var(--pane); border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 20px 60px #0008; overflow: hidden; }
+  .dlg-h { padding: 14px 16px 6px; font-weight: 600; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+  .dlg-b { padding: 6px 16px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .fld { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--ink2); }
+  .inp { min-height: 30px; border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--line2); padding: 6px 10px; color: var(--ink); font-size: 12.5px; line-height: 18px; display: flex; align-items: center; gap: 8px; }
+  .inp.area { min-height: 76px; align-items: flex-start; }
+  .seg { display: flex; gap: 4px; flex-wrap: wrap; }
+  .seg span { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line2); display: inline-flex; align-items: center; font-size: 12px; color: var(--ink); gap: 5px; }
+  .seg span.on { background: var(--raise); border-color: var(--ink2); }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .dlg-f { display: flex; gap: 6px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--ink2); }
+  .dlg-f .fill { flex: 1; }
+  .evo { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; align-items: start; }
+  .evo > div { display: flex; flex-direction: column; gap: 6px; }
+  .evo .lbl { font: 500 10.5px 'Geist Mono', monospace; color: var(--ink2); }
+  .ntable { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .ntable td, .ntable th { border-bottom: 1px solid var(--line); padding: 6px 8px 6px 0; text-align: left; vertical-align: top; }
+  .ntable th { color: var(--ink); font-weight: 500; }
+  .ub { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .seq { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; overflow: auto; }
+  .seq-g { display: grid; grid-template-columns: repeat(5, 1fr); position: relative; min-width: 1100px; }
+  .seq-g .actor { text-align: center; font-weight: 600; font-size: 12px; padding: 6px; background: var(--side); border-radius: var(--r-sm); margin: 0 6px 6px; }
+  .seq-g .actor small { display: block; font-weight: 400; color: var(--ink2); font: 10.5px 'Geist Mono', monospace; }
+  .msg { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); height: 34px; position: relative; }
+  .msg .ln { position: absolute; top: 19px; height: 1.5px; background: var(--ink2); }
+  .msg .ln::after { content: ''; position: absolute; top: -4px; border: 5px solid transparent; }
+  .msg .ln.r::after { right: -2px; border-left-color: var(--ink2); }
+  .msg .ln.l::after { left: -2px; border-right-color: var(--ink2); }
+  .msg .ln.coral { background: var(--coral); } .msg .ln.coral.r::after { border-left-color: var(--coral); } .msg .ln.coral.l::after { border-right-color: var(--coral); }
+  .msg .tx { position: absolute; top: 0; font-size: 11px; color: var(--ink); white-space: nowrap; transform: translateX(-50%); }
+  .msg .tx code { font-size: 10.5px; padding: 0 4px; }
+  .msg .self { position: absolute; top: 9px; font-size: 11px; color: var(--ink2); padding: 2px 8px; border-radius: 6px; background: var(--side); border-left: 2px solid var(--new); white-space: nowrap; }
+  .vl { position: absolute; top: 40px; bottom: 0; width: 1px; border-left: 1px dashed var(--line2); }
+  .arch { display: grid; grid-template-columns: 1fr 96px 1fr 96px 1fr; align-items: stretch; gap: 0; }
+  .arch .col { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; font-size: 12px; color: var(--ink2); }
+  .arch .col h4 { margin: 0 0 8px; color: var(--ink); font-size: 13px; }
+  .arch .mod { background: var(--side); border-radius: var(--r-sm); padding: 7px 9px; margin-top: 6px; }
+  .arch .mod b { color: var(--ink); font-weight: 500; display: block; font-size: 12px; }
+  .arch .mod.new { outline: 1.5px dashed var(--new); outline-offset: 2px; }
+  .arch .wire { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; font: 10px 'Geist Mono', monospace; color: var(--ink2); text-align: center; }
+  .arch .wire i { width: 100%; height: 1.5px; background: var(--line2); display: block; }
+</style></head><body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-proj" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 5.5h5l1.5 2H17v8H3z"/></symbol>
+  <symbol id="i-rig" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 2.5 16.5 6v8L10 17.5 3.5 14V6z"/></symbol>
+  <symbol id="i-mis" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="4" height="14" rx="1.2"/><rect x="8.5" y="3" width="4" height="9" rx="1.2"/><rect x="14" y="3" width="3" height="6" rx="1.2"/></symbol>
+  <symbol id="i-rout" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.5 2"/></symbol>
+  <symbol id="i-task" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5.5h12M4 10h12M4 14.5h7"/></symbol>
+  <symbol id="i-set" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.5"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 8V3.5a1 1 0 0 1 2 0V7M7 7V2.5a1 1 0 0 1 2 0V7M9 7V3.5a1 1 0 0 1 2 0V9M5 8 4 6.5a1 1 0 0 0-1.7 1L5 12.5c.8 1.3 2 2 3.5 2H9a3.5 3.5 0 0 0 3.5-3.5V6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 1.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M5.5 10.5l5-5"/></symbol>
+</svg>
+
+<h1>B · Tableau : l'avancement d'un travail, et le flux complet avec OpenRig</h1>
+<p class="lead">Suite de la proposition B. Deux questions : <b>comment une carte montre où en est le travail</b> (pas seulement son statut), et <b>comment se passe tout le parcours</b> : tu introduis une demande, tu la suis, tu la débloques, tu réponds aux questions. Pour chaque étape, l'écran et ce qui se passe dans OpenRig 0.8.1 (vérifié sur la doc et le daemon installés).</p>
+<div class="toc">
+  <a href="#p1">1 · Le tableau proposé</a><a href="#p2">2 · Pourquoi ces colonnes</a><a href="#p3">3 · Anatomie d'une carte</a><a href="#p4">4 · Les états lus d'OpenRig</a>
+  <a href="#p5">5 · Introduire une demande</a><a href="#p6">6 · La suivre</a><a href="#p7">7 · La débloquer</a><a href="#p8">8 · Répondre aux questions</a><a href="#p9">9 · Technique</a><a href="#p10">10 · Décisions</a>
+</div>
+
+<!-- 1 · The board -->
+<section class="part" id="p1">
+  <h2>1 · Le tableau proposé (cliquable)</h2>
+  <p class="cap">Les colonnes sont les <b>étapes du travail</b>. Les lignes sont les <b>missions</b>. « À toi » n'est plus une colonne : c'est une bande en haut, et un état que prend la carte elle-même, à l'étape où elle se trouve. Clique une carte : son tiroir montre le fil, le parcours et les preuves. Les boutons des cartes « À toi » répondent directement. Les filtres en haut à droite marchent.</p>
+  <div class="ide v">
+    <div class="tb">
+      <span class="lights"><i></i><i></i><i></i></span><span class="brand">Ledge</span>
+      <div class="search">⌕ <span>Chercher une mission, une tâche, un siège…</span></div>
+      <span class="mach"><span class="dot"></span>Laptop</span>
+    </div>
+    <div class="body">
+      <nav class="act">
+        <button title="Projets"><svg><use href="#i-proj"/></svg></button>
+        <button title="Rigs"><svg><use href="#i-rig"/></svg></button>
+        <button class="on" title="Missions"><svg><use href="#i-mis"/></svg><span class="bub" id="bub">4</span></button>
+        <button title="Routines"><svg><use href="#i-rout"/></svg></button>
+        <button title="Tâches"><svg><use href="#i-task"/></svg></button>
+        <span class="sp"></span>
+        <button title="Réglages"><svg><use href="#i-set"/></svg></button>
+      </nav>
+      <div class="stage" id="stage"></div>
+    </div>
+    <div class="status">
+      <span class="spill"><span class="dot"></span>Passerelle Ledge · relay (pull) · OpenRig 0.8.1</span>
+      <span class="spill">en direct · dernier événement il y a 4 s</span>
+      <span class="fill"></span>
+      <span class="spill">jde · personne par défaut</span>
+    </div>
+  </div>
+</section>
+
+<!-- 2 · Why these columns -->
+<section class="part" id="p2">
+  <h2>2 · Pourquoi des étapes en colonnes, et pas des statuts</h2>
+  <p class="cap">Une colonne « En cours » dit que ça bouge, pas jusqu'où. J'ai comparé trois façons de ranger le tableau.</p>
+  <div class="grid3">
+    <div class="box"><span class="tag no">proposition B d'origine</span><h4>Colonnes = statuts</h4>À toi · En cours · Bloquées · Livrées.<ul><li>Simple à lire d'OpenRig : c'est l'état de la ligne.</li><li><b>Ne dit rien de l'avancement</b> : une tâche qui démarre et une tâche en revue finale sont côte à côte dans « En cours ».</li><li>Une carte saute de colonne à chaque question, puis revient : le tableau bouge sans que le travail avance.</li></ul></div>
+    <div class="box rec"><span class="tag ok">recommandé</span><h4>Colonnes = étapes, lignes = missions</h4>Demandée · Cadrage · Construction · Revue · Livrée, une ligne par mission.<ul><li><b>La position de la carte est l'avancement</b> : elle ne va que vers la droite, sauf un renvoi de revue, qui se voit.</li><li>Le statut (à toi, bloquée, arrêtée, en attente voulue) devient la <b>couleur et la ligne d'attente</b> de la carte, là où elle est.</li><li>Les lignes montrent l'avancement de chaque mission (ses slices) d'un coup d'œil.</li></ul></div>
+    <div class="box"><span class="tag no">écarté</span><h4>Une colonne par siège</h4>Nova · Otto · Rex · Ada…<ul><li>Montre la charge de chaque agent, utile pour l'opérateur.</li><li>Mais les noms changent d'un rig à l'autre et une tâche traverse quatre sièges : on suit des personnes, pas le travail.</li><li>À garder pour la vue Rigs, pas pour Missions.</li></ul></div>
+  </div>
+  <div class="grid2" style="margin-top:12px">
+    <div class="box"><h4>D'où vient l'étape d'une carte</h4>OpenRig n'a pas de champ « étape ». Ledge la déduit, dans cet ordre :<ul>
+      <li><b>1. Le stage de la slice</b> quand l'équipe tient ses fichiers de mission (<code>rig scope slice stage</code>, lu par <code>GET /api/slices</code>).</li>
+      <li><b>2. Le rôle du siège</b> qui tient la ligne, d'après la spec du rig : <code>operator</code> → Demandée, <code>orch-lead</code>/<code>design</code>/<code>planner</code> → Cadrage, <code>dev*</code> → Construction, <code>review*</code>/<code>qa*</code> → Revue. Ledge lit déjà les rôles (<code>openrigRoles.ts</code>).</li>
+      <li><b>3. L'état</b> : <code>done</code> avec <code>no-follow-on</code> → Livrée ; <code>denied</code>/<code>canceled</code> → Livrée, barrée.</li>
+      <li>Un rôle inconnu tombe en Construction et l'étiquette le dit (« étape devinée »).</li></ul></div>
+    <div class="box"><h4>Une carte = un travail, pas une ligne de file</h4>Dans OpenRig, chaque passage de main crée une nouvelle ligne (<code>handoff-and-complete</code>), et chaque question est une ligne de plus adressée à <code>jde@external</code>. Afficher les lignes ferait 6 cartes pour une seule tâche.<ul>
+      <li>Ledge suit la chaîne (<code>handedOffTo</code> / <code>successors</code>, <code>GET /api/queue/:id/lineage</code>) et montre <b>une carte par chaîne</b>, à l'endroit de sa dernière ligne. C'est ce que fait déjà <code>openrigMissions.ts</code> pour les missions de Max.</li>
+      <li>Une question est <b>attachée à la carte qu'elle bloque</b> (la ligne de travail est <code>blocked</code> avec <code>blockedOn</code> = la question). Une question qui ne bloque rien de connu apparaît seule, dans la bande « À toi ».</li></ul></div>
+  </div>
+</section>
+
+<!-- 3 · Anatomy -->
+<section class="part" id="p3">
+  <h2>3 · Anatomie d'une carte</h2>
+  <p class="cap">Cinq informations, du plus stable au plus vivant. Chacune vient d'un champ OpenRig qui existe aujourd'hui.</p>
+  <div class="anat">
+    <div style="padding-left:28px">
+      <div class="kc mine" style="width:290px">
+        <span class="num" style="top:9px">1</span>
+        <div class="top"><span class="t">Miniatures au premier scan</span></div>
+        <span class="num" style="top:40px">2</span>
+        <div class="path"><i></i><b></b><i></i><b></b><i></i><b></b><i class="now mine"></i><b class="todo"></b><i class="todo"></i><span>revue · 4ᵉ main</span></div>
+        <span class="num" style="top:66px">3</span>
+        <div class="live"><span class="av">R</span><span class="act-n"></span><span class="what"><b>Rex</b> t'attend</span><time>3 min</time></div>
+        <span class="num" style="top:96px">4</span>
+        <div class="waits mine"><svg class="ico"><use href="#i-hand"/></svg><span><b>Fusionner la PR #12 maintenant ?</b></span></div>
+        <div class="qa"><button class="opt rec">Fusionner</button><button class="opt">Attendre</button><button class="opt">Autre…</button></div>
+        <span class="num" style="top:190px">5</span>
+        <div class="proofs"><span class="pf">fix/thumbs</span><span class="pf">PR #12</span><span class="pf ok">CI ✓</span><span class="pf ok">revue ✓</span></div>
+      </div>
+    </div>
+    <ol>
+      <li><span class="num">1</span><div><b>Ce que c'est</b> : le résumé de la première ligne de la chaîne (<code>summary</code>), pas celui de la dernière. La consigne OpenRig demande de titrer par ce que la ligne produit ; le titre de départ reste le plus stable.</div></li>
+      <li><span class="num">2</span><div><b>Le parcours</b> : un point par main qui a tenu le travail (la chaîne <code>handedOffFrom</code>), vert quand elle l'a passé, le point actuel en couleur de statut, les étapes à venir en creux. On voit d'un coup qu'il en est à la 4ᵉ main sur 5 prévues. Un renvoi de revue vers le dev ajoute un point et la carte recule d'une colonne : le retour en arrière est visible.</div></li>
+      <li><span class="num">3</span><div><b>Qui la tient et ce qu'il fait maintenant</b> : le siège de la dernière ligne (<code>destinationSession</code>) et son activité en direct (<code>activity</code> de <code>rig ps --nodes</code> : <i>travaille</i> qui pulse, <i>à l'invite</i>, <i>attend une saisie</i> avec sa raison, <i>inconnu</i>), avec la durée depuis <code>lastActivity</code>. C'est la ligne qui répond à « est-ce que ça avance, là, maintenant ? ».</div></li>
+      <li><span class="num">4</span><div><b>Ce qu'elle attend</b>, seulement si elle attend : toi (corail, avec les options de la question), une autre ligne (ambre, avec son titre et qui la tient), un événement extérieur voulu (bleu, avec l'heure du réveil), ou personne alors qu'elle devrait avancer (rouge pointillé). Voir la section 4.</div></li>
+      <li><span class="num">5</span><div><b>Les preuves</b> : branche, commit, PR, CI et verdict de revue, lus du corps et de la résolution des lignes (<code>evidenceRef</code>, <code>resolution</code>), des tags <code>candidate:&lt;sha&gt;</code> / <code>merged:&lt;pr&gt;</code> et de <code>rig proof show</code> quand l'équipe tient un contrat de preuve. Elles s'accumulent le long de la chaîne : une carte en revue garde la PR ouverte par le dev.</div></li>
+    </ol>
+  </div>
+</section>
+
+<!-- 4 · States -->
+<section class="part" id="p4">
+  <h2>4 · Les états d'une carte, et où Ledge les lit</h2>
+  <p class="cap">Huit cas suffisent. Le point important est de distinguer ce qui <b>attend voulu</b> (HELD : un réveil est armé) de ce qui <b>est lâché</b> (PARKED : personne ne tient le baton). OpenRig fait déjà ce diagnostic (<code>rig parked</code>, <code>rig view show held</code>).</p>
+  <div class="states" id="states"></div>
+</section>
+
+<!-- 5 · Introduce -->
+<section class="part" id="p5">
+  <h2>Le flux, de bout en bout</h2>
+  <div class="step"><span class="n">1</span><div>
+    <h3>Introduire une demande</h3>
+    <p>« + Nouvelle demande » en haut du tableau, ou « Relancer » dans une carte. Par défaut la demande part à <b>Max, l'opérateur</b>, qui choisit l'équipe : tu n'as pas à savoir quel siège la prendra. Tu peux aussi viser directement une mission en cours (sa tête d'équipe) ou un siège précis.</p>
+    <div class="split">
+      <div class="dlg">
+        <div class="dlg-h"><svg width="16" height="16" style="color:var(--coral)"><use href="#i-mis"/></svg>Nouvelle demande<span style="flex:1"></span><span class="pill">Laptop</span></div>
+        <div class="dlg-b">
+          <div class="fld">Ce que tu veux<div class="inp area">Ajouter l'export CSV des rapports dans Hold, avec le même filtre de dates que l'écran. Pas de nouvelle dépendance.</div></div>
+          <div class="row3">
+            <div class="fld">Projet<div class="inp">kl-ledge/hold</div></div>
+            <div class="fld">Branche de départ<div class="inp mono">main</div></div>
+            <div class="fld">Mission<div class="inp">Nouvelle mission ▾</div></div>
+          </div>
+          <div class="fld">Pour qui<div class="seg"><span class="on">Max choisit l'équipe</span><span>Hold · lot 1 (Nova)</span><span>Un siège précis…</span></div></div>
+          <div class="fld">Fini quand<div class="inp">L'export marche sur un mois de données, testé, PR ouverte et relue.</div></div>
+          <div class="fld">Urgence et réveils<div class="seg"><span class="on">Normale</span><span>Urgente</span><span style="margin-left:8px" class="on">Me demander avant de lancer une équipe</span></div></div>
+        </div>
+        <div class="dlg-f"><span>part de <span class="mono">jde@external</span> vers <span class="mono">operator-agent@kernel</span></span><span class="fill"></span><button class="btn">Annuler</button><button class="btn p">Envoyer</button></div>
+      </div>
+      <div class="tech"><h4>Côté OpenRig</h4><ol>
+        <li><b>Ledge crée la ligne</b> : <code>POST /api/queue/create</code> (<code>rig queue create</code>) de <code>jde@external</code> vers <code>operator-agent@kernel</code>, avec un <b>id stable</b> pour qu'un nouvel essai ne crée jamais de doublon (le contrat « but » de Ledge, <code>openrigGoals.ts</code>, le fait déjà), <code>--summary</code>, le corps (projet, branche, « fini quand »), <code>--tags project:hold</code>, <code>--priority</code>, et <code>--verify</code> pour savoir si Max a été réveillé.</li>
+        <li><b>La carte apparaît tout de suite</b> en « Demandée », avec le résultat du réveil (<code>verified</code>, <code>retained</code>, <code>failed</code>…). Un réveil raté ne perd rien : la ligne reste due ; Ledge propose « Réveiller Max ».</li>
+        <li><b>Max propose une équipe</b> par une question adressée à toi, liée à ta demande (tag <code>ledge-goal:&lt;id&gt;</code>) : elle s'accroche à la carte, en corail. C'est la case « Me demander avant de lancer une équipe ».</li>
+        <li><b>Sur ton oui</b>, Max lance le rig (<code>rig up</code>) puis passe la ligne à sa tête d'équipe (<code>handoff-and-complete</code>) : la carte avance en « Cadrage ». La tête d'équipe crée la mission et ses slices (<code>rig scope</code>) : la ligne de mission apparaît dans le tableau.</li>
+        <li>Viser une mission existante : la ligne part directement à sa tête d'équipe, avec <code>--mission</code>. Viser un siège : à lui, et Ledge prévient si le siège n'existe pas ou est arrêté.</li>
+      </ol></div>
+    </div>
+  </div></div>
+</section>
+
+<section class="part" id="p6" style="margin-top:10px">
+  <div class="step"><span class="n">2</span><div>
+    <h3>La suivre</h3>
+    <p>La même carte, de ta demande à la livraison. Elle avance vers la droite ; tu n'es dérangé que quand elle t'attend, ou quand elle est lâchée.</p>
+    <div class="evo" id="evo"></div>
+    <div class="split" style="margin-top:14px">
+      <div class="box"><h4>Qui te prévient de quoi</h4>
+        <table class="ntable">
+          <tr><th>Événement</th><th>Tableau</th><th>Île / notification</th></tr>
+          <tr><td>Question ou décision pour toi</td><td>Carte corail + bande « À toi »</td><td>Oui, tout de suite. « Urgent » interrompt même en Ne pas déranger</td></tr>
+          <tr><td>Siège bloqué sur une permission</td><td>Carte corail, « autorisation »</td><td>Oui, tout de suite</td></tr>
+          <tr><td>Travail lâché (PARKED) depuis 15 min</td><td>Carte rouge pointillé</td><td>Oui, une fois</td></tr>
+          <tr><td>Point d'étape (<code>update</code>)</td><td>Pastille sur la carte</td><td>Non : résumé du soir (classe C/D)</td></tr>
+          <tr><td>Passage de main, nouvelle preuve</td><td>La carte bouge, en direct</td><td>Non</td></tr>
+          <tr><td>Livrée</td><td>Colonne « Livrée »</td><td>Oui, discrètement, avec le verdict de revue</td></tr>
+        </table></div>
+      <div class="tech"><h4>Côté OpenRig</h4><ol>
+        <li><b>En direct</b> : Ledge écoute <code>GET /api/queue/sse</code> (lignes créées, passées, prises, closes) et <code>GET /api/events</code> (reprend après une coupure grâce à <code>Last-Event-ID</code> ; porte <code>queue.answer_recorded</code>). Ledge le fait déjà pour « À toi ».</li>
+        <li><b>À chaque événement</b>, Ledge relit la chaîne touchée (<code>/api/queue/:id</code> et <code>/lineage</code>) et recalcule la carte : étape, qui la tient, attente, preuves.</li>
+        <li><b>L'activité des sièges</b> vient de l'inventaire des sièges (<code>rig ps --nodes --json</code> : <code>activity</code>, <code>needsAttention</code>, <code>lastActivity</code>, <code>usageLimit</code>), relu toutes les 10 s pour les sièges qui tiennent une carte visible.</li>
+        <li><b>L'avancement des missions</b> : <code>GET /api/slices</code> (statut, compteurs de file) et <code>/api/missions/:id</code>. OpenRig n'a pas de route « liste des missions » : Ledge les regroupe à partir des slices et des tags <code>mission:</code>.</li>
+        <li><b>Ce qui te dérange</b> passe par le relay (outbox avec accusé) selon ta classe de livraison et tes heures calmes : OpenRig décide <code>interrupt / notify / digest</code>, Ledge le respecte.</li>
+      </ol></div>
+    </div>
+  </div></div>
+</section>
+
+<section class="part" id="p7" style="margin-top:10px">
+  <div class="step"><span class="n">3</span><div>
+    <h3>La débloquer</h3>
+    <p>Une carte arrêtée dit <b>pourquoi</b> et propose <b>le bon geste</b>. Ledge ne débloque jamais rien seul : chaque bouton est ton geste, avec ce qu'il va faire écrit dessous.</p>
+    <div class="ub" id="ub"></div>
+  </div></div>
+</section>
+
+<section class="part" id="p8" style="margin-top:10px">
+  <div class="step"><span class="n">4</span><div>
+    <h3>Répondre aux questions</h3>
+    <p>Trois endroits, une seule réponse : la carte (boutons), le tiroir (fil complet + texte libre), l'île (« Ouvrir »). Après l'envoi, la carte montre que la réponse est <b>remise</b>, puis que l'agent <b>a repris</b>.</p>
+    <div class="split">
+      <div class="grid2" style="gap:10px">
+        <div class="state"><h5>a · La question, sur sa carte</h5>
+          <div class="kc mine" style="cursor:default"><div class="top"><span class="t">Miniatures au premier scan</span></div>
+            <div class="live"><span class="av">R</span><span class="act-n"></span><span class="what"><b>Rex</b> t'attend</span><time>3 min</time></div>
+            <div class="waits mine"><svg class="ico"><use href="#i-hand"/></svg><span><b>Fusionner la PR #12 maintenant ?</b> CI verte, testé sur 10 000 photos.</span></div>
+            <div class="qa"><button class="opt rec pick">Fusionner</button><button class="opt">Attendre la maquette</button><button class="opt">Autre…</button></div></div>
+          <p>Les boutons viennent des <code>humanQuestions</code> de la ligne (1 à 4 questions, 2 à 4 options, ★ = recommandée). Plusieurs questions : la carte montre la première, le tiroir toutes.</p></div>
+        <div class="state"><h5>b · Remise, puis reprise</h5>
+          <div class="kc" style="cursor:default"><div class="top"><span class="t">Miniatures au premier scan</span></div>
+            <div class="live"><span class="av">R</span><span class="act-w"></span><span class="what"><b>Rex</b> fusionne la PR #12</span><time>12 s</time></div>
+            <div class="waits held" style="background:color-mix(in srgb,var(--success) 10%,transparent)"><span>✓ Ta réponse « Fusionner » est remise · Rex a repris à 14:06</span></div>
+            <div class="proofs"><span class="pf">PR #12</span><span class="pf ok">CI ✓</span><span class="pf ok">revue ✓</span></div></div>
+          <p>« Remise » = OpenRig a enregistré la réponse (<code>queue.answer_recorded</code>). « A repris » = la ligne de Rex est repassée de <code>blocked</code> à <code>in-progress</code>. Si rien ne bouge en 5 min, la carte le dit et propose « Réveiller Rex ».</p></div>
+        <div class="state" style="grid-column:1/-1"><h5>c · Ce que veut dire chaque geste dans la carte</h5>
+          <table class="ntable"><tr><th>Geste</th><th>Effet pour l'agent</th><th>Appel</th></tr>
+            <tr><td><b>Répondre</b> (option ou texte)</td><td>Le débloque et le réveille</td><td><code>POST /api/apps/v1/answers/:id</code></td></tr>
+            <tr><td><b>Commenter</b></td><td>Note dans l'historique, ne réveille personne</td><td><code>mission-control/action</code> <code>annotate</code></td></tr>
+            <tr><td><b>Dire maintenant</b></td><td>Message tapé dans son terminal, l'interrompt</td><td><code>rig send</code> (jeton terminal)</td></tr>
+            <tr><td><b>Relancer</b></td><td>Nouvelle ligne liée, travail dû</td><td><code>queue/create</code> <code>--reply-to</code></td></tr></table></div>
+      </div>
+      <div class="tech"><h4>Côté OpenRig</h4><ol>
+        <li><b>La question arrive</b> par le relay : l'outbox (<code>GET /api/gateway/relay/outbox</code>) donne une enveloppe <code>{deliveryId, qitemId, intent, outcome, summary, body, replyRef}</code>. Ledge la stocke, puis l'accuse (<code>POST …/outbox/ack</code>) : livraison au moins une fois, Ledge dédoublonne par <code>deliveryId</code>.</li>
+        <li><b>Ledge la rattache à sa carte</b> : la ligne de travail qui a <code>blockedOn</code> = ce <code>qitemId</code>, sinon <code>replyTo</code>, sinon le tag <code>ledge-goal:</code> ou <code>mission:</code>. Rien trouvé : carte seule dans la bande « À toi ».</li>
+        <li><b>Les options</b> ne passent pas par le relay (texte seul) : Ledge les lit sur la ligne (<code>GET /api/apps/v1/requests/:id</code>, ou <code>/api/queue/:id</code>).</li>
+        <li><b>La réponse</b> part par l'app « ledge » : <code>POST /api/apps/v1/answers/:answerId</code> avec l'option ou le texte, attribuée à <code>jde@external</code>. Un nouvel essai ne crée pas de double réponse. Le relay entrant (<code>POST /api/gateway/relay/inbound</code>) sert de secours pour un texte libre si l'app est indisponible.</li>
+        <li><b>OpenRig débloque</b> : la question passe <code>done</code>, la ligne de Rex revient de <code>blocked</code> à <code>pending</code> avec un réveil. Ledge le voit sur le flux SSE et passe la carte en « remise » puis « a repris ».</li>
+        <li><b>Deux écrans, une réponse</b> : si tu as déjà répondu ailleurs (Slack, TUI d'OpenRig), Ledge le voit (<code>answers[]</code>) et grise ses boutons au lieu de répondre deux fois.</li>
+      </ol></div>
+    </div>
+  </div></div>
+</section>
+
+<!-- 9 · Technique -->
+<section class="part" id="p9">
+  <h2>9 · Technique : qui fait quoi</h2>
+  <p class="cap">Les cadres pointillés sont à construire. Tout le reste existe dans Ledge ou dans OpenRig 0.8.1.</p>
+  <div class="arch">
+    <div class="col"><h4>Ledge Desktop / île / téléphone</h4>
+      <div class="mod new"><b>Vue Missions (tableau)</b>cartes, lignes de mission, tiroir, filtres</div>
+      <div class="mod new"><b>Nouvelle demande</b>formulaire, cible, « fini quand »</div>
+      <div class="mod"><b>Île</b>existe ; « Ouvrir » mène à la carte</div>
+      <div class="mod"><b>@ledge/fleet</b>existe ; lit chaque machine</div>
+    </div>
+    <div class="wire"><i></i>WebSocket Ledge<br>(protocole zod)<i></i></div>
+    <div class="col"><h4>Daemon Ledge (WSL)</h4>
+      <div class="mod new"><b>openrigGate.ts</b>relève l'outbox du relay, accuse, dédoublonne, stocke</div>
+      <div class="mod new"><b>openrigBoard.ts</b>chaînes → cartes : étape, tenant, attente, preuves ; pousse les changements</div>
+      <div class="mod"><b>openrigHuman.ts</b>existe (« À toi ») ; garde la lecture des asks, passe à l'app API pour répondre</div>
+      <div class="mod"><b>openrigMissions.ts / openrigGoals.ts</b>existent ; suivi des chaînes, demande à Max avec id stable</div>
+      <div class="mod new"><b>Jeton d'app</b>« orapp_… », secret local 0600, jamais côté Windows</div>
+    </div>
+    <div class="wire"><i></i>HTTP loopback<br>+ SSE<i></i></div>
+    <div class="col"><h4>Daemon OpenRig (:7433)</h4>
+      <div class="mod"><b>Passerelle</b>fiche <code>jde</code> + lien <code>relay:ledge:…</code> (pull)</div>
+      <div class="mod"><b>App API</b><code>/api/apps/v1</code> needs-me, requests, answers</div>
+      <div class="mod"><b>File</b><code>/api/queue/*</code>, lineage, SSE</div>
+      <div class="mod"><b>Mission Control</b>annotate, route, handoff, hold, resolve</div>
+      <div class="mod"><b>Missions</b><code>/api/slices</code>, <code>/api/missions/:id</code></div>
+      <div class="mod"><b>Sièges</b>inventaire : activité, attention, limite d'usage</div>
+    </div>
+  </div>
+
+  <h3 style="font-size:14px;margin:22px 0 8px">Une question, de l'agent à toi et retour</h3>
+  <div class="seq"><div class="seq-g" id="seq"></div></div>
+
+  <div class="grid3" style="margin-top:14px">
+    <div class="box"><h4>Protocole Ledge (zod)</h4>Nouveaux messages, tous optionnels pour les anciennes versions :<ul>
+      <li><code>openrig.board</code> : missions, cartes (étape, tenant, activité, attente, preuves, parcours), <code>partial</code>, <code>machineId</code>.</li>
+      <li><code>openrig.request</code> : nouvelle demande (texte, projet, branche, cible, urgence) avec un id stable.</li>
+      <li><code>openrig.unblock</code> : réveiller, réassigner, reprendre, annuler, avec la raison.</li>
+      <li>Les réponses gardent le message existant de « À toi ».</li></ul></div>
+    <div class="box"><h4>Brancher la passerelle</h4><ul>
+      <li>Ajouter le lien à la fiche : <code>rig gateway human set jde</code> avec <code>relay:ledge:file:&lt;.env 0600&gt;:primary:handle=jde</code>, mode <code>pull</code>.</li>
+      <li>Créer l'app : <code>POST /api/apps/v1/credentials</code> (<code>appId: ledge</code>, <code>actors: [jde@external]</code>, <code>job: human-answer</code>), jeton opérateur requis, jeton rendu une seule fois.</li>
+      <li>Redémarrer le daemon OpenRig (obligatoire après un changement de lien), sur ton clic, en suivant la procédure hors tmux.</li></ul></div>
+    <div class="box"><h4>Ce qui reste fragile</h4><ul>
+      <li><b>Étape déduite</b> : sans fichiers de mission, elle vient du rôle ; un rôle mal nommé la fausse.</li>
+      <li><b>Permissions des sièges</b> : seulement escaladées ; y répondre, c'est taper dans le terminal du siège.</li>
+      <li><b>Identité</b> : réponse « attribuée par l'app », pas une authentification de la personne.</li>
+      <li><b>Plusieurs machines</b> : un relay par daemon ; le Desktop agrège par <code>@ledge/fleet</code>.</li></ul></div>
+  </div>
+</section>
+
+<section class="part notes" id="p10">
+  <h3>10 · Ce qu'il te reste à trancher</h3>
+  <ul>
+    <li><b>D1 · Colonnes :</b> étapes (Demandée · Cadrage · Construction · Revue · Livrée) en colonnes, missions en lignes. <i>Recommandé.</i> Alternative : garder les statuts de la proposition B d'origine.</li>
+    <li><b>D2 · Une carte par chaîne</b> (et non par ligne de file), les questions accrochées à la carte qu'elles bloquent. <i>Recommandé.</i></li>
+    <li><b>D3 · Gestes de déblocage permis à Ledge :</b> réveiller, réassigner, lever une attente, annuler, répondre à une permission de siège (« une fois » / « refuser », jamais « ne plus demander »). Lesquels gardes-tu ?</li>
+    <li><b>D4 · Cible par défaut d'une nouvelle demande :</b> Max (il choisit l'équipe) avec « me demander avant de lancer une équipe » coché. <i>Recommandé.</i></li>
+    <li><b>D5 · Seuil « lâchée » :</b> 15 min sans activité avec du travail ouvert avant que la carte vire au rouge et te prévienne.</li>
+    <li><b>D6 · Points d'étape :</b> pastille sur la carte et résumé du soir, sans notification.</li>
+    <li><b>D7 – D8 :</b> Slack en plus ou non ; les autres machines (repris de la proposition 0).</li>
+  </ul>
+</section>
+<script>
+
+const PH = [['Demandée','chez Max'],['Cadrage','spec, maquette'],['Construction','dev'],['Revue','revue, QA'],['Livrée','fini']];
+const M = {
+  n: { name: 'Demandes sans équipe', rig: 'kernel', slices: [], seats: 'Max' },
+  m1: { name: 'Hold · lot 1', rig: 'hold-dev', slices: [['spec','done'],['miniatures','active'],['tests','blocked'],['watcher','draft']], seats: 'Nova, Otto, Rex, Ada' },
+  m2: { name: 'Ledge · fil de session #258', rig: 'ledge-dev', slices: [['fil','done'],['tiroir','active'],['relecture','active']], seats: 'Ida, Pim, Lu, Codex, Dev-2' },
+};
+const C = [
+  { id: 'n1', m: 'n', ph: 0, st: 'mine', title: 'Export CSV des rapports', who: ['Max','operator@kernel'], act: 'n', actT: '<b>Max</b> t\'attend', since: '1 min', path: [1,5],
+    ask: ['Lancer l\'équipe « starter » sur kl-ledge/hold pour ça ?', ['Lancer','Plutôt Hold · lot 1','Pas maintenant'], 0], proofs: [],
+    thread: [['Toi','me','14:02','Ajouter l\'export CSV des rapports dans Hold, avec le même filtre de dates que l\'écran. Pas de nouvelle dépendance.'],['Max','ag','14:03','Hold · lot 1 est occupé (3 lignes ouvertes). Je propose une équipe « starter » (un dev Claude, un relecteur Codex) sur une branche feat/csv-export.']] },
+  { id: 'h3', m: 'm1', ph: 1, st: 'run', title: 'Watcher de dossier', who: ['Nova','orch-lead@hold-dev'], act: 'w', actT: '<b>Nova</b> rédige la spec', since: '12 min', path: [2,5], proofs: [['SPEC.md','']],
+    thread: [['Max','ag','13:40','Lot 3 du plan : surveiller le dossier et générer les miniatures des nouveaux fichiers.'],['Nova','ag','13:52','Je rédige la spec ; question probable sur le dossier réseau.']] },
+  { id: 'h2', m: 'm1', ph: 2, st: 'blk', title: 'Tests d\'intégration Mica', who: ['Ada','qa@hold-dev'], act: 'i', actT: '<b>Ada</b> à l\'invite', since: '40 min', path: [2,4], waits: ['blk','Attend <b>Miniatures au premier scan</b>, qui t\'attend'], proofs: [],
+    thread: [['Ada','ag','13:21','Je démarre dès que les miniatures sont sur la branche du lot.']] },
+  { id: 'h1', m: 'm1', ph: 3, st: 'mine', title: 'Miniatures au premier scan', who: ['Rex','review@hold-dev'], act: 'n', actT: '<b>Rex</b> t\'attend', since: '3 min', path: [4,5],
+    ask: ['Fusionner la PR #12 maintenant ?', ['Fusionner','Attendre la maquette','Non, d\'abord Mica'], 0], proofs: [['fix/thumbs',''],['PR #12',''],['CI ✓','ok'],['revue ✓','ok']],
+    thread: [['Otto','ag','11:40','Implémenté : miniatures au premier scan, en tâche de fond, 256 px. PR ouverte.'],['Toi','me','12:05','Pense au cas d\'un dossier de 10 000 photos.'],['Rex','ag','13:58','Relu. 10 000 photos : 41 s, mémoire stable. CI verte.']] },
+  { id: 'h4', m: 'm1', ph: 4, st: 'done', title: 'Spec du lot 1', who: ['Nova','orch-lead@hold-dev'], act: 'i', actT: 'livrée par <b>Nova</b>', since: 'hier', path: [3,3], proofs: [['PROOF.md',''],['revue ✓','ok']], thread: [['Nova','ag','hier','Spec relue et validée.']] },
+  { id: 'l1', m: 'm2', ph: 1, st: 'mine', title: 'Badge du tiroir', who: ['Ida','design@ledge-dev'], act: 'n', actT: '<b>Ida</b> t\'attend', since: '12 min', path: [2,5],
+    ask: ['Le badge du tiroir : à gauche ou à droite du titre ?', ['À gauche','À droite'], 0], proofs: [['maquette',''] ], thread: [['Ida','ag','13:50','Les deux tiennent. À gauche, il se lit avant le titre ; à droite, il s\'aligne avec le compteur.']] },
+  { id: 'l2', m: 'm2', ph: 2, st: 'run', title: 'Bloc de code qui dépasse à 1280 px', who: ['Pim','dev@ledge-dev'], act: 'w', actT: '<b>Pim</b> écrit le correctif', since: '4 min', path: [3,5], proofs: [['fix/code-overflow','']],
+    thread: [['Lu','ag','13:37','Remarque de relecture : le bloc de code dépasse à 1280 px.'],['Pim','ag','13:55','Je prends : correctif + test de capture.']] },
+  { id: 'l3', m: 'm2', ph: 2, st: 'mine', perm: true, title: 'Libellé du bouton voix', who: ['Codex','codex@ledge-dev'], act: 'n', actT: '<b>Codex</b> attend une autorisation', since: '4 min',
+    path: [3,5], ask: ['Autoriser : git push origin fix/voice-label ?', ['Autoriser une fois','Refuser'], -1], proofs: [['fix/voice-label',''],['a91c2f0','']],
+    thread: [['Codex','ag','13:58','Libellé ajouté, test vert. Je pousse la branche.'],['OpenRig','sys','14:02','Siège arrêté sur une demande de permission depuis 4 min (escalade).']] },
+  { id: 'l6', m: 'm2', ph: 2, st: 'parked', title: 'Doc d\'installation à jour', who: ['Dev-2','dev-2@ledge-dev'], act: 'i', actT: '<b>Dev-2</b> à l\'invite', since: '25 min', path: [2,4],
+    waits: ['parked','<b>Personne n\'y travaille</b> depuis 25 min, la ligne est ouverte'], proofs: [], unblock: ['Réveiller Dev-2','Réassigner…'],
+    thread: [['Max','ag','13:30','Mettre la doc d\'installation à jour pour 0.79.'],['OpenRig','sys','13:40','Prise par dev-2@ledge-dev. Aucune activité depuis 13:41.']] },
+  { id: 'l4', m: 'm2', ph: 3, st: 'held', title: 'Migration des jetons de couleur', who: ['Lu','review@ledge-dev'], act: 'i', actT: '<b>Lu</b> attend, comme prévu', since: '6 min', path: [4,5],
+    waits: ['held','Attend <b>la CI</b> · réveil à 14:30'], proofs: [['PR #158',''],['CI …','run']], thread: [['Lu','ag','14:00','Relecture faite ; j\'attends la CI avant de valider (réveil 14:30).']] },
+  { id: 'l5', m: 'm2', ph: 4, st: 'done', title: 'Saut de ligne des blocs', who: ['Lu','review@ledge-dev'], act: 'i', actT: 'livrée, relue par <b>Lu</b>', since: 'hier', path: [3,3], proofs: [['PR #155',''],['fusionnée','ok'],['revue ✓','ok']], thread: [['Pim','ag','hier','Corrigé et testé.'],['Lu','ag','hier','Relu : OK.']] },
+];
+const LIN = {
+  h1: [['Toi','jde@external','Demande « Miniatures au premier scan »','09:10','done'],['Max','operator@kernel','Confie à Hold · lot 1','09:12','done'],['Nova','orch-lead@hold-dev','Cadre la slice miniatures, passe au dev','09:20','done'],['Otto','dev-build@hold-dev','Implémente, ouvre la PR #12','11:40','done'],['Rex','review@hold-dev','Relit, teste, te demande la fusion','13:59','now'],['Livrée','—','Fusion et clôture','—','todo']],
+};
+const lin = c => LIN[c.id] || [['Max','operator@kernel','Confie la tâche','—','done'], ...Array.from({length: c.path[0]-1}, (_, i) => i === c.path[0]-2 ? [c.who[0], c.who[1], 'Tient la ligne', c.since, 'now'] : ['…','—','Passage de main','—','done']), ['Livrée','—','Clôture','—','todo']];
+let sel = null, tab = 'fil', mode = 'answer', filt = 'all';
+const FILTERS = [['all','Tout'],['mine','À toi'],['stuck','Arrêtées'],['live','En mouvement']];
+const passes = c => filt === 'all' || (filt === 'mine' && c.st === 'mine') || (filt === 'stuck' && ['blk','parked','held'].includes(c.st)) || (filt === 'live' && c.act === 'w');
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+
+function pathHtml(c) {
+  const [n, tot] = c.path; let h = '';
+  for (let i = 1; i <= tot; i++) {
+    const cls = i < n ? '' : i === n ? `now ${c.st}` : 'todo';
+    if (i > 1) h += `<b class="${i <= n ? '' : 'todo'}"></b>`;
+    h += `<i class="${c.st === 'done' ? '' : cls}"></i>`;
+  }
+  return `<div class="path">${h}<span>${c.st === 'done' ? 'livrée' : PH[c.ph][0].toLowerCase() + ' · ' + (n === 1 ? '1ʳᵉ' : n + 'ᵉ') + ' main'}</span></div>`;
+}
+function card(c, opts = {}) {
+  const wIcon = { mine: 'i-hand', blk: 'i-link', held: 'i-clock', parked: 'i-stop' };
+  const waits = c.ask ? ['mine', `<b>${esc(c.ask[0])}</b>`] : c.waits;
+  return `<div class="kc ${c.st} ${sel===c.id?'sel':''}" data-c="${c.id}">
+    <div class="top"><span class="t">${esc(c.title)}</span>${c.perm ? '<span class="pill q">autorisation</span>' : ''}</div>
+    ${pathHtml(c)}
+    <div class="live"><span class="av">${c.who[0][0]}</span><span class="act-${c.act}"></span><span class="what">${c.actT}</span><time>${c.since}</time></div>
+    ${waits ? `<div class="waits ${waits[0]}"><svg class="ico"><use href="#${wIcon[waits[0]]}"/></svg><span>${waits[1]}</span></div>` : ''}
+    ${c.ask && !opts.noAct ? `<div class="qa">${c.ask[1].map((o,i) => `<button class="opt ${i===c.ask[2]?'rec':''}">${esc(o)}</button>`).join('')}</div>` : ''}
+    ${c.unblock && !opts.noAct ? `<div class="mini-act">${c.unblock.map((u,i) => `<button class="${i?'':'p'}">${u}</button>`).join('')}</div>` : ''}
+    ${c.proofs.length ? `<div class="proofs">${c.proofs.map(([l,k]) => `<span class="pf ${k}">${esc(l)}</span>`).join('')}</div>` : ''}
+  </div>`;
+}
+function board() {
+  const mine = C.filter(c => c.st === 'mine');
+  const strip = `<div class="mine-strip"><span class="lbl">À toi · ${mine.length}</span>${mine.map(c => `<span class="mchip" data-c="${c.id}"><span class="k">${c.perm?'autorisation':c.m==='n'?'équipe':'question'}</span>${esc(c.ask[0])}</span>`).join('')}</div>`;
+  const bar = `<div class="bbar"><button class="chip on">Toutes les missions ▾</button><span class="fill"></span>${FILTERS.map(([k,l]) => `<button class="chip ${k===filt?'on':''}" data-f="${k}">${l}</button>`).join('')}<button class="btn p" style="margin-left:6px">+ Nouvelle demande</button></div>`;
+  let grid = PH.map(([p,s]) => `<div class="bh">${p}<span class="n">${C.filter(c=>c.ph===PH.findIndex(x=>x[0]===p)).length}</span><small>${s}</small></div>`).join('');
+  for (const [mk, m] of Object.entries(M)) {
+    const cs = C.filter(c => c.m === mk);
+    const n = cs.filter(c => c.st === 'mine').length;
+    grid += `<div class="lane"><b>${m.name}</b><span class="rig">${m.rig}</span>${m.slices.length ? `<span class="slices">${m.slices.map(([s,st]) => `<span class="${st}">${s}</span>`).join('')}</span>` : ''}<span class="right">${n ? `<span class="pill mine">${n} à toi</span>` : ''}<span>${m.seats}</span></span></div>`;
+    grid += PH.map((_, i) => `<div class="cell">${cs.filter(c => c.ph === i && passes(c)).map(c => card(c)).join('')}</div>`).join('');
+  }
+  return `${bar}${strip}<div class="board"><div class="bgrid">${grid}</div></div>${sel ? drawer(C.find(c=>c.id===sel)) : ''}`;
+}
+function drawer(c) {
+  const m = M[c.m];
+  const tabs = [['fil','Fil'],['par','Parcours'],['pre','Preuves']];
+  let inner = '';
+  if (tab === 'fil') {
+    const ev = ([who,k,t,x]) => k === 'sys' ? `<div class="ev sysline"><span class="av sys">↳</span><p>${esc(x)} <span class="mono" style="font-size:11px;margin-left:6px">${t}</span></p></div>`
+      : `<div class="ev"><span class="av ${k==='me'?'me':''}">${who[0]}</span><div><div class="ev-h"><strong>${who}</strong>${k==='me'?'<span class="pill">toi</span>':''}<time>${t}</time></div><p>${esc(x)}</p></div></div>`;
+    const ask = c.ask ? `<div class="ev"><span class="av">${c.who[0][0]}</span><div><div class="ev-h"><strong>${c.who[0]}</strong><span class="mono">${c.who[1]}</span><span class="pill q">${c.perm?'autorisation':'question'}</span><time>maintenant</time></div><div class="ask"><div class="q"><h4>${esc(c.ask[0])}</h4><div class="opts">${c.ask[1].map((o,i)=>`<button class="opt ${i===c.ask[2]?'rec':''}">${esc(o)}</button>`).join('')}</div></div><div class="ans">${c.perm ? 'Ledge tapera ta réponse dans le terminal du siège, une seule fois, et vérifiera l\'effet.' : 'Ou réponds avec tes mots ci-dessous : ta réponse part telle quelle et le débloque.'}</div></div></div></div>` : '';
+    const ub = c.unblock ? `<div class="waits parked" style="margin:0"><svg class="ico"><use href="#i-stop"/></svg><span><b>Lâchée.</b> « Réveiller » écrit dans le terminal de ${c.who[0]} : « la tâche … est à toi ». « Réassigner » la passe à un autre siège de ${m.rig}.</span></div>` : '';
+    inner = `<div class="scroll"><div class="thread">${c.thread.map(ev).join('')}${ask}${ub}</div></div>`;
+    const ts = c.ask ? [['answer','Répondre'],['comment','Commenter'],['now','Dire maintenant'],['relaunch','Relancer']] : [['comment','Commenter'],['now','Dire maintenant'],['relaunch','Relancer']];
+    if (!ts.some(x => x[0] === mode)) mode = ts[0][0];
+    const ph = { answer: `Ta réponse à ${c.who[0]}…`, comment: 'Une note dans l\'historique : elle ne réveille personne…', now: `Tapé dans le terminal de ${c.who[0]} : il l'interrompt…`, relaunch: 'Une nouvelle demande liée à celle-ci…' }[mode];
+    const ft = { answer: 'débloque et réveille', comment: 'annotate · ne réveille pas', now: 'rig send · interrompt', relaunch: 'nouvelle ligne · --reply-to' }[mode];
+    inner += `<div class="composer"><div class="tabs">${ts.map(([k,l]) => `<button class="${k===mode?'on':''}" data-m="${k}">${l}</button>`).join('')}</div><textarea placeholder="${ph}"></textarea><div class="foot"><span>${ft}</span><span class="fill"></span><button class="send ${mode==='answer'?'':'sec'}">Envoyer</button></div></div>`;
+  } else if (tab === 'par') {
+    inner = `<div class="scroll"><div class="lin">${lin(c).map(([n,s,w,t,st]) => `<div class="lstep ${st}"><i></i><div><b>${n}</b> <span class="mono" style="color:var(--ink2);font-size:11px">${s}</span><p>${w}</p></div><time>${t}</time></div>`).join('')}</div></div>`;
+  } else {
+    const rows = [['Branche', c.proofs.find(p=>/\//.test(p[0]))?.[0] || '—'], ['PR', c.proofs.find(p=>/PR/.test(p[0]))?.[0] || '—'], ['CI', c.proofs.find(p=>/CI/.test(p[0]))?.[0] || '—'], ['Revue', c.proofs.find(p=>/revue/.test(p[0]))?.[0] || 'pas encore'], ['Slice', (M[c.m].slices.find(s=>s[1]==='active')||['—'])[0]], ['Contrat de preuve', 'rig proof show : 2 éléments sur 3 prouvés']];
+    inner = `<div class="scroll"><div class="ptable">${rows.map(([a,b]) => `<div><span>${a}</span><span class="mono">${esc(b)}</span></div>`).join('')}</div></div>`;
+  }
+  return `<aside class="drawer"><button class="x" data-close>✕</button>
+    <div class="task-h"><div class="crumb">${m.name}<span>›</span>${PH[c.ph][0]}</div><h3>${esc(c.title)}</h3>${pathHtml(c)}<div class="live" style="margin-top:8px"><span class="av">${c.who[0][0]}</span><span class="act-${c.act}"></span><span class="what">${c.actT} · <span class="mono">${c.who[1]}</span></span><time>${c.since}</time></div></div>
+    <div class="dtabs">${tabs.map(([k,l]) => `<button class="${k===tab?'on':''}" data-tab="${k}">${l}</button>`).join('')}</div>${inner}</aside>`;
+}
+
+const S = [
+  ['act-w','Travaille', { st: 'run', act: 'w', actT: '<b>Pim</b> écrit le correctif', since: '4 min' }, null, 'Rien à faire. Le point pulse.', 'activity = working (rig ps --nodes)'],
+  ['act-n','T\'attend : question', { st: 'mine', act: 'n', actT: '<b>Rex</b> t\'attend', since: '3 min' }, ['mine','i-hand','<b>Fusionner la PR #12 ?</b>'], 'Corail, bande « À toi », île.', 'ligne → jde@external, humanIntent=decision ; sa ligne de travail blocked, blockedOn = la question'],
+  ['act-n','T\'attend : autorisation', { st: 'mine', act: 'n', actT: '<b>Codex</b> attend une autorisation', since: '4 min' }, ['mine','i-lock','<b>git push origin fix/voice-label</b>'], 'Corail, étiquette « autorisation ».', 'needs-input {count, reason: permission prompt} + escalade ; seat status = permission_stop'],
+  ['act-i','Attend une autre ligne', { st: 'blk', act: 'i', actT: '<b>Ada</b> à l\'invite', since: '40 min' }, ['blk','i-link','Attend <b>Miniatures…</b>, qui t\'attend'], 'Ambre. Si le bout de la chaîne est à toi, il le dit.', 'state = blocked, blockedOn = <qitemId> ; Ledge suit jusqu\'au bout'],
+  ['act-i','Attend, comme prévu (HELD)', { st: 'held', act: 'i', actT: '<b>Lu</b> attend', since: '6 min' }, ['held','i-clock','Attend <b>la CI</b> · réveil 14:30'], 'Bleu, calme : rien à faire.', 'blocked on external:<quoi> --wake-after ; rig view show held'],
+  ['act-i','Lâchée (PARKED)', { st: 'parked', act: 'i', actT: '<b>Dev-2</b> à l\'invite', since: '25 min' }, ['parked','i-stop','<b>Personne n\'y travaille</b> depuis 25 min'], 'Rouge pointillé, une notification.', 'diagnostic PARKED : idle-at-prompt × travail ouvert (rig parked)'],
+  ['act-u','Limite d\'usage', { st: 'blk', act: 'u', actT: '<b>Otto</b> : limite atteinte', since: '20 min' }, ['blk','i-clock','Reprend vers <b>16:00</b> (reset annoncé)'], 'Ambre, avec l\'heure de reprise.', 'activity = unknown, reason usage_limit, usageLimit.reset'],
+  ['act-i','Livrée / refusée', { st: 'done', act: 'i', actT: 'livrée, relue par <b>Lu</b>', since: 'hier' }, null, 'Grisée en « Livrée ». Refusée ou annulée : barrée, avec la raison.', 'state = done + closureReason no-follow-on | denied | canceled ; resolution'],
+];
+function states() {
+  document.getElementById('states').innerHTML = S.map(([, h, c, w, p, src]) => {
+    const cc = { id: 'x', title: '…', path: [3,5], ph: 2, proofs: [], who: [c.actT.replace(/<[^>]+>/g,'').split(' ')[0], ''], ...c };
+    if (cc.st === 'done') cc.path = [5,5];
+    const waits = w ? `<div class="waits ${w[0]}"><svg class="ico"><use href="#${w[1]}"/></svg><span>${w[2]}</span></div>` : '';
+    return `<div class="state"><h5><span class="${cc.act ? 'act-'+cc.act : ''}"></span>${h}</h5>
+      <div class="kc ${cc.st}" style="cursor:default">${pathHtml(cc)}<div class="live"><span class="av">${cc.who[0][0]}</span><span class="act-${cc.act}"></span><span class="what">${cc.actT}</span><time>${cc.since}</time></div>${waits}</div>
+      <p>${p}</p><div class="src">${esc(src)}</div></div>`;
+  }).join('');
+}
+function evo() {
+  const steps = [
+    ['Demandée · 14:02', { st: 'mine', ph: 0, path: [1,5], act: 'n', actT: '<b>Max</b> t\'attend', since: '1 min', waits: ['mine','<b>Lancer l\'équipe starter ?</b>'] }],
+    ['Cadrage · 14:20', { st: 'run', ph: 1, path: [2,5], act: 'w', actT: '<b>Nova</b> rédige la spec', since: '8 min', proofs: [['SPEC.md','']] }],
+    ['Construction · 15:10', { st: 'run', ph: 2, path: [3,5], act: 'w', actT: '<b>Otto</b> écrit les tests', since: '6 min', proofs: [['feat/csv-export',''],['3 commits','']] }],
+    ['Revue · 16:40', { st: 'mine', ph: 3, path: [4,5], act: 'n', actT: '<b>Rex</b> t\'attend', since: '2 min', waits: ['mine','<b>Fusionner la PR #31 ?</b>'], proofs: [['PR #31',''],['CI ✓','ok'],['revue ✓','ok']] }],
+    ['Livrée · 16:45', { st: 'done', ph: 4, path: [5,5], act: 'i', actT: 'fusionnée par <b>Rex</b>', since: 'à l\'instant', proofs: [['PR #31',''],['fusionnée','ok'],['revue ✓','ok']] }],
+  ];
+  document.getElementById('evo').innerHTML = steps.map(([l, c]) => {
+    const cc = { id: 'e', title: 'Export CSV des rapports', who: [c.actT.replace(/<[^>]+>/g,'').split(' ').find(w=>/^[A-Z]/.test(w)) || 'R'], proofs: [], ...c };
+    if (cc.waits) cc.waits = [cc.waits[0], cc.waits[1]];
+    return `<div><span class="lbl">${l}</span>${card(cc, { noAct: true })}</div>`;
+  }).join('');
+}
+function ub() {
+  const U = [
+    ['T\'attend (question, décision)', 'mine', 'i-hand', 'Répondre', ['Répondre'], 'Sur la carte ou dans le tiroir. Voir l\'étape 4.', 'POST /api/apps/v1/answers/:id'],
+    ['Autorisation d\'un siège', 'mine', 'i-lock', 'Autoriser une fois · Refuser', ['Autoriser une fois','Refuser'], 'Ledge relit l\'écran du siège, tape la touche de ton choix une seule fois, puis vérifie l\'effet. Jamais « ne plus demander » sans toi.', 'rig capture puis rig send <touche> --dangerously-interact --reason \'…\' (jeton terminal)'],
+    ['Attend une autre ligne', 'blk', 'i-link', 'Aller à ce qui bloque', ['Aller à ce qui bloque'], 'La carte nomme la ligne bloquante et qui la tient. Si c\'est à toi, le bouton devient « Répondre ».', 'blockedOn → /api/queue/:id ; récursif jusqu\'au bout'],
+    ['Lâchée (personne ne la tient)', 'parked', 'i-stop', 'Réveiller · Réassigner', ['Réveiller','Réassigner…'], 'Réveiller : un message court dans le terminal du siège. Réassigner : à un autre siège du rig, avec ta raison dans l\'historique.', 'rig send <siège> "task <id> is yours" ; mission-control action handoff / route'],
+    ['Attend, comme prévu (HELD)', 'held', 'i-clock', 'Rien · Lever l\'attente', ['Lever l\'attente'], 'Normalement rien à faire. Si tu sais que la CI est passée, tu lèves l\'attente avec ce qui s\'est passé.', 'rig queue resolve <id> --decision "<ce qui s\'est passé>"'],
+    ['Limite d\'usage · erreur', 'blk', 'i-clock', 'Attendre · Changer de modèle · Annuler', ['Changer de modèle…','Annuler la tâche'], 'L\'heure de reprise est affichée. Changer de modèle ou de runtime relance le siège : Ledge le dit avant.', 'rig seat set-model / set-runtime ; mission-control action drop (avec raison)'],
+  ];
+  document.getElementById('ub').innerHTML = U.map(([h, cls, ic, , btns, p, t]) => `<div class="box"><h4>${h}</h4>
+    <div class="waits ${cls}" style="margin:6px 0 8px"><svg class="ico"><use href="#${ic}"/></svg><span>${cls==='mine'?'<b>t\'attend</b>':cls==='parked'?'<b>lâchée</b>':cls==='held'?'<b>attente voulue</b>':'<b>bloquée</b>'}</span></div>
+    <div class="mini-act" style="margin-bottom:8px">${btns.map((b,i) => `<button class="${i?'':'p'}">${b}</button>`).join('')}</div>${p}<div class="src" style="margin-top:8px;font:10.5px 'Geist Mono',monospace;background:var(--side);padding:5px 7px;border-radius:6px;color:var(--ink2)">${esc(t)}</div></div>`).join('');
+}
+function seq() {
+  const A = [['Rex','review@hold-dev'],['OpenRig','daemon :7433'],['Daemon Ledge','openrigGate'],['Ledge Desktop','tableau, île'],['Toi','jde@external']];
+  const X = i => (i * 20 + 10);
+  const M2 = [
+    [0,1,'queue create → jde@external (question) + block sa ligne',0],
+    [1,1,'règles de livraison : notify',0],
+    [2,1,'GET relay/outbox (pull)',0],
+    [1,2,'enveloppe {deliveryId, qitemId, …}',0],
+    [2,1,'POST outbox/ack',0],
+    [2,3,'openrig.board : carte corail + île',1],
+    [4,3,'clic « Fusionner »',1],
+    [3,2,'réponse (message Ledge existant)',1],
+    [2,1,'POST apps/v1/answers/:id',1],
+    [1,1,'question done ; ligne de Rex blocked → pending',0],
+    [1,0,'réveil (nudge)',0],
+    [1,2,'SSE queue.answer_recorded, claimed',0],
+    [2,3,'carte « remise · a repris »',1],
+  ];
+  let h = A.map(([n,s]) => `<div class="actor">${n}<small>${s}</small></div>`).join('');
+  h += M2.map(([a,b,t,co]) => {
+    if (a === b) return `<div class="msg"><span class="self" style="left:calc(${X(a)}% + 8px)">${esc(t)}</span></div>`;
+    const l = Math.min(X(a),X(b)), w = Math.abs(X(a)-X(b));
+    return `<div class="msg"><span class="ln ${b>a?'r':'l'} ${co?'coral':''}" style="left:${l}%;width:${w}%"></span><span class="tx" style="left:${l + w/2}%">${esc(t)}</span></div>`;
+  }).join('');
+  h += A.map((_, i) => `<span class="vl" style="left:${X(i)}%"></span>`).join('');
+  document.getElementById('seq').innerHTML = h;
+}
+
+function render() {
+  document.getElementById('stage').innerHTML = board();
+  document.querySelectorAll('#stage [data-c]').forEach(el => el.onclick = e => { if (e.target.closest('.opt, .mini-act button')) { const b = e.target.closest('.opt'); if (b) { b.parentElement.querySelectorAll('.opt').forEach(o=>o.classList.remove('pick')); b.classList.add('pick'); } return; } sel = el.dataset.c; tab = 'fil'; mode = C.find(c=>c.id===sel).ask ? 'answer' : 'comment'; render(); });
+  document.querySelectorAll('#stage [data-f]').forEach(b => b.onclick = () => { filt = b.dataset.f; render(); });
+  document.querySelectorAll('#stage [data-close]').forEach(b => b.onclick = () => { sel = null; render(); });
+  document.querySelectorAll('#stage [data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+  document.querySelectorAll('#stage [data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; render(); });
+  document.querySelectorAll('#stage .drawer .opt').forEach(b => b.onclick = () => { b.parentElement.querySelectorAll('.opt').forEach(o=>o.classList.remove('pick')); b.classList.add('pick'); });
+}
+render(); states(); evo(); ub(); seq();
+</script></body></html>
