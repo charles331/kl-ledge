@@ -7,7 +7,7 @@ const PC: Projects = { projects: [{ id: 'ledge', name: 'ledge', color: 'blue', d
 const VM: Projects = { projects: [{ id: 'paper', name: 'Paper', color: 'green', description: '', repos: [] }], rules: [] };
 const otto = { id: 'vm:otto', machineId: 'vm', cwd: '/home/c/x', name: 'Otto' } as unknown as Session;
 const kit = { id: 'kit', cwd: '/home/g/y', name: 'Kit' } as unknown as Session;
-const remote = (vm: Projects | null = VM): RemoteFiling & { setRemote: ReturnType<typeof vi.fn> } => ({ remotes: new Map([['vm', vm]]), setRemote: vi.fn() });
+const remote = (vm: Projects | null = VM) => ({ remotes: new Map([['vm', vm]]), setRemote: vi.fn<RemoteFiling['setRemote']>() });
 
 describe('filing with projects of other machines', () => {
   it('another machine\'s project takes only its own sessions, while it sent its projects', () => {
