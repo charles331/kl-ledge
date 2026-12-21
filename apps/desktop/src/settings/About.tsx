@@ -12,6 +12,10 @@ import { installedNotes, releaseUrl } from '../update/notes';
 import { useUpdate } from '../update/store';
 import { openWhatsNew } from '../update/whatsNewView';
 import { openUrl } from '../tauri/bridge';
+import { WHATS_UP_RELEASES } from '../whats-up/releases';
+import { installedWhatsUp } from '../whats-up/seen';
+import { WHATS_UP_PLAY } from '../whats-up/WhatsUp';
+import { openWhatsUp } from '../whats-up/whatsUpView';
 import { Card, Row } from './controls';
 import { UpdatesCard } from './General';
 import type { SettingsContext } from './SettingsPage';
@@ -34,6 +38,7 @@ export function About({ ctx }: { ctx: SettingsContext }): JSX.Element {
   const late = ctx.machines.filter(m => behind(versionOf(m)));
   const latest = update.latest ?? (update.phase.kind === 'current' && update.app ? update.app : c.latestUnknown);
   const updates = ctx.daemonUpdates;
+  const again = installedWhatsUp(update.app, WHATS_UP_RELEASES);
   const stepText = (label: string, step: DaemonStep): string => {
     switch (step.kind) {
       case 'sent': return c.step.sent(label, step.version, step.auto === true);
@@ -74,6 +79,8 @@ export function About({ ctx }: { ctx: SettingsContext }): JSX.Element {
         {update.app && (
           <div className="about-notes">
             <Button size="sm" variant="outline" onClick={() => update.app && openWhatsNew({ mode: 'installed', version: update.app, notes: installedNotes(update.app) })}>{t.whatsNew.open}</Button>
+            {/* « Revoir What's up ? » (docs/mockups/ledge-whats-up.html, state 7): greyed when the installed version has no clip. */}
+            <Button size="sm" variant="outline" disabled={!again} onClick={() => again && openWhatsUp({ show: again, startup: false, notes: { mode: 'installed', version: again.app, notes: installedNotes(again.app) } })}>{WHATS_UP_PLAY}{t.whatsUp.reopen}</Button>
             <Button size="sm" variant="ghost" onClick={() => update.app && openUrl(releaseUrl(update.app))}>{t.whatsNew.release}</Button>
           </div>
         )}

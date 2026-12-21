@@ -1643,6 +1643,19 @@ export const fr = {
     skipped: (from: string) => `Vous veniez de Ledge ${from} : les notes des versions intermédiaires sont sur les releases GitHub.`,
     release: 'Release GitHub', all: 'Toutes les releases', later: 'Plus tard', update: 'Mettre à jour', open: 'Nouveautés'
   },
+  /** « What's up ? » (docs/mockups/ledge-whats-up.html): the release's clips at the first start after an update, and « Revoir ». */
+  whatsUp: {
+    title: 'What’s up ?',
+    since: (n: number, from: string) => n === 1 ? `Une nouveauté depuis la ${from}` : `${n} nouveautés depuis la ${from}`,
+    skipped: (from: string, to: string, n: number) => `Tu passes de la ${from} à la ${to} · ${plural(n, `${n} nouveauté`, `${n} nouveautés`)}`,
+    count: (n: number) => n === 1 ? 'Une nouveauté' : `${n} nouveautés`,
+    inRelease: 'Dans cette version', position: (i: number, n: number) => `${i} sur ${n}`,
+    close: 'Fermer (Échap)', play: 'Lire (Espace)', pause: 'Pause (Espace)', playBig: 'Lire', seek: 'Avancer dans la vidéo',
+    unreadable: 'La vidéo ne se lit pas', unreadableBody: (file: string) => `Le fichier ${file} manque ou ne se lit pas ici. Le texte ci-dessous dit l’essentiel.`,
+    keep: 'Ne plus afficher pour cette version', notes: 'Notes de version',
+    prev: 'Précédente', prevTitle: 'Précédente (←)', skip: 'Passer', next: 'Suivant', nextTitle: 'Suivante (→)', finish: 'Terminer', finishTitle: 'Fermer', closeOne: 'Fermer',
+    reopen: 'Revoir What’s up ?', palette: 'What’s up ? — revoir les nouveautés', paletteHint: (v: string, n: number) => `${v} · ${plural(n, `${n} vidéo`, `${n} vidéos`)}`
+  },
   /** The detached Atelier (#21): its own window, beside the session the main window keeps. */
   detached: {
     detach: 'Détacher l’Atelier', detachTitle: 'Ouvrir l’Atelier dans sa propre fenêtre',
