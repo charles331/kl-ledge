@@ -1305,7 +1305,9 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         const key = (id: string) => remoteProjectKey(r.machine, id);
         const own = (s: Session) => { const k = projectIdOf(s); return k?.startsWith(`${r.machine}:`) ? k.slice(r.machine.length + 1) : null; };
         return <ProjectDialog key={`${nav.modal.edit}|${nav.modal.delete ? 'delete' : ''}|${nav.modal.addFolder ? 'add' : ''}`} edit={r.id} startDeleting={nav.modal.delete} addFolder={nav.modal.addFolder}
-          projects={fleetProj.remotes.get(r.machine) ?? null} sessions={sessions} machines={machines} client={fleetClient} paused={nav.paused}
+          projects={fleetProj.remotes.get(r.machine) ?? null} paused={nav.paused} client={fleetClient}
+          // Only that machine: a folder, a scan or a session of another machine has no place in its projects (review, constat 1).
+          sessions={sessions.filter(s => s.machineId === r.machine)} machines={machines.filter(m => m.id === r.machine)}
           fleet={{ setProjects: next => fleet.setRemoteProjects(r.machine, next) }} projectIdOf={own} livesOn={r.label}
           onMessage={fn => fleet.onMachineMessage((machine, m) => { if (machine === r.machine) fn(m); })}
           notify={notify} onClose={close} onSaved={(id, created, filed) => projectSaved(key(id), created, filed)}
