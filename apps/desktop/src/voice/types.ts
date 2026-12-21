@@ -52,6 +52,7 @@ export interface DeviceInfo { id: string; name: string }
 export type VoicePhase = 'idle' | 'loading' | 'listening' | 'transcribing' | 'error';
 export type VoiceError = 'engine' | 'model-missing' | 'no-device' | 'mic-blocked';
 
-export interface VoiceStateEvent { phase: VoicePhase; error?: VoiceError; detail?: string }
-export interface VoicePartial { stable: string; tail: string }
-export interface VoiceFinal { text: string }
+/** `session` is the id `voice_start` answered, on the events that belong to one dictation; absent on the engine's own. */
+export interface VoiceStateEvent { phase: VoicePhase; error?: VoiceError; detail?: string; session?: number }
+export interface VoicePartial { stable: string; tail: string; session?: number }
+export interface VoiceFinal { text: string; session?: number }

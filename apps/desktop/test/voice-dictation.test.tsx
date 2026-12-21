@@ -353,4 +353,45 @@ describe('useDictation', () => {
     expect(el.value).toBe('Bonjour');
     expect(dict.reply!).toMatchObject({ state: 'error', error: 'no-device' });
   });
+
+  it('Escape during the final pass, then a new dictation: the cancelled text never lands in it', async () => {
+    bridge.voiceStart.mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+    const el = await mount('Bonjour');
+    ctrlSpace(el);
+    await flush();
+    emit('partial', { stable: 'ancien', tail: '', session: 1 });
+    release();
+    emit('state', { phase: 'transcribing', session: 1 });
+    fireEvent.keyDown(el, { key: 'Escape' });
+    expect(el.value).toBe('Bonjour');
+    ctrlSpace(el);
+    // The old pass's final may come before the shell answers the new start, or after.
+    emit('final', { text: 'ancien texte', session: 1 });
+    await flush();
+    emit('final', { text: 'ancien texte', session: 1 });
+    emit('state', { phase: 'idle', session: 1 });
+    expect(el.value).toBe('Bonjour');
+    expect(dict.reply!.state).toBe('listening');
+    emit('partial', { stable: 'nouveau', tail: '', session: 2 });
+    expect(el.value).toBe('Bonjour nouveau');
+    release();
+    emit('final', { text: 'nouveau', session: 2 });
+    emit('state', { phase: 'idle', session: 2 });
+    expect(el.value).toBe('Bonjour nouveau');
+    expect(dict.reply!.state).toBe('idle');
+  });
+
+  it('a session the shell opens after the field let it go is cancelled, not left listening', async () => {
+    let answer: (id: number) => void = () => {};
+    bridge.voiceStart.mockReturnValueOnce(new Promise<number>(r => { answer = r; }));
+    const el = await mount('Bonjour');
+    ctrlSpace(el);
+    fireEvent.keyDown(el, { key: 'Escape' });
+    expect(bridge.voiceCancel).toHaveBeenCalledTimes(1);
+    answer(7);
+    await flush();
+    expect(bridge.voiceCancel).toHaveBeenCalledTimes(2);
+    emit('partial', { stable: 'fantôme', tail: '', session: 7 });
+    expect(el.value).toBe('Bonjour');
+  });
 });

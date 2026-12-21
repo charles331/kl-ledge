@@ -47,6 +47,12 @@ export interface DictationOptions {
  */
 let owner: object | null = null;
 
+/**
+ * Sessions a field let go of (cancelled, or ended) whose late events must reach no field: the shell may still send the
+ * final of a pass that ran when Escape was pressed, after the next dictation began.
+ */
+const abandoned = new Set<number>();
+
 export interface Combo { ctrl: boolean; alt: boolean; shift: boolean; meta: boolean; key: string }
 
 const MODIFIERS: Record<string, keyof Omit<Combo, 'key'>> = { ctrl: 'ctrl', control: 'ctrl', alt: 'alt', shift: 'shift', meta: 'meta', win: 'meta', cmd: 'meta' };
@@ -124,6 +130,10 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   const submitAfter = useRef(false);
   const [failed, setFailed] = useState<VoiceError | undefined>(undefined);
   const [ends, setEnds] = useState<'release' | 'click'>('release');
+  /** The shell's id for this field's session: undefined until `voice_start` answers, null when it refused. */
+  const sid = useRef<number | null | undefined>(undefined);
+  /** Bumped at each begin and drop, so a `voice_start` answer that comes after its session ended is recognised. */
+  const attempt = useRef(0);
   const combo = useMemo(() => parseCombo(prefs.holdKey), [prefs.holdKey]);
 
   // Only the configured model matters: a download of the other one (a switch) leaves dictation on the current model.
@@ -156,6 +166,9 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   };
 
   const drop = () => {
+    if (typeof sid.current === 'number') abandoned.add(sid.current);
+    sid.current = undefined;
+    attempt.current++;
     range.current = null;
     if (owner === me) owner = null;
     held.current = null;
@@ -187,7 +200,16 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
     setFailed(undefined);
     setPartial({ stable: '', tail: '' });
     setSession(true);
-    voiceStart();
+    const ticket = ++attempt.current;
+    sid.current = undefined;
+    void Promise.resolve(voiceStart()).then(id => {
+      if (typeof id !== 'number') { if (attempt.current === ticket) sid.current = null; return; }
+      if (attempt.current === ticket) { sid.current = id; return; }
+      // The field let this session go before the shell opened it (Escape while it waited for the previous final pass):
+      // its microphone would stay open with no one listening.
+      abandoned.add(id);
+      if (owner === null) voiceCancel();
+    });
     return true;
   };
 
@@ -254,10 +276,14 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   handlers.current = { showPartial, insertFinal, onState };
 
   useEffect(() => {
+    // An event marked with a session is this field's only when that session is the one it waits on (or the shell has
+    // not answered `voice_start` yet) and was not let go; unmarked events are the engine's and reach the owner.
+    const ours = (session?: number) => owner === me && (session === undefined
+      || (!abandoned.has(session) && (typeof sid.current !== 'number' || sid.current === session)));
     const offs = [
-      onVoice('partial', p => { if (owner === me) handlers.current.showPartial(p); }),
-      onVoice('final', f => { if (owner === me) handlers.current.insertFinal(f.text); }),
-      onVoice('state', s => { if (owner === me) handlers.current.onState(s.phase, s.error); }),
+      onVoice('partial', p => { if (ours(p.session)) handlers.current.showPartial(p); }),
+      onVoice('final', f => { if (ours(f.session)) handlers.current.insertFinal(f.text); }),
+      onVoice('state', s => { if (ours(s.session)) handlers.current.onState(s.phase, s.error); }),
     ];
     return () => {
       offs.forEach(off => off());

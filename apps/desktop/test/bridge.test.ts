@@ -10,7 +10,7 @@ const events = vi.hoisted(() => ({ listen: vi.fn(), unlisten: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: events.listen }));
 const notification = vi.hoisted(() => ({ isPermissionGranted: vi.fn(), requestPermission: vi.fn(), sendNotification: vi.fn() }));
 vi.mock('@tauri-apps/plugin-notification', () => notification);
-import { foregroundIsTerminal, onVoice, openMicPrivacy, openPty, setTrayLabels, showToast, voiceAvailable, voiceConfigure, voiceDeleteModel, voiceDevices, voiceDownload, voiceMeter, voiceProbe, voiceStatus } from '../src/tauri/bridge';
+import { foregroundIsTerminal, onVoice, openMicPrivacy, openPty, setTrayLabels, showToast, voiceAvailable, voiceConfigure, voiceDeleteModel, voiceDevices, voiceDownload, voiceMeter, voiceProbe, voiceStart, voiceStatus } from '../src/tauri/bridge';
 
 const inTauri = () => { (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}; };
 afterEach(() => { channels.length = 0; delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__; vi.clearAllMocks(); });
@@ -142,6 +142,16 @@ describe('local dictation', () => {
     core.invoke.mockResolvedValueOnce({ gpu: null, freeBytes: 1, needBytes: 2, metered: false, folder: 'C:\\m' });
     expect((await voiceProbe('turbo'))?.needBytes).toBe(2);
     expect(core.invoke).toHaveBeenCalledWith('voice_probe', { model: 'turbo' });
+  });
+
+  it('voiceStart resolves to the session id the shell answers, null when it refused or outside the app', async () => {
+    expect(await voiceStart()).toBeNull();
+    inTauri();
+    core.invoke.mockResolvedValueOnce(4).mockResolvedValueOnce(null).mockRejectedValueOnce('boom');
+    expect(await voiceStart()).toBe(4);
+    expect(await voiceStart()).toBeNull();
+    expect(await voiceStart()).toBeNull();
+    expect(core.invoke).toHaveBeenCalledWith('voice_start', undefined);
   });
 
   it('voiceDownload maps the action to its command', async () => {

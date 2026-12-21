@@ -95,9 +95,10 @@ export async function voiceUnload(): Promise<void> {
   await invoke('voice_unload').catch(() => {});
 }
 
-export function voiceStart(): void {
-  if (!isTauri()) return;
-  void invoke('voice_start').catch(() => {});
+/** Starts a dictation; resolves to the session id its events carry, or null when the shell refused (an error event says why). */
+export async function voiceStart(): Promise<number | null> {
+  if (!isTauri()) return null;
+  return invoke<number | null>('voice_start').catch(() => null);
 }
 
 export function voiceStop(): void {
