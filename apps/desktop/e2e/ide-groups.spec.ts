@@ -115,6 +115,7 @@ test('Review Focus 2: Otto\'s tab dragged from A to B keeps its draft and its sc
   await boot(page);
   await open(page, 'Otto');
   // A holds Otto alone (the Atelier, open at start, closed).
+  await tabs(page).filter({ hasText: 'Atelier' }).hover(); // Atelier (#167): a pill behind shows its × under the pointer only.
   await tabs(page).filter({ hasText: 'Atelier' }).locator('.dv-default-tab-action').click();
   await expect(tabs(page)).toHaveCount(1);
   // B: split right, then Nova opened there.
