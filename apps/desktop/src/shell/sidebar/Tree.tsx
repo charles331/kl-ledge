@@ -172,12 +172,12 @@ interface RowApi {
 }
 
 /** An agent's row (a principal, or one of its subagents with `helper`). Memo: a daemon push redraws only the rows whose session,
- *  place or state in the tree changed, where it redrew all of them (#126). `minute` refreshes the « 12 min » of a row nothing
- *  else redraws, as the tree's own render did. */
-const AgentRow = memo(function AgentRow({ s, helper, depth, treeKey, selected, picked, editing, open, tabIndex, canDrag, lifted, mark, skin, byBranch, near, clockTip, api }: {
+ *  place or state in the tree changed, where it redrew all of them (#126). `when` is its « 12 min », worked out by the tree
+ *  on each of its renders, so the row is drawn again the moment its own label changes, as when the tree drew every row. */
+const AgentRow = memo(function AgentRow({ s, helper, depth, treeKey, selected, picked, editing, open, tabIndex, canDrag, lifted, mark, skin, byBranch, near, clockTip, when, api }: {
   s: Session; helper: Helper | undefined; depth: number; treeKey: string; selected: boolean; picked: boolean;
   editing: { session: Session; outdated: string | null } | null; open: boolean; tabIndex: number; canDrag: boolean; lifted: boolean;
-  mark: 'before' | 'after' | null; skin: boolean; byBranch: boolean; near: number | undefined; clockTip: string | undefined; minute: number; api: RowApi;
+  mark: 'before' | 'after' | null; skin: boolean; byBranch: boolean; near: number | undefined; clockTip: string | undefined; when: string; api: RowApi;
 }): JSX.Element {
   const { t } = useI18n();
   const subs = helper ? [] : liveHelpers(s);
@@ -218,7 +218,7 @@ const AgentRow = memo(function AgentRow({ s, helper, depth, treeKey, selected, p
         </button>}
         {subs.length > 0 && !open && <span className={cls('st-kids', atWork > 0 && 'on')} title={atWork > 0 ? t.side.kidsWorking(subs.length, atWork) : t.side.kids(subs.length)}>
           {atWork > 0 && <i className="st-kids-spin" aria-hidden="true" />}{subs.length}</span>}
-        <span className={cls('st-time', waiting && timeClass)}>{skin && waiting && !helper && !s.offline ? <span className="at-tag">{t.side.waitTag[s.state === 'waiting_permission' ? 'approval' : s.state === 'waiting_input' ? 'question' : 'error']}</span> : s.offline ? t.side.offline : shortWhen(s.lastActivityAt, t.list.when.units, t.list.when.now)}</span>
+        <span className={cls('st-time', waiting && timeClass)}>{skin && waiting && !helper && !s.offline ? <span className="at-tag">{t.side.waitTag[s.state === 'waiting_permission' ? 'approval' : s.state === 'waiting_input' ? 'question' : 'error']}</span> : s.offline ? t.side.offline : when}</span>
         <span className="st-acts">
           <button type="button" tabIndex={-1} aria-label={t.side.terminalOne(name)} title="Terminal · T" onClick={() => api.terminal(s)}><Icon d={SHELL_ICONS.terminal} size={13} /></button>
           {!helper && <button type="button" tabIndex={-1} aria-label={t.side.archiveOne(s.name)} title={`${t.manage.menu.archive} · E`} onClick={() => api.archive(s.id)}><Icon d={SHELL_ICONS.archive} size={13} /></button>}
@@ -385,8 +385,6 @@ export function Tree(p: {
     },
     drop: (e, id) => { const r = live.current.ro; if (!r.accepts('session', id) || !r.mark) return; e.preventDefault(); r.drop(r.mark); }
   }).current;
-  // « 12 min » counts in minutes: a row nothing else redraws gets its new time once the minute has turned.
-  const minute = Math.floor(Date.now() / 60_000);
 
   const reveal = (key: string) => {
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -484,7 +482,7 @@ export function Tree(p: {
     const row = (
       <AgentRow key={treeKey} s={s} helper={helper} depth={depth} treeKey={treeKey} selected={selected} picked={!helper && p.picked.has(s.id)}
         editing={editing} open={open} tabIndex={tabOf(treeKey)} canDrag={canDrag} lifted={ro.dragged?.kind === 'session' && ro.dragged.id === s.id}
-        mark={mark} skin={skin} byBranch={p.byBranch} near={p.near} clockTip={helper ? undefined : p.clock?.(s)?.tip} minute={minute} api={api} />
+        mark={mark} skin={skin} byBranch={p.byBranch} near={p.near} clockTip={helper ? undefined : p.clock?.(s)?.tip} when={shortWhen(s.lastActivityAt, t.list.when.units, t.list.when.now)} api={api} />
     );
     return [row, ...(open ? subs.flatMap(h => agentRows(s, depth + 1, s.id, h)) : [])];
   };
