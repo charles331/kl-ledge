@@ -7,6 +7,10 @@ description = "Voice dictation for Ledge Desktop: model catalogue, text helpers 
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+# Default features give rustls, so neither Windows nor Linux CI needs OpenSSL; the proxy comes from the environment.
+ureq = "3"
+sha2 = "0.11"
+fs4 = "1"
 
 [dev-dependencies]
 serde_json = "1"
