@@ -410,7 +410,7 @@
 <!-- 1 · The board -->
 <section class="part" id="p1">
   <h2>1 · Le tableau proposé (cliquable)</h2>
-  <p class="cap">Quatre colonnes de statut : <b>En attente · À toi · En cours · Livré</b>, une ligne par mission. Les cartes ne montrent que l'essentiel : leur type, leur titre, ce qu'elles attendent, qui les tient. Clique une carte : son tiroir montre le fil avec les options de réponse, les preuves et l'historique.</p>
+  <p class="cap">Quatre colonnes de statut : <b>À toi · En attente · En cours · Livré</b>, une ligne par mission, rangées de ce qui te demande le plus à ce qui ne te demande rien. Les cartes ne montrent que l'essentiel : leur type, leur titre, ce qu'elles attendent, qui les tient. Clique une carte : son tiroir montre le fil avec les options de réponse, les preuves et l'historique.</p>
   <div class="ide v">
     <div class="tb">
       <span class="lights"><i></i><i></i><i></i></span><span class="brand">Ledge</span>
@@ -443,15 +443,15 @@
   <h2>2 · Les colonnes, et d'où Ledge les lit</h2>
   <p class="cap">La colonne vient de l'état OpenRig de la dernière ligne de la chaîne. Une carte change de colonne quand cet état change : elle passe en « À toi » quand une question l'attend, revient en « En cours » quand tu as répondu.</p>
   <div class="grid4">
+    <div class="box" style="border-color:color-mix(in srgb,var(--coral) 45%,var(--line))"><h4 style="color:var(--coral)">À toi</h4>Quelqu'un attend ta réponse.<ul>
+      <li><b>Question / décision</b> : ligne vers <code>jde@external</code> (<code>humanIntent</code>), la ligne de travail bloquée dessus.</li>
+      <li><b>Autorisation</b> : un siège arrêté sur une demande de permission (escalade).</li>
+      <li><b>Choix d'équipe</b> : Max propose une équipe pour ta demande (tag <code>ledge-goal:</code>).</li></ul></div>
     <div class="box"><h4>En attente</h4>Le travail ne peut pas avancer, et ce n'est pas à toi d'agir.<ul>
       <li><b>Bloquée</b> : <code>state = blocked</code>, <code>blockedOn</code> = une autre ligne (la carte la nomme).</li>
       <li><b>Attente prévue</b> : bloquée sur <code>external:&lt;quoi&gt;</code> avec un réveil (HELD).</li>
       <li><b>Lâchée</b> : travail ouvert, siège inactif (PARKED, <code>rig parked</code>), en rouge.</li>
       <li>Une ligne <code>pending</code> que personne n'a encore prise.</li></ul></div>
-    <div class="box" style="border-color:color-mix(in srgb,var(--coral) 45%,var(--line))"><h4 style="color:var(--coral)">À toi</h4>Quelqu'un attend ta réponse.<ul>
-      <li><b>Question / décision</b> : ligne vers <code>jde@external</code> (<code>humanIntent</code>), la ligne de travail bloquée dessus.</li>
-      <li><b>Autorisation</b> : un siège arrêté sur une demande de permission (escalade).</li>
-      <li><b>Choix d'équipe</b> : Max propose une équipe pour ta demande (tag <code>ledge-goal:</code>).</li></ul></div>
     <div class="box"><h4>En cours</h4>Un siège tient la ligne (<code>claimed</code> / <code>in-progress</code>).<ul>
       <li>L'étiquette dit l'étape (Spec, Dev, Relecture), déduite du rôle du siège.</li>
       <li>Le point vert pulse quand le siège travaille (<code>activity = working</code>).</li></ul></div>
@@ -649,7 +649,7 @@
 <section class="part notes" id="p10">
   <h3>10 · Ce qu'il te reste à trancher</h3>
   <ul>
-    <li><b>D1 · Colonnes :</b> En attente · À toi · En cours · Livré, une ligne par mission, sans bande « À toi ». <i>Choisi.</i></li>
+    <li><b>D1 · Colonnes :</b> À toi · En attente · En cours · Livré, une ligne par mission, sans bande « À toi ». <i>Choisi.</i></li>
     <li><b>D2 · Une carte par chaîne</b> (et non par ligne de file), les questions accrochées à la carte qu'elles bloquent. <i>Recommandé.</i></li>
     <li><b>D3 · Gestes de déblocage permis à Ledge :</b> réveiller, réassigner, lever une attente, annuler, répondre à une permission de siège (« une fois » / « refuser », jamais « ne plus demander »). Lesquels gardes-tu ?</li>
     <li><b>D4 · Cible par défaut d'une nouvelle demande :</b> Max (il choisit l'équipe) avec « me demander avant de lancer une équipe » coché. <i>Recommandé.</i></li>
@@ -660,9 +660,9 @@
 </section>
 <script>
 
-const PH = [['En attente','bloquée, prévue, lâchée'],['À toi','question, décision'],['En cours','quelqu\'un y travaille'],['Livré','fini']];
+const PH = [['À toi','question, décision'],['En attente','bloquée, prévue, lâchée'],['En cours','quelqu\'un y travaille'],['Livré','fini']];
 const STAGE = ['Nouvelle','Spec','Dev','Relecture','Livrée'];
-const col = c => ({ blk: 0, held: 0, parked: 0, mine: 1, run: 2, done: 3 })[c.st];
+const col = c => ({ mine: 0, blk: 1, held: 1, parked: 1, run: 2, done: 3 })[c.st];
 const M = {
   n: { name: 'Demandes sans équipe', rig: 'kernel', slices: [], seats: 'Max' },
   m1: { name: 'Hold · lot 1', rig: 'hold-dev', slices: [['spec','done'],['miniatures','active'],['tests','blocked'],['watcher','draft']], seats: 'Nova, Otto, Rex, Ada' },
@@ -729,7 +729,7 @@ function board() {
   const mine = C.filter(c => c.st === 'mine');
   const _unused = `<div class="mine-strip"><span class="lbl">À toi · ${mine.length}</span>${mine.map(c => `<span class="mchip" data-c="${c.id}"><span class="k">${c.perm?'autorisation':c.m==='n'?'équipe':'question'}</span>${esc(c.ask[0])}</span>`).join('')}</div>`;
   const bar = `<div class="bbar"><button class="chip on">Toutes les missions ▾</button><span class="fill"></span><button class="chip">Masquer les livrées</button><button class="btn p" style="margin-left:6px">+ Nouvelle demande</button></div>`;
-  let grid = PH.map(([p,s], i) => `<div class="bh" ${i===1?'style="color:var(--coral)"':''}>${p}<span class="n">${C.filter(c=>col(c)===i).length}</span><small>${s}</small></div>`).join('');
+  let grid = PH.map(([p,s], i) => `<div class="bh" ${i===0?'style="color:var(--coral)"':''}>${p}<span class="n">${C.filter(c=>col(c)===i).length}</span><small>${s}</small></div>`).join('');
   for (const [mk, m] of Object.entries(M)) {
     const cs = C.filter(c => c.m === mk);
     const n = cs.filter(c => c.st === 'mine').length;
