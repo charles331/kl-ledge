@@ -1,6 +1,6 @@
 # 0005 — Ledge follows the release contract shared with Berth and Hold
 
-Status: proposed (2026-12-21), in pull request kl-ledge/ledge#173. Accepted once it is merged. The source of the release notes (the tag's text or a `CHANGELOG.md`) is left open, waiting for the owner's decision.
+Status: accepted (2026-12-21), merged in kl-ledge/ledge#173. The source of the release notes (the tag's text or a `CHANGELOG.md`) is left open, waiting for the owner's decision.
 
 ## Context
 

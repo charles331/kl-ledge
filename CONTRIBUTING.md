@@ -87,7 +87,28 @@ Dependabot's weekly pull requests (one per ecosystem, minor and patch updates) g
 also needs a release dry run, the only build of Ledge Desktop. Tauri is not among them: its Rust crates and its
 `@tauri-apps/*` packages must share their major.minor, so a Tauri bump moves both lockfiles in one pull request.
 
-## Versions and releases
+## Releasing
+
+Only with the owner's go. The contract is the one Berth and Hold follow ([ADR 0005](docs/adr/0005-shared-release-contract.md)).
+
+1. On an up-to-date `main`, check that every user-facing feature since the previous final release has its « What's up ? »
+   clip in `docs/whats-up/<x.y.z>/` (`AGENTS.md`, « What's up ? » video). A release of fixes only has none.
+2. When the release carries Rust or Cargo changes, run the dry run on `main` first:
+   `gh workflow run release.yml -R kl-ledge/ledge --ref main`, and wait for it to pass. `ci.yml` does not build the
+   Windows app.
+3. On a branch, run `pnpm version:set <x.y.z>` and commit `chore: release vX.Y.Z`. Open the pull request, let CI pass,
+   and merge it.
+4. Tag that commit of `main` with an annotated tag: `git tag -a vX.Y.Z --cleanup=verbatim`. The subject is the release
+   title, the body the French notes the GitHub release and Desktop's « Quoi de neuf » show. Then
+   `git push kl vX.Y.Z`.
+5. Watch `release.yml`. It refuses a tag that differs from `packages/ledge/package.json`, publishes npm, then the
+   GitHub release with the signed installer and `latest-desktop.json`, reads that manifest back and checks its
+   installer URL, and fast-forwards `production` for Railway.
+6. A failed run after npm published is never fixed by moving the tag: cut the next patch release.
+
+A tag with a `-` makes a pre-release (below): same steps, the repository stays at `X.Y.Z`.
+
+### Versions and releases
 
 - A release starts with a pull request `chore: release vX.Y.Z` that runs `pnpm version:set X.Y.Z`. Once it is merged,
   the owner pushes the annotated tag `vX.Y.Z` on that commit of main: its subject is the release title, its body the
