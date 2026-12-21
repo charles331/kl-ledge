@@ -64,6 +64,23 @@ export interface FleetOptions {
   recordClones?: boolean;
 }
 
+/** The first folder, rule, placement or exclusion of `next` (a project state of `machine`, qualified) on another machine that
+ *  `before` (what that machine last sent) did not hold already; null when none. */
+function foreignTo(machine: string, next: Projects, before: Projects | null): { machine: string; path: string } | null {
+  const key = (x: { machine: string }, rest: string) => `${x.machine}\u0000${rest}`;
+  const held = new Set<string>();
+  for (const p of before?.projects ?? []) { for (const r of p.repos) held.add(key(r, r.path)); for (const e of p.excluded ?? []) held.add(key(e, e.path)); }
+  for (const r of before?.rules ?? []) held.add(key(r, r.path));
+  for (const x of before?.sessions ?? []) held.add(key(x, x.session));
+  const entries = [
+    ...next.projects.flatMap(p => [...p.repos.map(r => ({ x: r, k: r.path })), ...(p.excluded ?? []).map(e => ({ x: e, k: e.path }))]),
+    ...next.rules.map(r => ({ x: r, k: r.path })),
+    ...(next.sessions ?? []).map(x => ({ x, k: x.session }))
+  ];
+  const stray = entries.find(({ x, k }) => x.machine !== machine && !held.has(key(x, k)));
+  return stray ? { machine: stray.x.machine, path: stray.k } : null;
+}
+
 /** An app-owned connection per host. No command is broadcast; a missing owner fails closed. */
 export function createFleetClient(config: MachineConfig[], makeClient = createDaemonClient, opts: FleetOptions = {}): DaemonClient {
   const prefix = opts.prefix ?? 'ledge';
@@ -859,6 +876,10 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
         const p = peers.get(machine);
         if (machine === 'local' || !p || !available(p)) throw Object.assign(new Error(`${machine} is not connected`), { name: 'DaemonOffline' });
         if (remoteView.get(machine)?.status !== 'online') throw Object.assign(new Error(`Update the Ledge daemon of ${machine}: it does not know projects`), { name: 'DaemonOutdated' });
+        // Only that machine's folders, rules and placements may be added there: another machine's (this PC's `local` above all)
+        // would come back to it as its own. What it already held on its own other machines stays.
+        const stray = foreignTo(machine, next, remoteSeen.get(machine)?.projects ?? null);
+        if (stray) throw Object.assign(new Error(`${stray.path} is not on ${machine}: a project of ${machine} only takes its folders`), { name: 'ForeignFolder' });
         p.client.send({ type: 'projects.set', projects: valid });
       },
       orderSessions(project, ids) {

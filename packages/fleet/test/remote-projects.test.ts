@@ -73,6 +73,22 @@ describe('the fleet reads and writes the projects of other machines', () => {
     expect(() => api.fleet!.setRemoteProjects('vm', { projects: [{ ...PAPER, name: ' ' }], rules: [] })).toThrow();
     expect(() => api.fleet!.setRemoteProjects('local', q)).toThrow(expect.objectContaining({ name: 'DaemonOffline' }));
   });
+  it('setRemoteProjects refuses a folder, rule or placement of another machine, keeping what that machine already held (review)', () => {
+    const { api, vm } = setup();
+    const own: Projects = { ...vmState, projects: [{ ...PAPER, repos: [...PAPER.repos, { machine: 'pc', path: '/its/pc' }] }] };
+    vm.emit(snap('vm')); vm.emit({ type: 'projects', projects: own });
+    const q = api.fleet!.remoteProjects().get('vm')!.projects!;
+    const paper = q.projects[0]!;
+    const refused = (next: Projects) => expect(() => api.fleet!.setRemoteProjects('vm', next)).toThrow(expect.objectContaining({ name: 'ForeignFolder' }));
+    refused({ ...q, projects: [{ ...paper, repos: [...paper.repos, { machine: 'local', path: '/home/pc/app' }] }] });
+    refused({ ...q, projects: [{ ...paper, repos: [...paper.repos, { machine: 'nas', path: '/srv' }] }] });
+    refused({ ...q, rules: [...q.rules, { machine: 'local', path: '/home/pc/x', project: 'paper' }] });
+    refused({ ...q, sessions: [...q.sessions!, { machine: 'local', session: 'pim', project: 'paper' }] });
+    expect(sets(vm)).toEqual([]);
+    // Its own folders, and the one it held on its own other machine, go.
+    api.fleet!.setRemoteProjects('vm', { ...q, projects: [{ ...paper, repos: [...paper.repos, { machine: 'vm', path: '/home/c/new' }] }] });
+    expect(sets(vm)).toHaveLength(1);
+  });
 });
 
 const LEDGE: Project = { id: 'ledge', name: 'ledge', color: 'blue', description: '', repos: [{ machine: 'local', path: '/w/ledge', origin: 'github.com/kl/ledge' }] };
