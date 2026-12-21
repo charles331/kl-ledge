@@ -401,7 +401,7 @@ Ledge has two halves: the `ledge` CLI and its daemon in WSL2, and Ledge Desktop 
 | Side | Requirements |
 | --- | --- |
 | WSL2 | A Linux distribution with `systemd=true` in `/etc/wsl.conf`, Git, Node 22.13+, pnpm, tmux, and at least one agent: Claude Code, Codex, Cursor Agent or Antigravity CLI. No root needed. |
-| Windows | Windows 10 or 11 and Windows Terminal. WebView2 is already there on Windows 11; the installer fetches it otherwise. To build the installer yourself: Git, Node, pnpm and Rust stable with the MSVC toolchain (the Visual Studio C++ Build Tools). |
+| Windows | Windows 10 or 11 and Windows Terminal. WebView2 is already there on Windows 11; the installer fetches it otherwise. To build the installer yourself: Git, Node, pnpm and Rust stable with the MSVC toolchain (the Visual Studio C++ Build Tools), plus, for dictation's engine, CMake, LLVM (libclang) and the Vulkan SDK 1.4.341.1 exactly (see below). |
 
 Get pnpm with `corepack enable` on either side if it is missing.
 
@@ -428,15 +428,28 @@ Download `Ledge.Desktop_<version>_x64-setup.exe` from the [latest release](https
 
 Or build it yourself. Clone the repository a second time, on the Windows disk, in PowerShell. Do not build from the `\\wsl$` path: `node_modules` must be the Windows one.
 
+Dictation runs whisper.cpp, which Cargo compiles with CMake, its Vulkan shaders included. That needs:
+
+- the Visual Studio C++ Build Tools, built from a developer shell (`Launch-VsDevShell.ps1 -Arch amd64 -HostArch amd64`, or « Developer PowerShell for VS »), so `cl`, `link` and the Ninja that ships with them are on `PATH`;
+- CMake (`winget install Kitware.CMake`);
+- LLVM for libclang (`winget install LLVM.LLVM`), with `LIBCLANG_PATH` pointing to its `bin`;
+- the Vulkan SDK **1.4.341.1**, not a newer one: whisper-rs-sys 0.15.0's shaders fail to compile with 1.4.370's optimizer. Several SDKs can sit side by side under `C:\VulkanSDK`; point `VULKAN_SDK` at this one for the build only;
+- `CMAKE_GENERATOR=Ninja`: the Visual Studio generator hits MSBuild's path limit inside the shader generator;
+- a short `CARGO_TARGET_DIR`: under `$HOME\Workspace\ledge\target\release` the shader generator's CMake files pass Windows' 260-character path limit.
+
 ```powershell
 git clone https://github.com/kl-ledge/ledge.git $HOME\Workspace\ledge
 cd $HOME\Workspace\ledge
 pnpm install --frozen-lockfile
+$env:VULKAN_SDK = 'C:\VulkanSDK\1.4.341.1'
+$env:LIBCLANG_PATH = 'C:\Program Files\LLVM\bin'
+$env:CMAKE_GENERATOR = 'Ninja'
+$env:CARGO_TARGET_DIR = "$env:LOCALAPPDATA\Temp\v"
 cd apps\desktop
 pnpm tauri build
 ```
 
-The installer lands in `target\release\bundle\nsis\Ledge Desktop_<version>_x64-setup.exe`. Without the updater's signing key, build with `pnpm tauri build --config nosign.json`, where `nosign.json` holds `{"bundle":{"createUpdaterArtifacts":false}}`.
+The installer lands in `$env:CARGO_TARGET_DIR\release\bundle\nsis\Ledge Desktop_<version>_x64-setup.exe`. It needs neither Vulkan nor the Visual C++ redistributable on the PC that installs it: `vulkan-1.dll` is delay-loaded, and `.cargo/config.toml` links the C and C++ runtimes in. `dumpbin /dependents $env:CARGO_TARGET_DIR\release\ledge-desktop.exe` lists `vulkan-1.dll` under the delay-load dependencies only, and no `MSVCP140.dll` or `VCRUNTIME140.dll`; the release workflow checks the same. Without the updater's signing key, build with `pnpm tauri build --config nosign.json`, where `nosign.json` holds `{"bundle":{"createUpdaterArtifacts":false}}`.
 
 ### 3. Install Ledge Desktop on Windows
 

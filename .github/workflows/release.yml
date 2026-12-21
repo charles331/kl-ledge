@@ -174,9 +174,42 @@ jobs:
           $got = (rustc --version)
           $got
           if ($got -notmatch "^rustc $([regex]::Escape($want)) ") { throw "rustc is not $want" }
+      # whisper.cpp's Vulkan shader generator nests its CMake try-compile deep enough under target\release\build to pass
+      # Windows' 260-character path limit: Cargo builds into a short folder next to the checkout instead. Tauri finds
+      # its output there too (bundle\nsis below), as it asks Cargo where the target folder is.
+      - name: Use a short target folder
+        run: |
+          $dir = Join-Path (Resolve-Path ..).Path 't'
+          "CARGO_TARGET_DIR=$dir" >> $env:GITHUB_ENV
+          "target folder: $dir"
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: .
+          workspaces: '. -> ../t'
+      # The dictation engine (whisper.cpp through whisper-rs-sys, `engine` feature of crates/ledge-voice) compiles its
+      # Vulkan shaders with the SDK's glslc. Pinned: whisper-rs-sys 0.15.0's shaders fail to build with the SDK 1.4.370's
+      # stricter optimizer ("RoundingModeRTE execution mode must not be specified multiple times"); 1.4.341.1 builds them.
+      - name: Install the Vulkan SDK
+        uses: jakoch/install-vulkan-sdk-action@a1ad645e5ad5074820eecac037d488aa236da65c # v1.8.2
+        with:
+          vulkan_version: 1.4.341.1
+      # cl, link, dumpbin and the Ninja that ships with Visual Studio on PATH for the steps below. Ninja rather than the
+      # Visual Studio generator: MSBuild's own path limit breaks the shader generator's nested project even in a short
+      # target folder.
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
+      # bindgen needs libclang to generate whisper-rs-sys's bindings; the runner image ships LLVM.
+      - name: Check the engine's build tools
+        run: |
+          $clang = 'C:\Program Files\LLVM\bin'
+          if (-not (Test-Path (Join-Path $clang 'libclang.dll'))) { throw "no libclang.dll under $clang" }
+          "LIBCLANG_PATH=$clang" >> $env:GITHUB_ENV
+          "CMAKE_GENERATOR=Ninja" >> $env:GITHUB_ENV
+          if (-not $env:VULKAN_SDK) { throw "VULKAN_SDK is not set" }
+          "VULKAN_SDK=$env:VULKAN_SDK"
+          (Get-Command ninja).Source
+          (Get-Command cmake).Source
+          (Get-Command dumpbin).Source
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:
@@ -197,6 +230,32 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build
         working-directory: apps/desktop
+      # Ledge must start on a PC without Vulkan and without the Visual C++ redistributable: the Vulkan loader is only
+      # delay-loaded (apps/desktop/src-tauri/build.rs), and the C and C++ runtimes are linked in (.cargo/config.toml),
+      # leaving only the UCRT, which is part of Windows.
+      - name: Check what Ledge Desktop needs to start
+        run: |
+          $exe = Join-Path $env:CARGO_TARGET_DIR 'release/ledge-desktop.exe'
+          $out = dumpbin /nologo /dependents $exe
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin failed on $exe" }
+          $out
+          $section = ''
+          $hard = @(); $delayed = @()
+          foreach ($line in $out) {
+            if ($line -match 'following delay load dependencies') { $section = 'delay'; continue }
+            if ($line -match 'following dependencies') { $section = 'hard'; continue }
+            if ($line -match '^\s*Summary') { $section = '' }
+            $name = $line.Trim()
+            if ($section -and $name -match '\.dll$') {
+              if ($section -eq 'hard') { $hard += $name } else { $delayed += $name }
+            }
+          }
+          if (-not $hard) { throw "no dependencies read from dumpbin's output" }
+          if ($hard -contains 'vulkan-1.dll') { throw "vulkan-1.dll is a load-time import: Ledge would not start without Vulkan" }
+          if ($delayed -notcontains 'vulkan-1.dll') { throw "vulkan-1.dll is not among the delay-loaded imports: the dictation engine is missing or linked differently" }
+          $runtime = @($hard + $delayed) | Where-Object { $_ -match '^(msvcp|vcruntime|concrt|vccorlib)\d' }
+          if ($runtime) { throw "Visual C++ redistributable imports: $($runtime -join ', ')" }
+          "imports ok: vulkan-1.dll delay-loaded, no Visual C++ redistributable"
       - name: Rust tests
         run: cargo test --workspace
       - name: Publish
@@ -206,7 +265,7 @@ jobs:
           TAG: ${{ env.VERSION_TAG }}
         run: |
           $version = $env:TAG -replace '^v', ''
-          $desktopSrc = Get-ChildItem "target/release/bundle/nsis/Ledge Desktop_$($version)_*-setup.exe" | Select-Object -First 1
+          $desktopSrc = Get-ChildItem (Join-Path $env:CARGO_TARGET_DIR "release/bundle/nsis/Ledge Desktop_$($version)_*-setup.exe") | Select-Object -First 1
           if (-not $desktopSrc) { throw "No Desktop installer for $version under bundle/nsis" }
           if (-not (Test-Path "$($desktopSrc.FullName).sig")) { throw "No updater signature next to $($desktopSrc.Name)" }
           # GitHub turns the space of an uploaded asset name into a dot: name the file as the asset so the manifest url matches.
@@ -262,7 +321,7 @@ jobs:
         if: env.PUBLISH != 'true'
         run: |
           $version = $env:VERSION_TAG -replace '^v', ''
-          $desktopSrc = Get-ChildItem "target/release/bundle/nsis/Ledge Desktop_$($version)_*-setup.exe" | Select-Object -First 1
+          $desktopSrc = Get-ChildItem (Join-Path $env:CARGO_TARGET_DIR "release/bundle/nsis/Ledge Desktop_$($version)_*-setup.exe") | Select-Object -First 1
           if (-not $desktopSrc) { throw "No Desktop installer for $version under bundle/nsis" }
           if (-not (Test-Path "$($desktopSrc.FullName).sig")) { throw "No updater signature next to $($desktopSrc.Name)" }
           $desktopExe = Join-Path $desktopSrc.DirectoryName "Ledge.Desktop_$($version)_x64-setup.exe"
@@ -280,5 +339,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ledge-desktop-installer
-          path: target/release/bundle/nsis/Ledge.Desktop_*_x64-setup.exe
+          path: ${{ env.CARGO_TARGET_DIR }}/release/bundle/nsis/Ledge.Desktop_*_x64-setup.exe
           retention-days: 7
