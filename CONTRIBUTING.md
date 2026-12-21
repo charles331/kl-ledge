@@ -58,6 +58,26 @@ docs(agents): record the fixed composer case collision (#96)
 Types seen: `feat`, `fix`, `docs`, `test`, `chore`. Scopes: `ledge`, `daemon`, `desktop`, `mobile`, `protocol`,
 `relay`, `site`, `setup`, and others.
 
+### Git hooks
+
+Opt-in, once per clone, after `pnpm install`:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The scripts in `.githooks/` run `lefthook.yml` with the worktree's own `node_modules/.bin/lefthook`. The setting covers
+every worktree of the clone: a worktree whose branch has no `.githooks/` runs no hook, and one that has it but no
+`node_modules` refuses the commit until you run `pnpm install` there. Do not run `lefthook install`: it writes into
+`.git/hooks`, which all worktrees share (its install script is off in `pnpm-workspace.yaml` for that reason).
+
+- `pre-commit`: `cargo fmt --all -- --check` when `cargo` is on `PATH`, and `biome lint` (the rules CI runs) on the
+  staged TypeScript, JavaScript and JSON files.
+- `commit-msg`: commitlint (`commitlint.config.mjs`, Conventional Commits, scope optional). `pnpm exec commitlint
+  --from kl/main` checks a whole branch.
+
+Skip the hooks for one command with `LEFTHOOK=0 git commit …`, and run the checks before pushing.
+
 ## Pull request
 
 The template asks for **Why**, **What**, **Tests** and **Not verified**. Say what you could not check, for example the
