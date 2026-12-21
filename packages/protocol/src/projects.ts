@@ -221,6 +221,13 @@ const under = (cwd: string, path: string) => path === '/' || cwd === path || cwd
 /** Whether a project takes the clones of its repositories by their origin (#160): on unless switched off. */
 export const takesClones = (p: Pick<Project, 'autoClones'>): boolean => p.autoClones !== false;
 
+/** Whether a project's repository files sessions by its folder: one the user added always; a clone Ledge found (`auto`, #160)
+ *  only while the project takes clones and one of the user's repositories still has its origin (switched off: back to option A;
+ *  a remote changed: the clone of the old repository no longer counts). */
+export function repoCounts(p: Pick<Project, 'autoClones' | 'repos'>, r: Repo): boolean {
+  return !r.auto || (takesClones(p) && p.repos.some(x => !x.auto && sameOrigin(x.origin, r.origin)));
+}
+
 /** Whether a folder on a machine (a session's `cwd`, or its repository's main worktree `repoPath`) lies in a clone the project
  *  excluded (#160). */
 export function isExcluded(p: Pick<Project, 'excluded'>, machine: string, ...paths: (string | undefined)[]): boolean {
@@ -235,7 +242,7 @@ export function isExcluded(p: Pick<Project, 'excluded'>, machine: string, ...pat
 export function projectByOrigin(session: Pick<Session, 'machineId' | 'cwd' | 'repoId' | 'repoPath'>, state: Pick<Projects, 'projects'>): string | null {
   if (!session.repoId) return null;
   const machine = session.machineId ?? 'local';
-  const found = state.projects.find(p => takesClones(p) && p.repos.some(r => sameOrigin(r.origin, session.repoId)) && !isExcluded(p, machine, session.cwd, session.repoPath));
+  const found = state.projects.find(p => takesClones(p) && p.repos.some(r => !r.auto && sameOrigin(r.origin, session.repoId)) && !isExcluded(p, machine, session.cwd, session.repoPath));
   return found?.id ?? null;
 }
 
@@ -262,9 +269,62 @@ export function projectOf(session: Pick<Session, 'machineId' | 'cwd'> & Partial<
     if (placed) return placed.project;
   }
   const candidates = [
-    ...state.projects.flatMap(p => p.repos.filter(r => r.machine === machine).map(r => ({ project: p.id, path: r.path, rule: false }))),
+    ...state.projects.flatMap(p => p.repos.filter(r => r.machine === machine && repoCounts(p, r)).map(r => ({ project: p.id, path: r.path, rule: false }))),
     ...state.rules.filter(r => r.machine === machine && known.has(r.project)).map(r => ({ project: r.project, path: r.path, rule: true }))
   ].filter(c => under(cwd, c.path));
   candidates.sort((x, y) => y.path.length - x.path.length || Number(y.rule) - Number(x.rule));
   return candidates[0]?.project ?? projectByOrigin(session, state);
+}
+
+/** A repository a session shows on a machine (#160): its main worktree's folder and its normalized origin. */
+export const SeenCloneSchema = z.object({ machine: MachineIdSchema, path: PathSchema, origin: RepoOriginSchema });
+export type SeenClone = z.infer<typeof SeenCloneSchema>;
+/** The most clones one `projects.clones` carries. */
+export const SEEN_CLONES_MAX = 500;
+const REPOS_MAX = 50;
+const sameFolder = (a: { machine: string; path: string }, b: { machine: string; path: string }) => a.machine === b.machine && a.path === b.path;
+
+/**
+ * Issue #160 (option B): what the repositories the sessions of every machine show teach the projects, applied by the local
+ * daemon to its projects as they are (`projects.clones`), so that it never undoes an edit on its way. A repository whose folder
+ * a session shows takes that origin, the one it had or a new one after its remote changed; then the folder of a clone a project
+ * takes by its origin (projectByOrigin), and no folder of any project holds, joins that project as a found clone (`auto`).
+ * Nothing is ever removed. The state itself when nothing is new.
+ */
+export function withFoundClones(state: Projects, clones: readonly SeenClone[]): Projects {
+  let changed = false;
+  let projects = state.projects.map(p => {
+    let touched = false;
+    const repos = p.repos.map(r => {
+      const c = clones.find(x => sameFolder(x, r));
+      if (!c || r.origin === c.origin) return r;
+      touched = true;
+      return { ...r, origin: c.origin };
+    });
+    if (!touched) return p;
+    changed = true;
+    return { ...p, repos };
+  });
+  let next: Projects = changed ? { ...state, projects } : state;
+  for (const c of clones) {
+    // Filed by its folder, a rule or a placement first: only a clone the origin alone files is found.
+    const target = projectByOrigin({ machineId: c.machine, cwd: c.path, repoId: c.origin, repoPath: c.path }, next);
+    if (target === null || projectOf({ machineId: c.machine, cwd: c.path }, next) !== null) continue;
+    if (next.projects.some(p => p.repos.some(r => sameFolder(r, c)))) continue;
+    if ((next.projects.find(p => p.id === target)?.repos.length ?? REPOS_MAX) >= REPOS_MAX) continue;
+    projects = next.projects.map(p => (p.id === target ? { ...p, repos: [...p.repos, { ...c, auto: true }] } : p));
+    next = { ...next, projects };
+  }
+  return next;
+}
+
+/** The repositories sessions show (#160), once each, for `projects.clones`: those with an origin and an absolute folder. */
+export function seenClones(sessions: readonly Pick<Session, 'machineId' | 'repoId' | 'repoPath'>[]): SeenClone[] {
+  const out: SeenClone[] = [];
+  for (const s of sessions) {
+    if (!s.repoId || !s.repoPath?.startsWith('/')) continue;
+    const c = { machine: s.machineId ?? 'local', path: normalizePath(s.repoPath), origin: s.repoId };
+    if (SeenCloneSchema.safeParse(c).success && !out.some(x => sameFolder(x, c))) out.push(c);
+  }
+  return out.slice(0, SEEN_CLONES_MAX);
 }

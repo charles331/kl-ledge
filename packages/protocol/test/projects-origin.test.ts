@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeOrigin, projectOf, ProjectsSchema, sameOrigin, type Project, type Projects, type Repo } from '../src/index.js';
+import { normalizeOrigin, parseClientMessage, projectOf, ProjectsSchema, repoCounts, sameOrigin, seenClones, withFoundClones, type Project, type Projects, type Repo } from '../src/index.js';
 
 // Issue #160 (docs/mockups/ledge-same-repo-machines.html, option B): a project takes the sessions of the clones of its
 // repositories on every machine, by their normalized Git origin.
@@ -81,5 +81,44 @@ describe('projects schema (#160)', () => {
   });
   it('refuses an excluded folder that is not an absolute, normalized path', () => {
     expect(ProjectsSchema.safeParse({ projects: [p('ledge', [], { excluded: [{ machine: 'vm', path: 'srv/x' }] })], rules: [] }).success).toBe(false);
+  });
+});
+
+// Issue #160 review: a found clone (`auto`) counts only while the project takes clones and its repository keeps that origin;
+// the daemon merges what the sessions show into the projects as they are.
+describe('found clones (#160 review)', () => {
+  const ledge = p('ledge', [r('local', '/home/me/ledge', { origin: ORIGIN }), r('vm', '/srv/ledge', { origin: ORIGIN, auto: true })]);
+
+  it('switched off, a found clone files nothing: back to option A', () => {
+    expect(projectOf(vm('/srv/ledge/x', ORIGIN, '/srv/ledge'), state(ledge))).toBe('ledge');
+    expect(projectOf(vm('/srv/ledge/x', ORIGIN, '/srv/ledge'), state({ ...ledge, autoClones: false }))).toBeNull();
+    // A folder the user added still counts.
+    expect(projectOf({ machineId: 'local', cwd: '/home/me/ledge/src' }, state({ ...ledge, autoClones: false }))).toBe('ledge');
+  });
+  it('a found clone of an origin the project no longer has files nothing', () => {
+    const moved = p('ledge', [r('local', '/home/me/ledge', { origin: 'github.com/kl-ledge/new' }), r('vm', '/srv/ledge', { origin: ORIGIN, auto: true })]);
+    expect(projectOf(vm('/srv/ledge/x', ORIGIN, '/srv/ledge'), state(moved))).toBeNull();
+    expect(repoCounts(moved, moved.repos[1]!)).toBe(false);
+  });
+  it('withFoundClones follows a changed remote, then finds the clones of the new origin and not of the old one', () => {
+    const s = state(p('ledge', [r('local', '/home/me/ledge', { origin: 'github.com/kl-ledge/old' })]));
+    const next = withFoundClones(s, [{ machine: 'local', path: '/home/me/ledge', origin: ORIGIN }, { machine: 'vm', path: '/srv/old', origin: 'github.com/kl-ledge/old' }, { machine: 'vm', path: '/srv/ledge', origin: ORIGIN }]);
+    expect(next.projects[0]!.repos).toEqual([r('local', '/home/me/ledge', { origin: ORIGIN }), r('vm', '/srv/ledge', { origin: ORIGIN, auto: true })]);
+  });
+  it('withFoundClones finds no clone from a found clone, nor for a project switched off', () => {
+    expect(withFoundClones(state({ ...ledge, autoClones: false }), [{ machine: 'box', path: '/x', origin: ORIGIN }])).toEqual(state({ ...ledge, autoClones: false }));
+    const onlyAuto = state(p('ledge', [r('vm', '/srv/ledge', { origin: ORIGIN, auto: true })]));
+    expect(withFoundClones(onlyAuto, [{ machine: 'box', path: '/x', origin: ORIGIN }])).toBe(onlyAuto);
+  });
+  it('seenClones keeps each repository once, with an origin and an absolute folder', () => {
+    expect(seenClones([
+      { machineId: 'vm', repoId: ORIGIN, repoPath: '/srv/ledge/' }, { machineId: 'vm', repoId: ORIGIN, repoPath: '/srv/ledge' },
+      { machineId: 'vm', repoPath: '/srv/x' }, { machineId: 'vm', repoId: ORIGIN, repoPath: 'rel' }, { repoId: ORIGIN, repoPath: '/w/ledge' }
+    ])).toEqual([{ machine: 'vm', path: '/srv/ledge', origin: ORIGIN }, { machine: 'local', path: '/w/ledge', origin: ORIGIN }]);
+  });
+  it('carries projects.clones', () => {
+    const m = { type: 'projects.clones', clones: [{ machine: 'vm', path: '/srv/ledge', origin: ORIGIN }] };
+    expect(parseClientMessage(m)).toEqual(m);
+    expect(() => parseClientMessage({ type: 'projects.clones', clones: [{ machine: 'vm', path: 'srv', origin: ORIGIN }] })).toThrow();
   });
 });
