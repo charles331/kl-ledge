@@ -44,6 +44,8 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
     await open(page, theme, lang, 'Rex');
     const chip = page.locator('.ide-bar .ide-bar-mode').last();
     await expect(chip).toHaveText(fr ? 'Manuel' : 'Manual');
+    // The mockup's size (decision.css .dm-chip), not the bar's 11.5px.
+    await expect(chip).toHaveCSS('font-size', '12px');
     await expect(chip).toHaveAttribute('title', fr ? 'Le mode de Claude Code se change dans son terminal.' : 'Claude Code’s mode is changed in its terminal.');
     // After the context gauge, on the same line.
     const gauge = (await page.locator('.ide-bar .ide-bar-ctx').last().boundingBox())!;
