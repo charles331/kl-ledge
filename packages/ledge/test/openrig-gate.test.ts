@@ -336,3 +336,45 @@ describe('localRequest', () => {
     expect(await localRequest(port, 'GET', '/', undefined, {}, 500)).toEqual({ status: 0, json: undefined });
   });
 });
+
+describe('gate custody fixes', () => {
+  it('a torn last line in the journal does not hide the next record', async () => {
+    const s = setup({ http: (m, p) => m === 'GET' && p === '/api/gateway/relay/outbox?limit=200' ? { status: 200, json: { ok: true, deliveries: [DELIVERY('d1')] } } : undefined });
+    await s.gate.setup('connect');
+    // A crash in the middle of an earlier append left half a record, without its newline.
+    writeFileSync(join(s.dir, 'gate.jsonl'), '{"deliveryId":"d0","intent":"deci', { mode: 0o600 });
+    const fresh = createGate({ state: async () => RUNNING, run: async () => ({ code: 1, stdout: '', stderr: '' }), act: async () => ({ ok: true, commands: [] }), http: async (m, p) => (m === 'GET' ? { status: 200, json: { ok: true, deliveries: [DELIVERY('d1')] } } : { status: 200, json: { ok: true } }), dir: s.dir });
+    expect((await fresh.pull()).map(e => e.deliveryId)).toEqual(['d1']);
+    const reread = createGate({ state: async () => RUNNING, run: async () => ({ code: 1, stdout: '', stderr: '' }), act: async () => ({ ok: true, commands: [] }), http: async () => ({ status: 0, json: undefined }), dir: s.dir });
+    expect((await reread.journal()).map(e => e.deliveryId)).toEqual(['d1']);
+    expect(readFileSync(join(s.dir, 'gate.jsonl'), 'utf8').split('\n')[1]).toMatch(/^\{"deliveryId":"d1"/);
+  });
+
+  it('two overlapping pulls return each new delivery once', async () => {
+    let listed = [DELIVERY('d1')];
+    const s = setup({ http: (m, p) => m === 'GET' && p === '/api/gateway/relay/outbox?limit=200' ? { status: 200, json: { ok: true, deliveries: listed } } : undefined });
+    await s.gate.setup('connect');
+    const [a, b, c] = await Promise.all([s.gate.pull(), s.gate.pull(), s.gate.pull()]);
+    expect([...a, ...b, ...c].map(e => e.deliveryId)).toEqual(['d1']);
+    listed = [DELIVERY('d1'), DELIVERY('d2')];
+    const first = s.gate.pull();
+    await new Promise(r => setTimeout(r, 0));
+    const second = s.gate.pull();
+    expect([...await first, ...await second].map(e => e.deliveryId)).toEqual(['d2']);
+  });
+
+  it('an empty relay.env or app-token left by a failed write is written again', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'ledge-gate-')), 'openrig');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(dir, 'relay.env'), '', { mode: 0o600 });
+    writeFileSync(join(dir, 'app-token'), '', { mode: 0o600 });
+    const s = setup({ dir });
+    expect(await s.gate.status()).toMatchObject({ state: 'not_set_up', appAnswers: false });
+    expect(await s.gate.appToken()).toBeNull();
+    expect(await s.gate.setup('connect')).toEqual({ ok: true });
+    expect(inboundToken(dir)).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(readFileSync(join(dir, 'app-token'), 'utf8')).toBe(APP_TOKEN);
+    expect(mode(join(dir, 'relay.env'))).toBe(0o600);
+    expect(mode(join(dir, 'app-token'))).toBe(0o600);
+  });
+});

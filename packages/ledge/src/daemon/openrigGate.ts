@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, open as openFile, readFile, stat } from 'node:fs/promises';
+import { chmod, mkdir, open as openFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { GateStatus, OpenRigAction, OpenRigState } from '@ledge/protocol';
 import { log } from '../log.js';
@@ -38,15 +38,15 @@ export type GateHttp = (method: 'GET' | 'POST' | 'DELETE', path: string, opts?: 
 /** The files the gate keeps. Every file it creates is 0600, made with exclusive create or appended to and synced. */
 export interface GateFs {
   read(path: string): Promise<string | null>;
-  exists(path: string): Promise<boolean>;
   /** The folder, created 0700 (and set back to 0700 if it exists). */ ensureDir(dir: string): Promise<void>;
   /** Writes a new file 0600 and syncs it; false when it already exists (never overwritten). */ createExclusive(path: string, text: string): Promise<boolean>;
-  /** Appends and syncs before resolving, so what follows can rely on it. */ append(path: string, text: string): Promise<void>;
+  /** Appends and syncs before resolving, so what follows can rely on it. A torn last line (a crash mid-write) is closed with a
+   *  newline first, so the new record is never glued onto it. */ append(path: string, text: string): Promise<void>;
+  /** Removes a file; nothing when it is not there. */ remove(path: string): Promise<void>;
 }
 
 export const realGateFs: GateFs = {
   read: p => readFile(p, 'utf8').catch(() => null),
-  exists: p => stat(p).then(() => true, () => false),
   ensureDir: async dir => { await mkdir(dir, { recursive: true, mode: 0o700 }); await chmod(dir, 0o700); },
   createExclusive: async (p, text) => {
     const h = await openFile(p, 'wx', 0o600).catch((e: NodeJS.ErrnoException) => { if (e.code === 'EEXIST') return null; throw e; });
@@ -55,10 +55,19 @@ export const realGateFs: GateFs = {
     return true;
   },
   append: async (p, text) => {
-    const h = await openFile(p, 'a', 0o600);
-    try { await h.appendFile(text); await h.sync(); } finally { await h.close(); }
-  }
+    const h = await openFile(p, 'a+', 0o600);
+    try {
+      const { size } = await h.stat();
+      let torn = false;
+      if (size > 0) { const last = Buffer.alloc(1); await h.read(last, 0, 1, size - 1); torn = last[0] !== 0x0a; }
+      await h.appendFile(torn ? `\n${text}` : text); await h.sync();
+    } finally { await h.close(); }
+  },
+  remove: p => rm(p, { force: true })
 };
+
+/** An app token as Core issues it; anything else in the file (empty after a failed write) is no token. */
+const validAppToken = (text: string | null): string | null => { const t = text?.trim(); return t && /^orapp_\S+$/.test(t) ? t : null; };
 
 export interface GateDeps {
   /** OpenRig's state on this machine (version, daemon, port). */ state: () => Promise<OpenRigState>;
@@ -126,7 +135,8 @@ export function createGate(deps: GateDeps): GateService {
   let loaded: Promise<{ ids: Set<string>; entries: GateEnvelope[] }> | undefined;
   /** Core answered 404 on `/api/apps/v1/credentials`, for the OpenRig version then running. */
   let appsMissingFor: string | undefined | null = null;
-  let pulling: Promise<GateEnvelope[]> | undefined;
+  /** Pulls run one after another, so a delivery is returned as new once. `queued`: a run is waiting to start and will cover a new call. */
+  let tail: Promise<unknown> = Promise.resolve(), queued = false;
   /** What the outbox loop already logged: it runs every few seconds, and the same refusal is written once. */
   const warned = new Set<string>();
   const warnOnce = (line: string) => { if (warned.has(line)) return; if (warned.size > 1000) warned.clear(); warned.add(line); log(line); };
@@ -183,7 +193,9 @@ export function createGate(deps: GateDeps): GateService {
   }
 
   async function credential(): Promise<GateSetupResult> {
-    if (await fs.exists(tokenPath)) return { ok: true };
+    if (validAppToken(await fs.read(tokenPath))) return { ok: true };
+    // A file left empty or unreadable by a failed write is no token: it is replaced, still with an exclusive create.
+    await fs.remove(tokenPath);
     const res = await http('POST', '/api/apps/v1/credentials', { body: { appId: RELAY_HANDLE, actors: [PERSON], job: 'human-answer', attribution: 'app-attributed' } });
     if (res.status === 404) {
       appsMissingFor = (await deps.state()).version;
@@ -211,6 +223,8 @@ export function createGate(deps: GateDeps): GateService {
     try {
       await fs.ensureDir(deps.dir);
       // An existing profile keeps its token: OpenRig's running daemon already reads it.
+      // A profile left without a token by a failed write is written again.
+      if (!(await inboundToken())) await fs.remove(envPath);
       const token = randomBytes(32).toString('base64url');
       await fs.createExclusive(envPath, `OPENRIG_RELAY_MODE=pull\nOPENRIG_RELAY_INBOUND_TOKEN=${token}\n`);
     } catch (e) {
@@ -239,7 +253,7 @@ export function createGate(deps: GateDeps): GateService {
   }
 
   async function status(): Promise<GateStatus> {
-    const [st, appAnswers, last] = await Promise.all([deps.state(), fs.exists(tokenPath), journalState().then(j => j.entries.at(-1)?.receivedAt)]);
+    const [st, appAnswers, last] = await Promise.all([deps.state(), fs.read(tokenPath).then(t => validAppToken(t) !== null), journalState().then(j => j.entries.at(-1)?.receivedAt)]);
     const base = { isDefault: false, appAnswers, ...(last ? { lastEventAt: last } : {}) };
     if (!st.installed) return { state: 'unreachable', ...base, message: 'OpenRig is not installed' };
     if (tooOld(st.version) || (appsMissingFor !== null && appsMissingFor === st.version && !appAnswers)) return { state: 'openrig_too_old', ...base };
@@ -292,10 +306,14 @@ export function createGate(deps: GateDeps): GateService {
     status,
     setup: step => (step === 'restart' ? restart() : connect()),
     pull: () => {
-      pulling ??= pullOnce().catch(e => { log(`openrig gate: pull failed: ${(e as Error).message}`); return []; }).finally(() => { pulling = undefined; });
-      return pulling;
+      // A run not started yet will read the outbox after this call: it answers for both, and this call gets nothing twice.
+      if (queued) return tail.then(() => []);
+      queued = true;
+      const run = tail.then(() => { queued = false; return pullOnce(); }).catch(e => { log(`openrig gate: pull failed: ${(e as Error).message}`); return [] as GateEnvelope[]; });
+      tail = run;
+      return run;
     },
     journal: async () => (await journalState()).entries.slice(-JOURNAL_KEPT),
-    appToken: async () => (await fs.read(tokenPath))?.trim() || null
+    appToken: async () => validAppToken(await fs.read(tokenPath))
   };
 }
