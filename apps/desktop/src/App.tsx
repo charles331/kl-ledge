@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ReportDialog } from './report/ReportDialog';
 import { appVersion } from './update/bridge';
+import { VoiceSync } from './voice/VoiceSync';
 import { canBroadcast, daemonStore, qualify, prOfSession, prsFailing, sessionForge, projectOf, splitId, type BroadcastTo, type FleetPullRequest, useIsland, useMobile, useMobileError, useProjects, useTokenAbsence, usePeer, type DaemonClient } from '@ledge/fleet';
 import { isOmpSeat, labelledName, type Project, type Projects, type Session } from '@ledge/protocol';
 import { LangProvider, loadLang, messagesFor, saveLang, useI18n, type Lang } from './i18n/lang';
@@ -1185,6 +1186,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   return (
     <ScreenKeysContext.Provider value={screenKeys}><TermStoreContext.Provider value={termStore}><TabExtrasContext.Provider value={tabExtras}><MachineNames.Provider value={names}>
       {ideShell}
+      <VoiceSync sessions={sessions} projects={projects} />
       {tabMenu && (() => {
         const key = keyOf(tabMenu.tab);
         const hit = findTab(ws, key);
