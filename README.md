@@ -438,6 +438,8 @@ Dictation runs whisper.cpp, which Cargo compiles with CMake, its Vulkan shaders 
 - a short `CARGO_TARGET_DIR`: under `$HOME\Workspace\ledge\target\release` the shader generator's CMake files pass Windows' 260-character path limit.
 
 ```powershell
+# The Visual Studio developer shell: cl, link and Ninja on PATH (or start « Developer PowerShell for VS » instead).
+& "$(& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath)\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
 git clone https://github.com/kl-ledge/ledge.git $HOME\Workspace\ledge
 cd $HOME\Workspace\ledge
 pnpm install --frozen-lockfile
@@ -449,7 +451,7 @@ cd apps\desktop
 pnpm tauri build
 ```
 
-The installer lands in `$env:CARGO_TARGET_DIR\release\bundle\nsis\Ledge Desktop_<version>_x64-setup.exe`. It needs neither Vulkan nor the Visual C++ redistributable on the PC that installs it: `vulkan-1.dll` is delay-loaded, and `.cargo/config.toml` links the C and C++ runtimes in. `dumpbin /dependents $env:CARGO_TARGET_DIR\release\ledge-desktop.exe` lists `vulkan-1.dll` under the delay-load dependencies only, and no `MSVCP140.dll` or `VCRUNTIME140.dll`; the release workflow checks the same. Without the updater's signing key, build with `pnpm tauri build --config nosign.json`, where `nosign.json` holds `{"bundle":{"createUpdaterArtifacts":false}}`.
+The installer lands in `$env:CARGO_TARGET_DIR\release\bundle\nsis\Ledge Desktop_<version>_x64-setup.exe`. It needs neither Vulkan nor the Visual C++ redistributable on the PC that installs it: `vulkan-1.dll` is delay-loaded, and `.cargo/config.toml` links the C and C++ runtimes in. `dumpbin /dependents $env:CARGO_TARGET_DIR\release\ledge-desktop.exe` lists `vulkan-1.dll` under the delay-load dependencies only, and no `MSVCP140.dll`, `VCRUNTIME140.dll`, `VCOMP140.dll` or debug `ucrtbased.dll`; the release workflow checks the same. Without the updater's signing key, build with `pnpm tauri build --config nosign.json`, where `nosign.json` holds `{"bundle":{"createUpdaterArtifacts":false}}`.
 
 ### 3. Install Ledge Desktop on Windows
 

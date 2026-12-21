@@ -251,8 +251,8 @@ jobs:
           if (-not $hard) { throw "no dependencies read from dumpbin's output" }
           if ($hard -contains 'vulkan-1.dll') { throw "vulkan-1.dll is a load-time import: Ledge would not start without Vulkan" }
           if ($delayed -notcontains 'vulkan-1.dll') { throw "vulkan-1.dll is not among the delay-loaded imports: the dictation engine is missing or linked differently" }
-          $runtime = @($hard + $delayed) | Where-Object { $_ -match '^(msvcp|vcruntime|concrt|vccorlib)\d' }
-          if ($runtime) { throw "Visual C++ redistributable imports: $($runtime -join ', ')" }
+          $runtime = @($hard + $delayed) | Where-Object { $_ -match '^(msvcp|vcruntime|concrt|vccorlib|vcomp)\d|^ucrtbased' }
+          if ($runtime) { throw "Visual C++ redistributable or debug CRT imports: $($runtime -join ', ')" }
           "imports ok: vulkan-1.dll delay-loaded, no Visual C++ redistributable"
       - name: Rust tests
         run: cargo test --workspace
