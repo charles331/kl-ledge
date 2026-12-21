@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { listFolder, createFolder, gitBranchOf } from '../src/daemon/folders.js';
 import { inspectRepos } from '../src/daemon/repos.js';
+import { readOrigin } from '../src/daemon/scan.js';
 
 describe('folders: the launch form browser', () => {
   let home: string;
@@ -134,5 +135,20 @@ describe('repository origins in a listing and an inspection (#160)', () => {
     const [typed, plain] = await inspectRepos([join(root, 'ledge'), join(root, 'plain')]);
     expect(typed).toEqual({ path: join(root, 'ledge'), exists: true, branch: 'main', remote: 'github.com/kl-ledge/ledge' });
     expect(plain).toEqual({ path: join(root, 'plain'), exists: true, branch: null });
+  });
+});
+
+describe('readOrigin (#160 review)', () => {
+  it('tells a removed remote (null) from what cannot be read (undefined)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ledge-origin-'));
+    const repo = join(root, 'ledge');
+    mkdirSync(repo); execFileSync('git', ['init', '-q'], { cwd: repo });
+    execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:kl-ledge/ledge.git'], { cwd: repo });
+    expect(await readOrigin(repo)).toBe('github.com/kl-ledge/ledge');
+    execFileSync('git', ['remote', 'remove', 'origin'], { cwd: repo });
+    expect(await readOrigin(repo)).toBeNull();
+    expect(await readOrigin(join(root, 'missing'))).toBeUndefined();
+    expect(await readOrigin(root)).toBeUndefined();
+    expect(await readOrigin(repo, async () => { throw new Error('EACCES'); })).toBeUndefined();
   });
 });

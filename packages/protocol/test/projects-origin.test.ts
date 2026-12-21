@@ -110,11 +110,17 @@ describe('found clones (#160 review)', () => {
     const onlyAuto = state(p('ledge', [r('vm', '/srv/ledge', { origin: ORIGIN, auto: true })]));
     expect(withFoundClones(onlyAuto, [{ machine: 'box', path: '/x', origin: ORIGIN }])).toBe(onlyAuto);
   });
-  it('seenClones keeps each repository once, with an origin and an absolute folder', () => {
+  it('seenClones keeps each absolute repository folder once, with its origin or without one', () => {
     expect(seenClones([
       { machineId: 'vm', repoId: ORIGIN, repoPath: '/srv/ledge/' }, { machineId: 'vm', repoId: ORIGIN, repoPath: '/srv/ledge' },
       { machineId: 'vm', repoPath: '/srv/x' }, { machineId: 'vm', repoId: ORIGIN, repoPath: 'rel' }, { repoId: ORIGIN, repoPath: '/w/ledge' }
-    ])).toEqual([{ machine: 'vm', path: '/srv/ledge', origin: ORIGIN }, { machine: 'local', path: '/w/ledge', origin: ORIGIN }]);
+    ])).toEqual([{ machine: 'vm', path: '/srv/ledge', origin: ORIGIN }, { machine: 'vm', path: '/srv/x' }, { machine: 'local', path: '/w/ledge', origin: ORIGIN }]);
+  });
+  it('withFoundClones forgets the origin of a repository whose remote was removed, which then files no clone', () => {
+    const s = state(p('ledge', [r('local', '/home/me/ledge', { origin: ORIGIN })]));
+    const next = withFoundClones(s, [{ machine: 'local', path: '/home/me/ledge' }, { machine: 'vm', path: '/srv/ledge', origin: ORIGIN }]);
+    expect(next.projects[0]!.repos).toEqual([r('local', '/home/me/ledge')]);
+    expect(projectOf(vm('/srv/ledge', ORIGIN), next)).toBeNull();
   });
   it('carries projects.clones', () => {
     const m = { type: 'projects.clones', clones: [{ machine: 'vm', path: '/srv/ledge', origin: ORIGIN }] };

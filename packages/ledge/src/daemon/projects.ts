@@ -18,23 +18,30 @@ export function writeProjects(state: Projects, file = paths().projects): void {
   renameSync(tmp, file);
 }
 
-/** Issue #160: the origins of this machine's project folders, read with `originOf` (a remote may have changed since it was
- *  stored); by path, only those found. */
-export async function localOrigins(state: Projects, originOf: (path: string) => Promise<string | undefined>): Promise<Map<string, string>> {
+/** Issue #160: the origins of this machine's project folders, read with `originOf` (a remote may have changed or gone since it
+ *  was stored): by path, the origin, or `null` for a repository read without one. A folder that could not be told (undefined, an
+ *  error) is left out, so its stored origin stays. */
+export async function localOrigins(state: Projects, originOf: (path: string) => Promise<string | null | undefined>): Promise<Map<string, string | null>> {
   const paths = [...new Set(state.projects.flatMap(p => p.repos.filter(r => r.machine === 'local').map(r => r.path)))];
   const found = await Promise.all(paths.map(async path => [path, await originOf(path).catch(() => undefined)] as const));
-  return new Map(found.flatMap(([path, origin]) => (origin ? [[path, origin] as [string, string]] : [])));
+  return new Map(found.flatMap(([path, origin]) => (origin !== undefined ? [[path, origin] as [string, string | null]] : [])));
 }
 
-/** The projects with the `origins` read for their local folders, where they differ from the stored one; the state itself when
- *  none does. A folder that has lost its remote keeps the origin it had. */
-export function withLocalOrigins(state: Projects, origins: ReadonlyMap<string, string>): Projects {
-  const learns = (r: Repo) => r.machine === 'local' && origins.has(r.path) && origins.get(r.path) !== r.origin;
+/** The projects with the `origins` read for their local folders where they differ from the stored one: a new origin, or none
+ *  (`null`: its remote was removed, so it no longer files clones). The state itself when none differs. */
+export function withLocalOrigins(state: Projects, origins: ReadonlyMap<string, string | null>): Projects {
+  const learns = (r: Repo) => r.machine === 'local' && origins.has(r.path) && (origins.get(r.path) ?? undefined) !== r.origin;
+  const apply = (r: Repo): Repo => {
+    const origin = origins.get(r.path);
+    if (origin) return { ...r, origin };
+    const { origin: _gone, ...rest } = r;
+    return rest;
+  };
   let changed = false;
   const projects = state.projects.map(p => {
     if (!p.repos.some(learns)) return p;
     changed = true;
-    return { ...p, repos: p.repos.map(r => (learns(r) ? { ...r, origin: origins.get(r.path)! } : r)) };
+    return { ...p, repos: p.repos.map(r => (learns(r) ? apply(r) : r)) };
   });
   return changed ? { ...state, projects } : state;
 }

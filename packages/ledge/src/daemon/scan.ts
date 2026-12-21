@@ -66,8 +66,9 @@ export function originUrl(config: string): string | undefined {
 }
 
 /** The normalised origin of the repository at `dir`, read from its config without running git. A `.git` file (linked worktree,
- *  submodule) points to its git dir with `gitdir:`; a worktree's config is in the main repository (`commondir`). Never logged. */
-async function remoteOf(dir: string, dotIsFile: boolean, readFile: (p: string) => Promise<string>): Promise<string | undefined> {
+ *  submodule) points to its git dir with `gitdir:`; a worktree's config is in the main repository (`commondir`). Never logged.
+ *  `null`: the config was read and names no origin Ledge can compare (none, or a local path); undefined: it could not be read. */
+async function remoteState(dir: string, dotIsFile: boolean, readFile: (p: string) => Promise<string>): Promise<string | null | undefined> {
   try {
     let gitDir = join(dir, '.git');
     if (dotIsFile) {
@@ -76,16 +77,24 @@ async function remoteOf(dir: string, dotIsFile: boolean, readFile: (p: string) =
       try { gitDir = resolve(gitDir, (await readFile(join(gitDir, 'commondir'))).trim()); } catch { /* a submodule: its own config */ }
     }
     const url = originUrl(await readFile(join(gitDir, 'config')));
-    return url ? repositoryId(url) : undefined;
+    return (url ? repositoryId(url) : undefined) ?? null;
   } catch { return undefined; }
 }
+const remoteOf = async (dir: string, dotIsFile: boolean, readFile: (p: string) => Promise<string>): Promise<string | undefined> =>
+  (await remoteState(dir, dotIsFile, readFile)) ?? undefined;
 
 /** Issue #160: the normalised origin of the repository at `dir` (its own `.git`, a folder or a file), undefined when it is none or
  *  has no origin; read without running git. */
 export async function originOfRepo(dir: string, readFile: (p: string) => Promise<string> = p => readGitFile(p)): Promise<string | undefined> {
+  return (await readOrigin(dir, readFile)) ?? undefined;
+}
+
+/** Issue #160 (review): like originOfRepo, but `null` when the repository was read and has no origin (its remote was removed),
+ *  and undefined when it could not be told (no repository there, a folder out of reach, an unreadable config). */
+export async function readOrigin(dir: string, readFile: (p: string) => Promise<string> = p => readGitFile(p)): Promise<string | null | undefined> {
   let dot;
   try { dot = await stat(join(dir, '.git')); } catch { return undefined; }
-  return dot.isFile() || dot.isDirectory() ? remoteOf(dir, dot.isFile(), readFile) : undefined;
+  return dot.isFile() || dot.isDirectory() ? remoteState(dir, dot.isFile(), readFile) : undefined;
 }
 
 /** The manifests a repository may be named by (#22), in this order: the first one present counts. */

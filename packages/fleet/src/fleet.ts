@@ -160,8 +160,10 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   let source: 'daemon' | 'local' = 'local';
   /** The local daemon's projects (build spec §5); the last ones stay while it is down. */
   let projects: Projects | null = null;
-  /** The repositories recordClones last sent, so that it speaks once per change. */
+  /** The repositories recordClones last sent, and the projects it sent them against: it speaks again when the sessions change, or
+   *  when new projects still miss what they show (an edit elsewhere dropped a found clone). */
   let clonesSent = '';
+  let clonesSentFor: Projects | null = null;
   /** The local daemon's island settings: undefined until it sends them, null while none was set. */
   let island: IslandPrefs | null | undefined;
   /** The local daemon's context threshold: undefined until it sends it. */
@@ -287,8 +289,8 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     // Nothing the projects do not know already: no message.
     if (withFoundClones(projects, clones) === projects) return;
     const key = JSON.stringify(clones);
-    if (key === clonesSent) return;
-    clonesSent = key;
+    if (key === clonesSent && projects === clonesSentFor) return;
+    clonesSent = key; clonesSentFor = projects;
     local.client.send({ type: 'projects.clones', clones });
   }
   function publish() {
