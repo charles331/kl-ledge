@@ -37,6 +37,9 @@
   .dec p { margin: 4px 0; }
   .dec .rec { color: #f3eee6; }
   .dec .rec::before { content: "Recommandé : "; color: #f27a63; font-weight: 600; }
+  .valid { margin: 18px 0 8px; padding: 14px 18px; border-radius: 12px; border: 1px solid color-mix(in srgb, #4caf7a 45%, #3a3632); background: color-mix(in srgb, #4caf7a 9%, transparent); font-size: 13px; line-height: 19px; }
+  .valid h2 { margin: 0 0 6px; font-size: 15px; color: #6fcf97; } .valid ul { margin: 6px 0; padding-left: 18px; } .valid li { margin: 3px 0; }
+  .dec .ok { display: inline-block; margin-left: 8px; font: 500 10.5px 'Geist Mono', monospace; padding: 1px 7px; border-radius: 999px; color: #6fcf97; background: color-mix(in srgb, #4caf7a 15%, transparent); }
   .note { font-size: 12.5px; color: #a09a93; }
 
   /* ---------- The interactive recreation, in Ledge's Atelier tokens ---------- */
@@ -93,6 +96,18 @@
 <p class="lead">Le style validé pour Hold, appliqué aux onglets de l'éditeur IDE de Ledge (la bande de dockview de chaque groupe) et aux onglets des terminaux du panneau du bas. Palette Ledge, habillage <b>Atelier</b> (celui de l'app par défaut), sombre et clair.</p>
 <p class="note">Comment c'est fait : les captures « Actuel » et « A » sont <b>l'interface réelle</b> de Desktop (Vite + Chromium, démon simulé, 12 sessions ouvertes en onglets, 2 terminaux), capturée telle quelle puis avec la feuille <code>ledge-tabs-pastilles/style-a.css</code> injectée par-dessus. Source : <code>ledge-tabs-pastilles/capture.spec.ts</code>. Aucune ligne du produit n'est modifiée. L'ancien habillage (avant Atelier, ligne corail sous l'onglet actif) n'est plus celui de l'app (<code>SKIN_ON = true</code>) : il n'est pas montré.</p>
 
+<section class="valid" id="validation">
+<h2>Validé par jde le 2026-12-21 : version A</h2>
+<p>Ses mots : « Bande de 38 px sur la couleur du contenu, filet de 1 px dessous. Pastilles de 28 px ; l'actif rempli en « raise ». × seulement au survol ou sur l'actif. « + » et le partage juste après le dernier onglet. »</p>
+<ul>
+  <li><b>Bande</b> : 38 px, fond du contenu (<code>--at-pane</code>), filet de 1 px <code>--at-line</code> dessous ; plus de bande de couleur derrière les onglets.</li>
+  <li><b>Pastilles</b> : 28 px de haut, rayon 7 px, 12 px de côté, 4 px d'écart. Actif : fond <code>--at-raise</code>, encre pleine, graisse 500, sans ombre ; inactifs : sans fond, encre secondaire ; survol : <code>--at-raise</code> plus discret.</li>
+  <li><b>Croix</b> : carré de 18 px, rayon 4 px, seulement au survol ou sur l'onglet actif.</li>
+  <li><b>« + » et partage</b> : carrés de 26 px, encre secondaire, juste après le dernier onglet.</li>
+  <li><b>Accent</b> : plus utilisé sur les onglets ; il reste pour la sélection et le focus.</li>
+</ul>
+<p>Les décisions D1 à D7 (section 5), non commentées, sont appliquées selon la recommandation ; elles restent modifiables à la relecture de la PR. Issue : <a href="https://github.com/kl-ledge/ledge/issues/167">#167</a>.</p>
+</section>
 <h2>1 · La fenêtre entière</h2>
 <div class="pair">
   <figure><img src="ledge-tabs-pastilles/cur-window-dark.png" alt="Ledge, onglets actuels, sombre"><figcaption><span class="tag cur">Actuel</span>Atelier : jetons arrondis sur la couleur du volet latéral, l'actif sur la couleur de carte, trait de projet de 3 px sur tout le haut de l'onglet, × sur chaque onglet.</figcaption></figure>
@@ -179,28 +194,28 @@
 </table>
 <p class="note">Mesures prises sur l'interface réelle avec la feuille A : bande 38 px, pastilles 28 px centrées (4,5 px au-dessus, 4,5 px dessous, filet compris), écart 4 px, « + » 26 px centré, croix 18 px, rayon 7 px ; identique en sombre et en clair.</p>
 
-<h2>5 · Décisions pour toi</h2>
+<h2>5 · Décisions (appliquées selon la recommandation)</h2>
 <div class="dec"><h3>D1 · Panneau du bas</h3>
   <p>Les onglets des terminaux (<code>.ide-btile-tab</code>) sont dessinés comme une bande d'éditeur : ils suivent A. La bascule Terminaux / Sortie (<code>.ide-bp-tabs</code>) est déjà faite de petites pastilles ; passée en A, le panneau empile deux bandes de 38 px (76 px avant le premier terminal).</p>
-  <p class="rec">les terminaux suivent A ; la bascule garde 34 px avec des pastilles A de 26 px, pour ne pas alourdir le panneau.</p></div>
+  <p class="rec"><span class="ok">appliquée</span> les terminaux suivent A ; la bascule garde 34 px avec des pastilles A de 26 px, pour ne pas alourdir le panneau.</p></div>
 <div class="dec"><h3>D2 · Couleur de projet (#124)</h3>
   <p>A n'a ni bande ni trait coloré. Trois options : (a) un capuchon de 2 px en haut de la pastille (montré) ; (b) plus de couleur sur l'onglet, elle reste dans l'explorateur ; (c) un carré de 7 px avant le logo (risque de confusion avec le point d'état).</p>
-  <p class="rec">(a), c'est le réglage que tu as demandé, discret, et désactivable dans Réglages › Espace de travail.</p></div>
+  <p class="rec"><span class="ok">appliquée</span> (a), c'est le réglage que tu as demandé, discret, et désactivable dans Réglages › Espace de travail.</p></div>
 <div class="dec"><h3>D3 · Points d'état et alertes</h3>
   <p>Le point (accord corail avec halo, question ambre avec halo, travail bleu qui pulse) reste tel quel. Le trait d'alerte sous l'onglet est déjà retiré dans Atelier ; A ne le rétablit pas.</p>
-  <p class="rec">inchangé.</p></div>
+  <p class="rec"><span class="ok">appliquée</span> inchangé.</p></div>
 <div class="dec"><h3>D4 · Débordement</h3>
   <p>dockview garde son menu « ⌄ N » ; « + » et le partage passent juste après le dernier onglet (ils restent visibles en débordement). Défauts constatés (déjà là aujourd’hui) : l’onglet devant peut être coupé au bord, et la fine barre de défilement de dockview apparaît sous les pastilles pendant un défilement (capture sombre à deux groupes).</p>
-  <p class="rec">garder « ⌄ N », faire défiler la bande pour que l’onglet devant soit toujours entier, et masquer la barre de défilement.</p></div>
+  <p class="rec"><span class="ok">appliquée</span> garder « ⌄ N », faire défiler la bande pour que l’onglet devant soit toujours entier, et masquer la barre de défilement.</p></div>
 <div class="dec"><h3>D5 · Croix cachée : place réservée ou non</h3>
   <p>A de Hold : la croix cachée ne prend pas de place, la pastille survolée s'élargit de 13 px et pousse les suivantes. Variante : place réservée (aucun décalage, pastilles de fond plus larges de 13 px). À essayer avec la case dans la section 3.</p>
-  <p class="rec">sans place réservée, comme Hold, pour que les deux apps se ressemblent.</p></div>
+  <p class="rec"><span class="ok">appliquée</span> sans place réservée, comme Hold, pour que les deux apps se ressemblent.</p></div>
 <div class="dec"><h3>D6 · Onglet verrouillé</h3>
   <p>Ledge n'a pas d'onglet verrouillé ni épinglé (le « garder » d'un aperçu n'est pas un verrou). Le cadenas de 12 px de Hold n'a donc pas de place aujourd'hui ; la case de la section 3 montre seulement à quoi il ressemblerait.</p>
-  <p class="rec">rien à faire tant que la fonction n'existe pas.</p></div>
+  <p class="rec"><span class="ok">appliquée</span> rien à faire tant que la fonction n'existe pas.</p></div>
 <div class="dec"><h3>D7 · Signal de focus à deux groupes</h3>
   <p>Atelier distingue le groupe qui a le clavier par son cadre et l'encre pleine de son onglet devant. Avec A, la pastille devant de l'autre groupe garde son remplissage en encre secondaire.</p>
-  <p class="rec">inchangé.</p></div>
+  <p class="rec"><span class="ok">appliquée</span> inchangé.</p></div>
 </main>
 
 <script>
