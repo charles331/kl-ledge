@@ -895,6 +895,31 @@ describe('server', () => {
       expect(tmux.sent).toEqual([]);
       c.close();
     });
+    it('the dialog is still checked first: a newline drawn like a wrap needs the transcript\'s proof, auto mode or not (#157)', async () => {
+      const held = `true ${'a'.repeat(70)}\n&& touch /tmp/ledge-review-example`;
+      const newer = held.replace('\n', ' ');
+      const pane = ['x', '─'.repeat(80), ' Bash command', '', '╌'.repeat(80), ...held.split('\n').map(l => ` │ ${l}`), '╌'.repeat(80), '',
+        ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, and switch to auto mode · auto mode handles these prompts for you', '   3. No', '',
+        ' tab to amend · ctrl+x r to report unwanted prompt · esc to cancel'].join('\n');
+      const transcript = (command: string) => {
+        const p = join(tmpDir(), 'session.jsonl');
+        writeFileSync(p, `${JSON.stringify({ type: 'assistant', version: '2.1.353', message: { content: [{ type: 'tool_use', id: 't0', name: 'Bash', input: { command } }] } })}\n`);
+        return p;
+      };
+      const seen = { kind: 'permission' as const, text: held, tool: 'Bash', source: 'hook' as const, autoMode: true as const };
+      // The open call is a newer command drawn the same: no key. The held one: its auto-mode row, 2 on this dialog.
+      for (const [path, keys] of [[transcript(newer), []], [transcript(held), [['text', 'ledge-a', '2']]]] as const) {
+        tmux = fakeTmux({ 'ledge-a': [pane, pane, 'Running…'] }); tmux.width = async () => 80; await srv.close();
+        srv = await startServer({ store, tmux, port: 0 });
+        const c = await connect({ port: srv.port }); await c.next('snapshot');
+        store.upsert(mk('a', { state: 'waiting_permission', pending: seen, transcriptPath: path }));
+        c.send({ type: 'session.decide', id: 'a', decision: 'accept', toAuto: true, expect: expect_(seen) });
+        if (keys.length) await until(() => tmux.sent.length > 0);
+        else expect(await c.next('error', 3000)).toMatchObject({ id: 'a', code: 'stale' });
+        expect(tmux.sent).toEqual(keys);
+        c.close();
+      }
+    });
   });
   it('a newer command whose hook is late, drawn the same but for a space where the request held has a newline: no key (review 7758bccc)', async () => {
     // The request held runs nothing (a syntax error); the one on screen runs `touch`. At 80 columns both draw these two lines.
