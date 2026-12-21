@@ -3,6 +3,7 @@ import { TRANSMISSION_OPS } from './tasks.js';
 import { ATTACHMENTS_MAX, AttachmentRefSchema } from './attachments.js';
 import { RigInfoSchema } from './rigMessages.js';
 import { DecidedBySchema, NOTE_MAX } from './decisions.js';
+import { ModeChangeSchema } from './modes.js';
 import { PeerDroppedSchema, PeerHeldSchema } from './peerRefs.js';
 
 /** Native session tracking (spec 2026-10-13 §3): what a session's thread is made of. */
@@ -72,6 +73,8 @@ export const ThreadItemSchema = z.discriminatedUnion('kind', [
     /** The moment the session was brought into Ledge (« Rattacher à Ledge », spec 2026-12-01 rattacher): driven in its tmux pane, or
      *  resumed on the same conversation. A front that knows it says it in its own words; an older one shows `text`. */
     adopted: z.enum(['pane', 'resume']).optional(),
+    /** A change of the session's permission mode (issue #64 lot 3): the mode and who asked it from Ledge. */
+    mode: ModeChangeSchema.optional(),
     /** A send to another machine given up before it arrived (notice `other`, status `dropped`): why, to whom, which machine. */
     dropped: PeerDroppedSchema.optional()
   })
