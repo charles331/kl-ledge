@@ -166,6 +166,14 @@ describe('createBoardWatch', () => {
     expect(await w.read([stalled('a', T(1)), delivered('b')])).toEqual([]);
   });
 
+  it('a stored stalled time that is not a date counts as none: the card is said, not silenced for good', async () => {
+    let text = '{"v":1,"stalled":{"a":"not-a-date"},"delivered":[]}';
+    const w = createBoardWatch({ load: async () => text, save: async t => { text = t; } });
+    expect((await w.read([stalled('a', T(1))])).map(x => x.kind)).toEqual(['stalled']);
+    expect(JSON.parse(text).stalled.a).toBe(T(1));
+    expect(await w.read([stalled('a', T(1))])).toEqual([]);
+  });
+
   it('a save that fails says nothing (better a notice lost than said twice)', async () => {
     const w = createBoardWatch({ load: async () => '{"v":1,"stalled":{},"delivered":[]}', save: async () => { throw new Error('disk full'); } });
     await expect(w.read([stalled('a', T(1))])).rejects.toThrow('disk full');

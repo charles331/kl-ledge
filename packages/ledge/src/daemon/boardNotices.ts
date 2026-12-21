@@ -49,7 +49,8 @@ function parseSaid(text: string | null): Said | null {
   if (text === null) return null;
   try {
     const j = JSON.parse(text) as Partial<Said>;
-    const stalled = j.stalled && typeof j.stalled === 'object' ? Object.fromEntries(Object.entries(j.stalled).filter((e): e is [string, string] => typeof e[1] === 'string')) : {};
+    // A stalled time that is not a date is dropped: kept, it would compare false with every later start and silence its card for good.
+    const stalled = j.stalled && typeof j.stalled === 'object' ? Object.fromEntries(Object.entries(j.stalled).filter((e): e is [string, string] => typeof e[1] === 'string' && Number.isFinite(Date.parse(e[1])))) : {};
     const delivered = Array.isArray(j.delivered) ? j.delivered.filter((x): x is string => typeof x === 'string') : [];
     return { v: 1, stalled, delivered, ...(typeof j.evening === 'string' ? { evening: j.evening } : {}) };
   } catch { return null; } // unreadable: start again from a baseline rather than say every card at once
