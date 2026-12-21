@@ -38,7 +38,8 @@ import { log } from '../log.js';
 import { paths } from '../paths.js';
 import { ensureDaemonToken, hostAllowed, requestAuthorized, selectDaemonProtocol, sessionKey, tokenEquals } from '../auth.js';
 import { readMachines, writeMachines } from './machines.js';
-import { readProjects, writeProjects } from './projects.js';
+import { localOrigins, readProjects, withLocalOrigins, writeProjects } from './projects.js';
+import { originOfRepo } from './scan.js';
 import { readContextPrefs, readIsland, writeContextPrefs, writeIsland } from './island.js';
 import { readDocument } from './documents.js';
 import { createModels, type Models } from './models.js';
@@ -500,6 +501,17 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** The projects and folder rules shared by every local front (build spec §5); never sent to a remote peer. */
   let projects = readProjects(projectsFile);
   const projectsMsg = (): ServerMessage => ({ type: 'projects', projects });
+  /** Issue #160: this machine's project folders learn their Git origin, which files the sessions of their clones on the other
+   *  machines; applied to the projects as they are once read, written and broadcast only when one was learned. */
+  const learnOrigins = (): void => {
+    void localOrigins(projects, originOfRepo).then(origins => {
+      const next = withLocalOrigins(projects, origins);
+      if (next === projects) return;
+      try { writeProjects(next, projectsFile); } catch (e) { log(`projects: origins not saved: ${(e as Error).message}`); return; }
+      projects = next;
+      broadcast(projectsMsg());
+    }, () => {});
+  };
   const islandFile = opts.islandFile ?? paths().island;
   /** The island's settings, set from Desktop (atelier spec §7); never sent to a remote peer. */
   let island = readIsland(islandFile);
@@ -551,6 +563,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const tellNotices = () => { if (tasksBuilt) notices.tell(noticesOf(askWatch.asks(), tasks.all())); };
   /** Every local front gets it; the phone gateway passes on only what it knows. */
   const broadcast = (msg: ServerMessage) => { for (const c of localClients) send(c, msg); gateway?.forward(msg); };
+  // Issue #160: the folders of projects saved before origins were kept learn theirs once at start.
+  learnOrigins();
   // The browsers' states reach the local fronts only: neither a phone nor a remote peer.
   emitBrowser = msg => { for (const c of localClients) send(c, msg); };
   browserLive.start();
@@ -1842,7 +1856,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         const next: Projects = { projects: msg.projects.projects, rules: msg.projects.rules, ...(kept ? { order: kept } : {}), ...(placed?.length ? { sessions: placed } : {}) };
         writeProjects(next, projectsFile); // first: a failing write leaves memory unchanged and reaches the sender
         projects = next; // already validated by parseClientMessage
-        return broadcast(projectsMsg());
+        broadcast(projectsMsg());
+        return learnOrigins();
       }
       case 'sessions.order': {
         if (msg.project !== NO_PROJECT && !projects.projects.some(p => p.id === msg.project)) return reply({ type: 'error', request: msg.type, code: 'stale', message: `no project ${msg.project}` });

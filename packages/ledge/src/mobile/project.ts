@@ -112,7 +112,8 @@ export function toPhoneSessionOrder(p: Projects): PhoneSessionOrder | undefined 
  * fleet calls this machine `local`), and its OpenRig rig and role, without the seat.
  */
 export function atelierOf(s: Session, projects: Projects): Pick<PhoneSession, 'projectId' | 'rig'> {
-  const projectId = projectOf({ id: s.id, machineId: 'local', cwd: s.cwd }, projects);
+  // #160: its origin too, so a worktree outside the project's folders is filed as on the desktop.
+  const projectId = projectOf({ id: s.id, machineId: 'local', cwd: s.cwd, ...(s.repoId ? { repoId: s.repoId } : {}), ...(s.repoPath ? { repoPath: s.repoPath } : {}) }, projects);
   return {
     ...(projectId !== null ? { projectId } : {}),
     ...(s.rig ? { rig: { name: clip(s.rig.name, PHONE_RIG_NAME_MAX).text, ...(s.rig.role !== undefined ? { role: clip(s.rig.role, PHONE_RIG_NAME_MAX).text } : {}) } } : {})

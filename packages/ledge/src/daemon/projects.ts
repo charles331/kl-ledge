@@ -17,3 +17,21 @@ export function writeProjects(state: Projects, file = paths().projects): void {
   writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n');
   renameSync(tmp, file);
 }
+
+/** Issue #160: the origins of this machine's project folders that have none yet, read with `originOf`; by path, only those found. */
+export async function localOrigins(state: Projects, originOf: (path: string) => Promise<string | undefined>): Promise<Map<string, string>> {
+  const paths = [...new Set(state.projects.flatMap(p => p.repos.filter(r => r.machine === 'local' && !r.origin).map(r => r.path)))];
+  const found = await Promise.all(paths.map(async path => [path, await originOf(path).catch(() => undefined)] as const));
+  return new Map(found.flatMap(([path, origin]) => (origin ? [[path, origin] as [string, string]] : [])));
+}
+
+/** The projects with the `origins` learned for their local folders still without one; the state itself when nothing changes. */
+export function withLocalOrigins(state: Projects, origins: ReadonlyMap<string, string>): Projects {
+  let changed = false;
+  const projects = state.projects.map(p => {
+    if (!p.repos.some(r => r.machine === 'local' && !r.origin && origins.has(r.path))) return p;
+    changed = true;
+    return { ...p, repos: p.repos.map(r => (r.machine === 'local' && !r.origin && origins.has(r.path) ? { ...r, origin: origins.get(r.path)! } : r)) };
+  });
+  return changed ? { ...state, projects } : state;
+}

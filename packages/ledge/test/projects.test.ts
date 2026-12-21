@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DEFAULT_PROJECTS, type Projects } from '@ledge/protocol';
-import { readProjects, writeProjects } from '../src/daemon/projects.js';
+import { localOrigins, readProjects, withLocalOrigins, writeProjects } from '../src/daemon/projects.js';
 import { paths } from '../src/paths.js';
 
 const file = () => join(mkdtempSync(join(tmpdir(), 'ledge-projects-')), 'projects.json');
@@ -28,5 +28,33 @@ describe('projects file', () => {
   it('round-trips a valid set', () => {
     const f = file(); writeProjects(state, f);
     expect(readProjects(f)).toEqual(state);
+  });
+});
+
+// Issue #160: the local project folders learn their Git origin, which files the sessions of their clones elsewhere.
+describe('local origins (#160)', () => {
+  const ORIGIN = 'github.com/kl-ledge/ledge';
+  const state = {
+    projects: [
+      { id: 'ledge', name: 'Ledge', color: 'blue' as const, description: '', repos: [{ machine: 'local', path: '/w/ledge' }, { machine: 'vm', path: '/w/ledge' }, { machine: 'local', path: '/w/known', origin: 'github.com/x/known' }] },
+      { id: 'notes', name: 'Notes', color: 'green' as const, description: '', repos: [{ machine: 'local', path: '/w/notes' }] }
+    ],
+    rules: []
+  };
+  it('reads only the local folders without an origin, once each, and keeps those found', async () => {
+    const asked: string[] = [];
+    const origins = await localOrigins(state, async path => { asked.push(path); return path === '/w/ledge' ? ORIGIN : undefined; });
+    expect(asked).toEqual(['/w/ledge', '/w/notes']);
+    expect([...origins]).toEqual([['/w/ledge', ORIGIN]]);
+  });
+  it('sets them on the local folders only, and is the state itself when nothing is learned', () => {
+    const next = withLocalOrigins(state, new Map([['/w/ledge', ORIGIN]]));
+    expect(next.projects[0]!.repos).toEqual([{ machine: 'local', path: '/w/ledge', origin: ORIGIN }, { machine: 'vm', path: '/w/ledge' }, state.projects[0]!.repos[2]]);
+    expect(next.projects[1]).toBe(state.projects[1]);
+    expect(withLocalOrigins(state, new Map())).toBe(state);
+    expect(withLocalOrigins(next, new Map([['/w/ledge', 'github.com/other/x']]))).toBe(next);
+  });
+  it('treats a failing read as no origin', async () => {
+    expect((await localOrigins(state, async () => { throw new Error('EACCES'); })).size).toBe(0);
   });
 });
