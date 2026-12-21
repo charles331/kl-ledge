@@ -1,9 +1,11 @@
 import type { Page } from '@playwright/test';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session, twoProjects } from './daemon';
+import { emitVoice, fakeVoice, voiceCalls } from './voice';
+import type { VoiceStatus } from '../src/voice/types';
 
 // Local dictation in the reply field (docs/mockups/voice-dictation, board 5, approved by the owner on 2026-12-21). The page is
-// given a stand-in for the Tauri shell: its voice commands answer from `window.__voice`, and the test emits the shell's
+// given a stand-in for the Tauri shell (e2e/voice.ts): its voice commands answer from `window.__voice`, and the test emits the shell's
 // `ledge://voice-*` events. In Chromium, the final text goes in with execCommand('insertText'), which jsdom only stubs: here
 // one Ctrl+Z must give the field back as it was before the dictation. SHOTS=<dir> saves each state of the field, zoomed,
 // light and dark, to compare with board 5.
@@ -12,46 +14,9 @@ test.setTimeout(90_000);
 
 const otto = session('otto', { name: 'Otto', tool: 'claude', project: 'ledge', cwd: '/w/ledge', branch: 'main', state: 'idle' });
 
-type Status = { available: boolean; models: { turbo: boolean; small: boolean }; loaded: string | null; accel: string | null; accelReason: null; download: unknown };
-const READY: Status = { available: true, models: { turbo: true, small: false }, loaded: 'turbo', accel: 'gpu', accelReason: null, download: null };
+const READY: VoiceStatus = { available: true, models: { turbo: true, small: false }, loaded: 'turbo', accel: 'gpu', accelReason: null, download: null };
 
-/** The shell's stand-in: event listeners by name, the voice commands, and quiet answers for every other command. */
-async function fakeShell(page: Page, status: Status) {
-  await page.addInitScript(initial => {
-    const w = window as unknown as Record<string, unknown>;
-    const callbacks = new Map<number, (data: unknown) => void>();
-    const listeners = new Map<string, number[]>();
-    let next = 1;
-    const voice = { status: initial, calls: [] as string[] };
-    w.__voice = voice;
-    w.__voiceEmit = (event: string, payload: unknown) => {
-      for (const id of listeners.get(`ledge://voice-${event}`) ?? []) callbacks.get(id)?.({ event: `ledge://voice-${event}`, id, payload });
-    };
-    w.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
-      unregisterListener: (event: string, id: number) => { listeners.set(event, (listeners.get(event) ?? []).filter(x => x !== id)); },
-    };
-    w.__TAURI_INTERNALS__ = {
-      metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main', windowLabel: 'main' } },
-      transformCallback: (cb: (data: unknown) => void) => { const id = next++; callbacks.set(id, cb); return id; },
-      unregisterCallback: (id: number) => { callbacks.delete(id); },
-      convertFileSrc: (p: string) => p,
-      invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
-        if (cmd === 'plugin:event|listen') {
-          const event = args.event as string;
-          listeners.set(event, [...(listeners.get(event) ?? []), args.handler as number]);
-          return args.handler;
-        }
-        if (cmd.startsWith('voice_') || cmd === 'open_mic_privacy') voice.calls.push(cmd);
-        if (cmd === 'voice_status') return voice.status;
-        if (cmd === 'voice_devices') return [];
-        if (cmd === 'daemon_token') return { kind: 'token', token: 'e2e' };
-        return null;
-      },
-    };
-  }, status);
-}
-
-async function open(page: Page, o: { theme?: 'dark' | 'light'; enabled?: boolean; status?: Status; projects?: boolean } = {}) {
+async function open(page: Page, o: { theme?: 'dark' | 'light'; enabled?: boolean; status?: VoiceStatus; projects?: boolean } = {}) {
   await seedAtelier(page);
   await page.addInitScript(([theme, enabled]) => {
     try {
@@ -59,7 +24,7 @@ async function open(page: Page, o: { theme?: 'dark' | 'light'; enabled?: boolean
       localStorage.setItem('ledge.dictation', JSON.stringify({ enabled, seen: true }));
     } catch { /* ignore */ }
   }, [o.theme ?? 'dark', o.enabled ?? true] as const);
-  await fakeShell(page, o.status ?? READY);
+  await fakeVoice(page, { status: o.status ?? READY });
   await fakeDaemon(page, [otto], o.projects ? { projects: twoProjects } : undefined);
   await page.goto('/');
   await expect(page.locator('.ide')).toBeVisible({ timeout: 30_000 });
@@ -68,10 +33,9 @@ async function open(page: Page, o: { theme?: 'dark' | 'light'; enabled?: boolean
   await page.evaluate(() => document.fonts.ready);
 }
 
-const emit = (page: Page, event: string, payload: unknown) =>
-  page.evaluate(([e, p]) => (window as unknown as { __voiceEmit(e: string, p: unknown): void }).__voiceEmit(e as string, p), [event, payload] as const);
+const emit = emitVoice;
 const field = (page: Page) => page.locator('.session-reply textarea');
-const calls = (page: Page) => page.evaluate(() => (window as unknown as { __voice: { calls: string[] } }).__voice.calls);
+const calls = voiceCalls;
 
 async function shot(page: Page, name: string) {
   if (!process.env.SHOTS) return;
