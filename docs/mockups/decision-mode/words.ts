@@ -2,7 +2,7 @@
 // already (« Autorisé », « Refusé », « Lire le plan »…) are taken from the app's catalogue where the card reuses them.
 
 export type Lang = 'fr' | 'en';
-export type Mode = 'manual' | 'edits' | 'plan' | 'auto';
+export type Mode = 'manual' | 'edits' | 'plan' | 'auto' | 'bypass' | 'dontAsk';
 export type Verdict = 'accept' | 'always' | 'deny' | 'denyByClose' | 'unknown' | 'toAuto';
 export type Scope = 'once' | 'project' | 'edits' | 'session' | 'toAuto';
 
@@ -21,8 +21,8 @@ export const W = {
     note: (n: string) => `Votre note, lue par ${n}`,
     plan: { approved: 'Plan approuvé', approvedAuto: 'Plan approuvé · mode automatique', revise: 'Plan à revoir', read: 'Lire le plan' },
     mode: {
-      name: { manual: 'Manuel', edits: 'Modifications auto', plan: 'Plan', auto: 'Auto' } as Record<Mode, string>,
-      line: { manual: 'Demande avant chaque écriture et chaque commande.', edits: 'Écrit les fichiers sans demander, demande avant les commandes.', plan: 'Lit et propose un plan. N’écrit rien avant votre accord.', auto: 'Décide seul, ne demande presque plus rien.' } as Record<Mode, string>,
+      name: { manual: 'Manuel', edits: 'Modifications auto', plan: 'Plan', auto: 'Auto', bypass: 'Sans contrôle', dontAsk: 'Sans demande' } as Record<Mode, string>,
+      line: { manual: 'Demande avant chaque écriture et chaque commande.', edits: 'Écrit les fichiers sans demander, demande avant les commandes.', plan: 'Lit et propose un plan. N’écrit rien avant votre accord.', auto: 'Décide seul, ne demande presque plus rien.', bypass: 'Exécute tout sans rien demander : rien n’est vérifié.', dontAsk: 'Refuse tout ce qui n’est pas déjà autorisé, sans demander.' } as Record<Mode, string>,
       chipTitle: (n: string) => `Mode de ${n} : cliquez pour le changer`,
       readOnly: (tool: string) => `Le mode de ${tool} se change dans son terminal.`,
       listLabel: 'Mode de l’agent',
@@ -47,8 +47,8 @@ export const W = {
     note: (n: string) => `Your note, read by ${n}`,
     plan: { approved: 'Plan approved', approvedAuto: 'Plan approved · auto mode', revise: 'Plan to revise', read: 'Read the plan' },
     mode: {
-      name: { manual: 'Manual', edits: 'Auto edits', plan: 'Plan', auto: 'Auto' } as Record<Mode, string>,
-      line: { manual: 'Asks before every write and every command.', edits: 'Writes files without asking, asks before commands.', plan: 'Reads and proposes a plan. Writes nothing before your go.', auto: 'Decides on its own, hardly asks anything.' } as Record<Mode, string>,
+      name: { manual: 'Manual', edits: 'Auto edits', plan: 'Plan', auto: 'Auto', bypass: 'No checks', dontAsk: 'Don’t ask' } as Record<Mode, string>,
+      line: { manual: 'Asks before every write and every command.', edits: 'Writes files without asking, asks before commands.', plan: 'Reads and proposes a plan. Writes nothing before your go.', auto: 'Decides on its own, hardly asks anything.', bypass: 'Runs everything without asking: nothing is checked.', dontAsk: 'Denies anything not already allowed, without asking.' } as Record<Mode, string>,
       chipTitle: (n: string) => `${n}’s mode: click to change it`,
       readOnly: (tool: string) => `${tool}’s mode is changed in its terminal.`,
       listLabel: 'Agent mode',

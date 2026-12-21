@@ -274,6 +274,8 @@ body.ide-resizing-y { cursor: row-resize; user-select: none; }
 .ide-bar .model-chip .car { color: var(--muted-foreground); font-size: 9px; }
 .ide-bar-ctx { flex: none; display: flex; align-items: center; gap: 6px; }
 .ide-bar-ctx .ugauge { width: 34px; }
+/* The agent's mode (issue #64 lot 2): a small sign and the name, no colour (docs/mockups/ledge-decision-mode.md §2). */
+.ide-bar-mode { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border: 1px solid transparent; border-radius: 6px; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; cursor: default; }
 .ide-bar-ctx b { font-weight: 500; color: var(--foreground); font-variant-numeric: tabular-nums; }
 .ide-bar-ctx.amber b { color: var(--warning); }
 .ide-bar-sep { flex: none; width: 1px; height: 12px; background: var(--border); }

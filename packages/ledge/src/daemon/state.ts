@@ -466,6 +466,8 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
   // The agent's own conversation id follows its hooks, even a late one after the exit.
   if (ev.agentSessionId && !ev.helperId && ev.agentSessionId !== s.agentSessionId) s = { ...s, agentSessionId: ev.agentSessionId };
   if (s.state === 'exited') return s;
+  // The agent's permission mode: the newest of its hooks and its pane's mode line wins (issue #64).
+  if (ev.permissionMode && !ev.helperId && ev.permissionMode !== s.permissionMode) s = { ...s, permissionMode: ev.permissionMode };
   s = endCursorHelpers(s, ev);
   const at = ev.at;
   const lastHookAt = s.lastHookAt;
@@ -500,6 +502,8 @@ function reduceEvent(s: Session, ev: SessionEvent): Session {
       const marked = { ...withoutCodexAsk(s), paneUnreadable: true as const };
       return ask && !s.pending ? { ...marked, state: 'waiting_permission', pending: ask, lastActivityAt: at } : marked;
     }
+    case 'PaneMode':
+      return s; // its mode was taken above; it says nothing else
     case 'PaneReadable': {
       // Read again: the dialog decides the next requests; the one shown stays until its tool ran or the turn ended.
       if (!s.paneUnreadable) return s;

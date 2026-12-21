@@ -1138,6 +1138,11 @@ export const en: Messages = {
       scheduleHint: (n) => `${n} is working: the change applies at the end of this turn.`,
       refused: (m) => `Model change refused: ${m}`
     },
+    mode: {
+      name: { manual: 'Manual', edits: 'Auto edits', plan: 'Plan', auto: 'Auto', bypass: 'No checks', dontAsk: 'Don’t ask' },
+      readOnly: (tool: string) => `${tool}’s mode is changed in its terminal.`,
+      about: { bypass: 'Runs everything without asking: nothing is checked.', dontAsk: 'Denies anything not already allowed, without asking.' }
+    },
     thread: {
       label: 'Session thread',
       you: 'You', fromParent: (n) => `Instruction from ${n}`,

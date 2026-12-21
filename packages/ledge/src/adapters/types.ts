@@ -85,6 +85,8 @@ export interface Adapter {
   atRest?(pane: string): boolean;
   /** The conversation's title the tool shows in its chrome (Claude Code: on the input box's top rule), or null before it has one. Optional. */
   paneTitle?(pane: string): string | null;
+  /** The permission mode the pane shows, in the hooks' words (Claude Code's mode line), or null where it cannot be read. */
+  paneMode?(pane: string): string | null;
   /**
    * After the keys: the prompt that was answered is gone from the pane (the bottom DETECT_LINES), even if another
    * one followed it. Optional: without it, `promptStillVisible` on the last lines decides.

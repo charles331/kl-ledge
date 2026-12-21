@@ -28,7 +28,9 @@ export const MODE_MARK: Record<Mode, (size?: number) => ReactNode> = {
   manual: size => svg(<><path d="M5 5h14v10H10l-4 4v-4H5z" /><path d="M10.5 8.5a1.6 1.6 0 1 1 2.2 1.5c-.5.2-.7.6-.7 1.1" /><path d="M12 13.2v.1" /></>, size),
   edits: size => svg(<><path d="M14.5 5.5l4 4L9 19H5v-4z" /><path d="M12.5 7.5l4 4" /></>, size),
   plan: size => svg(<><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6h.01M4 12h.01M4 18h.01" /></>, size),
-  auto: size => svg(<><path d="M4 15a8 8 0 0 1 16 0" /><path d="M12 15l4-5" /></>, size)
+  auto: size => svg(<><path d="M4 15a8 8 0 0 1 16 0" /><path d="M12 15l4-5" /></>, size),
+  bypass: size => svg(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" /><path d="M4 4l16 16" /></>, size),
+  dontAsk: size => svg(<><path d="M5 5h14v10H10l-4 4v-4H5z" /><path d="M4 4l16 16" /></>, size)
 };
 
 const verdictOf = (it: Permission): Verdict => it.toAuto ? 'toAuto' : it.byClose ? 'denyByClose' : it.decision ?? 'unknown';

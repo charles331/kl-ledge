@@ -1214,6 +1214,13 @@ export const fr = {
       scheduleHint: (n: string) => `${n} travaille : le changement s’appliquera à la fin de ce tour.`,
       refused: (m: string) => `Changement de modèle refusé : ${m}`
     },
+    // Le mode de l'agent dans le pied du champ (issue #64 lot 2, docs/mockups/ledge-decision-mode.md §2 et §5).
+    mode: {
+      name: { manual: 'Manuel', edits: 'Modifications auto', plan: 'Plan', auto: 'Auto', bypass: 'Sans contrôle', dontAsk: 'Sans demande' } as Record<'manual' | 'edits' | 'plan' | 'auto' | 'bypass' | 'dontAsk', string>,
+      readOnly: (tool: string) => `Le mode de ${tool} se change dans son terminal.`,
+      // Les deux modes que Ledge ne propose jamais : au survol, ce qu'ils font, avant la phrase de lecture seule (§2 bis).
+      about: { bypass: 'Exécute tout sans rien demander : rien n’est vérifié.', dontAsk: 'Refuse tout ce qui n’est pas déjà autorisé, sans demander.' }
+    },
     thread: {
       label: 'Fil de la session',
       you: 'Vous', fromParent: (n: string) => `Consigne de ${n}`,

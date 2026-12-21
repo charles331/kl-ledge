@@ -221,6 +221,12 @@ export const SessionSchema =z.object({
   effortFrom: z.literal('transcript').optional(),
   /** `startedAt` is when Ledge first saw the session (its first hook, a seat found), not its launch: « depuis que Ledge la voit ». */
   startedSeen: z.literal(true).optional(),
+  /** The agent's permission mode, in its hooks' words (issue #64 lot 2): Claude Code `default` (« manual mode on »),
+   *  `acceptEdits`, `plan`, `auto`, `bypassPermissions`, `dontAsk`; Codex the `permission_mode` of its hooks (`default`,
+   *  `bypassPermissions`). Read from every hook of the main thread, and for Claude Code also from the mode line under its
+   *  input box as soon as the pane changes (a Shift+Tab fires no hook). Left out: never read (Cursor, agy, OMP, or no hook
+   *  yet). A front shows only the values it knows. */
+  permissionMode: z.string().max(40).optional(),
   /** OMP: the approval mode it was launched with, kept by a resume; left out, `always-ask`. */
   approval: OmpApprovalSchema.optional(),
   /** agy: the mode arguments it was launched with (`--mode`, `--settings`), given again by a resume. Empty or left out (a

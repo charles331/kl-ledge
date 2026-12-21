@@ -421,6 +421,24 @@ export function claudeDraft(styled: string): string | null {
 
 const TITLE_RULE = /^─{10,} (\S.*?) ─+$/;
 /** `───── add-readme-file ─`: the title Claude Code writes on the input box's top rule once the conversation has one. */
+// The mode line under the input box, one per mode, 2.1.353 (Shift+Tab cycles them in this order):
+//
+//   ⏸ manual mode on · ← for agents
+//   ⏵⏵ accept edits on (shift+tab to cycle) · ← for agents
+//   ⏸ plan mode on (shift+tab to cycle)
+//   ⏵⏵ auto mode on (shift+tab to cycle)
+const MODE_LINE = /^\s*(?:⏸|⏵⏵?)\s+(manual mode|accept edits|plan mode|auto mode|bypass permissions) on\b/;
+const MODE_WORDS: Record<string, string> = { 'manual mode': 'default', 'accept edits': 'acceptEdits', 'plan mode': 'plan', 'auto mode': 'auto', 'bypass permissions': 'bypassPermissions' };
+
+/** The mode the line under the input box shows, in the hooks' words; null without an input box (a dialog over it) or a mode line. */
+function paneMode(pane: string): string | null {
+  const lines = pane.split('\n').map(l => l.replace(/\s+$/, ''));
+  const box = inputBox(lines);
+  if (!box) return null;
+  for (const l of lines.slice(box.bottom + 1)) { const m = MODE_LINE.exec(l); if (m) return MODE_WORDS[m[1]!] ?? null; }
+  return null;
+}
+
 function paneTitle(pane: string): string | null {
   const lines = pane.split('\n').map(l => l.replace(/\s+$/, ''));
   const box = inputBox(lines);
@@ -694,6 +712,7 @@ export const claudeAdapter: Adapter = {
   previewLines,
   atRest,
   paneTitle,
+  paneMode,
   keysFor(decision, pending, pane, note, toAuto) {
     if (pane) assertDialogIs(pending, parseTrust(pane) ? 'permission' : parseDialog(pane)?.kind ?? null);
     if (toAuto) {

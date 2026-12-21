@@ -160,6 +160,9 @@ export function startPoller(opts: {
     if (!adapter) return;
     const title = adapter.paneTitle?.(pane) ?? null;
     if (title && title !== titles.get(s.id)) { titles.set(s.id, title); store.apply(s.id, { name: 'PaneTitle', at: now(), source: 'pane', text: title }); }
+    // A Shift+Tab in the terminal fires no hook: the mode line says it at once (issue #64).
+    const mode = adapter.paneMode?.(pane) ?? null;
+    if (mode && mode !== store.get(s.id)?.permissionMode) store.apply(s.id, { name: 'PaneMode', at: now(), source: 'pane', permissionMode: mode });
     if (adapter.atRest?.(pane)) { if (!restSince.has(s.id)) restSince.set(s.id, t); }
     else restSince.delete(s.id);
     const raw = adapter.detectPrompt(pane);
