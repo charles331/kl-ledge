@@ -1,0 +1,14 @@
+# Ledge Desktop must start on a PC without the Visual C++ redistributable. Tauri's build script already links the
+# VC runtime statically and keeps the UCRT, a part of Windows, dynamic; whisper.cpp's C++ would still bring
+# MSVCP140.dll with it. With crt-static, every C and C++ dependency built through cc or cmake gets /MT, so the C++
+# standard library is linked in too, and Tauri's flags still turn the UCRT back into the system DLL. Test binaries
+# outside the Tauri crate (ledge-voice's) link the whole CRT statically, which needs nothing on the PC either.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# whisper-rs-sys hands every CMAKE_* variable of its build script's environment to CMake. whisper.cpp asks for an old
+# CMake policy level, where CMake writes /MD into the release flags itself; the new CMP0091 behaviour and an explicit
+# runtime make its objects /MT like the rest. Neither variable means anything outside MSVC.
+[env]
+CMAKE_POLICY_DEFAULT_CMP0091 = "NEW"
+CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
