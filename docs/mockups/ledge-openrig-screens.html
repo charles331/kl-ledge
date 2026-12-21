@@ -2,7 +2,7 @@
 <html lang="fr" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<title>Ledge — OpenRig : topologie, spécifications, daemon et infra</title>
+<title>Ledge — OpenRig : topologie, spécifications, infrastructure</title>
 <style>
   /* Atelier skin tokens (docs/mockups/ide-atelier/atelier.css), resolved for the dark theme and base #221f1b. */
   :root {
@@ -510,6 +510,57 @@
   .tag.ko { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
   pre.cmd { margin: 8px 0 0; padding: 9px 11px; border-radius: 8px; background: var(--well); font: 11.5px/17px 'Geist Mono', monospace; color: var(--ink); white-space: pre-wrap; }
   .composition { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+  /* Seat detail */
+  #sdet { overflow: auto; }
+  .sd-h { display: flex; gap: 12px; align-items: center; padding: 16px 16px 14px; border-bottom: 1px solid var(--line); }
+  .sd-av { position: relative; width: 40px; height: 40px; flex: none; border-radius: 11px; background: var(--raise); display: grid; place-items: center; font: 600 14px 'Geist', sans-serif; color: var(--ink); }
+  .sd-av i { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border-radius: 50%; background: var(--a); border: 2.5px solid var(--pane); }
+  .sd-id { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .sd-n { display: flex; align-items: center; gap: 8px; } .sd-n b { font-size: 15px; }
+  .sd-chip { font: 600 10px 'Geist Mono', monospace; padding: 1px 6px; border-radius: 5px; background: var(--raise); color: var(--ink2); }
+  .sd-addr { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--ink2); font: 11.5px 'Geist Mono', monospace; cursor: pointer; max-width: 100%; }
+  .sd-addr span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sd-addr svg { opacity: 0; flex: none; } .sd-addr:hover { color: var(--ink); } .sd-addr:hover svg { opacity: 1; }
+  .sd-body { padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 18px; }
+  .sd-lead { margin: 0; color: var(--ink2); font-size: 12.5px; line-height: 18px; }
+  .sd-alert { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 11px 12px; border-radius: 10px; background: color-mix(in srgb, var(--danger) 12%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); }
+  .sd-alert.held { background: color-mix(in srgb, var(--warning) 10%, transparent); border-color: color-mix(in srgb, var(--warning) 35%, transparent); }
+  .sd-alert div { display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 17px; color: var(--ink2); }
+  .sd-alert b { color: var(--ink); font-size: 12.5px; font-weight: 600; }
+  .sd-alert .btn { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  .sd-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .sd-tools button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 11px 4px 9px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: 500 12px 'Geist', sans-serif; cursor: pointer; }
+  .sd-tools button svg { color: var(--ink2); }
+  .sd-tools button:hover { border-color: var(--line2); background: var(--raise); } .sd-tools button:hover svg { color: var(--coral); }
+  .sd-sec h5 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font: 500 11px 'Geist', sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
+  .sd-sec h5 em { font-style: normal; font-family: 'Geist Mono', monospace; letter-spacing: 0; padding: 0 5px; border-radius: 5px; background: var(--raise); }
+  .sd-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .sd-k { padding: 9px 10px; border-radius: 10px; background: var(--side); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .sd-k > span { font-size: 11px; color: var(--ink2); }
+  .sd-k b { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sd-k b i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .sd-k small { font-size: 11px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sd-k .bigbar { margin-top: 4px; height: 4px; }
+  .sd-work { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 10px; margin-bottom: 6px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink2); text-align: left; cursor: pointer; font: 12.5px 'Geist', sans-serif; }
+  .sd-work:hover { border-color: var(--line2); color: var(--ink); }
+  .sd-wt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; color: var(--ink); line-height: 17px; }
+  .sd-meta { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--ink2); }
+  .sd-wt small { color: var(--ink2); font-size: 11px; }
+  .sd-tag { flex: none; font: 500 10.5px 'Geist', sans-serif; padding: 1px 7px; border-radius: 999px; background: var(--raise); color: var(--ink2); }
+  .sd-tag.run { color: var(--info); background: color-mix(in srgb, var(--info) 14%, transparent); }
+  .sd-tag.blk { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); }
+  .sd-tag.mine { color: var(--coral); background: color-mix(in srgb, var(--coral) 16%, transparent); }
+  .sd-empty { margin: 0; color: var(--ink2); font-size: 12px; }
+  .sd-menu { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .sd-menu button { width: 100%; display: flex; align-items: center; gap: 11px; padding: 10px 12px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink2); text-align: left; cursor: pointer; font-family: 'Geist', sans-serif; }
+  .sd-menu button:first-child { border-top: 0; }
+  .sd-menu button:hover { background: var(--raise); }
+  .sd-menu button > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .sd-menu b { color: var(--ink); font-size: 12.5px; font-weight: 500; }
+  .sd-menu small { font-size: 11px; line-height: 15px; }
+  .sd-menu .danger > svg:first-child, .sd-menu .danger b { color: var(--danger); }
+  .sd-note { margin: 8px 0 0; font-size: 11px; color: var(--ink2); }
+  .sd-wide { width: 100%; height: 34px; }
 </style></head><body>
 
 <svg width="0" height="0" style="position:absolute">
@@ -526,10 +577,10 @@
   <symbol id="i-stop" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M5.5 10.5l5-5"/></symbol>
 </svg>
 
-<h1>OpenRig dans Ledge : topologie, spécifications, daemon et infra</h1>
+<h1>OpenRig dans Ledge : topologie, spécifications, infrastructure</h1>
 <p class="lead">Les autres écrans de la page OpenRig, à côté du tableau des missions (<a href="ledge-openrig-gate-board-flow.html">page précédente</a>). Même règle partout : <b>Ledge lit OpenRig tel qu'il le tient</b> et n'agit qu'en passant par <code>rig</code> ou l'API du daemon. Tout ce qui arrête ou démarre un agent te demande d'abord.</p>
 <div class="toc">
-  <a href="#s0">0 · Navigation</a><a href="#s1">1 · Topologie</a><a href="#s2">2 · Spécifications</a><a href="#s3">3 · Daemon et infra</a><a href="#s4">4 · Ledge redémarre, OpenRig aussi : le correctif</a><a href="#s5">Décisions</a>
+  <a href="#s0">0 · Navigation</a><a href="#s1">1 · Topologie</a><a href="#s2">2 · Spécifications</a><a href="#s3">3 · Infrastructure</a><a href="#s4">4 · Ledge redémarre, OpenRig aussi : le correctif</a><a href="#s5">Décisions</a>
 </div>
 
 <section class="part" id="s0">
@@ -539,7 +590,7 @@
     <div class="box"><h4>Missions</h4>Le tableau : ce qui avance, ce qui t'attend. Remplace « Vue d'ensemble ».</div>
     <div class="box newmark2"><h4>Topologie</h4>Qui est là et qui parle à qui : machines, rigs, sièges, coordinateur, lignes en vol. Remplace « Rigs ».</div>
     <div class="box newmark2"><h4>Spécifications</h4>Les équipes qu'on peut lancer, leur composition, leur YAML, leurs rôles ; vérifier avant de lancer. Absorbe « Rôles ».</div>
-    <div class="box newmark2"><h4>Daemon et infra</h4>Le daemon, sa supervision, le coordinateur, la passerelle, tmux, les machines, la santé, les mises à jour. Absorbe « Daemon », « Machines » et « Sortie ».</div>
+    <div class="box newmark2"><h4>Infrastructure</h4>Le daemon, sa supervision, le coordinateur, la passerelle, tmux, les machines, la santé, les mises à jour. Absorbe « Daemon », « Machines » et « Sortie ».</div>
     <div class="box"><h4>Réglages OpenRig</h4>Ce que Ledge fait au démarrage, ce que le coordinateur décide seul. Reste dans Réglages.</div>
   </div>
 </section>
@@ -611,14 +662,14 @@
 </section>
 
 <section class="part" id="s3">
-  <h2>3 · Daemon et infra (cliquable)</h2>
+  <h2>3 · Infrastructure (cliquable)</h2>
   <p class="cap">Tout ce qui fait tourner OpenRig sur cette machine, en cartes : ce qui va bien est calme, ce qui demande une action remonte en premier, en couleur, avec le bouton qui la règle. Ici la carte <b>Supervision</b> est rouge : c'est le problème de la section 4.</p>
   <div class="ide v"><div class="tb"><span class="lights"><i></i><i></i><i></i></span><span class="brand">Ledge</span><div class="search">⌕ <span>Chercher…</span></div><span class="mach"><span class="dot"></span>Laptop</span></div>
     <div class="body">
       <nav class="act"><button><svg><use href="#i-proj"/></svg></button><button class="on"><svg><use href="#i-rig"/></svg></button><button><svg><use href="#i-mis"/></svg></button><button><svg><use href="#i-task"/></svg></button><span class="sp"></span><button><svg><use href="#i-set"/></svg></button></nav>
       <div class="rail" data-rail="infra"></div>
       <div class="main"><div class="panel">
-        <div class="ph2"><b>Daemon et infra</b><span class="sub">Laptop · 1 point à régler</span><span class="fill"></span><button class="btn">Copier le rapport</button><button class="btn">Journal du daemon</button></div>
+        <div class="ph2"><b>Infrastructure</b><span class="sub">Laptop · 1 point à régler</span><span class="fill"></span><button class="btn">Copier le rapport</button><button class="btn">Journal du daemon</button></div>
         <div class="igrid" id="igrid"></div>
       </div></div>
     </div>
@@ -676,7 +727,7 @@ KillMode=process   # le tmux des sièges a son propre scope</pre></div>
 <section class="part notes" id="s5">
   <h2>Décisions à prendre</h2>
   <ul>
-    <li><b>E1 · Navigation :</b> cinq écrans Missions · Topologie · Spécifications · Daemon et infra · (Réglages), qui remplacent les six sections actuelles. <i>Recommandé.</i></li>
+    <li><b>E1 · Navigation :</b> cinq écrans Missions · Topologie · Spécifications · Infrastructure · (Réglages), qui remplacent les six sections actuelles. <i>Recommandé.</i></li>
     <li><b>E2 · Topologie :</b> vue par défaut Équipes, Flux en bascule ; ou Flux par défaut.</li>
     <li><b>E3 · Spécifications :</b> modifier une spec dans Ledge (éditeur YAML simple + vérification), ou seulement lire, dupliquer et lancer, et ouvrir le fichier dans ton éditeur.</li>
     <li><b>E4 · Infra :</b> Ledge propose la mise à jour d'OpenRig (sauvegarde + installation + redémarrage) avec ton oui, ou se contente de la signaler.</li>
@@ -687,7 +738,7 @@ KillMode=process   # le tmux des sièges a son propre scope</pre></div>
 <script>
 const $ = s => document.querySelector(s);
 /* Rail shared by the three screens. */
-const RAIL = [['mis', 'Missions', '<span class="n">4</span>'], ['topo', 'Topologie', ''], ['spec', 'Spécifications', ''], ['infra', 'Daemon et infra', '<span class="wr"></span>']];
+const RAIL = [['mis', 'Missions', '<span class="n">4</span>'], ['topo', 'Topologie', ''], ['spec', 'Spécifications', ''], ['infra', 'Infrastructure', '<span class="wr"></span>']];
 document.querySelectorAll('.rail').forEach(r => {
   r.innerHTML = '<div class="h">OpenRig</div>' + RAIL.map(([k, l, x]) => `<button class="${r.dataset.rail === k ? 'on' : ''}">${l}${x}</button>`).join('') +
     '<span class="sp"></span><button>Réglages OpenRig</button><div class="daemon"><span><b>OpenRig 0.8.1</b></span><span>daemon · 7433 · 2 h</span><span>Ledge (coordinateur) · prêt</span></div>';
@@ -738,25 +789,74 @@ function topo() {
     <div class="legend2">${mode === 'team' ? '<span><i></i>qui dirige qui (spec)</span>' : '<span><i class="work"></i>lignes de file en vol</span>'}<span><i class="esc"></i>escalade vers toi</span><span>● vert travaille · jaune attente prévue · rouge lâché</span></div>`;
   document.querySelectorAll('.seatn').forEach(n => n.onclick = () => { sel = n.dataset.id; topo(); det(); });
 }
+/* Seat detail (topology side panel): identity, one-click tools, state, held work, then the actions that cut something. */
+const IC = {
+  term: '<path d="M3 4.5h14v11H3z"/><path d="M6 8l2.5 2L6 12M10 12.5h4"/>',
+  msg: '<path d="M3.5 4.5h13v8.5H9l-3.5 3v-3h-2z"/>',
+  cam: '<path d="M3 6.5h3l1.5-2h5l1.5 2h3v9H3z"/><circle cx="10" cy="10.8" r="2.7"/>',
+  wake: '<path d="M10 3.5a4.5 4.5 0 0 0-4.5 4.5v3L4 13.5h12L14.5 11V8A4.5 4.5 0 0 0 10 3.5zM8.3 16a1.8 1.8 0 0 0 3.4 0"/>',
+  model: '<rect x="5" y="5" width="10" height="10" rx="2"/><path d="M8 2.5v2.5M12 2.5v2.5M8 15v2.5M12 15v2.5M2.5 8H5M2.5 12H5M15 8h2.5M15 12h2.5"/>',
+  fresh: '<path d="M15.5 9.5A5.5 5.5 0 1 1 13.8 5.6"/><path d="M14.5 2.5v3.6h-3.6"/>',
+  stop: '<rect x="5" y="5" width="10" height="10" rx="2"/>',
+  copy: '<rect x="7" y="7" width="9" height="9" rx="1.8"/><path d="M4 12.5V5.3C4 4.6 4.6 4 5.3 4h7.2"/>',
+  chev: '<path d="M8 5l5 5-5 5"/>',
+  open: '<path d="M8 4.5H4.5v11h11V12M11 4.5h4.5V9M15.5 4.5 9 11"/>',
+};
+const ic = (k, sz = 16) => `<svg width="${sz}" height="${sz}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`;
+const SINCE = { working: 'depuis 12 min', idle: 'depuis 5 min', parked: 'depuis 40 min', held: 'réveil à 15:00' };
+const WORK = {
+  d2: [['Ledge · fil de session #258', 'En cours', 'run', '1 h 10'], ['Câbler le protocole du fil', 'En attente', 'blk', 'bloquée sur Ida']],
+  coord: [['Export CSV des rapports', 'À toi', 'mine', 'choix d\'équipe'], ['Miniatures au premier scan', 'Confiée', 'run', 'hold-dev']],
+  ux: [['Maquette de l\'export', 'À toi', 'mine', 'question · 8 min']],
+  hq: [['Recette des miniatures', 'En pause', 'blk', 'attend la CI']], d1: [['Ledge · fil de session #258', 'En cours', 'run', 'tests · 25 min']],
+  lead: [['Ledge · fil de session #258', 'En cours', 'run', 'pilote'], ['Ledge · export CSV', 'En attente', 'blk', 'attend ton choix'], ['Revue du lot 3', 'En cours', 'run', 'relu par Codex']],
+  hl: [['Hold · lot 1', 'En cours', 'run', 'pilote'], ['Miniatures au premier scan', 'En cours', 'run', 'confiée à Builder']], hb: [['Miniatures au premier scan', 'À toi', 'mine', 'autorisation npm install']],
+};
 function det() {
   const s = SEATS.find(x => x.id === sel);
-  if (s.cls === 'person') { $('#sdet').innerHTML = `<div class="ph2"><b>ledge</b><span class="sub">toi · personne par défaut</span></div><div class="det"><div><h5>Te demandent</h5>
-    <div class="row"><span>Ida</span>Question · maquette de l'export</div><div class="row"><span>Builder</span>Autorisation · npm install</div><div class="row"><span>Ledge</span>Choix d'équipe · export CSV</div><div class="row"><span>Dev 2</span>Lâché depuis 40 min</div></div>
-    <div class="acts"><button class="btn p">Ouvrir « À toi »</button></div></div>`; return; }
-  const lines = { d2: [['Ledge · fil de session #258', 'in-progress, 1 h 10'], ['Relance automatique', 'aucune']], coord: [['Export CSV des rapports', 'attend ton choix d\'équipe'], ['Miniatures au scan', 'confiée à hold-dev']] }[s.id] || [['Ligne en cours', s.n ? 'in-progress' : '—']];
-  $('#sdet').innerHTML = `<div class="ph2"><b>${s.l}</b><span class="sub mono">${s.s}</span></div><div class="det">
-    ${s.a === 'parked' ? '<div class="waits parked" style="font-size:12px"><span><b>Lâché</b> : il tient une ligne ouverte mais n\'a rien fait depuis 40 min.</span></div>' : ''}
-    <div><h5>Siège</h5>
-      <div class="row"><span>Rig</span>${s.rig}</div><div class="row"><span>Rôle</span><span class="mono">${s.r}</span></div>
-      <div class="row"><span>Runtime</span>${s.rt === 'CC' ? 'Claude Code' : 'Codex'}</div><div class="row"><span>Modèle</span><span class="mono" style="width:auto;color:var(--ink)">${s.m}</span></div>
-      <div class="row"><span>Activité</span><span style="color:${ACOL[s.a]};width:auto">${ALAB[s.a].replace(/ \(.*/, '')}</span></div>
-      <div class="row" style="border:0"><span>Contexte</span><div style="flex:1"><div class="bigbar"><i style="width:${s.c}%"></i></div></div><span class="mono" style="width:auto">${s.c} %</span></div></div>
-    <div><h5>Lignes qu'il tient</h5>${lines.map(([a, b]) => `<div class="row"><span style="width:auto;flex:1;color:var(--ink)">${a}</span><span class="mono" style="width:auto;font-size:11px">${b}</span></div>`).join('')}</div>
-    <div><h5>Actions</h5><div class="acts">
-      <button class="btn">Ouvrir le terminal</button><button class="btn">Écrire</button><button class="btn">Capturer l'écran</button>
-      ${s.a === 'parked' ? '<button class="btn p">Réveiller</button>' : ''}
-      <button class="btn">Changer de modèle…</button><button class="btn">Relancer à neuf…</button><button class="btn">Arrêter…</button></div>
-      <p style="margin:8px 0 0;color:var(--ink2);font-size:11.5px">Les trois dernières demandent confirmation et disent ce qu'elles coupent.</p></div></div>`;
+  const ini = s.l.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  const head = (sub, chip) => `<div class="sd-h">
+      <div class="sd-av" style="--a:${ACOL[s.a]}">${ini}<i></i></div>
+      <div class="sd-id"><div class="sd-n"><b>${s.l}</b>${chip}</div>
+        <button class="sd-addr" title="Copier l'adresse"><span>${sub}</span>${ic('copy', 13)}</button></div></div>`;
+  if (s.cls === 'person') {
+    $('#sdet').innerHTML = `${head('ledge@external', '<span class="sd-chip">personne</span>')}
+      <div class="sd-body"><p class="sd-lead">Toi, vu par OpenRig : la personne par défaut de la passerelle. 4 demandes t'attendent.</p>
+      <div class="sd-sec"><h5>Te demandent</h5>
+        ${[['Ida', 'Question', 'Maquette de l\'export'], ['Builder', 'Autorisation', 'npm install'], ['Ledge', 'Choix d\'équipe', 'Export CSV des rapports'], ['Dev 2', 'Lâché', 'Fil de session #258']].map(([w, k, t]) => `<button class="sd-work"><span class="sd-wt">${t}<span class="sd-meta"><span class="sd-tag mine">${k}</span>${w}</span></span>${ic('chev', 14)}</button>`).join('')}</div>
+      <button class="btn p sd-wide">Ouvrir la colonne « À toi »</button></div>`;
+    return;
+  }
+  const rt = s.rt === 'CC' ? 'Claude Code' : 'Codex';
+  const work = WORK[s.id] || (s.n ? [['Ligne en cours', 'En cours', 'run', '']] : []);
+  const banner = s.a === 'parked'
+    ? `<div class="sd-alert"><div><b>Lâché depuis 40 min</b><span>Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.</span></div><button class="btn p">${ic('wake', 14)}Réveiller</button></div>`
+    : s.a === 'held' ? `<div class="sd-alert held"><div><b>En attente prévue</b><span>Se réveille à 15:00 (bloqué sur la CI).</span></div></div>` : '';
+  $('#sdet').innerHTML = `${head(s.s, `<span class="sd-chip">${s.rt}</span>`)}
+    <div class="sd-body">
+      ${banner}
+      <div class="sd-tools">
+        <button>${ic('term', 18)}<span>Terminal</span></button>
+        <button>${ic('msg', 18)}<span>Écrire</span></button>
+        <button>${ic('cam', 18)}<span>Capturer</span></button>
+      </div>
+      <div class="sd-sec"><h5>État</h5>
+        <div class="sd-grid">
+          <div class="sd-k"><span>Activité</span><b style="color:${ACOL[s.a]}"><i style="background:${ACOL[s.a]}"></i>${({ working: 'Travaille', idle: 'Disponible', parked: 'Lâché', held: 'En pause' })[s.a]}</b><small>${SINCE[s.a] || ''}</small></div>
+          <div class="sd-k"><span>Contexte</span><b>${s.c} %</b><div class="bigbar"><i style="width:${s.c}%;${s.c > 70 ? 'background:var(--warning)' : ''}"></i></div></div>
+          <div class="sd-k"><span>Runtime</span><b>${rt}</b><small class="mono">${s.m}</small></div>
+          <div class="sd-k"><span>Équipe</span><b>${s.rig}</b><small class="mono">${s.r}</small></div>
+        </div></div>
+      <div class="sd-sec"><h5>Travail qu'il tient <em>${work.length}</em></h5>
+        ${work.length ? work.map(([t, k, c, m]) => `<button class="sd-work"><span class="sd-wt">${t}<span class="sd-meta"><span class="sd-tag ${c}">${k}</span>${m}</span></span>${ic('open', 14)}</button>`).join('') : '<p class="sd-empty">Aucune tâche ouverte.</p>'}</div>
+      <div class="sd-sec"><h5>Gérer le siège</h5>
+        <div class="sd-menu">
+          <button>${ic('model')}<span><b>Changer de modèle</b><small>Aujourd'hui ${s.m}</small></span>${ic('chev', 14)}</button>
+          <button>${ic('fresh')}<span><b>Relancer à neuf</b><small>Conversation vide, il garde ses tâches</small></span>${ic('chev', 14)}</button>
+          <button class="danger">${ic('stop')}<span><b>Arrêter le siège</b><small>${work.length ? `Ledge reconfie ${work.length > 1 ? 'ses ' + work.length + ' tâches' : 'sa tâche'}` : 'Il ne tient aucune tâche'}</small></span>${ic('chev', 14)}</button>
+        </div>
+        <p class="sd-note">Chacune s'ouvre sur une confirmation qui dit ce qu'elle coupe.</p></div>
+    </div>`;
 }
 document.querySelectorAll('#tmode button').forEach(b => b.onclick = () => { mode = b.dataset.m; document.querySelectorAll('#tmode button').forEach(x => x.classList.toggle('on', x === b)); topo(); });
 topo(); det();
