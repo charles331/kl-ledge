@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import type { Session, ThreadItem } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
@@ -45,9 +45,22 @@ async function realFonts(page: Page): Promise<void> {
   await page.route(/fonts\.gstatic\.com\/geist-mono\.woff2/, r => r.fulfill({ status: 200, contentType: 'font/woff2', body: GEIST_MONO }));
 }
 
-async function open(page: Page, theme: 'dark' | 'light', lang: 'fr' | 'en', name: string) {
+/** Desktop runs on Windows only: with Google Fonts out of reach, `Geist, system-ui` falls to Segoe UI there. Read from this
+ *  machine's Windows install (WSL), never kept in the repository, and served under Geist's name so the stack lands on it. */
+const WINDOWS_FONTS = '/mnt/c/Windows/Fonts';
+async function windowsFallback(page: Page): Promise<void> {
+  await page.route(/__segoe\/(\w+)\.ttf/, r => r.fulfill({ status: 200, contentType: 'font/ttf', body: readFileSync(`${WINDOWS_FONTS}/${/__segoe\/(\w+)\.ttf/.exec(r.request().url())![1]}.ttf`) }));
+  await page.addInitScript(() => {
+    const add = () => { const st = document.createElement('style'); st.textContent =
+      "@font-face{font-family:'Geist';font-weight:400;src:url(/__segoe/segoeui.ttf)}@font-face{font-family:'Geist';font-weight:600;src:url(/__segoe/seguisb.ttf)}@font-face{font-family:'Geist';font-weight:700;src:url(/__segoe/segoeuib.ttf)}";
+      document.head.appendChild(st); };
+    if (document.head) add(); else document.addEventListener('DOMContentLoaded', add);
+  });
+}
+
+async function open(page: Page, theme: 'dark' | 'light', lang: 'fr' | 'en', name: string, fonts: 'geist' | 'offline' = 'geist') {
   await seedAtelier(page);
-  await realFonts(page);
+  await (fonts === 'geist' ? realFonts(page) : windowsFallback(page));
   await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* about:blank */ } }, [theme, lang]);
   const daemon = await fakeDaemon(page, sessions(lang === 'fr'), { threads: { ivo: ivo(lang === 'fr') } });
   await page.goto('/');
@@ -102,5 +115,19 @@ for (const [theme, lang] of [['dark', 'fr'], ['light', 'fr'], ['dark', 'en'], ['
       await page.screenshot({ path: `${process.env.SHOTS}/ivo-fil-${theme}-${lang}.png`, clip: { x: col.x - 8, y: first.y - 12, width: col.width + 16, height: end.y + end.height - first.y + 24 } });
       await page.screenshot({ path: `${process.env.SHOTS}/ivo-${theme}-${lang}.png` });
     }
+  });
+}
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`offline, Segoe UI in place of Geist: the French card still keeps its four actions on one row (${theme})`, async ({ page }) => {
+    test.skip(!existsSync(`${WINDOWS_FONTS}/segoeui.ttf`), 'Segoe UI is read from a Windows install (WSL)');
+    await open(page, theme, 'fr', 'Rex', 'offline');
+    const buttons = page.locator('.pending-card .pending-actions button');
+    await expect(buttons).toHaveCount(4);
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => [...document.fonts].some(f => f.family === 'Geist' && f.status === 'loaded'))).toBe(true);
+    const rows = new Set(await buttons.evaluateAll(bs => bs.map(b => Math.round(b.getBoundingClientRect().top))));
+    expect(rows.size).toBe(1);
+    await shot(page.locator('.pending-card'), `carte-hors-ligne-${theme}-fr`);
   });
 }
