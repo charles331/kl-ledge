@@ -159,6 +159,21 @@ describe('#54: missions', () => {
     expect(r.missions).toEqual([]);
   });
 
+  it('#163: missions start from the receiver\'s rows, not the kernel\'s once a receiver is set', async () => {
+    const COORD = 'coord-agent@ledge';
+    const state: OpenRigState = { ...RUNNING, receiver: COORD, rigs: [...RUNNING.rigs, rig('ledge', [node('coord.agent', COORD)])] };
+    const r = await missionsOf({ rows: [row('c44', COORD, LEAD, 'in-progress', '18:00', { tsUpdated: t('18:01') }), row('k44', MAX, LEAD, 'in-progress', '18:00')] }, state).m.list();
+    expect(r.operator).toBe(COORD);
+    expect(r.missions.map(x => [x.qitemId, x.from, x.to])).toEqual([['c44', COORD, LEAD]]);
+  });
+
+  it('#163: rows to the ledge rig (the coordinator\'s own) are not missions', async () => {
+    const COORD = 'coord-agent@ledge';
+    const state: OpenRigState = { ...RUNNING, receiver: COORD };
+    const r = await missionsOf({ rows: [row('l', COORD, 'helper-agent@ledge', 'pending', '17:00'), row('c', COORD, LEAD, 'pending', '17:00')] }, state).m.list();
+    expect(r.missions.map(x => x.qitemId)).toEqual(['c']);
+  });
+
   it('a read that fails is said: a journal, a row waited on', async () => {
     // m40 waits on a row OpenRig does not give back, and its journal does not read.
     const gone = rows.map(r => (r.qitemId === 'm40' ? { ...r, blockedOn: 'q-gone' } : r));

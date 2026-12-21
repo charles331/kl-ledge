@@ -1,12 +1,11 @@
-import { daemonDown, KERNEL_RIG, type Mission, type MissionChild, type MissionRowState, type MissionWait, type OpenRigMissionsChanged, type OpenRigState } from '@ledge/protocol';
-import { operatorOf } from './openrigGoals.js';
+import { COORDINATOR_RIG, daemonDown, KERNEL_RIG, operatorOf, type Mission, type MissionChild, type MissionRowState, type MissionWait, type OpenRigMissionsChanged, type OpenRigState } from '@ledge/protocol';
 import { fetchHttp, type RigHttp } from './openrigHuman.js';
 
 /**
  * #54: the operator's thread, « Missions » (docs/mockups/ledge-operator-rigs-panel.html, version C); « Échanges » was removed (#65).
  * Everything is read from OpenRig as it keeps it; nothing is asked of the operator or the rigs.
  *
- * - A mission is a row the operator (the kernel's `operator.agent`) gave a seat of another rig, followed down its handoffs to the open
+ * - A mission is a row the operator (`operatorOf`: OpenRig's receiver, else the kernel's `operator.agent`) gave a seat of another rig, followed down its handoffs to the open
  *   row at the end. Rows are attached to it only by an explicit link (MissionChild's `by`); a row without one is not shown rather than
  *   guessed. Rows OpenRig's sweep makes (`qitem-recovery-*`) are never anyone's work.
  */
@@ -18,6 +17,8 @@ const rowsOf = (v: unknown): Json[] => (Array.isArray(v) ? v.map(obj) : []);
 
 const OPEN = new Set<string>(['pending', 'in-progress', 'blocked']);
 const ENDS = new Set<string>(['done', 'canceled', 'failed', 'denied']);
+/** The operator's own rigs (#163: the kernel, and the coordinator's): a row to one of them is never a mission. */
+const OPERATOR_RIGS: ReadonlySet<string> = new Set([KERNEL_RIG, COORDINATOR_RIG]);
 /** How far a chain of handoffs is followed, backwards from an open row or forwards from a child. */
 const CHAIN_MAX = 8;
 /** One list read's limit; a read that fills it may leave rows out (partial). */
@@ -166,9 +167,9 @@ export function createMissions(deps: MissionsDeps): MissionsService {
       };
       const chains = (await pool(open, async r => {
         const d = str(r.destinationSession) ?? '';
-        if (isPerson(d) || rigOf(d) === KERNEL_RIG || str(r.humanIntent) || isSweep(r)) return null;
+        if (isPerson(d) || OPERATOR_RIGS.has(rigOf(d)) || str(r.humanIntent) || isSweep(r)) return null;
         const chain = await fromOperator(r);
-        return chain && rigOf(str(chain[0]!.destinationSession) ?? '') !== KERNEL_RIG ? chain : null;
+        return chain && !OPERATOR_RIGS.has(rigOf(str(chain[0]!.destinationSession) ?? '')) ? chain : null;
       })).filter((c): c is Json[] => !!c);
 
       // Rows that may name a mission: the holders' own since the mission began, and every row changed in the last day.

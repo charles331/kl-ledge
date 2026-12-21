@@ -127,6 +127,17 @@ describe('phone gateway: rigs and the kernel', () => {
     expect(g.got('dev2').some(m => m.type === 'rigs.state')).toBe(false);
   });
 
+  it('#163: phoneRigState carries the receiver and the coordinator', async () => {
+    const { g } = make();
+    g.send('dev1', { type: 'rigs.state' });
+    await flush();
+    g.gw.forward({ type: 'openrig.state', state: { ...STATE, receiver: 'coord-agent@ledge', coordinator: { state: 'ready', runtime: 'claude-code', model: 'sonnet' } } });
+    await flush();
+    const st = last(g, 'rigs.state');
+    expect(PhoneServerMessageSchema.parse(st)).toBeTruthy();
+    expect(st).toMatchObject({ state: { receiver: 'coord-agent@ledge', coordinator: { state: 'ready', runtime: 'claude-code', model: 'sonnet' } } });
+  });
+
   it('reads a rig\'s topology, queue (open and closed), permissions, snapshots and the routing, as codes and within bounds', async () => {
     const { g, closedCalls } = make();
     for (const m of [{ type: 'rigs.graph', rig: 'ledge-dev' }, { type: 'rigs.graph', rig: 'nope' }, { type: 'rigs.queue', rig: 'ledge-dev' }, { type: 'rigs.permissions', rig: 'ledge-dev' },

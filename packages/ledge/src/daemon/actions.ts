@@ -1,7 +1,7 @@
 // The daemon's side of the action registry (spec 2026-10-26 action registry §2.1): whether an action is possible now, and
 // the message the daemon already handles that applies it. The chat's generic card and, in #93, the CLI share it.
 import { createHash } from 'node:crypto';
-import { backendOf, isArchived, projectOf, LEDGE_GIVER, offers, pendingKey, riskOf, taskClosed, actionById, DETAIL_MAX, KERNEL_RIG, seatPlan, seatsByRole, type ActionErrorCode, type ActionId, type ChatAction, type ClientMessage, type Goal, type HumanAsk, type OpenRigAction, type OpenRigState, type Projects, type PullRequest, type Session, type Task } from '@ledge/protocol';
+import { backendOf, isArchived, projectOf, LEDGE_GIVER, offers, pendingKey, riskOf, taskClosed, actionById, COORDINATOR_RIG, COORDINATOR_SEAT, DETAIL_MAX, KERNEL_RIG, seatPlan, seatsByRole, type ActionErrorCode, type ActionId, type ChatAction, type ClientMessage, type Goal, type HumanAsk, type OpenRigAction, type OpenRigState, type Projects, type PullRequest, type Session, type Task } from '@ledge/protocol';
 import { isOmpSeat } from './omp/seats.js';
 import { noteName } from '../brain/write.js';
 
@@ -103,6 +103,14 @@ const IMPLS: Partial<Record<ActionId, Impl>> = {
       const k = kind === 'kernel.start' ? undefined : st.rigs.find(r => r.name === KERNEL_RIG);
       const cut = k?.nodes.map(n => n.session);
       return row('rig.act', { kind }, `${verb} kernel`, { kind, rig: KERNEL_RIG, ...(cut ? cutVars(KERNEL_RIG, cut) : {}) }, cut ? { cuts: cut } : {});
+    }
+    // #163: the coordinator, as the kernel; its seat is known even when this PC does not read its rig.
+    if (kind.startsWith('coordinator.')) {
+      const runs = st.coordinator?.state === 'ready' || st.coordinator?.state === 'starting';
+      if (kind === 'coordinator.start' && runs) return no('running', 'the coordinator already runs');
+      if (kind !== 'coordinator.start' && !runs) return no('not_running', 'the coordinator does not run');
+      const cut = kind === 'coordinator.start' ? undefined : (st.rigs.find(r => r.name === COORDINATOR_RIG)?.nodes.map(n => n.session) ?? [COORDINATOR_SEAT]);
+      return row('rig.act', { kind }, `${verb} coordinateur`, { kind, rig: COORDINATOR_RIG, ...(cut ? cutVars(COORDINATOR_RIG, cut) : {}) }, cut ? { cuts: cut } : {});
     }
     const rig = st.rigs.find(r => r.name === a.rig);
     if (!rig) return no('unknown', `unknown rig ${String(a.rig)}`, 'rig');

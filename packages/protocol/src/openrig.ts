@@ -74,6 +74,12 @@ export const OpenRigStateSchema = z.object({
 });
 export type OpenRigState = z.infer<typeof OpenRigStateSchema>;
 
+/** The seat Ledge's requests go to (#163): the receiver OpenRig is configured with (the coordinator once it is enabled), else the kernel's
+ *  `operator.agent` seat (Max); null when there is neither. Goals, missions and every front follow this one rule. */
+export function operatorOf(state: OpenRigState): string | null {
+  return state.receiver ?? state.rigs.find(r => r.name === KERNEL_RIG)?.nodes.find(n => n.logicalId === 'operator.agent')?.session ?? null;
+}
+
 /** What Ledge can do to OpenRig on a machine. The rig ones name it in `rig`. */
 /** OpenRig's built-in permission policies (`builtin:<name>`): `auto` Claude's auto mode, `yolo` no prompt at all, `open` / `standard`
  *  / `locked` recorded rules (applied once translated into the harness's settings). */
@@ -537,7 +543,8 @@ export type OpenRigAnswered = z.infer<typeof OpenRigAnsweredSchema>;
 
 // ── Lot 2 : the goal written to Ledge, Max proposes the team (docs/vision/ledge-goal-contract.md) ──
 
-/** Why a goal (or a word to Max about it) did not go: `no_operator` there is no Max (the kernel does not run, or has no operator.agent);
+/** Why a goal (or a word to Max about it) did not go: `no_operator` there is no one to receive it (no receiver configured, and the kernel
+ *  does not run or has no operator.agent: `operatorOf` is null);
  *  `uncertain` it may have gone (sending the same id again is safe); the others as for an answer. */
 export const GoalErrorSchema = z.enum(['no_operator', 'openrig_stopped', 'unreachable', 'uncertain', 'refused', 'offline', 'outdated']);
 export type GoalError = z.infer<typeof GoalErrorSchema>;
