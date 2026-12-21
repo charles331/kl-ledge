@@ -88,7 +88,9 @@ function isComboKey(combo: Combo, e: globalThis.KeyboardEvent): boolean {
 
 /** Sets a field's value as the browser would, so the `input` event that follows reaches React's onChange. */
 function setNativeValue(el: HTMLTextAreaElement, value: string): void {
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(el, value);
+  // The field's own window's setter: a detached IDE window's field belongs to that window.
+  const proto = (el.ownerDocument.defaultView?.HTMLTextAreaElement ?? HTMLTextAreaElement).prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, value);
 }
 
 const BUSY_DOWNLOAD = new Set(['running', 'paused', 'verifying']);
@@ -235,13 +237,15 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
       return;
     }
     const el = field.current;
+    // A detached IDE window draws this field into its own document: the focus and the undo stack are that document's.
+    const doc = el?.ownerDocument;
     let inserted = false;
     // The field goes back to its text before dictation, with the replaced selection selected, so insertText makes
     // the whole dictation one undo step that gives that text back (spec §5.3). It needs the field to have the focus.
-    if (el && document.activeElement === el && typeof document.execCommand === 'function') {
+    if (el && doc && doc.activeElement === el && typeof doc.execCommand === 'function') {
       setNativeValue(el, cancelRange(r));
       el.setSelectionRange(r.selStart, r.selEnd);
-      inserted = document.execCommand('insertText', false, spaced(r, text));
+      inserted = doc.execCommand('insertText', false, spaced(r, text));
       if (inserted) valueRef.current = el.value;
     }
     if (!inserted) {
@@ -298,12 +302,14 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
     restore();
   });
 
+  // The release is heard in the field's own window: a detached IDE window is another window than the page's.
   useEffect(() => {
+    const win = field.current?.ownerDocument.defaultView ?? window;
     const onKeyUp = (e: globalThis.KeyboardEvent) => { if (held.current === 'key' && isComboKey(combo, e)) end(); };
     const onBlur = () => { if (held.current) end(); };
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onBlur);
-    return () => { window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); };
+    win.addEventListener('keyup', onKeyUp);
+    win.addEventListener('blur', onBlur);
+    return () => { win.removeEventListener('keyup', onKeyUp); win.removeEventListener('blur', onBlur); };
   });
 
   useLayoutEffect(() => {

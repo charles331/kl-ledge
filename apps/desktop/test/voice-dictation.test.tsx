@@ -394,4 +394,45 @@ describe('useDictation', () => {
     emit('partial', { stable: 'fantôme', tail: '', session: 7 });
     expect(el.value).toBe('Bonjour');
   });
+
+  it('a field in a detached window hears its release there and inserts the final through that document', async () => {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument!;
+    const win = frame.contentWindow!;
+    try {
+      render(createElement(Field, { label: 'popout', initial: 'Bonjour' }), { container: doc.body.appendChild(doc.createElement('div')) });
+      await flush();
+      const el = doc.querySelector('textarea')!;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+      ctrlSpace(el);
+      expect(bridge.voiceStart).toHaveBeenCalledTimes(1);
+      fireEvent.keyUp(win, { key: 'Control', code: 'ControlLeft' });
+      expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+      const exec = vi.fn(() => true);
+      Object.defineProperty(doc, 'execCommand', { value: exec, configurable: true });
+      emit('final', { text: 'relance' });
+      expect(exec).toHaveBeenCalledWith('insertText', false, ' relance');
+    } finally {
+      frame.remove();
+    }
+  });
+
+  it('a field in a detached window ends a held dictation when that window loses the focus', async () => {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument!;
+    try {
+      render(createElement(Field, { label: 'popout' }), { container: doc.body.appendChild(doc.createElement('div')) });
+      await flush();
+      const el = doc.querySelector('textarea')!;
+      el.focus();
+      ctrlSpace(el);
+      fireEvent.blur(frame.contentWindow!);
+      expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    } finally {
+      frame.remove();
+    }
+  });
 });
