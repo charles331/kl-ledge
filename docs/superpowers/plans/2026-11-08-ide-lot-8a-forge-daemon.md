@@ -12,8 +12,8 @@
 **Tech Stack :** TypeScript, zod, Node 22 (`node:child_process`), vitest. `gh` ≥ 2.45, `glab` ≥ 1.36 (versions de la machine de l'utilisateur).
 
 **Spec :**
-- [`docs/ide-workspace-plan.md`](../../ide-workspace-plan.md) §3.4 et lot 8.
-- [`docs/ide-workspace.md`](../../ide-workspace.md), section « MR et PR ».
+- [`docs/ide-workspace/ide-workspace-plan.md`](../../ide-workspace/ide-workspace-plan.md) §3.4 et lot 8.
+- [`docs/ide-workspace/ide-workspace.md`](../../ide-workspace/ide-workspace.md), section « MR et PR ».
 - La maquette [`docs/mockups/ledge-ide-interactive.html`](../../mockups/ledge-ide-interactive.html) (v26, validée le 2026-11-06) fixe les données à fournir :
   - `PRS` : `host`, `num`, `title`, `repo`, `branch`, `agent`, `state`, `pipe`, `appr`, `ok`, `stages`, `log` ;
   - `PR_META` : `desc`, `labels`, `reviewers`, `issue`, `commits`, `threads` avec `file`, `line`, `code`, `replies` et `resolved` ;

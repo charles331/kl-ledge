@@ -1809,7 +1809,7 @@ export const fr = {
     closeGroupTip: 'Fermer le groupe (Ctrl+W)',
     /** The zone at the right end of the editing area while a tab is dragged (mockup `.dropnew`), on two lines. */
     dropNew: ['Déposer ici :', 'nouveau groupe'],
-    // Lot 9, v27 (docs/ide-workspace.md, « Fenêtres détachées »).
+    // Lot 9, v27 (docs/ide-workspace/ide-workspace.md, « Fenêtres détachées »).
     windows: {
       taskbar: (tab: string) => `${tab} — Ledge`,
       closeTip: 'Fermer : les onglets reviennent dans la fenêtre principale',

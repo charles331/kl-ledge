@@ -1,5 +1,5 @@
 // Passkey recovery on the PC: an app that lost its device key comes back under a new one with its passkey, without a pairing code
-// (missions/passkey-reinstall/CONCEPTION.md, docs/mobile-passkey-recover-contract.md). Pairing's sibling: same peers, same frames' path.
+// (missions/passkey-reinstall/CONCEPTION.md, docs/contracts/mobile-passkey-recover-contract.md). Pairing's sibling: same peers, same frames' path.
 import { RECOVER_TTL_MS, type RecoverRefusal, type SealedFrame } from '@ledge/protocol';
 import { fingerprint, fromB64u, importPublicKey, randomNonce, recoverChallenge, userHandleMatches, type Identity } from '@ledge/seal';
 import { verifyAssertion, type DeviceCredential, type Rp } from './webauthn.js';

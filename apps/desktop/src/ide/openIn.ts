@@ -15,7 +15,7 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach(l => l());
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
-/** The setting: Cursor by default (docs/ide-workspace.md); anything else stored reads as Cursor. */
+/** The setting: Cursor by default (docs/ide-workspace/ide-workspace.md); anything else stored reads as Cursor. */
 export const loadEditor = (): EditorId => { const v = readJson(KEY); return v === 'vscode' || v === 'zed' ? v : 'cursor'; };
 export function saveEditor(e: EditorId): void { writeJson(KEY, e); notify(); }
 /** The setting's value, shared: every consumer (menus, Settings) re-renders when one sets it. */

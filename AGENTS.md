@@ -22,7 +22,7 @@ Talk to the owner in French. Code, comments, commit messages and these files sta
 | `apps/desktop/src-tauri` | `ledge-desktop` | The Tauri shell. Member of the Cargo workspace |
 | `openrig/` | | The `ledge-dev` rig spec. Not a package. See below |
 | `scripts/`, `test/` | | Release scripts and their vitest files (`vitest.scripts.config.ts`) |
-| `docs/` | | Specs, plans, mockups, the tour |
+| `docs/` | | `adr/` (architecture decisions), `recette/` (tests by hand on the owner's machine), `contracts/` (phone↔daemon contracts), `guides/` (the user guide, multi-machine), `ide-workspace/`, `superpowers/{specs,plans}`, `mockups/`, `whats-up/`, the tour |
 
 Workspace: `pnpm-workspace.yaml` (`packages/*`, `apps/*`). Package manager is `pnpm@10.12.1` (`packageManager` in the root `package.json`). Internal packages (`protocol`, `fleet`, `ui`, `seal`, `mobile`) are private and stay at `0.1.0`. `pnpm version:set` does not stamp them: they ship only inside a released artifact, which carries the version (`CONTRIBUTING.md`, `scripts/set-version.mjs`).
 
@@ -36,7 +36,7 @@ corepack enable
 pnpm install --frozen-lockfile
 ```
 
-`pnpm install` runs esbuild's install script, which `onlyBuiltDependencies` in `pnpm-workspace.yaml` allows (pnpm 10.12 ignores the later name `allowBuilds`). `pnpm ignored-builds` lists none.
+`pnpm install` runs esbuild's install script, which `onlyBuiltDependencies` in `pnpm-workspace.yaml` allows (pnpm 10.12 ignores the later name `allowBuilds`). lefthook's is in `ignoredBuiltDependencies`: it would write into `.git/hooks`, shared by every worktree.
 
 `pnpm --filter @ledge/protocol build` does not fail: that package has no `build` script, and pnpm exits 0 with "None of the selected packages has a build script".
 
@@ -135,7 +135,7 @@ Every new user-facing feature (a new screen, action or visible flow on Desktop, 
 
 ## Commits, PRs, releases
 
-History uses `type(scope): summary`, often with an issue: `fix(ledge): … (#82)`, `fix(daemon): #66 — …`, `chore(site): …`, `test(desktop): …`, `feat/…`. Scopes seen: `ledge`, `daemon`, `desktop`, `mobile`, `protocol`, `site`, `setup`, `agy`. Messages are English, imperative, and say why. Nothing enforces this (no commitlint, no hook).
+History uses `type(scope): summary`, often with an issue: `fix(ledge): … (#82)`, `fix(daemon): #66 — …`, `chore(site): …`, `test(desktop): …`, `feat/…`. Scopes seen: `ledge`, `daemon`, `desktop`, `mobile`, `protocol`, `site`, `setup`, `agy`. Messages are English, imperative, and say why. commitlint checks the format in the opt-in `commit-msg` hook (`CONTRIBUTING.md` › Git hooks); CI does not.
 
 GitHub merges show up as `Merge pull request #N`. Branch names look like `fix/issue82-update-restart`. `CONTRIBUTING.md` and `SECURITY.md` sit at the root, the PR and issue templates in `.github/`. There is no CODEOWNERS. Dependabot (`.github/dependabot.yml`) opens weekly grouped minor and patch updates for npm, Cargo and the actions; majors are ignored for now. Tauri is left out on both sides (`tauri*` crates, `@tauri-apps/*`): its crates and npm packages must share their major.minor, so a Tauri bump is made by hand, `Cargo.lock` and `pnpm-lock.yaml` together. A Cargo update is not compiled by `ci.yml`: a release dry run proves it. Three workflows: `.github/workflows/ci.yml` on pull requests and main (see Commands), `e2e.yml` (the island's Playwright on pull requests and main that touch it, Desktop's and the phone's by hand), and `.github/workflows/release.yml` (`v*` tags and `workflow_dispatch`, whose dry run builds the Windows app). Run the tests yourself before pushing all the same.
 

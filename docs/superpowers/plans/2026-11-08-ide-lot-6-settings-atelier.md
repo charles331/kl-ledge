@@ -22,8 +22,8 @@
 **Tech Stack :** React 19, TypeScript, vitest + Testing Library, Playwright.
 
 **Spec :**
-- [`docs/ide-workspace.md`](../../ide-workspace.md) : « Atelier », « Réglages », « Raccourcis » (`Ctrl+,`), « Points ouverts » (atelier dans un onglet étroit).
-- [`docs/ide-workspace-plan.md`](../../ide-workspace-plan.md) : lot 6 (§5), D1, R13 du lot 5 (renvoyé ici).
+- [`docs/ide-workspace/ide-workspace.md`](../../ide-workspace/ide-workspace.md) : « Atelier », « Réglages », « Raccourcis » (`Ctrl+,`), « Points ouverts » (atelier dans un onglet étroit).
+- [`docs/ide-workspace/ide-workspace-plan.md`](../../ide-workspace/ide-workspace-plan.md) : lot 6 (§5), D1, R13 du lot 5 (renvoyé ici).
 - Le prototype [`docs/mockups/ledge-ide-interactive.html`](../../mockups/ledge-ide-interactive.html) (v26) :
   - `atelierPage()` (l. 1062-1075) et la barre `.abar` ;
   - `settingsPage()` (l. 1045-1061), lignes « Barre d'état » (l. 1056) et « Terminaux » (l. 1058).

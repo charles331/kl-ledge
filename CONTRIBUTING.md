@@ -58,6 +58,26 @@ docs(agents): record the fixed composer case collision (#96)
 Types seen: `feat`, `fix`, `docs`, `test`, `chore`. Scopes: `ledge`, `daemon`, `desktop`, `mobile`, `protocol`,
 `relay`, `site`, `setup`, and others.
 
+### Git hooks
+
+Opt-in, once per clone, after `pnpm install`:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The scripts in `.githooks/` run `lefthook.yml` with the worktree's own `node_modules/.bin/lefthook`. The setting covers
+every worktree of the clone: a worktree whose branch has no `.githooks/` runs no hook, and one that has it but no
+`node_modules` refuses the commit until you run `pnpm install` there. Do not run `lefthook install`: it writes into
+`.git/hooks`, which all worktrees share (its install script is off in `pnpm-workspace.yaml` for that reason).
+
+- `pre-commit`: `cargo fmt --all -- --check` when `cargo` is on `PATH`, and `biome lint` (the rules CI runs) on the
+  staged TypeScript, JavaScript and JSON files.
+- `commit-msg`: commitlint (`commitlint.config.mjs`, Conventional Commits, scope optional). `pnpm exec commitlint
+  --from kl/main` checks a whole branch.
+
+Skip the hooks for one command with `LEFTHOOK=0 git commit …`, and run the checks before pushing.
+
 ## Pull request
 
 The template asks for **Why**, **What**, **Tests** and **Not verified**. Say what you could not check, for example the
@@ -67,7 +87,28 @@ Dependabot's weekly pull requests (one per ecosystem, minor and patch updates) g
 also needs a release dry run, the only build of Ledge Desktop. Tauri is not among them: its Rust crates and its
 `@tauri-apps/*` packages must share their major.minor, so a Tauri bump moves both lockfiles in one pull request.
 
-## Versions and releases
+## Releasing
+
+Only with the owner's go. The contract is the one Berth and Hold follow ([ADR 0005](docs/adr/0005-shared-release-contract.md)).
+
+1. On an up-to-date `main`, check that every user-facing feature since the previous final release has its « What's up ? »
+   clip in `docs/whats-up/<x.y.z>/` (`AGENTS.md`, « What's up ? » video). A release of fixes only has none.
+2. When the release carries Rust or Cargo changes, run the dry run on `main` first:
+   `gh workflow run release.yml -R kl-ledge/ledge --ref main`, and wait for it to pass. `ci.yml` does not build the
+   Windows app.
+3. On a branch, run `pnpm version:set <x.y.z>` and commit `chore: release vX.Y.Z`. Open the pull request, let CI pass,
+   and merge it.
+4. Tag that commit of `main` with an annotated tag: `git tag -a vX.Y.Z --cleanup=verbatim`. The subject is the release
+   title, the body the French notes the GitHub release and Desktop's « Quoi de neuf » show. Then
+   `git push kl vX.Y.Z`.
+5. Watch `release.yml`. It refuses a tag that differs from `packages/ledge/package.json`, publishes npm, then the
+   GitHub release with the signed installer and `latest-desktop.json`, reads that manifest back and checks its
+   installer URL, and fast-forwards `production` for Railway.
+6. A failed run after npm published is never fixed by moving the tag: cut the next patch release.
+
+A tag with a `-` makes a pre-release (below): same steps, the repository stays at `X.Y.Z`.
+
+### Versions and releases
 
 - A release starts with a pull request `chore: release vX.Y.Z` that runs `pnpm version:set X.Y.Z`. Once it is merged,
   the owner pushes the annotated tag `vX.Y.Z` on that commit of main: its subject is the release title, its body the

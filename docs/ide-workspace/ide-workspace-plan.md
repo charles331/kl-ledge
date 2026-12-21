@@ -1,10 +1,10 @@
 # Refonte IDE de Ledge Desktop — plan d'implémentation
 
-> Note (#40) : le chat de Ledge, « le point » et « À toi » ont été retirés depuis ce plan. Le panneau de droite n'existe plus ; « Tâches » est une vue de la barre d'activité, les demandes d'OpenRig un bloc « Demandes » en tête de la vue Rigs. Ce document reste tel quel pour l'historique ; l'état actuel est dans `docs/ide-workspace.md` et `docs/ledge-guide.md`.
+> Note (#40) : le chat de Ledge, « le point » et « À toi » ont été retirés depuis ce plan. Le panneau de droite n'existe plus ; « Tâches » est une vue de la barre d'activité, les demandes d'OpenRig un bloc « Demandes » en tête de la vue Rigs. Ce document reste tel quel pour l'historique ; l'état actuel est dans `docs/ide-workspace/ide-workspace.md` et `docs/guides/ledge-guide.md`.
 
 Plan rédigé le 2026-11-06 (v2, sur la maquette qui a évolué), à valider par l'utilisateur avant toute tâche d'implémentation.
 
-- **Référence :** [`docs/mockups/ledge-ide-interactive.html`](mockups/ledge-ide-interactive.html), version 26 du prototype en ligne (https://claude.ai/artifact/GFWW4nhGxs2DLSxFW5R62B), **validée par l'utilisateur le 2026-11-06**. Le design est décrit dans [`docs/ide-workspace.md`](ide-workspace.md), mis à jour sur cette version.
+- **Référence :** [`docs/mockups/ledge-ide-interactive.html`](../mockups/ledge-ide-interactive.html), version 26 du prototype en ligne (https://claude.ai/artifact/GFWW4nhGxs2DLSxFW5R62B), **validée par l'utilisateur le 2026-11-06**. Le design est décrit dans [`docs/ide-workspace/ide-workspace.md`](ide-workspace.md), mis à jour sur cette version.
 - **Périmètre :** Ledge Desktop. Hors périmètre : le mur d'agents, les écrans Tâches et Brain, le TUI, le téléphone, l'encoche.
 
 ## 1. Ce que la maquette a changé depuis la doc validée
@@ -20,7 +20,7 @@ Plan rédigé le 2026-11-06 (v2, sur la maquette qui a évolué), à valider par
 | Dispositions | Vue Projets, palette, réglages | **Menu de la barre d'état** (appliquer, enregistrer, gérer), palette, réglages. |
 | Réglages › Espace de travail | Avec « Panneau de droite » | Sans les options du panneau de droite. |
 | Page OpenRig | — | Choix de la machine (WSL, srv-build). Permissions au lancement : Spec, Auto, Standard, Ouvert, YOLO, Verrouillé. |
-| **Rigs et OpenRig** (2026-11-07, [`ledge-ide-rigs.html`](mockups/ledge-ide-rigs.html)) | Deux boutons : la vue Rigs, et la page OpenRig en onglet | **Un seul bouton Rigs.** Dans la vue : la machine dans un menu de l'en-tête, Kernel en haut, les Rigs, et OpenRig (le daemon) collé en bas. Démarrer, redémarrer et arrêter sur chaque ligne, dans la même colonne. La **topologie devient la vue Rig**, où l'on gère le rig (permissions, ± par rôle, snapshot, file). « + Lancer » ouvre une **fenêtre modale « Lancer un rig »**. La **page OpenRig** passe en sections (Vue d'ensemble, Rigs, Rôles, Machines, Daemon, Sortie) et s'ouvre par un clic sur le daemon. |
+| **Rigs et OpenRig** (2026-11-07, [`ledge-ide-rigs.html`](../mockups/ledge-ide-rigs.html)) | Deux boutons : la vue Rigs, et la page OpenRig en onglet | **Un seul bouton Rigs.** Dans la vue : la machine dans un menu de l'en-tête, Kernel en haut, les Rigs, et OpenRig (le daemon) collé en bas. Démarrer, redémarrer et arrêter sur chaque ligne, dans la même colonne. La **topologie devient la vue Rig**, où l'on gère le rig (permissions, ± par rôle, snapshot, file). « + Lancer » ouvre une **fenêtre modale « Lancer un rig »**. La **page OpenRig** passe en sections (Vue d'ensemble, Rigs, Rôles, Machines, Daemon, Sortie) et s'ouvre par un clic sur le daemon. |
 
 Les **Modifications** d'une session avaient été retirées volontairement. Elles reviennent sous une forme compacte dans la barre du bas de l'onglet (voir 4.1).
 
@@ -82,13 +82,13 @@ Le modèle d'espace de travail est un magasin hors de React (`useSyncExternalSto
 
 | # | Décision |
 |---|---|
-| D0 | Le prototype en ligne est **la version validée**. `design-ux` le recopie dans `docs/mockups/ledge-ide-interactive.html` et met `docs/ide-workspace.md` à jour, avec le complément de la section 4.1. |
+| D0 | Le prototype en ligne est **la version validée**. `design-ux` le recopie dans `docs/mockups/ledge-ide-interactive.html` et met `docs/ide-workspace/ide-workspace.md` à jour, avec le complément de la section 4.1. |
 | D1 | **Interrupteur** « Interface IDE (aperçu) ». Chaque lot arrive sur `main` ; l'ancienne interface est retirée au lot 12. |
 | D2 | Fenêtres popout d'un même document et dockview, **sous réserve du lot 0**, qui doit aussi prouver la fluidité (4.2). Si une autre technique s'avère meilleure pour le multi-fenêtres, on revient vers l'utilisateur. |
 | D3 | **L'Accueil disparaît et devient la page « À toi ».** L'**Historique** revient sous forme d'archives, comme aujourd'hui (`shell/sidebar/Archives.tsx`). Les deux passent par un complément de maquette (4.1). |
 | D4 | Une PR par lot vers `main`, relue par `review-qa`, fusionnée sur accord de l'utilisateur. |
 | D5 | Le queue worker du kernel reste visible. |
-| D6 | (2026-11-07) Les rigs et OpenRig suivent [`docs/mockups/ledge-ide-rigs.html`](mockups/ledge-ide-rigs.html), validée par l'utilisateur, qui remplace la version 26 sur ce sujet. Le bouton OpenRig de la barre d'activité disparaît. Le lot 7 est réécrit en conséquence. |
+| D6 | (2026-11-07) Les rigs et OpenRig suivent [`docs/mockups/ledge-ide-rigs.html`](../mockups/ledge-ide-rigs.html), validée par l'utilisateur, qui remplace la version 26 sur ce sujet. Le bouton OpenRig de la barre d'activité disparaît. Le lot 7 est réécrit en conséquence. |
 
 ### 4.1 Complément de maquette, à faire par `design-ux` et à faire valider par l'utilisateur
 
@@ -133,7 +133,7 @@ En parallèle, `workspace/model.ts` en logique pure, couvert par des tests vites
 
 **Lot 6 — Réglages et atelier en onglets · dev-front.** Les Réglages s'ouvrent en onglet (`Ctrl+,`) avec la section Espace de travail. L'atelier passe en onglet **sans modification** : seuls ses gestes changent. On signale à `design-ux` sa lisibilité dans un groupe étroit.
 
-**Lot 7 — Rigs et OpenRig · 7a dev-back, 7b à 7d dev-front.** On suit [`docs/mockups/ledge-ide-rigs.html`](mockups/ledge-ide-rigs.html) (D6) et la section « OpenRig » de [`docs/ide-workspace.md`](ide-workspace.md).
+**Lot 7 — Rigs et OpenRig · 7a dev-back, 7b à 7d dev-front.** On suit [`docs/mockups/ledge-ide-rigs.html`](../mockups/ledge-ide-rigs.html) (D6) et la section « OpenRig » de [`docs/ide-workspace/ide-workspace.md`](ide-workspace.md).
 - **7a, relevé et protocole.** On relève sur une vraie installation :
   - ce que liste `rig ps --nodes --rig kernel` ;
   - les liens entre sièges, pour la topologie ;
@@ -175,7 +175,7 @@ En parallèle, `workspace/model.ts` en logique pure, couvert par des tests vites
 
 **Lot 11 — « Ouvrir dans… » · dev-back.** Cursor, VS Code ou Zed. Desktop tourne sous Windows et les worktrees dans WSL : on passe `--folder-uri vscode-remote://wsl+<distro>/<chemin>`, ou `ssh-remote+<hôte>` pour une machine distante. Zed n'a pas d'équivalent WSL fiable : on le signale.
 
-**Lot 12 — Bascule finale · dev-front.** L'IDE devient la seule interface. On retire l'interrupteur, `nav/state.ts`, `shell/sidebar/*`, `TopBar`, la vue Accueil (selon D3), l'ancienne `OpenRigPage` et la place OpenRig de l'ancienne navigation, le CSS mort et `atelier/detach.ts`. On met à jour `docs/ledge-guide.md` (`PLACE_KIND` / `MODAL_KIND`), les textes en et fr et `ledge brain @ledge`, et on réécrit les e2e qui visent l'ancienne navigation.
+**Lot 12 — Bascule finale · dev-front.** L'IDE devient la seule interface. On retire l'interrupteur, `nav/state.ts`, `shell/sidebar/*`, `TopBar`, la vue Accueil (selon D3), l'ancienne `OpenRigPage` et la place OpenRig de l'ancienne navigation, le CSS mort et `atelier/detach.ts`. On met à jour `docs/guides/ledge-guide.md` (`PLACE_KIND` / `MODAL_KIND`), les textes en et fr et `ledge brain @ledge`, et on réécrit les e2e qui visent l'ancienne navigation.
 
 ## 6. Ordre et parallélisme
 

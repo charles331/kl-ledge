@@ -316,7 +316,7 @@ So across machines the guarantee is **at least once, never a loss within the sta
   - `ledge who` says so;
   - Desktop and the TUI keep working with it as today.
 - **A declared side older than the declaring one** gets no `/peer` link, so it never holds replies. The documentation
-  says to update every machine. Remote daemons are updated separately (`docs/multi-machine.md`).
+  says to update every machine. Remote daemons are updated separately (`docs/guides/multi-machine.md`).
 
 ### 5.10 `ledge who`
 

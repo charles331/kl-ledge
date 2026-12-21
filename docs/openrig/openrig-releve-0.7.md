@@ -1,6 +1,6 @@
 # OpenRig 0.7 : relevé pour le lot 7
 
-Relevé du lot 7a ([`ide-workspace-plan.md`](ide-workspace-plan.md), §5) sur une vraie installation : le laptop (WSL), OpenRig **0.7.10** (`a226b1b6`, construit le 2026-11-08), monté depuis 0.6.14 le 2026-11-08. Le kernel est double (advisor Claude Code, operator et queue worker Codex, `operator.human` en terminal). Un rig de test, `ledge-survey`, a été lancé depuis la spec `starter` (2 sièges), arrêté avec un snapshot, repris, puis arrêté.
+Relevé du lot 7a ([`ide-workspace-plan.md`](../ide-workspace/ide-workspace-plan.md), §5) sur une vraie installation : le laptop (WSL), OpenRig **0.7.10** (`a226b1b6`, construit le 2026-11-08), monté depuis 0.6.14 le 2026-11-08. Le kernel est double (advisor Claude Code, operator et queue worker Codex, `operator.human` en terminal). Un rig de test, `ledge-survey`, a été lancé depuis la spec `starter` (2 sièges), arrêté avec un snapshot, repris, puis arrêté.
 
 Chaque machine a son daemon Ledge, qui appelle `rig` en local (`packages/ledge/src/daemon/openrig.ts`). Tout ce qui suit se lit donc **par machine**. Les routes HTTP sont celles du daemon OpenRig sur `127.0.0.1:<port>`, dont le port vient de `rig status --json`. OpenRig ne garantit que ce que décrit sa doc `daemon/docs/reference/daemon-http-clients.md`, livrée dans le paquet `@openrig/cli` (« route shapes not listed here can change ») : une route hors de cette page est marquée **non contractuelle**.
 

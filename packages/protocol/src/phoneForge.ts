@@ -3,7 +3,7 @@ import { FollowedSessionSchema, ForgeStatusSchema, PrDetailSchema, PullRequestSc
 
 /**
  * Pull and merge requests on the phone (refonte mobile B5, `daemon.forge`): what the Desktop's MR/PR view reads and does (lots 8a and 8b),
- * passed through the phone gateway. Nothing but the forge's own data: no PC path, no CLI message. Contract: docs/mobile-forge-contract.md.
+ * passed through the phone gateway. Nothing but the forge's own data: no PC path, no CLI message. Contract: docs/contracts/mobile-forge-contract.md.
  */
 
 /** The bounds of the list: a phone message must fit the sealed frame (about 1 MiB once padded). */

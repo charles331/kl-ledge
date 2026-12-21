@@ -70,7 +70,7 @@ export const MobileStateSchema = z.object({
     id: z.string(), label: z.string(), approvedAt: z.string(), online: z.boolean(), lastSeenAt: z.string().optional(),
     /** Absent from an older daemon; `name` absent: the user gave none, the front derives one from the label. */
     kind: DeviceKindSchema.optional(), name: z.string().optional(),
-    /** Its passkey can bring it back after a reinstall (registered with the PC key's digest, docs/mobile-passkey-recover-contract.md). */
+    /** Its passkey can bring it back after a reinstall (registered with the PC key's digest, docs/contracts/mobile-passkey-recover-contract.md). */
     recover: z.literal(true).optional(),
     /** It came back with its passkey: when, on what it says it runs (`iPhone`, `iPad`), and `pending` until « C'était bien moi »
      *  (`mobile.device.ack` `recovered`). Kept after that, for the « reconnecté avec sa passkey le … » line. */

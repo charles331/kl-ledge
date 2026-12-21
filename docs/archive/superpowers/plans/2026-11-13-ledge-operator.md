@@ -84,7 +84,7 @@ Ink (TUI), Playwright.
 | `apps/overlay/src/surface/Surface.tsx`, `Bubble.tsx`, `say.ts` | Ledge's voice, point balloon, rig ask balloon |
 | `apps/mobile/src/ui/chat/PointTurn.tsx` (new), `TurnView.tsx`, `sw/sw.ts`, settings screen, `copy*.ts` | Phone |
 | `packages/ledge/src/tui/model/chat.ts`, `tui/screens/Ask.tsx` | TUI rendering |
-| `docs/ledge-guide.md` and the guide source behind `ledge brain @ledge` | The guide |
+| `docs/guides/ledge-guide.md` and the guide source behind `ledge brain @ledge` | The guide |
 
 ---
 
@@ -691,7 +691,7 @@ label and hint change, so no migration is needed.
 **Files:**
 - Modify: `packages/ledge/src/tui/model/chat.ts`, `packages/ledge/src/tui/screens/Ask.tsx` (render a point turn as
   groups of lines, with answers as the existing action box choices)
-- Modify: `docs/ledge-guide.md` and the guide source `ledge brain @ledge` reads (`chat/guide.ts` names it)
+- Modify: `docs/guides/ledge-guide.md` and the guide source `ledge brain @ledge` reads (`chat/guide.ts` names it)
 - Test: `packages/ledge/test/tui/chat-model.test.ts` (extend), the guide test that checks every screen is in the guide
 
 **Interfaces:**

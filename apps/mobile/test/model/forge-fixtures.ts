@@ -1,4 +1,4 @@
-// Pull and merge requests as the PC sends them to the phone (docs/mobile-forge-contract.md), close to the M5 mockup's examples.
+// Pull and merge requests as the PC sends them to the phone (docs/contracts/mobile-forge-contract.md), close to the M5 mockup's examples.
 import type { PhoneForgeState, PhoneServerMessage, PrDetail, PullRequest } from '@ledge/protocol';
 
 const AT = '2026-11-11T14:12:00.000Z';

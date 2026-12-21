@@ -1,5 +1,5 @@
 // `ledge.md`: what Ledge is and where each thing is done, for a question about Ledge itself. The hand-written guide
-// (docs/ledge-guide.md, shipped beside the CLI) comes first, then what the code says: the version, the agents found on
+// (docs/guides/ledge-guide.md, shipped beside the CLI) comes first, then what the code says: the version, the agents found on
 // the PATH, the actions Ledge may propose and those it never proposes.
 import { access, constants, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
@@ -9,7 +9,7 @@ import { CHAT_ACTIONS, NEVER_PROPOSED, ToolSchema, type ActionDef, type Projects
 export const LEDGE_MD = 'ledge.md';
 
 /** Where the guide is: beside the built CLI (`dist/ledge-guide.md`, copied by tsup), else in the repository's docs (dev, tests). */
-const GUIDE_FILES = [new URL('../ledge-guide.md', import.meta.url), new URL('../../../../docs/ledge-guide.md', import.meta.url)].map(u => fileURLToPath(u));
+const GUIDE_FILES = [new URL('../ledge-guide.md', import.meta.url), new URL('../../../../docs/guides/ledge-guide.md', import.meta.url)].map(u => fileURLToPath(u));
 
 /** The hand-written guide's text, or null when neither place holds it. */
 export async function readGuide(files: readonly string[] = GUIDE_FILES): Promise<string | null> {

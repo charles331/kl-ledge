@@ -4,7 +4,7 @@
 
 **Goal :** chaque daemon Ledge donne au front, pour l'OpenRig de sa machine, ce que la vue Rig (7c) et la page OpenRig (7d) vont montrer et qu'il ne donne pas encore : la topologie d'un rig (même arrêté) et celle d'une spec, les snapshots et « Snapshot maintenant », la reprise d'un snapshot précis, les permissions effectives de chaque siège, la file d'un rig, la duplication d'un rôle, l'heure de départ du daemon. **Aucun écran ne change** : 7a s'arrête aux hooks de `packages/fleet`.
 
-**Relevé :** [`docs/openrig-releve-0.7.md`](../../openrig-releve-0.7.md), fait le 2026-11-08 sur OpenRig 0.7.10 (laptop, kernel double, rig de test `ledge-survey`). Chaque tâche cite la section du relevé qui la fonde.
+**Relevé :** [`docs/openrig/openrig-releve-0.7.md`](../../openrig/openrig-releve-0.7.md), fait le 2026-11-08 sur OpenRig 0.7.10 (laptop, kernel double, rig de test `ledge-survey`). Chaque tâche cite la section du relevé qui la fonde.
 
 **Ce qui existe déjà et ne se refait pas** (`origin/main` 71b50f49) :
 - `openrig.status` → `OpenRigState` (daemon, kernel, rigs, sièges), toutes les 5 s quand la page est ouverte (`packages/fleet/src/openrig.ts`) ;

@@ -12,7 +12,7 @@ Two readers, two very different views:
 
 - **The chat** gets, at each question, a folder written by `writeContext()` (`packages/ledge/src/chat/context.ts:25`):
   `sessions.md`, `pane-<id>.txt`, `reply-<id>.md`, `git-<id>.txt`, `folders.md`, `projects.md`, `tasks.md`,
-  `forge*.md` (only when the question matches `asksForge`), `ledge.md` (the guide `docs/ledge-guide.md` plus what the code
+  `forge*.md` (only when the question matches `asksForge`), `ledge.md` (the guide `docs/guides/ledge-guide.md` plus what the code
   says, `chat/guide.ts:372`) and the user's notes: `~/.ledge/context/*.md` copied as `context-<name>.md` with
   `context-index.md` (`chat/notes.ts:163`). Its persona is `buildPersona()` (`chat/persona.ts:440`).
 - **A session Ledge launched** gets only `identityContext()` (`packages/ledge/src/cli/hook.ts:383`): its name, project,
@@ -49,7 +49,7 @@ Non-goals:
 
 ### 3.1 The notes (the user's part)
 
-Folder unchanged: `~/.ledge/context/*.md` (the guide already documents it, `docs/ledge-guide.md:26`, and the user's
+Folder unchanged: `~/.ledge/context/*.md` (the guide already documents it, `docs/guides/ledge-guide.md:26`, and the user's
 notes are there). Only regular `.md` files directly in the folder, as `notes.ts` reads them today.
 
 Front matter, every field optional, an older note reads unchanged:

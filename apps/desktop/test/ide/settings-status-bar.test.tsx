@@ -7,7 +7,7 @@ import { WorkspaceSection } from '../../src/settings/WorkspaceSection';
 import type { SettingsContext } from '../../src/settings/SettingsPage';
 import { loadShowUsage, loadTabColour, saveShowUsage, saveTabColour, useShowUsage, useTabColour } from '../../src/workspace/prefs';
 
-// Settings › Workspace › Status bar (docs/ide-workspace.md « Réglages », mockup settingsPage() l. 1056): the usage limits shown or
+// Settings › Workspace › Status bar (docs/ide-workspace/ide-workspace.md « Réglages », mockup settingsPage() l. 1056): the usage limits shown or
 // not at the status bar's right, and the alert threshold the daemons keep (the same one General sets).
 beforeEach(() => { localStorage.clear(); });
 afterEach(() => { cleanup(); saveShowUsage(true); saveTabColour(true); localStorage.clear(); });

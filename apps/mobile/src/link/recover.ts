@@ -1,4 +1,4 @@
-// The phone's side of a passkey recovery after a reinstall (docs/mobile-passkey-recover-contract.md §3): a new device key,
+// The phone's side of a passkey recovery after a reinstall (docs/contracts/mobile-passkey-recover-contract.md §3): a new device key,
 // the PC's offer, a discoverable assertion over a challenge the phone computes itself, and the PC's answer. Nothing is
 // pinned before `recover_ok`, and nothing is sent once the passkey's userHandle names another PC key (rule 2).
 import { RECOVER_TTL_MS, type RecoverWhy, type SealedFrame } from '@ledge/protocol';

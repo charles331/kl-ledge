@@ -195,7 +195,7 @@ badge) is a visible change and needs a mockup the owner approves first.
 
 ### 5.7 Documentation
 
-- `docs/ledge-guide.md`: a short "Écrire à une session depuis un script" section with the hotfolder example: a watcher
+- `docs/guides/ledge-guide.md`: a short "Écrire à une session depuis un script" section with the hotfolder example: a watcher
   run by a systemd user timer that calls `ledge send Hotfolder "…" --from gitlab-watch` only when something changed, and
   `ledge who --json` to pick a recipient.
 - Ledge's knowledge of itself (`ledge brain @ledge`) mentions `--from` and the forwarding to seats.

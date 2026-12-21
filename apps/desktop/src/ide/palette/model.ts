@@ -1,5 +1,5 @@
 /**
- * The IDE palette's rows (docs/ide-workspace.md, « Raccourcis » › Ctrl+K; mockup v27 `palItems`, states in
+ * The IDE palette's rows (docs/ide-workspace/ide-workspace.md, « Raccourcis » › Ctrl+K; mockup v27 `palItems`, states in
  * ledge-ide-layouts-palette.html): `@` lists the sessions and the seats, `>` the commands and the open MRs and PRs; without a
  * prefix, the sessions waiting for the user come first, then the commands, the MRs and PRs, then the other sessions. A word
  * filters the labels, accents and case aside. Ten rows at most.

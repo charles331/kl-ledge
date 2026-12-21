@@ -1690,7 +1690,7 @@ export const en: Messages = {
     operations: 'Operations', usageOnce: (harness, window, line) => `${harness} · ${window}: ${line}`,
     closeGroupTip: 'Close group (Ctrl+W)',
     dropNew: ['Drop here:', 'new group'],
-    // Lot 9, v27 (docs/ide-workspace.md, « Fenêtres détachées »).
+    // Lot 9, v27 (docs/ide-workspace/ide-workspace.md, « Fenêtres détachées »).
     windows: {
       taskbar: (tab: string) => `${tab} — Ledge`,
       closeTip: 'Close: the tabs go back to the main window',

@@ -5,3 +5,7 @@ packages:
 # in place. This is pnpm 10.12's name for the list: `allowBuilds`, a later pnpm's, is ignored by it without a warning.
 onlyBuiltDependencies:
   - esbuild
+# lefthook's install script would write hooks into .git/hooks, which every worktree of a clone shares: the hooks are opt-in
+# through .githooks/ instead (CONTRIBUTING.md › Git hooks).
+ignoredBuiltDependencies:
+  - lefthook
