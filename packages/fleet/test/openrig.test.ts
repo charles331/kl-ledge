@@ -108,6 +108,18 @@ describe('duplicateRole', () => {
   });
 });
 
+describe('writeRole', () => {
+  it('asks one machine to write the coordinator\'s role and resolves with its own answer only', async () => {
+    const { writeRole } = await import('../src/openrig');
+    const { client, sent, emit } = fake();
+    const p = writeRole(client, 'server', '# Ledge\n');
+    expect(sent.at(-1)).toMatchObject({ type: 'openrig.role.write', machineId: 'server', text: '# Ledge\n' });
+    emit({ type: 'openrig.role.written', requestId: 'other', ok: false, error: 'failed' });
+    emit({ type: 'openrig.role.written', requestId: rid(sent.at(-1)), ok: true });
+    await expect(p).resolves.toMatchObject({ ok: true });
+  });
+});
+
 describe('useRigSnapshots', () => {
   const snapshots = [{ id: '01M6XTAV9KM2HVRS841K1FQ6RV', kind: 'manual', status: 'complete', createdAt: '2026-11-08 14:52:23' }];
   it('asks once per machine and rig, its own answer only; another rig is not shown the previous list', async () => {
