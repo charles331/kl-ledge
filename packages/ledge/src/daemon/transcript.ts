@@ -152,10 +152,11 @@ export function claudeOpenCall(path: string, tool: string): string | undefined {
   return last && !last.answered ? last.id : undefined;
 }
 
-/** The shell command of the `tool` call Claude Code waits on (its dialog on screen is that call's), as the call wrote it. */
+/** The shell command of the `tool` call Claude Code waits on, as the call wrote it: only when it is the one call of that tool
+ *  with no result yet. With several open (parallel calls), nothing says which one the dialog on screen asks about. */
 export function claudeOpenCommand(path: string, tool: string): string | undefined {
-  const last = claudeCalls(path).filter(c => c.name === tool).at(-1);
-  return last && !last.answered ? last.command : undefined;
+  const open = claudeCalls(path).filter(c => c.name === tool && !c.answered);
+  return open.length === 1 ? open[0]!.command : undefined;
 }
 
 /** Whether the call `id` has its result in the transcript: the agent took the answer (#35). */

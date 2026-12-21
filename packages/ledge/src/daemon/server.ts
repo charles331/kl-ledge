@@ -1003,8 +1003,10 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           // Claude Code 2.1.318 draws a gutter before a command's lines: its version, from the transcript, says whether `│ ` is one.
           const gutter = s.tool === 'claude' ? claudeGutter(s.transcriptPath ? claudeVersion(s.transcriptPath) : undefined) : undefined;
           // A newline the screen draws like the TUI's wrap is the request's only when Claude Code's open call says the command
-          // on screen is exactly the one answered: a newer request whose hook is late may differ only there.
-          const path = s.tool === 'claude' && !checked!.helperId ? s.transcriptPath : undefined;
+          // on screen is exactly the one answered: a newer request whose hook is late may differ only there. Not while a
+          // helper works: its own calls, which can ask too, are not in this transcript.
+          const helping = s.helpers.some(h => h.state !== 'exited' && h.state !== 'error' && h.state !== 'idle');
+          const path = s.tool === 'claude' && !checked!.helperId && !helping ? s.transcriptPath : undefined;
           const sure = () => !!path && !!checked!.tool && claudeOpenCommand(path, checked!.tool)?.trim() === checked!.text.trim();
           const refused = dialogMismatch(shown, checked!, await tmux.width?.(s.tmuxSession!) ?? undefined, gutter, s.workdir ?? s.cwd, sure);
           // STALE, or a dialog it cannot read whole (UNCHECKED): the closest code is that no prompt it can read is there.

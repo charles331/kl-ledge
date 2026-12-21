@@ -177,15 +177,17 @@ describe('dialogMismatch: a multi-line command whose newline is followed by a wo
     ' tab to amend · ctrl+x r to report unwanted prompt · esc to cancel'
   ].join('\n'));
 
-  /** Claude Code's transcript with `calls` (Bash commands), the last one open: the dialog on screen is its own. */
-  const transcript = (...calls: string[]) => {
+  /** Claude Code's transcript with `calls` (Bash commands), the last one open (all of them with `parallel`). */
+  const written = (parallel: boolean, calls: string[]) => {
     const path = join(mkdtempSync(join(tmpdir(), 'ledge-open-call-')), 't.jsonl');
     writeFileSync(path, calls.map((command, i) => [
       JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${i}`, name: 'Bash', input: { command } }] } }),
-      ...(i < calls.length - 1 ? [JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${i}` }] } })] : [])
+      ...(!parallel && i < calls.length - 1 ? [JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${i}` }] } })] : [])
     ].join('\n')).join('\n') + '\n');
     return path;
   };
+  const transcript = (...calls: string[]) => written(false, calls);
+  const parallel = (...calls: string[]) => written(true, calls);
   const sureOf = (path: string, asked: string) => () => claudeOpenCommand(path, 'Bash')?.trim() === asked.trim();
 
   it('is approved at every width, 120 and 80 among them, when Claude Code\'s open call is that command', () => {
@@ -206,6 +208,9 @@ describe('dialogMismatch: a multi-line command whose newline is followed by a wo
     expect(drawn(newer, 80)).toEqual(drawn(held, 80).flatMap(l => l.split('\n')));
     // Claude Code wrote the newer call before it asked: its open call is the one on screen, not the request held.
     expect(dialogMismatch(screen, bash(held), 80, true, undefined, sureOf(transcript(held, newer), held))).toBe(STALE);
+    // Both open (parallel calls), in either order: the held one may not be the dialog's, refused (re-review e65ece05).
+    expect(dialogMismatch(screen, bash(held), 80, true, undefined, sureOf(parallel(newer, held), held))).toBe(STALE);
+    expect(dialogMismatch(screen, bash(held), 80, true, undefined, sureOf(parallel(held, newer), held))).toBe(STALE);
     // No transcript, or one that cannot be read: refused too.
     expect(dialogMismatch(screen, bash(held), 80, true, undefined, sureOf('/nonexistent/t.jsonl', held))).toBe(STALE);
     expect(dialogMismatch(screen, bash(held), 80, true)).toBe(STALE);

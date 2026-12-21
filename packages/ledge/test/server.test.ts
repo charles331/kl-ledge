@@ -862,14 +862,15 @@ describe('server', () => {
     const pane = ['x', '─'.repeat(80), ' Bash command', '', '╌'.repeat(80), ...held.split('\n').map(l => ` │ ${l}`), '╌'.repeat(80), '',
       ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, and switch to auto mode · auto mode handles these prompts for you', '   3. No', '',
       ' tab to amend · ctrl+x r to report unwanted prompt · esc to cancel'].join('\n');
-    /** Claude Code 2.1.353's transcript, its last Bash call `open` still waiting on the dialog. */
+    /** Claude Code 2.1.353's transcript with these Bash calls, all still open (none has its result). */
     const transcript = (...calls: string[]) => {
       const p = join(tmpDir(), 'session.jsonl');
       writeFileSync(p, calls.map((command, i) => JSON.stringify({ type: 'assistant', version: '2.1.353', message: { content: [{ type: 'tool_use', id: `t${i}`, name: 'Bash', input: { command } }] } })).join('\n') + '\n');
       return p;
     };
     const seen = { kind: 'permission' as const, text: held, tool: 'Bash', source: 'hook' as const };
-    for (const [path, keys] of [[transcript(newer), []], [transcript(held, newer), []], [transcript(held), [['text', 'ledge-a', '1']]]] as const) {
+    // Two calls open in parallel, in either order: nothing says which one the dialog asks about (re-review e65ece05).
+    for (const [path, keys] of [[transcript(newer), []], [transcript(held, newer), []], [transcript(newer, held), []], [transcript(held), [['text', 'ledge-a', '1']]]] as const) {
       tmux = fakeTmux({ 'ledge-a': [pane, pane, 'Running…'] }); tmux.width = async () => 80; await srv.close();
       srv = await startServer({ store, tmux, port: 0 });
       const c = await connect({ port: srv.port }); await c.next('snapshot');
@@ -880,6 +881,15 @@ describe('server', () => {
       expect(tmux.sent).toEqual(keys);
       c.close();
     }
+    // The held call alone open, but a helper at work: its calls (not in this transcript) may be the dialog's. No key.
+    tmux = fakeTmux({ 'ledge-a': [pane, pane, 'Running…'] }); tmux.width = async () => 80; await srv.close();
+    srv = await startServer({ store, tmux, port: 0 });
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    store.upsert(mk('a', { state: 'waiting_permission', pending: seen, transcriptPath: transcript(held), helpers: [{ id: 'h1', kind: 'subagent', task: 'look', state: 'working' }] }));
+    c.send({ type: 'session.decide', id: 'a', decision: 'accept', expect: { kind: 'permission', text: held, key: pendingKey(seen) } });
+    expect(await c.next('error', 3000)).toMatchObject({ id: 'a', code: 'stale' });
+    expect(tmux.sent).toEqual([]);
+    c.close();
   });
   it('a dialog taller than the capture is read whole before any key, or gets none', async () => {
     const command = ['cat > notes.txt <<EOF', ...Array.from({ length: 70 }, (_, i) => `line ${i}`), 'EOF'].join('\n');
