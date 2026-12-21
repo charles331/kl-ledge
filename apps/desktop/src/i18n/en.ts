@@ -329,7 +329,7 @@ export const en: Messages = {
       older: 'Daemon older than this Ledge Desktop? Update it. Installed with npm', git: 'Installed from a git clone'
     }
   },
-  sections: { general: 'General', workspace: 'Workspace', appearance: 'Appearance', island: 'Island', notifications: 'Notifications', sounds: 'Sounds', machines: 'Machines', mobile: 'Mobile access', projects: 'Projects', notes: 'Notes', shortcuts: 'Keyboard shortcuts', about: 'About' },
+  sections: { general: 'General', workspace: 'Workspace', appearance: 'Appearance', island: 'Island', notifications: 'Notifications', sounds: 'Sounds', dictation: 'Dictation', machines: 'Machines', mobile: 'Mobile access', projects: 'Projects', notes: 'Notes', shortcuts: 'Keyboard shortcuts', about: 'About' },
   settings: {
     nav: 'Settings sections', back: 'Back to the atelier',
     saved: (what) => `Setting saved · ${what}`,
@@ -340,6 +340,7 @@ export const en: Messages = {
       island: 'The island at the top of the screen: where it sits and what it signals.',
       notifications: 'Who lets you know, and when to leave you alone.',
       sounds: 'Your team’s sound cues.',
+      dictation: 'Dictate your messages to the agents. Your voice is transcribed on this PC, nothing goes anywhere else.',
       machines: 'This machine and your SSH servers. One list for the island and Ledge Desktop.',
       mobile: 'Drive your agents from your phone, through the relay server. The content is end-to-end encrypted: the server can neither read nor change it.',
       projects: 'Projects, repositories and remembered folders.',
@@ -1096,7 +1097,13 @@ export const en: Messages = {
       asideWait: (n: string) => `${n} is answering aside: you can send once it has answered.`,
       interruptName: (n: string) => `Interrupt ${n}`, askAside: 'Ask aside', btwNote: (n: string) => `Aside: ${n} answers without stopping, outside the thread`,
       runShell: 'Run the command', shellNote: (n: string) => `Shell command: ${n} runs it as typed, without the model; the output joins its context`,
-      dictate: 'Dictate', dictateTitle: 'Dictate (Win+H) · Windows voice typing', dictateUnavailable: 'Dictation is only available in Ledge Desktop.',
+      // Local dictation in the field (docs/mockups/voice-dictation, board 5), approved by the owner on 2026-12-21.
+      dictate: 'Dictate', dictateHold: 'Dictate · hold', dictateKeys: { Space: 'Space' },
+      dictateStop: 'Stop dictation', dictateRelease: 'Release to finish ·', dictateEsc: 'Esc', dictateCancels: 'cancels',
+      dictatePreparing: (n) => `Dictation: preparing the model, ${n}%`, dictatePreparingLabel: (n) => `Dictation: preparing, ${n}%`,
+      dictateOff: 'Dictation off', dictateOffLink: 'turn it on in Settings',
+      dictateBlocked: 'Windows does not let desktop apps use the microphone.', dictateOpenWindows: 'Open Windows settings',
+      dictateNoDevice: { text: 'No microphone found. Plug one in or choose one in ', where: 'Settings › Dictation', end: '.' },
       noNote: 'This agent takes no message with a refusal: deny with N.', tooLong: (max) => `A note holds ${max} characters at most.`
     },
     slash: {

@@ -29,6 +29,7 @@ import { usePairingDialogOpen } from './pairingRequest';
 import { mobileRecovery } from './recovery';
 import { EscapeLayersContext, escapeLayers, type EscapeLayers } from './escape';
 import { inactive, useShortcutsStatus } from './globalShortcuts';
+import { MIC } from '../voice/MicButton';
 
 /** What the sections receive from the shell: the app's toast (`saved` says « Setting saved · … » once a change is accepted,
  *  in `lang` when given), the fleet, its client (what a machine says of its folders) and its machines, the projects, the island's settings
@@ -66,6 +67,7 @@ const SECTION_ICONS: Record<SectionId, readonly string[]> = {
   island: ['M3 5h18v14H3z', 'M9 5h6v1.5a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 6.5z'],
   notifications: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'],
   sounds: ['M11 5 6 9H2v6h4l5 4V5Z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M19 5a10 10 0 0 1 0 14'],
+  dictation: MIC,
   machines: ['M3 4h18v12H3z', 'M12 16v4', 'M8 20h8'],
   mobile: PHONE,
   projects: ICONS.folder.d,
@@ -82,6 +84,8 @@ function SectionBody({ section, ctx }: { section: SectionId; ctx: SettingsContex
   if (section === 'island') return <Island ctx={ctx} />;
   if (section === 'notifications') return <Notifications ctx={ctx} />;
   if (section === 'sounds') return <Sounds ctx={ctx} />;
+  // Placeholder until Task 10 of the voice dictation plan builds the section: the mic's link lands here meanwhile.
+  if (section === 'dictation') return <></>;
   if (section === 'machines') return <Machines ctx={ctx} />;
   if (section === 'mobile') return <Mobile ctx={ctx} />;
   if (section === 'projects') return <Projects ctx={ctx} />;

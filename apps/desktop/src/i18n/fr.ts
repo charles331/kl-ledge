@@ -362,7 +362,7 @@ export const fr = {
       older: 'Démon plus ancien que ce Ledge Desktop ? Mettez-le à jour. Installé avec npm', git: 'Installé depuis un clone git'
     }
   },
-  sections: { general: 'Général', workspace: 'Espace de travail', appearance: 'Apparence', island: 'Île', notifications: 'Notifications', sounds: 'Sons', machines: 'Machines', mobile: 'Accès mobile', projects: 'Projets', notes: 'Notes', shortcuts: 'Raccourcis clavier', about: 'À propos' } as Record<SectionId, string>,
+  sections: { general: 'Général', workspace: 'Espace de travail', appearance: 'Apparence', island: 'Île', notifications: 'Notifications', sounds: 'Sons', dictation: 'Dictée', machines: 'Machines', mobile: 'Accès mobile', projects: 'Projets', notes: 'Notes', shortcuts: 'Raccourcis clavier', about: 'À propos' } as Record<SectionId, string>,
   settings: {
     nav: 'Sections des réglages', back: 'Retour à l’atelier',
     saved: (what: string) => `Réglage enregistré · ${what}`,
@@ -373,6 +373,7 @@ export const fr = {
       island: 'L’île en haut de l’écran : où elle se pose et ce qu’elle signale.',
       notifications: 'Qui vous prévient, et quand vous laisser tranquille.',
       sounds: 'Les signaux sonores de votre équipe.',
+      dictation: 'Dicter vos messages aux agents. La voix est transcrite sur ce PC, rien ne part ailleurs.',
       machines: 'Cette machine et vos serveurs SSH. Une seule liste pour l’île et Ledge Desktop.',
       mobile: 'Piloter vos agents depuis votre téléphone, via le serveur relais. Le contenu est chiffré de bout en bout : le serveur ne peut ni le lire ni le modifier.',
       projects: 'Projets, dépôts et dossiers mémorisés.',
@@ -1170,7 +1171,13 @@ export const fr = {
       interruptName: (n: string) => `Interrompre ${n}`, askAside: 'Demander en aparté', btwNote: (n: string) => `En aparté : ${n} répond sans s’interrompre, hors du fil`,
       // Le mode shell (docs/mockups/ledge-shell-mode.html), validé par l’utilisateur le 2026-12-17.
       runShell: 'Lancer la commande', shellNote: (n: string) => `Commande shell : ${n} la lance telle quelle, sans le modèle ; le résultat rejoint son contexte`,
-      dictate: 'Dicter', dictateTitle: 'Dicter (Win+H) · saisie vocale de Windows', dictateUnavailable: 'La dictée n’est disponible que dans Ledge Desktop.',
+      // La dictée locale dans le champ (docs/mockups/voice-dictation, planche 5), validée par le propriétaire le 2026-12-21.
+      dictate: 'Dicter', dictateHold: 'Dicter · maintenir', dictateKeys: { Space: 'Espace' } as Record<string, string>,
+      dictateStop: 'Arrêter la dictée', dictateRelease: 'Relâchez pour finir ·', dictateEsc: 'Échap', dictateCancels: 'annule',
+      dictatePreparing: (n: number) => `Dictée : préparation du modèle, ${n} %`, dictatePreparingLabel: (n: number) => `Dictée : préparation, ${n} %`,
+      dictateOff: 'Dictée désactivée', dictateOffLink: 'l’activer dans Réglages',
+      dictateBlocked: 'Windows ne laisse pas les applications de bureau utiliser le micro.', dictateOpenWindows: 'Ouvrir les réglages de Windows',
+      dictateNoDevice: { text: 'Aucun micro trouvé. Branchez-en un ou choisissez-en un dans ', where: 'Réglages › Dictée', end: '.' },
       noNote: 'Cet agent ne prend pas de message avec un refus : refusez avec N.', tooLong: (max: number) => `Une note tient en ${max} caractères au plus.`
     },
     slash: {
