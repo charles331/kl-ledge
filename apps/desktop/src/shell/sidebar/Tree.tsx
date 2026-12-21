@@ -20,6 +20,7 @@ import { useReorder, type OrderWriter } from './useReorder';
 import type { MenuTarget } from '../../manage/useContextMenu';
 import { isMenuKey, menuPoint } from './menuPoint';
 import type { ProjectGroup } from './model';
+import type { RemoteProjectActions } from '../../fleet/useRemoteProjectActions';
 import { SessionName } from '@ledge/ui/ui/SessionName';
 
 const branchIcon = ['M6 3v12', 'M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6', 'M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6', 'M18 9a9 9 0 0 1-9 9'];
@@ -48,6 +49,29 @@ export function MachineTag({ session }: { session: Session }): JSX.Element | nul
   const name = session.machineName ?? machine;
   const tip = session.offline ? t.side.machineTag.off(name) : `${t.side.machineTag.tip(name)} · ${session.workdir ?? session.cwd}`;
   return <span className={cls('st-mtag', session.offline && 'off')} title={tip}><i />{name}</span>;
+}
+
+/** The machine a project lives on, when it is another machine's (#160 follow-up, docs/mockups/ledge-remote-projects.html, card 1):
+ *  the same mark, after its name. This PC's projects have none. */
+export function ProjectMachineTag({ label }: { label: string }): JSX.Element {
+  const { t } = useI18n();
+  return <span className="st-mtag" title={t.side.machineTag.project(label)}><i />{label}</span>;
+}
+
+/** Under another machine's project on the same repository as one of this PC's (card 3): « Réunir dans … » or « Garder les deux ». */
+function SameRepoOffer({ remote, id, target, name, origin }: { remote: RemoteProjectActions; id: string; target: string; name: string; origin?: string | undefined }): JSX.Element {
+  const { t } = useI18n();
+  const r = t.side.remote;
+  return (
+    <div className="st-offer" role="group" aria-label={r.sameRepo(name)}>
+      <p>{r.sameRepo(name)}</p>
+      {origin && <small>{origin}</small>}
+      <div className="st-offer-acts">
+        <button type="button" className="st-offer-go" onClick={() => remote.bringIn(id, target)}>{r.merge(name)}</button>
+        <button type="button" className="st-offer-no" onClick={() => remote.keepBoth(id, target)}>{r.keepBoth}</button>
+      </div>
+    </div>
+  );
 }
 
 /** A row the keyboard walks: Left folds it (or goes to its parent), Right unfolds it. `session` is set only for a principal. */
@@ -288,6 +312,8 @@ export function Tree(p: {
   onClosed: Dispatch<SetStateAction<Set<string>>>;
   sessions: readonly Session[];
   projects: Projects | null;
+  /** Projects of other machines (#160 follow-up, option A): their mark, and « Réunir » under one on a repository this PC has. */
+  remote?: RemoteProjectActions | undefined;
   current: string | null;
   filter: string;
   hideDone: boolean;
@@ -568,6 +594,11 @@ export function Tree(p: {
     const branch = g.branches.length === 1 ? g.branches[0]!.branch : undefined;
     const sub = p.byBranch && g.flatten && branch && g.repo ? `${g.repo} · ${branch}` : (g.repo ?? '');
     const project = g.id ? p.projects?.projects.find(x => x.id === g.id) ?? null : null;
+    const remoteOf = g.id ? p.remote?.of(g.id) ?? null : null;
+    const sameAs = remoteOf ? p.remote!.sameAs(g.id!) : null;
+    const sameName = sameAs ? p.projects?.projects.find(x => x.id === sameAs)?.name ?? null : null;
+    const offer = sameAs && sameName ? <SameRepoOffer key={`${pkey}:offer`} remote={p.remote!} id={g.id!} target={sameAs} name={sameName}
+      origin={remoteOf!.project.repos.find(r => !r.auto && r.origin)?.origin} /> : null;
     const target: MenuTarget = g.id ? { kind: 'project', id: g.id } : { kind: 'unassigned' };
     nav.current.set(pkey, { toggle, open, target });
     // Issue #16: a project row moves among the projects (drag, the keys); a session from another project dropped on it is filed
@@ -618,7 +649,7 @@ export function Tree(p: {
         {toggle ? <Chevron open={open} label={open ? t.side.fold(label) : t.side.unfold(label)} onClick={toggle} /> : <span className="st-gap" />}
         <ProjectSwatch project={project} />
         <button type="button" className="st-main" data-tree-key={pkey} tabIndex={tabOf(pkey)} title={t.side.filterProject(label)} onClick={() => p.onHome(g.id ?? 'none')}>
-          <strong>{label}</strong>{sub && <span className="mono">{sub}</span>}
+          <strong>{label}</strong>{remoteOf && <ProjectMachineTag label={remoteOf.label} />}{sub && <span className="mono">{sub}</span>}
         </button>
         <span className="st-tally">{tally(g).map(x => <span key={x.c} className={x.c} title={`${x.n} ${x.label}`}><i />{x.n}</span>)}</span>
         {g.id && <span className="st-acts">
@@ -627,7 +658,7 @@ export function Tree(p: {
         </span>}
       </div>
     );
-    if (!open) continue;
+    if (!open) { if (offer) rows.push(offer); continue; }
     if (g.flatten || !p.byBranch) rows.push(...sessionRows(sessions, 1, pkey, pkey));
     else for (const b of g.branches) {
       const bkey = `${pkey}:${b.branch}`;
@@ -651,6 +682,7 @@ export function Tree(p: {
       );
       if (bopen) rows.push(...sessionRows(b.sessions, 2, bkey, bkey));
     }
+    if (offer) rows.push(offer);
   }
 
   // The pressed eye hides projects: a last row says how many, and opens them all (the eye released). Alone under the

@@ -69,7 +69,14 @@ export const en: Messages = {
     ofHelper: (parent) => `↳ ${parent}`,
     hideDone: 'Only projects with a live agent (H)', moreProjects: (n) => `+${n} ${pluralEn(n, 'project', 'projects')} with no live agent`,
     dense: 'Compact mode (D)', byBranch: 'Group by branch (B)', branchTag: (b: string) => `Branch ${b}`,
-    machineTag: { tip: (m: string) => `Runs on ${m}`, off: (m: string) => `${m} is disconnected` }, foldAll: 'Fold all',
+    machineTag: { tip: (m: string) => `Runs on ${m}`, off: (m: string) => `${m} is disconnected`, project: (m) => `Project of ${m}’s Ledge` }, foldAll: 'Fold all',
+    remote: {
+      hidden: (n) => `${n} hidden on this PC`, show: 'Show',
+      offline: { title: (m) => `${m} disconnected`, body: 'Its projects come back when it reconnects.' },
+      outdated: { title: (m) => `${m}’s projects don’t show`, body: (m) => `${m}’s Ledge is too old. Update it.` },
+      sameRepo: (p) => `Same repository as ${p} (PC).`, merge: (p) => `Bring into ${p}`, keepBoth: 'Keep both',
+      merged: (v, m, p) => `${v} (${m}) is brought into ${p}. The project stays on ${m}, hidden here.`
+    },
     tree: 'Projects, branches and sessions',
     fold: (name) => `Fold ${name}`, unfold: (name) => `Unfold ${name}`,
     foldKids: (name) => `Hide ${name}’s subagents`,
@@ -94,6 +101,7 @@ export const en: Messages = {
       label: (name) => `Actions for ${name}`,
       newHere: 'New session here', broadcast: 'Write to the whole project…', addFolder: 'Add a folder…', edit: 'Edit project…',
       fold: 'Fold', unfold: 'Unfold', deleteProject: 'Delete project…', newSession: 'New session…', newProject: 'New project…',
+      editOn: (m) => `Edit (on ${m})`, takeOver: 'Take over on this PC', hide: 'Hide on this PC',
       deleteAll: (n) => `Delete all (${n})…`,
       skipped: (k) => `${k} kept: their machine must update Ledge`,
       restoreAll: 'Restore all', restoredAll: (n) => `${n} ${pluralEn(n, 'session', 'sessions')} put back at ${pluralEn(n, 'its', 'their')} table.`,
@@ -588,6 +596,7 @@ export const en: Messages = {
     },
     projects: {
       title: 'Projects',
+      onThisPc: 'On this PC', onMachine: (m) => `On ${m}`, takeOver: 'Take over',
       note: 'A project groups working repositories, on one or more machines, and their conversations. Its table shows in the atelier as soon as an agent works there.',
       /** A clone found by its Git origin (#160, docs/mockups/ledge-same-repo-machines.html, card 5). */
       autoChip: 'auto',
@@ -1437,6 +1446,7 @@ export const en: Messages = {
     }
   },
   projects: {
+    livesOn: { title: (m) => `This project lives in ${m}’s Ledge.`, body: (m) => `Your changes are saved there; ${m} and this PC see the same project.` },
     titles: {
       new: 'New project', edit: (n) => `Edit ${n}`, delete: (n) => `Delete ${n}`,
       scan: 'Ledge is preparing a project', proposal: 'Ledge proposal', proposalFor: (n) => `Ledge proposal for ${n}`

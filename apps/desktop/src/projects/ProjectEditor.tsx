@@ -47,6 +47,9 @@ function Inspect({ client, machine, paths, onInfos }: { client: DaemonClient; ma
  *  « Laisser Ledge faire » / « Demander à Ledge » (lot 11): Ledge scans the machines step by step (useLedgeScan), then `proposeFor`
  *  fills the draft: its repositories checked, each with its reason, its sessions to file checked; a proposal on an existing project is
  *  « Ajouter à » it. « Annuler » during the scan goes back to the form as it was. Nothing is written before the main button. */
+/** The banner's link (card 2): a project held elsewhere. */
+const LINK_ICON = ['M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1', 'M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'];
+
 export function ProjectEditor(p: {
   mode: 'new' | 'edit'; initial: ProjectDraft; projects: Projects; sessions: readonly Session[]; machines: readonly MachineState[];
   /** A proposal opened by the navigation (its draft is `initial`). */
@@ -59,6 +62,10 @@ export function ProjectEditor(p: {
   deleting: boolean; onDeleting(on: boolean): void;
   /** A deletion the daemon confirmed: the project (its name as it was), where its agents went (`moveTo`, or null: no project), how many. */
   onDeleted(id: string, name: string, moveTo: string | null, agents: number): void;
+  /** A project of another machine's Ledge (#160 follow-up, docs/mockups/ledge-remote-projects.html, card 2): that machine's label,
+   *  said in a banner; its daemon's answers come through `onMessage` rather than the client's. */
+  livesOn?: string | undefined;
+  onMessage?: DaemonClient['onMessage'] | undefined;
 }): JSX.Element {
   const { t } = useI18n();
   const c = t.projects;
@@ -87,7 +94,8 @@ export function ProjectEditor(p: {
   // What is known of each repository (by machine and path): from the browser when added, from repos.inspect for the saved ones.
   const [known, setKnown] = useState<ReadonlyMap<string, Known>>(() => new Map());
   // The daemon's refusal of a project left without a folder (issue #2) ends the save at once.
-  const listen = useCallback((fn: Parameters<DaemonClient['onMessage']>[0]) => p.client.onMessage?.(fn) ?? (() => {}), [p.client]);
+  const ownListen = p.onMessage;
+  const listen = useCallback((fn: Parameters<DaemonClient['onMessage']>[0]) => (ownListen ?? p.client.onMessage)?.(fn) ?? (() => {}), [p.client, ownListen]);
   const { state, confirming, send, reset } = useProjectSave(p.fleet, projects, listen as never);
   const nameRef = useRef<HTMLInputElement>(null);
   // Deleting: where its agents go (null: « Sans projet »). Entering the view focuses that choice; leaving it, « Supprimer le projet ».
@@ -388,6 +396,9 @@ export function ProjectEditor(p: {
     <form className="pe" onSubmit={e => { e.preventDefault(); save(); }} onKeyDown={onKeyDown}>
       {inspected.map(([machine, paths]) => <Inspect key={machine} client={p.client} machine={machine} paths={paths} onInfos={onInfos} />)}
       <div className="pe-body">
+        {p.livesOn !== undefined && (
+          <div className="pe-banner info" role="note"><Icon d={LINK_ICON} size={14} /><div><strong>{c.livesOn.title(p.livesOn)}</strong><span>{c.livesOn.body(p.livesOn)}</span></div></div>
+        )}
         {mode === 'edit' && kept.length === 0 && !proposal && (
           <div className="pe-banner" role="status"><Icon d={ICONS.warning.d} size={15} /><div><strong>{c.bannerTitle}</strong><span>{c.bannerBody}</span></div></div>
         )}
