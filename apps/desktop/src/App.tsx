@@ -604,7 +604,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   resumeNow.current = { actions, notify };
   // The session menu, from the atelier's seats and the session page's header « … » (one at a time).
   // A rename asked from the session page or the atelier happens in the sidebar's tree: it is brought into view first.
-  const sessionMenu = useContextMenu({ client: fleetClient, sessions, archived: fleetView.archived, projects: projects?.projects ?? NO_PROJECTS, onShowTerminal: showTerminal,
+  const sessionMenu = useContextMenu({ client: fleetClient, sessions, archived: fleetView.archived, projects: treeProjects?.projects ?? NO_PROJECTS, onShowTerminal: showTerminal,
     onRenameStart: () => { if (!(layout.sideOpen && layout.sideView === 'projects')) onLayout({ type: 'view', view: 'projects' }); } });
   const shared = useDecisions({ client: fleetClient, sessions, errors, notify });
   // Answering a request or sending a message keeps the session's tab, should it be a preview, from wherever it is done (spec

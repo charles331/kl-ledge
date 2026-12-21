@@ -49,7 +49,7 @@ async function start(page: Page, theme: string, lang: string, remote: Projects |
 }
 const projectRow = (page: Page, name: string, nth = 0) => page.locator('.st-project').filter({ has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) }).nth(nth);
 /** The sidebar and whatever floats over it (a menu). */
-const sideShot = async (page: Page, path: string, height = 520) => {
+const sideShot = async (page: Page, path: string, height = 760) => {
   const box = (await page.locator('.sidebar').boundingBox())!;
   await page.screenshot({ path, clip: { x: box.x, y: box.y, width: Math.max(box.width, 460), height: Math.min(box.height, height) } });
 };
@@ -65,7 +65,7 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
     await tree.screenshot({ path: `${out}/c1-tree-${theme}-${lang}.png` });
 
     // Card 2: the menu of Paper (VM), then its window.
-    await projectRow(page, 'Paper').click({ button: 'right' });
+    await projectRow(page, 'Paper').locator('.st-main').click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: fr ? 'Masquer sur ce PC' : 'Hide on this PC' })).toBeVisible();
     await sideShot(page, `${out}/c2-menu-${theme}-${lang}.png`);
     await page.getByRole('menuitem', { name: fr ? 'Modifier (sur VM)' : 'Edit (on VM)' }).click();
@@ -76,14 +76,14 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
     await page.keyboard.press('Escape');
 
     // Card 2: Atlas hidden on this PC, the line under the tree.
-    await projectRow(page, 'Atlas').click({ button: 'right' });
+    await projectRow(page, 'Atlas').locator('.st-main').click({ button: 'right' });
     await page.getByRole('menuitem', { name: fr ? 'Masquer sur ce PC' : 'Hide on this PC' }).click();
     await expect(page.locator('.st-rnote')).toBeVisible();
     await sideShot(page, `${out}/c2-hidden-${theme}-${lang}.png`);
 
     // Card 3: « Réunir dans ledge »: Max moves into ledge (PC), the toast offers « Annuler ».
     await tree.locator('.st-offer-go').click();
-    await expect(page.locator('.toast, [role="status"]').filter({ hasText: fr ? 'est réuni dans' : 'is brought into' }).first()).toBeVisible();
+    await expect(page.getByText(fr ? /est réuni dans ledge/ : /is brought into ledge/).first()).toBeVisible();
     await page.screenshot({ path: `${out}/c3-merged-${theme}-${lang}.png` });
 
     // Card 6: Settings › Projects by machine.
@@ -95,7 +95,7 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
 
     // Card 5: the VM disconnected.
     remote.close();
-    await expect(page.locator('.st-rnote').filter({ hasText: fr ? 'VM déconnectée' : 'VM disconnected' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.sidebar .st-rnote').filter({ hasText: fr ? 'VM déconnectée' : 'VM disconnected' })).toBeVisible({ timeout: 20_000 });
     await sideShot(page, `${out}/c5-offline-${theme}-${lang}.png`);
   });
 
