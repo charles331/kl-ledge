@@ -78,8 +78,8 @@ Le daemon donne le mode dans les mots des hooks (`permissionMode`). Correspondan
 | Claude Code | `acceptEdits` | Modifications auto |
 | Claude Code | `plan` | Plan |
 | Claude Code | `auto` | Auto |
-| Claude Code, Codex | `bypassPermissions` | **Sans contrôle** (à valider) |
-| Claude Code | `dontAsk` | **Sans demande** (à valider) |
+| Claude Code, Codex | `bypassPermissions` | **Sans contrôle** |
+| Claude Code | `dontAsk` | **Sans demande** |
 | Codex | `default` | Manuel (lecture seule, comme Nova) |
 | toute autre valeur, ou rien | | rien |
 
@@ -93,7 +93,8 @@ Le daemon donne le mode dans les mots des hooks (`permissionMode`). Correspondan
   déjà autorisé, sans demander. » EN : « Denies anything not already allowed, without asking. »
 - Ces deux modes sont toujours en lecture seule et n'entrent pas dans la liste du lot 3 : Ledge ne les propose pas.
 - Captures : `sans-controle-*`, `sans-demande-*` (sombre et clair). Le survol est une bulle d'aide du système, non capturée.
-- **En attendant la validation**, ces deux valeurs n'affichent rien, comme toute valeur inconnue.
+- **Validé par Guillaume le 2026-12-21** (« 1a 2 ok ainsi », transmis par l'opérateur) : ces deux modes s'affichent comme
+  dessinés, en lecture seule.
 
 ## 3. Changer de mode (lot 3)
 
@@ -109,7 +110,8 @@ Le daemon donne le mode dans les mots des hooks (`permissionMode`). Correspondan
   le fil, ou la phrase d'échec. Aucun texte nouveau (complément du 2026-12-21, question de dev-front).
 - **Un changement qui échoue** (le terminal ne suit pas) : un message sous le champ, « Le mode de Rex n'a pas changé : son
   terminal affiche toujours Manuel. », et le pied garde l'ancien mode. Ce cas n'a pas de capture.
-- **Un changement arrêté en route** (complément du 2026-12-21, question de dev-back ; textes à confirmer par Guillaume).
+- **Un changement arrêté en route** (complément du 2026-12-21, question de dev-back ; textes validés par Guillaume le
+  2026-12-21, « 2 ok ainsi »).
   Ledge appuie sur Shift+Tab une fois par mode traversé et s'arrête si l'agent pose une question (un appui y répondrait)
   ou si le terminal ne suit plus. Le pied montre ce qu'affiche le terminal, et le fil garde la ligne du mode réellement
   atteint (« Mode passé à Modifications auto · depuis ce PC »). Ledge ne revient pas en arrière. La phrase sous le champ
