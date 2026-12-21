@@ -12,7 +12,9 @@ const MIME: Record<string, string> = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
-  '.woff2': 'font/woff2'
+  '.woff2': 'font/woff2',
+  // The phone app's licence and its Required Notice (apps/mobile/public/LICENSE.txt), served with the app it covers.
+  '.txt': 'text/plain; charset=utf-8'
 };
 
 /** `connect-src` names the public origin's websocket; without a public URL (dev), 'self' covers the same origin. */
