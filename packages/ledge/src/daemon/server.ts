@@ -407,7 +407,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const pullGate = () => { void gate.pull().catch(e => log(`openrig gate: ${(e as Error).message}`)); };
   const gateTimer = setInterval(pullGate, GATE_PULL_MS);
   gateTimer.unref?.();
-  const human = opts.human ?? createHumanChannel({ state: () => openrig.state(), run: execRun(agentEnv), onEvent: () => { onQueueEvent(); pullGate(); } });
+  const human = opts.human ?? createHumanChannel({ state: () => openrig.state(), run: execRun(agentEnv), onEvent: () => { onQueueEvent(); pullGate(); },
+    // Answers as the app « ledge » once the gate holds its token (#162); mission control otherwise.
+    gate: { appToken: () => gate.appToken(), answersPath: join(paths().dir, 'openrig', 'answers.jsonl') } });
   /** « À toi »: OpenRig followed from the first front (desktop, TUI or phone) that asks; each change goes to all of them, and moves the goals. */
   const followAsks = () => human.start(l => {
     // The island's notices and the urgent asks' push (#40, D11): the daemon's own.
