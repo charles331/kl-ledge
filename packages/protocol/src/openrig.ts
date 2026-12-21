@@ -702,18 +702,19 @@ export function parseBoardCards(raw: unknown): BoardCard[] {
 
 /** Whether OpenRig will take the person's requests through Ledge. */
 export const GateStatusSchema = z.object({
-  state: z.enum(['ready', 'not_set_up', 'needs_restart', 'openrig_too_old', 'unreachable']),
+  state: z.enum(['ready', 'not_set_up', 'needs_restart', 'openrig_too_old', 'unreachable']).catch('unreachable'),
   isDefault: z.boolean(), appAnswers: z.boolean(), lastEventAt: z.string().optional(), message: z.string().optional()
 });
 export type GateStatus = z.infer<typeof GateStatusSchema>;
 
 const ReqIdSchema = z.string().min(1).max(100);
 export const OpenRigBoardSchema = z.object({ type: z.literal('openrig.board'), requestId: ReqIdSchema, machineId: z.string().optional() });
-/** The whole board: the answer to `openrig.board` (`requestId`), or pushed to every front that asked when it changes. */
+/** Server→client enums here read an unknown value from a newer daemon as a neutral one (`.catch`), so the message still parses.
+ *  The whole board: the answer to `openrig.board` (`requestId`), or pushed to every front that asked when it changes. */
 export const OpenRigBoardChangedSchema = z.object({
   type: z.literal('openrig.boardChanged'), requestId: z.string().optional(), machineId: z.string().optional(),
-  openrig: z.enum(['ok', 'absent', 'stopped', 'unreachable']), gate: GateStatusSchema,
-  coordinator: z.object({ seat: z.string(), state: RigKernelStateSchema, activity: z.string().optional(), handling: z.number().int().nonnegative() }).optional(),
+  openrig: z.enum(['ok', 'absent', 'stopped', 'unreachable']).catch('unreachable'), gate: GateStatusSchema,
+  coordinator: z.object({ seat: z.string(), state: RigKernelStateSchema.catch('unknown'), activity: z.string().optional(), handling: z.number().int().nonnegative() }).optional(),
   missions: z.array(z.object({ id: z.string(), title: z.string() })),
   /** Read with `parseBoardCards`, which drops a card this reader does not understand. */ cards: z.array(z.unknown()),
   partial: z.boolean().optional(), error: z.string().optional()
@@ -722,8 +723,8 @@ export const OpenRigBoardChangedSchema = z.object({
 export const OpenRigCardSchema = z.object({ type: z.literal('openrig.card'), requestId: ReqIdSchema, machineId: z.string().optional(), id: z.string().min(1) });
 export const OpenRigCardDetailSchema = z.object({
   type: z.literal('openrig.cardDetail'), requestId: z.string(), machineId: z.string().optional(), id: z.string(),
-  thread: z.array(z.object({ at: z.string(), by: z.string(), text: z.string(), kind: z.enum(['note', 'ask', 'answer', 'handoff']) })),
-  proofs: z.array(z.object({ kind: z.enum(['branch', 'pr', 'ci', 'review', 'evidence']), label: z.string(), ref: z.string() })),
+  thread: z.array(z.object({ at: z.string(), by: z.string(), text: z.string(), kind: z.enum(['note', 'ask', 'answer', 'handoff']).catch('note') })),
+  proofs: z.array(z.object({ kind: z.enum(['branch', 'pr', 'ci', 'review', 'evidence']).catch('evidence'), label: z.string(), ref: z.string() })),
   history: z.array(z.object({ at: z.string(), from: z.string(), to: z.string(), state: z.string() })),
   error: z.string().optional()
 });
@@ -768,7 +769,7 @@ export const OpenRigGateSetupSchema = z.object({
 });
 export const OpenRigGateSetupDoneSchema = z.object({
   type: z.literal('openrig.gate.setupDone'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(),
-  failed: z.enum(['env', 'binding', 'default', 'credential', 'restart']).optional(), error: z.string().optional()
+  failed: z.enum(['env', 'binding', 'default', 'credential', 'restart']).optional().catch(undefined), error: z.string().optional()
 });
 export type OpenRigBoard = z.infer<typeof OpenRigBoardSchema>;
 export type OpenRigBoardChanged = z.infer<typeof OpenRigBoardChangedSchema>;

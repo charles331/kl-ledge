@@ -44,4 +44,19 @@ describe('OpenRig board messages', () => {
     expect(parseBoardCards(undefined)).toEqual([]);
     expect(BoardCardSchema.safeParse(card).success).toBe(true);
   });
+
+  it('reads unknown values from a newer daemon without failing the message', () => {
+    const board = ServerMessageSchema.parse({ type: 'openrig.boardChanged', openrig: 'new', gate: { ...gate, state: 'new' }, coordinator: { seat: 's@r', state: 'new', handling: 0 }, missions: [], cards: [] });
+    if (board.type !== 'openrig.boardChanged') throw new Error('type');
+    expect(board.openrig).toBe('unreachable');
+    expect(board.gate.state).toBe('unreachable');
+    expect(board.coordinator?.state).toBe('unknown');
+    const detail = ServerMessageSchema.parse({ type: 'openrig.cardDetail', requestId: 'r', id: 'q', thread: [{ at: 'x', by: 'y', text: 't', kind: 'new' }], proofs: [{ kind: 'new', label: 'l', ref: 'r' }], history: [] });
+    if (detail.type !== 'openrig.cardDetail') throw new Error('type');
+    expect(detail.thread[0]?.kind).toBe('note');
+    expect(detail.proofs[0]?.kind).toBe('evidence');
+    const done = ServerMessageSchema.parse({ type: 'openrig.gate.setupDone', requestId: 'r', ok: false, failed: 'new' });
+    if (done.type !== 'openrig.gate.setupDone') throw new Error('type');
+    expect(done.failed).toBeUndefined();
+  });
 });
