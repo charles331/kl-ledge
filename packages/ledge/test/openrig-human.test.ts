@@ -606,6 +606,29 @@ describe('« À toi » answering as the app « ledge » (#162)', () => {
     expect(await s.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toMatchObject({ ok: false, error: 'closed' });
   });
 
+  it('two quick sends of the same answer make one submission: the second waits and is « already »', async () => {
+    const c = core({ post: () => ({ status: 200, json: receipt({ outcome: 'answered', unanswered: [], replyQitemId: 'qitem-reply' }) }) });
+    const calls = c.calls;
+    // Both calls start before either has finished.
+    const first = c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' });
+    const second = c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' });
+    expect(await first).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'answered', replyId: 'qitem-reply' });
+    expect(await second).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'already', replyId: 'qitem-reply' });
+    expect(calls.filter(x => x.method === 'POST')).toHaveLength(1);
+    expect(c.saved().filter(e => e.payload)).toHaveLength(1);
+  });
+
+  it('409 decision_revision_changed with the question now answered is « already »', async () => {
+    let posted = false;
+    const c = core({
+      post: () => { posted = true; return { status: 409, json: { error: 'decision_revision_changed' } }; },
+      request: () => ({ status: 200, json: posted ? { ...REQUEST, decisionRevision: 'dr2', humanAnswers: { couleur: 'bleu', taille: 'm' } } : REQUEST })
+    });
+    expect(await c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'already' });
+    expect(c.calls.filter(x => x.method === 'POST')).toHaveLength(1);
+    expect(c.calls.filter(x => x.path.startsWith('/api/apps/v1/requests/'))).toHaveLength(2);
+  });
+
   it('without an app token, or on 404 from /api/apps/v1, the answer goes through mission-control as today', async () => {
     for (const c of [core({ token: null }), core({ request: () => ({ status: 404, json: { error: 'unsupported_contract_version', supportedVersions: [1] } }) }), core({ request: () => ({ status: 404, json: undefined }) })]) {
       expect(await c.h.answer('qitem-1', { kind: 'words', text: 'Plutôt vert' })).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'answered', replyId: 'qitem-mc' });

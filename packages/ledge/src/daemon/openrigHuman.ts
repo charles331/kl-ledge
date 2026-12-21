@@ -284,7 +284,7 @@ function createCoreAnswers(deps: CoreAnswerDeps, state: () => Promise<OpenRigSta
   };
 
   /** What Core's answer to a POST (or to the read of a submission) says of it. `retry`: incomplete, sending the same again may finish it. */
-  const outcome = async (qitemId: string, answerId: string, res: { status: number; json: unknown }, questions: HumanAsk['questions']): Promise<Answered | 'retry'> => {
+  const outcome = async (qitemId: string, answerId: string, res: { status: number; json: unknown }, questions: HumanAsk['questions']): Promise<Answered | 'retry' | 'revision'> => {
     const j = obj(res.json), code = str(j.error) ?? '';
     const uncertain = (message: string): Answered => ({ qitemId, ok: false, error: 'uncertain', message });
     if (res.status === 0) return uncertain("OpenRig's answer was lost");
@@ -308,13 +308,27 @@ function createCoreAnswers(deps: CoreAnswerDeps, state: () => Promise<OpenRigSta
   };
   /** A submission Core will not apply. Answered elsewhere first: `already`. The question gone stale: `closed`. Any other change: refused,
    *  and never a new id minted on the person's behalf (Core: « obtain a new human decision »); sending again is that new decision. */
-  const conflict = (qitemId: string, code: string, replyId?: string | null): Answered => {
+  const conflict = (qitemId: string, code: string, replyId?: string | null): Answered | 'revision' => {
+    // The question moved after it was read: maybe this very answer landed first (a quick repeat). The request read again says.
+    if (code === 'decision_revision_changed') return 'revision';
     if (code === 'answer_already_returned' || code === 'answer_already_finalized') return { qitemId, ok: true, outcome: 'already', ...(replyId ? { replyId } : {}) };
     if (code === 'request_stale' || code === 'source_unavailable') return { qitemId, ok: false, error: 'closed', message: code };
     return { qitemId, ok: false, error: 'refused', message: `the question changed since it was read (${code})` };
   };
 
+  /** After `decision_revision_changed`: `already` when the question now carries a human answer, else refused as before. */
+  const revised = async (token: string, payload: CorePayload): Promise<Answered> => {
+    const qitemId = payload.requestId;
+    const r = await http('GET', `${APPS}/requests/${encodeURIComponent(qitemId)}?${actorQuery}`, { bearer: token });
+    if (r.status === 200 && str(obj(r.json).requestId) === qitemId && answerOf(obj(r.json).humanAnswers, payload.questionId)) return { qitemId, ok: true, outcome: 'already' };
+    return { qitemId, ok: false, error: 'refused', message: 'the question changed since it was read (decision_revision_changed)' };
+  };
+
   const send = async (token: string, answerId: string, payload: CorePayload, questions: HumanAsk['questions']): Promise<Answered> => {
+    const r = await sendOnce(token, answerId, payload, questions);
+    return r === 'revision' ? revised(token, payload) : r;
+  };
+  const sendOnce = async (token: string, answerId: string, payload: CorePayload, questions: HumanAsk['questions']): Promise<Answered | 'revision'> => {
     const path = `${APPS}/answers/${encodeURIComponent(answerId)}`;
     const first = await outcome(payload.requestId, answerId, await http('POST', path, { body: payload, bearer: token }), questions);
     if (first !== 'retry') return first;
@@ -326,7 +340,30 @@ function createCoreAnswers(deps: CoreAnswerDeps, state: () => Promise<OpenRigSta
   };
 
   /** The answer through Core, or `fallback` when Core cannot take it (no token, no `/api/apps/v1`, a request it does not support). */
-  return async (qitemId: string, ans: HumanAnswer & { kind: 'choice' | 'words' }, questions: HumanAsk['questions']): Promise<Answered | 'fallback'> => {
+  /** One Core answer per request at a time: a quick repeat waits for the one in flight, and the same answer it settled is `already`,
+   *  never a second submission (whose revision check would then refuse an answer that was recorded). */
+  const inFlight = new Map<string, Promise<unknown>>();
+  const answerKey = (ans: HumanAnswer) => JSON.stringify(ans.kind === 'choice' ? [ans.questionId, ans.optionId] : ans.kind === 'words' ? [ans.text.trim()] : []);
+  const last = new Map<string, { key: string; result: Answered | 'fallback' }>();
+  return (qitemId: string, ans: HumanAnswer & { kind: 'choice' | 'words' }, questions: HumanAsk['questions']): Promise<Answered | 'fallback'> => {
+    const prev = inFlight.get(qitemId), key = answerKey(ans);
+    const run = (prev ?? Promise.resolve()).then(async () => {
+      const done = prev ? last.get(qitemId) : undefined;
+      if (done && done.key === key && done.result !== 'fallback' && done.result.ok) {
+        const replyId = done.result.replyId;
+        return { qitemId, ok: true, outcome: 'already' as const, ...(replyId ? { replyId } : {}) };
+      }
+      const result = await answerOnce(qitemId, ans, questions);
+      last.set(qitemId, { key, result });
+      return result;
+    });
+    const tail = run.catch(() => undefined);
+    inFlight.set(qitemId, tail);
+    void tail.then(() => { if (inFlight.get(qitemId) === tail) { inFlight.delete(qitemId); last.delete(qitemId); } });
+    return run;
+  };
+
+  async function answerOnce(qitemId: string, ans: HumanAnswer & { kind: 'choice' | 'words' }, questions: HumanAsk['questions']): Promise<Answered | 'fallback'> {
     const token = await deps.appToken();
     if (!token) return 'fallback';
     const saved = [...(await pending()).entries()].find(([, p]) => sameAnswer(p, qitemId, ans));
@@ -363,7 +400,7 @@ function createCoreAnswers(deps: CoreAnswerDeps, state: () => Promise<OpenRigSta
     }
     (await pending()).set(answerId, payload);
     return send(token, answerId, payload, questions);
-  };
+  }
 }
 
 export function createHumanChannel(deps: HumanChannelDeps): HumanChannelService {
