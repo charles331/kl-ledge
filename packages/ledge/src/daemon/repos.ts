@@ -4,6 +4,7 @@ import { open, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { RepoInfo } from '@ledge/protocol';
+import { originOfRepo } from './scan.js';
 
 const GIT_TIMEOUT_MS = 2000;
 /** The most git processes running at once. */
@@ -67,7 +68,10 @@ export async function inspectRepos(paths: readonly string[], opts: { home?: stri
     if (!isDir) return { path: raw, exists: false, branch: null };
     let dotDir = false;
     try { dotDir = (await stat(join(path, '.git'))).isDirectory(); } catch { /* no .git here */ }
-    if (dotDir) return { path: raw, exists: true, branch: await headBranch(join(path, '.git')) };
+    // #160: the repository's origin, so a folder typed by hand is told from a fork too.
+    const remote = await originOfRepo(path);
+    const withRemote = remote ? { remote } : {};
+    if (dotDir) return { path: raw, exists: true, branch: await headBranch(join(path, '.git')), ...withRemote };
     // One deadline for the path, shared by its git calls, and a hard stop whatever the injected git does.
     const deadline = Date.now() + GIT_TIMEOUT_MS;
     const bounded = (args: string[]) => new Promise<string | null>(res => {
@@ -77,6 +81,6 @@ export async function inspectRepos(paths: readonly string[], opts: { home?: stri
     let branch = await bounded(['rev-parse', '--abbrev-ref', 'HEAD']);
     // Under MIN_LEFT_MS of the deadline left, a second git could not answer: no branch rather than a wasted process.
     if (branch === 'HEAD') branch = deadline - Date.now() < MIN_LEFT_MS ? null : (await bounded(['rev-parse', '--short=7', 'HEAD']))?.slice(0, 7) ?? null;
-    return { path: raw, exists: true, branch };
+    return { path: raw, exists: true, branch, ...withRemote };
   })));
 }

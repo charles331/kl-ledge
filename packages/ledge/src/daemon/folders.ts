@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { ServerMessage } from '@ledge/protocol';
 import { headBranch, inspectRepos } from './repos.js';
+import { originOfRepo } from './scan.js';
 
 type Git = (cwd: string, args: string[]) => Promise<string | null>;
 type Listing = Extract<ServerMessage, { type: 'folder.listing' }>;
@@ -59,7 +60,9 @@ export async function listFolder(input: string | undefined, home = homedir(), re
     const parent = dirname(path);
     const entries = await subfolders(path);
     const branches = await Promise.all(entries.map(name => gitBranchOf(join(path, name), git)));
-    const repos = entries.flatMap((name, i) => (branches[i] === null ? [] : [{ name, branch: branches[i]! }]));
+    // #160: each repository's origin, so the browser tells the same repository from a fork.
+    const remotes = await Promise.all(entries.map((name, i) => (branches[i] === null ? undefined : originOfRepo(join(path, name)))));
+    const repos = entries.flatMap((name, i) => (branches[i] === null ? [] : [{ name, branch: branches[i]!, ...(remotes[i] ? { remote: remotes[i] } : {}) }]));
     return { type: 'folder.listing', path, parent: parent === path ? null : parent, entries, repos, ...tag };
   } catch (e) {
     return { type: 'folder.listing', path: asked, parent: null, entries: [], error: (e as Error).message, ...tag };

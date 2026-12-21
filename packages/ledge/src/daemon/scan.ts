@@ -1,4 +1,4 @@
-import { readdir as fsReaddir } from 'node:fs/promises';
+import { readdir as fsReaddir, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { FoundRepo } from '@ledge/protocol';
 import { headBranch, inspectRepos, readGitFile } from './repos.js';
@@ -78,6 +78,14 @@ async function remoteOf(dir: string, dotIsFile: boolean, readFile: (p: string) =
     const url = originUrl(await readFile(join(gitDir, 'config')));
     return url ? repositoryId(url) : undefined;
   } catch { return undefined; }
+}
+
+/** Issue #160: the normalised origin of the repository at `dir` (its own `.git`, a folder or a file), undefined when it is none or
+ *  has no origin; read without running git. */
+export async function originOfRepo(dir: string, readFile: (p: string) => Promise<string> = p => readGitFile(p)): Promise<string | undefined> {
+  let dot;
+  try { dot = await stat(join(dir, '.git')); } catch { return undefined; }
+  return dot.isFile() || dot.isDirectory() ? remoteOf(dir, dot.isFile(), readFile) : undefined;
 }
 
 /** The manifests a repository may be named by (#22), in this order: the first one present counts. */

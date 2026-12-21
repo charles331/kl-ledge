@@ -48,8 +48,9 @@ export const RepoOriginSchema = z.string().min(3).max(500);
 export const RepoSchema = z.object({ machine: MachineIdSchema, path: PathSchema, origin: RepoOriginSchema.optional(), auto: z.boolean().optional() });
 export type Repo = z.infer<typeof RepoSchema>;
 /** A clone left out of a project (« Exclure de ce projet », #160): its machine and folder. Ledge files nothing under it by origin
- *  and never finds it again; « Réinclure » removes it from the list. */
-export const ExcludedCloneSchema = z.object({ machine: MachineIdSchema, path: PathSchema });
+ *  and never finds it again; « Réinclure » removes it from the list. `origin`: the clone's origin when it was excluded, so the
+ *  project still shows it under its repository once it has left `repos`; absent when unknown. */
+export const ExcludedCloneSchema = z.object({ machine: MachineIdSchema, path: PathSchema, origin: RepoOriginSchema.optional() });
 export type ExcludedClone = z.infer<typeof ExcludedCloneSchema>;
 /** The most clones a project keeps excluded. */
 export const EXCLUDED_CLONES_MAX = 50;
