@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import type { BoardCard, ClientMessage, GateStatus, HumanAsk, OpenRigState, ServerMessage } from '@ledge/protocol';
@@ -243,6 +243,24 @@ describe('the new request', () => {
     const sent = m.f.of('openrig.request');
     expect(sent).toEqual([expect.objectContaining({ machineId: 'local', text: 'Export CSV des rapports', target: { kind: 'coordinator' }, urgency: 'routine', askBeforeTeam: true, mission: null })]);
     expect(String(sent[0]!.id)).toMatch(/^[A-Za-z0-9-]{8,64}$/);
+  });
+  it('a click on the backdrop closes an empty dialog, but never one with typed text; « Annuler » and Escape still close it', async () => {
+    mount().f.board([]);
+    const open = async () => { await userEvent.click(screen.getByRole('button', { name: '+ Nouvelle demande' })); return screen.getByRole('dialog', { name: 'Nouvelle demande' }); };
+    const backdrop = (d: HTMLElement) => fireEvent.mouseDown(d.parentElement!);
+    backdrop(await open());
+    expect(screen.queryByRole('dialog', { name: 'Nouvelle demande' })).toBeNull();
+    let dialog = await open();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Ce que tu veux' }), 'Une longue demande');
+    backdrop(dialog);
+    dialog = screen.getByRole('dialog', { name: 'Nouvelle demande' });
+    expect(within(dialog).getByRole('textbox', { name: 'Ce que tu veux' })).toHaveValue('Une longue demande');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(screen.queryByRole('dialog', { name: 'Nouvelle demande' })).toBeNull();
+    dialog = await open();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Ce que tu veux' }), 'x');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Nouvelle demande' })).toBeNull();
   });
 });
 

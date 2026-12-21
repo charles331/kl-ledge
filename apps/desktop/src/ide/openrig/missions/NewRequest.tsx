@@ -31,6 +31,8 @@ export function NewRequest({ client, machine, machineLabel, coordinator, mission
 
   const dest = target.kind === 'coordinator' ? coordinator ?? 'coord-agent@ledge'
     : target.kind === 'mission' ? missions.find(x => x.id === target.id)?.title ?? target.id : seat.trim() || '…';
+  /** Something typed: a stray click or a drag ending on the backdrop must not throw it away (Escape and « Annuler » still close). */
+  const typed = [text, project, branch, seat, doneWhen].some(v => v.trim() !== '');
   const ready = text.trim() !== '' && (target.kind !== 'seat' || seat.trim() !== '');
   const send = async () => {
     if (!ready || busy) return;
@@ -49,7 +51,7 @@ export function NewRequest({ client, machine, machineLabel, coordinator, mission
   );
 
   return (
-    <div className="orb-dlg-back" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="orb-dlg-back" onMouseDown={e => { if (e.target === e.currentTarget && !typed) onClose(); }}>
       <div className="orb-dlg" role="dialog" aria-modal="true" aria-label={d.title}
         onKeyDown={e => {
           if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
