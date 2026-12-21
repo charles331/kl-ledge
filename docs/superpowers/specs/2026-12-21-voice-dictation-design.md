@@ -131,6 +131,9 @@ build — builder's call), used by `apps/desktop/src-tauri`:
 - **Transcription**: `whisper-rs` with the Vulkan feature. The model is loaded on the first dictation after start (or
   when Settings turns dictation on) and kept in memory while dictation is on; unloaded when turned off. If Vulkan
   initialisation fails, fall back to CPU and report it to Settings (Accélération shows Processeur, with the reason).
+- **Without Vulkan** (owner, 2026-12-21, priority): Ledge must start and work on a PC with no Vulkan driver
+  (`vulkan-1.dll` absent). The Vulkan library is delay-loaded and probed before any GPU init; absent, the engine runs on
+  the CPU, and dictation is shown unavailable only if the CPU path fails too. Nothing else in Ledge depends on it.
 - **Near-live text**: while the key is held, re-transcribe the audio buffer so far about every 500 ms (skip a tick if
   the previous pass is still running); emit a `partial` event with the text, split into a stable prefix (words unchanged
   across the last two passes) and a revisable tail. On release, one final pass on the whole buffer, emit `final`.
