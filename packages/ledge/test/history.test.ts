@@ -177,6 +177,22 @@ describe('History', () => {
       expect(h.items('s').at(-1)).not.toHaveProperty('noteOf');
     });
 
+    it('anything submitted between the refusal and a prompt (here another agent\'s message) ends the wait: both orders (review f74920ae)', () => {
+      const message = formatLedgeMessage({ from: 'Pim', text: 'done on my side', to: 'claude' });
+      for (const order of ['decided-first', 'decided-last'] as const) {
+        const h = new History();
+        h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm x' }));
+        const deny = ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x', notePrompt: true }, 1);
+        if (order === 'decided-first') h.record('s', deny);
+        h.record('s', ev('UserPromptSubmit', { text: message }, 2));
+        if (order === 'decided-last') h.record('s', deny);
+        h.record('s', ev('UserPromptSubmit', { text: 'Keep x' }, 3));
+        expect(h.items('s').some(i => i.kind === 'received')).toBe(true);
+        expect(h.items('s').at(-1)).toMatchObject({ kind: 'prompt', text: 'Keep x' });
+        expect(h.items('s').at(-1)).not.toHaveProperty('noteOf');
+      }
+    });
+
     it('only the first prompt after the refusal can be its note: a later one with the same words is the person\'s (review e20bd80b)', () => {
       // A plan refused with a note typed in its dialog (no prompt), then « Continue », then the same words as a prompt.
       for (const order of ['decided-first', 'prompt-between'] as const) {

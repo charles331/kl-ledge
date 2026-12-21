@@ -184,6 +184,9 @@ export class History {
     }
     switch (ev.name) {
       case 'UserPromptSubmit': {
+        // A refusal's note can only be the very next thing submitted: whatever this is (a message, a notice, OpenRig's block,
+        // a helper's report), the wait ends here; only a plain prompt below may still take it.
+        const awaiting = this.awaitingNote.get(id); this.awaitingNote.delete(id);
         const images = (ev.attachments ?? []).flatMap(a => this.refOf(a) ?? []);
         if (!ev.text && images.length === 0) return undefined;
         const text = ev.text ?? '';
@@ -240,8 +243,7 @@ export class History {
           return this.recordRig(id, blocks, { at: ev.at, turn: turn + 1 }, images);
         }
         this.turns.set(id, turn + 1);
-        const noteOf = this.refusalOf(id, text);
-        this.awaitingNote.delete(id); // only the first prompt after a refusal can be its note
+        const noteOf = awaiting ? this.refusalOf(id, awaiting, text) : undefined;
         return this.put(id, { kind: 'prompt', id: `prompt-${turn + 1}`, at: ev.at, turn: turn + 1, text: text, ...(images.length ? { images } : {}), ...(noteOf ? { noteOf } : {}) });
       }
       case 'PreToolUse': {
@@ -315,13 +317,14 @@ export class History {
         const { terminal: _t, ...asked } = perm;
         const note = ev.decision === 'deny' && ev.note ? ev.note : undefined;
         const done = this.put(id, { ...asked, decision: ev.decision, ...(ev.byClose ? { byClose: true as const } : {}), ...(ev.by ? { by: ev.by } : {}), ...(ev.toAuto && ev.decision === 'accept' ? { toAuto: true as const } : {}), ...(note ? { note } : {}) });
-        // A note sent as the agent's next prompt is that prompt: the first one after the refusal, whether it came before this
-        // Decided (then it is already in the thread) or comes next (refusalOf). Any other prompt in between: none is.
+        // A note sent as the agent's next prompt is that prompt: the next thing submitted after the refusal, whether it came
+        // before this Decided (then it opens the next turn in the thread) or comes next (awaitingNote). Anything else submitted
+        // in between (a message, a notice, a block, another prompt): none is.
         if (note && ev.notePrompt && !perm.helperId) {
           const items = this.items(id); const from = items.findIndex(i => i.id === perm.id);
-          const first = items.slice(from + 1).find((i): i is Extract<ThreadItem, { kind: 'prompt' }> => i.kind === 'prompt' && !i.helperId);
-          if (!first) this.awaitingNote.set(id, perm.id);
-          else if (!first.noteOf && sameNote(first.text, note)) this.put(id, { ...first, noteOf: perm.id });
+          const next = items.slice(from + 1).find(i => !i.helperId && i.turn > perm.turn);
+          if (!next) this.awaitingNote.set(id, perm.id);
+          else if (next.kind === 'prompt' && next.id === `prompt-${next.turn}` && !next.noteOf && sameNote(next.text, note)) this.put(id, { ...next, noteOf: perm.id });
         }
         return done;
       }
@@ -620,11 +623,9 @@ export class History {
     for (const i of this.items(id)) if (i.kind === 'permission' && i.decision === undefined && !i.terminal && mine(i)) this.put(id, { ...i, terminal: true });
   }
 
-  /** The refusal whose note this prompt is: the one whose note went as the next prompt (awaitingNote), when this is that
-   *  prompt's text. Only the first prompt after it is asked (the caller then forgets it). */
-  private refusalOf(id: string, text: string): string | undefined {
-    const permId = this.awaitingNote.get(id);
-    const perm = permId ? this.items(id).find((i): i is PermissionItem => i.kind === 'permission' && i.id === permId) : undefined;
+  /** The refusal `permId` (awaitingNote) when this prompt, the next thing submitted after it, is its note's words. */
+  private refusalOf(id: string, permId: string, text: string): string | undefined {
+    const perm = this.items(id).find((i): i is PermissionItem => i.kind === 'permission' && i.id === permId);
     return perm?.note && sameNote(text, perm.note) ? perm.id : undefined;
   }
 
