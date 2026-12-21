@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import type { Session, ThreadItem } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
@@ -31,8 +32,22 @@ const ivo = (fr: boolean): ThreadItem[] => {
   ];
 };
 
+/** Geist and Geist Mono as Desktop gets them from Google Fonts (index.html), from the mobile app's @fontsource copies: the
+ *  fixtures answer Google Fonts with nothing, and a wider system font would wrap a row the mockup keeps on one line. */
+const FONT = (pkg: string, file: string) => readFileSync(new URL(`../../mobile/node_modules/@fontsource-variable/${pkg}/files/${file}`, import.meta.url));
+const GEIST = FONT('geist', 'geist-latin-wght-normal.woff2');
+const GEIST_MONO = FONT('geist-mono', 'geist-mono-latin-wght-normal.woff2');
+async function realFonts(page: Page): Promise<void> {
+  await page.route(/fonts\.googleapis\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body:
+    "@font-face { font-family: 'Geist'; font-style: normal; font-weight: 100 900; src: url(https://fonts.gstatic.com/geist.woff2) format('woff2'); }\n" +
+    "@font-face { font-family: 'Geist Mono'; font-style: normal; font-weight: 100 900; src: url(https://fonts.gstatic.com/geist-mono.woff2) format('woff2'); }" }));
+  await page.route(/fonts\.gstatic\.com\/geist\.woff2/, r => r.fulfill({ status: 200, contentType: 'font/woff2', body: GEIST }));
+  await page.route(/fonts\.gstatic\.com\/geist-mono\.woff2/, r => r.fulfill({ status: 200, contentType: 'font/woff2', body: GEIST_MONO }));
+}
+
 async function open(page: Page, theme: 'dark' | 'light', lang: 'fr' | 'en', name: string) {
   await seedAtelier(page);
+  await realFonts(page);
   await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* about:blank */ } }, [theme, lang]);
   const daemon = await fakeDaemon(page, sessions(lang === 'fr'), { threads: { ivo: ivo(lang === 'fr') } });
   await page.goto('/');
@@ -55,7 +70,10 @@ for (const [theme, lang] of [['dark', 'fr'], ['light', 'fr'], ['dark', 'en'], ['
     await expect(card.locator('.auto-mode-note')).toHaveText(fr
       ? 'Mode auto : Claude Code décidera seul des prochaines demandes de Rex, commandes comprises. Ledge ne vous les présentera plus.'
       : 'Auto mode: Claude Code will decide Rex’s next requests on its own, commands included. Ledge will no longer show them to you.');
-    // The line sits under the buttons, on a row of its own.
+    // The four actions on one row (the mockup's card, 760 px wide), the line under them on a row of its own.
+    await page.evaluate(() => document.fonts.ready);
+    const rows = new Set(await buttons.evaluateAll(bs => bs.map(b => Math.round(b.getBoundingClientRect().top))));
+    expect(rows.size).toBe(1);
     const last = await buttons.last().boundingBox(), note = await card.locator('.auto-mode-note').boundingBox();
     expect(note!.y).toBeGreaterThan(last!.y + last!.height - 1);
     await shot(card, `carte-${theme}-${lang}`);
