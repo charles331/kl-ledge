@@ -63,7 +63,8 @@ test('what\'s up: remote-projects', async ({ page }) => {
   await caption(page, 'Max rejoint ledge, avec la marque de sa machine ; « Annuler » défait tout', 120);
   await p.over(page.getByRole('button', { name: 'Annuler' }).first(), 800); await pause(3400);
 
-  await caption(page, 'Clic droit sur un projet de la VM : modifie-le là-bas, reprends-le ou masque-le ici');
+  // Still above the merge toast, which stays a few seconds more.
+  await caption(page, 'Clic droit : modifie, reprends ou masque un projet de la VM', 120);
   await p.over(row('Atlas').locator('.st-main'), 800); await pause(500);
   await page.mouse.click(p.x, p.y, { button: 'right' });
   const hide = page.getByRole('menuitem', { name: 'Masquer sur ce PC' });
