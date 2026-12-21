@@ -1173,7 +1173,7 @@ export const fr = {
       runShell: 'Lancer la commande', shellNote: (n: string) => `Commande shell : ${n} la lance telle quelle, sans le modèle ; le résultat rejoint son contexte`,
       // La dictée locale dans le champ (docs/mockups/voice-dictation, planche 5), validée par le propriétaire le 2026-12-21.
       dictate: 'Dicter', dictateHold: 'Dicter · maintenir', dictateKeys: { Space: 'Espace' } as Record<string, string>,
-      dictateStop: 'Arrêter la dictée', dictateRelease: 'Relâchez pour finir ·', dictateEsc: 'Échap', dictateCancels: 'annule',
+      dictateClick: 'Cliquez pour finir ·', dictateMissing: 'Modèle absent', dictateMissingLink: 'le télécharger dans Réglages', dictateStop: 'Arrêter la dictée', dictateRelease: 'Relâchez pour finir ·', dictateEsc: 'Échap', dictateCancels: 'annule',
       dictatePreparing: (n: number) => `Dictée : préparation du modèle, ${n} %`, dictatePreparingLabel: (n: number) => `Dictée : préparation, ${n} %`,
       dictateOff: 'Dictée désactivée', dictateOffLink: 'l’activer dans Réglages',
       dictateBlocked: 'Windows ne laisse pas les applications de bureau utiliser le micro.', dictateOpenWindows: 'Ouvrir les réglages de Windows',

@@ -136,13 +136,29 @@ for (const theme of ['dark', 'light'] as const) {
     await emit(page, 'state', { phase: 'idle' });
     await expect(ta).toHaveValue('Peux-tu relancer les tests vitest sur le worktree kl-ledge et me dire lesquels échouent ?');
     await shot(page, `03-after-${theme}`);
-    // 06 Windows blocks the microphone: the notice above the field.
+    // 02b A mic click (toggle mode): the hint says to click again.
     await ta.fill('');
+    await page.locator('.cw-tools .cw-mic').click();
+    await emit(page, 'state', { phase: 'listening' });
+    await emit(page, 'partial', { stable: 'Relis', tail: ' la PR' });
+    await expect(page.locator('.cw-listen')).toContainText('Cliquez pour finir · Échap annule');
+    await page.mouse.move(0, 0);
+    await shot(page, `02b-listening-click-${theme}`);
+    await page.keyboard.press('Escape');
+    await expect(ta).toHaveValue('');
+    // 06 Windows blocks the microphone: the notice above the field that tried.
+    const tryDictation = async () => { await page.keyboard.down('Control'); await page.keyboard.press('Space'); await page.keyboard.up('Control'); };
+    await emit(page, 'state', { phase: 'error', error: 'mic-blocked' });
+    await expect(page.locator('.cw-notice')).toHaveCount(0);
+    await tryDictation();
     await emit(page, 'state', { phase: 'error', error: 'mic-blocked' });
     await expect(page.getByRole('status').filter({ hasText: 'Windows ne laisse pas' })).toBeVisible();
     await shot(page, `06-blocked-${theme}`);
     await page.getByRole('button', { name: 'Ouvrir les réglages de Windows' }).click();
     await expect.poll(() => calls(page)).toContain('open_mic_privacy');
+    await expect(page.locator('.cw-notice')).toHaveCount(0);
+    await ta.click();
+    await tryDictation();
     await emit(page, 'state', { phase: 'error', error: 'no-device' });
     await expect(page.getByRole('status').filter({ hasText: 'Aucun micro trouvé' })).toBeVisible();
     await shot(page, `06b-no-device-${theme}`);
@@ -152,10 +168,17 @@ for (const theme of ['dark', 'light'] as const) {
     await open(page, { theme, status: { ...READY, models: { turbo: false, small: false }, loaded: null, download: { model: 'turbo', done: 42, total: 100, bps: 1, state: 'running' } } });
     const mic = page.locator('.cw-tools .cw-mic');
     await expect(mic).toBeDisabled();
-    await mic.hover({ force: true });
+    await page.locator('.cw-tools .cw-mic-wrap').hover();
     await expect(page.getByRole('tooltip')).toHaveText('Dictée : préparation du modèle, 42 %');
     await expect(page.getByRole('tooltip')).toBeVisible();
     await shot(page, `04-preparing-${theme}`);
+    // The download stopped with the model still missing: greyed, and the tooltip says where to download it.
+    await page.evaluate(() => { const v = (window as unknown as { __voice: { status: { download: unknown } } }).__voice; v.status = { ...v.status, download: null }; });
+    await emit(page, 'download', { model: 'turbo', done: 42, total: 100, bps: 0, state: 'error', error: 'network' });
+    await expect(page.getByRole('button', { name: 'Modèle absent' })).toBeVisible();
+    await page.getByRole('button', { name: 'Modèle absent' }).hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Modèle absent · le télécharger dans Réglages');
+    await shot(page, `05b-missing-${theme}`);
     // Dictation turned off: greyed; the tooltip's link and the mic both go to Settings › Dictée.
     await page.evaluate(() => { localStorage.setItem('ledge.dictation', JSON.stringify({ enabled: false, seen: true })); });
     await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', { key: 'ledge.dictation' })));

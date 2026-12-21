@@ -9,7 +9,12 @@ export interface Dictation {
   state: 'off' | 'preparing' | 'idle' | 'listening' | 'error';
   /** The model download's share done (0 to 1), while `state` is `preparing` because of it. */
   progress?: number;
+  /** Why this field's own last dictation failed, until the next one begins or `dismiss` is called. */
   error?: VoiceError;
+  /** Forgets `error`: the person acted on the notice. */
+  dismiss(): void;
+  /** How the current session ends: `release` when a key or the mic is held, `click` for a mic click in toggle mode. */
+  ends: 'release' | 'click';
   elapsedMs: number;
   level: number;
   /** The field's keydown handler; true when the key was dictation's and must go no further. */
@@ -20,6 +25,8 @@ export interface Dictation {
   /** The latest partial result, split as the field shows it: confirmed words, then the still-revisable tail. */
   stable: string;
   tail: string;
+  /** Where the revisable tail sits in the field's value, while one shows. */
+  tailAt?: { start: number; end: number };
 }
 
 export interface DictationOptions {
@@ -108,6 +115,10 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   const pendingCaret = useRef<number | null>(null);
   /** Counts the finals that ask for a submit; the submit runs once the render carrying the final text is committed. */
   const [submits, setSubmits] = useState(0);
+  /** Enter was pressed while listening: the final text, once in, is submitted (as with « Envoyer en relâchant »). */
+  const submitAfter = useRef(false);
+  const [failed, setFailed] = useState<VoiceError | undefined>(undefined);
+  const [ends, setEnds] = useState<'release' | 'click'>('release');
   const combo = useMemo(() => parseCombo(prefs.holdKey), [prefs.holdKey]);
 
   // Only the configured model matters: a download of the other one (a switch) leaves dictation on the current model.
@@ -115,7 +126,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   const state: Dictation['state'] = !prefs.enabled || !voice.status?.available ? 'off'
     : !voice.status.models[prefs.model] || voice.phase === 'loading' ? 'preparing'
     : session ? 'listening'
-    : voice.phase === 'error' ? 'error'
+    : failed ? 'error'
     : 'idle';
   const blocked = state === 'off' || state === 'preparing' || !!opts.disabled;
   const blockedRef = useRef(blocked);
@@ -145,6 +156,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
     held.current = null;
     stopped.current = false;
     transcribing.current = false;
+    submitAfter.current = false;
     setSession(false);
     setPartial({ stable: '', tail: '' });
   };
@@ -166,6 +178,8 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
     owner = me;
     stopped.current = false;
     transcribing.current = false;
+    submitAfter.current = false;
+    setFailed(undefined);
     setPartial({ stable: '', tail: '' });
     setSession(true);
     voiceStart();
@@ -207,7 +221,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
       const f = fill(r, text);
       write(f.value, f.caret);
     }
-    if (prefsRef.current.sendOnRelease) setSubmits(n => n + 1);
+    if (prefsRef.current.sendOnRelease || submitAfter.current) setSubmits(n => n + 1);
     drop();
   };
 
@@ -225,9 +239,10 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
    * stopped, an idle ends it only after the final pass began (the shell sends the final before that idle): the first
    * model load also reports idle when the key was released before it finished, and the final pass still follows.
    */
-  const onState = (phase: string) => {
+  const onState = (phase: string, error?: VoiceError) => {
     if (phase === 'transcribing') transcribing.current = true;
-    else if (phase === 'error' || (phase === 'idle' && (!stopped.current || transcribing.current))) restore();
+    else if (phase === 'error') { setFailed(error ?? 'engine'); restore(); }
+    else if (phase === 'idle' && (!stopped.current || transcribing.current)) restore();
   };
 
   const handlers = useRef({ showPartial, insertFinal, onState });
@@ -237,7 +252,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
     const offs = [
       onVoice('partial', p => { if (owner === me) handlers.current.showPartial(p); }),
       onVoice('final', f => { if (owner === me) handlers.current.insertFinal(f.text); }),
-      onVoice('state', s => { if (owner === me) handlers.current.onState(s.phase); }),
+      onVoice('state', s => { if (owner === me) handlers.current.onState(s.phase, s.error); }),
     ];
     return () => {
       offs.forEach(off => off());
@@ -282,6 +297,13 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   const mine = () => owner === me && range.current !== null;
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (e.key === 'Enter' && !e.shiftKey && mine()) {
+      // Enter ends the dictation and sends once the final text is in, never the partial with its revisable tail.
+      e.preventDefault();
+      submitAfter.current = true;
+      end();
+      return true;
+    }
     if (e.key === 'Escape' && mine()) {
       // Handled here so the field keeps its focus (Reply blurs on Escape).
       e.preventDefault();
@@ -297,6 +319,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
     }
     if (blockedRef.current || !begin()) return false;
     held.current = 'key';
+    setEnds('release');
     e.preventDefault();
     return true;
   };
@@ -304,22 +327,36 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   const micClick = () => {
     if (prefsRef.current.clickMode !== 'toggle') return;
     if (mine()) end();
-    else if (!blockedRef.current) begin();
+    else if (!blockedRef.current && begin()) setEnds('click');
   };
   const micDown = () => {
     if (prefsRef.current.clickMode !== 'hold' || mine() || blockedRef.current) return;
-    if (begin()) held.current = 'mic';
+    if (begin()) { held.current = 'mic'; setEnds('release'); }
   };
   const micUp = () => { if (held.current === 'mic') end(); };
+
+  // The tail's place, from the range moved by the user's edits since dictation last wrote (rebase is pure).
+  let tailAt: { start: number; end: number } | undefined;
+  const words = (partial.stable + partial.tail).trim();
+  const shown = Math.min(words.length, partial.tail.trimEnd().length);
+  if (session && range.current && shown > 0) {
+    const r = rebase(range.current, written.current, opts.value);
+    const tailEnd = r.before.length + spaced(r, words).length;
+    const tailStart = tailEnd - shown;
+    if (opts.value.slice(tailStart, tailEnd) === words.slice(words.length - shown)) tailAt = { start: tailStart, end: tailEnd };
+  }
 
   return {
     state,
     ...(state === 'preparing' && download && download.total > 0 ? { progress: download.done / download.total } : {}),
-    ...(state === 'error' && voice.error ? { error: voice.error } : {}),
+    ...(state === 'error' && failed ? { error: failed } : {}),
+    dismiss: () => setFailed(undefined),
+    ends,
     elapsedMs,
     level: session ? voice.level : 0,
     onKeyDown, micClick, micDown, micUp,
     stable: partial.stable,
     tail: partial.tail,
+    ...(tailAt ? { tailAt } : {}),
   };
 }

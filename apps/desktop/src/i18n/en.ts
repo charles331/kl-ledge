@@ -1099,7 +1099,7 @@ export const en: Messages = {
       runShell: 'Run the command', shellNote: (n: string) => `Shell command: ${n} runs it as typed, without the model; the output joins its context`,
       // Local dictation in the field (docs/mockups/voice-dictation, board 5), approved by the owner on 2026-12-21.
       dictate: 'Dictate', dictateHold: 'Dictate · hold', dictateKeys: { Space: 'Space' },
-      dictateStop: 'Stop dictation', dictateRelease: 'Release to finish ·', dictateEsc: 'Esc', dictateCancels: 'cancels',
+      dictateClick: 'Click to finish ·', dictateMissing: 'Model missing', dictateMissingLink: 'download it in Settings', dictateStop: 'Stop dictation', dictateRelease: 'Release to finish ·', dictateEsc: 'Esc', dictateCancels: 'cancels',
       dictatePreparing: (n) => `Dictation: preparing the model, ${n}%`, dictatePreparingLabel: (n) => `Dictation: preparing, ${n}%`,
       dictateOff: 'Dictation off', dictateOffLink: 'turn it on in Settings',
       dictateBlocked: 'Windows does not let desktop apps use the microphone.', dictateOpenWindows: 'Open Windows settings',

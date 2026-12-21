@@ -415,9 +415,10 @@ describe('local dictation in the reply field (docs/mockups/voice-dictation, boar
     expect(bridge.voiceStart).not.toHaveBeenCalled();
   });
 
-  it('a missing model with no download running reads as off, with the way to Settings', async () => {
+  it('a missing model with no download running says so, greyed, with the way to Settings', async () => {
     await on(ready({ models: { turbo: false, small: false }, loaded: null }));
-    fireEvent.click(mic('Dictation off'));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Model missing · download it in Settings');
+    fireEvent.click(mic('Model missing'));
     expect(dispatch).toHaveBeenCalledWith({ type: 'settings', section: 'dictation' });
   });
 
@@ -441,14 +442,85 @@ describe('local dictation in the reply field (docs/mockups/voice-dictation, boar
     voice('state', { phase: 'error', error: 'mic-blocked' });
     const notice = screen.getByRole('status');
     expect(notice).toHaveTextContent('Windows does not let desktop apps use the microphone.');
-    fireEvent.click(screen.getByRole('button', { name: 'Open Windows settings' }));
-    expect(bridge.openMicPrivacy).toHaveBeenCalledTimes(1);
     // The mic is back to idle, to try again.
     expect(mic('Dictate')).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Windows settings' }));
+    expect(bridge.openMicPrivacy).toHaveBeenCalledTimes(1);
+    // Acted on, the notice goes.
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('the notice belongs to the field that tried: an error of another field\'s dictation shows none here', async () => {
+    await on();
+    voice('state', { phase: 'error', error: 'mic-blocked' });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(mic('Dictate')).toBeEnabled();
+  });
+
+  it('a new dictation puts the last one\'s notice away', async () => {
+    await on();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('state', { phase: 'error', error: 'no-device' });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(row().querySelector('.cw-listen')).not.toBeNull();
+  });
+
+  it('dictating mid-draft greys the dictated tail, not the same word typed further on', async () => {
+    await on();
+    fireEvent.change(field(), { target: { value: 'le chat et le chien' } });
+    field().focus();
+    (field() as HTMLTextAreaElement).setSelectionRange(7, 7);
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('partial', { stable: '', tail: 'le' });
+    expect(field()).toHaveValue('le chat le et le chien');
+    const tail = document.querySelector('.cw-dict-mirror .cw-tail')!;
+    expect(tail.textContent).toBe('le');
+    expect(tail.previousSibling?.textContent).toBe('le chat ');
+    expect(tail.nextSibling?.textContent).toBe(' et le chien');
+  });
+
+  it('Enter while listening ends the dictation and sends the final text, not the partial', async () => {
+    const { decisions } = await on();
+    field().focus();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('partial', { stable: 'relance', tail: ' les' });
+    expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(false);
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    expect(decisions.reply).not.toHaveBeenCalled();
+    expect(field()).toHaveValue('relance les');
+    voice('state', { phase: 'transcribing' });
+    voice('final', { text: 'relance les tests' });
+    await flush();
+    expect(decisions.reply).toHaveBeenCalledWith(expect.objectContaining({ id: 'otto' }), 'relance les tests', expect.any(Function), expect.anything());
+  });
+
+  it('Enter while listening with an empty final sends nothing', async () => {
+    const { decisions } = await on();
+    field().focus();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('partial', { stable: '', tail: 'euh' });
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    voice('state', { phase: 'transcribing' });
+    voice('final', { text: '  ' });
+    await flush();
+    expect(decisions.reply).not.toHaveBeenCalled();
+    expect(field()).toHaveValue('');
+  });
+
+  it('after a mic click (toggle mode) the hint says to click again; after a hold, to release', async () => {
+    await on();
+    fireEvent.click(mic('Dictate'));
+    expect(row().querySelector('.cw-listen')).toHaveTextContent('Click to finish · Esc cancels');
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    expect(row().querySelector('.cw-listen')).toHaveTextContent('Release to finish · Esc cancels');
   });
 
   it('no microphone: the notice says so and its link opens Settings › Dictée', async () => {
     await on();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
     voice('state', { phase: 'error', error: 'no-device' });
     expect(screen.getByRole('status')).toHaveTextContent('No microphone found. Plug one in or choose one in Settings › Dictation.');
     fireEvent.click(screen.getByRole('button', { name: 'Settings › Dictation' }));

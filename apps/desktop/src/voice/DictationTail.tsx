@@ -1,17 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type JSX, type RefObject } from 'react';
 
-/** Where the still-revisable tail of a partial result sits in the field's value, or null when it cannot be found there. */
-export function tailSpan(value: string, stable: string, tail: string): { start: number; end: number } | null {
-  // The field holds the partial trimmed (range.ts `spaced`): what the tail adds is its words, up to its last one.
-  const words = (stable + tail).trim();
-  const shown = Math.min(words.length, tail.trimEnd().length);
-  if (!words || shown === 0) return null;
-  const at = value.lastIndexOf(words);
-  if (at < 0) return null;
-  return { start: at + words.length - shown, end: at + words.length };
-}
-
-const COPIED = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'tabSize'] as const;
+const COPIED = ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'fontFamily', 'fontSize', 'fontWeight', 'fontStretch', 'fontFeatureSettings', 'fontVariationSettings',
+  'lineHeight', 'letterSpacing', 'wordSpacing', 'textIndent', 'textTransform', 'tabSize'] as const;
 
 /**
  * The field's text drawn again over it while a partial result has a revisable tail (spec §5.2, board 5 state 02): a
@@ -44,6 +34,8 @@ export function DictationTail({ field, value, start, end }: { field: RefObject<H
   return (
     <div ref={mirror} className="cw-dict-mirror" aria-hidden="true">
       {value.slice(0, start)}<span className="cw-tail">{value.slice(start, end)}</span>{value.slice(end)}
+      {/* A last empty line counts in the field's height but not in a div's: this keeps both as tall, so their scrolls agree. */}
+      {value.endsWith('\n') && '\u200b'}
     </div>
   );
 }

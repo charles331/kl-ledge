@@ -23,7 +23,7 @@ import { SlashMenu, slashOptionId } from './SlashMenu';
 import { isFreeRow, PendingCard, sortOf, type PendingActions } from './PendingCard';
 import { ListenRow, MicButton } from '../voice/MicButton';
 import { DictationNotice } from '../voice/DictationNotice';
-import { DictationTail, tailSpan } from '../voice/DictationTail';
+import { DictationTail } from '../voice/DictationTail';
 import { useDictation } from '../voice/useDictation';
 import { openMicPrivacy } from '../tauri/bridge';
 import { askAside, useAsking, useTakesAsides } from './asides';
@@ -200,8 +200,10 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
   const focusFirst = (go: () => void) => () => { input.current?.focus(); go(); };
   const dictation = { ...voice, micClick: focusFirst(voice.micClick), micDown: focusFirst(voice.micDown) };
   const listening = voice.state === 'listening';
-  const tail = listening ? tailSpan(draft, voice.stable, voice.tail) : null;
+  const tail = listening ? voice.tailAt : undefined;
   const openDictationSettings = () => dispatch({ type: 'settings', section: 'dictation' });
+  // Acting on the notice puts it away; the next dictation of this field also does.
+  const actOnNotice = (go: () => void) => () => { voice.dismiss(); go(); };
   // A plan goes back with what to revise; where the harness takes no note, a plain deny (the field is shut).
   const askRevision = (message: string) => {
     if (noteless) decisions.decide(session, 'deny');
@@ -327,7 +329,7 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
             ))}</ul>
           </div>
         )}
-        {ide && voice.state === 'error' && <DictationNotice error={voice.error} onOpenWindowsSettings={openMicPrivacy} onOpenSettings={openDictationSettings} />}
+        {ide && voice.state === 'error' && <DictationNotice error={voice.error} onOpenWindowsSettings={actOnNotice(openMicPrivacy)} onOpenSettings={actOnNotice(openDictationSettings)} />}
         <form className={cls(pending && 'with-pending', (session.queue?.length ?? 0) > 0 && native && 'under-queue')} onSubmit={e => { e.preventDefault(); submit(); }}
           onDragOver={client && !shut ? e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); } : undefined}
           onDrop={client && !shut ? e => { if (e.dataTransfer.files.length === 0) return; e.preventDefault(); images.add([...e.dataTransfer.files]); } : undefined}>

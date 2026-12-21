@@ -204,6 +204,7 @@ button.cw-tip-link:hover { color: color-mix(in srgb, var(--at-coral) 75%, var(--
 .cw-wave i { display: block; width: 3px; border-radius: 2px; background: var(--at-coral); transition: height .12s ease-out; animation: cw-wave .9s ease-in-out infinite alternate; }
 @keyframes cw-wave { from { transform: scaleY(.45); } to { transform: scaleY(1); } }
 .cw-listen-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cw-wave.still i { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) { .cw-wave i { animation: none; transition: none; } }
 /* While a partial has a revisable tail, the field's own text is hidden and its copy laid over it shows the tail paler. */
 .session-reply textarea.cw-dictating { color: transparent; caret-color: var(--at-coral); }
