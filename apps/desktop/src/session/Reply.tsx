@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ClipboardEvent, type JSX, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react';
 import { isBusy, type DaemonClient } from '@ledge/fleet';
+import { ModeFailed } from './ModeChip';
 import { useSlashCommands } from '@ledge/fleet/slashCommands';
 import { completed, draftCommand, matchCommands, slashQuery } from '@ledge/ui/slash/match';
 import { alwaysScope, asideQuestion, isArchived, NOTE_MAX, offers, offersAutoMode, type Helper, type Session } from '@ledge/protocol';
@@ -326,6 +327,7 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
             {...(slashTool ? { 'aria-autocomplete': 'list' as const, 'aria-expanded': listShown, ...(listShown ? { 'aria-controls': listId } : {}), ...(listShown && selected >= 0 ? { 'aria-activedescendant': slashOptionId(listId, selected) } : {}) } : {})} />
           {ghost && !withImages && <div className="slash-ghost" aria-hidden="true"><span className="slash-ghost-typed">{draft}</span><span className="slash-ghost-hint">{ghost}</span></div>}
           {images.error && <span className="reply-hint reply-images-error" role="alert">{images.error}</span>}
+          <ModeFailed session={session} />
           {client && modelChip && <SessionModel client={client} session={session} notify={notify} />}
           {(!ide || reason) && <span className="reply-hint">{hint}</span>}
           {ide ? (

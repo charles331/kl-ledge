@@ -1052,9 +1052,15 @@ describe('server', () => {
     const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history });
     store.upsert(mk('a', { state: 'waiting_permission', pending: { kind: 'permission', text: 'mkdir zz-ledge-probe', tool: 'Bash', source: 'hook' } }));
     store.apply('a', { name: 'PermissionRequest', at: T0, source: 'hook', tool: 'Bash', text: 'mkdir zz-ledge-probe' });
+    const decided: SessionEvent[] = [];
+    store.onEvent((_id, e) => { if (e.name === 'Decided') decided.push(e); });
     const c = await connect({ port: srv.port }); await c.next('snapshot');
     c.send({ type: 'session.decide', id: 'a', decision: 'deny', note: 'Use\npnpm' });
-    expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'permission', decision: 'deny' });
+    // The note typed rides on the decision (issue #64's card shows it), as the agent got it: on one line.
+    expect((await c.next('session.thread.item', 3000)).item).toMatchObject({ kind: 'permission', decision: 'deny', note: 'Use\npnpm' });
+    // Typed after the refusal (Escape, then the input box): the agent's next prompt, which the thread will mark as the note.
+    await until(() => decided.length > 0);
+    expect(decided[0]).toMatchObject({ decision: 'deny', note: 'Use\npnpm', notePrompt: true });
     expect(tmux.sent).toEqual([['keys', 'ledge-a', 'Escape'], ['keys', 'ledge-a', 'C-u'], ['text', 'ledge-a', 'Use pnpm'], ['keys', 'ledge-a', 'Enter']]);
     c.close();
   });
@@ -1408,6 +1414,8 @@ describe('server', () => {
       expect(await c.next('error', 3000)).toEqual({ type: 'error', id: 'a', message: 'denied, but the note could not be typed', request: 'session.decide', code: 'note_not_typed' });
       expect(tmux.sent).toEqual([['keys', 'ledge-a', 'Escape']]);
       expect(history.items('a').at(-1)).toMatchObject({ kind: 'permission', decision: 'deny' });
+      // The note never reached the agent: the refusal claims none.
+      expect(history.items('a').at(-1)).not.toHaveProperty('note');
       expect(store.get('a')).toMatchObject({ state: 'working' });
       expect(store.get('a')?.pending).toBeUndefined();
       c.close();
@@ -2833,6 +2841,33 @@ describe('projects', () => {
     const reordered = { ...old, projects: [old.projects[1], { ...old.projects[0], color: 'pink' }] };
     expect(await set(reordered)).toMatchObject({ type: 'projects', projects: reordered });
     expect(await set({ ...old, projects: [old.projects[0]] })).toMatchObject({ type: 'projects' });
+    a.close(); await s.close();
+  });
+  it('keeps what this PC holds about other machines\' projects: their sessions\' order, and through a front that does not know them (#160 follow-up)', async () => {
+    writeProjects(projectsState as Projects);
+    const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });
+    const a = await open(s.port); const got = collect(a);
+    await until(() => got.some(m => m.type === 'projects'));
+    const last = () => got.filter(m => m.type === 'projects').at(-1) as Extract<ServerMessage, { type: 'projects' }>;
+    const count = () => got.filter(m => m.type === 'projects').length;
+    let n = count();
+    // Another machine's project, by its key: its sessions' order is kept here.
+    a.send(JSON.stringify({ type: 'sessions.order', project: 'vm:paper', ids: ['vm:otto'] }));
+    await until(() => count() > n);
+    expect(last().projects.order).toEqual({ 'vm:paper': ['vm:otto'] });
+    a.send(JSON.stringify({ type: 'sessions.order', project: 'vm:Bad Id', ids: ['vm:otto'] }));
+    await until(() => got.some(m => m.type === 'error'));
+    expect(got.find(m => m.type === 'error')).toMatchObject({ request: 'sessions.order', code: 'stale' });
+    // Hidden, kept apart, placed: saved; a front that does not send them leaves them; an empty list clears one.
+    const held = { projectOrder: ['vm:paper', 'ledge'], hiddenRemote: [{ machine: 'vm', id: 'ledge' }], keptApart: [{ machine: 'vm', id: 'ledge', project: 'ledge' }] };
+    n = count(); a.send(JSON.stringify({ type: 'projects.set', projects: { ...projectsState, ...held } })); await until(() => count() > n);
+    expect(last().projects).toMatchObject({ ...held, order: { 'vm:paper': ['vm:otto'] } });
+    n = count(); a.send(JSON.stringify({ type: 'projects.set', projects: projectsState })); await until(() => count() > n);
+    expect(last().projects).toMatchObject(held);
+    expect(JSON.parse(readFileSync(paths().projects, 'utf8'))).toMatchObject(held);
+    n = count(); a.send(JSON.stringify({ type: 'projects.set', projects: { ...projectsState, hiddenRemote: [] } })); await until(() => count() > n);
+    expect(last().projects.hiddenRemote).toBeUndefined();
+    expect(last().projects.keptApart).toEqual(held.keptApart);
     a.close(); await s.close();
   });
   it('sessions.order keeps a project\'s sessions\' order: written, broadcast, still there after a restart; a projects.set keeps it (#16)', async () => {

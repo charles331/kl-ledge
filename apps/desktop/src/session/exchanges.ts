@@ -55,7 +55,7 @@ export function peerKey(item: SentItem | ReceivedItem): string {
 
 /** Les éléments à plat en segments : les actions consécutives se replient, une action ExitPlanMode en sort (son plan),
  *  une mise à jour de la liste de tâches rejoint les `todos` du repli où elle tombe (un repli peut n'en contenir que),
- *  une permission non décidée n'en est pas un. */
+ *  une permission non décidée n'en est pas un (une permission répondue dans le terminal, `terminal`, en est un). */
 function segmentsOf(items: readonly ThreadItem[]): Segment[] {
   const out: Segment[] = [];
   for (const it of items) {
@@ -66,12 +66,12 @@ function segmentsOf(items: readonly ThreadItem[]): Segment[] {
       if (last?.kind !== 'tools') out.push(last = { kind: 'tools', key: `tools-${it.id}`, tools: [], todos: [] });
       (TODO_TOOLS.has(it.tool) ? last.todos : last.tools).push(it);
     } else if (it.kind === 'message' || it.kind === 'reply') out.push({ kind: 'say', item: it });
-    else if (it.kind === 'permission') { if (it.decision) out.push({ kind: 'decision', item: it }); }
+    else if (it.kind === 'permission') { if (it.decision || it.terminal) out.push({ kind: 'decision', item: it }); }
     else if (it.kind === 'helper') out.push({ kind: 'helper', item: it });
     else if (it.kind === 'shell') out.push({ kind: 'shell', item: it });
     else if (it.kind === 'sent') out.push({ kind: 'sent', item: it });
     else if (it.kind === 'notice' && it.rig && it.outgoing) out.push({ kind: 'rigOut', item: it });
-    else if (it.kind === 'notice' && it.adopted) out.push({ kind: 'mark', item: it });
+    else if (it.kind === 'notice' && (it.adopted || it.mode)) out.push({ kind: 'mark', item: it });
   }
   return out;
 }
@@ -140,17 +140,33 @@ function exchangesOf(items: readonly ThreadItem[], helperId?: string): Exchange[
       received: [], notices: [], openers: [], segments: segmentsOf(rest)
     }];
   }
-  return turns([...items]).map(t => {
+  return notesJoined(turns([...items]).map(t => {
     const rest = t.items.filter(i => i.kind !== 'prompt');
     return {
+      note: t.prompt?.noteOf !== undefined,
       key: t.prompt?.id ?? `turn-${t.n}`, at: t.prompt?.at ?? t.items[0]!.at,
       prompt: t.prompt ? { id: t.prompt.id, text: t.prompt.text, from: 'you' as const, ...(t.prompt.images?.length ? { images: t.prompt.images } : {}) } : null,
       received: t.items.filter((i): i is ReceivedItem => i.kind === 'received'),
-      notices: t.items.filter((i): i is NoticeItem => i.kind === 'notice' && !(i.rig && i.outgoing) && !i.adopted),
-      openers: t.items.filter((i): i is ReceivedItem | NoticeItem => i.kind === 'received' || (i.kind === 'notice' && !(i.rig && i.outgoing) && !i.adopted)),
+      notices: t.items.filter((i): i is NoticeItem => i.kind === 'notice' && !(i.rig && i.outgoing) && !i.adopted && !i.mode),
+      openers: t.items.filter((i): i is ReceivedItem | NoticeItem => i.kind === 'received' || (i.kind === 'notice' && !(i.rig && i.outgoing) && !i.adopted && !i.mode)),
       segments: segmentsOf(rest)
     };
-  });
+  }));
+}
+
+/** The note typed with a refusal from Ledge reaches the harness as the next prompt (`noteOf`), which opens a turn. The
+ *  decision card already shows it (docs/mockups/ledge-decision-mode.md §1), so that turn draws no bubble: what follows
+ *  joins the exchange of the refusal. The first turn has none to join and keeps its place, without the bubble. */
+function notesJoined(xs: Array<Exchange & { note: boolean }>): Exchange[] {
+  const out: Exchange[] = [];
+  for (const { note, ...x } of xs) {
+    const prev = out.at(-1);
+    if (!note) out.push(x);
+    else if (!prev) out.push({ ...x, prompt: null });
+    else out[out.length - 1] = { ...prev, received: [...prev.received, ...x.received], notices: [...prev.notices, ...x.notices],
+      openers: [...prev.openers, ...x.openers], segments: [...prev.segments, ...x.segments] };
+  }
+  return out;
 }
 
 /** Les ids dans l'ordre affiché : consigne, puis les messages reçus, les avis, puis chaque segment (chaque action d'un repli ; ses mises à jour de liste n'y sont pas). */

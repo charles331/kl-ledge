@@ -1,6 +1,7 @@
 export * from './attachments.js';
 export * from './chat.js';
 export * from './decisions.js';
+export * from './modes.js';
 export * from './documents.js';
 export * from './browser.js';
 export * from './term.js';
@@ -9,6 +10,7 @@ export * from './aside.js';
 export * from './machines.js';
 export * from './island.js';
 export * from './projects.js';
+export * from './remoteProjects.js';
 export * from './broadcast.js';
 export * from './external.js';
 export * from './messages.js';

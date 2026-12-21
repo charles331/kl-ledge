@@ -9,6 +9,7 @@ import { ATTACHMENTS_MAX, AttachmentCaptureSchema, AttachmentDataSchema, Attachm
 import { ReposInspectSchema, ReposInfoSchema } from './repos.js';
 import { SessionCommandsSchema, SessionCommandsListingSchema } from './commands.js';
 import { ModelsListSchema, ModelsListingSchema, ModelIdSchema, EffortSchema, SessionModelAcceptedSchema } from './models.js';
+import { SessionModeSchema, SessionModeChangedSchema } from './modes.js';
 import { ReposScanSchema, ReposFoundSchema } from './scan.js';
 import { OpenRigBoardSchema, OpenRigBoardChangedSchema, OpenRigCardSchema, OpenRigCardDetailSchema, OpenRigRequestSchema, OpenRigRequestedSchema, OpenRigUnblockSchema, OpenRigUnblockedSchema, OpenRigNoteSchema, OpenRigNotedSchema, OpenRigGateSetupSchema, OpenRigGateSetupDoneSchema, RigSeatNameSchema, OpenRigGraphSchema, OpenRigGraphStateSchema, OpenRigSnapshotsSchema, OpenRigSnapshotListSchema, OpenRigPermissionsSchema, OpenRigPermissionListSchema, OpenRigActSchema, OpenRigGoalRepliedSchema, OpenRigGoalReplySchema, OpenRigGoalSendSchema, OpenRigGoalSentSchema, OpenRigGoalsChangedSchema, OpenRigGoalsSchema, OpenRigMissionsChangedSchema, OpenRigMissionsSchema, OpenRigAnswerSchema, OpenRigAnsweredSchema, OpenRigAsksChangedSchema, OpenRigAsksSchema, OpenRigDoneSchema, OpenRigLaunchedSchema, OpenRigLaunchSchema, OpenRigReseatedSchema, OpenRigSeatsSchema, OpenRigSpecListSchema, OpenRigSpecsSchema, OpenRigStateMessageSchema, OpenRigStatusSchema } from './openrig.js';
 import { OpenRigRowSchema, OpenRigRowStateSchema, OpenRigQueueSchema, OpenRigQueueStateSchema } from './rigMessages.js';
@@ -38,7 +39,7 @@ export const PROTOCOL_PORT = 47831;
 export { RefusalCodeSchema, type RefusalCode } from './refusal.js';
 
 export const SessionEventSchema = z.object({
-  name: z.enum(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd', 'PaneChanged', 'PaneGone', 'PanePrompt', 'PaneIdle', 'InjectFailed', 'Decided', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PaneTitle', 'Renamed', 'NativeRequest', 'AgentMessage', 'QueueUpdate', 'PaneUnreadable', 'PaneReadable',
+  name: z.enum(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd', 'PaneChanged', 'PaneGone', 'PanePrompt', 'PaneIdle', 'InjectFailed', 'Decided', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PaneTitle', 'Renamed', 'NativeRequest', 'AgentMessage', 'QueueUpdate', 'PaneUnreadable', 'PaneReadable', 'PaneMode',
     /** Claude Code: an MCP server's form or link (`tool` the server, `toolInput` its mode, link and fields), its answer (`text`: accept,
      *  decline or cancel, never what was typed), a call auto mode refused. */
     'Elicitation', 'ElicitationResult', 'PermissionDenied']),
@@ -103,6 +104,13 @@ export const SessionEventSchema = z.object({
   byClose: z.literal(true).optional(),
   /** Decided: who answered, when the daemon typed it (absent: answered in the terminal, or an older daemon). */
   by: DecidedBySchema.optional(),
+  /** A hook's `permission_mode` (Claude Code, Codex); PaneMode: the mode the pane's mode line shows, in the same words. */
+  permissionMode: z.string().max(40).optional(),
+  /** Decided: the note the daemon typed with a `deny` (not set when it could not be typed). */
+  note: z.string().max(NOTE_MAX).optional(),
+  /** Decided: that note went to the agent as its next prompt, after the refusal (Claude Code's and Codex's key plans); a plan's
+   *  note in Claude Code, Cursor's and agy's are typed in the dialog and make no prompt. */
+  notePrompt: z.literal(true).optional(),
   /** The agent's own session id when the hook names it, so the daemon can resume that conversation. */
   agentSessionId: z.string().optional()
 });
@@ -178,6 +186,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   TermSizeSchema,
   TermExitSchema,
   SessionModelAcceptedSchema,
+  SessionModeChangedSchema,
   DocumentContentSchema,
   DocumentErrorSchema,
   AttachmentStoredSchema,
@@ -411,6 +420,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   /** Changes a live session's model and effort (#58, lot 2), `null` for the agent's own default: the daemon restarts the
    *  agent on the same conversation with them, at once when the session is free, else at its next free moment. */
   z.object({ type: z.literal('session.model'), id: z.string(), model: ModelIdSchema.nullable(), effort: EffortSchema.nullable() }),
+  /** Issue #64 lot 3: switch a Claude Code session's permission mode (Shift+Tab in its terminal). */
+  SessionModeSchema,
   /** Deletes a session for good, archived or not. */
   z.object({ type: z.literal('session.delete'), id: z.string() }),
   /** The user names the session's topic from the overlay (500 characters at most, the hook's prompt cap); an empty topic hands back to the automatic sources. */

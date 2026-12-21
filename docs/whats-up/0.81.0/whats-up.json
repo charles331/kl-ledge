@@ -24,14 +24,47 @@
       }
     },
     {
-      "id": "missions-board",
-      "title": "Le tableau des missions d'OpenRig",
-      "text": "Dans OpenRig › Missions, chaque demande est une carte : les questions des agents arrivent dans « À toi », tu réponds depuis le tiroir et la carte passe « En cours ». « + Nouvelle demande » en confie une autre au coordinateur.",
-      "video": "missions-board.mp4",
-      "poster": "missions-board-poster.png",
+      "id": "decision-card",
+      "title": "Chaque décision, une carte dans le fil",
+      "text": "Ce qui a été décidé, sur quoi, d’où et jusqu’où ça vaut. Un refus garde ta note, et « Voir le résultat » te mène à l’action qui a tourné.",
+      "video": "decision-card.mp4",
+      "poster": "decision-card-poster.png",
       "en": {
-        "title": "OpenRig's missions board",
-        "text": "In OpenRig › Missions, each request is a card: agents' questions land in “For you”, you answer from the drawer and the card moves to “In progress”. “+ New request” hands another one to the coordinator."
+        "title": "Every decision, a card in the thread",
+        "text": "What was decided, on what, from where and how far it goes. A refusal keeps your note, and “See the result” takes you to the action that ran."
+      }
+    },
+    {
+      "id": "agent-mode",
+      "title": "Le mode de l’agent au pied du champ",
+      "text": "Manuel, Modifications auto, Plan ou Auto : le mode suit le terminal. « Sans contrôle » et « Sans demande » s’affichent aussi, en lecture seule.",
+      "video": "agent-mode.mp4",
+      "poster": "agent-mode-poster.png",
+      "en": {
+        "title": "The agent’s mode under the reply field",
+        "text": "Manual, Auto edits, Plan or Auto: the mode follows the terminal. “No checks” and “Don’t ask” show too, read-only."
+      }
+    },
+    {
+      "id": "mode-switch",
+      "title": "Changer le mode depuis Ledge",
+      "text": "Clique le mode et choisis : le terminal suit, et le fil garde une ligne datée. Le mode auto demande d’abord ta confirmation.",
+      "video": "mode-switch.mp4",
+      "poster": "mode-switch-poster.png",
+      "en": {
+        "title": "Switch the mode from Ledge",
+        "text": "Click the mode and pick one: the terminal follows, and the thread keeps a dated line. Auto mode asks you to confirm first."
+      }
+    },
+    {
+      "id": "remote-projects",
+      "title": "Les projets de ta VM sur le PC",
+      "text": "Les projets créés dans le Ledge d’une autre machine s’affichent dans l’arbre du PC, marqués de leur machine. Le même dépôt des deux côtés ? Réunis-les en un clic, ou modifie, reprends ou masque un projet de la VM d’un clic droit.",
+      "video": "remote-projects.mp4",
+      "poster": "remote-projects-poster.png",
+      "en": {
+        "title": "Your VM’s projects on the PC",
+        "text": "Projects made in another machine’s Ledge show in the PC’s tree, marked with their machine. Same repository on both sides? Merge them in one click, or edit, take over or hide a VM project with a right-click."
       }
     }
   ]

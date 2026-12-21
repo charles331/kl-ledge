@@ -29,6 +29,8 @@ import { usePairingDialogOpen } from './pairingRequest';
 import { mobileRecovery } from './recovery';
 import { EscapeLayersContext, escapeLayers, type EscapeLayers } from './escape';
 import { inactive, useShortcutsStatus } from './globalShortcuts';
+import type { FleetProjects } from '../fleet/remoteProjects';
+import type { RemoteProjectActions } from '../fleet/useRemoteProjectActions';
 
 /** What the sections receive from the shell: the app's toast (`saved` says « Setting saved · … » once a change is accepted,
  *  in `lang` when given), the fleet, its client (what a machine says of its folders) and its machines, the projects, the island's settings
@@ -47,6 +49,8 @@ export interface SettingsContext {
   /** The local daemon's last refused mobile.* command, shown by Settings › Mobile access. */
   mobileError?: { request: string; message: string; code?: string };
   projectIdOf(s: Session): string | null;
+  /** Projects of other machines (#160 follow-up, option A): Settings › Projects lists them by machine. */
+  remote?: { fleet: FleetProjects; actions: RemoteProjectActions; /** The local daemon is connected: « Reprendre » writes to it. */ ready: boolean };
   sessions: readonly Session[];
   dispatch(a: NavAction): void;
   alerts: Alerts;

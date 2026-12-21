@@ -126,25 +126,27 @@ it('a request tab opened before its action arrived keeps its keys', async () => 
   await screen.findByText('Proposed plan');
   expect(status()).toBe(HINT);
 });
-it('a decided plan is a chip on the person\'s side, with its fate and its time', async () => {
+it('a decided plan is a card on the person\'s side, with its fate and its time', async () => {
   const { d, user } = await boot({ sessions: listSessions(), list: true });
   const decided = (id: string, decision: 'always' | 'unknown'): ThreadItem => ({ kind: 'permission', id, at: new Date().toISOString(), turn: 2, tool: 'ExitPlanMode', text: '# Plan : version 0.6.0', decision });
   d.thread('otto', [...ottoThread(), decided('perm-plan', 'always'), decided('perm-plan-2', 'unknown')]);
   await user.click(screen.getByRole('button', { name: /^Otto,/ }));
   await screen.findByText('Corrige-les');
-  const always = document.querySelector('.decision-chip.plan.always')!;
-  expect(always).toHaveTextContent('You approved the plan in auto mode“Plan : version 0.6.0”');
+  const always = document.querySelector('.decision-row.plan.always .dc-card')!;
+  expect(always).toHaveTextContent('Plan approved · auto mode“Plan : version 0.6.0”');
+  expect(always).toHaveAttribute('data-tone', 'ok');
   expect(always.closest('.cw-decision')!.querySelector('.cw-time')).toHaveTextContent(/\d\d:\d\d/);
-  expect(document.querySelector('.decision-chip.plan.unknown')).toHaveTextContent('Plan answered in the terminal');
+  expect(document.querySelector('.decision-row.plan.unknown .dc-card')).toHaveTextContent('Plan answered in the terminal');
+  expect(document.querySelector('.decision-row.plan.unknown .dc-card')).toHaveAttribute('data-tone', 'none');
 });
-it('a request refused by a close says so on its chip, in both languages', async () => {
+it('a request refused by a close says so on its card, in both languages', async () => {
   const { d, user } = await boot({ sessions: listSessions(), list: true });
   const refused: ThreadItem = { kind: 'permission', id: 'perm-close', at: new Date().toISOString(), turn: 2, tool: 'Bash', text: 'npm test', decision: 'deny', byClose: true };
   d.thread('otto', [...ottoThread(), refused, { ...refused, id: 'perm-deny', text: 'rm -rf dist', byClose: undefined }]);
   await user.click(screen.getByRole('button', { name: /^Otto,/ }));
   await screen.findByText('Corrige-les');
-  const chips = [...document.querySelectorAll('.decision-chip.deny')];
-  expect(chips.map(c => c.textContent)).toEqual(['Denied by the closenpm test', 'Deniedrm -rf dist']);
+  const chips = [...document.querySelectorAll('.dc-card[data-tone=bad]')];
+  expect(chips.map(c => c.textContent)).toEqual(['Denied by the close· a commandnpm test', 'Denied· a commandrm -rf dist']);
   expect(fr.session.thread.decided.denyByClose).toBe('Refusé par la fermeture');
 });
 it('a call auto mode refused is one line on the agent\'s side: what, why, and that the turn goes on (mockup ledge-claude-mcp-forms, 3)', async () => {
@@ -158,7 +160,7 @@ it('a call auto mode refused is one line on the agent\'s side: what, why, and th
     '⊘Auto mode refused · Bash rm -rf buildReason: Destructive or Unwanted Actions. Claude goes on without it: it will say so in its reply.',
     '⊘Auto mode refused · Bash git push --forceClaude goes on without it: it will say so in its reply.'
   ]);
-  expect(document.querySelectorAll('.decision-chip.deny')).toHaveLength(0);
+  expect(document.querySelectorAll('.dc-card[data-tone=bad]')).toHaveLength(0);
   expect(fr.session.thread.autoDenied.title).toBe('Le mode auto a refusé');
 });
 it('a question dismissed by a close says so on its action row, in both languages', async () => {

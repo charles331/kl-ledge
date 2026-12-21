@@ -5,9 +5,9 @@ import { fakeDaemon, session, twoProjects } from './daemon';
 import { BOARD, BOARD_ASKS, BOARD_DETAILS } from './openrig-fixtures';
 import { installCursor, Pointer, record } from './zz-rec';
 
-// « What's up ? » 0.81.0, item `missions-board` (#162, docs/mockups/ledge-openrig-gate-board-flow.html). Master copy: it runs from
+// « What's up ? » 0.82.0, item `missions-board` (#162, docs/mockups/ledge-openrig-gate-board-flow.html). Master copy: it runs from
 // apps/desktop/e2e/ (docs/whats-up/README.md, « Recording »):
-//   V=0.81.0 ID=missions-board E2E=apps/desktop/e2e
+//   V=0.82.0 ID=missions-board E2E=apps/desktop/e2e
 //   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
 //   ZZ_OUT=$PWD/docs/whats-up/$V/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-$ID.spec.ts --workers=1
 //   rm -f $E2E/zz-rec.ts $E2E/zz-whats-up-$ID.spec.ts
@@ -17,7 +17,7 @@ test.setTimeout(180_000);
 const STATE = {
   installed: true, version: '0.8.1', daemon: { state: 'running' as const, pid: 1, port: 7433 }, kernel: { state: 'ready' as const }, at: new Date().toISOString(), rigs: []
 } as unknown as OpenRigState;
-const DAEMON = { version: '0.81.0', install: 'npm' as const, systemd: true, openrig: true, openrigAsks: true, openrigBoard: true, openrigRig: true, ping: true };
+const DAEMON = { version: '0.82.0', install: 'npm' as const, systemd: true, openrig: true, openrigAsks: true, openrigBoard: true, openrigRig: true, ping: true };
 
 test('what\'s up: missions-board', async ({ page }) => {
   await seedAtelier(page);

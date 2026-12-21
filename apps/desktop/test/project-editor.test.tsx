@@ -523,6 +523,34 @@ describe('the project dialog', () => {
   });
 });
 
+describe('the window of another machine\'s project (#160 follow-up, card 2)', () => {
+  // The VM's Paper as the fleet gives it: its folder on `vm`, and a clone of it found on the VM by its origin.
+  const VM: Projects = { projects: [{ id: 'paper', name: 'Paper', color: 'green', description: '', repos: [
+    { machine: 'vm', path: '/home/c/paper', origin: 'github.com/c/paper' }, { machine: 'vm', path: '/home/c/paper-old', origin: 'github.com/c/paper', auto: true }
+  ] }], rules: [] };
+  const client = { send: vi.fn(), request: vi.fn(() => new Promise(() => {})), on: vi.fn(() => () => {}), onMessage: vi.fn(() => () => {}) } as unknown as DaemonClient;
+  const machines = [{ id: 'vm', label: 'VM', status: 'connected', ready: true, recents: [], sessions: [], launcher: null }] as never;
+
+  it('says where it lives, without « Ask Ledge », the #160 switch or the clones found by their origin; the browser is on the VM alone', async () => {
+    const user = (await import('@testing-library/user-event')).default.setup();
+    render(<LangProvider lang="en"><ProjectDialog edit="paper" projects={VM} sessions={[]} machines={machines} client={client} fleet={{ setProjects: vi.fn() }} livesOn="VM"
+      projectIdOf={() => null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} /></LangProvider>);
+    const dialog = screen.getByRole('dialog', { name: /^Edit Paper/ });
+    const editor = within(dialog);
+    await editor.findByRole('textbox', { name: /name/i });
+    expect(dialog.querySelector('.modal-title .st-mtag')).toHaveTextContent('VM');
+    expect(editor.getByRole('note')).toHaveTextContent('This project lives in VM’s Ledge.Your changes are saved there; VM and this PC see the same project.');
+    expect(editor.queryByRole('button', { name: 'Ask Ledge' })).toBeNull();
+    expect(editor.queryByRole('switch')).toBeNull();
+    expect(editor.queryByText('/home/c/paper-old')).toBeNull();
+    expect(editor.getByText('/home/c/paper')).toBeInTheDocument();
+    await user.click(editor.getByRole('button', { name: 'Add a folder or repository' }));
+    const radios = within(await editor.findByRole('radiogroup', { name: 'Machine to browse' })).getAllByRole('radio');
+    expect(radios).toHaveLength(1);
+    expect(radios[0]).toHaveAccessibleName(/^VM/);
+  });
+});
+
 describe('the notice of a new project with its agents', () => {
   it('agrees with one agent or several (fr and en)', () => {
     expect(MESSAGES.fr.projects.createdWith('Scratch', ['Kit'])).toBe('Projet Scratch créé. Kit rejoint sa table.');

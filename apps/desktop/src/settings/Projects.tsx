@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
-import type { Projects as ProjectsState, RepoInfo, Rule } from '@ledge/protocol';
+import type { Project, Projects as ProjectsState, RepoInfo, Rule } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { isUp } from '../launch/model';
 import { useRepoInfo } from '../launch/useRepoInfo';
 import { ProjectSwatch } from '../projects/ProjectSwatch';
+import { ProjectMachineTag } from '../shell/sidebar/Tree';
 import { useProjectSave } from '../projects/useProjectSave';
 import { Card } from './controls';
 import type { SettingsContext } from './SettingsPage';
@@ -37,12 +38,12 @@ export function Projects({ ctx }: { ctx: SettingsContext }): JSX.Element {
   // The repositories' branches, asked of each machine online (one offline would answer « not found » for every path).
   const groups = useMemo(() => {
     const by = new Map<string, string[]>();
-    for (const p of state.projects) for (const r of p.repos) {
+    for (const p of [...state.projects, ...[...ctx.remote?.fleet.remoteOf.values() ?? []].map(r => r.project)]) for (const r of p.repos) {
       const m = machines.find(x => x.id === r.machine);
       if (m && isUp(m)) by.set(r.machine, [...(by.get(r.machine) ?? []), r.path]);
     }
     return [...by];
-  }, [state.projects, machines]);
+  }, [state.projects, ctx.remote?.fleet.remoteOf, machines]);
   const [branches, setBranches] = useState<ReadonlyMap<string, string | null>>(() => new Map());
   const onInfos = useCallback((machine: string, infos: ReadonlyMap<string, RepoInfo>) => setBranches(prev => {
     const next = new Map(prev);
@@ -50,40 +51,66 @@ export function Projects({ ctx }: { ctx: SettingsContext }): JSX.Element {
     return next;
   }), []);
 
+  // Projects of other machines (#160 follow-up, option A): each machine's shown ones, and a machine whose projects do not show keeps
+  // its heading with the tree's line (card 5).
+  const remoteFleet = ctx.remote?.fleet;
+  const notes = remoteFleet?.notes ?? [];
+  const remotes = useMemo(() => {
+    const by = new Map<string, [string, Project][]>();
+    for (const [key, r] of remoteFleet?.remoteOf ?? []) by.set(r.machine, [...(by.get(r.machine) ?? []), [key, r.project]]);
+    for (const n of notes) if (!by.has(n.machine)) by.set(n.machine, []);
+    return [...by];
+  }, [remoteFleet, notes]);
+  const entry = (p: Project, key: string, machine?: string) => {
+    const agents = sessions.filter(s => projectIdOf(s) === key).length;
+    return (
+      <article key={key} className="project-entry" aria-label={p.name}>
+        <ProjectSwatch project={p} />
+        <div className="project-main">
+          <strong title={p.name}>{p.name}</strong>
+          <span className="repo-chips">
+            {p.repos.length === 0 ? <span className="set-warn project-norepo">{c.noRepo}</span> : p.repos.map(r => {
+              const branch = branches.get(keyOf(r)) ?? null;
+              return (
+                // A clone Ledge found by its origin (#160, option B): dashed, « VM · auto ».
+                <span key={keyOf(r)} className={r.auto ? 'set-tag auto' : 'set-tag'} title={`${r.path} · ${labelOf(r.machine)}${branch ? ` · ⎇ ${branch}` : ''}`}>
+                  <Icon d={branch ? ICONS.branch.d : ICONS.folder.d} size={11} />{basename(r.path)}<span className="tag-machine">{labelOf(r.machine)}{r.auto ? ` · ${c.autoChip}` : ''}</span>
+                </span>
+              );
+            })}
+          </span>
+        </div>
+        <span className="set-hint project-count">{t.side.agents(agents)}</span>
+        <span className="project-actions">
+          {/* Issue #2: a project saved without a folder before the rule: « Ajouter un dossier » opens the editor on the browser. */}
+          {p.repos.length === 0 && <Button size="sm" variant="outline" aria-label={c.addFolderLabel(p.name)} onClick={() => dispatch({ type: 'modal', modal: { kind: 'project', edit: key, addFolder: true } })}>{c.addFolder}</Button>}
+          <Button size="sm" variant="ghost" aria-label={c.editLabel(p.name)} onClick={() => dispatch({ type: 'modal', modal: { kind: 'project', edit: key } })}>{c.edit}</Button>
+          {machine !== undefined && <Button size="sm" variant="outline" disabled={!ctx.remote?.ready} onClick={() => ctx.remote?.actions.takeOver(key)}>{c.takeOver}</Button>}
+          <Button size="sm" variant="ghost" aria-label={c.deleteLabel(p.name)} onClick={() => dispatch({ type: 'modal', modal: { kind: 'project', edit: key, delete: true } })}>{c.delete}</Button>
+        </span>
+      </article>
+    );
+  };
+
   return (
     <>
       {groups.map(([machine, paths]) => <Inspect key={machine} client={ctx.client} machine={machine} paths={paths} onInfos={onInfos} />)}
       <Suggestions ctx={ctx} />
       <Card title={c.title} hint={c.note}>
-        {state.projects.map(p => {
-          const agents = sessions.filter(s => projectIdOf(s) === p.id).length;
-          return (
-            <article key={p.id} className="project-entry" aria-label={p.name}>
-              <ProjectSwatch project={p} />
-              <div className="project-main">
-                <strong title={p.name}>{p.name}</strong>
-                <span className="repo-chips">
-                  {p.repos.length === 0 ? <span className="set-warn project-norepo">{c.noRepo}</span> : p.repos.map(r => {
-                    const branch = branches.get(keyOf(r)) ?? null;
-                    return (
-                      // A clone Ledge found by its origin (#160, option B): dashed, « VM · auto ».
-                      <span key={keyOf(r)} className={r.auto ? 'set-tag auto' : 'set-tag'} title={`${r.path} · ${labelOf(r.machine)}${branch ? ` · ⎇ ${branch}` : ''}`}>
-                        <Icon d={branch ? ICONS.branch.d : ICONS.folder.d} size={11} />{basename(r.path)}<span className="tag-machine">{labelOf(r.machine)}{r.auto ? ` · ${c.autoChip}` : ''}</span>
-                      </span>
-                    );
-                  })}
-                </span>
-              </div>
-              <span className="set-hint project-count">{t.side.agents(agents)}</span>
-              <span className="project-actions">
-                {/* Issue #2: a project saved without a folder before the rule: « Ajouter un dossier » opens the editor on the browser. */}
-                {p.repos.length === 0 && <Button size="sm" variant="outline" aria-label={c.addFolderLabel(p.name)} onClick={() => dispatch({ type: 'modal', modal: { kind: 'project', edit: p.id, addFolder: true } })}>{c.addFolder}</Button>}
-                <Button size="sm" variant="ghost" aria-label={c.editLabel(p.name)} onClick={() => dispatch({ type: 'modal', modal: { kind: 'project', edit: p.id } })}>{c.edit}</Button>
-                <Button size="sm" variant="ghost" aria-label={c.deleteLabel(p.name)} onClick={() => dispatch({ type: 'modal', modal: { kind: 'project', edit: p.id, delete: true } })}>{c.delete}</Button>
-              </span>
-            </article>
-          );
-        })}
+        {remotes.length === 0 ? state.projects.map(p => entry(p, p.id)) : <>
+          {/* Projects of other machines (docs/mockups/ledge-remote-projects.html, card 6): by machine, this PC first. */}
+          <div className="set-grp">{c.onThisPc}</div>
+          {state.projects.map(p => entry(p, p.id))}
+          {remotes.map(([machine, list]) => (
+            <section key={machine} aria-label={c.onMachine(labelOf(machine))}>
+              <div className="set-grp"><ProjectMachineTag label={labelOf(machine)} />{c.onMachine(labelOf(machine))}</div>
+              {list.map(([key, p]) => entry(p, key, machine))}
+              {notes.filter(n => n.machine === machine).map(n => n.kind === 'offline'
+                ? <div key={n.kind} className="st-rnote" role="status"><i className="dot" /><span><b>{t.side.remote.offline.title(labelOf(machine))}</b> · {t.side.remote.offline.body}</span></div>
+                : <div key={n.kind} className="st-rnote warn" role="status"><Icon d={ICONS.warning.d} size={12} /><span><b>{t.side.remote.outdated.title(labelOf(machine))}</b> · {t.side.remote.outdated.body(labelOf(machine))}</span></div>)}
+            </section>
+          ))}
+        </>}
         <div className="set-row">
           <Button size="sm" onClick={() => dispatch({ type: 'modal', modal: { kind: 'project' } })}><Icon d={ICONS.plus.d} size={14} />{c.add}</Button>
         </div>

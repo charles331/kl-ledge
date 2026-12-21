@@ -92,7 +92,15 @@ export const fr = {
     ofHelper: (parent: string) => `↳ ${parent}`,
     hideDone: 'Seulement les projets avec un agent actif (H)', moreProjects: (n: number) => `+${n} ${plural(n, 'projet', 'projets')} sans agent actif`,
     dense: 'Mode compact (D)', byBranch: 'Grouper par branche (B)', branchTag: (b: string) => `Branche ${b}`,
-    machineTag: { tip: (m: string) => `Tourne sur ${m}`, off: (m: string) => `${m} est déconnectée` }, foldAll: 'Tout replier',
+    machineTag: { tip: (m: string) => `Tourne sur ${m}`, off: (m: string) => `${m} est déconnectée`, project: (m: string) => `Projet du Ledge de ${m}` }, foldAll: 'Tout replier',
+    /** Projects of other machines (#160 follow-up, option A, docs/mockups/ledge-remote-projects.html). */
+    remote: {
+      hidden: (n: number) => `${n} ${plural(n, 'masqué', 'masqués')} sur ce PC`, show: 'Afficher',
+      offline: { title: (m: string) => `${m} déconnectée`, body: 'Ses projets reviendront à la reconnexion.' },
+      outdated: { title: (m: string) => `Les projets de ${m} ne s’affichent pas`, body: (m: string) => `Le Ledge de ${m} est trop ancien. Mettez-le à jour.` },
+      sameRepo: (p: string) => `Même dépôt que ${p} (PC).`, merge: (p: string) => `Réunir dans ${p}`, keepBoth: 'Garder les deux',
+      merged: (v: string, m: string, p: string) => `${v} (${m}) est réuni dans ${p}. Le projet reste sur ${m}, masqué ici.`
+    },
     tree: 'Projets, branches et sessions',
     fold: (name: string) => `Replier ${name}`, unfold: (name: string) => `Déplier ${name}`,
     foldKids: (name: string) => `Masquer les sous-agents de ${name}`,
@@ -119,6 +127,7 @@ export const fr = {
       label: (name: string) => `Actions pour ${name}`,
       newHere: 'Nouvelle session ici', broadcast: 'Écrire à tout le projet…', addFolder: 'Ajouter un dossier…', edit: 'Modifier le projet…',
       fold: 'Replier', unfold: 'Déplier', deleteProject: 'Supprimer le projet…', newSession: 'Nouvelle session…', newProject: 'Nouveau projet…',
+      editOn: (m: string) => `Modifier (sur ${m})`, takeOver: 'Reprendre sur ce PC', hide: 'Masquer sur ce PC',
       deleteAll: (n: number) => `Tout supprimer (${n})…`,
       skipped: (k: number) => `${k} ${plural(k, 'gardée', 'gardées')} : leur machine doit mettre Ledge à jour`,
       restoreAll: 'Tout restaurer', restoredAll: (n: number) => `${n} ${plural(n, 'session remise à sa table', 'sessions remises à leur table')}.`,
@@ -634,6 +643,7 @@ export const fr = {
     },
     projects: {
       title: 'Projets',
+      onThisPc: 'Sur ce PC', onMachine: (m: string) => `Sur ${m}`, takeOver: 'Reprendre',
       note: 'Un projet regroupe des dépôts de travail, sur une ou plusieurs machines, et leurs conversations. Sa table apparaît dans l’atelier dès qu’un agent y travaille.',
       /** A clone found by its Git origin (#160, docs/mockups/ledge-same-repo-machines.html, card 5). */
       autoChip: 'auto',
@@ -1204,6 +1214,26 @@ export const fr = {
       scheduleHint: (n: string) => `${n} travaille : le changement s’appliquera à la fin de ce tour.`,
       refused: (m: string) => `Changement de modèle refusé : ${m}`
     },
+    // Le mode de l'agent dans le pied du champ (issue #64 lot 2, docs/mockups/ledge-decision-mode.md §2 et §5).
+    mode: {
+      name: { manual: 'Manuel', edits: 'Modifications auto', plan: 'Plan', auto: 'Auto', bypass: 'Sans contrôle', dontAsk: 'Sans demande' } as Record<'manual' | 'edits' | 'plan' | 'auto' | 'bypass' | 'dontAsk', string>,
+      readOnly: (tool: string) => `Le mode de ${tool} se change dans son terminal.`,
+      // Les deux modes que Ledge ne propose jamais : au survol, ce qu'ils font, avant la phrase de lecture seule (§2 bis).
+      about: { bypass: 'Exécute tout sans rien demander : rien n’est vérifié.', dontAsk: 'Refuse tout ce qui n’est pas déjà autorisé, sans demander.' },
+      line: { manual: 'Demande avant chaque écriture et chaque commande.', edits: 'Écrit les fichiers sans demander, demande avant les commandes.', plan: 'Lit et propose un plan. N’écrit rien avant votre accord.', auto: 'Décide seul, ne demande presque plus rien.' } as Record<'manual' | 'edits' | 'plan' | 'auto', string>,
+      chipTitle: (name: string) => `Mode de ${name} : cliquez pour le changer`,
+      listLabel: 'Mode de l’agent',
+      changed: (mode: string) => `Mode passé à ${mode}`,
+      inTerminal: 'dans le terminal',
+      confirmTitle: (name: string) => `Passer ${name} en mode auto ?`,
+      confirmBody: (name: string) => `Claude Code décidera seul des prochaines demandes de ${name}, commandes comprises. Ledge ne vous les présentera plus.`,
+      confirm: 'Passer en mode auto', cancel: 'Annuler',
+      failed: (name: string, mode: string) => `Le mode de ${name} n’a pas changé : son terminal affiche toujours ${mode}.`,
+      // Un changement arrêté en route (complément du 2026-12-21, textes à confirmer par Guillaume).
+      stopped: (name: string, mode: string) => `Le mode de ${name} s’est arrêté sur ${mode}.`,
+      stoppedAsking: (name: string, mode: string) => `Le mode de ${name} s’est arrêté sur ${mode} : ${name} vous demande quelque chose.`,
+      unchangedAsking: (name: string) => `Le mode de ${name} n’a pas changé : ${name} vous demande quelque chose.`
+    },
     thread: {
       label: 'Fil de la session',
       you: 'Vous', fromParent: (n: string) => `Consigne de ${n}`,
@@ -1231,6 +1261,19 @@ export const fr = {
       verbs: { create: 'Création', delete: 'Suppression', read: 'Lecture', search: 'Recherche', command: 'Commande', edit: 'Modification' } as Record<Verb, string>,
       // `unknown` : seul un historique écrit avant le lot 6b le porte (un Decided sans décision ne marque plus de permission).
       decided: { accept: 'Autorisé', always: 'Toujours autorisé', deny: 'Refusé', unknown: 'Répondu dans le terminal', denyByClose: 'Refusé par la fermeture', toAuto: 'Autorisé · mode auto' } as Record<'accept' | 'always' | 'deny' | 'unknown' | 'denyByClose' | 'toAuto', string>,
+      // La carte d'une décision dans le fil (issue #64, docs/mockups/ledge-decision-mode.md §1 et §5).
+      card: {
+        what: { command: 'une commande', edit: 'une modification', action: 'une action' },
+        fromPc: 'depuis ce PC', fromDevice: (name: string) => `depuis ${name}`,
+        showAll: 'Tout voir', fold: 'Replier', result: 'Voir le résultat →',
+        scope: {
+          once: 'Une fois', project: 'Dans ce projet : aussi pour ses prochaines sessions',
+          edits: (n: string) => `Pour cette session : ${n} ne redemandera pas pour les modifications`,
+          session: (n: string) => `Pour cette session : ${n} ne redemandera pas`,
+          auto: (n: string) => `Toute la session de ${n} est passée en mode auto`
+        },
+        note: (n: string) => `Votre note, lue par ${n}`
+      },
       // Un appel que le mode auto de Claude Code a refusé (docs/mockups/ledge-claude-mcp-forms.html, 3).
       autoDenied: { title: 'Le mode auto a refusé', reason: (r: string) => `Raison : ${r}.`, after: 'Claude continue sans : il vous le dira dans sa réponse.' },
       questionByClose: 'Refusée par la fermeture',
@@ -1543,6 +1586,8 @@ export const fr = {
     }
   },
   projects: {
+    /** A project of another machine's Ledge, edited from this PC (docs/mockups/ledge-remote-projects.html, card 2). */
+    livesOn: { title: (m: string) => `Ce projet vit dans le Ledge de ${m}.`, body: (m: string) => `Vos changements y sont enregistrés ; ${m} et ce PC voient le même projet.` },
     titles: {
       new: 'Nouveau projet', edit: (n: string) => `Modifier ${n}`, delete: (n: string) => `Supprimer ${n}`,
       scan: 'Ledge prépare un projet', proposal: 'Proposition de Ledge', proposalFor: (n: string) => `Proposition de Ledge pour ${n}`

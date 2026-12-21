@@ -69,7 +69,14 @@ export const en: Messages = {
     ofHelper: (parent) => `↳ ${parent}`,
     hideDone: 'Only projects with a live agent (H)', moreProjects: (n) => `+${n} ${pluralEn(n, 'project', 'projects')} with no live agent`,
     dense: 'Compact mode (D)', byBranch: 'Group by branch (B)', branchTag: (b: string) => `Branch ${b}`,
-    machineTag: { tip: (m: string) => `Runs on ${m}`, off: (m: string) => `${m} is disconnected` }, foldAll: 'Fold all',
+    machineTag: { tip: (m: string) => `Runs on ${m}`, off: (m: string) => `${m} is disconnected`, project: (m) => `Project of ${m}’s Ledge` }, foldAll: 'Fold all',
+    remote: {
+      hidden: (n) => `${n} hidden on this PC`, show: 'Show',
+      offline: { title: (m) => `${m} disconnected`, body: 'Its projects come back when it reconnects.' },
+      outdated: { title: (m) => `${m}’s projects don’t show`, body: (m) => `${m}’s Ledge is too old. Update it.` },
+      sameRepo: (p) => `Same repository as ${p} (PC).`, merge: (p) => `Bring into ${p}`, keepBoth: 'Keep both',
+      merged: (v, m, p) => `${v} (${m}) is brought into ${p}. The project stays on ${m}, hidden here.`
+    },
     tree: 'Projects, branches and sessions',
     fold: (name) => `Fold ${name}`, unfold: (name) => `Unfold ${name}`,
     foldKids: (name) => `Hide ${name}’s subagents`,
@@ -94,6 +101,7 @@ export const en: Messages = {
       label: (name) => `Actions for ${name}`,
       newHere: 'New session here', broadcast: 'Write to the whole project…', addFolder: 'Add a folder…', edit: 'Edit project…',
       fold: 'Fold', unfold: 'Unfold', deleteProject: 'Delete project…', newSession: 'New session…', newProject: 'New project…',
+      editOn: (m) => `Edit (on ${m})`, takeOver: 'Take over on this PC', hide: 'Hide on this PC',
       deleteAll: (n) => `Delete all (${n})…`,
       skipped: (k) => `${k} kept: their machine must update Ledge`,
       restoreAll: 'Restore all', restoredAll: (n) => `${n} ${pluralEn(n, 'session', 'sessions')} put back at ${pluralEn(n, 'its', 'their')} table.`,
@@ -590,6 +598,7 @@ export const en: Messages = {
     },
     projects: {
       title: 'Projects',
+      onThisPc: 'On this PC', onMachine: (m) => `On ${m}`, takeOver: 'Take over',
       note: 'A project groups working repositories, on one or more machines, and their conversations. Its table shows in the atelier as soon as an agent works there.',
       /** A clone found by its Git origin (#160, docs/mockups/ledge-same-repo-machines.html, card 5). */
       autoChip: 'auto',
@@ -1129,6 +1138,23 @@ export const en: Messages = {
       scheduleHint: (n) => `${n} is working: the change applies at the end of this turn.`,
       refused: (m) => `Model change refused: ${m}`
     },
+    mode: {
+      name: { manual: 'Manual', edits: 'Auto edits', plan: 'Plan', auto: 'Auto', bypass: 'No checks', dontAsk: 'Don’t ask' },
+      readOnly: (tool: string) => `${tool}’s mode is changed in its terminal.`,
+      about: { bypass: 'Runs everything without asking: nothing is checked.', dontAsk: 'Denies anything not already allowed, without asking.' },
+      line: { manual: 'Asks before every write and every command.', edits: 'Writes files without asking, asks before commands.', plan: 'Reads and proposes a plan. Writes nothing before your go.', auto: 'Decides on its own, hardly asks anything.' },
+      chipTitle: (name: string) => `${name}’s mode: click to change it`,
+      listLabel: 'Agent mode',
+      changed: (mode: string) => `Mode switched to ${mode}`,
+      inTerminal: 'in the terminal',
+      confirmTitle: (name: string) => `Switch ${name} to auto mode?`,
+      confirmBody: (name: string) => `Claude Code will decide ${name}’s next requests on its own, commands included. Ledge will no longer show them to you.`,
+      confirm: 'Switch to auto mode', cancel: 'Cancel',
+      failed: (name: string, mode: string) => `${name}’s mode did not change: its terminal still shows ${mode}.`,
+      stopped: (name: string, mode: string) => `${name}’s mode stopped on ${mode}.`,
+      stoppedAsking: (name: string, mode: string) => `${name}’s mode stopped on ${mode}: ${name} is asking you something.`,
+      unchangedAsking: (name: string) => `${name}’s mode did not change: ${name} is asking you something.`
+    },
     thread: {
       label: 'Session thread',
       you: 'You', fromParent: (n) => `Instruction from ${n}`,
@@ -1152,6 +1178,18 @@ export const en: Messages = {
       marks: { running: 'Running', success: 'Succeeded', failed: 'Failed', unknown: 'Interrupted' },
       verbs: { create: 'Create', delete: 'Delete', read: 'Read', search: 'Search', command: 'Command', edit: 'Edit' },
       decided: { accept: 'Allowed', always: 'Always allowed', deny: 'Denied', unknown: 'Answered in the terminal', denyByClose: 'Denied by the close', toAuto: 'Allowed · auto mode' },
+      card: {
+        what: { command: 'a command', edit: 'an edit', action: 'an action' },
+        fromPc: 'from this PC', fromDevice: (name: string) => `from ${name}`,
+        showAll: 'Show all', fold: 'Fold', result: 'See the result →',
+        scope: {
+          once: 'Once', project: 'In this project: for its next sessions too',
+          edits: (n: string) => `For this session: ${n} will not ask again for edits`,
+          session: (n: string) => `For this session: ${n} will not ask again`,
+          auto: (n: string) => `${n}’s whole session switched to auto mode`
+        },
+        note: (n: string) => `Your note, read by ${n}`
+      },
       autoDenied: { title: 'Auto mode refused', reason: (r: string) => `Reason: ${r}.`, after: 'Claude goes on without it: it will say so in its reply.' },
       questionByClose: 'Dismissed by the close',
       captureDropped: 'Capture too large for Ledge',
@@ -1439,6 +1477,7 @@ export const en: Messages = {
     }
   },
   projects: {
+    livesOn: { title: (m) => `This project lives in ${m}’s Ledge.`, body: (m) => `Your changes are saved there; ${m} and this PC see the same project.` },
     titles: {
       new: 'New project', edit: (n) => `Edit ${n}`, delete: (n) => `Delete ${n}`,
       scan: 'Ledge is preparing a project', proposal: 'Ledge proposal', proposalFor: (n) => `Ledge proposal for ${n}`

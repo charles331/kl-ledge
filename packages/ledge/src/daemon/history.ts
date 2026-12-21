@@ -2,7 +2,11 @@ import { statSync } from 'node:fs';
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseRigPrompt, rigCommand, rigCommandResult, rigKey, type RigBlock, type RigCommand, type RigInfo } from '@ledge/protocol';
-import type { AttachmentRef, NoticeItem, PeerHeld, ReceivedItem, SentItem, SessionEvent, ShellItem, Task, TaskTransmission, ThreadItem, Tool, ToolItem } from '@ledge/protocol';
+import type { AttachmentRef, DecidedBy, NoticeItem, PeerHeld, ReceivedItem, SentItem, SessionEvent, ShellItem, Task, TaskTransmission, ThreadItem, Tool, ToolItem } from '@ledge/protocol';
+
+type PermissionItem = Extract<ThreadItem, { kind: 'permission' }>;
+/** A note as typed (one line: adapters flatten it) and as the harness reports the prompt. */
+const sameNote = (prompt: string, note: string) => prompt.replace(/\s+/g, ' ').trim() === note.replace(/\s+/g, ' ').trim();
 import { paths } from '../paths.js';
 import { log } from '../log.js';
 import { filesOf } from './files.js';
@@ -10,6 +14,7 @@ import { agentMessages, agyMessages } from './transcript.js';
 import type { ShellRun } from './shell.js';
 import { QUESTION_TOOLS } from './state.js';
 import { quote } from './tasks.js';
+import { modeLabel } from './mode.js';
 import { crossSession, crossSessionNotices, stripNote, ledgeBody, ledgeMessages, ledgeNotice, ledgeTask, mailId, type CrossSessionNotice } from './crossSession.js';
 export { crossSession } from './crossSession.js';
 
@@ -49,6 +54,14 @@ export class History {
   /** The last turn whose Stop the daemon received, by thread: that turn's end needs no reconciling. Kept with the
    *  reconciled turn in `<id>.turn.json`, so a restart neither reconciles a stopped turn nor freezes a partial reply. */
   private stopped = new Map<string, number>();
+  /** A refusal whose note went as the agent's next prompt, by thread, until that prompt comes (only the first one can be it).
+   *  In memory: after a restart the prompt is shown as any other. */
+  private awaitingNote = new Map<string, string>();
+  /** What was submitted to each thread so far (every UserPromptSubmit, a helper's hand-back included, and a new shell turn;
+   *  never a helper's own stop), so a refusal's note is tied to the submission right after it, not to where items sit. In
+   *  memory: after a restart no note is linked and the prompt shows as any other. `asked`: the count when each request came;
+   *  `prompts`: the last plain prompts with the count that made them. */
+  private submissions = new Map<string, { count: number; asked: Map<string, number>; prompts: Array<{ itemId: string; n: number }> }>();
   /** The turn reconcile() last read and the transcript's size then, by thread: read again only once it grew. */
   private reconciledTurn = new Map<string, { turn: number; size: number }>();
   /** The turn whose reply reconcile() wrote, by thread (a Stop that comes after replaces it; reconcile may update it). */
@@ -142,7 +155,7 @@ export class History {
   forget(id: string): void {
     this.threads.delete(id); this.turns.delete(id);
     // A session found again under the same id (an OpenRig seat) starts its turns over: nothing of the old one may hold.
-    this.stopped.delete(id); this.reconciledTurn.delete(id); this.reconciled.delete(id); this.marked.delete(id);
+    this.stopped.delete(id); this.awaitingNote.delete(id); this.submissions.delete(id); this.reconciledTurn.delete(id); this.reconciled.delete(id); this.marked.delete(id);
     this.writes = this.writes.then(() => rm(join(this.dir, `${id}.jsonl`), { force: true })).then(() => rm(join(this.dir, `${id}.turn.json`), { force: true }))
       .catch(e => log(`history not removed for ${id}: ${(e as Error).message}`));
   }
@@ -177,6 +190,9 @@ export class History {
     }
     switch (ev.name) {
       case 'UserPromptSubmit': {
+        // A refusal's note can only be the very next thing submitted: whatever this is (a message, a notice, OpenRig's block,
+        // a helper's report), the wait ends here; only a plain prompt below may still take it.
+        const awaiting = this.awaitingNote.get(id); this.awaitingNote.delete(id); const n = this.submitted(id);
         const images = (ev.attachments ?? []).flatMap(a => this.refOf(a) ?? []);
         if (!ev.text && images.length === 0) return undefined;
         const text = ev.text ?? '';
@@ -233,7 +249,9 @@ export class History {
           return this.recordRig(id, blocks, { at: ev.at, turn: turn + 1 }, images);
         }
         this.turns.set(id, turn + 1);
-        return this.put(id, { kind: 'prompt', id: `prompt-${turn + 1}`, at: ev.at, turn: turn + 1, text: text, ...(images.length ? { images } : {}) });
+        const noteOf = awaiting ? this.refusalOf(id, awaiting, text) : undefined;
+        const prompts = this.subs(id).prompts; prompts.push({ itemId: `prompt-${turn + 1}`, n }); if (prompts.length > 4) prompts.shift();
+        return this.put(id, { kind: 'prompt', id: `prompt-${turn + 1}`, at: ev.at, turn: turn + 1, text: text, ...(images.length ? { images } : {}), ...(noteOf ? { noteOf } : {}) });
       }
       case 'PreToolUse': {
         if (!ev.tool) return undefined;
@@ -267,6 +285,7 @@ export class History {
         const base: ToolItem = row ? { ...row, ...(late.length ? { files: late } : {}), ...(plan ? { input: plan } : {}) } : { kind: 'tool', id: ev.toolUseId ?? `tool-${ev.at}-${this.items(id).length}`, ...common, tool: ev.tool, label: ev.text ?? ev.tool, status: 'running', files: filesOf(ev.tool, ev.toolInput) };
         const error = failed ? ev.error ?? (ev.interrupt ? 'interrupted' : 'failed') : undefined;
         const images = (ev.attachments ?? []).flatMap(a => this.refOf(a) ?? []);
+        this.answeredInTerminal(id, i => i.toolId === base.id);
         return this.put(id, { ...base, ...(images.length ? { images } : {}), ...(ev.imagesDropped ? { imagesDropped: true as const } : {}), status: failed ? 'failed' : 'success', ...(ev.output !== undefined ? { output: ev.output } : {}), ...(error ? { error } : {}), ...(ev.durationMs !== undefined ? { durationMs: ev.durationMs } : {}) });
       }
       case 'PermissionRequest': {
@@ -275,7 +294,12 @@ export class History {
         if (QUESTION_TOOLS.has(ev.tool)) return undefined;
         const last = [...this.items(id)].reverse().find(i => i.kind === 'permission');
         if (last && last.kind === 'permission' && last.decision === undefined && last.text === ev.text) return last;
-        return this.put(id, { kind: 'permission', id: `perm-${ev.at}-${this.items(id).length}`, ...common, tool: ev.tool, text: ev.text });
+        // The action asked for: its call (PreToolUse came first), unless another request already names it.
+        const call = this.callFor(id, ev);
+        const toolId = call && !this.items(id).some(i => i.kind === 'permission' && i.toolId === call.id) ? call.id : undefined;
+        const permId = `perm-${ev.at}-${this.items(id).length}`;
+        if (!ev.helperId) this.subs(id).asked.set(permId, this.subs(id).count);
+        return this.put(id, { kind: 'permission', id: permId, ...common, tool: ev.tool, text: ev.text, ...(toolId ? { toolId } : {}) });
       }
       case 'PermissionDenied': {
         // Claude Code's auto mode refused the call: nobody was asked, the call never ran. Its row (PreToolUse) fails with the
@@ -296,8 +320,25 @@ export class History {
           const q = [...this.items(id)].reverse().find((i): i is ToolItem => i.kind === 'tool' && QUESTION_TOOLS.has(i.tool) && i.status === 'running' && !i.helperId);
           return q ? this.put(id, { ...q, status: 'unknown', byClose: true as const }) : undefined;
         }
-        const perm = [...this.items(id)].reverse().find(i => i.kind === 'permission' && i.decision === undefined);
-        return perm && perm.kind === 'permission' ? this.put(id, { ...perm, decision: ev.decision, ...(ev.byClose ? { byClose: true as const } : {}), ...(ev.by ? { by: ev.by } : {}), ...(ev.toAuto && ev.decision === 'accept' ? { toAuto: true as const } : {}) }) : undefined;
+        const perm = [...this.items(id)].reverse().find((i): i is PermissionItem => i.kind === 'permission' && i.decision === undefined);
+        if (!perm) return undefined;
+        // A Ledge answer that lands after the request was taken for one of the terminal's (its action ran first) corrects it.
+        const { terminal: _t, ...asked } = perm;
+        const note = ev.decision === 'deny' && ev.note ? ev.note : undefined;
+        const done = this.put(id, { ...asked, decision: ev.decision, ...(ev.byClose ? { byClose: true as const } : {}), ...(ev.by ? { by: ev.by } : {}), ...(ev.toAuto && ev.decision === 'accept' ? { toAuto: true as const } : {}), ...(note ? { note } : {}) });
+        // A note sent as the agent's next prompt is that prompt: the next thing submitted after the request, whether it came
+        // before this Decided or comes next (awaitingNote). Anything else submitted in between (a message, a notice, a block,
+        // a helper's hand-back, a shell command, another prompt): none is.
+        const subs = this.subs(id); const since = subs.asked.get(perm.id); subs.asked.delete(perm.id);
+        if (note && ev.notePrompt && !perm.helperId && since !== undefined) {
+          if (subs.count === since) this.awaitingNote.set(id, perm.id);
+          else {
+            const said = subs.prompts.find(p => p.n === since + 1);
+            const next = said ? this.items(id).find(i => i.id === said.itemId) : undefined;
+            if (next?.kind === 'prompt' && !next.noteOf && sameNote(next.text, note)) this.put(id, { ...next, noteOf: perm.id });
+          }
+        }
+        return done;
       }
       case 'AgentMessage': {
         if (!ev.messageId || !ev.text) return undefined;
@@ -307,7 +348,7 @@ export class History {
         return this.put(id, { kind: 'reply', id: itemId, at: prev?.at ?? ev.at, turn: prev?.turn ?? turn, text: ev.text, ...(ev.helperId ? { helperId: ev.helperId } : {}) });
       }
       case 'Stop': {
-        if (!ev.helperId) { this.settle(id, i => i.turn === turn && !i.helperId); this.stopped.set(id, turn); this.reconciled.delete(id); this.saveMarks(id); }
+        if (!ev.helperId) { this.settle(id, i => i.turn === turn && !i.helperId); this.answeredInTerminal(id, i => i.turn <= turn && !i.helperId); this.stopped.set(id, turn); this.reconciled.delete(id); this.saveMarks(id); }
         if (ev.streamed) return undefined;
         return ev.text ? this.put(id, { kind: 'reply', id: `reply-${turn}`, at: ev.at, turn, text: ev.text }) : undefined;
       }
@@ -330,6 +371,7 @@ export class History {
         const row = prev && prev.kind === 'helper' ? prev : { kind: 'helper' as const, id: ev.helperId, at: ev.at, turn, task: ev.task ?? '', ...(ev.tool ? { agentType: ev.tool } : {}), state: 'working' as const };
         this.put(id, { ...row, state: 'exited' });
         this.settle(id, i => i.helperId === ev.helperId);
+        this.answeredInTerminal(id, i => i.helperId === ev.helperId);
         return ev.text ? this.put(id, { kind: 'reply', id: `report-${ev.helperId}`, at: ev.at, turn, helperId: ev.helperId, text: ev.text }) : undefined;
       }
       default: return undefined;
@@ -451,6 +493,7 @@ export class History {
   private nextShellTurn(id: string, midTurn: boolean): number {
     const turn = this.turns.get(id) ?? 0;
     if (midTurn) return turn;
+    this.awaitingNote.delete(id); this.submitted(id); // a command of the person's own, submitted: a refusal's note is no longer the next thing
     this.turns.set(id, turn + 1);
     return turn + 1;
   }
@@ -474,6 +517,12 @@ export class History {
     return this.put(senderId, { kind: 'notice', id: `task-${task.id}-${tr.index}`, at: tr.at, turn: this.turns.get(senderId) ?? 0, notice: 'other',
       task: task.id, taskOp: tr.op, outgoing: true, name: tr.toName, ...(n.peer ? { peer: n.peer } : {}),
       summary: said ? `${task.title}\n${quote(said)}` : task.title, text: `Tâche « ${task.title} » ${what} ${tr.toName}${tr.op === 'done' ? ' (terminée)' : ''}` });
+  }
+
+  /** A change of the session's permission mode (issue #64 lot 3): one line of its thread; `by` left out, made in the terminal. */
+  recordMode(id: string, to: string, by: DecidedBy | undefined, at: string): ThreadItem {
+    return this.put(id, { kind: 'notice', id: `mode-${at}`, at, turn: this.turns.get(id) ?? 0, notice: 'other', mode: { to, ...(by ? { by } : {}) },
+      text: `Mode passé à ${modeLabel(to)}` });
   }
 
   /** The moment a session was brought into Ledge (spec 2026-12-01 rattacher): one line of its thread, kept with it. */
@@ -587,6 +636,26 @@ export class History {
 
   /** The turn (or the helper) is over: an action still running will not get its result from this side. It shows as
    *  unknown, not as waiting forever; a result that arrives later still settles it (callFor finds it by id). */
+  /** Requests with no decision from Ledge that are over (their action ran, their turn or helper ended): the terminal answered
+   *  them (issue #64). A Ledge decision that lands later still takes its request (Decided). */
+  private answeredInTerminal(id: string, mine: (i: PermissionItem) => boolean): void {
+    for (const i of this.items(id)) if (i.kind === 'permission' && i.decision === undefined && !i.terminal && mine(i)) { this.put(id, { ...i, terminal: true }); this.submissions.get(id)?.asked.delete(i.id); }
+  }
+
+  private subs(id: string) {
+    let s = this.submissions.get(id);
+    if (!s) { s = { count: 0, asked: new Map(), prompts: [] }; this.submissions.set(id, s); }
+    return s;
+  }
+  /** Counts one more submission to the thread; returns its number. */
+  private submitted(id: string): number { return ++this.subs(id).count; }
+
+  /** The refusal `permId` (awaitingNote) when this prompt, the next thing submitted after it, is its note's words. */
+  private refusalOf(id: string, permId: string, text: string): string | undefined {
+    const perm = this.items(id).find((i): i is PermissionItem => i.kind === 'permission' && i.id === permId);
+    return perm?.note && sameNote(text, perm.note) ? perm.id : undefined;
+  }
+
   private settle(id: string, mine: (i: ToolItem) => boolean): void {
     for (const i of this.items(id)) if (i.kind === 'tool' && i.status === 'running' && mine(i)) this.put(id, { ...i, status: 'unknown' });
   }

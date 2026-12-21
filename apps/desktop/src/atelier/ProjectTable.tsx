@@ -14,6 +14,7 @@ import { HelperBot, SessionBot, StateBadge } from '../shell/SessionBot';
 import type { DropTarget, Filing } from './filing';
 import { Plants } from './Plants';
 import { RUG_SIDE, helperState, layoutTable, noteX, sheetState, tableBranch, type AtelierTable, type Side } from './layout';
+import { ProjectMark } from '../fleet/ProjectMark';
 import { ProjectSwatch } from '../projects/ProjectSwatch';
 import { SessionName } from '@ledge/ui/ui/SessionName';
 
@@ -148,7 +149,7 @@ export function ProjectTable({ project, mains, order, helpers, seats: maxSeats, 
     <div className="room-heading">
       <ProjectSwatch project={project} />
       <span className="heading-names">
-        <button className="project-conversations" title={name} aria-label={t.atelier.conversations(name)} onClick={showProject}>{name}</button>
+        <button className="project-conversations" title={name} aria-label={t.atelier.conversations(name)} onClick={showProject}>{name}</button><ProjectMark id={project.id} />
         {branch !== null && <span className="heading-branch" title={branch}>⎇ {branch}</span>}
       </span>
       {filing.dragging && <span className="drop-hint">{filing.over === id ? t.filing.dropNow(filing.dragging.name) : t.filing.dropHere}</span>}

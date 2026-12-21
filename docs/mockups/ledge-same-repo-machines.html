@@ -143,6 +143,21 @@ kbd{font:10px 'Geist Mono',monospace;border:1px solid #ffffff40;border-radius:4p
 .repo .cl.excl{opacity:.55}
 .repo .cl.excl code{text-decoration:line-through}
 .repo .cl .rm{color:var(--muted-foreground);width:22px;height:22px;display:grid;place-items:center}
+/* Complément (ligne dev-front, 21/12) : la ligne d'un clone garde les états d'aujourd'hui. */
+.repo .cl{flex-wrap:wrap}
+.repo .cl input{margin:0;accent-color:var(--primary)}
+.repo .cl .st{font:10.5px 'Geist Mono',monospace;color:var(--muted-foreground);min-width:52px}
+.repo .cl .st.warn{color:var(--warn);font-family:inherit;font-size:11px}
+.repo .cl .l2{flex-basis:100%;padding-left:62px;display:flex;flex-direction:column;gap:1px;margin-top:-2px}
+.repo .cl.box .l2{padding-left:84px}
+.repo .cl .l2 .why{font-size:11px;color:var(--muted-foreground)}.repo .cl .l2 .why b{color:var(--note);font-weight:500}
+.repo .cl .l2 .err{font-size:11px;color:var(--danger)}
+.repo .cl.unchk{opacity:.55}
+.repo .cl.flash{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--note) 70%,transparent);border-radius:6px}
+.repo .rh .noo{font-size:11px;color:var(--muted-foreground)}
+.switch.off .tg{background:var(--input)}
+.switch.off .tg::after{right:auto;left:2px;background:var(--muted-foreground)}
+.tipr{font-size:10.5px;background:var(--foreground);color:var(--card);border-radius:5px;padding:1px 6px;white-space:nowrap}
 .repo .cl .lk{color:var(--blue);font-size:11px;font-weight:500}
 .switch{display:flex;align-items:flex-start;gap:9px;font-size:12px}
 .switch .tg{width:28px;height:16px;border-radius:999px;background:var(--ok);position:relative;flex:none;margin-top:1px}
@@ -206,17 +221,17 @@ const T = {
     mtagTip:m=>`Tourne sur ${m}`, mtagOffTip:m=>`${m} est déconnectée`,
     offerP:(p,m)=>`Même dépôt que le projet ${p}, sur ${m}.`, offerAdd:p=>`Ajouter à ${p}`, offerNo:'Pas maintenant', offerNever:'Ne plus proposer',
     toastAdded:(m,p)=>`Le dossier de ${m} a rejoint ${p}.`, undo:'Annuler',
-    editTitle:n=>`Modifier ${n}`, folders:'Dossiers du projet', required:'obligatoire',
+    editTitle:n=>`Modifier ${n}`, newTitle:'Nouveau projet', folders:'Dossiers du projet', required:'obligatoire',
     foldersHint:'Les dossiers où travaillent les agents de ce projet. Ledge y range les sessions qui s’y lancent.',
     kept:'Retenus', repos:'Dépôts', noGit:'sans Git',
     autoTitle:'Inclure les clones de ces dépôts sur vos autres machines',
     autoBody:'Ledge reconnaît un dépôt par son origine Git. Un clone sur la VM rejoint le projet sans rien faire.',
     foundAuto:'trouvé par son origine', addedByYou:'ajouté par vous', exclude:'Exclure de ce projet', excluded:'exclu', reinclude:'Réinclure',
     offMachine:m=>`${m} déconnectée · gardé`, noClone:m=>`aucun clone sur ${m}`,
-    sameOrigin:p=>`même dépôt que ${p}`, otherOrigin:'autre origine', noOrigin:'sans origine Git',
+    sameOrigin:p=>`même dépôt que ${p}`, otherOrigin:'autre origine', noOrigin:'sans origine Git', removeT:(n,m)=>`Retirer ${n} (${m})`, notFound:'introuvable', offline:'hors ligne', taken:p=>`Ce dossier est déjà dans ${p}`, ledgeWhy:'Ledge · ', whyRemote:(r,ms)=>`Même remote ${r}, sur ${ms}`,
     addBtn:'Ajouter', typedPh:m=>`Ou saisissez un chemin sur ${m}`,
     addRepo:'Ajouter un dossier ou un dépôt', preview:(n,m)=>`${n} dépôt${n>1?'s':''} · ${m}`,
-    save:'Enregistrer', cancel:'Annuler', del:'Supprimer le projet',
+    save:'Enregistrer', create:'Créer le projet', cancel:'Annuler', del:'Supprimer le projet',
     setTitle:'Projets', setNote:'Chaque projet regroupe des dossiers ; ses sessions s’y rangent.', edit:'Modifier', delete:'Supprimer', agents:n=>`${n} agent${n>1?'s':''}`, autoChip:'auto',
   },
   en: {
@@ -225,17 +240,17 @@ const T = {
     mtagTip:m=>`Runs on ${m}`, mtagOffTip:m=>`${m} is disconnected`,
     offerP:(p,m)=>`Same repository as the ${p} project, on ${m}.`, offerAdd:p=>`Add to ${p}`, offerNo:'Not now', offerNever:'Don’t suggest again',
     toastAdded:(m,p)=>`The ${m} folder joined ${p}.`, undo:'Undo',
-    editTitle:n=>`Edit ${n}`, folders:'Project folders', required:'required',
+    editTitle:n=>`Edit ${n}`, newTitle:'New project', folders:'Project folders', required:'required',
     foldersHint:'The folders this project’s agents work in. Ledge files the sessions started there.',
     kept:'Kept', repos:'Repositories', noGit:'no Git',
     autoTitle:'Include the clones of these repositories on your other machines',
     autoBody:'Ledge recognises a repository by its Git origin. A clone on the VM joins the project with nothing to do.',
     foundAuto:'found by its origin', addedByYou:'added by you', exclude:'Exclude from this project', excluded:'excluded', reinclude:'Include again',
     offMachine:m=>`${m} disconnected · kept`, noClone:m=>`no clone on ${m}`,
-    sameOrigin:p=>`same repository as ${p}`, otherOrigin:'other origin', noOrigin:'no Git origin',
+    sameOrigin:p=>`same repository as ${p}`, otherOrigin:'other origin', noOrigin:'no Git origin', removeT:(n,m)=>`Remove ${n} (${m})`, notFound:'not found', offline:'offline', taken:p=>`This folder is already in ${p}`, ledgeWhy:'Ledge · ', whyRemote:(r,ms)=>`Same remote ${r}, on ${ms}`,
     addBtn:'Add', typedPh:m=>`Or type a path on ${m}`,
     addRepo:'Add a folder or repository', preview:(n,m)=>`${n} ${n>1?'repositories':'repository'} · ${m}`,
-    save:'Save', cancel:'Cancel', del:'Delete the project',
+    save:'Save', create:'Create the project', cancel:'Cancel', del:'Delete the project',
     setTitle:'Projects', setNote:'Each project groups folders; its sessions are filed there.', edit:'Edit', delete:'Delete', agents:n=>`${n} agent${n>1?'s':''}`, autoChip:'auto',
   }
 };
@@ -255,12 +270,13 @@ const side = (rows, o={}) => `<div class="side"><div class="lbl">${t().projects}
 const wrap = (html, cap, before) => `<div>${html}<div class="cap ${before?'before':''}">${cap}</div></div>`;
 
 /* La section des dossiers, regroupée par dépôt (option B) ou en liste (option A, comme aujourd'hui). */
-const clone = (m, path, note, o={}) => `<div class="cl ${o.excl?'excl':''}"><span class="mach"><i class="${o.off?'off':''}"></i>${m}</span><code>${path}</code><small class="${o.auto?'n':''}">${note}</small>${o.excl?`<button class="lk">${t().reinclude}</button>`:`<button class="rm" title="${t().exclude}">${svg(I.x,12)}</button>`}</div>`;
-const repo = (name, clones) => `<div class="repo"><div class="rh">${svg(I.branch,12)}<b>${name}</b><code>${ORIGIN.replace('ledge', name==='ledge'?'ledge':name)}</code><span class="sp"></span></div>${clones.join('')}</div>`;
+const clone = (m, path, note, o={}) => { const nm = path.split('/').pop(); const st = o.st===undefined ? (o.off?'':`⎇ ${o.br||'main'}`) : o.st;
+  return `<div class="cl ${o.excl?'excl':''} ${o.check!==undefined?'box':''} ${o.check===false?'unchk':''} ${o.flash?'flash':''}">${o.check!==undefined?`<input type="checkbox" ${o.check?'checked':''}>`:''}<span class="mach"><i class="${o.off?'off':''}"></i>${m}</span><span class="st ${o.stWarn?'warn':''}">${st}</span><code>${path}</code><small class="${o.auto?'n':''}">${note}</small>${o.excl?`<button class="lk">${t().reinclude}</button>`:`<button class="rm" title="${o.auto?t().exclude:t().removeT(nm,m)}">${svg(I.x,12)}</button>`}${o.why||o.owner?`<span class="l2">${o.why?`<span class="why"><b>${t().ledgeWhy}</b>${o.why}</span>`:''}${o.owner?`<span class="err">${t().taken(o.owner)}</span>`:''}</span>`:''}</div>`; };
+const repo = (name, clones, origin=ORIGIN) => `<div class="repo"><div class="rh">${origin?svg(I.branch,12):svg(I.folder,12)}<b>${name}</b>${origin?`<code>${origin}</code>`:`<span class="noo">${t().noOrigin}</span>`}<span class="sp"></span></div>${clones.join('')}</div>`;
 const keptRow = (name, path, mach, br, o={}) => `<li class="${o.flash?'flash':''}"><span class="ck">✓</span><span class="main"><span class="line"><b style="font-weight:500">${name}</b><span class="mach"><i class="${o.off?'off':''}"></i>${mach}</span><span class="br">⎇ ${br}</span>${o.why?`<span class="why2">${o.why}</span>`:''}</span><code>${path}</code></span><button class="rm">${svg(I.x,13)}</button></li>`;
-const dlg = (title, body, n, mach) => `<div class="dlg"><div class="h">${title}<span class="x">${svg(I.x,14)}</span></div><div class="body">${body}</div><div class="foot"><button class="btn ghost" style="color:var(--danger)">${t().del}</button><span class="pv"><span class="fsw"></span><span><b style="font-weight:500">ledge</b><small>${t().preview(n, mach)}</small></span></span><button class="btn ghost">${t().cancel}</button><button class="btn pri">${t().save} <kbd>Ctrl ↵</kbd></button></div></div>`;
+const dlg = (title, body, n, mach, isNew) => `<div class="dlg"><div class="h">${title}<span class="x">${svg(I.x,14)}</span></div><div class="body">${body}</div><div class="foot">${isNew?'':`<button class="btn ghost" style="color:var(--danger)">${t().del}</button>`}<span class="pv"><span class="fsw"></span><span><b style="font-weight:500">ledge</b><small>${t().preview(n, mach)}</small></span></span><button class="btn ghost">${t().cancel}</button><button class="btn pri">${isNew?t().create:t().save} <kbd>Ctrl ↵</kbd></button></div></div>`;
 const foldSec = (inner, sub) => `<section class="fold"><div class="top"><span class="t">${t().folders}</span><span class="req">${t().required}</span></div><span class="hint">${t().foldersHint}</span><span class="subt">${sub}</span>${inner}<div><button class="btn sm outline">${svg(I.plus,12)}${t().addRepo}</button></div></section>`;
-const autoSwitch = () => `<div class="switch"><span class="tg"></span><span>${t().autoTitle}<small>${t().autoBody}</small></span></div>`;
+const autoSwitch = (off) => `<div class="switch ${off?'off':''}"><span class="tg"></span><span>${t().autoTitle}<small>${t().autoBody}</small></span></div>`;
 
 function cards(){
   const x = t(), C = [], fr = F();
@@ -304,6 +320,7 @@ function cards(){
       + wrap(side([proj('ledge','#60a5fa',1), sess('Pim',(F()?'Tests e2e':'e2e tests'),'2 min',{b:'main'}), proj(x.unassigned,null,1), sess('Ida',(F()?'Essai local':'Local trial'),'9 min',{m:'VM'})]), fr?'Sans origine : Ida reste dans « Sans projet », sans proposition':'No origin: Ida stays in “No project”, no suggestion')
       + wrap(side([proj('ledge','#60a5fa',1), sess('Pim',(F()?'Tests e2e':'e2e tests'),'2 min',{b:'main'})], {vmOff:true}) + `<div style="height:10px"></div><div style="width:420px">${repo('ledge',[clone('PC',P,x.addedByYou), clone('VM',V,x.offMachine('VM'),{off:true})])}</div>`, fr?'VM déconnectée : Otto masqué, le clone gardé (option B ; en A, la ligne dit pareil)':'VM disconnected: Otto hidden, the clone kept (option B; in A, the line says the same)')});
 
+  /* 7 (complément) est poussé après la carte 6, voir plus bas. */
   /* 5. Réglages › Projets. */
   C.push({title:fr?'Réglages › Projets : chaque clone avec sa machine':'Settings › Projects: each clone with its machine', tag:'',
     why:fr?`Les pastilles de dossiers disent déjà la machine (« ledge PC »). Le clone de la VM s’ajoute à côté. En option B, un clone trouvé par son origine a une bordure en pointillé et le mot « auto » ; en A, c’est une pastille ordinaire. Le compte d’agents compte ceux des deux machines.`
@@ -326,6 +343,15 @@ function cards(){
       <li>${fr?'Les worktrees et les nouveaux clones suivent aussi.':'Worktrees and new clones follow too.'}</li>
       <li>${fr?'Le projet retient une origine par dépôt, et des exclusions ; plus de travail côté daemon.':'The project keeps one origin per repository, and exclusions; more daemon work.'}</li>
       <li>${fr?'Une surprise possible : un clone de test sur la VM rejoint le projet (l’exclure le règle).':'A possible surprise: a test clone on the VM joins the project (excluding it settles it).'}</li></ul></div></div>`});
+  const D = '~/Workspace/docs-notes', S = '/home/dev/src/ledge-old';
+  C.push({title:fr?'Complément — les états de la fenêtre du projet (option B validée)':'Addendum — the project window’s states (option B, validated)', tag:'',
+    why:fr?`Réponse aux 8 questions de dev-front, sans texte nouveau (tout est repris d’aujourd’hui ou des cartes validées). <b>La ligne d’un clone</b> : [case si Ledge propose] machine · état · chemin · note · ×. L’état est celui d’aujourd’hui : <b>⎇ branche</b>, <b>sans Git</b>, <b>introuvable</b> (ambre) ; machine hors ligne : pas d’état, la note dit « VM déconnectée · gardé ». Sous la ligne, en petit : la raison de Ledge (« Ledge · Même remote… ») et « Ce dossier est déjà dans {p} » (rouge), comme aujourd’hui. <b>Le × </b> : un clone <b>ajouté par vous se retire</b> (la ligne part, infobulle « Retirer {n} ({m}) », comme aujourd’hui) ; un clone <b>trouvé par son origine s’exclut</b> (barré, Réinclure). Retirer le dernier clone ajouté par vous retire le dépôt entier (ses clones trouvés et ses exclusions avec) ; le seul dossier du projet suit la règle de #2. <b>Sans origine Git</b> : son propre bloc, après les dépôts, l’en-tête dit le nom du dossier et « sans origine Git ». <b>Le nom du dépôt</b> : le dernier segment de l’origine. <b>Un ajout</b> est entouré 1,5 s, comme aujourd’hui. <b>Interrupteur éteint</b> : gris, bouton à gauche, texte inchangé ; les clones trouvés et les exclusions ne sont plus listés (gardés, ils reviennent si on le rallume).`
+      :`Answer to dev-front’s 8 questions, no new text (all reused from today or the validated cards). <b>A clone line</b>: [box when Ledge proposes] machine · state · path · note · ×. The state is today’s: <b>⎇ branch</b>, <b>no Git</b>, <b>not found</b> (amber); machine offline: no state, the note says “VM disconnected · kept”. Under the line, small: Ledge’s reason (“Ledge · Same remote…”) and “This folder is already in {p}” (red), as today. <b>The ×</b>: a clone <b>added by you is removed</b> (the line goes, tooltip “Remove {n} ({m})”, as today); a clone <b>found by its origin is excluded</b> (struck through, Include again). Removing the last clone added by you removes the whole repository (its found clones and exclusions with it); the project’s only folder follows #2’s rule. <b>No Git origin</b>: its own block, after the repositories, the header says the folder name and “no Git origin”. <b>The repository name</b>: the origin’s last segment. <b>An addition</b> is outlined 1.5 s, as today. <b>Switch off</b>: grey, knob on the left, same text; found clones and exclusions are no longer listed (kept, they come back when it is turned on again).`,
+    keys:fr?'Aucun texte nouveau · Repris : projects.notFound, .offline, .noGit, .remove, .problems.repo_taken, .ledge.why, why (remote), et les clés des cartes 3 et 4':'No new text · Reused: projects.notFound, .offline, .noGit, .remove, .problems.repo_taken, .ledge.why, why (remote), and cards 3 and 4 keys',
+    scene: wrap(dlg(x.editTitle('ledge'), foldSec(`${autoSwitch()}${repo('ledge',[clone('PC',P,x.addedByYou,{flash:true}), clone('VM',V,x.foundAuto,{auto:true}), clone('VM',S,x.foundAuto,{auto:true,st:x.notFound,stWarn:true})])}${repo('docs-notes',[clone('PC',D,x.addedByYou,{st:x.noGit,owner:'Paper'})],null)}`, `${x.repos} <span class="c">· 2</span>`), 2, 'PC, VM'), fr?'Branche, introuvable, sans Git, « déjà dans », un ajout entouré, un dossier sans origine':'Branch, not found, no Git, “already in”, an addition outlined, a folder with no origin')
+      + wrap(dlg(x.newTitle||(fr?'Nouveau projet':'New project'), foldSec(`${autoSwitch()}${repo('ledge',[clone('PC',P,'',{check:true,why:x.whyRemote(ORIGIN, fr?'PC et VM':'PC and VM')}), clone('VM',V,x.foundAuto,{check:true,auto:true}), clone('VM',S,x.foundAuto,{check:false,auto:true})])}`, `${x.repos} <span class="c">· 1</span>`), 1, 'PC, VM', true), fr?'« Laisser Ledge faire » : cases, la raison sous la première ligne, les clones de la VM cochés d’office':'“Let Ledge do it”: boxes, the reason under the first line, the VM clones checked by default')
+      + wrap(dlg(x.editTitle('ledge'), foldSec(`${autoSwitch(true)}${repo('ledge',[clone('PC',P,x.addedByYou)])}`, `${x.repos} <span class="c">· 1</span>`), 1, 'PC'), fr?'Interrupteur éteint : seuls les clones ajoutés par vous restent':'Switch off: only the clones added by you remain')
+      + wrap(`<div style="width:560px;display:flex;flex-direction:column;gap:8px">${repo('ledge',[clone('PC',P,x.addedByYou), clone('VM',V,x.offMachine('VM'),{off:true})])}<div style="display:flex;gap:12px;align-items:center;font-size:11px;color:var(--muted-foreground)"><span class="tipr">${x.removeT('ledge','PC')}</span>${fr?'sur le × d’un clone ajouté par vous':'on the × of a clone added by you'}<span class="tipr">${x.exclude}</span>${fr?'sur le × d’un clone trouvé':'on the × of a found clone'}</div></div>`, fr?'Machine hors ligne, et les deux infobulles du ×':'Machine offline, and the × two tooltips'), extra:true});
   return C;
 }
 

@@ -5,6 +5,7 @@ import { useI18n } from '../i18n/lang';
 import { openClick, type NavAction } from '../nav/state';
 import { Menu, MenuItem } from '../shell/Menu';
 import { SHELL_ICONS } from '../shell/icons';
+import { ProjectMark } from '../fleet/ProjectMark';
 import { ProjectSwatch } from '../projects/ProjectSwatch';
 import type { AtelierTable, RigRoomInfo } from './layout';
 import { cls } from '../shell/cls';
@@ -30,7 +31,7 @@ export function ProjectRoom({ project, tables, rig, sessions: rigSessions, width
       <div className="room-walls" aria-hidden="true"><i className="wall-back" /><i className="wall-left" /><i className="wall-right" /><i className="wall-front" /></div>
       {rig ? <RigPlaque rig={rig} sessions={rigSessions ?? sessions} dispatch={dispatch} /> : <div className="room-plaque">
         <ProjectSwatch project={project} />
-        <strong className="plaque-name" title={project.name}>{project.name}</strong>
+        <strong className="plaque-name" title={project.name}>{project.name}</strong><ProjectMark id={project.id} />
         <span className="plaque-counts">{t.rooms.plaqueCounts(sessions.length)}</span>
         {waiting > 0 && <span className="plaque-waiting"><i className="approval-dot" />{t.rooms.waiting(waiting)}</span>}
         {working > 0 && <span className="plaque-working"><i className="live-dot" />{t.rooms.working(working)}</span>}

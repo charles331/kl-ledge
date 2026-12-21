@@ -274,6 +274,30 @@ body.ide-resizing-y { cursor: row-resize; user-select: none; }
 .ide-bar .model-chip .car { color: var(--muted-foreground); font-size: 9px; }
 .ide-bar-ctx { flex: none; display: flex; align-items: center; gap: 6px; }
 .ide-bar-ctx .ugauge { width: 34px; }
+/* The agent's mode (issue #64 lot 2): a small sign and the name, no colour (docs/mockups/ledge-decision-mode.md §2). */
+.ide-bar-mode { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border: 1px solid transparent; border-radius: 6px; font-size: 12px; color: var(--muted-foreground); white-space: nowrap; cursor: default; }
+button.ide-bar-mode { background: none; font: inherit; font-size: 12px; cursor: pointer; }
+button.ide-bar-mode:hover, button.ide-bar-mode[aria-expanded=true] { border-color: var(--border); color: var(--foreground); }
+/* A switch under way (the terminal takes a few seconds): dimmed and closed until the answer, no spinner. */
+button.ide-bar-mode[aria-busy=true] { opacity: .5; cursor: default; }
+button.ide-bar-mode[aria-busy=true]:hover { border-color: transparent; color: var(--muted-foreground); }
+/* The list above the chip and the confirmation before auto mode (issue #64 lot 3, docs/mockups/decision-mode/decision.css). */
+.mode-menu { position: fixed; z-index: 2000; width: 340px; padding: 5px; border: 1px solid var(--border); border-radius: 10px; background: var(--popover); color: var(--foreground); box-shadow: 0 12px 32px rgb(0 0 0/.28); }
+.mode-opt { display: grid; grid-template-columns: 22px 1fr 16px; align-items: start; gap: 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: 7px; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.mode-opt:hover, .mode-opt[aria-selected=true] { background: color-mix(in srgb, var(--foreground) 7%, transparent); }
+.mode-opt-mark { display: inline-flex; padding-top: 1px; color: var(--foreground); }
+.mode-opt-text b { display: block; font-size: 13px; font-weight: 500; }
+.mode-opt-text small { display: block; font-size: 12px; line-height: 17px; color: var(--muted-foreground); }
+.mode-opt-check { font-size: 13px; color: var(--foreground); }
+.mode-scrim { position: fixed; inset: 0; z-index: 2100; display: grid; place-items: center; background: rgb(0 0 0/.45); }
+.mode-dialog { width: 420px; padding: 20px 22px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--popover); color: var(--foreground); box-shadow: 0 24px 60px rgb(0 0 0/.35); }
+.mode-dialog-mark { display: inline-flex; color: var(--danger-text); }
+.mode-dialog h2 { margin: 8px 0 6px; font-size: 16px; font-weight: 600; }
+.mode-dialog p { margin: 0; font-size: 13.5px; line-height: 20px; color: var(--muted-foreground); }
+.mode-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.mode-btn { height: 32px; padding: 0 14px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.mode-btn.ghost { border: 1px solid var(--border); background: none; color: var(--foreground); }
+.mode-btn.primary { border: 1px solid transparent; background: var(--primary); color: var(--primary-foreground); }
 .ide-bar-ctx b { font-weight: 500; color: var(--foreground); font-variant-numeric: tabular-nums; }
 .ide-bar-ctx.amber b { color: var(--warning); }
 .ide-bar-sep { flex: none; width: 1px; height: 12px; background: var(--border); }

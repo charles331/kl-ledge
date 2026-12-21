@@ -5,5 +5,7 @@ export const RefusalCodeSchema = z.enum(['stale', 'read_only', 'no_prompt', 'not
   /** Issue #2: a project is saved with at least one folder (`folder_required`), and keeps its last one (`last_folder`). */
   'folder_required', 'last_folder',
   /** Issue #15: a name given at launch is taken (nameRefusal). */
-  'name_taken']);
+  'name_taken',
+  /** Issue #64 lot 3 (ModeRefusal): an agent or a mode Ledge does not switch, and a terminal that did not follow. */
+  'not_changeable', 'not_changed']);
 export type RefusalCode = z.infer<typeof RefusalCodeSchema>;

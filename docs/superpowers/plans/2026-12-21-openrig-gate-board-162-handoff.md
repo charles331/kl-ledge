@@ -18,7 +18,7 @@ All seven plan tasks, each reviewed, then a whole-branch review and one fix wave
 - Daemon notices: questions and permissions reach the island and the phone at once. « Lâchée », « Livré » and the 18:00 summary go to the phone only. Seen state is kept by the daemon (`board-seen.json`).
 - Fleet: `useOpenRigBoard`, `useCardDetail` and senders. An older daemon gets an `outdated` failure.
 - Desktop: the Missions section (board, drawer with Fil, Preuves and Historique, the four reply modes, « + Nouvelle demande », the gate card). An older daemon gets today's Overview.
-- What's up clip `docs/whats-up/0.81.0/missions-board.*` (third item of 0.81.0).
+- What's up clip `docs/whats-up/0.82.0/missions-board.*` (0.81.x ships without #162).
 
 Suites at the end of the tasks:
 - typecheck: ok;

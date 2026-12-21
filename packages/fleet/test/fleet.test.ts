@@ -75,6 +75,13 @@ describe('multi-machine connections', () => {
     server.emit({ type: 'session.thread.item', id: 'same', item });
     expect(got.filter(m => m.type === 'session.thread' || m.type === 'session.thread.item').map(m => (m as { id: string }).id)).toEqual(['local:same', 'server:same']);
   });
+  it('qualifies the session of a mode switch\'s answer (issue #64 lot 3), whichever machine sent it', () => {
+    const { got, local, server } = setup();
+    local.emit({ type: 'session.mode.changed', id: 'same', mode: 'plan' });
+    server.emit({ type: 'session.mode.changed', id: 'same', mode: 'auto' });
+    expect(got.filter(m => m.type === 'session.mode.changed')).toEqual([{ type: 'session.mode.changed', id: 'local:same', mode: 'plan' }, { type: 'session.mode.changed', id: 'server:same', mode: 'auto' }]);
+  });
+
   it('qualifies the session of an aside (#41), and sends an aside to the session\'s machine', () => {
     const { got, local, server, client } = setup();
     const aside = { rid: 'r1', question: 'q', askedAt: new Date().toISOString(), state: 'asking' as const };
