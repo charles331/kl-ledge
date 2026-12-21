@@ -568,7 +568,7 @@
       <li><b>Machine</b> = zone pointillée (Laptop, le PC du bureau appairé).</li>
       <li><b>Rig</b> = cadre, avec son état et sa spec ; un rig arrêté est grisé mais reste à sa place.</li>
       <li><b>Siège</b> = carte : rôle, runtime (CC, CX), modèle, activité (point vert qui pulse, jaune en attente, rouge lâché), remplissage du contexte, nombre de lignes ouvertes (corail si l'une t'attend).</li>
-      <li><b>Le coordinateur</b> en haut, relié aux têtes d'équipe ; <b>toi</b> (jde) en bas, relié par les escalades.</li></ul></div>
+      <li><b>Le coordinateur</b> en haut, relié aux têtes d'équipe ; <b>toi</b> (la personne <code>ledge</code> de la passerelle) en bas, relié par les escalades.</li></ul></div>
     <div class="box"><h4>D'où Ledge le lit</h4><ul>
       <li><code>rig ps --nodes --json</code> : rigs, sièges, runtime, modèle, contexte (déjà lu par <code>openrig.ts</code>).</li>
       <li>Les liens : la spec (pods et <code>edges</code>) en Équipes ; les lignes de file ouvertes (<code>sourceSession → destinationSession</code>) en Flux.</li>
@@ -628,7 +628,7 @@
     <div class="box"><h4>Les cartes</h4><ul>
       <li><b>Supervision</b> : dans quel groupe systemd vivent le daemon et son tmux, et si Ledge peut les arrêter en s'arrêtant (section 4).</li>
       <li><b>Daemon</b> : version, adresse, depuis quand, boucle d'événements, Node utilisé (26 « non testé » : avertissement).</li>
-      <li><b>Coordinateur</b>, <b>Passerelle</b> (relay Ledge, personne par défaut), <b>tmux</b> (serveur d'OpenRig, sessions), <b>Machines</b> (appairées, joignables).</li>
+      <li><b>Coordinateur</b>, <b>Passerelle</b> (relay Ledge, personne par défaut <code>ledge</code>), <b>tmux</b> (serveur d'OpenRig, sessions), <b>Machines</b> (appairées, joignables).</li>
       <li><b>Santé</b> : <code>rig health</code>, sièges coincés, réveils en attente. <b>Usage</b> : jetons par siège. <b>Mises à jour</b> et <b>Sauvegardes</b>.</li></ul></div>
     <div class="box"><h4>D'où Ledge le lit</h4><ul>
       <li><code>/healthz</code> du daemon : version, boucle, <code>stuckSweep</code>, <code>wakeLadder</code>, terminaux.</li>
@@ -707,7 +707,7 @@ const SEATS = [
   { id: 'hq', l: 'QA', r: 'dev.qa', rt: 'CC', m: 'sonnet-5-5', a: 'held', c: 18, n: 1, x: 555, y: 242, rig: 'hold-dev', s: 'dev-qa@hold-dev' },
   { id: 'r1', l: 'Analyste', r: 'research.analyst', rt: 'CC', m: 'opus-5-5', a: 'idle', c: 9, n: 0, x: 866, y: 172, rig: 'research', s: 'research-analyst@research', off: 1 },
   { id: 'r2', l: 'Synthèse', r: 'research.synth', rt: 'CX', m: 'gpt-5.6', a: 'idle', c: 0, n: 0, x: 866, y: 242, rig: 'research', s: 'research-synth@research', off: 1 },
-  { id: 'jde', l: 'jde', r: 'personne par défaut', rt: '', m: 'jde@external', a: 'person', c: 0, n: 4, mine: 1, x: 585, y: 430, cls: 'person', s: 'jde@external' },
+  { id: 'jde', l: 'ledge', r: 'toi · personne par défaut', rt: '', m: 'ledge@external', a: 'person', c: 0, n: 4, mine: 1, x: 585, y: 430, cls: 'person', s: 'jde@external' },
 ];
 const TEAM = [['coord', 'lead'], ['coord', 'hl'], ['coord', 'r1'], ['lead', 'ux'], ['lead', 'd1'], ['lead', 'd2'], ['d1', 'rv'], ['d2', 'rv'], ['hl', 'hb'], ['hl', 'hq'], ['r1', 'r2']];
 const FLOW = [['coord', 'lead', 1], ['coord', 'hl', 1], ['lead', 'd1', 2], ['lead', 'd2', 1], ['d1', 'rv', 1], ['hl', 'hb', 1], ['hb', 'hq', 1]];
@@ -740,7 +740,7 @@ function topo() {
 }
 function det() {
   const s = SEATS.find(x => x.id === sel);
-  if (s.cls === 'person') { $('#sdet').innerHTML = `<div class="ph2"><b>jde</b><span class="sub">personne par défaut</span></div><div class="det"><div><h5>Te demandent</h5>
+  if (s.cls === 'person') { $('#sdet').innerHTML = `<div class="ph2"><b>ledge</b><span class="sub">toi · personne par défaut</span></div><div class="det"><div><h5>Te demandent</h5>
     <div class="row"><span>Ida</span>Question · maquette de l'export</div><div class="row"><span>Builder</span>Autorisation · npm install</div><div class="row"><span>Ledge</span>Choix d'équipe · export CSV</div><div class="row"><span>Dev 2</span>Lâché depuis 40 min</div></div>
     <div class="acts"><button class="btn p">Ouvrir « À toi »</button></div></div>`; return; }
   const lines = { d2: [['Ledge · fil de session #258', 'in-progress, 1 h 10'], ['Relance automatique', 'aucune']], coord: [['Export CSV des rapports', 'attend ton choix d\'équipe'], ['Miniatures au scan', 'confiée à hold-dev']] }[s.id] || [['Ligne en cours', s.n ? 'in-progress' : '—']];
@@ -805,7 +805,7 @@ ${ms.map(m => `      - <span class="k">id</span>: ${m[0]}
   - { <span class="k">from</span>: pilot.lead, <span class="k">to</span>: [design.ux, dev.impl, dev.impl-2] }</pre>`;
   else if (tab === 'role') h = `<div class="md"><h3>Rôle · ${pods[0][2][0][1]} <span class="pill">roles/${pods[0][0]}-${pods[0][2][0][0]}.md</span></h3>
     <p>${pods[0][2][0][5]}</p><h4>Ce que tu fais</h4><ul><li>Lire chaque demande en entier avant de la découper.</li><li>Confier chaque morceau par une ligne de file, avec <code>--mission</code>.</li><li>Passer la main à un propriétaire nommé quand tu as fini (hot-potato).</li></ul>
-    <h4>Ce que tu ne fais jamais</h4><ul><li>Pousser, ouvrir une PR, fusionner sans le go de jde.</li><li>Répondre à une question adressée à jde.</li></ul>
+    <h4>Ce que tu ne fais jamais</h4><ul><li>Pousser, ouvrir une PR, fusionner sans ton go.</li><li>Répondre à une question adressée à la personne ledge.</li></ul>
     <p style="color:var(--ink2)">Modifiable ici ou dans la page Rôles ; une modification s'applique au prochain lancement du siège.</p></div>`;
   else h = `<div class="comp"><div class="chk">
     <div><span class="y">✓</span>Spec valide (rig up --plan : status ready)</div>
@@ -846,7 +846,7 @@ function infra() {
       <div class="kv2"><span>Agent</span><span>Ledge · coord-agent@ledge</span><span>Runtime</span><span>Claude Code · opus-5-5</span><span>Receveur</span><span>agents.operator_session ✓</span><span>Kernel</span><span>arrêté (rig down kernel)</span></div>
       <div class="acts"><button class="btn">Ouvrir son fil</button><button class="btn">Relancer…</button></div></div>
     <div class="ic"><div class="h">Passerelle<span class="st2 ok">branchée</span></div>
-      <div class="kv2"><span>Connecteur</span><span>relay:ledge (pull)</span><span>Personne</span><span>jde · par défaut</span><span>Dernier relevé</span><span>il y a 4 s</span><span>En attente</span><span>0 livraison</span></div></div>
+      <div class="kv2"><span>Connecteur</span><span>relay:ledge (pull)</span><span>Personne</span><span>ledge · par défaut</span><span>Dernier relevé</span><span>il y a 4 s</span><span>En attente</span><span>0 livraison</span></div><p>Aujourd'hui la personne par défaut est <code>jde</code> : la passerelle passe à <code>ledge</code> (<code>rig gateway human add ledge --default</code>, puis la liaison relay).</p></div>
     <div class="ic"><div class="h">tmux<span class="st2 ok">13 sessions</span></div>
       <div class="kv2"><span>Serveur</span><span>par défaut (OpenRig)</span><span>Scope</span><span>openrig-tmux-612241e8</span><span>Ledge</span><span>tmux -L ledge · séparé</span></div></div>
     <div class="ic"><div class="h">Machines<span class="st2 ok">2 joignables</span></div>

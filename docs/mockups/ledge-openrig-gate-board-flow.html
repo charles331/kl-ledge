@@ -433,7 +433,7 @@
       <span class="spill"><span class="dot"></span>Passerelle Ledge · relay (pull) · OpenRig 0.8.1</span>
       <span class="spill">en direct · dernier événement il y a 4 s</span>
       <span class="fill"></span>
-      <span class="spill">jde · personne par défaut</span>
+      <span class="spill">ledge · personne par défaut</span>
     </div>
   </div>
 </section>
@@ -444,7 +444,7 @@
   <p class="cap">La colonne vient de l'état OpenRig de la dernière ligne de la chaîne. Une carte change de colonne quand cet état change : elle passe en « À toi » quand une question l'attend, revient en « En cours » quand tu as répondu.</p>
   <div class="grid4">
     <div class="box" style="border-color:color-mix(in srgb,var(--coral) 45%,var(--line))"><h4 style="color:var(--coral)">À toi</h4>Quelqu'un attend ta réponse.<ul>
-      <li><b>Question / décision</b> : ligne vers <code>jde@external</code> (<code>humanIntent</code>), la ligne de travail bloquée dessus.</li>
+      <li><b>Question / décision</b> : ligne vers <code>ledge@external</code> (<code>humanIntent</code>), la ligne de travail bloquée dessus.</li>
       <li><b>Autorisation</b> : un siège arrêté sur une demande de permission (escalade).</li>
       <li><b>Choix d'équipe</b> : Max propose une équipe pour ta demande (tag <code>ledge-goal:</code>).</li></ul></div>
     <div class="box"><h4>En attente</h4>Le travail ne peut pas avancer, et ce n'est pas à toi d'agir.<ul>
@@ -459,7 +459,7 @@
       <li>Refusée ou annulée (<code>denied</code>, <code>canceled</code>) : barrée, avec la raison.</li>
       <li>« Masquer les livrées » libère la place.</li></ul></div>
   </div>
-  <div class="box" style="margin-top:12px"><h4>Une carte = un travail, pas une ligne de file</h4>Dans OpenRig, chaque passage de main crée une nouvelle ligne (<code>handoff-and-complete</code>), et chaque question est une ligne de plus adressée à <code>jde@external</code>. Ledge suit la chaîne (<code>handedOffTo</code>, <code>GET /api/queue/:id/lineage</code>) et montre <b>une carte par chaîne</b> ; une question est <b>attachée à la carte qu'elle bloque</b>. Une question qui ne bloque rien de connu a sa propre carte, dans « À toi ».</div>
+  <div class="box" style="margin-top:12px"><h4>Une carte = un travail, pas une ligne de file</h4>Dans OpenRig, chaque passage de main crée une nouvelle ligne (<code>handoff-and-complete</code>), et chaque question est une ligne de plus adressée à <code>ledge@external</code>. Ledge suit la chaîne (<code>handedOffTo</code>, <code>GET /api/queue/:id/lineage</code>) et montre <b>une carte par chaîne</b> ; une question est <b>attachée à la carte qu'elle bloque</b>. Une question qui ne bloque rien de connu a sa propre carte, dans « À toi ».</div>
 </section>
 
 <!-- 3 · Anatomy -->
@@ -516,10 +516,10 @@
           <div class="fld">Fini quand<div class="inp">L'export marche sur un mois de données, testé, PR ouverte et relue.</div></div>
           <div class="fld">Urgence et réveils<div class="seg"><span class="on">Normale</span><span>Urgente</span><span style="margin-left:8px" class="on">Me demander avant de lancer une équipe</span></div></div>
         </div>
-        <div class="dlg-f"><span>part de <span class="mono">jde@external</span> vers <span class="mono">coord-agent@ledge</span></span><span class="fill"></span><button class="btn">Annuler</button><button class="btn p">Envoyer</button></div>
+        <div class="dlg-f"><span>part de <span class="mono">ledge@external</span> vers <span class="mono">coord-agent@ledge</span></span><span class="fill"></span><button class="btn">Annuler</button><button class="btn p">Envoyer</button></div>
       </div>
       <div class="tech"><h4>Côté OpenRig</h4><ol>
-        <li><b>Ledge crée la ligne</b> : <code>POST /api/queue/create</code> (<code>rig queue create</code>) de <code>jde@external</code> vers le coordinateur <code>coord-agent@ledge</code> (aujourd'hui <code>operator-agent@kernel</code>), avec un <b>id stable</b> pour qu'un nouvel essai ne crée jamais de doublon (le contrat « but » de Ledge, <code>openrigGoals.ts</code>, le fait déjà), <code>--summary</code>, le corps (projet, branche, « fini quand »), <code>--tags project:hold</code>, <code>--priority</code>, et <code>--verify</code> pour savoir si Max a été réveillé.</li>
+        <li><b>Ledge crée la ligne</b> : <code>POST /api/queue/create</code> (<code>rig queue create</code>) de <code>ledge@external</code> vers le coordinateur <code>coord-agent@ledge</code> (aujourd'hui <code>operator-agent@kernel</code>), avec un <b>id stable</b> pour qu'un nouvel essai ne crée jamais de doublon (le contrat « but » de Ledge, <code>openrigGoals.ts</code>, le fait déjà), <code>--summary</code>, le corps (projet, branche, « fini quand »), <code>--tags project:hold</code>, <code>--priority</code>, et <code>--verify</code> pour savoir si Max a été réveillé.</li>
         <li><b>La carte apparaît tout de suite</b> en « En attente », avec le résultat du réveil (<code>verified</code>, <code>retained</code>, <code>failed</code>…). Un réveil raté ne perd rien : la ligne reste due ; Ledge propose « Réveiller Max ».</li>
         <li><b>Max propose une équipe</b> par une question adressée à toi, liée à ta demande (tag <code>ledge-goal:&lt;id&gt;</code>) : elle s'accroche à la carte, en corail. C'est la case « Me demander avant de lancer une équipe ».</li>
         <li><b>Sur ton oui</b>, Max lance le rig (<code>rig up</code>) puis passe la ligne à sa tête d'équipe (<code>handoff-and-complete</code>) : la carte passe en « En cours ». La tête d'équipe crée la mission et ses slices (<code>rig scope</code>) : la ligne de mission apparaît dans le tableau.</li>
@@ -587,7 +587,7 @@
         <li><b>La question arrive</b> par le relay : l'outbox (<code>GET /api/gateway/relay/outbox</code>) donne une enveloppe <code>{deliveryId, qitemId, intent, outcome, summary, body, replyRef}</code>. Ledge la stocke, puis l'accuse (<code>POST …/outbox/ack</code>) : livraison au moins une fois, Ledge dédoublonne par <code>deliveryId</code>.</li>
         <li><b>Ledge la rattache à sa carte</b> : la ligne de travail qui a <code>blockedOn</code> = ce <code>qitemId</code>, sinon <code>replyTo</code>, sinon le tag <code>ledge-goal:</code> ou <code>mission:</code>. Rien trouvé : carte à part, dans la colonne « À toi ».</li>
         <li><b>Les options</b> ne passent pas par le relay (texte seul) : Ledge les lit sur la ligne (<code>GET /api/apps/v1/requests/:id</code>, ou <code>/api/queue/:id</code>).</li>
-        <li><b>La réponse</b> part par l'app « ledge » : <code>POST /api/apps/v1/answers/:answerId</code> avec l'option ou le texte, attribuée à <code>jde@external</code>. Un nouvel essai ne crée pas de double réponse. Le relay entrant (<code>POST /api/gateway/relay/inbound</code>) sert de secours pour un texte libre si l'app est indisponible.</li>
+        <li><b>La réponse</b> part par l'app « ledge » : <code>POST /api/apps/v1/answers/:answerId</code> avec l'option ou le texte, attribuée à <code>ledge@external</code>. Un nouvel essai ne crée pas de double réponse. Le relay entrant (<code>POST /api/gateway/relay/inbound</code>) sert de secours pour un texte libre si l'app est indisponible.</li>
         <li><b>OpenRig débloque</b> : la question passe <code>done</code>, la ligne de Rex revient de <code>blocked</code> à <code>pending</code> avec un réveil. Ledge le voit sur le flux SSE et passe la carte en « remise » puis « a repris ».</li>
         <li><b>Deux écrans, une réponse</b> : si tu as déjà répondu ailleurs (Slack, TUI d'OpenRig), Ledge le voit (<code>answers[]</code>) et grise ses boutons au lieu de répondre deux fois.</li>
       </ol></div>
@@ -616,7 +616,7 @@
     </div>
     <div class="wire"><i></i>HTTP loopback<br>+ SSE<i></i></div>
     <div class="col"><h4>Daemon OpenRig (:7433)</h4>
-      <div class="mod"><b>Passerelle</b>fiche <code>jde</code> + lien <code>relay:ledge:…</code> (pull)</div>
+      <div class="mod"><b>Passerelle</b>fiche <code>ledge</code> + lien <code>relay:ledge:…</code> (pull)</div>
       <div class="mod"><b>App API</b><code>/api/apps/v1</code> needs-me, requests, answers</div>
       <div class="mod"><b>File</b><code>/api/queue/*</code>, lineage, SSE</div>
       <div class="mod"><b>Mission Control</b>annotate, route, handoff, hold, resolve</div>
@@ -635,8 +635,8 @@
       <li><code>openrig.unblock</code> : réveiller, réassigner, reprendre, annuler, avec la raison.</li>
       <li>Les réponses gardent le message existant de « À toi ».</li></ul></div>
     <div class="box"><h4>Brancher la passerelle</h4><ul>
-      <li>Ajouter le lien à la fiche : <code>rig gateway human set jde</code> avec <code>relay:ledge:file:&lt;.env 0600&gt;:primary:handle=jde</code>, mode <code>pull</code>.</li>
-      <li>Créer l'app : <code>POST /api/apps/v1/credentials</code> (<code>appId: ledge</code>, <code>actors: [jde@external]</code>, <code>job: human-answer</code>), jeton opérateur requis, jeton rendu une seule fois.</li>
+      <li>Ajouter le lien à la fiche : <code>rig gateway human set ledge</code> avec <code>relay:ledge:file:&lt;.env 0600&gt;:primary:handle=ledge</code>, mode <code>pull</code>.</li>
+      <li>Créer l'app : <code>POST /api/apps/v1/credentials</code> (<code>appId: ledge</code>, <code>actors: [ledge@external]</code>, <code>job: human-answer</code>), jeton opérateur requis, jeton rendu une seule fois.</li>
       <li>Redémarrer le daemon OpenRig (obligatoire après un changement de lien), sur ton clic, en suivant la procédure hors tmux.</li></ul></div>
     <div class="box"><h4>Ce qui reste fragile</h4><ul>
       <li><b>Étape déduite</b> : sans fichiers de mission, elle vient du rôle ; un rôle mal nommé la fausse.</li>
@@ -664,7 +664,7 @@
         <li><b>Lancé par OpenRig</b>, comme un siège normal : OpenRig le réveille quand une ligne lui arrive, le relance après un redémarrage, garde sa transcription. C'est ce qui rend la file fiable ; un agent hors d'OpenRig ne serait pas réveillé.</li>
         <li><b>Déclaré « agent receveur »</b> : <code>rig config set agents.operator_session coord-agent@ledge</code>. OpenRig lui envoie ce que le kernel recevait : réponses sans propriétaire, appairage d'une machine, Slack non routé.</li>
         <li><b>Visible dans Ledge</b> : son fil (à la place de celui de Max), son état dans la barre du tableau, sa ligne « Coordinateur » pour les demandes pas encore confiées à une équipe.</li>
-        <li><b>Nom</b> : Ledge, siège <code>coord-agent@ledge</code>. À ne pas confondre avec <code>ledge@external</code>, l'adresse sous laquelle le daemon Ledge écrit aujourd'hui à OpenRig : les deux restent distinctes dans la file.</li>
+        <li><b>Nom</b> : Ledge, siège <code>coord-agent@ledge</code>. À ne pas confondre avec la personne <code>ledge</code> (<code>ledge@external</code>) de la passerelle, par qui passent tes questions et tes réponses : l'une est un agent, l'autre ton adresse humaine.</li>
         <li><b>Runtime et modèle au choix</b> (D10) : Claude Code par défaut ; Max tourne aujourd'hui sur Codex.</li>
       </ul></div>
   </div>
@@ -796,7 +796,7 @@ const C = [
   { id: 'l5', m: 'm2', ph: 4, st: 'done', title: 'Saut de ligne des blocs', who: ['Lu','review@ledge-dev'], act: 'i', actT: 'livrée, relue par <b>Lu</b>', since: 'hier', path: [3,3], proofs: [['PR #155',''],['fusionnée','ok'],['revue ✓','ok']], thread: [['Pim','ag','hier','Corrigé et testé.'],['Lu','ag','hier','Relu : OK.']] },
 ];
 const LIN = {
-  h1: [['Toi','jde@external','Demande « Miniatures au premier scan »','09:10','done'],['Ledge','coord-agent@ledge','Confie à Hold · lot 1','09:12','done'],['Nova','orch-lead@hold-dev','Cadre la slice miniatures, passe au dev','09:20','done'],['Otto','dev-build@hold-dev','Implémente, ouvre la PR #12','11:40','done'],['Rex','review@hold-dev','Relit, teste, te demande la fusion','13:59','now'],['Livrée','—','Fusion et clôture','—','todo']],
+  h1: [['Toi','ledge@external','Demande « Miniatures au premier scan »','09:10','done'],['Ledge','coord-agent@ledge','Confie à Hold · lot 1','09:12','done'],['Nova','orch-lead@hold-dev','Cadre la slice miniatures, passe au dev','09:20','done'],['Otto','dev-build@hold-dev','Implémente, ouvre la PR #12','11:40','done'],['Rex','review@hold-dev','Relit, teste, te demande la fusion','13:59','now'],['Livrée','—','Fusion et clôture','—','todo']],
 };
 const lin = c => LIN[c.id] || [['Ledge','coord-agent@ledge','Confie la tâche','—','done'], ...Array.from({length: c.path[0]-1}, (_, i) => i === c.path[0]-2 ? [c.who[0], c.who[1], 'Tient la ligne', c.since, 'now'] : ['…','—','Passage de main','—','done']), ['Livrée','—','Clôture','—','todo']];
 let sel = null, tab = 'fil', mode = 'answer', filt = 'all';
@@ -867,7 +867,7 @@ function drawer(c) {
 
 const S = [
   ['act-w','Travaille', { st: 'run', act: 'w', actT: '<b>Pim</b> écrit le correctif', since: '4 min' }, null, 'Rien à faire. Le point pulse.', 'activity = working (rig ps --nodes)'],
-  ['act-n','T\'attend : question', { st: 'mine', act: 'n', actT: '<b>Rex</b> t\'attend', since: '3 min' }, ['mine','i-hand','<b>Fusionner la PR #12 ?</b>'], 'Colonne « À toi », île.', 'ligne → jde@external, humanIntent=decision ; sa ligne de travail blocked, blockedOn = la question'],
+  ['act-n','T\'attend : question', { st: 'mine', act: 'n', actT: '<b>Rex</b> t\'attend', since: '3 min' }, ['mine','i-hand','<b>Fusionner la PR #12 ?</b>'], 'Colonne « À toi », île.', 'ligne → ledge@external, humanIntent=decision ; sa ligne de travail blocked, blockedOn = la question'],
   ['act-n','T\'attend : autorisation', { st: 'mine', act: 'n', actT: '<b>Codex</b> attend une autorisation', since: '4 min' }, ['mine','i-lock','<b>git push origin fix/voice-label</b>'], 'Corail, étiquette « autorisation ».', 'needs-input {count, reason: permission prompt} + escalade ; seat status = permission_stop'],
   ['act-i','Attend une autre ligne', { st: 'blk', act: 'i', actT: '<b>Ada</b> à l\'invite', since: '40 min' }, ['blk','i-link','Attend <b>Miniatures…</b>, qui t\'attend'], 'Ambre. Si le bout de la chaîne est à toi, il le dit.', 'state = blocked, blockedOn = <qitemId> ; Ledge suit jusqu\'au bout'],
   ['act-i','Attend, comme prévu (HELD)', { st: 'held', act: 'i', actT: '<b>Lu</b> attend', since: '6 min' }, ['held','i-clock','Attend <b>la CI</b> · réveil 14:30'], 'Bleu, calme : rien à faire.', 'blocked on external:<quoi> --wake-after ; rig view show held'],
@@ -912,10 +912,10 @@ function ub() {
     <div class="mini-act" style="margin-bottom:8px">${btns.map((b,i) => `<button class="${i?'':'p'}">${b}</button>`).join('')}</div>${p}<div class="src" style="margin-top:8px;font:10.5px 'Geist Mono',monospace;background:var(--side);padding:5px 7px;border-radius:6px;color:var(--ink2)">${esc(t)}</div></div>`).join('');
 }
 function seq() {
-  const A = [['Rex','review@hold-dev'],['OpenRig','daemon :7433'],['Daemon Ledge','openrigGate'],['Ledge Desktop','tableau, île'],['Toi','jde@external']];
+  const A = [['Rex','review@hold-dev'],['OpenRig','daemon :7433'],['Daemon Ledge','openrigGate'],['Ledge Desktop','tableau, île'],['Toi','ledge@external']];
   const X = i => (i * 20 + 10);
   const M2 = [
-    [0,1,'queue create → jde@external (question) + block sa ligne',0],
+    [0,1,'queue create → ledge@external (question) + block sa ligne',0],
     [1,1,'règles de livraison : notify',0],
     [2,1,'GET relay/outbox (pull)',0],
     [1,2,'enveloppe {deliveryId, qitemId, …}',0],
