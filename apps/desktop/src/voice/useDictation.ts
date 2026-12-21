@@ -103,6 +103,8 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   /** What holds the session open: the shortcut or the mic button held down; null in toggle mode or once stopped. */
   const held = useRef<'key' | 'mic' | null>(null);
   const stopped = useRef(false);
+  /** The final pass of this session began: an idle after it with no final means the session ended without text. */
+  const transcribing = useRef(false);
   const pendingCaret = useRef<number | null>(null);
   /** Counts the finals that ask for a submit; the submit runs once the render carrying the final text is committed. */
   const [submits, setSubmits] = useState(0);
@@ -142,6 +144,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
     if (owner === me) owner = null;
     held.current = null;
     stopped.current = false;
+    transcribing.current = false;
     setSession(false);
     setPartial({ stable: '', tail: '' });
   };
@@ -162,6 +165,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
     written.current = value;
     owner = me;
     stopped.current = false;
+    transcribing.current = false;
     setPartial({ stable: '', tail: '' });
     setSession(true);
     voiceStart();
@@ -218,11 +222,12 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
   // The shell's listeners are set once; they reach this render's handlers through the ref.
   /**
    * A session that ends with no final text (a lost microphone, dictation turned off) leaves the field as it was. Once
-   * stopped, only a final or an error ends it: the first model load reports idle when the key was released before it
-   * finished, and the final pass still follows.
+   * stopped, an idle ends it only after the final pass began (the shell sends the final before that idle): the first
+   * model load also reports idle when the key was released before it finished, and the final pass still follows.
    */
   const onState = (phase: string) => {
-    if (phase === 'error' || (phase === 'idle' && !stopped.current)) restore();
+    if (phase === 'transcribing') transcribing.current = true;
+    else if (phase === 'error' || (phase === 'idle' && (!stopped.current || transcribing.current))) restore();
   };
 
   const handlers = useRef({ showPartial, insertFinal, onState });
@@ -239,6 +244,13 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, opts:
       if (owner === me) { voiceCancel(); owner = null; }
     };
   }, [me]);
+
+  // Dictation turned off (or gone) ends this field's session whatever stage it was at, as no event may follow.
+  useEffect(() => {
+    if (state !== 'off' || owner !== me || !range.current) return;
+    voiceCancel();
+    restore();
+  });
 
   useEffect(() => {
     const onKeyUp = (e: globalThis.KeyboardEvent) => { if (held.current === 'key' && isComboKey(combo, e)) end(); };

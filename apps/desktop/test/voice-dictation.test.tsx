@@ -197,6 +197,37 @@ describe('useDictation', () => {
     expect(dict.reply!.state).toBe('idle');
   });
 
+  it('a stopped session whose final pass ends with only idle restores the field and frees the mic', async () => {
+    const a = await mount('Bonjour', 'reply');
+    const b = await mount('B', 'launch');
+    a.focus();
+    ctrlSpace(a);
+    emit('partial', { stable: 'relance', tail: '' });
+    release();
+    emit('state', { phase: 'transcribing' });
+    emit('state', { phase: 'idle' });
+    expect(a.value).toBe('Bonjour');
+    expect(dict.reply!.state).toBe('idle');
+    b.focus();
+    ctrlSpace(b);
+    expect(bridge.voiceStart).toHaveBeenCalledTimes(2);
+  });
+
+  it('turning dictation off while stopped and still loading restores the field', async () => {
+    const el = await mount('Bonjour');
+    ctrlSpace(el);
+    emit('state', { phase: 'loading' });
+    emit('partial', { stable: 'relance', tail: '' });
+    release();
+    act(() => setDictationPrefs({ enabled: false }));
+    expect(el.value).toBe('Bonjour');
+    expect(dict.reply!.state).toBe('off');
+    act(() => setDictationPrefs({ enabled: true }));
+    emit('state', { phase: 'idle' });
+    ctrlSpace(el);
+    expect(bridge.voiceStart).toHaveBeenCalledTimes(2);
+  });
+
   it('an idle before any release ends the session and restores the field', async () => {
     const el = await mount('Bonjour');
     ctrlSpace(el);
