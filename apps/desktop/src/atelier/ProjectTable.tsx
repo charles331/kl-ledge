@@ -1,4 +1,4 @@
-import { Fragment, useState, type CSSProperties, type DragEvent, type JSX, type MouseEvent } from 'react';
+import { Fragment, memo, useRef, useState, type CSSProperties, type DragEvent, type JSX, type MouseEvent } from 'react';
 import { PROJECT_COLORS, labelledName, type Project, type Session } from '@ledge/protocol';
 import { botState } from '@ledge/ui/bots/poseFor';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
@@ -83,6 +83,39 @@ function TableTop({ sheets, length }: { sheets: Sheet[]; length: number }): JSX.
   );
 }
 
+/** What a seat does; see ProjectTable's `api`. */
+interface SeatApi {
+  open(e: MouseEvent<HTMLElement>, id: string): void;
+  menu(s: Session, e: MouseEvent<HTMLElement>): void;
+  drag(s: Session): ReturnType<NonNullable<ProjectTableProps['seatDrag']>>;
+}
+
+/** A main agent's seat at the table and its « … ». Memo: a daemon push redraws only the seats whose session or place changed,
+ *  where it redrew every seat of every table (#126). */
+const Seat = memo(function Seat({ s, side, left, moreLeft, n, seated, focused, menuOpen, paused, api }: {
+  s: Session; side: Side; left: string; moreLeft: string; n: number; seated: boolean; focused: boolean; menuOpen: boolean; paused: boolean; api: SeatApi;
+}): JSX.Element {
+  const { t } = useI18n();
+  const state = botState(s);
+  return (
+    <>
+      <button style={{ left }} data-agent={s.id} aria-label={t.atelier.seat(s.name, taskOf(s), machineOf(s))} onClick={e => api.open(e, s.id)} onContextMenu={e => api.menu(s, e)}
+        {...api.drag(s)}
+        className={cls('agent-seat', `place-${side}`, seated && 'just-seated', focused && 'keyboard-selected', s.offline ? 'seat-offline' : state === 'working' && 'seat-working')}>
+        <SessionBot session={s} size={64} paused={paused} />
+        <strong><span className="seat-name" title={labelledName(s)}><SessionName session={s} /></span>{n >= 1 && n <= 9 && <span className="seat-shortcut">Alt {n}</span>}</strong>
+        {s.rig && <span className="seat-rig-tag"><RigTag session={s} /></span>}
+        <span className="seat-machine" title={seatLine(s, machineOf(s))}>{s.rig?.role ?? machineOf(s)}</span>
+        <StateBadge state={state} offline={!!s.offline} />
+      </button>
+      <button type="button" className={cls('seat-more', `place-${side}`)} style={{ left: moreLeft }} aria-label={t.manage.menu.label(s.name)} title={t.manage.menu.more}
+        aria-haspopup="menu" aria-expanded={menuOpen} onClick={e => api.menu(s, e)}>
+        <Icon d={[]} fill={SHELL_ICONS.dots} size={13} />
+      </button>
+    </>
+  );
+});
+
 /** One project's table in the atelier (observatory.tsx, `project-room` in atelier mode): the rug with its label and
  *  « +N », the plants, the chairs, the table with its sheets and post-its, the seats and the sub-agents at the ends. */
 export function ProjectTable({ project, mains, order, helpers, seats: maxSeats, paused, isolated, focusedId, seated, dispatch, filing, actions, menuId, onMenu, table, seatDrag, tableDrop }: ProjectTableProps): JSX.Element {
@@ -100,6 +133,14 @@ export function ProjectTable({ project, mains, order, helpers, seats: maxSeats, 
   const finished = mains.filter(s => s.state === 'exited' && !s.offline);
   const showProject = () => dispatch({ type: 'home', project: id });
 
+  const live = useRef({ dispatch, onMenu, seatDrag });
+  live.current = { dispatch, onMenu, seatDrag };
+  // One object for the table's whole life, reading its latest props when called: it never makes a seat draw again.
+  const api = useRef<SeatApi>({
+    open: (e, id) => live.current.dispatch(openClick(id, e)),
+    menu: (s, e) => live.current.onMenu(s, e),
+    drag: s => live.current.seatDrag?.(s)
+  }).current;
   const bot = (s: Session, size: number) => <SessionBot session={s} size={size} paused={paused} />;
   const helperBot = (h: Session['helpers'][number], parent: Session, size: number) => <HelperBot helper={h} parent={parent} size={size} paused={paused} />;
 
@@ -166,27 +207,10 @@ export function ProjectTable({ project, mains, order, helpers, seats: maxSeats, 
         <div className="worktable" aria-hidden="true" style={{ left: at(0), right: 'auto', width: length }}>
           <TableTop length={length} sheets={sheets} />
         </div>
-        {seats.map(({ session: s, x, side }) => {
-          const n = order.findIndex(o => o.id === s.id) + 1;
-          const state = botState(s);
-          return (
-            <Fragment key={s.id}>
-            <button style={{ left: at(x - 56) }} data-agent={s.id} aria-label={t.atelier.seat(s.name, taskOf(s), machineOf(s))} onClick={e => dispatch(openClick(s.id, e))} onContextMenu={e => onMenu(s, e)}
-              {...seatDrag?.(s)}
-              className={cls('agent-seat', `place-${side}`, seated === s.id && 'just-seated', focusedId === s.id && 'keyboard-selected', s.offline ? 'seat-offline' : state === 'working' && 'seat-working')}>
-              {bot(s, 64)}
-              <strong><span className="seat-name" title={labelledName(s)}><SessionName session={s} /></span>{n >= 1 && n <= 9 && <span className="seat-shortcut">Alt {n}</span>}</strong>
-              {s.rig && <span className="seat-rig-tag"><RigTag session={s} /></span>}
-              <span className="seat-machine" title={seatLine(s, machineOf(s))}>{s.rig?.role ?? machineOf(s)}</span>
-              <StateBadge state={state} offline={!!s.offline} />
-            </button>
-            <button type="button" className={cls('seat-more', `place-${side}`)} style={{ left: at(x + 56 - 30) }} aria-label={t.manage.menu.label(s.name)} title={t.manage.menu.more}
-              aria-haspopup="menu" aria-expanded={menuId === s.id} onClick={e => onMenu(s, e)}>
-              <Icon d={[]} fill={SHELL_ICONS.dots} size={13} />
-            </button>
-            </Fragment>
-          );
-        })}
+        {seats.map(({ session: s, x, side }) => (
+          <Seat key={s.id} s={s} side={side} left={at(x - 56)} moreLeft={at(x + 56 - 30)} n={order.findIndex(o => o.id === s.id) + 1}
+            seated={seated === s.id} focused={focusedId === s.id} menuOpen={menuId === s.id} paused={paused} api={api} />
+        ))}
         {ends.map(({ helper: h, parent, end, slot, count }) => (
           <button key={`${parent.id}:${h.id}`} style={{ left: end === 'left' ? at(-70) : at(length + 8), right: 'auto', top: count > 1 ? (slot ? 232 : 126) : undefined }}
             className={`agent-seat helper-seat end-${end}`} aria-label={t.atelier.helperSeat(h.kind, parent.name, h.task)} title={h.task} onClick={() => dispatch({ type: 'open', id: parent.id, helper: h.id })}>

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction, type JSX, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type DragEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction, type JSX, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type DragEvent } from 'react';
 import { contextShare, liveHelpers, SESSION_LABEL_MAX, type Helper, type Projects, type Session } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import type { Filing } from '../../atelier/filing';
@@ -155,6 +155,79 @@ function shortWhen(iso: string, units: { min: string; h: string; d: string }, no
 /** A session that ended: with the eye pressed, it hides behind « +N terminées » until that row is opened. */
 const isEnded = (s: Session): boolean => s.state === 'exited';
 
+/** What a row does, the same object for the tree's whole life: it reads the tree's latest props and reorder state when called,
+ *  so a row whose session did not change keeps equal props and is not drawn again (#126). */
+interface RowApi {
+  open(e: MouseEvent<HTMLElement>, s: Session, helper?: Helper): void;
+  menu(id: string, e: MouseEvent<HTMLElement>): void;
+  flipKids(id: string): void;
+  renamed(label: string | null, treeKey: string): void;
+  clock(s: Session): void;
+  terminal(s: Session): void;
+  archive(id: string): void;
+  dragStart(e: DragEvent<HTMLElement>, id: string): void;
+  dragEnd(): void;
+  dragOver(e: DragEvent<HTMLElement>, id: string): void;
+  drop(e: DragEvent<HTMLElement>, id: string): void;
+}
+
+/** An agent's row (a principal, or one of its subagents with `helper`). Memo: a daemon push redraws only the rows whose session,
+ *  place or state in the tree changed, where it redrew all of them (#126). `when` is its « 12 min », worked out by the tree
+ *  on each of its renders, so the row is drawn again the moment its own label changes, as when the tree drew every row. */
+const AgentRow = memo(function AgentRow({ s, helper, depth, treeKey, selected, picked, editing, open, tabIndex, canDrag, lifted, mark, skin, byBranch, near, clockTip, when, api }: {
+  s: Session; helper: Helper | undefined; depth: number; treeKey: string; selected: boolean; picked: boolean;
+  editing: { session: Session; outdated: string | null } | null; open: boolean; tabIndex: number; canDrag: boolean; lifted: boolean;
+  mark: 'before' | 'after' | null; skin: boolean; byBranch: boolean; near: number | undefined; clockTip: string | undefined; when: string; api: RowApi;
+}): JSX.Element {
+  const { t } = useI18n();
+  const subs = helper ? [] : liveHelpers(s);
+  const name = helper ? helper.kind : s.name;
+  const task = helper ? helper.task : taskOf(s);
+  const waiting = helper ? helperNeeds(s, helper) : !s.offline && (s.state === 'waiting_permission' || s.state === 'waiting_input' || s.state === 'error');
+  // Issue #1: an available session with work in the background (its ring, its tip), the subagents at work, its newest command.
+  const bg = helper ? undefined : restingWithWork(s);
+  const atWork = helper ? 0 : kidsAtWork(s);
+  const cmd = helper || s.offline || isEnded(s) ? undefined : newestCommand(s.background ?? []);
+  const bgTip = !bg ? undefined : bg.subagents > 0 ? t.side.bgTip.kids(bg.subagents) : bg.commands.length ? t.side.bgTip.command(bg.commands.at(-1)!.label) : undefined;
+  const timeClass = s.offline ? undefined : helper
+    ? (helper.state === 'waiting_permission' ? 't-approval' : helper.state === 'waiting_input' ? 't-question' : helper.state === 'error' ? 't-error' : undefined)
+    : (s.state === 'waiting_permission' ? 't-approval' : s.state === 'waiting_input' ? 't-question' : s.state === 'error' ? 't-error' : undefined);
+  const clock = clockTip ? { tip: clockTip, onClick: () => api.clock(s) } : null;
+  return (
+      <div role="treeitem" aria-level={depth + 1} aria-expanded={subs.length > 0 ? open : undefined}
+        aria-selected={selected} aria-current={selected ? 'true' : undefined}
+        className={cls('st-row st-agent', (selected || !!editing) && 'sel', !helper && picked && 'picked', !helper && isEnded(s) && 'done', s.offline && 'off', !!helper && 'helper',
+          !helper && canDrag && 'st-grab', lifted && 'st-lifted', mark && `st-mark-${mark}`)}
+        style={{ '--d': depth } as CSSProperties}
+        {...(!helper && canDrag && !editing ? {
+          draggable: true,
+          onDragStart: (e: DragEvent<HTMLElement>) => api.dragStart(e, s.id),
+          onDragEnd: () => api.dragEnd(),
+          onDragOver: (e: DragEvent<HTMLElement>) => api.dragOver(e, s.id),
+          onDrop: (e: DragEvent<HTMLElement>) => api.drop(e, s.id)
+        } : {})}
+        onContextMenu={helper ? undefined : e => api.menu(s.id, e)}>
+        {!helper && canDrag && <Grip title={t.side.reorder.grip} />}
+        {subs.length > 0 ? <Chevron open={open} label={open ? t.side.foldKids(name) : t.side.unfoldKids(name)} onClick={() => api.flipKids(s.id)} /> : <span className="st-gap" />}
+        <span className="st-bot"><ProviderLogo provider={providerOf(s.tool)} size={14} />{bg && <span className="st-bg-ring" aria-hidden="true" />}</span>
+        {/* No « Name, » label: boot() and the title bar find the atelier seat with /^Name,/. */}
+        {editing ? <RenameField session={s} outdated={editing.outdated} onDone={label => api.renamed(label, treeKey)} /> :
+        <button type="button" className="st-main" data-tree-key={treeKey} tabIndex={tabIndex} title={bgTip} onClick={e => api.open(e, s, helper)}>
+          <strong><span className="st-aname">{helper ? name : <SessionName session={s} />}</span>{!helper && <RoutineClock of={clock} />}{!helper && <AutoMark session={s} />}{!helper && <RigTag session={s} />}{!helper && !byBranch && <BranchTag session={s} />}{!helper && near !== undefined && <CtxSignal session={s} near={near} />}</strong>{task && <span>{task}</span>}
+          {cmd && <span className="st-bgcmd"><Icon d={SHELL_ICONS.terminal} size={11} /><span>{cmd.label} · {t.side.background}{cmd.others > 0 ? ` +${cmd.others}` : ''}</span></span>}
+        </button>}
+        {subs.length > 0 && !open && <span className={cls('st-kids', atWork > 0 && 'on')} title={atWork > 0 ? t.side.kidsWorking(subs.length, atWork) : t.side.kids(subs.length)}>
+          {atWork > 0 && <i className="st-kids-spin" aria-hidden="true" />}{subs.length}</span>}
+        <span className={cls('st-time', waiting && timeClass)}>{skin && waiting && !helper && !s.offline ? <span className="at-tag">{t.side.waitTag[s.state === 'waiting_permission' ? 'approval' : s.state === 'waiting_input' ? 'question' : 'error']}</span> : s.offline ? t.side.offline : when}</span>
+        <span className="st-acts">
+          <button type="button" tabIndex={-1} aria-label={t.side.terminalOne(name)} title="Terminal · T" onClick={() => api.terminal(s)}><Icon d={SHELL_ICONS.terminal} size={13} /></button>
+          {!helper && <button type="button" tabIndex={-1} aria-label={t.side.archiveOne(s.name)} title={`${t.manage.menu.archive} · E`} onClick={() => api.archive(s.id)}><Icon d={SHELL_ICONS.archive} size={13} /></button>}
+          {!helper && <button type="button" tabIndex={-1} aria-label={t.side.manageOne(s.name)} aria-haspopup="menu" title={t.manage.menu.more} onClick={e => api.menu(s.id, e)}><Icon d={[]} fill={SHELL_ICONS.dots} size={13} /></button>}
+        </span>
+      </div>
+  );
+});
+
 /** Project, then branch when the project has several, then session, then subagents.
  *  One branch folds into the project. The eye (docs/mockups/ledge-projects-eye.html): pressed, the projects with a live agent
  *  (`groups`, the others counted in `hiddenProjects`), their ended sessions behind « +N terminées »; released, every project, all open. */
@@ -285,6 +358,33 @@ export function Tree(p: {
   const latest = useRef(p);
   latest.current = p;
   nav.current = new Map();
+  // The rows' actions read the tree as it is when they run (its props, the reorder's mark), through `live`: one object for the
+  // tree's whole life, so it never makes a row draw again.
+  const live = useRef({ p, ro, kids, menuOn: (_t: MenuTarget, _e: MouseEvent<HTMLElement>) => {}, keepFocus, half });
+  const api = useRef<RowApi>({
+    open: (e, s, helper) => {
+      const q = live.current.p, mod = e.ctrlKey || e.metaKey;
+      if (!helper && q.onOpenRight && mod) q.onOpenRight(s.id);
+      else if (!helper && q.onPick && (q.onOpenRight ? e.shiftKey : mod)) q.onPick(s.id);
+      else if (helper) q.onOpen(s.id, helper.id); else q.onOpen(s.id);
+    },
+    menu: (id, e) => live.current.menuOn({ kind: 'session', id }, e),
+    flipKids: id => flip(live.current.kids, setKids, id),
+    renamed: (label, treeKey) => { if (!live.current.p.onRenamed?.(label)) live.current.keepFocus(treeKey); },
+    clock: s => live.current.p.clock?.(s)?.onClick(),
+    terminal: s => live.current.p.onTerminal(s),
+    archive: id => live.current.p.onArchive([id]),
+    dragStart: (e, id) => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; live.current.ro.setDragged({ kind: 'session', id }); },
+    dragEnd: () => { const r = live.current.ro; r.setDragged(null); r.setMark(null); r.setFileOver(null); },
+    dragOver: (e, id) => {
+      const r = live.current.ro;
+      if (!r.accepts('session', id)) { if (r.mark) r.setMark(null); return; }
+      e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+      const after = live.current.half(e);
+      if (r.mark?.id !== id || r.mark.after !== after) r.setMark({ id, after });
+    },
+    drop: (e, id) => { const r = live.current.ro; if (!r.accepts('session', id) || !r.mark) return; e.preventDefault(); r.drop(r.mark); }
+  }).current;
 
   const reveal = (key: string) => {
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -365,6 +465,8 @@ export function Tree(p: {
     if (done) { e.preventDefault(); e.stopPropagation(); }
   };
 
+  live.current = { p, ro, kids, menuOn, keepFocus, half };
+
   const agentRows = (s: Session, depth: number, parentKey: string, helper?: Helper): ReactNode[] => {
     // Issue #47: a finished subagent leaves the tree (the session's thread keeps it).
     const subs = helper ? [] : liveHelpers(s);
@@ -375,52 +477,12 @@ export function Tree(p: {
     if (!helper) nav.current.set(s.id, { toggle, open, parent: parentKey, session: s, target: { kind: 'session', id: s.id } });
     else nav.current.set(treeKey, { parent: s.id });
     const selected = !helper && p.current === s.id;
-    const name = helper ? helper.kind : s.name;
-    const task = helper ? helper.task : taskOf(s);
-    const waiting = helper ? helperNeeds(s, helper) : !s.offline && (s.state === 'waiting_permission' || s.state === 'waiting_input' || s.state === 'error');
-    // Issue #1: an available session with work in the background (its ring, its tip), the subagents at work, its newest command.
-    const bg = helper ? undefined : restingWithWork(s);
-    const atWork = helper ? 0 : kidsAtWork(s);
-    const cmd = helper || s.offline || isEnded(s) ? undefined : newestCommand(s.background ?? []);
-    const bgTip = !bg ? undefined : bg.subagents > 0 ? t.side.bgTip.kids(bg.subagents) : bg.commands.length ? t.side.bgTip.command(bg.commands.at(-1)!.label) : undefined;
-    const timeClass = s.offline ? undefined : helper
-      ? (helper.state === 'waiting_permission' ? 't-approval' : helper.state === 'waiting_input' ? 't-question' : helper.state === 'error' ? 't-error' : undefined)
-      : (s.state === 'waiting_permission' ? 't-approval' : s.state === 'waiting_input' ? 't-question' : s.state === 'error' ? 't-error' : undefined);
     const editing = !helper && p.renaming?.session.id === s.id ? p.renaming : null;
+    const mark = !helper && ro.mark?.id === s.id ? (ro.mark.after ? 'after' : 'before') : null;
     const row = (
-      <div key={treeKey} role="treeitem" aria-level={depth + 1} aria-expanded={subs.length > 0 ? open : undefined}
-        aria-selected={selected} aria-current={selected ? 'true' : undefined}
-        className={cls('st-row st-agent', (selected || !!editing) && 'sel', !helper && p.picked.has(s.id) && 'picked', !helper && isEnded(s) && 'done', s.offline && 'off', !!helper && 'helper',
-          !helper && canDrag && 'st-grab', ro.dragged?.kind === 'session' && ro.dragged.id === s.id && 'st-lifted',
-          !helper && ro.mark?.id === s.id && (ro.mark.after ? 'st-mark-after' : 'st-mark-before'))}
-        style={{ '--d': depth } as CSSProperties}
-        {...(!helper && canDrag && !editing ? {
-          draggable: true,
-          onDragStart: (e: DragEvent<HTMLElement>) => { e.dataTransfer.setData('text/plain', s.id); e.dataTransfer.effectAllowed = 'move'; ro.setDragged({ kind: 'session', id: s.id }); },
-          onDragEnd: () => { ro.setDragged(null); ro.setMark(null); ro.setFileOver(null); },
-          onDragOver: (e: DragEvent<HTMLElement>) => { if (!ro.accepts('session', s.id)) { if (ro.mark) ro.setMark(null); return; } e.preventDefault(); e.dataTransfer.dropEffect = 'move'; const after = half(e); if (ro.mark?.id !== s.id || ro.mark.after !== after) ro.setMark({ id: s.id, after }); },
-          onDrop: (e: DragEvent<HTMLElement>) => { if (!ro.accepts('session', s.id) || !ro.mark) return; e.preventDefault(); ro.drop(ro.mark); }
-        } : {})}
-        onContextMenu={helper ? undefined : e => menuOn({ kind: 'session', id: s.id }, e)}>
-        {!helper && canDrag && <Grip title={t.side.reorder.grip} />}
-        {toggle ? <Chevron open={open} label={open ? t.side.foldKids(name) : t.side.unfoldKids(name)} onClick={toggle} /> : <span className="st-gap" />}
-        <span className="st-bot"><ProviderLogo provider={providerOf(s.tool)} size={14} />{bg && <span className="st-bg-ring" aria-hidden="true" />}</span>
-        {/* No « Name, » label: boot() and the title bar find the atelier seat with /^Name,/. */}
-        {editing ? <RenameField session={s} outdated={editing.outdated} onDone={label => { if (!p.onRenamed?.(label)) keepFocus(treeKey); }} /> :
-        <button type="button" className="st-main" data-tree-key={treeKey} tabIndex={tabOf(treeKey)} title={bgTip}
-          onClick={e => { const mod = e.ctrlKey || e.metaKey; if (!helper && p.onOpenRight && mod) p.onOpenRight(s.id); else if (!helper && p.onPick && (p.onOpenRight ? e.shiftKey : mod)) p.onPick(s.id); else if (helper) p.onOpen(s.id, helper.id); else p.onOpen(s.id); }}>
-          <strong><span className="st-aname">{helper ? name : <SessionName session={s} />}</span>{!helper && <RoutineClock of={p.clock?.(s)} />}{!helper && <AutoMark session={s} />}{!helper && <RigTag session={s} />}{!helper && !p.byBranch && <BranchTag session={s} />}{!helper && p.near !== undefined && <CtxSignal session={s} near={p.near} />}</strong>{task && <span>{task}</span>}
-          {cmd && <span className="st-bgcmd"><Icon d={SHELL_ICONS.terminal} size={11} /><span>{cmd.label} · {t.side.background}{cmd.others > 0 ? ` +${cmd.others}` : ''}</span></span>}
-        </button>}
-        {subs.length > 0 && !open && <span className={cls('st-kids', atWork > 0 && 'on')} title={atWork > 0 ? t.side.kidsWorking(subs.length, atWork) : t.side.kids(subs.length)}>
-          {atWork > 0 && <i className="st-kids-spin" aria-hidden="true" />}{subs.length}</span>}
-        <span className={cls('st-time', waiting && timeClass)}>{skin && waiting && !helper && !s.offline ? <span className="at-tag">{t.side.waitTag[s.state === 'waiting_permission' ? 'approval' : s.state === 'waiting_input' ? 'question' : 'error']}</span> : s.offline ? t.side.offline : shortWhen(s.lastActivityAt, t.list.when.units, t.list.when.now)}</span>
-        <span className="st-acts">
-          <button type="button" tabIndex={-1} aria-label={t.side.terminalOne(name)} title="Terminal · T" onClick={() => p.onTerminal(s)}><Icon d={SHELL_ICONS.terminal} size={13} /></button>
-          {!helper && <button type="button" tabIndex={-1} aria-label={t.side.archiveOne(s.name)} title={`${t.manage.menu.archive} · E`} onClick={() => p.onArchive([s.id])}><Icon d={SHELL_ICONS.archive} size={13} /></button>}
-          {!helper && <button type="button" tabIndex={-1} aria-label={t.side.manageOne(s.name)} aria-haspopup="menu" title={t.manage.menu.more} onClick={e => menuOn({ kind: 'session', id: s.id }, e)}><Icon d={[]} fill={SHELL_ICONS.dots} size={13} /></button>}
-        </span>
-      </div>
+      <AgentRow key={treeKey} s={s} helper={helper} depth={depth} treeKey={treeKey} selected={selected} picked={!helper && p.picked.has(s.id)}
+        editing={editing} open={open} tabIndex={tabOf(treeKey)} canDrag={canDrag} lifted={ro.dragged?.kind === 'session' && ro.dragged.id === s.id}
+        mark={mark} skin={skin} byBranch={p.byBranch} near={p.near} clockTip={helper ? undefined : p.clock?.(s)?.tip} when={shortWhen(s.lastActivityAt, t.list.when.units, t.list.when.now)} api={api} />
     );
     return [row, ...(open ? subs.flatMap(h => agentRows(s, depth + 1, s.id, h)) : [])];
   };
