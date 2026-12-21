@@ -22,7 +22,7 @@ Talk to the owner in French. Code, comments, commit messages and these files sta
 | `apps/desktop/src-tauri` | `ledge-desktop` | The Tauri shell. Member of the Cargo workspace |
 | `openrig/` | | The `ledge-dev` rig spec. Not a package. See below |
 | `scripts/`, `test/` | | Release scripts and their vitest files (`vitest.scripts.config.ts`) |
-| `docs/` | | Specs, plans, mockups, the tour |
+| `docs/` | | `adr/` (architecture decisions), `recette/` (tests by hand on the owner's machine), `contracts/` (phone↔daemon contracts), `guides/` (the user guide, multi-machine), `ide-workspace/`, `superpowers/{specs,plans}`, `mockups/`, `whats-up/`, the tour |
 
 Workspace: `pnpm-workspace.yaml` (`packages/*`, `apps/*`). Package manager is `pnpm@10.12.1` (`packageManager` in the root `package.json`). Internal packages (`protocol`, `fleet`, `ui`, `seal`, `mobile`) are private and stay at `0.1.0`. `pnpm version:set` does not stamp them: they ship only inside a released artifact, which carries the version (`CONTRIBUTING.md`, `scripts/set-version.mjs`).
 
