@@ -172,9 +172,11 @@ impl Listener {
     }
 
     /// Only a pass that hears something commits, so while passes keep failing (or hear only silence) the oldest
-    /// uncommitted audio is dropped: Whisper would choke on more than its 30 s window.
+    /// uncommitted audio is dropped: Whisper would choke on more than its 30 s window. The words already shown are
+    /// committed first, as a long pass does, so they stay in the final text; those heard again are stripped later.
     fn drop_stale(&mut self, buffer: &[f32]) {
         if buffer.len().saturating_sub(self.start) > MAX_UNCOMMITTED {
+            self.committed = join(&self.committed, &std::mem::take(&mut self.prev));
             self.start = buffer.len() - MAX_UNCOMMITTED;
         }
     }
@@ -378,6 +380,21 @@ mod tests {
             })
         );
         assert_eq!(*f.lens.lock().unwrap().last().unwrap(), 26 * SAMPLE_RATE);
+    }
+
+    #[test]
+    fn words_shown_before_failing_passes_stay_in_the_final_text() {
+        let f = Fake::new(&["relance les tests"]);
+        let mut l = listener(&f);
+        l.tick(&speech(10));
+        assert_eq!(l.tick(&speech(30)), None);
+        f.script.lock().unwrap().push("vitest");
+        assert_eq!(
+            l.finish(&speech(31)),
+            Ok(ListenEvent::Final {
+                text: "relance les tests vitest".into()
+            })
+        );
     }
 
     #[test]

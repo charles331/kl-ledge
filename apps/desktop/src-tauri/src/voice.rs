@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use ledge_voice::{
@@ -19,6 +19,8 @@ use serde_json::{json, Value};
 
 /// A partial pass about every half second, skipped while the previous one runs (spec §5.4).
 const PASS_EVERY: Duration = Duration::from_millis(500);
+/// How long a new dictation waits for the previous one's final pass before going ahead anyway.
+const FINISH_WAIT: Duration = Duration::from_secs(30);
 
 pub const EVENT_STATE: &str = "ledge://voice-state";
 pub const EVENT_LEVEL: &str = "ledge://voice-level";
@@ -184,6 +186,9 @@ struct Inner {
     /// Bumped when the engine is let go, so a load that was running by then is thrown away.
     generation: u64,
     session: Option<Session>,
+    /// The stopped session whose final pass is still running: its final text belongs to it, and a new session waits
+    /// for it so their events never mix.
+    finishing: Option<u64>,
     meter: Option<Box<dyn Mic>>,
     download: Option<Download>,
     /// Whether a download thread is still running, cancelled ones included: only one writes to the models at a time.
@@ -197,6 +202,8 @@ pub struct Voice {
     dir: PathBuf,
     downloader: Downloader,
     inner: Mutex<Inner>,
+    /// Signalled when a final pass ends (`finishing` cleared).
+    finished: Condvar,
     /// One model load at a time.
     loading: Mutex<()>,
 }
@@ -256,6 +263,7 @@ impl Voice {
             dir,
             downloader,
             inner: Mutex::new(Inner::default()),
+            finished: Condvar::new(),
             loading: Mutex::new(()),
         }
     }
@@ -335,22 +343,23 @@ impl Voice {
     /// Turns dictation on and loads the configured model in the background. A model still downloading is loaded when
     /// its download ends.
     pub fn load(self: &Arc<Self>) {
-        let downloading = {
+        let (downloading, generation) = {
             let mut i = self.inner.lock().unwrap();
             i.enabled = true;
             let model = i.config.as_ref().map(|c| c.model);
-            i.download.as_ref().is_some_and(|d| {
+            let downloading = i.download.as_ref().is_some_and(|d| {
                 Some(d.last.model) == model
                     && matches!(
                         d.last.state,
                         DownloadState::Running | DownloadState::Paused | DownloadState::Verifying
                     )
-            })
+            });
+            (downloading, i.generation)
         };
         if !downloading {
             let me = self.clone();
             std::thread::spawn(move || {
-                me.ensure_loaded();
+                me.ensure_loaded(generation);
             });
         }
     }
@@ -362,32 +371,57 @@ impl Voice {
             i.enabled = false;
             i.generation += 1;
             i.engine = None;
+            i.finishing = None;
             (i.session.take(), i.meter.take())
         };
+        self.finished.notify_all();
         drop(session);
         drop(meter);
         self.phase("idle");
     }
 
-    /// The configured model, loaded first when it is not yet (or with another acceleration). Errors are emitted.
-    fn ensure_loaded(&self) -> Option<Arc<dyn Transcriber>> {
-        let _one = self.loading.lock().unwrap();
-        let (model, want_gpu, generation) = {
+    /// The engine already holding the configured model with the configured acceleration.
+    fn ready(i: &Inner) -> Option<Arc<dyn Transcriber>> {
+        let c = i.config.as_ref()?;
+        i.engine
+            .as_ref()
+            .filter(|e| e.model == c.model && e.want_gpu == (c.accel == Accel::Gpu))
+            .map(|e| e.transcriber.clone())
+    }
+
+    /// Whether a request made at `generation` still stands: dictation is on and was not turned off since.
+    fn still_on(i: &Inner, generation: u64) -> bool {
+        i.enabled && i.generation == generation
+    }
+
+    /// The configured model, loaded first when it is not yet (or with another acceleration), for a request made at
+    /// `generation`: once dictation was turned off since, nothing is loaded. Errors are emitted.
+    fn ensure_loaded(&self, generation: u64) -> Option<Arc<dyn Transcriber>> {
+        // A model already in memory answers at once, even while another load (a model switch) runs.
+        {
             let i = self.inner.lock().unwrap();
+            if !Self::still_on(&i, generation) {
+                return None;
+            }
+            if let Some(t) = Self::ready(&i) {
+                return Some(t);
+            }
+        }
+        let _one = self.loading.lock().unwrap();
+        let (model, want_gpu) = {
+            let i = self.inner.lock().unwrap();
+            if !Self::still_on(&i, generation) {
+                return None;
+            }
+            if let Some(t) = Self::ready(&i) {
+                return Some(t);
+            }
             let Some(c) = &i.config else {
                 drop(i);
                 self.fail("model-missing", None);
                 return None;
             };
-            let want_gpu = c.accel == Accel::Gpu;
-            if let Some(e) = i
-                .engine
-                .as_ref()
-                .filter(|e| e.model == c.model && e.want_gpu == want_gpu)
-            {
-                return Some(e.transcriber.clone());
-            }
-            (c.model, want_gpu, i.generation)
+            (c.model, c.accel == Accel::Gpu)
         };
         let Some(backend) = &self.backend else {
             self.no_engine();
@@ -401,7 +435,7 @@ impl Voice {
         match backend.load(&self.dir.join(spec(model).file), want_gpu) {
             Ok((transcriber, accel, reason)) => {
                 let mut i = self.inner.lock().unwrap();
-                if i.generation != generation {
+                if !Self::still_on(&i, generation) {
                     return None;
                 }
                 i.engine = Some(Engine {
@@ -428,9 +462,17 @@ impl Voice {
     }
 
     /// Opens the microphone and starts the listening thread; the model is loaded first if needed, while the audio
-    /// already gathers.
+    /// already gathers. A stopped session still on its final pass is waited for, so its final text never lands in
+    /// this one.
     pub fn start(self: &Arc<Self>) {
-        let mut i = self.inner.lock().unwrap();
+        let (mut i, _) = self
+            .finished
+            .wait_timeout_while(self.inner.lock().unwrap(), FINISH_WAIT, |i| {
+                i.finishing.is_some()
+            })
+            .unwrap();
+        // A final pass that never reported back is not waited for again.
+        i.finishing = None;
         if i.session.is_some() || !i.enabled {
             return;
         }
@@ -444,10 +486,7 @@ impl Voice {
             self.fail("model-missing", None);
             return;
         };
-        let ready = i
-            .engine
-            .as_ref()
-            .is_some_and(|e| e.model == config.model && e.want_gpu == (config.accel == Accel::Gpu));
+        let ready = Self::ready(&i).is_some();
         if !ready && !ledge_voice::present(&self.dir, config.model) {
             drop(i);
             self.fail("model-missing", None);
@@ -468,6 +507,7 @@ impl Voice {
         let (tx, rx) = mpsc::channel();
         i.next_id += 1;
         let id = i.next_id;
+        let generation = i.generation;
         let (buffer, lost) = (mic.buffer(), mic.lost());
         i.session = Some(Session { id, tx, mic });
         drop(i);
@@ -475,26 +515,35 @@ impl Voice {
             self.phase("listening");
         }
         let me = self.clone();
-        std::thread::spawn(move || me.listen(id, config, rx, buffer, lost));
+        std::thread::spawn(move || me.listen(id, generation, config, rx, buffer, lost));
     }
 
+    /// Lets session `id` go, whether it was listening or on its final pass.
     fn end_session(&self, id: u64) {
-        let mut i = self.inner.lock().unwrap();
-        if i.session.as_ref().is_some_and(|s| s.id == id) {
-            let session = i.session.take();
-            drop(i);
-            drop(session);
-        }
-    }
-
-    fn take_session(&self) -> Option<(Sender<End>, Box<dyn Mic>)> {
-        let session = self.inner.lock().unwrap().session.take()?;
-        Some((session.tx, session.mic))
+        let session = {
+            let mut i = self.inner.lock().unwrap();
+            if i.finishing == Some(id) {
+                i.finishing = None;
+            }
+            if i.session.as_ref().is_some_and(|s| s.id == id) {
+                i.session.take()
+            } else {
+                None
+            }
+        };
+        self.finished.notify_all();
+        drop(session);
     }
 
     /// Closes the microphone, then one last pass gives the final text.
     pub fn stop(&self) {
-        if let Some((tx, mic)) = self.take_session() {
+        let session = {
+            let mut i = self.inner.lock().unwrap();
+            let session = i.session.take();
+            i.finishing = session.as_ref().map(|s| s.id);
+            session
+        };
+        if let Some(Session { tx, mic, .. }) = session {
             drop(mic);
             let _ = tx.send(End::Stop);
         }
@@ -502,22 +551,33 @@ impl Voice {
 
     /// Closes the microphone and drops the audio: no final text.
     pub fn cancel(&self) {
-        if let Some((tx, mic)) = self.take_session() {
+        let session = self.inner.lock().unwrap().session.take();
+        if let Some(Session { tx, mic, .. }) = session {
             drop(mic);
             let _ = tx.send(End::Cancel);
             self.phase("idle");
         }
     }
 
+    /// Emits for session `id` only while it is still the one listening, under the lock, so a cancel, a stop or
+    /// turning off never sees a partial from it afterwards.
+    fn emit_listening(&self, id: u64, event: &'static str, payload: Value) {
+        let i = self.inner.lock().unwrap();
+        if i.session.as_ref().is_some_and(|s| s.id == id) {
+            (self.emit)(event, payload);
+        }
+    }
+
     fn listen(
         &self,
         id: u64,
+        generation: u64,
         config: VoiceConfig,
         rx: Receiver<End>,
         buffer: Arc<Mutex<Vec<f32>>>,
         lost: Arc<AtomicBool>,
     ) {
-        let Some(transcriber) = self.ensure_loaded() else {
+        let Some(transcriber) = self.ensure_loaded(generation) else {
             self.end_session(id);
             return;
         };
@@ -527,29 +587,47 @@ impl Voice {
         loop {
             match rx.recv_timeout(PASS_EVERY) {
                 Ok(End::Stop) => {
-                    self.phase("transcribing");
-                    match listener.finish(&snapshot()) {
-                        Ok(ListenEvent::Final { text }) => {
-                            (self.emit)(EVENT_FINAL, json!({ "text": text }));
-                            self.phase("idle");
-                        }
-                        Ok(ListenEvent::Partial { .. }) => self.phase("idle"),
-                        Err(e) => self.fail("engine", Some(e)),
+                    if self.inner.lock().unwrap().finishing == Some(id) {
+                        self.phase("transcribing");
                     }
+                    let result = listener.finish(&snapshot());
+                    {
+                        let i = self.inner.lock().unwrap();
+                        // Turned off meanwhile: the final text is no longer wanted.
+                        if i.finishing == Some(id) {
+                            match result {
+                                Ok(ListenEvent::Final { text }) => {
+                                    (self.emit)(EVENT_FINAL, json!({ "text": text }));
+                                    self.phase("idle");
+                                }
+                                Ok(ListenEvent::Partial { .. }) => self.phase("idle"),
+                                Err(e) => self.fail("engine", Some(e)),
+                            }
+                        }
+                    }
+                    self.end_session(id);
                     return;
                 }
                 Ok(End::Cancel) | Err(RecvTimeoutError::Disconnected) => return,
                 Err(RecvTimeoutError::Timeout) => {
                     if lost.load(Ordering::Relaxed) {
+                        self.emit_listening(
+                            id,
+                            EVENT_STATE,
+                            json!({ "phase": "error", "error": "no-device", "detail": "the microphone stopped" }),
+                        );
                         self.end_session(id);
-                        self.fail("no-device", Some("the microphone stopped".into()));
                         return;
                     }
                     if let Some(ListenEvent::Partial { stable, tail }) = listener.tick(&snapshot())
                     {
                         // A pass that heard nothing would blank the field for half a second.
                         if !(stable.trim().is_empty() && tail.trim().is_empty()) {
-                            (self.emit)(EVENT_PARTIAL, json!({ "stable": stable, "tail": tail }));
+                            self.emit_listening(
+                                id,
+                                EVENT_PARTIAL,
+                                json!({ "stable": stable, "tail": tail }),
+                            );
                         }
                     }
                 }
@@ -721,23 +799,51 @@ impl Voice {
     }
 
     /// A verified model while dictation is on: it is loaded, then the model it replaces is deleted (spec §5.1 board
-    /// 4b). Dictation keeps the old model until the new one is in memory.
+    /// 4b). The load is silent and the engines swap only once the new one is in memory, so dictation keeps working on
+    /// the current model meanwhile.
     fn switch_to(&self, model: ModelId) {
-        let previous = {
-            let mut i = self.inner.lock().unwrap();
-            if !i.enabled {
-                return;
-            }
-            let loaded = i.engine.as_ref().map(|e| e.model);
-            let Some(c) = i.config.as_mut() else {
+        let _one = self.loading.lock().unwrap();
+        let (generation, want_gpu) = {
+            let i = self.inner.lock().unwrap();
+            let Some(c) = i.config.as_ref().filter(|_| i.enabled) else {
                 return;
             };
-            let previous = loaded.unwrap_or(c.model);
-            c.model = model;
-            previous
+            if i.engine.as_ref().is_some_and(|e| e.model == model) {
+                return;
+            }
+            (i.generation, c.accel == Accel::Gpu)
         };
-        if self.ensure_loaded().is_some() && previous != model {
-            let _ = ledge_voice::delete(&self.dir, previous);
+        let Some(backend) = &self.backend else {
+            return;
+        };
+        match backend.load(&self.dir.join(spec(model).file), want_gpu) {
+            Ok((transcriber, accel, reason)) => {
+                let mut i = self.inner.lock().unwrap();
+                if !Self::still_on(&i, generation) {
+                    return;
+                }
+                let previous = i
+                    .engine
+                    .as_ref()
+                    .map(|e| e.model)
+                    .or(i.config.as_ref().map(|c| c.model));
+                i.engine = Some(Engine {
+                    model,
+                    want_gpu,
+                    transcriber,
+                    accel,
+                    reason,
+                });
+                if let Some(c) = i.config.as_mut() {
+                    c.model = model;
+                }
+                // Still under the lock: the engine holds the new model, so no one uses the old file any more.
+                if let Some(old) = previous.filter(|&old| old != model) {
+                    let _ = ledge_voice::delete(&self.dir, old);
+                }
+            }
+            // The current model stays; the page sees the failure when it reloads the new one.
+            Err(e) => eprintln!("ledge-voice: switching to {model:?} failed: {e}"),
         }
     }
 
@@ -987,10 +1093,12 @@ mod tests {
         }
     }
 
-    struct Words(&'static str);
+    /// Always hears the same words, taking `1` per pass.
+    struct Words(&'static str, Duration);
 
     impl Transcriber for Words {
         fn transcribe(&self, _: &[f32], _: Lang, _: &str) -> Result<String, String> {
+            std::thread::sleep(self.1);
             Ok(self.0.to_string())
         }
     }
@@ -1000,13 +1108,18 @@ mod tests {
     struct Fake {
         mics: Mutex<Vec<(Arc<AtomicBool>, Arc<AtomicBool>)>>,
         loads: Mutex<Vec<PathBuf>>,
+        /// How long a model load and a pass take.
+        load_delay: Mutex<Duration>,
+        pass_delay: Mutex<Duration>,
     }
 
     impl Backend for Fake {
         fn load(&self, path: &Path, want_gpu: bool) -> Result<Loaded, String> {
+            std::thread::sleep(*self.load_delay.lock().unwrap());
             self.loads.lock().unwrap().push(path.to_path_buf());
             let accel = if want_gpu { Accel::Gpu } else { Accel::Cpu };
-            Ok((Arc::new(Words("bonjour")), accel, None))
+            let pass = *self.pass_delay.lock().unwrap();
+            Ok((Arc::new(Words("bonjour", pass)), accel, None))
         }
         fn capture(
             &self,
@@ -1126,7 +1239,8 @@ mod tests {
             put_model(&self.dir, model);
             self.voice.configure(config(model));
             self.voice.inner.lock().unwrap().enabled = true;
-            assert!(self.voice.ensure_loaded().is_some());
+            let generation = self.voice.inner.lock().unwrap().generation;
+            assert!(self.voice.ensure_loaded(generation).is_some());
         }
 
         fn has(&self, event: &str, payload: &Value) -> bool {
@@ -1307,5 +1421,128 @@ mod tests {
         assert_eq!(r.voice.status().download.unwrap().error, Some("network"));
         r.voice.download_cancel();
         assert_eq!(r.voice.status().download, None);
+    }
+
+    impl Rig {
+        fn slow_loads(&self, ms: u64) {
+            *self.fake.load_delay.lock().unwrap() = Duration::from_millis(ms);
+        }
+
+        fn slow_passes(&self, ms: u64) {
+            *self.fake.pass_delay.lock().unwrap() = Duration::from_millis(ms);
+        }
+
+        fn index_of(&self, event: &str, payload: &Value) -> Vec<usize> {
+            self.events
+                .lock()
+                .unwrap()
+                .iter()
+                .enumerate()
+                .filter(|(_, (e, v))| *e == event && v == payload)
+                .map(|(n, _)| n)
+                .collect()
+        }
+    }
+
+    #[test]
+    fn a_load_asked_just_before_turning_off_installs_nothing() {
+        let r = rig("loadoff", true, no_download);
+        r.slow_loads(200);
+        put_model(&r.dir, ModelId::Small);
+        r.voice.configure(config(ModelId::Small));
+        r.voice.load();
+        r.voice.unload();
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(r.voice.status().loaded, None);
+    }
+
+    #[test]
+    fn turning_off_while_a_dictation_waits_for_its_model_leaves_nothing_loaded() {
+        let r = rig("queued", true, no_download);
+        r.slow_loads(300);
+        put_model(&r.dir, ModelId::Small);
+        r.voice.configure(config(ModelId::Small));
+        r.voice.load();
+        // The dictation's thread queues behind the load above.
+        r.voice.start();
+        std::thread::sleep(Duration::from_millis(50));
+        r.voice.unload();
+        std::thread::sleep(Duration::from_millis(900));
+        assert_eq!(r.voice.status().loaded, None);
+        assert!(r.fake.loads.lock().unwrap().len() <= 1);
+    }
+
+    #[test]
+    fn a_configure_during_a_switch_never_deletes_the_model_in_use() {
+        let r = rig("switchcfg", true, no_download);
+        r.on(ModelId::Small);
+        put_model(&r.dir, ModelId::Turbo);
+        // Another load holds the way, so the switch waits while the page re-sends its settings, still naming the old
+        // model.
+        let busy = r.voice.loading.lock().unwrap();
+        let voice = r.voice.clone();
+        let switch = std::thread::spawn(move || voice.switch_to(ModelId::Turbo));
+        std::thread::sleep(Duration::from_millis(50));
+        r.voice.configure(config(ModelId::Small));
+        drop(busy);
+        switch.join().unwrap();
+        let loaded = r.voice.status().loaded.unwrap();
+        assert_eq!(loaded, ModelId::Turbo);
+        assert!(ledge_voice::present(&r.dir, loaded));
+        assert!(!ledge_voice::present(&r.dir, ModelId::Small));
+    }
+
+    #[test]
+    fn dictation_keeps_the_current_model_during_a_switch() {
+        let r = rig("switchlive", true, no_download);
+        r.on(ModelId::Small);
+        put_model(&r.dir, ModelId::Turbo);
+        r.slow_loads(400);
+        r.events.lock().unwrap().clear();
+        let voice = r.voice.clone();
+        let switch = std::thread::spawn(move || voice.switch_to(ModelId::Turbo));
+        std::thread::sleep(Duration::from_millis(50));
+        let asked = Instant::now();
+        r.voice.start();
+        r.wait_for(EVENT_STATE, json!({ "phase": "listening" }));
+        assert!(asked.elapsed() < Duration::from_millis(200));
+        assert_eq!(r.voice.status().loaded, Some(ModelId::Small));
+        switch.join().unwrap();
+        assert!(!r.has(EVENT_STATE, &json!({ "phase": "loading" })));
+        assert_eq!(r.voice.status().loaded, Some(ModelId::Turbo));
+        r.wait_for(EVENT_PARTIAL, json!({ "stable": "", "tail": "bonjour" }));
+    }
+
+    #[test]
+    fn a_stopped_dictation_s_final_never_lands_in_the_next_one() {
+        let r = rig("restart", true, no_download);
+        r.slow_passes(300);
+        r.on(ModelId::Small);
+        r.voice.start();
+        r.voice.stop();
+        r.voice.start();
+        let finals = r.index_of(EVENT_FINAL, &json!({ "text": "bonjour" }));
+        let listening = r.index_of(EVENT_STATE, &json!({ "phase": "listening" }));
+        assert_eq!(finals.len(), 1, "{:?}", r.events.lock().unwrap());
+        assert_eq!(listening.len(), 2);
+        assert!(finals[0] < listening[1]);
+        assert!(r.voice.inner.lock().unwrap().session.is_some());
+    }
+
+    #[test]
+    fn a_pass_running_at_cancel_emits_nothing_after_idle() {
+        let r = rig("cancelpass", true, no_download);
+        r.slow_passes(300);
+        r.on(ModelId::Small);
+        r.voice.start();
+        // The first pass starts at 500 ms and is still running at 600 ms.
+        std::thread::sleep(Duration::from_millis(600));
+        r.voice.cancel();
+        std::thread::sleep(Duration::from_millis(500));
+        let idle = r.index_of(EVENT_STATE, &json!({ "phase": "idle" }));
+        let events = r.events.lock().unwrap();
+        assert!(!events[*idle.last().unwrap()..]
+            .iter()
+            .any(|(e, _)| *e == EVENT_PARTIAL));
     }
 }
