@@ -56,6 +56,11 @@ export class History {
   /** A refusal whose note went as the agent's next prompt, by thread, until that prompt comes (only the first one can be it).
    *  In memory: after a restart the prompt is shown as any other. */
   private awaitingNote = new Map<string, string>();
+  /** What was submitted to each thread so far (every UserPromptSubmit, a helper's hand-back included, and a new shell turn;
+   *  never a helper's own stop), so a refusal's note is tied to the submission right after it, not to where items sit. In
+   *  memory: after a restart no note is linked and the prompt shows as any other. `asked`: the count when each request came;
+   *  `prompts`: the last plain prompts with the count that made them. */
+  private submissions = new Map<string, { count: number; asked: Map<string, number>; prompts: Array<{ itemId: string; n: number }> }>();
   /** The turn reconcile() last read and the transcript's size then, by thread: read again only once it grew. */
   private reconciledTurn = new Map<string, { turn: number; size: number }>();
   /** The turn whose reply reconcile() wrote, by thread (a Stop that comes after replaces it; reconcile may update it). */
@@ -149,7 +154,7 @@ export class History {
   forget(id: string): void {
     this.threads.delete(id); this.turns.delete(id);
     // A session found again under the same id (an OpenRig seat) starts its turns over: nothing of the old one may hold.
-    this.stopped.delete(id); this.awaitingNote.delete(id); this.reconciledTurn.delete(id); this.reconciled.delete(id); this.marked.delete(id);
+    this.stopped.delete(id); this.awaitingNote.delete(id); this.submissions.delete(id); this.reconciledTurn.delete(id); this.reconciled.delete(id); this.marked.delete(id);
     this.writes = this.writes.then(() => rm(join(this.dir, `${id}.jsonl`), { force: true })).then(() => rm(join(this.dir, `${id}.turn.json`), { force: true }))
       .catch(e => log(`history not removed for ${id}: ${(e as Error).message}`));
   }
@@ -186,7 +191,7 @@ export class History {
       case 'UserPromptSubmit': {
         // A refusal's note can only be the very next thing submitted: whatever this is (a message, a notice, OpenRig's block,
         // a helper's report), the wait ends here; only a plain prompt below may still take it.
-        const awaiting = this.awaitingNote.get(id); this.awaitingNote.delete(id);
+        const awaiting = this.awaitingNote.get(id); this.awaitingNote.delete(id); const n = this.submitted(id);
         const images = (ev.attachments ?? []).flatMap(a => this.refOf(a) ?? []);
         if (!ev.text && images.length === 0) return undefined;
         const text = ev.text ?? '';
@@ -244,6 +249,7 @@ export class History {
         }
         this.turns.set(id, turn + 1);
         const noteOf = awaiting ? this.refusalOf(id, awaiting, text) : undefined;
+        const prompts = this.subs(id).prompts; prompts.push({ itemId: `prompt-${turn + 1}`, n }); if (prompts.length > 4) prompts.shift();
         return this.put(id, { kind: 'prompt', id: `prompt-${turn + 1}`, at: ev.at, turn: turn + 1, text: text, ...(images.length ? { images } : {}), ...(noteOf ? { noteOf } : {}) });
       }
       case 'PreToolUse': {
@@ -290,7 +296,9 @@ export class History {
         // The action asked for: its call (PreToolUse came first), unless another request already names it.
         const call = this.callFor(id, ev);
         const toolId = call && !this.items(id).some(i => i.kind === 'permission' && i.toolId === call.id) ? call.id : undefined;
-        return this.put(id, { kind: 'permission', id: `perm-${ev.at}-${this.items(id).length}`, ...common, tool: ev.tool, text: ev.text, ...(toolId ? { toolId } : {}) });
+        const permId = `perm-${ev.at}-${this.items(id).length}`;
+        if (!ev.helperId) this.subs(id).asked.set(permId, this.subs(id).count);
+        return this.put(id, { kind: 'permission', id: permId, ...common, tool: ev.tool, text: ev.text, ...(toolId ? { toolId } : {}) });
       }
       case 'PermissionDenied': {
         // Claude Code's auto mode refused the call: nobody was asked, the call never ran. Its row (PreToolUse) fails with the
@@ -317,15 +325,17 @@ export class History {
         const { terminal: _t, ...asked } = perm;
         const note = ev.decision === 'deny' && ev.note ? ev.note : undefined;
         const done = this.put(id, { ...asked, decision: ev.decision, ...(ev.byClose ? { byClose: true as const } : {}), ...(ev.by ? { by: ev.by } : {}), ...(ev.toAuto && ev.decision === 'accept' ? { toAuto: true as const } : {}), ...(note ? { note } : {}) });
-        // A note sent as the agent's next prompt is that prompt: the next thing submitted after the refusal, whether it came
-        // before this Decided (then it opens the next turn in the thread) or comes next (awaitingNote). Anything else submitted
-        // in between (a message, a notice, a block, another prompt): none is.
-        if (note && ev.notePrompt && !perm.helperId) {
-          const items = this.items(id); const from = items.findIndex(i => i.id === perm.id);
-          // A helper's report (`report-<helper>`) was submitted too, though it opens no turn.
-          const next = items.slice(from + 1).find(i => (!i.helperId && i.turn > perm.turn) || i.id.startsWith('report-'));
-          if (!next) this.awaitingNote.set(id, perm.id);
-          else if (next.kind === 'prompt' && next.id === `prompt-${next.turn}` && !next.noteOf && sameNote(next.text, note)) this.put(id, { ...next, noteOf: perm.id });
+        // A note sent as the agent's next prompt is that prompt: the next thing submitted after the request, whether it came
+        // before this Decided or comes next (awaitingNote). Anything else submitted in between (a message, a notice, a block,
+        // a helper's hand-back, a shell command, another prompt): none is.
+        const subs = this.subs(id); const since = subs.asked.get(perm.id); subs.asked.delete(perm.id);
+        if (note && ev.notePrompt && !perm.helperId && since !== undefined) {
+          if (subs.count === since) this.awaitingNote.set(id, perm.id);
+          else {
+            const said = subs.prompts.find(p => p.n === since + 1);
+            const next = said ? this.items(id).find(i => i.id === said.itemId) : undefined;
+            if (next?.kind === 'prompt' && !next.noteOf && sameNote(next.text, note)) this.put(id, { ...next, noteOf: perm.id });
+          }
         }
         return done;
       }
@@ -482,7 +492,7 @@ export class History {
   private nextShellTurn(id: string, midTurn: boolean): number {
     const turn = this.turns.get(id) ?? 0;
     if (midTurn) return turn;
-    this.awaitingNote.delete(id); // a command of the person's own, submitted: a refusal's note is no longer the next thing
+    this.awaitingNote.delete(id); this.submitted(id); // a command of the person's own, submitted: a refusal's note is no longer the next thing
     this.turns.set(id, turn + 1);
     return turn + 1;
   }
@@ -622,8 +632,16 @@ export class History {
   /** Requests with no decision from Ledge that are over (their action ran, their turn or helper ended): the terminal answered
    *  them (issue #64). A Ledge decision that lands later still takes its request (Decided). */
   private answeredInTerminal(id: string, mine: (i: PermissionItem) => boolean): void {
-    for (const i of this.items(id)) if (i.kind === 'permission' && i.decision === undefined && !i.terminal && mine(i)) this.put(id, { ...i, terminal: true });
+    for (const i of this.items(id)) if (i.kind === 'permission' && i.decision === undefined && !i.terminal && mine(i)) { this.put(id, { ...i, terminal: true }); this.submissions.get(id)?.asked.delete(i.id); }
   }
+
+  private subs(id: string) {
+    let s = this.submissions.get(id);
+    if (!s) { s = { count: 0, asked: new Map(), prompts: [] }; this.submissions.set(id, s); }
+    return s;
+  }
+  /** Counts one more submission to the thread; returns its number. */
+  private submitted(id: string): number { return ++this.subs(id).count; }
 
   /** The refusal `permId` (awaitingNote) when this prompt, the next thing submitted after it, is its note's words. */
   private refusalOf(id: string, permId: string, text: string): string | undefined {

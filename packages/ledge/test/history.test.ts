@@ -211,6 +211,31 @@ describe('History', () => {
       }
     });
 
+    it('a helper\'s own stop submits nothing: the note is still linked, in both orders, wherever its report sits (review 891a9690)', () => {
+      const report = '<agent-message from="h1">\n[Subagent hand-back] The text below is the final report of a subagent. The report follows:\n  found it\n</agent-message>';
+      // P3-a: the helper stops while the dialog is open, then the real note. P3-b: it stopped before the request, and its
+      // hand-back is submitted between the refusal and a prompt with the note's words.
+      for (const scene of ['stop-during-dialog', 'stopped-before-then-hand-back'] as const) for (const order of ['decided-first', 'decided-last'] as const) {
+        const h = new History();
+        h.record('s', ev('UserPromptSubmit', { text: 'go' }));
+        h.record('s', ev('SubagentStart', { helperId: 'h1', text: 'look' }, 1));
+        if (scene === 'stopped-before-then-hand-back') h.record('s', ev('SubagentStop', { helperId: 'h1', tool: 'Explore', text: 'found it' }, 2));
+        h.record('s', ev('PermissionRequest', { tool: 'Bash', text: 'rm x' }, 3));
+        const deny = ev('Decided', { source: 'daemon', decision: 'deny', note: 'Keep x', notePrompt: true }, 4);
+        if (order === 'decided-first') h.record('s', deny);
+        if (scene === 'stop-during-dialog') h.record('s', ev('SubagentStop', { helperId: 'h1', tool: 'Explore', text: 'found it' }, 5));
+        else h.record('s', ev('UserPromptSubmit', { text: report }, 5));
+        h.record('s', ev('UserPromptSubmit', { text: 'Keep x' }, 6));
+        if (order === 'decided-last') h.record('s', deny);
+        const last = h.items('s').filter(i => i.kind === 'prompt').at(-1)!;
+        expect(last).toMatchObject({ text: 'Keep x' });
+        const perm = h.items('s').find(i => i.kind === 'permission')!;
+        // A stop submits nothing: the prompt is the note. A hand-back was submitted first: it is not.
+        if (scene === 'stop-during-dialog') expect(last, `${scene} ${order}`).toMatchObject({ noteOf: perm.id });
+        else expect(last, `${scene} ${order}`).not.toHaveProperty('noteOf');
+      }
+    });
+
     it('only the first prompt after the refusal can be its note: a later one with the same words is the person\'s (review e20bd80b)', () => {
       // A plan refused with a note typed in its dialog (no prompt), then « Continue », then the same words as a prompt.
       for (const order of ['decided-first', 'prompt-between'] as const) {
