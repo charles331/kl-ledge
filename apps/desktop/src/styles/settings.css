@@ -219,6 +219,8 @@ input[type=color]{width:34px;height:32px;padding:2px;border-radius:var(--radius-
 .rule-entry select{width:100%;min-width:0;text-overflow:ellipsis}
 .rule-entry .set-error{grid-column:1/-1;margin:0}
 .tag-machine{margin-left:4px;padding-left:5px;border-left:1px solid var(--border);font-size:10px;opacity:.8}
+/* A clone Ledge found by its Git origin (#160, docs/mockups/ledge-same-repo-machines.html, card 5). */
+.set-tag.auto{border:1px dashed var(--input)}
 .project-actions{display:flex;gap:2px;flex-shrink:0}
 .project-count{white-space:nowrap}
 .set-hint.empty{margin:0;padding:12px 0;border-top:1px solid var(--border)}

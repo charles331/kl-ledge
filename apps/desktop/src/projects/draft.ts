@@ -1,4 +1,4 @@
-import { normalizePath, type Project, type ProjectColor, type Projects, type Repo, type Session } from '@ledge/protocol';
+import { normalizePath, type ExcludedClone, type Project, type ProjectColor, type Projects, type Repo, type Session } from '@ledge/protocol';
 import { newProjectId, withProject, withRule, type Proposal, type Why } from '@ledge/fleet';
 import { ruleFor } from '../atelier/filing';
 
@@ -7,7 +7,11 @@ export const COLOR_ORDER: readonly ProjectColor[] = ['blue', 'green', 'amber', '
 
 /** `file`: the ids of the sessions to put away in the project too (checked). `proposed`: the repositories Ledge proposed (by
  *  `repoKey`), with their reason and their box; an unchecked one stays listed but counts nowhere (problems, save, count). */
-export interface ProjectDraft { id?: string; name: string; color: ProjectColor; description: string; repos: Repo[]; file: string[]; proposed?: Record<string, { why: Why; checked: boolean }> }
+/** Issue #160 (option B): `autoClones`, the project's switch (absent: on); `excluded`, the clones the user left out (absent: none). */
+export interface ProjectDraft {
+  id?: string; name: string; color: ProjectColor; description: string; repos: Repo[]; file: string[]; proposed?: Record<string, { why: Why; checked: boolean }>;
+  autoClones?: boolean; excluded?: ExcludedClone[];
+}
 
 /** A repository's key: machine and normalised path. */
 export const repoKey = (machine: string, path: string): string => `${machine}\n${normalizePath(path)}`;
@@ -19,7 +23,10 @@ export function keptRepos(d: ProjectDraft): Repo[] {
 }
 
 export function draftOf(p: Project): ProjectDraft {
-  return { id: p.id, name: p.name, color: p.color, description: p.description, repos: p.repos.map(r => ({ ...r })), file: [] };
+  return {
+    id: p.id, name: p.name, color: p.color, description: p.description, repos: p.repos.map(r => ({ ...r })), file: [],
+    ...(p.autoClones !== undefined ? { autoClones: p.autoClones } : {}), ...(p.excluded ? { excluded: p.excluded.map(x => ({ ...x })) } : {})
+  };
 }
 
 /** A new project: the first unused colour (else `blue`); from « Ranger dans… › Nouveau projet… », the session's folder as a repo and the session checked. */
@@ -109,7 +116,12 @@ export function alsoIn(repo: Repo, d: ProjectDraft, state: Projects): Project | 
 export function afterSave(state: Projects, d: ProjectDraft, sessions: readonly Session[]): { next: Projects; id: string } {
   const name = d.name.trim();
   const id = d.id ?? newProjectId(name, state.projects.map(p => p.id));
-  let next = withProject(state, { id, name, color: d.color, description: d.description, repos: keptRepos(d).map(r => ({ machine: r.machine, path: normalizePath(r.path) })) });
+  // A repository keeps its origin and its « found » mark (#160); the switch and the exclusions go only when they say something.
+  const repos = keptRepos(d).map(r => ({ ...r, path: normalizePath(r.path) }));
+  let next = withProject(state, {
+    id, name, color: d.color, description: d.description, repos,
+    ...(d.autoClones === false ? { autoClones: false } : {}), ...(d.excluded?.length ? { excluded: d.excluded } : {})
+  });
   for (const s of sessions) if (d.file.includes(s.id)) next = withRule(next, ruleFor(s, id));
   return { next, id };
 }
@@ -119,21 +131,106 @@ export function deletion(state: Projects, id: string, sessions: readonly Session
   return { agents: sessions.filter(s => projectIdOf(s) === id), rules: state.rules.filter(r => r.project === id).length };
 }
 
-/** The same values to save (the id aside): name, colour, description, repositories that count in order, agents to file. */
+const sameExcluded = (a: readonly ExcludedClone[] = [], b: readonly ExcludedClone[] = []) =>
+  a.length === b.length && a.every((x, i) => x.machine === b[i]!.machine && x.path === b[i]!.path);
+const takes = (x: { autoClones?: boolean }) => x.autoClones !== false;
+
+/** The same values to save (the id aside): name, colour, description, repositories that count in order, agents to file, the
+ *  clones switch and the exclusions (#160). */
 export function sameDraft(a: ProjectDraft, b: ProjectDraft): boolean {
   const ra = keptRepos(a), rb = keptRepos(b);
   return a.name === b.name && a.color === b.color && a.description === b.description
     && ra.length === rb.length && ra.every((r, i) => r.machine === rb[i]!.machine && normalizePath(r.path) === normalizePath(rb[i]!.path))
-    && a.file.length === b.file.length && a.file.every((x, i) => x === b.file[i]);
+    && a.file.length === b.file.length && a.file.every((x, i) => x === b.file[i])
+    && takes(a) === takes(b) && sameExcluded(a.excluded, b.excluded);
 }
 
-/** Confirmed when the broadcast holds the project as sent: id, name, colour, description, repos in order. */
+/** Confirmed when the broadcast holds the project as sent: id, name, colour, description, repos in order, switch and exclusions. */
 export function saved(state: Projects, sent: Project): boolean {
   const p = state.projects.find(x => x.id === sent.id);
   return !!p && p.name === sent.name && p.color === sent.color && p.description === sent.description
-    && p.repos.length === sent.repos.length && p.repos.every((r, i) => r.machine === sent.repos[i]!.machine && r.path === sent.repos[i]!.path);
+    && p.repos.length === sent.repos.length && p.repos.every((r, i) => r.machine === sent.repos[i]!.machine && r.path === sent.repos[i]!.path)
+    && takes(p) === takes(sent) && sameExcluded(p.excluded, sent.excluded);
 }
 
 export function removed(state: Projects, id: string): boolean {
   return !state.projects.some(p => p.id === id);
+}
+
+/** The clone line of a repository (#160, option B): the folder, its index in `d.repos` (null: excluded, struck through). */
+export interface CloneLine { machine: string; path: string; origin?: string; auto?: boolean; index: number | null }
+/** A repository of the draft: its origin (null: a folder without one, alone in its block), its name and its clones. */
+export interface RepoGroup { origin: string | null; name: string; clones: CloneLine[] }
+
+const lastSegment = (s: string) => s.slice(s.lastIndexOf('/') + 1) || s;
+/** Whether the draft takes the clones of its repositories by their origin (#160): on unless switched off. */
+export const takesDraftClones = (d: Pick<ProjectDraft, 'autoClones'>): boolean => d.autoClones !== false;
+
+/** The draft's folders grouped by repository (docs/mockups/ledge-same-repo-machines.html, cards 3 and 7): the clones that share
+ *  an origin (case aside) together, in the order of their first folder, the excluded clones of that origin after them; then each
+ *  folder without an origin in a block of its own. A repository is named by its origin's last segment, a folder by its own name.
+ *  Switched off, the found clones and the exclusions are not listed (they stay in the data, and come back when it is on again). */
+export function repoGroups(d: ProjectDraft): RepoGroup[] {
+  const on = takesDraftClones(d);
+  const withOrigin: RepoGroup[] = [];
+  const without: RepoGroup[] = [];
+  const byOrigin = new Map<string, RepoGroup>();
+  const groupOf = (origin: string) => {
+    const k = origin.toLowerCase();
+    let g = byOrigin.get(k);
+    if (!g) { g = { origin, name: lastSegment(origin), clones: [] }; byOrigin.set(k, g); withOrigin.push(g); }
+    return g;
+  };
+  d.repos.forEach((r, index) => {
+    if (r.auto && !on) return;
+    const line: CloneLine = { machine: r.machine, path: r.path, index, ...(r.origin ? { origin: r.origin } : {}), ...(r.auto ? { auto: true } : {}) };
+    if (r.origin) groupOf(r.origin).clones.push(line);
+    else without.push({ origin: null, name: lastSegment(r.path), clones: [line] });
+  });
+  if (on) for (const x of d.excluded ?? []) if (x.origin) groupOf(x.origin).clones.push({ machine: x.machine, path: x.path, origin: x.origin, index: null });
+  return [...withOrigin, ...without];
+}
+
+/** The folders listed (`repoGroups`): those that count, less the found clones of a draft switched off. */
+export function listedRepos(d: ProjectDraft): Repo[] {
+  return keptRepos(d).filter(r => !r.auto || takesDraftClones(d));
+}
+
+/** « Exclure de ce projet » (#160): a found clone leaves the folders and joins the exclusions, with its origin, so Ledge does not
+ *  take it back; a proposed box goes with it. */
+export function excludeClone(d: ProjectDraft, index: number): ProjectDraft {
+  const r = d.repos[index];
+  if (!r) return d;
+  const k = repoKey(r.machine, r.path);
+  const { [k]: _dropped, ...proposed } = d.proposed ?? {};
+  const kept = (d.excluded ?? []).filter(x => repoKey(x.machine, x.path) !== k);
+  const excluded: ExcludedClone[] = [...kept, { machine: r.machine, path: normalizePath(r.path), ...(r.origin ? { origin: r.origin } : {}) }];
+  return { ...d, repos: d.repos.filter((_, j) => j !== index), excluded, ...(d.proposed ? { proposed } : {}) };
+}
+
+/** « Réinclure » (#160): the clone leaves the exclusions and is listed again as a clone found by its origin. */
+export function reincludeClone(d: ProjectDraft, machine: string, path: string): ProjectDraft {
+  const k = repoKey(machine, path);
+  const x = (d.excluded ?? []).find(e => repoKey(e.machine, e.path) === k);
+  if (!x) return d;
+  const back: Repo = { machine: x.machine, path: x.path, ...(x.origin ? { origin: x.origin, auto: true } : {}) };
+  return { ...d, repos: [...d.repos, back], excluded: (d.excluded ?? []).filter(e => e !== x) };
+}
+
+/** The × of a folder the user added (card 7): it is removed; the last one the user added of a repository takes the whole repository
+ *  with it, its found clones and its exclusions. Its proposed boxes go too. */
+export function removeFolder(d: ProjectDraft, index: number): ProjectDraft {
+  const r = d.repos[index];
+  if (!r) return d;
+  const origin = r.origin?.toLowerCase();
+  const same = (x: { origin?: string }) => origin !== undefined && x.origin?.toLowerCase() === origin;
+  const last = origin !== undefined && !d.repos.some((x, j) => j !== index && !x.auto && same(x));
+  const gone = (x: Repo, j: number) => j === index || (last && same(x));
+  const left = d.repos.filter((x, j) => !gone(x, j));
+  const goneKeys = new Set(d.repos.filter(gone).map(x => repoKey(x.machine, x.path)));
+  const proposed = d.proposed ? Object.fromEntries(Object.entries(d.proposed).filter(([k]) => !goneKeys.has(k))) : undefined;
+  return {
+    ...d, repos: left, ...(proposed ? { proposed } : {}),
+    ...(last && d.excluded ? { excluded: d.excluded.filter(x => !same(x)) } : {})
+  };
 }

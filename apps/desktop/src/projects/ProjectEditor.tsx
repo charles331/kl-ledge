@@ -12,7 +12,7 @@ import { ruleFor } from '../atelier/filing';
 import { isUp } from '../launch/model';
 import { useRepoInfo } from '../launch/useRepoInfo';
 import { SessionBot } from '../shell/SessionBot';
-import { afterSave, alsoIn, applyProposal, COLOR_ORDER, deletion, draftProblem, keptRepos, removed, repoKey, saved, sameDraft, type ProjectDraft } from './draft';
+import { afterSave, alsoIn, applyProposal, COLOR_ORDER, deletion, draftProblem, excludeClone, keptRepos, listedRepos, reincludeClone, removed, removeFolder, repoGroups, repoKey, saved, sameDraft, takesDraftClones, type CloneLine, type ProjectDraft } from './draft';
 import { FolderPicker } from './FolderPicker';
 import type { EditorPhase } from './ProjectDialog';
 import { ProjectSwatch } from './ProjectSwatch';
@@ -159,7 +159,7 @@ export function ProjectEditor(p: {
   const machineOf = (id: string) => machines.find(m => m.id === id);
   const labelOf = (id: string) => machineOf(id)?.label ?? id;
   // The saved repositories, by machine online: one inspection each (a machine offline would answer « not found » for every path).
-  const groups = useMemo(() => {
+  const inspected = useMemo(() => {
     const by = new Map<string, string[]>();
     for (const r of p.initial.repos) {
       const m = machines.find(x => x.id === r.machine);
@@ -179,15 +179,13 @@ export function ProjectEditor(p: {
   const reposRef = useRef<HTMLElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const refocus = useRef<number | null>(null);
-  const removeRepo = (i: number) => {
-    refocus.current = i;
-    setD(x => {
-      const gone = x.repos[i];
-      if (!gone || !x.proposed) return { ...x, repos: x.repos.filter((_, j) => j !== i) };
-      const { [repoKey(gone.machine, gone.path)]: _dropped, ...proposed } = x.proposed;
-      return { ...x, repos: x.repos.filter((_, j) => j !== i), proposed };
-    });
+  // Issue #160 (card 7): the × of a clone found by its origin excludes it; of a folder the user added, removes it. `at` is the row's
+  // place among the « Remove » buttons, for the focus.
+  const removeRepo = (i: number, at: number) => {
+    refocus.current = at;
+    setD(x => (x.repos[i]?.auto ? excludeClone(x, i) : removeFolder(x, i)));
   };
+  const reinclude = (machine: string, path: string) => setD(x => reincludeClone(x, machine, path));
   const keep = (machine: string, path: string, checked: boolean) => setD(x => {
     const k = repoKey(machine, path);
     const was = x.proposed?.[k];
@@ -288,7 +286,11 @@ export function ProjectEditor(p: {
 
   const showName = tried && nameProblem;
   const kept = keptRepos(d);
-  const machinesShown = [...new Set(kept.map(r => labelOf(r.machine)))].join(', ');
+  // Issue #160: the folders grouped by repository; the preview counts the repositories listed and their machines.
+  const groups = repoGroups(d);
+  const listed = listedRepos(d);
+  const reposShown = repoGroups({ ...d, repos: listed }).filter(g => g.clones.some(l => l.index !== null)).length;
+  const machinesShown = [...new Set(listed.map(r => labelOf(r.machine)))].join(', ');
 
   if (p.deleting) {
     const dl = c.delete;
@@ -374,7 +376,7 @@ export function ProjectEditor(p: {
   const canAsk = !proposal && !offer && !nothing && (d.name.trim() !== '' || d.repos.length > 0);
   return (
     <form className="pe" onSubmit={e => { e.preventDefault(); save(); }} onKeyDown={onKeyDown}>
-      {groups.map(([machine, paths]) => <Inspect key={machine} client={p.client} machine={machine} paths={paths} onInfos={onInfos} />)}
+      {inspected.map(([machine, paths]) => <Inspect key={machine} client={p.client} machine={machine} paths={paths} onInfos={onInfos} />)}
       <div className="pe-body">
         {mode === 'edit' && kept.length === 0 && !proposal && (
           <div className="pe-banner" role="status"><Icon d={ICONS.warning.d} size={15} /><div><strong>{c.bannerTitle}</strong><span>{c.bannerBody}</span></div></div>
@@ -427,44 +429,74 @@ export function ProjectEditor(p: {
             {canAsk && <Button size="sm" variant="ghost" onClick={runLedge}><Icon d={SPARKLES} size={14} />{c.ledge.ask}</Button>}
           </div>
           <p className="pe-repos-hint" id={`${ids}-repos-hint`}>{c.foldersHint}</p>
-          <span className="pe-sub">{c.kept} · {kept.length}</span>
-          {d.repos.length > 0 ? (
-            <ul className="pe-repo-list">
-              {d.repos.map((r, i) => {
-                const m = machineOf(r.machine);
-                const online = !!m && isUp(m);
-                const label = labelOf(r.machine);
-                const info = known.get(repoKey(r.machine, r.path));
-                const owner = saving || confirming ? undefined : alsoIn(r, d, projects);
-                const offered = d.proposed?.[repoKey(r.machine, r.path)];
+          <span className="pe-sub">{c.repos} · {reposShown}</span>
+          {/* Issue #160, option B (docs/mockups/ledge-same-repo-machines.html, cards 3 and 7): the clones of these repositories on the
+              other machines join by their Git origin; off, the found clones and the exclusions are kept but not listed. */}
+          <div className="pe-switch-row">
+            <button type="button" role="switch" className="pe-switch" aria-checked={takesDraftClones(d)} aria-labelledby={`${ids}-auto`} aria-describedby={`${ids}-auto-body`}
+              onClick={() => set({ autoClones: !takesDraftClones(d) })}><i /></button>
+            <span><span id={`${ids}-auto`}>{c.autoClones.title}</span><small id={`${ids}-auto-body`}>{c.autoClones.body}</small></span>
+          </div>
+          {groups.length > 0 && (() => {
+            let at = -1;
+            const line = (l: CloneLine) => {
+              const m = machineOf(l.machine);
+              const online = !!m && isUp(m);
+              const label = labelOf(l.machine);
+              const k = repoKey(l.machine, l.path);
+              const name = baseName(l.path);
+              if (l.index === null) {
                 return (
-                  <li key={`${r.machine}:${r.path}:${i}`} className={[offered && !offered.checked ? 'off' : '', fresh === repoKey(r.machine, r.path) ? 'fresh' : ''].filter(Boolean).join(' ') || undefined}>
-                    {offered && (
-                      <input type="checkbox" checked={offered.checked} aria-label={c.ledge.keep(baseName(r.path), label)} onChange={e => keep(r.machine, r.path, e.target.checked)} />
-                    )}
-                    <span className="pe-repo-main">
-                      <span className="pe-repo-line">
-                        <strong>{baseName(r.path)}</strong>
-                        <span className="pe-machine"><i className={`machine-dot ${online ? '' : 'off'}`} />{label}</span>
-                        {!online ? <span className="pe-branch">{c.offline}</span>
-                          : info === undefined ? null
-                          : !info.exists ? <small className="set-warn">{c.notFound}</small>
-                          : info.branch ? <span className="pe-branch mono" title={c.branchTitle}>⎇ {info.branch}</span>
-                          : <span className="pe-branch">{c.noGit}</span>}
-                      </span>
-                      <code className="mono">{r.path}</code>
+                  <li key={`x:${k}`} className="pe-clone excl">
+                    <span className="pe-machine"><i className={`machine-dot ${online ? '' : 'off'}`} />{label}</span>
+                    <span className="pe-state" />
+                    <code className="mono">{l.path}</code>
+                    <small className="pe-note">{c.excluded}</small>
+                    <button type="button" className="pe-reinclude" onClick={() => reinclude(l.machine, l.path)}>{c.reinclude}</button>
+                  </li>
+                );
+              }
+              const r = d.repos[l.index]!;
+              const info = known.get(k);
+              const owner = saving || confirming ? undefined : alsoIn(r, d, projects);
+              const offered = d.proposed?.[k];
+              const note = !online ? c.offMachine(label) : l.auto ? c.foundAuto : offered ? '' : c.addedByYou;
+              at += 1;
+              const place = at;
+              const tip = l.auto ? c.exclude : c.remove(name, label);
+              return (
+                <li key={`${k}:${l.index}`} className={['pe-clone', offered ? 'box' : '', offered && !offered.checked ? 'off' : '', fresh === k ? 'fresh' : ''].filter(Boolean).join(' ')}>
+                  {offered && <input type="checkbox" checked={offered.checked} aria-label={c.ledge.keep(name, label)} onChange={e => keep(r.machine, r.path, e.target.checked)} />}
+                  <span className="pe-machine"><i className={`machine-dot ${online ? '' : 'off'}`} />{label}</span>
+                  {!online || info === undefined ? <span className="pe-state" />
+                    : !info.exists ? <span className="pe-state warn">{c.notFound}</span>
+                    : info.branch ? <span className="pe-state mono" title={c.branchTitle}>⎇ {info.branch}</span>
+                    : <span className="pe-state mono">{c.noGit}</span>}
+                  <code className="mono">{l.path}</code>
+                  <small className={l.auto && online ? 'pe-note found' : 'pe-note'}>{note}</small>
+                  <Button size="icon" variant="ghost" className="pe-repo-remove" title={tip} aria-label={tip} onClick={() => removeRepo(l.index!, place)}>
+                    <Icon d={ICONS.close.d} size={12} />
+                  </Button>
+                  {(offered || owner) && (
+                    <span className="pe-clone-more">
                       {offered && <small className="pe-why"><span className="pe-why-mark">{c.ledge.why}</span>{c.why(offered.why)}</small>}
                       {/* A repository belongs to one project only: said before saving, and nothing is sent while it stands. */}
                       {owner && <small className="set-error">{c.problems.repo_taken(owner.name)}</small>}
                     </span>
-                    <Button size="icon" variant="ghost" className="pe-repo-remove" aria-label={c.remove(baseName(r.path), label)} onClick={() => removeRepo(i)}>
-                      <Icon d={ICONS.close.d} size={14} />
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
+                  )}
+                </li>
+              );
+            };
+            return groups.map(g => (
+              <div key={g.origin ?? `f:${g.clones[0]!.machine}:${g.clones[0]!.path}`} className="pe-repo-group">
+                <div className="pe-repo-head">
+                  <Icon d={g.origin ? ICONS.branch.d : ICONS.folder.d} size={12} /><strong>{g.name}</strong>
+                  {g.origin ? <code className="mono">{g.origin}</code> : <span className="pe-noorigin">{c.noOrigin}</span>}
+                </div>
+                <ul className="pe-clones">{g.clones.map(line)}</ul>
+              </div>
+            ));
+          })()}
           {kept.length === 0 && (noFolder
             ? <p className="pe-none err"><Icon d={ICONS.warning.d} size={14} />{c.noneErr}</p>
             : <p className="pe-none"><Icon d={ICONS.folder.d} size={14} />{c.none}</p>)}
@@ -498,7 +530,7 @@ export function ProjectEditor(p: {
           <ProjectSwatch project={{ color: d.color }} />
           <span>
             <span className="preview-line"><strong>{d.name.trim() || c.newName}</strong></span>
-            <small className={kept.length === 0 ? 'none' : undefined}>{kept.length === 0 ? c.previewNone : c.preview(kept.length, machinesShown)}{p.mode === 'new' && d.id === undefined ? c.firstSession : ''}</small>
+            <small className={kept.length === 0 ? 'none' : undefined}>{kept.length === 0 ? c.previewNone : c.preview(reposShown, machinesShown)}{p.mode === 'new' && d.id === undefined ? c.firstSession : ''}</small>
           </span>
         </span>
         {tried && problemText ? <span className={`composer-missing${noFolder ? ' pe-missing' : ''}`} role={nameProblem ? undefined : 'alert'}>{noFolder && <Icon d={ICONS.warning.d} size={14} />}{problemText}</span>

@@ -633,6 +633,8 @@ export const fr = {
     projects: {
       title: 'Projets',
       note: 'Un projet regroupe des dépôts de travail, sur une ou plusieurs machines, et leurs conversations. Sa table apparaît dans l’atelier dès qu’un agent y travaille.',
+      /** A clone found by its Git origin (#160, docs/mockups/ledge-same-repo-machines.html, card 5). */
+      autoChip: 'auto',
       noRepo: 'Aucun dossier : à compléter', addFolder: 'Ajouter un dossier', addFolderLabel: (n: string) => `Ajouter un dossier à ${n}`, edit: 'Modifier', editLabel: (n: string) => `Modifier ${n}`, delete: 'Supprimer', deleteLabel: (n: string) => `Supprimer ${n}`,
       add: 'Nouveau projet',
       rules: 'Dossiers mémorisés',
@@ -1545,6 +1547,13 @@ export const fr = {
     previewNone: 'aucun dossier', branchTitle: 'Branche par défaut détectée', noGit: 'Dossier sans Git',
     notFound: 'introuvable', offline: 'hors ligne', remove: (n: string, m: string) => `Retirer ${n} (${m})`, addRepo: 'Ajouter un dossier ou un dépôt',
     fileToo: 'Ranger aussi',
+    /** Issue #160, option B (docs/mockups/ledge-same-repo-machines.html, cards 3 and 4): the folders grouped by repository, the
+     *  clones of other machines found by their Git origin, the switch, the excluded clones. */
+    repos: 'Dépôts',
+    autoClones: { title: 'Inclure les clones de ces dépôts sur vos autres machines', body: 'Ledge reconnaît un dépôt par son origine Git. Un clone sur la VM rejoint le projet sans rien faire.' },
+    foundAuto: 'trouvé par son origine', addedByYou: 'ajouté par vous', exclude: 'Exclure de ce projet', excluded: 'exclu', reinclude: 'Réinclure',
+    offMachine: (m: string) => `${m} déconnectée · gardé`,
+    noOrigin: 'sans origine Git',
     problems: { name_empty: 'Donnez un nom au projet', no_folder: 'Ajoutez au moins un dossier au projet : sans dossier, Ledge ne peut pas y ranger les sessions.', name_taken: 'Ce nom est déjà utilisé par un autre projet', repo_duplicate: 'Ce dossier est en double', gone: 'Ce projet a été supprimé entre-temps',
       repo_taken: (p: string) => `Ce dossier est déjà dans ${p}` },
     refused: {
@@ -1618,6 +1627,8 @@ export const fr = {
       offlineBody: (m: string) => `${m} est hors ligne. Reconnectez-la dans Réglages › Machines pour parcourir ses dossiers.`,
       crumbs: 'Dossier courant', root: 'racine', parent: 'Dossier parent', contents: (d: string, m: string) => `Contenu de ${d} sur ${m}`,
       open: (n: string) => `Ouvrir ${n}`,
+      /** A repository in the browser against the project's (#160, card 4): the same origin, or another one (a fork, still addable). */
+      sameOrigin: (p: string) => `même dépôt que ${p}`, otherOrigin: 'autre origine',
       noGit: 'sans Git', add: 'Ajouter', added: 'Ajouté', addLabel: (n: string, m: string) => `Ajouter ${n} (${m})`, addedLabel: (n: string) => `${n} déjà ajouté`,
       typed: (m: string) => `Chemin sur ${m}`, typedPlaceholder: (m: string) => `Ou saisissez un chemin sur ${m}`,
       offlinePath: (m: string) => `${m} est hors ligne : impossible de vérifier ce chemin.`, notFound: (m: string) => `Dossier introuvable sur ${m}.`,

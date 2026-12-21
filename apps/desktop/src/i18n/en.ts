@@ -589,6 +589,8 @@ export const en: Messages = {
     projects: {
       title: 'Projects',
       note: 'A project groups working repositories, on one or more machines, and their conversations. Its table shows in the atelier as soon as an agent works there.',
+      /** A clone found by its Git origin (#160, docs/mockups/ledge-same-repo-machines.html, card 5). */
+      autoChip: 'auto',
       noRepo: 'No folder: to complete', addFolder: 'Add a folder', addFolderLabel: (n) => `Add a folder to ${n}`, edit: 'Edit', editLabel: (n) => `Edit ${n}`, delete: 'Delete', deleteLabel: (n) => `Delete ${n}`,
       add: 'New project',
       rules: 'Remembered folders',
@@ -1441,6 +1443,13 @@ export const en: Messages = {
     previewNone: 'no folder', branchTitle: 'Default branch detected', noGit: 'Folder without Git',
     notFound: 'not found', offline: 'offline', remove: (n, m) => `Remove ${n} (${m})`, addRepo: 'Add a folder or repository',
     fileToo: 'Also file',
+    /** Issue #160, option B (docs/mockups/ledge-same-repo-machines.html, cards 3 and 4): the folders grouped by repository, the
+     *  clones of other machines found by their Git origin, the switch, the excluded clones. */
+    repos: 'Repositories',
+    autoClones: { title: 'Include the clones of these repositories on your other machines', body: 'Ledge recognises a repository by its Git origin. A clone on the VM joins the project with nothing to do.' },
+    foundAuto: 'found by its origin', addedByYou: 'added by you', exclude: 'Exclude from this project', excluded: 'excluded', reinclude: 'Include again',
+    offMachine: (m) => `${m} disconnected · kept`,
+    noOrigin: 'no Git origin',
     problems: { name_empty: 'Give the project a name', no_folder: 'Add at least one folder to the project: without one, Ledge cannot file its sessions.', name_taken: 'This name is already used by another project', repo_duplicate: 'This folder is listed twice', gone: 'This project was deleted meanwhile',
       repo_taken: (p) => `This folder is already in ${p}` },
     refused: {
@@ -1509,6 +1518,8 @@ export const en: Messages = {
       offlineBody: (m) => `${m} is offline. Reconnect it in Settings › Machines to browse its folders.`,
       crumbs: 'Current folder', root: 'root', parent: 'Parent folder', contents: (d, m) => `Contents of ${d} on ${m}`,
       open: (n) => `Open ${n}`,
+      /** A repository in the browser against the project's (#160, card 4): the same origin, or another one (a fork, still addable). */
+      sameOrigin: (p) => `same repository as ${p}`, otherOrigin: 'other origin',
       noGit: 'no Git', add: 'Add', added: 'Added', addLabel: (n, m) => `Add ${n} (${m})`, addedLabel: (n) => `${n} already added`,
       typed: (m) => `Path on ${m}`, typedPlaceholder: (m) => `Or type a path on ${m}`,
       offlinePath: (m) => `${m} is offline: this path cannot be checked.`, notFound: (m) => `Folder not found on ${m}.`,

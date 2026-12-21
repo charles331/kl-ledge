@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Project, ProjectColor, Projects, Repo, Session } from '@ledge/protocol';
 import { projectOf, withProject, withoutProject } from '@ledge/fleet';
-import { afterSave, alsoIn, COLOR_ORDER, deletion, draftOf, draftProblem, newDraft, removed, saved } from '../src/projects/draft';
+import { afterSave, alsoIn, COLOR_ORDER, deletion, draftOf, draftProblem, excludeClone, listedRepos, newDraft, reincludeClone, removed, removeFolder, repoGroups, saved, sameDraft, type ProjectDraft } from '../src/projects/draft';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 
 const r = (machine: string, path: string): Repo => ({ machine, path });
@@ -77,5 +77,59 @@ describe('project draft', () => {
     expect(saved(withProject(state, { ...sent, repos: [] }), sent)).toBe(false);
     expect(removed(withoutProject(state, 'ledge', null), 'ledge')).toBe(true);
     expect(removed(state, 'ledge')).toBe(false);
+  });
+
+  describe('clones of other machines (#160, option B)', () => {
+    const O = 'github.com/kl-ledge/ledge';
+    const pc: Repo = { machine: 'local', path: '/w/ledge', origin: O };
+    const vm: Repo = { machine: 'vm', path: '/home/dev/src/ledge', origin: O, auto: true };
+    const old: Repo = { machine: 'vm', path: '/home/dev/src/ledge-old', origin: 'GitHub.com/kl-ledge/ledge', auto: true };
+    const notes: Repo = { machine: 'local', path: '/w/docs-notes' };
+    const draft = (extra: Partial<ProjectDraft> = {}): ProjectDraft => ({ id: 'ledge', name: 'Ledge', color: 'blue', description: '', repos: [pc, notes, vm, old], file: [], ...extra });
+
+    it('groups the folders by origin (case aside), the excluded clones after, a folder without origin in its own block at the end', () => {
+      const d = draft({ excluded: [{ machine: 'vm', path: '/srv/ledge', origin: O }] });
+      const g = repoGroups(d);
+      expect(g.map(x => [x.origin, x.name])).toEqual([[O, 'ledge'], [null, 'docs-notes']]);
+      expect(g[0]!.clones.map(l => [l.machine, l.path, l.index])).toEqual([
+        ['local', '/w/ledge', 0], ['vm', '/home/dev/src/ledge', 2], ['vm', '/home/dev/src/ledge-old', 3], ['vm', '/srv/ledge', null]
+      ]);
+    });
+    it('switched off, the found clones and the exclusions are not listed but stay in the draft', () => {
+      const d = draft({ autoClones: false, excluded: [{ machine: 'vm', path: '/srv/ledge', origin: O }] });
+      expect(repoGroups(d)[0]!.clones.map(l => l.path)).toEqual(['/w/ledge']);
+      expect(listedRepos(d)).toEqual([pc, notes]);
+      expect(d.repos).toHaveLength(4);
+      expect(listedRepos(draft())).toHaveLength(4);
+    });
+    it('« Exclude » moves a found clone to the exclusions with its origin; « Include again » brings it back as found', () => {
+      const out = excludeClone(draft(), 2);
+      expect(out.repos).toEqual([pc, notes, old]);
+      expect(out.excluded).toEqual([{ machine: 'vm', path: '/home/dev/src/ledge', origin: O }]);
+      const back = reincludeClone(out, 'vm', '/home/dev/src/ledge');
+      expect(back.excluded).toEqual([]);
+      expect(back.repos.at(-1)).toEqual(vm);
+    });
+    it('the × of a folder the user added removes it; the last one of a repository takes its found clones and exclusions too', () => {
+      const two = draft({ repos: [pc, { machine: 'local', path: '/w/ledge-wt', origin: O }, vm], excluded: [{ machine: 'vm', path: '/srv/ledge', origin: O }] });
+      const one = removeFolder(two, 1);
+      expect(one.repos).toEqual([pc, vm]);
+      expect(one.excluded).toHaveLength(1);
+      const none = removeFolder(one, 0);
+      expect(none.repos).toEqual([]);
+      expect(none.excluded).toEqual([]);
+      expect(removeFolder(draft(), 1).repos).toEqual([pc, vm, old]);
+    });
+    it('saving keeps the origin and the « found » mark, the switch when off and the exclusions; the draft reads them back', () => {
+      const d = draft({ autoClones: false, excluded: [{ machine: 'vm', path: '/srv/ledge', origin: O }] });
+      const { next } = afterSave(state, d, []);
+      const saved1 = next.projects.find(x => x.id === 'ledge')!;
+      expect(saved1).toMatchObject({ repos: [pc, notes, vm, old], autoClones: false, excluded: [{ machine: 'vm', path: '/srv/ledge', origin: O }] });
+      expect(afterSave(state, draft(), []).next.projects.find(x => x.id === 'ledge')).not.toHaveProperty('autoClones');
+      expect(draftOf(saved1)).toMatchObject({ autoClones: false, excluded: saved1.excluded });
+      expect(saved(next, saved1)).toBe(true);
+      expect(sameDraft(d, draft())).toBe(false);
+      expect(sameDraft(d, { ...d })).toBe(true);
+    });
   });
 });
