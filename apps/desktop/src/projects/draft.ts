@@ -1,4 +1,4 @@
-import { normalizePath, type ExcludedClone, type Project, type ProjectColor, type Projects, type Repo, type Session } from '@ledge/protocol';
+import { normalizePath, sameOrigin, type ExcludedClone, type Project, type ProjectColor, type Projects, type Repo, type Session } from '@ledge/protocol';
 import { newProjectId, withProject, withRule, type Proposal, type Why } from '@ledge/fleet';
 import { ruleFor } from '../atelier/filing';
 
@@ -112,12 +112,13 @@ export function alsoIn(repo: Repo, d: ProjectDraft, state: Projects): Project | 
   return state.projects.find(p => p.id !== d.id && p.repos.some(r => r.machine === repo.machine && normalizePath(r.path) === normalizePath(repo.path)));
 }
 
-/** The state to send: the project (id kept, or `newProjectId` for a new one) with the repositories that count, then a rule for each checked session. */
-export function afterSave(state: Projects, d: ProjectDraft, sessions: readonly Session[]): { next: Projects; id: string } {
+/** The state to send: the project (id kept, or `newProjectId` for a new one) with the repositories that count, then a rule for each
+ *  checked session. `opened`: the repositories the draft started from; a clone Ledge found since (#160) is kept (see `foundSince`). */
+export function afterSave(state: Projects, d: ProjectDraft, sessions: readonly Session[], opened: readonly Repo[] = []): { next: Projects; id: string } {
   const name = d.name.trim();
   const id = d.id ?? newProjectId(name, state.projects.map(p => p.id));
   // A repository keeps its origin and its « found » mark (#160); the switch and the exclusions go only when they say something.
-  const repos = keptRepos(d).map(r => ({ ...r, path: normalizePath(r.path) }));
+  const repos = [...keptRepos(d), ...foundSince(state, d, opened)].map(r => ({ ...r, path: normalizePath(r.path) }));
   let next = withProject(state, {
     id, name, color: d.color, description: d.description, repos,
     ...(d.autoClones === false ? { autoClones: false } : {}), ...(d.excluded?.length ? { excluded: d.excluded } : {})
@@ -127,6 +128,17 @@ export function afterSave(state: Projects, d: ProjectDraft, sessions: readonly S
 }
 
 /** What deleting will do: the agents at the table (by `projectIdOf`) and the project's rules. */
+/** The clones Ledge found for the draft's project while it was being edited (#160, review of abe40d0f): in the project now, not in
+ *  the draft when it opened, not in it or excluded from it since, and of an origin one of its folders added by the user still has.
+ *  Saving the draft without them would drop them, and the fleet would not send them again while the sessions stay the same. */
+export function foundSince(state: Projects, d: ProjectDraft, opened: readonly Repo[]): Repo[] {
+  const now = d.id === undefined ? undefined : state.projects.find(p => p.id === d.id);
+  if (!now) return [];
+  const known = new Set([...opened, ...d.repos, ...(d.excluded ?? [])].map(r => repoKey(r.machine, r.path)));
+  const origins = d.repos.filter(r => !r.auto && r.origin).map(r => r.origin!);
+  return now.repos.filter(r => r.auto && !known.has(repoKey(r.machine, r.path)) && origins.some(o => sameOrigin(o, r.origin)));
+}
+
 export function deletion(state: Projects, id: string, sessions: readonly Session[], projectIdOf: (s: Session) => string | null): { agents: Session[]; rules: number } {
   return { agents: sessions.filter(s => projectIdOf(s) === id), rules: state.rules.filter(r => r.project === id).length };
 }

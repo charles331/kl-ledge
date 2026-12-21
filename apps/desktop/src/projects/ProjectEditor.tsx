@@ -252,7 +252,7 @@ export function ProjectEditor(p: {
       return;
     }
     if (saving) return;
-    const { next, id } = afterSave(projects, d, p.sessions);
+    const { next, id } = afterSave(projects, d, p.sessions, p.initial.repos);
     const sent = next.projects.find(x => x.id === id)!;
     const filed = p.sessions.filter(s => d.file.includes(s.id));
     const rules = filed.map(s => ruleFor(s, id));

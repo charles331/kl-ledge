@@ -120,6 +120,20 @@ describe('project draft', () => {
       expect(none.excluded).toEqual([]);
       expect(removeFolder(draft(), 1).repos).toEqual([pc, vm, old]);
     });
+    it('saving keeps a clone Ledge found while the draft was open, not one the draft excluded, removed or no longer has the origin of', () => {
+      const late: Repo = { machine: 'vm', path: '/srv/ledge', origin: O, auto: true };
+      const opened = [pc, notes, vm];
+      const d = draft({ repos: [pc, notes, vm], name: 'Renamed' });
+      const now: Projects = { ...state, projects: state.projects.map(x => (x.id === 'ledge' ? { ...x, repos: [pc, notes, vm, late] } : x)) };
+      expect(afterSave(now, d, [], opened).next.projects.find(x => x.id === 'ledge')).toMatchObject({ name: 'Renamed', repos: [pc, notes, vm, late] });
+      // Excluded in the draft meanwhile: it stays out.
+      expect(afterSave(now, { ...d, excluded: [{ machine: 'vm', path: '/srv/ledge', origin: O }] }, [], opened).next.projects.find(x => x.id === 'ledge')!.repos).toEqual([pc, notes, vm]);
+      // The repository removed from the draft (its last folder added by the user): its new clone does not come back.
+      expect(afterSave(now, removeFolder(d, 0), [], opened).next.projects.find(x => x.id === 'ledge')!.repos).toEqual([notes]);
+      // A clone the draft had when it opened and dropped is not taken back.
+      const dropped = { ...now, projects: now.projects.map(x => (x.id === 'ledge' ? { ...x, repos: [pc, notes, vm] } : x)) };
+      expect(afterSave(dropped, { ...d, repos: [pc, notes] }, [], opened).next.projects.find(x => x.id === 'ledge')!.repos).toEqual([pc, notes]);
+    });
     it('saving keeps the origin and the « found » mark, the switch when off and the exclusions; the draft reads them back', () => {
       const d = draft({ autoClones: false, excluded: [{ machine: 'vm', path: '/srv/ledge', origin: O }] });
       const { next } = afterSave(state, d, []);

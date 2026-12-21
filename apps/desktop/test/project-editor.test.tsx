@@ -322,6 +322,22 @@ describe('the project editor: editing a project', () => {
     });
   });
 
+  it('#160: a clone Ledge finds while the window is open is kept when it saves', async () => {
+    const O = 'github.com/kl-ledge/ledge';
+    const ledge = { ...EDITED.projects[0]!, repos: [{ machine: 'local', path: '/w/ledge', origin: O }] };
+    const { d, user, dialog } = await editLedge({ ...EDITED, projects: [ledge, EDITED.projects[1]!] });
+    // The daemon records the VM's clone (projects.clones) while the window is open.
+    d.projects({ ...EDITED, projects: [{ ...ledge, repos: [...ledge.repos, { machine: 'dev', path: '/srv/ledge', origin: O, auto: true }] }, EDITED.projects[1]!] });
+    const name = dialog.getByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'Ledge Desktop');
+    await user.click(dialog.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(setsOf(d).at(-1)!.projects.projects[0]).toMatchObject({
+      name: 'Ledge Desktop', repos: [{ machine: 'local', path: '/w/ledge', origin: O }, { machine: 'dev', path: '/srv/ledge', origin: O, auto: true }]
+    });
+  });
+
   it('#160, card 4: the browser says « same repository as » for the project\'s origin, « other origin » for a fork; the added one joins its repository', async () => {
     const O = 'github.com/kl-ledge/ledge';
     const withOrigin: Projects = { ...EDITED, projects: [{ ...EDITED.projects[0]!, repos: [{ machine: 'dev', path: '/srv/ledge', origin: O }, { machine: 'local', path: '/w/ledge' }] }, EDITED.projects[1]!] };
