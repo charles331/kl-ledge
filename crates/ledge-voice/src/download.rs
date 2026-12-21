@@ -93,6 +93,9 @@ fn finish(part: &Path, target: &Path, sha256: &str) -> Result<DownloadEnd, Downl
     }
 }
 
+/// How long the server may send nothing before the download gives up; a slow but steady line never hits it.
+pub const STALL_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Downloads `url` into `dir/file`, resuming `dir/file.part` when it exists. `Pause` keeps the part, `Cancel` deletes it.
 pub fn download(
     url: &str,
@@ -100,6 +103,20 @@ pub fn download(
     file: &str,
     sha256: &str,
     control: &AtomicU8,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<DownloadEnd, DownloadError> {
+    download_with_stall(url, dir, file, sha256, control, STALL_TIMEOUT, on_progress)
+}
+
+/// [`download`] with the stall timeout given, so tests can use a short one. The timeout bounds each read and the wait
+/// for the headers, never the whole body: a 1.6 GB model takes minutes on an ordinary line.
+pub fn download_with_stall(
+    url: &str,
+    dir: &Path,
+    file: &str,
+    sha256: &str,
+    control: &AtomicU8,
+    stall: Duration,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<DownloadEnd, DownloadError> {
     fs::create_dir_all(dir).map_err(disk)?;
@@ -120,10 +137,13 @@ pub fn download(
 
     let existing = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
     // A status such as 416 is handled below rather than raised, and a stalled server must not hang the thread forever.
+    // The stall timeout restarts on every read (ureq's `timeout_recv_body` is a budget for the whole body, which would
+    // end every download that lasts longer); it also bounds how long a pause or cancel waits on a silent server.
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_recv_body(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(stall))
+        .timeout_per_read(Some(stall))
         .build()
         .into();
     let mut request = agent.get(url);

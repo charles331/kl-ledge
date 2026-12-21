@@ -18,7 +18,7 @@ pub use audio::{rms, to_mono_16k, SAMPLE_RATE};
 #[cfg(feature = "engine")]
 pub use capture::{devices, Capture, CaptureError, DeviceInfo};
 pub use catalogue::{missing_space, spec, ModelId, ModelSpec, MARGIN};
-pub use download::{download, Control, DownloadEnd, DownloadError, Progress};
+pub use download::{download, download_with_stall, Control, DownloadEnd, DownloadError, Progress};
 #[cfg(feature = "engine")]
 pub use engine::{Accel, Engine};
 pub use listen::{Lang, ListenEvent, Listener, Transcriber};
