@@ -32,7 +32,8 @@ export function keepActiveTabsInView(api: DockviewApi): () => void {
     pending.add(list);
     if (!frame) frame = requestAnimationFrame(flush);
   };
-  const resized = new ResizeObserver(entries => { for (const e of entries) schedule(e.target as HTMLElement); });
+  // Every watched strip is rechecked on any resize: cheap, and it does not rely on the observer's entries.
+  const resized = new ResizeObserver(() => { for (const list of watched.keys()) schedule(list); });
   const scan = () => {
     const lists = new Set<HTMLElement>();
     for (const g of api.groups) {
