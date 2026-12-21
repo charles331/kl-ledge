@@ -42,7 +42,7 @@ test('what\'s up: mode-switch', async ({ page }) => {
   await seedAtelier(page);
   await realFonts(page);
   await page.addInitScript(() => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', 'dark'); } catch { /* about:blank */ } });
-  await installCursor(page, { x: 900, y: 450 });
+  await installCursor(page, { x: 900, y: 650, k: 1 });
   const daemon = await fakeDaemon(page, [MILA], { projects: PROJECTS, threads: { mila: THREAD } });
   await page.goto('/');
   await expect(page.locator('.ide')).toBeVisible({ timeout: 30_000 });
@@ -51,23 +51,25 @@ test('what\'s up: mode-switch', async ({ page }) => {
   await expect(chip).toHaveText('Plan', { timeout: 20_000 });
   await page.evaluate(() => document.fonts.ready);
 
-  const p = new Pointer(page, 900, 450);
+  const p = new Pointer(page, 900, 650);
   await p.park();
   await page.waitForTimeout(400);
 
+  // The caption in the empty right part of the tab strip: it never covers the list, the dialog or the footer.
+  const cap = { x: Math.round(1440 * 0.64), y: 37, px: 19 };
   const stop = await record(page, 'mode-switch', { crf: 21 });
   const pause = (ms: number) => page.waitForTimeout(ms);
   const list = page.getByRole('listbox', { name: 'Mode de l’agent' });
 
   // 1. A click on the mode opens the list above it.
-  await caption(page, 'Clique le mode : la liste s’ouvre juste au-dessus');
+  await caption(page, 'Clique le mode : la liste s’ouvre juste au-dessus', cap);
   await pause(900);
   await p.click(chip, 900);
   await expect(list).toBeVisible();
   await pause(2000);
 
   // 2. Manual: the terminal follows within a few seconds, the mode dimmed meanwhile.
-  await caption(page, 'Choisis Manuel : le terminal suit en quelques secondes');
+  await caption(page, 'Choisis Manuel : le terminal suit en quelques secondes', cap);
   await pause(1000);
   await p.click(list.getByRole('option').first(), 800);
   await expect(chip).toHaveAttribute('aria-busy', 'true');
@@ -79,12 +81,12 @@ test('what\'s up: mode-switch', async ({ page }) => {
   await pause(700);
 
   // 3. The dated line in the thread.
-  await caption(page, 'Chaque changement laisse une ligne datée dans le fil');
+  await caption(page, 'Chaque changement laisse une ligne datée dans le fil', cap);
   await p.over(page.locator('.mode-line').last(), 800);
   await pause(2000);
 
   // 4. Auto: the confirmation first.
-  await caption(page, 'Le mode auto demande d’abord ta confirmation');
+  await caption(page, 'Le mode auto demande d’abord ta confirmation', cap);
   await pause(700);
   await p.click(chip, 800);
   await expect(list).toBeVisible();
@@ -98,27 +100,28 @@ test('what\'s up: mode-switch', async ({ page }) => {
   await pause(600);
 
   // 5. The terminal did not follow: a sentence under the field says so.
-  await caption(page, 'Si le terminal ne suit pas, une phrase le dit sous le champ');
+  await caption(page, 'Si le terminal ne suit pas, une phrase le dit sous le champ', cap);
   await pause(1100);
   daemon.push({ type: 'error', id: 'mila', request: 'session.mode', code: 'not_changed', message: 'still default' });
   await expect(page.locator('.mode-failed[role=alert]')).toHaveText('Le mode de Mila n’a pas changé : son terminal affiche toujours Manuel.');
-  await p.over(page.locator('.mode-failed'), 800);
+  const fb = (await page.locator('.mode-failed').boundingBox())!;
+  await p.to(fb.x + fb.width + 40, fb.y - 26, 800);   // beside the sentence, not on it
   await pause(2400);
 
   await stop();
 });
 
-/** The step's caption, burned into the frames, in the empty right part of the tab strip: it never covers the footer. */
-async function caption(page: Page, text: string): Promise<void> {
-  await page.evaluate(t => {
+/** The step's caption, burned into the frames at the top of the filmed frame, above what it explains. */
+async function caption(page: Page, text: string, at: { x: number; y: number; px: number }): Promise<void> {
+  await page.evaluate(([t, a]) => {
     let el = document.getElementById('zz-caption');
     if (!el) {
       el = Object.assign(document.createElement('div'), { id: 'zz-caption' });
-      el.style.cssText = 'position:fixed;left:64%;top:37px;transform:translateX(-50%);z-index:2147483646;max-width:62%;' +
-        'padding:7px 16px;border-radius:10px;background:rgba(20,18,16,.88);color:#fff;font:500 19px/1.3 system-ui,sans-serif;' +
+      el.style.cssText = `position:fixed;left:${a.x}px;top:${a.y}px;transform:translateX(-50%);z-index:2147483646;` +
+        `padding:5px 13px;border-radius:9px;background:rgba(20,18,16,.88);color:#fff;font:500 ${a.px}px/1.3 system-ui,sans-serif;` +
         'text-align:center;pointer-events:none;transition:opacity .2s;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.35)';
       document.body.append(el);
     }
     el.textContent = t; el.style.opacity = t ? '1' : '0';
-  }, text);
+  }, [text, at] as const);
 }

@@ -71,12 +71,12 @@ test('what\'s up: decision-card', async ({ page }) => {
   const stop = await record(page, 'decision-card', { crf: 21 });
   const pause = (ms: number) => page.waitForTimeout(ms);
   // Scrolls the thread with the wheel, a little at a time, until the element sits in the middle of the window.
-  const bring = async (l: ReturnType<Page['locator']>) => {
+  const bring = async (l: ReturnType<Page['locator']>, to = 470) => {
     // Over the thread's empty right margin: the wheel scrolls it and no row lights up.
     const t = (await page.locator('.session-thread').first().boundingBox())!;
     await p.to(t.x + t.width - 40, t.y + t.height / 2, 500);
     for (let i = 0; i < 40; i++) {
-      const b = (await l.boundingBox())!, dy = b.y + b.height / 2 - 470;
+      const b = (await l.boundingBox())!, dy = b.y + b.height / 2 - to;
       if (Math.abs(dy) < 60) break;
       await page.mouse.wheel(0, Math.sign(dy) * Math.min(Math.abs(dy), 90));
       await pause(40);
@@ -111,10 +111,11 @@ test('what\'s up: decision-card', async ({ page }) => {
 
   // 5. « Voir le résultat → » leads to the action that ran.
   await caption(page, '« Voir le résultat » te mène à l’action qui a tourné');
-  await bring(card('d1'));
+  // Rex's second card, high in the window: the « Aller au dernier message » pill then leaves the refusal's note clear.
+  await bring(card('d2'), 230);
   await pause(600);
-  await p.click(card('d1').getByRole('button', { name: 'Voir le résultat →' }), 800);
-  await expect(page.locator('[data-tool="t2"]')).toHaveClass(/flash/);
+  await p.click(card('d2').getByRole('button', { name: 'Voir le résultat →' }), 800);
+  await expect(page.locator('[data-tool="t3"]')).toHaveClass(/flash/);
   await pause(2200);
 
   await stop();

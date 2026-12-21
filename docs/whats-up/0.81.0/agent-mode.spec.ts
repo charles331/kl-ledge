@@ -12,6 +12,10 @@ import { installCursor, Pointer, record } from './zz-rec';
 //   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
 //   ZZ_OUT=$PWD/docs/whats-up/$V/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-$ID.spec.ts --workers=1
 //   rm -f $E2E/zz-rec.ts $E2E/zz-whats-up-$ID.spec.ts
+// then enlarge the framed clip and its poster to 1440×900:
+//   cd docs/whats-up/$V; ffmpeg -i $ID.mp4 -vf scale=1440:900:flags=lanczos -c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p \
+//     -movflags +faststart -an /tmp/$ID.mp4 && mv /tmp/$ID.mp4 $ID.mp4
+//   ffmpeg -i $ID-poster.png -vf scale=1440:900:flags=lanczos /tmp/$ID.png && mv /tmp/$ID.png $ID-poster.png
 test.use({ channel: 'chrome', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
 test.setTimeout(180_000);
 
@@ -37,7 +41,7 @@ test('what\'s up: agent-mode', async ({ page }) => {
   await seedAtelier(page);
   await realFonts(page);
   await page.addInitScript(() => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', 'dark'); } catch { /* about:blank */ } });
-  await installCursor(page, { x: 900, y: 450 });
+  await installCursor(page, { x: 900, y: 650, k: 1 });
   const daemon = await fakeDaemon(page, [REX], { projects: PROJECTS, threads: { rex: THREAD } });
   await page.goto('/');
   await expect(page.locator('.ide')).toBeVisible({ timeout: 30_000 });
@@ -46,22 +50,28 @@ test('what\'s up: agent-mode', async ({ page }) => {
   await expect(chip).toHaveText('Manuel', { timeout: 20_000 });
   await page.evaluate(() => document.fonts.ready);
 
-  const p = new Pointer(page, 900, 450);
+  const p = new Pointer(page, 900, 650);
   await p.park();
   await page.waitForTimeout(400);
 
-  const stop = await record(page, 'agent-mode', { crf: 21 });
+  // Framed on the reply field: 864×540 of the page, since the mode is 12 px text. record() keeps the crop's size; the run's
+  // last step (header) enlarges it to the 1440×900 clip.
+  const bar = (await page.locator('.ide-bar').last().boundingBox())!;
+  const X = Math.round(Math.min(Math.max(bar.x + bar.width / 2 - 432, 0), 1440 - 864)), Y = 360;
+  const cap = { x: X + 432, y: Y + 14, px: 14 };
+  const stop = await record(page, 'agent-mode', { crf: 20, crop: { x: X, y: Y, w: 864, h: 540 } });
   const pause = (ms: number) => page.waitForTimeout(ms);
 
   // 1. The mode, after the model and the context gauge.
-  await caption(page, 'Le mode de l’agent s’affiche au pied du champ');
+  await caption(page, 'Le mode de l’agent s’affiche au pied du champ', cap);
   await pause(700);
-  await p.over(chip, 900);
+  const cb = (await chip.boundingBox())!;
+  await p.to(cb.x + cb.width / 2, cb.y - 22, 900);   // just above the chip: the word stays clear
   await pause(1800);
-  await p.to(p.x + 160, p.y - 70, 500);
+  await p.to(cb.x + 140, cb.y - 90, 500);
 
   // 2. It follows the terminal: a Shift+Tab there shows here.
-  await caption(page, 'Il suit le terminal : un Maj+Tab s’y voit aussitôt');
+  await caption(page, 'Il suit le terminal : un Maj+Tab s’y voit aussitôt', cap);
   await pause(1400);
   daemon.upsert({ ...REX, permissionMode: 'acceptEdits' });
   await expect(chip).toHaveText('Modifications auto');
@@ -71,7 +81,7 @@ test('what\'s up: agent-mode', async ({ page }) => {
   await pause(1600);
 
   // 3. The two modes Ledge never offers: shown, read-only.
-  await caption(page, '« Sans contrôle » et « Sans demande » se lisent aussi');
+  await caption(page, '« Sans contrôle » et « Sans demande » se lisent aussi', cap);
   await pause(1200);
   daemon.upsert({ ...REX, permissionMode: 'bypassPermissions' });
   await expect(chip).toHaveText('Sans contrôle');
@@ -83,17 +93,17 @@ test('what\'s up: agent-mode', async ({ page }) => {
   await stop();
 });
 
-/** The step's caption, burned into the frames, in the empty right part of the tab strip: it never covers the footer. */
-async function caption(page: Page, text: string): Promise<void> {
-  await page.evaluate(t => {
+/** The step's caption, burned into the frames at the top of the filmed frame, above what it explains. */
+async function caption(page: Page, text: string, at: { x: number; y: number; px: number }): Promise<void> {
+  await page.evaluate(([t, a]) => {
     let el = document.getElementById('zz-caption');
     if (!el) {
       el = Object.assign(document.createElement('div'), { id: 'zz-caption' });
-      el.style.cssText = 'position:fixed;left:64%;top:37px;transform:translateX(-50%);z-index:2147483646;max-width:62%;' +
-        'padding:7px 16px;border-radius:10px;background:rgba(20,18,16,.88);color:#fff;font:500 19px/1.3 system-ui,sans-serif;' +
+      el.style.cssText = `position:fixed;left:${a.x}px;top:${a.y}px;transform:translateX(-50%);z-index:2147483646;` +
+        `padding:5px 13px;border-radius:9px;background:rgba(20,18,16,.88);color:#fff;font:500 ${a.px}px/1.3 system-ui,sans-serif;` +
         'text-align:center;pointer-events:none;transition:opacity .2s;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.35)';
       document.body.append(el);
     }
     el.textContent = t; el.style.opacity = t ? '1' : '0';
-  }, text);
+  }, [text, at] as const);
 }
