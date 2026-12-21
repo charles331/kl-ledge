@@ -73,6 +73,7 @@ export function Unassigned({ sessions, order, focusedId, paused, dispatch, filin
       get seated() { return live.current.filing.seated; },
       dragProps: s => live.current.filing.dragProps(s),
       dropProps: id => live.current.filing.dropProps(id),
+      canFile: (s, id) => live.current.filing.canFile(s, id),
       file: (s, id, o) => live.current.filing.file(s, id, o),
       markSeated: id => live.current.filing.markSeated(id)
     }

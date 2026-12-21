@@ -14,6 +14,7 @@ const noFiling: Filing = {
   dragging: null, over: null, seated: null,
   dragProps: () => ({ draggable: true, onDragStart: () => {}, onDragEnd: () => {} }),
   dropProps: () => ({ onDragOver: () => {}, onDragLeave: () => {}, onDrop: () => {} }),
+  canFile: () => true,
   file: () => {}, markSeated: () => {}
 };
 

@@ -9,6 +9,7 @@ import { loadMessages } from './i18n/messages';
 import { useFleet } from './fleet/useFleet';
 import { fleetProjectIdOf, fleetProjects, orderAfterMove, useRemoteProjects } from './fleet/remoteProjects';
 import { useRemoteProjectActions } from './fleet/useRemoteProjectActions';
+import { ProjectMachines } from './fleet/ProjectMark';
 import { useDecisions, type Decisions } from './fleet/decisions';
 import { useWaits } from './fleet/waits';
 import { useAlerts, usePairingAlerts, useUsageNotify } from './notify/useAlerts';
@@ -570,13 +571,17 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     const line = a.level === 'full' ? u.alertFull(at, !!w.resetsAt && resetIsDate(w.resetsAt, Date.now())) : u.alertThreshold(w.pct, at);
     return t.ide.usageOnce(u.harness[a.harness] ?? a.harness, alertWindowName(u, a.harness, w), line);
   });
-  const filing = useFiling({ fleet, projects, sessions, projectIdOf, notify });
+  // « Ranger dans… » and a drop: a session of another machine, or into one of its projects, is a placement (remoteSessionPlaced).
+  const remoteFiling = useMemo(() => ({ remotes: fleetProj.remotes, setRemote: (machine: string, next: Projects) => fleet.setRemoteProjects(machine, next) }), [fleetProj.remotes, fleet]);
+  const filing = useFiling({ fleet, projects, sessions, projectIdOf, notify, remote: remoteFiling, view: treeProjects });
   // A project taken over is ringed 1.5 s in the tree (design-ux, qitem-20261221185830-ca4b0717750e13ff).
   const [freshProject, setFreshProject] = useState<string | null>(null);
   useEffect(() => { if (!freshProject) return; const id = setTimeout(() => setFreshProject(null), 1500); return () => clearTimeout(id); }, [freshProject]);
   const remoteActions = useRemoteProjectActions({ fleet, projects: fleetProj, machines, notify, onTakenOver: setFreshProject });
   const sideRemote = useMemo(() => ({ actions: remoteActions, hidden: fleetProj.hidden, ready: !localDown && !!projects, fresh: freshProject,
     notes: fleetProj.notes.map(n => ({ ...n, label: machines.find(m => m.id === n.machine)?.label ?? n.machine })) }), [remoteActions, fleetProj, machines, localDown, projects, freshProject]);
+  // Another machine's project, by its key: that machine's label (its mark in the atelier and « Ranger dans… »).
+  const projectMachine = useCallback((id: string) => remoteActions.of(id)?.label ?? null, [remoteActions, fleetProj]);
   const remotesNow = useRef(fleetProj.remotes);
   remotesNow.current = fleetProj.remotes;
   // Issue #16: the order of projects and sessions, written to the local daemon (sessions.order, projects.set); a refusal is said.
@@ -1071,7 +1076,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
               grouping={offersRigs(sessions, sidebarOpenRig?.installed) ? grouping : null} onGrouping={setGrouping}
               helpers={nav.helpers} onHelpers={() => dispatch({ type: 'helpers' })} paused={nav.paused} onPaused={() => dispatch({ type: 'paused' })}
               {...(windowOf(ws, keyOf(ATELIER_TAB)) === MAIN ? { onDetach: detachAtelier } : { onAttach: attachAtelier })} />
-            <Atelier nav={tnav} dispatch={dispatch} sessions={sessions} projects={projects} order={order} projectIdOf={projectIdOf} filing={filing} actions={actions} menu={sessionMenu}
+            <Atelier nav={tnav} dispatch={dispatch} sessions={sessions} projects={treeProjects} order={order} projectIdOf={projectIdOf} filing={filing} actions={actions} menu={sessionMenu}
               tasks={tasksApi.tasks} broadcast={canBroadcast(machines)} requests={openRequests(asks)}
               onRequests={() => onLayout({ type: 'showView', view: 'rigs' })} />
           </div>
@@ -1202,7 +1207,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     );
   })();
   return (
-    <ScreenKeysContext.Provider value={screenKeys}><TermStoreContext.Provider value={termStore}><TabExtrasContext.Provider value={tabExtras}><MachineNames.Provider value={names}>
+    <ScreenKeysContext.Provider value={screenKeys}><TermStoreContext.Provider value={termStore}><TabExtrasContext.Provider value={tabExtras}><MachineNames.Provider value={names}><ProjectMachines.Provider value={projectMachine}>
       {ideShell}
       {tabMenu && (() => {
         const key = keyOf(tabMenu.tab);
@@ -1329,7 +1334,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         <BroadcastDialog to={nav.modal.to} fleet={fleet} onClose={close} onSent={report => { close(); notify(report); setBroadcastSent(n => n + 1); }}
           label={addressees(nav.modal.to)} />
       )}
-      <SessionMenuHost state={sessionMenu} actions={actions} filing={filing} projects={projects?.projects ?? NO_PROJECTS} currentOf={projectIdOf} onOpen={s => dispatch({ type: 'open', id: s.id })} onHandover={s => { void tasksApi.handover(s.id); }}
+      <SessionMenuHost state={sessionMenu} actions={actions} filing={filing} projects={treeProjects?.projects ?? NO_PROJECTS} projectMachine={projectMachine} currentOf={projectIdOf} onOpen={s => dispatch({ type: 'open', id: s.id })} onHandover={s => { void tasksApi.handover(s.id); }}
         ide={ideSessionMenu} />
       <WhatsUp />
       <WhatsNew />
@@ -1352,7 +1357,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
         );
       })()}
       <Toast notice={notice} action={noticeAction} mark={noticeMark} onAction={toastAct} />
-    </MachineNames.Provider></TabExtrasContext.Provider></TermStoreContext.Provider></ScreenKeysContext.Provider>
+    </ProjectMachines.Provider></MachineNames.Provider></TabExtrasContext.Provider></TermStoreContext.Provider></ScreenKeysContext.Provider>
   );
 }
 

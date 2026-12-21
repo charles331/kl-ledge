@@ -11,6 +11,7 @@ import type { SessionActions } from './useSessionActions';
 import type { ContextMenuState } from './useContextMenu';
 import { useReorderCtl } from '../shell/sidebar/useReorder';
 import { SessionName } from '@ledge/ui/ui/SessionName';
+import { ProjectMachineTag } from '../shell/sidebar/Tree';
 
 /** A session still runs when its machine answers and it has not exited. */
 export const isLiveSession = (s: Session): boolean => !s.offline && s.state !== 'exited';
@@ -40,6 +41,8 @@ export interface SessionMenuProps {
   at: { x: number; y: number };
   actions: SessionActions;
   filing: Filing;
+  /** Another machine's project: that machine's label (its mark); null for this PC's. */
+  projectMachine?(projectId: string): string | null;
   /** « Ranger dans… » offers these, but the session's own project. */
   projects: readonly Project[];
   current: string | null;
@@ -56,7 +59,7 @@ export interface SessionMenuProps {
 
 /** The menu of one session (manage.tsx's `SessionMenu`), opened from a seat or a card of the atelier: open, terminal, rename, file, end or resume,
  *  archive, delete. A machine whose daemon cannot archive keeps Archiver, Supprimer and Reprendre disabled, with the reason. */
-export function SessionMenu({ session: s, at, actions, filing, projects, current, onOpen, onTerminal, onRename, onHandover, onClose, ide }: SessionMenuProps): JSX.Element {
+export function SessionMenu({ session: s, at, actions, filing, projects, projectMachine, current, onOpen, onTerminal, onRename, onHandover, onClose, ide }: SessionMenuProps): JSX.Element {
   const { t } = useI18n();
   const m = t.manage.menu;
   const [filingOpen, setFilingOpen] = useState(false);
@@ -92,7 +95,11 @@ export function SessionMenu({ session: s, at, actions, filing, projects, current
       {filingOpen && (
         <div className="session-menu-sub" role="group" aria-label={m.moveTo}>
           {/* Issue #127: a project takes this session alone; its second line takes the session's folder too (a rule). */}
-          {projects.filter(p => p.id !== current).map(p => (
+          {/* #160 follow-up (design-ux, qitem-20261221194014): another machine's projects take only its sessions, with its mark,
+              and always as a placement (no « …avec son dossier »). */}
+          {projects.filter(p => p.id !== current && filing.canFile(s, p.id)).map(p => projectMachine?.(p.id) ? (
+            <MenuItem key={p.id} onSelect={() => filing.file(s, p.id)}><span>{p.name}<ProjectMachineTag label={projectMachine(p.id)!} /></span></MenuItem>
+          ) : (
             <Fragment key={p.id}>
               <MenuItem onSelect={() => filing.file(s, p.id)}><span>{p.name}</span></MenuItem>
               <MenuItem className="with-folder" aria-label={t.filing.withFolder(p.name)} title={t.filing.withFolderHint} onSelect={() => filing.file(s, p.id, { folder: true })}>
@@ -127,14 +134,16 @@ export function SessionMenu({ session: s, at, actions, filing, projects, current
 }
 
 /** The session menu of a `useContextMenu`, once for the page that owns it: only for a session target. */
-export function SessionMenuHost({ state, actions, filing, projects, currentOf, onOpen, onHandover, ide }: {
-  state: ContextMenuState; actions: SessionActions; filing: Filing; projects: readonly Project[]; currentOf(s: Session): string | null; onOpen(s: Session): void; onHandover?(s: Session): void;
+export function SessionMenuHost({ state, actions, filing, projects, projectMachine, currentOf, onOpen, onHandover, ide }: {
+  state: ContextMenuState; actions: SessionActions; filing: Filing; projects: readonly Project[];
+  /** Another machine's project: that machine's label, its mark in « Ranger dans… » (#160 follow-up); null for this PC's. */
+  projectMachine?(projectId: string): string | null; currentOf(s: Session): string | null; onOpen(s: Session): void; onHandover?(s: Session): void;
   ide?: SessionMenuIde;
 }): JSX.Element {
   const { menu, session } = state;
   return (<>
     {menu && session && (
-      <SessionMenu session={session} at={menu.at} actions={actions} filing={filing} projects={projects} current={currentOf(session)}
+      <SessionMenu session={session} at={menu.at} actions={actions} filing={filing} projects={projects} {...(projectMachine ? { projectMachine } : {})} current={currentOf(session)}
         onOpen={onOpen} onTerminal={state.terminal} onRename={state.rename} {...(onHandover ? { onHandover } : {})} {...(ide ? { ide } : {})} onClose={state.close} />
     )}
   </>);

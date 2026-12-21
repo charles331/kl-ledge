@@ -627,7 +627,8 @@ export function Tree(p: {
           const after = half(e); if (ro.mark?.id !== gid || ro.mark.after !== after) ro.setMark({ id: gid, after });
         } else if (draggedSession) {
           if (ro.mark) ro.setMark(null);
-          if (ownSession) return;
+          // Another machine's project takes only its own sessions (design-ux, qitem-20261221194014): no « Lâcher pour ranger ».
+          if (ownSession || !p.filing.canFile(draggedSession, gid)) return;
           e.preventDefault(); e.dataTransfer.dropEffect = 'move';
           if (ro.fileOver !== gid) ro.setFileOver(gid);
         } else fileDrop!.onDragOver(e);
@@ -638,7 +639,7 @@ export function Tree(p: {
       },
       onDrop: (e: DragEvent<HTMLElement>) => {
         if (ro.dragged?.kind === 'project') { if (ro.accepts('project', gid) && ro.mark) { e.preventDefault(); ro.drop(ro.mark); } }
-        else if (draggedSession) { if (!ownSession) { e.preventDefault(); p.filing.file(draggedSession, gid); } ro.setDragged(null); ro.setFileOver(null); }
+        else if (draggedSession) { if (!ownSession && p.filing.canFile(draggedSession, gid)) { e.preventDefault(); p.filing.file(draggedSession, gid); } ro.setDragged(null); ro.setFileOver(null); }
         else fileDrop!.onDrop(e);
       }
     } : {};
