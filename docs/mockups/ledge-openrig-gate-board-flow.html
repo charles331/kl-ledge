@@ -361,7 +361,7 @@
   .arch .wire i { width: 100%; height: 1.5px; background: var(--line2); display: block; }
 
   /* ---------- Cards v2: fewer things, bigger, the status first; details on click ---------- */
-  .bgrid { grid-template-columns: repeat(4, minmax(250px, 1fr)) 210px; }
+  .bgrid { grid-template-columns: repeat(3, minmax(280px, 1fr)) 230px; }
   .cell { padding: 8px; gap: 8px; }
   .kc { padding: 10px 12px 11px 13px; gap: 5px; border-left: 4px solid var(--line2); }
   .kc.mine { border-color: color-mix(in srgb, var(--coral) 55%, var(--line)); border-left-color: var(--coral); background: color-mix(in srgb, var(--coral) 7%, var(--card)); }
@@ -410,7 +410,7 @@
 <!-- 1 · The board -->
 <section class="part" id="p1">
   <h2>1 · Le tableau proposé (cliquable)</h2>
-  <p class="cap">Les colonnes sont les <b>étapes du travail</b>. Les lignes sont les <b>missions</b>. « À toi » n'est plus une colonne : c'est une bande en haut, et un état que prend la carte elle-même, à l'étape où elle se trouve. Les cartes ne montrent que l'essentiel : statut, titre, ce qu'elles attendent, qui les tient. Clique une carte : son tiroir montre le fil avec les options de réponse, les preuves et l'historique. Les filtres en haut à droite marchent.</p>
+  <p class="cap">Quatre colonnes de statut : <b>En attente · À toi · En cours · Livré</b>, une ligne par mission. Les cartes ne montrent que l'essentiel : leur type, leur titre, ce qu'elles attendent, qui les tient. Clique une carte : son tiroir montre le fil avec les options de réponse, les preuves et l'historique.</p>
   <div class="ide v">
     <div class="tb">
       <span class="lights"><i></i><i></i><i></i></span><span class="brand">Ledge</span>
@@ -440,23 +440,26 @@
 
 <!-- 2 · Why these columns -->
 <section class="part" id="p2">
-  <h2>2 · Pourquoi des étapes en colonnes, et pas des statuts</h2>
-  <p class="cap">Une colonne « En cours » dit que ça bouge, pas jusqu'où. J'ai comparé trois façons de ranger le tableau.</p>
-  <div class="grid3">
-    <div class="box"><span class="tag no">proposition B d'origine</span><h4>Colonnes = statuts</h4>À toi · En cours · Bloquées · Livrées.<ul><li>Simple à lire d'OpenRig : c'est l'état de la ligne.</li><li><b>Ne dit rien de l'avancement</b> : une tâche qui démarre et une tâche en revue finale sont côte à côte dans « En cours ».</li><li>Une carte saute de colonne à chaque question, puis revient : le tableau bouge sans que le travail avance.</li></ul></div>
-    <div class="box rec"><span class="tag ok">recommandé</span><h4>Colonnes = étapes, lignes = missions</h4>Demandée · Cadrage · Construction · Revue · Livrée, une ligne par mission.<ul><li><b>La position de la carte est l'avancement</b> : elle ne va que vers la droite, sauf un renvoi de revue, qui se voit.</li><li>Le statut (à toi, bloquée, arrêtée, en attente voulue) devient la <b>couleur et la ligne d'attente</b> de la carte, là où elle est.</li><li>Les lignes montrent l'avancement de chaque mission (ses slices) d'un coup d'œil.</li></ul></div>
-    <div class="box"><span class="tag no">écarté</span><h4>Une colonne par siège</h4>Nova · Otto · Rex · Ada…<ul><li>Montre la charge de chaque agent, utile pour l'opérateur.</li><li>Mais les noms changent d'un rig à l'autre et une tâche traverse quatre sièges : on suit des personnes, pas le travail.</li><li>À garder pour la vue Rigs, pas pour Missions.</li></ul></div>
+  <h2>2 · Les colonnes, et d'où Ledge les lit</h2>
+  <p class="cap">La colonne vient de l'état OpenRig de la dernière ligne de la chaîne. Une carte change de colonne quand cet état change : elle passe en « À toi » quand une question l'attend, revient en « En cours » quand tu as répondu.</p>
+  <div class="grid4">
+    <div class="box"><h4>En attente</h4>Le travail ne peut pas avancer, et ce n'est pas à toi d'agir.<ul>
+      <li><b>Bloquée</b> : <code>state = blocked</code>, <code>blockedOn</code> = une autre ligne (la carte la nomme).</li>
+      <li><b>Attente prévue</b> : bloquée sur <code>external:&lt;quoi&gt;</code> avec un réveil (HELD).</li>
+      <li><b>Lâchée</b> : travail ouvert, siège inactif (PARKED, <code>rig parked</code>), en rouge.</li>
+      <li>Une ligne <code>pending</code> que personne n'a encore prise.</li></ul></div>
+    <div class="box" style="border-color:color-mix(in srgb,var(--coral) 45%,var(--line))"><h4 style="color:var(--coral)">À toi</h4>Quelqu'un attend ta réponse.<ul>
+      <li><b>Question / décision</b> : ligne vers <code>jde@external</code> (<code>humanIntent</code>), la ligne de travail bloquée dessus.</li>
+      <li><b>Autorisation</b> : un siège arrêté sur une demande de permission (escalade).</li>
+      <li><b>Choix d'équipe</b> : Max propose une équipe pour ta demande (tag <code>ledge-goal:</code>).</li></ul></div>
+    <div class="box"><h4>En cours</h4>Un siège tient la ligne (<code>claimed</code> / <code>in-progress</code>).<ul>
+      <li>L'étiquette dit l'étape (Spec, Dev, Relecture), déduite du rôle du siège.</li>
+      <li>Le point vert pulse quand le siège travaille (<code>activity = working</code>).</li></ul></div>
+    <div class="box"><h4>Livré</h4><code>done</code> avec <code>no-follow-on</code>, une ligne par carte.<ul>
+      <li>Refusée ou annulée (<code>denied</code>, <code>canceled</code>) : barrée, avec la raison.</li>
+      <li>« Masquer les livrées » libère la place.</li></ul></div>
   </div>
-  <div class="grid2" style="margin-top:12px">
-    <div class="box"><h4>D'où vient l'étape d'une carte</h4>OpenRig n'a pas de champ « étape ». Ledge la déduit, dans cet ordre :<ul>
-      <li><b>1. Le stage de la slice</b> quand l'équipe tient ses fichiers de mission (<code>rig scope slice stage</code>, lu par <code>GET /api/slices</code>).</li>
-      <li><b>2. Le rôle du siège</b> qui tient la ligne, d'après la spec du rig : <code>operator</code> → Demandée, <code>orch-lead</code>/<code>design</code>/<code>planner</code> → Cadrage, <code>dev*</code> → Construction, <code>review*</code>/<code>qa*</code> → Revue. Ledge lit déjà les rôles (<code>openrigRoles.ts</code>).</li>
-      <li><b>3. L'état</b> : <code>done</code> avec <code>no-follow-on</code> → Livrée ; <code>denied</code>/<code>canceled</code> → Livrée, barrée.</li>
-      <li>Un rôle inconnu tombe en Construction et l'étiquette le dit (« étape devinée »).</li></ul></div>
-    <div class="box"><h4>Une carte = un travail, pas une ligne de file</h4>Dans OpenRig, chaque passage de main crée une nouvelle ligne (<code>handoff-and-complete</code>), et chaque question est une ligne de plus adressée à <code>jde@external</code>. Afficher les lignes ferait 6 cartes pour une seule tâche.<ul>
-      <li>Ledge suit la chaîne (<code>handedOffTo</code> / <code>successors</code>, <code>GET /api/queue/:id/lineage</code>) et montre <b>une carte par chaîne</b>, à l'endroit de sa dernière ligne. C'est ce que fait déjà <code>openrigMissions.ts</code> pour les missions de Max.</li>
-      <li>Une question est <b>attachée à la carte qu'elle bloque</b> (la ligne de travail est <code>blocked</code> avec <code>blockedOn</code> = la question). Une question qui ne bloque rien de connu apparaît seule, dans la bande « À toi ».</li></ul></div>
-  </div>
+  <div class="box" style="margin-top:12px"><h4>Une carte = un travail, pas une ligne de file</h4>Dans OpenRig, chaque passage de main crée une nouvelle ligne (<code>handoff-and-complete</code>), et chaque question est une ligne de plus adressée à <code>jde@external</code>. Ledge suit la chaîne (<code>handedOffTo</code>, <code>GET /api/queue/:id/lineage</code>) et montre <b>une carte par chaîne</b> ; une question est <b>attachée à la carte qu'elle bloque</b>. Une question qui ne bloque rien de connu a sa propre carte, dans « À toi ».</div>
 </section>
 
 <!-- 3 · Anatomy -->
@@ -466,18 +469,18 @@
   <div class="anat">
     <div style="padding-left:28px">
       <div class="kc mine" style="width:270px">
-        <span class="num" style="top:9px">1</span><div class="sl">À toi · question<time>3 min</time></div>
+        <span class="num" style="top:9px">1</span><div class="sl">Question<time>3 min</time></div>
         <span class="num" style="top:31px">2</span><div class="t">Miniatures au premier scan</div>
         <span class="num" style="top:56px">3</span><div class="w1"><b>Fusionner la PR #12 maintenant ?</b></div>
         <span class="num" style="top:81px">4</span><div class="who"><span class="av">R</span><span class="act-n"></span><span><b>Rex</b> · t'attend</span><span class="more" style="opacity:1">Détails ›</span></div>
       </div>
       <div class="kc run" style="width:270px;margin-top:10px">
-        <div class="sl">En cours<time>4 min</time></div><div class="t">Bloc de code qui dépasse à 1280 px</div>
+        <div class="sl">En cours · Dev<time>4 min</time></div><div class="t">Bloc de code qui dépasse à 1280 px</div>
         <div class="who"><span class="av">P</span><span class="act-w"></span><span><b>Pim</b> écrit le correctif</span></div>
       </div>
     </div>
     <ol>
-      <li><span class="num">1</span><div><b>Le statut, et depuis quand</b> : en tête, en couleur, et repris par le bord gauche de la carte, pour que les cartes qui t'attendent ou qui sont lâchées se repèrent de loin. Six valeurs : À toi, En cours, Bloquée, Attente prévue, Lâchée, Livrée (section 4).</div></li>
+      <li><span class="num">1</span><div><b>Le type, et depuis quand</b> : en tête, en couleur, repris par le bord gauche. La colonne dit déjà le statut ; l'étiquette précise : Question, Autorisation, Choix d'équipe dans « À toi » ; Bloquée, Attente prévue, Lâchée dans « En attente » ; l'étape (Spec, Dev, Relecture) dans « En cours ».</div></li>
       <li><span class="num">2</span><div><b>Ce que c'est</b> : le résumé de la première ligne de la chaîne (<code>summary</code>), sur deux lignes au plus, en gros.</div></li>
       <li><span class="num">3</span><div><b>Ce qu'elle attend</b>, seulement si elle attend : la question qui t'est posée, la ligne qui la bloque, l'heure du réveil prévu, ou « personne n'y travaille ». Une carte qui avance n'a pas cette ligne : elle est plus courte.</div></li>
       <li><span class="num">4</span><div><b>Qui la tient et ce qu'il fait</b> : le siège de la dernière ligne et son activité en direct (<code>activity</code> de <code>rig ps --nodes</code>) ; le point vert pulse quand il travaille. « Détails › » apparaît au survol.</div></li>
@@ -517,9 +520,9 @@
       </div>
       <div class="tech"><h4>Côté OpenRig</h4><ol>
         <li><b>Ledge crée la ligne</b> : <code>POST /api/queue/create</code> (<code>rig queue create</code>) de <code>jde@external</code> vers <code>operator-agent@kernel</code>, avec un <b>id stable</b> pour qu'un nouvel essai ne crée jamais de doublon (le contrat « but » de Ledge, <code>openrigGoals.ts</code>, le fait déjà), <code>--summary</code>, le corps (projet, branche, « fini quand »), <code>--tags project:hold</code>, <code>--priority</code>, et <code>--verify</code> pour savoir si Max a été réveillé.</li>
-        <li><b>La carte apparaît tout de suite</b> en « Demandée », avec le résultat du réveil (<code>verified</code>, <code>retained</code>, <code>failed</code>…). Un réveil raté ne perd rien : la ligne reste due ; Ledge propose « Réveiller Max ».</li>
+        <li><b>La carte apparaît tout de suite</b> en « En attente », avec le résultat du réveil (<code>verified</code>, <code>retained</code>, <code>failed</code>…). Un réveil raté ne perd rien : la ligne reste due ; Ledge propose « Réveiller Max ».</li>
         <li><b>Max propose une équipe</b> par une question adressée à toi, liée à ta demande (tag <code>ledge-goal:&lt;id&gt;</code>) : elle s'accroche à la carte, en corail. C'est la case « Me demander avant de lancer une équipe ».</li>
-        <li><b>Sur ton oui</b>, Max lance le rig (<code>rig up</code>) puis passe la ligne à sa tête d'équipe (<code>handoff-and-complete</code>) : la carte avance en « Cadrage ». La tête d'équipe crée la mission et ses slices (<code>rig scope</code>) : la ligne de mission apparaît dans le tableau.</li>
+        <li><b>Sur ton oui</b>, Max lance le rig (<code>rig up</code>) puis passe la ligne à sa tête d'équipe (<code>handoff-and-complete</code>) : la carte passe en « En cours ». La tête d'équipe crée la mission et ses slices (<code>rig scope</code>) : la ligne de mission apparaît dans le tableau.</li>
         <li>Viser une mission existante : la ligne part directement à sa tête d'équipe, avec <code>--mission</code>. Viser un siège : à lui, et Ledge prévient si le siège n'existe pas ou est arrêté.</li>
       </ol></div>
     </div>
@@ -535,9 +538,9 @@
       <div class="box"><h4>Qui te prévient de quoi</h4>
         <table class="ntable">
           <tr><th>Événement</th><th>Tableau</th><th>Île / notification</th></tr>
-          <tr><td>Question ou décision pour toi</td><td>Carte corail + bande « À toi »</td><td>Oui, tout de suite. « Urgent » interrompt même en Ne pas déranger</td></tr>
-          <tr><td>Siège bloqué sur une permission</td><td>Carte corail, « autorisation »</td><td>Oui, tout de suite</td></tr>
-          <tr><td>Travail lâché (PARKED) depuis 15 min</td><td>Carte rouge pointillé</td><td>Oui, une fois</td></tr>
+          <tr><td>Question ou décision pour toi</td><td>Colonne « À toi »</td><td>Oui, tout de suite. « Urgent » interrompt même en Ne pas déranger</td></tr>
+          <tr><td>Siège bloqué sur une permission</td><td>Colonne « À toi », « Autorisation »</td><td>Oui, tout de suite</td></tr>
+          <tr><td>Travail lâché (PARKED) depuis 15 min</td><td>« En attente », rouge pointillé</td><td>Oui, une fois</td></tr>
           <tr><td>Point d'étape (<code>update</code>)</td><td>Pastille sur la carte</td><td>Non : résumé du soir (classe C/D)</td></tr>
           <tr><td>Passage de main, nouvelle preuve</td><td>La carte bouge, en direct</td><td>Non</td></tr>
           <tr><td>Livrée</td><td>Colonne « Livrée »</td><td>Oui, discrètement, avec le verdict de revue</td></tr>
@@ -564,14 +567,14 @@
 <section class="part" id="p8" style="margin-top:10px">
   <div class="step"><span class="n">4</span><div>
     <h3>Répondre aux questions</h3>
-    <p>On répond dans le tiroir de la carte (options ou texte libre) ; la bande « À toi » et l'île (« Ouvrir ») y mènent directement. Après l'envoi, la carte montre que la réponse est <b>remise</b>, puis que l'agent <b>a repris</b>.</p>
+    <p>On répond dans le tiroir de la carte (options ou texte libre) ; l'île (« Ouvrir ») y mène directement. Après l'envoi, la carte montre que la réponse est <b>remise</b>, puis que l'agent <b>a repris</b>.</p>
     <div class="split">
       <div class="grid2" style="gap:10px">
         <div class="state"><h5>a · La carte, puis le tiroir</h5>
-          <div class="kc mine" style="cursor:default"><div class="sl">À toi · question<time>3 min</time></div><div class="t">Miniatures au premier scan</div><div class="w1"><b>Fusionner la PR #12 maintenant ?</b></div><div class="who"><span class="av">R</span><span class="act-n"></span><span><b>Rex</b> · t'attend</span></div></div>
-          <p>La carte annonce la question ; un clic ouvre le tiroir avec le contexte, les options (venues des <code>humanQuestions</code> de la ligne : 1 à 4 questions, 2 à 4 options, une recommandée) et le texte libre. La bande « À toi » et l'île y mènent aussi.</p></div>
+          <div class="kc mine" style="cursor:default"><div class="sl">Question<time>3 min</time></div><div class="t">Miniatures au premier scan</div><div class="w1"><b>Fusionner la PR #12 maintenant ?</b></div><div class="who"><span class="av">R</span><span class="act-n"></span><span><b>Rex</b> · t'attend</span></div></div>
+          <p>La carte annonce la question ; un clic ouvre le tiroir avec le contexte, les options (venues des <code>humanQuestions</code> de la ligne : 1 à 4 questions, 2 à 4 options, une recommandée) et le texte libre. L'île (« Ouvrir ») y mène aussi.</p></div>
         <div class="state"><h5>b · Remise, puis reprise</h5>
-          <div class="kc run" style="cursor:default"><div class="sl">En cours<time>12 s</time></div><div class="t">Miniatures au premier scan</div><div class="w1">✓ Ta réponse « Fusionner » est remise · Rex a repris à 14:06</div><div class="who"><span class="av">R</span><span class="act-w"></span><span><b>Rex</b> fusionne la PR #12</span></div></div>
+          <div class="kc run" style="cursor:default"><div class="sl">En cours · Relecture<time>12 s</time></div><div class="t">Miniatures au premier scan</div><div class="w1">✓ Ta réponse « Fusionner » est remise · Rex a repris à 14:06</div><div class="who"><span class="av">R</span><span class="act-w"></span><span><b>Rex</b> fusionne la PR #12</span></div></div>
           <p>« Remise » = OpenRig a enregistré la réponse (<code>queue.answer_recorded</code>). « A repris » = la ligne de Rex est repassée de <code>blocked</code> à <code>in-progress</code>. Si rien ne bouge en 5 min, la carte le dit et propose « Réveiller Rex ».</p></div>
         <div class="state" style="grid-column:1/-1"><h5>c · Ce que veut dire chaque geste dans la carte</h5>
           <table class="ntable"><tr><th>Geste</th><th>Effet pour l'agent</th><th>Appel</th></tr>
@@ -582,7 +585,7 @@
       </div>
       <div class="tech"><h4>Côté OpenRig</h4><ol>
         <li><b>La question arrive</b> par le relay : l'outbox (<code>GET /api/gateway/relay/outbox</code>) donne une enveloppe <code>{deliveryId, qitemId, intent, outcome, summary, body, replyRef}</code>. Ledge la stocke, puis l'accuse (<code>POST …/outbox/ack</code>) : livraison au moins une fois, Ledge dédoublonne par <code>deliveryId</code>.</li>
-        <li><b>Ledge la rattache à sa carte</b> : la ligne de travail qui a <code>blockedOn</code> = ce <code>qitemId</code>, sinon <code>replyTo</code>, sinon le tag <code>ledge-goal:</code> ou <code>mission:</code>. Rien trouvé : carte seule dans la bande « À toi ».</li>
+        <li><b>Ledge la rattache à sa carte</b> : la ligne de travail qui a <code>blockedOn</code> = ce <code>qitemId</code>, sinon <code>replyTo</code>, sinon le tag <code>ledge-goal:</code> ou <code>mission:</code>. Rien trouvé : carte à part, dans la colonne « À toi ».</li>
         <li><b>Les options</b> ne passent pas par le relay (texte seul) : Ledge les lit sur la ligne (<code>GET /api/apps/v1/requests/:id</code>, ou <code>/api/queue/:id</code>).</li>
         <li><b>La réponse</b> part par l'app « ledge » : <code>POST /api/apps/v1/answers/:answerId</code> avec l'option ou le texte, attribuée à <code>jde@external</code>. Un nouvel essai ne crée pas de double réponse. Le relay entrant (<code>POST /api/gateway/relay/inbound</code>) sert de secours pour un texte libre si l'app est indisponible.</li>
         <li><b>OpenRig débloque</b> : la question passe <code>done</code>, la ligne de Rex revient de <code>blocked</code> à <code>pending</code> avec un réveil. Ledge le voit sur le flux SSE et passe la carte en « remise » puis « a repris ».</li>
@@ -646,7 +649,7 @@
 <section class="part notes" id="p10">
   <h3>10 · Ce qu'il te reste à trancher</h3>
   <ul>
-    <li><b>D1 · Colonnes :</b> étapes (Demandée · Cadrage · Construction · Revue · Livrée) en colonnes, missions en lignes. <i>Recommandé.</i> Alternative : garder les statuts de la proposition B d'origine.</li>
+    <li><b>D1 · Colonnes :</b> En attente · À toi · En cours · Livré, une ligne par mission, sans bande « À toi ». <i>Choisi.</i></li>
     <li><b>D2 · Une carte par chaîne</b> (et non par ligne de file), les questions accrochées à la carte qu'elles bloquent. <i>Recommandé.</i></li>
     <li><b>D3 · Gestes de déblocage permis à Ledge :</b> réveiller, réassigner, lever une attente, annuler, répondre à une permission de siège (« une fois » / « refuser », jamais « ne plus demander »). Lesquels gardes-tu ?</li>
     <li><b>D4 · Cible par défaut d'une nouvelle demande :</b> Max (il choisit l'équipe) avec « me demander avant de lancer une équipe » coché. <i>Recommandé.</i></li>
@@ -657,7 +660,9 @@
 </section>
 <script>
 
-const PH = [['Demandée','chez Max'],['Cadrage','spec, maquette'],['Construction','dev'],['Revue','revue, QA'],['Livrée','fini']];
+const PH = [['En attente','bloquée, prévue, lâchée'],['À toi','question, décision'],['En cours','quelqu\'un y travaille'],['Livré','fini']];
+const STAGE = ['Nouvelle','Spec','Dev','Relecture','Livrée'];
+const col = c => ({ blk: 0, held: 0, parked: 0, mine: 1, run: 2, done: 3 })[c.st];
 const M = {
   n: { name: 'Demandes sans équipe', rig: 'kernel', slices: [], seats: 'Max' },
   m1: { name: 'Hold · lot 1', rig: 'hold-dev', slices: [['spec','done'],['miniatures','active'],['tests','blocked'],['watcher','draft']], seats: 'Nova, Otto, Rex, Ada' },
@@ -707,9 +712,9 @@ function pathHtml(c) {
   }
   return `<div class="path">${h}<span>${c.st === 'done' ? 'livrée' : PH[c.ph][0].toLowerCase() + ' · ' + (n === 1 ? '1ʳᵉ' : n + 'ᵉ') + ' main'}</span></div>`;
 }
-const LAB = c => ({ mine: 'À toi · ' + (c.perm ? 'autorisation' : c.m === 'n' ? 'équipe' : 'question'), blk: 'Bloquée', held: 'Attente prévue', parked: 'Lâchée', run: 'En cours', done: 'Livrée' })[c.st];
+const LAB = c => ({ mine: c.perm ? 'Autorisation' : c.m === 'n' ? 'Choix d\'équipe' : 'Question', blk: 'Bloquée', held: 'Attente prévue', parked: 'Lâchée', run: 'En cours · ' + STAGE[c.ph ?? 2], done: 'Livré' })[c.st];
 function card(c) {
-  if (c.st === 'done') return `<div class="kc done ${sel===c.id?'sel':''}" data-c="${c.id}"><div class="sl">✓ Livrée<time>${c.since}</time></div><div class="t">${esc(c.title)}</div></div>`;
+  if (c.st === 'done') return `<div class="kc done ${sel===c.id?'sel':''}" data-c="${c.id}"><div class="sl">✓ Livré<time>${c.since}</time></div><div class="t">${esc(c.title)}</div></div>`;
   const w = c.ask ? `<b>${esc(c.ask[0])}</b>` : c.waits ? c.waits[1] : '';
   const actWord = { w: 'travaille', i: 'à l\'invite', n: 't\'attend', u: 'en pause' }[c.act];
   const who = c.actT.replace(/<[^>]+>/g, '');
@@ -722,16 +727,16 @@ function card(c) {
 }
 function board() {
   const mine = C.filter(c => c.st === 'mine');
-  const strip = `<div class="mine-strip"><span class="lbl">À toi · ${mine.length}</span>${mine.map(c => `<span class="mchip" data-c="${c.id}"><span class="k">${c.perm?'autorisation':c.m==='n'?'équipe':'question'}</span>${esc(c.ask[0])}</span>`).join('')}</div>`;
-  const bar = `<div class="bbar"><button class="chip on">Toutes les missions ▾</button><span class="fill"></span>${FILTERS.map(([k,l]) => `<button class="chip ${k===filt?'on':''}" data-f="${k}">${l}</button>`).join('')}<button class="btn p" style="margin-left:6px">+ Nouvelle demande</button></div>`;
-  let grid = PH.map(([p,s]) => `<div class="bh">${p}<span class="n">${C.filter(c=>c.ph===PH.findIndex(x=>x[0]===p)).length}</span><small>${s}</small></div>`).join('');
+  const _unused = `<div class="mine-strip"><span class="lbl">À toi · ${mine.length}</span>${mine.map(c => `<span class="mchip" data-c="${c.id}"><span class="k">${c.perm?'autorisation':c.m==='n'?'équipe':'question'}</span>${esc(c.ask[0])}</span>`).join('')}</div>`;
+  const bar = `<div class="bbar"><button class="chip on">Toutes les missions ▾</button><span class="fill"></span><button class="chip">Masquer les livrées</button><button class="btn p" style="margin-left:6px">+ Nouvelle demande</button></div>`;
+  let grid = PH.map(([p,s], i) => `<div class="bh" ${i===1?'style="color:var(--coral)"':''}>${p}<span class="n">${C.filter(c=>col(c)===i).length}</span><small>${s}</small></div>`).join('');
   for (const [mk, m] of Object.entries(M)) {
     const cs = C.filter(c => c.m === mk);
     const n = cs.filter(c => c.st === 'mine').length;
     grid += `<div class="lane"><b>${m.name}</b><span class="rig">${m.rig}</span>${m.slices.length ? `<span class="slices">${m.slices.map(([s,st]) => `<span class="${st}">${s}</span>`).join('')}</span>` : ''}<span class="right">${n ? `<span class="pill mine">${n} à toi</span>` : ''}<span>${m.seats}</span></span></div>`;
-    grid += PH.map((_, i) => `<div class="cell">${cs.filter(c => c.ph === i && passes(c)).map(c => card(c)).join('')}</div>`).join('');
+    grid += PH.map((_, i) => `<div class="cell">${cs.filter(c => col(c) === i).map(c => card(c)).join('')}</div>`).join('');
   }
-  return `${bar}${strip}<div class="board"><div class="bgrid">${grid}</div></div>${sel ? drawer(C.find(c=>c.id===sel)) : ''}`;
+  return `${bar}<div class="board"><div class="bgrid">${grid}</div></div>${sel ? drawer(C.find(c=>c.id===sel)) : ''}`;
 }
 function drawer(c) {
   const m = M[c.m];
@@ -755,13 +760,13 @@ function drawer(c) {
     inner = `<div class="scroll"><div class="ptable">${rows.map(([a,b]) => `<div><span>${a}</span><span class="mono">${esc(b)}</span></div>`).join('')}</div></div>`;
   }
   return `<aside class="drawer"><button class="x" data-close>✕</button>
-    <div class="task-h"><div class="crumb">${m.name}<span>›</span>${PH[c.ph][0]}</div><h3>${esc(c.title)}</h3><div class="live" style="margin-top:4px"><span class="av">${c.who[0][0]}</span><span class="act-${c.act}"></span><span class="what">${c.actT} · <span class="mono">${c.who[1]}</span></span><time>${c.since}</time></div></div>
+    <div class="task-h"><div class="crumb">${m.name}<span>›</span>${PH[col(c)][0]}</div><h3>${esc(c.title)}</h3><div class="live" style="margin-top:4px"><span class="av">${c.who[0][0]}</span><span class="act-${c.act}"></span><span class="what">${c.actT} · <span class="mono">${c.who[1]}</span></span><time>${c.since}</time></div></div>
     <div class="dtabs">${tabs.map(([k,l]) => `<button class="${k===tab?'on':''}" data-tab="${k}">${l}</button>`).join('')}</div>${inner}</aside>`;
 }
 
 const S = [
   ['act-w','Travaille', { st: 'run', act: 'w', actT: '<b>Pim</b> écrit le correctif', since: '4 min' }, null, 'Rien à faire. Le point pulse.', 'activity = working (rig ps --nodes)'],
-  ['act-n','T\'attend : question', { st: 'mine', act: 'n', actT: '<b>Rex</b> t\'attend', since: '3 min' }, ['mine','i-hand','<b>Fusionner la PR #12 ?</b>'], 'Corail, bande « À toi », île.', 'ligne → jde@external, humanIntent=decision ; sa ligne de travail blocked, blockedOn = la question'],
+  ['act-n','T\'attend : question', { st: 'mine', act: 'n', actT: '<b>Rex</b> t\'attend', since: '3 min' }, ['mine','i-hand','<b>Fusionner la PR #12 ?</b>'], 'Colonne « À toi », île.', 'ligne → jde@external, humanIntent=decision ; sa ligne de travail blocked, blockedOn = la question'],
   ['act-n','T\'attend : autorisation', { st: 'mine', act: 'n', actT: '<b>Codex</b> attend une autorisation', since: '4 min' }, ['mine','i-lock','<b>git push origin fix/voice-label</b>'], 'Corail, étiquette « autorisation ».', 'needs-input {count, reason: permission prompt} + escalade ; seat status = permission_stop'],
   ['act-i','Attend une autre ligne', { st: 'blk', act: 'i', actT: '<b>Ada</b> à l\'invite', since: '40 min' }, ['blk','i-link','Attend <b>Miniatures…</b>, qui t\'attend'], 'Ambre. Si le bout de la chaîne est à toi, il le dit.', 'state = blocked, blockedOn = <qitemId> ; Ledge suit jusqu\'au bout'],
   ['act-i','Attend, comme prévu (HELD)', { st: 'held', act: 'i', actT: '<b>Lu</b> attend', since: '6 min' }, ['held','i-clock','Attend <b>la CI</b> · réveil 14:30'], 'Bleu, calme : rien à faire.', 'blocked on external:<quoi> --wake-after ; rig view show held'],
@@ -780,11 +785,11 @@ function states() {
 }
 function evo() {
   const steps = [
-    ['Demandée · 14:02', { st: 'mine', m: 'n', ph: 0, path: [1,5], act: 'n', actT: '<b>Max</b> t\'attend', since: '1 min', waits: ['mine','<b>Lancer l\'équipe starter ?</b>'] }],
-    ['Cadrage · 14:20', { st: 'run', ph: 1, path: [2,5], act: 'w', actT: '<b>Nova</b> rédige la spec', since: '8 min', proofs: [['SPEC.md','']] }],
-    ['Construction · 15:10', { st: 'run', ph: 2, path: [3,5], act: 'w', actT: '<b>Otto</b> écrit les tests', since: '6 min', proofs: [['feat/csv-export',''],['3 commits','']] }],
-    ['Revue · 16:40', { st: 'mine', ph: 3, path: [4,5], act: 'n', actT: '<b>Rex</b> t\'attend', since: '2 min', waits: ['mine','<b>Fusionner la PR #31 ?</b>'], proofs: [['PR #31',''],['CI ✓','ok'],['revue ✓','ok']] }],
-    ['Livrée · 16:45', { st: 'done', ph: 4, path: [5,5], act: 'i', actT: 'fusionnée par <b>Rex</b>', since: 'à l\'instant', proofs: [['PR #31',''],['fusionnée','ok'],['revue ✓','ok']] }],
+    ['À toi · 14:02', { st: 'mine', m: 'n', ph: 0, path: [1,5], act: 'n', actT: '<b>Max</b> t\'attend', since: '1 min', waits: ['mine','<b>Lancer l\'équipe starter ?</b>'] }],
+    ['En cours · 14:20', { st: 'run', ph: 1, path: [2,5], act: 'w', actT: '<b>Nova</b> rédige la spec', since: '8 min', proofs: [['SPEC.md','']] }],
+    ['En cours · 15:10', { st: 'run', ph: 2, path: [3,5], act: 'w', actT: '<b>Otto</b> écrit les tests', since: '6 min', proofs: [['feat/csv-export',''],['3 commits','']] }],
+    ['À toi · 16:40', { st: 'mine', ph: 3, path: [4,5], act: 'n', actT: '<b>Rex</b> t\'attend', since: '2 min', waits: ['mine','<b>Fusionner la PR #31 ?</b>'], proofs: [['PR #31',''],['CI ✓','ok'],['revue ✓','ok']] }],
+    ['Livré · 16:45', { st: 'done', ph: 4, path: [5,5], act: 'i', actT: 'fusionnée par <b>Rex</b>', since: 'à l\'instant', proofs: [['PR #31',''],['fusionnée','ok'],['revue ✓','ok']] }],
   ];
   document.getElementById('evo').innerHTML = steps.map(([l, c]) => {
     const cc = { id: 'e', title: 'Export CSV des rapports', who: [c.actT.replace(/<[^>]+>/g,'').split(' ').find(w=>/^[A-Z]/.test(w)) || 'R'], proofs: [], ...c };
