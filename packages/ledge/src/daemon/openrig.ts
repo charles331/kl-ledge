@@ -190,6 +190,8 @@ type CheckStep = 'coordinator' | 'receiver' | 'kernel' | 'round_trip';
 /** How long the coordinator has to take the switch's test row, and how often the row is read meanwhile. */
 export const COORDINATOR_CHECK_MS = 60_000;
 const COORDINATOR_POLL_MS = 2_000;
+/** The check row's body: OpenRig's `queue create` refuses a row without one. */
+const CHECK_BODY = 'Ledge vérifie que le coordinateur reçoit les demandes. Réponds en passant cette ligne à done.';
 /** How long a read of OpenRig's config (the receiver) is reused. */
 export const CONFIG_TTL_MS = 30_000;
 /** Max's session, when the kernel runs no `operator.agent` seat Ledge can name. */
@@ -510,7 +512,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
 
   /** Sends the coordinator a test row and waits for it to leave `pending`; false when it was not created or did not move in time. */
   async function roundTrip(): Promise<boolean> {
-    const r = await run(['queue', 'create', '--source', 'ledge@external', '--destination', COORDINATOR_SEAT, '--summary', 'Ledge : essai du coordinateur', '--tags', 'ledge-check', '--json'], 30_000);
+    const r = await run(['queue', 'create', '--source', 'ledge@external', '--destination', COORDINATOR_SEAT, '--summary', 'Ledge : essai du coordinateur', '--body', CHECK_BODY, '--tags', 'ledge-check', '--json'], 30_000);
     const i = r.stdout.indexOf('{');
     const id = r.code === 0 && i >= 0 ? str(obj(parse(r.stdout.slice(i))).qitemId) : null;
     if (!id || !QitemIdSchema.safeParse(id).success) { log(`openrig: the coordinator's check row was not created: ${failure(r)}`); return false; }

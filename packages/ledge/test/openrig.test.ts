@@ -322,7 +322,7 @@ describe('the coordinator (#163)', () => {
   const quiet = { daemonRecord: async () => undefined };
   const row = (id: string, state = 'pending') => ({ qitemId: id, state, sourceSession: 'ledge@external', destinationSession: 'operator-agent@kernel', tsCreated: '2026-12-21T09:00:00Z', summary: 's' });
   const MAX_ROWS = '/api/queue/list?state=pending,in-progress,blocked&destinationSession=operator-agent@kernel';
-  const CHECK = 'queue create --source ledge@external --destination coord-agent@ledge --summary Ledge : essai du coordinateur --tags ledge-check';
+  const CHECK = 'queue create --source ledge@external --destination coord-agent@ledge --summary Ledge : essai du coordinateur --body Ledge vérifie que le coordinateur reçoit les demandes. Réponds en passant cette ligne à done. --tags ledge-check';
   async function rigsDir() { const { mkdtemp } = await import('node:fs/promises'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path'); return mkdtemp(join(tmpdir(), 'ledge-coord-')); }
   /** An `http` that answers Max's rows and the check row, `in-progress` from its `pendingReads + 1`-th read. */
   function api(rows: unknown[], pendingReads = 1) {
