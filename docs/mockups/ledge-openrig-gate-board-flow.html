@@ -359,6 +359,31 @@
   .arch .mod.new { outline: 1.5px dashed var(--new); outline-offset: 2px; }
   .arch .wire { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; font: 10px 'Geist Mono', monospace; color: var(--ink2); text-align: center; }
   .arch .wire i { width: 100%; height: 1.5px; background: var(--line2); display: block; }
+
+  /* ---------- Cards v2: fewer things, bigger, the status first; details on click ---------- */
+  .bgrid { grid-template-columns: repeat(4, minmax(250px, 1fr)) 210px; }
+  .cell { padding: 8px; gap: 8px; }
+  .kc { padding: 10px 12px 11px 13px; gap: 5px; border-left: 4px solid var(--line2); }
+  .kc.mine { border-color: color-mix(in srgb, var(--coral) 55%, var(--line)); border-left-color: var(--coral); background: color-mix(in srgb, var(--coral) 7%, var(--card)); }
+  .kc.blk { border-left: 4px solid var(--warning); }
+  .kc.held { border-left: 4px solid var(--info); }
+  .kc.parked { border: 1px dashed var(--danger); border-left: 4px solid var(--danger); }
+  .kc.run { border-left-color: var(--success); }
+  .kc.done { opacity: 1; border-left-color: transparent; background: none; padding: 7px 10px; gap: 2px; min-height: 0; }
+  .kc .sl { display: flex; align-items: center; gap: 6px; font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .04em; text-transform: uppercase; }
+  .kc .sl time { margin-left: auto; font-weight: 400; color: var(--ink2); letter-spacing: 0; text-transform: none; }
+  .kc.mine .sl { color: var(--coral); } .kc.blk .sl { color: var(--warning); } .kc.held .sl { color: var(--info); } .kc.parked .sl { color: var(--danger); } .kc.run .sl { color: var(--success); } .kc.done .sl { color: var(--ink2); }
+  .kc .t { font-size: 14px; font-weight: 600; line-height: 19px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .kc.done .t { font-size: 12.5px; font-weight: 500; color: var(--ink2); -webkit-line-clamp: 1; }
+  .kc .w1 { font-size: 12.5px; line-height: 17px; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .kc.blk .w1, .kc.held .w1, .kc.parked .w1 { color: var(--ink2); }
+  .kc .w1 b { font-weight: 600; color: var(--ink); }
+  .kc .who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink2); margin-top: 2px; }
+  .kc .who .av { width: 18px; height: 18px; font-size: 10px; border-radius: 5px; }
+  .kc .who b { color: var(--ink); font-weight: 500; }
+  .kc .more { margin-left: auto; font-size: 11px; color: var(--ink2); opacity: 0; }
+  .kc:hover .more { opacity: 1; }
+  .lane { padding: 8px 12px 6px; }
 </style></head><body>
 
 <svg width="0" height="0" style="position:absolute">
@@ -385,7 +410,7 @@
 <!-- 1 · The board -->
 <section class="part" id="p1">
   <h2>1 · Le tableau proposé (cliquable)</h2>
-  <p class="cap">Les colonnes sont les <b>étapes du travail</b>. Les lignes sont les <b>missions</b>. « À toi » n'est plus une colonne : c'est une bande en haut, et un état que prend la carte elle-même, à l'étape où elle se trouve. Clique une carte : son tiroir montre le fil, le parcours et les preuves. Les boutons des cartes « À toi » répondent directement. Les filtres en haut à droite marchent.</p>
+  <p class="cap">Les colonnes sont les <b>étapes du travail</b>. Les lignes sont les <b>missions</b>. « À toi » n'est plus une colonne : c'est une bande en haut, et un état que prend la carte elle-même, à l'étape où elle se trouve. Les cartes ne montrent que l'essentiel : statut, titre, ce qu'elles attendent, qui les tient. Clique une carte : son tiroir montre le fil avec les options de réponse, les preuves et l'historique. Les filtres en haut à droite marchent.</p>
   <div class="ide v">
     <div class="tb">
       <span class="lights"><i></i><i></i><i></i></span><span class="brand">Ledge</span>
@@ -437,29 +462,26 @@
 <!-- 3 · Anatomy -->
 <section class="part" id="p3">
   <h2>3 · Anatomie d'une carte</h2>
-  <p class="cap">Cinq informations, du plus stable au plus vivant. Chacune vient d'un champ OpenRig qui existe aujourd'hui.</p>
+  <p class="cap">Quatre informations, lisibles de loin. Tout le reste (options de réponse, fil, preuves, historique des passages de main) est dans le tiroir, au clic.</p>
   <div class="anat">
     <div style="padding-left:28px">
-      <div class="kc mine" style="width:290px">
-        <span class="num" style="top:9px">1</span>
-        <div class="top"><span class="t">Miniatures au premier scan</span></div>
-        <span class="num" style="top:40px">2</span>
-        <div class="path"><i></i><b></b><i></i><b></b><i></i><b></b><i class="now mine"></i><b class="todo"></b><i class="todo"></i><span>revue · 4ᵉ main</span></div>
-        <span class="num" style="top:66px">3</span>
-        <div class="live"><span class="av">R</span><span class="act-n"></span><span class="what"><b>Rex</b> t'attend</span><time>3 min</time></div>
-        <span class="num" style="top:96px">4</span>
-        <div class="waits mine"><svg class="ico"><use href="#i-hand"/></svg><span><b>Fusionner la PR #12 maintenant ?</b></span></div>
-        <div class="qa"><button class="opt rec">Fusionner</button><button class="opt">Attendre</button><button class="opt">Autre…</button></div>
-        <span class="num" style="top:190px">5</span>
-        <div class="proofs"><span class="pf">fix/thumbs</span><span class="pf">PR #12</span><span class="pf ok">CI ✓</span><span class="pf ok">revue ✓</span></div>
+      <div class="kc mine" style="width:270px">
+        <span class="num" style="top:9px">1</span><div class="sl">À toi · question<time>3 min</time></div>
+        <span class="num" style="top:31px">2</span><div class="t">Miniatures au premier scan</div>
+        <span class="num" style="top:56px">3</span><div class="w1"><b>Fusionner la PR #12 maintenant ?</b></div>
+        <span class="num" style="top:81px">4</span><div class="who"><span class="av">R</span><span class="act-n"></span><span><b>Rex</b> · t'attend</span><span class="more" style="opacity:1">Détails ›</span></div>
+      </div>
+      <div class="kc run" style="width:270px;margin-top:10px">
+        <div class="sl">En cours<time>4 min</time></div><div class="t">Bloc de code qui dépasse à 1280 px</div>
+        <div class="who"><span class="av">P</span><span class="act-w"></span><span><b>Pim</b> écrit le correctif</span></div>
       </div>
     </div>
     <ol>
-      <li><span class="num">1</span><div><b>Ce que c'est</b> : le résumé de la première ligne de la chaîne (<code>summary</code>), pas celui de la dernière. La consigne OpenRig demande de titrer par ce que la ligne produit ; le titre de départ reste le plus stable.</div></li>
-      <li><span class="num">2</span><div><b>Le parcours</b> : un point par main qui a tenu le travail (la chaîne <code>handedOffFrom</code>), vert quand elle l'a passé, le point actuel en couleur de statut, les étapes à venir en creux. On voit d'un coup qu'il en est à la 4ᵉ main sur 5 prévues. Un renvoi de revue vers le dev ajoute un point et la carte recule d'une colonne : le retour en arrière est visible.</div></li>
-      <li><span class="num">3</span><div><b>Qui la tient et ce qu'il fait maintenant</b> : le siège de la dernière ligne (<code>destinationSession</code>) et son activité en direct (<code>activity</code> de <code>rig ps --nodes</code> : <i>travaille</i> qui pulse, <i>à l'invite</i>, <i>attend une saisie</i> avec sa raison, <i>inconnu</i>), avec la durée depuis <code>lastActivity</code>. C'est la ligne qui répond à « est-ce que ça avance, là, maintenant ? ».</div></li>
-      <li><span class="num">4</span><div><b>Ce qu'elle attend</b>, seulement si elle attend : toi (corail, avec les options de la question), une autre ligne (ambre, avec son titre et qui la tient), un événement extérieur voulu (bleu, avec l'heure du réveil), ou personne alors qu'elle devrait avancer (rouge pointillé). Voir la section 4.</div></li>
-      <li><span class="num">5</span><div><b>Les preuves</b> : branche, commit, PR, CI et verdict de revue, lus du corps et de la résolution des lignes (<code>evidenceRef</code>, <code>resolution</code>), des tags <code>candidate:&lt;sha&gt;</code> / <code>merged:&lt;pr&gt;</code> et de <code>rig proof show</code> quand l'équipe tient un contrat de preuve. Elles s'accumulent le long de la chaîne : une carte en revue garde la PR ouverte par le dev.</div></li>
+      <li><span class="num">1</span><div><b>Le statut, et depuis quand</b> : en tête, en couleur, et repris par le bord gauche de la carte, pour que les cartes qui t'attendent ou qui sont lâchées se repèrent de loin. Six valeurs : À toi, En cours, Bloquée, Attente prévue, Lâchée, Livrée (section 4).</div></li>
+      <li><span class="num">2</span><div><b>Ce que c'est</b> : le résumé de la première ligne de la chaîne (<code>summary</code>), sur deux lignes au plus, en gros.</div></li>
+      <li><span class="num">3</span><div><b>Ce qu'elle attend</b>, seulement si elle attend : la question qui t'est posée, la ligne qui la bloque, l'heure du réveil prévu, ou « personne n'y travaille ». Une carte qui avance n'a pas cette ligne : elle est plus courte.</div></li>
+      <li><span class="num">4</span><div><b>Qui la tient et ce qu'il fait</b> : le siège de la dernière ligne et son activité en direct (<code>activity</code> de <code>rig ps --nodes</code>) ; le point vert pulse quand il travaille. « Détails › » apparaît au survol.</div></li>
+      <li><span class="num" style="background:var(--raise);color:var(--ink)">+</span><div><b>Au clic, le tiroir</b> : le fil avec les options de réponse, les preuves (branche, PR, CI, verdict de revue, contrat de preuve) et l'historique des passages de main. La colonne « Livrée » ne garde qu'une ligne par carte.</div></li>
     </ol>
   </div>
 </section>
@@ -542,20 +564,14 @@
 <section class="part" id="p8" style="margin-top:10px">
   <div class="step"><span class="n">4</span><div>
     <h3>Répondre aux questions</h3>
-    <p>Trois endroits, une seule réponse : la carte (boutons), le tiroir (fil complet + texte libre), l'île (« Ouvrir »). Après l'envoi, la carte montre que la réponse est <b>remise</b>, puis que l'agent <b>a repris</b>.</p>
+    <p>On répond dans le tiroir de la carte (options ou texte libre) ; la bande « À toi » et l'île (« Ouvrir ») y mènent directement. Après l'envoi, la carte montre que la réponse est <b>remise</b>, puis que l'agent <b>a repris</b>.</p>
     <div class="split">
       <div class="grid2" style="gap:10px">
-        <div class="state"><h5>a · La question, sur sa carte</h5>
-          <div class="kc mine" style="cursor:default"><div class="top"><span class="t">Miniatures au premier scan</span></div>
-            <div class="live"><span class="av">R</span><span class="act-n"></span><span class="what"><b>Rex</b> t'attend</span><time>3 min</time></div>
-            <div class="waits mine"><svg class="ico"><use href="#i-hand"/></svg><span><b>Fusionner la PR #12 maintenant ?</b> CI verte, testé sur 10 000 photos.</span></div>
-            <div class="qa"><button class="opt rec pick">Fusionner</button><button class="opt">Attendre la maquette</button><button class="opt">Autre…</button></div></div>
-          <p>Les boutons viennent des <code>humanQuestions</code> de la ligne (1 à 4 questions, 2 à 4 options, ★ = recommandée). Plusieurs questions : la carte montre la première, le tiroir toutes.</p></div>
+        <div class="state"><h5>a · La carte, puis le tiroir</h5>
+          <div class="kc mine" style="cursor:default"><div class="sl">À toi · question<time>3 min</time></div><div class="t">Miniatures au premier scan</div><div class="w1"><b>Fusionner la PR #12 maintenant ?</b></div><div class="who"><span class="av">R</span><span class="act-n"></span><span><b>Rex</b> · t'attend</span></div></div>
+          <p>La carte annonce la question ; un clic ouvre le tiroir avec le contexte, les options (venues des <code>humanQuestions</code> de la ligne : 1 à 4 questions, 2 à 4 options, une recommandée) et le texte libre. La bande « À toi » et l'île y mènent aussi.</p></div>
         <div class="state"><h5>b · Remise, puis reprise</h5>
-          <div class="kc" style="cursor:default"><div class="top"><span class="t">Miniatures au premier scan</span></div>
-            <div class="live"><span class="av">R</span><span class="act-w"></span><span class="what"><b>Rex</b> fusionne la PR #12</span><time>12 s</time></div>
-            <div class="waits held" style="background:color-mix(in srgb,var(--success) 10%,transparent)"><span>✓ Ta réponse « Fusionner » est remise · Rex a repris à 14:06</span></div>
-            <div class="proofs"><span class="pf">PR #12</span><span class="pf ok">CI ✓</span><span class="pf ok">revue ✓</span></div></div>
+          <div class="kc run" style="cursor:default"><div class="sl">En cours<time>12 s</time></div><div class="t">Miniatures au premier scan</div><div class="w1">✓ Ta réponse « Fusionner » est remise · Rex a repris à 14:06</div><div class="who"><span class="av">R</span><span class="act-w"></span><span><b>Rex</b> fusionne la PR #12</span></div></div>
           <p>« Remise » = OpenRig a enregistré la réponse (<code>queue.answer_recorded</code>). « A repris » = la ligne de Rex est repassée de <code>blocked</code> à <code>in-progress</code>. Si rien ne bouge en 5 min, la carte le dit et propose « Réveiller Rex ».</p></div>
         <div class="state" style="grid-column:1/-1"><h5>c · Ce que veut dire chaque geste dans la carte</h5>
           <table class="ntable"><tr><th>Geste</th><th>Effet pour l'agent</th><th>Appel</th></tr>
@@ -611,7 +627,7 @@
 
   <div class="grid3" style="margin-top:14px">
     <div class="box"><h4>Protocole Ledge (zod)</h4>Nouveaux messages, tous optionnels pour les anciennes versions :<ul>
-      <li><code>openrig.board</code> : missions, cartes (étape, tenant, activité, attente, preuves, parcours), <code>partial</code>, <code>machineId</code>.</li>
+      <li><code>openrig.board</code> : missions, cartes (étape, tenant, activité, attente, preuves, historique), <code>partial</code>, <code>machineId</code>.</li>
       <li><code>openrig.request</code> : nouvelle demande (texte, projet, branche, cible, urgence) avec un id stable.</li>
       <li><code>openrig.unblock</code> : réveiller, réassigner, reprendre, annuler, avec la raison.</li>
       <li>Les réponses gardent le message existant de « À toi ».</li></ul></div>
@@ -691,17 +707,17 @@ function pathHtml(c) {
   }
   return `<div class="path">${h}<span>${c.st === 'done' ? 'livrée' : PH[c.ph][0].toLowerCase() + ' · ' + (n === 1 ? '1ʳᵉ' : n + 'ᵉ') + ' main'}</span></div>`;
 }
-function card(c, opts = {}) {
-  const wIcon = { mine: 'i-hand', blk: 'i-link', held: 'i-clock', parked: 'i-stop' };
-  const waits = c.ask ? ['mine', `<b>${esc(c.ask[0])}</b>`] : c.waits;
+const LAB = c => ({ mine: 'À toi · ' + (c.perm ? 'autorisation' : c.m === 'n' ? 'équipe' : 'question'), blk: 'Bloquée', held: 'Attente prévue', parked: 'Lâchée', run: 'En cours', done: 'Livrée' })[c.st];
+function card(c) {
+  if (c.st === 'done') return `<div class="kc done ${sel===c.id?'sel':''}" data-c="${c.id}"><div class="sl">✓ Livrée<time>${c.since}</time></div><div class="t">${esc(c.title)}</div></div>`;
+  const w = c.ask ? `<b>${esc(c.ask[0])}</b>` : c.waits ? c.waits[1] : '';
+  const actWord = { w: 'travaille', i: 'à l\'invite', n: 't\'attend', u: 'en pause' }[c.act];
+  const who = c.actT.replace(/<[^>]+>/g, '');
   return `<div class="kc ${c.st} ${sel===c.id?'sel':''}" data-c="${c.id}">
-    <div class="top"><span class="t">${esc(c.title)}</span>${c.perm ? '<span class="pill q">autorisation</span>' : ''}</div>
-    ${pathHtml(c)}
-    <div class="live"><span class="av">${c.who[0][0]}</span><span class="act-${c.act}"></span><span class="what">${c.actT}</span><time>${c.since}</time></div>
-    ${waits ? `<div class="waits ${waits[0]}"><svg class="ico"><use href="#${wIcon[waits[0]]}"/></svg><span>${waits[1]}</span></div>` : ''}
-    ${c.ask && !opts.noAct ? `<div class="qa">${c.ask[1].map((o,i) => `<button class="opt ${i===c.ask[2]?'rec':''}">${esc(o)}</button>`).join('')}</div>` : ''}
-    ${c.unblock && !opts.noAct ? `<div class="mini-act">${c.unblock.map((u,i) => `<button class="${i?'':'p'}">${u}</button>`).join('')}</div>` : ''}
-    ${c.proofs.length ? `<div class="proofs">${c.proofs.map(([l,k]) => `<span class="pf ${k}">${esc(l)}</span>`).join('')}</div>` : ''}
+    <div class="sl">${LAB(c)}<time>${c.since}</time></div>
+    <div class="t">${esc(c.title)}</div>
+    ${w ? `<div class="w1">${w}</div>` : ''}
+    <div class="who"><span class="av">${c.who[0][0]}</span><span class="act-${c.act}"></span><span>${c.act === 'w' ? `<b>${c.who[0]}</b> ${who.replace(c.who[0], '').trim()}` : `<b>${c.who[0]}</b> · ${actWord}`}</span><span class="more">Détails ›</span></div>
   </div>`;
 }
 function board() {
@@ -719,7 +735,7 @@ function board() {
 }
 function drawer(c) {
   const m = M[c.m];
-  const tabs = [['fil','Fil'],['par','Parcours'],['pre','Preuves']];
+  const tabs = [['fil','Fil'],['pre','Preuves'],['par','Historique']];
   let inner = '';
   if (tab === 'fil') {
     const ev = ([who,k,t,x]) => k === 'sys' ? `<div class="ev sysline"><span class="av sys">↳</span><p>${esc(x)} <span class="mono" style="font-size:11px;margin-left:6px">${t}</span></p></div>`
@@ -739,7 +755,7 @@ function drawer(c) {
     inner = `<div class="scroll"><div class="ptable">${rows.map(([a,b]) => `<div><span>${a}</span><span class="mono">${esc(b)}</span></div>`).join('')}</div></div>`;
   }
   return `<aside class="drawer"><button class="x" data-close>✕</button>
-    <div class="task-h"><div class="crumb">${m.name}<span>›</span>${PH[c.ph][0]}</div><h3>${esc(c.title)}</h3>${pathHtml(c)}<div class="live" style="margin-top:8px"><span class="av">${c.who[0][0]}</span><span class="act-${c.act}"></span><span class="what">${c.actT} · <span class="mono">${c.who[1]}</span></span><time>${c.since}</time></div></div>
+    <div class="task-h"><div class="crumb">${m.name}<span>›</span>${PH[c.ph][0]}</div><h3>${esc(c.title)}</h3><div class="live" style="margin-top:4px"><span class="av">${c.who[0][0]}</span><span class="act-${c.act}"></span><span class="what">${c.actT} · <span class="mono">${c.who[1]}</span></span><time>${c.since}</time></div></div>
     <div class="dtabs">${tabs.map(([k,l]) => `<button class="${k===tab?'on':''}" data-tab="${k}">${l}</button>`).join('')}</div>${inner}</aside>`;
 }
 
@@ -754,18 +770,17 @@ const S = [
   ['act-i','Livrée / refusée', { st: 'done', act: 'i', actT: 'livrée, relue par <b>Lu</b>', since: 'hier' }, null, 'Grisée en « Livrée ». Refusée ou annulée : barrée, avec la raison.', 'state = done + closureReason no-follow-on | denied | canceled ; resolution'],
 ];
 function states() {
-  document.getElementById('states').innerHTML = S.map(([, h, c, w, p, src]) => {
-    const cc = { id: 'x', title: '…', path: [3,5], ph: 2, proofs: [], who: [c.actT.replace(/<[^>]+>/g,'').split(' ')[0], ''], ...c };
-    if (cc.st === 'done') cc.path = [5,5];
-    const waits = w ? `<div class="waits ${w[0]}"><svg class="ico"><use href="#${w[1]}"/></svg><span>${w[2]}</span></div>` : '';
-    return `<div class="state"><h5><span class="${cc.act ? 'act-'+cc.act : ''}"></span>${h}</h5>
-      <div class="kc ${cc.st}" style="cursor:default">${pathHtml(cc)}<div class="live"><span class="av">${cc.who[0][0]}</span><span class="act-${cc.act}"></span><span class="what">${cc.actT}</span><time>${cc.since}</time></div>${waits}</div>
-      <p>${p}</p><div class="src">${esc(src)}</div></div>`;
+  const T2 = ['Bloc de code qui dépasse','Miniatures au premier scan','Libellé du bouton voix','Tests d\'intégration Mica','Migration des jetons','Doc d\'installation à jour','Export CSV des rapports','Saut de ligne des blocs'];
+  document.getElementById('states').innerHTML = S.map(([, h, c, w, p, src], i) => {
+    const cc = { id: 's'+i, title: T2[i], m: 'm1', who: [c.actT.replace(/<[^>]+>/g,'').split(' ')[0], ''], ...c };
+    if (w) cc.waits = [w[0], w[2]];
+    if (i === 2) cc.perm = true;
+    return `<div class="state"><h5>${h}</h5>${card(cc)}<p>${p}</p><div class="src">${esc(src)}</div></div>`;
   }).join('');
 }
 function evo() {
   const steps = [
-    ['Demandée · 14:02', { st: 'mine', ph: 0, path: [1,5], act: 'n', actT: '<b>Max</b> t\'attend', since: '1 min', waits: ['mine','<b>Lancer l\'équipe starter ?</b>'] }],
+    ['Demandée · 14:02', { st: 'mine', m: 'n', ph: 0, path: [1,5], act: 'n', actT: '<b>Max</b> t\'attend', since: '1 min', waits: ['mine','<b>Lancer l\'équipe starter ?</b>'] }],
     ['Cadrage · 14:20', { st: 'run', ph: 1, path: [2,5], act: 'w', actT: '<b>Nova</b> rédige la spec', since: '8 min', proofs: [['SPEC.md','']] }],
     ['Construction · 15:10', { st: 'run', ph: 2, path: [3,5], act: 'w', actT: '<b>Otto</b> écrit les tests', since: '6 min', proofs: [['feat/csv-export',''],['3 commits','']] }],
     ['Revue · 16:40', { st: 'mine', ph: 3, path: [4,5], act: 'n', actT: '<b>Rex</b> t\'attend', since: '2 min', waits: ['mine','<b>Fusionner la PR #31 ?</b>'], proofs: [['PR #31',''],['CI ✓','ok'],['revue ✓','ok']] }],
