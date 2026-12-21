@@ -8,7 +8,7 @@ import { NO_PROJECT, isRemoteProjectKey, MachineIdSchema, ProjectIdSchema, SESSI
 import { ATTACHMENT_LOCAL_MAX, ATTACHMENT_MAX, DEFAULT_RELAY_URL, NOTE_NOT_TYPED, PROTOCOL_PORT, SshAliasSchema, offers, offersAutoMode, parseClientMessage, pendingKey, type AttachmentRef, type ImageUpload, type ClientMessage, type DaemonInfo, type MobileState, type Decision, type DecidedBy, type Pending, type ServerMessage, type Session, type SessionEvent, type Tool, type OmpApproval, type CloseHow, type ModelRefusal, type RefusalCode, type AdoptFailure, backendOf, type ModeRefusal, CLAUDE_SWITCH_MODES } from '@ledge/protocol';
 import type { Store } from './store.js';
 import { handBack, type History } from './history.js';
-import { cycleTo, ModeOrigins } from './mode.js';
+import { cycleTo, DECISION_MODE_MS, ModeOrigins } from './mode.js';
 import { AttachmentError, AttachmentStore } from './attachments.js';
 import { CaptureReducer } from './captureReducer.js';
 import { withImages } from '../attachmentText.js';
@@ -589,12 +589,14 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** Issue #64 lot 3: the sessions whose mode Ledge is switching (the mode before), and the end of a switch, which its last
    *  reading takes as its own; a change after a decision taken in Ledge is that decision's. */
   const modeSwitching = new Map<string, string | undefined>();
-  const modeSwitched = new Map<string, { from: string | undefined; by: DecidedBy }>();
+  const modeSwitched = new Map<string, { from: string | undefined; by: DecidedBy; at: number }>();
   const modeOrigins = new ModeOrigins();
   /** A mode reading that changes the session's mode leaves a line in its thread, with who changed it. */
   function noteMode(id: string, s: Session | undefined, ev: SessionEvent): void {
     if (!history || !s || !ev.permissionMode || ev.helperId || s.state === 'exited' || modeSwitching.has(id)) return;
-    const done = modeSwitched.get(id); modeSwitched.delete(id);
+    // A switch stopped before its last press could be read leaves its origin to the next reading, for a minute.
+    const ended = modeSwitched.get(id); modeSwitched.delete(id);
+    const done = ended && Date.now() - ended.at <= DECISION_MODE_MS ? ended : undefined;
     const from = done ? done.from : s.permissionMode, to = ev.permissionMode;
     // The first reading of a session is no change.
     if (!from || from === to) return;
@@ -987,6 +989,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   }
 
   const inFlight = new Set<string>();
+  /** How long a decision waits for a mode switch to stop (it stops at its next press, or its next read). */
+  const MODE_SWITCH_WAIT_MS = 3000;
   /**
    * How long an answer to a request tied to a tool (a hook's, Claude Code) waits for its PostToolUse or its tool_result,
    * the screen read meanwhile: a tool may take a moment to run after its approval.
@@ -1016,6 +1020,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (inFlight.has(id)) throw new Refusal('a decision is already in progress', 'busy');
     inFlight.add(id);
     try {
+      // A mode switch under way stops at its next press once this decision is in flight: its keys wait for it.
+      for (let t = 0; modeSwitching.has(id) && t < MODE_SWITCH_WAIT_MS; t += 25) await new Promise(res => setTimeout(res, 25));
       const adapter = adapterFor(s.tool);
       const decided = s.pending;
       // The agy edit answered, with the tool of the held edit it came from, for the checks of what is on screen.
@@ -1414,6 +1420,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     failed: (id, code, message) => broadcast({ type: 'error', id, message, request: 'session.adopt', code })
   }, opts.adopt);
   adopter.settle(store.all());
+  /** A request waits for an answer: the session's own or a helper's (Shift+Tab would answer its dialog). */
+  const asking = (x: Session) => !!x.pending || x.state === 'waiting_permission' || x.helpers.some(h => h.state === 'waiting_permission');
   /**
    * `session.mode` (issue #64 lot 3): Shift+Tab in the session's terminal until its mode line shows `mode`. Held as a typing
    * (nothing else is typed meanwhile); the modes passed through are not read. Its last reading is the session's mode, with a
@@ -1423,20 +1431,22 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (s.source === 'hook_only') return { refused: 'not_launched', message: READ_ONLY };
     if (s.state === 'exited') return { refused: 'ended', message: 'the session has ended' };
     if (s.tool !== 'claude' || !s.tmuxSession || !(CLAUDE_SWITCH_MODES as readonly string[]).includes(mode)) return { refused: 'not_changeable', message: `Ledge does not switch ${s.tool} to ${mode}` };
-    if (modeSwitching.has(s.id) || typing.has(s.id) || closing.has(s.id) || applyingModel.has(s.id)) return { refused: 'busy', message: 'the session is busy' };
+    if (modeSwitching.has(s.id) || typing.has(s.id) || closing.has(s.id) || applyingModel.has(s.id) || inFlight.has(s.id) || asking(s)) return { refused: 'busy', message: 'the session is busy' };
     const pane = s.tmuxSession, adapter = adapterFor(s.tool);
     modeSwitching.set(s.id, s.permissionMode); typing.add(s.id);
     let r;
     try {
       r = await cycleTo({
         capture: () => tmux.capture(pane, 80), shiftTab: () => tmux.sendKeys(pane, ['BTab']),
-        read: p => adapter.paneMode?.(p) ?? null, sleep: ms => new Promise(res => setTimeout(res, ms))
+        read: p => adapter.paneMode?.(p) ?? null, sleep: ms => new Promise(res => setTimeout(res, ms)),
+        safe: () => { const x = store.get(s.id); return !!x && !asking(x) && !inFlight.has(s.id); }
       }, mode, opts.modeTiming);
     } catch (e) { r = { ok: false as const, refused: 'not_changed' as const, message: (e as Error).message }; }
     finally { typing.delete(s.id); }
     const from = modeSwitching.get(s.id); modeSwitching.delete(s.id);
     // What the terminal shows now is the session's mode: the one asked, the one it started from, or one on the way.
-    if (r.mode) { modeSwitched.set(s.id, { from, by }); store.apply(s.id, { name: 'PaneMode', at: now(), source: 'pane', permissionMode: r.mode }); modeSwitched.delete(s.id); }
+    if (r.mode) { modeSwitched.set(s.id, { from, by, at: Date.now() }); store.apply(s.id, { name: 'PaneMode', at: now(), source: 'pane', permissionMode: r.mode }); modeSwitched.delete(s.id); }
+    else if (!r.ok && r.pressed) modeSwitched.set(s.id, { from, by, at: Date.now() });
     if (r.ok) return { mode: r.mode };
     const shown = r.mode ?? store.get(s.id)?.permissionMode;
     return { refused: r.refused, message: r.refused === 'busy' ? 'no mode line on screen (a dialog is open)' : `the terminal still shows ${shown ?? 'another mode'}` };

@@ -13,9 +13,14 @@ export interface ModeKeys {
   /** The mode the pane's mode line shows, or null (a dialog over the input box, no mode line). */
   read(pane: string): string | null;
   sleep(ms: number): Promise<void>;
+  /** False once a request waits for an answer (the session's or a helper's), or a decision is being typed: in Claude Code's
+   *  dialogs Shift+Tab is an answer (« Yes, and switch to accept edits », « approve with this feedback »), so no press then. */
+  safe(): boolean;
 }
 
-export type CycleResult = { ok: true; mode: string } | { ok: false; refused: 'busy' | 'not_changed'; mode?: string };
+/** A failure's `mode` is the mode last read on screen; left out after a press whose effect could not be read (a request came
+ *  up), `pressed` then says the terminal may show another mode than the session's. */
+export type CycleResult = { ok: true; mode: string } | { ok: false; refused: 'busy' | 'not_changed'; mode?: string; pressed?: true };
 
 /** One press waits this long for the mode line to change, read every `stepMs`. */
 export const MODE_STEP_MS = 100;
@@ -26,16 +31,23 @@ const MAX_PRESSES = 6;
 export async function cycleTo(keys: ModeKeys, target: string, o: { stepMs?: number; waitMs?: number } = {}): Promise<CycleResult> {
   const stepMs = o.stepMs ?? MODE_STEP_MS, waitMs = o.waitMs ?? MODE_WAIT_MS;
   const readNow = async () => { const p = await keys.capture(); return p === null ? null : keys.read(p); };
+  if (!keys.safe()) return { ok: false, refused: 'busy' };
   const first = await readNow();
   // No mode line: a dialog is open (a key would answer it) or the pane is not Claude Code's input.
   if (!first) return { ok: false, refused: 'busy' };
   if (first === target) return { ok: true, mode: first };
   let cur = first;
   for (let i = 0; i < MAX_PRESSES; i++) {
+    // Read again right before each press: a dialog drawn since, or a request its hook announced, stops it there.
+    const shown = keys.safe() ? await readNow() : null;
+    if (!shown || !keys.safe()) return { ok: false, refused: 'busy', mode: shown ?? cur };
+    if (shown === target) return { ok: true, mode: shown };
+    cur = shown;
     await keys.shiftTab();
     let next: string | null = null;
     for (let t = 0; t < waitMs && !next; t += stepMs) {
       await keys.sleep(stepMs);
+      if (!keys.safe()) return { ok: false, refused: 'busy', pressed: true };
       const m = await readNow();
       if (m && m !== cur) next = m;
     }

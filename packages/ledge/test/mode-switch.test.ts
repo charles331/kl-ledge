@@ -9,6 +9,7 @@ import { History } from '../src/daemon/history.js';
 import { cycleTo, ModeOrigins, DECISION_MODE_MS } from '../src/daemon/mode.js';
 import { connect } from '../src/client.js';
 import type { Tmux } from '../src/tmux.js';
+import { until } from './helpers.js';
 
 /** Issue #64 lot 3: a Claude Code session's mode switched from Ledge, by Shift+Tab, and its line in the thread. */
 const fx = (name: string) => readFileSync(new URL(`./fixtures/panes/${name}.txt`, import.meta.url), 'utf8');
@@ -20,10 +21,16 @@ const T0 = '2026-12-21T19:00:00.000Z';
 
 /** A Claude Code pane whose Shift+Tab moves along `cycle`; `frozen`, it ignores it; `dialog`, a dialog covers its input box. */
 function claudePane(cycle: string[], start: string) {
-  const term = { cycle, at: cycle.indexOf(start), frozen: false, dialog: false, presses: 0 };
+  const term = { cycle, at: cycle.indexOf(start), frozen: false, dialog: false, presses: 0, keys: [] as string[], onPress: undefined as (() => void) | undefined };
   const tmux: Tmux = {
-    async newSession() {}, async sendText() {},
-    async sendKeys(_n, keys) { for (const k of keys) if (k === 'BTab') { term.presses++; if (!term.frozen) term.at = (term.at + 1) % term.cycle.length; } },
+    async newSession() {}, async sendText(_n, t) { term.keys.push(`text:${t}`); term.dialog = false; },
+    async sendKeys(_n, keys) {
+      for (const k of keys) {
+        term.keys.push(k);
+        if (k === 'BTab') { term.presses++; if (!term.frozen) term.at = (term.at + 1) % term.cycle.length; term.onPress?.(); }
+        else term.dialog = false; // a dialog's answer closes it
+      }
+    },
     async capture() { return term.dialog ? DIALOG : SCREEN[term.cycle[term.at]!]!; },
     async hasSession(n) { return n === 'ledge-a'; }, async listSessions() { return ['ledge-a']; },
     async setOption() {}, async killSession() {}, attachArgs: () => []
@@ -125,6 +132,44 @@ describe('session.mode (issue #64 lot 3)', () => {
     }
   });
 
+  it('a request waiting for an answer (its hook came, its dialog not drawn yet): refused before any key, a helper\'s too', async () => {
+    const asks: Array<Partial<Session>> = [
+      { state: 'working', pending: { kind: 'permission', text: 'Write notes.txt', tool: 'Write', source: 'hook' } },
+      { state: 'working', helpers: [{ id: 'h1', kind: 'Explore', task: 'look', state: 'waiting_permission' }] }
+    ];
+    for (const s of asks) {
+      await serve(CYCLE, 'default', s);
+      const c = await connect({ port: srv.port }); await c.next('snapshot');
+      c.send({ type: 'session.mode', id: 'a', mode: 'plan' });
+      expect(await c.next('error')).toMatchObject({ request: 'session.mode', code: 'busy' });
+      expect(pane.term.presses).toBe(0);
+      c.close(); await srv.close(); store = new Store();
+    }
+  });
+
+  it('a request that comes up during a switch stops it before the next press, and a decision on it waits for the switch to stop', async () => {
+    await serve(CYCLE, 'default', { state: 'working' });
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    pane.term.onPress = () => {
+      pane.term.onPress = undefined;
+      // Its hook, then its dialog over the input box, and the person's answer from Ledge right away.
+      store.apply('a', { name: 'PermissionRequest', at: T0, source: 'hook', tool: 'Bash', text: 'touch zz-probe && ls' });
+      pane.term.dialog = true;
+      c.send({ type: 'session.decide', id: 'a', decision: 'accept' });
+    };
+    c.send({ type: 'session.mode', id: 'a', mode: 'plan' });
+    expect(await c.next('error')).toMatchObject({ request: 'session.mode', code: 'busy' });
+    await until(() => pane.term.keys.some(k => k !== 'BTab'));
+    // One Shift+Tab, then only the decision's keys: none of the switch's after the request came.
+    expect(pane.term.presses).toBe(1);
+    expect(pane.term.keys.slice(pane.term.keys.indexOf('BTab') + 1).every(k => k !== 'BTab')).toBe(true);
+    // The press's effect could not be read under the dialog: the next reading is the switch's, from this PC.
+    expect(store.get('a')?.permissionMode).toBe('default');
+    store.apply('a', { name: 'PaneMode', at: T0, source: 'pane', permissionMode: 'acceptEdits' });
+    expect(modeLines().map(i => i.mode)).toEqual([{ to: 'acceptEdits', by: { kind: 'pc' } }]);
+    c.close();
+  });
+
   it('a change made in the terminal leaves its line, « in the terminal »; a first reading leaves none', async () => {
     await serve(CYCLE, 'default', { permissionMode: undefined });
     store.apply('a', { name: 'PaneMode', at: T0, source: 'pane', permissionMode: 'default' });
@@ -145,7 +190,7 @@ describe('session.mode (issue #64 lot 3)', () => {
 describe('the Shift+Tab loop and who changed a mode', () => {
   it('cycleTo: no mode line is busy, without a key', async () => {
     let presses = 0;
-    const r = await cycleTo({ capture: async () => DIALOG, shiftTab: async () => { presses++; }, read: () => null, sleep: async () => {} }, 'plan');
+    const r = await cycleTo({ capture: async () => DIALOG, shiftTab: async () => { presses++; }, read: () => null, sleep: async () => {}, safe: () => true }, 'plan');
     expect(r).toEqual({ ok: false, refused: 'busy' });
     expect(presses).toBe(0);
   });
