@@ -49,9 +49,12 @@ const DONE = card('l5', { column: 'delivered', kind: 'delivered', title: 'Saut d
 function mount(o: { machine?: MachineState; asks?: HumanAsk[]; state?: OpenRigState; answer?: ReturnType<typeof vi.fn> } = {}) {
   const f = fake(), dispatch = vi.fn();
   const answer = o.answer ?? vi.fn(async (_m: string, qitemId: string) => ({ type: 'openrig.answered', requestId: 'r', qitemId, ok: true, outcome: 'answered' }));
-  const r = render(<LangProvider lang="fr"><OpenRigView client={f.client} machines={[o.machine ?? machine()]} machine="local" section="missions"
-    sessions={[]} asks={(o.asks ?? []).map(a => ({ ...a, machineId: 'local' }))} output={[]} dispatch={dispatch} onTab={vi.fn()} onLaunch={vi.fn()} answer={answer as never} /></LangProvider>);
-  return { f, dispatch, answer, r };
+  const view = (asks: HumanAsk[]) => <LangProvider lang="fr"><OpenRigView client={f.client} machines={[o.machine ?? machine()]} machine="local" section="missions"
+    sessions={[]} asks={asks.map(a => ({ ...a, machineId: 'local' }))} output={[]} dispatch={dispatch} onTab={vi.fn()} onLaunch={vi.fn()} answer={answer as never} /></LangProvider>;
+  const r = render(view(o.asks ?? []));
+  /** The person's asks as a later `openrig.asksChanged` gives them. */
+  const asksNow = (asks: HumanAsk[]) => act(() => { r.rerender(view(asks)); });
+  return { f, dispatch, answer, r, asksNow };
 }
 const region = () => screen.getByRole('region', { name: 'Missions' });
 const cardOf = (title: string) => screen.getByRole('button', { name: new RegExp(title) });
@@ -168,6 +171,35 @@ describe('the drawer', () => {
     await userEvent.click(cardOf('Miniatures au premier scan'));
     const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
     expect(within(drawer).queryByRole('button', { name: /^Attendre$/ })).toBeNull();
+  });
+  it('a question settled elsewhere while the drawer is open stays greyed, and the « Répondre » draft never becomes a note', async () => {
+    const m = mount({ asks: [ask('ask-1')] }); m.f.board([QUESTION]);
+    await userEvent.click(cardOf('Miniatures au premier scan'));
+    const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
+    await userEvent.type(within(drawer).getByRole('textbox'), 'Oui, fusionne.');
+    // The TUI answered: the row is closed, so it leaves the open asks, and the card leaves « À toi ».
+    m.asksNow([]);
+    m.f.board([{ ...QUESTION, column: 'running', kind: 'working', asks: [], waitsOn: undefined }]);
+    expect(within(drawer).getAllByText('Déjà réglée ailleurs').length).toBeGreaterThan(0);
+    expect(within(drawer).queryByRole('button', { name: /^Fusionner/ })).toBeNull();
+    const modes = within(drawer).getByRole('group', { name: 'Répondre' });
+    expect(within(modes).getByRole('radio', { name: 'Répondre' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(drawer).getByRole('textbox')).toHaveValue('Oui, fusionne.');
+    const send = within(drawer).getByRole('button', { name: 'Envoyer' });
+    expect(send).toBeDisabled();
+    await userEvent.click(send);
+    expect(m.answer).not.toHaveBeenCalled();
+    expect(m.f.of('openrig.note')).toEqual([]);
+  });
+  it('a question kept open with its answers filled elsewhere greys the same way', async () => {
+    const m = mount({ asks: [ask('ask-1')] }); m.f.board([QUESTION]);
+    await userEvent.click(cardOf('Miniatures au premier scan'));
+    const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
+    await userEvent.type(within(drawer).getByRole('textbox'), 'Oui.');
+    m.asksNow([ask('ask-1', { questions: [{ id: 'q1', question: 'Fusionner ?', options: [{ id: 'yes', label: 'Fusionner', recommended: true }], answer: { kind: 'option', id: 'yes' } }] })]);
+    expect(within(drawer).getAllByText('Déjà réglée ailleurs').length).toBeGreaterThan(0);
+    expect(within(drawer).getByRole('button', { name: 'Envoyer' })).toBeDisabled();
+    expect(m.f.of('openrig.note')).toEqual([]);
   });
   it('« Réassigner… » asks for the seat, then sends openrig.unblock', async () => {
     const m = mount(); m.f.board([STALLED]);

@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { sendUnblock, useCardDetail } from '@ledge/fleet/openrigBoard';
 import type { BoardCard, HumanAnswer, HumanAsk, OpenRigAnswered, OpenRigUnblock } from '@ledge/protocol';
@@ -33,8 +33,17 @@ export function Drawer({ client, machine, card, cards, asks, laneTitle, answer, 
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [ended, setEnded] = useState<ReadonlyMap<string, 'sent' | 'already'>>(new Map());
 
-  const mine = card.asks.map(id => asks.find(a => a.id === id)).filter((a): a is HumanAsk => a !== undefined);
-  const open = mine.find(a => !ended.has(a.id) && !(a.questions.length > 0 && a.questions.every(q => q.answer)));
+  // OpenRig lists open asks only: one settled elsewhere (the TUI, another screen) leaves `asks`, and its card may leave « À toi ».
+  // The drawer keeps every ask it has shown, so a settled one stays in the thread, greyed, instead of vanishing.
+  const seen = useRef(new Map<string, HumanAsk>());
+  const listed = card.asks.map(id => asks.find(a => a.id === id)).filter((a): a is HumanAsk => a !== undefined);
+  for (const a of listed) seen.current.set(a.id, a);
+  const mine = [...seen.current.values()];
+  const endOf = (a: HumanAsk): 'sent' | 'already' | undefined => ended.get(a.id)
+    ?? (!listed.includes(a) || (a.questions.length > 0 && a.questions.every(q => q.answer)) ? 'already' : undefined);
+  const open = mine.find(a => !endOf(a));
+  // What « Répondre » aims at: the open ask, or once none is left, the one it was aimed at, settled.
+  const target = open ?? mine[0];
   const holder = card.holder ? seatName(card.holder.seat) : '';
   const gestures = gesturesOf(card, cards);
   const act = actOf(card);
@@ -80,8 +89,8 @@ export function Drawer({ client, machine, card, cards, asks, laneTitle, answer, 
           );
         })}
         {mine.map(a => {
-          // Every question already answered elsewhere (the TUI, another screen): no button left to press twice.
-          const end = ended.get(a.id) ?? (a.questions.length > 0 && a.questions.every(q => q.answer) ? 'already' : undefined);
+          // Answered here, or settled elsewhere: no button left to press twice.
+          const end = endOf(a);
           return (
             <div key={a.id} className="ask-col orb-ask">
               {end ? <AskDone end={end} name={seatName(a.from.seat)} role={a.from.role} />
@@ -153,7 +162,8 @@ export function Drawer({ client, machine, card, cards, asks, laneTitle, answer, 
         ))}
       </div>
       {tab === 'thread' ? thread : tab === 'proofs' ? proofs : history}
-      {tab === 'thread' && <ReplyField client={client} machine={machine} card={card} ask={open} answer={answer} />}
+      {tab === 'thread' && <ReplyField client={client} machine={machine} card={card} ask={target} settled={target ? endOf(target) : undefined} answer={answer}
+        onSettled={(id, e) => setEnded(x => new Map(x).set(id, e))} />}
     </aside>
   );
 }
