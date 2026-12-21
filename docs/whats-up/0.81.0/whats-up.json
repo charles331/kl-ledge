@@ -55,6 +55,17 @@
         "title": "Switch the mode from Ledge",
         "text": "Click the mode and pick one: the terminal follows, and the thread keeps a dated line. Auto mode asks you to confirm first."
       }
+    },
+    {
+      "id": "remote-projects",
+      "title": "Les projets de ta VM sur le PC",
+      "text": "Les projets créés dans le Ledge d’une autre machine s’affichent dans l’arbre du PC, marqués de leur machine. Le même dépôt des deux côtés ? Réunis-les en un clic, ou modifie, reprends ou masque un projet de la VM d’un clic droit.",
+      "video": "remote-projects.mp4",
+      "poster": "remote-projects-poster.png",
+      "en": {
+        "title": "Your VM’s projects on the PC",
+        "text": "Projects made in another machine’s Ledge show in the PC’s tree, marked with their machine. Same repository on both sides? Merge them in one click, or edit, take over or hide a VM project with a right-click."
+      }
     }
   ]
 }
