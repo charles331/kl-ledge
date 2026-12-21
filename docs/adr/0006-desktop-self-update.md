@@ -1,6 +1,6 @@
 # 0006 — Desktop's self-update is driven from Rust, on the Berth model
 
-Status: proposed (2026-12-21), on branch `feat/desktop-self-update`. Accepted once merged. Model: kl-ledge/berth `docs/adr/0014-self-update.md`.
+Status: accepted (2026-12-21), merged in kl-ledge/ledge#174. Model: kl-ledge/berth `docs/adr/0014-self-update.md`.
 
 ## Context
 

@@ -11,4 +11,4 @@ One file per decision that shapes Ledge beyond a single feature: `NNNN-<subject>
 | [0003](0003-relay-and-phone-on-railway.md) | The relay and the phone app run on Railway, deployed from the `production` branch | Accepted |
 | [0004](0004-updater-signing-key.md) | Desktop's updates are signed with a minisign key held only in the repository's secrets | Accepted |
 | [0005](0005-shared-release-contract.md) | Ledge follows the release contract shared with Berth and Hold | Proposed |
-| [0006](0006-desktop-self-update.md) | Desktop's self-update is driven from Rust, on the Berth model | Proposed |
+| [0006](0006-desktop-self-update.md) | Desktop's self-update is driven from Rust, on the Berth model | Accepted |
