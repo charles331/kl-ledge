@@ -249,7 +249,8 @@ function createCoreAnswers(deps: CoreAnswerDeps, state: () => Promise<OpenRigSta
   /** The submissions not settled, by id, read once from disk. */
   let open: Promise<Map<string, CorePayload>> | undefined;
   const pending = () => {
-    open ??= fs.read(deps.answersPath).then(text => {
+    // A file that cannot be read is not taken as empty (its saved answers would be lost): it is read again next time.
+    open ??= fs.read(deps.answersPath).catch(e => { open = undefined; throw e; }).then(text => {
       const m = new Map<string, CorePayload>();
       for (const line of (text ?? '').split('\n')) {
         const e = obj(parse(line)), id = str(e.answerId);
@@ -262,7 +263,7 @@ function createCoreAnswers(deps: CoreAnswerDeps, state: () => Promise<OpenRigSta
     return open;
   };
   const settle = async (answerId: string) => {
-    (await pending()).delete(answerId);
+    (await pending().catch(() => null))?.delete(answerId);
     await fs.append(deps.answersPath, `${JSON.stringify({ answerId, settled: true })}\n`).catch(e => log(`openrig human: answer ${answerId} not marked settled: ${(e as NodeJS.ErrnoException).code ?? 'error'}`));
   };
   const actorQuery = `actor=${encodeURIComponent(CORE_ACTOR)}`;
@@ -366,7 +367,12 @@ function createCoreAnswers(deps: CoreAnswerDeps, state: () => Promise<OpenRigSta
   async function answerOnce(qitemId: string, ans: HumanAnswer & { kind: 'choice' | 'words' }, questions: HumanAsk['questions']): Promise<Answered | 'fallback'> {
     const token = await deps.appToken();
     if (!token) return 'fallback';
-    const saved = [...(await pending()).entries()].find(([, p]) => sameAnswer(p, qitemId, ans));
+    let opened: Map<string, CorePayload>;
+    try { opened = await pending(); } catch (e) {
+      log(`openrig human: saved answers not readable, not sent: ${(e as NodeJS.ErrnoException).code ?? 'error'}`);
+      return { qitemId, ok: false, error: 'unreachable', message: 'Ledge could not read its saved answers' };
+    }
+    const saved = [...opened.entries()].find(([, p]) => sameAnswer(p, qitemId, ans));
     if (saved) return send(token, saved[0], saved[1], questions);
     const r = await http('GET', `${APPS}/requests/${encodeURIComponent(qitemId)}?${actorQuery}`, { bearer: token });
     // An OpenRig without the Core app job (404), or a credential it no longer takes: nothing was sent, mission control answers.
@@ -398,7 +404,7 @@ function createCoreAnswers(deps: CoreAnswerDeps, state: () => Promise<OpenRigSta
       log(`openrig human: answer not saved, not sent: ${(e as NodeJS.ErrnoException).code ?? 'error'}`);
       return { qitemId, ok: false, error: 'unreachable', message: 'Ledge could not save the answer before sending it' };
     }
-    (await pending()).set(answerId, payload);
+    opened.set(answerId, payload);
     return send(token, answerId, payload, questions);
   }
 }

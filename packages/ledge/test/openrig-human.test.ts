@@ -656,4 +656,20 @@ describe('« À toi » answering as the app « ledge » (#162)', () => {
     expect(await h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toMatchObject({ ok: false, error: 'unreachable' });
     expect(c.f.calls.some(x => x.method === 'POST')).toBe(false);
   });
+
+  it('an answers file that cannot be read sends nothing, and is read again on the next answer', async () => {
+    const c = core();
+    let reads = 0;
+    const posts: string[] = [];
+    const h = createHumanChannel({ state: async () => RUNNING, run: c.f.run, http: c.f.http,
+      gate: { appToken: async () => TOKEN, answersPath: '/x/answers.jsonl',
+        http: async (method, path) => { if (method === 'POST') { posts.push(path); return { status: 200, json: receipt() }; } return { status: 200, json: REQUEST }; },
+        fs: { read: async () => { if (reads++ === 0) throw Object.assign(new Error('busy'), { code: 'EMFILE' }); return null; }, append: async () => {} } } });
+    expect(await h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toMatchObject({ ok: false, error: 'unreachable' });
+    expect(posts).toEqual([]);
+    expect(c.f.calls.some(x => x.method === 'POST')).toBe(false);
+    expect(await h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'l' })).toMatchObject({ ok: true, outcome: 'recorded' });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatch(/^\/api\/apps\/v1\/answers\//);
+  });
 });
