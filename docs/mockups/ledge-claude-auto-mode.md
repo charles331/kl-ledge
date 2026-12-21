@@ -1,6 +1,7 @@
 # « Oui, et passer en mode auto » dans les demandes de Claude — maquette
 
-**État : à valider par Guillaume.** Ligne de queue `qitem-20261221075902-d00e035bfd8e4803`, branche `design/claude-auto-mode`
+**État : validée par Guillaume le 2026-12-21** (« ok pour les deux maquette 1. a 2. a 3. a », transmis par l'opérateur) :
+le choix n'apparaît que si le dialogue le propose, à côté de « Toujours », et l'île reste inchangée. Ligne de queue `qitem-20261221075902-d00e035bfd8e4803`, branche `design/claude-auto-mode`
 (depuis origin/main b1bd2162).
 
 Pages :
@@ -128,7 +129,7 @@ Les textes d'exemple (sessions, commandes, branches) sont inventés.
   pas aujourd'hui le mode en cours d'une session ; ce serait une autre maquette, si Guillaume le veut.
 - Le plan : « Approuver en mode automatique » existe et ne change pas.
 
-## 6. Questions pour Guillaume
+## 6. Questions pour Guillaume — tranchées le 2026-12-21 : 1 a, 2 a, 3 a
 
 1. **Quand montrer le choix ?** (a) seulement quand le dialogue de Claude le propose (recommandé : jamais un bouton qui ne
    peut rien faire) ; (b) toujours pour Claude.
