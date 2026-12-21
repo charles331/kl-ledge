@@ -62,10 +62,14 @@ describe('Desktop Tauri config', () => {
     expect(Buffer.from(conf.plugins.updater.pubkey, 'base64').toString()).toMatch(/^untrusted comment: minisign public key: 6982B7E556B60844\n/);
     expect(conf.plugins.updater.endpoints).toEqual(['https://github.com/kl-ledge/ledge/releases/latest/download/latest-desktop.json']);
     expect(conf.plugins.updater.windows.installMode).toBe('passive');
+    // The .sig's trusted comment carries `version:<x.y.z>` (seen on v0.80.0): a tampered manifest cannot pair a new version with an old installer.
+    expect(conf.plugins.updater.requireSignedVersion).toBe(true);
     expect(conf.bundle.createUpdaterArtifacts).toBe(true);
     expect(conf.bundle.windows.nsis.installMode).toBe('currentUser');
-    expect(caps.permissions).toContain('updater:default'); expect(caps.permissions).toContain('process:allow-restart');
-    expect(main).toContain('tauri_plugin_updater::Builder::new().build()'); expect(main).toContain('tauri_plugin_process::init()');
+    // Rust drives the updater (update.rs, kl-ledge/berth ADR 0014): no window may call the plugin nor restart the app.
+    expect(caps.permissions).not.toContain('updater:default'); expect(caps.permissions).not.toContain('process:allow-restart');
+    expect(main).toContain('tauri_plugin_updater::Builder::new().build()'); expect(main).toContain('update::start(app.handle())');
+    for (const c of ['update::update_state', 'update::update_check', 'update::update_install', 'update::update_set_auto']) expect(main).toContain(c);
   });
   it('declares the notch window: borderless, transparent, on top, off the taskbar, never focused', () => {
     const w = conf.app.windows.find((x: { label: string }) => x.label === 'notch');

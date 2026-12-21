@@ -1,30 +1,35 @@
 import { isTauri } from '../tauri/bridge';
 
-/** The island's updater bridge (apps/overlay/src/update/bridge.ts), same plugin calls. */
-export interface AvailableUpdate { version: string; notes: string; downloadAndInstall(onProgress: (done: number, total: number | null) => void): Promise<void> }
+/** Ledge Desktop's update as Rust holds it (src-tauri/src/update.rs, `UpdateSnapshot`). The view never calls the updater
+ *  plugin: it reads this state and sends check, install and the automatic-check switch. */
+export type NativeUpdate = (
+  | { state: 'idle' } | { state: 'checking' } | { state: 'upToDate' }
+  | { state: 'downloading'; version: string }
+  | { state: 'ready'; version: string; notes: string }
+  | { state: 'installing'; version: string }
+  | { state: 'failed'; during: 'check' | 'install' }
+) & { auto: boolean; checkedAt: number | null };
 
-/** The newer release from latest-desktop.json, or null (none, or not in the app: browser, tests). Throws on network errors. */
-export async function checkForUpdate(): Promise<AvailableUpdate | null> {
-  if (!isTauri()) return null;
-  const { check } = await import('@tauri-apps/plugin-updater');
-  const u = await check();
-  if (!u) return null;
-  return {
-    version: u.version, notes: u.body ?? '',
-    async downloadAndInstall(onProgress) {
-      let done = 0; let total: number | null = null;
-      await u.downloadAndInstall(e => {
-        if (e.event === 'Started') total = e.data.contentLength ?? null;
-        else if (e.event === 'Progress') { done += e.data.chunkLength; onProgress(done, total); }
-      });
-    }
-  };
+/** The native side of the updater; `null` outside the app (browser, tests), where nothing is ever found. */
+export interface UpdateBridge {
+  state(): Promise<NativeUpdate>;
+  listen(fn: (s: NativeUpdate) => void): Promise<() => void>;
+  check(): Promise<void>;
+  install(): Promise<void>;
+  setAuto(on: boolean): Promise<void>;
 }
 
-export async function relaunchApp(): Promise<void> {
-  if (!isTauri()) return;
-  const { relaunch } = await import('@tauri-apps/plugin-process');
-  await relaunch();
+export async function nativeUpdates(): Promise<UpdateBridge | null> {
+  if (!isTauri()) return null;
+  const { invoke } = await import('@tauri-apps/api/core');
+  const { listen } = await import('@tauri-apps/api/event');
+  return {
+    state: () => invoke<NativeUpdate>('update_state'),
+    async listen(fn) { return listen<NativeUpdate>('update://state', e => fn(e.payload)); },
+    check: () => invoke('update_check'),
+    install: () => invoke('update_install'),
+    setAuto: on => invoke('update_set_auto', { on })
+  };
 }
 
 export async function appVersion(): Promise<string | null> {
