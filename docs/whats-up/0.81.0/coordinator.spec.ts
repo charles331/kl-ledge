@@ -31,13 +31,11 @@ test('what\'s up: coordinator', async ({ page }) => {
   await seedAtelier(page);
   await page.addInitScript(() => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', 'dark'); } catch { /* ignore */ } });
   await installCursor(page, { x: 900, y: 450 });
-  // The switch answers as the real daemon does, `openrig.done` first; OpenRig's new state is pushed by the story a moment later (the
-  // daemon reads it again after its answer), so the four steps are seen « fait » before the card gives way to « Coordination ». `live` is
-  // what the fake daemon answers every later `openrig.status` with (the Rig tab asks its own), switched in place at that moment.
-  const live = structuredClone(KERNEL_STATE);
+  // The switch answers as the real daemon does: `openrig.done`, then OpenRig's state read again (the coordinator receives, the kernel
+  // is down), so the « Coordination » card takes the slot as soon as the switch ends. The action runs a few seconds meanwhile.
   const daemon = await fakeDaemon(page, [session('otto')], {
-    openrig: live, rigQueues: KERNEL_QUEUE, threads: { ledge: THREAD }, rigGraphs: { ledge: GRAPH }, daemon: { version: '0.81.0', install: 'npm', systemd: true, openrigRig: true },
-    rigAct: a => (a.kind === 'coordinator.enable' ? { done: { ok: true, check: { ok: true } }, delayMs: 3200 } : { done: { ok: true } })
+    openrig: KERNEL_STATE, rigQueues: KERNEL_QUEUE, threads: { ledge: THREAD }, rigGraphs: { ledge: GRAPH }, daemon: { version: '0.81.0', install: 'npm', systemd: true, openrigRig: true },
+    rigAct: a => (a.kind === 'coordinator.enable' ? { done: { ok: true, check: { ok: true } }, state: COORDINATOR_STATE, delayMs: 5000 } : { done: { ok: true } })
   });
   await page.goto('/');
   await expect(page.locator('.ide')).toBeVisible({ timeout: 45_000 });
@@ -64,18 +62,16 @@ test('what\'s up: coordinator', async ({ page }) => {
   const confirm = card.getByRole('group', { name: /Remplacer le kernel sur/ });
   await expect(confirm).toBeVisible();
   await pause(2400);
-  await caption(page, 'Tu confirmes : les quatre étapes s’enchaînent');
-  await pause(1000);
+  await caption(page, 'Tu confirmes');
+  await pause(1300);
   await p.click(confirm.getByRole('button', { name: 'Remplacer le kernel' }), 700);
   await expect(card).toContainText('Remplacement en cours…');
-  await expect(card.locator('td[data-state="done"]')).toHaveCount(4, { timeout: 10_000 });
-  await caption(page, 'Les quatre étapes sont faites');
-  await pause(2600);
-  Object.assign(live, structuredClone(COORDINATOR_STATE));
-  daemon.push({ type: 'openrig.state', state: live });
-  daemon.upsert(LEDGE);
+  await caption(page, 'Ledge crée le coordinateur, le déclare receveur, arrête le kernel et vérifie');
+  await p.to(700, 560, 700);
   const coordinator = page.getByRole('article', { name: 'Coordination' });
-  await expect(coordinator).toContainText('coord-agent@ledge');
+  await expect(coordinator).toContainText('coord-agent@ledge', { timeout: 10_000 });
+  // Ledge follows the coordinator's seat once it runs: its session comes with the new state.
+  daemon.upsert(LEDGE);
   await caption(page, 'Le kernel est arrêté : Ledge reçoit à sa place');
   await p.over(coordinator.locator('.ide-orp-chip'), 800); await pause(2400);
   await caption(page, 'Ouvre la vue Rig, puis écris à Ledge');
