@@ -18,9 +18,10 @@ function setup(over: {
   http?: (method: string, path: string, body: unknown, bearer: string | undefined) => { status: number; json: unknown } | undefined;
   act?: (a: OpenRigAction) => ActResult;
   dir?: string;
+  /** A file the gate cannot read for another reason than its absence (EACCES). */ unreadable?: string;
 } = {}) {
   const dir = over.dir ?? join(mkdtempSync(join(tmpdir(), 'ledge-gate-')), 'openrig');
-  const calls: Call[] = [];
+  const calls: Call[] = [], removed: string[] = [];
   // The person as the owner's machine may have it: registered earlier with a Slack binding, which the relay replaces (D7: no Slack).
   const bindings: Array<Record<string, string>> = [{ kind: 'slack', connectorRef: 'openrig-personal', secretsRef: 'file:/home/x/slack.env', role: 'primary', handle: 'U0LEDGE' }];
   let defaultPerson: string | null = null;
@@ -50,11 +51,16 @@ function setup(over: {
   const act = async (a: OpenRigAction): Promise<ActResult> => { acts.push(a); return over.act?.(a) ?? { ok: true, commands: [] }; };
   const fs: GateFs = {
     ...realGateFs,
+    read: async p => {
+      if (over.unreadable && p.endsWith(over.unreadable)) throw Object.assign(new Error(`EACCES: permission denied, open '${p}'`), { code: 'EACCES' });
+      return realGateFs.read(p);
+    },
+    remove: async p => { removed.push(p); await realGateFs.remove(p); },
     append: async (p, text) => { calls.push({ kind: 'fs', op: 'append', path: p }); await realGateFs.append(p, text); },
     createExclusive: async (p, text) => { calls.push({ kind: 'fs', op: 'create', path: p }); return realGateFs.createExclusive(p, text); }
   };
   const gate = createGate({ state: async () => over.state ?? RUNNING, run, http, act, dir, fs, now: () => Date.parse('2026-12-21T10:00:00.000Z') });
-  return { gate, calls, acts, dir, bindings };
+  return { gate, calls, acts, dir, bindings, removed };
 }
 
 const inboundToken = (dir: string): string => /OPENRIG_RELAY_INBOUND_TOKEN=(.+)/.exec(readFileSync(join(dir, 'relay.env'), 'utf8'))![1]!.trim();
@@ -377,5 +383,45 @@ describe('gate custody fixes', () => {
     expect(readFileSync(join(dir, 'app-token'), 'utf8')).toBe(APP_TOKEN);
     expect(mode(join(dir, 'relay.env'))).toBe(0o600);
     expect(mode(join(dir, 'app-token'))).toBe(0o600);
+  });
+
+  it('an app-token that cannot be read is neither removed nor replaced, and no credential is asked for', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'ledge-gate-')), 'openrig');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(dir, 'relay.env'), 'OPENRIG_RELAY_MODE=pull\nOPENRIG_RELAY_INBOUND_TOKEN=kept-inbound\n', { mode: 0o600 });
+    writeFileSync(join(dir, 'app-token'), APP_TOKEN, { mode: 0o600 });
+    const s = setup({ dir, unreadable: 'app-token' });
+    const done = await s.gate.setup('connect');
+    expect(done).toEqual({ ok: false, failed: 'credential', error: 'EACCES' });
+    expect(readFileSync(join(dir, 'app-token'), 'utf8')).toBe(APP_TOKEN);
+    // Only relay.env's exclusive create is tried (it exists, so it is kept); nothing is removed, no app-token is created.
+    expect(s.calls.filter(c => c.kind === 'fs' && c.op !== 'append').map(c => c.kind === 'fs' ? `${c.op} ${c.path}` : '')).toEqual([`create ${join(dir, 'relay.env')}`]);
+    expect(inboundToken(dir)).toBe('kept-inbound');
+    expect(s.removed).toEqual([]);
+    expect(s.calls.some(c => c.kind === 'http' && c.method !== 'GET')).toBe(false);
+    expect(JSON.stringify(done)).not.toContain(APP_TOKEN);
+    expect(logged.join('\n')).not.toContain(APP_TOKEN);
+    // A read-only look still works: no token is offered, nothing is changed.
+    expect(await s.gate.appToken()).toBeNull();
+    expect(await s.gate.status()).toMatchObject({ appAnswers: false });
+  });
+
+  it('a relay.env that cannot be read fails the env step and keeps the inbound token', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'ledge-gate-')), 'openrig');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const env = 'OPENRIG_RELAY_MODE=pull\nOPENRIG_RELAY_INBOUND_TOKEN=kept-inbound\n';
+    writeFileSync(join(dir, 'relay.env'), env, { mode: 0o600 });
+    const s = setup({ dir, unreadable: 'relay.env' });
+    expect(await s.gate.setup('connect')).toEqual({ ok: false, failed: 'env', error: 'EACCES' });
+    expect(readFileSync(join(dir, 'relay.env'), 'utf8')).toBe(env);
+    expect(s.removed).toEqual([]);
+    expect(s.calls.filter(c => c.kind !== 'fs' || c.op !== 'append')).toEqual([]);
+    expect(await s.gate.pull()).toEqual([]);
+  });
+
+  it('realGateFs.read answers null only for a missing file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ledge-gate-'));
+    expect(await realGateFs.read(join(dir, 'absent'))).toBeNull();
+    await expect(realGateFs.read(dir)).rejects.toMatchObject({ code: 'EISDIR' });
   });
 });

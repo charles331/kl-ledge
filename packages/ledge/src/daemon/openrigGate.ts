@@ -38,6 +38,8 @@ export type GateHttp = (method: 'GET' | 'POST' | 'DELETE', path: string, opts?: 
 
 /** The files the gate keeps. Every file it creates is 0600, made with exclusive create or appended to and synced. */
 export interface GateFs {
+  /** A file's text; null only when it does not exist. Any other error (EACCES, EIO, EMFILE…) rejects: a file that is there but
+   *  cannot be read must never pass for absent, or setup would delete a live token and mint another. */
   read(path: string): Promise<string | null>;
   /** The folder, created 0700 (and set back to 0700 if it exists). */ ensureDir(dir: string): Promise<void>;
   /** Writes a new file 0600 and syncs it; false when it already exists (never overwritten). */ createExclusive(path: string, text: string): Promise<boolean>;
@@ -47,7 +49,7 @@ export interface GateFs {
 }
 
 export const realGateFs: GateFs = {
-  read: p => readFile(p, 'utf8').catch(() => null),
+  read: p => readFile(p, 'utf8').catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; }),
   ensureDir: async dir => { await mkdir(dir, { recursive: true, mode: 0o700 }); await chmod(dir, 0o700); },
   createExclusive: async (p, text) => {
     const h = await openFile(p, 'wx', 0o600).catch((e: NodeJS.ErrnoException) => { if (e.code === 'EEXIST') return null; throw e; });
@@ -69,6 +71,8 @@ export const realGateFs: GateFs = {
 
 /** An app token as Core issues it; anything else in the file (empty after a failed write) is no token. */
 const validAppToken = (text: string | null): string | null => { const t = text?.trim(); return t && /^orapp_\S+$/.test(t) ? t : null; };
+/** The error code a failed read is named by in a setup result or a log line: never the path's content. */
+const errCode = (e: unknown): string => (e as NodeJS.ErrnoException)?.code ?? 'read_failed';
 
 export interface GateDeps {
   /** OpenRig's state on this machine (version, daemon, port). */ state: () => Promise<OpenRigState>;
@@ -145,7 +149,8 @@ export function createGate(deps: GateDeps): GateService {
   const warnOnce = (line: string) => { if (warned.has(line)) return; if (warned.size > 1000) warned.clear(); warned.add(line); log(line); };
 
   function journalState() {
-    loaded ??= fs.read(journalPath).then(text => {
+    // A journal that cannot be read is not taken as empty (that would announce every delivery again): the read is retried next time.
+    loaded ??= fs.read(journalPath).catch(e => { loaded = undefined; throw e; }).then(text => {
       const entries: GateEnvelope[] = [];
       for (const line of (text ?? '').split('\n')) {
         if (!line.trim()) continue;
@@ -196,8 +201,15 @@ export function createGate(deps: GateDeps): GateService {
   }
 
   async function credential(): Promise<GateSetupResult> {
-    if (validAppToken(await fs.read(tokenPath))) return { ok: true };
-    // A file left empty or unreadable by a failed write is no token: it is replaced, still with an exclusive create.
+    let saved: string | null;
+    try { saved = await fs.read(tokenPath); } catch (e) {
+      // The file may hold a live token: nothing is removed and no credential is minted while it cannot be read.
+      const error = errCode(e);
+      log(`openrig gate: app token not readable: ${error}`);
+      return { ok: false, failed: 'credential', error };
+    }
+    if (validAppToken(saved)) return { ok: true };
+    // A file left empty by a failed write is no token: it is replaced, still with an exclusive create.
     await fs.remove(tokenPath);
     const res = await http('POST', '/api/apps/v1/credentials', { body: { appId: RELAY_HANDLE, actors: [PERSON], job: 'human-answer', attribution: 'app-attributed' } });
     if (res.status === 404) {
@@ -211,8 +223,8 @@ export function createGate(deps: GateDeps): GateService {
       log(`openrig gate: app credential not issued (${res.status} ${code})`);
       return { ok: false, failed: 'credential', error: code };
     }
-    const saved = await fs.createExclusive(tokenPath, token).catch(() => false);
-    if (!saved) {
+    const written = await fs.createExclusive(tokenPath, token).catch(() => false);
+    if (!written) {
       // Core keeps only a hash: a token not saved is lost, so its credential is revoked rather than left behind.
       if (id) await http('DELETE', `/api/apps/v1/credentials/${encodeURIComponent(id)}`);
       log('openrig gate: app token not saved, its credential revoked');
@@ -226,7 +238,7 @@ export function createGate(deps: GateDeps): GateService {
     try {
       await fs.ensureDir(deps.dir);
       // An existing profile keeps its token: OpenRig's running daemon already reads it.
-      // A profile left without a token by a failed write is written again.
+      // A profile left without a token by a failed write is written again; one that cannot be read throws and stops here.
       if (!(await inboundToken())) await fs.remove(envPath);
       const token = randomBytes(32).toString('base64url');
       await fs.createExclusive(envPath, `OPENRIG_RELAY_MODE=pull\nOPENRIG_RELAY_INBOUND_TOKEN=${token}\n`);
@@ -256,13 +268,14 @@ export function createGate(deps: GateDeps): GateService {
   }
 
   async function status(): Promise<GateStatus> {
-    const [st, appAnswers, last] = await Promise.all([deps.state(), fs.read(tokenPath).then(t => validAppToken(t) !== null), journalState().then(j => j.entries.at(-1)?.receivedAt)]);
+    // Read-only: a file that cannot be read shows as no token here, and nothing is changed.
+    const [st, appAnswers, last] = await Promise.all([deps.state(), fs.read(tokenPath).then(t => validAppToken(t) !== null, () => false), journalState().then(j => j.entries.at(-1)?.receivedAt, () => undefined)]);
     const base = { isDefault: false, appAnswers, ...(last ? { lastEventAt: last } : {}) };
     if (!st.installed) return { state: 'unreachable', ...base, message: 'OpenRig is not installed' };
     if (tooOld(st.version) || (appsMissingFor !== null && appsMissingFor === st.version && !appAnswers)) return { state: 'openrig_too_old', ...base };
     const [p, dflt] = await Promise.all([person(), isDefault()]);
     const withDefault = { ...base, isDefault: dflt };
-    const token = await inboundToken();
+    const token = await inboundToken().catch(() => null);
     if (!token || !p || !p.bindings.some(b => ours(b) && b.secretsRef === `file:${envPath}`)) {
       return p === undefined ? { state: 'unreachable', ...withDefault } : { state: 'not_set_up', ...withDefault };
     }
@@ -317,6 +330,6 @@ export function createGate(deps: GateDeps): GateService {
       return run;
     },
     journal: async () => (await journalState()).entries.slice(-JOURNAL_KEPT),
-    appToken: async () => validAppToken(await fs.read(tokenPath))
+    appToken: async () => validAppToken(await fs.read(tokenPath).catch(() => null))
   };
 }
