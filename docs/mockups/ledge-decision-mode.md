@@ -1,6 +1,8 @@
 # Carte de décision dans le fil, et mode de l'agent dans le pied du champ — maquette (issue #64)
 
-**État : à valider par Guillaume.** Ligne de queue `qitem-20261221125156-a9bbdc11e588130f`, branche
+**État : validée par Guillaume le 2026-12-21** (« ok », transmis par l'opérateur) : (a) aux cinq questions du §7, soit la
+provenance toujours affichée, la carte grise, le mode en deux temps, la confirmation avant Auto depuis la liste, le
+téléphone et la TUI plus tard. Ligne de queue `qitem-20261221125156-a9bbdc11e588130f`, branche
 `design/decision-card-mode` (depuis origin/main d31bdf79, qui contient le mode auto de #159).
 
 Page : `ledge-decision-mode.html`, le vrai Desktop de main sur un daemon simulé dans la page, avec quatre sessions :
@@ -124,7 +126,7 @@ Les noms des textes déjà au catalogue (« Plan approuvé · mode automatique �
 - **Changer le mode** : Claude, Shift+Tab jusqu'au mode voulu ; OMP, une reprise avec un autre mode ; Codex, pas de
   moyen connu (d'où la lecture seule) ; Cursor, jamais (Shift+Tab mène à « Run Everything »).
 
-## 7. Questions pour Guillaume
+## 7. Questions pour Guillaume (réponse : (a) partout)
 
 1. **D'où vient la réponse** : (a) toujours, « depuis ce PC » compris, ou (b) seulement quand ce n'est pas ce PC ?
    Je recommande **(a)**, comme l'issue : le fil se lit pareil sur toutes les machines.
