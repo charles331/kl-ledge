@@ -5,10 +5,10 @@ import { fakeDaemon, session } from './daemon';
 import { realFonts } from './fonts';
 import { installCursor, Pointer, record } from './zz-rec';
 
-// « What's up ? » 0.81.0, item `mode-switch` (issue #64 lot 3, docs/mockups/ledge-decision-mode.md §3): the list above the
+// « What's up ? » 0.81.1, item `mode-switch` (issue #64 lot 3, docs/mockups/ledge-decision-mode.md §3): the list above the
 // mode, a switch the terminal follows and the dated line it leaves, the confirmation before auto mode, a switch that does not
 // go through. Mila is the mockup's scene, as in e2e/mode-chip.spec.ts. Master copy: runs from apps/desktop/e2e/ (README):
-//   V=0.81.0 ID=mode-switch E2E=apps/desktop/e2e
+//   V=0.81.1 ID=mode-switch E2E=apps/desktop/e2e
 //   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
 //   ZZ_OUT=$PWD/docs/whats-up/$V/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-$ID.spec.ts --workers=1
 //   rm -f $E2E/zz-rec.ts $E2E/zz-whats-up-$ID.spec.ts

@@ -5,10 +5,10 @@ import { fakeDaemon, session } from './daemon';
 import { realFonts } from './fonts';
 import { installCursor, Pointer, record } from './zz-rec';
 
-// « What's up ? » 0.81.0, item `agent-mode` (issue #64 lot 2, docs/mockups/ledge-decision-mode.md §2 and §2 bis): the agent's
+// « What's up ? » 0.81.1, item `agent-mode` (issue #64 lot 2, docs/mockups/ledge-decision-mode.md §2 and §2 bis): the agent's
 // mode in the reply field's footer, following the terminal, « Sans contrôle » and « Sans demande » read-only. Rex is the
 // mockup's footer scene, as in e2e/mode-chip.spec.ts. Master copy: runs from apps/desktop/e2e/ (docs/whats-up/README.md):
-//   V=0.81.0 ID=agent-mode E2E=apps/desktop/e2e
+//   V=0.81.1 ID=agent-mode E2E=apps/desktop/e2e
 //   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
 //   ZZ_OUT=$PWD/docs/whats-up/$V/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-$ID.spec.ts --workers=1
 //   rm -f $E2E/zz-rec.ts $E2E/zz-whats-up-$ID.spec.ts
