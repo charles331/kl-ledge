@@ -38,7 +38,7 @@ export const PROTOCOL_PORT = 47831;
 export { RefusalCodeSchema, type RefusalCode } from './refusal.js';
 
 export const SessionEventSchema = z.object({
-  name: z.enum(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd', 'PaneChanged', 'PaneGone', 'PanePrompt', 'PaneIdle', 'InjectFailed', 'Decided', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PaneTitle', 'Renamed', 'NativeRequest', 'AgentMessage', 'QueueUpdate', 'PaneUnreadable', 'PaneReadable',
+  name: z.enum(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd', 'PaneChanged', 'PaneGone', 'PanePrompt', 'PaneIdle', 'InjectFailed', 'Decided', 'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PaneTitle', 'Renamed', 'NativeRequest', 'AgentMessage', 'QueueUpdate', 'PaneUnreadable', 'PaneReadable', 'PaneMode',
     /** Claude Code: an MCP server's form or link (`tool` the server, `toolInput` its mode, link and fields), its answer (`text`: accept,
      *  decline or cancel, never what was typed), a call auto mode refused. */
     'Elicitation', 'ElicitationResult', 'PermissionDenied']),
@@ -103,6 +103,8 @@ export const SessionEventSchema = z.object({
   byClose: z.literal(true).optional(),
   /** Decided: who answered, when the daemon typed it (absent: answered in the terminal, or an older daemon). */
   by: DecidedBySchema.optional(),
+  /** A hook's `permission_mode` (Claude Code, Codex); PaneMode: the mode the pane's mode line shows, in the same words. */
+  permissionMode: z.string().max(40).optional(),
   /** Decided: the note the daemon typed with a `deny` (not set when it could not be typed). */
   note: z.string().max(NOTE_MAX).optional(),
   /** Decided: that note went to the agent as its next prompt, after the refusal (Claude Code's and Codex's key plans); a plan's

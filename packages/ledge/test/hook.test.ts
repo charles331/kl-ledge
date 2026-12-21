@@ -117,7 +117,7 @@ describe('mapClaudeHook', () => {
   const common = { session_id: 's', transcript_path: '/h/.claude/projects/p/s.jsonl', cwd: '/w', permission_mode: 'default' };
   it('maps PostToolUse with its id, input, output and duration', () => {
     const payload = { ...common, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'npm test' }, tool_response: { stdout: 'ok', stderr: '' }, tool_use_id: 'toolu_1', duration_ms: 812 };
-    expect(mapClaudeHook('PostToolUse', payload, at)?.event).toEqual({ name: 'PostToolUse', at, source: 'hook', agentSessionId: 's', tool: 'Bash', toolUseId: 'toolu_1', toolInput: { command: 'npm test' }, output: 'ok', durationMs: 812 });
+    expect(mapClaudeHook('PostToolUse', payload, at)?.event).toEqual({ name: 'PostToolUse', at, source: 'hook', agentSessionId: 's', permissionMode: 'default', tool: 'Bash', toolUseId: 'toolu_1', toolInput: { command: 'npm test' }, output: 'ok', durationMs: 812 });
   });
   it('turns any tool_response into text or nothing, never throws', () => {
     expect(toolOutput('plain')).toBe('plain');
@@ -135,7 +135,7 @@ describe('mapClaudeHook', () => {
   });
   it('maps PostToolUseFailure with its error and PreToolUse with its id and transcript', () => {
     const fail = { ...common, hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'x' }, tool_use_id: 'toolu_2', error: 'exit 1', duration_ms: 40 };
-    expect(mapClaudeHook('PostToolUseFailure', fail, at)?.event).toEqual({ name: 'PostToolUseFailure', at, source: 'hook', agentSessionId: 's', tool: 'Bash', toolUseId: 'toolu_2', toolInput: { command: 'x' }, error: 'exit 1', durationMs: 40 });
+    expect(mapClaudeHook('PostToolUseFailure', fail, at)?.event).toEqual({ name: 'PostToolUseFailure', at, source: 'hook', agentSessionId: 's', permissionMode: 'default', tool: 'Bash', toolUseId: 'toolu_2', toolInput: { command: 'x' }, error: 'exit 1', durationMs: 40 });
     const pre = { ...common, transcript_path: '/t/s.jsonl', hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: '/w/a.ts', old_string: 'a', new_string: 'b' }, tool_use_id: 'toolu_3' };
     expect(mapClaudeHook('PreToolUse', pre, at)?.event).toMatchObject({ name: 'PreToolUse', tool: 'Edit', toolUseId: 'toolu_3', toolInput: pre.tool_input, transcriptPath: '/t/s.jsonl' });
   });
@@ -145,15 +145,15 @@ describe('mapClaudeHook', () => {
   });
   it('maps an interrupted PostToolUseFailure (Esc) with interrupt set', () => {
     const payload = { ...common, hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'sleep 60' }, tool_use_id: 'toolu_3', error: 'Interrupted by user', is_interrupt: true };
-    expect(mapClaudeHook('PostToolUseFailure', payload, at)?.event).toEqual({ name: 'PostToolUseFailure', at, source: 'hook', agentSessionId: 's', tool: 'Bash', toolUseId: 'toolu_3', toolInput: { command: 'sleep 60' }, error: 'Interrupted by user', interrupt: true });
+    expect(mapClaudeHook('PostToolUseFailure', payload, at)?.event).toEqual({ name: 'PostToolUseFailure', at, source: 'hook', agentSessionId: 's', permissionMode: 'default', tool: 'Bash', toolUseId: 'toolu_3', toolInput: { command: 'sleep 60' }, error: 'Interrupted by user', interrupt: true });
   });
   it('maps Stop with the last assistant message as the reply text', () => {
     const payload = { ...common, hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: '  ## Done\n\nAll green.  ' };
-    expect(mapClaudeHook('Stop', payload, at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: 's', text: '## Done\n\nAll green.', transcriptPath: common.transcript_path });
+    expect(mapClaudeHook('Stop', payload, at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: 's', permissionMode: 'default', text: '## Done\n\nAll green.', transcriptPath: common.transcript_path });
   });
   it('maps Stop without a message (older Claude Code) or with a blank one to a bare Stop', () => {
-    expect(mapClaudeHook('Stop', { ...common, hook_event_name: 'Stop', stop_hook_active: false }, at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: 's', transcriptPath: common.transcript_path });
-    expect(mapClaudeHook('Stop', { ...common, last_assistant_message: '   ' }, at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: 's', transcriptPath: common.transcript_path });
+    expect(mapClaudeHook('Stop', { ...common, hook_event_name: 'Stop', stop_hook_active: false }, at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: 's', permissionMode: 'default', transcriptPath: common.transcript_path });
+    expect(mapClaudeHook('Stop', { ...common, last_assistant_message: '   ' }, at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: 's', permissionMode: 'default', transcriptPath: common.transcript_path });
   });
   it('caps a very long reply and marks the cut', () => {
     const text = mapClaudeHook('Stop', { ...common, last_assistant_message: 'x'.repeat(REPLY_MAX + 500) }, at)?.event.text!;
@@ -162,7 +162,7 @@ describe('mapClaudeHook', () => {
   });
   it('maps StopFailure with its error and details', () => {
     const payload = { ...common, hook_event_name: 'StopFailure', error: 'rate_limit', error_details: '429 Too Many Requests', last_assistant_message: 'Working on it' };
-    expect(mapClaudeHook('StopFailure', payload, at)?.event).toEqual({ name: 'StopFailure', at, source: 'hook', agentSessionId: 's', text: 'rate_limit: 429 Too Many Requests' });
+    expect(mapClaudeHook('StopFailure', payload, at)?.event).toEqual({ name: 'StopFailure', at, source: 'hook', agentSessionId: 's', permissionMode: 'default', text: 'rate_limit: 429 Too Many Requests' });
   });
   it('maps StopFailure with only an error code, or nothing', () => {
     expect(mapClaudeHook('StopFailure', { ...common, error: 'overloaded' }, at)?.event.text).toBe('overloaded');
@@ -247,23 +247,23 @@ describe('mapHook codex', () => {
   });
   it('maps a Bash PermissionRequest to the command', () => {
     const m = mapHook('codex', 'PermissionRequest', codex({ tool_name: 'Bash', tool_input: { command: "printf '%s\\n' hi > hello.txt", description: 'Allow the requested shell command?' } }), at);
-    expect(m?.event).toEqual({ name: 'PermissionRequest', at, source: 'hook', agentSessionId: '01a12b05-ecd8', tool: 'Bash', text: "printf '%s\\n' hi > hello.txt", toolInput: { command: "printf '%s\\n' hi > hello.txt", description: 'Allow the requested shell command?' } });
+    expect(m?.event).toEqual({ name: 'PermissionRequest', at, source: 'hook', agentSessionId: '01a12b05-ecd8', permissionMode: 'default', tool: 'Bash', text: "printf '%s\\n' hi > hello.txt", toolInput: { command: "printf '%s\\n' hi > hello.txt", description: 'Allow the requested shell command?' } });
   });
   it('maps an apply_patch PermissionRequest to the files it touches', () => {
     const command = '*** Begin Patch\n*** Update File: /home/dev/demo/README.md\n@@\n # demo\n+bye\n*** Add File: /home/dev/demo/b.txt\n+b\n*** End Patch';
     const m = mapHook('codex', 'PermissionRequest', codex({ tool_name: 'apply_patch', tool_input: { command } }), at);
-    expect(m?.event).toEqual({ name: 'PermissionRequest', at, source: 'hook', agentSessionId: '01a12b05-ecd8', tool: 'apply_patch', text: '/home/dev/demo/README.md, /home/dev/demo/b.txt', toolInput: { command } });
+    expect(m?.event).toEqual({ name: 'PermissionRequest', at, source: 'hook', agentSessionId: '01a12b05-ecd8', permissionMode: 'default', tool: 'apply_patch', text: '/home/dev/demo/README.md, /home/dev/demo/b.txt', toolInput: { command } });
   });
   it('maps request_user_input to a question with its options and their descriptions', () => {
     const tool_input = { questions: [{ header: 'Banner color', id: 'banner_color', question: 'Which color should the banner be?', options: [{ label: 'Blue (Recommended)', description: 'calm' }, { label: 'Red', description: 'bold' }] }] };
     const m = mapHook('codex', 'PreToolUse', codex({ tool_name: 'request_user_input', tool_input }), at);
-    expect(m?.event).toEqual({ name: 'PreToolUse', at, source: 'hook', agentSessionId: '01a12b05-ecd8', tool: 'request_user_input', text: 'Which color should the banner be?', options: ['Blue (Recommended)', 'Red'], optionDetails: ['calm', 'bold'], toolInput: tool_input });
+    expect(m?.event).toEqual({ name: 'PreToolUse', at, source: 'hook', agentSessionId: '01a12b05-ecd8', permissionMode: 'default', tool: 'request_user_input', text: 'Which color should the banner be?', options: ['Blue (Recommended)', 'Red'], optionDetails: ['calm', 'bold'], toolInput: tool_input });
   });
   // Codex CLI 0.163 to 0.179 (seen in tmux, 2026-12-20): its questions are a tool that returns at once.
   it('maps request_user_input_async to a form, whatever the number of its questions', () => {
     const tool_input = { questions: [{ title: 'Choose a color', options: ['Blue', 'Green'] }, { title: 'Anything else?' }] };
     const m = mapHook('codex', 'PreToolUse', codex({ tool_name: 'request_user_input_async', tool_input, tool_use_id: 'call_45d7' }), at);
-    expect(m?.event).toEqual({ name: 'PreToolUse', at, source: 'hook', agentSessionId: '01a12b05-ecd8', tool: 'request_user_input_async', text: 'Choose a color', requestId: 'call_45d7',
+    expect(m?.event).toEqual({ name: 'PreToolUse', at, source: 'hook', agentSessionId: '01a12b05-ecd8', permissionMode: 'default', tool: 'request_user_input_async', text: 'Choose a color', requestId: 'call_45d7',
       questions: [{ id: '1', question: 'Choose a color', options: [{ label: 'Blue' }, { label: 'Green' }] }, { id: '2', question: 'Anything else?', options: [] }], toolUseId: 'call_45d7', toolInput: tool_input });
     const one = mapHook('codex', 'PreToolUse', codex({ tool_name: 'request_user_input_async', tool_input: { questions: [{ title: 'Choose a size', options: ['S'] }] }, tool_use_id: 'c2' }), at);
     expect(one?.event).toMatchObject({ requestId: 'c2', questions: [{ id: '1', question: 'Choose a size', options: [{ label: 'S' }] }] });
@@ -275,19 +275,19 @@ describe('mapHook codex', () => {
     expect(questionReplyText('Blue, Large')).toBeUndefined();
   });
   it('maps Stop with its last message, and a null one to a bare Stop', () => {
-    expect(mapHook('codex', 'Stop', codex({ stop_hook_active: false, last_assistant_message: 'Created `hello.txt`.' }), at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: '01a12b05-ecd8', text: 'Created `hello.txt`.' });
-    expect(mapHook('codex', 'Stop', codex({ stop_hook_active: false, last_assistant_message: null }), at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: '01a12b05-ecd8' });
+    expect(mapHook('codex', 'Stop', codex({ stop_hook_active: false, last_assistant_message: 'Created `hello.txt`.' }), at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: '01a12b05-ecd8', permissionMode: 'default', text: 'Created `hello.txt`.' });
+    expect(mapHook('codex', 'Stop', codex({ stop_hook_active: false, last_assistant_message: null }), at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: '01a12b05-ecd8', permissionMode: 'default' });
   });
   it('maps the Stop of a Plan mode turn, whose last message is null, to the plan the rollout holds for that turn', () => {
     const rollout = join(home, 'rollout.jsonl');
     writeFileSync(rollout, JSON.stringify({ timestamp: at, type: 'event_msg', payload: { type: 'item_completed', turn_id: 't1', item: { type: 'Plan', id: 't1-plan', text: '# Add a README\n\n- one file\n' } } }) + '\n');
-    expect(mapHook('codex', 'Stop', codex({ stop_hook_active: false, last_assistant_message: null, transcript_path: rollout }), at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: '01a12b05-ecd8', kind: 'plan', text: '# Add a README\n\n- one file', transcriptPath: rollout });
+    expect(mapHook('codex', 'Stop', codex({ stop_hook_active: false, last_assistant_message: null, transcript_path: rollout }), at)?.event).toEqual({ name: 'Stop', at, source: 'hook', agentSessionId: '01a12b05-ecd8', permissionMode: 'default', kind: 'plan', text: '# Add a README\n\n- one file', transcriptPath: rollout });
   });
   it('maps Interrupt (Esc on a turn or on an approval) to an interrupted tool run: Codex waits, no Stop follows', () => {
-    expect(mapHook('codex', 'Interrupt', codex({}), at)?.event).toEqual({ name: 'PostToolUseFailure', at, source: 'hook', agentSessionId: '01a12b05-ecd8', interrupt: true });
+    expect(mapHook('codex', 'Interrupt', codex({}), at)?.event).toEqual({ name: 'PostToolUseFailure', at, source: 'hook', agentSessionId: '01a12b05-ecd8', permissionMode: 'default', interrupt: true });
   });
   it('SessionEnd ends a session Ledge did not launch; under Ledge the pane and the exit code tell', () => {
-    expect(mapHook('codex', 'SessionEnd', codex({}), at)?.event).toEqual({ name: 'SessionEnd', at, source: 'hook', agentSessionId: '01a12b05-ecd8', exitCode: null });
+    expect(mapHook('codex', 'SessionEnd', codex({}), at)?.event).toEqual({ name: 'SessionEnd', at, source: 'hook', agentSessionId: '01a12b05-ecd8', permissionMode: 'default', exitCode: null });
     process.env.LEDGE_CODEX_HOOK_SESSION = 'bbbb';
     expect(mapHook('codex', 'SessionEnd', codex({}), at)).toBeNull();
   });
