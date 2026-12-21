@@ -20,6 +20,8 @@ export type SeatPermissions = z.infer<typeof SeatPermissionsSchema>;
 
 /** The kernel's own rig, which OpenRig starts with its daemon unless told `--no-kernel`. */
 export const KERNEL_RIG = 'kernel';
+/** Max's session: the kernel's `operator.agent` seat, as OpenRig names it when Ledge cannot read the kernel's seats. */
+export const KERNEL_OPERATOR = 'operator-agent@kernel';
 
 /** The harness a seat runs on. */
 const RuntimeSchema = z.enum(['claude-code', 'codex']);

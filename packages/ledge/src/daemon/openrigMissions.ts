@@ -1,11 +1,11 @@
-import { COORDINATOR_RIG, daemonDown, KERNEL_RIG, operatorOf, type Mission, type MissionChild, type MissionRowState, type MissionWait, type OpenRigMissionsChanged, type OpenRigState } from '@ledge/protocol';
+import { COORDINATOR_RIG, daemonDown, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type Mission, type MissionChild, type MissionRowState, type MissionWait, type OpenRigMissionsChanged, type OpenRigState } from '@ledge/protocol';
 import { fetchHttp, type RigHttp } from './openrigHuman.js';
 
 /**
  * #54: the operator's thread, « Missions » (docs/mockups/ledge-operator-rigs-panel.html, version C); « Échanges » was removed (#65).
  * Everything is read from OpenRig as it keeps it; nothing is asked of the operator or the rigs.
  *
- * - A mission is a row the operator (`operatorOf`: OpenRig's receiver, else the kernel's `operator.agent`) gave a seat of another rig, followed down its handoffs to the open
+ * - A mission is a row the operator (`operatorOf`: OpenRig's receiver, else the kernel's `operator.agent`; Max's rows stay missions after the switch) gave a seat of another rig, followed down its handoffs to the open
  *   row at the end. Rows are attached to it only by an explicit link (MissionChild's `by`); a row without one is not shown rather than
  *   guessed. Rows OpenRig's sweep makes (`qitem-recovery-*`) are never anyone's work.
  */
@@ -142,6 +142,8 @@ export function createMissions(deps: MissionsDeps): MissionsService {
     };
 
     const operator = operatorOf(st);
+    // #163: the coordinator takes over Max's work, so Max's rows stay missions after the switch: his seat as read, else his usual name.
+    const givers = new Set(operator ? [operator, st.rigs.find(r => r.name === KERNEL_RIG)?.nodes.find(n => n.logicalId === 'operator.agent')?.session ?? KERNEL_OPERATOR] : []);
 
     // Rows changed lately, by any seat: one may name a mission or wait on one of its rows.
     const changed = await list(`/api/queue/list?updatedSince=${encodeURIComponent(new Date(now() - CHANGED_MS).toISOString())}`) ?? [];
@@ -156,7 +158,7 @@ export function createMissions(deps: MissionsDeps): MissionsService {
       const fromOperator = async (r: Json): Promise<Json[] | null> => {
         const back = [r];
         for (let cur: Json | null = r; cur; ) {
-          if (str(cur.sourceSession) === operator) return back.reverse();
+          if (givers.has(str(cur.sourceSession) ?? '')) return back.reverse();
           const prev = str(cur.handedOffFrom);
           if (!prev || back.length >= CHAIN_MAX) return null;
           cur = await row(prev);
