@@ -20,7 +20,7 @@ import { verifyGone } from '../adapters/verify.js';
 import { claudeGutter } from '../adapters/claude.js';
 import { DETECT_LINES } from './poller.js';
 import { answeredBy, codexAskOf, endsCodexAsk, isAsyncAsk, isCodexAsk, pendingTool, sameCodexAsk } from './state.js';
-import { claudeOpenCall, claudeToolAnswered, claudeVersion, labelTranscript, resumeLabel } from './transcript.js';
+import { claudeOpenCall, claudeOpenCommand, claudeToolAnswered, claudeVersion, labelTranscript, resumeLabel } from './transcript.js';
 import { SHELL_TOOLS, startShellWatch } from './shell.js';
 import { agyHookEdit } from './files.js';
 import { INPUT_MAX } from '../cli/hook.js';
@@ -1002,7 +1002,11 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           const shown = adapter.detectPrompt(before) ?? adapter.detectPrompt(await tmux.capture(s.tmuxSession!, CHECK_LINES) ?? '');
           // Claude Code 2.1.318 draws a gutter before a command's lines: its version, from the transcript, says whether `│ ` is one.
           const gutter = s.tool === 'claude' ? claudeGutter(s.transcriptPath ? claudeVersion(s.transcriptPath) : undefined) : undefined;
-          const refused = dialogMismatch(shown, checked!, await tmux.width?.(s.tmuxSession!) ?? undefined, gutter, s.workdir ?? s.cwd);
+          // A newline the screen draws like the TUI's wrap is the request's only when Claude Code's open call says the command
+          // on screen is exactly the one answered: a newer request whose hook is late may differ only there.
+          const path = s.tool === 'claude' && !checked!.helperId ? s.transcriptPath : undefined;
+          const sure = () => !!path && !!checked!.tool && claudeOpenCommand(path, checked!.tool)?.trim() === checked!.text.trim();
+          const refused = dialogMismatch(shown, checked!, await tmux.width?.(s.tmuxSession!) ?? undefined, gutter, s.workdir ?? s.cwd, sure);
           // STALE, or a dialog it cannot read whole (UNCHECKED): the closest code is that no prompt it can read is there.
           if (refused) throw new Refusal(refused, refused === STALE ? 'stale' : 'no_prompt');
           // An agy edit dialog whose path went off the top only shows lines: it is the request answered only when that

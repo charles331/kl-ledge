@@ -5,6 +5,10 @@ import { claudeAdapter, claudeGutter } from '../src/adapters/claude.js';
 import { codexAdapter } from '../src/adapters/codex.js';
 import { cursorAdapter } from '../src/adapters/cursor.js';
 import { STALE, UNCHECKED, dialogMismatch } from '../src/adapters/types.js';
+import { claudeOpenCommand } from '../src/daemon/transcript.js';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 const fx = (n: string) => readFileSync(new URL(`./fixtures/panes/${n}.txt`, import.meta.url), 'utf8');
 const bash = (text: string, tool = 'Bash'): Pending => ({ kind: 'permission', text, tool, source: 'hook' });
 /** A Claude Code « Bash command » dialog drawing `lines` between its dashed rules, on an 80-column pane. */
@@ -40,11 +44,13 @@ describe('dialogMismatch: the dialog on screen is the request answered', () => {
   });
   it('a line the TUI wrapped joins the next at a space, or mid-word only when it reaches the edge', () => {
     const long = `echo ${'a'.repeat(60)}`;
-    // The next word does not fit on the line: the TUI may have wrapped it there (the space it took is the command's), or the
-    // command has a newline there; the screen cannot tell, so both are read (2026-12-21, a real multi-line command refused).
+    // The next word does not fit on the line: the TUI wrapped it there, the space it took is the command's.
     expect(dialogMismatch(claudeBash(long, '/tmp/some-file'), bash(`${long} /tmp/some-file`), 80)).toBeNull();
-    expect(dialogMismatch(claudeBash(long, '/tmp/some-file'), bash(`${long}\n/tmp/some-file`), 80)).toBeNull();
     expect(dialogMismatch(claudeBash(long, '/tmp/some-file'), bash(`${long}/tmp/some-file`), 80)).toBe(STALE);
+    // Or the command has a newline there, drawn the same: only another source than the screen can say it is this one.
+    expect(dialogMismatch(claudeBash(long, '/tmp/some-file'), bash(`${long}\n/tmp/some-file`), 80)).toBe(STALE);
+    expect(dialogMismatch(claudeBash(long, '/tmp/some-file'), bash(`${long}\n/tmp/some-file`), 80, undefined, undefined, () => false)).toBe(STALE);
+    expect(dialogMismatch(claudeBash(long, '/tmp/some-file'), bash(`${long}\n/tmp/some-file`), 80, undefined, undefined, () => true)).toBeNull();
     // The same short word would have fitted: that break is the command's own newline.
     expect(dialogMismatch(claudeBash(long, 'file'), bash(`${long} file`), 80)).toBe(STALE);
     // A line cut at the edge may have lost a space or nothing.
@@ -109,10 +115,10 @@ describe('dialogMismatch: Claude Code 2.1.318 draws the command behind a `│ ` 
     expect(dialogMismatch(shown, bash(one.replace('head -150', 'head  -150')), 120, GUTTER)).toBe(STALE);
     expect(dialogMismatch(shown, bash(`│ ${one}`), 120, GUTTER)).toBe(STALE);
     const wrapped = claudeAdapter.detectPrompt(fx('claude2-318-permission-bash-wrapped'));
-    // The command's own newline is not a space, where the next word would have fitted.
+    // The command's own newline is not a space; the TUI's wrap is not a newline.
     expect(dialogMismatch(wrapped, bash(two.replace('\necho', ' echo')), 70, GUTTER)).toBe(STALE);
-    // Where the next word did not fit, a newline looks the same as the wrap: read either (the multi-line dialog of 2026-12-21).
-    expect(dialogMismatch(wrapped, bash(two.replace('force wrapping', 'force\nwrapping')), 70, GUTTER)).toBeNull();
+    // Where the next word did not fit, a newline looks the same as the wrap: the screen alone never takes it for one.
+    expect(dialogMismatch(wrapped, bash(two.replace('force wrapping', 'force\nwrapping')), 70, GUTTER)).toBe(STALE);
     expect(dialogMismatch(wrapped, bash(two.replace('force wrapping', 'forcewrapping')), 70, GUTTER)).toBe(STALE);
     // On a wider pane that line had room left for the next word: there the break would be a newline.
     expect(dialogMismatch(wrapped, bash(two), 120, GUTTER)).toBe(STALE);
@@ -171,17 +177,49 @@ describe('dialogMismatch: a multi-line command whose newline is followed by a wo
     ' tab to amend · ctrl+x r to report unwanted prompt · esc to cancel'
   ].join('\n'));
 
-  it('is approved at every width, 120 and 80 among them, where a newline was taken for the TUI\'s wrap', () => {
+  /** Claude Code's transcript with `calls` (Bash commands), the last one open: the dialog on screen is its own. */
+  const transcript = (...calls: string[]) => {
+    const path = join(mkdtempSync(join(tmpdir(), 'ledge-open-call-')), 't.jsonl');
+    writeFileSync(path, calls.map((command, i) => [
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${i}`, name: 'Bash', input: { command } }] } }),
+      ...(i < calls.length - 1 ? [JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${i}` }] } })] : [])
+    ].join('\n')).join('\n') + '\n');
+    return path;
+  };
+  const sureOf = (path: string, asked: string) => () => claudeOpenCommand(path, 'Bash')?.trim() === asked.trim();
+
+  it('is approved at every width, 120 and 80 among them, when Claude Code\'s open call is that command', () => {
     // At 120 the line ending `sys.argv[1])` leaves no room for `src.backup(dst);`; at 80, `import sqlite3, sys, os` none for the next.
     expect(drawn(cmd, 120)).toHaveLength(9);
     expect(drawn(cmd, 80).length).toBeGreaterThan(9);
-    for (const width of [80, 100, 110, 120, 140, 160, 200]) expect(dialogMismatch(dialog(cmd, width), bash(cmd), width, true), `width ${width}`).toBeNull();
+    const open = transcript('ls', cmd);
+    for (const width of [80, 100, 110, 120, 140, 160, 200]) expect(dialogMismatch(dialog(cmd, width), bash(cmd), width, true, undefined, sureOf(open, cmd)), `width ${width}`).toBeNull();
+    // Without that word from the transcript, a break the screen draws like a wrap is not taken for a newline.
+    for (const width of [80, 110, 120]) expect(dialogMismatch(dialog(cmd, width), bash(cmd), width, true), `width ${width}`).toBe(STALE);
+  });
+
+  it('a newer command on screen whose hook is late, the same but a space for that newline, is never answered (review 7758bccc)', () => {
+    // The request held runs nothing (a syntax error); the one on screen runs `touch`. At 80 columns they draw the same two lines.
+    const held = `true ${'a'.repeat(70)}\n&& touch /tmp/ledge-review-example`;
+    const newer = held.replace('\n', ' ');
+    const screen = dialog(newer, 80);
+    expect(drawn(newer, 80)).toEqual(drawn(held, 80).flatMap(l => l.split('\n')));
+    // Claude Code wrote the newer call before it asked: its open call is the one on screen, not the request held.
+    expect(dialogMismatch(screen, bash(held), 80, true, undefined, sureOf(transcript(held, newer), held))).toBe(STALE);
+    // No transcript, or one that cannot be read: refused too.
+    expect(dialogMismatch(screen, bash(held), 80, true, undefined, sureOf('/nonexistent/t.jsonl', held))).toBe(STALE);
+    expect(dialogMismatch(screen, bash(held), 80, true)).toBe(STALE);
+    // The held request is still the open call: then the screen is its dialog.
+    expect(dialogMismatch(dialog(held, 80), bash(held), 80, true, undefined, sureOf(transcript(held), held))).toBeNull();
   });
 
   it('every character still counts: a word changed, a line joined to the next or a break added is another request', () => {
     for (const width of [80, 120]) {
       const shown = dialog(cmd, width);
-      expect(dialogMismatch(shown, bash(cmd.replace('src.backup(dst)', 'src.backup(dsx)')), width, true)).toBe(STALE);
+      // Even with the transcript sure of the command asked, the screen must still draw it.
+      const sure = () => true;
+      expect(dialogMismatch(shown, bash(cmd.replace('src.backup(dst)', 'src.backup(dsx)')), width, true, undefined, sure)).toBe(STALE);
+      expect(dialogMismatch(shown, bash(`${cmd}\nrm -rf $D`), width, true, undefined, sure)).toBe(STALE);
       expect(dialogMismatch(shown, bash(cmd.replace('\nimport sqlite3', ' import sqlite3')), width, true)).toBe(STALE);
       expect(dialogMismatch(shown, bash(cmd.replace('ls -la $D', 'ls -la\n$D')), width, true)).toBe(STALE);
       expect(dialogMismatch(shown, bash(`${cmd}\nrm -rf $D`), width, true)).toBe(STALE);

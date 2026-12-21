@@ -129,16 +129,16 @@ export function claudePlan(path: string): string | undefined {
   return plan?.text;
 }
 
-type ToolBlock = { type?: string; id?: string; name?: string; tool_use_id?: string };
+type ToolBlock = { type?: string; id?: string; name?: string; tool_use_id?: string; input?: { command?: unknown } };
 /** The main thread's tool calls in the transcript, each with whether its result came. */
-function claudeCalls(path: string): Array<{ id: string; name: string; answered: boolean }> {
-  const calls: Array<{ id: string; name: string; answered: boolean }> = [];
+function claudeCalls(path: string): Array<{ id: string; name: string; answered: boolean; command?: string }> {
+  const calls: Array<{ id: string; name: string; answered: boolean; command?: string }> = [];
   for (const line of tailLines(path)) {
     let e: { type?: string; isSidechain?: boolean; message?: { content?: unknown } };
     try { e = JSON.parse(line); } catch { continue; }
     if (e.isSidechain === true || !Array.isArray(e.message?.content)) continue;
     for (const b of e.message!.content as ToolBlock[]) {
-      if (e.type === 'assistant' && b?.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') calls.push({ id: b.id, name: b.name, answered: false });
+      if (e.type === 'assistant' && b?.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') calls.push({ id: b.id, name: b.name, answered: false, ...(typeof b.input?.command === 'string' ? { command: b.input.command } : {}) });
       else if (e.type === 'user' && b?.type === 'tool_result') { const c = calls.find(c => c.id === b.tool_use_id); if (c) c.answered = true; }
     }
   }
@@ -150,6 +150,12 @@ function claudeCalls(path: string): Array<{ id: string; name: string; answered: 
 export function claudeOpenCall(path: string, tool: string): string | undefined {
   const last = claudeCalls(path).filter(c => c.name === tool).at(-1);
   return last && !last.answered ? last.id : undefined;
+}
+
+/** The shell command of the `tool` call Claude Code waits on (its dialog on screen is that call's), as the call wrote it. */
+export function claudeOpenCommand(path: string, tool: string): string | undefined {
+  const last = claudeCalls(path).filter(c => c.name === tool).at(-1);
+  return last && !last.answered ? last.command : undefined;
 }
 
 /** Whether the call `id` has its result in the transcript: the agent took the answer (#35). */
