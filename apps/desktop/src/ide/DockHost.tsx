@@ -15,6 +15,7 @@ import { panelDragRef, termDrag } from './termDrag';
 import { boxAt, closeNative, mirrorRoot, outsideWindow, popoutLabel, popoutUrl, POPOUT_SIZE, type Box } from './popout';
 import { PopoutTitleBar } from './PopoutTitleBar';
 import { isTauri, setWindowTitle } from '../tauri/bridge';
+import { keepActiveTabsInView } from './tabReveal';
 import '../styles/ide.css';
 
 export interface DockHostProps {
@@ -443,6 +444,7 @@ export function DockHost({ ws, store, title, body, label, alert, onTabMenu, onNe
     const windowOfDg = (dg: DockviewGroupPanel | undefined): Window => (dg?.api.location.type === 'popout' ? dg.api.location.getWindow() : window);
     const subs = [
       { dispose: handTabMenus(window) },
+      { dispose: keepActiveTabsInView(api) },
       api.onDidActivePanelChange(ev => {
         const id = ev.panel?.id;
         if (syncing.current || !id) return;
