@@ -1,0 +1,124 @@
+import { CARD_LINE_MAX, CARD_TEXT_MAX, type CardRequest, type CardTask, type HumanAsk } from '@ledge/protocol';
+import { PERSON } from './openrigGoals.js';
+import { answerOf } from './openrigHuman.js';
+import { withoutMissionLine } from './openrigRequests.js';
+import { ENDS, holderNotes, isPerson, isSweep, isSystemNote, obj, oneLine, str, titleOf, type Json, type QueueReader } from './openrigMissions.js';
+import { awaitingSeat, idOf, isAnswer, outcomeOf, toPerson, type Place } from './openrigRowState.js';
+
+/**
+ * #217: what a card's panel shows of its mission beyond the thread: its tasks, and what the person asked and answered. Everything is
+ * read from the queue's rows and journals; nothing is written or summed up here.
+ */
+
+const cutTo = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const whole = (text: string): string => cutTo(text, CARD_TEXT_MAX);
+/** A row the person made for a seat to work on, not a step of a chain nor the answer to a question. */
+const isRequest = (r: Json): boolean => str(r.sourceSession) === PERSON && !str(r.handedOffFrom) && !toPerson(r) && !isAnswer(r);
+
+export interface TasksInput {
+  /** The rows of the card's own work, each chain whole, by id. */ rows: ReadonlyMap<string, Json>;
+  q: QueueReader;
+  /** Whose work a row is: null for a row that is no one's task (OpenRig's own, or hidden inside the operator's rigs). */ owner: (r: Json) => Promise<{ loose: boolean } | null>;
+  /** An open row's place, as the board has it. */ place: (r: Json, chain: ReadonlySet<string>) => Promise<Place>;
+  /** When the person's act on a row was sent, while its seat is not back at work. */ sentAt: (row: string) => string | undefined;
+}
+
+/** The tasks of a card, newest first: the last row of each chain of handoffs, a delegated row being the start of its own. */
+export async function tasksOf(x: TasksInput): Promise<{ tasks: CardTask[]; partial: boolean }> {
+  const tasks: CardTask[] = [];
+  let partial = false;
+  const next = new Set([...x.rows.values()].map(r => str(r.handedOffFrom)));
+  for (const r of x.rows.values()) {
+    const id = idOf(r);
+    if (next.has(id) || toPerson(r) || isAnswer(r)) continue;
+    const outcome = outcomeOf(r), on = str(r.blockedOn);
+    if (!outcome) continue;
+    // The person's request is work only while a seat has it in hand, not once it ended or waits on what it delegated.
+    if (isRequest(r) && (outcome !== 'open' || (str(r.state) === 'blocked' && !!on && x.rows.has(on)))) continue;
+    const owner = await x.owner(r);
+    if (!owner) continue;
+    const chain = new Set([id]);
+    for (let from = str(r.handedOffFrom); from && x.rows.has(from) && !chain.has(from); from = str(x.rows.get(from)!.handedOffFrom)) chain.add(from);
+    const steps = await x.q.journal(r);
+    if (!steps) partial = true;
+    const note = holderNotes(r, steps ?? []).at(-1)?.text;
+    const base = { id, title: cutTo(titleOf(r), CARD_LINE_MAX), seat: str(r.destinationSession) ?? '', ...(owner.loose ? { loose: true as const } : {}) };
+    const said = (text: string | null | undefined) => (text ? { text: cutTo(oneLine(text), CARD_LINE_MAX) } : {});
+    if (outcome !== 'open') { tasks.push({ ...base, ...outcome, at: str(r.tsUpdated) ?? '', ...said(str(r.resolution) ?? note) }); continue; }
+    const at = x.sentAt(id), found = await x.place(r, chain), place = at ? awaitingSeat(found, at) : found;
+    if (place.partial) partial = true;
+    // « Personne » is what its kind already says.
+    const waits = place.waitsOn && place.waitsOn.kind !== 'nobody' ? place.waitsOn.text : note;
+    tasks.push({ ...base, state: place.column === 'delivered' ? 'done' : place.column, kind: place.kind, at: place.since, ...said(waits) });
+  }
+  tasks.sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+  return { tasks, partial };
+}
+
+type Answer = CardRequest['answers'][number];
+/** The words of an answered question, as its option or the person wrote them; null while it waits. */
+export function answerText(qn: HumanAsk['questions'][number]): string | null {
+  const a = qn.answer;
+  return !a ? null : a.kind === 'words' ? a.text : qn.options.find(o => o.id === a.id)?.label ?? a.id;
+}
+
+/** What the person answered to one question row, with the time its journal gives each answer. `replies`: the rows that carried answers back. */
+async function answersOn(row: Json, q: QueueReader, replies: () => Promise<readonly Json[]>): Promise<{ id: string; answer: Answer }[]> {
+  const steps = await q.journal(row) ?? [], updated = str(row.tsUpdated) ?? '';
+  const out = (Array.isArray(row.humanQuestions) ? row.humanQuestions : []).map(obj).flatMap(o => {
+    const id = str(o.id), question = str(o.question), answer = id && question ? answerOf(row.humanAnswers, id) : null;
+    if (!id || !question || !answer) return [];
+    const options = (Array.isArray(o.options) ? o.options : []).map(obj).map(p => ({ id: str(p.id) ?? '', label: str(p.label) ?? '', recommended: false }));
+    const at = steps.filter(s => str(s.transitionNote)?.startsWith('human-answer-recorded:') && str(s.transitionNote)!.includes(`"questionId":${JSON.stringify(id)}`)).at(-1);
+    return [{ id: `${idOf(row)}\n${id}`, answer: { at: str(at?.ts) ?? updated, question, text: answerText({ id, question, options, answer })! } }];
+  });
+  if (out.length || !ENDS.has(str(row.state) ?? '')) return out;
+  // Words given to a question with no choices are kept only in the row that carried them back; OpenRig's own lines follow a rule.
+  return (await replies()).filter(r => str(r.replyTo) === idOf(row) && str(r.sourceSession) === PERSON).map(r => {
+    const body = str(r.body) ?? '', foot = body.lastIndexOf('\n\n---\n');
+    return { id: idOf(row), answer: { at: str(r.tsCreated) ?? updated, question: titleOf(row), text: (foot < 0 ? body : body.slice(0, foot)).trim() } };
+  }).filter(a => a.answer.text);
+}
+
+/** The person's decisions on a row a seat parked on them: the step that lifts the park says it, the park's own note asked for it. */
+function parkedAnswers(row: Json, steps: readonly Json[]): Answer[] {
+  const out: Answer[] = [];
+  let asked: string | null = null;
+  for (const s of steps) {
+    const target = str(s.closureTarget), note = str(s.transitionNote);
+    if (str(s.state) === 'blocked' && target && isPerson(target)) { asked = note ?? titleOf(row); continue; }
+    if (asked && str(s.actorSession) === PERSON && str(s.state) !== 'blocked' && note && !isSystemNote(note)) out.push({ at: str(s.ts) ?? '', question: asked, text: note });
+    if (str(s.state) !== 'blocked') asked = null;
+  }
+  return out;
+}
+
+/** The person's requests among the rows, and their answers: to `questions` (question rows by id), to the open `asks` and to parked rows.
+ *  Undefined when the person asked nothing here. */
+export async function requestOf(x: { rows: ReadonlyMap<string, Json>; questions: Iterable<string>; asks: readonly HumanAsk[]; q: QueueReader }): Promise<{ request?: CardRequest; partial: boolean }> {
+  let partial = false;
+  const asked = [...x.rows.values()].filter(isRequest).sort((a, b) => (str(a.tsCreated) ?? '').localeCompare(str(b.tsCreated) ?? '') || idOf(a).localeCompare(idOf(b)));
+  if (!asked.length) return { partial };
+  const said = (r: Json) => ({ at: str(r.tsCreated) ?? '', text: whole(withoutMissionLine(str(r.body) ?? '') || titleOf(r)) });
+  const answers = new Map<string, Answer>();
+  let replies: Promise<readonly Json[]> | undefined;
+  const carried = () => replies ??= x.q.list('/api/queue/list?tag=human-answer').then(l => { if (!l) partial = true; return l ?? []; });
+  for (const id of new Set(x.questions)) {
+    const row = await x.q.row(id);
+    if (!row) { if (x.q.failed(id)) partial = true; continue; }
+    if (!isPerson(str(row.destinationSession) ?? '') || str(row.humanIntent) === 'update' || isSweep(row)) continue;
+    for (const a of await answersOn(row, x.q, carried)) answers.set(a.id, a.answer);
+  }
+  for (const a of x.asks) for (const qn of a.questions) {
+    const text = answerText(qn), key = `${a.id}\n${qn.id}`;
+    if (text !== null && !answers.has(key)) answers.set(key, { at: a.updatedAt, question: qn.question, text });
+  }
+  for (const r of x.rows.values()) {
+    const steps = await x.q.journal(r);
+    if (!steps) partial = true; else parkedAnswers(r, steps).forEach((a, i) => answers.set(`${idOf(r)}\npark ${i}`, a));
+  }
+  return { partial, request: {
+    ...said(asked[0]!), followups: asked.slice(1).map(said),
+    answers: [...answers.values()].map(a => ({ at: a.at, question: whole(a.question), text: whole(a.text) })).sort((a, b) => a.at.localeCompare(b.at))
+  } };
+}

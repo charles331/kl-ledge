@@ -53,6 +53,20 @@ describe('OpenRig board messages', () => {
     expect(BoardCardSchema.parse(card)).toEqual(card);
   });
 
+  it('a card says what was sent, a detail its tasks, request and deliverables; each is optional, and an unknown value drops only itself (#217)', () => {
+    const sent = { at: '2026-12-21T10:05:00Z', seat: 'dev@rig', what: 'allowed' };
+    expect(BoardCardSchema.parse({ ...card, sent }).sent).toEqual(sent);
+    expect(parseBoardCards([{ ...card, sent: { ...sent, what: 'new' } }]).map(c => [c.id, c.sent])).toEqual([['q-1', undefined]]);
+    const base = { type: 'openrig.cardDetail', requestId: 'r', id: 'q', thread: [], history: [] };
+    const task = { id: 't', title: 'T', seat: 'dev@rig', state: 'running', kind: 'working', at: 'x', text: 'note' };
+    const request = { at: 'x', text: 'Do it', followups: [{ at: 'y', text: 'And that' }], answers: [{ at: 'z', question: 'Merge?', text: 'Yes' }] };
+    const whole = { ...base, proofs: [{ kind: 'pr', label: '12', ref: 'pr:12', state: 'merged' }], tasks: [task], request };
+    expect(ServerMessageSchema.parse(whole)).toEqual(whole);
+    const newer = ServerMessageSchema.parse({ ...base, proofs: [{ kind: 'pr', label: '12', ref: 'pr:12', state: 'new' }], tasks: [{ ...task, state: 'new', kind: 'new' }] });
+    if (newer.type !== 'openrig.cardDetail') throw new Error('type');
+    expect([newer.proofs[0]?.state, newer.tasks?.[0]?.state, newer.tasks?.[0]?.kind]).toEqual([undefined, 'waiting', undefined]);
+  });
+
   it('reads unknown values from a newer daemon without failing the message', () => {
     const board = ServerMessageSchema.parse({ type: 'openrig.boardChanged', openrig: 'new', gate: { ...gate, state: 'new' }, coordinator: { seat: 's@r', state: 'new', handling: 0 }, missions: [], cards: [] });
     if (board.type !== 'openrig.boardChanged') throw new Error('type');

@@ -64,6 +64,13 @@ export function missionLine(mission: string): string {
   return `Mission : ${mission} — garde-la sur toute ligne créée pour cette demande, questions à la personne comprises (\`rig queue create … --mission ${mission}\`) ; pour découper le travail, ajoute \`--slice <partie>\` ; ne remplace pas les étiquettes d'une ligne que tu transmets.`;
 }
 
+/** A request's body as the person wrote it: without the line above, which Ledge added last. Any other text stays. */
+export function withoutMissionLine(body: string): string {
+  const at = body.trimEnd().lastIndexOf('\n') + 1, last = body.slice(at).trim();
+  const mission = /^Mission : (\S+) — /.exec(last)?.[1];
+  return mission && last === missionLine(mission) ? body.slice(0, at).trimEnd() : body;
+}
+
 /** The request's body as the receiving seat reads it: the person's words, then « Projet » and « Branche » when an older client sent
  *  them (#194: the form no longer does, the words name the project), « Résultat attendu » when given, and last the line of `mission`,
  *  the one the row is filed under. */

@@ -54,6 +54,8 @@ import { createHumanChannel, fetchHttp, type HumanChannelService } from './openr
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, type MissionsService } from './openrigMissions.js';
 import { createGate, type GateService } from './openrigGate.js';
+import { requestState } from './openrigProofs.js';
+import { sentByAnswer } from './openrigSent.js';
 import { createBoard, restingWithWork, type BoardRead, type BoardService } from './openrigBoard.js';
 import { createRequests, type RequestsService } from './openrigRequests.js';
 import { boardPushPayload, createBoardWatch, type BoardEvent, type BoardWatch } from './boardNotices.js';
@@ -445,7 +447,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** How long an ended task stays in « Livré » on this machine, the same for every front; the archive has the ones before. */
   const archivePath = join(openrigDir, 'board-archive.json');
   let archiveAfterMs = readArchiveAfter(archivePath);
-  const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: seat => restingWithWork(store.all(), seat), archiveAfter: () => archiveAfterMs });
+  const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: seat => restingWithWork(store.all(), seat), proofState: (ref, seat) => requestState(opts.forge?.state(), store.all(), ref, seat), archiveAfter: () => archiveAfterMs });
   const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id), cardOf: r => board.cardOf(r), missionOf: id => board.missionOf(id), ownRow: id => board.ownRow(id), refresh: () => board.read(), missed: () => board.missed() });
   const boardWatch = opts.boardWatch ?? createBoardWatch({ path: join(openrigDir, 'board-notices.json') });
   const GATE_STATUS_MS = 30_000, GATE_SETTLE_MS = opts.gateSettleMs ?? 5_000, GATE_SETTLE_WINDOW_MS = 90_000;
@@ -1931,6 +1933,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       case 'openrig.asks': followAsks(); return reply({ type: 'openrig.asksChanged', requestId: msg.requestId, ...await human.list() });
       case 'openrig.answer': {
         const r = await human.answer(msg.qitemId, msg.answer);
+        // The seat has its answer once OpenRig closed the question; not while other questions of it wait, nor when it was answered before.
+        const what = r.ok && r.outcome !== 'recorded' && r.outcome !== 'already' ? sentByAnswer(msg.answer) : undefined;
+        if (what) { board.sent(msg.qitemId, what); pushBoard(); }
         return reply({ type: 'openrig.answered', requestId: msg.requestId, ...r });
       }
       // Lot 2: the goals given to Max. Followed from the first front that asks, on the same OpenRig events as « À toi ».
@@ -1984,7 +1989,13 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         return;
       }
       case 'openrig.request': { const r = await requests.request(msg); pushBoard(); return reply({ type: 'openrig.requested', requestId: msg.requestId, ...r }); }
-      case 'openrig.unblock': { const r = await requests.unblock(msg); pushBoard(); return reply({ type: 'openrig.unblocked', requestId: msg.requestId, ...r }); }
+      case 'openrig.unblock': {
+        // The row the gesture acts on, taken now: the board may be read again before the gesture ends.
+        const row = msg.row ?? board.lastRow(msg.qitemId) ?? msg.qitemId;
+        const r = await requests.unblock(msg);
+        if (r.ok && (msg.gesture === 'wake' || msg.gesture === 'resume')) board.sent(row, msg.gesture === 'wake' ? 'woken' : 'lifted');
+        pushBoard(); return reply({ type: 'openrig.unblocked', requestId: msg.requestId, ...r });
+      }
       case 'openrig.note': { const r = await requests.note(msg); pushBoard(); return reply({ type: 'openrig.noted', requestId: msg.requestId, ...r }); }
       case 'openrig.attach': { const r = await requests.attach(msg); pushBoard(); return reply({ type: 'openrig.attached', requestId: msg.requestId, ...r }); }
       case 'openrig.gate.setup': {
@@ -2315,7 +2326,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         // Only a decision the terminal took lands in the thread, through the `Decided` it carries: that settles the
         // permission it answered and no other (an older one answered in the terminal keeps its own state).
         // Who decides: the device the gateway names, else the PC (a local front).
-        await injectAndVerify(msg.id, pane => adapter.keysFor(decision, pending, pane, note, toAuto), true, decision, msg.by ?? { kind: 'pc' }, toAuto, note);
+        const taken = await injectAndVerify(msg.id, pane => adapter.keysFor(decision, pending, pane, note, toAuto), true, decision, msg.by ?? { kind: 'pc' }, toAuto, note);
+        if (taken && s.rig) { board.sentTo(s.rig.seat, decision === 'deny' ? 'refused' : 'allowed'); pushBoard(); }
         return;
       }
       case 'session.reply': {

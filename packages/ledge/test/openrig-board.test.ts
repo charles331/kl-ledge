@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { OpenRigBoardChangedSchema, parseBoardCards, type HumanAsk, type OpenRigState, type Session } from '@ledge/protocol';
-import { CHAIN_MAX, createBoard, DELIVERED_MS, restingWithWork, STALLED_MS } from '../src/daemon/openrigBoard.js';
+import { OpenRigBoardChangedSchema, parseBoardCards, ServerMessageSchema, type HumanAsk, type OpenRigState, type Session } from '@ledge/protocol';
+import { CHAIN_MAX, createBoard, DELIVERED_MS, restingWithWork, STALLED_MS, type BoardDeps } from '../src/daemon/openrigBoard.js';
 import { createBoardWatch } from '../src/daemon/boardNotices.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
-import { createRequests } from '../src/daemon/openrigRequests.js';
+import { createRequests, missionLine } from '../src/daemon/openrigRequests.js';
 import { BACK, COORD, fakeRig, LEAD, MAX, node, NOW, PERSON, QA, rig, row, RUNNING, step, t, type Row } from './openrig-fixtures.js';
 
 /** The coordinator is OpenRig's receiver; Max's kernel still runs. Each seat's activity can be set. */
@@ -23,12 +23,12 @@ const env = (deliveryId: string, intent: GateEnvelope['intent'], qitemId?: strin
   ({ deliveryId, intent, outcome: 'notify', summary: 's', body: 'b', replyRef: null, receivedAt: t('19:00'), ...(qitemId ? { qitemId } : {}), ...extra });
 
 function boardOf(o: { rows: Row[]; steps?: Record<string, unknown[]>; asks?: HumanAsk[]; journal?: GateEnvelope[]; state?: OpenRigState;
-  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean; background?: (seat: string) => boolean; archiveAfter?: number | (() => number) }) {
+  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean; background?: (seat: string) => boolean; archiveAfter?: number | (() => number); proofState?: BoardDeps['proofState'] }) {
   const f = fakeRig({ rows: o.rows, steps: o.steps, fail: o.fail });
   const board = createBoard({
     state: async () => o.state ?? stateWith(), http: f.http, now: o.now ?? (() => NOW),
     asks: async () => { if (o.asksFail) throw new Error('down'); return o.asks ?? []; },
-    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined), ...(o.background ? { background: o.background } : {}),
+    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined), ...(o.background ? { background: o.background } : {}), ...(o.proofState ? { proofState: o.proofState } : {}),
     ...(o.archiveAfter ? { archiveAfter: typeof o.archiveAfter === 'function' ? o.archiveAfter : () => o.archiveAfter as number } : {})
   });
   return { ...f, board };
@@ -356,9 +356,9 @@ describe('#162 board: a card\'s detail', () => {
     ]);
     expect(d.proofs).toEqual([
       { kind: 'evidence', label: 'https://ci.example/run/1', ref: 'https://ci.example/run/1' },
-      { kind: 'pr', label: '12', ref: 'pr:12' },
+      { kind: 'pr', label: '12', ref: 'pr:12', state: 'unverified' },
       { kind: 'branch', label: 'fix/code-block', ref: 'branch:fix/code-block' },
-      { kind: 'review', label: 'approved', ref: 'review:approved' }
+      { kind: 'review', label: 'approved', ref: 'review:approved', state: 'passed' }
     ]);
     expect(d.history).toEqual([
       { at: t('17:00'), from: PERSON, to: COORD, state: 'handed-off' },
@@ -860,7 +860,7 @@ describe('#217 board: one card per mission', () => {
       expect(d.history.map(h => h.to)).toEqual([MAX, LEAD, BACK]);
       expect(d.thread.filter(x => x.kind === 'note').map(x => x.text)).toEqual(['Je découpe', 'PR ouverte']);
       expect(d.thread.filter(x => x.kind === 'ask').map(x => x.text)).toEqual(['Fusionner k1 ?']);
-      expect(d.proofs).toEqual([{ kind: 'pr', label: '12', ref: 'pr:12' }]);
+      expect(d.proofs).toEqual([{ kind: 'pr', label: '12', ref: 'pr:12', state: 'unverified' }]);
     }
     const old = boardOf({ rows: [row('a', LEAD, BACK, 'in-progress', '17:00', { tags: ['mission:old'] }), row('b', LEAD, QA, 'done', '17:10', { tags: ['mission:old'] })] });
     expect((await old.board.detail('mission:old')).history.map(h => h.to)).toEqual([BACK, QA]);
@@ -1294,5 +1294,280 @@ describe('#217 board: only a queue read that failed refuses an attach', () => {
     const w = wired(make(), undefined, o);
     expect(await w.board.read()).toMatchObject({ partial: true });
     expect(await w.attach('w1', 'M1')).toEqual({ ok: true, mission: 'M1' });
+  });
+});
+
+describe('#217 board: a mission\'s detail', () => {
+  const M1 = ['mission:M1'];
+  const busy = stateWith({ [LEAD]: 'running', [BACK]: 'running', [QA]: 'running' });
+  const claimed = (hhmm: string) => ({ claimedAt: t(hhmm), tsUpdated: t(hhmm) });
+  const REQ = { tags: ['ledge-request', ...M1], summary: 'Corriger le tiroir', body: `Corriger le tiroir\nIl se ferme seul.\n\n${missionLine('M1')}` };
+  /** The request handed on to the lead, who gave two seats a part each; one part ended. */
+  const mission = (): Row[] => [
+    row('req', PERSON, COORD, 'handed-off', '17:00', { ...REQ, handedOffTo: LEAD, tsUpdated: t('17:05') }),
+    row('lead', COORD, LEAD, 'in-progress', '17:05', { tags: M1, handedOffFrom: 'req', ...claimed('17:06') }),
+    row('back', LEAD, BACK, 'in-progress', '17:10', { tags: M1, ...claimed('17:11') }),
+    row('qa', LEAD, QA, 'done', '17:12', { tags: M1, closureReason: 'no-follow-on', resolution: 'Aucun constat', tsUpdated: t('18:00') })
+  ];
+  const tasksOf = async (rows: Row[], id = 'req', o: Partial<Parameters<typeof boardOf>[0]> = {}) => {
+    const { board } = boardOf({ rows, state: busy, ...o });
+    const fresh = await board.detail(id);
+    await board.read();
+    // The same answer on a daemon that never read the board.
+    const read = await board.detail(id);
+    expect(read.tasks).toEqual(fresh.tasks);
+    return (read.tasks ?? []).map(x => [x.id, x.seat, x.state, x.kind]);
+  };
+
+  it('its tasks, newest first: a chain of handoffs is one, a delegated row its own; none for the request only handed on', async () => {
+    const steps = { back: [step('pending', '17:10', LEAD, 'created'), step('in-progress', '17:11', BACK, 'claimed'), step('in-progress', '17:30', BACK, 'PR ouverte')] };
+    const { board } = boardOf({ rows: mission(), steps, state: busy });
+    const d = await board.detail('req');
+    expect(d.tasks).toEqual([
+      { id: 'qa', title: 'titre qa', seat: QA, state: 'done', kind: 'delivered', at: t('18:00'), text: 'Aucun constat' },
+      { id: 'back', title: 'titre back', seat: BACK, state: 'running', kind: 'working', at: t('17:11'), text: 'PR ouverte' },
+      { id: 'lead', title: 'titre lead', seat: LEAD, state: 'running', kind: 'working', at: t('17:06') }
+    ]);
+    expect(() => ServerMessageSchema.parse({ type: 'openrig.cardDetail', requestId: 'r', ...d })).not.toThrow();
+  });
+
+  it('a task\'s state is the board\'s: a question, a permission, a wait, no one, no activity, refused', async () => {
+    const quiet = stateWith();
+    const q = row('ask1', LEAD, PERSON, 'pending', '19:30', { humanIntent: 'decision' });
+    const work = (extra: Partial<Row>) => [row('req', PERSON, COORD, 'handed-off', '17:00', { ...REQ, handedOffTo: LEAD }), row('lead', COORD, LEAD, 'in-progress', '17:05', { tags: M1, handedOffFrom: 'req', ...claimed('17:06'), ...extra }), q];
+    const one = async (extra: Partial<Row>, asks: HumanAsk[] = []) => (await tasksOf(work(extra), 'req', { asks, state: quiet }))[0];
+    expect(await one({ state: 'blocked', blockedOn: 'ask1' }, [ask('ask1')])).toEqual(['lead', LEAD, 'mine', 'question']);
+    const perm = ask('ask1', { questions: [{ id: 'permission', question: 'git push ?', options: [], answer: null }] });
+    expect(await one({}, [perm])).toEqual(['lead', LEAD, 'mine', 'permission']);
+    expect(await one({ state: 'blocked', blockedOn: 'external:CI' })).toEqual(['lead', LEAD, 'waiting', 'held']);
+    expect(await one({ state: 'pending', claimedAt: null })).toEqual(['lead', LEAD, 'waiting', 'unclaimed']);
+    expect(await one({})).toEqual(['lead', LEAD, 'waiting', 'stalled']);
+    expect(await one({ state: 'denied', closureReason: 'denied' })).toEqual(['lead', LEAD, 'canceled', 'denied']);
+    expect(await one({ state: 'done', closureReason: 'canceled' })).toEqual(['lead', LEAD, 'canceled', 'canceled']);
+  });
+
+  it('the request\'s row is a task while a seat works on it, not while it waits on what it delegated', async () => {
+    const req = (extra: Partial<Row>) => row('req', PERSON, LEAD, 'in-progress', '17:00', { ...REQ, ...claimed('17:01'), ...extra });
+    const sub = row('sub', LEAD, BACK, 'in-progress', '17:10', claimed('17:11'));
+    expect(await tasksOf([req({})])).toEqual([['req', LEAD, 'running', 'working']]);
+    expect(await tasksOf([req({ state: 'blocked', blockedOn: 'sub' }), sub])).toEqual([['sub', BACK, 'running', 'working']]);
+    expect(await tasksOf([req({ state: 'blocked', blockedOn: 'external:CI' })])).toEqual([['req', LEAD, 'waiting', 'held']]);
+    expect(await tasksOf([req({ state: 'done', closureReason: 'no-follow-on' })])).toEqual([]);
+  });
+
+  it('questions, news, sweeps, OpenRig\'s rows, the person\'s answers and rows inside the operator\'s rigs are no tasks', async () => {
+    const rows = [...mission(),
+      row('news', LEAD, PERSON, 'pending', '18:01', { tags: M1, humanIntent: 'update' }),
+      row('qitem-recovery-1', LEAD, BACK, 'pending', '18:02', { tags: M1 }),
+      row('sys', 'daemon@openrig', BACK, 'pending', '18:03', { tags: M1 }),
+      row('answer', PERSON, BACK, 'pending', '18:04', { tags: [...M1, 'human-answer'], replyTo: 'k1' }),
+      row('inner', 'advisor-agent@kernel', MAX, 'in-progress', '18:05', { tags: M1, ...claimed('18:05') })];
+    expect((await tasksOf(rows)).map(x => x[0])).toEqual(['qa', 'back', 'lead']);
+  });
+
+  it('a task without a mission is one loose task; another mission\'s task is never listed', async () => {
+    const loose = [row('solo', LEAD, BACK, 'in-progress', '17:10', claimed('17:11'))];
+    expect((await boardOf({ rows: loose, state: busy }).board.detail('solo')).tasks).toMatchObject([{ id: 'solo', loose: true }]);
+    const rows = [...mission().map(r => (r.qitemId === 'back' ? { ...r, state: 'blocked', blockedOn: 'other' } : r)),
+      row('other', BACK, QA, 'in-progress', '17:20', { tags: ['mission:M2'], ...claimed('17:21') })];
+    expect((await tasksOf(rows)).map(x => x[0]).sort()).toEqual(['back', 'lead', 'qa']);
+  });
+
+  it('the request as the person wrote it, its complements, and their answers, open or closed', async () => {
+    const closed = { state: 'done', closureReason: 'no-follow-on' };
+    const rows = [...mission(),
+      row('more', PERSON, COORD, 'pending', '18:10', { tags: M1, body: `Et le raccourci\nRésultat attendu : Échap ferme\n${missionLine('M1')}` }),
+      // Closed questions have left the asks: only their rows hold the answers.
+      row('k1', BACK, PERSON, 'done', '18:20', { ...closed, tags: M1, humanIntent: 'decision', tsUpdated: t('18:31'), humanQuestions: [{ id: 'q1', question: 'Fusionner ?', options: [{ id: 'yes', label: 'Oui' }] }, { id: 'q2', question: 'Quel nom ?' }],
+        humanAnswers: { q1: 'yes', q2: { kind: 'typed-reply', text: 'tiroir' } } }),
+      // A question with no choices: the words are in the row that carried them back.
+      row('k2', BACK, PERSON, 'done', '18:40', { ...closed, tags: M1, humanIntent: 'decision', summary: 'Garder l\'animation ?', tsUpdated: t('18:45') }),
+      row('r2', PERSON, BACK, 'done', '18:44', { ...closed, tags: [...M1, 'human-answer'], replyTo: 'k2', body: 'Non, retire-la.\n\n---\nIn reply to: k2\nAnswered by ledge@external in OpenRig.' }),
+      // Not tagged: known by the wait of the task that asked, read in its journal.
+      row('k3', BACK, PERSON, 'done', '18:50', { ...closed, humanIntent: 'decision', tsUpdated: t('18:55'), humanQuestions: [{ id: 'q1', question: 'Livrer ?', options: [{ id: 'no', label: 'Non' }] }], humanAnswers: { q1: 'no' } })];
+    const steps = {
+      k1: [step('pending', '18:30', PERSON, 'human-answer-recorded: {"questionId":"q1","optionId":"yes"}'), step('pending', '18:31', PERSON, 'human-answer-recorded: {"questionId":"q2","typed":true}')],
+      back: [step('blocked', '18:50', BACK, 'Attend', { closureTarget: 'k3' }), step('pending', '18:55', PERSON, 'auto-unparked: blocker k3 reached terminal state \'done\'')]
+    };
+    const { board } = boardOf({ rows, steps, state: busy });
+    for (const read of [false, true]) {
+      if (read) await board.read();
+      expect((await board.detail('req')).request).toEqual({
+        at: t('17:00'), text: 'Corriger le tiroir\nIl se ferme seul.',
+        followups: [{ at: t('18:10'), text: 'Et le raccourci\nRésultat attendu : Échap ferme' }],
+        answers: [
+          { at: t('18:30'), question: 'Fusionner ?', text: 'Oui' }, { at: t('18:31'), question: 'Quel nom ?', text: 'tiroir' },
+          { at: t('18:44'), question: 'Garder l\'animation ?', text: 'Non, retire-la.' }, { at: t('18:55'), question: 'Livrer ?', text: 'Non' }
+        ]
+      });
+    }
+    // A mission the person made no request of has none.
+    const team = [row('a', LEAD, BACK, 'in-progress', '17:00', { tags: ['mission:old'] })];
+    expect((await boardOf({ rows: team }).board.detail('mission:old')).request).toBeUndefined();
+  });
+
+  it('a long text is cut to what the message takes', async () => {
+    const rows = mission().map(r => (r.qitemId === 'req' ? { ...r, body: 'x'.repeat(20_000) } : r.qitemId === 'qa' ? { ...r, resolution: 'y'.repeat(900) } : r));
+    const d = await boardOf({ rows, state: busy }).board.detail('req');
+    expect(d.request!.text).toHaveLength(16_000);
+    expect(d.tasks!.find(x => x.id === 'qa')!.text).toHaveLength(300);
+  });
+
+  it('a pull request\'s state is only what is known of it: opened never reads as merged, unknown is unverified', async () => {
+    const rows = [row('a', PERSON, BACK, 'in-progress', '17:00', { tags: [...M1, 'pr:12', 'pr:13', 'pr:14:merged', 'ci:green', 'ci:red', 'ci:run-8', 'branch:fix/x'], evidenceRef: 'https://github.com/o/r/pull/15', summary: 'PR 12 mergée' })];
+    const asked: string[][] = [];
+    const known: Record<string, 'open' | 'merged'> = { 13: 'open', 'https://github.com/o/r/pull/15': 'merged' };
+    const d = await boardOf({ rows, proofState: (ref, seat) => { asked.push([ref, seat]); return known[ref]; } }).board.detail('a');
+    expect(d.proofs.map(p => [p.kind, p.label, p.state])).toEqual([
+      ['evidence', 'https://github.com/o/r/pull/15', 'merged'], ['pr', '12', 'unverified'], ['pr', '13', 'open'], ['pr', '14', 'merged'],
+      ['ci', 'green', 'passed'], ['ci', 'red', 'failed'], ['ci', 'run-8', 'unverified'], ['branch', 'fix/x', undefined]
+    ]);
+    expect(asked).toContainEqual(['12', BACK]);
+    expect((await boardOf({ rows }).board.detail('a')).proofs.find(p => p.label === '13')!.state).toBe('unverified');
+  });
+
+  it('the person\'s answer to a team\'s question never names its mission', async () => {
+    const rows = [row('a', LEAD, BACK, 'in-progress', '17:00', { tags: ['mission:site'], ...claimed('17:01') }),
+      row('ans', PERSON, BACK, 'pending', '17:30', { tags: ['mission:site', 'human-answer'], summary: 'ledge@external answered: Fusionner ?' })];
+    const r = await boardOf({ rows, state: busy }).board.read();
+    expect(parseBoardCards(r.cards).map(c => [c.id, c.title, c.lead])).toEqual([['mission:site', 'site', undefined]]);
+  });
+});
+
+describe('#217 board: what the person sent', () => {
+  const M1 = { tags: ['mission:M1'] };
+  const perm = (id = 'p', from = BACK) => ask(id, { from: { seat: from, rig: 'ledge-dev', role: 'dev' }, createdAt: t('19:40'), questions: [{ id: 'permission', question: 'git push ?', options: [], answer: null }] });
+  const at = (hhmm: string) => Date.parse(t(hhmm));
+  /** A request handed to the lead, who gave the back a part; the back is stopped on a permission. The test moves all of it. */
+  const live = () => {
+    const w = { now: at('19:45'), activity: { [BACK]: 'needs_input' } as Record<string, string>, asks: [perm()], steps: {} as Record<string, unknown[]>,
+      rows: [
+        row('req', PERSON, COORD, 'handed-off', '17:00', { ...M1, handedOffTo: LEAD, summary: 'Demande' }),
+        row('lead', COORD, LEAD, 'blocked', '17:05', { ...M1, handedOffFrom: 'req', blockedOn: 'external:CI', claimedAt: t('17:06') }),
+        row('back', LEAD, BACK, 'in-progress', '19:30', { ...M1, claimedAt: t('19:31'), tsUpdated: t('19:31') })
+      ] };
+    const f = fakeRig({ rows: w.rows, steps: w.steps });
+    const make = () => createBoard({ state: async () => stateWith(w.activity), http: f.http, now: () => w.now, asks: async () => w.asks, journal: async () => [], seen: () => undefined });
+    const change = (id: string, patch: Partial<Row>, s?: unknown) => {
+      const i = w.rows.findIndex(r => r.qitemId === id); w.rows[i] = { ...w.rows[i]!, ...patch };
+      if (s) w.steps[id] = [...(w.steps[id] ?? []), s];
+    };
+    return { w, make, board: make(), change, to: (hhmm: string) => { w.now = at(hhmm); } };
+  };
+  const req = async (board: ReturnType<typeof createBoard>) => { const c = card((await board.read()).cards, 'req')!; return [c.column, c.kind, c.sent?.what, c.sent?.seat]; };
+  /** The permission read, then answered at 19:46 with the seat not yet back at work. */
+  const answered = async () => {
+    const x = live();
+    expect(await req(x.board)).toEqual(['mine', 'permission', undefined, undefined]);
+    x.to('19:46'); x.board.sent('p', 'allowed'); x.w.asks = []; x.w.activity = { [BACK]: 'idle' };
+    x.to('19:47');
+    return x;
+  };
+
+  it('answered: the card waits on the seat, and so does its task; seen at work after it: « En cours »', async () => {
+    const x = await answered();
+    const c = card((await x.board.read()).cards, 'req')!;
+    expect(c).toMatchObject({ column: 'waiting', sent: { at: t('19:46'), seat: BACK, what: 'allowed' }, holder: { seat: BACK }, row: 'back' });
+    expect(c.kind).not.toBe('stalled');
+    expect((await x.board.detail('req')).tasks!.find(k => k.id === 'back')).toMatchObject({ state: 'waiting', at: t('19:46') });
+    x.to('19:48'); x.w.activity = { [BACK]: 'running' };
+    expect(await req(x.board)).toEqual(['running', 'working', undefined, undefined]);
+    // It is over for good: the seat resting again brings nothing back.
+    x.to('19:49'); x.w.activity = { [BACK]: 'idle' };
+    expect(await req(x.board)).toEqual(['running', 'working', undefined, undefined]);
+    expect((await x.board.detail('req')).tasks!.find(k => k.id === 'back')).toMatchObject({ state: 'running' });
+  });
+
+  it('nothing for 15 min: « Sans activité »', async () => {
+    const x = await answered();
+    x.to('20:00');
+    expect((await req(x.board))[2]).toBe('allowed');
+    x.to('20:01');
+    expect(await req(x.board)).toEqual(['waiting', 'stalled', undefined, undefined]);
+  });
+
+  it('another ask still open keeps the card « À toi »; once it is gone too, what was sent shows', async () => {
+    const x = live(); x.w.asks = [perm(), ask('k', { createdAt: t('19:41') })];
+    x.w.rows.push(row('k', LEAD, PERSON, 'pending', '19:41', { ...M1, humanIntent: 'decision' }));
+    await x.board.read();
+    x.to('19:46'); x.board.sent('p', 'refused'); x.w.asks = [x.w.asks[1]!]; x.w.activity = {}; x.to('19:47');
+    expect(await req(x.board)).toEqual(['mine', 'question', undefined, undefined]);
+    x.w.asks = []; x.w.rows.pop(); x.to('19:48');
+    expect(await req(x.board)).toEqual(['waiting', 'blocked', 'refused', BACK]);
+  });
+
+  it('a parallel task at work does not hide it; the mission waits on the seat answered', async () => {
+    const x = await answered();
+    x.change('lead', { state: 'in-progress', blockedOn: null }); x.w.activity = { [LEAD]: 'running', [BACK]: 'idle' };
+    expect(await req(x.board)).toEqual(['waiting', 'blocked', 'allowed', BACK]);
+  });
+
+  it('the queue\'s own change to the row is not the seat\'s; the seat\'s own is', async () => {
+    const x = await answered();
+    x.change('back', { state: 'pending', tsUpdated: t('19:46'), claimedAt: t('19:31') }, step('pending', '19:47', BACK, 'auto-unparked: blocker p reached terminal state \'done\''));
+    x.change('back', { tsUpdated: t('19:47') });
+    expect((await req(x.board))[2]).toBe('allowed');
+    x.to('19:49');
+    x.change('back', { state: 'in-progress', tsUpdated: t('19:48') }, step('in-progress', '19:48', BACK, 'claimed'));
+    expect(await req(x.board)).toEqual(['running', 'working', undefined, undefined]);
+  });
+
+  it('a seat already at work when a question was answered counts only once it is seen at work anew', async () => {
+    const x = live();
+    x.w.activity = { [BACK]: 'running' }; x.w.asks = [ask('k', { from: { seat: BACK, rig: 'ledge-dev', role: 'dev' } })];
+    x.w.rows.push(row('k', BACK, PERSON, 'pending', '19:40', { ...M1, humanIntent: 'decision' }));
+    await x.board.read();
+    x.to('19:46'); x.board.sent('k', 'answered'); x.w.asks = []; x.w.rows.pop(); x.to('19:47');
+    expect(await req(x.board)).toEqual(['waiting', 'blocked', 'answered', BACK]);
+    x.w.activity = { [BACK]: 'idle' }; x.to('19:48');
+    expect((await req(x.board))[2]).toBe('answered');
+    x.w.activity = { [BACK]: 'running' }; x.to('19:49');
+    expect(await req(x.board)).toEqual(['running', 'working', undefined, undefined]);
+  });
+
+  it('an activity OpenRig was asked for before the answer is no sign of a resumption', async () => {
+    const x = live();
+    const board = createBoard({ state: async () => ({ ...stateWith(x.w.activity), at: t(x.w.now < at('19:50') ? '19:45' : '19:50') }), http: fakeRig({ rows: x.w.rows }).http, now: () => x.w.now, asks: async () => x.w.asks, journal: async () => [], seen: () => undefined });
+    await board.read();
+    x.to('19:46'); board.sent('p', 'allowed'); x.w.asks = []; x.w.activity = { [BACK]: 'running' }; x.to('19:47');
+    expect((await req(board))[2]).toBe('allowed');
+    x.to('19:50');
+    expect(await req(board)).toEqual(['running', 'working', undefined, undefined]);
+  });
+
+  it('a decision taken in the seat\'s session goes to the card it works on; a daemon that read nothing yet finds it too', async () => {
+    const x = live(); x.w.asks = []; x.w.activity = {};
+    for (const board of [x.board, x.make()]) {
+      if (board === x.board) await board.read();
+      x.to('19:46'); board.sentTo(BACK, 'allowed'); x.to('19:47');
+      expect(await req(board)).toEqual(['waiting', 'blocked', 'allowed', BACK]);
+    }
+    const fresh = x.make();
+    x.w.rows.push(row('p', BACK, PERSON, 'done', '19:40', { humanIntent: 'decision', tags: ['runner-permission'], closureReason: 'no-follow-on', tsUpdated: t('19:46') }));
+    x.to('19:46'); fresh.sent('p', 'refused'); x.to('19:47');
+    expect((await req(fresh))[2]).toBe('refused');
+    fresh.sentTo('nobody@nowhere', 'allowed');
+    expect((await req(fresh))[2]).toBe('refused');
+    // In memory only: another daemon knows nothing of it.
+    expect((await req(x.make()))[2]).toBeUndefined();
+  });
+
+  it('a wake and a lifted wait name their row; the row given to another seat, or ended, ends it', async () => {
+    const x = live(); x.w.asks = []; x.w.activity = {}; x.to('19:55');
+    expect((await req(x.board)).slice(0, 2)).toEqual(['waiting', 'stalled']);
+    x.board.sent('back', 'woken'); x.to('19:56');
+    expect(await req(x.board)).toEqual(['waiting', 'blocked', 'woken', BACK]);
+    x.board.sent('lead', 'lifted'); x.change('lead', { state: 'in-progress', blockedOn: null, tsUpdated: t('19:56') }); x.to('19:57');
+    expect((await req(x.board)).slice(2)).toEqual(['lifted', LEAD]);
+    x.change('lead', { destinationSession: QA }); x.w.activity = { [QA]: 'running' };
+    expect((await req(x.board)).slice(2)).toEqual(['woken', BACK]);
+    x.change('back', { state: 'done', closureReason: 'canceled', tsUpdated: t('19:57') });
+    expect(await req(x.board)).toEqual(['running', 'working', undefined, undefined]);
+  });
+
+  it('a delivered card says nothing of it', async () => {
+    const x = await answered();
+    for (const id of ['back', 'lead']) x.change(id, { state: 'done', closureReason: 'no-follow-on', blockedOn: null, tsUpdated: t('19:47') });
+    expect(await req(x.board)).toEqual(['delivered', 'delivered', undefined, undefined]);
   });
 });

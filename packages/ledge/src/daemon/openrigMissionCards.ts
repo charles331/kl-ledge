@@ -22,7 +22,7 @@ const PRESSING: readonly BoardKind[] = ['stalled', 'unclaimed', 'blocked', 'held
 const pressing = (c: ChainCard): number => { const i = PRESSING.indexOf(c.card.kind); return i < 0 ? PRESSING.length : i; };
 const oldestFirst = (a: ChainCard, b: ChainCard): number => a.card.since.localeCompare(b.card.since) || a.card.id.localeCompare(b.card.id);
 
-/** The member that speaks for the mission: what waits on the person, else the latest work, else the most pressing wait. Only once
+/** The member that speaks for the mission: what waits on the person, else the seat they last sent an answer to, else the latest work, else the most pressing wait. Only once
  *  nothing is open does the request speak (or, without it, the last member to end). */
 function deciding(members: readonly ChainCard[], request: ChainCard | undefined): ChainCard {
   const sorted = [...members].sort(oldestFirst);
@@ -30,6 +30,7 @@ function deciding(members: readonly ChainCard[], request: ChainCard | undefined)
   // Hidden work speaks only when nothing else is open.
   const open = visible.length ? visible : all;
   return open.find(m => m.card.column === 'mine')
+    ?? open.filter(m => m.card.sent).sort((a, b) => a.card.sent!.at.localeCompare(b.card.sent!.at)).at(-1)
     ?? open.filter(m => m.card.column === 'running').at(-1)
     ?? [...open].sort((a, b) => pressing(a) - pressing(b))[0]
     ?? request ?? sorted.at(-1)!;
@@ -52,14 +53,14 @@ export function groupByMission(chains: readonly ChainCard[], titles: ReadonlyMap
     const request = members.filter(m => m.request).sort((a, b) => a.request!.at.localeCompare(b.request!.at) || a.request!.id.localeCompare(b.request!.id))[0];
     const named = titles.get(mission) ?? request?.request;
     const by = deciding(members, request), partial = members.some(m => m.card.partial);
-    const { since, waitsOn, holder, stalledSince } = by.card;
+    const { since, waitsOn, holder, stalledSince, sent } = by.card;
     // A mission read in part may hide a task still open: it is never announced « Livré ».
     const unsure = partial && !members.some(m => m.open);
     const card: BoardCard = {
       id: named?.id ?? `mission:${mission}`, column: unsure ? 'waiting' : by.card.column, kind: unsure ? 'blocked' : by.card.kind, since, title: named?.title ?? tasks.get(mission) ?? mission, mission,
       asks: [...new Set([...members].sort(oldestFirst).flatMap(m => m.card.asks))], updates: 0,
       ...(waitsOn ? { waitsOn } : {}), ...(holder ? { holder } : {}), ...(stalledSince ? { stalledSince } : {}),
-      ...(named?.to ? { lead: named.to } : {}), ...(by.row ? { row: by.row } : {}), ...(partial ? { partial: true } : {})
+      ...(named?.to ? { lead: named.to } : {}), ...(by.row ? { row: by.row } : {}), ...(partial ? { partial: true } : {}), ...(sent ? { sent } : {})
     };
     return { card, ids: new Set(members.flatMap(m => [...m.ids])), members };
   });

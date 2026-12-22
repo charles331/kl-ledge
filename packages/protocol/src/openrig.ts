@@ -681,6 +681,11 @@ export const BoardWaitsOnSchema = z.object({
   kind: z.enum(['question', 'row', 'wake', 'nobody']), text: z.string(), qitemId: z.string().optional(), at: z.string().optional()
 });
 
+/** The person's act the board remembers until its seat is seen back at work (#217): an answer, a permission given or refused, a wake, a
+ *  wait lifted. */
+export const BoardSentSchema = z.object({ at: z.string(), seat: z.string(), what: z.enum(['answered', 'allowed', 'refused', 'woken', 'lifted']) });
+export type BoardSent = z.infer<typeof BoardSentSchema>;
+
 /** One card of the board: a mission (#217), every row tagged with it or linked to its request, or a request with no mission, followed
  *  from its root row to where it is now. */
 export const BoardCardSchema = z.object({
@@ -692,7 +697,9 @@ export const BoardCardSchema = z.object({
   stalledSince: z.string().optional(), partial: z.boolean().optional(),
   /** #217: an open task a seat created with no mission and no link to one. */ loose: z.literal(true).optional(),
   /** The seat the person's request was given to. */ lead: z.string().optional(),
-  /** The row that decided the column: the one a gesture on the card acts on. */ row: z.string().optional()
+  /** The row that decided the column: the one a gesture on the card acts on. */ row: z.string().optional(),
+  /** #217: what the person last sent the seat at `at`, while the seat has not been seen back at work. The card then waits on that seat.
+   *  Never on a card that waits on the person, nor on a delivered one. */ sent: BoardSentSchema.optional().catch(undefined)
 });
 export type BoardCard = z.infer<typeof BoardCardSchema>;
 
@@ -752,11 +759,37 @@ export const OpenRigArchivedSchema = z.object({
 });
 
 export const OpenRigCardSchema = z.object({ type: z.literal('openrig.card'), requestId: ReqIdSchema, machineId: z.string().optional(), id: z.string().min(1) });
+/** The longest title or line, and the longest whole text, a card's detail carries; longer ones are cut with an ellipsis. */
+export const CARD_LINE_MAX = 300;
+export const CARD_TEXT_MAX = 16_000;
+/** One piece of a card's work (#217): a chain of handoffs is one task, and work a seat delegated is a task of its own. */
+export const CardTaskSchema = z.object({
+  /** The row a gesture on the task takes. */ id: z.string(), title: z.string().max(CARD_LINE_MAX), seat: z.string(),
+  /** Where the board's own rules put it. */ state: z.enum(['mine', 'running', 'waiting', 'done', 'canceled']).catch('waiting'),
+  /** Why, in the board's words. */ kind: BoardKindSchema.optional().catch(undefined),
+  at: z.string(),
+  /** What it waits on, its outcome, or its holder's last note. */ text: z.string().max(CARD_LINE_MAX).optional(),
+  /** A task with no mission. */ loose: z.literal(true).optional()
+});
+export type CardTask = z.infer<typeof CardTaskSchema>;
+/** What the person asked (#217): the mission's first request, the ones added later and the person's answers, each list oldest first. */
+export const CardRequestSchema = z.object({
+  at: z.string(), text: z.string().max(CARD_TEXT_MAX),
+  followups: z.array(z.object({ at: z.string(), text: z.string().max(CARD_TEXT_MAX) })),
+  answers: z.array(z.object({ at: z.string(), question: z.string().max(CARD_TEXT_MAX), text: z.string().max(CARD_TEXT_MAX) }))
+});
+export type CardRequest = z.infer<typeof CardRequestSchema>;
+/** A deliverable's state as the daemon knows it; `unverified` when nothing it holds says so. */
+export const ProofStateSchema = z.enum(['open', 'merged', 'closed', 'passed', 'failed', 'unverified']);
+export type ProofState = z.infer<typeof ProofStateSchema>;
 export const OpenRigCardDetailSchema = z.object({
   type: z.literal('openrig.cardDetail'), requestId: z.string(), machineId: z.string().optional(), id: z.string(),
   thread: z.array(z.object({ at: z.string(), by: z.string(), text: z.string(), kind: z.enum(['note', 'ask', 'answer', 'handoff']).catch('note') })),
-  proofs: z.array(z.object({ kind: z.enum(['branch', 'pr', 'ci', 'review', 'evidence']).catch('evidence'), label: z.string(), ref: z.string() })),
+  proofs: z.array(z.object({ kind: z.enum(['branch', 'pr', 'ci', 'review', 'evidence']).catch('evidence'), label: z.string(), ref: z.string(),
+    state: ProofStateSchema.optional().catch(undefined) })),
   history: z.array(z.object({ at: z.string(), from: z.string(), to: z.string(), state: z.string() })),
+  /** #217: newest first. */ tasks: z.array(CardTaskSchema).optional(),
+  /** #217: absent when the person made no request of the card's work. */ request: CardRequestSchema.optional(),
   error: z.string().optional()
 });
 
