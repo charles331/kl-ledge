@@ -90,6 +90,16 @@ describe('gapsOf: the seats, by role and count', () => {
     expect(gapsOf(spec, part, null)).toEqual([{ kind: 'extra', seat: 'ops.night' }]);
     expect([rig([], { seats: 2 }), part, rig([seat('dev.build')])].map(seatsRead)).toEqual(['none', 'part', 'all']);
   });
+  it('what the person chose at launch is not compared, the rest is', () => {
+    const wants = detail([member('back', { model: 'claude-opus-5-5', policy: 'builtin:locked' }), member('qa')]);
+    const runs = [seat('dev.back', 'claude-sonnet-5-5'), seat('ops.night')], access = [memberPolicy('dev.back', 'standard')];
+    const kinds = (chosen?: Rig['chosen']) => gapsOf(wants, rig(runs, chosen ? { chosen } : {}), access).map(g => g.kind);
+    expect(kinds()).toEqual(['model', 'access', 'missing', 'extra']);
+    expect(kinds(['model'])).toEqual(['access', 'missing', 'extra']);
+    expect(kinds(['access'])).toEqual(['model', 'missing', 'extra']);
+    expect(kinds(['seats'])).toEqual(['model', 'access']);
+    expect(kinds(['model', 'access', 'seats'])).toEqual([]);
+  });
   it('no team, or one that does not run: none', () => {
     expect(gapsOf(spec, null, null)).toEqual([]);
     expect(gapsOf(spec, rig([seat('dev.build', 'x')], { status: 'stopped', running: 0 }), null)).toEqual([]);

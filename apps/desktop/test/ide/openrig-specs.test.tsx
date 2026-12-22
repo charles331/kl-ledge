@@ -229,6 +229,13 @@ describe('composition', () => {
     expect(panel()).toHaveTextContent('Ledge n’a pas pu lire tous les sièges de l’équipe : ceux qui manquent ne sont pas comparés.');
     expect(panel()).toHaveTextContent('1 écart avec ce qui tourne. Dev back a un autre modèle.');
   });
+  it('what was chosen at launch is said, not told as a gap', async () => {
+    const x = await opened({ state: state({ rigs: [rig({ chosen: ['model', 'seats'] })] }) });
+    expect(panel()).toHaveTextContent('Choisi au lancement, non comparé pour toute l’équipe : les modèles, le nombre de sièges.');
+    expect(panel()).not.toHaveTextContent('a un autre modèle');
+    await x.again({ state: state() });
+    expect(panel()).not.toHaveTextContent('Choisi au lancement');
+  });
   it('one seat’s access that could not be read is said, the others compared', async () => {
     const x = mount();
     await x.f.list({ list: list() });

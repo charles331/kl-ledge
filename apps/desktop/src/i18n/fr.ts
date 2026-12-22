@@ -1989,6 +1989,7 @@ export const fr = {
         nextResume: 'à sa prochaine reprise', defaultAccess: 'accès par défaut', join: ' ; ', unknownOrigin: (rig: string) => `Ledge ne sait pas de quel fichier vient l’équipe ${rig}. Elle est comparée à `,
         otherFile: (rig: string) => `Une équipe ${rig} tourne, mais elle vient d’un autre fichier : `, noAccess: 'Ledge n’a pas pu lire les accès de l’équipe : ils ne sont pas comparés.', someAccess: 'Ledge n’a pas pu lire les accès de certains sièges : ils ne sont pas comparés.',
         noSeats: 'Ledge n’a pas pu lire les sièges de l’équipe : ils ne sont pas comparés.', someSeats: 'Ledge n’a pas pu lire tous les sièges de l’équipe : ceux qui manquent ne sont pas comparés.',
+        chosen: (what: string) => `Choisi au lancement, non comparé pour toute l’équipe : ${what}.`, choices: { model: 'les modèles', access: 'les accès', seats: 'le nombre de sièges' },
         members: (n: number) => plural(n, '1 membre', `${n} membres`), noMember: 'Cette spec ne décrit aucun membre.', role: 'Rôle', model: 'Modèle', access: 'Accès', byDefault: 'par défaut',
         check: {
           run: 'Vérifier', again: 'Revérifier', running: 'Vérification en cours…',

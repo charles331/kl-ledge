@@ -1,5 +1,5 @@
 import { roleOf } from '@ledge/protocol';
-import type { OpenRigLaunched, OpenRigState, Rig, RigPolicy, RigSeat, RigSeatPermission, RoleSummary, Session, SpecCheck, SpecDetail, SpecEntry, SpecGroup } from '@ledge/protocol';
+import type { OpenRigLaunched, OpenRigState, Rig, RigChoice, RigPolicy, RigSeat, RigSeatPermission, RoleSummary, Session, SpecCheck, SpecDetail, SpecEntry, SpecGroup } from '@ledge/protocol';
 import { builtinOf, isRunning } from '../../../openrig/model';
 import { tilde } from '../../../openrig/roles/model';
 
@@ -147,26 +147,27 @@ export function seatsOf(detail: SpecDetail, rig: Rig): { seats: ReadonlyMap<stri
 }
 
 /** How a spec and its running team differ; none without a team that runs. Seats are compared by role and count: a second developer
- *  is one seat too many, whatever it runs. */
+ *  is one seat too many, whatever it runs. What the person chose when they launched it is not compared, for the whole team. */
 export function gapsOf(detail: SpecDetail, rig: Rig | null, perms: readonly RigSeatPermission[] | null, live: Live = new Map()): Gap[] {
   if (!rig || !isRunning(rig)) return [];
   const { seats, extra } = seatsOf(detail, rig), whole = seatsRead(rig) === 'all', gaps: Gap[] = [];
+  const compared = (kind: RigChoice) => !rig.chosen?.includes(kind);
   for (const pod of detail.pods) for (const m of pod.members) {
     const id = `${pod.id}.${m.id}`, seat = seats.get(id);
-    if (!seat) { if (whole) gaps.push({ kind: 'missing', member: id }); continue; }
+    if (!seat) { if (whole && compared('seats')) gaps.push({ kind: 'missing', member: id }); continue; }
     const at = { member: id, seat: seat.logicalId }, now = live.get(seat.session);
-    if (m.model && seat.model) {
+    if (m.model && seat.model && compared('model')) {
       if (differ(m.model, seat.model)) gaps.push({ kind: 'model', ...at, spec: m.model, running: seat.model });
       else if (now?.model && differ(bare(m.model), bare(now.model))) gaps.push({ kind: 'model', ...at, spec: m.model, running: now.model, pending: true });
     }
     const want = accessOfSpec(m.policy ?? detail.policy), set = accessOfSeat(perms?.find(p => p.logicalId === seat.logicalId));
-    if (want && set) {
+    if (want && set && compared('access')) {
       const former = formerAccess(set, now?.mode);
       if (want !== set) gaps.push({ kind: 'access', ...at, spec: want, running: set });
       else if (former) gaps.push({ kind: 'access', ...at, spec: want, running: former, pending: true });
     }
   }
-  return [...gaps, ...extra.map((seat): Gap => ({ kind: 'extra', seat }))];
+  return !compared('seats') ? gaps : [...gaps, ...extra.map((seat): Gap => ({ kind: 'extra', seat }))];
 }
 
 // ── The check ──

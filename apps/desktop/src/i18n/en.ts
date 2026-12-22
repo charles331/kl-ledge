@@ -1856,6 +1856,7 @@ export const en: Messages = {
         nextResume: 'at its next resume', defaultAccess: 'default access', join: '; ', unknownOrigin: (rig: string) => `Ledge doesn’t know which file the team ${rig} comes from. It is compared to `,
         otherFile: (rig: string) => `A team ${rig} is running, but it comes from another file: `, noAccess: 'Ledge couldn’t read the team’s access: it isn’t compared.', someAccess: 'Ledge couldn’t read the access of some seats: it isn’t compared.',
         noSeats: 'Ledge couldn’t read the team’s seats: they aren’t compared.', someSeats: 'Ledge couldn’t read all the team’s seats: the missing ones aren’t compared.',
+        chosen: (what: string) => `Chosen at launch, not compared for the whole team: ${what}.`, choices: { model: 'the models', access: 'the access', seats: 'the number of seats' },
         members: (n: number) => pluralEn(n, '1 member', `${n} members`), noMember: 'This spec describes no member.', role: 'Role', model: 'Model', access: 'Access', byDefault: 'default',
         check: {
           run: 'Check', again: 'Check again', running: 'Checking…',
