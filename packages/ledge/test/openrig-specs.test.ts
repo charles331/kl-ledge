@@ -571,12 +571,45 @@ describe('duplicate', () => {
     expect((await l.specs.resolve(done.specId!))?.name).toBe('team-two');
   });
 
+  it('a folder a seat starts in, outside the copy, stays the original\'s; the others are as written', async () => {
+    const app = join(root, 'app'), cwds = ['..', '"../web/"', '.', './sub', '~', '~/x', '$HOME/x', '${project:web}/api', '/abs', '../openrig/sub', '""'];
+    const text = (all: string[]) => `name: x\npods:\n  - id: p\n    members:\n${all.map((c, i) => `      - { id: m${i}, cwd: ${c} } # ${i}\n`).join('')}      - id: anchor\n        cwd: &out ../out\n      - id: alias\n        cwd: *out\n`;
+    const file = put(join(app, 'openrig', 'rig.yaml'), text(cwds.map(c => (c.startsWith('$') || c.startsWith('~') ? `"${c}"` : c)))), l = library({ projects: [project('A', app)] });
+    expect(await l.specs.duplicate(idOf(file), 'copy')).toMatchObject({ ok: true, depends: [app, join(app, 'web'), join(app, 'out')] });
+    expect(readFileSync(join(l.specsDir, 'copy', 'rig.yaml'), 'utf8')).toBe(text([`"${app}"`, `"${join(app, 'web')}"`, '.', './sub', '"~"', '"~/x"', '"$HOME/x"', '"${project:web}/api"', '/abs', '"sub"', '""']).replace('name: x', 'name: "copy"').replace('&out ../out', `&out "${join(app, 'out')}"`));
+    // A file alone leaves its folder with every path but `.`.
+    const solo = put(join(l.specsDir, 'solo.yaml'), 'name: solo\npods: [{id: p, members: [{id: a, cwd: .}, {id: b, cwd: sub}]}]\n');
+    expect(await l.specs.duplicate(idOf(solo), 'copy2')).toMatchObject({ ok: true, depends: [join(l.specsDir, 'sub')] });
+  });
+
+  it('a path that leaves the folder and comes back does not name the original\'s folder', async () => {
+    const app = join(root, 'app'), file = put(join(app, 'openrig', 'rig.yaml'), 'name: x\npods: [{id: p, members: [{id: a, agent_ref: "local:../openrig/agents/a"}]}]\n');
+    put(join(app, 'openrig', 'agents', 'a', 'agent.yaml'), 'name: a\nimports:\n  - ref: local:../../../openrig/agents/b\n  - ref: local:./../b/\n');
+    const l = library({ projects: [project('A', app)] });
+    expect(await l.specs.duplicate(idOf(file), 'copy')).toMatchObject({ ok: true, depends: [] });
+    expect(readFileSync(join(l.specsDir, 'copy', 'rig.yaml'), 'utf8')).toBe('name: "copy"\npods: [{id: p, members: [{id: a, agent_ref: "local:agents/a"}]}]\n');
+    expect(readFileSync(join(l.specsDir, 'copy', 'agents', 'a', 'agent.yaml'), 'utf8')).toBe('name: a\nimports:\n  - ref: "local:../b"\n  - ref: local:./../b/\n');
+  });
+
+  it.each(['>-\n  my\n  team', '|\n  team', '>+\n  team\n'])('a name written on lines of its own (%j) is replaced too', async written => {
+    const app = join(root, 'app'), file = put(join(app, 'openrig', 'rig.yaml'), `version: "0.2"\nname: ${written}\npods: [{id: p}]\n`), l = library({ projects: [project('A', app)] });
+    expect(await l.specs.duplicate(idOf(file), 'copy')).toMatchObject({ ok: true });
+    expect(readFileSync(join(l.specsDir, 'copy', 'rig.yaml'), 'utf8')).toBe('version: "0.2"\nname: "copy"\npods: [{id: p}]\n');
+  });
+
+  it('a team deeper in the folder is copied under its own name', async () => {
+    const l = library(), file = put(join(l.specsDir, 'mine', 'rig.yaml'), rigYaml('mine')); put(join(l.specsDir, 'mine', 'small', 'rig.yaml'), rigYaml('small'));
+    expect(await l.specs.duplicate(idOf(file), 'copy')).toMatchObject({ ok: true });
+    // Two files, two specs: OpenRig lists both as well.
+    expect(await l.specs.list().then(x => x.specs.map(e => e.name))).toEqual(['copy', 'mine', 'small', 'small']);
+  });
+
   it('a team that is not in a rig.yaml becomes one, beside no other', async () => {
     const app = join(root, 'app'), file = put(join(app, 'openrig', 'small.yaml'), rigYaml('small')); put(join(app, 'openrig', 'rig.yaml'), rigYaml('big'));
     const l = library({ projects: [project('A', app)] });
     expect(await l.specs.duplicate(idOf(file), 'copy')).toMatchObject({ ok: true });
     expect(readdirSync(join(l.specsDir, 'copy'))).toEqual(['rig.yaml']);
-    expect(readFileSync(join(l.specsDir, 'copy', 'rig.yaml'), 'utf8')).toBe(rigYaml('small').replace('name: small', 'name: "copy"'));
+    expect(readFileSync(join(l.specsDir, 'copy', 'rig.yaml'), 'utf8')).toBe(rigYaml('small').replace('name: small', 'name: "copy"').replace('".."', `"${app}"`).replace('"../"', `"${app}"`));
   });
 
   it('a file alone in the library is copied without the rest of the library', async () => {
@@ -593,7 +626,8 @@ describe('duplicate', () => {
     const { app, file } = team(), l = library({ projects: [project('A', app)] }), id = idOf(file);
     put(join(l.specsDir, 'folder', 'other.yaml'), rigYaml('inside')); mkdirSync(join(l.specsDir, 'empty'));
     for (const name of ['team', 'inside', 'empty', 'ledge', 'kernel']) expect([name, await l.specs.duplicate(id, name)]).toEqual([name, { ok: false, error: 'exists' }]);
-    for (const name of ['', '../x', '-x', 'a/b']) expect(await l.specs.duplicate(id, name)).toEqual({ ok: false, error: 'invalid_name' });
+    // `build` and the like: folders OpenRig's library does not enter, so the copy would never be listed.
+    for (const name of ['', '../x', '-x', 'a/b', 'build', 'dist', 'node_modules']) expect(await l.specs.duplicate(id, name)).toEqual({ ok: false, error: 'invalid_name' });
     expect(await l.specs.duplicate('0'.repeat(16), 'x')).toEqual({ ok: false, error: 'unknown_spec' });
     expect(l.ran('add')).toEqual([]);
     expect(l.clean()).toBe(true);
@@ -707,12 +741,38 @@ describe('remove', () => {
     expect(await l.specs.remove(idOf(file))).toEqual({ ok: false, error: 'daemon_stopped' });
     expect(readdirSync(dirname(file))).toEqual(['rig.yaml']);
   });
-  it('OpenRig refuses: the spec stays, without a second file; no answer in time: uncertain, and the kept file stays', async () => {
-    const fail = (more: object) => library({ before: args => (args[1] === 'remove' ? { code: 1, stdout: '', stderr: 'read only', ...more } : undefined) });
-    const l = fail({}), file = put(join(l.specsDir, 'mine', 'rig.yaml'));
-    expect(await l.specs.remove(idOf(file))).toEqual({ ok: false, error: 'read only' });
+  // As `rig specs remove --json` prints the daemon's 409 (dist/commands/specs.js, exit code 1).
+  const REFUSAL = JSON.stringify({ ok: false, code: 'read_only', error: "Spec 'mine' is built in and cannot be removed." }, null, 2);
+  it.each([
+    ['its own refusal', { code: 1, stdout: `${REFUSAL}\n`, stderr: '' }, "Spec 'mine' is built in and cannot be removed."],
+    ['no rig to run', { code: null, stdout: '', stderr: 'rig: command not found' }, 'not_installed'],
+    ['stopped before anything was asked', { code: 1, stdout: '', stderr: 'Daemon not running. Start it with: rig daemon start' }, 'daemon_stopped']
+  ])('OpenRig surely did nothing (%s): the spec stays, without a second file', async (_what, answer, error) => {
+    const l = library({ before: args => (args[1] === 'remove' ? answer : undefined) }), file = put(join(l.specsDir, 'mine', 'rig.yaml'));
+    expect(await l.specs.remove(idOf(file))).toEqual({ ok: false, error });
     expect(readdirSync(dirname(file))).toEqual(['rig.yaml']);
-    expect(await fail({ timedOut: true }).specs.remove(idOf(file))).toEqual({ ok: false, error: 'uncertain', kept: `${file}.removed` });
-    expect(readdirSync(dirname(file)).sort()).toEqual(['rig.yaml', 'rig.yaml.removed']);
+  });
+
+  it.each([
+    ['rig gives up after 5 s', { code: 1, stdout: '', stderr: 'The OpenRig daemon is slow to answer.' }],
+    ['Ledge gives up', { code: 1, stdout: '', stderr: '', timedOut: true }],
+    ['a success that is not seen', { code: 0, stdout: '{"ok":true}', stderr: '' }]
+  ])('%s and OpenRig deletes the file later: uncertain, and its text is kept', async (_what, answer) => {
+    const l = library({ before: args => (args[1] === 'remove' ? answer : undefined) }), file = put(join(l.specsDir, 'mine', 'rig.yaml'), TEAM);
+    expect(await l.specs.remove(idOf(file))).toEqual({ ok: false, error: 'uncertain', kept: `${file}.removed` });
+    unlinkSync(file);
+    expect(readFileSync(`${file}.removed`, 'utf8')).toBe(TEAM);
+    expect((await l.specs.list()).specs).toEqual([]);
+  });
+
+  it('a file that changes while it is kept is not removed: what was kept is no longer it', async () => {
+    let file = '', changed = false;
+    // The write of an editor, right after the copy was made.
+    const l = library({ io: { open: async path => { if (path === file && existsSync(`${file}.removed`) && !changed) { changed = true; writeFileSync(file, rigYaml('later')); } return realIo.open(path); } } });
+    file = put(join(l.specsDir, 'mine', 'rig.yaml'));
+    expect(await l.specs.remove(idOf(file))).toEqual({ ok: false, error: 'changed' });
+    expect(l.ran('remove')).toEqual([]);
+    expect(readdirSync(dirname(file))).toEqual(['rig.yaml']);
+    expect(readFileSync(file, 'utf8')).toBe(rigYaml('later'));
   });
 });

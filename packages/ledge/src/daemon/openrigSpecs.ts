@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { constants, readFileSync } from 'node:fs';
 import { copyFile, lstat, mkdir, open, readdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
-import { isAlias, isMap, isScalar, parse as parseYaml, parseDocument, visit, YAMLParseError } from 'yaml';
+import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { isAlias, isMap, isScalar, isSeq, parse as parseYaml, parseDocument, visit, YAMLParseError, type Document, type Scalar } from 'yaml';
 import { COORDINATOR_RIG, KERNEL_RIG, RigNameSchema, type OpenRigSpecDuplicated, type OpenRigSpecRemoved, type Project, type SpecCheck, type SpecDetail, type SpecEntry, type SpecGroup, type SpecList, type SpecPod } from '@ledge/protocol';
 import { renameRetry } from '../fs-retry.js';
 import { log } from '../log.js';
@@ -350,12 +350,28 @@ async function readCopy(io: SpecIo, file: string, alone: boolean, expired: () =>
 
 /** The keys of a rig spec that name a file beside it. */
 const BESIDE = new Set(['path', 'culture_file', 'compose_file']);
+/** The folders a spec's members start in, as written: the scalars of their `cwd`, one shared by several once. */
+function cwdsOf(doc: Document): Set<Scalar> {
+  const at = (v: unknown, key: string): unknown => { const x = isMap(v) ? v.get(key, true) : undefined; return isAlias(x) ? x.resolve(doc) : x; };
+  const items = (v: unknown): unknown[] => (isSeq(v) ? v.items.map(x => (isAlias(x) ? x.resolve(doc) : x)) : []);
+  return new Set(items(at(doc.contents, 'pods')).flatMap(p => items(at(p, 'members'))).map(m => at(m, 'cwd')).filter((c): c is Scalar => isScalar(c)));
+}
 /** A YAML of the copy, changed where it must be and nowhere else, so that its comments and its order stay. A `local:` path that leaves
- *  `root` (any one, when the spec is copied alone: null) becomes a `path:` one, absolute from `from`, the original's folder; `name`: the
- *  spec's new name. `depends`: the files and folders it names outside the copy. */
+ *  `root` (any one, when the spec is copied alone: null) becomes a `path:` one, absolute from `from`, the original's folder; one that leaves
+ *  it and comes back is written without that detour, which names the original's folder. With `name`, the text is the spec's own: it gets
+ *  that name, and its members' `cwd` follow the same rule, but for those only OpenRig resolves (`~`, `$VAR`, `${project:…}`). `depends`: the files and folders it names outside the copy. */
 function rewrite(text: string, from: string, root: string | null, name?: string): { text: string; depends: string[] } {
   if (tooDense(text)) throw new Refused('too_large');
   const doc = parseDocument(text, { logLevel: 'error', prettyErrors: false }), depends: string[] = [], edits: Array<{ at: number; end: number; by: string }> = [];
+  // A block's range holds its last line end.
+  const put = (node: { type?: string; range?: [number, number, number] | null }, by: string) => { edits.push({ at: node.range![0], end: node.range![1], by: `${by}${node.type?.startsWith('BLOCK') ? '\n' : ''}` }); };
+  /** Where `path` leads when it is outside the copy, or how to write it from inside when it needs to be; null when it stays as it is. */
+  const moved = (path: string): { out: string } | { inside: string } | null => {
+    const target = resolve(from, path);
+    if (root === null ? target !== from : !under(target, root)) return { out: target };
+    const inside = relative(from, target) || '.';
+    return normalize(path).replace(/(?<=.)\/$/, '') === inside ? null : { inside };
+  };
   // One of the folder's other files that does not parse is copied as it is: OpenRig does not read it either.
   if (doc.errors.length > 0) { if (name === undefined) return { text, depends }; throw new Refused('unreadable'); }
   visit(doc, {
@@ -366,17 +382,25 @@ function rewrite(text: string, from: string, root: string | null, name?: string)
     Scalar(key, node) {
       const [, kind, path] = key !== 'key' && node.range && typeof node.value === 'string' ? /^(local|path):(\S.*)$/.exec(node.value) ?? [] : [];
       if (!path) return;
-      const target = kind === 'path' ? path : resolve(from, path);
-      if (kind === 'local' && root !== null && under(target, root)) return;
-      depends.push(target);
-      if (kind === 'local') edits.push({ at: node.range![0], end: node.range![1], by: `${JSON.stringify(`path:${target}`)}${node.type?.startsWith('BLOCK') ? '\n' : ''}` });
+      const to = kind === 'path' ? { out: path } : moved(path);
+      if (!to) return;
+      if ('out' in to) depends.push(to.out);
+      if (kind === 'local') put(node, JSON.stringify('out' in to ? `path:${to.out}` : `local:${to.inside}`));
     }
   });
   if (name !== undefined) {
-    const map = doc.contents, written = isMap(map) ? map.items.find(p => isScalar(p.key) && p.key.value === 'name')?.value as { range?: [number, number, number] } | null | undefined : undefined;
+    for (const node of cwdsOf(doc)) {
+      const cwd = node.value;
+      if (typeof cwd !== 'string' || !node.range || !cwd.trim() || isAbsolute(cwd) || cwd.startsWith('~') || cwd.includes('$')) continue;
+      const to = moved(cwd);
+      if (!to) continue;
+      if ('out' in to) depends.push(to.out);
+      put(node, JSON.stringify('out' in to ? to.out : to.inside));
+    }
+    const map = doc.contents, written = isMap(map) ? map.items.find(p => isScalar(p.key) && p.key.value === 'name')?.value as { type?: string; range?: [number, number, number] } | null | undefined : undefined;
     if (!isMap(map) || !map.range) throw new Refused('unreadable');
     const by = JSON.stringify(name), at = map.range[0];
-    if (written?.range) edits.push({ at: written.range[0], end: written.range[1], by: text[written.range[0] - 1] === ':' ? ` ${by}` : by });
+    if (written?.range) put(written, text[written.range[0] - 1] === ':' ? ` ${by}` : by);
     else if (map.flow) edits.push({ at: at + 1, end: at + 1, by: `name: ${by}, ` });
     else edits.push({ at, end: at, by: `name: ${by}\n` });
   }
@@ -698,27 +722,34 @@ export function createSpecs(deps: {
     // By its library id: `rig specs remove` takes a name too, which another spec may have.
     const all = json(ls.stdout), entry = (Array.isArray(all) ? all : []).map(obj).find(e => e.kind === 'rig' && e.resolvedSourcePath === path && specSource(e.sourceType) === 'user'), listed = str(entry?.id);
     if (!listed || !/^[0-9a-f]{16}$/.test(listed)) throw new Refused('not_listed');
-    const kept = await inOwn(async files => {
-      await files.lstat(path);
+    const kept = await inOwn(async () => {
       for (let n = 1; ; n++) {
         const to = `${path}.removed${n > 1 ? `-${n}` : ''}`;
         try { await copyFile(path, to, constants.COPYFILE_EXCL); return to; } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || n >= 100) throw e; }
       }
     });
+    const same = await inOwn(async files => {
+      const f = await files.open(path).catch(() => null);
+      try { return (await f?.bytes(DUPLICATE_MAX_BYTES))?.equals(await readFile(kept)) === true; } finally { await f?.close().catch(() => undefined); }
+    });
+    if (!same) { await rm(kept, { force: true }); throw new Refused('changed'); }
     const r = await run(['specs', 'remove', listed, '--json'], RIG_MS), there = await isThere(path).catch(() => null);
     if (there === false) { checks.delete(id); log(`openrig: spec ${name} taken out of the library, kept as ${kept}`); return { ok: true, kept }; }
     log(`openrig: rig specs remove ${name} failed: ${failure(r)}`);
-    // OpenRig may still delete the file: the copy stays.
-    if (there === null || r.timedOut) return { ok: false, error: 'uncertain', kept };
+    // The copy goes only when OpenRig surely deleted nothing and will not: it refused, or was not asked. `rig` itself gives up after 5 s,
+    // with a plain failure, while OpenRig may still do what it received.
+    const nothing = obj(json(r.stdout)).ok === false || r.code === null || (!r.timedOut && /daemon not running/i.test(`${r.stdout}${r.stderr}`));
+    if (there === null || !nothing) return { ok: false, error: 'uncertain', kept };
     await rm(kept, { force: true });
-    return { ok: false, error: r.code === 0 ? 'failed' : said(r) };
+    return { ok: false, error: said(r) };
   }
 
   /** The list under way, shared by those who ask for it meanwhile with the same setting. */
   let listing: { search: boolean; list: Promise<SpecList> } | undefined;
 
   return {
-    duplicate: async (id, name) => (RigNameSchema.safeParse(name).success ? gesture(`the copy as ${name}`, () => duplicate(id, name)) : { ok: false, error: 'invalid_name' }),
+    // A folder of one of the `SKIPPED` names is never entered by OpenRig's library, nor by Ledge's list.
+    duplicate: async (id, name) => (RigNameSchema.safeParse(name).success && !SKIPPED.has(name) ? gesture(`the copy as ${name}`, () => duplicate(id, name)) : { ok: false, error: 'invalid_name' }),
     remove: id => gesture('a removal', () => remove(id)),
     list() {
       const search = searchRepos;

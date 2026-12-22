@@ -42,8 +42,8 @@ Anti-goals
 
 As the mockup draws it, with these differences (*calls*):
 - **Vérifier** shows the stages and OpenRig's errors and warnings; no list of passed checks, since OpenRig does not give one.
-- **Retirer** says that the spec leaves the library and that its files stay in their folder: that is what OpenRig does. Only for specs
-  under `~/.openrig/specs`.
+- **Retirer** says that the spec leaves the library, that its text is kept as `rig.yaml.removed` and that the rest of its folder stays.
+  OpenRig itself deletes the spec's YAML and nothing else: Ledge keeps that copy first. Only for specs under `~/.openrig/specs`.
 - **A gap** needs two known values: a model OpenRig does not know is not a gap. A model or an access already set and waiting for the next
   resume reads « à sa prochaine reprise ». Seats are compared by role and count, so a second developer added on purpose is one « siège
   en trop », never checked in advance.
@@ -73,8 +73,8 @@ says to look at the team, never that it failed.
 Aligning: models by `rig seat set-model`, access by the stored policy, a missing seat added, a seat too many removed with
 `--fallback` to a live seat (the coordinator, else one the owner picks) so that its open tasks move; no live seat, no removal.
 
-Duplicating: the folder is copied under `~/.openrig/specs/<name>` with its roles; a `local:` path that leaves the folder becomes absolute, and
-the dialog says that the copy still depends on it; links are refused, 5 MB and 500 files at most, as for roles.
+Duplicating: the folder is copied under `~/.openrig/specs/<name>` with its roles; a `local:` path or a seat's `cwd` that leaves the folder becomes
+absolute, and the dialog says that the copy still depends on it; links are refused, 5 MB and 500 files at most, as for roles.
 
 Wire: new messages behind the capability `openrigSpecs`; `openrig.launch` gains an optional spec id, sent only to a daemon that has the
 capability. An older Ledge keeps the « Rôles » content, with the drawn « trop ancien » notice.

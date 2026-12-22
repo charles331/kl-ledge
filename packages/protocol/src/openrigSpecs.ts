@@ -82,8 +82,10 @@ export type OpenRigSpecSearched = z.infer<typeof OpenRigSpecSearchedSchema>;
 /** Copies a team spec with its folder into the owner's library on that machine, under `name`, which no spec there may have. */
 export const OpenRigSpecDuplicateSchema = z.object({ type: z.literal('openrig.specDuplicate'), ...ask, id: SpecIdSchema, name: RigNameSchema });
 export type OpenRigSpecDuplicate = z.infer<typeof OpenRigSpecDuplicateSchema>;
-/** `specId`: the copy's id in the list; `path`: its folder; `depends`: what it still names outside that folder, absolute paths.
- *  `error`: `unknown_spec`, `not_a_rig_spec` (an agent's), `unreadable`, `invalid_name`, `exists` (a spec or a folder has that name),
+/** `specId`: the copy's id in the list; `path`: its folder; `depends`: what it still names outside that folder (roles, folders its seats
+ *  start in), absolute paths.
+ *  `error`: `unknown_spec`, `not_a_rig_spec` (an agent's), `unreadable`, `invalid_name` (also `build`, `dist` and the like, which
+ *  OpenRig's library does not enter), `exists` (a spec or a folder has that name),
  *  `link` (its folder holds a link or a special file), `too_large` (over 5 MB, 500 files or 500 folders, or a YAML too big to read),
  *  `needs_files` (a file alone in a library that names others beside it), `not_read` (its folder does not answer), `busy`,
  *  `daemon_stopped`, `not_installed`, `failed`, the fleet's `offline` / `outdated` / `uncertain`, or what `rig` said. */
@@ -95,7 +97,7 @@ export const OpenRigSpecRemoveSchema = z.object({ type: z.literal('openrig.specR
 export type OpenRigSpecRemove = z.infer<typeof OpenRigSpecRemoveSchema>;
 /** `kept`: where the spec's text is now, beside the rest of its folder, which stays (OpenRig itself deletes the spec's file).
  *  `error`: `unknown_spec`, `not_a_rig_spec` (an agent's), `not_yours` (not under `~/.openrig/specs`), `not_listed` (OpenRig does not
- *  know it, as when it does not parse), `not_read`, `busy`, `daemon_stopped`, `not_installed`, `uncertain` (OpenRig did not answer in
- *  time and may still do it), `failed`, the fleet's, or what `rig` said. */
+ *  know it, as when it does not parse), `changed` (its file was written meanwhile), `not_read`, `busy`, `daemon_stopped`, `not_installed`,
+ *  `uncertain` (OpenRig may have done it or may still do it: `kept` is there), `failed`, the fleet's, or what `rig` said. */
 export const OpenRigSpecRemovedSchema = z.object({ type: z.literal('openrig.specRemoved'), ...answer, ok: z.boolean(), kept: z.string().optional(), error: z.string().optional() });
 export type OpenRigSpecRemoved = z.infer<typeof OpenRigSpecRemovedSchema>;
