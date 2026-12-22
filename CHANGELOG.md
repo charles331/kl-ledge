@@ -9,7 +9,7 @@ Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 ### À lire avant de mettre à jour depuis la 0.82.2 ou avant
 
 - **Si tu as démarré OpenRig depuis Ledge, cette mise à jour arrête son daemon une dernière fois.** Il tournait dans le service de Ledge, et c'est la version déjà installée qui fait la mise à jour. Tes agents restent ouverts dans leurs terminaux, mais les équipes ne reçoivent plus ni messages ni tâches tant qu'OpenRig est arrêté.
-- **Pour le relancer, démarre OpenRig depuis Ledge** (le bouton de démarrage d'OpenRig), ou lance `rig daemon start`. Il tourne alors dans son propre service, `openrig-daemon.service`, et les mises à jour suivantes ne l'arrêtent plus. Pour éviter la coupure, arrête OpenRig avant la mise à jour et redémarre-le depuis Ledge juste après.
+- **Pour le relancer, démarre OpenRig depuis Ledge** (le bouton de démarrage d'OpenRig), ou lance `systemctl --user start openrig-daemon.service`. Il tourne alors dans son propre service, et les mises à jour suivantes ne l'arrêtent plus. Pour choisir le moment de la coupure, arrête OpenRig avant la mise à jour et redémarre-le depuis Ledge juste après.
 
 ### Corrections
 
