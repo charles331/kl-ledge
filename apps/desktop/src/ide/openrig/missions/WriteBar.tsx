@@ -3,7 +3,7 @@ import type { DaemonClient } from '@ledge/fleet';
 import { sendNote } from '@ledge/fleet/openrigBoard';
 import { useI18n } from '../../../i18n/lang';
 import { useErrorText } from './errorText';
-import { seatLabels, seatName } from './model';
+import { newId, seatLabels, seatName } from './model';
 import { waits } from './Need';
 
 /**
@@ -65,6 +65,9 @@ function Told({ said }: { said: { ok: boolean; text: string } | null }): JSX.Ele
   return <><p className={said?.ok ? 'orb-told orb-ok' : 'orb-quiet'} role="status">{said?.ok ? said.text : ''}</p>{said && !said.ok && <p className="orb-told orb-err" role="alert">{said.text}</p>}</>;
 }
 
+/** The relaunches that may have gone, by their card and words: sent again, even from a panel opened anew, one keeps its id and makes no second row. */
+const unsure = new Map<string, string>();
+
 /** « Relancer » on a delivered or archived card (docs/mockups/ledge-openrig-board-archive.md): a new request linked to this one, in the
  *  look of the write bar. */
 export function RelaunchBar({ client, machine, cardId, onSent }: { client: DaemonClient; machine: string; cardId: string; onSent(): void }): JSX.Element {
@@ -80,7 +83,11 @@ export function RelaunchBar({ client, machine, cardId, onSent }: { client: Daemo
     if (!words || flying.current) return;
     flying.current = true;
     setBusy(true); setSaid(null);
-    const r = await sendNote(client, machine, { qitemId: cardId, mode: 'relaunch', text: words });
+    const key = JSON.stringify([machine, cardId, words]), id = unsure.get(key) ?? newId();
+    unsure.set(key, id);
+    const r = await sendNote(client, machine, { qitemId: cardId, mode: 'relaunch', text: words, id });
+    // OpenRig refuses the id of a row that went to another agent since: the next click is a new relaunch.
+    if (r.ok || r.error === 'refused') unsure.delete(key);
     flying.current = false;
     setBusy(false);
     setSaid(r.ok ? { ok: true, text: m.sent } : { ok: false, text: m.failed(errorText(r.error)) });

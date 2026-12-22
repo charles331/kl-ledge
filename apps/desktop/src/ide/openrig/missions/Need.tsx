@@ -10,7 +10,7 @@ import { cls } from '../../../shell/cls';
 import { useAge } from './Card';
 import { DeniedNeed, deniedOnCard } from './Denied';
 import { useErrorText } from './errorText';
-import { decidable, exactAction, isPermissionAsk, permissionOptions, QUIET_MS, seatName, SHELL } from './model';
+import { decidable, exactAction, isPermissionAsk, permissionOptions, QUIET_MS, runnerRequest, seatName, SHELL } from './model';
 import { useLostFocus } from './useLostFocus';
 import { usePrompt, type Prompt } from './usePrompt';
 
@@ -19,25 +19,27 @@ interface Draft { open: boolean; text: string }
 const NO_DRAFT: Draft = { open: false, text: '' };
 type OpenSeat = (seat: string) => (() => void) | undefined;
 /** Whether what is shown takes an answer: not while another goes, nor right after it took the place of another. */
-interface Guard { off: boolean; live(): boolean }
+interface Guard { off: boolean; live(): boolean; /** It took the place of another, and now takes an answer. */ ready: boolean }
 
 /** Whether the panel's head has a block that says what the card waits on: the summary is then the agent's last word, and nothing is said twice. */
 export const asksYou = (card: BoardCard, asks: readonly HumanAsk[]): boolean =>
   (card.column === 'mine' && (card.kind === 'permission' || card.asks.some(id => asks.some(a => a.id === id)))) || ((card.kind === 'stalled' || card.kind === 'unclaimed') && !card.sent);
 
 /** A decision that comes in the place of another takes no answer for QUIET_MS. Kept above the blocks, which each have their own state:
- *  the second click of a double click lands on the next one, drawn where the first was. */
+ *  the second click of a double click lands on the next one, drawn where the first was. Its clock only goes forward, whatever the machine's
+ *  own does. */
 function useGuard(key: string | null): Guard {
   const last = useRef(key), until = useRef(0);
   const [, again] = useState(0);
-  if (key !== last.current) { last.current = key; if (key !== null) until.current = Date.now() + QUIET_MS; }
+  if (key !== last.current) { last.current = key; if (key !== null) until.current = performance.now() + QUIET_MS; }
   useEffect(() => {
-    const left = until.current - Date.now();
+    const left = until.current - performance.now();
     if (left <= 0) return;
     const timer = setTimeout(() => again(n => n + 1), left + 20);
     return () => clearTimeout(timer);
   }, [key]);
-  return { off: Date.now() < until.current, live: () => Date.now() >= until.current };
+  const live = () => performance.now() >= until.current;
+  return { off: !live(), live, ready: key !== null && until.current > 0 && live() };
 }
 /** The first question of an ask still without an answer, choices that just went included. */
 const unanswered = (ask: HumanAsk, recorded: ReadonlySet<string>) => ask.questions.filter(q => !q.answer && !recorded.has(`${ask.id}:${q.id}`));
@@ -79,8 +81,8 @@ export function Need({ client, machine, card, asks, session, perTask, answer, op
   const open = listed.filter(a => !ended.has(a.id) && !(a.questions.length > 0 && a.questions.every(q => q.answer))).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   // The ask leaves the list before the card moves: until then, the card still names it.
   const answered = card.asks.filter(id => ended.get(id) === 'sent');
-  // The agent's own prompt, unless the queue has that very request.
-  const queued = [...listed, ...answered.map(id => seen.current.get(id)!)].some(a => isPermissionAsk(a, oldCard) && a.from.seat === card.holder?.seat);
+  // The agent's own prompt, unless the queue has that very request, or the card of an older daemon waits on the queue's question.
+  const queued = [...listed, ...answered.map(id => seen.current.get(id)!)].some(a => a.from.seat === card.holder?.seat && (isPermissionAsk(a, oldCard) || (!perTask && card.waitsOn?.qitemId === a.id)));
   // #196: a refusal of the auto mode is no request on that screen. It is settled in the session, so like any such permission it holds
   // back nothing that waits behind it; the board gives it once it is the oldest wait, with the seat's own ask under it when there is one.
   const refused = card.column === 'mine' && card.holder ? card.denied : undefined;
@@ -101,6 +103,11 @@ export function Need({ client, machine, card, asks, session, perTask, answer, op
   const gone = [...seen.current.values()].filter(a => a !== now && !open.includes(a) && ended.get(a.id) !== 'sent' && (!!draftOf(a.id).text.trim() || (lone && a.id === current.current)));
   const guard = useGuard(screenFirst && pending ? `screen:${pendingKey(pending)}` : now ? `ask:${now.id}:${unanswered(now, recorded)[0]?.id ?? ''}` : silent && !wake.sent ? 'wake' : null);
   const sent = !now && !screenFirst ? card.sent : undefined;
+  // The queue shows a shell command by its text alone: the agent's hook knows when that is not all of the request (outside the sandbox).
+  const partial = (a: HumanAsk): boolean => {
+    const p = perTask && a.from.seat === card.holder?.seat ? session?.pending : undefined;
+    return !!p && p.source === 'hook' && p.tool === SHELL && !p.whole && p.text === exactAction(a)?.text;
+  };
   const settled = (id: string) => (unsure.has(id) ? m.maybeSent : t.asks.already);
 
   // A held key repeats: its repeats answer nothing, neither this decision nor the next.
@@ -109,10 +116,11 @@ export function Need({ client, machine, card, asks, session, perTask, answer, op
     <div ref={box} className="orb-needs" onKeyDown={keys}>
       {/* It is there before its text, so that a screen reader says what the block just became. */}
       <p role="status" className="visually-hidden">{justSent ? m.sent : sent ? `${m.sentLabels[sent.what]} · ${seatName(sent.seat)}. ${m.notResumed}` : gone.length > 0 ? settled(gone[0]!.id) : ''}</p>
+      <p role="status" className="visually-hidden">{guard.ready ? m.active : ''}</p>
       {refused && <Notice className="stall dn-block" refocus={refocus}><DeniedNeed d={refused} seat={card.holder!.seat} asked={!deniedOnCard(card) || open.some(a => a.from.seat === card.holder!.seat)} open={openSeat(card.holder!.seat)} /></Notice>}
       {screenFirst && <PromptNeed key={session?.pending ? pendingKey(session.pending) : 'none'} card={card} session={session} prompt={prompt} guard={guard} openSeat={openSeat} refocus={refocus} />}
       {[...gone, ...(now ? [now] : [])].map(a => (
-        <AskNeed key={a.id} ask={a} permission={isPermissionAsk(a, oldCard)} gone={a === now ? null : settled(a.id)} left={unanswered(a, recorded)} draft={draftOf(a.id)} guard={guard} openSeat={openSeat} refocus={refocus}
+        <AskNeed key={a.id} ask={a} permission={isPermissionAsk(a, oldCard)} partial={partial(a)} gone={a === now ? null : settled(a.id)} left={unanswered(a, recorded)} draft={draftOf(a.id)} guard={guard} openSeat={openSeat} refocus={refocus}
           onDraft={d => setDrafts(was => new Map(was).set(a.id, d))}
           answer={async x => { setFlying(a.id); try { return await answer(a.id, x); } finally { setFlying(null); } }}
           onRecorded={q => setRecorded(was => new Set(was).add(`${a.id}:${q}`))} onUnsure={() => setUnsure(was => new Set(was).add(a.id))}
@@ -166,8 +174,8 @@ const Command = ({ text, tool }: { text: string; tool?: string | undefined }): J
 );
 
 /** A question or a permission OpenRig keeps for the person, answered with `openrig.answer`. */
-function AskNeed({ ask, permission, gone, left, draft, guard, openSeat, refocus, onDraft, answer, onRecorded, onUnsure, onEnd }: {
-  ask: HumanAsk; permission: boolean; /** Why nothing can be sent any more (settled elsewhere, or an answer that may have gone); null while it waits. */ gone: string | null;
+function AskNeed({ ask, permission, partial, gone, left, draft, guard, openSeat, refocus, onDraft, answer, onRecorded, onUnsure, onEnd }: {
+  ask: HumanAsk; permission: boolean; /** Its action is not all of the request. */ partial: boolean; /** Why nothing can be sent any more (settled elsewhere, or an answer that may have gone); null while it waits. */ gone: string | null;
   /** Its questions without an answer. */ left: HumanAsk['questions']; draft: Draft; guard: Guard; openSeat: OpenSeat; refocus(): void;
   onDraft(d: Draft): void; answer(a: HumanAnswer): Promise<OpenRigAnswered>; onRecorded(questionId: string): void; onUnsure(): void; onEnd(end: 'sent' | 'already'): void;
 }): JSX.Element {
@@ -183,12 +191,14 @@ function AskNeed({ ask, permission, gone, left, draft, guard, openSeat, refocus,
 
   const several = ask.questions.length > 1;
   const q = left[0] ?? ask.questions[0];
-  const action = useMemo(() => (permission ? exactAction(ask) : null), [permission, ask]);
+  const runner = permission ? runnerRequest(ask) : null;
+  const action = useMemo(() => (permission && runner === null ? exactAction(ask) : null), [permission, runner, ask]);
+  const whole = !!action?.whole && !partial;
   // An action that is not all there cannot be answered from here.
-  const unread = permission && !action?.whole;
+  const unread = permission && runner === null && !whole;
   // All that is known of it is then in view.
   const [details, setDetails] = useState(unread);
-  const text = q?.question ?? ask.summary;
+  const text = runner ?? q?.question ?? ask.summary;
   const body = ask.body === ask.summary || ask.body === text ? '' : ask.body;
   // The question is what the block says; what the summary adds to it is with the rest.
   const about = ask.summary === text ? '' : ask.summary;
@@ -210,7 +220,7 @@ function AskNeed({ ask, permission, gone, left, draft, guard, openSeat, refocus,
   };
   const words = draft.text.trim();
   const sendWords = () => { if (words) void send(ask.kind === 'parked' ? { kind: 'resolve', text: words } : { kind: 'words', text: words }); };
-  const options = !q || gone || unread ? [] : permission ? permissionOptions(q.options).map(o => ({ ...o, label: '', title: undefined })) : q.options.map(o => ({ id: o.id, label: o.label, as: null, title: o.recommended ? a.recommendedBy(seatName(ask.from.seat)) : undefined }));
+  const options = !q || gone || unread ? [] : permission ? permissionOptions(q.options).filter(o => runner === null || o.as === 'refuse').map(o => ({ ...o, label: '', title: undefined })) : q.options.map(o => ({ id: o.id, label: o.label, as: null, title: o.recommended ? a.recommendedBy(seatName(ask.from.seat)) : undefined }));
   const first = permission ? options.find(o => o.as === 'allow')?.id : (q?.options.find(o => o.recommended) ?? q?.options[0])?.id;
   // With no choice to press, the field is the answer.
   const free = !permission && !q?.options.length;
@@ -223,11 +233,12 @@ function AskNeed({ ask, permission, gone, left, draft, guard, openSeat, refocus,
     <Notice className={cls('orb-ask', gone && 'sent')} refocus={refocus}>
       <b>{permission ? m.permissionNeeded : ask.goalId ? m.kinds.team_choice : m.kinds.question}</b> · <Agent seat={ask.from.seat} openSeat={openSeat} />
       <div className="orb-q">{text}</div>
-      {action?.whole && <Command text={action.text} tool={action.tool} />}
+      {action && whole && <Command text={action.text} tool={action.tool} />}
       {unread && !gone && <span className="orb-note">{m.unknownCommand}</span>}
+      {runner !== null && !gone && <span className="orb-note">{options.length ? m.runnerCommand : m.runnerOnly}</span>}
       {action?.masked && !gone && <span className="orb-note">{m.maskedCommand}</span>}
       {gone && <span className="orb-note">{gone}</span>}
-      {!gone && !free && !unread && (
+      {!gone && !free && !unread && !(permission && options.length === 0) && (
         <Choices key={q?.id} refocus={refocus}>
           {options.map(o => (
             <button key={`${q!.id}:${o.id}`} type="button" className={o.id === first ? 'p' : ''} title={o.title} {...idle} onClick={() => void send({ kind: 'choice', questionId: q!.id, optionId: o.id })}>

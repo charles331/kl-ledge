@@ -86,10 +86,16 @@ const reads = (o: AskOption, as: RegExp): boolean => as.test(o.id) || as.test(o.
 /** OpenRig's id for the question of a permission prompt. */
 const PERMISSION_QUESTION = 'permission';
 /** Whether an ask is a permission: OpenRig says so by its question. For a daemon that does not know the rows, its card (`older`) says it too,
- *  with a yes and a no to choose from; elsewhere that would take another agent's plain question for one. */
+ *  with a yes and a no to choose from and an action quoted: elsewhere that would take a plain question for one, and leave it unanswerable. */
 export function isPermissionAsk(ask: HumanAsk, older: Pick<BoardCard, 'kind'> | null): boolean {
   return ask.questions.some(q => q.id === PERMISSION_QUESTION)
-    || (older?.kind === 'permission' && ask.questions.some(q => q.options.some(o => reads(o, ALLOW)) && q.options.some(o => reads(o, DENY))));
+    || (older?.kind === 'permission' && ask.questions.some(q => q.options.some(o => reads(o, ALLOW)) && q.options.some(o => reads(o, DENY))) && exactAction(ask) !== null);
+}
+/** A permission an agent asked through OpenRig's runner (ACP), as the agent described it: no exact action is known, no terminal shows it, and
+ *  only its ask on the queue takes the answer. The first line says it, before any text of the agent's (runner-permissions.js 0.8.1). */
+export function runnerRequest(ask: Pick<HumanAsk, 'body' | 'summary'>): string | null {
+  if (!/^[^\n]*'s agent asks permission for one tool call\b/.test(ask.body)) return null;
+  return /^- \*\*Tool call:\*\* ([\s\S]+?), as the agent described it\.$/m.exec(ask.body)?.[1] ?? ask.summary;
 }
 /** What a permission offers here: allow once, then refuse, and nothing else (the owner's decision): not one that is for good, nor any other. */
 export function permissionOptions(options: readonly AskOption[]): Array<{ id: string; as: 'allow' | 'refuse' }> {
@@ -129,6 +135,8 @@ export function recipientsOf(x: { card: BoardCard; tasks: readonly CardTask[]; a
   return [...all].filter(s => { const p = x.pending(s); return !stuck.has(s) && !(p && p.kind !== 'question'); });
 }
 
+/** An id for what the person sends, kept for its retries. */
+export const newId = (): string => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
 /** The person's own address on OpenRig's rows. */
 export const PERSON = 'ledge@external';
 /** One line of a card's « Historique »: a note, a question to the person, their answer, a row given to a seat, or a row moved to another

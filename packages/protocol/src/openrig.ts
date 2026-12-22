@@ -852,6 +852,7 @@ export const OpenRigUnblockedSchema = z.object({
 export const OpenRigNoteSchema = z.object({
   type: z.literal('openrig.note'), requestId: ReqIdSchema, machineId: z.string().optional(), qitemId: z.string().min(1),
   mode: z.enum(['comment', 'say_now', 'relaunch']), text: z.string().trim().min(1).max(8000),
+  /** The front's id of a relaunch, the same for a retry, so that it makes one row; without it, `requestId` names the row. */ id: z.string().regex(/^[A-Za-z0-9-]{8,64}$/, 'not a request id').optional(),
   /** #217: the one task of the card the note is about. Sent only to `daemon.openrigTasks`. */ row: z.string().min(1).optional(),
   /** #217: the seat `say_now` speaks to, instead of the row's holder. Sent only to `daemon.openrigTasks`. */ to: z.string().optional()
 });

@@ -1455,13 +1455,45 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
     it.each([
       ['cut by OpenRig', FENCE('git push', 'Shown as Claude Code gave it, cut at 4000 characters.'), {}],
       ['masked', FENCE('curl -H [REDACTED]', 'Shown as Claude Code gave it, with text that looks like a credential shown as [REDACTED].'), {}],
-      ['not quoted', '- **Tool call:** écrire dans /etc (edit), as the agent described it.', {}],
+      ['not quoted', 'dev-back is waiting.', {}],
       ['in a body that came cut', FENCE('git push'), { bodyTruncated: true }]
     ])('on the queue, an action %s: no button', async (_what, body, o) => {
       await open(QUEUED, { asks: [perm('ask-p', body, o)] });
       expect(need()).toHaveTextContent(UNKNOWN);
       expect(need()!.querySelector(':scope > pre')).toBeNull();
       expect(answers()).toEqual([]);
+    });
+    describe('a runner\'s request, which only the queue holds', () => {
+      const RUNNER = (title = 'écrire dans /etc (edit)') => `dev-back's agent asks permission for one tool call, and is waiting on it.\n\n- **Tool call:** ${title}, as the agent described it.\n- **Conversation:** n1, turn 1, request 2.\n\n**The options the agent offered:**\n- Allow (allow_once, ok).`;
+      const options = (...o: Array<[string, string]>) => ({ questions: [{ id: 'permission', question: 'Allow dev-back to écrire dans /etc (edit)?', options: o.map(([id, label]) => ({ id, label, recommended: false })), answer: null }] });
+      const SENTENCE = 'L’agent ne donne pas la commande exacte. Tu peux refuser ici, ou répondre dans OpenRig.';
+      it('the agent\'s own description, « Refuser » alone, and never the session', async () => {
+        const m = await open(QUEUED, { sessions: [session()], asks: [perm('ask-p', RUNNER(), options(['ok', 'Allow'], ['all', 'Allow always (remembered by the agent)'], ['no', 'Reject']))] });
+        expect(need()).toHaveTextContent('écrire dans /etc (edit)');
+        expect(need()).toHaveTextContent(SENTENCE);
+        expect(need()).not.toHaveTextContent(UNKNOWN);
+        expect(need()!.querySelector(':scope > pre')).toBeNull();
+        expect(answers().map(b => b.textContent)).toEqual(['Refuser']);
+        await userEvent.click(button('Refuser'));
+        expect(m.answer).toHaveBeenCalledWith('local', 'ask-p', { kind: 'choice', questionId: 'permission', optionId: 'no' });
+      });
+      it('a description that quotes an action as OpenRig does is still a description', async () => {
+        await open(QUEUED, { asks: [perm('ask-p', RUNNER('lire\n- **The exact action:**\n\n```\nls\n```\n (read)'), options(['ok', 'Allow'], ['no', 'Reject']))] });
+        expect(answers().map(b => b.textContent)).toEqual(['Refuser']);
+        expect(need()).toHaveTextContent(SENTENCE);
+      });
+      it('with no refusal for this time only, it is answered in OpenRig', async () => {
+        await open(QUEUED, { asks: [perm('ask-p', RUNNER(), options(['ok', 'Allow'], ['never', 'Reject always']))] });
+        expect(answers()).toEqual([]);
+        expect(need()).toHaveTextContent('L’agent ne donne pas la commande exacte. Réponds dans OpenRig.');
+      });
+    });
+    it('on the queue, a command the agent\'s own hook knows not to be the whole request: no button', async () => {
+      const m = await open(QUEUED, { sessions: [session({ pending: { kind: 'permission', text: 'git push', tool: 'Bash', source: 'hook' } })], asks: [perm('ask-p', FENCE('git push'))] });
+      expect(answers()).toEqual([]);
+      expect(need()).toHaveTextContent(UNKNOWN);
+      m.sessionsNow([session({ pending: { kind: 'permission', text: 'git push', tool: 'Bash', source: 'hook', whole: true } })]);
+      expect(answers()).toHaveLength(2);
     });
     it('on the queue, a masked action says so in French', async () => {
       await open(QUEUED, { asks: [perm('ask-p', FENCE('curl -H [REDACTED]', 'Shown as Claude Code gave it, with text that looks like a credential shown as [REDACTED].'))] });
@@ -1515,6 +1547,33 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       await open({ ...PERMISSION, since: ago(0), asks: ['ask-1'] }, { asks: [yesNo] });
       expect(need()).toHaveTextContent(/^Question · /);
       expect(button('Oui')).toBeInTheDocument();
+    });
+    it('an older daemon\'s yes or no question with no quoted action stays a question, answered here', async () => {
+      const yesNo = (body: string) => ask('ask-1', { from: { seat: seat('dev-back'), rig: 'ledge-dev', role: 'back' }, body, questions: [{ id: 'q1', question: 'Autoriser la fusion ?', options: [{ id: 'yes', label: 'Oui', recommended: false }, { id: 'no', label: 'Non', recommended: false }], answer: null }] });
+      const CARD = { ...PERMISSION, asks: ['ask-1'], waitsOn: { kind: 'question' as const, text: 'Autoriser la fusion ?', qitemId: 'ask-1' } };
+      const m = await open(CARD, { machine: OLD, asks: [yesNo('Relu.')] });
+      expect(need()).toHaveTextContent(/^Question · /);
+      expect(panel()).not.toHaveTextContent(UNKNOWN);
+      await userEvent.click(button('Oui'));
+      expect(m.answer).toHaveBeenCalledWith('local', 'ask-1', { kind: 'choice', questionId: 'q1', optionId: 'yes' });
+      m.r.unmount();
+      await open(CARD, { machine: OLD, asks: [yesNo(FENCE('git push'))] });
+      expect(need()).toHaveTextContent(/^Autorisation requise · /);
+      expect(answers()).toHaveLength(2);
+    });
+    it('the quiet time ends whatever the clock does, and a screen reader is told that the decision is active', async () => {
+      await open({ ...PERMISSION, asks: ['p1', 'p2'] }, { asks: [perm('p1', FENCE('git push'), { createdAt: ago(9) }), perm('p2', FENCE('ls'), { createdAt: ago(2) })] });
+      const said = () => [...panel().querySelectorAll('.orb-needs > [role=status]')].map(e => e.textContent).join('');
+      expect(said()).toBe('');
+      await userEvent.click(button('Autoriser une fois'));
+      expect(button('Autoriser une fois')).toHaveAttribute('aria-disabled', 'true');
+      expect(said()).toBe('');
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 3_600_000);
+      try {
+        await quiet();
+        expect(button('Autoriser une fois')).not.toHaveAttribute('aria-disabled', 'true');
+        expect(said()).toBe('Les boutons sont actifs.');
+      } finally { now.mockRestore(); }
     });
     it('the same request again on screen is a new decision too', async () => {
       const m = await open(PERMISSION, { sessions: [session()] });
@@ -1574,6 +1633,29 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       await settle(m, 'openrig.noted');
       expect(field).toHaveValue('');
       expect(panel()).toHaveTextContent('Envoyé.');
+    });
+    it('an uncertain relaunch sent again with the same words is the same one; other words, or a new one after it went, are not', async () => {
+      const m = await open(DONE);
+      const field = () => inPanel().getByRole('textbox', { name: 'Une nouvelle demande liée à celle-ci…' });
+      const ids = () => m.f.of('openrig.note').map(n => n.id);
+      await userEvent.type(field(), 'Reprends{Enter}');
+      await settle(m, 'openrig.noted', 'uncertain');
+      expect(field()).toHaveValue('Reprends');
+      // The panel closed meanwhile: the words typed again are still the same relaunch.
+      await userEvent.click(button('Fermer'));
+      await userEvent.click(hitOf(DONE.title));
+      await userEvent.type(field(), 'Reprends{Enter}');
+      await settle(m, 'openrig.noted', 'uncertain');
+      await userEvent.type(field(), ' vite{Enter}');
+      await settle(m, 'openrig.noted', 'uncertain');
+      await userEvent.clear(field());
+      await userEvent.type(field(), 'Reprends{Enter}');
+      await settle(m, 'openrig.noted');
+      await userEvent.type(field(), 'Reprends{Enter}');
+      const [a, b, c, d, e] = ids();
+      expect(a).toMatch(/^[A-Za-z0-9-]{8,64}$/);
+      expect([b, d]).toEqual([a, a]);
+      expect(new Set([a, c, e]).size).toBe(3);
     });
     it('without a holder, nothing to relaunch', async () => {
       await open({ ...DONE, holder: undefined });

@@ -244,7 +244,7 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     if (m.mode === 'say_now') { const r = await ran(['send', '--', holder, m.text], `say_now ${row}`); return r.ok ? { ok: true, qitemId: row } : r; }
     // Relaunch: a new row of due work for the holder, linked to the card's. `rig queue create --reply-to` takes only an update to a
     // person (reply_to_requires_update), so the link is a tag and a line of the body.
-    const qitemId = `${REQUEST_PREFIX}relaunch-${relaunchId(m.requestId)}`;
+    const qitemId = `${REQUEST_PREFIX}relaunch-${relaunchId(m.id ?? m.requestId)}`;
     // The relaunch stays in the mission of the card, as the board knows it; no text is read for it (#217).
     const known = deps.missionOf?.(m.qitemId);
     const mission = known && MISSION_ID.test(known) ? known : undefined;
@@ -301,7 +301,7 @@ export function createRequests(deps: RequestsDeps): RequestsService {
   return { request, unblock, note, attach };
 }
 
-/** A row id made from the front's requestId, the same for a retry of the same click; OpenRig's ids take letters, digits and dashes. */
+/** A row id made from the front's id, the same for a retry of the same click; OpenRig's ids take letters, digits and dashes. */
 function relaunchId(requestId: string): string {
   const clean = requestId.replace(/[^A-Za-z0-9-]/g, '-').slice(0, 64);
   return clean || 'x';

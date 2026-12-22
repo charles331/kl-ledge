@@ -1892,6 +1892,8 @@ export const en: Messages = {
         noRequest: 'No linked request.', noRequestLoose: 'No linked request: this task has no mission.',
         permissionNeeded: 'Permission needed', allowOnce: 'Allow once', refuse: 'Deny',
         unknownCommand: 'The exact command is not known here. Open the session to read it and answer.',
+        runnerCommand: 'The agent does not give the exact command. You can deny it here, or answer in OpenRig.', runnerOnly: 'The agent does not give the exact command. Answer in OpenRig.',
+        active: 'The buttons are active.',
         maskedCommand: 'OpenRig masked a part of it that looks like a secret.',
         promptChanged: 'The request has changed: read it again before you answer.',
         maybeSent: 'Uncertain: your answer may have gone.',

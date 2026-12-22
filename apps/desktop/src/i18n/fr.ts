@@ -2029,6 +2029,8 @@ export const fr = {
         /** What the mission needs from the person, on top of its panel. */
         permissionNeeded: 'Autorisation requise', allowOnce: 'Autoriser une fois', refuse: 'Refuser',
         unknownCommand: 'La commande exacte n’est pas connue ici. Ouvre la session pour la lire et répondre.',
+        runnerCommand: 'L’agent ne donne pas la commande exacte. Tu peux refuser ici, ou répondre dans OpenRig.', runnerOnly: 'L’agent ne donne pas la commande exacte. Réponds dans OpenRig.',
+        /** Said to a screen reader when a decision that took the place of another can be answered. */ active: 'Les boutons sont actifs.',
         maskedCommand: 'Une partie est masquée par OpenRig : elle ressemble à un secret.',
         promptChanged: 'La demande a changé : relis-la avant de répondre.',
         maybeSent: 'Envoi incertain : la réponse est peut-être partie.',

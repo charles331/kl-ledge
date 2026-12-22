@@ -1202,6 +1202,10 @@ describe('a request known whole: only then can a screen without the terminal off
   it('a shell command is, on several lines too', () => {
     expect(asked('Bash', { command: 'git push origin fix/a \\\n  --force', description: 'Push' })).toMatchObject({ text: 'git push origin fix/a \\\n  --force', whole: true });
   });
+  it('a command that would run outside the sandbox is not: its text alone does not say so', () => {
+    expect(asked('Bash', { command: 'ls', dangerouslyDisableSandbox: true })).not.toHaveProperty('whole');
+    expect(asked('Bash', { command: 'ls', dangerouslyDisableSandbox: false })).toMatchObject({ whole: true });
+  });
   it('a command longer than what the hook sends of its input is not', () => {
     expect(asked('Bash', { command: 'x'.repeat(INPUT_MAX + 1) })).not.toHaveProperty('whole');
     expect(asked('Bash', {})).not.toHaveProperty('whole');

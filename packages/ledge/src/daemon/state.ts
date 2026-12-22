@@ -107,8 +107,8 @@ const withoutMcpAsk = (s: Session, at: string): Session => ({ ...s, state: 'work
 const MCP_ANSWERED = new Set(['elicitation_response', 'elicitation_complete']);
 
 /** Whether a request's text is the very command: the hook gave it, and nothing of it was cut (its input is, past INPUT_MAX). A command read
- *  off the screen is wrapped or scrolled, so it never counts. */
-const wholeCommand = (ev: SessionEvent): boolean => ev.tool === 'Bash' && !!ev.text && ev.toolInput?.command === ev.text;
+ *  off the screen is wrapped or scrolled, so it never counts. One that asks to run outside the sandbox is more than its text. */
+const wholeCommand = (ev: SessionEvent): boolean => ev.tool === 'Bash' && !!ev.text && ev.toolInput?.command === ev.text && !ev.toolInput.dangerouslyDisableSandbox;
 
 function pendingFor(ev: SessionEvent): Pending | undefined {
   if (ev.name === 'PermissionRequest') {
