@@ -109,7 +109,7 @@ describe('launching a rig', () => {
   ]);
   function setup(answers: Record<string, { code: number | null; stdout?: string; stderr?: string }> = {}) {
     const calls: string[][] = [], written = new Map<string, string>(), copied: string[] = [];
-    const run: RigRun = async args => { calls.push(args); const key = args.slice(0, 2).join(' '); const a = answers[key] ?? (key === 'specs ls' ? { code: 0, stdout: LS } : { code: 0, stdout: '{}' }); return { code: a.code, stdout: a.stdout ?? '', stderr: a.stderr ?? '' }; };
+    const run: RigRun = async args => { calls.push(args); const key = args.slice(0, 2).join(' '); const a = answers[key] ?? (key === 'specs ls' ? { code: 0, stdout: LS } : { code: 0, stdout: key === 'ps --json' ? '[]' : '{}' }); return { code: a.code, stdout: a.stdout ?? '', stderr: a.stderr ?? '' }; };
     const fs = {
       read: async (p: string) => { if (p === `${DIR}/rig.yaml`) return STARTER; if (p === '/u/mine/rig.yaml') return STARTER.replace('name: starter', 'name: mine'); if (p === '/u/alpha/rig.yaml') return STARTER.replace('name: starter', 'name: alpha'); throw new Error('ENOENT'); },
       exists: (p: string) => p === '/w/ledge' || p === '/home/me/w',
@@ -142,11 +142,15 @@ describe('launching a rig', () => {
   linuxOnly('hidden-in-native')('a changed spec is composed beside its folder\'s copy, checked with --plan, and kept in the library when asked', async () => {
     const { rig, calls, written, copied } = setup();
     const check = await rig.launch(launch({ seats: { 'dev.build': 3, 'dev.review': 3 }, plan: true }));
-    expect(check).toMatchObject({ ok: true, plan: true, seats: 6, commands: ['rig up /home/me/.ledge/rigs/ledge-scale/rig.yaml --cwd /w/ledge --plan'] });
-    expect(copied).toEqual([`${DIR} -> /home/me/.ledge/rigs/ledge-scale`]);
-    expect(parse(written.get('/home/me/.ledge/rigs/ledge-scale/rig.yaml')!).pods[0].members).toHaveLength(6);
+    expect(check).toMatchObject({ ok: true, plan: true, seats: 6, commands: [expect.stringMatching(/^rig up \/.*\/ledge-check-\w+\/ledge-scale\/rig\.yaml --cwd \/w\/ledge --plan$/)] });
+    // Aside, never in Ledge's own folder, which holds the spec of the team that runs under this name (#164).
+    expect([...copied, ...written.keys()].join()).not.toContain('/home/me/.ledge');
+    expect(parse([...written.values()][0]!).pods[0].members).toHaveLength(6);
+    copied.length = 0;
     const go = await rig.launch(launch({ seats: { 'dev.build': 3, 'dev.review': 3 }, save: true }));
     expect(go.commands).toEqual(['rig up /home/me/.ledge/rigs/ledge-scale/rig.yaml --cwd /w/ledge --yes', 'rig specs add /home/me/.ledge/rigs/ledge-scale']);
+    expect(copied).toEqual([`${DIR} -> /home/me/.ledge/rigs/ledge-scale`]);
+    expect(parse(written.get('/home/me/.ledge/rigs/ledge-scale/rig.yaml')!).pods[0].members).toHaveLength(6);
     expect(calls.filter(c => c[0] === 'up' && c[1] !== '--help')).toHaveLength(2);
   });
   it('refuses a missing folder or spec, and says why rig failed', async () => {
@@ -211,8 +215,8 @@ describe('changing a running rig\'s seats', () => {
 describe('OpenRig 0.7: rig up --name and rig edge', () => {
   const PS = JSON.stringify([{ rigId: 'R1', name: 'starter', nodeCount: 2, runningCount: 2, status: 'running', lifecycleState: 'running', attentionCount: 0 }]);
   const NODES = JSON.stringify([
-    { rigId: 'R1', logicalId: 'dev.build', canonicalSessionName: 'dev-build@starter', runtime: 'claude-code', agentActivity: { state: 'idle' } },
-    { rigId: 'R1', logicalId: 'dev.review', canonicalSessionName: 'dev-review@starter', runtime: 'codex', agentActivity: { state: 'idle' } }
+    { rigId: 'R1', logicalId: 'dev.build', canonicalSessionName: 'dev-build@starter', runtime: 'claude-code', sessionStatus: 'running', agentActivity: { state: 'idle' } },
+    { rigId: 'R1', logicalId: 'dev.review', canonicalSessionName: 'dev-review@starter', runtime: 'codex', sessionStatus: 'running', agentActivity: { state: 'idle' } }
   ]);
   const LS = JSON.stringify([{ kind: 'rig', name: 'starter', sourceType: 'builtin', resolvedSourcePath: `${DIR}/rig.yaml` }]);
   function rig(version: '0.6.14' | '0.7.7') {
@@ -239,7 +243,7 @@ describe('OpenRig 0.7: rig up --name and rig edge', () => {
     const res = await r.launch(launch({ name: 'alpha' }));
     expect(res.commands).toEqual(['rig up starter --name alpha --cwd /w/ledge --yes']);
     expect(calls.some(c => c[0] === 'up' && c[1] === 'starter')).toBe(true);
-    expect(JSON.parse(written.get('/r/alpha/source.json')!)).toEqual({ spec: 'starter', path: `${DIR}/rig.yaml` });
+    expect(JSON.parse(written.get('/r/alpha/source.json')!)).toEqual({ spec: 'starter', path: `${DIR}/rig.yaml`, launched: true });
   });
   linuxOnly('hidden-in-native')('0.6 composes a copy for another name, as before', async () => {
     const { rig: r } = rig('0.6.14');
@@ -300,7 +304,7 @@ describe('permissions at launch', () => {
   });
   linuxOnly('hidden-in-native')('accepting the first-launch warnings adds --non-interruptive', async () => {
     const calls: string[][] = [];
-    const run: RigRun = async args => { calls.push(args); return { code: 0, stdout: args[0] === 'specs' ? JSON.stringify([{ kind: 'rig', name: 'starter', sourceType: 'builtin', resolvedSourcePath: `${DIR}/rig.yaml` }]) : '{}', stderr: '' }; };
+    const run: RigRun = async args => { calls.push(args); return { code: 0, stdout: args[0] === 'specs' ? JSON.stringify([{ kind: 'rig', name: 'starter', sourceType: 'builtin', resolvedSourcePath: `${DIR}/rig.yaml` }]) : args[0] === 'ps' ? '[]' : '{}', stderr: '' }; };
     const fs = { read: async () => STARTER, exists: () => true, copyDir: async () => {}, write: async () => {} };
     const r = await createOpenRig({ run, fs, home: '/h', rigsDir: '/r' }).launch(launch({ name: 'starter', policy: 'yolo', nonInterruptive: true }));
     expect(r.commands[0]).toBe('rig up /r/starter/rig.yaml --cwd /w/ledge --non-interruptive --yes');

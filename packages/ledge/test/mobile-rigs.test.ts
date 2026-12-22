@@ -197,6 +197,14 @@ describe('phone gateway: rigs and the kernel', () => {
     expect(g.got('dev1').filter(m => m.type === 'rigs.done' && m.op === id).length).toBe(before + 1);
   });
 
+  it('never lets a phone bring a team back in place of a launch (`rig.resumeTeam`, #164)', async () => {
+    const { g, acts } = make();
+    g.send('dev1', { type: 'rigs.act', op: randomUUID(), action: { kind: 'rig.resumeTeam', rig: 'ledge-dev' } } as never);
+    await flush();
+    expect(acts).toHaveLength(0);
+    expect(g.got('dev1').some(m => m.type === 'rigs.done')).toBe(false);
+  });
+
   it('binds the subject to the action itself, whatever the order of its keys', () => {
     expect(rigsSubject({ act: { kind: 'rig.stop', rig: 'a', force: true } })).toBe(rigsSubject({ act: { force: true, rig: 'a', kind: 'rig.stop' } as OpenRigAction }));
     expect(rigsSubject({ act: { kind: 'rig.stop', rig: 'a' } })).not.toBe(rigsSubject({ act: { kind: 'rig.stop', rig: 'b' } }));

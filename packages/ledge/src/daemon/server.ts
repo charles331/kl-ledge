@@ -294,7 +294,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   let routines: Routines | undefined;
   const omp = opts.omp ?? createOmpHost({ store, env: agentEnv, dir: join(paths().dir, 'omp'), now, attachments });
   // OpenRig on this machine (docs/mockups/ledge-openrig.html): `rig` runs with the login shell's PATH, as an agent would.
-  const openrig = opts.openrig ?? createOpenRig({ env: agentEnv, platform });
+  const openrig = opts.openrig ?? createOpenRig({ env: agentEnv, platform, resolveSpec: id => specs.resolve(id) });
   /**
    * A session whose hooks come from an OpenRig seat (`dev-build@starter`) is that seat: its rig at once, its role (`dev.build`)
    * once OpenRig's listing names it. Read only when the seat is new to the session or its role is still unknown.
@@ -1944,7 +1944,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
         return;
       }
       case 'openrig.seats': {
-        const done = await openrig.reseat(msg.rig, msg.seats, msg.delegation, { noRemove: msg.noRemove === true, noPaths: msg.noPaths === true });
+        const done = await openrig.reseat(msg.rig, msg.seats, msg.delegation, { noRemove: msg.noRemove === true, noPaths: msg.noPaths === true, ...(msg.fallback !== undefined ? { fallback: msg.fallback } : {}) });
         reply({ type: 'openrig.reseated', requestId: msg.requestId, ...done });
         if (done.error !== 'busy') broadcast({ type: 'openrig.state', state: await openrig.state(true) });
         return;

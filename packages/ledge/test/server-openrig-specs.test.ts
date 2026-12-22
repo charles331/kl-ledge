@@ -36,8 +36,8 @@ function open(port: number): Promise<{ ws: WebSocket; got: ServerMessage[]; send
 const close: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const c of close.splice(0).reverse()) await c(); });
 afterEach(stopAll);
-async function serve(specs = fake()) {
-  const srv = await startServer({ store: new Store(), tmux, port: 0, openrig, specs, daemon: { version: '0.0.0', install: 'npm', systemd: false } as never });
+async function serve(specs = fake(), rig = openrig) {
+  const srv = await startServer({ store: new Store(), tmux, port: 0, openrig: rig, specs, daemon: { version: '0.0.0', install: 'npm', systemd: false } as never });
   close.push(() => srv.close());
   const front = async () => {
     const c = await open(srv.port);
@@ -93,4 +93,19 @@ describe('#164 the daemon answers for OpenRig › Spécifications', () => {
     expect(g.got('dev1')).toEqual(types.map(() => ({ type: 'error', code: 'invalid' })));
     expect(g.dispatched).toEqual([]);
   });
+});
+
+it('#164 a launch keeps its spec id, a change of seats the seat that takes the tasks', async () => {
+  const asked: unknown[] = [], state = async () => ({ installed: false, daemon: { state: 'unknown' }, kernel: { state: 'unknown' }, rigs: [], at: '' });
+  const { asker } = await serve(fake(), { state, peek: () => undefined,
+    async launch(l: unknown) { asked.push(l); return { ok: false, plan: false, commands: [], error: 'rig_exists_stopped' }; },
+    async reseat(...a: unknown[]) { asked.push(a[3]); return { ok: false, commands: [], added: [], removed: [], error: 'no_fallback' }; } } as never);
+  const launch = { spec: 'team', name: 'team', cwd: '/w', specId: id };
+  asker.send({ type: 'openrig.launch', requestId: 'l', launch });
+  asker.send({ type: 'openrig.seats', requestId: 's', rig: 'team', seats: { 'dev.build': 1 }, fallback: 'dev-qa@team' });
+  asker.send({ type: 'openrig.seats', requestId: 't', rig: 'team', seats: { 'dev.build': 1 } });
+  await until(() => asker.got.filter(m => m.type === 'openrig.reseated').length === 2);
+  expect(asked).toEqual([launch, { noRemove: false, noPaths: false, fallback: 'dev-qa@team' }, { noRemove: false, noPaths: false }]);
+  expect(asker.got).toContainEqual(expect.objectContaining({ type: 'openrig.launched', error: 'rig_exists_stopped' }));
+  expect(asker.got).toContainEqual(expect.objectContaining({ type: 'openrig.reseated', requestId: 's', error: 'no_fallback' }));
 });
