@@ -1,7 +1,8 @@
 //! Desktop keeps Ledge's daemon running on Windows without WSL (lot 3, mockup `ledge-windows-native` §3): at launch it
 //! adopts the daemon that already answers, or starts one; after the daemon ends it starts it again, 2 s after the first
-//! end, doubling up to 60 s, back to 2 s once a daemon held a minute. Closing Desktop leaves the daemon running. Stopping
-//! it (over the protocol) comes with the update, in lot 4.
+//! end, doubling up to 60 s, back to 2 s once a daemon held a minute. Closing Desktop leaves the daemon running. After
+//! an update (lot 4), the daemon of the build Desktop replaced is stopped over the protocol and this build's started at
+//! once; the agents stay in the pane host, which the new daemon finds again.
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -44,6 +45,19 @@ pub trait Ops: Send + Sync {
     fn log(&self, line: &str);
     /// The state changed.
     fn emit(&self, state: DaemonState);
+    /// Before anything else: makes the runtime ready (its copy, the agents' hooks). May take a while. False when it
+    /// failed in a way worth trying again (a copy a scanner held): it is then called again before each later start.
+    fn prepare(&self) -> bool {
+        true
+    }
+    /// Whether the adopted daemon `pid` runs from a build this Desktop replaced (`runtime::outdated`).
+    fn outdated(&self, _pid: u32) -> bool {
+        false
+    }
+    /// Asks the running daemon to stop (`daemon.stop`); true once it was sent.
+    fn stop(&self) -> bool {
+        false
+    }
 }
 
 /// The restart waits: the first, the longest, and the run that counts as held.
@@ -134,10 +148,24 @@ impl Supervisor {
     }
 
     fn run(&self, ops: Arc<dyn Ops>, backoff: Backoff) {
+        // A first install copies the runtime before any daemon can start: that wait is « starting ». A daemon already
+        // running (an update) keeps the page as it is meanwhile.
+        if !ops.answers() {
+            self.set(&*ops, DaemonState::Starting);
+        }
+        let mut ready = ops.prepare();
         let mut prev: Option<Duration> = None;
+        // Whether the first adopted daemon was checked for a move: once per launch, a later adoption is left as it is.
+        let mut checked = false;
         loop {
+            if !ready {
+                ready = ops.prepare();
+            }
             let started = ops.now();
-            self.once(&*ops, backoff);
+            // A planned move is not a crash: this build's daemon starts at once, and the backoff is not touched.
+            if self.once(&*ops, backoff, &mut checked) {
+                continue;
+            }
             let delay = backoff.next(ops.now().saturating_sub(started), prev);
             prev = Some(delay);
             ops.log(&format!(
@@ -166,16 +194,29 @@ impl Supervisor {
 
     /// One life of a daemon: adopted or started, until it ends or fails to start. A daemon whose process lives is never
     /// given a second one beside it: that one's startup would settle the first one's terminals before failing on the port.
-    fn once(&self, ops: &dyn Ops, backoff: Backoff) {
+    /// True when the daemon ended because Desktop moved it to this build.
+    fn once(&self, ops: &dyn Ops, backoff: Backoff, checked: &mut bool) -> bool {
         if ops.answers() {
             self.set(ops, DaemonState::Running);
             match ops.adopt() {
                 // Its process decides: a probe that fails while it lives is a stall, not an end.
                 Some(mut p) => {
                     ops.log(&format!("adopted the running daemon (pid {})", p.pid()));
+                    let first = !std::mem::replace(checked, true);
+                    let moving = first && ops.outdated(p.pid()) && {
+                        ops.log("it runs from an older build: moving it to this one (daemon.stop)");
+                        let sent = ops.stop();
+                        if !sent {
+                            ops.log("daemon.stop could not be sent: the daemon is kept");
+                        }
+                        sent
+                    };
                     p.wait();
+                    ops.log("the daemon ended");
+                    return moving;
                 }
                 None => {
+                    *checked = true;
                     ops.log("adopted the running daemon (watching its port)");
                     let mut misses = 0;
                     while misses < MISSES {
@@ -185,7 +226,7 @@ impl Supervisor {
                 }
             }
             ops.log("the daemon ended");
-            return;
+            return false;
         }
         self.set(ops, DaemonState::Starting);
         // A daemon already alive (in its startup, or stalled) is waited for, not doubled: its pid file names it.
@@ -204,7 +245,7 @@ impl Supervisor {
                 }
                 Err(e) => {
                     ops.log(&format!("could not start the daemon: {e}"));
-                    return;
+                    return false;
                 }
             },
         };
@@ -230,6 +271,7 @@ impl Supervisor {
             ops.sleep(backoff.poll.min(Duration::from_millis(250)));
         }
         ops.log("the daemon ended");
+        false
     }
 }
 
@@ -281,12 +323,14 @@ pub use win::windows_ops;
 #[cfg(windows)]
 mod win {
     use super::*;
-    use crate::native::Runtime;
+    use crate::native::{Runtime, RuntimeSource};
+    use crate::runtime;
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpStream};
     use std::os::windows::process::CommandExt;
     use std::path::PathBuf;
     use std::process::{Child, Command, Stdio};
+    use std::sync::Mutex;
     use std::time::Instant;
     use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{
@@ -340,7 +384,11 @@ mod win {
     }
 
     struct WinOps {
-        runtime: Option<Runtime>,
+        source: Option<RuntimeSource>,
+        /// `<local app data>\runtime`, where the installer's runtime is copied; none when Windows gives no such folder.
+        root: Option<PathBuf>,
+        /// The runtime `prepare` made ready, and the copy it runs from (none for a developer's runtime).
+        ready: Mutex<Option<(Runtime, Option<PathBuf>)>>,
         home: PathBuf,
         port: u16,
         started: Instant,
@@ -358,6 +406,10 @@ mod win {
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
+            // The installer's Git Bash for Claude Code, its git first on PATH.
+            for (k, v) in runtime::daemon_env(&std::env::vars().collect::<Vec<_>>(), rt) {
+                c.env(k, v);
+            }
             // No console, its own process group, and out of any job Desktop is in: it outlives Desktop.
             c.creation_flags(
                 CREATE_NO_WINDOW
@@ -372,7 +424,176 @@ mod win {
         }
     }
 
+    /// The full path of process `pid`'s program.
+    fn image_of(pid: u32) -> Option<PathBuf> {
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let named = unsafe {
+            QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            )
+        }
+        .is_ok();
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        named.then(|| PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
+    }
+
+    impl WinOps {
+        /// `node <cli> setup`, its output in the journal: the agents' hooks follow the runtime in use. A failure is logged
+        /// and the daemon starts all the same.
+        fn setup(&self, rt: &Runtime) {
+            let _ = std::fs::create_dir_all(&self.home);
+            let out = Command::new(&rt.node)
+                .arg(&rt.cli)
+                .arg("setup")
+                .current_dir(&self.home)
+                .stdin(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+            match out {
+                Ok(o) => {
+                    let text = format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&o.stdout),
+                        String::from_utf8_lossy(&o.stderr)
+                    );
+                    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                        self.log(&format!("setup: {line}"));
+                    }
+                    if !o.status.success() {
+                        self.log(&format!("setup failed ({})", o.status));
+                    }
+                }
+                Err(e) => self.log(&format!("setup could not start: {e}")),
+            }
+        }
+
+        /// The daemon's WebSocket, signed in with its token, once its first snapshot came.
+        fn connect(&self) -> Option<tungstenite::WebSocket<TcpStream>> {
+            use tungstenite::client::IntoClientRequest;
+            use tungstenite::Message;
+            let crate::daemon_token::TokenRead::Token(token) =
+                crate::native::read_token_file(&self.home.join("token"))
+            else {
+                return None;
+            };
+            let mut req = format!("ws://127.0.0.1:{}/", self.port)
+                .into_client_request()
+                .ok()?;
+            req.headers_mut()
+                .insert("Authorization", format!("Bearer {token}").parse().ok()?);
+            let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
+            let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).ok()?;
+            stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+            stream
+                .set_write_timeout(Some(Duration::from_secs(2)))
+                .ok()?;
+            let (mut ws, _) = tungstenite::client(req, stream).ok()?;
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                if let Message::Text(t) = ws.read().ok()? {
+                    if is_snapshot(t.as_ref()) {
+                        return Some(ws);
+                    }
+                }
+            }
+            None
+        }
+    }
+
     impl Ops for WinOps {
+        fn prepare(&self) -> bool {
+            let ready = match &self.source {
+                // Nothing to try again: Desktop was installed without its runtime.
+                None => {
+                    self.log("no runtime: neither LEDGE_DESKTOP_NODE and LEDGE_DESKTOP_CLI nor the installer's");
+                    return true;
+                }
+                Some(RuntimeSource::Override(rt)) => {
+                    self.log("runtime: LEDGE_DESKTOP_NODE and LEDGE_DESKTOP_CLI");
+                    (rt.clone(), None)
+                }
+                Some(RuntimeSource::Bundled(bundle)) => {
+                    let Some(root) = &self.root else {
+                        self.log(
+                            "no local app data folder: the installer's runtime cannot be copied",
+                        );
+                        return true;
+                    };
+                    let t = Instant::now();
+                    match runtime::stage(bundle, root) {
+                        Ok(staged) => {
+                            for c in &staged.copied {
+                                self.log(&format!("runtime {c} copied"));
+                            }
+                            if !staged.copied.is_empty() {
+                                self.log(&format!(
+                                    "runtime copied in {} ms",
+                                    t.elapsed().as_millis()
+                                ));
+                            }
+                            self.log(&format!("runtime: {}", staged.core.display()));
+                            let mut keep = vec![staged.core.as_path()];
+                            if let Some(g) = &staged.git {
+                                keep.push(g.as_path());
+                            }
+                            for (name, err) in
+                                runtime::prune(root, &keep, &runtime::running_images())
+                            {
+                                match err {
+                                    None => self.log(&format!("runtime {name} removed")),
+                                    Some(e) => {
+                                        self.log(&format!("runtime {name} not removed: {e}"))
+                                    }
+                                }
+                            }
+                            (staged.runtime.clone(), Some(staged.core.clone()))
+                        }
+                        Err(e) => {
+                            self.log(&format!(
+                                "the installer's runtime could not be copied: {e} (tried again before the next start)"
+                            ));
+                            return false;
+                        }
+                    }
+                }
+            };
+            self.setup(&ready.0);
+            *self.ready.lock().unwrap() = Some(ready);
+            true
+        }
+        fn outdated(&self, pid: u32) -> bool {
+            let ready = self.ready.lock().unwrap();
+            let (Some(root), Some((_, Some(current)))) = (&self.root, &*ready) else {
+                return false;
+            };
+            image_of(pid).is_some_and(|image| runtime::outdated(&image, root, current))
+        }
+        fn stop(&self) -> bool {
+            use tungstenite::Message;
+            let Some(mut ws) = self.connect() else {
+                return false;
+            };
+            if ws.send(Message::Text(STOP_MESSAGE.into())).is_err() {
+                return false;
+            }
+            // Read on until the daemon closes the connection as it stops (5 s at most): closing first, with its messages
+            // unread, makes Windows reset the connection, and the daemon may never read the stop.
+            let until = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < until {
+                if ws.read().is_err() {
+                    break;
+                }
+            }
+            let _ = ws.close(None);
+            true
+        }
         fn answers(&self) -> bool {
             let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
             let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(500)) else {
@@ -422,7 +643,8 @@ mod win {
             (named && is_node_image(&image)).then(|| Box::new(opened) as Box<dyn Proc>)
         }
         fn spawn(&self) -> std::io::Result<Box<dyn Proc>> {
-            let rt = self.runtime.as_ref().ok_or_else(|| {
+            let ready = self.ready.lock().unwrap().clone();
+            let rt = ready.as_ref().map(|(rt, _)| rt).ok_or_else(|| {
                 std::io::Error::new(
                     std::io::ErrorKind::NotFound,
                     "no runtime: neither LEDGE_DESKTOP_NODE and LEDGE_DESKTOP_CLI nor the installer's",
@@ -456,21 +678,40 @@ mod win {
         }
     }
 
-    /// The Windows operations for the daemon in `home` on `port`, started with `runtime`.
+    /// The Windows operations for the daemon in `home` on `port`, run from `source`, the installer's runtime copied under
+    /// `root` (`<local app data>\runtime`).
     pub fn windows_ops(
-        runtime: Option<Runtime>,
+        source: Option<RuntimeSource>,
+        root: Option<PathBuf>,
         home: PathBuf,
         port: u16,
         emit: Box<dyn Fn(DaemonState) + Send + Sync>,
     ) -> Arc<dyn Ops> {
         Arc::new(WinOps {
-            runtime,
+            source,
+            root,
+            ready: Mutex::new(None),
             home,
             port,
             started: Instant::now(),
             emit,
         })
     }
+}
+
+/// `daemon.stop`, sent once the daemon's first snapshot came, as every client of the daemon does.
+pub const STOP_MESSAGE: &str = r#"{"type":"daemon.stop"}"#;
+
+/// Whether a text frame from the daemon is its snapshot.
+pub fn is_snapshot(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|v| {
+            v.get("type")
+                .and_then(|t| t.as_str())
+                .map(|t| t == "snapshot")
+        })
+        .unwrap_or(false)
 }
 
 /// Whether a process image is Node's (`…\node.exe`), the program a daemon runs as.
@@ -528,6 +769,17 @@ mod tests {
         started: Instant,
         events: Mutex<Vec<(DaemonState, Duration)>>,
         lines: Mutex<Vec<String>>,
+        /// The running daemon is from a build Desktop replaced.
+        outdated: AtomicBool,
+        /// `daemon.stop` reaches the daemon, which then ends.
+        stop_works: AtomicBool,
+        stops: AtomicU32,
+        /// How long `prepare` takes (a first copy), and whether it is done.
+        prepare_ms: u64,
+        prepared: AtomicBool,
+        /// Prepares that fail before one succeeds.
+        prepare_fails: AtomicU32,
+        prepares: AtomicU32,
     }
     impl Fake {
         fn new() -> Arc<Fake> {
@@ -543,6 +795,13 @@ mod tests {
                 started: Instant::now(),
                 events: Mutex::new(Vec::new()),
                 lines: Mutex::new(Vec::new()),
+                outdated: AtomicBool::new(false),
+                stop_works: AtomicBool::new(true),
+                stops: AtomicU32::new(0),
+                prepare_ms: 0,
+                prepared: AtomicBool::new(false),
+                prepare_fails: AtomicU32::new(0),
+                prepares: AtomicU32::new(0),
             })
         }
         fn states(&self) -> Vec<DaemonState> {
@@ -571,7 +830,7 @@ mod tests {
         fn answers(&self) -> bool {
             if self
                 .fail_next
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
                 .is_ok()
             {
                 return false;
@@ -585,7 +844,40 @@ mod tests {
                 }) as Box<dyn Proc>
             })
         }
+        fn prepare(&self) -> bool {
+            self.prepares.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(self.prepare_ms));
+            if self
+                .prepare_fails
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok()
+            {
+                return false;
+            }
+            self.prepared.store(true, Ordering::SeqCst);
+            true
+        }
+        fn outdated(&self, _pid: u32) -> bool {
+            self.outdated.load(Ordering::SeqCst)
+        }
+        fn stop(&self) -> bool {
+            self.stops.fetch_add(1, Ordering::SeqCst);
+            let works = self.stop_works.load(Ordering::SeqCst);
+            if works {
+                // This build's daemon is not outdated.
+                self.outdated.store(false, Ordering::SeqCst);
+                self.crash();
+            }
+            works
+        }
         fn spawn(&self) -> std::io::Result<Box<dyn Proc>> {
+            // As Desktop's: no runtime ready, no daemon.
+            if !self.prepared.load(Ordering::SeqCst) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "no runtime",
+                ));
+            }
             self.spawns.fetch_add(1, Ordering::SeqCst);
             if self.spawn_fails {
                 return Err(std::io::Error::new(
@@ -851,5 +1143,128 @@ mod tests {
             LOG_MAX + 1
         );
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_daemon_from_a_replaced_build_is_moved_to_this_one_at_once() {
+        let f = Fake::running();
+        f.outdated.store(true, Ordering::SeqCst);
+        let s = Supervisor::start(f.clone(), FAST);
+        until("moved", || {
+            f.spawns.load(Ordering::SeqCst) == 1 && s.state() == Some(DaemonState::Running)
+        });
+        assert_eq!(f.stops.load(Ordering::SeqCst), 1);
+        // A planned move is no crash: no « stopped », no countdown, straight to starting this build's daemon.
+        let st = f.states();
+        assert!(
+            !st.iter().any(|x| matches!(x, DaemonState::Stopped { .. })),
+            "{st:?}"
+        );
+        assert_eq!(
+            st,
+            vec![
+                DaemonState::Running,
+                DaemonState::Starting,
+                DaemonState::Running
+            ]
+        );
+        assert!(f
+            .lines
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains("moving it to this one")));
+    }
+
+    #[test]
+    fn a_daemon_of_this_build_or_from_elsewhere_is_kept() {
+        let f = Fake::running();
+        let s = Supervisor::start(f.clone(), FAST);
+        until("running", || s.state() == Some(DaemonState::Running));
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(f.stops.load(Ordering::SeqCst), 0);
+        assert_eq!(f.spawns.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_stop_that_cannot_be_sent_keeps_the_daemon() {
+        let f = Fake::running();
+        f.outdated.store(true, Ordering::SeqCst);
+        f.stop_works.store(false, Ordering::SeqCst);
+        let s = Supervisor::start(f.clone(), FAST);
+        until("tried", || f.stops.load(Ordering::SeqCst) == 1);
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(s.state(), Some(DaemonState::Running));
+        assert_eq!(f.spawns.load(Ordering::SeqCst), 0);
+        assert!(f
+            .lines
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains("could not be sent: the daemon is kept")));
+    }
+
+    #[test]
+    fn the_move_is_checked_once_per_launch() {
+        let f = Fake::running();
+        f.outdated.store(true, Ordering::SeqCst);
+        let s = Supervisor::start(f.clone(), FAST);
+        until("moved", || {
+            f.spawns.load(Ordering::SeqCst) == 1 && s.state() == Some(DaemonState::Running)
+        });
+        // Whatever a later adoption looks like, Desktop does not stop it again.
+        f.outdated.store(true, Ordering::SeqCst);
+        f.crash();
+        until("restarted", || {
+            f.spawns.load(Ordering::SeqCst) == 2 && s.state() == Some(DaemonState::Running)
+        });
+        assert_eq!(f.stops.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_first_copy_shows_starting_and_no_daemon_starts_before_it_ends() {
+        let f = Arc::new(Fake {
+            prepare_ms: 60,
+            ..Arc::try_unwrap(Fake::new()).ok().unwrap()
+        });
+        let s = Supervisor::start(f.clone(), FAST);
+        until("starting", || s.state() == Some(DaemonState::Starting));
+        assert!(!f.prepared.load(Ordering::SeqCst));
+        assert_eq!(f.spawns.load(Ordering::SeqCst), 0);
+        until("running", || s.state() == Some(DaemonState::Running));
+        assert_eq!(f.spawns.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            f.states(),
+            vec![DaemonState::Starting, DaemonState::Running]
+        );
+    }
+
+    #[test]
+    fn a_copy_made_while_a_daemon_runs_leaves_the_page_as_it_is() {
+        let f = Arc::new(Fake {
+            prepare_ms: 60,
+            ..Arc::try_unwrap(Fake::running()).ok().unwrap()
+        });
+        let s = Supervisor::start(f.clone(), FAST);
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(s.state(), None);
+        until("running", || s.state() == Some(DaemonState::Running));
+        assert_eq!(f.states(), vec![DaemonState::Running]);
+    }
+
+    #[test]
+    fn a_copy_that_failed_is_tried_again_before_the_next_start() {
+        let f = Fake::new();
+        f.prepare_fails.store(1, Ordering::SeqCst);
+        let s = Supervisor::start(f.clone(), FAST);
+        until("running", || s.state() == Some(DaemonState::Running));
+        assert_eq!(f.prepares.load(Ordering::SeqCst), 2);
+        assert_eq!(f.spawns.load(Ordering::SeqCst), 1);
+        // Ready once: never prepared again, whatever happens next.
+        f.crash();
+        until("restarted", || {
+            f.spawns.load(Ordering::SeqCst) == 2 && s.state() == Some(DaemonState::Running)
+        });
+        assert_eq!(f.prepares.load(Ordering::SeqCst), 2);
     }
 }

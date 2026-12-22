@@ -3,10 +3,10 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AgentStatus, ClientMessage, ServerMessage } from '@ledge/protocol';
 import type { DaemonClient, DaemonStatus, MachineState } from '@ledge/fleet';
-import { localUrl, parseNativeDaemonState, parseNativeInfo, setNativeInfo, WSL_MODE } from '../src/native/state';
+import { isNoWslBuild, localUrl, needsNoWslBuild, parseNativeDaemonState, parseNativeInfo, setNativeInfo, WSL_MODE } from '../src/native/state';
 import { lastLines, AgentsCard } from '../src/native/AgentsCard';
 import { missingOnThisPc, npmOnly, toolsFor, useLocalAgents, type LocalAgents } from '../src/native/agents';
-import { NativeNotice, useNativeDaemon } from '../src/native/NativeNotice';
+import { NativeNotice, NO_WSL_SETUP, NoWslNotice, useNativeDaemon } from '../src/native/NativeNotice';
 import { MESSAGES, onWindows } from '../src/i18n/messages';
 import { daemonOffer } from '../src/update/daemon';
 import { machineLabel } from '../src/native/machine';
@@ -229,5 +229,33 @@ describe('this PC\'s name and documents (review of lot 3)', () => {
     expect(documentsOpenFor(undefined)).toBe(false);
     expect(documentsOpenFor('local')).toBe(false);
     expect(documentsOpenFor('ec2')).toBe(true);
+  });
+});
+
+describe('two installers (mockup §9)', () => {
+  it('reads the build kind in both modes; anything else is unknown', () => {
+    expect(parseNativeInfo({ mode: 'native', port: 47831, kind: 'standard' })).toEqual({ mode: 'native', port: 47831, kind: 'standard' });
+    expect(parseNativeInfo({ mode: 'wsl', port: 47831, kind: 'no-wsl' })).toEqual({ mode: 'wsl', port: 47831, kind: 'no-wsl' });
+    expect(parseNativeInfo({ mode: 'native', port: 47831, kind: 'portable' })).toEqual({ mode: 'native', port: 47831 });
+  });
+  it('only the normal build without WSL needs the other one; « sans WSL » follows the build, whatever the mode', () => {
+    setNativeInfo({ mode: 'native', port: 47831, kind: 'standard' });
+    expect(needsNoWslBuild()).toBe(true);
+    expect(isNoWslBuild()).toBe(false);
+    setNativeInfo({ mode: 'native', port: 47831, kind: 'no-wsl' });
+    expect(needsNoWslBuild()).toBe(false);
+    setNativeInfo({ mode: 'wsl', port: 47831, kind: 'no-wsl' });
+    expect(isNoWslBuild()).toBe(true);
+    setNativeInfo({ mode: 'native', port: 47831 });
+    expect(needsNoWslBuild()).toBe(false);
+    expect(isNoWslBuild()).toBe(false);
+  });
+  it('the notice says why and its button opens the « sans WSL » installer', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    render(<NoWslNotice />);
+    expect(screen.getByRole('alert')).toHaveTextContent('This PC has no WSL');
+    await userEvent.click(screen.getByRole('button', { name: 'Download the version without WSL' }));
+    expect(open).toHaveBeenCalledWith(NO_WSL_SETUP, '_blank', 'noopener');
+    open.mockRestore();
   });
 });
