@@ -1166,3 +1166,78 @@ describe('#217 board: a mission made from a task', () => {
     expect((await titled(boardOf({ rows }).board)).cards).toEqual([['mission:site-v2', 'site-v2']]);
   });
 });
+
+/** The real board and the real requests wired as the daemon wires them; `posts` are the writes, which OpenRig never undoes. */
+function wired(rows: Row[], lost?: { status: number; unsent?: boolean }) {
+  const { board, http } = boardOf({ rows });
+  const posts: unknown[] = [];
+  const requests = createRequests({
+    state: async () => stateWith(), run: async () => ({ code: 0, stdout: '', stderr: '' }),
+    http: async (method, url, body) => {
+      if (method !== 'POST') return http(method, url, body);
+      posts.push(body);
+      // A lost answer: OpenRig wrote the tag unless the request never left.
+      if (lost && posts.length === 1) { if (!lost.unsent) await http(method, url, body); return { json: undefined, ...lost }; }
+      return http(method, url, body);
+    },
+    refresh: () => board.read(), ownRow: id => board.ownRow(id), lastRow: id => board.lastRow(id), cardOf: r => board.cardOf(r), missionOf: id => board.missionOf(id)
+  });
+  const attach = (qitemId: string, mission: string | null) => requests.attach({ type: 'openrig.attach', requestId: 'a', qitemId, mission });
+  const cards = async () => parseBoardCards((await board.read()).cards);
+  return { board, posts, attach, cards };
+}
+
+describe('#217 board: attaching the card\'s own task, once', () => {
+  it('writes nothing when the task joined a mission after the front last saw the board', async () => {
+    const rows = [
+      row('req', PERSON, LEAD, 'in-progress', '17:00', { tags: ['mission:M1'], claimedAt: t('17:01') }),
+      row('w1', LEAD, BACK, 'in-progress', '17:10', { claimedAt: t('17:11') })
+    ];
+    const w = wired(rows);
+    expect((await w.cards()).find(c => c.id === 'w1')).toMatchObject({ loose: true });
+    Object.assign(rows[0]!, { state: 'blocked', blockedOn: 'w1' });
+    expect(await w.attach('w1', 'M2')).toEqual({ ok: false, error: 'already' });
+    expect(w.posts).toEqual([]);
+  });
+
+  const delegating = (): Row[] => [
+    row('p1', LEAD, BACK, 'blocked', '17:00', { blockedOn: 'd1', claimedAt: t('17:01') }),
+    row('d1', BACK, QA, 'in-progress', '17:10', { claimedAt: t('17:11') })
+  ];
+  it.each([[null, 'ledge-titre-p1-p1', 'titre p1'], ['M1', 'M1', 'M1']])('tags the card\'s own row, not the one it waits on (%s)', async (asked, mission, title) => {
+    const rows = delegating();
+    const w = wired(rows);
+    await w.cards();
+    expect(await w.attach('p1', asked)).toEqual({ ok: true, mission });
+    expect([rows[0]!.tags, rows[1]!.tags]).toEqual([[`mission:${mission}`], undefined]);
+    expect((await w.cards()).map(c => [c.id, c.title])).toEqual([[`mission:${mission}`, title]]);
+    Object.assign(rows[1]!, { state: 'done', closureReason: 'no-follow-on', tsUpdated: t('19:00') });
+    Object.assign(rows[0]!, { state: 'in-progress', blockedOn: undefined, tsUpdated: t('19:59') });
+    const after = await w.cards();
+    expect(after.map(c => [c.id, c.title])).toEqual([[`mission:${mission}`, title]]);
+    expect(after[0]!.column).not.toBe('delivered');
+  });
+
+  it('keeps the question the card is blocked on', async () => {
+    const rows = [row('p1', LEAD, BACK, 'blocked', '17:00', { blockedOn: 'q' }), row('q', BACK, PERSON, 'pending', '17:10', { humanIntent: 'decision' })];
+    const { board, http } = boardOf({ rows, asks: [ask('q')] });
+    const requests = createRequests({ state: async () => stateWith(), run: async () => ({ code: 0, stdout: '', stderr: '' }), http,
+      refresh: () => board.read(), ownRow: id => board.ownRow(id), cardOf: r => board.cardOf(r), missionOf: id => board.missionOf(id) });
+    expect(await requests.attach({ type: 'openrig.attach', requestId: 'a', qitemId: 'p1', mission: 'M1' })).toEqual({ ok: true, mission: 'M1' });
+    expect(parseBoardCards((await board.read()).cards).map(c => [c.id, c.column, c.asks])).toEqual([['mission:M1', 'mine', ['q']]]);
+  });
+
+  it.each([[null, 'ledge-titre-w1-w1'], ['M1', 'M1']])('says a lost answer is uncertain, and the retry is ok without writing again (%s)', async (asked, mission) => {
+    const w = wired([row('w1', LEAD, BACK, 'in-progress', '17:00', { claimedAt: t('17:01') })], { status: 0 });
+    expect(await w.attach('w1', asked)).toEqual({ ok: false, error: 'uncertain' });
+    expect(await w.attach('w1', asked)).toEqual({ ok: true, mission });
+    expect(w.posts).toHaveLength(1);
+  });
+
+  it('says unreachable when the write never left', async () => {
+    const w = wired([row('w1', LEAD, BACK, 'in-progress', '17:00', { claimedAt: t('17:01') })], { status: 0, unsent: true });
+    expect(await w.attach('w1', 'M1')).toEqual({ ok: false, error: 'unreachable' });
+    expect(await w.attach('w1', 'M1')).toEqual({ ok: true, mission: 'M1' });
+    expect(w.posts).toHaveLength(2);
+  });
+});

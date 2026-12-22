@@ -802,7 +802,7 @@ export const OpenRigNotedSchema = z.object({
 export const OpenRigAttachSchema = z.object({
   type: z.literal('openrig.attach'), requestId: ReqIdSchema, machineId: z.string().optional(), qitemId: z.string().min(1), mission: z.string().nullable()
 });
-/** `error`: `already` (the task has a mission), `not_found`, `invalid`, `refused`, `unreachable`, `openrig_stopped`. */
+/** `error`: `already` (the task has a mission), `not_found`, `invalid`, `refused`, `unreachable`, `openrig_stopped`, or `uncertain` (the tag may have been written; sending again is safe). */
 export const OpenRigAttachedSchema = z.object({
   type: z.literal('openrig.attached'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), mission: z.string().optional(), error: z.string().optional()
 });

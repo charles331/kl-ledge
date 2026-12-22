@@ -69,6 +69,8 @@ export interface BoardService {
   /** The « lâchée » cards of the last read. */ stalledNow(): BoardCard[];
   /** The open row that decided a card's column in the last read (the row a gesture acts on); undefined for a card not read or ended,
    *  but for an ended mission whose id is no row's (`mission:<id>`): the row that decided it, so a note still has one to go to. */ lastRow(cardId: string): string | undefined;
+  /** The open row at the end of a chain's own handoffs in the last read, by the chain's card id, also once that chain is part of a
+   *  mission's card: the row that waits, never the delegated one it waits on. Attaching a task tags it. */ ownRow(cardId: string): string | undefined;
   /** The mission of a card of the last read, or of an archive page. */ missionOf(cardId: string): string | undefined;
   /** The card of the last read that a row belongs to: one of its chains' rows, or a piece of news that answers one (`replyTo`). */ cardOf(qitemId: string): string | undefined;
   /** The archive (docs/mockups/ledge-openrig-board-archive.md): the chains that ended before the delay, as « Livré » shows them, newest
@@ -181,7 +183,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   let stalled: BoardCard[] = [];
   /** `liveRows`: the rows of the last read's cards that are not « Livré » (still open), which the archive leaves out. */
   let liveRows = new Set<string>();
-  let lastRows = new Map<string, string>(), rowCards = new Map<string, string>(), mergedIds = new Map<string, string[]>(), endedIds = new Map<string, string[]>(), pathOf = new Map<string, string[]>();
+  let lastRows = new Map<string, string>(), rowCards = new Map<string, string>(), ownRows = new Map<string, string>(), mergedIds = new Map<string, string[]>(), endedIds = new Map<string, string[]>(), pathOf = new Map<string, string[]>();
   /** The missions of the last read with an open row, which the archive leaves out whole. */
   let liveMissions = new Set<string>();
   /** Each card's mission and its chains' root rows, from the last read and the archive's pages: what its detail reads. */
@@ -408,6 +410,10 @@ export function createBoard(deps: BoardDeps): BoardService {
     liveRows = new Set(groups.flatMap(g => (isOpen(g) ? [...g.ids] : [])));
     lastRows = new Map(groups.flatMap(g => (g.card.row && (isOpen(g) || g.card.id.startsWith('mission:')) ? [[g.card.id, g.card.row] as const] : [])));
     shown = new Map(groups.map(g => [g.card.id, rootsOf(g)]));
+    ownRows = new Map(groups.flatMap(g => g.members.flatMap(m => {
+      const own = m.open ? cards.get(m.card.id)?.path?.[0] ?? m.row : undefined;
+      return own ? [[m.card.id, own] as const] : [];
+    })));
     // What was said of a chain, or of the mission before its request was known, is not said again under the mission's card.
     mergedIds = new Map(groups.flatMap(g => {
       const from = new Set(g.members.flatMap(m => [...(cards.get(m.card.id)?.roots ?? []), m.card.id]));
@@ -783,5 +789,5 @@ export function createBoard(deps: BoardDeps): BoardService {
     reading = next.catch(() => undefined);
     return next;
   };
-  return { read: serial, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), cardOf: r => rowCards.get(r), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
+  return { read: serial, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), cardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
 }

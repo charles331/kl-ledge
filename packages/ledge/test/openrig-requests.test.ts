@@ -110,7 +110,7 @@ describe('#217 attaching a task to a mission', () => {
   const attach = (qitemId: string, mission: string | null) => ({ type: 'openrig.attach' as const, requestId: 'a1', qitemId, mission });
 
   it('adds the tag to the open row the card stands on, as the person', async () => {
-    const g = gestures(rows(), { lastRow: id => (id === 'root-1' ? 'w1' : undefined) });
+    const g = gestures(rows(), { ownRow: id => (id === 'root-1' ? 'w1' : undefined) });
     expect(await g.svc.attach(attach('root-1', 'M1'))).toEqual({ ok: true, mission: 'M1' });
     expect(g.posts).toEqual([{ url: tagsUrl('w1'), body: { add: ['mission:M1'], actorSession: PERSON } }]);
     expect(g.calls).toEqual([]);
@@ -152,7 +152,7 @@ describe('#217 attaching a task to a mission', () => {
       return createRequests({ state: async () => WITH_COORD, run: async () => ({ code: 0, stdout: '', stderr: '' }), http });
     };
     expect(await answering(409).attach(attach('w1', 'M1'))).toEqual({ ok: false, error: 'refused' });
-    expect(await answering(0).attach(attach('w1', 'M1'))).toEqual({ ok: false, error: 'unreachable' });
+    expect(await answering(503).attach(attach('w1', 'M1'))).toEqual({ ok: false, error: 'uncertain' });
     const stopped = createRequests({ state: async () => ({ ...WITH_COORD, daemon: { state: 'stopped' } }), run: async () => ({ code: 0, stdout: '', stderr: '' }), http: fakeRig({ rows: rows() }).http });
     expect(await stopped.attach(attach('w1', 'M1'))).toEqual({ ok: false, error: 'openrig_stopped' });
   });
