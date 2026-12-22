@@ -238,20 +238,48 @@ for (const theme of ['dark', 'light'] as const) {
 
   test(`${theme}: 820 px, the attach form and a refusal`, async ({ page }) => {
     await page.setViewportSize({ width: 820, height: 900 });
-    await boot(page, { theme, refuseAttach: 'already' });
+    await boot(page, { theme, refuseAttach: 'refused' });
     await shot(page, page.locator('.ide-orp-main'), `narrow-board-${theme}`);
     const card = cardOf(page, 'Relire le format du fichier CSV');
     await card.getByRole('button', { name: /^Sans mission/ }).click();
     await card.getByRole('combobox', { name: 'Mission' }).selectOption({ label: 'Nouvelle mission' });
     await card.getByRole('button', { name: 'Rattacher' }).click();
-    await expect(card.getByRole('alert')).toHaveText('Cette tâche a déjà une mission.');
+    await expect(card.getByRole('alert')).toHaveText('Pas envoyé : OpenRig a refusé');
+    // The board the machine pushes after a refusal keeps the form and its choice.
+    await page.waitForTimeout(800);
     await expect(card.getByRole('combobox', { name: 'Mission' })).toHaveValue('+');
     await shot(page, page.locator('.ide-orp-main'), `narrow-attach-${theme}`);
+    // The state keeps to one line beside its badge.
+    const state = card.locator('.kc-state > span').first();
+    expect((await state.boundingBox())!.height).toBeLessThan(20);
     // The form stays inside its card.
     const box = (await card.boundingBox())!, form = (await card.locator('form').boundingBox())!;
     expect(form.x + form.width).toBeLessThanOrEqual(box.x + box.width);
   });
 }
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`${theme}: a task filed elsewhere meanwhile: its card goes, « Cette tâche a déjà une mission. » stays`, async ({ page }) => {
+    await boot(page, { theme, refuseAttach: 'already' });
+    const card = cardOf(page, 'Relire le format du fichier CSV');
+    await card.getByRole('button', { name: /^Sans mission/ }).click();
+    await card.getByRole('combobox', { name: 'Mission' }).selectOption({ label: 'Hold · lot 1' });
+    await card.getByRole('button', { name: 'Rattacher' }).click();
+    await expect(card).toHaveCount(0);
+    await expect(board(page).locator('.orb-strip')).toContainText('Cette tâche a déjà une mission.');
+    await shot(page, page.locator('.ide-orp-main'), `attach-already-${theme}`);
+  });
+}
+
+test('the updates badge says its tooltip on hover and opens the card', async ({ page }) => {
+  await boot(page);
+  const news = cardOf(page, 'Watcher de dossier').getByRole('img', { name: '2 nouveautés' });
+  // Nothing lies over it: the pointer reaches the badge, so its title shows.
+  await news.hover();
+  expect(await news.evaluate(e => { const r = e.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e; })).toBe(true);
+  await news.click();
+  await expect(drawer(page)).toBeVisible();
+});
 
 test('a waiting card\'s agent opens its session, not the panel; Tab reaches each control', async ({ page }) => {
   await boot(page);

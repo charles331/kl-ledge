@@ -3,14 +3,8 @@ import type { DaemonClient } from '@ledge/fleet';
 import { sendNote } from '@ledge/fleet/openrigBoard';
 import type { BoardCard, HumanAnswer, HumanAsk, OpenRigAnswered } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
+import { useErrorText } from './errorText';
 import { replyModes, seatName, type ReplyMode } from './model';
-
-/** The words of an error code as the board says them (`errors`), the code itself when it has none. */
-export function useErrorText(): (code: string | undefined) => string {
-  const { t } = useI18n();
-  const e = t.ide.openrigPage.missions.errors;
-  return code => (code ? e[code] ?? code : '');
-}
 
 /**
  * The drawer's reply field (board-flow §8 c): « Répondre » (the card's open ask, as `openrig.answer`: it unblocks and wakes),

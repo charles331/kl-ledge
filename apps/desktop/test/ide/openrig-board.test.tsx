@@ -186,6 +186,18 @@ describe('a card (#217; docs/mockups/ledge-missions-answer.html)', () => {
       expect(cardOf(`Titre ${what}`)).toHaveTextContent('dev · en attente');
     }
   });
+  it('a card that moves says « En cours » alone, whatever the agent\'s role', () => {
+    const m = mount(); m.f.board([card('w', { holder: { seat: 'orch-lead@hold-dev', activity: 'running', step: 'orch.lead' } })]);
+    expect(cardOf('Titre w').querySelector('.kc-sl')).toHaveTextContent(/^En cours4 min$/);
+  });
+  it('the updates badge is named, describes its card and opens it', async () => {
+    const m = mount(); m.f.board([card('n', { updates: 2 })]);
+    const news = screen.getByRole('img', { name: '2 nouveautés' });
+    expect(news).toHaveAttribute('title', '2 nouveautés');
+    expect(hitOf('Titre n')).toHaveAccessibleDescription('2 nouveautés');
+    await userEvent.click(news);
+    expect(screen.getByRole('complementary')).toBeInTheDocument();
+  });
   it('a row nobody took says « À prendre »', () => {
     const m = mount(); m.f.board([card('u', { column: 'waiting', kind: 'unclaimed', waitsOn: { kind: 'nobody', text: 'x' } })]);
     expect(cardOf('Titre u')).toHaveTextContent('À prendre');
@@ -280,6 +292,54 @@ describe('a task without a mission (#217)', () => {
     expect(screen.queryByRole('combobox', { name: 'Mission' })).toBeNull();
     m.f.board([LOOSE]);
     expect(screen.queryByRole('combobox', { name: 'Mission' })).toBeNull();
+  });
+  it('« déjà une mission » stays said once the board read after it has closed the form', async () => {
+    const m = await opened();
+    await userEvent.selectOptions(select(), 'hold-lot-1');
+    await userEvent.click(submit());
+    await answered(m, { ok: false, error: 'already' });
+    m.f.board([WORKING]);
+    expect(screen.queryByRole('combobox', { name: 'Mission' })).toBeNull();
+    expect(region()).toHaveTextContent('Cette tâche a déjà une mission.');
+    m.f.board([WORKING]);
+    expect(region()).toHaveTextContent('Cette tâche a déjà une mission.');
+  });
+  it('« déjà une mission » is said even when that board came before the answer', async () => {
+    const m = await opened();
+    await userEvent.selectOptions(select(), 'hold-lot-1');
+    await userEvent.click(submit());
+    m.f.board([WORKING]);
+    expect(region()).not.toHaveTextContent('Cette tâche a déjà une mission.');
+    await answered(m, { ok: false, error: 'already' });
+    expect(region()).toHaveTextContent('Cette tâche a déjà une mission.');
+  });
+  it('the open panel follows its card into the mission, once the pushed board has it', async () => {
+    const m = mount(); m.f.board([LOOSE, WORKING]);
+    await userEvent.click(hitOf('Relire le format'));
+    await userEvent.click(badge());
+    await userEvent.selectOptions(select(), 'hold-lot-1');
+    await userEvent.click(submit());
+    await answered(m, { ok: true, mission: 'hold-lot-1' });
+    expect(screen.getByRole('complementary', { name: /Relire le format/ })).toBeInTheDocument();
+    m.f.board([WORKING]);
+    expect(screen.getByRole('complementary', { name: /Bloc de code/ })).toBeInTheDocument();
+    expect(region()).toHaveTextContent('Tâche rattachée à « Hold · lot 1 ».');
+  });
+  it('a new mission\'s card, under another id, is followed too; a panel closed meanwhile stays closed', async () => {
+    for (const close of [false, true]) {
+      const m = mount(); m.f.board([LOOSE]);
+      await userEvent.click(hitOf('Relire le format'));
+      await userEvent.click(badge());
+      await userEvent.selectOptions(select(), 'Nouvelle mission');
+      await userEvent.click(submit());
+      if (close) await userEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'Fermer' }));
+      const made = card('mission:ledge-relire', { title: 'Relire le format du fichier CSV', mission: 'ledge-relire' });
+      m.f.board([made], { missions: [{ id: 'ledge-relire', title: made.title }] });
+      await answered(m, { ok: true, mission: 'ledge-relire' });
+      if (close) expect(screen.queryByRole('complementary')).toBeNull();
+      else expect(m.f.last('openrig.card')!.id).toBe('mission:ledge-relire');
+      m.r.unmount();
+    }
   });
   it('one form at a time: another badge takes it over', async () => {
     const m = mount(); m.f.board([OTHER, LOOSE]);

@@ -1952,7 +1952,6 @@ export const fr = {
         nobody: 'personne n’y travaille', waitsRow: 'Attend', wakeAt: (time: string) => `réveil à ${time}`,
         acts: { waits: 't’attend', works: 'travaille', prompt: 'à l’invite', waiting: 'en attente', silent: 'sans activité', ended: 'terminé' },
         details: 'Détails ›', updates: (n: number) => `${n} ${n > 1 ? 'nouveautés' : 'nouveauté'}`,
-        empty: 'Rien ici.',
         drawer: (title: string) => `Carte : ${title}`, close: 'Fermer',
         tabs: { thread: 'Fil', proofs: 'Preuves', history: 'Historique' },
         loading: 'Chargement…', you: 'toi',

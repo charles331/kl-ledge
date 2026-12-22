@@ -47,9 +47,9 @@
 .orb-main > :not(.orb-board) { flex: none; }
 .orb-board { flex: 1 0 auto; min-height: 280px; height: 0; overflow: auto; background: var(--b-side); border: 1px solid var(--b-line); border-radius: var(--radius-lg, 12px); }
 .orb-board.cols { background: none; border: 0; border-radius: 0; }
-.orb-grid { display: grid; grid-template: auto 1fr / repeat(4, minmax(228px, 1fr)); column-gap: 10px; min-height: 100%; }
+.orb-grid { display: grid; grid-template: auto 1fr / repeat(4, minmax(250px, 1fr)); column-gap: 10px; min-height: 100%; }
 /* « Masquer les livrées »: no « Livré » column, the three others take its width. */
-.orb-grid.no-delivered { grid-template-columns: repeat(3, minmax(228px, 1fr)); }
+.orb-grid.no-delivered { grid-template-columns: repeat(3, minmax(250px, 1fr)); }
 .orb-grid[hidden] { display: none; }
 .orb-heads, .orb-cells { display: contents; }
 /* A column's head and its cards draw one box; the head stays in sight while the cards scroll. */
@@ -73,11 +73,14 @@
 .orb .kc.col-mine { border-color: color-mix(in srgb, var(--b-coral) 55%, var(--b-line)); border-left-color: var(--b-coral); background: color-mix(in srgb, var(--b-coral) 7%, var(--b-card)); }
 .orb .kc.col-delivered { border-left-color: transparent; background: none; padding: 7px 10px; gap: 7px; }
 .orb .kc-hit { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: calc(var(--radius-md, 10px) - 1px); background: none; cursor: pointer; }
-.kc-sl { display: flex; align-items: center; gap: 6px; font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .04em; text-transform: uppercase; }
+.kc-sl { display: flex; align-items: baseline; gap: 6px; font: 600 10.5px 'Geist Mono', monospace; letter-spacing: .04em; text-transform: uppercase; }
+/* The state keeps to one line: a badge with no room beside it goes under it, the age stays at the right. */
+.kc-state { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.kc-state > span:first-child { white-space: nowrap; }
 .kc-sl time { margin-left: auto; font-weight: 400; color: var(--b-ink2); letter-spacing: 0; text-transform: none; white-space: nowrap; }
 .kc.col-mine .kc-sl { color: var(--b-coral); } .kc:is(.blocked, .stalled) .kc-sl { color: var(--warning); } .kc.working .kc-sl { color: var(--success); }
 .kc:is(.held, .held-back, .unclaimed, .col-delivered) .kc-sl { color: var(--b-ink2); }
-.kc-upd { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--info); color: var(--b-pane); font: 600 10px/16px 'Geist Mono', monospace; text-align: center; letter-spacing: 0; }
+.kc-upd { position: relative; z-index: 1; cursor: pointer; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--info); color: var(--b-pane); font: 600 10px/16px 'Geist Mono', monospace; text-align: center; letter-spacing: 0; }
 .kc-t { font-size: 14px; font-weight: 600; line-height: 19px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .kc.col-delivered .kc-t { font-weight: 500; -webkit-line-clamp: 3; }
 .kc.denied .kc-t, .kc.canceled .kc-t { text-decoration: line-through; }
@@ -86,8 +89,7 @@
 .kc-w b { font-weight: 600; color: var(--b-ink); }
 .kc-who { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--b-ink2); margin-top: 2px; min-width: 0; }
 .kc-who b, .orb-what b { color: var(--b-ink); font-weight: 500; }
-.kc-what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kc-what { min-width: 0; }
+.kc-what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kc-what:has(.kc-jump) { display: flex; align-items: center; gap: 4px; overflow: visible; }
 .kc-av { flex: none; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 10px; font-weight: 600; background: var(--b-raise); color: var(--b-ink); }
 .kc-act { flex: none; width: 7px; height: 7px; }

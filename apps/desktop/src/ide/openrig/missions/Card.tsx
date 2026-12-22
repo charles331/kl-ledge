@@ -65,6 +65,8 @@ export function Card({ card, selected, onOpen, openSeat, attach }: {
     : card.column === 'waiting' ? (card.kind === 'stalled' && !card.sent ? m.acts.silent : m.acts.waiting)
     : ended ? (card.kind === 'delivered' ? m.acts.ended : null)
     : card.holder?.activity ? m.acts.prompt : null;
+  // The agent is named below: the state says no role.
+  const state = card.kind === 'working' && !card.sent ? m.kinds.working : label(card);
   const since = card.sent?.at ?? card.stalledSince ?? card.since;
 
   const badge = useRef<HTMLButtonElement>(null), form = attach?.form ?? null, was = useRef(false);
@@ -76,13 +78,16 @@ export function Card({ card, selected, onOpen, openSeat, attach }: {
   return (
     <div className={`kc ${card.sent ? 'held-back' : card.kind} col-${card.column}${selected ? ' sel' : ''}`} data-card={card.id}
       onKeyDown={e => { if (form && e.key === 'Escape') { e.stopPropagation(); if (!form.busy) attach?.toggle(); } }}>
-      <button type="button" className="kc-hit" aria-label={m.openCard(card.title)} aria-pressed={selected} onClick={onOpen} />
+      <button type="button" className="kc-hit" aria-label={m.openCard(card.title)} aria-pressed={selected} aria-description={card.updates > 0 ? m.updates(card.updates) : undefined} onClick={onOpen} />
       <span className="kc-sl">
-        {label(card)}
-        {card.updates > 0 && <span className="kc-upd" title={m.updates(card.updates)}>{card.updates}</span>}
-        {card.loose && (attach
-          ? <button ref={badge} type="button" className="kc-loose" aria-expanded={form !== null} title={m.attach.tip} disabled={attach.busy} onClick={attach.toggle}>{m.attach.badge} <span aria-hidden="true">▾</span></button>
-          : <span className="kc-loose">{m.attach.badge}</span>)}
+        <span className="kc-state">
+          <span>{state}</span>
+          {/* Above the stretched button for its tooltip's sake, so it opens the card itself; the keyboard has that button. */}
+          {card.updates > 0 && <span role="img" className="kc-upd" title={m.updates(card.updates)} aria-label={m.updates(card.updates)} onClick={onOpen}>{card.updates}</span>}
+          {card.loose && (attach
+            ? <button ref={badge} type="button" className="kc-loose" aria-expanded={form !== null} title={m.attach.tip} disabled={attach.busy} onClick={attach.toggle}>{m.attach.badge} <span aria-hidden="true">▾</span></button>
+            : <span className="kc-loose">{m.attach.badge}</span>)}
+        </span>
         <time dateTime={since}>{age(since)}</time>
       </span>
       <span className="kc-t">{card.title}</span>

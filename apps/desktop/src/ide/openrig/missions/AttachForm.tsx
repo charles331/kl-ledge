@@ -1,7 +1,7 @@
 import { useEffect, useRef, type JSX } from 'react';
 import { useI18n } from '../../../i18n/lang';
 import { NEW_MISSION, type Attaching } from './model';
-import { useErrorText } from './ReplyField';
+import { useErrorText } from './errorText';
 
 /**
  * The attach choice, inside the card of a task without a mission (#217; docs/mockups/ledge-missions-answer.html): one of the missions

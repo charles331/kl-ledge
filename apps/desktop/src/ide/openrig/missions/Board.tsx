@@ -42,9 +42,11 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const [choosing, setChoosing] = useState<number | null>(null);
   // The daemon refused or could not keep the last delay: « Délai non enregistré. » until the next choice (sheet, 2026-12-22).
   const [notSaved, setNotSaved] = useState(false);
-  // The attach form open in a card, and the word of the last attach done (#217). Each names its machine: another's is not shown.
+  // The attach form open in a card, and what the strip says of the last attach (#217). Each names its machine: another's is not shown.
   const [attachState, setAttaching] = useState<Attaching | null>(null);
-  const [attachedOn, setAttachedOn] = useState<{ machine: string; text: string } | null>(null);
+  const [attachSaid, setAttachSaid] = useState<{ machine: string; text: string; refused?: true } | null>(null);
+  // An attach done to the card whose panel was open: the panel goes to the mission's card.
+  const [follow, setFollow] = useState<{ machine: string; from: string; mission: string } | null>(null);
   // The « il y a N s » of the last event, kept current.
   const [, tick] = useState(0);
   useEffect(() => { const id = setInterval(() => tick(n => n + 1), 5000); return () => clearInterval(id); }, []);
@@ -70,8 +72,8 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
       if (r.error === 'invalid' || r.error === 'not_saved') setNotSaved(true);
     }, () => setChoosing(null));
   };
-  const toggleArchive = (on: boolean) => { setArchiving(on); setOpen(null); setNotSaved(false); setAttachedOn(null); };
-  const openCard = (id: string) => { setOpen(id); setAttachedOn(null); };
+  const toggleArchive = (on: boolean) => { setArchiving(on); setOpen(null); setNotSaved(false); setAttachSaid(null); };
+  const openCard = (id: string) => { setOpen(id); setAttachSaid(null); };
   const archived = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return archive.cards;
@@ -88,6 +90,14 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const attaching = keepAttaching(attachState?.machine === machine ? attachState : null, all, missions);
   // What a board read closed or cleared stays so, should its card or its mission come back.
   useEffect(() => { setAttaching(a => keepAttaching(a?.machine === machine ? a : null, read?.cards ?? [], missions)); }, [read, missions, machine]);
+  // Once the pushed board has filed the task, its open panel shows the mission instead, unless it was closed or changed meanwhile.
+  useEffect(() => {
+    if (!follow) return;
+    const now = read?.cards ?? [], to = now.find(c => !c.loose && c.mission === follow.mission);
+    if (follow.machine === machine && (!to || now.some(c => c.id === follow.from && c.loose))) return;
+    if (to && follow.machine === machine) setOpen(id => (id === follow.from ? to.id : id));
+    setFollow(null);
+  }, [read, follow, machine]);
   const shown = open ? all.find(c => c.id === open) ?? archive.cards.find(c => c.id === open) : undefined;
   const coordinator = read?.coordinator;
   const coordSession = coordinator ? sessionOfSeat(sessions, coordinator.seat, machine) : undefined;
@@ -101,15 +111,24 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
     const { choice } = attaching, fresh = choice === NEW_MISSION;
     const text = fresh ? m.attach.created(c.title) : m.attach.attached(missions.find(x => x.id === choice)?.title ?? choice);
     const mine = (a: Attaching | null): a is Attaching => a?.machine === machine && a.id === c.id;
+    setAttachSaid(null);
     setAttaching({ ...attaching, busy: true, error: null });
     const r = await sendAttach(client, machine, { qitemId: c.id, mission: fresh ? null : choice });
     // Done: the board the machine pushes next moves the card, nothing is guessed here.
-    if (r.ok) { setAttaching(a => (mine(a) ? null : a)); setAttachedOn({ machine, text }); }
-    else setAttaching(a => (mine(a) ? { ...a, busy: false, error: r.error ?? 'refused' } : a));
+    if (r.ok) {
+      setAttaching(a => (mine(a) ? null : a));
+      setAttachSaid({ machine, text });
+      const mission = r.mission ?? (fresh ? null : choice);
+      if (mission) setFollow({ machine, from: c.id, mission });
+      return;
+    }
+    setAttaching(a => (mine(a) ? { ...a, busy: false, error: r.error ?? 'refused' } : a));
+    // The machine reads its board again at once, and the card with its form goes: the strip keeps the word.
+    if (r.error === 'already') setAttachSaid({ machine, text: m.attach.already, refused: true });
   };
   const attachOf = (c: BoardCard): CardAttach | undefined => (!c.loose || !canAttach ? undefined : {
     form: attaching?.id === c.id ? attaching : null, busy: attaching?.busy === true, missions,
-    toggle: () => { setAttachedOn(null); setAttaching(attaching?.id === c.id ? null : { machine, id: c.id, choice: '', busy: false, error: null }); },
+    toggle: () => { setAttachSaid(null); setAttaching(attaching?.id === c.id ? null : { machine, id: c.id, choice: '', busy: false, error: null }); },
     choose: choice => setAttaching(a => a && { ...a, choice }), submit: () => void attach(c)
   });
   const byColumn = boardColumns(cards, false, urgency);
@@ -129,7 +148,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
         <span className="orb-spill"><i className={`orb-dot${board.stale || read.openrig !== 'ok' || gate.state !== 'ready' ? ' off' : ''}`} aria-hidden="true" />{m.gateway(state?.version ?? '—')}</span>
         <span className={`orb-spill${board.stale ? ' off' : ''}`}>{liveText}{read.partial && ` · ${m.partial}`}</span>
         <span className="orb-fill" />
-        <span className="orb-said" aria-live="polite">{attachedOn?.machine === machine ? attachedOn.text : ''}</span>
+        <span className={`orb-said${attachSaid?.refused ? ' orb-err' : ''}`} aria-live="polite">{attachSaid?.machine === machine ? attachSaid.text : ''}</span>
         {gate.isDefault && <span className="orb-spill">{m.defaultPerson}</span>}
       </div>
       {/* A low window: the gate card and the bar scroll away, the board keeps a minimum height (openrig-board.css). */}

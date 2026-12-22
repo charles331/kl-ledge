@@ -5,8 +5,9 @@ import type { BoardCard, HumanAnswer, HumanAsk, OpenRigAnswered, OpenRigUnblock 
 import { AskCard, AskDone } from '../../../asks/AskCard';
 import { useI18n } from '../../../i18n/lang';
 import { actOf, useAge, useKindLabel } from './Card';
+import { useErrorText } from './errorText';
 import { cardOfRow, gesturesOf, seatName, type Gesture } from './model';
-import { ReplyField, useErrorText } from './ReplyField';
+import { ReplyField } from './ReplyField';
 
 type Tab = 'thread' | 'proofs' | 'history';
 /** A gesture waiting for its form (the seat of a reassign, a reason) before it goes. */

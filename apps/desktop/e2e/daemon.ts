@@ -188,13 +188,15 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
         if (msg.type === 'openrig.request') ws.send(JSON.stringify({ type: 'openrig.requested', requestId: msg.requestId, ...end('request'), qitemId: `qitem-ledge-req-${msg.id}` }));
         if (msg.type === 'openrig.unblock') ws.send(JSON.stringify({ type: 'openrig.unblocked', requestId: msg.requestId, ...end('unblock') }));
         if (msg.type === 'openrig.note') ws.send(JSON.stringify({ type: 'openrig.noted', requestId: msg.requestId, ...end('note'), qitemId: msg.qitemId }));
-        // #217: the task leaves its card for the mission's, on the board pushed after the answer.
+        // #217: the task leaves its card for the mission's, on the board pushed after the answer. A refusal pushes the board too, and
+        // `already` one where another front filed the task.
         if (msg.type === 'openrig.attach') {
           ws.send(JSON.stringify({ type: 'openrig.attached', requestId: msg.requestId, ...end('attach'), ...(b.fails?.attach ? {} : { mission: msg.mission ?? 'ledge-new' }) }));
-          if (!b.fails?.attach) {
-            b.board = { ...b.board, cards: (b.board.cards as BoardCard[]).flatMap(c => { if (c.id !== msg.qitemId) return [c]; if (msg.mission) return []; const { loose: _, ...rest } = c; return [{ ...rest, mission: 'ledge-new' }]; }) };
+          const filed = !b.fails?.attach || b.fails.attach === 'already';
+          setTimeout(() => {
+            if (filed) b.board = { ...b.board, cards: (b.board.cards as BoardCard[]).flatMap(c => { if (c.id !== msg.qitemId) return [c]; if (msg.mission) return []; const { loose: _, ...rest } = c; return [{ ...rest, mission: 'ledge-new' }]; }) };
             ws.send(JSON.stringify({ type: 'openrig.boardChanged', ...boardNow() }));
-          }
+          }, 600);
         }
         if (msg.type === 'openrig.gate.setup') ws.send(JSON.stringify({ type: 'openrig.gate.setupDone', requestId: msg.requestId, ...end('gateSetup') }));
       }
