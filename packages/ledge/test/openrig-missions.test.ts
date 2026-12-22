@@ -1,12 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import { OpenRigMissionsChangedSchema, parseClientMessage, type OpenRigState } from '@ledge/protocol';
-import { byHand, createMissions, holderNotes, isSystemNote } from '../src/daemon/openrigMissions.js';
+import { byHand, createMissions, holderNotes, isSystemNote, saidIn } from '../src/daemon/openrigMissions.js';
+import { CANCELED, LIFTED, SEEN } from '../src/daemon/openrigWords.js';
 import { BACK, fakeRig, FRONT, LEAD, MAX, node, NOW, QA, rig, row, RUNNING, step, t, type Row } from './openrig-fixtures.js';
 
 const missionsOf = (rigOpts: Parameters<typeof fakeRig>[0], state: OpenRigState = RUNNING) => {
   const f = fakeRig(rigOpts);
   return { ...f, m: createMissions({ state: async () => state, http: f.http, now: () => NOW }) };
 };
+
+/** What OpenRig adds when the primary user settles a row that asked a person: it does not name who acted. */
+const UNNAMED = '; by someone at the terminal OpenRig can\'t name (human@host), unattributed, on ledge@external\'s ask';
 
 describe('#54: a holder\'s notes', () => {
   // The forms OpenRig 0.8.1 writes (daemon/dist/domain/queue-repository.js, park-wake-text.js, policies/parked-owner-consumer.js; the
@@ -19,11 +23,15 @@ describe('#54: a holder\'s notes', () => {
     `parked on ${Q1}`, `parked on ${BACK}`, 'parked on ledge@external', 'parked on external:la CI', 'parked on auth:push',
     `park wake failed: watchdog ${JOB}; delivery=failed; occurrence remains owed; retry at 2026-12-22T10:20:00.000Z`, `park wake fired: watchdog ${JOB}; delivery=delivered`,
     `parked-owner wake reserved: ${BACK}|3f2a; rows=1`, `parked-owner wake delivery refused: ${BACK}|3f2a; Refused`, `parked-owner episode closed: ${BACK}|3f2a`,
-    `fallback-routed: ${BACK} → ${FRONT} (manual)`, 'tags added: ["mission:M1"]', 'summary updated', 'human-answer-recorded: {"questionId":"q1","optionId":"yes"}'
+    `fallback-routed: ${BACK} → ${FRONT} (manual)`, 'tags added: ["mission:M1"]', 'summary updated', 'human-answer-recorded: {"questionId":"q1","optionId":"yes"}',
+    // mission control's (daemon/dist/domain/mission-control/mission-control-write-contract.js), a gate settled and a verb with or without its reason.
+    'Blocker external:la CI resolved: elle est verte', `Blocker external:la CI resolved: ${LIFTED}`, 'Blocker auth:push resolved: oui', 'Blocker fold:lot-2 resolved: fini',
+    'mission-control:drop (plus utile)', `mission-control:drop (${CANCELED})`, `mission-control:approve (${SEEN})`, 'mission-control:approve', 'mission-control:hold (deux\nlignes)',
+    `mission-control:drop (plus utile)${UNNAMED}`, `mission-control:approve${UNNAMED}`
   ])('« %s » is the queue\'s own', n => { expect(isSystemNote(n)).toBe(true); });
   it.each([
     '2a acceptée, attend la 2b', 'handoff from the reviewer is clear, I start', 'handed off to QA once the tests pass', `handed off to ${QA} for the last review`, 'parked on the reviewer\'s answer',
-    'parked-owner reminders are fixed', 'blocker found in the parser', 'released v0.5', 'wake me when the CI is green', 'queue is empty', 'fallback-routed the old links', 'created the migration', 'claimed by mistake, sorry', 'reclaimed 2 GB'
+    'parked-owner reminders are fixed', 'blocker found in the parser', 'Blocker found: the parser', 'Blocker CI resolved: on continue', 'mission-control:drop est lent', 'mission-control: relire le contrat', 'released v0.5', 'wake me when the CI is green', 'queue is empty', 'fallback-routed the old links', 'created the migration', 'claimed by mistake, sorry', 'reclaimed 2 GB'
   ])('« %s » is an agent\'s own sentence', n => { expect(isSystemNote(n, BACK)).toBe(false); });
   it.each(['watchdog@system', 'queue@system', 'system:queue-fallback', 'daemon@kernel', 'system'])('whatever %s writes is the queue\'s own', by => {
     expect(isSystemNote('n\'importe quoi', by)).toBe(true);
@@ -33,6 +41,22 @@ describe('#54: a holder\'s notes', () => {
     for (const n of ['claimed', `parked on ${Q1}`, `handed off to ${QA}`, 'Je reprends']) expect(byHand(step('blocked', '16:00', BACK, n), BACK), n).toBe(true);
     for (const n of ['created', `auto-unparked: blocker ${Q1} reached terminal state 'done'`]) expect(byHand(step('pending', '16:00', BACK, n), BACK), n).toBe(false);
     expect(byHand(step('blocked', '16:00', LEAD, 'claimed'), BACK)).toBe(false);
+  });
+  it.each([
+    [`Blocker external:la CI resolved: ${LIFTED} — elle est verte`, 'elle est verte'], [`Blocker external:la CI resolved: ${LIFTED}`, null], ['Blocker auth:push resolved: oui', 'oui'],
+    ['mission-control:drop (plus utile (vraiment))', 'plus utile (vraiment)'], [`mission-control:drop (${CANCELED})`, null], ['mission-control:hold (deux\nlignes)', 'deux\nlignes'],
+    [`mission-control:approve (${SEEN})`, null], ['mission-control:approve', null], [`mission-control:approve${UNNAMED}`, null],
+    // A row parked on the person: their decision with no form around it, then whose ask it settled.
+    [`${LIFTED} — vas-y${UNNAMED}`, 'vas-y'], [`${LIFTED}${UNNAMED}`, null], [`Prends le bleu${UNNAMED}`, 'Prends le bleu']
+  ])('the person\'s gesture « %s » says %j', (note, text) => {
+    expect(saidIn(step('done', '16:00', 'human@host', note))).toEqual(text === null ? null : { by: 'ledge@external', text });
+  });
+  it('a seat keeps its own name, and its sentence as it wrote it', () => {
+    expect(saidIn(step('done', '16:00', BACK, 'mission-control:drop (doublon)'))).toEqual({ by: BACK, text: 'doublon' });
+    expect(saidIn(step('done', '16:00', BACK, 'PR 12 ouverte'))).toEqual({ by: BACK, text: 'PR 12 ouverte' });
+    for (const n of ['claimed', 'created']) expect(saidIn(step('done', '16:00', BACK, n)), n).toBeNull();
+    expect(saidIn(step('done', '16:00', 'queue@system', 'blocker resolved'))).toBeNull();
+    expect(saidIn(step('done', '16:00', 'daemon@kernel', 'mission-control:drop (ménage)'))).toBeNull();
   });
   it('the holder\'s notes leave the queue\'s out', () => {
     const r = row('q', MAX, LEAD, 'blocked', '16:00');

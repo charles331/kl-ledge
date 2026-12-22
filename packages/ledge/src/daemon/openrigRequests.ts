@@ -3,6 +3,7 @@ import { log } from '../log.js';
 import { createOutcome, PERSON } from './openrigGoals.js';
 import type { RigHttp } from './openrigHuman.js';
 import { titleOf } from './openrigMissions.js';
+import { CANCELED, liftedWords, REASSIGNED } from './openrigWords.js';
 import { failure, type RigRun } from './openrig.js';
 
 /**
@@ -203,9 +204,9 @@ export function createRequests(deps: RequestsDeps): RequestsService {
         return ran(['send', '--', holder, `Ledge : la ligne ${row} attend ton travail.`], `wake ${row}`);
       }
       // `rig queue fallback` takes no seat (OpenRig 0.8.1's route reroutes the row in place, so the card keeps its chain).
-      case 'reassign': return ran(['queue', 'fallback', '--destination', to, '--reason', reason || 'Ledge : réassignée par la personne', '--json', '--', row], `reassign ${row}`);
+      case 'reassign': return ran(['queue', 'fallback', '--destination', to, '--reason', reason || REASSIGNED, '--json', '--', row], `reassign ${row}`);
       // A wait lifted: mission control's `resolve` (blocked on a person or a typed gate → in progress, the decision in the journal).
-      case 'resume': return act(at.url, { verb: 'resolve', qitemId: row, decision: reason ? `Ledge : attente levée — ${reason}` : 'Ledge : attente levée' }, `resume ${row}`);
+      case 'resume': return act(at.url, { verb: 'resolve', qitemId: row, decision: liftedWords(reason) }, `resume ${row}`);
       // Canceled: mission control's `drop` (done, closure reason canceled, the reason recorded).
       // A card that follows a delegation stops the whole request (Guillaume, « b »): every open row, the request first. OpenRig
       // releases and wakes every row still blocked on a row that closes (`propagateBlockerCompletion`), so dropping the request
@@ -216,7 +217,7 @@ export function createRequests(deps: RequestsDeps): RequestsService {
         const rows = m.row === undefined ? (deps.openRows?.(m.qitemId) ?? []).filter(r => ROW_ID.test(r)) : [];
         let failed: { ok: boolean; error?: string } | undefined;
         for (const r of rows.length ? rows : [row]) {
-          const done = await act(at.url, { verb: 'drop', qitemId: r, reason: reason || 'Ledge : annulée par la personne' }, `cancel ${r}`);
+          const done = await act(at.url, { verb: 'drop', qitemId: r, reason: reason || CANCELED }, `cancel ${r}`);
           if (!done.ok) failed ??= done;
         }
         return failed ?? { ok: true };

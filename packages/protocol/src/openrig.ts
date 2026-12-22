@@ -790,8 +790,8 @@ export const OpenRigCardDetailSchema = z.object({
     state: ProofStateSchema.optional().catch(undefined) })),
   /** The rows of the card's work, `to` being who has each now. */
   history: z.array(z.object({ at: z.string(), from: z.string(), to: z.string(), state: z.string(), title: z.string().optional(),
-    /** #217: only for a row given to another seat since (`rig queue fallback`): the moves its journal has, oldest first… */
-    moves: z.array(z.object({ at: z.string(), from: z.string(), to: z.string() })).optional(),
+    /** #217: only for a row given to another seat since (`rig queue fallback`): the moves its journal has, oldest first, with the reason someone typed… */
+    moves: z.array(z.object({ at: z.string(), from: z.string(), to: z.string(), reason: z.string().optional() })).optional(),
     /** …and who it was first given to, absent when the journal does not say it. */ first: z.string().optional() })),
   /** #217: newest first. */ tasks: z.array(CardTaskSchema).optional(),
   /** #217: absent when the person made no request of the card's work. */ request: CardRequestSchema.optional(),

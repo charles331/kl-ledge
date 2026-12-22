@@ -1962,7 +1962,7 @@ export const fr = {
           handedOn: (who: string, title: string) => `${who} confie « ${title} ».`, youHandedOn: (title: string) => `Tu confies « ${title} ».`,
           made: (who: string, to: string) => `${who} crée la tâche pour ${to}.`, youMade: (to: string) => `Tu crées la tâche pour ${to}.`,
           created: (who: string, title: string) => `${who} crée la tâche « ${title} ».`,
-          moved: (title: string | undefined, from: string, to: string) => `${title === undefined ? 'La tâche' : `« ${title} »`} passe de ${from} à ${to}.`,
+          moved: (title: string | undefined, from: string, to: string, reason?: string) => `${title === undefined ? 'La tâche' : `« ${title} »`} passe de ${from} à ${to}.${reason ? ` Raison : ${reason}` : ''}`,
           asks: (who: string, question: string) => `${who} te demande : « ${question} »`, answered: (text: string) => `Tu réponds : « ${text} ».`,
           said: (who: string, text: string) => `${who} : ${text}`
         },

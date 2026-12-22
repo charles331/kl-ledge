@@ -1,5 +1,7 @@
 import { COORDINATOR_RIG, daemonDown, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type Mission, type MissionChild, type MissionRowState, type MissionWait, type OpenRigMissionsChanged, type OpenRigState } from '@ledge/protocol';
+import { PERSON } from './openrigGoals.js';
 import { fetchHttp, type RigHttp } from './openrigHuman.js';
+import { isGesture, typedIn, UNNAMED_PERSON } from './openrigWords.js';
 
 /**
  * #54: the operator's thread, « Missions » (docs/mockups/ledge-operator-rigs-panel.html, version C); « Échanges » was removed (#65).
@@ -69,7 +71,15 @@ const SEAT_ACTS: readonly RegExp[] = [
 const isQueueAct = (note: string): boolean => QUEUE_ACTS.some(f => f.test(note));
 /** The queue's own notes, not a holder's words, by their form or by who (`by`) signed them. */
 export function isSystemNote(note: string, by?: string | null): boolean {
-  return (!!by && isSystemActor(by)) || isQueueAct(note) || SEAT_ACTS.some(f => f.test(note));
+  return (!!by && isSystemActor(by)) || isQueueAct(note) || isGesture(note) || SEAT_ACTS.some(f => f.test(note));
+}
+/** What a step of a journal says in someone's own words, and whose: a note as written, or the reason typed for a gesture of mission
+ *  control's (a wait lifted, a task canceled). Null when nobody typed anything. OpenRig does not name the person who acts through Ledge. */
+export function saidIn(step: Json): { by: string; text: string } | null {
+  const note = str(step.transitionNote), actor = str(step.actorSession);
+  if (!note || !actor || isSystemActor(actor) || (isSystemNote(note) && !isGesture(note))) return null;
+  const text = typedIn(note);
+  return text === null ? null : { by: actor === UNNAMED_PERSON ? PERSON : actor, text };
 }
 /** Whether a seat made a step of a journal itself: the queue also signs with a seat what it does on its own. */
 export const byHand = (step: Json, seat: string): boolean => str(step.actorSession) === seat && !isQueueAct(str(step.transitionNote) ?? '');
@@ -323,7 +333,8 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
     const known = journals.get(id);
     if (known && known.updated === updated && (!o.fresh || reread.has(id))) return known.steps;
     const j = await get(`/api/queue/${encodeURIComponent(id)}/transitions`);
-    if (!Array.isArray(j)) { missed = true; return null; }
+    // What was read before stays true: only what came since is missed.
+    if (!Array.isArray(j)) { missed = true; return o.fresh && known ? known.steps : null; }
     const steps = rowsOf(j).sort((a, b) => (str(a.ts) ?? '').localeCompare(str(b.ts) ?? ''));
     journals.set(id, { updated, steps });
     reread.add(id);

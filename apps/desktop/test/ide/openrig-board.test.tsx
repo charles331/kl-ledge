@@ -582,6 +582,27 @@ describe('the mission panel (#217; docs/mockups/ledge-missions-answer.html)', ()
     await open(MISSION(), { tasks: [], history: [{ ...row, moves }] });
     expect(events()).toEqual(['09:45|« Relire la migration » passe de dev-back à review-qa.', '09:20|pilot-lead confie « Relire la migration ».']);
   });
+  it('a move says the reason typed for it, after the sentence', async () => {
+    const row = { at: at(9, 20), from: 'pilot-lead@ledge-dev', to: 'review-qa@ledge-dev', state: 'pending', title: 'Relire la migration', first: 'dev-back@ledge-dev' };
+    await open(MISSION(), { tasks: [], history: [{ ...row, moves: [{ at: at(9, 45), from: 'dev-back@ledge-dev', to: 'review-qa@ledge-dev', reason: 'dev-back est pris' }] }] });
+    expect(events()[0]).toBe('09:45|« Relire la migration » passe de dev-back à review-qa. Raison : dev-back est pris');
+  });
+  it.each([
+    ['Lever l’attente', 'resume', HELD, 'elle est verte'], ['Lever l’attente', 'resume', HELD, null], ['Annuler la tâche', 'cancel', BLOCKED, 'plus utile'], ['Annuler la tâche', 'cancel', BLOCKED, null]
+  ] as const)('« %s » (%s, case %#): « Historique » then says the reason typed as the person\'s words, nothing without one', async (name, gesture, c, reason) => {
+    const m = await open(c, { tasks: [], history: [], thread: [] });
+    await userEvent.click(within(panel()).getByRole('button', { name }));
+    if (reason) await userEvent.type(within(panel()).getByLabelText('Ta raison (facultatif)'), reason);
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Confirmer' }));
+    const sent = m.f.last('openrig.unblock')!;
+    expect(sent).toMatchObject({ gesture });
+    expect(sent.reason).toBe(reason ?? undefined);
+    m.f.emit({ type: 'openrig.unblocked', requestId: sent.requestId, machineId: 'local', ok: true } as ServerMessage);
+    await act(async () => {});
+    // As the daemon reads the gesture back from the journal.
+    answerDetail(m, c.id, { tasks: [], thread: reason ? [{ at: at(10, 5), by: 'ledge@external', text: reason, kind: 'note' }] : [] });
+    expect(events()).toEqual(reason ? [`10:05|Toi : ${reason}`] : []);
+  });
   it('a task a seat makes for itself is created, not handed on', async () => {
     await open(MISSION(), { tasks: [], history: [{ at: at(9, 20), from: 'dev-back@ledge-dev', to: 'dev-back@ledge-dev', state: 'in-progress', title: 'Relire la migration' }] });
     expect(events()).toEqual(['09:20|dev-back crée la tâche « Relire la migration ».']);

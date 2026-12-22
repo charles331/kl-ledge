@@ -89,7 +89,7 @@ export const PERSON = 'ledge@external';
  *  seat since. `title` is missing when the detail does not name the row, `to` when it does not say who first took it. */
 export type CardEvent = { at: string; by: string; kind: 'note' | 'ask' | 'answer'; text: string }
   | { at: string; by: string; kind: 'handoff'; title?: string | undefined; to?: string | undefined; state?: string }
-  | { at: string; kind: 'moved'; title?: string | undefined; from: string; to: string };
+  | { at: string; kind: 'moved'; title?: string | undefined; from: string; to: string; reason?: string | undefined };
 /** What happened on a card, newest first, from its thread and its rows. A daemon that does not title the rows has the titles of all but
  *  the first in the thread; the first one's is then the card's own (`root`), when the person's request or a single task started it. */
 export function eventsOf(d: Pick<OpenRigCardDetail, 'thread' | 'history'>, root?: string): CardEvent[] {

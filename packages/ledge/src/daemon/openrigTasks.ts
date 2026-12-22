@@ -2,7 +2,7 @@ import { CARD_LINE_MAX, CARD_TEXT_MAX, type CardRequest, type CardTask, type Hum
 import { PERSON } from './openrigGoals.js';
 import { answerOf } from './openrigHuman.js';
 import { withoutMissionLine } from './openrigRequests.js';
-import { ENDS, holderNotes, isPerson, isSweep, isSystemNote, obj, oneLine, str, titleOf, type Json, type QueueReader } from './openrigMissions.js';
+import { ENDS, holderNotes, isPerson, isSweep, isSystemNote, obj, oneLine, saidIn, str, titleOf, type Json, type QueueReader } from './openrigMissions.js';
 import { awaitingSeat, blockedOnOf, delegates, idOf, isAnswer, outcomeOf, toPerson, type Place } from './openrigRowState.js';
 
 /**
@@ -95,7 +95,8 @@ function parkedAnswers(row: Json, steps: readonly Json[]): Answer[] {
   for (const s of steps) {
     const target = str(s.closureTarget), note = str(s.transitionNote);
     if (str(s.state) === 'blocked' && target && isPerson(target)) { asked = note && !isSystemNote(note) ? note : titleOf(row); continue; }
-    if (asked && str(s.actorSession) === PERSON && str(s.state) !== 'blocked' && note && !isSystemNote(note)) out.push({ at: str(s.ts) ?? '', question: asked, text: note });
+    const said = asked && str(s.state) !== 'blocked' ? saidIn(s) : null;
+    if (asked && said?.by === PERSON) out.push({ at: str(s.ts) ?? '', question: asked, text: said.text });
     if (str(s.state) !== 'blocked') asked = null;
   }
   return out;

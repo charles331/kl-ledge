@@ -10,9 +10,10 @@ import { createSent, type AskPlace, type SentWhat } from './openrigSent.js';
 import { answerText, requestOf as requestDetail, tasksOf } from './openrigTasks.js';
 import { groupByMission, type ChainCard, type MissionCard } from './openrigMissionCards.js';
 import {
-  CHAIN_MAX, CHANGED_MS, ENDS, isExternal, isPerson, isSweep, isSystemNote, obj, OPERATOR_RIGS, oneLine, queueReader, rigOf, str, titleOf, type Json,
+  CHAIN_MAX, CHANGED_MS, ENDS, isExternal, isPerson, isSweep, obj, OPERATOR_RIGS, oneLine, queueReader, rigOf, saidIn, str, titleOf, type Json,
   type QueueReader
 } from './openrigMissions.js';
+import { rerouteIn } from './openrigWords.js';
 
 /**
  * #162: the Missions board (docs/mockups/ledge-openrig-gate-board-flow.html, section 2; decisions D2, D5). One card per chain: the rows
@@ -159,8 +160,8 @@ function givenOf(r: Json, steps: readonly Json[] | null): Pick<CardDetail['histo
   const title = titleOf(r), record = Array.isArray(r.chainOfRecord) ? r.chainOfRecord.map(x => str(x) ?? '') : [];
   const from = record.slice(record.findLastIndex(x => !x.startsWith(REROUTED)) + 1).map(x => x.slice(REROUTED.length));
   const moves = (steps ?? []).flatMap(s => {
-    const m = str(s.actorSession) === 'system:queue-fallback' ? /^fallback-routed: (\S+) → (\S+) \(/.exec(str(s.transitionNote) ?? '') : null;
-    return m ? [{ at: str(s.ts) ?? '', from: m[1]!, to: m[2]! }] : [];
+    const m = str(s.actorSession) === 'system:queue-fallback' ? rerouteIn(str(s.transitionNote) ?? '') : null;
+    return m ? [{ at: str(s.ts) ?? '', ...m }] : [];
   });
   if (!moves.length && !from.length) return { title };
   const first = moves[0]?.from;
@@ -739,7 +740,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     const asks = await deps.asks().catch(() => [] as HumanAsk[]);
     const ids = new Set([...chain.map(idOf), ...questions]);
     const blockers = new Set(chain.map(r => str(r.blockedOn)).filter((b): b is string => !!b));
-    const thread: CardDetail['thread'] = [], history: CardDetail['history'] = [];
+    const thread: CardDetail['thread'] = [], history: CardDetail['history'] = [], dropped = new Set<string>();
     for (const r of chain) {
       const at = str(r.tsCreated) ?? '', from = str(r.sourceSession) ?? '', steps = await q.journal(r);
       // News to the person gives them no work: it is what its seat said.
@@ -748,8 +749,13 @@ export function createBoard(deps: BoardDeps): BoardService {
       if (!news) history.push({ at, from, to: str(r.destinationSession) ?? '', state: str(r.state) ?? '', ...givenOf(r, steps) });
       if (!steps) { partial = true; continue; }
       for (const s of steps) {
-        const note = str(s.transitionNote), by = str(s.actorSession);
-        if (note && by && !isSystemNote(note, by)) thread.push({ at: str(s.ts) ?? '', by, text: note, kind: 'note' });
+        const said = saidIn(s);
+        if (!said) continue;
+        // « Annuler » drops every open row of a request with the one reason typed: said once.
+        const drop = said.by === PERSON && str(s.transitionNote)!.startsWith('mission-control:drop');
+        if (drop && dropped.has(said.text)) continue;
+        if (drop) dropped.add(said.text);
+        thread.push({ at: str(s.ts) ?? '', ...said, kind: 'note' });
       }
     }
     for (const a of asks) {
@@ -788,7 +794,8 @@ export function createBoard(deps: BoardDeps): BoardService {
       blockedOnOf(await q.journal(r) ?? []).forEach(x => waited.add(x));
     }
     const { request, partial: requestPartial } = await requestDetail({ rows: work, questions: waited, asks: openAsks.filter(a => waited.has(a.id) || work.has(a.id)), q });
-    if (tasksPartial || requestPartial) partial = true;
+    // A journal that failed now, though its earlier steps are shown, may hide the latest ones.
+    if (tasksPartial || requestPartial || q.missed()) partial = true;
     return { id, thread, proofs: proofsOf(chain, deps.proofState), history, tasks, ...(request ? { request } : {}), ...(partial ? { error: 'partial' } : {}) };
   };
 

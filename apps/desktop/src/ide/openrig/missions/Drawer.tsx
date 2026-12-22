@@ -194,7 +194,7 @@ function History({ detail, root, empty }: { detail: CardDetail; /** The first ro
   if (events.length === 0) return empty === null ? null : <><h4>{m.history}</h4><p>{empty}</p></>;
   const name = (seat: string) => (seat === PERSON ? m.you : seatName(seat));
   const line = (e: CardEvent): string => {
-    if (e.kind === 'moved') return w.moved(e.title, name(e.from), name(e.to));
+    if (e.kind === 'moved') return w.moved(e.title, name(e.from), name(e.to), e.reason);
     const me = e.by === PERSON, who = name(e.by);
     if (e.kind !== 'handoff') {
       return e.kind === 'ask' ? w.asks(who, e.text) : e.kind === 'answer' ? w.answered(e.text) : w.said(me ? `${who.charAt(0).toUpperCase()}${who.slice(1)}` : who, e.text);

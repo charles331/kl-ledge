@@ -4,6 +4,7 @@ import { CHAIN_MAX, createBoard, DELIVERED_MS, restingWithWork, STALLED_MS, type
 import { createBoardWatch } from '../src/daemon/boardNotices.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
 import { createRequests, missionLine } from '../src/daemon/openrigRequests.js';
+import { CANCELED, LIFTED, REASSIGNED } from '../src/daemon/openrigWords.js';
 import { BACK, COORD, fakeRig, LEAD, MAX, node, NOW, PERSON, QA, rig, row, RUNNING, step, t, type Row } from './openrig-fixtures.js';
 
 /** The coordinator is OpenRig's receiver; Max's kernel still runs. Each seat's activity can be set. */
@@ -1300,7 +1301,9 @@ describe('#217 board: only a queue read that failed refuses an attach', () => {
 describe('#217 board: a card\'s history says only what the queue recorded', () => {
   const M1 = ['mission:M1'];
   const FRONT = 'dev-front-2@ledge-dev', FALLBACK = 'system:queue-fallback';
-  const moved = (at: string, from: string, to: string) => step('pending', at, FALLBACK, `fallback-routed: ${from} → ${to} (Ledge : réassignée par la personne)`);
+  const moved = (at: string, from: string, to: string, reason: string = REASSIGNED) => step('pending', at, FALLBACK, `fallback-routed: ${from} → ${to} (${reason})`);
+  /** Who OpenRig records for the person's gestures: the primary user, whom it does not name. */
+  const TERMINAL = 'human@host';
   const req = () => row('req', PERSON, LEAD, 'in-progress', '17:00', { tags: M1, summary: 'Corriger le tiroir', claimedAt: t('17:01') });
 
   it('every row has its title, the first one of a mission included', async () => {
@@ -1335,6 +1338,43 @@ describe('#217 board: a card\'s history says only what the queue recorded', () =
     expect(await of([`fallback-from:${BACK}`, 'qitem-20261222101500-0a1b2c3d4e5f6071'], [])).not.toHaveProperty('moves');
   });
 
+  it('a reroute keeps the reason typed for it, never the text Ledge or OpenRig gives when there is none', async () => {
+    const of = async (reason?: string) => (await boardOf({ rows: [req(), row('back', LEAD, QA, 'pending', '17:10', { tags: M1, chainOfRecord: [`fallback-from:${BACK}`] })], steps: { back: [moved('17:30', BACK, QA, reason)] } })
+      .board.detail('req'));
+    const move = { at: t('17:30'), from: BACK, to: QA };
+    const d = await of('back est pris (deux\njours)');
+    expect(d.history[1]!.moves).toEqual([{ ...move, reason: 'back est pris (deux\njours)' }]);
+    expect(ServerMessageSchema.parse({ type: 'openrig.cardDetail', requestId: 'r', ...d })).toMatchObject({ history: [{}, { moves: [{ reason: 'back est pris (deux\njours)' }] }] });
+    for (const own of [undefined, 'manual', 'explicit fallback while removing node dev.back', 'unaccepted wake escalation uses a local carrier; human dispatch still requires readiness']) {
+      expect((await of(own)).history[1]!.moves, own).toEqual([move]);
+    }
+  });
+
+  it.each([
+    ['a wait lifted', 'in-progress', `Blocker external:la CI resolved: ${LIFTED} — elle est verte`, 'elle est verte'],
+    ['a wait lifted with no reason', 'in-progress', `Blocker external:la CI resolved: ${LIFTED}`, null],
+    ['a task canceled', 'done', 'mission-control:drop (plus utile)', 'plus utile'],
+    ['a task canceled with no reason', 'done', `mission-control:drop (${CANCELED})`, null]
+  ])('the person\'s gesture, %s: the reason typed is their note, no raw line', async (_what, state, note, text) => {
+    const steps = { back: [step('pending', '17:10', LEAD, 'created'), step(state, '17:40', TERMINAL, note)] };
+    const d = await boardOf({ rows: [req(), row('back', LEAD, BACK, state, '17:10', { tags: M1, ...(state === 'done' ? { closureReason: 'canceled' } : {}) })], steps }).board.detail('req');
+    expect(d.thread.filter(e => e.kind === 'note')).toEqual(text === null ? [] : [{ at: t('17:40'), by: PERSON, text, kind: 'note' }]);
+  });
+
+  it('a request canceled whole says its reason once, though every row got it', async () => {
+    const drop = (at: string) => step('done', at, TERMINAL, 'mission-control:drop (plus utile)');
+    const rows = [{ ...req(), state: 'done', closureReason: 'canceled' }, row('back', LEAD, BACK, 'done', '17:10', { tags: M1, closureReason: 'canceled' })];
+    const d = await boardOf({ rows, steps: { req: [drop('17:40')], back: [drop('17:41')] } }).board.detail('req');
+    expect(d.thread.filter(e => e.kind === 'note')).toEqual([{ at: t('17:40'), by: PERSON, text: 'plus utile', kind: 'note' }]);
+  });
+
+  it('a decision given to a row parked on the person is their answer in « Demande », though OpenRig names nobody', async () => {
+    const unnamed = `; by someone at the terminal OpenRig can't name (${TERMINAL}), unattributed, on ${PERSON}'s ask`;
+    const steps = { req: [step('blocked', '17:20', LEAD, 'Quelle couleur ?', { closureTarget: PERSON }), step('in-progress', '17:30', TERMINAL, `Le bleu${unnamed}`),
+      step('blocked', '17:40', LEAD, 'Et le fond ?', { closureTarget: PERSON }), step('in-progress', '17:50', TERMINAL, `${LIFTED}${unnamed}`)] };
+    expect((await boardOf({ rows: [req()], steps }).board.detail('req')).request!.answers).toEqual([{ at: t('17:30'), question: 'Quelle couleur ?', text: 'Le bleu' }]);
+  });
+
   it('the queue\'s own lines are in neither the thread nor a task\'s last word', async () => {
     const id = 'qitem-20261222101500-0a1b2c3d4e5f6071';
     const steps = { back: [step('pending', '17:10', LEAD, `handoff from ${id}`), step('in-progress', '17:11', BACK, 'claimed'), step('in-progress', '17:20', BACK, 'PR 12 ouverte'), step('blocked', '17:30', BACK, 'parked on external:la CI'),
@@ -1365,6 +1405,15 @@ describe('#217 board: a card\'s history says only what the queue recorded', () =
     expect((await board.detail('req')).thread).toEqual([]);
     steps.req = [...steps.req!, step('in-progress', '17:20', LEAD, 'Première moitié faite')];
     expect((await board.detail('req')).thread).toMatchObject([{ text: 'Première moitié faite' }]);
+  });
+
+  it('a journal that cannot be read again keeps the notes already known, and the answer says it is partial', async () => {
+    let down = false;
+    const steps = { req: [step('in-progress', '17:20', LEAD, 'Première moitié faite')] };
+    const { board } = boardOf({ rows: [req()], steps, fail: p => down && p.endsWith('/req/transitions') });
+    expect((await board.detail('req')).error).toBeUndefined();
+    down = true;
+    expect(await board.detail('req')).toMatchObject({ thread: [{ text: 'Première moitié faite' }], error: 'partial' });
   });
 });
 
