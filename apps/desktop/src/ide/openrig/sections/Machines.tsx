@@ -3,6 +3,7 @@ import { useLatency, type DaemonClient, type MachineState } from '@ledge/fleet';
 import { useOpenRigStates } from '@ledge/fleet/openrig';
 import type { HumanAsk, OpenRigState } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
+import { askMachine } from '../../../asks/model';
 import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
 import { SIDEBAR_POLL_MS } from '../../../openrig/sidebarState';
@@ -45,7 +46,7 @@ export function Machines({ client, machines, asks, dispatch, onTab }: MachinesPr
   };
   const waiting = useMemo(() => {
     const n = new Map<string, number>();
-    for (const a of asks) { const id = (a as { machineId?: string }).machineId ?? 'local'; n.set(id, (n.get(id) ?? 0) + 1); }
+    for (const a of asks) { const id = askMachine(a); n.set(id, (n.get(id) ?? 0) + 1); }
     return n;
   }, [asks]);
   const show = (id: string) => { setShown(id); onTab(openrigTab(id)); };

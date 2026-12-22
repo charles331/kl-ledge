@@ -302,6 +302,11 @@ describe('the new request (#194; docs/mockups/ledge-openrig-new-request.html §1
     await userEvent.selectOptions(mission, '');
     expect(within(dialog).getByRole('radio', { name: /^Ledge/ })).toBeChecked();
     expect(dialog).toHaveTextContent('Envoyée à coord-agent@ledge');
+    // The mission chosen again: Ledge stays the choice, the team is not re-checked unseen (review, 2026-12-22).
+    await userEvent.selectOptions(mission, 'hold-lot-1');
+    expect(within(dialog).getByRole('radio', { name: /^Ledge/ })).toBeChecked();
+    expect(within(dialog).getByRole('radio', { name: /^L’équipe de la mission/ })).not.toBeChecked();
+    expect(dialog).toHaveTextContent('Envoyée à coord-agent@ledge');
   });
   it('« Un agent précis » lists the started seats, rig then name, and sends to the one chosen', async () => {
     const m = mount(); m.f.board([]);

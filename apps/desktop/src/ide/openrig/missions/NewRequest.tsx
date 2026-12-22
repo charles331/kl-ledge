@@ -1,4 +1,4 @@
-import { useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { sendRequest } from '@ledge/fleet/openrigBoard';
 import type { OpenRigRequest } from '@ledge/protocol';
@@ -34,6 +34,8 @@ export function NewRequest({ client, machine, machineLabel, coordinator, mission
   // « L'équipe de la mission » needs an existing mission: with « Ledge choisit » back in the field, the request goes to Ledge again.
   // « Un agent précis » likewise needs a started seat; one that stopped since it was picked gives way to the first still running.
   const to: To = (picked === 'team' && !mission) || (picked === 'seat' && seats.length === 0) ? 'coordinator' : picked;
+  // The fallback becomes the choice (mockup `sync()`): the team or the agent coming back must not re-check itself unseen.
+  useEffect(() => { if (to !== picked) setPicked(to); }, [to, picked]);
   const seat = seats.includes(seatPicked) ? seatPicked : seats[0] ?? '';
   /** Something typed: a stray click or a drag ending on the backdrop must not throw it away (Escape and « Annuler » still close). */
   const typed = [text, doneWhen].some(v => v.trim() !== '');

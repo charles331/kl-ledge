@@ -24,7 +24,7 @@ import { daemonTokenSource, onOpenTarget, shellsAvailable, onTrayAction, openUrl
 import { parseTarget, targetAction } from './open/target';
 import { useAppearance } from './shell/theme';
 import { initialNav, navReducer, reconcile, type NavAction, type NavState, type OpenRigSection, type SectionId } from './nav/state';
-import { openRequests } from './asks/model';
+import { ASKS_MACHINE, askMachine, openRequests } from './asks/model';
 import { loadOverview, saveOverview } from './nav/overview';
 import { ScreenKeysContext, type ScreenKeys } from './nav/screenKeys';
 import { dotOf, mainOrder } from './nav/agents';
@@ -390,7 +390,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
       // (#194), on the ask's machine (the local one for « requests »).
       const ask = target.kind === 'ask' ? asksNow.current.find(a => a.id === target.id) : undefined;
       setLayout(l => (l.sideOpen && l.sideView === 'rigs' ? l : layoutFor(l, { type: 'view', view: 'rigs' }, window.innerWidth)));
-      dispatch({ type: 'openrig', machine: (ask as { machineId?: string } | undefined)?.machineId ?? 'local', section: 'missions' });
+      dispatch({ type: 'openrig', machine: ask ? askMachine(ask) : ASKS_MACHINE, section: 'missions' });
     }
     else if (target?.kind === 'routine') {
       // The island's « Voir » on a routine's item: the sidebar on Routines, the routine's page in front.
