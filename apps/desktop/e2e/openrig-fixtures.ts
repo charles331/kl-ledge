@@ -1,4 +1,4 @@
-import type { OpenRigState, RigGraph, RigRow, RigSeat, RigSeatPermission, RigSnapshot } from '@ledge/protocol';
+import type { BoardCard, GateStatus, HumanAsk, OpenRigBoardChanged, OpenRigState, RigGraph, RigRow, RigSeat, RigSeatPermission, RigSnapshot } from '@ledge/protocol';
 
 /** OpenRig 0.7 answers as the daemon turns them into protocol types (lot 7a), taken from the sanitized survey in
  *  packages/ledge/test/fixtures/openrig-0.7/. They go to `fakeDaemon`'s `rigGraphs`, `rigSnapshots`, `rigPermissions` and `rigQueues`,
@@ -58,3 +58,57 @@ export const HALF_STATE: OpenRigState = { ...COORDINATOR_STATE, kernel: { state:
 const maxRow = (n: number): RigRow => row(`qitem-20261221090${n}00-aaaabbbbcccc000${n}`, 'pending', 'ledge@external', 'operator-agent@kernel', `Demande ${n}`, '2026-12-21T09:00:00.000Z', '2026-12-21T09:00:00.000Z');
 /** Max's four open rows (the mockup's « 4 lignes ouvertes de Max »). */
 export const KERNEL_QUEUE = { kernel: [1, 2, 3, 4].map(maxRow) };
+
+// ── #162: the Missions board, one card per kind, as docs/mockups/ledge-openrig-gate-board-flow.html §1 shows it ──
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+const card = (id: string, o: Partial<BoardCard>): BoardCard => ({ id, column: 'running', kind: 'working', since: ago(4), title: id, asks: [], updates: 0, ...o });
+export const BOARD_CARDS: BoardCard[] = [
+  card('n1', { column: 'mine', kind: 'team_choice', title: 'Export CSV des rapports', since: ago(1), asks: ['ask-team'], holder: { seat: 'coord-agent@ledge' },
+    waitsOn: { kind: 'question', text: 'Lancer l’équipe « starter » sur kl-ledge/hold pour ça ?', qitemId: 'ask-team' } }),
+  card('h3', { mission: 'hold-lot-1', title: 'Watcher de dossier', since: ago(12), holder: { seat: 'orch-lead@hold-dev', activity: 'running', step: 'orch.lead' }, updates: 2 }),
+  card('h2', { mission: 'hold-lot-1', column: 'waiting', kind: 'blocked', title: 'Tests d’intégration Mica', since: ago(40), holder: { seat: 'qa@hold-dev', activity: 'idle' },
+    waitsOn: { kind: 'row', text: 'Miniatures au premier scan', qitemId: 'h1' } }),
+  card('h1', { mission: 'hold-lot-1', column: 'mine', kind: 'question', title: 'Miniatures au premier scan', since: ago(3), asks: ['ask-merge'], holder: { seat: 'review@hold-dev' },
+    waitsOn: { kind: 'question', text: 'Fusionner la PR #12 maintenant ?', qitemId: 'ask-merge' } }),
+  card('h4', { mission: 'hold-lot-1', column: 'delivered', kind: 'delivered', title: 'Spec du lot 1', since: ago(60 * 20), holder: { seat: 'orch-lead@hold-dev' } }),
+  card('l3', { mission: 'ledge-258', column: 'mine', kind: 'permission', title: 'Libellé du bouton voix', since: ago(4), asks: ['ask-perm'], holder: { seat: 'codex@ledge-dev' },
+    waitsOn: { kind: 'question', text: 'Autoriser : git push origin fix/voice-label ?', qitemId: 'ask-perm' } }),
+  card('l2', { mission: 'ledge-258', title: 'Bloc de code qui dépasse à 1280 px', since: ago(4), holder: { seat: 'dev@ledge-dev', activity: 'running', step: 'dev.build' } }),
+  card('l6', { mission: 'ledge-258', column: 'waiting', kind: 'stalled', title: 'Doc d’installation à jour', since: ago(25), stalledSince: ago(25), holder: { seat: 'dev-2@ledge-dev', activity: 'idle' } }),
+  card('l7', { mission: 'ledge-258', column: 'waiting', kind: 'unclaimed', title: 'Captures du site', since: ago(8), holder: { seat: 'design@ledge-dev' }, waitsOn: { kind: 'nobody', text: 'personne n’y travaille' } }),
+  card('l4', { mission: 'ledge-258', column: 'waiting', kind: 'held', title: 'Migration des jetons de couleur', since: ago(6), holder: { seat: 'review@ledge-dev', activity: 'idle' },
+    waitsOn: { kind: 'wake', text: 'la CI', at: new Date(Date.now() + 24 * 60_000).toISOString() } }),
+  card('l5', { mission: 'ledge-258', column: 'delivered', kind: 'delivered', title: 'Saut de ligne des blocs', since: ago(60 * 22), holder: { seat: 'review@ledge-dev' } }),
+  card('l8', { mission: 'ledge-258', column: 'delivered', kind: 'canceled', title: 'Ancien thème clair', since: ago(60 * 23), holder: { seat: 'dev@ledge-dev' }, waitsOn: { kind: 'row', text: 'remplacé par le DS', qitemId: 'l8' } })
+];
+const q = (id: string, seat: string, rig: string, role: string, summary: string, question: string, options: Array<[string, string, boolean?]>): HumanAsk => ({
+  id, kind: 'decision', alert: false, priority: 'routine', from: { seat, rig, role }, summary, body: '', bodyTruncated: false, detail: null, evidenceRef: null,
+  createdAt: ago(3), updatedAt: ago(3), questions: [{ id: 'q1', question, options: options.map(([oid, label, rec]) => ({ id: oid, label, recommended: rec === true })), answer: null }]
+});
+export const BOARD_ASKS: HumanAsk[] = [
+  q('ask-merge', 'review@hold-dev', 'hold-dev', 'review', 'Fusionner la PR #12 maintenant ?', 'Fusionner la PR #12 maintenant ?', [['merge', 'Fusionner', true], ['wait', 'Attendre la maquette'], ['mica', 'Non, d’abord Mica']]),
+  q('ask-team', 'coord-agent@ledge', 'ledge', 'coordinator', 'Lancer l’équipe « starter » ?', 'Lancer l’équipe « starter » sur kl-ledge/hold pour ça ?', [['go', 'Lancer', true], ['lot', 'Plutôt Hold · lot 1'], ['later', 'Pas maintenant']]),
+  q('ask-perm', 'codex@ledge-dev', 'ledge-dev', 'codex', 'Autoriser : git push origin fix/voice-label ?', 'Autoriser : git push origin fix/voice-label ?', [['once', 'Autoriser une fois'], ['deny', 'Refuser']])
+];
+export const BOARD = (gate: Partial<GateStatus> = {}): Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'> => ({
+  openrig: 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true, lastEventAt: ago(0.07), ...gate },
+  coordinator: { seat: 'coord-agent@ledge', state: 'ready', activity: 'running', handling: 2 },
+  missions: [{ id: 'hold-lot-1', title: 'Hold · lot 1' }, { id: 'ledge-258', title: 'Ledge · fil de session #258' }], cards: BOARD_CARDS
+});
+export const BOARD_DETAILS = {
+  h1: {
+    thread: [
+      { at: ago(140), by: 'dev-build@hold-dev', text: 'Implémenté : miniatures au premier scan, en tâche de fond, 256 px. PR ouverte.', kind: 'note' as const },
+      { at: ago(115), by: 'ledge@external', text: 'Pense au cas d’un dossier de 10 000 photos.', kind: 'note' as const },
+      { at: ago(5), by: 'review@hold-dev', text: 'Relu. 10 000 photos : 41 s, mémoire stable. CI verte.', kind: 'note' as const }
+    ],
+    proofs: [{ kind: 'branch' as const, label: 'fix/thumbs', ref: 'fix/thumbs' }, { kind: 'pr' as const, label: 'PR #12', ref: '12' }, { kind: 'ci' as const, label: 'CI ✓', ref: 'green' }, { kind: 'review' as const, label: 'revue ✓', ref: 'approved' }],
+    history: [
+      { at: ago(290), from: 'ledge@external', to: 'coord-agent@ledge', state: 'handed-off' },
+      { at: ago(288), from: 'coord-agent@ledge', to: 'orch-lead@hold-dev', state: 'handed-off' },
+      { at: ago(280), from: 'orch-lead@hold-dev', to: 'dev-build@hold-dev', state: 'handed-off' },
+      { at: ago(140), from: 'dev-build@hold-dev', to: 'review@hold-dev', state: 'blocked' }
+    ]
+  },
+  l6: { thread: [{ at: ago(35), by: 'coord-agent@ledge', text: 'Mettre la doc d’installation à jour pour 0.79.', kind: 'handoff' as const }], proofs: [], history: [{ at: ago(34), from: 'coord-agent@ledge', to: 'dev-2@ledge-dev', state: 'in-progress' }] }
+};

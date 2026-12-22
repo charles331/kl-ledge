@@ -9,8 +9,9 @@ export const SECTIONS: readonly SectionId[] = ['general', 'workspace', 'appearan
 /** A dialog of the OpenRig page to open on arrival (docs/mockups/ledge-sidebar-tidy.html): the rig launch form, or a running rig's seats. */
 export type OpenRigOpen = { launch: true } | { reseat: string };
 
-/** The OpenRig page's sections: the IDE's page has all six; the older page draws its rigs for anything that is not `roles`. */
-export const OPENRIG_SECTIONS = ['overview', 'rigs', 'roles', 'machines', 'daemon', 'output'] as const;
+/** The OpenRig page's sections, Missions first and by default (#162): the IDE's page has all seven; the older page draws its rigs for
+ *  anything that is not `roles`. */
+export const OPENRIG_SECTIONS = ['missions', 'overview', 'rigs', 'roles', 'machines', 'daemon', 'output'] as const;
 export type OpenRigSection = (typeof OPENRIG_SECTIONS)[number];
 
 /** What the front tab of the IDE is about, for what reads it (the shell's session state, the keys): the Atelier (`overview`),

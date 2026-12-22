@@ -90,7 +90,7 @@ describe('startServer({ followRigs: true }) (#40, D11)', () => {
     expect(readdirSync(paths().dir).filter(f => f.startsWith('chat.json.bak-'))).toHaveLength(1);
   });
 
-  it('a new urgent rig ask reaches the island (with its qitem) and the phone\'s push, once (#40, D11)', async () => {
+  it('a new rig question, routine too (#162), reaches the island (with its qitem) and the phone\'s push, once (#40, D11); an update does not', async () => {
     const { mobile, pushes } = fakeMobile();
     const rig = fakeOpenRig();
     const srv = await startServer({ store: new Store(), tmux: fakeTmux(), port: 0, mobile, human: rig.human, openrig: rig.openrig, goals: rig.goals, followRigs: true });
@@ -102,12 +102,13 @@ describe('startServer({ followRigs: true }) (#40, D11)', () => {
     rig.asks([]);
     const ask: HumanAsk = { id: 'qitem-9', kind: 'decision', alert: false, priority: 'urgent', from: { seat: 'pilot-lead@ledge-dev', rig: 'ledge-dev', role: null }, summary: 'Fusionner ?',
       body: '', bodyTruncated: false, detail: null, evidenceRef: null, createdAt: T0, updatedAt: T0, questions: [] };
-    rig.asks([ask, { ...ask, id: 'qitem-10', priority: 'routine' }]);
-    await until(() => pushes.some(p => p.topic === 'ask-qitem-9'));
-    expect(pushes.some(p => p.topic === 'ask-qitem-10')).toBe(false);
+    rig.asks([ask, { ...ask, id: 'qitem-10', priority: 'routine' }, { ...ask, id: 'qitem-11', kind: 'update' }]);
+    await until(() => pushes.some(p => p.topic === 'ask-qitem-9') && pushes.some(p => p.topic === 'ask-qitem-10'));
+    expect(pushes.some(p => p.topic === 'ask-qitem-11')).toBe(false);
     const states = () => a.got.filter((m): m is Extract<ServerMessage, { type: 'operator.state' }> => m.type === 'operator.state');
     await until(() => states().some(m => m.notices.length > 0));
-    expect(states().at(-1)!.notices).toEqual([{ id: 'rig.ask:qitem-9', kind: 'rig.ask', text: 'Fusionner ?', who: 'pilot-lead@ledge-dev', rig: 'ledge-dev', qitem: 'qitem-9', priority: 'urgent', at: T0 }]);
+    expect(states().at(-1)!.notices.map(n => n.id)).toEqual(['rig.ask:qitem-9', 'rig.ask:qitem-10']);
+    expect(states().at(-1)!.notices[0]).toEqual({ id: 'rig.ask:qitem-9', kind: 'rig.ask', text: 'Fusionner ?', who: 'pilot-lead@ledge-dev', rig: 'ledge-dev', qitem: 'qitem-9', priority: 'urgent', at: T0 });
     // Read again, the ask is not news: no second push.
     rig.asks([ask]);
     await new Promise(r => setTimeout(r, 50));

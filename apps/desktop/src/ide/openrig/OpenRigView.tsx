@@ -1,7 +1,8 @@
-import { useEffect, useMemo, type JSX, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type JSX, type ReactNode } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import { useOpenRig, useOpenRigRoles } from '@ledge/fleet/openrig';
-import type { HumanAsk, OpenRigAction, OpenRigDone, Session } from '@ledge/protocol';
+import { useOpenRigBoard, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
+import type { HumanAnswer, HumanAsk, OpenRigAction, OpenRigAnswered, OpenRigDone, ServerMessage, Session } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../../i18n/lang';
 import { OPENRIG_SECTIONS, type NavAction, type OpenRigSection } from '../../nav/state';
@@ -19,6 +20,7 @@ import { powerOf } from '../rigs/model';
 import { POWER_GLYPH } from './glyphs';
 import { DAEMON, isAbout, prefAction, useDaemonPrefs } from './prefs';
 import { navCounts } from './model';
+import { Board } from './missions/Board';
 import { Daemon } from './sections/Daemon';
 import { Machines } from './sections/Machines';
 import { Overview } from './sections/Overview';
@@ -30,14 +32,35 @@ export interface OpenRigViewProps {
   client: DaemonClient; machines: readonly MachineState[]; machine: string; section: OpenRigSection; role?: string | undefined; seat?: string | undefined;
   sessions: readonly Session[]; asks: readonly HumanAsk[]; output: readonly RigOutputEntry[];
   dispatch(a: NavAction): void; onTab(tab: Tab): void; onLaunch(machine: string): void;
+  /** Sends an answer to the machine that holds the ask (the app's « À toi » answers, with their wait); a direct send when absent. */
+  answer?(machineId: string, qitemId: string, answer: HumanAnswer): Promise<OpenRigAnswered>;
 }
 
-export function OpenRigView({ client, machines, machine, section, role, seat, sessions, asks, output, dispatch, onTab, onLaunch }: OpenRigViewProps): JSX.Element {
+/** Reads one machine's Missions board for the page (#162): mounted only for a daemon that has it, so an older one is never asked. */
+function BoardFeed({ client, machine, onBoard }: { client: DaemonClient; machine: string; onBoard(b: OpenRigBoardState): void }): null {
+  const b = useOpenRigBoard(client, machine);
+  useEffect(() => { onBoard(b); }, [b.read, b.error, b.stale]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+let answers = 0;
+/** An answer sent straight to the machine, resolved by its own end (the fleet answers `offline` or `outdated` itself). */
+const answerVia = (client: DaemonClient) => (machineId: string, qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered> => new Promise(resolve => {
+  const requestId = `openrig-board-answer-${++answers}`;
+  const off = client.onMessage((msg: ServerMessage) => { if (msg.type === 'openrig.answered' && msg.requestId === requestId) { off(); resolve(msg); } });
+  client.send({ type: 'openrig.answer', requestId, machineId, qitemId, answer: a });
+});
+
+export function OpenRigView({ client, machines, machine, section, role, seat, sessions, asks, output, dispatch, onTab, onLaunch, answer }: OpenRigViewProps): JSX.Element {
   const { t } = useI18n();
   const o = t.openrig, v = t.ide.rigsView, p = t.ide.openrigPage;
   const shown = machines.find(m => m.id === machine);
   const label = shown?.label ?? machine;
   const ready = shown?.ready === true;
+  // #162: the Missions board, for a daemon that has it; an older one shows today's Overview in its place.
+  const boardable = shown?.daemon?.openrigBoard === true;
+  const [board, setBoard] = useState<{ machine: string; b: OpenRigBoardState } | null>(null);
+  const boardNow = board?.machine === machine ? board.b : null;
   const view = useOpenRig(client, ready ? machine : null, SIDEBAR_POLL_MS);
   const roles = useOpenRigRoles(client, ready ? machine : null);
   const [prefs] = useDaemonPrefs(machine);
@@ -62,7 +85,8 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
   useEffect(() => { conf.reset(); }, [machine, section]); // eslint-disable-line react-hooks/exhaustive-deps
   const pending = view.pending !== null && targetOf(view.pending) === 'daemon';
 
-  const counts = useMemo(() => navCounts(state, roles.status === 'ready' && !roles.error ? roles.roles.length : null, machines.length, output.length), [state, roles.status, roles.error, roles.roles, machines.length, output.length]);
+  const mine = boardable && boardNow?.read ? boardNow.read.cards.filter(c => c.column === 'mine').length : null;
+  const counts = useMemo(() => navCounts(state, roles.status === 'ready' && !roles.error ? roles.roles.length : null, machines.length, output.length, mine), [state, roles.status, roles.error, roles.roles, machines.length, output.length, mine]);
 
   const power = (): ReactNode => !installed ? null : (
     <span className="ide-orp-pw">
@@ -89,15 +113,19 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
   // themselves why they cannot show (stopped, not installed…) once the machine answers.
   const note = (text: string): ReactNode => <p className="ide-orp-note" role="status">{text}</p>;
   const ofMachine = section !== 'machines' && section !== 'output';
-  const needsState = section === 'overview' || section === 'rigs' || section === 'daemon';
-  const unavailable: ReactNode = !ofMachine ? null
+  const missions = section === 'missions' && boardable;
+  const needsState = section === 'overview' || section === 'rigs' || section === 'daemon' || (section === 'missions' && !boardable);
+  // The board says itself why it is not fresh (it keeps the last one read, « hors ligne »).
+  const unavailable: ReactNode = !ofMachine || missions ? (shown || !ofMachine ? null : note(p.unknownMachine))
     // A machine removed while its tab was open: nothing will ever answer for it.
     : !shown ? note(p.unknownMachine)
     : error ? note(error === 'outdated' ? o.outdated : o.offline)
     : !needsState ? null
     : !state ? note(o.loading)
     : !installed ? absent : null;
-  const title = p.sections[section];
+  // An older daemon's Missions section is today's Overview, titled so.
+  const drawn: OpenRigSection = section === 'missions' && !boardable ? 'overview' : section;
+  const title = p.sections[drawn];
   // A role picked in the Roles section stays on this tab's machine: an `openrig` action without one would land on the local machine's tab.
   const onMachine = (a: NavAction) => dispatch(a.type === 'openrig' && a.machine === undefined ? { ...a, machine } : a);
 
@@ -109,6 +137,11 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
         <div className="ide-orp-term"><OutputView entries={output} /></div>
       </section>
     );
+    if (missions) {
+      const mineAsks = asks.filter(a => ((a as { machineId?: string }).machineId ?? 'local') === machine);
+      const send = answer ?? answerVia(client);
+      return <Board client={client} machine={machine} label={label} board={boardNow ?? { stale: false }} asks={mineAsks} answer={(q, a) => send(machine, q, a)} sessions={sessions} state={state ?? null} dispatch={dispatch} />;
+    }
     if (section === 'roles') return <div className="or-page ide-orp-roles"><RolesView client={client} machine={machine} machineLabel={label} roles={roles} {...(role !== undefined ? { roleId: role } : {})} {...(seat !== undefined ? { seat } : {})} dispatch={onMachine} /></div>;
     if (!state) return null;
     if (section === 'rigs') return <Rigs client={client} view={view} conf={conf} state={state} machine={machine} label={label} prefs={prefs} sessions={sessions} asks={asks} onTab={onTab} onLaunch={onLaunch} />;
@@ -118,6 +151,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
 
   return (
     <div className="ide-orp" role="region" aria-label={p.rail(label)}>
+      {boardable && shown && <BoardFeed key={machine} client={client} machine={machine} onBoard={b => setBoard({ machine, b })} />}
       <aside className="ide-orp-rail">
         <div className="ide-orp-status">
           <i className={`ide-orp-dot ${up ? 'on' : 'off'}`} aria-hidden="true" /><b>OpenRig</b><span className="ide-orp-mach">{label}</span>
@@ -137,7 +171,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
       </aside>
       <div className="ide-orp-main">
         <div className="ide-orp-top"><h3>{title}</h3></div>
-        {unavailable ?? <section className={`ide-orp-body s-${section}`} role="region" aria-label={title}>{content()}</section>}
+        {unavailable ?? <section className={`ide-orp-body s-${drawn}`} role="region" aria-label={title}>{content()}</section>}
       </div>
     </div>
   );

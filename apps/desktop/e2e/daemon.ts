@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import type { RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus } from '@ledge/protocol';
+import type { OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus } from '@ledge/protocol';
 
 /** How long a launched session stays `starting` in the fake daemon before it is `working`. */
 /** A routine's key as the fake daemon gives it: a digest of what « Activer » applies, as the real `routineKey` (not its bytes). */
@@ -55,6 +55,9 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
    *  hostname), broadcasts `peer.state` and answers. Give `daemon.peer` too, or Desktop asks nothing. `machines` are the links it
    *  tells; a `peer.identity.accept` sends or drops what waited for that machine, answers with that count and broadcasts it linked. */
   peer?: { name: string; hostname: string; machines?: PeerStatus[] };
+  /** #162: the Missions board `openrig.board` answers (give `daemon.openrigBoard` too, or the fleet answers « outdated »), each card's
+   *  detail by id, and how the gestures end: `openrig.request`, `.unblock`, `.note` and `.gate.setup` succeed unless `fails` names them. */
+  board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>; fails?: Partial<Record<'request' | 'unblock' | 'note' | 'gateSetup', string>> };
   forge?: { prs: PullRequest[]; /** Issue #3: the account's own requests no session follows. */ mine?: PullRequest[]; forges?: ForgeStatus[]; followed?: FollowedSession[]; details?: Record<string, Omit<PrDetail, 'pr'>>; logs?: Record<string, string>; commands?: Partial<Record<ForgeAction['kind'], string>>; /** An action refused, by kind: its code and message. */ actFails?: Partial<Record<ForgeAction['kind'], { code?: string; message: string }>> } } = {}) {
   const threads = new Map(Object.entries(extras.threads ?? {}).map(([id, items]) => [id, [...items]]));
   const sessions = new Map(initial.map(s => [s.id, s]));
@@ -153,6 +156,16 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
       if (msg.type === 'task.cmd' && msg.op === 'list' && extras.tasks) ws.send(JSON.stringify({ type: 'task.result', rid: msg.rid, tasks: extras.tasks }));
       if (msg.type === 'openrig.asks' && extras.asks) ws.send(JSON.stringify({ type: 'openrig.asksChanged', requestId: msg.requestId, channel: extras.asks.channel, asks: extras.asks.asks }));
       if (msg.type === 'openrig.answer' && extras.asks) ws.send(JSON.stringify({ type: 'openrig.answered', requestId: msg.requestId, qitemId: msg.qitemId, ok: true, outcome: 'answered', ...extras.asks.answered }));
+      // #162: the Missions board and its gestures.
+      if (extras.board) {
+        const b = extras.board, end = (k: 'request' | 'unblock' | 'note' | 'gateSetup') => (b.fails?.[k] ? { ok: false, error: b.fails[k] } : { ok: true });
+        if (msg.type === 'openrig.board') ws.send(JSON.stringify({ type: 'openrig.boardChanged', requestId: msg.requestId, ...b.board }));
+        if (msg.type === 'openrig.card') ws.send(JSON.stringify({ type: 'openrig.cardDetail', requestId: msg.requestId, id: msg.id, thread: [], proofs: [], history: [], ...b.details?.[msg.id] }));
+        if (msg.type === 'openrig.request') ws.send(JSON.stringify({ type: 'openrig.requested', requestId: msg.requestId, ...end('request'), qitemId: `qitem-ledge-req-${msg.id}` }));
+        if (msg.type === 'openrig.unblock') ws.send(JSON.stringify({ type: 'openrig.unblocked', requestId: msg.requestId, ...end('unblock') }));
+        if (msg.type === 'openrig.note') ws.send(JSON.stringify({ type: 'openrig.noted', requestId: msg.requestId, ...end('note'), qitemId: msg.qitemId }));
+        if (msg.type === 'openrig.gate.setup') ws.send(JSON.stringify({ type: 'openrig.gate.setupDone', requestId: msg.requestId, ...end('gateSetup') }));
+      }
       // Lot 7d: a machine's latency. A test that wants `pong` gives `extras.daemon` `ping: true` (the fleet sends no ping otherwise); `rig.start` with `fresh` needs `openrigFresh: true`.
       if (msg.type === 'ping') ws.send(JSON.stringify({ type: 'pong', requestId: msg.requestId }));
       if (msg.type === 'openrig.specs') ws.send(JSON.stringify({ type: 'openrig.specList', requestId: msg.requestId, specs: extras.rigSpecs ?? [] }));

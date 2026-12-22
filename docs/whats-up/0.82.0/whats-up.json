@@ -2,6 +2,17 @@
   "version": "0.82.0",
   "items": [
     {
+      "id": "missions-board",
+      "title": "Le tableau des missions d'OpenRig",
+      "text": "Dans OpenRig › Missions, chaque demande est une carte : les questions des agents arrivent dans « À toi », tu réponds depuis le tiroir et la carte passe « En cours ». « + Nouvelle demande » en confie une autre au coordinateur.",
+      "video": "missions-board.mp4",
+      "poster": "missions-board-poster.png",
+      "en": {
+        "title": "OpenRig's missions board",
+        "text": "In OpenRig › Missions, each request is a card: agents' questions land in “For you”, you answer from the drawer and the card moves to “In progress”. “+ New request” hands another one to the coordinator."
+      }
+    },
+    {
       "id": "dictation",
       "title": "Dicte tes messages",
       "text": "Active la dictée dans Réglages › Dictée, puis maintiens Ctrl+Espace : ta voix est transcrite sur ce PC.",

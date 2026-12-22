@@ -10,21 +10,21 @@ import { fetchHttp, type RigHttp } from './openrigHuman.js';
  *   guessed. Rows OpenRig's sweep makes (`qitem-recovery-*`) are never anyone's work.
  */
 
-type Json = Record<string, unknown>;
-const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? v as Json : {});
-const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+export type Json = Record<string, unknown>;
+export const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? v as Json : {});
+export const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
 const rowsOf = (v: unknown): Json[] => (Array.isArray(v) ? v.map(obj) : []);
 
 const OPEN = new Set<string>(['pending', 'in-progress', 'blocked']);
-const ENDS = new Set<string>(['done', 'canceled', 'failed', 'denied']);
+export const ENDS: ReadonlySet<string> = new Set<string>(['done', 'canceled', 'failed', 'denied']);
 /** The operator's own rigs (#163: the kernel, and the coordinator's): a row to one of them is never a mission. */
-const OPERATOR_RIGS: ReadonlySet<string> = new Set([KERNEL_RIG, COORDINATOR_RIG]);
+export const OPERATOR_RIGS: ReadonlySet<string> = new Set([KERNEL_RIG, COORDINATOR_RIG]);
 /** How far a chain of handoffs is followed, backwards from an open row or forwards from a child. */
-const CHAIN_MAX = 8;
+export const CHAIN_MAX = 8;
 /** One list read's limit; a read that fills it may leave rows out (partial). */
 const LIST_LIMIT = 2000;
 /** How far back rows changed by others are read for a mission's links (`cites_mission`, `blocked_on`). */
-const CHANGED_MS = 24 * 3600_000;
+export const CHANGED_MS = 24 * 3600_000;
 /** A message's or a title's line, at most. */
 const LINE_MAX = 300;
 /** Closed children's titles sent, at most (their count is whole). */
@@ -36,21 +36,21 @@ const QITEM_ID = /qitem-\d{14}-[0-9a-f]{8,}/g;
 /** The rig of a seat address (`dev@ledge-dev`, `dev@ledge-dev@host`): its second part. */
 export const rigOf = (seat: string): string => seat.split('@')[1] ?? '';
 /** A person, not a seat (`ledge@external`): their rows are « Demandes » (#40), never missions here. */
-const isPerson = (seat: string): boolean => rigOf(seat) === 'external';
-const oneLine = (t: string): string => {
+export const isPerson = (seat: string): boolean => rigOf(seat) === 'external';
+export const oneLine = (t: string): string => {
   const l = t.replace(/\s+/g, ' ').trim();
   return l.length > LINE_MAX ? `${l.slice(0, LINE_MAX - 1)}…` : l;
 };
-const titleOf = (r: Json): string => oneLine(str(r.summary) ?? (str(r.body) ?? '').trim().split(/\r?\n/).find(Boolean) ?? str(r.qitemId) ?? '');
-const handedOn = (r: Json): boolean => str(r.state) === 'handed-off' || !!str(r.handedOffTo) || str(r.closureReason) === 'handed_off_to';
+export const titleOf = (r: Json): string => oneLine(str(r.summary) ?? (str(r.body) ?? '').trim().split(/\r?\n/).find(Boolean) ?? str(r.qitemId) ?? '');
+export const handedOn = (r: Json): boolean => str(r.state) === 'handed-off' || !!str(r.handedOffTo) || str(r.closureReason) === 'handed_off_to';
 /** A row OpenRig's own sweep made (« Stuck sweep: … », « Custody not checked: … »): never a seat's work or a mission's row. */
 export const isSweep = (r: Json): boolean => (str(r.qitemId) ?? '').startsWith('qitem-recovery-')
   || (Array.isArray(r.tags) && r.tags.some(t => t === 'stuck-sweep-finding' || (typeof t === 'string' && t.startsWith('recovery-for:'))));
 /** A block on something outside OpenRig (`--blocked-on external:<text>`) or on an authorisation (`auth:<what>`), not on a row. */
-const isExternal = (on: string): boolean => on.startsWith('external:') || on.startsWith('auth:');
+export const isExternal = (on: string): boolean => on.startsWith('external:') || on.startsWith('auth:');
 /** What such a block waits on, as said: `external:` taken off, `auth:` kept as the only sign that it is an authorisation (#66, 4A). */
-const externalText = (on: string): string => oneLine(on.replace(/^external:/, ''));
-const isOpen = (r: Json): boolean => OPEN.has(str(r.state) ?? '');
+export const externalText = (on: string): string => oneLine(on.replace(/^external:/, ''));
+export const isOpen = (r: Json): boolean => OPEN.has(str(r.state) ?? '');
 
 /** The queue's own notes, not a holder's words: creation, claim, the wakes and blockers OpenRig records itself. */
 export function isSystemNote(note: string): boolean {
@@ -67,7 +67,7 @@ export function holderNotes(row: Json, steps: readonly Json[]): { at: string; by
 }
 
 /** Since when the row is in its state: its journal's last change into it, else its last update. */
-function sinceOf(row: Json, steps: readonly Json[]): string {
+export function sinceOf(row: Json, steps: readonly Json[]): string {
   let since: string | null = null, prev: string | null = null;
   for (const s of steps) { const st = str(s.state); if (st !== prev && st === str(row.state)) since = str(s.ts); prev = st; }
   return since ?? str(row.tsUpdated) ?? str(row.tsCreated) ?? '';
@@ -88,58 +88,9 @@ export function createMissions(deps: MissionsDeps): MissionsService {
     if (!st.installed) return none('absent');
     if (daemonDown(st.daemon.state)) return none('stopped');
     if (st.daemon.state !== 'running' || !st.daemon.port) return none('unreachable');
-    const url = `http://127.0.0.1:${st.daemon.port}`;
+    const q = queueReader({ http, url: `http://127.0.0.1:${st.daemon.port}`, journals });
+    const { list, row, keep, journal, forward } = q;
     let partial = false;
-    const get = async (path: string): Promise<unknown> => {
-      const r = await http('GET', `${url}${path}`);
-      return r.status === 200 ? r.json : undefined;
-    };
-    /** A list, or undefined when it could not be read (partial); a list that fills `limit` may leave rows out (partial too). */
-    const list = async (path: string, limit = LIST_LIMIT, fullIsPartial = true): Promise<Json[] | undefined> => {
-      const j = await get(`${path}${path.includes('?') ? '&' : '?'}limit=${limit}`);
-      if (!Array.isArray(j)) { partial = true; return undefined; }
-      if (fullIsPartial && j.length >= limit) partial = true;
-      return rowsOf(j);
-    };
-    const rowCache = new Map<string, Json | null>();
-    const row = async (id: string): Promise<Json | null> => {
-      if (rowCache.has(id)) return rowCache.get(id)!;
-      const j = obj(await get(`/api/queue/${encodeURIComponent(id)}`));
-      const r = str(j.qitemId) === id ? j : null;
-      rowCache.set(id, r);
-      return r;
-    };
-    const keep = (r: Json) => { const id = str(r.qitemId); if (id) rowCache.set(id, r); };
-    /** A row's journal, or null when it could not be read. */
-    const journal = async (r: Json): Promise<Json[] | null> => {
-      const id = str(r.qitemId)!, updated = str(r.tsUpdated) ?? '';
-      const known = journals.get(id);
-      if (known && known.updated === updated) return known.steps;
-      const j = await get(`/api/queue/${encodeURIComponent(id)}/transitions`);
-      if (!Array.isArray(j)) return null;
-      const steps = rowsOf(j).sort((a, b) => (str(a.ts) ?? '').localeCompare(str(b.ts) ?? ''));
-      journals.set(id, { updated, steps });
-      return steps;
-    };
-    const successor = async (id: string): Promise<Json | null | undefined> => {
-      const l = await list(`/api/queue/list?handedOffFrom=${encodeURIComponent(id)}`, 5);
-      if (!l) return undefined;
-      l.forEach(keep);
-      return l[0] ?? null;
-    };
-    /** A row followed down its handoffs: its chain, and whether its end was reached. */
-    const forward = async (r: Json): Promise<{ chain: Json[]; whole: boolean }> => {
-      const chain = [r];
-      for (let cur = r; handedOn(cur); ) {
-        if (chain.length >= CHAIN_MAX) return { chain, whole: false };
-        const next = await successor(str(cur.qitemId)!);
-        // Closed `done` « handed_off_to » someone with no new row (the result goes back to them): an end, whole.
-        if (next === null && ENDS.has(str(cur.state) ?? '') && !str(cur.handedOffTo)) return { chain, whole: true };
-        if (!next) return { chain, whole: false };
-        chain.push(next); cur = next;
-      }
-      return { chain, whole: true };
-    };
 
     const operator = operatorOf(st);
     // #163: the coordinator takes over Max's work, so Max's rows stay missions after the switch: his seat as read, else his usual name.
@@ -156,16 +107,9 @@ export function createMissions(deps: MissionsDeps): MissionsService {
       open.forEach(keep);
       /** The operator's row an open row comes from, backwards along `handedOffFrom`: its chain from that row, or null. */
       const fromOperator = async (r: Json): Promise<Json[] | null> => {
-        const back = [r];
-        for (let cur: Json | null = r; cur; ) {
-          if (givers.has(str(cur.sourceSession) ?? '')) return back.reverse();
-          const prev = str(cur.handedOffFrom);
-          if (!prev || back.length >= CHAIN_MAX) return null;
-          cur = await row(prev);
-          if (!cur) { partial = true; return null; }
-          back.push(cur);
-        }
-        return null;
+        const { chain, end } = await q.walkBack(r, cur => givers.has(str(cur.sourceSession) ?? ''));
+        if (end === 'erased') partial = true;
+        return end === 'stop' ? chain : null;
       };
       const chains = (await pool(open, async r => {
         const d = str(r.destinationSession) ?? '';
@@ -288,7 +232,7 @@ export function createMissions(deps: MissionsDeps): MissionsService {
       }
       missions.sort((a, b) => b.since.localeCompare(a.since));
     }
-    return { openrig: 'ok', operator, missions, exchanges: [], exchangesMore: false, ...(partial ? { partial: true } : {}) };
+    return { openrig: 'ok', operator, missions, exchanges: [], exchangesMore: false, ...(partial || q.partial() ? { partial: true } : {}) };
   };
 
   /** One read at a time, in the order asked: an older read never lands after a newer one. */
@@ -301,8 +245,98 @@ export function createMissions(deps: MissionsDeps): MissionsService {
   return { list };
 }
 
+/** How a walk back along `handedOffFrom` ended: `stop` the row asked for was met, `root` a row with no predecessor, `max` CHAIN_MAX rows
+ *  were read, `erased` a predecessor OpenRig no longer gives back. */
+export type WalkEnd = 'stop' | 'root' | 'max' | 'erased';
+
+/** One read's view of OpenRig's queue: lists, rows (each read once per read), journals (kept across reads while a row is unchanged)
+ *  and the chain walks both « Missions » and the board use. `partial()`: a list could not be read, or filled its limit. */
+export interface QueueReader {
+  list(path: string, limit?: number, fullIsPartial?: boolean): Promise<Json[] | undefined>;
+  row(id: string): Promise<Json | null>;
+  keep(r: Json): void;
+  journal(r: Json): Promise<Json[] | null>;
+  /** A row followed down its handoffs: its chain, and whether its end was reached. */
+  forward(r: Json): Promise<{ chain: Json[]; whole: boolean }>;
+  /** A row followed back up `handedOffFrom` until `stop` holds for a row, or the root: the chain from its first row read, and why it ended. */
+  walkBack(r: Json, stop?: (row: Json) => boolean): Promise<{ chain: Json[]; end: WalkEnd }>;
+  partial(): boolean;
+}
+
+export function queueReader(o: { http: RigHttp; url: string; journals: Map<string, { updated: string; steps: Json[] }>; closed?: Map<string, Json> }): QueueReader {
+  const { http, url, journals } = o;
+  let partial = false;
+  const get = async (path: string): Promise<unknown> => {
+    const r = await http('GET', `${url}${path}`);
+    return r.status === 200 ? r.json : undefined;
+  };
+  /** A list, or undefined when it could not be read (partial); a list that fills `limit` may leave rows out (partial too). */
+  const list = async (path: string, limit = LIST_LIMIT, fullIsPartial = true): Promise<Json[] | undefined> => {
+    const j = await get(`${path}${path.includes('?') ? '&' : '?'}limit=${limit}`);
+    if (!Array.isArray(j)) { partial = true; return undefined; }
+    if (fullIsPartial && j.length >= limit) partial = true;
+    return rowsOf(j);
+  };
+  const rowCache = new Map<string, Json | null>();
+  /** A closed row (ended or handed on) no longer changes: the caller may keep it across reads in `closed`. */
+  const settled = (r: Json): boolean => ENDS.has(str(r.state) ?? '') || str(r.state) === 'handed-off';
+  const row = async (id: string): Promise<Json | null> => {
+    if (rowCache.has(id)) return rowCache.get(id)!;
+    const kept = o.closed?.get(id);
+    if (kept) return kept;
+    const j = obj(await get(`/api/queue/${encodeURIComponent(id)}`));
+    const r = str(j.qitemId) === id ? j : null;
+    rowCache.set(id, r);
+    if (r && settled(r)) o.closed?.set(id, r);
+    return r;
+  };
+  const keep = (r: Json) => { const id = str(r.qitemId); if (id) rowCache.set(id, r); };
+  /** A row's journal, or null when it could not be read. */
+  const journal = async (r: Json): Promise<Json[] | null> => {
+    const id = str(r.qitemId)!, updated = str(r.tsUpdated) ?? '';
+    const known = journals.get(id);
+    if (known && known.updated === updated) return known.steps;
+    const j = await get(`/api/queue/${encodeURIComponent(id)}/transitions`);
+    if (!Array.isArray(j)) return null;
+    const steps = rowsOf(j).sort((a, b) => (str(a.ts) ?? '').localeCompare(str(b.ts) ?? ''));
+    journals.set(id, { updated, steps });
+    return steps;
+  };
+  const successor = async (id: string): Promise<Json | null | undefined> => {
+    const l = await list(`/api/queue/list?handedOffFrom=${encodeURIComponent(id)}`, 5);
+    if (!l) return undefined;
+    l.forEach(keep);
+    return l[0] ?? null;
+  };
+  const forward = async (r: Json): Promise<{ chain: Json[]; whole: boolean }> => {
+    const chain = [r];
+    for (let cur = r; handedOn(cur); ) {
+      if (chain.length >= CHAIN_MAX) return { chain, whole: false };
+      const next = await successor(str(cur.qitemId)!);
+      // Closed `done` « handed_off_to » someone with no new row (the result goes back to them): an end, whole.
+      if (next === null && ENDS.has(str(cur.state) ?? '') && !str(cur.handedOffTo)) return { chain, whole: true };
+      if (!next) return { chain, whole: false };
+      chain.push(next); cur = next;
+    }
+    return { chain, whole: true };
+  };
+  const walkBack = async (r: Json, stop?: (row: Json) => boolean): Promise<{ chain: Json[]; end: WalkEnd }> => {
+    const back = [r];
+    for (let cur = r; ; ) {
+      if (stop?.(cur)) return { chain: back.reverse(), end: 'stop' };
+      const prev = str(cur.handedOffFrom);
+      if (!prev) return { chain: back.reverse(), end: 'root' };
+      if (back.length >= CHAIN_MAX) return { chain: back.reverse(), end: 'max' };
+      const p = await row(prev);
+      if (!p) return { chain: back.reverse(), end: 'erased' };
+      back.push(p); cur = p;
+    }
+  };
+  return { list, row, keep, journal, forward, walkBack, partial: () => partial };
+}
+
 /** `f` over `items`, PARALLEL at a time, results in order. */
-async function pool<T, R>(items: readonly T[], f: (t: T) => Promise<R>): Promise<R[]> {
+export async function pool<T, R>(items: readonly T[], f: (t: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
   let i = 0;
   await Promise.all(Array.from({ length: Math.min(PARALLEL, items.length) }, async () => {

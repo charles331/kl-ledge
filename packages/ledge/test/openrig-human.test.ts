@@ -493,3 +493,183 @@ describe('« À toi » answering', () => {
     expect(parseClientMessage(({ type: 'openrig.asks', requestId: 'r' }))).toBeTruthy();
   });
 });
+
+describe('« À toi » answering as the app « ledge » (#162)', () => {
+  // Shapes read from OpenRig 0.8.1's Core app API (daemon/dist/domain/core-app-job.js, routes/core-app.js).
+  const TOKEN = 'orapp_secret_token_value';
+  const REQUEST = { requestId: 'qitem-1', state: 'pending', decisionRevision: 'dr1-abc', episodeKey: null, body: ASK.body, humanDetail: null,
+    questions: ASK.humanQuestions, humanAnswers: ASK.humanAnswers, answer: { job: 'human-answer', forms: ['option', 'typed-reply'] } };
+  const receipt = (over: Record<string, unknown> = {}) => ({ answerId: 'x', appId: 'ledge', requestId: 'qitem-1', replayed: false,
+    submission: { state: 'committed', actionId: 'a1', recordedAt: '', outcome: 'recorded', decisionRevisionAfter: 'dr2', unanswered: ['Quelle taille ?'], replyQitemId: null, ...over } });
+  type Reply = { status: number; json: unknown };
+  function core(over: { token?: string | null; request?: () => Reply; post?: (path: string, body: unknown, n: number) => Reply; read?: (path: string) => Reply } = {}) {
+    const f = fake({ post: () => ({ status: 200, json: { verb: 'answer', qitemId: 'qitem-1', answer: { outcome: 'answered', unanswered: [] }, createdQitemId: 'qitem-mc' } }) });
+    const log: string[] = [];
+    const files = new Map<string, string>();
+    const calls: Array<{ method: string; path: string; body?: unknown; bearer?: string }> = [];
+    let posts = 0;
+    const fs = {
+      read: async (p: string) => files.get(p) ?? null,
+      append: async (p: string, text: string) => { log.push('append'); files.set(p, (files.get(p) ?? '') + text); }
+    };
+    const http = async (method: 'GET' | 'POST' | 'DELETE', path: string, opts?: { body?: unknown; bearer?: string }) => {
+      calls.push({ method, path, ...(opts?.body === undefined ? {} : { body: opts.body }), ...(opts?.bearer ? { bearer: opts.bearer } : {}) });
+      if (method === 'POST') { log.push('post'); return over.post?.(path, opts?.body, posts++) ?? { status: 200, json: receipt() }; }
+      if (path.startsWith('/api/apps/v1/requests/')) return over.request?.() ?? { status: 200, json: REQUEST };
+      return over.read?.(path) ?? { status: 404, json: { error: 'answer_not_found' } };
+    };
+    const h = createHumanChannel({ state: async () => RUNNING, run: f.run, http: f.http,
+      gate: { appToken: async () => (over.token === undefined ? TOKEN : over.token), answersPath: '/ledge/openrig/answers.jsonl', http, fs } });
+    const saved = () => (files.get('/ledge/openrig/answers.jsonl') ?? '').split('\n').filter(Boolean).map(l => JSON.parse(l) as Record<string, unknown>);
+    return { f, h, calls, log, saved, files };
+  }
+
+  it('with an app token, a choice goes to /api/apps/v1/answers with the request\'s revision', async () => {
+    const c = core();
+    const r = await c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' });
+    expect(r).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'recorded', remaining: ['taille'] });
+    expect(c.calls[0]).toEqual({ method: 'GET', path: '/api/apps/v1/requests/qitem-1?actor=ledge%40external', bearer: TOKEN });
+    const post = c.calls.find(x => x.method === 'POST')!;
+    const payload = { job: 'human-answer', actor: 'ledge@external', requestId: 'qitem-1', questionId: 'taille', episodeKey: null, expectedRevision: 'dr1-abc', answer: { kind: 'option', optionId: 'm' } };
+    expect(post).toMatchObject({ bearer: TOKEN, body: payload });
+    expect(post.path).toMatch(/^\/api\/apps\/v1\/answers\/[A-Za-z0-9_-]{8,128}$/);
+    // Saved before the POST, with the id it used.
+    expect(c.log.slice(0, 2)).toEqual(['append', 'post']);
+    expect(c.saved()[0]).toEqual({ answerId: post.path.slice('/api/apps/v1/answers/'.length), payload });
+    // Mission control is not used, and the token is nowhere but in the bearer.
+    expect(c.f.calls.some(x => x.method === 'POST')).toBe(false);
+    expect(JSON.stringify(r) + [...c.files.values()].join('')).not.toContain(TOKEN);
+  });
+
+  it('words answer the first unanswered question as a typed reply; the last answer goes back to the seat', async () => {
+    const c = core({ post: () => ({ status: 200, json: receipt({ outcome: 'answered', unanswered: [], replyQitemId: 'qitem-reply' }) }) });
+    expect(await c.h.answer('qitem-1', { kind: 'words', text: 'Plutôt M' })).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'answered', replyId: 'qitem-reply' });
+    expect(c.calls.find(x => x.method === 'POST')!.body).toMatchObject({ questionId: 'taille', answer: { kind: 'typed-reply', text: 'Plutôt M' } });
+  });
+
+  it('a retry after a lost reply reuses the saved answerId', async () => {
+    const c = core({ post: (_p, _b, n) => (n === 0 ? { status: 0, json: undefined } : { status: 200, json: { ...receipt(), replayed: true } }) });
+    expect(await c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toMatchObject({ ok: false, error: 'uncertain' });
+    expect(await c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toMatchObject({ ok: true, outcome: 'recorded' });
+    const posts = c.calls.filter(x => x.method === 'POST');
+    expect(posts).toHaveLength(2);
+    expect(posts[1]!.path).toBe(posts[0]!.path);
+    expect(posts[1]!.body).toEqual(posts[0]!.body);
+    expect(c.saved().filter(e => e.payload)).toHaveLength(1);
+    // Settled: the same choice later is a new submission.
+    await c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' });
+    expect(c.calls.filter(x => x.method === 'POST')[2]!.path).not.toBe(posts[0]!.path);
+  });
+
+  it('a retry finds the saved answerId on disk, after a restart', async () => {
+    const c = core({ post: () => ({ status: 0, json: undefined }) });
+    await c.h.answer('qitem-1', { kind: 'words', text: 'Plutôt M' });
+    const first = c.calls.find(x => x.method === 'POST')!.path;
+    const d = core();
+    for (const [k, v] of c.files) d.files.set(k, v);
+    await d.h.answer('qitem-1', { kind: 'words', text: 'Plutôt M' });
+    expect(d.calls.find(x => x.method === 'POST')!.path).toBe(first);
+  });
+
+  it('submission_incomplete → GET /answers/<id> then retry; outcome mapping recorded|answered unchanged', async () => {
+    const c = core({
+      post: (_p, _b, n) => (n === 0 ? { status: 503, json: { error: 'submission_incomplete', submission: { state: 'incomplete' }, retrySameSubmission: true } } : { status: 200, json: receipt({ outcome: 'answered', unanswered: [], replyQitemId: 'qitem-reply' }) }),
+      read: () => ({ status: 200, json: { answerId: 'x', submission: { state: 'incomplete' }, retrySameSubmission: true } })
+    });
+    expect(await c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'answered', replyId: 'qitem-reply' });
+    const posts = c.calls.filter(x => x.method === 'POST');
+    const read = c.calls.find(x => x.method === 'GET' && x.path.startsWith('/api/apps/v1/answers/'))!;
+    expect(read).toEqual({ method: 'GET', path: `${posts[0]!.path}?actor=ledge%40external`, bearer: TOKEN });
+    expect(posts.map(p => p.path)).toEqual([posts[0]!.path, posts[0]!.path]);
+    // A committed receipt read back is the answer: no second POST.
+    const d = core({ post: () => ({ status: 503, json: { error: 'submission_incomplete', submission: { state: 'incomplete' } } }), read: () => ({ status: 200, json: { ...receipt(), replayed: true } }) });
+    expect(await d.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'recorded', remaining: ['taille'] });
+    expect(d.calls.filter(x => x.method === 'POST')).toHaveLength(1);
+  });
+
+  it('« Already answered » in the receipt is « already »', async () => {
+    const c = core({ post: () => ({ status: 200, json: receipt({ outcome: 'answered', unanswered: [], message: 'Already answered; the original answer went to dev-review@starter as qitem-reply. No new reply was sent.', replyQitemId: 'qitem-reply' }) }) });
+    expect(await c.h.answer('qitem-1', { kind: 'words', text: 'x' })).toMatchObject({ ok: true, outcome: 'already' });
+  });
+
+  it('409 stale revision → error \'already\' (answered elsewhere)', async () => {
+    for (const error of ['answer_already_returned', 'answer_already_finalized']) {
+      const c = core({ post: () => ({ status: 409, json: { error, retrySameSubmission: false, replyQitemId: null, currentRevision: 'dr9' } }) });
+      expect(await c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'already' });
+      expect(c.saved().some(e => e.settled === true)).toBe(true);
+    }
+    // The question changed since it was read: refused, the id settled, never a new id minted on its own.
+    const c = core({ post: () => ({ status: 409, json: { error: 'decision_revision_changed' } }) });
+    expect(await c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toMatchObject({ ok: false, error: 'refused' });
+    expect(c.calls.filter(x => x.method === 'POST')).toHaveLength(1);
+    const s = core({ post: () => ({ status: 409, json: { error: 'request_stale' } }) });
+    expect(await s.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toMatchObject({ ok: false, error: 'closed' });
+  });
+
+  it('two quick sends of the same answer make one submission: the second waits and is « already »', async () => {
+    const c = core({ post: () => ({ status: 200, json: receipt({ outcome: 'answered', unanswered: [], replyQitemId: 'qitem-reply' }) }) });
+    const calls = c.calls;
+    // Both calls start before either has finished.
+    const first = c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' });
+    const second = c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' });
+    expect(await first).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'answered', replyId: 'qitem-reply' });
+    expect(await second).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'already', replyId: 'qitem-reply' });
+    expect(calls.filter(x => x.method === 'POST')).toHaveLength(1);
+    expect(c.saved().filter(e => e.payload)).toHaveLength(1);
+  });
+
+  it('409 decision_revision_changed with the question now answered is « already »', async () => {
+    let posted = false;
+    const c = core({
+      post: () => { posted = true; return { status: 409, json: { error: 'decision_revision_changed' } }; },
+      request: () => ({ status: 200, json: posted ? { ...REQUEST, decisionRevision: 'dr2', humanAnswers: { couleur: 'bleu', taille: 'm' } } : REQUEST })
+    });
+    expect(await c.h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'already' });
+    expect(c.calls.filter(x => x.method === 'POST')).toHaveLength(1);
+    expect(c.calls.filter(x => x.path.startsWith('/api/apps/v1/requests/'))).toHaveLength(2);
+  });
+
+  it('without an app token, or on 404 from /api/apps/v1, the answer goes through mission-control as today', async () => {
+    for (const c of [core({ token: null }), core({ request: () => ({ status: 404, json: { error: 'unsupported_contract_version', supportedVersions: [1] } }) }), core({ request: () => ({ status: 404, json: undefined }) })]) {
+      expect(await c.h.answer('qitem-1', { kind: 'words', text: 'Plutôt vert' })).toEqual({ qitemId: 'qitem-1', ok: true, outcome: 'answered', replyId: 'qitem-mc' });
+      expect(c.calls.filter(x => x.method === 'POST')).toHaveLength(0);
+      expect(c.saved()).toEqual([]);
+      expect(c.f.calls.find(x => x.method === 'POST')!.url).toBe(`${BASE}/api/mission-control/action`);
+    }
+  });
+
+  it('« Vu » and resolve keep mission control; so does a request Core does not take', async () => {
+    const c = core();
+    await c.h.answer('qitem-2', { kind: 'seen' });
+    await c.h.answer('qitem-3', { kind: 'resolve', text: 'Oui' });
+    expect(c.calls).toEqual([]);
+    const u = core({ request: () => ({ status: 200, json: { requestId: 'qitem-1', answer: null, unsupportedReason: 'unsupported_request_kind' } }) });
+    await u.h.answer('qitem-1', { kind: 'words', text: 'x' });
+    expect(u.calls.filter(x => x.method === 'POST')).toHaveLength(0);
+    expect(u.f.calls.some(x => x.method === 'POST')).toBe(true);
+  });
+
+  it('nothing saved when the answers file cannot be written: nothing is sent', async () => {
+    const c = core();
+    const h = createHumanChannel({ state: async () => RUNNING, run: c.f.run, http: c.f.http,
+      gate: { appToken: async () => TOKEN, answersPath: '/x/answers.jsonl', http: async () => ({ status: 200, json: REQUEST }), fs: { read: async () => null, append: async () => { throw Object.assign(new Error('nope'), { code: 'EACCES' }); } } } });
+    expect(await h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toMatchObject({ ok: false, error: 'unreachable' });
+    expect(c.f.calls.some(x => x.method === 'POST')).toBe(false);
+  });
+
+  it('an answers file that cannot be read sends nothing, and is read again on the next answer', async () => {
+    const c = core();
+    let reads = 0;
+    const posts: string[] = [];
+    const h = createHumanChannel({ state: async () => RUNNING, run: c.f.run, http: c.f.http,
+      gate: { appToken: async () => TOKEN, answersPath: '/x/answers.jsonl',
+        http: async (method, path) => { if (method === 'POST') { posts.push(path); return { status: 200, json: receipt() }; } return { status: 200, json: REQUEST }; },
+        fs: { read: async () => { if (reads++ === 0) throw Object.assign(new Error('busy'), { code: 'EMFILE' }); return null; }, append: async () => {} } } });
+    expect(await h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'm' })).toMatchObject({ ok: false, error: 'unreachable' });
+    expect(posts).toEqual([]);
+    expect(c.f.calls.some(x => x.method === 'POST')).toBe(false);
+    expect(await h.answer('qitem-1', { kind: 'choice', questionId: 'taille', optionId: 'l' })).toMatchObject({ ok: true, outcome: 'recorded' });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatch(/^\/api\/apps\/v1\/answers\//);
+  });
+});
