@@ -54,7 +54,7 @@ import { createHumanChannel, fetchHttp, type HumanChannelService } from './openr
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, type MissionsService } from './openrigMissions.js';
 import { createGate, type GateService } from './openrigGate.js';
-import { createBoard, type BoardRead, type BoardService } from './openrigBoard.js';
+import { createBoard, restingWithWork, type BoardRead, type BoardService } from './openrigBoard.js';
 import { createRequests, type RequestsService } from './openrigRequests.js';
 import { boardPushPayload, createBoardWatch, type BoardEvent, type BoardWatch } from './boardNotices.js';
 import { readSeen, writeSeen } from './boardSeen.js';
@@ -441,8 +441,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const seenPath = join(openrigDir, 'board-seen.json');
   /** When the person last opened each card (`openrig.card`): the daemon's, so every front counts the same updates. */
   const boardSeen = readSeen(seenPath);
-  const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id) });
-  const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge), http: fetchHttp, lastRow: id => board.lastRow(id) });
+  const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: seat => restingWithWork(store.all(), seat) });
+  const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id) });
   const boardWatch = opts.boardWatch ?? createBoardWatch({ path: join(openrigDir, 'board-notices.json') });
   const GATE_STATUS_MS = 30_000, GATE_SETTLE_MS = opts.gateSettleMs ?? 5_000, GATE_SETTLE_WINDOW_MS = 90_000;
   let gateRead: { at: number; status: Promise<GateStatus> } | undefined;
@@ -472,7 +472,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     try {
       const cards = parseBoardCards(r.cards);
       if (r.partial) return; // a partial read would drop the missing cards' updates and close the day
-      for (const e of await boardWatch.read(cards)) notifyBoard?.(e);
+      for (const e of await boardWatch.read(cards, board.merged())) notifyBoard?.(e);
       const evening = await boardWatch.evening(await gate.journal(), q => board.cardOf(q), new Map(cards.map(c => [c.id, c.title])));
       if (evening) notifyBoard?.(evening);
     } catch (e) { log(`openrig board: notices not told: ${(e as Error).message}`); }

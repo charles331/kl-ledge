@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { OpenRigBoardChangedSchema, parseBoardCards, type HumanAsk, type OpenRigState } from '@ledge/protocol';
-import { CHAIN_MAX, createBoard, DELIVERED_MS, STALLED_MS } from '../src/daemon/openrigBoard.js';
+import { OpenRigBoardChangedSchema, parseBoardCards, type HumanAsk, type OpenRigState, type Session } from '@ledge/protocol';
+import { CHAIN_MAX, createBoard, DELIVERED_MS, restingWithWork, STALLED_MS } from '../src/daemon/openrigBoard.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
 import { BACK, fakeRig, LEAD, MAX, node, NOW, QA, rig, row, RUNNING, step, t, type Row } from './openrig-fixtures.js';
 
@@ -22,12 +22,12 @@ const env = (deliveryId: string, intent: GateEnvelope['intent'], qitemId?: strin
   ({ deliveryId, intent, outcome: 'notify', summary: 's', body: 'b', replyRef: null, receivedAt: t('19:00'), ...(qitemId ? { qitemId } : {}), ...extra });
 
 function boardOf(o: { rows: Row[]; steps?: Record<string, unknown[]>; asks?: HumanAsk[]; journal?: GateEnvelope[]; state?: OpenRigState;
-  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean }) {
+  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean; background?: (seat: string) => boolean }) {
   const f = fakeRig({ rows: o.rows, steps: o.steps, fail: o.fail });
   const board = createBoard({
     state: async () => o.state ?? stateWith(), http: f.http, now: o.now ?? (() => NOW),
     asks: async () => { if (o.asksFail) throw new Error('down'); return o.asks ?? []; },
-    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined)
+    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined), ...(o.background ? { background: o.background } : {})
   });
   return { ...f, board };
 }
@@ -127,11 +127,11 @@ describe('#162 board: À toi', () => {
 });
 
 describe('#162 board: En attente', () => {
-  it('blocked on a row: the card names it', async () => {
-    const rows = [row('b1', PERSON, LEAD, 'blocked', '18:00', { blockedOn: 'q-x', tsUpdated: t('18:10') }), row('q-x', LEAD, BACK, 'in-progress', '18:05', { summary: 'PR 4, back' })];
+  it('blocked on a row someone else made: a real wait, the card names it', async () => {
+    const rows = [row('b1', PERSON, LEAD, 'blocked', '18:00', { blockedOn: 'q-x', tsUpdated: t('18:10') }), row('q-x', QA, BACK, 'in-progress', '18:05', { summary: 'PR 4, back' })];
     const r = await boardOf({ rows, steps: { b1: [step('pending', '18:00', PERSON, 'created'), step('blocked', '18:10', LEAD, 'Attend la PR 4')] } }).board.read();
     expect(card(r.cards, 'b1')).toMatchObject({ column: 'waiting', kind: 'blocked', since: t('18:10'), waitsOn: { kind: 'row', qitemId: 'q-x', text: 'PR 4, back' } });
-    // The row it waits on is the lead's own work, given by no one the person knows: not a card.
+    // The row it waits on is review-qa's to the back, given by no one the person knows: not a card.
     expect(card(r.cards, 'q-x')).toBeUndefined();
   });
 
@@ -367,5 +367,167 @@ describe('#162 board: a card\'s detail', () => {
     const { board } = boardOf({ rows: [row('lone', LEAD, PERSON, 'pending', '19:30', { humanIntent: 'decision' })], asks: [ask('lone')] });
     expect((await board.detail('lone')).thread).toEqual([{ at: t('19:30'), by: LEAD, text: 'Fusionner lone ?', kind: 'ask' }]);
     expect(await board.detail('nope')).toMatchObject({ id: 'nope', thread: [], proofs: [], history: [], error: 'not_found' });
+  });
+});
+
+// The Missions board follows delegation: a seat that creates a row and blocks its own on it has handed its work on. One card per request,
+// its column, kind and holder from the row that has the work (live shape of 2026-12-22: the person → coordinator → a lead → a deployer).
+describe('board: a delegation followed through blockedOn', () => {
+  const PLS = 'pilot-lead@story-development', OPS = 'ops-deployer@story-development', OTTO = 'otto@external';
+  const withStory = (activity: Record<string, string> = {}): OpenRigState => {
+    const s = stateWith(activity);
+    const n = (id: string, seat: string) => node(id, seat, activity[seat] ? { activity: activity[seat] } : {});
+    return { ...s, rigs: [...s.rigs, rig('story-development', [n('pilot.lead', PLS), n('ops.deployer', OPS)])] };
+  };
+  /** The person's request, the coordinator's row to the lead, the lead's row to the deployer: each blocked on the next. */
+  const live = (end: Partial<Row> = {}): Row[] => [
+    row('req', PERSON, COORD, 'blocked', '19:00', { blockedOn: 'lead', claimedAt: t('19:01'), summary: 'Déployer en PDV', tsUpdated: t('19:45') }),
+    row('lead', COORD, PLS, 'blocked', '19:45', { blockedOn: 'ops', claimedAt: t('19:45'), tsUpdated: t('19:46') }),
+    row('ops', PLS, OPS, 'in-progress', '19:46', { claimedAt: t('19:46'), tsUpdated: t('19:50'), ...end })
+  ];
+
+  it('one card for the request, held by the seat with the work; the rows it went through are no cards; gestures, cardOf and merged follow', async () => {
+    const { board } = boardOf({ rows: live(), state: withStory({ [OPS]: 'running' }) });
+    const r = await board.read();
+    expect(parseBoardCards(r.cards).map(c => c.id)).toEqual(['req']);
+    expect(card(r.cards, 'req')).toMatchObject({ column: 'running', kind: 'working', title: 'Déployer en PDV', holder: { seat: OPS, activity: 'running' } });
+    expect(board.lastRow('req')).toBe('ops');
+    expect(['req', 'lead', 'ops'].map(x => board.cardOf(x))).toEqual(['req', 'req', 'req']);
+    expect(board.merged().get('req')).toEqual(['lead', 'ops']);
+    // « Annuler » stops the whole request: its open rows, the request first.
+    expect(board.openRows('req')).toEqual(['req', 'lead', 'ops']);
+    // The coordinator no longer « handles » it: the deployer does.
+    expect(r.coordinator?.handling).toBe(0);
+  });
+
+  it('the end waits on an external gate: « En attente », held by that seat, its wait named', async () => {
+    const r = await boardOf({ rows: live({ state: 'blocked', blockedOn: 'external:pdv-plan-permission-approval' }), state: withStory() }).board.read();
+    expect(parseBoardCards(r.cards)).toHaveLength(1);
+    expect(card(r.cards, 'req')).toMatchObject({ column: 'waiting', kind: 'held', holder: { seat: OPS }, waitsOn: { kind: 'wake', text: 'pdv-plan-permission-approval' } });
+  });
+
+  it('the end waits on the person: « À toi », the question on the request\'s card', async () => {
+    const rows = [...live({ state: 'blocked', blockedOn: 'ask1' }), row('ask1', OPS, PERSON, 'pending', '19:55', { humanIntent: 'decision' })];
+    const r = await boardOf({ rows, asks: [ask('ask1', { from: { seat: OPS, rig: 'story-development', role: 'deployer' } })], state: withStory() }).board.read();
+    expect(parseBoardCards(r.cards).map(c => c.id)).toEqual(['req']);
+    expect(card(r.cards, 'req')).toMatchObject({ column: 'mine', kind: 'question', asks: ['ask1'], holder: { seat: OPS } });
+  });
+
+  it('the end idle with nothing moving for 15 min: « Lâchée » by the usual rule, on the request\'s card', async () => {
+    const r = await boardOf({ rows: live(), state: withStory(), now: () => Date.parse(t('20:05')) }).board.read();
+    expect(card(r.cards, 'req')).toMatchObject({ column: 'waiting', kind: 'stalled', holder: { seat: OPS }, stalledSince: t('19:50') });
+  });
+
+  it('the coordinator\'s own follow-up waiting on a row another gave: the follow-up is the card, held by the seat at work', async () => {
+    const rows = [
+      row('follow', COORD, COORD, 'blocked', '19:24', { blockedOn: 'otto', summary: 'Suivre la demande d\'Otto' }),
+      row('otto', OTTO, LEAD, 'blocked', '19:22', { blockedOn: 'back', claimedAt: t('19:25'), tsUpdated: t('19:26') }),
+      row('back', LEAD, BACK, 'in-progress', '19:26', { claimedAt: t('19:26') })
+    ];
+    const r = await boardOf({ rows, state: stateWith({ [BACK]: 'running' }) }).board.read();
+    expect(parseBoardCards(r.cards).map(c => c.id)).toEqual(['follow']);
+    expect(card(r.cards, 'follow')).toMatchObject({ column: 'running', kind: 'working', title: 'Suivre la demande d\'Otto', holder: { seat: BACK } });
+  });
+
+  it('the live board: five cards before, three now (the request, the follow-up, an unrelated piece of work)', async () => {
+    const rows = [
+      ...live(),
+      row('follow', COORD, COORD, 'blocked', '19:24', { blockedOn: 'otto' }),
+      row('otto', OTTO, LEAD, 'blocked', '19:22', { blockedOn: 'back', claimedAt: t('19:25') }),
+      row('back', LEAD, BACK, 'in-progress', '19:26', { claimedAt: t('19:26') }),
+      row('other', PERSON, QA, 'in-progress', '19:30', { claimedAt: t('19:30') })
+    ];
+    const r = await boardOf({ rows, state: withStory({ [OPS]: 'running', [BACK]: 'running', [QA]: 'running' }) }).board.read();
+    expect(parseBoardCards(r.cards).map(c => c.id).sort()).toEqual(['follow', 'other', 'req']);
+  });
+
+  // review-qa's probe: three levels of givers' rows, in any order the queue lists them (OpenRig's own is newest first).
+  it('nested delegations give one card whatever the order of the open rows', async () => {
+    const nested = (): Row[] => [
+      row('req', PERSON, COORD, 'blocked', '19:30', { blockedOn: 'f', claimedAt: t('19:31'), summary: 'Demande', tsUpdated: t('19:32') }),
+      row('l', COORD, LEAD, 'in-progress', '19:05', { claimedAt: t('19:05'), tsUpdated: t('19:50') }),
+      row('f', COORD, COORD, 'blocked', '19:00', { blockedOn: 'l', claimedAt: t('19:00'), summary: 'Suivi', tsUpdated: t('19:06') })
+    ];
+    const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    for (const o of orders) {
+      const rows = o.map(i => nested()[i]!);
+      const { board } = boardOf({ rows, state: stateWith({ [LEAD]: 'running' }) });
+      const r = await board.read();
+      expect(parseBoardCards(r.cards).map(c => c.id), o.join()).toEqual(['req']);
+      expect(card(r.cards, 'req')).toMatchObject({ column: 'running', holder: { seat: LEAD } });
+      expect(board.lastRow('req')).toBe('l');
+      expect(board.openRows('req'), o.join()).toEqual(['req', 'f', 'l']);
+    }
+  });
+
+  it('a wait on a row another seat made stays « Bloquée »; two rows waiting on each other both stay cards', async () => {
+    const mutual = [row('x1', PERSON, LEAD, 'blocked', '19:00', { blockedOn: 'x2' }), row('x2', PERSON, BACK, 'blocked', '19:00', { blockedOn: 'x1' })];
+    const r = await boardOf({ rows: mutual }).board.read();
+    expect(parseBoardCards(r.cards).map(c => c.id).sort()).toEqual(['x1', 'x2']);
+    expect(parseBoardCards(r.cards).every(c => c.kind === 'blocked')).toBe(true);
+  });
+
+  it('a delegation that ended is the card\'s: no « Livré » card of its own, its news counted on the request', async () => {
+    const rows = [
+      row('req', PERSON, COORD, 'in-progress', '19:00', { claimedAt: t('19:01'), tsUpdated: t('19:58') }),
+      row('lead', COORD, LEAD, 'done', '19:45', { closureReason: 'no-follow-on', tsUpdated: t('19:57') })
+    ];
+    const steps = { req: [step('pending', '19:00', PERSON, 'created'), step('blocked', '19:45', COORD, 'Confié au lead', { closureTarget: 'lead' }), step('pending', '19:57', 'queue@system', 'blocker resolved')] };
+    const { board } = boardOf({ rows, steps, state: stateWith({ [COORD]: 'running' }), journal: [env('d1', 'update', 'lead', { receivedAt: t('19:57') })] });
+    const r = await board.read();
+    expect(parseBoardCards(r.cards).map(c => c.id)).toEqual(['req']);
+    expect(card(r.cards, 'req')).toMatchObject({ column: 'running', holder: { seat: COORD }, updates: 1 });
+    expect(board.cardOf('lead')).toBe('req');
+    // Once the request ends too, it is the one « Livré » card.
+    const done = [{ ...rows[0]!, state: 'done', closureReason: 'no-follow-on', tsUpdated: t('19:59') }, rows[1]!];
+    const after = await boardOf({ rows: done, steps }).board.read();
+    expect(parseBoardCards(after.cards).map(c => [c.id, c.column])).toEqual([['req', 'delivered']]);
+  });
+
+  it('the detail follows the work down: the delegated rows\' notes and steps are in the thread and the history', async () => {
+    const steps = { ops: [step('in-progress', '19:48', OPS, 'Plan lancé')] };
+    const d = await boardOf({ rows: live(), steps, state: withStory() }).board.detail('req');
+    expect(d.history.map(h => h.to)).toEqual([COORD, PLS, OPS]);
+    expect(d.thread.map(x => x.text)).toContain('Plan lancé');
+  });
+});
+
+// Issue #1 on the board: a seat at its prompt with work in the background (the Rigs view's hollow blue dot) is working.
+describe('board: a seat resting with work in the background', () => {
+  it('is « En cours », not « Lâchée »; without it the same card is « Lâchée »', async () => {
+    const rows = [row('w', PERSON, BACK, 'in-progress', '19:00', { claimedAt: t('19:00') })];
+    const b = boardOf({ rows, background: s => s === BACK });
+    const bg = await b.board.read();
+    // No delegation: « Annuler » keeps to the card's own row (lastRow), as before.
+    expect(b.board.openRows('w')).toEqual([]);
+    expect(card(bg.cards, 'w')).toMatchObject({ column: 'running', kind: 'working', holder: { seat: BACK, activity: 'idle' } });
+    const none = await boardOf({ rows, background: () => false }).board.read();
+    expect(card(none.cards, 'w')).toMatchObject({ column: 'waiting', kind: 'stalled' });
+  });
+
+  it('its work in the background ended: « Lâchée » 15 min after it was last seen at work, not at once', async () => {
+    let at = Date.parse(t('20:00')), busy = true;
+    const { board } = boardOf({ rows: [row('w', PERSON, BACK, 'in-progress', '19:00', { claimedAt: t('19:00') })], now: () => at, background: () => busy });
+    expect(card((await board.read()).cards, 'w')).toMatchObject({ kind: 'working' });
+    busy = false; at += 14 * 60_000;
+    expect(card((await board.read()).cards, 'w')).toMatchObject({ kind: 'working' });
+    at += 60_000;
+    expect(card((await board.read()).cards, 'w')).toMatchObject({ kind: 'stalled', stalledSince: t('20:00') });
+  });
+});
+
+describe('restingWithWork: the seat\'s Ledge session at rest with work in the background', () => {
+  const at = t('19:00');
+  const sess = (extra: Partial<Session> = {}): Session => ({ id: 's1', name: 'back', tool: 'claude', cwd: '/w', project: 'w', title: 'back', tmuxSession: 'ledge-s1',
+    state: 'idle', helpers: [], startedAt: at, lastActivityAt: at, source: 'launcher', rig: { seat: BACK, name: 'ledge-dev' }, ...extra });
+  const cmd = { id: 'b1', label: 'pnpm test', since: at };
+  it('at rest with a command or a subagent at work: yes; at work, ended, archived, another seat or nothing running: no', () => {
+    expect(restingWithWork([sess({ background: [cmd] })], BACK)).toBe(true);
+    expect(restingWithWork([sess({ helpers: [{ id: 'h', state: 'working' } as Session['helpers'][number]] })], BACK)).toBe(true);
+    expect(restingWithWork([sess()], BACK)).toBe(false);
+    expect(restingWithWork([sess({ background: [cmd], state: 'working' })], BACK)).toBe(false);
+    expect(restingWithWork([sess({ background: [cmd], state: 'exited' })], BACK)).toBe(false);
+    expect(restingWithWork([sess({ background: [cmd], archivedAt: at })], BACK)).toBe(false);
+    expect(restingWithWork([sess({ background: [cmd] })], LEAD)).toBe(false);
   });
 });

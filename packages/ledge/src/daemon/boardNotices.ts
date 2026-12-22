@@ -35,8 +35,9 @@ export interface BoardWatchDeps {
 }
 export interface BoardWatch {
   /** A whole board read (`openrig: 'ok'`): the cards that turned « lâchée » or were delivered since the last read, each once. The first
-   *  read ever is a baseline: what was there before Ledge watched is not news. */
-  read(cards: readonly BoardCard[]): Promise<BoardEvent[]>;
+   *  read ever is a baseline: what was there before Ledge watched is not news. `merged`: the cards that took in others' chains (a
+   *  delegation followed), with those chains' ids; what was said of one of them is not said again under the card that took it in. */
+  read(cards: readonly BoardCard[], merged?: ReadonlyMap<string, readonly string[]>): Promise<BoardEvent[]>;
   /** From EVENING_HOUR on, once a local day: the day's update envelopes, by card. Null before the hour, after the summary, or when the day
    *  had none (the day is then marked done all the same). `cardOf` maps a row to its card, `titles` names the cards. */
   evening(journal: readonly GateEnvelope[], cardOf: (qitemId: string) => string | undefined, titles: ReadonlyMap<string, string>): Promise<BoardEvent | null>;
@@ -83,7 +84,7 @@ export function createBoardWatch(deps: BoardWatchDeps): BoardWatch {
   const serial = <T>(f: () => Promise<T>): Promise<T> => { const next = tail.then(f, f); tail = next.catch(() => undefined); return next; };
   const keep = (s: Said) => save(JSON.stringify(s));
 
-  const read: BoardWatch['read'] = cards => serial(async () => {
+  const read: BoardWatch['read'] = (cards, merged) => serial(async () => {
     const s = await ensure();
     const baseline = fresh; fresh = false;
     const events: BoardEvent[] = [];
@@ -91,6 +92,13 @@ export function createBoardWatch(deps: BoardWatchDeps): BoardWatch {
     const stalled: Record<string, string> = {};
     // A card no longer on the board is forgotten; one still there keeps what was said of it, stalled or not now.
     for (const [id, since] of Object.entries(s.stalled)) if (ids.has(id)) stalled[id] = since;
+    // A card that took in another's chain keeps the latest episode said of it: the same holder, the same stall.
+    for (const [id, from] of merged ?? []) {
+      for (const f of from) {
+        const since = s.stalled[f];
+        if (ids.has(id) && since && (!stalled[id] || Date.parse(since) > Date.parse(stalled[id]!))) stalled[id] = since;
+      }
+    }
     const delivered = new Set(s.delivered.filter(id => ids.has(id)));
     for (const c of cards) {
       // A new episode only when its start is later than the one already said. After a restart the board no longer knows when the

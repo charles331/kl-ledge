@@ -122,6 +122,30 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     ]);
   });
 
+  it('cancel on a card that follows a delegation drops every open row, the request first; a refusal is said once every row was tried', async () => {
+    const f = fakeRig({ rows });
+    const posts: { qitemId: string; reason: string }[] = [];
+    let refuse = '';
+    const http: typeof f.http = async (m, url, body) => {
+      if (m !== 'POST') return f.http(m, url, body);
+      const b = body as { qitemId: string; reason: string };
+      posts.push({ qitemId: b.qitemId, reason: b.reason });
+      return b.qitemId === refuse ? { status: 409, json: { error: 'refused' } } : { status: 200, json: { ok: true } };
+    };
+    const svc = createRequests({ state: async () => WITH_COORD, run: fakeRun().run, http, lastRow: () => 'ops', openRows: id => (id === 'req' ? ['req', 'lead', 'ops'] : []) });
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'req', gesture: 'cancel', reason: 'plus utile' })).toEqual({ ok: true });
+    // The request first: when a row below closes, nothing is still blocked on it for OpenRig to release and wake.
+    expect(posts).toEqual(['req', 'lead', 'ops'].map(qitemId => ({ qitemId, reason: 'plus utile' })));
+    posts.length = 0; refuse = 'lead';
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'req', gesture: 'cancel' })).toEqual({ ok: false, error: 'refused' });
+    // A refusal in the middle does not leave the work running: the row below is still dropped.
+    expect(posts.map(p => p.qitemId)).toEqual(['req', 'lead', 'ops']);
+    // The other gestures still act on the row with the work only.
+    posts.length = 0; refuse = '';
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'req', gesture: 'resume' })).toEqual({ ok: true });
+    expect(posts.map(p => p.qitemId)).toEqual(['ops']);
+  });
+
   it('a refusal of mission control (a row not parked, say) is refused; OpenRig gone is unreachable', async () => {
     const r = fakeRun(), f = fakeRig({ rows });
     const http: typeof f.http = async (m, url, body) => (m === 'POST' ? { status: 409, json: { error: 'qitem_not_leg1_parked' } } : f.http(m, url, body));
@@ -208,7 +232,7 @@ function fakeBoard() {
     async read(): Promise<BoardRead> { reads.push(1); return { openrig: 'ok', missions: [], cards: cards.map(c => ({ ...c, ...(seenFn?.(c.id) ? { updates: 0 } : {}) })) }; },
     async detail(id) { return { id, thread: [], proofs: [], history: [] }; },
     stalledNow: () => cards.filter(c => c.kind === 'stalled'),
-    lastRow: () => undefined, cardOf: () => undefined
+    lastRow: () => undefined, cardOf: () => undefined, openRows: () => [], merged: () => new Map()
   };
   return { board, set: (c: BoardCard[]) => { cards = c; }, reads, bindSeen: (f: (id: string) => string | undefined) => { seenFn = f; } };
 }
