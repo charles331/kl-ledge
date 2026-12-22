@@ -1739,6 +1739,9 @@ describe('#217 board: the result of a request, sent to the person', () => {
     const d = await detail([req({ state: 'handed-off', handedOffTo: PERSON, closureReason: 'handed_off_to' }), news('n1', '17:50', { tags, handedOffFrom: 'req', replyTo: 'req' })]);
     expect(d.reports?.map(r => r.id)).toEqual(['n1']);
     expect(d.thread.filter(e => e.text === 'Résultat n1')).toHaveLength(1);
+    // Neither work given to the person, nor a question: Desktop would say « te demande » of a row of the history that is theirs.
+    expect(d.history.map(h => h.to)).not.toContain(PERSON);
+    expect(d.thread.filter(e => e.text === 'Résultat n1')[0]!.kind).toBe('note');
   });
 
   it('never an ask, another mission\'s news, another person\'s, the person\'s own, nor a notice of OpenRig', async () => {
