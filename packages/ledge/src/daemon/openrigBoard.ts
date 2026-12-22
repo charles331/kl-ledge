@@ -346,7 +346,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     return card;
   };
 
-  /** The archive's cursor  /** The archive's cursor: the last card of a page, by its delivery time and id (the order cards are listed in). */
+  /** The archive's cursor: the last card of a page, by its delivery time and id (the order cards are listed in). */
   const cursorOf = (c: BoardCard): string => `${c.since}|${c.id}`;
   const newestFirst = (a: BoardCard, b: BoardCard): number => b.since.localeCompare(a.since) || a.id.localeCompare(b.id);
   const archive: BoardService['archive'] = async (o = {}) => {
@@ -585,12 +585,15 @@ export function createBoard(deps: BoardDeps): BoardService {
     const recent = (changed ?? []).filter(r => ms(str(r.tsUpdated)) >= t - after);
     const over = await endedCards(q, scope, recent, (id, rank) => cards.has(id) || (rank < RANK.request && inCard.has(id)));
     // An open chain that a mission's ended row had delegated is that mission's still: the link is in the journal.
-    for (const id of [...over.values()].flatMap(c => c.roots)) {
-      const c = cards.get(id), l = links.get(id);
-      if (!c || !l || rankOfRoot.get(id) === RANK.request || !(l.firm || !c.card.mission)) continue;
-      const { loose: _, ...rest } = c.card;
-      c.card = { ...rest, mission: l.mission };
-    }
+    const relink = (roots: readonly string[]) => {
+      for (const id of roots) {
+        const c = cards.get(id), l = links.get(id);
+        if (!c || !l || rankOfRoot.get(id) === RANK.request || !(l.firm || !c.card.mission)) continue;
+        const { loose: _, ...rest } = c.card;
+        c.card = { ...rest, mission: l.mission };
+      }
+    };
+    for (const c of over.values()) relink(c.roots);
     // A link lasts as long as its row is read: open, or ended within the delay, so its mission can still be delivered.
     if (!partial && !q.partial()) {
       const read = new Set([...open, ...recent].map(idOf));
@@ -614,14 +617,20 @@ export function createBoard(deps: BoardDeps): BoardService {
 
     // One card per mission, named by its first request.
     await nameMissions(q, [...cards.values()]);
-    // An ended request that left the reads is a member as long as its mission is shown.
+    // An ended request that left the reads is a member as long as its mission is shown. What it had delegated and is still open is its
+    // mission's from this read on, so a restart does not deliver the mission before the task ends.
+    const before: EndedCard[] = [];
     for (const mission of new Set([...cards.values()].flatMap(c => (c.card.mission ? [c.card.mission] : [])))) {
       if (cards.has(requests.get(mission)?.id ?? '')) continue;
       const c = await endedRequest(q, scope, mission);
-      if (c) cards.set(c.card.id, c);
+      if (c) before.push(c);
       // Its outcome is not known: the mission is read in part, so it is neither shown « Livré » nor told.
       if (c === undefined) for (const m of cards.values()) if (m.card.mission === mission) m.card = { ...m.card, partial: true };
     }
+    for (const c of before) relink(c.roots);
+    // A mission whose only task just went to another's is no longer shown: its old request alone is not news.
+    const still = new Set([...cards.values()].map(c => c.card.mission));
+    for (const c of before) if (still.has(c.card.mission)) cards.set(c.card.id, c);
     const everyGroup = groupByMission([...cards.values()], requests);
     // Hidden work alone is no card, unless the person asked for it.
     const groups = everyGroup.filter(g => g.members.some(m => !m.hidden) || requests.has(g.card.mission ?? ''));

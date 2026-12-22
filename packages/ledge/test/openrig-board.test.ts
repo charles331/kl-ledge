@@ -987,6 +987,27 @@ describe('#217 board: a mission over time', () => {
     expect(b.calls).toHaveLength(3);
   });
 
+  it('a daemon started while the mission is still shown finds the open task its old request delegated at the first read: one « Livré », at the end (R1)', async () => {
+    const steps = { req: [step('blocked', '00:00', LEAD, 'Attend', { closureTarget: 'task', ts: at(24, '08:30') })] };
+    for (const tags of [[], ['mission:TEAM']]) {
+      const b = live([
+        made('req', PERSON, LEAD, 'done', at(24, '08:00'), at(24, '10:00'), { tags: M1, summary: 'La demande' }),
+        // The team's own mission has an old request too: moving the task away must not show it as just delivered.
+        made('team', PERSON, LEAD, 'done', at(23, '08:00'), at(23, '10:00'), { tags: ['mission:TEAM'] }),
+        made('sub', LEAD, QA, 'done', at(24, '08:10'), at(27, '11:00'), { tags: M1 }),
+        made('task', LEAD, BACK, 'in-progress', at(24, '08:20'), at(24, '08:40'), { tags })
+      ], at(27, '12:00'), steps, { said: ['other'] });
+      const first = await b.read();
+      expect(first).toMatchObject({ cards: [{ id: 'req', column: 'running', mission: 'M1', row: 'task' }], events: [] });
+      expect(first.cards).toHaveLength(1);
+      expect(await b.read()).toEqual(first);
+      b.change('task', { state: 'done', closureReason: 'no-follow-on', tsUpdated: at(27, '13:00') });
+      b.to(at(27, '13:01'));
+      expect(await b.read()).toMatchObject({ cards: [{ id: 'req', column: 'delivered' }], events: ['delivered'] });
+      expect((await b.read()).events).toEqual([]);
+    }
+  });
+
   it('a seat\'s follow-up of mission A waiting on a task of mission B never takes it, during the wait or after (N1)', async () => {
     const steps = { fa: [step('blocked', '00:00', LEAD, 'Attend', { closureTarget: 'tb', ts: at(27, '09:00') })] };
     const rows = [
