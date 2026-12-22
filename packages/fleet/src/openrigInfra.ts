@@ -1,0 +1,72 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { OpenRigInfra, OpenRigLogText } from '@ledge/protocol';
+import type { DaemonClient } from './client';
+
+/** How long the log is waited for before the read is told `timeout`. */
+export const OPENRIG_LOG_WAIT_MS = 15_000;
+
+let next = 0;
+
+/** The machine can answer: through a fleet, its own connection is ready; otherwise the client's is open. */
+function up(client: DaemonClient, machine: string): boolean {
+  if (client.status() !== 'open') return false;
+  return client.fleet ? client.fleet.machines().find(x => x.id === machine)?.ready === true : true;
+}
+
+/** One machine's infrastructure: asked when shown, every `pollMs`, on `reload` and when the machine comes back (`machine` null:
+ *  nothing is asked). The last reading stays while the machine is offline or its Ledge too old (`outdated`). */
+export function useOpenRigInfra(client: DaemonClient, machine: string | null, pollMs: number):
+  { infra: OpenRigInfra | null; error?: 'offline' | 'outdated'; reload(): void } {
+  type Got = { machine: string | null; infra: OpenRigInfra | null; error?: 'offline' | 'outdated' };
+  const [got, setGot] = useState<Got>({ machine, infra: null });
+  const asked = useRef<string | null>(null);
+
+  const reload = useCallback(() => {
+    if (machine === null) return;
+    const requestId = `openrig-infra-${++next}`;
+    asked.current = requestId;
+    client.send({ type: 'openrig.infra', requestId, machineId: machine });
+  }, [client, machine]);
+
+  useEffect(() => {
+    setGot({ machine, infra: null });
+    if (machine === null) return;
+    const off = client.onMessage(m => {
+      if (m.type !== 'openrig.infraState' || m.requestId !== asked.current) return;
+      const error = m.error === 'offline' || m.error === 'outdated' ? m.error : undefined;
+      setGot(g => ({ machine, infra: m.infra ?? g.infra, ...(error ? { error } : {}) }));
+    });
+    const offline = () => setGot(g => ({ ...g, error: 'offline' }));
+    let was = up(client, machine);
+    const check = () => {
+      const now = up(client, machine);
+      if (now === was) return;
+      was = now;
+      if (now) reload(); else offline();
+    };
+    const offStatus = client.onStatus(check);
+    const offFleet = client.fleet?.subscribe(check);
+    reload();
+    if (!was) offline();
+    const timer = setInterval(reload, pollMs);
+    return () => { off(); offStatus(); offFleet?.(); clearInterval(timer); };
+  }, [client, machine, pollMs, reload]);
+
+  const mine: Omit<Got, 'machine'> = got.machine === machine ? got : { infra: null };
+  return { infra: mine.infra, ...(mine.error ? { error: mine.error } : {}), reload };
+}
+
+/** The end of the machine's OpenRig log, once. Always settles: with the daemon's (or the fleet's) answer, `offline` when the
+ *  connection is not open or drops, `timeout` after `waitMs`. */
+export function readOpenRigLog(client: DaemonClient, machine: string, waitMs = OPENRIG_LOG_WAIT_MS): Promise<OpenRigLogText> {
+  const requestId = `openrig-log-${++next}`;
+  const failed = (error: 'offline' | 'timeout'): OpenRigLogText => ({ type: 'openrig.logText', requestId, machineId: machine, error });
+  if (client.status() !== 'open') return Promise.resolve(failed('offline'));
+  return new Promise(resolve => {
+    const end = (m: OpenRigLogText) => { clearTimeout(timer); off(); offStatus(); resolve(m); };
+    const timer = setTimeout(() => end(failed('timeout')), waitMs);
+    const off = client.onMessage(m => { if (m.type === 'openrig.logText' && m.requestId === requestId) end(m); });
+    const offStatus = client.onStatus(s => { if (s !== 'open') end(failed('offline')); });
+    client.send({ type: 'openrig.log', requestId, machineId: machine });
+  });
+}
