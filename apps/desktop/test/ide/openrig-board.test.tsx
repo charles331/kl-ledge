@@ -525,7 +525,7 @@ describe('the « Autorisation » raised by an auto-mode refusal (#196, docs/mock
   const SEAT = { id: 'sess-back', name: 'dev-back', tool: 'claude', cwd: '/w', title: 'dev-back', tmuxSession: 'dev-back@ledge-dev', rig: { seat: 'dev-back@ledge-dev' }, state: 'idle', helpers: [], startedAt: ago(30), lastActivityAt: ago(2), source: 'openrig' };
   const view = (f: ReturnType<typeof fake>, dispatch: ReturnType<typeof vi.fn>, o: { sessions?: unknown[]; asks?: HumanAsk[]; lang?: 'fr' | 'en' } = {}) => render(
     <LangProvider lang={o.lang ?? 'fr'}><OpenRigView client={f.client} machines={[machine()]} machine="local" section="missions" sessions={(o.sessions ?? []) as never}
-      asks={(o.asks ?? []).map(a => ({ ...a, machineId: 'local' }))} output={[]} dispatch={dispatch} onTab={vi.fn()} onLaunch={vi.fn()}
+      asks={(o.asks ?? []).map(a => ({ ...a, machineId: 'local' }))} output={[]} dispatch={dispatch as never} onTab={vi.fn()} onLaunch={vi.fn()}
       answer={vi.fn(async () => ({ ok: true, outcome: 'answered' })) as never} /></LangProvider>);
 
   it('the card: « Autorisation » with the « mode auto » mark, the tool and the whole action (cut by CSS only), the reason', () => {
@@ -543,7 +543,7 @@ describe('the « Autorisation » raised by an auto-mode refusal (#196, docs/mock
   it('the seat also asked: its ask leads, with no mark; the drawer shows the refusal above the ask, without « ne t’a rien demandé »', async () => {
     const f = fake();
     const both = { ...DENIED, kind: 'permission' as const, asks: ['ask-1'], waitsOn: { kind: 'question' as const, text: 'Puis-je vider dist ?', qitemId: 'ask-1' } };
-    view(f, vi.fn(), { asks: [ask('ask-1', { kind: 'permission' as never, questions: [{ id: 'q1', question: 'Puis-je vider dist ?', options: [{ id: 'yes', label: 'Oui' }] }] })] });
+    view(f, vi.fn(), { asks: [ask('ask-1', { kind: 'permission' as never, questions: [{ id: 'q1', question: 'Puis-je vider dist ?', options: [{ id: 'yes', label: 'Oui', recommended: false }], answer: null }] })] });
     f.board([both]);
     const c = cardOf('Relais : build propre');
     expect(c).not.toHaveClass('dn');
