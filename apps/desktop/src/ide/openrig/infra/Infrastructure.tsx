@@ -6,7 +6,7 @@ import { useOpenRigInfra } from '@ledge/fleet/openrigInfra';
 import type { GateStatus, HumanAsk, Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
-import { OPENRIG_INSTALL_URL } from '../../../openrig/OpenRigPage';
+import { OPENRIG_INSTALL_URL } from '../../../openrig/install';
 import { sessionOfSeat } from '../../../openrig/model';
 import type { RigOutputEntry } from '../../../openrig/rigOutput';
 import { openUrl } from '../../../tauri/bridge';

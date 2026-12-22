@@ -1,6 +1,6 @@
 import { useMemo, type JSX, type ReactNode } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
-import { useOpenRig, useOpenRigActivity, useOpenRigRoles } from '@ledge/fleet/openrig';
+import { useOpenRig, useOpenRigActivity } from '@ledge/fleet/openrig';
 import { useOpenRigBoard, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import { useOpenRigInfra } from '@ledge/fleet/openrigInfra';
 import type { HumanAsk, OpenRigAction, OpenRigDone, Session } from '@ledge/protocol';
@@ -50,7 +50,6 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
   const label = shown?.label ?? machine;
   const ready = shown?.ready === true;
   const view = useOpenRig(client, ready ? machine : null, SIDEBAR_POLL_MS);
-  const roles = useOpenRigRoles(client, ready ? machine : null);
   const [prefs] = useDaemonPrefs(machine);
   const state = view.state;
   const installed = state?.installed === true;
@@ -80,8 +79,7 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
   const { running } = useOpenRigActivity(client, machine);
   const pending = [view.pending, running].some(a => a !== null && targetOf(a) === 'daemon');
   const mine = board?.read ? board.read.cards.filter(c => c.column === 'mine').length : null;
-  const counts = useMemo(() => navCounts(state, roles.status === 'ready' && !roles.error ? roles.roles.length : null, mine),
-    [state, roles.status, roles.error, roles.roles, mine]);
+  const counts = useMemo(() => navCounts(state, mine), [state, mine]);
 
   const d: OpenRigDone | null = view.last;
   const failed = d && !d.ok && conf.lastAction && isAbout(conf.lastAction, DAEMON) ? rigErrorText(t, d.error ?? '') : null;

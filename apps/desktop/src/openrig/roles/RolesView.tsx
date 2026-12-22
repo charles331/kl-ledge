@@ -46,7 +46,7 @@ export function RolesView({ client, machine, machineLabel, roles, roleId, seat, 
   const current = roles.roles.find(x => x.id === roleId) ?? mine[0] ?? builtin[0] ?? roles.roles[0];
   const searching = query.trim() !== '';
   const biOpen = searching ? searchFold ?? true : fold ?? (filter === 'builtin' || current?.source === 'builtin');
-  const open = (x: RoleSummary) => dispatch({ type: 'openrig', section: 'roles', role: x.id });
+  const open = (x: RoleSummary) => dispatch({ type: 'openrig', section: 'specs', role: x.id });
   const listKeys = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const opts = [...e.currentTarget.querySelectorAll<HTMLElement>('[role=option]')];
@@ -84,7 +84,7 @@ export function RolesView({ client, machine, machineLabel, roles, roleId, seat, 
       </div>
       <div className="orr-detail">
         {current ? <RoleDetailView key={`${machine}\u0000${current.id}`} client={client} machine={machine} summary={current} seat={seat} refreshed={refreshed} openrigVersion={roles.openrigVersion}
-          onSeat={s => dispatch({ type: 'openrig', section: 'roles', role: current.id, ...(s ? { seat: s } : {}) })} /> : null}
+          onSeat={s => dispatch({ type: 'openrig', section: 'specs', role: current.id, ...(s ? { seat: s } : {}) })} /> : null}
       </div>
     </div>
   );

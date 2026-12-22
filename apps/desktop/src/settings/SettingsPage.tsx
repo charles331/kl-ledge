@@ -97,7 +97,7 @@ function SectionBody({ section, ctx }: { section: SectionId; ctx: SettingsContex
   if (section === 'sounds') return <Sounds ctx={ctx} />;
   if (section === 'dictation') return <Dictation ctx={ctx} />;
   if (section === 'machines') return <Machines ctx={ctx} />;
-  if (section === 'openrig') return <OpenRigSettings machines={ctx.machines} />;
+  if (section === 'openrig') return <OpenRigSettings client={ctx.client} machines={ctx.machines} />;
   if (section === 'mobile') return <Mobile ctx={ctx} />;
   if (section === 'projects') return <Projects ctx={ctx} />;
   if (section === 'notes') return <Notes ctx={ctx} />;

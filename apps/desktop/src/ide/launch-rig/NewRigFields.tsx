@@ -5,7 +5,7 @@ import type { OpenRigAction, OpenRigLaunched, OpenRigState, RigSpec } from '@led
 import { Button } from '@ledge/ui/ui/Button';
 import { useI18n } from '../../i18n/lang';
 import { emptyForm, seatTotal, type LaunchForm } from '../../openrig/model';
-import { Outcome } from '../../openrig/RigLaunchForm';
+import { Outcome } from '../../openrig/Outcome';
 import { PermSegment } from '../PermSegment';
 import { rigErrorText } from '../rig/errors';
 import type { PermLevel } from '../rig/model';

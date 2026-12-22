@@ -67,7 +67,7 @@ function mount(o: Opts = {}, f = fake()) {
   const tree = (over: Opts = {}) => {
     const p = { ...o, ...over };
     return <LangProvider lang={p.lang ?? 'fr'}><TabPlaceContext.Provider value={{ key: 'k', group: 'g', visible: p.visible ?? true, active: true }}>
-      <OpenRigView client={f.client} machines={p.machines ?? [machine('local', 'Laptop'), machine('pc', 'PC du bureau', false)]} machine={p.machine ?? 'local'} section="infrastructure"
+      <OpenRigView projects={null} notify={() => {}} client={f.client} machines={p.machines ?? [machine('local', 'Laptop'), machine('pc', 'PC du bureau', false)]} machine={p.machine ?? 'local'} section="infrastructure"
         sessions={p.sessions ?? [DEV_BACK, LEDGE]} asks={p.asks ?? []} output={p.output ?? []} dispatch={dispatch} onTab={onTab} onLaunch={vi.fn()} />
     </TabPlaceContext.Provider></LangProvider>;
   };

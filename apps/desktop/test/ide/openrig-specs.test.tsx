@@ -66,14 +66,14 @@ const PERMS = [perm('pilot.lead', 'standard'), perm('dev.front', 'auto'), perm('
 const VALID: SpecCheck = { kind: 'validate', at: 2000, ok: true, stages: [], errors: [], warnings: [] };
 const SESSIONS = [['Dev back', 'dev-back'], ['Relecteur', 'review-codex']].map(([name, s]) => fakeSession(s!, { name: name!, machineId: 'local', rig: { seat: `${s}@ledge-dev`, name: 'ledge-dev' } }));
 
-type Opts = { machine?: string; state?: OpenRigState | null; visible?: boolean; lang?: 'fr' | 'en'; sessions?: Session[]; slots?: SpecSlots };
+type Opts = { machine?: string; state?: OpenRigState | null; visible?: boolean; lang?: 'fr' | 'en'; sessions?: Session[]; slots?: SpecSlots; show?: { id?: string; n: number } };
 function mount(o: Opts = {}) {
   const f = fake(), doing = vi.fn();
   const machines = [{ id: 'local', label: 'Laptop', ready: true }, { id: 'pc', label: 'PC du bureau', ready: true }] as unknown as MachineState[];
   const tree = (p: Opts) => {
     const view = { state: p.state === undefined ? state() : p.state, pending: null, last: null, act: doing, refresh: vi.fn() } as unknown as OpenRigView;
     return <LangProvider lang={p.lang ?? 'fr'}><TabPlaceContext.Provider value={{ key: 'k', group: 'g', visible: p.visible ?? true, active: true }}>
-      <SpecsView client={f.client} machines={machines} machine={p.machine ?? 'local'} view={view} prefs={DAEMON_PREFS_DEFAULT} sessions={p.sessions ?? SESSIONS} {...(p.slots ? { slots: p.slots } : {})} />
+      <SpecsView client={f.client} machines={machines} machine={p.machine ?? 'local'} view={view} prefs={DAEMON_PREFS_DEFAULT} sessions={p.sessions ?? SESSIONS} {...(p.slots ? { slots: p.slots } : {})} {...(p.show ? { show: p.show } : {})} />
     </TabPlaceContext.Provider></LangProvider>;
   };
   let now = o;
@@ -530,5 +530,37 @@ describe('what is asked, and whose answer counts', () => {
     await x.f.detail({ detail: { ...TEAM, entry: REVIEW } });
     await tab('Vérifier');
     expect(panel()).not.toHaveTextContent('refuse');
+  });
+});
+
+describe('something was changed from here (`show`)', () => {
+  const COPY = spec(9, 'copie', 'user');
+  it('reads the list, the spec and the accesses again, and opens the new spec once it is listed', async () => {
+    const x = await opened();
+    const n = (t: string) => x.f.all(t).length, before = ['openrig.specList', 'openrig.specDetail', 'openrig.permissions'].map(n);
+    await x.again({ show: { id: COPY.id, n: 1 } });
+    expect(['openrig.specList', 'openrig.specDetail', 'openrig.permissions'].map(n)).toEqual(before.map(b => b + 1));
+    // Until then, what was on show stays.
+    expect(within(names()).getByRole('button', { name: /^ledge-dev/ })).toHaveAttribute('aria-current', 'true');
+    await x.f.list({ list: list({ specs: [...ALL, COPY] }) });
+    expect(within(names()).getByRole('button', { name: /^copie/ })).toHaveAttribute('aria-current', 'true');
+    // Once only: another spec can be picked after it.
+    await pick('bugfix');
+    await x.f.list({ list: list({ specs: [...ALL, COPY] }) });
+    expect(within(names()).getByRole('button', { name: /^bugfix/ })).toHaveAttribute('aria-current', 'true');
+  });
+  it('without a spec, the one on show stays; a change from before the screen opened asks nothing more', async () => {
+    const x = await opened({ show: { n: 3 } });
+    expect(x.f.all('openrig.specList')).toHaveLength(1);
+    await x.again({ show: { n: 4 } });
+    expect(x.f.all('openrig.specList')).toHaveLength(2);
+    expect(within(names()).getByRole('button', { name: /^ledge-dev/ })).toHaveAttribute('aria-current', 'true');
+  });
+  it('another spec picked before the new one is listed stays on show', async () => {
+    const x = await opened();
+    await x.again({ show: { id: COPY.id, n: 1 } });
+    await pick('bugfix');
+    await x.f.list({ list: list({ specs: [...ALL, COPY] }) });
+    expect(within(names()).getByRole('button', { name: /^bugfix/ })).toHaveAttribute('aria-current', 'true');
   });
 });

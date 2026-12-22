@@ -4,7 +4,7 @@ import { useRigPermissions, type OpenRigView, type RolesView as RolesData } from
 import type { RoleSummary, Session, SpecDetail, SpecEntry } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { useI18n } from '../../../i18n/lang';
-import { OPENRIG_INSTALL_URL } from '../../../openrig/OpenRigPage';
+import { OPENRIG_INSTALL_URL } from '../../../openrig/install';
 import { tilde } from '../../../openrig/roles/model';
 import { forgetRoleFiles } from '../../../openrig/roles/bits';
 import type { RoleDirt, RolePart } from '../../../openrig/roles/RoleDetailView';
@@ -43,6 +43,8 @@ export interface SpecsViewProps {
   /** The link was followed: whoever gave it forgets it, so that the same one works again. */ onLinked?(): void;
   /** Where an older Ledge's roles send to. */ dispatch?(action: NavAction): void;
   slots?: SpecSlots;
+  /** Something was changed from here (a spec, the team): each new `n` reads it all again, and `id` is the spec to show once it is listed. */
+  show?: { id?: string; n: number };
 }
 
 const NO_ROLES: readonly RoleSummary[] = [];
@@ -51,7 +53,7 @@ interface OpenRole { machine: string; from: 'agent' | 'roles'; entry: SpecEntry;
 
 /** « Spécifications » (#164; docs/mockups/ledge-openrig-screens-complete.html `spec`): the machine's team specs, and what one holds
  *  beside the team that runs from it. */
-export function SpecsView({ client, machines, machine, view, prefs, sessions, roles: library, link, onLinked, dispatch, slots = {} }: SpecsViewProps): JSX.Element {
+export function SpecsView({ client, machines, machine, view, prefs, sessions, roles: library, link, onLinked, dispatch, slots = {}, show }: SpecsViewProps): JSX.Element {
   const { t } = useI18n();
   const page = t.ide.openrigPage, c = page.specs;
   const shown = machines.find(m => m.id === machine), label = shown?.label ?? machine;
@@ -88,7 +90,7 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
   const dirt = useRef<RoleDirt | null>(null), [leaving, setLeaving] = useState<{ then(): void } | null>(null);
   const onDirt = useCallback((d: RoleDirt | null) => { dirt.current = d; }, []);
   const leave = (then: () => void) => { const go = () => { setOpen(null); then(); }; if (onRole && dirt.current) setLeaving({ then: go }); else go(); };
-  const pick = (next: string) => { if (next !== id || onRole) leave(() => setPicked({ machine, id: next })); };
+  const pick = (next: string) => { setAwaited(null); if (next !== id || onRole) leave(() => setPicked({ machine, id: next })); };
   const showRole = (from: OpenRole['from'], of: RoleSummary, part?: RolePart, seat?: string) => { if (entry) setOpen({ machine, from, entry, role: of, ...(part ? { part } : {}), ...(seat ? { seat } : {}) }); };
 
   // A link opens its role once, when both the list and the roles are there.
@@ -115,7 +117,7 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
   useEffect(() => { if (unknownAgent !== null) reloadRoles?.(); }, [unknownAgent, reloadRoles]);
 
   const asking = onScreen && !offline && error !== 'outdated';
-  const read = useSpecReading(client, machine, lone ? null : entry, asking, ready);
+  const read = useSpecReading(client, machine, lone ? null : entry, asking, ready, show?.n);
   const { detail } = read;
   // The list says what the file was when it was listed: it is read again once the file is gone, or is now named, broken or mended.
   const gone = read.error === 'unknown_spec';
@@ -129,6 +131,21 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
   const perms = useRigPermissions(client, shown && detail && team?.rig ? machine : null, team?.rig?.name ?? null);
   const reloadPerms = perms.reload, seen = useRef(onScreen);
   useEffect(() => { if (onScreen && !seen.current) reloadPerms(); seen.current = onScreen; }, [onScreen, reloadPerms]);
+
+  // What was changed from here is read again. The new spec waits to be listed; another one picked meanwhile is what is wanted.
+  const lastShow = useRef(show?.n), [awaited, setAwaited] = useState<{ machine: string; id: string } | null>(null);
+  useEffect(() => {
+    if (!show || show.n === lastShow.current) return;
+    lastShow.current = show.n;
+    if (show.id !== undefined) setAwaited({ machine, id: show.id });
+    reload(); readRoles(); reloadPerms();
+  }, [show, machine, reload, readRoles, reloadPerms]);
+  const arrived = awaited?.machine === machine && listed.some(s => s.id === awaited.id) ? awaited.id : null;
+  useEffect(() => {
+    if (arrived === null) return;
+    setAwaited(null);
+    leave(() => { setPicked({ machine, id: arrived }); setTab('composition'); });
+  }, [arrived]); // eslint-disable-line react-hooks/exhaustive-deps
   const plan = usePlan(client, machine, detail);
   const done = detail ? plan.done ?? recordedPlan(detail) : null, checked: Verdict = detail ? verdictOf(detail.entry, read.valid, done) : 'unknown';
 
@@ -244,5 +261,5 @@ function OldRoles({ client, machine, label, roles, refreshed, link, onLinked, di
   const [at, setAt] = useState<{ role?: string; seat?: string }>(link ?? {});
   useEffect(() => { if (link) { setAt(link); onLinked?.(); } }, [link?.role, link?.seat]); // eslint-disable-line react-hooks/exhaustive-deps
   return <RolesView client={client} machine={machine} machineLabel={label} roles={roles} refreshed={refreshed} {...(at.role !== undefined ? { roleId: at.role } : {})} {...(at.seat !== undefined ? { seat: at.seat } : {})}
-    dispatch={a => { if (a.type === 'openrig' && a.section === 'roles') setAt({ ...(a.role ? { role: a.role } : {}), ...(a.seat ? { seat: a.seat } : {}) }); else dispatch?.(a); }} />;
+    dispatch={a => { if (a.type === 'openrig' && a.section === 'specs') setAt({ ...(a.role ? { role: a.role } : {}), ...(a.seat ? { seat: a.seat } : {}) }); else dispatch?.(a); }} />;
 }

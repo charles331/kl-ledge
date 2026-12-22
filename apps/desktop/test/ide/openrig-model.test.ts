@@ -19,11 +19,11 @@ const waiting = (): Session => fakeSession('b', { name: 'Bix', state: 'waiting_p
 const entry = (seq: number, machine: string): RigOutputEntry => ({ seq, at: seq, machine, commands: [`rig c${seq}`], ok: true, result: null });
 
 describe('navCounts', () => {
-  it('counts rigs with the kernel, the roles and the « À toi » cards', () => {
-    expect(navCounts(state(), 7, 2)).toEqual({ missions: 2, rigs: 3, roles: 7 });
+  it('counts rigs with the kernel, and the « À toi » cards', () => {
+    expect(navCounts(state(), 2)).toEqual({ missions: 2, rigs: 3 });
   });
   it('leaves out what is not known yet', () => {
-    expect(navCounts(null, null)).toEqual({});
+    expect(navCounts(null)).toEqual({});
   });
 });
 

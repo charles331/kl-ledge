@@ -1785,7 +1785,7 @@ export const en: Messages = {
     },
     /** The IDE's OpenRig page (lot 7d, mockup orPageB()). */
     openrigPage: {
-      sections: { missions: 'Missions', rigs: 'Rigs', roles: 'Roles', infrastructure: 'Infrastructure' } as Record<'missions' | 'rigs' | 'roles' | 'infrastructure', string>,
+      sections: { missions: 'Missions', rigs: 'Rigs', specs: 'Specs', infrastructure: 'Infrastructure' } as Record<'missions' | 'rigs' | 'specs' | 'infrastructure', string>,
       settings: 'OpenRig settings',
       nav: 'OpenRig sections', rail: (machine: string) => `OpenRig on ${machine}`,
       unknownMachine: 'Unknown machine: it is no longer one of your machines.',
@@ -1800,6 +1800,8 @@ export const en: Messages = {
       onStart: 'On start', relaunch: 'Relaunch the rigs that were running', noKernel: 'Start without the kernel',
       perm: 'Permissions at launch', permHint: 'The level offered when you launch a rig. Each rig keeps its own.',
       beforeStop: 'Before a stop', snapshot: 'Take a snapshot of the rig', askBusy: 'Ask for confirmation even if no seat is working',
+      repoSpecs: 'Repository specs', repoSearch: ['Look for ', 'openrig/*.yaml', ' in your projects’ folders'] as readonly string[],
+      repoUnread: 'Ledge couldn’t read this setting on this machine.', repoUnsaved: 'Ledge couldn’t keep this choice.',
       coord: {
         title: 'Coordination',
         kernelRuns: (n) => `The kernel is running (${n} ${pluralEn(n, 'seat', 'seats')}).`,
@@ -1831,9 +1833,9 @@ export const en: Messages = {
         other: 'OpenRig couldn’t do it. Nothing more was said.', needsOpenrig: 'OpenRig must be running on this machine.', refusedSpec: 'OpenRig refuses this spec: fix its errors first.',
         name: 'Name', goesTo: 'The copy goes to', taken: 'This name is already taken.', reserved: 'This name is reserved.',
         errors: {
+          timeout: 'Ledge didn’t get an answer in time. Try again.',
           offline: 'This machine is offline: nothing was done.', outdated: 'This machine’s Ledge is too old.', busy: 'Another OpenRig action is running on this machine. Try again when it is over.',
           daemon_stopped: 'OpenRig is stopped on this machine: start it first.', not_installed: 'OpenRig isn’t installed on this machine.', unknown_spec: 'This spec is no longer in the list.',
-          timeout: 'Ledge didn’t get an answer in time. Try again.',
           not_a_rig_spec: 'This file describes no team.', not_read: 'This spec’s folder isn’t answering. Nothing was done.', cancelled: 'The screen changed before the answer: look at the team before trying again.'
         },
         alignment: {
@@ -1851,9 +1853,9 @@ export const en: Messages = {
           go: (n) => (n > 1 ? `Align ${n} differences` : n === 1 ? 'Align 1 difference' : 'Align'), going: 'In progress…', done: 'done',
           aligned: 'The team is aligned.', rerouted: (n, to) => (n > 1 ? `${n} tasks went to ${to}.` : `1 task went to ${to}.`),
           partly: (n) => (n > 1 ? `${n} differences were aligned before it stopped.` : '1 difference was aligned before it stopped.'),
+          reopen: 'Part of it may be done: close this window and look at the differences again.',
           errors: {
             no_fallback: 'No running seat can take over the open tasks: nothing was removed.', openrig_too_old: 'This OpenRig can’t move tasks from one seat to another: update it to remove a seat.',
-          reopen: 'Part of it may be done: close this window and look at the differences again.',
             changed: 'The team has changed meanwhile. Close this window and look at its differences again.', uncertain: 'The answer didn’t arrive: look at the team before trying again.', not_added: 'OpenRig added no seat.'
           }
         },

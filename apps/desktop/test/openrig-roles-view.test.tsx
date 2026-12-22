@@ -1,17 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { DaemonClient, MachineState } from '@ledge/fleet';
-import type { ClientMessage, OpenRigState, RoleDetail, ServerMessage } from '@ledge/protocol';
+import type { DaemonClient } from '@ledge/fleet';
+import { useOpenRigRoles } from '@ledge/fleet/openrig';
+import type { ClientMessage, RoleDetail, ServerMessage } from '@ledge/protocol';
 import { LangProvider } from '../src/i18n/lang';
-import { OpenRigPage } from '../src/openrig/OpenRigPage';
 import { forgetRoleFiles } from '../src/openrig/roles/bits';
+import { forgetRoleDrafts } from '../src/openrig/roles/RoleDetailView';
+import { RolesView } from '../src/openrig/roles/RolesView';
 import { DEVELOPER, FILES, ROLES } from './openrig-roles-fixture';
 
-afterEach(() => { cleanup(); forgetRoleFiles(); });
+afterEach(() => { cleanup(); forgetRoleFiles(); forgetRoleDrafts(); });
 
 /** A client whose daemon answers the roles from the fixture (and `roleError` / `listError` when given). */
-function fake(o: { listError?: string; details?: Record<string, RoleDetail>; state?: OpenRigState; roles?: typeof ROLES } = {}) {
+function fake(o: { listError?: string; details?: Record<string, RoleDetail>; roles?: typeof ROLES } = {}) {
   const listeners = new Set<(m: ServerMessage) => void>(), sent: ClientMessage[] = [];
   const emit = (m: ServerMessage) => queueMicrotask(() => act(() => listeners.forEach(f => f(m))));
   const client = {
@@ -20,24 +22,24 @@ function fake(o: { listError?: string; details?: Record<string, RoleDetail>; sta
       if (m.type === 'openrig.roles') emit({ type: 'openrig.roleList', requestId: m.requestId, machineId: 'local', roles: o.listError ? [] : o.roles ?? ROLES, openrigVersion: '0.7.7', ...(o.listError ? { error: o.listError } : {}) });
       if (m.type === 'openrig.role') { const d = (o.details ?? { u1: DEVELOPER })[m.roleId]; emit({ type: 'openrig.roleDetail', requestId: m.requestId, machineId: 'local', roleId: m.roleId, ...(d ? { role: d } : { error: 'role_not_found' }) }); }
       if (m.type === 'openrig.roleFile') emit({ type: 'openrig.roleFileContent', requestId: m.requestId, machineId: 'local', roleId: m.roleId, path: m.path, ...(FILES[m.path] !== undefined ? { content: FILES[m.path], size: FILES[m.path]!.length } : { error: 'missing' }) });
-      if (m.type === 'openrig.status' && o.state) emit({ type: 'openrig.state', requestId: m.requestId, machineId: 'local', state: o.state });
     },
     onMessage: (f: (m: ServerMessage) => void) => { listeners.add(f); return () => { listeners.delete(f); }; }
   } as unknown as DaemonClient;
   return { client, sent, listeners };
 }
 const listenersOf = (f: { listeners: Set<(m: ServerMessage) => void> }) => f.listeners;
-const MACHINES = [{ id: 'local', label: 'Local', ready: true, status: 'open', recents: [], sessions: [], launcher: null }] as unknown as MachineState[];
-const mount = (client: DaemonClient, props: { role?: string; seat?: string; section?: 'rigs' | 'roles' } = {}, dispatch = vi.fn()) =>
-  render(<LangProvider lang="fr"><OpenRigPage client={client} machines={MACHINES} section="roles" {...props} dispatch={dispatch} /></LangProvider>);
+interface Props { role?: string; seat?: string; refreshed?: number }
+function Roles({ client, role, seat, refreshed = 0, dispatch }: Props & { client: DaemonClient; dispatch: () => void }) {
+  return <RolesView client={client} machine="local" machineLabel="Local" roles={useOpenRigRoles(client, 'local')} refreshed={refreshed} {...(role ? { roleId: role } : {})} {...(seat ? { seat } : {})} dispatch={dispatch} />;
+}
+const page = (client: DaemonClient, props: Props = {}, dispatch = vi.fn()) => <LangProvider lang="fr"><Roles client={client} {...props} dispatch={dispatch} /></LangProvider>;
+const mount = (client: DaemonClient, props: Props = {}, dispatch = vi.fn()) => render(page(client, props, dispatch));
 
 describe('the Roles view', () => {
   it('lists the machine’s roles, opens the first one on its role.md, read-only', async () => {
     const f = fake();
     mount(f.client);
     expect(await screen.findByRole('option', { name: /ledge-developer/ })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('button', { name: /Rôles/ })).toHaveTextContent('Rôles5');
-    expect(screen.getByText('Lecture seule')).toBeInTheDocument();
     // OpenRig's roles are folded under their group.
     expect(screen.queryByRole('option', { name: /^pm/ })).toBeNull();
     expect(screen.getByRole('tab', { name: /Rôle/, selected: true })).toBeInTheDocument();
@@ -80,7 +82,6 @@ describe('the Roles view', () => {
     mount(f.client, { role: 'u1' });
     expect(await screen.findByRole('heading', { name: 'Rôle : développeur de ledge-dev' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Modifier' })).toBeNull();
-    expect(screen.getByText('Lecture seule')).toBeInTheDocument();
   });
 
   it('marks each parameter with its provenance: here, inherited, not declared, unknown', async () => {
@@ -111,7 +112,7 @@ describe('the Roles view', () => {
     expect(await screen.findByRole('heading', { name: 'Ton périmètre : front-end' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'guidance/scope-front.md' }).closest('article')).toHaveTextContent('hérité · membre dev.front');
     await userEvent.click(screen.getByRole('button', { name: 'selon la spec' }));
-    expect(dispatch).toHaveBeenLastCalledWith({ type: 'openrig', section: 'roles', role: 'u1' });
+    expect(dispatch).toHaveBeenLastCalledWith({ type: 'openrig', section: 'specs', role: 'u1' });
   });
 
   it('the startup context: no single prompt, OpenRig’s order, the harness and a missing block said as such', async () => {
@@ -173,14 +174,14 @@ describe('the Roles view', () => {
     expect((await screen.findByText('defaults')).closest('.orr-line')).toHaveClass('orr-hl');
   });
 
-  it('« Actualiser » reads the open role again: a new answer replaces what is shown', async () => {
+  it('another `refreshed` reads the open role again: a new answer replaces what is shown', async () => {
     let version = '1.0';
     const f = fake({ details: new Proxy({}, { get: () => ({ ...DEVELOPER, summary: { ...DEVELOPER.summary, version } }) }) as Record<string, RoleDetail> });
-    mount(f.client, { role: 'u1' });
+    const r = mount(f.client, { role: 'u1' });
     expect(await screen.findByText('v1.0')).toBeInTheDocument();
     const asked = f.sent.filter(m => m.type === 'openrig.role').length;
     version = '2.0';
-    await userEvent.click(screen.getByRole('button', { name: 'Actualiser' }));
+    r.rerender(page(f.client, { role: 'u1', refreshed: 1 }));
     expect(await screen.findByText('v2.0')).toBeInTheDocument();
     expect(f.sent.filter(m => m.type === 'openrig.role').length).toBe(asked + 1);
   });
@@ -199,17 +200,5 @@ describe('the Roles view', () => {
     expect(screen.queryByText('Mes specs', { selector: 'b' })).toBeNull();
     await userEvent.clear(screen.getByLabelText('Chercher un rôle'));
     expect(screen.getByRole('button', { name: /Livrés avec OpenRig/ })).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it('on the Rigs page, a seat’s role is a link to that role seen from the seat', async () => {
-    const seat = { logicalId: 'dev.front', session: 'dev-front@ledge-dev', runtime: 'claude-code', model: 'claude-opus-5-5', sessionStatus: 'running', lifecycleState: 'running', activity: 'running', stopped: false, work: 0 };
-    const state: OpenRigState = { installed: true, version: '0.7.7', daemon: { state: 'running', pid: 1, port: 7433 }, kernel: { state: 'ready' }, at: new Date().toISOString(),
-      rigs: [{ id: 'r1', name: 'ledge-dev', status: 'running', lifecycleState: 'running', seats: 1, running: 1, attention: 0, uptime: null, snapshot: null, nodes: [seat] }] };
-    const f = fake({ state });
-    const dispatch = vi.fn();
-    mount(f.client, { section: 'rigs' }, dispatch);
-    await userEvent.click(await screen.findByRole('button', { name: 'Voir les sièges de ledge-dev' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Voir le rôle ledge-developer depuis dev.front' }));
-    expect(dispatch).toHaveBeenLastCalledWith({ type: 'openrig', section: 'roles', role: 'u1', seat: 'ledge-dev/dev.front' });
   });
 });

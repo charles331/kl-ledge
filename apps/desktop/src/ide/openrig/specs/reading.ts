@@ -40,9 +40,9 @@ export interface SpecReading {
   /** Why the last validation of that file gave no verdict (a code). */ unchecked?: string;
 }
 
-/** One spec, read again while `asking`, and validated when it is opened and each time its file changes. An answer is kept under the
+/** One spec, read again while `asking` and at once for another `again`, and validated when it is opened and each time its file changes. An answer is kept under the
  *  machine, the spec and the file date it was asked for, so that a late one never speaks for another. */
-export function useSpecReading(client: DaemonClient, machine: string, entry: SpecEntry | null, asking: boolean, running: boolean): SpecReading {
+export function useSpecReading(client: DaemonClient, machine: string, entry: SpecEntry | null, asking: boolean, running: boolean, again?: number): SpecReading {
   const id = entry?.id ?? null, key = id === null ? null : keyOf(machine, id);
   const [read, setRead] = useState<{ key: string; detail: SpecDetail | null; error?: string } | null>(null);
   useEffect(() => {
@@ -64,7 +64,7 @@ export function useSpecReading(client: DaemonClient, machine: string, entry: Spe
     void ask();
     const timer = setInterval(() => void ask(), SPEC_POLL_MS);
     return () => { wanted = false; clearInterval(timer); };
-  }, [client, machine, id, key, asking]);
+  }, [client, machine, id, key, asking, again]);
   const mine = read && read.key === key ? read : null;
 
   const about = mine?.detail?.entry;

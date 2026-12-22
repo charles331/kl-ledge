@@ -904,10 +904,10 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   // « Ouvrir dans… » (lot 11, docs/mockups/ledge-ide-open-in.html): success shows nothing; the editor missing and Zed on a WSL
   // folder say so with a « Réglages » button (not an undo: no Ctrl Z); a failed launch says why.
   const [editor] = useEditor();
+  const tell = (text: string, settings?: boolean) => notify(text, settings ? { label: t.ide.openIn.settings, run: () => dispatch({ type: 'settings', section: 'workspace' }), undo: false } : undefined);
   const openInEditor = (s: Session) => {
     void openSessionInEditor(s, machines, editor, t.ide.openIn).then(n => {
-      if (!n) return;
-      notify(n.text, n.settings ? { label: t.ide.openIn.settings, run: () => dispatch({ type: 'settings', section: 'workspace' }), undo: false } : undefined);
+      if (n) tell(n.text, n.settings);
     });
   };
   const editorEntry = { name: EDITOR_NAMES[editor], open: openInEditor };
@@ -1139,7 +1139,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
       }
       if (tab.kind === 'openrig') {
         const o = place.kind === 'openrig' && (place.machine ?? 'local') === tab.ref ? place : null;
-        return <IdeOpenRig client={fleetClient} machines={machines} machine={tab.ref} section={o?.section ?? 'missions'} role={o?.role} seat={o?.seat} sessions={sessions} asks={asks.asks} answer={asks.answer} output={rigEntries} dispatch={dispatch} onTab={onTab} onLaunch={m => dispatch({ type: 'modal', modal: { kind: 'rigLaunch', machine: m } })} />;
+        return <IdeOpenRig client={fleetClient} machines={machines} machine={tab.ref} section={o?.section ?? 'missions'} role={o?.role} seat={o?.seat} sessions={sessions} asks={asks.asks} answer={asks.answer} output={rigEntries} projects={projects} notify={tell} dispatch={dispatch} onTab={onTab} onLaunch={m => dispatch({ type: 'modal', modal: { kind: 'rigLaunch', machine: m } })} />;
       }
       if (tab.kind === 'rig') {
         const r = parseRigRef(tab.ref);

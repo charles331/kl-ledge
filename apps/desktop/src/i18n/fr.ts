@@ -1914,7 +1914,7 @@ export const fr = {
     },
     /** The OpenRig page of the IDE (lot 7d, mockup orPageB()). */
     openrigPage: {
-      sections: { missions: 'Missions', rigs: 'Rigs', roles: 'Rôles', infrastructure: 'Infrastructure' } as Record<'missions' | 'rigs' | 'roles' | 'infrastructure', string>,
+      sections: { missions: 'Missions', rigs: 'Rigs', specs: 'Spécifications', infrastructure: 'Infrastructure' } as Record<'missions' | 'rigs' | 'specs' | 'infrastructure', string>,
       settings: 'Réglages OpenRig',
       nav: 'Sections d’OpenRig', rail: (machine: string) => `OpenRig sur ${machine}`,
       unknownMachine: 'Machine inconnue : elle ne fait plus partie de tes machines.',
@@ -1929,6 +1929,9 @@ export const fr = {
       onStart: 'Au démarrage', relaunch: 'Relancer les rigs qui tournaient', noKernel: 'Démarrer sans le kernel',
       perm: 'Permissions au lancement', permHint: 'Valeur proposée quand tu lances un rig. Chaque rig garde la sienne.',
       beforeStop: 'Avant un arrêt', snapshot: 'Prendre un snapshot du rig', askBusy: 'Demander confirmation même si aucun siège ne travaille',
+      /** #164: where Ledge finds the specs (text and code alternating, odd parts are code). */
+      repoSpecs: 'Specs des dépôts', repoSearch: ['Chercher ', 'openrig/*.yaml', ' dans les dossiers de tes projets'] as readonly string[],
+      repoUnread: 'Ledge n’a pas pu lire ce réglage sur cette machine.', repoUnsaved: 'Ledge n’a pas pu garder ce choix.',
       /** #163: the coordinator in place of the kernel (docs/mockups/ledge-openrig-gate-board-flow.html §11, « Page OpenRig · Coordination »). */
       coord: {
         title: 'Coordination',
@@ -2018,10 +2021,10 @@ export const fr = {
         other: 'OpenRig n’a pas pu le faire. Rien d’autre n’a été dit.', needsOpenrig: 'OpenRig doit tourner sur cette machine.', refusedSpec: 'OpenRig refuse cette spec : corrige d’abord ses erreurs.',
         name: 'Nom', goesTo: 'La copie va dans', taken: 'Ce nom est déjà pris.', reserved: 'Ce nom est réservé.',
         errors: {
+          timeout: 'Ledge n’a pas reçu de réponse à temps. Réessaie.',
           offline: 'Cette machine est hors ligne : rien n’a été fait.', outdated: 'Le Ledge de cette machine est trop ancien.', busy: 'Une autre action OpenRig est en cours sur cette machine. Réessaie quand elle est finie.',
           daemon_stopped: 'OpenRig est arrêté sur cette machine : démarre-le d’abord.', not_installed: 'OpenRig n’est pas installé sur cette machine.', unknown_spec: 'Cette spec n’est plus dans la liste.',
           not_a_rig_spec: 'Ce fichier ne décrit aucune équipe.', not_read: 'Le dossier de cette spec ne répond pas. Rien n’a été fait.', cancelled: 'L’écran a changé avant la réponse : regarde l’équipe avant de recommencer.'
-          timeout: 'Ledge n’a pas reçu de réponse à temps. Réessaie.',
         } as Record<string, string>,
         alignment: {
           title: (rig: string) => `Aligner ${rig} sur sa spec`,
@@ -2038,10 +2041,10 @@ export const fr = {
           go: (n: number) => (n > 1 ? `Aligner ${n} écarts` : n === 1 ? 'Aligner 1 écart' : 'Aligner'), going: 'En cours…', done: 'fait',
           aligned: 'L’équipe est alignée.', rerouted: (n: number, to: string) => (n > 1 ? `${n} tâches sont passées à ${to}.` : `1 tâche est passée à ${to}.`),
           partly: (n: number) => (n > 1 ? `${n} écarts ont été alignés avant l’arrêt.` : '1 écart a été aligné avant l’arrêt.'),
+          reopen: 'Une partie est peut-être faite : ferme cette fenêtre et regarde à nouveau les écarts.',
           errors: {
             no_fallback: 'Aucun siège en marche ne peut reprendre les tâches ouvertes : rien n’a été retiré.', openrig_too_old: 'Cet OpenRig ne sait pas faire passer les tâches d’un siège à un autre : mets-le à jour pour retirer un siège.',
             changed: 'L’équipe a changé entre-temps. Ferme cette fenêtre et regarde à nouveau ses écarts.', uncertain: 'La réponse n’est pas arrivée : regarde l’équipe avant de recommencer.', not_added: 'OpenRig n’a ajouté aucun siège.'
-          reopen: 'Une partie est peut-être faite : ferme cette fenêtre et regarde à nouveau les écarts.',
           } as Record<string, string>
         },
         copy: {

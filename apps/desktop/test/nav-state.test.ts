@@ -52,7 +52,7 @@ describe('nav state', () => {
     expect(reconcile(s, [], null).place).toEqual({ kind: 'overview', view: 'atelier', project: 'all' });
   });
   it('the OpenRig menu has four sections; Settings has « OpenRig » after « Machines »', () => {
-    expect(OPENRIG_SECTIONS).toEqual(['missions', 'rigs', 'roles', 'infrastructure']);
+    expect(OPENRIG_SECTIONS).toEqual(['missions', 'rigs', 'specs', 'infrastructure']);
     expect(SECTIONS[SECTIONS.indexOf('machines') + 1]).toBe('openrig');
   });
   it('a section the page does not have (an older id) falls back to Missions', () => {
@@ -124,6 +124,17 @@ describe('the OpenRig page sections travel in the navigation', () => {
     expect(t0.place).toMatchObject({ kind: 'openrig', machine: 'local', section: 'infrastructure' });
     expect(navReducer(t0, { type: 'openrig' }).place).toMatchObject({ section: 'infrastructure' });
     expect(navReducer(t0, { type: 'openrig', section: 'missions' }).place).toMatchObject({ section: 'missions' });
-    expect(navReducer(t0, { type: 'openrig', section: 'roles' }).place).toMatchObject({ section: 'roles' });
+    expect(navReducer(t0, { type: 'openrig', section: 'specs' }).place).toMatchObject({ section: 'specs' });
+  });
+  it('a link or a saved position on the former « Rôles » lands on « Spécifications », with its role and its seat', () => {
+    expect(navReducer(s0, { type: 'openrig', machine: 'srv', section: 'roles' as never, role: 'u1', seat: 'r/dev.front' }).place).toMatchObject({ machine: 'srv', section: 'specs', role: 'u1', seat: 'r/dev.front' });
+    expect(navReducer(s0, { type: 'openrig', role: 'u1' }).place).toMatchObject({ section: 'specs', role: 'u1' });
+  });
+  it('a role once opened is forgotten with its seat, so that the same link opens it again', () => {
+    const at = navReducer(s0, { type: 'openrig', machine: 'srv', role: 'u1', seat: 'r/dev.front' });
+    const { place } = navReducer(at, { type: 'openrig', machine: 'srv', section: 'specs', role: null });
+    expect(place).toMatchObject({ machine: 'srv', section: 'specs' });
+    expect(place).not.toHaveProperty('role');
+    expect(place).not.toHaveProperty('seat');
   });
 });

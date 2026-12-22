@@ -187,7 +187,7 @@ Y renvoyer l'utilisateur pour retrouver une session, ou une session archivée.
 
 #### Rigs (`rigs`)
 
-Le menu d'OpenRig sur une machine : celle de l'onglet OpenRig au premier plan, sinon la dernière affichée ; on en change dans la page OpenRig, section « Infrastructure ». En tête, l'état d'OpenRig avec « Redémarrer » et « Arrêter », ou « Démarrer » quand il est arrêté ; un arrêt ou un redémarrage peut demander confirmation juste dessous. Puis les quatre sections de la page OpenRig, « Missions », « Rigs », « Rôles » et « Infrastructure », décrites plus bas : un clic ouvre la page dessus. En bas, « Réglages OpenRig » et « Lancer un rig… ». La pastille ambre de l'icône Rigs compte les demandes d'OpenRig qui attendent une réponse ; elles se lisent dans « Missions », colonne « À toi ». Le kernel (ou le coordinateur) et chaque rig ont leur carte dans la section « Rigs », avec leurs boutons démarrer, redémarrer et arrêter ; le nom de la carte ouvre sa vue Rig, où sont ses sièges. Un cercle creux bleu sur la carte donne le nombre de sièges disponibles avec du travail en arrière-plan (sous-agents, commande).
+Le menu d'OpenRig sur une machine : celle de l'onglet OpenRig au premier plan, sinon la dernière affichée ; on en change dans la page OpenRig, section « Infrastructure ». En tête, l'état d'OpenRig avec « Redémarrer » et « Arrêter », ou « Démarrer » quand il est arrêté ; un arrêt ou un redémarrage peut demander confirmation juste dessous. Puis les quatre sections de la page OpenRig, « Missions », « Rigs », « Spécifications » et « Infrastructure », décrites plus bas : un clic ouvre la page dessus. En bas, « Réglages OpenRig » et « Lancer un rig… ». La pastille ambre de l'icône Rigs compte les demandes d'OpenRig qui attendent une réponse ; elles se lisent dans « Missions », colonne « À toi ». Le kernel (ou le coordinateur) et chaque rig ont leur carte dans la section « Rigs », avec leurs boutons démarrer, redémarrer et arrêter ; le nom de la carte ouvre sa vue Rig, où sont ses sièges. Un cercle creux bleu sur la carte donne le nombre de sièges disponibles avec du travail en arrière-plan (sous-agents, commande).
 
 Y renvoyer l'utilisateur pour démarrer, redémarrer ou arrêter OpenRig, ouvrir une section de la page OpenRig ou lancer un rig.
 
@@ -283,7 +283,7 @@ Y renvoyer l'utilisateur pour régler un rig, changer le nombre de ses sièges o
 La page OpenRig d'une machine (« OpenRig · machine »), ouverte par le menu OpenRig de la barre latérale (icône « Rigs ») ou par la palette. Ce menu donne l'état d'OpenRig, « Redémarrer » et « Arrêter » (ou « Démarrer »), les quatre sections de la page, « Réglages OpenRig » et « Lancer un rig… » :
 - « Missions » : ce qu'OpenRig fait, en colonnes (« À toi », « En attente », « En cours », « Livré ») ; le menu compte ce qui attend l'utilisateur ;
 - « Rigs » : une carte par rig, kernel compris, avec « Ouvrir la vue Rig → » ;
-- « Rôles » : chaque rôle, sa description, son modèle, les rigs qui l'utilisent et son fichier de consignes ;
+- « Spécifications » : les specs de la machine, c'est-à-dire les fichiers qui décrivent les équipes, comparées à ce qui tourne, et les rôles des agents ;
 - « Infrastructure » : ce qui fait tourner OpenRig sur la machine, en cartes. Dans le menu, un point rouge ou ambre dit qu'il y a quelque chose à régler, un cercle creux qu'OpenRig est arrêté.
 
 Les cartes d'Infrastructure ; celles qui ont un point à régler passent devant :
@@ -295,7 +295,15 @@ Les cartes d'Infrastructure ; celles qui ont un point à régler passent devant 
 
 En haut, le menu choisit la machine ; « Journal » montre le journal d'OpenRig et les commandes `rig` lancées depuis Ledge ; « Copier le rapport » montre puis copie un résumé pour demander de l'aide, sans jeton, sans contenu de message, sans chemin personnel. Une machine hors ligne garde sa dernière lecture ; un Ledge trop ancien sur la machine ne montre que le daemon, le coordinateur et les machines.
 
-Y renvoyer l'utilisateur pour savoir si OpenRig va bien sur une machine, le réparer, le redémarrer ou l'arrêter, lire son journal, voir ses missions et ses rôles, ou lancer un rig. Les préférences sont dans Réglages › OpenRig.
+« Spécifications » liste les specs à gauche : « Dans tes dépôts » (les `openrig/*.yaml` des dossiers de projets), « À toi » (`~/.openrig/specs`), « De Ledge », « Livrées avec OpenRig », et « Agents », un par rôle. Un point vert : une équipe tourne avec. Une spec illisible reste dans la liste, avec la ligne de l'erreur. Pour celle qui est ouverte :
+- « Composition » : ses membres par groupe, avec leur modèle et leur accès, et les écarts avec l'équipe qui tourne. « Aligner… » applique les écarts cochés à cette équipe, jamais au fichier : modèle, accès, siège absent à ajouter, siège en trop à retirer. Quand Ledge ne sait pas de quel fichier vient l'équipe, il le fait confirmer d'abord ;
+- « YAML » : le fichier, en lecture seule ;
+- « Rôles » : pour chaque membre, ce que dit son rôle ; « Contexte », « Compétences » et « Paramètres » ouvrent la page du rôle, « Retour » en revient ;
+- « Vérifier » : ce qu'OpenRig ferait au lancement, avec ses erreurs et ses avertissements. Rien n'est lancé.
+
+« + Nouvelle » part d'une spec existante ou d'une petite équipe, ou envoie la description de l'équipe au coordinateur s'il reçoit les demandes. « Dupliquer… » copie la spec avec ses rôles, ou un agent avec ses fichiers, dans le dossier de l'utilisateur. « Ouvrir dans … » ouvre son dossier dans l'éditeur choisi : Ledge n'a pas d'éditeur de specs. « Lancer… » lance l'équipe, ouvre celle qui tourne déjà, reprend celle qui est arrêtée, ou en lance une copie sous un autre nom. « ⋯ » puis « Retirer… », pour les specs de l'utilisateur seulement : OpenRig supprime le fichier, Ledge en garde le texte dans `rig.yaml.removed`. Le `role.md` du coordinateur est le seul fichier modifiable ici (« Modifier » dans la page du rôle) ; quitter la page avec des modifications demande d'abord quoi en faire. Une machine dont le Ledge est trop ancien ne montre que ses rôles.
+
+Y renvoyer l'utilisateur pour savoir si OpenRig va bien sur une machine, le réparer, le redémarrer ou l'arrêter, lire son journal, voir ses missions, voir, comparer, copier ou lancer une spec, lire un rôle, ou lancer un rig. Les préférences sont dans Réglages › OpenRig.
 
 #### Atelier (`atelier`)
 
@@ -357,7 +365,7 @@ La machine locale (WSL) et les serveurs SSH : « Ajouter une machine » (un alia
 
 ##### OpenRig (`openrig`)
 
-Les préférences de Ledge pour OpenRig, par machine (le menu en tête choisit la machine, la même que celle de la vue Rigs) : au démarrage, « Relancer les rigs qui tournaient » ou « Démarrer sans le kernel » ; les permissions proposées au lancement d'un rig ; avant un arrêt, un snapshot du rig et la confirmation même si aucun siège ne travaille. Ouvert aussi par « Réglages OpenRig » dans le menu OpenRig. Les machines dont le daemon tourne sous Windows natif (sans WSL) n'y sont pas, et sans autre machine ni la page ni « Réglages OpenRig » ne s'affichent. Y renvoyer l'utilisateur pour changer ce que font le démarrage et l'arrêt d'OpenRig.
+Les préférences de Ledge pour OpenRig, par machine (le menu en tête choisit la machine, la même que celle de la vue Rigs) : au démarrage, « Relancer les rigs qui tournaient » ou « Démarrer sans le kernel » ; les permissions proposées au lancement d'un rig ; avant un arrêt, un snapshot du rig et la confirmation même si aucun siège ne travaille ; « Specs des dépôts », pour que Ledge cherche ou non les `openrig/*.yaml` dans les dossiers des projets de cette machine. Ouvert aussi par « Réglages OpenRig » dans le menu OpenRig. Les machines dont le daemon tourne sous Windows natif (sans WSL) n'y sont pas, et sans autre machine ni la page ni « Réglages OpenRig » ne s'affichent. Y renvoyer l'utilisateur pour changer ce que font le démarrage et l'arrêt d'OpenRig, ou où Ledge cherche les specs.
 
 ##### Accès mobile (`mobile`)
 
@@ -412,7 +420,7 @@ Y renvoyer l'utilisateur pour donner la même consigne à toutes les sessions d'
 
 #### Lancer un rig (`rigLaunch`)
 
-S'ouvre par « Lancer un rig… » du menu d'OpenRig (vue Rigs) ou de la section « Rigs » de la page OpenRig, sur la machine affichée, ou par la palette. `Ctrl+Entrée` lance, `Échap` ferme.
+S'ouvre par « Lancer un rig… » du menu d'OpenRig (vue Rigs) ou de la section « Rigs » de la page OpenRig, sur la machine affichée, ou par la palette. Pour lancer une spec précise, « Lancer… » dans la section « Spécifications ». `Ctrl+Entrée` lance, `Échap` ferme.
 - **Partir de :** un rig arrêté de la machine (relance, depuis son dernier snapshot ou à neuf), une spec de la bibliothèque, un rig vide (la spec `factory` avec un lead et un siège d'implémentation), ou « Composer avec l'operator » (le kernel doit tourner). Un rig en marche est grisé.
 - **Champs :** nom, machine, dossier de travail, sièges par rôle, permissions (Spec, Auto, Standard, Ouvert, YOLO, Verrouillé) ; « Plus d'options » : harnais, modèle et permission par rôle, délégation, garder la spec, « Vérifier ». La commande `rig` exacte est affichée et suit les champs.
 - « Lancer » ouvre la vue Rig du rig. Daemon arrêté : la fenêtre propose « Démarrer OpenRig ».
@@ -546,6 +554,7 @@ Ces écrans ne sont pas des adresses : l'application les montre d'elle-même, se
 | trancher une décision, suivre une tâche | la vue Tâches (`Ctrl+/`) (desktop), le fil de la session (mobile), l'écran Session et `D` (`ledge tui`), `ledge decide` |
 | suivre une MR ou une PR, la faire corriger, la fusionner | vue et onglet MR et PR |
 | démarrer, arrêter, lancer ou régler un rig OpenRig | vue Rigs, vue Rig, page OpenRig, Lancer un rig |
+| voir, copier, vérifier ou lancer une spec, lire un rôle | page OpenRig › « Spécifications » |
 | ajouter un serveur | Réglages › Machines |
 | lier un téléphone | Réglages › Accès mobile |
 | changer l'agent proposé au lancement | Réglages › Général › Agent par défaut |

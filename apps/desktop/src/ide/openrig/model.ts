@@ -8,9 +8,9 @@ import { seatLine, type SeatLine } from '../rigs/model';
  *  daemon without the board. */
 
 /** The rail's numbers: Missions counts the board's « À toi » cards (#162), Rigs counts the kernel's rig too; a number not known yet
- *  (no board, no state, roles unread) is left out. Infrastructure has none. */
-export function navCounts(state: OpenRigState | null, roles: number | null, mine: number | null = null): Partial<Record<OpenRigSection, number>> {
-  return { ...(mine !== null ? { missions: mine } : {}), ...(state ? { rigs: state.rigs.length } : {}), ...(roles !== null ? { roles } : {}) };
+ *  (no board, no state) is left out. Spécifications and Infrastructure have none. */
+export function navCounts(state: OpenRigState | null, mine: number | null = null): Partial<Record<OpenRigSection, number>> {
+  return { ...(mine !== null ? { missions: mine } : {}), ...(state ? { rigs: state.rigs.length } : {}) };
 }
 
 export interface Tiles {
