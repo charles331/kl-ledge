@@ -58,7 +58,8 @@ export function toSeat(raw: unknown): RigSeat | null {
   const n = obj(raw);
   const logicalId = str(n.logicalId), session = str(n.canonicalSessionName);
   if (!logicalId || !session) return null;
-  const runtime = str(n.runtime) ?? 'unknown', model = str(n.model), observed = obj(n.modelObservation), seen = observed.status === 'observed' ? str(observed.model) : null;
+  // `[model, source, time]` of the agent's last answer since it started; anything else says that it is not known.
+  const runtime = str(n.runtime) ?? 'unknown', model = str(n.model), seen = Array.isArray(n.modelObservation) ? str(n.modelObservation[0]) : null;
   return {
     logicalId, session, runtime, model, ...(model && seen && otherModel(runtime, model, seen) ? { runningModel: seen } : {}),
     sessionStatus: str(n.sessionStatus) ?? 'unknown', lifecycleState: str(n.lifecycleState) ?? 'unknown',
