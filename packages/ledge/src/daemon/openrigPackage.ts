@@ -24,7 +24,9 @@ const END_SCOPE_MS = 100_000;
 
 export interface OpenRigInstall { version: string; packageDir: string; prefix: string; node: string; npm: string }
 export type InstallRefusal = 'not_installed' | 'not_npm' | 'not_writable' | 'windows';
-type Done = { ok: true } | { ok: false; detail: string };
+/** `output`: the last of what the commands printed, without the proxy's address, for the Journal. */
+type Done = { ok: true; output?: string } | { ok: false; detail: string; output?: string };
+const OUTPUT_LINES = 200;
 export interface OpenRigPackage {
   /** The install `rig` leads to by its real path. `command`: what to run by hand when Ledge cannot. */
   locate(): Promise<OpenRigInstall | { refused: InstallRefusal; version?: string; command?: string }>;
@@ -87,6 +89,8 @@ const writable = (p: string): Promise<boolean> => access(p, constants.W_OK | con
 const messageOf = (e: unknown): string => e instanceof Error ? e.message : String(e);
 /** The version a `--version` printed: its last line. */
 const printed = (r: ExecResult): string => r.stdout.trim().split('\n').at(-1)!.trim();
+/** What a run printed, as `Done` gives it: nothing when it printed nothing. */
+const outputOf = (r: ExecResult, env: NodeJS.ProcessEnv): { output?: string } => { const output = lastLines(redact(`${r.stdout}\n${r.stderr}`, env), OUTPUT_LINES); return output ? { output } : {}; };
 /** `env` with the folder where the user's systemd answers, which a daemon's own environment may lack. */
 const withRuntimeDir = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => env.XDG_RUNTIME_DIR || typeof process.getuid !== 'function' ? env : { ...env, XDG_RUNTIME_DIR: `/run/user/${process.getuid()}` };
 const unitOf = (scope: string): string => scope.endsWith('.scope') ? scope : `${scope}.scope`;
@@ -114,7 +118,7 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
   const npmFailure = (r: ExecResult & { timedOut: boolean }, env: NodeJS.ProcessEnv, timeoutMs: number): Done => {
     const output = redact(`${r.stdout}\n${r.stderr}`, env);
     log(`openrig: npm failed (${r.code})\n${lastLines(output, 20)}`);
-    return { ok: false, detail: r.timedOut ? `npm did not finish within ${timeoutMs / 60_000} minutes` : npmLine(output) || `npm failed (${r.code})` };
+    return { ok: false, detail: r.timedOut ? `npm did not finish within ${timeoutMs / 60_000} minutes` : npmLine(output) || `npm failed (${r.code})`, ...outputOf(r, env) };
   };
 
   /** Why a `--version` is not the answer `version`, or null when it is. */
@@ -207,7 +211,7 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
         // OpenRig's compile cache would be written in its home: the trial leaves nothing there.
         const trial = await run(at.node, [join(next, 'node_modules', OPENRIG_PACKAGE, RIG_SCRIPT), '--version'], { ...env, NODE_DISABLE_COMPILE_CACHE: '1' }, TRIAL_MS);
         const wrong = versionFailure(trial, version, env);
-        if (wrong) return { ok: false, detail: wrong };
+        if (wrong) return { ok: false, detail: wrong, ...outputOf(trial, env) };
         // `previous` is only ever a whole copy: an interrupted one keeps its other name.
         await rm(part, { recursive: true, force: true });
         await copy(at.packageDir, part);
@@ -215,7 +219,7 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
         if (kept !== at.version) return { ok: false, detail: `${OPENRIG_PACKAGE} changed meanwhile (${kept ?? 'unreadable'})` };
         await rm(previous, { recursive: true, force: true });
         await rename(part, previous);
-        return { ok: true };
+        return { ok: true, ...outputOf(r, env) };
       } catch (e) {
         return { ok: false, detail: messageOf(e) };
       } finally {
@@ -236,7 +240,7 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
         if (r.timedOut && scoped) await endScope(scope);
         if (r.code !== 0) return npmFailure(r, env, INSTALL_MS);
         const there = await versionIn(at.packageDir);
-        return there === version ? { ok: true } : { ok: false, detail: `${OPENRIG_PACKAGE}@${version} not found where npm installs it (${there ?? 'nothing'})` };
+        return there === version ? { ok: true, ...outputOf(r, env) } : { ok: false, detail: `${OPENRIG_PACKAGE}@${version} not found where npm installs it (${there ?? 'nothing'})` };
       } catch (e) { return { ok: false, detail: messageOf(e) }; }
     },
 
@@ -262,8 +266,9 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
         if (name.startsWith('.cli-')) await rm(join(parent, name), { recursive: true, force: true }).catch(e => log(`openrig: ${name} not removed: ${messageOf(e)}`));
       }
       const env = await envFor(at);
-      const wrong = versionFailure(await run(join(at.prefix, 'bin', 'rig'), ['--version'], env, TRIAL_MS), version, env);
-      return wrong ? { ok: false, detail: wrong } : { ok: true };
+      const trial = await run(join(at.prefix, 'bin', 'rig'), ['--version'], env, TRIAL_MS);
+      const wrong = versionFailure(trial, version, env);
+      return wrong ? { ok: false, detail: wrong, ...outputOf(trial, env) } : { ok: true };
     },
 
     endScope

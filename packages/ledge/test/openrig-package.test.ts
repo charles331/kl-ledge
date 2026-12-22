@@ -157,9 +157,9 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
 
   it('fails to prepare when the trial says another version or does not run, keeping the former copy', async () => {
     await writePackage(join(dir, 'previous'), '0.8.0');
-    expect(await make(goodPrepare('0.8.3', '0.8.2')).pkg.prepare(here(), '0.8.3', dir)).toEqual({ ok: false, detail: '@openrig/cli@0.8.3 runs as 0.8.2' });
+    expect(await make(goodPrepare('0.8.3', '0.8.2')).pkg.prepare(here(), '0.8.3', dir)).toMatchObject({ ok: false, detail: '@openrig/cli@0.8.3 runs as 0.8.2' });
     const crash = make(c => (c.args[0] === 'install' ? ok() : bad('file:///x.js:1\nSyntaxError: nope\n    at x\nNode.js v22.0.0')));
-    expect(await crash.pkg.prepare(here(), '0.8.3', dir)).toEqual({ ok: false, detail: 'SyntaxError: nope' });
+    expect(await crash.pkg.prepare(here(), '0.8.3', dir)).toMatchObject({ ok: false, detail: 'SyntaxError: nope' });
     expect(await readFile(join(dir, 'previous', 'package.json'), 'utf8')).toContain('0.8.0');
   });
 
@@ -199,8 +199,8 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
     const held = make(() => bad('Failed to start transient scope unit: Unit s.scope was already loaded or has a fragment file.'), env);
     expect((await held.pkg.install(here(), '0.8.3', 's')).ok).toBe(false);
     expect(held.calls).toHaveLength(1);
-    expect(await make(() => bad('npm error code ENOSPC\nnpm error nospc ENOSPC: no space left on device, write'), env).pkg.install(here(), '0.8.3', 's')).toEqual({ ok: false, detail: 'nospc ENOSPC: no space left on device, write' });
-    expect(await make(() => ok(), env).pkg.install(here(), '0.8.3', 's')).toEqual({ ok: false, detail: '@openrig/cli@0.8.3 not found where npm installs it (0.8.1)' });
+    expect(await make(() => bad('npm error code ENOSPC\nnpm error nospc ENOSPC: no space left on device, write'), env).pkg.install(here(), '0.8.3', 's')).toMatchObject({ ok: false, detail: 'nospc ENOSPC: no space left on device, write' });
+    expect(await make(() => ok(), env).pkg.install(here(), '0.8.3', 's')).toMatchObject({ ok: false, detail: '@openrig/cli@0.8.3 not found where npm installs it (0.8.1)' });
   });
 
   it('puts the former package back as it was, and can do it again', async () => {
@@ -231,11 +231,11 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
   it('leaves the current package in place when there is no former one, and says when the one put back does not run', async () => {
     const before = await tree(packageDir);
     const { pkg, calls } = make();
-    expect(await pkg.putBack(here(), dir)).toEqual({ ok: false, detail: `no package kept in ${join(dir, 'previous')}` });
+    expect(await pkg.putBack(here(), dir)).toMatchObject({ ok: false, detail: `no package kept in ${join(dir, 'previous')}` });
     expect(await tree(packageDir)).toEqual(before);
     expect(calls).toEqual([]);
     await make(goodPrepare('0.8.3')).pkg.prepare(here(), '0.8.3', dir);
-    expect(await make(() => ok('0.8.3\n')).pkg.putBack(here(), dir)).toEqual({ ok: false, detail: '@openrig/cli@0.8.1 runs as 0.8.3' });
+    expect(await make(() => ok('0.8.3\n')).pkg.putBack(here(), dir)).toMatchObject({ ok: false, detail: '@openrig/cli@0.8.1 runs as 0.8.3' });
   });
 
   it('ends the scope of an npm left behind, by force when it resists, and ignores one that is gone', async () => {
@@ -247,4 +247,15 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
     expect(stuck.calls.map(c => c.args)).toEqual([['--user', 'stop', 's.scope'], ['--user', 'kill', '--signal=SIGKILL', 's.scope']]);
     await expect(make(() => bad('spawn systemctl ENOENT', null)).pkg.endScope('s')).resolves.toBeUndefined();
   });
+});
+
+it('gives npm\'s words, without the proxy, for the Journal: the last 200 lines', async () => {
+  const words = `${Array.from({ length: 300 }, (_, i) => `line ${i}`).join('\n')}\nvia http://me:pw@proxy.corp:3128\n`;
+  const { pkg } = make(() => bad(words), { https_proxy: 'http://me:pw@proxy.corp:3128' });
+  for (const r of [await pkg.prepare(here(), '0.8.3', dir), await pkg.install(here(), '0.8.3', 's')]) {
+    expect(r.ok).toBe(false);
+    expect(r.output!.split('\n')).toHaveLength(200);
+    expect(r.output).toContain('line 299');
+    expect(r.output).not.toMatch(/pw|proxy\.corp/);
+  }
 });
