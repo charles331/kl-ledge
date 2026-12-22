@@ -1,9 +1,11 @@
-import { readFile, writeFile, mkdir, rename, realpath, rm, stat, lstat, readlink } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, realpath, rm, stat, lstat, readlink } from 'node:fs/promises';
+import { renameRetry } from '../fs-retry.js';
 import { execFile } from 'node:child_process';
 import { homedir, userInfo } from 'node:os';
 import { join, dirname } from 'node:path';
 import { ensureLedgeDir, paths } from '../paths.js';
 import { restartAtRisk } from '../update/guard.js';
+import { parse as parseToml } from 'smol-toml';
 
 export const CLAUDE_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd',
   'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'Elicitation', 'ElicitationResult', 'PermissionDenied'] as const;
@@ -43,6 +45,8 @@ interface HookShape<E> {
 
 function placeHook<E>(list: E[], bare: string, guarded: string, shape: HookShape<E>): { list: E[]; changed: boolean } {
   const holds = (e: E, c: string) => shape.commands(e).includes(c);
+  // Unguarded (Windows): the command is kept where it is, or appended.
+  if (bare === guarded) return list.some(e => holds(e, bare)) ? { list, changed: false } : { list: [...list, shape.make()], changed: true };
   const hasBare = list.some(e => holds(e, bare));
   if (list.some(e => holds(e, guarded))) {
     if (!hasBare) return { list, changed: false };
@@ -64,7 +68,7 @@ function placeHook<E>(list: E[], bare: string, guarded: string, shape: HookShape
  * Wires `<command> <Event>`, guarded, in each event; other tools' hooks are kept where they are. `file` names the
  * file in errors.
  */
-function mergeHooks(settings: unknown, events: readonly string[], command: string, file: string): { settings: object; changed: boolean } {
+function mergeHooks(settings: unknown, events: readonly string[], command: string, file: string, guard = true): { settings: object; changed: boolean } {
   if (settings === undefined) settings = {};
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error(`${file} root is not an object, not modified`);
   const base = settings as Record<string, unknown>;
@@ -74,7 +78,7 @@ function mergeHooks(settings: unknown, events: readonly string[], command: strin
   for (const ev of events) {
     if (hooks[ev] !== undefined && !Array.isArray(hooks[ev])) throw new Error(`${file} hooks.${ev} is not an array, not modified`);
     const bare = `${command} ${ev}`;
-    const guarded = guardedHook(bare, GO_ON);
+    const guarded = guard ? guardedHook(bare, GO_ON) : bare;
     // Inside a group: the group's other commands, its matcher and the timeout stay; a group left empty is dropped.
     const r = placeHook<HookEntry>(hooks[ev] ?? [], bare, guarded, {
       commands: e => (e.hooks ?? []).map(h => h.command),
@@ -88,12 +92,13 @@ function mergeHooks(settings: unknown, events: readonly string[], command: strin
   return { settings: { ...base, hooks }, changed };
 }
 
-export function mergeClaudeHooks(settings: unknown, command = 'ledge hook'): { settings: object; changed: boolean } {
-  return mergeHooks(settings, CLAUDE_EVENTS, command, 'settings.json');
+/** `guard: false` writes the bare command (native Windows, where the guard's shell syntax is not the hook's shell). */
+export function mergeClaudeHooks(settings: unknown, command = 'ledge hook', opts: { guard?: boolean } = {}): { settings: object; changed: boolean } {
+  return mergeHooks(settings, CLAUDE_EVENTS, command, 'settings.json', opts.guard ?? true);
 }
 
-export function mergeCodexHooks(hooks: unknown, command = 'ledge hook codex'): { settings: object; changed: boolean } {
-  return mergeHooks(hooks, CODEX_EVENTS, command, 'hooks.json');
+export function mergeCodexHooks(hooks: unknown, command = 'ledge hook codex', opts: { guard?: boolean } = {}): { settings: object; changed: boolean } {
+  return mergeHooks(hooks, CODEX_EVENTS, command, 'hooks.json', opts.guard ?? true);
 }
 
 /** Cursor Agent 2026.10 hooks Ledge listens to. subagentStart/subagentStop never fire there; approvals come from the pane. */
@@ -167,7 +172,7 @@ async function mergeJsonFile(path: string, merge: (current: unknown) => { settin
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.ledge-${process.pid}.tmp`;
   await writeFile(tmp, JSON.stringify(settings, null, 2) + '\n');
-  await rename(tmp, path);
+  await renameRetry(tmp, path);
   return true;
 }
 
@@ -233,7 +238,7 @@ async function writeIfChanged(path: string, content: string, mode?: number): Pro
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.ledge-${process.pid}.tmp`;
   await writeFile(tmp, content, mode === undefined ? {} : { mode });
-  await rename(tmp, path);
+  await renameRetry(tmp, path);
   return true;
 }
 
@@ -394,15 +399,96 @@ export async function writeBin(opts: { link: string; node: string; target: strin
   await mkdir(dirname(opts.link), { recursive: true });
   const tmp = `${opts.link}.tmp`;
   await writeFile(tmp, script, { mode: 0o755 });
-  await rename(tmp, opts.link);
+  await renameRetry(tmp, opts.link);
   return `${opts.link} runs ${opts.target} with ${opts.node}${was !== null ? ` (was a link to ${was})` : ''}`;
 }
+
+/**
+ * The hook commands on Windows, by absolute paths (no `ledge` on the PATH there). Claude Code runs a hook as written;
+ * Codex runs it through `powershell.exe -NoProfile -Command`, where a quoted path alone is a string: the call operator
+ * runs it (spike, measured). Forward slashes work in both.
+ */
+export function windowsHookCommands(node: string, cli: string): { claude: string; codex: string } {
+  const [n, c] = [node, cli].map(p => p.replace(/\\/g, '/'));
+  if (n!.includes('"') || c!.includes('"')) throw new Error('a path with a double quote cannot be quoted in a hook command');
+  const ps = (p: string) => `'${p.replace(/'/g, "''")}'`;
+  return { claude: `"${n}" "${c}" hook`, codex: `& ${ps(n!)} ${ps(c!)} hook codex` };
+}
+
+/** Codex on Windows asks how to sandbox itself at its first start; its default sandbox needs admin rights the PC may
+ *  not give. Ledge sets the non-admin one (`[windows] sandbox = "unelevated"`, as Codex 0.166 writes it), unless a
+ *  sandbox was already chosen, in whatever TOML form. A file it cannot parse, or whose `windows` it cannot extend
+ *  into valid TOML, is left as it is: `note` says what to do by hand. */
+export function ensureCodexWindowsSandbox(toml: string): { toml: string; changed: boolean; note?: string } {
+  const byHand = { toml, changed: false, note: 'Codex sandbox not set: set it by hand ([windows] sandbox = "unelevated" in Codex\'s config.toml)' };
+  let doc: Record<string, unknown>;
+  try { doc = parseToml(toml); } catch { return { toml, changed: false, note: 'Codex config.toml is not valid TOML: its Windows sandbox was not set' }; }
+  const windows = doc.windows;
+  if (windows !== undefined && (typeof windows !== 'object' || windows === null || Array.isArray(windows))) return byHand;
+  if (windows && 'sandbox' in windows) return { toml, changed: false };
+  const lines = toml.split('\n');
+  const header = lines.findIndex(l => /^\s*\[\s*windows\s*\]\s*(#.*)?\r?$/.test(l));
+  let next: string;
+  if (header >= 0) { lines.splice(header + 1, 0, 'sandbox = "unelevated"'); next = lines.join('\n'); }
+  else { const base = toml && !toml.endsWith('\n') ? `${toml}\n` : toml; next = `${base}${base.trim() ? '\n' : ''}[windows]\nsandbox = "unelevated"\n`; }
+  // Written only when Codex will read it as meant.
+  try { if ((parseToml(next).windows as Record<string, unknown> | undefined)?.sandbox !== 'unelevated') return byHand; } catch { return byHand; }
+  return { toml: next, changed: true };
+}
+
+/** Sets Codex's Windows sandbox in `<codexDir>/config.toml`; the line `ledge setup` prints. */
+async function setCodexSandbox(codexDir: string): Promise<string> {
+  const path = join(codexDir, 'config.toml');
+  let current = '';
+  try { current = await readFile(path, 'utf8'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+  const { toml, changed, note } = ensureCodexWindowsSandbox(current);
+  if (note) return note;
+  if (!changed) return 'Codex sandbox already chosen, kept';
+  const tmp = `${path}.ledge-${process.pid}.tmp`;
+  await writeFile(tmp, toml);
+  await renameRetry(tmp, path);
+  return 'Codex set to its non-admin Windows sandbox';
+}
+
+/** `ledge setup` on Windows: the agents' hooks by absolute commands and Codex's sandbox. No script, no service: Ledge
+ *  Desktop starts the daemon there. The hooks are not guarded: the guard is POSIX shell (`2>/dev/null || true`), and the
+ *  spike measured the bare forms only, in Claude's and Codex's Windows shells. */
+async function runSetupWindows(opts: { settingsPath?: string; codexDir?: string; cli?: string }): Promise<string[]> {
+  const out: string[] = [];
+  await ensureLedgeDir();
+  out.push('~/.ledge ready');
+  const cliPath = opts.cli ?? process.argv[1] ?? '';
+  if (cliPath.endsWith('.ts')) return [...out, 'hooks skipped: run setup from the built CLI (pnpm --filter @paradow/ledge build, then node dist/cli/index.js setup)'];
+  const cmds = windowsHookCommands(process.execPath, await realpath(cliPath));
+  // The commands name node and the CLI by path: when either moved (an update, another node), Ledge's old hooks go and
+  // the new ones take their place, rather than a second set beside dead ones.
+  const { removeClaudeHooks } = await import('./uninstall.js');
+  const replacing = (merge: (s: unknown, command: string) => { settings: object; changed: boolean }, command: string, file: string) => (current: unknown) => {
+    const merged = merge(current, command);
+    return merged.changed ? { settings: merge(removeClaudeHooks(current ?? {}, file).settings, command).settings, changed: true } : merged;
+  };
+  const settingsPath = opts.settingsPath ?? join(homedir(), '.claude', 'settings.json');
+  out.push(await mergeJsonFile(settingsPath, replacing((s, c) => mergeClaudeHooks(s, c, { guard: false }), cmds.claude, 'settings.json'), 'settings.json') ? `Claude Code hooks set in ${settingsPath}` : 'Claude Code hooks already present');
+  const codexDir = opts.codexDir ?? process.env.CODEX_HOME ?? join(homedir(), '.codex');
+  if (!(await isDir(codexDir))) out.push(`Codex not found (${codexDir} missing), Codex hooks skipped`);
+  else {
+    out.push(await mergeJsonFile(join(codexDir, 'hooks.json'), replacing((s, c) => mergeCodexHooks(s, c, { guard: false }), cmds.codex, 'hooks.json'), 'hooks.json')
+      ? `Codex hooks set in ${join(codexDir, 'hooks.json')}; Codex asks to review them on its next start: trust them there or from Ledge`
+      : 'Codex hooks already present');
+    out.push(await setCodexSandbox(codexDir));
+  }
+  out.push('Cursor Agent hooks skipped: Cursor Agent is not on Windows in Ledge');
+  out.push('On Windows, Ledge Desktop starts the daemon: no script, no service');
+  return out;
+}
+
 
 /**
  * `codexDir` and `cursorDir` are the agents' config folders: their hooks are wired only where the folder exists. For
  * tests: `cli` is the CLI as it was run (argv[1]), `link` the `ledge` script's place, `unitDir` and `run` the service's.
  */
-export async function runSetup(opts: { settingsPath?: string; codexDir?: string; cursorDir?: string; agyDir?: string; service?: boolean; cli?: string; link?: string; unitDir?: string; run?: Runner; wsl?: WslRunner; fromUpdate?: boolean } = {}): Promise<string[]> {
+export async function runSetup(opts: { settingsPath?: string; codexDir?: string; cursorDir?: string; agyDir?: string; service?: boolean; cli?: string; link?: string; unitDir?: string; run?: Runner; wsl?: WslRunner; fromUpdate?: boolean; platform?: NodeJS.Platform } = {}): Promise<string[]> {
+  if ((opts.platform ?? process.platform) === 'win32') return runSetupWindows(opts);
   const out: string[] = [];
   await ensureLedgeDir();
   out.push('~/.ledge ready (tmux.conf written if missing)');

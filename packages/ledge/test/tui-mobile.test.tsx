@@ -159,6 +159,8 @@ describe('Accès mobile › the access box', () => {
     await until(() => tui!.frame().includes('Copié'));
     expect(tui.written()).toContain(`\x1b]52;c;${Buffer.from('WDJB-MJHT').toString('base64')}\x07`);
     await tui.press('\x1b');
+    // Ink holds a bare Escape 20 ms to tell it from a key sequence: on a loaded runner that outlasts press()'s 30 ms.
+    await until(() => tui!.sentMobile().length > 0);
     expect(tui.sentMobile()).toEqual([{ type: 'mobile.signin.cancel' }]);
     expect(tui.frame()).toContain('ACCÈS MOBILE');
   });
@@ -428,11 +430,34 @@ describe('Accès mobile › the devices box', () => {
     await until(() => tui!.frame().includes('enregistrer'));
     fits();
     await tui.press('\x1b');
-    await until(() => !tui!.frame().includes('enregistrer'));
+    // A bare Escape is told from a key sequence after a pause: on a loaded Windows runner the field took over 4 s to close.
+    await until(() => !tui!.frame().includes('enregistrer'), 10_000);
     await tui.press('x');
     await until(() => tui!.frame().includes('y / n'));
     fits();
-  });
+    // Its Escape wait alone may take 10 s on a loaded Windows runner (above): the test gets more than vitest's 5 s.
+  }, 20_000);
+
+  // The field leaves the screen in one commit and gave back the keyboard only in a later effect: a key typed in between
+  // was taken for the field and lost (18 x out of 20 here, the Windows suite's flaky 72-column test).
+  it('takes a key typed as soon as the rename field is gone', async () => {
+    tui = await startTui({ mobile: state({ devices: two() }) });
+    await open(tui);
+    await down(tui, 4);
+    const tick = () => new Promise(r => setImmediate(r));
+    for (let i = 0; i < 5; i++) {
+      await tui.press('r');
+      await until(() => tui!.frame().includes('enregistrer'));
+      tui.stdin.write('\x1b');
+      // Typed at the first frame without the field (until() would wait 50 ms, past the late effect).
+      const t0 = Date.now();
+      while (tui.frame().includes('enregistrer')) { if (Date.now() - t0 > 10_000) throw new Error('the field did not close'); await tick(); }
+      tui.stdin.write('x');
+      await until(() => tui!.frame().includes('y / n'), 2000);
+      await tui.press('n');
+      await until(() => !tui!.frame().includes('y / n'));
+    }
+  }, 30_000);
 });
 
 describe('Accès mobile › where the cursor opens', () => {

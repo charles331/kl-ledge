@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { MachineIdSchema } from './machines.js';
 import type { Session } from './session.js';
+import { isAbsolutePath, normalizePath, pathKey, pathUnder, samePath } from './paths.js';
+
+export { normalizePath };
 
 /** The eight project colours of the mockup, stored by key so a front may restyle them. */
 export const PROJECT_COLORS = { blue: '#3b82f6', green: '#10b981', amber: '#f59e0b', violet: '#8b5cf6', teal: '#14b8a6', pink: '#ec4899', red: '#ef4444', slate: '#64748b' } as const;
@@ -9,12 +12,8 @@ export type ProjectColor = z.infer<typeof ProjectColorSchema>;
 
 export const ProjectIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 
-/** An absolute POSIX path as the projects store it: trimmed, no repeated slash, no trailing slash but for `/`. */
-export function normalizePath(raw: string): string {
-  const p = raw.trim().replace(/\/+/g, '/');
-  return p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p;
-}
-const PathSchema = z.string().max(4096).refine(p => p.startsWith('/') && p === normalizePath(p), 'an absolute, normalized path');
+/** An absolute path in its written form (paths.ts): POSIX exactly as before, or Windows for a daemon that runs natively there. */
+const PathSchema = z.string().max(4096).refine(p => isAbsolutePath(p) && p === normalizePath(p), 'an absolute, normalized path');
 /** A folder as a project holds it: absolute, normalized (`normalizePath`), at most 4096 characters. */
 export const FolderPathSchema = PathSchema;
 
@@ -102,13 +101,13 @@ export function projectsProblems(p: { projects: readonly Project[]; rules: reado
     if (names.has(name)) out.push({ code: 'duplicate_name', path: ['projects', i, 'name'] });
     names.add(name);
     project.repos.forEach((repo, j) => {
-      const key = `${repo.machine}\n${repo.path}`;
+      const key = `${repo.machine}\n${pathKey(repo.path)}`;
       if (repos.has(key)) out.push({ code: 'duplicate_repo', path: ['projects', i, 'repos', j] });
       repos.add(key);
     });
   });
   p.rules.forEach((rule, i) => {
-    const key = `${rule.machine}\n${rule.path}`;
+    const key = `${rule.machine}\n${pathKey(rule.path)}`;
     if (rules.has(key)) out.push({ code: 'duplicate_rule', path: ['rules', i] });
     rules.add(key);
     if (!ids.has(rule.project)) out.push({ code: 'unknown_project', path: ['rules', i, 'project'] });
@@ -236,7 +235,7 @@ export function placeSessions(current: readonly string[], wanted: readonly strin
   return current.map(k => (set.has(k) ? moved[i++]! : k));
 }
 
-const under = (cwd: string, path: string) => path === '/' || cwd === path || cwd.startsWith(`${path}/`);
+const under = (cwd: string, path: string) => pathUnder(cwd, path);
 
 /** Whether a project takes the clones of its repositories by their origin (#160): on unless switched off. */
 export const takesClones = (p: Pick<Project, 'autoClones'>): boolean => p.autoClones !== false;
@@ -304,7 +303,7 @@ export type SeenClone = z.infer<typeof SeenCloneSchema>;
 /** The most clones one `projects.clones` carries. */
 export const SEEN_CLONES_MAX = 500;
 const REPOS_MAX = 50;
-const sameFolder = (a: { machine: string; path: string }, b: { machine: string; path: string }) => a.machine === b.machine && a.path === b.path;
+const sameFolder = (a: { machine: string; path: string }, b: { machine: string; path: string }) => a.machine === b.machine && samePath(a.path, b.path);
 
 /**
  * Issue #160 (option B): what the repositories the sessions of every machine show teach the projects, applied by the local
@@ -347,7 +346,7 @@ export function withFoundClones(state: Projects, clones: readonly SeenClone[]): 
 export function seenClones(sessions: readonly Pick<Session, 'machineId' | 'repoId' | 'repoPath'>[]): SeenClone[] {
   const out: SeenClone[] = [];
   for (const s of sessions) {
-    if (!s.repoId || !s.repoPath?.startsWith('/')) continue;
+    if (!s.repoId || !s.repoPath || !isAbsolutePath(s.repoPath)) continue;
     const c = { machine: s.machineId ?? 'local', path: normalizePath(s.repoPath), origin: s.repoId };
     if (SeenCloneSchema.safeParse(c).success && !out.some(x => sameFolder(x, c))) out.push(c);
   }

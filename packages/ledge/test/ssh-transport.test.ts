@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_ISLAND_PREFS } from '@ledge/protocol';
 import { PassThrough } from 'node:stream';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import { bridge } from '../src/cli/bridge.js';
@@ -240,5 +243,18 @@ describe('SSH application transport', () => {
       await expect(once(bad, 'open')).rejects.toThrow('401');
     }
     expect(called).toEqual(['server']);
+  });
+});
+
+// The SSH link from a native Windows PC runs Windows' own OpenSSH (ssh.exe): it must take every option the link passes.
+// `ssh -G` parses them and prints the result without connecting; an empty config keeps the user's out of it.
+describe('the SSH link and the local OpenSSH', () => {
+  const hasSsh = spawnSync('ssh', ['-V'], { encoding: 'utf8' }).error === undefined;
+  it.skipIf(!hasSsh)('takes every option sshArgs gives (ssh.exe on Windows, ssh elsewhere)', () => {
+    const empty = join(mkdtempSync(join(tmpdir(), 'ledge-ssh-')), 'config'); writeFileSync(empty, '');
+    const r = spawnSync('ssh', ['-G', '-F', empty, ...sshArgs('vm-dev')], { encoding: 'utf8' });
+    expect(r.status, r.stderr).toBe(0);
+    for (const line of ['hostname vm-dev', 'batchmode yes', 'connecttimeout 15', 'serveraliveinterval 15', 'serveralivecountmax 3']) expect(r.stdout.split(/\r?\n/)).toContain(line);
+    expect(r.stdout).toMatch(/^stricthostkeychecking (?:true|yes)$/m);
   });
 });

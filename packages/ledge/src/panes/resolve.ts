@@ -1,4 +1,5 @@
-import { existsSync, statSync } from 'node:fs';
+import { constants, existsSync, statSync } from 'node:fs';
+import { access, stat } from 'node:fs/promises';
 import { join, isAbsolute, win32 } from 'node:path';
 
 /**
@@ -16,4 +17,16 @@ export function resolveCommand(file: string, env: Record<string, string | undefi
     if (existsSync(p) && statSync(p).isFile()) return p;
   }
   throw new Error(`${file}: no .exe found on the PATH`);
+}
+
+/**
+ * Whether folder `dir` holds the program `name`, without running it: on Windows its `.exe` or `.com` (what Windows starts
+ * without a shell, as `resolveCommand` takes it), elsewhere an executable file of that name.
+ */
+export async function programIn(dir: string, name: string, platform: NodeJS.Platform = process.platform): Promise<boolean> {
+  if (platform !== 'win32') return access(join(dir, name), constants.X_OK).then(() => true, () => false);
+  for (const n of [`${name}.exe`, `${name}.com`]) {
+    if (await stat(join(dir, n)).then(s => s.isFile(), () => false)) return true;
+  }
+  return false;
 }

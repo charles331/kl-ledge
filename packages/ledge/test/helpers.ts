@@ -3,8 +3,9 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../src/tmux.js';
 
-/** Kill a throwaway tmux server and remove its socket file (tmux leaves it behind). */
+/** Kill a throwaway tmux server and remove its socket file (tmux leaves it behind). Nothing on Windows: no tmux there. */
 export async function killTestServer(socket: string): Promise<void> {
+  if (process.platform === 'win32') return;
   await run(['-L', socket, 'kill-server']);
   rmSync(testSocketPath(socket), { force: true });
 }

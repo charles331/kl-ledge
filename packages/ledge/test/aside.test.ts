@@ -3,6 +3,7 @@ import type { Aside, Session } from '@ledge/protocol';
 import { createAsides, footOf, osc52Text, typingPieces, type AsideDeps } from '../src/daemon/aside.js';
 import { claudeDraft, withoutFaint } from '../src/adapters/claude.js';
 import type { ControlProcess } from '../src/mobile/terminal.js';
+import { linuxOnly } from './platform.js';
 
 const RULE = '─'.repeat(60);
 const T0 = '2026-11-27T10:00:00.000Z';
@@ -275,7 +276,8 @@ describe('an aside (#41, Claude Code 2.1.332 /btw)', () => {
     expect(fake.keys).toEqual(['/btw q', 'Enter', 'c', 'Escape']);
   });
 
-  it('refuses at once: another harness, no terminal, a second aside meanwhile, an open request', async () => {
+  // Asides need tmux control mode, which ConPTY panes do not have; Windows' 15 ms timers also outrun this test's 300 ms answer.
+  linuxOnly('hidden-in-native')('refuses at once: another harness, no terminal, a second aside meanwhile, an open request', async () => {
     const fake = fakeClaude({ readyAfter: 20 });
     const cases: Array<[Session, string]> = [[{ ...claude, tool: 'codex' }, 'unsupported'], [{ ...claude, source: 'hook_only' }, 'read_only'], [{ ...claude, tmuxSession: undefined } as unknown as Session, 'read_only'],
       [{ ...claude, pending: request }, 'busy']];

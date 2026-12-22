@@ -2,7 +2,9 @@
 # daemon (packages/ledge/src/panes/). Linux has no node-pty prebuild, so those tests skip there (ci.yml); this job runs
 # them where they are real: ConPTY itself, the pane host and its protocol, `ledge attach` through it, the daemon adopting
 # the panes of the daemon before it (an agent surviving a daemon restart), Desktop's terminal stream on a ConPTY pane, and
-# the adapters on what Claude Code and Codex draw behind ConPTY. The rest of the daemon's suite on Windows is lot 2.
+# the adapters on what Claude Code and Codex draw behind ConPTY. Second lot: the job `suite` runs the protocol's, the
+# fleet's and the whole daemon's suites on Windows; what cannot run there is skipped by name with its reason
+# (packages/ledge/test/platform.ts), and their count is held under a ceiling so a new skip is a choice, not a drift.
 # Nothing is uploaded: no artifact, so no token or path of the runner is published.
 name: Windows panes
 
@@ -11,6 +13,7 @@ on:
     paths:
       - packages/ledge/**
       - packages/protocol/**
+      - packages/fleet/**
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - .github/workflows/windows.yml
@@ -19,6 +22,7 @@ on:
     paths:
       - packages/ledge/**
       - packages/protocol/**
+      - packages/fleet/**
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - .github/workflows/windows.yml
@@ -52,3 +56,39 @@ jobs:
       - name: Panes, pane host, attach, daemon restart, adapters
         working-directory: packages/ledge
         run: pnpm exec vitest run test/panes- test/attach-panehost.test.ts test/adapters-claude-win.test.ts test/adapters-codex-win.test.ts
+
+  suite:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      # Tests skipped on Windows, at most: raised only on purpose, with the reason in the skipped test's name.
+      MAX_WINDOWS_SKIPS: 400
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # The relay too: the phone tests start it from its sources (test/mobile-relay-harness.ts).
+      - run: pnpm install --frozen-lockfile --filter "@paradow/ledge..." --filter "@paradow/ledge-relay"
+      - name: Protocol
+        run: pnpm --filter @ledge/protocol test
+      - name: Fleet
+        run: pnpm --filter @ledge/fleet test
+      - name: The daemon's suite
+        working-directory: packages/ledge
+        # The runner's own temp folder has no 8.3 short name (C:\Users\RUNNER~1\…): realpath would expand it, and the
+        # paths the tests build with tmpdir() would no longer match. The runner context exists in a step's env only.
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: pnpm exec vitest run --reporter=default --reporter=json --outputFile.json=vitest-windows.json
+      - name: Skipped tests under the ceiling
+        # Only once the daemon's suite wrote its report: an earlier failed step already says what went wrong.
+        if: always() && hashFiles('packages/ledge/vitest-windows.json') != ''
+        working-directory: packages/ledge
+        shell: bash
+        run: |
+          node -e "const r=require('./vitest-windows.json');const s=r.numPendingTests+r.numTodoTests;console.log('skipped:',s,'of',r.numTotalTests,'(ceiling',process.env.MAX_WINDOWS_SKIPS+')');if(s>Number(process.env.MAX_WINDOWS_SKIPS))process.exit(1)"

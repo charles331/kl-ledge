@@ -31,6 +31,7 @@ import { ReportAgentResultSchema, ReportAgentSchema, ReportCreatedSchema, Report
 import { BrainAddSchema, BrainAnswerSchema, BrainListSchema, BrainNoteSchema, BrainResultSchema } from './brain.js';
 import { UsageAckSchema, UsageSetSchema, UsageStateMessageSchema } from './usage.js';
 import { SessionAsideAskSchema, SessionAsideSchema } from './aside.js';
+import { AgentsInstallSchema, AgentsInstalledSchema, AgentsListingSchema, AgentsStatusSchema } from './agents.js';
 import { ForgeActReplySchema, ForgeActSchema, ForgeDetailReplySchema, ForgeDetailSchema, ForgeStateMessageSchema } from './forge.js';
 import { ContextPrefsMessageSchema, ContextSetSchema, HandoverBriefSchema, HandoverResultSchema, HandoverShowSchema, SessionHandoverResultSchema, SessionHandoverSchema } from './handover.js';
 
@@ -143,6 +144,7 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Its `/ssh/<alias>` link carries the other machine's `projects` and `projects.set` (#185). Without it, that machine's projects
    *  never arrive however recent its Ledge: the front then blames this daemon, not the other machine. */ sshProjects: z.boolean().optional(),
   /** Follows Antigravity CLI (`agy`) sessions: a `session.launch` with `tool: 'agy'` is understood (an older daemon refuses it). */ agy: z.boolean().optional(),
+  /** Node's `process.platform`: `win32` is native Windows, where a front hides what that mode does not offer yet (absent from older daemons). */ platform: z.string().optional(),
   /** Its home folder, so a client shows the folders under it as `~` (absent from older daemons). */ home: z.string().optional(), mobile: z.boolean().optional(),
   /** Answers `openrig.status` and `openrig.act`: drives OpenRig on its machine. */ openrig: z.boolean().optional(),
   /** Answers `openrig.roles`, `openrig.role` and `openrig.roleFile`: reads OpenRig's roles (agent specs). */ openrigRoles: z.boolean().optional(),
@@ -169,6 +171,8 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Answers a grouped `routine.cmd` (`others`) all or nothing: a client sends one only to a daemon that says it. */ routineGroups: z.boolean().optional(),
   /** Takes `session.aside` (#41): a Claude Code session's `/btw`, answered as an aside, not a thread item. */ aside: z.boolean().optional(),
   /** Takes `session.label`: a session's nickname, kept with it. A client sends one only to a daemon that says it. */ sessionLabel: z.boolean().optional(),
+  /** Takes `daemon.stop` (native Windows, which has no SIGTERM): Desktop sends it only to a daemon that says it. */ daemonStop: z.boolean().optional(),
+  /** Answers `agents.status` and `agents.install`: native Windows installs Claude Code and Codex per user. */ agents: z.boolean().optional(),
   /** Its launcher answers `shell --nonce <N> <dir>` (#299): a free shell started through it gets the shell integration (OSC 633). */ freeShell: z.boolean().optional() });
 export type DaemonInfo = z.infer<typeof DaemonInfoSchema>;
 export const UpdateFailureSchema = z.enum(['git-install', 'no-systemd', 'sessions-at-risk', 'npm-failed', 'busy']);
@@ -181,6 +185,8 @@ export const SetupFailedSchema = z.literal(true).optional();
 export type UpdateFailure = z.infer<typeof UpdateFailureSchema>;
 
 export const ServerMessageSchema = z.discriminatedUnion('type', [
+  AgentsListingSchema,
+  AgentsInstalledSchema,
   BrowserLiveSchema,
   BrowserFrameSchema,
   BrowserEnabledSchema,
@@ -328,6 +334,8 @@ export const SUMMARY_MAX = 500;
 /** A card's rows to act on (#24), indexes into the turn's list, each once. */
 
 export const ClientMessageSchema = z.discriminatedUnion('type', [
+  AgentsStatusSchema,
+  AgentsInstallSchema,
   BrowserWatchSchema,
   BrowserUnwatchSchema,
   BrowserEnableSchema,
@@ -458,6 +466,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
     .map(type => z.object({ type: z.literal(type) })),
   /** Installs `@paradow/ledge@version` and restarts the service (spec 2026-10-12 auto-update §6). */
   z.object({ type: z.literal('update.daemon'), version: z.string().regex(SEMVER) }),
+  /** Stops the daemon (Windows has no SIGTERM to catch): Desktop on quit or before an update. The agents stay in the pane host. */
+  z.object({ type: z.literal('daemon.stop') }),
   /** Replaces the daemon's machines list (first connected front wins); refused unless valid. */
   z.object({ type: z.literal('machines.set'), machines: MachinesSchema }),
   /** Replaces the local daemon's projects and rules as a whole; refused unless valid. `base`: the `rev` of the set it was built

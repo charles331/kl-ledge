@@ -151,7 +151,8 @@ export async function spawnSession(opts: SpawnOptions): Promise<Session> {
   const transcriptPath = agentSessionId ? claudeTranscriptPath(opts.cwd, agentSessionId, env) : undefined;
   // With recordExit, sh runs the agent with its argv untouched ("$@") and writes its exit code to
   // the file passed as $0, so the session can die naturally and the code is still readable.
-  const command = opts.recordExit ? ['sh', '-c', '"$@"; echo $? > "$0"', exitFile(id), ...agent] : agent;
+  // ConPTY panes report the exit code themselves, and Windows has no sh: the wrapper is for tmux only.
+  const command = opts.recordExit && process.platform !== 'win32' ? ['sh', '-c', '"$@"; echo $? > "$0"', exitFile(id), ...agent] : agent;
   const key = sessionKey(id);
   if (key && opts.tool === 'codex' && !opts.command) await writeSessionKeyFile(id, key);
   const paneEnv = agentEnv(env, { LEDGE_SESSION: id, LEDGE_TOOL: opts.tool, ...(key ? { [SESSION_KEY_VAR]: key } : {}), LEDGE_NAME: name, ...(opts.tool === 'codex' ? { [CODEX_ENV_VAR]: id } : {}) });

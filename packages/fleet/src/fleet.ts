@@ -1,4 +1,4 @@
-import { broadcastLabel, broadcastRecipient, BROADCAST_LABEL_MAX, BROADCAST_SESSIONS_MAX, ClientMessageSchema, MESSAGE_MAX, ContextPrefsSchema, isArchived, projectOf, IslandPrefsSchema, UsagePrefsSchema, type UsagePrefs, type UsageStateMessage, type OperatorNotice, type ForgeAction, type ForgeStateMessage, type PrDetail, type RefusalCode, LEDGE_GIVER, ProjectsSchema, type Task, type IslandPrefs, type MobileState, type Projects, type ClientMessage, type Machine, type Routine, type ServerMessage, type Session, type Tool, type ImageUpload, type BrowserLive } from '@ledge/protocol';
+import { joinPath, samePath, broadcastLabel, broadcastRecipient, BROADCAST_LABEL_MAX, BROADCAST_SESSIONS_MAX, ClientMessageSchema, MESSAGE_MAX, ContextPrefsSchema, isArchived, projectOf, IslandPrefsSchema, UsagePrefsSchema, type UsagePrefs, type UsageStateMessage, type OperatorNotice, type ForgeAction, type ForgeStateMessage, type PrDetail, type RefusalCode, LEDGE_GIVER, ProjectsSchema, type Task, type IslandPrefs, type MobileState, type Projects, type ClientMessage, type Machine, type Routine, type ServerMessage, type Session, type Tool, type ImageUpload, type BrowserLive } from '@ledge/protocol';
 import { createDaemonClient, type DaemonClient, type DaemonStatus } from './client';
 import { LOCAL_MACHINE, loadMachines, machineUrl, parseMachines, probeMachine, qualify, shellCommand, splitId, terminalCommand, type BroadcastResult, type MachineConfig, type MobileError, type MachineState } from './machines';
 import type { TokenSource } from './token';
@@ -97,6 +97,8 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   /** `folder.list` / `folder.create` requestId -> the machine asked and the path (the parent of a creation), so only its `folder.listing` answers it
    *  (and a drop or a refusal answers « offline » or « not found »). `created`: where a creation lands, which an older daemon's untagged answer is matched by. */
   const listings = new Map<string, { machine: string; path: string; created?: string }>();
+  /** `agents.install` requestId -> the agent, while the local daemon installs it: a drop answers it (its outcome unknown). */
+  const agentInstalls = new Map<string, 'claude' | 'codex'>();
   /** `repos.scan` requestId -> the machine asked, so only its `repos.found` answers it (and a drop or a refusal answers « offline » or « outdated »). */
   const scans = new Map<string, string>();
   /** `attachment.put` / `attachment.get` requestId -> the machine asked, so only its answer is emitted (a drop answers « offline »). */
@@ -472,10 +474,12 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     if (m.type === 'session.launched') { operations.delete(machine); emit({ ...m, id: qualify(machine, m.id) }); return; }
     // « Rattacher à Ledge » done (spec 2026-12-01 rattacher §3.1): every front hears it, qualified like the session it names.
     if (m.type === 'session.adopted') { emit({ ...m, id: qualify(machine, m.id) }); return; }
+    // Agents on demand are the local daemon's (native Windows): only its answers reach the fronts.
+    if (m.type === 'agents.listing' || m.type === 'agents.installed') { if (machine !== 'local') return; if (m.type === 'agents.installed') agentInstalls.delete(m.requestId); emit(m); return; }
     if (m.type === 'folder.listing') {
       if (m.requestId !== undefined && listings.has(m.requestId)) { if (listings.get(m.requestId)!.machine === machine) { listings.delete(m.requestId); emit(m); } return; }
       // A daemon before 0.9.1 answers folder.create without its requestId: the listing of the new folder, or of the parent with the refusal.
-      const creation = m.requestId === undefined ? [...listings].find(([, l]) => l.machine === machine && l.created !== undefined && (m.error === undefined ? m.path === l.created : m.path === l.path)) : undefined;
+      const creation = m.requestId === undefined ? [...listings].find(([, l]) => l.machine === machine && l.created !== undefined && (m.error === undefined ? samePath(m.path, l.created!) : samePath(m.path, l.path))) : undefined;
       if (creation) { listings.delete(creation[0]); emit({ ...m, requestId: creation[0] }); return; }
       if (m.requestId === undefined && machine === selected) emit(m);
       return;
@@ -710,6 +714,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
         if (endOperation(c.id)) emit({ type: 'error', message: `${c.label} is offline`, request: 'session.launch' });
         for (const [requestId, owner] of attachmentAsks) if (owner === c.id) { attachmentAsks.delete(requestId); emit({ type: 'attachment.error', requestId, reason: 'offline' }); }
         for (const b of [...broadcasts.values()]) if (b.waiting.has(c.id)) { b.refused.push(machineRefusal(c.id, 'hors ligne')); settleBroadcast(b, c.id); }
+        if (c.id === 'local') for (const [requestId, tool] of agentInstalls) { agentInstalls.delete(requestId); emit({ type: 'agents.installed', requestId, tool, ok: false, code: null, output: 'The local Ledge daemon dropped during the install: its outcome is unknown.', error: 'failed' }); }
         answerUnfoundInspections(c.id); answerUnfoundListings(c.id, 'offline'); answerFailedScans(c.id, 'offline'); answerFailedModels(c.id, 'offline'); answerFailedCommands(c.id, 'offline'); answerFailedRigs(c.id, 'offline'); answerFailedForge(c.id, 'offline'); dropForge(c.id); answerFailedRoutines(c.id, 'offline');
         for (const [requestId, owner] of documents) if (owner === c.id) { documents.delete(requestId); emit({ type: 'document.error', requestId, path: '', code: 'read_failed' }); }
       }
@@ -839,6 +844,15 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
           || (msg.type === 'ping' && peers.get(machine)?.snapshot?.daemon?.ping !== true)) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
         rigAsks.set(msg.requestId, ask);
       }
+      // Agents on demand are the local daemon's (native Windows): asked of it, answered by it only.
+      if (msg.type === 'agents.status' || msg.type === 'agents.install') {
+        machine = 'local';
+        if (!available(peers.get(machine))) {
+          emit(msg.type === 'agents.status' ? { type: 'agents.listing', requestId: msg.requestId, agents: [] } : { type: 'agents.installed', requestId: msg.requestId, tool: msg.tool, ok: false, code: null, output: 'The local Ledge daemon is not connected.', error: 'failed' });
+          return;
+        }
+        if (msg.type === 'agents.install') agentInstalls.set(msg.requestId, msg.tool);
+      }
       if (msg.type === 'folder.list') {
         if (msg.machineId) machine = msg.machineId;
         else if (msg.requestId !== undefined) machine = 'local';
@@ -854,7 +868,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
         const { machineId: _m, ...rest } = msg; outgoing = rest;
         if (msg.requestId !== undefined) {
           if (!available(peers.get(machine))) { emit({ type: 'folder.listing', requestId: msg.requestId, path: msg.parent, parent: null, entries: [], error: 'offline' }); return; }
-          listings.set(msg.requestId, { machine, path: msg.parent, created: `${msg.parent === '/' ? '' : msg.parent}/${msg.name.trim()}` });
+          listings.set(msg.requestId, { machine, path: msg.parent, created: joinPath(msg.parent, msg.name.trim()) });
         }
       }
       // « Activer le direct… » changes this machine's Playwright config: the local daemon's.

@@ -37,7 +37,9 @@ function isAgent(tool: 'claude' | 'codex', pid: number, comm: string, read: Proc
  * climbed while its parent is the same agent (Codex's `codex-code-mode` under `codex`), so the process the terminal runs;
  * its tmux pane from the environment the hook inherited. Undefined when no ancestor is the agent: the hook says nothing.
  */
-export function agentWhere(tool: Tool, env: NodeJS.ProcessEnv = process.env, start: number = process.ppid, read: ProcRead = realRead): AgentWhere | undefined {
+export function agentWhere(tool: Tool, env: NodeJS.ProcessEnv = process.env, start: number = process.ppid, read: ProcRead = realRead, platform: NodeJS.Platform = process.platform): AgentWhere | undefined {
+  // No /proc on native Windows, and no tmux pane to adopt: « Rattacher » is not offered there.
+  if (platform === 'win32') return undefined;
   if (tool !== 'claude' && tool !== 'codex') return undefined;
   let found: { pid: number; start: number; ppid: number } | undefined;
   for (let pid = start, depth = 0; pid > 1 && depth < ANCESTORS_MAX; depth++) {

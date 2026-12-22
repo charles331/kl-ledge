@@ -16,6 +16,7 @@ import { parseLaunchArgs } from '../src/cli/launch.js';
 import { AGY_PANE_VAR, agyModeArgs, agyResumeModeArgs, dropAgySettings, spawnSession } from '../src/spawn.js';
 import { createModels, parseAgyModels } from '../src/daemon/models.js';
 import { agyHookEdit } from '../src/daemon/files.js';
+import { linuxOnly } from './platform.js';
 
 // Payloads as Antigravity CLI 1.5.17 sent them (probe of 2026-11-25), the folders shortened.
 const PARENT = '98f332b7-46d8-463e-bffd-522c5e991e97';
@@ -187,7 +188,7 @@ describe('agy hooks: a nested agy -p', () => {
     };
     return { read, hook: rows[0]!.pid, rows };
   };
-  const nestedIn = (name: string) => { const r = recorded(name); return agyNested(r.read, r.hook); };
+  const nestedIn = (name: string) => { const r = recorded(name); return agyNested(r.read, r.hook, 'linux'); };
   it('keeps the hooks of the pane\'s agy, recorded live: a main turn, a subagent (inside the same process), a `ledge agy` launch', () => {
     expect(nestedIn('pane')).toBe(false);
     expect(nestedIn('pane-subagent')).toBe(false);
@@ -207,7 +208,7 @@ describe('agy hooks: a nested agy -p', () => {
       if (!m || !r) throw new Error('ENOENT');
       return m[2] === 'comm' ? `${r.comm}\n` : `${r.pid} (${r.comm}) S ${r.ppid} 0 0`;
     };
-    expect(agyNested(read, orphan[0]!.pid)).toBe(true);
+    expect(agyNested(read, orphan[0]!.pid, 'linux')).toBe(true);
     // Unreadable /proc (another OS, a process gone): judges nothing, the hook goes on.
     expect(agyNested(() => { throw new Error('EACCES'); }, 100)).toBe(false);
   });
@@ -459,7 +460,7 @@ describe('agy: the terminal sandbox hides the daemon', () => {
     expect(agyFooterMode('$ ls\nauto · not a footer')).toBeUndefined();
     expect(agyFooterMode('')).toBeUndefined();
   });
-  it('reads the mode from the hook\'s own tmux pane, none outside tmux', async () => {
+  linuxOnly('tmux')('reads the mode from the hook\'s own tmux pane, none outside tmux', async () => {
     expect(await agyPaneMode({})).toBeUndefined();
     const dir = mkdtempSync(join(tmpdir(), 'agy-pane-'));
     const sock = join(dir, 's');
@@ -496,5 +497,13 @@ describe('agy: the terminal sandbox hides the daemon', () => {
     // Ran alone already and still out of reach: no loop, the user is told.
     expect(agy).toContain('if it already ran alone, do not run it again');
     expect(agy).not.toContain('BypassSandbox');
+  });
+});
+
+describe('agyNested on native Windows', () => {
+  it('judges nothing and reads no /proc: the hook goes on', () => {
+    let reads = 0;
+    expect(agyNested(() => { reads++; return ''; }, 4242, 'win32')).toBe(false);
+    expect(reads).toBe(0);
   });
 });

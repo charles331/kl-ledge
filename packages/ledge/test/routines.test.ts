@@ -7,6 +7,7 @@ import { Store } from '../src/daemon/store.js';
 import { createTasks, type Tasks } from '../src/daemon/tasks.js';
 import { routineKey } from '../src/routineKey.js';
 import { createRoutines, routineFieldOf, routineSchemaRefusal, daysLabel, scheduleLabel, latestSlot, loadRoutines, nextSlot, nextSlots, routinesJournal, type RoutineCaller, type Routines, type RoutinesDeps } from '../src/daemon/routines.js';
+import { linuxOnly } from './platform.js';
 
 const TZ = 'Europe/Brussels';
 const T0 = '2026-11-20T06:00:00.000Z'; // Friday 07:00 in Brussels
@@ -208,7 +209,7 @@ describe('firing', () => {
     expect(launched[0]!.prompt).toMatch(/^<ledge-routine name="briefing" slot="07:00" late="false">Briefing de 07:00/);
     expect(only().lastRun).toMatchObject({ outcome: 'launched', session: 'fresh' });
   });
-  it('fails a firing whose folder is gone, as an « À toi » item, never in silence', async () => {
+  linuxOnly('hidden-in-native')('fails a firing whose folder is gone, as an « À toi » item, never in silence', async () => {
     await cmd(user, 'add', { spec: spec() });
     missing.add('/home/jde/assistant');
     await cmd(user, 'run', { routine: 'briefing' }); await flush();
@@ -270,7 +271,7 @@ describe('catch-up', () => {
 
 describe('commands', () => {
   beforeEach(() => { store.upsert(mk('iris', 'Iris')); store.upsert(mk('otto', 'Otto', { cwd: '/w/ledge' })); });
-  it('add, list, pause, resume, update, rm by the owner', async () => {
+  linuxOnly('hidden-in-native')('add, list, pause, resume, update, rm by the owner', async () => {
     const r = (await cmd(user, 'add', { spec: spec({ target: { name: 'Iris', cwd: '~/assistant', tool: 'claude' } }) })).routine!;
     expect(r.target.cwd).toBe('/home/jde/assistant');
     expect((await cmd(user, 'pause', { routine: r.id })).routine).toMatchObject({ state: 'paused' });
@@ -280,7 +281,7 @@ describe('commands', () => {
     expect(await cmd(user, 'rm', { routine: r.id })).toMatchObject({ removed: r.id });
     expect(routines.all()).toEqual([]);
   });
-  it('refuses a name taken for that session, an unknown zone, a folder that is not there', async () => {
+  linuxOnly('hidden-in-native')('refuses a name taken for that session, an unknown zone, a folder that is not there', async () => {
     await cmd(user, 'add', { spec: spec() });
     expect(await cmd(user, 'add', { spec: spec() })).toMatchObject({ code: 'name_taken', field: 'name' });
     expect(await cmd(user, 'add', { spec: spec({ name: 'b', schedule: { ...spec().schedule, tz: 'Mars/Olympus' } }) })).toMatchObject({ code: 'invalid', reason: 'fuseau horaire inconnu : Mars/Olympus', field: 'tz' });
@@ -288,7 +289,7 @@ describe('commands', () => {
     expect(await cmd(user, 'add', { spec: spec({ name: 'c', target: { name: 'Iris', cwd: '/nope', tool: 'claude' } }) })).toMatchObject({ code: 'invalid', field: 'cwd' });
     expect(await cmd(user, 'run', { routine: 'zzz' })).toMatchObject({ code: 'not_found' });
   });
-  it('from a session: pending until « Activer », with the item the spec words', async () => {
+  linuxOnly('hidden-in-native')('from a session: pending until « Activer », with the item the spec words', async () => {
     const r = (await cmd(as('iris'), 'add', { spec: spec({ target: { name: 'Iris', cwd: '~/assistant', tool: 'claude' } }) })).routine!;
     expect(r).toMatchObject({ state: 'pending', createdBy: { kind: 'session', id: 'iris', name: 'Iris' } });
     expect(r.nextRun).toBeUndefined();
@@ -310,7 +311,7 @@ describe('commands', () => {
     expect(decisions()).toEqual([]);
     expect(typed.at(-1)!.text).toContain('answer="refused"');
   });
-  it('a session\'s edit of the times waits as a proposal while the routine keeps firing; « Refuser » drops it', async () => {
+  linuxOnly('hidden-in-native')('a session\'s edit of the times waits as a proposal while the routine keeps firing; « Refuser » drops it', async () => {
     const r = (await cmd(user, 'add', { spec: spec() })).routine!;
     const edited = (await cmd(as('iris'), 'update', { routine: 'briefing', patch: { schedule: { kind: 'recurring', times: ['03:00'], days: ['sun'], tz: TZ } } })).routine!;
     expect(edited).toMatchObject({ state: 'enabled', schedule: { times: ['08:00', '13:30', '16:30'] }, proposal: { spec: { schedule: { times: ['03:00'] } }, by: { id: 'iris', name: 'Iris' } } });
@@ -368,7 +369,7 @@ describe('commands', () => {
     clock = at('2026-12-21T09:00:00.000Z'); routines.tick();
     expect(routines.all()).toEqual([]);
   });
-  it('a failed one-shot stays until relaunched; a missed one fires on wake', async () => {
+  linuxOnly('hidden-in-native')('a failed one-shot stays until relaunched; a missed one fires on wake', async () => {
     await cmd(user, 'add', { spec: spec({ name: 'p', schedule: { kind: 'once', at: ['2026-11-20T16:00'], tz: TZ } }) });
     clock = at('2026-11-20T18:00:00.000Z');
     missing.add('/home/jde/assistant');
@@ -455,7 +456,7 @@ describe('commands', () => {
     await cmd(as('iris'), 'add', { spec: spec({ name: 'cloture' }) });
     expect(decisions().map(t => t.routine?.ids)).toEqual([undefined, undefined]);
   });
-  it('a one-shot whose first moment failed stays, failed, though its second leaves; its relaunch closes it', async () => {
+  linuxOnly('hidden-in-native')('a one-shot whose first moment failed stays, failed, though its second leaves; its relaunch closes it', async () => {
     store.upsert(mk('iris', 'Iris'));
     await cmd(user, 'add', { spec: spec({ name: 'p', schedule: { kind: 'once', at: ['2026-11-20T16:00', '2026-11-21T09:00'], tz: TZ } }) });
     missing.add('/home/jde/assistant');

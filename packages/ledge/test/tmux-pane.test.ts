@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isPaneAddress, isSeatSession, paneAddress, paneAttachArgs, paneTmux, parsePaneAddress, routedTmux, run, type Tmux } from '../src/tmux.js';
+import { isWindows, linuxOnlySuite } from './platform.js';
 
 // A tmux server of the user's own, on a private socket, started without Ledge's configuration (spec 2026-12-01 rattacher §4.2).
 const dir = mkdtempSync(join(tmpdir(), 'ledge-pane-'));
@@ -14,13 +15,14 @@ let held = true;
 const panes = paneTmux(() => held);
 
 beforeAll(async () => {
+  if (isWindows) return;
   expect((await t(['new-session', '-d', '-s', 'work', '-x', '120', '-y', '30', 'cat'])).code).toBe(0);
   agentPane = (await t(['display-message', '-p', '-t', 'work', '#{pane_id}'])).stdout.trim();
   // A second pane, made the active one: what Ledge types must still reach the agent's pane.
   otherPane = (await t(['split-window', '-P', '-F', '#{pane_id}', '-t', 'work', 'cat'])).stdout.trim();
   await t(['select-pane', '-t', otherPane]);
 });
-afterAll(async () => { await t(['kill-server']); });
+afterAll(async () => { if (!isWindows) await t(['kill-server']); });
 
 describe('pane addresses', () => {
   it('round-trip, a socket path with @ and : included, never taken for a seat', () => {
@@ -44,7 +46,7 @@ describe('pane addresses', () => {
   });
 });
 
-describe('a pane on a tmux server Ledge did not start', () => {
+linuxOnlySuite('tmux')('a pane on a tmux server Ledge did not start', () => {
   it('keys and screen reach that pane, not the window\'s active one', async () => {
     const a = paneAddress(socket, agentPane);
     await panes.sendText(a, 'hello-agent;');

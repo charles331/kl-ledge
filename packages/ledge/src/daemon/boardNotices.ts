@@ -1,4 +1,5 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { renameRetry } from '../fs-retry.js';
 import { dirname } from 'node:path';
 import type { BoardCard, PushPayload } from '@ledge/protocol';
 import type { GateEnvelope } from './openrigGate.js';
@@ -62,7 +63,7 @@ async function saveFile(path: string, text: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   const tmp = `${path}.tmp`;
   await writeFile(tmp, text, { mode: 0o600 });
-  await rename(tmp, path);
+  await renameRetry(tmp, path);
 }
 
 export function createBoardWatch(deps: BoardWatchDeps): BoardWatch {

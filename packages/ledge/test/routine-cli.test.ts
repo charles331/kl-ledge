@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { ClientMessage, Routine, ServerMessage } from '@ledge/protocol';
 import type { Client } from '../src/client.js';
 import { formatList, formatRoutine, langOf, parseDays, patchOf, pick, routineArgs, routineOnClient } from '../src/cli/routine.js';
+import { resolve } from 'node:path';
 
 const AT = '2026-11-20T06:00:00.000Z';
 const routine: Routine = {
@@ -40,7 +41,7 @@ describe('ledge routine: arguments', () => {
       op: 'add', spec: { name: 'briefing', target: { name: 'Iris', cwd: '~/assistant', tool: 'claude' }, schedule: { kind: 'recurring', times: ['08:00', '13:30', '16:30'], days: ['mon', 'tue', 'wed', 'thu', 'fri'] }, prompt: 'Briefing de {slot}' }
     });
     expect(routineArgs(['add', 'b', '--session', 'Iris', '--cwd', 'assistant', '--at', '08:00', '--days', 'daily', '--tool', 'codex', '--model', 'gpt-5', '--catch-up', 'skip', '--tz', 'Europe/Paris', '--', 'x'], '/w')).toMatchObject({
-      spec: { target: { cwd: '/w/assistant', tool: 'codex', model: 'gpt-5' }, schedule: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], tz: 'Europe/Paris' }, catchUp: 'skip' }
+      spec: { target: { cwd: resolve('/w', 'assistant'), tool: 'codex', model: 'gpt-5' }, schedule: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], tz: 'Europe/Paris' }, catchUp: 'skip' }
     });
   });
   it('every two weeks takes its anchor; without it there is no schedule', () => {

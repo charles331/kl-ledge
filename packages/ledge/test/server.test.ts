@@ -24,6 +24,7 @@ import { writeMachines } from '../src/daemon/machines.js';
 import { writeProjects } from '../src/daemon/projects.js';
 import { createMobileService } from '../src/mobile/service.js';
 import { mailId } from '../src/daemon/crossSession.js';
+import { linuxOnly, isWindows } from './platform.js';
 
 const T0 = '2026-10-09T18:00:00.000Z';
 const fx = (n: string) => readFileSync(new URL(`./fixtures/panes/${n}.txt`, import.meta.url), 'utf8');
@@ -217,7 +218,7 @@ describe('server: origin check', () => {
 });
 
 describe('server', () => {
-  it('returns document content and errors only to the requesting socket without touching tmux', async () => {
+  linuxOnly('hidden-in-native')('returns document content and errors only to the requesting socket without touching tmux', async () => {
     const file = join(mkdtempSync(join(tmpdir(), 'ledge-doc-')), 'plan.md');
     writeFileSync(file, '# Plan\n');
     const first = await connect({ port: srv.port }); await first.next('snapshot');
@@ -305,6 +306,15 @@ describe('server', () => {
     await c.next('session.updated');
     expect(seen).toEqual(['h1:UserPromptSubmit']);
     expect(store.get('h1')?.source).toBe('hook_only');
+    c.close();
+  });
+
+  it('a hook-only session on native Windows keeps its folder in one written form (projects match it whatever the shell typed)', async () => {
+    const c = await connect({ port: srv.port }); await c.next('snapshot');
+    c.send({ type: 'session.event', id: 'hw', cwd: 'c:/Users/po/work/', event: { name: 'UserPromptSubmit', at: T0, source: 'hook', text: 'go' } });
+    await c.next('session.updated');
+    expect(store.get('hw')?.cwd).toBe('C:\\Users\\po\\work');
+    expect(store.get('hw')?.project).toBe('work');
     c.close();
   });
 
@@ -1067,7 +1077,7 @@ describe('server', () => {
 
   describe('session.message', () => {
     const line = 'Salut';
-    it('task.cmd gives a task and the owner gets its pointer typed', async () => {
+    linuxOnly('hidden-in-native')('task.cmd gives a task and the owner gets its pointer typed', async () => {
       tmux = fakeTmux({ 'ledge-b': [fx('codex-idle-after-turn')] }); await srv.close();
       srv = await startServer({ store, tmux, port: 0 });
       store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
@@ -1203,7 +1213,7 @@ describe('server', () => {
       expect(await c.next('message.body', 3000)).toMatchObject({ id, reason: expect.stringContaining("ne t'est pas adressé") });
       c.close();
     });
-    it('to a free Codex is acked accepted and typed', async () => {
+    linuxOnly('hidden-in-native')('to a free Codex is acked accepted and typed', async () => {
       tmux = fakeTmux({ 'ledge-b': [fx('codex-idle-after-turn')] }); await srv.close();
       srv = await startServer({ store, tmux, port: 0 });
       store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
@@ -1223,7 +1233,7 @@ describe('server', () => {
       expect(tmux.sent).toEqual([]);
       c.close();
     });
-    it("the card in the sender's thread goes sending → delivered", async () => {
+    linuxOnly('hidden-in-native')("the card in the sender's thread goes sending → delivered", async () => {
       tmux = fakeTmux({ 'ledge-b': [fx('codex-idle-after-turn')] }); await srv.close();
       const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history });
       store.upsert(mk('a')); store.upsert(mk('b', { name: 'Pim', tool: 'codex', state: 'idle' }));
@@ -1254,7 +1264,7 @@ describe('server', () => {
       expect(keys).toEqual(['Enter', 'Enter', 'Enter']);
       c.close();
     }, 10_000);
-    it('a reading of the pane that fails never confirms a message to Codex (#85, review of 1614f3c1)', async () => {
+    linuxOnly('linux-flow')('a reading of the pane that fails never confirms a message to Codex (#85, review of 1614f3c1)', async () => {
       tmux = fakeTmux({}); await srv.close();
       // Every capture after the text was typed fails: nothing says the message left the input line.
       tmux.capture = async () => (tmux.sent.some(x => x[0] === 'text') ? null : fx('codex-idle-after-turn')); tmux.hasSession = async () => true;
@@ -1299,7 +1309,7 @@ describe('server', () => {
       expect(tmux.sent.filter(x => x[0] === 'keys').map(x => x[2])).toEqual(['Enter', 'Enter', 'Enter']);
       c.close();
     }, 10_000);
-    it('a dialog that comes up over the draft never confirms a message to Codex (#85, review of bdaa0262)', async () => {
+    linuxOnly('linux-flow')('a dialog that comes up over the draft never confirms a message to Codex (#85, review of bdaa0262)', async () => {
       tmux = fakeTmux({}); await srv.close();
       tmux.capture = async () => (tmux.sent.some(x => x[0] === 'text') ? fx('codex-permission-exec') : fx('codex-idle-after-turn')); tmux.hasSession = async () => true;
       const history = new History({ dir: tmpDir() }); srv = await startServer({ store, tmux, port: 0, history, verify: { attempts: 2, intervalMs: 20 } });
@@ -1383,7 +1393,7 @@ describe('server', () => {
       expect(tmux.sent).toEqual([]);
       c.close();
     }, 10_000);
-    it('an empty input box, its placeholder showing: the message is typed and delivered (#85, option B)', async () => {
+    linuxOnly('linux-flow')('an empty input box, its placeholder showing: the message is typed and delivered (#85, option B)', async () => {
       tmux = fakeTmux({}); await srv.close();
       const idle = fx('codex-idle-after-turn');
       tmux.capture = async () => idle; tmux.hasSession = async () => true;
@@ -1611,7 +1621,7 @@ describe('server', () => {
       const c = await connect({ port: srv.port }); await c.next('snapshot');
       return c;
     }
-    it('types the answers as one message into the empty input box: no dialog is looked for', async () => {
+    linuxOnly('linux-flow')('types the answers as one message into the empty input box: no dialog is looked for', async () => {
       const c = await open();
       c.send({ type: 'session.answer', id: 'a', requestId: 'call_9', answers: [{ id: '1', selected: ['Blue'] }, { id: '2', selected: [], text: 'XL' }] });
       await vi.waitFor(() => expect(store.get('a')?.pending).toBeUndefined(), { timeout: 3000 });
@@ -1626,7 +1636,7 @@ describe('server', () => {
       expect(tmux.sent).toEqual([]);
       c.close();
     });
-    it('a reply of one\'s own answers them as a message too', async () => {
+    linuxOnly('linux-flow')('a reply of one\'s own answers them as a message too', async () => {
       const c = await open();
       c.send({ type: 'session.reply', id: 'a', text: 'Green, and small' });
       await vi.waitFor(() => expect(store.get('a')?.pending).toBeUndefined(), { timeout: 3000 });
@@ -2345,7 +2355,7 @@ describe('server', () => {
       const s = store.get(launched.id)!;
       expect(s.agentSessionId).toBe(uuid);
       const dir = join(home(), 'my_app.v2').replace(/[^a-zA-Z0-9]/g, '-');
-      expect(s.transcriptPath).toMatch(new RegExp(`/projects/${dir}/${uuid}\\.jsonl$`));
+      expect(s.transcriptPath).toMatch(new RegExp(`[\\\\/]projects[\\\\/]${dir}[\\\\/]${uuid}\\.jsonl$`));
       c.send({ type: 'session.launch', tool: 'claude', cwd: join(home(), 'my_app.v2'), continue: true });
       const resumed = await c.next('session.launched');
       expect(tmux.created[1]!.command).toEqual(['claude', '--continue']);
@@ -2374,7 +2384,7 @@ describe('server', () => {
       expect(tmux.created[0]!.command).toEqual(['codex', '-c', `shell_environment_policy.set.LEDGE_CODEX_HOOK_SESSION="${first.id}"`, '-c', `shell_environment_policy.set.LEDGE_SESSION_KEY_FILE=${JSON.stringify(sessionKeyFile(first.id))}`]);
       expect(tmux.created[0]!.command.join(' ')).not.toContain(key);
       expect(readFileSync(sessionKeyFile(first.id), 'utf8').trim()).toBe(key);
-      expect(statSync(sessionKeyFile(first.id)).mode & 0o777).toBe(0o600);
+      if (!isWindows) expect(statSync(sessionKeyFile(first.id)).mode & 0o777).toBe(0o600);
       expect(tmux.created[0]!.env).toMatchObject({ LEDGE_SESSION: first.id, LEDGE_SESSION_KEY: key, LEDGE_CODEX_SESSION: first.id });
       expect(tmux.created[1]!.env.LEDGE_SESSION_KEY).toBe(sessionKey(second.id));
       expect(tmux.created[1]!.env.LEDGE_CODEX_SESSION).toBeUndefined();
@@ -2637,7 +2647,7 @@ describe('update.daemon', () => {
   it('sends the daemon info in the snapshot and routes update.daemon to the updater', async () => {
     await srv.close();
     const seen: string[] = [];
-    srv = await startServer({ store, tmux, port: 0, agentEnv: async () => ({ ...process.env }), daemon: { version: '0.2.2', install: 'npm', systemd: true },
+    srv = await startServer({ store, tmux, port: 0, platform: 'linux', agentEnv: async () => ({ ...process.env }), daemon: { version: '0.2.2', install: 'npm', systemd: true },
       updater: { running: () => false, update: async (v, send) => { seen.push(v); send({ type: 'update.progress', version: v, step: 'installing' }); }, restart: async () => {} } });
     const c = await connect({ port: srv.port });
     const snap = await c.next('snapshot');

@@ -1,9 +1,10 @@
 // `ledge.md`: what Ledge is and where each thing is done, for a question about Ledge itself. The hand-written guide
 // (docs/guides/ledge-guide.md, shipped beside the CLI) comes first, then what the code says: the version, the agents found on
 // the PATH, the actions Ledge may propose and those it never proposes.
-import { access, constants, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { programIn } from '../panes/resolve.js';
 import { CHAT_ACTIONS, NEVER_PROPOSED, ToolSchema, type ActionDef, type Projects, type Tool } from '@ledge/protocol';
 
 export const LEDGE_MD = 'ledge.md';
@@ -33,7 +34,7 @@ export async function installedAgents(path: string | undefined): Promise<Tool[]>
   const dirs = path.split(delimiter).filter(Boolean);
   const checks = await Promise.all(ToolSchema.options.map(async tool => {
     const bin = AGENT_BIN[tool];
-    const results = await Promise.all(dirs.map(d => access(join(d, bin), constants.X_OK).then(() => true, () => false)));
+    const results = await Promise.all(dirs.map(d => programIn(d, bin)));
     return results.some(Boolean) ? tool : null;
   }));
   const found = checks.filter((t): t is Tool => t !== null);

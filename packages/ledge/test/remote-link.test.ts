@@ -8,6 +8,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import type { PeerFrame } from '@ledge/protocol';
 import { BACKOFF_MAX_MS, BACKOFF_MIN_MS, acceptInbound, attemptOutbound, attemptWithEnv, peerSshArgs, superviseOutbound, type AttemptHandlers, type Classified, type Hello, type PeerChannel, type Welcome } from '../src/daemon/remote/link.js';
 import { until } from './helpers.js';
+import { linuxOnly } from './platform.js';
 
 const A = 'a'.repeat(32), B = 'b'.repeat(32);
 const hello: Hello = { type: 'peer.hello', daemonId: A, name: 'PC', version: '0.73.0', caps: ['peer-1'] };
@@ -93,7 +94,7 @@ describe('outbound link (ssh … ledge bridge --peer)', () => {
     expect(got.failed).toEqual({ state: 'broken', detail: 'no answer from Ledge' });
   });
 
-  it('starts ssh in the login shell\'s environment, as the fronts\' links (§5.1)', async () => {
+  linuxOnly('linux-flow')('starts ssh in the login shell\'s environment, as the fronts\' links (§5.1)', async () => {
     const bin = mkdtempSync(join(tmpdir(), 'peer-ssh-'));
     writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nprintf '%s' "$SSH_AUTH_SOCK" > "${bin}/seen"\nexit 255\n`); chmodSync(join(bin, 'ssh'), 0o755);
     const { got, h } = handlers();

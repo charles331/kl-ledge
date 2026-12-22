@@ -28,7 +28,7 @@ import { PeerItemSchema, type PeerItem } from '@ledge/protocol';
 import { createPeerState, peersJournal } from './remote/state.js';
 import { createOutbox, outboxJournal } from './remote/outbox.js';
 import { createSeen, seenJournal } from './remote/seen.js';
-import { loginShellEnv } from '../shell-path.js';
+import { overlayEnv, userEnv } from '../shell-path.js';
 import { NO_SIZE, SIZE_MARK, keptOf } from '../term/windowSize.js';
 
 /** A shell born beside the daemon (`sh-` and 12 hex): its watch died with the last daemon, nobody can reach it again. */
@@ -65,7 +65,7 @@ export async function settleTerminals(tmux: Pick<Tmux, 'killSession' | 'unsetWin
   }
 }
 
-export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket?: string } = {}): Promise<{ stop(): Promise<void>; port: number }> {
+export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket?: string; /** `daemon.stop` ends the process too (the CLI's daemon). */ exitOnStop?: boolean; /** Tests: the platform `daemon.stop` checks. */ platform?: NodeJS.Platform } = {}): Promise<{ stop(): Promise<void>; port: number }> {
   await ensureLedgeDir();
   const store = new Store();
   const loaded = await store.load();
@@ -127,16 +127,17 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
   const seenFile = seenJournal(paths().peerSeen);
   const remote = { state: createPeerState({ idFile: paths().daemonId, hostname: hostname(), journal: peersFile }), outbox: createOutbox({ journal: outboxFile }), seen: createSeen({ journal: seenFile }) };
   // Each harness's account limits: Claude Code's from Anthropic's usage API (read-only token, the login shell's proxy), Codex's from its transcripts.
-  const usage = createUsage({ home: homedir(), env: async () => ({ ...process.env, ...(await loginShellEnv()) }), file: join(paths().dir, 'usage.json') });
+  const usage = createUsage({ home: homedir(), env: async () => overlayEnv(process.env, await userEnv()), file: join(paths().dir, 'usage.json') });
   // The pull and merge requests of the sessions' branches (lot 8a): gh and glab with the login shell's sign-in and proxy, no token through Ledge.
   // The login shell's environment is read once per 5 minutes: a refresh runs several gh / glab calls.
   let shellEnv: { at: number; env: Promise<Record<string, string>> } | null = null;
   const forgeEnv = async (): Promise<NodeJS.ProcessEnv> => {
-    if (!shellEnv || Date.now() - shellEnv.at > 300_000) shellEnv = { at: Date.now(), env: loginShellEnv() };
-    return { ...process.env, ...(await shellEnv.env) };
+    if (!shellEnv || Date.now() - shellEnv.at > 300_000) shellEnv = { at: Date.now(), env: userEnv() };
+    return overlayEnv(process.env, await shellEnv.env);
   };
   const forge = createForgeService({ store, env: forgeEnv });
-  const server = await startServer({ store, tmux, processes, port: opts.port, daemon, updater, history, mobile, mobileUnavailable, mail, tasks: taskJournal, retryKeys: keysJournal, routines: routineJournal, attachments, usage, forge, followRigs: true, remote });
+  let onStop = () => {};
+  const server = await startServer({ onStop: () => onStop(), ...(opts.platform ? { platform: opts.platform } : {}), store, tmux, processes, port: opts.port, daemon, updater, history, mobile, mobileUnavailable, mail, tasks: taskJournal, retryKeys: keysJournal, routines: routineJournal, attachments, usage, forge, followRigs: true, remote });
   usage.start();
   forge.start();
   ompLive = () => server.omp.liveCount();
@@ -152,6 +153,7 @@ export async function startDaemon(opts: { port?: number; tmux?: Tmux; tmuxSocket
     await rm(paths().pid, { force: true }); log('daemon stopped');
   })();
   const onSignal = () => { stop().finally(() => process.exit(0)); };
+  onStop = () => { void stop().finally(() => { if (opts.exitOnStop) process.exit(0); }); };
   process.once('SIGTERM', onSignal);
   process.once('SIGINT', onSignal);
   return { stop, port: server.port };

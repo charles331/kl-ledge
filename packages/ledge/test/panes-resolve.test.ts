@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { resolveCommand } from '../src/panes/resolve.js';
+import { programIn, resolveCommand } from '../src/panes/resolve.js';
 
 const dirs = () => { const root = mkdtempSync(join(tmpdir(), 'resolve-')); const a = join(root, 'a'), b = join(root, 'b'); mkdirSync(a); mkdirSync(b); return { a, b }; };
 
@@ -23,5 +23,18 @@ describe('resolveCommand on Windows', () => {
   it('keeps a path as given, and anything elsewhere than Windows', () => {
     expect(resolveCommand('C:\\tools\\claude.exe', { Path: '' }, 'win32')).toBe('C:\\tools\\claude.exe');
     expect(resolveCommand('claude', { PATH: '/nowhere' }, 'linux')).toBe('claude');
+  });
+});
+
+describe('programIn', () => {
+  it('on Windows, the .exe or .com of that name only; elsewhere, an executable file of that name', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ledge-program-in-'));
+    writeFileSync(join(dir, 'claude.exe'), ''); writeFileSync(join(dir, 'omp.com'), ''); writeFileSync(join(dir, 'codex'), '');
+    writeFileSync(join(dir, 'gh.cmd'), ''); mkdirSync(join(dir, 'glab.exe'));
+    expect(await programIn(dir, 'claude', 'win32')).toBe(true);
+    expect(await programIn(dir, 'omp', 'win32')).toBe(true);
+    expect(await programIn(dir, 'codex', 'win32')).toBe(false);
+    expect(await programIn(dir, 'gh', 'win32')).toBe(false);
+    expect(await programIn(dir, 'glab', 'win32')).toBe(false);
   });
 });
