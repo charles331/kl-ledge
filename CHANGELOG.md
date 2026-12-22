@@ -4,6 +4,19 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.83.1 - 2026-12-22
+
+### À lire avant de mettre à jour depuis la 0.82.2 ou avant
+
+- **Si tu as démarré OpenRig depuis Ledge, cette mise à jour arrête son daemon une dernière fois.** Il tournait dans le service de Ledge, et c'est la version déjà installée qui fait la mise à jour. Tes agents restent ouverts dans leurs terminaux, mais les équipes ne reçoivent plus ni messages ni tâches tant qu'OpenRig est arrêté.
+- **Pour le relancer, démarre OpenRig depuis Ledge** (le bouton de démarrage d'OpenRig), ou lance `systemctl --user start openrig-daemon.service`. Il tourne alors dans son propre service, et les mises à jour suivantes ne l'arrêtent plus. Pour choisir le moment de la coupure, arrête OpenRig avant la mise à jour et redémarre-le depuis Ledge juste après.
+
+### Corrections
+
+- **Démarrer OpenRig depuis Ledge ne bute plus sur un daemon déjà lancé.** C'est le cas juste après la mise à jour qui l'installe dans son propre service : Ledge le laisse tourner au lieu d'échouer.
+- **Une seule restauration des équipes au démarrage**, au lieu de deux lancées en même temps.
+- **Le daemon OpenRig garde ton proxy.** Seules les adresses locales passent sans lui.
+
 ## 0.83.0 - 2026-12-22
 
 ### Nouveautés
