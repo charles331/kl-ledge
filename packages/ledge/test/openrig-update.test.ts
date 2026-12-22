@@ -395,6 +395,21 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
       expect(await u.comeBack()).toBe('refused');
       sound(m);
     });
+    it('and whose process is gone: said at once, not after 240 s of waiting for nobody', async () => {
+      const m = running(); m.broken.add(TO);
+      const u = m.updater(), from = m.time;
+      expect(await go(u)).toMatchObject({ phase: 'start_failed', reason: 'no_answer', allowed: ['retryStart', 'comeBack'] });
+      expect(m.time - from).toBeLessThan(START_WAIT_MS / 4);
+      sound(m);
+    });
+    it('a second start does not show the first one\'s duration while it runs', async () => {
+      const { m, u } = await startFailed(), seen: unknown[] = [];
+      expect((await runOf(u)).steps.at(-1)!.ms).toBeGreaterThan(0);
+      m.broken.clear();
+      m.on = async name => { if (name === 'start') seen.push((await runOf(u)).steps.at(-1)); };
+      await u.retryStart(); await idle(u);
+      expect(seen).toEqual([{ id: 'start', state: 'running' }]);
+    });
     it('can be started again', async () => {
       const { m, u } = await startFailed();
       m.broken.clear();

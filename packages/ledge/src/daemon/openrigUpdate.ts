@@ -351,7 +351,7 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
   const setStep = (r: Journal, id: StepId, state: 'running' | 'done' | 'failed', detail?: string): void => {
     const s = stepOf(r, id);
     s.state = state;
-    delete s.detail;
+    delete s.detail; delete s.ms;
     if (detail) s.detail = detail;
   };
   const keepOutput = (r: Journal, said: { output?: string }): void => { if (said.output) r.output = lastLines(r.output ? `${r.output}\n${said.output}` : said.output, OUTPUT_LINES); };
@@ -395,7 +395,7 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
   /**
    * Waits for `version` to answer, from a process that is not in `former`. `start`: starts OpenRig first, with the person's
    * choice. `again`: once more if no process is left meanwhile (a former one that was still ending kept the first start from
-   * starting anything). `ended`: the start command is over, which can be minutes after OpenRig answered (the rigs come back).
+   * starting anything). A start that is over and left no process is a failure at once: nobody is left to wait for. `ended`: the start command is over, which can be minutes after OpenRig answered (the rigs come back).
    */
   async function comesUp(r: Journal, act: HeldAct, version: string, o: { start: boolean; again?: boolean; former?: string[] }): Promise<{ up: boolean; ended: Promise<void> }> {
     let ended = Promise.resolve(), over = true, again = o.again ?? false;
@@ -406,12 +406,16 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
       ).finally(() => { over = true; });
     };
     const until = now() + START_WAIT_MS;
+    let empty = 0;
     if (o.start) launch();
     for (;; await sleep(POLL_MS)) {
       const h = await answering();
       if (h?.version === version && !o.former?.includes(String(h.pid))) return { up: true, ended };
       if (now() >= until) return { up: false, ended };
-      if (again && over && !(await living()).length) { again = false; launch(); }
+      // Seen twice: one look may fall between two processes.
+      empty = over && !(await living()).length ? empty + 1 : 0;
+      if (again && empty) { again = false; empty = 0; launch(); }
+      if (empty > 1) return { up: false, ended };
     }
   }
 
