@@ -1,16 +1,17 @@
-import type { Page } from '@playwright/test';
 import type { RigGraph, ThreadItem } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session } from './daemon';
 import { COORDINATOR_STATE, KERNEL_QUEUE, KERNEL_STATE } from './openrig-fixtures';
-import { installCursor, Pointer, record } from './zz-rec';
+import { installCursor, Pointer } from './zz-rec';
+import { restPoint, shoot } from './zz-frame';
 
 // « What's up ? » 0.81.1, item `coordinator` (#163, docs/mockups/ledge-openrig-gate-board-flow.html §11). Master copy: it runs from
 // apps/desktop/e2e/ (docs/whats-up/README.md, « Recording »):
 //   V=0.81.1 ID=coordinator E2E=apps/desktop/e2e
-//   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
+//   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/frame.ts $E2E/zz-frame.ts
+//   cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
 //   ZZ_OUT=$PWD/docs/whats-up/$V/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-$ID.spec.ts --workers=1
-//   rm -f $E2E/zz-rec.ts $E2E/zz-whats-up-$ID.spec.ts
+//   rm -f $E2E/zz-rec.ts $E2E/zz-frame.ts $E2E/zz-whats-up-$ID.spec.ts
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
 test.setTimeout(180_000);
 
@@ -46,59 +47,51 @@ test('what\'s up: coordinator', async ({ page }) => {
   await page.getByRole('navigation', { name: 'Sections d’OpenRig' }).getByRole('button', { name: /^Rigs/ }).click();
   const card = page.getByRole('region', { name: 'Coordination' });
   await expect(card).toContainText('4 lignes ouvertes de Max seront confiées au coordinateur');
-  const p = new Pointer(page, 900, 450);
+  const rest = await restPoint(page, card);
+  const p = new Pointer(page, rest.x, rest.y);
   await p.park();
   await page.waitForTimeout(600);
 
-  const stop = await record(page, 'coordinator', { crf: 22 });
+  // The frame follows the switch: the card, the seat that replaces the kernel, the Rig view, Ledge's thread.
+  const shot = await shoot(page, 'coordinator', card, { crf: 22 });
   const pause = (ms: number) => page.waitForTimeout(ms);
-  await caption(page, 'Dans la section Rigs, la carte « Coordination » propose de remplacer le kernel');
+  await shot.caption('Dans la section Rigs, la carte « Coordination » propose de remplacer le kernel');
   await pause(3600);
-  await caption(page, 'Un seul agent, Ledge, prend la place des quatre sièges du kernel');
+  await shot.caption('Un seul agent, Ledge, prend la place des quatre sièges du kernel');
   await p.over(card.locator('table'), 900); await pause(2600);
-  await caption(page, 'Remplacer le kernel : Ledge te dit d’abord ce qui s’arrête');
+  await shot.caption('Remplacer le kernel : Ledge te dit d’abord ce qui s’arrête');
   await pause(1200);
   await p.click(card.getByRole('button', { name: 'Remplacer le kernel' }), 800);
   const confirm = card.getByRole('group', { name: /Remplacer le kernel sur/ });
   await expect(confirm).toBeVisible();
-  await pause(2400);
-  await caption(page, 'Tu confirmes');
+  await shot.look(confirm);
+  await pause(1600);
+  await shot.caption('Tu confirmes');
   await pause(1300);
   await p.click(confirm.getByRole('button', { name: 'Remplacer le kernel' }), 700);
   await expect(card).toContainText('Remplacement en cours…');
-  await caption(page, 'Ledge crée le coordinateur, le déclare receveur, arrête le kernel et vérifie');
-  await p.to(700, 560, 700);
+  await shot.look(card.locator('table'), 700);
+  await shot.caption('Ledge crée le coordinateur, le déclare receveur, arrête le kernel et vérifie');
+  await p.over(card.locator('table'), 700);
   const coordinator = page.getByRole('article', { name: 'Coordination' });
   await expect(coordinator).toContainText('coord-agent@ledge', { timeout: 10_000 });
+  await shot.look(coordinator);
   // Ledge follows the coordinator's seat once it runs: its session comes with the new state.
   daemon.upsert(LEDGE);
-  await caption(page, 'Le kernel est arrêté : Ledge reçoit à sa place');
+  await shot.caption('Le kernel est arrêté : Ledge reçoit à sa place');
   await p.over(coordinator.locator('.ide-orp-chip'), 800); await pause(2400);
-  await caption(page, 'Ouvre la vue Rig, puis écris à Ledge');
+  await shot.caption('Ouvre la vue Rig, puis écris à Ledge');
   await pause(1200);
   await p.click(coordinator.getByRole('button', { name: 'Ouvrir la vue Rig →' }), 800);
   const write = page.getByRole('button', { name: 'Écrire à Ledge' });
   await expect(write).toBeEnabled({ timeout: 15_000 });
-  await pause(900);
+  await shot.look(write);
+  await pause(600);
   await p.click(write, 800);
-  await expect(page.getByText('Je reçois. Les 4 lignes ouvertes de Max')).toBeVisible({ timeout: 15_000 });
-  await caption(page, 'Le fil de Ledge s’ouvre : c’est lui qui reçoit maintenant');
+  const reply = page.getByText('Je reçois. Les 4 lignes ouvertes de Max');
+  await expect(reply).toBeVisible({ timeout: 15_000 });
+  await shot.look([page.getByText('Ligne d’essai : réponds pour confirmer que tu reçois.'), reply]);
+  await shot.caption('Le fil de Ledge s’ouvre : c’est lui qui reçoit maintenant');
   await pause(2400);
-  await stop();
+  await shot.stop();
 });
-
-/** The step's caption, burned into the frames: a band at the bottom centre of the page, replaced by the next one, cleared by ''
- *  (docs/whats-up/README.md). */
-async function caption(page: Page, text: string): Promise<void> {
-  await page.evaluate(t => {
-    let el = document.getElementById('zz-caption');
-    if (!el) {
-      el = Object.assign(document.createElement('div'), { id: 'zz-caption' });
-      el.style.cssText = 'position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:2147483646;max-width:70%;' +
-        'padding:10px 18px;border-radius:10px;background:rgba(20,18,16,.82);color:#fff;font:500 22px/1.35 system-ui,sans-serif;' +
-        'text-align:center;pointer-events:none;transition:opacity .2s';
-      document.body.append(el);
-    }
-    el.textContent = t; el.style.opacity = t ? '1' : '0';
-  }, text);
-}

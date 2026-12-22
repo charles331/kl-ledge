@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { splitId, useMachines, type DaemonClient } from '@ledge/fleet';
 import { adoptPlan, AdoptFailureSchema, type AdoptFailure, type AdoptPlan, type Session } from '@ledge/protocol';
+import { onWindows } from '../native/agents';
 
 /** A failure the note keeps showing until the next attempt or the session's next state (docs/mockups/ledge-rattacher-complement.md, 5):
  *  the daemon keeps none, so it lives in this window. `state` is the session's when it came. */
@@ -57,7 +58,8 @@ export function current(f: AdoptFailed | undefined, state: Session['state']): Ad
  *  the machine is out of reach: then the read-only note stays as it was, with no action. */
 export function useAdoptPlan(client: DaemonClient, session: Session): AdoptPlan | null {
   const daemon = useMachines(client).find(m => m.id === (session.machineId ?? 'local'))?.daemon;
-  if (!daemon?.adopt || session.offline) return null;
+  // Native Windows announces `adopt`, but its sessions are not tmux panes to take back: not offered there yet (lot 3).
+  if (!daemon?.adopt || onWindows(daemon) || session.offline) return null;
   return adoptPlan(session);
 }
 

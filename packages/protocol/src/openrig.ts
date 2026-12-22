@@ -681,6 +681,16 @@ export const BoardWaitsOnSchema = z.object({
   kind: z.enum(['question', 'row', 'wake', 'nobody']), text: z.string(), qitemId: z.string().optional(), at: z.string().optional()
 });
 
+/** #196: one action Claude Code's auto mode refused a seat (its PermissionDenied): the tool, the action as Ledge describes it
+ *  (the whole command, never cut), the reason Claude Code gave as it gave it, and when. */
+export const BoardDeniedActionSchema = z.object({ tool: z.string(), text: z.string(), reason: z.string().optional(), at: z.string() });
+export type BoardDeniedAction = z.infer<typeof BoardDeniedActionSchema>;
+
+/** #196 (docs/mockups/ledge-openrig-auto-denied.md): the seat's last turn stopped on this refusal and its row has not moved since.
+ *  `earlier`: the refusals before it in that same turn, oldest first (the drawer folds them). */
+export const BoardDeniedSchema = BoardDeniedActionSchema.extend({ earlier: z.array(BoardDeniedActionSchema).optional() });
+export type BoardDenied = z.infer<typeof BoardDeniedSchema>;
+
 /** The person's act the board remembers until its seat is seen back at work (#217): an answer, a permission given or refused, a wake, a
  *  wait lifted. */
 export const BoardSentSchema = z.object({ at: z.string(), seat: z.string(), what: z.enum(['answered', 'allowed', 'refused', 'woken', 'lifted']) });
@@ -700,7 +710,10 @@ export const BoardCardSchema = z.object({
   /** The row that decided the column: the one a gesture on the card acts on. */ row: z.string().optional(),
   /** #217: what the person last sent the seat at `at`, while the seat has not been seen back at work. The card then waits on that seat.
    *  Never on a card that waits on the person, nor on a delivered one. */ sent: BoardSentSchema.optional().catch(undefined),
-  /** #217: an opaque mark that changes with any row of the card's work, so that its open panel reads its detail again. */ stamp: z.string().optional()
+  /** #217: an opaque mark that changes with any row of the card's work, so that its open panel reads its detail again. */ stamp: z.string().optional(),
+  /** #196: the auto-mode refusal the holder's last turn stopped on. Alone it makes the card a `permission` in `mine`, whose `waitsOn`
+   *  says `<tool> : <action>` (what an older reader shows); with the seat's own ask, the ask leads and this is the drawer's. */
+  denied: BoardDeniedSchema.optional()
 });
 export type BoardCard = z.infer<typeof BoardCardSchema>;
 

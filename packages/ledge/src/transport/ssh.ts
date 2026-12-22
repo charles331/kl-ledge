@@ -70,7 +70,7 @@ export function serveSsh(ws: WebSocket, alias: string, opts: { spawn?: (args: st
       }
       // The machines list and the island settings are private to their host (spec §5.2): never written to the remote daemon; the link
       // stays up. Its projects are edited from here (#185): `projects.set` goes, and the remote daemon checks it as any front's.
-      if (msg.type === 'machines.set' || msg.type === 'island.set') return;
+      if (msg.type === 'machines.set' || msg.type === 'island.set' || msg.type === 'daemon.stop') return;
       // Nor is the peer's browser watched, or its Playwright config changed, from here.
       if (isBrowserMessage(msg.type)) return;
       child.stdin.write(`${JSON.stringify(msg)}\n`);

@@ -7,6 +7,7 @@ import type { ShellKind, ShellRow } from '../term/shells';
 import { activateTerm, besideTerm, isTerminalRef, joinTerm, panelViewer, stackTerm, stacksOf, type Panel } from '../workspace/panel';
 import { TabPlaceContext, type TabPlace } from '../workspace/tabPlace';
 import { TERM_DRAG_TYPE, termDrag } from './termDrag';
+import { isNative } from '../native/state';
 
 export interface BottomPanelProps {
   panel: Panel; onTab(t: 'term' | 'out'): void;
@@ -104,7 +105,8 @@ export function BottomPanel(p: BottomPanelProps): JSX.Element {
     </button>
   );
   const sectionLabel = { local: pt.shells.local, ledge: pt.shells.ledge, machines: pt.shells.machines };
-  const sections = SECTIONS.filter(s => p.menu.some(r => r.section === s));
+  // « Ledge » (ledge, rig) runs through wsl.exe: absent on Windows without WSL (docs/mockups/ledge-windows-native.md §7).
+  const sections = SECTIONS.filter(s => !(isNative() && s === 'ledge') && p.menu.some(r => r.section === s));
   return (
     <section className={`ide-bottom${over ? ' drop-on' : ''}`} aria-label={t.ide.bottomLabel} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className="ide-bp-tabs">

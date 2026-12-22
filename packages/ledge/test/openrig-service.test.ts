@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { it, expect } from 'vitest';
 import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,12 +9,14 @@ import {
 } from '../src/daemon/openrigService.js';
 import { inDaemonService, openrigAtRisk } from '../src/update/guard.js';
 import { installOpenrigService, SERVICE } from '../src/cli/setup.js';
+import { linuxOnlySuite } from './platform.js';
 
 // #161: OpenRig's daemon is never a child of Ledge's, nor gets its TMUX; it keeps the proxy, with the loopback off it.
 
 const DIRTY = { HOME: '/h', PATH: '/usr/bin', TMUX: '/tmp/tmux-1000/ledge,1,0', TMUX_PANE: '%3', http_proxy: 'http://p:3128', https_proxy: 'http://p:3128', HTTP_PROXY: 'http://p:3128', HTTPS_PROXY: 'http://p:3128', no_proxy: 'corp.example,LOCALHOST', XDG_RUNTIME_DIR: '/run/user/1000' };
 
-describe('the environment rig gets', () => {
+// OpenRig's daemon in its own systemd user unit (#206): units, setsid, POSIX paths. OpenRig is not on native Windows' PC.
+linuxOnlySuite('linux-flow')('the environment rig gets', () => {
   it('has no TMUX, keeps the proxy with the loopback merged into no_proxy, and rig\'s folder first on the PATH', () => {
     expect(OPENRIG_UNSET).toEqual(['TMUX', 'TMUX_PANE']);
     for (const e of [rigEnv(DIRTY, '/opt/rig'), cleanRigEnv(DIRTY, '/opt/rig')]) {
@@ -37,7 +39,7 @@ describe('the environment rig gets', () => {
   });
 });
 
-describe('openrig-daemon.service', () => {
+linuxOnlySuite('linux-flow')('openrig-daemon.service', () => {
   const unit = openrigUnit({ rigDir: '/h/.nvm/v26/bin', node: '/usr/bin/node', script: '/l/dist/cli/index.js', home: '/h', path: '/usr/bin:/h/.nvm/v26/bin', flagsFile: '/h/.ledge/openrig/daemon.env', restoredFile: '/h/.ledge/openrig/restored-boot' });
   it('runs rig daemon start from the home folder, forking, outside Ledge, without TMUX or proxy, enabled at boot', () => {
     expect(unit).toContain('Type=forking\n');
@@ -91,7 +93,7 @@ describe('openrig-daemon.service', () => {
   }, 20_000);
 });
 
-describe('starting and stopping the daemon', () => {
+linuxOnlySuite('linux-flow')('starting and stopping the daemon', () => {
   it('goes through systemctl when the unit is installed, systemd-run without it, setsid without systemd', () => {
     expect(supervisorOf({ unitInstalled: true, userSystemd: true })).toBe('unit');
     expect(supervisorOf({ unitInstalled: false, userSystemd: true })).toBe('scope');
@@ -194,7 +196,7 @@ describe('starting and stopping the daemon', () => {
   });
 });
 
-describe('a stale daemon.json', () => {
+linuxOnlySuite('linux-flow')('a stale daemon.json', () => {
   const STARTED = '2026-12-21T14:32:00.000Z';
   const BOOT_AFTER = Date.parse('2026-12-21T23:31:00Z'), BOOT_BEFORE = Date.parse('2026-12-20T08:00:00Z');
   const RECORD = { pid: 4242, port: 7433, startedAt: STARTED, pidNamespace: 'pid:[1]' };
@@ -238,7 +240,7 @@ describe('a stale daemon.json', () => {
   });
 });
 
-describe('restore at boot', () => {
+linuxOnlySuite('linux-flow')('restore at boot', () => {
   it('is due once per boot id', () => {
     expect(restoreDue('abc\n', null)).toBe(true);
     expect(restoreDue('abc\n', 'old\n')).toBe(true);
@@ -247,7 +249,7 @@ describe('restore at boot', () => {
   });
 });
 
-describe('the guard before Ledge restarts itself', () => {
+linuxOnlySuite('linux-flow')('the guard before Ledge restarts itself', () => {
   const SERVICE_CG = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/ledge-daemon.service\n';
   const SCOPE_CG = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/openrig-daemon.service\n';
   const io = (cg: string | null) => ({

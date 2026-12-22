@@ -8,6 +8,7 @@ import { PrIcon } from '../forge/PrIcon';
 import { AlarmIcon } from '../routines/icons';
 import { noteClick } from '../workspace/intent';
 import '../styles/ide.css';
+import { isNative } from '../native/state';
 
 /** The IDE's activity bar (mockup `activity()`): the sidebar views, each badged with what waits in it (#40 D7: Projects the
  *  sessions, red for an approval, else amber for a question; Rigs OpenRig's open requests; « MR et PR », lot 8b, the open requests
@@ -35,7 +36,8 @@ export function ActivityBar({ layout, onLayout, onTab, activeTab, badge, prsFail
     <nav className="ide-activity" aria-label={t.ide.activityLabel} onClickCapture={e => noteClick(e.nativeEvent)}>
       {view('projects', SHELL_ICONS.files, t.ide.projects, mark)}
       {view('rigs', SHELL_ICONS.rig, t.ide.rigs, requestsBadge > 0 ? <span className="ide-badge amber">{requestsBadge}</span> : null)}
-      {view('prs', <PrIcon />, t.forge.view, prsFailing > 0 ? <span className="ide-badge">{prsFailing}</span> : null)}
+      {/* Windows without WSL: no PRs view yet (it needs `gh` as Linux finds it; docs/mockups/ledge-windows-native.md §7). */}
+      {!isNative() && view('prs', <PrIcon />, t.forge.view, prsFailing > 0 ? <span className="ide-badge">{prsFailing}</span> : null)}
       {view('routines', <AlarmIcon size={18} />, t.routines.view, routinesBadge > 0 ? <span className="ide-badge">{routinesBadge}</span> : null)}
       {view('tasks', SHELL_ICONS.tasks, t.ide.tasksView, tasksBadge > 0 ? <span className="ide-badge amber">{tasksBadge}</span> : null)}
       {tab(ATELIER_TAB, SHELL_ICONS.grid, t.ide.atelierTab)}

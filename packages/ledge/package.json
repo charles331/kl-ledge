@@ -3,13 +3,30 @@
   "version": "0.83.1",
   "description": "Follow and answer your WSL agent sessions (Claude Code, Codex, Cursor Agent) from the Ledge island on Windows.",
   "type": "module",
-  "bin": { "ledge": "dist/cli/index.js" },
-  "files": ["dist", "assets/ledge.ico", "assets/openrig", "LICENSE", "NOTICE"],
-  "engines": { "node": ">=22.13" },
-  "repository": { "type": "git", "url": "git+https://github.com/kl-ledge/ledge.git", "directory": "packages/ledge" },
+  "bin": {
+    "ledge": "dist/cli/index.js"
+  },
+  "files": [
+    "dist",
+    "assets/ledge.ico",
+    "assets/openrig",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kl-ledge/ledge.git",
+    "directory": "packages/ledge"
+  },
   "homepage": "https://github.com/kl-ledge/ledge#readme",
   "license": "Apache-2.0",
-  "publishConfig": { "access": "public", "provenance": true },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "dev": "tsx src/cli/index.ts",
     "build": "tsup",
@@ -22,6 +39,7 @@
     "jpeg-js": "^0.4.4",
     "pngjs": "^7.0.0",
     "react": "^19.3.1",
+    "smol-toml": "1.9.1",
     "string-width": "^8.3.0",
     "ws": "^8.23.3",
     "yaml": "2.9.1",

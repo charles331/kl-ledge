@@ -3,6 +3,10 @@ import { canManage, type DaemonClient, type DaemonError, type MachineState } fro
 import { adoptPlan, type Session } from '@ledge/protocol';
 import { useI18n } from '../i18n/lang';
 import { offersAdopt, requestAdopt } from '../session/adopt';
+import { onWindows } from '../native/agents';
+
+/** « Rattacher à Ledge » where the daemon takes it, never on native Windows yet (its snapshot announces `adopt`). */
+const adoptsOn = (d: { adopt?: boolean; platform?: string } | null | undefined): boolean => !!d?.adopt && !onWindows(d);
 
 export type ManageKind = 'end' | 'archive' | 'delete';
 
@@ -109,7 +113,7 @@ export function useSessionActions(o: { client: Pick<DaemonClient, 'send'>; sessi
     resume: id => sendOne('session.resume', id, s => !isLive(s)),
     restore: id => sendOne('session.restore', id, s => inArchive.has(s.id)),
     pending, confirm, cancel: () => setPending(null), allowed,
-    adoptable: s => !s.offline && !s.adopting && !!machines.find(x => x.id === s.machineId)?.daemon?.adopt && offersAdopt(adoptPlan(s)),
+    adoptable: s => !s.offline && !s.adopting && adoptsOn(machines.find(x => x.id === s.machineId)?.daemon) && offersAdopt(adoptPlan(s)),
     adopt: id => requestAdopt(client, id)
   };
 }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef } from 'react';
 import { useWindowSize, type Key } from 'ink';
 import type { DaemonClient, DaemonState, Fleet, MachineState } from '@ledge/fleet';
 import type { Projects, Session } from '@ledge/protocol';
@@ -79,8 +79,11 @@ export function useScreenKeys(handler: KeyHandler): void {
   }, [keys]);
 }
 
-/** While `on`, a field has the keyboard. */
+/**
+ * While `on`, a field has the keyboard. Set in the commit that draws or removes the field (a layout effect), not after it:
+ * a key typed as soon as a closed field is gone from the screen would otherwise still be taken for the field, and lost.
+ */
 export function useEditing(on: boolean): void {
   const { setEditing } = useTui();
-  useEffect(() => { setEditing(on); return () => setEditing(false); }, [on, setEditing]);
+  useLayoutEffect(() => { setEditing(on); return () => setEditing(false); }, [on, setEditing]);
 }

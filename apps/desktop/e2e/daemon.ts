@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus } from '@ledge/protocol';
+import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus, AgentStatus, InstallableTool } from '@ledge/protocol';
 
 /** How long a launched session stays `starting` in the fake daemon before it is `working`. */
 /** A routine's key as the fake daemon gives it: a digest of what « Activer » applies, as the real `routineKey` (not its bytes). */
@@ -61,6 +61,9 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
     /** The archive (give `daemon.openrigArchive` too): more ended cards. « Livré » and the archive split them, with the board's own
      *  delivered cards, at the machine's delay (1 day; `openrig.archiveAfter` changes it, `refuseDelay` refuses it). */
     archive?: { cards: BoardCard[]; missions?: Array<{ id: string; title: string }>; refuseDelay?: 'invalid' | 'not_saved' } };
+  /** Windows without WSL (docs/mockups/ledge-windows-native.md §4): what `agents.status` answers, and how an `agents.install`
+   *  ends (`hold`: never, the install still running); a successful one marks the agent found. Give `daemon.agents` too. */
+  agents?: { status: AgentStatus[]; install?: (tool: InstallableTool) => 'hold' | { ok: boolean; code: number | null; output?: string; version?: string } };
   forge?: { prs: PullRequest[]; /** Issue #3: the account's own requests no session follows. */ mine?: PullRequest[]; forges?: ForgeStatus[]; followed?: FollowedSession[]; details?: Record<string, Omit<PrDetail, 'pr'>>; logs?: Record<string, string>; commands?: Partial<Record<ForgeAction['kind'], string>>; /** An action refused, by kind: its code and message. */ actFails?: Partial<Record<ForgeAction['kind'], { code?: string; message: string }>> } } = {}) {
   const threads = new Map(Object.entries(extras.threads ?? {}).map(([id, items]) => [id, [...items]]));
   const sessions = new Map(initial.map(s => [s.id, s]));
@@ -92,6 +95,14 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
       let msg: ClientMessage;
       try { msg = JSON.parse(String(m)); } catch { return; }
       received.push(msg);
+      if (msg.type === 'agents.status' && extras.agents) ws.send(JSON.stringify({ type: 'agents.listing', requestId: msg.requestId, agents: extras.agents.status }));
+      if (msg.type === 'agents.install' && extras.agents) {
+        const end = extras.agents.install?.(msg.tool) ?? { ok: true, code: 0 };
+        if (end !== 'hold') {
+          if (end.ok) extras.agents.status = extras.agents.status.map(a => (a.tool === msg.tool ? { tool: a.tool, found: true, ...(end.version ? { version: end.version } : {}) } : a));
+          ws.send(JSON.stringify({ type: 'agents.installed', requestId: msg.requestId, tool: msg.tool, ok: end.ok, code: end.code, ...(end.output ? { output: end.output } : {}), ...(end.ok ? {} : { error: 'failed' }) }));
+        }
+      }
       if (msg.type === 'browser.watch') {
         const b = browsers.get(msg.id);
         ws.send(JSON.stringify({ type: 'browser.live', ...(b?.live ?? { id: msg.id, state: 'none', tabs: 0 }) }));

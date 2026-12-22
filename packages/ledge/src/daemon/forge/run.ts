@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { access, constants } from 'node:fs/promises';
-import { delimiter, join } from 'node:path';
+import { delimiter } from 'node:path';
+import { programIn } from '../../panes/resolve.js';
 import { repositoryId } from '../git.js';
 
 /**
@@ -51,7 +51,7 @@ export function execForge(env: () => Promise<NodeJS.ProcessEnv>, opts0: { maxOut
 export async function installedCli(cli: ForgeCli, env: NodeJS.ProcessEnv): Promise<boolean> {
   for (const dir of (env.PATH ?? '').split(delimiter)) {
     if (!dir) continue;
-    try { await access(join(dir, cli), constants.X_OK); return true; } catch { /* not in this folder */ }
+    if (await programIn(dir, cli)) return true;
   }
   return false;
 }

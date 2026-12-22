@@ -34,11 +34,17 @@ pub struct ShellsAvailable {
     pub git_bash: bool,
 }
 
-/// Asks WSL for its distribution (up to 3 s) and looks for the Windows shells.
+/// Asks WSL for its distribution (up to 3 s) and looks for the Windows shells. In native mode WSL is not offered.
 #[tauri::command]
-pub async fn shells_available() -> ShellsAvailable {
+pub async fn shells_available(n: State<'_, crate::native::Native>) -> Result<ShellsAvailable, ()> {
+    let native = n.is_native();
+    Ok(shells(native).await)
+}
+
+async fn shells(native: bool) -> ShellsAvailable {
     #[cfg(not(windows))]
     {
+        let _ = native;
         ShellsAvailable {
             wsl: None,
             powershell: false,
@@ -49,12 +55,16 @@ pub async fn shells_available() -> ShellsAvailable {
     #[cfg(windows)]
     {
         use ledge_native::shells::{locate, NativeShell};
-        tauri::async_runtime::spawn_blocking(|| {
+        tauri::async_runtime::spawn_blocking(move || {
             let env = |k: &str| std::env::var(k).ok();
             let exists = |p: &std::path::Path| p.is_file();
             let found = |s| locate(s, &env, &exists).is_some();
             ShellsAvailable {
-                wsl: ledge_native::shells::wsl_distro(),
+                wsl: if native {
+                    None
+                } else {
+                    ledge_native::shells::wsl_distro()
+                },
                 powershell: found(NativeShell::PowerShell),
                 cmd: found(NativeShell::Cmd),
                 git_bash: found(NativeShell::GitBash),
@@ -63,7 +73,7 @@ pub async fn shells_available() -> ShellsAvailable {
         })
         .await
         .unwrap_or(ShellsAvailable {
-            wsl: Some(String::new()),
+            wsl: (!native).then(String::new),
             powershell: false,
             cmd: false,
             git_bash: false,
@@ -72,7 +82,8 @@ pub async fn shells_available() -> ShellsAvailable {
 }
 
 /// Starts `argv` in WSL, or the Windows shell `native` names (then `argv` is ignored), sized `cols`×`rows`: the output goes to `on_data` as raw bytes, the exit code to `on_exit`
-/// (`null` once closed). Blocking: spawning `wsl.exe` waits on the system.
+/// (`null` once closed). Blocking: spawning `wsl.exe` waits on the system. In native mode (Windows without WSL) `argv` runs
+/// as is, its program an `.exe` found on the PATH (the SSH shell: `ssh …`), never through a shell.
 #[tauri::command]
 pub async fn pty_open(
     app: AppHandle,
@@ -101,6 +112,14 @@ pub async fn pty_open(
                     let (p, a, c) = locate(shell, &|k| std::env::var(k).ok(), &|p| p.is_file())
                         .ok_or("shell not installed")?;
                     (p.to_string_lossy().into_owned(), a, c)
+                }
+                None if app.state::<crate::native::Native>().is_native() => {
+                    let (first, rest) = argv.split_first().ok_or("no command")?;
+                    let path = std::env::var("PATH").unwrap_or_default();
+                    let program =
+                        ledge_native::native::resolve_program(first, &path, &|p| p.is_file())
+                            .ok_or("program not found")?;
+                    (program.to_string_lossy().into_owned(), rest.to_vec(), None)
                 }
                 None => (
                     "wsl.exe".to_string(),

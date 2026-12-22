@@ -1,4 +1,5 @@
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { renameRetry } from '../fs-retry.js';
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { ARCHIVE_AFTER_MS, DEFAULT_ARCHIVE_AFTER_MS } from '@ledge/protocol';
@@ -26,7 +27,7 @@ export function writeArchiveAfter(path: string, ms: number): Promise<void> {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     const tmp = `${path}.tmp`;
     await writeFile(tmp, JSON.stringify({ archiveAfterMs: ms }), { mode: 0o600 });
-    await rename(tmp, path);
+    await renameRetry(tmp, path);
   };
   const next = writing.then(write, write);
   writing = next.catch(() => undefined);

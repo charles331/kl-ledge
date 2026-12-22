@@ -53,14 +53,16 @@ export function groupByMission(chains: readonly ChainCard[], titles: ReadonlyMap
     const request = members.filter(m => m.request).sort((a, b) => a.request!.at.localeCompare(b.request!.at) || a.request!.id.localeCompare(b.request!.id))[0];
     const named = titles.get(mission) ?? request?.request;
     const by = deciding(members, request), partial = members.some(m => m.card.partial);
-    const { since, waitsOn, holder, stalledSince, sent } = by.card;
+    const { since, waitsOn, holder, stalledSince, sent, denied } = by.card;
     // A mission read in part may hide a task still open: it is never announced « Livré ».
     const unsure = partial && !members.some(m => m.open);
     const card: BoardCard = {
       id: named?.id ?? `mission:${mission}`, column: unsure ? 'waiting' : by.card.column, kind: unsure ? 'blocked' : by.card.kind, since, title: named?.title ?? tasks.get(mission) ?? mission, mission,
       asks: [...new Set([...members].sort(oldestFirst).flatMap(m => m.card.asks))], updates: 0,
       ...(waitsOn ? { waitsOn } : {}), ...(holder ? { holder } : {}), ...(stalledSince ? { stalledSince } : {}),
-      ...(named?.to ? { lead: named.to } : {}), ...(by.row ? { row: by.row } : {}), ...(partial ? { partial: true } : {}), ...(sent ? { sent } : {})
+      ...(named?.to ? { lead: named.to } : {}), ...(by.row ? { row: by.row } : {}), ...(partial ? { partial: true } : {}), ...(sent ? { sent } : {}),
+      // #196: a refusal is its own chain's, so it is shown once that chain speaks, with its holder.
+      ...(denied ? { denied } : {})
     };
     return { card, ids: new Set(members.flatMap(m => [...m.ids])), members };
   });

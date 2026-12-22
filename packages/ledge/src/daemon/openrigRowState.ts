@@ -1,4 +1,4 @@
-import { roleOf, type BoardCard, type BoardColumn, type BoardKind, type HumanAsk, type RigSeat } from '@ledge/protocol';
+import { roleOf, type BoardCard, type BoardColumn, type BoardDenied, type BoardKind, type HumanAsk, type RigSeat } from '@ledge/protocol';
 import { ENDS, externalText, handedOn, isExternal, isOpen, isPerson, isSweep, obj, oneLine, sinceOf, str, titleOf, type Json, type QueueReader } from './openrigMissions.js';
 
 /**
@@ -67,6 +67,7 @@ export interface PlaceContext {
   node: (seat: string) => RigSeat | undefined;
   /** When the seat was last seen at work, 0 when it never was. */ seenWorking: (seat: string) => number;
   isPermission: (a: HumanAsk) => boolean;
+  /** #196: the auto-mode refusal a seat stopped on, by the row it is working on. */ denied: ReadonlyMap<string, BoardDenied>;
 }
 
 /** An open row's place. `mine`: the asks of the person it waits on; `oldestFirst`: they are answered in that order (a mission's, #217). */
@@ -79,6 +80,9 @@ export async function placeOf(row: Json, mine: readonly HumanAsk[], oldestFirst:
     return { column: 'mine', kind: mine.some(x.isPermission) ? 'permission' : mine.some(m => m.goalId) ? 'team_choice' : 'question', since: a.createdAt,
       waitsOn: { kind: 'question', text: askText(a), qitemId: a.id, at: a.createdAt } };
   }
+  // #196: what an older reader shows is `<tool> : <action>` on one line; the whole action is the refusal's own.
+  const denied = x.denied.get(idOf(row));
+  if (denied) return { column: 'mine', kind: 'permission', since: denied.at, waitsOn: { kind: 'question', text: oneLine(`${denied.tool} : ${denied.text}`), at: denied.at } };
   const entered = async (): Promise<Pick<Place, 'since' | 'partial'>> => {
     const steps = await x.q.journal(row);
     return { since: sinceOf(row, steps ?? []), ...(steps ? {} : { partial: true as const }) };

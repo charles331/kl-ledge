@@ -13,6 +13,7 @@ import { Store } from '../src/daemon/store.js';
 import { startServer, type ServerHandle } from '../src/daemon/server.js';
 import { connect } from '../src/client.js';
 import { killTestServer, until } from './helpers.js';
+import { linuxOnlySuite } from './platform.js';
 
 // 2026-11-05: Ledge's tmux server was started by `ledge claude` from the seat advisor-lead@kernel, so its global
 // environment kept OPENRIG_SESSION_NAME; every agent launched from Ledge took itself for that seat, the Atelier's
@@ -36,7 +37,7 @@ const seen = async (file: string) => { await until(() => existsSync(file)); retu
 const launch = (name: string, env: NodeJS.ProcessEnv, cwd = dir) =>
   spawnSession({ tool: 'claude', args: [], command: agent(join(dir, `${name}.seat`)), cwd, tmux, taken: { names: [], ids: [] }, env, name });
 
-describe('a seat\'s identity on a launched agent', () => {
+linuxOnlySuite('tmux')('a seat\'s identity on a launched agent', () => {
   it('an agent Ledge launches does not take the seat of whoever started the tmux server', async () => {
     serverFromSeat();
     const s = await launch('Max', clean());
@@ -71,7 +72,7 @@ describe('a seat\'s identity on a launched agent', () => {
   });
 });
 
-describe('the Atelier with the server started from a seat (regression, 2026-11-05)', () => {
+linuxOnlySuite('tmux')('the Atelier with the server started from a seat (regression, 2026-11-05)', () => {
   let srv: ServerHandle | undefined;
   afterEach(async () => { await srv?.close(); srv = undefined; });
   it('the agent launched in a project folder sits at its project\'s table, not as a seat; the counter and both views agree', async () => {

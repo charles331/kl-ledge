@@ -258,6 +258,20 @@ describe('multi-machine connections', () => {
     expect(got.filter(m => m.type === 'folder.listing').at(-1)).toEqual({ type: 'folder.listing', requestId: 'f2', path: '/x', parent: null, entries: [], error: 'offline' });
     expect(server.sent).toEqual([{ type: 'folder.list', path: '/w', requestId: 'f1' }]);
   });
+  it('an agents.install in flight when the local daemon drops is answered failed, its outcome said unknown; agents.* go to local only', () => {
+    const { client, local, server, got } = setup();
+    client.send({ type: 'agents.install', requestId: 'i1', tool: 'codex' });
+    expect(local.sent).toContainEqual({ type: 'agents.install', requestId: 'i1', tool: 'codex' });
+    expect(server.sent.some(m => m.type === 'agents.install')).toBe(false);
+    server.emit({ type: 'agents.installed', requestId: 'i1', tool: 'codex', ok: true });
+    expect(got.filter(m => m.type === 'agents.installed')).toEqual([]);
+    local.set('unreachable');
+    const answered = got.filter(m => m.type === 'agents.installed');
+    expect(answered).toHaveLength(1);
+    expect(answered[0]).toMatchObject({ type: 'agents.installed', requestId: 'i1', tool: 'codex', ok: false, error: 'failed' });
+    expect((answered[0] as { output: string }).output).toMatch(/unknown/);
+  });
+
   it('a machine refusing folder.list answers the pending request with the daemon error text', () => {
     const { client, server, got } = setup();
     client.send({ type: 'folder.list', path: '/w', machineId: 'server', requestId: 'f1' });
@@ -310,6 +324,13 @@ describe('multi-machine connections', () => {
     server.emit({ type: 'folder.listing', path: '/', parent: null, entries: ['w'], error: 'already exists: w' });
     expect(got.filter(m => m.type === 'folder.listing' && m.requestId === 'c2')).toEqual([{ type: 'folder.listing', requestId: 'c2', path: '/', parent: null, entries: ['w'], error: 'already exists: w' }]);
   });
+  it('a created Windows folder is matched to its answer in another spelling (untagged answer of an older daemon)', () => {
+    const { client, server, got } = setup();
+    client.send({ type: 'folder.create', parent: 'C:\\w', name: 'new', machineId: 'server', requestId: 'cw' });
+    server.emit({ type: 'folder.listing', path: 'c:\\W\\New', parent: 'C:\\w', entries: [] });
+    expect(got.filter(m => m.type === 'folder.listing' && m.requestId === 'cw')).toHaveLength(1);
+  });
+
   it('a folder.list without requestId keeps the old behaviour: the selected machine, relayed only from it', () => {
     const { client, local, server, got } = setup();
     client.send({ type: 'folder.list', path: '/w' });

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { CURSOR_USAGE_URL, parseCursorUsage, readCursorToken } from '../src/daemon/usage/cursor.js';
+import { posixPath } from './platform.js';
 
-const files = (m: Record<string, string>) => async (p: string) => { if (p in m) return m[p]!; throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
+const files = (m: Record<string, string>) => async (raw: string) => { const p = posixPath(raw); if (p in m) return m[p]!; throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
 const NOW = Date.parse('2026-11-07T12:00:00.000Z');
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const jwt = (payload: Record<string, unknown>) => `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64(payload)}.sig`;

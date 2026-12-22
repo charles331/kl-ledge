@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { ensureLedgeDir } from '../src/paths.js';
 import { realTmux, wslgDisplayEnv, WSLG_DIR, WSLG_WAYLAND, WSLG_X11, type runFile } from '../src/tmux.js';
 import { killTestServer, until } from './helpers.js';
+import { linuxOnly } from './platform.js';
 
 beforeEach(async () => {
   process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-'));
@@ -53,7 +54,7 @@ describe('WSLg display for the panes', () => {
     expect(script).not.toContain('XDG_RUNTIME_DIR');
   });
 
-  it('a pane started on a real tmux server has it, though the server itself has none', async () => {
+  linuxOnly('tmux')('a pane started on a real tmux server has it, though the server itself has none', async () => {
     const socket = `ledge-wslg-${process.pid}`;
     const out = join(mkdtempSync(join(tmpdir(), 'ledge-wslg-')), 'env');
     const tmux = realTmux(socket, { scope: async () => false, display: env => wslgDisplayEnv(env, both, ME) });

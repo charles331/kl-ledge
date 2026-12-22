@@ -591,3 +591,5 @@ body.ide-popout > .dv-popout-window { flex: 1 1 auto; min-height: 0; position: r
 
 /* Issue #9: « Signaler », the flag alone before the panel toggles, at their size (docs/mockups/ledge-report.html, card 1). */
 .ide-toggles-sep { width: 1px; height: 16px; margin: 4px 4px 0; background: var(--border); }
+/* Windows without WSL: « L’installer » in the launch form's alert opens the Agents card (docs/mockups/ledge-windows-native.md §5). */
+.launch-modal-install { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }

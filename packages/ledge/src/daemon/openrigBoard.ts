@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ARCHIVE_PAGE, backgroundOf, BoardColumnSchema, daemonDown, DEFAULT_ARCHIVE_AFTER_MS, isArchived, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type BoardCard, type BoardColumn, type BoardKind, type HumanAsk, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigState, type RigSeat, type Session } from '@ledge/protocol';
+import { ARCHIVE_PAGE, backgroundOf, BoardColumnSchema, daemonDown, DEFAULT_ARCHIVE_AFTER_MS, isArchived, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type BoardCard, type BoardColumn, type BoardDenied, type BoardDeniedAction, type BoardKind, type HumanAsk, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigState, type RigSeat, type Session, type ThreadItem } from '@ledge/protocol';
 import type { GateEnvelope } from './openrigGate.js';
 import { PERSON } from './openrigGoals.js';
 import type { RigHttp } from './openrigHuman.js';
@@ -61,6 +61,7 @@ export interface BoardDeps {
   /** Issue #1: whether the seat, at its prompt, still has work in the background (subagents, background commands), as the Rigs view's
    *  hollow blue dot says. Such a seat is working: its card is « En cours », never « Lâchée ». */ background?: (seat: string) => boolean;
   /** What the daemon already knows of a pull or merge request a row names (#217); nothing is asked of a forge. */ proofState?: ProofStateOf;
+  /** #196: the auto-mode refusal the seat's last turn stopped on (`deniedOf`), if any. */ denied?: (seat: string) => BoardDenied | undefined;
   /** When the person last opened the card (ISO): only update envelopes received after it count. Undefined: never opened. A time,
    *  not a count, so the journal keeping only its last envelopes never hides a new one. */ seen: (cardId: string) => string | undefined;
 }
@@ -107,6 +108,31 @@ const OPEN = new Set(['pending', 'in-progress', 'blocked']);
  *  as the Rigs view's hollow blue dot says: one of its Ledge sessions, not archived, at rest, with such work. */
 export const restingWithWork = (sessions: readonly Session[], seat: string): boolean =>
   sessions.some(s => s.rig?.seat === seat && !isArchived(s) && s.state === 'idle' && !!backgroundOf(s));
+
+/** #196: how many refusals before the last one a card keeps (the drawer folds them). */
+export const EARLIER_MAX = 10;
+/** #196: thread items that show the agent went on working after a refusal: it ran something else, started a subagent or wrote to a peer. */
+const WORK_ITEMS = new Set<ThreadItem['kind']>(['tool', 'shell', 'helper', 'sent']);
+const refusal = (i: ThreadItem): BoardDeniedAction => {
+  const p = i as Extract<ThreadItem, { kind: 'permission' }>;
+  return { tool: p.tool, text: p.text, ...(p.reason ? { reason: p.reason } : {}), at: p.at };
+};
+/**
+ * #196 (docs/mockups/ledge-openrig-auto-denied.md): the auto-mode refusal a seat's last turn stopped on, read from its Ledge session's
+ * thread. Its session (the one last active, not archived) is at rest, its last turn (the items since its last prompt, its subagents'
+ * own left out) had Claude Code's auto mode refuse an action, and nothing ran after the last refusal: the seat did not work around it.
+ * A new prompt starts a new turn, so a seat told what to do (or that went on by itself) has no refusal to show.
+ */
+export function deniedOf(sessions: readonly Session[], items: (id: string) => readonly ThreadItem[], seat: string): BoardDenied | undefined {
+  const s = sessions.filter(x => x.rig?.seat === seat && !isArchived(x)).sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))[0];
+  if (!s || s.state !== 'idle') return undefined;
+  const all = items(s.id);
+  const turn = all.slice(all.findLastIndex(i => i.kind === 'prompt' && !i.helperId) + 1).filter(i => !i.helperId);
+  const last = turn.findLastIndex(i => i.kind === 'permission' && i.auto === true && i.decision === 'deny');
+  if (last < 0 || turn.slice(last + 1).some(i => WORK_ITEMS.has(i.kind))) return undefined;
+  const earlier = turn.slice(0, last).filter(i => i.kind === 'permission' && i.auto === true && i.decision === 'deny').slice(-EARLIER_MAX).map(refusal);
+  return { ...refusal(turn[last]!), ...(earlier.length ? { earlier } : {}) };
+}
 
 /**
  * The rows a chain delegated its work to, read with `q`: `follow` goes down the open delegations (each through its own handoffs) to the
@@ -310,6 +336,21 @@ export function createBoard(deps: BoardDeps): BoardService {
     const stopAt = (b: Json): boolean => toPerson(b) || (inside(b.destinationSession) && b.destinationSession !== operator);
     return { operator, chainOf, follow, bySeat };
   };
+
+  /** #196: the refusals of the auto mode, by the row each seat is working on (claimed or in progress, not parked on a wait), when that
+   *  row has not moved since: a row that moved on after it says the seat went on without it. What the person sent the seat since is on
+   *  its way: the refusal is not theirs to settle again until that act lapses (#217). */
+  const refusalsOn = (seats: Iterable<string>, open: readonly Json[]): Map<string, BoardDenied> => {
+    const out = new Map<string, BoardDenied>();
+    if (!deps.denied) return out;
+    const work = workBySeat(open.filter(r => str(r.state) !== 'blocked')), acts = sent.standing();
+    for (const seat of seats) {
+      const d = deps.denied(seat), on = d && work.get(seat);
+      if (!d || !on || acts.some(a => a.sent.seat === seat && ms(a.sent.at) > ms(d.at))) continue;
+      if (ms(d.at) > Math.max(ms(str(obj(obj(on.waiting).lastMeaningfulChange).at)), ms(str(on.tsUpdated)))) out.set(idOf(on), d);
+    }
+    return out;
+  };
   type Scope = Pick<ReturnType<typeof scopeOf>, 'chainOf' | 'follow'>;
 
   /**
@@ -484,10 +525,10 @@ export function createBoard(deps: BoardDeps): BoardService {
       const on = work.get(a.from.seat);
       if (on) permissionsOn.set(idOf(on), [...(permissionsOn.get(idOf(on)) ?? []), a]);
     }
-    const places: PlaceContext = { q, now: t, node: seat => seats.get(seat), seenWorking: seat => seenWorking.get(seat) ?? 0, isPermission };
     // What the person sent, less what this read shows settled.
     const saw = { q, now: t, open, rows: listed.values(), working, observedAt: ms(st.at) || t };
     await sent.check(saw);
+    const places: PlaceContext = { q, now: t, node: seat => seats.get(seat), seenWorking: seat => seenWorking.get(seat) ?? 0, isPermission, denied: refusalsOn(seats.keys(), open) };
     const askPlaces = new Map<string, AskPlace>();
 
     const cards = new Map<string, ChainCard & { updated?: number; roots?: string[]; path?: string[]; own?: Set<string> }>();
@@ -546,7 +587,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       const mine = [...new Set([...openAsks.filter(a => ids.has(a.id) || a.id === blockedOn), ...(permissionsOn.get(str(last.qitemId) ?? '') ?? [])])];
       // A mission's questions are answered one after the other, the oldest first (#217).
       const { column, kind, since, waitsOn, stalledSince, partial: placePartial } = await placeOf(last, mine, !!mission, places);
-      const cardPartial = !whole || followPartial || placePartial;
+      const cardPartial = !whole || followPartial || placePartial, denied = places.denied.get(idOf(last));
       for (const x of mine) {
         attached.add(x.id);
         // The row that waited must move again, so its holder is the seat to watch, whoever asked; a chain that ends at the person has none.
@@ -558,7 +599,7 @@ export function createBoard(deps: BoardDeps): BoardService {
         ...(mission ? { mission } : {}), ...(waitsOn ? { waitsOn } : {}),
         ...(isPerson(dest) ? {} : { holder: holderOf(dest, seats.get(dest)) }),
         ...(stalledSince ? { stalledSince } : {}), ...(cardPartial ? { partial: true } : {}),
-        ...(loose ? { loose: true as const } : {})
+        ...(loose ? { loose: true as const } : {}), ...(denied ? { denied } : {})
       };
       // Two open rows of one chain (a handoff made twice, or the request and the row it waits on): the one changed last speaks for it,
       // the deepest delegation first.
@@ -778,10 +819,11 @@ export function createBoard(deps: BoardDeps): BoardService {
     const holding = new Set([...work.values()].filter(r => OPEN.has(str(r.state) ?? '')).map(r => str(r.destinationSession)));
     const permissions = new Set<string>();
     for (const a of openAsks) if (holding.has(a.from.seat) && isPermissionAsk(a.questions, await q.row(a.id))) permissions.add(a.id);
-    const open = permissions.size ? await q.list('/api/queue/list?state=pending,in-progress,blocked') : [];
+    const open = permissions.size || [...holding].some(seat => seat && deps.denied?.(seat)) ? await q.list('/api/queue/list?state=pending,in-progress,blocked') : [];
     if (!open) partial = true;
     const busy = workBySeat(open ?? []);
-    const places: PlaceContext = { q, now: now(), node: seat => seats.get(seat), seenWorking: seat => seenWorking.get(seat) ?? 0, isPermission: a => permissions.has(a.id) };
+    const places: PlaceContext = { q, now: now(), node: seat => seats.get(seat), seenWorking: seat => seenWorking.get(seat) ?? 0, isPermission: a => permissions.has(a.id),
+      denied: refusalsOn([...holding].filter((s): s is string => !!s), open ?? []) };
     const acts = sent.standing();
     const { tasks, partial: tasksPartial } = await tasksOf({
       rows: work, q,

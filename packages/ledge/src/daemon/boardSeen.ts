@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { renameRetry } from '../fs-retry.js';
 import { dirname } from 'node:path';
 
 /**
@@ -29,7 +30,7 @@ export function writeSeen(path: string, seen: Map<string, string>): Promise<void
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     const tmp = `${path}.tmp`;
     await writeFile(tmp, JSON.stringify(Object.fromEntries(kept)), { mode: 0o600 });
-    await rename(tmp, path);
+    await renameRetry(tmp, path);
   };
   const next = writing.then(write, write);
   writing = next.catch(() => undefined);

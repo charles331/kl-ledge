@@ -1,6 +1,7 @@
 // The agent processes of « Rattacher à Ledge » (spec 2026-12-01 rattacher §4–§5): whether one still runs, whether a pane holds
 // it, and how it is stopped. Every read goes through /proc and checks the process's start, so a pid the system gave to
-// another process since is never taken for the agent, nor signalled.
+// another process since is never taken for the agent, nor signalled. On native Windows no hook reports where its agent
+// runs (agentWhere), so no session has a `where` and these reads are never asked.
 import type { AgentWhere } from '@ledge/protocol';
 import { procStat, type ProcRead } from '../cli/where.js';
 import { readFileSync } from 'node:fs';

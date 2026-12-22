@@ -345,6 +345,51 @@ export const fr = {
   },
   foot: { sessions: 'Sessions locales et SSH', islandOn: 'Île active', islandOff: 'Île masquée', islandTitle: 'Réglages de l’île' },
   /** Ledge Desktop finds no daemon token in WSL: `{name}` holes are filled with code (the distro, the user, a command). */
+  /** Windows without WSL, where Ledge Desktop runs Ledge on this PC (docs/mockups/ledge-windows-native.md, approved 2026-12-22). */
+  native: {
+    start: {
+      title: 'Ledge démarre sur ce PC',
+      body: 'Au premier lancement, Ledge Desktop prépare Ledge, Node et Git dans ton dossier utilisateur. Cela peut prendre une minute.'
+    },
+    down: {
+      title: 'Ledge s’est arrêté sur ce PC',
+      body: (s: number) => `Ledge Desktop le relance dans ${s} s. Tes sessions continuent : elles ne dépendent pas de lui.`,
+      now: 'Relancer maintenant',
+      log: 'Le détail est dans le journal :'
+    },
+    restarted: 'Ledge a redémarré sur ce PC. Tes sessions ont continué.',
+    agents: {
+      title: 'Agents',
+      hint: 'Claude Code et Codex sur ce PC, installés dans ton compte, sans droits administrateur.',
+      found: (v: string) => `Installé · ${v}`,
+      notInstalled: 'Non installé',
+      install: 'Installer',
+      installing: 'Installation…',
+      installed: (n: string) => `${n} est installé. Au premier lancement, connecte-toi dans le terminal de la session.`,
+      failed: (n: string, code: number) => `L’installation de ${n} a échoué (code ${code}).`,
+      manual: 'Pour l’installer toi-même, lance dans PowerShell :',
+      retry: 'Réessayer',
+      npmTag: 'Version npm',
+      npm: (n: string) => `Ledge ne peut pas lancer le ${n} installé avec npm. « Installer » ajoute la version officielle, sans toucher à celle de npm.`
+    },
+    launch: {
+      missing: (n: string) => `${n} n’est pas installé sur ce PC.`,
+      goInstall: 'L’installer',
+      npm: (n: string) => `Ledge ne peut pas lancer le ${n} installé avec npm.`
+    },
+    machine: 'Ce PC',
+    /** What says WSL elsewhere, as Windows without WSL says it (the mockup's swaps; applied by i18n/messages.ts). */
+    wording: {
+      noteLead: 'Ledge rejoint vos serveurs par SSH, depuis ce PC. ',
+      localKind: 'Local · Windows',
+      aliasHint: 'Nom d’un bloc Host de %USERPROFILE%\\.ssh\\config.',
+      aliasWorks: 'L’alias fonctionne depuis ce PC, sans mot de passe.',
+      alias: 'Alias introuvable. Ajoutez un bloc Host pour cet alias dans %USERPROFILE%\\.ssh\\config.',
+      key: 'La clé SSH est refusée. Vérifiez IdentityFile pour cet alias dans %USERPROFILE%\\.ssh\\config.',
+      hostKey: 'La clé du serveur n’est pas encore approuvée. Connectez-vous une fois depuis ce PC avec ssh et cet alias.',
+      terminal: 'windows'
+    }
+  },
   daemonNotFound: {
     root: {
       title: 'Ledge Desktop ouvre WSL en root',
@@ -1911,6 +1956,20 @@ export const fr = {
         defaultPerson: 'ledge · personne par défaut',
         coordinator: 'coordinateur', handling: (n: number) => `répartit ${n} ${n > 1 ? 'demandes' : 'demande'}`, coordinatorName: 'Ledge',
         write: 'Écrire à Ledge', hideDelivered: 'Masquer les livrées', newRequest: '+ Nouvelle demande',
+        /** #196: the « Autorisation » Ledge raises when Claude Code's auto mode refused a seat's action (docs/mockups/ledge-openrig-auto-denied.md,
+         *  board-auto-denied/words.ts). « Le mode auto a refusé » and « Raison : » are the session thread's `autoDenied`. */
+        denied: {
+          mark: 'mode auto',
+          markTitle: 'Levée par Ledge : le mode auto de Claude Code a refusé une action, et le siège attend.',
+          refused: 'Le mode auto a refusé',
+          reason: (r: string) => `Raison : ${r}`,
+          noAsk: (who: string) => `${who} ne t’a rien demandé : son tour s’est arrêté sur ce refus, et sa tâche n’a pas avancé depuis.`,
+          open: (who: string) => `Ouvrir la session de ${who}`,
+          openNote: 'Son terminal : tu y accordes l’action, ou tu lui dis de faire autrement.',
+          noSession: (who: string, sayNow: string) => `Ledge ne voit pas la session de ${who} sur cette machine. Écris-lui ci-dessous : « ${sayNow} » tape ton message dans son terminal.`,
+          more: (n: number) => `+${n} ${n > 1 ? 'autres refus' : 'autre refus'} avant`,
+          less: 'Masquer les refus d’avant'
+        },
         /** The archive of delivered tasks (docs/mockups/ledge-openrig-board-archive.md, « Textes »). */
         archive: {
           button: 'Archives', back: '← Tableau', title: 'Archives',

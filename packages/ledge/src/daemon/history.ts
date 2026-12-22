@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs';
-import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { renameRetry } from '../fs-retry.js';
 import { join } from 'node:path';
 import { parseRigPrompt, rigCommand, rigCommandResult, rigKey, type RigBlock, type RigCommand, type RigInfo } from '@ledge/protocol';
 import type { AttachmentRef, DecidedBy, NoticeItem, PeerHeld, ReceivedItem, SentItem, SessionEvent, ShellItem, Task, TaskTransmission, ThreadItem, Tool, ToolItem } from '@ledge/protocol';
@@ -165,7 +166,7 @@ export class History {
     this.marked.add(id);
     const marks = { stopped: this.stopped.get(id) ?? null, reconciled: this.reconciled.get(id) ?? null };
     const file = join(this.dir, `${id}.turn.json`); const tmp = `${file}.tmp`;
-    this.writes = this.writes.then(() => mkdir(this.dir, { recursive: true })).then(() => writeFile(tmp, JSON.stringify(marks))).then(() => rename(tmp, file))
+    this.writes = this.writes.then(() => mkdir(this.dir, { recursive: true })).then(() => writeFile(tmp, JSON.stringify(marks))).then(() => renameRetry(tmp, file))
       .catch(e => log(`turn markers not written for ${id}: ${(e as Error).message}`));
   }
 
@@ -670,7 +671,7 @@ export class History {
   private compact(id: string, items: ThreadItem[]): void {
     const file = join(this.dir, `${id}.jsonl`); const tmp = `${file}.tmp`;
     const text = items.map(it => JSON.stringify(it) + '\n').join('');
-    this.writes = this.writes.then(() => writeFile(tmp, text)).then(() => rename(tmp, file)).catch(e => log(`history not compacted for ${id}: ${(e as Error).message}`));
+    this.writes = this.writes.then(() => writeFile(tmp, text)).then(() => renameRetry(tmp, file)).catch(e => log(`history not compacted for ${id}: ${(e as Error).message}`));
   }
 
   private put(id: string, item: ThreadItem): ThreadItem {

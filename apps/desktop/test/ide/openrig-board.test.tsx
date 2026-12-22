@@ -1601,3 +1601,95 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
     });
   });
 });
+
+describe('the « Autorisation » raised by an auto-mode refusal (#196, docs/mockups/ledge-openrig-auto-denied.md)', () => {
+  const CMD = 'rm -rf apps/relay/dist && pnpm --filter @paradow/ledge-relay build';
+  const DENIED = card('d1', { column: 'mine', kind: 'permission', title: 'Relais : build propre', holder: { seat: 'dev-back@ledge-dev', activity: 'idle' },
+    waitsOn: { kind: 'question', text: `Bash : ${CMD}` },
+    denied: { tool: 'Bash', text: CMD, reason: 'Deleting build output outside the task scope', at: ago(2),
+      earlier: [{ tool: 'Bash', text: 'rm -rf dist', at: ago(5) }, { tool: 'Edit', text: 'apps/relay/package.json', reason: 'Protected file', at: ago(4) }] } });
+  const SEAT = { id: 'sess-back', name: 'dev-back', tool: 'claude', cwd: '/w', title: 'dev-back', tmuxSession: 'dev-back@ledge-dev', rig: { seat: 'dev-back@ledge-dev' }, state: 'idle', helpers: [], startedAt: ago(30), lastActivityAt: ago(2), source: 'openrig' };
+  const view = (f: ReturnType<typeof fake>, dispatch: ReturnType<typeof vi.fn>, o: { sessions?: unknown[]; asks?: HumanAsk[]; lang?: 'fr' | 'en' } = {}) => render(
+    <LangProvider lang={o.lang ?? 'fr'}><OpenRigView client={f.client} machines={[machine()]} machine="local" section="missions" sessions={(o.sessions ?? []) as never}
+      asks={(o.asks ?? []).map(a => ({ ...a, machineId: 'local' }))} output={[]} dispatch={dispatch as never} onTab={vi.fn()} onLaunch={vi.fn()}
+      answer={vi.fn(async () => ({ ok: true, outcome: 'answered' })) as never} /></LangProvider>);
+
+  it('the card: « Autorisation » with the « mode auto » mark, the tool and the whole action (cut by CSS only), the reason', () => {
+    const f = fake(); view(f, vi.fn()); f.board([DENIED, QUESTION]);
+    const c = cardOf('Relais : build propre');
+    expect(c).toHaveClass('dn');
+    expect(c).toHaveTextContent('Autorisation');
+    expect(within(c).getByTitle(/Levée par Ledge/)).toHaveTextContent('mode auto');
+    expect(within(c).getByText(CMD).tagName).toBe('CODE');
+    expect(within(c).getByTitle(`Bash · ${CMD}`)).toBeTruthy();
+    expect(c).toHaveTextContent('Raison : Deleting build output outside the task scope');
+    // A seat-raised card has no mark.
+    expect(cardOf('Miniatures au premier scan')).not.toHaveTextContent('mode auto');
+  });
+  it('the seat also asked: its ask leads, with no mark; the drawer shows the refusal above the ask, without « ne t’a rien demandé »', async () => {
+    const f = fake();
+    const both = { ...DENIED, kind: 'permission' as const, asks: ['ask-1'], waitsOn: { kind: 'question' as const, text: 'Puis-je vider dist ?', qitemId: 'ask-1' } };
+    view(f, vi.fn(), { asks: [ask('ask-1', { kind: 'permission' as never, questions: [{ id: 'q1', question: 'Puis-je vider dist ?', options: [{ id: 'yes', label: 'Oui', recommended: false }], answer: null }] })] });
+    f.board([both]);
+    const c = cardOf('Relais : build propre');
+    expect(c).not.toHaveClass('dn');
+    expect(c).not.toHaveTextContent('mode auto');
+    expect(c).toHaveTextContent('Puis-je vider dist ?');
+    await userEvent.click(hitOf('Relais : build propre'));
+    const drawer = screen.getByRole('complementary', { name: /Relais/ });
+    expect(drawer).toHaveTextContent('Le mode auto a refusé');
+    expect(drawer).not.toHaveTextContent('ne t’a rien demandé');
+    const block = drawer.querySelector('.dn-block')!, theAsk = drawer.querySelector('.orb-ask')!;
+    expect(block.compareDocumentPosition(theAsk) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(theAsk as HTMLElement).getByRole('button', { name: 'Oui' })).toBeTruthy();
+  });
+  it('the drawer: the whole action, the earlier refusals folded, the seat asked nothing, its session opens; the write bar starts on that seat', async () => {
+    const f = fake(), dispatch = vi.fn(); view(f, dispatch, { sessions: [SEAT] }); f.board([DENIED]);
+    await userEvent.click(hitOf('Relais : build propre'));
+    const drawer = screen.getByRole('complementary', { name: /Relais/ });
+    expect(within(drawer).getByText(CMD).tagName).toBe('PRE');
+    expect(drawer).toHaveTextContent('dev-back ne t’a rien demandé : son tour s’est arrêté sur ce refus');
+    expect(drawer).not.toHaveTextContent('rm -rf dist');
+    await userEvent.click(within(drawer).getByRole('button', { name: '+2 autres refus avant' }));
+    expect(drawer).toHaveTextContent('rm -rf dist');
+    expect(drawer).toHaveTextContent('Raison : Protected file');
+    expect(within(drawer).getByRole('button', { name: 'Masquer les refus d’avant' })).toHaveAttribute('aria-expanded', 'true');
+    expect(drawer).toHaveTextContent('Son terminal : tu y accordes l’action, ou tu lui dis de faire autrement.');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Ouvrir la session de dev-back' }));
+    expect(dispatch).toHaveBeenCalledWith({ type: 'open', id: 'sess-back' });
+    // The seat is at rest on its refusal: the write bar speaks to it first.
+    expect(within(drawer).getByRole('combobox', { name: 'Destinataire' })).toHaveValue('dev-back@ledge-dev');
+    // It is no request on the screen, and nothing here gives an agreement.
+    expect(drawer).not.toHaveTextContent('La commande exacte n’est pas connue ici');
+    expect(within(drawer).queryByRole('button', { name: 'Autoriser une fois' })).toBeNull();
+  });
+  it('Ledge doesn’t see the seat’s session: the button is greyed and says to write below', async () => {
+    const f = fake(); view(f, vi.fn()); f.board([DENIED]);
+    await userEvent.click(hitOf('Relais : build propre'));
+    const drawer = screen.getByRole('complementary', { name: /Relais/ });
+    expect(within(drawer).getByRole('button', { name: 'Ouvrir la session de dev-back' })).toBeDisabled();
+    expect(drawer).toHaveTextContent('Ledge ne voit pas la session de dev-back sur cette machine. Écris-lui ci-dessous : « Envoyer » tape ton message dans son terminal.');
+  });
+  it('a refusal older than the question of another task: both are in view, the card keeps its mark', async () => {
+    const f = fake();
+    view(f, vi.fn(), { sessions: [SEAT], asks: [ask('ask-1')] });
+    f.board([{ ...DENIED, mission: 'hold-lot-1', asks: ['ask-1'] }]);
+    expect(cardOf('Relais : build propre')).toHaveTextContent('mode auto');
+    await userEvent.click(hitOf('Relais : build propre'));
+    const drawer = screen.getByRole('complementary', { name: /Relais/ });
+    expect([...drawer.querySelectorAll('.orb-need')].map(n => n.classList.contains('dn-block'))).toEqual([true, false]);
+    expect(drawer).toHaveTextContent('dev-back ne t’a rien demandé');
+    expect(within(drawer).getByRole('button', { name: 'Fusionner' })).toBeTruthy();
+  });
+  it('English', async () => {
+    const f = fake(); view(f, vi.fn(), { lang: 'en' }); f.board([{ ...DENIED, denied: { ...DENIED.denied!, earlier: [DENIED.denied!.earlier![0]!] } }]);
+    const c = document.querySelector<HTMLElement>('[data-card=d1]')!;
+    expect(within(c).getByTitle(/Raised by Ledge/)).toHaveTextContent('auto mode');
+    expect(c).toHaveTextContent('Reason: Deleting build output');
+    await userEvent.click(within(c).getByRole('button', { name: /build propre/ }));
+    const drawer = screen.getByRole('complementary', { name: /Relais/ });
+    expect(drawer).toHaveTextContent('Auto mode refused');
+    expect(within(drawer).getByRole('button', { name: '+1 earlier refusal' })).toBeTruthy();
+    expect(drawer).toHaveTextContent('dev-back asked you nothing');
+  });
+});

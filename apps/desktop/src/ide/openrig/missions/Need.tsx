@@ -8,6 +8,7 @@ import { endOf } from '../../../asks/model';
 import { useI18n } from '../../../i18n/lang';
 import { cls } from '../../../shell/cls';
 import { useAge } from './Card';
+import { DeniedNeed, deniedOnCard } from './Denied';
 import { useErrorText } from './errorText';
 import { decidable, exactAction, isPermissionAsk, permissionOptions, QUIET_MS, seatName, SHELL } from './model';
 import { useLostFocus } from './useLostFocus';
@@ -43,7 +44,7 @@ const unanswered = (ask: HumanAsk, recorded: ReadonlySet<string>) => ask.questio
 
 /**
  * What a mission needs from the person, on top of its panel (#217; docs/mockups/ledge-missions-answer.html, .notice): a question with its
- * choices, a permission with its exact command, an agent gone silent or that has not started, or what was sent while the agent has not
+ * choices, a permission with its exact command, an action Claude Code's auto mode refused (#196), an agent gone silent or that has not started, or what was sent while the agent has not
  * resumed. One thing at a time: the oldest first, on the queue or on the agent's screen, and the one being answered stays until it is
  * settled. The state after an answer is the board's (`card.sent`); until it says it, only « Envoyé. ». On a delivered card, only the words
  * the person was typing.
@@ -80,7 +81,10 @@ export function Need({ client, machine, card, asks, session, perTask, answer, op
   const answered = card.asks.filter(id => ended.get(id) === 'sent');
   // The agent's own prompt, unless the queue has that very request.
   const queued = [...listed, ...answered.map(id => seen.current.get(id)!)].some(a => isPermissionAsk(a, oldCard) && a.from.seat === card.holder?.seat);
-  const onScreen = card.column === 'mine' && card.kind === 'permission' && !card.sent && !queued;
+  // #196: a refusal of the auto mode is no request on that screen. It is settled in the session, so like any such permission it holds
+  // back nothing that waits behind it; the board gives it once it is the oldest wait, with the seat's own ask under it when there is one.
+  const refused = card.column === 'mine' && card.holder ? card.denied : undefined;
+  const onScreen = card.column === 'mine' && card.kind === 'permission' && !card.sent && !queued && !refused;
   const held = (flying ? seen.current.get(flying) : undefined) ?? open.find(a => a.id === current.current);
   const first = held ?? open[0];
   const pending = decidable(session), older = !first || Date.parse(card.since) <= Date.parse(first.createdAt);
@@ -89,7 +93,7 @@ export function Need({ client, machine, card, asks, session, perTask, answer, op
   const now = screenFirst && pending ? undefined : first;
   if (now) current.current = now.id; else if (screenFirst) current.current = SCREEN;
   const draftOf = (id: string) => drafts.get(id) ?? NO_DRAFT;
-  const idle = !now && !screenFirst && !card.sent;
+  const idle = !now && !screenFirst && !card.sent && !refused;
   const silent = idle && !!card.holder && (card.kind === 'stalled' || card.kind === 'unclaimed');
   const justSent = idle && (silent ? wake.sent : answered.length > 0 || (onScreen && prompt.sent));
   // Settled elsewhere: it stays while it holds words of the person's, or while there is nothing else to say.
@@ -105,6 +109,7 @@ export function Need({ client, machine, card, asks, session, perTask, answer, op
     <div ref={box} className="orb-needs" onKeyDown={keys}>
       {/* It is there before its text, so that a screen reader says what the block just became. */}
       <p role="status" className="visually-hidden">{justSent ? m.sent : sent ? `${m.sentLabels[sent.what]} · ${seatName(sent.seat)}. ${m.notResumed}` : gone.length > 0 ? settled(gone[0]!.id) : ''}</p>
+      {refused && <Notice className="stall dn-block" refocus={refocus}><DeniedNeed d={refused} seat={card.holder!.seat} asked={!deniedOnCard(card) || open.some(a => a.from.seat === card.holder!.seat)} open={openSeat(card.holder!.seat)} /></Notice>}
       {screenFirst && <PromptNeed key={session?.pending ? pendingKey(session.pending) : 'none'} card={card} session={session} prompt={prompt} guard={guard} openSeat={openSeat} refocus={refocus} />}
       {[...gone, ...(now ? [now] : [])].map(a => (
         <AskNeed key={a.id} ask={a} permission={isPermissionAsk(a, oldCard)} gone={a === now ? null : settled(a.id)} left={unanswered(a, recorded)} draft={draftOf(a.id)} guard={guard} openSeat={openSeat} refocus={refocus}

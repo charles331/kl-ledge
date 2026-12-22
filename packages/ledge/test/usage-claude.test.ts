@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { parseClaudeUsage, readClaudeAccount, readClaudeToken } from '../src/daemon/usage/claude.js';
 import { bypassProxy, proxyFor } from '../src/daemon/usage/net.js';
+import { posixPath } from './platform.js';
 
-const files = (m: Record<string, string>) => async (p: string) => { if (p in m) return m[p]!; throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
+const files = (m: Record<string, string>) => async (raw: string) => { const p = posixPath(raw); if (p in m) return m[p]!; throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
 const NOW = Date.parse('2026-11-05T14:00:00.000Z');
 
 describe('readClaudeToken', () => {

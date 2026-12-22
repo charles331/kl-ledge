@@ -116,7 +116,7 @@ export function decidable(s: Session | undefined): Pending | null {
 }
 
 /** The agents the write bar offers: the card's holder, its lead, then those of its tasks, without the ones stopped on a permission, whose
- *  prompt would take the text. */
+ *  prompt would take the text. One stopped on a refusal of the auto mode (#196) is at rest, with no prompt: it is told what to do there. */
 export function recipientsOf(x: { card: BoardCard; tasks: readonly CardTask[]; asks: readonly HumanAsk[]; pending: (seat: string) => Pending | undefined; /** The daemon knows the rows. */ perTask: boolean }): string[] {
   const { card, tasks } = x;
   const stuck = new Set([
@@ -124,6 +124,7 @@ export function recipientsOf(x: { card: BoardCard; tasks: readonly CardTask[]; a
     ...tasks.filter(t => t.state === 'mine' && t.kind === 'permission').map(t => t.seat),
     ...x.asks.filter(a => isPermissionAsk(a, x.perTask ? null : card)).map(a => a.from.seat)
   ]);
+  if (card.denied && card.holder) stuck.delete(card.holder.seat);
   const all = new Set([card.holder?.seat, card.lead, ...tasks.map(t => t.seat)].filter((s): s is string => !!s && s !== PERSON));
   return [...all].filter(s => { const p = x.pending(s); return !stuck.has(s) && !(p && p.kind !== 'question'); });
 }

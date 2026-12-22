@@ -30,7 +30,7 @@ ledge --version                                              print the installed
 async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   switch (cmd) {
-    case 'daemon': { const { startDaemon } = await import('../daemon/index.js'); await startDaemon(); await new Promise(() => {}); return 0; }
+    case 'daemon': { const { startDaemon } = await import('../daemon/index.js'); await startDaemon({ exitOnStop: true }); await new Promise(() => {}); return 0; }
     case 'panehost': {
       // The agents' panes on Windows (panes/host.ts): started by the daemon, detached, it outlives it.
       const [{ startPaneHost }, { panehostPath }, { readDaemonToken }, { paths }, { log }] = await Promise.all([

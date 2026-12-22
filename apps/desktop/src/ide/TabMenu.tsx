@@ -10,6 +10,7 @@ import type { Tab } from '../workspace/model';
 import { tagLabel, type SynapseTags } from '../session/markers';
 import { reliefDone, reliefText } from '../session/relief';
 import { useBackquote } from '../term/keys';
+import { isNative } from '../native/state';
 
 export interface TabMenuProps {
   at: { x: number; y: number }; tab: Tab; name: string; terminal: boolean; others: boolean;
@@ -65,7 +66,7 @@ export function TabMenu(p: TabMenuProps): JSX.Element {
           <small aria-hidden="true"><Kbd>{t.ide.viewKey(backquote)}</Kbd></small>
         </MenuItem>
       )}
-      {agent && p.editor && <MenuItem onSelect={p.editor.open}><span><Icon d={SHELL_ICONS.detach} size={14} />{t.ide.openIn.menu(p.editor.name)}</span></MenuItem>}
+      {agent && p.editor && !isNative() && <MenuItem onSelect={p.editor.open}><span><Icon d={SHELL_ICONS.detach} size={14} />{t.ide.openIn.menu(p.editor.name)}</span></MenuItem>}
       {agent && p.onExternal && <MenuItem onSelect={p.onExternal}><span><Icon d={ICONS.external.d} size={14} />{t.session.terminal.external}</span></MenuItem>}
       {agent && h && reliefDone(h) && <MenuItem onSelect={open(h.to)}><span>{t.ide.relievedByEntry(h.toName ?? '')}</span></MenuItem>}
       {agent && relieves && <MenuItem onSelect={open(relieves.id)}><span>{t.ide.relievesEntry(relieves.name)}</span></MenuItem>}

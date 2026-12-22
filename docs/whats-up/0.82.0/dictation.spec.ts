@@ -1,19 +1,20 @@
-import type { Page } from '@playwright/test';
 import type { Projects, Session, ThreadItem } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session } from './daemon';
 import { realFonts } from './fonts';
 import { fakeVoice } from './voice';
-import { installCursor, Pointer, record } from './zz-rec';
+import { installCursor, Pointer } from './zz-rec';
+import { restPoint, shoot } from './zz-frame';
 
 // « What's up ? » 0.82.0, item `dictation` (spec docs/superpowers/specs/2026-12-21-voice-dictation-design.md §5.8, mockup
 // docs/mockups/voice-dictation): Settings › Dictée off with what turning it on will do, the confirmation, the download, ready;
 // then the reply field, Ctrl+Espace held, the words coming in, released. The engine is e2e/voice.ts's fake, which plays the
 // download and the dictation by itself. Master copy: runs from apps/desktop/e2e/ (README):
 //   V=0.82.0 ID=dictation E2E=apps/desktop/e2e
-//   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
+//   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/frame.ts $E2E/zz-frame.ts
+//   cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
 //   ZZ_OUT=$PWD/docs/whats-up/$V/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-$ID.spec.ts --workers=1
-//   rm -f $E2E/zz-rec.ts $E2E/zz-whats-up-$ID.spec.ts
+//   rm -f $E2E/zz-rec.ts $E2E/zz-frame.ts $E2E/zz-whats-up-$ID.spec.ts
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
 test.setTimeout(180_000);
 
@@ -68,42 +69,52 @@ test('what\'s up: dictation', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Dictée' })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 
-  const p = new Pointer(page, 900, 650);
+  // The frame: the settings page's switch and its explanation, the dialog, the download, then Mila's reply field.
+  const toggle = page.getByRole('switch', { name: 'Activer la dictée' });
+  const first = [page.getByRole('heading', { level: 1, name: 'Dictée' }), page.getByText('Avant d’activer'), toggle];
+  const rest = await restPoint(page, first);
+  const p = new Pointer(page, rest.x, rest.y);
   await p.park();
   await page.waitForTimeout(400);
 
-  // The caption sits in the empty right part of the tab strip: it never covers the page, the dialog or the reply field.
-  const cap = { x: Math.round(1440 * 0.64), y: 37, px: 19 };
-  const stop = await record(page, 'dictation', { crf: 22 });
+  const shot = await shoot(page, 'dictation', first, { crf: 22 });
   const pause = (ms: number) => page.waitForTimeout(ms);
 
   // 1. Off by default, and the page says what turning it on will do.
-  await caption(page, 'La dictée est éteinte : la page dit ce que l’activer va faire', cap);
+  await shot.caption('La dictée est éteinte : la page dit ce que l’activer va faire');
   await p.over(page.getByText('Avant d’activer'), 900);
   await pause(2600);
 
   // 2. The confirmation, with the model to download.
-  await caption(page, 'Active-la et confirme le téléchargement du modèle', cap);
+  await shot.caption('Active-la et confirme le téléchargement du modèle');
   await pause(900);
-  await p.click(page.getByRole('switch', { name: 'Activer la dictée' }), 800);
+  await p.click(toggle, 800);
   const dialog = page.getByRole('dialog', { name: 'Télécharger le modèle de dictée ?' });
   await expect(dialog).toBeVisible();
-  await pause(1600);
+  await shot.look(dialog, 700);
+  // The dialog's button sits at its bottom: the caption moves to the frame's top while it is open.
+  await shot.caption('Active-la et confirme le téléchargement du modèle', { top: true });
+  await pause(1000);
   await p.click(dialog.getByRole('button', { name: 'Télécharger et activer' }), 800);
 
   // 3. The download, then ready.
-  await caption(page, 'Le modèle se télécharge, une seule fois', cap);
-  await expect(page.getByText(/^Téléchargement du modèle · \d+ %$/)).toBeVisible();
+  await shot.caption('Le modèle se télécharge, une seule fois');
+  const download = page.getByText(/^Téléchargement du modèle · \d+ %$/);
+  await expect(download).toBeVisible();
+  await shot.look([toggle, download], 700);
   await expect(page.getByText('Précis · large-v3-turbo · 1,6 Go')).toBeVisible({ timeout: 15_000 });
-  await caption(page, 'La dictée est prête', cap);
+  await shot.caption('La dictée est prête');
   await pause(1800);
 
   // 4. The reply field: Ctrl+Espace held, the words come in as they are heard.
-  await caption(page, 'Dans le champ de réponse, maintiens Ctrl+Espace et parle', cap);
-  await p.to(130, 200, 700);
-  await page.locator('.ide-explorer').getByRole('button', { name: /^Mila/ }).first().dblclick();
+  await shot.caption('Dans le champ de réponse, maintiens Ctrl+Espace et parle', { top: true });
+  const mila = page.locator('.ide-explorer').getByRole('button', { name: /^Mila/ }).first();
+  const toMila = shot.look(mila, 800);
+  await p.over(mila, 800); await toMila;
+  await mila.dblclick();
   const field = page.locator('.session-reply textarea');
   await expect(field).toBeVisible({ timeout: 20_000 });
+  await shot.look(page.locator('.session-reply'), 800);
   await p.click(field, 800);
   await pause(1600);
   await page.keyboard.down('Control');
@@ -114,24 +125,9 @@ test('what\'s up: dictation', async ({ page }) => {
   // 5. Released: the final text, transcribed on this PC.
   await page.keyboard.up('Space');
   await page.keyboard.up('Control');
-  await caption(page, 'Relâche : le texte est là, transcrit sur ce PC', cap);
+  await shot.caption('Relâche : le texte est là, transcrit sur ce PC', { top: true });
   await expect(field).toHaveValue(FINAL);
   await pause(2400);
 
-  await stop();
+  await shot.stop();
 });
-
-/** The step's caption, burned into the frames at the top of the filmed frame, above what it explains. */
-async function caption(page: Page, text: string, at: { x: number; y: number; px: number }): Promise<void> {
-  await page.evaluate(([t, a]) => {
-    let el = document.getElementById('zz-caption');
-    if (!el) {
-      el = Object.assign(document.createElement('div'), { id: 'zz-caption' });
-      el.style.cssText = `position:fixed;left:${a.x}px;top:${a.y}px;transform:translateX(-50%);z-index:2147483646;` +
-        `padding:5px 13px;border-radius:9px;background:rgba(20,18,16,.88);color:#fff;font:500 ${a.px}px/1.3 system-ui,sans-serif;` +
-        'text-align:center;pointer-events:none;transition:opacity .2s;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.35)';
-      document.body.append(el);
-    }
-    el.textContent = t; el.style.opacity = t ? '1' : '0';
-  }, [text, at] as const);
-}

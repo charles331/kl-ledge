@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { delimiter } from 'node:path';
 import { OpenRigActionSchema, OpenRigStateSchema, parseClientMessage } from '@ledge/protocol';
 import { createOpenRig, readRow, toSeat, ROW_TTL_MS, failure, findRig, rigEnv, stripAnsi, planAction, readState, showCommand, type RigRun } from '../src/daemon/openrig.js';
+import { linuxOnly } from './platform.js';
 
 // What OpenRig 0.6.14 printed on 2026-11-02, daemon started with --no-kernel (trimmed to the fields Ledge reads, plus a few it ignores).
 const STATUS = {
@@ -151,7 +152,7 @@ describe('createOpenRig', () => {
 describe('findRig', () => {
   const home = '/h';
   const at = (...files: string[]) => (p: string) => files.includes(p);
-  it('the PATH first, then the newest nvm Node (fish, then bash), then volta and npm', () => {
+  linuxOnly('hidden-in-native')('the PATH first, then the newest nvm Node (fish, then bash), then volta and npm', () => {
     const list = (dir: string) => (dir === '/h/.local/share/nvm' ? ['v22.1.0', 'v26.7.0', 'v9.0.0'] : dir === '/h/.nvm/versions/node' ? ['v24.0.0'] : []);
     expect(findRig({ HOME: home, PATH: '/usr/bin:/opt/rig' }, at('/opt/rig/rig', '/h/.local/share/nvm/v26.7.0/bin/rig'), list)).toBe('/opt/rig');
     expect(findRig({ HOME: home, PATH: '/usr/bin' }, at('/h/.local/share/nvm/v22.1.0/bin/rig', '/h/.local/share/nvm/v26.7.0/bin/rig'), list)).toBe('/h/.local/share/nvm/v26.7.0/bin');
@@ -296,7 +297,7 @@ describe('daemon start, seat attention, spec path', () => {
     expect(toSeat({ ...base, needsAttention: 'yes' })).not.toHaveProperty('attention');
   });
 
-  it('specPath: the spec Ledge composed for a rig, else the folder marker of a library spec launched under another name, else nothing', async () => {
+  linuxOnly('hidden-in-native')('specPath: the spec Ledge composed for a rig, else the folder marker of a library spec launched under another name, else nothing', async () => {
     const files: Record<string, string> = {
       '/h/.ledge/rigs/starter/rig.yaml': 'pods: []',
       '/h/.ledge/rigs/epic-split/source.json': JSON.stringify({ path: '/lib/epic/rig.yaml' }),

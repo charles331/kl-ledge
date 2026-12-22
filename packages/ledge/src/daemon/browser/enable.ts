@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
+import { mkdir, open, readFile, realpath, stat, unlink } from 'node:fs/promises';
+import { renameRetry } from '../../fs-retry.js';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { BrowserEnabled } from '@ledge/protocol';
 
@@ -79,7 +80,7 @@ async function enableOnce(rid: string, home: string): Promise<BrowserEnabled> {
         await fh.writeFile(`${out}\n`);
         await fh.chmod(mode);
       } finally { await fh.close(); }
-      await rename(tmp, target);
+      await renameRetry(tmp, target);
     } catch (e) { if (made) await unlink(tmp).catch(() => {}); throw e; }
   } catch { return { type: 'browser.enabled', rid, outcome: 'refused', reason: 'write_failed', path }; }
   return { type: 'browser.enabled', rid, outcome: 'enabled', path };

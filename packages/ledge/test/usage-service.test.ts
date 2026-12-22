@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createUsage, CURSOR_READ_EVERY_MS, READ_EVERY_MS, type UsageState } from '../src/daemon/usage/service.js';
 import type { HttpsGet, HttpsPost } from '../src/daemon/usage/net.js';
 import { CURSOR_USAGE_URL } from '../src/daemon/usage/cursor.js';
+import { posixPath } from './platform.js';
 
 const logged = vi.hoisted(() => [] as string[]);
 vi.mock('../src/log.js', () => ({ log: (l: string) => { logged.push(l); } }));
@@ -29,7 +30,7 @@ function machine(o: { creds?: string | null; answers?: Array<{ status: number; b
   const reads: string[] = [];
   const credsFile = o.creds === undefined ? JSON.stringify({ claudeAiOauth: { accessToken: 'tok', expiresAt: T0 + 30 * 24 * 3_600_000 } }) : o.creds;
   const read = async (p: string) => {
-    reads.push(p);
+    reads.push(posixPath(p));
     if (p.endsWith('.credentials.json') && credsFile !== null) return credsFile;
     if (p.endsWith('.claude.json')) return JSON.stringify({ oauthAccount: { accountUuid: 'acc-1', organizationUuid: 'org-1' } });
     throw new Error('ENOENT');
@@ -436,7 +437,7 @@ function cursorMachine(o: { auth?: string | null; answers?: Array<{ status: numb
     return { status: a.status, body: a.body === undefined ? '' : typeof a.body === 'string' ? a.body : JSON.stringify(a.body), headers: a.headers ?? {} };
   };
   const authFile = o.auth === undefined ? JSON.stringify({ accessToken: CURSOR_TOKEN, refreshToken: 'r' }) : o.auth;
-  const read = async (p: string) => { if (p === '/h/.config/cursor/auth.json' && authFile !== null) return authFile; throw new Error('ENOENT'); };
+  const read = async (p: string) => { if (posixPath(p) === '/h/.config/cursor/auth.json' && authFile !== null) return authFile; throw new Error('ENOENT'); };
   const file = join(mkdtempSync(join(tmpdir(), 'ledge-usage-')), 'usage.json');
   const get: HttpsGet = async () => { throw new Error('no GET'); };
   const svc = createUsage({ home: '/h', env: async () => ({}), file, now: () => t, get, post, read, version: async () => '2.1.318' });

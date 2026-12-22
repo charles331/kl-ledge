@@ -3,6 +3,7 @@ import type { BoardCard } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import { spanOf } from '../../../list/time';
 import { AttachForm } from './AttachForm';
+import { DeniedMark, DeniedWaits, deniedOnCard } from './Denied';
 import { seatName, type Attaching } from './model';
 
 /** « 3 min », « 2 h », « à l'instant »: how long ago `iso` was. */
@@ -76,6 +77,8 @@ export function Card({ card, selected, onOpen, openSeat, attach }: {
   const age = useAge(), label = useKindLabel(), factOf = useFact();
   const ended = card.column === 'delivered';
   const waiting = card.column === 'mine' || card.column === 'waiting';
+  // #196: an « Autorisation » Ledge raised from an auto-mode refusal shows the refused action and its reason in place of its question.
+  const denied = deniedOnCard(card);
   const who = card.holder ? seatName(card.holder.seat) : null;
   const fact = factOf(card);
   const act = actOf(card);
@@ -93,12 +96,13 @@ export function Card({ card, selected, onOpen, openSeat, attach }: {
     was.current = form !== null;
   }, [form]);
   return (
-    <div className={`kc ${card.sent ? 'held-back' : card.kind} col-${card.column}${selected ? ' sel' : ''}`} data-card={card.id}
+    <div className={`kc ${card.sent ? 'held-back' : card.kind}${denied ? ' dn' : ''} col-${card.column}${selected ? ' sel' : ''}`} data-card={card.id}
       onKeyDown={e => { if (form && e.key === 'Escape') { e.stopPropagation(); if (!form.busy) attach?.toggle(); } }}>
       <button type="button" className="kc-hit" aria-label={m.openCard(card.title)} aria-pressed={selected} aria-description={card.updates > 0 ? m.updates(card.updates) : undefined} onClick={onOpen} />
       <span className="kc-sl">
         <span className="kc-state">
           <span>{label(card)}</span>
+          {denied && <DeniedMark />}
           {/* Above the stretched button for its tooltip's sake, so it opens the card itself; the keyboard has that button. */}
           {card.updates > 0 && <span role="img" className="kc-upd" title={m.updates(card.updates)} aria-label={m.updates(card.updates)} onClick={onOpen}>{card.updates}</span>}
           {card.loose && (attach
@@ -108,7 +112,7 @@ export function Card({ card, selected, onOpen, openSeat, attach }: {
         <time dateTime={since}>{age(since)}</time>
       </span>
       <span className="kc-t">{card.title}</span>
-      {fact && <span className="kc-w">{fact}</span>}
+      {denied ? <DeniedWaits d={denied} /> : fact && <span className="kc-w">{fact}</span>}
       {who && (
         <span className="kc-who">
           <span className="kc-av" aria-hidden="true">{who.charAt(0).toUpperCase()}</span>
