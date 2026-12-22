@@ -41,6 +41,9 @@ export function supervisionOf(cgroups: ReadonlyArray<{ pid: string; cgroup: stri
   return found ? { kind: found.kind, unitInstalled, pid: found.pid } : { kind: 'none', unitInstalled };
 }
 
+/** A path tmux can take as its socket: absolute, no longer than a path may be, without a control character. */
+const isSocket = (v: unknown): v is string => typeof v === 'string' && isAbsolute(v) && v.length <= 4096 && !/[\x00-\x1f\x7f]/.test(v);
+
 const SEVERITIES = ['critical', 'warning', 'info'] as const;
 
 /** A finding of `/api/health` and the seat or rig it is about. */
@@ -92,19 +95,21 @@ export function healthOf(raw: unknown, healthz: unknown, seats: ReadonlyMap<stri
 const runningSeats = (state: OpenRigState | undefined): Set<string> =>
   new Set(state?.rigs.flatMap(r => r.nodes.filter(n => !n.stopped && n.sessionStatus === 'running').map(n => n.session)));
 
-/** `/api/telemetry/usage/top`, ranked again by tokens (OpenRig ranks by tokens per hour). Its `unknown` lists every seat it ever knew,
- *  stopped and removed ones too: only those of `running` (sessions) count. With none known the count is 0, which the card leaves unsaid. */
+/** `/api/telemetry/usage/top`, ranked again by tokens (OpenRig ranks by tokens per hour). Without a measure: the `running` seats
+ *  (sessions) it does not rank. Its own `unknown` lists every seat it ever knew, stopped and removed ones too, and misses one that never
+ *  sent a sample. With no running seat known the count is 0, which the card leaves unsaid. */
 export function usageOf(raw: unknown, running: ReadonlySet<string>): OpenRigInfra['usage'] | null {
   const { windowHours, ranked, unknown } = obj(raw);
   const hours = num(windowHours);
   if (!hours || !Array.isArray(ranked) || !Array.isArray(unknown)) return null;
-  const seats: { seat: string; tokens: number }[] = [];
+  const seats: { seat: string; tokens: number }[] = [], measured = new Set<string>();
   for (const entry of ranked) {
     const seat = text(obj(entry).seatSession, NAME_MAX), tokens = num(obj(entry).tokensDelta);
     if (!seat || tokens === null) return null;
+    measured.add(seat);
     if (tokens > 0) seats.push({ seat, tokens });
   }
-  return { hours, seats: seats.sort((a, b) => b.tokens - a.tokens).slice(0, SEATS_MAX), unknown: unknown.filter(u => running.has(text(obj(u).seatSession, NAME_MAX) ?? '')).length };
+  return { hours, seats: seats.sort((a, b) => b.tokens - a.tokens).slice(0, SEATS_MAX), unknown: [...running].filter(session => !measured.has(session)).length };
 }
 
 const LOG_BYTES = 256 * 1024, LOG_LINES = 500;
@@ -210,9 +215,15 @@ export function createInfra(deps: {
     } catch { return undefined; }
   }
 
-  /** The seats' tmux server, at `socket` or the default one; null when tmux does not say. */
+  /** The socket OpenRig recorded for its seats, for when it does not answer; undefined when no record names one. */
+  async function recordedSocket(): Promise<unknown> {
+    try { return obj(JSON.parse(await readFile(join(openrigHome, 'tmux-server.json'), 'utf8'))).socketPath; } catch { return undefined; }
+  }
+
+  /** The seats' tmux server, at the `socket` OpenRig says, the one it recorded or the default one; null when tmux does not say. */
   async function tmuxOf(socket: unknown, degraded: boolean): Promise<InfraTmux | null> {
-    const at = typeof socket === 'string' && isAbsolute(socket) ? ['-S', socket] : [];
+    const path = [socket, isSocket(socket) ? undefined : await recordedSocket()].find(isSocket);
+    const at = path ? ['-S', path] : [];
     const r = await exec('tmux', [...at, 'list-sessions', '-F', '#{pid} #{session_name}'], { env: await environment(), timeoutMs: EXEC_MS });
     const state = degraded ? 'degraded' : 'ok';
     if (r.code !== 0) {

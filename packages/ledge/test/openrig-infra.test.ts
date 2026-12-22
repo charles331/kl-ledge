@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,9 +37,10 @@ describe('usageOf', () => {
     expect(usageOf({ windowHours: 24, ranked: [seat('a@r', 900, 10), seat('b@r', 5, 100), seat('c@r', 0, 0)], unknown: [] }, new Set()))
       .toEqual({ hours: 24, seats: [{ seat: 'b@r', tokens: 100 }, { seat: 'a@r', tokens: 10 }], unknown: 0 });
   });
-  it('counts without a measure only the seats that run; a ranked one stays, running or not', () => {
+  it('counts without a measure the running seats that are not ranked, OpenRig naming them or not; a ranked one stays, running or not', () => {
     const raw = { windowHours: 24, ranked: [seat('gone@old', 5, 100)], unknown: [...UNMEASURED, null, { seatSession: 7 }] };
-    expect(usageOf(raw, new Set(['ux@dev', 'lead@dev']))).toEqual({ hours: 24, seats: [{ seat: 'gone@old', tokens: 100 }], unknown: 1 });
+    expect(usageOf(raw, new Set(['ux@dev', 'lead@dev']))).toEqual({ hours: 24, seats: [{ seat: 'gone@old', tokens: 100 }], unknown: 2 });
+    expect(usageOf({ windowHours: 24, ranked: [seat('ux@dev', 0, 0)], unknown: [] }, new Set(['ux@dev', 'never-sampled@dev']))).toEqual({ hours: 24, seats: [], unknown: 1 });
     expect(usageOf(raw, new Set())).toMatchObject({ unknown: 0 });
   });
   it('keeps five seats', () => {
@@ -98,7 +99,7 @@ const ok = (json: unknown): Answer => ({ status: 200, json });
 
 function fake(o: {
   state?: OpenRigState; answers?: Record<string, Answer | 'throw'>; pids?: string[]; cgroup?: (pid: string) => Promise<string>;
-  exe?: string; tmux?: ExecResult; clock?: { t: number }; platform?: NodeJS.Platform;
+  exe?: string; tmux?: ExecResult; clock?: { t: number }; platform?: NodeJS.Platform; openrigHome?: string; http?: () => Promise<void>;
 } = {}) {
   const urls: string[] = [], runs: { file: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
   const answers: Record<string, Answer | 'throw'> = {
@@ -116,12 +117,13 @@ function fake(o: {
     state: async () => o.state ?? running,
     http: async (_method, url) => {
       urls.push(url);
+      await o.http?.();
       const a = answers[url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '')] ?? { status: 404, json: undefined };
       if (a === 'throw') throw new Error('boom');
       return a;
     },
     env: async () => ({ PATH: '/usr/bin', TMUX: '/tmp/ledge,1,0', HOME: '/nowhere' }),
-    home: '/nowhere', openrigHome: '/nowhere/.openrig', unitPath: '/nowhere/openrig-daemon.service',
+    home: '/nowhere', openrigHome: o.openrigHome ?? '/nowhere/.openrig', unitPath: '/nowhere/openrig-daemon.service',
     now: () => clock.t, system: () => 'wsl2',
     daemonPids: async () => o.pids ?? ['42'],
     cgroup: o.cgroup ?? (async pid => cg(pid === '900' ? 'openrig-tmux-1.scope' : 'openrig-daemon.service')),
@@ -145,7 +147,7 @@ describe('createInfra', () => {
       daemon: { state: 'ready', lagMs: 10.5, node: 'v24.15.0' },
       tmux: { state: 'ok', sessions: 2, inLedge: false },
       health: { findings: [], stuckOpen: 2 },
-      usage: { hours: 24, seats: [], unknown: 1 },
+      usage: { hours: 24, seats: [], unknown: 2 },
       failed: []
     });
     expect(f.urls[0]).toBe('http://127.0.0.1:7500/healthz');
@@ -230,6 +232,51 @@ describe('createInfra', () => {
     expect(f.urls).toHaveLength(6);
     // The Node version of one process is asked once.
     expect(f.runs.filter(r => r.args[0] === '--version')).toEqual([expect.objectContaining({ file: '/opt/node/bin/node' })]);
+  });
+
+  it('forget: the kept reading is read again, and one under way is neither shared nor kept', async () => {
+    const f = fake();
+    const before = await f.infra.read();
+    f.infra.forget();
+    const after = await f.infra.read();
+    expect(after).not.toBe(before);
+    expect(f.urls).toHaveLength(6);
+
+    const holds: Array<() => void> = [];
+    let hold = true;
+    const g = fake({ http: () => (hold ? new Promise<void>(r => { holds.push(r); }) : Promise.resolve()) });
+    const early = g.infra.read();
+    await vi.waitFor(() => expect(holds).toHaveLength(3));
+    g.infra.forget();
+    hold = false;
+    const late = g.infra.read();
+    expect(late).not.toBe(early);
+    const kept = await late;
+    holds.forEach(r => r());
+    await early;
+    expect(await g.infra.read()).toBe(kept);
+  });
+
+  describe('the seats\' tmux server while OpenRig does not name it', () => {
+    const homes: string[] = [];
+    afterEach(() => { for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true }); });
+    const args = async (record: string | undefined, over: Parameters<typeof fake>[0] = { state: stopped, pids: [] }) => {
+      const openrigHome = mkdtempSync(join(tmpdir(), 'ledge-openrig-'));
+      homes.push(openrigHome);
+      if (record !== undefined) writeFileSync(join(openrigHome, 'tmux-server.json'), record);
+      const f = fake({ ...over, openrigHome });
+      expect((await f.infra.read()).tmux?.state).toBe('ok');
+      return f.runs.find(r => r.file === 'tmux')!.args.slice(0, -3);
+    };
+    it('is the one OpenRig recorded: stopped, or silent', async () => {
+      const record = JSON.stringify({ version: 1, mode: 'inherit', socketPath: '/run/rig/seats' });
+      expect(await args(record)).toEqual(['-S', '/run/rig/seats']);
+      expect(await args(record, { answers: { '/healthz': 'throw' } })).toEqual(['-S', '/run/rig/seats']);
+      // What the running OpenRig says comes first.
+      expect(await args(record, {})).toEqual(['-S', '/tmp/tmux-1000/default']);
+    });
+    it.each([undefined, '', 'not json', 'null', '[]', '{}', '{"socketPath":7}', '{"socketPath":"seats"}', '{"socketPath":"/run/a\\nb"}', `{"socketPath":"/${'x'.repeat(5000)}"}`])(
+      'is the default one for a record that names none: %#', async record => { expect(await args(record)).toEqual([]); });
   });
 
   it('runs no other program than a node for the version', async () => {
