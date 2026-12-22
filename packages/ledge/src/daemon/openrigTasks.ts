@@ -3,6 +3,7 @@ import { PERSON } from './openrigGoals.js';
 import { answerOf } from './openrigHuman.js';
 import { withoutMissionLine } from './openrigRequests.js';
 import { ENDS, holderNotes, isPerson, isSweep, isSystemNote, obj, oneLine, saidIn, str, titleOf, type Json, type QueueReader } from './openrigMissions.js';
+import { isDrop, outcomeIn } from './openrigWords.js';
 import { awaitingSeat, blockedOnOf, delegates, idOf, isAnswer, outcomeOf, toPerson, type Place } from './openrigRowState.js';
 
 /**
@@ -52,7 +53,7 @@ export async function tasksOf(x: TasksInput): Promise<{ tasks: CardTask[]; parti
     const note = holderNotes(r, steps ?? []).at(-1)?.text;
     const base = { id, title: cutTo(titleOf(r), CARD_LINE_MAX), seat: str(r.destinationSession) ?? '', ...(owner.loose ? { loose: true as const } : {}) };
     const said = (text: string | null | undefined) => (text ? { text: cutTo(oneLine(text), CARD_LINE_MAX) } : {});
-    if (outcome !== 'open') { tasks.push({ ...base, ...outcome, at: str(r.tsUpdated) ?? '', ...said(str(r.resolution) ?? note) }); continue; }
+    if (outcome !== 'open') { tasks.push({ ...base, ...outcome, at: str(r.tsUpdated) ?? '', ...said(outcomeIn(str(r.resolution), (steps ?? []).flatMap(s => str(s.transitionNote) ?? [])) ?? note) }); continue; }
     const at = x.sentAt(id), found = await x.place(r, chain), place = at ? awaitingSeat(found, at) : found;
     if (place.partial) partial = true;
     // « Personne » is what its kind already says.
@@ -95,7 +96,7 @@ function parkedAnswers(row: Json, steps: readonly Json[]): Answer[] {
   for (const s of steps) {
     const target = str(s.closureTarget), note = str(s.transitionNote);
     if (str(s.state) === 'blocked' && target && isPerson(target)) { asked = note && !isSystemNote(note) ? note : titleOf(row); continue; }
-    const said = asked && str(s.state) !== 'blocked' ? saidIn(s) : null;
+    const said = asked && str(s.state) !== 'blocked' && !isDrop(note) ? saidIn(s) : null;
     if (asked && said?.by === PERSON) out.push({ at: str(s.ts) ?? '', question: asked, text: said.text });
     if (str(s.state) !== 'blocked') asked = null;
   }

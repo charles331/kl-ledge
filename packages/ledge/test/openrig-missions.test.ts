@@ -51,6 +51,11 @@ describe('#54: a holder\'s notes', () => {
   ])('the person\'s gesture « %s » says %j', (note, text) => {
     expect(saidIn(step('done', '16:00', 'human@host', note))).toEqual(text === null ? null : { by: 'ledge@external', text });
   });
+  it('words given at the terminal on someone else\'s ask are not the person\'s', () => {
+    for (const by of ['someone at the terminal OpenRig can\'t name (human@host), unattributed', 'ledge@external, the primary user at the terminal']) {
+      expect(saidIn(step('done', '16:00', 'human@host', `Prends le bleu; by ${by}, on ana@external's ask`)), by).toEqual({ by: 'human@host', text: 'Prends le bleu' });
+    }
+  });
   it('a seat keeps its own name, and its sentence as it wrote it', () => {
     expect(saidIn(step('done', '16:00', BACK, 'mission-control:drop (doublon)'))).toEqual({ by: BACK, text: 'doublon' });
     expect(saidIn(step('done', '16:00', BACK, 'PR 12 ouverte'))).toEqual({ by: BACK, text: 'PR 12 ouverte' });

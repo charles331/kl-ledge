@@ -1,7 +1,7 @@
 import { COORDINATOR_RIG, daemonDown, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type Mission, type MissionChild, type MissionRowState, type MissionWait, type OpenRigMissionsChanged, type OpenRigState } from '@ledge/protocol';
 import { PERSON } from './openrigGoals.js';
 import { fetchHttp, type RigHttp } from './openrigHuman.js';
-import { isGesture, typedIn, UNNAMED_PERSON } from './openrigWords.js';
+import { askedOf, isGesture, typedIn, UNNAMED_PERSON } from './openrigWords.js';
 
 /**
  * #54: the operator's thread, « Missions » (docs/mockups/ledge-operator-rigs-panel.html, version C); « Échanges » was removed (#65).
@@ -74,12 +74,14 @@ export function isSystemNote(note: string, by?: string | null): boolean {
   return (!!by && isSystemActor(by)) || isQueueAct(note) || isGesture(note) || SEAT_ACTS.some(f => f.test(note));
 }
 /** What a step of a journal says in someone's own words, and whose: a note as written, or the reason typed for a gesture of mission
- *  control's (a wait lifted, a task canceled). Null when nobody typed anything. OpenRig does not name the person who acts through Ledge. */
+ *  control's (a wait lifted, a task canceled). Null when nobody typed anything. OpenRig does not name the person who acts through Ledge,
+ *  nor anyone else at this terminal: on someone else's ask, the words are not taken for the person's. */
 export function saidIn(step: Json): { by: string; text: string } | null {
   const note = str(step.transitionNote), actor = str(step.actorSession);
   if (!note || !actor || isSystemActor(actor) || (isSystemNote(note) && !isGesture(note))) return null;
   const text = typedIn(note);
-  return text === null ? null : { by: actor === UNNAMED_PERSON ? PERSON : actor, text };
+  const asked = askedOf(note);
+  return text === null ? null : { by: actor === UNNAMED_PERSON && (asked === null || asked === PERSON) ? PERSON : actor, text };
 }
 /** Whether a seat made a step of a journal itself: the queue also signs with a seat what it does on its own. */
 export const byHand = (step: Json, seat: string): boolean => str(step.actorSession) === seat && !isQueueAct(str(step.transitionNote) ?? '');

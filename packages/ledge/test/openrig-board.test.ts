@@ -1305,6 +1305,7 @@ describe('#217 board: a card\'s history says only what the queue recorded', () =
   /** Who OpenRig records for the person's gestures: the primary user, whom it does not name. */
   const TERMINAL = 'human@host';
   const req = () => row('req', PERSON, LEAD, 'in-progress', '17:00', { tags: M1, summary: 'Corriger le tiroir', claimedAt: t('17:01') });
+  const dropAt = (hms: string) => ({ ...step('done', '17:00', TERMINAL, 'mission-control:drop (plus utile)'), ts: `2026-11-27T${hms}.000Z` });
 
   it('every row has its title, the first one of a mission included', async () => {
     const { board } = boardOf({ rows: [req(), row('back', LEAD, BACK, 'in-progress', '17:10', { tags: M1, claimedAt: t('17:11') })] });
@@ -1362,10 +1363,41 @@ describe('#217 board: a card\'s history says only what the queue recorded', () =
   });
 
   it('a request canceled whole says its reason once, though every row got it', async () => {
-    const drop = (at: string) => step('done', at, TERMINAL, 'mission-control:drop (plus utile)');
     const rows = [{ ...req(), state: 'done', closureReason: 'canceled' }, row('back', LEAD, BACK, 'done', '17:10', { tags: M1, closureReason: 'canceled' })];
-    const d = await boardOf({ rows, steps: { req: [drop('17:40')], back: [drop('17:41')] } }).board.detail('req');
-    expect(d.thread.filter(e => e.kind === 'note')).toEqual([{ at: t('17:40'), by: PERSON, text: 'plus utile', kind: 'note' }]);
+    const d = await boardOf({ rows, steps: { req: [dropAt('17:40:03')], back: [dropAt('17:40:01')] } }).board.detail('req');
+    expect(d.thread.filter(e => e.kind === 'note')).toEqual([{ at: '2026-11-27T17:40:01.000Z', by: PERSON, text: 'plus utile', kind: 'note' }]);
+  });
+
+  it('two tasks canceled apart with the same reason say it twice', async () => {
+    const rows = [req(), ...['back', 'qa'].map(id => row(id, LEAD, BACK, 'done', '17:10', { tags: M1, closureReason: 'canceled' }))];
+    const d = await boardOf({ rows, steps: { back: [dropAt('19:05:00')], qa: [dropAt('17:40:00')] } }).board.detail('req');
+    expect(d.thread.filter(e => e.kind === 'note').map(e => e.at)).toEqual([t('17:40'), t('19:05')]);
+  });
+
+  it('the reason a parked row was canceled for is not an answer to what it asked', async () => {
+    const asked = { ...req(), state: 'done', closureReason: 'canceled' };
+    const steps = { req: [step('blocked', '17:20', LEAD, 'Quelle couleur ?', { closureTarget: PERSON }), dropAt('17:30:00')] };
+    const d = await boardOf({ rows: [asked], steps }).board.detail('req');
+    expect(d.request!.answers).toEqual([]);
+    expect(d.thread.filter(e => e.by === PERSON).map(e => e.text)).toEqual(['plus utile']);
+  });
+
+  it('what is decided at the terminal on someone else\'s ask is neither the person\'s word nor their answer', async () => {
+    const other = `; by someone at the terminal OpenRig can't name (${TERMINAL}), unattributed, on ana@external's ask`;
+    const steps = { req: [step('blocked', '17:20', LEAD, 'Quelle couleur ?', { closureTarget: 'ana@external' }), step('in-progress', '17:30', TERMINAL, `Le bleu${other}`)] };
+    const d = await boardOf({ rows: [req()], steps }).board.detail('req');
+    expect(d.request!.answers).toEqual([]);
+    expect(d.thread.find(e => e.text === 'Le bleu')).toMatchObject({ by: TERMINAL });
+  });
+
+  it('the line a reroute leaves in a row\'s outcome is not what the ended task says', async () => {
+    const of = async (resolution: string) => (await boardOf({ rows: [req(), row('back', LEAD, QA, 'done', '17:10', { tags: M1, closureReason: 'no-follow-on', resolution, chainOfRecord: [`fallback-from:${BACK}`] })],
+      steps: { back: [moved('17:30', BACK, QA, 'back est pris (deux\njours)'), step('in-progress', '17:40', QA, 'PR 12 ouverte')] } }).board.detail('req')).tasks!.find(x => x.id === 'back')!.text;
+    const line = 'fallback: back est pris (deux\njours)';
+    expect(await of(line)).toBe('PR 12 ouverte');
+    expect(await of(`${line}\nAucun constat`)).toBe('Aucun constat');
+    expect(await of(`Aucun constat\n${line}`)).toBe('Aucun constat');
+    expect(await of('Le fallback: gardé')).toBe('Le fallback: gardé');
   });
 
   it('a decision given to a row parked on the person is their answer in « Demande », though OpenRig names nobody', async () => {

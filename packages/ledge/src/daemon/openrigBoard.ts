@@ -13,7 +13,7 @@ import {
   CHAIN_MAX, CHANGED_MS, ENDS, isExternal, isPerson, isSweep, obj, OPERATOR_RIGS, oneLine, queueReader, rigOf, saidIn, str, titleOf, type Json,
   type QueueReader
 } from './openrigMissions.js';
-import { rerouteIn } from './openrigWords.js';
+import { isDrop, rerouteIn } from './openrigWords.js';
 
 /**
  * #162: the Missions board (docs/mockups/ledge-openrig-gate-board-flow.html, section 2; decisions D2, D5). One card per chain: the rows
@@ -44,6 +44,8 @@ export const ARCHIVE_ROWS = 1000;
 const COLUMN_ORDER: readonly BoardColumn[] = BoardColumnSchema.options;
 /** Seat activities, as OpenRig's `agentActivity.state` and arbitrated activity name them. */
 const WORKING = new Set(['running', 'working', 'busy']);
+/** The rows of one « Annuler » are dropped one after another: longer than this between two is another gesture. */
+const ONE_GESTURE_MS = 10_000;
 
 export type BoardRead = Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId' | 'gate'>;
 export type CardDetail = Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId'>;
@@ -740,7 +742,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     const asks = await deps.asks().catch(() => [] as HumanAsk[]);
     const ids = new Set([...chain.map(idOf), ...questions]);
     const blockers = new Set(chain.map(r => str(r.blockedOn)).filter((b): b is string => !!b));
-    const thread: CardDetail['thread'] = [], history: CardDetail['history'] = [], dropped = new Set<string>();
+    const thread: CardDetail['thread'] = [], history: CardDetail['history'] = [], drops: CardDetail['thread'] = [];
     for (const r of chain) {
       const at = str(r.tsCreated) ?? '', from = str(r.sourceSession) ?? '', steps = await q.journal(r);
       // News to the person gives them no work: it is what its seat said.
@@ -751,12 +753,15 @@ export function createBoard(deps: BoardDeps): BoardService {
       for (const s of steps) {
         const said = saidIn(s);
         if (!said) continue;
-        // « Annuler » drops every open row of a request with the one reason typed: said once.
-        const drop = said.by === PERSON && str(s.transitionNote)!.startsWith('mission-control:drop');
-        if (drop && dropped.has(said.text)) continue;
-        if (drop) dropped.add(said.text);
-        thread.push({ at: str(s.ts) ?? '', ...said, kind: 'note' });
+        (said.by === PERSON && isDrop(str(s.transitionNote)) ? drops : thread).push({ at: str(s.ts) ?? '', ...said, kind: 'note' });
       }
+    }
+    // « Annuler » drops every open row of a request with the one reason typed: a gesture's reason is said once, at its first row.
+    const last = new Map<string, number>();
+    for (const e of drops.sort((a, b) => a.at.localeCompare(b.at))) {
+      const at = Date.parse(e.at), before = last.get(e.text);
+      last.set(e.text, at);
+      if (before === undefined || !(at - before <= ONE_GESTURE_MS)) thread.push(e);
     }
     for (const a of asks) {
       if (a.kind === 'update' || !(ids.has(a.id) || blockers.has(a.id))) continue;

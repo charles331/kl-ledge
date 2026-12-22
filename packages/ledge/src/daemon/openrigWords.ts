@@ -17,13 +17,18 @@ export const liftedWords = (reason: string): string => (reason ? `${LIFTED_WHY}$
 export const UNNAMED_PERSON = 'human@host';
 
 /** What mission control adds when someone else than the person asked settles their row (`asActor`). */
-const ON_BEHALF = /; by (?:someone at the terminal OpenRig can't name \(\S+\), unattributed|\S+, the primary user at the terminal|\S+, a registered person|\S+, a network member's agent(?: associated with .+)?), on \S+'s (?:ask|update)$/;
+const ON_BEHALF = /; by (?:someone at the terminal OpenRig can't name \(\S+\), unattributed|\S+, the primary user at the terminal|\S+, a registered person|\S+, a network member's agent(?: associated with .+)?), on (\S+)'s (?:ask|update)$/;
 /** A verb on a row (drop, hold, approve…), its reason in brackets when there is one. */
 const VERB = /^mission-control:[a-z_-]+(?: \((.*)\))?$/s;
 /** A wait on something outside the queue lifted, with its decision. Only these waits have the form: `resolve` on a person's writes the decision alone. */
 const SETTLED = /^Blocker (?:external|auth|fold):.+? resolved: (.*)$/s;
 
+/** Whose ask a step settled, when OpenRig says someone else than the person asked settled it. */
+export const askedOf = (note: string): string | null => ON_BEHALF.exec(note)?.[1] ?? null;
+
 const inForm = (note: string): RegExpExecArray | null => VERB.exec(note) ?? SETTLED.exec(note);
+/** « Annuler » on a row: its reason tells why the task ends, it answers no question. */
+export const isDrop = (note: string | null): boolean => !!note?.startsWith('mission-control:drop');
 export const isGesture = (note: string): boolean => inForm(note.replace(ON_BEHALF, '')) !== null;
 
 /** What someone typed in a note of the journal, out of mission control's forms and of Ledge's own text; null when they typed nothing. */
@@ -36,10 +41,22 @@ export function typedIn(note: string): string | null {
 
 /** The reasons OpenRig gives a reroute by itself (0.8.1): `rig queue fallback` with none, a node or a pod removed, a wake nobody took. */
 const OWN_REROUTE = /^(?:manual|explicit fallback while (?:removing node|shrinking pod) \S+|unaccepted wake escalation uses a local carrier; .*)$/;
+const ROUTED = /^fallback-routed: (\S+) → (\S+) \((.*)\)$/s;
 /** A reroute in a row's journal (`rig queue fallback`), with the reason typed for it. */
 export function rerouteIn(note: string): { from: string; to: string; reason?: string } | null {
-  const m = /^fallback-routed: (\S+) → (\S+) \((.*)\)$/s.exec(note);
+  const m = ROUTED.exec(note);
   if (!m) return null;
   const reason = m[3]!.trim();
   return { from: m[1]!, to: m[2]!, ...(reason && reason !== REASSIGNED && !OWN_REROUTE.test(reason) ? { reason } : {}) };
+}
+
+/** What a row's outcome says, without the line each reroute leaves in it (`fallback: <reason>`), whose reason only the journal bounds. */
+export function outcomeIn(resolution: string | null, notes: readonly string[]): string | null {
+  if (!resolution) return null;
+  let text = `\n${resolution}\n`;
+  for (const n of notes) {
+    const reason = ROUTED.exec(n)?.[3];
+    if (reason !== undefined) text = text.replace(`\nfallback: ${reason}\n`, () => '\n');
+  }
+  return text.replace(/^fallback: .*$/gm, '').trim() || null;
 }
