@@ -7,7 +7,8 @@ import { restPoint, shoot } from './zz-frame';
 
 // « What's up ? », item `openrig-infrastructure` (#164, docs/mockups/ledge-openrig-screens-complete.html `infra`). Master copy: it runs
 // from apps/desktop/e2e/ (docs/whats-up/README.md, « Recording », with V=<this folder> ID=openrig-infrastructure).
-test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference', timezoneId: 'Europe/Paris', locale: 'fr-FR' });
+// The window is 1180 px wide, not 1440: the screen then draws its own two-column layout, whose cards all fit whole in the frame.
+test.use({ viewport: { width: 1180, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference', timezoneId: 'Europe/Paris', locale: 'fr-FR' });
 test.setTimeout(180_000);
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
@@ -17,9 +18,9 @@ const rig = (name: string, nodes: ReturnType<typeof node>[]) => ({ id: name, nam
   running: nodes.length, attention: 0, uptime: null, snapshot: null, nodes });
 const COORDINATOR = 'coord-agent@ledge', BUILD = 'dev-build@web-dev';
 const stopped = () => ({ installed: true, version: '0.8.3', daemon: { state: 'stopped' }, kernel: { state: 'stopped' }, at: ago(0), receiver: COORDINATOR, rigs: [] }) as unknown as OpenRigState;
-/** OpenRig answers: its rigs are back, its coordinator a moment later. */
-const running = (coordinator: 'starting' | 'ready') => ({
-  ...stopped(), daemon: { state: 'running', port: 7433, pid: 4242, startedAt: ago(0) }, coordinator: { state: coordinator, runtime: 'claude-code', model: 'opus-5-5' },
+/** OpenRig answers since `startedAt`: its rigs are back, its coordinator a moment later. */
+const running = (coordinator: 'starting' | 'ready', startedAt: string) => ({
+  ...stopped(), daemon: { state: 'running', port: 7433, pid: 4242, startedAt }, coordinator: { state: coordinator, runtime: 'claude-code', model: 'opus-5-5' },
   rigs: [rig('ledge', [node('coord.agent', COORDINATOR)]), rig('web-dev', [node('orch.lead', 'orch-lead@web-dev'), node('dev.build', BUILD), node('dev.review', 'dev-review@web-dev')])]
 }) as unknown as OpenRigState;
 
@@ -55,16 +56,12 @@ test('what\'s up: openrig-infrastructure', async ({ page }) => {
   await realFonts(page);
   await installCursor(page, { x: 600, y: 450 });
   // The daemon answers from these at each ask; the start changes them just before it ends, as OpenRig's own state would.
+  let startedAt = '';
   const extras: NonNullable<Parameters<typeof fakeDaemon>[2]> & FakeInfra = {
     projects: twoProjects, machines: [{ id: 'local', label: 'Laptop' }], threads: { build: THREAD }, openrig: stopped(), infra: { infra: infraDown() }, board: { board: board('stopped') },
     daemon: { version: LEDGE_VERSION, install: 'npm', systemd: true, openrig: true, openrigAsks: true, openrigBoard: true, openrigInfra: true, openrigRig: true, ping: true },
     rigAct: () => {
-      setTimeout(() => {
-        extras.openrig = running('starting'); extras.infra = { infra: infraUp() }; extras.board = { board: board('ok') };
-        // The readings reach the page just before the state, so that the cards fill at once.
-        daemon.push({ type: 'openrig.infraState', requestId: 'other-view', ...extras.infra });
-        daemon.push({ type: 'openrig.boardChanged', ...board('ok') });
-      }, START_MS - 60);
+      setTimeout(() => { startedAt = ago(0); extras.openrig = running('starting', startedAt); extras.infra = { infra: infraUp() }; extras.board = { board: board('ok') }; }, START_MS - 20);
       return { done: { commands: ['rig start --last'] }, delayMs: START_MS };
     }
   };
@@ -84,6 +81,8 @@ test('what\'s up: openrig-infrastructure', async ({ page }) => {
   await p.park();
   await page.waitForTimeout(600);
 
+  // Without it a caption right of the window's middle wraps early, on the room left at its right.
+  await page.addStyleTag({ content: '#zz-caption { width: max-content }' });
   const shot = await shoot(page, 'openrig-infrastructure', entry, { crf: 22 });
   const pause = (ms: number) => page.waitForTimeout(ms);
 
@@ -99,8 +98,7 @@ test('what\'s up: openrig-infrastructure', async ({ page }) => {
   await p.click(entry, 500);
   const start = card('daemon').getByRole('button', { name: 'Démarrer OpenRig' });
   await expect(start).toBeVisible();
-  // The pointer goes into the card first (beside the button, whose words stay readable), then the frame follows: it never leaves the
-  // frame. The third column is cut, the first two hold the whole story.
+  // The pointer goes into the card first, then the frame follows: it never leaves the frame.
   const first = (await card('daemon').boundingBox())!;
   const blank = [first.x + first.width - 60, first.y + first.height / 2 + 10] as const;
   await p.to(...blank, 900);
@@ -116,15 +114,24 @@ test('what\'s up: openrig-infrastructure', async ({ page }) => {
 
   // 4. The cards fill, the coordinator last.
   await expect(card('health')).toContainText('1 remarque', { timeout: 10_000 });
-  await shot.caption('Les cartes se remplissent, ce qui est à regarder en premier');
+  await shot.caption('Les cartes se remplissent : ce qui demande ton attention passe devant');
+  await pause(300);
+  // The daemon broadcasts the board it reads again once OpenRig is back.
+  daemon.push({ type: 'openrig.boardChanged', ...board('ok') });
   await pause(1300);
-  extras.openrig = running('ready');
+  // Down to the cards below, whole above the caption; the pointer rests on Supervision, which both frames hold.
+  const sup = (await card('supervision').boundingBox())!, low = (await card('tmux').boundingBox())!;
+  await p.to(sup.x + sup.width - 60, sup.y + sup.height - 20, 600);
+  await shot.look({ x: sup.x, y: low.y + low.height + 58 - 508, width: 832, height: 508 });
+  await pause(500);
+  extras.openrig = running('ready', startedAt);
   daemon.push({ type: 'openrig.state', state: extras.openrig });
   await expect(card('coordinator')).toContainText('prêt');
-  await pause(2600);
+  await pause(1700);
 
   // 5. The health remark, first since it is what to look at.
   await shot.caption('Ouvre le détail d’une remarque de santé');
+  await shot.look({ x: first.x, y: first.y - 62, width: 832, height: 508 });
   const detail = card('health').getByRole('button', { name: 'Voir le détail' });
   await p.click(detail, 900);
   const remark = screen.getByRole('region', { name: 'Remarques' }).getByRole('button', { name: /contexte presque plein/ });
@@ -137,7 +144,8 @@ test('what\'s up: openrig-infrastructure', async ({ page }) => {
   await p.click(remark, 800);
   const reply = page.getByText('Le filtre est en place.');
   await expect(reply).toBeVisible();
-  await shot.look([page.getByText('Ajoute le filtre de dates à l’export CSV.').last(), reply], 700);
+  // Up to the tabs: the agent's own is now in front.
+  await shot.look({ x: first.x, y: 0, width: 832, height: 508 }, 600);
   await pause(2400);
   await shot.stop();
 });
