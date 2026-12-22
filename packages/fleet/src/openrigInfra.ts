@@ -7,6 +7,16 @@ export const OPENRIG_LOG_WAIT_MS = 15_000;
 
 let next = 0;
 
+type InfraError = 'offline' | 'outdated' | 'failed';
+/** The last reading of each machine, kept while the client lives: a screen left and shown again still has it, offline or not. */
+const readings = new WeakMap<DaemonClient, Map<string, OpenRigInfra>>();
+const readingOf = (client: DaemonClient, machine: string | null): OpenRigInfra | null =>
+  machine === null ? null : readings.get(client)?.get(machine) ?? null;
+function keep(client: DaemonClient, machine: string, infra: OpenRigInfra): void {
+  const mine = readings.get(client) ?? new Map<string, OpenRigInfra>();
+  readings.set(client, mine.set(machine, infra));
+}
+
 /** The machine can answer: through a fleet, its own connection is ready; otherwise the client's is open. */
 function up(client: DaemonClient, machine: string): boolean {
   if (client.status() !== 'open') return false;
@@ -14,11 +24,12 @@ function up(client: DaemonClient, machine: string): boolean {
 }
 
 /** One machine's infrastructure: asked when shown, every `pollMs`, on `reload` and when the machine comes back (`machine` null:
- *  nothing is asked). The last reading stays while the machine is offline or its Ledge too old (`outdated`). */
+ *  nothing is asked). The last reading stays, the error beside it, while the machine is offline, its Ledge too old (`outdated`)
+ *  or the read `failed`. */
 export function useOpenRigInfra(client: DaemonClient, machine: string | null, pollMs: number):
-  { infra: OpenRigInfra | null; error?: 'offline' | 'outdated'; reload(): void } {
-  type Got = { machine: string | null; infra: OpenRigInfra | null; error?: 'offline' | 'outdated' };
-  const [got, setGot] = useState<Got>({ machine, infra: null });
+  { infra: OpenRigInfra | null; error?: InfraError; reload(): void } {
+  type Got = { machine: string | null; infra: OpenRigInfra | null; error?: InfraError };
+  const [got, setGot] = useState<Got>(() => ({ machine, infra: readingOf(client, machine) }));
   const asked = useRef<string | null>(null);
 
   const reload = useCallback(() => {
@@ -29,11 +40,13 @@ export function useOpenRigInfra(client: DaemonClient, machine: string | null, po
   }, [client, machine]);
 
   useEffect(() => {
-    setGot({ machine, infra: null });
+    setGot({ machine, infra: readingOf(client, machine) });
     if (machine === null) return;
     const off = client.onMessage(m => {
       if (m.type !== 'openrig.infraState' || m.requestId !== asked.current) return;
-      const error = m.error === 'offline' || m.error === 'outdated' ? m.error : undefined;
+      const error: InfraError | undefined = m.error === 'offline' || m.error === 'outdated' ? m.error
+        : m.error !== undefined || !m.infra ? 'failed' : undefined;
+      if (m.infra) keep(client, machine, m.infra);
       setGot(g => ({ machine, infra: m.infra ?? g.infra, ...(error ? { error } : {}) }));
     });
     const offline = () => setGot(g => ({ ...g, error: 'offline' }));
@@ -52,7 +65,8 @@ export function useOpenRigInfra(client: DaemonClient, machine: string | null, po
     return () => { off(); offStatus(); offFleet?.(); clearInterval(timer); };
   }, [client, machine, pollMs, reload]);
 
-  const mine: Omit<Got, 'machine'> = got.machine === machine ? got : { infra: null };
+  // Until the effect has followed a machine switch, only that machine's own kept reading is shown.
+  const mine: Omit<Got, 'machine'> = got.machine === machine ? got : { infra: readingOf(client, machine) };
   return { infra: mine.infra, ...(mine.error ? { error: mine.error } : {}), reload };
 }
 

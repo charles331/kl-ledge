@@ -154,6 +154,61 @@ describe('#164 useOpenRigInfra', () => {
     expect(asks(server)).toHaveLength(2);
   });
 
+  it('keeps the reading in memory: unmounted then shown again while offline', () => {
+    const { client, sent, emit, set } = fake();
+    const first = renderHook(() => useOpenRigInfra(client, 'local', 15_000));
+    emit(answer(rid(sent[0])));
+    first.unmount();
+    set('unreachable');
+    const { result } = renderHook(() => useOpenRigInfra(client, 'local', 15_000));
+    expect(result.current).toMatchObject({ infra: info, error: 'offline' });
+  });
+
+  it('shows A again after A, B, A with A offline, and never shows the reading of A for B', () => {
+    const { client, local } = setup();
+    const renders: { m: string; infra: OpenRigInfra | null }[] = [];
+    const { result, rerender } = renderHook(({ m }) => {
+      const r = useOpenRigInfra(client, m, 15_000);
+      renders.push({ m, infra: r.infra });
+      return r;
+    }, { initialProps: { m: 'local' } });
+    local.emit({ type: 'openrig.infraState', requestId: rid(asks(local).at(-1)), infra: info });
+    rerender({ m: 'server' });
+    act(() => local.set('unreachable'));
+    rerender({ m: 'local' });
+    expect(result.current).toMatchObject({ infra: info, error: 'offline' });
+    expect(renders.filter(r => r.m === 'server' && r.infra !== null)).toEqual([]);
+  });
+
+  it('keeps the reading when pollMs changes', () => {
+    const { client, sent, emit } = fake();
+    const { result, rerender } = renderHook(({ ms }) => useOpenRigInfra(client, 'local', ms), { initialProps: { ms: 15_000 } });
+    emit(answer(rid(sent[0])));
+    rerender({ ms: 60_000 });
+    expect(result.current.infra).toEqual(info);
+  });
+
+  it('says failed for an unknown error or an empty answer, keeping the old reading, until a good answer', () => {
+    const { client, sent, emit } = fake();
+    const { result } = renderHook(() => useOpenRigInfra(client, 'local', 15_000));
+    const next = (over: Record<string, unknown>) => { act(() => result.current.reload()); emit(answer(rid(sent.at(-1)), over)); };
+    emit(answer(rid(sent[0])));
+    next({ error: 'offline' });
+    next({ error: 'boom' });
+    expect(result.current).toMatchObject({ infra: info, error: 'failed' });
+    next({ infra: info });
+    expect(result.current.error).toBeUndefined();
+    next({});
+    expect(result.current).toMatchObject({ infra: info, error: 'failed' });
+  });
+
+  it('says failed when nothing was ever read', () => {
+    const { client, sent, emit } = fake();
+    const { result } = renderHook(() => useOpenRigInfra(client, 'local', 15_000));
+    emit(answer(rid(sent[0]), { error: 'boom' }));
+    expect(result.current).toMatchObject({ infra: null, error: 'failed' });
+  });
+
   it('a late answer for the previous machine is dropped', () => {
     const { client, sent, emit } = fake();
     const { result, rerender } = renderHook(({ m }) => useOpenRigInfra(client, m, 15_000), { initialProps: { m: 'local' } });
