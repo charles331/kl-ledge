@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { OpenRigMissionsChangedSchema, parseClientMessage, type OpenRigState } from '@ledge/protocol';
-import { createMissions, holderNotes, isSystemNote } from '../src/daemon/openrigMissions.js';
+import { byHand, createMissions, holderNotes, isSystemNote } from '../src/daemon/openrigMissions.js';
 import { BACK, fakeRig, FRONT, LEAD, MAX, node, NOW, QA, rig, row, RUNNING, step, t, type Row } from './openrig-fixtures.js';
 
 const missionsOf = (rigOpts: Parameters<typeof fakeRig>[0], state: OpenRigState = RUNNING) => {
@@ -9,12 +9,34 @@ const missionsOf = (rigOpts: Parameters<typeof fakeRig>[0], state: OpenRigState 
 };
 
 describe('#54: a holder\'s notes', () => {
-  it('the queue\'s own notes are not a holder\'s', () => {
-    for (const n of ['created', 'claimed', 'auto-unparked: blocker qitem-1 reached terminal state \'done\'', 'blocker qitem-1 wake attempted; delivery=delivered', 'blocker custody moved from a to b'])
-      expect(isSystemNote(n)).toBe(true);
-    expect(isSystemNote('2a acceptée, attend la 2b')).toBe(false);
+  // The forms OpenRig 0.8.1 writes (daemon/dist/domain/queue-repository.js, park-wake-text.js, policies/parked-owner-consumer.js; the
+  // `parked on` default is dist/commands/queue.js).
+  const Q1 = 'qitem-20261222101500-0a1b2c3d4e5f6071', Q2 = 'qitem-20261222103000-1b2c3d4e5f607182', JOB = '01KD3M5N7P9QRSTVWXYZ012345';
+  it.each([
+    'created', 'created blocked', 'claimed', 'unclaimed: manual', `auto-unparked: blocker ${Q1} reached terminal state 'done'`,
+    `blocker ${Q1} wake attempted; delivery=delivered`, `blocker custody moved from ${Q1} to ${Q2}`,
+    `handoff from ${Q1}`, `handoff-and-complete from ${Q1}`, `handed off to ${QA}`, `handoff-and-complete to ${QA}`, `cross-host handoff to ${QA}@laptop`,
+    `parked on ${Q1}`, `parked on ${BACK}`, 'parked on ledge@external', 'parked on external:la CI', 'parked on auth:push',
+    `park wake failed: watchdog ${JOB}; delivery=failed; occurrence remains owed; retry at 2026-12-22T10:20:00.000Z`, `park wake fired: watchdog ${JOB}; delivery=delivered`,
+    `parked-owner wake reserved: ${BACK}|3f2a; rows=1`, `parked-owner wake delivery refused: ${BACK}|3f2a; Refused`, `parked-owner episode closed: ${BACK}|3f2a`,
+    `fallback-routed: ${BACK} → ${FRONT} (manual)`, 'tags added: ["mission:M1"]', 'summary updated', 'human-answer-recorded: {"questionId":"q1","optionId":"yes"}'
+  ])('« %s » is the queue\'s own', n => { expect(isSystemNote(n)).toBe(true); });
+  it.each([
+    '2a acceptée, attend la 2b', 'handoff from the reviewer is clear, I start', 'handed off to QA once the tests pass', `handed off to ${QA} for the last review`, 'parked on the reviewer\'s answer',
+    'parked-owner reminders are fixed', 'blocker found in the parser', 'released v0.5', 'wake me when the CI is green', 'queue is empty', 'fallback-routed the old links', 'created the migration', 'claimed by mistake, sorry', 'reclaimed 2 GB'
+  ])('« %s » is an agent\'s own sentence', n => { expect(isSystemNote(n, BACK)).toBe(false); });
+  it.each(['watchdog@system', 'queue@system', 'system:queue-fallback', 'daemon@kernel', 'system'])('whatever %s writes is the queue\'s own', by => {
+    expect(isSystemNote('n\'importe quoi', by)).toBe(true);
+    expect(isSystemNote('n\'importe quoi', MAX)).toBe(false);
+  });
+  it('a seat that takes, parks or hands on its row did it itself; a wait the queue lifted in its name, not', () => {
+    for (const n of ['claimed', `parked on ${Q1}`, `handed off to ${QA}`, 'Je reprends']) expect(byHand(step('blocked', '16:00', BACK, n), BACK), n).toBe(true);
+    for (const n of ['created', `auto-unparked: blocker ${Q1} reached terminal state 'done'`]) expect(byHand(step('pending', '16:00', BACK, n), BACK), n).toBe(false);
+    expect(byHand(step('blocked', '16:00', LEAD, 'claimed'), BACK)).toBe(false);
+  });
+  it('the holder\'s notes leave the queue\'s out', () => {
     const r = row('q', MAX, LEAD, 'blocked', '16:00');
-    expect(holderNotes(r, [step('pending', '16:00', MAX, 'created'), step('blocked', '16:05', LEAD, 'Attend la PR 1'), step('pending', '16:10', BACK, 'auto-unparked: blocker x'), step('blocked', '16:11', MAX, 'note de Max')]))
+    expect(holderNotes(r, [step('pending', '16:00', MAX, 'created'), step('blocked', '16:05', LEAD, 'Attend la PR 1'), step('pending', '16:10', BACK, `auto-unparked: blocker ${Q1} reached terminal state 'done'`), step('blocked', '16:11', MAX, 'note de Max'), step('blocked', '16:12', LEAD, `parked on ${Q1}`)]))
       .toEqual([{ at: t('16:05'), by: LEAD, text: 'Attend la PR 1' }]);
   });
 });

@@ -222,6 +222,10 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
     await expect(p.locator('.orb-crumb')).toHaveText('Missions›Question');
     await expect(p).toContainText('Responsable · orch-lead');
     await expect(p.locator('.orb-doing')).toContainText('Tester sur un dossier de 10 000 photos');
+    const line = (text: string) => p.locator('.orb-event').filter({ hasText: text });
+    await expect(line('« Tester sur un dossier de 10 000 photos » passe de dev-build à qa.')).toHaveCount(1);
+    await expect(line('orch-lead confie « Tester sur un dossier de 10 000 photos » à dev-build.')).toHaveCount(1);
+    await expect(line('dev-docs crée la tâche « Écrire la page d’aide ».')).toHaveCount(1);
     await at('mission-activite');
     await p.getByRole('button', { name: 'Voir toutes les tâches (5)' }).click();
     await p.getByRole('button', { name: /^Relire et fusionner/ }).click();
@@ -238,6 +242,8 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
     for (const [title, name] of [['Libellé du bouton voix', 'permission'], ['Export CSV des rapports', 'question-seule'], ['Relire le format du fichier CSV', 'sans-mission'], ['Doc d’installation à jour', 'ancien-daemon'], ['Migration des jetons', 'attente'], ['Nom du fichier exporté', 'envoye']] as const) {
       await cardOf(page, title).getByRole('button', { name: /^Détails/ }).click();
       await expect(p.getByRole('tab', { name: 'Activité' })).toHaveAttribute('aria-selected', 'true');
+      // The question's own row is not work given to the person.
+      if (name === 'question-seule') await expect(p.locator('.orb-event span')).toHaveText(['coord-agent te demande : « Lancer l’équipe « starter » sur kl-ledge/hold pour ça ? »']);
       await at(name);
       await p.getByRole('button', { name: 'Fermer' }).click();
     }

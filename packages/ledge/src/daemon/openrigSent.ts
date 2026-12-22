@@ -1,5 +1,5 @@
 import type { BoardSent, HumanAnswer } from '@ledge/protocol';
-import { isSystemNote, str, type Json, type QueueReader } from './openrigMissions.js';
+import { byHand, str, type Json, type QueueReader } from './openrigMissions.js';
 import { blockedOnOf, idOf, isPermissionAsk, iso, ms, PERMISSION_QUESTION, STALLED_MS, tagsOf, toPerson, workBySeat } from './openrigRowState.js';
 
 /**
@@ -33,12 +33,6 @@ export function sentByAnswer(a: HumanAnswer): SentWhat | undefined {
   const option = a.kind === 'choice' && a.questionId === PERMISSION_QUESTION ? a.optionId.toLowerCase() : '';
   return GIVEN.has(option) ? 'allowed' : REFUSED.has(option) ? 'refused' : 'answered';
 }
-
-/** A step the seat made itself. The queue also signs with a seat what it does on its own (a wait it lifts when a row closes). */
-const byHand = (s: Json, seat: string): boolean => {
-  const note = str(s.transitionNote);
-  return str(s.actorSession) === seat && (!note || note === 'claimed' || !isSystemNote(note));
-};
 
 export function createSent(now: () => number) {
   const entries = new Map<string, Entry>();

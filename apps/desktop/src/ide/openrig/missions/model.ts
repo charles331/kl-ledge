@@ -85,29 +85,33 @@ export function gesturesOf(card: BoardCard, cards: readonly BoardCard[]): Gestur
 
 /** The person's own address on OpenRig's rows. */
 export const PERSON = 'ledge@external';
-/** One line of a card's « Historique »: a note, a question to the person, their answer, or a row given to a seat. `title` is missing when
- *  the detail does not name the row, `to` when it does not say who took it. */
+/** One line of a card's « Historique »: a note, a question to the person, their answer, a row given to a seat, or a row moved to another
+ *  seat since. `title` is missing when the detail does not name the row, `to` when it does not say who first took it. */
 export type CardEvent = { at: string; by: string; kind: 'note' | 'ask' | 'answer'; text: string }
-  | { at: string; by: string; kind: 'handoff'; title?: string | undefined; to?: string | undefined; state?: string };
-/** What happened on a card, newest first, from its thread and its rows. The thread titles every row but the first, whose title is the
- *  card's own (`root`) when the person's request or a single task started it. */
+  | { at: string; by: string; kind: 'handoff'; title?: string | undefined; to?: string | undefined; state?: string }
+  | { at: string; kind: 'moved'; title?: string | undefined; from: string; to: string };
+/** What happened on a card, newest first, from its thread and its rows. A daemon that does not title the rows has the titles of all but
+ *  the first in the thread; the first one's is then the card's own (`root`), when the person's request or a single task started it. */
 export function eventsOf(d: Pick<OpenRigCardDetail, 'thread' | 'history'>, root?: string): CardEvent[] {
   const titled = d.thread.filter(e => e.kind === 'handoff');
-  const given = d.history.map((h, i): CardEvent => {
-    const base = { at: h.at, by: h.from, to: h.to, state: h.state, kind: 'handoff' as const };
-    if (i === 0) return { ...base, title: root };
-    const j = titled.findIndex(e => e.at === h.at && e.by === h.from);
-    return { ...base, title: j < 0 ? undefined : titled.splice(j, 1)[0]!.text };
+  const given = d.history.flatMap((h, i): CardEvent[] => {
+    const j = titled.findIndex(e => e.at === h.at && e.by === h.from && (h.title === undefined || e.text === h.title));
+    const said = i === 0 && h.title === undefined ? root : j < 0 ? undefined : titled.splice(j, 1)[0]!.text;
+    const title = h.title ?? said;
+    // A row to the person is a question, never work given to them. The thread has its words while it is open.
+    if (h.to === PERSON && !h.moves) return title === undefined || d.thread.some(e => e.kind === 'ask' && e.by === h.from && e.at === h.at) ? [] : [{ at: h.at, by: h.from, kind: 'ask', text: title }];
+    return [{ at: h.at, by: h.from, to: h.moves ? h.first : h.to, state: h.state, kind: 'handoff', title }, ...(h.moves ?? []).map((x): CardEvent => ({ ...x, kind: 'moved', title }))];
   });
   const rest = titled.map((e): CardEvent => ({ at: e.at, by: e.by, kind: 'handoff', title: e.text }));
   const said = d.thread.flatMap((e): CardEvent[] => (e.kind === 'handoff' ? [] : [{ at: e.at, by: e.by, kind: e.kind, text: e.text }]));
   // Within one instant a row is given before anything is said on it.
   return [...given, ...rest, ...said].sort((a, b) => ms(a.at) - ms(b.at)).reverse();
 }
+/** What of a card its detail depends on: not the updates seen, nor what its seat is doing at this moment. */
+const gist = ({ updates: _, holder, ...c }: BoardCard): string => JSON.stringify({ ...c, holder: holder?.seat });
 /** Whether a pushed card says more than the one shown before, so that its open panel reads its detail again. Updates that were just seen
  *  (the count goes down) are no news. */
-export const cardMoved = (was: BoardCard, now: BoardCard): boolean =>
-  now.updates > was.updates || JSON.stringify({ ...was, updates: 0 }) !== JSON.stringify({ ...now, updates: 0 });
+export const cardMoved = (was: BoardCard, now: BoardCard): boolean => now.updates > was.updates || gist(was) !== gist(now);
 
 /** A seat's short name (`dev-2@ledge-dev` → `dev-2`). */
 export const seatName = (seat: string): string => seat.split('@')[0] || seat;

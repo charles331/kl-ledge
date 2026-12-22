@@ -1829,6 +1829,8 @@ export const en: Messages = {
           gave: (who: string, title: string, to: string) => `${who} gives “${title}” to ${to}.`, youGave: (title: string, to: string) => `You give “${title}” to ${to}.`,
           handedOn: (who: string, title: string) => `${who} hands on “${title}”.`, youHandedOn: (title: string) => `You hand on “${title}”.`,
           made: (who: string, to: string) => `${who} creates the task for ${to}.`, youMade: (to: string) => `You create the task for ${to}.`,
+          created: (who: string, title: string) => `${who} creates the task “${title}”.`,
+          moved: (title: string | undefined, from: string, to: string) => `${title === undefined ? 'The task' : `“${title}”`} moves from ${from} to ${to}.`,
           asks: (who: string, question: string) => `${who} asks you: “${question}”`, answered: (text: string) => `You answer: “${text}”.`,
           said: (who: string, text: string) => `${who}: ${text}`
         },

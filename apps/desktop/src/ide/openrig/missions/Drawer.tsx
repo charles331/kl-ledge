@@ -30,8 +30,20 @@ export function Drawer({ client, machine, card, cards, asks, answer, onOpen, onC
   const m = t.ide.openrigPage.missions;
   const age = useAge(), label = useKindLabel(), factOf = useFact(), errorText = useErrorText();
   const [rev, setRev] = useState(0);
+  const reread = () => setRev(n => n + 1);
   const last = useRef(card);
-  useEffect(() => { const was = last.current; last.current = card; if (cardMoved(was, card)) setRev(n => n + 1); }, [card]);
+  // Reading a card marks it seen: while nobody can see the panel, a push waits until it shows again.
+  const owed = useRef(false);
+  useEffect(() => {
+    const was = last.current;
+    last.current = card;
+    if (cardMoved(was, card)) { if (document.hidden) owed.current = true; else setRev(n => n + 1); }
+  }, [card]);
+  useEffect(() => {
+    const shown = () => { if (!document.hidden && owed.current) { owed.current = false; setRev(n => n + 1); } };
+    document.addEventListener('visibilitychange', shown);
+    return () => document.removeEventListener('visibilitychange', shown);
+  }, []);
   const { loading, detail } = useCardDetail(client, machine, card.id, rev);
   const [tab, setTab] = useState<Tab>('activity');
   const [allTasks, setAllTasks] = useState(false);
@@ -62,7 +74,7 @@ export function Drawer({ client, machine, card, cards, asks, answer, onOpen, onC
     const u: Omit<OpenRigUnblock, 'type' | 'requestId' | 'machineId'> = { qitemId: card.id, gesture: g, ...(g === 'reassign' ? { to: to.trim() } : {}), ...(reason.trim() ? { reason: reason.trim() } : {}) };
     const r = await sendUnblock(client, machine, u);
     setBusy(false);
-    if (r.ok) { setPending(null); setTo(''); setReason(''); setSaid({ ok: true, text: m.done }); } else setSaid({ ok: false, text: m.failed(errorText(r.error)) });
+    if (r.ok) { reread(); setPending(null); setTo(''); setReason(''); setSaid({ ok: true, text: m.done }); } else setSaid({ ok: false, text: m.failed(errorText(r.error)) });
   };
   const gestureButton = (g: Gesture, i: number) => {
     const name = g === 'wake' ? m.gestures.wake(holder) : m.gestures[g];
@@ -168,12 +180,12 @@ export function Drawer({ client, machine, card, cards, asks, answer, onOpen, onC
         <div key={k} role="tabpanel" id={`${ids}${k}-page`} aria-labelledby={`${ids}${k}`} tabIndex={0} hidden={tab !== k} className="orb-scroll orb-page">{notice}{pages[k]}</div>
       ))}
       <ReplyField client={client} machine={machine} card={card} ask={target} settled={target ? endOf(target) : undefined} answer={answer}
-        onSettled={(id, e) => setEnded(x => new Map(x).set(id, e))} />
+        onNoted={reread} onSettled={(id, e) => setEnded(x => new Map(x).set(id, e))} />
     </aside>
   );
 }
 
-/** « Historique »: what was said, asked, answered and handed on, newest first, in the words of the rows. */
+/** « Historique »: what was said, asked, answered, handed on and moved to another seat, newest first, in the words of the rows. */
 function History({ detail, root, empty }: { detail: CardDetail; /** The first row's title. */ root: string | undefined; empty: string | null }): JSX.Element | null {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions, w = m.events;
@@ -182,11 +194,13 @@ function History({ detail, root, empty }: { detail: CardDetail; /** The first ro
   if (events.length === 0) return empty === null ? null : <><h4>{m.history}</h4><p>{empty}</p></>;
   const name = (seat: string) => (seat === PERSON ? m.you : seatName(seat));
   const line = (e: CardEvent): string => {
+    if (e.kind === 'moved') return w.moved(e.title, name(e.from), name(e.to));
     const me = e.by === PERSON, who = name(e.by);
     if (e.kind !== 'handoff') {
       return e.kind === 'ask' ? w.asks(who, e.text) : e.kind === 'answer' ? w.answered(e.text) : w.said(me ? `${who.charAt(0).toUpperCase()}${who.slice(1)}` : who, e.text);
     }
     if (e.title === undefined) return me ? w.youMade(name(e.to ?? '')) : w.made(who, name(e.to ?? ''));
+    if (e.to === e.by) return w.created(who, e.title);
     if (e.to === undefined) return me ? w.youHandedOn(e.title) : w.handedOn(who, e.title);
     return me ? w.youGave(e.title, name(e.to)) : w.gave(who, e.title, name(e.to));
   };
@@ -197,7 +211,7 @@ function History({ detail, root, empty }: { detail: CardDetail; /** The first ro
         // Counted from the oldest, a line keeps its key when a newer one comes.
         <div key={events.length - i} className="orb-event">
           <time dateTime={e.at}>{clock(e.at)}</time>
-          <span title={e.kind === 'handoff' && e.to ? `${e.by} → ${e.to}` : e.by}>{line(e)}
+          <span title={e.kind === 'moved' ? `${e.from} → ${e.to}` : e.kind === 'handoff' && e.to ? `${e.by} → ${e.to}` : e.by}>{line(e)}
             {/* With no tasks to say it, the row's own state. */}
             {!detail.tasks && e.kind === 'handoff' && e.state && <span className="orb-mut"> · {e.state}</span>}
           </span>

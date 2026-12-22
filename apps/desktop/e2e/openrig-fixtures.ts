@@ -63,7 +63,7 @@ export const KERNEL_QUEUE = { kernel: [1, 2, 3, 4].map(maxRow) };
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const card = (id: string, o: Partial<BoardCard>): BoardCard => ({ id, column: 'running', kind: 'working', since: ago(4), title: id, asks: [], updates: 0, ...o });
 export const BOARD_CARDS: BoardCard[] = [
-  card('n1', { column: 'mine', kind: 'team_choice', title: 'Export CSV des rapports', since: ago(1), asks: ['ask-team'], holder: { seat: 'coord-agent@ledge' },
+  card('ask-team', { column: 'mine', kind: 'team_choice', title: 'Export CSV des rapports', since: ago(1), asks: ['ask-team'], holder: { seat: 'coord-agent@ledge' },
     waitsOn: { kind: 'question', text: 'Lancer l’équipe « starter » sur kl-ledge/hold pour ça ?', qitemId: 'ask-team' } }),
   card('h3', { mission: 'hold-lot-1', title: 'Watcher de dossier', since: ago(12), holder: { seat: 'orch-lead@hold-dev', activity: 'running', step: 'orch.lead' }, updates: 2 }),
   card('h2', { mission: 'hold-lot-1', column: 'waiting', kind: 'blocked', title: 'Tests d’intégration Mica', since: ago(40), holder: { seat: 'qa@hold-dev', activity: 'idle' },
@@ -133,15 +133,18 @@ export const ARCHIVE_DETAILS = {
     ]
   }
 };
-/** The details of the board's cards as the daemon sends them. `h1`: a mission with a task in every state, a request with a complement and
+/** When a row was given: the thread and the history say it with the same time, as they read the same row. */
+const GAVE = { thumbs: ago(28), photos: ago(25), merge: ago(16), help: ago(14), team: ago(1) };
+/** The details of the board's cards as the daemon sends them. `ask-team`: a question that blocks nothing, whose own row is the history. `h1`: a mission with a task in every state, a request with a complement and
  *  answers, a deliverable in every state (#217). `l6` and `ARCHIVE_DETAILS`: an older daemon's, with neither tasks nor request. */
 export const BOARD_DETAILS: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>> = {
   h1: {
     thread: [
-      { at: ago(28), by: 'orch-lead@hold-dev', text: 'Générer les miniatures en tâche de fond', kind: 'handoff' },
+      { at: GAVE.thumbs, by: 'orch-lead@hold-dev', text: 'Générer les miniatures en tâche de fond', kind: 'handoff' },
+      { at: GAVE.photos, by: 'orch-lead@hold-dev', text: 'Tester sur un dossier de 10 000 photos', kind: 'handoff' },
       { at: ago(20), by: 'dev-build@hold-dev', text: 'Implémenté : miniatures au premier scan, en tâche de fond, 256 px. PR ouverte.', kind: 'note' },
-      { at: ago(18), by: 'ledge@external', text: 'Pense au cas d’un dossier de 10 000 photos.', kind: 'note' },
-      { at: ago(16), by: 'dev-build@hold-dev', text: 'Relire et fusionner la PR #12', kind: 'handoff' },
+      { at: GAVE.merge, by: 'dev-build@hold-dev', text: 'Relire et fusionner la PR #12', kind: 'handoff' },
+      { at: GAVE.help, by: 'dev-docs@hold-dev', text: 'Écrire la page d’aide', kind: 'handoff' },
       { at: ago(5), by: 'review@hold-dev', text: 'Relu. 10 000 photos : 41 s, mémoire stable. CI verte.', kind: 'note' },
       { at: ago(3), by: 'review@hold-dev', text: 'Fusionner la PR #12 maintenant ?', kind: 'ask' }
     ],
@@ -151,9 +154,11 @@ export const BOARD_DETAILS: Record<string, Omit<OpenRigCardDetail, 'type' | 'req
       { kind: 'branch', label: 'fix/thumbs', ref: 'branch:fix/thumbs' }, { kind: 'evidence', label: 'docs/mesures-miniatures.md', ref: 'docs/mesures-miniatures.md' }
     ],
     history: [
-      { at: ago(60 * 26), from: 'ledge@external', to: 'orch-lead@hold-dev', state: 'handed-off' },
-      { at: ago(28), from: 'orch-lead@hold-dev', to: 'dev-build@hold-dev', state: 'handed-off' },
-      { at: ago(16), from: 'dev-build@hold-dev', to: 'review@hold-dev', state: 'blocked' }
+      { at: ago(60 * 26), from: 'ledge@external', to: 'orch-lead@hold-dev', state: 'handed-off', title: 'Miniatures au premier scan' },
+      { at: GAVE.thumbs, from: 'orch-lead@hold-dev', to: 'dev-build@hold-dev', state: 'handed-off', title: 'Générer les miniatures en tâche de fond' },
+      { at: GAVE.photos, from: 'orch-lead@hold-dev', to: 'qa@hold-dev', state: 'in-progress', title: 'Tester sur un dossier de 10 000 photos', first: 'dev-build@hold-dev', moves: [{ at: ago(22), from: 'dev-build@hold-dev', to: 'qa@hold-dev' }] },
+      { at: GAVE.merge, from: 'dev-build@hold-dev', to: 'review@hold-dev', state: 'blocked', title: 'Relire et fusionner la PR #12' },
+      { at: GAVE.help, from: 'dev-docs@hold-dev', to: 'dev-docs@hold-dev', state: 'blocked', title: 'Écrire la page d’aide' }
     ],
     tasks: [
       { id: 'qitem-20261222-merge', title: 'Relire et fusionner la PR #12', seat: 'review@hold-dev', state: 'mine', kind: 'question', at: ago(3), text: 'Fusionner la PR #12 maintenant ?' },
@@ -166,13 +171,16 @@ export const BOARD_DETAILS: Record<string, Omit<OpenRigCardDetail, 'type' | 'req
       answers: [{ at: ago(26), question: 'Quelle taille pour les miniatures ?', text: '256 px' }, { at: ago(10), question: 'Garder les miniatures entre deux scans ?', text: 'Oui, dans le cache' }] }
   },
   l3: {
-    thread: [{ at: ago(6), by: 'codex@ledge-dev', text: 'La correction est prête. L’envoi attend ton accord.', kind: 'note' }], proofs: [], history: [{ at: ago(14), from: 'ledge@external', to: 'orch-lead@ledge-dev', state: 'in-progress' }],
+    thread: [{ at: ago(6), by: 'codex@ledge-dev', text: 'La correction est prête. L’envoi attend ton accord.', kind: 'note' }], proofs: [], history: [{ at: ago(14), from: 'ledge@external', to: 'orch-lead@ledge-dev', state: 'in-progress', title: 'Libellé du bouton voix' }],
     tasks: [{ id: 'qitem-20261222-voice', title: 'Envoyer la correction du libellé', seat: 'codex@ledge-dev', state: 'mine', kind: 'permission', at: ago(4), text: 'Autoriser : git push origin fix/voice-label ?' }],
     request: { at: ago(14), text: 'Corriger le libellé du bouton voix.', followups: [], answers: [] }
   },
-  n1: { thread: [], proofs: [], history: [], tasks: [] },
+  'ask-team': {
+    thread: [{ at: GAVE.team, by: 'coord-agent@ledge', text: 'Lancer l’équipe « starter » sur kl-ledge/hold pour ça ?', kind: 'ask' }], proofs: [],
+    history: [{ at: GAVE.team, from: 'coord-agent@ledge', to: 'ledge@external', state: 'pending', title: 'Lancer l’équipe « starter » ?' }], tasks: []
+  },
   t1: {
-    thread: [], proofs: [], history: [{ at: ago(4), from: 'dev-back@ledge-dev', to: 'qa@ledge-dev', state: 'in-progress' }],
+    thread: [], proofs: [], history: [{ at: ago(4), from: 'dev-back@ledge-dev', to: 'qa@ledge-dev', state: 'in-progress', title: 'Relire le format du fichier CSV' }],
     tasks: [{ id: 't1', title: 'Relire le format du fichier CSV', seat: 'qa@ledge-dev', state: 'running', kind: 'working', at: ago(2), text: 'Relecture commencée.', loose: true }]
   },
   l6: { thread: [{ at: ago(30), by: 'dev-2@ledge-dev', text: 'La mise à jour de la doc est commencée.', kind: 'note' }], proofs: [], history: [{ at: ago(34), from: 'coord-agent@ledge', to: 'dev-2@ledge-dev', state: 'in-progress' }] }

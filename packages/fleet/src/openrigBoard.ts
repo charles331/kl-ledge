@@ -74,24 +74,34 @@ export function useOpenRigBoard(client: DaemonClient, machine: string): OpenRigB
 
 export type CardDetail = Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId'>;
 /** One card's detail, asked when `id` is set (opening a card: the daemon counts its updates seen from then) and again each time `rev`
- *  changes. What was read stays meanwhile, and when that new read fails: only its error is then added. */
+ *  changes. What was read stays meanwhile, and when that new read fails: only its error is then added. An answer is taken unless a later
+ *  question was already answered. */
 export function useCardDetail(client: DaemonClient, machine: string, id: string | null, rev = 0): { loading: boolean; detail?: CardDetail } {
-  const [got, setGot] = useState<{ key: string; detail: CardDetail } | null>(null);
+  const [got, setGot] = useState<{ key: string; order: number; detail: CardDetail } | null>(null);
   const key = id === null ? null : `${machine}\u0000${id}`;
-  const asked = useRef<string | null>(null);
+  /** What was asked of the card shown, each with its place in the order asked. */
+  const asked = useRef(new Map<string, number>());
+  useEffect(() => {
+    if (key === null) return;
+    asked.current = new Map();
+    return client.onMessage(m => {
+      if (m.type !== 'openrig.cardDetail') return;
+      const order = asked.current.get(m.requestId);
+      if (order === undefined) return;
+      const { type: _t, requestId: _r, machineId: _m, ...detail } = m;
+      setGot(was => {
+        const had = was?.key === key ? was : null;
+        if (had && had.order > order) return had;
+        // `partial` comes with what could be read; any other error comes with nothing.
+        return { key, order, detail: had && detail.error && detail.error !== 'partial' ? { ...had.detail, error: detail.error } : detail };
+      });
+    });
+  }, [client, key]);
   useEffect(() => {
     if (id === null) return;
-    const requestId = `openrig-card-${++next}`;
-    asked.current = requestId;
-    const k = `${machine}\u0000${id}`;
-    const off = client.onMessage(m => {
-      if (m.type !== 'openrig.cardDetail' || m.requestId !== asked.current) return;
-      const { type: _t, requestId: _r, machineId: _m, ...detail } = m;
-      // `partial` comes with what could be read; any other error comes with nothing.
-      setGot(was => ({ key: k, detail: detail.error && detail.error !== 'partial' && was?.key === k ? { ...was.detail, error: detail.error } : detail }));
-    });
+    const order = ++next, requestId = `openrig-card-${order}`;
+    asked.current.set(requestId, order);
     client.send({ type: 'openrig.card', requestId, machineId: machine, id });
-    return off;
   }, [client, machine, id, rev]);
   if (key === null) return { loading: false };
   return got?.key === key ? { loading: false, detail: got.detail } : { loading: true };

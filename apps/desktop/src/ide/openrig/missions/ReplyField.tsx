@@ -10,13 +10,14 @@ import { replyModes, seatName, type ReplyMode } from './model';
  * The drawer's reply field (board-flow §8 c): « Répondre » (the card's open ask, as `openrig.answer`: it unblocks and wakes),
  * « Commenter », « Dire maintenant » and « Relancer » (`openrig.note`). Only the modes `replyModes` gives the card are offered.
  */
-export function ReplyField({ client, machine, card, ask, settled, answer, onSettled }: {
+export function ReplyField({ client, machine, card, ask, settled, answer, onNoted, onSettled }: {
   client: DaemonClient; machine: string; card: BoardCard;
   /** The ask « Répondre » answers: the card's open one, or the one it was aimed at once settled. */
   ask: HumanAsk | undefined;
   /** Set once `ask` is settled (answered here, or elsewhere): « Répondre » stays, greyed, and sends nothing. */
   settled?: 'sent' | 'already' | undefined;
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>;
+  /** A note went (comment, say now, relaunch): the card may say more. */ onNoted?(): void;
   /** The ask was answered from this field (`sent`), or the daemon found it settled already. */
   onSettled?(qitemId: string, end: 'sent' | 'already'): void;
 }): JSX.Element {
@@ -50,6 +51,7 @@ export function ReplyField({ client, machine, card, ask, settled, answer, onSett
     } else {
       const r = await sendNote(client, machine, { qitemId: card.id, mode: shown as Exclude<ReplyMode, 'answer'>, text: words });
       ok = r.ok; why = r.error;
+      if (ok) onNoted?.();
     }
     setBusy(false);
     if (ok) { setText(''); setSaid({ ok: true, text: m.sent }); } else setSaid({ ok: false, text: m.failed(errorText(why)) });

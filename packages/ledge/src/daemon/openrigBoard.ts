@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ARCHIVE_PAGE, backgroundOf, BoardColumnSchema, daemonDown, DEFAULT_ARCHIVE_AFTER_MS, isArchived, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type BoardCard, type BoardColumn, type BoardKind, type HumanAsk, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigState, type RigSeat, type Session } from '@ledge/protocol';
 import type { GateEnvelope } from './openrigGate.js';
 import { PERSON } from './openrigGoals.js';
@@ -9,7 +10,7 @@ import { createSent, type AskPlace, type SentWhat } from './openrigSent.js';
 import { answerText, requestOf as requestDetail, tasksOf } from './openrigTasks.js';
 import { groupByMission, type ChainCard, type MissionCard } from './openrigMissionCards.js';
 import {
-  CHAIN_MAX, CHANGED_MS, ENDS, isExternal, isPerson, isSweep, isSystemNote, OPERATOR_RIGS, oneLine, queueReader, rigOf, str, titleOf, type Json,
+  CHAIN_MAX, CHANGED_MS, ENDS, isExternal, isPerson, isSweep, isSystemNote, obj, OPERATOR_RIGS, oneLine, queueReader, rigOf, str, titleOf, type Json,
   type QueueReader
 } from './openrigMissions.js';
 
@@ -149,6 +150,31 @@ async function delegated(q: ReturnType<typeof queueReader>, chain: readonly Json
     }
   }
   return { end, rows, roots, path, partial };
+}
+
+const REROUTED = 'fallback-from:';
+/** A row's title and where it went: OpenRig reroutes a row in place, so its destination is the seat that has it now, and only its journal
+ *  says who it was first given to. The rows of a chain copy its record, so a row's own reroutes are those after the last row it names. */
+function givenOf(r: Json, steps: readonly Json[] | null): Pick<CardDetail['history'][number], 'title' | 'moves' | 'first'> {
+  const title = titleOf(r), record = Array.isArray(r.chainOfRecord) ? r.chainOfRecord.map(x => str(x) ?? '') : [];
+  const from = record.slice(record.findLastIndex(x => !x.startsWith(REROUTED)) + 1).map(x => x.slice(REROUTED.length));
+  const moves = (steps ?? []).flatMap(s => {
+    const m = str(s.actorSession) === 'system:queue-fallback' ? /^fallback-routed: (\S+) → (\S+) \(/.exec(str(s.transitionNote) ?? '') : null;
+    return m ? [{ at: str(s.ts) ?? '', from: m[1]!, to: m[2]! }] : [];
+  });
+  if (!moves.length && !from.length) return { title };
+  const first = moves[0]?.from;
+  return { title, moves, ...(first && (!from.length || from[0] === first) ? { first } : {}) };
+}
+
+/** A mark of a card's work, from what its read already has: every row of its open chains, how the others ended, and its questions. */
+function stampOf(g: MissionCard, peek: QueueReader['peek'], asks: ReadonlyMap<string, HumanAsk>): string {
+  const rowOf = (id: string) => {
+    const r = peek(id);
+    return r ? [[id, r.state, r.destinationSession, r.tsUpdated, r.blockedOn, r.summary, r.resolution, obj(obj(r.waiting).lastMeaningfulChange).id]] : [];
+  };
+  const chains = g.members.map(m => [m.card.id, m.card.column, m.card.kind, m.card.since, m.open ? [...m.ids].sort().flatMap(rowOf) : []] as const).sort((a, b) => a[0].localeCompare(b[0]));
+  return createHash('sha1').update(JSON.stringify([chains, g.card.asks.map(id => asks.get(id)?.updatedAt)])).digest('base64url').slice(0, 12);
 }
 
 /** Whose chain it is: the person's own request with a mission, one the person, the coordinator or Max started, or another seat's. A
@@ -631,7 +657,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       count(e.qitemId, e.receivedAt);
       e.items?.forEach(i => count(i.qitemId, e.receivedAt));
     }
-    for (const { card } of groups) card.updates = counts.get(card.id) ?? 0;
+    for (const g of groups) { g.card.updates = counts.get(g.card.id) ?? 0; g.card.stamp = stampOf(g, q.peek, askById); }
     keepIndex(groups, chainOfRow, cards, iso(t - after));
     // Hidden or not, an open row keeps its mission out of the archive.
     liveMissions = new Set(everyGroup.flatMap(g => (g.card.mission && isOpen(g) ? [g.card.mission] : [])));
@@ -656,7 +682,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     const st = await deps.state();
     const where = reach(st);
     if (!('url' in where)) return empty(where.openrig);
-    const q = queueReader({ http: deps.http, url: where.url, journals, closed });
+    const q = queueReader({ http: deps.http, url: where.url, journals, closed, fresh: true });
     const known = shown.get(id) ?? archived.get(id);
     const named = id.startsWith('mission:') ? id.slice(8) : null;
     const root = named ? null : await q.row(id);
@@ -713,14 +739,17 @@ export function createBoard(deps: BoardDeps): BoardService {
     const asks = await deps.asks().catch(() => [] as HumanAsk[]);
     const ids = new Set([...chain.map(idOf), ...questions]);
     const blockers = new Set(chain.map(r => str(r.blockedOn)).filter((b): b is string => !!b));
-    const thread: CardDetail['thread'] = [];
-    for (const [i, r] of chain.entries()) {
-      if (i > 0) thread.push({ at: str(r.tsCreated) ?? '', by: str(r.sourceSession) ?? '', text: titleOf(r), kind: 'handoff' });
-      const steps = await q.journal(r);
+    const thread: CardDetail['thread'] = [], history: CardDetail['history'] = [];
+    for (const r of chain) {
+      const at = str(r.tsCreated) ?? '', from = str(r.sourceSession) ?? '', steps = await q.journal(r);
+      // News to the person gives them no work: it is what its seat said.
+      const news = str(r.humanIntent) === 'update';
+      if (r !== chain[0] || news) thread.push({ at, by: from, text: titleOf(r), kind: news ? 'note' : 'handoff' });
+      if (!news) history.push({ at, from, to: str(r.destinationSession) ?? '', state: str(r.state) ?? '', ...givenOf(r, steps) });
       if (!steps) { partial = true; continue; }
       for (const s of steps) {
         const note = str(s.transitionNote), by = str(s.actorSession);
-        if (note && by && !isSystemNote(note)) thread.push({ at: str(s.ts) ?? '', by, text: note, kind: 'note' });
+        if (note && by && !isSystemNote(note, by)) thread.push({ at: str(s.ts) ?? '', by, text: note, kind: 'note' });
       }
     }
     for (const a of asks) {
@@ -733,7 +762,6 @@ export function createBoard(deps: BoardDeps): BoardService {
       }
     }
     thread.sort((a, b) => a.at.localeCompare(b.at));
-    const history = chain.map(r => ({ at: str(r.tsCreated) ?? '', from: str(r.sourceSession) ?? '', to: str(r.destinationSession) ?? '', state: str(r.state) ?? '' }));
     const seats = seatsOf(st), openAsks = asks.filter(a => a.kind !== 'update');
     // A permission is on the row its seat works on, as on the board; the open rows are read only when a seat of the card may ask one.
     const holding = new Set([...work.values()].filter(r => OPEN.has(str(r.state) ?? '')).map(r => str(r.destinationSession)));

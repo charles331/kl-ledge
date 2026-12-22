@@ -52,17 +52,34 @@ export const isExternal = (on: string): boolean => on.startsWith('external:') ||
 export const externalText = (on: string): string => oneLine(on.replace(/^external:/, ''));
 export const isOpen = (r: Json): boolean => OPEN.has(str(r.state) ?? '');
 
-/** The queue's own notes, not a holder's words: creation, claim, the wakes and blockers OpenRig records itself. */
-export function isSystemNote(note: string): boolean {
-  return note === 'created' || note === 'claimed' || /^(auto-unparked|blocker |unclaimed|reclaimed|released|wake |queue[ -])/i.test(note);
+/** OpenRig's own actors (0.8.1, daemon/dist/domain/health-passive-ceremony.js `isSystemActor`): the watchdog, the queue, its reroutes… */
+const isSystemActor = (by: string): boolean => by === 'system' || by === 'daemon@kernel' || by.endsWith('@system') || by.startsWith('system:');
+/** What OpenRig 0.8.1 writes in a journal under a seat's name, whole forms only: an agent's own sentence may start with the same words.
+ *  First what it does by itself (a row made, a wait lifted when another row closes, a wake)… */
+const QUEUE_ACTS: readonly RegExp[] = [
+  /^created(?: blocked)?$/, /^unclaimed: /, /^auto-unparked: blocker \S+ reached terminal state '[^']*'$/, /^blocker \S+ wake attempted; delivery=/, /^blocker custody moved from \S+ to \S+$/,
+  /^park wake (?:failed|fired|retained|queued as row|noted on this row): watchdog /, /^parked-owner (?:wake (?:reserved|delivered|held|delivery refused|delivery failed)|episode closed|escalated):/,
+  /^fallback-routed: \S+ → \S+ \(/, /^human-answer-recorded: \{.*\}$/s, /^runner-permission-[a-z-]+(?:: | reason=)/
+];
+/** …then the seat's own act in the queue's words: a row taken, handed on, or parked with no note given (`rig queue block`). */
+const SEAT_ACTS: readonly RegExp[] = [
+  /^claimed$/, /^(?:handoff|handoff-and-complete) from qitem-\S+$/, /^(?:handed off|handoff-and-complete|cross-host handoff) to \S+@\S+$/, /^parked on (?:qitem-\S+|\S+@\S+|(?:external|auth|fold):.+)$/s,
+  /^tags added: \[".*"\]$/, /^summary updated$/, /^(?:summary updated\n)?closure deadline re-estimated: [^\n]+; accepted by \S+$/, /^park timer cleared: \S+ \([^)]*\); still held on .+, nothing resumed$/
+];
+const isQueueAct = (note: string): boolean => QUEUE_ACTS.some(f => f.test(note));
+/** The queue's own notes, not a holder's words, by their form or by who (`by`) signed them. */
+export function isSystemNote(note: string, by?: string | null): boolean {
+  return (!!by && isSystemActor(by)) || isQueueAct(note) || SEAT_ACTS.some(f => f.test(note));
 }
+/** Whether a seat made a step of a journal itself: the queue also signs with a seat what it does on its own. */
+export const byHand = (step: Json, seat: string): boolean => str(step.actorSession) === seat && !isQueueAct(str(step.transitionNote) ?? '');
 
 /** The holder's notes on a row (`rig queue update --note`, a block's note…), oldest first: the queue's own left out. */
 export function holderNotes(row: Json, steps: readonly Json[]): { at: string; by: string; text: string }[] {
   const holder = str(row.destinationSession);
   return steps.flatMap(s => {
     const note = str(s.transitionNote), actor = str(s.actorSession);
-    return note && actor && actor === holder && !isSystemNote(note) ? [{ at: str(s.ts) ?? '', by: actor, text: note }] : [];
+    return note && actor && actor === holder && !isSystemNote(note, actor) ? [{ at: str(s.ts) ?? '', by: actor, text: note }] : [];
   });
 }
 
@@ -255,6 +272,7 @@ export interface QueueReader {
   list(path: string, limit?: number, fullIsPartial?: boolean): Promise<Json[] | undefined>;
   row(id: string): Promise<Json | null>;
   keep(r: Json): void;
+  /** A row this read or an earlier one already has; asks OpenRig nothing. */ peek(id: string): Json | undefined;
   /** Whether a row given as null could not be read, rather than being unknown to OpenRig (erased). */
   failed(id: string): boolean;
   journal(r: Json): Promise<Json[] | null>;
@@ -266,8 +284,10 @@ export interface QueueReader {
   /** Whether a list, a row or a journal could not be read, which the next good read mends; a chain too long or a row erased is not. */ missed(): boolean;
 }
 
-export function queueReader(o: { http: RigHttp; url: string; journals: Map<string, { updated: string; steps: Json[] }>; closed?: Map<string, Json> }): QueueReader {
+export function queueReader(o: { http: RigHttp; url: string; journals: Map<string, { updated: string; steps: Json[] }>; closed?: Map<string, Json>;
+  /** Reads each journal anew, once: OpenRig does not move a row's update time for a note alone. */ fresh?: boolean }): QueueReader {
   const { http, url, journals } = o;
+  const reread = new Set<string>();
   let partial = false, missed = false;
   const get = async (path: string): Promise<unknown> => {
     const r = await http('GET', `${url}${path}`);
@@ -301,11 +321,12 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
   const journal = async (r: Json): Promise<Json[] | null> => {
     const id = str(r.qitemId)!, updated = str(r.tsUpdated) ?? '';
     const known = journals.get(id);
-    if (known && known.updated === updated) return known.steps;
+    if (known && known.updated === updated && (!o.fresh || reread.has(id))) return known.steps;
     const j = await get(`/api/queue/${encodeURIComponent(id)}/transitions`);
     if (!Array.isArray(j)) { missed = true; return null; }
     const steps = rowsOf(j).sort((a, b) => (str(a.ts) ?? '').localeCompare(str(b.ts) ?? ''));
     journals.set(id, { updated, steps });
+    reread.add(id);
     return steps;
   };
   const successor = async (id: string): Promise<Json | null | undefined> => {
@@ -338,7 +359,7 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
       back.push(p); cur = p;
     }
   };
-  return { list, row, keep, failed: id => unread.has(id), journal, forward, walkBack, partial: () => partial, missed: () => missed };
+  return { list, row, keep, peek: id => rowCache.get(id) ?? o.closed?.get(id), failed: id => unread.has(id), journal, forward, walkBack, partial: () => partial, missed: () => missed };
 }
 
 /** `f` over `items`, PARALLEL at a time, results in order. */

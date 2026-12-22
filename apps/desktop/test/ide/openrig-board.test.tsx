@@ -562,6 +562,77 @@ describe('the mission panel (#217; docs/mockups/ledge-missions-answer.html)', ()
       '09:51|Tu réponds : « Point-virgule ».', '09:50|dev-front te demande : « Quel séparateur ? »', '09:40|Toi : Pense aux dates.', '09:30|dev-front : Je commence\npar la barre.',
       '09:20|pilot-lead confie « Ajouter le bouton d’export » à dev-front.', '21/12 09:00|Tu confies « Export CSV des rapports » à pilot-lead.']);
   });
+  it('a question on its own card is a question, never work handed to the person', async () => {
+    const q = (o: Partial<BoardCard> = {}) => card('qitem-ask', { column: 'mine', kind: 'question', title: 'Choisir le nom', asks: ['qitem-ask'], holder: { seat: 'pilot-lead@ledge-dev' }, ...o });
+    // As the daemon answers: the question's own row is the history.
+    const row = { at: at(9, 0), from: 'pilot-lead@ledge-dev', to: 'ledge@external', state: 'pending', title: 'Choisir le nom' };
+    const m = await open(q(), { tasks: [], history: [row], thread: [{ at: at(9, 0), by: 'pilot-lead@ledge-dev', text: 'Quel nom pour l’export ?', kind: 'ask' }] });
+    expect(events()).toEqual(['09:00|pilot-lead te demande : « Quel nom pour l’export ? »']);
+    m.r.unmount();
+    // In a mission, once the asks no longer list it: its title asks, and the thread's handoff is the same row.
+    await open(MISSION(), { ...DETAIL, thread: [{ at: at(9, 0), by: 'pilot-lead@ledge-dev', text: 'Choisir le nom', kind: 'handoff' }], history: [{ ...DETAIL.history![0]!, title: 'Export CSV' }, row] });
+    expect(events()).toEqual(['09:00|pilot-lead te demande : « Choisir le nom »', '21/12 09:00|Tu confies « Export CSV » à pilot-lead.']);
+  });
+  it('a rerouted task: who it was first given to, then each move at its own time; no recipient when the journal does not say it', async () => {
+    const row = { at: at(9, 20), from: 'pilot-lead@ledge-dev', to: 'review-qa@ledge-dev', state: 'pending', title: 'Relire la migration' };
+    const moves = [{ at: at(9, 45), from: 'dev-back@ledge-dev', to: 'review-qa@ledge-dev' }];
+    const m = await open(MISSION(), { tasks: [], history: [{ ...row, moves, first: 'dev-back@ledge-dev' }] });
+    expect(events()).toEqual(['09:45|« Relire la migration » passe de dev-back à review-qa.', '09:20|pilot-lead confie « Relire la migration » à dev-back.']);
+    m.r.unmount();
+    await open(MISSION(), { tasks: [], history: [{ ...row, moves }] });
+    expect(events()).toEqual(['09:45|« Relire la migration » passe de dev-back à review-qa.', '09:20|pilot-lead confie « Relire la migration ».']);
+  });
+  it('a task a seat makes for itself is created, not handed on', async () => {
+    await open(MISSION(), { tasks: [], history: [{ at: at(9, 20), from: 'dev-back@ledge-dev', to: 'dev-back@ledge-dev', state: 'in-progress', title: 'Relire la migration' }] });
+    expect(events()).toEqual(['09:20|dev-back crée la tâche « Relire la migration ».']);
+  });
+  it('two parallel tasks: the second one ends, only the card\'s stamp says it, and « En ce moment » no longer names it', async () => {
+    const other = { id: 'qitem-2', title: 'Écrire l’aide', seat: 'dev-docs@ledge-dev', state: 'running' as const, kind: 'working' as const, at: at(10, 0) };
+    const tasks = [...TASKS, other];
+    const m = await open(MISSION({ stamp: 's1' }), { ...DETAIL, tasks });
+    expect(page().querySelector('.orb-doing')!.parentElement).toHaveTextContent('dev-docs');
+    m.f.board([MISSION({ stamp: 's1' })]);
+    expect(m.f.of('openrig.card')).toHaveLength(1);
+    m.f.board([MISSION({ stamp: 's2' })]);
+    expect(m.f.of('openrig.card')).toHaveLength(2);
+    answerDetail(m, 'm1', { ...DETAIL, tasks: [...TASKS, { ...other, state: 'done', kind: 'delivered' }] });
+    expect(heads()).toContain('En ce moment');
+    expect([...page().querySelectorAll('.orb-doing')].map(e => e.textContent).join()).not.toContain('dev-docs');
+  });
+  it('a note or a gesture that succeeded reads the detail again; one refused does not', async () => {
+    const m = await open(MISSION({ column: 'waiting', kind: 'stalled' }));
+    const reads = () => m.f.of('openrig.card').length;
+    await userEvent.type(within(panel()).getByRole('textbox'), 'Pense aux dates');
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Envoyer' }));
+    m.f.emit({ type: 'openrig.noted', requestId: m.f.last('openrig.note')!.requestId, machineId: 'local', ok: false, error: 'refused' } as ServerMessage);
+    await act(async () => {});
+    expect(reads()).toBe(1);
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Envoyer' }));
+    m.f.emit({ type: 'openrig.noted', requestId: m.f.last('openrig.note')!.requestId, machineId: 'local', ok: true } as ServerMessage);
+    await act(async () => {});
+    expect(reads()).toBe(2);
+    await userEvent.click(within(panel()).getByRole('button', { name: /Réveiller/ }));
+    m.f.emit({ type: 'openrig.unblocked', requestId: m.f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true } as ServerMessage);
+    await act(async () => {});
+    expect(reads()).toBe(3);
+  });
+  it('hidden, a push reads nothing (a read marks the card seen); shown again, it is read once if something changed', async () => {
+    const m = await open(MISSION({ stamp: 's1' }));
+    const reads = () => m.f.of('openrig.card').length;
+    let hidden = true;
+    const spy = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    const show = (on: boolean) => { hidden = !on; act(() => { document.dispatchEvent(new Event('visibilitychange')); }); };
+    show(false); show(true);
+    expect(reads()).toBe(1);
+    show(false);
+    m.f.board([MISSION({ stamp: 's2' })]); m.f.board([MISSION({ stamp: 's3', updates: 1 })]);
+    expect(reads()).toBe(1);
+    show(true);
+    expect(reads()).toBe(2);
+    show(false); show(true);
+    expect(reads()).toBe(2);
+    spy.mockRestore();
+  });
   it('« Voir toutes les tâches (N) » opens the groups in place; a row opens on its owner, time, text and OpenRig reference', async () => {
     await open();
     const all = within(page()).getByRole('button', { name: 'Voir toutes les tâches (5)' });

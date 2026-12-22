@@ -103,7 +103,7 @@ describe('the history of a card (#217)', () => {
       thread: [{ at: at(1), by: 'lead@x', text: 'Un', kind: 'handoff' }, { at: at(1), by: 'lead@x', text: 'Deux', kind: 'handoff' }, { at: at(1), by: 'a@x', text: 'Pris', kind: 'note' }],
       history: [{ at: at(0), from: 'ledge@external', to: 'lead@x', state: 'done' }, { at: at(1), from: 'lead@x', to: 'a@x', state: 'done' }, { at: at(1), from: 'lead@x', to: 'b@x', state: 'pending' }]
     }, 'Racine');
-    expect(got.map(e => (e.kind === 'handoff' ? `${e.title} → ${e.to}` : e.text))).toEqual(['Pris', 'Deux → b@x', 'Un → a@x', 'Racine → lead@x']);
+    expect(got.map(e => (e.kind === 'handoff' ? `${e.title} → ${e.to}` : 'text' in e ? e.text : ''))).toEqual(['Pris', 'Deux → b@x', 'Un → a@x', 'Racine → lead@x']);
   });
   it('a title no row takes is still shown, a row no title names has none', () => {
     const got = eventsOf({ thread: [{ at: at(3), by: 'lead@x', text: 'Seul', kind: 'handoff' }], history: [{ at: at(0), from: 'a@x', to: 'b@x', state: 'done' }, { at: at(1), from: 'b@x', to: 'c@x', state: 'done' }] });
@@ -114,5 +114,10 @@ describe('the history of a card (#217)', () => {
     expect(cardMoved(c, { ...c, updates: 0 })).toBe(false);
     expect(cardMoved(c, { ...c, updates: 3 })).toBe(true);
     expect(cardMoved(c, { ...c, updates: 0, kind: 'stalled' })).toBe(true);
+    expect(cardMoved(c, { ...c, stamp: 's1' })).toBe(true);
+    // What the seat is doing right now is not in the detail; who holds the card is.
+    const held = { ...c, holder: { seat: 'a@x', activity: 'running', step: 'dev' } };
+    expect(cardMoved(held, { ...held, holder: { seat: 'a@x', activity: 'idle' } })).toBe(false);
+    expect(cardMoved(held, { ...held, holder: { seat: 'b@x', activity: 'running', step: 'dev' } })).toBe(true);
   });
 });

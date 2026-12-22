@@ -94,7 +94,7 @@ function parkedAnswers(row: Json, steps: readonly Json[]): Answer[] {
   let asked: string | null = null;
   for (const s of steps) {
     const target = str(s.closureTarget), note = str(s.transitionNote);
-    if (str(s.state) === 'blocked' && target && isPerson(target)) { asked = note ?? titleOf(row); continue; }
+    if (str(s.state) === 'blocked' && target && isPerson(target)) { asked = note && !isSystemNote(note) ? note : titleOf(row); continue; }
     if (asked && str(s.actorSession) === PERSON && str(s.state) !== 'blocked' && note && !isSystemNote(note)) out.push({ at: str(s.ts) ?? '', question: asked, text: note });
     if (str(s.state) !== 'blocked') asked = null;
   }

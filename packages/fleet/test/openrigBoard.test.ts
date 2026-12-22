@@ -203,6 +203,24 @@ describe('#162 card detail and senders', () => {
     expect(result.current.detail!.error).toBeUndefined();
   });
 
+  it('useCardDetail takes the first answer though a second one was asked meanwhile, and never an older one after a newer', () => {
+    const { client, sent, emit } = fake();
+    const { result, rerender } = renderHook(({ rev, id = 'a' }: { rev: number; id?: string }) => useCardDetail(client, 'local', id, rev), { initialProps: { rev: 0 } as { rev: number; id?: string } });
+    const answer = (n: number, text: string) => emit({ type: 'openrig.cardDetail', requestId: rid(sent[n]), machineId: 'local', id: 'a', thread: [{ at: 't', by: 'b', text, kind: 'note' }], proofs: [], history: [] });
+    rerender({ rev: 1 });
+    answer(0, 'one');
+    expect(result.current).toMatchObject({ loading: false, detail: { thread: [{ text: 'one' }] } });
+    rerender({ rev: 2 });
+    answer(2, 'three');
+    answer(1, 'two');
+    expect(result.current.detail).toMatchObject({ thread: [{ text: 'three' }] });
+    // Another card and back, before the other one answered: the new answer is taken.
+    rerender({ rev: 2, id: 'b' });
+    rerender({ rev: 2, id: 'a' });
+    answer(4, 'four');
+    expect(result.current.detail).toMatchObject({ thread: [{ text: 'four' }] });
+  });
+
   it('each sender sends its message to one machine and resolves with its own answer only', async () => {
     const { client, sent, emit } = fake();
     const r = sendRequest(client, 'server', { id: 'abcd1234', text: 'x', target: { kind: 'coordinator' }, urgency: 'routine', askBeforeTeam: true });

@@ -699,7 +699,8 @@ export const BoardCardSchema = z.object({
   /** The seat the person's request was given to. */ lead: z.string().optional(),
   /** The row that decided the column: the one a gesture on the card acts on. */ row: z.string().optional(),
   /** #217: what the person last sent the seat at `at`, while the seat has not been seen back at work. The card then waits on that seat.
-   *  Never on a card that waits on the person, nor on a delivered one. */ sent: BoardSentSchema.optional().catch(undefined)
+   *  Never on a card that waits on the person, nor on a delivered one. */ sent: BoardSentSchema.optional().catch(undefined),
+  /** #217: an opaque mark that changes with any row of the card's work, so that its open panel reads its detail again. */ stamp: z.string().optional()
 });
 export type BoardCard = z.infer<typeof BoardCardSchema>;
 
@@ -787,7 +788,11 @@ export const OpenRigCardDetailSchema = z.object({
   thread: z.array(z.object({ at: z.string(), by: z.string(), text: z.string(), kind: z.enum(['note', 'ask', 'answer', 'handoff']).catch('note') })),
   proofs: z.array(z.object({ kind: z.enum(['branch', 'pr', 'ci', 'review', 'evidence']).catch('evidence'), label: z.string(), ref: z.string(),
     state: ProofStateSchema.optional().catch(undefined) })),
-  history: z.array(z.object({ at: z.string(), from: z.string(), to: z.string(), state: z.string() })),
+  /** The rows of the card's work, `to` being who has each now. */
+  history: z.array(z.object({ at: z.string(), from: z.string(), to: z.string(), state: z.string(), title: z.string().optional(),
+    /** #217: only for a row given to another seat since (`rig queue fallback`): the moves its journal has, oldest first… */
+    moves: z.array(z.object({ at: z.string(), from: z.string(), to: z.string() })).optional(),
+    /** …and who it was first given to, absent when the journal does not say it. */ first: z.string().optional() })),
   /** #217: newest first. */ tasks: z.array(CardTaskSchema).optional(),
   /** #217: absent when the person made no request of the card's work. */ request: CardRequestSchema.optional(),
   error: z.string().optional()

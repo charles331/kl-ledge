@@ -361,8 +361,8 @@ describe('#162 board: a card\'s detail', () => {
       { kind: 'review', label: 'approved', ref: 'review:approved', state: 'passed' }
     ]);
     expect(d.history).toEqual([
-      { at: t('17:00'), from: PERSON, to: COORD, state: 'handed-off' },
-      { at: t('17:05'), from: COORD, to: LEAD, state: 'blocked' }
+      { at: t('17:00'), from: PERSON, to: COORD, state: 'handed-off', title: 'titre r1' },
+      { at: t('17:05'), from: COORD, to: LEAD, state: 'blocked', title: 'titre r2' }
     ]);
   });
 
@@ -1294,6 +1294,114 @@ describe('#217 board: only a queue read that failed refuses an attach', () => {
     const w = wired(make(), undefined, o);
     expect(await w.board.read()).toMatchObject({ partial: true });
     expect(await w.attach('w1', 'M1')).toEqual({ ok: true, mission: 'M1' });
+  });
+});
+
+describe('#217 board: a card\'s history says only what the queue recorded', () => {
+  const M1 = ['mission:M1'];
+  const FRONT = 'dev-front-2@ledge-dev', FALLBACK = 'system:queue-fallback';
+  const moved = (at: string, from: string, to: string) => step('pending', at, FALLBACK, `fallback-routed: ${from} → ${to} (Ledge : réassignée par la personne)`);
+  const req = () => row('req', PERSON, LEAD, 'in-progress', '17:00', { tags: M1, summary: 'Corriger le tiroir', claimedAt: t('17:01') });
+
+  it('every row has its title, the first one of a mission included', async () => {
+    const { board } = boardOf({ rows: [req(), row('back', LEAD, BACK, 'in-progress', '17:10', { tags: M1, claimedAt: t('17:11') })] });
+    expect((await board.detail('req')).history).toEqual([
+      { at: t('17:00'), from: PERSON, to: LEAD, state: 'in-progress', title: 'Corriger le tiroir' },
+      { at: t('17:10'), from: LEAD, to: BACK, state: 'in-progress', title: 'titre back' }]);
+    expect((await board.detail('mission:M1')).history[0]!.title).toBe('Corriger le tiroir');
+  });
+
+  it('a reroute: the first recipient and each move with its own time, from the journal; no raw line', async () => {
+    const back = row('back', LEAD, QA, 'pending', '17:10', { tags: M1, tsUpdated: t('18:00'), chainOfRecord: [`fallback-from:${BACK}`, `fallback-from:${FRONT}`] });
+    const steps = { back: [step('pending', '17:10', LEAD, 'created'), moved('17:30', BACK, FRONT), moved('18:00', FRONT, QA)] };
+    const d = await boardOf({ rows: [req(), back], steps }).board.detail('req');
+    expect(d.history[1]).toEqual({ at: t('17:10'), from: LEAD, to: QA, state: 'pending', title: 'titre back', first: BACK,
+      moves: [{ at: t('17:30'), from: BACK, to: FRONT }, { at: t('18:00'), from: FRONT, to: QA }] });
+    expect(d.thread.filter(e => e.kind === 'note')).toEqual([]);
+    expect(() => ServerMessageSchema.parse({ type: 'openrig.cardDetail', requestId: 'r', ...d })).not.toThrow();
+  });
+
+  it('the first recipient is left out when the journal does not give it; the moves it has stay', async () => {
+    const back = (chainOfRecord: string[] | null) => row('back', LEAD, QA, 'pending', '17:10', { tags: M1, chainOfRecord });
+    const of = async (chain: string[] | null, steps: unknown[], fail?: (p: string) => boolean) => (await boardOf({ rows: [req(), back(chain)], steps: { back: steps }, ...(fail ? { fail } : {}) }).board.detail('req')).history[1]!;
+    // Its first reroute left the journal.
+    expect(await of([`fallback-from:${BACK}`, `fallback-from:${FRONT}`], [moved('18:00', FRONT, QA)])).toMatchObject({ moves: [{ at: t('18:00'), from: FRONT, to: QA }] });
+    expect(await of([`fallback-from:${BACK}`, `fallback-from:${FRONT}`], [moved('18:00', FRONT, QA)])).not.toHaveProperty('first');
+    // The journal cannot be read, and the row says it was rerouted.
+    const unread = await of([`fallback-from:${BACK}`], [], p => p.endsWith('/back/transitions'));
+    expect(unread.moves).toEqual([]);
+    expect(unread).not.toHaveProperty('first');
+    // A reroute of the row it was handed on from is not its own.
+    expect(await of([`fallback-from:${BACK}`, 'qitem-20261222101500-0a1b2c3d4e5f6071'], [])).not.toHaveProperty('moves');
+  });
+
+  it('the queue\'s own lines are in neither the thread nor a task\'s last word', async () => {
+    const id = 'qitem-20261222101500-0a1b2c3d4e5f6071';
+    const steps = { back: [step('pending', '17:10', LEAD, `handoff from ${id}`), step('in-progress', '17:11', BACK, 'claimed'), step('in-progress', '17:20', BACK, 'PR 12 ouverte'), step('blocked', '17:30', BACK, 'parked on external:la CI'),
+      step('blocked', '17:40', 'watchdog@system', 'park wake failed: watchdog 01KD3M5N7P9QRSTVWXYZ012345; delivery=failed; occurrence remains owed; retry at 2026-11-27T17:45:00.000Z'), step('in-progress', '17:50', LEAD, `auto-unparked: blocker ${id} reached terminal state 'done'`)] };
+    const d = await boardOf({ rows: [req(), row('back', LEAD, BACK, 'in-progress', '17:10', { tags: M1, claimedAt: t('17:11') })], steps, state: stateWith({ [BACK]: 'running' }) }).board.detail('req');
+    expect(d.thread.filter(e => e.kind === 'note').map(e => e.text)).toEqual(['PR 12 ouverte']);
+    expect(d.tasks!.find(x => x.id === 'back')!.text).toBe('PR 12 ouverte');
+  });
+
+  it('a question on its own card keeps its row in the history, to the person', async () => {
+    const lone = row('lone', LEAD, PERSON, 'pending', '19:30', { humanIntent: 'decision', summary: 'Choisir le nom' });
+    const d = await boardOf({ rows: [lone], steps: { lone: [step('pending', '19:30', LEAD, 'created')] }, asks: [ask('lone')] }).board.detail('lone');
+    expect(d.history).toEqual([{ at: t('19:30'), from: LEAD, to: PERSON, state: 'pending', title: 'Choisir le nom' }]);
+    expect(d.thread).toEqual([{ at: t('19:30'), by: LEAD, text: 'Fusionner lone ?', kind: 'ask' }]);
+  });
+
+  it('news handed on to the person is what its seat said, not work given to them', async () => {
+    const rows = [{ ...req(), state: 'handed-off', handedOffTo: PERSON }, row('news', LEAD, PERSON, 'pending', '18:00', { tags: M1, handedOffFrom: 'req', humanIntent: 'update', summary: 'Tiroir corrigé' })];
+    const d = await boardOf({ rows }).board.detail('req');
+    expect(d.history.map(h => h.to)).toEqual([LEAD]);
+    expect(d.thread).toEqual([{ at: t('18:00'), by: LEAD, text: 'Tiroir corrigé', kind: 'note' }]);
+  });
+
+  it('a note added without a state change is read, though OpenRig does not move the row\'s update time', async () => {
+    const steps: Record<string, unknown[]> = { req: [step('in-progress', '17:01', LEAD, 'claimed')] };
+    const { board } = boardOf({ rows: [req()], steps });
+    await board.read();
+    expect((await board.detail('req')).thread).toEqual([]);
+    steps.req = [...steps.req!, step('in-progress', '17:20', LEAD, 'Première moitié faite')];
+    expect((await board.detail('req')).thread).toMatchObject([{ text: 'Première moitié faite' }]);
+  });
+});
+
+describe('#217 board: a card\'s stamp', () => {
+  const M1 = ['mission:M1'];
+  const two = (): Row[] => [
+    row('req', PERSON, COORD, 'handed-off', '17:00', { tags: M1, handedOffTo: LEAD }),
+    row('lead', COORD, LEAD, 'in-progress', '17:05', { tags: M1, handedOffFrom: 'req', claimedAt: t('17:06') }),
+    row('back', LEAD, BACK, 'in-progress', '17:10', { tags: M1, claimedAt: t('17:11') })
+  ];
+  const busy = stateWith({ [LEAD]: 'running', [BACK]: 'running' });
+
+  it('changes when a task other than the deciding one does, and only then, with no request of its own', async () => {
+    const rows = two();
+    const { board, calls } = boardOf({ rows, state: busy });
+    const read = async () => card((await board.read()).cards, 'req')!;
+    const first = await read();
+    expect(first).toMatchObject({ row: 'back', stamp: expect.any(String) });
+    const before = calls.length;
+    expect((await read()).stamp).toBe(first.stamp);
+    expect(calls.slice(before)).toHaveLength(2);
+    // Reading the detail changes nothing.
+    await board.detail('req');
+    expect((await read()).stamp).toBe(first.stamp);
+    const change = async (extra: Partial<Row>) => { const was = await read(); rows[1] = { ...rows[1]!, ...extra }; const now = await read(); expect(now.stamp).not.toBe(was.stamp); return { was, now }; };
+    // A note alone moves only what the row's waiting view says.
+    await change({ waiting: { lastMeaningfulChange: { id: 42, at: t('17:30') } } });
+    await change({ destinationSession: QA });
+    const { was, now } = await change({ state: 'done', closureReason: 'no-follow-on', tsUpdated: t('18:00') });
+    // The rest of the card says nothing of it: without the stamp no board would be pushed.
+    expect({ ...now, stamp: '' }).toEqual({ ...was, stamp: '' });
+  });
+
+  it('a seat at work or at rest does not change it', async () => {
+    const of = async (activity: string) => card((await boardOf({ rows: two(), state: stateWith({ [LEAD]: activity, [BACK]: 'running' }), now: () => Date.parse(t('17:12')) }).board.read()).cards, 'req')!.stamp;
+    expect(await of('running')).toBeTruthy();
+    expect(await of('running')).toBe(await of('idle'));
   });
 });
 
