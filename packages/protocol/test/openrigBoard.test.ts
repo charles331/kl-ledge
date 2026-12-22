@@ -45,6 +45,14 @@ describe('OpenRig board messages', () => {
     expect(BoardCardSchema.safeParse(card).success).toBe(true);
   });
 
+  it('a mission card carries its lead and deciding row, a task without a mission says so; an older card has none of them (#217)', () => {
+    const full = { ...card, id: 'mission:M1', mission: 'M1', lead: 'lead@rig', row: 'q-9' };
+    expect(BoardCardSchema.parse(full)).toEqual(full);
+    expect(BoardCardSchema.parse({ ...card, loose: true }).loose).toBe(true);
+    expect(BoardCardSchema.safeParse({ ...card, loose: false }).success).toBe(false);
+    expect(BoardCardSchema.parse(card)).toEqual(card);
+  });
+
   it('reads unknown values from a newer daemon without failing the message', () => {
     const board = ServerMessageSchema.parse({ type: 'openrig.boardChanged', openrig: 'new', gate: { ...gate, state: 'new' }, coordinator: { seat: 's@r', state: 'new', handling: 0 }, missions: [], cards: [] });
     if (board.type !== 'openrig.boardChanged') throw new Error('type');

@@ -122,6 +122,13 @@ describe('createBoardWatch', () => {
     expect(f.text).not.toBeNull();
   });
 
+  it('a task without a mission is never said, « lâchée » or « livré »; once in a mission, the mission\'s card is (#217)', async () => {
+    const w = createBoardWatch(disk().deps);
+    await w.read([card('a')]);
+    expect(await w.read([{ ...stalled('a', T(1)), loose: true }, { ...delivered('b'), loose: true }])).toEqual([]);
+    expect((await w.read([stalled('req', T(1))], new Map([['req', ['a']]]))).map(x => [x.kind, x.kind === 'stalled' && x.card.id])).toEqual([['stalled', 'req']]);
+  });
+
   it('a card turning « lâchée » is said once for its stalledSince, again only for a new one', async () => {
     const w = createBoardWatch(disk().deps);
     await w.read([card('a')]);

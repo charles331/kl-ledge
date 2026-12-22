@@ -101,6 +101,8 @@ export function createBoardWatch(deps: BoardWatchDeps): BoardWatch {
     }
     const delivered = new Set(s.delivered.filter(id => ids.has(id)));
     for (const c of cards) {
+      // A task without a mission (#217) is a seat's own work, not the person's: it is shown on the board, never told.
+      if (c.loose) continue;
       // A new episode only when its start is later than the one already said. After a restart the board no longer knows when the
       // holder was last seen working (kept in memory), so the same episode can come back with an earlier start: it is the same.
       const kept = stalled[c.id];

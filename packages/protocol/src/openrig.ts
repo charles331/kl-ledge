@@ -681,14 +681,18 @@ export const BoardWaitsOnSchema = z.object({
   kind: z.enum(['question', 'row', 'wake', 'nobody']), text: z.string(), qitemId: z.string().optional(), at: z.string().optional()
 });
 
-/** One card of the board: a request, followed from its root row (`id`) to where it is now. */
+/** One card of the board: a mission (#217), every row tagged with it or linked to its request, or a request with no mission, followed
+ *  from its root row to where it is now. */
 export const BoardCardSchema = z.object({
-  /** The root row's qitem id. */ id: z.string(), column: BoardColumnSchema, kind: BoardKindSchema, since: z.string(), title: z.string().max(300),
+  /** The root row's qitem id, the first request's for a mission; `mission:<id>` for a mission the person made no request of. */ id: z.string(), column: BoardColumnSchema, kind: BoardKindSchema, since: z.string(), title: z.string().max(300),
   mission: z.string().optional(), waitsOn: BoardWaitsOnSchema.optional(),
   holder: z.object({ seat: z.string(), activity: z.string().optional(), step: z.string().optional() }).optional(),
   /** The `HumanAsk` ids that wait on the person for this card. */ asks: z.array(z.string()),
   /** Progress the person has not seen yet. */ updates: z.number().int().nonnegative(),
-  stalledSince: z.string().optional(), partial: z.boolean().optional()
+  stalledSince: z.string().optional(), partial: z.boolean().optional(),
+  /** #217: an open task a seat created with no mission and no link to one. */ loose: z.literal(true).optional(),
+  /** The seat the person's request was given to. */ lead: z.string().optional(),
+  /** The row that decided the column: the one a gesture on the card acts on. */ row: z.string().optional()
 });
 export type BoardCard = z.infer<typeof BoardCardSchema>;
 
