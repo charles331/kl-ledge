@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createOpenRig, rigEnv, type RigRun } from '../src/daemon/openrig.js';
 import {
   archiveName, archiveStaleRecord, bootTimeOf, cleanRigEnv, createDaemonControl, flagsFileText, isOpenrigDaemon, mergeNoProxy, OPENRIG_UNIT, OPENRIG_UNSET,
-  openrigDaemonPids, openrigInService, openrigUnit, restoreDue, staleVerdict, startStep, stopStep, supervisorOf, type Exec, type RecordFacts
+  openrigDaemonPids, openrigDaemons, openrigFiles, openrigInService, openrigUnit, restoreDue, staleVerdict, startStep, stopStep, supervisorOf, updatingCondition, type Exec, type RecordFacts
 } from '../src/daemon/openrigService.js';
 import { inDaemonService, openrigAtRisk } from '../src/update/guard.js';
 import { installOpenrigService, SERVICE } from '../src/cli/setup.js';
@@ -40,7 +40,11 @@ linuxOnlySuite('linux-flow')('the environment rig gets', () => {
 });
 
 linuxOnlySuite('linux-flow')('openrig-daemon.service', () => {
-  const unit = openrigUnit({ rigDir: '/h/.nvm/v26/bin', node: '/usr/bin/node', script: '/l/dist/cli/index.js', home: '/h', path: '/usr/bin:/h/.nvm/v26/bin', flagsFile: '/h/.ledge/openrig/daemon.env', restoredFile: '/h/.ledge/openrig/restored-boot' });
+  const unit = openrigUnit({ rigDir: '/h/.nvm/v26/bin', node: '/usr/bin/node', script: '/l/dist/cli/index.js', home: '/h', path: '/usr/bin:/h/.nvm/v26/bin', flagsFile: '/h/.ledge/openrig/daemon.env', restoredFile: '/h/.ledge/openrig/restored-boot', updatingFile: '/h/.ledge/openrig/updating' });
+  it('is not started by systemd while Ledge updates OpenRig', () => {
+    expect(unit.split('[Service]')[0]).toContain('ConditionPathExists=!/h/.ledge/openrig/updating\n');
+    expect(updatingCondition('/h/100% mine/updating')).toBe('ConditionPathExists=!/h/100%% mine/updating');
+  });
   it('runs rig daemon start from the home folder, forking, outside Ledge, without TMUX or proxy, enabled at boot', () => {
     expect(unit).toContain('Type=forking\n');
     expect(unit).toContain('WorkingDirectory=/h\n');
@@ -56,14 +60,14 @@ linuxOnlySuite('linux-flow')('openrig-daemon.service', () => {
     expect(unit).toContain('WantedBy=default.target\n');
   });
   it('carries the network settings it is given, the loopback merged into no_proxy', () => {
-    const u = openrigUnit({ rigDir: '/r', node: '/n', script: '/s', home: '/h', flagsFile: '/f', restoredFile: '/x', network: [['https_proxy', 'http://p:3128'], ['NO_PROXY', '.corp']] });
+    const u = openrigUnit({ rigDir: '/r', node: '/n', script: '/s', home: '/h', flagsFile: '/f', restoredFile: '/x', updatingFile: '/u', network: [['https_proxy', 'http://p:3128'], ['NO_PROXY', '.corp']] });
     expect(u).toContain('Environment="https_proxy=http://p:3128"\n');
     expect(u).toContain('Environment="NO_PROXY=.corp,127.0.0.1,localhost,::1"\n');
     expect(u).toContain('Environment="no_proxy=.corp,127.0.0.1,localhost,::1"\n');
     expect(u.indexOf('Environment="https_proxy')).toBeLessThan(u.indexOf('EnvironmentFile='));
   });
   it('quotes a path with a space and doubles a %', () => {
-    const u = openrigUnit({ rigDir: '/h/my bin', node: '/n', script: '/s', home: '/h/100%', flagsFile: '/f', restoredFile: '/r' });
+    const u = openrigUnit({ rigDir: '/h/my bin', node: '/n', script: '/s', home: '/h/100%', flagsFile: '/f', restoredFile: '/r', updatingFile: '/u' });
     expect(u).toContain('ExecStart="/h/my bin/rig" daemon start $OPENRIG_DAEMON_FLAGS');
     expect(u).toContain('WorkingDirectory=/h/100%%');
   });
@@ -82,6 +86,7 @@ linuxOnlySuite('linux-flow')('openrig-daemon.service', () => {
     expect(calls).toEqual(['systemctl --user daemon-reload', `systemctl --user enable ${OPENRIG_UNIT}`]);
     expect(out.join('\n')).toContain('enabled');
     expect(await readFile(join(dir, OPENRIG_UNIT), 'utf8')).toContain(`ExecStart=${join(bin, 'rig')} daemon start`);
+    expect(await readFile(join(dir, OPENRIG_UNIT), 'utf8')).toContain(updatingCondition(openrigFiles().updating));
     // The proxy of Ledge's own unit, next to it, wins over this process's environment.
     await writeFile(join(dir, SERVICE), '[Service]\nEnvironment="https_proxy=http://unit:3128"\n');
     await installOpenrigService({ unitDir: dir, node: '/n', script: '/s', run, env: { HOME: '/h', PATH: bin, https_proxy: 'http://shell:1' }, home: '/h' });
@@ -157,6 +162,17 @@ linuxOnlySuite('linux-flow')('starting and stopping the daemon', () => {
     await c.stop();
     expect(calls.map(x => x.cmd)).toEqual([`systemctl --user stop ${OPENRIG_UNIT}`, '/r/rig daemon stop']);
   });
+  it('while an update holds OpenRig stopped, no start goes through, with or without the unit', async () => {
+    for (const unit of [true, false]) {
+      const calls: string[] = [];
+      const c = createDaemonControl({
+        env: async () => DIRTY, findRig: () => '/r', running: async () => false, exec: async f => { calls.push(f); return { code: 0, stdout: '', stderr: '' }; }, archive: async () => null,
+        exists: p => p === '/u/updating' || p.endsWith('/systemd/private') || (unit && p.endsWith(OPENRIG_UNIT)), home: '/h', flagsFile: '/f', updatingFile: '/u/updating'
+      });
+      expect((await c.start([])).code).toBe(1);
+      expect(calls).toEqual([]);
+    }
+  });
   it('without the unit: a scope of its own, else setsid; never rig daemon start directly', async () => {
     const scope = control({ unit: false });
     await scope.c.start([]);
@@ -185,6 +201,24 @@ linuxOnlySuite('linux-flow')('starting and stopping the daemon', () => {
     calls.length = 0;
     await rig.act({ kind: 'daemon.stop' });
     expect(calls).toEqual(['control stop']);
+  });
+  it('exclusive: every action waits outside, the holder starts and stops as an action does', async () => {
+    const calls: string[] = [];
+    const run: RigRun = async args => { calls.push(`rig ${args.join(' ')}`); return { code: 0, stdout: '', stderr: '' }; };
+    const daemon = { start: async (f: string[]) => { calls.push(`control start ${f.join(' ')}`.trim()); return { code: 0, stdout: '', stderr: '' }; }, stop: async () => { calls.push('control stop'); return { code: 0, stdout: '', stderr: '' }; } };
+    const rig = createOpenRig({ run, daemon, daemonRecord: async () => undefined });
+    const r = await rig.exclusive!(async act => {
+      expect(await rig.act({ kind: 'daemon.stop' })).toMatchObject({ ok: false, error: 'busy' });
+      expect(await rig.exclusive!(async () => 1)).toBeNull();
+      expect((await act({ kind: 'daemon.stop' })).ok).toBe(true);
+      expect((await act({ kind: 'daemon.start', restore: 'none', noKernel: true })).ok).toBe(true);
+      expect(await rig.exclusive!(async () => 1)).toBeNull();
+      return 'done';
+    });
+    expect(r).toBe('done');
+    expect(calls.filter(c => c.startsWith('control'))).toEqual(['control stop', 'control start --no-kernel']);
+    await expect(rig.exclusive!(async () => { throw new Error('x'); })).rejects.toThrow('x');
+    expect(await rig.exclusive!(async () => 2)).toBe(2);
   });
   it('act: a start that fails stops the plan before start --last', async () => {
     const calls: string[] = [];
@@ -275,5 +309,7 @@ linuxOnlySuite('linux-flow')('the guard before Ledge restarts itself', () => {
     expect(isOpenrigDaemon([])).toBe(false);
     const argvs: Record<string, string[]> = { '1': daemon, '2': seat, '3': front };
     expect(await openrigDaemonPids({ pids: () => ['1', '2', '3'], argv: async p => argvs[p] ?? [] })).toEqual(['1', '3']);
+    const environ = async (p: string): Promise<Record<string, string>> => { if (p === '3') throw new Error('EACCES'); return { HOME: '/h' }; };
+    expect(await openrigDaemons({ pids: () => ['1', '2', '3'], argv: async p => argvs[p] ?? [], environ })).toEqual([{ pid: '1', script: daemon[1], home: '/h/.openrig' }, { pid: '3', script: daemon[1] }]);
   });
 });

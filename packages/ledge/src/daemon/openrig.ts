@@ -210,6 +210,8 @@ const MODEL_RE = /^[A-Za-z0-9._:\/-]+$/;
 /** The queue states a row is still open in: those a switch hands over. */
 const OPEN_ROW_STATES = ['pending', 'in-progress', 'blocked'];
 const safeRowId = (id: string): boolean => id.length > 0 && !id.startsWith('-') && !/\s/.test(id);
+/** Starts or stops OpenRig's daemon as `act` does, for who holds the lock (`OpenRig.exclusive`). */
+export type HeldAct = (action: Extract<OpenRigAction, { kind: 'daemon.start' | 'daemon.stop' }>) => Promise<ActResult>;
 export interface OpenRig {
   /** This machine's OpenRig, read again unless a read is under `STATE_TTL_MS` old (`fresh` forces it). */
   state(fresh?: boolean): Promise<OpenRigState>;
@@ -217,6 +219,9 @@ export interface OpenRig {
   peek?(): OpenRigState | undefined;
   /** `noPaths`: the result's `commands` without the PC's paths (`showRigCommandWithoutPaths`), for a phone. */
   act(action: OpenRigAction, opts?: { noPaths?: boolean }): Promise<ActResult>;
+  /** #164: runs `work` under the lock every action takes: they answer `busy` meanwhile. Null, and nothing run, when one is under way.
+   *  Optional only for older tests' doubles. */
+  exclusive?<T>(work: (act: HeldAct) => Promise<T>): Promise<T | null>;
   /** The machine's rig specs (the kernel's left out). */
   specs(): Promise<{ specs: RigSpec[]; error?: string }>;
   /** Checks (`plan`) or launches a rig from a spec, composed when the counts, harnesses or models change. */
@@ -382,7 +387,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   const daemon: DaemonControl = deps.daemon ?? (deps.run
     ? { start: flags => run(['daemon', 'start', ...flags], ACTION_MS.start!), stop: () => run(['daemon', 'stop'], ACTION_MS.stop!) }
     : createDaemonControl({
-      env: deps.env ?? (async () => process.env), findRig: env => findRig(env, undefined, undefined, deps.platform), home, openrigHome, flagsFile: deps.flagsFile ?? openrigFiles().flags, restoredFile: openrigFiles().restored,
+      env: deps.env ?? (async () => process.env), findRig: env => findRig(env, undefined, undefined, deps.platform), home, openrigHome, flagsFile: deps.flagsFile ?? openrigFiles().flags, restoredFile: openrigFiles().restored, updatingFile: openrigFiles().updating,
       running: async () => { const r = await run(['status', '--json'], STATUS_MS); return obj(obj(parse(r.stdout)).daemon).state === 'running'; }
     }));
   let version: string | undefined, versionAt = 0, last: { at: number; state: OpenRigState } | undefined;
@@ -454,7 +459,17 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     return reading;
   }
 
-  async function act(action: OpenRigAction, opts: { noPaths?: boolean } = {}): Promise<ActResult> {
+  async function exclusive<T>(work: (act: HeldAct) => Promise<T>): Promise<T | null> {
+    if (acting) return null;
+    acting = true;
+    try { return await work(action => act(action, {}, true)); } finally {
+      acting = false;
+      forget();
+    }
+  }
+
+  /** `held`: called from `exclusive`, whose lock it neither takes nor frees. */
+  async function act(action: OpenRigAction, opts: { noPaths?: boolean } = {}, held = false): Promise<ActResult> {
     if (action.kind === 'coordinator.enable' || action.kind === 'coordinator.disable') return switchCoordinator(action, opts);
     let specPolicies: Record<string, string> | undefined;
     if (action.kind === 'rig.policy' && action.policy === 'spec') {
@@ -482,7 +497,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       plan = [...plan.map(a => (a[0] === 'daemon' && a[1] === 'start' && !a.includes('--no-kernel') ? [...a, '--no-kernel'] : a)), ['up', COORDINATOR_RIG, '--existing', '--yes', '--json']];
     }
     const commands = plan.map(opts.noPaths ? showRigCommandWithoutPaths : showCommand);
-    if (acting) return { ok: false, commands, error: 'busy' };
+    if (acting && !held) return { ok: false, commands, error: 'busy' };
     acting = true;
     try {
       let output = '';
@@ -502,7 +517,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       log(`openrig: ${plan.map(showCommand).join(' && ')}`);
       return { ok: true, commands, ...(output ? { output } : {}) };
     } finally {
-      acting = false;
+      if (!held) acting = false;
       forget();
     }
   }
@@ -994,7 +1009,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if (!r.ok) log(`openrig: coordinator role not written (${r.error})`);
     return r;
   };
-  return { state, peek, act, specs, launch, reseat, roles, role, roleFile, duplicateRole, writeRole, row, graph, snapshots, permissions, queue, closed, routing };
+  return { state, peek, act: (action, opts) => act(action, opts), exclusive, specs, launch, reseat, roles, role, roleFile, duplicateRole, writeRole, row, graph, snapshots, permissions, queue, closed, routing };
 }
 
 /** A seat's permissions from `rig seat status <session> --json` (`permissions.effective.{effectiveMode, source, launchPosture}`,

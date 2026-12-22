@@ -7,8 +7,11 @@ import { delimiter, dirname, join } from 'node:path';
 import { log } from '../log.js';
 import { paths } from '../paths.js';
 
-/** Ledge's files for OpenRig's unit: its flags (`OPENRIG_DAEMON_FLAGS`) and the last boot whose rigs were restored. */
-export const openrigFiles = () => ({ flags: join(paths().dir, 'openrig', 'daemon.env'), restored: join(paths().dir, 'openrig', 'restored-boot') });
+/**
+ * Ledge's files for OpenRig's unit: its flags (`OPENRIG_DAEMON_FLAGS`), the last boot whose rigs were restored, and the empty
+ * file that is there while an update (#164) has OpenRig stopped, with its package or its data not to be used.
+ */
+export const openrigFiles = () => ({ flags: join(paths().dir, 'openrig', 'daemon.env'), restored: join(paths().dir, 'openrig', 'restored-boot'), updating: join(paths().dir, 'openrig', 'updating') });
 
 /**
  * #161: OpenRig's daemon is never a child of Ledge's. Ledge's unit has `KillMode=control-group`: anything it starts dies
@@ -63,6 +66,9 @@ export function cleanRigEnv(base: NodeJS.ProcessEnv, dir: string): NodeJS.Proces
 const unitArg = (s: string): string => { const v = s.replace(/%/g, '%%'); return /[\s"\\]/.test(v) ? `"${v.replace(/[\\"]/g, c => `\\${c}`)}"` : v; };
 const environmentLine = (k: string, v: string) => `Environment="${k}=${v.replace(/[\\"]/g, c => `\\${c}`).replace(/%/g, '%%')}"`;
 
+/** The unit's line that keeps systemd from starting OpenRig while `updatingFile` is there (a path here is taken as it is: only `%` is special). */
+export const updatingCondition = (updatingFile: string): string => `ConditionPathExists=!${updatingFile.replace(/%/g, '%%')}`;
+
 /**
  * The user unit that runs OpenRig's daemon. `rig daemon start` spawns the daemon, waits until it listens, then exits:
  * `Type=forking`, so the unit is active while the daemon lives and inactive once it is gone (a `start` then starts it
@@ -72,9 +78,10 @@ const environmentLine = (k: string, v: string) => `Environment="${k}=${v.replace
  * after it, the first start of a boot brings back the rigs that were running (`rig start --last`). Both are `-`: a Ledge
  * gone or failing never keeps OpenRig from starting. `flagsFile` holds `OPENRIG_DAEMON_FLAGS`, written by Ledge before each
  * start (`--no-kernel` when the coordinator receives); the boot start uses the last one written. `network` holds the network
- * variables of Ledge's own unit, the loopback merged into `no_proxy`: OpenRig reaches out the way Ledge does.
+ * variables of Ledge's own unit, the loopback merged into `no_proxy`: OpenRig reaches out the way Ledge does. `updatingFile`: while
+ * it is there the unit does not start, at boot either (`systemctl start` then exits 0 without starting anything).
  */
-export function openrigUnit(o: { rigDir: string; node: string; script: string; home: string; path?: string; flagsFile: string; restoredFile: string; network?: Array<[string, string]> }): string {
+export function openrigUnit(o: { rigDir: string; node: string; script: string; home: string; path?: string; flagsFile: string; restoredFile: string; updatingFile: string; network?: Array<[string, string]> }): string {
   const rig = join(o.rigDir, 'rig');
   const net = withLoopbackNoProxy(Object.fromEntries(o.network ?? []));
   const network = Object.entries(net).flatMap(([k, v]) => (v !== undefined && /^[A-Za-z_]+$/.test(k) && !/[\r\n]/.test(v) ? [`${environmentLine(k, v)}\n`] : [])).join('');
@@ -82,6 +89,7 @@ export function openrigUnit(o: { rigDir: string; node: string; script: string; h
   const ledge = `${unitArg(o.node)} ${unitArg(o.script)} openrig-service`;
   return `[Unit]
 Description=OpenRig daemon (installed by ledge setup)
+${updatingCondition(o.updatingFile)}
 
 [Service]
 Type=forking
@@ -166,6 +174,24 @@ export function portInUse(port: number, timeoutMs = 1_000): Promise<boolean> {
 /** The pids of `/proc` (this namespace), this process left out. */
 const procPids = (): string[] => { try { return readdirSync('/proc').filter(d => /^\d+$/.test(d) && d !== String(process.pid)); } catch { return []; } };
 const argvOf = (pid: string): Promise<string[]> => readFile(`/proc/${pid}/cmdline`, 'utf8').then(s => s.split('\0').filter(Boolean)).catch(() => []);
+
+/** An OpenRig daemon process: its script, which tells its package, and the OpenRig home it uses (absent when it cannot be read). */
+export interface OpenRigProcess { pid: string; script: string; home?: string }
+const environOf = (pid: string): Promise<Record<string, string>> => readFile(`/proc/${pid}/environ`, 'utf8').then(s => Object.fromEntries(s.split('\0').map(l => [l.slice(0, Math.max(0, l.indexOf('='))), l.slice(l.indexOf('=') + 1)])));
+
+/** OpenRig's daemon processes, each with its package and home: a machine may run several (another home, another install). */
+export async function openrigDaemons(io: { pids?: () => string[]; argv?: (pid: string) => Promise<string[]>; environ?: (pid: string) => Promise<Record<string, string>> } = {}): Promise<OpenRigProcess[]> {
+  const pids = (io.pids ?? procPids)(), argv = io.argv ?? argvOf, environ = io.environ ?? environOf;
+  const found: OpenRigProcess[] = [];
+  for (const pid of pids) {
+    const args = await argv(pid);
+    if (!isOpenrigDaemon(args)) continue;
+    const env = await environ(pid).catch(() => ({} as Record<string, string>));
+    const home = env.OPENRIG_HOME || (env.HOME ? join(env.HOME, '.openrig') : undefined);
+    found.push({ pid, script: args[1]!, ...(home ? { home } : {}) });
+  }
+  return found;
+}
 
 /** The pids of OpenRig's daemon processes (`isOpenrigDaemon`). */
 export async function openrigDaemonPids(io: { pids?: () => string[]; argv?: (pid: string) => Promise<string[]> } = {}): Promise<string[]> {
@@ -273,6 +299,8 @@ export interface DaemonControlDeps {
   flagsFile: string;
   /** The file of the last boot whose rigs were restored (`openrigFiles().restored`), read by the unit's `post`. */
   restoredFile?: string;
+  /** The file that is there while an update has OpenRig stopped (`openrigFiles().updating`): no start then, by the unit or otherwise. */
+  updatingFile?: string;
   /** This boot's id (`/proc/sys/kernel/random/boot_id`); empty when unknown. */
   bootId?: () => Promise<string>;
   now?: () => number;
@@ -298,6 +326,7 @@ export function createDaemonControl(d: DaemonControlDeps): DaemonControl {
     async start(flags) {
       const base = await d.env(), dir = d.findRig(base);
       if (!dir) return notInstalled;
+      if (d.updatingFile && exists(d.updatingFile)) return { code: 1, stdout: '', stderr: 'OpenRig is being updated: not started' };
       if (await d.running()) {
         log('openrig: daemon start skipped, it already runs');
         return { code: 0, stdout: "OpenRig's daemon is already running", stderr: '' };
