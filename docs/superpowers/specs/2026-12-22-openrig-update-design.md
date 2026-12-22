@@ -1,6 +1,6 @@
 # OpenRig's update and database backups (#164, lot 2)
 
-Date: 2026-12-22. Status: **draft, waiting for the owner's approval**. Mockup validated by the owner on 2026-12-22:
+Date: 2026-12-22. Status: **approved by the owner on 2026-12-22**. Mockup validated by the owner on 2026-12-22:
 `docs/mockups/ledge-openrig-screens-complete.html`, states `maj`, `maj-oui`, `maj-cours`, `maj-echec`, `maj-retour`,
 `sauvegardes`, the card « Mises à jour et sauvegardes », and the setting « Me signaler une nouvelle version ». It builds on lot 1
 (`2026-12-22-openrig-infrastructure-design.md`).
