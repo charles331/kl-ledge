@@ -1,6 +1,6 @@
 # OpenRig › Infrastructure (#164, lot 1)
 
-Date: 2026-12-22. Status: **draft, waiting for the owner's approval**. Mockups validated by the owner on 2026-12-22:
+Date: 2026-12-22. Status: **approved by the owner on 2026-12-22**. Mockups validated by the owner on 2026-12-22:
 `docs/mockups/ledge-openrig-screens-complete.html` (artifact https://claude.ai/artifact/NRyE6rPsPkqkc6qBk4vos5), screens
 « Infrastructure » and « Réglages ». It completes `docs/mockups/ledge-openrig-screens.html`.
 
@@ -114,7 +114,7 @@ capability `openrigInfra`. Every part is optional and has its own `error`, so on
 
 Sources: OpenRig's `/healthz`, `/api/health` without a scope (the instance filter would drop the seats' findings) and
 `/api/telemetry/usage/top` over 24 hours without a cap (OpenRig ranks by tokens per hour; Ledge sorts by tokens, then keeps five).
-The board's HTTP client gains a timeout parameter: 2 s each here, in parallel. The Node version comes from the process. With OpenRig stopped only `supervision` is read. The answer is cached 10 s; the screen asks every 15 s
+The board's HTTP client gains a timeout parameter: 2 s each here, in parallel. The Node version comes from the process. With OpenRig stopped only `supervision` and `tmux` are read (the seats' server can outlive OpenRig). The answer is cached 10 s; the screen asks every 15 s
 while it is visible, and the sidebar's dot uses the last answer, asking once when it appears and then every 60 s.
 
 `openrig.log { requestId, machineId? }` → the last 500 lines of `~/.openrig/daemon.log`, read from the end (256 KiB at
