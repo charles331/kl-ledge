@@ -57,25 +57,23 @@ const bar = (page: Page) => page.getByRole('navigation', { name: /activité|Acti
 
 for (const lang of ['fr', 'en'] as const) {
   const fr = lang === 'fr';
-  test(`legion's requests reach the person: the badge, Machines' counts, an answer from legion's board (${lang})`, async ({ page }) => {
+  test(`legion's requests reach the person: the badge, Infrastructure's counts, an answer from legion's board (${lang})`, async ({ page }) => {
     const legion = await boot(page, lang);
     // Both machines' requests count: legion's two, the laptop has none.
     const rigsIcon = bar(page).getByRole('button', { name: 'Rigs OpenRig', exact: true }).or(bar(page).getByRole('button', { name: 'OpenRig rigs', exact: true }));
     await expect(rigsIcon.locator('.ide-badge.amber')).toHaveText('2');
     await rigsIcon.click();
     const menu = page.getByRole('navigation', { name: fr ? 'Sections d’OpenRig' : 'OpenRig sections' });
-    await menu.getByRole('button', { name: /^Machines/ }).click();
+    await menu.getByRole('button', { name: /^Infrastructure/ }).click();
 
-    // Machines: legion's row counts its two requests; the laptop's has no count.
+    // Infrastructure: legion's row counts its two requests; the laptop's has no count.
     const row = (label: string) => page.locator('.ide-orp-mach').and(page.getByRole('listitem', { name: label, exact: true }));
-    const pill = row('Legion').locator('.ide-orp-pill.ask');
-    await expect(pill).toHaveText(fr ? '2 demandes' : '2 requests');
-    await expect(pill).toHaveAttribute('title', fr ? '2 demandes en attente de ta réponse' : '2 requests waiting for your answer');
-    await expect(row('Laptop').locator('.ide-orp-pill.ask')).toHaveCount(0);
+    await expect(row('Legion')).toContainText(fr ? '2 demandes' : '2 requests');
+    await expect(row('Laptop')).not.toContainText(fr ? 'demande' : 'request');
     await page.locator('.ide-orp-machs').screenshot({ path: `${OUT}/machines-${lang}.png` });
 
     // Legion shown, its Missions board: the card's drawer holds the request, and its answer goes to legion.
-    await row('Legion').getByRole('button', { name: fr ? 'Afficher Legion' : 'Show Legion' }).click();
+    await row('Legion').getByRole('button').click();
     await menu.getByRole('button', { name: /^Missions/ }).click();
     await page.locator('.orb .kc').filter({ hasText: 'PR #142 du tiroir' }).click();
     const drawer = page.locator('.orb-drawer');

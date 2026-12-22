@@ -12,12 +12,10 @@ import { RolesView } from '../../openrig/roles/RolesView';
 import { SIDEBAR_POLL_MS } from '../../openrig/sidebarState';
 import { openUrl } from '../../tauri/bridge';
 import type { Tab } from '../../workspace/model';
-import { OutputView } from '../OutputView';
 import { useRigConfirm } from '../rigs/RigConfirm';
 import { useDaemonPrefs } from './prefs';
+import { Infrastructure } from './infra/Infrastructure';
 import { Board } from './missions/Board';
-import { Daemon } from './sections/Daemon';
-import { Machines } from './sections/Machines';
 import { Overview } from './sections/Overview';
 import { Rigs } from './sections/Rigs';
 import '../../styles/ide-openrig.css';
@@ -53,7 +51,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
   const shown = machines.find(m => m.id === machine);
   const label = shown?.label ?? machine;
   const ready = shown?.ready === true;
-  // #162: the Missions board, for a daemon that has it; an older one shows today's Overview in its place.
+  // #162: the Missions board, for a daemon that has it; an older one shows the former Overview's tiles in its place.
   const boardable = shown?.daemon?.openrigBoard === true;
   const [board, setBoard] = useState<{ machine: string; b: OpenRigBoardState } | null>(null);
   const boardNow = board?.machine === machine ? board.b : null;
@@ -84,34 +82,25 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
       <button type="button" onClick={() => openUrl(OPENRIG_INSTALL_URL)}>{o.howToInstall}</button>
     </section>
   );
-  // What does not depend on this machine (the machines, the output) shows whatever its state. The roles have their own read, and say
-  // themselves why they cannot show (stopped, not installed…) once the machine answers.
+  // The roles have their own read, and say themselves why they cannot show (stopped, not installed…) once the machine answers.
   const note = (text: string): ReactNode => <p className="ide-orp-note" role="status">{text}</p>;
-  const ofMachine = section !== 'machines' && section !== 'output';
   const missions = section === 'missions' && boardable;
-  const needsState = section === 'overview' || section === 'rigs' || section === 'daemon' || (section === 'missions' && !boardable);
+  // An older daemon's Missions section is the former Overview's tiles.
+  const tiles = section === 'missions' && !boardable;
+  const needsState = section === 'rigs' || tiles;
   // The board says itself why it is not fresh (it keeps the last one read, « hors ligne »).
-  const unavailable: ReactNode = !ofMachine || missions ? (shown || !ofMachine ? null : note(p.unknownMachine))
+  const unavailable: ReactNode = missions ? (shown ? null : note(p.unknownMachine))
     // A machine removed while its tab was open: nothing will ever answer for it.
     : !shown ? note(p.unknownMachine)
     : error ? note(error === 'outdated' ? o.outdated : o.offline)
     : !needsState ? null
     : !state ? note(o.loading)
     : !installed ? absent : null;
-  // An older daemon's Missions section is today's Overview, titled so.
-  const drawn: OpenRigSection = section === 'missions' && !boardable ? 'overview' : section;
-  const title = p.sections[drawn];
+  const title = p.sections[section];
   // A role picked in the Roles section stays on this tab's machine: an `openrig` action without one would land on the local machine's tab.
   const onMachine = (a: NavAction) => dispatch(a.type === 'openrig' && a.machine === undefined ? { ...a, machine } : a);
 
   const content = (): ReactNode => {
-    if (section === 'machines') return <Machines client={client} machines={machines} asks={asks} dispatch={dispatch} onTab={onTab} />;
-    if (section === 'output') return (
-      <section className="ide-orp-blk">
-        <div className="ide-orp-blk-h"><b>{p.sections.output}</b><span className="ide-orp-mut">{p.outputSub}</span></div>
-        <div className="ide-orp-term"><OutputView entries={output} /></div>
-      </section>
-    );
     if (missions) {
       const mineAsks = asks.filter(a => ((a as { machineId?: string }).machineId ?? 'local') === machine);
       const send = answer ?? answerVia(client);
@@ -120,7 +109,6 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
     if (section === 'roles') return <div className="or-page ide-orp-roles"><RolesView client={client} machine={machine} machineLabel={label} roles={roles} {...(role !== undefined ? { roleId: role } : {})} {...(seat !== undefined ? { seat } : {})} dispatch={onMachine} /></div>;
     if (!state) return null;
     if (section === 'rigs') return <Rigs client={client} view={view} conf={conf} state={state} machine={machine} label={label} prefs={prefs} sessions={sessions} asks={asks} onTab={onTab} onLaunch={onLaunch} />;
-    if (section === 'daemon') return <Daemon state={state} machine={machine} />;
     return <Overview state={state} machine={machine} label={label} sessions={sessions} asks={asks} output={output} dispatch={dispatch} onTab={onTab} />;
   };
 
@@ -128,8 +116,13 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
     <div className="ide-orp" role="region" aria-label={p.rail(label)}>
       {boardable && shown && <BoardFeed key={machine} client={client} machine={machine} onBoard={b => setBoard({ machine, b })} />}
       <div className="ide-orp-main">
-        <div className="ide-orp-top"><h3>{title}</h3></div>
-        {unavailable ?? <section className={`ide-orp-body s-${drawn}`} role="region" aria-label={title}>{content()}</section>}
+        {/* Infrastructure (#164) has its own header, and draws every state of the machine itself. */}
+        {section === 'infrastructure'
+          ? <Infrastructure client={client} machines={machines} machine={machine} view={view} conf={conf} board={boardNow} prefs={prefs} sessions={sessions} asks={asks} output={output} dispatch={dispatch} onTab={onTab} />
+          : <>
+            <div className="ide-orp-top"><h3>{title}</h3></div>
+            {unavailable ?? <section className={`ide-orp-body s-${tiles ? 'overview' : section}`} role="region" aria-label={title}>{content()}</section>}
+          </>}
       </div>
     </div>
   );

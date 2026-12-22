@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Écrans OpenRig complets</title>
+<meta name="claude:search" content="Maquette cliquable des écrans OpenRig de Ledge Desktop : Topologie, Spécifications, Infrastructure et Réglages. On choisit un écran puis un état (en marche, arrêté, mise à jour, confirmation, erreur) et la fenêtre dessinée change. Dessous, la liste des trous de la première maquette et les décisions à prendre.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Atelier tokens (docs/mockups/ide-atelier/atelier.css): dark #221f1b, light #fbf7f1. */
+:root{color-scheme:dark;--page:#0f0d0c;--pane:#221f1b;--side:#1e1b17;--well:#191612;--bench:#13110e;--card:#2c2924;--raise:#36322d;--ink:#f1ede7;--ink2:#a39d95;--line:rgb(241 237 231/.1);--line2:rgb(241 237 231/.19);--coral:#f27a63;--cink:#2a1712;--ok:#34d399;--warn:#fbbf24;--info:#60a5fa;--bad:#f87171;--sys:#a78bfa}
+@media(prefers-color-scheme:light){:root:not([data-theme=dark]){color-scheme:light;--page:#e6dfd5;--pane:#fbf7f1;--side:#f5f0e8;--well:#f0eae1;--bench:#ebe4da;--card:#fffdfa;--raise:#e9e2d7;--ink:#2a251f;--ink2:#6a635a;--line:rgb(42 37 31/.12);--line2:rgb(42 37 31/.22);--coral:#c9452f;--cink:#fff;--ok:#0b7a53;--warn:#936000;--info:#1d5fc4;--bad:#c02626;--sys:#6d47d9}}
+:root[data-theme=light]{color-scheme:light;--page:#e6dfd5;--pane:#fbf7f1;--side:#f5f0e8;--well:#f0eae1;--bench:#ebe4da;--card:#fffdfa;--raise:#e9e2d7;--ink:#2a251f;--ink2:#6a635a;--line:rgb(42 37 31/.12);--line2:rgb(42 37 31/.22);--coral:#c9452f;--cink:#fff;--ok:#0b7a53;--warn:#936000;--info:#1d5fc4;--bad:#c02626;--sys:#6d47d9}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1480px;margin:auto;padding:28px max(16px,2vw) 72px}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}button:focus-visible,a:focus-visible{outline:2px solid var(--info);outline-offset:2px}
+h1{font-size:32px;line-height:1.1;font-weight:600;margin:0 0 8px;text-wrap:balance}
+h2{font-size:22px;line-height:1.2;font-weight:600;margin:48px 0 8px}
+.lead{max-width:76ch;margin:0 0 20px;color:var(--ink2)}
+.mono{font-family:'Geist Mono',ui-monospace,monospace;font-size:.92em}
+/* State picker */
+.pick{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.pick button{min-height:34px;padding:0 13px;border-radius:9px;border:1px solid var(--line2);background:var(--pane);font-size:13.5px}
+.pick button[aria-pressed=true]{background:var(--ink);color:var(--pane);border-color:var(--ink)}
+#screens button{font-weight:600;font-size:14.5px;min-height:40px}
+#note{margin:10px 0 12px;max-width:100ch;min-height:3.1em}
+#note b{font-weight:600}
+/* The Ledge window */
+.scroll{overflow-x:auto}
+.win{width:100%;min-width:1180px;height:760px;background:var(--bench);border:1px solid var(--line2);border-radius:14px;display:grid;grid-template:38px minmax(0,1fr)/minmax(0,1fr);overflow:hidden;font-size:13px;line-height:19px}
+.tb{display:flex;align-items:center;gap:12px;padding:0 14px;color:var(--ink2);font-size:12px}.tb b{color:var(--ink)}
+.tb .q{margin:auto;width:380px;padding:3px 12px;border-radius:12px;background:var(--side)}
+.body{display:grid;grid-template-columns:214px minmax(0,1fr);gap:6px;padding:0 6px 6px;min-height:0}
+.p{background:var(--pane);border:1px solid var(--line);border-radius:12px;min-height:0;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.rail{background:var(--side);padding:12px 10px;gap:8px}
+.st{display:flex;align-items:center;gap:7px;padding:0 4px;flex-wrap:wrap}.st b{font-weight:600}.st span{color:var(--ink2)}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--ok);display:inline-block}
+.dot.off{background:none;border:1.5px solid var(--ink2)}.dot.idle{background:var(--ink2)}.dot.held{background:var(--warn)}.dot.parked{background:var(--bad)}.dot.ask{background:var(--coral)}.dot.bg{background:var(--info)}
+.rail nav{display:flex;flex-direction:column;gap:1px}
+.rail nav button{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border:0;border-radius:8px;background:none;color:var(--ink2);text-align:left}
+.rail nav button:hover{background:var(--card)}.rail nav .on{background:var(--raise);color:var(--ink);font-weight:500}
+.rail .end{margin-top:auto}
+.n{font:500 11px/16px 'Geist Mono',monospace}.n.c{color:var(--coral)}
+.b{min-height:28px;padding:0 11px;border-radius:8px;border:1px solid var(--line2);background:none;font-size:12px;font-weight:500;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.b:hover{background:var(--raise)}.b.go{background:var(--coral);border-color:var(--coral);color:var(--cink)}.b.sm{min-height:24px;padding:0 8px}.b:disabled{opacity:.5;cursor:default}
+.b.stop{color:var(--bad)}
+.head{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--line);min-height:51px}
+.head h3{margin:0;font-size:15px;font-weight:600;white-space:nowrap}.fill{flex:1}
+.mut{color:var(--ink2)}.sm{font-size:12px;line-height:17px}
+.pill{font:500 10.5px/16px 'Geist Mono',monospace;padding:0 7px;border-radius:99px;border:1px solid var(--line2);color:var(--ink2);white-space:nowrap}
+.pill.ok{color:var(--ok);border-color:currentColor}.pill.warn{color:var(--warn);border-color:currentColor}.pill.bad{color:var(--bad);border-color:currentColor}.pill.info{color:var(--info);border-color:currentColor}.pill.ask{background:var(--coral);border-color:var(--coral);color:var(--cink)}
+.seg{display:inline-flex;gap:2px;padding:2px;border-radius:9px;background:var(--well)}
+.seg button{border:0;background:none;border-radius:7px;padding:3px 10px;font-size:12px;color:var(--ink2)}.seg .on{background:var(--raise);color:var(--ink)}
+.area{flex:1;min-height:0;overflow:auto}
+code,.code{font:12px/18px 'Geist Mono',monospace}
+code{background:var(--well);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+.code{display:block;background:var(--well);border-radius:9px;padding:10px 12px;white-space:pre;overflow:auto;margin:0}
+.row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.empty{flex:1;display:grid;place-content:center;justify-items:center;text-align:center;gap:10px;padding:30px;color:var(--ink2)}.empty b{color:var(--ink);font-size:15px;font-weight:600}.empty p{margin:0;max-width:56ch}
+.bar{margin:12px 14px 0;padding:9px 12px;border-radius:10px;border:1px solid var(--line2);background:var(--card);display:flex;gap:10px;align-items:center}
+.bar.warn{border-color:var(--warn)}.bar.bad{border-color:var(--bad)}
+/* Infrastructure */
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:12px 14px 16px;align-items:start}
+section.c{background:var(--card);border:1px solid var(--line);border-radius:11px;padding:12px 14px;display:flex;flex-direction:column;gap:9px;align-self:stretch}
+.c.wide{grid-column:span 2}.c.bad{border-color:var(--bad)}.c.warn{border-color:var(--warn)}.c.quiet{opacity:.72}
+.c header{display:flex;align-items:center;gap:8px}.c h4{margin:0;font-size:13.5px;font-weight:600;flex:1}
+.c p{margin:0;color:var(--ink2);font-size:12.5px}
+dl{margin:0;display:grid;grid-template-columns:112px minmax(0,1fr);gap:4px 10px;font-size:12.5px}dt{color:var(--ink2)}dd{margin:0;overflow-wrap:anywhere}
+section.c>.row{margin-top:auto}
+.conf{border:1px solid var(--warn);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:7px;background:var(--pane);font-size:12.5px}
+.conf b{font-weight:600}.conf ul,.dlg ul{margin:0;padding-left:18px}
+.use{display:grid;grid-template-columns:104px minmax(0,1fr) 54px;gap:5px 8px;align-items:center;font-size:12px}.use i{display:block;height:7px;border-radius:4px;background:var(--info)}.use span:nth-child(3n){text-align:right}
+/* Dialog */
+.veil{position:absolute;inset:0;background:rgb(0 0 0/.45);display:grid;place-items:center;z-index:5;padding:20px}
+.dlg{width:min(560px,100%);max-height:100%;overflow:auto;background:var(--pane);border:1px solid var(--line2);border-radius:14px;box-shadow:0 20px 60px rgb(0 0 0/.4)}
+.dlg>*{padding:0 16px}.dlg h4{margin:0;padding-top:14px;font-size:14.5px;font-weight:600}
+.dlg .in{display:flex;flex-direction:column;gap:12px;padding-block:10px 14px}.dlg .in p{margin:0}
+.dlg footer{display:flex;gap:7px;padding-block:10px;border-top:1px solid var(--line);align-items:center}
+.f{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:500}.f small{font-weight:400;font-size:12px;color:var(--ink2)}
+.f input,.f textarea,.f select{padding:6px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--well);font-weight:400;width:100%}
+.o{display:grid;grid-template-columns:16px minmax(0,1fr);gap:0 9px;padding:9px 11px;border:1px solid var(--line2);border-radius:9px;cursor:pointer}.o small{grid-column:2;color:var(--ink2);font-size:12px;line-height:17px}.o:has(:checked){background:var(--card);border-color:var(--ink2)}
+input[type=radio],input[type=checkbox]{accent-color:var(--coral);margin:3px 0 0}
+.steps{list-style:none;margin:0;padding:0!important;display:flex;flex-direction:column;gap:7px}.steps li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px}.steps .d{color:var(--ok)}.steps .k{color:var(--bad)}.steps .w{color:var(--ink2)}
+/* Topology */
+.topo{display:grid;grid-template-columns:minmax(0,1fr) 296px;flex:1;min-height:0}
+.canvas{position:relative;overflow:auto;background:var(--side)}
+.map{position:relative;transform-origin:0 0}
+.map>svg{position:absolute;inset:0;overflow:visible;pointer-events:none;z-index:1}.map .seat{z-index:2}.map .lk{z-index:3}.map svg path{fill:none}
+.zone,.rig{position:absolute;border-radius:12px}.zone{border:1.5px dashed var(--line2)}.zone>span{position:absolute;top:-10px;left:14px;background:var(--side);padding:0 7px;font-size:12px;display:flex;align-items:center;gap:6px;color:var(--ink2)}
+.rig{border:1px solid var(--line2);background:var(--pane)}.rig.off{opacity:.6}
+.rig>button{position:absolute;top:3px;left:6px;right:6px;border:0;background:none;display:flex;justify-content:space-between;padding:2px 5px;border-radius:6px;font-size:12px;text-align:left}.rig>button:hover{background:var(--raise)}.rig>button b{font-weight:600}
+.seat{position:absolute;border:1px solid var(--line2);border-radius:9px;background:var(--card);padding:5px 8px;text-align:left;font-size:12px;line-height:16px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:0 6px;align-items:center}
+.seat b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.seat small{grid-column:1/-1;color:var(--ink2);font:10.5px/14px 'Geist Mono',monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seat.on{border-color:var(--coral);box-shadow:0 0 0 1px var(--coral)}.seat.sys{border-color:var(--sys)}.seat em{position:absolute;top:-8px;right:-7px;font:600 10.5px/17px 'Geist Mono',monospace;min-width:17px;text-align:center;border-radius:9px;background:var(--raise);border:1px solid var(--line2);padding:0 4px}.seat em.c{background:var(--coral);color:var(--cink);border-color:var(--coral)}
+.lk{position:absolute;transform:translate(-50%,-50%);font:600 10.5px/16px 'Geist Mono',monospace;min-width:18px;padding:0 4px;border-radius:9px;border:1px solid var(--info);background:var(--pane);color:var(--info)}
+.leg{position:absolute;left:12px;bottom:10px;padding:5px 11px;border-radius:9px;background:var(--pane);border:1px solid var(--line);font-size:12px;color:var(--ink2);display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.leg span{display:inline-flex;align-items:center;gap:5px}
+.zoom{position:absolute;right:12px;bottom:10px;display:flex;gap:4px}
+.det{border-left:1px solid var(--line);background:var(--pane);overflow:auto;padding:13px;display:flex;flex-direction:column;gap:12px}
+.det h4{margin:0;font-size:15px;font-weight:600}.det h5{margin:0 0 6px;font-size:12.5px;font-weight:600}
+.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.tools .b{justify-content:center}
+.it{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:9px;padding:7px 10px;margin-bottom:5px;font-size:12.5px}.it:hover{border-color:var(--line2)}.it small{display:block;color:var(--ink2);font-size:12px}
+.ctx{height:5px;border-radius:3px;background:var(--raise);overflow:hidden;margin-top:6px}.ctx i{display:block;height:100%;background:var(--info)}
+.warnbox{border:1px solid var(--bad);border-radius:10px;padding:10px 12px;font-size:12.5px;display:flex;flex-direction:column;gap:7px;align-items:flex-start}
+.narrow .topo{grid-template-columns:minmax(0,1fr)}.narrow .det{position:absolute;right:0;top:51px;bottom:0;width:296px;box-shadow:-16px 0 40px rgb(0 0 0/.35);z-index:3}.narrow{max-width:640px}
+/* Specifications */
+.specs{display:grid;grid-template-columns:238px minmax(0,1fr);gap:6px;min-height:0}
+.list{overflow:auto;padding:6px 8px 12px}.list h5{margin:12px 6px 4px;font-size:12px;font-weight:500;color:var(--ink2)}
+.list button{display:flex;gap:7px;align-items:center;width:100%;border:0;background:none;border-radius:8px;padding:5px 7px;text-align:left}.list button:hover{background:var(--card)}.list button.on{background:var(--raise);font-weight:600}.list button span:nth-child(2){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--line)}.tabs button{border:0;background:none;padding:8px 10px;color:var(--ink2);border-bottom:2px solid transparent}.tabs .on{color:var(--ink);border-color:var(--coral)}
+.pod{margin:12px 14px 0;border:1px solid var(--line);border-radius:11px;padding:10px 12px}.pod>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:8px}.pod .c{padding:10px 12px;gap:6px}.pod dl{grid-template-columns:64px minmax(0,1fr)}
+.set{padding:18px 22px;display:grid;grid-template-columns:230px minmax(0,1fr);gap:16px 20px;max-width:900px}.set>div{display:flex;flex-direction:column;gap:7px;align-items:flex-start}.set label{display:flex;gap:8px}
+/* Below the window */
+table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:10px 16px 10px 0;border-bottom:1px solid var(--line2)}th{font-weight:500;color:var(--ink2);font-size:14px}td:first-child{font-weight:500}
+td button{border:0;background:none;padding:0;color:var(--coral);text-decoration:underline;text-underline-offset:3px;font-size:14px;text-align:left}
+#gaps td:last-child{white-space:nowrap}
+ol.dec{padding:0;margin:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:12px}ol.dec li{background:var(--pane);border-radius:12px;padding:14px 16px}ol.dec b{font-weight:600;display:block;margin-bottom:4px}ol.dec p{margin:0;color:var(--ink2)}ol.dec p+p{margin-top:6px;color:var(--ink)}
+@media(max-width:700px){#gaps thead{display:none}#gaps tr{display:block;padding:10px 0;border-bottom:1px solid var(--line2)}#gaps td{display:block;border:0;padding:2px 0}}
+</style>
+</head>
+<body><main>
+<h1>Écrans OpenRig complets</h1>
+<p class="lead">Suite de la maquette du 21 décembre (issue #164) : les mêmes écrans, avec tous les cas qu’elle ne montrait pas. Choisis un écran, puis un état. Les équipes et les chiffres sont des exemples.</p>
+<div class="pick" id="screens" role="group" aria-label="Écran"></div>
+<div class="pick" id="states" role="group" aria-label="État"></div>
+<p id="note" aria-live="polite"></p>
+<div class="scroll"><div class="win" id="win"></div></div>
+<h2>Les trous trouvés</h2>
+<p class="lead">Chaque ligne ouvre l’état correspondant dans la fenêtre ci-dessus.</p>
+<table id="gaps"><thead><tr><th>Ce qui manquait</th><th>Ce que je propose</th><th>Maquette</th></tr></thead><tbody></tbody></table>
+<h2>À toi de trancher</h2>
+<p class="lead">Tout le reste suit tes décisions E1 à E5, ou ce que Ledge fait déjà.</p>
+<ol class="dec">
+<li><b>1. À qui vont les tâches d’un siège arrêté ?</b><p>Au coordinateur, à un siège choisi, ou elles restent en place.</p><p>Je recommande le coordinateur par défaut, avec le choix d’un autre siège dans la confirmation.</p></li>
+<li><b>2. Où Ledge trouve-t-il les specs des dépôts ?</b><p><code>rig specs ls</code> ne lit que <code>~/.openrig/specs</code> et un dossier réglé dans OpenRig : <code>openrig/rig.yaml</code> de Ledge n’y est pas.</p><p>Je recommande que Ledge cherche <code>openrig/*.yaml</code> dans les dossiers de tes projets.</p></li>
+<li><b>3. Si une mise à jour échoue après le premier démarrage ?</b><p>La base a pu être convertie, et OpenRig ne garantit pas le retour en arrière.</p><p>Je recommande un bouton « Revenir à 0.8.1 » qui remet aussi la base sauvegardée, avec ce qui serait perdu écrit avant.</p></li>
+<li><b>4. Usage : par siège ou heure par heure ?</b><p>La maquette du 21 montrait un histogramme par heure et une « limite ».</p><p>Je recommande le classement des sièges sur 24 h : c’est ce qu’OpenRig calcule. Les limites de tes comptes sont déjà dans la barre d’état.</p></li>
+</ol>
+<h2>Clips « What’s up ? »</h2>
+<p class="lead">Une histoire par livraison, à valider avec les écrans.</p>
+<ol class="dec">
+<li><b>Infrastructure</b><p>OpenRig est arrêté. On ouvre Infrastructure, on le démarre, les cartes se remplissent, puis on ouvre une remarque de Santé.</p></li>
+<li><b>Mise à jour d’OpenRig</b><p>Un point jaune apparaît au menu. On lit la confirmation, on accepte, les quatre étapes passent, la nouvelle version s’affiche.</p></li>
+<li><b>Topologie</b><p>La carte des équipes, puis Flux. On clique un siège rouge, on le réveille, il repasse au vert.</p></li>
+<li><b>Spécifications</b><p>On ouvre la spec d’un dépôt, on voit un écart, on l’aligne, on duplique la spec, puis on la lance.</p></li>
+</ol>
+</main>
+<script>{
+const $=s=>document.querySelector(s);
+/* ---- States: [id, label, note, gap?, answer?] ---- */
+const S={
+topo:['Topologie',[
+['equipes','Équipes','Vue par défaut. Clique un siège, le nom d’un rig, le coordinateur ou toi pour changer le panneau de droite.','Un seul coordinateur dessiné pour deux machines, alors que chaque OpenRig a le sien','Le coordinateur est dans la zone de sa machine. Toi, tu n’apparais qu’une fois.'],
+['flux','Flux','Les tâches en vol entre sièges. L’épaisseur et le nombre disent combien ; un clic sur le nombre les liste.'],
+['lien','Clic sur un lien','Le panneau liste les tâches du lien ; chacune ouvre sa carte dans Missions.','Rien ne disait ce qu’on voit en cliquant un lien du Flux','Le panneau liste ses tâches, avec leur carte de mission.'],
+['permission','Siège qui t’attend','Un siège arrêté sur une autorisation est corail, comme dans le reste de Ledge.','Un siège arrêté sur une autorisation ou une question, ou au travail en arrière-plan','Deux états de plus : corail « t’attend », bleu « en arrière-plan ».'],
+['rig','Clic sur un rig','Démarrer, relancer ou arrêter le rig. Permissions, nombre de sièges et snapshots restent dans son onglet Rig, qui existe déjà.','Démarrer ou arrêter un rig « depuis son cadre », sans dessin','Un panneau pour le rig, avec un lien vers son onglet complet.'],
+['ecrire','Écrire','Le message part dans le terminal du siège. Pour confier un travail, le lien mène à « Nouvelle demande ».','Boutons Écrire et Capturer sans suite dessinée','Un champ dans le panneau pour écrire, une fenêtre pour la capture.'],
+['capture','Capturer','Une photo de l’écran du siège, sans ouvrir son terminal.'],
+['modele','Changer de modèle','OpenRig enregistre le modèle pour la prochaine reprise. Pour l’avoir tout de suite, il faut relancer le siège, qui garde sa conversation.','Un nouveau modèle ne s’applique pas à un siège qui tourne','La confirmation propose : à la prochaine reprise, ou tout de suite en relançant.'],
+['neuf','Relancer à neuf','La confirmation dit ce qui est perdu et ce qui reste.'],
+['arreter','Arrêter un siège','La confirmation liste les tâches et dit à qui elles vont.','À qui vont les tâches d’un siège qu’on arrête','Au coordinateur par défaut ; un autre siège au choix.'],
+['beaucoup','Beaucoup de sièges','Au-delà de 8 sièges, un rig se replie en une ligne de points. Un clic le déplie. Le zoom s’ajuste à la fenêtre.','Une installation avec beaucoup de rigs déborderait','Grands rigs repliés, zoom et « Ajuster ».'],
+['etroit','Fenêtre étroite','Dans un groupe d’onglets étroit, le panneau passe par-dessus la carte et se ferme.','L’onglet partagé avec un autre, donc étroit','Le panneau passe par-dessus la carte.'],
+['kernel','Sans coordinateur','Une machine restée sur le kernel d’OpenRig le montre à la place du coordinateur, avec l’offre de le remplacer.','Une machine encore sur le kernel','Le kernel prend la place du coordinateur, avec un lien vers son remplacement.'],
+['arrete','OpenRig arrêté','OpenRig ne liste plus rien une fois arrêté. Ledge garde la dernière carte lue, grisée et datée.','OpenRig arrêté : la carte serait vide','La dernière carte lue, grisée et datée, avec « Démarrer OpenRig ».'],
+['vide','Aucun rig','OpenRig tourne sans équipe.','Première utilisation, sans aucun rig','Une phrase et « Lancer un rig… ».']]],
+spec:['Spécifications',[
+['composition','Composition','La spec du dépôt Ledge, comparée à ce qui tourne.','Les specs de tes dépôts ne sont pas dans la liste d’OpenRig','Ledge les cherche dans les dossiers de tes projets (décision 2).'],
+['aligner','Aligner','L’écart peut être un modèle, un outil, un siège en trop ou un siège absent. Chacun se choisit.','« Aligner… » ne disait ni quels écarts, ni ce qui change','Une ligne par écart à cocher, avec ce qu’elle fait.'],
+['livree','Spec livrée','Lecture seule : « Dupliquer » remplace « Ouvrir ».'],
+['yaml','YAML','Lecture seule (décision E3). « Ouvrir dans Cursor » suit l’éditeur choisi dans Réglages.','« Modifier » alors que tu as écarté l’éditeur YAML','Le bouton devient « Ouvrir dans Cursor » ; la vérification se relance quand le fichier change.'],
+['roles','Rôles','Les rôles de cette spec, avec la page Rôles actuelle.','La page Rôles liste aussi des agents hors de toute spec','Ils vont dans le groupe « Agents » de la liste ; rien ne disparaît.'],
+['agent','Spec d’agent','Un agent n’a pas de composition : on voit son rôle et où il sert.','Choisir un agent dans la liste n’avait pas d’écran','Son rôle, ses fichiers et les rigs qui l’utilisent.'],
+['verifier','Vérifier : prêt','Ce que dit <code>rig up --plan</code>, daté.'],
+['refuse','Vérifier : refusé','Les erreurs d’abord, « Lancer… » est désactivé.','La vérification qui échoue','Les erreurs en premier, avec la réponse d’OpenRig.'],
+['illisible','Spec illisible','Une spec que Ledge ne sait pas lire reste dans la liste. Aujourd’hui elle disparaît sans rien dire.','Une spec au YAML cassé disparaît de la liste','Elle reste visible, avec l’erreur.'],
+['dupliquer','Dupliquer','La copie va dans tes specs ; les noms déjà pris sont refusés.','Dupliquer : quel nom, quel dossier, quels fichiers','Une fenêtre avec le nom et le contenu copié.'],
+['nouvelle','+ Nouvelle','Une spec neuve part toujours d’une autre, ou du coordinateur.','« + Nouvelle » n’avait pas de suite','Partir d’une spec existante ou décrire l’équipe au coordinateur.'],
+['lancer','Lancer','La fenêtre de lancement actuelle, ouverte sur cette spec, avec le cas du rig qui tourne déjà.','Lancer une spec dont le rig tourne déjà','Ouvrir le rig, ou en lancer une copie sous un autre nom.'],
+['retirer','Retirer une spec','Seulement pour les tiennes.','Aucun moyen de retirer une spec','« Retirer… » dans son menu ⋯, pour tes specs seulement.'],
+['arrete','OpenRig arrêté','OpenRig doit tourner pour lister sa bibliothèque. Les specs de tes dépôts restent lisibles.','OpenRig arrêté : la bibliothèque ne se lit pas','Les specs des dépôts restent, le reste revient au démarrage.']]],
+infra:['Infrastructure',[
+['calme','Tout va bien','Rien à régler : les cartes restent calmes et le menu n’a pas de point.'],
+['maj','Mise à jour disponible','La carte passe en premier et le menu prend un point jaune.','La mise à jour n’avait qu’un bouton « Vérifier »','Tout le parcours : annonce, confirmation, étapes, échec et retour.'],
+['maj-oui','Confirmer la mise à jour','Rien ne démarre sans ton oui. Les sièges continuent dans tmux pendant l’arrêt.'],
+['maj-cours','Mise à jour en cours','Si tu fermes Ledge Desktop, elle continue : c’est le daemon Ledge qui la fait.'],
+['maj-echec','Échec avant démarrage','L’installation a échoué : la base n’a pas bougé, Ledge a relancé l’ancienne version.','Une installation qui échoue en route','Ledge relance l’ancienne version et le dit.'],
+['maj-retour','Échec au démarrage','La nouvelle version a touché la base mais ne répond pas. Le retour est proposé, jamais automatique.','Une nouvelle version qui ne démarre pas','« Revenir à 0.8.1 » remet la base sauvegardée (décision 3).'],
+['sauvegardes','Sauvegardes','Ledge n’en supprime aucune seul.','Où sont les sauvegardes et combien de place elles prennent','Une liste avec leur taille ; on les supprime une par une.'],
+['supervision','Supervision à régler','Depuis la #161, Ledge installe ce service lui-même. Cette carte rouge ne sert que si OpenRig a été lancé autrement.','La #161 est faite : la carte rouge de la maquette ne devrait plus arriver','Rouge seulement si OpenRig dépend encore de Ledge, avec le bouton qui le répare.'],
+['arreter','Arrêter OpenRig','La confirmation dit ce qui s’arrête et ce qui continue.','Ce que coupe l’arrêt du daemon','Les sièges continuent dans tmux ; ce qui s’interrompt est listé.'],
+['arrete','OpenRig arrêté','L’état de ta machine en ce moment. Les cartes qui ont besoin d’OpenRig se taisent.','OpenRig arrêté : la moitié des cartes n’a plus de source','Une carte « Démarrer » en tête ; les autres disent ce qu’on sait encore.'],
+['passerelle','Passerelle non branchée','La carte actuelle de Missions, reprise ici.','Une passerelle pas encore connectée','« Connecter Ledge à OpenRig », comme dans Missions.'],
+['sante','Santé','Le détail des remarques, en mots simples, avec le siège concerné.','« Voir rig health » sans rien derrière','Une liste de remarques, chacune ouvre son siège.'],
+['journal','Journal','Le journal d’OpenRig et les commandes lancées par Ledge, à la place de « Sortie ».','« Sortie » disparaît du menu','Deux onglets dans « Journal ».'],
+['rapport','Copier le rapport','On voit ce qui est copié. Aucun jeton ni secret.','Que contient « Copier le rapport »','Un aperçu avant de copier, sans secret.'],
+['hors-ligne','Machine hors ligne','Une autre machine choisie dans la carte Machines, injoignable.','Voir l’infrastructure d’une autre machine','Le sélecteur en haut ; hors ligne, la dernière lecture datée.'],
+['absent','OpenRig absent','Une machine sans OpenRig.','OpenRig pas installé','Une phrase et le lien d’installation actuel.'],
+['ancien','Ledge ancien','Le Ledge de l’autre machine ne connaît pas ces cartes.','Une machine avec un Ledge plus ancien','On montre ce qu’il sait donner, et on propose de le mettre à jour.']]],
+set:['Réglages',[
+['page','Réglages OpenRig','Les options de la section « Daemon » actuelle, à leur nouvelle place, et deux nouvelles. Le délai d’archivage reste dans Missions.','« Réglages OpenRig » est au menu, mais la page n’existe pas','Une page dans Réglages avec les options actuelles, plus deux nouvelles (mises à jour, specs des dépôts). Une case change de texte : « Demander confirmation si un siège travaille » demande en fait toujours quand elle est cochée.']]]
+};
+let cur='infra',st='calme';
+/* ---- Pieces ---- */
+const pill=(t,c='')=>`<span class="pill ${c}">${t}</span>`,dot=c=>`<i class="dot ${c}"></i>`;
+const go=(a,t,c='')=>`<button class="b ${c}" data-go="${a}">${t}</button>`,btn=(t,c='')=>`<button class="b ${c}">${t}</button>`;
+const dl=o=>`<dl>${o.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+const card=(t,p,body,acts='',c='')=>`<section class="c ${c}"><header><h4>${t}</h4>${p}</header>${body}${acts?`<div class="row">${acts}</div>`:''}</section>`;
+const dlg=(t,body,foot)=>`<div class="veil"><div class="dlg" role="dialog" aria-label="${t}"><h4>${t}</h4><div class="in">${body}</div><footer>${foot}</footer></div></div>`;
+const opt=(n,t,s,on)=>`<label class="o"><input type="radio" name="${n}" ${on?'checked':''}><span>${t}</span>${s?`<small>${s}</small>`:''}</label>`;
+const steps=l=>`<ul class="steps">${l.map(([k,t,r])=>`<li><span class="${k}">${{d:'✓',k:'✕',w:'○',r:'◐'}[k]}</span><span>${t}</span><span class="mut">${r||''}</span></li>`).join('')}</ul>`;
+const mach=l=>`<button class="b">${l} ▾</button>`;
+function rail(){
+ const off=st==='arrete',warn=cur==='infra'&&['maj','maj-oui','supervision','passerelle','sante'].includes(st);
+ const nav=[['','Missions','<span class="n c">'+(st==='permission'?3:2)+'</span>'],['topo','Topologie',''],['spec','Spécifications',''],['infra','Infrastructure',off?dot('off'):warn?dot(st==='supervision'?'parked':'held'):'']];
+ return `<aside class="p rail"><div class="st">${dot(off?'off':'')}<b>OpenRig</b><span>Laptop</span></div>
+ <div class="row">${off?btn('Démarrer','sm go'):go('infra-arreter','Arrêter','sm')+btn('Redémarrer','sm')}</div>
+ <nav>${nav.map(([k,l,x])=>`<button ${k?`data-go="${k}-${S[k][1][0][0]}"`:'title="Écran refait dans la #217"'} class="${k===cur?'on':''}">${l}${x}</button>`).join('')}</nav>
+ <nav class="end"><button data-go="set-page" class="${cur==='set'?'on':''}">Réglages OpenRig</button></nav>
+ <button class="b go" data-go="spec-lancer" style="justify-content:center">+ Lancer un rig…</button></aside>`;
+}
+/* ---- Infrastructure ---- */
+function infra(){
+ const off=st==='arrete',ver=off||st.startsWith('maj')?'0.8.1':'0.8.3',top=(r='')=>`<div class="head"><h3>Infrastructure</h3>${mach(['hors-ligne','ancien','absent'].includes(st)?'PC du bureau':'Laptop')}<span class="mut">${r}</span><span class="fill"></span>${go('infra-journal','Journal')}${go('infra-rapport','Copier le rapport')}</div>`;
+ if(st==='absent')return top()+`<div class="empty"><b>OpenRig n’est pas installé sur PC du bureau</b><p>Ledge peut y lancer des agents sans lui. OpenRig sert aux équipes.</p>${btn('Comment l’installer')}</div>`;
+ const sup=st==='supervision'
+ ?card('Supervision',pill('dépend de Ledge','bad'),`<pre class="code">ledge-daemon.service
+├─ node ledge daemon
+└─ rig daemon (pid 739600)   ← lancé hors de son service
+openrig-tmux-612241e8.scope   ✓ tmux des sièges</pre><p>Un redémarrage de Ledge arrêterait OpenRig. Le réparer demande de redémarrer OpenRig une fois ; les sièges continuent dans tmux.</p>`,btn('Réparer et redémarrer OpenRig…','go'),'wide bad')
+ :card('Supervision',pill(off?'service prêt':'indépendant de Ledge',off?'':'ok'),`<pre class="code">openrig-daemon.service        ${off?'○ arrêté':'✓ OpenRig (pid 567056)'}
+openrig-tmux-612241e8.scope   ${off?'○ aucun siège':'✓ tmux des 9 sièges'}
+ledge-daemon.service          ✓ Ledge seul</pre><p>Redémarrer ou mettre à jour Ledge ne touche pas à OpenRig.</p>`,'','wide');
+ const conf=st==='arreter'?`<div class="conf"><b>Arrêter OpenRig sur Laptop ?</b><span>Les 9 sièges continuent dans tmux. S’interrompent :</span><ul><li>les tâches envoyées d’un siège à l’autre</li><li>les réveils prévus (1, à 15:00)</li><li>les demandes qui arrivent dans « À toi »</li></ul><code>systemctl --user stop openrig-daemon</code><div class="row">${btn('Arrêter','stop')}${go('infra-calme','Annuler')}</div></div>`:'';
+ const daemon=off?card('OpenRig est arrêté','',`<p>Arrêté le 22 décembre à 02:24. Au démarrage, Ledge relance les rigs qui tournaient : <b>ledge</b>, <b>ledge-dev</b> et <b>story-development</b>.</p>`,btn('Démarrer OpenRig','go')+btn('Démarrer sans les rigs'),'warn')
+ :card('Daemon',pill('en marche','ok'),dl([['Version',ver],['Adresse','<span class="mono">127.0.0.1:7433</span>'],['Depuis','2 h 04'],['Réactivité','4 ms'],['Node','24.15 · pris en charge']])+conf,conf?'':btn('Redémarrer…')+go('infra-arreter','Arrêter…'));
+ const maj=['maj','maj-oui'].includes(st)
+ ?card('Mise à jour d’OpenRig',pill('0.8.3 disponible','warn'),`<p>Tu as la 0.8.1. Ledge sauvegarde la base, installe et redémarre, sur ton accord.</p>`+dl([['Sauvegarde','hier à 17:58']]),go('infra-maj-oui','Mettre à jour…','go')+btn('Nouveautés'),'warn')
+ :card('Mises à jour et sauvegardes',pill(off?'non vérifié':'à jour',off?'':'ok'),dl([['OpenRig',ver],['Vérifié',off?'avant l’arrêt':'il y a 1 h'],['Sauvegarde','hier à 17:58'],['Place prise','44 Mo, 2 sauvegardes']]),btn('Vérifier')+go('infra-sauvegardes','Sauvegardes…'));
+ const gate=st==='passerelle'?card('Passerelle',pill('non branchée','warn'),`<p>Ce qu’OpenRig te demande attend dans son Feed. Une fois Ledge branché, tout arrive dans « À toi ».</p><p>Connecter Ledge fait de <code>ledge</code> la personne par défaut d’OpenRig.</p>`,btn('Connecter Ledge à OpenRig','go'),'warn')
+ :card('Passerelle',off?pill('en attente'):pill('branchée','ok'),dl([['Personne','ledge · par défaut'],['Dernier relevé',off?'avant l’arrêt':'il y a 4 s'],['À recevoir',off?'inconnu':'0 message']]),'',off?'quiet':'');
+ const coord=card('Coordinateur',off?pill('arrêté'):pill('prêt','ok'),dl([['Agent','Ledge'],['Adresse','<span class="mono">coord-agent@ledge</span>'],['Modèle','Claude Code · opus-5-5'],['Kernel','arrêté, remplacé']]),off?'':btn('Ouvrir son fil')+btn('Relancer…')+btn('Revenir au kernel…'),off?'quiet':'');
+ const tm=card('tmux',off?pill('aucune session'):pill('9 sessions','ok'),dl([['OpenRig','serveur par défaut'],['Ledge','<span class="mono">tmux -L ledge</span>, séparé']]),'',off?'quiet':'');
+ const ms=card('Machines',pill(st==='ancien'?'2 sur 2 joignables':'1 sur 2 joignable'),`<div><button class="it"><b>Laptop</b>${['hors-ligne','ancien'].includes(st)?'':' · affichée'}<small>OpenRig ${ver} · 3 rigs · 2 demandes</small></button><button class="it" data-go="infra-hors-ligne"><b>PC du bureau</b>${['hors-ligne','ancien'].includes(st)?' · affichée':''}<small>${st==='ancien'?'connecté · Ledge à mettre à jour':'hors ligne · vu hier à 18:40'}</small></button></div>`,btn('Ajouter une machine…'));
+ const he=card('Santé',off?pill('inconnue'):st==='sante'?pill('2 remarques','warn'):pill('rien à signaler','ok'),dl([['Sièges bloqués',off?'—':'0'],['Réveils prévus',off?'—':'1 · QA à 15:00'],['Tâches lâchées',off?'—':st==='sante'?'1 · Dev back':'0']]),off?'':go('infra-sante','Voir le détail'),off?'quiet':st==='sante'?'warn':'');
+ const us=card('Usage, 24 heures','',off?'<p>OpenRig doit tourner pour le lire.</p>':`<div class="use">${[['Dev front',100,'2,1 M'],['Lead',62,'1,3 M'],['Dev back',48,'1,0 M'],['Builder',33,'0,7 M'],['Relecteur',14,'0,3 M']].map(([n,w,v])=>`<span>${n}</span><i style="width:${w}%"></i><span>${v}</span>`).join('')}</div><p>En jetons. 4 sièges sans mesure.</p>`,'',off?'quiet':'');
+ let ord=[sup,daemon,coord,gate,tm,ms,he,us,maj];
+ if(off)ord=[daemon,sup,ms,maj,coord,gate,tm,he,us];
+ if(st==='maj'||st==='maj-oui')ord=[maj,sup,daemon,coord,gate,tm,ms,he,us];
+ if(st==='passerelle')ord=[gate,sup,daemon,coord,tm,ms,he,us,maj];
+ if(st==='sante')ord=[he,sup,daemon,coord,gate,tm,ms,us,maj];
+ let bar='';
+ if(st==='hors-ligne'){bar=`<div class="bar warn">${dot('off')}<span class="fill"><b>PC du bureau est hors ligne.</b> Dernière lecture hier à 18:40 ; les boutons reviennent avec la connexion.</span>${btn('Réessayer')}</div>`;ord=[daemon,sup,coord,ms].map(x=>x.replace('class="c','class="c quiet').replace(/<button class="b[^"]*"/g,'$& disabled'))}
+ if(st==='ancien'){bar=`<div class="bar warn"><span class="fill"><b>Le Ledge de PC du bureau est trop ancien</b> pour la supervision, la santé, l’usage et la mise à jour. Mets-le à jour pour les voir.</span></div>`;ord=[daemon,coord,ms]}
+ let d='';
+ if(st==='maj-oui')d=dlg('Mettre à jour OpenRig sur Laptop ?',`<p>De la 0.8.1 à la 0.8.3. OpenRig est arrêté environ une minute.</p><ul><li>Les 9 sièges continuent dans tmux ; 2 travaillent en ce moment.</li><li>Rien ne passe d’un siège à l’autre pendant l’arrêt.</li><li>La nouvelle version peut convertir la base : la sauvegarde sert à revenir en arrière.</li></ul>${steps([['w','Arrêter OpenRig'],['w','Sauvegarder la base','65 Mo'],['w','Installer <code>@openrig/cli@0.8.3</code>'],['w','Redémarrer et vérifier']])}`,btn('Mettre à jour','go')+go('infra-maj','Annuler')+`<span class="fill"></span>${btn('Nouveautés')}`);
+ if(st==='maj-cours')d=dlg('Mise à jour d’OpenRig',steps([['d','OpenRig arrêté','6 s'],['d','Base sauvegardée','2 s'],['r','Installation de la 0.8.3…',''],['w','Redémarrer et vérifier']])+'<p class="mut sm">Tu peux fermer cette fenêtre : la carte de l’écran Infrastructure continue de suivre.</p>',btn('Continuer en arrière-plan'));
+ if(st==='maj-echec')d=dlg('La mise à jour n’a pas abouti',steps([['d','OpenRig arrêté'],['d','Base sauvegardée'],['k','Installation de la 0.8.3','npm : réseau injoignable'],['d','OpenRig 0.8.1 relancé']])+'<p>Rien n’a changé : OpenRig tourne en 0.8.1 et ta base est intacte.</p>',btn('Réessayer','go')+go('infra-maj','Fermer')+`<span class="fill"></span>${btn('Voir le journal')}`);
+ if(st==='maj-retour')d=dlg('OpenRig 0.8.3 ne démarre pas',steps([['d','OpenRig arrêté'],['d','Base sauvegardée'],['d','0.8.3 installée'],['k','Démarrage','aucune réponse après 2 min']])+'<p>La base a pu être convertie. Revenir à la 0.8.1 remet la base sauvegardée à 14:12. Ce qu’OpenRig a écrit depuis serait perdu ; la base actuelle est gardée à côté.</p><p>Les sièges continuent dans tmux.</p>',btn('Revenir à 0.8.1…','go')+btn('Réessayer le démarrage')+`<span class="fill"></span>${btn('Voir le journal')}`);
+ if(st==='sauvegardes')d=dlg('Sauvegardes de la base',`<div>${[['21 décembre, 17:58','avant la 0.8.1 · 38 Mo'],['2 novembre, 16:54','avant la 0.7.7 · 5,4 Mo']].map(([a,b])=>`<div class="it row"><span class="fill"><b>${a}</b><small>${b}</small></span>${btn('Ouvrir le dossier','sm')}${btn('Supprimer…','sm stop')}</div>`).join('')}</div><p class="mut sm">Ledge ne supprime jamais une sauvegarde seul. Une copie faite pendant qu’OpenRig tourne reste cohérente.</p>`,btn('Sauvegarder maintenant','go')+go('infra-calme','Fermer'));
+ if(st==='sante')d='';
+ if(st==='journal')d=dlg('Journal',`<div class="seg"><button class="on">OpenRig</button><button>Commandes de Ledge</button></div><pre class="code">14:02:11  daemon prêt sur 127.0.0.1:7433
+14:02:13  4 rigs lus, 3 relancés
+14:07:40  tâche remise à dev-front@ledge-dev
+14:31:02  réveil prévu à 15:00 pour qa@story-development</pre>`,btn('Copier')+go('infra-calme','Fermer'));
+ if(st==='rapport')d=dlg('Copier le rapport',`<pre class="code">Ledge 0.83.1 · OpenRig ${ver} · Node 24.15
+Machine : WSL2, systemd utilisateur
+Supervision : openrig-daemon.service
+Coordinateur : prêt · Passerelle : branchée
+Rigs : 3 en marche, 9 sièges
+Santé : rien à signaler</pre><p class="mut sm">Sans jeton, sans contenu de message, sans chemin personnel.</p>`,btn('Copier','go')+go('infra-calme','Fermer'));
+ const list=st==='sante'?`<section class="c wide"><header><h4>Remarques</h4></header><div><button class="it" data-go="topo-equipes"><b>Dev back tient une tâche sans avancer depuis 40 min</b><small>ledge-dev · « Câbler le protocole » · ouvrir le siège pour le réveiller</small></button><button class="it" data-go="topo-equipes"><b>Dev back a rempli 82 % de son contexte</b><small>ledge-dev · il se résumera bientôt tout seul</small></button></div></section>`:'';
+ if(list)ord=[he,list,...ord.slice(1)];
+ return top(st==='supervision'||st==='passerelle'||st==='maj'?'1 point à régler':'')+`<div class="area">${bar}<div class="cards">${ord.join('')}</div></div>${d}`;
+}
+/* ---- Topology ---- */
+const W=112,H=46,G=56,PAD=11;
+const A={work:['','Travaille'],idle:['idle','Disponible'],held:['held','En pause'],parked:['parked','Lâché'],ask:['ask','T’attend'],bg:['bg','En arrière-plan'],off:['off','Arrêté']};
+const seat=(id,l,r,rt,m,a,c,n)=>({id,l,r,rt,m,a,c,n});
+const LD={n:'ledge-dev',s:[seat('lead','Lead','pilot.lead','CC','opus-5-5','work',61,3),seat('ux','UX/UI','design.ux','CC','opus-5-5','idle',22,0),seat('front','Dev front','dev.front','CC','opus-5-5','work',74,1),seat('back','Dev back','dev.back','CC','sonnet-5-5','parked',82,2),seat('rev','Relecteur','review.codex','CX','gpt-5.6','bg',12,1)]};
+const SD={n:'story-development',s:[seat('sl','Lead','orch.lead','CC','opus-5-5','work',44,2),seat('sb','Builder','dev.build','CX','gpt-5.6','work',58,1),seat('sq','QA','dev.qa','CC','sonnet-5-5','held',18,1)]};
+const EQ={n:'epic-qa',off:1,s:[seat('q1','Lead','qa.lead','CC','opus-5-5','off',0,0),seat('q2','Testeur','qa.run','CX','gpt-5.6','off',0,0)]};
+const CO=seat('coord','Ledge','coordinateur','CC','opus-5-5','work',38,2),KE=seat('coord','Kernel','4 sièges système','CC','opus-5-5','idle',20,1);
+const LINKS=[['lead','front',2],['lead','back',1],['front','rev',1],['sl','sb',1],['sb','sq',1]];
+let sel='back';
+function topoMap(){
+ const flux=['flux','lien'].includes(st),dead=st==='arrete',per=st==='permission',svg=[],out=[],pos={};
+ const node=(s,x,y,c='')=>{const a=dead?'off':per&&s.id==='sb'?'ask':s.a;pos[s.id]=[x,y];out.push(`<button class="seat ${c} ${sel===s.id?'on':''}" data-seat="${s.id}" style="left:${x}px;top:${y}px;width:${W}px;height:${H}px">${dot(A[a][0])}<b>${s.l}</b><span class="mut" style="font-size:10.5px">${s.rt}</span><small>${s.r}</small>${s.n&&!dead?`<em class="${a==='ask'?'c':''}">${s.n}</em>`:''}</button>`)};
+ const rw=2*W+G+2*PAD;
+ const rig=(r,x,y)=>{const rows=Math.ceil((r.s.length-1)/2),fold=r.fold,h=fold?62:30+H+14+rows*(H+12)-12+PAD,cx=x+rw/2;
+  out.push(`<div class="rig ${r.off||dead?'off':''}" style="left:${x}px;top:${y}px;width:${rw}px;height:${h}px"><button data-go="topo-rig"><b>${r.n}</b><span class="mut">${r.off||dead?'arrêté':fold?r.fold+' sièges · replié':r.s.length+' sièges'}</span></button>${fold?`<div class="row" style="position:absolute;left:12px;top:34px;gap:5px">${Array.from({length:r.fold},(_,i)=>dot(['','','idle','held','','idle','ask','bg'][i%8])).join('')}</div>`:''}</div>`);
+  if(!fold){node(r.s[0],cx-W/2,y+30);r.s.slice(1).forEach((s,i)=>{const sx=i%2?x+rw-PAD-W:x+PAD,sy=y+30+H+14+(i>>1)*(H+12);node(s,sx,sy);if(!flux)svg.push(`<path d="M${cx},${y+30+H}V${sy+H/2}H${i%2?sx:sx+W}" stroke="var(--ink2)" opacity=".55" stroke-width="1.3"/>`)});r.cx=cx}
+  return h};
+ let w,h;
+ const many=st==='beaucoup',ke=st==='kernel';
+ const rigs=many?[{n:'ledge-dev',fold:9,s:[]},{n:'story-development',fold:12,s:[]},{n:'epic-split',fold:10,s:[]},LD]:[LD,SD];
+ const zw=2*rw+14+28,top=120;let bottom=top;
+ if(many){[0,1,2,3].forEach(i=>{const x=22+(i%2)*(rw+14),y=top+(i>>1)*76;const hh=rig(i===3?{...LD,n:'openrigdev'}:rigs[i],x,y);bottom=Math.max(bottom,y+hh)})}
+ else rigs.forEach((r,i)=>{const hh=rig(r,22+i*(rw+14),top);bottom=Math.max(bottom,top+hh)});
+ const zc=8+zw/2;
+ node(ke?KE:CO,zc-W/2,38,'sys');
+ [0,1].forEach(i=>{const c=22+i*(rw+14)+rw/2;svg.push(`<path d="M${zc},${38+H}V102H${c}V${top}" stroke="${flux?'var(--info)':'var(--sys)'}" stroke-width="${flux?2:1.4}" opacity=".8"/>`)});
+ out.unshift(`<div class="zone" style="left:8px;top:18px;width:${zw}px;height:${bottom-18+14}px"><span>${dot(dead?'off':'')}Laptop</span></div><div class="zone" style="left:${zw+26}px;top:18px;width:${rw+28}px;height:${bottom-18+14}px"><span>${dot('off')}PC du bureau · vu hier à 18:40</span></div>`);
+ rig(EQ,zw+40,top);
+ if(flux){const off={};LINKS.forEach(([a,b,n],i)=>{const p=pos[a],q=pos[b];if(!p||!q)return;const lead=['lead','sl'].includes(a),g=(['lead','front','rev'].includes(a)?LD:SD).cx+(lead?(i%2?5:-5):p[1]===q[1]?0:12);
+  const right=q[0]>g,ex=right?q[0]:q[0]+W,ey=q[1]+H/2;let d,lx=(g+ex)/2,ly=ey;
+  if(lead)d=`M${g},${p[1]+H}V${ey}H${ex}`;else{const sx=p[0]>g?p[0]:p[0]+W,sy=p[1]+H/2;d=`M${sx},${sy}H${g}V${ey}H${ex}`;lx=g;ly=sy===ey?ey+13:(sy+ey)/2}
+  svg.push(`<path d="${d}" stroke="var(--info)" stroke-width="${1+n*1.3}"/>`);out.push(`<button class="lk" data-go="topo-lien" title="${n} tâche(s)" style="left:${lx}px;top:${ly}px">${n}</button>`)})}
+ const py=bottom+56;
+ [[0,many?0:1],[1,per?2:1]].forEach(([i,n])=>{if(n&&!dead){const c=22+i*(rw+14)+rw/2;svg.push(`<path d="M${c},${many?bottom:top+(i?30+H+14+H+PAD:30+H+14+2*(H+12)-12+PAD)}V${bottom+34}H${zc}V${py}" stroke="var(--coral)" stroke-dasharray="4 4" stroke-width="1.5"/>`)}});
+ node({id:'toi',l:'Toi',r:'ledge@external',rt:'',a:dead?'off':'ask',n:dead?0:per?3:2},zc-W/2,py);
+ w=zw+26+rw+28+10;h=py+H+48;
+ return `<div class="map" id="map" style="width:${w}px;height:${h}px" data-w="${w}"><svg width="${w}" height="${h}">${svg.join('')}</svg>${out.join('')}</div>`;
+}
+const T=(t,s,c,x='')=>`<button class="it">${t} ${pill(s,c)}<small>${x}</small></button>`;
+const TASKS={lead:['Découper la #164','Relire les captures','Préparer la livraison'],front:['Écran Infrastructure'],back:['Câbler le protocole','Lire la supervision'],rev:['Relire l’écran Infrastructure'],sl:['Découper l’export CSV','Valider les formats'],sb:['Écrire l’export CSV'],sq:['Tester l’export CSV'],coord:['Suivre la #164','Suivre l’export CSV']};
+const work=s=>TASKS[s.id]||[];
+const count=s=>work(s).length>1?`ses ${work(s).length} tâches`:work(s).length?'sa tâche':'sa place dans l’équipe';
+function detail(){
+ if(st==='lien')return `<div><h4>Lead → Dev front</h4><span class="mut sm">ledge-dev · 2 tâches en vol</span></div><div>${T('Écran Infrastructure','En cours','info','confiée il y a 1 h 10')}${T('Captures claires et sombres','En attente','warn','après la précédente')}</div><p class="mut sm" style="margin:0">Un clic ouvre la carte dans Missions.</p>`;
+ if(st==='rig')return `<div><h4>ledge-dev</h4><span class="mut sm">Laptop · 5 sièges · en marche</span></div><div class="row">${btn('Relancer…')}${btn('Arrêter…','stop')}</div>${dl([['Spec','<span class="mono">openrig/rig.yaml</span>'],['Permissions','Standard'],['Snapshot','aujourd’hui 13:40'],['Tâches','7 ouvertes, 1 lâchée']])}${go('spec-composition','Voir la spec')}${btn('Ouvrir l’onglet Rig')}<p class="mut sm" style="margin:0">L’onglet Rig garde les permissions, le nombre de sièges par rôle et les snapshots.</p>`;
+ if(sel==='toi')return `<div><h4>Toi</h4><span class="mut sm mono">ledge@external</span></div><p class="mut" style="margin:0">Ce que les équipes te demandent, toutes machines confondues.</p><div>${T('Choisir l’équipe pour l’export CSV','Question','ask','Ledge · il y a 8 min')}${T('Valider la maquette de l’export','Question','ask','Lead, story-development')}</div>${btn('Ouvrir « À toi »','go')}`;
+ const all=[...LD.s,...SD.s,...EQ.s],s=sel==='coord'?(st==='kernel'?KE:CO):all.find(x=>x.id===sel)||LD.s[3],co=sel==='coord';
+ const rg=LD.s.includes(s)?'ledge-dev':SD.s.includes(s)?'story-development':EQ.s.includes(s)?'epic-qa':'ledge';
+ const a=st==='permission'&&s.id==='sb'?'ask':st==='arrete'?'off':s.a;
+ let box='';
+ if(a==='ask')box=`<div class="warnbox" style="border-color:var(--coral)"><b>T’attend depuis 3 min</b><span>Autoriser <code>npm install</code> ?</span>${btn('Répondre dans son fil','go')}</div>`;
+ if(a==='parked')box=`<div class="warnbox"><b>Lâché depuis 40 min</b><span>Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.</span>${btn('Réveiller','go')}</div>`;
+ if(a==='held')box=`<div class="warnbox" style="border-color:var(--warn)"><b>En pause jusqu’à 15:00</b><span>Il attend la fin de la CI.</span></div>`;
+ if(a==='bg')box=`<div class="warnbox" style="border-color:var(--info)"><b>Disponible, une commande tourne</b><span><code>pnpm test</code>, depuis 6 min.</span></div>`;
+ if(st==='kernel'&&co)box=`<div class="warnbox" style="border-color:var(--warn)"><b>Le kernel tient la place du coordinateur</b><span>Ledge peut le remplacer par un seul agent.</span>${btn('Remplacer le kernel…')}</div>`;
+ const wr=st==='ecrire'?`<div class="f"><label for="msg">Message à ${s.l}</label><textarea id="msg" rows="3">Le schéma a changé : relis packages/protocol avant de continuer.</textarea><small>Arrive tout de suite dans son terminal. Il travaille peut-être : il le lira à la fin de son étape.</small><div class="row">${btn('Envoyer','go')}${go('topo-equipes','Annuler')}</div><small>Pour confier un travail suivi, passe par « Nouvelle demande ».</small></div>`:'';
+ const off=a==='off';
+ return `<div><div class="row">${dot(A[a][0])}<h4>${s.l}</h4>${pill(s.rt==='CX'?'Codex':'Claude Code')}<span class="fill"></span>${st==='etroit'?'<button class="b sm" aria-label="Fermer le panneau">✕</button>':''}</div><span class="mut sm mono">${co?(st==='kernel'?'rig kernel':'coord-agent@ledge'):s.r.replace('.','-')+'@'+rg}</span></div>${box}
+ <div class="tools">${off?btn('Terminal').replace('>',' disabled>')+btn('Écrire').replace('>',' disabled>')+btn('Capturer').replace('>',' disabled>'):btn('Terminal')+go('topo-ecrire','Écrire')+go('topo-capture','Capturer')}</div>${wr}
+ ${dl([['Activité',A[a][1]],['Modèle',s.m],['Équipe',rg],['Contexte',off?'—':`${s.c} %<div class="ctx"><i style="width:${s.c}%${s.c>80?';background:var(--warn)':''}"></i></div>`]])}
+ <div><h5>Travail qu’il tient</h5>${s.n&&!off?T(work(s)[0],a==='parked'?'Lâchée':'En cours',a==='parked'?'bad':'info',SD.s.includes(s)?'mission « Export CSV »':'mission #164')+work(s).slice(1).map(x=>T(x,'En attente','warn','après la précédente')).join(''):'<span class="mut sm">Aucune tâche ouverte.</span>'}</div>
+ ${co?'':`<div><h5>Gérer le siège</h5>${off?btn('Démarrer son rig…'):[['modele','Changer de modèle…',`aujourd’hui ${s.m}`],['neuf','Relancer à neuf…','conversation vide, il garde ses tâches'],['arreter','Arrêter le siège…',s.n?'ses tâches changent de main':'il ne tient aucune tâche']].map(([g,t,x])=>`<button class="it" data-go="topo-${g}">${t}<small>${x}</small></button>`).join('')}</div>`}`;
+}
+function topo(){
+ const ef=st==='flux'||st==='lien';
+ const head=`<div class="head"><h3>Topologie</h3><span class="mut sm">${st==='vide'?'':st==='arrete'?'lue à 02:24':st==='beaucoup'?'5 rigs · 38 sièges':'3 rigs · 10 sièges · 6 tâches en vol'}</span><span class="fill"></span><div class="seg"><button data-go="topo-equipes" class="${ef?'':'on'}">Équipes</button><button data-go="topo-flux" class="${ef?'on':''}">Flux</button></div>${mach('Toutes les machines')}</div>`;
+ if(st==='vide')return head+`<div class="empty"><b>Aucune équipe pour l’instant</b><p>Un rig est une équipe d’agents qui se passent le travail. Lance-en un depuis une spec : il apparaît ici.</p><div class="row">${go('spec-livree','Voir les specs')}${go('spec-lancer','Lancer un rig…','go')}</div></div>`;
+ const bar=st==='arrete'?`<div class="bar warn" style="margin-bottom:12px">${dot('off')}<span class="fill"><b>OpenRig est arrêté sur Laptop.</b> Voici la dernière carte lue.</span>${btn('Démarrer OpenRig','go')}</div>`:'';
+ let d='';
+ const q=[...LD.s,...SD.s].find(x=>x.id===sel)||LD.s[3];
+ if(st==='capture')d=dlg(`Écran de ${q.l}`,`<pre class="code">● Je lis packages/protocol/src/openrig.ts
+
+  Read 816 lines
+
+● Il me manque la réponse d’UX/UI pour continuer.
+
+> </pre><p class="mut sm">Pris à 14:36:08.</p>`,btn('Reprendre une photo')+btn('Copier')+`<span class="fill"></span>${go('topo-equipes','Fermer')}`);
+ if(st==='modele')d=dlg(`Changer le modèle de ${q.l}`,`<div class="f"><label for="mod">Modèle</label><select id="mod">${q.rt==='CX'?'<option>gpt-5.6</option>':'<option>claude-opus-5-5</option><option>claude-sonnet-5-5</option>'}</select><small>Sa spec prévoit ${q.rt==='CX'?'gpt-5.6':'claude-opus-5-5'}.</small></div>${opt('q','À sa prochaine reprise','Rien n’est interrompu.',1)}${opt('q','Tout de suite','Le siège redémarre et garde sa conversation. Ce qu’il fait en ce moment est interrompu.')}`,btn('Changer','go')+go('topo-equipes','Annuler'));
+ if(st==='neuf')d=dlg(`Relancer ${q.l} à neuf ?`,`<ul><li><b>Perdu :</b> sa conversation en cours. Son journal reste lisible dans Ledge.</li><li><b>Gardé :</b> son adresse, ses fichiers et ${count(q)}.</li></ul><label class="row"><input type="checkbox" checked> Lui donner un résumé de sa conversation</label>`,btn('Relancer à neuf','go')+go('topo-equipes','Annuler'));
+ if(st==='arreter')d=dlg(`Arrêter ${q.l} ?`,`<p>Son agent se ferme. ${work(q).length?'Il tient :':'Il ne tient aucune tâche.'}</p><ul>${work(q).map(x=>`<li>${x}</li>`).join('')}</ul>${opt('t','Les confier au coordinateur','Ledge les répartit.',1)}${opt('t','Les confier à un siège précis','')}${opt('t','Les laisser à ce siège','Elles attendent qu’il redémarre.')}`,btn('Arrêter le siège','stop')+go('topo-equipes','Annuler'));
+ const leg=ef?'<span><svg width="20" height="6"><path d="M0 3H20" stroke="var(--info)" stroke-width="3"/></svg>tâches en vol</span>':'<span><svg width="20" height="6"><path d="M0 3H20" stroke="var(--ink2)" stroke-width="1.5"/></svg>qui dirige qui</span>';
+ return head+bar+`<div class="topo"><div class="canvas" style="${st==='arrete'?'opacity:.75':''}">${topoMap()}<div class="leg">${leg}<span><svg width="20" height="6"><path d="M0 3H20" stroke="var(--coral)" stroke-width="1.5" stroke-dasharray="4 3"/></svg>te demande</span></div><div class="zoom">${btn('−','sm')}${btn('+','sm')}${btn('Ajuster','sm')}</div></div><aside class="det">${detail()}</aside></div>${d}`;
+}
+/* ---- Specifications ---- */
+function spec(){
+ const off=st==='arrete',pick={livree:'code-review',agent:'independent-reviewer',illisible:'story-qa',retirer:'bugfix',dupliquer:'code-review'}[st]||'ledge-dev';
+ const it=(n,k,c='off',g='composition')=>`<button data-go="spec-${g}" class="${n===pick?'on':''}">${dot(off?'off':c)}<span>${n}</span><span class="mut sm">${k}</span></button>`;
+ const list=`<div class="p"><div class="head"><h3>Specs</h3><span class="fill"></span>${off?'':go('spec-nouvelle','+ Nouvelle')}</div><div class="list"><h5>Dans tes dépôts</h5>${it('ledge-dev','Ledge','')}${off?`<p class="mut sm" style="padding:8px 6px;margin:0">Les autres specs viennent de la bibliothèque d’OpenRig, illisible tant qu’il est arrêté.</p>`:`<h5>À toi</h5>${it('story-development','rig','')}${it('bugfix','rig','off','retirer')}${it('story-qa',pill('illisible','bad'),'off','illisible')}<h5>De Ledge</h5>${it('ledge','coordinateur','')}<h5>Livrées avec OpenRig</h5>${['code-review','research','factory','starter'].map(n=>it(n,'rig','off','livree')).join('')}<h5>Agents</h5>${['independent-reviewer','implementer','product-designer','qa'].map(n=>it(n,'agent','off','agent')).join('')}`}</div></div>`;
+ const src={'ledge-dev':'dépôt Ledge · openrig/rig.yaml','code-review':'livrée avec OpenRig · lecture seule','independent-reviewer':'agent livré avec OpenRig','story-qa':'~/.openrig/specs/story-qa','bugfix':'~/.openrig/specs/bugfix'}[pick];
+ const bi=pick==='code-review',ag=pick==='independent-reviewer',bad=pick==='story-qa';
+ const head=`<div class="head"><h3>${pick}</h3>${pill(src)}<span class="fill"></span>${bad?btn('Ouvrir dans Cursor','go'):go('spec-dupliquer','Dupliquer…')+(bi||ag?'':btn('Ouvrir dans Cursor'))+(ag?'':off?btn('Lancer…','go').replace('>',' disabled>'):go('spec-lancer','Lancer…','go'+(st==='refuse'?'" disabled x="':'')))}${pick==='bugfix'?btn('⋯'):''}</div>`;
+ const tab=['yaml','roles'].includes(st)?st:['verifier','refuse'].includes(st)?'verifier':'composition';
+ const tabs=ag||bad?'':`<div class="tabs">${[['composition','Composition'],['yaml','YAML'],['roles','Rôles'],['verifier','Vérifier']].map(([k,l])=>`<button data-go="spec-${k}" class="${k===tab?'on':''}">${l}</button>`).join('')}</div>`;
+ const m=(l,r,rt,mo,p,x,e)=>card(l,pill(rt),dl([['Rôle',`<span class="mono">${r}</span>`],['Modèle',mo+(e&&!e.startsWith('accès')?`<br><span style="color:var(--warn)">${e}</span>`:'')],['Accès',p+(e&&e.startsWith('accès')?`<br><span style="color:var(--warn)">${e.slice(6).replace(/^réel : /,'tourne en ')}</span>`:'')]])+`<p>${x}</p>`,'',e?'warn':'');
+ const pod=(n,x,ms)=>`<section class="pod"><b>${n}</b> <span class="mut">${x}</span><div>${ms.join('')}</div></section>`;
+ let b='';
+ if(bad)b=`<div class="bar bad"><span class="fill"><b>Ledge ne peut pas lire cette spec.</b> Ligne 42 : une valeur attendue après « members: ».</span></div><pre class="code" style="margin:12px 14px">40    - id: qa
+41      label: QA
+42      members:
+43    edges: []</pre><p class="mut" style="padding:0 14px">Elle se relit dès que le fichier change.</p>`;
+ else if(ag)b=`<div class="cards" style="grid-template-columns:2fr 1fr"><section class="c"><header><h4>Rôle</h4></header><p>Relit chaque livraison face à la demande et à la maquette. Ne modifie rien.</p><pre class="code">role.md
+skills/review-protocol
+startup/context.md</pre><div class="row">${btn('Ouvrir la page du rôle')}</div></section>${card('Où il sert','',`<div><button class="it" data-go="spec-composition">ledge-dev<small>review.codex</small></button><button class="it">story-development<small>dev.qa</small></button></div>`)}</div>`;
+ else if(tab==='yaml')b=`<pre class="code" style="margin:12px 14px">version: "0.2"
+name: ledge-dev
+culture_file: CULTURE.md
+
+pods:
+  - id: pilot
+    label: Pilotage
+    members:
+      - id: lead
+        agent_ref: "local:agents/lead"
+        runtime: claude-code
+        model: claude-opus-5-5
+        cwd: ".."
+  - id: dev
+    label: Développement
+    members:
+      - id: front
+        agent_ref: "local:agents/developer"</pre>`;
+ else if(tab==='roles')b=`<div class="cards" style="grid-template-columns:200px minmax(0,1fr)"><div class="list" style="padding:0">${['Lead','UX/UI','Dev front','Dev back','Relecteur'].map((x,i)=>`<button class="${i?'':'on'}">${dot('')}<span>${x}</span></button>`).join('')}</div><section class="c"><header><h4>Lead</h4>${pill('agents/lead')}</header><p>Reçoit les demandes, les découpe, les confie et rend compte.</p><b>Ce qu’il fait</b><p>Lire chaque demande en entier. Confier chaque morceau à un siège nommé. Attendre ta validation avant un écran.</p><div class="row">${btn('Contexte')}${btn('Compétences')}${btn('Paramètres')}</div></section></div>`;
+ else if(st==='refuse')b=`<div class="bar bad"><span class="fill"><b>OpenRig refuse cette spec.</b> 2 erreurs.</span>${btn('Revérifier')}</div><div class="cards" style="grid-template-columns:1fr"><section class="c">${steps([['k','Relecteur : Codex n’est pas connecté sur cette machine'],['k','Dev back : le fichier <code>guidance/scope-back.md</code> est introuvable'],['d','Claude Code connecté'],['d','Accès reconnus']])}</section></div>`;
+ else if(tab==='verifier')b=`<div class="bar"><span class="fill"><b>Prête à lancer.</b> Vérifiée à 14:32.</span>${btn('Revérifier')}</div><div class="cards" style="grid-template-columns:1fr 1fr"><section class="c"><header><h4>Contrôles</h4></header>${steps([['d','Spec valide'],['d','Claude Code et Codex connectés'],['d','Accès reconnus'],['w','Écrit <code>CLAUDE.local.md</code> dans le dépôt, ignoré par git']])}</section>${card('Ce qui serait lancé','',dl([['Sièges','5'],['Groupes','4'],['Dossier','<span class="mono">~/Workspace/harness-assistant</span>'],['À savoir','ce rig tourne déjà']])+'<code>rig up openrig/rig.yaml --plan</code>')}</div>`;
+ else if(bi)b=pod('relecture','2 membres',[m('Lead','review.lead','CC','par défaut','Standard','Répartit les fichiers à relire.'),m('Relecteur','review.peer','CX','par défaut','Verrouillé','Relit sans modifier.')]);
+ else if(pick==='bugfix')b=pod('correction','2 membres',[m('Lead','fix.lead','CC','opus-5-5','Standard','Reproduit le bug et tranche.'),m('Dev','fix.dev','CC','sonnet-5-5','Auto','Corrige avec un test.')]);
+ else b=(off?`<div class="bar warn">${dot('off')}<span class="fill">OpenRig est arrêté : on ne sait pas si ce rig tourne, et rien ne peut être lancé.</span>${btn('Démarrer OpenRig','go')}</div>`:`<div class="bar warn"><span class="fill"><b>2 écarts avec ce qui tourne.</b> Dev back a un autre modèle ; Relecteur a un accès plus large.</span>${go('spec-aligner','Aligner…')}</div>`)+pod('Pilotage','1 membre',[m('Lead','pilot.lead','CC','opus-5-5','Standard','Reçoit les demandes, découpe et rend compte.')])+pod('Développement','2 membres',[m('Dev front','dev.front','CC','opus-5-5','Auto','Applications et composants.'),m('Dev back','dev.back','CC','opus-5-5','Auto','Daemon, protocole et relais.',off?'':'tourne sur sonnet-5-5')])+pod('UX/UI et relecture','2 membres',[m('UX/UI','design.ux','CC','opus-5-5','Standard','Maquettes avant tout écran.'),m('Relecteur','review.codex','CX','gpt-5.6','Verrouillé','Relit chaque livraison.',off?'':'accès réel : Standard')])+'<div style="height:14px"></div>';
+ let d='';const x=go('spec-composition','Annuler');
+ if(st==='aligner')d=dlg('Aligner ledge-dev sur sa spec',`<label class="o"><input type="checkbox" checked><span>Dev back repasse sur opus-5-5</span><small>À sa prochaine reprise. Rien n’est interrompu.</small></label><label class="o"><input type="checkbox"><span>Relecteur repasse en accès Verrouillé</span><small>Il tourne en Standard. À sa prochaine reprise.</small></label><p class="mut sm">Un siège en trop ou absent apparaît aussi ici, jamais coché d’avance.</p><p class="mut sm">Pour garder ce qui tourne, modifie plutôt la spec.</p>`,btn('Aligner 1 écart','go')+x);
+ if(st==='dupliquer')d=dlg('Dupliquer code-review',`<div class="f"><label for="dn">Nom</label><input id="dn" value="code-review-ledge"><small>Libre. La copie va dans <code>~/.openrig/specs/code-review-ledge</code>.</small></div><p>Copie <code>rig.yaml</code>, les rôles et leurs fichiers. La spec d’origine ne change pas.</p>`,btn('Dupliquer','go')+btn('Dupliquer et ouvrir dans Cursor')+go('spec-livree','Annuler'));
+ if(st==='nouvelle')d=dlg('Nouvelle spec',`${opt('nv','Partir d’une spec','Tu choisis la spec à copier, puis tu l’ouvres dans ton éditeur.',1)}${opt('nv','Partir d’une petite équipe','Un lead et un développeur, à compléter.')}${opt('nv','Décrire l’équipe à Ledge','Le coordinateur propose une équipe dans son fil. Rien ne démarre sans ton accord.')}<div class="f"><label for="nn">Nom</label><input id="nn" value="relecture-mr"></div>`,btn('Créer','go')+x);
+ if(st==='lancer')d=dlg('Lancer ledge-dev',`<div class="conf"><b>ledge-dev tourne déjà sur Laptop.</b><div class="row">${go('topo-rig','Voir le rig')}</div></div><div class="f"><label for="ln">Lancer une copie sous le nom</label><input id="ln" value="ledge-dev-3"></div><div class="f"><label for="lf">Dossier</label><input id="lf" value="~/Workspace/harness-assistant"></div><p>5 sièges : 4 Claude Code, 1 Codex.</p><code>rig up openrig/rig.yaml --name ledge-dev-3</code>`,btn('Lancer 5 sièges','go')+btn('Vérifier')+x);
+ if(st==='retirer')d=dlg('Retirer bugfix ?',`<p>La spec quitte la bibliothèque d’OpenRig et son dossier est supprimé : <code>~/.openrig/specs/bugfix</code>.</p><p>Aucun rig ne tourne avec elle.</p>`,btn('Retirer','stop')+x);
+ return [list,`<div class="p">${head}${tabs}<div class="area">${b}</div>${d}</div>`];
+}
+const settings=()=>`<div class="head"><h3>Réglages · OpenRig</h3>${mach('Laptop')}</div><div class="area"><div class="set">
+<b>Au démarrage</b><div><label><input type="checkbox" checked> Relancer les rigs qui tournaient</label><label class="mut"><input type="checkbox" disabled> Démarrer sans le kernel</label></div>
+<b>Permissions au lancement</b><div><div class="seg"><button class="on">Spec</button><button>Auto</button><button>Standard</button><button>Ouvert</button><button>Verrouillé</button><button>YOLO</button></div><span class="mut">Valeur proposée quand tu lances un rig. Chaque rig garde la sienne.</span></div>
+<b>Avant un arrêt</b><div><label><input type="checkbox" checked> Prendre un snapshot du rig</label><label><input type="checkbox" checked> Demander confirmation même si aucun siège ne travaille</label></div>
+<b>Mises à jour d’OpenRig</b><div><label><input type="checkbox" checked> Me signaler une nouvelle version</label><span class="mut">Ledge n’installe rien sans ton accord.</span></div>
+<b>Specs des dépôts</b><div><label><input type="checkbox" checked> Chercher <code>openrig/*.yaml</code> dans les dossiers de mes projets</label></div></div></div>`;
+/* ---- Drawing ---- */
+function fit(){const m=$('#map');if(!m)return;const c=m.parentElement,z=Math.min(1.15,Math.max(.62,(c.clientWidth-12)/m.dataset.w));m.style.transform=`scale(${z})`;m.style.marginBottom=-(m.offsetHeight*(1-z))+'px';m.style.marginRight=-(m.offsetWidth*(1-z))+'px'}
+function draw(){
+ $('#screens').innerHTML=Object.entries(S).map(([k,v])=>`<button data-go="${k}-${v[1][0][0]}" aria-pressed="${k===cur}">${v[0]}</button>`).join('');
+ $('#states').innerHTML=S[cur][1].map(x=>`<button data-go="${cur}-${x[0]}" aria-pressed="${x[0]===st}">${x[1]}</button>`).join('');
+ const e=S[cur][1].find(x=>x[0]===st);$('#note').innerHTML=`<b>${e[1]}.</b> ${e[2]}`;
+ let main;
+ if(cur==='spec'){const [a,b]=spec();main=`<div class="specs">${a}${b}</div>`}else{main=`<div class="p">${{infra,topo,set:settings}[cur]()}</div>`;if(st==='etroit')main=`<div class="specs" style="grid-template-columns:640px minmax(0,1fr)">${main.replace('class="p"','class="p narrow"')}<div class="p"><div class="head"><h3>Dev front</h3>${pill('Claude Code')}</div><div class="empty">Une session ouverte à côté</div></div></div>`}
+ $('#win').innerHTML=`<div class="tb"><b>Ledge</b><span class="q">Chercher…</span><span>${dot('')} Laptop</span></div><div class="body">${rail()}${main}</div>`;fit();
+}
+function show(a,push){const i=a.indexOf('-'),c=a.slice(0,i),s=a.slice(i+1);if(!S[c]||!S[c][1].some(x=>x[0]===s))return;cur=c;st=s;
+ if(c==='topo'){if(s==='permission')sel='sb';else if(['ecrire','capture','modele','neuf','arreter','etroit'].includes(s)){if(['toi','coord',''].includes(sel))sel='back'}else if(s==='kernel'||s==='beaucoup')sel='coord';else if(s==='rig'||s==='lien')sel='';else if(!sel)sel='back'}
+ draw();if(push)history.replaceState(null,'','#'+a)}
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]'),s=e.target.closest('[data-seat]');
+ if(s){sel=s.dataset.seat;if(!['equipes','flux','beaucoup','arrete','kernel','permission','etroit'].includes(st))st='equipes';draw()}
+ else if(g){show(g.dataset.go,1);if(g.closest('#gaps'))$('#screens').scrollIntoView({block:'start'})}});
+addEventListener('hashchange',()=>show(location.hash.slice(1)));addEventListener('resize',fit);
+$('#gaps tbody').innerHTML=Object.entries(S).map(([k,v])=>v[1].filter(x=>x[3]).map(x=>`<tr><td>${x[3]}</td><td>${x[4]}</td><td><button data-go="${k}-${x[0]}">${v[0]} : ${x[1]}</button></td></tr>`).join('')).join('');
+draw();show(location.hash.slice(1));
+}</script></body></html>

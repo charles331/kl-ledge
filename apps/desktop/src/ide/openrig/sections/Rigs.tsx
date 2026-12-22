@@ -13,7 +13,7 @@ import { powerOf, rigsViewOf } from '../../rigs/model';
 import { POWER_GLYPH } from '../glyphs';
 import { isAbout, prefAction, saveDaemonPrefs, type DaemonPrefs, type PowerTarget } from '../prefs';
 import { RigCard } from './RigCard';
-import { CoordinatorCard, SwitchCard } from './Coordination';
+import { CoordinatorCard, SwitchCard, switchOffer } from './Coordination';
 
 export interface RigsProps {
   client: DaemonClient; view: OpenRigView; /** The page's one confirmation (shared with the rail). */ conf: RigConfirmControl; state: OpenRigState; machine: string; label: string; prefs: DaemonPrefs;
@@ -31,16 +31,8 @@ export function Rigs({ client, view, conf, state, machine, label, prefs, session
   // A half switch (the coordinator receives, the kernel still runs) keeps the kernel's card: its seats stay in view and can be stopped.
   const left = coordinated ? kernelLeft(state) : undefined;
   const kernel = up && !coordinated ? kernelRig(state) : left;
-  // Only a Ledge daemon from #163 can switch: it reports the coordinator (`absent` at least) while OpenRig runs; an older one never does,
-  // and its kernel slot stays as it was. One card at a time: once the coordinator receives, its own card owns the slot (and a failed
-  // switch's check). Before, the offer shows while the kernel runs, unless « Plus tard », which leaves a quiet link to bring it back;
-  // the switch stays in view while it runs and when it failed.
-  const canSwitch = state.coordinator !== undefined;
-  const switchRan = conf.lastAction?.kind === 'coordinator.enable' && view.last !== null && !view.last.ok;
-  const switching = view.pending?.kind === 'coordinator.enable';
-  const kernelRuns = !!kernel && isRunning(kernel);
-  const offer = up && canSwitch && !coordinated && (switching || switchRan || conf.confirm?.kind === 'coordinator.enable' || (kernelRuns && !prefs.coordinatorLater));
-  const later = up && canSwitch && !coordinated && !offer && kernelRuns && prefs.coordinatorLater;
+  // One card at a time: once the coordinator receives, its own card owns the slot (and a failed switch's check).
+  const offer = switchOffer(state, view, conf, prefs);
   const rigs = up ? listedRigs(state) : [];
   const lines = rigsViewOf({ state, machine, sessions, asks });
   const lineOf = (name: string) => (name === kernel?.name ? (left ? lines.leftKernel : lines.kernel) : lines.rigs.find(r => r.name === name));
@@ -76,8 +68,8 @@ export function Rigs({ client, view, conf, state, machine, label, prefs, session
   return (
     <>
       {!up && <p className="ide-orp-note flat" role="status"><b>{v.stoppedTitle}</b> {v.stoppedBody}</p>}
-      {later && <p className="ide-orp-note flat"><button type="button" className="ide-orp-lnk ide-orp-coord-again" onClick={() => saveDaemonPrefs(machine, { coordinatorLater: false })}>{p.coord.again}</button></p>}
-      {offer && <SwitchCard client={client} view={view} conf={conf} state={state} kernel={kernelRig(state)} machine={machine} label={label} sessions={sessions} />}
+      {offer === 'later' && <p className="ide-orp-note flat"><button type="button" className="ide-orp-lnk ide-orp-coord-again" onClick={() => saveDaemonPrefs(machine, { coordinatorLater: false })}>{p.coord.again}</button></p>}
+      {offer === 'offer' && <SwitchCard client={client} view={view} conf={conf} state={state} kernel={kernelRig(state)} machine={machine} label={label} sessions={sessions} />}
       <div ref={root} className="ide-orp-cards">
         {coordRig && <CoordinatorCard view={view} conf={conf} state={state} rig={coordRig} incomplete={!!left} dot={isRunning(coordRig) ? lines.kernel?.dot ?? 'idle' : 'off'} machine={machine} label={label} prefs={prefs}
           sessions={sessions} onOpen={() => onTab(rigTab(machine, coordRig.name))} />}

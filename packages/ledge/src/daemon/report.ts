@@ -1,6 +1,6 @@
 import { open, readFile } from 'node:fs/promises';
 import { release, type as osType } from 'node:os';
-import { REPORT_LABEL, REPORT_REPO, type ReportFields, type ReportItem, type ReportItemKey, type ReportKind } from '@ledge/protocol';
+import { REPORT_LABEL, REPORT_REPO, type OpenRigInfra, type ReportFields, type ReportItem, type ReportItemKey, type ReportKind } from '@ledge/protocol';
 import { redact, type ForgeRun } from './forge/run.js';
 
 /**
@@ -18,11 +18,17 @@ const ITEM_LABEL: Record<ReportItemKey, string> = {
   desktop: 'Ledge Desktop', daemon: 'daemon', system: 'Système', tool: 'Outil de la session', session: 'Session', project: 'Projet'
 };
 
+/** Which system this is, by name: what the report line and « OpenRig › Infrastructure » both go by. */
+export function systemKind(kernel = release(), type = osType()): NonNullable<OpenRigInfra['system']> {
+  if (/microsoft/i.test(kernel)) return 'wsl2';
+  return type === 'Linux' ? 'linux' : type === 'Darwin' ? 'macos' : type === 'Windows_NT' ? 'windows' : 'other';
+}
+
 /** The system as one line: Windows and WSL with the distribution and its kernel, or the OS otherwise. */
 export async function systemLine(read: (f: string) => Promise<string> = f => readFile(f, 'utf8')): Promise<string> {
   const kernel = release();
   const os = await read('/etc/os-release').then(t => /^PRETTY_NAME="?([^"\n]*)"?/m.exec(t)?.[1], () => undefined);
-  if (/microsoft/i.test(kernel)) return ['Windows · WSL2', os, `noyau ${kernel}`].filter(Boolean).join(' · ');
+  if (systemKind(kernel) === 'wsl2') return ['Windows · WSL2', os, `noyau ${kernel}`].filter(Boolean).join(' · ');
   return [osType(), os, kernel].filter(Boolean).join(' · ');
 }
 

@@ -8,6 +8,8 @@ export interface PermSegmentProps {
   value: PermLevel | null;
   onChange(l: PermLevel): void;
   label: string;
+  /** The id of the text that describes the group (a hint under it). */
+  describedBy?: string;
   /** Every level off. */
   disabled?: boolean;
   /** One level off (the Rig tab's « Spec » without a known spec policy). */
@@ -22,7 +24,7 @@ export interface PermSegmentProps {
  *  wrapping, skipping a level that is off): a level is chosen by Space, Enter or a click, since choosing one may act at once (the Rig
  *  tab sends `rig.policy`). A choice that turns the levels off while it runs (busy) gets the focus back once they come back on, where
  *  the focus fell to the page meanwhile. YOLO is marked risky. */
-export function PermSegment({ value, onChange, label, disabled = false, levelOff, titleOf, className }: PermSegmentProps): JSX.Element {
+export function PermSegment({ value, onChange, label, describedBy, disabled = false, levelOff, titleOf, className }: PermSegmentProps): JSX.Element {
   const { t } = useI18n();
   const box = useRef<HTMLDivElement>(null);
   const off = (l: PermLevel): boolean => disabled || levelOff?.(l) === true;
@@ -52,7 +54,7 @@ export function PermSegment({ value, onChange, label, disabled = false, levelOff
   };
 
   return (
-    <div ref={box} className={cls('ide-perm-seg', className)} role="radiogroup" aria-label={label}>
+    <div ref={box} className={cls('ide-perm-seg', className)} role="radiogroup" aria-label={label} aria-describedby={describedBy}>
       {PERM_LEVELS.map(l => (
         <button key={l} type="button" role="radio" data-level={l} aria-checked={value === l} disabled={off(l)} tabIndex={l === tabStop ? 0 : -1}
           className={l === 'yolo' ? 'risky' : undefined} title={titleOf?.(l)} onClick={() => choose(l)} onKeyDown={e => keys(e, l)}>{t.ide.rigTab.level[l]}</button>

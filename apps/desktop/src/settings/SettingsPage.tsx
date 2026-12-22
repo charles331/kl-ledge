@@ -19,6 +19,9 @@ import { Island } from './Island';
 import { Notifications } from './Notifications';
 import { Sounds } from './Sounds';
 import { Machines } from './Machines';
+import { OpenRigMachine, OpenRigSettings } from './OpenRig';
+import { prefsMachines } from '../ide/openrig/prefs';
+import { SHELL_ICONS } from '../shell/icons';
 import { Mobile, mobileAsks, mobileDown, PHONE } from './Mobile';
 import { Projects } from './Projects';
 import { Notes } from './Notes';
@@ -76,6 +79,7 @@ const SECTION_ICONS: Record<SectionId, readonly string[]> = {
   sounds: ['M11 5 6 9H2v6h4l5 4V5Z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M19 5a10 10 0 0 1 0 14'],
   dictation: MIC,
   machines: ['M3 4h18v12H3z', 'M12 16v4', 'M8 20h8'],
+  openrig: SHELL_ICONS.rig,
   mobile: PHONE,
   projects: ICONS.folder.d,
   notes: ['M6 3h9l3 3v15H6z', 'M9 9h6', 'M9 13h6', 'M9 17h4'],
@@ -93,6 +97,7 @@ function SectionBody({ section, ctx }: { section: SectionId; ctx: SettingsContex
   if (section === 'sounds') return <Sounds ctx={ctx} />;
   if (section === 'dictation') return <Dictation ctx={ctx} />;
   if (section === 'machines') return <Machines ctx={ctx} />;
+  if (section === 'openrig') return <OpenRigSettings machines={ctx.machines} />;
   if (section === 'mobile') return <Mobile ctx={ctx} />;
   if (section === 'projects') return <Projects ctx={ctx} />;
   if (section === 'notes') return <Notes ctx={ctx} />;
@@ -110,8 +115,9 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
   const update = useUpdate();
   const scroller = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  // Espace de travail is the IDE's: switched off, the nav is today's, and a page left on it (the switch turned off there) shows General.
-  const section: SectionId = asked;
+  // OpenRig's preferences do nothing on native Windows: with no other machine the page is not offered, and one left open shows General.
+  const noOpenRig = prefsMachines(ctx.machines).length === 0;
+  const section: SectionId = asked === 'openrig' && noOpenRig ? 'general' : asked;
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [section]);
   // Dictation wears « nouveau » until it was visited: the pill stays while the section is open (board 1) and goes once it is left.
   const dictationSeen = useDictationPrefs().prefs.seen;
@@ -143,7 +149,7 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
       <nav className="settings-nav" aria-label={s.nav}>
         {!noBack && <Button variant="ghost" size="sm" className="settings-back" onClick={back}><Icon d={ICONS.chevronLeft.d} size={14} />{s.back}<Kbd>{t.crumb.escape}</Kbd></Button>}
         {/* Windows without WSL: no island and no phone yet (docs/mockups/ledge-windows-native.md §7). */}
-        {SECTIONS.filter(id => !(isNative() && (id === 'island' || id === 'mobile'))).map(id => {
+        {SECTIONS.filter(id => !(isNative() && (id === 'island' || id === 'mobile')) && !(id === 'openrig' && noOpenRig)).map(id => {
           const note = alert(id);
           return (
             <button key={id} type="button" className={id === section ? 'settings-tab active' : 'settings-tab'} aria-current={id === section ? 'page' : undefined}
@@ -158,7 +164,10 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
       <div className="settings-scroll" ref={scroller}>
         <section className="settings-content" key={section} aria-labelledby={titleId}>
           {/* Inside a section a header is no banner (HTML-AAM); role="none" says so to the tools that miss the rule, so the top bar stays the only one. */}
-          <header className="settings-head" role="none"><h1 id={titleId}>{t.sections[section]}</h1><p>{s.hints[section]}</p></header>
+          <header className={section === 'openrig' ? 'settings-head aside' : 'settings-head'} role="none">
+            <h1 id={titleId}>{t.sections[section]}</h1>{s.hints[section] && <p>{s.hints[section]}</p>}
+            {section === 'openrig' && <OpenRigMachine machines={ctx.machines} />}
+          </header>
           <EscapeLayersContext.Provider value={layers}><SectionBody section={section} ctx={ctx} /></EscapeLayersContext.Provider>
         </section>
       </div>

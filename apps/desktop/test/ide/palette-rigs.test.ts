@@ -11,17 +11,17 @@ const machine = (id: string, label: string) => ({ id, label, ready: true }) as u
 
 const TEXT: RigPaletteText = {
   launchRig: 'Lancer un rig…', rigView: r => `Vue Rig : ${r}`, orSection: s => `OpenRig : ${s}`, showMachine: m => `Afficher la machine : ${m}`,
-  sections: { missions: 'Missions', overview: 'Vue d’ensemble', rigs: 'Rigs', roles: 'Rôles', machines: 'Machines', daemon: 'Daemon', output: 'Sortie' }, current: 'actuelle', stopped: 'arrêté'
+  sections: { missions: 'Missions', rigs: 'Rigs', roles: 'Rôles', infrastructure: 'Infrastructure' }, current: 'actuelle', stopped: 'arrêté'
 };
 const noop = { launch() {}, rigView() {}, section() {}, showMachine() {} };
 const rows = (machines: MachineState[], seen: Map<string, OpenRigSeen>, shown = 'local') => rigCommands(machines, seen, shown, TEXT, noop).map((c): [string, string] => [c.label, c.hint ?? '']);
 
 describe('the palette’s OpenRig commands', () => {
-  it('launch, a Rig view per rig and the kernel with its machine (« arrêté » when stopped), the seven OpenRig sections, Missions first', () => {
+  it('launch, a Rig view per rig and the kernel with its machine (« arrêté » when stopped), the four OpenRig sections, Missions first', () => {
     const seen = new Map<string, OpenRigSeen>([['local', { state: state([rig('kernel', 'running'), rig('ledge-dev', 'running'), rig('pilot', 'stopped')]) }]]);
     expect(rows([machine('local', 'WSL')], seen)).toEqual([
       ['Lancer un rig…', ''], ['Vue Rig : kernel', 'WSL'], ['Vue Rig : ledge-dev', 'WSL'], ['Vue Rig : pilot', 'WSL · arrêté'],
-      ...['Missions', 'Vue d’ensemble', 'Rigs', 'Rôles', 'Machines', 'Daemon', 'Sortie'].map(s => [`OpenRig : ${s}`, ''])
+      ...['Missions', 'Rigs', 'Rôles', 'Infrastructure'].map(s => [`OpenRig : ${s}`, ''])
     ]);
   });
 

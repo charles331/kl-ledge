@@ -1,0 +1,94 @@
+/* OpenRig › Infrastructure (#164; docs/mockups/ledge-openrig-screens-complete.html: .head, .bar, .cards, section.c, .use, .it). Loaded with the IDE. */
+/* The editor's pane, as the mockup draws the screen: on the page's own background the light cards were white on white. */
+.ide-orp:has(.s-infrastructure) { background: var(--sidebar); }
+.ide-orp-top.inf-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 51px; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+.ide-orp .inf-machine { field-sizing: content; height: 28px; max-width: 220px; padding: 0 8px; border: 1px solid var(--input); border-radius: var(--radius-md); background: transparent; color: var(--foreground); font-size: 12px; font-weight: 500; }
+.ide-orp .inf-machine option { background: var(--card); }
+.ide-orp-body.s-infrastructure { flex: 1; max-width: none; gap: 12px; padding: 12px 14px 16px; line-height: 19px; }
+.inf-bar { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--warning); border-radius: 10px; background: var(--card); }
+.inf-bar span { flex: 1; min-width: 0; }
+.inf-bar b { font-weight: 600; }
+.inf-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 30px; text-align: center; color: var(--muted-foreground); }
+.inf-empty b { color: var(--foreground); font-size: 15px; font-weight: 600; }
+.inf-empty p { margin: 0; max-width: 56ch; }
+
+.inf-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+/* A card drawn inside a wrapper (its focus, the Missions gate) fills it. */
+.inf-slot { display: grid; min-width: 0; }
+.inf-slot > section { min-width: 0; }
+.inf-card { display: flex; flex-direction: column; gap: 9px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--card); }
+.inf-cards > .wide { grid-column: span 2; }
+.inf-card.bad { border-color: var(--destructive); }
+.inf-card.warn { border-color: var(--warning); }
+.inf-card.dim { opacity: .72; }
+.inf-card header { display: flex; align-items: center; gap: 8px; }
+.inf-card h4 { flex: 1; margin: 0; font-size: 13.5px; font-weight: 600; }
+.inf-card h5 { margin: 0; font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
+.inf-card > p { margin: 0; color: var(--muted-foreground); }
+.inf-card > p.inf-warn { color: var(--warning); }
+.inf-card p code { padding: 1px 5px; border-radius: 5px; background: var(--well); font: 11.5px 'Geist Mono', monospace; }
+.inf-card .ide-orp-err { margin: 0; }
+/* The confirmation as the mockup draws it here (.conf): amber, in the page's own ink, and « Arrêter » red rather than the accent. */
+.inf-card .ide-rigs-conf { gap: 7px; margin: 0; padding: 10px 12px; border-color: var(--warning); border-radius: 10px; background: var(--sidebar); font-size: 12.5px; }
+.inf-card .ide-rigs-conf b { font-weight: 600; }
+.inf-card .ide-rigs-conf span { color: var(--foreground); }
+.inf-card .ide-rigs-conf code { padding: 1px 5px; border-radius: 5px; background: var(--well); font-size: 12px; line-height: 18px; }
+.inf-card .ide-rigs-conf .ide-rigs-go { flex-wrap: wrap; gap: 7px; }
+.inf-card .ide-rigs-conf .ide-rigs-go button { height: 28px; padding: 0 12px; font-size: 12px; font-weight: 500; }
+.inf-card .ide-rigs-conf[data-does=stop] .ide-rigs-go button.pri { border-color: var(--input); background: none; color: var(--danger-text); }
+.inf-card .ide-rigs-conf[data-does=stop] .ide-rigs-go button.pri:hover { border-color: var(--destructive); }
+.inf-pill { flex: none; padding: 0 7px; border: 1px solid var(--input); border-radius: 99px; font: 500 10.5px/16px 'Geist Mono', monospace; color: var(--muted-foreground); white-space: nowrap; }
+.inf-pill.ok { border-color: currentColor; color: var(--success); }
+.inf-pill.warn { border-color: currentColor; color: var(--warning); }
+.inf-pill.bad { border-color: currentColor; color: var(--destructive); }
+.inf-dl { display: grid; gap: 4px; margin: 0; }
+.inf-dl > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; gap: 10px; }
+.inf-dl dt { color: var(--muted-foreground); }
+.inf-dl dd { margin: 0; overflow-wrap: anywhere; }
+.inf-dl .mono { font-family: 'Geist Mono', monospace; font-size: 12px; line-height: 17px; }
+.inf-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: auto; }
+.inf-code { margin: 0; padding: 10px 12px; border-radius: 9px; overflow: auto; background: var(--well); font: 12px/18px 'Geist Mono', monospace; white-space: pre; }
+.inf-list { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.ide-orp .inf-it { display: block; width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 9px; text-align: left; font-size: 12.5px; color: var(--foreground); overflow-wrap: anywhere; }
+.ide-orp button.inf-it:hover { border-color: var(--input); }
+.inf-it b { font-weight: 600; }
+.inf-it small { display: block; font-size: 12px; color: var(--muted-foreground); }
+.inf-use { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.inf-use li { display: grid; grid-template-columns: 104px minmax(0, 1fr) 54px; align-items: center; gap: 8px; }
+.inf-use li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inf-use li > span:last-child { text-align: right; }
+.inf-use i { display: block; height: 7px; border-radius: 4px; background: var(--info); }
+fieldset.inf-gate { margin: 0; padding: 0; border: 0; }
+/* The Missions gate card outside its board: the names its look reads (openrig-board.css, `.orb`). */
+.inf-gate { --b-side: var(--at-side, var(--muted)); --b-card: var(--at-card, var(--card)); --b-ink: var(--at-ink, var(--foreground)); --b-ink2: var(--at-ink2, var(--muted-foreground)); --b-line: var(--at-line, var(--border)); --b-line2: var(--at-line2, var(--input)); --b-coral: var(--at-coral, var(--primary)); --b-coral-ink: var(--at-coral-ink, var(--primary-foreground)); }
+.inf-gate .orb-gate { border-color: var(--warning); border-radius: 11px; }
+/* One card's width here, not the board's: its two ways stack when they no longer fit, and its pills wrap under what they qualify. */
+.inf-gate .orb-gate-h { padding-bottom: 5px; }
+.inf-gate .orb-gate-h .orb-pill { padding: 0 7px; border-color: currentColor; font-size: 10.5px; line-height: 16px; color: var(--warning); }
+.inf-gate .orb-flow { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.inf-gate .orb-kv { grid-template-columns: 90px minmax(0, 1fr); }
+.inf-gate .orb-kv dd { flex-wrap: wrap; min-width: 0; gap: 4px 8px; }
+.inf-gate .orb-gate button { height: 28px; padding: 0 12px; font-size: 12px; }
+.inf-gate .orb-gate .orb-acts button.p { margin-left: 0; }
+.inf-gate .orb-gate .orb-acts button.p:hover:not(:disabled) { background: var(--primary-hover); }
+
+/* A narrow group: two columns, then one. */
+@container (max-width: 900px) { .inf-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 640px) { .inf-cards { grid-template-columns: minmax(0, 1fr); } .inf-cards > .wide { grid-column: auto; } .ide-orp-body.s-infrastructure { padding: 12px; } }
+
+/* « Journal » and « Copier le rapport » (mockup .dlg), with the title line of the IDE's other dialogs (ide.css, .launch-modal). */
+.inf-dialog > .modal-title { padding: 10px 12px 0 18px; align-items: flex-start; border-bottom: 0; }
+.inf-dialog > .modal-title h2 { padding-top: 5px; font-size: 14.5px; line-height: 18px; font-weight: 600; }
+.inf-dialog > .modal-title .ledge-btn { width: 28px !important; height: 28px !important; }
+.inf-dlg { display: flex; flex-direction: column; gap: 12px; padding: 8px 18px 12px; font-size: 12.5px; }
+.inf-dlg p { margin: 0; color: var(--muted-foreground); }
+.inf-dlg p.inf-refused { color: var(--danger-text); }
+.inf-dlg .inf-code { max-height: 50vh; user-select: text; }
+/* What is copied is seen whole: the report wraps, the log keeps its lines. */
+.inf-dlg .inf-code:not(.inf-log) { white-space: pre-wrap; overflow-wrap: anywhere; }
+.inf-dlg .orr-seg { align-self: flex-start; border-color: transparent; border-radius: 9px; background: var(--well); }
+.inf-dlg .orr-seg button[aria-pressed=true] { background: var(--card); }
+.inf-commands { display: flex; min-height: 60px; max-height: 50vh; border-radius: 9px; overflow: hidden; user-select: text; }
+.inf-dlg-f { display: flex; align-items: center; gap: 7px; margin: 2px -18px 0; padding: 10px 18px 0; border-top: 1px solid var(--border); }
+.inf-dlg-f .ledge-btn { height: 28px !important; padding: 0 12px !important; font-size: 12px !important; }
+.inf-dlg-fill { flex: 1; }

@@ -244,7 +244,7 @@ describe('Settings › Accès mobile', () => {
 });
 
 describe('the Mobile access section in the app', () => {
-  it('sits between Machines and Projects, with its dots; its commands reach the local daemon', async () => {
+  it('sits between OpenRig and Projects, with its dots; its commands reach the local daemon', async () => {
     const { d, user } = await boot({ projects: TWO_PROJECTS });
     const retryAt = new Date(Date.now() + 30_000).toISOString();
     d.push({ type: 'mobile', state: { ...ONLINE, link: { state: 'offline', retryAt, error: 'x' }, pairings: [{ id: 'p1', label: 'Pixel · Chrome', code: '482 913', expiresAt: retryAt, state: 'confirm' }] } });
@@ -256,7 +256,7 @@ describe('the Mobile access section in the app', () => {
     await user.keyboard('{Control>},{/Control}');
     await screen.findByRole('heading', { level: 1, name: 'General' });
     const nav = within(screen.getByRole('navigation', { name: 'Settings sections' }));
-    expect(nav.getAllByRole('button').map(b => b.textContent).slice(7, 10)).toEqual(['Machines', 'Mobile access', 'Projects']);
+    expect(nav.getAllByRole('button').map(b => b.textContent).slice(8, 11)).toEqual(['OpenRig', 'Mobile access', 'Projects']);
     const tab = nav.getByRole('button', { name: /^Mobile access/ });
     await waitFor(() => expect(within(tab).getAllByRole('img').map(i => i.getAttribute('aria-label'))).toEqual(['Mobile access is offline', 'A device asks for access']));
     await user.click(tab);

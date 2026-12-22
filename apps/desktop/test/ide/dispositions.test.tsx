@@ -221,7 +221,7 @@ describe('the IDE palette (Ctrl K)', () => {
     await user.clear(input); await user.type(input, '>regl');
     expect(names()).toEqual(['› Ouvrir les réglages']);
     await user.clear(input); await user.type(input, '>openrig');
-    expect(names()).toEqual(['Missions', 'Vue d’ensemble', 'Rigs', 'Rôles', 'Machines', 'Daemon', 'Sortie'].map(x => `› OpenRig : ${x}`));
+    expect(names()).toEqual(['Missions', 'Rigs', 'Rôles', 'Infrastructure'].map(x => `› OpenRig : ${x}`));
     await user.clear(input); await user.type(input, 'zzz');
     expect(screen.getByText('Rien ne correspond.')).toBeVisible();
     await user.keyboard('{Escape}');

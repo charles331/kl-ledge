@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
-import type { ClientMessage, OpenRigState, ServerMessage } from '@ledge/protocol';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import type { ClientMessage, OpenRigAction, OpenRigDone, OpenRigState, ServerMessage } from '@ledge/protocol';
 import type { DaemonClient } from '../src/client';
-import { readOpenRigOnce, rigGone, useOpenRig } from '../src/openrig';
+import { readOpenRigOnce, rigGone, SETTLE_MS, useOpenRig, useOpenRigActivity } from '../src/openrig';
 
 function fake() {
   const listeners = new Set<(m: ServerMessage) => void>(), sent: ClientMessage[] = [];
@@ -56,6 +56,132 @@ describe('useOpenRig', () => {
     const { result } = renderHook(() => useOpenRig(client, null));
     expect(sent).toEqual([]);
     expect(result.current.state).toBeNull();
+  });
+});
+
+describe('useOpenRigActivity', () => {
+  afterEach(() => { cleanup(); vi.useRealTimers(); });
+  const START = { kind: 'daemon.start', restore: 'last' } as const;
+  /** Two views of `local`, one that acts and one that only watches, and a view of `server`, all with OpenRig stopped. */
+  function views() {
+    vi.useFakeTimers();
+    const f = fake(), statuses = new Set<() => void>();
+    let status = 'open';
+    Object.assign(f.client, { status: () => status, onStatus: (l: () => void) => { statuses.add(l); return () => { statuses.delete(l); }; } });
+    const asker = renderHook(({ m }) => useOpenRig(f.client, m, 1000), { initialProps: { m: 'local' as string | null } });
+    const watcher = renderHook(() => ({ view: useOpenRig(f.client, 'local', 1000), activity: useOpenRigActivity(f.client, 'local') }));
+    const other = renderHook(() => ({ view: useOpenRig(f.client, 'server', 1000), activity: useOpenRigActivity(f.client, 'server') }));
+    const say = (s: 'running' | 'stopped', machineId = 'local') => f.emit({ type: 'openrig.state', machineId, state: state(s) });
+    say('stopped'); say('stopped', 'server');
+    const run = (action: OpenRigAction) => {
+      let p!: Promise<OpenRigDone>;
+      act(() => { p = asker.result.current.act(action); });
+      const id = rid(f.sent.filter(m => m.type === 'openrig.act').at(-1));
+      return { p, done: (o: { ok: boolean; error?: string } = { ok: true }) => f.emit({ type: 'openrig.done', requestId: id, machineId: 'local', commands: [], ...o }) };
+    };
+    return { ...f, asker, watcher, say, run, other, running: () => watcher.result.current.activity.running,
+      drop: () => act(() => { status = 'unreachable'; statuses.forEach(l => l()); }) };
+  }
+
+  it('a start is under way until a state says OpenRig runs, not until its end alone', () => {
+    const v = views(), a = v.run(START);
+    expect(v.running()).toEqual(START);
+    a.done();
+    expect(v.asker.result.current.pending).toBeNull();
+    expect(v.watcher.result.current.activity.ended).toMatchObject({ ok: true });
+    expect(v.running()).toEqual(START);
+    v.say('stopped'); // a state read before the start
+    expect(v.running()).toEqual(START);
+    v.say('running');
+    expect(v.running()).toBeNull();
+    v.say('stopped');
+    expect(v.running()).toBeNull();
+  });
+  it('a stop, a restart: the same, each until the state it brings', () => {
+    const v = views(); v.say('running');
+    const stop = v.run({ kind: 'daemon.stop' }); stop.done();
+    expect(v.running()).toEqual({ kind: 'daemon.stop' });
+    v.say('stopped');
+    expect(v.running()).toBeNull();
+    v.say('running');
+    const again = v.run({ kind: 'daemon.restart' }); v.say('stopped'); again.done();
+    expect(v.running()).toEqual({ kind: 'daemon.restart' });
+    v.say('running');
+    expect(v.running()).toBeNull();
+  });
+  it('a restart from a known running state waits for a state that comes after its end: a late one read while OpenRig was down does not end it', () => {
+    const v = views(); v.say('running');
+    const again = v.run({ kind: 'daemon.restart' }); again.done();
+    expect(v.running()).toEqual({ kind: 'daemon.restart' }); // the known state is the old daemon's
+    v.say('stopped');
+    expect(v.running()).toEqual({ kind: 'daemon.restart' });
+    v.say('running');
+    expect(v.running()).toBeNull();
+  });
+  it('a restart is held no longer than SETTLE_MS, and one that failed ends at once', () => {
+    let v = views(); v.say('running'); v.run({ kind: 'daemon.restart' }).done();
+    act(() => { vi.advanceTimersByTime(SETTLE_MS - 1); });
+    expect(v.running()).toEqual({ kind: 'daemon.restart' });
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(v.running()).toBeNull();
+    cleanup();
+    v = views(); v.say('running'); v.run({ kind: 'daemon.restart' }).done({ ok: false, error: 'boom' });
+    expect(v.running()).toBeNull();
+  });
+  it('a state still stopped, or none, holds the start for SETTLE_MS after its end, then the machine is read again', () => {
+    for (const late of [true, false]) {
+      const v = views(); v.run(START).done();
+      act(() => { vi.advanceTimersByTime(SETTLE_MS - 1); });
+      if (late) v.say('stopped');
+      expect(v.running()).toEqual(START);
+      const asked = v.sent.length;
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(v.running()).toBeNull();
+      expect(v.sent.slice(asked)).toContainEqual(expect.objectContaining({ type: 'openrig.status', machineId: 'local' }));
+      cleanup();
+    }
+  });
+  it('a start that failed ends at once', () => {
+    const v = views(); v.run(START).done({ ok: false, error: 'boom' });
+    expect(v.running()).toBeNull();
+    expect(v.watcher.result.current.activity.ended).toMatchObject({ error: 'boom' });
+  });
+  it('the connection lost, or the machine no longer answering, ends it: before its end and after', () => {
+    let v = views(); v.run(START); v.drop();
+    expect(v.running()).toBeNull();
+    cleanup();
+    v = views(); v.run(START).done(); v.drop();
+    expect(v.running()).toBeNull();
+    cleanup();
+    v = views(); v.run(START).done();
+    v.emit({ type: 'openrig.state', machineId: 'local', error: 'offline' });
+    expect(v.running()).toBeNull();
+  });
+  it('outlives the view that asked, closed or gone to another machine; its own promise is cancelled', async () => {
+    for (const leave of ['unmount', 'move'] as const) {
+      const v = views(), a = v.run(START);
+      if (leave === 'unmount') v.asker.unmount(); else v.asker.rerender({ m: 'server' });
+      await expect(a.p).resolves.toMatchObject({ ok: false, error: 'cancelled' });
+      expect(v.running()).toEqual(START);
+      a.done();
+      expect(v.running()).toEqual(START);
+      expect(v.watcher.result.current.activity.ended).toMatchObject({ ok: true });
+      v.say('running');
+      expect(v.running()).toBeNull();
+      cleanup();
+    }
+  });
+  it('is its machine’s alone', () => {
+    const v = views(); v.run(START).done();
+    expect(v.other.result.current.activity).toEqual({ running: null, ended: null });
+    v.say('running', 'server');
+    expect(v.running()).toEqual(START);
+  });
+  it('leaves nothing listening once settled', () => {
+    const v = views(), a = v.run(START);
+    a.done(); v.say('running');
+    cleanup();
+    expect(v.listeners.size).toBe(0);
   });
 });
 

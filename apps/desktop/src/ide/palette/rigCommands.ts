@@ -12,7 +12,7 @@ export interface RigPaletteActions { launch(): void; rigView(machine: string, ri
 
 /** The palette's OpenRig commands (states mockup, « Palette · rigs, OpenRig et machines »), flat — the filter does the rest:
  *  « Lancer un rig… », a « Vue Rig : X » per rig and one for the kernel of every machine OpenRig answers on (the machine, and
- *  « arrêté », at the right), the seven sections of the OpenRig page (Missions first, #162) (« OpenRig : … ») and, with two machines or more, an
+ *  « arrêté », at the right), the four sections of the OpenRig page (Missions first, #162) (« OpenRig : … ») and, with two machines or more, an
  *  « Afficher la machine : X » per machine, the one shown marked « actuelle ». */
 export function rigCommands(machines: readonly MachineState[], seen: ReadonlyMap<string, OpenRigSeen>, shown: string, text: RigPaletteText, act: RigPaletteActions): PaletteCommand[] {
   const out: PaletteCommand[] = [{ kind: 'command', id: 'rig:launch', label: text.launchRig, run: act.launch }];

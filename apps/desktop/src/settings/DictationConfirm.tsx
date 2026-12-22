@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import { Button } from '@ledge/ui/ui/Button';
 import { Icon } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
 import { voiceProbe } from '../tauri/bridge';
 import { MIC } from '../voice/MicButton';
 import type { ModelId, VoiceProbe } from '../voice/types';
+import { trapTab } from '../shell/trapTab';
 import { useEscapeLayer } from './escape';
 import { cpuFallback, driveOf, formatSize, freeAfter, shortGpu } from './dictationFormat';
 import { useDictationPrefs } from '../voice/prefs';
@@ -41,24 +42,13 @@ export function DictationConfirm({ initial, onCancel, onConfirm }: { initial: Mo
     box.current?.focus();
     return () => { if (before?.isConnected) before.focus(); };
   }, [before]);
-  // Tab stays in the dialog: the page behind it is not reachable while it is open (aria-modal).
-  const trapTab = (e: KeyboardEvent) => {
-    if (e.key !== 'Tab' || !box.current) return;
-    const all = [...box.current.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)')]
-      .filter(el => !(el instanceof HTMLInputElement && el.type === 'radio' && !el.checked));
-    const first = all[0], last = all.at(-1);
-    if (!first || !last) return;
-    const at = document.activeElement;
-    if (e.shiftKey && (at === first || at === box.current)) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
-  };
   useEscapeLayer(() => { onCancel(); return true; });
   const missing = probe ? probe.needBytes - probe.freeBytes : 0;
   const tooFull = missing > 0;
 
   return (
     <div className="modal-backdrop">
-      <section ref={box} className="modal dict-confirm" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onKeyDown={trapTab}>
+      <section ref={box} className="modal dict-confirm" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onKeyDown={e => trapTab(e, box.current)}>
         <div className="dict-confirm-head"><span className="dict-confirm-icon"><Icon d={MIC} size={18} /></span><h2 id={titleId}>{c.confirmTitle}</h2></div>
         <p className="dict-confirm-intro">{c.confirmIntro}</p>
         <div className="dict-models" role="radiogroup" aria-label={c.model}>

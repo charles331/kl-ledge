@@ -65,18 +65,18 @@ const cardOf = (title: string) => screen.getByRole('button', { name: new RegExp(
 describe('the Missions board', () => {
   it('is the first section of the sidebar\'s menu (#194), with the À toi count', () => {
     const f = fake();
-    render(<LangProvider lang="fr"><OpenRigRail client={f.client} machines={[machine()]} machine="local" section={null} sessions={[]} asks={[]} output={[]} dispatch={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
+    render(<LangProvider lang="fr"><OpenRigRail client={f.client} machines={[machine()]} machine="local" section={null} sessions={[]} asks={[]} dispatch={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
     f.board([QUESTION, WORKING]);
     const nav = screen.getByRole('navigation');
     expect(within(nav).getAllByRole('button')[0]).toHaveTextContent(/^Missions\s*1$/);
   });
-  it('an older daemon: the section shows today\'s Overview and asks for no board', () => {
+  it('an older daemon: the section shows the former Overview\'s tiles and asks for no board', () => {
     const m = mount({ machine: machine({ daemon: { version: '0.80.0', install: 'npm', systemd: true } }) });
     expect(m.f.of('openrig.board')).toEqual([]);
     m.f.emit({ type: 'openrig.state', requestId: m.f.last('openrig.status')!.requestId, machineId: 'local', state: {
       installed: true, version: '0.8.1', daemon: { state: 'running' }, kernel: { state: 'ready' }, at: ago(0), rigs: [] } } as ServerMessage);
-    expect(screen.getByRole('heading', { name: 'Vue d’ensemble' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Vue d’ensemble' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Missions' })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Missions' })).getByRole('button', { name: /^Daemon/ })).toBeInTheDocument();
     expect(screen.queryByRole('grid')).toBeNull();
   });
   it('four columns, the « Coordinateur » lane first, each card in its column; a waiting line only on a card that waits', () => {

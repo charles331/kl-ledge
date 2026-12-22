@@ -1,0 +1,16 @@
+{
+  "version": "0.84.0",
+  "items": [
+    {
+      "id": "openrig-infrastructure",
+      "title": "L’état d’OpenRig en un écran",
+      "text": "OpenRig › Infrastructure dit si tout va bien et quoi faire sinon : démarre OpenRig d’un clic, suis chaque carte, ouvre une remarque de santé pour arriver chez l’agent.",
+      "video": "openrig-infrastructure.mp4",
+      "poster": "openrig-infrastructure-poster.png",
+      "en": {
+        "title": "OpenRig’s state on one screen",
+        "text": "OpenRig › Infrastructure says whether all is well and what to do when it is not: start OpenRig in one click, follow each card, open a health remark to reach its agent."
+      }
+    }
+  ]
+}

@@ -43,12 +43,12 @@ async function booted(page: Page) {
 /** The Atelier tab again, from the activity bar. */
 const toAtelier = (page: Page) => page.getByRole('navigation', { name: 'Activity bar' }).getByRole('button', { name: 'Atelier (tab)' }).click();
 
-/** The machines the OpenRig window's Machines section lists (#194: the machine choice is its « Show »), opened from the sidebar's
+/** The machines the OpenRig window's Infrastructure lists, opened from the sidebar's
  *  OpenRig menu, checked by `check`. */
 async function rigsMachines(page: Page, check: (list: ReturnType<Page['locator']>) => Promise<void>) {
   // A click on the shown view's icon would fold the sidebar: only when the OpenRig menu is not shown yet.
   if (!(await page.getByRole('complementary', { name: /^OpenRig on / }).isVisible())) await page.getByRole('navigation', { name: 'Activity bar' }).getByRole('button', { name: 'OpenRig rigs' }).click();
-  await page.getByRole('navigation', { name: 'OpenRig sections' }).getByRole('button', { name: /^Machines/ }).click();
+  await page.getByRole('navigation', { name: 'OpenRig sections' }).getByRole('button', { name: /^Infrastructure/ }).click();
   const list = page.locator('.ide-orp .ide-orp-machs');
   await expect(list).toBeVisible();
   await check(list);
