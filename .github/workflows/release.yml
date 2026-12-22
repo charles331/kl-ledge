@@ -324,9 +324,13 @@ jobs:
         run: |
           set -euo pipefail
           tgz="./npm-packages/paradow-ledge-$NPM_VERSION.tgz"
+          # A re-run of the same tag, or a dry run between two releases (main still at a published version), must not fail
+          # on a version npm already has: npm refuses to publish over it, --dry-run included.
+          if npm view "@paradow/ledge@$NPM_VERSION" version >/dev/null 2>&1; then
+            if [ "$PUBLISH" != "true" ]; then echo "@paradow/ledge@$NPM_VERSION already published (dry run: skipped)"; else echo "@paradow/ledge@$NPM_VERSION already published"; fi
+            exit 0
+          fi
           if [ "$PUBLISH" != "true" ]; then npm publish "$tgz" --access public --tag "$DIST_TAG" --dry-run; exit 0; fi
-          # A re-run of the same tag must not fail on a version npm already has.
-          if npm view "@paradow/ledge@$NPM_VERSION" version >/dev/null 2>&1; then echo "@paradow/ledge@$NPM_VERSION already published"; exit 0; fi
           npm publish "$tgz" --access public --provenance --tag "$DIST_TAG"
       # The relay is licensed (PolyForm Noncommercial 1.0.0); scripts/relay-pack.mjs still refuses an UNLICENSED one. Its
       # one-time owner action: publish the first version by hand and add the Trusted Publisher on npm, so the workflow can
@@ -340,8 +344,11 @@ jobs:
             echo "@paradow/ledge-relay not published: no licence yet"; exit 0
           fi
           tgz="./npm-packages/paradow-ledge-relay-$NPM_VERSION.tgz"
+          if npm view "@paradow/ledge-relay@$NPM_VERSION" version >/dev/null 2>&1; then
+            if [ "$PUBLISH" != "true" ]; then echo "@paradow/ledge-relay@$NPM_VERSION already published (dry run: skipped)"; else echo "@paradow/ledge-relay@$NPM_VERSION already published"; fi
+            exit 0
+          fi
           if [ "$PUBLISH" != "true" ]; then npm publish "$tgz" --access public --tag "$DIST_TAG" --dry-run; exit 0; fi
-          if npm view "@paradow/ledge-relay@$NPM_VERSION" version >/dev/null 2>&1; then echo "@paradow/ledge-relay@$NPM_VERSION already published"; exit 0; fi
           npm publish "$tgz" --access public --provenance --tag "$DIST_TAG"
 
   # Writes the GitHub release from what `windows-build` signed. It can write releases and never sees the signing key.

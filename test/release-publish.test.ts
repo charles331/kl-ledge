@@ -32,6 +32,21 @@ describe('the release publish steps', () => {
     }
   });
 
+  it('ask npm first whether the version is out, in the dry run too: npm refuses --dry-run over a published version', () => {
+    for (const [name, pkg] of [['Publish the daemon', '@paradow/ledge'], ['Publish the relay', '@paradow/ledge-relay']] as const) {
+      const lines = step(name).split('\n');
+      const view = lines.findIndex(l => l === `if npm view "${pkg}@$NPM_VERSION" version >/dev/null 2>&1; then`);
+      const dry = lines.findIndex(l => l.startsWith('if [ "$PUBLISH" != "true" ]; then npm publish'));
+      const real = lines.findIndex(l => l.includes('--provenance'));
+      expect(view, name).toBeGreaterThanOrEqual(0);
+      expect(view, name).toBeLessThan(dry);
+      expect(dry, name).toBeLessThan(real);
+      const skipped = lines.slice(view + 1, dry);
+      expect(skipped.join('\n'), name).toContain(`echo "${pkg}@$NPM_VERSION already published (dry run: skipped)"`);
+      expect(skipped, name).toContain('exit 0');
+    }
+  });
+
   it('keep the gh release flags an array: an `if` assigned bare unrolls one flag into a string, splatted char by char', () => {
     const run = step('Publish');
     expect(run).toMatch(/^\$kind = @\(if \(\$prerelease\) \{ '--prerelease'; '--latest=false' \} else \{ '--latest' \}\)$/m);
