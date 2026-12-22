@@ -185,6 +185,24 @@ describe('#162 card detail and senders', () => {
     expect(result.current).toEqual({ loading: false });
   });
 
+  it('useCardDetail reads the card again when asked to, keeping what it had meanwhile and on a failure', () => {
+    const { client, sent, emit } = fake();
+    const { result, rerender } = renderHook(({ rev }) => useCardDetail(client, 'local', 'a', rev), { initialProps: { rev: 0 } });
+    const detail = (text: string, error?: string) => emit({ type: 'openrig.cardDetail', requestId: rid(sent.at(-1)), machineId: 'local', id: 'a', thread: error && !text ? [] : [{ at: 't', by: 'b', text, kind: 'note' }], proofs: [], history: [], ...(error ? { error } : {}) });
+    detail('one');
+    rerender({ rev: 1 });
+    expect(sent).toHaveLength(2);
+    expect(result.current).toMatchObject({ loading: false, detail: { thread: [{ text: 'one' }] } });
+    detail('', 'offline');
+    expect(result.current.detail).toMatchObject({ thread: [{ text: 'one' }], error: 'offline' });
+    rerender({ rev: 2 });
+    detail('two', 'partial');
+    expect(result.current.detail).toMatchObject({ thread: [{ text: 'two' }], error: 'partial' });
+    rerender({ rev: 3 });
+    detail('three');
+    expect(result.current.detail!.error).toBeUndefined();
+  });
+
   it('each sender sends its message to one machine and resolves with its own answer only', async () => {
     const { client, sent, emit } = fake();
     const r = sendRequest(client, 'server', { id: 'abcd1234', text: 'x', target: { kind: 'coordinator' }, urgency: 'routine', askBeforeTeam: true });

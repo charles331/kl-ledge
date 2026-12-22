@@ -1,4 +1,4 @@
-import type { BoardCard, GateStatus, HumanAsk, OpenRigBoardChanged, OpenRigState, RigGraph, RigRow, RigSeat, RigSeatPermission, RigSnapshot } from '@ledge/protocol';
+import type { BoardCard, GateStatus, HumanAsk, OpenRigBoardChanged, OpenRigCardDetail, OpenRigState, RigGraph, RigRow, RigSeat, RigSeatPermission, RigSnapshot } from '@ledge/protocol';
 
 /** OpenRig 0.7 answers as the daemon turns them into protocol types (lot 7a), taken from the sanitized survey in
  *  packages/ledge/test/fixtures/openrig-0.7/. They go to `fakeDaemon`'s `rigGraphs`, `rigSnapshots`, `rigPermissions` and `rigQueues`,
@@ -68,15 +68,15 @@ export const BOARD_CARDS: BoardCard[] = [
   card('h3', { mission: 'hold-lot-1', title: 'Watcher de dossier', since: ago(12), holder: { seat: 'orch-lead@hold-dev', activity: 'running', step: 'orch.lead' }, updates: 2 }),
   card('h2', { mission: 'hold-lot-1', column: 'waiting', kind: 'blocked', title: 'Tests d’intégration Mica', since: ago(40), holder: { seat: 'qa@hold-dev', activity: 'idle' },
     waitsOn: { kind: 'row', text: 'Miniatures au premier scan', qitemId: 'h1' } }),
-  card('h1', { mission: 'hold-lot-1', column: 'mine', kind: 'question', title: 'Miniatures au premier scan', since: ago(3), asks: ['ask-merge'], holder: { seat: 'review@hold-dev' },
+  card('h1', { mission: 'hold-lot-1', lead: 'orch-lead@hold-dev', row: 'qitem-20261222-merge', column: 'mine', kind: 'question', title: 'Miniatures au premier scan', since: ago(3), asks: ['ask-merge'], holder: { seat: 'review@hold-dev' },
     waitsOn: { kind: 'question', text: 'Fusionner la PR #12 maintenant ?', qitemId: 'ask-merge' } }),
   card('h4', { mission: 'hold-lot-1', column: 'delivered', kind: 'delivered', title: 'Spec du lot 1', since: ago(60 * 20), holder: { seat: 'orch-lead@hold-dev' } }),
-  card('l3', { mission: 'ledge-258', column: 'mine', kind: 'permission', title: 'Libellé du bouton voix', since: ago(4), asks: ['ask-perm'], holder: { seat: 'codex@ledge-dev' },
+  card('l3', { mission: 'ledge-258', lead: 'orch-lead@ledge-dev', column: 'mine', kind: 'permission', title: 'Libellé du bouton voix', since: ago(4), asks: ['ask-perm'], holder: { seat: 'codex@ledge-dev' },
     waitsOn: { kind: 'question', text: 'Autoriser : git push origin fix/voice-label ?', qitemId: 'ask-perm' } }),
   card('l2', { mission: 'ledge-258', title: 'Bloc de code qui dépasse à 1280 px', since: ago(4), holder: { seat: 'dev@ledge-dev', activity: 'running', step: 'dev.build' } }),
   card('l6', { mission: 'ledge-258', column: 'waiting', kind: 'stalled', title: 'Doc d’installation à jour', since: ago(25), stalledSince: ago(25), holder: { seat: 'dev-2@ledge-dev', activity: 'idle' } }),
   card('l7', { mission: 'ledge-258', column: 'waiting', kind: 'unclaimed', title: 'Captures du site', since: ago(8), holder: { seat: 'design@ledge-dev' }, waitsOn: { kind: 'nobody', text: 'personne n’y travaille' } }),
-  card('l4', { mission: 'ledge-258', column: 'waiting', kind: 'held', title: 'Migration des jetons de couleur', since: ago(6), holder: { seat: 'review@ledge-dev', activity: 'idle' },
+  card('l4', { mission: 'ledge-258', lead: 'orch-lead@ledge-dev', column: 'waiting', kind: 'held', title: 'Migration des jetons de couleur', since: ago(6), holder: { seat: 'review@ledge-dev', activity: 'idle' },
     waitsOn: { kind: 'wake', text: 'la CI', at: new Date(Date.now() + 24 * 60_000).toISOString() } }),
   // #217: a task no mission holds, and one whose agent has not resumed since the person answered.
   card('t1', { loose: true, title: 'Relire le format du fichier CSV', since: ago(2), holder: { seat: 'qa@ledge-dev', activity: 'running' } }),
@@ -124,7 +124,7 @@ export const ARCHIVE_DETAILS = {
       { at: hAgo(31), by: 'dev-build@hold-dev', text: 'Fait : une file de 4 travailleurs, 256 px. PR #14.', kind: 'note' as const },
       { at: hAgo(27.1), by: 'review@hold-dev', text: 'Relu, CI verte, fusionné.', kind: 'note' as const }
     ],
-    proofs: [{ kind: 'branch' as const, label: 'feat/bg-thumbs', ref: 'feat/bg-thumbs' }, { kind: 'pr' as const, label: 'PR #14', ref: '14' }, { kind: 'ci' as const, label: 'CI ✓', ref: 'green' }, { kind: 'review' as const, label: 'revue ✓', ref: 'approved' }],
+    proofs: [{ kind: 'branch' as const, label: 'feat/bg-thumbs', ref: 'feat/bg-thumbs' }, { kind: 'pr' as const, label: '14', ref: 'pr:14', state: 'merged' as const }, { kind: 'ci' as const, label: 'green', ref: 'ci:green', state: 'passed' as const }, { kind: 'review' as const, label: 'approved', ref: 'review:approved', state: 'passed' as const }],
     history: [
       { at: hAgo(50), from: 'ledge@external', to: 'coord-agent@ledge', state: 'handed-off' },
       { at: hAgo(49.9), from: 'coord-agent@ledge', to: 'dev-build@hold-dev', state: 'handed-off' },
@@ -133,20 +133,47 @@ export const ARCHIVE_DETAILS = {
     ]
   }
 };
-export const BOARD_DETAILS = {
+/** The details of the board's cards as the daemon sends them. `h1`: a mission with a task in every state, a request with a complement and
+ *  answers, a deliverable in every state (#217). `l6` and `ARCHIVE_DETAILS`: an older daemon's, with neither tasks nor request. */
+export const BOARD_DETAILS: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>> = {
   h1: {
     thread: [
-      { at: ago(140), by: 'dev-build@hold-dev', text: 'Implémenté : miniatures au premier scan, en tâche de fond, 256 px. PR ouverte.', kind: 'note' as const },
-      { at: ago(115), by: 'ledge@external', text: 'Pense au cas d’un dossier de 10 000 photos.', kind: 'note' as const },
-      { at: ago(5), by: 'review@hold-dev', text: 'Relu. 10 000 photos : 41 s, mémoire stable. CI verte.', kind: 'note' as const }
+      { at: ago(28), by: 'orch-lead@hold-dev', text: 'Générer les miniatures en tâche de fond', kind: 'handoff' },
+      { at: ago(20), by: 'dev-build@hold-dev', text: 'Implémenté : miniatures au premier scan, en tâche de fond, 256 px. PR ouverte.', kind: 'note' },
+      { at: ago(18), by: 'ledge@external', text: 'Pense au cas d’un dossier de 10 000 photos.', kind: 'note' },
+      { at: ago(16), by: 'dev-build@hold-dev', text: 'Relire et fusionner la PR #12', kind: 'handoff' },
+      { at: ago(5), by: 'review@hold-dev', text: 'Relu. 10 000 photos : 41 s, mémoire stable. CI verte.', kind: 'note' },
+      { at: ago(3), by: 'review@hold-dev', text: 'Fusionner la PR #12 maintenant ?', kind: 'ask' }
     ],
-    proofs: [{ kind: 'branch' as const, label: 'fix/thumbs', ref: 'fix/thumbs' }, { kind: 'pr' as const, label: 'PR #12', ref: '12' }, { kind: 'ci' as const, label: 'CI ✓', ref: 'green' }, { kind: 'review' as const, label: 'revue ✓', ref: 'approved' }],
+    proofs: [
+      { kind: 'pr', label: '12', ref: 'pr:12', state: 'open' }, { kind: 'pr', label: '10', ref: 'pr:10', state: 'merged' }, { kind: 'pr', label: '9', ref: 'pr:9', state: 'closed' }, { kind: 'pr', label: '8', ref: 'pr:8', state: 'unverified' },
+      { kind: 'ci', label: 'green', ref: 'ci:green', state: 'passed' }, { kind: 'ci', label: 'red', ref: 'ci:red', state: 'failed' }, { kind: 'review', label: 'pending', ref: 'review:pending', state: 'unverified' },
+      { kind: 'branch', label: 'fix/thumbs', ref: 'branch:fix/thumbs' }, { kind: 'evidence', label: 'docs/mesures-miniatures.md', ref: 'docs/mesures-miniatures.md' }
+    ],
     history: [
-      { at: ago(290), from: 'ledge@external', to: 'coord-agent@ledge', state: 'handed-off' },
-      { at: ago(288), from: 'coord-agent@ledge', to: 'orch-lead@hold-dev', state: 'handed-off' },
-      { at: ago(280), from: 'orch-lead@hold-dev', to: 'dev-build@hold-dev', state: 'handed-off' },
-      { at: ago(140), from: 'dev-build@hold-dev', to: 'review@hold-dev', state: 'blocked' }
-    ]
+      { at: ago(60 * 26), from: 'ledge@external', to: 'orch-lead@hold-dev', state: 'handed-off' },
+      { at: ago(28), from: 'orch-lead@hold-dev', to: 'dev-build@hold-dev', state: 'handed-off' },
+      { at: ago(16), from: 'dev-build@hold-dev', to: 'review@hold-dev', state: 'blocked' }
+    ],
+    tasks: [
+      { id: 'qitem-20261222-merge', title: 'Relire et fusionner la PR #12', seat: 'review@hold-dev', state: 'mine', kind: 'question', at: ago(3), text: 'Fusionner la PR #12 maintenant ?' },
+      { id: 'qitem-20261222-mica', title: 'Tester sur un dossier de 10 000 photos', seat: 'qa@hold-dev', state: 'running', kind: 'working', at: ago(6), text: 'Deuxième passe en cours.' },
+      { id: 'qitem-20261222-doc', title: 'Écrire la page d’aide', seat: 'dev-docs@hold-dev', state: 'waiting', kind: 'held', at: ago(12), text: 'la fusion de la PR #12' },
+      { id: 'qitem-20261222-thumbs', title: 'Générer les miniatures en tâche de fond', seat: 'dev-build@hold-dev', state: 'done', kind: 'delivered', at: ago(16), text: 'PR #12 ouverte.' },
+      { id: 'qitem-20261221-old', title: 'Miniatures dans le fil principal', seat: 'dev-build@hold-dev', state: 'canceled', kind: 'canceled', at: ago(60 * 25), text: 'Remplacée par la tâche de fond.' }
+    ],
+    request: { at: ago(60 * 26), text: 'Afficher les miniatures sans bloquer le premier scan.', followups: [{ at: ago(18), text: 'Pense au cas d’un dossier de 10 000 photos.' }],
+      answers: [{ at: ago(26), question: 'Quelle taille pour les miniatures ?', text: '256 px' }, { at: ago(10), question: 'Garder les miniatures entre deux scans ?', text: 'Oui, dans le cache' }] }
   },
-  l6: { thread: [{ at: ago(35), by: 'coord-agent@ledge', text: 'Mettre la doc d’installation à jour pour 0.79.', kind: 'handoff' as const }], proofs: [], history: [{ at: ago(34), from: 'coord-agent@ledge', to: 'dev-2@ledge-dev', state: 'in-progress' }] }
+  l3: {
+    thread: [{ at: ago(6), by: 'codex@ledge-dev', text: 'La correction est prête. L’envoi attend ton accord.', kind: 'note' }], proofs: [], history: [{ at: ago(14), from: 'ledge@external', to: 'orch-lead@ledge-dev', state: 'in-progress' }],
+    tasks: [{ id: 'qitem-20261222-voice', title: 'Envoyer la correction du libellé', seat: 'codex@ledge-dev', state: 'mine', kind: 'permission', at: ago(4), text: 'Autoriser : git push origin fix/voice-label ?' }],
+    request: { at: ago(14), text: 'Corriger le libellé du bouton voix.', followups: [], answers: [] }
+  },
+  n1: { thread: [], proofs: [], history: [], tasks: [] },
+  t1: {
+    thread: [], proofs: [], history: [{ at: ago(4), from: 'dev-back@ledge-dev', to: 'qa@ledge-dev', state: 'in-progress' }],
+    tasks: [{ id: 't1', title: 'Relire le format du fichier CSV', seat: 'qa@ledge-dev', state: 'running', kind: 'working', at: ago(2), text: 'Relecture commencée.', loose: true }]
+  },
+  l6: { thread: [{ at: ago(30), by: 'dev-2@ledge-dev', text: 'La mise à jour de la doc est commencée.', kind: 'note' }], proofs: [], history: [{ at: ago(34), from: 'coord-agent@ledge', to: 'dev-2@ledge-dev', state: 'in-progress' }] }
 };

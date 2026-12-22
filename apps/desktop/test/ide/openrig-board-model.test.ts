@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardCard } from '@ledge/protocol';
-import { ARCHIVE_DELAYS, boardColumns, delayOf, gesturesOf, keepAttaching, replyModes, shownColumns } from '../../src/ide/openrig/missions/model';
+import { ARCHIVE_DELAYS, boardColumns, cardMoved, delayOf, eventsOf, gesturesOf, keepAttaching, replyModes, shownColumns } from '../../src/ide/openrig/missions/model';
 
 const card = (id: string, o: Partial<BoardCard> = {}): BoardCard => ({ id, column: 'running', kind: 'working', since: '2026-12-21T10:00:00.000Z', title: id, asks: [], updates: 0, ...o });
 
@@ -93,5 +93,26 @@ describe('the archive (docs/mockups/ledge-openrig-board-archive.md)', () => {
     expect(delayOf(72 * 3_600_000).id).toBe('3d');
     expect(delayOf(2 * 3_600_000).id).toBe('12h');
     expect(delayOf(30 * 24 * 3_600_000).id).toBe('7d');
+  });
+});
+
+describe('the history of a card (#217)', () => {
+  const at = (min: number) => `2026-12-22T10:${String(min).padStart(2, '0')}:00.000Z`;
+  it('newest first; two rows given in the same instant keep their own title, a row before what is said on it', () => {
+    const got = eventsOf({
+      thread: [{ at: at(1), by: 'lead@x', text: 'Un', kind: 'handoff' }, { at: at(1), by: 'lead@x', text: 'Deux', kind: 'handoff' }, { at: at(1), by: 'a@x', text: 'Pris', kind: 'note' }],
+      history: [{ at: at(0), from: 'ledge@external', to: 'lead@x', state: 'done' }, { at: at(1), from: 'lead@x', to: 'a@x', state: 'done' }, { at: at(1), from: 'lead@x', to: 'b@x', state: 'pending' }]
+    }, 'Racine');
+    expect(got.map(e => (e.kind === 'handoff' ? `${e.title} → ${e.to}` : e.text))).toEqual(['Pris', 'Deux → b@x', 'Un → a@x', 'Racine → lead@x']);
+  });
+  it('a title no row takes is still shown, a row no title names has none', () => {
+    const got = eventsOf({ thread: [{ at: at(3), by: 'lead@x', text: 'Seul', kind: 'handoff' }], history: [{ at: at(0), from: 'a@x', to: 'b@x', state: 'done' }, { at: at(1), from: 'b@x', to: 'c@x', state: 'done' }] });
+    expect(got).toEqual([{ at: at(3), by: 'lead@x', kind: 'handoff', title: 'Seul' }, expect.objectContaining({ to: 'c@x', title: undefined }), expect.objectContaining({ to: 'b@x', title: undefined })]);
+  });
+  it('a card moved when anything but its seen updates changed', () => {
+    const c = { id: 'a', column: 'running', kind: 'working', since: at(0), title: 'A', asks: [], updates: 2 } as BoardCard;
+    expect(cardMoved(c, { ...c, updates: 0 })).toBe(false);
+    expect(cardMoved(c, { ...c, updates: 3 })).toBe(true);
+    expect(cardMoved(c, { ...c, updates: 0, kind: 'stalled' })).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-import type { BoardCard, BoardColumn, BoardKind, HumanAsk, OpenRigState } from '@ledge/protocol';
+import type { BoardCard, BoardColumn, BoardKind, HumanAsk, OpenRigCardDetail, OpenRigState } from '@ledge/protocol';
 
 /** The Missions board (docs/mockups/ledge-openrig-gate-board-flow.html) as pure functions: columns, what a card offers, the attach
  *  choice. */
@@ -82,6 +82,32 @@ export function gesturesOf(card: BoardCard, cards: readonly BoardCard[]): Gestur
     default: return [];
   }
 }
+
+/** The person's own address on OpenRig's rows. */
+export const PERSON = 'ledge@external';
+/** One line of a card's « Historique »: a note, a question to the person, their answer, or a row given to a seat. `title` is missing when
+ *  the detail does not name the row, `to` when it does not say who took it. */
+export type CardEvent = { at: string; by: string; kind: 'note' | 'ask' | 'answer'; text: string }
+  | { at: string; by: string; kind: 'handoff'; title?: string | undefined; to?: string | undefined; state?: string };
+/** What happened on a card, newest first, from its thread and its rows. The thread titles every row but the first, whose title is the
+ *  card's own (`root`) when the person's request or a single task started it. */
+export function eventsOf(d: Pick<OpenRigCardDetail, 'thread' | 'history'>, root?: string): CardEvent[] {
+  const titled = d.thread.filter(e => e.kind === 'handoff');
+  const given = d.history.map((h, i): CardEvent => {
+    const base = { at: h.at, by: h.from, to: h.to, state: h.state, kind: 'handoff' as const };
+    if (i === 0) return { ...base, title: root };
+    const j = titled.findIndex(e => e.at === h.at && e.by === h.from);
+    return { ...base, title: j < 0 ? undefined : titled.splice(j, 1)[0]!.text };
+  });
+  const rest = titled.map((e): CardEvent => ({ at: e.at, by: e.by, kind: 'handoff', title: e.text }));
+  const said = d.thread.flatMap((e): CardEvent[] => (e.kind === 'handoff' ? [] : [{ at: e.at, by: e.by, kind: e.kind, text: e.text }]));
+  // Within one instant a row is given before anything is said on it.
+  return [...given, ...rest, ...said].sort((a, b) => ms(a.at) - ms(b.at)).reverse();
+}
+/** Whether a pushed card says more than the one shown before, so that its open panel reads its detail again. Updates that were just seen
+ *  (the count goes down) are no news. */
+export const cardMoved = (was: BoardCard, now: BoardCard): boolean =>
+  now.updates > was.updates || JSON.stringify({ ...was, updates: 0 }) !== JSON.stringify({ ...now, updates: 0 });
 
 /** A seat's short name (`dev-2@ledge-dev` → `dev-2`). */
 export const seatName = (seat: string): string => seat.split('@')[0] || seat;

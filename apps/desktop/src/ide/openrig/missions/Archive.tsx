@@ -60,7 +60,7 @@ export function Archive({ cards, total, partial, query, missionOf, open, onOpen,
             <section key={d.day} className="orb-arch-day">
               <h4>{d.day}<span className="orb-n">{d.cards.length}</span></h4>
               {d.cards.map(c => (
-                <button key={c.id} type="button" role="listitem" className={`orb-arch-row ${c.kind}${open === c.id ? ' sel' : ''}`} aria-pressed={open === c.id} onClick={() => onOpen(c.id)}>
+                <button key={c.id} type="button" role="listitem" data-card={c.id} className={`orb-arch-row ${c.kind}${open === c.id ? ' sel' : ''}`} aria-pressed={open === c.id} onClick={() => onOpen(c.id)}>
                   <span className="orb-arch-k">{label(c)}</span>
                   <span className="orb-arch-t"><span>{c.title}</span>{c.waitsOn && c.kind !== 'delivered' && <small> · {c.waitsOn.text}</small>}</span>
                   {/* A mission's card has its mission's title: said once. */}

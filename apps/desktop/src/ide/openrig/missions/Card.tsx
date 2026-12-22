@@ -17,11 +17,43 @@ export function useAge(): (iso: string | undefined) => string {
 /** The holder's live dot (mockup .act-*): it waits on the person, it works on this card (pulses), or nothing moves here. */
 export const actOf = (c: BoardCard): 'n' | 'w' | 'i' => (c.column === 'mine' ? 'n' : c.column === 'running' && c.holder?.activity === 'running' ? 'w' : 'i');
 
-/** The card's label: what the person last sent while the agent has not resumed, else its kind, or its step while it moves. */
+/** The time of an event as the panel writes it: « 10:05 », with its day (« 21/12 10:05 ») when that is not today. */
+export function useClock(): (iso: string) => string {
+  const { lang } = useI18n();
+  const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
+  return iso => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const time = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(locale, { day: '2-digit', month: '2-digit' })} ${time}`;
+  };
+}
+
+/** The card's label: what the person last sent while the agent has not resumed, else its kind. The agent's step is not said (#217). */
 export function useKindLabel(): (c: BoardCard) => string {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
-  return c => (c.sent ? m.sentLabels[c.sent.what] : c.kind === 'working' && c.holder?.step ? m.step(c.holder.step) : m.kinds[c.kind]);
+  return c => (c.sent ? m.sentLabels[c.sent.what] : m.kinds[c.kind]);
+}
+
+/** The one fact a card says about what it waits on, or why it ended; null when it has none. Its panel says the same. */
+export function useFact(): (c: BoardCard) => ReactNode {
+  const { t, lang } = useI18n();
+  const m = t.ide.openrigPage.missions;
+  const nobody = `${m.nobody.charAt(0).toUpperCase()}${m.nobody.slice(1)}`;
+  return card => {
+    const w = card.waitsOn, who = card.holder ? seatName(card.holder.seat) : null;
+    if (card.column === 'delivered') return card.kind === 'delivered' ? null : w?.text;
+    if (card.column === 'running') return null;
+    if (card.sent) return m.resuming(seatName(card.sent.seat));
+    if (card.kind === 'stalled') return who ? m.silentLine(who) : nobody;
+    if (card.kind === 'unclaimed') return who ? m.notStarted(who) : nobody;
+    if (!w) return null;
+    if (w.kind === 'question') return w.text;
+    if (w.kind === 'nobody') return nobody;
+    if (w.kind === 'wake') return <>{m.waitsRow} <b>{w.text}</b>{w.at && <> · {m.wakeAt(new Date(w.at).toLocaleTimeString(lang === 'fr' ? 'fr-FR' : 'en-GB', { hour: '2-digit', minute: '2-digit' }))}</>}</>;
+    return <>{m.waitsRow} <b>{w.text}</b></>;
+  };
 }
 
 /** The attach choice as the board gives it to the card of a task without a mission. `form` is set in the one card where it is open. */
@@ -39,34 +71,19 @@ export interface CardAttach {
 export function Card({ card, selected, onOpen, openSeat, attach }: {
   card: BoardCard; selected: boolean; onOpen(): void; openSeat?: (() => void) | undefined; attach?: CardAttach | undefined;
 }): JSX.Element {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
-  const age = useAge(), label = useKindLabel();
+  const age = useAge(), label = useKindLabel(), factOf = useFact();
   const ended = card.column === 'delivered';
   const waiting = card.column === 'mine' || card.column === 'waiting';
   const who = card.holder ? seatName(card.holder.seat) : null;
-  const nobody = `${m.nobody.charAt(0).toUpperCase()}${m.nobody.slice(1)}`;
-  const fact = ((): ReactNode => {
-    const w = card.waitsOn;
-    if (ended) return card.kind === 'delivered' ? null : w?.text;
-    if (!waiting) return null;
-    if (card.sent) return m.resuming(seatName(card.sent.seat));
-    if (card.kind === 'stalled') return who ? m.silentLine(who) : nobody;
-    if (card.kind === 'unclaimed') return who ? m.notStarted(who) : nobody;
-    if (!w) return null;
-    if (w.kind === 'question') return w.text;
-    if (w.kind === 'nobody') return nobody;
-    if (w.kind === 'wake') return <>{m.waitsRow} <b>{w.text}</b>{w.at && <> · {m.wakeAt(new Date(w.at).toLocaleTimeString(lang === 'fr' ? 'fr-FR' : 'en-GB', { hour: '2-digit', minute: '2-digit' }))}</>}</>;
-    return <>{m.waitsRow} <b>{w.text}</b></>;
-  })();
+  const fact = factOf(card);
   const act = actOf(card);
   // No word on a card that moves when OpenRig did not say what the seat does, nor on one refused or canceled.
   const doing = act === 'n' ? m.acts.waits : act === 'w' ? m.acts.works
     : card.column === 'waiting' ? (card.kind === 'stalled' && !card.sent ? m.acts.silent : m.acts.waiting)
     : ended ? (card.kind === 'delivered' ? m.acts.ended : null)
     : card.holder?.activity ? m.acts.prompt : null;
-  // The agent is named below: the state says no role.
-  const state = card.kind === 'working' && !card.sent ? m.kinds.working : label(card);
   const since = card.sent?.at ?? card.stalledSince ?? card.since;
 
   const badge = useRef<HTMLButtonElement>(null), form = attach?.form ?? null, was = useRef(false);
@@ -81,7 +98,7 @@ export function Card({ card, selected, onOpen, openSeat, attach }: {
       <button type="button" className="kc-hit" aria-label={m.openCard(card.title)} aria-pressed={selected} aria-description={card.updates > 0 ? m.updates(card.updates) : undefined} onClick={onOpen} />
       <span className="kc-sl">
         <span className="kc-state">
-          <span>{state}</span>
+          <span>{label(card)}</span>
           {/* Above the stretched button for its tooltip's sake, so it opens the card itself; the keyboard has that button. */}
           {card.updates > 0 && <span role="img" className="kc-upd" title={m.updates(card.updates)} aria-label={m.updates(card.updates)} onClick={onOpen}>{card.updates}</span>}
           {card.loose && (attach

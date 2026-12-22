@@ -1,0 +1,67 @@
+import type { JSX } from 'react';
+import type { CardTask } from '@ledge/protocol';
+import { useI18n } from '../../../i18n/lang';
+import { useClock } from './Card';
+import { seatName } from './model';
+
+/** The groups of the list, in the order the person reads them. */
+const GROUPS: ReadonlyArray<CardTask['state']> = ['mine', 'running', 'waiting', 'done', 'canceled'];
+
+/** « En ce moment » (docs/mockups/ledge-missions-answer.html): the agents at work on the card and what each does; nothing when none is. */
+export function Now({ tasks }: { tasks: readonly CardTask[] }): JSX.Element | null {
+  const { t } = useI18n();
+  const running = tasks.filter(x => x.state === 'running');
+  if (running.length === 0) return null;
+  return (
+    <>
+      <h4>{t.ide.openrigPage.missions.now}</h4>
+      {running.map(x => (
+        <div key={x.id} className="orb-doing"><i className="kc-act act-w" aria-hidden="true" /><div><b title={x.seat}>{seatName(x.seat)}</b><br />{x.title}</div></div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * « Voir toutes les tâches (N) »: the card's tasks in place, grouped by state. A row opens on what it waits on or gave, and on its OpenRig
+ * reference. What is open is kept by the panel: a task that changes group on a push stays open.
+ */
+export function Tasks({ tasks, all, onAll, opened, onToggle }: {
+  tasks: readonly CardTask[]; /** The list is shown. */ all: boolean; onAll(): void; opened: ReadonlySet<string>; onToggle(id: string): void;
+}): JSX.Element | null {
+  const { t } = useI18n();
+  const m = t.ide.openrigPage.missions;
+  const clock = useClock();
+  if (tasks.length === 0) return null;
+  return (
+    <div className="orb-tasks">
+      <button type="button" className="orb-tasks-all" aria-expanded={all} onClick={onAll}>{all ? m.hideTasks : m.allTasks(tasks.length)}</button>
+      {all && GROUPS.map(g => {
+        const rows = tasks.filter(x => x.state === g);
+        return rows.length > 0 && (
+          <section key={g} aria-label={m.taskGroups[g]}>
+            <h4>{m.taskGroups[g]}</h4>
+            {rows.map(x => {
+              const on = opened.has(x.id);
+              // Its group says that it waits; its kind says why (« Bloquée », « Sans activité »).
+              const why = x.state === 'waiting' && x.kind ? m.kinds[x.kind] : null;
+              return (
+                <div key={x.id} className="orb-work">
+                  <button type="button" aria-expanded={on} onClick={() => onToggle(x.id)}>
+                    <span>{x.title}<small title={x.seat}>{seatName(x.seat)}</small></span><time dateTime={x.at}>{clock(x.at)}</time>
+                  </button>
+                  {on && (
+                    <div>
+                      {(why || x.text) && <p>{[why, x.text].filter(Boolean).join(' · ')}</p>}
+                      <p className="orb-ref">OpenRig · <code>{x.id}</code></p>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
+    </div>
+  );
+}

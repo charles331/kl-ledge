@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type JSX } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { sendAttach, setArchiveAfter, useOpenRigArchive, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import { COORDINATOR_SEAT, type BoardCard, type HumanAnswer, type HumanAsk, type OpenRigAnswered, type OpenRigState, type Session } from '@ledge/protocol';
@@ -35,6 +35,9 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  // Counts the panels the person opened: each takes the focus, on its cross. One that only follows its card never does.
+  const [entered, setEntered] = useState(0);
   // The archive in place of the grid (board-archive sheet §2), read from the machine while it is open.
   const [archiving, setArchiving] = useState(false);
   const archive = useOpenRigArchive(client, machine, archiving);
@@ -73,7 +76,14 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
     }, () => setChoosing(null));
   };
   const toggleArchive = (on: boolean) => { setArchiving(on); setOpen(null); setNotSaved(false); setAttachSaid(null); };
-  const openCard = (id: string) => { setOpen(id); setAttachSaid(null); };
+  const openCard = (id: string) => { setOpen(id); setAttachSaid(null); setEntered(n => n + 1); };
+  /** Closes the panel and gives the focus back to its card, when that is still shown. */
+  const closeCard = () => {
+    const from = [...root.current?.querySelectorAll<HTMLElement>('[data-card]') ?? []].find(e => e.dataset.card === open);
+    setOpen(null);
+    (from?.querySelector<HTMLElement>('.kc-hit') ?? from)?.focus();
+  };
+  useEffect(() => { if (entered) root.current?.querySelector<HTMLElement>('.orb-drawer .orb-x')?.focus({ preventScroll: true }); }, [entered]);
   const archived = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return archive.cards;
@@ -90,15 +100,33 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const attaching = keepAttaching(attachState?.machine === machine ? attachState : null, all, missions);
   // What a board read closed or cleared stays so, should its card or its mission come back.
   useEffect(() => { setAttaching(a => keepAttaching(a?.machine === machine ? a : null, read?.cards ?? [], missions)); }, [read, missions, machine]);
-  // Once the pushed board has filed the task, its open panel shows the mission instead, unless it was closed or changed meanwhile.
+  // Once the pushed board has filed the task, its open panel shows the mission instead, unless it was closed or changed meanwhile. The
+  // follow ends with that board even when the mission's card is not on it: a later board must not open a panel by itself.
   useEffect(() => {
     if (!follow) return;
     const now = read?.cards ?? [], to = now.find(c => !c.loose && c.mission === follow.mission);
-    if (follow.machine === machine && (!to || now.some(c => c.id === follow.from && c.loose))) return;
+    if (follow.machine === machine && now.some(c => c.id === follow.from && c.loose)) return;
     if (to && follow.machine === machine) setOpen(id => (id === follow.from ? to.id : id));
     setFollow(null);
   }, [read, follow, machine]);
   const shown = open ? all.find(c => c.id === open) ?? archive.cards.find(c => c.id === open) : undefined;
+  const hasPanel = shown !== undefined;
+  const close = useRef(closeCard);
+  close.current = closeCard;
+  // Escape closes the panel from the board or from nowhere, not from another view, nor from a field of the board that has its own use
+  // for it. A dialog or a form that takes the key stops it before it gets here.
+  useEffect(() => {
+    if (!hasPanel || asking) return;
+    const onKey = (e: KeyboardEvent) => {
+      const at = document.activeElement;
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
+      if (at && at !== document.body && (!root.current?.contains(at) || (at.matches('input, textarea, select') && !at.closest('.orb-drawer')))) return;
+      e.stopPropagation();
+      close.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [hasPanel, asking]);
   const coordinator = read?.coordinator;
   const coordSession = coordinator ? sessionOfSeat(sessions, coordinator.seat, machine) : undefined;
   /** Opens the session of the card's holder on this machine, when Ledge follows it. */
@@ -142,7 +170,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const liveText = board.stale ? m.offline : secs === null ? m.liveNow : m.live(secs < 60 ? `${secs} s` : age(gate.lastEventAt));
 
   return (
-    <div className={`orb${board.stale ? ' stale' : ''}`}>
+    <div ref={root} className={`orb${board.stale ? ' stale' : ''}`}>
       <div className="orb-strip">
         <input className="orb-search" type="search" value={query} placeholder={m.search} aria-label={m.search} onChange={e => setQuery(e.target.value)} />
         <span className="orb-spill"><i className={`orb-dot${board.stale || read.openrig !== 'ok' || gate.state !== 'ready' ? ' off' : ''}`} aria-hidden="true" />{m.gateway(state?.version ?? '—')}</span>
@@ -190,7 +218,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
         </div>
       </div>
       </div>
-      {shown && <Drawer key={shown.id} client={client} machine={machine} card={shown} cards={all} asks={asks} laneTitle={missionOf(shown)} answer={answer} onOpen={setOpen} onClose={() => setOpen(null)} />}
+      {shown && <Drawer key={shown.id} client={client} machine={machine} card={shown} cards={all} asks={asks} answer={answer} onOpen={openCard} onClose={closeCard} />}
       {asking && <NewRequest client={client} machine={machine} machineLabel={label} coordinator={coordinator?.seat ?? null} missions={missions} seats={runningSeats(state)} onClose={() => setAsking(false)} />}
     </div>
   );

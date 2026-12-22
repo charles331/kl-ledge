@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
-import type { BoardCard, ClientMessage, GateStatus, HumanAsk, OpenRigState, ServerMessage, Session } from '@ledge/protocol';
+import type { BoardCard, ClientMessage, GateStatus, HumanAsk, OpenRigCardDetail, OpenRigState, ServerMessage, Session } from '@ledge/protocol';
 import { LangProvider } from '../../src/i18n/lang';
 import { OpenRigRail } from '../../src/ide/openrig/OpenRigRail';
 import { OpenRigView } from '../../src/ide/openrig/OpenRigView';
@@ -325,6 +325,20 @@ describe('a task without a mission (#217)', () => {
     expect(screen.getByRole('complementary', { name: /Bloc de code/ })).toBeInTheDocument();
     expect(region()).toHaveTextContent('Tâche rattachée à « Hold · lot 1 ».');
   });
+  it('the board that files the task without its mission\'s card ends the follow: a later one opens nothing', async () => {
+    const m = mount(); m.f.board([LOOSE, WORKING]);
+    await userEvent.click(hitOf('Relire le format'));
+    await userEvent.click(badge());
+    await userEvent.selectOptions(select(), 'hold-lot-1');
+    await userEvent.click(submit());
+    await answered(m, { ok: true, mission: 'hold-lot-1' });
+    m.f.board([LOOSE]);
+    expect(screen.getByRole('complementary')).toBeInTheDocument();
+    m.f.board([]);
+    expect(screen.queryByRole('complementary')).toBeNull();
+    m.f.board([WORKING]);
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
   it('a new mission\'s card, under another id, is followed too; a panel closed meanwhile stays closed', async () => {
     for (const close of [false, true]) {
       const m = mount(); m.f.board([LOOSE]);
@@ -357,24 +371,6 @@ describe('a task without a mission (#217)', () => {
 });
 
 describe('the drawer', () => {
-  it('opening a card asks its detail; Fil, Preuves, Historique', async () => {
-    const m = mount(); m.f.board([WORKING]);
-    await userEvent.click(hitOf('Bloc de code qui dépasse'));
-    expect(m.f.of('openrig.card')).toEqual([expect.objectContaining({ id: 'l2', machineId: 'local' })]);
-    const req = m.f.last('openrig.card')!;
-    m.f.emit({ type: 'openrig.cardDetail', requestId: req.requestId, machineId: 'local', id: 'l2',
-      thread: [{ at: ago(10), by: 'dev@ledge-dev', text: 'Je prends : correctif + test.', kind: 'note' }],
-      proofs: [{ kind: 'branch', label: 'fix/code-overflow', ref: 'fix/code-overflow' }],
-      history: [{ at: ago(20), from: 'ledge@external', to: 'dev@ledge-dev', state: 'in-progress' }] } as ServerMessage);
-    const drawer = screen.getByRole('complementary', { name: /Bloc de code qui dépasse/ });
-    expect(drawer).toHaveTextContent('Je prends : correctif + test.');
-    await userEvent.click(within(drawer).getByRole('tab', { name: 'Preuves' }));
-    expect(drawer).toHaveTextContent('fix/code-overflow');
-    await userEvent.click(within(drawer).getByRole('tab', { name: 'Historique' }));
-    expect(drawer).toHaveTextContent('dev@ledge-dev');
-    await userEvent.click(within(drawer).getByRole('button', { name: 'Fermer' }));
-    expect(screen.queryByRole('complementary', { name: /Bloc de code/ })).toBeNull();
-  });
   it('the reply modes follow replyModes; « Répondre » sends openrig.answer, the others openrig.note', async () => {
     const m = mount({ asks: [ask('ask-1')] }); m.f.board([QUESTION, WORKING]);
     await userEvent.click(hitOf('Miniatures au premier scan'));
@@ -466,6 +462,227 @@ describe('the drawer', () => {
     expect(within(drawer).queryByRole('button', { name: 'Lever l’attente' })).toBeNull();
     await userEvent.click(within(drawer).getByRole('button', { name: 'Aller à ce qui bloque' }));
     expect(screen.getByRole('complementary', { name: /Miniatures au premier scan/ })).toBeInTheDocument();
+  });
+});
+
+describe('the mission panel (#217; docs/mockups/ledge-missions-answer.html)', () => {
+  type Detail = Partial<Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>;
+  /** Local times, so the clock the panel shows does not depend on the machine's zone. */
+  const at = (h: number, min: number, daysAgo = 0) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); d.setHours(h, min, 0, 0); return d.toISOString(); };
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 11, 22, 10, 6)); });
+  afterEach(() => { vi.useRealTimers(); });
+  const MISSION = (o: Partial<BoardCard> = {}) => card('m1', { title: 'Export CSV des rapports', mission: 'ledge-export', lead: 'pilot-lead@ledge-dev', row: 'qitem-run', holder: { seat: 'dev-front@ledge-dev', activity: 'running', step: 'dev.front' }, ...o });
+  const TASKS: NonNullable<Detail['tasks']> = [
+    { id: 'qitem-mine', title: 'Tester l’envoi dans Chrome', seat: 'dev-back@ledge-dev', state: 'mine', kind: 'question', at: at(10, 5), text: 'Autoriser Chrome ?' },
+    { id: 'qitem-run', title: 'Ajouter le bouton d’export', seat: 'dev-front@ledge-dev', state: 'running', kind: 'working', at: at(10, 2), text: 'Bouton dans la barre des rapports.' },
+    { id: 'qitem-wait', title: 'Relire la migration', seat: 'review-qa@ledge-dev', state: 'waiting', kind: 'held', at: at(10, 0), text: 'la CI' },
+    { id: 'qitem-done', title: 'Définir le format du fichier', seat: 'dev-back@ledge-dev', state: 'done', kind: 'delivered', at: at(9, 30), text: 'Séparateur point-virgule.' },
+    { id: 'qitem-off', title: 'Export PDF', seat: 'dev-back@ledge-dev', state: 'canceled', kind: 'canceled', at: at(9, 10, 1) }
+  ];
+  const DETAIL: Detail = {
+    thread: [
+      { at: at(9, 20), by: 'pilot-lead@ledge-dev', text: 'Ajouter le bouton d’export', kind: 'handoff' },
+      { at: at(9, 30), by: 'dev-front@ledge-dev', text: 'Je commence\npar la barre.', kind: 'note' },
+      { at: at(9, 40), by: 'ledge@external', text: 'Pense aux dates.', kind: 'note' },
+      { at: at(9, 50), by: 'dev-front@ledge-dev', text: 'Quel séparateur ?', kind: 'ask' },
+      { at: at(9, 51), by: 'ledge@external', text: 'Point-virgule', kind: 'answer' }
+    ],
+    history: [
+      { at: at(9, 0, 1), from: 'ledge@external', to: 'pilot-lead@ledge-dev', state: 'handed-off' },
+      { at: at(9, 20), from: 'pilot-lead@ledge-dev', to: 'dev-front@ledge-dev', state: 'in-progress' }
+    ],
+    proofs: [], tasks: TASKS,
+    request: { at: at(9, 0, 1), text: 'Exporter les rapports en CSV.', followups: [{ at: at(9, 10), text: 'Avec les dates.' }], answers: [{ at: at(9, 51), question: 'Quel séparateur ?', text: 'Point-virgule' }] }
+  };
+  const answerDetail = (m: ReturnType<typeof mount>, id: string, d: Detail) => m.f.emit({ type: 'openrig.cardDetail', requestId: m.f.last('openrig.card')!.requestId, machineId: 'local', id, thread: [], proofs: [], history: [], ...d } as ServerMessage);
+  const panel = () => screen.getByRole('complementary');
+  const tab = (name: string) => within(panel()).getByRole('tab', { name });
+  const page = () => within(panel()).getByRole('tabpanel');
+  const heads = () => within(page()).queryAllByRole('heading').map(h => h.textContent);
+  /** The panel of one card, its detail read. */
+  const open = async (c: BoardCard = MISSION(), d: Detail | null = DETAIL, o: Parameters<typeof mount>[0] = {}) => {
+    const m = mount(o); m.f.board([c]);
+    await userEvent.click(hitOf(c.title));
+    if (d) answerDetail(m, c.id, d);
+    return m;
+  };
+  const events = () => [...page().querySelectorAll('.orb-event')].map(e => `${e.querySelector('time')!.textContent}|${e.querySelector('time')!.nextElementSibling!.textContent}`);
+
+  it('the head: « Missions › <état> », the title once, its lead, and what its agent last said', async () => {
+    await open();
+    expect(panel().querySelector('.orb-crumb')).toHaveTextContent(/^Missions ?› ?En cours$/);
+    expect(within(panel()).getAllByText('Export CSV des rapports')).toHaveLength(1);
+    expect(within(panel()).getByRole('heading', { level: 3 })).toHaveTextContent('Export CSV des rapports');
+    expect(panel()).toHaveTextContent('Responsable · pilot-lead');
+    expect(panel().querySelector('.orb-sum')).toHaveTextContent('Je commence par la barre.');
+  });
+  it('a loose task: « Sans mission · créée par <seat> », no request, and nothing to attach it in the panel', async () => {
+    await open(card('t1', { title: 'Relire le format', loose: true }), { tasks: [], history: [{ at: at(10, 1), from: 'dev-back@ledge-dev', to: 'review-qa@ledge-dev', state: 'in-progress' }] });
+    expect(panel()).toHaveTextContent('Sans mission · créée par dev-back');
+    expect(within(panel()).queryByRole('button', { name: /Sans mission|Rattacher/ })).toBeNull();
+    expect(events()).toEqual(['10:01|dev-back crée la tâche pour review-qa.']);
+    expect(page()).not.toHaveTextContent(/Voir toutes les tâches/);
+    await userEvent.click(tab('Demande'));
+    expect(page()).toHaveTextContent('Aucune demande liée : cette tâche n’a pas de mission.');
+  });
+  it('what waits is said under the title: the wait, an agent not back yet, a task nobody took', async () => {
+    for (const [c, text] of [[HELD, 'Attend la CI'], [card('s', { column: 'waiting', kind: 'blocked', sent: { at: ago(1), seat: 'dev@ledge-dev', what: 'answered' } }), 'En attente de la reprise de dev.'],
+      [card('u', { column: 'waiting', kind: 'unclaimed' }), 'dev n’a pas encore commencé.'], [STALLED, 'dev-2 ne donne plus signe d’activité.']] as const) {
+      const m = await open(c, {});
+      expect(panel().querySelector('.orb-sum')).toHaveTextContent(text);
+      m.r.unmount();
+    }
+  });
+  it('real tabs, Activité first: the arrows, Home and End move along them, each names its panel', async () => {
+    await open();
+    expect(within(panel()).getAllByRole('tab').map(x => x.textContent)).toEqual(['Activité', 'Livrables', 'Demande']);
+    expect(tab('Activité')).toHaveAttribute('aria-selected', 'true');
+    expect(page()).toHaveAccessibleName('Activité');
+    expect(document.getElementById(tab('Activité').getAttribute('aria-controls')!)).toBe(page());
+    act(() => tab('Activité').focus());
+    for (const [key, name] of [['{ArrowRight}', 'Livrables'], ['{ArrowRight}', 'Demande'], ['{ArrowRight}', 'Activité'], ['{ArrowLeft}', 'Demande'], ['{Home}', 'Activité'], ['{End}', 'Demande']] as const) {
+      await userEvent.keyboard(key);
+      expect(tab(name)).toHaveFocus();
+      expect(tab(name)).toHaveAttribute('aria-selected', 'true');
+      expect(page()).toHaveAccessibleName(name);
+    }
+    expect(within(panel()).getAllByRole('tab').filter(x => x.tabIndex === 0)).toEqual([tab('Demande')]);
+  });
+  it('« En ce moment » names the agents at work, and is absent when none is', async () => {
+    const m = await open();
+    expect(heads()).toEqual(['En ce moment', 'Historique']);
+    expect(page().querySelector('.orb-doing')).toHaveTextContent('dev-frontAjouter le bouton d’export');
+    m.r.unmount();
+    await open(MISSION(), { ...DETAIL, tasks: TASKS.filter(x => x.state !== 'running') });
+    expect(heads()).toEqual(['Historique']);
+  });
+  it('« Historique » newest first: comments, questions, answers and handoffs with their titles, the day when it is not today', async () => {
+    await open();
+    expect(events()).toEqual([
+      '09:51|Tu réponds : « Point-virgule ».', '09:50|dev-front te demande : « Quel séparateur ? »', '09:40|Toi : Pense aux dates.', '09:30|dev-front : Je commence\npar la barre.',
+      '09:20|pilot-lead confie « Ajouter le bouton d’export » à dev-front.', '21/12 09:00|Tu confies « Export CSV des rapports » à pilot-lead.']);
+  });
+  it('« Voir toutes les tâches (N) » opens the groups in place; a row opens on its owner, time, text and OpenRig reference', async () => {
+    await open();
+    const all = within(page()).getByRole('button', { name: 'Voir toutes les tâches (5)' });
+    expect(all).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(all);
+    expect(within(page()).getByRole('button', { name: 'Masquer les tâches' })).toHaveAttribute('aria-expanded', 'true');
+    expect(heads()).toEqual(['En ce moment', 'Historique', 'À toi', 'En cours', 'En attente', 'Terminées', 'Annulées']);
+    const row = within(page()).getByRole('button', { name: /Relire la migration/ });
+    expect(row).toHaveTextContent('review-qa');
+    expect(row).toHaveTextContent('10:00');
+    expect(page()).not.toHaveTextContent('qitem-wait');
+    await userEvent.click(row);
+    expect(row).toHaveAttribute('aria-expanded', 'true');
+    expect(page()).toHaveTextContent('Attente prévue · la CI');
+    expect(within(page()).getByText('qitem-wait').tagName).toBe('CODE');
+    // The gestures on a task come with the next lot.
+    expect(within(page()).queryByRole('button', { name: /Actions|Réassigner|Annuler/ })).toBeNull();
+    await userEvent.click(within(page()).getByRole('button', { name: 'Masquer les tâches' }));
+    expect(heads()).toEqual(['En ce moment', 'Historique']);
+  });
+  it('« Livrables »: each state in words, « non vérifié » included', async () => {
+    await open(MISSION(), { ...DETAIL, proofs: [
+      { kind: 'pr', label: '12', ref: 'pr:12', state: 'open' }, { kind: 'pr', label: '10', ref: 'pr:10', state: 'merged' }, { kind: 'pr', label: 'ledge#9', ref: 'pr:9', state: 'closed' }, { kind: 'pr', label: '8', ref: 'pr:8', state: 'unverified' }, { kind: 'pr', label: '7', ref: 'pr:7' },
+      { kind: 'ci', label: 'green', ref: 'ci:green', state: 'passed' }, { kind: 'ci', label: 'red', ref: 'ci:red', state: 'failed' }, { kind: 'ci', label: 'run-4', ref: 'ci:run-4', state: 'unverified' }, { kind: 'review', label: 'approved', ref: 'review:approved', state: 'passed' }, { kind: 'review', label: 'rejected', ref: 'review:rejected', state: 'failed' },
+      { kind: 'branch', label: 'feat/csv', ref: 'branch:feat/csv' }, { kind: 'evidence', label: 'docs/rapport.md', ref: 'docs/rapport.md' }] });
+    await userEvent.click(tab('Livrables'));
+    expect(heads()).toEqual(['Pull request', 'Vérifications', 'Branche', 'Preuve']);
+    expect([...page().querySelectorAll('.orb-out')].map(e => e.textContent)).toEqual(['PR #12 · Ouverte, pas encore fusionnée', 'PR #10 · Fusionnée', 'PR ledge#9 · Fermée sans fusion', 'PR #8 · non vérifié', 'PR #7 · non vérifié',
+      'CI verte', 'CI rouge', 'CI · run-4 · non vérifié', 'Revue approuvée', 'Revue non approuvée', 'feat/csv', 'docs/rapport.md']);
+  });
+  it('« Demande »: the first request, « Compléments », « Ta réponse » with its question', async () => {
+    await open();
+    await userEvent.click(tab('Demande'));
+    expect(heads()).toEqual(['Demande initiale', 'Compléments', 'Ta réponse · 09:51']);
+    for (const text of ['Exporter les rapports en CSV.', 'Avec les dates.', 'Quel séparateur ?', 'Tu réponds : « Point-virgule ».']) expect(page()).toHaveTextContent(text);
+  });
+  it('the ask, the gestures and the reply stay in sight on the three tabs, with the draft', async () => {
+    const m = mount({ asks: [ask('ask-1')] }); m.f.board([QUESTION]);
+    await userEvent.click(hitOf('Miniatures'));
+    answerDetail(m, 'h1', { tasks: [] });
+    await userEvent.type(within(panel()).getByRole('textbox'), 'Oui, mais');
+    for (const name of ['Livrables', 'Demande', 'Activité']) {
+      await userEvent.click(tab(name));
+      expect(within(panel()).getByRole('button', { name: /Fusionner/ })).toBeInTheDocument();
+      expect(page()).not.toContainElement(within(panel()).getByRole('button', { name: /Fusionner/ }));
+      expect(within(panel()).getByRole('textbox')).toHaveValue('Oui, mais');
+    }
+    m.f.board([{ ...QUESTION, updates: 1, title: 'Miniatures au scan' }]);
+    expect(within(panel()).getByRole('textbox')).toHaveValue('Oui, mais');
+  });
+  it('a push on the same card reads its detail again and keeps the tab, the opened rows and what was read; another card starts on Activité', async () => {
+    const m = await open();
+    await userEvent.click(within(page()).getByRole('button', { name: /Voir toutes/ }));
+    await userEvent.click(within(page()).getByRole('button', { name: /Ajouter le bouton/ }));
+    // Nothing new on the card: nothing asked.
+    m.f.board([MISSION(), WORKING]);
+    expect(m.f.of('openrig.card')).toHaveLength(1);
+    m.f.board([MISSION({ updates: 1 }), WORKING]);
+    expect(m.f.of('openrig.card')).toHaveLength(2);
+    // The updates seen are no change.
+    m.f.board([MISSION(), WORKING]);
+    expect(m.f.of('openrig.card')).toHaveLength(2);
+    expect(page()).toHaveTextContent('qitem-run');
+    answerDetail(m, 'm1', { ...DETAIL, tasks: TASKS.map(x => (x.id === 'qitem-run' ? { ...x, state: 'done' as const } : x)) });
+    expect(heads()).not.toContain('En ce moment');
+    expect(within(page()).getByRole('button', { name: /Ajouter le bouton/ })).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(tab('Livrables'));
+    m.f.board([MISSION({ column: 'waiting', kind: 'stalled' }), WORKING]);
+    expect(tab('Livrables')).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(hitOf('Bloc de code'));
+    expect(tab('Activité')).toHaveAttribute('aria-selected', 'true');
+  });
+  it('Escape and × close the panel, and the card has the focus again', async () => {
+    await open();
+    expect(within(panel()).getByRole('button', { name: 'Fermer' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(hitOf('Export CSV')).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Fermer' }));
+    expect(hitOf('Export CSV')).toHaveFocus();
+    // The focus nowhere (its card moved): Escape still closes. In the board's own field it does not.
+    await userEvent.click(hitOf('Export CSV'));
+    await userEvent.click(screen.getByRole('searchbox'));
+    await userEvent.keyboard('{Escape}');
+    expect(panel()).toBeInTheDocument();
+    act(() => (document.activeElement as HTMLElement).blur());
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
+  it('an older daemon\'s detail: its thread and handoffs under Activité, proofs as they come, no task and no request claimed', async () => {
+    const { tasks: _t, request: _r, ...old } = DETAIL;
+    await open(MISSION({ lead: undefined }), { ...old, proofs: [{ kind: 'pr', label: '12', ref: 'pr:12' }] });
+    expect(panel()).toHaveTextContent('dev-front · dev-front@ledge-dev');
+    expect(events()).toHaveLength(6);
+    expect(events()[4]).toBe('09:20|pilot-lead confie « Ajouter le bouton d’export » à dev-front. · in-progress');
+    expect(within(page()).queryByRole('button')).toBeNull();
+    await userEvent.click(tab('Livrables'));
+    expect(page()).toHaveTextContent('PR #12');
+    expect(page()).not.toHaveTextContent('non vérifié');
+    await userEvent.click(tab('Demande'));
+    expect(page()).not.toHaveTextContent('Aucune demande');
+    expect(page()).toHaveTextContent(/trop ancien/);
+  });
+  it('loading, failed and partial are said on every tab, and nothing is then called empty', async () => {
+    const m = await open(MISSION(), null);
+    for (const name of ['Activité', 'Livrables', 'Demande']) { await userEvent.click(tab(name)); expect(within(page()).getByRole('status')).toHaveTextContent('Chargement…'); }
+    answerDetail(m, 'm1', { error: 'unreachable' });
+    for (const name of ['Activité', 'Livrables', 'Demande']) { await userEvent.click(tab(name)); expect(page().textContent).toBe('OpenRig ne répond pas'); }
+    m.f.board([MISSION({ updates: 1 })]);
+    answerDetail(m, 'm1', { tasks: TASKS, error: 'partial' });
+    await userEvent.click(tab('Livrables'));
+    expect(page().textContent).toBe('lecture partielle');
+  });
+  it('nothing yet: each tab says so', async () => {
+    await open(MISSION(), { tasks: [] });
+    expect(page()).toHaveTextContent('Rien dans l’historique pour l’instant.');
+    await userEvent.click(tab('Livrables'));
+    expect(page()).toHaveTextContent('Aucun livrable pour l’instant.');
+    await userEvent.click(tab('Demande'));
+    expect(page().textContent).toBe('Demande initialeAucune demande liée.');
   });
 });
 

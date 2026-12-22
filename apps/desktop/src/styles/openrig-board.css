@@ -123,30 +123,54 @@
 /* The drawer (mockup .drawer). */
 .orb-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(620px, 100%); background: var(--b-pane); border: 1px solid var(--b-line2); border-radius: var(--radius-lg, 12px);
   box-shadow: -20px 0 50px rgb(0 0 0 / .35); display: flex; flex-direction: column; overflow: hidden auto; z-index: 3; }
-/* A low window: the thread keeps a few lines and the whole drawer scrolls instead of squeezing it to nothing. */
+/* A low window: the open tab keeps a few lines and the whole drawer scrolls instead of squeezing it to nothing. */
 .orb-drawer > .orb-scroll { min-height: 140px; }
 /* Sticky, not absolute: the drawer scrolls in a low window and the cross must stay in view. The negative margin keeps it out of the flow. */
-.orb .orb-x { position: sticky; top: 10px; align-self: flex-end; flex: none; margin: 10px 12px -36px 0; display: grid; place-items: center; padding: 0; line-height: 1; border: 0; background: var(--b-raise); color: var(--b-ink); width: 26px; height: 26px; border-radius: 7px; cursor: pointer; z-index: 2; }
-.orb-task-h { padding: 14px 18px 10px; border-bottom: 1px solid var(--b-line); }
-.orb-crumb { color: var(--b-ink2); font-size: 11.5px; display: flex; gap: 6px; align-items: center; padding-right: 36px; }
+.orb .orb-x { position: sticky; top: 18px; align-self: flex-end; flex: none; margin: 18px 18px -44px 0; display: grid; place-items: center; padding: 0; line-height: 1; border: 0; background: var(--b-raise); color: var(--b-ink); width: 26px; height: 26px; border-radius: 7px; cursor: pointer; z-index: 2; }
+.orb-drawer > :not(.orb-scroll, .orb-task-h) { flex: none; }
+/* What waits on the person never pushes the tabs out: the head scrolls past this height. */
+.orb-task-h { flex: none; max-height: 62%; overflow: auto; padding: 18px; border-bottom: 1px solid var(--b-line); }
+.orb-sum { margin: 12px 0 0; line-height: 19px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.orb-task-h > :is(.orb-ask, .orb-unblock) { margin: 12px 0 0; }
+.orb-crumb { color: var(--b-ink2); font-size: 11.5px; display: flex; gap: 4px; align-items: center; padding-right: 36px; }
 .orb-task-h h3 { margin: 6px 0 6px; font-size: 17px; line-height: 23px; font-weight: 600; }
 .orb-live { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--b-ink2); min-width: 0; }
 .orb-what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .orb-live time { margin-left: auto; font: 10.5px 'Geist Mono', monospace; }
-.orb-dtabs { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--b-line); }
-.orb .orb-dtabs button { height: 32px; padding: 0 10px; border: 0; background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; border-bottom: 2px solid transparent; cursor: pointer; }
+.orb-dtabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--b-line); }
+.orb .orb-dtabs button { height: 39px; padding: 0 10px; border: 0; background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; border-bottom: 2px solid transparent; cursor: pointer; }
 .orb .orb-dtabs button.on { color: var(--b-ink); border-bottom-color: var(--b-coral); }
 .orb-scroll { flex: 1; min-height: 0; overflow: auto; }
-.orb-thread { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
-.orb-thread > p { margin: 0; }
-.orb-ev { display: grid; grid-template-columns: 28px 1fr; gap: 10px; }
-.orb-av { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-weight: 600; font-size: 12px; background: var(--b-raise); color: var(--b-ink); }
-.orb-av.me { background: color-mix(in srgb, var(--b-coral) 22%, var(--b-raise)); color: var(--b-coral); }
-.orb-ev-h { display: flex; gap: 7px; align-items: center; font-size: 12px; color: var(--b-ink2); }
-.orb-ev-h strong { color: var(--b-ink); font-weight: 600; }
-.orb-ev-h time { margin-left: auto; font: 11px 'Geist Mono', monospace; }
-.orb-ev p { margin: 4px 0 0; font-size: 13px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.orb-ev.handoff p { color: var(--b-ink2); font-size: 12px; }
+/* The three tabs (mockup #mission .page). */
+.orb-page { padding: 14px 20px; line-height: 1.55; overflow-wrap: anywhere; }
+.orb-page[hidden] { display: none; }
+.orb-page p { margin: 0; white-space: pre-wrap; }
+.orb-page h4 { margin: 18px 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--b-ink2); }
+.orb-page > h4:first-child, .orb-page > section:first-child > h4 { margin-top: 0; }
+.orb-doing { display: flex; align-items: baseline; gap: 10px; padding: 4px 0 7px; }
+.orb-doing b { font-weight: 550; }
+.orb-event { display: grid; grid-template-columns: 38px 1fr; gap: 9px; padding: 7px 0; line-height: 18px; }
+.orb-event > time { font: 11px/18px 'Geist Mono', monospace; color: var(--b-ink2); }
+.orb-event > span { min-width: 0; padding-left: 10px; border-left: 2px solid var(--b-line2); white-space: pre-wrap; }
+.orb-tasks { margin: 14px 0; padding: 10px 0; border-top: 1px solid var(--b-line); }
+.orb .orb-tasks button { border: 0; background: none; color: var(--b-ink); font: inherit; text-align: left; cursor: pointer; }
+.orb .orb-tasks-all { padding: 5px 0; }
+.orb-tasks-all::before { content: ''; display: inline-block; margin-right: 6px; border: 4.5px solid transparent; border-left: 8px solid currentColor; border-right: 0; }
+.orb-tasks-all[aria-expanded=true]::before { rotate: 90deg; }
+.orb .orb-tasks-all:hover { color: var(--b-coral); }
+.orb-work { border-bottom: 1px solid var(--b-line); }
+.orb .orb-work > button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 4px; font-weight: 500; }
+.orb .orb-work > button:hover { background: var(--b-card); }
+/* The chevron is not part of the row's name. */
+.orb-work > button::before { content: '›' / ''; font-size: 18px; color: var(--b-ink2); }
+.orb-work > button[aria-expanded=true]::before { rotate: 90deg; }
+.orb-work > button > span { min-width: 0; }
+.orb-work time { margin-left: auto; white-space: nowrap; }
+.orb-work :is(time, small) { display: block; font-size: 12px; font-weight: 400; color: var(--b-ink2); }
+.orb-work > div { padding: 0 12px 14px 22px; }
+.orb-ref { font-size: 11px; color: var(--b-ink2); }
+.orb-work p + .orb-ref { margin-top: 6px; }
+.orb-ref code { font-family: 'Geist Mono', ui-monospace, monospace; user-select: text; }
 .orb-unblock { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--radius-md, 10px); background: var(--b-side); }
 .orb-gestures { display: flex; flex-wrap: wrap; gap: 12px; }
 .orb-gesture { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 260px; }
@@ -163,25 +187,10 @@
 .orb .orb-modes button { height: 26px; padding: 0 10px; border-radius: 7px; border: 0; background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; cursor: pointer; }
 .orb .orb-modes button.on { background: var(--b-raise); color: var(--b-ink); }
 .orb-composer textarea { display: block; width: 100%; min-height: 54px; border: 0; background: none; color: var(--b-ink); font: 13px/19px 'Geist', sans-serif; padding: 8px 12px; resize: none; outline: none; }
+.orb-composer:has(textarea:focus-visible) { border-color: var(--b-ink2); }
 .orb-foot { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px 12px; font-size: 11.5px; color: var(--b-ink2); }
 .orb .orb-send { height: 28px; padding: 0 12px; border-radius: var(--radius-sm, 8px); border: 0; background: var(--b-coral); color: var(--b-coral-ink); font: 600 12px 'Geist', sans-serif; cursor: pointer; }
 .orb .orb-send.sec { background: var(--b-raise); color: var(--b-ink); }
-
-/* Proofs and history (mockup .ptable, .lin). */
-.orb-proofs { padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
-.orb-proofs > p { margin: 0; }
-.orb-proofs > div { display: grid; grid-template-columns: 120px 1fr; gap: 10px; padding: 7px 10px; background: var(--b-side); border-radius: var(--radius-sm, 8px); }
-.orb-proofs > div span:first-child { color: var(--b-ink2); }
-.orb-lin { padding: 14px 18px; display: flex; flex-direction: column; }
-.orb-lin > p { margin: 0; }
-.orb-lstep { display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; padding-bottom: 14px; position: relative; }
-.orb-lstep::before { content: ''; position: absolute; left: 8px; top: 14px; bottom: 0; width: 1.5px; background: var(--b-line2); }
-.orb-lstep:last-child::before { display: none; }
-.orb-lstep i { width: 11px; height: 11px; margin: 3px 0 0 3px; border-radius: 50%; background: var(--success); }
-.orb-lstep.now i { background: var(--b-coral); }
-.orb-lstep b { font-size: 12.5px; } .orb-lstep .mono { color: var(--b-ink2); font-size: 11px; }
-.orb-lstep p { margin: 2px 0 0; font-size: 12px; color: var(--b-ink2); }
-.orb-lstep time { font: 11px 'Geist Mono', monospace; color: var(--b-ink2); }
 
 /* The new request (mockup .dlg). */
 .orb-dlg-back { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(0 0 0 / .35); }

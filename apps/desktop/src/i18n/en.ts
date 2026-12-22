@@ -1807,7 +1807,6 @@ export const en: Messages = {
           question: 'Question', permission: 'Permission', team_choice: 'Team choice', blocked: 'Blocked', held: 'Planned wait', stalled: 'No activity',
           unclaimed: 'To take', working: 'In progress', delivered: 'Delivered', denied: 'Denied', canceled: 'Canceled'
         } as Record<'question' | 'permission' | 'team_choice' | 'blocked' | 'held' | 'stalled' | 'unclaimed' | 'working' | 'delivered' | 'denied' | 'canceled', string>,
-        step: (step: string) => `In progress · ${step}`,
         /** What the person last sent, in place of the kind until the agent resumes (#217; docs/mockups/ledge-missions-answer.html). */
         sentLabels: { answered: 'Answer sent', allowed: 'Allowed once', refused: 'Refused', woken: 'Wake-up sent', lifted: 'Wait lifted' } as Record<'answered' | 'allowed' | 'refused' | 'woken' | 'lifted', string>,
         resuming: (who: string) => `Waiting for ${who} to resume.`, silentLine: (who: string) => `${who} shows no sign of activity.`, notStarted: (who: string) => `${who} has not started yet.`,
@@ -1822,10 +1821,25 @@ export const en: Messages = {
         acts: { waits: 'waits for you', works: 'working', prompt: 'at the prompt', waiting: 'waiting', silent: 'no activity', ended: 'finished' },
         details: 'Details ›', updates: (n: number) => `${n} ${n > 1 ? 'updates' : 'update'}`,
         drawer: (title: string) => `Card: ${title}`, close: 'Close',
-        tabs: { thread: 'Thread', proofs: 'Proofs', history: 'History' },
+        tabs: { activity: 'Activity', deliverables: 'Deliverables', request: 'Request' }, tabsLabel: 'Details',
+        lead: (who: string) => `Lead · ${who}`, looseBy: (who: string) => `No mission · created by ${who}`,
         loading: 'Loading…', you: 'you',
-        noThread: 'Nothing in the thread yet.', noProofs: 'No proof yet.', noHistory: 'No handoff yet.',
-        proofKinds: { branch: 'Branch', pr: 'PR', ci: 'CI', review: 'Review', evidence: 'Proof' } as Record<'branch' | 'pr' | 'ci' | 'review' | 'evidence', string>,
+        now: 'Right now', history: 'History', noHistory: 'Nothing in the history yet.',
+        events: {
+          gave: (who: string, title: string, to: string) => `${who} gives “${title}” to ${to}.`, youGave: (title: string, to: string) => `You give “${title}” to ${to}.`,
+          handedOn: (who: string, title: string) => `${who} hands on “${title}”.`, youHandedOn: (title: string) => `You hand on “${title}”.`,
+          made: (who: string, to: string) => `${who} creates the task for ${to}.`, youMade: (to: string) => `You create the task for ${to}.`,
+          asks: (who: string, question: string) => `${who} asks you: “${question}”`, answered: (text: string) => `You answer: “${text}”.`,
+          said: (who: string, text: string) => `${who}: ${text}`
+        },
+        allTasks: (n: number) => `Show all tasks (${n})`, hideTasks: 'Hide the tasks',
+        taskGroups: { mine: 'Yours', running: 'In progress', waiting: 'Waiting', done: 'Finished', canceled: 'Canceled' } as Record<'mine' | 'running' | 'waiting' | 'done' | 'canceled', string>,
+        outs: { pr: 'Pull request', checks: 'Checks', branch: 'Branch', evidence: 'Proof' } as Record<'pr' | 'checks' | 'branch' | 'evidence', string>, noOuts: 'No deliverable yet.',
+        proofStates: { open: 'Open, not merged yet', merged: 'Merged', closed: 'Closed without merging', passed: 'Passed', failed: 'Failed', unverified: 'not verified' } as Record<'open' | 'merged' | 'closed' | 'passed' | 'failed' | 'unverified', string>,
+        pr: (label: string) => `PR ${label}`, checks: { ci: 'CI', review: 'Review' } as Record<'ci' | 'review', string>,
+        checkStates: { ci: { passed: 'CI green', failed: 'CI red' }, review: { passed: 'Review approved', failed: 'Review not approved' } } as Record<'ci' | 'review', Record<'passed' | 'failed', string>>,
+        firstRequest: 'First request', followups: 'Follow-ups', yourAnswer: (at: string) => `Your answer · ${at}`,
+        noRequest: 'No linked request.', noRequestLoose: 'No linked request: this task has no mission.',
         modes: { answer: 'Answer', comment: 'Comment', say_now: 'Say now', relaunch: 'Relaunch' } as Record<'answer' | 'comment' | 'say_now' | 'relaunch', string>,
         placeholders: {
           answer: (who: string) => `Your answer to ${who}…`, comment: 'A note in the history: it wakes nobody…',

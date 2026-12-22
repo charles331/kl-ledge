@@ -1938,7 +1938,6 @@ export const fr = {
           question: 'Question', permission: 'Autorisation', team_choice: 'Choix d’équipe', blocked: 'Bloquée', held: 'Attente prévue', stalled: 'Sans activité',
           unclaimed: 'À prendre', working: 'En cours', delivered: 'Livré', denied: 'Refusée', canceled: 'Annulée'
         } as Record<'question' | 'permission' | 'team_choice' | 'blocked' | 'held' | 'stalled' | 'unclaimed' | 'working' | 'delivered' | 'denied' | 'canceled', string>,
-        step: (step: string) => `En cours · ${step}`,
         /** What the person last sent, in place of the kind until the agent resumes (#217; docs/mockups/ledge-missions-answer.html). */
         sentLabels: { answered: 'Réponse envoyée', allowed: 'Autorisé une fois', refused: 'Refusé', woken: 'Réveil envoyé', lifted: 'Attente levée' } as Record<'answered' | 'allowed' | 'refused' | 'woken' | 'lifted', string>,
         resuming: (who: string) => `En attente de la reprise ${deName(who)}.`, silentLine: (who: string) => `${who} ne donne plus signe d’activité.`, notStarted: (who: string) => `${who} n’a pas encore commencé.`,
@@ -1953,10 +1952,26 @@ export const fr = {
         acts: { waits: 't’attend', works: 'travaille', prompt: 'à l’invite', waiting: 'en attente', silent: 'sans activité', ended: 'terminé' },
         details: 'Détails ›', updates: (n: number) => `${n} ${n > 1 ? 'nouveautés' : 'nouveauté'}`,
         drawer: (title: string) => `Carte : ${title}`, close: 'Fermer',
-        tabs: { thread: 'Fil', proofs: 'Preuves', history: 'Historique' },
+        tabs: { activity: 'Activité', deliverables: 'Livrables', request: 'Demande' }, tabsLabel: 'Détails',
+        lead: (who: string) => `Responsable · ${who}`, looseBy: (who: string) => `Sans mission · créée par ${who}`,
         loading: 'Chargement…', you: 'toi',
-        noThread: 'Rien dans le fil pour l’instant.', noProofs: 'Aucune preuve pour l’instant.', noHistory: 'Aucun passage de main pour l’instant.',
-        proofKinds: { branch: 'Branche', pr: 'PR', ci: 'CI', review: 'Revue', evidence: 'Preuve' } as Record<'branch' | 'pr' | 'ci' | 'review' | 'evidence', string>,
+        now: 'En ce moment', history: 'Historique', noHistory: 'Rien dans l’historique pour l’instant.',
+        /** One line of « Historique » each. */
+        events: {
+          gave: (who: string, title: string, to: string) => `${who} confie « ${title} » à ${to}.`, youGave: (title: string, to: string) => `Tu confies « ${title} » à ${to}.`,
+          handedOn: (who: string, title: string) => `${who} confie « ${title} ».`, youHandedOn: (title: string) => `Tu confies « ${title} ».`,
+          made: (who: string, to: string) => `${who} crée la tâche pour ${to}.`, youMade: (to: string) => `Tu crées la tâche pour ${to}.`,
+          asks: (who: string, question: string) => `${who} te demande : « ${question} »`, answered: (text: string) => `Tu réponds : « ${text} ».`,
+          said: (who: string, text: string) => `${who} : ${text}`
+        },
+        allTasks: (n: number) => `Voir toutes les tâches (${n})`, hideTasks: 'Masquer les tâches',
+        taskGroups: { mine: 'À toi', running: 'En cours', waiting: 'En attente', done: 'Terminées', canceled: 'Annulées' } as Record<'mine' | 'running' | 'waiting' | 'done' | 'canceled', string>,
+        outs: { pr: 'Pull request', checks: 'Vérifications', branch: 'Branche', evidence: 'Preuve' } as Record<'pr' | 'checks' | 'branch' | 'evidence', string>, noOuts: 'Aucun livrable pour l’instant.',
+        proofStates: { open: 'Ouverte, pas encore fusionnée', merged: 'Fusionnée', closed: 'Fermée sans fusion', passed: 'Passée', failed: 'Échouée', unverified: 'non vérifié' } as Record<'open' | 'merged' | 'closed' | 'passed' | 'failed' | 'unverified', string>,
+        pr: (label: string) => `PR ${label}`, checks: { ci: 'CI', review: 'Revue' } as Record<'ci' | 'review', string>,
+        checkStates: { ci: { passed: 'CI verte', failed: 'CI rouge' }, review: { passed: 'Revue approuvée', failed: 'Revue non approuvée' } } as Record<'ci' | 'review', Record<'passed' | 'failed', string>>,
+        firstRequest: 'Demande initiale', followups: 'Compléments', yourAnswer: (at: string) => `Ta réponse · ${at}`,
+        noRequest: 'Aucune demande liée.', noRequestLoose: 'Aucune demande liée : cette tâche n’a pas de mission.',
         modes: { answer: 'Répondre', comment: 'Commenter', say_now: 'Dire maintenant', relaunch: 'Relancer' } as Record<'answer' | 'comment' | 'say_now' | 'relaunch', string>,
         placeholders: {
           answer: (who: string) => `Ta réponse à ${who}…`, comment: 'Une note dans l’historique : elle ne réveille personne…',

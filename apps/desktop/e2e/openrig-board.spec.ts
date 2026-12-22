@@ -61,7 +61,7 @@ for (const size of [{ width: 820, height: 580 }, { width: 1280, height: 720 }, {
       await cardOf(page, 'Watcher de dossier').click();
       await expect(drawer(page)).toBeVisible();
       // The thread keeps a few lines: the drawer scrolls rather than squeezing it.
-      expect((await drawer(page).locator('.orb-scroll').boundingBox())!.height).toBeGreaterThanOrEqual(138);
+      expect((await drawer(page).getByRole('tabpanel').boundingBox())!.height).toBeGreaterThanOrEqual(138);
       // The drawer's close cross sits in the middle of its button.
       const x = drawer(page).getByRole('button', { name: 'Fermer' });
       const off = await x.evaluate(b => {
@@ -118,13 +118,13 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(cardOf(page, 'Spec du lot 1')).toHaveCount(1);
   });
 
-  test(`${theme}: the drawer — Fil with the ask, Preuves, Historique, the four reply modes`, async ({ page }) => {
+  test(`${theme}: the panel — the ask above Activité, Livrables and Demande, the four reply modes`, async ({ page }) => {
     const daemon = await boot(page, { theme });
     await cardOf(page, 'Miniatures au premier scan').click();
     await expect(drawer(page)).toContainText('Relu. 10 000 photos');
     await expect(drawer(page).getByRole('button', { name: /Fusionner/ })).toBeVisible();
     expect(daemon.received.filter(m => m.type === 'openrig.card').map(m => (m as { id: string }).id)).toEqual(['h1']);
-    await shot(page, page.locator('.ide-orp-main'), `drawer-thread-${theme}`);
+    await shot(page, page.locator('.ide-orp-main'), `panel-board-${theme}`);
     for (const mode of ['Commenter', 'Dire maintenant', 'Relancer', 'Répondre'] as const) {
       await drawer(page).getByRole('radio', { name: mode }).click();
       await shot(page, drawer(page).locator('.orb-composer'), `mode-${mode.replace(/ /g, '-')}-${theme}`);
@@ -137,13 +137,17 @@ for (const theme of ['dark', 'light'] as const) {
     await drawer(page).getByRole('button', { name: 'Envoyer' }).click();
     await expect.poll(() => daemon.received.filter(m => m.type === 'openrig.note')).toEqual([expect.objectContaining({ qitemId: 'h1', mode: 'comment' })]);
     await expect(drawer(page).getByRole('status').last()).toHaveText('Envoyé.');
-    await drawer(page).getByRole('tab', { name: 'Preuves' }).click();
-    await expect(drawer(page)).toContainText('PR #12');
-    await shot(page, drawer(page), `drawer-proofs-${theme}`);
-    await drawer(page).getByRole('tab', { name: 'Historique' }).click();
-    await expect(drawer(page)).toContainText('orch-lead@hold-dev');
-    await shot(page, drawer(page), `drawer-history-${theme}`);
+    // The comment's draft is one field for the three tabs.
+    await drawer(page).getByRole('textbox').last().fill('Un brouillon');
+    await drawer(page).getByRole('tab', { name: 'Activité' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(drawer(page).getByRole('tab', { name: 'Livrables' })).toBeFocused();
+    await expect(drawer(page).getByRole('tabpanel')).toContainText('PR #12 · Ouverte, pas encore fusionnée');
+    await shot(page, drawer(page), `panel-focus-tab-${theme}`);
+    await expect(drawer(page).getByRole('textbox').last()).toHaveValue('Un brouillon');
     await page.keyboard.press('Escape');
+    await expect(drawer(page)).toHaveCount(0);
+    await expect(cardOf(page, 'Miniatures au premier scan').getByRole('button', { name: /^Détails/ })).toBeFocused();
   });
 
   test(`${theme}: a dropped card — « Réveiller », « Réassigner… » with its seat`, async ({ page }) => {
@@ -204,6 +208,39 @@ for (const theme of ['dark', 'light'] as const) {
     await gate.getByRole('button', { name: 'Confirmer le redémarrage' }).click();
     await expect.poll(() => daemon.received.filter(m => m.type === 'openrig.gate.setup')).toEqual([expect.objectContaining({ step: 'restart' })]);
     expect(daemon.received.filter(m => m.type === 'openrig.act')).toEqual([]);
+  });
+}
+
+// #217: the panel's three tabs (docs/mockups/ledge-missions-answer.html), whole, at both widths.
+for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820]) {
+  test(`${theme}, ${width} px: the panel of a mission, of a permission, of a loose task, of a silent agent`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 820 ? 900 : 1080 });
+    await boot(page, { theme });
+    const p = drawer(page), at = (name: string) => shot(page, p, `panel-${name}-${width}-${theme}`);
+    const tab = (name: string) => p.getByRole('tab', { name }).click();
+    await cardOf(page, 'Miniatures au premier scan').getByRole('button', { name: /^Détails/ }).click();
+    await expect(p.locator('.orb-crumb')).toHaveText('Missions›Question');
+    await expect(p).toContainText('Responsable · orch-lead');
+    await expect(p.locator('.orb-doing')).toContainText('Tester sur un dossier de 10 000 photos');
+    await at('mission-activite');
+    await p.getByRole('button', { name: 'Voir toutes les tâches (5)' }).click();
+    await p.getByRole('button', { name: /^Relire et fusionner/ }).click();
+    await p.getByRole('button', { name: /^Écrire la page d’aide/ }).click();
+    await p.getByRole('button', { name: 'Masquer les tâches' }).evaluate(e => e.scrollIntoView({ block: 'start' }));
+    await at('mission-taches');
+    // Nothing runs past the panel's side.
+    expect(await p.getByRole('tabpanel').evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    await tab('Livrables');
+    await at('mission-livrables');
+    await tab('Demande');
+    await at('mission-demande');
+    await p.getByRole('button', { name: 'Fermer' }).click();
+    for (const [title, name] of [['Libellé du bouton voix', 'permission'], ['Export CSV des rapports', 'question-seule'], ['Relire le format du fichier CSV', 'sans-mission'], ['Doc d’installation à jour', 'ancien-daemon'], ['Migration des jetons', 'attente'], ['Nom du fichier exporté', 'envoye']] as const) {
+      await cardOf(page, title).getByRole('button', { name: /^Détails/ }).click();
+      await expect(p.getByRole('tab', { name: 'Activité' })).toHaveAttribute('aria-selected', 'true');
+      await at(name);
+      await p.getByRole('button', { name: 'Fermer' }).click();
+    }
   });
 }
 
