@@ -21,6 +21,8 @@ const CAPTURE_MAX = 64 * 1024;
 const READ_MS = 30_000, SET_MS = 30_000;
 /** Longer than `rig`'s own wait for these (60 s and 120 s), so that it is the one to say what is not known. */
 const SEND_MS = 75_000, MOVE_MS = 90_000, SNAPSHOT_MS = 120_000, LAUNCH_MS = 150_000;
+/** How long, and how often, a seat just launched that seems to wait for someone is read again: OpenRig checks its terminals every 5 s. */
+const SETTLE_MS = 10_000, SETTLE_EVERY_MS = 1000;
 /** The lists of tasks kept for the stop that may follow; an older one is asked for again. */
 const PLANS_MAX = 20;
 /** Rows of a seat that are no work: OpenRig's notice that its team is up, and its alert about the seat's own prompt. Their stay holds nothing back. */
@@ -88,8 +90,9 @@ interface Seat { rigId: string; logicalId: string; session: string; runtime: str
 export function createSeats(deps: {
   /** `rig` as the person: no seat in its environment. */ run: RigRun; http: RigHttp; state(): Promise<OpenRigState>;
   /** Under the lock of OpenRig's actions; null when one runs. */ exclusive<T>(work: () => Promise<T>): Promise<T | null>; now?: () => number;
+  /** Waits between two reads of a seat just launched, for tests. */ sleep?: (ms: number) => Promise<void>;
 }): SeatsService {
-  const now = deps.now ?? Date.now;
+  const now = deps.now ?? Date.now, sleep = deps.sleep ?? ((ms: number) => new Promise<void>(res => { setTimeout(res, ms); }));
   const plans = new Map<string, Plan>();
 
   const no = (reason: SeatReason, more: Partial<SeatAnswer> = {}): SeatAnswer => ({ ok: false, reason, ...more });
@@ -224,13 +227,20 @@ export function createSeats(deps: {
     if (!went.ok) return { ...went, ...ready.stopped };
     const got = await stop(s, ready);
     // OpenRig has no single command for both: a task that came in between waits on a seat that is now stopped.
-    const late = got.ok ? (await rows(s) ?? []).filter(t => !held.seen.has(t.id)) : [];
+    const late = got.stopped ? (await rows(s) ?? []).filter(t => !held.seen.has(t.id)) : [];
     return { ...got, tasks: went.tasks, ...(held.reminders.length ? { reminders: held.reminders } : {}), ...(late.length ? { late } : {}) };
   }
 
   /** A launch OpenRig calls done: true only once the seat, read again, does not say otherwise. */
   async function landed(s: Seat, more: Partial<SeatAnswer>): Promise<SeatAnswer> {
-    const l = await look(s);
+    let l = await look(s);
+    // What runs in a terminal is checked by OpenRig every few seconds: its last check may be of before the launch, and an agent wrongly said
+    // to wait could be started afresh for nothing. So the seat is read again, past the next check.
+    for (const until = now() + SETTLE_MS; 'attention' in l && l.attention && now() < until;) {
+      await sleep(SETTLE_EVERY_MS);
+      const again = await look(s);
+      if ('live' in again) l = again;
+    }
     if ('reason' in l) return { ok: true, ...more };
     if (l.attention) return no('attention', more);
     return l.stopped.stopped ? no('failed', l.stopped) : { ok: true, ...l.stopped, ...more };

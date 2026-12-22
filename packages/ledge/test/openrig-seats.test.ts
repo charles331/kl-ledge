@@ -27,6 +27,8 @@ const PROMPT = { startup: 'attention_required', lifecycle: 'attention_required' 
 function machine(over: { rig?: Record<string, Out | (() => Out)>; stop?: () => { status: number; json: unknown }; precondition?: { status: number; json: unknown }; busy?: boolean; origin?: string } & Partial<Status> = {}) {
   const calls: string[][] = [], posts: unknown[] = [], order: string[] = [], plans: Array<{ path: string; text: string }> = [], seat: Partial<Status> & { status: string | null } = { status: 'running', startup: over.startup, lifecycle: over.lifecycle, liveness: over.liveness, guard: over.guard, queue: over.queue };
   let locked = false;
+  /** The clock moves only when the service waits; `onWait` is what OpenRig does meanwhile. */
+  const clock = { at: 1234, onWait: () => {} };
   const answers: Record<string, Out | (() => Out)> = {
     'seat move-work --dry-run': say(dryRun([member('q1', undefined, 'in-progress'), member('q2')])), 'seat move-work': say(moved(['q1', 'q2'])),
     'snapshot': { code: 0, stdout: 'Snapshot created: snap1\n', stderr: '' }, 'seat set-model': say({ ok: true, changed: true }),
@@ -38,7 +40,7 @@ function machine(over: { rig?: Record<string, Out | (() => Out)>; stop?: () => {
     { id: 'rig1', name: 'team', nodes: [node(SEAT), node(LEAD, 'codex', 'pilot.lead')] }, { id: 'rig2', name: 'other', nodes: [node('dev-back@other'), node('human@other', 'terminal', 'op.human')] }
   ] } as unknown as OpenRigState;
   const seats = createSeats({
-    now: () => 1234, state: async () => state,
+    now: () => clock.at, sleep: async ms => { clock.at += ms; clock.onWait(); }, state: async () => state,
     exclusive: async work => { if (over.busy || locked) return null; locked = true; try { return await work(); } finally { locked = false; } },
     run: async args => {
       calls.push(args);
@@ -65,7 +67,7 @@ function machine(over: { rig?: Record<string, Out | (() => Out)>; stop?: () => {
       return { status: 404, json: undefined };
     }
   });
-  return { seats, calls, posts, order, plans, seat, ask: (a: SeatAsk, name = SEAT) => seats.ask(name, a) };
+  return { seats, calls, posts, order, plans, seat, clock, ask: (a: SeatAsk, name = SEAT) => seats.ask(name, a) };
 }
 const PERSON = ['--operator', 'ledge@external', '--json'];
 const reasonOf = (args: string[]) => args[args.indexOf('--reason') + 1]!;
@@ -281,6 +283,38 @@ describe('#164 an agent that does not work is never said to run', () => {
     expect(await m.ask({ kind: 'stop', tasks: 'leave' })).toEqual({ ok: false, reason: 'changed' });
   });
 
+  // OpenRig checks what runs in a terminal every 5 s: right after a launch, its last check may be of before it.
+  const STALE = { ...PROMPT, liveness: { state: 'not_verified', reason: 'shell_foreground', command: 'bash', observedAt: 'before' } }, FINE = { startup: 'ready', lifecycle: 'running', liveness: undefined };
+  const done: Array<[SeatAsk, string, Out, object]> = [
+    [{ kind: 'launch' }, 'launch', say({ ok: true, launched: [{ logicalId: 'dev.back', status: 'resumed' }] }), { conversation: 'same' }],
+    [{ kind: 'model', model: 'm', when: 'now' }, 'launch', say({ ok: true, launched: [{ logicalId: 'dev.back', status: 'resumed' }] }), { conversation: 'same' }],
+    [{ kind: 'fresh', recap: true }, 'seat launch', say({ ok: true, recap: 'consumed' }), { conversation: 'new', recap: 'given' }]
+  ];
+  it.each(done)('a good launch is not judged on a check of before it: $kind', async (a, verb, out, more) => {
+    const m = machine({ rig: { [verb]: () => { Object.assign(m.seat, { status: 'running', ...STALE }); return out; } } });
+    m.clock.onWait = () => { if (m.clock.at - 1234 >= 6000) Object.assign(m.seat, FINE); };
+    expect(await m.ask(a)).toEqual({ ok: true, stopped: false, ...more });
+    expect(m.clock.at - 1234).toBeLessThan(8000); // it stops at the first good read
+  });
+  it.each(done)('and one that still waits after 10 s does wait: $kind', async (a, verb, out, more) => {
+    const m = machine({ rig: { [verb]: () => { Object.assign(m.seat, { status: 'running', ...STALE }); return out; } } });
+    expect(await m.ask(a)).toEqual({ ok: false, reason: 'attention', ...more });
+    expect(m.clock.at - 1234).toBeGreaterThanOrEqual(10_000); expect(m.clock.at - 1234).toBeLessThan(13_000);
+  });
+  it('a seat that reads well, or a launch OpenRig itself says waits, is not waited for', async () => {
+    const well = machine();
+    await well.ask({ kind: 'launch' });
+    expect(well.clock.at).toBe(1234);
+    const waits = machine({ ...PROMPT, rig: { launch: refused('Claude is waiting at its resume selection prompt.') } });
+    expect(await waits.ask({ kind: 'launch' })).toEqual({ ok: false, reason: 'attention' });
+    expect(waits.clock.at).toBe(1234);
+  });
+  it('a seat that stops while it is read again is said stopped', async () => {
+    const m = machine({ ...PROMPT, rig: { launch: done[0]![2] } });
+    m.clock.onWait = () => { m.seat.status = 'exited'; };
+    expect(await m.ask({ kind: 'launch' })).toEqual({ ok: false, reason: 'failed', stopped: true });
+  });
+
   it.each([['resumed', 'same'], ['fresh', 'new'], ['fresh-primed', 'new'], ['rebuilt', 'new'], ['operator_recovered', undefined]])('a launch that ends `%s`: conversation %s', async (status, conversation) => {
     const m = machine({ rig: { launch: () => { m.seat.status = 'running'; return say({ ok: true, launched: [{ logicalId: 'pilot.lead', status: 'resumed' }, { logicalId: 'dev.back', status }] }); } } });
     expect(await m.ask({ kind: 'launch' })).toEqual({ ok: true, stopped: false, ...(conversation ? { conversation } : {}) });
@@ -323,6 +357,10 @@ describe('#164 what a stop leaves behind', () => {
     const notice = { qitemId: 'n1', state: 'pending', summary: 'Roster ready' };
     const m = machine({ queue: [{ qitemId: 'q1', state: 'in-progress', summary: 'Fix the login' }, notice], stop: () => { Object.assign(m.seat, { status: 'exited', queue: [notice, { qitemId: 'q7', state: 'pending', summary: 'One more' }] }); return { status: 200, json: { ok: true } }; } });
     expect(await m.ask({ kind: 'stop', tasks: await planned(m) })).toMatchObject({ ok: true, stopped: true, late: [{ id: 'q7', title: 'One more', claimed: false }] });
+  });
+  it('and named too when the agent ended by itself before the stop', async () => {
+    const m = machine({ stop: () => { Object.assign(m.seat, { status: 'exited', queue: [{ qitemId: 'q7', state: 'pending', summary: 'One more' }] }); return { status: 409, json: { ok: false, code: 'session_not_live' } }; } });
+    expect(await m.ask({ kind: 'stop', tasks: await planned(m) })).toMatchObject({ ok: false, reason: 'not_live', stopped: true, late: [{ id: 'q7' }] });
   });
 });
 
