@@ -1,5 +1,5 @@
 import { roleOf } from '@ledge/protocol';
-import type { OpenRigLaunched, OpenRigState, Rig, RigPolicy, RigSeat, RigSeatPermission, RoleSummary, Session, SpecDetail, SpecEntry, SpecGroup } from '@ledge/protocol';
+import type { OpenRigLaunched, OpenRigState, Rig, RigPolicy, RigSeat, RigSeatPermission, RoleSummary, Session, SpecCheck, SpecDetail, SpecEntry, SpecGroup } from '@ledge/protocol';
 import { builtinOf, isRunning } from '../../../openrig/model';
 import { tilde } from '../../../openrig/roles/model';
 
@@ -20,6 +20,8 @@ const dirOf = (path: string): string => path.slice(0, path.lastIndexOf('/')) || 
 
 /** Where a spec lives: its folder when its file is that folder's `rig.yaml`, else the file. */
 export const sourceDir = (path: string): string => tilde(/^rig\.ya?ml$/.test(fileOf(path)) ? dirOf(path) : path);
+/** Whether a file is one of those OpenRig ships, in its own package. */
+export const isShipped = (path: string): boolean => /\/@openrig\/cli\/(.+\/)?specs\//.test(path);
 /** A repository's spec from its project's folder: only that folder's `openrig/` is looked in. */
 export const repoFile = (path: string): string => `openrig/${fileOf(path)}`;
 
@@ -110,8 +112,8 @@ export function accessOfSeat(p: RigSeatPermission | undefined): Access | null {
     // Named in OpenRig's sentence only, as the member's is.
     case 'rig_policy': return accessOfSpec(/from the rig's policy (builtin:[a-z]+|none)\b/.exec(p.summary ?? '')?.[1]);
     case 'explicit': return p.mode === 'full_bypass' || p.mode === 'bypassPermissions' ? 'yolo' : p.mode === 'auto' ? 'auto' : p.mode === 'floor' ? 'none' : null;
-    // A new team's default may be Claude's own auto mode: whether that differs from a policy is not known.
-    case 'team_default': case 'floor': return p.mode === 'auto' ? null : 'none';
+    // Another mode than OpenRig's floor (Claude's own auto mode…) is not known to differ from a policy.
+    case 'team_default': case 'floor': return p.mode === 'floor' ? 'none' : null;
     default: return null;
   }
 }
@@ -126,13 +128,19 @@ function formerAccess(set: Access, mode: string | undefined): Access | null {
   return mode === 'bypassPermissions' && set !== 'yolo' ? 'yolo' : null;
 }
 
+/** Whether every seat of a rig came with it: the rig is listed all the same when OpenRig did not give its seats, or not all. */
+export const seatsRead = (rig: Rig): 'all' | 'part' | 'none' =>
+  rig.nodes.length === 0 && (rig.seats > 0 || rig.running > 0) ? 'none' : rig.nodes.length < rig.seats ? 'part' : 'all';
+
 /** Which seat runs each member (`pod.member`), by its very id, then by role: `build-2` stands for `build` when that one is not there.
- *  `extra`: the seats left, one too many of a role or of a role the spec does not have. */
+ *  `extra`: the seats left, one too many of a role or of a role the spec does not have. When some seats were not read, none stands
+ *  for another, and only a role the spec does not have is one too many. */
 export function seatsOf(detail: SpecDetail, rig: Rig): { seats: ReadonlyMap<string, RigSeat>; extra: string[] } {
   const ids = detail.pods.flatMap(p => p.members.map(m => `${p.id}.${m.id}`));
   const free = new Map(rig.nodes.map(n => [n.logicalId, n])), seats = new Map<string, RigSeat>();
   const take = (member: string, seat: RigSeat | undefined) => { if (seat) { seats.set(member, seat); free.delete(seat.logicalId); } };
   for (const id of ids) take(id, free.get(id));
+  if (seatsRead(rig) !== 'all') return { seats, extra: [...free.keys()].filter(seat => !ids.some(id => roleOf(id) === roleOf(seat))) };
   for (const id of ids) if (!seats.has(id)) take(id, [...free.values()].find(n => roleOf(n.logicalId) === roleOf(id)));
   return { seats, extra: [...free.keys()] };
 }
@@ -141,10 +149,10 @@ export function seatsOf(detail: SpecDetail, rig: Rig): { seats: ReadonlyMap<stri
  *  is one seat too many, whatever it runs. */
 export function gapsOf(detail: SpecDetail, rig: Rig | null, perms: readonly RigSeatPermission[] | null, live: Live = new Map()): Gap[] {
   if (!rig || !isRunning(rig)) return [];
-  const { seats, extra } = seatsOf(detail, rig), gaps: Gap[] = [];
+  const { seats, extra } = seatsOf(detail, rig), whole = seatsRead(rig) === 'all', gaps: Gap[] = [];
   for (const pod of detail.pods) for (const m of pod.members) {
     const id = `${pod.id}.${m.id}`, seat = seats.get(id);
-    if (!seat) { gaps.push({ kind: 'missing', member: id }); continue; }
+    if (!seat) { if (whole) gaps.push({ kind: 'missing', member: id }); continue; }
     const at = { member: id, seat: seat.logicalId }, now = live.get(seat.session);
     if (m.model && seat.model) {
       if (differ(m.model, seat.model)) gaps.push({ kind: 'model', ...at, spec: m.model, running: seat.model });
@@ -208,3 +216,10 @@ export function recordedPlan(d: SpecDetail): Checked | null {
 }
 /** Whether the file has changed since a check: what was said is no longer said of it. */
 export const isStale = (c: Checked, entry: SpecEntry): boolean => c.mtime !== entry.mtime;
+
+/** What OpenRig says of the file as it is now: `ready` only by its plan, `refused` by its plan or its validation. */
+export type Verdict = 'ready' | 'refused' | 'unknown';
+export function verdictOf(entry: SpecEntry, valid: SpecCheck | undefined, done: Checked | null): Verdict {
+  const plan = done && !isStale(done, entry) ? done.plan.verdict : 'unknown';
+  return (valid && !valid.ok) || plan === 'refused' ? 'refused' : plan;
+}

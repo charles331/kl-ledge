@@ -11,7 +11,7 @@ import { useOnScreen } from '../onScreen';
 import { DAEMON, prefAction, type DaemonPrefs } from '../prefs';
 import { Check } from './Check';
 import { Composition } from './Composition';
-import { groupSpecs, recordedPlan, repoFile, sourceDir, teamOf, type Gap } from './model';
+import { groupSpecs, recordedPlan, isShipped, repoFile, sourceDir, teamOf, verdictOf, type Gap, type Verdict } from './model';
 import { usePlan, useSpecList, useSpecReading } from './reading';
 import { SpecList } from './SpecList';
 import { Broken, Yaml } from './Yaml';
@@ -20,11 +20,11 @@ import '../../../styles/ide-openrig-specs.css';
 
 type TabId = 'composition' | 'yaml' | 'roles' | 'check';
 
-/** What the next tasks put in the screen: its buttons, « Rôles », an agent's own page, and what an older Ledge shows instead. */
+/** What the next tasks put in the screen, with what OpenRig says of the file as it is now (`checked`): its buttons, « Rôles », an agent's own page, and what an older Ledge shows instead. */
 export interface SpecSlots {
   /** Beside « Specs » (« + Nouvelle »). */ list?: ReactNode;
-  /** Beside the spec's name (« Dupliquer… », « Lancer… »); no detail when it was not read. */ head?(entry: SpecEntry, detail: SpecDetail | null): ReactNode;
-  /** In the bar of the gaps (« Aligner… »). */ align?(detail: SpecDetail, gaps: Gap[]): ReactNode;
+  /** Beside the spec's name (« Dupliquer… », « Lancer… »); no detail when it was not read. */ head?(entry: SpecEntry, detail: SpecDetail | null, checked: Verdict): ReactNode;
+  /** In the bar of the gaps (« Aligner… »). */ align?(detail: SpecDetail, gaps: Gap[], checked: Verdict): ReactNode;
   roles?(detail: SpecDetail): ReactNode;
   agent?(detail: SpecDetail): ReactNode;
   outdated?: ReactNode;
@@ -79,6 +79,7 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
   const reloadPerms = perms.reload, seen = useRef(onScreen);
   useEffect(() => { if (onScreen && !seen.current) reloadPerms(); seen.current = onScreen; }, [onScreen, reloadPerms]);
   const plan = usePlan(client, machine, detail);
+  const done = detail ? plan.done ?? recordedPlan(detail) : null, checked: Verdict = detail ? verdictOf(detail.entry, read.valid, done) : 'unknown';
 
   const pending = view.pending !== null && view.pending !== undefined;
   const start = <button type="button" className="ide-orp-btn pri" disabled={pending} onClick={() => view.act(prefAction(DAEMON, 'start', prefs))}>{c.start}</button>;
@@ -112,12 +113,12 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
   function main(entry: SpecEntry): JSX.Element {
     const about = detail?.entry ?? entry;
     const source = about.group === 'repo' ? c.source.repo(about.project ?? '', repoFile(about.path)) : about.group === 'builtin' ? c.source.builtin
-      : about.group === 'ledge' ? c.source.ledge : about.group === 'agent' ? c.source.agent(tilde(about.path)) : sourceDir(about.path);
+      : about.group === 'ledge' ? c.source.ledge : about.group === 'agent' ? isShipped(about.path) ? c.source.agentShipped : c.source.agent(tilde(about.path)) : sourceDir(about.path);
     const lost = gone ? <div className="inf-bar" role="status"><span>{c.gone}</span></div>
       : read.error && read.error !== 'offline' ? <div className={cls('inf-bar', !detail && 'bad')} role="status"><span><b>{c.readFailed}</b> {detail ? c.readOld : c.readAgain}</span></div> : null;
     return (
       <>
-        <div className="spc-head"><h3>{about.name}</h3><span className="inf-pill spc-src" title={about.path}>{source}</span><span className="ide-orp-sp" />{slots.head?.(about, detail)}</div>
+        <div className="spc-head"><h3 title={about.name}>{about.name}</h3><span className="inf-pill spc-src" title={about.path}>{source}</span><span className="ide-orp-sp" />{slots.head?.(about, detail, checked)}</div>
         {detail && !about.unreadable && about.group !== 'agent' ? tabs(detail, lost)
           : <div className="spc-body">{lost}{!detail ? !lost && !offline && <p className="spc-note" role="status">{c.reading}</p>
             : about.unreadable ? <Broken entry={about} yaml={detail.yaml} /> : slots.agent?.(detail) ?? <Yaml text={detail.yaml} />}</div>}
@@ -146,11 +147,11 @@ export function SpecsView({ client, machines, machine, view, prefs, sessions, ro
           {on === 'composition' ? <>
             {stopped && <div className="inf-bar"><i className="ide-orp-dot off" aria-hidden="true" /><span>{c.stopped}</span>{start}</div>}
             {!installed && <div className="inf-bar"><span>{c.absent}</span><button type="button" className="ide-orp-btn" onClick={() => openUrl(OPENRIG_INSTALL_URL)}>{t.openrig.howToInstall}</button></div>}
-            <Composition detail={detail} machine={machine} team={team} sessions={sessions} roles={roles} perms={perms.status === 'ready' && !perms.error ? perms.seats : null} permsFailed={!!perms.error}
-              {...(slots.align ? { align: (gaps: Gap[]) => slots.align!(detail, gaps) } : {})} />
+            <Composition detail={detail} machine={machine} team={team} sessions={sessions} roles={roles} perms={perms.status === 'ready' && !perms.error ? perms.seats : null} permsFailed={perms.error ? 'all' : perms.seats.some(s => s.error) ? 'some' : null}
+              {...(slots.align ? { align: (gaps: Gap[]) => slots.align!(detail, gaps, checked) } : {})} />
           </> : on === 'yaml' ? <Yaml text={detail.yaml} />
             : on === 'roles' ? slots.roles?.(detail)
-            : <Check detail={detail} team={team} ready={ready} {...(read.valid ? { valid: read.valid } : {})} done={plan.done ?? recordedPlan(detail)} running={plan.running} onRun={plan.run} />}
+            : <Check detail={detail} team={team} ready={ready} {...(read.valid ? { valid: read.valid } : {})} {...(read.unchecked ? { unchecked: read.unchecked } : {})} done={done} running={plan.running} onRun={plan.run} />}
         </div>
       </>
     );

@@ -19,9 +19,11 @@ const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 const settle = () => wait(0);
 
 function fake() {
-  const listeners = new Set<(m: ServerMessage) => void>(), sent: ClientMessage[] = [];
+  const listeners = new Set<(m: ServerMessage) => void>(), statuses = new Set<(s: DaemonStatus) => void>(), sent: ClientMessage[] = [];
+  let status: DaemonStatus = 'open';
+  const set = (s: DaemonStatus) => act(() => { status = s; [...statuses].forEach(f => f(s)); });
   const client = {
-    send: (m: ClientMessage) => { sent.push(m); }, status: (): DaemonStatus => 'open', onStatus: () => () => {},
+    send: (m: ClientMessage) => { sent.push(m); }, status: () => status, onStatus: (f: (s: DaemonStatus) => void) => { statuses.add(f); return () => { statuses.delete(f); }; },
     onMessage: (f: (m: ServerMessage) => void) => { listeners.add(f); return () => { listeners.delete(f); }; }
   } as unknown as DaemonClient;
   type Ask = { requestId: string; id: string } & Record<string, unknown>;
@@ -33,7 +35,7 @@ function fake() {
   };
   const launched = answer('openrig.launch', 'openrig.launched');
   return {
-    client, all, listeners,
+    client, all, listeners, set,
     list: answer('openrig.specList', 'openrig.specListed'), detail: answer('openrig.specDetail', 'openrig.specDetailed'), validated: answer('openrig.specValidate', 'openrig.specValidated'),
     perms: answer('openrig.permissions', 'openrig.permissionList'),
     planned: (o: Partial<OpenRigLaunched>, machineId = 'local', asked?: Ask) => launched({ ok: true, plan: true, commands: [], ...o }, machineId, asked)
@@ -219,6 +221,22 @@ describe('composition', () => {
     expect(panel()).not.toHaveTextContent('écart');
     expect(names()).not.toHaveTextContent('en marche');
   });
+  it('seats that OpenRig did not give are not told absent', async () => {
+    const x = await opened({ state: state({ rigs: [rig({ nodes: [] })] }) });
+    expect(panel()).toHaveTextContent('Ledge n’a pas pu lire les sièges de l’équipe : ils ne sont pas comparés.');
+    expect(panel()).not.toHaveTextContent(/écart|absent/);
+    await x.again({ state: state({ rigs: [rig({ nodes: SEATS.slice(0, 3) })] }) });
+    expect(panel()).toHaveTextContent('Ledge n’a pas pu lire tous les sièges de l’équipe : ceux qui manquent ne sont pas comparés.');
+    expect(panel()).toHaveTextContent('1 écart avec ce qui tourne. Dev back a un autre modèle.');
+  });
+  it('one seat’s access that could not be read is said, the others compared', async () => {
+    const x = mount();
+    await x.f.list({ list: list() });
+    await x.f.detail({ detail: TEAM });
+    await x.f.perms({ rig: 'ledge-dev', seats: [{ ...PERMS[0]!, policySource: undefined, policy: undefined, error: 'failed' }, ...PERMS.slice(1)] });
+    expect(panel()).toHaveTextContent('2 écarts avec ce qui tourne.');
+    expect(panel()).toHaveTextContent('Ledge n’a pas pu lire les accès de certains sièges : ils ne sont pas comparés.');
+  });
   it('an access that could not be read is said, not taken for the same', async () => {
     const x = mount();
     await x.f.list({ list: list() });
@@ -226,6 +244,15 @@ describe('composition', () => {
     await x.f.perms({ rig: 'ledge-dev', seats: [], error: 'failed' });
     expect(panel()).toHaveTextContent('1 écart avec ce qui tourne. Dev back a un autre modèle.');
     expect(panel()).toHaveTextContent('Ledge n’a pas pu lire les accès de l’équipe : ils ne sont pas comparés.');
+  });
+  it('an agent of OpenRig’s own specs says so, another one its path', async () => {
+    const own = spec(20, 'qa', 'agent', { path: '/n/lib/node_modules/@openrig/cli/daemon/specs/agents/qa/agent.yaml' });
+    const x = mount();
+    await x.f.list({ list: list({ specs: [REPO, own, spec(21, 'mine', 'agent', { path: '/home/me/.openrig/specs/agents/mine/agent.yaml' })] }) });
+    await pick('qa');
+    expect(screen.getByText('agent livré avec OpenRig')).toBeInTheDocument();
+    await pick('mine');
+    expect(screen.getByText('agent · ~/.openrig/specs/agents/mine/agent.yaml')).toBeInTheDocument();
   });
   it('livree: read-only, nothing compared, « par défaut » where the spec says nothing', async () => {
     const x = await opened();
@@ -377,14 +404,64 @@ describe('verifier', () => {
     expect(panel()).toHaveTextContent('OpenRig refuse cette spec. 1 erreur.');
     expect(lines()).toEqual(['✕échoué : pods: required']);
   });
-  it('a validation without a verdict says nothing of the spec', async () => {
+  it('a validation without a verdict is said, says nothing of the spec, and is asked again when the machine is back', async () => {
     const x = mount();
     await x.f.list({ list: list() });
     await x.f.detail({ detail: TEAM });
-    await x.f.validated({ error: 'failed' });
+    await x.f.validated({ error: 'timeout' });
     await tab('Vérifier');
     expect(panel()).toHaveTextContent('Pas encore vérifiée.');
+    expect(panel()).toHaveTextContent('OpenRig n’a pas pu valider le fichier : OpenRig n’a pas répondu à temps.');
     expect(panel()).not.toHaveTextContent(/Spec valide|refuse/);
+    await wait(SPEC_POLL_MS);
+    await x.f.detail({ detail: TEAM });
+    expect(x.f.all('openrig.specValidate')).toHaveLength(1);
+    x.f.set('unreachable'); await settle();
+    x.f.set('open'); await settle();
+    await x.f.list({ list: list() });
+    expect(x.f.all('openrig.specValidate')).toHaveLength(2);
+    await x.f.validated({ check: VALID });
+    expect(panel()).toHaveTextContent('Spec valide');
+    expect(panel()).not.toHaveTextContent('n’a pas pu valider');
+  });
+  it('a check whose connection drops, or that nobody waits for any more, leaves nothing behind', async () => {
+    const x = await opened();
+    await tab('Vérifier');
+    const quiet = x.f.listeners.size;
+    await press('Vérifier');
+    expect(x.f.listeners.size).toBe(quiet + 1);
+    x.f.set('unreachable'); await settle();
+    x.f.set('open'); await settle();
+    await x.f.list({ list: list() });
+    await x.f.detail({ detail: TEAM });
+    expect(panel()).toHaveTextContent('La vérification n’a pas abouti.');
+    const now = x.f.listeners.size;
+    await press('Revérifier');
+    expect(x.f.listeners.size).toBe(now + 1);
+    x.r.unmount();
+    await wait(40_000); // less than a check's own limit
+    expect(x.f.listeners.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('a namesake from another file runs: « ce rig tourne déjà » all the same', async () => {
+    await opened({ state: state({ rigs: [rig({ specPath: '/elsewhere/rig.yaml' })] }) });
+    await tab('Vérifier');
+    expect(panel()).toHaveTextContent('À savoirce rig tourne déjà');
+  });
+  it('the slots are given the verdict: ready, refused, or unknown once the file has changed', async () => {
+    const x = await opened({ slots: { head: (_e, _d, checked) => <i data-testid="head">{checked}</i>, align: (_d, _g, checked) => <i data-testid="align">{checked}</i> } });
+    const said = () => screen.getByTestId('head').textContent;
+    expect(said()).toBe('unknown');
+    expect(screen.getByTestId('align')).toHaveTextContent('unknown');
+    await tab('Vérifier');
+    await press('Vérifier');
+    await x.f.planned(READY);
+    expect(said()).toBe('ready');
+    await wait(SPEC_POLL_MS);
+    await x.f.detail({ detail: { ...TEAM, entry: { ...REPO, mtime: 5000 } } });
+    expect(said()).toBe('unknown');
+    await x.f.validated({ check: { ...VALID, ok: false, errors: ['x'] } });
+    expect(said()).toBe('refused');
   });
   it('members in several folders: a launch puts them in one', async () => {
     await opened({}, { ...TEAM, folders: ['/home/me/ledge', '/home/me/site'] });

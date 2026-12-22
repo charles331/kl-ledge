@@ -5,13 +5,13 @@ import { sessionOfSeat } from '../../../openrig/model';
 import { tilde } from '../../../openrig/roles/model';
 import { cls } from '../../../shell/cls';
 import { runtimeName } from '../sections/Coordination';
-import { accessOfSpec, gapsOf, liveOf, seatsOf, shortModel, summaryOf, wider, type Access, type Gap, type Team } from './model';
+import { accessOfSpec, gapsOf, liveOf, seatsOf, seatsRead, shortModel, summaryOf, wider, type Access, type Gap, type Team } from './model';
 
 const SHORT: Record<string, string> = { 'claude-code': 'CC', codex: 'CX' };
 
 export interface CompositionProps {
   detail: SpecDetail; machine: string; team: Team | null; sessions: readonly Session[]; roles: readonly RoleSummary[];
-  /** The seats' access as OpenRig accounts for it; null until read, `permsFailed` when it was not. */ perms: readonly RigSeatPermission[] | null; permsFailed: boolean;
+  /** The seats' access as OpenRig accounts for it; null until read, `permsFailed` when it was not. */ perms: readonly RigSeatPermission[] | null; permsFailed: 'all' | 'some' | null;
   /** « Aligner… ». */ align?: (gaps: Gap[]) => ReactNode;
 }
 
@@ -48,7 +48,8 @@ export function Composition({ detail, machine, team, sessions, roles, perms, per
       {told.length > 0 && <div className="inf-bar"><span><b>{c.gaps(told.length)}</b> {told.map(phrase).join(c.join)}.</span>{align?.(gaps)}</div>}
       {team?.rig && !team.known && <p className="spc-note">{c.unknownOrigin(team.rig.name)}<code>{tilde(detail.entry.path)}</code></p>}
       {team && !team.rig && team.other && <p className="spc-note">{c.otherFile(team.other.name)}<code>{tilde(team.other.specPath ?? '')}</code></p>}
-      {rig && permsFailed && <p className="spc-note">{c.noAccess}</p>}
+      {rig && seatsRead(rig) !== 'all' && <p className="spc-note">{seatsRead(rig) === 'none' ? c.noSeats : c.someSeats}</p>}
+      {rig && permsFailed && <p className="spc-note">{permsFailed === 'all' ? c.noAccess : c.someAccess}</p>}
       {detail.pods.length === 0 && <p className="spc-note">{c.noMember}</p>}
       {detail.pods.map(pod => (
         <section key={pod.id} className="spc-pod">

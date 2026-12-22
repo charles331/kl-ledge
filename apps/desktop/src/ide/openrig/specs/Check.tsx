@@ -5,22 +5,22 @@ import { tilde } from '../../../openrig/roles/model';
 import { cls } from '../../../shell/cls';
 import { rigErrorText } from '../../rig/errors';
 import { useWhen } from '../infra/text';
-import { cwdOf, foldWarnings, isStale, repoFile, type Checked, type Team } from './model';
+import { cwdOf, foldWarnings, isStale, repoFile, verdictOf, type Checked, type Team } from './model';
 
 export interface CheckProps {
   detail: SpecDetail; team: Team | null; /** OpenRig runs: it must, to check. */ ready: boolean;
-  /** `rig spec validate` on the file as it is now. */ valid?: SpecCheck; /** The last `rig up --plan`. */ done: Checked | null; running: boolean; onRun(): void;
+  /** `rig spec validate` on the file as it is now. */ valid?: SpecCheck; /** Why there is none (a code). */ unchecked?: string; /** The last `rig up --plan`. */ done: Checked | null; running: boolean; onRun(): void;
 }
 
 /** « Vérifier »: whether OpenRig would launch the spec. Only what it reported is listed, and only its plan says « Prête à lancer ». */
-export function Check({ detail, team, ready, valid, done, running, onRun }: CheckProps): JSX.Element {
+export function Check({ detail, team, ready, valid, unchecked, done, running, onRun }: CheckProps): JSX.Element {
   const { t } = useI18n();
   const c = t.ide.openrigPage.specs, k = c.check;
   const when = useWhen();
   const at = done ? when(new Date(done.at).toISOString()) : '';
   const stale = !!done && isStale(done, detail.entry), plan = done && !stale ? done.plan : null;
   const invalid = valid && !valid.ok;
-  const refused = invalid || plan?.verdict === 'refused';
+  const refused = verdictOf(detail.entry, valid, done) === 'refused';
   const errors = [...new Set([...(plan?.verdict === 'refused' ? plan.errors : []), ...(invalid ? valid.errors : [])])];
   const warnings = foldWarnings([...new Set([...(plan?.warnings ?? []), ...(valid?.warnings ?? [])])]);
   const stageName = (s: string): string => k.stages[s] ?? s;
@@ -34,7 +34,7 @@ export function Check({ detail, team, ready, valid, done, running, onRun }: Chec
     : ['quiet', k.never, ready ? '' : k.off];
 
   const line = (key: string, mark: '✓' | '✕' | '○', what: ReactNode) => (
-    <li key={key} className={mark === '✓' ? 'ok' : mark === '✕' ? 'bad' : 'info'}><i aria-hidden="true">{mark}</i><span><span className="visually-hidden">{mark === '✓' ? k.ok : mark === '✕' ? k.bad : k.info} : </span>{what}</span></li>
+    <li key={key} className={mark === '✓' ? 'ok' : mark === '✕' ? 'bad' : 'info'}><i aria-hidden="true">{mark}</i><span><span className="visually-hidden">{mark === '✓' ? k.ok : mark === '✕' ? k.bad : k.info}</span>{what}</span></li>
   );
   const lines = [
     ...errors.map((e, i) => line(`e${i}`, '✕', e)),
@@ -47,7 +47,7 @@ export function Check({ detail, team, ready, valid, done, running, onRun }: Chec
   ];
 
   const { entry, pods, folders } = detail;
-  const know = [...(team?.rig ? [k.runs] : []), ...(folders.length > 1 ? [k.folders(folders.length)] : [])];
+  const know = [...(team?.rig || team?.other ? [k.runs] : []), ...(folders.length > 1 ? [k.folders(folders.length)] : [])];
   const file = entry.group === 'repo' ? repoFile(entry.path) : tilde(entry.path);
   return (
     <>
@@ -55,6 +55,7 @@ export function Check({ detail, team, ready, valid, done, running, onRun }: Chec
         <span><b>{title}</b>{text && ` ${text}`}</span>
         <button type="button" className="ide-orp-btn" disabled={running || !ready} title={ready ? undefined : k.off} onClick={onRun}>{done || running ? k.again : k.run}</button>
       </div>
+      {unchecked && ready && <p className="spc-note">{k.unchecked(why(unchecked))}</p>}
       <div className={cls('spc-check', refused && 'one')}>
         {lines.length > 0 && <section className="inf-card">{!refused && <header><h4>{k.title}</h4></header>}<ul className="spc-steps">{lines}</ul></section>}
         {!refused && (

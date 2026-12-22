@@ -1838,7 +1838,7 @@ export const en: Messages = {
         emptyTitle: 'No spec on this machine', nothingTitle: 'No spec to show for now', emptyText: 'A spec says which agents make a team. It shows here as soon as a file exists.',
         offlineText: 'The specs shown date from the last read.', offlineUnread: 'Its specs come back with the connection.',
         failedTitle: (machine: string) => `Ledge couldn’t read the specs of ${machine}.`, outdatedText: 'to show the specs. Update it to see them.',
-        source: { repo: (project: string, file: string) => (project ? `${project} repository · ${file}` : file), builtin: 'shipped with OpenRig · read-only', ledge: 'Ledge’s coordinator · read-only', agent: (path: string) => `agent · ${path}` },
+        source: { repo: (project: string, file: string) => (project ? `${project} repository · ${file}` : file), builtin: 'shipped with OpenRig · read-only', ledge: 'Ledge’s coordinator · read-only', agentShipped: 'agent shipped with OpenRig', agent: (path: string) => `agent · ${path}` },
         tabsLabel: 'What the spec shows', tabs: { composition: 'Composition', yaml: 'YAML', roles: 'Roles', check: 'Check' } as Record<'composition' | 'yaml' | 'roles' | 'check', string>,
         reading: 'Reading…', readFailed: 'Can’t be read.', readAgain: 'Ledge tries again while this spec is shown.', readOld: 'What follows dates from the last read.', gone: 'This spec is no longer in the list.',
         broken: {
@@ -1854,14 +1854,16 @@ export const en: Messages = {
         },
         runsOn: (model: string) => `runs on ${model}`, runsIn: (access: string) => `runs in ${access}`, notRunning: 'missing from the running team',
         nextResume: 'at its next resume', defaultAccess: 'default access', join: '; ', unknownOrigin: (rig: string) => `Ledge doesn’t know which file the team ${rig} comes from. It is compared to `,
-        otherFile: (rig: string) => `A team ${rig} is running, but it comes from another file: `, noAccess: 'Ledge couldn’t read the team’s access: it isn’t compared.',
+        otherFile: (rig: string) => `A team ${rig} is running, but it comes from another file: `, noAccess: 'Ledge couldn’t read the team’s access: it isn’t compared.', someAccess: 'Ledge couldn’t read the access of some seats: it isn’t compared.',
+        noSeats: 'Ledge couldn’t read the team’s seats: they aren’t compared.', someSeats: 'Ledge couldn’t read all the team’s seats: the missing ones aren’t compared.',
         members: (n: number) => pluralEn(n, '1 member', `${n} members`), noMember: 'This spec describes no member.', role: 'Role', model: 'Model', access: 'Access', byDefault: 'default',
         check: {
           run: 'Check', again: 'Check again', running: 'Checking…',
           ready: 'Ready to launch.', at: (when: string) => `Checked ${when}.`, refused: 'OpenRig refuses this spec.', errors: (n: number) => pluralEn(n, '1 error.', `${n} errors.`),
           stale: 'To check again.', staleText: (when: string) => `The file has changed since the check made ${when}.`, never: 'Not checked yet.', failed: 'The check didn’t complete.', off: 'OpenRig must run to check it.',
           title: 'Checks', valid: 'Valid spec', stages: { resolve_spec: 'Spec read by OpenRig', preflight: 'Checks before launch', resolve_packages: 'Packages found', verify_runtimes: 'The agents’ tools', probe_requirements: 'Required programs', build_install_plan: 'Install plan' } as Record<string, string>,
-          ok: 'passed', bad: 'failed', info: 'to know',
+          ok: 'passed: ', bad: 'failed: ', info: 'to know: ',
+          unchecked: (why: string) => `OpenRig couldn’t validate the file: ${why}`,
           what: 'What would be launched', seats: 'Seats', groups: 'Groups', folder: 'Folder', know: 'To know', runs: 'this rig is already running',
           folders: (n: number) => `its members have ${n} different folders: a launch from Ledge puts them all in this one`,
           why: { failed: 'OpenRig gave no readable answer.', timeout: 'OpenRig didn’t answer in time.', spec_not_found: 'This spec is no longer in the list.', unknown_spec: 'This spec is no longer in the list.', spec_changed: 'The file changed in the meantime.', cwd_missing: 'The team’s folder doesn’t exist on this machine.', bad_name: 'Its name can’t be a team’s.' } as Record<string, string>

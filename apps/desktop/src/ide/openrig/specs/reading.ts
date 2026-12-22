@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
-import { launchRig } from '@ledge/fleet/openrig';
 import { readOpenRigSpec, useOpenRigSpecs, validateOpenRigSpec } from '@ledge/fleet/openrigSpecs';
 import { RigNameSchema } from '@ledge/protocol';
-import type { OpenRigLaunched, SpecCheck, SpecDetail, SpecEntry } from '@ledge/protocol';
+import type { OpenRigLaunched, RigLaunch, SpecCheck, SpecDetail, SpecEntry } from '@ledge/protocol';
 import { cwdOf, planOf, type Checked } from './model';
 
 /** How often the spec on show is read again, one ask at a time. */
@@ -38,6 +37,7 @@ export interface SpecReading {
   detail: SpecDetail | null;
   /** The last read's: `unknown_spec` (the list no longer has it), `failed`, `timeout`, `offline`; the detail read before stays. */ error?: string;
   /** What `rig spec validate` said of the file as it is now; undefined while it says nothing. */ valid?: SpecCheck;
+  /** Why the last validation of that file gave no verdict (a code). */ unchecked?: string;
 }
 
 /** One spec, read again while `asking`, and validated when it is opened and each time its file changes. An answer is kept under the
@@ -69,7 +69,7 @@ export function useSpecReading(client: DaemonClient, machine: string, entry: Spe
 
   const about = mine?.detail?.entry;
   const file = about && !about.unreadable && about.group !== 'agent' ? `${key}\u0000${about.mtime ?? ''}` : null;
-  const [valid, setValid] = useState<{ file: string; check: SpecCheck } | null>(null);
+  const [valid, setValid] = useState<{ file: string; check?: SpecCheck; error?: string } | null>(null);
   const asked = useRef<string | null>(null);
   useEffect(() => {
     if (file === null || id === null || !asking) return;
@@ -77,11 +77,16 @@ export function useSpecReading(client: DaemonClient, machine: string, entry: Spe
     const ask = `${file}\u0000${running}`;
     if (asked.current === ask) return;
     asked.current = ask;
-    void validateOpenRigSpec(client, machine, id).then(r => { if (asked.current === ask && r.check) setValid({ file, check: r.check }); });
+    void validateOpenRigSpec(client, machine, id).then(r => {
+      if (asked.current !== ask) return;
+      // Without a verdict it is asked again the next time this runs: the machine is back, the screen too, the file has changed.
+      if (!r.check) asked.current = null;
+      setValid(v => (r.check ? { file, check: r.check } : { file, ...(v?.file === file && v.check ? { check: v.check } : {}), error: r.error ?? 'failed' }));
+    });
   }, [client, machine, id, file, asking, running]);
   useEffect(() => () => { asked.current = null; }, [key]);
 
-  return { detail: mine?.detail ?? null, ...(mine?.error ? { error: mine.error } : {}), ...(valid && valid.file === file ? { valid: valid.check } : {}) };
+  return { detail: mine?.detail ?? null, ...(mine?.error ? { error: mine.error } : {}), ...(valid?.check && valid.file === file ? { valid: valid.check } : {}), ...(valid?.error && valid.file === file ? { unchecked: valid.error } : {}) };
 }
 
 export interface PlanControl { /** The check under way is this spec's. */ running: boolean; done: Checked | null; run(): void }
@@ -92,6 +97,8 @@ export function usePlan(client: DaemonClient, machine: string, detail: SpecDetai
   const [state, setState] = useState<ReadonlyMap<string, { running: boolean; done: Checked | null }>>(new Map());
   const key = detail ? keyOf(machine, detail.entry.id) : null;
   const mine = key === null ? undefined : state.get(key);
+  const waits = useRef(new Set<() => void>());
+  useEffect(() => { const all = waits.current; return () => { all.forEach(stop => stop()); all.clear(); }; }, []);
   const run = useCallback(() => {
     if (!detail || key === null) return;
     const { name, id, mtime } = detail.entry, at = Date.now();
@@ -99,18 +106,23 @@ export function usePlan(client: DaemonClient, machine: string, detail: SpecDetai
     const end = (r: Pick<OpenRigLaunched, 'ok' | 'error' | 'output' | 'check'>) => put(false, { plan: planOf(r as OpenRigLaunched), at, ...(mtime !== undefined ? { mtime } : {}) });
     if (!RigNameSchema.safeParse(name).success) { end({ ok: false, error: 'bad_name' }); return; }
     put(true);
-    void planned(client, machine, { spec: name, name, cwd: cwdOf(detail), plan: true, specId: id, ...(mtime !== undefined ? { mtime } : {}) }).then(end);
+    const stop = askPlan(client, machine, { spec: name, name, cwd: cwdOf(detail), plan: true, specId: id, ...(mtime !== undefined ? { mtime } : {}) }, r => { waits.current.delete(stop); end(r); });
+    waits.current.add(stop);
   }, [client, machine, detail, key]);
   return useMemo(() => ({ running: mine?.running ?? false, done: mine?.done ?? null, run }), [mine, run]);
 }
 
-/** The check, ended too when the connection drops or nothing comes. */
-function planned(client: DaemonClient, machine: string, launch: Parameters<typeof launchRig>[2]): Promise<Pick<OpenRigLaunched, 'ok' | 'error' | 'output' | 'check'>> {
-  if (client.status() !== 'open') return Promise.resolve({ ok: false, error: 'offline' });
-  return new Promise(resolve => {
-    const end = (r: Parameters<typeof resolve>[0]) => { clearTimeout(timer); off(); resolve(r); };
-    const timer = setTimeout(() => end({ ok: false, error: 'timeout' }), PLAN_WAIT_MS);
-    const off = client.onStatus(s => { if (s !== 'open') end({ ok: false, error: 'offline' }); });
-    void launchRig(client, machine, launch).then(end);
-  });
+let next = 0;
+/** Sends a check and gives its end once, also when the connection drops or nothing comes; what is returned stops waiting for it.
+ *  Whichever comes first, nothing keeps listening. */
+function askPlan(client: DaemonClient, machine: string, launch: RigLaunch, end: (r: Pick<OpenRigLaunched, 'ok' | 'error' | 'output' | 'check'>) => void): () => void {
+  const requestId = `openrig-spec-plan-${++next}`;
+  const stop = () => { clearTimeout(timer); off(); offStatus(); };
+  const done = (r: Parameters<typeof end>[0]) => { stop(); end(r); };
+  const timer = setTimeout(() => done({ ok: false, error: 'timeout' }), PLAN_WAIT_MS);
+  const off = client.onMessage(m => { if (m.type === 'openrig.launched' && m.requestId === requestId) done(m); });
+  const offStatus = client.onStatus(s => { if (s !== 'open') done({ ok: false, error: 'offline' }); });
+  if (client.status() === 'open') client.send({ type: 'openrig.launch', requestId, launch, machineId: machine });
+  else queueMicrotask(() => done({ ok: false, error: 'offline' }));
+  return stop;
 }

@@ -1971,7 +1971,7 @@ export const fr = {
         emptyTitle: 'Aucune spec sur cette machine', nothingTitle: 'Aucune spec à montrer pour l’instant', emptyText: 'Une spec dit quels agents forment une équipe. Elle apparaît ici dès qu’un fichier existe.',
         offlineText: 'Les specs affichées datent de la dernière lecture.', offlineUnread: 'Ses specs reviennent avec la connexion.',
         failedTitle: (machine: string) => `Ledge n’a pas pu lire les specs de ${machine}.`, outdatedText: 'pour montrer les specs. Mets-le à jour pour les voir.',
-        source: { repo: (project: string, file: string) => (project ? `dépôt ${project} · ${file}` : file), builtin: 'livrée avec OpenRig · lecture seule', ledge: 'coordinateur de Ledge · lecture seule', agent: (path: string) => `agent · ${path}` },
+        source: { repo: (project: string, file: string) => (project ? `dépôt ${project} · ${file}` : file), builtin: 'livrée avec OpenRig · lecture seule', ledge: 'coordinateur de Ledge · lecture seule', agentShipped: 'agent livré avec OpenRig', agent: (path: string) => `agent · ${path}` },
         tabsLabel: 'Ce que montre la spec', tabs: { composition: 'Composition', yaml: 'YAML', roles: 'Rôles', check: 'Vérifier' } as Record<'composition' | 'yaml' | 'roles' | 'check', string>,
         reading: 'Lecture…', readFailed: 'Lecture impossible.', readAgain: 'Ledge réessaie tant que cette spec est affichée.', readOld: 'Ce qui suit date de la dernière lecture.', gone: 'Cette spec n’est plus dans la liste.',
         broken: {
@@ -1987,14 +1987,16 @@ export const fr = {
         },
         runsOn: (model: string) => `tourne sur ${model}`, runsIn: (access: string) => `tourne en ${access}`, notRunning: 'absent de l’équipe qui tourne',
         nextResume: 'à sa prochaine reprise', defaultAccess: 'accès par défaut', join: ' ; ', unknownOrigin: (rig: string) => `Ledge ne sait pas de quel fichier vient l’équipe ${rig}. Elle est comparée à `,
-        otherFile: (rig: string) => `Une équipe ${rig} tourne, mais elle vient d’un autre fichier : `, noAccess: 'Ledge n’a pas pu lire les accès de l’équipe : ils ne sont pas comparés.',
+        otherFile: (rig: string) => `Une équipe ${rig} tourne, mais elle vient d’un autre fichier : `, noAccess: 'Ledge n’a pas pu lire les accès de l’équipe : ils ne sont pas comparés.', someAccess: 'Ledge n’a pas pu lire les accès de certains sièges : ils ne sont pas comparés.',
+        noSeats: 'Ledge n’a pas pu lire les sièges de l’équipe : ils ne sont pas comparés.', someSeats: 'Ledge n’a pas pu lire tous les sièges de l’équipe : ceux qui manquent ne sont pas comparés.',
         members: (n: number) => plural(n, '1 membre', `${n} membres`), noMember: 'Cette spec ne décrit aucun membre.', role: 'Rôle', model: 'Modèle', access: 'Accès', byDefault: 'par défaut',
         check: {
           run: 'Vérifier', again: 'Revérifier', running: 'Vérification en cours…',
           ready: 'Prête à lancer.', at: (when: string) => `Vérifiée ${when}.`, refused: 'OpenRig refuse cette spec.', errors: (n: number) => plural(n, '1 erreur.', `${n} erreurs.`),
           stale: 'À revérifier.', staleText: (when: string) => `Le fichier a changé depuis la vérification faite ${when}.`, never: 'Pas encore vérifiée.', failed: 'La vérification n’a pas abouti.', off: 'OpenRig doit tourner pour la vérifier.',
           title: 'Contrôles', valid: 'Spec valide', stages: { resolve_spec: 'Spec lue par OpenRig', preflight: 'Contrôles avant lancement', resolve_packages: 'Paquets trouvés', verify_runtimes: 'Outils des agents', probe_requirements: 'Programmes requis', build_install_plan: 'Plan d’installation' } as Record<string, string>,
-          ok: 'réussi', bad: 'échoué', info: 'à savoir',
+          /** Read aloud before each line, in place of its mark. */ ok: 'réussi : ', bad: 'échoué : ', info: 'à savoir : ',
+          unchecked: (why: string) => `OpenRig n’a pas pu valider le fichier : ${why}`,
           what: 'Ce qui serait lancé', seats: 'Sièges', groups: 'Groupes', folder: 'Dossier', know: 'À savoir', runs: 'ce rig tourne déjà',
           folders: (n: number) => `ses membres ont ${n} dossiers différents : un lancement depuis Ledge les met tous dans celui-ci`,
           why: { failed: 'OpenRig n’a pas donné de réponse lisible.', timeout: 'OpenRig n’a pas répondu à temps.', spec_not_found: 'Cette spec n’est plus dans la liste.', unknown_spec: 'Cette spec n’est plus dans la liste.', spec_changed: 'Le fichier a changé entre-temps.', cwd_missing: 'Le dossier de l’équipe n’existe pas sur cette machine.', bad_name: 'Son nom ne peut pas être celui d’une équipe.' } as Record<string, string>

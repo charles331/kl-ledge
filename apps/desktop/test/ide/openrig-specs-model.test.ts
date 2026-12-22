@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { OpenRigLaunched, OpenRigState, Rig, RigSeat, RigSeatPermission, SpecDetail, SpecEntry, SpecGroup } from '@ledge/protocol';
-import { cwdOf, excerptOf, gapsOf, groupSpecs, liveOf, planOf, sourceDir, teamOf, wider } from '../../src/ide/openrig/specs/model';
+import { cwdOf, excerptOf, gapsOf, groupSpecs, liveOf, planOf, seatsRead, sourceDir, teamOf, wider } from '../../src/ide/openrig/specs/model';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 
 // #164: a spec beside the team that runs from it. What is not known is never a gap, and never a success.
@@ -49,6 +49,7 @@ describe('gapsOf: the access', () => {
   it('a seat’s own choice and OpenRig’s default are known too', () => {
     expect(gapsOf(spec, running, [perm('dev.qa', { policySource: 'explicit', mode: 'full_bypass' })])).toMatchObject([{ running: 'yolo' }]);
     expect(gapsOf(spec, running, [perm('dev.qa', { policySource: 'team_default', mode: 'floor' })])).toMatchObject([{ running: 'none' }]);
+    for (const mode of ['auto', 'acceptEdits', undefined]) expect(gapsOf(spec, running, [perm('dev.qa', { policySource: 'team_default', ...(mode ? { mode } : {}) })])).toEqual([]);
   });
   it('unknown is none: not read, a policy file, no policy in the spec, a source nothing names', () => {
     expect(gapsOf(spec, running, null)).toEqual([]);
@@ -81,6 +82,14 @@ describe('gapsOf: the seats, by role and count', () => {
     expect(gapsOf(detail([member('build'), member('build-2')]), rig([seat('dev.build'), seat('dev.build-2')]), null)).toEqual([]);
     expect(gapsOf(detail([member('build'), member('build-2')]), rig([seat('dev.build'), seat('dev.build-3')]), null)).toEqual([]);
   });
+  it('seats that were not read are not absent: none read, or a part only', () => {
+    expect(gapsOf(spec, rig([], { seats: 2, running: 2 }), null)).toEqual([]);
+    expect(gapsOf(spec, rig([], { seats: 0, running: 1 }), null)).toEqual([]);
+    // `build` was not read: `build-2` does not stand for it, nor is it one too many; a role the spec lacks is.
+    const part = rig([seat('dev.build-2', 'claude-sonnet-5-5'), seat('ops.night')], { seats: 4 });
+    expect(gapsOf(spec, part, null)).toEqual([{ kind: 'extra', seat: 'ops.night' }]);
+    expect([rig([], { seats: 2 }), part, rig([seat('dev.build')])].map(seatsRead)).toEqual(['none', 'part', 'all']);
+  });
   it('no team, or one that does not run: none', () => {
     expect(gapsOf(spec, null, null)).toEqual([]);
     expect(gapsOf(spec, rig([seat('dev.build', 'x')], { status: 'stopped', running: 0 }), null)).toEqual([]);
@@ -96,7 +105,6 @@ describe('teamOf', () => {
   it('a namesake without a known file is compared, its origin unknown', () => {
     const r = rig([]);
     expect(teamOf(entry(), state(r))).toEqual({ rig: r, known: false });
-    expect(gapsOf(detail([member('back')]), r, null)).toEqual([{ kind: 'missing', member: 'dev.back' }]);
   });
   it('a namesake from another file is not this spec’s', () => {
     const r = rig([], { specPath: '/elsewhere/rig.yaml' });
