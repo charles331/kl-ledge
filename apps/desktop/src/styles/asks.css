@@ -70,14 +70,6 @@
 .ask-done { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); font-size: 12.5px; color: var(--muted-foreground); }
 .ask-done b { color: var(--foreground); font-weight: 500; }
 
-.ask-banner { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--well); color: var(--foreground); }
-.ask-banner-warn { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); background: color-mix(in srgb, var(--warning) 7%, var(--card)); }
-.ask-banner-err { border-color: color-mix(in srgb, var(--danger-text) 45%, var(--border)); background: color-mix(in srgb, var(--danger-text) 6%, var(--card)); }
-.ask-banner-text { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.ask-banner-text b { font-size: 13px; font-weight: 600; }
-.ask-banner-text p { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--muted-foreground); overflow-wrap: anywhere; }
-
-
 /* A piece of news waits on no answer: its section's count is neutral (design-ux). */
 .ask-n.neutral { background: var(--muted); color: var(--muted-foreground); }
 /* One line atop the column when a read of OpenRig failed and the list kept the known asks (design-ux). */
