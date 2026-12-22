@@ -51,9 +51,9 @@ const unanswered = (ask: HumanAsk, recorded: ReadonlySet<string>) => ask.questio
  * settled. The state after an answer is the board's (`card.sent`); until it says it, only « Envoyé. ». On a delivered card, only the words
  * the person was typing.
  */
-export function Need({ client, machine, card, asks, session, perTask, answer, openSeat, onSent }: {
+export function Need({ client, machine, card, asks, sessionOf, perTask, answer, openSeat, onSent }: {
   client: DaemonClient; machine: string; card: BoardCard; asks: readonly HumanAsk[];
-  /** The session of the card's holder, when Ledge follows it. */ session: Session | undefined;
+  /** The session of a seat, when Ledge follows it. */ sessionOf(seat: string): Session | undefined;
   /** The daemon acts on one row of a card. */ perTask: boolean;
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>; openSeat: OpenSeat; onSent(): void;
 }): JSX.Element {
@@ -67,6 +67,7 @@ export function Need({ client, machine, card, asks, session, perTask, answer, op
   // Choices kept while other questions of the same ask wait, before the next push says so.
   const [recorded, setRecorded] = useState<ReadonlySet<string>>(new Set());
   const [flying, setFlying] = useState<string | null>(null);
+  const session = card.holder && sessionOf(card.holder.seat);
   const prompt = usePrompt(client, session, card);
   const wake = useWake({ client, machine, card, perTask, onSent });
   // OpenRig lists open asks only: one settled elsewhere (the TUI, another screen) leaves the list, while the person may be writing its
@@ -103,9 +104,10 @@ export function Need({ client, machine, card, asks, session, perTask, answer, op
   const gone = [...seen.current.values()].filter(a => a !== now && !open.includes(a) && ended.get(a.id) !== 'sent' && (!!draftOf(a.id).text.trim() || (lone && a.id === current.current)));
   const guard = useGuard(screenFirst && pending ? `screen:${pendingKey(pending)}` : now ? `ask:${now.id}:${unanswered(now, recorded)[0]?.id ?? ''}` : silent && !wake.sent ? 'wake' : null);
   const sent = !now && !screenFirst ? card.sent : undefined;
-  // The queue shows a shell command by its text alone: the agent's hook knows when that is not all of the request (outside the sandbox).
+  // The queue shows a shell command by its text alone: the hook of the agent that asks, the holder or another, knows when that is not all
+  // of the request (outside the sandbox).
   const partial = (a: HumanAsk): boolean => {
-    const p = perTask && a.from.seat === card.holder?.seat ? session?.pending : undefined;
+    const p = perTask ? sessionOf(a.from.seat)?.pending : undefined;
     return !!p && p.source === 'hook' && p.tool === SHELL && !p.whole && p.text === exactAction(a)?.text;
   };
   const settled = (id: string) => (unsure.has(id) ? m.maybeSent : t.asks.already);

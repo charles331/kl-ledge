@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useEffect, useId, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { useCardDetail, type CardDetail } from '@ledge/fleet/openrigBoard';
 import type { BoardCard, CardReport, HumanAnswer, HumanAsk, OpenRigAnswered, Session } from '@ledge/protocol';
@@ -91,7 +91,7 @@ export function Drawer({ client, machine, card, asks, answer, perTask, sessionOf
     ),
     deliverables: detail && (
       <>
-        {!!detail.reports?.length && <Reports reports={detail.reports} />}
+        {tab === 'deliverables' && !!detail.reports?.length && <Reports reports={detail.reports} />}
         {detail.proofs.length > 0 ? <Deliverables detail={detail} /> : whole && !detail.reports?.length && <p>{m.noOuts}</p>}
       </>
     ),
@@ -116,7 +116,7 @@ export function Drawer({ client, machine, card, asks, answer, perTask, sessionOf
             </div>
           )}
         {summary && <p className="orb-sum">{summary}</p>}
-        <Need client={client} machine={machine} card={card} asks={asks} session={card.holder && sessionOf(card.holder.seat)} perTask={perTask} answer={answer} openSeat={openSeat} onSent={reread} />
+        <Need client={client} machine={machine} card={card} asks={asks} sessionOf={sessionOf} perTask={perTask} answer={answer} openSeat={openSeat} onSent={reread} />
         {!perTask && ((live && !card.sent && gesturesOf(card).some(g => g !== 'wake')) || !!forms.of(card.id).reason.trim()) && <CardActs card={card} forms={forms} seats={seats} />}
       </div>
       <div className="orb-dtabs" role="tablist" aria-label={m.tabsLabel} onKeyDown={tabKeys}>
@@ -130,7 +130,7 @@ export function Drawer({ client, machine, card, asks, answer, perTask, sessionOf
       ))}
       {/* Without anyone left to write to, it stays only while it holds what the person was typing. */}
       <WriteBar client={client} machine={machine} cardId={card.id} recipients={perTask ? recipients : recipients.filter(x => x === card.holder?.seat)} perSeat={perTask} onSent={reread} />
-      {!live && card.holder && <RelaunchBar client={client} machine={machine} cardId={card.id} onSent={reread} />}
+      {!live && card.holder && <RelaunchBar client={client} machine={machine} card={card} onSent={reread} />}
     </aside>
   );
 }
@@ -172,7 +172,7 @@ function History({ detail, root, empty }: { detail: CardDetail; /** The first ro
 }
 
 /** « Compte rendu »: what the agents reported to the person, whole, the newest first, in the Markdown of the session's thread. */
-function Reports({ reports }: { reports: readonly CardReport[] }): JSX.Element {
+const Reports = memo(function Reports({ reports }: { reports: readonly CardReport[] }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const clock = useClock();
@@ -188,7 +188,7 @@ function Reports({ reports }: { reports: readonly CardReport[] }): JSX.Element {
       ))}
     </section>
   );
-}
+});
 
 /** « Livrables »: the requests, the checks, the branches and the other proofs, each with its state in words when it has one. */
 function Deliverables({ detail }: { detail: CardDetail }): JSX.Element {

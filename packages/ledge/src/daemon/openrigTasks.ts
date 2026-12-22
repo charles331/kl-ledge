@@ -133,11 +133,35 @@ export async function requestOf(x: { rows: ReadonlyMap<string, Json>; questions:
   } };
 }
 
-/** What the agents reported to the person, from the news rows of a card, newest first. A row OpenRig gave without its body has its title. */
+/** The most bytes the texts of a detail's reports take together on the wire, far under the 4 MiB of a frame: a frame over it closes the
+ *  connection, and one character may take six bytes once in JSON. */
+export const REPORTS_BYTES = 512 * 1024;
+/** What a text takes in a JSON frame, its quotes left out. */
+const wireBytes = (text: string): number => Buffer.byteLength(JSON.stringify(text)) - 2;
+/** The first `max` units of a text, never half of a character written in two (an emoji). */
+const headOf = (text: string, max: number): string => text.slice(0, /[\uD800-\uDBFF]/.test(text.charAt(max - 1)) && max < text.length ? max - 1 : max);
+/** The longest start of a text that takes at most `bytes` on the wire. */
+function fitting(text: string, bytes: number): string {
+  let low = 0, high = text.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (wireBytes(headOf(text, mid)) <= bytes) low = mid; else high = mid - 1;
+  }
+  return headOf(text, low);
+}
+
+/** What the agents reported to the person, from the news rows of a card, newest first and within `REPORTS_BYTES`: past it, a report is cut,
+ *  then has only its title, as a row OpenRig gave without its body. The caller says when there are more than `CARD_REPORTS_MAX`. */
 export function reportsOf(news: Iterable<Json>): CardReport[] {
-  return [...news].map((r): CardReport => {
+  const reports = [...news].map((r): CardReport => {
     const title = cutTo(titleOf(r), CARD_LINE_MAX), body = str(r.body);
     const cut = body ? body.length > CARD_REPORT_MAX : Array.isArray(r.fieldsElided) && r.fieldsElided.includes('body');
-    return { id: idOf(r), at: str(r.tsCreated) ?? '', by: str(r.sourceSession) ?? '', title, text: (body ?? title).slice(0, CARD_REPORT_MAX), ...(cut ? { cut: true as const } : {}) };
+    return { id: idOf(r), at: str(r.tsCreated) ?? '', by: str(r.sourceSession) ?? '', title, text: headOf(body ?? title, CARD_REPORT_MAX), ...(cut ? { cut: true as const } : {}) };
   }).sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id)).slice(0, CARD_REPORTS_MAX);
+  let left = REPORTS_BYTES;
+  return reports.map(r => {
+    const size = wireBytes(r.text), text = size <= left ? r.text : fitting(r.text, left);
+    left -= Math.min(size, left);
+    return text === r.text ? r : { ...r, text: text || r.title, cut: true as const };
+  });
 }

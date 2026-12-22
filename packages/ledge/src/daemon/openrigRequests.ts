@@ -238,13 +238,20 @@ export function createRequests(deps: RequestsDeps): RequestsService {
       const r = await act(at.url, { verb: 'annotate', qitemId: row, annotation: m.text }, `note ${row}`);
       return r.ok ? { ok: true, qitemId: row } : r;
     }
+    const qitemId = `${REQUEST_PREFIX}relaunch-${relaunchId(m.relaunchId ?? m.requestId)}`;
+    if (m.mode === 'relaunch') {
+      // A relaunch sent again after a lost answer may be there already. OpenRig gives the row back only while its first holder has it, and
+      // refuses its id once it was handed on.
+      const there = (await deps.http('GET', `${at.url}/api/queue/${encodeURIComponent(qitemId)}`)).status;
+      if (there === 200) return { ok: true, qitemId };
+      if (there !== 404) return { ok: false, error: 'unreachable' };
+    }
     const holder = m.to ?? await holderOf(at.url, row);
     if (holder === 'unreachable') return { ok: false, error: 'unreachable' };
     if (!holder) return { ok: false, error: 'not_found' };
     if (m.mode === 'say_now') { const r = await ran(['send', '--', holder, m.text], `say_now ${row}`); return r.ok ? { ok: true, qitemId: row } : r; }
     // Relaunch: a new row of due work for the holder, linked to the card's. `rig queue create --reply-to` takes only an update to a
     // person (reply_to_requires_update), so the link is a tag and a line of the body.
-    const qitemId = `${REQUEST_PREFIX}relaunch-${relaunchId(m.relaunchId ?? m.requestId)}`;
     // The relaunch stays in the mission of the card, as the board knows it; no text is read for it (#217).
     const known = deps.missionOf?.(m.qitemId);
     const mission = known && MISSION_ID.test(known) ? known : undefined;

@@ -123,7 +123,8 @@ Fait le 2026-12-22 avec OpenRig 0.8.1 : une vraie demande, deux tâches en paral
 - **Lignes** : 7 en tout. 6 portent la mission, 1 n’est liée que par `handedOffFrom` (l’agent qui la tenait l’a rendue avec ses propres étiquettes), 0 perdue. Le tableau montre une seule carte.
 - **Rattachement** : la route des étiquettes (`POST /api/queue/<id>/tags`) marche au nom de `ledge@external`.
 - **Défaut trouvé** : le résultat de la demande n’apparaissait nulle part. L’agent qui finit l’écrit dans une ligne à part vers la personne (`humanIntent: update`, `replyTo` la demande). Corrigé : c’est un événement de « Historique », et son texte entier est dans « Compte rendu », en haut de « Livrables ».
-- **Pas encore essayé** : `session.decide` sur un agent OpenRig, et les gestes signés `human@host`.
+- **`mission:` et `slice:` sans dossier** : les deux agents qui tenaient de telles lignes les ont prises et fermées normalement. OpenRig a seulement prévenu à la création que la mission « is unresolved (resolves to 0 directories) ». `rig queue whoami` lui-même n’a pas été lancé.
+- **Pas encore essayé** : `rig queue whoami` sur ces lignes, `session.decide` sur un agent OpenRig, et les gestes signés `human@host`.
 
 ## Vérification
 

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ARCHIVE_PAGE, backgroundOf, BoardColumnSchema, daemonDown, DEFAULT_ARCHIVE_AFTER_MS, isArchived, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type BoardCard, type BoardColumn, type BoardDenied, type BoardDeniedAction, type BoardKind, type HumanAsk, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigState, type RigSeat, type Session, type ThreadItem } from '@ledge/protocol';
+import { ARCHIVE_PAGE, backgroundOf, BoardColumnSchema, CARD_REPORTS_MAX, daemonDown, DEFAULT_ARCHIVE_AFTER_MS, isArchived, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, type BoardCard, type BoardColumn, type BoardDenied, type BoardDeniedAction, type BoardKind, type HumanAsk, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigState, type RigSeat, type Session, type ThreadItem } from '@ledge/protocol';
 import type { GateEnvelope } from './openrigGate.js';
 import { PERSON } from './openrigGoals.js';
 import type { RigHttp } from './openrigHuman.js';
@@ -797,7 +797,8 @@ export function createBoard(deps: BoardDeps): BoardService {
     // News that answers one of the card's rows may have no tag; it came after the first of them.
     const since = [...work.values()].map(r => str(r.tsCreated) ?? '').sort()[0];
     const mailed = since === undefined ? [] : await q.list(`/api/queue/list?destinationSession=${encodeURIComponent(PERSON)}&updatedSince=${encodeURIComponent(since)}`);
-    if (!mailed) partial = true;
+    // A list that filled its limit, this one or the mission's, may have left news out.
+    if (!mailed || q.partial()) partial = true;
     for (const r of [...(mailed ?? []), ...work.values()]) if (isNews(r) && !news.has(idOf(r)) && await newsIsOf(q, r, mission, id => work.has(id) || questions.has(id))) news.set(idOf(r), r);
     const first = new Set(own.map(idOf));
     const chain = [...own, ...[...rows.values()].filter(r => !first.has(idOf(r))).sort((a, b) => (str(a.tsCreated) ?? '').localeCompare(str(b.tsCreated) ?? ''))];
@@ -866,6 +867,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     const { request, partial: requestPartial } = await requestDetail({ rows: work, questions: waited, asks: openAsks.filter(a => waited.has(a.id) || work.has(a.id)), q });
     // A journal that failed now, though its earlier steps are shown, may hide the latest ones.
     if (tasksPartial || requestPartial || q.missed()) partial = true;
+    if (news.size > CARD_REPORTS_MAX) partial = true;
     return { id, thread, proofs: proofsOf(chain, deps.proofState), history, tasks, ...(mailed || news.size ? { reports: reportsOf(news.values()) } : {}), ...(request ? { request } : {}), ...(partial ? { error: 'partial' } : {}) };
   };
 

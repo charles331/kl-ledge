@@ -1,6 +1,7 @@
 import { useRef, useState, type JSX } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { sendNote } from '@ledge/fleet/openrigBoard';
+import type { BoardCard } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import { useErrorText } from './errorText';
 import { newId, seatLabels, seatName } from './model';
@@ -65,12 +66,16 @@ function Told({ said }: { said: { ok: boolean; text: string } | null }): JSX.Ele
   return <><p className={said?.ok ? 'orb-told orb-ok' : 'orb-quiet'} role="status">{said?.ok ? said.text : ''}</p>{said && !said.ok && <p className="orb-told orb-err" role="alert">{said.text}</p>}</>;
 }
 
-/** The relaunches that may have gone, by their card and words: sent again, even from a panel opened anew, one keeps its id and makes no second row. */
-const unsure = new Map<string, string>();
+/** The relaunches that may have gone, by their delivery and words: sent again, even from a panel opened anew, one keeps its id and makes no
+ *  second row. The same words after the card was live again, or long after, are new work: with the old id OpenRig would create nothing. */
+const unsure = new Map<string, { id: string; at: number }>();
+/** How long after it was first sent an uncertain relaunch may be sent again as the same one. A relaunch outside a mission is a card of its
+ *  own, and never makes the first one live again. */
+const RETRY_MS = 10 * 60_000;
 
 /** « Relancer » on a delivered or archived card (docs/mockups/ledge-openrig-board-archive.md): a new request linked to this one, in the
  *  look of the write bar. */
-export function RelaunchBar({ client, machine, cardId, onSent }: { client: DaemonClient; machine: string; cardId: string; onSent(): void }): JSX.Element {
+export function RelaunchBar({ client, machine, card, onSent }: { client: DaemonClient; machine: string; card: Pick<BoardCard, 'id' | 'since'>; onSent(): void }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const errorText = useErrorText();
@@ -83,9 +88,10 @@ export function RelaunchBar({ client, machine, cardId, onSent }: { client: Daemo
     if (!words || flying.current) return;
     flying.current = true;
     setBusy(true); setSaid(null);
-    const key = JSON.stringify([machine, cardId, words]), id = unsure.get(key) ?? newId();
-    unsure.set(key, id);
-    const r = await sendNote(client, machine, { qitemId: cardId, mode: 'relaunch', text: words, relaunchId: id });
+    const key = JSON.stringify([machine, card.id, card.since, words]), was = unsure.get(key), now = Date.now();
+    const { id } = was && now - was.at < RETRY_MS ? was : { id: newId() };
+    if (id !== was?.id) unsure.set(key, { id, at: now });
+    const r = await sendNote(client, machine, { qitemId: card.id, mode: 'relaunch', text: words, relaunchId: id });
     // OpenRig refuses the id of a row that went to another agent since: the next click is a new relaunch.
     if (r.ok || r.error === 'refused') unsure.delete(key);
     flying.current = false;

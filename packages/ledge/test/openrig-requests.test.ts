@@ -214,4 +214,17 @@ describe('#217 a gesture on one task of a mission', () => {
     expect(alone.calls[0]).not.toContain('--mission');
     expect(alone.calls[0]![alone.calls[0]!.indexOf('--body') + 1]).toBe('Reprends\n\nRelance de ops, par la personne via Ledge.');
   });
+
+  it('a relaunch sent again whose row is there already creates nothing, even when that row went to another agent since', async () => {
+    const id = 'qitem-ledge-req-relaunch-abcdef-12';
+    const m = { ...note, mode: 'relaunch' as const, text: 'Reprends', relaunchId: 'abcdef-12' };
+    const g = gestures([...rows, row(id, PERSON, LEAD, 'handed-off', '10:00', { handedOffTo: BACK })], cards);
+    expect(await g.svc.note(m)).toEqual({ ok: true, qitemId: id });
+    expect([g.calls, g.posts]).toEqual([[], []]);
+    // When OpenRig does not say whether it is there, nothing is created either.
+    const f = fakeRig({ rows, fail: p => p.endsWith(id) });
+    const mute = gestures(rows, { ...cards, http: f.http });
+    expect(await mute.svc.note(m)).toEqual({ ok: false, error: 'unreachable' });
+    expect(mute.calls).toEqual([]);
+  });
 });

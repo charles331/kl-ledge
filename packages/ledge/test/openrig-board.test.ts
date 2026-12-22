@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { CARD_REPORT_MAX, OpenRigBoardChangedSchema, parseBoardCards, ServerMessageSchema, type BoardDenied, type HumanAsk, type OpenRigState, type Session, type ThreadItem } from '@ledge/protocol';
+import { CARD_REPORT_MAX, CARD_REPORTS_MAX, OpenRigBoardChangedSchema, parseBoardCards, ServerMessageSchema, type BoardDenied, type HumanAsk, type OpenRigState, type Session, type ThreadItem } from '@ledge/protocol';
 import { CHAIN_MAX, createBoard, deniedOf, DELIVERED_MS, EARLIER_MAX, restingWithWork, STALLED_MS, type BoardDeps } from '../src/daemon/openrigBoard.js';
 import { createBoardWatch } from '../src/daemon/boardNotices.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
+import { REPORTS_BYTES } from '../src/daemon/openrigTasks.js';
 import { createRequests, missionLine } from '../src/daemon/openrigRequests.js';
 import { CANCELED, LIFTED, REASSIGNED } from '../src/daemon/openrigWords.js';
 import { BACK, COORD, fakeRig, LEAD, MAX, node, NOW, PERSON, QA, rig, row, RUNNING, step, t, type Row } from './openrig-fixtures.js';
@@ -1757,6 +1758,45 @@ describe('#217 board: the result of a request, sent to the person', () => {
     const d = await detail([req(), news('n1', '17:50', { tags, body: long }), news('n2', '17:40', { tags, body: undefined, fieldsElided: ['body'] }), news('n3', '17:30', { tags, body: 'x'.repeat(CARD_REPORT_MAX) })]);
     expect(d.reports?.map(r => [r.id, r.text.length, r.cut])).toEqual([['n1', CARD_REPORT_MAX, true], ['n2', 'Résultat n2'.length, true], ['n3', CARD_REPORT_MAX, undefined]]);
     expect(ServerMessageSchema.safeParse({ type: 'openrig.cardDetail', requestId: 'r', ...d }).success).toBe(true);
+  });
+
+  it('the reports together stay far under a frame: the newest whole, then one cut between two characters, then titles alone', async () => {
+    // Each character of these bodies takes more bytes on the wire than it counts in the string.
+    for (const c of ['\u0001', '🙂', '"', 'é']) {
+      const body = c.repeat(CARD_REPORT_MAX / c.length);
+      const d = await detail([req(), ...Array.from({ length: CARD_REPORTS_MAX }, (_, i) => news(`n${i}`, `17:${59 - i}`, { tags, body }))]);
+      const reports = d.reports!;
+      expect(Buffer.byteLength(JSON.stringify(reports))).toBeLessThan(REPORTS_BYTES + 20_000);
+      expect(REPORTS_BYTES * 4).toBeLessThan(4 * 1024 * 1024);
+      expect(reports).toHaveLength(CARD_REPORTS_MAX);
+      const whole = reports.findIndex(r => r.cut);
+      expect(whole).toBeGreaterThan(0);
+      expect(reports.slice(0, whole).every(r => r.text === body)).toBe(true);
+      expect(reports.slice(whole).every(r => r.cut && r.text.length > 0)).toBe(true);
+      expect(reports.some(r => /\p{Surrogate}/u.test(r.text))).toBe(false);
+      expect(reports.at(-1)!.text).toBe(`Résultat n${CARD_REPORTS_MAX - 1}`);
+    }
+  });
+
+  it('a text cut at its own limit is cut between two characters', async () => {
+    const d = await detail([req(), news('n1', '17:50', { tags, body: `x${'🙂'.repeat(CARD_REPORT_MAX)}` })]);
+    expect(d.reports![0]!.text).toHaveLength(CARD_REPORT_MAX - 1);
+    expect(d.reports![0]!.text).not.toMatch(/\p{Surrogate}/u);
+  });
+
+  it('more reports than a detail carries: the newest, and the detail says that it is partial', async () => {
+    const many = (n: number) => detail([req(), ...Array.from({ length: n }, (_, i) => news(`n${i}`, `17:${59 - i}`, { tags }))]);
+    expect((await many(CARD_REPORTS_MAX)).error).toBeUndefined();
+    const d = await many(CARD_REPORTS_MAX + 1);
+    expect(d.reports).toHaveLength(CARD_REPORTS_MAX);
+    expect(d).toMatchObject({ error: 'partial' });
+  });
+
+  it('a list of the person\'s news that is full may leave some out: the detail is partial', async () => {
+    const others = (n: number) => Array.from({ length: n }, (_, i) => news(`o${i}`, '17:45', { tags: ['mission:M2'] }));
+    expect((await detail([req(), ...others(1999)])).error).toBeUndefined();
+    const d = await detail([req(), ...others(2000)]);
+    expect(d).toMatchObject({ error: 'partial', reports: [] });
   });
 
   it('a list of the person\'s news that fails makes the detail partial, never « no report »', async () => {

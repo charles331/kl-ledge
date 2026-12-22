@@ -596,6 +596,14 @@ describe('the mission panel (#217; docs/mockups/ledge-missions-answer.html)', ()
       await show({ reports: [report('n2', { by: 'review-qa@ledge-dev' }), report('n1')] });
       expect([...block().querySelectorAll('article')].map(e => e.textContent)).toEqual([expect.stringMatching(/^review-qa[\s\S]*n2/), expect.stringMatching(/^dev-front[\s\S]*n1/)]);
     });
+    it('is in the page only while its tab is the one shown', async () => {
+      await open(MISSION(), { ...DETAIL, reports: [report('n1')] } as Detail);
+      expect(panel().querySelector('.orb-report')).toBeNull();
+      await userEvent.click(tab('Livrables'));
+      expect(block()).toBeInTheDocument();
+      await userEvent.click(tab('Demande'));
+      expect(panel().querySelector('.orb-report')).toBeNull();
+    });
     it('a text that came cut says so', async () => {
       await show({ reports: [report('n1', { cut: true })] });
       expect(block()).toHaveTextContent('La fin du compte rendu n’est pas affichée ici.');
@@ -1495,6 +1503,18 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       m.sessionsNow([session({ pending: { kind: 'permission', text: 'git push', tool: 'Bash', source: 'hook', whole: true } })]);
       expect(answers()).toHaveLength(2);
     });
+    it('the same for an ask of another agent than the holder, under the refusal the holder stopped on', async () => {
+      const qa = (o: Record<string, unknown>) => session({ id: 's2', name: 'qa', rig: { seat: seat('qa'), name: 'ledge-dev' }, pending: { kind: 'permission', text: 'git push', tool: 'Bash', source: 'hook', ...o } });
+      const holder = session({ pending: undefined, state: 'done' });
+      const REFUSED = { ...QUEUED, denied: { tool: 'Bash', text: 'rm -rf dist', reason: 'Out of scope', at: ago(4) } };
+      const m = await open(REFUSED, { sessions: [holder, qa({})], asks: [perm('ask-p', FENCE('git push'), { from: { seat: seat('qa'), rig: 'ledge-dev', role: 'qa' } })] });
+      const allowed = () => inPanel().queryAllByRole('button', { name: /^(Autoriser une fois|Refuser)$/ });
+      expect(panel().querySelector('.dn-block')).not.toBeNull();
+      expect(allowed()).toEqual([]);
+      expect(panel()).toHaveTextContent(UNKNOWN);
+      m.sessionsNow([holder, qa({ whole: true })]);
+      expect(allowed()).toHaveLength(2);
+    });
     it('on the queue, a masked action says so in French', async () => {
       await open(QUEUED, { asks: [perm('ask-p', FENCE('curl -H [REDACTED]', 'Shown as Claude Code gave it, with text that looks like a credential shown as [REDACTED].'))] });
       expect(need()).toHaveTextContent('Une partie est masquée par OpenRig : elle ressemble à un secret.');
@@ -1656,6 +1676,36 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       expect(a).toMatch(/^[A-Za-z0-9-]{8,64}$/);
       expect([b, d]).toEqual([a, a]);
       expect(new Set([a, c, e]).size).toBe(3);
+    });
+    it('once the card was live again, the same words are new work, not the uncertain relaunch of the delivery before', async () => {
+      const m = await open(DONE);
+      const field = () => inPanel().getByRole('textbox', { name: 'Une nouvelle demande liée à celle-ci…' });
+      const send = async (end?: string) => { await userEvent.clear(field()); await userEvent.type(field(), 'Encore{Enter}'); await settle(m, 'openrig.noted', end); };
+      await send('uncertain');
+      await send('uncertain');
+      m.f.board([{ ...DONE, column: 'running', kind: 'working', since: ago(1) }]);
+      expect(inPanel().queryByRole('button', { name: 'Relancer' })).toBeNull();
+      m.f.board([{ ...DONE, since: ago(0) }]);
+      await send();
+      const [a, b, c] = m.f.of('openrig.note').map(n => n.relaunchId);
+      expect(b).toBe(a);
+      expect(c).not.toBe(a);
+    });
+    it('long after an uncertain relaunch, the same words are new work, even on a card that never went live again', async () => {
+      const m = await open(DONE);
+      const field = () => inPanel().getByRole('textbox', { name: 'Une nouvelle demande liée à celle-ci…' });
+      const send = async () => { await userEvent.clear(field()); await userEvent.type(field(), 'Plus tard{Enter}'); await settle(m, 'openrig.noted', 'uncertain'); };
+      const at = Date.now(), clock = vi.spyOn(Date, 'now');
+      try {
+        await send();
+        clock.mockReturnValue(at + 9 * 60_000);
+        await send();
+        clock.mockReturnValue(at + 11 * 60_000);
+        await send();
+      } finally { clock.mockRestore(); }
+      const [a, b, c] = m.f.of('openrig.note').map(n => n.relaunchId);
+      expect(b).toBe(a);
+      expect(c).not.toBe(a);
     });
     it('without a holder, nothing to relaunch', async () => {
       await open({ ...DONE, holder: undefined });
