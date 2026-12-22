@@ -290,7 +290,7 @@ La page OpenRig d'une machine (« OpenRig · machine »), ouverte par le menu Op
 
 **Missions.** Une mission est une demande et tout ce qu'elle a fait naître : ses tâches, même tenues par plusieurs agents à la fois, sont sur une seule carte.
 - **Demander :** « + Nouvelle demande » (la demande, le résultat attendu, une mission existante ou « Ledge choisit », à qui la confier, l'urgence). « Écrire à Ledge » ouvre la session du coordinateur.
-- **Les colonnes :** « À toi » attend une réponse de l'utilisateur (« Question », « Autorisation »). « En attente » n'avance pas pour l'instant : « À prendre », « Sans activité », « Bloquée », « Attente prévue », ou une réponse envoyée dont la reprise n'est pas confirmée. « En cours » a un agent qui travaille. « Livré » est fini, ou annulé. Sur une carte qui attend, le nom de l'agent ouvre sa session.
+- **Les colonnes :** « À toi » attend une réponse de l'utilisateur (« Question », « Autorisation », « Choix d'équipe »). « En attente » n'avance pas pour l'instant : « À prendre », « Sans activité », « Bloquée », « Attente prévue », ou une réponse envoyée dont la reprise n'est pas confirmée. « En cours » a un agent qui travaille. « Livré » est fini, ou annulé. Sur une carte qui attend, le nom de l'agent ouvre sa session.
 - **« Sans mission ▾ » :** la tâche n'est rattachée à rien. Un clic ouvre un choix dans la carte, une mission en cours ou « Nouvelle mission », puis « Rattacher ». C'est définitif.
 - **Le panneau** s'ouvre d'un clic sur la carte et se ferme par ✕ ou Échap. Ce dont la mission a besoin reste affiché au-dessus des trois onglets :
   - une question : ses choix, ou « Répondre autrement… » ;
@@ -305,7 +305,7 @@ La page OpenRig d'une machine (« OpenRig · machine »), ouverte par le menu Op
 - **« Relancer » :** en bas d'une carte livrée ou archivée, une nouvelle demande liée à celle-ci, dans la même mission.
 - **« Archives » :** les cartes livrées quittent « Livré » après un délai (« Archiver après » : 12 heures, 1 jour, 3 jours ou 1 semaine) et s'y lisent jour par jour ; rien n'est effacé dans OpenRig. « Masquer les livrées » cache la colonne « Livré ». La recherche filtre le tableau et les archives.
 
-OpenRig arrêté : « Missions » le dit.
+OpenRig arrêté : « Missions » le dit si le tableau n'a pas encore été lu ; sinon le dernier tableau lu reste affiché, marqué « hors ligne ».
 
 Les cartes d'Infrastructure ; celles qui ont un point à régler passent devant :
 - « Supervision » : quel service fait tourner OpenRig et le tmux des sièges. « dépend de Ledge » en rouge : redémarrer Ledge arrêterait OpenRig. « Réparer et redémarrer OpenRig… » le remet dans son service, après confirmation ; les sièges continuent dans tmux. Si c'est le tmux des sièges qui dépend de Ledge, redémarrer OpenRig ne le répare pas, et la carte le dit. Si le service n'est pas installé, `ledge setup` l'installe ;
