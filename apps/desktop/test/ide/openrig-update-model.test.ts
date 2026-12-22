@@ -88,5 +88,28 @@ it('what npm printed is one of « Commandes de Ledge »; nothing when it printed
   expect(npmEntry('local', null)).toBeNull();
   expect(npmEntry('local', view({ run: run() }))).toBeNull();
   expect(npmEntry('local', view({ run: run({ phase: 'failed', reason: 'install_failed', output: 'npm error' }) }))).toMatchObject({ machine: 'local', at: T, ok: false, result: 'npm error', commands: ['npm install @openrig/cli@0.8.3'] });
-  expect(npmEntry('local', view({ run: run({ phase: 'done', output: 'added 1' }) }))).toMatchObject({ ok: true });
+  expect(npmEntry('local', view({ run: run({ phase: 'done', output: 'added 1', steps: [{ id: 'install', state: 'done' }] }) }))).toMatchObject({ ok: true });
+});
+
+describe('how npm’s own command ended, from its steps', () => {
+  type S = OpenRigUpdateRun['steps'][number]['state'];
+  const ok = (prepare: S, install: S, o: Partial<OpenRigUpdateRun> = {}) =>
+    npmEntry('local', view({ run: run({ phase: 'failed', output: 'x', steps: [{ id: 'prepare', state: prepare }, { id: 'install', state: install }], ...o }) }))!.ok;
+  it('failed, though the run’s reason is another one or is gone', () => {
+    expect(ok('failed', 'waiting', { reason: 'prepare_failed' })).toBe(false);
+    expect(ok('done', 'failed', { phase: 'start_failed', reason: 'return_failed' })).toBe(false);
+    expect(ok('done', 'failed', { phase: 'returned' })).toBe(false);
+    expect(ok('done', 'done', { phase: 'stuck', reason: 'put_back_failed' })).toBe(false);
+  });
+  it('neither one nor the other while it runs, or when it was cut', () => {
+    expect(ok('running', 'waiting', { phase: 'running' })).toBeNull();
+    expect(ok('done', 'running', { phase: 'running' })).toBeNull();
+    expect(ok('done', 'failed', { phase: 'stuck', reason: 'npm_running' })).toBeNull();
+    expect(ok('done', 'failed', { reason: 'interrupted' })).toBeNull();
+    expect(npmEntry('local', view({ run: run({ phase: 'unknown', output: 'x' }) }))!.ok).toBeNull();
+  });
+  it('done: the trial alone, or the install', () => {
+    expect(ok('done', 'waiting', { reason: 'backup_failed' })).toBe(true);
+    expect(ok('done', 'done', { phase: 'start_failed', reason: 'no_answer' })).toBe(true);
+  });
 });

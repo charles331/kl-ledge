@@ -10,7 +10,7 @@ import { rigErrorText } from '../../rig/errors';
 import { DAEMON, prefAction, type DaemonPrefs } from '../prefs';
 import { Card, Rows, type CardsProps } from './cards';
 import { Copy, Dialog, type Frame } from './dialogs';
-import { checkedBeforeStop, isActive, mayAsk, releaseUrl, seatsOf, updateCardOf } from './updateModel';
+import { checkedBeforeStop, isActive, mayAsk, powerOf, releaseUrl, seatsOf, updateCardOf } from './updateModel';
 import { lastedOf, sizeOf, useWhen } from './text';
 
 /** OpenRig's update and backups (#164; docs/mockups/ledge-openrig-screens-complete.html `infra-maj*`, `infra-sauvegardes`, and
@@ -26,8 +26,10 @@ export interface UpdateActs {
   /** What the last one answered, when that is to be said. */ said: { kind: OpenRigUpdateAsk['kind']; code: string } | null;
   /** An action may have been done without its answer: nothing is offered until the machine's state is read again. */ unsure: boolean;
   /** What it became, or null when nobody waits for it any more. */ act(a: OpenRigUpdateAsk): Promise<string | null>;
-  hush(): void;
+  /** Its answer was seen: said no more. `kinds`: only for these asks. */ hush(kinds: readonly OpenRigUpdateAsk['kind'][]): void;
 }
+/** The asks each place speaks for: a backup's failure stays said until its own dialog showed it. */
+export const BACKUP_ASKS = ['backup', 'removeBackup'] as const, UPDATE_ASKS = ['check', 'start', 'retryStart', 'comeBack'] as const;
 /** While its result is not known, how often the state is asked for again. */
 const AGAIN_MS = 15_000;
 
@@ -63,7 +65,7 @@ export function useUpdateActs(machine: string, read: UpdateRead): UpdateActs {
     setSaid(['started', 'removed', 'not_found', 'saved', 'read'].includes(code) ? null : { kind: a.kind, code });
     return code;
   };
-  return { busy, said, unsure, act, hush: () => setSaid(null) };
+  return { busy, said, unsure, act, hush: kinds => setSaid(s => (s && kinds.includes(s.kind) ? null : s)) };
 }
 
 /** An answer that began nothing, in words; `kinds`: the asks this place speaks for. */
@@ -103,7 +105,7 @@ const NOT_OURS = ['not_npm', 'not_writable'];
 /** How long an update that failed is still told of once nothing is left to offer. */
 const TOLD_MS = 24 * 3600_000;
 
-export function UpdatesCard({ read, acts, onOpen, ...p }: CardsProps & { read: UpdateRead; acts: UpdateActs; onOpen(kind: UpdatesDialogKind, asking: boolean, from: HTMLElement): void }): JSX.Element {
+export function UpdatesCard({ read, acts, covered, onOpen, ...p }: CardsProps & { read: UpdateRead; acts: UpdateActs; /** The backups' dialog is open, and says its own answers. */ covered: boolean; onOpen(kind: UpdatesDialogKind, asking: boolean, from: HTMLElement): void }): JSX.Element {
   const { t } = useI18n();
   const c = t.ide.openrigPage.infra, u = c.updates;
   const when = useWhen();
@@ -119,13 +121,13 @@ export function UpdatesCard({ read, acts, onOpen, ...p }: CardsProps & { read: U
   const steps = (text: string) => <button key="steps" type="button" className="ide-orp-btn" onClick={e => onOpen('update', false, e.currentTarget)}>{text}</button>;
   const checking = acts.busy?.kind === 'check';
   const check = <button key="check" type="button" className="ide-orp-btn" disabled={acts.busy !== null || offline} onClick={() => void acts.act({ kind: 'check' })}>{checking ? u.checking : u.check}</button>;
-  const said = <Said acts={acts} kinds={['check']} label={p.label} />;
+  const said = <Said acts={acts} kinds={covered || acts.said?.code === 'made' ? ['check'] : ['check', ...BACKUP_ASKS]} label={p.label} />;
 
   if (view && run && card.kind === 'running') {
-    return <Card id="updates" title={u.newTitle} tone={tone} pill={u.running} actions={<>{steps(u.steps)}</>}><div role="status"><Steps run={run} only="current" /></div></Card>;
+    return <Card id="updates" title={u.newTitle} tone={tone} pill={u.running} actions={<>{steps(u.steps)}</>}><div role="status"><Steps run={run} only="current" /></div>{said}</Card>;
   }
   if (view && run && card.kind === 'attention') {
-    return <Card id="updates" title={u.newTitle} tone={tone} pill={u.attention} actions={<>{steps(u.detail)}{backups}</>}><p>{endTitle(run, view, u)}</p></Card>;
+    return <Card id="updates" title={u.newTitle} tone={tone} pill={u.attention} actions={<>{steps(u.detail)}{backups}</>}><p>{endTitle(run, view, state, u)}</p>{said}</Card>;
   }
   // An update that failed or was undone while nobody watched is still told.
   const ended = view && run && (run.phase === 'failed' || run.phase === 'returned') && (view.available || Date.now() - run.startedAt < TOLD_MS) ? run : null;
@@ -206,12 +208,12 @@ function Steps({ run, only, after }: { run: OpenRigUpdateRun; only?: 'current'; 
 
 const silent = (run: OpenRigUpdateRun): boolean => run.steps.some(s => s.id === 'start' && s.state === 'failed');
 /** How a run that is over, or that waits for the person, is called. */
-function endTitle(run: OpenRigUpdateRun, view: OpenRigUpdateView, u: Words): string {
+function endTitle(run: OpenRigUpdateRun, view: OpenRigUpdateView, state: OpenRigState | null, u: Words): string {
   switch (run.phase) {
     case 'done': return u.doneTitle(run.to);
     case 'returned': return u.returnedTitle(run.from);
     case 'start_failed': return run.halfReturned ? u.halfTitle(run.from) : silent(run) && view.running !== run.to ? u.startTitle(run.to) : u.unfinishedTitle;
-    case 'stuck': return run.reason === 'journal_unreadable' ? u.unreadTitle : view.running === undefined ? u.stuckTitle : u.failedTitle;
+    case 'stuck': return run.reason === 'journal_unreadable' ? u.unreadTitle : powerOf(state) === 'stopped' ? u.stuckTitle : powerOf(state) === 'silent' ? u.silentTitle : u.failedTitle;
     case 'returning': return u.returningTitle(run.from);
     case 'failed': return u.failedTitle;
     default: return u.newTitle;
@@ -250,8 +252,11 @@ export function UpdateDialog({ read, acts, state, prefs, label, asking, onJourna
   const [confirming, setConfirming] = useState(asking);
   const [returning, setReturning] = useState(false);
   const active = isActive(run), may = mayAsk(view);
-  // A run that goes on takes the place of the question, whoever began it, and stays on screen once it is over.
-  useEffect(() => { if (active) { setConfirming(false); setReturning(false); } }, [active]);
+  // The view kept can be from before OpenRig answered, or stopped.
+  useEffect(() => { void read.ask({ kind: 'read' }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // A run takes the place of the question, whoever began it and even if it was over before it was seen, and stays on screen at its end.
+  const began = useRef(run?.startedAt);
+  useEffect(() => { if (active || run?.startedAt !== began.current) { began.current = run?.startedAt; setConfirming(false); setReturning(false); } }, [active, run?.startedAt]);
   const confirm = confirming && !active, askReturn = returning && may.comeBack && !run?.halfReturned;
   // Nothing to follow: the daemon forgot the run.
   const nothing = !view || (!confirm && !run);
@@ -263,7 +268,7 @@ export function UpdateDialog({ read, acts, state, prefs, label, asking, onJourna
     const { restore, noKernel } = prefAction(DAEMON, 'start', prefs) as { restore: 'last' | 'none'; noKernel?: boolean };
     if (await acts.act({ kind: 'start', to, restore, ...(noKernel ? { noKernel } : {}) }) === 'started') setConfirming(false);
   };
-  const said = <><Said acts={acts} kinds={['start', 'retryStart', 'comeBack']} label={label} />{error === 'offline' && <p role="status">{u.offline(label)}</p>}</>;
+  const said = <><Said acts={acts} kinds={UPDATE_ASKS} label={label} />{error === 'offline' && <p role="status">{u.offline(label)}</p>}</>;
   const journal = (tab: 'openrig' | 'commands') => <><span className="inf-dlg-fill" /><Button onClick={() => onJournal(tab)}>{u.journal}</Button></>;
   // Drawn anew when its question changes: a second Enter never answers the next one.
   const shell = (face: string, title: string, body: ReactNode, foot: ReactNode, onEscape = onClose) => (
@@ -290,11 +295,11 @@ export function UpdateDialog({ read, acts, state, prefs, label, asking, onJourna
 
   const r = run!, saved = view.backups.find(b => b.id === r.backupId);
   const savedAt = saved ? ` ${when(new Date(saved.at).toISOString())}` : '';
-  const title = endTitle(r, view, u);
+  const title = endTitle(r, view, state, u), power = powerOf(state);
   // The data went back to the backup, after a failed update too: what was written since is in the entry named.
   const back = r.dataReturned, aside = view.backups.find(b => b.id === back?.aside);
   const since = back?.aside ? u.sinceKept(aside ? day(aside.at) : null) : '';
-  const onBackup = (v: string) => <p>{(view.running === undefined ? u.onBackupOff : u.onBackup)(v, savedAt)} {since}</p>;
+  const onBackup = (v?: string) => <p>{v === undefined || power === null ? u.dataBack(savedAt) : { running: u.onBackup, stopped: u.onBackupOff, silent: u.onBackupSilent }[power](v, savedAt)} {since}</p>;
   if (active) {
     return shell('active', title, <>
       <div role="status"><Steps run={r} /></div>
@@ -314,47 +319,48 @@ export function UpdateDialog({ read, acts, state, prefs, label, asking, onJourna
     const failed = r.reason === 'return_failed' ? u.notReturned + cause : r.reason === 'put_back_failed' ? u.notPutBack(r.from) + cause : r.reason === 'not_stopped' ? u.stillThere(pid) : why;
     return shell('end', title, <>
       <Steps run={r} />
-      {view.running === r.to && !r.halfReturned ? <p>{u.answers(r.to)}</p> : <>
+      {view.running === r.to && !r.halfReturned ? <p>{u.answers(r.to)}</p> : r.allowed?.length === 0 && !r.halfReturned ? <p>{u.stopping}</p> : <>
         {failed && <p>{failed}</p>}
-        {r.halfReturned ? <><p>{u.half(r.from)}</p>{since && <p>{since}</p>}{r.kept && (r.kept.backup || r.kept.aside) && <>
+        {r.halfReturned ? <><p>{(power === 'stopped' ? u.half : u.halfUp)(r.from)}</p>{since && <p>{since}</p>}{r.kept && (r.kept.backup || r.kept.aside) && <>
           <p>{u.byHandKept}</p>
           <ul className="inf-bullets">{r.kept.backup && <li>{u.keptBackup}<code>{r.kept.backup}</code></li>}{r.kept.aside && <li>{u.keptAside}<code>{r.kept.aside}</code></li>}</ul></>}</> : may.comeBack && <p>{u.back(r.from, savedAt)}</p>}
         <p>{u.seatsGoOn}</p>
       </>}
     </>, <>
       {may.comeBack && (r.halfReturned ? <Button variant="primary" disabled={blocked} onClick={() => void acts.act({ kind: 'comeBack' })}>{u.finishReturn}</Button>
-        : <Button variant="primary" disabled={blocked} onClick={() => { acts.hush(); setReturning(true); }}>{u.comeBack(r.from)}</Button>)}
+        : <Button variant="primary" disabled={blocked} onClick={() => { acts.hush(UPDATE_ASKS); setReturning(true); }}>{u.comeBack(r.from)}</Button>)}
       {may.retryStart && <Button disabled={blocked} onClick={() => void acts.act({ kind: 'retryStart' })}>{u.retryStart}</Button>}
       {!may.comeBack && !may.retryStart && close}
       {journal('openrig')}
     </>);
   }
   if (r.phase === 'stuck') {
-    const lost = r.reason === 'journal_unreadable', down = view.running === undefined;
-    const text = lost ? (r.detail === 'no_package' ? u.unread.no_package : r.detail === 'no_database' ? u.unread.no_database : r.detail ? u.unread.retrying : u.unread.whole)
+    const lost = r.reason === 'journal_unreadable', down = power !== 'running';
+    const text = lost ? (r.detail === 'no_package' ? u.unread.no_package : r.detail === 'no_database' ? u.unread.no_database : r.detail ? u.unread.retrying : power === null ? u.unread.whole : `${u.unread.whole} ${u.now[power]}`)
       : r.reason === 'npm_running' ? u.npmRunning : r.reason === 'put_back_failed' ? u.notPutBack(r.from) + cause : null;
     return shell('end', title, <>
       {!lost && <Steps run={r} />}
       {text ? <p>{text}</p> : <>{why && <p>{why}</p>}{down && <p>{u.stuck(r.from)}</p>}</>}
-      {back && (view.installed === r.from ? onBackup(r.from) : since && <p>{since}</p>)}
+      {back && onBackup(view.installed === r.from ? r.from : undefined)}
       {view.command && (r.reason === 'put_back_failed' || r.detail === 'no_package') && <>{!lost && <p>{u.repair}</p>}<Command text={view.command} /></>}
       {down && <p>{u.seatsGoOn}</p>}
     </>, <>{close}{journal(r.reason === 'npm_running' || r.reason === 'put_back_failed' ? 'commands' : 'openrig')}</>);
   }
   if (r.phase === 'done') return shell('end', title, <><Steps run={r} /><p>{u.done}</p></>, close);
-  if (r.phase === 'returned') return shell('end', title, <><ul className="inf-steps"><Line mark="d">{u.restarted(r.from)}</Line></ul>{onBackup(r.from)}</>, <>{close}{journal('openrig')}</>);
+  if (r.phase === 'returned') return shell('end', title, <>{power === 'running' && <ul className="inf-steps"><Line mark="d">{u.restarted(r.from)}</Line></ul>}{onBackup(r.from)}</>, <>{close}{journal('openrig')}</>);
 
   // Failed: the old version is in place, unless someone else changed it.
   const other = r.reason === 'changed_by_hand' || r.reason === 'journal_unreadable';
   // Whether the old version is there, at work or stopped as it was.
-  const old = view.running === r.from || (view.running === undefined && view.installed === r.from);
-  const touched = r.steps.some(s => s.id === 'stop' && s.state !== 'waiting'), runs = view.running === r.from;
+  const old = view.installed === r.from;
+  // One that did not stop was not started again.
+  const restarted = power === 'running' && r.reason !== 'not_stopped' && r.steps.some(s => s.id === 'stop' && s.state === 'done');
   const again = !other && view.available === true && view.latest === r.to;
   return shell('end', title, <>
-    {!other && <Steps run={r} after={touched && runs && <Line mark="d">{u.restarted(r.from)}</Line>} />}
-    {r.reason === 'changed_by_hand' ? <p>{r.detail ? u.byHand(r.detail) : u.byHandUnknown}</p> : r.reason === 'journal_unreadable' ? <p>{u.unreadEnded}</p> : <>
+    {!other && <Steps run={r} after={restarted && <Line mark="d">{u.restarted(r.from)}</Line>} />}
+    {r.reason === 'changed_by_hand' ? <><p>{r.detail ? u.byHand(r.detail) : u.byHandUnknown}</p>{back && onBackup()}</> : r.reason === 'journal_unreadable' ? <p>{u.unreadEnded}{power !== null && ` ${u.now[power]}`}</p> : <>
       {why && <p>{why}</p>}
-      {old && (back ? onBackup(r.from) : <p>{(runs ? u.unchanged : u.unchangedOff)(r.from)}</p>)}
+      {old && (back ? onBackup(r.from) : power !== null && <p>{{ running: u.unchanged, stopped: u.unchangedOff, silent: u.unchangedSilent }[power](r.from)}</p>)}
     </>}
     {again && <Refusal view={view} />}
   </>, <>
@@ -376,6 +382,7 @@ export function BackupsDialog({ read, acts, label, here, onClose, ...frame }: Fr
   const [removing, setRemoving] = useState<string | null>(null);
   const [folderSaid, setFolderSaid] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null), shown = useRef(true), asked = useRef<string | null>(null);
+  useEffect(() => { void ask({ kind: 'read' }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
   const active = isActive(view?.run);
   const blocked = acts.busy !== null || acts.unsure || error === 'offline';
@@ -385,7 +392,7 @@ export function BackupsDialog({ read, acts, label, here, onClose, ...frame }: Fr
   const dateOf = useDay();
   const origin = (b: OpenRigBackupEntry): string => (b.by === 'aside' ? l.aside : b.by === 'hand' ? l.hand : b.to ? l.before(b.to) : b.from ? l.made(b.from) : l.asked);
   const open = async (id: string) => {
-    setFolderSaid(null); acts.hush();
+    setFolderSaid(null); acts.hush(BACKUP_ASKS);
     const r = await ask({ kind: 'folder', id });
     if (!shown.current) return;
     const command = here && r.folder ? shellCommand(here, r.folder) : null;
@@ -417,7 +424,7 @@ export function BackupsDialog({ read, acts, label, here, onClose, ...frame }: Fr
                   <Button autoFocus onClick={keep}>{l.cancel}</Button></span>
               ) : <>
                 {here && <Button title={l.folderTip} disabled={error === 'offline'} onClick={() => void open(b.id)}>{l.folder}</Button>}
-                <Button className="danger" data-remove={b.id} disabled={!b.deletable || blocked || active} onClick={() => { acts.hush(); setRemoving(b.id); }}>{l.remove}</Button>
+                <Button className="danger" data-remove={b.id} disabled={!b.deletable || blocked || active} onClick={() => { acts.hush(BACKUP_ASKS); setRemoving(b.id); }}>{l.remove}</Button>
               </>}
             </li>
           ))}
@@ -425,7 +432,7 @@ export function BackupsDialog({ read, acts, label, here, onClose, ...frame }: Fr
         {former > 0 && <p className="inf-small">{l.former(sizeOf(former, locale, u))}</p>}
         <p className="inf-small">{l.note}</p>
         {folderSaid && <p className="inf-refused" role="alert">{folderSaid}</p>}
-        <Said acts={acts} kinds={['backup', 'removeBackup']} label={label} />
+        <Said acts={acts} kinds={BACKUP_ASKS} label={label} />
         {error === 'offline' && <p role="status">{u.offline(label)}</p>}
         <div className="inf-dlg-f">
           <Button variant="primary" disabled={blocked || active} onClick={() => { setFolderSaid(null); void acts.act({ kind: 'backup' }); }}>{making ? l.making : l.now}</Button>

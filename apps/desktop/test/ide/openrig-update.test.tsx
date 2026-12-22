@@ -318,7 +318,7 @@ describe('it failed before the start', () => {
   it('changed by hand: never « rien n’a changé »', async () => {
     await mount({ view: failed({ reason: 'changed_by_hand', detail: '0.8.2', steps: [] }, { installed: '0.8.2', running: '0.8.2' }) });
     await userEvent.click(btn('Voir le détail', card()));
-    expect(dialog()).toHaveTextContent('la 0.8.2 répond');
+    expect(dialog()).toHaveTextContent('installée entre-temps : la 0.8.2');
     expect(dialog()).not.toHaveTextContent('Rien n’a changé');
     none('Réessayer', dialog());
   });
@@ -502,4 +502,102 @@ it('a dialog does not outlive its machine nor its tab', async () => {
   await userEvent.click(btn('Sauvegardes…'));
   m.again({ machine: 'srv' });
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+describe('OpenRig’s state is told from its own reading, not from the update’s old one', () => {
+  const NPM = { phase: 'failed' as const, reason: 'install_failed', steps: steps(['done'], ['done'], ['done'], ['failed']) };
+  const reads = (f: ReturnType<typeof fake>) => f.asks().filter(a => a.kind === 'read').length;
+  const SILENT = state({ daemon: { state: 'unknown' }, rigs: [] });
+  it('a dialog that opens reads again', async () => {
+    const m = await mount({ view: during(run(NPM), { running: '0.8.1' }) });
+    const before = reads(m.f);
+    await userEvent.click(btn('Voir le détail', card()));
+    expect(reads(m.f)).toBe(before + 1);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await userEvent.click(btn('Sauvegardes…', card()));
+    expect(reads(m.f)).toBe(before + 2);
+  });
+  it.each<[string, OpenRigState, Partial<OpenRigUpdateView>, string, boolean]>([
+    ['it runs, though the view was made before it answered', state(), { running: undefined }, 'Rien n’a changé : OpenRig tourne en 0.8.1 et ta base est intacte.', true],
+    ['stopped since', STOPPED, { running: '0.8.1' }, 'Rien n’a changé : OpenRig est arrêté, en 0.8.1, et ta base est intacte.', false],
+    ['silent', SILENT, { running: '0.8.1' }, 'Rien n’a changé : OpenRig est en 0.8.1, mais ne répond pas. Ta base est intacte.', false]
+  ])('after a failure, %s', async (_n, s, v, said, restarted) => {
+    await mount({ view: during(run(NPM), v), state: s });
+    await userEvent.click(btn('Voir le détail', card()));
+    expect(dialog()).toHaveTextContent(said);
+    expect(lines().some(l => l?.includes('relancé'))).toBe(restarted);
+  });
+  it('back on the backup, and silent', async () => {
+    await mount({ view: during(run({ ...FAILED_START, phase: 'returned', allowed: [], dataReturned: {} }), { running: undefined }), state: SILENT });
+    await userEvent.click(btn('Voir le détail', card()));
+    expect(dialog()).toHaveTextContent('OpenRig est en 0.8.1, avec la base sauvegardée à 14:12, mais ne répond pas.');
+    expect(dialog()).not.toHaveTextContent('relancé');
+  });
+  it('stuck: « arrêté » is not claimed of one that is only silent', async () => {
+    const v = during(run({ phase: 'stuck', reason: 'no_answer', steps: steps(['done'], ['done'], ['done'], ['failed']) }));
+    await mount({ view: v, state: SILENT });
+    await userEvent.click(btn('Voir le détail', card()));
+    expect(dialog()).toHaveAccessibleName('OpenRig ne répond pas');
+    expect(document.body).not.toHaveTextContent('OpenRig est arrêté');
+  });
+  it('an update that could not be read: what OpenRig does now', async () => {
+    const v = during(run({ phase: 'failed', reason: 'journal_unreadable', steps: [] }), { running: '0.8.1' });
+    await mount({ view: v, state: STOPPED });
+    await userEvent.click(btn('Voir le détail', card()));
+    expect(dialog()).not.toHaveTextContent('OpenRig tourne');
+    expect(dialog()).toHaveTextContent('OpenRig est arrêté');
+  });
+});
+
+it('« not_stopped »: the old OpenRig never stopped, so it is not said started again', async () => {
+  await mount({ view: during(run({ phase: 'failed', reason: 'not_stopped', detail: 'pid 123', steps: steps(['done'], ['failed', { detail: 'pid 123' }]) }), { running: '0.8.1' }) });
+  await userEvent.click(btn('Voir le détail', card()));
+  expect(lines()).toEqual(['✓fait0.8.3 téléchargée et essayée', '✕échecArrêt d’OpenRig']);
+});
+
+it('the start that failed is still being stopped: one line says the choices come', async () => {
+  await mount({ view: during({ ...FAILED_START, allowed: [] }), state: STOPPED });
+  await userEvent.click(btn('Voir le détail', card()));
+  expect([...dialog().querySelectorAll('p')].map(p => p.textContent)).toEqual(['Ledge finit d’arrêter la nouvelle version ; les choix s’afficheront ensuite.']);
+  none(/Revenir|Réessayer/, dialog());
+});
+
+it('a run that began and ended unseen takes the place of the question', async () => {
+  const m = await mount({ view: NEW });
+  await userEvent.click(btn('Mettre à jour…'));
+  await m.f.changed(during(run({ phase: 'failed', reason: 'prepare_failed', steps: steps(['failed']) }), { running: '0.8.1' }));
+  expect(dialog()).toHaveAccessibleName('La mise à jour n’a pas abouti');
+});
+
+it('changed by hand after the data went back: that is still said', async () => {
+  await mount({ view: during(run({ phase: 'failed', reason: 'changed_by_hand', detail: '0.8.2', backupId: 'ledge-0', dataReturned: { aside: 'a' }, steps: [] }), { installed: '0.8.2' }) });
+  await userEvent.click(btn('Voir le détail', card()));
+  expect(dialog()).toHaveTextContent('La base sauvegardée à 14:12 a été remise. Ce qu’il avait écrit depuis est gardé dans « Sauvegardes ».');
+});
+
+describe('a backup that fails once its dialog is closed', () => {
+  it('is told by the card, and opening another dialog does not hush it; seen in its own dialog, it goes', async () => {
+    const m = await mount({ view: NEW });
+    await userEvent.click(btn('Sauvegardes…'));
+    await userEvent.click(btn('Sauvegarder maintenant'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await m.f.answer('backup', { result: 'no_space', view: { ...NEW } });
+    const said = 'pas assez de place sur le disque';
+    expect(within(card()).getByRole('alert')).toHaveTextContent(said);
+    await userEvent.click(btn('Mettre à jour…'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(within(card()).getByRole('alert')).toHaveTextContent(said);
+    await userEvent.click(btn('Sauvegardes…'));
+    expect(within(dialog()).getByRole('alert')).toHaveTextContent(said);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(within(card()).queryByRole('alert')).toBeNull();
+  });
+  it('one that went through is not announced there: the card has its date', async () => {
+    const m = await mount({ view: CALM });
+    await userEvent.click(btn('Sauvegardes…'));
+    await userEvent.click(btn('Sauvegarder maintenant'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await m.f.answer('backup', { result: 'made', view: { ...CALM } });
+    expect(card()).not.toHaveTextContent('Sauvegarde faite');
+  });
 });

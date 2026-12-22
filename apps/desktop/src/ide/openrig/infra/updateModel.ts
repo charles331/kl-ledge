@@ -47,6 +47,10 @@ export function holdsOpenRig(view: OpenRigUpdateView | null | undefined): boolea
 /** A part of OpenRig the person has to put back by hand. */
 export const isMissing = (detail: string | undefined): boolean => detail === 'no_package' || detail === 'no_database';
 
+/** What OpenRig does now, from its own reading: the update's `running` is only what answered when its view was made. Null: not read. */
+export const powerOf = (state: OpenRigState | null): 'running' | 'stopped' | 'silent' | null =>
+  state === null ? null : daemonDown(state.daemon.state) ? 'stopped' : state.daemon.state === 'running' ? 'running' : 'silent';
+
 /** The seats a stop leaves alone in tmux, and those at work; null when OpenRig does not run, and so does not say. */
 export const seatsOf = (state: OpenRigState | null): { seats: number; working: number } | null =>
   state?.daemon.state === 'running' ? { seats: state.rigs.reduce((n, r) => n + r.running, 0), working: workingSeats(state, { kind: 'daemon.stop' }).length } : null;
@@ -54,9 +58,18 @@ export const seatsOf = (state: OpenRigState | null): { seats: number; working: n
 /** The version's page on GitHub (« Nouveautés »). */
 export const releaseUrl = (version: string): string => `https://github.com/mvschwarz/openrig/releases/tag/v${version}`;
 
+/** How npm's own command ended. The run's reason does not say it: it can be a later step's, or gone after a return. */
+function npmOk(run: OpenRigUpdateRun): boolean | null {
+  const [prepare, install] = ['prepare', 'install'].map(id => run.steps.find(s => s.id === id)?.state);
+  if (prepare === 'running' || install === 'running' || run.reason === 'npm_running' || run.reason === 'interrupted') return null;
+  // `put_back_failed`: what it printed last is the old version it could not put back.
+  if (prepare === 'failed' || install === 'failed' || ['prepare_failed', 'install_failed', 'put_back_failed'].includes(run.reason ?? '')) return false;
+  return prepare === 'done' || install === 'done' ? true : null;
+}
+
 /** What npm printed during the last update, as one of « Commandes de Ledge ». */
 export function npmEntry(machine: string, view: OpenRigUpdateView | null): RigOutputEntry | null {
   const run = view?.run;
   if (!run?.output) return null;
-  return { seq: -1, at: run.startedAt, machine, commands: [`npm install @openrig/cli@${run.to}`], ok: run.reason !== 'prepare_failed' && run.reason !== 'install_failed', result: run.output };
+  return { seq: -1, at: run.startedAt, machine, commands: [`npm install @openrig/cli@${run.to}`], ok: npmOk(run), result: run.output };
 }

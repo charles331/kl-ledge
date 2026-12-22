@@ -153,6 +153,15 @@ describe('an automatic update refused because OpenRig is being updated (#164)', 
     h.rerender({ ms: [npm('devbox', '0.5.0'), npm('local', '0.6.0')] });
     expect(fleet.sent).toHaveLength(2);
   });
+  it('« Update » pressed for the same version while it waits, and refused too: the wait stands', () => {
+    const { fleet, h } = auto();
+    act(() => fleet.emit('devbox', busy));
+    act(() => h.result.current.start('devbox'));
+    act(() => fleet.emit('devbox', busy));
+    expect(fleet.sent).toHaveLength(2);
+    act(() => fleet.emit('devbox', at('done')));
+    expect(fleet.sent).toHaveLength(3);
+  });
   it('another refusal, or one of « Update », is not sent again', () => {
     const { fleet } = auto();
     act(() => fleet.emit('devbox', { type: 'update.failed', version: '0.6.0', reason: 'npm-failed' }));

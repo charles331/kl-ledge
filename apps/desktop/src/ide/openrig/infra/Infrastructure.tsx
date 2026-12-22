@@ -22,7 +22,7 @@ import { LogDialog, ReportDialog } from './dialogs';
 import { SCREEN_POLL_MS, useInfraInput, useReadAgain, useUpdateRead } from './input';
 import { cardsOf, pointsOf, readingOf, reportText, tonesOf, type CardId } from './model';
 import { npmEntry } from './updateModel';
-import { BackupsDialog, UpdateDialog, UpdatesCard, useUpdateActs } from './updates';
+import { BackupsDialog, UpdateDialog, UpdatesCard, useUpdateActs, BACKUP_ASKS, UPDATE_ASKS } from './updates';
 import { useWhen } from './text';
 import '../../../styles/openrig-board.css';
 import '../../../styles/ide-openrig-infra.css';
@@ -98,6 +98,10 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
   const acts = useUpdateActs(machine, updateRead);
   const input = useInfraInput({ client, machine, shown, view, board, read, update });
   const npm = npmEntry(machine, updateRead.view);
+  // What the backups' dialog said was seen once it closes; what comes after that is the card's to say.
+  const inBackups = dialog?.kind === 'backups', { hush } = acts;
+  const wereOpen = useRef(inBackups);
+  useEffect(() => { if (wereOpen.current && !inBackups) hush(BACKUP_ASKS); wereOpen.current = inBackups; }, [inBackups]); // eslint-disable-line react-hooks/exhaustive-deps
   // The button that opened a dialog can leave under it (the update began, the card changed): the focus then waits on the card.
   const about = dialog !== null && dialog.kind !== 'report' && update !== null ? dialog.doc : null;
   useEffect(() => {
@@ -127,7 +131,7 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
       case 'machines': return theMachines;
       case 'health': return [<HealthCard key={id} open={detail} onOpen={setDetail} {...cards} />, ...(detail && health ? [<Findings key="findings" findings={health.findings} {...cards} />] : [])];
       case 'usage': return <UsageCard key={id} {...cards} />;
-      case 'updates': return <UpdatesCard key={id} read={updateRead} acts={acts} onOpen={(kind, asking, from) => { acts.hush(); setDialog({ kind, asking, machine, doc: from.ownerDocument }); }} {...cards} />;
+      case 'updates': return <UpdatesCard key={id} read={updateRead} acts={acts} covered={dialog?.kind === 'backups'} onOpen={(kind, asking, from) => { acts.hush(UPDATE_ASKS); view.refresh(); setDialog({ kind, asking, machine, doc: from.ownerDocument }); }} {...cards} />;
     }
   };
 

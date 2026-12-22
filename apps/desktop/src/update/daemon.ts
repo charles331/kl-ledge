@@ -64,9 +64,10 @@ export function useDaemonUpdates(fleet: Pick<Fleet, 'sendTo' | 'onMachineMessage
 
   const send = useCallback((machine: string, version: string, automatic: boolean) => {
     if (sent.current.has(machine)) return;
-    waiting.current.delete(machine);
+    // « Update » pressed for the version that waits does not end the wait: refused the same way, it still goes out by itself.
+    const waited = waiting.current.delete(machine) && version === wanted.current.auto;
     if (!fleet.sendTo(machine, { type: 'update.daemon', version })) { add(machine, { kind: 'failed', reason: 'offline' }); return; }
-    if (automatic) byItself.current.add(machine); else byItself.current.delete(machine);
+    if (automatic || waited) byItself.current.add(machine); else byItself.current.delete(machine);
     sent.current.set(machine, version);
     stalls.current.set(machine, setTimeout(() => { if (sent.current.has(machine)) add(machine, { kind: 'failed', reason: 'timeout' }); }, stallMs));
     sync();
