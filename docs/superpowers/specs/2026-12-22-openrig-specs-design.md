@@ -61,7 +61,7 @@ The list
 - Each project folder's `openrig/*.yaml`, not deeper; `~/.openrig/specs`, the library's root, and `rig specs ls`. Worktrees of one
   repository are one entry, the main folder's. A file that looks like a rig spec (`rig.yaml`, or in an `openrig/` folder) and does not
   parse stays, with the line of the error. Off in Settings (per machine, kept by the daemon): no project folder is read.
-- Symbolic links that leave the project folder are not followed. A file over 1 MB is « illisible ».
+- Symbolic links that leave the project folder are not followed. A file over 256 KB, or with more than 3000 YAML marks (line ends, brackets, commas, quotes…), is « illisible »: the parser would hold the daemon.
 
 Checking: opening a spec, and a change of its file while it is on show, run `rig spec validate`, which records nothing. « Vérifier » runs
 `rig up <path> --plan`, dated. A plan older than the file reads « à revérifier ». The spec that a check composes goes to a temporary folder:

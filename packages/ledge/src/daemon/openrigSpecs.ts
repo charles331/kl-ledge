@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants, readFileSync } from 'node:fs';
-import { lstat, mkdir, open, readdir, realpath, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { parse as parseYaml, YAMLParseError } from 'yaml';
@@ -17,7 +17,8 @@ import { specPods } from './rigSpec.js';
  */
 export interface OpenRigSpecs {
   list(): Promise<SpecList>;
-  /** Null when the id is not in the current list (never was, or its file is gone); so for `resolve` and `validate`. */
+  /** Null when the id is not in the current list (never was, or its file is gone), rejects when a folder that could hold it was not
+   *  read; so for `resolve` and `validate`. */
   detail(id: string): Promise<SpecDetail | null>;
   resolve(id: string): Promise<SpecEntry | null>;
   /** Rejects with `not_a_rig_spec`, `not_installed` or `failed` when OpenRig gave no verdict: that is neither a good nor a bad spec. */
@@ -56,27 +57,34 @@ const SKIPPED = new Set(['.worktrees', 'node_modules', '.git', 'dist', 'build', 
 
 /** How long the reading of one folder is waited for. */
 const FOLDER_MS = 2000;
-/** The folders read at once: the projects' folders and OpenRig's specs folder setting, which may be on a mount that no longer
- *  answers, then OpenRig's own library. A read that never answers keeps one of libuv's 4 threads for good (scan.ts): the first are
- *  held to two, and the library has its own so that they never hide it. */
-const FAR_AT_ONCE = 2, NEAR_AT_ONCE = 1;
+/** The folders read at once. A read that never answers keeps one of libuv's 4 threads for good (scan.ts), so they have three lanes:
+ *  the other mounts (a drive, a share), which may no longer answer, one place each and two in all; the folders on the mount of `/` or
+ *  of the home folder, which the first never hold; and OpenRig's own library, which neither hides. Where the system does not tell its
+ *  mounts, every folder but the library is in the first lane, under its own name. */
+const FAR_AT_ONCE = 2, HERE_AT_ONCE = 1, NEAR_AT_ONCE = 1;
+/** How long the mount points are kept: the time of one ask. */
+const MOUNTS_TTL_MS = 1000;
 
 type FileEntry = { name: string; isDirectory(): boolean; isFile(): boolean };
-export interface SpecFile { size: number; mtimeMs: number; /** Null when it holds more than `max` bytes. */ text(max: number): Promise<string | null>; close(): Promise<void> }
+export interface SpecFile { size: number; mtimeMs: number; ctimeMs: number; /** Null when it holds more than `max` bytes. */ text(max: number): Promise<string | null>; close(): Promise<void> }
 /** The files as they are read, one call at a time in each folder; tests give their own. */
 export interface SpecIo {
-  realpath(path: string): Promise<string>; lstat(path: string): Promise<{ isFile(): boolean; isDirectory(): boolean }>; readdir(path: string): Promise<FileEntry[]>;
+  /** The mount points, read without touching them; null when the system does not tell them. */ mounts(): Promise<string[] | null>;
+  realpath(path: string): Promise<string>; readlink(path: string): Promise<string>; lstat(path: string): Promise<{ isFile(): boolean; isDirectory(): boolean }>; readdir(path: string): Promise<FileEntry[]>;
   /** A regular file, never through a link, and without waiting for a pipe's other end; null when it is anything else. */ open(path: string): Promise<SpecFile | null>;
 }
+/** The mount points in the text of `/proc/self/mountinfo`, where a space, a tab, a line end and a backslash are written in octal. */
+export const mountPoints = (text: string): string[] => text.split('\n').map(l => l.split(' ')[4]).filter(m => m !== undefined).map(m => m.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8))));
 export const realIo: SpecIo = {
-  realpath: path => realpath(path), lstat: path => lstat(path), readdir: path => readdir(path, { withFileTypes: true }),
+  mounts: () => readFile('/proc/self/mountinfo', 'utf8').then(text => { const all = mountPoints(text); return all.includes('/') ? all : null; }, () => null),
+  realpath: path => realpath(path), readlink: path => readlink(path), lstat: path => lstat(path), readdir: path => readdir(path, { withFileTypes: true }),
   async open(path) {
     // Neither flag exists on Windows.
     const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const st = await file.stat().catch(async e => { await file.close(); throw e; });
     if (!st.isFile()) { await file.close(); return null; }
     return {
-      size: st.size, mtimeMs: st.mtimeMs, close: () => file.close(),
+      size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, close: () => file.close(),
       async text(max) {
         const bytes = Buffer.alloc(Math.min(st.size, max) + 1);
         let length = 0;
@@ -88,8 +96,8 @@ export const realIo: SpecIo = {
 };
 
 /** `stalled`: the folder did not answer in time, now or before; `starved`: it was not tried, folders that do not answer hold every place. */
-type Outcome<T> = { ok: true; value: T } | { ok: false; why: 'stalled' | 'starved' };
-interface Lane { /** `expired`: time to stop and give what was found so far. */ run<T>(folder: string, read: (expired: () => boolean) => Promise<T>): Promise<Outcome<T>> }
+type Outcome<T> = { ok: true; value: T; /** False when the read stopped for want of time. */ whole: boolean } | { ok: false; why: 'stalled' | 'starved' };
+interface Lane { /** `folder`: a folder or a whole mount; `expired`: time to stop and give what was found so far. */ run<T>(folder: string, read: (expired: () => boolean) => Promise<T>): Promise<Outcome<T>> }
 
 /** Reads `max` folders at once, one read at a time in each. A read that does not end within `ms` is no longer waited for but keeps
  *  its place, and its folder is not entered again, until it ends. */
@@ -107,13 +115,14 @@ function createLane(max: number, ms: number): Lane {
         await new Promise<void>(go => { waiting.push(go); });
       }
       const place = { stalled: false }, stopAt = Date.now() + ms * 0.75;
+      let whole = true;
       places.set(folder, place);
-      const work = read(() => Date.now() >= stopAt).finally(() => { places.delete(folder); told.delete(folder); wake(); });
+      const work = read(() => { if (Date.now() < stopAt) return false; whole = false; return true; }).finally(() => { places.delete(folder); told.delete(folder); wake(); });
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<null>(res => { timer = setTimeout(() => res(null), ms); });
       try {
         const value = await Promise.race([work.then(v => ({ v })), late]);
-        if (value) return { ok: true, value: value.v };
+        if (value) return { ok: true, value: value.v, whole };
       } finally { clearTimeout(timer); }
       place.stalled = true;
       work.catch(() => undefined);
@@ -126,13 +135,30 @@ function createLane(max: number, ms: number): Lane {
 
 export const specId = (realPath: string): string => createHash('sha256').update(realPath).digest('hex').slice(0, 16);
 const under = (path: string, dir: string): boolean => path === dir || path.startsWith(dir.endsWith(sep) ? dir : dir + sep);
+const mountOf = (points: readonly string[], path: string): string => points.reduce((best, m) => (m.length > best.length && under(path, m) ? m : best), '/');
+/** The first mount on the way to `path` that is not in `known`, links followed as far as there; null when there is none. Nothing on
+ *  that mount is touched. `links`: those already looked at. */
+async function otherMount(io: SpecIo, points: readonly string[], known: ReadonlySet<string>, path: string, links: Map<string, string | null>): Promise<string | null> {
+  let at = '/', hops = 0;
+  for (const parts = resolve(path).split('/').filter(Boolean); parts.length > 0;) {
+    const part = parts.shift()!, next = join(at, part), mount = mountOf(points, next);
+    if (!known.has(mount)) return mount;
+    let link = part === '..' ? null : links.get(next);
+    if (link === undefined) { link = await io.readlink(next).catch(() => null); links.set(next, link); }
+    if (link === null) { at = next; continue; }
+    if (++hops > 40) return null; // a loop, which the system refuses too
+    parts.unshift(...link.split('/').filter(x => x !== '' && x !== '.'));
+    if (link.startsWith('/')) at = '/';
+  }
+  return null;
+}
 
 /** A file to show, by its real path. `listed`: OpenRig's library names it a spec, so it is shown whatever it holds. `like`: its name
  *  or its folder's says a team spec (before links were followed); `rig`: it is named `rig.yaml`. */
 interface Source { path: string; group: SpecGroup; name?: string; listed?: boolean; like: boolean; rig: boolean }
 interface Found { entry: SpecEntry; text: string; pods: SpecPod[]; policy?: string }
-/** What a file held when it had this date and size. */
-interface Parsed { mtimeMs: number; size: number; name?: string; pods: SpecPod[]; policy?: string; /** It has a `pods` key. */ team: boolean; unreadable?: NonNullable<SpecEntry['unreadable']> }
+/** What a file held when it had these dates and this size. `ctimeMs` cannot be set back, unlike `mtimeMs`. */
+interface Parsed { mtimeMs: number; ctimeMs: number; size: number; name?: string; pods: SpecPod[]; policy?: string; /** It has a `pods` key. */ team: boolean; unreadable?: NonNullable<SpecEntry['unreadable']> }
 
 /** The name written in a text that does not parse. */
 function writtenName(text: string): string | undefined {
@@ -152,7 +178,7 @@ const sourceOf = (file: string, path: string, group: SpecGroup, more: { name?: s
   ({ path, group, ...more, rig: isRig(file), like: isRig(file) || basename(dirname(file)) === 'openrig' });
 
 /** What a text holds, parsed only when that cannot hold the daemon for long. */
-function parseText(text: string): Omit<Parsed, 'mtimeMs' | 'size'> {
+function parseText(text: string): Omit<Parsed, 'mtimeMs' | 'ctimeMs' | 'size'> {
   const bad = (message: string, line?: number) => { const name = writtenName(text); return { ...(name ? { name } : {}), pods: [], team: true, unreadable: { ...(line !== undefined ? { line } : {}), message } }; };
   MARK.lastIndex = 0;
   for (let n = 0; MARK.exec(text) !== null;) if (++n > MARKS_MAX) return bad('too_large');
@@ -174,8 +200,8 @@ function parseText(text: string): Omit<Parsed, 'mtimeMs' | 'size'> {
 }
 
 type Reader = ReturnType<typeof createReader>;
-/** Reads one file at a time, keeping what each held for as long as its date and size stay. */
-function createReader(io: SpecIo) {
+/** Reads one file at a time, keeping what each held for as long as its dates and size stay. */
+function createReader() {
   const kept = new Map<string, Parsed>();
   const keep = (path: string, p: Parsed): Parsed => {
     kept.delete(path); kept.set(path, p);
@@ -194,24 +220,24 @@ function createReader(io: SpecIo) {
   };
   return {
     /** The file as it is now, with its text when asked; null when it is gone, is no plain file, or is a YAML that is no team spec. */
-    async read(s: Source, withText: boolean): Promise<Found | null> {
+    async read(io: SpecIo, s: Source, withText: boolean): Promise<Found | null> {
       const none = { pods: [], team: true };
       let file: SpecFile | null;
       try { file = await io.open(s.path); } catch (e) {
         const code = (e as NodeJS.ErrnoException).code;
-        return code === 'EACCES' || code === 'EPERM' ? found(s, { mtimeMs: 0, size: -1, ...none, unreadable: { message: 'no_access' } }, '') : null;
+        return code === 'EACCES' || code === 'EPERM' ? found(s, { mtimeMs: 0, ctimeMs: 0, size: -1, ...none, unreadable: { message: 'no_access' } }, '') : null;
       }
       if (!file) return null;
       try {
-        const { mtimeMs, size } = file, old = kept.get(s.path), same = old?.mtimeMs === mtimeMs && old.size === size ? old : undefined;
-        const tooLarge: Parsed = { mtimeMs, size, ...none, unreadable: { message: 'too_large' } };
+        const { mtimeMs, ctimeMs, size } = file, stamp = { mtimeMs, ctimeMs, size }, old = kept.get(s.path), same = old?.mtimeMs === mtimeMs && old.ctimeMs === ctimeMs && old.size === size ? old : undefined;
+        const tooLarge: Parsed = { ...stamp, ...none, unreadable: { message: 'too_large' } };
         if (size > SPEC_MAX_BYTES) return found(s, tooLarge, '');
-        if (s.group === 'agent' ? !withText : same && !withText) return found(s, same ?? { mtimeMs, size, ...none }, '');
+        if (s.group === 'agent' ? !withText : same && !withText) return found(s, same ?? { ...stamp, ...none }, '');
         const text = await file.text(SPEC_MAX_BYTES);
         if (text === null) return found(s, tooLarge, '');
-        if (s.group === 'agent') return found(s, { mtimeMs, size, ...none }, text);
-        return found(s, same ?? keep(s.path, { mtimeMs, size, ...parseText(text) }), text);
-      } catch { return found(s, { mtimeMs: 0, size: -1, ...none, unreadable: { message: 'no_access' } }, ''); } finally { await file.close().catch(() => undefined); }
+        if (s.group === 'agent') return found(s, { ...stamp, ...none }, text);
+        return found(s, same ?? keep(s.path, { ...stamp, ...parseText(text) }), text);
+      } catch { return found(s, { mtimeMs: 0, ctimeMs: 0, size: -1, ...none, unreadable: { message: 'no_access' } }, ''); } finally { await file.close().catch(() => undefined); }
     },
     /** What was last read of it, without its text; null when nothing was. */
     last(s: Source): Found | null { const p = kept.get(s.path); return p ? found(s, p, '') : null; }
@@ -274,8 +300,10 @@ async function yamlUnder(io: SpecIo, root: string, expired: () => boolean): Prom
   return out;
 }
 
-/** Files read together, in `lane` under the name of their `folder`. */
-interface Batch { folder: string; lane: Lane; files: Source[] }
+/** Files read together, all under `folder` or on its mount; `library`: they are in OpenRig's own lane. */
+interface Batch { folder: string; library?: boolean; files: Source[] }
+/** What was read of a batch or of a folder; `whole` when nothing of it was left out or taken from an earlier read. */
+interface Read<T> { value: T; whole: boolean }
 /** A repository of the projects' folders: its main folder's files, then those of each worktree the projects name. */
 interface Repo { project: string; batches: Batch[] }
 
@@ -296,9 +324,39 @@ export function createSpecs(deps: {
   const rigsDir = deps.rigsDir ?? join(home, '.ledge', 'rigs');
   let searchRepos = (() => { try { return obj(JSON.parse(readFileSync(settingsFile, 'utf8'))).searchRepos !== false; } catch { return true; } })();
   let writing: Promise<unknown> = Promise.resolve();
-  const io: SpecIo = { ...realIo, ...deps.io }, ms = deps.ms ?? FOLDER_MS, far = createLane(FAR_AT_ONCE, ms), near = createLane(NEAR_AT_ONCE, ms);
-  const reader: Reader = createReader(io);
+  const io: SpecIo = { ...realIo, ...deps.io }, ms = deps.ms ?? FOLDER_MS;
+  const far = createLane(FAR_AT_ONCE, ms), here = createLane(HERE_AT_ONCE, ms), near = createLane(NEAR_AT_ONCE, ms);
+  const reader: Reader = createReader();
   const checks = new Map<string, SpecCheck>();
+
+  let mounted: { at: number; points: Promise<string[] | null> } | undefined;
+  /** The mount points, and those Ledge itself lives on; null when the system does not tell them. */
+  async function mounts(): Promise<{ points: string[]; own: Set<string> } | null> {
+    if (!mounted || Date.now() - mounted.at >= MOUNTS_TTL_MS) mounted = { at: Date.now(), points: io.mounts() };
+    const points = await mounted.points;
+    return points && { points, own: new Set(['/', mountOf(points, home)]) };
+  }
+  /** Reads `folder` in its lane. The files `read` is given stop before a mount it was not started for (a link, a worktree's
+   *  repository): it is then started again in that mount's place, so that no other place is ever held by it. */
+  async function readIn<T>(folder: string, library: boolean, read: (io: SpecIo, expired: () => boolean) => Promise<T>): Promise<Outcome<T>> {
+    const m = await mounts(), own = library ? near : m ? here : far;
+    if (!m) return own.run(folder, expired => read(io, expired));
+    const known = new Set(m.own), links = new Map<string, string | null>();
+    for (let mount = await otherMount(io, m.points, known, folder, links); ;) {
+      if (mount !== null) known.add(mount);
+      let other: string | null = null;
+      const within = <R>(call: (path: string) => Promise<R>) => async (path: string): Promise<R> => {
+        const met = await otherMount(io, m.points, known, path, links);
+        if (met === null) return call(path);
+        other = met;
+        throw new Error('on another mount');
+      };
+      const guarded: SpecIo = { mounts: io.mounts, realpath: within(io.realpath), readlink: within(io.readlink), lstat: within(io.lstat), readdir: within(io.readdir), open: within(io.open) };
+      const got: Outcome<T> = await (mount === null ? own : far).run(mount ?? folder, expired => read(guarded, expired));
+      if (!got.ok || other === null) return got;
+      mount = other;
+    }
+  }
 
   type Library = { state: SpecList['library']; batches: Batch[] };
   let last: { at: number; library: Library } | undefined, reading: Promise<Library> | undefined;
@@ -312,7 +370,8 @@ export function createSpecs(deps: {
     }
     const listed = json(r.stdout);
     if (!Array.isArray(listed)) { log('openrig: rig specs ls printed no list'); return { state: 'failed', batches: [] }; }
-    const files: Array<{ file: string; group: SpecGroup; name?: string; listed?: boolean }> = [{ file: join(rigsDir, COORDINATOR_RIG, 'rig.yaml'), group: 'ledge' }];
+    type Listed = { file: string; group: SpecGroup; name?: string; listed?: boolean };
+    const files: Listed[] = [{ file: join(rigsDir, COORDINATOR_RIG, 'rig.yaml'), group: 'ledge' }];
     for (const e of listed.map(obj)) {
       const file = str(e.resolvedSourcePath) ?? str(e.sourcePath), name = str(e.name)?.slice(0, 200), from = specSource(e.sourceType);
       if (!file || !name || !isAbsolute(file) || (from === 'builtin' && name === KERNEL_RIG)) continue;
@@ -321,117 +380,142 @@ export function createSpecs(deps: {
     }
     // OpenRig says nothing of a file it cannot read, nor of those of its specs folder setting: Ledge looks for them itself.
     const own = join(openrigHome, 'specs'), set = root.code === 0 ? root.stdout.split('\n').map(l => l.trim()).find(Boolean) : undefined;
-    const batch = async (folder: string, lane: Lane, find: (expired: () => boolean) => Promise<Source[]>): Promise<Batch> => { const found = await lane.run(folder, find); return { folder, lane, files: found.ok ? found.value : [] }; };
-    const batches = await Promise.all([
-      batch(openrigHome, near, async expired => {
+    const m = await mounts(), links = new Map<string, string | null>(), by = new Map<string, Listed[]>([[openrigHome, []]]);
+    // Each file in the place of the mount it is on: one on a dead drive does not take the library with it.
+    for (const f of files) {
+      const folder = set && under(f.file, set) ? set : (m && await otherMount(io, m.points, m.own, f.file, links)) ?? openrigHome;
+      by.set(folder, [...by.get(folder) ?? [], f]);
+    }
+    if (set && isAbsolute(set) && !by.has(set)) by.set(set, []);
+    let whole = true;
+    const batches = await Promise.all([...by].map(async ([folder, listed]): Promise<Batch> => {
+      const mine = folder === openrigHome, found = await readIn(folder, mine, async (files, expired) => {
         const out: Source[] = [];
-        for (const { file, group, ...more } of files) {
-          if (expired()) { log('openrig: the library is slow, only its first specs are read'); return out; }
-          const path = await io.realpath(file).catch(() => null);
+        for (const { file, group, ...more } of listed) {
+          if (expired()) { log(`openrig: ${folder} is slow, only the library's first specs there are read`); return out; }
+          const path = await files.realpath(file).catch(() => null);
           if (path !== null) out.push(sourceOf(file, path, group, more));
         }
-        return [...out, ...await yamlUnder(io, own, expired)];
-      }),
-      ...(set && isAbsolute(set) && set !== own ? [batch(set, far, expired => yamlUnder(io, set, expired))] : [])
-    ]);
-    return { state: 'ok', batches };
+        const walked = [...mine ? [own] : [], ...folder === set && set !== own ? [set] : []];
+        for (const dir of walked) out.push(...await yamlUnder(files, dir, expired));
+        return out;
+      });
+      if (!found.ok || !found.whole) whole = false;
+      return { folder, library: mine, files: found.ok ? found.value : [] };
+    }));
+    // A part of it that was not read is never said to be a whole library.
+    return { state: whole ? 'ok' : 'failed', batches };
   }
   function library(fresh: boolean): Promise<Library> {
     if (!fresh && last && now() - last.at < LIBRARY_TTL_MS) return Promise.resolve(last.library);
     return reading ??= readLibrary()
-      .then(l => { last = l.state === 'ok' ? { at: now(), library: l } : undefined; return l; })
+      .then(l => { last = l.batches.length > 0 ? { at: now(), library: l } : undefined; return l; })
       .finally(() => { reading = undefined; });
   }
 
   /** Where each project folder is and what it holds, as last found. */
   type Place = { folder: string; main: string; files: Source[]; own: Source[] } | null;
   const places = new Map<string, Place>();
-  async function locate(path: string): Promise<Place> {
-    const found = await far.run(path, async (expired): Promise<Place> => {
-      const folder = await io.realpath(path).catch(() => null);
+  async function locate(path: string): Promise<Read<Place>> {
+    const found = await readIn(path, false, async (files, expired): Promise<Place> => {
+      const folder = await files.realpath(path).catch(() => null);
       if (folder === null) return null;
-      const main = await mainFolder(io, folder);
-      return { folder, main, files: await inFolder(io, main, expired), own: folder === main ? [] : await inFolder(io, folder, expired) };
+      const main = await mainFolder(files, folder);
+      return { folder, main, files: await inFolder(files, main, expired), own: folder === main ? [] : await inFolder(files, folder, expired) };
     });
     // Not tried for want of a place: what it last held. Not answering: nothing.
-    if (!found.ok) return found.why === 'starved' ? places.get(path) ?? null : null;
+    if (!found.ok) return { value: found.why === 'starved' ? places.get(path) ?? null : null, whole: false };
     places.set(path, found.value);
-    return found.value;
+    return found;
   }
 
-  /** Each repository of the projects' folders on this machine, once, in the projects' order. */
-  async function repositories(search: boolean): Promise<Repo[]> {
+  /** Each repository of the projects' folders on this machine, once, in the projects' order; `unread`: the projects with a folder
+   *  that was not read whole. */
+  async function repositories(search: boolean): Promise<{ repos: Repo[]; unread: Set<string> }> {
     const folders = search ? deps.projects().flatMap(p => p.repos.filter(x => x.machine === 'local').map(x => ({ project: p.name, path: x.path }))) : [];
-    const known = await Promise.all(folders.map(f => locate(f.path))), out = new Map<string, Repo>();
+    const known = await Promise.all(folders.map(f => locate(f.path))), out = new Map<string, Repo>(), unread = new Set<string>();
     folders.forEach(({ project, path }, i) => {
-      const place = known[i];
+      const { value: place, whole } = known[i]!;
+      if (!whole) unread.add(project);
       if (!place) return;
-      const repo = out.get(place.main) ?? { project, batches: [{ folder: path, lane: far, files: place.files }] };
+      const repo = out.get(place.main) ?? { project, batches: [{ folder: place.main, files: place.files }] };
       out.set(place.main, repo);
       // The project that holds the main folder itself names it.
-      if (place.folder === place.main) repo.project = project; else repo.batches.push({ folder: path, lane: far, files: place.own });
+      if (place.folder === place.main) repo.project = project; else repo.batches.push({ folder: place.folder, files: place.own });
     });
-    return [...out.values()];
+    return { repos: [...out.values()], unread };
   }
 
   /** What a batch's files hold now; as last read when there was no place to read them. */
-  async function readAll(b: Batch): Promise<Found[]> {
-    if (b.files.length === 0) return [];
-    const got = await b.lane.run(b.folder, async expired => {
+  async function readAll(b: Batch): Promise<Read<Found[]>> {
+    if (b.files.length === 0) return { value: [], whole: true };
+    const got = await readIn(b.folder, b.library === true, async (files, expired) => {
       const out: Found[] = [];
       for (const s of b.files) {
         if (expired()) { log(`openrig: ${b.folder} is slow, its last specs are left for the next read`); break; }
-        const f = await reader.read(s, false);
+        const f = await reader.read(files, s, false);
         if (f) out.push(f);
       }
       return out;
     });
-    return got.ok ? got.value : got.why === 'starved' ? b.files.map(s => reader.last(s)).filter(f => f !== null) : [];
+    return got.ok ? got : { value: got.why === 'starved' ? b.files.map(s => reader.last(s)).filter(f => f !== null) : [], whole: false };
   }
   /** The main folder's specs; those of a worktree only while the main folder has none, so that a new one is not hidden. */
-  async function readRepo(repo: Repo): Promise<Found[]> {
+  async function readRepo(repo: Repo): Promise<Read<Found[]>> {
+    let whole = true;
     for (const b of repo.batches) {
-      const found = await readAll(b);
-      if (found.length > 0) return found.map(f => ({ ...f, entry: named(f.entry, repo.project) }));
+      const got = await readAll(b);
+      whole &&= got.whole;
+      if (got.value.length > 0) return { value: got.value.map(f => ({ ...f, entry: named(f.entry, repo.project) })), whole };
     }
-    return [];
+    return { value: [], whole };
   }
   const named = ({ id, name, group, path, ...rest }: SpecEntry, project: string): SpecEntry => ({ id, name, group, path, project, ...rest });
 
   /** `id`'s file as it is now, when the current list has it; no other file is read. The repositories' first, which need no OpenRig.
-   *  Rejects when its text is asked for and there is no place to read it. */
+   *  Rejects when it could not be read, or looked for everywhere: that is not an unknown spec, and an old answer is not given for it. */
   async function find(id: string, withText: boolean): Promise<Found | null> {
+    const notRead = () => new Error('not read: a folder does not answer, or not in time');
     const one = async (b: Batch): Promise<Found | null> => {
       const s = b.files.find(x => specId(x.path) === id);
       if (!s) return null;
-      const got = await b.lane.run(b.folder, () => reader.read(s, withText));
-      if (got.ok) return got.value;
-      if (got.why === 'starved' && withText) throw new Error('not read: folders that do not answer hold every place');
-      return got.why === 'starved' ? reader.last(s) : null;
+      const got = await readIn(b.folder, b.library === true, files => reader.read(files, s, withText));
+      if (!got.ok) throw notRead();
+      return got.value;
     };
-    for (const repo of await repositories(searchRepos)) {
+    const { repos, unread } = await repositories(searchRepos);
+    for (const repo of repos) {
       const at = repo.batches.findIndex(b => b.files.some(s => specId(s.path) === id));
       if (at < 0) continue;
       // A worktree's spec is in the list only while the folders before it have none.
-      for (const b of repo.batches.slice(0, at)) if ((await readAll(b)).length > 0) return null;
+      for (const b of repo.batches.slice(0, at)) {
+        const before = await readAll(b);
+        if (before.value.length > 0) return null;
+        if (!before.whole) throw notRead();
+      }
       const f = await one(repo.batches[at]!);
       return f && { ...f, entry: named(f.entry, repo.project) };
     }
-    for (const b of (await library(false)).batches) {
+    const lib = await library(false);
+    for (const b of lib.batches) {
       const f = await one(b);
       if (f) return f;
     }
+    if (unread.size > 0 || lib.state === 'failed') throw notRead();
     return null;
   }
 
   async function list(search: boolean): Promise<SpecList> {
-    const [repos, lib] = await Promise.all([repositories(search).then(all => Promise.all(all.map(readRepo))), library(true).then(async l => ({ state: l.state, found: await Promise.all(l.batches.map(readAll)) }))]);
+    const [{ repos, unread }, lib] = await Promise.all([
+      repositories(search).then(async ({ repos, unread }) => ({ unread, repos: await Promise.all(repos.map(async repo => { const got = await readRepo(repo); if (!got.whole) unread.add(repo.project); return got.value; })) })),
+      library(true).then(async l => { const got = await Promise.all(l.batches.map(readAll)); return { state: l.state === 'ok' && !got.every(g => g.whole) ? 'failed' as const : l.state, found: got.flatMap(g => g.value) }; })
+    ]);
     const all = new Map<string, SpecEntry>();
-    for (const f of [...repos.flat(), ...lib.found.flat()]) if (!all.has(f.entry.id)) all.set(f.entry.id, f.entry);
+    for (const f of [...repos.flat(), ...lib.found]) if (!all.has(f.entry.id)) all.set(f.entry.id, f.entry);
     const groups: SpecGroup[] = ['repo', 'user', 'builtin', 'ledge', 'agent'], entries = [...all.values()];
     // The repositories stay in the projects' order.
     const specs = groups.flatMap(g => { const of = entries.filter(e => e.group === g); return g === 'repo' ? of : of.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path)); });
-    return { specs, library: lib.state, searchRepos: search };
+    return { specs, library: lib.state, searchRepos: search, ...(unread.size > 0 ? { unread: [...new Set(deps.projects().map(p => p.name))].filter(n => unread.has(n)) } : {}) };
   }
   /** The list under way, shared by those who ask for it meanwhile with the same setting. */
   let listing: { search: boolean; list: Promise<SpecList> } | undefined;

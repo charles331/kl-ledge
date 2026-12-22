@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { SpecDetailSchema, SpecListSchema, type Project } from '@ledge/protocol';
 import type { RigRun } from '../src/daemon/openrig.js';
-import { createSpecs, realIo, type SpecIo } from '../src/daemon/openrigSpecs.js';
+import { createSpecs, mountPoints, realIo, type SpecIo } from '../src/daemon/openrigSpecs.js';
 
 let root: string, home: string;
 beforeEach(() => { root = realpathSync(mkdtempSync(join(tmpdir(), 'ledge-specs-'))); home = join(root, 'home'); mkdirSync(home); });
@@ -45,6 +45,13 @@ function make(o: { projects?: Project[]; listed?: Listed[]; stopped?: boolean; s
   return { specs, asked, on, settingsFile };
 }
 const names = async (m: ReturnType<typeof make>) => (await m.specs.list()).specs.map(s => `${s.group}:${s.name}`);
+
+/** A linked worktree as Git writes it. */
+function worktree(main: string, name: string): string {
+  const dir = join(root, name), git = join(main, '.git', 'worktrees', name);
+  put(join(git, 'commondir'), '../..\n'); put(join(git, 'gitdir'), `${join(dir, '.git')}\n`); put(join(dir, '.git'), `gitdir: ${git}\n`);
+  return dir;
+}
 
 describe('the list', () => {
   it('puts each file in its group, under an id made of its real path', async () => {
@@ -86,12 +93,6 @@ describe('the list', () => {
     expect(await names(make({ projects: [p] }))).toEqual([]);
   });
 
-  /** A linked worktree as Git writes it. */
-  function worktree(main: string, name: string): string {
-    const dir = join(root, name), git = join(main, '.git', 'worktrees', name);
-    put(join(git, 'commondir'), '../..\n'); put(join(git, 'gitdir'), `${join(dir, '.git')}\n`); put(join(dir, '.git'), `gitdir: ${git}\n`);
-    return dir;
-  }
   it('the worktrees of one repository are one entry, the main folder\'s', async () => {
     const main = join(root, 'app'), file = put(join(main, 'openrig', 'rig.yaml'), rigYaml('team'));
     const a = worktree(main, 'wt-a'), b = worktree(main, 'wt-b');
@@ -228,20 +229,27 @@ describe('the list', () => {
   });
 });
 
-/** The project folders `dead` never answer: every call under them stays pending. */
-function deadIo(...dead: string[]) {
+/** Nothing under the folders `dead` ever answers: every call there stays pending. `mounts`: the mount points besides `/`, or null when
+ *  the system does not tell them. */
+function deadIo(dead: string[], mounts: string[] | null = null) {
   const pending: string[] = [];
   const guard = <A extends unknown[], T>(real: (path: string, ...rest: A) => Promise<T>) => (path: string, ...rest: A): Promise<T> =>
     dead.some(d => path === d || path.startsWith(`${d}/`)) ? (pending.push(path), new Promise<T>(() => {})) : real(path, ...rest);
-  const io: SpecIo = { realpath: guard(realIo.realpath), lstat: guard(realIo.lstat), readdir: guard(realIo.readdir), open: guard(realIo.open) };
+  const io: SpecIo = { mounts: async () => mounts && ['/', ...mounts], realpath: guard(realIo.realpath), readlink: guard(realIo.readlink), lstat: guard(realIo.lstat), readdir: guard(realIo.readdir), open: guard(realIo.open) };
   return { io, pending, dead };
 }
+
+describe('the mount points', () => {
+  it('are read from mountinfo, spaces and all', () => {
+    expect(mountPoints('75 80 0:29 / / rw - ext4 /dev/sdd rw\n76 80 0:32 / /mnt/My\\040Drive\\134x rw,relatime shared:1 - 9p C: rw\nodd\n')).toEqual(['/', '/mnt/My Drive\\x']);
+  });
+});
 
 describe('a folder that never answers', () => {
   it('the others are listed, detailed and resolved, and it is not entered again', async () => {
     const dead = join(root, 'dead'); mkdirSync(dead);
     const ok = put(join(root, 'ok', 'openrig', 'rig.yaml'), rigYaml('ok')), mine = put(join(home, '.openrig', 'specs', 'mine', 'rig.yaml'), rigYaml('mine'));
-    const d = deadIo(dead), m = make({ projects: [project('A', dead, join(root, 'ok'))], io: d.io, ms: 100 });
+    const d = deadIo([dead]), m = make({ projects: [project('A', join(root, 'ok')), project('B', dead)], io: d.io, ms: 100 });
     // Asked together: one read of it is under way for all of them.
     const [list] = await Promise.all([m.specs.list(), m.specs.list(), m.specs.resolve(idOf(ok))]);
     expect(list.specs.map(s => s.path)).toEqual([ok, mine]);
@@ -249,30 +257,95 @@ describe('a folder that never answers', () => {
     expect(await names(m)).toEqual(['repo:ok', 'user:mine']);
     expect((await m.specs.detail(idOf(ok)))?.entry.name).toBe('ok');
     expect((await m.specs.resolve(idOf(mine)))?.name).toBe('mine');
-    expect(await m.specs.resolve('0'.repeat(16))).toBeNull();
+    // It may be a spec of the folder that does not answer: not said unknown.
+    await expect(m.specs.resolve('0'.repeat(16))).rejects.toThrow();
+    expect(list.unread).toEqual(['B']);
     expect(Date.now() - from).toBeLessThan(100);
     expect(d.pending).toHaveLength(1);
   });
 
-  it('many of them hold two reads at most, and a folder already read keeps its specs', async () => {
-    const deads = ['d1', 'd2', 'd3', 'd4'].map(n => join(root, n)); deads.forEach(x => mkdirSync(x));
-    const ok = put(join(root, 'ok', 'openrig', 'rig.yaml'), rigYaml('ok')), mine = put(join(home, '.openrig', 'specs', 'mine', 'rig.yaml'), rigYaml('mine'));
-    const projects = [project('A', join(root, 'ok'))], d = deadIo(...deads), m = make({ projects, io: d.io, ms: 100 });
-    expect(await names(m)).toEqual(['repo:ok', 'user:mine']);
-    projects.unshift(project('B', ...deads));
-    for (let i = 0; i < 3; i++) expect(await names(m)).toEqual(['repo:ok', 'user:mine']);
+  it('a dead drive takes one place, however many projects are on it, and the healthy ones are read from the first list', async () => {
+    const drive = join(root, 'drive'), other = join(root, 'other drive'), projects = ['d1', 'd2', 'd3'].map(n => project(n, join(drive, n)));
+    const ok = put(join(root, 'ok', 'openrig', 'rig.yaml'), rigYaml('ok')), alive = put(join(root, 'usb', 'app', 'openrig', 'rig.yaml'), rigYaml('alive'));
+    symlinkSync(join(drive, 'd1'), join(root, 'link'));
+    const d = deadIo([drive, other], [drive, join(root, 'usb'), other]);
+    const m = make({ projects: [...projects, project('Linked', join(root, 'link')), project('Ok', join(root, 'ok')), project('Usb', join(root, 'usb', 'app'))], io: d.io, ms: 100 });
+    for (let i = 0; i < 2; i++) {
+      const list = await m.specs.list();
+      expect(list.specs.map(s => s.path)).toEqual([ok, alive]);
+      expect(list.unread).toEqual(['d1', 'd2', 'd3', 'Linked']);
+      expect(SpecListSchema.parse(list)).toEqual(list);
+    }
+    expect(d.pending).toHaveLength(1);
+    expect((await m.specs.detail(idOf(ok)))?.yaml).toBe(rigYaml('ok'));
+  });
+  it('two dead drives hold two reads, and never a folder of the root file system', async () => {
+    const a = join(root, 'a'), b = join(root, 'b'), c = join(root, 'c'), ok = put(join(root, 'ok', 'openrig', 'rig.yaml'), rigYaml('ok'));
+    const d = deadIo([a, b, c], [a, b, c]), m = make({ projects: [project('A', a), project('B', b), project('C', c), project('Ok', join(root, 'ok'))], io: d.io, ms: 100 });
+    for (let i = 0; i < 2; i++) expect(await m.specs.list()).toMatchObject({ specs: [{ path: ok }], unread: ['A', 'B', 'C'] });
     expect(d.pending).toHaveLength(2);
     expect((await m.specs.resolve(idOf(ok)))?.name).toBe('ok');
-    // Its text cannot be read without a third read: said as a failure, never as an empty or unknown spec.
+  });
+
+  it('a folder that leads to a dead drive is in the drive\'s place: a worktree of a repository there, a link, a file of the library', async () => {
+    const drive = join(root, 'drive'), main = join(drive, 'app'), wt = join(root, 'wt'), linked = join(root, 'linked'); mkdirSync(linked);
+    worktree(main, 'wt'); put(join(main, 'openrig', 'rig.yaml'), rigYaml('main')); symlinkSync(join(drive, 'app', 'openrig'), join(linked, 'openrig'));
+    const ok = put(join(root, 'ok', 'openrig', 'rig.yaml'), rigYaml('ok')), mine = put(join(home, '.openrig', 'specs', 'mine', 'rig.yaml'), rigYaml('mine')), far = put(join(drive, 'far', 'rig.yaml'), rigYaml('far'));
+    const dead: string[] = [], d = deadIo(dead, [drive]);
+    const m = make({ projects: [project('W', wt), project('L', linked), project('Ok', join(root, 'ok'))], listed: [lib('rig', 'far', far), lib('rig', 'mine', mine)], io: d.io, ms: 100 });
+    // While the drive answers, nothing of this shows.
+    expect(await m.specs.list()).toEqual({ library: 'ok', searchRepos: true, specs: ['main', 'ok', 'far', 'mine'].map(name => expect.objectContaining({ name })) });
+    dead.push(drive);
+    for (let i = 0; i < 2; i++) expect(await m.specs.list()).toMatchObject({ library: 'failed', specs: [{ path: ok }, { path: mine }], unread: ['W', 'L'] });
+    expect(d.pending).toHaveLength(1);
+    expect((await m.specs.resolve(idOf(ok)))?.name).toBe('ok');
+  });
+
+  it('where the mounts are not told: two reads at most, and a folder already read keeps its specs, said not read again', async () => {
+    const deads = ['d1', 'd2', 'd3', 'd4'].map(n => join(root, n)); deads.forEach(x => mkdirSync(x));
+    const ok = put(join(root, 'ok', 'openrig', 'rig.yaml'), rigYaml('ok')), mine = put(join(home, '.openrig', 'specs', 'mine', 'rig.yaml'), rigYaml('mine'));
+    const projects = [project('A', join(root, 'ok'))], d = deadIo(deads), m = make({ projects, io: d.io, ms: 100 });
+    const first = await m.specs.list();
+    expect(first.specs.map(s => s.name)).toEqual(['ok', 'mine']);
+    expect('unread' in first).toBe(false);
+    projects.unshift(project('B', ...deads));
+    for (let i = 0; i < 3; i++) expect(await m.specs.list()).toMatchObject({ specs: [{ name: 'ok' }, { name: 'mine' }], unread: ['B', 'A'] });
+    expect(d.pending).toHaveLength(2);
+    // It cannot be read without a third read: a failure, never an old answer.
+    await expect(m.specs.resolve(idOf(ok))).rejects.toThrow();
     await expect(m.specs.detail(idOf(ok))).rejects.toThrow();
     expect((await m.specs.detail(idOf(mine)))?.entry.name).toBe('mine');
   });
 
-  it('the library\'s specs folder setting neither', async () => {
-    const dead = join(root, 'catalog'); mkdirSync(dead); put(join(home, '.openrig', 'specs', 'mine', 'rig.yaml'), rigYaml('mine'));
-    const d = deadIo(dead), m = make({ specsRoot: dead, io: d.io, ms: 100 });
-    for (let i = 0; i < 2; i++) expect(await m.specs.list()).toMatchObject({ library: 'ok', specs: [{ name: 'mine' }] });
+  it('one that stops answering once listed is a failure for its specs, not an unknown spec', async () => {
+    const app = join(root, 'app'), file = put(join(app, 'openrig', 'rig.yaml')), dead: string[] = [], d = deadIo(dead), m = make({ projects: [project('A', app)], io: d.io, ms: 100 });
+    await m.specs.list(); dead.push(app);
+    for (let i = 0; i < 2; i++) for (const ask of [m.specs.resolve, m.specs.detail, m.specs.validate]) await expect(ask(idOf(file))).rejects.toThrow();
+    expect(await m.specs.list()).toMatchObject({ specs: [], unread: ['A'] });
+  });
+
+  it('nor is one too slow to be read whole', async () => {
+    const app = join(root, 'app'); for (let i = 0; i < 9; i++) put(join(app, 'openrig', `t${i}.yaml`), rigYaml(`t${i}`));
+    const m = make({ projects: [project('A', app)], ms: 200, io: { realpath: async p => { if (p.endsWith('.yaml')) await new Promise(res => setTimeout(res, 40)); return realIo.realpath(p); } } });
+    const { specs, unread } = await m.specs.list();
+    expect(specs.length).toBeGreaterThan(0); expect(specs.length).toBeLessThan(9);
+    expect(unread).toEqual(['A']);
+    await expect(m.specs.resolve(idOf(join(app, 'openrig', 't8.yaml')))).rejects.toThrow();
+  });
+
+  it('the library\'s specs folder setting neither: the rest of the library stays, and is not said whole', async () => {
+    const dead = join(root, 'catalog'), theirs = put(join(dead, 'epic', 'rig.yaml')), mine = put(join(home, '.openrig', 'specs', 'mine', 'rig.yaml'), rigYaml('mine'));
+    // OpenRig names a file of that folder too: it is not looked at with the others.
+    const d = deadIo([dead]), m = make({ specsRoot: dead, listed: [lib('rig', 'epic', theirs), lib('rig', 'mine', mine)], io: d.io, ms: 100 });
+    for (let i = 0; i < 2; i++) expect(await m.specs.list()).toMatchObject({ library: 'failed', specs: [{ name: 'mine' }] });
     expect(d.pending).toHaveLength(1);
+    expect((await m.specs.resolve(idOf(mine)))?.name).toBe('mine');
+    await expect(m.specs.resolve(idOf(theirs))).rejects.toThrow();
+  });
+  it('OpenRig\'s own folder neither: the library failed, it is not empty', async () => {
+    put(join(home, '.openrig', 'specs', 'mine', 'rig.yaml')); put(join(root, 'app', 'openrig', 'rig.yaml'), rigYaml('team'));
+    const d = deadIo([join(home, '.openrig')]), m = make({ projects: [project('A', join(root, 'app'))], io: d.io, ms: 100 });
+    for (let i = 0; i < 2; i++) expect(await m.specs.list()).toMatchObject({ library: 'failed', specs: [{ name: 'team' }] });
   });
 
   it('is read again once it has answered', async () => {
@@ -307,8 +380,11 @@ describe('what an ask costs', () => {
     expect(c.texts).toEqual([a, b]);
     writeFileSync(a, rigYaml('longer')); await m.specs.list();
     expect(c.texts).toEqual([a, b, a]);
+    // The same size and the same date, set back: the text is another one all the same.
+    utimesSync(b, 5, 5); await m.specs.list(); writeFileSync(b, rigYaml('c')); utimesSync(b, 5, 5);
+    expect((await m.specs.list()).specs.map(x => x.name)).toEqual(['longer', 'c']);
     c.opened.length = 0;
-    expect((await m.specs.detail(idOf(b)))?.yaml).toBe(rigYaml('b'));
+    expect((await m.specs.detail(idOf(b)))?.yaml).toBe(rigYaml('c'));
     expect(c.opened).toEqual([b]);
     await m.specs.resolve('0'.repeat(16));
     expect(c.opened).toEqual([b]);

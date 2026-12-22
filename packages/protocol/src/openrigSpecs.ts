@@ -38,11 +38,14 @@ export const SpecDetailSchema = z.object({
   /** The last check since Ledge started; one of a kind this reader does not know is read as none. */ checked: SpecCheckSchema.optional().catch(undefined)
 });
 export type SpecDetail = z.infer<typeof SpecDetailSchema>;
-/** `library`: whether OpenRig's library could be read (`stopped`: OpenRig must run for that); otherwise only the repositories' specs are listed. */
+/** `library`: whether OpenRig's library could be read (`stopped`: OpenRig must run for that); otherwise only the
+ *  repositories' specs are listed, with those of the library that were read when only a part of it was not (`failed`). */
 export const SpecListSchema = z.object({
   /** An entry of a group this reader does not know is left out, so that a newer daemon never hides the others. */
   specs: z.array(SpecEntrySchema.nullable().catch(null)).transform(all => all.filter((e): e is SpecEntry => e !== null)),
-  library: z.enum(['ok', 'stopped', 'failed']).catch('failed'), searchRepos: z.boolean()
+  library: z.enum(['ok', 'stopped', 'failed']).catch('failed'), searchRepos: z.boolean(),
+  /** The projects with a folder that did not answer in time: their specs are missing, incomplete or as last read. Absent when none. */
+  unread: z.array(z.string()).optional()
 });
 export type SpecList = z.infer<typeof SpecListSchema>;
 
