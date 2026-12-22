@@ -22,8 +22,11 @@ export interface OpenRigBackups {
    * start. Null when it cannot be told for sure (not a whole path) or is not there: what follows must not go on without it.
    */
   databasePath(): Promise<string | null>;
-  /** `db`: the database to save, as `databasePath` gave it before the stop; without it, the one OpenRig uses now. */
-  make(o: { from?: string; to?: string; db?: string }): Promise<{ ok: true; id: string } | { ok: false; reason: 'no_database' | 'no_space' | 'not_whole' | 'failed' }>;
+  /**
+   * `changing`: a file of Studio or the plugins was written during each try of its copy; the database is not in doubt (`not_whole`).
+   * `db`: the database to save, as `databasePath` gave it before the stop; without it, the one OpenRig uses now.
+   */
+  make(o: { from?: string; to?: string; db?: string }): Promise<{ ok: true; id: string } | { ok: false; reason: 'no_database' | 'no_space' | 'not_whole' | 'changing' | 'failed' }>;
   /**
    * Puts `id` back; what it replaces becomes an `aside` entry. Each move goes through `journal` before it is made; run again with
    * the same journal, it finishes. No OpenRig may live meanwhile. After a `failed`, an empty journal says that nothing moved;
@@ -74,6 +77,8 @@ const orNull = <T>(p: Promise<T>): Promise<T | null> => p.catch(e => { if (missi
 const exists = async (path: string) => (await orNull(lstat(path))) !== null;
 const parse = async (path: string): Promise<unknown> => { try { return JSON.parse(await readFile(path, 'utf8')); } catch { return undefined; } };
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
 const stamp = (at: number) => {
   const d = new Date(at), p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
@@ -105,7 +110,7 @@ async function sizeOf(path: string): Promise<number> {
 const CLOCK = 20;
 
 /** A file that is written faster than it is copied. */
-class NotWhole extends Error {}
+class Changing extends Error {}
 
 /** Copies one file. `live`: it may be written meanwhile; then it is copied once more, and a second time is one too many. */
 async function copyWhole(from: string, to: string, live: boolean): Promise<Stats> {
@@ -117,7 +122,7 @@ async function copyWhole(from: string, to: string, live: boolean): Promise<Stats
     if (before.size === after.size && before.mtimeMs === after.mtimeMs && (await lstat(to)).size === after.size) return after;
     await rm(to, { force: true });
   }
-  throw new NotWhole(`${from} changed while it was copied`);
+  throw new Changing(`${from} changed while it was copied`);
 }
 
 /**
@@ -195,18 +200,41 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
     return run;
   };
 
+  /** What `pick` finds in a JSON file of OpenRig's home; undefined without that file or that name. Throws when the file is there and does not say. */
+  async function named(file: string, pick: (json: Record<string, unknown>) => unknown): Promise<string | undefined> {
+    const path = join(openrigHome, file);
+    let json: unknown;
+    try {
+      const text = await orNull(readFile(path, 'utf8'));
+      if (text === null) return undefined;
+      json = JSON.parse(text);
+    } catch (e) {
+      // Not the parser's message: it quotes the file.
+      throw new Error(`${path} cannot be read (${e instanceof SyntaxError ? 'not JSON' : (e as NodeJS.ErrnoException).code ?? 'unknown'})`);
+    }
+    const db = isObject(json) ? pick(json) : json;
+    if (!isObject(json) || (db !== undefined && db !== null && typeof db !== 'string')) throw new Error(`${path} does not say which database it means`);
+    return db || undefined;
+  }
+
   /**
    * The path of the database: `given`, else the one `daemon.json` names, else the one OpenRig's settings name, else its default.
-   * The first that names one decides: a path that is not whole (whose folder is unknown) gives null, never another database.
+   * The first that names one decides. A source that is there and cannot be read, or a path that is not whole (whose folder is
+   * unknown), gives null: another database, saved in its place, would pass for a good backup.
    */
   async function database(given?: string): Promise<string | null> {
-    const running = (await parse(join(openrigHome, 'daemon.json')) as { db?: unknown } | null | undefined)?.db;
-    const settings = (await parse(join(openrigHome, 'config.json')) as { db?: { path?: unknown } | null } | null | undefined)?.db?.path;
-    const named = [given, running, settings].find((p): p is string => typeof p === 'string' && p !== '') ?? join(openrigHome, DB);
-    if (!isAbsolute(named)) { console.error(`openrig: the database's path is not absolute: ${named}`); return null; }
-    if ((await orNull(stat(named)))?.isFile()) return named;
-    console.error(`openrig: no database at ${named}`);
-    return null;
+    try {
+      const path = given
+        || await named('daemon.json', json => json.db)
+        || await named('config.json', json => isObject(json.db) ? json.db.path : json.db)
+        || join(openrigHome, DB);
+      if (!isAbsolute(path)) throw new Error(`its path is not absolute: ${path}`);
+      if (!(await orNull(stat(path)))?.isFile()) throw new Error(`none at ${path}`);
+      return path;
+    } catch (e) {
+      console.error(`openrig: database not found: ${(e as Error).message}`);
+      return null;
+    }
   }
 
   /** The backups there are. An id is only ever compared with these names, so none leads elsewhere. */
@@ -308,7 +336,7 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
       return { ok: true, id };
     } catch (e) {
       console.error(`openrig: backup not made: ${(e as Error).message}`);
-      if (e instanceof NotWhole) return { ok: false, reason: 'not_whole' };
+      if (e instanceof Changing) return { ok: false, reason: 'changing' };
       const { code } = e as NodeJS.ErrnoException;
       return { ok: false, reason: code === 'ENOSPC' || code === 'EDQUOT' ? 'no_space' : 'failed' };
     } finally {
@@ -329,10 +357,10 @@ export function createOpenRigBackups(deps: BackupsDeps): OpenRigBackups {
     if (!isDeepStrictEqual(copied.rows, about.rows)) throw new Error('its database has not the rows it was saved with');
     await sync(join(staging, DB));
     const parts = PARTS.filter(name => name in about.modes);
-    const seen: string[] = [];
-    for (const name of parts) seen.push(...(await copyTree(join(f.path, name), join(staging, name), name, (path, mode) => about.modes[path] ?? mode)).map(([path]) => path));
-    const lost = Object.keys(about.modes).filter(path => !new Set(seen).has(path));
-    if (lost.length) throw new Error(`files are missing: ${lost[0]}`);
+    const seen = new Set<string>();
+    for (const name of parts) for (const [path] of await copyTree(join(f.path, name), join(staging, name), name, (path, mode) => about.modes[path] ?? mode)) seen.add(path);
+    const lost = Object.keys(about.modes).find(path => !seen.has(path));
+    if (lost !== undefined) throw new Error(`files are missing: ${lost}`);
 
     const aside = await freeName('ledge-aside-');
     await fills(staging, [aside]);

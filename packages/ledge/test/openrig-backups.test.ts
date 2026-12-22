@@ -115,7 +115,7 @@ describe('make', () => {
     writeFileSync(join(home, 'daemon.json'), JSON.stringify({ db: other('named') }));
     expect(rows(join((await made()).dir, 'openrig.sqlite'))).toEqual(['named']);
     writeFileSync(join(home, 'config.json'), '{}');
-    writeFileSync(join(home, 'daemon.json'), 'not json');
+    rmSync(join(home, 'daemon.json'));
     expect(rows(join((await made()).dir, 'openrig.sqlite'))).toEqual(['early', 'late']);
   });
 
@@ -136,6 +136,24 @@ describe('make', () => {
     writeFileSync(join(home, 'daemon.json'), JSON.stringify({ db: '' })); // what OpenRig writes when it does not know
     writeFileSync(join(home, 'config.json'), '{}');
     expect(await backups().databasePath()).toBe(join(home, 'openrig.sqlite'));
+  });
+
+  it.each(['daemon.json', 'config.json'])('saves nothing when %s is there but does not say', async file => {
+    const path = join(home, file);
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const text of ['', '{"db": "/half', 'null', '"text"', '{"db": 7}']) {
+      writeFileSync(path, text);
+      expect(await backups().databasePath(), text).toBeNull();
+      expect(await backups().make({}), text).toEqual({ ok: false, reason: 'no_database' });
+    }
+    rmSync(path);
+    mkdirSync(path); // cannot be read as a file
+    said.mockClear();
+    expect(await backups().make({})).toEqual({ ok: false, reason: 'no_database' });
+    expect(said.mock.calls.flat().join()).toContain(path);
+    said.mockRestore();
+    // A database that is given is not looked up.
+    expect(await backups().make({ db: join(home, 'openrig.sqlite') })).toMatchObject({ ok: true });
   });
 
   it('saves the database read before the stop, which took daemon.json away', async () => {
@@ -162,7 +180,7 @@ describe('make', () => {
     const { dir } = await made();
     expect(readFileSync(join(dir, 'studio/data/page.md'), 'utf8')).toBe('written 0');
     writes = 2;
-    expect(await backups().make({})).toEqual({ ok: false, reason: 'not_whole' });
+    expect(await backups().make({})).toEqual({ ok: false, reason: 'changing' });
     expect(readdirSync(join(home, 'backups'))).toEqual([relative(join(home, 'backups'), dir)]);
   });
 
