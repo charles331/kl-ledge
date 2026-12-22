@@ -461,6 +461,84 @@ describe('board: a delegation followed through blockedOn', () => {
     }
   });
 
+  // The rows as OpenRig wrote them on 2026-12-22 (#221's two installers): the coordinator's row to the lead, the lead's row to the
+  // back-end developer, that one's row to the front-end developer at work, and the back-end developer's own follow-up waiting on the
+  // lead's row too. These lock what the board does with them; they do not reproduce the « En attente » the owner reported then, which
+  // these rows do not give.
+  describe('the live chain of three delegations', () => {
+    const FRONT = 'dev-front-2@ledge-dev';
+    const top = () => row('a', COORD, LEAD, 'blocked', '20:42', { blockedOn: 'b', claimedAt: t('20:42'), summary: 'Deux installeurs', tsUpdated: t('20:43') });
+    const follow = () => row('f', BACK, BACK, 'blocked', '20:31', { blockedOn: 'b', claimedAt: t('20:31'), summary: 'Suivi', tsUpdated: t('20:46') });
+    const at = (hhmm: string) => () => Date.parse(t(hhmm));
+
+    it('follows it to the end, in any order the queue lists the rows: « En cours », held by the seat at work', async () => {
+      const rows = [
+        top(),
+        row('b', LEAD, BACK, 'blocked', '20:43', { blockedOn: 'c', claimedAt: t('20:43'), tsUpdated: t('20:56') }),
+        row('c', BACK, FRONT, 'in-progress', '20:56', { claimedAt: t('20:56'), tsUpdated: t('20:57') }),
+        follow()
+      ];
+      for (const o of [[0, 1, 2, 3], [3, 2, 1, 0], [1, 3, 0, 2], [2, 0, 3, 1]]) {
+        const { board } = boardOf({ rows: o.map(i => rows[i]!), state: stateWith({ [FRONT]: 'running' }), now: at('21:04') });
+        const r = await board.read();
+        expect(parseBoardCards(r.cards).map(c => c.id), o.join()).toEqual(['a']);
+        expect(card(r.cards, 'a'), o.join()).toMatchObject({ column: 'running', kind: 'working', holder: { seat: FRONT } });
+        expect(board.lastRow('a')).toBe('c');
+        expect(board.openRows('a')).toEqual(['a', 'b', 'c']);
+      }
+    });
+
+    // OpenRig, when the row waited on is handed back to the waiting row's own holder, ends the wait: the waiting row goes back to
+    // « pending » and keeps its claimedAt (queue-repository's auto-unpark). The work is that holder's again: « En cours », not « En attente ».
+    it('the end handed back to the seat that waits on it: that seat\'s row resumes, « En cours » with it', async () => {
+      const rows = [
+        top(),
+        row('b', LEAD, BACK, 'pending', '20:43', { claimedAt: t('20:43'), tsUpdated: t('21:05'), waiting: { lastMeaningfulChange: { at: t('21:05') } } }),
+        row('c', BACK, FRONT, 'handed-off', '20:56', { claimedAt: t('20:56'), tsUpdated: t('21:05'), handedOffTo: BACK, closureReason: 'handed_off_to', closureTarget: BACK }),
+        row('d', FRONT, BACK, 'pending', '21:05', { handedOffFrom: 'c', tsUpdated: t('21:05') }),
+        follow()
+      ];
+      for (const activity of ['running', 'idle']) {
+        const { board } = boardOf({ rows, state: stateWith({ [BACK]: activity }), now: at('21:06') });
+        const r = await board.read();
+        expect(parseBoardCards(r.cards).map(c => c.id), activity).toEqual(['a']);
+        expect(card(r.cards, 'a'), activity).toMatchObject({ column: 'running', kind: 'working', holder: { seat: BACK } });
+        expect(board.lastRow('a')).toBe('b');
+      }
+    });
+
+    it('a loop of delegations inside the chain ends the read and the detail, the card on the last row before it closes', async () => {
+      const rows = [
+        top(),
+        row('b', LEAD, BACK, 'blocked', '20:43', { blockedOn: 'c', claimedAt: t('20:43') }),
+        row('c', BACK, FRONT, 'blocked', '20:56', { blockedOn: 'e', claimedAt: t('20:56') }),
+        // The front-end developer's row back to the back-end developer, which waits on the row it came from.
+        row('e', FRONT, BACK, 'blocked', '20:58', { blockedOn: 'c', claimedAt: t('20:58') })
+      ];
+      const { board } = boardOf({ rows, state: stateWith({ [BACK]: 'running' }), now: at('21:04') });
+      const r = await board.read();
+      expect(parseBoardCards(r.cards).map(c => c.id)).toEqual(['a']);
+      expect(card(r.cards, 'a')).toMatchObject({ column: 'waiting', kind: 'blocked', holder: { seat: BACK }, waitsOn: { kind: 'row', qitemId: 'c' } });
+      expect(board.lastRow('a')).toBe('e');
+      expect(board.openRows('a')).toEqual(['a', 'b', 'c', 'e']);
+      await expect(board.detail('a')).resolves.toBeTruthy();
+    });
+
+    // OpenRig closes the row waited on and releases the waiting row in one step: pending again, no blockedOn, claimedAt kept.
+    it('the end done: the row that waited on it is its holder\'s work again, « En cours » with that seat', async () => {
+      const rows = [
+        top(),
+        row('b', LEAD, BACK, 'pending', '20:43', { claimedAt: t('20:43'), tsUpdated: t('21:03'), waiting: { lastMeaningfulChange: { at: t('21:03') } } }),
+        row('c', BACK, FRONT, 'done', '20:56', { claimedAt: t('20:56'), tsUpdated: t('21:03'), closureReason: 'no-follow-on' })
+      ];
+      const { board } = boardOf({ rows, state: stateWith({ [BACK]: 'idle' }), now: at('21:04') });
+      const r = await board.read();
+      expect(parseBoardCards(r.cards).map(c => c.id)).toEqual(['a']);
+      expect(card(r.cards, 'a')).toMatchObject({ column: 'running', kind: 'working', holder: { seat: BACK } });
+      expect(board.lastRow('a')).toBe('b');
+    });
+  });
+
   it('a wait on a row another seat made stays « Bloquée »; two rows waiting on each other both stay cards', async () => {
     const mutual = [row('x1', PERSON, LEAD, 'blocked', '19:00', { blockedOn: 'x2' }), row('x2', PERSON, BACK, 'blocked', '19:00', { blockedOn: 'x1' })];
     const r = await boardOf({ rows: mutual }).board.read();

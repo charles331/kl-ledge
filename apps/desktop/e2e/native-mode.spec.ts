@@ -34,15 +34,18 @@ const rexThread = [
 ] as ThreadItem[];
 
 type Daemon = { state: unknown };
-async function boot(page: Page, o: { theme: 'dark' | 'light'; lang?: 'fr' | 'en'; daemon?: Daemon['state']; gitBash?: boolean; machines?: Machines; agents?: AgentStatus[]; install?: (t: InstallableTool) => 'hold' | { ok: boolean; code: number | null; output?: string; version?: string } }) {
-  await page.addInitScript(([lang, theme, state, gitBash]) => {
+async function boot(page: Page, o: { theme: 'dark' | 'light'; lang?: 'fr' | 'en'; daemon?: Daemon['state']; gitBash?: boolean; kind?: 'standard' | 'no-wsl'; mode?: 'native' | 'wsl'; none?: boolean; machines?: Machines; agents?: AgentStatus[]; install?: (t: InstallableTool) => 'hold' | { ok: boolean; code: number | null; output?: string; version?: string } }) {
+  await page.addInitScript(([lang, theme, state, gitBash, kind, mode]) => {
     try { localStorage.setItem('desktop.lang', lang); localStorage.setItem('desktop.theme', theme); } catch { /* ignore */ }
     const w = window as unknown as Record<string, unknown>;
-    w.__ledgeNative = { mode: 'native', port: 47831 };
+    w.__ledgeNative = { mode, port: 47831, ...(kind ? { kind } : {}) };
+    // Links Desktop opens, kept instead of a new tab.
+    w.__ledgeOpened = [];
+    window.open = ((url: string) => { (w.__ledgeOpened as string[]).push(url); return null; }) as typeof window.open;
     w.__ledgeNativeDaemon = state;
     w.__ledgeShells = { wsl: null, powershell: true, cmd: true, gitBash };
-  }, [o.lang ?? 'fr', o.theme, o.daemon ?? { state: 'running' }, o.gitBash ?? false] as const);
-  const d = await fakeDaemon(page, sessions, { daemon: WIN, projects, ...(o.machines ? { machines: o.machines } : {}), threads: { a1: rexThread }, agents: { status: o.agents ?? MISSING, ...(o.install ? { install: o.install } : {}) } });
+  }, [o.lang ?? 'fr', o.theme, o.daemon ?? { state: 'running' }, o.gitBash ?? false, o.kind ?? null, o.mode ?? 'native'] as const);
+  const d = await fakeDaemon(page, o.none ? [] : sessions, { daemon: WIN, projects, ...(o.machines ? { machines: o.machines } : {}), threads: { a1: rexThread }, agents: { status: o.agents ?? MISSING, ...(o.install ? { install: o.install } : {}) } });
   await page.goto('/');
   await expect(page.locator('.ide')).toBeVisible({ timeout: 20_000 });
   return d;
@@ -179,6 +182,28 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(say.locator('a')).toHaveCount(0);
     await expect(page.locator('.ide-bar-browser')).toHaveCount(0);
     await shot(page, `session-${theme}`);
+  });
+
+  test(`the normal installer on a PC without WSL: « Ce PC n’a pas WSL » and the download of the « sans WSL » one (mockup §9, scene 9); ${theme}`, async ({ page }) => {
+    await boot(page, { theme, kind: 'standard', none: true, daemon: { state: 'stopped', retryAt: Date.now() + 28_000 } });
+    const notice = page.getByRole('alert').filter({ hasText: 'Ce PC n’a pas WSL' });
+    await expect(notice).toContainText('Cette version de Ledge Desktop a besoin de WSL. Sans WSL, installe la version sans WSL : elle apporte Ledge, Node et Git.');
+    // It replaces the stopped notice the supervisor's retries would otherwise show forever.
+    await expect(page.getByText('Ledge s’est arrêté sur ce PC')).toHaveCount(0);
+    await shot(page, `sans-wsl-manquant-${theme}`);
+    await notice.getByRole('button', { name: 'Télécharger la version sans WSL' }).click();
+    expect(await page.evaluate(() => (window as unknown as { __ledgeOpened: string[] }).__ledgeOpened))
+      .toEqual(['https://github.com/kl-ledge/ledge/releases/latest/download/Ledge.Desktop_x64-no-wsl-setup.exe']);
+  });
+
+  test(`the « sans WSL » build: À propos reads « Ledge Desktop · sans WSL », no notice (mockup §9, scene 10); ${theme}`, async ({ page }) => {
+    await boot(page, { theme, kind: 'no-wsl' });
+    // No « Ce PC n’a pas WSL »: this build runs Ledge here (the page keeps an empty alert region for its toasts).
+    await expect(page.getByRole('alert').filter({ hasText: 'WSL' })).toHaveCount(0);
+    await settingsGeneral(page);
+    await page.getByRole('navigation', { name: 'Sections des réglages' }).getByRole('button', { name: /^À propos/ }).click();
+    await expect(page.locator('.version-list dt').first()).toHaveText('Ledge Desktop · sans WSL');
+    await shot(page, `a-propos-sans-wsl-${theme}`);
   });
 
   test(`Ledge stopped: the countdown, the log, « Relancer maintenant », then « Ledge a redémarré » (scene 8); ${theme}`, async ({ page }) => {

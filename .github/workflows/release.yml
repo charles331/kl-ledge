@@ -38,6 +38,11 @@ concurrency:
 env:
   PUBLISH: ${{ github.event_name == 'push' }}
   PRERELEASE: ${{ github.event_name == 'push' && contains(github.ref_name, '-') }}
+  # The installer for Windows without WSL, which carries the runtime: its asset is Ledge.Desktop_X.Y.Z_x64-<NO_WSL_NAME>-setup.exe,
+  # its updater manifest NO_WSL_FEED, which crates/ledge-native's NO_WSL_FEED reads (test/windows-runtime.test.ts keeps
+  # them equal). The owner approved these names (mockup ledge-windows-native §9); a rename is these two lines and that constant.
+  NO_WSL_NAME: no-wsl
+  NO_WSL_FEED: latest-desktop-no-wsl.json
 
 jobs:
   # The version every later job uses, and the refusal of a tag the repository does not carry.
@@ -225,11 +230,48 @@ jobs:
         run: |
           pnpm --filter overlay typecheck
           pnpm --filter desktop typecheck
+      # What a PC without WSL runs Ledge with (scripts/windows-runtime/pins.mjs): a pinned Node, this commit's daemon with
+      # node-pty and the xterm modules, and PortableGit, each download checked against its publisher's SHA-256, then
+      # tried on this runner (the CLI, a real ConPTY pane, Git Bash). The dry run builds it too: its installer is the
+      # one a PC can be tested with.
+      - name: Assemble the Windows runtime
+        env:
+          BUILD_COMMIT: ${{ github.sha }}
+          BUILD_RUN: ${{ github.run_id }}
+        run: |
+          $started = Get-Date
+          node scripts/windows-runtime/assemble.mjs apps/desktop/src-tauri/runtime
+          if ($LASTEXITCODE -ne 0) { throw "assemble.mjs failed" }
+          $size = (Get-ChildItem apps/desktop/src-tauri/runtime -Recurse -File | Measure-Object Length -Sum).Sum
+          "runtime: {0:N0} MB in {1:N0} s" -f ($size / 1MB), ((Get-Date) - $started).TotalSeconds
+      # One binary, two installers: the normal one as before (no runtime, what a PC with WSL installs and updates to), then
+      # the same build bundled again with the runtime as a resource (tauri.runtime.conf.json), for Windows without WSL.
+      # Each is named as its release asset as soon as it is made: the second bundle writes over the first's file.
+      # GitHub turns the space of an uploaded asset name into a dot: the manifest url names the asset.
       - name: Build Ledge Desktop
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm tauri build
+        run: |
+          function Save-Installer([string] $out, [string] $asset) {
+            $src = Get-ChildItem (Join-Path $env:CARGO_TARGET_DIR "release/bundle/nsis/Ledge Desktop_$($env:VERSION)_*-setup.exe") | Select-Object -First 1
+            if (-not $src) { throw "No Desktop installer for $env:VERSION under $env:CARGO_TARGET_DIR/release/bundle/nsis" }
+            if (-not (Test-Path "$($src.FullName).sig")) { throw "No updater signature next to $($src.Name)" }
+            $dir = Join-Path $env:GITHUB_WORKSPACE $out
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            Copy-Item $src.FullName (Join-Path $dir $asset) -Force
+            Copy-Item "$($src.FullName).sig" (Join-Path $dir "$asset.sig") -Force
+            "{0}: {1:N0} MB" -f $asset, ($src.Length / 1MB)
+            Remove-Item $src.FullName, "$($src.FullName).sig"
+          }
+          pnpm tauri build
+          if ($LASTEXITCODE -ne 0) { throw "tauri build failed" }
+          Save-Installer desktop-out "Ledge.Desktop_$($env:VERSION)_x64-setup.exe"
+          $started = Get-Date
+          pnpm tauri bundle --bundles nsis --config src-tauri/tauri.runtime.conf.json
+          if ($LASTEXITCODE -ne 0) { throw "tauri bundle (runtime) failed" }
+          Save-Installer desktop-no-wsl-out "Ledge.Desktop_$($env:VERSION)_x64-$($env:NO_WSL_NAME)-setup.exe"
+          "bundled with the runtime in {0:N0} s" -f ((Get-Date) - $started).TotalSeconds
         working-directory: apps/desktop
       # A whisper.cpp compiled for the runner's own CPU (AVX-512) crashes Ledge on PCs without it (.cargo/config.toml).
       - name: Check the dictation engine is not tied to the runner's CPU
@@ -271,26 +313,26 @@ jobs:
           "imports ok: vulkan-1.dll delay-loaded, no Visual C++ redistributable"
       - name: Rust tests
         run: cargo test --workspace
-      # GitHub turns the space of an uploaded asset name into a dot: name the file as the asset so the manifest url matches.
-      - name: Name the installer as its release asset
-        run: |
-          $desktopSrc = Get-ChildItem (Join-Path $env:CARGO_TARGET_DIR "release/bundle/nsis/Ledge Desktop_$($env:VERSION)_*-setup.exe") | Select-Object -First 1
-          if (-not $desktopSrc) { throw "No Desktop installer for $env:VERSION under $env:CARGO_TARGET_DIR/release/bundle/nsis" }
-          if (-not (Test-Path "$($desktopSrc.FullName).sig")) { throw "No updater signature next to $($desktopSrc.Name)" }
-          New-Item -ItemType Directory -Force -Path desktop-out | Out-Null
-          Copy-Item $desktopSrc.FullName "desktop-out/Ledge.Desktop_$($env:VERSION)_x64-setup.exe" -Force
-          Copy-Item "$($desktopSrc.FullName).sig" "desktop-out/Ledge.Desktop_$($env:VERSION)_x64-setup.exe.sig" -Force
-      - name: Show the updater manifest of a dry run
+      - name: Show the updater manifests of a dry run
         if: env.PUBLISH != 'true'
         run: |
           Set-Content -Path release-notes.md -Value "Dry run for $env:TAG" -Encoding utf8
           node scripts/latest-json.mjs $env:TAG "desktop-out/Ledge.Desktop_$($env:VERSION)_x64-setup.exe" release-notes.md
           if ($LASTEXITCODE -ne 0) { throw "latest-json failed: no updater manifest" }
-      # A dry run keeps the installer it built for 7 days, so a branch can be tried on Windows without a release.
+          node scripts/latest-json.mjs $env:TAG "desktop-no-wsl-out/Ledge.Desktop_$($env:VERSION)_x64-$($env:NO_WSL_NAME)-setup.exe" release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw "latest-json failed: no updater manifest for the installer without WSL" }
+      # A dry run keeps the installers it built for 7 days, so a branch can be tried on Windows without a release; each
+      # its own artifact, so a tester downloads only the one needed.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ledge-desktop-installer
           path: desktop-out/*
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ledge-desktop-installer-${{ env.NO_WSL_NAME }}
+          path: desktop-no-wsl-out/*
           if-no-files-found: error
           retention-days: 7
 
@@ -375,6 +417,10 @@ jobs:
           path: desktop-out
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
+          name: ledge-desktop-installer-${{ env.NO_WSL_NAME }}
+          path: desktop-no-wsl-out
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
           name: pwa-build
           path: pwa-build
       - name: Publish
@@ -386,6 +432,13 @@ jobs:
           if (-not (Test-Path "$desktopExe.sig")) { throw "No updater signature next to $desktopName" }
           $desktopSha = (Get-FileHash $desktopExe -Algorithm SHA256).Hash.ToLower()
           $desktopSrc = Get-Item $desktopExe
+          # The installer for Windows without WSL: the same build with the runtime inside, its own manifest and alias.
+          $noWslName = "Ledge.Desktop_$($env:VERSION)_x64-$($env:NO_WSL_NAME)-setup.exe"
+          $noWslExe = Join-Path (Resolve-Path desktop-no-wsl-out) $noWslName
+          if (-not (Test-Path $noWslExe)) { throw "No installer $noWslName in the build's artifact" }
+          if (-not (Test-Path "$noWslExe.sig")) { throw "No updater signature next to $noWslName" }
+          $noWslSha = (Get-FileHash $noWslExe -Algorithm SHA256).Hash.ToLower()
+          $noWslMb = [math]::Round((Get-Item $noWslExe).Length / 1MB)
           $title = "Ledge $env:TAG"
           # The version's CHANGELOG.md section (its base version's for a pre-release), checked by the version job.
           $body = ((node scripts/changelog.mjs section $env:TAG) -join "`n").Trim()
@@ -397,17 +450,21 @@ jobs:
           1. In WSL: `npm i -g @paradow/ledge@__VERSION__ && ledge setup`, with the npm of the Node 22.13+ that runs the daemon. Ledge Desktop's daemon update (Settings > About) does both when the daemon it updates is 0.71.0 or newer; from an older daemon, run `ledge setup` in WSL afterwards.
           2. Quit Ledge Desktop from the tray, then run `__DESKTOP_EXE__` over the previous install. It carries the island: an older « Ledge » app, if installed, is stopped and uninstalled first.
 
+          **Windows without WSL**: skip steps 1 and 2 and run `__NO_WSL_EXE__`. It carries Node, Ledge and Git (about __NO_WSL_MB__ MB); its updates come the same way.
+
           The installer is not code-signed: Windows SmartScreen may warn on first launch ("More info" > "Run anyway").
 
           SHA-256: `__DESKTOP_SHA__`
+
+          SHA-256 (without WSL): `__NO_WSL_SHA__`
           '@
           # The phone app's block goes into the release page only, not into the updater's notes below.
           Copy-Item pwa-build/build.json ledge-mobile-build.json -Force
           $phone = (node scripts/pwa-notes.mjs ledge-mobile-build.json) -join "`n"
           if ($LASTEXITCODE -ne 0) { throw "pwa-notes failed on build.json" }
-          $notes = $body + "`n`n" + $phone + "`n" + ($install -replace '__VERSION__', $version -replace '__DESKTOP_EXE__', $desktopName -replace '__DESKTOP_SHA__', $desktopSha)
+          $notes = $body + "`n`n" + $phone + "`n" + ($install -replace '__VERSION__', $version -replace '__DESKTOP_EXE__', $desktopName -replace '__DESKTOP_SHA__', $desktopSha -replace '__NO_WSL_EXE__', $noWslName -replace '__NO_WSL_SHA__', $noWslSha -replace '__NO_WSL_MB__', $noWslMb)
           Set-Content -Path notes.md -Value $notes -Encoding utf8
-          $assets = @($desktopExe, "$desktopExe.sig", 'ledge-mobile-build.json')
+          $assets = @($desktopExe, "$desktopExe.sig", $noWslExe, "$noWslExe.sig", 'ledge-mobile-build.json')
           if (-not $prerelease) {
             # The updater manifest carries the CHANGELOG section alone, without the install block.
             Set-Content -Path release-notes.md -Value $body -Encoding utf8
@@ -417,7 +474,13 @@ jobs:
             # latest one: the site's download button points there.
             $desktopLatest = Join-Path $desktopSrc.DirectoryName 'Ledge.Desktop_x64-setup.exe'
             Copy-Item $desktopExe $desktopLatest -Force
-            $assets = @($desktopExe, "$desktopExe.sig", $desktopLatest, 'latest-desktop.json', 'ledge-mobile-build.json')
+            # Each kind's own manifest, so an install never updates to the other kind (crates/ledge-native, update_feed).
+            node scripts/latest-json.mjs $env:TAG $noWslExe release-notes.md | Set-Content -Path $env:NO_WSL_FEED -Encoding utf8
+            if ($LASTEXITCODE -ne 0) { throw "latest-json failed: no updater manifest for the installer without WSL" }
+            $noWslLatest = Join-Path (Split-Path $noWslExe) "Ledge.Desktop_x64-$($env:NO_WSL_NAME)-setup.exe"
+            Copy-Item $noWslExe $noWslLatest -Force
+            $assets = @($desktopExe, "$desktopExe.sig", $desktopLatest, 'latest-desktop.json',
+              $noWslExe, "$noWslExe.sig", $noWslLatest, $env:NO_WSL_FEED, 'ledge-mobile-build.json')
           }
           # A pre-release is never the latest: installed Ledge Desktops and the site's button keep the last final release.
           # Wrapped in @(): an `if` statement's output is unrolled, so a single flag would come back as a string, and
@@ -450,18 +513,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          manifest="https://github.com/kl-ledge/ledge/releases/latest/download/latest-desktop.json"
-          # releases/latest may serve the previous release's manifest for a short while after the edit.
-          for i in 1 2 3 4 5 6; do
-            curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors "$manifest" -o served.json
-            served="$(node -p "require('./served.json').version")"
-            [ "$served" = "$VERSION" ] && break
-            sleep 20
+          for feed in latest-desktop.json "$NO_WSL_FEED"; do
+            manifest="https://github.com/kl-ledge/ledge/releases/latest/download/$feed"
+            # releases/latest may serve the previous release's manifest for a short while after the edit.
+            for i in 1 2 3 4 5 6; do
+              curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors "$manifest" -o served.json
+              served="$(node -p "require('./served.json').version")"
+              [ "$served" = "$VERSION" ] && break
+              sleep 20
+            done
+            if [ "$served" != "$VERSION" ]; then echo "::error::$manifest serves $served, not $VERSION"; exit 1; fi
+            url="$(node -p "require('./served.json').platforms['windows-x86_64'].url")"
+            printf 'Checking %s\n' "$url"
+            curl -fsIL --retry 5 --retry-delay 10 --retry-all-errors "$url" > /dev/null
           done
-          if [ "$served" != "$VERSION" ]; then echo "::error::$manifest serves $served, not $VERSION"; exit 1; fi
-          url="$(node -p "require('./served.json').platforms['windows-x86_64'].url")"
-          printf 'Checking %s\n' "$url"
-          curl -fsIL --retry 5 --retry-delay 10 --retry-all-errors "$url" > /dev/null
 
   # Railway deploys the branch `production`: the relay and the phone app at app.kl-ledge.dev (apps/relay/README.md,
   # "Deploy on Railway"). A final tag only, once the release is whole: the daemon on npm and the installer with the

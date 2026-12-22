@@ -2,11 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@ledge/ui/ui/Button';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
-import { restartNativeDaemon, watchNativeDaemon } from '../tauri/bridge';
+import { openUrl, restartNativeDaemon, watchNativeDaemon } from '../tauri/bridge';
 import { isNative, type NativeDaemonState } from './state';
 
 /** The log the supervisor writes, as a user's PC names it (the mockup's fixed text; LEDGE_HOME moves it only on a developer's). */
 const LOG = '%USERPROFILE%\\.ledge\\desktop.log';
+/** The « sans WSL » installer, latest release (the release's alias, mockup §9). */
+export const NO_WSL_SETUP = 'https://github.com/kl-ledge/ledge/releases/latest/download/Ledge.Desktop_x64-no-wsl-setup.exe';
+
+/** The normal installer on a PC with no WSL (mockup §9, scene 9): it says so and offers the « sans WSL » one, instead of a daemon
+ *  that keeps stopping (the supervisor still retries behind it). */
+export function NoWslNotice() {
+  const { t } = useI18n();
+  const n = t.native.noWsl;
+  return (
+    <div className="set-well warn" role="alert" style={{ margin: '12px 16px 0', flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', textAlign: 'left' }}>
+      <Icon d={ICONS.warning.d} size={14} />
+      <span style={{ flex: 1 }}><strong>{n.title}</strong><br />{n.body}</span>
+      <Button size="sm" variant="primary" onClick={() => openUrl(NO_WSL_SETUP)}>{n.download}</Button>
+    </div>
+  );
+}
 
 /** The daemon Desktop runs on this PC (native mode only; always `null` in WSL mode). `onRestarted` runs when it comes back
  *  after having stopped, for the « Ledge a redémarré » notice. */
