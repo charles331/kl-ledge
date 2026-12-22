@@ -1,9 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
-import { mkdir, readFile, readlink, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readlink, realpath, rename, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join, sep } from 'node:path';
 import { log } from '../log.js';
 import { paths } from '../paths.js';
 
@@ -209,6 +209,12 @@ export async function signalDaemon(p: OpenRigProcess, signal: 'SIGTERM' | 'SIGKI
   return true;
 }
 
+/** How long a daemon has to end after each signal; it gives its own clean stop 10 s. */
+export const END_SIGNALS = [['SIGTERM', 15_000], ['SIGKILL', 5_000]] as const;
+/** Whether the process runs from the package at `packageDir`. */
+export const runsFrom = (p: OpenRigProcess, packageDir: string): boolean => p.script.startsWith(packageDir + sep);
+export const pidsOf = (left: OpenRigProcess[]): string => `pid ${left.map(p => p.pid).join(', ')}`;
+
 /** The pids of OpenRig's daemon processes (`isOpenrigDaemon`). */
 export async function openrigDaemonPids(io: { pids?: () => string[]; argv?: (pid: string) => Promise<string[]> } = {}): Promise<string[]> {
   const pids = (io.pids ?? procPids)(), argv = io.argv ?? argvOf;
@@ -291,8 +297,11 @@ export function stopStep(sup: Supervisor, rigDir: string): Step {
  * before the unit, in a scope or by hand: the unit's own start would fail on it), else archives a stale `daemon.json`, then
  * starts the daemon outside Ledge (`startStep`). Through the unit, it first marks this boot as restored: the unit's
  * post-start restore is for a start at boot, and Ledge's own plan says whether to restore (`rig start --last`) or not.
- * `stop()` stops it (`stopStep`), then, when the unit was used but a daemon of this home still lives (one started before the
- * unit, in a scope; one whose start hung, which the unit forgot at its time limit), `rig daemon stop`.
+ * `stop()` stops it (`stopStep`), then ends what the unit left (a daemon started before it, in a scope; one whose start hung,
+ * which it forgot at its time limit). One that `daemon.json` names: `rig daemon stop`. One it does not name is a start that never
+ * ended: signals only. `rig daemon stop` would mark its reservation (`daemon-start.lock`) as kept, and lift that only after a clean
+ * shutdown, which a hung one does not make: no start would be allowed until the PC restarts. Left unmarked, the next start clears
+ * it by itself. The answer is whether a daemon of this home still lives, not the commands' exit codes.
  */
 export interface DaemonControl {
   start(flags: string[]): Promise<ExecResult>;
@@ -305,6 +314,10 @@ export interface DaemonControlDeps {
   /** Whether OpenRig's daemon runs (`rig status --json` read by Ledge). */
   running: () => Promise<boolean>;
   /** The machine's OpenRig daemons, for tests: a start that hangs has a process, and is not `running`. */ daemons?: () => Promise<OpenRigProcess[]>;
+  signal?: typeof signalDaemon;
+  /** The package `rig` of this folder runs from, for tests. */ packageOf?: (rigDir: string) => Promise<string | null>;
+  /** The pid `daemon.json` names, for tests. */ recordedPid?: () => Promise<number | undefined>;
+  sleep?: (ms: number) => Promise<void>;
   exec?: Exec;
   exists?: (p: string) => boolean;
   writeFile?: (p: string, text: string) => Promise<void>;
@@ -323,7 +336,11 @@ export interface DaemonControlDeps {
   now?: () => number;
 }
 
-const START_MS = 150_000, STOP_MS = 60_000;
+const START_MS = 150_000, STOP_MS = 60_000, POLL_MS = 200;
+const packageOfRig = (rigDir: string): Promise<string | null> => realpath(join(rigDir, 'rig')).then(rig => dirname(dirname(rig)), () => null);
+async function pidInRecord(openrigHome: string): Promise<number | undefined> {
+  try { const pid = (JSON.parse(await readFile(join(openrigHome, 'daemon.json'), 'utf8')) as { pid?: unknown } | null)?.pid; return typeof pid === 'number' ? pid : undefined; } catch { return undefined; }
+}
 const readBootId = (): Promise<string> => readFile('/proc/sys/kernel/random/boot_id', 'utf8');
 
 export function createDaemonControl(d: DaemonControlDeps): DaemonControl {
@@ -338,6 +355,23 @@ export function createDaemonControl(d: DaemonControlDeps): DaemonControl {
   };
   const notInstalled: ExecResult = { code: null, stdout: '', stderr: 'rig: command not found' };
   const runStep = (s: Step, env: NodeJS.ProcessEnv, dir: string, timeoutMs: number) => exec(s.file, s.args, { env: cleanRigEnv(env, dir), cwd: home, timeoutMs });
+
+  const daemons = d.daemons ?? openrigDaemons, signal = d.signal ?? signalDaemon, sleep = d.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
+  /** This home's daemons. */
+  const ours = async (): Promise<OpenRigProcess[]> => (await daemons()).filter(p => p.home === openrigHome);
+  /** Ends the daemons of this home and of `rig`'s package that `daemon.json` does not name. */
+  async function endUnrecorded(rigDir: string): Promise<void> {
+    const packageDir = await (d.packageOf ?? packageOfRig)(rigDir);
+    if (!packageDir) return;
+    const recorded = String(await (d.recordedPid ?? (() => pidInRecord(openrigHome)))());
+    const left = async () => (await ours()).filter(p => p.pid !== recorded && runsFrom(p, packageDir));
+    for (const [name, ms] of END_SIGNALS) {
+      const found = await left();
+      if (!found.length) return;
+      for (const p of found) await signal(p, name);
+      for (const until = now() + ms; now() < until && (await left()).length;) await sleep(POLL_MS);
+    }
+  }
 
   return {
     async start(flags) {
@@ -366,12 +400,25 @@ export function createDaemonControl(d: DaemonControlDeps): DaemonControl {
       const base = await d.env(), dir = d.findRig(base);
       if (!dir) return notInstalled;
       const sup = supervisor(base);
-      const r = await runStep(stopStep(sup, dir), base, dir, STOP_MS);
-      if (sup !== 'unit') return r;
-      // Outside the unit, or forgotten by it: `systemctl stop` left it, whatever it said.
-      if (!(await (d.daemons ?? openrigDaemons)()).some(p => p.home === openrigHome) && (r.code !== 0 || !(await d.running()))) return r;
-      log('openrig: the daemon runs outside its unit, stopped with rig daemon stop');
-      return runStep({ file: join(dir, 'rig'), args: ['daemon', 'stop'] }, base, dir, STOP_MS);
+      const ok: ExecResult = { code: 0, stdout: '', stderr: '' };
+      const byUnit = sup === 'unit' ? await runStep(stopStep(sup, dir), base, dir, STOP_MS) : null;
+      const met = (await ours()).length > 0;
+      if (met) await endUnrecorded(dir);
+      const left = await ours();
+      if (met && !left.length) return ok;
+      if (byUnit && !left.length && (byUnit.code !== 0 || !(await d.running()))) return byUnit;
+      if (byUnit) log('openrig: the daemon runs outside its unit');
+      const still = (l: OpenRigProcess[]): ExecResult => ({ code: 1, stdout: '', stderr: `OpenRig's daemon still runs (${pidsOf(l)})` });
+      const packageDir = await (d.packageOf ?? packageOfRig)(dir), recorded = await (d.recordedPid ?? (() => pidInRecord(openrigHome)))();
+      // What outlived the signals must not have its reservation marked either.
+      if (packageDir && left.some(p => Number(p.pid) !== recorded && runsFrom(p, packageDir))) return still(left);
+      const r = await runStep({ file: join(dir, 'rig'), args: ['daemon', 'stop'] }, base, dir, STOP_MS);
+      if (r.code === null) return r;
+      const all = await daemons(), after = all.filter(p => p.home === openrigHome);
+      if (after.length) return r.code !== 0 && r.stderr ? { ...r, stderr: `${still(after).stderr}: ${r.stderr}` } : still(after);
+      if (r.code === 0 || all.some(p => p.home === undefined)) return r;
+      log(`openrig: the daemon is gone, though rig daemon stop said: ${r.stderr || r.stdout}`);
+      return ok;
     }
   };
 }
