@@ -461,3 +461,7 @@ input[type=color]{width:34px;height:32px;padding:2px;border-radius:var(--radius-
 /* Settings › Projects by machine (#160 follow-up, docs/mockups/ledge-remote-projects.html, card 6). */
 .set-grp{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-foreground);font-weight:500;padding:10px 0 4px;display:flex;gap:6px;align-items:center}
 .set-grp .st-mtag{text-transform:none;letter-spacing:0;margin-left:0}
+/* Windows without WSL: the Agents card (docs/mockups/ledge-windows-native.md §4). */
+.native-agent{display:inline-flex;align-items:center;gap:8px}
+.native-agent-failed{flex-direction:column;gap:6px}
+.native-agent-failed pre{margin:0;font:11px/16px 'Geist Mono',monospace;white-space:pre-wrap;overflow-wrap:anywhere}

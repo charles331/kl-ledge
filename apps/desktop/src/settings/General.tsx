@@ -10,6 +10,9 @@ import { notesBeforeInstall, openWhatsNew } from '../update/whatsNewView';
 import { Card, Row, Segmented, SwitchRow } from './controls';
 import type { SettingsContext } from './SettingsPage';
 import { TOOLS, useDefaultTool } from './tool';
+import { AgentsCard } from '../native/AgentsCard';
+import { toolsFor, useLocalAgents } from '../native/agents';
+import { isNative } from '../native/state';
 import { useContextNear, useUsage } from '@ledge/fleet';
 import { CONTEXT_NEAR_MAX, CONTEXT_NEAR_MIN, USAGE_ALERT_MAX, USAGE_ALERT_MIN } from '@ledge/protocol';
 import { span, usageThreshold } from '../usage/model';
@@ -41,7 +44,11 @@ export function General({ ctx }: { ctx: SettingsContext }): JSX.Element {
   const localDaemon = ctx.machines.find(m => m.id === 'local')?.daemon;
   // Offer Antigravity CLI only when the local daemon announces it (or before it has answered).
   const agySupported = !localDaemon || !!localDaemon.agy;
-  const shownTool = tool === 'agy' && !agySupported ? 'claude' : tool;
+  // On this PC without WSL the default agent is one it launches: Claude Code or Codex (docs/mockups/ledge-windows-native.md §5).
+  const defaultTools = toolsFor(TOOLS.filter(id => id !== 'agy' || agySupported), localDaemon);
+  const shownTool = defaultTools.includes(tool) ? tool : 'claude';
+  // Claude Code and Codex on this PC, first card in native mode (§4).
+  const agents = useLocalAgents(ctx.client, isNative() && !!localDaemon?.agents);
   // The context threshold the local daemon keeps (context handover spec §3.2): set there, applied by every front.
   const near = useContextNear(ctx.client);
   const known = ctx.fleet.contextNear() !== undefined;
@@ -92,6 +99,7 @@ export function General({ ctx }: { ctx: SettingsContext }): JSX.Element {
 
   return (
     <>
+      {isNative() && localDaemon?.agents && <AgentsCard agents={agents} />}
       <Card>
         <Row label={g.lang} hint={g.langHint} error={langFailed ? g.langFailed : null}>
           {describedBy => <Segmented label={g.lang} value={ctx.lang} disabled={switching} describedBy={describedBy} onChange={chooseLang} options={LANGS.map(l => ({ value: l, label: g.langs[l], lang: l }))} />}
@@ -101,7 +109,7 @@ export function General({ ctx }: { ctx: SettingsContext }): JSX.Element {
           checked={autostart === true} disabled={autostart == null || writing} onChange={chooseAutostart} />
         <Row label={g.tool} hint={g.toolHint} stack>
           <Segmented label={g.tool} value={shownTool} onChange={v => { setTool(v); ctx.saved(g.toolSaved(t.launch.tools[v][0])); }}
-            options={TOOLS.filter(id => id !== 'agy' || agySupported).map(id => ({
+            options={defaultTools.map(id => ({
               value: id,
               label: <><span aria-hidden="true" className="set-tool-logo"><ProviderLogo provider={providerOf(id)} size={16} /></span>{t.launch.tools[id][0]}</>
             }))} />

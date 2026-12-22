@@ -7,6 +7,8 @@ import { updater } from './update/store';
 import { purgeObsolete } from './state/obsolete';
 import { loadLang } from './i18n/lang';
 import { loadMessages } from './i18n/messages';
+import { askNativeInfo } from './tauri/bridge';
+import { setNativeInfo } from './native/state';
 import { bootLanguages, BOOT_FAILURE } from './i18n/boot';
 import { recordToastsForTests } from './shell/Toast';
 import type { PtyBackend } from './term/backend';
@@ -46,7 +48,8 @@ if (import.meta.env.VITE_LEDGE_E2E) {
 
 // The chosen language's strings and French (the fallback) come first, each in its own chunk, read locally: the window
 // stays empty only for that instant. The other language loads when it is asked for. If no table loads, a bilingual line says so.
-void bootLanguages(loadMessages, loadLang()).then(boot => {
+// How this Desktop reaches its daemon (WSL, or native on Windows without WSL) is known before the first render, with the strings.
+void Promise.all([bootLanguages(loadMessages, loadLang()), askNativeInfo().then(setNativeInfo)]).then(([boot]) => {
   const root = document.getElementById('root')!;
   if (boot.ok) { createRoot(root).render(<App lang={boot.lang} />); return; }
   root.setAttribute('role', 'alert');

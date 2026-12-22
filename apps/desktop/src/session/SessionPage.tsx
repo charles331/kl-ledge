@@ -45,6 +45,7 @@ import { isNative } from '../term/mode';
 import type { TasksApi } from '../tasks/useTasksApi';
 import { useConversations } from './useConversations';
 import { atEnd, displayIds, exchanges, helperOf, pendingPlan, unreadFrom, type PlanDoc, type Segment } from './exchanges';
+import { DocumentsOpen, documentsOpenFor } from '../native/documents';
 
 export interface SessionPageProps {
   /** Ledge's tasks (atelier rooms spec §3.5): the task pinned above the reply. */
@@ -208,7 +209,9 @@ export function SessionPage(p: SessionPageProps): JSX.Element {
     if (tab.kind === 'browser' && seatNow.current) return;
     if (viewNow.current !== 'thread') { returning.current = 'restore'; onView('thread'); }
   }, [onView]);
-  const openDoc = useCallback((path: string) => openTab({ kind: 'doc', path }), [openTab]);
+  // Windows without WSL: no documents for this PC's sessions (mockup §7); nothing opens one, nothing links one.
+  const documents = documentsOpenFor(session.machineId);
+  const openDoc = useCallback((path: string) => { if (documents) openTab({ kind: 'doc', path }); }, [openTab, documents]);
   // Arriving with a file to show (a request's source, docs/mockups/ledge-human-operator-ab-lot1.html): each arrival opens it once.
   const arrivedDoc = p.nav.place.kind === 'session' ? p.nav.place.doc : undefined;
   useEffect(() => { if (arrivedDoc) openDoc(arrivedDoc); }, [p.nav.place, arrivedDoc, openDoc]);
@@ -225,7 +228,8 @@ export function SessionPage(p: SessionPageProps): JSX.Element {
   }, [memory, p.dispatch, t]); // eslint-disable-line react-hooks/exhaustive-deps
 const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', peer }), [openTab]);
   /* The « Navigateur » tab: every image the thread's tool rows hold, opened on one (a thumbnail) or on the latest (null: the head's button). */
-  const captures = useMemo(() => capturesOf(items ?? []), [items]);
+  // Windows without WSL: no browser captures for this PC's sessions either (mockup §7).
+  const captures = useMemo(() => (documents ? capturesOf(items ?? []) : []), [items, documents]);
   // The agent's own browser, live or as it last showed (docs/mockups/ledge-browser-live.html).
   const browser = useBrowser(session);
   const [captureFocus, setCaptureFocus] = useState<CaptureFocus>({ key: null });
@@ -510,7 +514,7 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
   const place = p.nav.place;
   const near = useContextNear(p.client);
   const tb = t.session.browser;
-  const pill = pillOf(kindOf(browser, isLocal(session)), captures.length);
+  const pill = documents ? pillOf(kindOf(browser, isLocal(session)), captures.length) : null;
   const termChip = view === 'terminal' && agent.mode.kind !== 'native';
   const termExternal = view === 'terminal' && agent.mode.kind !== 'browser' && agent.mode.kind !== 'offline' && agent.mode.kind !== 'native';
   // In an IDE tab there is no heading (lot 3, option A): the bar says where the screen runs, the relief under way, the
@@ -538,6 +542,7 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
       kids={showDock ? 0 : kids.length} onShowKids={p.onShowKids} browser={pill === null ? null : { pill, captures: captures.length }} onBrowser={() => openCapture(null)} inField={inField} />
   );
   return (
+    <DocumentsOpen.Provider value={documents}>
     <section className="conversation session-page" data-session={session.id} data-helper={helper?.id}>
       {!p.ide && <div className="pane-heading">
         <div className="view-switch" role="tablist" aria-label={t.session.views.label}>
@@ -599,7 +604,7 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
               {items === undefined ? <p className="thread-note muted">{offline ? th.notLoaded : th.loading}</p>
                 : xs.length === 0 ? <p className="thread-note muted">{th.empty}</p>
                 : <Thread client={p.client} session={session} helper={helper} items={items} xs={shownXs} now={times} unread={unread.current ?? null} since={since} dispatch={p.dispatch}
-                    flash={flash?.id ?? null} onChange={openDiff} onCapture={onCapture} onDocument={openDoc} planOpen={planOpen} onPlan={openPlan} onResult={showInThread}
+                    flash={flash?.id ?? null} onChange={openDiff} onCapture={documents ? onCapture : undefined} onDocument={openDoc} planOpen={planOpen} onPlan={openPlan} onResult={showInThread}
                     convOpen={convOpen} onConversation={helper ? undefined : openConversation} waiting={waiting} onReplyTo={replyTo} onTerminal={onAsideTerminal} />}
               </>}
             </div>
@@ -630,10 +635,11 @@ const openConversation = useCallback((peer: string) => openTab({ kind: 'conv', p
             onAllChanges={p.onAllChanges} onDocument={openDoc} session={session} files={files} client={p.client} plans={plans} convs={convs}
             onLight={lightMessage} captures={captures} captureFocus={captureFocus} items={items} seat={seat !== null} helperName={helperName} onShowInThread={showCapture}
             onOpenPeer={(peer, item) => p.dispatch({ type: 'open', id: peer.id, ...(item !== undefined && { item }) })}
-            now={times} since={since} dispatch={p.dispatch} onChange={openDiff} onCapture={onCapture} planOpen={planOpen} onPlan={openPlan} />
+            now={times} since={since} dispatch={p.dispatch} onChange={openDiff} onCapture={documents ? onCapture : undefined} planOpen={planOpen} onPlan={openPlan} />
         )}
       </div>
     </section>
+    </DocumentsOpen.Provider>
   );
 }
 

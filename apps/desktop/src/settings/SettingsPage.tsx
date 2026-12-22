@@ -34,6 +34,7 @@ import { setDictationPrefs, useDictationPrefs } from '../voice/prefs';
 import { Dictation } from './Dictation';
 import type { FleetProjects } from '../fleet/remoteProjects';
 import type { RemoteProjectActions } from '../fleet/useRemoteProjectActions';
+import { isNative } from '../native/state';
 
 /** What the sections receive from the shell: the app's toast (`saved` says « Setting saved · … » once a change is accepted,
  *  in `lang` when given), the fleet, its client (what a machine says of its folders) and its machines, the projects, the island's settings
@@ -141,7 +142,8 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
     <div className="settings-page">
       <nav className="settings-nav" aria-label={s.nav}>
         {!noBack && <Button variant="ghost" size="sm" className="settings-back" onClick={back}><Icon d={ICONS.chevronLeft.d} size={14} />{s.back}<Kbd>{t.crumb.escape}</Kbd></Button>}
-        {SECTIONS.map(id => {
+        {/* Windows without WSL: no island and no phone yet (docs/mockups/ledge-windows-native.md §7). */}
+        {SECTIONS.filter(id => !(isNative() && (id === 'island' || id === 'mobile'))).map(id => {
           const note = alert(id);
           return (
             <button key={id} type="button" className={id === section ? 'settings-tab active' : 'settings-tab'} aria-current={id === section ? 'page' : undefined}

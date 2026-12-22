@@ -20,12 +20,17 @@
  *   window minimize / toggleMaximize / close / isMaximized / onResized   the title bar's buttons (decorations are off)
  *   editors_available → { cursor, vscode, zed }    the editors installed on this PC (« Ouvrir dans… », lot 11)
  *   open_in_editor { editor, path, ssh? } → EditorOutcome   opens a WSL folder, or one on the machine Windows reaches as `ssh`
+ *   native_info → { mode: 'native' | 'wsl', port }   how this Desktop reaches its daemon (native: Windows without WSL)
+ *   native_daemon_state / event `ledge://native-daemon` → NativeDaemonState | null   the daemon Desktop runs on this PC (native only)
+ *   native_daemon_restart   start it now rather than at its next try
+ *   (the interface agreed for lot 3: shared-docs windows-native/lot3-interface.md)
  */
 import { listen } from '@tauri-apps/api/event';
 import type { NativeShell, PtyEvents, PtyHandle } from '../term/backend';
 import type { DeviceInfo, ModelId, VoiceConfig, VoiceDownload, VoiceFinal, VoicePartial, VoiceProbe, VoiceStateEvent, VoiceStatus } from '../voice/types';
 import type { ShellsAvailable } from '../term/shells';
 import { createTokenSource, type TokenRead, type TokenSource } from '@ledge/fleet';
+import { parseNativeDaemonState, parseNativeInfo, WSL_MODE, type NativeDaemonState, type NativeInfo } from '../native/state';
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 export const TRAY_EVENT = 'ledge://tray';
@@ -47,6 +52,40 @@ export function daemonTokenSource(): TokenSource | undefined {
   const fixed = (import.meta.env.DEV ? import.meta.env.VITE_LEDGE_TOKEN : undefined) as string | undefined; // dev only: a release build never inlines a token
   if (fixed) return (tokenSource = createTokenSource(async () => ({ kind: 'token', token: fixed })));
   return undefined;
+}
+
+/** How this Desktop reaches its daemon, asked once at boot; WSL mode outside Tauri or when the shell cannot say. */
+export async function askNativeInfo(): Promise<NativeInfo> {
+  if (!isTauri()) return parseNativeInfo(fakeNative().__ledgeNative ?? null);
+  return invoke<unknown>('native_info').then(parseNativeInfo, () => WSL_MODE);
+}
+
+export const NATIVE_DAEMON_EVENT = 'ledge://native-daemon';
+
+/** The e2e build's stand-ins outside Tauri: `__ledgeNative` is native_info's answer, `__ledgeNativeDaemon` the supervisor's
+ *  state, `__ledgeNativeEmit` is set to push a new one, and `__ledgeNativeRestarts` counts « Relancer maintenant ». */
+type FakeNative = { __ledgeNative?: unknown; __ledgeNativeDaemon?: unknown; __ledgeNativeEmit?: (raw: unknown) => void; __ledgeNativeRestarts?: number };
+const fakeNative = () => window as unknown as FakeNative;
+
+/** The daemon Desktop runs on this PC, now and at each change; `null` in WSL mode, outside Tauri, and until the supervisor's
+ *  first check. The event is listened to before the state is read, so no change falls between the two. Returns the unsubscribe. */
+export function watchNativeDaemon(on: (state: NativeDaemonState | null) => void): () => void {
+  if (!isTauri()) {
+    const w = fakeNative();
+    w.__ledgeNativeEmit = raw => on(parseNativeDaemonState(raw));
+    on(parseNativeDaemonState(w.__ledgeNativeDaemon ?? null));
+    return () => { if (w.__ledgeNativeEmit) delete w.__ledgeNativeEmit; };
+  }
+  let live = true;
+  const off = listen<unknown>(NATIVE_DAEMON_EVENT, e => { if (live) on(parseNativeDaemonState(e.payload)); });
+  void off.then(() => invoke<unknown>('native_daemon_state')).then(raw => { if (live) on(parseNativeDaemonState(raw)); }, () => {});
+  return () => { live = false; void off.then(f => f(), () => {}); };
+}
+
+/** « Relancer maintenant »: the supervisor starts the daemon now rather than at its next try. */
+export function restartNativeDaemon(): void {
+  if (!isTauri()) { const w = fakeNative(); w.__ledgeNativeRestarts = (w.__ledgeNativeRestarts ?? 0) + 1; return; }
+  void invoke('native_daemon_restart').catch(() => {});
 }
 
 /** Brings the terminal window whose title matches `title` forward; true when one was found (always false in the browser). */

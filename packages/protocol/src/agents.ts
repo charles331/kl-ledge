@@ -13,8 +13,12 @@ export function manualInstall(tool: InstallableTool): string {
     : `Invoke-WebRequest -UseBasicParsing https://chatgpt.com/codex/install.ps1 -OutFile codex-install.ps1; powershell -ExecutionPolicy Bypass -File .\\codex-install.ps1 -Release ${CODEX_RELEASE}`;
 }
 
-/** Whether an agent's binary is found on the agents' PATH, where, and the version it prints. */
-export const AgentStatusSchema = z.object({ tool: InstallableToolSchema, found: z.boolean(), path: z.string().optional(), version: z.string().max(200).optional() });
+/**
+ * Whether an agent's binary is found on the agents' PATH, where, and the version it prints. `shim`: `'npm'` when it is not
+ * found but npm's `codex.cmd` / `claude.cmd` is on that PATH, which Ledge never runs (no shell); a reader ignores a value
+ * it does not know.
+ */
+export const AgentStatusSchema = z.object({ tool: InstallableToolSchema, found: z.boolean(), path: z.string().optional(), version: z.string().max(200).optional(), shim: z.string().max(40).optional() });
 export type AgentStatus = z.infer<typeof AgentStatusSchema>;
 
 export const AgentsStatusSchema = z.object({ type: z.literal('agents.status'), requestId: z.string().min(1).max(100) });

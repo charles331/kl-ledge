@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { CODEX_RELEASE, type AgentStatus, type InstallableTool } from '@ledge/protocol';
 
 export { CODEX_RELEASE };
@@ -36,10 +38,20 @@ export const runAgentCommand: AgentRun = (file, args, opts) => new Promise(resol
   });
 });
 
-/** Whether `tool` is on the agents' PATH, where, and the first line of its `--version`. */
+/** Whether npm's shim for `tool` (`<tool>.cmd` beside a `node_modules` folder: npm's global prefix) is on the PATH. */
+async function npmShimOn(tool: InstallableTool, env: NodeJS.ProcessEnv): Promise<boolean> {
+  const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH');
+  const is = (p: string, dir: boolean) => stat(p).then(s => (dir ? s.isDirectory() : s.isFile()), () => false);
+  for (const d of (key ? env[key] ?? '' : '').split(';').filter(Boolean)) {
+    if (await is(join(d, `${tool}.cmd`), false) && await is(join(d, 'node_modules'), true)) return true;
+  }
+  return false;
+}
+
+/** Whether `tool` is on the agents' PATH, where, and the first line of its `--version`; npm's shim when only it is there. */
 export async function agentStatus(tool: InstallableTool, env: NodeJS.ProcessEnv, run: AgentRun): Promise<AgentStatus> {
   let path: string;
-  try { path = resolveCommand(tool, env, 'win32'); } catch { return { tool, found: false }; }
+  try { path = resolveCommand(tool, env, 'win32'); } catch { return { tool, found: false, ...(await npmShimOn(tool, env) ? { shim: 'npm' } : {}) }; }
   const r = await run(path, ['--version'], { timeoutMs: 10_000, env });
   const version = r.code === 0 ? r.output.split(/\r?\n/).map(l => l.trim()).find(Boolean) : undefined;
   return { tool, found: true, path, ...(version ? { version: version.slice(0, 200) } : {}) };

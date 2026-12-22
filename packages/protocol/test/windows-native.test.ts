@@ -24,6 +24,13 @@ describe('the wire of a native Windows daemon', () => {
     expect(parseServerMessage({ type: 'agents.installed', requestId: 'r', tool: 'claude', ok: false, code: 1, output: 'x', error: 'failed' })).toMatchObject({ ok: false, error: 'failed' });
   });
 
+  it('a listing may name npm\'s shim, and a value a newer daemon sends is read, not refused', () => {
+    const listing = (shim?: string) => parseServerMessage({ type: 'agents.listing', requestId: 'r', agents: [{ tool: 'codex', found: false, ...(shim ? { shim } : {}) }] });
+    expect(listing('npm')).toMatchObject({ agents: [{ tool: 'codex', found: false, shim: 'npm' }] });
+    expect(listing('pnpm')).toMatchObject({ agents: [{ shim: 'pnpm' }] });
+    expect(listing()).toMatchObject({ agents: [{ tool: 'codex', found: false }] });
+  });
+
   it('the manual install is the publisher\'s own command', () => {
     expect(manualInstall('claude')).toBe('irm https://claude.ai/install.ps1 | iex');
     expect(manualInstall('codex')).toContain('https://chatgpt.com/codex/install.ps1');

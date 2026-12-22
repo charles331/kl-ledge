@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { agentStatus, CODEX_RELEASE, createAgentInstaller, installCommand, type AgentRun } from '../src/daemon/agents.js';
@@ -29,6 +29,18 @@ describe('agents on native Windows', () => {
   it('agentStatus says not found', async () => {
     const run: AgentRun = async () => { throw new Error('never run'); };
     expect(await agentStatus('claude', { PATH: mkdtempSync(join(tmpdir(), 'ledge-agents-')) }, run)).toEqual({ tool: 'claude', found: false });
+  });
+
+  it('agentStatus names npm\'s shim, never runs it, and says nothing of a .cmd outside npm\'s folder', async () => {
+    const run: AgentRun = async () => { throw new Error('never run'); };
+    const npm = mkdtempSync(join(tmpdir(), 'ledge-agents-npm-')); writeFileSync(join(npm, 'codex.cmd'), ''); mkdirSync(join(npm, 'node_modules'));
+    const other = mkdtempSync(join(tmpdir(), 'ledge-agents-other-')); writeFileSync(join(other, 'claude.cmd'), '');
+    expect(await agentStatus('codex', { Path: `C:\\none;${npm}` }, run)).toEqual({ tool: 'codex', found: false, shim: 'npm' });
+    expect(await agentStatus('claude', { PATH: other }, run)).toEqual({ tool: 'claude', found: false });
+    // The official .exe found anywhere on the PATH wins over npm's shim.
+    const official = mkdtempSync(join(tmpdir(), 'ledge-agents-exe-')); writeFileSync(join(official, 'codex.exe'), '');
+    const ok: AgentRun = async () => ({ code: 0, output: 'codex-cli 0.178.0\n' });
+    expect(await agentStatus('codex', { PATH: `${npm};${official}` }, ok)).toEqual({ tool: 'codex', found: true, path: join(official, 'codex.exe'), version: 'codex-cli 0.178.0' });
   });
 
   it('a failed install answers its exit code and output tail', async () => {

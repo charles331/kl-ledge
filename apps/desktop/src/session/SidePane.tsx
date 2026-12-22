@@ -22,6 +22,7 @@ import type { ConversationView } from './useConversations';
 import { useDocument } from './useDocument';
 import { whoText } from './remote';
 import type { NavAction } from '../nav/state';
+import { useDocumentsOpen } from '../native/documents';
 
 export type PaneTab = { kind: 'doc'; path: string } | { kind: 'diff'; path: string } | { kind: 'plan'; key: string } | { kind: 'conv'; peer: string } | { kind: 'browser' } | { kind: 'helper'; id: string };
 /** One « Navigateur » tab per page: 'browser'. */
@@ -220,9 +221,11 @@ function DocTab({ path, head, session, client, onDocument }: { path: string; hea
 function PlanTab({ entry, path, head, onDocument }: { entry: PanePlan | undefined; path: string; head: Head; onDocument(path: string): void }): JSX.Element {
   const { t } = useI18n();
   const tp = t.session.plan;
+  const documents = useDocumentsOpen();
   const follow = useCallback((ref: DocumentReference) => onDocument(ref.path), [onDocument]);
   const text = entry?.plan.markdown ?? null;
-  const body = useMemo(() => (text === null ? null : <MarkdownDocument text={text} onDocument={follow} onHeadings={noHeadings} copyCode />), [text, follow]);
+  // Windows without WSL: a plan's file links open nothing on this PC (mockup §7), so they stay text.
+  const body = useMemo(() => (text === null ? null : <MarkdownDocument text={text} onDocument={documents ? follow : undefined} onHeadings={noHeadings} copyCode />), [text, follow, documents]);
   if (!entry) return <>{head(tp.fallback, path)}<div className="side-body" /></>;
   const { plan, known, answer } = entry;
   const hint = tp.answerHint;
