@@ -26,8 +26,8 @@ export const InfraFindingSchema = z.object({
 export type InfraFinding = z.infer<typeof InfraFindingSchema>;
 export const OpenRigInfraSchema = z.object({
   at: z.string(),
-  /** The machine's system, by name only: its own words would carry a kernel version. */
-  system: z.enum(['wsl2', 'linux', 'macos', 'other']).optional().catch(undefined),
+  /** The machine's system, by name only: its own words would carry a kernel version. `windows` is Windows without WSL; a reader from before it takes it as absent. */
+  system: z.enum(['wsl2', 'linux', 'macos', 'windows', 'other']).optional().catch(undefined),
   supervision: InfraSupervisionSchema.optional(), daemon: InfraDaemonSchema.optional(), tmux: InfraTmuxSchema.optional(),
   health: z.object({ findings: z.array(InfraFindingSchema).max(50), stuckOpen: z.number().int().nullable() }).optional(),
   usage: z.object({ hours: z.number(), seats: z.array(z.object({ seat: z.string(), tokens: z.number() })).max(5), unknown: z.number().int() }).optional(),

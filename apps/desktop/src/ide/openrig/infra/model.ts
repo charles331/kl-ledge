@@ -144,13 +144,15 @@ const nodeVersionOf = (v: string | undefined): string | undefined => /^v?(\d{1,3
 
 /** « Copier le rapport »: built only from facts named here (versions, states, counts, detector ids, times), so that no path, token,
  *  name, title, message or summary can reach it. What was not read reads unknown. */
-export function reportText(i: InfraInput & { ledge: string }, t: ReportCopy): string {
+export function reportText(i: InfraInput & { ledge: string; /** The daemon's `process.platform`, when it says it. */ platform?: string }, t: ReportCopy): string {
   const { state, error, board } = i;
   const infra = readingOf(i), stopped = isStopped(state), absent = state?.installed === false;
   const up = !absent && state?.daemon.state === 'running';
   const sup = infra?.supervision, inLedge = infra?.tmux?.inLedge;
   const systemd = sup && (sup.unitInstalled || sup.kind === 'unit' || sup.kind === 'scope') ? t.systemd : null;
-  const system = (infra?.system && Object.hasOwn(t.systems, infra.system) ? t.systems[infra.system] : undefined) ?? t.unknown;
+  // Where OpenRig is absent nothing is read, which on Windows without WSL is always: its daemon's platform says enough.
+  const named = infra?.system ?? (i.platform === 'win32' ? 'windows' : undefined);
+  const system = (named && Object.hasOwn(t.systems, named) ? t.systems[named] : undefined) ?? t.unknown;
 
   const process = i.starting ? t.coordinator.starting
     : stopped ? t.stopped

@@ -21,7 +21,7 @@ const ITEM_LABEL: Record<ReportItemKey, string> = {
 /** Which system this is, by name: what the report line and « OpenRig › Infrastructure » both go by. */
 export function systemKind(kernel = release(), type = osType()): NonNullable<OpenRigInfra['system']> {
   if (/microsoft/i.test(kernel)) return 'wsl2';
-  return type === 'Linux' ? 'linux' : type === 'Darwin' ? 'macos' : 'other';
+  return type === 'Linux' ? 'linux' : type === 'Darwin' ? 'macos' : type === 'Windows_NT' ? 'windows' : 'other';
 }
 
 /** The system as one line: Windows and WSL with the distribution and its kernel, or the OS otherwise. */

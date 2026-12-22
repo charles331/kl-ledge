@@ -456,6 +456,21 @@ describe('absent, ancien, and what could not be read', () => {
     expect(btn('Comment l’installer')).toBeEnabled();
     expect(cards()).toEqual([]);
   });
+  it('Windows without WSL: the same page, no dot in the menu, nothing asked of it, and a report that names the system', async () => {
+    const f = fake(), pc = machine('local', 'Ce PC');
+    const machines = [{ ...pc, daemon: { ...pc.daemon, platform: 'win32' } } as MachineState];
+    render(<LangProvider lang="fr"><OpenRigRail client={f.client} machines={machines} machine="local" section={null} sessions={[]} asks={[]} dispatch={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
+    mount({ machines }, f);
+    // What the native Windows daemon answers.
+    f.infra({ infra: { at: AT, system: 'windows', failed: [] } }); f.state(state({ installed: false, daemon: { state: 'unknown' }, rigs: [] }));
+    expect(screen.getByText('OpenRig n’est pas installé sur Ce PC')).toBeInTheDocument();
+    expect(cards()).toEqual([]);
+    expect(document.querySelector('.ide-orp-nd')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Démarrer|Réparer|Redémarrer|Arrêter/ })).toBeNull();
+    await userEvent.click(btn('Copier le rapport'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Machine : Windows');
+    expect(screen.getByRole('dialog')).toHaveTextContent('OpenRig pas installé');
+  });
   it('an older Ledge: Daemon, Coordinateur and Machines only, with the reason', () => {
     const m = mount({ machines: [machine('local', 'Laptop', true, false)] }); m.f.state(state()); m.f.infra({ error: 'outdated' });
     expect(screen.getByRole('status')).toHaveTextContent('Le Ledge de Laptop est trop ancien pour la supervision, la santé et l’usage. Mets-le à jour pour les voir.');

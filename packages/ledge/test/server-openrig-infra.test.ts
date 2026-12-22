@@ -1,5 +1,8 @@
 // #164 « OpenRig › Infrastructure » in the daemon: openrig.infra and openrig.log answer the asker only, and never a phone.
 import { afterEach, describe, expect, it } from 'vitest';
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import WebSocket from 'ws';
 import { parseServerMessage, type OpenRigInfra, type ServerMessage } from '@ledge/protocol';
 import type { InfraService } from '../src/daemon/openrigInfra.js';
@@ -74,6 +77,32 @@ describe('#164 the daemon answers for OpenRig › Infrastructure', () => {
       { type: 'openrig.infraState', requestId: 'i2', error: 'failed' },
       { type: 'openrig.logText', requestId: 'l2', error: 'failed' }
     ]));
+  });
+
+  it('native Windows: OpenRig is not installed there, whatever lies on the PATH: read, started or repaired, nothing is run', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ledge-win-rig-')), ran = join(dir, 'ran');
+    close.push(async () => { rmSync(dir, { recursive: true, force: true }); });
+    for (const name of ['rig', 'tmux', 'systemctl', 'systemd-run', 'setsid']) { writeFileSync(join(dir, name), `#!/bin/sh\necho ${name} >> '${ran}'\n`); chmodSync(join(dir, name), 0o755); }
+    const srv = await startServer({ store: new Store(), tmux, port: 0, platform: 'win32', home: dir, agentEnv: async () => ({ PATH: dir, HOME: dir }), daemon: { version: '0.0.0', install: 'npm', systemd: false, platform: 'win32' } as never });
+    close.push(() => srv.close());
+    const c = await open(srv.port);
+    close.push(async () => { c.ws.close(); });
+    c.send({ type: 'openrig.status', requestId: 's' });
+    c.send({ type: 'openrig.infra', requestId: 'i' });
+    c.send({ type: 'openrig.log', requestId: 'l' });
+    for (const kind of ['daemon.start', 'daemon.restart', 'daemon.stop'] as const) {
+      c.send({ type: 'openrig.act', requestId: kind, action: { kind } });
+      await until(() => c.got.some(m => m.type === 'openrig.done' && m.requestId === kind));
+    }
+    await until(() => ['openrig.infraState', 'openrig.logText'].every(t => c.got.some(m => m.type === t)));
+    const of = (type: ServerMessage['type']) => c.got.filter(m => m.type === type);
+    expect(of('openrig.state').length).toBeGreaterThan(0);
+    for (const m of of('openrig.state')) expect(m).toMatchObject({ state: { installed: false, daemon: { state: 'unknown' }, rigs: [] } });
+    for (const m of of('openrig.done')) expect(m).toMatchObject({ ok: false, error: 'not_installed' });
+    const [infra] = of('openrig.infraState');
+    expect(infra?.type === 'openrig.infraState' && Object.keys(infra.infra ?? {}).sort()).toEqual(['at', 'failed', 'system']);
+    expect(of('openrig.logText')).toEqual([{ type: 'openrig.logText', requestId: 'l', error: 'missing' }]);
+    expect(existsSync(ran)).toBe(false);
   });
 
   it('the snapshot says openrigInfra', async () => {

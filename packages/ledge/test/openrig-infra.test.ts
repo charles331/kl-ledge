@@ -85,7 +85,7 @@ const ok = (json: unknown): Answer => ({ status: 200, json });
 
 function fake(o: {
   state?: OpenRigState; answers?: Record<string, Answer | 'throw'>; pids?: string[]; cgroup?: (pid: string) => Promise<string>;
-  exe?: string; tmux?: ExecResult; clock?: { t: number };
+  exe?: string; tmux?: ExecResult; clock?: { t: number }; platform?: NodeJS.Platform;
 } = {}) {
   const urls: string[] = [], runs: { file: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
   const answers: Record<string, Answer | 'throw'> = {
@@ -99,6 +99,7 @@ function fake(o: {
   };
   const clock = o.clock ?? { t: Date.parse('2026-12-22T10:00:00Z') };
   const infra = createInfra({
+    platform: o.platform ?? 'linux',
     state: async () => o.state ?? running,
     http: async (_method, url) => {
       urls.push(url);
@@ -188,6 +189,14 @@ describe('createInfra', () => {
       expect(got).toEqual({ at: got.at, system: 'wsl2', supervision: { kind: 'none', unitInstalled: false }, tmux: { state: 'ok', sessions: 2, inLedge: false }, failed: [] });
       expect(f.runs.map(r => r.args[0])).toEqual(['list-sessions']);
     }
+  });
+
+  it('native Windows: only the system is said, nothing is run, read or called, and no part is told failed or fine', async () => {
+    const cgroups: string[] = [];
+    const f = fake({ platform: 'win32', state: { ...stopped, installed: false, daemon: { state: 'unknown' } }, cgroup: async pid => { cgroups.push(pid); return ''; } });
+    const got = await f.infra.read();
+    expect(got).toEqual({ at: '2026-12-22T10:00:00.000Z', system: 'wsl2', failed: [] });
+    expect([f.runs, f.urls, cgroups]).toEqual([[], [], []]);
   });
 
   it('two reads within 10 s ask once', async () => {

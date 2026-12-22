@@ -23,7 +23,7 @@ const noOk = (o: Partial<InfraInput>) => expect(Object.values(tone(o))).not.toCo
 const CALM = ['supervision', 'daemon', 'coordinator', 'gateway', 'tmux', 'machines', 'health', 'usage'];
 
 const copy = { ...fr.ide.openrigPage.infra.report.lines, when: () => 'à 10:00' };
-const report = (o: Partial<InfraInput & { ledge: string }> = {}) => reportText({ ...input(), ledge: '0.83.1', ...o }, copy).split('\n');
+const report = (o: Partial<InfraInput & { ledge: string; platform: string }> = {}) => reportText({ ...input(), ledge: '0.83.1', ...o }, copy).split('\n');
 const seats = (name: string, running: number): Rig => ({ ...rig(name), seats: running, running });
 
 describe('reportText', () => {
@@ -82,6 +82,16 @@ describe('reportText', () => {
     expect(machine({ system: 'other', supervision: { kind: 'session', unitInstalled: false } })).toBe('Machine : inconnu');
     expect(machine({})).toBe('Machine : inconnu, systemd utilisateur');
     expect(report({ state: STOPPED, infra: infra({ system: 'wsl2' }) })[1]).toBe('Machine : WSL2, systemd utilisateur');
+  });
+  it('names Windows without WSL, where OpenRig is absent and nothing was read of it', () => {
+    const absent = state({ installed: false, daemon: { state: 'unknown' }, rigs: [] });
+    expect(report({ state: absent, infra: null, board: null, platform: 'win32' })).toEqual([
+      'Ledge 0.83.1 · OpenRig pas installé · Node inconnu', 'Machine : Windows', 'Supervision : inconnu',
+      'Coordinateur : inconnu · Passerelle : inconnu', 'Rigs : inconnu', 'Santé : inconnue'
+    ]);
+    expect(report({ state: absent, infra: { at: 'x', system: 'windows', failed: [] }, board: null })[1]).toBe('Machine : Windows');
+    // Another platform's name does not tell WSL2 from Linux.
+    expect(report({ state: absent, infra: null, board: null, platform: 'linux' })[1]).toBe('Machine : inconnu');
   });
   it('says the machine is offline even when nothing was ever read', () => {
     expect(report({ error: 'offline', state: null, infra: null, board: null }).at(-1)).toBe('Machine hors ligne');

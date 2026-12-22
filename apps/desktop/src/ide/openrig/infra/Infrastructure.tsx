@@ -152,7 +152,7 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
       </div>
       <section className="ide-orp-body s-infrastructure" role="region" aria-label={page.sections.infrastructure}>{body()}</section>
       {shown && dialog?.kind === 'log' && <LogDialog doc={dialog.doc} keepFocus={keepFocus} client={client} machine={machine} label={label} output={output} onClose={() => setDialog(null)} />}
-      {shown && dialog?.kind === 'report' && <ReportDialog doc={dialog.doc} keepFocus={keepFocus} text={reportText({ ...input, ledge: shown.version ?? '' }, { ...c.report.lines, when })} onClose={() => setDialog(null)} />}
+      {shown && dialog?.kind === 'report' && <ReportDialog doc={dialog.doc} keepFocus={keepFocus} text={reportText({ ...input, ledge: shown.version ?? '', platform: shown.daemon?.platform }, { ...c.report.lines, when })} onClose={() => setDialog(null)} />}
     </>
   );
 }

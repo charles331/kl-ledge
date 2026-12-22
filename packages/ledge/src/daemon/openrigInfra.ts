@@ -169,9 +169,10 @@ export interface InfraService {
 
 export function createInfra(deps: {
   state(): Promise<OpenRigState>; http: RigHttp; env(): Promise<NodeJS.ProcessEnv>; openrigHome?: string; home?: string;
+  /** The daemon's platform, for tests. */ platform?: NodeJS.Platform;
   now?: () => number; system?(): NonNullable<OpenRigInfra['system']>; daemonPids?(): Promise<string[]>; cgroup?(pid: string): Promise<string>; exe?(pid: string): Promise<string>; exec?: Exec; unitPath?: string;
 }): InfraService {
-  const now = deps.now ?? Date.now, system = deps.system ?? systemKind, exec = deps.exec ?? execFileRun;
+  const now = deps.now ?? Date.now, system = deps.system ?? systemKind, exec = deps.exec ?? execFileRun, platform = deps.platform ?? process.platform;
   const home = deps.home ?? homedir();
   const openrigHome = deps.openrigHome ?? process.env.OPENRIG_HOME ?? join(home, '.openrig');
   const unitPath = deps.unitPath ?? join(home, '.config', 'systemd', 'user', OPENRIG_UNIT);
@@ -234,6 +235,8 @@ export function createInfra(deps: {
   async function readNow(): Promise<OpenRigInfra> {
     const failed: string[] = [];
     const infra: OpenRigInfra = { at: new Date(now()).toISOString(), system: system(), failed };
+    // Native Windows has no OpenRig for Ledge (`findRig`), nor any of what is read below: every part is absent, so unknown, and none failed.
+    if (platform === 'win32') return infra;
     const state = await deps.state().catch(() => undefined);
     let pids: string[] = [], scanned = false;
     try {
