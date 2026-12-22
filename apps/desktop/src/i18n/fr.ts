@@ -2127,6 +2127,7 @@ export const fr = {
             unconfirmed: 'OpenRig n’a pas confirmé le geste.', lost: 'La réponse s’est perdue : le geste a peut-être été fait.', timeout: (machine: string) => `${machine} n’a pas répondu à temps.`,
             unknownSeat: 'OpenRig ne trouve plus ce siège.', unknownEither: 'OpenRig ne trouve plus l’un de ces deux sièges.',
             noSnapshot: 'Sans snapshot de son équipe, sa conversation ne pourrait pas revenir.', noSnapshotLeft: 'OpenRig n’a pas de snapshot d’où reprendre sa conversation.',
+            noConversation: 'Sa conversation n’existe plus : relance-le à neuf.',
             tooOld: 'Cet OpenRig est trop ancien pour ce geste.', failed: 'Le geste n’a pas abouti.', outdated: (machine: string) => `Le Ledge de ${machine} est trop ancien pour ce geste. Mets-le à jour.`,
             modelSaved: 'Le nouveau modèle est enregistré.', modelMaybe: 'Le nouveau modèle est peut-être déjà enregistré.',
             freshDone: (n: string) => `${n} est relancé à neuf.`, newConversation: (n: string) => `${n} est reparti sur une nouvelle conversation.`, conversationUnknown: 'OpenRig ne dit pas sur quelle conversation il est.',

@@ -1981,6 +1981,7 @@ export const en: Messages = {
             unconfirmed: 'OpenRig did not confirm this.', lost: 'The answer was lost: it may have been done.', timeout: (machine) => `${machine} did not answer in time.`,
             unknownSeat: 'OpenRig no longer finds this seat.', unknownEither: 'OpenRig no longer finds one of these two seats.',
             noSnapshot: 'Without a snapshot of its team, its conversation could not come back.', noSnapshotLeft: 'OpenRig has no snapshot to resume its conversation from.',
+            noConversation: 'Its conversation no longer exists: start it afresh.',
             tooOld: 'This OpenRig is too old for this.', failed: 'This did not go through.', outdated: (machine) => `${machine}’s Ledge is too old for this. Update it.`,
             modelSaved: 'The new model is saved.', modelMaybe: 'The new model may already be saved.',
             freshDone: (n) => `${n} has started afresh.`, newConversation: (n) => `${n} came back on a new conversation.`, conversationUnknown: 'OpenRig does not say which conversation it is on.',
