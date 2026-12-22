@@ -478,6 +478,10 @@ describe('absent, ancien, and what could not be read', () => {
     expect(card('Machines')).toHaveTextContent('connecté · Ledge à mettre à jour');
     expect(btn('Arrêter…')).toBeEnabled();
   });
+  it('nothing counted while a running seat has no measure: the two sentences the card has', () => {
+    calm({}, infra({ usage: { hours: 24, seats: [], unknown: 1 } }));
+    expect(within(card('Usage, 24 heures')).getByText('Aucun jeton compté. 1 siège sans mesure.')).toBeInTheDocument();
+  });
   it('a part that failed says so in its card; the others are unaffected', () => {
     calm({}, { ...without('usage', 'tmux', 'daemon'), failed: ['usage', 'tmux', 'daemon'] });
     expect(card('Usage, 24 heures')).toHaveTextContent('Ledge n’a pas pu lire cette partie.');

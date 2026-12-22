@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { OpenRigInfraSchema, type OpenRigState } from '@ledge/protocol';
+import { OpenRigInfraSchema, type OpenRigState, type RigSeat } from '@ledge/protocol';
 import { createInfra, healthOf, supervisionOf, usageOf } from '../src/daemon/openrigInfra.js';
 import type { Exec, ExecResult } from '../src/daemon/openrigService.js';
 
@@ -28,18 +28,26 @@ describe('supervisionOf', () => {
   });
 });
 
+/** What OpenRig answers in `unknown`: every seat it ever knew without a measure, stopped, archived and removed ones included. */
+const UNMEASURED = ['ux@dev', 'qa@dev', 'lead@old', 'dev-back@3f2b9c1e-7a54-4c0d-9e61-0b8d2f6a1c77'].map(seatSession => ({ seatSession, reason: 'no_fresh_samples' }));
+
 describe('usageOf', () => {
   const seat = (seatSession: string, tokensPerHour: number, tokensDelta: number) => ({ seatSession, tokensPerHour, tokensDelta });
   it('usage ranks by tokens, not by tokens per hour', () => {
-    expect(usageOf({ windowHours: 24, ranked: [seat('a@r', 900, 10), seat('b@r', 5, 100), seat('c@r', 0, 0)], unknown: [{ seatSession: 'd@r', reason: 'no_fresh_samples' }] }))
-      .toEqual({ hours: 24, seats: [{ seat: 'b@r', tokens: 100 }, { seat: 'a@r', tokens: 10 }], unknown: 1 });
+    expect(usageOf({ windowHours: 24, ranked: [seat('a@r', 900, 10), seat('b@r', 5, 100), seat('c@r', 0, 0)], unknown: [] }, new Set()))
+      .toEqual({ hours: 24, seats: [{ seat: 'b@r', tokens: 100 }, { seat: 'a@r', tokens: 10 }], unknown: 0 });
+  });
+  it('counts without a measure only the seats that run; a ranked one stays, running or not', () => {
+    const raw = { windowHours: 24, ranked: [seat('gone@old', 5, 100)], unknown: [...UNMEASURED, null, { seatSession: 7 }] };
+    expect(usageOf(raw, new Set(['ux@dev', 'lead@dev']))).toEqual({ hours: 24, seats: [{ seat: 'gone@old', tokens: 100 }], unknown: 1 });
+    expect(usageOf(raw, new Set())).toMatchObject({ unknown: 0 });
   });
   it('keeps five seats', () => {
-    expect(usageOf({ windowHours: 24, ranked: [1, 2, 3, 4, 5, 6, 7].map(n => seat(`s${n}@r`, n, n)), unknown: [] })?.seats.map(s => s.tokens)).toEqual([7, 6, 5, 4, 3]);
+    expect(usageOf({ windowHours: 24, ranked: [1, 2, 3, 4, 5, 6, 7].map(n => seat(`s${n}@r`, n, n)), unknown: [] }, new Set())?.seats.map(s => s.tokens)).toEqual([7, 6, 5, 4, 3]);
   });
   it.each([undefined, 'no', {}, { windowHours: 24, ranked: {}, unknown: [] }, { windowHours: 24, ranked: [] }, { windowHours: 'x', ranked: [], unknown: [] },
     { windowHours: 24, ranked: [{ seatSession: 'a@r', tokensDelta: 'many' }], unknown: [] }, { windowHours: 24, ranked: [null], unknown: [] }])(
-    'is null for %j', raw => { expect(usageOf(raw)).toBeNull(); });
+    'is null for %j', raw => { expect(usageOf(raw, new Set())).toBeNull(); });
 });
 
 /** A record as OpenRig's `/api/health` lists it (health-detectors.js `record`). */
@@ -74,9 +82,14 @@ describe('healthOf', () => {
   });
 });
 
+const node = (session: string, o: Partial<RigSeat> = {}): RigSeat => ({
+  logicalId: session.replace('@', '.'), session, runtime: 'claude-code', model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0, ...o
+});
+/** `lead` and `ux` run; `qa` was stopped, which its session's last status may not say. */
 const running: OpenRigState = {
   installed: true, daemon: { state: 'running', pid: 42, port: 7500 }, kernel: { state: 'ready' },
-  rigs: [{ id: 'r1', name: 'dev', status: 'running', lifecycleState: 'running', seats: 1, running: 1, attention: 0, uptime: null, snapshot: null, nodes: [] }], at: 'now'
+  rigs: [{ id: 'r1', name: 'dev', status: 'running', lifecycleState: 'running', seats: 4, running: 2, attention: 0, uptime: null, snapshot: null,
+    nodes: [node('lead@dev'), node('ux@dev'), node('qa@dev', { stopped: true }), node('old@dev', { sessionStatus: 'exited' })] }], at: 'now'
 };
 const stopped: OpenRigState = { installed: true, daemon: { state: 'stopped' }, kernel: { state: 'stopped' }, rigs: [], at: 'now' };
 
@@ -90,7 +103,7 @@ function fake(o: {
   const urls: string[] = [], runs: { file: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
   const answers: Record<string, Answer | 'throw'> = {
     '/healthz': ok(healthz), '/api/health?limit=200': ok(list()),
-    '/api/telemetry/usage/top?window_hours=24': ok({ windowHours: 24, ranked: [], unknown: [] }), ...o.answers
+    '/api/telemetry/usage/top?window_hours=24': ok({ windowHours: 24, ranked: [], unknown: [...UNMEASURED, { seatSession: 'old@dev', reason: 'no_fresh_samples' }] }), ...o.answers
   };
   const exec: Exec = async (file, args, opts) => {
     runs.push({ file, args, env: opts.env });
@@ -132,13 +145,19 @@ describe('createInfra', () => {
       daemon: { state: 'ready', lagMs: 10.5, node: 'v24.15.0' },
       tmux: { state: 'ok', sessions: 2, inLedge: false },
       health: { findings: [], stuckOpen: 2 },
-      usage: { hours: 24, seats: [], unknown: 0 },
+      usage: { hours: 24, seats: [], unknown: 1 },
       failed: []
     });
     expect(f.urls[0]).toBe('http://127.0.0.1:7500/healthz');
     const tmux = f.runs.find(r => r.file === 'tmux')!;
     expect(tmux.args).toEqual(['-S', '/tmp/tmux-1000/default', 'list-sessions', '-F', '#{pid} #{session_name}']);
     expect(tmux.env.TMUX).toBeUndefined();
+  });
+
+  it('gives no count of seats without a measure when the running ones are not known, and the usage still reads', async () => {
+    const got = await fake({ state: { ...running, rigs: running.rigs.map(r => ({ ...r, nodes: [] })) } }).infra.read();
+    expect(got.usage).toEqual({ hours: 24, seats: [], unknown: 0 });
+    expect(got.failed).toEqual([]);
   });
 
   it('503 starting gives daemon.state starting and health absent', async () => {

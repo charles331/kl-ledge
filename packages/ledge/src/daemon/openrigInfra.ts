@@ -88,8 +88,13 @@ export function healthOf(raw: unknown, healthz: unknown, seats: ReadonlyMap<stri
   return { findings, stuckOpen: stuckOf(healthz) };
 }
 
-/** `/api/telemetry/usage/top`, ranked again by tokens (OpenRig ranks by tokens per hour). */
-export function usageOf(raw: unknown): OpenRigInfra['usage'] | null {
+/** The sessions of the seats that run, as `rig ps` said; none when it did not say. */
+const runningSeats = (state: OpenRigState | undefined): Set<string> =>
+  new Set(state?.rigs.flatMap(r => r.nodes.filter(n => !n.stopped && n.sessionStatus === 'running').map(n => n.session)));
+
+/** `/api/telemetry/usage/top`, ranked again by tokens (OpenRig ranks by tokens per hour). Its `unknown` lists every seat it ever knew,
+ *  stopped and removed ones too: only those of `running` (sessions) count. With none known the count is 0, which the card leaves unsaid. */
+export function usageOf(raw: unknown, running: ReadonlySet<string>): OpenRigInfra['usage'] | null {
   const { windowHours, ranked, unknown } = obj(raw);
   const hours = num(windowHours);
   if (!hours || !Array.isArray(ranked) || !Array.isArray(unknown)) return null;
@@ -99,7 +104,7 @@ export function usageOf(raw: unknown): OpenRigInfra['usage'] | null {
     if (!seat || tokens === null) return null;
     if (tokens > 0) seats.push({ seat, tokens });
   }
-  return { hours, seats: seats.sort((a, b) => b.tokens - a.tokens).slice(0, SEATS_MAX), unknown: unknown.length };
+  return { hours, seats: seats.sort((a, b) => b.tokens - a.tokens).slice(0, SEATS_MAX), unknown: unknown.filter(u => running.has(text(obj(u).seatSession, NAME_MAX) ?? '')).length };
 }
 
 const LOG_BYTES = 256 * 1024, LOG_LINES = 500;
@@ -277,7 +282,7 @@ export function createInfra(deps: {
           infra.health = { ...read, findings: read.findings.map(f => (f.rig && names.has(f.rig) ? { ...f, rig: names.get(f.rig)! } : f)) };
         }
         if (!read || isPartial(health.json)) failed.push('health');
-        const used = usage.status === 200 ? usageOf(usage.json) : null;
+        const used = usage.status === 200 ? usageOf(usage.json, runningSeats(state)) : null;
         if (used) infra.usage = used;
         else failed.push('usage');
       }
