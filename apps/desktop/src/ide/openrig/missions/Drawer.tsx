@@ -6,10 +6,10 @@ import { useI18n } from '../../../i18n/lang';
 import { actOf, useAge, useClock, useFact, useKindLabel } from './Card';
 import { useErrorText } from './errorText';
 import { cardMoved, eventsOf, gesturesOf, PERSON, recipientsOf, seatName, type CardEvent } from './model';
-import { asksYou, Need, useWake } from './Need';
+import { asksYou, Need } from './Need';
 import { CardActs, useTaskForms } from './TaskActs';
 import { Now, Tasks } from './Tasks';
-import { WriteBar } from './WriteBar';
+import { RelaunchBar, WriteBar } from './WriteBar';
 
 const TABS = ['activity', 'deliverables', 'request'] as const;
 type Tab = (typeof TABS)[number];
@@ -54,9 +54,8 @@ export function Drawer({ client, machine, card, asks, answer, perTask, sessionOf
   const ids = useId();
   const holder = card.holder ? seatName(card.holder.seat) : '';
   const forms = useTaskForms({ client, machine, card, perTask, onSent: reread });
-  const wake = useWake({ client, machine, card, perTask, onSent: reread });
   const waiting = card.asks.map(id => asks.find(a => a.id === id)).filter((a): a is HumanAsk => a !== undefined);
-  const recipients = !live ? [] : recipientsOf({ card, tasks: detail?.tasks ?? [], asks: waiting, pending: seat => sessionOf(seat)?.pending });
+  const recipients = !live ? [] : recipientsOf({ card, tasks: detail?.tasks ?? [], asks: waiting, pending: seat => sessionOf(seat)?.pending, perTask });
 
   // What the card says it waits on, or why it ended; else the last word of its agent. What the block below asks is not said twice: the
   // agent's word then comes first, and the fact only for a silent agent that never said one.
@@ -86,7 +85,7 @@ export function Drawer({ client, machine, card, asks, answer, perTask, sessionOf
         <Now tasks={detail.tasks ?? []} />
         <History detail={detail} root={card.loose || card.id.startsWith('mission:') ? undefined : card.title} empty={whole ? m.noHistory : null} />
         <Tasks tasks={detail.tasks ?? []} all={allTasks} onAll={() => setAllTasks(x => !x)} opened={openTasks} onToggle={toggleTask}
-          forms={live && perTask ? forms : undefined} seats={seats} />
+          live={live} forms={perTask ? forms : undefined} seats={seats} />
       </>
     ),
     deliverables: detail && (detail.proofs.length > 0 ? <Deliverables detail={detail} /> : whole && <p>{m.noOuts}</p>),
@@ -112,11 +111,7 @@ export function Drawer({ client, machine, card, asks, answer, perTask, sessionOf
           )}
         {summary && <p className="orb-sum">{summary}</p>}
         <Need client={client} machine={machine} card={card} asks={asks} session={card.holder && sessionOf(card.holder.seat)} perTask={perTask} answer={answer} openSeat={openSeat} onSent={reread} />
-        {live && !perTask && !card.sent && gesturesOf(card).length > 0 && (
-          <CardActs card={card} forms={forms} seats={seats} wake={card.kind === 'unclaimed' && card.holder && (
-            <button type="button" data-f="wake" disabled={wake.busy} onClick={wake.wake}>{m.wake(holder)}</button>
-          )} wakeSaid={wake.sent ? { ok: true, text: m.sent } : wake.failed ? { ok: false, text: wake.failed } : null} />
-        )}
+        {!perTask && ((live && !card.sent && gesturesOf(card).some(g => g !== 'wake')) || !!forms.of(card.id).reason.trim()) && <CardActs card={card} forms={forms} seats={seats} />}
       </div>
       <div className="orb-dtabs" role="tablist" aria-label={m.tabsLabel} onKeyDown={tabKeys}>
         {TABS.map(k => (
@@ -127,7 +122,9 @@ export function Drawer({ client, machine, card, asks, answer, perTask, sessionOf
       {TABS.map(k => (
         <div key={k} role="tabpanel" id={`${ids}${k}-page`} aria-labelledby={`${ids}${k}`} tabIndex={0} hidden={tab !== k} className="orb-scroll orb-page">{notice}{pages[k]}</div>
       ))}
-      {live && <WriteBar client={client} machine={machine} cardId={card.id} recipients={perTask ? recipients : recipients.filter(x => x === card.holder?.seat)} perSeat={perTask} onSent={reread} />}
+      {/* Without anyone left to write to, it stays only while it holds what the person was typing. */}
+      <WriteBar client={client} machine={machine} cardId={card.id} recipients={perTask ? recipients : recipients.filter(x => x === card.holder?.seat)} perSeat={perTask} onSent={reread} />
+      {!live && card.holder && <RelaunchBar client={client} machine={machine} cardId={card.id} onSent={reread} />}
     </aside>
   );
 }

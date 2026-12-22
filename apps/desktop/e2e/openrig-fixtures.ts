@@ -88,10 +88,13 @@ const q = (id: string, seat: string, rig: string, role: string, summary: string,
   id, kind: 'decision', alert: false, priority: 'routine', from: { seat, rig, role }, summary, body: '', bodyTruncated: false, detail: null, evidenceRef: null,
   createdAt: ago(3), updatedAt: ago(3), questions: [{ id: 'q1', question, options: options.map(([oid, label, rec]) => ({ id: oid, label, recommended: rec === true })), answer: null }]
 });
+/** A permission as OpenRig 0.8.1 writes it (runner-permissions.js): the question `permission`, and the exact action in its body. */
+export const permissionOf = (a: HumanAsk, action: string, after = 'Shown as Codex gave it.', tool = 'Bash'): HumanAsk => ({ ...a, questions: a.questions.map(x => ({ ...x, id: 'permission' })),
+  body: `codex is waiting for a permission.\n\n- **Tool:** ${tool}\n- **The exact action:**\n\n\`\`\`\n${action}\n\`\`\`\n\n${after} OpenRig changes nothing in the request.` });
 export const BOARD_ASKS: HumanAsk[] = [
   q('ask-merge', 'review@hold-dev', 'hold-dev', 'review', 'Fusionner la PR #12 maintenant ?', 'Fusionner la PR #12 maintenant ?', [['merge', 'Fusionner', true], ['wait', 'Attendre la maquette'], ['mica', 'Non, d’abord Mica']]),
   q('ask-team', 'coord-agent@ledge', 'ledge', 'coordinator', 'Lancer l’équipe « starter » ?', 'Lancer l’équipe « starter » sur kl-ledge/hold pour ça ?', [['go', 'Lancer', true], ['lot', 'Plutôt Hold · lot 1'], ['later', 'Pas maintenant']]),
-  q('ask-perm', 'codex@ledge-dev', 'ledge-dev', 'codex', 'Autoriser : git push origin fix/voice-label ?', 'Autoriser : git push origin fix/voice-label ?', [['once', 'Autoriser une fois'], ['deny', 'Refuser']])
+  permissionOf(q('ask-perm', 'codex@ledge-dev', 'ledge-dev', 'codex', 'Autoriser : git push origin fix/voice-label ?', 'Autoriser : git push origin fix/voice-label ?', [['allow', 'Autoriser une fois'], ['deny', 'Refuser']]), 'git push origin fix/voice-label')
 ];
 export const BOARD = (gate: Partial<GateStatus> = {}): Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'> => ({
   openrig: 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true, lastEventAt: ago(0.07), ...gate },

@@ -4,6 +4,7 @@ import { sendNote } from '@ledge/fleet/openrigBoard';
 import { useI18n } from '../../../i18n/lang';
 import { useErrorText } from './errorText';
 import { seatLabels, seatName } from './model';
+import { waits } from './Need';
 
 /**
  * The panel's write bar (docs/mockups/ledge-missions-answer.html, .write): a message to one agent of the mission, said now in its terminal
@@ -45,16 +46,53 @@ export function WriteBar({ client, machine, cardId, recipients, perSeat, onSent 
     <>
       <form className="orb-write" onSubmit={e => { e.preventDefault(); void send(); }}>
         {perSeat && (
-          <select aria-label={m.recipient} title={to} value={to} disabled={busy} onChange={e => { setChosen(e.target.value); setSaid(null); }}>
+          <select aria-label={m.recipient} title={to} value={to} {...waits(busy)} onChange={e => { if (busy) return; setChosen(e.target.value); setSaid(null); }}>
             {!able && <option value={to} disabled>{label(to)}</option>}
             {recipients.map(s => <option key={s} value={s} title={s}>{label(s)}</option>)}
           </select>
         )}
         <input type="text" value={text} maxLength={8000} aria-label={m.writeTo} placeholder={m.writeToPlaceholder} readOnly={busy}
           onChange={e => { setChosen(to); setSaid(null); setDrafts(was => new Map(was).set(to, e.target.value)); }} />
-        <button type="submit" disabled={busy || !able || !text.trim()}>{m.send}</button>
+        <button type="submit" {...waits(busy || !able || !text.trim())}>{m.send}</button>
       </form>
-      {said && <p className={`orb-told ${said.ok ? 'orb-ok' : 'orb-err'}`} role={said.ok ? 'status' : 'alert'}>{said.text}</p>}
+      <Told said={said} />
+    </>
+  );
+}
+
+/** How the last send ended. The region is there before its text, so that a screen reader says it. */
+function Told({ said }: { said: { ok: boolean; text: string } | null }): JSX.Element {
+  return <><p className={said?.ok ? 'orb-told orb-ok' : 'orb-quiet'} role="status">{said?.ok ? said.text : ''}</p>{said && !said.ok && <p className="orb-told orb-err" role="alert">{said.text}</p>}</>;
+}
+
+/** « Relancer » on a delivered or archived card (docs/mockups/ledge-openrig-board-archive.md): a new request linked to this one, in the
+ *  look of the write bar. */
+export function RelaunchBar({ client, machine, cardId, onSent }: { client: DaemonClient; machine: string; cardId: string; onSent(): void }): JSX.Element {
+  const { t } = useI18n();
+  const m = t.ide.openrigPage.missions;
+  const errorText = useErrorText();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const flying = useRef(false);
+  const send = async () => {
+    const words = text.trim();
+    if (!words || flying.current) return;
+    flying.current = true;
+    setBusy(true); setSaid(null);
+    const r = await sendNote(client, machine, { qitemId: cardId, mode: 'relaunch', text: words });
+    flying.current = false;
+    setBusy(false);
+    setSaid(r.ok ? { ok: true, text: m.sent } : { ok: false, text: m.failed(errorText(r.error)) });
+    if (r.ok) { setText(''); onSent(); }
+  };
+  return (
+    <>
+      <form className="orb-write" onSubmit={e => { e.preventDefault(); void send(); }}>
+        <input type="text" value={text} maxLength={8000} aria-label={m.relaunchPlaceholder} placeholder={m.relaunchPlaceholder} readOnly={busy} onChange={e => { setText(e.target.value); setSaid(null); }} />
+        <button type="submit" title={m.relaunchFoot} {...waits(busy || !text.trim())}>{m.relaunch}</button>
+      </form>
+      <Told said={said} />
     </>
   );
 }

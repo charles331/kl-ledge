@@ -1,9 +1,5 @@
 import type { HumanAsk, OpenRigAnswered, Session } from '@ledge/protocol';
 
-/** The card's pill: what the ask is. */
-export const pillOf = (a: HumanAsk): 'decision' | 'question' | 'update' | 'parked' =>
-  a.kind === 'update' ? 'update' : a.kind === 'parked' ? 'parked' : a.questions.length > 0 ? 'decision' : 'question';
-
 /** The machine of an ask that does not say its own: this computer's (an ask of the fleet's view of every machine says it, `machineId`). */
 export const ASKS_MACHINE = 'local';
 /** The machine whose OpenRig holds an ask: its seat is a seat of that machine, and an answer goes back there. */
@@ -11,21 +7,7 @@ export const askMachine = (a: HumanAsk & { machineId?: string }): string => a.ma
 /** Whether a session is the asking seat on the asks' machine: the same rig and seat on another machine is another seat (review). */
 export const isAskSeat = (s: Session, seat: string, machine = ASKS_MACHINE): boolean =>
   s.rig?.seat === seat && s.state !== 'exited' && (s.machineId ?? 'local') === machine;
-/** The Ledge session that follows the asking seat on the asks' machine, if any (its mascot, its name, its files, the sidebar's marks). */
-export const sessionOfAsk = (a: HumanAsk, sessions: readonly Session[], machine = ASKS_MACHINE): Session | undefined =>
-  sessions.find(s => isAskSeat(s, a.from.seat, machine));
-
-/** The seat's role as the sidebar writes it: `pilot.lead` → `pilot`, `design.ux` stays. */
-export const shortRole = (role: string | null): string | null => role?.replace(/\.agent$|\.lead$|\.worker$/, '') ?? null;
-
-/** Who asks: the followed session's name (« Bix »), else the seat's role, else the seat itself. */
-export function whoOf(a: HumanAsk, session: Session | undefined): { name: string; role: string | null } {
-  const role = shortRole(a.from.role);
-  if (session) return { name: session.name, role };
-  return { name: role ?? a.from.seat.split('@')[0] ?? a.from.seat, role: null };
-}
-
-/** How an answer ended, for the card: done (sent, or settled elsewhere), recorded (other questions wait), or not sent (why, retry). */
+/** How an answer ended, for its card: done (sent, or settled elsewhere), recorded (other questions wait), or not sent (why, retry). */
 export type AnswerEnd =
   | { kind: 'sent' } | { kind: 'already' }
   | { kind: 'recorded'; remaining: readonly string[] }
@@ -33,13 +15,10 @@ export type AnswerEnd =
 
 export function endOf(r: OpenRigAnswered): AnswerEnd {
   if (r.ok) return r.outcome === 'recorded' ? { kind: 'recorded', remaining: r.remaining ?? [] } : r.outcome === 'already' ? { kind: 'already' } : { kind: 'sent' };
-  // A closed or vanished row is no error: it was settled elsewhere (the card says so, then goes).
+  // A closed or vanished row is no error: it was settled elsewhere (the block says so).
   if (r.error === 'closed' || r.error === 'not_found') return { kind: 'already' };
   return { kind: 'failed', error: r.error ?? 'unreachable', ...(r.message ? { message: r.message } : {}) };
 }
-
-/** How long the « Envoyé à … » / « Déjà réglée ailleurs » line stays before the card goes. */
-export const DONE_MS = 1_500;
 
 /** The Rigs icon's amber badge (#40 D7): OpenRig's open requests, without the updates, which only wait for « Vu ». */
 export const openRequests = (view: { asks: readonly Pick<HumanAsk, 'kind'>[] } | undefined): number => (view?.asks ?? []).filter(a => a.kind !== 'update').length;

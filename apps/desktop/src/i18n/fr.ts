@@ -31,23 +31,15 @@ const upFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const fr = {
   /** What OpenRig's rigs ask the person, in the Rigs view's « Demandes » (docs/mockups/ledge-human-operator-ab-lot1.html, #40 D1). */
   asks: {
-    sections: { decisions: 'Décisions', questions: 'Questions', updates: 'Nouvelles' } as Record<'decisions' | 'questions' | 'updates', string>,
-    pill: { decision: 'décision', question: 'question', update: 'nouvelle', parked: 'en attente de vous' } as Record<'decision' | 'question' | 'update' | 'parked', string>,
-    priority: { urgent: 'urgent', critical: 'critique' } as Record<'urgent' | 'critical', string>,
-    recommended: (label: string) => `${label} · recommandé`,
+    pill: { decision: 'décision' },
     recommendedBy: (seat: string) => `Recommandé par ${seat}`,
-    readAll: 'Tout lire', details: 'Détails',
-    answerOther: 'Répondre autrement…', answerParked: 'Répondre…', writeAnswer: 'Écrire la réponse…',
-    placeholder: 'Votre réponse, en quelques mots…', placeholderParked: (seat: string) => `Ce que ${seat} doit faire…`,
-    send: 'Envoyer', cancel: 'Annuler', keys: 'Ctrl Entrée · Échap', seen: 'Vu',
+    details: 'Détails', answerOther: 'Répondre autrement…',
     progress: (n: number, total: number) => `${n}/${total} répondues · la réponse part à la dernière`,
-    notSent: (why: string) => `Pas envoyée : ${why}`, retry: 'Réessayer',
+    notSent: (why: string) => `Pas envoyée : ${why}`,
     // Validated by the user, 20:52Z.
     uncertain: 'Envoi incertain : la réponse est peut-être partie. Réessayer ne l’enverra pas deux fois.',
     settlesAll: 'Cette réponse règle toute la demande, y compris les questions sans réponse.',
-    stopped: 'OpenRig est arrêté',
-    sentTo: 'Envoyé à', already: 'Déjà réglée ailleurs',
-    partial: 'Liste peut-être incomplète : OpenRig n’a pas répondu à la dernière lecture.'
+    stopped: 'OpenRig est arrêté', already: 'Déjà réglée ailleurs'
   },
   side: {
     // docs/mockups/ledge-sidebar-names.html, card 2 (v2): a session's nickname as a field in place of the old « Renommer… » box.
@@ -1977,7 +1969,9 @@ export const fr = {
         /** What the mission needs from the person, on top of its panel. */
         permissionNeeded: 'Autorisation requise', allowOnce: 'Autoriser une fois', refuse: 'Refuser',
         unknownCommand: 'La commande exacte n’est pas connue ici. Ouvre la session pour la lire et répondre.',
+        maskedCommand: 'Une partie est masquée par OpenRig : elle ressemble à un secret.',
         promptChanged: 'La demande a changé : relis-la avant de répondre.',
+        maybeSent: 'Envoi incertain : la réponse est peut-être partie.',
         yourWords: 'Ta réponse', answerTo: (who: string) => `Ta réponse à ${who}…`,
         silentSince: (age: string) => `Sans activité depuis ${age}`, wake: (who: string) => `Réveiller ${who}`,
         notResumed: 'La reprise n’est pas encore confirmée.',
@@ -1988,6 +1982,7 @@ export const fr = {
         /** The write bar. */
         recipient: 'Destinataire', writeTo: 'Écrire à l’agent', writeToPlaceholder: 'Écrire à l’agent…', toldTo: (who: string) => `Envoyé à ${who}.`,
         send: 'Envoyer', sent: 'Envoyé.', failed: (why: string) => `Pas envoyé : ${why}`,
+        relaunch: 'Relancer', relaunchPlaceholder: 'Une nouvelle demande liée à celle-ci…', relaunchFoot: 'nouvelle ligne liée à celle-ci',
         errors: {
           offline: 'cette machine est hors ligne', outdated: 'le Ledge de cette machine est trop ancien', uncertain: 'peut-être parti, sans confirmation : regarde la carte avant de renvoyer',
           openrig_stopped: 'OpenRig est arrêté', unreachable: 'OpenRig ne répond pas', not_found: 'ligne introuvable', refused: 'OpenRig a refusé',

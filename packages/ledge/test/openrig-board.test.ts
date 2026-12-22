@@ -1398,6 +1398,8 @@ describe('#217 board: a card\'s history says only what the queue recorded', () =
     expect(await of(`${line}\nAucun constat`)).toBe('Aucun constat');
     expect(await of(`Aucun constat\n${line}`)).toBe('Aucun constat');
     expect(await of('Le fallback: gardé')).toBe('Le fallback: gardé');
+    // Only the reroutes of the journal leave such a line: someone's own words stay.
+    expect(await of('fallback: on garde l’ancien port')).toBe('fallback: on garde l’ancien port');
   });
 
   it('a decision given to a row parked on the person is their answer in « Demande », though OpenRig names nobody', async () => {

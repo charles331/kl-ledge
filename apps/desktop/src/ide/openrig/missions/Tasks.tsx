@@ -28,9 +28,9 @@ export function Now({ tasks }: { tasks: readonly CardTask[] }): JSX.Element | nu
  * reference; a live one has its gestures there too (`forms`, absent when nothing can be done here). What is open is kept by the panel: a
  * task that changes group on a push stays open, with its form and the focus in it.
  */
-export function Tasks({ tasks, all, onAll, opened, onToggle, forms, seats }: {
+export function Tasks({ tasks, all, onAll, opened, onToggle, live, forms, seats }: {
   tasks: readonly CardTask[]; /** The list is shown. */ all: boolean; onAll(): void; opened: ReadonlySet<string>; onToggle(id: string): void;
-  forms: TaskForms | undefined; seats: readonly string[];
+  /** The card still takes gestures. */ live: boolean; forms: TaskForms | undefined; seats: readonly string[];
 }): JSX.Element | null {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
@@ -53,6 +53,7 @@ export function Tasks({ tasks, all, onAll, opened, onToggle, forms, seats }: {
             {rows.map(x => {
               const on = opened.has(x.id);
               // Its group says that it waits; its kind says why (« Bloquée », « Sans activité »).
+              const acts = live ? actsOf(x) : [];
               const why = x.state === 'waiting' && x.kind ? m.kinds[x.kind] : null;
               return (
                 <div key={x.id} className="orb-work" data-task={x.id}>
@@ -63,7 +64,8 @@ export function Tasks({ tasks, all, onAll, opened, onToggle, forms, seats }: {
                     <div>
                       {(why || x.text) && <p>{[why, x.text].filter(Boolean).join(' · ')}</p>}
                       <p className="orb-ref">OpenRig · <code>{x.id}</code></p>
-                      {forms && actsOf(x).length > 0 && <TaskMenu task={x} forms={forms} seats={seats} onGone={c => refocus(x.id, c)} />}
+                      {/* A task that ended while the person typed a reason keeps it in view. */}
+                      {forms && (acts.length > 0 || !!forms.of(x.id).reason.trim()) && <TaskMenu task={x} acts={acts} forms={forms} seats={seats} onGone={c => refocus(x.id, c)} />}
                     </div>
                   )}
                 </div>

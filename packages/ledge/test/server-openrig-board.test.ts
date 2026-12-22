@@ -514,6 +514,11 @@ describe('#217 what the person sent is told to the board once it succeeded', () 
     expect(await send('p1', choice('permission', 'oui'))).toEqual([['p1', 'allowed']]);
     expect(await send('p1', choice('permission', 'allow'))).toEqual([['p1', 'allowed']]);
     expect(await send('p1', choice('permission', 'deny'))).toEqual([['p1', 'refused']]);
+    // The agent's own option ids, as OpenRig 0.8.1 passes them on (ACP's kinds are the usual ones).
+    for (const id of ['allow_once', 'allow-once', 'proceed_once']) expect(await send('p1', choice('permission', id))).toEqual([['p1', 'allowed']]);
+    for (const id of ['reject', 'reject_once', 'reject-once', 'reject_always']) expect(await send('p1', choice('permission', id))).toEqual([['p1', 'refused']]);
+    // Given for good is not « once ».
+    expect(await send('p1', choice('permission', 'allow_always'))).toEqual([['p1', 'answered']]);
     expect(await send('p1', choice('permission', 'non'))).toEqual([['p1', 'refused']]);
     expect(await send('p1', choice('permission', 'plus-tard'))).toEqual([['p1', 'answered']]);
     expect(await send('q1', choice('q', 'oui'))).toEqual([['q1', 'answered']]);

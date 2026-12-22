@@ -4,7 +4,8 @@ import { sendUnblock } from '@ledge/fleet/openrigBoard';
 import type { BoardCard, CardTask } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import { useErrorText } from './errorText';
-import { actsOf, gesturesOf, othersThan, seatLabels, type Act } from './model';
+import { gesturesOf, othersThan, seatLabels, type Act } from './model';
+import { waits } from './Need';
 import { useLostFocus } from './useLostFocus';
 
 /** What the person is doing on one task: the open form, what it holds, and how its last send ended. */
@@ -54,30 +55,32 @@ export function useTaskForms({ client, machine, card, perTask, onSent }: { clien
 }
 
 /** The form of the chosen gesture (docs/mockups/ledge-missions-answer.html, .formline): the new agent, a reason, then the gesture itself. */
-export function ActForm({ id, seat, acts, forms, seats }: { id: string; seat: string; /** What the task still takes. */ acts: readonly Act[]; forms: TaskForms; /** The running seats. */ seats: readonly string[] }): JSX.Element | null {
+function ActForm({ id, seat, acts, forms, seats }: { id: string; seat: string; /** What the task still takes. */ acts: readonly Act[]; forms: TaskForms; /** The running seats. */ seats: readonly string[] }): JSX.Element | null {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const f = forms.of(id);
   if (!f.act) return null;
+  const act = f.act, able = acts.includes(act);
   const others = othersThan(seat, seats), known = others.includes(f.to), label = seatLabels([...others, f.to]);
   return (
-    <form className="orb-formline" onSubmit={e => { e.preventDefault(); if (acts.includes(f.act!) && (f.act !== 'reassign' || known)) forms.send(id); }}>
+    <form className="orb-formline" onSubmit={e => { e.preventDefault(); if (!f.busy && able && (act !== 'reassign' || known)) forms.send(id); }}>
       {f.act === 'reassign' && (
-        <select data-f="to" aria-label={m.newAgent} value={f.to} disabled={f.busy || others.length === 0} onChange={e => forms.type(id, { to: e.target.value })}>
+        <select data-f="to" aria-label={m.newAgent} value={f.to} disabled={others.length === 0} {...waits(f.busy)} onChange={e => { if (!f.busy) forms.type(id, { to: e.target.value }); }}>
           {/* An agent that stopped meanwhile stays the one chosen: another never takes its place unseen. */}
           {!known && <option value={f.to} disabled>{f.to ? label(f.to) : m.dialog.noSeat}</option>}
           {others.map(s => <option key={s} value={s} title={s}>{label(s)}</option>)}
         </select>
       )}
-      <input data-f="reason" type="text" value={f.reason} maxLength={2000} placeholder={m.reason} aria-label={m.reasonLabel} disabled={f.busy} onChange={e => forms.type(id, { reason: e.target.value })} />
-      <button type="submit" data-f="go" disabled={f.busy || !acts.includes(f.act) || (f.act === 'reassign' && !known)}>{m.doActs[f.act]}</button>
+      <input data-f="reason" type="text" value={f.reason} maxLength={2000} placeholder={m.reason} aria-label={m.reasonLabel} readOnly={f.busy} onChange={e => forms.type(id, { reason: e.target.value })} />
+      <button type="submit" data-f="go" {...waits(f.busy || !able || (act === 'reassign' && !known))}>{m.doActs[act]}</button>
     </form>
   );
 }
 
 /** How the last gesture on a task ended. */
-export function ActSaid({ said }: { said: Form['said'] }): JSX.Element | null {
-  return said && <p className={said.ok ? 'orb-ok' : 'orb-err'} role={said.ok ? 'status' : 'alert'}>{said.text}</p>;
+function ActSaid({ said }: { said: Form['said'] }): JSX.Element {
+  // The region is there before its text, so that a screen reader says it.
+  return <><p className="orb-ok" role="status">{said?.ok ? said.text : ''}</p>{said && !said.ok && <p className="orb-err" role="alert">{said.text}</p>}</>;
 }
 
 /** Focuses the control named `data-f` in `box` after the render that shows it: only what the person just pressed moves the focus. */
@@ -93,16 +96,17 @@ function useNextFocus(box: RefObject<HTMLElement | null>): (control: string) => 
 /** The first field of a gesture's form. */
 const firstField = (act: Act): string => (act === 'reassign' ? 'to' : 'reason');
 
-/** « ⋯ » on a live task (mockup .more-menu): its gestures, each with a form before it goes. Escape closes it before the panel. */
-export function TaskMenu({ task, forms, seats, onGone }: {
-  task: CardTask; forms: TaskForms; seats: readonly string[]; /** It went away with the focus on `control`. */ onGone(control: string | undefined): void;
+/** « ⋯ » on a live task (mockup .more-menu): its gestures (`acts`, none left when it ended while a reason was being typed), each with a form
+ *  before it goes. Escape closes it before the panel. */
+export function TaskMenu({ task, acts, forms, seats, onGone }: {
+  task: CardTask; acts: readonly Act[]; forms: TaskForms; seats: readonly string[]; /** It went away with the focus on `control`. */ onGone(control: string | undefined): void;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const box = useRef<HTMLDivElement>(null), more = useRef<HTMLButtonElement>(null);
   const focusNext = useNextFocus(box);
   useLostFocus(box, onGone);
-  const f = forms.of(task.id), acts = actsOf(task);
+  const f = forms.of(task.id);
   const keys = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'Escape' || !f.open || e.nativeEvent.isComposing) return;
     e.preventDefault(); e.stopPropagation();
@@ -119,13 +123,13 @@ export function TaskMenu({ task, forms, seats, onGone }: {
   return (
     <div ref={box} className="orb-more" onKeyDown={keys}>
       <button ref={more} type="button" data-f="more" className="orb-more-b" aria-haspopup="menu" aria-expanded={f.open} aria-label={m.taskActions} title={m.taskActions}
-        onClick={() => { if (!f.open) focusNext(acts[0]!); forms.toggle(task.id); }}>⋯</button>
+        onClick={() => { if (!f.open && acts[0]) focusNext(acts[0]); forms.toggle(task.id); }}>⋯</button>
       {f.open && (
         <Leaving onGone={() => more.current?.focus()}>
           <div role="menu" aria-label={m.taskActions} aria-orientation="horizontal" className="orb-task-acts" onKeyDown={move}>
             {acts.map((a, i) => (
-              <button key={a} type="button" role="menuitem" data-f={a} tabIndex={(f.act && acts.includes(f.act) ? a === f.act : i === 0) ? 0 : -1} disabled={f.busy}
-                onClick={() => { focusNext(firstField(a)); forms.choose(task.id, a, othersThan(task.seat, seats)[0] ?? ''); }}>{m.taskActs[a]}</button>
+              <button key={a} type="button" role="menuitem" data-f={a} tabIndex={(f.act && acts.includes(f.act) ? a === f.act : i === 0) ? 0 : -1} {...waits(f.busy)}
+                onClick={() => { if (f.busy) return; focusNext(firstField(a)); forms.choose(task.id, a, othersThan(task.seat, seats)[0] ?? ''); }}>{m.taskActs[a]}</button>
             ))}
           </div>
           <ActForm id={task.id} seat={task.seat} acts={acts} forms={forms} seats={seats} />
@@ -137,9 +141,7 @@ export function TaskMenu({ task, forms, seats, onGone }: {
 }
 
 /** The gestures of a whole card, for a daemon that does not know its tasks: the same words and the same forms, without a menu. */
-export function CardActs({ card, forms, seats, wake, wakeSaid }: {
-  card: BoardCard; forms: TaskForms; seats: readonly string[]; /** « Réveiller », when no block above has it, and how it ended. */ wake: ReactNode; wakeSaid: Form['said'];
-}): JSX.Element {
+export function CardActs({ card, forms, seats }: { card: BoardCard; forms: TaskForms; seats: readonly string[] }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const box = useRef<HTMLDivElement>(null);
@@ -155,13 +157,12 @@ export function CardActs({ card, forms, seats, wake, wakeSaid }: {
       forms.close(card.id);
     }}>
       <div className="orb-task-acts">
-        {wake}
         {acts.map(a => (
-          <button key={a} type="button" data-f={a} aria-expanded={f.act === a} disabled={f.busy} onClick={() => { focusNext(firstField(a)); forms.choose(card.id, a, othersThan(seat, seats)[0] ?? ''); }}>{m.taskActs[a]}</button>
+          <button key={a} type="button" data-f={a} aria-expanded={f.act === a} {...waits(f.busy)} onClick={() => { if (f.busy) return; focusNext(firstField(a)); forms.choose(card.id, a, othersThan(seat, seats)[0] ?? ''); }}>{m.taskActs[a]}</button>
         ))}
       </div>
       {f.act && <Leaving onGone={back}><ActForm id={card.id} seat={seat} acts={acts} forms={forms} seats={seats} /></Leaving>}
-      <ActSaid said={f.said ?? wakeSaid} />
+      <ActSaid said={f.said} />
     </div>
   );
 }

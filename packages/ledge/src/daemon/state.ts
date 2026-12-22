@@ -106,10 +106,14 @@ const withoutMcpAsk = (s: Session, at: string): Session => ({ ...s, state: 'work
 /** The notices of Claude Code that say an MCP server's form or link was answered (or its page done with). */
 const MCP_ANSWERED = new Set(['elicitation_response', 'elicitation_complete']);
 
+/** Whether a request's text is the very command: the hook gave it, and nothing of it was cut (its input is, past INPUT_MAX). A command read
+ *  off the screen is wrapped or scrolled, so it never counts. */
+const wholeCommand = (ev: SessionEvent): boolean => ev.tool === 'Bash' && !!ev.text && ev.toolInput?.command === ev.text;
+
 function pendingFor(ev: SessionEvent): Pending | undefined {
   if (ev.name === 'PermissionRequest') {
     const diff = !!ev.tool && DIFF_TOOLS.has(ev.tool);
-    return { kind: diff ? 'diff' : 'permission', text: ev.text ?? '', tool: ev.tool, source: 'hook' };
+    return { kind: diff ? 'diff' : 'permission', text: ev.text ?? '', ...(wholeCommand(ev) ? { whole: true as const } : {}), tool: ev.tool, source: 'hook' };
   }
   if (ev.name === 'PreToolUse' && ev.tool && QUESTION_TOOLS.has(ev.tool)) {
     // The tool is kept only when it is not Claude's, so its PostToolUse can still be matched (see pendingTool).
@@ -133,7 +137,7 @@ function pendingFor(ev: SessionEvent): Pending | undefined {
     return { kind: 'question', text: ev.text ?? '', ...(ev.options?.length ? { options: ev.options } : {}), ...(ev.questions ? { questions: ev.questions } : {}), ...(ev.requestId ? { requestId: ev.requestId } : {}), source: 'rpc', tool: 'omp' };
   }
   if (ev.name === 'PanePrompt') {
-    return { kind: ev.kind ?? 'permission', text: ev.text ?? '', ...(ev.tool ? { tool: ev.tool } : {}), ...(ev.body ? { body: ev.body } : {}), ...(ev.noAlways ? { noAlways: true as const } : {}), ...(ev.noNote ? { noNote: true as const } : {}), ...(ev.autoMode ? { autoMode: true as const } : {}), options: ev.options, ...details(ev), source: 'pane' };
+    return { kind: ev.kind ?? 'permission', text: ev.text ?? '', ...(ev.tool ? { tool: ev.tool } : {}), ...(ev.body ? { body: ev.body, ...(ev.kind === 'diff' ? { whole: true as const } : {}) } : {}), ...(ev.noAlways ? { noAlways: true as const } : {}), ...(ev.noNote ? { noNote: true as const } : {}), ...(ev.autoMode ? { autoMode: true as const } : {}), options: ev.options, ...details(ev), source: 'pane' };
   }
   return undefined;
 }
@@ -153,8 +157,10 @@ function mergePending(current: Pending | undefined, incoming: Pending): Pending 
   // The descriptions belong to the options they came with.
   const options = incoming.options ?? current.options;
   const optionDetails = incoming.options ? incoming.optionDetails : current.optionDetails;
-  const { optionDetails: _old, ...rest } = { ...current, ...incoming };
-  return { ...rest, kind, text: incoming.text || current.text, tool: incoming.tool ?? current.tool, options, ...(optionDetails ? { optionDetails } : {}) };
+  const { optionDetails: _old, whole: _whole, ...rest } = { ...current, ...incoming };
+  // What is known of the text goes with the text kept.
+  const whole = incoming.text ? incoming.whole : current.whole;
+  return { ...rest, kind, text: incoming.text || current.text, ...(whole ? { whole } : {}), tool: incoming.tool ?? current.tool, options, ...(optionDetails ? { optionDetails } : {}) };
 }
 
 /** The tool whose PostToolUse means a hook pending was answered (in the terminal or from Ledge). */

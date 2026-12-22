@@ -12,22 +12,14 @@ const upFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Desktop's copy in English, shaped by the French (see messages.ts, which loads it on demand). */
 export const en: Messages = {
   asks: {
-    sections: { decisions: 'Decisions', questions: 'Questions', updates: 'Updates' },
-    pill: { decision: 'decision', question: 'question', update: 'update', parked: 'waiting on you' },
-    priority: { urgent: 'urgent', critical: 'critical' },
-    recommended: (label) => `${label} · recommended`,
+    pill: { decision: 'decision' },
     recommendedBy: (seat) => `Recommended by ${seat}`,
-    readAll: 'Show all', details: 'Details',
-    answerOther: 'Answer another way…', answerParked: 'Answer…', writeAnswer: 'Write an answer…',
-    placeholder: 'Your answer, in a few words…', placeholderParked: (seat) => `What ${seat} should do…`,
-    send: 'Send', cancel: 'Cancel', keys: 'Ctrl Enter · Esc', seen: 'Seen',
+    details: 'Details', answerOther: 'Answer another way…',
     progress: (n, total) => `${n}/${total} answered · the answer goes with the last one`,
-    notSent: (why) => `Not sent: ${why}`, retry: 'Retry',
+    notSent: (why) => `Not sent: ${why}`,
     uncertain: 'Uncertain: the answer may have been sent. Retrying won’t send it twice.',
     settlesAll: 'This answer settles the whole request, including unanswered questions.',
-    stopped: 'OpenRig is stopped',
-    sentTo: 'Sent to', already: 'Already settled elsewhere',
-    partial: 'List may be incomplete: OpenRig did not answer the last read.'
+    stopped: 'OpenRig is stopped', already: 'Already settled elsewhere'
   },
   side: {
     rename: {
@@ -1844,7 +1836,9 @@ export const en: Messages = {
         noRequest: 'No linked request.', noRequestLoose: 'No linked request: this task has no mission.',
         permissionNeeded: 'Permission needed', allowOnce: 'Allow once', refuse: 'Deny',
         unknownCommand: 'The exact command is not known here. Open the session to read it and answer.',
+        maskedCommand: 'OpenRig masked a part of it that looks like a secret.',
         promptChanged: 'The request has changed: read it again before you answer.',
+        maybeSent: 'Uncertain: your answer may have gone.',
         yourWords: 'Your answer', answerTo: (who: string) => `Your answer to ${who}…`,
         silentSince: (age: string) => `No activity for ${age}`, wake: (who: string) => `Wake ${who}`,
         notResumed: 'It is not confirmed yet that the work has resumed.',
@@ -1853,6 +1847,7 @@ export const en: Messages = {
         doActs: { resume: 'Lift the wait', reassign: 'Reassign', cancel: 'Cancel the task' },
         recipient: 'Recipient', writeTo: 'Write to the agent', writeToPlaceholder: 'Write to the agent…', toldTo: (who: string) => `Sent to ${who}.`,
         send: 'Send', sent: 'Sent.', failed: (why: string) => `Not sent: ${why}`,
+        relaunch: 'Relaunch', relaunchPlaceholder: 'A new request linked to this one…', relaunchFoot: 'new row linked to this one',
         errors: {
           offline: 'this machine is offline', outdated: 'this machine’s Ledge is too old', uncertain: 'it may have gone, unconfirmed: check the card before sending again',
           openrig_stopped: 'OpenRig is stopped', unreachable: 'OpenRig does not answer', not_found: 'row not found', refused: 'OpenRig refused it',

@@ -38,7 +38,7 @@
   height: 28px; padding: 0 12px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--b-line2); background: none; color: var(--b-ink); font: 500 12px 'Geist', sans-serif; cursor: pointer;
 }
 .orb .orb-btn.p, .orb-dlg-f button.p, .orb-gate .orb-acts button.p { margin-left: 6px; background: var(--b-coral); border-color: var(--b-coral); color: var(--b-coral-ink); }
-.orb button:disabled { opacity: .55; cursor: default; }
+.orb :is(button:disabled, [aria-disabled=true]) { opacity: .55; cursor: default; }
 
 /* The board: four columns, one card per mission (docs/mockups/ledge-missions-answer.html). */
 /* The part under the strip scrolls when the window is low; the board itself never shrinks below a few rows of cards. */
@@ -171,7 +171,7 @@
 .orb-ref code { font-family: 'Geist Mono', ui-monospace, monospace; user-select: text; }
 
 /* What the mission needs from the person (mockup .notice), on top of the panel. */
-.orb-needs { display: grid; grid-template-columns: minmax(0, 1fr); }
+.orb-needs { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 .orb-need { margin: 12px 0 0; padding: 10px 12px; line-height: 1.55; overflow-wrap: anywhere; border-left: 3px solid var(--b-coral); background: color-mix(in srgb, var(--b-coral) 7%, transparent); }
 .orb-need.sent { border-left-color: var(--b-ink2); background: var(--b-side); }
 .orb-need.stall { border-left-color: var(--warning); background: color-mix(in srgb, var(--warning) 7%, transparent); }
@@ -184,18 +184,26 @@
 .orb-need > pre { margin: 6px 0 0; padding: 6px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: var(--radius-sm, 8px); background: var(--b-well); color: var(--b-ink); font: 11px/1.55 'Geist Mono', ui-monospace, monospace; user-select: text; }
 .orb-note { display: block; margin-top: 5px; font-size: 12px; line-height: 17px; color: var(--b-ink2); }
 .orb-need > .orb-err, .orb-more > :is(.orb-err, .orb-ok), .orb-card-acts > :is(.orb-err, .orb-ok) { margin-top: 7px; }
+.orb-ok:empty, .orb-quiet { margin: 0 !important; }
 .orb-do { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
 .orb .orb-need .orb-do button, .orb .orb-other button, .orb .orb-formline button, .orb .orb-task-acts button, .orb .orb-write button {
   max-width: 100%; padding: 6px 11px; border: 1px solid var(--b-line2); border-radius: var(--radius-sm, 8px); background: none; color: var(--b-ink); font: 12.5px/18px 'Geist', sans-serif; text-align: left; cursor: pointer; }
-.orb :is(.orb-need .orb-do, .orb-formline, .orb-task-acts, .orb-write) button:hover:not(:disabled) { background: var(--b-raise); }
+.orb :is(.orb-need .orb-do, .orb-formline, .orb-task-acts, .orb-write) button:hover:not([aria-disabled=true]) { background: var(--b-raise); }
 .orb .orb-need :is(.orb-do, .orb-other) button.p { background: var(--b-coral); border-color: transparent; color: var(--b-coral-ink); font-weight: 600; }
-.orb .orb-need :is(.orb-do, .orb-other) button.p:hover:not(:disabled) { background: var(--b-coral); filter: brightness(1.09); }
+.orb .orb-need :is(.orb-do, .orb-other) button.p:hover:not([aria-disabled=true]) { background: var(--b-coral); filter: brightness(1.09); }
 .orb-other, .orb-formline { display: grid; gap: 7px; margin-top: 9px; justify-items: start; }
 .orb-other textarea, .orb-formline :is(input, select) { width: 100%; padding: 7px 9px; border: 1px solid var(--b-line2); border-radius: var(--radius-sm, 8px); background: var(--b-card); color: var(--b-ink); font: 13px/19px 'Geist', sans-serif; }
 .orb-other textarea { display: block; resize: vertical; }
 .orb-other .orb-note { margin: 0; }
 .orb .orb-need .ask-fold { display: flex; align-items: center; gap: 6px; margin-top: 9px; padding: 0; border: 0; background: none; color: var(--b-ink2); font: 11.5px/18px 'Geist', sans-serif; cursor: pointer; }
+.ask-chev { display: grid; transition: transform .15s; }
+.ask-chev.open { transform: rotate(90deg); }
 .orb-need .ask-src { justify-self: start; max-width: 100%; color: var(--b-ink2); font: 11px/16px 'Geist Mono', monospace; }
+.ask-body { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--muted-foreground); white-space: pre-line; overflow-wrap: anywhere; }
+.ask-md { white-space: normal; }
+.ask-md .ledge-thread-md { font-size: 12.5px; line-height: 18px; color: var(--muted-foreground); }
+.ask-md .ledge-thread-md > :first-child { margin-top: 0; }
+.ask-md .ledge-thread-md > :last-child { margin-bottom: 0; }
 .orb-said-with { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 7px; }
 
 /* The gestures on one task (mockup .more-menu), and on the card of an older daemon. */

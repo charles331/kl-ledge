@@ -73,6 +73,10 @@ export function actsOf(task: Pick<CardTask, 'state' | 'kind'>): Act[] {
   return [...(task.kind === 'held' ? ['resume' as const] : []), 'reassign', 'cancel'];
 }
 
+/** How long a decision that comes in the place of another takes no answer: the second click of a double click, meant for the one before,
+ *  never answers it unread. */
+export const QUIET_MS = 700;
+
 /** An option that would let the agent go on without asking again: never offered from the board. */
 const ALWAYS = /always|toujours|remember|permanent|don.?t ask/i;
 const ALLOW = /^(?:allow|yes|oui|approve|accept|proceed|once)(?:[-_ ]once)?$/i, DENY = /^(?:deny|refuse|reject|no|non)(?:[-_ ]once)?$/i;
@@ -81,38 +85,44 @@ const isAlways = (o: AskOption): boolean => ALWAYS.test(o.id) || ALWAYS.test(o.l
 const reads = (o: AskOption, as: RegExp): boolean => as.test(o.id) || as.test(o.label);
 /** OpenRig's id for the question of a permission prompt. */
 const PERMISSION_QUESTION = 'permission';
-/** Whether an ask is a permission: OpenRig says so by its question, an older daemon by its card, with a yes and a no to choose from. */
-export function isPermissionAsk(ask: HumanAsk, card: Pick<BoardCard, 'kind'>): boolean {
+/** Whether an ask is a permission: OpenRig says so by its question. For a daemon that does not know the rows, its card (`older`) says it too,
+ *  with a yes and a no to choose from; elsewhere that would take another agent's plain question for one. */
+export function isPermissionAsk(ask: HumanAsk, older: Pick<BoardCard, 'kind'> | null): boolean {
   return ask.questions.some(q => q.id === PERMISSION_QUESTION)
-    || (card.kind === 'permission' && ask.questions.some(q => q.options.some(o => reads(o, ALLOW)) && q.options.some(o => reads(o, DENY))));
+    || (older?.kind === 'permission' && ask.questions.some(q => q.options.some(o => reads(o, ALLOW)) && q.options.some(o => reads(o, DENY))));
 }
-/** What a permission's options say here: allow once first, refuse, then any other in its own words, never one that is for good. */
-export function permissionOptions(options: readonly AskOption[]): Array<{ id: string; as: 'allow' | 'refuse' | null; label: string }> {
-  const rank = { allow: 0, refuse: 1 };
-  return options.filter(o => !isAlways(o)).map(o => ({ id: o.id, label: o.label, as: reads(o, ALLOW) ? 'allow' as const : reads(o, DENY) ? 'refuse' as const : null }))
-    .sort((a, b) => (a.as ? rank[a.as] : 2) - (b.as ? rank[b.as] : 2));
+/** What a permission offers here: allow once, then refuse, and nothing else (the owner's decision): not one that is for good, nor any other. */
+export function permissionOptions(options: readonly AskOption[]): Array<{ id: string; as: 'allow' | 'refuse' }> {
+  const kept = options.filter(o => !isAlways(o)).map(o => ({ id: o.id, as: reads(o, ALLOW) ? 'allow' as const : reads(o, DENY) ? 'refuse' as const : null }));
+  return (['allow', 'refuse'] as const).flatMap(as => { const one = kept.find(o => o.as === as); return one ? [{ id: one.id, as }] : []; });
 }
-/** The exact action OpenRig quotes in the body of a harness's permission prompt (runner-permissions.js), and whether it was cut there. */
-export function exactAction(body: string): { text: string; cut: boolean } | null {
-  const m = /\*\*The exact action:\*\*\s*\n(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n\1(?:\n|$)/.exec(body);
-  return m ? { text: m[2]!, cut: /, cut at \d+ characters\b/.test(body.slice(m.index + m[0].length)) } : null;
+/** The tool whose text is a shell command: any other is named beside what it would do. */
+export const SHELL = 'Bash';
+/** The exact action OpenRig quotes in the body of a harness's permission prompt (runner-permissions.js 0.8.1), with its tool. `whole` only
+ *  when nothing of it was cut, by OpenRig or on its way here, nor masked: what the person cannot read is not theirs to allow. */
+export function exactAction(ask: Pick<HumanAsk, 'body' | 'bodyTruncated'>): { text: string; tool?: string | undefined; whole: boolean; masked: boolean } | null {
+  const m = /\*\*The exact action:\*\*\s*\n(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n\1(?:\n|$)/.exec(ask.body);
+  if (!m) return null;
+  const after = ask.body.slice(m.index + m[0].length), masked = m[2]!.includes('[REDACTED]') || after.includes('shown as [REDACTED]');
+  return { text: m[2]!, tool: /^- \*\*Tool:\*\* (.+?)(?:, described by .*)?$/m.exec(ask.body.slice(0, m.index))?.[1], masked, whole: !masked && !ask.bodyTruncated && !/, cut at \d+ characters\b/.test(after) };
 }
 
 /** What the session of a seat holds that its « Autoriser une fois » and « Refuser » can answer: a permission shown by its terminal, that
- *  Ledge drives and sees now. A plan, a form or a harness's own dialog is answered in the session. */
+ *  Ledge drives and sees now, and knows whole (`whole`, absent from an older daemon): a command, or a change with its lines. Anything else,
+ *  a plan, a form or a harness's own dialog is read and answered in the session. */
 export function decidable(s: Session | undefined): Pending | null {
   const p = s?.pending;
-  return s && p && !s.offline && s.source !== 'hook_only' && (p.kind === 'permission' || p.kind === 'diff') && !p.mcp && p.source !== 'rpc' ? p : null;
+  return s && p && !s.offline && s.source !== 'hook_only' && (p.kind === 'permission' || p.kind === 'diff') && p.whole && (p.kind !== 'diff' || p.body) && !p.mcp && p.source !== 'rpc' ? p : null;
 }
 
 /** The agents the write bar offers: the card's holder, its lead, then those of its tasks, without the ones stopped on a permission, whose
  *  prompt would take the text. */
-export function recipientsOf(x: { card: BoardCard; tasks: readonly CardTask[]; asks: readonly HumanAsk[]; pending: (seat: string) => Pending | undefined }): string[] {
+export function recipientsOf(x: { card: BoardCard; tasks: readonly CardTask[]; asks: readonly HumanAsk[]; pending: (seat: string) => Pending | undefined; /** The daemon knows the rows. */ perTask: boolean }): string[] {
   const { card, tasks } = x;
   const stuck = new Set([
     ...(card.kind === 'permission' && card.holder ? [card.holder.seat] : []),
     ...tasks.filter(t => t.state === 'mine' && t.kind === 'permission').map(t => t.seat),
-    ...x.asks.filter(a => isPermissionAsk(a, card)).map(a => a.from.seat)
+    ...x.asks.filter(a => isPermissionAsk(a, x.perTask ? null : card)).map(a => a.from.seat)
   ]);
   const all = new Set([card.holder?.seat, card.lead, ...tasks.map(t => t.seat)].filter((s): s is string => !!s && s !== PERSON));
   return [...all].filter(s => { const p = x.pending(s); return !stuck.has(s) && !(p && p.kind !== 'question'); });

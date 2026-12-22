@@ -58,5 +58,5 @@ export function outcomeIn(resolution: string | null, notes: readonly string[]): 
     const reason = ROUTED.exec(n)?.[3];
     if (reason !== undefined) text = text.replace(`\nfallback: ${reason}\n`, () => '\n');
   }
-  return text.replace(/^fallback: .*$/gm, '').trim() || null;
+  return text.trim() || null;
 }

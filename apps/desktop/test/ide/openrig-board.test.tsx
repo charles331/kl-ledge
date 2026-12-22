@@ -6,6 +6,7 @@ import type { BoardCard, ClientMessage, GateStatus, HumanAsk, OpenRigCardDetail,
 import { LangProvider } from '../../src/i18n/lang';
 import { OpenRigRail } from '../../src/ide/openrig/OpenRigRail';
 import { OpenRigView } from '../../src/ide/openrig/OpenRigView';
+import { QUIET_MS } from '../../src/ide/openrig/missions/model';
 
 beforeEach(() => localStorage.clear());
 afterEach(() => cleanup());
@@ -434,7 +435,7 @@ describe('the mission panel (#217; docs/mockups/ledge-missions-answer.html)', ()
   });
   it('what waits is said under the title: the wait, an agent not back yet, a task nobody took', async () => {
     for (const [c, text] of [[HELD, 'Attend la CI'], [card('s', { column: 'waiting', kind: 'blocked', sent: { at: ago(1), seat: 'dev@ledge-dev', what: 'answered' } }), 'En attente de la reprise de dev.'],
-      [card('u', { column: 'waiting', kind: 'unclaimed' }), 'dev n’a pas encore commencé.'], [STALLED, 'dev-2 ne donne plus signe d’activité.']] as const) {
+      [STALLED, 'dev-2 ne donne plus signe d’activité.']] as const) {
       const m = await open(c, {});
       expect(panel().querySelector('.orb-sum')).toHaveTextContent(text);
       m.r.unmount();
@@ -939,6 +940,8 @@ describe('the archive (docs/mockups/ledge-openrig-board-archive.md)', () => {
 });
 
 describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-missions-answer.html)', () => {
+  /** Until a decision that replaced another takes an answer. */
+  const quiet = () => act(() => new Promise<void>(r => { setTimeout(r, QUIET_MS + 60); }));
   const panel = () => screen.getByRole('complementary');
   const inPanel = () => within(panel());
   const need = () => panel().querySelector<HTMLElement>('.orb-need');
@@ -950,7 +953,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
   const task = (id: string, o: Record<string, unknown> = {}) => ({ id, title: `Tâche ${id}`, seat: seat('dev-front'), state: 'running', kind: 'working', at: ago(3), ...o });
   const PERMISSION = card('p1', { column: 'mine', kind: 'permission', title: 'Libellé du bouton voix', holder: { seat: seat('dev-back') }, lead: seat('pilot-lead'), row: 'qitem-p1', waitsOn: { kind: 'question', text: 'waiting for permission' } });
   const session = (o: Record<string, unknown> = {}) => ({ id: 's1', name: 'dev-back', tool: 'claude', state: 'needs_you', source: 'tmux', rig: { seat: seat('dev-back'), name: 'ledge-dev' }, lastActivityAt: ago(1),
-    pending: { kind: 'permission', text: 'git push origin fix/voice-label', source: 'pane' }, ...o }) as unknown as Session;
+    pending: { kind: 'permission', text: 'git push origin fix/voice-label', source: 'hook', whole: true }, ...o }) as unknown as Session;
   const open = async (c: BoardCard, o: Parameters<typeof mount>[0] & { tasks?: unknown[]; others?: BoardCard[] } = {}) => {
     const { tasks, others, ...rest } = o;
     const m = mount(rest);
@@ -984,7 +987,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       const field = () => inPanel().getByRole('textbox', { name: 'Ta réponse' });
       expect(field()).toHaveFocus();
       expect(field()).toHaveAttribute('placeholder', 'Ta réponse à review…');
-      expect(within(need()!).getByRole('button', { name: 'Envoyer' })).toBeDisabled();
+      expect(within(need()!).getByRole('button', { name: 'Envoyer' })).toHaveAttribute('aria-disabled', 'true');
       await userEvent.type(field(), 'Oui, demain');
       await userEvent.keyboard('{Escape}');
       expect(inPanel().queryByRole('textbox', { name: 'Ta réponse' })).toBeNull();
@@ -1009,7 +1012,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
     });
     it('the answered ask leaves the list before the card moves: still « Envoyé. », a permission\'s too', async () => {
       for (const c of [QUESTION, { ...PERMISSION, asks: ['ask-1'] }]) {
-        const m = await open(c, { asks: [ask('ask-1', { questions: [{ id: 'q1', question: 'Autoriser ?', options: [{ id: 'allow', label: 'Autoriser', recommended: false }, { id: 'deny', label: 'Refuser', recommended: false }], answer: null }] })] });
+        const m = await open(c, { asks: [ask('ask-1', { body: '- **The exact action:**\n\n```\ngit push\n```\n', from: { seat: seat('dev-back'), rig: 'ledge-dev', role: 'back' }, questions: [{ id: 'permission', question: 'Autoriser ?', options: [{ id: 'allow', label: 'Autoriser', recommended: false }, { id: 'deny', label: 'Refuser', recommended: false }], answer: null }] })] });
         await userEvent.click(within(need()!).getAllByRole('button', { name: /^Autoriser/ })[0]!);
         m.asksNow([]);
         expect(need()).toHaveTextContent(/^Envoyé\.$/);
@@ -1022,8 +1025,8 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       const b = button('Fusionner');
       act(() => { b.click(); b.click(); });
       expect(l.answer).toHaveBeenCalledTimes(1);
-      expect(button('Attendre')).toBeDisabled();
-      expect(button('Répondre autrement…')).toBeDisabled();
+      expect(button('Attendre')).toHaveAttribute('aria-disabled', 'true');
+      expect(button('Répondre autrement…')).toHaveAttribute('aria-disabled', 'true');
     });
     it('a send that failed says why and keeps the words; a push keeps them too', async () => {
       const m = await open(QUESTION, { asks: [ask('ask-1')], answer: vi.fn(async () => ({ type: 'openrig.answered', requestId: 'r', ok: false, error: 'openrig_stopped' })) });
@@ -1034,7 +1037,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       m.f.board([{ ...QUESTION, updates: 1 }]);
       m.asksNow([ask('ask-1', { updatedAt: ago(0) })]);
       expect(inPanel().getByRole('textbox', { name: 'Ta réponse' })).toHaveValue('Oui, demain');
-      expect(within(need()!).getByRole('button', { name: 'Envoyer' })).toBeEnabled();
+      expect(within(need()!).getByRole('button', { name: 'Envoyer' })).not.toHaveAttribute('aria-disabled', 'true');
     });
     it('sent: only « Envoyé. » until the board says it, then « <label> · <agent> » and that the agent has not resumed', async () => {
       const m = await open(QUESTION, { asks: [ask('ask-1')] });
@@ -1056,7 +1059,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       m.f.board([{ ...QUESTION, column: 'running', kind: 'working', asks: [], waitsOn: undefined }]);
       expect(need()).toHaveTextContent('Déjà réglée ailleurs');
       expect(inPanel().getByRole('textbox', { name: 'Ta réponse' })).toHaveValue('Oui, demain');
-      expect(within(need()!).getByRole('button', { name: 'Envoyer' })).toBeDisabled();
+      expect(within(need()!).getByRole('button', { name: 'Envoyer' })).toHaveAttribute('aria-disabled', 'true');
       expect(inPanel().queryByRole('button', { name: 'Fusionner' })).toBeNull();
       expect(m.answer).not.toHaveBeenCalled();
       expect(m.f.of('openrig.note')).toEqual([]);
@@ -1081,6 +1084,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       await userEvent.click(within(need()!).getByRole('button', { name: 'Envoyer' }));
       expect(need()).toHaveTextContent('La plus vieille ?');
       expect(need()).toHaveFocus();
+      await quiet();
       // The words for one ask are never those of another.
       await userEvent.click(button('Répondre autrement…'));
       expect(inPanel().getByRole('textbox', { name: 'Ta réponse' })).toHaveValue('');
@@ -1092,6 +1096,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       await userEvent.click(button('Avec la date'));
       expect(need()).toHaveTextContent('Le format ?');
       expect(need()).toHaveTextContent('1/2 répondues');
+      await quiet();
       await userEvent.click(button('Répondre autrement…'));
       expect(need()).toHaveTextContent('Cette réponse règle toute la demande');
     });
@@ -1124,7 +1129,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       expect(m.f.of('session.decide')).toEqual([]);
     });
     it('« always » is never offered, whatever OpenRig lists', async () => {
-      await open(CARD, { asks: [perm([['allow_always', 'Always allow (remembered by the agent)'], ['allow_once', 'Allow'], ['reject_once', 'Reject'], ['x9', 'Yes, and don\'t ask again']])] });
+      await open(CARD, { asks: [perm([['allow_always', 'Always allow (remembered by the agent)'], ['allow_once', 'Allow'], ['reject_once', 'Reject'], ['x9', 'Yes, and don\'t ask again'], ['edit', 'Edit the command']])] });
       expect(within(need()!).getAllByRole('button').map(b => b.textContent)).toEqual(['Autoriser une fois', 'Refuser', 'Détails']);
     });
     it('with no action to show apart, all that OpenRig says of it is in view', async () => {
@@ -1136,14 +1141,14 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
   describe('a permission on the screen of a session', () => {
     it('shows its exact command, whole, and « Autoriser une fois » sends session.decide with what was seen, once', async () => {
       const text = `echo ${'x'.repeat(3000)}\nsuite`;
-      const m = await open(PERMISSION, { sessions: [session({ pending: { kind: 'permission', text, source: 'pane' } })] });
+      const m = await open(PERMISSION, { sessions: [session({ pending: { kind: 'permission', text, source: 'hook', whole: true } })] });
       expect(need()).toHaveTextContent(/^Autorisation requise · dev-back/);
       expect(need()!.querySelector('pre')!.textContent).toBe(text);
       const b = button('Autoriser une fois');
       act(() => { b.click(); b.click(); });
       expect(m.f.of('session.decide')).toEqual([{ type: 'session.decide', id: 's1', decision: 'accept', expect: { kind: 'permission', text, key: expect.any(String) } }]);
-      expect(button('Autoriser une fois')).toBeDisabled();
-      expect(button('Refuser')).toBeDisabled();
+      expect(button('Autoriser une fois')).toHaveAttribute('aria-disabled', 'true');
+      expect(button('Refuser')).toHaveAttribute('aria-disabled', 'true');
       expect(inPanel().queryByRole('button', { name: /[Tt]oujours/ })).toBeNull();
       expect(m.answer).not.toHaveBeenCalled();
     });
@@ -1159,11 +1164,12 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
     it('a request that changed meanwhile: refused, « La demande a changé », and the new one waits for its own answer', async () => {
       const m = await open(PERMISSION, { sessions: [session()] });
       await userEvent.click(button('Autoriser une fois'));
-      m.sessionsNow([session({ pending: { kind: 'permission', text: 'rm -rf build', source: 'pane' } })]);
+      m.sessionsNow([session({ pending: { kind: 'permission', text: 'rm -rf build', source: 'hook', whole: true } })]);
       m.f.emit({ type: 'error', id: 's1', message: 'stale', request: 'session.decide', code: 'stale' } as ServerMessage);
       expect(within(need()!).getByRole('alert')).toHaveTextContent('La demande a changé : relis-la avant de répondre.');
       expect(need()!.querySelector('pre')!.textContent).toBe('rm -rf build');
-      expect(button('Autoriser une fois')).toBeEnabled();
+      await quiet();
+      expect(button('Autoriser une fois')).not.toHaveAttribute('aria-disabled', 'true');
       expect(m.f.of('session.decide')).toHaveLength(1);
       expect(need()).not.toHaveTextContent('Envoyé');
     });
@@ -1172,7 +1178,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       await userEvent.click(button('Autoriser une fois'));
       m.f.emit({ type: 'error', id: 's1', message: 'le terminal ne répond pas', request: 'session.decide' } as ServerMessage);
       expect(within(need()!).getByRole('alert')).toHaveTextContent('Pas envoyé : le terminal ne répond pas');
-      expect(button('Autoriser une fois')).toBeEnabled();
+      expect(button('Autoriser une fois')).not.toHaveAttribute('aria-disabled', 'true');
     });
     it.each([
       ['no session followed', []], ['nothing pending in the session', [session({ pending: undefined })]], ['a session Ledge only reads', [session({ source: 'hook_only' })]], ['a session offline', [session({ offline: true })]],
@@ -1194,7 +1200,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       const b = button('Réveiller dev-2');
       act(() => { b.click(); b.click(); });
       expect(m.f.of('openrig.unblock')).toEqual([expect.objectContaining({ qitemId: 'l6', row: 'qitem-l6', gesture: 'wake' })]);
-      expect(button('Réveiller dev-2')).toBeDisabled();
+      expect(button('Réveiller dev-2')).toHaveAttribute('aria-disabled', 'true');
       await settle(m, 'openrig.unblocked');
       expect(need()).toHaveTextContent(/^Envoyé\.$/);
       m.f.board([{ ...CARD, sent: { at: ago(0), seat: seat('dev-2'), what: 'woken' } }]);
@@ -1205,7 +1211,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       await userEvent.click(button('Réveiller dev-2'));
       await settle(m, 'openrig.unblocked', 'seat_stopped');
       expect(within(need()!).getByRole('alert')).toHaveTextContent('Pas envoyé : ce siège n’existe pas ou est arrêté');
-      expect(button('Réveiller dev-2')).toBeEnabled();
+      expect(button('Réveiller dev-2')).not.toHaveAttribute('aria-disabled', 'true');
     });
   });
 
@@ -1261,7 +1267,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       expect(sent).toHaveLength(1);
       expect(sent[0]).toMatchObject({ qitemId: 'm1', row: 'qitem-run', gesture: 'cancel', reason: 'plus utile' });
       expect(sent[0]).not.toHaveProperty('to');
-      expect(button('Annuler la tâche')).toBeDisabled();
+      expect(button('Annuler la tâche')).toHaveAttribute('aria-disabled', 'true');
       await settle(m, 'openrig.unblocked');
       expect(inPanel().queryByRole('menu')).toBeNull();
       expect(panel()).toHaveTextContent('Envoyé.');
@@ -1291,7 +1297,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       await userEvent.click(more());
       await userEvent.click(inPanel().getByRole('menuitem', { name: 'Réassigner…' }));
       expect(inPanel().getByRole('combobox', { name: 'Nouvel agent' })).toHaveTextContent('Aucun agent démarré');
-      expect(button('Réassigner')).toBeDisabled();
+      expect(button('Réassigner')).toHaveAttribute('aria-disabled', 'true');
     });
     it('a refusal keeps the form with its reason; a push that moves the task keeps it and the focus; another task has its own', async () => {
       const m = await open(CARD, { tasks: TASKS, state: STATE });
@@ -1317,7 +1323,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       await userEvent.click(inPanel().getByRole('menuitem', { name: 'Lever l’attente…' }));
       m.f.board([{ ...CARD, stamp: 's2' }]);
       m.f.emit({ type: 'openrig.cardDetail', requestId: m.f.last('openrig.card')!.requestId, machineId: 'local', id: 'm1', thread: [], proofs: [], history: [], tasks: [{ ...HOLD, state: 'running', kind: 'working' }] } as ServerMessage);
-      expect(button('Lever l’attente')).toBeDisabled();
+      expect(button('Lever l’attente')).toHaveAttribute('aria-disabled', 'true');
     });
   });
 
@@ -1334,7 +1340,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       await userEvent.selectOptions(to(), 'dev-back');
       await userEvent.type(field(), 'Pense aux dates{Enter}');
       expect(m.f.of('openrig.note')).toEqual([expect.objectContaining({ qitemId: 'm1', mode: 'say_now', text: 'Pense aux dates', to: seat('dev-back') })]);
-      expect(button('Envoyer')).toBeDisabled();
+      expect(button('Envoyer')).toHaveAttribute('aria-disabled', 'true');
       await settle(m, 'openrig.noted');
       expect(field()).toHaveValue('');
       expect(inPanel().getByText('Envoyé à dev-back.')).toHaveAttribute('role', 'status');
@@ -1368,18 +1374,192 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
       m.sessionsNow([session({ rig: { seat: seat('dev-front') } })]);
       expect(to()).toHaveValue(seat('dev-front'));
       expect(field()).toHaveValue('Pense aux dates');
-      expect(button('Envoyer')).toBeDisabled();
+      expect(button('Envoyer')).toHaveAttribute('aria-disabled', 'true');
       await userEvent.type(field(), '{Enter}');
       expect(m.f.of('openrig.note')).toEqual([]);
     });
     it('a delivered mission has no write bar, no block and no menu', async () => {
       await open({ ...DONE, stalledSince: ago(90) }, { tasks: [task('qitem-late')] });
       expect(inPanel().queryByRole('combobox')).toBeNull();
-      expect(inPanel().queryByRole('textbox')).toBeNull();
+      expect(inPanel().queryByRole('textbox', { name: 'Écrire à l’agent' })).toBeNull();
       expect(need()).toBeNull();
       await userEvent.click(button(/^Voir toutes/));
       await userEvent.click(button(/^Tâche qitem-late/));
       expect(inPanel().queryByRole('button', { name: 'Actions sur la tâche' })).toBeNull();
+    });
+  });
+
+  describe('only what was read whole can be approved', () => {
+    const UNKNOWN = 'La commande exacte n’est pas connue ici. Ouvre la session pour la lire et répondre.';
+    const FENCE = (action: string, after = 'Shown as Claude Code gave it.', tool = 'Bash') => `dev-back's Claude Code is waiting.\n\n- **Tool:** ${tool}\n- **The exact action:**\n\n\`\`\`\n${action}\n\`\`\`\n\n${after} OpenRig changes nothing in the request.`;
+    const perm = (id: string, body: string, o: Partial<HumanAsk> = {}) => ask(id, { from: { seat: seat('dev-back'), rig: 'ledge-dev', role: 'back' }, body, summary: 'Permission: dev-back asks to push',
+      questions: [{ id: 'permission', question: 'Allow dev-back to push?', options: [{ id: 'allow', label: 'Allow once', recommended: false }, { id: 'deny', label: 'Deny', recommended: false }], answer: null }], ...o });
+    const QUEUED = { ...PERMISSION, asks: ['ask-p'] };
+    const answers = () => within(need()!).queryAllByRole('button', { name: /^(Autoriser une fois|Refuser)$/ });
+
+    it.each([
+      ['Claude Code\'s bare notification', { kind: 'permission', text: 'Claude needs your permission to use Bash', source: 'hook' }],
+      ['a Write told by its path', { kind: 'diff', text: 'src/state.ts', tool: 'Write', source: 'hook' }],
+      ['an MCP input cut short', { kind: 'permission', text: '{"sql":"drop', tool: 'mcp__db__run', source: 'hook' }],
+      ['a change said whole without its lines', { kind: 'diff', text: 'src/state.ts', tool: 'Write', source: 'hook', whole: true }],
+      ['a command of a daemon that does not say it is whole', { kind: 'permission', text: 'git push', tool: 'Bash', source: 'hook' }]
+    ])('on screen, %s: no command, no button', async (_what, pending) => {
+      await open(PERMISSION, { sessions: [session({ pending })] });
+      expect(need()).toHaveTextContent(UNKNOWN);
+      expect(need()!.querySelector('pre')).toBeNull();
+      expect(answers()).toEqual([]);
+    });
+    it('on screen, a request not known whole says its tool and what is known of it', async () => {
+      await open(PERMISSION, { sessions: [session({ pending: { kind: 'diff', text: 'src/state.ts', tool: 'Write', source: 'hook' } })] });
+      expect(need()).toHaveTextContent('Write · src/state.ts');
+    });
+    it('on screen, a whole shell command and a change with its lines can be answered; the change names its tool', async () => {
+      const m = await open(PERMISSION, { sessions: [session()] });
+      expect(answers()).toHaveLength(2);
+      m.sessionsNow([session({ pending: { kind: 'diff', text: 'Edit a.ts', body: '- a\n+ b', tool: 'write_file', source: 'pane', whole: true } })]);
+      expect(answers()).toHaveLength(2);
+      expect(need()!.querySelector('pre')!.textContent).toBe('Edit a.ts\n\n- a\n+ b');
+      expect(need()).toHaveTextContent('write_file');
+    });
+    it.each([
+      ['cut by OpenRig', FENCE('git push', 'Shown as Claude Code gave it, cut at 4000 characters.'), {}],
+      ['masked', FENCE('curl -H [REDACTED]', 'Shown as Claude Code gave it, with text that looks like a credential shown as [REDACTED].'), {}],
+      ['not quoted', '- **Tool call:** écrire dans /etc (edit), as the agent described it.', {}],
+      ['in a body that came cut', FENCE('git push'), { bodyTruncated: true }]
+    ])('on the queue, an action %s: no button', async (_what, body, o) => {
+      await open(QUEUED, { asks: [perm('ask-p', body, o)] });
+      expect(need()).toHaveTextContent(UNKNOWN);
+      expect(need()!.querySelector(':scope > pre')).toBeNull();
+      expect(answers()).toEqual([]);
+    });
+    it('on the queue, a masked action says so in French', async () => {
+      await open(QUEUED, { asks: [perm('ask-p', FENCE('curl -H [REDACTED]', 'Shown as Claude Code gave it, with text that looks like a credential shown as [REDACTED].'))] });
+      expect(need()).toHaveTextContent('Une partie est masquée par OpenRig : elle ressemble à un secret.');
+    });
+    it('on the queue, a whole input that is no shell command names its tool', async () => {
+      await open(QUEUED, { asks: [perm('ask-p', FENCE('{\n  "sql": "select 1"\n}', undefined, 'mcp__db__run, described by Claude Code as: Lists rows'))] });
+      expect(answers()).toHaveLength(2);
+      expect(need()).toHaveTextContent('mcp__db__run');
+    });
+
+    it('two permissions of the queue: the second click of a double click never answers the next one', async () => {
+      const m = await open({ ...PERMISSION, asks: ['p1', 'p2'] }, { asks: [perm('p1', FENCE('git push'), { createdAt: ago(9) }), perm('p2', FENCE('rm -rf /'), { createdAt: ago(2) })] });
+      await userEvent.click(button('Autoriser une fois'));
+      expect(need()!.querySelector('pre')!.textContent).toBe('rm -rf /');
+      expect(button('Autoriser une fois')).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.click(button('Autoriser une fois'));
+      button('Autoriser une fois').focus();
+      await userEvent.keyboard('{Enter}');
+      expect(m.answer).toHaveBeenCalledTimes(1);
+      await quiet();
+      expect(button('Autoriser une fois')).not.toHaveAttribute('aria-disabled', 'true');
+      await userEvent.click(button('Autoriser une fois'));
+      expect(m.answer).toHaveBeenLastCalledWith('local', 'p2', expect.anything());
+    });
+    it('two requests on screen: the same', async () => {
+      const m = await open(PERMISSION, { sessions: [session()] });
+      await userEvent.click(button('Autoriser une fois'));
+      m.sessionsNow([session({ pending: undefined, state: 'working' })]);
+      m.sessionsNow([session({ pending: { kind: 'permission', text: 'rm -rf /', source: 'hook', whole: true } })]);
+      await userEvent.click(button('Autoriser une fois'));
+      expect(m.f.of('session.decide')).toHaveLength(1);
+      await quiet();
+      await userEvent.click(button('Autoriser une fois'));
+      expect(m.f.of('session.decide')).toHaveLength(2);
+    });
+    it('a held key answers nothing by its repeats', async () => {
+      await open(PERMISSION, { sessions: [session()] });
+      expect(fireEvent.keyDown(button('Autoriser une fois'), { key: 'Enter', repeat: true })).toBe(false);
+    });
+    it('while an answer goes, its button keeps the focus', async () => {
+      const l = later();
+      await open(QUESTION, { asks: [ask('ask-1')], answer: l.answer as never });
+      await userEvent.click(button('Fusionner'));
+      expect(button('Fusionner')).toBeEnabled();
+      expect(button('Fusionner')).toHaveAttribute('aria-disabled', 'true');
+      expect(button('Fusionner')).toHaveFocus();
+    });
+    it('a yes or no question is a permission only for an older daemon', async () => {
+      const yesNo = ask('ask-1', { questions: [{ id: 'q1', question: 'Autoriser la fusion ?', options: [{ id: 'yes', label: 'Oui', recommended: false }, { id: 'no', label: 'Non', recommended: false }], answer: null }] });
+      await open({ ...PERMISSION, since: ago(0), asks: ['ask-1'] }, { asks: [yesNo] });
+      expect(need()).toHaveTextContent(/^Question · /);
+      expect(button('Oui')).toBeInTheDocument();
+    });
+    it('the same request again on screen is a new decision too', async () => {
+      const m = await open(PERMISSION, { sessions: [session()] });
+      await userEvent.click(button('Autoriser une fois'));
+      m.sessionsNow([session({ pending: undefined, state: 'working' })]);
+      m.sessionsNow([session()]);
+      await userEvent.click(button('Autoriser une fois'));
+      expect(m.f.of('session.decide')).toHaveLength(1);
+    });
+    it('a permission that can only be answered in its session does not hold back a question: both are in view, and stay', async () => {
+      const m = await open({ ...PERMISSION, since: ago(9), asks: ['ask-1'] }, { sessions: [session({ pending: { kind: 'permission', text: 'x', source: 'hook' } })], asks: [ask('ask-1', { createdAt: ago(3) })] });
+      m.asksNow([ask('ask-1', { createdAt: ago(3), updatedAt: ago(0) })]);
+      expect(panel()).toHaveTextContent(UNKNOWN);
+      expect(button('Fusionner')).toBeInTheDocument();
+    });
+    it('a permission on screen and a question: the oldest first', async () => {
+      const m = await open({ ...PERMISSION, since: ago(9), asks: ['ask-1'] }, { sessions: [session()], asks: [ask('ask-1', { createdAt: ago(3) })] });
+      expect(need()).toHaveTextContent(/^Autorisation requise/);
+      m.r.unmount();
+      await open({ ...PERMISSION, since: ago(3), asks: ['ask-1'] }, { sessions: [session()], asks: [ask('ask-1', { createdAt: ago(9) })] });
+      expect(need()).toHaveTextContent(/^Question/);
+    });
+    it('an uncertain answer whose ask leaves the list is not « Déjà réglée ailleurs »', async () => {
+      const m = await open(QUESTION, { asks: [ask('ask-1')], answer: vi.fn(async () => ({ type: 'openrig.answered', requestId: 'r', ok: false, error: 'uncertain' })) });
+      await userEvent.click(button('Fusionner'));
+      m.asksNow([]);
+      m.f.board([{ ...QUESTION, column: 'running', kind: 'working', asks: [], waitsOn: undefined }]);
+      expect(need()).not.toHaveTextContent('Déjà réglée ailleurs');
+      expect(need()).toHaveTextContent('Envoi incertain : la réponse est peut-être partie.');
+    });
+    it('« Envoyé. » is announced by a region that was there before it', async () => {
+      const m = await open(QUESTION, { asks: [ask('ask-1')] });
+      const region = panel().querySelector('.orb-needs > [role=status]')!;
+      expect(region).toHaveTextContent('');
+      await userEvent.click(button('Fusionner'));
+      expect(region).toHaveTextContent('Envoyé.');
+      expect(m.answer).toHaveBeenCalled();
+    });
+  });
+
+  describe('a card nobody works on any more, or not yet', () => {
+    it('« À prendre »: « X n’a pas encore commencé. » and « Réveiller X », in the block of a silent agent', async () => {
+      const m = await open(card('u', { column: 'waiting', kind: 'unclaimed', holder: { seat: seat('design') }, row: 'qitem-u' }));
+      expect(need()).toHaveClass('stall');
+      expect(need()).toHaveTextContent('design n’a pas encore commencé.');
+      expect(panel().querySelector('.orb-sum')).toBeNull();
+      await userEvent.click(button('Réveiller design'));
+      expect(m.f.of('openrig.unblock')).toEqual([expect.objectContaining({ gesture: 'wake', row: 'qitem-u' })]);
+    });
+    it('a delivered card with a holder is relaunched from the foot of the panel', async () => {
+      const m = await open(DONE);
+      const field = inPanel().getByRole('textbox', { name: 'Une nouvelle demande liée à celle-ci…' });
+      expect(button('Relancer')).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.type(field, 'Reprends le correctif{Enter}');
+      expect(m.f.of('openrig.note')).toEqual([expect.objectContaining({ qitemId: DONE.id, mode: 'relaunch', text: 'Reprends le correctif' })]);
+      expect(m.f.last('openrig.note')).not.toHaveProperty('to');
+      await settle(m, 'openrig.noted');
+      expect(field).toHaveValue('');
+      expect(panel()).toHaveTextContent('Envoyé.');
+    });
+    it('without a holder, nothing to relaunch', async () => {
+      await open({ ...DONE, holder: undefined });
+      expect(inPanel().queryByRole('button', { name: 'Relancer' })).toBeNull();
+    });
+    it('a card delivered while the person writes keeps their words in view, and sends them nowhere', async () => {
+      const m = await open(QUESTION, { asks: [ask('ask-1')] });
+      await userEvent.click(button('Répondre autrement…'));
+      await userEvent.type(inPanel().getByRole('textbox', { name: 'Ta réponse' }), 'Oui, demain');
+      await userEvent.type(inPanel().getByRole('textbox', { name: 'Écrire à l’agent' }), 'Pense aux dates');
+      m.asksNow([]);
+      m.f.board([{ ...QUESTION, column: 'delivered', kind: 'delivered', asks: [], waitsOn: undefined }]);
+      expect(inPanel().getByRole('textbox', { name: 'Ta réponse' })).toHaveValue('Oui, demain');
+      expect(inPanel().getByRole('textbox', { name: 'Écrire à l’agent' })).toHaveValue('Pense aux dates');
+      await userEvent.type(inPanel().getByRole('textbox', { name: 'Écrire à l’agent' }), '{Enter}');
+      expect(m.f.of('openrig.note')).toEqual([]);
+      expect(inPanel().getByRole('textbox', { name: 'Une nouvelle demande liée à celle-ci…' })).toHaveValue('');
     });
   });
 

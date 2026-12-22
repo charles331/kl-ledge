@@ -25,12 +25,15 @@ export interface SentRead {
   /** When OpenRig was asked for those activities. */ observedAt: number;
 }
 
+/** The choices of a permission: OpenRig's own (`allow`, `deny`) for a harness's prompt; for a runner's, the ids its agent gave, usually named
+ *  after their kind (0.8.1, runner-permissions.js). One given for good is not « once », so it reads as an answer. */
+const GIVEN = new Set(['oui', 'yes', 'allow', 'allowed', 'allow_once', 'approve', 'approved', 'proceed_once']);
+const REFUSED = new Set(['non', 'no', 'deny', 'denied', 'reject', 'rejected', 'reject_once', 'reject_always', 'refuse', 'refused', 'decline', 'declined']);
 /** What an answer to a question says it was: a permission given or refused by one of its choices, else an answer. Marking a piece of news
  *  seen sends nothing. */
-const GIVEN = new Set(['oui', 'yes', 'allow']), REFUSED = new Set(['non', 'no', 'deny']);
 export function sentByAnswer(a: HumanAnswer): SentWhat | undefined {
   if (a.kind === 'seen') return undefined;
-  const option = a.kind === 'choice' && a.questionId === PERMISSION_QUESTION ? a.optionId.toLowerCase() : '';
+  const option = a.kind === 'choice' && a.questionId === PERMISSION_QUESTION ? a.optionId.toLowerCase().replaceAll('-', '_') : '';
   return GIVEN.has(option) ? 'allowed' : REFUSED.has(option) ? 'refused' : 'answered';
 }
 

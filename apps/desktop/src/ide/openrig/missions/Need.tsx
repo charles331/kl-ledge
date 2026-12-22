@@ -9,7 +9,7 @@ import { useI18n } from '../../../i18n/lang';
 import { cls } from '../../../shell/cls';
 import { useAge } from './Card';
 import { useErrorText } from './errorText';
-import { decidable, exactAction, isPermissionAsk, permissionOptions, seatName } from './model';
+import { decidable, exactAction, isPermissionAsk, permissionOptions, QUIET_MS, seatName, SHELL } from './model';
 import { useLostFocus } from './useLostFocus';
 import { usePrompt, type Prompt } from './usePrompt';
 
@@ -17,85 +17,133 @@ import { usePrompt, type Prompt } from './usePrompt';
 interface Draft { open: boolean; text: string }
 const NO_DRAFT: Draft = { open: false, text: '' };
 type OpenSeat = (seat: string) => (() => void) | undefined;
+/** Whether what is shown takes an answer: not while another goes, nor right after it took the place of another. */
+interface Guard { off: boolean; live(): boolean }
 
-/** Whether the panel's head has a block that asks something: the summary is then the agent's last word, and the question is said once. */
+/** Whether the panel's head has a block that says what the card waits on: the summary is then the agent's last word, and nothing is said twice. */
 export const asksYou = (card: BoardCard, asks: readonly HumanAsk[]): boolean =>
-  (card.column === 'mine' && (card.kind === 'permission' || card.asks.some(id => asks.some(a => a.id === id)))) || (card.kind === 'stalled' && !card.sent);
+  (card.column === 'mine' && (card.kind === 'permission' || card.asks.some(id => asks.some(a => a.id === id)))) || ((card.kind === 'stalled' || card.kind === 'unclaimed') && !card.sent);
+
+/** A decision that comes in the place of another takes no answer for QUIET_MS. Kept above the blocks, which each have their own state:
+ *  the second click of a double click lands on the next one, drawn where the first was. */
+function useGuard(key: string | null): Guard {
+  const last = useRef(key), until = useRef(0);
+  const [, again] = useState(0);
+  if (key !== last.current) { last.current = key; if (key !== null) until.current = Date.now() + QUIET_MS; }
+  useEffect(() => {
+    const left = until.current - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(() => again(n => n + 1), left + 20);
+    return () => clearTimeout(timer);
+  }, [key]);
+  return { off: Date.now() < until.current, live: () => Date.now() >= until.current };
+}
+/** The first question of an ask still without an answer, choices that just went included. */
+const unanswered = (ask: HumanAsk, recorded: ReadonlySet<string>) => ask.questions.filter(q => !q.answer && !recorded.has(`${ask.id}:${q.id}`));
 
 /**
  * What a mission needs from the person, on top of its panel (#217; docs/mockups/ledge-missions-answer.html, .notice): a question with its
- * choices, a permission with its exact command, an agent gone silent, or what was sent while the agent has not resumed. One thing at a
- * time: the oldest question first, and the one being answered stays until it is settled. The state after an answer is the board's
- * (`card.sent`); until it says it, only « Envoyé. ». Nothing on a delivered card.
+ * choices, a permission with its exact command, an agent gone silent or that has not started, or what was sent while the agent has not
+ * resumed. One thing at a time: the oldest first, on the queue or on the agent's screen, and the one being answered stays until it is
+ * settled. The state after an answer is the board's (`card.sent`); until it says it, only « Envoyé. ». On a delivered card, only the words
+ * the person was typing.
  */
 export function Need({ client, machine, card, asks, session, perTask, answer, openSeat, onSent }: {
   client: DaemonClient; machine: string; card: BoardCard; asks: readonly HumanAsk[];
   /** The session of the card's holder, when Ledge follows it. */ session: Session | undefined;
   /** The daemon acts on one row of a card. */ perTask: boolean;
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>; openSeat: OpenSeat; onSent(): void;
-}): JSX.Element | null {
+}): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const box = useRef<HTMLDivElement>(null);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
   const [ended, setEnded] = useState<ReadonlyMap<string, 'sent' | 'already'>>(new Map());
+  // Answers that may have gone: when their ask leaves the list, nothing says that someone else settled it.
+  const [unsure, setUnsure] = useState<ReadonlySet<string>>(new Set());
+  // Choices kept while other questions of the same ask wait, before the next push says so.
+  const [recorded, setRecorded] = useState<ReadonlySet<string>>(new Set());
   const [flying, setFlying] = useState<string | null>(null);
   const prompt = usePrompt(client, session, card);
+  const wake = useWake({ client, machine, card, perTask, onSent });
   // OpenRig lists open asks only: one settled elsewhere (the TUI, another screen) leaves the list, while the person may be writing its
   // answer. The panel keeps every ask it has shown.
   const seen = useRef(new Map<string, HumanAsk>()), current = useRef<string | null>(null);
   const refocus = () => box.current?.querySelector<HTMLElement>('.orb-need')?.focus();
+  // What says that an ask is a permission for a daemon that does not know the rows.
+  const oldCard = perTask ? null : card;
 
-  if (card.column === 'delivered') return null;
-  const listed = card.asks.map(id => asks.find(a => a.id === id)).filter((a): a is HumanAsk => a !== undefined);
+  const listed = card.column === 'delivered' ? [] : card.asks.map(id => asks.find(a => a.id === id)).filter((a): a is HumanAsk => a !== undefined);
   for (const a of listed) seen.current.set(a.id, a);
   const open = listed.filter(a => !ended.has(a.id) && !(a.questions.length > 0 && a.questions.every(q => q.answer))).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const now = (flying ? seen.current.get(flying) : undefined) ?? open.find(a => a.id === current.current) ?? open[0];
-  if (now) current.current = now.id;
-  const draftOf = (id: string) => drafts.get(id) ?? NO_DRAFT;
   // The ask leaves the list before the card moves: until then, the card still names it.
-  const justSent = !now && !card.sent && card.asks.some(id => ended.get(id) === 'sent');
-  const prompted = !now && !justSent && card.column === 'mine' && card.kind === 'permission' && !card.sent && listed.length === 0;
-  const silent = !now && card.kind === 'stalled' && !card.sent;
+  const answered = card.asks.filter(id => ended.get(id) === 'sent');
+  // The agent's own prompt, unless the queue has that very request.
+  const queued = [...listed, ...answered.map(id => seen.current.get(id)!)].some(a => isPermissionAsk(a, oldCard) && a.from.seat === card.holder?.seat);
+  const onScreen = card.column === 'mine' && card.kind === 'permission' && !card.sent && !queued;
+  const held = (flying ? seen.current.get(flying) : undefined) ?? open.find(a => a.id === current.current);
+  const first = held ?? open[0];
+  const pending = decidable(session), older = !first || Date.parse(card.since) <= Date.parse(first.createdAt);
+  // One that can only be answered in its session does not hold back the question that waits behind it: both are then in view.
+  const screenFirst = onScreen && !prompt.sent && (pending ? !held && (older || current.current === SCREEN) : older);
+  const now = screenFirst && pending ? undefined : first;
+  if (now) current.current = now.id; else if (screenFirst) current.current = SCREEN;
+  const draftOf = (id: string) => drafts.get(id) ?? NO_DRAFT;
+  const idle = !now && !screenFirst && !card.sent;
+  const silent = idle && !!card.holder && (card.kind === 'stalled' || card.kind === 'unclaimed');
+  const justSent = idle && (silent ? wake.sent : answered.length > 0 || (onScreen && prompt.sent));
   // Settled elsewhere: it stays while it holds words of the person's, or while there is nothing else to say.
-  const lone = !now && !prompted && !silent && !justSent && !card.sent;
+  const lone = idle && !silent && !justSent && card.column !== 'delivered';
   const gone = [...seen.current.values()].filter(a => a !== now && !open.includes(a) && ended.get(a.id) !== 'sent' && (!!draftOf(a.id).text.trim() || (lone && a.id === current.current)));
+  const guard = useGuard(screenFirst && pending ? `screen:${pendingKey(pending)}` : now ? `ask:${now.id}:${unanswered(now, recorded)[0]?.id ?? ''}` : silent && !wake.sent ? 'wake' : null);
+  const sent = !now && !screenFirst ? card.sent : undefined;
+  const settled = (id: string) => (unsure.has(id) ? m.maybeSent : t.asks.already);
 
+  // A held key repeats: its repeats answer nothing, neither this decision nor the next.
+  const keys = (e: KeyboardEvent) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ') && e.target instanceof HTMLButtonElement) e.preventDefault(); };
   return (
-    <div ref={box} className="orb-needs">
+    <div ref={box} className="orb-needs" onKeyDown={keys}>
+      {/* It is there before its text, so that a screen reader says what the block just became. */}
+      <p role="status" className="visually-hidden">{justSent ? m.sent : sent ? `${m.sentLabels[sent.what]} · ${seatName(sent.seat)}. ${m.notResumed}` : gone.length > 0 ? settled(gone[0]!.id) : ''}</p>
+      {screenFirst && <PromptNeed key={session?.pending ? pendingKey(session.pending) : 'none'} card={card} session={session} prompt={prompt} guard={guard} openSeat={openSeat} refocus={refocus} />}
       {[...gone, ...(now ? [now] : [])].map(a => (
-        <AskNeed key={a.id} ask={a} permission={isPermissionAsk(a, card)} gone={a !== now} draft={draftOf(a.id)} openSeat={openSeat} refocus={refocus}
+        <AskNeed key={a.id} ask={a} permission={isPermissionAsk(a, oldCard)} gone={a === now ? null : settled(a.id)} left={unanswered(a, recorded)} draft={draftOf(a.id)} guard={guard} openSeat={openSeat} refocus={refocus}
           onDraft={d => setDrafts(was => new Map(was).set(a.id, d))}
           answer={async x => { setFlying(a.id); try { return await answer(a.id, x); } finally { setFlying(null); } }}
+          onRecorded={q => setRecorded(was => new Set(was).add(`${a.id}:${q}`))} onUnsure={() => setUnsure(was => new Set(was).add(a.id))}
           onEnd={end => {
             setEnded(was => new Map(was).set(a.id, end));
             if (end === 'sent') setDrafts(was => { const next = new Map(was); next.delete(a.id); return next; });
           }} />
       ))}
-      {justSent && <Sent refocus={refocus} />}
-      {prompted && (prompt.sent ? <Sent refocus={refocus} />
-        : <PromptNeed key={session?.pending ? pendingKey(session.pending) : 'none'} card={card} session={session} prompt={prompt} openSeat={openSeat} refocus={refocus} />)}
-      {silent && <SilentNeed client={client} machine={machine} card={card} perTask={perTask} openSeat={openSeat} refocus={refocus} onSent={onSent} />}
-      {!now && card.sent && (
-        <Notice className="sent" refocus={refocus} status>
-          <b>{m.sentLabels[card.sent.what]}</b> · <span title={card.sent.seat}>{seatName(card.sent.seat)}</span><span className="orb-note">{m.notResumed}</span>
+      {justSent && <Notice className="sent" refocus={refocus}><b>{m.sent}</b></Notice>}
+      {silent && !wake.sent && <SilentNeed card={card} wake={wake} guard={guard} openSeat={openSeat} refocus={refocus} />}
+      {sent && (
+        <Notice className="sent" refocus={refocus}>
+          <b>{m.sentLabels[sent.what]}</b> · <span title={sent.seat}>{seatName(sent.seat)}</span><span className="orb-note">{m.notResumed}</span>
         </Notice>
       )}
     </div>
   );
 }
+/** In `current`, the prompt on the agent's screen. */
+const SCREEN = 'screen:';
 
 /** One block with its coloured edge. When it goes away with the focus in it, the block that takes its place has it. */
-function Notice({ className, status, refocus, children }: { className?: string; status?: boolean; refocus(): void; children: ReactNode }): JSX.Element {
+function Notice({ className, refocus, children }: { className?: string; refocus(): void; children: ReactNode }): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
   useLostFocus(box, refocus);
-  return <div ref={box} className={cls('orb-need', className)} tabIndex={-1} role={status ? 'status' : 'group'}>{children}</div>;
+  return <div ref={box} className={cls('orb-need', className)} tabIndex={-1} role="group">{children}</div>;
 }
 
-/** What was sent, before the board says what became of it. */
-function Sent({ refocus }: { refocus(): void }): JSX.Element {
-  const { t } = useI18n();
-  return <Notice className="sent" refocus={refocus} status><b>{t.ide.openrigPage.missions.sent}</b></Notice>;
+/** A button that takes nothing for now. It is said so, not `disabled`: Chromium drops the focus of a button that becomes disabled. */
+export const waits = (off: boolean) => (off ? { 'aria-disabled': true as const } : {});
+
+/** The choices of one question: when they go away with the focus in them, the block has it. */
+function Choices({ refocus, children }: { refocus(): void; children: ReactNode }): JSX.Element {
+  const box = useRef<HTMLDivElement>(null);
+  useLostFocus(box, refocus);
+  return <div ref={box} className="orb-do">{children}</div>;
 }
 
 /** The agent of a block: its name opens its session, when Ledge follows it. */
@@ -107,39 +155,41 @@ function Agent({ seat, openSeat }: { seat: string; openSeat: OpenSeat }): JSX.El
     : <span title={seat}>{who}</span>;
 }
 
-/** A command, whole: it wraps and scrolls, and is never cut. */
-const Command = ({ text }: { text: string }): JSX.Element => <pre tabIndex={0}>{text}</pre>;
+/** What would run, whole: it wraps and scrolls, and is never cut. The tool is named when it is not a shell command. */
+const Command = ({ text, tool }: { text: string; tool?: string | undefined }): JSX.Element => (
+  <>{tool && tool !== SHELL && <span className="orb-note mono">{tool}</span>}<pre tabIndex={0}>{text}</pre></>
+);
 
 /** A question or a permission OpenRig keeps for the person, answered with `openrig.answer`. */
-function AskNeed({ ask, permission, gone, draft, openSeat, refocus, onDraft, answer, onEnd }: {
-  ask: HumanAsk; permission: boolean; /** Settled elsewhere: nothing can be sent any more. */ gone: boolean; draft: Draft; openSeat: OpenSeat; refocus(): void;
-  onDraft(d: Draft): void; answer(a: HumanAnswer): Promise<OpenRigAnswered>; onEnd(end: 'sent' | 'already'): void;
+function AskNeed({ ask, permission, gone, left, draft, guard, openSeat, refocus, onDraft, answer, onRecorded, onUnsure, onEnd }: {
+  ask: HumanAsk; permission: boolean; /** Why nothing can be sent any more (settled elsewhere, or an answer that may have gone); null while it waits. */ gone: string | null;
+  /** Its questions without an answer. */ left: HumanAsk['questions']; draft: Draft; guard: Guard; openSeat: OpenSeat; refocus(): void;
+  onDraft(d: Draft): void; answer(a: HumanAnswer): Promise<OpenRigAnswered>; onRecorded(questionId: string): void; onUnsure(): void; onEnd(end: 'sent' | 'already'): void;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions, a = t.asks;
   const errorText = useErrorText();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ text: string; uncertain: boolean } | null>(null);
-  // Choices kept while other questions of the same ask wait, before the next push says so.
-  const [recorded, setRecorded] = useState<ReadonlySet<string>>(new Set());
   // Two clicks in the same frame see the first send before React renders again.
   const flying = useRef(false);
   const field = useRef<HTMLTextAreaElement>(null), other = useRef<HTMLButtonElement>(null), focusField = useRef(false);
   useEffect(() => { if (focusField.current) { focusField.current = false; field.current?.focus(); } });
 
   const several = ask.questions.length > 1;
-  const left = ask.questions.filter(q => !q.answer && !recorded.has(q.id));
   const q = left[0] ?? ask.questions[0];
-  const action = useMemo(() => (permission ? exactAction(ask.body) : null), [permission, ask.body]);
-  // What a permission is about must be in view: with no action to show apart, or one OpenRig cut, all that it says of it is.
-  const [details, setDetails] = useState(permission && (!action || action.cut));
+  const action = useMemo(() => (permission ? exactAction(ask) : null), [permission, ask]);
+  // An action that is not all there cannot be answered from here.
+  const unread = permission && !action?.whole;
+  // All that is known of it is then in view.
+  const [details, setDetails] = useState(unread);
   const text = q?.question ?? ask.summary;
   const body = ask.body === ask.summary || ask.body === text ? '' : ask.body;
   // The question is what the block says; what the summary adds to it is with the rest.
   const about = ask.summary === text ? '' : ask.summary;
 
   const send = async (x: HumanAnswer) => {
-    if (flying.current || gone) return;
+    if (flying.current || gone || !guard.live()) return;
     const again = failed?.uncertain === true;
     flying.current = true;
     setBusy(true); setFailed(null);
@@ -148,17 +198,18 @@ function AskNeed({ ask, permission, gone, draft, openSeat, refocus, onDraft, ans
     setBusy(false);
     // After an answer that may have gone, « already » is that very answer.
     if (end.kind === 'sent' || end.kind === 'already') { onEnd(end.kind === 'already' && again ? 'sent' : end.kind); return; }
-    if (end.kind === 'recorded') { if (x.kind === 'choice') setRecorded(was => new Set(was).add(x.questionId)); return; }
+    if (end.kind === 'recorded') { if (x.kind === 'choice') onRecorded(x.questionId); return; }
     const uncertain = end.error === 'uncertain';
+    if (uncertain) onUnsure();
     setFailed({ uncertain, text: uncertain ? a.uncertain : a.notSent(end.message ?? errorText(end.error)) });
   };
   const words = draft.text.trim();
   const sendWords = () => { if (words) void send(ask.kind === 'parked' ? { kind: 'resolve', text: words } : { kind: 'words', text: words }); };
-  const options = !q || gone ? [] : permission ? permissionOptions(q.options).map(o => ({ ...o, title: undefined })) : q.options.map(o => ({ id: o.id, label: o.label, as: null, title: o.recommended ? a.recommendedBy(seatName(ask.from.seat)) : undefined }));
+  const options = !q || gone || unread ? [] : permission ? permissionOptions(q.options).map(o => ({ ...o, label: '', title: undefined })) : q.options.map(o => ({ id: o.id, label: o.label, as: null, title: o.recommended ? a.recommendedBy(seatName(ask.from.seat)) : undefined }));
   const first = permission ? options.find(o => o.as === 'allow')?.id : (q?.options.find(o => o.recommended) ?? q?.options[0])?.id;
   // With no choice to press, the field is the answer.
   const free = !permission && !q?.options.length;
-  const off = busy || gone;
+  const off = busy || !!gone, idle = waits(off || guard.off);
   const keys = (e: KeyboardEvent) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendWords(); }
     else if (e.key === 'Escape' && !free && !gone && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); other.current?.focus(); onDraft({ ...draft, open: false }); }
@@ -167,17 +218,19 @@ function AskNeed({ ask, permission, gone, draft, openSeat, refocus, onDraft, ans
     <Notice className={cls('orb-ask', gone && 'sent')} refocus={refocus}>
       <b>{permission ? m.permissionNeeded : ask.goalId ? m.kinds.team_choice : m.kinds.question}</b> · <Agent seat={ask.from.seat} openSeat={openSeat} />
       <div className="orb-q">{text}</div>
-      {action && <Command text={action.text} />}
-      {gone && <span className="orb-note" role="status">{a.already}</span>}
-      {!gone && !free && (
-        <div className="orb-do">
+      {action?.whole && <Command text={action.text} tool={action.tool} />}
+      {unread && !gone && <span className="orb-note">{m.unknownCommand}</span>}
+      {action?.masked && !gone && <span className="orb-note">{m.maskedCommand}</span>}
+      {gone && <span className="orb-note">{gone}</span>}
+      {!gone && !free && !unread && (
+        <Choices key={q?.id} refocus={refocus}>
           {options.map(o => (
-            <button key={`${q!.id}:${o.id}`} type="button" className={o.id === first ? 'p' : ''} title={o.title} disabled={off} onClick={() => void send({ kind: 'choice', questionId: q!.id, optionId: o.id })}>
+            <button key={`${q!.id}:${o.id}`} type="button" className={o.id === first ? 'p' : ''} title={o.title} {...idle} onClick={() => void send({ kind: 'choice', questionId: q!.id, optionId: o.id })}>
               {o.as === 'allow' ? m.allowOnce : o.as === 'refuse' ? m.refuse : o.label}
             </button>
           ))}
-          {!permission && <button ref={other} type="button" aria-expanded={draft.open} disabled={off} onClick={() => { focusField.current = !draft.open; onDraft({ ...draft, open: !draft.open }); }}>{a.answerOther}</button>}
-        </div>
+          {!permission && <button ref={other} type="button" aria-expanded={draft.open} {...idle} onClick={() => { if (off || !guard.live()) return; focusField.current = !draft.open; onDraft({ ...draft, open: !draft.open }); }}>{a.answerOther}</button>}
+        </Choices>
       )}
       {!permission && (gone ? words : free || draft.open) && (
         <div className="orb-other">
@@ -185,7 +238,7 @@ function AskNeed({ ask, permission, gone, draft, openSeat, refocus, onDraft, ans
             onChange={e => onDraft({ ...draft, text: e.target.value })} onKeyDown={keys} />
           {/* Words settle the whole ask, its unanswered questions too. */}
           {several && !gone && <span className="orb-note">{a.settlesAll}</span>}
-          <button type="button" className="p" disabled={off || !words} onClick={sendWords}>{m.send}</button>
+          <button type="button" className="p" {...waits(off || guard.off || !words)} onClick={sendWords}>{m.send}</button>
         </div>
       )}
       {several && !gone && <span className="orb-note">{a.progress(ask.questions.length - left.length, ask.questions.length)}</span>}
@@ -198,7 +251,7 @@ function AskNeed({ ask, permission, gone, draft, openSeat, refocus, onDraft, ans
               {about && <p className="ask-body">{about}</p>}
               {body && <div className="ask-body ask-md"><ThreadMarkdown text={body} copyCode /></div>}
               {ask.detail && <div className="ask-body ask-md"><ThreadMarkdown text={ask.detail} copyCode /></div>}
-              {ask.evidenceRef && <span className="ask-src ask-src-inert" title={ask.evidenceRef}>{ask.evidenceRef}</span>}
+              {ask.evidenceRef && <span className="ask-src" title={ask.evidenceRef}>{ask.evidenceRef}</span>}
             </div>
           )}
         </>
@@ -209,24 +262,27 @@ function AskNeed({ ask, permission, gone, draft, openSeat, refocus, onDraft, ans
 
 /** A permission still on the screen of the agent's session: its exact command as the session holds it, answered with `session.decide`.
  *  When Ledge does not have that command, it is read and answered in the session, and nothing here gives an answer. */
-function PromptNeed({ card, session, prompt, openSeat, refocus }: { card: BoardCard; session: Session | undefined; prompt: Prompt; openSeat: OpenSeat; refocus(): void }): JSX.Element {
+function PromptNeed({ card, session, prompt, guard, openSeat, refocus }: { card: BoardCard; session: Session | undefined; prompt: Prompt; guard: Guard; openSeat: OpenSeat; refocus(): void }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
-  const pending = decidable(session);
+  const pending = decidable(session), shown = session?.pending;
+  const known = shown && shown.tool && (shown.kind === 'permission' || shown.kind === 'diff') ? `${shown.tool} · ${shown.text}` : card.waitsOn?.text;
+  const off = waits(prompt.busy || guard.off);
+  const decide = (d: 'accept' | 'deny') => { if (guard.live()) prompt.decide(d); };
   return (
     <Notice refocus={refocus}>
       <b>{m.permissionNeeded}</b>{card.holder && <> · <Agent seat={card.holder.seat} openSeat={openSeat} /></>}
       {pending ? (
         <>
-          <Command text={pending.body ? `${pending.text}\n\n${pending.body}` : pending.text} />
+          <Command text={pending.body ? `${pending.text}\n\n${pending.body}` : pending.text} tool={pending.tool} />
           <div className="orb-do">
-            <button type="button" className="p" disabled={prompt.busy} onClick={() => prompt.decide('accept')}>{m.allowOnce}</button>
-            <button type="button" disabled={prompt.busy} onClick={() => prompt.decide('deny')}>{m.refuse}</button>
+            <button type="button" className="p" {...off} onClick={() => decide('accept')}>{m.allowOnce}</button>
+            <button type="button" {...off} onClick={() => decide('deny')}>{m.refuse}</button>
           </div>
         </>
       ) : (
         <>
-          {card.waitsOn?.text && <div className="orb-q">{card.waitsOn.text}</div>}
+          {known && <div className="orb-q">{known}</div>}
           <span className="orb-note">{m.unknownCommand}</span>
         </>
       )}
@@ -236,7 +292,7 @@ function PromptNeed({ card, session, prompt, openSeat, refocus }: { card: BoardC
 }
 
 /** Wakes the agent of a card, on its row when the daemon knows rows. `sent` holds until the card says something else. */
-export function useWake({ client, machine, card, perTask, onSent }: { client: DaemonClient; machine: string; card: BoardCard; perTask: boolean; onSent(): void }) {
+function useWake({ client, machine, card, perTask, onSent }: { client: DaemonClient; machine: string; card: BoardCard; perTask: boolean; onSent(): void }) {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const errorText = useErrorText();
@@ -255,20 +311,18 @@ export function useWake({ client, machine, card, perTask, onSent }: { client: Da
   return { ...state, wake: () => void wake() };
 }
 
-/** An agent gone silent, and the one gesture for it. */
-function SilentNeed({ client, machine, card, perTask, openSeat, refocus, onSent }: {
-  client: DaemonClient; machine: string; card: BoardCard; perTask: boolean; openSeat: OpenSeat; refocus(): void; onSent(): void;
-}): JSX.Element {
+/** An agent gone silent, or that has not started, and the one gesture for it. */
+function SilentNeed({ card, wake, guard, openSeat, refocus }: { card: BoardCard; wake: ReturnType<typeof useWake>; guard: Guard; openSeat: OpenSeat; refocus(): void }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const age = useAge();
-  const w = useWake({ client, machine, card, perTask, onSent });
-  if (w.sent) return <Sent refocus={refocus} />;
+  const seat = card.holder!.seat, who = seatName(seat);
   return (
     <Notice className="stall" refocus={refocus}>
-      <b>{card.stalledSince ? m.silentSince(age(card.stalledSince)) : m.kinds.stalled}</b>{card.holder && <> · <Agent seat={card.holder.seat} openSeat={openSeat} /></>}
-      {card.holder && <div className="orb-do"><button type="button" className="p" disabled={w.busy} onClick={w.wake}>{m.wake(seatName(card.holder.seat))}</button></div>}
-      {w.failed && <p className="orb-err" role="alert">{w.failed}</p>}
+      {card.kind === 'unclaimed' ? <b>{m.notStarted(who)}</b>
+        : <><b>{card.stalledSince ? m.silentSince(age(card.stalledSince)) : m.kinds.stalled}</b> · <Agent seat={seat} openSeat={openSeat} /></>}
+      <div className="orb-do"><button type="button" className="p" {...waits(wake.busy || guard.off)} onClick={() => { if (guard.live()) wake.wake(); }}>{m.wake(who)}</button></div>
+      {wake.failed && <p className="orb-err" role="alert">{wake.failed}</p>}
     </Notice>
   );
 }
