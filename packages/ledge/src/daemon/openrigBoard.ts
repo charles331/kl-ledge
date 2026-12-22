@@ -2,6 +2,7 @@ import { ARCHIVE_PAGE, backgroundOf, BoardColumnSchema, daemonDown, DEFAULT_ARCH
 import type { GateEnvelope } from './openrigGate.js';
 import { PERSON } from './openrigGoals.js';
 import type { RigHttp } from './openrigHuman.js';
+import { missionIdOf } from './openrigRequests.js';
 import { groupByMission, type ChainCard, type MissionCard } from './openrigMissionCards.js';
 import {
   CHAIN_MAX, CHANGED_MS, ENDS, externalText, handedOn, isExternal, isPerson, isSweep, isSystemNote, OPERATOR_RIGS, obj, oneLine, queueReader,
@@ -190,6 +191,9 @@ export function createBoard(deps: BoardDeps): BoardService {
    *  asked for: only then is the first request known for certain, or known not to exist. */
   const requests = new Map<string, { id: string; title: string; to: string; at: string }>();
   const asked = new Set<string>();
+  /** The title of the task each mission was made from (attaching a task to a new mission names it from that task), kept like the
+   *  requests: it names the mission the person made no request of, never by its id. */
+  const taskTitles = new Map<string, string>();
   /** The mission of each row a chain of that mission delegated: the waiting row leaves the reads a day after it ended, the task it
    *  waited on may go on for days. `firm`: the delegation comes from the person's request, directly or through such links, and beats
    *  the row's own tag. Any other wait only gives a mission to a row with no tag: it never takes another mission's task. */
@@ -220,6 +224,9 @@ export function createBoard(deps: BoardDeps): BoardService {
       if (!rows) continue;
       asked.add(mission);
       rows.forEach(q.keep);
+      // Only the row that gives back the mission's id is the one it was named from: a team's own tag matches none.
+      const task = rows.find(r => missionIdOf(titleOf(r), idOf(r)) === mission);
+      if (task) taskTitles.set(mission, titleOf(task));
       for (const r of rows) {
         const { chain, end } = await q.walkBack(r);
         if (missionOf(chain) !== mission) continue;
@@ -367,7 +374,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     const chains = [...(await endedCards(q, scopeOf(st, q), rows, id => liveRows.has(id))).values()];
     for (const c of chains) if (c.live && c.card.mission) liveMissions.add(c.card.mission);
     // A mission leaves « Livré » once its last task ended before the cut, whenever its request did.
-    const groups = groupByMission(chains, requests).filter(g => { const at = Math.max(...g.members.map(m => ms(m.card.since))); return at > 0 && at < cut; });
+    const groups = groupByMission(chains, requests, taskTitles).filter(g => { const at = Math.max(...g.members.map(m => ms(m.card.since))); return at > 0 && at < cut; });
     groups.sort((a, b) => newestFirst(a.card, b.card));
     // The page starts after the cursor's card in that order, so a card that left « Livré » since keeps no page from moving.
     const bar = o.before?.indexOf('|') ?? -1;
@@ -382,7 +389,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       // found still open leaves, and the page is cut again.
       await nameMissions(q, members);
     } while (members.some(m => liveMissions.has(m.card.mission ?? '')));
-    const page = groupByMission(members, requests).map(g => {
+    const page = groupByMission(members, requests, taskTitles).map(g => {
       archived.set(g.card.id, { ...rootsOf(g), ...(g.card.row ? { row: g.card.row } : {}) });
       if (g.card.column === 'delivered') return g.card;
       // A mission read in part waits on the board, never « Livré »; here it is past, so it is shown as it ended, marked partial.
@@ -632,7 +639,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     // A mission whose only task just went to another's is no longer shown: its old request alone is not news.
     const still = new Set([...cards.values()].map(c => c.card.mission));
     for (const c of before) if (still.has(c.card.mission)) cards.set(c.card.id, c);
-    const everyGroup = groupByMission([...cards.values()], requests);
+    const everyGroup = groupByMission([...cards.values()], requests, taskTitles);
     // Hidden work alone is no card, unless the person asked for it.
     const groups = everyGroup.filter(g => g.members.some(m => !m.hidden) || requests.has(g.card.mission ?? ''));
     const askedAt = (id: string): string => askById.get(id)?.createdAt ?? '';

@@ -37,9 +37,10 @@ function deciding(members: readonly ChainCard[], request: ChainCard | undefined)
 
 /**
  * The board's cards: one per mission, in the order the missions are met, and one per chain without a mission. `titles`: the first
- * request of a mission as an earlier read found it, by mission id, so its card keeps its id and title once that request is no longer read. `updates` is the caller's to count, by card.
+ * request of a mission as an earlier read found it, by mission id, so its card keeps its id and title once that request is no longer read. `tasks`: for a mission made from a task, that task's
+ * title, by mission id, which stands in while the person has made no request of the mission. `updates` is the caller's to count, by card.
  */
-export function groupByMission(chains: readonly ChainCard[], titles: ReadonlyMap<string, { id: string; title: string; to?: string }>): MissionCard[] {
+export function groupByMission(chains: readonly ChainCard[], titles: ReadonlyMap<string, { id: string; title: string; to?: string }>, tasks: ReadonlyMap<string, string> = new Map()): MissionCard[] {
   const groups = new Map<string, ChainCard[]>();
   for (const c of chains) {
     const key = c.card.mission ? `mission:${c.card.mission}` : `chain:${c.card.id}`;
@@ -55,7 +56,7 @@ export function groupByMission(chains: readonly ChainCard[], titles: ReadonlyMap
     // A mission read in part may hide a task still open: it is never announced « Livré ».
     const unsure = partial && !members.some(m => m.open);
     const card: BoardCard = {
-      id: named?.id ?? `mission:${mission}`, column: unsure ? 'waiting' : by.card.column, kind: unsure ? 'blocked' : by.card.kind, since, title: named?.title ?? mission, mission,
+      id: named?.id ?? `mission:${mission}`, column: unsure ? 'waiting' : by.card.column, kind: unsure ? 'blocked' : by.card.kind, since, title: named?.title ?? tasks.get(mission) ?? mission, mission,
       asks: [...new Set([...members].sort(oldestFirst).flatMap(m => m.card.asks))], updates: 0,
       ...(waitsOn ? { waitsOn } : {}), ...(holder ? { holder } : {}), ...(stalledSince ? { stalledSince } : {}),
       ...(named?.to ? { lead: named.to } : {}), ...(by.row ? { row: by.row } : {}), ...(partial ? { partial: true } : {})

@@ -3,6 +3,7 @@ import { OpenRigBoardChangedSchema, parseBoardCards, type HumanAsk, type OpenRig
 import { CHAIN_MAX, createBoard, DELIVERED_MS, restingWithWork, STALLED_MS } from '../src/daemon/openrigBoard.js';
 import { createBoardWatch } from '../src/daemon/boardNotices.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
+import { createRequests } from '../src/daemon/openrigRequests.js';
 import { BACK, COORD, fakeRig, LEAD, MAX, node, NOW, PERSON, QA, rig, row, RUNNING, step, t, type Row } from './openrig-fixtures.js';
 
 /** The coordinator is OpenRig's receiver; Max's kernel still runs. Each seat's activity can be set. */
@@ -1124,5 +1125,44 @@ describe('#217 board: a mission over time', () => {
     ];
     const { board } = live(rows, at(27, '12:00'));
     for (let i = 0; i < 2; i++) expect(await board.archive({ limit: 1 })).toMatchObject({ cards: [{ id: 'old' }], total: 1 });
+  });
+});
+
+describe('#217 board: a mission made from a task', () => {
+  const ONE = 'qitem-20261127170000-24ab613f277eee13', TWO = 'qitem-20261127171000-700da132fff1d32e';
+  const tasks = (): Row[] => [
+    row(ONE, LEAD, BACK, 'in-progress', '17:00', { summary: 'Mettre en œuvre l’export', claimedAt: t('17:01') }),
+    row(TWO, LEAD, QA, 'in-progress', '17:10', { summary: 'Relire', claimedAt: t('17:11') })
+  ];
+  const MISSION = 'ledge-mettre-en-oeuvre-l-export-24ab613f';
+  /** A day later than the delay: the row has left every read but the mission's own list. */
+  const longDone = { state: 'done', closureReason: 'no-follow-on', tsUpdated: '2026-11-25T10:00:00.000Z' };
+  const titled = async (board: ReturnType<typeof boardOf>['board']) => {
+    const r = await board.read();
+    return { cards: parseBoardCards(r.cards).map(c => [c.id, c.title]), missions: r.missions };
+  };
+  const named = { cards: [[`mission:${MISSION}`, 'Mettre en œuvre l’export']], missions: [{ id: MISSION, title: 'Mettre en œuvre l’export' }] };
+
+  it('carries the task\'s title, also with a second task and after a restart once the first one is gone', async () => {
+    const rows = tasks();
+    const { board, http } = boardOf({ rows });
+    const requests = createRequests({ state: async () => stateWith(), http, run: async () => ({ code: 0, stdout: '', stderr: '' }), lastRow: id => board.lastRow(id), missionOf: id => board.missionOf(id) });
+    await board.read();
+    expect(await requests.attach({ type: 'openrig.attach', requestId: 'a1', qitemId: ONE, mission: null })).toEqual({ ok: true, mission: MISSION });
+    expect((await titled(board)).cards).toContainEqual([`mission:${MISSION}`, 'Mettre en œuvre l’export']);
+    expect(await requests.attach({ type: 'openrig.attach', requestId: 'a2', qitemId: TWO, mission: MISSION })).toMatchObject({ ok: true });
+    expect(await titled(board)).toEqual(named);
+    Object.assign(rows[0]!, longDone);
+    expect(await titled(board)).toEqual(named);
+    expect(await titled(boardOf({ rows }).board)).toEqual(named);
+    Object.assign(rows[1]!, longDone);
+    const archive = await boardOf({ rows }).board.archive();
+    expect(parseBoardCards(archive.cards).map(c => [c.id, c.title])).toEqual(named.cards);
+    expect(archive.missions).toEqual(named.missions);
+  });
+
+  it('keeps the id of a team\'s own tag as its title', async () => {
+    const rows = tasks().map(r => ({ ...r, tags: ['mission:site-v2'] }));
+    expect((await titled(boardOf({ rows }).board)).cards).toEqual([['mission:site-v2', 'site-v2']]);
   });
 });

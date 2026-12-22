@@ -38,6 +38,12 @@ describe('#217 groupByMission: which card', () => {
     expect(c.lead).toBeUndefined();
   });
 
+  it('without a request, takes the title of the task it was made from; a request still wins', () => {
+    const tasks = new Map([['M1', 'La tâche']]);
+    expect(groupByMission([chain('sub')], none, tasks)[0]!.card).toMatchObject({ id: 'mission:M1', title: 'La tâche' });
+    expect(groupByMission([chain('r1', {}, request('r1', t('09:00')))], none, tasks)[0]!.card).toMatchObject({ id: 'r1', title: 'Demande r1' });
+  });
+
   it('a request known from an earlier read still names the mission, even next to a later one', () => {
     const titles = new Map([['M1', { id: 'r0', title: 'La demande', to: LEAD }]]);
     expect(one([chain('sub')], titles)).toMatchObject({ id: 'r0', title: 'La demande', lead: LEAD });
