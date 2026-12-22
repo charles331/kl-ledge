@@ -64,22 +64,22 @@ test('Escape closes the modal and launches nothing', async ({ page }) => {
 
 test('a section of the menu opens « OpenRig · WSL » on it and rings it; another section moves the same tab', async ({ page }) => {
   await boot(page);
-  await nav(page).getByRole('button', { name: /^Overview/ }).click();
+  await nav(page).getByRole('button', { name: /^Missions/ }).click();
   await expect(orpTab(page)).toHaveCount(1);
-  await expect(orp(page).getByRole('heading', { name: 'Overview' })).toBeVisible();
-  await expect(nav(page).getByRole('button', { name: /^Overview/ })).toHaveAttribute('aria-current', 'page');
+  await expect(orp(page).getByRole('heading', { name: 'Missions' })).toBeVisible();
+  await expect(nav(page).getByRole('button', { name: /^Missions/ })).toHaveAttribute('aria-current', 'page');
   // The window has no rail of its own any more: its sections are the sidebar's.
   await expect(orp(page).getByRole('navigation')).toHaveCount(0);
-  await nav(page).getByRole('button', { name: /^Machines/ }).click();
-  await expect(orp(page).getByRole('heading', { name: 'Machines' })).toBeVisible();
+  await nav(page).getByRole('button', { name: /^Infrastructure/ }).click();
+  await expect(orp(page).getByRole('heading', { name: 'Infrastructure' })).toBeVisible();
   await expect(orpTab(page)).toHaveCount(1);
-  await expect(nav(page).getByRole('button', { name: /^Machines/ })).toHaveAttribute('aria-current', 'page');
+  await expect(nav(page).getByRole('button', { name: /^Infrastructure/ })).toHaveAttribute('aria-current', 'page');
   await expect(nav(page).locator('[aria-current="page"]')).toHaveCount(1);
 });
 
 test('in a narrow group (four groups side by side) the window has no rail: its body takes the whole width, with no horizontal scroll', async ({ page }) => {
   await boot(page);
-  await nav(page).getByRole('button', { name: /^Overview/ }).click();
+  await nav(page).getByRole('button', { name: /^Missions/ }).click();
   await expect(orp(page)).toBeVisible();
   await page.keyboard.press('Control+b');
   await page.getByRole('button', { name: 'Split right (Ctrl+\\)' }).first().click();
@@ -99,12 +99,12 @@ test('in a narrow group (four groups side by side) the window has no rail: its b
   expect(await group.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-test('an OpenRig tab restored after a reload reads the daemon again, then shows the Overview (the section is not saved)', async ({ page }) => {
+test('an OpenRig tab restored after a reload reads the daemon again, then shows Missions (the section is not saved)', async ({ page }) => {
   await boot(page);
-  await nav(page).getByRole('button', { name: /^Daemon/ }).click();
-  await expect(orp(page).getByRole('heading', { name: 'Daemon' })).toBeVisible();
+  await nav(page).getByRole('button', { name: /^Infrastructure/ }).click();
+  await expect(orp(page).getByRole('heading', { name: 'Infrastructure' })).toBeVisible();
   await page.reload();
   await expect(orpTab(page)).toBeVisible();
-  await expect(orp(page).getByRole('heading', { name: 'Overview' })).toBeVisible();
-  await expect(orp(page).getByRole('region', { name: 'Overview' })).toContainText('0.7.10');
+  await expect(orp(page).getByRole('heading', { name: 'Missions' })).toBeVisible();
+  await expect(orp(page).getByRole('region', { name: 'Missions' })).toContainText('0.7.10');
 });

@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import type { MachineState } from '@ledge/fleet';
 import { COORDINATOR_RIG, KERNEL_RIG, type HumanAsk, type OpenRigAction, type OpenRigState, type Session } from '@ledge/protocol';
 import { isWorking } from '../../openrig/model';
 import { isAskSeat } from '../../asks/model';
+import { onWindows } from '../../native/agents';
 import { seatDot } from '../rigs/model';
 import { isRecord, readJson, writeJson } from '../../state/storage';
 import { PERM_LEVELS, type PermLevel } from '../rig/model';
@@ -39,6 +41,9 @@ const patchOf = (v: unknown): Partial<DaemonPrefs> => {
   if (typeof v.coordinatorLater === 'boolean') p.coordinatorLater = v.coordinatorLater;
   return p;
 };
+
+/** The machines these preferences do something on: all but those whose daemon is native Windows (one not yet known stays). */
+export const prefsMachines = (machines: readonly MachineState[]): MachineState[] => machines.filter(m => !onWindows(m.daemon));
 
 /** A machine's preferences: what is stored and valid, the defaults for the rest (a corrupt or unreadable store gives all the defaults). */
 export function loadDaemonPrefs(machine: string): DaemonPrefs {

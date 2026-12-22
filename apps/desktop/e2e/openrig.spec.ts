@@ -50,12 +50,12 @@ async function boot(page: Page) {
 
 test('the OpenRig window: daemon, kernel, rigs; a stop asks first and runs the command shown', async ({ page }, info) => {
   const daemon = await boot(page);
-  // The menu: the daemon's state and power; its « Vue d’ensemble » opens « OpenRig · Local » there.
+  // The menu: the daemon's state and power; its « Missions » opens « OpenRig · Local » there.
   await expect(view(page).getByRole('button', { name: 'Arrêter le daemon' })).toBeVisible();
-  await nav(page).getByRole('button', { name: /^Vue d’ensemble/ }).click();
-  const overview = page.getByRole('region', { name: 'OpenRig sur Local' });
-  await expect(overview).toContainText(/Daemon\s*en marche/);
-  await expect(overview).toContainText(/Kernel\s*1 siège/);
+  await nav(page).getByRole('button', { name: /^Missions/ }).click();
+  const tiles = page.getByRole('region', { name: 'OpenRig sur Local' });
+  await expect(tiles).toContainText(/Daemon\s*en marche/);
+  await expect(tiles).toContainText(/Kernel\s*1 siège/);
   await page.screenshot({ path: info.outputPath('openrig-page.png') });
   // The Rigs section: the kernel, the rigs with starter's roles.
   await nav(page).getByRole('button', { name: /^Rigs/ }).click();

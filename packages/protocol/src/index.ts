@@ -25,6 +25,7 @@ export * from './models.js';
 export * from './commands.js';
 export * from './openrig.js';
 export * from './openrigRoles.js';
+export * from './openrigInfra.js';
 export * from './rigMessages.js';
 export * from './pasted.js';
 export * from './scan.js';

@@ -5,6 +5,7 @@ pub mod desktop;
 pub mod editor;
 pub mod native;
 pub mod pty;
+pub mod runtime;
 pub mod shells;
 pub mod supervisor;
 pub mod terminal;

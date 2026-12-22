@@ -20,8 +20,8 @@ import { MarkdownLinks } from '@ledge/ui/documents/links';
 // The reader's styles stay in the first bundle, before app.css (as when the reader itself was there): session.css overrides them.
 import '@ledge/ui/documents/markdown.css';
 import { DaemonNotFound } from './shell/DaemonNotFound';
-import { NativeNotice, useNativeDaemon } from './native/NativeNotice';
-import { isNative } from './native/state';
+import { NativeNotice, NoWslNotice, useNativeDaemon } from './native/NativeNotice';
+import { isNative, needsNoWslBuild } from './native/state';
 
 /** Whether a session id names one on this PC (an unqualified id is this PC's). */
 const onThisPc = (id: string): boolean => (splitId(id)?.machine ?? 'local') === 'local';
@@ -1178,7 +1178,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           current: currentDisposition && { name: currentDisposition.name, modified: currentDisposition.sig !== signature(ws, { bottom: layout.bottom, right: layout.right }) },
           onApply: applyAndTell, onSave: saveDisposition,
           onManage: () => dispatch({ type: 'settings', section: 'workspace' }), saveAsk }}
-        notice={isNative() ? <NativeNotice state={nativeDaemon} /> : tokenAbsence && <DaemonNotFound absence={tokenAbsence} />}
+        notice={isNative() ? (needsNoWslBuild() ? <NoWslNotice /> : <NativeNotice state={nativeDaemon} />) : tokenAbsence && <DaemonNotFound absence={tokenAbsence} />}
         prsFailing={prsFailing(forge.prs)} prsStatus={<IdePrsStatus prs={forge.prs} onShow={() => { if (!(layout.sideOpen && layout.sideView === 'prs')) onLayout({ type: 'view', view: 'prs' }); }} />}
         routinesBadge={routinesBadge(routines)} requestsBadge={openRequests(asks)} tasksBadge={tasksBadge(tasksApi.tasks)}
         explorer={layout.sideView === 'tasks'
@@ -1196,7 +1196,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
               onCopy={cmd => { void navigator.clipboard.writeText(cmd).then(() => notify(t.forge.copied), () => {}); }}
               onOpen={(p, right) => onTab({ kind: 'pr', ref: p.id }, right ? 'right' : undefined)} />
           : layout.sideView === 'rigs'
-          ? <IdeRigs client={fleetClient} machines={machines} sessions={sessions} asks={asks.asks} output={rigEntries} activeTab={front ?? null}
+          ? <IdeRigs client={fleetClient} machines={machines} sessions={sessions} asks={asks.asks} activeTab={front ?? null}
               section={(front?.kind === 'openrig' && place.kind === 'openrig' && (place.machine ?? 'local') === front.ref ? place.section : undefined) ?? 'missions'}
               dispatch={dispatch} onLaunch={m => dispatch({ type: 'modal', modal: { kind: 'rigLaunch', machine: m } })} />
           : <Sidebar nav={nav} dispatch={dispatch} sessions={sessions} archived={fleetView.archived} projects={treeProjects} order={order} projectIdOf={projectIdOf} filing={filing}

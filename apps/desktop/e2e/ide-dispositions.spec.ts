@@ -138,8 +138,8 @@ for (const theme of ['dark', 'light'] as const) {
     const pal = page.getByRole('dialog', { name: 'Palette' });
     await expect(pal).toBeVisible();
     await page.keyboard.type('>openrig');
-    // « Lancer un rig… » aside, the seven sections of the OpenRig page, Missions first (#162).
-    await expect(pal.getByRole('option')).toHaveCount(7);
+    // « Lancer un rig… » aside, the four sections of the OpenRig page, Missions first (#162, #164).
+    await expect(pal.getByRole('option')).toHaveCount(4);
     let p = await box(pal);
     await page.screenshot({ path: shot(`lot10-${theme}-5-palette-openrig.png`), clip: { x: p.x - 8, y: p.y - 8, width: p.width + 16, height: p.height + 16 } });
     await page.getByRole('combobox', { name: 'Palette' }).fill('>dispo');

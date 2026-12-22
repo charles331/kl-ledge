@@ -4,14 +4,14 @@ import type { Overview } from './overview';
 export type View = 'atelier';
 /** 'all', 'none' (Sans projet) or a project id. */
 export type ProjectFilter = string;
-export type SectionId = 'general' | 'workspace' | 'appearance' | 'island' | 'notifications' | 'sounds' | 'dictation' | 'machines' | 'mobile' | 'projects' | 'notes' | 'shortcuts' | 'about';
-export const SECTIONS: readonly SectionId[] = ['general', 'workspace', 'appearance', 'island', 'notifications', 'sounds', 'dictation', 'machines', 'mobile', 'projects', 'notes', 'shortcuts', 'about'];
+export type SectionId = 'general' | 'workspace' | 'appearance' | 'island' | 'notifications' | 'sounds' | 'dictation' | 'machines' | 'openrig' | 'mobile' | 'projects' | 'notes' | 'shortcuts' | 'about';
+export const SECTIONS: readonly SectionId[] = ['general', 'workspace', 'appearance', 'island', 'notifications', 'sounds', 'dictation', 'machines', 'openrig', 'mobile', 'projects', 'notes', 'shortcuts', 'about'];
 /** A dialog of the OpenRig page to open on arrival (docs/mockups/ledge-sidebar-tidy.html): the rig launch form, or a running rig's seats. */
 export type OpenRigOpen = { launch: true } | { reseat: string };
 
-/** The OpenRig page's sections, Missions first and by default (#162): the IDE's page has all seven; the older page draws its rigs for
- *  anything that is not `roles`. */
-export const OPENRIG_SECTIONS = ['missions', 'overview', 'rigs', 'roles', 'machines', 'daemon', 'output'] as const;
+/** The OpenRig page's sections, Missions first and by default (#162): the IDE's page has all four (#164); the older page draws its rigs
+ *  for anything that is not `roles`. */
+export const OPENRIG_SECTIONS = ['missions', 'rigs', 'roles', 'infrastructure'] as const;
 export type OpenRigSection = (typeof OPENRIG_SECTIONS)[number];
 
 /** What the front tab of the IDE is about, for what reads it (the shell's session state, the keys): the Atelier (`overview`),
@@ -95,7 +95,9 @@ export function navReducer(s: NavState, a: NavAction): NavState {
       const b = baseOf(place);
       const prev = b.kind === 'openrig' ? b : undefined;
       const machine = a.machine ?? prev?.machine;
-      const section = a.section ?? (a.role !== undefined ? 'roles' : prev?.section);
+      // A section this version does not have (an older id) is the page's home rather than an empty body.
+      const asked = a.section !== undefined && !OPENRIG_SECTIONS.includes(a.section) ? 'missions' : a.section;
+      const section = asked ?? (a.role !== undefined ? 'roles' : prev?.section);
       // A role belongs to its machine: another machine opens on its list. Naming a role names its lens too.
       const same = prev !== undefined && machine === prev.machine;
       const role = a.role ?? (same ? prev.role : undefined);

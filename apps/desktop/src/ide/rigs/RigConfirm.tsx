@@ -10,10 +10,11 @@ import '../../styles/ide-rigs.css';
 /** The confirmation of a stop or restart: what it interrupts, the commands it runs. Escape closes it here and goes no further. */
 export interface RigConfirmProps {
   action: OpenRigAction; state: OpenRigState; sessions: readonly Session[]; machine: string; label: string;
+  /** What the daemon's stop interrupts: its seats keep running in tmux, so these are said instead of the work that would stop. */ cuts?: readonly string[];
   onConfirm(): void; onCancel(): void;
 }
 
-export function RigConfirm({ action, state, sessions, machine, label, onConfirm, onCancel }: RigConfirmProps): JSX.Element {
+export function RigConfirm({ action, state, sessions, machine, label, cuts, onConfirm, onCancel }: RigConfirmProps): JSX.Element {
   const { t } = useI18n();
   const c = t.openrig.confirm, v = t.ide.rigsView;
   const target = targetOf(action);
@@ -22,11 +23,16 @@ export function RigConfirm({ action, state, sessions, machine, label, onConfirm,
   const title = (restart ? c.restartTitle : c.title)(w, label);
   return (
     // Escape here only closes the confirmation: it goes no further, so neither the window's navigation nor an outer layer sees it.
-    <div className="ide-rigs-conf" role="group" aria-label={title} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
+    <div className="ide-rigs-conf" data-does={restart ? 'restart' : 'stop'} role="group" aria-label={title} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
       <b>{title}</b>
-      <span>{c.working(working.length)}</span>
-      {working.length > 0 && <span className="ide-rigs-seats">{working.join(', ')}</span>}
-      {restart && <p>{c.restartNote}</p>}
+      {cuts ? <>
+        <span>{c.continues(state.rigs.reduce((n, r) => n + r.running, 0))}</span>
+        <ul>{cuts.map(x => <li key={x}>{x}</li>)}</ul>
+      </> : <>
+        <span>{c.working(working.length)}</span>
+        {working.length > 0 && <span className="ide-rigs-seats">{working.join(', ')}</span>}
+        {restart && <p>{c.restartNote}</p>}
+      </>}
       {commands.map(cmd => <code key={cmd}>{cmd}</code>)}
       <div className="ide-rigs-go">
         <button type="button" className="pri" onClick={onConfirm}>{restart ? v.confirmRestart : v.confirmStop}</button>

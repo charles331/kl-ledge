@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ServerMessageSchema, type Session } from '@ledge/protocol';
 import { sessionKey } from '../src/auth.js';
-import { createIssue, issueBody, logExcerpt, NEW_ISSUE_URL_MAX, newIssueUrl, scrub } from '../src/daemon/report.js';
+import { createIssue, issueBody, logExcerpt, NEW_ISSUE_URL_MAX, newIssueUrl, scrub, systemKind } from '../src/daemon/report.js';
 import { reportArgs, reporterOf, REPORT_USAGE } from '../src/cli/report.js';
 import { parseLedgeCommand } from '../src/cli/send.js';
 import { Store } from '../src/daemon/store.js';
@@ -33,6 +33,13 @@ describe('what a report carries (no secret, no home)', () => {
     expect(x.split('\n')[0]).toBe('line 30 ~/a');
     expect(x).not.toContain(home);
     expect(await logExcerpt(join(home, 'nope.log'), home)).toBe('');
+  });
+  it('names the system from the kernel and the OS, without their versions', () => {
+    expect(systemKind('6.6.114.1-microsoft-standard-WSL2', 'Linux')).toBe('wsl2');
+    expect(systemKind('6.8.0-generic', 'Linux')).toBe('linux');
+    expect(systemKind('25.0.0', 'Darwin')).toBe('macos');
+    expect(systemKind('10.0.26100', 'Windows_NT')).toBe('windows');
+    expect(systemKind('14.1', 'FreeBSD')).toBe('other');
   });
   it('the body: the sections written, the items kept, the excerpt fenced, who reported it', () => {
     const b = issueBody({ happened: 'Ça plante', expected: 'Que ça marche', repro: '  ' }, [{ key: 'daemon', value: '0.61.0' }, { key: 'tool', value: 'claude' }], 'x ``` y', 'Otto');

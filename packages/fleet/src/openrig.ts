@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalSt
 import { RIG_QUEUE_REFRESH_MS, RIG_ROW_REFRESH_MS } from '@ledge/protocol';
 import type { RigRow, OpenRigAction, OpenRigDone, OpenRigLaunched, OpenRigReseated, OpenRigRoleDuplicated, OpenRigRoleWritten, OpenRigRoleFileContent, OpenRigState, RigGraph, RigLaunch, RigSeatPermission, RigSnapshot, RigSpec, RoleDetail, RoleSummary } from '@ledge/protocol';
 import type { DaemonClient } from './client';
+import { up } from './openrigInfra';
 
 /** How often a screen that shows a machine's OpenRig asks it again. */
 export const OPENRIG_POLL_MS = 5_000;
@@ -27,6 +28,9 @@ let next = 0;
 export const OPENRIG_IDLE_POLL_MS = 60_000;
 /** A read this recent is not repeated for a new reader or a window focus. */
 const FRESH_MS = 2_000;
+/** How long a start, stop or restart of OpenRig that ended well is still held under way without a state that shows it: the time the
+ *  daemon gives itself to read that state (`rig status`, then `rig ps`, 15 s each). */
+export const SETTLE_MS = 30_000;
 
 type Seen = { state: OpenRigState | null; error?: 'offline' | 'outdated' };
 const UNSEEN: Seen = { state: null };
@@ -142,6 +146,70 @@ function reread(client: DaemonClient, machine: string): void {
   if (e) ask(client, machine, e);
 }
 
+/** The action a machine runs for any screen of this client (until its effect shows, see `follow`), and how the last one ended (its own
+ *  object each time). */
+export interface OpenRigActivity { running: OpenRigAction | null; ended: OpenRigDone | null }
+const QUIET: OpenRigActivity = { running: null, ended: null };
+const activities = new WeakMap<DaemonClient, { of: Map<string, OpenRigActivity>; listeners: Set<() => void> }>();
+const activitiesOf = (client: DaemonClient) => {
+  let a = activities.get(client);
+  if (!a) { a = { of: new Map(), listeners: new Set() }; activities.set(client, a); }
+  return a;
+};
+function setActivity(client: DaemonClient, machine: string, change: (a: OpenRigActivity) => OpenRigActivity): void {
+  const { of, listeners } = activitiesOf(client);
+  of.set(machine, change(of.get(machine) ?? QUIET));
+  listeners.forEach(l => l());
+}
+/** Whether the state shows what the action brings; true for an action whose end says it all. */
+function shows(action: OpenRigAction, { state, error }: Seen): boolean {
+  if (error !== undefined || state?.installed === false) return true;
+  switch (action.kind) {
+    case 'daemon.start': case 'daemon.restart': return state?.daemon.state === 'running';
+    case 'daemon.stop': return state !== null && state.daemon.state !== 'running';
+    default: return true;
+  }
+}
+/**
+ * Follows an action for the client and its machine, whatever becomes of the view that asked. The daemon tells the action's end first
+ * and the state it leaves after, so a start, stop or restart that ended well stays under way until a state shows it: in between, the
+ * known state is the one from before. A restart starts from the state it brings, so only one that comes after its end counts. That
+ * wait is bounded: a failure, a machine that no longer answers or a lost connection ends it at once, and `SETTLE_MS` does when no
+ * state comes or it still says otherwise; the machine is then read again, and its word taken.
+ */
+function follow(client: DaemonClient, machine: string, action: OpenRigAction, requestId: string): void {
+  const offs: Array<() => void> = [];
+  const over = () => {
+    offs.splice(0).forEach(off => off());
+    setActivity(client, machine, a => (a.running === action ? { ...a, running: null } : a));
+  };
+  // The daemon refuses a second action while one runs (`busy`): the first stays the one that runs.
+  setActivity(client, machine, a => ({ ...a, running: a.running ?? action }));
+  const lost = () => { if (!up(client, machine)) over(); };
+  offs.push(client.onStatus?.(lost) ?? (() => {}), client.fleet?.subscribe(lost) ?? (() => {}));
+  const offDone = client.onMessage(d => {
+    if (d.type !== 'openrig.done' || d.requestId !== requestId) return;
+    offDone();
+    setActivity(client, machine, a => ({ ...a, ended: d }));
+    // Each message gives a new object: the same one is the state from before the end.
+    const before = seenOf(client, machine);
+    reread(client, machine);
+    const settled = () => { const seen = seenOf(client, machine); return (action.kind !== 'daemon.restart' || seen !== before) && shows(action, seen); };
+    if (!d.ok || settled()) { over(); return; }
+    // A reader of the shared state, so that it is read even when every view has gone.
+    offs.push(subscribe(client, machine, OPENRIG_IDLE_POLL_MS, () => { if (settled()) over(); }));
+    const timer = setTimeout(() => { over(); reread(client, machine); }, SETTLE_MS);
+    offs.push(() => clearTimeout(timer));
+  });
+  offs.push(offDone);
+}
+/** `pending` and `last` of `useOpenRig` are one screen's own; this is what every screen of the client sees, so that two of them (the
+ *  menu, a page) say the same thing of an action only one of them started. */
+export function useOpenRigActivity(client: DaemonClient, machine: string): OpenRigActivity {
+  const sub = useCallback((l: () => void) => { const { listeners } = activitiesOf(client); listeners.add(l); return () => { listeners.delete(l); }; }, [client]);
+  return useSyncExternalStore(sub, () => activities.get(client)?.of.get(machine) ?? QUIET);
+}
+
 /**
  * A machine's OpenRig, read every `pollMs` while the screen is shown (`machine` null: nothing is asked), through the read every
  * screen of the client shares, and the actions run on it. An action's end reads the machine again.
@@ -171,7 +239,8 @@ export function useOpenRig(client: DaemonClient, machine: string | null, pollMs 
     const requestId = `openrig-act-${++next}`;
     setPending(action); setLast(null);
     return new Promise<OpenRigDone>(resolve => {
-      waiting.current.set(requestId, d => { setPending(p => (p === action ? null : p)); setLast(d); if (d.error !== 'cancelled') reread(client, machine); resolve(d); });
+      waiting.current.set(requestId, d => { setPending(p => (p === action ? null : p)); setLast(d); resolve(d); });
+      follow(client, machine, action, requestId);
       client.send({ type: 'openrig.act', requestId, action, machineId: machine });
     });
   }, [client, machine]);

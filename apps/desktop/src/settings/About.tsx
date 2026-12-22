@@ -12,6 +12,7 @@ import { installedNotes, releaseUrl } from '../update/notes';
 import { useUpdate } from '../update/store';
 import { openWhatsNew } from '../update/whatsNewView';
 import { openUrl } from '../tauri/bridge';
+import { isNoWslBuild } from '../native/state';
 import { WHATS_UP_RELEASES } from '../whats-up/releases';
 import { installedWhatsUp } from '../whats-up/seen';
 import { WHATS_UP_PLAY } from '../whats-up/WhatsUp';
@@ -59,7 +60,7 @@ export function About({ ctx }: { ctx: SettingsContext }): JSX.Element {
       </Card>
       <Card title={c.versions} hint={late.length > 0 ? <span className="set-warn">{c.behind(late.map(m => m.label))}</span> : undefined}>
         <dl className="version-list">
-          <div><dt>{c.app}</dt><dd className="mono">{update.app ?? c.unknown}</dd></div>
+          <div><dt>{isNoWslBuild() ? `${c.app} · ${t.native.build}` : c.app}</dt><dd className="mono">{update.app ?? c.unknown}</dd></div>
           {ctx.machines.map(m => {
             const v = versionOf(m);
             return (

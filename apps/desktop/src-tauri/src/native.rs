@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use ledge_native::native::{self, Mode};
+use ledge_native::native::{self, InstallKind, Mode};
 use ledge_native::supervisor::{DaemonState, Supervisor};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -59,10 +59,18 @@ pub fn start(app: &AppHandle) {
     #[cfg(windows)]
     {
         let resources = app.path().resource_dir().ok();
-        let runtime = native::runtime(&env, resources.as_deref(), &|p| p.is_file());
+        let source = native::runtime_source(&env, resources.as_deref(), &|p| p.is_file());
+        // The installer's runtime runs from its copy in Desktop's local app data (`%LOCALAPPDATA%\<identifier>`), which a
+        // roaming profile does not carry.
+        let root = app
+            .path()
+            .app_local_data_dir()
+            .ok()
+            .map(|d| d.join("runtime"));
         let emitter = app.clone();
         let ops = ledge_native::supervisor::windows_ops(
-            runtime,
+            source,
+            root,
             home,
             n.port,
             Box::new(move |s| {
@@ -77,18 +85,28 @@ pub fn start(app: &AppHandle) {
     let _ = home;
 }
 
+/// Which installer this Desktop came from (`native::install_kind`), from its resources.
+pub fn install_kind(app: &AppHandle) -> InstallKind {
+    let resources = app.path().resource_dir().ok();
+    native::install_kind(resources.as_deref(), &|p| p.is_file())
+}
+
 #[derive(Serialize)]
 pub struct NativeInfo {
     mode: &'static str,
     port: u16,
+    /// `standard` or `no-wsl`, in either mode: what À propos says, and what tells a normal install on a PC without WSL
+    /// (native mode, no runtime) from a broken one.
+    kind: &'static str,
 }
 
-/// The mode and the daemon's port, read once by the page before its first render.
+/// The mode, the daemon's port and the install's kind, read once by the page before its first render.
 #[tauri::command]
-pub fn native_info(n: tauri::State<Native>) -> NativeInfo {
+pub fn native_info(app: AppHandle, n: tauri::State<Native>) -> NativeInfo {
     NativeInfo {
         mode: n.mode.as_str(),
         port: n.port,
+        kind: install_kind(&app).as_str(),
     }
 }
 
@@ -176,7 +194,7 @@ mod tests {
         assert_eq!(token(&none), serde_json::json!({ "kind": "unavailable" }));
         assert_eq!(
             native_info_of(&none),
-            serde_json::json!({ "mode": "native", "port": 47831 })
+            serde_json::json!({ "mode": "native", "port": 47831, "kind": "no-wsl" })
         );
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -185,6 +203,7 @@ mod tests {
         serde_json::to_value(NativeInfo {
             mode: n.mode.as_str(),
             port: n.port,
+            kind: InstallKind::NoWsl.as_str(),
         })
         .unwrap()
     }

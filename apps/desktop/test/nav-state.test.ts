@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { Projects, Session } from '@ledge/protocol';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
-import { initialNav, navReducer, reconcile, SECTIONS, type NavState } from '../src/nav/state';
+import { OPENRIG_SECTIONS, initialNav, navReducer, reconcile, SECTIONS, type NavState } from '../src/nav/state';
 import { loadOverview, saveOverview, type Overview } from '../src/nav/overview';
 
 const o: Overview = { view: 'atelier', helpers: true, paused: false };
@@ -50,6 +50,16 @@ describe('nav state', () => {
     const s = navReducer(s0, { type: 'open', id: 'local:otto', helper: 'gone' });
     expect(reconcile(s, [fakeSession('local:otto')], null)).toBe(s);
     expect(reconcile(s, [], null).place).toEqual({ kind: 'overview', view: 'atelier', project: 'all' });
+  });
+  it('the OpenRig menu has four sections; Settings has « OpenRig » after « Machines »', () => {
+    expect(OPENRIG_SECTIONS).toEqual(['missions', 'rigs', 'roles', 'infrastructure']);
+    expect(SECTIONS[SECTIONS.indexOf('machines') + 1]).toBe('openrig');
+  });
+  it('a section the page does not have (an older id) falls back to Missions', () => {
+    const t0 = navReducer(initialNav(o), { type: 'openrig', section: 'infrastructure' });
+    for (const old of ['overview', 'daemon', 'machines', 'output']) {
+      expect(navReducer(t0, { type: 'openrig', section: old as 'missions' }).place).toMatchObject({ section: 'missions' });
+    }
   });
   it('settings remember where they were opened from; a section change keeps it', () => {
     const inSession = navReducer(s0, { type: 'open', id: 'local:otto' });
@@ -110,10 +120,10 @@ describe('nav state', () => {
 
 describe('the OpenRig page sections travel in the navigation', () => {
   it('keeps every section, and the one shown before', () => {
-    const t0 = navReducer(s0, { type: 'openrig', machine: 'local', section: 'daemon' });
-    expect(t0.place).toMatchObject({ kind: 'openrig', machine: 'local', section: 'daemon' });
-    expect(navReducer(t0, { type: 'openrig' }).place).toMatchObject({ section: 'daemon' });
-    expect(navReducer(t0, { type: 'openrig', section: 'overview' }).place).toMatchObject({ section: 'overview' });
+    const t0 = navReducer(s0, { type: 'openrig', machine: 'local', section: 'infrastructure' });
+    expect(t0.place).toMatchObject({ kind: 'openrig', machine: 'local', section: 'infrastructure' });
+    expect(navReducer(t0, { type: 'openrig' }).place).toMatchObject({ section: 'infrastructure' });
+    expect(navReducer(t0, { type: 'openrig', section: 'missions' }).place).toMatchObject({ section: 'missions' });
     expect(navReducer(t0, { type: 'openrig', section: 'roles' }).place).toMatchObject({ section: 'roles' });
   });
 });

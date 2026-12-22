@@ -41,7 +41,7 @@ test('the Rigs button opens the OpenRig menu; its Rigs section shows the kernel 
   await rigsButton(page).click();
   await expect(view(page)).toBeVisible();
   await expect(view(page).getByRole('button', { name: 'Restart the daemon' })).toBeVisible();
-  await expect(nav(page).getByRole('button')).toHaveText([/^Missions/, /^Overview/, /^Rigs/, /^Roles/, /^Machines/, /^Daemon/, /^Output/]);
+  await expect(nav(page).getByRole('button')).toHaveText([/^Missions/, /^Rigs/, /^Roles/, /^Infrastructure/]);
   await expect(view(page).getByRole('button', { name: 'Launch a rig…' })).toBeVisible();
   await expect(rigsButton(page).locator('.ide-badge')).toHaveCount(0);
 
