@@ -220,7 +220,7 @@ L'onglet porte le logo de l'agent, son nom et une pastille d'état ; il est soul
 - **Le fil :** les échanges, et une demande épinglée au-dessus de la réponse : « Autoriser » ou « Refuser » (`Y`/`N`), « Toujours autoriser pour cette session » ou « … dans ce projet » ; un plan s'approuve ou continue ; une question se répond par une option ou par un texte libre.
 - **La réponse :** un champ sur plusieurs lignes (Entrée envoie, Maj+Entrée passe à la ligne).
 - **L'aparté (`/btw <question>`, Claude Code seulement) :** une question posée à l'agent sans interrompre son travail ; il répond avec le contexte de la session, dans une carte sous le fil, hors du fil (rien n'entre dans la conversation). Ledge tape `/btw` dans le terminal de l'agent, sur un prompt vide, attend la réponse entière, la copie depuis le panneau de Claude Code et le referme. Il refuse quand un texte non envoyé est dans le prompt de l'agent ou qu'une demande attend une réponse ; si le panneau ne vient pas ou que la copie ne se lit pas, la carte renvoie à la vue Terminal. Cette copie passe aussi par le presse-papiers : si la session est ouverte au même moment dans un vrai terminal (`ledge attach`, Windows Terminal), son presse-papiers prend la réponse de l'aparté. La vue Terminal de Ledge Desktop n'est pas concernée, et Ledge efface la copie que tmux en garde.
-- **La dictée :** le micro à côté du bouton d'envoi ouvre la saisie vocale de Windows (Win+H) dans le champ, qui garde le focus ; un second clic, Win+H ou la fenêtre de Windows l'arrêtent. Ledge ne sait pas si elle écoute : c'est la fenêtre de Windows qui le montre, et qui dit quand la saisie vocale est désactivée. Hors de Ledge Desktop, la dictée n'est pas disponible.
+- **La dictée :** la voix est transcrite par Whisper sur ce PC, une fois la dictée activée dans Réglages › Dictée. On parle en maintenant `Ctrl+Espace` (la touche se change dans Réglages) ou le micro à côté du bouton d'envoi ; un clic sur le micro écoute jusqu'au clic suivant. Le texte s'écrit dans le champ presque en direct, plus pâle ce que Whisper peut encore corriger ; Échap annule, Entrée arrête et envoie le texte final, et `Ctrl+Z` retire toute la dictée d'un coup. Le micro grisé mène à Réglages › Dictée (dictée désactivée ou modèle absent) ; s'il est bloqué par Windows ou absent, une note au-dessus du champ le dit. La dictée marche dans le champ de réponse et le premier message de « Nouvelle session », jamais dans un terminal ; hors de Ledge Desktop, elle n'est pas disponible.
 - **Le terminal :** `` Ctrl+` `` ou le menu de l'onglet bascule sur le tmux de l'agent, où l'on peut taper.
 - **La barre du bas :** le modèle (un clic en change), le contexte, la branche, le projet, la puce de sa MR ou PR, « Interrompre » pendant le travail et, tout à droite, `+N −N`, qui ouvre ses modifications à côté.
 - **Le menu « Gérer la session »** (clic droit dans l'explorateur) : « Renommer » (ou F2 : un champ s'ouvre sur place, dans l'explorateur, pour donner à la session un surnom affiché devant son nom, « KB Projet 1 (Otto) » ; la session garde son nom, son adresse pour les autres sessions ; Entrée garde le surnom, un champ vidé le retire, Échap annule), « Ranger dans… », « Terminer la session », « Archiver », « Supprimer… ». Quand le contexte de l'agent approche de sa limite, Ledge propose de passer le relais à une session neuve.
@@ -342,6 +342,10 @@ Photo de profil, thème (Galet clair, Signal sombre), couleur d'accent, échelle
 
 Marche ou arrêt, volume et bouton de test, catégories de sons, « Seulement quand le terminal est derrière ».
 
+##### Dictée (`dictation`)
+
+La dictée locale : la voix est transcrite par Whisper sur ce PC, rien n'est enregistré ni envoyé. Désactivée par défaut ; l'activer demande de choisir le modèle (Précis, 1,6 Go, recommandé, ou Léger, 490 Mo) et le télécharge une fois dans `%LOCALAPPDATA%\Ledge\models` (Pause, Annuler, Réessayer). Prête, elle se règle : changer ou supprimer le modèle, carte graphique ou processeur, la touche à maintenir pour parler (`Ctrl+Espace` par défaut), le clic sur le micro (marche / arrêt ou maintenir), la langue, le micro et son niveau, « Envoyer en relâchant », et le vocabulaire à bien écrire. La dictée marche dans le champ de réponse et le champ de lancement, jamais dans un terminal. Y renvoyer l'utilisateur quand le micro du champ est grisé ou dit que le modèle manque.
+
 ##### Machines (`machines`)
 
 La machine locale (WSL) et les serveurs SSH : « Ajouter une machine » (un alias `Host` de `~/.ssh/config`), Tester, Modifier, Retirer. Y renvoyer l'utilisateur pour suivre des agents sur un serveur.
@@ -380,6 +384,7 @@ S'ouvre par `?`. Liste complète des raccourcis.
 
 S'ouvre par `N`, `Ctrl+Alt+N` partout dans Windows, le + d'un groupe, « Nouvelle session » d'un groupe vide, le menu d'un projet ou la palette. `Ctrl+Entrée` lance, Échap ferme.
 - **Champs :** projet, où travailler (une nouvelle branche dans un worktree, ou le dossier du projet), agent (Claude Code, Codex, Cursor Agent, Antigravity CLI, OMP, avec la limite d'usage de son compte quand Ledge la lit ; aucune pour Antigravity CLI), modèle, permissions, premier message, et où ouvrir la session (groupe actif, à droite).
+- **Dictée :** le premier message a le micro et le raccourci du champ de réponse (voir Session › La dictée) ; Échap y annule la dictée sans fermer la fenêtre, et Entrée pendant l'écoute lance la session avec le texte final.
 
 Y renvoyer l'utilisateur pour lancer lui-même une session avec des réglages précis.
 

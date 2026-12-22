@@ -8,6 +8,10 @@
  *   get_autostart / set_autostart { on }   launch at login (null: not offered)
  *   foreground_is_terminal             whether a terminal window is in front (sounds: « only when the terminal is behind »)
  *   set_tray_labels { open, newSession, dnd, quit }   tray entries in the app's language
+ *   voice_status / voice_probe { model } / voice_configure { config } / voice_load / voice_unload / voice_start / voice_stop / voice_cancel / voice_devices / voice_meter { on }   local dictation (Whisper, on this PC)
+ *   voice_meter, voice_download_start and voice_model_delete resolve to Rust's refusal text (or null), as they emit no event for it
+ *   voice_download_start { model } / voice_download_pause / voice_download_cancel / voice_model_delete { model } / open_mic_privacy   the model file and the microphone privacy page
+ *   events `ledge://voice-state|level|partial|final|download`   dictation progress, level meter, partial and final text, model download
  *   plugin notification                Windows toasts (spec §10)
  *   event `ledge://tray` { action }    tray menu action
  *   take_open_target / event `ledge://open`   what the island asked to open (`--open`), taken once
@@ -19,6 +23,7 @@
  */
 import { listen } from '@tauri-apps/api/event';
 import type { NativeShell, PtyEvents, PtyHandle } from '../term/backend';
+import type { DeviceInfo, ModelId, VoiceConfig, VoiceDownload, VoiceFinal, VoicePartial, VoiceProbe, VoiceStateEvent, VoiceStatus } from '../voice/types';
 import type { ShellsAvailable } from '../term/shells';
 import { createTokenSource, type TokenRead, type TokenSource } from '@ledge/fleet';
 
@@ -50,14 +55,106 @@ export async function focusTerminal(title: string): Promise<boolean> {
   return invoke<boolean>('focus_terminal', { title }).catch(() => false);
 }
 
-/** Whether Windows' voice typing can be opened from here: only inside Ledge Desktop (#39, #41). */
-export const canVoiceType = (): boolean => isTauri();
+/** Whether local dictation can be asked of the shell: only inside Ledge Desktop (the shell says if the build has an engine). */
+export const voiceAvailable = (): boolean => isTauri();
 
-/** Opens or closes Windows' voice typing in the focused field (Win+H, Tauri's `voice_typing`): one call toggles it, and Windows
- *  never says whether it listens. True once the keys went; false outside Ledge Desktop or off Windows. */
-export async function voiceTyping(): Promise<boolean> {
-  if (!isTauri()) return false;
-  return invoke<boolean>('voice_typing').catch(() => false);
+/** Events the shell emits as `ledge://voice-<key>`. */
+export interface VoiceEvents {
+  state: VoiceStateEvent;
+  level: { rms: number };
+  partial: VoicePartial;
+  final: VoiceFinal;
+  download: VoiceDownload;
+}
+
+export async function voiceStatus(): Promise<VoiceStatus | null> {
+  if (!isTauri()) return null;
+  return invoke<VoiceStatus>('voice_status').catch(() => null);
+}
+
+export async function voiceProbe(model: ModelId): Promise<VoiceProbe | null> {
+  if (!isTauri()) return null;
+  return invoke<VoiceProbe>('voice_probe', { model }).catch(() => null);
+}
+
+/** Mirrors the dictation prefs to Rust. */
+export function voiceConfigure(config: VoiceConfig): void {
+  if (!isTauri()) return;
+  void invoke('voice_configure', { config }).catch(() => {});
+}
+
+/** Loads the model; progress and failures come back as `state` events. */
+export function voiceLoad(): void {
+  if (!isTauri()) return;
+  void invoke('voice_load').catch(() => {});
+}
+
+/** Unloads the model; resolves once the shell has let go of it (Settings waits for that before deleting the file). */
+export async function voiceUnload(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke('voice_unload').catch(() => {});
+}
+
+/** Starts a dictation; resolves to the session id its events carry, or null when the shell refused (an error event says why). */
+export async function voiceStart(): Promise<number | null> {
+  if (!isTauri()) return null;
+  return invoke<number | null>('voice_start').catch(() => null);
+}
+
+export function voiceStop(): void {
+  if (!isTauri()) return;
+  void invoke('voice_stop').catch(() => {});
+}
+
+export function voiceCancel(): void {
+  if (!isTauri()) return;
+  void invoke('voice_cancel').catch(() => {});
+}
+
+export async function voiceDevices(): Promise<DeviceInfo[]> {
+  if (!isTauri()) return [];
+  return invoke<DeviceInfo[]>('voice_devices').catch(() => []);
+}
+
+/** The text Rust refused with (a rejected invoke arrives as a string), or `null` on success and outside Tauri. */
+const refusal = (e: unknown): string => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e));
+
+/** Turns the level meter on or off (the settings' microphone test). Resolves to why it refused (`mic-blocked`, `no-device`,
+ *  `dictation is off`; no state event follows), `null` when it worked. */
+export async function voiceMeter(on: boolean): Promise<string | null> {
+  if (!isTauri()) return null;
+  return invoke('voice_meter', { on }).then(() => null, refusal);
+}
+
+/** Opens Windows' microphone privacy settings. */
+export function openMicPrivacy(): void {
+  if (!isTauri()) return;
+  void invoke('open_mic_privacy').catch(() => {});
+}
+
+/** Starts, pauses or cancels the model download; a cancel emits no event, so the caller refreshes `voiceStatus`. Resolves to
+ *  why Rust refused (`another download is running`), `null` otherwise. */
+export async function voiceDownload(action: 'start' | 'pause' | 'cancel', model?: ModelId): Promise<string | null> {
+  if (!isTauri()) return null;
+  if (action === 'start') return model ? invoke('voice_download_start', { model }).then(() => null, refusal) : null;
+  return invoke(action === 'pause' ? 'voice_download_pause' : 'voice_download_cancel').then(() => null, refusal);
+}
+
+/** Deletes a downloaded model; resolves to why Rust refused, `null` on success. */
+export async function voiceDeleteModel(model: ModelId): Promise<string | null> {
+  if (!isTauri()) return null;
+  return invoke('voice_model_delete', { model }).then(() => null, refusal);
+}
+
+/** A dictation event. Never fires outside Tauri; the returned function stops listening, even before the listener is ready. */
+export function onVoice<K extends keyof VoiceEvents>(event: K, cb: (payload: VoiceEvents[K]) => void): () => void {
+  if (!isTauri()) return () => {};
+  let off = () => {}; let disposed = false;
+  void listen<VoiceEvents[K]>(`ledge://voice-${event}`, e => { if (!disposed) cb(e.payload); }).then(un => {
+    off = un;
+    if (disposed) un();
+  }).catch(() => {});
+  return () => { disposed = true; off(); };
 }
 
 /** Opens a new Windows Terminal tab titled `title` running `command` inside WSL. True once the tab was spawned. */

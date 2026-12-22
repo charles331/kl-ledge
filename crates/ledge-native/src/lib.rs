@@ -6,5 +6,4 @@ pub mod editor;
 pub mod pty;
 pub mod shells;
 pub mod terminal;
-pub mod voice;
 pub mod wsl_keepalive;

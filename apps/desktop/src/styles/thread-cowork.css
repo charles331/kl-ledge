@@ -199,6 +199,40 @@ button.cw-helper { display: flex; align-items: center; gap: 10px; width: 100%; m
 button.cw-mic { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; color: var(--at-ink2); cursor: pointer; }
 button.cw-mic:hover:not(:disabled) { background: var(--at-line); color: var(--at-ink); }
 button.cw-mic:disabled { opacity: .45; cursor: default; }
+/* Local dictation (docs/mockups/voice-dictation, board 5): the mic's states, its tooltip, the listening row, the revisable tail
+   and the notice above the field. */
+button.cw-mic { position: relative; padding: 0; }
+button.cw-mic.off, button.cw-mic.off:hover { opacity: .45; background: transparent; color: var(--at-ink2); }
+button.cw-mic.live, button.cw-mic.live:hover { background: var(--at-coral); color: var(--at-coral-ink); box-shadow: 0 0 0 5px color-mix(in srgb, var(--at-coral) 22%, transparent); }
+button.cw-mic:has(.cw-mic-ring):disabled { opacity: 1; }
+.cw-mic-ring { position: absolute; inset: 0; fill: none; stroke-width: 2; stroke: var(--at-raise); }
+.cw-mic-ring .done { stroke: var(--at-coral); stroke-linecap: round; }
+.cw-mic-wrap { position: relative; display: inline-flex; flex: none; }
+.cw-mic-tip { position: absolute; bottom: 40px; right: -8px; z-index: 20; display: none; white-space: nowrap; padding: 6px 9px; border-radius: 8px; background: var(--at-card); border: 1px solid var(--at-line2); font-size: 12px; line-height: 18px; color: var(--at-ink); }
+/* A bridge over the gap to the button, so the pointer can reach the tooltip's link. */
+.cw-mic-tip::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 10px; }
+.cw-mic-wrap:hover .cw-mic-tip, .cw-mic-wrap:focus-within .cw-mic-tip { display: block; }
+kbd.cw-kbd { font: 500 11px 'Geist Mono', monospace; color: var(--at-ink); background: var(--at-raise); border: 1px solid var(--at-line2); border-bottom-width: 2px; border-radius: 5px !important; padding: 1px 6px; }
+button.cw-tip-link { padding: 0; background: none; border: 0; font: inherit; color: var(--at-coral); cursor: pointer; }
+button.cw-tip-link:hover { color: color-mix(in srgb, var(--at-coral) 75%, var(--at-ink)); text-decoration: underline; }
+.cw-listen { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; overflow: hidden; white-space: nowrap; font-size: 12px; color: var(--at-ink2); }
+.cw-listen-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--at-coral); }
+.cw-listen-time { flex: none; font: 500 12px 'Geist Mono', monospace; color: var(--at-ink); font-variant-numeric: tabular-nums; }
+.cw-wave { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 18px; }
+.cw-wave i { display: block; width: 3px; border-radius: 2px; background: var(--at-coral); transition: height .12s ease-out; animation: cw-wave .9s ease-in-out infinite alternate; }
+@keyframes cw-wave { from { transform: scaleY(.45); } to { transform: scaleY(1); } }
+.cw-listen-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cw-wave.still i { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { .cw-wave i { animation: none; transition: none; } }
+/* While a partial has a revisable tail, the field's own text is hidden and its copy laid over it shows the tail paler. */
+.session-reply textarea.cw-dictating { color: transparent; caret-color: var(--at-coral); }
+.cw-dict-mirror { position: absolute; margin: 0 !important; overflow: hidden; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; color: var(--at-ink); }
+.cw-tail { color: var(--at-ink2); }
+.cw-notice { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--at-card); border: 1px solid var(--at-line2); font-size: 12.5px; line-height: 18px; color: var(--at-ink); }
+.cw-notice-icon { display: grid; color: var(--warning); }
+.cw-notice-text { flex: 1; min-width: 0; }
+button.cw-notice-btn { flex: none; height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; background: var(--at-raise); color: var(--at-ink); border: 1px solid var(--at-line2); cursor: pointer; }
+button.cw-notice-btn:hover { background: color-mix(in srgb, var(--at-ink) 8%, var(--at-raise)); }
 button.cw-send { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--at-coral); color: var(--at-coral-ink); cursor: pointer; }
 button.cw-send:disabled { background: var(--at-raise); color: var(--at-ink2); cursor: default; }
 button.cw-send.stop { background: var(--at-ink); color: var(--at-pane); }

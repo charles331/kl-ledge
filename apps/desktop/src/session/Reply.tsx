@@ -22,7 +22,11 @@ import type { SessionMemory } from './memory';
 import { SessionModel } from './SessionModel';
 import { SlashMenu, slashOptionId } from './SlashMenu';
 import { isFreeRow, PendingCard, sortOf, type PendingActions } from './PendingCard';
-import { MicButton } from '../voice/MicButton';
+import { ListenRow, MicButton } from '../voice/MicButton';
+import { DictationNotice } from '../voice/DictationNotice';
+import { DictationTail } from '../voice/DictationTail';
+import { useDictation } from '../voice/useDictation';
+import { openMicPrivacy } from '../tauri/bridge';
 import { askAside, useAsking, useTakesAsides } from './asides';
 import { AdoptNote, useAdoptNoteShown } from './AdoptNote';
 
@@ -192,6 +196,20 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
     if (isNote) { if (decisions.decide(session, 'deny', text, restore)) setDraft(''); }
     else sendReply(false);
   };
+  // Local dictation into the field (spec §5.2): the hold shortcut and the mic, only where the field carries the mic (an IDE
+  // tab). A click on the mic starts at the field's caret, and the field takes the focus so the final text lands as one undo
+  // step (spec §5.3).
+  const voice = useDictation(input, { value: draft, setValue: setDraft, onSubmit: submit, disabled: shut || !ide });
+  const focusFirst = (go: () => void) => () => { input.current?.focus(); go(); };
+  const dictation = { ...voice, micClick: focusFirst(voice.micClick), micDown: focusFirst(voice.micDown) };
+  // Every send of the form (the round button, Enter, « keep planning ») waits for the final text while this field dictates:
+  // the partial's tail is never sent, and the field is not emptied under a dictation that goes on.
+  const send = () => { if (!voice.submit()) submit(); };
+  const listening = voice.state === 'listening';
+  const tail = listening ? voice.tailAt : undefined;
+  const openDictationSettings = () => dispatch({ type: 'settings', section: 'dictation' });
+  // Acting on the notice puts it away; the next dictation of this field also does.
+  const actOnNotice = (go: () => void) => () => { voice.dismiss(); go(); };
   // A plan goes back with what to revise; where the harness takes no note, a plain deny (the field is shut).
   const askRevision = (message: string) => {
     if (noteless) decisions.decide(session, 'deny');
@@ -204,7 +222,7 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
     alwaysScope: alwaysScope(session.tool, pending),
     decide: d => { decisions.decide(session, d); },
     ...(sort === 'approval' && offersAutoMode(pending) ? { toAuto: () => { decisions.decide(session, 'accept', undefined, undefined, true); } } : {}),
-    keepPlanning: () => { if (text && !noteless) submit(); else askRevision(tp.revise); },
+    keepPlanning: () => { if (text && !noteless) send(); else askRevision(tp.revise); },
     choose: i => { decisions.reply(session, String(i + 1)); },
     ...(sort === 'question' && !shut ? { writeOwn: () => { input.current?.focus(); } } : {}),
     ...(pending.questions ? { answer: (answers: ReadonlyArray<{ id: string; selected: string[]; text?: string }>, cancel?: boolean) => { decisions.answer(session, answers, cancel); } } : {})
@@ -245,6 +263,7 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
+    if (voice.onKeyDown(e)) return;
     // The « / » list takes ↑↓, Tab and Enter while it shows commands, and Esc while it is open at all.
     if (slashOpen && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setDismissed(draft); return; }
     if (listShown && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && pickable.length > 0) {
@@ -317,14 +336,16 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
             ))}</ul>
           </div>
         )}
-        <form className={cls(pending && 'with-pending', (session.queue?.length ?? 0) > 0 && native && 'under-queue')} onSubmit={e => { e.preventDefault(); submit(); }}
+        {ide && voice.state === 'error' && <DictationNotice error={voice.error} onOpenWindowsSettings={actOnNotice(openMicPrivacy)} onOpenSettings={actOnNotice(openDictationSettings)} />}
+        <form className={cls(pending && 'with-pending', (session.queue?.length ?? 0) > 0 && native && 'under-queue')} onSubmit={e => { e.preventDefault(); send(); }}
           onDragOver={client && !shut ? e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); } : undefined}
           onDrop={client && !shut ? e => { if (e.dataTransfer.files.length === 0) return; e.preventDefault(); images.add([...e.dataTransfer.files]); } : undefined}>
           {slashOpen && <SlashMenu id={listId} state={slash} query={query!} matches={matches} selected={selected} tool={toolName(session.tool)} name={name} onPick={pick} onHover={setSelected} />}
           {withImages && <div className="reply-chips"><AttachmentChips items={images.items} onRemove={images.remove} size={{ w: 72, h: 54 }} removeLabel={t.images.remove} lang={t.time.locale.startsWith('fr') ? 'fr' : 'en'} /></div>}
-          <textarea ref={input} rows={1} data-keep-scroll aria-label={tr.label} placeholder={placeholder} value={draft} disabled={shut}
+          <textarea ref={input} rows={1} data-keep-scroll className={tail ? 'cw-dictating' : undefined} aria-label={tr.label} placeholder={placeholder} value={draft} disabled={shut}
             maxLength={isNote ? NOTE_MAX : undefined} onChange={e => setDraft(e.target.value)} onKeyDown={onKeyDown} onPaste={onPaste}
             {...(slashTool ? { 'aria-autocomplete': 'list' as const, 'aria-expanded': listShown, ...(listShown ? { 'aria-controls': listId } : {}), ...(listShown && selected >= 0 ? { 'aria-activedescendant': slashOptionId(listId, selected) } : {}) } : {})} />
+          {tail && <DictationTail field={input} value={draft} start={tail.start} end={tail.end} />}
           {ghost && !withImages && <div className="slash-ghost" aria-hidden="true"><span className="slash-ghost-typed">{draft}</span><span className="slash-ghost-hint">{ghost}</span></div>}
           {images.error && <span className="reply-hint reply-images-error" role="alert">{images.error}</span>}
           <ModeFailed session={session} />
@@ -332,10 +353,11 @@ export function Reply({ session, helper, asker, since, decisions, memory, memoKe
           {(!ide || reason) && <span className="reply-hint">{hint}</span>}
           {ide ? (
             <div className={cls('cw-tools', btw && 'btw', shell && 'shell')}>
-              {btw ? <span className="cw-btw-note"><b>{t.session.thread.aside.tag}</b>{tr.btwNote(name)}</span>
+              {listening ? <ListenRow dictation={voice} />
+                : btw ? <span className="cw-btw-note"><b>{t.session.thread.aside.tag}</b>{tr.btwNote(name)}</span>
                 : shell ? <span className="cw-btw-note cw-shell-note"><b>{t.session.thread.shell.tag}</b>{tr.shellNote(name)}</span>
                 : <span className="cw-bar-slot">{bar}</span>}
-              <MicButton disabled={shut} />
+              <MicButton dictation={dictation} onOpenSettings={openDictationSettings} disabled={shut} />
               {/* One round button: it sends what is typed; with nothing typed it stops the agent at work (OMP: its own stop, which
                   gives its queue back, also while it waits). */}
               {!text && !withImages && client && ((stoppable && !askCard) || interruptible)

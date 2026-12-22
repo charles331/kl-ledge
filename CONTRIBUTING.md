@@ -121,7 +121,7 @@ A tag with a `-` makes a pre-release (below): same steps, the repository stays a
 - `workflow_dispatch` is a dry run of the repository's version: it builds and checks everything, keeps the installer as
   an artifact for 7 days, and publishes nothing.
 - `pnpm version:set` writes one version into everything that ships: the daemon and the relay on npm, Desktop and the
-  island, both crates and `Cargo.lock`, and the site.
+  island, the three crates and `Cargo.lock`, and the site.
 - The internal packages stay at `0.1.0`: `@ledge/protocol`, `@ledge/fleet`, `@ledge/ui`, `@ledge/seal` and
   `@ledge/mobile`. Each is private, is never published, and ships only inside a released artifact, which carries the
   version. The phone app's `build.json`, for example, takes the daemon's version. Stamping them would change five files

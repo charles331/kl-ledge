@@ -17,6 +17,9 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-global-shortcut = "2"
 ledge-native = { path = "../../../crates/ledge-native" }
+# Dictation: the model catalogue, downloads and listening loop everywhere; Whisper and the microphone (`engine`) on
+# Windows only, so Linux CI builds without the Vulkan SDK.
+ledge-voice = { path = "../../../crates/ledge-voice" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -24,3 +27,4 @@ serde_json = "1"
 windows = { version = "0.58", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 # The `windows` version Tauri's API takes window handles in (`WebviewWindowBuilder::owner_raw`).
 tauri-windows = { package = "windows", version = "0.62", features = ["Win32_Foundation"] }
+ledge-voice = { path = "../../../crates/ledge-voice", features = ["engine"] }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DaemonClient } from '@ledge/fleet';
 import type { ClientMessage, ServerMessage, Session } from '@ledge/protocol';
@@ -11,14 +11,29 @@ import { createSessionMemory } from '../../src/session/memory';
 import { Reply } from '../../src/session/Reply';
 import { Thread } from '../../src/session/Thread';
 import { failAsking, resetAsidesForTests } from '../../src/session/asides';
+import { resetVoiceStoreForTests } from '../../src/voice/store';
+import { resetDictationPrefsForTests, setDictationPrefs } from '../../src/voice/prefs';
+import type { VoiceStatus } from '../../src/voice/types';
 
-// Ledge Desktop or not, and what the voice command was asked.
-const voice = vi.hoisted(() => ({ available: false, calls: 0 }));
-vi.mock('../../src/tauri/bridge', async importOriginal => ({
-  ...(await importOriginal<typeof import('../../src/tauri/bridge')>()),
-  canVoiceType: () => voice.available,
-  voiceTyping: async () => { voice.calls++; return true; }
-}));
+/** The shell's voice side: commands are spies, and events are emitted by the test (`voice`). */
+const bridge = vi.hoisted(() => {
+  const handlers = new Map<string, Set<(p: never) => void>>();
+  return {
+    handlers,
+    voiceStatus: vi.fn(), voiceDownload: vi.fn(), voiceStart: vi.fn(), voiceStop: vi.fn(), voiceCancel: vi.fn(), openMicPrivacy: vi.fn(),
+    onVoice: vi.fn((event: string, cb: (p: never) => void) => {
+      const set = handlers.get(event) ?? new Set();
+      handlers.set(event, set); set.add(cb);
+      return () => { set.delete(cb); };
+    }),
+  };
+});
+vi.mock('../../src/tauri/bridge', async importOriginal => ({ ...(await importOriginal<object>()), ...bridge }));
+const voice = (event: string, payload: unknown) => act(() => { bridge.handlers.get(event)?.forEach(cb => cb(payload as never)); });
+const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+const ready = (over: Partial<VoiceStatus> = {}): VoiceStatus => ({
+  available: true, models: { turbo: true, small: false }, loaded: 'turbo', accel: 'gpu', accelReason: null, download: null, ...over,
+});
 
 /** A client whose local daemon takes asides or not (DaemonInfo.aside). */
 function fakeClient(aside: boolean) {
@@ -38,21 +53,28 @@ function shown(extra: Partial<Session> = {}, { aside = true, thread = false } = 
   const session = fakeSession('otto', { name: 'Otto', cwd: '/w/ledge', state: 'idle', ...extra });
   const decisions = { busy: () => false, reply: vi.fn(() => true), decide: vi.fn(() => true), answer: vi.fn() } as unknown as Decisions;
   const keys = { current: null };
+  dispatch.mockReset();
   render(
     <LangProvider lang="en">
       {thread && <Thread client={env.client} session={session} helper={null} items={[]} xs={[]} now={Date.now()} unread={null} since="" dispatch={() => {}} flash={null}
         onChange={() => {}} onDocument={() => {}} planOpen={null} onPlan={() => {}} convOpen={null} onTerminal={onTerminal} />}
-      <Reply session={session} helper={null} asker="Otto" since="" decisions={decisions} memory={createSessionMemory()} memoKey="otto" notify={() => {}} dispatch={() => {}}
+      <Reply session={session} helper={null} asker="Otto" since="" decisions={decisions} memory={createSessionMemory()} memoKey="otto" notify={() => {}} dispatch={dispatch}
         focusOnArrival={false} keys={keys} onReadPlan={() => {}} client={env.client} modelChip={false} ide bar={<span className="test-bar">Sonnet 5.5 · feat/x</span>} />
     </LangProvider>
   );
   return { ...env, decisions, user: userEvent.setup() };
 }
 const onTerminal = vi.fn();
+const dispatch = vi.fn();
 const field = () => screen.getByRole('textbox', { name: 'Reply to the agent' });
 const row = () => document.querySelector<HTMLElement>('.cw-tools')!;
 
-afterEach(() => { cleanup(); localStorage.clear(); resetAsidesForTests(); onTerminal.mockReset(); voice.available = false; voice.calls = 0; });
+beforeEach(() => {
+  bridge.handlers.clear(); resetVoiceStoreForTests(); resetDictationPrefsForTests();
+  for (const f of [bridge.voiceStart, bridge.voiceStop, bridge.voiceCancel, bridge.openMicPrivacy]) f.mockReset();
+  bridge.voiceStatus.mockResolvedValue(ready());
+});
+afterEach(() => { cleanup(); localStorage.clear(); resetAsidesForTests(); onTerminal.mockReset(); });
 
 describe('the reply field\'s bottom row (#41)', () => {
   it('carries the session bar, the voice and one round button that sends what is typed', async () => {
@@ -98,24 +120,10 @@ describe('the reply field\'s bottom row (#41)', () => {
     expect(field().getAttribute('placeholder')).not.toBe('');
   });
 
-  it('the voice button: outside Ledge Desktop greyed, and says why', () => {
+  it('the voice button: off until dictation is turned on in Settings', async () => {
     shown();
-    const mic = screen.getByRole('button', { name: 'Dictate' });
-    expect(mic).toBeDisabled();
-    expect(mic).toHaveAttribute('title', 'Dictation is only available in Ledge Desktop.');
-  });
-
-  it('the voice button in Ledge Desktop toggles Windows\' voice typing and leaves the focus in the field (Windows writes there)', async () => {
-    voice.available = true;
-    const { user } = shown();
-    const mic = screen.getByRole('button', { name: 'Dictate' });
-    expect(mic).toHaveAttribute('title', 'Dictate (Win+H) · Windows voice typing');
-    await user.click(field());
-    await user.click(mic);
-    expect(voice.calls).toBe(1);
-    expect(field()).toHaveFocus();
-    // No state of its own: Ledge cannot tell whether Windows listens.
-    expect(mic).not.toHaveAttribute('aria-pressed');
+    await flush();
+    expect(screen.getByRole('button', { name: 'Dictation off' })).toBeEnabled();
   });
 });
 
@@ -335,5 +343,256 @@ describe('« ! » with images attached before it (design-ux, row 1ebb69ac)', () 
     await user.keyboard('{Enter}');
     expect(decisions.reply).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'otto' }), '!ls', expect.anything(), expect.objectContaining({ attachments: [] }));
     expect(chips()).toHaveLength(1);
+  });
+});
+
+describe('local dictation in the reply field (docs/mockups/voice-dictation, board 5)', () => {
+  const mic = (name: string | RegExp) => screen.getByRole('button', { name });
+  async function on(status: VoiceStatus = ready()) {
+    setDictationPrefs({ enabled: true });
+    bridge.voiceStatus.mockResolvedValue(status);
+    const env = shown();
+    await flush();
+    return env;
+  }
+
+  it('idle mic shows the shortcut tooltip and keeps focus in the field', async () => {
+    await on();
+    const button = mic('Dictate');
+    const tip = screen.getByRole('tooltip');
+    expect(tip).toHaveTextContent('Dictate · hold Ctrl Space');
+    expect(tip.querySelectorAll('kbd')).toHaveLength(2);
+    expect(button).toHaveAttribute('aria-describedby', tip.id);
+    field().focus();
+    expect(fireEvent.mouseDown(button)).toBe(false);
+    fireEvent.click(button);
+    expect(field()).toHaveFocus();
+    expect(bridge.voiceStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('listening shows the timer, the waveform and the hint', async () => {
+    await on();
+    field().focus();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    expect(bridge.voiceStart).toHaveBeenCalledTimes(1);
+    const stop = mic('Stop dictation');
+    expect(stop).toHaveClass('live');
+    expect(stop).toHaveAttribute('aria-pressed', 'true');
+    const listen = row().querySelector('.cw-listen')!;
+    expect(listen.querySelector('.cw-listen-time')).toHaveTextContent('0:00');
+    expect(listen.querySelectorAll('.cw-wave i')).toHaveLength(18);
+    expect(listen).toHaveTextContent('Release to finish · Esc cancels');
+    // The session bar gives the row up while listening, and comes back after.
+    expect(row().querySelector('.test-bar')).toBeNull();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(row().querySelector('.cw-listen')).toBeNull();
+    expect(row().querySelector('.test-bar')).not.toBeNull();
+    expect(field()).toHaveFocus();
+  });
+
+  it('revisable tail is rendered in secondary ink', async () => {
+    await on();
+    await userEvent.setup().type(field(), 'Bonjour');
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('partial', { stable: 'relance', tail: ' les tests' });
+    expect(field()).toHaveValue('Bonjour relance les tests');
+    expect(field()).toHaveClass('cw-dictating');
+    const mirror = document.querySelector('.cw-dict-mirror')!;
+    expect(mirror.textContent).toBe('Bonjour relance les tests');
+    expect(mirror.querySelector('.cw-tail')!.textContent).toBe(' les tests');
+    voice('partial', { stable: 'relance les tests', tail: '' });
+    expect(document.querySelector('.cw-tail')).toBeNull();
+  });
+
+  it('preparing shows the ring with the percent and is disabled', async () => {
+    await on(ready({ models: { turbo: false, small: false }, loaded: null, download: { model: 'turbo', done: 42, total: 100, bps: 1, state: 'running' } }));
+    const button = mic('Dictation: preparing, 42%');
+    expect(button).toBeDisabled();
+    expect(button.querySelector('.cw-mic-ring')).not.toBeNull();
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Dictation: preparing the model, 42%');
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    expect(bridge.voiceStart).not.toHaveBeenCalled();
+  });
+
+  it('a missing model with no download running says so, greyed, with the way to Settings', async () => {
+    await on(ready({ models: { turbo: false, small: false }, loaded: null }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Model missing · download it in Settings');
+    fireEvent.click(mic('Model missing'));
+    expect(dispatch).toHaveBeenCalledWith({ type: 'settings', section: 'dictation' });
+  });
+
+  it('off mic opens Settings › Dictée', async () => {
+    shown();
+    await flush();
+    const button = mic('Dictation off');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Dictation off · turn it on in Settings');
+    fireEvent.click(button);
+    expect(dispatch).toHaveBeenCalledWith({ type: 'settings', section: 'dictation' });
+    expect(bridge.voiceStart).not.toHaveBeenCalled();
+    dispatch.mockReset();
+    fireEvent.click(screen.getByRole('button', { name: 'turn it on in Settings' }));
+    expect(dispatch).toHaveBeenCalledWith({ type: 'settings', section: 'dictation' });
+  });
+
+  it('blocked notice opens Windows settings', async () => {
+    await on();
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('state', { phase: 'error', error: 'mic-blocked' });
+    const notice = screen.getByRole('status');
+    expect(notice).toHaveTextContent('Windows does not let desktop apps use the microphone.');
+    // The mic is back to idle, to try again.
+    expect(mic('Dictate')).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Windows settings' }));
+    expect(bridge.openMicPrivacy).toHaveBeenCalledTimes(1);
+    // Acted on, the notice goes.
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('a model that fails shows a notice with the way to Settings, never the engine\'s words', async () => {
+    await on();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('state', { phase: 'error', error: 'engine', detail: 'failed to decode' });
+    const notice = screen.getByRole('status');
+    expect(notice).toHaveTextContent('Dictation failed: the model is not responding. If it happens again, delete it and download it again in Settings › Dictation.');
+    expect(notice).not.toHaveTextContent('failed to decode');
+    fireEvent.click(within(notice).getByRole('button', { name: 'Settings › Dictation' }));
+    expect(dispatch).toHaveBeenCalledWith({ type: 'settings', section: 'dictation' });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('a model file gone shows a notice with the way to Settings', async () => {
+    await on();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('state', { phase: 'error', error: 'model-missing' });
+    expect(screen.getByRole('status')).toHaveTextContent('The dictation model cannot be found. Download it again in Settings › Dictation.');
+  });
+
+  it('the notice belongs to the field that tried: an error of another field\'s dictation shows none here', async () => {
+    await on();
+    voice('state', { phase: 'error', error: 'mic-blocked' });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(mic('Dictate')).toBeEnabled();
+  });
+
+  it('a new dictation puts the last one\'s notice away', async () => {
+    await on();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('state', { phase: 'error', error: 'no-device' });
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(row().querySelector('.cw-listen')).not.toBeNull();
+  });
+
+  it('dictating mid-draft greys the dictated tail, not the same word typed further on', async () => {
+    await on();
+    fireEvent.change(field(), { target: { value: 'le chat et le chien' } });
+    field().focus();
+    (field() as HTMLTextAreaElement).setSelectionRange(7, 7);
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('partial', { stable: '', tail: 'le' });
+    expect(field()).toHaveValue('le chat le et le chien');
+    const tail = document.querySelector('.cw-dict-mirror .cw-tail')!;
+    expect(tail.textContent).toBe('le');
+    expect(tail.previousSibling?.textContent).toBe('le chat ');
+    expect(tail.nextSibling?.textContent).toBe(' et le chien');
+  });
+
+  it('Enter while listening ends the dictation and sends the final text, not the partial', async () => {
+    const { decisions } = await on();
+    field().focus();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('partial', { stable: 'relance', tail: ' les' });
+    expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(false);
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    expect(decisions.reply).not.toHaveBeenCalled();
+    expect(field()).toHaveValue('relance les');
+    voice('state', { phase: 'transcribing' });
+    voice('final', { text: 'relance les tests' });
+    await flush();
+    expect(decisions.reply).toHaveBeenCalledWith(expect.objectContaining({ id: 'otto' }), 'relance les tests', expect.any(Function), expect.anything());
+  });
+
+  it('Enter while listening with an empty final sends nothing', async () => {
+    const { decisions } = await on();
+    field().focus();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('partial', { stable: '', tail: 'euh' });
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    voice('state', { phase: 'transcribing' });
+    voice('final', { text: '  ' });
+    await flush();
+    expect(decisions.reply).not.toHaveBeenCalled();
+    expect(field()).toHaveValue('');
+  });
+
+  it('the round send button while listening waits for the final text, sends it once, and leaves the field to it', async () => {
+    const { decisions } = await on();
+    fireEvent.click(mic('Dictate'));
+    voice('partial', { stable: 'relance', tail: ' les' });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    expect(decisions.reply).not.toHaveBeenCalled();
+    expect(field()).toHaveValue('relance les');
+    // A second click while the final pass runs asks nothing more.
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    voice('state', { phase: 'transcribing' });
+    voice('final', { text: 'relance les tests' });
+    voice('state', { phase: 'idle' });
+    await flush();
+    expect(decisions.reply).toHaveBeenCalledTimes(1);
+    expect(decisions.reply).toHaveBeenCalledWith(expect.objectContaining({ id: 'otto' }), 'relance les tests', expect.any(Function), expect.anything());
+    expect(field()).toHaveValue('');
+  });
+
+  it('the round send button while listening with an empty final sends nothing', async () => {
+    const { decisions } = await on();
+    fireEvent.click(mic('Dictate'));
+    voice('partial', { stable: '', tail: 'euh' });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    voice('final', { text: '' });
+    await flush();
+    expect(decisions.reply).not.toHaveBeenCalled();
+    expect(field()).toHaveValue('');
+  });
+
+  it('after a mic click (toggle mode) the hint says to click again; after a hold, to release', async () => {
+    await on();
+    fireEvent.click(mic('Dictate'));
+    expect(row().querySelector('.cw-listen')).toHaveTextContent('Click to finish · Esc cancels');
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    expect(row().querySelector('.cw-listen')).toHaveTextContent('Release to finish · Esc cancels');
+  });
+
+  it('no microphone: the notice says so and its link opens Settings › Dictée', async () => {
+    await on();
+    fireEvent.keyDown(field(), { key: ' ', code: 'Space', ctrlKey: true });
+    voice('state', { phase: 'error', error: 'no-device' });
+    expect(screen.getByRole('status')).toHaveTextContent('No microphone found. Plug one in or choose one in Settings › Dictation.');
+    fireEvent.click(screen.getByRole('button', { name: 'Settings › Dictation' }));
+    expect(dispatch).toHaveBeenCalledWith({ type: 'settings', section: 'dictation' });
+  });
+
+  it('in French: the shortcut\'s keys and the hint as the mockup writes them', async () => {
+    setDictationPrefs({ enabled: true });
+    const env = fakeClient(true);
+    const session = fakeSession('otto', { name: 'Otto', cwd: '/w/ledge', state: 'idle' });
+    const decisions = { busy: () => false, reply: vi.fn(() => true), decide: vi.fn(() => true), answer: vi.fn() } as unknown as Decisions;
+    render(
+      <LangProvider lang="fr">
+        <Reply session={session} helper={null} asker="Otto" since="" decisions={decisions} memory={createSessionMemory()} memoKey="otto" notify={() => {}} dispatch={dispatch}
+          focusOnArrival={false} keys={{ current: null }} onReadPlan={() => {}} client={env.client} modelChip={false} ide />
+      </LangProvider>
+    );
+    await flush();
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Dicter · maintenir Ctrl Espace');
+    const ta = screen.getByRole('textbox');
+    ta.focus();
+    fireEvent.keyDown(ta, { key: ' ', code: 'Space', ctrlKey: true });
+    expect(row().querySelector('.cw-listen')).toHaveTextContent('Relâchez pour finir · Échap annule');
   });
 });

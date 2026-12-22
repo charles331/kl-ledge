@@ -11,6 +11,7 @@ import type { ScanStep } from '../projects/useLedgeScan';
 import type { DraftProblem } from '../settings/machineDrafts';
 import type { SaveOutcome } from '../settings/useMachineEditor';
 import type { DeviceWord } from '../settings/recovery';
+import type { ModelId, VoiceLang } from '../voice/types';
 
 type PlanStatus = PlanDoc['status'];
 
@@ -374,7 +375,7 @@ export const fr = {
       older: 'Démon plus ancien que ce Ledge Desktop ? Mettez-le à jour. Installé avec npm', git: 'Installé depuis un clone git'
     }
   },
-  sections: { general: 'Général', workspace: 'Espace de travail', appearance: 'Apparence', island: 'Île', notifications: 'Notifications', sounds: 'Sons', machines: 'Machines', mobile: 'Accès mobile', projects: 'Projets', notes: 'Notes', shortcuts: 'Raccourcis clavier', about: 'À propos' } as Record<SectionId, string>,
+  sections: { general: 'Général', workspace: 'Espace de travail', appearance: 'Apparence', island: 'Île', notifications: 'Notifications', sounds: 'Sons', dictation: 'Dictée', machines: 'Machines', mobile: 'Accès mobile', projects: 'Projets', notes: 'Notes', shortcuts: 'Raccourcis clavier', about: 'À propos' } as Record<SectionId, string>,
   settings: {
     nav: 'Sections des réglages', back: 'Retour à l’atelier',
     saved: (what: string) => `Réglage enregistré · ${what}`,
@@ -385,6 +386,7 @@ export const fr = {
       island: 'L’île en haut de l’écran : où elle se pose et ce qu’elle signale.',
       notifications: 'Qui vous prévient, et quand vous laisser tranquille.',
       sounds: 'Les signaux sonores de votre équipe.',
+      dictation: 'Dicter vos messages aux agents. La voix est transcrite sur ce PC, rien ne part ailleurs.',
       machines: 'Cette machine et vos serveurs SSH. Une seule liste pour l’île et Ledge Desktop.',
       mobile: 'Piloter vos agents depuis votre téléphone, via le serveur relais. Le contenu est chiffré de bout en bout : le serveur ne peut ni le lire ni le modifier.',
       projects: 'Projets, dépôts et dossiers mémorisés.',
@@ -508,6 +510,91 @@ export const fr = {
       behind: 'Seulement quand le terminal est derrière', behindHint: 'Si Windows Terminal est au premier plan, ou si Ledge montre l’écran de l’agent, vous regardez déjà : pas de son, la bulle s’affiche quand même.',
       behindSaved: (on: boolean): string => (on ? 'Sons seulement terminal derrière' : 'Sons toujours'),
       note: 'Un seul son à la fois, pour l’île et Ledge Desktop ensemble : une rafale de demandes ne joue qu’une fois. Ouvrir, fermer et survoler restent silencieux.'
+    },
+    // Settings › Dictation (docs/mockups/voice-dictation, boards 1 to 4b), approved by the owner on 2026-12-21, with the owner's rulings of
+    // the same day for the states the boards do not draw (failure, pause, verifying, no graphics card, unavailable).
+    dictation: {
+      newPill: 'nouveau',
+      enabled: 'Activer la dictée',
+      offHint: 'Transcrit votre voix avec Whisper, sur ce PC. L’activer télécharge le modèle.',
+      downloadingHint: 'Le modèle se télécharge. La dictée sera prête à la fin.',
+      readyHint: { before: 'Prête. Maintenez', after: 'dans un champ de texte, ou cliquez sur le micro.' },
+      unavailable: 'La dictée n’est pas disponible sur cette version de Ledge.',
+      enabledSaved: (on: boolean): string => (on ? 'Dictée activée' : 'Dictée désactivée'),
+      before: 'Avant d’activer', beforeNote: 'Ce que l’activation va faire sur ce PC.',
+      factDownload: { strong: (size: string) => `Un téléchargement d’environ ${size},`, rest: (name: string) => ` une seule fois : le modèle de transcription Whisper (${name}). Ledge reste utilisable pendant ce temps, et un téléchargement coupé reprend où il s’était arrêté.` },
+      factSpace: { strong: (free: string, drive: string) => `Il restera ${free} libres sur ${drive}.`, before: 'Le modèle est rangé dans', after: 'et se supprime d’ici.' },
+      factGpu: { strong: 'La carte graphique fera le travail :', rest: (gpu: string) => ` ${gpu} détectée (Vulkan). Une phrase est transcrite en moins d’une seconde.` },
+      factCpu: { strong: 'Le processeur fera le travail.', rest: ' Aucune carte graphique Vulkan détectée. Une phrase prend quelques secondes.' },
+      factMic: { strong: 'Windows peut demander l’accès au micro', rest: ' à la première dictée. S’il est refusé, Ledge le dit et ouvre le bon réglage.' },
+      factPrivate: { strong: 'Rien n’est enregistré ni envoyé.', rest: ' L’audio reste en mémoire le temps de la transcription, puis il est effacé.' },
+      offNote: 'Désactivée, le micro du champ de réponse reste visible mais grisé, et un clic dessus mène ici.',
+      models: { turbo: 'Précis', small: 'Léger' } as Record<ModelId, string>,
+      sizes: { turbo: '1,6 Go', small: '490 Mo' } as Record<ModelId, string>,
+      downloadTitle: (pct: number) => `Téléchargement du modèle · ${pct} %`,
+      downloadPaused: (pct: number) => `Téléchargement du modèle · en pause · ${pct} %`,
+      switchTitle: (name: string, pct: number) => `Passage au modèle ${name} · ${pct} %`,
+      switchPaused: (name: string, pct: number) => `Passage au modèle ${name} · en pause · ${pct} %`,
+      downloadFailed: 'Téléchargement du modèle · échec',
+      verifying: 'Vérification du fichier…',
+      progress: (done: string, total: string) => `${done} sur ${total}`,
+      speed: (rate: string) => `${rate}/s`,
+      left: (time: string) => `environ ${time} restantes`,
+      errors: {
+        network: 'La connexion a été coupée. Le téléchargement reprendra où il s’était arrêté.',
+        checksum: 'Le fichier reçu ne correspond pas au modèle attendu. Il a été supprimé.',
+        disk: 'Pas assez de place sur le disque.',
+        engine: 'Le nouveau modèle ne se charge pas. Le modèle actuel reste utilisé : réessayez, ou annulez.'
+      } as Record<'network' | 'checksum' | 'disk' | 'engine', string>,
+      refusals: {
+        busy: 'Un autre téléchargement du modèle se termine. Réessayez dans un instant.',
+        delete: 'Le modèle n’a pas pu être supprimé. Réessayez dans un instant.',
+        other: 'La dictée n’a pas répondu. Réessayez dans un instant.'
+      },
+      engineFailed: 'Le modèle ne se charge pas. Supprimez-le, puis téléchargez-le de nouveau.',
+      pause: 'Pause', resume: 'Reprendre', cancel: 'Annuler', retry: 'Réessayer',
+      progressLabel: 'Téléchargement du modèle',
+      downloadNote: 'Vous pouvez quitter cette page : le micro du champ de réponse montre aussi la progression. Ledge vérifie le fichier une fois téléchargé.',
+      usage: 'Utilisation', usageLater: 'Disponible une fois le modèle prêt.',
+      model: 'Modèle', modelReady: (name: string, file: string, size: string) => `${name} · ${file} · ${size}`,
+      modelStillUsed: (name: string, file: string) => `${name} · ${file} · toujours utilisé en attendant`,
+      switchNote: (next: string, current: string, size: string) => `Une fois le modèle ${next} vérifié, Ledge l’utilise et supprime le modèle ${current} (${size} libérés).`,
+      change: 'Changer', delete: 'Supprimer le modèle',
+      accel: 'Accélération', accelHint: 'La carte graphique transcrit environ dix fois plus vite.',
+      accelGpu: (gpu: string) => `Carte graphique · ${gpu}`, accelCpu: 'Processeur',
+      accelSaved: (label: string) => `Accélération : ${label}`,
+      hold: 'Maintenir pour parler',
+      holdHint: 'Parlez tant que la touche est enfoncée, relâchez pour finir. Marche dans le champ de réponse et le champ de lancement.',
+      holdHintLater: 'Parlez tant que la touche est enfoncée, le texte s’écrit dans le champ actif.',
+      holdSaved: (keys: string) => `Maintenir pour parler : ${keys}`,
+      takenByField: (keys: string) => `${keys} sert déjà dans les champs de texte. Appuyez sur une autre combinaison.`,
+      click: 'Clic sur le micro', clickHint: { toggle: 'Un clic lance l’écoute, un second l’arrête.', hold: 'Maintenez le clic tant que vous parlez, relâchez pour finir.' } as Record<'toggle' | 'hold', string>,
+      clickModes: { toggle: 'Marche / arrêt', hold: 'Maintenir' } as Record<'toggle' | 'hold', string>,
+      clickSaved: (label: string) => `Clic sur le micro : ${label}`,
+      lang: 'Langue', langHint: 'Automatique reconnaît le français et l’anglais dans la même phrase.',
+      langs: { auto: 'Automatique', fr: 'Français', en: 'English' } as Record<VoiceLang, string>,
+      langSaved: (label: string) => `Langue de la dictée : ${label}`,
+      mic: 'Micro', micHint: 'Le niveau bouge quand vous parlez.', micDefault: 'Micro par défaut de Windows',
+      micSaved: (name: string) => `Micro : ${name}`,
+      send: 'Envoyer en relâchant', sendHint: 'Envoie le message dès la fin de la dictée, sans repasser par le clavier.',
+      sendSaved: (on: boolean): string => (on ? 'Envoyer en relâchant activé' : 'Envoyer en relâchant désactivé'),
+      vocabulary: 'Vocabulaire', vocabularyHint: 'Les mots que Whisper doit bien écrire : projets, outils, noms propres. Les noms de vos sessions et projets sont déjà inclus.',
+      removeWord: (w: string) => `Retirer ${w}`, addWord: 'Ajouter un mot', addWordPlaceholder: 'Ajouter un mot…',
+      names: (n: number) => plural(n, `+ ${n} nom de session ou projet`, `+ ${n} noms de sessions et projets`),
+      wordAdded: (w: string) => `Vocabulaire : ${w} ajouté`, wordRemoved: (w: string) => `Vocabulaire : ${w} retiré`,
+      readyNote: { before: 'Aucun enregistrement audio n’est gardé. Le modèle occupe', in: 'dans', end: '.' },
+      folder: '%LOCALAPPDATA%\\Ledge\\models',
+      confirmTitle: 'Télécharger le modèle de dictée ?',
+      confirmIntro: 'La dictée transcrit votre voix sur ce PC. Elle a besoin d’un modèle Whisper, à télécharger une fois.',
+      recommended: '· recommandé',
+      modelDesc: { turbo: 'large-v3-turbo. Le meilleur sur le français mêlé de termes techniques.', small: 'small. Plus rapide à télécharger, plus d’erreurs sur les noms propres.' } as Record<ModelId, string>,
+      files: { turbo: 'large-v3-turbo', small: 'small' } as Record<ModelId, string>,
+      freeAfter: (drive: string) => `Espace libre sur ${drive} après`, storedIn: 'Rangé dans',
+      vulkan: (gpu: string) => `${gpu} · Vulkan`,
+      metered: 'Connexion limitée détectée. Le téléchargement peut compter dans votre forfait.',
+      missing: (size: string) => `Il manque ${size}`,
+      download: 'Télécharger et activer',
+      units: { gb: 'Go', mb: 'Mo' }
     },
     machines: {
       title: 'Vos machines',
@@ -1195,7 +1282,15 @@ export const fr = {
       interruptName: (n: string) => `Interrompre ${n}`, askAside: 'Demander en aparté', btwNote: (n: string) => `En aparté : ${n} répond sans s’interrompre, hors du fil`,
       // Le mode shell (docs/mockups/ledge-shell-mode.html), validé par l’utilisateur le 2026-12-17.
       runShell: 'Lancer la commande', shellNote: (n: string) => `Commande shell : ${n} la lance telle quelle, sans le modèle ; le résultat rejoint son contexte`,
-      dictate: 'Dicter', dictateTitle: 'Dicter (Win+H) · saisie vocale de Windows', dictateUnavailable: 'La dictée n’est disponible que dans Ledge Desktop.',
+      // La dictée locale dans le champ (docs/mockups/voice-dictation, planche 5), validée par le propriétaire le 2026-12-21.
+      dictate: 'Dicter', dictateHold: 'Dicter · maintenir', dictateKeys: { Space: 'Espace' } as Record<string, string>,
+      dictateClick: 'Cliquez pour finir ·', dictateMissing: 'Modèle absent', dictateMissingLink: 'le télécharger dans Réglages', dictateStop: 'Arrêter la dictée', dictateRelease: 'Relâchez pour finir ·', dictateEsc: 'Échap', dictateCancels: 'annule',
+      dictatePreparing: (n: number) => `Dictée : préparation du modèle, ${n} %`, dictatePreparingLabel: (n: number) => `Dictée : préparation, ${n} %`,
+      dictateOff: 'Dictée désactivée', dictateOffLink: 'l’activer dans Réglages',
+      dictateBlocked: 'Windows ne laisse pas les applications de bureau utiliser le micro.', dictateOpenWindows: 'Ouvrir les réglages de Windows',
+      dictateNoDevice: { text: 'Aucun micro trouvé. Branchez-en un ou choisissez-en un dans ', where: 'Réglages › Dictée', end: '.' },
+      dictateEngine: { text: 'La dictée a échoué : le modèle ne répond pas. Si cela se répète, supprimez-le et téléchargez-le de nouveau dans ', where: 'Réglages › Dictée', end: '.' },
+      dictateModelMissing: { text: 'Le modèle de dictée est introuvable. Téléchargez-le de nouveau dans ', where: 'Réglages › Dictée', end: '.' },
       noNote: 'Cet agent ne prend pas de message avec un refus : refusez avec N.', tooLong: (max: number) => `Une note tient en ${max} caractères au plus.`
     },
     slash: {

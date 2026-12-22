@@ -24,6 +24,11 @@ import { loadPick } from './modelPrefs';
 import { ModelPicker } from './ModelPicker';
 import { launchKeys, ompBlocked, sentMessage } from './send';
 import type { LaunchState } from './useLaunch';
+import { ListenRow, MicButton } from '../voice/MicButton';
+import { DictationNotice } from '../voice/DictationNotice';
+import { DictationTail } from '../voice/DictationTail';
+import { useDictation } from '../voice/useDictation';
+import { openMicPrivacy } from '../tauri/bridge';
 
 export type LaunchWhere = 'active' | 'right';
 
@@ -65,6 +70,8 @@ export function LaunchModal(p: {
   launch: LaunchState;
   onLaunch(msg: LaunchMessage, preview: { name: string; project: string; projectId: string }, where: LaunchWhere): void;
   onNewProject(): void; onCancel(): void;
+  /** Opens Settings › Dictée, where the mic of the first message leads while dictation is off or its model missing. */
+  onDictationSettings(): void;
 }): JSX.Element {
   const { t, lang } = useI18n();
   const m = t.launch.modal;
@@ -155,11 +162,23 @@ export function LaunchModal(p: {
   // Ledge's pick kept as it is is not pinned: another machine, or a launch elsewhere, may change it before « Lancer ».
   const keepName = () => { setForm(f => (cleanName(f.name ?? '') === auto ? { ...f, name: '' } : f)); setEditing(false); };
   const dropName = () => { setForm(f => ({ ...f, name: '' })); setEditing(false); };
-  const keys = launchKeys(submit);
   const shown = clean || auto;
+  // Local dictation into the first message (spec §5.2, docs/mockups/voice-dictation board 5b): the reply field's mic and states.
+  // Enter while listening launches once the final text is in; a click on the mic gives the field the focus first, so the final
+  // text lands as one undo step (spec §5.3).
+  const setPrompt = (prompt: string) => setForm(f => ({ ...f, prompt }));
+  const voice = useDictation(field, { value: form.prompt, setValue: setPrompt, onSubmit: submit });
+  const focusFirst = (go: () => void) => () => { field.current?.focus(); go(); };
+  const dictation = { ...voice, micClick: focusFirst(voice.micClick), micDown: focusFirst(voice.micDown) };
+  const listening = voice.state === 'listening';
+  const tail = listening ? voice.tailAt : undefined;
+  const actOnNotice = (go: () => void) => () => { voice.dismiss(); go(); };
+  // « Lancer » and Ctrl+Entrée from any control wait for the final text while the field dictates, as Enter in it does.
+  const send = () => { if (!voice.submit()) submit(); };
+  const keys = launchKeys(send);
 
   return (
-    <form className="launch-modal" onSubmit={e => { e.preventDefault(); submit(); }}
+    <form className="launch-modal" onSubmit={e => { e.preventDefault(); send(); }}
       onKeyDown={e => { if (e.key === 'F2' && !editing) { e.preventDefault(); edit(); return; } keys(e); }}>
       {slot && createPortal(editing ? (
         <span className="launch-modal-tname">
@@ -251,8 +270,20 @@ export function LaunchModal(p: {
         </>}
 
         <label className="launch-modal-lbl" htmlFor={lbl('msg')}>{m.message}</label>
-        <textarea id={lbl('msg')} ref={field} className="launch-modal-ta" value={form.prompt} aria-invalid={tried && !form.prompt.trim()}
-          onChange={e => { const prompt = e.target.value; setForm(f => ({ ...f, prompt })); }} />
+        <div className="launch-modal-dict">
+          {voice.state === 'error' && <DictationNotice error={voice.error} onOpenWindowsSettings={actOnNotice(openMicPrivacy)} onOpenSettings={actOnNotice(p.onDictationSettings)} />}
+          <div className="launch-modal-msg">
+            <textarea id={lbl('msg')} ref={field} className={cls('launch-modal-ta', tail && 'cw-dictating')} value={form.prompt} aria-invalid={tried && !form.prompt.trim()}
+              onChange={e => setPrompt(e.target.value)}
+              // Keys dictation takes (Enter, Escape, the shortcut while listening) stop here: Ctrl+Entrée would launch the partial text.
+              onKeyDown={e => { if (voice.onKeyDown(e)) e.stopPropagation(); }} />
+            {tail && <DictationTail field={field} value={form.prompt} start={tail.start} end={tail.end} />}
+            <div className="launch-modal-voice">
+              {listening ? <ListenRow dictation={voice} /> : <span className="launch-modal-voice-gap" />}
+              <MicButton dictation={dictation} onOpenSettings={p.onDictationSettings} />
+            </div>
+          </div>
+        </div>
 
         <span className="launch-modal-lbl" id={lbl('open')}>{m.open}</span>
         <div className="launch-modal-radios" role="radiogroup" aria-labelledby={lbl('open')}>

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Réglages › Dictée, désactivée</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12100c}
+button{font:inherit;cursor:pointer}
+a{color:#f27a63}a:hover{color:#ff9a86}
+.sw{position:relative;width:36px;height:20px;flex:none;border-radius:999px;border:1px solid rgba(243,238,230,.17);background:#35312d;padding:0}
+.sw i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#a8a29a}
+.sw[aria-checked=true]{background:#f27a63;border-color:transparent}
+.sw[aria-checked=true] i{left:18px;background:#22100b}
+kbd{font:500 11px 'Geist Mono',monospace;color:#f3eee6;background:#35312d;border:1px solid rgba(243,238,230,.17);border-bottom-width:2px;border-radius:5px;padding:1px 6px}
+code{font:11px 'Geist Mono',monospace;color:#f3eee6;background:#191612;border:1px solid rgba(243,238,230,.09);border-radius:4px;padding:0 4px}
+
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="position: relative; width: 1040px; height: 800px; box-sizing: border-box; display: flex; background: #221f1b; color: #f3eee6; font-family: Geist, system-ui, sans-serif; overflow: hidden">
+<nav aria-label="Sections des réglages" style="width: 220px; flex: none; box-sizing: border-box; padding: 18px 12px; background: #1e1b17; border-right: 1px solid rgba(243,238,230,.09); display: flex; flex-direction: column; gap: 2px">
+<a href="#" style="display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; margin-bottom: 10px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M15 18l-6-6 6-6"></path></svg>Retour à l’atelier</a>
+<a href="#" style="display: flex; align-items: center; height: 32px; padding: 0 10px 0 33px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none">Général</a>
+<a href="#" style="display: flex; align-items: center; height: 32px; padding: 0 10px 0 33px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none">Espace de travail</a>
+<a href="#" style="display: flex; align-items: center; height: 32px; padding: 0 10px 0 33px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none">Apparence</a>
+<a href="#" style="display: flex; align-items: center; height: 32px; padding: 0 10px 0 33px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none">Île</a>
+<a href="#" style="display: flex; align-items: center; height: 32px; padding: 0 10px 0 33px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none">Notifications</a>
+<a href="#" style="display: flex; align-items: center; height: 32px; padding: 0 10px 0 33px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none">Sons</a>
+<a href="#" aria-current="page" style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px; background: #35312d; color: #f3eee6; font-size: 13px; font-weight: 500; text-decoration: none"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"></path><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg>Dictée<span style="margin-left: auto; font-size: 10.5px; font-weight: 500; color: #f27a63; border: 1px solid rgba(242,122,99,.4); border-radius: 999px; padding: 0 6px; line-height: 16px">nouveau</span></a>
+<a href="#" style="display: flex; align-items: center; height: 32px; padding: 0 10px 0 33px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none">Machines</a>
+<a href="#" style="display: flex; align-items: center; height: 32px; padding: 0 10px 0 33px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none">Accès mobile</a>
+<a href="#" style="display: flex; align-items: center; height: 32px; padding: 0 10px 0 33px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none">Projets</a>
+<a href="#" style="display: flex; align-items: center; height: 32px; padding: 0 10px 0 33px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none">Notes</a>
+<a href="#" style="display: flex; align-items: center; height: 32px; padding: 0 10px 0 33px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none">Raccourcis clavier</a>
+<a href="#" style="display: flex; align-items: center; height: 32px; padding: 0 10px 0 33px; border-radius: 8px; color: #a8a29a; font-size: 13px; text-decoration: none">À propos</a>
+</nav>
+<main style="flex: 1; min-width: 0; padding: 30px 40px 40px; display: flex; flex-direction: column; gap: 16px; box-sizing: border-box">
+<header style="display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px"><h1 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em">Dictée</h1><p style="margin: 0; font-size: 13px; color: #a8a29a">Dicter vos messages aux agents. La voix est transcrite sur ce PC, rien ne part ailleurs.</p></header>
+
+<section style="border: 1px solid rgba(243,238,230,.09); border-radius: 14px; background: #1e1b17">
+
+
+<div style="display: flex; flex-direction: column; padding: 4px 18px"><div style="display: flex; align-items: center; gap: 20px; padding: 14px 0;  ">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 13px; font-weight: 500; line-height: 18px">Activer la dictée</span><span style="font-size: 12px; line-height: 17px; color: #a8a29a">Transcrit votre voix avec Whisper, sur ce PC. L’activer télécharge le modèle.</span></div>
+<div style="display: flex; align-items: center; gap: 8px; flex: none"><button type="button" role="switch" aria-checked="false" aria-label="Activer la dictée" class="sw"><i></i></button></div>
+</div></div>
+</section>
+<section style="border: 1px solid rgba(243,238,230,.09); border-radius: 14px; background: #1e1b17">
+<h2 style="margin: 0; padding: 14px 18px 0; font-size: 13px; font-weight: 600">Avant d’activer</h2>
+<p style="margin: 4px 18px 0; font-size: 12px; line-height: 18px; color: #a8a29a">Ce que l’activation va faire sur ce PC.</p>
+<div style="display: flex; flex-direction: column; padding: 4px 18px"><ul style="list-style: none; margin: 0; padding: 0">
+<li style="display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid rgba(243,238,230,.09)"><span style="flex: none; width: 28px; height: 28px; border-radius: 8px; background: #35312d; color: #a8a29a; display: grid; place-items: center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 4v12"></path><path d="M6 11l6 6 6-6"></path><path d="M5 20h14"></path></svg></span><span style="font-size: 12.5px; line-height: 18px; color: #a8a29a"><strong style="color: #f3eee6; font-weight: 500">Un téléchargement d’environ 1,6 Go,</strong> une seule fois : le modèle de transcription Whisper (large-v3-turbo). Ledge reste utilisable pendant ce temps, et un téléchargement coupé reprend où il s’était arrêté.</span></li>
+<li style="display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid rgba(243,238,230,.09)"><span style="flex: none; width: 28px; height: 28px; border-radius: 8px; background: #35312d; color: #a8a29a; display: grid; place-items: center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M3 6h18v12H3z"></path><path d="M7 14h.01"></path><path d="M11 14h6"></path></svg></span><span style="font-size: 12.5px; line-height: 18px; color: #a8a29a"><strong style="color: #f3eee6; font-weight: 500">Il restera 210 Go libres sur C:.</strong> Le modèle est rangé dans <code>%LOCALAPPDATA%\Ledge\models</code> et se supprime d’ici.</span></li>
+<li style="display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid rgba(243,238,230,.09)"><span style="flex: none; width: 28px; height: 28px; border-radius: 8px; background: #35312d; color: #a8a29a; display: grid; place-items: center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M6 6h12v12H6z"></path><path d="M9 2v4"></path><path d="M15 2v4"></path><path d="M9 18v4"></path><path d="M15 18v4"></path><path d="M2 9h4"></path><path d="M2 15h4"></path><path d="M18 9h4"></path><path d="M18 15h4"></path></svg></span><span style="font-size: 12.5px; line-height: 18px; color: #a8a29a"><strong style="color: #f3eee6; font-weight: 500">La carte graphique fera le travail :</strong> AMD Radeon RX 7900 XTX détectée (Vulkan). Une phrase est transcrite en moins d’une seconde.</span></li>
+<li style="display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid rgba(243,238,230,.09)"><span style="flex: none; width: 28px; height: 28px; border-radius: 8px; background: #35312d; color: #a8a29a; display: grid; place-items: center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"></path><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg></span><span style="font-size: 12.5px; line-height: 18px; color: #a8a29a"><strong style="color: #f3eee6; font-weight: 500">Windows peut demander l’accès au micro</strong> à la première dictée. S’il est refusé, Ledge le dit et ouvre le bon réglage.</span></li>
+<li style="display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid rgba(243,238,230,.09)"><span style="flex: none; width: 28px; height: 28px; border-radius: 8px; background: #35312d; color: #a8a29a; display: grid; place-items: center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M5 11h14v10H5z"></path><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></span><span style="font-size: 12.5px; line-height: 18px; color: #a8a29a"><strong style="color: #f3eee6; font-weight: 500">Rien n’est enregistré ni envoyé.</strong> L’audio reste en mémoire le temps de la transcription, puis il est effacé.</span></li>
+</ul></div>
+</section>
+<p style="margin: 0; font-size: 12px; line-height: 18px; color: #a8a29a">Désactivée, le micro du champ de réponse reste visible mais grisé, et un clic dessus mène ici.</p>
+
+</main>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1040,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

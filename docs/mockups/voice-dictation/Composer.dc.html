@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Champ de réponse, états de la dictée</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#12100c}
+button{font:inherit;cursor:pointer}
+a{color:#f27a63}a:hover{color:#ff9a86}
+.sw{position:relative;width:36px;height:20px;flex:none;border-radius:999px;border:1px solid rgba(243,238,230,.17);background:#35312d;padding:0}
+.sw i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#a8a29a}
+.sw[aria-checked=true]{background:#f27a63;border-color:transparent}
+.sw[aria-checked=true] i{left:18px;background:#22100b}
+kbd{font:500 11px 'Geist Mono',monospace;color:#f3eee6;background:#35312d;border:1px solid rgba(243,238,230,.17);border-bottom-width:2px;border-radius:5px;padding:1px 6px}
+code{font:11px 'Geist Mono',monospace;color:#f3eee6;background:#191612;border:1px solid rgba(243,238,230,.09);border-radius:4px;padding:0 4px}
+.wv{animation:wv .9s ease-in-out infinite alternate}
+@keyframes wv{from{transform:scaleY(.45)}to{transform:scaleY(1)}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="width: 820px; min-height: 1640px; box-sizing: border-box; padding: 36px 40px 20px; background: #221f1b; color: #f3eee6; font-family: Geist, system-ui, sans-serif">
+<header style="display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px"><h1 style="margin: 0; font-size: 20px; font-weight: 600">Le micro dans le champ de réponse</h1><p style="margin: 0; font-size: 13px; color: #a8a29a">Le même bouton et le même raccourci dans tous les champs de texte de Ledge Desktop.</p></header>
+<section style="display: flex; flex-direction: column; gap: 12px; padding: 22px 0; border-top: 1px solid rgba(243,238,230,.09)">
+<div style="display: flex; gap: 12px; align-items: baseline"><span style="font: 500 12px 'Geist Mono',monospace; color: #f27a63">01</span><div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 14px; font-weight: 600">Au repos</h2><p style="margin: 0; font-size: 12.5px; line-height: 18px; color: #a8a29a">Le micro à côté du bouton d’envoi. Le survol rappelle le raccourci.</p></div></div>
+<div style="padding: 44px 0 0 30px"><div style="display: flex; flex-direction: column; gap: 8px">
+
+<form style="border-radius: 14px; background: #191612; border: 1px solid rgba(243,238,230,.17); padding: 12px 12px 8px 14px; display: flex; flex-direction: column; gap: 8px">
+<div style="min-height: 40px; font-size: 13.5px; line-height: 20px"><span style="color: #a8a29a">Votre réponse, en quelques mots…</span></div>
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="Joindre" style="width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: #a8a29a; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button>
+<div style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #a8a29a">Claude Code · Sonnet 5.5</div>
+<span style="position: relative; display: inline-flex"><button type="button" aria-label="Dicter" style="width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; position: relative; padding: 0; border: 0; background: rgba(243,238,230,.09); color: #f3eee6"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"></path><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg></button><span role="tooltip" style="position: absolute; bottom: 40px; right: -8px; white-space: nowrap; padding: 6px 9px; border-radius: 8px; background: #2c2924; border: 1px solid rgba(243,238,230,.17); font-size: 12px; color: #f3eee6">Dicter · maintenir <kbd>Ctrl</kbd> <kbd>Espace</kbd></span></span>
+<button type="button" aria-label="Envoyer" style="width: 32px; height: 32px; border: 0; border-radius: 50%; background: #35312d; color: #a8a29a; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 19V5"></path><path d="M6 11l6-6 6 6"></path></svg></button>
+</div>
+</form>
+</div></div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 12px; padding: 22px 0; border-top: 1px solid rgba(243,238,230,.09)">
+<div style="display: flex; gap: 12px; align-items: baseline"><span style="font: 500 12px 'Geist Mono',monospace; color: #f27a63">02</span><div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 14px; font-weight: 600">Pendant l’écoute</h2><p style="margin: 0; font-size: 12.5px; line-height: 18px; color: #a8a29a">Le texte s’écrit presque en direct : en clair ce qui est sûr, plus pâle ce que Whisper peut encore corriger. Le niveau du micro et la durée restent visibles.</p></div></div>
+<div style="padding: 0 0 0 30px"><div style="display: flex; flex-direction: column; gap: 8px">
+
+<form style="border-radius: 14px; background: #191612; border: 1px solid rgba(243,238,230,.17); padding: 12px 12px 8px 14px; display: flex; flex-direction: column; gap: 8px">
+<div style="min-height: 40px; font-size: 13.5px; line-height: 20px">Peux-tu relancer les tests vitest sur le worktree <span style="font-family: Geist Mono, monospace; font-size: 12.5px">kl-ledge</span> et <span style="color: #a8a29a">me dire lesquels échouent</span><span style="display: inline-block; width: 2px; height: 16px; margin-left: 1px; vertical-align: -3px; background: #f27a63"></span></div>
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="Joindre" style="width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: #a8a29a; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button>
+<div style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #a8a29a"><span style="width: 8px; height: 8px; border-radius: 50%; background: #f27a63"></span><span style="font: 500 12px 'Geist Mono',monospace; color: #f3eee6">0:07</span><span aria-hidden="true" style="display: inline-flex; align-items: center; gap: 2px; height: 18px"><i class="wv" style="display: block; width: 3px; height: 4px; border-radius: 2px; background: #f27a63; animation-delay: 0ms"></i><i class="wv" style="display: block; width: 3px; height: 8px; border-radius: 2px; background: #f27a63; animation-delay: 90ms"></i><i class="wv" style="display: block; width: 3px; height: 14px; border-radius: 2px; background: #f27a63; animation-delay: 180ms"></i><i class="wv" style="display: block; width: 3px; height: 10px; border-radius: 2px; background: #f27a63; animation-delay: 270ms"></i><i class="wv" style="display: block; width: 3px; height: 16px; border-radius: 2px; background: #f27a63; animation-delay: 360ms"></i><i class="wv" style="display: block; width: 3px; height: 7px; border-radius: 2px; background: #f27a63; animation-delay: 450ms"></i><i class="wv" style="display: block; width: 3px; height: 12px; border-radius: 2px; background: #f27a63; animation-delay: 0ms"></i><i class="wv" style="display: block; width: 3px; height: 18px; border-radius: 2px; background: #f27a63; animation-delay: 90ms"></i><i class="wv" style="display: block; width: 3px; height: 9px; border-radius: 2px; background: #f27a63; animation-delay: 180ms"></i><i class="wv" style="display: block; width: 3px; height: 5px; border-radius: 2px; background: #f27a63; animation-delay: 270ms"></i><i class="wv" style="display: block; width: 3px; height: 11px; border-radius: 2px; background: #f27a63; animation-delay: 360ms"></i><i class="wv" style="display: block; width: 3px; height: 15px; border-radius: 2px; background: #f27a63; animation-delay: 450ms"></i><i class="wv" style="display: block; width: 3px; height: 6px; border-radius: 2px; background: #f27a63; animation-delay: 0ms"></i><i class="wv" style="display: block; width: 3px; height: 9px; border-radius: 2px; background: #f27a63; animation-delay: 90ms"></i><i class="wv" style="display: block; width: 3px; height: 13px; border-radius: 2px; background: #f27a63; animation-delay: 180ms"></i><i class="wv" style="display: block; width: 3px; height: 4px; border-radius: 2px; background: #f27a63; animation-delay: 270ms"></i><i class="wv" style="display: block; width: 3px; height: 7px; border-radius: 2px; background: #f27a63; animation-delay: 360ms"></i><i class="wv" style="display: block; width: 3px; height: 3px; border-radius: 2px; background: #f27a63; animation-delay: 450ms"></i></span><span>Relâchez pour finir · <kbd>Échap</kbd> annule</span></div>
+<button type="button" aria-label="Arrêter la dictée" aria-pressed="true" style="width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; position: relative; padding: 0; border: 0; background: #f27a63; color: #22100b; box-shadow: 0 0 0 5px rgba(242,122,99,.22)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"></path><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg></button>
+<button type="button" aria-label="Envoyer" style="width: 32px; height: 32px; border: 0; border-radius: 50%; background: #f27a63; color: #22100b; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 19V5"></path><path d="M6 11l6-6 6 6"></path></svg></button>
+</div>
+</form>
+</div></div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 12px; padding: 22px 0; border-top: 1px solid rgba(243,238,230,.09)">
+<div style="display: flex; gap: 12px; align-items: baseline"><span style="font: 500 12px 'Geist Mono',monospace; color: #f27a63">03</span><div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 14px; font-weight: 600">Après la dictée</h2><p style="margin: 0; font-size: 12.5px; line-height: 18px; color: #a8a29a">Le texte devient du texte normal, modifiable au clavier. <kbd>Ctrl</kbd> <kbd>Z</kbd> retire toute la dictée d’un coup.</p></div></div>
+<div style="padding: 0 0 0 30px"><div style="display: flex; flex-direction: column; gap: 8px">
+
+<form style="border-radius: 14px; background: #191612; border: 1px solid rgba(243,238,230,.17); padding: 12px 12px 8px 14px; display: flex; flex-direction: column; gap: 8px">
+<div style="min-height: 40px; font-size: 13.5px; line-height: 20px">Peux-tu relancer les tests vitest sur le worktree <span style="font-family: Geist Mono, monospace; font-size: 12.5px">kl-ledge</span> et me dire lesquels échouent ?</div>
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="Joindre" style="width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: #a8a29a; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button>
+<div style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #a8a29a">Claude Code · Sonnet 5.5</div>
+<button type="button" aria-label="Dicter" style="width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; position: relative; padding: 0; border: 0; background: transparent; color: #a8a29a"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"></path><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg></button>
+<button type="button" aria-label="Envoyer" style="width: 32px; height: 32px; border: 0; border-radius: 50%; background: #f27a63; color: #22100b; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 19V5"></path><path d="M6 11l6-6 6 6"></path></svg></button>
+</div>
+</form>
+</div></div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 12px; padding: 22px 0; border-top: 1px solid rgba(243,238,230,.09)">
+<div style="display: flex; gap: 12px; align-items: baseline"><span style="font: 500 12px 'Geist Mono',monospace; color: #f27a63">04</span><div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 14px; font-weight: 600">Modèle en cours de téléchargement</h2><p style="margin: 0; font-size: 12.5px; line-height: 18px; color: #a8a29a">Le micro montre la progression et ne s’ouvre pas encore. Le survol dit où on en est.</p></div></div>
+<div style="padding: 44px 0 0 30px"><div style="display: flex; flex-direction: column; gap: 8px">
+
+<form style="border-radius: 14px; background: #191612; border: 1px solid rgba(243,238,230,.17); padding: 12px 12px 8px 14px; display: flex; flex-direction: column; gap: 8px">
+<div style="min-height: 40px; font-size: 13.5px; line-height: 20px"><span style="color: #a8a29a">Votre réponse, en quelques mots…</span></div>
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="Joindre" style="width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: #a8a29a; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button>
+<div style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #a8a29a">Claude Code · Sonnet 5.5</div>
+<span style="position: relative; display: inline-flex"><button type="button" aria-label="Dictée : préparation, 42 %" disabled style="width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; position: relative; padding: 0; border: 0; background: transparent; color: #a8a29a; cursor: default"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true" style="position: absolute; inset: 0"><circle cx="16" cy="16" r="14" fill="none" stroke="#35312d" stroke-width="2"></circle><circle cx="16" cy="16" r="14" fill="none" stroke="#f27a63" stroke-width="2" stroke-linecap="round" stroke-dasharray="36.9 87.96" transform="rotate(-90 16 16)"></circle></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"></path><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg></button><span role="tooltip" style="position: absolute; bottom: 40px; right: -8px; white-space: nowrap; padding: 6px 9px; border-radius: 8px; background: #2c2924; border: 1px solid rgba(243,238,230,.17); font-size: 12px; color: #f3eee6">Dictée : préparation du modèle, 42 %</span></span>
+<button type="button" aria-label="Envoyer" style="width: 32px; height: 32px; border: 0; border-radius: 50%; background: #35312d; color: #a8a29a; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 19V5"></path><path d="M6 11l6-6 6 6"></path></svg></button>
+</div>
+</form>
+</div></div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 12px; padding: 22px 0; border-top: 1px solid rgba(243,238,230,.09)">
+<div style="display: flex; gap: 12px; align-items: baseline"><span style="font: 500 12px 'Geist Mono',monospace; color: #f27a63">05</span><div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 14px; font-weight: 600">Dictée désactivée</h2><p style="margin: 0; font-size: 12.5px; line-height: 18px; color: #a8a29a">Le micro reste à sa place, grisé. Le clic ou le survol mène au réglage.</p></div></div>
+<div style="padding: 44px 0 0 30px"><div style="display: flex; flex-direction: column; gap: 8px">
+
+<form style="border-radius: 14px; background: #191612; border: 1px solid rgba(243,238,230,.17); padding: 12px 12px 8px 14px; display: flex; flex-direction: column; gap: 8px">
+<div style="min-height: 40px; font-size: 13.5px; line-height: 20px"><span style="color: #a8a29a">Votre réponse, en quelques mots…</span></div>
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="Joindre" style="width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: #a8a29a; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button>
+<div style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #a8a29a">Claude Code · Sonnet 5.5</div>
+<span style="position: relative; display: inline-flex"><button type="button" aria-label="Dictée désactivée" style="width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; position: relative; padding: 0; border: 0; background: transparent; color: #a8a29a; opacity: .45"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"></path><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg></button><span role="tooltip" style="position: absolute; bottom: 40px; right: -8px; white-space: nowrap; padding: 6px 9px; border-radius: 8px; background: #2c2924; border: 1px solid rgba(243,238,230,.17); font-size: 12px; color: #f3eee6">Dictée désactivée · <a href="Main.dc.html">l’activer dans Réglages</a></span></span>
+<button type="button" aria-label="Envoyer" style="width: 32px; height: 32px; border: 0; border-radius: 50%; background: #35312d; color: #a8a29a; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 19V5"></path><path d="M6 11l6-6 6 6"></path></svg></button>
+</div>
+</form>
+</div></div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 12px; padding: 22px 0; border-top: 1px solid rgba(243,238,230,.09)">
+<div style="display: flex; gap: 12px; align-items: baseline"><span style="font: 500 12px 'Geist Mono',monospace; color: #f27a63">06</span><div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 14px; font-weight: 600">Windows bloque le micro</h2><p style="margin: 0; font-size: 12.5px; line-height: 18px; color: #a8a29a">Le problème s’affiche au-dessus du champ dès qu’on tente de dicter, avec le bouton qui ouvre le bon réglage de Windows. Même chose si aucun micro n’est branché.</p></div></div>
+<div style="padding: 0 0 0 30px"><div style="display: flex; flex-direction: column; gap: 8px">
+<div role="status" style="display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: #2c2924; border: 1px solid rgba(243,238,230,.17); font-size: 12.5px; line-height: 18px"><span style="color: #f0c25e; display: grid"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 3l10 18H2z"></path><path d="M12 10v5"></path><path d="M12 18h.01"></path></svg></span><span style="flex: 1">Windows ne laisse pas les applications de bureau utiliser le micro.</span><button type="button" style="height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; background: #35312d; color: #f3eee6; border: 1px solid rgba(243,238,230,.17); ">Ouvrir les réglages de Windows</button></div>
+<form style="border-radius: 14px; background: #191612; border: 1px solid rgba(243,238,230,.17); padding: 12px 12px 8px 14px; display: flex; flex-direction: column; gap: 8px">
+<div style="min-height: 40px; font-size: 13.5px; line-height: 20px"><span style="color: #a8a29a">Votre réponse, en quelques mots…</span></div>
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="Joindre" style="width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: #a8a29a; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14"></path><path d="M5 12h14"></path></svg></button>
+<div style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #a8a29a">Claude Code · Sonnet 5.5</div>
+<button type="button" aria-label="Dicter" style="width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; position: relative; padding: 0; border: 0; background: transparent; color: #a8a29a"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"></path><path d="M5 11a7 7 0 0 0 14 0"></path><path d="M12 18v3"></path></svg></button>
+<button type="button" aria-label="Envoyer" style="width: 32px; height: 32px; border: 0; border-radius: 50%; background: #35312d; color: #a8a29a; display: grid; place-items: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 19V5"></path><path d="M6 11l6-6 6 6"></path></svg></button>
+</div>
+</form>
+</div></div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":820,"height":1640}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

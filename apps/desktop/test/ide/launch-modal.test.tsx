@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ComponentProps } from 'react';
+import { createElement, useRef, useState, type ComponentProps } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import type { ClientMessage, ServerMessage } from '@ledge/protocol';
 import { LangProvider } from '../../src/i18n/lang';
@@ -11,8 +11,35 @@ import { forgetModels } from '../../src/launch/useModels';
 import type { UsageGroup } from '../../src/usage/model';
 import { machine } from '../fleet-helpers';
 import { LAUNCH_PROJECTS } from '../helpers';
+import { resetVoiceStoreForTests } from '../../src/voice/store';
+import { resetDictationPrefsForTests, setDictationPrefs } from '../../src/voice/prefs';
+import { useDictation } from '../../src/voice/useDictation';
+import type { VoiceStatus } from '../../src/voice/types';
 
-beforeEach(() => { localStorage.clear(); forgetModels(); });
+/** The shell's voice side: commands are spies, and events are emitted by the test (`voice`). */
+const bridge = vi.hoisted(() => {
+  const handlers = new Map<string, Set<(p: never) => void>>();
+  return {
+    handlers,
+    voiceStatus: vi.fn(), voiceDownload: vi.fn(), voiceStart: vi.fn(), voiceStop: vi.fn(), voiceCancel: vi.fn(), openMicPrivacy: vi.fn(),
+    onVoice: vi.fn((event: string, cb: (p: never) => void) => {
+      const set = handlers.get(event) ?? new Set();
+      handlers.set(event, set); set.add(cb);
+      return () => { set.delete(cb); };
+    }),
+  };
+});
+vi.mock('../../src/tauri/bridge', async importOriginal => ({ ...(await importOriginal<object>()), ...bridge }));
+const voice = (event: string, payload: unknown) => act(() => { bridge.handlers.get(event)?.forEach(cb => cb(payload as never)); });
+const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+const ready = (): VoiceStatus => ({ available: true, models: { turbo: true, small: false }, loaded: 'turbo', accel: 'gpu', accelReason: null, download: null });
+
+beforeEach(() => {
+  localStorage.clear(); forgetModels();
+  bridge.handlers.clear(); resetVoiceStoreForTests(); resetDictationPrefsForTests();
+  for (const f of [bridge.voiceStart, bridge.voiceStop, bridge.voiceCancel, bridge.openMicPrivacy]) f.mockReset();
+  bridge.voiceStatus.mockResolvedValue(ready());
+});
 
 function fakeClient() {
   const sent: ClientMessage[] = [];
@@ -26,7 +53,7 @@ const groups: UsageGroup[] = [{ key: 'c', harness: 'claude', machines: ['local']
 type Props = ComponentProps<typeof LaunchModal>;
 const props = (over: Partial<Props> = {}): Props => ({
   client: fakeClient().client, projects: LAUNCH_PROJECTS.projects, machines: [machine('local'), down(machine('nas'))], sessions: [], projectIdOf: () => null,
-  wanted: {}, usage: { groups, threshold: 0.8, now: Date.now() }, where: 'active', launch: { status: 'idle' }, onLaunch: vi.fn(), onNewProject: vi.fn(), onCancel: vi.fn(), ...over
+  wanted: {}, usage: { groups, threshold: 0.8, now: Date.now() }, where: 'active', launch: { status: 'idle' }, onLaunch: vi.fn(), onNewProject: vi.fn(), onCancel: vi.fn(), onDictationSettings: vi.fn(), ...over
 });
 const ui = (p: Props) => <LangProvider lang="fr"><LaunchModal {...p} /></LangProvider>;
 const labels = () => [...document.querySelectorAll('.launch-modal-fld > .launch-modal-lbl')].map(l => l.textContent);
@@ -288,4 +315,163 @@ it('offers Antigravity after Cursor with its Google identity, and says it starts
   expect(agy).toHaveTextContent('Pas de limite lue');
   await user.click(agy);
   expect(screen.getByText('Démarre dans le mode d’agy (Auto) ; ledge agy --mode plan pour un autre.')).toBeVisible();
+});
+
+describe('local dictation in the first message (docs/mockups/voice-dictation, board 5b)', () => {
+  const message = () => screen.getByRole('textbox', { name: 'Premier message' }) as HTMLTextAreaElement;
+  const ctrlSpace = (el: Element) => fireEvent.keyDown(el, { key: ' ', code: 'Space', ctrlKey: true });
+  async function on(over: Partial<Props> = {}) {
+    setDictationPrefs({ enabled: true });
+    const p = props(over);
+    render(ui(p));
+    await flush();
+    return p;
+  }
+
+  it('launch field dictates into the prompt', async () => {
+    const p = await on();
+    const mic = screen.getByRole('button', { name: 'Dicter' });
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Dicter · maintenir Ctrl Espace');
+    expect(message()).toHaveFocus();
+    expect(ctrlSpace(message())).toBe(false);
+    expect(bridge.voiceStart).toHaveBeenCalledTimes(1);
+    expect(mic).toHaveAccessibleName('Arrêter la dictée');
+    expect(document.querySelector('.launch-modal .cw-listen')).toHaveTextContent('Relâchez pour finir · Échap annule');
+    voice('state', { phase: 'listening' });
+    voice('partial', { stable: 'corrige', tail: ' le test' });
+    expect(message()).toHaveValue('corrige le test');
+    expect(message()).toHaveClass('cw-dictating');
+    expect(document.querySelector('.launch-modal .cw-tail')).toHaveTextContent('le test');
+    fireEvent.keyUp(window, { key: 'Control', code: 'ControlLeft' });
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    voice('state', { phase: 'transcribing' });
+    voice('final', { text: 'corrige le test e2e' });
+    voice('state', { phase: 'idle' });
+    expect(message()).toHaveValue('corrige le test e2e');
+    expect(document.querySelector('.launch-modal .cw-listen')).toBeNull();
+    expect(p.onLaunch).not.toHaveBeenCalled();
+    await userEvent.setup().keyboard(ctrlEnter);
+    expect(p.onLaunch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(p.onLaunch).mock.calls[0]![0]).toMatchObject({ prompt: 'corrige le test e2e' });
+  });
+
+  it('a click on the mic listens until the next click, and says so', async () => {
+    await on();
+    fireEvent.click(screen.getByRole('button', { name: 'Dicter' }));
+    expect(bridge.voiceStart).toHaveBeenCalledTimes(1);
+    expect(message()).toHaveFocus();
+    expect(document.querySelector('.launch-modal .cw-listen')).toHaveTextContent('Cliquez pour finir · Échap annule');
+    fireEvent.click(screen.getByRole('button', { name: 'Arrêter la dictée' }));
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape while listening does not close the modal', async () => {
+    // The app's global keys (routeNav 'escape') close the Modal: played here by a window listener.
+    const p = props();
+    const global = (e: KeyboardEvent) => { if (e.key === 'Escape') p.onCancel(); };
+    window.addEventListener('keydown', global);
+    try {
+      await on(p);
+      const user = userEvent.setup();
+      await user.keyboard('Bonjour');
+      ctrlSpace(message());
+      voice('partial', { stable: 'relance', tail: '' });
+      expect(message()).toHaveValue('Bonjour relance');
+      await user.keyboard('{Escape}');
+      expect(bridge.voiceCancel).toHaveBeenCalledTimes(1);
+      expect(message()).toHaveValue('Bonjour');
+      expect(message()).toHaveFocus();
+      expect(p.onCancel).not.toHaveBeenCalled();
+      await user.keyboard('{Escape}');
+      expect(p.onCancel).toHaveBeenCalledTimes(1);
+    } finally { window.removeEventListener('keydown', global); }
+  });
+
+  it('Enter while listening stops, then launches with the final text, not the partial', async () => {
+    const p = await on();
+    ctrlSpace(message());
+    voice('partial', { stable: 'relance', tail: ' les' });
+    expect(fireEvent.keyDown(message(), { key: 'Enter', ctrlKey: true })).toBe(false);
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    expect(p.onLaunch).not.toHaveBeenCalled();
+    voice('state', { phase: 'transcribing' });
+    voice('final', { text: 'relance les tests' });
+    await flush();
+    expect(p.onLaunch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(p.onLaunch).mock.calls[0]![0]).toMatchObject({ prompt: 'relance les tests' });
+  });
+
+  it('« Lancer » while listening stops, then launches once with the final text', async () => {
+    const p = await on();
+    fireEvent.click(screen.getByRole('button', { name: 'Dicter' }));
+    voice('partial', { stable: 'relance', tail: ' les' });
+    fireEvent.click(screen.getByRole('button', { name: /Lancer/ }));
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    expect(p.onLaunch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Lancer/ }));
+    voice('state', { phase: 'transcribing' });
+    voice('final', { text: 'relance les tests' });
+    voice('state', { phase: 'idle' });
+    await flush();
+    expect(p.onLaunch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(p.onLaunch).mock.calls[0]![0]).toMatchObject({ prompt: 'relance les tests' });
+  });
+
+  it('Ctrl+Entrée from another control while listening waits for the final text; an empty one launches nothing', async () => {
+    const p = await on();
+    fireEvent.click(screen.getByRole('button', { name: 'Dicter' }));
+    voice('partial', { stable: '', tail: 'euh' });
+    const other = screen.getAllByRole('radio')[0]!;
+    other.focus();
+    fireEvent.keyDown(other, { key: 'Enter', ctrlKey: true });
+    expect(bridge.voiceStop).toHaveBeenCalledTimes(1);
+    expect(p.onLaunch).not.toHaveBeenCalled();
+    voice('final', { text: '' });
+    await flush();
+    expect(p.onLaunch).not.toHaveBeenCalled();
+    expect(message()).toHaveValue('');
+  });
+
+  it('dictation off: the mic is greyed and leads to Settings › Dictée', async () => {
+    const p = props();
+    render(ui(p));
+    await flush();
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Dictée désactivée · l’activer dans Réglages');
+    fireEvent.click(screen.getByRole('button', { name: 'Dictée désactivée' }));
+    expect(p.onDictationSettings).toHaveBeenCalledTimes(1);
+    expect(bridge.voiceStart).not.toHaveBeenCalled();
+  });
+
+  it('a blocked microphone shows the notice above the field', async () => {
+    await on();
+    ctrlSpace(message());
+    voice('state', { phase: 'error', error: 'mic-blocked' });
+    expect(screen.getByRole('status')).toHaveTextContent('Windows ne laisse pas les applications de bureau utiliser le micro.');
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir les réglages de Windows' }));
+    expect(bridge.openMicPrivacy).toHaveBeenCalledTimes(1);
+  });
+
+  it('with the reply field mounted too, only the field that started the session takes the text', async () => {
+    // The reply field behind the modal: the same hook on another textarea of the window.
+    function Behind() {
+      const ref = useRef<HTMLTextAreaElement>(null);
+      const [value, setValue] = useState('');
+      const d = useDictation(ref, { value, setValue, onSubmit: () => {} });
+      return createElement('textarea', { 'aria-label': 'Répondre', ref, value, onChange: (e: { target: HTMLTextAreaElement }) => setValue(e.target.value),
+        onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => { d.onKeyDown(e); } });
+    }
+    setDictationPrefs({ enabled: true });
+    render(<LangProvider lang="fr"><Behind /><LaunchModal {...props()} /></LangProvider>);
+    await flush();
+    const reply = screen.getByRole('textbox', { name: 'Répondre' });
+    ctrlSpace(message());
+    expect(bridge.voiceStart).toHaveBeenCalledTimes(1);
+    reply.focus();
+    ctrlSpace(reply);
+    expect(bridge.voiceStart).toHaveBeenCalledTimes(1);
+    voice('partial', { stable: 'mot', tail: '' });
+    voice('final', { text: 'mot' });
+    expect(message()).toHaveValue('mot');
+    expect(reply).toHaveValue('');
+  });
 });

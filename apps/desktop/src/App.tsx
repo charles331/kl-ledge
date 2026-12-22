@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ReportDialog } from './report/ReportDialog';
 import { appVersion } from './update/bridge';
+import { VoiceSync } from './voice/VoiceSync';
 import { canBroadcast, daemonStore, qualify, prOfSession, prsFailing, sessionForge, projectOf, splitId, withProjectOrder, type BroadcastTo, type FleetPullRequest, useIsland, useMobile, useMobileError, useProjects, useTokenAbsence, usePeer, type DaemonClient } from '@ledge/fleet';
 import { isOmpSeat, labelledName, remoteProjectKey, sortSessions, type Project, type Projects, type Session } from '@ledge/protocol';
 import { LangProvider, loadLang, messagesFor, saveLang, useI18n, type Lang } from './i18n/lang';
@@ -1209,6 +1210,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   return (
     <ScreenKeysContext.Provider value={screenKeys}><TermStoreContext.Provider value={termStore}><TabExtrasContext.Provider value={tabExtras}><MachineNames.Provider value={names}><ProjectMachines.Provider value={projectMachine}>
       {ideShell}
+      <VoiceSync sessions={sessions} projects={projects} />
       {tabMenu && (() => {
         const key = keyOf(tabMenu.tab);
         const hit = findTab(ws, key);
@@ -1291,7 +1293,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           <LaunchModalPlace client={fleetClient} projects={projects?.projects ?? NO_PROJECTS} machines={machines} sessions={sessions} projectIdOf={projectIdOf}
             wanted={{ ...(nav.modal.project !== undefined && { project: nav.modal.project }), ...(filter && { filter }) }}
             usage={{ groups: usage.groups, threshold: usage.threshold, now: usage.now }} where={openWhere(openSession, nav.modal.from === 'plus' ? 'plus' : 'other')}
-            onNewProject={() => dispatch({ type: 'modal', modal: { kind: 'project' } })}
+            onNewProject={() => dispatch({ type: 'modal', modal: { kind: 'project' } })} onDictationSettings={() => dispatch({ type: 'settings', section: 'dictation' })}
             launch={launcher.state} onLaunch={(msg, preview, where) => { launched.current = { ...preview, where }; launcher.launch(msg); }} onCancel={close} />
         </Modal>
       )}

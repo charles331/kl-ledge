@@ -38,8 +38,10 @@ const TARGETS = [
   { file: 'apps/desktop/src-tauri/tauri.conf.json', re: JSON_VERSION },
   { file: 'apps/desktop/src-tauri/Cargo.toml', re: crate('ledge-desktop') },
   { file: 'crates/ledge-native/Cargo.toml', re: crate('ledge-native') },
+  { file: 'crates/ledge-voice/Cargo.toml', re: crate('ledge-voice') },
   { file: 'Cargo.lock', re: lock('ledge-desktop') },
   { file: 'Cargo.lock', re: lock('ledge-native') },
+  { file: 'Cargo.lock', re: lock('ledge-voice') },
   { file: 'packages/ledge/package.json', re: JSON_VERSION },
   { file: 'apps/relay/package.json', re: JSON_VERSION },
   { file: 'apps/site/package.json', re: JSON_VERSION }

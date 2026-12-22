@@ -19,6 +19,7 @@ Talk to the owner in French. Code, comments, commit messages and these files sta
 | `apps/relay` | `@paradow/ledge-relay` | Relay. Docker image from the repo root. Node ≥22 |
 | `apps/site` | `@ledge/site` | Marketing site (Astro), English at `/`, French at `/fr/` |
 | `crates/ledge-native` | `ledge-native` | Win32 helpers shared by Desktop and the island |
+| `crates/ledge-voice` | `ledge-voice` | Local dictation: whisper.cpp behind the `engine` feature, model download, microphone |
 | `apps/desktop/src-tauri` | `ledge-desktop` | The Tauri shell. Member of the Cargo workspace |
 | `openrig/` | | The `ledge-dev` rig spec. Not a package. See below |
 | `scripts/`, `test/` | | Release scripts and their vitest files (`vitest.scripts.config.ts`) |
@@ -53,7 +54,7 @@ Root scripts (`package.json`):
 
 One project: `pnpm --filter <name> test`, `typecheck`, and `build` or `test:e2e` only where that script exists. Names are the package names in the table, not the folder (`@paradow/ledge`, `desktop`, `overlay`, `@ledge/mobile`, `@paradow/ledge-relay`, `@ledge/site`).
 
-TypeScript has no formatter (no Prettier, and Biome's formatter is off) and no ESLint or Clippy config. `pnpm lint` runs Biome as a linter only (`biome.jsonc`): an opt-in list of rules that catch real bugs, no preset. CI's `lint` job shows its findings as annotations and fails the run on any of them. Do not add a rule or a formatter as a drive-by. `pnpm typecheck` is the main static check. The two crates keep rustfmt's default style: run `cargo fmt --all` before committing Rust.
+TypeScript has no formatter (no Prettier, and Biome's formatter is off) and no ESLint or Clippy config. `pnpm lint` runs Biome as a linter only (`biome.jsonc`): an opt-in list of rules that catch real bugs, no preset. CI's `lint` job shows its findings as annotations and fails the run on any of them. Do not add a rule or a formatter as a drive-by. `pnpm typecheck` is the main static check. The crates keep rustfmt's default style: run `cargo fmt --all` before committing Rust.
 
 CI (`.github/workflows/ci.yml`) runs on every pull request (on its merge with the base branch) and on pushes to main, on Linux: `pnpm typecheck`, the tests (Desktop's in their own job), `cargo fmt --all --check` with the pinned Rust's rustfmt, the CLI's bundle started on Node 22.13, and the relay's tests and image builds on Node 22. Playwright (`e2e.yml`) and the Windows build are not in it.
 
@@ -72,7 +73,7 @@ Verified on Node 24.23.0, from a clean tree:
 
 Not run here: `pnpm --filter desktop|overlay|@ledge/mobile test` (large jsdom suites), every `test:e2e` (Playwright), `pnpm --filter desktop tauri dev|build`, and a full `pnpm build`. Dev servers (`vite`, `astro dev`, `tsx src/main.ts`) were not started.
 
-`cargo test --workspace` also builds `apps/desktop/src-tauri`. `rust-toolchain.toml` pins Rust 1.100.1 (the locked crates need 1.90 or later: Tauri 2.10, edition 2024); rustup picks it up, and the release workflow installs that version on `windows-latest`, then runs it after `pnpm tauri build`. Say so when the Tauri crate was not built. `pnpm --filter desktop tauri dev|build` is the Windows app (WebView2, NSIS); it does not run from a Linux checkout.
+`cargo test --workspace` also builds `apps/desktop/src-tauri`. `rust-toolchain.toml` pins Rust 1.100.1 (the locked crates need 1.90 or later: Tauri 2.10, edition 2024); rustup picks it up, and the release workflow installs that version on `windows-latest`, then runs it after `pnpm tauri build`. That Windows build also compiles dictation's engine (whisper.cpp, CMake, libclang, the Vulkan SDK 1.4.341.1, Ninja) into a short `CARGO_TARGET_DIR`; README.md › Install lists the prerequisites. Say so when the Tauri crate was not built. `pnpm --filter desktop tauri dev|build` is the Windows app (WebView2, NSIS); it does not run from a Linux checkout.
 
 Other commands that exist and were not started:
 
@@ -139,7 +140,7 @@ History uses `type(scope): summary`, often with an issue: `fix(ledge): … (#82)
 
 GitHub merges show up as `Merge pull request #N`. Branch names look like `fix/issue82-update-restart`. `CONTRIBUTING.md` and `SECURITY.md` sit at the root, the PR and issue templates in `.github/`. There is no CODEOWNERS. Dependabot (`.github/dependabot.yml`) opens weekly grouped minor and patch updates for npm, Cargo and the actions; majors are ignored for now. Tauri is left out on both sides (`tauri*` crates, `@tauri-apps/*`): its crates and npm packages must share their major.minor, so a Tauri bump is made by hand, `Cargo.lock` and `pnpm-lock.yaml` together. A Cargo update is not compiled by `ci.yml`: a release dry run proves it. Three workflows: `.github/workflows/ci.yml` on pull requests and main (see Commands), `e2e.yml` (the island's Playwright on pull requests and main that touch it, Desktop's and the phone's by hand), and `.github/workflows/release.yml` (`v*` tags and `workflow_dispatch`, whose dry run builds the Windows app). Run the tests yourself before pushing all the same.
 
-A release is a pull request `chore: release vX.Y.Z` (`pnpm version:set X.Y.Z`, which also writes the version's `CHANGELOG.md` section: the release's notes), then an annotated `vX.Y.Z` tag on its merged commit, only with the owner's go. The workflow refuses a tag that differs from `packages/ledge/package.json` (a `-` suffix makes a pre-release: npm `next`, no `latest-desktop.json`, no `production`), publishes `@paradow/ledge` and the relay (`scripts/relay-pack.mjs` still refuses to publish a relay whose licence is `UNLICENSED`; the npm package needs its first version published by hand and its Trusted Publisher, see `apps/relay/README.md`), builds the Windows installer, and fast-forwards `production` for Railway. `pnpm version:set` writes the same version into Desktop, the notch, both crates, `Cargo.lock`, the CLI, the relay and the site. It does not touch `protocol`, `fleet`, `ui`, `seal` or `mobile`.
+A release is a pull request `chore: release vX.Y.Z` (`pnpm version:set X.Y.Z`, which also writes the version's `CHANGELOG.md` section: the release's notes), then an annotated `vX.Y.Z` tag on its merged commit, only with the owner's go. The workflow refuses a tag that differs from `packages/ledge/package.json` (a `-` suffix makes a pre-release: npm `next`, no `latest-desktop.json`, no `production`), publishes `@paradow/ledge` and the relay (`scripts/relay-pack.mjs` still refuses to publish a relay whose licence is `UNLICENSED`; the npm package needs its first version published by hand and its Trusted Publisher, see `apps/relay/README.md`), builds the Windows installer, and fast-forwards `production` for Railway. `pnpm version:set` writes the same version into Desktop, the notch, the three crates, `Cargo.lock`, the CLI, the relay and the site. It does not touch `protocol`, `fleet`, `ui`, `seal` or `mobile`.
 
 ## Hard rules
 

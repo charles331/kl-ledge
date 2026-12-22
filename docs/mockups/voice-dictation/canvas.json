@@ -1,0 +1,89 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-21T17:10:18.163Z"
+  },
+  "title": "Ledge — dictée locale (Whisper)",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1040,
+      "h": 800,
+      "title": "1 · Réglages › Dictée, désactivée"
+    },
+    "Confirm.dc.html": {
+      "x": 1120,
+      "y": 0,
+      "w": 1040,
+      "h": 800,
+      "title": "2 · Confirmation avant téléchargement"
+    },
+    "Download.dc.html": {
+      "x": 2240,
+      "y": 0,
+      "w": 1040,
+      "h": 800,
+      "title": "3 · Téléchargement en cours"
+    },
+    "Ready.dc.html": {
+      "x": 3360,
+      "y": 0,
+      "w": 1040,
+      "h": 1000,
+      "title": "4 · Prête : les options"
+    },
+    "Composer.dc.html": {
+      "x": 0,
+      "y": 1600,
+      "w": 820,
+      "h": 1640,
+      "title": "5 · Le micro dans le champ de réponse"
+    },
+    "Switch.dc.html": {
+      "x": 4480,
+      "y": 0,
+      "w": 1040,
+      "h": 640,
+      "title": "4b · Changer de modèle"
+    },
+    "Launch.dc.html": {
+      "x": 900,
+      "y": 1600,
+      "w": 820,
+      "h": 1080,
+      "title": "5b · Le micro dans le champ de Lancer (non validé)"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Confirm.dc.html",
+    "Download.dc.html",
+    "Ready.dc.html",
+    "Composer.dc.html",
+    "Launch.dc.html",
+    "Switch.dc.html"
+  ],
+  "notes": {
+    "t1": {
+      "x": 0,
+      "y": -300,
+      "text": "Réglages › Dictée",
+      "kind": "title1",
+      "maxW": 5520
+    },
+    "t2": {
+      "x": 0,
+      "y": 1300,
+      "text": "Champ de réponse",
+      "kind": "title1",
+      "maxW": 1840
+    }
+  },
+  "designSystems": []
+}

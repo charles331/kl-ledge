@@ -92,9 +92,10 @@ describe('Desktop Tauri config', () => {
     for (const c of ['set_hot_zone', 'set_outside_watch', 'now_playing', 'media_command']) expect(commands).not.toContain(c);
     expect(main).not.toContain('mod media;');
   });
-  it('registers voice_typing, Windows\' voice typing in the focused field (#41, #39)', () => {
-    expect(commands).toContain('voice_typing');
-    expect(main).toContain('ledge_native::voice::toggle()');
+  it('registers the local dictation commands and no longer Windows\' voice typing', () => {
+    for (const c of ['voice_status', 'voice_probe', 'voice_configure', 'voice_load', 'voice_unload', 'voice_start', 'voice_stop', 'voice_cancel', 'voice_devices', 'voice_meter', 'voice_download_start', 'voice_download_pause', 'voice_download_cancel', 'voice_model_delete', 'open_mic_privacy']) expect(commands).toContain(c);
+    expect(commands).not.toContain('voice_typing');
+    expect(main).not.toContain('ledge_native::voice::toggle()');
   });
   it('no longer declares a detached Atelier window (lot 9: the atelier detaches as an IDE window, open_atelier is gone)', () => {
     expect(conf.app.windows.find((x: { label: string }) => x.label === 'atelier')).toBeUndefined();

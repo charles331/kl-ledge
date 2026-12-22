@@ -29,6 +29,9 @@ import { usePairingDialogOpen } from './pairingRequest';
 import { mobileRecovery } from './recovery';
 import { EscapeLayersContext, escapeLayers, type EscapeLayers } from './escape';
 import { inactive, useShortcutsStatus } from './globalShortcuts';
+import { MIC } from '../voice/MicButton';
+import { setDictationPrefs, useDictationPrefs } from '../voice/prefs';
+import { Dictation } from './Dictation';
 import type { FleetProjects } from '../fleet/remoteProjects';
 import type { RemoteProjectActions } from '../fleet/useRemoteProjectActions';
 
@@ -70,6 +73,7 @@ const SECTION_ICONS: Record<SectionId, readonly string[]> = {
   island: ['M3 5h18v14H3z', 'M9 5h6v1.5a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 6.5z'],
   notifications: ['M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9', 'M10.3 21a1.94 1.94 0 0 0 3.4 0'],
   sounds: ['M11 5 6 9H2v6h4l5 4V5Z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M19 5a10 10 0 0 1 0 14'],
+  dictation: MIC,
   machines: ['M3 4h18v12H3z', 'M12 16v4', 'M8 20h8'],
   mobile: PHONE,
   projects: ICONS.folder.d,
@@ -86,6 +90,7 @@ function SectionBody({ section, ctx }: { section: SectionId; ctx: SettingsContex
   if (section === 'island') return <Island ctx={ctx} />;
   if (section === 'notifications') return <Notifications ctx={ctx} />;
   if (section === 'sounds') return <Sounds ctx={ctx} />;
+  if (section === 'dictation') return <Dictation ctx={ctx} />;
   if (section === 'machines') return <Machines ctx={ctx} />;
   if (section === 'mobile') return <Mobile ctx={ctx} />;
   if (section === 'projects') return <Projects ctx={ctx} />;
@@ -107,6 +112,9 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
   // Espace de travail is the IDE's: switched off, the nav is today's, and a page left on it (the switch turned off there) shows General.
   const section: SectionId = asked;
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [section]);
+  // Dictation wears « nouveau » until it was visited: the pill stays while the section is open (board 1) and goes once it is left.
+  const dictationSeen = useDictationPrefs().prefs.seen;
+  useEffect(() => { if (section === 'dictation') return () => { setDictationPrefs({ seen: true }); }; }, [section]);
   const { dispatch } = ctx;
   // As the sidebar's gear inside Settings: the chat closes, then Escape takes the place back.
   const back = () => { dispatch({ type: 'escape' }); };
@@ -138,7 +146,7 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
           return (
             <button key={id} type="button" className={id === section ? 'settings-tab active' : 'settings-tab'} aria-current={id === section ? 'page' : undefined}
               onClick={() => dispatch({ type: 'settings', section: id })}>
-              <Icon d={SECTION_ICONS[id]} size={15} /><span>{t.sections[id]}</span>{note && <b className="side-alert" role="img" aria-label={note} />}
+              <Icon d={SECTION_ICONS[id]} size={15} /><span>{t.sections[id]}</span>{id === 'dictation' && !dictationSeen && <b className="settings-new">{s.dictation.newPill}</b>}{note && <b className="side-alert" role="img" aria-label={note} />}
               {id === 'mobile' && mobileAsks(ctx.mobile, pairingOpen) && <b className="side-alert mob-ask" role="img" aria-label={s.mobileAsks} />}
               {id === 'mobile' && recoveryPoints.length > 0 && <b className="side-alert" role="img" aria-label={recoveryPoints.length === 1 ? s.mobileRecovery[recoveryPoints[0]!] : s.mobileRecovery.several(recoveryPoints.length)} />}
             </button>
