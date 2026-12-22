@@ -23,7 +23,7 @@ export function RigConfirm({ action, state, sessions, machine, label, cuts, onCo
   const title = (restart ? c.restartTitle : c.title)(w, label);
   return (
     // Escape here only closes the confirmation: it goes no further, so neither the window's navigation nor an outer layer sees it.
-    <div className="ide-rigs-conf" role="group" aria-label={title} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
+    <div className="ide-rigs-conf" data-does={restart ? 'restart' : 'stop'} role="group" aria-label={title} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
       <b>{title}</b>
       {cuts ? <>
         <span>{c.continues(state.rigs.reduce((n, r) => n + r.running, 0))}</span>
