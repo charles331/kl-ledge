@@ -402,15 +402,16 @@ describe('log', () => {
   });
 
   it.each([
-    '"Bearer', '"authorization":"Bearer', 'n:Bearer', 'bearer', 'basic', 'Token', 'TOKEN', '=token', 'zation": "Bearer', 'x y: Bearer'
+    '"Bearer', '"authorization":"Bearer', 'n:Bearer', 'bearer', 'basic', 'Token', 'TOKEN', '=token', 'zation": "Bearer', 'x y: Bearer', 'ken =', 'token :'
   ])('shows no token after the cut line\'s « %s »', async seen => {
     expect(await textOf(cutAt('head', `${seen} SECRETTAIL`))).not.toContain('SECRETTAIL');
   });
 
   it('hides what a run too long to search was announcing', async () => {
-    for (const word of ['"Bearer', ':token', 'password=', '"x-api-key":']) {
+    for (const word of ['"Bearer', ':token', 'password=', '"x-api-key":', 'private_key:', 'credentials:']) {
       expect(await textOf(`a ${'x'.repeat(3000)}${word} SECRETTAIL b`)).toBe('a … … b');
     }
+    expect(await textOf(`a ${'x'.repeat(3000)}token = SECRETTAIL b`)).toBe('a … … … b');
   });
 
   it.each([
@@ -423,6 +424,30 @@ describe('log', () => {
     expect(got).toContain('[redacted]');
   });
 
+  // Built by pieces: a scanner would take a whole one for a leak.
+  const VALUE = ['SECRET', '1234567890', 'abcdef'].join('');
+  it.each([
+    ['token = ', ''], ['password = ', ''], ['token : ', ''], ['token = "', '"'], ['token "', '"'], ["secret '", "'"], ['secret "', ' SECRET two words"'], [String.raw`token \"`, String.raw`\"`],
+    ['Bearer: ', ''], ['Bearer = ', ''], ['private_key: ', ''], ['privateKey="', '"'], ['credentials: ', ''], ['"credential":"', '"'], ['token = Bearer ', ''],
+    ['https://host/v1?key=', '&alt=json'], ['https://host/v1?alt=json&key=', ''],
+    ['x' + 'oxb-', ''], ['s' + 'k-', ''], ['s' + 'k-proj-', '_x-y'], ['n' + 'pm_', ''], ['A' + 'KIA', ''], ['ey' + 'JhbGciOi', '.' + 'eyJzdWIiSECRET.SECRET_x-y'],
+    // Glued to what a colour or an escaped newline left before it.
+    ['loading\x1b[1m' + 's' + 'k-proj-', ''], ['loading\x1b[1m' + 'x' + 'oxp-', ''], [String.raw`x\n` + 's' + 'k-', '']
+  ])('masks the value in %s…%s', async (before, after) => {
+    const value = before.endsWith('KIA') ? VALUE.toUpperCase() : VALUE;
+    const got = await textOf(`a ${before}${value}${after} end`);
+    expect(got).not.toMatch(/SECRET|1234567890/);
+    expect(got).toContain('[redacted]');
+    expect(got.startsWith('a ') || got.startsWith('loading')).toBe(true);
+    expect(got.endsWith(' end')).toBe(true);
+  });
+
+  it('what an earlier rule hides stays hidden when the forms meet', async () => {
+    for (const line of ['token: Bearer SECRET1', 'Authorization: Bearer\nSECRET1', 'password=my-token SECRET1', 'client_secret=https://u:a,SECRET1@host', 'token =VAL,SECRET1']) {
+      expect(await textOf(line)).not.toContain('SECRET');
+    }
+  });
+
   it('keeps the key and what follows the value', async () => {
     expect(await textOf("{ token: 'abc', port: 1 }\nnext")).toBe("{ token: '[redacted]', port: 1 }\nnext");
     expect(await textOf('GITHUB_TOKEN=abc done')).toBe('GITHUB_TOKEN=[redacted] done');
@@ -431,12 +456,12 @@ describe('log', () => {
   });
 
   it('leaves counts and ordinary words readable', async () => {
-    const lines = 'tokens: 1200\ntokensDelta: 5\nmax_tokens=300\n"tokens": 7\nsecrets: 2\ncookies: 3\nthe api key is missing';
+    const lines = 'tokens: 1200\ntokensDelta: 5\nmax_tokens=300\n"tokens": 7\nsecrets: 2\ncookies: 3\nthe api key is missing\nthe secret is out\nnpm_config_registry\nrun task-2026-12-22-openrig-screens\nrisk-assessment-of-everything\nUnexpected token \'<\' in JSON\nmonkey=1 ?keys=2\nno credentials here';
     expect(await textOf(lines)).toBe(lines);
   });
 
   it('cleans the worst shapes known in good time', async () => {
-    for (const unit of ['x', `a@${'a'.repeat(1990)} `, 'token: ', 'cookie ']) {
+    for (const unit of ['x', `a@${'a'.repeat(490)} `, `${'eyJ'.repeat(160)} `, 'token: ', 'token ', 'token=token ', 'token   ', 'token "', 'cookie ', `${'sk-'.repeat(160)} `, '?key=']) {
       const t = Date.now();
       await textOf(unit.repeat(Math.ceil((300 * 1024) / unit.length)));
       expect(Date.now() - t).toBeLessThan(5000);
@@ -469,7 +494,8 @@ describe('log', () => {
   });
 
   it('leaves out an unbroken run too long to be searched for secrets in good time', async () => {
-    expect(await textOf(`before ${'x'.repeat(3000)} after`)).toBe('before … after');
+    expect(await textOf(`before ${'x'.repeat(501)} after`)).toBe('before … after');
+    expect(await textOf(`before ${'x'.repeat(500)} after`)).toBe(`before ${'x'.repeat(500)} after`);
   });
 
   it('reads the end only: a line cut at its start is dropped, unless it is the only one', async () => {
