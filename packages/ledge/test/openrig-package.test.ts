@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createOpenRigPackage, isNewer, OPENRIG_PACKAGE, type OpenRigInstall } from '../src/daemon/openrigPackage.js';
@@ -23,7 +23,7 @@ beforeEach(async () => {
   for (const f of ['node', 'npm']) await writeFile(join(prefix, 'bin', f), '', { mode: 0o755 });
 });
 afterEach(async () => {
-  for (const d of [scopeDir, join(prefix, 'bin')]) await chmod(d, 0o755).catch(() => undefined);
+  for (const d of [scopeDir, join(prefix, 'bin'), dir]) await chmod(d, 0o755).catch(() => undefined);
   await rm(root, { recursive: true, force: true });
 });
 
@@ -50,17 +50,19 @@ async function tree(at: string, rel = ''): Promise<string[]> {
   return out;
 }
 
-function make(answer: (c: Call) => ExecResult | Promise<ExecResult> = () => ok(), env: NodeJS.ProcessEnv = {}, platform: NodeJS.Platform = 'linux', rigDir?: string | null) {
+function make(answer: (c: Call) => ExecResult | Promise<ExecResult> = () => ok(), env: NodeJS.ProcessEnv = {}, platform: NodeJS.Platform = 'linux', rigDir?: string | null, limits?: { graceMs: number }) {
   const calls: Call[] = [];
   const exec: Exec = async (file, args, o) => { const c = { file, args, env: o.env }; calls.push(c); return answer(c); };
-  const pkg = createOpenRigPackage({ env: async () => ({ HOME: root, PATH: '/usr/bin', ...env }), findRig: () => (rigDir === undefined ? join(prefix, 'bin') : rigDir), exec, platform });
+  const pkg = createOpenRigPackage({ env: async () => ({ HOME: root, PATH: '/usr/bin', ...env }), findRig: () => (rigDir === undefined ? join(prefix, 'bin') : rigDir), exec, platform, limits });
   return { pkg, calls };
 }
 const here = (): OpenRigInstall => ({ version: '0.8.1', packageDir, prefix, node: join(prefix, 'bin', 'node'), npm: join(prefix, 'bin', 'npm') });
+/** What the real `rig --version` prints: the version, then the commit it was built from. */
+const rigSays = (version: string) => ok(`${version} (bc6a56ac)\n`);
 /** An npm that installs `version` where `--prefix` says, then the trial that prints `says`. */
 const goodPrepare = (version: string, says = version) => async (c: Call): Promise<ExecResult> => {
   if (c.args[0] === 'install') { await writePackage(join(c.args[c.args.indexOf('--prefix') + 1]!, 'node_modules', '@openrig', 'cli'), version); return ok(); }
-  return ok(`${says}\n`);
+  return rigSays(says);
 };
 
 it('offers a strictly newer release, never a pre-release nor an unknown one', () => {
@@ -93,7 +95,7 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
     expect(await make().pkg.locate()).toEqual({ refused: 'not_npm', version: '0.9.0', command: 'npm i -g @openrig/cli@latest' });
     // pnpm's rig is a script of its own: the version is asked to it, the command is pnpm's.
     const pnpm = join(root, '.local', 'share', 'pnpm'); await mkdir(pnpm, { recursive: true }); await writeFile(join(pnpm, 'rig'), '', { mode: 0o755 });
-    expect(await make(() => ok('0.8.1\n'), {}, 'linux', pnpm).pkg.locate()).toEqual({ refused: 'not_npm', version: '0.8.1', command: 'pnpm add -g @openrig/cli@latest' });
+    expect(await make(() => rigSays('0.8.1'), {}, 'linux', pnpm).pkg.locate()).toEqual({ refused: 'not_npm', version: '0.8.1', command: 'pnpm add -g @openrig/cli@latest' });
   });
 
   it.skipIf(process.getuid?.() === 0)('is refused when npm\'s folder cannot be written', async () => {
@@ -124,13 +126,13 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
   });
 
   it('knows no latest version when npm fails, times out, cannot start or says something else', async () => {
-    for (const r of [bad('npm error code ENOTFOUND'), { code: 1, stdout: '0.8.3\n', stderr: '' }, bad('spawn ENOENT', null), ok(''), ok('<html>blocked</html>')]) expect(await make(() => r).pkg.latest(here())).toBeNull();
+    for (const r of [bad('npm error code ENOTFOUND'), { code: 1, stdout: '0.8.3\n', stderr: '' }, bad('spawn ENOENT', null), ok(''), ok('<html>blocked</html>'), ok('0.8.3 (bc6a56ac)\n')]) expect(await make(() => r).pkg.latest(here())).toBeNull();
   });
 
   it('prepares: installs aside, tries it with the install\'s node, keeps a copy of the current package', async () => {
     const { pkg, calls } = make(goodPrepare('0.8.3'));
     expect(await pkg.prepare(here(), '0.8.3', dir)).toEqual({ ok: true });
-    expect(calls[0]).toMatchObject({ file: here().npm, args: ['install', '--prefix', join(dir, 'next'), '--no-audit', '--no-fund', '@openrig/cli@0.8.3'] });
+    expect(calls[0]).toMatchObject({ file: here().npm, args: ['install', '--global=false', '--location=project', '--dry-run=false', '--prefix', join(dir, 'next'), '--no-audit', '--no-fund', '@openrig/cli@0.8.3'] });
     expect(calls[1]).toMatchObject({ file: here().node, args: [join(dir, 'next', 'node_modules', '@openrig', 'cli', 'dist', 'bin-wrapper.js'), '--version'] });
     expect(await tree(join(dir, 'previous'))).toEqual(await tree(packageDir));
     expect((await stat(dir)).mode & 0o777).toBe(0o700);
@@ -172,7 +174,7 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
 
   /** The user's systemd answers: its private socket is there. */
   const withSystemd = async () => { await mkdir(join(root, 'run', 'systemd'), { recursive: true }); await writeFile(join(root, 'run', 'systemd', 'private'), ''); return { XDG_RUNTIME_DIR: join(root, 'run') }; };
-  const npmArgs = () => ['i', '-g', '--prefer-offline', '--no-audit', '--no-fund', '--prefix', prefix, '@openrig/cli@0.8.3'];
+  const npmArgs = () => ['i', '-g', '--dry-run=false', '--prefer-offline', '--no-audit', '--no-fund', '--prefix', prefix, '@openrig/cli@0.8.3'];
   const installs = async () => { await rm(packageDir, { recursive: true }); await writePackage(packageDir, '0.8.3'); return ok(); };
 
   it('installs in the scope it is given when systemd answers', async () => {
@@ -208,7 +210,7 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
     await make(goodPrepare('0.8.3')).pkg.prepare(here(), '0.8.3', dir);
     await rm(packageDir, { recursive: true }); await writePackage(packageDir, '0.8.3'); await writeFile(join(packageDir, 'new.js'), '');
     for (let i = 0; i < 2; i++) {
-      const { pkg, calls } = make(() => ok('0.8.1\n'));
+      const { pkg, calls } = make(() => rigSays('0.8.1'));
       expect(await pkg.putBack(here(), dir)).toEqual({ ok: true });
       expect(calls).toHaveLength(1);
       expect(calls[0]).toMatchObject({ file: join(prefix, 'bin', 'rig'), args: ['--version'] });
@@ -222,7 +224,7 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
     await make(goodPrepare('0.8.3')).pkg.prepare(here(), '0.8.3', dir);
     await rm(packageDir, { recursive: true }); await rm(join(prefix, 'bin', 'rig'));
     await writePackage(join(scopeDir, '.cli-AbCd1234'), '0.8.1');
-    expect(await make(() => ok('0.8.1\n')).pkg.putBack(here(), dir)).toEqual({ ok: true });
+    expect(await make(() => rigSays('0.8.1')).pkg.putBack(here(), dir)).toEqual({ ok: true });
     expect(await tree(packageDir)).toEqual(before);
     expect(await readdir(scopeDir)).toEqual(['cli']);
     expect(await realpath(join(prefix, 'bin', 'rig'))).toBe(join(packageDir, 'dist', 'bin-wrapper.js'));
@@ -235,18 +237,117 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
     expect(await tree(packageDir)).toEqual(before);
     expect(calls).toEqual([]);
     await make(goodPrepare('0.8.3')).pkg.prepare(here(), '0.8.3', dir);
-    expect(await make(() => ok('0.8.3\n')).pkg.putBack(here(), dir)).toMatchObject({ ok: false, detail: '@openrig/cli@0.8.1 runs as 0.8.3' });
+    expect(await make(() => rigSays('0.8.3')).pkg.putBack(here(), dir)).toMatchObject({ ok: false, detail: '@openrig/cli@0.8.1 runs as 0.8.3' });
   });
 
-  it('ends the scope of an npm left behind, by force when it resists, and ignores one that is gone', async () => {
-    const gone = make(() => bad('Failed to stop s.scope: Unit s.scope not loaded.', 5));
-    await gone.pkg.endScope('s');
-    expect(gone.calls.map(c => [c.file, ...c.args])).toEqual([['systemctl', '--user', 'stop', 's.scope']]);
-    const stuck = make(c => (c.args[1] === 'stop' ? bad('timed out') : ok()));
-    await stuck.pkg.endScope('s.scope');
-    expect(stuck.calls.map(c => c.args)).toEqual([['--user', 'stop', 's.scope'], ['--user', 'kill', '--signal=SIGKILL', 's.scope']]);
-    await expect(make(() => bad('spawn systemctl ENOENT', null)).pkg.endScope('s')).resolves.toBeUndefined();
+  it('drops the npm settings of the environment that would change where or whether npm installs', async () => {
+    const { pkg, calls } = make(goodPrepare('0.8.3'), { npm_config_global: 'true', NPM_CONFIG_LOCATION: 'global', npm_config_dry_run: 'true', 'npm_config_dry-run': 'true', npm_config_registry: 'https://npm.corp' });
+    expect(await pkg.prepare(here(), '0.8.3', dir)).toMatchObject({ ok: true });
+    await pkg.install(here(), '0.8.3', 's'); await pkg.putBack(here(), dir);
+    for (const c of calls) expect(Object.keys(c.env).filter(k => /^npm_config/i.test(k))).toEqual(['npm_config_registry']);
   });
+
+  it('hides a proxy that no variable names, and a password that holds an @ or a /, but not the registry', async () => {
+    const said = async (line: string) => (await make(() => bad(`npm error ${line}`)).pkg.prepare(here(), '0.8.3', dir) as { detail: string }).detail;
+    expect(await said('network request to https://registry.npmjs.org/@openrig%2fcli failed, reason: getaddrinfo ENOTFOUND px.corp')).toBe('network request to https://registry.npmjs.org/@openrig%2fcli failed, reason: getaddrinfo ENOTFOUND <address>');
+    expect(await said('network getaddrinfo EAI_AGAIN px:3128')).toBe('network getaddrinfo EAI_AGAIN <address>');
+    expect(await said('network failed via http://px.corp:3128/ now')).toBe('network failed via <address>/ now');
+    expect(await said('network connect ECONNREFUSED fd00::1:3128')).toBe('network connect ECONNREFUSED <address>');
+    expect(await said('network request to https://npm.corp/@openrig%2fcli failed, reason: getaddrinfo ENOTFOUND npm.corp')).toContain('ENOTFOUND npm.corp');
+    expect(await said('network getaddrinfo ENOTFOUND registry.npmjs.org')).toContain('ENOTFOUND registry.npmjs.org');
+    for (const secret of ['p@ss', 'pa/ss', 'p@s/s@x']) {
+      const line = await said(`network tunnel to http://me:${secret}@host.example refused`);
+      expect(line).toBe('network tunnel to http://host.example refused');
+    }
+  });
+
+  it('puts the former package itself in place when it cannot be copied (a full disk after a killed npm)', async () => {
+    const before = await tree(packageDir);
+    await make(goodPrepare('0.8.3')).pkg.prepare(here(), '0.8.3', dir);
+    await rm(packageDir, { recursive: true }); await rm(join(prefix, 'bin', 'rig'));
+    // A file that cannot be read stands for the copy that fails.
+    const locked = join('node_modules', 'yaml', 'cli.js'); await chmod(join(dir, 'previous', locked), 0o000);
+    expect(await make(() => rigSays('0.8.1')).pkg.putBack(here(), dir)).toMatchObject({ ok: true });
+    await chmod(join(packageDir, locked), 0o644);
+    expect(await tree(packageDir)).toEqual(before);
+    expect(await realpath(join(prefix, 'bin', 'rig'))).toBe(join(packageDir, 'dist', 'bin-wrapper.js'));
+  });
+
+  it('never leaves OpenRig without a package after a return cut between its two renames, whatever fails next', async () => {
+    await make(goodPrepare('0.8.3')).pkg.prepare(here(), '0.8.3', dir);
+    await rm(packageDir, { recursive: true }); await writePackage(packageDir, '0.8.3'); const current = await tree(packageDir);
+    await rename(packageDir, join(scopeDir, '.cli-ledge-aside')); await rm(join(prefix, 'bin', 'rig'));
+    // Neither the copy nor the rename of the former package can be done.
+    await chmod(join(dir, 'previous', 'dist', 'bin-wrapper.js'), 0o000); await chmod(dir, 0o555);
+    expect((await make().pkg.putBack(here(), dir)).ok).toBe(false);
+    expect(await tree(packageDir)).toEqual(current);
+    expect(await realpath(join(prefix, 'bin', 'rig'))).toBe(join(packageDir, 'dist', 'bin-wrapper.js'));
+    // The same cut, with the rename possible: the former package is back.
+    await chmod(dir, 0o700); await rename(packageDir, join(scopeDir, '.cli-ledge-aside'));
+    expect(await make(() => rigSays('0.8.1')).pkg.putBack(here(), dir)).toMatchObject({ ok: true });
+    expect(await readFile(join(packageDir, 'package.json'), 'utf8')).toContain('0.8.1');
+    expect(await readdir(scopeDir)).toEqual(['cli']);
+  });
+
+  it('ends the scope of an npm left behind, by force when it resists, and says when it still lives', async () => {
+    const env = await withSystemd();
+    const scope = (states: string[], stop: ExecResult) => make(c => (c.args[1] === 'stop' ? stop : c.args[1] === 'show' ? ok(`${states.length > 1 ? states.shift() : states[0]}\n`) : ok()), env, 'linux', undefined, { graceMs: 300 });
+    const verbs = (calls: Call[]) => calls.map(c => c.args[1]);
+    const gone = scope(['inactive'], bad('Failed to stop s.scope: Unit s.scope not loaded.', 5));
+    await gone.pkg.endScope('s');
+    expect(verbs(gone.calls)).toEqual(['stop', 'show']);
+    expect(gone.calls[0]).toMatchObject({ file: 'systemctl', args: ['--user', 'stop', 's.scope'] });
+    const stuck = scope(['deactivating', 'deactivating', 'inactive'], bad('timed out'));
+    await stuck.pkg.endScope('s.scope');
+    expect(verbs(stuck.calls)).toEqual(['stop', 'show', 'kill', 'show', 'show']);
+    expect(stuck.calls[2]!.args).toEqual(['--user', 'kill', '--signal=SIGKILL', 's.scope']);
+    await expect(scope(['active'], bad('timed out')).pkg.endScope('s')).rejects.toThrow('s.scope');
+    // systemd is there but does not answer: nothing says that npm is gone.
+    await expect(make(() => bad('Failed to connect to bus'), env, 'linux', undefined, { graceMs: 300 }).pkg.endScope('s')).rejects.toThrow('s.scope');
+    // No systemd, so no scope.
+    const none = make(undefined, { XDG_RUNTIME_DIR: join(root, 'nowhere') });
+    await none.pkg.endScope('s');
+    expect(none.calls).toEqual([]);
+  });
+});
+
+linuxOnlySuite('posix-signals')('an npm past its limit', () => {
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const pids = async () => (await readFile(join(root, 'pids'), 'utf8')).trim().split('\n').map(Number);
+  /** An npm that ignores SIGTERM, with a child that does too; both end after 15 s, should a test leave them. */
+  const stubborn = async () => {
+    await writeFile(join(prefix, 'bin', 'npm'), `#!/bin/sh\ntrap '' TERM\necho $$ >> ${root}/pids\nsh -c 'trap "" TERM; echo $$ >> ${root}/pids; for i in $(seq 150); do sleep 0.1; done' &\nfor i in $(seq 150); do sleep 0.1; done\n`, { mode: 0o755 });
+  };
+  const real = (env: NodeJS.ProcessEnv) => createOpenRigPackage({ env: async () => ({ HOME: root, PATH: `${join(prefix, 'bin')}:/usr/bin:/bin`, ...env }), findRig: () => join(prefix, 'bin'), limits: { prepareMs: 500, installMs: 500, graceMs: 300 } });
+
+  it('is ended with what it started, without a scope', async () => {
+    await stubborn();
+    const pkg = real({ XDG_RUNTIME_DIR: join(root, 'nowhere') });
+    for (const r of [await pkg.prepare(here(), '0.8.3', dir), await pkg.install(here(), '0.8.3', 's')]) expect(r).toMatchObject({ ok: false, detail: expect.stringContaining('npm did not finish') });
+    expect(await pids()).toHaveLength(4);
+    expect((await pids()).filter(alive)).toEqual([]);
+  }, 10_000);
+
+  /** Stand-ins for systemd's two commands: the scope is the pids npm wrote; `stop` ends them or, `resisting`, does nothing. */
+  const systemd = async (resisting: boolean) => {
+    await mkdir(join(root, 'run', 'systemd'), { recursive: true }); await writeFile(join(root, 'run', 'systemd', 'private'), '');
+    await writeFile(join(prefix, 'bin', 'systemd-run'), '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n', { mode: 0o755 });
+    await writeFile(join(prefix, 'bin', 'systemctl'), `#!/bin/sh\necho "$2" >> ${root}/systemctl\n${resisting ? '[ "$2" = show ] && echo active' : `[ "$2" = stop ] && kill -KILL $(cat ${root}/pids)\n[ "$2" = show ] && echo inactive`}\nexit 0\n`, { mode: 0o755 });
+    return { XDG_RUNTIME_DIR: join(root, 'run') };
+  };
+
+  it('is ended by its scope while it still runs', async () => {
+    await stubborn();
+    expect(await real(await systemd(false)).install(here(), '0.8.3', 's')).toMatchObject({ ok: false, detail: expect.stringContaining('npm did not finish') });
+    expect(await readFile(join(root, 'systemctl'), 'utf8')).toBe('stop\nshow\n');
+    expect((await pids()).filter(alive)).toEqual([]);
+  }, 10_000);
+
+  it('rejects when its scope is still alive: the package must not be touched beside it', async () => {
+    await stubborn();
+    await expect(real(await systemd(true)).install(here(), '0.8.3', 's')).rejects.toThrow('s.scope');
+    expect(await readFile(join(root, 'systemctl'), 'utf8')).toMatch(/^stop\nshow\nkill\nshow\n/);
+  }, 10_000);
 });
 
 it('gives npm\'s words, without the proxy, for the Journal: the last 200 lines', async () => {

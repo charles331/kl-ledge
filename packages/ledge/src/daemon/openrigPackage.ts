@@ -1,11 +1,13 @@
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { access, chmod, constants, cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { log } from '../log.js';
 import { systemdAvailable } from '../tmux.js';
 import { errorLine, lastLines, npmEnv, redactNetwork, withNode } from '../update/run-update.js';
-import { cleanRigEnv, execFileRun, type Exec, type ExecResult } from './openrigService.js';
+import { cleanRigEnv, type Exec, type ExecResult } from './openrigService.js';
 
 /**
  * OpenRig's npm package (#164, spec 2026-12-22 openrig-update §6): where it is installed, the registry's latest version, and
@@ -18,9 +20,11 @@ export const OPENRIG_PACKAGE = '@openrig/cli';
 const RIG_SCRIPT = join('dist', 'bin-wrapper.js');
 const PACKAGE_PATH = join('lib', 'node_modules', OPENRIG_PACKAGE);
 
-const LATEST_MS = 45_000, PREPARE_MS = 10 * 60_000, INSTALL_MS = 5 * 60_000, TRIAL_MS = 30_000;
-/** Longer than the 90 s systemd leaves a scope before it kills what remains. */
-const END_SCOPE_MS = 100_000;
+/**
+ * How long each command may take. `endScopeMs` is longer than the 90 s systemd leaves a scope before it kills what remains;
+ * `graceMs` is what a command past its limit gets between SIGTERM (npm then puts back what it moved) and SIGKILL, then to be gone.
+ */
+const LIMITS = { latestMs: 45_000, prepareMs: 10 * 60_000, installMs: 5 * 60_000, trialMs: 30_000, endScopeMs: 100_000, graceMs: 20_000 };
 
 export interface OpenRigInstall { version: string; packageDir: string; prefix: string; node: string; npm: string }
 export type InstallRefusal = 'not_installed' | 'not_npm' | 'not_writable' | 'windows';
@@ -34,14 +38,18 @@ export interface OpenRigPackage {
   latest(at: OpenRigInstall): Promise<string | null>;
   /** Installs `version` in `dir`, runs its `--version`, copies the current package to `<dir>/previous`. */
   prepare(at: OpenRigInstall, version: string, dir: string): Promise<Done>;
-  /** Installs `version` in place from what `prepare` cached, in its own systemd scope named `scope` when systemd answers. */
+  /**
+   * Installs `version` in place from what `prepare` cached, in its own systemd scope named `scope` when systemd answers.
+   * Rejects when npm passed its limit and could not be ended: the package must not be touched beside it.
+   */
   install(at: OpenRigInstall, version: string, scope: string): Promise<Done>;
   /**
    * Replaces the package folder by a copy of `<dir>/previous`, which stays: a return cut in the middle can be done again.
-   * Checks `rig --version`. Without `previous`, the current package stays in place.
+   * When it cannot be copied (a full disk), `previous` itself goes in. Checks `rig --version`. Whatever fails, a whole
+   * package stays in place; without `previous`, the current one.
    */
   putBack(at: OpenRigInstall, dir: string): Promise<Done>;
-  /** Ends an npm left by a dead Ledge. */
+  /** Ends an npm left by a dead Ledge, and waits until it is gone. Rejects when it still lives: nothing may then touch the package. */
   endScope(scope: string): Promise<void>;
 }
 
@@ -69,8 +77,14 @@ function redact(text: string, env: NodeJS.ProcessEnv): string {
     if (url.port) t = t.split(`${url.hostname}:${url.port}`).join(`<${k}>`);
     t = t.split(url.hostname).join(`<${k}>`);
   }
-  // A proxy set in .npmrc is in no variable: credentials in a URL and bare IP addresses go whatever they belong to.
-  return t.replace(/\/\/[^\s/@]+@/g, '//').replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, '<address>');
+  // A proxy set in .npmrc is in no variable: credentials in a URL go whatever they hold (an @ or a / too), and so does any
+  // address that is not the registry's (the host npm says it sent its request to).
+  t = t.replace(/\/\/[^\s/:@]+:(?!\d+(?:\/|\s|$))\S*@/g, '//').replace(/\/\/[^\s/]*@/g, '//');
+  const registries = new Set(['registry.npmjs.org', ...[...t.matchAll(/(?:request to|GET) https?:\/\/([^\s/:]+)/g)].map(m => m[1]!)]);
+  return t.replace(/\b(ENOTFOUND|EAI_AGAIN) ([^\s:<>]+)(?::\d+)?/g, (all, code: string, host: string) => registries.has(host) ? all : `${code} <address>`)
+    .replace(/\bvia (?:\w+:\/\/)?([^\s/:<>]+)(:\d+)?/g, (all, host: string, port?: string) => registries.has(host) || !(port || host.includes('.') || all.includes('://')) ? all : 'via <address>')
+    .replace(/\b(connect E[A-Z]+) [^\s<>]+/g, '$1 <address>')
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, '<address>');
 }
 
 /** The line of npm's output that says what failed: its own summary, not the codes before it nor the log's path after it. */
@@ -87,8 +101,9 @@ async function versionIn(dir: string): Promise<string | null> {
 
 const writable = (p: string): Promise<boolean> => access(p, constants.W_OK | constants.X_OK).then(() => true, () => false);
 const messageOf = (e: unknown): string => e instanceof Error ? e.message : String(e);
-/** The version a `--version` printed: its last line. */
-const printed = (r: ExecResult): string => r.stdout.trim().split('\n').at(-1)!.trim();
+const lastOut = (r: ExecResult): string => r.stdout.trim().split('\n').at(-1)!.trim();
+/** The version `rig --version` printed, `0.8.3 (bc6a56ac)`: the first word of its last line. */
+const printed = (r: ExecResult): string => lastOut(r).split(/\s+/)[0]!;
 /** What a run printed, as `Done` gives it: nothing when it printed nothing. */
 const outputOf = (r: ExecResult, env: NodeJS.ProcessEnv): { output?: string } => { const output = lastLines(redact(`${r.stdout}\n${r.stderr}`, env), OUTPUT_LINES); return output ? { output } : {}; };
 /** `env` with the folder where the user's systemd answers, which a daemon's own environment may lack. */
@@ -102,20 +117,67 @@ function commandFor(path: string): string {
   return `npm i -g ${OPENRIG_PACKAGE}@latest`;
 }
 
-export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; findRig(env: NodeJS.ProcessEnv): string | null; exec?: Exec; platform?: NodeJS.Platform }): OpenRigPackage {
-  const exec = deps.exec ?? execFileRun, platform = deps.platform ?? process.platform;
+/** npm's settings that would send an install elsewhere, or make it do nothing, whatever its arguments say. */
+const NPM_MISLEADING = /^npm_config_(?:global|location|dry[-_]run)$/i;
+/** What every npm install is given: the same settings, should an `.npmrc` hold them. */
+const REALLY = '--dry-run=false';
+
+/** `exec`'s options, with `end`: how to end a command past its limit before its process group is ended. */
+type BoundedOpts = Parameters<Exec>[2] & { graceMs: number; end?: () => Promise<void> };
+type Bounded = ExecResult & { timedOut?: boolean };
+const MAX_OUTPUT = 4 * 1024 * 1024;
+
+/** Ends a process group, SIGTERM then SIGKILL; whether it is gone. */
+async function endGroup(pid: number, graceMs: number): Promise<boolean> {
+  const signal = (s: NodeJS.Signals | 0): boolean => { try { process.kill(-pid, s); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
+  for (const s of ['SIGTERM', 'SIGKILL'] as const) {
+    if (!signal(s)) return true;
+    for (const until = Date.now() + graceMs; Date.now() < until;) { await sleep(50); if (!signal(0)) return true; }
+  }
+  return false;
+}
+
+/**
+ * Runs `file args` without a shell, in a process group of its own; `code` null when it could not start. `execFile`'s own limit
+ * sends one SIGTERM to one process and waits for it, and npm holds SIGTERM while it moves files: past `timeoutMs`, this ends
+ * the whole group (after `end`), then settles whatever still holds the output. Rejects only when the command outlives that.
+ */
+const runBounded = (file: string, args: string[], o: BoundedOpts): Promise<Bounded> => new Promise((resolve, reject) => {
+  const child = spawn(file, args, { env: o.env, cwd: o.cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const out = { stdout: '', stderr: '' };
+  let timedOut = false, exit: number | null = null;
+  for (const k of ['stdout', 'stderr'] as const) child[k].setEncoding('utf8').on('data', (t: string) => { out[k] = (out[k] + t).slice(-MAX_OUTPUT); });
+  const limit = setTimeout(() => {
+    timedOut = true;
+    void (async () => {
+      let left: unknown;
+      try { await o.end?.(); } catch (e) { left = e; }
+      if (child.pid !== undefined && !await endGroup(child.pid, o.graceMs)) left ??= new Error(`${file} is still running`);
+      child.stdout.destroy(); child.stderr.destroy();
+      if (left) reject(left instanceof Error ? left : new Error(String(left)));
+      else resolve({ code: exit ?? 1, ...out, timedOut });
+    })();
+  }, o.timeoutMs);
+  child.once('exit', code => { exit = code; });
+  child.once('error', e => { clearTimeout(limit); resolve({ code: (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : 1, stdout: '', stderr: e.message }); });
+  child.once('close', code => { if (timedOut) return; clearTimeout(limit); resolve({ code: code ?? 1, ...out }); });
+});
+
+export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; findRig(env: NodeJS.ProcessEnv): string | null; exec?: Exec; platform?: NodeJS.Platform; /** For tests. */ limits?: Partial<typeof LIMITS> }): OpenRigPackage {
+  const exec: (file: string, args: string[], opts: BoundedOpts) => Promise<Bounded> = deps.exec ?? runBounded;
+  const limits = { ...LIMITS, ...deps.limits }, platform = deps.platform ?? process.platform;
 
   /** The person's environment (their proxy and registry with it), rig's folder then its Node's first on the PATH. */
-  const envFor = async (at: OpenRigInstall): Promise<NodeJS.ProcessEnv> => npmEnv(at.node, cleanRigEnv(await deps.env(), join(at.prefix, 'bin')));
-
-  /** Runs a command from the home folder, where no project's `.npmrc` applies; a run that reached its limit says so. */
-  const run = async (file: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs: number): Promise<ExecResult & { timedOut: boolean }> => {
-    const from = Date.now();
-    const r = await exec(file, args, { env, cwd: env.HOME ?? homedir(), timeoutMs });
-    return { ...r, timedOut: r.code !== 0 && Date.now() - from >= timeoutMs };
+  const envFor = async (at: OpenRigInstall): Promise<NodeJS.ProcessEnv> => {
+    const env = npmEnv(at.node, cleanRigEnv(await deps.env(), join(at.prefix, 'bin')));
+    return Object.fromEntries(Object.entries(env).filter(([k]) => !NPM_MISLEADING.test(k)));
   };
 
-  const npmFailure = (r: ExecResult & { timedOut: boolean }, env: NodeJS.ProcessEnv, timeoutMs: number): Done => {
+  /** Runs a command from the home folder, where no project's `.npmrc` applies. */
+  const run = (file: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs: number, end?: () => Promise<void>): Promise<Bounded> =>
+    exec(file, args, { env, cwd: env.HOME ?? homedir(), timeoutMs, graceMs: limits.graceMs, end });
+
+  const npmFailure = (r: Bounded, env: NodeJS.ProcessEnv, timeoutMs: number): Done => {
     const output = redact(`${r.stdout}\n${r.stderr}`, env);
     log(`openrig: npm failed (${r.code})\n${lastLines(output, 20)}`);
     return { ok: false, detail: r.timedOut ? `npm did not finish within ${timeoutMs / 60_000} minutes` : npmLine(output) || `npm failed (${r.code})`, ...outputOf(r, env) };
@@ -151,12 +213,23 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
 
   const endScope = async (scope: string): Promise<void> => {
     const env = withRuntimeDir(await deps.env()), unit = unitOf(scope);
-    // SIGTERM first: npm then puts back what it moved. A scope that is gone answers « not loaded ».
-    const r = await run('systemctl', ['--user', 'stop', unit], env, END_SCOPE_MS);
-    if (r.code === 0 || r.code === null || /not loaded/i.test(r.stderr)) return;
-    log(`openrig: ${unit} did not stop (${r.code}), killed`);
-    await run('systemctl', ['--user', 'kill', '--signal=SIGKILL', unit], env, TRIAL_MS);
+    if (!systemdAvailable(env)) return;
+    const ctl = (args: string[]) => run('systemctl', ['--user', ...args], env, limits.trialMs);
+    // What `stop` exits with says little (a scope that is gone is an error too): only the unit's state counts.
+    const gone = async () => { const r = await ctl(['show', '--property=ActiveState', '--value', unit]); return r.code === 0 && ['inactive', 'failed'].includes(r.stdout.trim()); };
+    // SIGTERM first: npm then puts back what it moved.
+    await run('systemctl', ['--user', 'stop', unit], env, limits.endScopeMs);
+    if (await gone()) return;
+    log(`openrig: ${unit} did not stop, killed`);
+    await ctl(['kill', '--signal=SIGKILL', unit]);
+    for (const until = Date.now() + limits.graceMs; ; await sleep(100)) {
+      if (await gone()) return;
+      if (Date.now() >= until) throw new Error(`${unit} is still running`);
+    }
   };
+
+  /** A package folder that has both its description and its script. */
+  const whole = async (dir: string) => await versionIn(dir) !== null && existsSync(join(dir, RIG_SCRIPT));
 
   return {
     async locate() {
@@ -170,7 +243,7 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
       let version = await versionIn(packageDir);
       // npm's own link must lead there too: elsewhere (volta's image), `npm i -g` with this prefix would not change this rig.
       if (!prefix || !version || await realpath(join(prefix, 'bin', 'rig')).catch(() => null) !== rig) {
-        if (!version) { const r = await run(join(rigDir, 'rig'), ['--version'], cleanRigEnv(env, rigDir), TRIAL_MS); if (r.code === 0 && VERSION.test(printed(r))) version = printed(r); }
+        if (!version) { const r = await run(join(rigDir, 'rig'), ['--version'], cleanRigEnv(env, rigDir), limits.trialMs); if (r.code === 0 && VERSION.test(printed(r))) version = printed(r); }
         return { refused: 'not_npm', ...(version ? { version } : {}), command: commandFor(rig) };
       }
       const path = [join(prefix, 'bin'), ...(env.PATH ?? '').split(delimiter)].filter(Boolean);
@@ -189,8 +262,8 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
       if (!cache) return null;
       try {
         const env = await envFor(at);
-        const r = await run(at.npm, ['view', `${OPENRIG_PACKAGE}@latest`, 'version', '--cache', cache, '--fetch-retries=1', '--fetch-retry-mintimeout=1000', '--fetch-timeout=15000'], env, LATEST_MS);
-        const said = printed(r);
+        const r = await run(at.npm, ['view', `${OPENRIG_PACKAGE}@latest`, 'version', '--cache', cache, '--fetch-retries=1', '--fetch-retry-mintimeout=1000', '--fetch-timeout=15000'], env, limits.latestMs);
+        const said = lastOut(r);
         if (r.code === 0 && VERSION.test(said)) return said;
         log(`openrig: latest version unknown (${r.code}): ${npmLine(redact(r.stderr, env))}`);
         return null;
@@ -206,10 +279,10 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
         await rm(next, { recursive: true, force: true });
         await mkdir(next);
         const env = await envFor(at);
-        const r = await run(at.npm, ['install', '--prefix', next, '--no-audit', '--no-fund', `${OPENRIG_PACKAGE}@${version}`], env, PREPARE_MS);
-        if (r.code !== 0) return npmFailure(r, env, PREPARE_MS);
+        const r = await run(at.npm, ['install', '--global=false', '--location=project', REALLY, '--prefix', next, '--no-audit', '--no-fund', `${OPENRIG_PACKAGE}@${version}`], env, limits.prepareMs);
+        if (r.code !== 0) return npmFailure(r, env, limits.prepareMs);
         // OpenRig's compile cache would be written in its home: the trial leaves nothing there.
-        const trial = await run(at.node, [join(next, 'node_modules', OPENRIG_PACKAGE, RIG_SCRIPT), '--version'], { ...env, NODE_DISABLE_COMPILE_CACHE: '1' }, TRIAL_MS);
+        const trial = await run(at.node, [join(next, 'node_modules', OPENRIG_PACKAGE, RIG_SCRIPT), '--version'], { ...env, NODE_DISABLE_COMPILE_CACHE: '1' }, limits.trialMs);
         const wrong = versionFailure(trial, version, env);
         if (wrong) return { ok: false, detail: wrong, ...outputOf(trial, env) };
         // `previous` is only ever a whole copy: an interrupted one keeps its other name.
@@ -229,36 +302,41 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
 
     async install(at, version, scope) {
       if (!VERSION.test(version)) return { ok: false, detail: 'not a version' };
-      try {
-        const env = withRuntimeDir(await envFor(at));
-        const args = ['i', '-g', '--prefer-offline', '--no-audit', '--no-fund', '--prefix', at.prefix, `${OPENRIG_PACKAGE}@${version}`];
-        const scoped = systemdAvailable(env);
-        let r = scoped ? await run('systemd-run', ['--user', '--scope', '--quiet', '--collect', `--unit=${unitOf(scope)}`, '--', at.npm, ...args], env, INSTALL_MS) : null;
-        // Only when npm never ran: a scope refused because its name is taken means another npm may still be at work.
-        if (!r || r.code === null || (r.code !== 0 && /^Failed to connect to /m.test(r.stderr))) r = await run(at.npm, args, env, INSTALL_MS);
-        // The limit ends npm alone: what it started goes with the scope.
-        if (r.timedOut && scoped) await endScope(scope);
-        if (r.code !== 0) return npmFailure(r, env, INSTALL_MS);
-        const there = await versionIn(at.packageDir);
-        return there === version ? { ok: true, ...outputOf(r, env) } : { ok: false, detail: `${OPENRIG_PACKAGE}@${version} not found where npm installs it (${there ?? 'nothing'})` };
-      } catch (e) { return { ok: false, detail: messageOf(e) }; }
+      const env = withRuntimeDir(await envFor(at));
+      const args = ['i', '-g', REALLY, '--prefer-offline', '--no-audit', '--no-fund', '--prefix', at.prefix, `${OPENRIG_PACKAGE}@${version}`];
+      const scoped = systemdAvailable(env);
+      let r = scoped ? await run('systemd-run', ['--user', '--scope', '--quiet', '--collect', `--unit=${unitOf(scope)}`, '--', at.npm, ...args], env, limits.installMs, () => endScope(scope)) : null;
+      // Only when npm never ran: a scope refused because its name is taken means another npm may still be at work.
+      if (!r || r.code === null || (r.code !== 0 && /^Failed to connect to /m.test(r.stderr))) r = await run(at.npm, args, env, limits.installMs);
+      if (r.code !== 0) return npmFailure(r, env, limits.installMs);
+      const there = await versionIn(at.packageDir);
+      return there === version ? { ok: true, ...outputOf(r, env) } : { ok: false, detail: `${OPENRIG_PACKAGE}@${version} not found where npm installs it (${there ?? 'nothing'})` };
     },
 
     async putBack(at, dir) {
       const previous = join(dir, 'previous'), parent = dirname(at.packageDir);
-      const version = await versionIn(previous);
-      if (!version) return { ok: false, detail: `no package kept in ${previous}` };
       // Beside the package, under names npm skips: a rename cannot cross file systems, and `dir` may be on another one.
       const fresh = join(parent, '.cli-ledge-in'), aside = join(parent, '.cli-ledge-aside');
+      let version: string | null;
       try {
+        // A return cut between its two renames left no package, and the one it replaced aside.
+        if (!await lstat(at.packageDir).catch(() => null) && await whole(aside)) await rename(aside, at.packageDir);
+        version = await versionIn(previous);
+        if (!version) throw new Error(`no package kept in ${previous}`);
         await rm(fresh, { recursive: true, force: true });
-        await copy(previous, fresh);
+        const from = await copy(previous, fresh).then(() => fresh, async e => {
+          log(`openrig: the former package cannot be copied (${messageOf(e)}), moved instead`);
+          await rm(fresh, { recursive: true, force: true });
+          return previous;
+        });
         await rm(aside, { recursive: true, force: true });
         const moved = await rename(at.packageDir, aside).then(() => true, e => { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false; throw e; });
-        try { await rename(fresh, at.packageDir); } catch (e) { if (moved) await rename(aside, at.packageDir); throw e; }
+        try { await rename(from, at.packageDir); } catch (e) { if (moved) await rename(aside, at.packageDir); throw e; }
         await relink(at);
       } catch (e) {
         await rm(fresh, { recursive: true, force: true }).catch(() => undefined);
+        // The package that stays must be reachable: the cut may have taken its links.
+        if (await whole(at.packageDir)) await relink(at).catch(err => log(`openrig: rig not linked again: ${messageOf(err)}`));
         return { ok: false, detail: messageOf(e) };
       }
       // The aside, and the folder an npm killed midway retired: npm would fail to rename over it at the next install.
@@ -266,7 +344,7 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
         if (name.startsWith('.cli-')) await rm(join(parent, name), { recursive: true, force: true }).catch(e => log(`openrig: ${name} not removed: ${messageOf(e)}`));
       }
       const env = await envFor(at);
-      const trial = await run(join(at.prefix, 'bin', 'rig'), ['--version'], env, TRIAL_MS);
+      const trial = await run(join(at.prefix, 'bin', 'rig'), ['--version'], env, limits.trialMs);
       const wrong = versionFailure(trial, version, env);
       return wrong ? { ok: false, detail: wrong, ...outputOf(trial, env) } : { ok: true };
     },
