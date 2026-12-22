@@ -707,6 +707,7 @@ describe('#217 board: one card per mission', () => {
     const r = await one.board.read();
     expect(parseBoardCards(r.cards).map(c => [c.id, c.title, c.column, c.lead])).toEqual([['mission:site-v2', 'site-v2', 'running', undefined]]);
     expect([one.board.lastRow('mission:site-v2'), one.board.cardOf('b')]).toEqual(['a', 'mission:site-v2']);
+    expect([one.board.missionOf('mission:site-v2'), one.board.missionOf('nope')]).toEqual(['site-v2', undefined]);
     const { board } = boardOf({ rows: [{ ...a, ...ended, tsUpdated: t('19:00') }, b] });
     const all = await board.read();
     expect(parseBoardCards(all.cards).map(c => [c.id, c.column, c.since])).toEqual([['mission:site-v2', 'delivered', t('19:00')]]);

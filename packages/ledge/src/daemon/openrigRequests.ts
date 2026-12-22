@@ -1,7 +1,8 @@
-import { daemonDown, operatorOf, type OpenRigNote, type OpenRigNoted, type OpenRigRequest, type OpenRigRequested, type OpenRigState, type OpenRigUnblock, type OpenRigUnblocked } from '@ledge/protocol';
+import { daemonDown, operatorOf, type OpenRigAttach, type OpenRigAttached, type OpenRigNote, type OpenRigNoted, type OpenRigRequest, type OpenRigRequested, type OpenRigState, type OpenRigUnblock, type OpenRigUnblocked } from '@ledge/protocol';
 import { log } from '../log.js';
 import { createOutcome, PERSON } from './openrigGoals.js';
 import type { RigHttp } from './openrigHuman.js';
+import { titleOf } from './openrigMissions.js';
 import { failure, type RigRun } from './openrig.js';
 
 /**
@@ -31,12 +32,15 @@ export interface RequestsDeps {
   http: RigHttp;
   /** The board's last read: the open row a card's gesture acts on (its chain may have moved on from the root the front names). */ lastRow?: (cardId: string) => string | undefined;
   /** The board's last read: a delegated card's open rows, the request first, the row with the work last (« Annuler » drops them all). */ openRows?: (cardId: string) => string[];
+  /** The board's last read: the card a row belongs to, so a gesture naming a row never acts on another card's. */ cardOf?: (qitemId: string) => string | undefined;
+  /** The board's last read: the mission of a card, when it has one. */ missionOf?: (cardId: string) => string | undefined;
 }
 type Result<T> = Omit<T, 'type' | 'requestId' | 'machineId'>;
 export interface RequestsService {
   request(m: OpenRigRequest): Promise<Result<OpenRigRequested>>;
   unblock(m: OpenRigUnblock): Promise<Result<OpenRigUnblocked>>;
   note(m: OpenRigNote): Promise<Result<OpenRigNoted>>;
+  attach(m: OpenRigAttach): Promise<Result<OpenRigAttached>>;
 }
 
 const SLUG_MAX = 40;
@@ -44,10 +48,11 @@ const SLUG_MAX = 40;
 /** The mission Ledge opens for a request that names none (#217): `ledge-<words of the first line>-<8 characters of the request id>`,
  *  within OpenRig's id format. It depends on nothing else, so sending the same request again finds the same mission. */
 export function missionIdOf(text: string, requestId: string): string {
-  const words = firstLine(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-/, '');
+  // The French ligatures do not decompose: they are spelled out so that their words stay whole.
+  const words = firstLine(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/[^a-z0-9]+/g, '-').replace(/^-/, '');
   const slug = words.slice(0, SLUG_MAX).replace(/-$/, '');
-  // A row's prefix says nothing about the request: the characters that tell requests apart come after it.
-  const suffix = requestId.replace(/^qitem-(ledge-req-)?/, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toLowerCase();
+  // A row's prefix, and the date OpenRig puts after it in its own ids, do not tell requests apart: the characters after them do.
+  const suffix = requestId.replace(/^qitem-(ledge-req-)?/, '').replace(/^\d{14}-/, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toLowerCase();
   return ['ledge', slug, suffix].filter(Boolean).join('-');
 }
 
@@ -74,6 +79,11 @@ export function requestTags(m: Pick<OpenRigRequest, 'project' | 'askBeforeTeam'>
   const project = m.project?.replace(/,/g, ' ').trim();
   return [REQUEST_TAG, ...(project ? [`project:${project}`] : []), ...(m.askBeforeTeam ? ['ask-before-team'] : [])].join(',');
 }
+
+/** A mission id as OpenRig accepts it. */
+const MISSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+/** The states of a row whose work is not over. */
+const OPEN_STATES = new Set(['pending', 'in-progress', 'blocked']);
 
 /** A row id as OpenRig makes them (`qitem-…`, a ULID): never a leading dash, so it can never read as an option of `rig`. */
 export const ROW_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
@@ -161,12 +171,16 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     return { ok: true, qitemId, ...(wake ? { wake } : {}) };
   };
 
+  /** A front's view can be stale: a row it names must still be on the card it names. */
+  const anothers = (m: { qitemId: string; row?: string }): boolean => m.row !== undefined && deps.cardOf?.(m.row) !== m.qitemId;
+
   const unblock: RequestsService['unblock'] = async m => {
     const to = m.to?.trim() ?? '';
     if (m.gesture === 'reassign' && !to) return { ok: false, error: 'to_required' };
     if (m.gesture === 'reassign' && !SEAT.test(to)) return { ok: false, error: 'invalid' };
-    const row = deps.lastRow?.(m.qitemId) ?? m.qitemId;
+    const row = m.row ?? deps.lastRow?.(m.qitemId) ?? m.qitemId;
     if (!ROW_ID.test(row)) return { ok: false, error: 'invalid' };
+    if (anothers(m)) return { ok: false, error: 'not_found' };
     const at = await reach();
     if ('error' in at) return { ok: false, error: at.error };
     const reason = m.reason?.trim() ?? '';
@@ -187,8 +201,9 @@ export function createRequests(deps: RequestsDeps): RequestsService {
       // releases and wakes every row still blocked on a row that closes (`propagateBlockerCompletion`), so dropping the request
       // first leaves nothing waiting when the rows below close: each holder only learns its own row was dropped. Every row is
       // tried, so a refusal in the middle neither leaves the work running nor the request open; the first refusal is the answer.
+      // With `row`, the person cancels that one task and the rest goes on (#217).
       case 'cancel': {
-        const rows = (deps.openRows?.(m.qitemId) ?? []).filter(r => ROW_ID.test(r));
+        const rows = m.row === undefined ? (deps.openRows?.(m.qitemId) ?? []).filter(r => ROW_ID.test(r)) : [];
         let failed: { ok: boolean; error?: string } | undefined;
         for (const r of rows.length ? rows : [row]) {
           const done = await act(at.url, { verb: 'drop', qitemId: r, reason: reason || 'Ledge : annulée par la personne' }, `cancel ${r}`);
@@ -200,8 +215,11 @@ export function createRequests(deps: RequestsDeps): RequestsService {
   };
 
   const note: RequestsService['note'] = async m => {
-    const row = deps.lastRow?.(m.qitemId) ?? m.qitemId;
+    const row = m.row ?? deps.lastRow?.(m.qitemId) ?? m.qitemId;
     if (!ROW_ID.test(row)) return { ok: false, error: 'invalid' };
+    // A recipient only « say now » can honor is refused elsewhere rather than silently replaced by the holder.
+    if (m.to !== undefined && (m.mode !== 'say_now' || !SEAT.test(m.to))) return { ok: false, error: 'invalid' };
+    if (anothers(m)) return { ok: false, error: 'not_found' };
     const at = await reach();
     if ('error' in at) return { ok: false, error: at.error };
     if (m.mode === 'comment') {
@@ -209,22 +227,54 @@ export function createRequests(deps: RequestsDeps): RequestsService {
       const r = await act(at.url, { verb: 'annotate', qitemId: row, annotation: m.text }, `note ${row}`);
       return r.ok ? { ok: true, qitemId: row } : r;
     }
-    const holder = await holderOf(at.url, row);
+    const holder = m.to ?? await holderOf(at.url, row);
     if (holder === 'unreachable') return { ok: false, error: 'unreachable' };
     if (!holder) return { ok: false, error: 'not_found' };
     if (m.mode === 'say_now') { const r = await ran(['send', '--', holder, m.text], `say_now ${row}`); return r.ok ? { ok: true, qitemId: row } : r; }
     // Relaunch: a new row of due work for the holder, linked to the card's. `rig queue create --reply-to` takes only an update to a
     // person (reply_to_requires_update), so the link is a tag and a line of the body.
     const qitemId = `${REQUEST_PREFIX}relaunch-${relaunchId(m.requestId)}`;
-    const body = [m.text.trim(), '', `Relance de ${row}, par la personne via Ledge.`].join('\n');
+    // The relaunch stays in the mission of the card, as the board knows it; no text is read for it (#217).
+    const known = deps.missionOf?.(m.qitemId);
+    const mission = known && MISSION_ID.test(known) ? known : undefined;
+    const body = [m.text.trim(), '', `Relance de ${row}, par la personne via Ledge.`, ...(mission ? [missionLine(mission)] : [])].join('\n');
     const r = await deps.run(['queue', 'create', '--source', PERSON, '--destination', holder, '--id', qitemId, '--summary', cutTo(`Relance : ${firstLine(m.text)}`, SUMMARY_MAX),
-      '--body', body, '--tags', `${REQUEST_TAG},relaunch-of:${row}`, '--json'], RIG_MS);
+      '--body', body, '--tags', `${REQUEST_TAG},relaunch-of:${row}`, ...(mission ? ['--mission', mission] : []), '--json'], RIG_MS);
     const out = createOutcome(r, qitemId);
     if (!out.ok) { log(`openrig relaunch: ${qitemId} not created (${out.error}): ${out.message}`); return { ok: false, error: out.error }; }
     return { ok: true, qitemId };
   };
 
-  return { request, unblock, note };
+  const attachNow: RequestsService['attach'] = async m => {
+    const row = deps.lastRow?.(m.qitemId) ?? m.qitemId;
+    if (!ROW_ID.test(row) || (m.mission !== null && !MISSION_ID.test(m.mission))) return { ok: false, error: 'invalid' };
+    const at = await reach();
+    if ('error' in at) return { ok: false, error: at.error };
+    const rowUrl = `${at.url}/api/queue/${encodeURIComponent(row)}`;
+    // The tag can never be removed, so the row is read again just before it is written.
+    const read = await deps.http('GET', rowUrl);
+    if (read.status === 404) return { ok: false, error: 'not_found' };
+    if (read.status !== 200) return { ok: false, error: 'unreachable' };
+    const now = obj(read.json);
+    if (!OPEN_STATES.has(str(now.state) ?? '')) return { ok: false, error: 'not_found' };
+    // A row can also have joined a mission by a link alone, which only the board sees.
+    if (deps.missionOf?.(m.qitemId) || (Array.isArray(now.tags) && now.tags.some(t => String(t).startsWith('mission:')))) return { ok: false, error: 'already' };
+    const mission = m.mission ?? missionIdOf(titleOf(now), row);
+    const res = await deps.http('POST', `${rowUrl}/tags`, { add: [`mission:${mission}`], actorSession: PERSON });
+    if (res.status >= 200 && res.status < 300) return { ok: true, mission };
+    log(`openrig attach ${row}: refused (HTTP ${res.status} ${str(obj(res.json).error) ?? ''})`);
+    return { ok: false, error: res.status === 0 ? 'unreachable' : 'refused' };
+  };
+
+  /** One attach at a time: two clicks would otherwise both read a row with no mission and tag it twice. */
+  let attaching: Promise<unknown> = Promise.resolve();
+  const attach: RequestsService['attach'] = m => {
+    const next = attaching.then(() => attachNow(m), () => attachNow(m));
+    attaching = next.catch(() => undefined);
+    return next;
+  };
+
+  return { request, unblock, note, attach };
 }
 
 /** A row id made from the front's requestId, the same for a retry of the same click; OpenRig's ids take letters, digits and dashes. */

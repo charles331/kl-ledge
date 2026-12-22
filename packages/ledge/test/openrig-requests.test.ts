@@ -2,8 +2,8 @@
 // OpenRig's API are fakes: nothing here starts OpenRig or writes to a seat.
 import { describe, expect, it } from 'vitest';
 import type { OpenRigRequest, OpenRigState } from '@ledge/protocol';
-import { createRequests, missionIdOf, missionLine, requestBody } from '../src/daemon/openrigRequests.js';
-import { fakeRig, node, rig, row, RUNNING, LEAD, BACK } from './openrig-fixtures.js';
+import { createRequests, missionIdOf, missionLine, requestBody, type RequestsDeps } from '../src/daemon/openrigRequests.js';
+import { BASE, fakeRig, node, rig, row, RUNNING, LEAD, BACK, PERSON, type Row } from './openrig-fixtures.js';
 
 const COORD = 'coord-agent@ledge';
 const WITH_COORD: OpenRigState = { ...RUNNING, receiver: COORD, rigs: [...RUNNING.rigs, rig('ledge', [node('coord.agent', COORD)])] };
@@ -23,6 +23,16 @@ describe('#217 the mission id of a request', () => {
     expect(missionIdOf('x'.repeat(300), 'abcd1234')).toMatch(MISSION_ID);
     expect(missionIdOf('x'.repeat(300), 'abcd1234')).toBe(`ledge-${'x'.repeat(40)}-abcd1234`);
     expect(missionIdOf(`${'x'.repeat(39)} suite`, 'abcd1234')).toBe(`ledge-${'x'.repeat(39)}-abcd1234`);
+  });
+
+  it('spells the French ligatures out', () => {
+    expect(missionIdOf('Mettre en œuvre', 'abcd1234')).toBe('ledge-mettre-en-oeuvre-abcd1234');
+    expect(missionIdOf('Ægis, ŒUVRE', 'abcd1234')).toBe('ledge-aegis-oeuvre-abcd1234');
+  });
+
+  it('tells apart two rows OpenRig made the same day, past the date in their ids', () => {
+    expect(missionIdOf('a', 'qitem-20261222101500-24ab613f277eee13')).toBe('ledge-a-24ab613f');
+    expect(missionIdOf('a', 'qitem-20261222101500-700da132fff1d32e')).toBe('ledge-a-700da132');
   });
 
   it('is the same on a retry, and skips the prefix of a row id', () => {
@@ -73,5 +83,133 @@ describe('#217 every request carries its mission', () => {
     const id = over.mission ?? 'site';
     expect(arg(a, '--mission')).toBe(id);
     expect(arg(a, '--body')).toBe(`${text}\n\n${missionLine(id)}`);
+  });
+});
+
+/** The person's gestures over fake rows: what was posted to OpenRig and what `rig` was asked to run. */
+function gestures(rows: Row[], o: Partial<RequestsDeps> = {}) {
+  const calls: string[][] = [];
+  const posts: { url: string; body: unknown }[] = [];
+  const run = async (args: string[]) => {
+    calls.push(args);
+    return { code: 0, stdout: JSON.stringify({ qitemId: args[args.indexOf('--id') + 1], persisted: true }), stderr: '' };
+  };
+  const f = fakeRig({ rows });
+  const http: typeof f.http = async (m, url, body) => { if (m === 'POST') posts.push({ url, body }); return m === 'POST' && url.endsWith('/action') ? { status: 200, json: {} } : f.http(m, url, body); };
+  return { calls, posts, svc: createRequests({ state: async () => WITH_COORD, run, http, ...o }) };
+}
+const tagsUrl = (id: string) => `${BASE}/api/queue/${id}/tags`;
+
+describe('#217 attaching a task to a mission', () => {
+  const rows = () => [
+    row('w1', LEAD, BACK, 'in-progress', '10:00', { summary: 'Mettre en œuvre', tags: ['pr:3'] }),
+    row('root-1', LEAD, BACK, 'done', '09:00'),
+    row('tagged', LEAD, BACK, 'pending', '10:00', { tags: ['mission:other'] }),
+    row('ended', LEAD, BACK, 'done', '10:00')
+  ];
+  const attach = (qitemId: string, mission: string | null) => ({ type: 'openrig.attach' as const, requestId: 'a1', qitemId, mission });
+
+  it('adds the tag to the open row the card stands on, as the person', async () => {
+    const g = gestures(rows(), { lastRow: id => (id === 'root-1' ? 'w1' : undefined) });
+    expect(await g.svc.attach(attach('root-1', 'M1'))).toEqual({ ok: true, mission: 'M1' });
+    expect(g.posts).toEqual([{ url: tagsUrl('w1'), body: { add: ['mission:M1'], actorSession: PERSON } }]);
+    expect(g.calls).toEqual([]);
+  });
+
+  it('names a new mission from the task and its row', async () => {
+    const g = gestures(rows());
+    expect(await g.svc.attach(attach('w1', null))).toEqual({ ok: true, mission: 'ledge-mettre-en-oeuvre-w1' });
+    expect(g.posts).toEqual([{ url: tagsUrl('w1'), body: { add: ['mission:ledge-mettre-en-oeuvre-w1'], actorSession: PERSON } }]);
+  });
+
+  it('writes nothing on a row that has a mission, by its own tag or on the board', async () => {
+    const g = gestures(rows(), { missionOf: id => (id === 'w1' ? 'linked' : undefined) });
+    expect(await g.svc.attach(attach('tagged', 'M1'))).toEqual({ ok: false, error: 'already' });
+    expect(await g.svc.attach(attach('w1', 'M1'))).toEqual({ ok: false, error: 'already' });
+    expect(g.posts).toEqual([]);
+  });
+
+  it('reads the row again for each attach, so two clicks in a row write one tag', async () => {
+    const g = gestures(rows());
+    const out = await Promise.all([g.svc.attach(attach('w1', 'M1')), g.svc.attach(attach('w1', 'M2'))]);
+    expect(out).toEqual([{ ok: true, mission: 'M1' }, { ok: false, error: 'already' }]);
+    expect(g.posts).toHaveLength(1);
+  });
+
+  it('writes nothing on a closed or unknown row, nor for an id that is not a mission\'s', async () => {
+    const g = gestures(rows());
+    expect(await g.svc.attach(attach('ended', 'M1'))).toEqual({ ok: false, error: 'not_found' });
+    expect(await g.svc.attach(attach('gone', 'M1'))).toEqual({ ok: false, error: 'not_found' });
+    for (const bad of ['', '-x', 'a b', 'a,b', 'x'.repeat(129)]) expect(await g.svc.attach(attach('w1', bad))).toEqual({ ok: false, error: 'invalid' });
+    expect(await g.svc.attach(attach('--help', 'M1'))).toEqual({ ok: false, error: 'invalid' });
+    expect(g.posts).toEqual([]);
+  });
+
+  it('says when OpenRig refuses, cannot be reached or is stopped', async () => {
+    const answering = (status: number) => {
+      const f = fakeRig({ rows: rows() });
+      const http: typeof f.http = async (m, url, body) => (m === 'POST' ? { status, json: {} } : f.http(m, url, body));
+      return createRequests({ state: async () => WITH_COORD, run: async () => ({ code: 0, stdout: '', stderr: '' }), http });
+    };
+    expect(await answering(409).attach(attach('w1', 'M1'))).toEqual({ ok: false, error: 'refused' });
+    expect(await answering(0).attach(attach('w1', 'M1'))).toEqual({ ok: false, error: 'unreachable' });
+    const stopped = createRequests({ state: async () => ({ ...WITH_COORD, daemon: { state: 'stopped' } }), run: async () => ({ code: 0, stdout: '', stderr: '' }), http: fakeRig({ rows: rows() }).http });
+    expect(await stopped.attach(attach('w1', 'M1'))).toEqual({ ok: false, error: 'openrig_stopped' });
+  });
+});
+
+describe('#217 a gesture on one task of a mission', () => {
+  const rows = [row('lead', PERSON, LEAD, 'blocked', '09:00'), row('ops', LEAD, BACK, 'in-progress', '10:00'), row('else', LEAD, BACK, 'in-progress', '10:00')];
+  const cards: Partial<RequestsDeps> = {
+    lastRow: () => 'ops', openRows: () => ['lead', 'ops'], cardOf: r => (r === 'else' ? 'other' : 'req'), missionOf: id => (id === 'req' ? 'M1' : undefined)
+  };
+  const unblock = { type: 'openrig.unblock' as const, requestId: 'u', qitemId: 'req' };
+  const note = { type: 'openrig.note' as const, requestId: 'n', qitemId: 'req' };
+
+  it('cancels that row alone, and without a row the whole delegation as before', async () => {
+    const g = gestures(rows, cards);
+    const dropped = () => g.posts.map(p => (p.body as { qitemId: string }).qitemId);
+    expect(await g.svc.unblock({ ...unblock, gesture: 'cancel', row: 'lead' })).toEqual({ ok: true });
+    expect(dropped()).toEqual(['lead']);
+    g.posts.length = 0;
+    expect(await g.svc.unblock({ ...unblock, gesture: 'cancel' })).toEqual({ ok: true });
+    expect(dropped()).toEqual(['lead', 'ops']);
+  });
+
+  it('never acts on a row of another card', async () => {
+    const g = gestures(rows, cards);
+    for (const gesture of ['wake', 'resume', 'cancel'] as const)
+      expect(await g.svc.unblock({ ...unblock, gesture, row: 'else' })).toEqual({ ok: false, error: 'not_found' });
+    expect(await g.svc.note({ ...note, mode: 'say_now', text: 'hé', row: 'else' })).toEqual({ ok: false, error: 'not_found' });
+    expect(await g.svc.note({ ...note, mode: 'comment', text: 'hé', row: '-x' })).toEqual({ ok: false, error: 'invalid' });
+    expect([g.calls, g.posts]).toEqual([[], []]);
+  });
+
+  it('notes the row it names', async () => {
+    const g = gestures(rows, cards);
+    expect(await g.svc.note({ ...note, mode: 'say_now', text: 'hé', row: 'lead' })).toEqual({ ok: true, qitemId: 'lead' });
+    expect(g.calls).toEqual([['send', '--', LEAD, 'hé']]);
+  });
+
+  it('says it to the seat named by `to`, only for « say now » and only a seat address', async () => {
+    const g = gestures(rows, cards);
+    expect(await g.svc.note({ ...note, mode: 'say_now', text: 'hé', to: LEAD })).toEqual({ ok: true, qitemId: 'ops' });
+    expect(g.calls).toEqual([['send', '--', LEAD, 'hé']]);
+    expect(await g.svc.note({ ...note, mode: 'say_now', text: 'hé', to: '-x' })).toEqual({ ok: false, error: 'invalid' });
+    for (const mode of ['comment', 'relaunch'] as const) expect(await g.svc.note({ ...note, mode, text: 'hé', to: LEAD })).toEqual({ ok: false, error: 'invalid' });
+    expect(g.calls).toHaveLength(1);
+    expect(g.posts).toEqual([]);
+  });
+
+  it('relaunches within the mission of the board\'s card, and as before without one', async () => {
+    const g = gestures(rows, cards);
+    expect(await g.svc.note({ ...note, mode: 'relaunch', text: 'Reprends' })).toEqual({ ok: true, qitemId: 'qitem-ledge-req-relaunch-n' });
+    const a = g.calls[0]!;
+    expect(a[a.indexOf('--mission') + 1]).toBe('M1');
+    expect(a[a.indexOf('--body') + 1]).toBe(`Reprends\n\nRelance de ops, par la personne via Ledge.\n${missionLine('M1')}`);
+    const alone = gestures(rows, { ...cards, missionOf: () => undefined });
+    await alone.svc.note({ ...note, mode: 'relaunch', text: 'Reprends' });
+    expect(alone.calls[0]).not.toContain('--mission');
+    expect(alone.calls[0]![alone.calls[0]!.indexOf('--body') + 1]).toBe('Reprends\n\nRelance de ops, par la personne via Ledge.');
   });
 });

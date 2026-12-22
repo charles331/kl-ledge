@@ -68,6 +68,7 @@ export interface BoardService {
   /** The « lâchée » cards of the last read. */ stalledNow(): BoardCard[];
   /** The open row that decided a card's column in the last read (the row a gesture acts on); undefined for a card not read or ended,
    *  but for an ended mission whose id is no row's (`mission:<id>`): the row that decided it, so a note still has one to go to. */ lastRow(cardId: string): string | undefined;
+  /** The mission of a card of the last read, or of an archive page. */ missionOf(cardId: string): string | undefined;
   /** The card of the last read that a row belongs to: one of its chains' rows, or a piece of news that answers one (`replyTo`). */ cardOf(qitemId: string): string | undefined;
   /** The archive (docs/mockups/ledge-openrig-board-archive.md): the chains that ended before the delay, as « Livré » shows them, newest
    *  first, `limit` (50) at a time after `before` (the previous page's `next`). Reads only; never changes a row. */
@@ -775,5 +776,5 @@ export function createBoard(deps: BoardDeps): BoardService {
     reading = next.catch(() => undefined);
     return next;
   };
-  return { read: serial, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), cardOf: r => rowCards.get(r), openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
+  return { read: serial, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), cardOf: r => rowCards.get(r), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
 }

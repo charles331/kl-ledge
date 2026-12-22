@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  parseBoardCards, type BoardCard, type OpenRigArchiveAfterSet, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigGateSetupDone, type OpenRigNote, type OpenRigNoted,
+  parseBoardCards, type BoardCard, type OpenRigArchiveAfterSet, type OpenRigArchived, type OpenRigAttach, type OpenRigAttached, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigGateSetupDone, type OpenRigNote, type OpenRigNoted,
   type OpenRigRequest, type OpenRigRequested, type OpenRigUnblock, type OpenRigUnblocked
 } from '@ledge/protocol';
 import type { DaemonClient } from './client';
@@ -117,6 +117,9 @@ export const sendUnblock = (client: DaemonClient, machine: string, u: Fields<Ope
 /** A note on a card: comment, say now, relaunch. */
 export const sendNote = (client: DaemonClient, machine: string, n: Fields<OpenRigNote>): Promise<OpenRigNoted> =>
   ask<OpenRigNoted>(client, 'openrig.noted', requestId => ({ type: 'openrig.note', requestId, machineId: machine, ...n }), 'openrig-note');
+/** Files a task without a mission under one (`null`: a new one). Through a fleet, a daemon without `openrigTasks` answers `outdated`. */
+export const sendAttach = (client: DaemonClient, machine: string, a: Fields<OpenRigAttach>): Promise<OpenRigAttached> =>
+  ask<OpenRigAttached>(client, 'openrig.attached', requestId => ({ type: 'openrig.attach', requestId, machineId: machine, ...a }), 'openrig-attach');
 /** A step of the gate's setup on `machine`: `connect`, then `restart`. */
 export const setupGate = (client: DaemonClient, machine: string, step: 'connect' | 'restart'): Promise<OpenRigGateSetupDone> =>
   ask<OpenRigGateSetupDone>(client, 'openrig.gate.setupDone', requestId => ({ type: 'openrig.gate.setup', requestId, machineId: machine, step }), 'openrig-gate');

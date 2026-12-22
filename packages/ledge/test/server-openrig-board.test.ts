@@ -234,7 +234,7 @@ function fakeBoard() {
     async read(): Promise<BoardRead> { reads.push(1); return { openrig: 'ok', missions: [], cards: cards.map(c => ({ ...c, ...(seenFn?.(c.id) ? { updates: 0 } : {}) })) }; },
     async detail(id) { return { id, thread: [], proofs: [], history: [] }; },
     stalledNow: () => cards.filter(c => c.kind === 'stalled'),
-    lastRow: () => undefined, cardOf: () => undefined, openRows: () => [], merged: () => new Map(), ended: () => new Map(),
+    lastRow: () => undefined, cardOf: () => undefined, openRows: () => [], missionOf: () => undefined, merged: () => new Map(), ended: () => new Map(),
     async archive(o) { archives.push(o); return { cards: [card('old', { column: 'delivered', kind: 'delivered' })], missions: [], total: 51, next: `${T0}|old` }; }
   };
   return { board, archives, set: (c: BoardCard[]) => { cards = c; }, reads, bindSeen: (f: (id: string) => string | undefined) => { seenFn = f; } };
@@ -354,6 +354,22 @@ describe('#162 the server', () => {
     expect(of(other.got, 'openrig.boardChanged')).toEqual([]);
     // The gate's status is read once, not on each push (it runs two `rig` commands).
     expect(gate.calls.filter(x => x === 'status')).toHaveLength(1);
+  });
+
+  it('says daemon.openrigTasks; openrig.attach tags the row, answers the asker and pushes the board (#217)', async () => {
+    const f = fakeRig({ rows: [row('w1', LEAD, BACK, 'in-progress', '10:00')] });
+    const requests = createRequests({ state: async () => WITH_COORD, run: fakeRun().run, http: f.http });
+    const { c, set } = await serve({ requests });
+    expect(of(c.got, 'snapshot')[0]!.daemon?.openrigTasks).toBe(true);
+    set([card('w1', { loose: true })]);
+    c.send({ type: 'openrig.board', requestId: 'b1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 0);
+    set([card('w1', { mission: 'M1' })]);
+    c.send({ type: 'openrig.attach', requestId: 't1', qitemId: 'w1', mission: 'M1' });
+    await until(() => of(c.got, 'openrig.attached').length > 0);
+    expect(of(c.got, 'openrig.attached')[0]).toEqual({ type: 'openrig.attached', requestId: 't1', ok: true, mission: 'M1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 1);
+    expect(of(c.got, 'openrig.boardChanged')[1]).toMatchObject({ cards: [{ id: 'w1', mission: 'M1' }] });
   });
 
   it('openrig.gate.setup runs the step, answers, and reads the gate again', async () => {

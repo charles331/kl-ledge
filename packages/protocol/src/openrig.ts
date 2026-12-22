@@ -779,7 +779,8 @@ export const OpenRigRequestedSchema = z.object({
 
 export const OpenRigUnblockSchema = z.object({
   type: z.literal('openrig.unblock'), requestId: ReqIdSchema, machineId: z.string().optional(), qitemId: z.string().min(1),
-  gesture: z.enum(['wake', 'reassign', 'resume', 'cancel']), to: z.string().optional(), reason: z.string().max(2000).optional()
+  gesture: z.enum(['wake', 'reassign', 'resume', 'cancel']), to: z.string().optional(), reason: z.string().max(2000).optional(),
+  /** #217: the one task of the card the gesture acts on; with it, `cancel` drops that row alone. Sent only to `daemon.openrigTasks`. */ row: z.string().min(1).optional()
 });
 export const OpenRigUnblockedSchema = z.object({
   type: z.literal('openrig.unblocked'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), error: z.string().optional()
@@ -788,10 +789,22 @@ export const OpenRigUnblockedSchema = z.object({
 /** A note on a card; « Répondre » to a question stays `openrig.answer`. */
 export const OpenRigNoteSchema = z.object({
   type: z.literal('openrig.note'), requestId: ReqIdSchema, machineId: z.string().optional(), qitemId: z.string().min(1),
-  mode: z.enum(['comment', 'say_now', 'relaunch']), text: z.string().trim().min(1).max(8000)
+  mode: z.enum(['comment', 'say_now', 'relaunch']), text: z.string().trim().min(1).max(8000),
+  /** #217: the one task of the card the note is about. Sent only to `daemon.openrigTasks`. */ row: z.string().min(1).optional(),
+  /** #217: the seat `say_now` speaks to, instead of the row's holder. Sent only to `daemon.openrigTasks`. */ to: z.string().optional()
 });
 export const OpenRigNotedSchema = z.object({
   type: z.literal('openrig.noted'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), qitemId: z.string().optional(), error: z.string().optional()
+});
+
+/** #217: files the open row of a task without a mission under one, for good: OpenRig's tags are only ever added. `mission` null opens a
+ *  new mission named from the task. Sent only to `daemon.openrigTasks`. */
+export const OpenRigAttachSchema = z.object({
+  type: z.literal('openrig.attach'), requestId: ReqIdSchema, machineId: z.string().optional(), qitemId: z.string().min(1), mission: z.string().nullable()
+});
+/** `error`: `already` (the task has a mission), `not_found`, `invalid`, `refused`, `unreachable`, `openrig_stopped`. */
+export const OpenRigAttachedSchema = z.object({
+  type: z.literal('openrig.attached'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), mission: z.string().optional(), error: z.string().optional()
 });
 
 /** Sets the gate up on this machine (`connect`), then restarts OpenRig's daemon (`restart`). */
@@ -816,5 +829,7 @@ export type OpenRigUnblock = z.infer<typeof OpenRigUnblockSchema>;
 export type OpenRigUnblocked = z.infer<typeof OpenRigUnblockedSchema>;
 export type OpenRigNote = z.infer<typeof OpenRigNoteSchema>;
 export type OpenRigNoted = z.infer<typeof OpenRigNotedSchema>;
+export type OpenRigAttach = z.infer<typeof OpenRigAttachSchema>;
+export type OpenRigAttached = z.infer<typeof OpenRigAttachedSchema>;
 export type OpenRigGateSetup = z.infer<typeof OpenRigGateSetupSchema>;
 export type OpenRigGateSetupDone = z.infer<typeof OpenRigGateSetupDoneSchema>;
