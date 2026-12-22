@@ -1,4 +1,4 @@
-import { ARCHIVE_PAGE, backgroundOf, BoardColumnSchema, daemonDown, DEFAULT_ARCHIVE_AFTER_MS, isArchived, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, roleOf, type BoardCard, type BoardColumn, type BoardKind, type HumanAsk, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigState, type RigSeat, type Session } from '@ledge/protocol';
+import { ARCHIVE_PAGE, backgroundOf, BoardColumnSchema, daemonDown, DEFAULT_ARCHIVE_AFTER_MS, isArchived, KERNEL_OPERATOR, KERNEL_RIG, operatorOf, roleOf, type BoardCard, type BoardColumn, type BoardDenied, type BoardDeniedAction, type BoardKind, type HumanAsk, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigState, type RigSeat, type Session, type ThreadItem } from '@ledge/protocol';
 import type { GateEnvelope } from './openrigGate.js';
 import { PERSON } from './openrigGoals.js';
 import type { RigHttp } from './openrigHuman.js';
@@ -54,6 +54,7 @@ export interface BoardDeps {
   archiveAfter?: () => number;
   /** Issue #1: whether the seat, at its prompt, still has work in the background (subagents, background commands), as the Rigs view's
    *  hollow blue dot says. Such a seat is working: its card is « En cours », never « Lâchée ». */ background?: (seat: string) => boolean;
+  /** #196: the auto-mode refusal the seat's last turn stopped on (`deniedOf`), if any. */ denied?: (seat: string) => BoardDenied | undefined;
   /** When the person last opened the card (ISO): only update envelopes received after it count. Undefined: never opened. A time,
    *  not a count, so the journal keeping only its last envelopes never hides a new one. */ seen: (cardId: string) => string | undefined;
 }
@@ -87,6 +88,31 @@ const OPEN = new Set(['pending', 'in-progress', 'blocked']);
  *  as the Rigs view's hollow blue dot says: one of its Ledge sessions, not archived, at rest, with such work. */
 export const restingWithWork = (sessions: readonly Session[], seat: string): boolean =>
   sessions.some(s => s.rig?.seat === seat && !isArchived(s) && s.state === 'idle' && !!backgroundOf(s));
+/** #196: how many refusals before the last one a card keeps (the drawer folds them). */
+export const EARLIER_MAX = 10;
+/** #196: thread items that show the agent went on working after a refusal: it ran something else, started a subagent or wrote to a peer. */
+const WORK_ITEMS = new Set<ThreadItem['kind']>(['tool', 'shell', 'helper', 'sent']);
+const refusal = (i: ThreadItem): BoardDeniedAction => {
+  const p = i as Extract<ThreadItem, { kind: 'permission' }>;
+  return { tool: p.tool, text: p.text, ...(p.reason ? { reason: p.reason } : {}), at: p.at };
+};
+/**
+ * #196 (docs/mockups/ledge-openrig-auto-denied.md): the auto-mode refusal a seat's last turn stopped on, read from its Ledge session's
+ * thread. Its session (the one last active, not archived) is at rest, its last turn (the items since its last prompt, its subagents'
+ * own left out) had Claude Code's auto mode refuse an action, and nothing ran after the last refusal: the seat did not work around it.
+ * A new prompt starts a new turn, so a seat told what to do (or that went on by itself) has no refusal to show.
+ */
+export function deniedOf(sessions: readonly Session[], items: (id: string) => readonly ThreadItem[], seat: string): BoardDenied | undefined {
+  const s = sessions.filter(x => x.rig?.seat === seat && !isArchived(x)).sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt))[0];
+  if (!s || s.state !== 'idle') return undefined;
+  const all = items(s.id);
+  const turn = all.slice(all.findLastIndex(i => i.kind === 'prompt' && !i.helperId) + 1).filter(i => !i.helperId);
+  const last = turn.findLastIndex(i => i.kind === 'permission' && i.auto === true && i.decision === 'deny');
+  if (last < 0 || turn.slice(last + 1).some(i => WORK_ITEMS.has(i.kind))) return undefined;
+  const earlier = turn.slice(0, last).filter(i => i.kind === 'permission' && i.auto === true && i.decision === 'deny').slice(-EARLIER_MAX).map(refusal);
+  return { ...refusal(turn[last]!), ...(earlier.length ? { earlier } : {}) };
+}
+
 /** A delegation: `target` was created by the seat that holds `waiting`, or `waiting` is that seat's own follow-up. */
 const delegates = (waiting: Json, target: Json): boolean => {
   const holder = str(waiting.destinationSession);
@@ -300,6 +326,18 @@ export function createBoard(deps: BoardDeps): BoardService {
       const id = work && str(work.qitemId);
       if (id) permissionsOn.set(id, [...(permissionsOn.get(id) ?? []), a]);
     }
+    // #196: a refusal of the auto mode goes on the row its seat is working on (claimed or in progress, not parked on a wait), when that
+    // row has not moved since: a row that moved on after it says the seat went on without it.
+    const deniedOn = new Map<string, BoardDenied>();
+    if (deps.denied) for (const seat of seats.keys()) {
+      const d = deps.denied(seat);
+      if (!d) continue;
+      const work = open.filter(r => str(r.destinationSession) === seat && str(r.state) !== 'blocked' && (str(r.state) === 'in-progress' || !!str(r.claimedAt)) && !isSweep(r) && !str(r.humanIntent))
+        .sort((x, y) => ms(str(y.tsUpdated)) - ms(str(x.tsUpdated)))[0];
+      const id = work && str(work.qitemId);
+      const moved = work ? Math.max(ms(str(obj(obj(work.waiting).lastMeaningfulChange).at)), ms(str(work.tsUpdated))) : 0;
+      if (id && ms(d.at) > moved) deniedOn.set(id, d);
+    }
 
 
     const cards = new Map<string, { card: BoardCard; ids: Set<string>; updated?: number; last?: string; roots?: string[]; path?: string[] }>();
@@ -349,12 +387,17 @@ export function createBoard(deps: BoardDeps): BoardService {
       const waiting = obj(last.waiting), live = obj(waiting.liveness), needs = obj(live.needsInput), pickup = obj(last.pickup);
       const inputReason = (Number(needs.count) > 0 ? str(needs.reason) : null) ?? (str(pickup.state) === 'needs-input' ? str(pickup.evidence) : null);
       let column: BoardColumn, kind: BoardKind, since: string, waitsOn: BoardCard['waitsOn'], stalledSince: string | undefined;
+      const denied = deniedOn.get(str(last.qitemId) ?? '');
 
       if (mine.length) {
         const a = [...mine].sort((x, y) => y.createdAt.localeCompare(x.createdAt))[0]!;
         column = 'mine'; kind = mine.some(isPermission) ? 'permission' : mine.some(x => x.goalId) ? 'team_choice' : 'question'; since = a.createdAt;
         waitsOn = { kind: 'question', text: askText(a), qitemId: a.id, at: a.createdAt };
         mine.forEach(x => attached.add(x.id));
+      } else if (denied) {
+        // #196: what an older reader shows is `<tool> : <action>` on one line; the whole action is `denied`'s.
+        column = 'mine'; kind = 'permission'; since = denied.at;
+        waitsOn = { kind: 'question', text: oneLine(`${denied.tool} : ${denied.text}`), at: denied.at };
       } else if (state === 'blocked' && blockedOn && isPerson(blockedOn)) {
         column = 'mine'; kind = 'question'; since = await sinceRow(); waitsOn = { kind: 'question', text: titleOf(last) };
       } else if (inputReason && /permission/i.test(inputReason)) {
@@ -386,7 +429,7 @@ export function createBoard(deps: BoardDeps): BoardService {
         id, column, kind, since, title: titleOf(root), asks: mine.map(a => a.id), updates: 0,
         ...(mission ? { mission } : {}), ...(waitsOn ? { waitsOn } : {}),
         ...(isPerson(dest) ? {} : { holder: holderOf(dest) }),
-        ...(stalledSince ? { stalledSince } : {}), ...(cardPartial ? { partial: true } : {})
+        ...(stalledSince ? { stalledSince } : {}), ...(cardPartial ? { partial: true } : {}), ...(denied ? { denied } : {})
       };
       // Two open rows of one chain (a handoff made twice, or the request and the row it waits on): the one changed last speaks for it,
       // the deepest delegation first.
