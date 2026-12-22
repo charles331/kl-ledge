@@ -96,12 +96,14 @@
 
 /* Machines: one row each (mockup .orb-mach). */
 .ide-orp-machs { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.ide-orp-mach { display: grid; grid-template-columns: auto minmax(0, 1fr) 110px 80px 60px auto 90px; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
+.ide-orp-mach { display: grid; grid-template-columns: auto minmax(0, 1fr) 110px 80px 60px 96px 90px; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 12px; }
 .ide-orp-mach.on { background: color-mix(in srgb, var(--muted) 45%, transparent); }
 .ide-orp-mt { display: flex; flex-direction: column; min-width: 0; }
 .ide-orp-mt b { font: 500 12.5px 'Geist Mono', monospace; overflow: hidden; text-overflow: ellipsis; }
 .ide-orp-mt small { font-size: 11px; color: var(--muted-foreground); }
 .ide-orp-mach > .ide-orp-ib, .ide-orp-mach > .ide-orp-pill { justify-self: end; }
+/* #194: the asks' count gets a fixed column, so every row's version, rigs and latency line up (each row is its own grid). */
+.ide-orp-mach > .ide-orp-asks { justify-self: end; }
 
 /* Daemon: the preferences (mockup .fld, .chk). */
 .ide-orp-fld { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px 16px; align-items: start; }
