@@ -202,7 +202,7 @@ export function createMap(deps: MapDeps): MapService {
     const teams = st.rigs.map((r, i): MapTeam => ({
       rig: r.name, status: r.status, links: links[i] ?? [],
       seats: r.nodes.map(n => ({
-        seat: n.session, name: n.logicalId, runtime: n.runtime, ...(n.model ? { model: n.model } : {}), status: n.sessionStatus, activity: n.activity, stopped: n.stopped,
+        seat: n.session, name: n.logicalId, runtime: n.runtime, ...(n.model ? { model: n.runningModel ?? n.model } : {}), ...(n.model && n.runningModel ? { savedModel: n.model } : {}), status: n.sessionStatus, activity: n.activity, stopped: n.stopped,
         ...(n.attention !== undefined ? { attention: n.attention } : {})
       }))
     }));

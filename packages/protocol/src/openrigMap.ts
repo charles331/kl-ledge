@@ -7,6 +7,7 @@ const ReqIdSchema = z.string().min(1).max(100);
 export const MapSeatSchema = z.object({
   /** The full session name (`dev-back@team`), as links, tasks and gestures name it. */ seat: z.string(), /** `dev.back` */ name: z.string(),
   runtime: z.string(), /** Absent when OpenRig does not say. */ model: z.string().optional(),
+  /** The model saved for its next start, only when its agent is seen to run on another, which `model` then is. Absent, `model` is the saved one. */ savedModel: z.string().optional(),
   /** OpenRig's words for its session and its activity. */ status: z.string(), activity: z.string(),
   /** Stopped on purpose. */ stopped: z.boolean(), attention: z.boolean().optional()
 });

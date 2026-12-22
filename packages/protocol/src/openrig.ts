@@ -42,6 +42,7 @@ export const RigSeatSchema = z.object({
   logicalId: z.string(), session: z.string(), runtime: z.string(), model: z.string().nullable(),
   sessionStatus: z.string(), lifecycleState: z.string(), activity: z.string(),
   stopped: z.boolean(), work: z.number().int().min(0),
+  /** The model its agent was last seen on, only when it is another than `model`, the one saved for its next start. */ runningModel: z.string().optional(),
   /** OpenRig's `needsAttention` for the seat, when it says. */ attention: z.boolean().optional()
 });
 export type RigSeat = z.infer<typeof RigSeatSchema>;

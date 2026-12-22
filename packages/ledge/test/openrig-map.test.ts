@@ -56,6 +56,12 @@ describe('#164 the map: teams and links', () => {
     }] });
   });
 
+  it('the model an agent runs on, and beside it the saved one only when it is another', async () => {
+    const nodes = [{ ...node('dev.back', BACK), model: 'claude-sonnet-5-6', runningModel: 'claude-opus-5-6' }, { ...node('dev.front', FRONT), model: 'claude-opus-5-6' }];
+    const m = await read(setup({ state: { ...RUNNING, rigs: [rig('ledge-dev', nodes as never)] } }));
+    expect(m.teams[0]!.seats.map(s => [s.model, s.savedModel])).toEqual([['claude-opus-5-6', 'claude-sonnet-5-6'], ['claude-opus-5-6', undefined]]);
+  });
+
   it.each([
     ['fails', undefined], ['is not a graph', async () => ({ status: 200, json: { oops: true } })], ['hangs', hang], ['throws', async () => { throw new Error('reset'); }]
   ])('a graph that %s leaves its team without links, and the others whole', async (_n, answer) => {
