@@ -1,8 +1,8 @@
-import { useId, useMemo, useState, type JSX } from 'react';
+import { useId, useMemo, useRef, useState, type JSX } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import type { OpenRigView } from '@ledge/fleet/openrig';
 import { readOpenRigSpec } from '@ledge/fleet/openrigSpecs';
-import { launchCommands, showRigCommand, type OpenRigLaunched, type Projects, type RigLaunch, type SpecDetail } from '@ledge/protocol';
+import { launchCommands, showRigCommand, type Projects, type RigLaunch, type SpecDetail } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { useI18n } from '../../../i18n/lang';
 import { emptyForm, folderChoices, isRunning, rolesOf, seatTotal, type LaunchForm } from '../../../openrig/model';
@@ -12,8 +12,8 @@ import { RoleOptions, SeatSteppers } from '../../launch-rig/options';
 import { PermSegment } from '../../PermSegment';
 import type { PermLevel } from '../../rig/model';
 import { runtimeName } from '../sections/Coordination';
-import { askLaunch, freeName, rigSpecOf, shownFile } from './acting';
-import { cwdOf, foldWarnings } from './model';
+import { askAct, askLaunch, freeName, rigSpecOf, shownFile } from './acting';
+import { cwdOf, foldWarnings, planOf, type Plan } from './model';
 import { Refused, useAlive, useSay, Window, type WindowProps } from './window';
 import '../../../styles/openrig.css';
 import '../../../styles/ide-launch-rig.css';
@@ -24,13 +24,16 @@ export interface LaunchProps extends WindowProps {
 }
 
 /** What `rig up --plan` answered, in the words of the « Vérifier » tab. */
-function Planned({ check }: { check: OpenRigLaunched['check'] }): JSX.Element {
+function Planned({ plan }: { plan: Plan }): JSX.Element {
   const { t } = useI18n();
-  const k = t.ide.openrigPage.specs.check, errors = check?.errors ?? [], warnings = foldWarnings(check?.warnings ?? []);
-  const lines = [...errors, ...(warnings.noPolicy > 0 ? [t.openrig.launch.noPolicy(warnings.noPolicy)] : []), ...warnings.others];
+  const k = t.ide.openrigPage.specs.check, { errors } = plan, warnings = foldWarnings(plan.warnings);
+  // A refusal without an error of its own is told by the steps that stopped it.
+  const steps = plan.verdict === 'refused' && !errors.length ? plan.stages.filter(s => !s.ok).map(s => k.stages[s.stage] ?? s.stage) : [];
+  const title = plan.verdict === 'ready' ? k.ready : plan.verdict === 'refused' ? [k.refused, errors.length ? k.errors(errors.length) : ''].filter(Boolean).join(' ') : `${k.failed} ${k.why.failed}`;
+  const lines = [...errors, ...steps, ...(warnings.noPolicy > 0 ? [t.openrig.launch.noPolicy(warnings.noPolicy)] : []), ...warnings.others];
   return (
-    <div className={errors.length ? 'spd-plan bad' : 'spd-plan'} role="status">
-      <b>{errors.length ? `${k.refused} ${k.errors(errors.length)}` : k.ready}</b>
+    <div className={plan.verdict === 'refused' ? 'spd-plan bad' : 'spd-plan'} role="status">
+      <b>{title}</b>
       {lines.length > 0 && <ul>{lines.map((x, i) => <li key={i}>{x}</li>)}</ul>}
     </div>
   );
@@ -47,19 +50,22 @@ export function Launch(p: LaunchProps): JSX.Element {
   // Read again by « Vérifier »: the file may have changed since the window opened.
   const [detail, setDetail] = useState(p.detail);
   const { entry } = detail, spec = useMemo(() => rigSpecOf(detail), [detail]);
-  const state = view.state, team = state?.rigs.find(r => r.name === entry.name);
-  const [form, setForm] = useState<LaunchForm>(() => ({ ...emptyForm(spec, tilde(cwdOf(detail)) === '~' ? '~' : cwdOf(detail)), name: team ? freeName(entry.name, state!.rigs.map(r => r.name)) : entry.name }));
+  const state = view.state, named = state?.rigs.find(r => r.name === entry.name);
+  const [form, setForm] = useState<LaunchForm>(() => ({ ...emptyForm(spec, tilde(cwdOf(detail)) === '~' ? '~' : cwdOf(detail)), name: named ? freeName(entry.name, state!.rigs.map(r => r.name)) : entry.name }));
   // The spec's own access, not the usual one of a new rig: launched otherwise, the team would differ from its spec at once.
   const [level, setLevel] = useState<PermLevel>('spec');
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState<'check' | 'launch' | 'resume' | null>(null);
-  const [checked, setChecked] = useState<OpenRigLaunched | null>(null);
+  const [checked, setChecked] = useState<Plan | null>(null);
   const [failed, setFailed] = useState<{ code: string; text: string } | null>(null);
   const set = (patch: Partial<LaunchForm>) => { setForm(f => ({ ...f, ...patch })); setChecked(null); setFailed(f => (f?.code === 'spec_changed' ? f : null)); };
 
   const up = state?.daemon.state === 'running';
-  const problem = state ? launchProblem(form, state, spec) : null;
-  const stale = failed?.code === 'spec_changed', refused = (checked?.check?.errors.length ?? 0) > 0;
+  // What the window says of its name stays as it was at the click while it launches or resumes: the team that comes then is its own.
+  const asClicked = useRef<{ team: typeof named; problem: ReturnType<typeof launchProblem> }>({ team: named, problem: null });
+  if (busy !== 'launch' && busy !== 'resume') asClicked.current = { team: named, problem: state ? launchProblem(form, state, spec) : null };
+  const { team, problem } = asClicked.current;
+  const stale = failed?.code === 'spec_changed', refused = checked?.verdict === 'refused';
   const held = busy !== null || !up || problem !== null, off = held || stale || refused;
   const launchOf = (d: SpecDetail, plan: boolean): RigLaunch => ({ ...newLaunch(rigSpecOf(d), form, level, plan), specId: d.entry.id, ...(d.entry.mtime !== undefined ? { mtime: d.entry.mtime } : {}) });
   const fail = (code: string | undefined) => { setBusy(null); setFailed({ code: code ?? '', text: say(code) }); };
@@ -83,15 +89,16 @@ export function Launch(p: LaunchProps): JSX.Element {
     setDetail(read.detail);
     const r = await askLaunch(client, machine, launchOf(read.detail, true));
     if (!alive.current) return;
-    // What `rig` concluded is told by its errors, when it gave some.
-    if (!r.ok && !r.check?.errors.length) { fail(r.error); return; }
+    const plan = planOf(r);
+    // Why there was no check at all is said as any refusal; an answer that says nothing readable is a check without a conclusion.
+    if (plan.verdict === 'unknown' && plan.error !== undefined && plan.error !== 'failed') { fail(plan.error); return; }
     setBusy(null);
-    setChecked(r);
+    setChecked(plan);
   };
   const resume = async () => {
     setBusy('resume'); setFailed(null);
-    const d = await view.act({ kind: 'rig.resumeTeam', rig: entry.name });
-    if (!alive.current) { if (!d.ok) p.notify(say(d.error)); return; }
+    const d = await askAct(client, machine, view.act, { kind: 'rig.resumeTeam', rig: entry.name });
+    if (!alive.current) { p.notify(d.ok ? k.resumed(entry.name) : say(d.error)); return; }
     if (!d.ok) { fail(d.error); return; }
     onRig(entry.name); onClose();
   };
@@ -138,7 +145,7 @@ export function Launch(p: LaunchProps): JSX.Element {
           </div>}
         </details>
       </fieldset>
-      {checked && <Planned check={checked.check} />}
+      {checked && <Planned plan={checked} />}
       {alert !== null && <Refused>{alert}</Refused>}
     </Window>
   );

@@ -2016,11 +2016,12 @@ export const fr = {
       specActions: {
         add: '+ Nouvelle', duplicate: 'Dupliquer…', launch: 'Lancer…', align: 'Aligner…', more: 'Autres actions', remove: 'Retirer…', cancel: 'Annuler',
         other: 'OpenRig n’a pas pu le faire. Rien d’autre n’a été dit.', needsOpenrig: 'OpenRig doit tourner sur cette machine.', refusedSpec: 'OpenRig refuse cette spec : corrige d’abord ses erreurs.',
-        name: 'Nom', free: 'Libre.', goesTo: 'La copie va dans', taken: 'Ce nom est déjà pris.', reserved: 'Ce nom est réservé à OpenRig et à Ledge.',
+        name: 'Nom', goesTo: 'La copie va dans', taken: 'Ce nom est déjà pris.', reserved: 'Ce nom est réservé.',
         errors: {
           offline: 'Cette machine est hors ligne : rien n’a été fait.', outdated: 'Le Ledge de cette machine est trop ancien.', busy: 'Une autre action OpenRig est en cours sur cette machine. Réessaie quand elle est finie.',
           daemon_stopped: 'OpenRig est arrêté sur cette machine : démarre-le d’abord.', not_installed: 'OpenRig n’est pas installé sur cette machine.', unknown_spec: 'Cette spec n’est plus dans la liste.',
           not_a_rig_spec: 'Ce fichier ne décrit aucune équipe.', not_read: 'Le dossier de cette spec ne répond pas. Rien n’a été fait.', cancelled: 'L’écran a changé avant la réponse : regarde l’équipe avant de recommencer.'
+          timeout: 'Ledge n’a pas reçu de réponse à temps. Réessaie.',
         } as Record<string, string>,
         alignment: {
           title: (rig: string) => `Aligner ${rig} sur sa spec`,
@@ -2040,6 +2041,7 @@ export const fr = {
           errors: {
             no_fallback: 'Aucun siège en marche ne peut reprendre les tâches ouvertes : rien n’a été retiré.', openrig_too_old: 'Cet OpenRig ne sait pas faire passer les tâches d’un siège à un autre : mets-le à jour pour retirer un siège.',
             changed: 'L’équipe a changé entre-temps. Ferme cette fenêtre et regarde à nouveau ses écarts.', uncertain: 'La réponse n’est pas arrivée : regarde l’équipe avant de recommencer.', not_added: 'OpenRig n’a ajouté aucun siège.'
+          reopen: 'Une partie est peut-être faite : ferme cette fenêtre et regarde à nouveau les écarts.',
           } as Record<string, string>
         },
         copy: {
@@ -2066,14 +2068,14 @@ export const fr = {
         },
         start: {
           title: (name: string) => `Lancer ${name}`, running: (rig: string, machine: string) => `${rig} tourne déjà sur ${machine}.`, see: 'Voir le rig',
-          stopped: (rig: string, machine: string) => `L’équipe ${rig} existe déjà sur ${machine}, arrêtée.`, resume: 'Reprendre cette équipe', resuming: 'Reprise en cours…',
+          stopped: (rig: string, machine: string) => `L’équipe ${rig} existe déjà sur ${machine}, arrêtée.`, resume: 'Reprendre cette équipe', resuming: 'Reprise en cours…', resumed: (rig: string) => `L’équipe ${rig} a repris.`,
           copyName: 'Lancer une copie sous le nom', name: 'Nom', folder: 'Dossier', seats: (n: number, parts: string) => `${n > 1 ? `${n} sièges` : `${n} siège`} : ${parts}.`,
           folders: (n: number) => `Ses membres ont ${n} dossiers différents : un lancement depuis Ledge les met tous dans celui-ci.`, checkAgain: 'Revérifier'
         },
         removal: {
           title: (name: string) => `Retirer ${name} ?`, leaves: 'La spec quitte la bibliothèque d’OpenRig, qui supprime son fichier. Ledge en garde le texte dans',
-          stays: 'Le reste de son dossier ne bouge pas, et son nom reste pris :', runs: (rig: string) => `Le rig ${rig} tourne avec elle : il continue.`, noRig: 'Aucun rig ne tourne avec elle.',
-          go: 'Retirer', going: 'Retrait en cours…', done: 'La spec est retirée. Son texte est dans', mayStill: 'OpenRig n’a pas répondu à temps et peut encore supprimer le fichier. Une copie du texte est dans',
+          stays: 'Le reste de son dossier ne bouge pas, et son nom reste pris :', runs: (rig: string) => `Le rig ${rig} tourne avec elle : il continue.`, sameName: (rig: string) => `Un rig du même nom tourne : ${rig}.`, noRig: 'Aucun rig ne tourne avec elle.',
+          gone: 'La spec est retirée.', go: 'Retirer', going: 'Retrait en cours…', done: 'La spec est retirée. Son texte est dans', mayStill: 'OpenRig n’a pas répondu à temps et peut encore supprimer le fichier. Une copie du texte est dans',
           errors: {
             not_yours: 'Cette spec n’est pas dans ton dossier de specs : Ledge ne la retire pas.', not_listed: 'OpenRig ne connaît pas cette spec : il n’a rien à retirer.', changed: 'Le fichier a changé entre-temps : relis la spec avant de la retirer.',
             uncertain: 'La réponse n’est pas arrivée : regarde la liste avant de recommencer.', failed: 'La spec n’a pas pu être retirée.'

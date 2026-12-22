@@ -6,7 +6,7 @@ import { Button } from '@ledge/ui/ui/Button';
 import { useI18n } from '../../../i18n/lang';
 import { isWorking, sessionOfSeat } from '../../../openrig/model';
 import { tilde } from '../../../openrig/roles/model';
-import { alignRows, allRead, askReseat, coordinatorLives, countsFor, leavesFirst, setAction, takers, type AlignRow } from './acting';
+import { alignRows, allRead, askAct, askReseat, coordinatorLives, countsFor, leavesFirst, mayHaveStarted, setAction, takers, type AlignRow } from './acting';
 import { shortModel, type Gap } from './model';
 import { Refused, useAlive, useSay, Window, type WindowProps } from './window';
 
@@ -34,6 +34,8 @@ export function Align(p: AlignProps): JSX.Element | null {
   const [confirmed, setConfirmed] = useState(known);
   const [taker, setTaker] = useState('');
   const [busy, setBusy] = useState(false);
+  // Seats may have come or gone without the whole being done: sent again from here, one could be added twice.
+  const [over, setOver] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [end, setEnd] = useState<string | null>(null);
   if (!opened) return null;
@@ -70,7 +72,7 @@ export function Align(p: AlignProps): JSX.Element | null {
     });
   };
 
-  const off = busy || !confirmed || chosen.length === 0 || (leaving.length > 0 && !to);
+  const off = busy || over || !confirmed || chosen.length === 0 || (leaving.length > 0 && !to);
   const run = async () => {
     if (off) return;
     setBusy(true); setFailed(null);
@@ -84,21 +86,24 @@ export function Align(p: AlignProps): JSX.Element | null {
     for (const row of chosen.filter(r => r.gap.kind === 'model' || r.gap.kind === 'access')) {
       const team = teamNow(), action = team && setAction(row.gap, team);
       if (!action) return stop('changed');
-      const d = await view.act(action);
+      const d = await askAct(client, machine, view.act, action);
       if (!d.ok) return stop(d.error);
       ended.push(row.key);
     }
     let moved = '';
     if (leaving.length + joining.length > 0) {
-      const team = teamNow(), counts = team ? countsFor(team, leaving, joining) : null;
+      const team = teamNow(), counts = team ? countsFor(team, opened, leaving, joining) : null;
       if (!counts) return stop('changed');
       const r = await askReseat(client, machine, p.rig, counts, leaving.length ? to : undefined);
       moved = (r.rerouted ?? []).filter(x => x.qitems.length).map(x => k.rerouted(x.qitems.length, seatName({ session: x.to }))).join(' ');
-      if (!r.ok) return stop(r.error, moved);
-      if (joining.length && !r.added.length) return stop('not_added', moved);
+      if (!r.ok || (joining.length && !r.added.length)) {
+        const begun = mayHaveStarted(r);
+        if (begun && alive.current) setOver(true);
+        return stop(r.ok ? 'not_added' : r.error, [moved, begun ? k.reopen : ''].filter(Boolean).join(' '));
+      }
     }
     onChanged();
-    if (!alive.current) { if (moved) p.notify(moved); return; }
+    if (!alive.current) { p.notify([k.aligned, moved].filter(Boolean).join(' ')); return; }
     if (moved) { setBusy(false); setEnd(`${k.aligned} ${moved}`); } else p.onClose();
   };
 
@@ -114,7 +119,7 @@ export function Align(p: AlignProps): JSX.Element | null {
       <Button variant="primary" disabled={off} onClick={() => void run()}>{busy ? k.going : k.go(chosen.length)}</Button>
       <Button disabled={busy} onClick={p.onClose}>{c.cancel}</Button>
     </>}>
-      <fieldset className="spd-all" disabled={busy}>
+      <fieldset className="spd-all" disabled={busy || over}>
         {!known && <div className="spd-conf"><b>{k.origin(p.rig)}</b><label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /><span>{k.confirm} <code>{tilde(entry.path)}</code></span></label></div>}
         {rows.map(row => {
           const l = line(row), ended = done.includes(row.key);

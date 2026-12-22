@@ -1829,10 +1829,11 @@ export const en: Messages = {
       specActions: {
         add: '+ New', duplicate: 'Duplicate…', launch: 'Launch…', align: 'Align…', more: 'More actions', remove: 'Remove…', cancel: 'Cancel',
         other: 'OpenRig couldn’t do it. Nothing more was said.', needsOpenrig: 'OpenRig must be running on this machine.', refusedSpec: 'OpenRig refuses this spec: fix its errors first.',
-        name: 'Name', free: 'Free.', goesTo: 'The copy goes to', taken: 'This name is already taken.', reserved: 'This name is reserved for OpenRig and Ledge.',
+        name: 'Name', goesTo: 'The copy goes to', taken: 'This name is already taken.', reserved: 'This name is reserved.',
         errors: {
           offline: 'This machine is offline: nothing was done.', outdated: 'This machine’s Ledge is too old.', busy: 'Another OpenRig action is running on this machine. Try again when it is over.',
           daemon_stopped: 'OpenRig is stopped on this machine: start it first.', not_installed: 'OpenRig isn’t installed on this machine.', unknown_spec: 'This spec is no longer in the list.',
+          timeout: 'Ledge didn’t get an answer in time. Try again.',
           not_a_rig_spec: 'This file describes no team.', not_read: 'This spec’s folder isn’t answering. Nothing was done.', cancelled: 'The screen changed before the answer: look at the team before trying again.'
         },
         alignment: {
@@ -1852,6 +1853,7 @@ export const en: Messages = {
           partly: (n) => (n > 1 ? `${n} differences were aligned before it stopped.` : '1 difference was aligned before it stopped.'),
           errors: {
             no_fallback: 'No running seat can take over the open tasks: nothing was removed.', openrig_too_old: 'This OpenRig can’t move tasks from one seat to another: update it to remove a seat.',
+          reopen: 'Part of it may be done: close this window and look at the differences again.',
             changed: 'The team has changed meanwhile. Close this window and look at its differences again.', uncertain: 'The answer didn’t arrive: look at the team before trying again.', not_added: 'OpenRig added no seat.'
           }
         },
@@ -1879,14 +1881,14 @@ export const en: Messages = {
         },
         start: {
           title: (name) => `Launch ${name}`, running: (rig, machine) => `${rig} is already running on ${machine}.`, see: 'See the rig',
-          stopped: (rig, machine) => `The team ${rig} already exists on ${machine}, stopped.`, resume: 'Resume this team', resuming: 'Resuming…',
+          stopped: (rig, machine) => `The team ${rig} already exists on ${machine}, stopped.`, resume: 'Resume this team', resuming: 'Resuming…', resumed: (rig) => `The team ${rig} has resumed.`,
           copyName: 'Launch a copy under the name', name: 'Name', folder: 'Folder', seats: (n, parts) => `${n > 1 ? `${n} seats` : `${n} seat`}: ${parts}.`,
           folders: (n) => `Its members have ${n} different folders: a launch from Ledge puts them all in this one.`, checkAgain: 'Check again'
         },
         removal: {
           title: (name) => `Remove ${name}?`, leaves: 'The spec leaves OpenRig’s library, which deletes its file. Ledge keeps its text in',
-          stays: 'The rest of its folder stays, and its name stays taken:', runs: (rig) => `The rig ${rig} runs with it: it goes on.`, noRig: 'No rig runs with it.',
-          go: 'Remove', going: 'Removing…', done: 'The spec is removed. Its text is in', mayStill: 'OpenRig didn’t answer in time and may still delete the file. A copy of the text is in',
+          stays: 'The rest of its folder stays, and its name stays taken:', runs: (rig) => `The rig ${rig} runs with it: it goes on.`, sameName: (rig) => `A rig of the same name is running: ${rig}.`, noRig: 'No rig runs with it.',
+          gone: 'The spec is removed.', go: 'Remove', going: 'Removing…', done: 'The spec is removed. Its text is in', mayStill: 'OpenRig didn’t answer in time and may still delete the file. A copy of the text is in',
           errors: {
             not_yours: 'This spec isn’t in your specs folder: Ledge doesn’t remove it.', not_listed: 'OpenRig doesn’t know this spec: it has nothing to remove.', changed: 'The file has changed meanwhile: read the spec again before removing it.',
             uncertain: 'The answer didn’t arrive: look at the list before trying again.', failed: 'The spec couldn’t be removed.'

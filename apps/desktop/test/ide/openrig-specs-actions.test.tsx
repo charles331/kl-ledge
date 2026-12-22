@@ -5,7 +5,7 @@ import type { OpenRigView } from '@ledge/fleet/openrig';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 import type { ClientMessage, OpenRigAction, OpenRigState, Rig, RigSeat, RoleSummary, ServerMessage, SpecDetail, SpecEntry, SpecList } from '@ledge/protocol';
 import { LangProvider } from '../../src/i18n/lang';
-import { countsFor, freeName, leavesFirst } from '../../src/ide/openrig/specs/acting';
+import { countsFor, freeName, leavesFirst, nameProblem } from '../../src/ide/openrig/specs/acting';
 import { useSpecActions } from '../../src/ide/openrig/specs/actions';
 import type { Gap } from '../../src/ide/openrig/specs/model';
 import { saveEditor } from '../../src/ide/openIn';
@@ -23,7 +23,8 @@ const spec = (n: number, name: string, group: SpecEntry['group'], o: Partial<Spe
 const REPO = spec(1, 'ledge-dev', 'repo', { path: '/home/me/ledge/openrig/rig.yaml', project: 'Ledge' });
 const BUGFIX = spec(3, 'bugfix', 'user'), REVIEW = spec(6, 'code-review', 'builtin', { path: '/opt/openrig/specs/code-review/rig.yaml' }), STARTER = spec(8, 'starter', 'builtin', { path: '/opt/openrig/specs/starter/rig.yaml' });
 const LEDGE = spec(5, 'ledge', 'ledge'), AGENT = spec(7, 'reviewer', 'agent');
-const LIST: SpecList = { specs: [REPO, BUGFIX, REVIEW, STARTER, LEDGE, AGENT], library: 'ok', searchRepos: true };
+const MOVED = spec(9, 'renamed', 'user', { path: '/home/me/.openrig/specs/old-folder/rig.yaml' });
+const LIST: SpecList = { specs: [REPO, BUGFIX, MOVED, REVIEW, STARTER, LEDGE, AGENT], library: 'ok', searchRepos: true };
 const m = (id: string, o: object = {}) => ({ id, runtime: 'claude-code', model: 'claude-opus-5-5', agent: 'x', ...o });
 const detail = (entry: SpecEntry, o: Partial<SpecDetail> = {}): SpecDetail => ({ entry, yaml: '', folders: ['/home/me/ledge'],
   pods: [{ id: 'pilot', members: [m('lead')] }, { id: 'dev', members: [m('back')] }, { id: 'review', members: [m('codex', { runtime: 'codex' })] }], ...o });
@@ -60,7 +61,7 @@ function mount(o: Opts = {}) {
   }
   const tree = (p: Opts) => <LangProvider lang="fr"><Host {...p} /></LangProvider>;
   const r = render(tree(o));
-  return { of, acts, ends, ...spies, again: (over: Opts) => { r.rerender(tree({ ...o, ...over })); },
+  return { of, acts, ends, doing, ...spies, again: (over: Opts) => { r.rerender(tree({ ...o, ...over })); },
     list: () => say('openrig.specList', 'openrig.specListed', { list: LIST }), copied: (b: object) => say('openrig.specDuplicate', 'openrig.specDuplicated', b), roleCopied: (b: object) => say('openrig.role.duplicate', 'openrig.roleDuplicated', b), removed: (b: object) => say('openrig.specRemove', 'openrig.specRemoved', b),
     launched: (b: object) => say('openrig.launch', 'openrig.launched', { plan: false, commands: [], ...b }), detailed: (b: object) => say('openrig.specDetail', 'openrig.specDetailed', b),
     reseated: (b: object) => say('openrig.seats', 'openrig.reseated', { commands: [], added: [], removed: [], ...b }), goal: (b: object) => say('openrig.goal.send', 'openrig.goal.sent', { goalId: 'g', ...b }),
@@ -75,14 +76,22 @@ const buttons = () => screen.getAllByRole('button').map(b => b.textContent);
 
 describe('the counts of an alignment', () => {
   const three = rig('x', [seat('dev.back-3'), seat('dev.back'), seat('dev.back-2')]);
+  const counts = (r: Rig, leaving: string[], joining: string[], opened = r) => countsFor(r, opened, leaving, joining);
+  it('nothing when a role it touches is no longer as the window showed it', () => {
+    const one = rig('x', [seat('dev.back'), seat('pilot.lead')]), two = rig('x', [seat('dev.back'), seat('dev.back-2'), seat('pilot.lead')]);
+    expect(counts(one, [], ['dev.back-2'])).toEqual({ 'dev.back': 2 });
+    expect(counts(two, [], ['dev.back-2'], one)).toBeNull();
+    expect(counts(rig('x', [seat('dev.back'), seat('pilot.lead'), seat('pilot.lead-2')]), [], ['dev.back-2'], one)).toEqual({ 'dev.back': 2 });
+  });
   it('removes exactly the seats chosen, or says it cannot', () => {
-    expect(countsFor(three, ['dev.back-3'], [])).toEqual({ 'dev.back': 2 });
-    expect(countsFor(three, ['dev.back-2'], [])).toBeNull();
-    expect(countsFor(three, ['dev.back-2', 'dev.back-3'], [])).toEqual({ 'dev.back': 1 });
-    expect(countsFor(rig('x', [seat('dev.back')], { seats: 2 }), ['dev.back'], [])).toBeNull();
-    expect(countsFor(three, [], ['ops.night'])).toBeNull();
+    expect(counts(three, ['dev.back-3'], [])).toEqual({ 'dev.back': 2 });
+    expect(counts(three, ['dev.back-2'], [])).toBeNull();
+    expect(counts(three, ['dev.back-2', 'dev.back-3'], [])).toEqual({ 'dev.back': 1 });
+    expect(counts(rig('x', [seat('dev.back')], { seats: 2 }), ['dev.back'], [])).toBeNull();
+    expect(counts(three, [], ['ops.night'])).toBeNull();
     expect([leavesFirst(three, 'dev.back-2', []), leavesFirst(three, 'dev.back-2', ['dev.back-3']), leavesFirst(three, 'dev.back-3', [])]).toEqual(['dev.back-3', null, null]);
     expect(freeName('a', ['a', 'a-2'])).toBe('a-3');
+    expect(['ledge', 'Kernel', 'nul', 'com1.old', 'console', 'a'].map(n => nameProblem(n, ['a']))).toEqual(['reserved', 'reserved', 'reserved', 'reserved', null, 'taken']);
   });
 });
 
@@ -229,6 +238,48 @@ describe('aligner', () => {
     expect(x.of('openrig.seats')).toEqual([]);
     expect(within(dlg()).getByRole('alert')).toHaveTextContent('L’équipe a changé entre-temps.');
   });
+  const LEAD2: Gap = { kind: 'missing', member: 'pilot.lead-2' }, BACK2: Gap = { kind: 'missing', member: 'dev.back-2' };
+  it('a seat is never added twice: after a failure that may have come half way, the window sends nothing more', async () => {
+    for (const end of ['edge add failed', null]) {
+      const x = mount({ gaps: [BACK2, LEAD2] });
+      await press('Aligner…');
+      fireEvent.click(box(/^back-2 rejoint/));
+      fireEvent.click(box(/^lead-2 rejoint/));
+      await press('Aligner 2 écarts');
+      // The first seat came, the second did not.
+      if (end) await x.reseated({ ok: false, commands: ['rig add id dev back-2.json'], added: ['dev.back-2', 'pilot.lead-2'], error: end }); else await x.drop();
+      expect(within(dlg()).getByRole('alert')).toHaveTextContent('Une partie est peut-être faite : ferme cette fenêtre et regarde à nouveau les écarts.');
+      expect(x.onChanged).toHaveBeenCalledOnce();
+      expect(button('Aligner 2 écarts')).toBeDisabled();
+      x.again({ gaps: [BACK2, LEAD2], state: state([TWO]) });
+      expect(button('Aligner 2 écarts')).toBeDisabled();
+      fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+      await settle();
+      expect(x.of('openrig.seats')).toHaveLength(1);
+      cleanup();
+    }
+  });
+  it('a refusal before anything started can be tried again; a seat someone else added meanwhile is not added again', async () => {
+    const x = mount({ gaps: [BACK2] });
+    await press('Aligner…');
+    fireEvent.click(box(/^back-2 rejoint/));
+    await press('Aligner 1 écart');
+    await x.reseated({ ok: false, error: 'busy' });
+    expect(button('Aligner 1 écart')).toBeEnabled();
+    x.again({ gaps: [BACK2], state: state([TWO]) });
+    await press('Aligner 1 écart');
+    expect(x.of('openrig.seats')).toHaveLength(1);
+    expect(within(dlg()).getByRole('alert')).toHaveTextContent('L’équipe a changé entre-temps.');
+  });
+  it('done while the tab was away: said in a word', async () => {
+    const x = mount({ gaps: [BACK2] });
+    await press('Aligner…');
+    fireEvent.click(box(/^back-2 rejoint/));
+    await press('Aligner 1 écart');
+    x.again({ machine: 'pc' });
+    await x.reseated({ ok: true, added: ['dev.back-2'] });
+    expect(x.notify).toHaveBeenCalledWith('L’équipe est alignée.');
+  });
   it('seats that were not read, or gaps that only wait for a resume: no « Aligner… »', () => {
     const x = mount({ gaps: [MODEL], state: state([rig('ledge-dev', [], { seats: 3, running: 3 })]) });
     expect(screen.queryByRole('button', { name: 'Aligner…' })).toBeNull();
@@ -244,13 +295,16 @@ describe('dupliquer', () => {
     await x.list();
     expect(dlg()).toHaveAccessibleName('Dupliquer code-review');
     expect(within(dlg()).getByLabelText('Nom')).toHaveValue('code-review-2');
-    expect(dlg()).toHaveTextContent('Libre. La copie va dans ~/.openrig/specs/code-review-2.');
+    expect(dlg()).toHaveTextContent('NomLa copie va dans ~/.openrig/specs/code-review-2.');
     expect(dlg()).toHaveTextContent('Copie rig.yaml, les rôles et leurs fichiers. La spec d’origine ne change pas.');
     type('Nom', 'bugfix');
     expect(dlg()).toHaveTextContent('Ce nom est déjà pris.');
     expect(button('Dupliquer')).toBeDisabled();
     type('Nom', 'ledge');
     expect(dlg()).toHaveTextContent('Ce nom est réservé');
+    // A spec's folder may bear another name than the spec.
+    type('Nom', 'old-folder');
+    expect(dlg()).toHaveTextContent('Ce nom est déjà pris.');
     type('Nom', 'code-review-ledge');
     await press('Dupliquer');
     expect(x.of('openrig.specDuplicate')[0]).toMatchObject({ id: REVIEW.id, name: 'code-review-ledge', machineId: 'local' });
@@ -268,6 +322,14 @@ describe('dupliquer', () => {
     expect(open).toHaveBeenCalledWith({ editor: 'cursor', path: '/home/me/.openrig/specs/code-review-2' });
     expect(dlg()).toHaveTextContent('Elle dépend encore de ces chemins, hors de son dossier :');
     expect(dlg()).toHaveTextContent('/opt/openrig/agents/qa');
+  });
+  it('done while the tab was away: said, with its place', async () => {
+    const x = mount({ entry: REVIEW });
+    await press('Dupliquer…');
+    await press('Dupliquer');
+    x.again({ machine: 'pc' });
+    await x.copied({ ok: true, specId: hex(99), path: '/home/me/.openrig/specs/code-review-2' });
+    expect(x.notify).toHaveBeenCalledWith('La copie est dans ~/.openrig/specs/code-review-2.');
   });
   it('a refusal in words, a lost answer never as a failure', async () => {
     const x = mount({ entry: REVIEW });
@@ -323,7 +385,7 @@ describe('nouvelle', () => {
     await press('+ Nouvelle');
     await x.list();
     expect(within(dlg()).getAllByRole('radio')).toHaveLength(2);
-    expect(within(within(dlg()).getByLabelText('Spec à copier')).getAllByRole('option').map(o => o.textContent)).toEqual(['ledge-dev', 'bugfix', 'code-review', 'starter']);
+    expect(within(within(dlg()).getByLabelText('Spec à copier')).getAllByRole('option').map(o => o.textContent)).toEqual(['ledge-dev', 'bugfix', 'renamed', 'code-review', 'starter']);
     expect(button('Créer')).toBeDisabled();
     type('Nom', 'relecture-mr');
     fireEvent.change(within(dlg()).getByLabelText('Spec à copier'), { target: { value: REVIEW.id } });
@@ -421,6 +483,51 @@ describe('lancer', () => {
     await x.drop();
     expect(within(dlg()).getByRole('alert')).toHaveTextContent('La réponse n’est pas arrivée');
   });
+  it('a check without a conclusion is never « Prête à lancer »', async () => {
+    const x = mount({ state: state([]) });
+    const check = async (b: object) => { await press('Vérifier'); await x.detailed({ detail: detail(REPO) }); await x.launched({ plan: true, ...b }); };
+    await press('Lancer…');
+    await check({ ok: true, output: 'cut' });
+    expect(within(dlg()).getByRole('status')).toHaveTextContent('La vérification n’a pas abouti. OpenRig n’a pas donné de réponse lisible.');
+    expect(button('Lancer 3 sièges')).toBeEnabled();
+    await check({ ok: false, error: '{"runId":"x"' });
+    expect(within(dlg()).getByRole('status')).toHaveTextContent('La vérification n’a pas abouti.');
+    await check({ ok: true, check: { status: 'planned', errors: [], warnings: [] } });
+    expect(within(dlg()).getByRole('status')).toHaveTextContent('Prête à lancer.');
+    await check({ ok: false, check: { status: 'failed', errors: [], warnings: [] } });
+    expect(within(dlg()).getByRole('status')).toHaveTextContent('OpenRig refuse cette spec.');
+    expect(button('Lancer 3 sièges')).toBeDisabled();
+    type('Nom', 'autre');
+    await press('Vérifier');
+    await x.detailed({ error: 'timeout' });
+    expect(within(dlg()).getByRole('alert')).toHaveTextContent('Ledge n’a pas reçu de réponse à temps.');
+  });
+  it('while it launches, the team that appears is not told as another one of its name', async () => {
+    const x = mount({ state: state([]) });
+    await press('Lancer…');
+    await press('Lancer 3 sièges');
+    x.again({ state: state([rig()]) });
+    expect(dlg()).not.toHaveTextContent('tourne déjà');
+    expect(within(dlg()).queryByRole('alert')).toBeNull();
+    expect(within(dlg()).getByLabelText('Nom')).toHaveValue('ledge-dev');
+    await x.launched({ ok: false, error: 'launch_slow' });
+    expect(dlg()).toHaveTextContent('ledge-dev tourne déjà sur Laptop.');
+  });
+  it('while it resumes, the stopped team stays as it was; done with the tab away, said', async () => {
+    const stopped = state([rig('ledge-dev', undefined, { status: 'stopped', running: 0 })]);
+    const x = mount({ state: stopped });
+    let done = (_: object) => {};
+    x.doing.mockImplementationOnce(() => new Promise(r => { done = r as never; }));
+    await press('Lancer…');
+    await press('Reprendre cette équipe');
+    x.again({ state: state([rig()]) });
+    expect(dlg()).toHaveTextContent('L’équipe ledge-dev existe déjà sur Laptop, arrêtée.');
+    expect(button('Reprise en cours…')).toBeDisabled();
+    x.again({ machine: 'pc' });
+    done({ ok: true });
+    await settle();
+    expect(x.notify).toHaveBeenCalledWith('L’équipe ledge-dev a repris.');
+  });
   it('members in several folders are told that they go in one', async () => {
     mount({ state: state([]), detail: detail(REPO, { folders: ['/home/me/a', '/home/me/b'] }) });
     await press('Lancer…');
@@ -449,6 +556,18 @@ describe('retirer', () => {
     await x.removed({ ok: false, error: 'uncertain', kept: '/home/me/.openrig/specs/bugfix/rig.yaml.removed' });
     expect(dlg()).toHaveTextContent('OpenRig n’a pas répondu à temps et peut encore supprimer le fichier. Une copie du texte est dans ~/.openrig/specs/bugfix/rig.yaml.removed.');
     expect(x.onChanged).toHaveBeenCalledOnce();
+  });
+  it('a rig that only bears its name is not said to run with it', async () => {
+    await open({ state: state([rig('bugfix', undefined, { specPath: undefined })]) });
+    expect(dlg()).toHaveTextContent('Un rig du même nom tourne : bugfix.');
+    expect(dlg()).not.toHaveTextContent('tourne avec elle');
+  });
+  it('done while the tab was away: said, with the copy’s place', async () => {
+    const x = await open();
+    await press('Retirer');
+    x.again({ entry: BUGFIX, machine: 'pc' });
+    await x.removed({ ok: true, kept: '/home/me/.openrig/specs/bugfix/rig.yaml.removed' });
+    expect(x.notify).toHaveBeenCalledWith('La spec est retirée. Son texte est dans ~/.openrig/specs/bugfix/rig.yaml.removed.');
   });
   it('a file written meanwhile is left alone', async () => {
     const x = await open();

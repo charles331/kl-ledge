@@ -1,7 +1,8 @@
 import type { DaemonClient } from '@ledge/fleet';
 import { duplicateRole, launchRig } from '@ledge/fleet/openrig';
+import { up } from '@ledge/fleet/openrigInfra';
 import { COORDINATOR_SEAT, RigNameSchema, roleOf, seatPlan, seatsByRole } from '@ledge/protocol';
-import type { OpenRigAction, OpenRigLaunched, OpenRigReseated, OpenRigRoleDuplicated, OpenRigState, Rig, RigLaunch, RigPolicy, RigSeat, RigSpec, SpecDetail, SpecEntry } from '@ledge/protocol';
+import type { OpenRigAction, OpenRigDone, OpenRigLaunched, OpenRigReseated, OpenRigRoleDuplicated, OpenRigState, Rig, RigLaunch, RigPolicy, RigSeat, RigSpec, SpecDetail, SpecEntry } from '@ledge/protocol';
 import { tilde } from '../../../openrig/roles/model';
 import { repoFile, type Gap } from './model';
 
@@ -11,10 +12,10 @@ import { repoFile, type Gap } from './model';
 export function freeName(base: string, taken: readonly string[]): string {
   for (let n = 2; ; n++) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`;
 }
-/** Names that a copy cannot have, whatever the library holds. */
-const RESERVED = ['ledge', 'kernel'];
+/** Names that a copy cannot have, whatever the library holds: Ledge's and OpenRig's own rigs, and those Windows gives no folder. */
+const RESERVED = /^(ledge|kernel|(con|prn|aux|nul|com\d|lpt\d)(\..*)?)$/i;
 export const nameProblem = (name: string, taken: readonly string[]): 'name' | 'reserved' | 'taken' | null =>
-  !RigNameSchema.safeParse(name).success ? 'name' : RESERVED.includes(name) ? 'reserved' : taken.includes(name) ? 'taken' : null;
+  !RigNameSchema.safeParse(name).success ? 'name' : RESERVED.test(name) ? 'reserved' : taken.includes(name) ? 'taken' : null;
 
 /** The folder a spec's file is in: what an editor opens. */
 export const folderOf = (path: string): string => path.slice(0, path.lastIndexOf('/')) || '/';
@@ -45,13 +46,16 @@ export function leavesFirst(rig: Rig, seat: string, leaving: readonly string[]):
 }
 
 /** The counts that remove exactly `leaving` and add a seat per member of `joining`, on the team as it is now; null when they would do
- *  anything else, the team having changed since the window opened. */
-export function countsFor(rig: Rig, leaving: readonly string[], joining: readonly string[]): Record<string, number> | null {
+ *  anything else, or when a role they touch no longer has the seats of `opened`, the team as the window showed it: a missing seat may
+ *  have come since, and one more would be added. */
+export function countsFor(rig: Rig, opened: Rig, leaving: readonly string[], joining: readonly string[]): Record<string, number> | null {
   if (!allRead(rig)) return null;
-  const by = seatsByRole(rig.nodes), counts: Record<string, number> = {};
+  const by = seatsByRole(rig.nodes), was = seatsByRole(opened.nodes), counts: Record<string, number> = {};
   const move = (id: string, n: number) => { const role = roleOf(id); counts[role] = (counts[role] ?? by.get(role)?.length ?? 0) + n; };
   leaving.forEach(id => move(id, -1));
   joining.forEach(id => move(id, 1));
+  const seatsOf = (roles: typeof by, role: string) => [...(roles.get(role) ?? [])].sort().join(' ');
+  if (Object.keys(counts).some(role => seatsOf(by, role) !== seatsOf(was, role))) return null;
   const plan = seatPlan(rig.nodes, counts);
   const same = plan.remove.length === leaving.length && plan.remove.every(id => leaving.includes(id)) && plan.add.length === joining.length;
   return same ? counts : null;
@@ -76,41 +80,45 @@ export const coordinatorLives = (seats: readonly RigSeat[]): boolean => seats.so
 // ── Asks that always end ──
 
 /** Longer than the machine gives `rig` for a launch, or for a few seats added one after the other. */
-const LAUNCH_WAIT_MS = 320_000, ROLE_WAIT_MS = 60_000, RESEAT_WAIT_MS = 900_000;
+const LAUNCH_WAIT_MS = 320_000, ROLE_WAIT_MS = 60_000, RESEAT_WAIT_MS = 900_000, ACT_WAIT_MS = 900_000;
 let next = 0;
 
-/** An ask of the fleet that only its answer ends, ended too by a dropped connection (`uncertain`) or by time (`slow`). */
-function ending<T>(client: DaemonClient, ask: () => Promise<T>, ms: number, lost: (error: string) => T, slow = 'uncertain'): Promise<T> {
-  if (client.status() !== 'open') return Promise.resolve(lost('offline'));
+/** An ask of the fleet that only its answer ends, ended too by a dropped connection (`dropped`) or by time (`slow`). The fleet answers
+ *  `offline` for a machine that drops, whether the ask had left or not: it is kept for one that was not there to begin with. */
+function ending<T extends { error?: string }>(client: DaemonClient, machine: string, ask: () => Promise<T>, ms: number, lost: (error: string) => T, { dropped = 'uncertain', slow = 'uncertain' } = {}): Promise<T> {
+  if (!up(client, machine)) return Promise.resolve(lost('offline'));
   return new Promise(resolve => {
     const end = (r: T) => { clearTimeout(timer); off(); resolve(r); };
     const timer = setTimeout(() => end(lost(slow)), ms);
-    const off = client.onStatus(s => { if (s !== 'open') end(lost('uncertain')); });
-    void ask().then(end);
+    const off = client.onStatus(s => { if (s !== 'open') end(lost(dropped)); });
+    void ask().then(r => end(r.error === 'offline' ? lost(dropped) : r));
   });
 }
 
-/** A launch or its check. `uncertain`: the connection dropped once it was asked. */
+/** A launch or its check, which changes nothing: only a launch may have been done without its answer (`uncertain`, `launch_slow`). */
 export function askLaunch(client: DaemonClient, machine: string, launch: RigLaunch): Promise<OpenRigLaunched> {
   const lost = (error: string): OpenRigLaunched => ({ type: 'openrig.launched', requestId: '', ok: false, plan: launch.plan === true, commands: [], error });
-  return ending(client, () => launchRig(client, machine, launch), LAUNCH_WAIT_MS, lost, launch.plan ? 'uncertain' : 'launch_slow');
+  return ending(client, machine, () => launchRig(client, machine, launch), LAUNCH_WAIT_MS, lost, launch.plan ? { dropped: 'offline', slow: 'timeout' } : { slow: 'launch_slow' });
 }
+
+/** An action of the machine's OpenRig, through the view's own `act`. */
+export const askAct = (client: DaemonClient, machine: string, act: (action: OpenRigAction) => Promise<OpenRigDone>, action: OpenRigAction): Promise<OpenRigDone> =>
+  ending<OpenRigDone>(client, machine, () => act(action), ACT_WAIT_MS, error => ({ type: 'openrig.done', requestId: '', ok: false, commands: [], error }));
 
 type RoleCopied = Pick<OpenRigRoleDuplicated, 'ok' | 'path' | 'error'>;
 /** Copies an agent's role under `name`: by the role's own id, its line in the list may not be a spec that the machine knows. */
 export const askRoleCopy = (client: DaemonClient, machine: string, role: string, name: string): Promise<RoleCopied> =>
-  ending<RoleCopied>(client, () => duplicateRole(client, machine, role, name), ROLE_WAIT_MS, error => ({ ok: false, error }));
+  ending<RoleCopied>(client, machine, () => duplicateRole(client, machine, role, name), ROLE_WAIT_MS, error => ({ ok: false, error }));
 
 /** Brings a team's roles to `seats`; the open tasks of those that leave go to `fallback`. */
 export function askReseat(client: DaemonClient, machine: string, rig: string, seats: Record<string, number>, fallback?: string): Promise<OpenRigReseated> {
   const requestId = `openrig-align-${++next}`;
-  const lost = (error: string): OpenRigReseated => ({ type: 'openrig.reseated', requestId, ok: false, commands: [], added: [], removed: [], error });
-  if (client.status() !== 'open') return Promise.resolve(lost('offline'));
-  return new Promise(resolve => {
-    const end = (r: OpenRigReseated) => { clearTimeout(timer); off(); offStatus(); resolve(r); };
-    const timer = setTimeout(() => end(lost('uncertain')), RESEAT_WAIT_MS);
-    const off = client.onMessage(m => { if (m.type === 'openrig.reseated' && m.requestId === requestId) end(m); });
-    const offStatus = client.onStatus(s => { if (s !== 'open') end(lost('uncertain')); });
+  let off = () => {};
+  const ask = () => new Promise<OpenRigReseated>(resolve => {
+    off = client.onMessage(m => { if (m.type === 'openrig.reseated' && m.requestId === requestId) resolve(m); });
     client.send({ type: 'openrig.seats', requestId, machineId: machine, rig, seats, ...(fallback ? { fallback } : {}) });
   });
+  return ending<OpenRigReseated>(client, machine, ask, RESEAT_WAIT_MS, error => ({ type: 'openrig.reseated', requestId, ok: false, commands: [], added: [], removed: [], error })).finally(() => off());
 }
+/** Whether a reseat that did not succeed may have changed the team: a refusal comes before any command, and names none. */
+export const mayHaveStarted = (r: OpenRigReseated): boolean => r.error === 'uncertain' || r.commands.length > 0;

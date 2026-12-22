@@ -15,11 +15,13 @@ export interface CopyProps extends WindowProps {
   /** The list has changed; `specId`: the spec to show in it. */ onChanged(specId?: string): void;
 }
 
-/** The team specs of the machine, every name taken there, and whether they are all known. */
+/** The folder of the owner's library that a file is in. */
+const libraryFolder = (path: string): string[] => /[\\/]\.openrig[\\/]specs[\\/]([^\\/]+)[\\/]/.exec(path)?.slice(1) ?? [];
+/** The team specs of the machine, the names and folders known to be taken there, and whether every spec is known. */
 export function useTaken(client: DaemonClient, machine: string): { specs: readonly SpecEntry[]; names: string[]; whole: boolean } {
   const { list } = useOpenRigSpecs(client, machine);
   const all = list?.specs ?? [], specs = all.filter(s => s.group !== 'agent');
-  return { specs, names: all.map(s => s.name), whole: list?.library === 'ok' && !list.unread?.length };
+  return { specs, names: all.flatMap(s => [s.name, ...libraryFolder(s.path)]), whole: list?.library === 'ok' && !list.unread?.length };
 }
 
 export interface Copied { path: string; depends: readonly string[] }
@@ -39,8 +41,7 @@ export function useSpecCopy({ client, machine, onChanged, onClose, notify }: Cop
     const path = r.path ?? `~/.openrig/specs/${name}`, depends = r.depends ?? [];
     if (r.ok && r.path) then?.(r.path);
     if (!alive.current) {
-      if (!r.ok) notify(say(r.error));
-      else if (depends.length) notify(`${c.copy.done} ${tilde(path)}. ${c.copy.depends} ${depends.map(tilde).join(', ')}.`);
+      notify(r.ok ? `${c.copy.done} ${tilde(path)}.${depends.length ? ` ${c.copy.depends} ${depends.map(tilde).join(', ')}.` : ''}` : say(r.error));
       return;
     }
     setBusy(false);
@@ -63,12 +64,13 @@ export function CopyDone({ title, made, frame, editor }: { title: string; made: 
   );
 }
 
-/** A copy's name, and where it goes or why it cannot have that name. */
-export function NameField({ value, names, whole, onChange, focus = false }: { value: string; names: readonly string[]; whole: boolean; onChange(v: string): void; focus?: boolean }): JSX.Element {
+/** A copy's name, and where it goes or why it cannot have that name. Never said to be free: a removed spec leaves its folder, which no
+ *  list shows, and the machine refuses it then. */
+export function NameField({ value, names, onChange, focus = false }: { value: string; names: readonly string[]; onChange(v: string): void; focus?: boolean }): JSX.Element {
   const { t } = useI18n();
   const c = t.ide.openrigPage.specActions, id = useId();
   const name = value.trim(), problem = name ? nameProblem(name, names) : null;
-  const said: ReactNode = problem === 'name' ? t.ide.launchRig.problems.name : problem ? c[problem] : name ? <>{whole && `${c.free} `}{c.goesTo} <code>{`~/.openrig/specs/${name}`}</code>.</> : null;
+  const said: ReactNode = problem === 'name' ? t.ide.launchRig.problems.name : problem ? c[problem] : name ? <>{c.goesTo} <code>{`~/.openrig/specs/${name}`}</code>.</> : null;
   return (
     <div className="spd-f">
       <label htmlFor={id}>{c.name}</label>
@@ -84,7 +86,7 @@ export function Duplicate(p: CopyProps & { entry: SpecEntry; role?: RoleSummary 
   const { client, machine, entry, role, editor, up } = p;
   const { t } = useI18n();
   const c = t.ide.openrigPage.specActions, k = c.copy;
-  const { names, whole } = useTaken(client, machine);
+  const { names } = useTaken(client, machine);
   const [typed, setTyped] = useState<string | null>(null);
   const copy = useSpecCopy(p);
   const value = typed ?? freeName(entry.name, names), name = value.trim();
@@ -98,7 +100,7 @@ export function Duplicate(p: CopyProps & { entry: SpecEntry; role?: RoleSummary 
       {editor && <Button disabled={off} onClick={() => run(editor.open)}>{k.goOpen(editor.name)}</Button>}
       <Button onClick={p.onClose}>{copy.busy ? t.close : c.cancel}</Button>
     </>}>
-      <fieldset className="spd-all" disabled={copy.busy}><NameField value={value} names={copy.busy ? [] : [...names, entry.name]} whole={whole} focus onChange={v => { setTyped(v); copy.forget(); }} /></fieldset>
+      <fieldset className="spd-all" disabled={copy.busy}><NameField value={value} names={copy.busy ? [] : [...names, entry.name]} focus onChange={v => { setTyped(v); copy.forget(); }} /></fieldset>
       <p>{role ? k.whatRole : <Mixed parts={k.what(entry.path.slice(entry.path.lastIndexOf('/') + 1))} />}</p>
       {copy.failed !== null ? <Refused>{copy.failed}</Refused> : !up && <Refused>{c.needsOpenrig}</Refused>}
     </Window>

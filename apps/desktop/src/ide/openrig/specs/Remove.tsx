@@ -27,7 +27,7 @@ export function Remove(p: WindowProps & { client: DaemonClient; machine: string;
     if (r.ok || r.error === 'uncertain') p.onChanged();
     const kept = r.kept === undefined ? undefined : tilde(r.kept);
     const said = kept !== undefined && (r.ok || r.error === 'uncertain') ? { text: r.ok ? k.done : k.mayStill, kept } : null;
-    if (!alive.current) { if (!r.ok || (said && kept !== planned)) p.notify(said ? `${said.text} ${said.kept}.` : say(r.error)); return; }
+    if (!alive.current) { p.notify(said ? `${said.text} ${said.kept}.` : r.ok ? k.gone : say(r.error)); return; }
     setBusy(false);
     // Kept where the window said it would be: nothing more to read.
     if (r.ok && (!said || kept === planned)) onClose(); else if (said) setEnd(said); else setFailed(say(r.error));
@@ -40,7 +40,7 @@ export function Remove(p: WindowProps & { client: DaemonClient; machine: string;
     </>}>
       <p>{k.leaves} <code>{planned}</code>.</p>
       <p>{k.stays} <code>{folder}</code>.</p>
-      {team && <p>{team.rig ? k.runs(team.rig.name) : k.noRig}</p>}
+      {team && <p>{team.rig ? (team.known ? k.runs : k.sameName)(team.rig.name) : k.noRig}</p>}
       {failed !== null ? <Refused>{failed}</Refused> : !up && <Refused>{c.needsOpenrig}</Refused>}
     </Window>
   );

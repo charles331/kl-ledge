@@ -82,7 +82,7 @@ export function NewSpec(p: CopyProps & { receives: boolean; onSent(): void }): J
           {receives && option('ask', k.ask, k.askText)}
         </div>
         {asks ? <div className="spd-f"><label htmlFor={`${id}-want`}>{k.want}</label><textarea id={`${id}-want`} rows={3} value={text} onChange={e => { setText(e.target.value); setFailed(null); }} /></div>
-          : <NameField value={name} names={copy.busy ? [] : names} whole={whole} onChange={v => { setName(v); copy.forget(); }} />}
+          : <NameField value={name} names={copy.busy ? [] : names} onChange={v => { setName(v); copy.forget(); }} />}
       </fieldset>
       {error !== null ? <Refused>{error}</Refused> : !p.up && <Refused>{c.needsOpenrig}</Refused>}
     </Window>
