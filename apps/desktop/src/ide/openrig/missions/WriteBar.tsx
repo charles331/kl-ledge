@@ -85,7 +85,7 @@ export function RelaunchBar({ client, machine, cardId, onSent }: { client: Daemo
     setBusy(true); setSaid(null);
     const key = JSON.stringify([machine, cardId, words]), id = unsure.get(key) ?? newId();
     unsure.set(key, id);
-    const r = await sendNote(client, machine, { qitemId: cardId, mode: 'relaunch', text: words, id });
+    const r = await sendNote(client, machine, { qitemId: cardId, mode: 'relaunch', text: words, relaunchId: id });
     // OpenRig refuses the id of a row that went to another agent since: the next click is a new relaunch.
     if (r.ok || r.error === 'refused') unsure.delete(key);
     flying.current = false;

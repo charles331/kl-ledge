@@ -85,6 +85,11 @@ describe('#162 fleet routing', () => {
     expect(server.sent.at(-1)).toEqual({ type: 'openrig.unblock', requestId: 'u2', qitemId: 'a', gesture: 'cancel' });
   });
 
+  it('a relaunch reaches its machine with the id that a retry keeps (#217)', () => {
+    const { client, server } = setup();
+    void sendNote(client, 'server', { qitemId: 'a', mode: 'relaunch', text: 'x', relaunchId: 'abcdef-12' });
+    expect(server.sent.at(-1)).toEqual({ type: 'openrig.note', requestId: rid(server.sent.at(-1)), qitemId: 'a', mode: 'relaunch', text: 'x', relaunchId: 'abcdef-12' });
+  });
   it('openrig.attach goes to its machine; its answer comes back tagged, and a drop after it left is uncertain (#217)', async () => {
     const { client, server, got } = setup();
     const sent = sendAttach(client, 'server', { qitemId: 'a', mission: null });

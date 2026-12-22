@@ -208,7 +208,7 @@ describe('#217 a gesture on one task of a mission', () => {
     expect(a[a.indexOf('--mission') + 1]).toBe('M1');
     expect(a[a.indexOf('--body') + 1]).toBe(`Reprends\n\nRelance de ops, par la personne via Ledge.\n${missionLine('M1')}`);
     // The front's id names the row, the same for a retry, whatever its message's id.
-    expect(await g.svc.note({ ...note, mode: 'relaunch', text: 'Reprends', id: 'abcdef-12' })).toEqual({ ok: true, qitemId: 'qitem-ledge-req-relaunch-abcdef-12' });
+    expect(await g.svc.note({ ...note, mode: 'relaunch', text: 'Reprends', relaunchId: 'abcdef-12' })).toEqual({ ok: true, qitemId: 'qitem-ledge-req-relaunch-abcdef-12' });
     const alone = gestures(rows, { ...cards, missionOf: () => undefined });
     await alone.svc.note({ ...note, mode: 'relaunch', text: 'Reprends' });
     expect(alone.calls[0]).not.toContain('--mission');

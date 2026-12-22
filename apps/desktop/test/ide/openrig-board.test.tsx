@@ -1637,7 +1637,7 @@ describe('answer and act on a mission from its panel (#217; docs/mockups/ledge-m
     it('an uncertain relaunch sent again with the same words is the same one; other words, or a new one after it went, are not', async () => {
       const m = await open(DONE);
       const field = () => inPanel().getByRole('textbox', { name: 'Une nouvelle demande liée à celle-ci…' });
-      const ids = () => m.f.of('openrig.note').map(n => n.id);
+      const ids = () => m.f.of('openrig.note').map(n => n.relaunchId);
       await userEvent.type(field(), 'Reprends{Enter}');
       await settle(m, 'openrig.noted', 'uncertain');
       expect(field()).toHaveValue('Reprends');
