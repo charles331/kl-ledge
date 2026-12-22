@@ -10,7 +10,7 @@ Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
 - **OpenRig › Missions garde le tableau court : les tâches livrées partent aux archives.** Cette nouveauté est arrivée dans la 0.82.2 sans y être annoncée ; la voici.
 - **« Masquer les livrées » retire toute la colonne Livré**, et les autres colonnes prennent sa place. Une mission dont toutes les tâches sont livrées ou annulées disparaît du tableau au lieu de laisser une bande vide. Ce choix est gardé pour chaque machine.
-- **Après un jour, une tâche livrée quitte la colonne Livré.** Le bouton « Archives », dans la barre du tableau, les range par jour (« Hier », « Dimanche 20 décembre »…), 50 à la fois avec « Plus anciennes ». Une ligne ouvre le tiroir de la carte, avec « Commenter » et « Relancer ».
+- **Après un jour par défaut, une tâche livrée quitte la colonne Livré.** Le bouton « Archives », dans la barre du tableau, les range par jour (« Hier », « Dimanche 20 décembre »…), 50 à la fois avec « Plus anciennes ». Une ligne ouvre le tiroir de la carte, avec « Commenter » et « Relancer ».
 - **Le délai se règle en tête des archives** : 12 heures, 1 jour, 3 jours ou 1 semaine. Rien n'est effacé dans OpenRig, et une tâche archivée ne compte plus nulle part.
 
 ## 0.82.2 - 2026-12-22
