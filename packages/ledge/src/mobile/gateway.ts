@@ -1049,11 +1049,8 @@ export function createPhoneGateway(deps: {
       ...(msg.delegation ? { delegation: msg.delegation } : {}), ...(checked ? {} : { noRemove: true as const }) }), null);
     if (!done) { told({ ok: false, error: 'failed' }); return { status: 'failed', detail }; }
     if (done.error === 'remove_unconfirmed') { told({ ok: false, rejected: 'confirm_required' }); return { status: 'rejected', reason: 'confirm_required', detail }; }
-    // In `message`, which every phone reads: the answer's schema is strict, and a field an older one does not know would lose it whole.
-    const failed = rigFailure(done.error), moved = (done.rerouted ?? []).map(r => `${r.qitems.length} open task${r.qitems.length === 1 ? '' : 's'} moved to ${r.to}`).join(', ');
-    const message = failed.error && failed.error !== 'failed' ? undefined : [failed.message, moved].filter(Boolean).join(' · ');
     told({ ok: done.ok, commands: phoneCommands(done.commands), added: done.added.slice(0, PHONE_RIG_SEATS_MAX), removed: done.removed.slice(0, PHONE_RIG_SEATS_MAX),
-      ...failed, ...(message ? { message: phoneText(message) } : {}), ...(done.links !== undefined ? { links: done.links } : {}), ...(done.linksUnsupported !== undefined ? { linksUnsupported: done.linksUnsupported } : {}) });
+      ...rigFailure(done.error), ...(done.links !== undefined ? { links: done.links } : {}), ...(done.linksUnsupported !== undefined ? { linksUnsupported: done.linksUnsupported } : {}) });
     return { ...rigOutcome(done.ok, done.error), detail };
   };
 

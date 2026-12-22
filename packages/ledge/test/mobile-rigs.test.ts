@@ -260,10 +260,11 @@ describe('phone gateway: rigs and the kernel', () => {
     expect(acts).toEqual([expect.objectContaining({ type: 'openrig.seats', seats: { 'dev.back': 1 }, noRemove: true })]);
   });
 
-  it('says how many open tasks moved, in a field every phone already reads (#164)', async () => {
-    const { g } = make({ reseated: { rerouted: [{ to: 'dev-qa@ledge-dev', qitems: ['q-1', 'q-2'] }, { to: 'ops-lead@ledge-dev', qitems: ['q-3'] }] } });
+  it('says nothing yet of the open tasks that moved: no approved words, and a strict answer older phones must still read (#164)', async () => {
+    const { g } = make({ reseated: { rerouted: [{ to: 'dev-qa@ledge-dev', qitems: ['q-1', 'q-2'] }] } });
     const r = await op(g, { type: 'rigs.seats', rig: 'ledge-dev', seats: { 'dev.back': 2 } }, 'rigs.reseated');
-    expect(r.told).toMatchObject({ ok: true, message: '2 open tasks moved to dev-qa@ledge-dev, 1 open task moved to ops-lead@ledge-dev' });
+    expect(r.told).toMatchObject({ ok: true });
+    expect(r.told).not.toHaveProperty('message');
     expect(r.told).not.toHaveProperty('rerouted');
     expect(PhoneServerMessageSchema.safeParse(r.told).success).toBe(true);
   });

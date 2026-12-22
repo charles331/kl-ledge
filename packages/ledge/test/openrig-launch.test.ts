@@ -309,6 +309,12 @@ describe('a launch that did not make a team', () => {
       rmSync(rigsDir, { recursive: true });
     }
   });
+  it('a namesake started by hand meanwhile does not take the file of a launch OpenRig said it refused', async () => {
+    const f = two(), b = bench({ specs: { a: { name: 'team', path: f.a } }, up: FAILED });
+    b.at.hook = a => { if (a[0] === 'up' && a[1] !== '--help') b.at.rigs = [{ name: 'team', id: 'HAND' }]; };
+    expect((await b.rig.launch(launch({ specId: 'a' }))).ok).toBe(false);
+    expect(files()).toEqual({});
+  });
   it('a marker of another team of that name is not this one\'s', async () => {
     const f = two(), b = bench({ specs: { a: { name: 'team', path: f.a } }, library: [{ name: 'team', path: f.b }], nodes, up: { code: 0, stdout: JSON.stringify({ status: 'completed', rigId: 'R1' }) } });
     await b.rig.launch(launch({ specId: 'a' }));
@@ -335,13 +341,56 @@ describe('after launch_slow', () => {
     }
     expect(b.ups()).toHaveLength(1);
     expect(readdirSync(join(rigsDir, 'team'))).toEqual(['source.json']);
-    expect(readFileSync(join(rigsDir, 'team', 'source.json'), 'utf8')).toBe(kept);
+    // Its team showed, so only the team's id came in.
+    expect(marker('team')).toEqual({ ...JSON.parse(kept), rigId: 'id-team' });
     b.at.up = undefined;
     // Another name is free.
     expect((await b.rig.launch(launch({ specId: 'a', name: 'copy' }))).ok).toBe(true);
     b.at.clock += SLOW_LAUNCH_MS + 1;
     expect(await b.rig.launch(launch({ specId: 'a' }))).toMatchObject({ error: 'rig_exists_stopped' });
     expect((await b.rig.act({ kind: 'rig.resumeTeam', rig: 'team' })).ok).toBe(true);
+  });
+  const slowly = async (l: Partial<RigLaunch> = {}) => {
+    const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team')), b = bench({ specs: { a: { name: 'team', path } }, up: SLOW });
+    await b.rig.launch(launch({ specId: 'a', ...l }));
+    expect(marker('team')).not.toHaveProperty('rigId');
+    return b;
+  };
+  it('its file is bound to the team when it first shows, even one still read as stopped', async () => {
+    const b = await slowly();
+    await b.rig.state(true);
+    expect(marker('team')).not.toHaveProperty('rigId');
+    b.at.rigs = [{ name: 'team', id: 'R1', status: 'stopped', running: 0 }];
+    expect((await b.rig.state(true)).rigs[0]!.specPath).toBe(marker('team').path);
+    expect(marker('team')).toMatchObject({ rigId: 'R1' });
+    b.at.clock += SLOW_LAUNCH_MS + 1;
+    b.at.rigs = [{ name: 'team', id: 'R2' }];
+    expect((await b.rig.state(true)).rigs[0]).not.toHaveProperty('specPath');
+  });
+  it('a team that never showed leaves no origin once the time is up; its role files stay', async () => {
+    const b = await slowly({ policy: 'open' });
+    put(join(rigsDir, 'team', 'agents', 'dev', 'agent.yaml'), 'name: dev\n');
+    b.at.clock += SLOW_LAUNCH_MS + 1;
+    b.at.rigs = [{ name: 'team', id: 'HAND' }];
+    expect((await b.rig.state(true)).rigs[0]).not.toHaveProperty('specPath');
+    expect(readdirSync(join(rigsDir, 'team'))).toEqual(['agents']);
+  });
+  it('looks once itself before the time is up, when no front asked', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const b = await slowly();
+      b.at.rigs = [{ name: 'team', id: 'R1' }];
+      vi.advanceTimersByTime(SLOW_LAUNCH_MS);
+      vi.useRealTimers();
+      await vi.waitFor(() => expect(marker('team')).toMatchObject({ rigId: 'R1' }));
+    } finally { vi.useRealTimers(); }
+  });
+  it('a new launch of the name, once the daemon was restarted, does not inherit it', async () => {
+    const b = await slowly();
+    await b.rig.act({ kind: 'daemon.restart', restore: 'none' } as never);
+    b.at.up = { code: 2, stdout: JSON.stringify({ status: 'failed', stages: [] }) };
+    await b.rig.launch(launch({ specId: 'a' }));
+    expect(existsSync(join(rigsDir, 'team', 'source.json'))).toBe(false);
   });
   it('a seat that ran, or the team stopped by hand, ends it', async () => {
     const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team'));

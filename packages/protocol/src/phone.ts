@@ -722,8 +722,7 @@ export const PhoneServerMessageSchema = z.discriminatedUnion('type', [
    *  `spec_unknown`, `spec_no_policy`, `spec_policy_unsupported`, or `failed` with `message`, OpenRig's last line; `completed` as the Desktop's. */
   z.object({ type: z.literal('rigs.done'), op: OperationIdSchema, ok: z.boolean(), commands: z.array(z.string().max(PHONE_RIG_TEXT_MAX)).max(400), error: z.string().max(40).optional(),
     message: z.string().max(PHONE_RIG_TEXT_MAX).optional(), completed: z.number().int().min(0).optional(), rejected: PhoneRigRejectedSchema.optional() }).strict(),
-  /** A change of seats ended: `added` / `removed` as `pod.member`; `error`: `rig_not_running`, `rig_root_unknown`, `busy`, or `failed` with `message`.
-   *  On a success, `message` says how many open tasks of the removed seats moved, and to whom (#164). */
+  /** A change of seats ended: `added` / `removed` as `pod.member`; `error`: `rig_not_running`, `rig_root_unknown`, `busy`, or `failed` with `message`. */
   z.object({ type: z.literal('rigs.reseated'), op: OperationIdSchema, ok: z.boolean(), commands: z.array(z.string().max(PHONE_RIG_TEXT_MAX)).max(400), added: z.array(z.string()).max(PHONE_RIG_SEATS_MAX),
     removed: z.array(z.string()).max(PHONE_RIG_SEATS_MAX), error: z.string().max(40).optional(), message: z.string().max(PHONE_RIG_TEXT_MAX).optional(),
     links: z.number().int().optional(), linksUnsupported: z.boolean().optional(), rejected: PhoneRigRejectedSchema.optional() }).strict(),

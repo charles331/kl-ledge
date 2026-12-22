@@ -31,6 +31,8 @@ const PLAN_MS = 60_000;
 const CLI_MARGIN_MS = { launch: 10_000, plan: 5_000 };
 /** How long a name whose launch ended in `launch_slow` is held: OpenRig may still be bringing its team up, which reads as stopped until a seat runs. */
 export const SLOW_LAUNCH_MS = 10 * 60_000;
+/** How long before the end of that hold Ledge looks for the team itself. */
+const SLOW_LOOK_MS = STATUS_MS * 2;
 /** How long the word to the seat that received a removed seat's tasks may take. */
 const TELL_MS = 30_000;
 /** A state read this recently is answered again, so several fronts polling do not each run `rig`. */
@@ -460,6 +462,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if (daemon.state !== 'running' || daemon.reachable === false) return readState({ status: parsed, version, at });
     const [rigs, nodes, startedAt, receiver] = await Promise.all([run(['ps', '--json'], STATUS_MS), run(['ps', '--nodes', '-A', '--json'], STATUS_MS), startedAtOf(daemon.pid), readConfig(RECEIVER_KEY)]);
     const st = readState({ status: parsed, rigs: parse(rigs.stdout), nodes: parse(nodes.stdout), version, ...(startedAt ? { startedAt } : {}), ...(receiver.value ? { receiver: receiver.value } : {}), at });
+    await settle(st.rigs);
     for (const r of st.rigs) { if (r.running > 0) slow.delete(r.name); const specPath = await specPathOf(r.name, r.id); if (specPath) r.specPath = specPath; }
     return st;
   }
@@ -472,6 +475,18 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
 
   /** The names whose launch ended in `launch_slow`, until when: a team that starts reads as stopped, and must be neither resumed nor launched over. */
   const slow = new Map<string, number>();
+  /** What a slow launch wrote as its team's origin, still without the team's id: bound to the team when it first shows, put back as before when it
+   *  did not in time. Apart from `slow`, which a stop ends sooner. */
+  const unbound = new Map<string, { until: number; bind(rigId: string): Promise<void>; putBack(): Promise<void> }>();
+  /** Told of every list of teams read, before anything asks where one of them comes from. */
+  async function settle(rigs: readonly { name: string; id: string }[]): Promise<void> {
+    for (const [name, u] of [...unbound]) {
+      const id = rigs.find(r => r.name === name)?.id, late = now() > u.until;
+      if (!id && !late) continue;
+      unbound.delete(name);
+      await (id && !late ? u.bind(id) : u.putBack()).catch(e => log(`openrig: the origin of ${name} could not be settled: ${(e as Error).message}`));
+    }
+  }
   const starting = (rig: string): boolean => (slow.get(rig) ?? 0) > now();
 
   /** The spec file a rig Ledge launched came from, whether it is still there or not: the one its marker names, or the spec Ledge composed
@@ -700,6 +715,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     const rigs = listed.map(obj).filter(x => x.isArchived !== true);
     // A team one seat of which ran is no longer starting, whatever happens to it next.
     for (const x of rigs) if (int(x.runningCount) > 0) slow.delete(str(x.name) ?? str(x.rigName) ?? '');
+    await settle(rigs.map(x => ({ name: str(x.name) ?? str(x.rigName) ?? '', id: str(x.rigId) ?? '' })));
     return { rigs };
   }
 
@@ -737,7 +753,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     const refuse = (error: string): LaunchResult => ({ ok: false, plan, commands: [], error });
     if (acting) return refuse('busy');
     acting = true;
-    let scratch: string | undefined, undo: (() => Promise<void>) | undefined;
+    let scratch: string | undefined, undo: (() => Promise<void>) | undefined, putBack: (() => Promise<void>) | undefined;
     try {
       const cwd = l.cwd === '~' ? home : l.cwd.startsWith('~/') ? join(home, l.cwd.slice(2)) : l.cwd;
       if (!isAbsolute(cwd) || !files.exists(cwd)) return refuse('cwd_missing');
@@ -760,12 +776,12 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       const base = scratch ?? rigsDir, dir = join(base, l.name), marker = join(dir, 'source.json');
       if (!plan) {
         // Written before the launch, for a team that comes up while Ledge restarts; put back as they were when no team was made.
+        const earlier = unbound.get(l.name);
+        if (earlier) { unbound.delete(l.name); await earlier.putBack(); }
         const fresh = !files.exists(dir), before: [string, string | null][] = [];
         for (const p of [join(dir, 'rig.yaml'), marker]) before.push([p, files.exists(p) ? await files.read(p) : null]);
-        undo = async () => {
-          if (fresh) { await files.remove?.(dir); return; }
-          for (const [p, old] of before) await (old === null ? files.remove?.(p) : files.write(p, old));
-        };
+        putBack = async () => { for (const [p, old] of before) await (old === null ? files.remove?.(p) : files.write(p, old)); };
+        undo = fresh ? async () => files.remove?.(dir) : putBack;
       }
       if (composed) {
         await files.copyDir(dirname(spec.path), dir);
@@ -792,12 +808,23 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
         const r = await run(args, limit);
         if (!plan && args[0] === 'up' && r.code !== null) {
           const late = r.code !== 0 && stillGoing(r);
-          if (late) slow.set(l.name, now() + SLOW_LAUNCH_MS);
+          if (late) {
+            const until = now() + SLOW_LAUNCH_MS;
+            slow.set(l.name, until);
+            // Only the two files: the team may still come up, and runs from the role files of that folder.
+            unbound.set(l.name, { until, bind: mark, putBack: putBack! });
+            // One look before the time is up, for a team no front looked at meanwhile.
+            setTimeout(() => { if (unbound.get(l.name)?.until === until) void teams(); }, SLOW_LAUNCH_MS - SLOW_LOOK_MS).unref();
+          }
           let made = rigMade(r.stdout), none = false;
           if (r.code !== 0 && !late && !made) {
-            const has = await teams(), it = has.rigs.find(x => (str(x.name) ?? str(x.rigName)) === l.name);
-            // Teams that could not be read do not say that none was made.
-            made = str(it?.rigId) ?? undefined; none = !has.error && !it;
+            // OpenRig's own JSON names the rig it made, or made none: a namesake there now was started by someone else.
+            if (Object.keys(obj(parse(r.stdout))).length > 0) none = true;
+            else {
+              const has = await teams(), it = has.rigs.find(x => (str(x.name) ?? str(x.rigName)) === l.name);
+              // Teams that could not be read do not say that none was made.
+              made = str(it?.rigId) ?? undefined; none = !has.error && !it;
+            }
           }
           if (!none) { undo = undefined; if (made) await mark(made); }
         }
