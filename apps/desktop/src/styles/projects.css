@@ -169,6 +169,9 @@
 .pe-repo-list li.fresh{box-shadow:inset 0 0 0 2px var(--ide-link-violet,#a78bfa);border-radius:var(--radius-lg);transition:box-shadow .3s}
 @media(prefers-reduced-motion:reduce){.pe-repo-list li.fresh{transition:none}}
 .pe .composer-footer{flex-wrap:wrap}
+/* A line in the footer (a refusal, the machine offline, a draft problem): the preview takes its own row rather than being crushed
+   by it (docs/mockups/ledge-remote-projects-ssh-texts.md §3, layout of 2026-12-22). */
+.pe .composer-footer:has(> .composer-missing) .composer-preview{flex-basis:100%}
 .pe .composer-missing.pe-missing{order:-1;flex-basis:100%;max-width:none;white-space:normal;display:flex;align-items:flex-start;gap:6px;font-size:12px;color:var(--danger-text)}
 .pe .composer-preview small.none{color:var(--danger-text)}
 .pe-banner{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:var(--radius-lg);border:1px solid color-mix(in srgb,var(--warning) 40%,transparent);background:color-mix(in srgb,var(--warning) 9%,transparent);color:var(--warning)}

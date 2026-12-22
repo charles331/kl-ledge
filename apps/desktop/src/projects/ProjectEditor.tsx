@@ -67,6 +67,9 @@ export function ProjectEditor(p: {
   livesOn?: string | undefined;
   /** That machine's projects do not cross because this PC's daemon is too old (the fleet's `outdated: 'local'`): a refusal says so. */
   livesOnOutdatedHere?: boolean | undefined;
+  /** That machine is away (docs/mockups/ledge-remote-projects-ssh-texts.md §3): the editor stays open with the edit and says it is
+   *  offline; a save sends nothing until it is back. A save already sent keeps its own outcome (« did not confirm »). */
+  livesOnOffline?: boolean | undefined;
   onMessage?: DaemonClient['onMessage'] | undefined;
 }): JSX.Element {
   const { t } = useI18n();
@@ -233,6 +236,16 @@ export function ProjectEditor(p: {
   const candidates = [...new Set([...p.initial.file, ...(proposal?.file ?? [])])].map(id => p.sessions.find(s => s.id === id)).filter((s): s is Session => s !== undefined);
 
   const saving = state.status === 'saving';
+  const away = p.livesOn !== undefined && !!p.livesOnOffline;
+  // The approved « {m} est hors ligne » line, where refusals show, unless a save sent before is still waiting or said it was lost.
+  const awayShown = away && !saving && !(state.status === 'refused' && state.reason === 'timeout');
+  // Back online: the line goes, and the offline refusal of a save tried meanwhile with it.
+  const wasAway = useRef(away);
+  useEffect(() => {
+    const back = wasAway.current && !away;
+    wasAway.current = away;
+    if (back && state.status === 'refused' && state.reason === 'offline') reset();
+  }, [away, state, reset]);
   // While saving, and on the render of the broadcast that confirms (which already holds the project, its name and its repositories),
   // the draft is not checked against a state that contains it.
   const problem = saving || confirming ? null : draftProblem(d, projects);
@@ -262,6 +275,7 @@ export function ProjectEditor(p: {
       return;
     }
     if (saving) return;
+    if (away) { reset(); return; }
     const filed = p.sessions.filter(s => d.file.includes(s.id));
     // Built on a set: this one, or a newer one when another editor saved first (#185, `stale`). Only this editor's project is applied
     // onto it, so the other edit stays; on this same project, this later save wins.
@@ -306,6 +320,7 @@ export function ProjectEditor(p: {
   const toggle = (on: boolean) => { if (saving) return; reset(); setMoveTo(null); p.onDeleting(on); };
   const remove = () => {
     if (saving || !live) return;
+    if (away) { reset(); return; }
     const { project, agents } = live;
     const to = live.target?.id ?? null;
     const gone = (st: Projects) => removed(st, project.id);
@@ -369,6 +384,7 @@ export function ProjectEditor(p: {
         <footer className="composer-footer">
           <span className="spacer" />
           {!live && !saving ? <span className="composer-missing" role="alert">{c.problems.gone}</span>
+            : awayShown ? <p className="composer-missing" role="alert">{c.refusedRemote.offline(p.livesOn!)}</p>
             : state.status === 'refused' ? <p className={`composer-missing${state.reason === 'folder_required' || state.reason === 'last_folder' ? ' pe-missing' : ''}`} role="alert">{refusal(state.reason)}</p> : null}
           <Button variant="ghost" onClick={() => toggle(false)}>{c.cancel}</Button>
           <Button variant="primary" type="submit" aria-disabled={!live || saving}>{saving ? c.saving : to ? dl.moveAndDelete : dl.confirm(name)}</Button>
@@ -575,6 +591,7 @@ export function ProjectEditor(p: {
           </span>
         </span>
         {tried && problemText ? <span className={`composer-missing${noFolder ? ' pe-missing' : ''}`} role={nameProblem ? undefined : 'alert'}>{noFolder && <Icon d={ICONS.warning.d} size={14} />}{problemText}</span>
+          : awayShown ? <p className="composer-missing" role="alert">{c.refusedRemote.offline(p.livesOn!)}</p>
           : state.status === 'refused' ? <p className="composer-missing" role="alert">{refusal(state.reason)}</p> : null}
         <Button variant="ghost" onClick={p.onClose}>{c.cancel}</Button>
         <Button variant="primary" type="submit" aria-disabled={!!problem || saving}>

@@ -593,6 +593,41 @@ describe('the window of another machine\'s project (#160 follow-up, card 2)', ()
     vi.useRealTimers();
   });
 
+  it('the VM away (sheet §3): the offline line, a save sends nothing and keeps it; back, the line goes and the save is sent', async () => {
+    const setProjects = vi.fn();
+    const dialogOf = (away: boolean) => <LangProvider lang="en"><ProjectDialog edit="paper" projects={VM} sessions={[]} machines={machines} client={client}
+      fleet={{ setProjects }} livesOn="VM" livesOnOffline={away} projectIdOf={() => null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} /></LangProvider>;
+    const { rerender } = render(dialogOf(false));
+    const dialog = within(screen.getByRole('dialog', { name: /^Edit Paper/ }));
+    fireEvent.change(await dialog.findByRole('textbox', { name: /name/i }), { target: { value: 'Paper 2' } });
+    rerender(dialogOf(true));
+    expect(dialog.getByRole('alert')).toHaveTextContent('VM is offline: nothing changed.');
+    fireEvent.click(dialog.getByRole('button', { name: /^Save/ }));
+    expect(setProjects).not.toHaveBeenCalled();
+    expect(dialog.getByRole('alert')).toHaveTextContent('VM is offline: nothing changed.');
+    expect(dialog.getByRole('textbox', { name: /name/i })).toHaveValue('Paper 2');
+    rerender(dialogOf(false));
+    expect(dialog.queryByRole('alert')).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: /^Save/ }));
+    expect(setProjects).toHaveBeenCalledTimes(1);
+  });
+
+  it('a save sent before the VM went away keeps its own outcome: « did not confirm » 8 s later, not the offline line', async () => {
+    const setProjects = vi.fn();
+    const dialogOf = (away: boolean) => <LangProvider lang="en"><ProjectDialog edit="paper" projects={VM} sessions={[]} machines={machines} client={client}
+      fleet={{ setProjects }} livesOn="VM" livesOnOffline={away} projectIdOf={() => null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} /></LangProvider>;
+    const { rerender } = render(dialogOf(false));
+    const dialog = within(screen.getByRole('dialog', { name: /^Edit Paper/ }));
+    fireEvent.change(await dialog.findByRole('textbox', { name: /name/i }), { target: { value: 'Paper 2' } });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fireEvent.click(dialog.getByRole('button', { name: /^Save/ }));
+    rerender(dialogOf(true));
+    expect(dialog.queryByRole('alert')).toBeNull();
+    act(() => { vi.advanceTimersByTime(8000); });
+    expect(dialog.getByRole('alert')).toHaveTextContent('The daemon did not confirm the save.');
+    vi.useRealTimers();
+  });
+
   it('two editors at once: a save built on an older set is built again on the newer one, the other edit kept; stale twice is refused', async () => {
     let listener: ((m: { type: string; request?: string; code?: string }) => void) | null = null;
     const onMessage = ((fn: typeof listener) => { listener = fn; return () => { listener = null; }; }) as unknown as DaemonClient['onMessage'];

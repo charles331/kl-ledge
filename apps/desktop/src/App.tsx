@@ -9,7 +9,7 @@ import { LangProvider, loadLang, messagesFor, saveLang, useI18n, type Lang } fro
 import { loadMessages } from './i18n/messages';
 import { useFleet } from './fleet/useFleet';
 import { fleetProjectIdOf, fleetProjects, orderAfterMove, useRemoteProjects } from './fleet/remoteProjects';
-import { useRemoteProjectActions } from './fleet/useRemoteProjectActions';
+import { useRemoteProjectActions, type RemoteProjectInfo } from './fleet/useRemoteProjectActions';
 import { ProjectMachines } from './fleet/ProjectMark';
 import { useDecisions, type Decisions } from './fleet/decisions';
 import { useWaits } from './fleet/waits';
@@ -581,6 +581,17 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   const remoteActions = useRemoteProjectActions({ fleet, projects: fleetProj, machines, notify, onTakenOver: setFreshProject });
   const sideRemote = useMemo(() => ({ actions: remoteActions, hidden: fleetProj.hidden, ready: !localDown && !!projects, fresh: freshProject,
     notes: fleetProj.notes.map(n => ({ ...n, label: machines.find(m => m.id === n.machine)?.label ?? n.machine })) }), [remoteActions, fleetProj, machines, localDown, projects, freshProject]);
+  // The other machine's project open in its editor. Kept while that machine is away (#185 follow-up, docs/mockups/
+  // ledge-remote-projects-ssh-texts.md §3): the tree drops its projects, but the editor stays open with the edit until it comes back.
+  const openRemote = useRef<{ key: string; info: RemoteProjectInfo } | null>(null);
+  const remoteEdited = ((): RemoteProjectInfo | null => {
+    const key = nav.modal?.kind === 'project' ? nav.modal.edit : undefined;
+    if (key === undefined) { openRemote.current = null; return null; }
+    const now = remoteActions.of(key);
+    if (now) { openRemote.current = { key, info: now }; return now; }
+    const kept = openRemote.current;
+    return kept?.key === key && remoteProjects.get(kept.info.machine)?.status !== 'online' ? kept.info : null;
+  })();
   // Another machine's project, by its key: that machine's label (its mark in the atelier and « Ranger dans… »).
   const projectMachine = useCallback((id: string) => remoteActions.of(id)?.label ?? null, [remoteActions, fleetProj]);
   const remotesNow = useRef(fleetProj.remotes);
@@ -1306,9 +1317,9 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
             onOperator={id => { close(); if (id) dispatch({ type: 'open', id }); else notify(t.ide.launchRig.composing); }} />
         </Modal>
       )}
-      {nav.modal?.kind === 'project' && nav.modal.edit !== undefined && remoteActions.of(nav.modal.edit) && (() => {
+      {nav.modal?.kind === 'project' && nav.modal.edit !== undefined && remoteEdited && (() => {
         // A project of another machine (#160 follow-up, card 2): that machine's projects, edited there; saved through its daemon.
-        const r = remoteActions.of(nav.modal.edit)!;
+        const r = remoteEdited;
         const key = (id: string) => remoteProjectKey(r.machine, id);
         const own = (s: Session) => { const k = projectIdOf(s); return k?.startsWith(`${r.machine}:`) ? k.slice(r.machine.length + 1) : null; };
         return <ProjectDialog key={`${nav.modal.edit}|${nav.modal.delete ? 'delete' : ''}|${nav.modal.addFolder ? 'add' : ''}`} edit={r.id} startDeleting={nav.modal.delete} addFolder={nav.modal.addFolder}
@@ -1316,11 +1327,12 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           // Only that machine: a folder, a scan or a session of another machine has no place in its projects (review, constat 1).
           sessions={sessions.filter(s => s.machineId === r.machine)} machines={machines.filter(m => m.id === r.machine)}
           fleet={{ setProjects: (next, opts) => fleet.setRemoteProjects(r.machine, next, opts) }} projectIdOf={own} livesOn={r.label} livesOnOutdatedHere={remoteProjects.get(r.machine)?.outdated === 'local'}
+          livesOnOffline={!['online', 'outdated'].includes(remoteProjects.get(r.machine)?.status ?? 'offline')}
           onMessage={fn => fleet.onMachineMessage((machine, m) => { if (machine === r.machine) fn(m); })}
           notify={notify} onClose={close} onSaved={(id, created, filed) => projectSaved(key(id), created, filed)}
           onDeleted={(id, name, moveTo, agents) => projectDeleted(key(id), name, moveTo === null ? null : key(moveTo), agents)} />;
       })()}
-      {nav.modal?.kind === 'project' && !(nav.modal.edit !== undefined && remoteActions.of(nav.modal.edit)) && (
+      {nav.modal?.kind === 'project' && !(nav.modal.edit !== undefined && remoteEdited) && (
         <ProjectDialog key={`${nav.modal.edit ?? ''}|${nav.modal.file ?? ''}|${nav.modal.delete ? 'delete' : ''}|${nav.modal.proposal ?? ''}|${nav.modal.addFolder ? 'add' : ''}`} edit={nav.modal.edit} file={nav.modal.file} startDeleting={nav.modal.delete} addFolder={nav.modal.addFolder}
           proposal={nav.modal.proposal} projects={projects} sessions={sessions} machines={machines} client={fleetClient} fleet={fleet} projectIdOf={projectIdOf} paused={nav.paused}
           notify={notify} onClose={close} onSaved={projectSaved} onDeleted={projectDeleted} />
