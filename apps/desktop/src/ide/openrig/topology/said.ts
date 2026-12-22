@@ -84,6 +84,7 @@ export function saidOf(c: Copy, o: { name: string; label: string; held: number; 
     case 'attention': lines.push(s.attention(name)); break;
     case 'unknown_seat': lines.push(ask.kind === 'plan' || moves ? s.unknownEither : s.unknownSeat); break;
     case 'no_snapshot': lines.push(a.stopped ? s.noSnapshotLeft : s.noSnapshot); break;
+    case 'no_conversation': lines.push(s.noConversation); break;
     case 'too_old': lines.push(s.tooOld); break;
     default: lines.push(s.failed);
   }
@@ -93,7 +94,7 @@ export function saidOf(c: Copy, o: { name: string; label: string; held: number; 
     if (a.stopped === true || down) lines.push(s.stopped(name));
     else if (a.stopped === false) { if (!moved.length) lines.push(ask.kind === 'stop' || (!maybe && ask.kind !== 'launch') ? s.stillRuns(name) : s.runs(name)); }
     // A refusal that comes before anything is done leaves the agent as it was; past that, only OpenRig could tell.
-    else if (maybe || reason === 'failed' || reason === 'no_snapshot') lines.push(s.unknown(name));
+    else if (maybe || reason === 'failed' || reason === 'no_snapshot' || reason === 'no_conversation') lines.push(s.unknown(name));
   }
   if (now(ask)) {
     if (reason === 'attention' || (a.stopped === true && !already)) lines.push(s.modelSaved);

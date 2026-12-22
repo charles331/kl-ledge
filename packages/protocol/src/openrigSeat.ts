@@ -27,7 +27,7 @@ export const SeatReasonSchema = z.enum([
   /** The tasks or the agent are no longer those shown. */ 'changed', /** A task cannot move (`tasks` says which). */ 'skipped',
   /** Its terminal waits for an answer: nothing was typed. */ 'prompt_open', /** Sent, but OpenRig could not say what came of it. */ 'unconfirmed',
   /** It waits for someone in its terminal, or only a shell is there: it does not work. */ 'attention', /** Typing protection: OpenRig refuses to stop it. */ 'protected',
-  'unknown_seat', 'no_snapshot', /** This OpenRig lacks the command. */ 'too_old', 'failed'
+  'unknown_seat', 'no_snapshot', /** The agent itself finds no such conversation to resume. */ 'no_conversation', /** This OpenRig lacks the command. */ 'too_old', 'failed'
 ]);
 export type SeatReason = z.infer<typeof SeatReasonSchema>;
 

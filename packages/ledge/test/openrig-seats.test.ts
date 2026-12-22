@@ -265,6 +265,29 @@ describe('#164 a launch in a team OpenRig has no snapshot of yet', () => {
   });
 });
 
+describe('#164 a conversation that no longer exists', () => {
+  /** OpenRig 0.8.1's answer when the agent itself reports that it has no such conversation: it took the launch back. */
+  const gone = (why: string, code = 'awaiting-decision') => say({ ok: false, code, status: code, error: `Original session unresumable: Harness launch failed: ${why}. The blank session was rolled back; no session is running.` }, 1);
+  const CLAUDE = 'Claude resume failed: no conversation found for the requested session', CODEX = 'Codex resume failed: no saved session found for the requested session';
+
+  it.each([CLAUDE, CODEX])('is a reason of its own: %s', async why => {
+    const m = machine({ rig: { launch: gone(why) } });
+    m.seat.status = 'superseded';
+    expect(await m.ask({ kind: 'launch' })).toEqual({ ok: false, reason: 'no_conversation', stopped: true });
+    const now = machine({ rig: { launch: gone(why) } });
+    expect(await now.ask({ kind: 'model', model: 'm', when: 'now' })).toEqual({ ok: false, reason: 'no_conversation', stopped: true });
+  });
+
+  it.each([
+    ['one that may be an earlier launch\'s', gone('Claude resume could not be verified; launch retained: the "No conversation found" on screen may be from an earlier launch')],
+    ['a resume that failed for another reason', gone('resume attempted but the runtime reported fresh continuity')], ['another code', gone(CLAUDE, 'failed')]
+  ])('is not said of %s', async (_n, launch) => {
+    const m = machine({ rig: { launch } });
+    m.seat.status = 'superseded';
+    expect(await m.ask({ kind: 'launch' })).toEqual({ ok: false, reason: 'failed', stopped: true });
+  });
+});
+
 describe('#164 an agent that does not work is never said to run', () => {
   const refused = (error: string, stage?: string) => say({ ok: false, code: 'attention_required', status: 'attention_required', error, launched: [{ logicalId: 'dev.back', status: 'attention_required', error, ...(stage ? { stage } : {}) }], held: [] }, 1);
   it.each<[string, Out]>([

@@ -47,11 +47,15 @@ const REASONS: Record<string, SeatReason> = {
   typing_guard_enabled: 'protected', draft_aware_lifecycle: 'protected', attention_required: 'attention', no_usable_snapshot: 'no_snapshot', snapshot_unusable: 'no_snapshot'
 };
 const reasonOf = (code: string | null): SeatReason => (code !== null && Object.hasOwn(REASONS, code) ? REASONS[code]! : 'failed');
+/** The agent's own report that the conversation to resume does not exist, as OpenRig writes it. Another failed resume, or a report that may
+ *  be an earlier launch's, has other words: it is `failed`. */
+const NO_CONVERSATION = /^Original session unresumable: .*(?:Claude resume failed: no conversation|Codex resume failed: no saved session) found for the requested session/;
 /** Why a command that did not succeed did not: `unconfirmed` when it ended without OpenRig's answer, so may have been carried out. */
 function whyNot(r: Out, j: Json | undefined): SeatReason {
   if (r.code === null) return 'failed';
   if (/^error: unknown (command|option)/m.test(r.stderr)) return 'too_old';
   if (!j || j.status === 'unknown') return 'unconfirmed';
+  if (j.code === 'awaiting-decision' && NO_CONVERSATION.test(str(j.error) ?? '')) return 'no_conversation';
   return reasonOf(str(j.code));
 }
 
