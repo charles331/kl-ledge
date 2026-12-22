@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { BoardCard, CardReport, HumanAsk, OpenRigState, Session } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session, twoProjects } from './daemon';
-import { BOARD, BOARD_ASKS, permissionOf, BOARD_DETAILS, ARCHIVE_CARDS, ARCHIVE_DETAILS, ARCHIVE_MISSIONS } from './openrig-fixtures';
+import { BOARD, BOARD_ASKS, permissionOf, BOARD_DETAILS, ARCHIVE_CARDS, ARCHIVE_DETAILS, ARCHIVE_MISSIONS, walk, WALK, type WalkStep } from './openrig-fixtures';
 
 // #162: the OpenRig page's Missions section (docs/mockups/ledge-openrig-gate-board-flow.html §1-8, ledge-openrig-gate-missions.html §2)
 // against the fake daemon: the board, a card's panel, its answers and gestures, the new request and the gate card.
@@ -732,3 +732,146 @@ test('a daemon without the archive: « Archives » says it is too old, no delay 
   await expect(board(page).getByRole('combobox')).toHaveCount(0);
   await shot(page, page.locator('.ide-orp-main'), 'archive-outdated');
 });
+
+// #217, its acceptance walkthrough: one request from « Nouvelle demande » to « Livré », the queue moving under it as in the real trial
+// (`walk`). Each state has its own test above; this one checks that they follow each other on the same card and in the same open panel.
+for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820]) {
+  test(`${theme}, ${width} px: one request followed to its end`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width, height: width === 820 ? 900 : 1080 });
+    const pending = (command: string) => ({ kind: 'permission' as const, text: command, tool: 'Bash', source: 'hook' as const, whole: true as const });
+    const seat = (name: string, command?: string): Session => session(name, { name, title: name, state: command ? 'waiting_permission' : 'working', rig: { seat: `${name}@hold-dev`, name: 'hold-dev' }, ...(command ? { pending: pending(command) } : {}) });
+    const daemon = await boot(page, { theme, asks: [], sessions: [seat('qa'), seat('dev-build')] });
+    const p = drawer(page), need = p.locator('.orb-need'), mine = cardOf(page, WALK.title), column = (n: number) => board(page).getByRole('gridcell').nth(n);
+    const [TODO, WAITING, RUNNING, DELIVERED] = [0, 1, 2, 3] as const;
+    let i = 0;
+    const at = (where: Locator, name: string) => shot(page, where, `walk-${String(++i).padStart(2, '0')}-${name}-${width}-${theme}`);
+    const main = page.locator('.ide-orp-main');
+    /** The card is the only one of its mission, in this column, and the menu counts what waits for the person. */
+    const isIn = async (col: number, state: string, waiting: number) => {
+      await expect(mine).toHaveCount(1);
+      await expect(column(col).locator('.kc').filter({ hasText: WALK.title })).toHaveCount(1);
+      await expect(mine.locator('.kc-state > span').first()).toHaveText(state);
+      await expect(menu(page).getByRole('button', { name: /^Missions/ })).toHaveText(new RegExp(`^Missions\\s*${waiting}$`));
+    };
+
+    // The request leaves with no mission chosen: the daemon makes one, and its card waits for the coordinator.
+    await board(page).getByRole('button', { name: '+ Nouvelle demande' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Nouvelle demande' });
+    await dialog.getByRole('textbox', { name: 'Demande' }).fill(WALK.request);
+    await dialog.getByRole('button', { name: 'Envoyer' }).click();
+    await expect(dialog).toHaveCount(0);
+    const [sent] = daemon.received.filter(m => m.type === 'openrig.request');
+    expect(sent).toMatchObject({ target: { kind: 'coordinator' }, mission: null, text: WALK.request });
+    const id = `qitem-ledge-req-${(sent as { id: string }).id}`;
+    const now = (step: WalkStep) => daemon.rows(walk(step, id));
+    now('sent');
+    await isIn(WAITING, 'À prendre', 0);
+
+    // Two agents at once, one card: « En cours », both named in the panel, which stays open from here on.
+    now('parallel');
+    await isIn(RUNNING, 'En cours', 0);
+    await mine.getByRole('button', { name: /^Détails/ }).click();
+    await expect(p.locator('.orb-doing')).toHaveText([/^qa.*Tester l’export dans Chrome$/, /^dev-build.*Écrire le fichier CSV$/]);
+    await expect(p.getByRole('button', { name: 'Voir toutes les tâches (3)' })).toBeVisible();
+    await expect(need).toHaveCount(0);
+    await at(main, 'deux-taches');
+
+    // One of them stops on a permission while the other works: the mission is « À toi », and what blocks stays in sight on each tab.
+    daemon.upsert(seat('qa', WALK.run));
+    now('permission');
+    await isIn(TODO, 'Autorisation', 1);
+    await expect(p.locator('.orb-doing')).toHaveText([/^dev-build/]);
+    for (const name of ['Activité', 'Livrables', 'Demande']) {
+      await p.getByRole('tab', { name }).click();
+      await expect(p.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+      await expect(need).toBeInViewport({ ratio: 1 });
+      await expect(need.locator('pre')).toHaveText(WALK.run);
+      await expect(need.getByRole('button', { name: 'Autoriser une fois' })).toBeInViewport({ ratio: 1 });
+      await at(p, `bloquee-${name.toLowerCase().replace('é', 'e')}`);
+    }
+    await expect(p.getByRole('tabpanel')).toContainText(WALK.request);
+
+    // One click on the card's agent: its session, on the very request. Then back to the board as it was left.
+    await p.getByRole('button', { name: 'Fermer' }).click();
+    await at(main, 'a-toi');
+    await mine.getByRole('button', { name: 'Ouvrir la session de qa' }).click();
+    await expect(page.getByRole('tab', { name: /^qa/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByText(WALK.run).first()).toBeVisible();
+    await at(page.locator('.ide'), 'session');
+    await page.getByRole('tab', { name: /OpenRig/ }).click();
+    await mine.getByRole('button', { name: /^Détails/ }).click();
+
+    // Allowed once: « En attente » until qa is seen at work, though dev-build never stopped.
+    const answers = () => daemon.received.filter(m => m.type === 'openrig.answer').map(m => ({ qitemId: (m as { qitemId: string }).qitemId, answer: (m as { answer: unknown }).answer }));
+    await need.getByRole('button', { name: 'Autoriser une fois' }).click();
+    await expect.poll(answers).toEqual([{ qitemId: 'ask-permission', answer: { kind: 'choice', questionId: 'permission', optionId: 'allow' } }]);
+    daemon.upsert(seat('qa'));
+    now('allowed');
+    await isIn(WAITING, 'Autorisé une fois', 0);
+    await expect(need).toHaveText('Autorisé une fois · qaLa reprise n’est pas encore confirmée.');
+    await at(main, 'autorisee');
+    now('resumed');
+    await isIn(RUNNING, 'En cours', 0);
+    await expect(need).toHaveCount(0);
+    await expect(p.locator('.orb-doing')).toHaveCount(2);
+
+    // The other agent asks for more than was wanted: refused, and nothing says that it was done.
+    daemon.upsert(seat('dev-build', WALK.push));
+    now('second');
+    await isIn(TODO, 'Autorisation', 1);
+    await expect(need.locator('pre')).toHaveText(WALK.push);
+    await expect(need.getByRole('button', { name: 'Refuser' })).not.toHaveAttribute('aria-disabled', 'true');
+    await need.getByRole('button', { name: 'Refuser' }).click();
+    await expect.poll(answers).toHaveLength(2);
+    expect(answers()[1]).toEqual({ qitemId: 'ask-second', answer: { kind: 'choice', questionId: 'permission', optionId: 'deny' } });
+    daemon.upsert(seat('dev-build'));
+    now('refused');
+    await isIn(WAITING, 'Refusé', 0);
+    await expect(need).toHaveText('Refusé · dev-buildLa reprise n’est pas encore confirmée.');
+    await at(main, 'refusee');
+    now('again');
+    await isIn(RUNNING, 'En cours', 0);
+    await p.getByRole('button', { name: 'Fermer' }).click();
+
+    // A task its agent made without the mission has a card of its own, attached from that card to the request's mission.
+    const help = cardOf(page, 'Écrire la page d’aide de l’export');
+    await help.getByRole('button', { name: /^Sans mission/ }).click();
+    await help.getByRole('combobox', { name: 'Mission' }).selectOption({ label: WALK.title });
+    await at(main, 'rattacher');
+    await help.getByRole('button', { name: 'Rattacher' }).click();
+    await expect(help).toHaveCount(0);
+    expect(daemon.received.filter(m => m.type === 'openrig.attach')).toEqual([expect.objectContaining({ qitemId: 'qitem-csv-help', mission: WALK.mission })]);
+    now('attached');
+    await expect(board(page).getByText(`Tâche rattachée à « ${WALK.title} ».`)).toBeVisible();
+    await mine.getByRole('button', { name: /^Détails/ }).click();
+    await expect(p.locator('.orb-doing')).toHaveCount(3);
+    await p.getByRole('button', { name: 'Voir toutes les tâches (4)' }).click();
+    await at(p, 'trois-taches');
+
+    // qa hands its work back without the mission's tag: still this card, and a finished task delivers nothing.
+    now('returned');
+    await isIn(RUNNING, 'En cours', 0);
+    await expect(p.locator('.orb-doing')).toHaveCount(2);
+    await expect(p.locator('.orb-event').first()).toContainText('qa confie « Tests de l’export faits » à orch-lead.');
+
+    // Everything is done: « Livré », and the result, sent to the person in a row of its own, is read whole in « Livrables ».
+    now('delivered');
+    await isIn(DELIVERED, 'Livré', 0);
+    await expect(p.locator('.orb-doing')).toHaveCount(0);
+    await expect(p.getByRole('region', { name: 'Terminées' }).locator('.orb-work')).toHaveCount(4);
+    await at(p, 'livree-activite');
+    await p.getByRole('tab', { name: 'Livrables' }).click();
+    const report = p.getByRole('region', { name: 'Compte rendu' });
+    await expect(report).toContainText('le fichier s’ouvre dans Excel');
+    await expect(report.getByRole('table')).toBeVisible();
+    await expect(p.getByRole('tabpanel')).toContainText('PR #21 · Ouverte, pas encore fusionnée');
+    await at(p, 'livree-livrables');
+    await expect(p.getByRole('button', { name: 'Relancer' })).toBeVisible();
+    await p.getByRole('tab', { name: 'Demande' }).click();
+    await expect(p.getByRole('tabpanel')).toContainText(WALK.request);
+    await p.getByRole('button', { name: 'Fermer' }).click();
+    await mine.scrollIntoViewIfNeeded();
+    await at(main, 'livree');
+  });
+}

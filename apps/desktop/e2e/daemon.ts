@@ -353,6 +353,13 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: FakeInf
   return {
     received,
     push,
+    /** OpenRig's queue moved on: the board, its cards' details and the asks are from now on these, pushed as the daemon pushes them. */
+    rows(next: { board: NonNullable<typeof extras.board>['board']; details: NonNullable<NonNullable<typeof extras.board>['details']>; asks: HumanAsk[] }) {
+      if (!extras.board || !extras.asks) throw new Error('rows: this test gave no board or no asks');
+      extras.board.board = next.board; extras.board.details = next.details; extras.asks.asks = next.asks;
+      push({ type: 'openrig.asksChanged', channel: extras.asks.channel, asks: next.asks });
+      push({ type: 'openrig.boardChanged', ...next.board });
+    },
     /** The ref of an image the page put, as the daemon would give it back in a thread item. */
     stored(id: string) { const i = images.get(id); if (!i) throw new Error(`no stored image ${id}`); return { id, mime: i.mime, width: 1440, height: 900, bytes: Math.floor(i.data.length * 3 / 4), preview: i.preview }; },
     upsert(s: Session) { sessions.set(s.id, s); push({ type: 'session.updated', session: s }); },

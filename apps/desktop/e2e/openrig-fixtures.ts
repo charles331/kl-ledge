@@ -90,7 +90,7 @@ const q = (id: string, seat: string, rig: string, role: string, summary: string,
 });
 /** A permission as OpenRig 0.8.1 writes it (runner-permissions.js): the question `permission`, and the exact action in its body. */
 export const permissionOf = (a: HumanAsk, action: string, after = 'Shown as Codex gave it.', tool = 'Bash'): HumanAsk => ({ ...a, questions: a.questions.map(x => ({ ...x, id: 'permission' })),
-  body: `codex is waiting for a permission.\n\n- **Tool:** ${tool}\n- **The exact action:**\n\n\`\`\`\n${action}\n\`\`\`\n\n${after} OpenRig changes nothing in the request.` });
+  body: `${a.from.seat.split('@')[0]} is waiting for a permission.\n\n- **Tool:** ${tool}\n- **The exact action:**\n\n\`\`\`\n${action}\n\`\`\`\n\n${after} OpenRig changes nothing in the request.` });
 export const BOARD_ASKS: HumanAsk[] = [
   q('ask-merge', 'review@hold-dev', 'hold-dev', 'review', 'Fusionner la PR #12 maintenant ?', 'Fusionner la PR #12 maintenant ?', [['merge', 'Fusionner', true], ['wait', 'Attendre la maquette'], ['mica', 'Non, d’abord Mica']]),
   q('ask-team', 'coord-agent@ledge', 'ledge', 'coordinator', 'Lancer l’équipe « starter » ?', 'Lancer l’équipe « starter » sur kl-ledge/hold pour ça ?', [['go', 'Lancer', true], ['lot', 'Plutôt Hold · lot 1'], ['later', 'Pas maintenant']]),
@@ -188,3 +188,77 @@ export const BOARD_DETAILS: Record<string, Omit<OpenRigCardDetail, 'type' | 'req
   },
   l6: { thread: [{ at: ago(30), by: 'dev-2@ledge-dev', text: 'La mise à jour de la doc est commencée.', kind: 'note' }], proofs: [], history: [{ at: ago(34), from: 'coord-agent@ledge', to: 'dev-2@ledge-dev', state: 'in-progress' }] }
 };
+
+// ── #217: one request followed to its end ──
+/** The states of one request, in order, as the real board gives them (packages/ledge/src/daemon/openrigBoard.ts) for these rows of the queue:
+ *  the request to the coordinator, handed on to the lead; two rows of the lead with their `slice:` tag; one more that its agent made with no
+ *  tag; the tests handed back without the mission's tag; the lead's handoff to the coordinator; and the result, a row of its own to the person. */
+export const WALK_STEPS = ['sent', 'parallel', 'permission', 'allowed', 'resumed', 'second', 'refused', 'again', 'attached', 'returned', 'delivered'] as const;
+export type WalkStep = (typeof WALK_STEPS)[number];
+export const WALK = { mission: 'ledge-exporter-les-rapports-en-csv-4f1c2a9b', title: 'Exporter les rapports en CSV', request: 'Exporter les rapports en CSV, avec le même filtre de dates que l’écran.',
+  run: 'pnpm --filter hold test:e2e export-csv.spec.ts', push: 'git push origin main' };
+const COORD = 'coord-agent@ledge', LEAD = 'orch-lead@hold-dev', BUILD = 'dev-build@hold-dev', QA = 'qa@hold-dev', DOCS = 'dev-docs@hold-dev', ME = 'ledge@external';
+const REPORT = `Les rapports s’exportent en CSV depuis l’écran, avec le filtre de dates en cours.
+
+## Vérifié
+
+| Cas | Lignes | Résultat |
+|---|---:|---|
+| Un mois | 1 240 | bon |
+| Aucun rapport | 0 | en-têtes seuls |
+
+- le fichier s’ouvre dans Excel ;
+- la page d’aide explique l’export.
+
+La PR #21 attend ta fusion.`;
+/** The board, the details and the asks at one step; `id` is the request's row, which names its card. */
+export function walk(step: WalkStep, id: string): { board: ReturnType<typeof BOARD>; details: typeof BOARD_DETAILS; asks: HumanAsk[] } {
+  const n = WALK_STEPS.indexOf(step), from = (s: WalkStep) => n >= WALK_STEPS.indexOf(s), over = step === 'delivered';
+  const at = { asked: ago(30), lead: ago(28), split: ago(26), taken: ago(25), help: ago(14), back: ago(9), pr: ago(6), end: ago(3), news: ago(2) };
+  const held = step === 'permission' ? QA : step === 'second' ? BUILD : null;
+  const sent = step === 'allowed' ? { at: ago(0), seat: QA, what: 'allowed' as const } : step === 'refused' ? { at: ago(0), seat: BUILD, what: 'refused' as const } : undefined;
+  const command = step === 'permission' ? WALK.run : WALK.push, question = `Autoriser : ${command} ?`;
+  const asks = !held ? [] : [permissionOf(q(`ask-${step}`, held, 'hold-dev', held === QA ? 'qa' : 'dev', question, question, [['allow', 'Allow'], ['deny', 'Deny']]), command)];
+
+  type Task = NonNullable<OpenRigCardDetail['tasks']>[number];
+  /** A task of a seat at work, unless it waits for the person or has not moved since their answer. */
+  const live = (row: string, title: string, seat: string, since: string): Task => (seat === held ? { id: row, title, seat, state: 'mine', kind: 'permission', at: ago(1), text: question }
+    : seat === sent?.seat ? { id: row, title, seat, state: 'waiting', kind: 'blocked', at: sent.at } : { id: row, title, seat, state: 'running', kind: 'working', at: since });
+  const done = (row: string, title: string, seat: string, when: string, text?: string): Task => ({ id: row, title, seat, state: 'done', kind: 'delivered', at: when, ...(text ? { text } : {}) });
+  const FILE = 'Écrire le fichier CSV', TESTS = 'Tester l’export dans Chrome', HELP = 'Écrire la page d’aide de l’export', BACK = 'Tests de l’export faits';
+  const tasks: Task[] = step === 'sent' ? [{ id, title: WALK.title, seat: COORD, state: 'waiting', kind: 'unclaimed', at: at.asked }] : over
+    ? [done('qitem-csv-end', 'Export CSV prêt', COORD, at.end), done('qitem-csv-file', FILE, BUILD, at.pr, 'PR #21 ouverte, CI verte.'), done('qitem-csv-help', HELP, DOCS, at.pr), done('qitem-csv-back', BACK, LEAD, at.back)]
+    : [
+      ...(from('returned') ? [{ id: 'qitem-csv-back', title: BACK, seat: LEAD, state: 'waiting' as const, kind: 'unclaimed' as const, at: at.back }] : []),
+      ...(from('attached') ? [live('qitem-csv-help', HELP, DOCS, at.help)] : []),
+      ...(from('returned') ? [] : [live('qitem-csv-tests', TESTS, QA, at.taken)]), live('qitem-csv-file', FILE, BUILD, at.taken),
+      { id: 'qitem-csv-lead', title: WALK.title, seat: LEAD, state: 'waiting', kind: 'blocked', at: at.taken, text: FILE }
+    ];
+  const history: OpenRigCardDetail['history'] = [
+    { at: at.asked, from: ME, to: COORD, state: from('parallel') ? 'handed-off' : 'pending', title: WALK.title },
+    ...(from('parallel') ? [{ at: at.lead, from: COORD, to: LEAD, state: over ? 'handed-off' : 'blocked', title: WALK.title }, { at: at.split, from: LEAD, to: BUILD, state: over ? 'done' : 'in-progress', title: FILE }, { at: at.split, from: LEAD, to: QA, state: from('returned') ? 'handed-off' : 'in-progress', title: TESTS }] : []),
+    ...(from('attached') ? [{ at: at.help, from: BUILD, to: DOCS, state: over ? 'done' : 'in-progress', title: HELP }] : []),
+    ...(from('returned') ? [{ at: at.back, from: QA, to: LEAD, state: over ? 'done' : 'pending', title: BACK }] : []),
+    ...(over ? [{ at: at.end, from: LEAD, to: COORD, state: 'done', title: 'Export CSV prêt' }] : [])
+  ];
+  // The thread titles every row given but the request's own, then what was said.
+  const thread: OpenRigCardDetail['thread'] = [
+    ...history.slice(1).map(h => ({ at: h.at, by: h.from, text: h.title!, kind: 'handoff' as const })),
+    ...(over ? [{ at: at.pr, by: BUILD, text: 'PR #21 ouverte, CI verte.', kind: 'note' as const }, { at: at.news, by: COORD, text: 'Export CSV prêt', kind: 'note' as const }] : [])
+  ];
+  const top = over ? COORD : held ?? sent?.seat ?? (step === 'sent' ? COORD : from('attached') ? DOCS : BUILD);
+  const mine = card(id, { mission: WALK.mission, title: WALK.title, lead: COORD, stamp: step, holder: { seat: top, ...(over ? {} : { activity: held ? 'needs_input' : sent || step === 'sent' ? 'idle' : 'running' }) },
+    ...(step === 'sent' ? { column: 'waiting', kind: 'unclaimed', since: ago(0), row: id, waitsOn: { kind: 'nobody', text: 'personne n’y travaille' } } : over ? { column: 'delivered', kind: 'delivered', since: at.end, row: 'qitem-csv-end', updates: 1 }
+      : held ? { column: 'mine', kind: 'permission', since: ago(1), asks: asks.map(a => a.id), row: held === QA ? 'qitem-csv-tests' : 'qitem-csv-file', waitsOn: { kind: 'question', text: question, qitemId: asks[0]!.id } }
+      : sent ? { column: 'waiting', kind: 'blocked', since: sent.at, sent, row: sent.seat === QA ? 'qitem-csv-tests' : 'qitem-csv-file' } : { since: from('attached') ? at.help : at.taken, row: from('attached') ? 'qitem-csv-help' : 'qitem-csv-file' }) });
+  const loose = from('second') && !from('attached') ? [card('qitem-csv-help', { loose: true, title: HELP, since: at.help, row: 'qitem-csv-help', holder: { seat: DOCS, activity: 'running' } })] : [];
+  const base = BOARD(), board = { ...base, missions: over ? base.missions : [...base.missions, { id: WALK.mission, title: WALK.title }], cards: [mine, ...loose, ...BOARD_CARDS.filter(c => c.column !== 'mine' && !c.loose)] };
+  return {
+    board, asks, details: {
+      ...BOARD_DETAILS,
+      [id]: { thread, history, tasks, request: { at: at.asked, text: WALK.request, followups: [], answers: [] }, reports: over ? [{ id: 'qitem-csv-news', at: at.news, by: COORD, title: 'Export CSV prêt', text: REPORT }] : [],
+        proofs: over ? [{ kind: 'pr', label: '21', ref: 'pr:21', state: 'open' }, { kind: 'ci', label: 'green', ref: 'ci:green', state: 'passed' }, { kind: 'review', label: 'approved', ref: 'review:approved', state: 'passed' }] : from('returned') ? [{ kind: 'review', label: 'approved', ref: 'review:approved', state: 'passed' }] : [] },
+      'qitem-csv-help': { thread: [], proofs: [], history: [{ at: at.help, from: BUILD, to: DOCS, state: 'in-progress', title: HELP }], tasks: [{ id: 'qitem-csv-help', title: HELP, seat: DOCS, state: 'running', kind: 'working', at: at.help, loose: true }] }
+    }
+  };
+}
