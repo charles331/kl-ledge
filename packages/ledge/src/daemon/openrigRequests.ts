@@ -39,12 +39,18 @@ export interface RequestsService {
   note(m: OpenRigNote): Promise<Result<OpenRigNoted>>;
 }
 
-/** The request's body as the receiving seat reads it: the person's words, then « Projet », « Branche » and « Fini quand » when given. */
-export function requestBody(m: Pick<OpenRigRequest, 'text' | 'project' | 'branch' | 'doneWhen'>): string {
+/** The line telling the receiving seat that no mission was chosen: it attaches the request to an existing one or opens a new one. */
+export const MISSION_TO_CHOOSE = 'Mission : à choisir — rattache cette demande à une mission existante ou crée-en une.';
+
+/** The request's body as the receiving seat reads it: the person's words, then « Projet » and « Branche » when an older client sent
+ *  them (#194: the form no longer does, the words name the project), « Résultat attendu » when given, and the mission line when the
+ *  request carries no mission (`mission` is the one the row is filed under, if any). */
+export function requestBody(m: Pick<OpenRigRequest, 'text' | 'project' | 'branch' | 'doneWhen'>, mission?: string | null): string {
   const lines = [m.text.trim(), ''];
-  if (m.project) lines.push(`Projet : ${m.project}`);
-  if (m.branch) lines.push(`Branche : ${m.branch}`);
-  if (m.doneWhen?.trim()) lines.push(`Fini quand : ${m.doneWhen.trim()}`);
+  if (m.project?.trim()) lines.push(`Projet : ${m.project.trim()}`);
+  if (m.branch?.trim()) lines.push(`Branche : ${m.branch.trim()}`);
+  if (m.doneWhen?.trim()) lines.push(`Résultat attendu : ${m.doneWhen.trim()}`);
+  if (mission === null) lines.push(MISSION_TO_CHOOSE);
   return lines.join('\n').trim();
 }
 
@@ -128,9 +134,10 @@ export function createRequests(deps: RequestsDeps): RequestsService {
       if (!seatRunning(at.st, to)) return { ok: false, error: 'seat_stopped' };
     }
     const qitemId = `${REQUEST_PREFIX}${m.id}`;
-    const mission = m.mission ?? (m.target.kind === 'mission' ? m.target.id : null);
+    const mission = m.mission?.trim() || (m.target.kind === 'mission' ? m.target.id : null);
+    // Only the coordinator attaches a request to a mission: a seat given one without a mission is not asked to open one (#194).
     const args = ['queue', 'create', '--source', PERSON, '--destination', to, '--id', qitemId, '--summary', cutTo(firstLine(m.text), SUMMARY_MAX),
-      '--body', requestBody(m), '--tags', requestTags(m), ...(mission ? ['--mission', mission] : []), '--priority', m.urgency, '--verify', '--json'];
+      '--body', requestBody(m, m.target.kind === 'coordinator' ? mission : undefined), '--tags', requestTags(m), ...(mission ? ['--mission', mission] : []), '--priority', m.urgency, '--verify', '--json'];
     const r = await deps.run(args, VERIFY_MS);
     const out = createOutcome(r, qitemId);
     if (!out.ok) { log(`openrig request: ${qitemId} not created (${out.error}): ${out.message}`); return { ok: false, error: out.error }; }

@@ -47,16 +47,7 @@ export const fr = {
     settlesAll: 'Cette réponse règle toute la demande, y compris les questions sans réponse.',
     stopped: 'OpenRig est arrêté',
     sentTo: 'Envoyé à', already: 'Déjà réglée ailleurs',
-    partial: 'Liste peut-être incomplète : OpenRig n’a pas répondu à la dernière lecture.',
-    channel: {
-      no_person: { title: 'Ledge n’est pas encore le canal humain d’OpenRig.', body: 'Les rigs passent encore par Max, ou par le TUI du kernel. Leurs demandes n’arrivent pas ici.' },
-      openrig_stopped: { title: 'OpenRig est arrêté : les rigs ne peuvent pas vous écrire.', body: 'Les sessions de vos projets passent toujours par ici.' },
-      // docs/mockups/ledge-requests-all-machines.html, view 2: the header's machine stopped while other machines are followed.
-      openrig_stopped_on: { title: (machine: string) => `OpenRig est arrêté sur ${machine} : ses rigs ne peuvent pas vous écrire.`, body: 'Les demandes de vos autres machines arrivent toujours ici.' },
-      unreachable: { title: 'OpenRig ne répond pas.', body: '' },
-      no_default: { title: 'OpenRig a plusieurs personnes, et aucune n’est désignée par défaut.', body: 'Ses demandes n’arrivent donc pas ici. Pour en désigner une :' },
-      not_installed: { title: (machine: string) => `OpenRig n’est pas installé sur ${machine}.`, body: 'Les sessions de vos projets passent toujours par ici.' }
-    }
+    partial: 'Liste peut-être incomplète : OpenRig n’a pas répondu à la dernière lecture.'
   },
   side: {
     // docs/mockups/ledge-sidebar-names.html, card 2 (v2): a session's nickname as a field in place of the old « Renommer… » box.
@@ -1859,17 +1850,15 @@ export const fr = {
     // #40 D3 (docs/mockups/ledge-remove-chat-d1-d3-d6.html, card 5): the Tasks view of the activity bar.
     tasksView: 'Tâches (Ctrl+/)', tasksOpen: (n: number) => plural(n, `${n} ouverte`, `${n} ouvertes`),
     rigsView: {
-      // #40 D1 (docs/mockups/ledge-remove-chat-d1-d3-d6.html, card 1): OpenRig's requests at the top of the view.
-      requests: 'Demandes', requestsFold: 'Replier', requestsUnfold: 'Déplier',
       background: (n: number) => `${n} en arrière-plan`,
       seatBgTip: (n: number) => `Disponible · ${n} ${plural(n, 'sous-agent', 'sous-agents')} au travail`,
-      launch: 'Lancer', launchTitle: 'Lancer un rig…', shownMachine: (label: string) => `Machine affichée : ${label}`, machine: (label: string) => `Machine : ${label}`, machines: 'Machines',
+      launch: 'Lancer', launchTitle: 'Lancer un rig…', machine: (label: string) => `Machine : ${label}`, machines: 'Machines',
       local: 'locale', ssh: 'SSH', manage: 'Gérer les machines…', add: 'Ajouter une machine',
       runningRigs: (n: number) => (n === 1 ? '1 rig en marche' : `${n} rigs en marche`), openrigStopped: 'OpenRig arrêté',
       daemon: 'Daemon', fold: (name: string) => `Replier ${name}`, unfold: (name: string) => `Déplier ${name}`,
       stoppedTitle: 'OpenRig est arrêté.', stoppedBody: 'Les rigs et le kernel repartent avec le daemon.', startOpenrig: 'Démarrer OpenRig',
-      kernelStopped: 'Arrêté avec le daemon.', noOperator: 'L’operator ne peut pas t’aider à composer un rig.',
-      whatDaemon: 'le daemon', whatKernel: 'le kernel', whatCoordinator: 'la coordination', coordinatorRow: 'Ledge', halfSwitch: 'Bascule incomplète : le kernel tourne encore.',
+      noOperator: 'L’operator ne peut pas t’aider à composer un rig.',
+      whatDaemon: 'le daemon', whatKernel: 'le kernel', whatCoordinator: 'la coordination',
       start: (what: string) => `Démarrer ${what}`, restart: (what: string) => `Redémarrer ${what}`, stop: (what: string) => `Arrêter ${what}`,
       confirmStop: 'Confirmer l’arrêt', confirmRestart: 'Confirmer le redémarrage', cancel: 'Annuler'
     },
@@ -1885,8 +1874,9 @@ export const fr = {
       recent: 'Dernières commandes', seeAll: 'Tout voir',
       system: 'système', kernelSub: 'Le rig d’OpenRig lui-même', openRig: 'Ouvrir la vue Rig →', newSub: 'Depuis une spec, un rig vide ou avec l’operator',
       local: 'local', ssh: (alias: string) => `ssh · ${alias}`, notInstalled: 'non installé', rigs: (n: number) => `${n} ${n > 1 ? 'rigs' : 'rig'}`,
-      latency: (ms: number) => `${ms} ms`, measuring: '…', shown: 'affichée', show: 'Afficher', showLabel: (machine: string) => `Afficher ${machine}`,
-      addNote: 'La machine affichée pilote l’explorateur Rigs, cette page et la fenêtre de lancement.',
+      latency: (ms: number) => `${ms} ms`, measuring: '…', shown: 'affichée', show: 'Afficher',
+      asksCount: (n: number) => plural(n, '1 demande', `${n} demandes`), waitingAsks: (n: number) => plural(n, '1 demande en attente de ta réponse', `${n} demandes en attente de ta réponse`), showLabel: (machine: string) => `Afficher ${machine}`,
+      addNote: 'La machine affichée pilote le menu OpenRig, cette page et la fenêtre de lancement.',
       address: (port: number | undefined, pid: number | undefined) => [port !== undefined ? `127.0.0.1:${port}` : '', pid !== undefined ? `pid ${pid}` : ''].filter(Boolean).join(' · '),
       onStart: 'Au démarrage', relaunch: 'Relancer les rigs qui tournaient', noKernel: 'Démarrer sans le kernel',
       perm: 'Permissions au lancement', permHint: 'Valeur proposée quand tu lances un rig. Chaque rig garde la sienne.',
@@ -1984,10 +1974,16 @@ export const fr = {
           no_coordinator: 'aucun coordinateur pour recevoir la demande', no_lead: 'cette mission n’a pas de tête d’équipe'
         } as Record<string, string>,
         dialog: {
-          title: 'Nouvelle demande', want: 'Ce que tu veux', project: 'Projet', branch: 'Branche de départ', mission: 'Mission', newMission: 'Nouvelle mission',
-          target: 'Pour qui', coordinator: 'Ledge choisit l’équipe', seat: 'Un siège précis…', doneWhen: 'Fini quand', urgency: 'Urgence et réveils',
-          routine: 'Normale', urgent: 'Urgente', askBeforeTeam: 'Me demander avant de lancer une équipe',
-          from: 'part de', to: 'vers', cancel: 'Annuler', send: 'Envoyer', sending: 'Envoi…'
+          title: 'Nouvelle demande', want: 'Demande', wantPlaceholder: 'Décris ce que tu veux et cite le projet concerné.',
+          doneWhen: 'Résultat attendu', optional: 'facultatif', doneWhenPlaceholder: 'Ex. : l’export s’ouvre dans Excel et les tests passent',
+          mission: 'Mission', missionAuto: 'Ledge choisit : une mission existante ou une nouvelle',
+          missionHint: 'Une mission regroupe les tâches d’un même objectif. C’est une ligne du tableau.',
+          target: 'Confier à', coordinator: 'Ledge', coordinatorHint: 'Il choisit l’équipe et lui transmet la demande.',
+          team: 'L’équipe de la mission', teamHint: (mission: string) => `Le responsable de « ${mission} » la reçoit directement.`, teamFirst: 'Choisis d’abord une mission existante.',
+          seat: 'Un agent précis', seatHint: 'Il reçoit la demande directement, sans passer par Ledge.', seatLabel: 'Agent', noSeat: 'Aucun agent démarré',
+          urgency: 'Urgence', routine: 'Normale', urgent: 'Urgente', askBeforeTeam: 'Me demander avant de lancer une équipe',
+          sentTo: 'Envoyée à', sentToLead: (mission: string) => `Envoyée au responsable de « ${mission} »`,
+          cancel: 'Annuler', send: 'Envoyer', sending: 'Envoi…'
         },
         gate: {
           title: 'Ledge comme passerelle',

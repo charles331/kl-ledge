@@ -43,15 +43,15 @@ async function booted(page: Page) {
 /** The Atelier tab again, from the activity bar. */
 const toAtelier = (page: Page) => page.getByRole('navigation', { name: 'Activity bar' }).getByRole('button', { name: 'Atelier (tab)' }).click();
 
-/** The machines the Rigs view's menu lists (the IDE's sidebar has no machine list of its own): opened, checked by `check`, closed. */
-async function rigsMachines(page: Page, check: (menu: ReturnType<Page['getByRole']>) => Promise<void>) {
-  // A click on the shown view's icon would fold the sidebar: only when the Rigs view is not shown yet.
-  if (!(await page.getByRole('complementary', { name: 'Rigs' }).isVisible())) await page.getByRole('navigation', { name: 'Activity bar' }).getByRole('button', { name: 'OpenRig rigs' }).click();
-  await page.getByRole('button', { name: /^Shown machine: / }).click();
-  const menu = page.getByRole('menu', { name: 'Machines' });
-  await check(menu);
-  await page.keyboard.press('Escape');
-  await expect(menu).toHaveCount(0);
+/** The machines the OpenRig window's Machines section lists (#194: the machine choice is its « Show »), opened from the sidebar's
+ *  OpenRig menu, checked by `check`. */
+async function rigsMachines(page: Page, check: (list: ReturnType<Page['locator']>) => Promise<void>) {
+  // A click on the shown view's icon would fold the sidebar: only when the OpenRig menu is not shown yet.
+  if (!(await page.getByRole('complementary', { name: /^OpenRig on / }).isVisible())) await page.getByRole('navigation', { name: 'Activity bar' }).getByRole('button', { name: 'OpenRig rigs' }).click();
+  await page.getByRole('navigation', { name: 'OpenRig sections' }).getByRole('button', { name: /^Machines/ }).click();
+  const list = page.locator('.ide-orp .ide-orp-machs');
+  await expect(list).toBeVisible();
+  await check(list);
 }
 
 /** The app is up (its keys bound), then Ctrl , opens the settings on General. */
@@ -114,8 +114,8 @@ test('Machines › Add a machine: an SSH server shows once the daemon broadcasts
   await savedOnce(page, 'Setting saved · GPU box added');
   await expect(gpu).toContainText('Offline');
   await expect(alert).toBeVisible();
-  // The Rigs view's machine menu lists it too, offline.
-  await rigsMachines(page, menu => expect(menu.getByRole('menuitemradio', { name: /GPU box/ })).toContainText('offline'));
+  // The OpenRig window's Machines section lists it too, offline.
+  await rigsMachines(page, list => expect(list.getByRole('listitem', { name: 'GPU box' })).toContainText(/offline/i));
   await page.keyboard.press('Control+Comma');
   await expect(heading(page)).toHaveText('Machines');
 
@@ -125,7 +125,7 @@ test('Machines › Add a machine: an SSH server shows once the daemon broadcasts
   await expect(gpu).toHaveCount(0);
   await savedOnce(page, 'Setting saved · GPU box removed');
   await expect(alert).toHaveCount(0);
-  await rigsMachines(page, async menu => { await expect(menu.getByRole('menuitemradio', { name: /Local/ })).toBeVisible(); await expect(menu.getByRole('menuitemradio', { name: /GPU box/ })).toHaveCount(0); });
+  await rigsMachines(page, async list => { await expect(list.getByRole('listitem', { name: 'Local' })).toBeVisible(); await expect(list.getByRole('listitem', { name: 'GPU box' })).toHaveCount(0); });
   const last = daemon.received.filter(m => m.type === 'machines.set').at(-1) as Extract<ClientMessage, { type: 'machines.set' }>;
   expect(last.machines).toEqual([{ id: 'local', label: 'Local' }]);
   expect((await said(page)).filter(t => t.startsWith('Setting saved'))).toEqual(['Setting saved · GPU box added', 'Setting saved · GPU box removed']);

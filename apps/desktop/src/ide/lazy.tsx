@@ -72,7 +72,7 @@ export function IdeAtelierBar(props: AtelierBarProps): JSX.Element {
   return <ABar {...props} />;
 }
 
-/** The Rigs sidebar view, for IdePlace's `explorer`: it renders inside the frame, so its chunk (and ide-rigs.css) is already there. */
+/** The sidebar's OpenRig view (#194), for IdePlace's `explorer`: it renders inside the frame, so its chunk (and ide-openrig.css) is already there. */
 export function IdeRigs(props: RigsViewProps): JSX.Element {
   return <Rigs {...props} />;
 }

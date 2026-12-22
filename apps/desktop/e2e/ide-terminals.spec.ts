@@ -14,10 +14,12 @@ const STATE: OpenRigState = {
   installed: true, version: '0.6.14', daemon: { state: 'running', pid: 1, port: 7433 }, kernel: { state: 'ready' }, at: new Date().toISOString(),
   rigs: [{ id: '1', name: 'starter', status: 'running', lifecycleState: 'running', seats: 0, running: 0, attention: 0, uptime: '2h', snapshot: null, nodes: [] }]
 };
-/** A real OpenRig action from the page (Stop, confirmed): the fake daemon ends it with a command, and the log notes it. */
+/** A real OpenRig action from the page (Stop, confirmed, in the OpenRig window's Rigs section, #194): the fake daemon ends it with a
+ *  command, and the log notes it. */
 async function stopStarter(page: Page) {
   await page.getByRole('navigation', { name: 'Activity bar' }).getByRole('button', { name: 'OpenRig rigs' }).click();
-  await page.locator('.ide-rigs-row').filter({ hasText: 'starter' }).getByRole('button', { name: /^Stop/ }).click();
+  await page.getByRole('navigation', { name: 'OpenRig sections' }).getByRole('button', { name: /^Rigs/ }).click();
+  await page.locator('.ide-orp').getByRole('article', { name: 'starter', exact: true }).getByRole('button', { name: 'Stop starter' }).click();
   await page.getByRole('group', { name: /^Stop the rig/ }).getByRole('button', { name: 'Confirm the stop' }).click();
 }
 const sessions = [fleet.find(s => s.id === 'otto')!, session('nova', { name: 'Nova', project: 'ledge', cwd: '/w/ledge', state: 'working' })];

@@ -11,6 +11,17 @@
         "title": "The missions board's archive",
         "text": "“Hide delivered” takes the whole Delivered column away. After a day by default, a delivered task goes to the archive: “Archive” lists them by day, and the delay is set there."
       }
+    },
+    {
+      "id": "new-request",
+      "title": "Une demande sans connaître OpenRig",
+      "text": "Décris ce que tu veux en citant le projet, choisis une mission ou laisse Ledge décider, puis à qui la confier. Le menu OpenRig est maintenant dans la barre latérale.",
+      "video": "new-request.mp4",
+      "poster": "new-request-poster.png",
+      "en": {
+        "title": "A request without knowing OpenRig",
+        "text": "Describe what you want and name the project, pick a mission or let Ledge decide, then who gets it. The OpenRig menu now lives in the sidebar."
+      }
     }
   ]
 }

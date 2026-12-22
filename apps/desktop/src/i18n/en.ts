@@ -27,15 +27,7 @@ export const en: Messages = {
     settlesAll: 'This answer settles the whole request, including unanswered questions.',
     stopped: 'OpenRig is stopped',
     sentTo: 'Sent to', already: 'Already settled elsewhere',
-    partial: 'List may be incomplete: OpenRig did not answer the last read.',
-    channel: {
-      no_person: { title: 'Ledge is not OpenRig’s human channel yet.', body: 'Rigs still go through Max, or the kernel’s TUI. Their requests don’t arrive here.' },
-      openrig_stopped: { title: 'OpenRig is stopped: rigs cannot write to you.', body: 'Your projects’ sessions still come here.' },
-      openrig_stopped_on: { title: (machine) => `OpenRig is stopped on ${machine}: its rigs cannot write to you.`, body: 'Requests from your other machines still arrive here.' },
-      unreachable: { title: 'OpenRig is not responding.', body: '' },
-      no_default: { title: 'OpenRig has several people, and none is the default.', body: 'So its requests don’t arrive here. To set one:' },
-      not_installed: { title: (machine) => `OpenRig is not installed on ${machine}.`, body: 'Your projects’ sessions still come here.' }
-    }
+    partial: 'List may be incomplete: OpenRig did not answer the last read.'
   },
   side: {
     rename: {
@@ -1729,19 +1721,18 @@ export const en: Messages = {
     terminalTitle: (name: string) => `>_ ${name} · tmux`, termAttached: 'attached', termReadOnly: 'read only',
     settingHint: 'Tab groups, panels and an activity bar, the VS Code way. The current interface stays available while the preview lasts.',
     settingOff: 'IDE interface (preview) off',
-    /** The Rigs view (IDE lot 7b): the machine menu, its rows and their actions. */
+    /** The old Rigs view's words (IDE lot 7b) the OpenRig menu, window and confirmations still use. */
     tasksView: 'Tasks (Ctrl+/)', tasksOpen: (n) => `${n} open`,
     rigsView: {
-      requests: 'Requests', requestsFold: 'Fold', requestsUnfold: 'Unfold',
       background: (n) => `${n} in the background`,
       seatBgTip: (n) => `Available · ${n} ${pluralEn(n, 'subagent', 'subagents')} working`,
-      launch: 'Launch', launchTitle: 'Launch a rig…', shownMachine: (label: string) => `Shown machine: ${label}`, machine: (label) => `Machine: ${label}`, machines: 'Machines',
+      launch: 'Launch', launchTitle: 'Launch a rig…', machine: (label) => `Machine: ${label}`, machines: 'Machines',
       local: 'local', ssh: 'SSH', manage: 'Manage machines…', add: 'Add a machine',
       runningRigs: (n) => (n === 1 ? '1 rig running' : `${n} rigs running`), openrigStopped: 'OpenRig stopped',
       daemon: 'Daemon', fold: (name) => `Fold ${name}`, unfold: (name) => `Unfold ${name}`,
       stoppedTitle: 'OpenRig is stopped.', stoppedBody: 'The rigs and the kernel come back with the daemon.', startOpenrig: 'Start OpenRig',
-      kernelStopped: 'Stopped with the daemon.', noOperator: 'The operator cannot help you compose a rig.',
-      whatDaemon: 'the daemon', whatKernel: 'the kernel', whatCoordinator: 'the coordination', coordinatorRow: 'Ledge', halfSwitch: 'Incomplete switch: the kernel is still running.',
+      noOperator: 'The operator cannot help you compose a rig.',
+      whatDaemon: 'the daemon', whatKernel: 'the kernel', whatCoordinator: 'the coordination',
       start: (what) => `Start ${what}`, restart: (what) => `Restart ${what}`, stop: (what) => `Stop ${what}`,
       confirmStop: 'Confirm the stop', confirmRestart: 'Confirm the restart', cancel: 'Cancel'
     },
@@ -1757,8 +1748,9 @@ export const en: Messages = {
       recent: 'Recent commands', seeAll: 'See all',
       system: 'system', kernelSub: 'OpenRig’s own rig', openRig: 'Open the Rig view →', newSub: 'From a spec, an empty rig or with the operator',
       local: 'local', ssh: (alias: string) => `ssh · ${alias}`, notInstalled: 'not installed', rigs: (n: number) => `${n} ${n === 1 ? 'rig' : 'rigs'}`,
-      latency: (ms: number) => `${ms} ms`, measuring: '…', shown: 'shown', show: 'Show', showLabel: (machine: string) => `Show ${machine}`,
-      addNote: 'The shown machine drives the Rigs explorer, this page and the launch window.',
+      latency: (ms: number) => `${ms} ms`, measuring: '…', shown: 'shown', show: 'Show',
+      asksCount: (n: number) => pluralEn(n, '1 request', `${n} requests`), waitingAsks: (n: number) => pluralEn(n, '1 request waiting for your answer', `${n} requests waiting for your answer`), showLabel: (machine: string) => `Show ${machine}`,
+      addNote: 'The shown machine drives the OpenRig menu, this page and the launch window.',
       address: (port: number | undefined, pid: number | undefined) => [port !== undefined ? `127.0.0.1:${port}` : '', pid !== undefined ? `pid ${pid}` : ''].filter(Boolean).join(' · '),
       onStart: 'On start', relaunch: 'Relaunch the rigs that were running', noKernel: 'Start without the kernel',
       perm: 'Permissions at launch', permHint: 'The level offered when you launch a rig. Each rig keeps its own.',
@@ -1851,10 +1843,16 @@ export const en: Messages = {
           no_coordinator: 'no coordinator to receive the request', no_lead: 'this mission has no team lead'
         } as Record<string, string>,
         dialog: {
-          title: 'New request', want: 'What you want', project: 'Project', branch: 'Starting branch', mission: 'Mission', newMission: 'New mission',
-          target: 'For whom', coordinator: 'Ledge picks the team', seat: 'A specific seat…', doneWhen: 'Done when', urgency: 'Urgency and wake-ups',
-          routine: 'Normal', urgent: 'Urgent', askBeforeTeam: 'Ask me before starting a team',
-          from: 'from', to: 'to', cancel: 'Cancel', send: 'Send', sending: 'Sending…'
+          title: 'New request', want: 'Request', wantPlaceholder: 'Describe what you want and name the project.',
+          doneWhen: 'Expected result', optional: 'optional', doneWhenPlaceholder: 'E.g. the export opens in Excel and the tests pass',
+          mission: 'Mission', missionAuto: 'Ledge picks: an existing mission or a new one',
+          missionHint: 'A mission groups the tasks of one goal. It is a row of the board.',
+          target: 'Hand to', coordinator: 'Ledge', coordinatorHint: 'It picks the team and passes the request on.',
+          team: 'The mission’s team', teamHint: (mission: string) => `The lead of “${mission}” receives it directly.`, teamFirst: 'Pick an existing mission first.',
+          seat: 'A specific agent', seatHint: 'It receives the request directly, without going through Ledge.', seatLabel: 'Agent', noSeat: 'No agent running',
+          urgency: 'Urgency', routine: 'Normal', urgent: 'Urgent', askBeforeTeam: 'Ask me before starting a team',
+          sentTo: 'Sent to', sentToLead: (mission: string) => `Sent to the lead of “${mission}”`,
+          cancel: 'Cancel', send: 'Send', sending: 'Sending…'
         },
         gate: {
           title: 'Ledge as the gateway',

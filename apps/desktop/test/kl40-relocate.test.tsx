@@ -1,13 +1,12 @@
 // #40 PR 2a (docs/mockups/ledge-remove-chat-d1-d3-d6.html and ledge-remove-chat-p2.html): what the chat and « À toi » did, in its new
-// place on Desktop. D1 « Demandes » at the top of Rigs, D3 the Tasks view, D5 a report in it, D7 the badges, D10 a failed handover.
+// place on Desktop. D1 the requests' badge and the island's targets (#194 moved the « Demandes » block's cards into the Missions
+// board's drawer: test/asks.test.tsx), D3 the Tasks view, D5 a report in it, D7 the badges, D10 a failed handover.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
-import type { OpenRigAsksAllView } from '@ledge/fleet/openrigAsks';
-import type { HumanAsk, HumanChannel, Task } from '@ledge/protocol';
+import type { HumanAsk, Task } from '@ledge/protocol';
 import { LangProvider } from '../src/i18n/lang';
 import { openRequests } from '../src/asks/model';
-import { RigRequests, REQUEST_LIT_MS, requestOrder, requestsShown } from '../src/ide/rigs/RigRequests';
 import { TasksPane, tasksBadge } from '../src/tasks/TasksView';
 import type { TasksApi } from '../src/tasks/useTasksApi';
 import { parseTarget } from '../src/open/target';
@@ -24,61 +23,11 @@ const ask = (id: string, o: Partial<HumanAsk> = {}): HumanAsk => ({
   questions: [{ id: 'q1', question: `Question ${id}?`, options: [{ id: 'a', label: 'Merge', recommended: true }, { id: 'b', label: 'Wait', recommended: false }], answer: null }],
   createdAt: T(0), updatedAt: T(0), ...o
 } as HumanAsk);
-const READY = { state: 'ready', person: { address: 'ledge@external', name: 'Ledge' } } as HumanChannel;
-/** This computer's « À toi », as the view of every machine carries it. */
-const view = (asks: HumanAsk[], o: { channel?: HumanChannel | null; partial?: boolean } = {}): OpenRigAsksAllView => ({
-  asks: asks.map(a => ({ ...a, machineId: 'local' })),
-  machines: { local: { channel: o.channel === undefined ? READY : o.channel, asks, partial: o.partial === true, truncated: false } }, partial: o.partial === true,
-  answer: vi.fn(() => Promise.resolve({ type: 'openrig.answered', requestId: 'r', qitemId: 'x', ok: true } as never)), refresh: vi.fn()
-});
-const requests = (v: OpenRigAsksAllView, focus: { id: string; n: number } | null = null, lang: 'fr' | 'en' = 'fr') =>
-  <LangProvider lang={lang}><RigRequests view={v} sessions={[]} machine="local" labelOf={() => 'WSL'} focus={focus} /></LangProvider>;
-
-describe('D1 « Demandes » at the top of Rigs', () => {
-  it('the most urgent first, then the most recent; the badge leaves the updates out', () => {
+describe('D1 the requests\' badge and the island\'s targets', () => {
+  it('the badge leaves the updates out', () => {
     const list = [ask('old', { createdAt: T(1) }), ask('new', { createdAt: T(9) }), ask('urgent', { priority: 'urgent', createdAt: T(2) }), ask('crit', { priority: 'critical', createdAt: T(0) }), ask('news', { kind: 'update', createdAt: T(5) })];
-    expect(requestOrder(list).map(a => a.id)).toEqual(['crit', 'urgent', 'new', 'news', 'old']);
     expect(openRequests({ asks: list })).toBe(4);
     expect(openRequests(undefined)).toBe(0);
-  });
-
-  it('no request, a ready channel, a full read: no block; a banner or a partial read shows it', () => {
-    expect(requestsShown(view([]), 'local')).toBe(false);
-    expect(requestsShown(view([], { partial: true }), 'local')).toBe(true);
-    expect(requestsShown(view([], { channel: { state: 'openrig_stopped', person: null } as HumanChannel }), 'local')).toBe(true);
-    const { container } = render(requests(view([])));
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it('every card whole under « Demandes · n »; « Replier » folds it, a new request opens it again', () => {
-    const { rerender } = render(requests(view([ask('a'), ask('b', { kind: 'update' })])));
-    const block = screen.getByRole('region', { name: 'Demandes' });
-    expect(within(block).getByText('Demandes')).toBeVisible();
-    expect(block.querySelector('.ide-rigs-req-n')).toHaveTextContent('1');
-    expect(block.querySelectorAll('.ide-rigs-req-card')).toHaveLength(2);
-    expect(within(block).getByRole('button', { name: /Merge · recommandé/ })).toBeVisible();
-    fireEvent.click(within(block).getByRole('button', { name: 'Replier' }));
-    expect(block.querySelectorAll('.ide-rigs-req-card')).toHaveLength(0);
-    expect(within(block).getByRole('button', { name: 'Déplier' })).toHaveAttribute('aria-expanded', 'false');
-    rerender(requests(view([ask('a'), ask('b', { kind: 'update' }), ask('c')])));
-    expect(screen.getByRole('region', { name: 'Demandes' }).querySelectorAll('.ide-rigs-req-card')).toHaveLength(3);
-  });
-
-  it('« Ouvrir » from the island: the block unfolds, the card is ringed 1.5 s', () => {
-    vi.useFakeTimers();
-    const v = view([ask('a'), ask('b')]);
-    const { rerender } = render(requests(v));
-    fireEvent.click(screen.getByRole('button', { name: 'Replier' }));
-    rerender(requests(v, { id: 'b', n: 1 }));
-    const card = document.querySelector<HTMLElement>('.ide-rigs-req-card[data-ask="b"]')!;
-    expect(card).toHaveClass('lit');
-    act(() => { vi.advanceTimersByTime(REQUEST_LIT_MS); });
-    expect(card).not.toHaveClass('lit');
-  });
-
-  it('a channel not ready: the existing banner, in « vous » on Desktop', () => {
-    render(requests(view([], { channel: { state: 'openrig_stopped', person: null } as HumanChannel })));
-    expect(document.querySelector('[data-channel="openrig_stopped"]')).toHaveTextContent('OpenRig est arrêté : les rigs ne peuvent pas vous écrire.');
   });
 
   it('the island\'s targets: a request, the requests, a task', () => {

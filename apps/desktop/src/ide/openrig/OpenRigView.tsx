@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState, type JSX, type ReactNode } from 'react';
+import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import { useOpenRig, useOpenRigRoles } from '@ledge/fleet/openrig';
 import { useOpenRigBoard, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
-import type { HumanAnswer, HumanAsk, OpenRigAction, OpenRigAnswered, OpenRigDone, ServerMessage, Session } from '@ledge/protocol';
-import { Icon, ICONS } from '@ledge/ui/ui/icons';
+import type { HumanAnswer, HumanAsk, OpenRigAction, OpenRigAnswered, ServerMessage, Session } from '@ledge/protocol';
 import { useI18n } from '../../i18n/lang';
-import { OPENRIG_SECTIONS, type NavAction, type OpenRigSection } from '../../nav/state';
+import { type NavAction, type OpenRigSection } from '../../nav/state';
 import { OPENRIG_INSTALL_URL } from '../../openrig/OpenRigPage';
 import { coordinatorOffered, isRunning, kernelRig, listedRigs, targetOf } from '../../openrig/model';
 import type { RigOutputEntry } from '../../openrig/rigOutput';
@@ -14,12 +13,8 @@ import { SIDEBAR_POLL_MS } from '../../openrig/sidebarState';
 import { openUrl } from '../../tauri/bridge';
 import type { Tab } from '../../workspace/model';
 import { OutputView } from '../OutputView';
-import { rigErrorText } from '../rig/errors';
-import { RigConfirm, useRigConfirm } from '../rigs/RigConfirm';
-import { powerOf } from '../rigs/model';
-import { POWER_GLYPH } from './glyphs';
-import { DAEMON, isAbout, prefAction, useDaemonPrefs } from './prefs';
-import { navCounts } from './model';
+import { useRigConfirm } from '../rigs/RigConfirm';
+import { useDaemonPrefs } from './prefs';
 import { Board } from './missions/Board';
 import { Daemon } from './sections/Daemon';
 import { Machines } from './sections/Machines';
@@ -27,7 +22,8 @@ import { Overview } from './sections/Overview';
 import { Rigs } from './sections/Rigs';
 import '../../styles/ide-openrig.css';
 
-/** The OpenRig page of the IDE (docs/mockups/ledge-ide-rigs.html `orPageB`): a rail (daemon, sections, launch) and the section's body. */
+/** The OpenRig page of the IDE (docs/mockups/ledge-ide-rigs.html `orPageB`): the section's body at full width; its menu is the sidebar's
+ *  OpenRig view (#194, OpenRigRail). */
 export interface OpenRigViewProps {
   client: DaemonClient; machines: readonly MachineState[]; machine: string; section: OpenRigSection; role?: string | undefined; seat?: string | undefined;
   sessions: readonly Session[]; asks: readonly HumanAsk[]; output: readonly RigOutputEntry[];
@@ -69,9 +65,8 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
   const installed = state?.installed === true;
   const up = installed && state.daemon.state === 'running';
 
-  // ONE confirmation for the page, shared by the rail (the daemon) and the Rigs section (the kernel, the rigs): one at a time, and the
-  // last action's failure (`view.last`, shared) shows under its own target only. It lives while its action is still offered: the
-  // daemon, or the rig it is about, still runs.
+  // The Rigs section's confirmation (the kernel, the rigs): one at a time, and the last action's failure (`view.last`) shows under its
+  // own target only. It lives while its action is still offered: the rig it is about still runs. The daemon's is the sidebar's (#194).
   const offered = (a: OpenRigAction): boolean => {
     if (!up || !state) return false;
     const co = coordinatorOffered(state, a);
@@ -83,26 +78,6 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
   };
   const conf = useRigConfirm(view, offered, { prefs, state, sessions, asks, machine });
   useEffect(() => { conf.reset(); }, [machine, section]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pending = view.pending !== null && targetOf(view.pending) === 'daemon';
-
-  const mine = boardable && boardNow?.read ? boardNow.read.cards.filter(c => c.column === 'mine').length : null;
-  const counts = useMemo(() => navCounts(state, roles.status === 'ready' && !roles.error ? roles.roles.length : null, machines.length, output.length, mine), [state, roles.status, roles.error, roles.roles, machines.length, output.length, mine]);
-
-  const power = (): ReactNode => !installed ? null : (
-    <span className="ide-orp-pw">
-      {powerOf(up).map(verb => {
-        const name = v[verb](v.whatDaemon);
-        // The decision (confirm or send) is made at the click, from the latest state of useOpenRig.
-        return <button key={verb} type="button" className={`ide-orp-ib ${verb}`} title={name} aria-label={name} disabled={pending}
-          onClick={e => conf.ask(prefAction(DAEMON, verb, prefs), e.currentTarget)}><Icon d={POWER_GLYPH[verb]} size={13} />{t.ide.rigTab[verb]}</button>;
-      })}
-    </span>
-  );
-  const failure = (): ReactNode => {
-    const d: OpenRigDone | null = view.last;
-    return !d || d.ok || !conf.lastAction || !isAbout(conf.lastAction, DAEMON) ? null : <div className="ide-orp-err" role="alert">{rigErrorText(t, d.error ?? '')}</div>;
-  };
-
   const absent = (
     <section className="ide-orp-absent" aria-label={o.notInstalledTitle}>
       <b>{o.notInstalledTitle}</b><p>{o.notInstalled}</p>
@@ -130,7 +105,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
   const onMachine = (a: NavAction) => dispatch(a.type === 'openrig' && a.machine === undefined ? { ...a, machine } : a);
 
   const content = (): ReactNode => {
-    if (section === 'machines') return <Machines client={client} machines={machines} dispatch={dispatch} onTab={onTab} />;
+    if (section === 'machines') return <Machines client={client} machines={machines} asks={asks} dispatch={dispatch} onTab={onTab} />;
     if (section === 'output') return (
       <section className="ide-orp-blk">
         <div className="ide-orp-blk-h"><b>{p.sections.output}</b><span className="ide-orp-mut">{p.outputSub}</span></div>
@@ -152,23 +127,6 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
   return (
     <div className="ide-orp" role="region" aria-label={p.rail(label)}>
       {boardable && shown && <BoardFeed key={machine} client={client} machine={machine} onBoard={b => setBoard({ machine, b })} />}
-      <aside className="ide-orp-rail">
-        <div className="ide-orp-status">
-          <i className={`ide-orp-dot ${up ? 'on' : 'off'}`} aria-hidden="true" /><b>OpenRig</b><span className="ide-orp-mach">{label}</span>
-          {power()}
-        </div>
-        {conf.confirm && isAbout(conf.confirm, DAEMON) && state && <RigConfirm action={conf.confirm} state={state} sessions={sessions} machine={machine} label={label} onConfirm={() => conf.run(conf.confirm!)} onCancel={conf.close} />}
-        {failure()}
-        <nav aria-label={p.nav}>
-          {OPENRIG_SECTIONS.map(k => (
-            <button key={k} type="button" className={section === k ? 'on' : ''} aria-current={section === k ? 'page' : undefined}
-              onClick={() => dispatch({ type: 'openrig', machine, section: k })}>
-              {p.sections[k]}{counts[k] !== undefined && <span className="ide-orp-n">{counts[k]}</span>}
-            </button>
-          ))}
-        </nav>
-        <button type="button" className="ide-orp-launch" title={v.launchTitle} onClick={() => onLaunch(machine)}><Icon d={ICONS.plus.d} size={13} /><span>{v.launchTitle}</span></button>
-      </aside>
       <div className="ide-orp-main">
         <div className="ide-orp-top"><h3>{title}</h3></div>
         {unavailable ?? <section className={`ide-orp-body s-${drawn}`} role="region" aria-label={title}>{content()}</section>}

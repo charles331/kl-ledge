@@ -5,6 +5,7 @@ import { rigErrorText } from './errors';
 import { openClick, type NavAction } from '../../nav/state';
 import { providerOf } from '../../workspace/sessionTab';
 import { ProviderLogo } from '../ProviderLogo';
+import { restingWithWork } from '../../session/background';
 import { layoutOf, type TopoNode } from './model';
 import '../../styles/ide-rig.css';
 
@@ -39,6 +40,9 @@ export function RigTopology({ graph, status, error, sessions, machine, running, 
                 </svg>
                 {layout.pods.map(p => <span key={p.id} className="ide-rig-pod" style={{ left: p.x, top: 8 }}>{p.label}</span>)}
                 {layout.nodes.map(n => {
+                  // A seat available with work in the background says why on hover, as the old sidebar's seat row did (#194).
+                  const bg = n.dot === 'bg' && n.session ? restingWithWork(n.session) : undefined;
+                  const tip = !bg ? undefined : bg.subagents > 0 ? t.ide.rigsView.seatBgTip(bg.subagents) : bg.commands.length ? t.side.bgTip.command(bg.commands.at(-1)!.label) : undefined;
                   const inner = (
                     <>
                       <i className={`ide-rig-dot d-${n.dot}`} aria-hidden="true" />
@@ -46,7 +50,7 @@ export function RigTopology({ graph, status, error, sessions, machine, running, 
                       <span className="ide-rig-text"><b>{n.name}</b>{n.role && <small>{n.role}</small>}</span>
                     </>
                   );
-                  const props = { className: `ide-rig-node${running ? '' : ' off'}${n.session ? '' : ' dim'}`, style: { left: n.x, top: n.y, width: NODE_W, height: NODE_H } };
+                  const props = { className: `ide-rig-node${running ? '' : ' off'}${n.session ? '' : ' dim'}`, style: { left: n.x, top: n.y, width: NODE_W, height: NODE_H }, ...(tip ? { title: tip } : {}) };
                   return n.session
                     ? <button key={n.logicalId} type="button" {...props} aria-label={n.role ? `${n.name}, ${n.role}` : n.name} onClick={e => dispatch(openClick(n.session!.id, e))}>{inner}</button>
                     : <div key={n.logicalId} {...props}>{inner}</div>;

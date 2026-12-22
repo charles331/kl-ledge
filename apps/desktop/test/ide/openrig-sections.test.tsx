@@ -51,11 +51,11 @@ const entry = (seq: number, machineId: string, cmd: string): RigOutputEntry => (
 
 const MACHINES = [machine('local', 'locale'), machine('srv', 'legion', 'legion'), machine('old', 'vieux', 'old')];
 
-function mount(o: { section?: OpenRigSection; machine?: string; sessions?: Session[]; output?: RigOutputEntry[]; role?: string } = {}) {
+function mount(o: { section?: OpenRigSection; machine?: string; sessions?: Session[]; output?: RigOutputEntry[]; role?: string; asks?: HumanAsk[] } = {}) {
   const f = fake(), dispatch = vi.fn(), onTab = vi.fn(), onLaunch = vi.fn();
   const output = o.output ?? [entry(1, 'local', 'rig ps'), entry(2, 'srv', 'rig up remote'), entry(3, 'local', 'rig down synapse-review --snapshot')];
   const props = { client: f.client, machines: MACHINES, machine: o.machine ?? 'local', section: o.section ?? 'overview', role: o.role, seat: undefined,
-    projects: null, sessions: o.sessions ?? [], asks: [] as HumanAsk[], output, dispatch, onTab, onLaunch } as const;
+    projects: null, sessions: o.sessions ?? [], asks: o.asks ?? [] as HumanAsk[], output, dispatch, onTab, onLaunch } as const;
   const r = render(<LangProvider lang="fr"><OpenRigView {...props} /></LangProvider>);
   const rerender = (section: OpenRigSection) => r.rerender(<LangProvider lang="fr"><OpenRigView {...props} section={section} /></LangProvider>);
   return { f, dispatch, onTab, onLaunch, rerender };
@@ -330,42 +330,9 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
   });
 });
 
-describe('the page’s one confirmation (rail and cards)', () => {
-  const rail = () => document.querySelector<HTMLElement>('.ide-orp-rail')!;
+// The daemon's buttons and their confirmation are the sidebar's since #194 (rigs-view.test.tsx); the window keeps the rigs' own.
+describe('the Rigs section’s confirmation', () => {
   const card = (name: string) => screen.getByRole('article', { name });
-  const BUSY = 'Une autre action OpenRig est en cours sur cette machine.';
-  it('a rig started from its card, then a daemon restart that fails: the error shows under the rail only', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state());
-    await userEvent.click(within(card('synapse-review')).getByRole('button', { name: 'Démarrer synapse-review' }));
-    m.f.done();
-    await userEvent.click(within(rail()).getByRole('button', { name: 'Redémarrer le daemon' }));
-    await userEvent.click(within(within(rail()).getByRole('group')).getByRole('button', { name: 'Confirmer le redémarrage' }));
-    m.f.done('busy');
-    expect(within(rail()).getByRole('alert')).toHaveTextContent(BUSY);
-    expect(within(card('synapse-review')).queryByRole('alert')).toBeNull();
-    expect(screen.getAllByRole('alert')).toHaveLength(1);
-  });
-  it('a daemon restart from the rail, then a rig stop that fails: the error shows under the card only', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state());
-    await userEvent.click(within(rail()).getByRole('button', { name: 'Redémarrer le daemon' }));
-    await userEvent.click(within(within(rail()).getByRole('group')).getByRole('button', { name: 'Confirmer le redémarrage' }));
-    m.f.done();
-    await userEvent.click(within(card('ledge-dev')).getByRole('button', { name: 'Arrêter ledge-dev' }));
-    await userEvent.click(within(within(card('ledge-dev')).getByRole('group')).getByRole('button', { name: 'Confirmer l’arrêt' }));
-    m.f.done('busy');
-    expect(within(card('ledge-dev')).getByRole('alert')).toHaveTextContent(BUSY);
-    expect(within(rail()).queryByRole('alert')).toBeNull();
-    expect(screen.getAllByRole('alert')).toHaveLength(1);
-  });
-  it('one confirmation at a time: asking on the rail closes the card’s', async () => {
-    const m = mount({ section: 'rigs' }); m.f.state('local', state());
-    await userEvent.click(within(card('ledge-dev')).getByRole('button', { name: 'Arrêter ledge-dev' }));
-    expect(within(card('ledge-dev')).getByRole('group')).toBeInTheDocument();
-    await userEvent.click(within(rail()).getByRole('button', { name: 'Arrêter le daemon' }));
-    expect(within(card('ledge-dev')).queryByRole('group')).toBeNull();
-    expect(screen.getAllByRole('group', { name: /Arrêter/ })).toHaveLength(1);
-    expect(within(rail()).getByRole('group')).toHaveTextContent('rig daemon stop');
-  });
   it('a confirmation opened in Rigs does not survive a switch to Daemon and back', async () => {
     const m = mount({ section: 'rigs' }); m.f.state('local', state());
     await userEvent.click(within(card('ledge-dev')).getByRole('button', { name: 'Arrêter ledge-dev' }));
@@ -378,6 +345,14 @@ describe('the page’s one confirmation (rail and cards)', () => {
 
 describe('Machines (R15)', () => {
   const row = (label: string) => screen.getByRole('listitem', { name: label });
+  it('#194: each machine counts its requests waiting for the person, warning-coloured; none, an empty cell', () => {
+    const asked = (id: string, machineId: string) => ({ id, machineId } as unknown as HumanAsk);
+    mount({ section: 'machines', asks: [asked('a1', 'local'), asked('a2', 'srv'), asked('a3', 'srv')] });
+    const pill = (label: string) => row(label).querySelector('.ide-orp-asks');
+    expect(pill('locale')).toHaveTextContent(/^1 demande$/);
+    expect(within(row('legion')).getByLabelText('2 demandes en attente de ta réponse')).toHaveAttribute('title', '2 demandes en attente de ta réponse');
+    expect(pill('vieux')).toBeEmptyDOMElement();
+  });
   it('one row per machine: kind, OpenRig version, rigs, latency', () => {
     const m = mount({ section: 'machines' }); m.f.state('local', state()); m.f.state('srv', state({ version: '0.7.9' }));
     m.f.pong('srv'); m.f.pong('old', 'outdated');
@@ -407,7 +382,7 @@ describe('Machines (R15)', () => {
   });
   it('« Ajouter une machine » opens Settings › Machines, with the mockup’s sentence', async () => {
     const m = mount({ section: 'machines' });
-    expect(body('Machines')).toHaveTextContent('La machine affichée pilote l’explorateur Rigs, cette page et la fenêtre de lancement.');
+    expect(body('Machines')).toHaveTextContent('La machine affichée pilote le menu OpenRig, cette page et la fenêtre de lancement.');
     await userEvent.click(screen.getByRole('button', { name: 'Ajouter une machine' }));
     expect(m.dispatch).toHaveBeenCalledWith({ type: 'settings', section: 'machines' });
   });
