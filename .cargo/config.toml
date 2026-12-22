@@ -8,7 +8,12 @@ rustflags = ["-C", "target-feature=+crt-static"]
 
 # whisper-rs-sys hands every CMAKE_* variable of its build script's environment to CMake. whisper.cpp asks for an old
 # CMake policy level, where CMake writes /MD into the release flags itself; the new CMP0091 behaviour and an explicit
-# runtime make its objects /MT like the rest. Neither variable means anything outside MSVC.
+# runtime make its objects /MT like the rest. Neither CMAKE_* variable means anything outside MSVC.
 [env]
 CMAKE_POLICY_DEFAULT_CMP0091 = "NEW"
 CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
+
+# GGML_* variables reach CMake the same way. By default ggml compiles for the CPU of the machine that builds it: a
+# release built on a runner with AVX-512 died with an illegal instruction (0xc000001d) on every PC without it, as soon
+# as dictation loaded its model. Off, ggml targets AVX2, FMA, F16C and BMI2.
+GGML_NATIVE = "OFF"
