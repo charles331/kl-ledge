@@ -27,6 +27,12 @@ pub const EVENT_LEVEL: &str = "ledge://voice-level";
 pub const EVENT_PARTIAL: &str = "ledge://voice-partial";
 pub const EVENT_FINAL: &str = "ledge://voice-final";
 pub const EVENT_DOWNLOAD: &str = "ledge://voice-download";
+/// Settings' meter reopened by a change of microphone: `{ "refusal": null }` when it hears, else the text `meter()` refuses with.
+pub const EVENT_METER: &str = "ledge://voice-meter";
+/// What a meter refused with when the microphone exists but did not open; the detail follows it.
+const MIC_ERROR: &str = "mic-error";
+/// Past this size the log starts over, so it never grows without end.
+const LOG_MAX: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -191,6 +197,9 @@ struct Inner {
     /// for it so their events never mix.
     finishing: Option<u64>,
     meter: Option<Box<dyn Mic>>,
+    /// Settings asked for the meter and did not turn it off since: set even when the microphone failed to open, so a
+    /// change of microphone tries again. `meter` is only whether one is open now.
+    meter_wanted: bool,
     download: Option<Download>,
     /// Whether a download thread is still running, cancelled ones included: only one writes to the models at a time.
     download_alive: Option<Arc<AtomicBool>>,
@@ -207,6 +216,8 @@ pub struct Voice {
     finished: Condvar,
     /// One model load at a time.
     loading: Mutex<()>,
+    /// Where microphone failures are written with Windows' own words, which the page has no room to show.
+    log: Option<PathBuf>,
 }
 
 /// Tauri's managed state.
@@ -218,12 +229,11 @@ impl VoiceState {
         let emit: Emit = Arc::new(move |event, payload| {
             let _ = app.emit(event, payload);
         });
-        VoiceState(Arc::new(Voice::new(
-            real_backend(),
-            emit,
-            ledge_voice::models_dir(),
-            ledge_voice::download,
-        )))
+        let dir = ledge_voice::models_dir();
+        let mut voice = Voice::new(real_backend(), emit, dir.clone(), ledge_voice::download);
+        // `%LOCALAPPDATA%\Ledge\voice.log`, beside the models folder.
+        voice.log = dir.parent().map(|d| d.join("voice.log"));
+        VoiceState(Arc::new(voice))
     }
 }
 
@@ -266,6 +276,59 @@ impl Voice {
             inner: Mutex::new(Inner::default()),
             finished: Condvar::new(),
             loading: Mutex::new(()),
+            log: None,
+        }
+    }
+
+    /// Appends one line to the log, best effort: a log that cannot be written never stops dictation.
+    fn log_line(&self, line: &str) {
+        use std::io::Write;
+        let Some(path) = &self.log else { return };
+        let fresh = std::fs::metadata(path).is_ok_and(|m| m.len() > LOG_MAX);
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(!fresh)
+            .truncate(fresh)
+            .open(path);
+        if let Ok(mut f) = file {
+            let at = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let _ = writeln!(f, "{at} {line}");
+        }
+    }
+
+    /// Writes why the microphone did not open, with the device asked for and the ones Windows lists.
+    fn log_mic(&self, what: &str, device: Option<&str>, e: &MicError, devices: &[DeviceInfo]) {
+        let listed: Vec<String> = devices
+            .iter()
+            .map(|d| format!("{} [{}]", d.name, d.id))
+            .collect();
+        self.log_line(&format!(
+            "{what}: microphone {} did not open: {e:?}; devices: {}",
+            device.unwrap_or("default"),
+            if listed.is_empty() {
+                "none".to_string()
+            } else {
+                listed.join(", ")
+            }
+        ));
+    }
+
+    /// The meter's refusal for a microphone that did not open. « No microphone » only when there is truly none to open:
+    /// Windows lists no input, or the one chosen is not among them. A device that exists and failed is an open error,
+    /// with its detail, never « no microphone ».
+    fn meter_refusal(e: MicError, device: Option<&str>, devices: &[DeviceInfo]) -> String {
+        let missing =
+            devices.is_empty() || device.is_some_and(|id| !devices.iter().any(|d| d.id == id));
+        match e {
+            MicError::Blocked => "mic-blocked".into(),
+            MicError::NoDevice if missing => "no-device".into(),
+            MicError::NoDevice => format!("{MIC_ERROR}: the microphone is not available"),
+            MicError::Other(_) if missing => "no-device".into(),
+            MicError::Other(d) => format!("{MIC_ERROR}: {d}"),
         }
     }
 
@@ -333,16 +396,18 @@ impl Voice {
             .unwrap_or_default()
     }
 
-    /// Takes the page's settings; a meter that is open follows a change of microphone.
+    /// Takes the page's settings. While Settings wants the meter, a change of microphone opens the new one, whether the
+    /// old one was open or had failed, and says how that went (`EVENT_METER`): the page learns only once this config is in.
     pub fn configure(&self, config: VoiceConfig) {
         let reopen = {
             let mut i = self.inner.lock().unwrap();
             let moved = i.config.as_ref().map(|c| &c.device_id) != Some(&config.device_id);
             i.config = Some(config);
-            moved && i.meter.is_some()
+            moved && i.meter_wanted && i.enabled && i.session.is_none()
         };
         if reopen {
-            let _ = self.meter(true);
+            let refusal = self.meter(true).err();
+            (self.emit)(EVENT_METER, json!({ "refusal": refusal }));
         }
     }
 
@@ -506,6 +571,12 @@ impl Voice {
             Ok(mic) => mic,
             Err(e) => {
                 drop(i);
+                self.log_mic(
+                    "dictation",
+                    config.device_id.as_deref(),
+                    &e,
+                    &backend.devices(),
+                );
                 self.fail_mic(e);
                 return None;
             }
@@ -665,6 +736,7 @@ impl Voice {
     pub fn meter(&self, on: bool) -> Result<(), String> {
         let mut i = self.inner.lock().unwrap();
         if !on {
+            i.meter_wanted = false;
             let meter = i.meter.take();
             drop(i);
             drop(meter);
@@ -673,6 +745,7 @@ impl Voice {
         if !i.enabled {
             return Err("dictation is off".into());
         }
+        i.meter_wanted = true;
         if i.session.is_some() {
             return Ok(());
         }
@@ -687,8 +760,12 @@ impl Voice {
                 i.meter = Some(mic);
                 Ok(())
             }
-            Err(MicError::Blocked) => Err("mic-blocked".into()),
-            Err(_) => Err("no-device".into()),
+            Err(e) => {
+                drop(i);
+                let devices = backend.devices();
+                self.log_mic("meter", device.as_deref(), &e, &devices);
+                Err(Self::meter_refusal(e, device.as_deref(), &devices))
+            }
         }
     }
 
@@ -1141,6 +1218,12 @@ mod tests {
         pass_delay: Mutex<Duration>,
         /// Model files whose load fails, as a corrupt file of the right size would.
         broken: Mutex<Vec<PathBuf>>,
+        /// Devices that refuse to open, by id (`None`: the default input), and why.
+        refuse: Mutex<Vec<(Option<String>, MicError)>>,
+        /// What Windows lists as inputs.
+        inputs: Mutex<Vec<DeviceInfo>>,
+        /// The device each open asked for.
+        asked: Mutex<Vec<Option<String>>>,
     }
 
     impl Backend for Fake {
@@ -1156,10 +1239,21 @@ mod tests {
         }
         fn capture(
             &self,
-            _: Option<&str>,
+            device: Option<&str>,
             _: OnLevel,
             keep_audio: bool,
         ) -> Result<Box<dyn Mic>, MicError> {
+            let device = device.map(str::to_string);
+            self.asked.lock().unwrap().push(device.clone());
+            if let Some((_, e)) = self
+                .refuse
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(d, _)| *d == device)
+            {
+                return Err(e.clone());
+            }
             let mic = FakeMic {
                 buffer: Arc::new(Mutex::new(if keep_audio {
                     vec![0.1; ledge_voice::SAMPLE_RATE]
@@ -1176,7 +1270,7 @@ mod tests {
             Ok(Box::new(mic))
         }
         fn devices(&self) -> Vec<DeviceInfo> {
-            vec![]
+            self.inputs.lock().unwrap().clone()
         }
     }
 
@@ -1374,6 +1468,139 @@ mod tests {
             .iter()
             .any(|(e, _)| *e == EVENT_FINAL));
         assert_eq!(r.voice.meter(true), Err("dictation is off".into()));
+    }
+
+    fn input(id: &str, name: &str) -> DeviceInfo {
+        DeviceInfo {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+
+    fn with_device(model: ModelId, device: Option<&str>) -> VoiceConfig {
+        VoiceConfig {
+            device_id: device.map(str::to_string),
+            ..config(model)
+        }
+    }
+
+    const JABRA: &str = "wasapi:{0.0.1.00000000}.{jabra}";
+
+    #[test]
+    fn choosing_another_microphone_after_a_failed_meter_opens_it_and_says_so() {
+        let r = rig("meter-retry", true, no_download);
+        r.on(ModelId::Small);
+        *r.fake.inputs.lock().unwrap() = vec![input(JABRA, "Headset Microphone (2- Jabra EVO)")];
+        r.fake
+            .refuse
+            .lock()
+            .unwrap()
+            .push((None, MicError::NoDevice));
+        // The default input is gone while the headset is listed: that is not « no microphone ».
+        assert_eq!(
+            r.voice.meter(true),
+            Err("mic-error: the microphone is not available".into())
+        );
+        assert!(r.voice.inner.lock().unwrap().meter.is_none());
+        r.voice.configure(with_device(ModelId::Small, Some(JABRA)));
+        assert_eq!(
+            r.fake
+                .asked
+                .lock()
+                .unwrap()
+                .last()
+                .cloned()
+                .flatten()
+                .as_deref(),
+            Some(JABRA)
+        );
+        assert!(r.voice.inner.lock().unwrap().meter.is_some());
+        assert!(r.has(EVENT_METER, &json!({ "refusal": null })));
+    }
+
+    #[test]
+    fn a_change_of_microphone_that_fails_reaches_the_page_too() {
+        let r = rig("meter-moved", true, no_download);
+        r.on(ModelId::Small);
+        *r.fake.inputs.lock().unwrap() = vec![input(JABRA, "Jabra")];
+        assert_eq!(r.voice.meter(true), Ok(()));
+        r.fake.refuse.lock().unwrap().push((
+            Some(JABRA.into()),
+            MicError::Other("AUDCLNT_E_DEVICE_IN_USE".into()),
+        ));
+        r.voice.configure(with_device(ModelId::Small, Some(JABRA)));
+        assert!(r.has(
+            EVENT_METER,
+            &json!({ "refusal": "mic-error: AUDCLNT_E_DEVICE_IN_USE" })
+        ));
+    }
+
+    #[test]
+    fn a_meter_turned_off_is_not_reopened_by_a_change_of_microphone() {
+        let r = rig("meter-off", true, no_download);
+        r.on(ModelId::Small);
+        assert_eq!(r.voice.meter(true), Ok(()));
+        assert_eq!(r.voice.meter(false), Ok(()));
+        let opened = r.fake.asked.lock().unwrap().len();
+        r.voice.configure(with_device(ModelId::Small, Some(JABRA)));
+        assert_eq!(r.fake.asked.lock().unwrap().len(), opened);
+        assert!(!r.has(EVENT_METER, &json!({})));
+        // The same microphone again opens nothing either.
+        assert_eq!(r.voice.meter(true), Ok(()));
+        let opened = r.fake.asked.lock().unwrap().len();
+        r.voice.configure(with_device(ModelId::Small, Some(JABRA)));
+        assert_eq!(r.fake.asked.lock().unwrap().len(), opened);
+    }
+
+    #[test]
+    fn no_microphone_is_said_only_when_there_is_none() {
+        let none: Vec<DeviceInfo> = vec![];
+        let listed = vec![input(JABRA, "Jabra")];
+        let refusal = Voice::meter_refusal;
+        assert_eq!(refusal(MicError::NoDevice, None, &none), "no-device");
+        assert_eq!(
+            refusal(MicError::Other("x".into()), None, &none),
+            "no-device"
+        );
+        assert_eq!(
+            refusal(MicError::NoDevice, Some("wasapi:{gone}"), &listed),
+            "no-device"
+        );
+        assert_eq!(
+            refusal(MicError::Other("format".into()), Some(JABRA), &listed),
+            "mic-error: format"
+        );
+        assert_eq!(
+            refusal(MicError::Other("format".into()), None, &listed),
+            "mic-error: format"
+        );
+        assert_eq!(
+            refusal(MicError::Blocked, Some(JABRA), &listed),
+            "mic-blocked"
+        );
+    }
+
+    #[test]
+    fn a_microphone_that_does_not_open_is_written_to_the_log() {
+        let mut r = rig("mic-log", true, no_download);
+        let log = r.dir.join("voice.log");
+        Arc::get_mut(&mut r.voice).unwrap().log = Some(log.clone());
+        r.on(ModelId::Small);
+        *r.fake.inputs.lock().unwrap() = vec![input(JABRA, "Jabra")];
+        r.voice.configure(with_device(ModelId::Small, Some(JABRA)));
+        r.fake.refuse.lock().unwrap().push((
+            Some(JABRA.into()),
+            MicError::Other("unsupported sample format i24".into()),
+        ));
+        r.voice.start();
+        r.wait_for(
+            EVENT_STATE,
+            json!({ "phase": "error", "error": "no-device", "detail": "unsupported sample format i24" }),
+        );
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert!(text.contains("dictation: microphone wasapi:{0.0.1.00000000}.{jabra} did not open"));
+        assert!(text.contains("unsupported sample format i24"));
+        assert!(text.contains("Jabra ["));
     }
 
     #[test]
