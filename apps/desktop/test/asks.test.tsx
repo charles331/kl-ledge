@@ -1,17 +1,18 @@
+import { useEffect, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { OpenRigAsksAllView } from '@ledge/fleet/openrigAsks';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
-import type { HumanAsk, HumanChannel, OpenRigAnswered, Session } from '@ledge/protocol';
+import type { HumanAnswer, HumanAsk, OpenRigAnswered, Session } from '@ledge/protocol';
 import { LangProvider } from '../src/i18n/lang';
-import { RigRequests } from '../src/ide/rigs/RigRequests';
-import { endOf } from '../src/asks/model';
+import { AskCard, AskDone } from '../src/asks/AskCard';
+import { DONE_MS, endOf, sessionOfAsk, whoOf } from '../src/asks/model';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-/** docs/mockups/ledge-human-operator-ab-lot1.html: what OpenRig's rigs ask the person, answered on its card; since #40 the cards live
- *  in the Rigs view's « Demandes » (ide/rigs/RigRequests.tsx). */
+/** docs/mockups/ledge-human-operator-ab-lot1.html: what OpenRig's rigs ask the person, answered on its card (asks/AskCard.tsx).
+ *  Since #194 the cards live in the Missions board's drawer (ide/openrig/missions/Drawer.tsx); these tests render one card at a
+ *  time, as the former « Demandes » block did: its session through sessionOfAsk, its machine's label, its end (AskDone) for 1.5 s. */
 const NOW = new Date().toISOString();
 const ask = (o: Partial<HumanAsk> = {}): HumanAsk => ({
   id: 'qitem-1', kind: 'decision', alert: false, priority: 'routine',
@@ -21,22 +22,42 @@ const ask = (o: Partial<HumanAsk> = {}): HumanAsk => ({
   createdAt: NOW, updatedAt: NOW, ...o
 });
 const BIX: Session = fakeSession('bix', { name: 'Bix', cwd: '/w/ledge', state: 'idle', rig: { seat: 'pilot-lead@ledge-dev', name: 'ledge-dev', role: 'pilot.lead' } });
-const ready: HumanChannel = { state: 'ready', person: { address: 'ledge@external', name: 'Ledge' }, slack: false };
 const answered = (o: Partial<OpenRigAnswered> = {}): OpenRigAnswered => ({ type: 'openrig.answered', requestId: 'r', qitemId: 'qitem-1', ok: true, outcome: 'answered', ...o });
 
-type Answer = (qitemId: string, a: Parameters<OpenRigAsksAllView['answer']>[2]) => Promise<OpenRigAnswered>;
-/** One machine's « À toi » as the view of every machine carries it (the Desktop follows them all). */
-const allOf = (v: { channel: HumanChannel | null; asks: readonly HumanAsk[]; partial: boolean; answer: Answer }, machine = 'local'): OpenRigAsksAllView => ({
-  asks: v.asks.map(a => ({ ...a, machineId: machine })), machines: { [machine]: { channel: v.channel, asks: v.asks, partial: v.partial, truncated: false } },
-  partial: v.partial, answer: (_m, q, a) => v.answer(q, a), refresh: vi.fn()
-});
-const WSL = { machine: 'local', labelOf: () => 'WSL' };
+type Answer = (qitemId: string, a: HumanAnswer) => Promise<OpenRigAnswered>;
 
-function mount(asks: HumanAsk[], o: { partial?: boolean; channel?: HumanChannel | null; answer?: Answer; sessions?: Session[]; lang?: 'fr' | 'en'; onSource?: (a: HumanAsk, p: string) => void } = {}) {
+/** One card as its host renders it: the card, then its one-line end for DONE_MS, then nothing. */
+function Card({ ask, sessions, machine = 'local', label, answer, onSource }: {
+  ask: HumanAsk; sessions: readonly Session[]; machine?: string; label?: string; answer: Answer; onSource?: (path: string) => void;
+}) {
+  const [end, setEnd] = useState<'sent' | 'already' | null>(null);
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (!end) return;
+    const t = setTimeout(() => setGone(true), DONE_MS);
+    return () => clearTimeout(t);
+  }, [end]);
+  const session = sessionOfAsk(ask, sessions, machine);
+  if (gone) return null;
+  const who = whoOf(ask, session);
+  return (
+    <div className="ask-col">
+      {end ? <AskDone end={end} name={who.name} role={who.role} />
+        : <AskCard ask={ask} session={session} answer={answer} onDone={setEnd} {...(label ? { machine: label } : {})} {...(onSource ? { onSource } : {})} />}
+    </div>
+  );
+}
+
+function mount(asks: HumanAsk[], o: { answer?: Answer; sessions?: Session[]; lang?: 'fr' | 'en'; machine?: string; label?: string; onSource?: (a: HumanAsk, p: string) => void } = {}) {
   const answer = o.answer ?? vi.fn(async () => answered());
-  const one = { channel: o.channel === undefined ? ready : o.channel, asks, partial: o.partial ?? false, answer };
-  const r = render(<LangProvider lang={o.lang ?? 'fr'}><RigRequests view={allOf(one)} focus={null} sessions={o.sessions ?? [BIX]} {...WSL} {...(o.onSource ? { sourceOf: (x: HumanAsk) => (p: string) => o.onSource!(x, p) } : {})} /></LangProvider>);
-  const rerender = (next: HumanAsk[]) => r.rerender(<LangProvider lang={o.lang ?? 'fr'}><RigRequests view={allOf({ ...one, asks: next })} focus={null} sessions={o.sessions ?? [BIX]} {...WSL} /></LangProvider>);
+  const tree = (list: HumanAsk[]) => (
+    <LangProvider lang={o.lang ?? 'fr'}>
+      {list.map(a => <Card key={a.id} ask={a} sessions={o.sessions ?? [BIX]} answer={answer}
+        {...(o.machine ? { machine: o.machine } : {})} {...(o.label ? { label: o.label } : {})} {...(o.onSource ? { onSource: (p: string) => o.onSource!(a, p) } : {})} />)}
+    </LangProvider>
+  );
+  const r = render(tree(asks));
+  const rerender = (next: HumanAsk[]) => r.rerender(tree(next));
   return { answer, rerender };
 }
 
@@ -57,7 +78,6 @@ describe('a decision card', () => {
     const answer = vi.fn(() => new Promise<OpenRigAnswered>(r => { resolve = r; }));
     mount([ask()], { answer });
     const card = screen.getByRole('article', { name: 'Écran de réglage : un modèle pour tout ?' });
-    expect(within(screen.getByRole('region', { name: 'Demandes' })).getByRole('article')).toBe(card);
     expect(card).toHaveTextContent('ledge-dev· Bixpilotdécision');
     expect(card).toHaveTextContent('Lu prépare Réglages › Ledge.');
     const rec = within(card).getByRole('button', { name: 'Un seul modèle · recommandé' });
@@ -146,7 +166,7 @@ describe('a decision card', () => {
 
   it('priority: « urgent », « critique », nothing for routine', () => {
     mount([ask({ id: 'a', priority: 'critical' }), ask({ id: 'b', priority: 'urgent' }), ask({ id: 'c' })]);
-    const pills = [...document.querySelectorAll('.ide-rigs-req-card')].map(c => c.querySelector('.ask-pill-urgent')?.textContent ?? null);
+    const pills = [...document.querySelectorAll('.ask-col')].map(c => c.querySelector('.ask-pill-urgent')?.textContent ?? null);
     expect(pills).toEqual(['critique', 'urgent', null]);
   });
 });
@@ -154,7 +174,7 @@ describe('a decision card', () => {
 describe('questions and news', () => {
   it('a row parked on the person: « en attente de vous » (#40: « vous » on Desktop), « Répondre… » asks what the seat should do, and sends resolve', async () => {
     const { answer } = mount([ask({ kind: 'parked', questions: [] })]);
-    const card = within(screen.getByRole('region', { name: 'Demandes' })).getByRole('article');
+    const card = screen.getByRole('article');
     expect(card).toHaveTextContent('en attente de vous');
     await userEvent.click(within(card).getByRole('button', { name: 'Répondre…' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Ce que Bix doit faire…' }), 'Garde la carte');
@@ -173,7 +193,7 @@ describe('questions and news', () => {
 
   it('a piece of news: Nouvelles, compact, « Vu » sends seen', async () => {
     const { answer } = mount([ask({ kind: 'update', questions: [], summary: 'Maquette rendue' })]);
-    const card = within(screen.getByRole('region', { name: 'Demandes' })).getByRole('article', { name: 'Maquette rendue' });
+    const card = screen.getByRole('article', { name: 'Maquette rendue' });
     expect(card).toHaveTextContent('nouvelle');
     await userEvent.click(within(card).getByRole('button', { name: 'Vu' }));
     expect(answer).toHaveBeenCalledWith('qitem-1', { kind: 'seen' });
@@ -181,42 +201,9 @@ describe('questions and news', () => {
 
   it('English', () => {
     mount([ask({ kind: 'update', questions: [] }), ask({ id: 'b' })], { lang: 'en' });
-    expect(screen.getByRole('region', { name: 'Requests' })).toHaveTextContent('update');
+    expect(screen.getAllByRole('article')[0]).toHaveTextContent('update');
     expect(screen.getByRole('button', { name: 'Un seul modèle · recommended' })).toHaveAttribute('title', 'Recommended by Bix');
     expect(screen.getByRole('button', { name: 'Answer another way…' })).toBeInTheDocument();
-  });
-});
-
-describe('the channel’s banners (no button at lot 1)', () => {
-  it.each([
-    ['no_person', undefined, 'Ledge n’est pas encore le canal humain d’OpenRig.Les rigs passent encore par Max, ou par le TUI du kernel. Leurs demandes n’arrivent pas ici.', 'err'],
-    ['no_default', 'rig human default ledge@external', 'OpenRig a plusieurs personnes, et aucune n’est désignée par défaut.Ses demandes n’arrivent donc pas ici. Pour en désigner une :rig human default ledge@external', 'err'],
-    ['openrig_stopped', undefined, 'OpenRig est arrêté : les rigs ne peuvent pas vous écrire.Les sessions de vos projets passent toujours par ici.', 'warn'],
-    ['unreachable', 'connection refused on 127.0.0.1:7433', 'OpenRig ne répond pas.connection refused on 127.0.0.1:7433', 'warn'],
-    ['not_installed', undefined, 'OpenRig n’est pas installé sur WSL.Les sessions de vos projets passent toujours par ici.', '']
-  ] as const)('%s', (state, message, text, tone) => {
-    mount([], { channel: { state, person: null, slack: false, ...(message ? { message } : {}) } });
-    const banner = document.querySelector('.ask-banner')!;
-    expect(banner).toHaveTextContent(text);
-    if (tone) expect(banner).toHaveClass(`ask-banner-${tone}`); else expect(banner.className).toBe('ask-banner');
-    expect(within(banner as HTMLElement).queryByRole('button')).toBeNull();
-  });
-  it('ready and nothing asked: nothing at all', () => {
-    mount([]);
-    expect(document.querySelector('.ask-col')).toBeNull();
-  });
-});
-
-describe('a partial read (design-ux)', () => {
-  it('a failed read: one grey line atop the cards; none under a banner', () => {
-    mount([ask()], { partial: true });
-    const line = document.querySelector('.ide-rigs-req-partial')!;
-    expect(line).toHaveTextContent('Liste peut-être incomplète : OpenRig n’a pas répondu à la dernière lecture.');
-    expect(line.nextElementSibling).toHaveClass('ide-rigs-req-card');
-    expect(document.querySelectorAll('.ide-rigs-req-partial')).toHaveLength(1);
-    cleanup();
-    mount([], { partial: true, channel: { state: 'openrig_stopped', person: null, slack: false } });
-    expect(document.querySelector('.ide-rigs-req-partial')).toBeNull();
   });
 });
 
@@ -320,22 +307,24 @@ describe('review of 2f4cacdb (qitem-20261102211602-6b4204ae)', () => {
 
   it('P2: an HTML source, or one no session can open, is shown inert with its path as tooltip; a Markdown anchor opens the file', async () => {
     const opened = vi.fn();
-    const r1 = render(<LangProvider lang="fr"><RigRequests focus={null} view={allOf({ channel: ready, asks: [ask({ evidenceRef: 'docs/mockups/x.html' })], partial: false, answer: vi.fn() })} sessions={[BIX]} {...WSL} sourceOf={() => opened} /></LangProvider>);
+    const card = (a: HumanAsk, sessions: Session[], onSource?: (p: string) => void) =>
+      render(<LangProvider lang="fr"><Card ask={a} sessions={sessions} answer={vi.fn()} {...(onSource ? { onSource } : {})} /></LangProvider>);
+    const r1 = card(ask({ evidenceRef: 'docs/mockups/x.html' }), [BIX], opened);
     expect(screen.queryByRole('button', { name: 'docs/mockups/x.html' })).toBeNull();
     expect(screen.getByText('docs/mockups/x.html').closest('.ask-src-inert')).toHaveAttribute('title', 'docs/mockups/x.html');
     r1.unmount();
-    const r2 = render(<LangProvider lang="fr"><RigRequests focus={null} view={allOf({ channel: ready, asks: [ask({ evidenceRef: 'docs/vision/note.md#regles' })], partial: false, answer: vi.fn() })} sessions={[BIX]} {...WSL} sourceOf={() => opened} /></LangProvider>);
+    const r2 = card(ask({ evidenceRef: 'docs/vision/note.md#regles' }), [BIX], opened);
     await userEvent.click(screen.getByRole('button', { name: 'docs/vision/note.md#regles' }));
     expect(opened).toHaveBeenCalledWith('docs/vision/note.md');
     r2.unmount();
-    // No session follows the seat: nothing can open it.
-    render(<LangProvider lang="fr"><RigRequests focus={null} view={allOf({ channel: ready, asks: [ask({ evidenceRef: 'docs/vision/note.md' })], partial: false, answer: vi.fn() })} sessions={[]} {...WSL} sourceOf={() => null} /></LangProvider>);
+    // No session follows the seat: its host gives no opener, nothing can open it.
+    card(ask({ evidenceRef: 'docs/vision/note.md' }), []);
     expect(screen.queryByRole('button', { name: 'docs/vision/note.md' })).toBeNull();
   });
 
   it('P2: a Markdown link to a file in the body opens like the source', async () => {
     const opened = vi.fn();
-    render(<LangProvider lang="fr"><RigRequests focus={null} view={allOf({ channel: ready, asks: [ask({ body: 'Voir [la note](docs/vision/note.md).' })], partial: false, answer: vi.fn() })} sessions={[BIX]} {...WSL} sourceOf={() => opened} /></LangProvider>);
+    mount([ask({ body: 'Voir [la note](docs/vision/note.md).' })], { onSource: (_a, p) => opened(p) });
     await userEvent.click(screen.getByText('la note'));
     expect(opened).toHaveBeenCalledWith('docs/vision/note.md');
   });
@@ -383,66 +372,14 @@ describe('review of f382bce6: the asks are this computer’s, never a namesake s
   });
 });
 
-describe('the requests of every machine (docs/mockups/ledge-requests-all-machines.html)', () => {
-  const stopped: HumanChannel = { state: 'openrig_stopped', person: null, slack: false };
-  const LABELS: Record<string, string> = { local: 'Laptop', legion: 'Legion' };
-  const IDA = ask({ id: 'qitem-ida', priority: 'urgent', summary: 'Fusionner la PR #142 maintenant ?' });
-  const OTTO = ask({ id: 'qitem-otto', questions: [], summary: 'Je garde le proxy ?', from: { seat: 'dev-agent@tools', rig: 'tools', role: 'dev.agent' } });
-  const two = (o: { local?: HumanChannel; localAsks?: HumanAsk[]; legionPartial?: boolean; legionError?: 'offline' } = {}): OpenRigAsksAllView => ({
-    asks: [{ ...IDA, machineId: 'legion' }, ...(o.localAsks ?? []).map(a => ({ ...a, machineId: 'local' }))],
-    machines: {
-      local: { channel: o.local ?? stopped, asks: o.localAsks ?? [], partial: false, truncated: false },
-      legion: { channel: ready, asks: [IDA], partial: o.legionPartial === true, truncated: false, ...(o.legionError ? { error: o.legionError } : {}) }
-    },
-    partial: o.legionPartial === true || !!o.legionError, answer: vi.fn(async () => answered()), refresh: vi.fn()
-  });
-  const show = (view: OpenRigAsksAllView, machine: string) =>
-    render(<LangProvider lang="fr"><RigRequests view={view} focus={null} sessions={[]} machine={machine} labelOf={m => LABELS[m] ?? m} /></LangProvider>);
-
-  it('1 · Legion in the header: its OpenRig runs, no banner; the laptop’s stopped OpenRig says nothing; each card carries its machine', () => {
-    show(two(), 'legion');
-    expect(document.querySelector('.ask-banner')).toBeNull();
-    const card = screen.getByRole('article');
-    expect(card.querySelector('.ask-mach')).toHaveTextContent('Legion');
-  });
-
-  it('2 · the laptop in the header: its banner, naming it; legion’s requests stay below', () => {
-    show(two(), 'local');
-    expect(document.querySelector('[data-channel="openrig_stopped"]')).toHaveTextContent('OpenRig est arrêté sur Laptop : ses rigs ne peuvent pas vous écrire.Les demandes de vos autres machines arrivent toujours ici.');
+describe('the machine of a card (docs/mockups/ledge-requests-all-machines.html)', () => {
+  it('each card carries its machine’s label', () => {
+    mount([ask()], { machine: 'legion', label: 'Legion', sessions: [] });
     expect(screen.getByRole('article').querySelector('.ask-mach')).toHaveTextContent('Legion');
-  });
-
-  it('English', () => {
-    render(<LangProvider lang="en"><RigRequests view={two()} focus={null} sessions={[]} machine="local" labelOf={m => LABELS[m] ?? m} /></LangProvider>);
-    expect(document.querySelector('[data-channel="openrig_stopped"]')).toHaveTextContent('OpenRig is stopped on Laptop: its rigs cannot write to you.Requests from your other machines still arrive here.');
-  });
-
-  it('3 · requests on two machines: one list in the order given, the count of both, each card tagged; an answer goes to its card’s machine', async () => {
-    const view = two({ local: ready, localAsks: [OTTO] });
-    show(view, 'legion');
-    const cards = [...document.querySelectorAll('.ide-rigs-req-card')];
-    expect(cards.map(c => c.querySelector('.ask-mach')?.textContent)).toEqual(['Legion', 'Laptop']);
-    expect(document.querySelector('.ide-rigs-req-n')).toHaveTextContent('2');
-    await userEvent.click(screen.getByRole('button', { name: /Un seul modèle/ }));
-    expect(view.answer).toHaveBeenCalledWith('legion', 'qitem-ida', expect.objectContaining({ kind: 'choice' }));
-  });
-
-  it('a machine that does not answer: its requests stay, with the partial line; no banner unless it is the header’s', () => {
-    show(two({ local: ready, legionError: 'offline' }), 'local');
-    expect(document.querySelector('.ask-banner')).toBeNull();
-    expect(document.querySelector('.ide-rigs-req-partial')).not.toBeNull();
-    expect(screen.getByRole('article').querySelector('.ask-mach')).toHaveTextContent('Legion');
-  });
-
-  it('a machine not heard yet is no partial read: nothing shows before the first answers', () => {
-    const view: OpenRigAsksAllView = { asks: [], machines: {}, partial: true, answer: vi.fn(), refresh: vi.fn() };
-    const { container } = show(view, 'legion');
-    expect(container).toBeEmptyDOMElement();
   });
 
   it('a seat is matched on its own machine: a legion ask never takes a local namesake session', () => {
-    const local = { ...BIX, machineId: 'local' };
-    render(<LangProvider lang="fr"><RigRequests view={two()} focus={null} sessions={[local]} machine="legion" labelOf={m => LABELS[m] ?? m} /></LangProvider>);
+    mount([ask()], { machine: 'legion', label: 'Legion', sessions: [{ ...BIX, machineId: 'local' }] });
     expect(screen.getByRole('article')).not.toHaveTextContent('Bix');
   });
 });

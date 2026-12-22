@@ -1877,7 +1877,8 @@ export const fr = {
       recent: 'Dernières commandes', seeAll: 'Tout voir',
       system: 'système', kernelSub: 'Le rig d’OpenRig lui-même', openRig: 'Ouvrir la vue Rig →', newSub: 'Depuis une spec, un rig vide ou avec l’operator',
       local: 'local', ssh: (alias: string) => `ssh · ${alias}`, notInstalled: 'non installé', rigs: (n: number) => `${n} ${n > 1 ? 'rigs' : 'rig'}`,
-      latency: (ms: number) => `${ms} ms`, measuring: '…', shown: 'affichée', show: 'Afficher', showLabel: (machine: string) => `Afficher ${machine}`,
+      latency: (ms: number) => `${ms} ms`, measuring: '…', shown: 'affichée', show: 'Afficher',
+      asksCount: (n: number) => plural(n, '1 demande', `${n} demandes`), waitingAsks: (n: number) => plural(n, '1 demande en attente de ta réponse', `${n} demandes en attente de ta réponse`), showLabel: (machine: string) => `Afficher ${machine}`,
       addNote: 'La machine affichée pilote l’explorateur Rigs, cette page et la fenêtre de lancement.',
       address: (port: number | undefined, pid: number | undefined) => [port !== undefined ? `127.0.0.1:${port}` : '', pid !== undefined ? `pid ${pid}` : ''].filter(Boolean).join(' · '),
       onStart: 'Au démarrage', relaunch: 'Relancer les rigs qui tournaient', noKernel: 'Démarrer sans le kernel',
@@ -1963,10 +1964,16 @@ export const fr = {
           no_coordinator: 'aucun coordinateur pour recevoir la demande', no_lead: 'cette mission n’a pas de tête d’équipe'
         } as Record<string, string>,
         dialog: {
-          title: 'Nouvelle demande', want: 'Ce que tu veux', project: 'Projet', branch: 'Branche de départ', mission: 'Mission', newMission: 'Nouvelle mission',
-          target: 'Pour qui', coordinator: 'Ledge choisit l’équipe', seat: 'Un siège précis…', doneWhen: 'Fini quand', urgency: 'Urgence et réveils',
-          routine: 'Normale', urgent: 'Urgente', askBeforeTeam: 'Me demander avant de lancer une équipe',
-          from: 'part de', to: 'vers', cancel: 'Annuler', send: 'Envoyer', sending: 'Envoi…'
+          title: 'Nouvelle demande', want: 'Demande', wantPlaceholder: 'Décris ce que tu veux et cite le projet concerné.',
+          doneWhen: 'Résultat attendu', optional: 'facultatif', doneWhenPlaceholder: 'Ex. : l’export s’ouvre dans Excel et les tests passent',
+          mission: 'Mission', missionAuto: 'Ledge choisit : une mission existante ou une nouvelle',
+          missionHint: 'Une mission regroupe les tâches d’un même objectif. C’est une ligne du tableau.',
+          target: 'Confier à', coordinator: 'Ledge', coordinatorHint: 'Il choisit l’équipe et lui transmet la demande.',
+          team: 'L’équipe de la mission', teamHint: (mission: string) => `Le responsable de « ${mission} » la reçoit directement.`, teamFirst: 'Choisis d’abord une mission existante.',
+          seat: 'Un agent précis', seatHint: 'Il reçoit la demande directement, sans passer par Ledge.', seatLabel: 'Agent', noSeat: 'Aucun agent démarré',
+          urgency: 'Urgence', routine: 'Normale', urgent: 'Urgente', askBeforeTeam: 'Me demander avant de lancer une équipe',
+          sentTo: 'Envoyée à', sentToLead: (mission: string) => `Envoyée au responsable de « ${mission} »`,
+          cancel: 'Annuler', send: 'Envoyer', sending: 'Envoi…'
         },
         gate: {
           title: 'Ledge comme passerelle',

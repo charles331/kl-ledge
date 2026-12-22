@@ -8,7 +8,7 @@ import { sessionOfSeat } from '../../../openrig/model';
 import { Card, useAge } from './Card';
 import { Drawer } from './Drawer';
 import { GateCard } from './GateCard';
-import { boardColumns, COLUMNS, lanesOf, seatName, urgencyFrom } from './model';
+import { boardColumns, COLUMNS, lanesOf, runningSeats, seatName, urgencyFrom } from './model';
 import { NewRequest } from './NewRequest';
 import '../../../styles/openrig-board.css';
 
@@ -117,7 +117,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
       </div>
       </div>
       {shown && <Drawer key={shown.id} client={client} machine={machine} card={shown} cards={all} asks={asks} laneTitle={titleOf(shown.mission ?? null)} answer={answer} onOpen={setOpen} onClose={() => setOpen(null)} />}
-      {asking && <NewRequest client={client} machine={machine} machineLabel={label} coordinator={coordinator?.seat ?? null} missions={missions} onClose={() => setAsking(false)} />}
+      {asking && <NewRequest client={client} machine={machine} machineLabel={label} coordinator={coordinator?.seat ?? null} missions={missions} seats={runningSeats(state)} onClose={() => setAsking(false)} />}
     </div>
   );
 }
