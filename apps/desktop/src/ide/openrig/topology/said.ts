@@ -11,6 +11,7 @@ export interface Said {
   /** In reading order. */ lines: string[];
   /** The gesture is over, or may be: the window no longer offers it. */ over: boolean;
   /** It is stopped: its restart is offered. */ restart: boolean;
+  /** Its conversation cannot be found: only starting it afresh brings it back. */ fresh?: boolean;
   /** Someone has to look at its terminal. */ terminal: boolean;
   /** Its list of tasks is no longer the one shown. */ relist?: boolean;
 }
@@ -105,5 +106,6 @@ export function saidOf(c: Copy, o: { name: string; label: string; held: number; 
   left();
   // A stop that left the agent running can be asked again; anything else perhaps done is not offered a second time.
   const over = a.stopped === true || reason === 'attention' || (maybe && !(ask.kind === 'stop' && a.stopped === false));
-  return { lines, over: over || down, restart: a.stopped === true || down, terminal: reason === 'attention' || reason === 'prompt_open', ...(relist ? { relist } : {}) };
+  const fresh = reason === 'no_conversation' && !maybe && ask.kind !== 'fresh';
+  return { lines, over: over || down, restart: !fresh && (a.stopped === true || down), ...(fresh ? { fresh } : {}), terminal: reason === 'attention' || reason === 'prompt_open', ...(relist ? { relist } : {}) };
 }

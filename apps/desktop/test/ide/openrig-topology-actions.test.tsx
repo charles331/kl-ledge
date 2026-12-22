@@ -740,10 +740,12 @@ describe('what came of it', () => {
     expect(said(now, { ok: false, reason: 'protected', stopped: false })!.lines).not.toContain('rien n’a bougé');
   });
   it('a restart that is refused while the agent runs does not say « toujours »', () => { expect(said({ kind: 'launch' }, { ok: false, reason: 'failed', stopped: false })!.lines).toBe('Le geste n’a pas abouti. Dev back tourne.'); });
-  it('a conversation that no longer exists is said, with the way out', () => {
-    expect(said({ kind: 'launch' }, { ok: false, reason: 'no_conversation', stopped: true })!.lines).toBe('Sa conversation n’existe plus : relance-le à neuf. Dev back est arrêté.');
-    expect(said(now, { ok: false, reason: 'no_conversation', stopped: true })!.lines).toBe('Sa conversation n’existe plus : relance-le à neuf. Dev back est arrêté. Le nouveau modèle est enregistré.');
-    expect(said({ kind: 'launch' }, { ok: false, reason: 'no_conversation' })!.lines).toBe('Sa conversation n’existe plus : relance-le à neuf. OpenRig ne dit pas si Dev back tourne.');
+  it('a conversation that cannot be found is said, with the only way out', () => {
+    expect(said({ kind: 'launch' }, { ok: false, reason: 'no_conversation', stopped: true })).toMatchObject({ fresh: true, restart: false });
+    expect(said({ kind: 'launch' }, { ok: false, reason: 'no_snapshot', stopped: true })!.fresh).toBeUndefined();
+    expect(said({ kind: 'launch' }, { ok: false, reason: 'no_conversation', stopped: true })!.lines).toBe('Sa conversation est introuvable. Dev back est arrêté.');
+    expect(said(now, { ok: false, reason: 'no_conversation', stopped: true })!.lines).toBe('Sa conversation est introuvable. Dev back est arrêté. Le nouveau modèle est enregistré.');
+    expect(said({ kind: 'launch' }, { ok: false, reason: 'no_conversation' })!.lines).toBe('Sa conversation est introuvable. OpenRig ne dit pas si Dev back tourne.');
   });
   it('a new conversation is said on a failure too, unless it was asked for', () => {
     for (const ask of [now, { kind: 'launch' }] as SeatAsk[]) expect(said(ask, { ok: false, reason: 'attention', conversation: 'new' })!.lines).toContain('Dev back est reparti sur une nouvelle conversation.');

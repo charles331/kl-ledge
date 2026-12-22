@@ -6,6 +6,8 @@ import { useOpenRig } from '@ledge/fleet/openrig';
 import type { OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 import { COORDINATOR_SEAT, type ClientMessage, type HumanAsk, type MapSeat, type MapTask, type MapTeam, type OpenRigMap, type OpenRigState, type SeatAnswer, type ServerMessage, type Session } from '@ledge/protocol';
+import { en } from '../../src/i18n/en';
+import { fr } from '../../src/i18n/fr';
 import { LangProvider } from '../../src/i18n/lang';
 import { SCREEN_POLL_MS } from '../../src/ide/openrig/infra/input';
 import { DAEMON_PREFS_DEFAULT } from '../../src/ide/openrig/prefs';
@@ -14,6 +16,7 @@ import { linesOf, sceneOf } from '../../src/ide/openrig/topology/mapModel';
 import { Topology } from '../../src/ide/openrig/topology/Topology';
 import { OpenRigView } from '../../src/ide/openrig/OpenRigView';
 import { useRigConfirm } from '../../src/ide/rigs/RigConfirm';
+import { rigTab } from '../../src/workspace/store';
 import { TabPlaceContext } from '../../src/workspace/tabPlace';
 
 // OpenRig › Topologie (#164), against docs/mockups/ledge-openrig-screens-complete.html (`#topo-<state>`), in French.
@@ -241,7 +244,7 @@ describe('the panels', () => {
     expect(p.getByText('dev-back@ledge-dev')).toBeTruthy(); expect(p.getByText('Claude Code')).toBeTruthy();
     expect(p.getByText('Lâché depuis 40 min')).toBeTruthy(); expect(p.getByText('Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.')).toBeTruthy();
     expect(facts()).toEqual({ Activité: 'Lâché', Modèle: 'sonnet-5-5 · enregistré', Équipe: 'ledge-dev', Contexte: '82 %' });
-    expect(p.getByText('Lâchée')).toBeTruthy(); expect(p.getByText('mission « #164 »')).toBeTruthy();
+    expect(p.getByText('Lâchée')).toBeTruthy(); expect(p.getByText('mission #164')).toBeTruthy();
     await click('Réveiller');
     expect(f.sent.find(m => m.type === 'openrig.unblock')).toMatchObject({ gesture: 'wake', machineId: 'local', qitemId: 'x-proto', seat: BACK });
     const maps = f.maps();
@@ -624,5 +627,124 @@ describe('the lines', () => {
       expect(lines.length).toBeGreaterThan(rigs.length);
       for (const line of lines) for (const p of pieces(line.d)) for (const f of l.frames) expect(crosses(p, f.box), `${line.d} over ${f.rig}`).toBe(false);
     }
+  });
+});
+
+describe('the map in its room', () => {
+  /** jsdom lays nothing out: the sizes that a browser would give, the panel over the map included. */
+  const sized = (o: { body: number; canvas?: number; height: number }) => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('topo-canvas') && document.querySelector('.topo.open') ? o.canvas ?? o.body : o.body; });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => o.height);
+  };
+  const scale = (el: HTMLElement) => Number(/scale\((.*)\)/.exec(el.querySelector<HTMLElement>('.topo-map')!.style.transform)![1]);
+  /** Where a node is seen in the canvas, once scrolled. */
+  const seen = (el: HTMLElement, node: HTMLElement) => {
+    const k = scale(el), canvas = el.querySelector<HTMLElement>('.topo-canvas')!, px = (v: string) => parseFloat(v) * k;
+    const left = px(node.style.left) - canvas.scrollLeft, top = px(node.style.top) - canvas.scrollTop;
+    return { left, right: left + px(node.style.width), top, bottom: top + px(node.style.height) };
+  };
+  const you = () => screen.getByRole('button', { name: /^Toi/ });
+
+  it('etroit: two columns stay, and the selected agent is beside the panel, not under it', async () => {
+    sized({ body: 560, canvas: 264, height: 700 });
+    const { container } = await mount();
+    const tops = [DEV, STORY].map(rig => screen.getByRole('button', { name: new RegExp(`^${rig},`) }).parentElement!.style.top);
+    expect(tops[0]).toBe(tops[1]);
+    for (const name of [/^qa,/, /^Dev back,/, /^Relecteur,/]) {
+      await click(name);
+      const at = seen(container, screen.getByRole('button', { name }));
+      expect(at.left, String(name)).toBeGreaterThanOrEqual(0); expect(at.right, String(name)).toBeLessThanOrEqual(264);
+    }
+  });
+
+  it('fits the height as well as the width, with « Toi » over the legend', async () => {
+    sized({ body: 1200, height: 420 });
+    const { container } = await mount();
+    expect(scale(container)).toBeLessThan(1);
+    expect(seen(container, you()).bottom).toBeLessThanOrEqual(420 - 48);
+    await click('Agrandir'); await click('Ajuster');
+    expect(seen(container, you()).bottom).toBeLessThanOrEqual(420 - 48);
+  });
+
+  it('too tall for the smallest zoom, it opens and fits on « Toi », and reading again does not move it', async () => {
+    sized({ body: 1200, height: 200 });
+    const { container, f } = await mount();
+    const canvas = container.querySelector<HTMLElement>('.topo-canvas')!, inView = () => { const at = seen(container, you()); return at.top >= 0 && at.bottom <= 200 - 48; };
+    expect(scale(container)).toBe(0.4); expect(inView()).toBe(true);
+    canvas.scrollTop = 0;
+    await f.map({ map: map({ at: NOW + 1000 }) });
+    expect(canvas.scrollTop).toBe(0);
+    await click('Ajuster'); expect(inView()).toBe(true);
+  });
+});
+
+it('a mission is quoted when it has a title, not when it is a number', () => {
+  for (const c of [fr, en]) expect(c.ide.openrigPage.topology.mission('#164')).toBe('mission #164');
+  expect(fr.ide.openrigPage.topology.mission('Export CSV')).toBe('mission « Export CSV »');
+});
+
+it('two agents of one team without a Ledge session never share a name', async () => {
+  const same = team(DEV, [seat('pilot.lead', DEV), seat('dev.build', DEV), seat('dev.build-2', DEV), seat('qa.lead', DEV), seat('dev.qa', DEV), seat('review.codex', DEV)]);
+  await mount({ sessions: [session('s', 'qa', 'review-codex@ledge-dev')], map: map({ teams: [ledge(), same], tasks: [] }) });
+  for (const name of ['build', 'build-2', 'pilot.lead', 'qa.lead', 'dev.qa', 'qa']) {
+    const node = screen.getByRole('button', { name: `${name}, Disponible` });
+    expect(node.querySelector('b')!.textContent).toBe(name);
+  }
+  await click('build-2, Disponible');
+  expect(within(panel()).getByRole('heading', { name: 'build-2' })).toBeTruthy();
+});
+
+it('the coordinator, or the kernel in its place, opens its Rig tab, stopped too', async () => {
+  const kernel = team('kernel', [seat('operator.agent', 'kernel', { status: 'exited', stopped: true })], { status: 'stopped' });
+  for (const [o, name, rig] of [[{}, /^Ledge, coordinateur/, 'ledge'], [{ map: map({ teams: [kernel, dev()] }), state: state({ receiver: undefined } as Partial<OpenRigState>) }, /^Kernel/, 'kernel']] as const) {
+    const { onTab } = await mount(o);
+    await click(name); await click('Ouvrir l’onglet Rig', panel());
+    expect(onTab).toHaveBeenCalledWith(rigTab('local', rig));
+    cleanup();
+  }
+});
+
+describe('from the real trial', () => {
+  const running = (o: Partial<MapSeat>) => { const d = dev(); d.seats[3] = { ...d.seats[3]!, model: 'claude-opus-5-6', savedModel: 'claude-sonnet-5-6', ...o }; return map({ teams: [ledge(), d], tasks: [] }); };
+  it('the model an agent runs on, and the one saved for its next start', async () => {
+    await mount({ sessions: [], map: running({}) });
+    await click(/^back,/);
+    expect(facts().Modèle).toBe('opus-5-6 · au prochain démarrage : sonnet-5-6');
+    // What is changed is what is saved.
+    await click(/^Changer de modèle… *aujourd’hui opus-5-6/, panel());
+    expect((within(screen.getByRole('dialog')).getByRole('combobox') as HTMLSelectElement).value).toBe('claude-sonnet-5-6');
+  });
+  it('what its session runs on wins; once the saved one runs, it is said once', async () => {
+    const on = (model: string) => [session('s-back', 'Dev back', BACK, { model } as Partial<Session>)];
+    const { again } = await mount({ sessions: on('claude-haiku-5-5'), map: running({}) });
+    await click(/^Dev back,/);
+    expect(facts().Modèle).toBe('haiku-5-5 · au prochain démarrage : sonnet-5-6');
+    again({ sessions: on('claude-sonnet-5-6') });
+    expect(facts().Modèle).toBe('sonnet-5-6');
+  });
+
+  it.each([['no_conversation', true], ['no_snapshot', false]] as const)('a restart refused with %s: starting afresh offered, %s', async (reason, fresh) => {
+    const { f } = await mount({ sessions: [], map: running({ stopped: true, status: 'exited', savedModel: undefined }) });
+    await click(/^back, Arrêté/); await click('Redémarrer ce siège');
+    await f.answer({ ok: false, reason, stopped: true });
+    const p = within(panel());
+    expect(p.queryByRole('button', { name: 'Relancer à neuf…' }) !== null).toBe(fresh);
+    expect(p.queryByRole('button', { name: 'Redémarrer ce siège' }) !== null).toBe(!fresh);
+    if (!fresh) return;
+    expect(p.getByRole('alert').textContent).toBe('Sa conversation est introuvable. back est arrêté.');
+    await click('Relancer à neuf…', panel());
+    const dialog = screen.getByRole('dialog', { name: 'Relancer back à neuf ?' }), asked = f.seatAsks().length;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Relancer à neuf' }));
+    expect(f.seatAsks().slice(asked).map(a => [a.seat, a.ask])).toEqual([[BACK, { kind: 'fresh', recap: true }]]);
+  });
+
+  it('refused in a gesture’s window, it leads to the same one', async () => {
+    const { f } = await mount({ sessions: [], map: running({}) });
+    await click(/^back,/); await click(/^Changer de modèle…/);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: /Tout de suite/ }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Changer' }));
+    await f.answer({ ok: false, reason: 'no_conversation', stopped: true });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Relancer à neuf…' }));
+    expect(screen.getByRole('dialog', { name: 'Relancer back à neuf ?' })).toBeTruthy();
   });
 });

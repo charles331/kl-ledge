@@ -9,6 +9,13 @@ import { useNames } from './words';
 export type Subject = { kind: 'seat' | 'rig' | 'link'; id: string } | { kind: 'you' };
 export const same = (a: Subject | null, b: Subject): boolean => a !== null && a.kind === b.kind && (a as { id?: string }).id === (b as { id?: string }).id;
 
+/** Where the map draws it; null for what has no box, or none now. */
+export function boxOf(l: MapLayout, s: Subject, coordinator: string | undefined): Box | null {
+  if (s.kind === 'you') return l.you;
+  if (s.kind === 'rig') return l.frames.find(f => f.rig === s.id)?.box ?? null;
+  return s.id === coordinator ? l.coordinator : l.frames.flatMap(f => f.seats).find(x => x.seat === s.id)?.box ?? null;
+}
+
 export const Dot = ({ act }: { act: Act }): JSX.Element => <i className={`topo-dot ${act}`} aria-hidden="true" />;
 
 const at = (b: Box) => ({ left: b.x, top: b.y, width: b.w, height: b.h });

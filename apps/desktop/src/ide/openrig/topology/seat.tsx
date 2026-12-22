@@ -17,7 +17,7 @@ export interface TopoSeat {
   /** The full session name (`dev-back@ledge-dev`): two teams may have a seat of the same short name. */ seat: string;
   /** As the map shows it. */ name: string;
   runtime: string;
-  /** The model OpenRig has saved for it, when it says one. */ model: string | null;
+  /** The model OpenRig has saved for its next start, when it says one. */ model: string | null;
   /** The one its spec gives. */ specModel?: string | null;
   /** OpenRig did not start this agent, and refuses to stop it. */ adopted?: boolean;
   /** Its open tasks as the map read them; a stop reads them again. */ held: readonly { id: string; title: string }[];
@@ -33,6 +33,7 @@ export interface SeatProps {
   /** A gesture was answered, whatever the answer: the map is to be read again. Followed by `onClose` when there is nothing more to say. */
   onDone(answer: SeatResult): void;
   /** « Ouvrir son terminal ». */ onTerminal(): void;
+  /** Opens the window « Relancer à neuf » in place of this one. */ onFresh?(): void;
 }
 
 /** What makes a window another one: its state never passes from one machine or one seat to the next. */
@@ -110,7 +111,7 @@ const runningKey = (a: SeatAsk) => (a.kind === 'model' ? a.when : a.kind === 'fr
  *  the gesture is over. */
 export function GestureFoot({ p, g, action, also, more }: { p: SeatProps; g: Gesture; action: ReactNode; /** A last sentence for what came of it. */ also?: string | undefined; /** Another failure to say with this one. */ more?: ReactNode }): JSX.Element {
   const { t } = useI18n();
-  const c = t.ide.openrigPage.topology.seat;
+  const page = t.ide.openrigPage.topology, c = page.seat;
   return (
     <>
       {g.running && <p role="status">{c.running[runningKey(g.running)]}</p>}
@@ -118,6 +119,7 @@ export function GestureFoot({ p, g, action, also, more }: { p: SeatProps; g: Ges
       <div className="inf-dlg-f">
         {g.said?.terminal && <Button variant="primary" onClick={p.onTerminal}>{c.terminal}</Button>}
         {g.said?.restart && <Button variant="primary" onClick={() => void g.go({ kind: 'launch' })}>{c.restart}</Button>}
+        {g.said?.fresh && p.onFresh && <Button variant="primary" onClick={p.onFresh}>{page.fresh}</Button>}
         {!g.over && action}
         {/* Closing does not take back what runs. */}
         <Button onClick={p.onClose}>{g.over || g.running ? t.close : c.cancel}</Button>

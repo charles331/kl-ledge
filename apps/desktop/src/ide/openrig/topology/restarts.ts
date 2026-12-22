@@ -50,7 +50,7 @@ export function useRestarts(client: DaemonClient, machine: string, label: string
     const h = held.get(keyOf(machine, seat.seat));
     const said = h?.answer ? saidOf(t.ide.openrigPage, { name: seat.name, label, held: seat.held.length, down: true }, { kind: 'launch' }, h.answer) : null;
     // Perhaps started: not offered a second time before the panel is opened again.
-    return { running: h?.running === true, said: said && { ...said, ok: h!.answer!.ok }, offered: !said?.over || said.restart };
+    return { running: h?.running === true, said: said && { ...said, ok: h!.answer!.ok }, offered: !said?.fresh && (!said?.over || said.restart) };
   };
   const forget = useCallback((seat: string) => { const key = keyOf(machine, seat); if (now.current.get(key)?.answer) put(key, null); }, [machine, put]);
   const watch = useCallback((seat: string) => {

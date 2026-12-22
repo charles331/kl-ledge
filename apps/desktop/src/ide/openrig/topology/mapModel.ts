@@ -13,8 +13,8 @@ export type Act = 'work' | 'idle' | 'held' | 'parked' | 'ask' | 'bg' | 'off' | '
 
 export interface SceneSeat {
   /** The full session name. */ seat: string; rig: string; /** Its team's `id`. */ team: string;
-  /** Its Ledge session's name, else its role's. */ name: string; /** `dev.back` */ role: string;
-  runtime: string; /** The one OpenRig has saved. */ model?: string; act: Act; session?: Session;
+  /** Its Ledge session's name, else its role's; no other agent of its team has it. */ name: string; /** `dev.back` */ role: string;
+  runtime: string; /** The one saved for its next start, or the one it runs on when `savedModel` is another. */ model?: string; savedModel?: string; act: Act; session?: Session;
   /** Its open tasks, those it has begun first. */ tasks: MapTask[];
 }
 export interface SceneTeam { /** Its name, made unique: OpenRig may keep a stopped rig of the same name. */ id: string; rig: string; stopped: boolean; seats: SceneSeat[]; delegates: { from: string; to: string }[] }
@@ -76,6 +76,13 @@ function coordinating(map: OpenRigMap, state: OpenRigState | null): { team: MapT
   return kernel && seat ? { team: kernel, seat } : null;
 }
 
+/** The agents of a team by name: their Ledge session's, else the shortest of `build`, `build-2` and `dev.build` that no other one has. */
+function namesOf(team: MapTeam, named: (seat: string) => Session | undefined): Map<string, string> {
+  const forms = (s: MapSeat): string[] => { const own = named(s.seat)?.name; return own !== undefined ? [own] : [roleLabel(team.rig, s.name), ...(team.rig === KERNEL_RIG ? [] : [s.name.slice(s.name.indexOf('.') + 1)]), s.name]; };
+  const all = team.seats.map(s => ({ seat: s.seat, forms: forms(s) }));
+  return new Map(all.map(({ seat, forms: mine }) => [seat, mine.find((f, i) => !all.some(o => o.seat !== seat && o.forms[Math.min(i, o.forms.length - 1)] === f)) ?? mine.at(-1)!]));
+}
+
 export function sceneOf({ map, state, sessions, asks: human, machine, away = false }: SceneInput): Scene {
   const stale = map.stale === true;
   const holder = coordinating(map, state);
@@ -100,12 +107,12 @@ export function sceneOf({ map, state, sessions, asks: human, machine, away = fal
   }
 
   const seats = new Map<string, SceneSeat>();
-  const seatOf = (team: MapTeam, id: string, s: MapSeat): SceneSeat => {
+  const seatOf = (team: MapTeam, id: string, s: MapSeat, name: string): SceneSeat => {
     const session = live(s.seat);
     const held = map.tasks.filter(t => t.to === s.seat);
     const tasks = [...held.filter(t => t.state === 'in-progress'), ...held.filter(t => t.state !== 'in-progress')];
     const seat: SceneSeat = {
-      seat: s.seat, rig: team.rig, team: id, name: named(s.seat)?.name ?? roleLabel(team.rig, s.name), role: s.name, runtime: s.runtime, ...(s.model ? { model: s.model } : {}),
+      seat: s.seat, rig: team.rig, team: id, name, role: s.name, runtime: s.runtime, ...(s.model ? { model: s.model } : {}), ...(s.savedModel ? { savedModel: s.savedModel } : {}),
       act: actOf(s, { off: stale || team.status === 'stopped', away, session, tasks, asking: asked.some(a => a.seat === s.seat && a.blocks), permission: asked.some(a => a.seat === s.seat && a.kind === 'permission') }), ...(session ? { session } : {}), tasks
     };
     // OpenRig says that it needs someone, and nothing else says why.
@@ -117,7 +124,7 @@ export function sceneOf({ map, state, sessions, asks: human, machine, away = fal
   let coordinator: Scene['coordinator'] = null;
   for (const t of map.teams) {
     const id = teams.some(o => o.id === t.rig) ? `${t.rig} ${teams.length}` : t.rig;
-    const all = t.seats.map(s => seatOf(t, id, s));
+    const names = namesOf(t, named), all = t.seats.map(s => seatOf(t, id, s, names.get(s.seat)!));
     if (holder?.team === t) {
       const kernel = t.rig === KERNEL_RIG;
       // A plain terminal is no agent.

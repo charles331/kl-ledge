@@ -24,11 +24,11 @@ import { runningSeats } from '../missions/model';
 import { DAEMON, isAbout, prefAction, type DaemonPrefs } from '../prefs';
 import { CaptureDialog } from './Capture';
 import { FreshDialog } from './Fresh';
-import { layoutMap } from './layout';
+import { layoutMap, type Box } from './layout';
 import { Legend } from './Legend';
 import { LinkPanel } from './LinkPanel';
 import { inFlight, linesOf, mapOfState, sceneOf } from './mapModel';
-import { same, TeamMap, type Subject } from './Map';
+import { boxOf, same, TeamMap, type Subject } from './Map';
 import { ModelDialog } from './Model';
 import { RigPanel } from './RigPanel';
 import { useRestarts } from './restarts';
@@ -44,26 +44,29 @@ import '../../../styles/ide-openrig-topology.css';
 
 /** A team of more seats than this starts as one line. */
 const FOLD = 8;
-/** The map's scale when it fits (mockup), and by hand. */
-const FIT_MIN = 0.62, FIT_MAX = 1.15, ZOOM_MIN = 0.4, ZOOM_MAX = 2, ZOOM_STEP = 1.2;
+/** The map's scale: when it fits it grows no more than the mockup's, and shrinks as far as by hand. */
+const FIT_MAX = 1.15, ZOOM_MIN = 0.4, ZOOM_MAX = 2, ZOOM_STEP = 1.2;
+/** The room under the map that the legend and the zoom take (`.topo-canvas`), and what is left around what is brought into view. */
+const LEGEND_H = 48, AROUND = 12;
 /** A map older than this was left by an earlier visit. */
 const OLD_MS = 2 * SCREEN_POLL_MS;
 /** When each map came, by this computer's clock: its own `at` is its machine's. */
 const cameAt = new WeakMap<OpenRigMap, number>();
 const cameOf = (map: OpenRigMap): number => { const at = cameAt.get(map) ?? Date.now(); cameAt.set(map, at); return at; };
 
-/** An element's width, followed; `none` until it is laid out. */
-function useWidth(ref: RefObject<HTMLElement | null>, on: boolean, none: number): number {
-  const [width, setWidth] = useState(0);
+/** An element's size, followed; 0 until it is laid out. */
+function useSize(ref: RefObject<HTMLElement | null>, on: boolean): { width: number; height: number } {
+  const [width, setWidth] = useState(0), [height, setHeight] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!on || !el) return;
-    setWidth(el.clientWidth);
-    const seen = new ResizeObserver(() => setWidth(el.clientWidth));
+    const read = () => { setWidth(el.clientWidth); setHeight(el.clientHeight); };
+    read();
+    const seen = new ResizeObserver(read);
     seen.observe(el);
     return () => seen.disconnect();
   }, [ref, on]);
-  return width || none;
+  return { width, height };
 }
 
 /** The side panel: it closes on Escape and by its button, and gives the focus back to what opened it when it had it. */
@@ -91,7 +94,7 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   const when = useWhen();
   const [, choose] = useRigsMachine(machines);
   const shown = machines.find(m => m.id === machine), label = shown?.label ?? machine;
-  const root = useRef<HTMLDivElement>(null), canvas = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null), canvas = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null), around = useRef<HTMLDivElement>(null);
   const onScreen = useOnScreen(root), inFront = useTabPlace()?.visible !== false;
   const absent = view.state?.installed === false && shown?.ready === true;
   const asking = shown && onScreen && !absent ? machine : null;
@@ -121,7 +124,7 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   const [win, setWin] = useState<{ kind: SeatWindow; machine: string; seat: TopoSeat; doc: Document } | null>(null);
   const [requesting, setRequesting] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
-  useEffect(() => { setPicked(null); setOpen(new Set()); setZoom(null); setWin(null); setRequesting(false); }, [machine]);
+  useEffect(() => { setPicked(null); setOpen(new Set()); refit(); setWin(null); setRequesting(false); }, [machine]);
   useEffect(() => { if (!inFront) { setWin(null); setRequesting(false); } }, [inFront]);
 
   const there = (s: Subject | null): Subject | null => {
@@ -134,10 +137,11 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   useEffect(() => { if (picked && scene && !subject) setPicked(null); }, [picked, scene, subject]);
 
   const drawn = scene !== null && scene.teams.length > 0;
-  const wide = useWidth(body, drawn, 1000), room = useWidth(canvas, drawn, 1000);
+  // Not the canvas: a narrow page's panel covers a part of it, and the map keeps its scale there.
+  const wide = useSize(body, drawn).width || 1000, room = useSize(around, drawn);
   const layout = useMemo(() => (scene && drawn ? layoutMap(scene.layout, { width: wide, fold: FOLD, open }) : null), [scene, drawn, wide, open]);
   const lines = useMemo(() => (scene && layout ? linesOf(scene, layout, flows) : []), [scene, layout, flows]);
-  const fit = layout ? Math.min(FIT_MAX, Math.max(FIT_MIN, (room - 12) / layout.width)) : 1, scale = zoom ?? fit;
+  const fit = layout ? Math.min(FIT_MAX, Math.max(ZOOM_MIN, Math.min(((room.width || 1000) - 12) / layout.width, room.height ? (room.height - LEGEND_H) / layout.height : FIT_MAX))) : 1, scale = zoom ?? fit;
   /** The point of the map in the middle of the view, to be put back there once the map is drawn at its new scale. */
   const middle = useRef<{ x: number; y: number } | null>(null);
   const by = (factor: number) => {
@@ -152,6 +156,27 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
     el.scrollLeft = at.x * scale + size.offsetLeft - el.clientWidth / 2;
     el.scrollTop = at.y * scale + size.offsetTop - el.clientHeight / 2;
   }, [scale]);
+
+  const bring = (b: Box) => {
+    const el = canvas.current, size = el?.firstElementChild as HTMLElement | null | undefined;
+    if (!el || !size) return;
+    // The start wins over the end, for a frame larger than the view.
+    const along = (from: number, length: number, at: number, view: number) => Math.min(from - AROUND, Math.max(at, from + length + AROUND - view));
+    el.scrollLeft = along(b.x * scale + size.offsetLeft, b.w * scale, el.scrollLeft, el.clientWidth);
+    el.scrollTop = along(b.y * scale + size.offsetTop, b.h * scale, el.scrollTop, el.clientHeight - LEGEND_H);
+  };
+  /** Counts what puts the whole map back in the view; `toYou` until it is done, for a map that does not fit whole. */
+  const [fits, setFits] = useState(0);
+  const toYou = useRef(true);
+  const refit = () => { toYou.current = true; setZoom(null); setFits(n => n + 1); };
+  const shownKey = subject ? `${subject.kind} ${subject.kind === 'you' ? '' : subject.id}` : '';
+  // Not at each reading of the map: the person may have scrolled since. What is selected wins, a panel being about it.
+  useLayoutEffect(() => {
+    if (!layout || !room.height) return;
+    if (toYou.current) { toYou.current = false; bring(layout.you); }
+    const box = subject && boxOf(layout, subject, scene?.coordinator?.seat.seat);
+    if (box) bring(box);
+  }, [fits, fit, shownKey, room.height > 0, drawn]);
 
   const pick = (s: Subject, e: MouseEvent<HTMLElement>) => {
     opener.current = e.currentTarget;
@@ -201,7 +226,7 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   const dialog = (): ReactNode => {
     if (!win || !scene || win.machine !== machine || !inFront) return null;
     // Closed during a gesture, its answer is lost: the map says what came of it.
-    const props: SeatProps = { client, machine, label, seat: win.seat, doc: win.doc, onClose: () => { setWin(null); read.reload(); }, onDone: () => { restarts.forget(win.seat.seat); read.reload(); }, onTerminal: () => onTerminal(win.seat.seat) };
+    const props: SeatProps = { client, machine, label, seat: win.seat, doc: win.doc, onClose: () => { setWin(null); read.reload(); }, onDone: () => { restarts.forget(win.seat.seat); read.reload(); }, onTerminal: () => onTerminal(win.seat.seat), onFresh: () => setWin({ ...win, kind: 'fresh' }) };
     const co = scene.coordinator;
     switch (win.kind) {
       case 'capture': return <CaptureDialog {...props} />;
@@ -222,7 +247,7 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
           : !drawn ? <div className="inf-empty"><b>{c.empty}</b><p>{c.emptyText}</p><button type="button" className="ide-orp-btn pri" disabled={!live} onClick={() => onLaunch(machine)}>{c.launch}</button></div>
           : (
             <div ref={body} className={subject ? 'topo open' : 'topo'} onKeyDown={e => { if (e.key === 'Escape' && subject && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); setPicked(null); } }}>
-              <div className="topo-room">
+              <div ref={around} className="topo-room">
                 <div ref={canvas} className={live ? 'topo-canvas' : 'topo-canvas last'} tabIndex={-1}>
                   {layout && <TeamMap scene={scene} layout={layout} lines={lines} label={label} scale={scale} selected={subject} up={live} you={scene.asks.length ? 'ask' : stopped ? 'off' : away || !known ? 'unknown' : 'idle'} onPick={pick} />}
                 </div>
@@ -230,7 +255,7 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
                 <div className="topo-zoom">
                   <button type="button" className="ide-orp-btn" aria-label={c.zoomOut} title={c.zoomOut} disabled={scale <= ZOOM_MIN} onClick={() => by(1 / ZOOM_STEP)}>−</button>
                   <button type="button" className="ide-orp-btn" aria-label={c.zoomIn} title={c.zoomIn} disabled={scale >= ZOOM_MAX} onClick={() => by(ZOOM_STEP)}>+</button>
-                  <button type="button" className="ide-orp-btn" onClick={() => setZoom(null)}>{c.fit}</button>
+                  <button type="button" className="ide-orp-btn" onClick={refit}>{c.fit}</button>
                 </div>
               </div>
               {subject && <Side label={sideLabel()} focus={byKey} onClose={() => setPicked(null)} back={() => (opener.current?.isConnected ? opener.current : canvas.current)}>{panel()}</Side>}

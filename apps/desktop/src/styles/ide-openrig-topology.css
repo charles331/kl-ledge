@@ -143,10 +143,11 @@ path.topo-ask { stroke: var(--primary); stroke-dasharray: 4 4; }
 .ide-orp button.topo-it:hover:not(:disabled) { border-color: var(--input); }
 .ide-orp button.topo-it:disabled { opacity: .5; }
 .topo-it small { display: block; font-size: 12px; color: var(--muted-foreground); }
-/* No room for the map and its panel side by side (`layoutMap` has one column then): the panel comes over the map. */
+/* No room for the map and its panel side by side: the panel comes over the map, which scrolls in what is left of it. */
 @container (max-width: 700px) {
   .topo.open { grid-template-columns: minmax(0, 1fr); }
   .topo-side { position: absolute; top: 0; right: 0; bottom: 0; width: 296px; max-width: 100%; box-shadow: -16px 0 40px rgb(0 0 0 / .35); }
+  .topo.open .topo-canvas { right: min(296px, 100%); }
   .ide-orp .topo-close { display: block; }
   .topo-name { padding-right: 40px; }
 }

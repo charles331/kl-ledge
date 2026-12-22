@@ -12,8 +12,9 @@ const FRAME_W = 2 * SEAT_W + COL_GAP + 2 * PAD, FOLDED_H = 62, FRAME_GAP = 14;
 const TITLE_H = 30, HEAD_GAP = 14, ROW_GAP = 12;
 /** The machine's zone starts at `ZONE_X`, `ZONE_Y` and holds the frames `ZONE_PAD` inside it, with `MARGIN` left after it. */
 const ZONE_X = 8, ZONE_Y = 18, ZONE_PAD = 14, MARGIN = 10;
-const COORDINATOR_Y = 38, FRAMES_Y = 120, YOU_GAP = 56, FOOT = 48;
-const NARROW = 700;
+const COORDINATOR_Y = 38, FRAMES_Y = 120, YOU_GAP = 56, FOOT = 10;
+/** Under this, the two columns of frames would be too small to read. */
+const NARROW = 424;
 
 /** The seat that delegates and is not delegated to, else the first one, so that a cycle or a team without links still has a head. */
 export function headOf(team: LayoutTeam): string | null {

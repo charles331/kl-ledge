@@ -4,6 +4,7 @@ import { askSeat } from '@ledge/fleet/openrigSeat';
 import type { MapTask } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import { newestCommand, restingWithWork } from '../../../session/background';
+import { rigTab } from '../../../workspace/store';
 import { useErrorText } from '../missions/ReplyField';
 import { runtimeName } from '../sections/Coordination';
 import { Dot } from './Map';
@@ -47,7 +48,8 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
     return () => { here = false; };
   }, [client, machine, seat.seat, asks]);
 
-  const topo: TopoSeat = { seat: seat.seat, name, runtime: seat.runtime, model: seat.model ?? null, ...(adopted !== undefined ? { adopted } : {}), held: seat.tasks.map(x => ({ id: x.id, title: x.title })) };
+  const saved = seat.savedModel ?? seat.model;
+  const topo: TopoSeat = { seat: seat.seat, name, runtime: seat.runtime, model: saved ?? null, ...(adopted !== undefined ? { adopted } : {}), held: seat.tasks.map(x => ({ id: x.id, title: x.title })) };
   const props = (doc?: Document): SeatProps => ({ client, machine, label: p.label, seat: topo, ...(doc ? { doc } : {}), onClose: () => setWriting(false), onDone: () => { restarts.forget(seat.seat); p.reload(); }, onTerminal: () => onTerminal(seat.seat) });
   const doWake = async (task: MapTask) => {
     setWake({ task: task.id, busy: true });
@@ -94,7 +96,8 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
     return null;
   };
 
-  const running = session?.model, model = running ? short(running) : seat.model ? c.savedModel(short(seat.model)) : c.seat.model.unset;
+  const running = session?.model ?? (seat.savedModel && !off ? seat.model : undefined), next = seat.savedModel && running && short(seat.savedModel) !== short(running) ? short(seat.savedModel) : null;
+  const model = running ? short(running) : saved ? c.savedModel(short(saved)) : c.seat.model.unset;
   const used = session?.context ? Math.round(session.context.used / session.context.window * 100) : null;
   const gesture = (kind: SeatWindow, text: string, note: string, refused = false) => (
     <button type="button" className="topo-it" disabled={!p.live || refused} onClick={e => onWindow(kind, topo, e.currentTarget.ownerDocument)}>{text}<small>{note}</small></button>
@@ -112,16 +115,18 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
       </div>
       {writing && !off && p.live && <WriteField {...props()} onRequest={onRequest} />}
       <Facts rows={[
-        [c.activity, c.act[act]], ...(plain ? [] : [[c.model, model] as const]), [c.team, seat.rig],
+        [c.activity, c.act[act]], ...(plain ? [] : [[c.model, next ? c.modelNext(model, next) : model] as const]), [c.team, seat.rig],
         [c.context, used === null || off ? '—' : <>{used} %<span className={`topo-ctx${used > 80 ? ' high' : ''}`}><i style={{ width: `${Math.min(100, used)}%` }} /></span></>]
       ]} />
       <div><h5>{c.work}</h5>{seat.tasks.length ? <TaskList p={p} tasks={seat.tasks} /> : <p className="topo-mut">{p.known ? c.noWork : page.infra.unread}</p>}</div>
+      {co && <div className="topo-row"><button type="button" className="ide-orp-btn" onClick={() => p.onTab(rigTab(machine, seat.rig))}>{c.openRig}</button></div>}
       {!co && !plain && team && <div>
         <h5>{c.manage}</h5>
         {restart.running && <p className="topo-mut" role="status">{c.seat.running.launch}</p>}
         {restart.said && <p className={restart.said.ok ? 'topo-mut' : 'topo-bad'} role={restart.said.ok ? 'status' : 'alert'}>{restart.said.lines.join(' ')}</p>}
+        {off && restart.said?.fresh && <button type="button" className="topo-it" disabled={!p.live} onClick={e => onWindow('fresh', topo, e.currentTarget.ownerDocument)}>{c.fresh}</button>}
         {off ? (team.stopped ? <RigPower p={p} rig={seat.rig} labels={[['start', c.startRig]]} /> : p.live && !restart.running && restart.offered && <button type="button" className="topo-it" onClick={() => restarts.go(topo)}>{c.seat.restart}</button>) : <>
-          {gesture('model', c.changeModel, running || !seat.model ? c.today(running ? model : c.seat.model.unset) : model)}
+          {gesture('model', c.changeModel, running || !saved ? c.today(running ? model : c.seat.model.unset) : model)}
           {gesture('fresh', c.fresh, c.freshNote, adopted)}
           {gesture('stop', c.stop, !p.known || seat.tasks.length ? c.stopNote : c.stopNone, adopted)}
           {adopted && <p className="topo-warn">{c.seat.said.adopted}</p>}

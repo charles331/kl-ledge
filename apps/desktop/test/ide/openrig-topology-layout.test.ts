@@ -14,7 +14,7 @@ describe('layoutMap', () => {
     expect(map.coordinator).toEqual({ x: 275, y: 38, w: 112, h: 46 });
     expect(map.frames.map(f => f.box)).toEqual([{ x: 22, y: 120, w: 302, h: 205 }, { x: 338, y: 120, w: 302, h: 147 }]);
     expect(map.you).toEqual({ x: 275, y: 381, w: 112, h: 46 });
-    expect({ width: map.width, height: map.height }).toEqual({ width: 664, height: 475 });
+    expect({ width: map.width, height: map.height }).toEqual({ width: 664, height: 437 });
   });
 
   it('puts the head centred on its own line, the others in two columns under it', () => {
@@ -39,12 +39,12 @@ describe('layoutMap', () => {
     expect(layoutMap([team('a', 1)], wide).frames[0]!.box.h).toBe(87);
   });
 
-  it('has one column under 700 px', () => {
+  it('keeps two columns down to the width where they are still read, then one', () => {
     const teams = [team('a', 3), team('b', 3)];
-    const narrow = layoutMap(teams, { width: 699, fold: 8 });
+    const narrow = layoutMap(teams, { width: 423, fold: 8 });
     expect(narrow.frames.map(f => [f.box.x, f.box.y])).toEqual([[22, 120], [22, 281]]);
     expect(narrow.width).toBe(348);
-    expect(layoutMap(teams, { width: 700, fold: 8 }).frames.map(f => f.box.y)).toEqual([120, 120]);
+    for (const width of [424, 560]) expect(layoutMap(teams, { width, fold: 8 }).frames.map(f => f.box.y), String(width)).toEqual([120, 120]);
   });
 
   it('starts a row under the tallest team of the row above', () => {
