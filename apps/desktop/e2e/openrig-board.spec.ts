@@ -679,7 +679,9 @@ for (const theme of ['dark', 'light'] as const) {
     const list = board(page).getByRole('list', { name: 'Tâches archivées' });
     await expect(list.getByRole('listitem')).toHaveCount(10);
     await expect(board(page).getByText('10 tâches sorties de Livré')).toBeVisible();
-    await expect(list.locator('.orb-arch-day h4').first()).toHaveText(/^Hier/);
+    // The youngest one ended 27 hours ago: that is yesterday, except in the first three hours of a day.
+    const [ended, yesterday] = [new Date(Date.now() - 27 * 3_600_000), new Date(Date.now() - 24 * 3_600_000)];
+    await expect(list.locator('.orb-arch-day h4').first()).toHaveText(ended.getDate() === yesterday.getDate() ? /^Hier/ : /^\S+ \d+ \S+/);
     await expect(board(page).getByRole('combobox', { name: 'Archiver après' })).toHaveValue('1d');
     await shot(page, page.locator('.ide-orp-main'), `archive-${theme}`);
     // The board's search filters the archive.
