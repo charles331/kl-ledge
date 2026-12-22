@@ -217,6 +217,8 @@ export interface OpenRig {
   peek?(): OpenRigState | undefined;
   /** `noPaths`: the result's `commands` without the PC's paths (`showRigCommandWithoutPaths`), for a phone. */
   act(action: OpenRigAction, opts?: { noPaths?: boolean }): Promise<ActResult>;
+  /** Runs `work` under the lock of `act`: null, and nothing run, while an action runs. Optional only for older tests' doubles. */
+  exclusive?<T>(work: () => Promise<T>): Promise<T | null>;
   /** The machine's rig specs (the kernel's left out). */
   specs(): Promise<{ specs: RigSpec[]; error?: string }>;
   /** Checks (`plan`) or launches a rig from a spec, composed when the counts, harnesses or models change. */
@@ -517,6 +519,15 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if (args[0] === 'start' && !deps.daemon && deps.run) return run(args, timeoutMs);
     if (args[0] === 'start') { const up = await daemon.start([]); if (up.code !== 0) return up; }
     return run(args, timeoutMs);
+  }
+
+  async function exclusive<T>(work: () => Promise<T>): Promise<T | null> {
+    if (acting) return null;
+    acting = true;
+    try { return await work(); } finally {
+      acting = false;
+      forget();
+    }
   }
 
   /** What an action may have changed is read again. */
@@ -994,7 +1005,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if (!r.ok) log(`openrig: coordinator role not written (${r.error})`);
     return r;
   };
-  return { state, peek, act, specs, launch, reseat, roles, role, roleFile, duplicateRole, writeRole, row, graph, snapshots, permissions, queue, closed, routing };
+  return { state, peek, act, exclusive, specs, launch, reseat, roles, role, roleFile, duplicateRole, writeRole, row, graph, snapshots, permissions, queue, closed, routing };
 }
 
 /** A seat's permissions from `rig seat status <session> --json` (`permissions.effective.{effectiveMode, source, launchPosture}`,
