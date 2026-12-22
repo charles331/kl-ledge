@@ -11,16 +11,17 @@ function peer() {
   const client: DaemonClient = { connect() {}, close() {}, send(m) { sent.push(m); }, status: () => status, onMessage(fn) { onMsg = fn; return () => {}; }, onStatus(fn) { onSt = fn; return () => {}; } };
   return { client, sent, set(s: DaemonStatus) { status = s; onSt(s); }, emit(m: ServerMessage) { onMsg(m); } };
 }
-const snap = (sshAlias?: string): ServerMessage => ({ type: 'snapshot', ...(sshAlias ? { sshAlias } : {}), sessions: [], recents: [], daemon: { version: '0.6.0', install: 'npm', systemd: true } });
+const snap = (sshAlias?: string, extra: { sshProjects?: boolean } = {}): ServerMessage => ({ type: 'snapshot', ...(sshAlias ? { sshAlias } : {}), sessions: [], recents: [], daemon: { version: '0.6.0', install: 'npm', systemd: true, ...extra } });
 const machinesMsg = (machines: Machines): ServerMessage => ({ type: 'machines', machines });
 const PAPER: Project = { id: 'paper', name: 'Paper', color: 'green', description: 'PDF', repos: [{ machine: 'local', path: '/home/c/paper', origin: 'github.com/c/paper' }] };
 const vmState: Projects = { projects: [PAPER], rules: [{ machine: 'local', path: '/home/c/tmp', project: 'paper' }], sessions: [{ machine: 'local', session: 's1', project: 'paper' }] };
 const sets = (p: { sent: unknown[] }) => p.sent.filter(m => (m as { type: string }).type === 'projects.set');
 
-function setup() {
+/** This PC's daemon carries projects over SSH (#185) unless `sshProjects: false`. */
+function setup({ sshProjects = true }: { sshProjects?: boolean } = {}) {
   const local = peer(), vm = peer();
   const api = createFleetClient([LOCAL_MACHINE], o => (o.url === LOCAL_MACHINE.url ? local.client : vm.client), { machinesFromDaemon: true });
-  api.connect(); local.set('open'); local.emit(snap());
+  api.connect(); local.set('open'); local.emit(snap(undefined, sshProjects ? { sshProjects: true } : {}));
   local.emit(machinesMsg([{ id: 'local', label: 'Local' }, { id: 'vm', label: 'VM', ssh: 'vm' }]));
   vm.set('open');
   return { api, local, vm };
@@ -51,6 +52,26 @@ describe('the fleet reads and writes the projects of other machines', () => {
     expect(api.fleet!.remoteProjects().get('vm')).toEqual({ status: 'outdated', projects: null });
     expect(() => api.fleet!.setRemoteProjects('vm', vmState)).toThrow(expect.objectContaining({ name: 'DaemonOutdated' }));
     expect(sets(vm)).toEqual([]);
+  });
+  it('blames this PC\'s daemon, not the machine, when this PC\'s daemon is from before #185 and the machine is reached over SSH', () => {
+    const { api, vm } = setup({ sshProjects: false });
+    vm.emit(snap('vm', { sshProjects: true })); vm.emit({ type: 'island', prefs: null });
+    expect(api.fleet!.remoteProjects().get('vm')).toEqual({ status: 'outdated', projects: null, outdated: 'local' });
+    expect(() => api.fleet!.setRemoteProjects('vm', vmState)).toThrow(expect.objectContaining({ name: 'DaemonOutdated', message: expect.stringContaining('local Ledge daemon') }));
+    expect(sets(vm)).toEqual([]);
+  });
+  it('names the rev of the projects a save was built on as `base` (#185), and sends none when it does not know them', () => {
+    const { api, local, vm } = setup();
+    vm.emit(snap('vm')); vm.emit({ type: 'projects', projects: vmState, rev: 'r1' });
+    const built = api.fleet!.remoteProjects().get('vm')!.projects!;
+    api.fleet!.setRemoteProjects('vm', built, { from: built });
+    api.fleet!.setRemoteProjects('vm', built);
+    api.fleet!.setRemoteProjects('vm', built, { from: { projects: [], rules: [] } });
+    expect(sets(vm).map(m => (m as { base?: string }).base)).toEqual(['r1', undefined, undefined]);
+    local.emit({ type: 'projects', projects: { projects: [], rules: [] }, rev: 'p1' });
+    const mine = api.fleet!.projects()!;
+    api.fleet!.setProjects(mine, { from: mine });
+    expect((sets(local).at(-1) as { base?: string }).base).toBe('p1');
   });
   it('keeps the last projects of a machine that went down, « offline », and drops a machine removed', () => {
     const { api, local, vm } = setup();

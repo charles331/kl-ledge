@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { WebSocket } from 'ws';
 import { PeerFrameSchema, SshAliasSchema, type PeerFrame, type PeerState } from '@ledge/protocol';
-import { MAX_FRAME, readFrames } from '../../transport/frames.js';
+import { MAX_FRAME, notAFrame, preamble, readFrames } from '../../transport/frames.js';
 import { log as daemonLog } from '../../log.js';
 
 /** One end of a link, whichever way it was opened: frames out, and closing it. */
@@ -44,7 +44,8 @@ export function attemptWithEnv(env: () => Promise<NodeJS.ProcessEnv>): (alias: s
  * One try at a declared machine: `ssh <alias> ledge bridge --peer`, `peer.hello` first. The first answer says what is
  * there: `peer.welcome` a daemon that takes links; `peer.refused` a bridge whose daemon cannot (too old, or not running);
  * a `snapshot` an older Ledge whose bridge ignores `--peer` (its `error` about the hello is passed over); ssh's own exit
- * 255 an unreachable machine; anything else, or nothing within `readyMs`, a broken link.
+ * 255 an unreachable machine; anything else, or nothing within `readyMs`, a broken link. What the login shell prints first (a
+ * profile's line) is passed over within `preamble`'s bounds; more than that is not Ledge.
  */
 export function attemptOutbound(alias: string, hello: Hello, h: AttemptHandlers, o: { spawn?: (args: string[]) => ChildProcessWithoutNullStreams; readyMs?: number; log?: (line: string) => void } = {}): { stop(): void } {
   const log = o.log ?? daemonLog;
@@ -80,8 +81,10 @@ export function attemptOutbound(alias: string, hello: Hello, h: AttemptHandlers,
     if (phase === 'waiting') fail({ state: code === 255 ? 'unreachable' : 'broken', detail: why });
     else close(why);
   });
+  const greeting = preamble();
   const off = readFrames(child.stdout, raw => {
     const type = (raw as { type?: unknown } | null)?.type;
+    if (phase === 'waiting' && notAFrame(raw)) { if (!greeting(JSON.stringify(raw))) fail({ state: 'broken', detail: 'not Ledge' }); return; }
     if (phase === 'waiting') {
       if (type === 'snapshot') { const v = (raw as { daemon?: { version?: unknown } }).daemon?.version; return fail({ state: 'old', ...(typeof v === 'string' ? { version: v.slice(0, 40) } : {}) }); }
       // An older bridge answers the hello it cannot read with an `error`, before or after its snapshot.
@@ -97,7 +100,7 @@ export function attemptOutbound(alias: string, hello: Hello, h: AttemptHandlers,
     const f = PeerFrameSchema.safeParse(raw);
     if (!f.success) { log(`peer ${alias}: frame dropped (${typeof type === 'string' ? type : '?'})`); return; }
     h.frame(f.data);
-  }, e => close(e.message), { onBadLine: () => { if (phase === 'waiting') fail({ state: 'broken', detail: 'not Ledge' }); } });
+  }, e => close(e.message), { onBadLine: line => { if (phase === 'waiting' && !greeting(line)) fail({ state: 'broken', detail: 'not Ledge' }); } });
   child.stdin.write(`${JSON.stringify(hello)}\n`);
   return { stop: () => { if (phase === 'waiting') { phase = 'done'; end(); } else close('stopped'); } };
 }

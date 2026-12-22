@@ -549,6 +549,88 @@ describe('the window of another machine\'s project (#160 follow-up, card 2)', ()
     expect(radios).toHaveLength(1);
     expect(radios[0]).toHaveAccessibleName(/^VM/);
   });
+
+  // #185 over SSH (docs/mockups/ledge-remote-projects-ssh-texts.md §2): a save that does not reach the VM says so, naming the
+  // machine at fault, and the form does not look saved.
+  async function edited(setProjects: () => void, extra: { livesOnOutdatedHere?: boolean; onMessage?: DaemonClient['onMessage'] } = {}) {
+    render(<LangProvider lang="en"><ProjectDialog edit="paper" projects={VM} sessions={[]} machines={machines} client={client} fleet={{ setProjects }} livesOn="VM" {...extra}
+      projectIdOf={() => null} onClose={vi.fn()} onSaved={vi.fn()} onDeleted={vi.fn()} /></LangProvider>);
+    const dialog = within(screen.getByRole('dialog', { name: /^Edit Paper/ }));
+    fireEvent.change(await dialog.findByRole('textbox', { name: /name/i }), { target: { value: 'Paper 2' } });
+    return dialog;
+  }
+
+  it.each([
+    ['DaemonOffline', false, 'VM is offline: nothing changed.'],
+    ['DaemonOutdated', false, 'VM’s Ledge is too old for its projects: update it.'],
+    ['DaemonOutdated', true, 'This PC’s Ledge is too old for VM’s projects: update it.']
+  ])('a save refused at once (%s, this PC too old: %s) names the machine at fault', async (error, here, said) => {
+    const onSaved = vi.fn();
+    const dialog = await edited(() => { throw named(error); }, { livesOnOutdatedHere: here });
+    fireEvent.click(dialog.getByRole('button', { name: /^Save/ }));
+    expect(dialog.getByRole('alert')).toHaveTextContent(said);
+    expect(dialog.getByRole('textbox', { name: /name/i })).toHaveValue('Paper 2');
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('a save the VM\'s daemon refuses, and one it never confirms: said, the values kept', async () => {
+    let listener: ((m: { type: string; request?: string; code?: string }) => void) | null = null;
+    const onMessage = ((fn: typeof listener) => { listener = fn; return () => { listener = null; }; }) as unknown as DaemonClient['onMessage'];
+    const setProjects = vi.fn();
+    const dialog = await edited(setProjects, { onMessage });
+    fireEvent.click(dialog.getByRole('button', { name: /^Save/ }));
+    expect(setProjects).toHaveBeenCalledTimes(1);
+    act(() => { listener!({ type: 'error', request: 'projects.set', code: 'invalid' }); });
+    expect(dialog.getByRole('alert')).toHaveTextContent('The daemon refused this project.');
+    // Sent again, and lost on the way: 8 s later the editor says it was not confirmed.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fireEvent.click(dialog.getByRole('button', { name: /^Save/ }));
+    expect(setProjects).toHaveBeenCalledTimes(2);
+    expect(dialog.queryByRole('alert')).toBeNull();
+    act(() => { vi.advanceTimersByTime(8000); });
+    expect(dialog.getByRole('alert')).toHaveTextContent('The daemon did not confirm the save.');
+    expect(dialog.getByRole('textbox', { name: /name/i })).toHaveValue('Paper 2');
+    vi.useRealTimers();
+  });
+
+  it('two editors at once: a save built on an older set is built again on the newer one, the other edit kept; stale twice is refused', async () => {
+    let listener: ((m: { type: string; request?: string; code?: string }) => void) | null = null;
+    const onMessage = ((fn: typeof listener) => { listener = fn; return () => { listener = null; }; }) as unknown as DaemonClient['onMessage'];
+    const setProjects = vi.fn();
+    const onSaved = vi.fn();
+    const dialogOf = (projects: Projects) => <LangProvider lang="en"><ProjectDialog edit="paper" projects={projects} sessions={[]} machines={machines} client={client}
+      fleet={{ setProjects }} livesOn="VM" onMessage={onMessage} projectIdOf={() => null} onClose={vi.fn()} onSaved={onSaved} onDeleted={vi.fn()} /></LangProvider>;
+    const { rerender } = render(dialogOf(VM));
+    const dialog = within(screen.getByRole('dialog', { name: /^Edit Paper/ }));
+    fireEvent.change(await dialog.findByRole('textbox', { name: /name/i }), { target: { value: 'Paper 2' } });
+    fireEvent.click(dialog.getByRole('button', { name: /^Save/ }));
+    expect(setProjects).toHaveBeenLastCalledWith(expect.anything(), { from: VM });
+    // Meanwhile the VM took another editor's project: its newer set comes first, then the refusal of this one.
+    const newer: Projects = { ...VM, projects: [...VM.projects, { id: 'notes', name: 'Notes', color: 'blue', description: '', repos: [{ machine: 'vm', path: '/home/c/notes' }] }] };
+    rerender(dialogOf(newer));
+    act(() => { listener!({ type: 'error', request: 'projects.set', code: 'stale' }); });
+    expect(setProjects).toHaveBeenCalledTimes(2);
+    const [again, opts] = setProjects.mock.calls[1]! as [Projects, { from: Projects }];
+    expect(opts.from).toBe(newer);
+    expect(again.projects.map(x => [x.id, x.name])).toEqual([['paper', 'Paper 2'], ['notes', 'Notes']]);
+    expect(dialog.queryByRole('alert')).toBeNull();
+    // The VM holds it: saved.
+    rerender(dialogOf(again));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+
+    // Stale once more after the rebuild: refused, no loop.
+    setProjects.mockClear();
+    const { rerender: rerender2 } = render(dialogOf(VM));
+    const second = within(screen.getAllByRole('dialog', { name: /^Edit Paper/ }).at(-1)!);
+    fireEvent.change(await second.findByRole('textbox', { name: /name/i }), { target: { value: 'Paper 3' } });
+    fireEvent.click(second.getByRole('button', { name: /^Save/ }));
+    rerender2(dialogOf(newer));
+    act(() => { listener!({ type: 'error', request: 'projects.set', code: 'stale' }); });
+    expect(setProjects).toHaveBeenCalledTimes(2);
+    act(() => { listener!({ type: 'error', request: 'projects.set', code: 'stale' }); });
+    expect(setProjects).toHaveBeenCalledTimes(2);
+    expect(second.getByRole('alert')).toHaveTextContent('The daemon refused this project.');
+  });
 });
 
 describe('the notice of a new project with its agents', () => {

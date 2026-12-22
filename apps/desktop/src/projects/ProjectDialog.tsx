@@ -19,13 +19,13 @@ export type EditorPhase = { kind: 'form' } | { kind: 'scan' } | { kind: 'proposa
  *  `startDeleting` (Settings › Projects' « Supprimer ») opens a project straight on that view, and its « Annuler » closes the dialog.
  *  `proposal` (lot 11): the pid of a proposal kept by rememberProposal, opened on its draft (a new project, or « Ajouter à » its
  *  target); a pid no longer known closes the dialog and `notify` says so. The editor names its phases (Ledge's scan, a proposal). */
-export function ProjectDialog({ edit, file, startDeleting, addFolder, proposal, projects, sessions, machines, client, fleet, projectIdOf, paused = false, notify, onClose, onSaved, onDeleted, livesOn, onMessage }: {
+export function ProjectDialog({ edit, file, startDeleting, addFolder, proposal, projects, sessions, machines, client, fleet, projectIdOf, paused = false, notify, onClose, onSaved, onDeleted, livesOn, livesOnOutdatedHere, onMessage }: {
   edit?: string; file?: string; startDeleting?: boolean; addFolder?: boolean; proposal?: string; projects: Projects | null; sessions: readonly Session[]; machines: readonly MachineState[];
   client: DaemonClient; fleet: Pick<Fleet, 'setProjects'>; projectIdOf(s: Session): string | null; paused?: boolean; notify?(text: string): void;
   onClose(): void; onSaved(id: string, created: boolean, filed: Session[]): void;
   onDeleted(id: string, name: string, moveTo: string | null, agents: number): void;
   /** A project of another machine's Ledge (#160 follow-up, card 2): `projects` and `fleet` are that machine's, `livesOn` its label. */
-  livesOn?: string; onMessage?: DaemonClient['onMessage'];
+  livesOn?: string; livesOnOutdatedHere?: boolean; onMessage?: DaemonClient['onMessage'];
 }): JSX.Element | null {
   const { t } = useI18n();
   const [opened] = useState((): { draft: ProjectDraft; proposal?: Proposal } | null => {
@@ -62,7 +62,7 @@ export function ProjectDialog({ edit, file, startDeleting, addFolder, proposal, 
     <Modal title={title} wide className="project-modal" onClose={onClose} tag={livesOn !== undefined && !deleting ? <ProjectMachineTag label={livesOn} /> : undefined}>
       <EditorPlace mode={initial.id !== undefined ? 'edit' : 'new'} initial={initial} proposal={opened?.proposal} projects={projects ?? NO_STATE} sessions={sessions} machines={machines}
         client={client} fleet={fleet} projectIdOf={projectIdOf} paused={paused} onPhase={setPhase} onClose={onClose} onSaved={onSaved}
-        addFolder={addFolder === true} livesOn={livesOn} onMessage={onMessage} deleting={edit !== undefined && deleting} onDeleting={leaveDeleting} onDeleted={onDeleted} />
+        addFolder={addFolder === true} livesOn={livesOn} livesOnOutdatedHere={livesOnOutdatedHere} onMessage={onMessage} deleting={edit !== undefined && deleting} onDeleting={leaveDeleting} onDeleted={onDeleted} />
     </Modal>
   );
 }

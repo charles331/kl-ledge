@@ -327,7 +327,7 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
 /** A second machine reached through the daemon's `/ssh/<alias>` relay. `close()` drops it and refuses new connections until `reopen()`,
  *  after which the fleet's own retry gets through. `threads`: what `session.thread` answers, by the machine's raw session id.
  *  `openrig` answers `openrig.status`; `asks` answers `openrig.asks` and ends every `openrig.answer` as answered, as `fakeDaemon` does. */
-export async function fakeRemote(page: Page, alias: string, initial: Session[], extras: { recents?: Recent[]; daemon?: DaemonInfo; threads?: Record<string, ThreadItem[]>; openrig?: OpenRigState; asks?: { channel: HumanChannel; asks: HumanAsk[] }; /** That machine's own projects (its folders `local`), sent after its snapshot; `projects.set` replaces them. */ projects?: Projects } = {}) {
+export async function fakeRemote(page: Page, alias: string, initial: Session[], extras: { recents?: Recent[]; daemon?: DaemonInfo; threads?: Record<string, ThreadItem[]>; openrig?: OpenRigState; asks?: { channel: HumanChannel; asks: HumanAsk[] }; /** That machine's own projects (its folders `local`), sent after its snapshot; `projects.set` replaces them. */ projects?: Projects; /** #185: its `projects.set` are lost on the way (never answered). */ dropSets?: boolean } = {}) {
   let sessions = initial;
   let projects = extras.projects;
   let daemon = extras.daemon;
@@ -344,7 +344,7 @@ export async function fakeRemote(page: Page, alias: string, initial: Session[], 
       try { parsed = JSON.parse(String(m)) as ClientMessage; } catch { return; }
       const msg = parsed;
       received.push(msg);
-      if (msg.type === 'projects.set' && projects) { projects = msg.projects; ws.send(JSON.stringify({ type: 'projects', projects })); }
+      if (msg.type === 'projects.set' && projects && !extras.dropSets) { projects = msg.projects; ws.send(JSON.stringify({ type: 'projects', projects })); }
       if (msg.type === 'openrig.status' && extras.openrig) ws.send(JSON.stringify({ type: 'openrig.state', requestId: msg.requestId, state: extras.openrig }));
       if (msg.type === 'openrig.asks' && extras.asks) ws.send(JSON.stringify({ type: 'openrig.asksChanged', requestId: msg.requestId, channel: extras.asks.channel, asks: extras.asks.asks }));
       if (msg.type === 'openrig.answer' && extras.asks) ws.send(JSON.stringify({ type: 'openrig.answered', requestId: msg.requestId, qitemId: msg.qitemId, ok: true, outcome: 'answered' }));

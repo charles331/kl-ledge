@@ -73,7 +73,7 @@ export const en: Messages = {
     remote: {
       hidden: (n) => `${n} hidden on this PC`, show: 'Show',
       offline: { title: (m) => `${m} disconnected`, body: 'Its projects come back when it reconnects.' },
-      outdated: { title: (m) => `${m}’s projects don’t show`, body: (m) => `${m}’s Ledge is too old. Update it.` },
+      outdated: { title: (m) => `${m}’s projects don’t show`, body: (m) => `${m}’s Ledge is too old. Update it.`, bodyLocal: 'This PC’s Ledge is too old to show them. Update it.' },
       sameRepo: (p) => `Same repository as ${p} (PC).`, merge: (p) => `Bring into ${p}`, keepBoth: 'Keep both',
       merged: (v, m, p) => `${v} (${m}) is brought into ${p}. The project stays on ${m}, hidden here.`
     },
@@ -1599,6 +1599,11 @@ export const en: Messages = {
       invalid: 'The daemon refused this project.', timeout: 'The daemon did not confirm the save.',
       folder_required: 'Add at least one folder to the project: without one, Ledge cannot file its sessions.',
       last_folder: 'A project keeps at least one folder. Add another before removing this one, or delete the project.'
+    },
+    refusedRemote: {
+      offline: (m) => `${m} is offline: nothing changed.`,
+      outdated: (m) => `${m}’s Ledge is too old for its projects: update it.`,
+      outdatedLocal: (m) => `This PC’s Ledge is too old for ${m}’s projects: update it.`
     },
     preview: (n, ms) => `${n} ${pluralEn(n, 'repository', 'repositories')}${ms ? ` on ${ms}` : ''}`, firstSession: ' · the table appears with the first session', newName: 'New project',
     create: 'Create the project', save: 'Save', saving: 'Saving…', cancel: 'Cancel', deleteProject: 'Delete the project',

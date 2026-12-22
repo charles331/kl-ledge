@@ -1315,7 +1315,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           projects={fleetProj.remotes.get(r.machine) ?? null} paused={nav.paused} client={fleetClient}
           // Only that machine: a folder, a scan or a session of another machine has no place in its projects (review, constat 1).
           sessions={sessions.filter(s => s.machineId === r.machine)} machines={machines.filter(m => m.id === r.machine)}
-          fleet={{ setProjects: next => fleet.setRemoteProjects(r.machine, next) }} projectIdOf={own} livesOn={r.label}
+          fleet={{ setProjects: (next, opts) => fleet.setRemoteProjects(r.machine, next, opts) }} projectIdOf={own} livesOn={r.label} livesOnOutdatedHere={remoteProjects.get(r.machine)?.outdated === 'local'}
           onMessage={fn => fleet.onMachineMessage((machine, m) => { if (machine === r.machine) fn(m); })}
           notify={notify} onClose={close} onSaved={(id, created, filed) => projectSaved(key(id), created, filed)}
           onDeleted={(id, name, moveTo, agents) => projectDeleted(key(id), name, moveTo === null ? null : key(moveTo), agents)} />;

@@ -201,16 +201,22 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
    *  so that they come back at their place); `waiting` from its snapshot to its next message, which is `projects` (after `machines`)
    *  from a daemon that knows them; `outdated` when it was something else. */
   const remoteSeen = new Map<string, { projects: Projects | null; waiting: boolean; outdated: boolean }>();
+  /** #185: the daemon's revision of each projects object this fleet handed out (projects(), remoteProjects()), for `base`. */
+  const revs = new WeakMap<Projects, string>();
+  const base = (from: Projects | null | undefined): { base?: string } => { const rev = from ? revs.get(from) : undefined; return rev ? { base: rev } : {}; };
   let remoteView: ReadonlyMap<string, RemoteProjects> = new Map();
   /** remoteView again from remoteSeen and who is connected; the same Map when nothing changed (useSyncExternalStore). */
   function viewRemote(): boolean {
     const next = new Map<string, RemoteProjects>();
     for (const [machine, r] of remoteSeen) {
       if (!peers.has(machine)) continue;
-      const status = !available(peers.get(machine)) ? 'offline' : r.outdated ? 'outdated' : r.projects ? 'online' : 'unknown';
-      next.set(machine, { status, projects: r.projects });
+      const p = peers.get(machine);
+      const status = !available(p) ? 'offline' : r.outdated ? 'outdated' : r.projects ? 'online' : 'unknown';
+      // Through this PC's daemon, a machine's projects are dropped by a daemon from before #185, however recent that machine's Ledge.
+      const local = status === 'outdated' && !!p?.config.ssh && peers.get('local')?.snapshot?.daemon?.sshProjects !== true;
+      next.set(machine, { status, projects: r.projects, ...(local ? { outdated: 'local' as const } : {}) });
     }
-    const same = next.size === remoteView.size && [...next].every(([k, v]) => remoteView.get(k)?.status === v.status && remoteView.get(k)?.projects === v.projects);
+    const same = next.size === remoteView.size && [...next].every(([k, v]) => remoteView.get(k)?.status === v.status && remoteView.get(k)?.projects === v.projects && remoteView.get(k)?.outdated === v.outdated);
     if (same) return false;
     remoteView = next;
     return true;
@@ -220,7 +226,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     const r = remoteSeen.get(machine) ?? { projects: null, waiting: false, outdated: false };
     remoteSeen.set(machine, r);
     if (m.type === 'snapshot') { r.waiting = true; return; }
-    if (m.type === 'projects') { r.projects = qualifyRemote(machine, m.projects); r.waiting = false; r.outdated = false; }
+    if (m.type === 'projects') { r.projects = qualifyRemote(machine, m.projects); if (m.rev) revs.set(r.projects, m.rev); r.waiting = false; r.outdated = false; }
     else if (m.type === 'machines' || !r.waiting) return;
     // Its daemon sent something else first: it does not know projects (« Ledge trop ancien »).
     else { r.waiting = false; r.outdated = true; r.projects = null; }
@@ -402,7 +408,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     // The local daemon's projects are consumed here, never relayed; another machine's were noted by noteRemote.
     if (m.type === 'projects') {
       if (machine !== 'local') return;
-      projects = m.projects; listeners.forEach(fn => fn());
+      projects = m.projects; if (m.rev) revs.set(projects, m.rev); listeners.forEach(fn => fn());
       recordClones();
       return;
     }
@@ -888,26 +894,27 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
       sendTo(machine, msg) { const p = peers.get(machine); if (!available(p)) return false; p!.client.send(msg); return true; },
       onMachineMessage(fn) { machineMessages.add(fn); return () => { machineMessages.delete(fn); }; },
       projects: () => projects,
-      setProjects(next) {
+      setProjects(next, opts) {
         const valid = ProjectsSchema.parse(next);
         const local = peers.get('local')!.client;
         if (local.status() !== 'open') throw Object.assign(new Error('The local daemon is not connected'), { name: 'DaemonOffline' });
         // A daemon that knows projects sends them after its snapshot; one that never did would refuse projects.set as invalid.
         if (projects === null) throw Object.assign(new Error('Update the local Ledge daemon: it does not know projects'), { name: 'DaemonOutdated' });
-        local.send({ type: 'projects.set', projects: valid });
+        local.send({ type: 'projects.set', projects: valid, ...base(opts?.from) });
       },
       // Read again on each call (who is connected changes on paths that do not publish), the same Map while nothing changed.
       remoteProjects: () => { viewRemote(); return remoteView; },
-      setRemoteProjects(machine, next) {
+      setRemoteProjects(machine, next, opts) {
         const valid = ProjectsSchema.parse(unqualifyRemote(machine, next));
         const p = peers.get(machine);
         if (machine === 'local' || !p || !available(p)) throw Object.assign(new Error(`${machine} is not connected`), { name: 'DaemonOffline' });
-        if (remoteView.get(machine)?.status !== 'online') throw Object.assign(new Error(`Update the Ledge daemon of ${machine}: it does not know projects`), { name: 'DaemonOutdated' });
+        const seen = remoteView.get(machine);
+        if (seen?.status !== 'online') throw Object.assign(new Error(seen?.outdated === 'local' ? `Update the local Ledge daemon: it does not carry ${machine}'s projects over SSH` : `Update the Ledge daemon of ${machine}: it does not know projects`), { name: 'DaemonOutdated' });
         // Only that machine's folders, rules and placements may be added there: another machine's (this PC's `local` above all)
         // would come back to it as its own. What it already held on its own other machines stays.
         const stray = foreignTo(machine, next, remoteSeen.get(machine)?.projects ?? null);
         if (stray) throw Object.assign(new Error(`${stray.path} is not on ${machine}: a project of ${machine} only takes its folders`), { name: 'ForeignFolder' });
-        p.client.send({ type: 'projects.set', projects: valid });
+        p.client.send({ type: 'projects.set', projects: valid, ...base(opts?.from) });
       },
       orderSessions(project, ids) {
         const local = peers.get('local')!.client;

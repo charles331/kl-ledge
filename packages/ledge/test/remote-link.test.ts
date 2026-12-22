@@ -65,11 +65,20 @@ describe('outbound link (ssh … ledge bridge --peer)', () => {
     }
   });
 
+  it('passes over what the login shell prints before the answer (fish: « Now using Node … »), then is linked', async () => {
+    const { got, h } = handlers();
+    const link = attemptOutbound('vm', hello, h, { spawn: remote(`console.log('Now using Node v24.20.0'); console.log('2026'); lines(f => { if (f.type === 'peer.hello') out(${JSON.stringify(welcome)}); }); keep();`) });
+    cleanup.push(() => link.stop());
+    await until(() => !!got.linked || !!got.failed);
+    expect(got.failed).toBeUndefined(); expect(got.linked).toEqual(welcome);
+  });
+
   it('is unreachable when ssh itself fails (exit 255), broken on anything else', async () => {
     const cases: Array<[string, Classified['state']]> = [
       ['process.stderr.write("ssh: connect to host vm port 22: Connection refused\\n"); process.exit(255);', 'unreachable'],
       ['process.stderr.write("bash: ledge: command not found\\n"); process.exit(127);', 'broken'],
-      ['console.log("Welcome to Ubuntu"); keep();', 'broken'],
+      // More than a login shell prints before the command: not Ledge, at once (a few lines are passed over, below).
+      ['for (let i = 0; i < 60; i++) console.log("Welcome to Ubuntu"); keep();', 'broken'],
       ['out({ type: "peer.ack", rid: "x", outcome: "accepted" }); keep();', 'broken']
     ];
     for (const [script, state] of cases) {

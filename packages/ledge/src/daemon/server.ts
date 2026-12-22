@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { homedir, hostname } from 'node:os';
 import { basename, join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -600,7 +600,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const projectsFile = opts.projectsFile ?? paths().projects;
   /** The projects and folder rules shared by every local front (build spec §5); never sent to a remote peer. */
   let projects = readProjects(projectsFile);
-  const projectsMsg = (): ServerMessage => ({ type: 'projects', projects });
+  /** The projects' revision: their content's hash, so the same set has the same rev across writes and restarts. */
+  const projectsRev = (): string => createHash('sha256').update(JSON.stringify(projects)).digest('base64url').slice(0, 22);
+  const projectsMsg = (): ServerMessage => ({ type: 'projects', projects, rev: projectsRev() });
   /** Issue #160: this machine's project folders learn their Git origin, which files the sessions of their clones on the other
    *  machines; applied to the projects as they are once read, written and broadcast only when one was learned. */
   const learnOrigins = (): void => {
@@ -1007,7 +1009,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -2027,6 +2029,11 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         return broadcast(machinesMsg()); // every local client, the sender included
       }
       case 'projects.set': {
+        // #185: built on a set that has changed since (another front's or machine's edit): refused, never undoing it. The sender
+        // already got the newer `projects`, before this answer, and applies its own change to them again.
+        if (msg.base !== undefined && msg.base !== projectsRev()) {
+          return reply({ type: 'error', request: msg.type, code: 'stale', message: 'the projects changed meanwhile: apply the change to the newer ones and send again' });
+        }
         // Issue #2: a project is saved with at least one folder and keeps its last one, from any front (the phone's go through here).
         const problem = folderProblems(projects, msg.projects)[0];
         if (problem) {

@@ -20,7 +20,8 @@ export function useRemoteProjects(fleet: Pick<Fleet, 'subscribe' | 'remoteProjec
 export interface RemoteProjectRef { machine: string; id: string; project: Project }
 
 /** What the tree is told under the projects: how many this PC hides, and each machine whose projects do not show. */
-export interface RemoteNote { machine: string; kind: 'offline' | 'outdated' }
+/** `local`: this PC's daemon is the one too old to carry that machine's projects over SSH (the fleet's `outdated: 'local'`). */
+export interface RemoteNote { machine: string; kind: 'offline' | 'outdated'; local?: true }
 
 export interface FleetProjects {
   /** This PC's projects with the other machines' shown ones, in the tree's order; theirs named by their key. Null while this PC's are not known. */
@@ -48,7 +49,7 @@ export function fleetProjects(pc: Projects | null, remote: ReadonlyMap<string, R
     projects.push({ ...o.project, id: o.key });
   }
   // A disconnected machine is said only when it had projects to show: one that never sent any has nothing coming back.
-  const notes = [...remote].flatMap(([machine, r]): RemoteNote[] => ((r.status === 'offline' && !!r.projects?.projects.length) || r.status === 'outdated' ? [{ machine, kind: r.status }] : []));
+  const notes = [...remote].flatMap(([machine, r]): RemoteNote[] => ((r.status === 'offline' && !!r.projects?.projects.length) || r.status === 'outdated' ? [{ machine, kind: r.status, ...(r.outdated === 'local' ? { local: true as const } : {}) }] : []));
   return { view: pc ? { ...pc, projects } : null, remoteOf, remotes, hidden, notes };
 }
 
