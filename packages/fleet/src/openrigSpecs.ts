@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { OpenRigSpecDetailAsk, OpenRigSpecDetailed, OpenRigSpecSearch, OpenRigSpecSearched, OpenRigSpecValidate, OpenRigSpecValidated, SpecList } from '@ledge/protocol';
+import type { OpenRigSpecDetailAsk, OpenRigSpecDetailed, OpenRigSpecDuplicate, OpenRigSpecDuplicated, OpenRigSpecRemove, OpenRigSpecRemoved, OpenRigSpecSearch, OpenRigSpecSearched, OpenRigSpecValidate, OpenRigSpecValidated, SpecList } from '@ledge/protocol';
 import type { DaemonClient } from './client';
 import { up } from './openrigInfra';
 
@@ -7,11 +7,13 @@ import { up } from './openrigInfra';
 export const OPENRIG_SPEC_WAIT_MS = 20_000;
 /** The same for a check, before which the daemon may have to read OpenRig's library. */
 export const OPENRIG_SPEC_CHECK_WAIT_MS = 35_000;
+/** The same for a copy or a removal: the library read, the folder copied, then what `rig` does. */
+export const OPENRIG_SPEC_WRITE_WAIT_MS = 75_000;
 
 let next = 0;
 
-type SpecAsk = OpenRigSpecDetailAsk | OpenRigSpecValidate | OpenRigSpecSearch;
-type SpecAnswer = OpenRigSpecDetailed | OpenRigSpecValidated | OpenRigSpecSearched;
+type SpecAsk = OpenRigSpecDetailAsk | OpenRigSpecValidate | OpenRigSpecSearch | OpenRigSpecDuplicate | OpenRigSpecRemove;
+type SpecAnswer = OpenRigSpecDetailed | OpenRigSpecValidated | OpenRigSpecSearched | OpenRigSpecDuplicated | OpenRigSpecRemoved;
 
 type ListError = 'offline' | 'outdated' | 'failed';
 
@@ -95,4 +97,19 @@ export function setOpenRigSpecSearch(client: DaemonClient, machine: string, on: 
   const requestId = `openrig-spec-search-${++next}`;
   return askOnce(client, { type: 'openrig.specSearch', requestId, machineId: machine, on }, 'openrig.specSearched', waitMs,
     why => ({ type: 'openrig.specSearched', requestId, machineId: machine, ok: false, error: why === 'dropped' ? 'uncertain' : why }));
+}
+
+/** Copies a spec with its folder into the owner's library on that machine, under `name`. Always settles; `uncertain`: the copy was
+ *  asked for and its end is not known, so the list says whether it is there. */
+export function duplicateOpenRigSpec(client: DaemonClient, machine: string, id: string, name: string, waitMs = OPENRIG_SPEC_WRITE_WAIT_MS): Promise<OpenRigSpecDuplicated> {
+  const requestId = `openrig-spec-copy-${++next}`;
+  return askOnce(client, { type: 'openrig.specDuplicate', requestId, machineId: machine, id, name }, 'openrig.specDuplicated', waitMs,
+    why => ({ type: 'openrig.specDuplicated', requestId, machineId: machine, ok: false, error: why === 'offline' ? why : 'uncertain' }));
+}
+
+/** Takes one of the owner's own specs out of that machine's library; its files stay. Always settles, as `duplicateOpenRigSpec`. */
+export function removeOpenRigSpec(client: DaemonClient, machine: string, id: string, waitMs = OPENRIG_SPEC_WRITE_WAIT_MS): Promise<OpenRigSpecRemoved> {
+  const requestId = `openrig-spec-remove-${++next}`;
+  return askOnce(client, { type: 'openrig.specRemove', requestId, machineId: machine, id }, 'openrig.specRemoved', waitMs,
+    why => ({ type: 'openrig.specRemoved', requestId, machineId: machine, ok: false, error: why === 'offline' ? why : 'uncertain' }));
 }
