@@ -89,7 +89,7 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
             </span>
           )}
         </div>
-        {conf.confirm && isAbout(conf.confirm, DAEMON) && state && <RigConfirm action={conf.confirm} state={state} sessions={sessions} machine={machine} label={label} onConfirm={() => conf.run(conf.confirm!)} onCancel={conf.close} />}
+        {conf.confirm && isAbout(conf.confirm, DAEMON) && state && <RigConfirm action={conf.confirm} state={state} sessions={sessions} machine={machine} label={label} cuts={p.infra.cuts(null)} onConfirm={() => conf.run(conf.confirm!)} onCancel={conf.close} />}
         {failed && <div className="ide-orp-err" role="alert">{failed}</div>}
         <nav aria-label={p.nav}>
           {OPENRIG_SECTIONS.map(k => (

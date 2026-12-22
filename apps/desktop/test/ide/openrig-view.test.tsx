@@ -15,7 +15,7 @@ afterEach(() => cleanup());
 
 function fake() {
   const listeners = new Set<(m: ServerMessage) => void>(), sent: ClientMessage[] = [];
-  const client = { send: (m: ClientMessage) => { sent.push(m); }, onMessage: (f: (m: ServerMessage) => void) => { listeners.add(f); return () => { listeners.delete(f); }; } } as unknown as DaemonClient;
+  const client = { send: (m: ClientMessage) => { sent.push(m); }, status: () => 'open', onStatus: () => () => {}, onMessage: (f: (m: ServerMessage) => void) => { listeners.add(f); return () => { listeners.delete(f); }; } } as unknown as DaemonClient;
   const emit = (m: ServerMessage) => act(() => listeners.forEach(f => f(m)));
   const status = (machineId: string) => [...sent].reverse().find(m => m.type === 'openrig.status' && m.machineId === machineId) as { requestId: string } | undefined;
   return {

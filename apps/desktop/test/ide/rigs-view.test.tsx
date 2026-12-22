@@ -110,7 +110,7 @@ describe('the sidebar’s OpenRig menu', () => {
     act(() => { m.f.state('local', state(true)); });
     await userEvent.click(screen.getByRole('button', { name: 'Arrêter le daemon' }));
     expect(m.f.acts()).toEqual([]);
-    expect(screen.getByRole('group', { name: /Arrêter le daemon/ })).toHaveTextContent('dev.build');
+    expect(screen.getByRole('group', { name: /Arrêter le daemon/ })).toHaveTextContent('les tâches envoyées d’un siège à l’autre');
   });
   it('a stopped daemon offers « Démarrer » and sends daemon.start at once', async () => {
     const m = mount(); m.f.state('local', state(false, { daemon: { state: 'stopped' }, kernel: { state: 'stopped' }, rigs: [] }));

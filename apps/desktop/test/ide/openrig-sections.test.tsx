@@ -18,7 +18,7 @@ afterEach(() => cleanup());
 
 function fake() {
   const listeners = new Set<(m: ServerMessage) => void>(), sent: ClientMessage[] = [];
-  const client = { send: (m: ClientMessage) => { sent.push(m); }, onMessage: (f: (m: ServerMessage) => void) => { listeners.add(f); return () => { listeners.delete(f); }; } } as unknown as DaemonClient;
+  const client = { send: (m: ClientMessage) => { sent.push(m); }, status: () => 'open', onStatus: () => () => {}, onMessage: (f: (m: ServerMessage) => void) => { listeners.add(f); return () => { listeners.delete(f); }; } } as unknown as DaemonClient;
   const emit = (m: ServerMessage) => act(() => listeners.forEach(f => f(m)));
   const last = <T extends ClientMessage['type']>(type: T, ok: (m: Extract<ClientMessage, { type: T }>) => boolean = () => true) =>
     [...sent].reverse().find(m => m.type === type && ok(m as Extract<ClientMessage, { type: T }>)) as Extract<ClientMessage, { type: T }> | undefined;
@@ -27,7 +27,6 @@ function fake() {
     state: (machineId: string, state: OpenRigState) => emit({ type: 'openrig.state', requestId: last('openrig.status', m => m.machineId === machineId)!.requestId, machineId, state }),
     roles: () => emit({ type: 'openrig.roleList', requestId: last('openrig.roles')!.requestId, roles: ROLES } as ServerMessage),
     permissions: (rig: string, seats: RigSeatPermission[]) => emit({ type: 'openrig.permissionList', requestId: last('openrig.permissions', m => m.rig === rig)!.requestId, rig, seats } as ServerMessage),
-    pong: (machineId: string, error?: 'outdated') => emit({ type: 'pong', requestId: last('ping', m => m.machineId === machineId)!.requestId, machineId, ...(error ? { error } : {}) } as ServerMessage),
     acts: () => sent.filter(m => m.type === 'openrig.act') as Array<{ action: { kind: string } }>,
     /** Ends the last action sent, ok or with an error. */
     done: (error?: string) => emit({ type: 'openrig.done', requestId: last('openrig.act')!.requestId, ok: error === undefined, commands: [], ...(error ? { error } : {}) } as ServerMessage)
@@ -343,28 +342,19 @@ describe('the Rigs section’s confirmation', () => {
   });
 });
 
-describe('Machines (R15)', () => {
+describe('Infrastructure’s machines (R15, #164)', () => {
   const row = (label: string) => screen.getByRole('listitem', { name: label });
-  it('#194: each machine counts its requests waiting for the person, warning-coloured; none, an empty cell', () => {
+  it('#194: each machine counts its requests waiting for the person; none, nothing', () => {
     const asked = (id: string, machineId: string) => ({ id, machineId } as unknown as HumanAsk);
     mount({ section: 'infrastructure', asks: [asked('a1', 'local'), asked('a2', 'srv'), asked('a3', 'srv')] });
-    const pill = (label: string) => row(label).querySelector('.ide-orp-asks');
-    expect(pill('locale')).toHaveTextContent(/^1 demande$/);
-    expect(within(row('legion')).getByLabelText('2 demandes en attente de ta réponse')).toHaveAttribute('title', '2 demandes en attente de ta réponse');
-    expect(pill('vieux')).toBeEmptyDOMElement();
+    expect(row('locale')).toHaveTextContent('1 demande');
+    expect(row('legion')).toHaveTextContent('2 demandes');
+    expect(row('vieux')).not.toHaveTextContent('demande');
   });
-  it('one row per machine: kind, OpenRig version, rigs, latency', () => {
+  it('one row per machine: its OpenRig’s version and its rigs', () => {
     const m = mount({ section: 'infrastructure' }); m.f.state('local', state()); m.f.state('srv', state({ version: '0.7.9' }));
-    m.f.pong('srv'); m.f.pong('old', 'outdated');
-    expect(row('locale')).toHaveTextContent('local');
-    expect(row('locale')).toHaveTextContent('OpenRig 0.7.10');
-    expect(row('locale')).toHaveTextContent('1 rig');
-    expect(row('legion')).toHaveTextContent('ssh · legion');
-    expect(row('legion')).toHaveTextContent('OpenRig 0.7.9');
-    expect(row('legion')).toHaveTextContent(/\d+ ms/);
-    expect(row('vieux')).toHaveTextContent('—');
-    // The local machine is never pinged.
-    expect(m.f.sent.some(x => x.type === 'ping' && x.machineId === 'local')).toBe(false);
+    expect(row('locale')).toHaveTextContent('OpenRig 0.7.10 · 1 rig');
+    expect(row('legion')).toHaveTextContent('OpenRig 0.7.9 · 1 rig');
   });
   it('a machine without OpenRig says « non installé », a stopped daemon « arrêté »', () => {
     const m = mount({ section: 'infrastructure' }); m.f.state('local', state({ daemon: { state: 'stopped' }, rigs: [] }));
@@ -372,23 +362,17 @@ describe('Machines (R15)', () => {
     expect(row('locale')).toHaveTextContent('arrêté');
     expect(row('legion')).toHaveTextContent('non installé');
   });
-  it('the displayed machine says « affichée »; « Afficher » changes it and opens its tab', async () => {
+  it('the displayed machine says « affichée »; another one becomes the shown machine and opens its infrastructure', async () => {
     const m = mount({ section: 'infrastructure' }); m.f.state('local', state());
     expect(row('locale')).toHaveTextContent('affichée');
-    await userEvent.click(within(row('legion')).getByRole('button', { name: 'Afficher legion' }));
+    expect(row('legion')).not.toHaveTextContent('affichée');
+    await userEvent.click(within(row('legion')).getByRole('button'));
     expect(loadRigsMachine()).toBe('srv');
-    expect(m.onTab).toHaveBeenCalledWith({ kind: 'openrig', ref: 'srv' });
-    expect(row('legion')).toHaveTextContent('affichée');
-  });
-  it('« Ajouter une machine » opens Settings › Machines, with the mockup’s sentence', async () => {
-    const m = mount({ section: 'infrastructure' });
-    expect(body('Infrastructure')).toHaveTextContent('La machine affichée pilote le menu OpenRig, cette page et la fenêtre de lancement.');
-    await userEvent.click(screen.getByRole('button', { name: 'Ajouter une machine' }));
-    expect(m.dispatch).toHaveBeenCalledWith({ type: 'settings', section: 'machines' });
+    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'srv', section: 'infrastructure' });
   });
 });
 
-describe('Rôles (R14) and the commands run (R17)', () => {
+describe('Rôles (R14)', () => {
   it('Rôles shows RolesView on the shell’s one read of the roles', () => {
     const m = mount({ section: 'roles' }); m.f.state('local', state()); m.f.roles();
     expect(within(body('Rôles')).getByRole('listbox', { name: 'Rôles de la machine' })).toBeInTheDocument();
@@ -400,13 +384,6 @@ describe('Rôles (R14) and the commands run (R17)', () => {
     await userEvent.click(within(screen.getByRole('listbox', { name: 'Rôles de la machine' })).getByRole('option', { name: /ledge-lead/ }));
     expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'srv', section: 'roles', role: 'u2' });
   });
-  it('Infrastructure shows every machine’s commands', () => {
-    mount({ section: 'infrastructure' });
-    const log = within(body('Infrastructure')).getByRole('log');
-    expect(log).toHaveTextContent('rig ps');
-    expect(log).toHaveTextContent('rig up remote');
-    expect(body('Infrastructure')).toHaveTextContent('les commandes rig lancées depuis Ledge');
-  });
 });
 
 describe('a machine removed while its tab is open', () => {
@@ -415,9 +392,9 @@ describe('a machine removed while its tab is open', () => {
     expect(screen.getByText(/Machine inconnue/)).toBeInTheDocument();
     expect(screen.queryByText('Lecture d’OpenRig…')).toBeNull();
   });
-  it('Infrastructure still shows the machines and the commands', () => {
+  it('Infrastructure says so and still shows the machines', () => {
     mount({ machine: 'gone', section: 'infrastructure' });
     expect(screen.getByRole('listitem', { name: 'legion' })).toBeInTheDocument();
-    expect(within(body('Infrastructure')).getByRole('log')).toHaveTextContent('rig ps');
+    expect(within(body('Infrastructure')).getByText(/Machine inconnue/)).toBeInTheDocument();
   });
 });

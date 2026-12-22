@@ -5,7 +5,7 @@ import { COORDINATOR_SEAT, KERNEL_OPERATOR, KERNEL_RIG, type OpenRigAction, type
 import { Icon } from '@ledge/ui/ui/icons';
 import { useI18n } from '../../../i18n/lang';
 import { isAskSeat } from '../../../asks/model';
-import { isRunning } from '../../../openrig/model';
+import { coordinationOf, isRunning, kernelRig } from '../../../openrig/model';
 import { cls } from '../../../shell/cls';
 import { SHELL_ICONS } from '../../../shell/icons';
 import { providerOf } from '../../../workspace/sessionTab';
@@ -27,7 +27,7 @@ const COORDINATOR: PowerTarget = { kind: 'coordinator' };
 const DEFAULT_MODEL = 'claude-opus-5-5';
 type Runtime = 'claude-code' | 'codex';
 const RUNTIMES: readonly Runtime[] = ['claude-code', 'codex'];
-const runtimeName = (r: string): string => (r === 'codex' ? 'Codex' : r === 'claude-code' ? 'Claude Code' : r);
+export const runtimeName = (r: string): string => (r === 'codex' ? 'Codex' : r === 'claude-code' ? 'Claude Code' : r);
 
 /** Text and code alternating, as the catalogue writes a step (odd parts are code). */
 const withCode = (parts: readonly string[]): ReactNode => parts.map((p, i) => (i % 2 ? <code key={i}>{p}</code> : p));
@@ -35,6 +35,17 @@ const withCode = (parts: readonly string[]): ReactNode => parts.map((p, i) => (i
 /** A seat as the confirmation names it: its Ledge session's name, else its logical id. */
 const seatNames = (rig: Rig | undefined, sessions: readonly Session[], machine: string): string =>
   (rig?.nodes ?? []).map(n => sessions.find(s => isAskSeat(s, n.session, machine))?.name ?? n.logicalId).join(', ');
+
+/** Whether the offer to replace the kernel shows (`offer`), only its link (`later`, « Plus tard »), or nothing. Only a Ledge daemon from
+ *  #163 can switch: it reports the coordinator (`absent` at least) while OpenRig runs. Before the coordinator receives, the offer shows
+ *  while the kernel runs, and stays in view while the switch runs and when it failed; after, its own card owns the slot. */
+export function switchOffer(state: OpenRigState, view: OpenRigView, conf: RigConfirmControl, prefs: DaemonPrefs): 'offer' | 'later' | null {
+  if (state.daemon.state !== 'running' || state.coordinator === undefined || coordinationOf(state).mode === 'coordinator') return null;
+  const kernel = kernelRig(state), runs = !!kernel && isRunning(kernel);
+  const failed = conf.lastAction?.kind === 'coordinator.enable' && view.last !== null && !view.last.ok;
+  if (view.pending?.kind === 'coordinator.enable' || failed || conf.confirm?.kind === 'coordinator.enable' || (runs && !prefs.coordinatorLater)) return 'offer';
+  return runs ? 'later' : null;
+}
 
 export interface SwitchCardProps {
   client: DaemonClient; view: OpenRigView; conf: RigConfirmControl; state: OpenRigState; kernel: Rig | undefined;
@@ -141,7 +152,7 @@ function ConfirmBox({ title, ok, cancel, children, onConfirm, onCancel }: { titl
   );
 }
 
-function BackConfirm({ label, conf }: { label: string; conf: RigConfirmControl }): JSX.Element {
+export function BackConfirm({ label, conf }: { label: string; conf: RigConfirmControl }): JSX.Element {
   const { t } = useI18n();
   const c = t.ide.openrigPage.coord;
   return (

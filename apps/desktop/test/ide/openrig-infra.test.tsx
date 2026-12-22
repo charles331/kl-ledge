@@ -1,0 +1,404 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { DaemonClient, DaemonStatus, MachineState } from '@ledge/fleet';
+import { fakeSession } from '@ledge/fleet/test/mockDaemon';
+import { COORDINATOR_SEAT, type BoardCard, type ClientMessage, type HumanAsk, type OpenRigInfra, type OpenRigState, type Rig, type RigSeat, type ServerMessage, type Session } from '@ledge/protocol';
+import { LangProvider } from '../../src/i18n/lang';
+import { OpenRigRail } from '../../src/ide/openrig/OpenRigRail';
+import { OpenRigView } from '../../src/ide/openrig/OpenRigView';
+import { saveDaemonPrefs } from '../../src/ide/openrig/prefs';
+import { TabPlaceContext } from '../../src/workspace/tabPlace';
+
+// OpenRig › Infrastructure (#164), against docs/mockups/ledge-openrig-screens-complete.html (`#infra-<state>`), in French.
+
+const AT = '2026-12-22T14:32:00.000Z', STARTED = '2026-12-22T12:28:00.000Z';
+beforeEach(() => { localStorage.clear(); vi.useFakeTimers({ toFake: ['Date'], now: new Date(AT) }); });
+afterEach(() => { cleanup(); vi.useRealTimers(); Reflect.deleteProperty(document, 'visibilityState'); });
+
+function fake() {
+  const listeners = new Set<(m: ServerMessage) => void>(), sent: ClientMessage[] = [];
+  const client = {
+    send: (m: ClientMessage) => { sent.push(m); }, status: (): DaemonStatus => 'open', onStatus: () => () => {},
+    onMessage: (f: (m: ServerMessage) => void) => { listeners.add(f); return () => { listeners.delete(f); }; }
+  } as unknown as DaemonClient;
+  const emit = (m: ServerMessage) => act(() => listeners.forEach(f => f(m)));
+  const last = (type: ClientMessage['type'], machineId = 'local') => [...sent].reverse().find(m => m.type === type && (m as { machineId?: string }).machineId === machineId) as { requestId: string } | undefined;
+  return {
+    client, sent,
+    state: (s: OpenRigState, id = 'local') => emit({ type: 'openrig.state', requestId: last('openrig.status', id)!.requestId, machineId: id, state: s }),
+    infra: (o: { infra?: OpenRigInfra; error?: string }, id = 'local') => emit({ type: 'openrig.infraState', requestId: last('openrig.infra', id)!.requestId, machineId: id, ...o }),
+    board: (o: object = {}) => emit({ type: 'openrig.boardChanged', machineId: 'local', openrig: 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true, lastEventAt: '2026-12-22T14:31:56.000Z' }, missions: [], cards: [], ...o } as ServerMessage),
+    asked: () => sent.filter(m => m.type === 'openrig.infra').length,
+    acts: () => sent.filter(m => m.type === 'openrig.act').map(m => (m as { action: unknown }).action),
+    done: (error: string) => emit({ type: 'openrig.done', requestId: last('openrig.act')!.requestId, ok: false, commands: [], error } as ServerMessage)
+  };
+}
+const machine = (id: string, label: string, ready = true, openrigInfra = true) => ({ id, label, ready, status: ready ? 'open' : 'unreachable', recents: [], sessions: [], launcher: null, daemon: { openrigBoard: true, openrigInfra } }) as unknown as MachineState;
+const seat = (logicalId: string, rig: string): RigSeat => ({ logicalId, session: `${logicalId.replace('.', '-')}@${rig}`, runtime: 'claude-code', model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0 });
+const rig = (name: string, nodes: RigSeat[]): Rig => ({ id: name, name, status: 'running', lifecycleState: 'running', seats: nodes.length, running: nodes.length, attention: 0, uptime: null, snapshot: null, nodes });
+const state = (o: Partial<OpenRigState> = {}): OpenRigState => ({
+  installed: true, version: '0.8.3', daemon: { state: 'running', port: 7433, pid: 567056, startedAt: STARTED }, kernel: { state: 'stopped' }, at: AT,
+  receiver: COORDINATOR_SEAT, coordinator: { state: 'ready', runtime: 'claude-code', model: 'opus-5-5' },
+  rigs: [rig('ledge', [{ ...seat('coord.agent', 'ledge'), session: COORDINATOR_SEAT }]), rig('ledge-dev', [seat('dev.back', 'ledge-dev'), seat('dev.front', 'ledge-dev')])], ...o
+});
+const STOPPED = state({ daemon: { state: 'stopped' }, rigs: [], coordinator: undefined } as Partial<OpenRigState>);
+const infra = (o: Partial<OpenRigInfra> = {}): OpenRigInfra => ({
+  at: AT, supervision: { kind: 'unit', unitInstalled: true, pid: 567056 }, daemon: { state: 'ready', lagMs: 4.2, node: 'v24.15.0' }, tmux: { state: 'ok', sessions: 9, inLedge: false },
+  health: { findings: [], stuckOpen: 0 }, usage: { hours: 24, seats: [{ seat: 'dev-front@ledge-dev', tokens: 2_100_000 }, { seat: 'lead@ledge-dev', tokens: 1_050_000 }, { seat: 'qa@x', tokens: 12_400 }], unknown: 4 }, failed: [], ...o
+});
+const without = (...parts: (keyof OpenRigInfra)[]): OpenRigInfra => Object.fromEntries(Object.entries(infra()).filter(([k]) => !parts.includes(k as keyof OpenRigInfra))) as OpenRigInfra;
+const DEV_BACK = fakeSession('back', { name: 'Dev back', machineId: 'local', rig: { seat: 'dev-back@ledge-dev', name: 'ledge-dev' } });
+const LEDGE = fakeSession('coord', { name: 'Ledge', machineId: 'local', rig: { seat: COORDINATOR_SEAT, name: 'ledge' } });
+const wake: BoardCard = { id: 'w', column: 'waiting', kind: 'held', since: AT, title: 't', asks: [], updates: 0, waitsOn: { kind: 'wake', text: '', at: new Date(2026, 11, 22, 15, 45).toISOString() }, holder: { seat: 'qa@story' } };
+const stalled: BoardCard = { id: 's', column: 'waiting', kind: 'stalled', since: AT, title: 't', asks: [], updates: 0, holder: { seat: 'dev-back@ledge-dev' } };
+
+type Opts = { machines?: MachineState[]; asks?: HumanAsk[]; sessions?: Session[]; visible?: boolean; lang?: 'fr' | 'en' };
+function mount(o: Opts = {}, f = fake()) {
+  const dispatch = vi.fn(), onTab = vi.fn();
+  const tree = (over: Opts = {}) => {
+    const p = { ...o, ...over };
+    return <LangProvider lang={p.lang ?? 'fr'}><TabPlaceContext.Provider value={{ key: 'k', group: 'g', visible: p.visible ?? true, active: true }}>
+      <OpenRigView client={f.client} machines={p.machines ?? [machine('local', 'Laptop'), machine('pc', 'PC du bureau', false)]} machine="local" section="infrastructure"
+        sessions={p.sessions ?? [DEV_BACK, LEDGE]} asks={p.asks ?? []} output={[]} dispatch={dispatch} onTab={onTab} onLaunch={vi.fn()} />
+    </TabPlaceContext.Provider></LangProvider>;
+  };
+  const r = render(tree());
+  return { f, dispatch, onTab, again: (over: Opts) => r.rerender(tree(over)) };
+}
+/** Mounted, and everything read. */
+function calm(o: Opts = {}, read: OpenRigInfra = infra(), s = state(), b: object = {}) { const m = mount(o); m.f.state(s); m.f.board(b); m.f.infra({ infra: read }); return m; }
+const card = (name: string) => screen.getByRole('region', { name });
+const cards = () => [...document.querySelectorAll('[data-card]')].map(e => e.getAttribute('data-card'));
+const pill = (name: string) => card(name).querySelector('.inf-pill')!;
+const btn = (name: string | RegExp, root: HTMLElement = document.body) => within(root).getByRole('button', { name });
+
+describe('calme', () => {
+  it('draws the cards in the mockup’s order, with its words', () => {
+    calm({}, infra(), state(), { cards: [wake] });
+    expect(cards()).toEqual(['supervision', 'daemon', 'coordinator', 'gateway', 'tmux', 'machines', 'health', 'usage']);
+    expect(pill('Supervision')).toHaveTextContent('indépendant de Ledge');
+    expect(card('Supervision')).toHaveTextContent('openrig-daemon.service ✓ OpenRig (pid 567056)');
+    expect(card('Supervision')).toHaveTextContent('✓ tmux des 9 sièges');
+    expect(card('Supervision')).toHaveTextContent('ledge-daemon.service ✓ Ledge seul');
+    expect(card('Supervision')).toHaveTextContent('Redémarrer ou mettre à jour Ledge ne touche pas à OpenRig.');
+    expect(pill('Daemon')).toHaveTextContent('en marche');
+    expect(card('Daemon')).toHaveTextContent('Version0.8.3Adresse127.0.0.1:7433Depuis2 h 04Réactivité4 msNode24.15 · pris en charge');
+    expect(card('Coordinateur')).toHaveTextContent('AgentLedgeAdressecoord-agent@ledgeModèleClaude Code · opus-5-5Kernelarrêté, remplacé');
+    expect(card('Passerelle')).toHaveTextContent('branchéePersonneledge · par défautDernier événementil y a 4 s');
+    expect(pill('tmux')).toHaveTextContent('9 sessions');
+    expect(card('tmux')).toHaveTextContent('tmux -L ledge, séparé');
+    expect(card('Santé')).toHaveTextContent('rien à signalerSièges bloqués0Réveils prévus1 · qa à 15:45Tâches lâchées0');
+    expect(card('Usage, 24 heures')).toHaveTextContent('En jetons. 4 sièges sans mesure.');
+    for (const c of ['Supervision', 'Daemon', 'Coordinateur', 'Passerelle', 'tmux', 'Santé']) expect(pill(c)).toHaveClass('ok');
+    expect(screen.queryByText(/à régler/)).toBeNull();
+    // The next task's: not drawn as dead buttons.
+    expect(screen.queryByRole('button', { name: /Journal|rapport/ })).toBeNull();
+  });
+  it('usage: each seat, its share of the most used one and its tokens', () => {
+    calm();
+    const rows = within(card('Usage, 24 heures')).getAllByRole('listitem');
+    expect(rows.map(r => r.textContent)).toEqual(['dev-front2,1 M', 'lead1,1 M', 'qa12 k']);
+    expect(rows.map(r => r.querySelector('i')!.style.width)).toEqual(['100%', '50%', '1%']);
+  });
+  it('in English too', () => {
+    calm({ lang: 'en' });
+    expect(pill('Supervision')).toHaveTextContent('independent of Ledge');
+    expect(card('Usage, 24 hours')).toHaveTextContent('2.1 M');
+  });
+  it('the coordinator’s thread opens; going back to the kernel asks first', async () => {
+    const m = calm();
+    await userEvent.click(btn('Ouvrir son fil'));
+    expect(m.dispatch).toHaveBeenCalledWith({ type: 'open', id: 'coord' });
+    await userEvent.click(btn('Revenir au kernel…'));
+    expect(m.f.acts()).toEqual([]);
+    await userEvent.click(btn('Revenir au kernel'));
+    expect(m.f.acts()).toEqual([{ kind: 'coordinator.disable' }]);
+  });
+  it('a machine still on the kernel offers to replace it, as « Rigs » does; « Plus tard » leaves the card and the link', async () => {
+    const { receiver: _r, ...kernel } = state({ kernel: { state: 'ready' }, coordinator: { state: 'absent' }, rigs: [rig('kernel', [seat('operator.agent', 'kernel')])] });
+    calm({}, infra(), kernel);
+    expect(btn('Remplacer le kernel')).toBeEnabled();
+    await userEvent.click(btn('Plus tard'));
+    expect(screen.queryByRole('button', { name: 'Remplacer le kernel' })).toBeNull();
+    expect(card('Coordinateur')).toHaveTextContent('Kernelen marche');
+    await userEvent.click(btn('Remplacer par un coordinateur…'));
+    expect(btn('Remplacer le kernel')).toBeEnabled();
+  });
+});
+
+describe('supervision', () => {
+  const ledge = infra({ supervision: { kind: 'ledge', unitInstalled: false, pid: 739600 } });
+  it('OpenRig in Ledge’s service: red, first, repaired by a restart that asks first', async () => {
+    const m = calm({}, ledge);
+    expect(cards()[0]).toBe('supervision');
+    expect(pill('Supervision')).toHaveTextContent('dépend de Ledge');
+    expect(pill('Supervision')).toHaveClass('bad');
+    expect(card('Supervision')).toHaveTextContent('└─ rig daemon (pid 739600) ← lancé hors de son service');
+    expect(card('Supervision')).toHaveTextContent('Un redémarrage de Ledge arrêterait OpenRig. Le réparer demande de redémarrer OpenRig une fois ; les sièges continuent dans tmux.');
+    expect(card('Supervision')).toHaveTextContent('ledge setup');
+    expect(screen.getByText('1 point à régler')).toBeInTheDocument();
+    await userEvent.click(btn('Réparer et redémarrer OpenRig…'));
+    expect(m.f.acts()).toEqual([]);
+    // Asked in its own card, not in Daemon's.
+    expect(within(card('Daemon')).queryByRole('group')).toBeNull();
+    await userEvent.click(btn('Confirmer le redémarrage', card('Supervision')));
+    expect(m.f.acts()).toEqual([{ kind: 'daemon.restart', restore: 'last' }]);
+    m.f.done('busy');
+    expect(within(card('Supervision')).getByRole('alert')).toHaveTextContent('Une autre action OpenRig est en cours');
+  });
+  it('the restart brings nothing back when the preference says so', async () => {
+    saveDaemonPrefs('local', { relaunch: false });
+    const m = calm({}, ledge);
+    await userEvent.click(btn('Réparer et redémarrer OpenRig…'));
+    await userEvent.click(btn('Confirmer le redémarrage'));
+    expect(m.f.acts()).toEqual([{ kind: 'daemon.restart', restore: 'none' }]);
+  });
+  it('only the seats’ tmux depends on Ledge: red, said, and no button', () => {
+    calm({}, infra({ tmux: { state: 'ok', sessions: 9, inLedge: true } }));
+    expect(pill('Supervision')).toHaveClass('bad');
+    expect(card('Supervision')).toHaveTextContent('Le tmux des sièges dépend de Ledge : redémarrer Ledge arrêterait tous les sièges. Redémarrer OpenRig ne le répare pas.');
+    expect(card('Supervision')).not.toHaveTextContent('Ledge seul');
+    expect(within(card('Supervision')).queryByRole('button')).toBeNull();
+    expect(card('tmux')).not.toHaveTextContent('séparé');
+  });
+  it('what Ledge could not see is not green, nor claimed', () => {
+    calm({}, infra({ supervision: { kind: 'unknown', unitInstalled: true }, tmux: { state: 'ok', sessions: 9, inLedge: null } }));
+    expect(pill('Supervision')).toHaveTextContent('à vérifier');
+    expect(pill('Supervision')).toHaveClass('quiet');
+    expect(card('Supervision')).not.toHaveTextContent('Ledge seul');
+    expect(card('Supervision')).not.toHaveTextContent('ne touche pas à OpenRig');
+  });
+});
+
+describe('arreter', () => {
+  it('stopping asks first, lists what is interrupted, and gives the focus back', async () => {
+    const m = calm({}, infra(), state(), { cards: [wake] });
+    await userEvent.click(btn('Arrêter…'));
+    const ask = within(card('Daemon')).getByRole('group', { name: 'Arrêter le daemon OpenRig sur Laptop ?' });
+    expect(ask).toHaveTextContent('Les 3 sièges continuent dans tmux. S’interrompent :');
+    expect(within(ask).getAllByRole('listitem').map(l => l.textContent)).toEqual(['les tâches envoyées d’un siège à l’autre', 'les réveils prévus (1, à 15:45)', 'les demandes qui arrivent dans « À toi »']);
+    expect(ask).not.toHaveTextContent('s’arrête avec');
+    expect(within(ask).getByText('rig daemon stop')).toBeInTheDocument();
+    expect(m.f.acts()).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Arrêter…' })).toBeNull();
+    await userEvent.click(btn('Annuler'));
+    expect(btn('Arrêter…')).toHaveFocus();
+    await userEvent.click(btn('Arrêter…'));
+    await userEvent.click(btn('Confirmer l’arrêt'));
+    expect(m.f.acts()).toEqual([{ kind: 'daemon.stop' }]);
+  });
+  it('the sidebar’s button asks with the same list', async () => {
+    const f = fake();
+    render(<LangProvider lang="fr"><OpenRigRail client={f.client} machines={[machine('local', 'Laptop')]} machine="local" section={null} sessions={[]} asks={[]} dispatch={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
+    f.state(state());
+    await userEvent.click(btn('Arrêter le daemon'));
+    expect(within(screen.getByRole('group', { name: /^Arrêter le daemon/ })).getByText('les tâches envoyées d’un siège à l’autre')).toBeInTheDocument();
+  });
+});
+
+describe('arrete', () => {
+  it('« Démarrer » first; what only OpenRig knows is quiet and no old reading stays', () => {
+    const m = calm({}, infra({ health: { findings: [{ id: 'f', detector: 'context.pressure', severity: 'warning', status: 'active', summary: 's' }], stuckOpen: 2 } }), state(), { cards: [stalled] });
+    expect(within(card('Usage, 24 heures')).getAllByRole('listitem')).toHaveLength(3);
+    m.f.state(STOPPED);
+    expect(cards()[0]).toBe('daemon');
+    expect(card('OpenRig est arrêté')).toHaveTextContent('Au démarrage, Ledge relance les rigs qui tournaient.');
+    expect(card('Usage, 24 heures')).toHaveTextContent('OpenRig doit tourner pour le lire.');
+    expect(card('Usage, 24 heures').querySelector('i')).toBeNull();
+    expect(card('Santé')).toHaveTextContent('inconnueSièges bloqués—Réveils prévus—Tâches lâchées—');
+    expect(within(card('Santé')).queryByRole('button')).toBeNull();
+    expect(pill('Passerelle')).toHaveTextContent('en attente');
+    expect(card('Passerelle')).toHaveTextContent('avant l’arrêt');
+    expect(pill('Coordinateur')).toHaveTextContent('arrêté');
+    expect(pill('Supervision')).toHaveTextContent('service prêt');
+    expect(card('Supervision')).toHaveTextContent('openrig-daemon.service ○ arrêté');
+    expect(document.querySelector('.inf-pill.ok:not([data-card=tmux] *)')).toBeNull();
+    // The change is read at once, not at the next poll.
+    expect(m.f.asked()).toBe(2);
+  });
+  it('starts, with or without the rigs, and says why it could not', async () => {
+    const m = mount(); m.f.state(STOPPED);
+    await userEvent.click(btn('Démarrer sans les rigs'));
+    expect(m.f.acts()).toEqual([{ kind: 'daemon.start', restore: 'none' }]);
+    expect(btn('Démarrer OpenRig')).toBeDisabled();
+    expect(pill('OpenRig est arrêté')).toHaveTextContent('démarre');
+    m.f.done('busy');
+    expect(within(card('OpenRig est arrêté')).getByRole('alert')).toHaveTextContent('Une autre action OpenRig est en cours');
+    await userEvent.click(btn('Démarrer OpenRig'));
+    expect(m.f.acts()[1]).toEqual({ kind: 'daemon.start', restore: 'last' });
+  });
+  it('with « Relancer les rigs » off there is one way to start, and the card says so', () => {
+    saveDaemonPrefs('local', { relaunch: false });
+    mount().f.state(STOPPED);
+    expect(card('OpenRig est arrêté')).not.toHaveTextContent('Ledge relance');
+    expect(screen.queryByRole('button', { name: 'Démarrer sans les rigs' })).toBeNull();
+  });
+  it('starting: said, never green, and nothing is called unreadable', () => {
+    calm({}, { ...without('health', 'usage'), daemon: { state: 'starting' } });
+    expect(pill('Daemon')).toHaveTextContent('démarre');
+    expect(pill('Daemon')).toHaveClass('quiet');
+    expect(card('Usage, 24 heures')).toHaveTextContent('OpenRig démarre');
+    expect(screen.queryByText(/pas pu lire/)).toBeNull();
+  });
+});
+
+describe('passerelle', () => {
+  it('not connected: the Missions card, first, with its button', () => {
+    calm({}, infra(), state(), { gate: { state: 'not_set_up', isDefault: false, appAnswers: false } });
+    expect(cards()[0]).toBe('gateway');
+    expect(card('Ledge comme passerelle')).toHaveTextContent('non branchée');
+    expect(btn('Connecter Ledge à OpenRig')).toBeEnabled();
+    expect(screen.getByText('1 point à régler')).toBeInTheDocument();
+  });
+  it('a board that is no longer fresh does not say « branchée » in green', () => {
+    const m = calm();
+    m.f.board({ openrig: 'unreachable' });
+    expect(pill('Passerelle')).toHaveClass('quiet');
+    expect(card('Santé')).toHaveTextContent('Tâches lâchées—');
+  });
+});
+
+describe('sante', () => {
+  const findings: NonNullable<OpenRigInfra['health']>['findings'] = [
+    { id: '1', detector: 'context.pressure', severity: 'warning', status: 'active', summary: 'Seat context utilization reached 82%.', seat: 'dev-back@ledge-dev', rig: 'ledge-dev' },
+    { id: '2', detector: 'new.detector', severity: 'info', status: 'active', summary: 'Something new.' },
+    { id: '3', detector: 'process.review-carousel', severity: 'info', status: 'indeterminate', summary: 'Maybe.', seat: 'gone@story', rig: 'story' }
+  ];
+  it('counts the remarks; the detail lists them, those to check apart', async () => {
+    calm({}, infra({ health: { findings, stuckOpen: 0 } }), state(), { cards: [stalled] });
+    expect(cards()[0]).toBe('health');
+    expect(pill('Santé')).toHaveTextContent('2 remarques');
+    expect(card('Santé')).toHaveTextContent('Tâches lâchées1 · Dev back');
+    expect(screen.queryByRole('region', { name: 'Remarques' })).toBeNull();
+    await userEvent.click(btn('Voir le détail'));
+    expect(btn('Voir le détail')).toHaveAttribute('aria-expanded', 'true');
+    expect(card('Remarques')).toHaveTextContent('Dev back : contexte presque pleinledge-dev · Seat context utilization reached 82%.');
+    expect(within(card('Remarques')).getByRole('list', { name: 'À vérifier' })).toHaveTextContent('Maybe.');
+    expect(within(card('Remarques')).getByRole('list', { name: 'Remarques' })).not.toHaveTextContent('Maybe.');
+  });
+  it('a finding opens its seat (its rig when Ledge does not follow it); one without a seat is not a button', async () => {
+    const m = calm({}, infra({ health: { findings, stuckOpen: 0 } }));
+    await userEvent.click(btn('Voir le détail'));
+    await userEvent.click(btn(/^Dev back : contexte/));
+    expect(m.dispatch).toHaveBeenCalledWith({ type: 'open', id: 'back' });
+    await userEvent.click(btn(/^gone : relectures/));
+    expect(m.onTab).toHaveBeenCalledWith({ kind: 'rig', ref: 'local:story' });
+    expect(within(card('Remarques')).getByText('Something new.').closest('button')).toBeNull();
+  });
+  it('only things to check: neither amber nor green', () => {
+    calm({}, infra({ health: { findings: [findings[2]!], stuckOpen: 0 } }));
+    expect(pill('Santé')).toHaveTextContent('1 à vérifier');
+    expect(pill('Santé')).toHaveClass('quiet');
+  });
+});
+
+describe('hors-ligne', () => {
+  const off = [machine('local', 'Laptop', false), machine('pc', 'PC du bureau')];
+  it('keeps the last reading, dated; every action waits but « Réessayer » and the machines', async () => {
+    const m = calm({}, infra({ supervision: { kind: 'ledge', unitInstalled: true } }));
+    m.again({ machines: off });
+    expect(screen.getByRole('status')).toHaveTextContent(`Laptop est hors ligne. Dernière lecture à ${new Date(AT).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} ; les boutons reviennent avec la connexion.`);
+    expect(cards()).toEqual(['daemon', 'supervision', 'coordinator', 'machines']);
+    expect(card('Daemon')).toHaveTextContent('0.8.3');
+    expect(document.querySelector('.inf-pill.ok')).toBeNull();
+    for (const c of ['Daemon', 'Supervision', 'Coordinateur']) for (const b of within(card(c)).getAllByRole('button')) expect(b).toBeDisabled();
+    for (const b of within(card('Machines')).getAllByRole('button')) expect(b).toBeEnabled();
+    const before = m.f.asked();
+    await userEvent.click(btn('Réessayer'));
+    expect(m.f.asked()).toBe(before + 1);
+  });
+  it('never read: the cards only say « hors ligne »', () => {
+    mount({ machines: off });
+    expect(screen.getByRole('status')).toHaveTextContent('Laptop est hors ligne. Les boutons reviennent avec la connexion.');
+    expect(pill('Daemon')).toHaveTextContent('hors ligne');
+    expect(pill('Supervision')).toHaveTextContent('hors ligne');
+    expect(pill('Coordinateur')).toHaveTextContent('hors ligne');
+  });
+});
+
+describe('absent, ancien, and what could not be read', () => {
+  it('OpenRig absent: a sentence and the install link', () => {
+    const m = mount(); m.f.state(state({ installed: false, daemon: { state: 'unknown' }, rigs: [] }));
+    expect(screen.getByText('OpenRig n’est pas installé sur Laptop')).toBeInTheDocument();
+    expect(screen.getByText('Ledge peut y lancer des agents sans lui. OpenRig sert aux équipes.')).toBeInTheDocument();
+    expect(btn('Comment l’installer')).toBeEnabled();
+    expect(cards()).toEqual([]);
+  });
+  it('an older Ledge: Daemon, Coordinateur and Machines only, with the reason', () => {
+    const m = mount({ machines: [machine('local', 'Laptop', true, false)] }); m.f.state(state()); m.f.infra({ error: 'outdated' });
+    expect(screen.getByRole('status')).toHaveTextContent('Le Ledge de Laptop est trop ancien pour la supervision, la santé et l’usage. Mets-le à jour pour les voir.');
+    expect(cards()).toEqual(['daemon', 'coordinator', 'machines']);
+    expect(card('Machines')).toHaveTextContent('connecté · Ledge à mettre à jour');
+    expect(btn('Arrêter…')).toBeEnabled();
+  });
+  it('a part that failed says so in its card; the others are unaffected', () => {
+    calm({}, { ...without('usage', 'tmux', 'daemon'), failed: ['usage', 'tmux', 'daemon'] });
+    expect(card('Usage, 24 heures')).toHaveTextContent('Ledge n’a pas pu lire cette partie.');
+    expect(pill('tmux')).toHaveTextContent('inconnu');
+    expect(card('Daemon')).toHaveTextContent('OpenRig n’a pas répondu à cette lecture.');
+    expect(pill('Daemon')).toHaveClass('quiet');
+    expect(pill('Santé')).toHaveTextContent('rien à signaler');
+  });
+  it('a health read in part shows what was read, says it is incomplete, and is not green', () => {
+    calm({}, infra({ failed: ['health'] }));
+    expect(pill('Santé')).toHaveClass('quiet');
+    expect(pill('Santé')).not.toHaveTextContent('rien à signaler');
+    expect(card('Santé')).toHaveTextContent('Sièges bloqués0');
+    expect(card('Santé')).toHaveTextContent('Lecture incomplète : une partie n’a pas pu être lue.');
+  });
+  it('a read that failed whole keeps the last one, dated, nothing green from it, the actions still there', async () => {
+    const m = calm();
+    await userEvent.click(btn('Voir le détail'));
+    m.f.infra({ error: 'timeout' });
+    expect(screen.getByRole('status')).toHaveTextContent('Ledge n’a pas pu relire OpenRig sur Laptop. Ce qui suit date de la dernière lecture, à ');
+    for (const c of ['Supervision', 'Daemon', 'tmux', 'Santé']) expect(pill(c)).toHaveClass('quiet');
+    expect(btn('Arrêter…')).toBeEnabled();
+    const before = m.f.asked();
+    await userEvent.click(btn('Réessayer'));
+    expect(m.f.asked()).toBe(before + 1);
+    m.f.infra({ infra: infra() });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(pill('Supervision')).toHaveClass('ok');
+  });
+  it('before the first reading nothing is green nor called unreadable', () => {
+    const m = mount(); m.f.state(state());
+    expect(pill('Supervision')).toHaveClass('quiet');
+    expect(card('Usage, 24 heures')).toHaveTextContent('Lecture…');
+    expect(screen.queryByText(/pas pu lire/)).toBeNull();
+  });
+});
+
+describe('machines', () => {
+  it('one button per machine with what is known of it; a click shows that machine’s infrastructure, as the menu on top does', async () => {
+    const ask = { id: 'a', machineId: 'local' } as unknown as HumanAsk;
+    const m = calm({ asks: [ask, { ...ask, id: 'b' }] });
+    expect(pill('Machines')).toHaveTextContent('1 sur 2 joignable');
+    const rows = within(card('Machines')).getAllByRole('listitem');
+    expect(rows.map(r => r.textContent)).toEqual(['Laptop · affichéeOpenRig 0.8.3 · 1 rig · 2 demandes', 'PC du bureauhors ligne']);
+    await userEvent.click(btn(/^PC du bureau/, card('Machines')));
+    const shown = { type: 'openrig', machine: 'pc', section: 'infrastructure' };
+    expect(m.dispatch).toHaveBeenLastCalledWith(shown);
+    m.dispatch.mockClear();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Machine' }), 'pc');
+    expect(m.dispatch).toHaveBeenLastCalledWith(shown);
+    await userEvent.click(btn('Ajouter une machine…'));
+    expect(m.dispatch).toHaveBeenLastCalledWith({ type: 'settings', section: 'machines' });
+  });
+});
+
+describe('the read’s pace', () => {
+  it('asks only while the tab is in front and the window is not hidden', () => {
+    const m = mount({ visible: false });
+    expect(m.f.asked()).toBe(0);
+    m.again({ visible: true });
+    expect(m.f.asked()).toBe(1);
+    m.again({ visible: false }); m.again({ visible: true });
+    expect(m.f.asked()).toBe(2);
+    const hide = (v: string) => act(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: v }); document.dispatchEvent(new Event('visibilitychange')); });
+    hide('hidden');
+    expect(m.f.asked()).toBe(2);
+    hide('visible');
+    expect(m.f.asked()).toBe(3);
+  });
+});

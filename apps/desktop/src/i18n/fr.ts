@@ -314,6 +314,8 @@ export const fr = {
       restartTitle: (what: string, machine: string) => `Redémarrer ${what} sur ${machine} ?`,
       daemon: 'le daemon OpenRig', kernel: 'le kernel', coordinator: 'la coordination', rig: (name: string) => `le rig « ${name} »`,
       working: (n: number) => (n === 0 ? 'Aucun siège ne travaille en ce moment.' : n > 1 ? `${n} sièges travaillent ; leur travail en cours s’arrête avec eux.` : '1 siège travaille ; son travail en cours s’arrête avec lui.'),
+      /** The daemon's stop leaves the seats in tmux: said with what it interrupts. */
+      continues: (n: number) => `${n === 0 ? '' : n > 1 ? `Les ${n} sièges continuent dans tmux. ` : 'Le siège continue dans tmux. '}S’interrompent :`,
       restartNote: 'Un snapshot est pris d’abord ; chaque siège reprend ensuite sa conversation quand son harnais le permet.',
       snapshot: 'Prendre un snapshot avant (pour le relancer tel quel)',
       force: 'Couper tout de suite, sans laisser finir',
@@ -1876,14 +1878,11 @@ export const fr = {
       waitingTitle: 'T’attendent', kind: { perm: 'permission', ask: 'question' } as Record<'perm' | 'ask', string>,
       recent: 'Dernières commandes', seeAll: 'Tout voir',
       system: 'système', kernelSub: 'Le rig d’OpenRig lui-même', openRig: 'Ouvrir la vue Rig →', newSub: 'Depuis une spec, un rig vide ou avec l’operator',
-      local: 'local', ssh: (alias: string) => `ssh · ${alias}`, notInstalled: 'non installé', rigs: (n: number) => `${n} ${n > 1 ? 'rigs' : 'rig'}`,
-      latency: (ms: number) => `${ms} ms`, measuring: '…', shown: 'affichée', show: 'Afficher',
-      asksCount: (n: number) => plural(n, '1 demande', `${n} demandes`), waitingAsks: (n: number) => plural(n, '1 demande en attente de ta réponse', `${n} demandes en attente de ta réponse`), showLabel: (machine: string) => `Afficher ${machine}`,
-      addNote: 'La machine affichée pilote le menu OpenRig, cette page et la fenêtre de lancement.',
+      notInstalled: 'non installé', rigs: (n: number) => `${n} ${n > 1 ? 'rigs' : 'rig'}`,
+      asksCount: (n: number) => plural(n, '1 demande', `${n} demandes`),
       onStart: 'Au démarrage', relaunch: 'Relancer les rigs qui tournaient', noKernel: 'Démarrer sans le kernel',
       perm: 'Permissions au lancement', permHint: 'Valeur proposée quand tu lances un rig. Chaque rig garde la sienne.',
       beforeStop: 'Avant un arrêt', snapshot: 'Prendre un snapshot du rig', askBusy: 'Demander confirmation même si aucun siège ne travaille',
-      outputSub: 'les commandes rig lancées depuis Ledge',
       /** #163: the coordinator in place of the kernel (docs/mockups/ledge-openrig-gate-board-flow.html §11, « Page OpenRig · Coordination »). */
       coord: {
         title: 'Coordination',
@@ -1912,6 +1911,64 @@ export const fr = {
         /** The switch half done, read from OpenRig: the coordinator receives while the kernel still runs. */
         incomplete: 'Bascule incomplète : le kernel tourne encore alors que le coordinateur reçoit les demandes.',
         seat: 'Ledge', seatRole: 'coordinateur'
+      },
+      /** #164: « Infrastructure » (docs/mockups/ledge-openrig-screens-complete.html, screen `infra`). */
+      infra: {
+        points: (n: number) => plural(n, '1 point à régler', `${n} points à régler`),
+        retry: 'Réessayer',
+        /** A moment as the cards write it: today, yesterday, or its day. */
+        at: (time: string) => `à ${time}`, yesterday: (time: string) => `hier à ${time}`, onDay: (day: string, time: string) => `le ${day} à ${time}`,
+        ago: (d: string) => `il y a ${d}`, underMinute: 'moins d’une minute', minutes: (n: number) => `${n} min`, hours: (h: number, min: string) => `${h} h ${min}`, days: (d: number, h: number) => `${d} j ${h} h`,
+        offlineTitle: (machine: string) => `${machine} est hors ligne.`,
+        offlineRead: (when: string) => `Dernière lecture ${when} ; les boutons reviennent avec la connexion.`, offlineUnread: 'Les boutons reviennent avec la connexion.',
+        failedTitle: (machine: string) => `Ledge n’a pas pu relire OpenRig sur ${machine}.`,
+        failedRead: (when: string) => `Ce qui suit date de la dernière lecture, ${when}.`, failedUnread: 'Aucune lecture n’a encore abouti.',
+        outdatedTitle: (machine: string) => `Le Ledge de ${machine} est trop ancien`, outdatedText: 'pour la supervision, la santé et l’usage. Mets-le à jour pour les voir.',
+        absentTitle: (machine: string) => `OpenRig n’est pas installé sur ${machine}`, absentText: 'Ledge peut y lancer des agents sans lui. OpenRig sert aux équipes.',
+        /** A part's own state, for any card. */
+        offline: 'hors ligne', unknown: 'inconnu', reading: 'Lecture…', unread: 'Ledge n’a pas pu lire cette partie.', partial: 'Lecture incomplète : une partie n’a pas pu être lue.', starting: 'démarre',
+        afterStart: 'OpenRig démarre : à lire dans un instant.',
+        /** What a stop or restart of the daemon interrupts; `wakes`: how many are planned and when the next one is, when known. */
+        cuts: (wakes: string | null): readonly string[] => ['les tâches envoyées d’un siège à l’autre', `les réveils prévus${wakes ? ` (${wakes})` : ''}`, 'les demandes qui arrivent dans « À toi »'],
+        cutWakes: (n: number, when: string) => (n > 1 ? `${n}, le prochain ${when}` : `1, ${when}`),
+        supervision: {
+          title: 'Supervision', inLedge: 'dépend de Ledge', apart: 'indépendant de Ledge', ready: 'service prêt', noService: 'sans service', check: 'à vérifier',
+          /** The drawing's words, each after its unit. */
+          pid: (pid: number) => ` (pid ${pid})`, stopped: 'arrêté', outside: 'hors de Ledge', session: 'hors de son service', noSeats: 'aucun siège', seats: (n: number) => (n > 1 ? `tmux des ${n} sièges` : 'tmux du siège'), seatsOf: 'tmux des sièges', ledgeAlone: 'Ledge seul', notFound: 'processus non trouvé', astray: '← lancé hors de son service',
+          apartText: 'Redémarrer ou mettre à jour Ledge ne touche pas à OpenRig.',
+          ledgeText: 'Un redémarrage de Ledge arrêterait OpenRig. Le réparer demande de redémarrer OpenRig une fois ; les sièges continuent dans tmux.',
+          tmuxText: 'Le tmux des sièges dépend de Ledge : redémarrer Ledge arrêterait tous les sièges. Redémarrer OpenRig ne le répare pas.',
+          sessionText: 'OpenRig a été lancé hors de son service. Redémarrer ou mettre à jour Ledge n’y touche pas.',
+          unknownText: 'Ledge n’a pas pu voir ce qui fait tourner OpenRig.', tmuxUnknown: 'Ledge n’a pas pu voir de quoi dépend le tmux des sièges.',
+          /** Text and code alternating (odd parts are code). */
+          setup: ['Le service d’OpenRig n’est pas installé : ', 'ledge setup', ' le fait démarrer avec la machine.'] as readonly string[],
+          repair: 'Réparer et redémarrer OpenRig…'
+        },
+        daemon: {
+          title: 'Daemon', running: 'en marche', version: 'Version', address: 'Adresse', since: 'Depuis', lag: 'Réactivité', node: 'Node', supported: (v: string) => `${v} · pris en charge`, ms: (n: number) => (n < 1 ? '< 1 ms' : `${Math.round(n)} ms`),
+          restart: 'Redémarrer…', stop: 'Arrêter…', silent: 'OpenRig n’a pas répondu à cette lecture.',
+          stoppedTitle: 'OpenRig est arrêté', relaunch: 'Au démarrage, Ledge relance les rigs qui tournaient.', noRelaunch: 'Au démarrage, les rigs restent arrêtés : c’est ton choix dans les réglages OpenRig.', start: 'Démarrer OpenRig', startBare: 'Démarrer sans les rigs'
+        },
+        coordinator: {
+          title: 'Coordinateur', ready: 'prêt', stopped: 'arrêté', agent: 'Agent', address: 'Adresse', model: 'Modèle', kernel: 'Kernel', replaced: 'arrêté, remplacé', kernelRuns: 'en marche', none: 'Ni coordinateur ni kernel sur cette machine.',
+          open: 'Ouvrir son fil', restart: 'Relancer…', start: 'Démarrer', back: 'Revenir au kernel…'
+        },
+        gateway: { title: 'Passerelle', ready: 'branchée', waiting: 'en attente', person: 'Personne', isDefault: 'ledge · par défaut', last: 'Dernier événement', beforeStop: 'avant l’arrêt', none: 'aucun' },
+        tmux: { title: 'tmux', sessions: (n: number) => plural(n, '1 session', `${n} sessions`), none: 'aucune session', degraded: 'dégradé', openrig: 'OpenRig', reachable: 'joignable', degradedText: 'OpenRig joint mal ses terminaux', ledge: 'Ledge', apart: ', séparé' },
+        machines: { title: 'Machines', reachable: (n: number, all: number) => `${n} sur ${all} ${plural(n, 'joignable', 'joignables')}`, shown: 'affichée', offline: 'hors ligne', outdated: 'connecté · Ledge à mettre à jour', add: 'Ajouter une machine…' },
+        health: {
+          title: 'Santé', unknown: 'inconnue', none: 'rien à signaler', remarks: (n: number) => plural(n, '1 remarque', `${n} remarques`), toWatch: 'à surveiller', toCheck: (n: number) => `${n} à vérifier`,
+          stuck: 'Sièges bloqués', wakes: 'Réveils prévus', stalled: 'Tâches lâchées', next: (n: number, who: string | null, when: string) => `${n} · ${who ? `${who} ` : ''}${when}`, detail: 'Voir le détail',
+          list: 'Remarques', listCheck: 'À vérifier', empty: 'Rien à signaler.', of: (seat: string, what: string) => `${seat} : ${what}`,
+          /** OpenRig's detectors, by id; another one reads `otherDetector`. */
+          detectors: {
+            'context.pressure': 'contexte presque plein', 'process.ceremony-amplification': 'beaucoup d’échanges pour peu d’avancée', 'process.review-carousel': 'relectures répétées sans changement',
+            'process.redundant-wake-storm': 'réveils répétés pour la même action', 'governance.stale-directive': 'consigne dépassée', 'governance.scope-admission-drift': 'travail lancé sans l’accord de sa mission',
+            'seat.saved-setting-mismatch': 'réglage enregistré différent de celui du siège'
+          } as Record<string, string>,
+          otherDetector: 'remarque d’OpenRig'
+        },
+        usage: { title: (hours: number) => `Usage, ${hours} heures`, off: 'OpenRig doit tourner pour le lire.', empty: 'Aucun jeton compté.', unit: 'En jetons.', unknown: (n: number) => plural(n, '1 siège sans mesure.', `${n} sièges sans mesure.`), millions: (n: string) => `${n} M`, thousands: (n: string) => `${n} k` }
       },
       /** #162: the Missions board (docs/mockups/ledge-openrig-gate-board-flow.html §1-8, ledge-openrig-gate-missions.html §2). */
       missions: {
