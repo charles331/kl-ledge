@@ -31,6 +31,10 @@ export const OpenRigUpdateRunSchema = z.object({
    */
   allowed: z.array(z.string()).transform(a => a.filter((x): x is 'retryStart' | 'comeBack' => x === 'retryStart' || x === 'comeBack')).optional(),
   halfReturned: z.literal(true).optional().catch(undefined),
+  /** While `halfReturned`: the entries of `backups` a person needs to repair by hand, by their names; one may be gone. `aside`: what the return moved away. */
+  kept: z.object({ backup: z.string().optional(), aside: z.string().optional() }).optional().catch(undefined),
+  /** The data went back to those of the backup, after a failed update too. `aside`: the entry of `backups` that keeps what was there instead. */
+  dataReturned: z.object({ aside: z.string().optional() }).optional().catch(undefined),
   /** The end of what npm printed, without the proxy's address. */ output: z.string().optional()
 });
 export type OpenRigUpdateRun = z.infer<typeof OpenRigUpdateRunSchema>;
