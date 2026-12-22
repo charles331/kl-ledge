@@ -122,7 +122,7 @@ const COLOURS = /(?:\x1b\[|\x9b)[0-9;:]*m|\x1b\(B|\\u001b(?:\[[0-9;:]*m|\(B)/gi;
 const ESCAPES = /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|\x1b[P^_X][^\x1b\n]*(?:\x1b\\)?|\x1b[ -/]*[0-~]|\x1b/g;
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 /** Where a credential follows a letter or a digit (a removed colour, a JSON `\n`): `scrub` only knows one that starts a word. */
-const GLUED = /(?<=[A-Za-z0-9])(?=gh[pousr]_[A-Za-z0-9]{10}|github_pat_|gl(?:pat|dt|rt|ptt|cbt|soat|ft|imt|agent)-|xox[abeprs]-|npm_[A-Za-z0-9]{16}|sk-(?:ant|proj|svcacct|admin)-|bearer\s|basic\s|(?:(?:access_|private_)?token|password|secret)=)/gi;
+const GLUED = /(?<=[A-Za-z0-9])(?=gh[pousr]_[A-Za-z0-9]{10}|github_pat_|gl(?:pat|dt|rt|ptt|cbt|soat|ft|imt|agent)-|bearer\s|basic\s|(?:(?:access_|private_)?token|password|secret)=)/gi;
 
 /** The names a credential is given under, alone or at the end of a longer one. */
 const NAMES = String.raw`(?:token|password|secret|api[-_]?key|private[-_]?key|credentials?|bearer|basic)`;
@@ -134,26 +134,56 @@ const APART = /^[:=]["'\\]*$/;
 /** A line cut at its start loses its first two runs, which may be the end of a token or of what announced one, and any run so announced after them. */
 const HEAD = new RegExp(String.raw`^\s*\S*(?:\s+[:=]["'\\]*(?=\s))?(?:\s+\S+)?(?:(?<=${ANNOUNCING}(?:\s+[:=]["'\\]*)?)\s+\S+)*`, 'i');
 
-/** `token = value`: `redact` would take the sign for the value, so the name is brought back to it first. */
-const SPACED = /((?:bearer|token|basic)(?:\\?["'])?)[ \t]+(?=[:=](?:[\s"'\\]|$))/gi;
-/** The `name: value` and `name "value"` forms `redact` does not know, as OpenRig prints a raw error. A quoted text without a sign needs
- *  three characters (« Unexpected token '<' »); `redact` may have hidden the backslash of an escaped quote just before it. */
-const KEYED = new RegExp(String.raw`(${NAMES}(?:\\?["'])?(?:[ \t]*[:=][ \t]*|[ \t]+(?:\[redacted\])?(?=\\?["'][^"'\s\\]{3})))(?!\[redacted\])(?:(\\?")(?:[^"\n\\]|\\(?!"))*|(\\?')(?:[^'\n\\]|\\(?!'))*|[^\s"',;&}\]]+)`, 'gi');
+/** `token = value`: `redact` takes the sign for the value. A mark, which no line holds once cleaned, keeps the value's place until every
+ *  other rule is done. */
+const SPACED = /\b((?:bearer|token|basic)[ \t]+[:=][ \t]+)(?=\S)/gi;
+/** The `key: value` forms `redact` does not know, as OpenRig prints a raw error: the key is a whole name that is or ends with one of these. */
+const KEYED = /((?:token|password|secret|api[-_]?key)(?:\\?["'])?[ \t]*[:=][ \t]*)(?!\[redacted\])(?:(\\?")(?:[^"\n\\]|\\(?!"))*|(\\?')(?:[^'\n\\]|\\(?!'))*|[^\s"',;&}\]]+)/gi;
 /** These carry several values: hidden to the end of the line. */
 const HEADERS = /((?:cookie|authorization)(?:\\?["'])?[ \t]*[:=][ \t]*)[^\n]+/gi;
-/** A key in an address. */
-const QUERY = /([?&]key=)[^\s&"'#]+/gi;
-/** Keys known by their own start, wherever they are; a plain `sk-` (« task-… ») only where a word starts, or before a long unbroken run. */
-const PREFIXED = /(?:orapp_|sk-(?:ant|proj|svcacct|admin)-|xox[abeprs]-)[\w-]+|npm_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{12,}|eyJ[\w-]{5,}\.[\w-]{5,}(?:\.[\w-]*)?|(?<=^|[^A-Za-z0-9]|\\[nrt])sk-[\w-]{12,}|sk-[A-Za-z0-9]{32,}/gm;
+/** Keys known by their own start, wherever they are. */
+const PREFIXED = /(?:orapp_|sk-ant-)[A-Za-z0-9_-]+/g;
 
-/** The runs too long for `scrub` to search in good time, and what one of them announced. */
+/** The same forms with an escape inside another, and `name "value"`: without a sign the quoted text needs three characters (« Unexpected
+ *  token '<' »). An earlier rule may have hidden the backslashes of the opening quote only. */
+const keyed = (names: string): RegExp => new RegExp(String.raw`((?:${names})(?:\\{0,7}["'])?(?:[ \t]*[:=][ \t]*(?:\[redacted\](?=["'][^"'\s\\]{3}))?|[ \t]+(?:\[redacted\])?(?=\\{0,7}["'][^"'\s\\]{3})))(?!\[redacted\])(?:(\\{0,7}")(?:[^"\n\\]|\\(?!"))*|(\\{0,7}')(?:[^'\n\\]|\\(?!'))*|[^\s"',;&}\]]+)`, 'gi');
+/** What is hidden besides, once the rules above are done: a wider name takes what follows it for its value, and that may be a name of
+ *  theirs (`credentials: password: …`). For the same reason the widest names come last. */
+const WIDER: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\x01(?!\[redacted\])(?:(\\{0,7}")(?:[^"\n\\]|\\(?!"))*|(\\{0,7}')(?:[^'\n\\]|\\(?!'))*|[^\s"',;&}\]]+)/g, '$1$2[redacted]'],
+  [/\x01/g, ''],
+  [/((?:cookie|authorization)(?:\\{0,7}["'])?[ \t]*[:=][ \t]*)[^\n]+/gi, '$1[redacted]'],
+  [keyed('token|password|secret|api[-_]?key|private[-_]?key'), '$1$2$3[redacted]'],
+  [keyed('credentials?'), '$1$2$3[redacted]'],
+  [keyed('bearer|basic'), '$1$2$3[redacted]'],
+  // A key in an address.
+  [/([?&]key=)[^\s&"'#]+/gi, '$1[redacted]'],
+  // Keys known by their own start; a plain `sk-` (« task-… ») only where a word starts, or before a long unbroken run.
+  [/\x02/g, '[redacted]'],
+  [/(?:sk-(?:proj|svcacct|admin)-|xox[abeprs]-)[\w-]+|npm_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{12,}|eyJ[\w-]{5,}\.[\w-]{5,}(?:\.[\w-]*)?|(?<=^|[^A-Za-z0-9]|\\[nrt])sk-[\w-]{12,}|sk-[A-Za-z0-9]{32,}/gm, '[redacted]']
+];
+
+const KEY_BEGIN = '-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----', KEY_END = '-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----';
+/** The line a key ends on goes with it, up to another key: it may go on with a value begun before; and the next line when it announces it. */
+const KEY_LAST = String.raw`${KEY_END}(?:(?!-----BEGIN )[^\n])*(?:(?<=(?:bearer|token|basic)[^\S\n]*)\n\s*(?:(?!-----BEGIN )[^\n])*)*`;
+const KEY_BLOCK = new RegExp(String.raw`${KEY_BEGIN}[\s\S]*?(?:${KEY_LAST}|$)`, 'gi');
+const KEY_TAIL = new RegExp(String.raw`^(?:(?!${KEY_BEGIN})[\s\S])*?${KEY_LAST}`, 'i');
+/** Private keys whole, on their lines or escaped in one; one whose end is missing hides the rest, one whose start was cut what precedes
+ *  its end. A mark keeps their place until every other rule is done (`[redacted]` would stop one before what follows), after the start,
+ *  which ends the value a rule may be reading. */
+const hideKeys = (text: string, cut: boolean): string =>
+  (cut ? text.replace(KEY_TAIL, '-----BEGIN \x02') : text).replace(KEY_BLOCK, '-----BEGIN \x02');
+
+/** Hides the runs too long for `scrub` to search in good time, with the rest of their line, which may go on with a value begun in them,
+ *  and what the hidden part announced on the next line. */
 function elide(text: string): string {
-  let announced = false;
-  return text.replace(/\S+/g, run => {
-    const hidden = announced || run.length > RUN_MAX;
-    announced = hidden && (ANNOUNCES.test(run) || APART.test(run));
-    return hidden ? '…' : run;
-  });
+  let hiding = false, announced = false;
+  return text.replace(/\n|\S+/g, run => {
+    if (run === '\n') { hiding = false; return run; }
+    hiding ||= announced || run.length > RUN_MAX;
+    announced = hiding && (ANNOUNCES.test(run) || APART.test(run));
+    return hiding ? '…' : run;
+  }).replace(/…(?:[^\S\n]+…)+/g, '…');
 }
 
 /** The last `LOG_BYTES` of a text, never from inside a character. */
@@ -168,12 +198,13 @@ function tail(text: string): string {
 /** The log's last lines as the owner may read them. Best effort: the lines are OpenRig's. */
 function cleanLog(raw: string, cut: boolean, home: string): string {
   // What moves the cursor or rewrites a line separates words: dropped without a trace, it would join a token to the text before.
-  const lines = raw.replace(COLOURS, '').replace(ESCAPES, ' ').replace(/\r\n?/g, '\n').replace(CONTROLS, ' ').replace(/\n$/, '').split('\n');
+  const lines = hideKeys(raw.replace(COLOURS, '').replace(ESCAPES, ' ').replace(/\r\n?/g, '\n').replace(CONTROLS, ' ').replace(/\n$/, ''), cut).split('\n');
   // A first line cut at its start is dropped, unless it is the only one.
   if (cut && lines.length > 1) lines.shift();
   else if (cut) lines[0] = lines[0]!.replace(HEAD, '…');
-  const scrubbed = scrub(elide(lines.slice(-LOG_LINES).join('\n')).replace(GLUED, ' ').replace(SPACED, '$1'), home);
-  return tail(scrubbed.replace(PREFIXED, '[redacted]').replace(HEADERS, '$1[redacted]').replace(QUERY, '$1[redacted]').replace(KEYED, '$1$2$3[redacted]'));
+  const scrubbed = scrub(elide(lines.slice(-LOG_LINES).join('\n')).replace(GLUED, ' ').replace(SPACED, '$1\x01'), home)
+    .replace(PREFIXED, '[redacted]').replace(HEADERS, '$1[redacted]').replace(KEYED, '$1$2$3[redacted]');
+  return tail(WIDER.reduce((text, [form, hidden]) => text.replace(form, hidden), scrubbed));
 }
 
 export interface InfraService {

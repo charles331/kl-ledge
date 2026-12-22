@@ -13,6 +13,7 @@ export interface InfraInput {
   state: OpenRigState | null;
   /** A start or a restart is under way: `state` still says stopped, and the screen does not. */ starting?: boolean;
   /** OpenRig started a moment ago: a board that has not reached it yet is on its way, not unreadable. */ settling?: boolean;
+  /** The machine's clock in the first state that said what `state` says of OpenRig's daemon. */ since?: string;
   /** The machine's last reading, kept beside an error; null while the only one is from before OpenRig's last start. */ infra: OpenRigInfra | null;
   /** The board when it is fresh; null when it is not (`stale`), so that nothing old is counted as current. */ board: BoardView | null;
   error?: 'offline' | 'outdated' | 'failed';
@@ -27,9 +28,10 @@ const OUTDATED: readonly CardId[] = ['daemon', 'coordinator', 'machines'];
 export const sawDaemon = (infra: OpenRigInfra | null): boolean => infra?.supervision?.pid !== undefined || infra?.daemon !== undefined;
 
 /** OpenRig is known to be down on this machine. `stale` (`rig status` found its record of a process that is gone) is not when the
- *  machine sees a daemon run all the same, started by hand after a crash: that is not knowing. */
-export const isStopped = ({ state, infra }: Pick<InfraInput, 'state' | 'infra'>): boolean =>
-  state !== null && state.installed && daemonDown(state.daemon.state) && !(state.daemon.state === 'stale' && sawDaemon(infra));
+ *  machine has seen a daemon run since, started by hand after a crash: that is not knowing. A process read before is the one that died. */
+export const isStopped = ({ state, infra, since }: Pick<InfraInput, 'state' | 'infra' | 'since'>): boolean =>
+  state !== null && state.installed && daemonDown(state.daemon.state)
+  && !(state.daemon.state === 'stale' && infra !== null && sawDaemon(infra) && Date.parse(infra.at) >= Date.parse(since ?? state.at));
 
 /** What the reading still says: nothing from before a daemon that cannot answer it, and once OpenRig is stopped neither its process nor
  *  what only it knows (daemon, health, usage), however old the reading is. */

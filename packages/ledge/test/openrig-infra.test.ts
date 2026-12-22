@@ -409,9 +409,10 @@ describe('log', () => {
 
   it('hides what a run too long to search was announcing', async () => {
     for (const word of ['"Bearer', ':token', 'password=', '"x-api-key":', 'private_key:', 'credentials:']) {
-      expect(await textOf(`a ${'x'.repeat(3000)}${word} SECRETTAIL b`)).toBe('a … … b');
+      expect(await textOf(`a ${'x'.repeat(3000)}${word} SECRETTAIL b`)).toBe('a …');
+      expect(await textOf(`a ${'x'.repeat(3000)}${word}\nSECRETTAIL b\nc`)).toBe('a …\n…\nc');
     }
-    expect(await textOf(`a ${'x'.repeat(3000)}token = SECRETTAIL b`)).toBe('a … … … b');
+    expect(await textOf(`a ${'x'.repeat(3000)}token = SECRETTAIL b`)).toBe('a …');
   });
 
   it.each([
@@ -443,9 +444,32 @@ describe('log', () => {
   });
 
   it('what an earlier rule hides stays hidden when the forms meet', async () => {
-    for (const line of ['token: Bearer SECRET1', 'Authorization: Bearer\nSECRET1', 'password=my-token SECRET1', 'client_secret=https://u:a,SECRET1@host', 'token =VAL,SECRET1']) {
-      expect(await textOf(line)).not.toContain('SECRET');
-    }
+    for (const line of ['token: Bearer SECRET1', 'Authorization: Bearer\nSECRET1', 'password=my-token SECRET1', 'client_secret=https://u:a,SECRET1@host', 'token =VAL,SECRET1',
+      // A name whose value is another name.
+      'invalid credentials: password: SECRET1', 'credentials: token: SECRET1', 'private_key: password: SECRET1', 'Basic: password: SECRET1', 'missing secret "api_key": "SECRET1"',
+      'token "password": "SECRET1"', "secret 'password' = SECRET1", 'credentials: "private_key": "SECRET1"', 's' + 'k-service-password: SECRET1', '?key=a,password: SECRET1', `https://u:abc${'x' + 'oxb-'}SECRET1@h`,
+      // A run too long to search holds the start of what the rest of its line goes on with.
+      `{"msg":"${'m'.repeat(600)}","cookie":"a=SECRET1; b=SECRET2"}`, `{"msg":"${'m'.repeat(600)}","password":"two SECRET2 words"}`, `${'m'.repeat(600)},Authorization: Digest username="SECRET1", response="SECRET2"`,
+      `${'m'.repeat(600)} token\n{"password":"two SECRET2 words"}`,
+      // Escaped twice.
+      String.raw`{\\\"token\\\":\\\"SECRET1 SECRET2\\\"}`, String.raw`\\\"cookie\\\":\\\"a=SECRET1; b=SECRET2`
+    ]) expect(await textOf(line), line).not.toContain('SECRET');
+  });
+
+  it('hides a private key whole, on its lines or escaped in one', async () => {
+    const mark = (end: string, kind = 'RSA ') => ['-----', end, ` ${kind}PRIVATE `, 'KEY-----'].join('');
+    const body = 'SECRETBODY+/=\n'.repeat(3);
+    expect(await textOf(`before\n${mark('BEGIN')}\n${body}${mark('END')}\nafter\n${mark('BEGIN', '')}\n${body}${mark('END', '')}\nend`)).toBe('before\n-----BEGIN [redacted]\nafter\n-----BEGIN [redacted]\nend');
+    expect(await textOf(`{"key":"${`${mark('BEGIN')}\n${body}${mark('END')}`.replaceAll('\n', String.raw`\n`)}","port":1}`)).toBe('{"key":"-----BEGIN [redacted]');
+    expect(await textOf(`before\n${mark('BEGIN', 'OPENSSH ')}\n${body}`)).toBe('before\n-----BEGIN [redacted]');
+    expect(await textOf(`${mark('BEGIN')}\n${body}${mark('END')}${mark('BEGIN')}\n${body}`)).not.toContain('SECRET');
+    expect(await textOf(`Cookie: ${mark('BEGIN')}${mark('END')} a=SECRET1 token\nSECRET2`)).not.toContain('SECRET');
+    // The read begins inside the block.
+    const got = await textOf(`${mark('BEGIN')}\n${'SECRETBODY+/=\n'.repeat(30 * 1024)}${mark('END')}\nafter`);
+    expect(got).not.toContain('SECRET');
+    expect(got.endsWith('after')).toBe(true);
+    // In a file read whole, what precedes a lone end is not a key.
+    expect(await textOf(`before\n${mark('END')}`)).toContain('before');
   });
 
   it('keeps the key and what follows the value', async () => {
@@ -494,7 +518,7 @@ describe('log', () => {
   });
 
   it('leaves out an unbroken run too long to be searched for secrets in good time', async () => {
-    expect(await textOf(`before ${'x'.repeat(501)} after`)).toBe('before … after');
+    expect(await textOf(`before ${'x'.repeat(501)} after\nnext`)).toBe('before …\nnext');
     expect(await textOf(`before ${'x'.repeat(500)} after`)).toBe(`before ${'x'.repeat(500)} after`);
   });
 
