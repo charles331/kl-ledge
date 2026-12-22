@@ -633,6 +633,23 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
         sound(m);
       }
     });
+    it('written again once the backup was made again, whether somebody is still there or not: failed, nothing installed', async () => {
+      for (const stays of [true, false]) {
+        await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+        const m = running(); let made = 0, came = 0;
+        m.on = async name => {
+          if (name === 'backup') made++;
+          // At the first look at the processes after each backup: the first time gone before that look, the second time as `stays` says.
+          if (name === 'daemons' && made > came && (await journal()).steps.find(s => s.id === 'install')?.state === 'running') { came = made; m.writes++; if (stays && made === 2) m.living = [m.proc(FROM)]; }
+        };
+        const run = await go(m.updater({ watchMs: 1e6 }));
+        expect(run).toMatchObject({ phase: 'failed', reason: 'started_meanwhile' });
+        expect(made).toBe(2);
+        expect(m.calls).not.toContain('install');
+        expect(m.living[0]!.version).toBe(FROM);
+        sound(m);
+      }
+    });
     it('and it cannot be made again: failed, nothing installed', async () => {
       const m = running(); intrude(m, ['install']);
       let n = 0;

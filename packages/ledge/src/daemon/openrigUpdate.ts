@@ -486,7 +486,8 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
         // The old version worked on its data since the backup, in a seat's hands perhaps: a return to that backup would lose it.
         if (await alone(r, act) || await written(r) === 'yes') {
           await backUp();
-          await alone(r, act);
+          // Not a third time: whoever does it is at work.
+          if (await alone(r, act) || await written(r) === 'yes') throw new Stop('started_meanwhile');
         }
         await markData(r);
         r.replacing = true;
