@@ -60,7 +60,7 @@ describe('OpenRig board messages', () => {
     const base = { type: 'openrig.cardDetail', requestId: 'r', id: 'q', thread: [], history: [] };
     const task = { id: 't', title: 'T', seat: 'dev@rig', state: 'running', kind: 'working', at: 'x', text: 'note' };
     const request = { at: 'x', text: 'Do it', followups: [{ at: 'y', text: 'And that' }], answers: [{ at: 'z', question: 'Merge?', text: 'Yes' }] };
-    const whole = { ...base, proofs: [{ kind: 'pr', label: '12', ref: 'pr:12', state: 'merged' }], tasks: [task], request };
+    const whole = { ...base, proofs: [{ kind: 'pr', label: '12', ref: 'pr:12', state: 'merged' }], tasks: [task], request, reports: [{ id: 'n', at: 'x', by: 'dev@rig', title: 'Done', text: '# Done', cut: true }] };
     expect(ServerMessageSchema.parse(whole)).toEqual(whole);
     const newer = ServerMessageSchema.parse({ ...base, proofs: [{ kind: 'pr', label: '12', ref: 'pr:12', state: 'new' }], tasks: [{ ...task, state: 'new', kind: 'new' }] });
     if (newer.type !== 'openrig.cardDetail') throw new Error('type');

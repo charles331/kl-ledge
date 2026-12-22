@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { OpenRigBoardChangedSchema, parseBoardCards, ServerMessageSchema, type BoardDenied, type HumanAsk, type OpenRigState, type Session, type ThreadItem } from '@ledge/protocol';
+import { CARD_REPORT_MAX, OpenRigBoardChangedSchema, parseBoardCards, ServerMessageSchema, type BoardDenied, type HumanAsk, type OpenRigState, type Session, type ThreadItem } from '@ledge/protocol';
 import { CHAIN_MAX, createBoard, deniedOf, DELIVERED_MS, EARLIER_MAX, restingWithWork, STALLED_MS, type BoardDeps } from '../src/daemon/openrigBoard.js';
 import { createBoardWatch } from '../src/daemon/boardNotices.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
@@ -1703,6 +1703,74 @@ describe('#217 board: a mission\'s detail', () => {
       row('ans', PERSON, BACK, 'pending', '17:30', { tags: ['mission:site', 'human-answer'], summary: 'ledge@external answered: Fusionner ?' })];
     const r = await boardOf({ rows, state: busy }).board.read();
     expect(parseBoardCards(r.cards).map(c => [c.id, c.title, c.lead])).toEqual([['mission:site', 'site', undefined]]);
+  });
+});
+
+describe('#217 board: the result of a request, sent to the person', () => {
+  const tags = ['mission:M1'];
+  const req = (extra: Partial<Row> = {}) => row('req', PERSON, BACK, 'done', '17:00', { tags, closureReason: 'no-follow-on', tsUpdated: t('18:00'), ...extra });
+  /** News to the person, as a seat writes it: a row of its own, with no `handedOffFrom`. */
+  const news = (id: string, at: string, extra: Partial<Row> = {}) => row(id, BACK, PERSON, 'pending', at, { humanIntent: 'update', summary: `Résultat ${id}`, body: `# Résultat\n\nTexte ${id}`, ...extra });
+  const detail = (rows: Row[], id = 'req', o: Partial<Parameters<typeof boardOf>[0]> = {}) => boardOf({ rows, ...o }).board.detail(id);
+
+  it('news with the mission\'s tag, or that answers one of its rows, is a report, newest first, and one line of the thread each', async () => {
+    const d = await detail([req(), row('sub', BACK, QA, 'done', '17:10', { tags, closureReason: 'no-follow-on' }),
+      news('n1', '17:50', { tags, replyTo: 'req' }), news('n2', '18:10', { replyTo: 'sub', sourceSession: QA, state: 'done' }), news('n3', '17:40', { tags })]);
+    expect(d.reports).toEqual([
+      { id: 'n2', at: t('18:10'), by: QA, title: 'Résultat n2', text: '# Résultat\n\nTexte n2' },
+      { id: 'n1', at: t('17:50'), by: BACK, title: 'Résultat n1', text: '# Résultat\n\nTexte n1' },
+      { id: 'n3', at: t('17:40'), by: BACK, title: 'Résultat n3', text: '# Résultat\n\nTexte n3' }]);
+    expect(d.thread.filter(e => e.text.startsWith('Résultat'))).toEqual([
+      { at: t('17:40'), by: BACK, text: 'Résultat n3', kind: 'note' }, { at: t('17:50'), by: BACK, text: 'Résultat n1', kind: 'note' }, { at: t('18:10'), by: QA, text: 'Résultat n2', kind: 'note' }]);
+    // The person was given no work.
+    expect(d.history.map(h => h.to)).toEqual([BACK, QA]);
+    expect(d.tasks?.map(x => x.id).sort()).toEqual(['req', 'sub']);
+    expect(d.error).toBeUndefined();
+  });
+
+  it('a request with no mission has the news that answers it', async () => {
+    const d = await detail([req({ tags: [] }), news('n1', '17:50', { replyTo: 'req' }), news('n2', '17:55')]);
+    expect(d.reports?.map(r => r.id)).toEqual(['n1']);
+    const on = await detail([req({ tags: [], state: 'handed-off', handedOffTo: PERSON, closureReason: 'handed_off_to' }), news('n1', '17:50', { handedOffFrom: 'req' })]);
+    expect(on.reports?.map(r => r.id)).toEqual(['n1']);
+  });
+
+  it('news handed on by the seat is said once', async () => {
+    const d = await detail([req({ state: 'handed-off', handedOffTo: PERSON, closureReason: 'handed_off_to' }), news('n1', '17:50', { tags, handedOffFrom: 'req', replyTo: 'req' })]);
+    expect(d.reports?.map(r => r.id)).toEqual(['n1']);
+    expect(d.thread.filter(e => e.text === 'Résultat n1')).toHaveLength(1);
+  });
+
+  it('never an ask, another mission\'s news, another person\'s, the person\'s own, nor a notice of OpenRig', async () => {
+    const d = await detail([req(), news('ask', '17:41', { tags, humanIntent: 'decision', replyTo: 'req' }), news('other', '17:42', { tags: ['mission:M2'], replyTo: 'req' }),
+      news('otto', '17:43', { tags, destinationSession: 'otto@external' }), news('mine', '17:44', { tags, sourceSession: PERSON }),
+      news('notice', '17:45', { replyTo: 'req', sourceSession: 'daemon@kernel' })]);
+    expect(d.reports).toEqual([]);
+    expect(d.thread.some(e => /other|otto|mine|notice/.test(e.text))).toBe(false);
+  });
+
+  it('a text too long is cut and said cut, as one that OpenRig gave without its body', async () => {
+    const long = 'x'.repeat(CARD_REPORT_MAX + 5);
+    const d = await detail([req(), news('n1', '17:50', { tags, body: long }), news('n2', '17:40', { tags, body: undefined, fieldsElided: ['body'] }), news('n3', '17:30', { tags, body: 'x'.repeat(CARD_REPORT_MAX) })]);
+    expect(d.reports?.map(r => [r.id, r.text.length, r.cut])).toEqual([['n1', CARD_REPORT_MAX, true], ['n2', 'Résultat n2'.length, true], ['n3', CARD_REPORT_MAX, undefined]]);
+    expect(ServerMessageSchema.safeParse({ type: 'openrig.cardDetail', requestId: 'r', ...d }).success).toBe(true);
+  });
+
+  it('a list of the person\'s news that fails makes the detail partial, never « no report »', async () => {
+    const d = await detail([req()], 'req', { fail: p => p.includes('destinationSession=') });
+    expect(d).toMatchObject({ error: 'partial' });
+    expect(d.reports).toBeUndefined();
+  });
+
+  it('the board counts the news on the mission\'s card, and its stamp moves so that the open panel reads again', async () => {
+    const rows = [req(), row('sub', BACK, QA, 'in-progress', '17:10', { tags, claimedAt: t('17:11') })];
+    const before = card((await boardOf({ rows }).board.read()).cards, 'req')!;
+    const after = card((await boardOf({ rows: [...rows, news('n1', '19:50', { tags })], journal: [env('a', 'update', 'n1')] }).board.read()).cards, 'req')!;
+    expect(after.updates).toBe(1);
+    expect(after.stamp).not.toBe(before.stamp);
+    // Tagged with another mission, it is that one's, whatever row it answers.
+    const foreign = card((await boardOf({ rows: [...rows, news('n1', '19:50', { tags: ['mission:M2'], replyTo: 'req' })], journal: [env('a', 'update', 'n1')] }).board.read()).cards, 'req')!;
+    expect(foreign.updates).toBe(0);
   });
 });
 

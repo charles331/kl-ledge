@@ -1,4 +1,4 @@
-import { CARD_LINE_MAX, CARD_TEXT_MAX, type CardRequest, type CardTask, type HumanAsk } from '@ledge/protocol';
+import { CARD_LINE_MAX, CARD_REPORT_MAX, CARD_REPORTS_MAX, CARD_TEXT_MAX, type CardReport, type CardRequest, type CardTask, type HumanAsk } from '@ledge/protocol';
 import { PERSON } from './openrigGoals.js';
 import { answerOf } from './openrigHuman.js';
 import { withoutMissionLine } from './openrigRequests.js';
@@ -131,4 +131,13 @@ export async function requestOf(x: { rows: ReadonlyMap<string, Json>; questions:
     ...said(asked[0]!), followups: asked.slice(1).slice(-SAID_MAX).map(said),
     answers: [...answers.values()].map(a => ({ at: a.at, question: whole(a.question), text: whole(a.text) })).sort((a, b) => a.at.localeCompare(b.at)).slice(-SAID_MAX)
   } };
+}
+
+/** What the agents reported to the person, from the news rows of a card, newest first. A row OpenRig gave without its body has its title. */
+export function reportsOf(news: Iterable<Json>): CardReport[] {
+  return [...news].map((r): CardReport => {
+    const title = cutTo(titleOf(r), CARD_LINE_MAX), body = str(r.body);
+    const cut = body ? body.length > CARD_REPORT_MAX : Array.isArray(r.fieldsElided) && r.fieldsElided.includes('body');
+    return { id: idOf(r), at: str(r.tsCreated) ?? '', by: str(r.sourceSession) ?? '', title, text: (body ?? title).slice(0, CARD_REPORT_MAX), ...(cut ? { cut: true as const } : {}) };
+  }).sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id)).slice(0, CARD_REPORTS_MAX);
 }

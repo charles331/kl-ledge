@@ -7,7 +7,7 @@ import { missionIdOf } from './openrigRequests.js';
 import { proofsOf, type ProofStateOf } from './openrigProofs.js';
 import { askText, awaitingSeat, blockedOnOf, delegates, endedKind, holderOf, idOf, isAnswer, isPermissionAsk, iso, ms, onRow, placeOf, STALLED_MS, tagsOf, toPerson, workBySeat, type PlaceContext } from './openrigRowState.js';
 import { createSent, type AskPlace, type SentWhat } from './openrigSent.js';
-import { answerText, requestOf as requestDetail, tasksOf } from './openrigTasks.js';
+import { answerText, reportsOf, requestOf as requestDetail, tasksOf } from './openrigTasks.js';
 import { groupByMission, type ChainCard, type MissionCard } from './openrigMissionCards.js';
 import {
   CHAIN_MAX, CHANGED_MS, ENDS, isExternal, isPerson, isSweep, obj, OPERATOR_RIGS, oneLine, queueReader, rigOf, saidIn, str, titleOf, type Json,
@@ -103,6 +103,8 @@ const isOpenRigs = (r: Json): boolean => /^daemon@|@system$/.test(str(r.sourceSe
 /** An open row that keeps its mission from being delivered: any but the queue's own sweep and news the person has not marked seen. */
 const keepsOpen = (r: Json): boolean => OPEN.has(str(r.state) ?? '') && !isSweep(r) && str(r.humanIntent) !== 'update';
 const OPEN = new Set(['pending', 'in-progress', 'blocked']);
+/** A piece of news a seat sent the person, which asks nothing: the result of their request, most often (#217). */
+const isNews = (r: Json): boolean => str(r.humanIntent) === 'update' && str(r.destinationSession) === PERSON && str(r.sourceSession) !== PERSON && !isSweep(r) && !isOpenRigs(r);
 
 /** Issue #1: whether a seat sits at its prompt while its agent still has work in the background (subagents, background commands),
  *  as the Rigs view's hollow blue dot says: one of its Ledge sessions, not archived, at rest, with such work. */
@@ -196,14 +198,15 @@ function givenOf(r: Json, steps: readonly Json[] | null): Pick<CardDetail['histo
   return { title, moves, ...(first && (!from.length || from[0] === first) ? { first } : {}) };
 }
 
-/** A mark of a card's work, from what its read already has: every row of its open chains, how the others ended, and its questions. */
-function stampOf(g: MissionCard, peek: QueueReader['peek'], asks: ReadonlyMap<string, HumanAsk>): string {
+/** A mark of a card's work, from what its read already has: every row of its open chains, how the others ended, its questions and the
+ *  news the person was sent. */
+function stampOf(g: MissionCard, peek: QueueReader['peek'], asks: ReadonlyMap<string, HumanAsk>, news: readonly Json[]): string {
   const rowOf = (id: string) => {
     const r = peek(id);
     return r ? [[id, r.state, r.destinationSession, r.tsUpdated, r.blockedOn, r.summary, r.resolution, obj(obj(r.waiting).lastMeaningfulChange).id]] : [];
   };
   const chains = g.members.map(m => [m.card.id, m.card.column, m.card.kind, m.card.since, m.open ? [...m.ids].sort().flatMap(rowOf) : []] as const).sort((a, b) => a[0].localeCompare(b[0]));
-  return createHash('sha1').update(JSON.stringify([chains, g.card.asks.map(id => asks.get(id)?.updatedAt)])).digest('base64url').slice(0, 12);
+  return createHash('sha1').update(JSON.stringify([chains, g.card.asks.map(id => asks.get(id)?.updatedAt), ...(news.length ? [news.map(idOf).sort()] : [])])).digest('base64url').slice(0, 12);
 }
 
 /** Whose chain it is: the person's own request with a mission, one the person, the coordinator or Max started, or another seat's. A
@@ -279,6 +282,11 @@ export function createBoard(deps: BoardDeps): BoardService {
         if (keepsOpen(r) && !isOpenRigs(chain[0]!)) liveMissions.add(mission);
       }
     }
+  };
+  /** Whether a piece of news is a card's: its own mission says it, else the row it answers or comes from. */
+  const newsIsOf = async (q: QueueReader, r: Json, mission: string | null | undefined, has: (row: string) => boolean): Promise<boolean> => {
+    const its = ownMission((await q.walkBack(r)).chain);
+    return its ? its === mission : has(str(r.replyTo) ?? '') || has(str(r.handedOffFrom) ?? '');
   };
   const rootsOf = (g: MissionCard) => ({ ...(g.card.mission ? { mission: g.card.mission } : {}), roots: g.members.map(m => m.card.id) });
 
@@ -688,7 +696,14 @@ export function createBoard(deps: BoardDeps): BoardService {
     // A chain's root is its own card's, whoever else waits on it; and a request that left the reads is still its mission's.
     for (const { card: { id }, members } of groups) for (const m of members) chainOfRow.set(m.card.id, id);
     for (const { card: { id, mission } } of groups) if (mission && requests.get(mission)?.id === id) chainOfRow.set(id, id);
-    for (const [r, x] of listed) { const id = chainOfRow.get(str(x.replyTo) ?? ''); if (id && !chainOfRow.has(r)) chainOfRow.set(r, id); }
+    const byMission = new Map(groups.flatMap(g => (g.card.mission ? [[g.card.mission, g.card.id] as const] : []))), newsOn = new Map<string, Json[]>();
+    for (const [r, x] of listed) {
+      if (chainOfRow.has(r)) continue;
+      const its = isNews(x) ? ownMission((await q.walkBack(x)).chain) : null, id = its ? byMission.get(its) : chainOfRow.get(str(x.replyTo) ?? '');
+      if (!id) continue;
+      chainOfRow.set(r, id);
+      if (isNews(x)) newsOn.set(id, [...(newsOn.get(id) ?? []), x]);
+    }
     const counts = new Map<string, number>();
     const count = (qitemId: string | undefined, at: string) => {
       const id = qitemId ? chainOfRow.get(qitemId) : undefined;
@@ -701,7 +716,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       count(e.qitemId, e.receivedAt);
       e.items?.forEach(i => count(i.qitemId, e.receivedAt));
     }
-    for (const g of groups) { g.card.updates = counts.get(g.card.id) ?? 0; g.card.stamp = stampOf(g, q.peek, askById); }
+    for (const g of groups) { g.card.updates = counts.get(g.card.id) ?? 0; g.card.stamp = stampOf(g, q.peek, askById, newsOn.get(g.card.id) ?? []); }
     keepIndex(groups, chainOfRow, cards, iso(t - after));
     // Hidden or not, an open row keeps its mission out of the archive.
     liveMissions = new Set(everyGroup.flatMap(g => (g.card.mission && isOpen(g) ? [g.card.mission] : [])));
@@ -750,7 +765,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     const own = root ? await take(root) : [];
     // A mission's card speaks for every row of the mission, not only for its request's chain (#217).
     const mission = named ?? known?.mission ?? missionOf([...rows.values()]);
-    const questions = new Set<string>();
+    const questions = new Set<string>(), news = new Map<string, Json>();
     if (mission) {
       const { chainOf } = scope;
       const tagged = await q.list(`/api/queue/list?tag=${encodeURIComponent(`mission:${mission}`)}`);
@@ -758,6 +773,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       tagged?.forEach(q.keep);
       const roots: Json[] = [], members: Json[] = [];
       for (const r of tagged ?? []) {
+        if (isNews(r)) { if (await newsIsOf(q, r, mission, () => false)) news.set(idOf(r), r); continue; }
         // A team's tag on a row of another mission's request: the row is on that other card.
         const on = rowCards.get(idOf(r));
         if (on && shown.get(on)?.mission !== mission) continue;
@@ -776,8 +792,13 @@ export function createBoard(deps: BoardDeps): BoardService {
       }
       // A row handed on twice leads to only one of the two rows: the other is taken for itself.
       for (const r of [...roots, ...members]) await take(r);
-      if (!rows.size && !questions.size) return empty(tagged ? 'not_found' : 'unreachable');
+      if (!rows.size && !questions.size && !news.size) return empty(tagged ? 'not_found' : 'unreachable');
     }
+    // News that answers one of the card's rows may have no tag; it came after the first of them.
+    const since = [...work.values()].map(r => str(r.tsCreated) ?? '').sort()[0];
+    const mailed = since === undefined ? [] : await q.list(`/api/queue/list?destinationSession=${encodeURIComponent(PERSON)}&updatedSince=${encodeURIComponent(since)}`);
+    if (!mailed) partial = true;
+    for (const r of [...(mailed ?? []), ...work.values()]) if (isNews(r) && !news.has(idOf(r)) && await newsIsOf(q, r, mission, id => work.has(id) || questions.has(id))) news.set(idOf(r), r);
     const first = new Set(own.map(idOf));
     const chain = [...own, ...[...rows.values()].filter(r => !first.has(idOf(r))).sort((a, b) => (str(a.tsCreated) ?? '').localeCompare(str(b.tsCreated) ?? ''))];
     const asks = await deps.asks().catch(() => [] as HumanAsk[]);
@@ -797,6 +818,8 @@ export function createBoard(deps: BoardDeps): BoardService {
         (said.by === PERSON && isDrop(str(s.transitionNote)) ? drops : thread).push({ at: str(s.ts) ?? '', ...said, kind: 'note' });
       }
     }
+    // News is what its seat said, once: a row handed on to the person is already in the chain.
+    for (const r of news.values()) if (!rows.has(idOf(r))) thread.push({ at: str(r.tsCreated) ?? '', by: str(r.sourceSession) ?? '', text: titleOf(r), kind: 'note' });
     // « Annuler » drops every open row of a request with the one reason typed: a gesture's reason is said once, at its first row.
     const last = new Map<string, number>();
     for (const e of drops.sort((a, b) => a.at.localeCompare(b.at))) {
@@ -843,7 +866,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     const { request, partial: requestPartial } = await requestDetail({ rows: work, questions: waited, asks: openAsks.filter(a => waited.has(a.id) || work.has(a.id)), q });
     // A journal that failed now, though its earlier steps are shown, may hide the latest ones.
     if (tasksPartial || requestPartial || q.missed()) partial = true;
-    return { id, thread, proofs: proofsOf(chain, deps.proofState), history, tasks, ...(request ? { request } : {}), ...(partial ? { error: 'partial' } : {}) };
+    return { id, thread, proofs: proofsOf(chain, deps.proofState), history, tasks, ...(mailed || news.size ? { reports: reportsOf(news.values()) } : {}), ...(request ? { request } : {}), ...(partial ? { error: 'partial' } : {}) };
   };
 
   /** One read at a time, in the order asked: an older read never lands after a newer one. */

@@ -793,6 +793,16 @@ export const CardRequestSchema = z.object({
   answers: z.array(z.object({ at: z.string(), question: z.string().max(CARD_TEXT_MAX), text: z.string().max(CARD_TEXT_MAX) }))
 });
 export type CardRequest = z.infer<typeof CardRequestSchema>;
+/** The longest text of a report, and how many reports, a card's detail carries. */
+export const CARD_REPORT_MAX = 64_000;
+export const CARD_REPORTS_MAX = 20;
+/** What an agent reported to the person about the card's work (#217): a piece of news of OpenRig's queue, never a question. */
+export const CardReportSchema = z.object({
+  id: z.string(), at: z.string(), by: z.string(), title: z.string().max(CARD_LINE_MAX),
+  /** The whole body, in Markdown. */ text: z.string().max(CARD_REPORT_MAX),
+  /** The end of the text is missing. */ cut: z.literal(true).optional().catch(undefined)
+});
+export type CardReport = z.infer<typeof CardReportSchema>;
 /** A deliverable's state as the daemon knows it; `unverified` when nothing it holds says so. */
 export const ProofStateSchema = z.enum(['open', 'merged', 'closed', 'passed', 'failed', 'unverified']);
 export type ProofState = z.infer<typeof ProofStateSchema>;
@@ -807,6 +817,7 @@ export const OpenRigCardDetailSchema = z.object({
     moves: z.array(z.object({ at: z.string(), from: z.string(), to: z.string(), reason: z.string().optional() })).optional(),
     /** …and who it was first given to, absent when the journal does not say it. */ first: z.string().optional() })),
   /** #217: newest first. */ tasks: z.array(CardTaskSchema).optional(),
+  /** #217: newest first. Absent from an older daemon, and when they could not be read. */ reports: z.array(CardReportSchema).optional(),
   /** #217: absent when the person made no request of the card's work. */ request: CardRequestSchema.optional(),
   error: z.string().optional()
 });
