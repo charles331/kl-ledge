@@ -1,6 +1,6 @@
 import { isArchived, type ForgeStateMessage, type OpenRigCardDetail, type ProofState, type PullRequest, type Session } from '@ledge/protocol';
 import { str, type Json } from './openrigMissions.js';
-import { tagsOf } from './openrigRowState.js';
+import { idOf, tagsOf } from './openrigRowState.js';
 
 /**
  * A card's deliverables (#162) and their state (#217): what a row's tags say, and what the daemon already read of a pull or merge
@@ -32,6 +32,18 @@ export function proofsOf(rows: readonly Json[], known: ProofStateOf = () => unde
     if (state) had.states.add(state);
     out.set(key, had);
   };
+  const byId = new Map(rows.map(r => [idOf(r), r] as const));
+  const prIn = (tag: string) => { const said = /^pr:(.+?)(?::(open|merged|closed))?$/.exec(tag); return said ? { label: said[1]!, state: said[2] as ProofState | undefined } : null; };
+  /** The request a row's tag names: by its own seat, else by the row that handed it on, as long as each carried the same tag. */
+  const requestOn = (from: Json, label: string): ReturnType<ProofStateOf> => {
+    const met = new Set<Json>();
+    for (let r: Json | undefined = from; r && !met.has(r) && tagsOf(r).some(t => prIn(t)?.label === label); r = byId.get(str(r.handedOffFrom) ?? '')) {
+      met.add(r);
+      const request = known(label, str(r.destinationSession) ?? '');
+      if (request) return request;
+    }
+    return undefined;
+  };
   for (const r of rows) {
     const seat = str(r.destinationSession) ?? '', ev = str(r.evidenceRef);
     if (ev) { const state = /^https?:\/\//.test(ev) ? known(ev, seat)?.state : undefined; add({ kind: 'evidence', label: ev, ref: ev, ...(state ? { state } : {}) }); }
@@ -42,9 +54,8 @@ export function proofsOf(rows: readonly Json[], known: ProofStateOf = () => unde
       if (kind === 'branch') { add({ kind, label: value, ref: tag }); continue; }
       if (kind === 'pr') {
         // A tag may say the state itself: `pr:12:merged`.
-        const said = /^(.+):(open|merged|closed)$/.exec(value), label = said?.[1] ?? value;
-        const request = known(label, seat);
-        add({ kind, label, ref: tag, state: request?.state ?? (said?.[2] as ProofState | undefined) ?? 'unverified' }, request?.id);
+        const { label, state } = prIn(tag)!, request = requestOn(r, label);
+        add({ kind, label, ref: tag, state: request?.state ?? state ?? 'unverified' }, request?.id);
         continue;
       }
       const v = value.toLowerCase();

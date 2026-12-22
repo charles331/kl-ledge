@@ -667,7 +667,8 @@ export function createBoard(deps: BoardDeps): BoardService {
     let partial = false;
     /** A chain from its root, and the rows its work was delegated to, open or ended: the thread follows the work down. */
     const take = async (from: Json): Promise<Json[]> => {
-      if (rows.has(idOf(from))) return [];
+      // Not `rows`: a chain waiting on this one may have put it in the thread, and left it out of its own work for its rank.
+      if (work.has(idOf(from))) return [];
       const { chain: own, whole } = await q.forward(from);
       const down = await delegated(q, own);
       if (!whole || down.partial) partial = true;

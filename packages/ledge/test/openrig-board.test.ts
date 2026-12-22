@@ -1389,6 +1389,14 @@ describe('#217 board: a mission\'s detail', () => {
     expect((await tasksOf([w, ended], 'req2', { steps })).map(x => [x[0], x[2]])).toEqual([['req2', 'done'], ['w', 'done']]);
   });
 
+  it('the same tasks whatever the order the queue lists them in', async () => {
+    const rows = [row('req1', PERSON, LEAD, 'in-progress', '17:00', { ...REQ, ...claimed('17:01') }),
+      row('req2', PERSON, QA, 'in-progress', '17:10', { tags: M1, ...claimed('17:11') }),
+      // A seat's own follow-up that waits on the person's other request: the board never takes that request into it.
+      row('s', BACK, BACK, 'blocked', '17:20', { tags: M1, blockedOn: 'req2', claimedAt: t('17:21') })];
+    for (const order of [[0, 1, 2], [2, 1, 0], [2, 0, 1], [1, 2, 0]]) expect((await tasksOf(order.map(i => rows[i]!), 'req1')).map(x => [x[0], x[2]])).toEqual([['s', 'waiting'], ['req2', 'running'], ['req1', 'running']]);
+  });
+
   it('a row handed on twice: both rows that took it are tasks', async () => {
     const rows = [row('req', PERSON, COORD, 'handed-off', '17:00', { ...REQ, handedOffTo: LEAD }),
       ...[['h1', LEAD, '17:05'], ['h2', BACK, '17:06']].map(([id, seat, at]) => row(id!, COORD, seat!, 'in-progress', at!, { tags: M1, handedOffFrom: 'req', ...claimed(at!) }))];
@@ -1485,6 +1493,18 @@ describe('#217 board: a mission\'s detail', () => {
     expect(await read(tagged(['pr:12'], ['pr:12']), () => ({ id: 'github.com/o/a#12', state: 'open' }))).toEqual([['12', 'open']]);
     expect(await read(tagged(['pr:12:merged'], ['pr:12:open']))).toEqual([['12', 'unverified']]);
     expect(await read(tagged(['pr:12:merged'], ['pr:12:merged']))).toEqual([['12', 'merged']]);
+  });
+
+  it('a tag carried along a handoff names the request of the row it came from; one that was not carried does not', async () => {
+    const known: BoardDeps['proofState'] = (_, seat) => (seat === BACK ? { id: 'github.com/o/a#12', state: 'merged' } : undefined);
+    const read = async (mid: string[], from: string | null) => (await boardOf({ proofState: known, rows: [
+      row('a', PERSON, BACK, 'handed-off', '17:00', { tags: [...M1, 'pr:12'], handedOffTo: QA }),
+      row('b', BACK, QA, from ? 'handed-off' : 'done', '17:10', { tags: [...M1, ...mid], handedOffFrom: 'a', ...(from ? { handedOffTo: LEAD } : { closureReason: 'no-follow-on' }) }),
+      row('c', QA, LEAD, 'in-progress', '17:20', { tags: [...M1, 'pr:12'], ...(from ? { handedOffFrom: from } : {}) })
+    ] }).board.detail('a')).proofs.map(p => [p.label, p.state]);
+    expect(await read(['pr:12'], 'b')).toEqual([['12', 'merged']]);
+    expect(await read([], 'b')).toEqual([['o/a#12', 'merged'], ['12', 'unverified']]);
+    expect(await read(['pr:12'], null)).toEqual([['o/a#12', 'merged'], ['12', 'unverified']]);
   });
 
   it('the person\'s answer to a team\'s question never names its mission', async () => {
