@@ -35,7 +35,7 @@ export interface RequestsDeps {
   /** The board's last read: the card a row belongs to, so a gesture naming a row never acts on another card's. */ cardOf?: (qitemId: string) => string | undefined;
   /** The board's last read: the mission of a card, when it has one. */ missionOf?: (cardId: string) => string | undefined;
   /** The board's last read: the row a card's own handoffs end on, which an attach tags. */ ownRow?: (cardId: string) => string | undefined;
-  /** Reads the board again, before a write that cannot be undone. */ refresh?: () => Promise<{ openrig: string }>;
+  /** Reads the board again, before a write that cannot be undone. */ refresh?: () => Promise<{ openrig: string; partial?: boolean }>;
 }
 type Result<T> = Omit<T, 'type' | 'requestId' | 'machineId'>;
 export interface RequestsService {
@@ -252,8 +252,11 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     const at = await reach();
     if ('error' in at) return { ok: false, error: at.error };
     // The front may show an older board, and so may the last read: a card can have joined a mission since.
-    if (deps.refresh && (await deps.refresh()).openrig !== 'ok') return { ok: false, error: 'unreachable' };
-    const row = deps.ownRow?.(m.qitemId) ?? m.qitemId;
+    // A board read in part may miss the very link that gives the task its mission.
+    const seen = await deps.refresh?.();
+    if (seen && (seen.openrig !== 'ok' || seen.partial)) return { ok: false, error: 'unreachable' };
+    const own = deps.ownRow?.(m.qitemId);
+    const row = own ?? m.qitemId;
     if (!ROW_ID.test(row)) return { ok: false, error: 'invalid' };
     const rowUrl = `${at.url}/api/queue/${encodeURIComponent(row)}`;
     // The tag can never be removed, so the row is read again just before it is written.
@@ -265,11 +268,10 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     const tags = Array.isArray(now.tags) ? now.tags.map(String) : [];
     // A retry after a lost answer finds its own tag, and has nothing left to write.
     if (tags.includes(`mission:${mission}`)) return { ok: true, mission };
-    const card = deps.cardOf?.(row);
     // A row can also have joined a mission by a link alone, which only the board sees.
-    if (tags.some(t => t.startsWith('mission:')) || deps.missionOf?.(card ?? m.qitemId)) return { ok: false, error: 'already' };
-    // A row that is no longer on the card the person clicked is not the task they meant.
-    if ((deps.cardOf && card !== m.qitemId) || !OPEN_STATES.has(str(now.state) ?? '')) return { ok: false, error: 'not_found' };
+    if (tags.some(t => t.startsWith('mission:')) || deps.missionOf?.(deps.cardOf?.(row) ?? m.qitemId)) return { ok: false, error: 'already' };
+    // Without a row of its own, the card the person clicked is no longer an open task of its own.
+    if ((deps.ownRow && !own) || !OPEN_STATES.has(str(now.state) ?? '')) return { ok: false, error: 'not_found' };
     const res = await deps.http('POST', `${rowUrl}/tags`, { add: [`mission:${mission}`], actorSession: PERSON });
     if (res.status >= 200 && res.status < 300) return { ok: true, mission };
     log(`openrig attach ${row}: refused (HTTP ${res.status} ${str(obj(res.json).error) ?? ''})`);

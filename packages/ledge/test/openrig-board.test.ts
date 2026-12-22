@@ -1168,8 +1168,8 @@ describe('#217 board: a mission made from a task', () => {
 });
 
 /** The real board and the real requests wired as the daemon wires them; `posts` are the writes, which OpenRig never undoes. */
-function wired(rows: Row[], lost?: { status: number; unsent?: boolean }) {
-  const { board, http } = boardOf({ rows });
+function wired(rows: Row[], lost?: { status: number; unsent?: boolean }, o: Partial<Parameters<typeof boardOf>[0]> = {}) {
+  const { board, http } = boardOf({ rows, ...o });
   const posts: unknown[] = [];
   const requests = createRequests({
     state: async () => stateWith(), run: async () => ({ code: 0, stdout: '', stderr: '' }),
@@ -1184,7 +1184,7 @@ function wired(rows: Row[], lost?: { status: number; unsent?: boolean }) {
   });
   const attach = (qitemId: string, mission: string | null) => requests.attach({ type: 'openrig.attach', requestId: 'a', qitemId, mission });
   const cards = async () => parseBoardCards((await board.read()).cards);
-  return { board, posts, attach, cards };
+  return { board, requests, posts, attach, cards };
 }
 
 describe('#217 board: attaching the card\'s own task, once', () => {
@@ -1204,9 +1204,11 @@ describe('#217 board: attaching the card\'s own task, once', () => {
     row('p1', LEAD, BACK, 'blocked', '17:00', { blockedOn: 'd1', claimedAt: t('17:01') }),
     row('d1', BACK, QA, 'in-progress', '17:10', { claimedAt: t('17:11') })
   ];
+  /** OpenRig's journal names the row a block waits on: the link a mission keeps once the wait is over. */
+  const waited = (id: string, on: string) => ({ [id]: [step('blocked', '17:05', BACK, 'Attend', { closureTarget: on })] });
   it.each([[null, 'ledge-titre-p1-p1', 'titre p1'], ['M1', 'M1', 'M1']])('tags the card\'s own row, not the one it waits on (%s)', async (asked, mission, title) => {
     const rows = delegating();
-    const w = wired(rows);
+    const w = wired(rows, undefined, { steps: waited('p1', 'd1') });
     await w.cards();
     expect(await w.attach('p1', asked)).toEqual({ ok: true, mission });
     expect([rows[0]!.tags, rows[1]!.tags]).toEqual([[`mission:${mission}`], undefined]);
@@ -1220,7 +1222,7 @@ describe('#217 board: attaching the card\'s own task, once', () => {
 
   it('keeps the question the card is blocked on', async () => {
     const rows = [row('p1', LEAD, BACK, 'blocked', '17:00', { blockedOn: 'q' }), row('q', BACK, PERSON, 'pending', '17:10', { humanIntent: 'decision' })];
-    const { board, http } = boardOf({ rows, asks: [ask('q')] });
+    const { board, http } = boardOf({ rows, asks: [ask('q')], steps: waited('p1', 'q') });
     const requests = createRequests({ state: async () => stateWith(), run: async () => ({ code: 0, stdout: '', stderr: '' }), http,
       refresh: () => board.read(), ownRow: id => board.ownRow(id), cardOf: r => board.cardOf(r), missionOf: id => board.missionOf(id) });
     expect(await requests.attach({ type: 'openrig.attach', requestId: 'a', qitemId: 'p1', mission: 'M1' })).toEqual({ ok: true, mission: 'M1' });
@@ -1239,5 +1241,42 @@ describe('#217 board: attaching the card\'s own task, once', () => {
     expect(await w.attach('w1', 'M1')).toEqual({ ok: false, error: 'unreachable' });
     expect(await w.attach('w1', 'M1')).toEqual({ ok: true, mission: 'M1' });
     expect(w.posts).toHaveLength(2);
+  });
+});
+
+describe('#217 board: a row belongs to the open card that holds it', () => {
+  /** `e`, from Max and done, had waited on `r1`; `r1`, a seat's own, was handed on to `w1`, still open. */
+  const rows = (): Row[] => [
+    row('e', MAX, LEAD, 'done', '17:00', { closureReason: 'no-follow-on', tsUpdated: t('19:00') }),
+    row('r1', LEAD, BACK, 'handed-off', '17:10', { handedOffTo: 'w1' }),
+    row('w1', BACK, QA, 'in-progress', '17:20', { handedOffFrom: 'r1', claimedAt: t('17:21') })
+  ];
+  const steps = { e: [step('blocked', '17:15', LEAD, 'Attend', { closureTarget: 'r1' })] };
+
+  it('attaches the loose card an ended card still lists', async () => {
+    const w = wired(rows(), undefined, { steps });
+    expect((await w.cards()).map(c => [c.id, c.loose ?? false, c.column === 'delivered'])).toEqual(expect.arrayContaining([['r1', true, false], ['e', false, true]]));
+    expect(await w.attach('r1', 'M1')).toEqual({ ok: true, mission: 'M1' });
+  });
+
+  it('takes a note and a gesture naming its row, while news stays counted as before', async () => {
+    const w = wired(rows(), undefined, { steps });
+    await w.cards();
+    expect([w.board.cardOf('w1'), w.board.newsCardOf('w1')]).toEqual(['r1', 'e']);
+    expect(await w.requests.note({ type: 'openrig.note', requestId: 'n', qitemId: 'r1', row: 'w1', mode: 'say_now', text: 'hé' })).toEqual({ ok: true, qitemId: 'w1' });
+    expect(await w.requests.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'r1', row: 'w1', gesture: 'wake' })).toEqual({ ok: true });
+  });
+});
+
+describe('#217 board: nothing is attached on a board read in part', () => {
+  it('refuses when a journal that may hold the task\'s mission cannot be read', async () => {
+    const rows = [
+      row('req', PERSON, LEAD, 'in-progress', '17:00', { tags: ['mission:M1'], claimedAt: t('17:01') }),
+      row('w1', LEAD, BACK, 'in-progress', '17:10', { claimedAt: t('17:11') })
+    ];
+    const steps = { req: [step('blocked', '17:15', LEAD, 'Attend', { closureTarget: 'w1' })] };
+    const w = wired(rows, undefined, { steps, fail: p => p === '/api/queue/req/transitions' });
+    expect(await w.attach('w1', 'M2')).toEqual({ ok: false, error: 'unreachable' });
+    expect(w.posts).toEqual([]);
   });
 });

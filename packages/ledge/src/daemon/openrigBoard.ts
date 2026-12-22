@@ -72,7 +72,9 @@ export interface BoardService {
   /** The open row at the end of a chain's own handoffs in the last read, by the chain's card id, also once that chain is part of a
    *  mission's card: the row that waits, never the delegated one it waits on. Attaching a task tags it. */ ownRow(cardId: string): string | undefined;
   /** The mission of a card of the last read, or of an archive page. */ missionOf(cardId: string): string | undefined;
-  /** The card of the last read that a row belongs to: one of its chains' rows, or a piece of news that answers one (`replyTo`). */ cardOf(qitemId: string): string | undefined;
+  /** The card of the last read a row belongs to, which a gesture naming it must name: the open card whose own chain or open
+   *  delegation holds it, before an ended card that only lists it. */ cardOf(qitemId: string): string | undefined;
+  /** The card a piece of news or an update about a row is counted on: one of its chains' rows, or news that answers one (`replyTo`). */ newsCardOf(qitemId: string): string | undefined;
   /** The archive (docs/mockups/ledge-openrig-board-archive.md): the chains that ended before the delay, as « Livré » shows them, newest
    *  first, `limit` (50) at a time after `before` (the previous page's `next`). Reads only; never changes a row. */
   archive(o?: { before?: string; limit?: number }): Promise<ArchiveRead>;
@@ -183,7 +185,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   let stalled: BoardCard[] = [];
   /** `liveRows`: the rows of the last read's cards that are not « Livré » (still open), which the archive leaves out. */
   let liveRows = new Set<string>();
-  let lastRows = new Map<string, string>(), rowCards = new Map<string, string>(), ownRows = new Map<string, string>(), mergedIds = new Map<string, string[]>(), endedIds = new Map<string, string[]>(), pathOf = new Map<string, string[]>();
+  let lastRows = new Map<string, string>(), rowCards = new Map<string, string>(), holders = new Map<string, string>(), ownRows = new Map<string, string>(), mergedIds = new Map<string, string[]>(), endedIds = new Map<string, string[]>(), pathOf = new Map<string, string[]>();
   /** The missions of the last read with an open row, which the archive leaves out whole. */
   let liveMissions = new Set<string>();
   /** Each card's mission and its chains' root rows, from the last read and the archive's pages: what its detail reads. */
@@ -405,8 +407,14 @@ export function createBoard(deps: BoardDeps): BoardService {
 
   const isOpen = (g: MissionCard): boolean => g.members.some(m => m.open);
   /** What the gestures, the notices, the archive and a card's detail ask of the last read. */
-  const keepIndex = (groups: readonly MissionCard[], chainOfRow: Map<string, string>, cards: ReadonlyMap<string, { roots?: string[]; path?: string[]; given?: boolean }>, from: string): void => {
+  const keepIndex = (groups: readonly MissionCard[], chainOfRow: Map<string, string>, cards: ReadonlyMap<string, { roots?: string[]; path?: string[]; own?: ReadonlySet<string>; given?: boolean }>, from: string): void => {
     rowCards = chainOfRow;
+    // Each rule overrides the one before: any listing, an open chain's listing, its own rows, then a chain's root.
+    holders = new Map(chainOfRow);
+    const open = groups.flatMap(g => g.members.filter(m => m.open).map(m => [g.card.id, m] as const));
+    for (const [id, m] of open) for (const r of m.ids) holders.set(r, id);
+    for (const [id, m] of open) for (const r of cards.get(m.card.id)?.own ?? []) holders.set(r, id);
+    for (const g of groups) for (const m of g.members) holders.set(m.card.id, g.card.id);
     liveRows = new Set(groups.flatMap(g => (isOpen(g) ? [...g.ids] : [])));
     lastRows = new Map(groups.flatMap(g => (g.card.row && (isOpen(g) || g.card.id.startsWith('mission:')) ? [[g.card.id, g.card.row] as const] : [])));
     shown = new Map(groups.map(g => [g.card.id, rootsOf(g)]));
@@ -469,7 +477,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     }
 
 
-    const cards = new Map<string, ChainCard & { updated?: number; roots?: string[]; path?: string[] }>();
+    const cards = new Map<string, ChainCard & { updated?: number; roots?: string[]; path?: string[]; own?: Set<string> }>();
     const attached = new Set<string>();
 
     // First the chains and where their delegations lead, so a chain taken in by another's card is not a card of its own.
@@ -587,10 +595,12 @@ export function createBoard(deps: BoardDeps): BoardService {
       // Work the board shows speaks before hidden work.
       const updated = ms(str(last.tsUpdated)), had = cards.get(id);
       const deeper = !!had && rows.length > 0 && (had.roots?.length ?? 0) < roots.length;
+      /** The chain's handoffs and the open rows its work went down to. */
+      const own = new Set([...chain.map(idOf), ...path, ...(had?.own ?? [])]);
       if (had && !had.hidden && hidden) had.ids = new Set([...had.ids, ...ids]);
       else if (!had || (had.hidden && !hidden) || deeper || (updated > (had.updated ?? 0) && (had.roots?.length ?? 0) <= roots.length)) {
-        cards.set(id, { card, ids: new Set([...ids, ...(had?.ids ?? [])]), updated, row: idOf(last), open: true, ...(hidden ? { hidden: true as const } : {}), ...requestOf(root, whole), roots, path });
-      } else had.ids = new Set([...had.ids, ...ids]);
+        cards.set(id, { card, ids: new Set([...ids, ...(had?.ids ?? [])]), updated, row: idOf(last), open: true, ...(hidden ? { hidden: true as const } : {}), ...requestOf(root, whole), roots, path, own });
+      } else { had.ids = new Set([...had.ids, ...ids]); had.own = own; }
     }
 
     // « Livré »: chains that ended within the delay, done with nothing to follow, refused or canceled. A delegated row that ended
@@ -789,5 +799,5 @@ export function createBoard(deps: BoardDeps): BoardService {
     reading = next.catch(() => undefined);
     return next;
   };
-  return { read: serial, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), cardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
+  return { read: serial, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), cardOf: r => holders.get(r), newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
 }
