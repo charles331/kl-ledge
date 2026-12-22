@@ -3,7 +3,7 @@ import { PERSON } from './openrigGoals.js';
 import { answerOf } from './openrigHuman.js';
 import { withoutMissionLine } from './openrigRequests.js';
 import { ENDS, holderNotes, isPerson, isSweep, isSystemNote, obj, oneLine, str, titleOf, type Json, type QueueReader } from './openrigMissions.js';
-import { awaitingSeat, idOf, isAnswer, outcomeOf, toPerson, type Place } from './openrigRowState.js';
+import { awaitingSeat, blockedOnOf, delegates, idOf, isAnswer, outcomeOf, toPerson, type Place } from './openrigRowState.js';
 
 /**
  * #217: what a card's panel shows of its mission beyond the thread: its tasks, and what the person asked and answered. Everything is
@@ -11,6 +11,8 @@ import { awaitingSeat, idOf, isAnswer, outcomeOf, toPerson, type Place } from '.
  */
 
 const cutTo = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+/** The complements and answers kept, the latest ones. */
+const SAID_MAX = 50;
 const whole = (text: string): string => cutTo(text, CARD_TEXT_MAX);
 /** A row the person made for a seat to work on, not a step of a chain nor the answer to a question. */
 const isRequest = (r: Json): boolean => str(r.sourceSession) === PERSON && !str(r.handedOffFrom) && !toPerson(r) && !isAnswer(r);
@@ -27,25 +29,20 @@ export interface TasksInput {
 export async function tasksOf(x: TasksInput): Promise<{ tasks: CardTask[]; partial: boolean }> {
   const tasks: CardTask[] = [];
   let partial = false;
-  /** Whether an ended request's work was done by another task of the card: one it waited on, or one its seat made after taking it. */
-  const gaveOut = async (r: Json): Promise<boolean> => {
-    const waited = new Set((await x.q.journal(r))?.map(s => str(s.closureTarget)));
-    for (const d of x.rows.values()) {
-      if (d === r || toPerson(d) || isAnswer(d) || isRequest(d)) continue;
-      const made = str(d.sourceSession) === str(r.destinationSession) && (str(d.tsCreated) ?? '') >= (str(r.tsCreated) ?? '');
-      if ((made || waited.has(idOf(d))) && await x.owner(d)) return true;
-    }
-    return false;
+  /** Whether a request's work was given to another row of the card: the one it waits on, or once ended one it waited on, that its seat
+   *  delegated as the board reads it. */
+  const gaveOut = async (r: Json, open: boolean): Promise<boolean> => {
+    const on = str(r.blockedOn), waits = open ? (str(r.state) === 'blocked' && on ? [on] : []) : blockedOnOf(await x.q.journal(r) ?? []);
+    return waits.some(id => { const to = x.rows.get(id); return !!to && !toPerson(to) && delegates(r, to); });
   };
   const next = new Set([...x.rows.values()].map(r => str(r.handedOffFrom)));
   for (const r of x.rows.values()) {
     const id = idOf(r);
     if (next.has(id) || toPerson(r) || isAnswer(r)) continue;
-    const outcome = outcomeOf(r), on = str(r.blockedOn);
+    const outcome = outcomeOf(r);
     if (!outcome) continue;
-    // The person's request is work while a seat has it in hand, and once ended when that seat did it itself; not when it waits on what
-    // it delegated, or gave the work to others.
-    if (isRequest(r) && (outcome === 'open' ? str(r.state) === 'blocked' && !!on && x.rows.has(on) : await gaveOut(r))) continue;
+    // The person's request is a task of the seat that did it, or does it; not when it waits, or waited, on what it delegated.
+    if (isRequest(r) && await gaveOut(r, outcome === 'open')) continue;
     const owner = await x.owner(r);
     if (!owner) continue;
     const chain = new Set([id]);
@@ -129,7 +126,7 @@ export async function requestOf(x: { rows: ReadonlyMap<string, Json>; questions:
     if (!steps) partial = true; else parkedAnswers(r, steps).forEach((a, i) => answers.set(`${idOf(r)}\npark ${i}`, a));
   }
   return { partial, request: {
-    ...said(asked[0]!), followups: asked.slice(1).map(said),
-    answers: [...answers.values()].map(a => ({ at: a.at, question: whole(a.question), text: whole(a.text) })).sort((a, b) => a.at.localeCompare(b.at))
+    ...said(asked[0]!), followups: asked.slice(1).slice(-SAID_MAX).map(said),
+    answers: [...answers.values()].map(a => ({ at: a.at, question: whole(a.question), text: whole(a.text) })).sort((a, b) => a.at.localeCompare(b.at)).slice(-SAID_MAX)
   } };
 }

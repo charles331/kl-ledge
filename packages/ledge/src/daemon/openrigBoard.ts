@@ -4,7 +4,7 @@ import { PERSON } from './openrigGoals.js';
 import type { RigHttp } from './openrigHuman.js';
 import { missionIdOf } from './openrigRequests.js';
 import { proofsOf, type ProofStateOf } from './openrigProofs.js';
-import { askText, awaitingSeat, endedKind, holderOf, idOf, isAnswer, isPermissionAsk, iso, ms, placeOf, STALLED_MS, tagsOf, toPerson, workBySeat, type PlaceContext } from './openrigRowState.js';
+import { askText, awaitingSeat, blockedOnOf, delegates, endedKind, holderOf, idOf, isAnswer, isPermissionAsk, iso, ms, onRow, placeOf, STALLED_MS, tagsOf, toPerson, workBySeat, type PlaceContext } from './openrigRowState.js';
 import { createSent, type AskPlace, type SentWhat } from './openrigSent.js';
 import { answerText, requestOf as requestDetail, tasksOf } from './openrigTasks.js';
 import { groupByMission, type ChainCard, type MissionCard } from './openrigMissionCards.js';
@@ -103,18 +103,6 @@ const OPEN = new Set(['pending', 'in-progress', 'blocked']);
  *  as the Rigs view's hollow blue dot says: one of its Ledge sessions, not archived, at rest, with such work. */
 export const restingWithWork = (sessions: readonly Session[], seat: string): boolean =>
   sessions.some(s => s.rig?.seat === seat && !isArchived(s) && s.state === 'idle' && !!backgroundOf(s));
-/** A delegation: `target` was created by the seat that holds `waiting`, or `waiting` is that seat's own follow-up. */
-const delegates = (waiting: Json, target: Json): boolean => {
-  const holder = str(waiting.destinationSession);
-  return !!holder && (str(target.sourceSession) === holder || str(waiting.sourceSession) === holder);
-};
-/** A wait on another row (not on a seat, a person, or an external or auth gate). */
-const onRow = (on: string | null | undefined): on is string => !!on && !isExternal(on) && !on.includes('@');
-/** The rows a row was ever blocked on, from its journal's `blocked` steps (OpenRig clears `blockedOn` once the wait is over). */
-const blockedOnOf = (steps: readonly Json[]): string[] => steps.flatMap(s => {
-  const target = str(s.closureTarget);
-  return str(s.state) === 'blocked' && onRow(target) ? [target] : [];
-});
 
 /**
  * The rows a chain delegated its work to, read with `q`: `follow` goes down the open delegations (each through its own handoffs) to the
@@ -530,7 +518,11 @@ export function createBoard(deps: BoardDeps): BoardService {
       // A mission's questions are answered one after the other, the oldest first (#217).
       const { column, kind, since, waitsOn, stalledSince, partial: placePartial } = await placeOf(last, mine, !!mission, places);
       const cardPartial = !whole || followPartial || placePartial;
-      for (const x of mine) { attached.add(x.id); askPlaces.set(x.id, { seat: x.from.seat, row: idOf(last) }); }
+      for (const x of mine) {
+        attached.add(x.id);
+        // The row that waited must move again, so its holder is the seat to watch, whoever asked; a chain that ends at the person has none.
+        askPlaces.set(x.id, isPerson(dest) ? { seat: x.from.seat, ...(mission ? { mission } : {}) } : { seat: dest, row: idOf(last) });
+      }
 
       const card: BoardCard = {
         id, column, kind, since, title: titleOf(root), asks: mine.map(a => a.id), updates: 0,
@@ -693,7 +685,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       const tagged = await q.list(`/api/queue/list?tag=${encodeURIComponent(`mission:${mission}`)}`);
       if (!tagged) partial = true;
       tagged?.forEach(q.keep);
-      const roots: Json[] = [];
+      const roots: Json[] = [], members: Json[] = [];
       for (const r of tagged ?? []) {
         // A team's tag on a row of another mission's request: the row is on that other card.
         const on = rowCards.get(idOf(r));
@@ -704,14 +696,15 @@ export function createBoard(deps: BoardDeps): BoardService {
         const of = await chainOf(r);
         if (!of || of.hidden) continue;
         if (end !== 'root') partial = true;
-        roots.push(back[0]!);
+        roots.push(back[0]!); members.push(r);
       }
       // The chains linked to the mission with no tag of their own, as the board last grouped them.
       for (const rid of known?.roots ?? []) {
         const r = await q.row(rid);
         if (!r) partial = true; else if (toPerson(r)) questions.add(rid); else roots.push(r);
       }
-      for (const r of roots) await take(r);
+      // A row handed on twice leads to only one of the two rows: the other is taken for itself.
+      for (const r of [...roots, ...members]) await take(r);
       if (!rows.size && !questions.size) return empty(tagged ? 'not_found' : 'unreachable');
     }
     const first = new Set(own.map(idOf));

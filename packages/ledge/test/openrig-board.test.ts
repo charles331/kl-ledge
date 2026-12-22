@@ -1364,11 +1364,44 @@ describe('#217 board: a mission\'s detail', () => {
     const asked = row('k', LEAD, PERSON, 'done', '17:20', { tags: M1, humanIntent: 'decision', closureReason: 'no-follow-on' });
     const waits = (id: string) => ({ steps: { req: [step('blocked', '17:20', LEAD, 'Attend', { closureTarget: id }), step('done', '18:00', LEAD, 'Fini')] } });
     expect(await tasksOf([ended(), asked], 'req', waits('k'))).toEqual([['req', LEAD, 'done', 'delivered']]);
-    // It waited on what it delegated, tagged or not; or gave the work out and closed its own row.
+    // It waited on what it delegated.
     expect(await tasksOf([ended(), sub()], 'req', waits('sub'))).toEqual([['sub', BACK, 'done', 'delivered']]);
-    expect(await tasksOf([ended(), sub({ tags: M1 })])).toEqual([['sub', BACK, 'done', 'delivered']]);
+    // It gave work out without waiting on it: nothing links the two, so both are listed.
+    expect(await tasksOf([ended(), sub({ tags: M1 })])).toEqual([['req', LEAD, 'done', 'delivered'], ['sub', BACK, 'done', 'delivered']]);
     // Only handed on: the row that took it is the task.
     expect(await tasksOf([ended({ state: 'handed-off', handedOffTo: BACK, closureReason: 'handed_off_to' }), row('h', LEAD, BACK, 'done', '17:10', { tags: M1, handedOffFrom: 'req', closureReason: 'no-follow-on' })])).toEqual([['h', BACK, 'done', 'delivered']]);
+  });
+
+  it('a request its seat ended stays a task when that seat gives out later work', async () => {
+    const rows = [row('req1', PERSON, LEAD, 'done', '17:00', { ...REQ, closureReason: 'no-follow-on', tsUpdated: t('17:30') }),
+      row('req2', PERSON, LEAD, 'blocked', '18:00', { tags: M1, blockedOn: 'sub', claimedAt: t('18:01') }),
+      row('sub', LEAD, BACK, 'in-progress', '18:10', { tags: M1, ...claimed('18:11') })];
+    expect((await tasksOf(rows, 'req1')).map(x => [x[0], x[2]])).toEqual([['sub', 'running'], ['req1', 'done']]);
+  });
+
+  it('a request that waits, or waited, on a row its seat did not delegate is a task', async () => {
+    const req1 = row('req1', PERSON, BACK, 'in-progress', '17:00', { ...REQ, ...claimed('17:01') });
+    const open = row('req2', PERSON, QA, 'blocked', '17:10', { tags: M1, blockedOn: 'req1', claimedAt: t('17:11'), tsUpdated: t('17:20') });
+    expect((await tasksOf([req1, open], 'req1')).map(x => [x[0], x[1], x[2], x[3]])).toEqual([['req2', QA, 'waiting', 'blocked'], ['req1', BACK, 'running', 'working']]);
+    const w = row('w', LEAD, BACK, 'done', '17:05', { tags: M1, closureReason: 'no-follow-on', tsUpdated: t('17:40') });
+    const ended = row('req2', PERSON, QA, 'done', '17:10', { ...REQ, closureReason: 'no-follow-on', tsUpdated: t('18:00') });
+    const steps = { req2: [step('blocked', '17:20', QA, 'Attend', { closureTarget: 'w' }), step('done', '18:00', QA, 'Fini')] };
+    expect((await tasksOf([w, ended], 'req2', { steps })).map(x => [x[0], x[2]])).toEqual([['req2', 'done'], ['w', 'done']]);
+  });
+
+  it('a row handed on twice: both rows that took it are tasks', async () => {
+    const rows = [row('req', PERSON, COORD, 'handed-off', '17:00', { ...REQ, handedOffTo: LEAD }),
+      ...[['h1', LEAD, '17:05'], ['h2', BACK, '17:06']].map(([id, seat, at]) => row(id!, COORD, seat!, 'in-progress', at!, { tags: M1, handedOffFrom: 'req', ...claimed(at!) }))];
+    expect((await tasksOf(rows)).map(x => x[0])).toEqual(['h2', 'h1']);
+  });
+
+  it('the latest 50 complements and answers', async () => {
+    const at = (i: number) => new Date(Date.parse(t('17:10')) + i * 1000).toISOString();
+    const rows = [...mission(), ...Array.from({ length: 60 }, (_, i) => row(`m${i}`, PERSON, COORD, 'pending', '17:10', { tags: M1, body: `Et ${i}`, tsCreated: at(i) })),
+      ...Array.from({ length: 60 }, (_, i) => row(`k${i}`, BACK, PERSON, 'done', '17:10', { tags: M1, humanIntent: 'decision', closureReason: 'no-follow-on', tsUpdated: at(i), humanQuestions: [{ id: 'q', question: `Q${i}` }], humanAnswers: { q: { kind: 'typed-reply', text: `R${i}` } } }))];
+    const { followups, answers, text } = (await boardOf({ rows, state: busy }).board.detail('req')).request!;
+    expect([followups.length, followups[0]!.text, followups.at(-1)!.text, text.split('\n')[0]]).toEqual([50, 'Et 10', 'Et 59', 'Corriger le tiroir']);
+    expect([answers.length, answers[0]!.text, answers.at(-1)!.text]).toEqual([50, 'R10', 'R59']);
   });
 
   it('questions, news, sweeps, OpenRig\'s rows, the person\'s answers and rows inside the operator\'s rigs are no tasks', async () => {
@@ -1432,7 +1465,7 @@ describe('#217 board: a mission\'s detail', () => {
   it('a pull request\'s state is only what is known of it: opened never reads as merged, unknown is unverified', async () => {
     const rows = [row('a', PERSON, BACK, 'in-progress', '17:00', { tags: [...M1, 'pr:12', 'pr:13', 'pr:14:merged', 'ci:green', 'ci:red', 'ci:run-8', 'branch:fix/x'], evidenceRef: 'https://github.com/o/r/pull/15', summary: 'PR 12 mergée' })];
     const asked: string[][] = [];
-    const known: Record<string, 'open' | 'merged'> = { 13: 'open', 'https://github.com/o/r/pull/15': 'merged' };
+    const known: Record<string, { id: string; state: 'open' | 'merged' }> = { 13: { id: 'github.com/o/r#13', state: 'open' }, 'https://github.com/o/r/pull/15': { id: 'github.com/o/r#15', state: 'merged' } };
     const d = await boardOf({ rows, proofState: (ref, seat) => { asked.push([ref, seat]); return known[ref]; } }).board.detail('a');
     expect(d.proofs.map(p => [p.kind, p.label, p.state])).toEqual([
       ['evidence', 'https://github.com/o/r/pull/15', 'merged'], ['pr', '12', 'unverified'], ['pr', '13', 'open'], ['pr', '14', 'merged'],
@@ -1440,6 +1473,18 @@ describe('#217 board: a mission\'s detail', () => {
     ]);
     expect(asked).toContainEqual(['12', BACK]);
     expect((await boardOf({ rows }).board.detail('a')).proofs.find(p => p.label === '13')!.state).toBe('unverified');
+  });
+
+  it('one number in two repositories is two proofs; without a repository, rows that disagree say nothing', async () => {
+    const tagged = (back: string[], qa: string[]) => [row('a', PERSON, BACK, 'in-progress', '17:00', { tags: [...M1, ...back] }), row('b', LEAD, QA, 'in-progress', '17:10', { tags: [...M1, ...qa] })];
+    const read = async (rows: Row[], proofState?: BoardDeps['proofState']) => (await boardOf({ rows, ...(proofState ? { proofState } : {}) }).board.detail('a')).proofs.map(p => [p.label, p.state]);
+    const two: BoardDeps['proofState'] = (_, seat) => (seat === BACK ? { id: 'github.com/o/a#12', state: 'merged' } : { id: 'github.com/o/b#12', state: 'open' });
+    expect(await read(tagged(['pr:12'], ['pr:12']), two)).toEqual([['o/a#12', 'merged'], ['o/b#12', 'open']]);
+    // The repository is known, not the request: still not the other one.
+    expect(await read(tagged(['pr:12'], ['pr:12']), (r, seat) => (seat === BACK ? two(r, seat) : { id: 'github.com/o/b#12' }))).toEqual([['o/a#12', 'merged'], ['o/b#12', 'unverified']]);
+    expect(await read(tagged(['pr:12'], ['pr:12']), () => ({ id: 'github.com/o/a#12', state: 'open' }))).toEqual([['12', 'open']]);
+    expect(await read(tagged(['pr:12:merged'], ['pr:12:open']))).toEqual([['12', 'unverified']]);
+    expect(await read(tagged(['pr:12:merged'], ['pr:12:merged']))).toEqual([['12', 'merged']]);
   });
 
   it('the person\'s answer to a team\'s question never names its mission', async () => {
@@ -1580,6 +1625,23 @@ describe('#217 board: what the person sent', () => {
     expect((await req(x.board)).slice(2)).toEqual(['woken', BACK]);
     x.change('back', { state: 'done', closureReason: 'canceled', tsUpdated: t('19:57') });
     expect(await req(x.board)).toEqual(['running', 'working', undefined, undefined]);
+  });
+
+  it('a question another seat asked: the seat whose row waited on it is the one that must move again', async () => {
+    const x = live(); x.w.activity = {};
+    x.w.rows[1] = { ...x.w.rows[1]!, blockedOn: 'k' };
+    x.w.rows.splice(2, 1, row('k', COORD, PERSON, 'pending', '19:40', { ...M1, humanIntent: 'decision' }));
+    x.w.asks = [ask('k', { from: { seat: COORD, rig: 'ledge', role: 'coord' } })];
+    const fresh = x.make();
+    expect(await req(x.board)).toEqual(['mine', 'question', undefined, undefined]);
+    x.to('19:46'); for (const b of [x.board, fresh]) b.sent('k', 'answered');
+    x.w.asks = []; x.change('k', { state: 'done', closureReason: 'no-follow-on', tsUpdated: t('19:46') });
+    x.change('lead', { state: 'in-progress', blockedOn: null, tsUpdated: t('19:46') }, step('blocked', '19:40', LEAD, 'Attend', { closureTarget: 'k' }));
+    // The asker at work says nothing of the seat that waited.
+    x.w.activity = { [COORD]: 'running', [LEAD]: 'idle' }; x.to('19:47');
+    for (const b of [x.board, fresh]) expect(await req(b)).toEqual(['waiting', 'blocked', 'answered', LEAD]);
+    x.w.activity = { [COORD]: 'idle', [LEAD]: 'running' }; x.to('19:48');
+    for (const b of [x.board, fresh]) expect(await req(b)).toEqual(['running', 'working', undefined, undefined]);
   });
 
   it('a delivered card says nothing of it', async () => {

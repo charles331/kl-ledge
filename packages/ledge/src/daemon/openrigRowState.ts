@@ -24,6 +24,18 @@ export const askText = (a: HumanAsk): string => oneLine(a.questions[0]?.question
 /** A request to a person, or the queue's own sweep: never a seat's work. */
 export const toPerson = (r: Json): boolean => isPerson(str(r.destinationSession) ?? '') || !!str(r.humanIntent) || isSweep(r);
 export const isAnswer = (r: Json): boolean => tagsOf(r).includes(HUMAN_ANSWER_TAG);
+/** A delegation: `target` was created by the seat that holds `waiting`, or `waiting` is that seat's own follow-up. */
+export const delegates = (waiting: Json, target: Json): boolean => {
+  const holder = str(waiting.destinationSession);
+  return !!holder && (str(target.sourceSession) === holder || str(waiting.sourceSession) === holder);
+};
+/** A wait on another row (not on a seat, a person, or an external or auth gate). */
+export const onRow = (on: string | null | undefined): on is string => !!on && !isExternal(on) && !on.includes('@');
+/** The rows a row was ever blocked on, from its journal's `blocked` steps (OpenRig clears `blockedOn` once the wait is over). */
+export const blockedOnOf = (steps: readonly Json[]): string[] => steps.flatMap(s => {
+  const target = str(s.closureTarget);
+  return str(s.state) === 'blocked' && onRow(target) ? [target] : [];
+});
 /** Whether a question to the person is a permission, by its questions, or by its row's tag when that alone tells it. */
 export const isPermissionAsk = (questions: unknown, row: Json | null | undefined): boolean => (Array.isArray(questions) && questions.some(x => obj(x).id === PERMISSION_QUESTION)) || tagsOf(row ?? {}).includes(PERMISSION_TAG);
 export const holderOf = (seat: string, node: RigSeat | undefined): NonNullable<BoardCard['holder']> => ({ seat, ...(node ? { activity: node.activity, step: roleOf(node.logicalId) } : {}) });

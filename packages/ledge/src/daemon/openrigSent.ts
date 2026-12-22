@@ -1,6 +1,6 @@
 import type { BoardSent, HumanAnswer } from '@ledge/protocol';
 import { isSystemNote, str, type Json, type QueueReader } from './openrigMissions.js';
-import { idOf, isPermissionAsk, iso, ms, PERMISSION_QUESTION, STALLED_MS, tagsOf, toPerson, workBySeat } from './openrigRowState.js';
+import { blockedOnOf, idOf, isPermissionAsk, iso, ms, PERMISSION_QUESTION, STALLED_MS, tagsOf, toPerson, workBySeat } from './openrigRowState.js';
 
 /**
  * #217: what the person sent a seat (an answer, a permission, a wake…), remembered so that the card says it until the seat is really
@@ -11,7 +11,7 @@ import { idOf, isPermissionAsk, iso, ms, PERMISSION_QUESTION, STALLED_MS, tagsOf
 const SENT_MAX = 200;
 
 export type SentWhat = BoardSent['what'];
-/** Whom an ask came from, and the work it stopped: the open row it was shown on, else the mission it was asked for. */
+/** The seat an act is for, and its work: the open row that waited, with its holder; else the seat that asked, with its mission. */
 export interface AskPlace { seat: string; row?: string; mission?: string }
 interface Entry extends Partial<AskPlace> {
   /** The row or the seat the person acted on. */ target: { row: string } | { seat: string };
@@ -69,10 +69,10 @@ export function createSent(now: () => number) {
     const seat = str(row.sourceSession) ?? '';
     if (isPermissionAsk(row.humanQuestions, row)) return at(seat);
     // The row that waited on the question says so, now or in its journal.
-    for (const o of r.open) {
-      if (str(o.destinationSession) !== seat) continue;
-      if (str(o.blockedOn) === asked || (await r.q.journal(o))?.some(s => str(s.closureTarget) === asked)) return { seat, row: idOf(o) };
-    }
+    const work = r.open.filter(o => !toPerson(o));
+    let waited = work.find(o => str(o.blockedOn) === asked);
+    for (const o of work) { if (waited) break; if (blockedOnOf(await r.q.journal(o) ?? []).includes(asked)) waited = o; }
+    if (waited) return { seat: str(waited.destinationSession) ?? '', row: idOf(waited) };
     const mission = tagsOf(row).find(t => t.startsWith('mission:') && t.length > 8)?.slice(8);
     return mission ? { seat, mission } : undefined;
   };

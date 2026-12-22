@@ -2,12 +2,12 @@
 // `ledge@external`), the board pushed to the fronts that asked, the gate's setup, and the board's notices on the phone.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createECDH, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { DEFAULT_DEVICE_PREFS, parseServerMessage, type BoardCard, type ForgeStateMessage, type GateStatus, type MobileState, type OpenRigRequest, type OpenRigState, type PushSend, type ServerMessage, type Session } from '@ledge/protocol';
-import { requestState } from '../src/daemon/openrigProofs.js';
+import { knownRequest } from '../src/daemon/openrigProofs.js';
 import { createRequests, missionLine, requestBody } from '../src/daemon/openrigRequests.js';
 import { startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
@@ -266,10 +266,10 @@ let close: Array<() => Promise<void>> = [];
 beforeEach(() => { process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-board-')); });
 afterEach(async () => { for (const c of close.splice(0).reverse()) await c(); });
 
-async function serve(o: { pollMs?: number; gateSettleMs?: number; mobile?: MobileService; requests?: ReturnType<typeof createRequests>; status?: GateStatus; boardWatch?: BoardWatch; store?: Store; tmux?: Tmux; human?: HumanChannelService } = {}) {
+async function serve(o: { pollMs?: number; gateSettleMs?: number; mobile?: MobileService; requests?: ReturnType<typeof createRequests>; status?: GateStatus; boardWatch?: BoardWatch; store?: Store; tmux?: Tmux; human?: HumanChannelService; untilMs?: number } = {}) {
   const b = fakeBoard(), g = fakeGate(o.status);
   const srv = await startServer({ store: o.store ?? new Store(), tmux: o.tmux ?? fakeTmux(), port: 0, human: o.human ?? human, openrig: openrigFake, goals: { async list() { return { goals: [] }; } } as never,
-    board: b.board, gate: g.gate, boardPollMs: o.pollMs ?? 60_000, ...(o.gateSettleMs ? { gateSettleMs: o.gateSettleMs } : {}), daemon: { version: '0.0.0', install: 'npm', systemd: false } as never,
+    board: b.board, gate: g.gate, boardPollMs: o.pollMs ?? 60_000, ...(o.untilMs ? { untilMs: o.untilMs } : {}), ...(o.gateSettleMs ? { gateSettleMs: o.gateSettleMs } : {}), daemon: { version: '0.0.0', install: 'npm', systemd: false } as never,
     ...(o.requests ? { requests: o.requests } : {}), ...(o.mobile ? { mobile: o.mobile } : {}), ...(o.boardWatch ? { boardWatch: o.boardWatch } : {}) });
   close.push(() => srv.close());
   const c = await open(srv.port); close.push(async () => { c.ws.close(); });
@@ -563,6 +563,19 @@ describe('#217 what the person sent is told to the board once it succeeded', () 
     await until(() => sent.length === 2);
     expect(sent).toEqual([[LEAD, 'allowed'], [BACK, 'refused']]);
   });
+
+  it('a refusal the terminal took, its note not typed: refused all the same', async () => {
+    const pane = readFileSync(new URL('./fixtures/panes/claude2-permission-bash.txt', import.meta.url), 'utf8');
+    const store = new Store(), panes = [pane, '● Bash(mkdir zz-ledge-probe)\n  ⎿  Interrupted by user'];
+    const tmux = { ...fakeTmux(), async capture() { return panes.length > 1 ? panes.shift()! : panes[0]!; }, async hasSession() { return true; } } as Tmux;
+    const { c, sent } = await serve({ store, tmux, untilMs: 300 });
+    store.upsert({ id: 'a', name: 'a', tool: 'claude', cwd: '/w/x', project: 'x', title: 'a', tmuxSession: 'ledge-a', state: 'waiting_permission', rig: { id: 'r1', name: 'ledge-dev', seat: BACK },
+      pending: { kind: 'permission', text: 'mkdir zz-ledge-probe', tool: 'Bash', source: 'hook' }, helpers: [], startedAt: T0, lastActivityAt: T0, source: 'launcher' } as Session);
+    c.send({ type: 'session.decide', id: 'a', decision: 'deny', note: 'Use pnpm' });
+    await until(() => of(c.got, 'error').length > 0, 5000);
+    expect(of(c.got, 'error')[0]).toMatchObject({ code: 'note_not_typed' });
+    expect(sent).toEqual([[BACK, 'refused']]);
+  });
 });
 
 describe('#217 the state of a request a row names, from what the daemon already read of it', () => {
@@ -572,19 +585,22 @@ describe('#217 the state of a request a row names, from what the daemon already 
 
   it('a number is one of the repository its seat works in; an address is its own', () => {
     const f = forge([pr('o/a', 12, 'review'), pr('o/b', 12, 'merged')], [pr('o/a', 13, 'closed'), pr('o/a', 14, 'draft')]);
-    const known = (ref: string, sessions: Session[] = [at('github.com/o/a')]) => requestState(f, sessions, ref, BACK);
-    expect([known('12'), known('#13'), known('14'), known('99')]).toEqual(['open', 'closed', 'open', undefined]);
-    expect(known('https://github.com/o/b/pull/12', [])).toBe('merged');
-    // No session says the repository, another seat's says nothing of this one, or two repositories have the number.
+    const known = (ref: string, sessions: Session[] = [at('github.com/o/a')]) => knownRequest(f, sessions, ref, BACK);
+    expect([known('12'), known('#13'), known('14')].map(k => [k?.id, k?.state])).toEqual([['github.com/o/a#12', 'open'], ['github.com/o/a#13', 'closed'], ['github.com/o/a#14', 'open']]);
+    // Its repository is known, the request is not.
+    expect(known('99')).toEqual({ id: 'github.com/o/a#99' });
+    expect(known('https://github.com/o/b/pull/12', [])).toEqual({ id: 'github.com/o/b#12', state: 'merged' });
+    // No session says the repository, another seat's says nothing of this one, or it has two, whether or not both have the number.
     expect(known('12', [])).toBeUndefined();
     expect(known('12', [at('github.com/o/a', LEAD)])).toBeUndefined();
     expect(known('12', [at('github.com/o/a'), at('github.com/o/b')])).toBeUndefined();
+    expect(known('13', [at('github.com/o/a'), at('github.com/o/b')])).toBeUndefined();
   });
 
   it('nothing read, or an open one on a forge no longer readable: unknown', () => {
-    expect(requestState(undefined, [], 'https://github.com/o/a/pull/12', BACK)).toBeUndefined();
+    expect(knownRequest(undefined, [], 'https://github.com/o/a/pull/12', BACK)).toBeUndefined();
     const f = forge([pr('o/a', 12, 'open'), pr('o/a', 13, 'merged')], [], 'error');
-    expect(requestState(f, [], 'https://github.com/o/a/pull/12', BACK)).toBeUndefined();
-    expect(requestState(f, [], 'https://github.com/o/a/pull/13', BACK)).toBe('merged');
+    expect(knownRequest(f, [], 'https://github.com/o/a/pull/12', BACK)).toEqual({ id: 'github.com/o/a#12' });
+    expect(knownRequest(f, [], 'https://github.com/o/a/pull/13', BACK)?.state).toBe('merged');
   });
 });
