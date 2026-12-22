@@ -258,6 +258,8 @@ describe('isStopped', () => {
     expect(isStopped({ state: stale, infra: infra() })).toBe(false);
     expect(isStopped({ state: STOPPED, infra: infra() })).toBe(true);
     expect(isStopped({ state: stale, infra: infra({ supervision: { kind: 'none', unitInstalled: true }, daemon: undefined } as Partial<OpenRigInfra>) })).toBe(true);
+    expect(isStopped({ state: stale, infra: infra({ at: '2026-12-22T09:59:59.000Z' }) })).toBe(true);
+    expect(isStopped({ state: { ...stale, at: '2026-12-22T10:01:00.000Z' }, infra: infra(), since: stale.at })).toBe(false);
     const i: InfraInput = { state: stale, infra: infra({ supervision: { kind: 'ledge', unitInstalled: true, pid: 42 } }), board: null };
     expect(dotOf(i)).toBe('bad');
     expect(dotOf({ ...i, infra: infra() })).toBeNull();

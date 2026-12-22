@@ -415,6 +415,77 @@ describe('a reading from before OpenRig started', () => {
     m.f.infra({ infra: infra({ at: after(6) }) });
     expect(pill('Supervision')).toHaveClass('ok');
   });
+  const LEDGE_HELD = (pid: number, at: string) => infra({ supervision: { kind: 'ledge', unitInstalled: true, pid }, at });
+  async function repairing() {
+    const m = withRail(); m.f.state(state()); m.f.board(); m.f.infra({ infra: LEDGE_HELD(9, AT) });
+    await userEvent.click(btn('Réparer et redémarrer OpenRig…'));
+    await userEvent.click(btn('Confirmer le redémarrage'));
+    return m;
+  }
+  it('a repair: the old process, read again before it exits, is not red again', async () => {
+    const m = await repairing();
+    m.f.infra({ infra: LEDGE_HELD(9, after(2)) });
+    expect(menu()).toHaveAccessibleName('Infrastructure');
+    expect(screen.queryByRole('button', { name: 'Réparer et redémarrer OpenRig…' })).toBeNull();
+    m.f.finished();
+    m.f.state(state({ at: after(5) }));
+    expect(menu()).toHaveAccessibleName('Infrastructure');
+    expect(card('Supervision')).toHaveTextContent('Lecture…');
+    m.f.infra({ infra: infra({ at: after(6) }) });
+    expect(pill('Supervision')).toHaveClass('ok');
+  });
+  it.each([['a new process', 10], ['the same one', 9]])('a repair that repaired nothing is red at the first reading after it: %s', async (_, pid) => {
+    const m = await repairing();
+    m.f.finished();
+    m.f.state(state({ at: after(5) }));
+    expect(menu()).toHaveAccessibleName('Infrastructure');
+    m.f.infra({ infra: LEDGE_HELD(pid, after(6)) });
+    expect(menu()).toHaveAccessibleName('Infrastructure, à régler');
+    expect(btn('Réparer et redémarrer OpenRig…')).toBeEnabled();
+  });
+  it('a repair that failed leaves the fault on screen', async () => {
+    const m = await repairing();
+    m.f.done('busy');
+    m.f.infra({ infra: LEDGE_HELD(9, after(3)) });
+    expect(menu()).toHaveAccessibleName('Infrastructure, à régler');
+  });
+  describe('the gateway that waited for this restart', () => {
+    const WAITS = { gate: { state: 'needs_restart', isDefault: true, appAnswers: false } };
+    async function restarted(end: (m: ReturnType<typeof withRail>) => void) {
+      const m = withRail(); m.f.state(state()); m.f.board(WAITS); m.f.infra({ infra: infra() });
+      expect(menu()).toHaveAccessibleName('Infrastructure, à régler');
+      await userEvent.click(within(card('Daemon')).getByRole('button', { name: 'Redémarrer…' }));
+      await userEvent.click(btn('Confirmer le redémarrage'));
+      end(m);
+      return m;
+    }
+    const ok = (m: ReturnType<typeof withRail>) => { m.f.finished(); m.f.state(state({ at: after(5) })); m.f.infra({ infra: infra({ at: after(6) }) }); };
+    it('is not amber from the board of before; the next one is taken', async () => {
+      const m = await restarted(ok);
+      expect(menu()).toHaveAccessibleName('Infrastructure');
+      expect(card('Passerelle')).toHaveTextContent('Lecture…');
+      m.f.board();
+      expect(pill('Passerelle')).toHaveTextContent('branchée');
+    });
+    it('is amber again at once when the next board still says it', async () => {
+      const m = await restarted(x => { x.f.finished(); x.f.board(WAITS); x.f.state(state({ at: after(5) })); x.f.infra({ infra: infra({ at: after(6) }) }); });
+      expect(m.f.acts()).toHaveLength(1);
+      expect(menu()).toHaveAccessibleName('Infrastructure, à régler');
+    });
+    it('stays amber when the restart failed', async () => {
+      await restarted(m => m.f.done('busy'));
+      expect(menu()).toHaveAccessibleName('Infrastructure, à régler');
+    });
+  });
+  it('after a crash, a process read before it is not seen any more; one read since is, however often the state is read', () => {
+    const m = calm();
+    m.f.state(state({ daemon: { state: 'stale' }, at: after(5) }));
+    expect(card('OpenRig est arrêté')).toBeInTheDocument();
+    m.f.infra({ infra: infra({ at: after(6) }) });
+    expect(screen.queryByRole('region', { name: 'OpenRig est arrêté' })).toBeNull();
+    m.f.state(state({ daemon: { state: 'stale' }, at: after(65) }));
+    expect(screen.queryByRole('region', { name: 'OpenRig est arrêté' })).toBeNull();
+  });
 });
 
 describe('passerelle', () => {
