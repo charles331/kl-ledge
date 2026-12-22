@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Ledge · #194 : histoire du clip « What's up ? »</title>
+<style>
+  body { margin: 0; padding: 28px 32px 60px; background: #161412; color: #f2efea; font: 13.5px/20px 'Geist', system-ui, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 6px; } h2 { font-size: 15px; margin: 30px 0 8px; }
+  p { max-width: 980px; color: #b9b3ab; margin: 0 0 10px; } p b { color: #f2efea; font-weight: 500; }
+  code, pre { font: 12px/18px 'Geist Mono', ui-monospace, monospace; }
+  pre { background: #221f1b; border: 1px solid #ffffff1f; border-radius: 10px; padding: 12px 14px; max-width: 980px; overflow: auto; }
+  table { border-collapse: collapse; max-width: 1180px; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 16px 9px 0; border-bottom: 1px solid #ffffff1f; }
+  th { font-weight: 500; color: #b9b3ab; }
+  td.n { font: 600 12px 'Geist Mono', monospace; color: #f27a63; }
+  .cap { display: inline-block; padding: 4px 12px; border-radius: 8px; background: rgb(0 0 0 / .72); color: #fff; font-size: 14px; line-height: 20px; }
+  .s { font: 12px 'Geist Mono', monospace; color: #b9b3ab; white-space: nowrap; }
+</style>
+</head>
+<body>
+<h1>#194 : histoire du clip « What's up ? »</h1>
+<p>Complément de <code>ledge-openrig-new-request.html</code>, selon le contrat de <code>docs/whats-up/README.md</code>. Le clip est filmé à 1440×900, en thème sombre, avec l’interface en français et uniquement les données fictives du daemon simulé (projet <b>web</b>, missions <b>Export CSV</b> et <b>Refonte de la recherche</b>, comme dans la maquette). Il n’a pas de son. Un pointeur factice montre les clics. Chaque étape a <b>un sous-titre incrusté</b>, en bas au centre.</p>
+<p>Il commence sur un écran connu (le tableau des missions), montre le nouveau formulaire, se termine sur la carte créée, puis sur le menu OpenRig de la barre latérale. Le compteur de travail en arrière-plan n’y figure pas : il ne sert pas cette histoire. Durée visée : <b>environ 35 s</b>, sans attente ajoutée.</p>
+
+<h2>Étapes</h2>
+<table>
+  <tr><th>#</th><th>Sous-titre (FR, incrusté)</th><th>Ce qu’on voit et ce que fait le pointeur</th><th>Durée</th></tr>
+  <tr><td class="n">1</td><td><span class="cap">Dans OpenRig › Missions, clique « + Nouvelle demande »</span></td><td>Fenêtre OpenRig ouverte sur le tableau des missions, avec le nouveau menu dans la barre latérale. Le pointeur clique « + Nouvelle demande ».</td><td class="s">≈ 4 s</td></tr>
+  <tr><td class="n">2</td><td><span class="cap">Plus de projet ni de branche à choisir : décris ce que tu veux et cite le projet</span></td><td>Le formulaire s’ouvre. On tape dans « Demande » : « Dans le projet web, ajoute le filtre de dates à l’export CSV. »</td><td class="s">≈ 6 s</td></tr>
+  <tr><td class="n">3</td><td><span class="cap">Choisis une mission, ou laisse Ledge décider</span></td><td>Le pointeur ouvre « Mission » : on voit « Ledge choisit : une mission existante ou une nouvelle », puis on choisit « Export CSV ».</td><td class="s">≈ 5 s</td></tr>
+  <tr><td class="n">4</td><td><span class="cap">Confie-la à l’équipe de la mission : son responsable la reçoit</span></td><td>Clic sur « L’équipe de la mission ». L’indication et le pied « Envoyée au responsable de « Export CSV » » sont visibles. Le sous-titre ne les cache pas : la bande se place au-dessus du formulaire si besoin.</td><td class="s">≈ 5 s</td></tr>
+  <tr><td class="n">5</td><td><span class="cap">Envoie : la demande arrive sur le tableau</span></td><td>Clic sur « Envoyer ». Le formulaire se ferme et la carte de la demande apparaît dans la ligne « Export CSV », colonne « En attente ». Son titre est celui que produit l’application réelle, et non un texte écrit pour le clip.</td><td class="s">≈ 5 s</td></tr>
+  <tr><td class="n">6</td><td><span class="cap">Un seul menu OpenRig, dans la barre latérale : il pilote la fenêtre</span></td><td>Le pointeur clique « Rigs » dans le menu de la barre latérale : la fenêtre affiche la section Rigs. Puis clic sur « Missions » : retour au tableau. Fin.</td><td class="s">≈ 7 s</td></tr>
+</table>
+
+<h2>Entrée du manifeste proposée</h2>
+<p>Dossier : <b><code>docs/whats-up/0.83.0/</code></b>, la version qui suit 0.82.0 (<code>packages/ledge/package.json</code> sur <code>origin/main</code>), sauf autre annonce de l’utilisateur. Si la PR part dans une autre version, on renomme le dossier.</p>
+<pre>{
+  "id": "new-request",
+  "title": "Une demande sans connaître OpenRig",
+  "text": "Décris ce que tu veux en citant le projet, choisis une mission ou laisse Ledge décider, puis à qui la confier. Le menu OpenRig est maintenant dans la barre latérale.",
+  "video": "new-request.mp4",
+  "poster": "new-request-poster.png",
+  "en": {
+    "title": "A request without knowing OpenRig",
+    "text": "Describe what you want and name the project, pick a mission or let Ledge decide, then who gets it. The OpenRig menu now lives in the sidebar."
+  }
+}</pre>
+
+<h2>Pour l’enregistrement (dev-front)</h2>
+<p>Histoire Playwright <code>docs/whats-up/0.83.0/new-request.spec.ts</code>, filmée sur l’interface réelle de la branche, avec <code>openrig-fixtures.ts</code> et le daemon simulé. Le sous-titre de chaque étape reste à l’écran environ 1,5 s + 0,5 s par tranche de cinq mots. On tape le texte à vitesse humaine, sans attente ajoutée.</p>
+</body>
+</html>
