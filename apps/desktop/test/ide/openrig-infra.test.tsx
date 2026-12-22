@@ -531,6 +531,29 @@ describe('journal', () => {
     expect(b.heard).not.toHaveBeenCalled();
     b.off();
   });
+  it('keeps the keys when the focus has left it (a right click on the backdrop), and lets them go once closed', async () => {
+    calm();
+    await userEvent.click(btn('Journal'));
+    await userEvent.pointer({ keys: '[MouseRight]', target: document.querySelector('.modal-backdrop')! });
+    expect(document.activeElement).toBe(document.body);
+    const b = behind(), body = document.body;
+    expect(fireEvent.keyDown(body, { key: 'w', ctrlKey: true })).toBe(false);
+    for (const [key, o] of [['Tab', { ctrlKey: true }], ['1', { ctrlKey: true }], [',', { ctrlKey: true }], ['b', { ctrlKey: true }], ['j', {}]] as const) fireEvent.keyDown(body, { key, ...o });
+    expect(fireEvent.keyDown(body, { key: 'c', ctrlKey: true })).toBe(true);
+    await userEvent.tab();
+    expect(dialog().contains(document.activeElement)).toBe(true);
+    (document.activeElement as HTMLElement).blur();
+    await userEvent.tab({ shift: true });
+    expect(dialog().contains(document.activeElement)).toBe(true);
+    (document.activeElement as HTMLElement).blur();
+    b.heard.mockClear();
+    fireEvent.keyDown(body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(b.heard).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(body, { key: 'w', ctrlKey: true })).toBe(true);
+    expect(b.heard).toHaveBeenCalledWith('w');
+    b.off();
+  });
   it('in a detached window, the focus comes back to its button and the copy goes to that window’s clipboard', async () => {
     const frame = document.body.appendChild(document.createElement('iframe')), doc = frame.contentDocument!;
     const m = mount({ container: doc.body.appendChild(doc.createElement('div')) });
@@ -545,9 +568,12 @@ describe('journal', () => {
     await user.click(btn('Copier', box));
     expect(mine).toHaveBeenCalledWith(box.querySelector('pre')!.textContent);
     expect(main).not.toHaveBeenCalled();
-    fireEvent.keyDown(box, { key: 'Escape' });
+    (doc.activeElement as HTMLElement).blur();
+    expect(fireEvent.keyDown(doc.body, { key: 'w', ctrlKey: true })).toBe(false);
+    fireEvent.keyDown(doc.body, { key: 'Escape' });
     expect(doc.querySelector('[role=dialog]')).toBeNull();
     expect(doc.activeElement).toBe(open);
+    expect(fireEvent.keyDown(doc.body, { key: 'w', ctrlKey: true })).toBe(true);
     cleanup(); frame.remove();
   });
   it('a refused clipboard says so', async () => {

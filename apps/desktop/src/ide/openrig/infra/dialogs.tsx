@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { readOpenRigLog } from '@ledge/fleet/openrigInfra';
 import type { OpenRigLogText } from '@ledge/protocol';
@@ -16,14 +16,23 @@ import '../../../styles/openrig-roles.css';
 /** The dialog with its keys kept to itself: Escape closes it, Tab stays in it, and no key reaches the window's shortcuts, which do
  *  not know this dialog and would act on the page behind. `doc` is the document it opens in (a detached window has its own). */
 function Dialog({ title, doc, onClose, children }: { title: string; doc: Document; onClose(): void; children: ReactNode }): JSX.Element {
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    trapTab(e, e.currentTarget.querySelector<HTMLElement>('[role=dialog]'));
-    e.stopPropagation();
-    // Ctrl W would close the WebView2 window; every other key keeps what the browser does with it (copy, select all).
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') e.preventDefault();
-    if (e.key === 'Escape') { e.preventDefault(); onClose(); }
-  };
-  return <div onKeyDown={onKeyDown}><Modal title={title} doc={doc} onClose={onClose} wide className="inf-dialog">{children}</Modal></div>;
+  const root = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  // On the window, before anything below it: the focus can leave the dialog (a right click on the backdrop) and the keys still are its.
+  useLayoutEffect(() => {
+    const view = doc.defaultView!;
+    const onKey = (e: KeyboardEvent) => {
+      e.stopPropagation();
+      trapTab(e, root.current!.querySelector<HTMLElement>('[role=dialog]'));
+      // Ctrl W would close the WebView2 window; every other key keeps what the browser does with it (copy, select all).
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') e.preventDefault();
+      if (e.key === 'Escape') { e.preventDefault(); close.current(); }
+    };
+    view.addEventListener('keydown', onKey, true);
+    return () => view.removeEventListener('keydown', onKey, true);
+  }, [doc]);
+  return <div ref={root}><Modal title={title} doc={doc} onClose={onClose} wide className="inf-dialog">{children}</Modal></div>;
 }
 
 /** « Copier »: `text()` is what the dialog shows, read at the click; a new `shown` offers the copy again. */
