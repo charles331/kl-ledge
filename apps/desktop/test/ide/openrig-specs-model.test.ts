@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import type { OpenRigLaunched, OpenRigState, Rig, RigSeat, RigSeatPermission, SpecDetail, SpecEntry, SpecGroup } from '@ledge/protocol';
+import { cwdOf, excerptOf, gapsOf, groupSpecs, liveOf, planOf, sourceDir, teamOf, wider } from '../../src/ide/openrig/specs/model';
+import { fakeSession } from '@ledge/fleet/test/mockDaemon';
+
+// #164: a spec beside the team that runs from it. What is not known is never a gap, and never a success.
+
+type Member = SpecDetail['pods'][number]['members'][number];
+const member = (id: string, o: Partial<Member> = {}): Member => ({ id, runtime: 'claude-code', agent: id, ...o });
+const entry = (o: Partial<SpecEntry> = {}): SpecEntry => ({ id: '0123456789abcdef', name: 'ledge-dev', group: 'repo', path: '/home/me/ledge/openrig/rig.yaml', project: 'Ledge', mtime: 1, ...o });
+const detail = (members: Member[], o: Partial<SpecDetail> = {}): SpecDetail => ({ entry: entry(), yaml: '', pods: [{ id: 'dev', members }], folders: [], ...o });
+const seat = (logicalId: string, model: string | null = null): RigSeat => ({ logicalId, session: `${logicalId.replace('.', '-')}@ledge-dev`, runtime: 'claude-code', model, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0 });
+const rig = (nodes: RigSeat[], o: Partial<Rig> = {}): Rig => ({ id: 'r', name: 'ledge-dev', status: 'running', lifecycleState: 'running', seats: nodes.length, running: nodes.length, attention: 0, uptime: null, snapshot: null, nodes, ...o });
+const perm = (logicalId: string, o: Partial<RigSeatPermission>): RigSeatPermission => ({ logicalId, session: `${logicalId.replace('.', '-')}@ledge-dev`, ...o });
+const memberPolicy = (logicalId: string, policy: string) => perm(logicalId, { policySource: 'member_policy', policy: `builtin:${policy}` });
+const live = (logicalId: string, o: object) => liveOf([fakeSession('s', { rig: { seat: `${logicalId.replace('.', '-')}@ledge-dev`, name: 'ledge-dev' }, ...o })], 'local');
+
+describe('gapsOf: the model', () => {
+  const spec = detail([member('back', { model: 'claude-opus-5-5' })]);
+  it('two known models that differ are a gap', () => {
+    expect(gapsOf(spec, rig([seat('dev.back', 'claude-sonnet-5-5')]), null)).toEqual([{ kind: 'model', member: 'dev.back', seat: 'dev.back', spec: 'claude-opus-5-5', running: 'claude-sonnet-5-5' }]);
+  });
+  it('a model unknown on either side is none, whatever the session says', () => {
+    expect(gapsOf(spec, rig([seat('dev.back', null)]), null, live('dev.back', { model: 'claude-sonnet-5-5' }))).toEqual([]);
+    expect(gapsOf(detail([member('back')]), rig([seat('dev.back', 'claude-sonnet-5-5')]), null)).toEqual([]);
+  });
+  it('one model written two ways is none; an alias may be that version, so it is not known to differ', () => {
+    expect(gapsOf(spec, rig([seat('dev.back', 'opus-5-5')]), null)).toEqual([]);
+    expect(gapsOf(spec, rig([seat('dev.back', 'opus')]), null)).toEqual([]);
+    expect(gapsOf(spec, rig([seat('dev.back', 'default')]), null)).toEqual([]);
+    expect(gapsOf(spec, rig([seat('dev.back', 'sonnet')]), null)).toMatchObject([{ kind: 'model', running: 'sonnet' }]);
+  });
+  it('already set, the agent still on the former one: pending', () => {
+    expect(gapsOf(spec, rig([seat('dev.back', 'claude-opus-5-5')]), null, live('dev.back', { model: 'claude-sonnet-5-5' })))
+      .toEqual([{ kind: 'model', member: 'dev.back', seat: 'dev.back', spec: 'claude-opus-5-5', running: 'claude-sonnet-5-5', pending: true }]);
+    expect(gapsOf(detail([member('back', { model: 'claude-opus-5-5[1m]' })]), rig([seat('dev.back', 'claude-opus-5-5[1m]')]), null, live('dev.back', { model: 'claude-opus-5-5' }))).toEqual([]);
+  });
+});
+
+describe('gapsOf: the access', () => {
+  const spec = detail([member('qa', { policy: 'builtin:locked' })]);
+  const running = rig([seat('dev.qa')]);
+  it('two known policies that differ are a gap, the rig’s own standing for a member without one', () => {
+    expect(gapsOf(spec, running, [memberPolicy('dev.qa', 'standard')])).toEqual([{ kind: 'access', member: 'dev.qa', seat: 'dev.qa', spec: 'locked', running: 'standard' }]);
+    const byRig = perm('dev.qa', { policySource: 'rig_policy', summary: 'Next launch: --permission-mode auto, from the rig\'s policy builtin:auto.' });
+    expect(gapsOf(detail([member('qa')], { policy: 'builtin:auto' }), running, [byRig])).toEqual([]);
+    expect(gapsOf(detail([member('qa')], { policy: 'builtin:standard' }), running, [byRig])).toMatchObject([{ spec: 'standard', running: 'auto' }]);
+  });
+  it('a seat’s own choice and OpenRig’s default are known too', () => {
+    expect(gapsOf(spec, running, [perm('dev.qa', { policySource: 'explicit', mode: 'full_bypass' })])).toMatchObject([{ running: 'yolo' }]);
+    expect(gapsOf(spec, running, [perm('dev.qa', { policySource: 'team_default', mode: 'floor' })])).toMatchObject([{ running: 'none' }]);
+  });
+  it('unknown is none: not read, a policy file, no policy in the spec, a source nothing names', () => {
+    expect(gapsOf(spec, running, null)).toEqual([]);
+    expect(gapsOf(spec, running, [])).toEqual([]);
+    expect(gapsOf(spec, running, [perm('dev.qa', { error: 'failed' })])).toEqual([]);
+    expect(gapsOf(spec, running, [perm('dev.qa', { policySource: 'rig_policy' })])).toEqual([]);
+    expect(gapsOf(spec, running, [perm('dev.qa', { policySource: 'later' })])).toEqual([]);
+    expect(gapsOf(detail([member('qa', { policy: './mine.yaml' })]), running, [memberPolicy('dev.qa', 'standard')])).toEqual([]);
+    expect(gapsOf(detail([member('qa')]), running, [memberPolicy('dev.qa', 'yolo')])).toEqual([]);
+  });
+  it('already set, the agent still bypassing every prompt: pending', () => {
+    expect(gapsOf(spec, running, [memberPolicy('dev.qa', 'locked')], live('dev.qa', { permissionMode: 'bypassPermissions' }))).toEqual([{ kind: 'access', member: 'dev.qa', seat: 'dev.qa', spec: 'locked', running: 'yolo', pending: true }]);
+    expect(gapsOf(spec, running, [memberPolicy('dev.qa', 'locked')], live('dev.qa', { permissionMode: 'default' }))).toEqual([]);
+  });
+  it('« plus large » only for two levels that compare', () => {
+    expect([wider('locked', 'standard'), wider('standard', 'open'), wider('auto', 'yolo'), wider('none', 'yolo')]).toEqual([true, true, true, true]);
+    expect([wider('yolo', 'locked'), wider('standard', 'auto'), wider('none', 'standard')]).toEqual([false, false, false]);
+  });
+});
+
+describe('gapsOf: the seats, by role and count', () => {
+  const spec = detail([member('build', { model: 'claude-opus-5-5' }), member('front')]);
+  it('build-2 of the role build is one seat too many, not compared further', () => {
+    expect(gapsOf(spec, rig([seat('dev.build', 'claude-opus-5-5'), seat('dev.build-2', 'claude-sonnet-5-5'), seat('dev.front')]), null)).toEqual([{ kind: 'extra', seat: 'dev.build-2' }]);
+  });
+  it('a member no seat runs is missing; one of an unknown role is in excess', () => {
+    expect(gapsOf(spec, rig([seat('dev.build'), seat('ops.night')]), null)).toEqual([{ kind: 'missing', member: 'dev.front' }, { kind: 'extra', seat: 'ops.night' }]);
+  });
+  it('members the spec itself numbers are its own', () => {
+    expect(gapsOf(detail([member('build'), member('build-2')]), rig([seat('dev.build'), seat('dev.build-2')]), null)).toEqual([]);
+    expect(gapsOf(detail([member('build'), member('build-2')]), rig([seat('dev.build'), seat('dev.build-3')]), null)).toEqual([]);
+  });
+  it('no team, or one that does not run: none', () => {
+    expect(gapsOf(spec, null, null)).toEqual([]);
+    expect(gapsOf(spec, rig([seat('dev.build', 'x')], { status: 'stopped', running: 0 }), null)).toEqual([]);
+  });
+});
+
+describe('teamOf', () => {
+  const state = (...rigs: Rig[]) => ({ installed: true, daemon: { state: 'running' }, kernel: { state: 'absent' }, rigs, at: '' }) as OpenRigState;
+  it('the team launched from this very file, under any name', () => {
+    const r = rig([], { name: 'copy', specPath: entry().path });
+    expect(teamOf(entry(), state(rig([], { specPath: '/elsewhere/rig.yaml' }), r))).toEqual({ rig: r, known: true });
+  });
+  it('a namesake without a known file is compared, its origin unknown', () => {
+    const r = rig([]);
+    expect(teamOf(entry(), state(r))).toEqual({ rig: r, known: false });
+    expect(gapsOf(detail([member('back')]), r, null)).toEqual([{ kind: 'missing', member: 'dev.back' }]);
+  });
+  it('a namesake from another file is not this spec’s', () => {
+    const r = rig([], { specPath: '/elsewhere/rig.yaml' });
+    expect(teamOf(entry(), state(r))).toEqual({ rig: null, other: r });
+    expect(teamOf(entry(), state())).toEqual({ rig: null });
+    expect(teamOf(entry(), null)).toBeNull();
+    expect(teamOf(entry(), { ...state(r), daemon: { state: 'stopped' } } as OpenRigState)).toBeNull();
+  });
+  it('an agent never is a team', () => expect(teamOf(entry({ group: 'agent' }), state(rig([])))).toEqual({ rig: null }));
+});
+
+describe('planOf: what a check said', () => {
+  const said = (o: Partial<OpenRigLaunched>): OpenRigLaunched => ({ type: 'openrig.launched', requestId: 'r', ok: true, plan: true, commands: ['rig up /p --plan'], ...o });
+  const full = { runId: 'x', status: 'planned', stages: [{ stage: 'resolve_spec', status: 'ok' }, { stage: 'preflight', status: 'ok' }], errors: [], warnings: ['w'] };
+  it('ready, with the stages OpenRig reported and no other', () => {
+    expect(planOf(said({ check: { status: 'planned', errors: [], warnings: ['w'] }, output: JSON.stringify(full) }))).toEqual({ verdict: 'ready', stages: [{ stage: 'resolve_spec', ok: true }, { stage: 'preflight', ok: true }], errors: [], warnings: ['w'] });
+    expect(planOf(said({ check: { status: 'planned', errors: [], warnings: [] }, output: 'cut…}' }))).toMatchObject({ verdict: 'ready', stages: [] });
+  });
+  it('refused: its errors, read from what it printed when the command failed', () => {
+    const output = `${JSON.stringify({ ...full, status: 'failed', errors: ['review.codex: not signed in'], stages: [{ stage: 'preflight', status: 'blocked' }] })}\nwarning: x`;
+    expect(planOf(said({ ok: false, error: 'warning: x', output }))).toEqual({ verdict: 'refused', stages: [{ stage: 'preflight', ok: false }], errors: ['review.codex: not signed in'], warnings: ['w'] });
+  });
+  it('no verdict is neither: a code, a silence, an unknown status', () => {
+    expect(planOf(said({ ok: false, error: 'busy' }))).toEqual({ verdict: 'unknown', error: 'busy', stages: [], errors: [], warnings: [] });
+    expect(planOf(said({}))).toMatchObject({ verdict: 'unknown' });
+    expect(planOf(said({ check: { status: 'later', errors: [], warnings: [] } }))).toMatchObject({ verdict: 'unknown' });
+    expect(planOf(said({ ok: false, error: '{"runId":"x","status":"fai', output: 'cut' }))).toMatchObject({ verdict: 'unknown', error: 'failed' });
+  });
+});
+
+describe('the list and the file', () => {
+  it('groups in the mockup’s order, each by name', () => {
+    const of = (name: string, group: SpecGroup, id: string) => entry({ name, group, id });
+    const all = [of('qa', 'agent', '1'), of('b', 'builtin', '2'), of('ledge', 'ledge', '3'), of('z', 'user', '4'), of('a', 'user', '5'), of('ledge-dev', 'repo', '6')];
+    expect(groupSpecs(all).map(g => [g.group, g.specs.map(s => s.name)])).toEqual([['repo', ['ledge-dev']], ['user', ['a', 'z']], ['ledge', ['ledge']], ['builtin', ['b']], ['agent', ['qa']]]);
+  });
+  it('where a spec lives, without its own rig.yaml', () => {
+    expect(sourceDir('/home/me/.openrig/specs/story-qa/rig.yaml')).toBe('~/.openrig/specs/story-qa');
+    expect(sourceDir('/home/me/.openrig/specs/night.yaml')).toBe('~/.openrig/specs/night.yaml');
+  });
+  it('the folder a check starts in: the members’ only one, else the repository, else home', () => {
+    expect(cwdOf(detail([], { folders: ['/home/me/ledge'] }))).toBe('/home/me/ledge');
+    expect(cwdOf(detail([], { folders: ['/a', '/b'] }))).toBe('/home/me/ledge');
+    expect(cwdOf(detail([], { folders: ['$PROJECT'], entry: entry({ group: 'user' }) }))).toBe('~');
+  });
+  it('the lines around an error, with their numbers', () => {
+    const yaml = Array.from({ length: 50 }, (_, i) => `l${i + 1}`).join('\n');
+    expect(excerptOf(yaml, 42)).toBe('40    l40\n41    l41\n42    l42\n43    l43');
+    expect(excerptOf('a\nb', 1)).toBe('1    a\n2    b');
+    expect(excerptOf('a', 9)).toBe('');
+  });
+});
