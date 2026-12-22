@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX, type RefObject } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import type { OpenRigView } from '@ledge/fleet/openrig';
 import type { OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import { useOpenRigInfra } from '@ledge/fleet/openrigInfra';
-import type { HumanAsk, OpenRigState, Session } from '@ledge/protocol';
+import type { GateStatus, HumanAsk, OpenRigInfra, OpenRigState, Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
 import { OPENRIG_INSTALL_URL } from '../../../openrig/OpenRigPage';
@@ -46,6 +46,35 @@ function useLastState(client: DaemonClient, machine: string, state: OpenRigState
   return state ?? lastStates.get(client)?.get(machine) ?? null;
 }
 
+/** When each reading came, by this computer's clock: its own `at` is the machine's. */
+const cameAt = new WeakMap<OpenRigInfra, number>();
+/** Whether the reading was left by an earlier visit: older than two rounds, and nothing has come since. */
+function isOld(infra: OpenRigInfra | null): boolean {
+  if (!infra) return false;
+  const came = cameAt.get(infra);
+  if (came === undefined) { cameAt.set(infra, Date.now()); return false; }
+  return Date.now() - came > 2 * POLL_MS;
+}
+
+/** The gateway card's step (« Connecter », « Redémarrer OpenRig ») keeps its progress and its failure in the card itself, while its
+ *  restart takes down the OpenRig the card is drawn from. `held` is the gate as it was when the step started, until the step succeeds or
+ *  the gate is ready; `client` is the one to give to the card, so that its step is seen starting. */
+function useGateStep(client: DaemonClient, machine: string, gate: GateStatus | null): { held: GateStatus | null; client: DaemonClient } {
+  const [step, setStep] = useState<{ machine: string; requestId: string; gate: GateStatus } | null>(null);
+  const latest = useRef(gate);
+  useEffect(() => { if (gate?.state === 'not_set_up' || gate?.state === 'needs_restart') latest.current = gate; });
+  const watched = useMemo<DaemonClient>(() => ({
+    ...client,
+    send: m => { if (m.type === 'openrig.gate.setup' && latest.current) setStep({ machine, requestId: m.requestId, gate: latest.current }); client.send(m); }
+  }), [client, machine]);
+  useEffect(() => client.onMessage(m => {
+    if (m.type === 'openrig.gate.setupDone' && m.ok) setStep(s => (s?.requestId === m.requestId ? null : s));
+  }), [client]);
+  const ready = gate?.state === 'ready';
+  useEffect(() => { if (ready) setStep(null); }, [ready, machine]);
+  return { held: step?.machine === machine && !ready ? step.gate : null, client: watched };
+}
+
 export interface InfrastructureProps {
   client: DaemonClient; machines: readonly MachineState[]; machine: string;
   view: OpenRigView; conf: RigConfirmControl; board: OpenRigBoardState | null; prefs: DaemonPrefs;
@@ -84,22 +113,26 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
   const offline = shown?.ready !== true || view.error === 'offline' || read.error === 'offline';
   const error: InfraInput['error'] = offline ? 'offline' : view.error === 'outdated' ? 'outdated' : read.error;
   const state = offline ? (kept?.installed ? kept : null) : view.state;
-  const input: InfraInput = { state, infra: read.infra, board: board?.read && !board.stale ? board.read : null, ...(error ? { error } : {}) };
+  const old = isOld(read.infra);
+  const fresh = !offline && board?.read && !board.stale ? board.read : null;
+  const input: InfraInput = { state, infra: read.infra, board: fresh, ...(error ? { error } : {}), old };
+  const step = useGateStep(client, machine, fresh?.openrig === 'ok' ? fresh.gate : null);
   const show = (id: string) => { choose(id); dispatch({ type: 'openrig', machine: id, section: 'infrastructure' }); };
   const onSeat = (seat: string) => {
     const session = sessionOfSeat(sessions, seat, machine);
     if (session) dispatch({ type: 'open', id: session.id }); else onTab(rigTab(machine, seat.slice(seat.lastIndexOf('@') + 1)));
   };
-  const retry = () => { client.fleet?.retry(machine); view.refresh(); read.reload(); };
+  // Reconnecting closes the connection first: only for a machine that has none.
+  const retry = () => { if (offline) client.fleet?.retry(machine); view.refresh(); read.reload(); };
 
-  const cards: CardsProps = { client, input, tones: tonesOf(input), lastBoard: board?.read ?? null, view, conf, prefs, machine, label, sessions, onSeat };
+  const cards: CardsProps = { client, input, tones: tonesOf(input), boardRead: board, view, conf, prefs, machine, label, sessions, onSeat };
   const theMachines = <Machines key="machines" client={client} machines={machines} machine={machine} asks={asks} onShow={show} onAdd={() => dispatch({ type: 'settings', section: 'machines' })} />;
   const health = readingOf(input)?.health;
   const draw = (id: CardId): JSX.Element | JSX.Element[] => {
     switch (id) {
       case 'supervision': case 'daemon': return <PowerCard key={id} which={id} asked={asked} onAsk={setAsked} {...cards} />;
       case 'coordinator': return <CoordinatorCard key={id} {...cards} />;
-      case 'gateway': return <GatewayCard key={id} {...cards} />;
+      case 'gateway': return <GatewayCard key={`${id} ${machine}`} held={step.held} {...cards} client={step.client} />;
       case 'tmux': return <TmuxCard key={id} {...cards} />;
       case 'machines': return theMachines;
       case 'health': return [<HealthCard key={id} open={detail} onOpen={setDetail} {...cards} />, ...(detail && health ? [<Findings key="findings" findings={health.findings} {...cards} />] : [])];
@@ -110,7 +143,9 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
   const at = read.infra?.at ?? state?.at;
   const bar = error === 'offline' ? { title: c.offlineTitle(label), text: at ? c.offlineRead(when(at)) : c.offlineUnread, retry: true }
     : error === 'failed' ? { title: c.failedTitle(label), text: read.infra ? c.failedRead(when(read.infra.at)) : c.failedUnread, retry: true }
-    : error === 'outdated' ? { title: c.outdatedTitle(label), text: c.outdatedText, retry: false } : null;
+    : error === 'outdated' ? { title: c.outdatedTitle(label), text: c.outdatedText, retry: false }
+    : old && read.infra ? { title: '', text: c.oldRead(when(read.infra.at)), retry: false } : null;
+  const drawn = cardsOf(input);
   const points = shown ? pointsOf(input) : 0;
 
   const body = (): JSX.Element => {
@@ -121,8 +156,8 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
     if (!state && !error) return <><p className="ide-orp-note flat" role="status">{t.openrig.loading}</p><div className="inf-cards">{theMachines}</div></>;
     return (
       <>
-        {bar && <div className="inf-bar" role="status">{offline && <i className="ide-orp-dot off" aria-hidden="true" />}<span><b>{bar.title}</b> {bar.text}</span>{bar.retry && <button type="button" className="ide-orp-btn" onClick={retry}>{c.retry}</button>}</div>}
-        <div className="inf-cards">{cardsOf(input).map(draw)}</div>
+        {bar && <div className="inf-bar" role="status">{offline && <i className="ide-orp-dot off" aria-hidden="true" />}<span>{bar.title && <><b>{bar.title}</b> </>}{bar.text}</span>{bar.retry && <button type="button" className="ide-orp-btn" onClick={retry}>{c.retry}</button>}</div>}
+        <div className="inf-cards">{(step.held && !drawn.includes('gateway') ? [...drawn, 'gateway' as const] : drawn).map(draw)}</div>
       </>
     );
   };

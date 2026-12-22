@@ -1790,6 +1790,7 @@ export const en: Messages = {
         ago: (d) => `${d} ago`, underMinute: 'less than a minute', minutes: (n) => `${n} min`, hours: (h, min) => `${h} h ${min}`, days: (d, h) => `${d} d ${h} h`,
         offlineTitle: (machine) => `${machine} is offline.`,
         offlineRead: (when) => `Last read ${when}; the buttons come back with the connection.`, offlineUnread: 'The buttons come back with the connection.',
+        oldRead: (when) => `Last read ${when}; reading again.`,
         failedTitle: (machine) => `Ledge could not read OpenRig again on ${machine}.`,
         failedRead: (when) => `What follows is from the last read, ${when}.`, failedUnread: 'No read has succeeded yet.',
         outdatedTitle: (machine) => `The Ledge on ${machine} is too old`, outdatedText: 'for supervision, health and usage. Update it to see them.',

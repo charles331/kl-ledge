@@ -47,6 +47,7 @@
 .inf-use li > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inf-use li > span:last-child { text-align: right; }
 .inf-use i { display: block; height: 7px; border-radius: 4px; background: var(--info); }
+fieldset.inf-gate { margin: 0; padding: 0; border: 0; }
 /* The Missions gate card outside its board: the names its look reads (openrig-board.css, `.orb`). */
 .inf-gate { --b-side: var(--at-side, var(--muted)); --b-card: var(--at-card, var(--card)); --b-ink: var(--at-ink, var(--foreground)); --b-ink2: var(--at-ink2, var(--muted-foreground)); --b-line: var(--at-line, var(--border)); --b-line2: var(--at-line2, var(--input)); --b-coral: var(--at-coral, var(--primary)); --b-coral-ink: var(--at-coral-ink, var(--primary-foreground)); }
 .inf-gate .orb-gate { border-color: var(--warning); }

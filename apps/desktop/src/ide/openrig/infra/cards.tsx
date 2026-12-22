@@ -1,8 +1,8 @@
 import { useRef, type JSX, type ReactNode } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import type { OpenRigView } from '@ledge/fleet/openrig';
-import type { BoardView } from '@ledge/fleet/openrigBoard';
-import { COORDINATOR_SEAT, type InfraFinding, type OpenRigAction, type OpenRigInfra, type OpenRigState, type Session } from '@ledge/protocol';
+import type { OpenRigBoardState } from '@ledge/fleet/openrigBoard';
+import { COORDINATOR_SEAT, type GateStatus, type InfraFinding, type OpenRigAction, type OpenRigInfra, type OpenRigState, type Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import { coordinationOf, isRunning, kernelLeft, kernelRig, sessionOfSeat } from '../../../openrig/model';
 import { cls } from '../../../shell/cls';
@@ -18,7 +18,7 @@ import { nodeOf, supervisionLines, tokensOf, upFor, useWhen } from './text';
 /** What every card reads: the screen's input, its tones, and how to act on the machine. */
 export interface CardsProps {
   client: DaemonClient; input: InfraInput; tones: Record<CardId, Tone>;
-  /** The board's last read, fresh or not: what a stopped OpenRig last said of the gateway. */ lastBoard: BoardView | null;
+  /** The board's read, fresh or not; null before its first answer. */ boardRead: OpenRigBoardState | null;
   view: OpenRigView; conf: RigConfirmControl; prefs: DaemonPrefs;
   machine: string; label: string; sessions: readonly Session[];
   /** Opens a seat: its session, or its rig while Ledge does not follow it. */ onSeat(seat: string): void;
@@ -174,12 +174,12 @@ export function CoordinatorCard(p: CardsProps): JSX.Element {
   const session = sessionOfSeat(p.sessions, COORDINATOR_SEAT, p.machine);
   const confirm = p.conf.confirm && isAbout(p.conf.confirm, COORDINATOR) ? p.conf.confirm : null;
   const busy = offline || p.view.pending !== null;
-  const verb = running ? 'restart' : 'start';
+  const verb = running ? 'restart' : reported === 'starting' ? null : 'start';
   return (
     <Card id="coordinator" title={k.title} tone={tone} pill={pill} dim={offline || stopped}
       actions={!stopped && mode === 'coordinator' ? <>
         <button type="button" className="ide-orp-btn" disabled={offline || !session} title={session ? undefined : t.openrig.notFollowedYet} onClick={() => p.onSeat(COORDINATOR_SEAT)}>{k.open}</button>
-        <button type="button" className="ide-orp-btn" disabled={busy} onClick={e => p.conf.ask(prefAction(COORDINATOR, verb, p.prefs), e.currentTarget)}>{k[verb]}</button>
+        {verb && <button type="button" className="ide-orp-btn" disabled={busy} onClick={e => p.conf.ask(prefAction(COORDINATOR, verb, p.prefs), e.currentTarget)}>{k[verb]}</button>}
         <button type="button" className="ide-orp-btn" disabled={busy} onClick={e => p.conf.ask({ kind: 'coordinator.disable' }, e.currentTarget)}>{k.back}</button>
       </> : offer === 'later' && <button type="button" className="ide-orp-lnk" onClick={() => saveDaemonPrefs(p.machine, { coordinatorLater: false })}>{page.coord.again}</button>}>
       {mode === 'none' ? !stopped && up && <p>{k.none}</p> : <Rows mono={k.address} rows={[
@@ -198,26 +198,29 @@ export function CoordinatorCard(p: CardsProps): JSX.Element {
   );
 }
 
-export function GatewayCard(p: CardsProps): JSX.Element {
+/** `held`: the gate a step of this card started from, while the step runs or its failure is on screen. */
+export function GatewayCard({ held, ...p }: CardsProps & { held: GateStatus | null }): JSX.Element {
   const { t } = useI18n();
   const c = t.ide.openrigPage.infra, g = c.gateway, words = t.ide.openrigPage.missions.gate;
   const when = useWhen();
   const { state, board } = p.input;
-  const stopped = isStopped(state), gate = (board ?? p.lastBoard)?.gate, tone = p.tones.gateway;
+  const stopped = isStopped(state), tone = p.tones.gateway;
   // The Missions card itself while there is something to press: the same steps, the same confirmation.
-  if (tone === 'warn' && gate) {
-    return <div className="inf-slot inf-gate" data-card="gateway"><GateCard client={p.client} machine={p.machine} label={p.label} gate={gate} state={state} sessions={p.sessions} /></div>;
+  const open = tone === 'warn' && board ? board.gate : held;
+  if (open) {
+    return <fieldset className="inf-slot inf-gate" role="presentation" data-card="gateway" disabled={p.input.error === 'offline'}><GateCard client={p.client} machine={p.machine} label={p.label} gate={open} state={state} sessions={p.sessions} /></fieldset>;
   }
   const fresh = !stopped && board !== null ? board.gate : null;
   const refused = fresh && (fresh.state === 'openrig_too_old' || fresh.state === 'unreachable') ? fresh.state : null;
   return (
     <Card id="gateway" title={g.title} tone={tone} pill={stopped ? g.waiting : refused ? words.state[refused] : tone === 'ok' ? g.ready : c.unknown} dim={stopped}>
       {refused ? <p>{refused === 'openrig_too_old' ? words.tooOld : fresh?.message ?? words.unreachableNote}</p>
-        : gate ? <Rows rows={[
-          [g.person, gate.isDefault ? g.isDefault : 'ledge'],
-          [g.last, stopped ? g.beforeStop : gate.lastEventAt ? when.ago(gate.lastEventAt) : g.none]
+        : stopped ? <Rows rows={[[g.person, c.unknown], [g.last, p.boardRead?.read?.gate.lastEventAt && g.beforeStop]]} />
+        : fresh && board?.openrig === 'ok' ? <Rows rows={[
+          [g.person, fresh.isDefault ? g.isDefault : 'ledge'],
+          [g.last, fresh.lastEventAt ? when.ago(fresh.lastEventAt) : g.none]
         ]} />
-        : !stopped && <p>{p.lastBoard ? c.unread : c.reading}</p>}
+        : <p>{p.boardRead?.read || p.boardRead?.error ? c.unread : c.reading}</p>}
     </Card>
   );
 }
@@ -244,15 +247,17 @@ export function HealthCard({ open, onOpen, ...p }: CardsProps & { open: boolean;
   const when = useWhen();
   const { board } = p.input, stopped = isStopped(p.input.state), tone = p.tones.health;
   const health = readingOf(p.input)?.health;
-  const note = usePartNote(p.input)('health', health !== undefined);
   const { stuck, wakes, stalled } = healthCounts(p.input);
+  const missing = health !== undefined && (stuck === null || wakes === null || stalled === null);
+  // The board has its own read: until its first answer its counts are on their way, not unreadable.
+  const coming = missing && stuck !== null && !p.boardRead?.read && !p.boardRead?.error;
+  const note = usePartNote(p.input)('health', health !== undefined) ?? (coming ? c.reading : missing ? c.partial : null);
   const name = (seat: string | undefined) => (seat ? sessionOfSeat(p.sessions, seat, p.machine)?.name ?? seatName(seat) : null);
   const next = board ? wakeCards(board)[0] : undefined;
   const who = next && name(next.holder?.seat);
   const dropped = board ? [...new Set(stalledCards(board).flatMap(x => name(x.holder?.seat) ?? []))] : [];
   const active = health?.findings.filter(f => f.status === 'active').length ?? 0, check = health ? health.findings.length - active : 0;
-  const whole = health !== undefined && !partFailed(p.input.infra, 'health');
-  const pill = !health ? h.unknown : active > 0 ? h.remarks(active) : tone === 'warn' ? h.toWatch : check > 0 ? h.toCheck(check) : whole ? h.none : h.unknown;
+  const pill = !health ? h.unknown : active > 0 ? h.remarks(active) : tone === 'warn' ? h.toWatch : check > 0 ? h.toCheck(check) : tone === 'ok' ? h.none : h.unknown;
   return (
     <Card id="health" title={h.title} tone={tone} pill={pill} dim={stopped}
       actions={health && <button type="button" className="ide-orp-btn" aria-expanded={open} onClick={() => onOpen(!open)}>{h.detail}</button>}>
@@ -306,7 +311,7 @@ export function UsageCard(p: CardsProps): JSX.Element {
             ))}
           </ul>
         )}
-        {usage && <p>{[usage.seats.length > 0 ? u.unit : u.empty, usage.unknown > 0 && u.unknown(usage.unknown)].filter(Boolean).join(' ')}</p>}
+        {usage && (usage.seats.length > 0 || !partFailed(p.input.infra, 'usage')) && <p>{[usage.seats.length > 0 ? u.unit : u.empty, usage.unknown > 0 && u.unknown(usage.unknown)].filter(Boolean).join(' ')}</p>}
         {note && <p>{note}</p>}
       </>}
     </Card>

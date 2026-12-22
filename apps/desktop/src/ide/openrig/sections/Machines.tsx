@@ -24,6 +24,7 @@ export function Machines({ client, machines, machine, asks, onShow, onAdd }: Mac
     for (const [id, s] of seen) { if (s.state) states.set(id, s.state); if (s.error) errors.add(id); }
     return { entries: machineEntries(machines, states, errors), states };
   }, [machines, seen]);
+  const byId = useMemo(() => new Map(machines.map(m => [m.id, m])), [machines]);
   const waiting = useMemo(() => {
     const n = new Map<string, number>();
     for (const a of asks) { const id = askMachine(a); n.set(id, (n.get(id) ?? 0) + 1); }
@@ -31,9 +32,12 @@ export function Machines({ client, machines, machine, asks, onShow, onAdd }: Mac
   }, [asks]);
 
   // A daemon that announces itself without this screen's read is an older Ledge.
-  const outdated = (m: MachineState): boolean => m.ready && (seen.get(m.id)?.error === 'outdated' || (m.daemon != null && m.daemon.openrigInfra !== true));
+  const outdated = (id: string): boolean => {
+    const m = byId.get(id);
+    return m?.ready === true && (seen.get(id)?.error === 'outdated' || (m.daemon != null && m.daemon.openrigInfra !== true));
+  };
   const what = (e: MachineEntry): Array<string | undefined> => {
-    if (outdated(machines.find(m => m.id === e.id)!)) return [c.outdated];
+    if (outdated(e.id)) return [c.outdated];
     const v = states.get(e.id)?.version, version = v ? t.openrig.version(v) : undefined;
     switch (e.status) {
       case 'offline': return [c.offline];
@@ -43,7 +47,7 @@ export function Machines({ client, machines, machine, asks, onShow, onAdd }: Mac
       case 'running': return [version, p.rigs(e.running)];
     }
   };
-  const reachable = entries.filter(e => e.status !== 'offline' || outdated(machines.find(m => m.id === e.id)!)).length;
+  const reachable = entries.filter(e => e.status !== 'offline' || outdated(e.id)).length;
 
   return (
     <section className="inf-card" aria-label={c.title} data-card="machines">

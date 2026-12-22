@@ -36,7 +36,7 @@ describe('tonesOf', () => {
     [{ kind: 'unit', unitInstalled: true }, undefined, 'quiet'],
     [{ kind: 'unknown', unitInstalled: true }, { state: 'ok', sessions: 1, inLedge: false }, 'quiet'],
     [{ kind: 'none', unitInstalled: true }, { state: 'ok', sessions: 1, inLedge: false }, 'quiet'],
-    [{ kind: 'session', unitInstalled: true }, { state: 'ok', sessions: 1, inLedge: false }, 'quiet'],
+    [{ kind: 'session', unitInstalled: true }, { state: 'ok', sessions: 1, inLedge: false }, 'ok'],
     [{ kind: 'scope', unitInstalled: false }, { state: 'ok', sessions: 1, inLedge: false }, 'ok']
   ])('supervision %j with tmux %j is %s', (supervision, tmux, expected) => {
     const { supervision: _s, tmux: _t, ...rest } = infra();
@@ -98,6 +98,10 @@ describe('tonesOf', () => {
     const t = tone({ error: 'failed', infra: infra({ health: { findings: [finding()], stuckOpen: 0 } }) });
     expect(t).toMatchObject({ supervision: 'quiet', daemon: 'quiet', tmux: 'quiet', usage: 'quiet', health: 'warn' });
   });
+  it('a reading kept from an earlier visit keeps its warnings but nothing is ok from it', () => {
+    const t = tone({ old: true, infra: infra({ health: { findings: [finding()], stuckOpen: 0 } }) });
+    expect(t).toMatchObject({ supervision: 'quiet', daemon: 'quiet', tmux: 'quiet', usage: 'quiet', health: 'warn', coordinator: 'ok', gateway: 'ok' });
+  });
   it('outdated: a reading kept from before says nothing', () => {
     expect(tone({ error: 'outdated' })).toMatchObject({ daemon: 'ok', coordinator: 'ok', supervision: 'quiet', tmux: 'quiet', health: 'quiet', usage: 'quiet' });
   });
@@ -121,6 +125,11 @@ describe('orderOf, cardsOf, pointsOf', () => {
     expect(pointsOf(input())).toBe(0);
     expect(pointsOf(input({ infra: infra({ supervision: { kind: 'ledge', unitInstalled: true }, health: { findings: [finding()], stuckOpen: 0 } }) }))).toBe(1);
     expect(pointsOf(input({ state: STOPPED }))).toBe(0);
+  });
+  it('neither counts nor dots a card an older Ledge does not draw', () => {
+    const i = input({ error: 'outdated', board: board({ gate: { state: 'not_set_up', isDefault: false, appAnswers: false } }) });
+    expect(pointsOf(i)).toBe(0);
+    expect(dotOf(i)).toBeNull();
   });
 });
 

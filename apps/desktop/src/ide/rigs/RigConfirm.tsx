@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import type { HumanAsk, OpenRigAction, OpenRigState, Session } from '@ledge/protocol';
 import type { OpenRigView } from '@ledge/fleet/openrig';
 import { useI18n } from '../../i18n/lang';
-import { isRunning, targetOf } from '../../openrig/model';
+import { targetOf } from '../../openrig/model';
 import { needsConfirm, type DaemonPrefs } from '../openrig/prefs';
 import { confirmOf } from './model';
 import '../../styles/ide-rigs.css';
@@ -26,7 +26,7 @@ export function RigConfirm({ action, state, sessions, machine, label, cuts, onCo
     <div className="ide-rigs-conf" role="group" aria-label={title} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
       <b>{title}</b>
       {cuts ? <>
-        <span>{c.continues(state.rigs.filter(isRunning).reduce((n, r) => n + (r.nodes.length || r.seats), 0))}</span>
+        <span>{c.continues(state.rigs.reduce((n, r) => n + r.running, 0))}</span>
         <ul>{cuts.map(x => <li key={x}>{x}</li>)}</ul>
       </> : <>
         <span>{c.working(working.length)}</span>

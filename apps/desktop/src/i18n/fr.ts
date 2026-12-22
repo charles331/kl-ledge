@@ -1921,6 +1921,7 @@ export const fr = {
         ago: (d: string) => `il y a ${d}`, underMinute: 'moins d’une minute', minutes: (n: number) => `${n} min`, hours: (h: number, min: string) => `${h} h ${min}`, days: (d: number, h: number) => `${d} j ${h} h`,
         offlineTitle: (machine: string) => `${machine} est hors ligne.`,
         offlineRead: (when: string) => `Dernière lecture ${when} ; les boutons reviennent avec la connexion.`, offlineUnread: 'Les boutons reviennent avec la connexion.',
+        oldRead: (when: string) => `Dernière lecture ${when} ; nouvelle lecture en cours.`,
         failedTitle: (machine: string) => `Ledge n’a pas pu relire OpenRig sur ${machine}.`,
         failedRead: (when: string) => `Ce qui suit date de la dernière lecture, ${when}.`, failedUnread: 'Aucune lecture n’a encore abouti.',
         outdatedTitle: (machine: string) => `Le Ledge de ${machine} est trop ancien`, outdatedText: 'pour la supervision, la santé et l’usage. Mets-le à jour pour les voir.',

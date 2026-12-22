@@ -13,6 +13,7 @@ export interface InfraInput {
   /** The machine's last reading, kept beside an error. */ infra: OpenRigInfra | null;
   /** The board when it is fresh; null when it is not (`stale`), so that nothing old is counted as current. */ board: BoardView | null;
   error?: 'offline' | 'outdated' | 'failed';
+  /** The reading was left by an earlier visit, and no answer has come since. */ old?: boolean;
 }
 
 const CARDS: readonly CardId[] = ['supervision', 'daemon', 'coordinator', 'gateway', 'tmux', 'machines', 'health', 'usage'];
@@ -54,7 +55,7 @@ export function healthCounts(i: InfraInput): { stuck: number | null; wakes: numb
 function supervisionTone(infra: OpenRigInfra | null): Tone {
   const kind = infra?.supervision?.kind, inLedge = infra?.tmux?.inLedge ?? null;
   if (kind === 'ledge' || inLedge === true) return 'bad';
-  return (kind === 'unit' || kind === 'scope') && inLedge === false ? 'ok' : 'quiet';
+  return (kind === 'unit' || kind === 'scope' || kind === 'session') && inLedge === false ? 'ok' : 'quiet';
 }
 
 function coordinatorTone(state: OpenRigState | null): Tone {
@@ -85,7 +86,7 @@ export function tonesOf(i: InfraInput): Record<CardId, Tone> {
   if (error === 'offline' || state?.installed === false) return quiet;
   const infra = readingOf(i), stopped = isStopped(state);
   // From the reading: `ok` only when it succeeded and read the part whole.
-  const read = (part: CardId, tone: Tone): Tone => (tone === 'ok' && (error === 'failed' || partFailed(infra, part)) ? 'quiet' : tone);
+  const read = (part: CardId, tone: Tone): Tone => (tone === 'ok' && (error === 'failed' || i.old === true || partFailed(infra, part)) ? 'quiet' : tone);
   const tmux = infra?.tmux;
   const answers = infra?.daemon === undefined || infra.daemon.state === 'ready';
   return {
@@ -111,16 +112,16 @@ export function orderOf(t: Record<CardId, Tone>, stopped: boolean): CardId[] {
 export const cardsOf = (i: InfraInput): readonly CardId[] =>
   i.error === 'offline' ? OFFLINE : i.error === 'outdated' ? OUTDATED : orderOf(tonesOf(i), isStopped(i.state));
 
-/** « N points à régler »: a stopped OpenRig and the health remarks have their own words. */
+/** « N points à régler », among the cards on screen: a stopped OpenRig and the health remarks have their own words. */
 export function pointsOf(i: InfraInput): number {
   const tones = tonesOf(i);
-  return CARDS.filter(c => c !== 'health' && c !== 'daemon' && (tones[c] === 'bad' || tones[c] === 'warn')).length;
+  return cardsOf(i).filter(c => c !== 'health' && c !== 'daemon' && (tones[c] === 'bad' || tones[c] === 'warn')).length;
 }
 
-/** The menu's dot: red when OpenRig or its seats depend on Ledge, hollow when stopped, amber for the gateway or a health remark. */
+/** The menu's dot, for a card the screen draws: red when OpenRig or its seats depend on Ledge, hollow when stopped, amber for the gateway or a health remark. */
 export function dotOf(i: InfraInput): 'off' | 'bad' | 'warn' | null {
-  const tones = tonesOf(i);
+  const tones = tonesOf(i), drawn = cardsOf(i);
   if (tones.supervision === 'bad') return 'bad';
   if (i.error !== 'offline' && isStopped(i.state)) return 'off';
-  return tones.gateway === 'warn' || tones.health === 'warn' ? 'warn' : null;
+  return (['gateway', 'health'] as const).some(c => drawn.includes(c) && tones[c] === 'warn') ? 'warn' : null;
 }
