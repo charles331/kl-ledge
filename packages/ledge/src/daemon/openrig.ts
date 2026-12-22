@@ -29,6 +29,10 @@ const ACTION_MS: Record<string, number> = { start: 120_000, up: 300_000, restore
 /** How long a check (`rig up --plan`) may take, and how much sooner than Ledge the CLI gives up, so that its own words are heard. */
 const PLAN_MS = 60_000;
 const CLI_MARGIN_MS = { launch: 10_000, plan: 5_000 };
+/** How long a name whose launch ended in `launch_slow` is held: OpenRig may still be bringing its team up, which reads as stopped until a seat runs. */
+export const SLOW_LAUNCH_MS = 10 * 60_000;
+/** How long the word to the seat that received a removed seat's tasks may take. */
+const TELL_MS = 30_000;
 /** A state read this recently is answered again, so several fronts polling do not each run `rig`. */
 export const STATE_TTL_MS = 2_000;
 /** How long the `rig --version` read stands before it is asked again. */
@@ -119,6 +123,12 @@ export function failure(r: { code: number | null; stdout: string; stderr: string
   return (lines.at(-1) ?? `exit ${r.code}`).slice(0, 300);
 }
 
+/** The rig a `rig up --json` made, from what it printed: also when it only half succeeded, where its import stage names it. */
+function rigMade(stdout: string): string | undefined {
+  const j = obj(parse(stdout)), stage = (Array.isArray(j.stages) ? j.stages : []).map(obj).find(x => x.stage === 'import_rig');
+  return str(j.rigId) ?? str(obj(stage?.detail).rigId) ?? undefined;
+}
+
 /** Whether a `rig up` that did not end well may still be going on: Ledge stopped waiting, or the CLI did and says the daemon may go on. */
 const stillGoing = (r: { stdout: string; stderr: string; timedOut?: true }): boolean => r.timedOut === true || /may still be in progress/i.test(`${r.stderr}\n${r.stdout}`);
 
@@ -184,7 +194,7 @@ export interface OpenRigDeps {
   /** The daemon's platform, for tests: no `rig` on `win32` (`findRig`). */ platform?: NodeJS.Platform;
   /** Where Ledge writes the specs it composes (`~/.ledge/rigs`), one folder per rig. */ rigsDir?: string;
   /** The person's home, for a `~` in a launch's folder. */ home?: string;
-  /** Files, for tests. */ fs?: { read(p: string): Promise<string>; exists(p: string): boolean; copyDir(from: string, to: string): Promise<void>; write(p: string, text: string): Promise<void> };
+  /** Files, for tests. */ fs?: { read(p: string): Promise<string>; exists(p: string): boolean; copyDir(from: string, to: string): Promise<void>; write(p: string, text: string): Promise<void>; /** A file or a folder with all it holds; one that is not there is fine. */ remove?(p: string): Promise<void> };
   /** Files the roles are read from, for tests. */ roleIo?: RoleIo & { head(p: string, max: number): Promise<string | null> };
   /** A GET on the OpenRig daemon's HTTP API (its node detail has no CLI); undefined when it does not answer. */ http?: (path: string) => Promise<unknown>;
   /** OpenRig's home (`$OPENRIG_HOME`, `~/.openrig`). */ openrigHome?: string;
@@ -240,7 +250,8 @@ export interface OpenRig {
   /** Brings a running rig's roles to `seats` (role -> count): copies of each role's first seat added, the last copies removed,
    *  the spec's links ensured where this OpenRig can, then a snapshot so a restart keeps the new size. `noRemove`: refused
    *  (`remove_unconfirmed`) before anything runs when the plan removes a seat; `noPaths`: `commands` without the PC's paths.
-   *  The open tasks of a removed seat go to `fallback`, else to a live seat (`fallbackOf`); with none, refused (`no_fallback`) before anything runs. */
+   *  The open tasks of a removed seat go to `fallback`, else to a live seat (`fallbackOf`); with none, refused (`no_fallback`) before anything runs, as by an
+   *  OpenRig that cannot move them (`openrig_too_old`). `rerouted`: the tasks that moved, each receiving seat being told once. */
   reseat(rig: string, seats: Record<string, number>, delegation?: 'pairs' | 'all', opts?: { noRemove?: boolean; noPaths?: boolean; fallback?: string }): Promise<ReseatResult>;
   /** The machine's roles (agent specs), read-only. */
   roles(): Promise<RolesResult>;
@@ -281,7 +292,7 @@ export interface RolesResult { roles: RoleSummary[]; openrigVersion?: string; er
 export interface RoleResult { role?: RoleDetail; error?: string }
 export interface DuplicateResult { ok: boolean; roleId?: string; path?: string; error?: string }
 export interface RoleFileResult { content?: string; size?: number; truncated?: boolean; error?: string }
-export interface ReseatResult { ok: boolean; commands: string[]; added: string[]; removed: string[]; output?: string; error?: string; links?: number; linksUnsupported?: boolean }
+export interface ReseatResult { ok: boolean; commands: string[]; added: string[]; removed: string[]; rerouted?: { to: string; qitems: string[] }[]; output?: string; error?: string; links?: number; linksUnsupported?: boolean }
 
 const realRoleIo = {
   read: (p: string) => readFile(p, 'utf8').catch(() => null),
@@ -346,7 +357,8 @@ const realFs = {
   read: (p: string) => readFile(p, 'utf8'),
   exists: (p: string) => existsSync(p),
   copyDir: (from: string, to: string) => cp(from, to, { recursive: true, force: true, filter: src => basename(src) !== 'rig.yaml' }),
-  write: async (p: string, text: string) => { await mkdir(dirname(p), { recursive: true }); await writeFile(p, text); }
+  write: async (p: string, text: string) => { await mkdir(dirname(p), { recursive: true }); await writeFile(p, text); },
+  remove: (p: string) => rm(p, { recursive: true, force: true })
 };
 
 /** A role folder bigger than this is not duplicated (a role is a few markdown files and a YAML). */
@@ -383,7 +395,13 @@ type ConfigValue = { value?: string; unknown?: boolean };
 
 export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   const run = deps.run ?? execRun(deps.env ?? (async () => process.env), deps.platform);
-  const files = deps.fs ?? realFs;
+  /** `rig` for a message to a seat: a Ledge started by hand in a seat must not speak in that seat's name. */
+  const speak: RigRun = deps.run ?? execRun(async () => {
+    const env = { ...(await (deps.env ?? (async () => process.env))()) };
+    for (const k of Object.keys(env)) if (k.startsWith('OPENRIG_SESSION')) delete env[k];
+    return env;
+  }, deps.platform);
+  const files: NonNullable<OpenRigDeps['fs']> = deps.fs ?? realFs;
   const home = deps.home ?? homedir();
   const rigsDir = deps.rigsDir ?? join(home, '.ledge', 'rigs');
   const now = deps.now ?? Date.now;
@@ -442,7 +460,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if (daemon.state !== 'running' || daemon.reachable === false) return readState({ status: parsed, version, at });
     const [rigs, nodes, startedAt, receiver] = await Promise.all([run(['ps', '--json'], STATUS_MS), run(['ps', '--nodes', '-A', '--json'], STATUS_MS), startedAtOf(daemon.pid), readConfig(RECEIVER_KEY)]);
     const st = readState({ status: parsed, rigs: parse(rigs.stdout), nodes: parse(nodes.stdout), version, ...(startedAt ? { startedAt } : {}), ...(receiver.value ? { receiver: receiver.value } : {}), at });
-    for (const r of st.rigs) { const specPath = await specPathOf(r.name); if (specPath) r.specPath = specPath; }
+    for (const r of st.rigs) { if (r.running > 0) slow.delete(r.name); const specPath = await specPathOf(r.name, r.id); if (specPath) r.specPath = specPath; }
     return st;
   }
 
@@ -452,26 +470,31 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     try { const rec = obj(await daemonRecord()); return rec.pid === pid ? str(rec.startedAt) || undefined : undefined; } catch { return undefined; }
   }
 
+  /** The names whose launch ended in `launch_slow`, until when: a team that starts reads as stopped, and must be neither resumed nor launched over. */
+  const slow = new Map<string, number>();
+  const starting = (rig: string): boolean => (slow.get(rig) ?? 0) > now();
+
   /** The spec file a rig Ledge launched came from, whether it is still there or not: the one its marker names, or the spec Ledge composed
    *  for it. Lookups in Ledge's own folder only, no `rig` command. A marker without `launched` is an older Ledge's, which wrote none for a
-   *  composed launch: the composed spec then wins. */
-  async function launchedFrom(rig: string): Promise<string | undefined> {
+   *  composed launch: the composed spec then wins. `id`: the live rig's; what Ledge launched as another rig of that name is not this one's. */
+  async function launchedFrom(rig: string, id?: string): Promise<string | undefined> {
     if (rig === KERNEL_RIG) return undefined;
     const composed = join(rigsDir, rig, 'rig.yaml'), marker = join(rigsDir, rig, 'source.json');
-    const said = files.exists(marker) ? obj(parse(await files.read(marker).catch(() => 'null'))) : {}, path = str(said.path) ?? undefined;
+    const said = files.exists(marker) ? obj(parse(await files.read(marker).catch(() => 'null'))) : {}, path = str(said.path) ?? undefined, was = str(said.rigId);
+    if (id && was && was !== id) return undefined;
     return path && said.launched === true ? path : files.exists(composed) ? composed : path;
   }
 
   /** `launchedFrom`, when the file is there. */
-  async function specPathOf(rig: string): Promise<string | undefined> {
-    const path = await launchedFrom(rig);
+  async function specPathOf(rig: string, id?: string): Promise<string | undefined> {
+    const path = await launchedFrom(rig, id);
     return path && files.exists(path) ? path : undefined;
   }
 
   /** A rig's spec file: the one it was launched from, else the library spec of its name. Undefined when several bear that name, and never
    *  a namesake of a launched file that is gone: another file's models and access must not be taken for this rig's. */
-  async function specFileOf(rig: string): Promise<string | undefined> {
-    const own = await launchedFrom(rig);
+  async function specFileOf(rig: string, id?: string): Promise<string | undefined> {
+    const own = await launchedFrom(rig, id);
     if (own || rig === KERNEL_RIG) return own;
     const named = (await specs()).specs.filter(s => s.name === rig);
     return named.length === 1 ? named[0]!.path : undefined;
@@ -491,9 +514,9 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       // OpenRig cannot clear a seat's stored policy: `spec` records, per seat, what the rig's spec gives it (its member's policy, else the rig's).
       // `rigCommands` is pure, so the daemon reads the spec. Refused before anything runs; never `none`, which would be an explicit floor.
       const refuse = (error: string) => ({ ok: false, commands: [], error, completed: 0 });
-      const spec = await specOf(action.rig);
+      const live = (await state()).rigs.find(r => r.name === action.rig), nodes = live?.nodes ?? [];
+      const spec = await specOf(action.rig, live?.id);
       if (!spec) return refuse('spec_unknown');
-      const nodes = (await state()).rigs.find(r => r.name === action.rig)?.nodes ?? [];
       specPolicies = {};
       for (const seat of action.seats) {
         const logical = nodes.find(n => n.session === seat)?.logicalId;
@@ -511,9 +534,15 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if ((action.kind === 'daemon.start' || action.kind === 'daemon.restart') && action.restore !== 'last' && (await readConfig(RECEIVER_KEY)).value === COORDINATOR_SEAT) {
       plan = [...plan.map(a => (a[0] === 'daemon' && a[1] === 'start' && !a.includes('--no-kernel') ? [...a, '--no-kernel'] : a)), ['up', COORDINATOR_RIG, '--existing', '--yes', '--json']];
     }
-    if (action.kind === 'rig.resumeTeam' && (await features()).timeout) plan = plan.map(a => waiting(a, ACTION_MS.up! - CLI_MARGIN_MS.launch));
+    let refused: string | undefined;
+    if (action.kind === 'rig.resumeTeam' && !acting) {
+      // Asked first: `rig up` would start a stopped daemon itself, as Ledge's child (#161), and a team still starting reads as stopped.
+      refused = (await teams()).error ?? (starting(action.rig) ? 'launch_slow' : undefined);
+      if (!refused && (await features()).timeout) plan = plan.map(a => waiting(a, ACTION_MS.up! - CLI_MARGIN_MS.launch));
+    }
     const commands = plan.map(opts.noPaths ? showRigCommandWithoutPaths : showCommand);
     if (acting) return { ok: false, commands, error: 'busy' };
+    if (refused) return { ok: false, commands, error: refused };
     acting = true;
     try {
       let output = '';
@@ -524,12 +553,17 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
         if (r.code === null) return { ok: false, commands, error: 'not_installed' };
         output = `${r.stdout}${r.stderr}`.trim().slice(-2000);
         if (r.code !== 0) {
-          const error = action.kind === 'rig.resumeTeam' && stillGoing(r) ? 'launch_slow' : failure(r); log(`openrig: ${showCommand(args)} failed: ${error}`);
+          const late = action.kind === 'rig.resumeTeam' && stillGoing(r), error = late ? 'launch_slow' : failure(r);
+          if (late) slow.set(action.rig, now() + SLOW_LAUNCH_MS);
+          log(`openrig: ${showCommand(args)} failed: ${error}`);
           // `rig.policy` runs two commands per seat: a seat counts once both went through.
           return { ok: false, commands, output, error, ...(action.kind === 'rig.permissions' ? { completed } : action.kind === 'rig.policy' ? { completed: Math.floor(completed / 2) } : {}) };
         }
         completed++;
       }
+      // Stopped by hand, or with the daemon that was bringing it up: it no longer starts.
+      if (action.kind === 'rig.stop') slow.delete(action.rig);
+      else if (action.kind === 'daemon.stop' || action.kind === 'daemon.restart') slow.clear();
       log(`openrig: ${plan.map(showCommand).join(' && ')}`);
       return { ok: true, commands, ...(output ? { output } : {}) };
     } finally {
@@ -629,13 +663,14 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     }
   }
 
-  /** What this `rig` can do, read once from its help: `rig up --name` and `rig edge` came with 0.7, `rig up --timeout` later. */
-  let can: { for: string; name: boolean; edge: boolean; timeout: boolean } | undefined;
-  async function features(): Promise<{ name: boolean; edge: boolean; timeout: boolean }> {
+  /** What this `rig` can do, read once from its help: `rig up --name` and `rig edge` came with 0.7, `rig up --timeout` and `rig remove --fallback` later. */
+  interface Features { name: boolean; edge: boolean; timeout: boolean; fallback: boolean }
+  let can: (Features & { for: string }) | undefined;
+  async function features(): Promise<Features> {
     if (can && can.for === (version ?? '')) return can;
     if (!version) { const v = await run(['--version'], STATUS_MS); version = v.code === 0 ? v.stdout.trim().split(/\s+/)[0] || undefined : undefined; }
-    const [up, all] = await Promise.all([run(['up', '--help'], STATUS_MS), run(['help'], STATUS_MS)]);
-    can = { for: version ?? '', name: /--name\b/.test(up.stdout), timeout: /--timeout\b/.test(up.stdout), edge: /^\s+edge\b/m.test(`${all.stdout}${all.stderr}`) };
+    const [up, all, remove] = await Promise.all([run(['up', '--help'], STATUS_MS), run(['help'], STATUS_MS), run(['remove', '--help'], STATUS_MS)]);
+    can = { for: version ?? '', name: /--name\b/.test(up.stdout), timeout: /--timeout\b/.test(up.stdout), fallback: /--fallback\b/.test(remove.stdout), edge: /^\s+edge\b/m.test(`${all.stdout}${all.stderr}`) };
     return can;
   }
 
@@ -661,7 +696,11 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     const r = await run(['ps', '--json'], STATUS_MS), listed = r.code === 0 ? parse(r.stdout) : undefined;
     if (r.code === null) return { rigs: [], error: 'not_installed' };
     if (r.code !== 0) return { rigs: [], error: /daemon[ _]not[ _]running/i.test(`${r.stdout}${r.stderr}`) ? 'daemon_stopped' : failure(r) };
-    return Array.isArray(listed) ? { rigs: listed.map(obj).filter(x => x.isArchived !== true) } : { rigs: [], error: 'failed' };
+    if (!Array.isArray(listed)) return { rigs: [], error: 'failed' };
+    const rigs = listed.map(obj).filter(x => x.isArchived !== true);
+    // A team one seat of which ran is no longer starting, whatever happens to it next.
+    for (const x of rigs) if (int(x.runningCount) > 0) slow.delete(str(x.name) ?? str(x.rigName) ?? '');
+    return { rigs };
   }
 
   /** The text of each spec last checked by its id, as a digest: a launch of another text than the one checked is refused. */
@@ -675,9 +714,13 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       const spec = listed.specs.find(s => s.name === l.spec);
       return spec ? { spec, text: await files.read(spec.path) } : { error: 'spec_not_found' };
     }
-    const entry = await deps.resolveSpec?.(l.specId).catch(() => null);
+    // It rejects when a folder was not read in time: the spec is not known to be gone.
+    const entry = await deps.resolveSpec?.(l.specId).catch((e: unknown) => { log(`openrig: the spec ${l.specId} could not be looked up: ${(e as Error).message}`); return 'unread' as const; });
+    if (entry === 'unread') return { error: 'failed' };
     // The coordinator's own spec can be checked; it is brought up by its switch only.
     if (!entry || entry.group === 'agent' || (entry.group === 'ledge' && !l.plan)) return { error: 'spec_not_found' };
+    // The date the front showed the file with: this holds after a restart too, when nothing was checked in this daemon's life.
+    if (l.mtime !== undefined && entry.mtime !== undefined && l.mtime !== entry.mtime) return { error: 'spec_changed' };
     const text = entry.unreadable || entry.name !== l.spec ? null : await files.read(entry.path).catch(() => null);
     const spec = text === null ? null : readSpec(text, { name: entry.name, source: entry.group === 'builtin' ? 'builtin' : 'user', path: entry.path });
     if (text === null || !spec) return { error: 'spec_changed' };
@@ -694,7 +737,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     const refuse = (error: string): LaunchResult => ({ ok: false, plan, commands: [], error });
     if (acting) return refuse('busy');
     acting = true;
-    let scratch: string | undefined;
+    let scratch: string | undefined, undo: (() => Promise<void>) | undefined;
     try {
       const cwd = l.cwd === '~' ? home : l.cwd.startsWith('~/') ? join(home, l.cwd.slice(2)) : l.cwd;
       if (!isAbsolute(cwd) || !files.exists(cwd)) return refuse('cwd_missing');
@@ -703,10 +746,11 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       const { spec, text } = found;
       // A spec found by its id did not ask OpenRig anything yet, and `rig up` would start a stopped daemon itself, as Ledge's child (#161).
       if (!plan || l.specId !== undefined) {
-        const now = await teams();
-        if (now.error) return refuse(now.error);
+        const has = await teams();
+        if (has.error) return refuse(has.error);
         // OpenRig archives a stopped team to launch another under its name: its conversations would leave the screen.
-        const there = plan ? undefined : now.rigs.find(r => (str(r.name) ?? str(r.rigName)) === l.name);
+        if (!plan && starting(l.name)) return refuse('launch_slow');
+        const there = plan ? undefined : has.rigs.find(r => (str(r.name) ?? str(r.rigName)) === l.name);
         if (there) return refuse(int(there.runningCount) > 0 || there.status === 'running' || there.status === 'partial' ? 'rig_exists_running' : 'rig_exists_stopped');
       }
       const can = await features();
@@ -714,6 +758,15 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       // A check composes aside: Ledge's own folder holds the spec of the team that runs under this name.
       if (composed && plan) scratch = await mkdtemp(join(deps.tmpDir ?? tmpdir(), 'ledge-check-'));
       const base = scratch ?? rigsDir, dir = join(base, l.name), marker = join(dir, 'source.json');
+      if (!plan) {
+        // Written before the launch, for a team that comes up while Ledge restarts; put back as they were when no team was made.
+        const fresh = !files.exists(dir), before: [string, string | null][] = [];
+        for (const p of [join(dir, 'rig.yaml'), marker]) before.push([p, files.exists(p) ? await files.read(p) : null]);
+        undo = async () => {
+          if (fresh) { await files.remove?.(dir); return; }
+          for (const [p, old] of before) await (old === null ? files.remove?.(p) : files.write(p, old));
+        };
+      }
       if (composed) {
         await files.copyDir(dirname(spec.path), dir);
         await files.write(join(dir, 'rig.yaml'), composed.yaml);
@@ -721,7 +774,10 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       const yaml = composed?.yaml ?? text, seats = composed?.seats ?? specSeats(spec);
       // Which file the team comes from, when its name does not say it: chosen by its id, renamed, or launched another way before.
       const other = l.specId !== undefined || l.name !== spec.name || files.exists(join(dir, 'rig.yaml')) || files.exists(marker);
-      if (!plan && (composed || other)) await files.write(marker, JSON.stringify({ spec: spec.name, path: composed ? join(dir, 'rig.yaml') : spec.path, launched: true }));
+      const mark = async (rigId?: string) => {
+        if (!plan && (composed || other)) await files.write(marker, JSON.stringify({ spec: spec.name, path: composed ? join(dir, 'rig.yaml') : spec.path, launched: true, ...(rigId ? { rigId } : {}) }));
+      };
+      await mark();
       const limit = plan ? PLAN_MS : ACTION_MS.up!, wait = limit - (plan ? CLI_MARGIN_MS.plan : CLI_MARGIN_MS.launch);
       const commands = launchCommands({ ...l, cwd }, spec, { rigsDir: base, name: can.name }).map(a => {
         if (a[0] !== 'up') return a;
@@ -729,9 +785,22 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
         return can.timeout ? waiting(up, wait) : up;
       });
       const shown = commands.map(showCommand);
+      // The file as it is when `rig` is about to read it: what was prepared above took a few `rig` commands.
+      if (await files.read(spec.path).catch(() => null) !== text) return refuse('spec_changed');
       let output = '';
       for (const args of commands) {
         const r = await run(args, limit);
+        if (!plan && args[0] === 'up' && r.code !== null) {
+          const late = r.code !== 0 && stillGoing(r);
+          if (late) slow.set(l.name, now() + SLOW_LAUNCH_MS);
+          let made = rigMade(r.stdout), none = false;
+          if (r.code !== 0 && !late && !made) {
+            const has = await teams(), it = has.rigs.find(x => (str(x.name) ?? str(x.rigName)) === l.name);
+            // Teams that could not be read do not say that none was made.
+            made = str(it?.rigId) ?? undefined; none = !has.error && !it;
+          }
+          if (!none) { undo = undefined; if (made) await mark(made); }
+        }
         if (r.code === null) return { ok: false, plan, commands: shown, yaml, seats, error: 'not_installed' };
         output = `${r.stdout}${r.stderr}`.trim().slice(-4000);
         if (r.code !== 0) {
@@ -744,6 +813,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       const check = plan ? readCheck(output) : undefined;
       return { ok: true, plan, commands: shown, yaml, seats, ...(output ? { output } : {}), ...(check ? { check } : {}) };
     } finally {
+      await undo?.().catch(e => log(`openrig: the files of ${l.name} could not be put back: ${(e as Error).message}`));
       acting = false;
       if (scratch) await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
       if (!plan) { last = undefined; perms.clear(); graphs.clear(); }
@@ -751,20 +821,27 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   }
 
   /** The folder a rig's `local:` agents are relative to: its spec file's; null when none is known. */
-  async function rootOf(rig: string): Promise<string | null> {
-    const file = await specFileOf(rig);
+  async function rootOf(rig: Rig): Promise<string | null> {
+    const file = await specFileOf(rig.name, rig.id);
     return file ? dirname(file) : null;
   }
 
-  /** The seat that takes the open tasks of the seats `leaving` a rig: the one asked for, else the coordinator, the seat that receives the
-   *  requests, then one of the same role, pod and team. Only a live seat that stays; null when there is none. */
-  function fallbackOf(st: OpenRigState, rig: Rig, leaving: readonly string[], asked?: string): string | null {
+  /** The seat that takes the open tasks of `one` of the seats `leaving` a rig: the one asked for, else the coordinator, the seat that receives
+   *  the requests, then one of its role, pod and team. Only a live seat that stays; null when there is none. */
+  function fallbackOf(st: OpenRigState, rig: Rig, one: string, leaving: readonly string[], asked?: string): string | null {
     const gone = new Set(rig.nodes.filter(n => leaving.includes(n.logicalId)).map(n => n.session));
     const live = new Set(st.rigs.flatMap(r => r.nodes).filter(n => n.sessionStatus === 'running' && !n.stopped && !gone.has(n.session)).map(n => n.session));
     if (asked !== undefined) return live.has(asked) ? asked : null;
-    const first = leaving[0]!, near = (is: (id: string) => boolean) => rig.nodes.filter(n => is(n.logicalId)).map(n => n.session);
-    const order = [COORDINATOR_SEAT, operatorOf(st), ...near(id => roleOf(id) === roleOf(first)), ...near(id => id.split('.')[0] === first.split('.')[0]), ...near(() => true)];
+    const near = (is: (id: string) => boolean) => rig.nodes.filter(n => is(n.logicalId)).map(n => n.session);
+    const order = [COORDINATOR_SEAT, operatorOf(st), ...near(id => roleOf(id) === roleOf(one)), ...near(id => id.split('.')[0] === one.split('.')[0]), ...near(() => true)];
     return order.find((s): s is string => s !== null && live.has(s)) ?? null;
+  }
+
+  /** Tells a seat that it received the open tasks of seats that left: OpenRig moves them without waking it. Not waited for, and its failure is only logged. */
+  function tellMoved(rig: string, to: string, count: number): void {
+    log(`openrig: ${count} open task(s) of ${rig} moved to ${to}`);
+    const text = `Ledge: ${count} open task${count === 1 ? '' : 's'} of seats removed from the team ${rig} moved to you. List them with: rig queue list --owned`;
+    void speak(['send', '--', to, text], TELL_MS).then(r => { if (r.code !== 0) log(`openrig: ${to} could not be told: ${failure(r)}`); }, () => undefined);
   }
 
   async function reseat(rigName: string, seats: Record<string, number>, delegation: 'pairs' | 'all' = 'pairs', opts: { noRemove?: boolean; noPaths?: boolean; fallback?: string } = {}): Promise<ReseatResult> {
@@ -776,12 +853,14 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     if (plan.add.length === 0 && plan.remove.length === 0) return { ok: true, commands: [], ...none };
     // Checked on this plan, the one that runs: a seat added meanwhile is not removed without the caller's confirmation.
     if (opts.noRemove && plan.remove.length > 0) return { ok: false, commands: [], ...none, error: 'remove_unconfirmed' };
-    const fallback = plan.remove.length > 0 ? fallbackOf(st, rig, plan.remove, opts.fallback) : null;
-    if (plan.remove.length > 0 && fallback === null) return { ok: false, commands: [], ...none, error: 'no_fallback' };
+    const takers = plan.remove.map(id => ({ id, to: fallbackOf(st, rig, id, plan.remove, opts.fallback) }));
+    if (takers.some(t => t.to === null)) return { ok: false, commands: [], ...none, error: 'no_fallback' };
     if (acting) return { ok: false, commands: [], ...none, error: 'busy' };
     acting = true;
+    let tell: (() => void) | undefined;
     try {
       const can = await features();
+      if (plan.remove.length && !can.fallback) return { ok: false, commands: [], ...none, error: 'openrig_too_old' };
       const commands: string[][] = [];
       let show: unknown;
       if (plan.add.length) {
@@ -789,7 +868,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
         if (r.code === null) return { ok: false, commands: [], ...none, error: 'not_installed' };
         if (r.code !== 0) return { ok: false, commands: [], ...none, error: failure(r) };
         show = parse(r.stdout);
-        const root = await rootOf(rigName);
+        const root = await rootOf(rig);
         for (const a of plan.add) {
           const member = memberOf(show, a.pod, a.from.slice(a.pod.length + 1));
           const fragment = member ? fragmentOf(member, a.id, root) : null;
@@ -799,7 +878,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
           commands.push(['add', rig.id, a.pod, path, ...(root ? ['--rig-root', root] : []), '--json']);
         }
       }
-      for (const id of plan.remove) commands.push(['remove', rig.id, id, '--fallback', fallback!, '--json']);
+      for (const { id, to } of takers) commands.push(['remove', rig.id, id, '--fallback', to!, '--json']);
       // The links of the roles that grew, between the seats they will have: `rig edge add` leaves one already there unchanged.
       let links = 0;
       if (plan.add.length && can.edge) {
@@ -809,18 +888,27 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       commands.push(['snapshot', rig.id]);
       const shown = commands.map(opts.noPaths ? showRigCommandWithoutPaths : showCommand);
       const added = plan.add.map(a => `${a.pod}.${a.id}`), removed = plan.remove;
+      const moved = new Map<string, Set<string>>();
+      const rerouted = () => (moved.size ? { rerouted: [...moved].map(([to, ids]) => ({ to, qitems: [...ids] })) } : {});
+      tell = () => { for (const [to, ids] of moved) tellMoved(rigName, to, ids.size); };
       let output = '';
       for (const args of commands) {
         const r = await run(args, args[0] === 'add' ? ACTION_MS.up! : ACTION_MS.down!);
-        if (r.code === null) return { ok: false, commands: shown, added, removed, error: 'not_installed' };
+        if (r.code === null) return { ok: false, commands: shown, added, removed, ...rerouted(), error: 'not_installed' };
+        if (args[0] === 'remove') {
+          // Also when it failed: the tasks move before the seat's session is stopped.
+          const j = obj(parse(r.stdout)), to = str(j.fallbackDestination) ?? args[4]!, ids = (Array.isArray(j.reroutedQitemIds) ? j.reroutedQitemIds : []).filter((x): x is string => typeof x === 'string');
+          if (ids.length) moved.set(to, new Set([...(moved.get(to) ?? []), ...ids]));
+        }
         output = `${r.stdout}${r.stderr}`.trim().slice(-2000);
-        if (r.code !== 0) { const error = failure(r); log(`openrig: ${showCommand(args)} failed: ${error}`); return { ok: false, commands: shown, added, removed, output, error }; }
+        if (r.code !== 0) { const error = failure(r); log(`openrig: ${showCommand(args)} failed: ${error}`); return { ok: false, commands: shown, added, removed, ...rerouted(), output, error }; }
       }
       log(`openrig: ${rigName} reseated (+${added.length} -${removed.length}, ${links} links)`);
-      return { ok: true, commands: shown, added, removed, ...(output ? { output } : {}), ...(plan.add.length ? (can.edge ? { links } : { linksUnsupported: true }) : {}) };
+      return { ok: true, commands: shown, added, removed, ...rerouted(), ...(output ? { output } : {}), ...(plan.add.length ? (can.edge ? { links } : { linksUnsupported: true }) : {}) };
     } finally {
       acting = false;
       last = undefined; perms.clear(); graphs.clear();
+      tell?.();
     }
   }
 
@@ -842,7 +930,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     for (const rig of st.rigs) {
       const r = await run(['spec', 'show', rig.id, '--json'], STATUS_MS);
       if (r.code !== 0) continue;
-      const specFile = await specFileOf(rig.name).catch(() => undefined) ?? null;
+      const specFile = await specFileOf(rig.name, rig.id).catch(() => undefined) ?? null;
       const root = specFile ? dirname(specFile) : null;
       const text = specFile ? await roleIo.read(specFile) : null;
       const written = parseSpec(text);
@@ -1018,8 +1106,8 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   }
 
   /** A rig's spec when Ledge knows the spec file. */
-  async function specOf(name: string): Promise<RigSpec | null> {
-    const file = await specFileOf(name).catch(() => undefined);
+  async function specOf(name: string, id?: string): Promise<RigSpec | null> {
+    const file = await specFileOf(name, id).catch(() => undefined);
     const text = file ? await roleIo.read(file).catch(() => null) : null;
     return text ? readSpec(text, { name, source: 'user', path: file! }) : null;
   }
@@ -1032,7 +1120,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     const hit = perms.get(known.id);
     if (hit && now() - hit.at < PERMISSIONS_TTL_MS) return hit.read;
     const read = (async () => {
-      const policy = (await specOf(known.name))?.policy;
+      const policy = (await specOf(known.name, known.id))?.policy;
       const seats: RigSeatPermission[] = new Array(known.nodes.length);
       let next = 0;
       const worker = async () => {

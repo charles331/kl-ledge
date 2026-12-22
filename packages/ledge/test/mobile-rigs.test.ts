@@ -260,6 +260,14 @@ describe('phone gateway: rigs and the kernel', () => {
     expect(acts).toEqual([expect.objectContaining({ type: 'openrig.seats', seats: { 'dev.back': 1 }, noRemove: true })]);
   });
 
+  it('says how many open tasks moved, in a field every phone already reads (#164)', async () => {
+    const { g } = make({ reseated: { rerouted: [{ to: 'dev-qa@ledge-dev', qitems: ['q-1', 'q-2'] }, { to: 'ops-lead@ledge-dev', qitems: ['q-3'] }] } });
+    const r = await op(g, { type: 'rigs.seats', rig: 'ledge-dev', seats: { 'dev.back': 2 } }, 'rigs.reseated');
+    expect(r.told).toMatchObject({ ok: true, message: '2 open tasks moved to dev-qa@ledge-dev, 1 open task moved to ops-lead@ledge-dev' });
+    expect(r.told).not.toHaveProperty('rerouted');
+    expect(PhoneServerMessageSchema.safeParse(r.told).success).toBe(true);
+  });
+
   it('gives the commands of a seat added without the PC\'s paths (review B4, finding 3)', async () => {
     // A folder with spaces and a word starting with a dash (review B4, second pass): masked as one argument, before the join.
     const { g, acts } = make({ ran: [['add', 'rid', 'dev', '/home/me/.ledge/rigs/x/seats/dev.back-2.json', '--rig-root', '/home/me/My -Private Project', '--json'], ['snapshot', 'rid']] });

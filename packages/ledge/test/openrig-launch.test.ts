@@ -1,11 +1,11 @@
 // #164: a team is launched, checked and aligned with its own spec file. Temporary folders and a fake `rig`, never the real ones.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse } from 'yaml';
 import { COORDINATOR_ID, COORDINATOR_SEAT, type RigLaunch, type SpecEntry } from '@ledge/protocol';
-import { createOpenRig, execRun, type RigRun } from '../src/daemon/openrig.js';
+import { createOpenRig, execRun, SLOW_LAUNCH_MS, type RigRun } from '../src/daemon/openrig.js';
 import { linuxOnly } from './platform.js';
 
 let root: string, rigsDir: string, tmp: string;
@@ -15,31 +15,35 @@ afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 const yamlOf = (name: string, policy = 'builtin:auto', member = 'build') =>
   `version: "0.2"\nname: ${name}\npermission_policy: ${policy}\npods:\n  - id: dev\n    members:\n      - id: ${member}\n        agent_ref: "local:agents/dev"\n        runtime: claude-code\n`;
 function put(path: string, text: string): string { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); return path; }
-type Rig = { name: string; status?: string; running?: number };
+type Rig = { name: string; status?: string; running?: number; id?: string };
 type Node = { rig: string; id: string; status?: string; stopped?: boolean };
 type Said = { code: number | null; stdout?: string; stderr?: string; timedOut?: true };
 const sessionOf = (n: Node) => `${n.id.replace('.', '-')}@${n.rig}`;
 
-function bench(o: { specs?: Record<string, Partial<SpecEntry> & { path: string; name: string }>; library?: { name: string; path: string }[]; rigs?: Rig[]; nodes?: Node[]; up?: Said; ps?: Said; help?: string } = {}) {
-  const calls: string[][] = [], limits: number[] = [], entries = o.specs ?? {}, at = { rigs: o.rigs ?? [], up: o.up };
+function bench(o: { unread?: boolean; specs?: Record<string, Partial<SpecEntry> & { path: string; name: string }>; library?: { name: string; path: string }[]; rigs?: Rig[]; nodes?: Node[]; up?: Said; ps?: Said; help?: string; removeHelp?: string; removes?: (id: string, to: string) => Said; send?: Said } = {}) {
+  const calls: string[][] = [], limits: number[] = [], entries = o.specs ?? {};
+  const at: { rigs: Rig[]; nodes: Node[]; up: Said | undefined; clock: number; hook?: (a: string[]) => void } = { rigs: o.rigs ?? [], nodes: o.nodes ?? [], up: o.up, clock: 1_000_000 };
   const said = (j: unknown): Said => ({ code: 0, stdout: JSON.stringify(j) });
   const answer = (a: string[]): Said => {
     const k = a.slice(0, 2).join(' ');
     if (k === '--version') return { code: 0, stdout: '0.8.1\n' };
     if (k === 'up --help') return { code: 0, stdout: o.help ?? '  --timeout <seconds>\n  --name <rig>\n' };
+    if (k === 'remove --help') return { code: 0, stdout: o.removeHelp ?? '  --fallback <live-seat>\n' };
+    if (a[0] === 'remove') return o.removes?.(a[2]!, a[4]!) ?? said({ ok: true, reroutedQitemIds: [] });
+    if (a[0] === 'send') return o.send ?? { code: 0 };
     if (k === 'help') return { code: 0, stdout: '  edge   Add or remove typed edges\n' };
     if (k === 'status --json') return said({ daemon: { state: 'running', reachable: true, port: 1 }, kernel: { state: 'ready' } });
-    if (k === 'ps --json') return o.ps ?? said(at.rigs.map(r => ({ rigId: `id-${r.name}`, name: r.name, status: r.status ?? 'running', runningCount: r.running ?? 1 })));
-    if (k === 'ps --nodes') return said((o.nodes ?? []).map(n => ({ rigId: `id-${n.rig}`, logicalId: n.id, canonicalSessionName: sessionOf(n), sessionStatus: n.status ?? 'running', intentionallyStopped: n.stopped === true })));
+    if (k === 'ps --json') return o.ps ?? said(at.rigs.map(r => ({ rigId: r.id ?? `id-${r.name}`, name: r.name, status: r.status ?? 'running', runningCount: r.running ?? 1 })));
+    if (k === 'ps --nodes') return said(at.nodes.map(n => ({ rigId: at.rigs.find(x => x.name === n.rig)?.id ?? `id-${n.rig}`, logicalId: n.id, canonicalSessionName: sessionOf(n), sessionStatus: n.status ?? 'running', intentionallyStopped: n.stopped === true })));
     if (k === 'config get') return { code: 0 };
     if (k === 'specs ls') return said((o.library ?? []).map(l => ({ kind: 'rig', name: l.name, sourceType: 'user_file', resolvedSourcePath: l.path })));
     if (a[0] === 'up') return at.up ?? said({ status: a.includes('--plan') ? 'planned' : 'completed' });
     return said({});
   };
-  const run: RigRun = async (args, ms) => { calls.push(args); if (args[0] === 'up' && args[1] !== '--help') limits.push(ms); const r = answer(args); return { stdout: '', stderr: '', ...r }; };
+  const run: RigRun = async (args, ms) => { at.hook?.(args); calls.push(args); if (args[0] === 'up' && args[1] !== '--help') limits.push(ms); const r = answer(args); return { stdout: '', stderr: '', ...r }; };
   const rig = createOpenRig({
-    run, home: join(root, 'home'), rigsDir, tmpDir: tmp, openrigHome: join(root, 'openrig'), daemonRecord: async () => undefined, http: async () => undefined,
-    resolveSpec: async id => { const e = entries[id]; return e ? { id, group: 'repo', mtime: 1, ...e } : null; }
+    run, now: () => at.clock, home: join(root, 'home'), rigsDir, tmpDir: tmp, openrigHome: join(root, 'openrig'), daemonRecord: async () => undefined, http: async () => undefined,
+    resolveSpec: async id => { if (o.unread) throw new Error('not read'); const e = entries[id]; return e ? { id, group: 'repo', mtime: 1, ...e } : null; }
   });
   const ups = () => calls.filter(c => c[0] === 'up' && c[1] !== '--help');
   return { rig, calls, limits, entries, at, ups };
@@ -152,7 +156,8 @@ describe('a launch longer than its limit', () => {
     for (const up of [{ code: 1, stderr: STILL }, { code: 1, stderr: 'Command failed', timedOut: true as const }]) {
       const b = bench({ specs: { a: { name: 'team', path } }, up });
       expect(await b.rig.launch(launch({ specId: 'a' }))).toMatchObject({ ok: false, error: 'launch_slow' });
-      expect(await b.rig.act({ kind: 'rig.resumeTeam', rig: 'team' })).toMatchObject({ ok: false, error: 'launch_slow' });
+      const back = bench({ rigs: [{ name: 'team', status: 'stopped', running: 0 }], up });
+      expect(await back.rig.act({ kind: 'rig.resumeTeam', rig: 'team' })).toMatchObject({ ok: false, error: 'launch_slow' });
     }
     const failed = bench({ specs: { a: { name: 'team', path } }, up: { code: 2, stderr: 'preflight failed' } });
     expect(await failed.rig.launch(launch({ specId: 'a' }))).toMatchObject({ ok: false, error: 'preflight failed' });
@@ -211,7 +216,7 @@ describe('which file a team is compared to', () => {
 
 describe('removing a seat', () => {
   const team = [{ rig: 'team', id: 'dev.build' }, { rig: 'team', id: 'dev.build-2' }, { rig: 'team', id: 'dev.qa' }];
-  const removed = (b: ReturnType<typeof bench>) => b.calls.filter(c => c[0] === 'remove');
+  const removed = (b: ReturnType<typeof bench>) => b.calls.filter(c => c[0] === 'remove' && c[1] !== '--help');
   const rigs = [{ name: 'team' }, { name: 'ledge' }, { name: 'kernel' }];
   it('hands its tasks to the coordinator when it lives', async () => {
     const b = bench({ rigs, nodes: [...team, { rig: 'ledge', id: COORDINATOR_ID }] });
@@ -234,6 +239,146 @@ describe('removing a seat', () => {
   it('is refused, before anything runs, when no seat lives to take them', async () => {
     const b = bench({ rigs, nodes: team.map(n => ({ ...n, status: n.id === 'dev.build-2' ? 'running' : 'detached' })) });
     expect(await b.rig.reseat('team', { 'dev.build': 1, 'dev.qa': 2 })).toEqual({ ok: false, commands: [], added: [], removed: [], error: 'no_fallback' });
-    expect(b.calls.some(c => ['add', 'remove', 'snapshot'].includes(c[0]!))).toBe(false);
+    expect(b.calls.some(c => ['add', 'remove', 'snapshot'].includes(c[0]!) && c[1] !== '--help')).toBe(false);
   });
+  it('chooses for each removed seat, nearest to it', async () => {
+    const b = bench({ rigs, nodes: [{ rig: 'team', id: 'ops.lead' }, { rig: 'team', id: 'ops.lead-2' }, ...team] });
+    await b.rig.reseat('team', { 'dev.build': 1, 'ops.lead': 1 });
+    expect(removed(b).map(c => [c[2], c[4]])).toEqual([['dev.build-2', 'dev-build@team'], ['ops.lead-2', 'ops-lead@team']]);
+  });
+  it('is refused before the adds by an OpenRig that cannot move the tasks', async () => {
+    const b = bench({ rigs, nodes: team, removeHelp: '  --json\n' });
+    expect(await b.rig.reseat('team', { 'dev.build': 1, 'dev.qa': 2 })).toMatchObject({ ok: false, error: 'openrig_too_old', added: [], removed: [] });
+    expect(b.calls.some(c => ['add', 'remove', 'snapshot'].includes(c[0]!) && c[1] !== '--help')).toBe(false);
+  });
+  const moves = (id: string, to: string): Said => ({ code: 0, stdout: JSON.stringify({ ok: true, reroutedQitemIds: id === 'dev.build-3' ? ['q-1', 'q-2'] : ['q-2', 'q-3'], fallbackDestination: to }) });
+  const four = [...team, { rig: 'team', id: 'dev.build-3' }];
+  it('says which tasks moved and to whom, and tells that seat once; its deafness fails nothing', async () => {
+    for (const send of [{ code: 0 }, { code: 1, stderr: 'no such seat' }]) {
+      const b = bench({ rigs, nodes: four, removes: moves, send });
+      expect(await b.rig.reseat('team', { 'dev.build': 1 }, 'pairs', { fallback: 'dev-qa@team' })).toMatchObject({ ok: true, rerouted: [{ to: 'dev-qa@team', qitems: ['q-1', 'q-2', 'q-3'] }] });
+      await vi.waitFor(() => expect(b.calls.filter(c => c[0] === 'send')).toEqual([['send', '--', 'dev-qa@team', expect.stringMatching(/^Ledge: 3 open tasks .*team/)]]));
+    }
+  });
+  it('says it even when a later removal fails; nothing moved, nothing said', async () => {
+    const b = bench({ rigs, nodes: four, removes: (id, to) => (id === 'dev.build-3' ? moves(id, to) : { code: 1, stdout: JSON.stringify({ ok: false, code: 'kill_failed', error: 'Failed to kill', reroutedQitemIds: ['q-9'], fallbackDestination: to }) }) });
+    expect(await b.rig.reseat('team', { 'dev.build': 1 })).toMatchObject({ ok: false, error: 'Failed to kill', rerouted: [{ to: 'dev-build@team', qitems: ['q-1', 'q-2', 'q-9'] }] });
+    await vi.waitFor(() => expect(b.calls.filter(c => c[0] === 'send')).toHaveLength(1));
+    const quiet = bench({ rigs, nodes: team });
+    expect(await quiet.rig.reseat('team', { 'dev.build': 1 })).not.toHaveProperty('rerouted');
+    expect(quiet.calls.some(c => c[0] === 'send')).toBe(false);
+  });
+});
+
+describe('a launch that did not make a team', () => {
+  const nodes = [{ rig: 'team', id: 'dev.build' }], policy = { kind: 'rig.policy' as const, rig: 'team', policy: 'spec' as const, seats: ['dev-build@team'] };
+  const applied = (r: { commands: string[] }) => r.commands.filter(c => c.startsWith('rig policy apply')).map(c => c.split(' ')[3]);
+  const two = () => ({ a: put(join(root, 'repo', 'rig.yaml'), yamlOf('team', 'builtin:yolo')), b: put(join(root, 'lib', 'rig.yaml'), yamlOf('team', 'builtin:locked')) });
+  const FAILED: Said = { code: 2, stdout: JSON.stringify({ status: 'failed', errors: ['preflight failed'], stages: [{ stage: 'import_rig', status: 'failed', detail: { code: 'preflight_failed' } }] }) };
+  const files = () => (existsSync(join(rigsDir, 'team')) ? Object.fromEntries(['rig.yaml', 'source.json'].filter(f => existsSync(join(rigsDir, 'team', f))).map(f => [f, readFileSync(join(rigsDir, 'team', f), 'utf8')])) : {});
+  it('leaves no trace: the team started by hand after it is not compared to its file', async () => {
+    const f = two(), b = bench({ specs: { a: { name: 'team', path: f.a } }, library: [{ name: 'team', path: f.b }], nodes, up: FAILED });
+    for (const l of [launch({ specId: 'a' }), launch({ specId: 'a', policy: 'open' })]) {
+      expect((await b.rig.launch(l)).ok).toBe(false);
+      expect(files()).toEqual({});
+    }
+    b.at.rigs = [{ name: 'team' }];
+    expect(applied(await b.rig.act(policy))).toEqual(['locked']);
+  });
+  it('gives back the marker and the composed spec of before', async () => {
+    const f = two(), b = bench({ specs: { a: { name: 'team', path: f.a } } });
+    await b.rig.launch(launch({ specId: 'a', policy: 'open' }));
+    const before = files();
+    expect(Object.keys(before)).toEqual(['rig.yaml', 'source.json']);
+    b.at.up = FAILED;
+    for (const l of [launch({ specId: 'a' }), launch({ specId: 'a', policy: 'yolo' })]) { await b.rig.launch(l); expect(files()).toEqual(before); }
+  });
+  it('a partial launch and a slow one keep theirs', async () => {
+    const f = two();
+    const said: [Said, Rig[]][] = [
+      [{ code: 1, stdout: JSON.stringify({ status: 'partial', rigId: 'R1', stages: [] }) }, []],
+      [{ code: 2, stdout: JSON.stringify({ status: 'failed', stages: [{ stage: 'import_rig', status: 'failed', detail: { rigId: 'R1' } }] }) }, []],
+      [{ code: 2, stderr: 'socket hang up' }, [{ name: 'team', id: 'R1' }]],
+      [{ code: 1, stderr: 'the operation may STILL BE IN PROGRESS' }, []]
+    ];
+    for (const [up, after] of said) {
+      const b = bench({ specs: { a: { name: 'team', path: f.a } }, up });
+      b.at.hook = a => { if (a[0] === 'up' && a[1] !== '--help') b.at.rigs = after; };
+      expect((await b.rig.launch(launch({ specId: 'a' }))).ok).toBe(false);
+      expect(marker('team')).toMatchObject({ path: f.a, ...(up.stderr?.includes('STILL') ? {} : { rigId: 'R1' }) });
+      rmSync(rigsDir, { recursive: true });
+    }
+  });
+  it('a marker of another team of that name is not this one\'s', async () => {
+    const f = two(), b = bench({ specs: { a: { name: 'team', path: f.a } }, library: [{ name: 'team', path: f.b }], nodes, up: { code: 0, stdout: JSON.stringify({ status: 'completed', rigId: 'R1' }) } });
+    await b.rig.launch(launch({ specId: 'a' }));
+    expect(marker('team')).toMatchObject({ path: f.a, rigId: 'R1' });
+    b.at.rigs = [{ name: 'team', id: 'R1' }];
+    expect((await b.rig.state(true)).rigs[0]!.specPath).toBe(f.a);
+    expect(applied(await b.rig.act(policy))).toEqual(['yolo']);
+    b.at.rigs = [{ name: 'team', id: 'R2' }];
+    expect((await b.rig.state(true)).rigs[0]).not.toHaveProperty('specPath');
+    expect(applied(await b.rig.act(policy))).toEqual(['locked']);
+  });
+});
+
+describe('after launch_slow', () => {
+  const SLOW: Said = { code: 1, stderr: 'the operation may STILL BE IN PROGRESS' };
+  it('the same answer to a launch or a resume of that name, before anything is written, until a seat runs or the time is up', async () => {
+    const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team')), b = bench({ specs: { a: { name: 'team', path } }, up: SLOW });
+    await b.rig.launch(launch({ specId: 'a' }));
+    const kept = readFileSync(join(rigsDir, 'team', 'source.json'), 'utf8');
+    for (const rigs of [[], [{ name: 'team', status: 'stopped', running: 0 }]]) {
+      b.at.rigs = rigs;
+      expect(await b.rig.launch(launch({ specId: 'a', policy: 'open' }))).toMatchObject({ ok: false, error: 'launch_slow', commands: [] });
+      expect(await b.rig.act({ kind: 'rig.resumeTeam', rig: 'team' })).toMatchObject({ ok: false, error: 'launch_slow' });
+    }
+    expect(b.ups()).toHaveLength(1);
+    expect(readdirSync(join(rigsDir, 'team'))).toEqual(['source.json']);
+    expect(readFileSync(join(rigsDir, 'team', 'source.json'), 'utf8')).toBe(kept);
+    b.at.up = undefined;
+    // Another name is free.
+    expect((await b.rig.launch(launch({ specId: 'a', name: 'copy' }))).ok).toBe(true);
+    b.at.clock += SLOW_LAUNCH_MS + 1;
+    expect(await b.rig.launch(launch({ specId: 'a' }))).toMatchObject({ error: 'rig_exists_stopped' });
+    expect((await b.rig.act({ kind: 'rig.resumeTeam', rig: 'team' })).ok).toBe(true);
+  });
+  it('a seat that ran, or the team stopped by hand, ends it', async () => {
+    const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team'));
+    const b = bench({ specs: { a: { name: 'team', path } }, up: SLOW });
+    await b.rig.launch(launch({ specId: 'a' }));
+    b.at.rigs = [{ name: 'team' }];
+    expect(await b.rig.launch(launch({ specId: 'a' }))).toMatchObject({ error: 'rig_exists_running' });
+    b.at.rigs = [{ name: 'team', status: 'stopped', running: 0 }];
+    expect(await b.rig.launch(launch({ specId: 'a' }))).toMatchObject({ error: 'rig_exists_stopped' });
+    const c = bench({ specs: { a: { name: 'team', path } }, up: SLOW });
+    await c.rig.launch(launch({ specId: 'a' }));
+    await c.rig.act({ kind: 'rig.stop', rig: 'team' });
+    c.at.rigs = [{ name: 'team', status: 'stopped', running: 0 }];
+    expect(await c.rig.launch(launch({ specId: 'a' }))).toMatchObject({ error: 'rig_exists_stopped' });
+  });
+});
+
+it('a file newer than the one shown, or changed while the launch is prepared, is refused', async () => {
+  const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team')), b = bench({ specs: { a: { name: 'team', path, mtime: 7 } } });
+  for (const plan of [false, true]) expect(await b.rig.launch(launch({ specId: 'a', mtime: 6, plan }))).toMatchObject({ ok: false, error: 'spec_changed' });
+  b.at.hook = a => { if (a[0] === 'ps') writeFileSync(path, yamlOf('team', 'builtin:yolo')); };
+  expect(await b.rig.launch(launch({ specId: 'a', mtime: 7 }))).toMatchObject({ ok: false, error: 'spec_changed' });
+  expect(b.ups()).toEqual([]);
+  expect(existsSync(join(rigsDir, 'team'))).toBe(false);
+  delete b.at.hook;
+  expect((await b.rig.launch(launch({ specId: 'a', mtime: 7 }))).ok).toBe(true);
+});
+
+it('a spec whose folder was not read in time is a failure, never a spec that is gone', async () => {
+  const b = bench({ unread: true });
+  for (const plan of [false, true]) expect(await b.rig.launch(launch({ specId: 'a', plan }))).toMatchObject({ ok: false, error: 'failed', commands: [] });
+  expect(b.ups()).toEqual([]);
+  expect(existsSync(rigsDir)).toBe(false);
+});
+
+it('rig.resumeTeam never starts a stopped OpenRig: it asks which teams there are first', async () => {
+  const b = bench({ ps: { code: 1, stderr: 'Daemon not running. Start it with: rig daemon start' } });
+  expect(await b.rig.act({ kind: 'rig.resumeTeam', rig: 'team' })).toMatchObject({ ok: false, error: 'daemon_stopped' });
+  expect(b.ups()).toEqual([]);
 });

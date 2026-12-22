@@ -226,6 +226,7 @@ describe('OpenRig 0.7: rig up --name and rig edge', () => {
       const k = a.slice(0, 2).join(' ');
       if (k === '--version') return `${version} (x)`;
       if (k === 'up --help') return v7 ? '  --name <rig>  Launch the spec as…' : '  --existing';
+      if (k === 'remove --help') return '  --fallback <live-seat>';
       if (k === 'help') return v7 ? '  edge   Add or remove typed edges\n' : '  remove  Remove a node\n';
       if (k === 'status --json') return JSON.stringify({ daemon: { state: 'running', reachable: true }, kernel: { state: 'ready' } });
       if (k === 'ps --json') return PS;
@@ -277,7 +278,7 @@ describe('OpenRig 0.7: rig up --name and rig edge', () => {
   it('with noRemove, refuses a plan that removes a seat before anything runs, and still adds', async () => {
     const { rig: r, calls } = rig('0.7.7');
     expect(await r.reseat('starter', { 'dev.build': 0 }, 'pairs', { noRemove: true })).toEqual({ ok: false, commands: [], added: [], removed: [], error: 'remove_unconfirmed' });
-    expect(calls.some(c => c[0] === 'remove' || c[0] === 'add' || c[0] === 'snapshot')).toBe(false);
+    expect(calls.some(c => (c[0] === 'remove' && c[1] !== '--help') || c[0] === 'add' || c[0] === 'snapshot')).toBe(false);
     expect(await r.reseat('starter', { 'dev.build': 2 }, 'pairs', { noRemove: true })).toMatchObject({ ok: true, added: ['dev.build-2'] });
     expect((await r.reseat('starter', { 'dev.build': 0 })).removed).toEqual(['dev.build']);
   });

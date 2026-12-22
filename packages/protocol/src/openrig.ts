@@ -364,7 +364,8 @@ export const RigLaunchSchema = z.object({
   nonInterruptive: z.boolean().optional(),
   /** The spec's id in `openrig.specList` (#164): that very file is launched or checked, whatever other spec bears the name `spec`. Without
    *  it, the library's first spec of that name. Sent only to a daemon that has `openrigSpecs`: an older one drops it. */
-  specId: z.string().min(1).max(100).optional()
+  specId: z.string().min(1).max(100).optional(),
+  /** The `mtime` the front showed that spec with: a file with another one is refused (`spec_changed`). */ mtime: z.number().optional()
 });
 export type RigLaunch = z.infer<typeof RigLaunchSchema>;
 
@@ -378,7 +379,8 @@ export function changesSpec(l: RigLaunch): boolean {
  *  `rig` without `--name` (`o.name`: before 0.7 another name was a composed copy too). The daemon and the front both decide by this. */
 export const composes = (l: RigLaunch, spec: RigSpec, o: { name: boolean }): boolean => changesSpec(l) || l.save === true || (l.name !== spec.name && !o.name);
 
-/** The `rig` commands a launch runs (the daemon runs exactly these; a front shows them). `rigsDir`: where Ledge keeps the specs it composes;
+/** The `rig` commands a launch runs, as a front shows them before it. The daemon may write them otherwise: a spec chosen by its id goes by its file's
+ *  path, and `rig up` gets a `--timeout` where it knows one. What really ran is the answer's `commands` (`OpenRigLaunchedSchema`). `rigsDir`: where Ledge keeps the specs it composes;
  *  `name`: whether this `rig` knows `rig up --name` (0.7). A composed spec (changed, kept, or renamed on a `rig` without `--name`) launches from
  *  `<rigsDir>/<name>/rig.yaml`; `save` then adds it to the library. */
 export function launchCommands(l: RigLaunch, spec: RigSpec, o: { rigsDir: string; name: boolean }): string[][] {
@@ -448,12 +450,14 @@ export const OpenRigSeatsSchema = z.object({
   /** The answer's `commands` without the PC's paths, as `openrig.act`'s. */ noPaths: z.literal(true).optional()
 });
 /** The seats changed (or not). `added` / `removed`: the seats, as `pod.member`; `error`: `rig_not_running`, `remove_unconfirmed` (`noRemove` and the plan removes one), `rig_root_unknown` (its
- *  agents cannot be found to copy a seat), `no_fallback` (no running seat, or not the one named, can take the removed ones' tasks: nothing ran), `busy`, the fleet's `offline` / `outdated`, or what `rig` said. */
+ *  agents cannot be found to copy a seat), `no_fallback` (no running seat, or not the one named, can take the removed ones' tasks: nothing ran), `openrig_too_old` (it cannot move them: nothing ran), `busy`, the fleet's `offline` / `outdated`, or what `rig` said. */
 export const OpenRigReseatedSchema = z.object({
   type: z.literal('openrig.reseated'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(),
   commands: z.array(z.string()), added: z.array(z.string()), removed: z.array(z.string()), output: z.string().optional(), error: z.string().optional(),
   /** The links ensured between the seats; `linksUnsupported`: this OpenRig cannot add links to a running rig (before 0.7). */
-  links: z.number().int().optional(), linksUnsupported: z.boolean().optional()
+  links: z.number().int().optional(), linksUnsupported: z.boolean().optional(),
+  /** The open tasks of the removed seats and the seat each went to (#164), said even when the change then failed; absent when none moved. */
+  rerouted: z.array(z.object({ to: z.string(), qitems: z.array(z.string()) })).optional()
 });
 export type OpenRigReseated = z.infer<typeof OpenRigReseatedSchema>;
 

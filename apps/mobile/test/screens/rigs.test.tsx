@@ -85,6 +85,9 @@ describe('a rig', () => {
     fireEvent.click(screen.getByRole('button', { name: C.reseat.add(1) }));
     await waitFor(() => expect(t.of('rigs.seats')).toHaveLength(1));
     expect(t.of('rigs.seats')[0]).toMatchObject({ rig: 'ledge-dev', seats: { 'dev.front': 2 }, delegation: 'pairs' });
+    // The PC's word on the open tasks that moved is shown under the result (#164).
+    act(() => t.deliver({ type: 'rigs.reseated', op: t.of('rigs.seats')[0]!.op, ok: true, commands: [], added: ['dev.front-2'], removed: ['dev.back-2'], message: '2 open tasks moved to dev-back@ledge-dev' }));
+    expect(screen.getByText('2 open tasks moved to dev-back@ledge-dev')).toBeTruthy();
   });
 
   it('says an action the PC did not confirm may have gone (Q76), then shows its late result', async () => {
