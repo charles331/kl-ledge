@@ -13,8 +13,9 @@ export const OpenRigUpdateRunSchema = z.object({
    * `running`: the steps are being made, or undone after one failed. `done`: the new version answers. `failed`: the old version is in
    * place, as it was. `start_failed`: the new version did not answer; it is for the person to start it again or to come back.
    * `returning`, `returned`: the way back to the old version and its data. `stuck`: OpenRig is stopped, Ledge tries nothing more.
+   * `unknown`: read from a newer daemon, never written.
    */
-  phase: z.enum(['running', 'done', 'failed', 'start_failed', 'returning', 'returned', 'stuck']),
+  phase: z.enum(['running', 'done', 'failed', 'start_failed', 'returning', 'returned', 'stuck', 'unknown']),
   steps: z.array(z.object({ id: z.string(), state: z.enum(['waiting', 'running', 'done', 'failed']).catch('waiting'), ms: z.number().optional(), detail: z.string().optional() })),
   /**
    * Why it did not end well: `prepare_failed`, `no_database`, `not_stopped`, `backup_failed` (the step's `detail` is the backup's own
@@ -55,6 +56,46 @@ export const OpenRigUpdateViewSchema = z.object({
   refused: z.string().optional(), command: z.string().optional(),
   backups: z.array(OpenRigBackupEntrySchema),
   /** The room the backups and the kept package take. */ bytes: z.number(),
-  run: OpenRigUpdateRunSchema.optional().catch(undefined)
+  /** A newer daemon's phase does not hide the run: a front would offer to begin another. */
+  run: OpenRigUpdateRunSchema.extend({ phase: OpenRigUpdateRunSchema.shape.phase.catch('unknown') }).optional().catch(undefined)
 });
 export type OpenRigUpdateView = z.infer<typeof OpenRigUpdateViewSchema>;
+
+/** A version as npm's registry writes it: it becomes an argument of npm. */
+const VersionSchema = z.string().max(64).regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
+/** A backup's id is the name of a file or a folder, never a path. */
+const BackupIdSchema = z.string().min(1).max(255).refine(id => id !== '.' && id !== '..' && !['/', '\\', '\0'].some(c => id.includes(c)), 'not a name');
+
+export const OpenRigUpdateAskSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('read') }),
+  /** Asks the registry now. */ z.object({ kind: z.literal('check') }),
+  /** `restore` and `noKernel`: how OpenRig is started again, as `daemon.start`. */
+  z.object({ kind: z.literal('start'), to: VersionSchema, restore: z.enum(['last', 'none']), noKernel: z.boolean().optional() }),
+  /** After `start_failed`: the new version once more, or back to the old one and its data. */
+  z.object({ kind: z.literal('retryStart') }), z.object({ kind: z.literal('comeBack') }),
+  z.object({ kind: z.literal('backup') }),
+  z.object({ kind: z.literal('removeBackup'), id: BackupIdSchema }),
+  /** Where a backup is, for a front of that same PC. */ z.object({ kind: z.literal('folder'), id: BackupIdSchema }),
+  /** « Me signaler une nouvelle version »: the daily check. */ z.object({ kind: z.literal('notify'), on: z.boolean() })
+]);
+export type OpenRigUpdateAsk = z.infer<typeof OpenRigUpdateAskSchema>;
+/** Whether an ask changes something: one whose machine drops before it answers may have been done. */
+export const openRigUpdateActs = (a: OpenRigUpdateAsk): boolean => a.kind !== 'read' && a.kind !== 'check' && a.kind !== 'folder';
+
+export const OpenRigUpdateMessageSchema = z.object({ type: z.literal('openrig.update'), requestId: z.string().min(1).max(100), machineId: z.string().optional(), ask: OpenRigUpdateAskSchema });
+export type OpenRigUpdateMessage = z.infer<typeof OpenRigUpdateMessageSchema>;
+export const OpenRigUpdateStateSchema = z.object({
+  type: z.literal('openrig.updateState'), requestId: z.string(), machineId: z.string().optional(), view: OpenRigUpdateViewSchema.optional(),
+  /**
+   * What became of an action. `start`, `retryStart`, `comeBack`: `started` (it goes on, `openrig.updateChanged` tells it), `busy`, `refused`
+   * (`view.refused` may say why). `backup`: `made`, `busy`, or why not (`no_database`, `no_space`, `not_whole`, `changing`, `failed`).
+   * `removeBackup`: `removed`, `not_found`, `kept` (an unfinished update needs it), `busy`. `folder`: `not_found`. `notify`: `saved`.
+   */
+  result: z.string().optional(),
+  /** A backup's folder, to the front that asked for it only. */ folder: z.string().optional(),
+  /** Nothing was answered: `failed`, or the fleet's `offline`, `outdated`, `uncertain` (an action whose machine dropped). */ error: z.string().optional()
+});
+export type OpenRigUpdateState = z.infer<typeof OpenRigUpdateStateSchema>;
+/** Each change, to every local front, never to a phone: `detail` and `command` may hold paths of the PC. */
+export const OpenRigUpdateChangedSchema = z.object({ type: z.literal('openrig.updateChanged'), machineId: z.string().optional(), view: OpenRigUpdateViewSchema });
+export type OpenRigUpdateChanged = z.infer<typeof OpenRigUpdateChangedSchema>;
