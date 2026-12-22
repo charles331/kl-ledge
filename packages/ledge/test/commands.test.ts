@@ -3,6 +3,7 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { SessionCommandsListingSchema } from '@ledge/protocol';
 import { CLAUDE_PROBE_ARGS, agySlashRefusal, claudeSlashRefusal, createCommands, parseClaudeCommands, probeClaude } from '../src/daemon/commands.js';
+import { posixPath } from './platform.js';
 
 // The shapes Claude Code 2.1.316 answers `initialize` with (trimmed).
 const RAW = [
@@ -104,7 +105,7 @@ describe('createCommands', () => {
     let t = 0, fail = false; const probes: string[] = []; const marks = new Map<string, number>();
     const commands = createCommands({
       env: async () => ({ HOME: '/h' }), now: () => t, ttlMs: 100,
-      mtime: async p => marks.get(p) ?? null,
+      mtime: async p => marks.get(posixPath(p)) ?? null,
       claude: async cwd => { probes.push(cwd); if (fail) throw new Error('boom'); return RAW; }
     });
     const [a, b] = await Promise.all([commands.list('claude', '/p'), commands.list('claude', '/p')]);

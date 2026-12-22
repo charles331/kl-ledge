@@ -2,7 +2,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { DaemonInfo, ServerMessage } from '@ledge/protocol';
 import { runFile } from '../tmux.js';
-import { loginShellEnv } from '../shell-path.js';
+import { overlayEnv, userEnv } from '../shell-path.js';
 import { log } from '../log.js';
 import { restartAtRisk, SERVICE } from './guard.js';
 import { NETWORK_VARS } from '../cli/setup.js';
@@ -266,7 +266,7 @@ export function createDaemonUpdater(deps: UpdaterDeps) {
 }
 
 export function realUpdaterDeps(opts: { info: DaemonInfo; save: () => Promise<void>; /** OMP processes the daemon itself owns: restarting it would end each of them (spec 2026-10-20 §6). */ ownedLive?: () => number }): UpdaterDeps {
-  const env = async () => npmEnv(process.execPath, { ...process.env, ...(await loginShellEnv()) });
+  const env = async () => npmEnv(process.execPath, overlayEnv(process.env, await userEnv()));
   return {
     info: () => opts.info,
     atRisk: async () => (opts.ownedLive?.() ?? 0) > 0 || await restartAtRisk(),

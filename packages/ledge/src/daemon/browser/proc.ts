@@ -1,7 +1,8 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
-/** What the daemon reads of the processes: Linux /proc, where it runs. Faked in tests. */
+/** What the daemon reads of the processes: Linux /proc, where it runs. Faked in tests. On native Windows there is no
+ *  /proc: every read finds nothing, so no browser is found under a pane. */
 export interface ProcFs {
   /** Every process id. */
   pids(): Promise<number[]>;

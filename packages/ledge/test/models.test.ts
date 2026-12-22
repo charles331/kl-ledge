@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { claudeModels, codexConfig, createModels, parseCodexModels, parseCursorModels, type ModelsRun } from '../src/daemon/models.js';
+import { posixPath } from './platform.js';
 
 const levels = (...e: string[]) => e.map(effort => ({ effort, description: effort }));
 const CODEX = JSON.stringify({ models: [
@@ -41,7 +42,7 @@ describe('models (#58)', () => {
     let t = 0; const runs: string[] = []; let fail = true;
     const run: ModelsRun = async (file, args) => { runs.push([file, ...args].join(' ')); if (file === 'cursor-agent' && fail) return { code: 1, stdout: '', stderr: 'boom\nNot logged in' }; return { code: 0, stdout: file === 'codex' ? CODEX : 'auto - Auto (default)\n', stderr: '' }; };
     const read: string[] = [];
-    const models = createModels({ run, now: () => t, ttlMs: 100, env: async () => ({ HOME: '/h', CODEX_HOME: '/cx' }), readText: async p => { read.push(p); return p.endsWith('config.toml') ? 'model = "gpt-6-astra"\n' : '{"model":"sonnet"}'; } });
+    const models = createModels({ run, now: () => t, ttlMs: 100, env: async () => ({ HOME: '/h', CODEX_HOME: '/cx' }), readText: async p => { read.push(posixPath(p)); return p.endsWith('config.toml') ? 'model = "gpt-6-astra"\n' : '{"model":"sonnet"}'; } });
     const [a, b] = await Promise.all([models.list('codex'), models.list('codex')]);
     expect(a).toBe(b); expect(a.models.find(m => m.isDefault)?.id).toBe('gpt-6-astra');
     await models.list('codex'); expect(runs).toEqual(['codex debug models']);

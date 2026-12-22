@@ -10,6 +10,7 @@ import { useEscapeLayer } from './escape';
 import type { SettingsContext } from './SettingsPage';
 import { ThisMachine } from './ThisMachine';
 import { IdentityChange } from './IdentityChange';
+import { machineLabel } from '../native/machine';
 
 const SERVER_GLYPH = ['M4 3h16v7H4z', 'M4 14h16v7H4z', 'M7 6.5h.01', 'M7 17.5h.01'];
 const LOCAL_GLYPH = ['M3 4h18v12H3z', 'M12 16v4', 'M8 20h8'];
@@ -121,7 +122,8 @@ export function Machines({ ctx }: { ctx: SettingsContext }): JSX.Element {
         const seen = state ? shownOf(state) : 'connecting';
         const shown = config.disabled ? 'disabled' : seen === 'offline' && ctx.daemonUpdates.updating.has(config.id) ? 'connecting' : seen;
         // The local row carries the name other machines give it, the one « Cette machine » sets.
-        const m = { ...config, ...(config.id === 'local' && peer ? { label: peer.name } : {}), sessions: state?.sessions ?? [], daemon: state?.daemon, version: state?.version };
+        const named = { ...config, ...(config.id === 'local' && peer ? { label: peer.name } : {}) };
+        const m = { ...named, label: machineLabel(named.id, named.label, t.native.machine), sessions: state?.sessions ?? [], daemon: state?.daemon, version: state?.version };
         // This machine's link to it, when its daemon changed identity (#81): the choice replaces the row's actions.
         const link = m.ssh ? peer?.machines.find(p => p.direction === 'out' && (p.label === config.label || p.address === config.id)) : undefined;
         const changed = link?.identity ? { ...link, identity: link.identity } : null;

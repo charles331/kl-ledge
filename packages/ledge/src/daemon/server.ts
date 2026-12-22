@@ -1,3 +1,4 @@
+import { ledgePort } from '../port.js';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { createHash, randomUUID } from 'node:crypto';
@@ -34,7 +35,9 @@ import { createOmpSeats, isOmpSeat, type OmpSeats } from './omp/seats.js';
 import { inspectRepos } from './repos.js';
 import { extraRoots, scanRepos } from './scan.js';
 import { createFolder, listFolder, resolveFolder } from './folders.js';
-import { loginShellEnv } from '../shell-path.js';
+import { overlayEnv, userEnv } from '../shell-path.js';
+import { baseName, isWindowsPath, normalizePath, type AgentStatus, type InstallableTool } from '@ledge/protocol';
+import { agentStatus, createAgentInstaller, runAgentCommand, type Installed } from './agents.js';
 import { log } from '../log.js';
 import { paths } from '../paths.js';
 import { ensureDaemonToken, hostAllowed, requestAuthorized, selectDaemonProtocol, sessionKey, tokenEquals } from '../auth.js';
@@ -55,7 +58,7 @@ import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, type MissionsService } from './openrigMissions.js';
 import { createGate, type GateService } from './openrigGate.js';
 import { createInfra, type InfraService } from './openrigInfra.js';
-import { createBoard, restingWithWork, type BoardRead, type BoardService } from './openrigBoard.js';
+import { createBoard, deniedOf, restingWithWork, type BoardRead, type BoardService } from './openrigBoard.js';
 import { createRequests, type RequestsService } from './openrigRequests.js';
 import { boardPushPayload, createBoardWatch, type BoardEvent, type BoardWatch } from './boardNotices.js';
 import { readSeen, writeSeen } from './boardSeen.js';
@@ -248,7 +251,7 @@ function logDroppedRequest(id: string, ev: SessionEvent, before: Session | undef
 /** The reports an agent may have waiting on the user at once (issue #9). */
 const REPORTS_OPEN_MAX = 5;
 
-export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; gate?: GateService;
+export async function startServer(opts: { store: Store; /** What `daemon.stop` does (startDaemon: stop, then exit when run by the CLI). */ onStop?: () => void; /** The daemon's platform (tests): `daemon.stop` is for Windows only. */ platform?: NodeJS.Platform; /** Tests: the agents' finder and installer (native Windows). */ agents?: { status(): Promise<AgentStatus[]>; install(tool: InstallableTool): Promise<Installed>; installing(): InstallableTool | null }; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; gate?: GateService;
   /** « OpenRig › Infrastructure » (#164): what keeps OpenRig running here and the end of its log; tests give their own. */ infra?: InfraService;
   /** #162: the Missions board, the person's requests and gestures, and its notices; the timer reads the board this often once a front
    *  asked for it or OpenRig is followed from the start. Tests give their own. */ board?: BoardService; requests?: RequestsService; boardWatch?: BoardWatch; boardPollMs?: number;
@@ -265,11 +268,21 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
    *  retired operator's journal (`ledge.sqlite`) and the removed chat's data (`chat.json`, `chat/`, `mobile/chat/`) set aside, never
    *  deleted. Tests leave it out. */ followRigs?: boolean }): Promise<ServerHandle> {
   const { store, tmux } = opts;
+  // `daemon.stop` (native Windows only): elsewhere the daemon is a service a front must not end.
+  const stoppable = (opts.platform ?? process.platform) === 'win32' && !!opts.onStop;
   const now = opts.now ?? (() => new Date().toISOString());
   const launcher = opts.launcher ?? [process.execPath, process.argv[1] ?? 'ledge'];
   // Under systemd the daemon has the bare system environment (no PATH to the agents, no proxy): a launched agent gets
-  // the login shell's on top of it, as a terminal would.
-  const agentEnv = opts.agentEnv ?? (async () => ({ ...process.env, ...(await loginShellEnv()) }));
+  // the user's on top of it, as a terminal would (the login shell's, or the registry's on native Windows).
+  const agentEnv = opts.agentEnv ?? (async () => overlayEnv(process.env, await userEnv()));
+  // Claude Code and Codex on native Windows: found, and installed on the user's click.
+  const installer = createAgentInstaller({ platform: opts.platform ?? process.platform, env: agentEnv });
+  const agents = opts.agents ?? {
+    status: async () => { const env = await agentEnv(); return Promise.all((['claude', 'codex'] as const).map(t => agentStatus(t, env, runAgentCommand))); },
+    install: (tool: InstallableTool) => installer.install(tool),
+    installing: () => installer.installing()
+  };
+  const offersAgents = (opts.platform ?? process.platform) === 'win32';
   const attachments = opts.attachments ?? new AttachmentStore(paths().attachments);
   /** The agents' processes, read from /proc: « Rattacher à Ledge » finds, checks and stops them (spec 2026-12-01 rattacher). */
   const processes = opts.processes ?? realProcesses();
@@ -447,7 +460,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   /** How long an ended task stays in « Livré » on this machine, the same for every front; the archive has the ones before. */
   const archivePath = join(openrigDir, 'board-archive.json');
   let archiveAfterMs = readArchiveAfter(archivePath);
-  const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: seat => restingWithWork(store.all(), seat), archiveAfter: () => archiveAfterMs });
+  const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: seat => restingWithWork(store.all(), seat), denied: seat => deniedOf(store.all(), id => opts.history?.items(id) ?? [], seat), archiveAfter: () => archiveAfterMs });
   const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id) });
   const infra = opts.infra ?? createInfra({ state: () => openrig.state(), http: fetchHttpIn(2000), env: agentEnv, ...(opts.home ? { home: opts.home } : {}) });
   const boardWatch = opts.boardWatch ?? createBoardWatch({ path: join(openrigDir, 'board-notices.json') });
@@ -595,7 +608,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   await new Promise<void>((res, rej) => {
     const onError = (e: Error) => rej(e);
     wss.once('error', onError);
-    httpServer.listen(opts.port ?? PROTOCOL_PORT, opts.host ?? '127.0.0.1', () => { wss.off('error', onError); res(); });
+    httpServer.listen(opts.port ?? ledgePort(), opts.host ?? '127.0.0.1', () => { wss.off('error', onError); res(); });
   });
   wss.on('error', e => log(`daemon server error: ${e.message}`));
   const port = (httpServer.address() as { port: number }).port;
@@ -1019,7 +1032,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, openrigArchive: true, openrigInfra: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, openrigArchive: true, openrigInfra: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(stoppable ? { daemonStop: true } : {}), ...(offersAgents ? { agents: true } : {}), ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -1888,6 +1901,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         catch (e) { log(`repos.scan failed: ${(e as Error).message}`); return reply({ type: 'repos.found', requestId: msg.requestId, repos: [], truncated: false, error: 'scan failed' }); }
       }
       // #58: answered even when the agent cannot be asked, so the form falls back to the agent's default and « Other… ».
+      case 'agents.status': return reply({ type: 'agents.listing', requestId: msg.requestId, agents: offersAgents ? await agents.status() : [], installing: offersAgents ? agents.installing() : null });
+      case 'agents.install': return reply({ type: 'agents.installed', requestId: msg.requestId, ...(offersAgents ? await agents.install(msg.tool) : { tool: msg.tool, ok: false, error: 'not_offered' as const }) });
       case 'models.list': return reply({ type: 'models.listing', requestId: msg.requestId, tool: msg.tool, ...await models.list(msg.tool) });
       // Answered even when the agent cannot be asked: the « / » list says so, and a command typed by hand still goes.
       case 'session.commands': {
@@ -2027,7 +2042,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         void bornShell({
           session: { id: s.id, cwd: s.cwd, ...(s.workdir ? { workdir: s.workdir } : {}) },
           tag: msg.shell, cols: msg.cols, rows: msg.rows,
-          env: () => loginShellEnv(), newSession: o => opts.tmux.newSession(o),
+          env: () => userEnv(), newSession: o => opts.tmux.newSession(o),
           watch: (session, size) => panes.watch(reply, session, size), reply,
           alive: () => shellReplies.has(reply), gone: () => store.get(s.id) === undefined,
           killSession: name => { void opts.tmux.killSession(name).catch(() => log('shell kill failed')); },
@@ -2246,6 +2261,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
           try { history.sync(msg.id, ev.transcriptPath, { helperId: helperEnd ? ev.helperId : undefined, force: ev.name === 'Stop' || helperEnd, ...(toolOfSession ? { tool: toolOfSession } : {}) }); }
           catch (e) { log(`transcript not read for ${msg.id}: ${(e as Error).message}`); }
         }
+        // #196: a seat's turn that ends (or starts) may raise or drop an auto-mode refusal on the board: read it soon, not at the next poll.
+        if (!ev.helperId && (ev.name === 'Stop' || ev.name === 'UserPromptSubmit') && existing?.rig) pushBoard();
         const terminal = ev.name === 'SessionEnd' || ev.name === 'PaneGone';
         // The end of the agent a model change replaced: the one resumed in its place goes on.
         if (terminal && ev.source === 'hook' && replacedLately(msg.id)) return;
@@ -2259,8 +2276,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         if (!before && terminal) return; // never a new session from its end
         if (!before) {
           const taken = [...namesInUse(store.all()), ...heldNames(store.all())];
-          const cwd = msg.cwd ?? '';
-          const base: Session = { id: msg.id, name: pickName(taken), tool: msg.agent ?? 'claude', cwd, project: basename(cwd) || 'unknown', title: 'untracked session', tmuxSession: null, state: 'working', helpers: [], startedAt: msg.event.at, lastActivityAt: msg.event.at, source: 'hook_only',
+          // A Windows folder in one written form (the shell may say `c:/users/…`): projects match it whatever was typed.
+          const cwd = msg.cwd && isWindowsPath(msg.cwd) ? normalizePath(msg.cwd) : msg.cwd ?? '';
+          const base: Session = { id: msg.id, name: pickName(taken), tool: msg.agent ?? 'claude', cwd, project: (isWindowsPath(cwd) ? baseName(cwd) : basename(cwd)) || 'unknown', title: 'untracked session', tmuxSession: null, state: 'working', helpers: [], startedAt: msg.event.at, lastActivityAt: msg.event.at, source: 'hook_only',
             ...(msg.where ? { where: msg.where } : {}),
             // Its first hook is not its start unless it is SessionStart: its duration counts from when Ledge saw it.
             ...(msg.event.name === 'SessionStart' ? {} : { startedSeen: true as const }) };
@@ -2636,6 +2654,13 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       case 'action.run': return runAction(msg, reply);
       // Broadcast: every overlay shows the same progress, and the one that asked may be the one that reconnects.
       // A busy refusal goes to the asker only: it must not fail the flow the other overlays follow.
+      case 'daemon.stop':
+        // Windows only: Desktop stops its daemon this way. Elsewhere the daemon is a service (systemd) a front must not
+        // end, and would not come back.
+        if (!stoppable) return reply({ type: 'error', message: 'daemon.stop is for Ledge Desktop on Windows' });
+        log('daemon.stop asked by a client');
+        opts.onStop!();
+        return;
       case 'update.daemon':
         if (!opts.updater) return reply({ type: 'update.failed', version: msg.version, reason: 'no-systemd' });
         return opts.updater.update(msg.version, broadcast, reply);

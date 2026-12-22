@@ -37,6 +37,7 @@ import { waitOf, type Wait } from './waiting';
 import { clock, displayIds, docRefs, fmtDur, helperOf, peerKey, planTitle, summarize, timeMark, verbOf, type Exchange, type Segment } from './exchanges';
 import { marksOf, tagLabel, taskOf, type Marked, type SynapseTags, type TaskNotice } from './markers';
 import '../styles/thread-cowork.css';
+import { useDocumentsOpen } from '../native/documents';
 
 /** A task notification's tone: its node, its icon, its badge's colour. */
 const TASK: Record<TaskNotice['status'], { node: string; icon: readonly string[]; badge: BotState }> = {
@@ -89,11 +90,12 @@ export interface ThreadProps {
  *  parsed again only when its text changes, never on the page's clock. */
 const Say = memo(function Say({ kind, text, at, onDocument }: { kind: 'message' | 'reply'; text: string; at: string; onDocument(path: string): void }): JSX.Element {
   const { t } = useI18n();
-  const refs = useMemo(() => docRefs(text), [text]);
+  const documents = useDocumentsOpen();
+  const refs = useMemo(() => (documents ? docRefs(text) : []), [text, documents]);
   const onLink = useCallback((ref: DocumentReference) => onDocument(ref.path), [onDocument]);
   return (
     <li className={`cw-say agent-message ${kind}`}>
-      <div className="msg-body"><ThreadMarkdown text={text} onDocument={onLink} copyCode /></div>
+      <div className="msg-body"><ThreadMarkdown text={text} onDocument={documents ? onLink : undefined} copyCode /></div>
       {refs.map(path => (
         <button key={path} type="button" className="document-card doc" onClick={() => onDocument(path)}>
           <span className="doc-ico"><Icon d={SHELL_ICONS.file} size={16} /></span>
@@ -659,6 +661,7 @@ function Foot({ run, waiting, wait, thinking, seedKey, now }: {
  *  that Ledge could not read it (any failure: the answer is in the terminal). */
 function AsideCard({ aside, name, machine, onClose, onDocument, onTerminal }: { aside: HeldAside; name: string; machine: string; onClose(): void; onDocument(path: string): void; onTerminal?(): void }): JSX.Element {
   const { t } = useI18n();
+  const documents = useDocumentsOpen();
   const ta = t.session.thread.aside;
   const cause = aside.cause ?? 'invalid';
   // The Terminal view helps wherever the answer or the reason is on the agent's screen: not where Ledge cannot type, nor offline.
@@ -672,7 +675,7 @@ function AsideCard({ aside, name, machine, onClose, onDocument, onTerminal }: { 
       </div>
       <p className="cw-aside-q">{aside.question}</p>
       {aside.state === 'answered' && aside.answer !== undefined ? <>
-        <div className="cw-aside-a agent-message"><div className="msg-body"><ThreadMarkdown text={aside.answer} onDocument={ref => onDocument(ref.path)} copyCode /></div></div>
+        <div className="cw-aside-a agent-message"><div className="msg-body"><ThreadMarkdown text={aside.answer} onDocument={documents ? ref => onDocument(ref.path) : undefined} copyCode /></div></div>
         {aside.truncated && <div className="cw-aside-cut"><span>{ta.truncated(name)}</span>{onTerminal && <button type="button" className="cw-link" onClick={onTerminal}>{ta.seeTerminal}</button>}</div>}
       </>
         : aside.state === 'asking' ? <p className="cw-aside-wait cw-shimmer" role="status">{ta.asking(name)}</p>

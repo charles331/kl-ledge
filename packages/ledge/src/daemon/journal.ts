@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { writeFile, rename } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
+import { renameRetry } from '../fs-retry.js';
 import { log } from '../log.js';
 
 /** `flush`: resolves once every state saved so far is on disk, and rejects when the last write failed (a file journal
@@ -16,7 +17,7 @@ export function jsonJournal<T>(path: string, name: string, read: (raw: unknown) 
     while (pending !== undefined) {
       const state = pending; pending = undefined;
       const tmp = `${path}.tmp`;
-      try { await writeFile(tmp, JSON.stringify(state)); await rename(tmp, path); failed = undefined; }
+      try { await writeFile(tmp, JSON.stringify(state)); await renameRetry(tmp, path); failed = undefined; }
       catch (e) { failed = e as Error; log(`${name} journal not written: ${failed.message}`); }
     }
   };

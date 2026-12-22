@@ -11,8 +11,10 @@ const N = '0123456789abcdef0123456789abcdef';
 const root = mkdtempSync(join(tmpdir(), 'ledge-shellcmd-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
+// The run itself needs a POSIX shell (sh, fish) and a folder whose name Windows refuses (`*`): on Windows only the ssh string is checked.
+const posix = process.platform !== 'win32';
 const dir = join(root, "a b'$(touch PWNED)`id`*");
-mkdirSync(dir, { recursive: true });
+if (posix) mkdirSync(dir, { recursive: true });
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 /** A launcher printing `out(dir)` on stdout, or failing on stderr with code 2. */
 function launcher(name: string, body: string): string[] {
@@ -35,7 +37,7 @@ const remote = (outer: string, argv: string[]) => spawnSync(outer, ['-c', argv.a
 const noNoise = () => expect(readdirSync(root).filter(f => f === 'PWNED' || f === 'NOISE')).toEqual([]);
 const fish = ['/usr/bin/fish', '/bin/fish'].find(existsSync);
 
-describe('the integrated start line, run', () => {
+describe.skipIf(!posix)('the integrated start line, run', () => {
   it('locally: the launcher\'s line is evaluated, in the folder, nothing of its name executed', () => {
     const argv = shellCommand(at(good), dir, N)!;
     expect(argv[0]).toBe('sh');

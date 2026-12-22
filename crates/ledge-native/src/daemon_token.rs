@@ -31,16 +31,21 @@ fn name(line: Option<&str>) -> Option<String> {
     .then(|| l.to_string())
 }
 
+/// The token in `text`: exactly 64 lowercase hex chars once surrounding whitespace is trimmed.
+pub fn valid_token(text: &str) -> Option<String> {
+    let t = text.trim();
+    (t.len() == 64 && t.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .then(|| t.to_string())
+}
+
 /// Maps the read command's exit code and stdout: a token is exactly 64 lowercase hex chars (surrounding whitespace
 /// trimmed), exit 3 means no file (with the user and distro it printed), anything else is unavailable.
 pub fn outcome(code: Option<i32>, stdout: &[u8]) -> TokenRead {
     match code {
-        Some(0) => match std::str::from_utf8(stdout).map(str::trim) {
-            Ok(t) if t.len() == 64 && t.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) => {
-                TokenRead::Token(t.to_string())
-            }
-            _ => TokenRead::Unavailable,
-        },
+        Some(0) => std::str::from_utf8(stdout)
+            .ok()
+            .and_then(valid_token)
+            .map_or(TokenRead::Unavailable, TokenRead::Token),
         Some(ABSENT_EXIT) => {
             let text = String::from_utf8_lossy(stdout);
             let mut lines = text.lines();

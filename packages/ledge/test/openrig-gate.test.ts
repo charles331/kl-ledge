@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { OpenRigAction, OpenRigState } from '@ledge/protocol';
 import { createGate, realGateFs, RELAY_HANDLE, type GateFs, type GateHttp } from '../src/daemon/openrigGate.js';
 import type { ActResult, RigRun } from '../src/daemon/openrig.js';
+import { linuxOnlySuite } from './platform.js';
 
 // Shapes read from OpenRig 0.8.1's sources (dist/commands/gateway.js, daemon/dist/routes/gateway.js, core-app.js) on 2026-12-21.
 const RUNNING: OpenRigState = { installed: true, version: '0.8.1', daemon: { state: 'running', port: 7433 }, kernel: { state: 'ready' }, rigs: [], at: '' };
@@ -72,7 +73,8 @@ const logged: string[] = [];
 vi.mock('../src/log.js', () => ({ log: (l: string) => { logged.push(l); } }));
 beforeEach(() => { logged.length = 0; });
 
-describe('gate setup', () => {
+// OpenRig on the Windows PC itself is outside native Windows' first round (spec §1): the gateway waits for it.
+linuxOnlySuite('hidden-in-native')('gate setup', () => {
   it('connect writes relay.env 0600, binds ledge, makes it default, saves the app token, in that order', async () => {
     const { gate, calls, dir } = setup();
     const done = await gate.setup('connect');
@@ -165,7 +167,7 @@ describe('gate setup', () => {
   });
 });
 
-describe('gate outbox', () => {
+linuxOnlySuite('hidden-in-native')('gate outbox', () => {
   function outbox(deliveries: unknown[], ack?: (id: string) => { status: number; json: unknown }) {
     return (method: string, path: string, body: unknown) => {
       if (method === 'GET' && path === '/api/gateway/relay/outbox?limit=200') return { status: 200, json: { ok: true, connectorRef: 'ledge', deliveries } };
@@ -251,7 +253,7 @@ describe('gate outbox', () => {
   });
 });
 
-describe('gate status', () => {
+linuxOnlySuite('hidden-in-native')('gate status', () => {
   it('not_set_up before connect, ready after, with isDefault and appAnswers', async () => {
     const s = setup();
     expect(await s.gate.status()).toEqual({ state: 'not_set_up', isDefault: false, appAnswers: false });
@@ -303,7 +305,7 @@ describe('gate status', () => {
   });
 });
 
-describe('gate files', () => {
+linuxOnlySuite('hidden-in-native')('gate files', () => {
   it('an existing app-token is never overwritten', async () => {
     const dir = join(mkdtempSync(join(tmpdir(), 'ledge-gate-')), 'openrig');
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -316,7 +318,7 @@ describe('gate files', () => {
   });
 });
 
-describe('localRequest', () => {
+linuxOnlySuite('hidden-in-native')('localRequest', () => {
   it('sends the JSON body and the bearer over node:http, and answers any status', async () => {
     const { createServer } = await import('node:http');
     const { localPost, localRequest } = await import('../src/daemon/openrig.js');
@@ -344,7 +346,7 @@ describe('localRequest', () => {
   });
 });
 
-describe('gate custody fixes', () => {
+linuxOnlySuite('hidden-in-native')('gate custody fixes', () => {
   it('a torn last line in the journal does not hide the next record', async () => {
     const s = setup({ http: (m, p) => m === 'GET' && p === '/api/gateway/relay/outbox?limit=200' ? { status: 200, json: { ok: true, deliveries: [DELIVERY('d1')] } } : undefined });
     await s.gate.setup('connect');

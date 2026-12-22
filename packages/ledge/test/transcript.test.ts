@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { agentMessages, agyMessages, claudeOpenCall, claudeOpenCommand, claudeVersion, claudePlan, claudeToolAnswered, claudeTranscriptPath, codexPlan, labelTranscript, resumeLabel, tailLines, TAIL_BYTES } from '../src/daemon/transcript.js';
+import { linuxOnly, posixPath } from './platform.js';
 
 describe('agyMessages', () => {
   it('reads model response text and timestamps from the sample transcript', () => {
@@ -10,7 +11,7 @@ describe('agyMessages', () => {
     expect(messages[0]).toMatchObject({ id: 'agy-agy-6', at: '2026-11-25T20:41:26.000Z', text: expect.stringContaining('Added `sub(a, b)`') });
     expect(messages.map(m => m.id)).not.toContain('agy-agy-5');
   });
-  it('names each message after its conversation too: a session resumed in another one starts its steps from 0 again', () => {
+  linuxOnly('hidden-in-native')('names each message after its conversation too: a session resumed in another one starts its steps from 0 again', () => {
     const one = join(dir, 'brain', 'conv-one', '.system_generated', 'logs'); const two = join(dir, 'brain', 'conv-two', '.system_generated', 'logs');
     const step = JSON.stringify({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2026-11-25T20:41:26Z', content: 'Done.' });
     for (const d of [one, two]) { mkdirSync(d, { recursive: true }); writeFileSync(join(d, 'transcript_full.jsonl'), step + '\n'); }
@@ -95,8 +96,8 @@ describe('codexPlan', () => {
 
 describe('Claude Code transcript without hooks', () => {
   it('lives under the projects folder, named after the cwd with every non alphanumeric character a dash', () => {
-    expect(claudeTranscriptPath('/home/jde/.ledge/my_app', 'u-1', { HOME: '/home/jde' })).toBe('/home/jde/.claude/projects/-home-jde--ledge-my-app/u-1.jsonl');
-    expect(claudeTranscriptPath('/w/p', 'u-1', { HOME: '/home/jde', CLAUDE_CONFIG_DIR: '/cfg/claude' })).toBe('/cfg/claude/projects/-w-p/u-1.jsonl');
+    expect(posixPath(claudeTranscriptPath('/home/jde/.ledge/my_app', 'u-1', { HOME: '/home/jde' }) ?? "")).toBe('/home/jde/.claude/projects/-home-jde--ledge-my-app/u-1.jsonl');
+    expect(posixPath(claudeTranscriptPath('/w/p', 'u-1', { HOME: '/home/jde', CLAUDE_CONFIG_DIR: '/cfg/claude' }) ?? "")).toBe('/cfg/claude/projects/-w-p/u-1.jsonl');
     // Claude Code shortens a folder name over 200 characters with a hash of its own: no guess.
     expect(claudeTranscriptPath(`/${'a'.repeat(210)}`, 'u-1', { HOME: '/home/jde' })).toBeUndefined();
   });

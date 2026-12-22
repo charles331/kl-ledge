@@ -164,3 +164,11 @@ describe('Store.onApply', () => {
     expect(n).toBe(1);
   });
 });
+
+describe('recents on Windows folders', () => {
+  it('keeps one recent per Windows folder, whatever its spelling', () => {
+    const s = new Store();
+    s.touchRecent('C:\\Users\\po\\work', 'work', T0); s.touchRecent('c:/users/po/work', 'work', '2026-10-09T18:01:00.000Z');
+    expect(s.recents().map(r => [r.cwd, r.lastAt])).toEqual([['c:/users/po/work', '2026-10-09T18:01:00.000Z']]);
+  });
+});

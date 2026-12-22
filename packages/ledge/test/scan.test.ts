@@ -3,8 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { SCAN_DEPTH, SCAN_DIRS, SCAN_MS, SCAN_REPOS, SKIP, extraRoots, scanRepos } from '../src/daemon/scan.js';
+import { needsSymlinks, posixPath } from './platform.js';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'ledge-scan-'));
 const git = (...args: string[]) => execFileSync('git', args, { stdio: 'ignore' });
@@ -46,7 +47,7 @@ describe('scanRepos', () => {
     repo(join(home, 'w/broken'));
     writeFileSync(join(home, 'w/broken/package.json'), '{ not json');
     const out = await scanRepos({ home });
-    const named = Object.fromEntries(out.repos.map(r => [r.path.slice(home.length + 1), r.manifest]));
+    const named = Object.fromEntries(out.repos.map(r => [posixPath(r.path.slice(home.length + 1)), r.manifest]));
     expect(named).toEqual({ 'w/back': 'communication-api', 'w/broken': undefined, 'w/front': '@speos/communication-front' });
     expect(out.repos.find(r => r.path.endsWith('broken'))).not.toHaveProperty('manifest');
   });
@@ -123,7 +124,7 @@ describe('scanRepos', () => {
     expect(out.truncated).toBe(true);
   }, 2000);
 
-  it('never follows a symbolic link', async () => {
+  needsSymlinks('never follows a symbolic link', async () => {
     const home = tmp(); const away = tmp();
     repo(join(away, 'r'));
     symlinkSync(away, join(home, 'link'));
@@ -201,14 +202,17 @@ describe('scanRepos', () => {
   });
 });
 
+/** The folders as this system resolves them (`D:\\mnt\\c\\dev` on a Windows runner): extraRoots works on resolved paths. */
+const native = (paths: string[]) => paths.map(p => resolve(p));
+
 describe('extraRoots', () => {
   it('the parents of folders outside home, once each; nothing for folders under home', () => {
-    expect(extraRoots('/home/u', ['/home/u/w/a', '/mnt/c/dev/ledge', '/mnt/c/dev/notes', '/srv/app/', '/home/u'])).toEqual(['/mnt/c/dev', '/srv']);
+    expect(extraRoots('/home/u', ['/home/u/w/a', '/mnt/c/dev/ledge', '/mnt/c/dev/notes', '/srv/app/', '/home/u'])).toEqual(native(['/mnt/c/dev', '/srv']));
   });
   it('a folder whose parent is the filesystem root stands for itself; the root itself is never walked', () => {
-    expect(extraRoots('/home/u', ['/opt', '/'])).toEqual(['/opt']);
+    expect(extraRoots('/home/u', ['/opt', '/'])).toEqual(native(['/opt']));
   });
   it('a sibling of home whose name starts like it is not under home', () => {
-    expect(extraRoots('/home/u', ['/home/u2/x'])).toEqual(['/home/u2']);
+    expect(extraRoots('/home/u', ['/home/u2/x'])).toEqual(native(['/home/u2']));
   });
 });

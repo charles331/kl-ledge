@@ -14,6 +14,7 @@ import { realProcesses } from '../src/daemon/processes.js';
 import type { Tmux } from '../src/tmux.js';
 import { until } from './helpers.js';
 import { History } from '../src/daemon/history.js';
+import { linuxOnlySuite } from './platform.js';
 
 // Through the daemon (spec 2026-12-01 rattacher): the hook's `where` kept, a pane adopted, its agent stopped by its process.
 let history: History; let store: Store; let srv: Awaited<ReturnType<typeof startServer>>; let agent: ChildProcess; let where: AgentWhere;
@@ -39,7 +40,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { agent.kill('SIGKILL'); await srv.close(); });
 
-describe('« Rattacher à Ledge » through the daemon', () => {
+linuxOnlySuite('tmux')('« Rattacher à Ledge » through the daemon', () => {
   it('a hook says where its agent runs; a launched or seat agent\'s does not', async () => {
     await runHook('Stop', JSON.stringify({ session_id: 'rex-1', cwd: '/w/review' }), { port: srv.port, where: () => where });
     await until(() => !!store.get('rex-1'));

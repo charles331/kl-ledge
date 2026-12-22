@@ -5,6 +5,10 @@ import { Store } from '../src/daemon/store.js';
 import { findBrowsers, type ProcFs } from '../src/daemon/browser/proc.js';
 import { CDP_ALLOWED, CdpRefused, connectCdp, type Cdp, type CdpEvent } from '../src/daemon/browser/cdp.js';
 import { createBrowserLive } from '../src/daemon/browser/live.js';
+import { join } from 'node:path';
+
+/** The browser's port file as the code reads it (`join`: `\` on Windows). */
+const portFile = (profile: string) => join(profile, 'DevToolsActivePort');
 
 // ---- a process table: a pane, the agent under it, its browsers
 
@@ -39,7 +43,7 @@ describe('findBrowsers: the agent\'s Chrome under its pane', () => {
   });
 
   it('with a port as well (« Activer le direct »): its endpoint, from DevToolsActivePort', async () => {
-    const fs = procOf(claudeTree(['--remote-debugging-port=0', '--remote-debugging-pipe']), { [`${PLAYWRIGHT_PROFILE}/DevToolsActivePort`]: '40712\n/devtools/browser/b4b49a0c-0bc1-4521-ae96-65a1a7e1b832\n' });
+    const fs = procOf(claudeTree(['--remote-debugging-port=0', '--remote-debugging-pipe']), { [portFile(PLAYWRIGHT_PROFILE)]: '40712\n/devtools/browser/b4b49a0c-0bc1-4521-ae96-65a1a7e1b832\n' });
     expect(await findBrowsers(100, fs)).toEqual([{ pid: 104, userDataDir: PLAYWRIGHT_PROFILE, pipeOnly: false, port: 40712, path: '/devtools/browser/b4b49a0c-0bc1-4521-ae96-65a1a7e1b832' }]);
   });
 
@@ -51,10 +55,10 @@ describe('findBrowsers: the agent\'s Chrome under its pane', () => {
       203: { ppid: 202, args: ['bun', 'cli.js', '__omp_worker_daemon_broker'] },
       204: { ppid: 203, args: ['/usr/bin/google-chrome-stable', '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${OMP_PROFILE}`] }
     };
-    expect(await findBrowsers(200, procOf(procs, { [`${OMP_PROFILE}/DevToolsActivePort`]: '41556\n/devtools/browser/7d591d76\n' })))
+    expect(await findBrowsers(200, procOf(procs, { [portFile(OMP_PROFILE)]: '41556\n/devtools/browser/7d591d76\n' })))
       .toEqual([{ pid: 204, userDataDir: OMP_PROFILE, pipeOnly: false, port: 41556, path: '/devtools/browser/7d591d76' }]);
     for (const bad of ['41556\n/json/version\n', '99999\n/devtools/browser/x\n', 'x\n/devtools/browser/x\n', '41556\n/devtools/browser/../../x\n'])
-      expect((await findBrowsers(200, procOf(procs, { [`${OMP_PROFILE}/DevToolsActivePort`]: bad })))[0]).not.toHaveProperty('port');
+      expect((await findBrowsers(200, procOf(procs, { [portFile(OMP_PROFILE)]: bad })))[0]).not.toHaveProperty('port');
   });
 
   it('Chrome\'s rewritten title (its arguments in one string): read the same', async () => {
@@ -62,7 +66,7 @@ describe('findBrowsers: the agent\'s Chrome under its pane', () => {
     const pipe = `/opt/google/chrome/chrome --user-data-dir=${PLAYWRIGHT_PROFILE} --remote-debugging-pipe about:blank`;
     const fs = procOf({ 1: { ppid: 0, args: ['init'] }, 300: { ppid: 1, args: ['bash'] }, 301: { ppid: 300, args: [one] }, 302: { ppid: 300, args: [pipe] },
       303: { ppid: 301, args: [`/opt/google/chrome/chrome --type=renderer --user-data-dir=${OMP_PROFILE} --remote-debugging-port=0`] } },
-    { [`${OMP_PROFILE}/DevToolsActivePort`]: '41730\n/devtools/browser/feddcf35\n' });
+    { [portFile(OMP_PROFILE)]: '41730\n/devtools/browser/feddcf35\n' });
     expect(await findBrowsers(300, fs)).toEqual(expect.arrayContaining([
       { pid: 301, userDataDir: OMP_PROFILE, pipeOnly: false, port: 41730, path: '/devtools/browser/feddcf35' },
       { pid: 302, userDataDir: PLAYWRIGHT_PROFILE, pipeOnly: true }]));
@@ -204,7 +208,7 @@ describe('createBrowserLive: the agent\'s browser, followed', () => {
 
   it('Claude with the port: live on its tab, an image kept after the agent\'s actions (grouped, at most one per 5 s), closed with it', async () => {
     store.upsert(session());
-    const fs = procOf(claudeTree(['--remote-debugging-port=0', '--remote-debugging-pipe']), { [`${PLAYWRIGHT_PROFILE}/DevToolsActivePort`]: '40712\n/devtools/browser/b4b4\n' });
+    const fs = procOf(claudeTree(['--remote-debugging-port=0', '--remote-debugging-pipe']), { [portFile(PLAYWRIGHT_PROFILE)]: '40712\n/devtools/browser/b4b4\n' });
     const b = fakeBrowser([{ id: 'T1', url: 'about:blank', title: 'about:blank' }]);
     const { svc, connected } = service(fs, b);
     await svc.tick();
@@ -244,7 +248,7 @@ describe('createBrowserLive: the agent\'s browser, followed', () => {
   it('an OMP seat: its browser open with no tab is nothing; a tab makes it live, its last tab closed is « tabs », the seat stopping is « stopped »', async () => {
     store.upsert(session({ id: 'mia', name: 'Mia', tool: 'omp', tmuxSession: 'design-maquettiste@dev-omp', source: 'rig', rig: { seat: 'design-maquettiste@dev-omp', name: 'dev-omp' } }));
     const fs = procOf({ 200: { ppid: 1, args: ['bash'] }, 201: { ppid: 200, args: ['/usr/bin/google-chrome-stable', '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${OMP_PROFILE}`] } },
-      { [`${OMP_PROFILE}/DevToolsActivePort`]: '41556\n/devtools/browser/7d59\n' });
+      { [portFile(OMP_PROFILE)]: '41556\n/devtools/browser/7d59\n' });
     const b = fakeBrowser([]);
     const { svc } = service(fs, b, { 'design-maquettiste@dev-omp': 200 });
     await svc.tick();
@@ -287,7 +291,7 @@ describe('createBrowserLive: the agent\'s browser, followed', () => {
 
   it('a port file left by an earlier browser: no connection, no state, tried again later', async () => {
     store.upsert(session());
-    const fs = procOf(claudeTree(['--remote-debugging-port=0']), { [`${PLAYWRIGHT_PROFILE}/DevToolsActivePort`]: '40712\n/devtools/browser/old\n' });
+    const fs = procOf(claudeTree(['--remote-debugging-port=0']), { [portFile(PLAYWRIGHT_PROFILE)]: '40712\n/devtools/browser/old\n' });
     const { svc, connected } = service(fs);
     await svc.tick(); await svc.tick();
     expect(connected).toHaveLength(2);
@@ -297,7 +301,7 @@ describe('createBrowserLive: the agent\'s browser, followed', () => {
 
   it('a connection that opens but cannot start following is let go and tried again', async () => {
     store.upsert(session());
-    const fs = procOf(claudeTree(['--remote-debugging-port=0']), { [`${PLAYWRIGHT_PROFILE}/DevToolsActivePort`]: '40712\n/devtools/browser/b\n' });
+    const fs = procOf(claudeTree(['--remote-debugging-port=0']), { [portFile(PLAYWRIGHT_PROFILE)]: '40712\n/devtools/browser/b\n' });
     const broken = fakeBrowser([{ id: 'T1', url: 'http://localhost/a', title: 'A' }]);
     const call = broken.cdp.call.bind(broken.cdp);
     broken.cdp.call = async (m, p, sid) => { if (m === 'Target.setDiscoverTargets') throw new Error('CDP Target.setDiscoverTargets timed out'); return call(m, p, sid); };
@@ -320,7 +324,7 @@ describe('createBrowserLive: the agent\'s browser, followed', () => {
 
   it('a session forgotten by Ledge takes its browser state with it', async () => {
     store.upsert(session());
-    const fs = procOf(claudeTree(['--remote-debugging-port=0']), { [`${PLAYWRIGHT_PROFILE}/DevToolsActivePort`]: '40712\n/devtools/browser/b\n' });
+    const fs = procOf(claudeTree(['--remote-debugging-port=0']), { [portFile(PLAYWRIGHT_PROFILE)]: '40712\n/devtools/browser/b\n' });
     const b = fakeBrowser([{ id: 'T1', url: 'http://localhost/a', title: 'A' }]);
     const { svc } = service(fs, b);
     await svc.tick();
@@ -334,7 +338,7 @@ describe('createBrowserLive: the agent\'s browser, followed', () => {
   describe('watching', () => {
     async function liveOtto() {
       store.upsert(session());
-      const fs = procOf(claudeTree(['--remote-debugging-port=0']), { [`${PLAYWRIGHT_PROFILE}/DevToolsActivePort`]: '40712\n/devtools/browser/b\n' });
+      const fs = procOf(claudeTree(['--remote-debugging-port=0']), { [portFile(PLAYWRIGHT_PROFILE)]: '40712\n/devtools/browser/b\n' });
       const b = fakeBrowser([{ id: 'T1', url: 'http://localhost/a', title: 'A' }]);
       const { svc } = service(fs, b);
       await svc.tick();
@@ -419,7 +423,7 @@ describe('createBrowserLive: the agent\'s browser, followed', () => {
 
     it('each image says its page: two tabs on one address differ, a late frame of the tab left keeps its own page', async () => {
       store.upsert(session());
-      const fs = procOf(claudeTree(['--remote-debugging-port=0']), { [`${PLAYWRIGHT_PROFILE}/DevToolsActivePort`]: '40712\n/devtools/browser/b\n' });
+      const fs = procOf(claudeTree(['--remote-debugging-port=0']), { [portFile(PLAYWRIGHT_PROFILE)]: '40712\n/devtools/browser/b\n' });
       const b = fakeBrowser([{ id: 'T1', url: 'http://localhost/a', title: 'A' }]);
       const { svc } = service(fs, b);
       await svc.tick();

@@ -11,6 +11,7 @@ import { realTmux } from '../src/tmux.js';
 import { ensureLedgeDir } from '../src/paths.js';
 import { connect } from '../src/client.js';
 import { createSession } from '../src/cli/launch.js';
+import { linuxOnlySuite } from './platform.js';
 
 const agent = fileURLToPath(new URL('./fake-agent.mjs', import.meta.url));
 const socket = `ledge-e2e-${process.pid}-${Date.now()}`;
@@ -24,7 +25,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { poller.stop(); await srv.close(); await killTestServer(socket); });
 
-describe('end to end with a fake Claude Code', () => {
+linuxOnlySuite('tmux')('end to end with a fake Claude Code', () => {
   it('tracks a permission, approves it from the client, sees the agent continue and exit', async () => {
     const client = await connect({ port: srv.port }); await client.next('snapshot');
     const s = await createSession({ tool: 'claude', args: [], command: ['node', agent, 'permission', 'npm test', 'work', '1500', 'exit', '0'], cwd: '/tmp', tmux, client });

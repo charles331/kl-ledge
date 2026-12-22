@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod editor;
+mod native;
 mod notch;
 mod popout;
 mod pty;
@@ -74,8 +75,16 @@ fn open_url(url: String) -> Result<(), String> {
 }
 
 /// The daemon's token, read from WSL: `{ kind: "token", token }`, `{ kind: "absent", user?, distro? }` or `{ kind: "unavailable" }`.
+/// In native mode, read from the daemon's folder on this PC, with no `user` or `distro`.
 #[tauri::command]
-async fn daemon_token() -> serde_json::Value {
+async fn daemon_token(n: tauri::State<'_, native::Native>) -> Result<serde_json::Value, ()> {
+    if n.is_native() {
+        return Ok(native::token(&n));
+    }
+    Ok(wsl_token().await)
+}
+
+async fn wsl_token() -> serde_json::Value {
     use ledge_native::daemon_token::{read, TokenRead};
     match tauri::async_runtime::spawn_blocking(|| read(std::time::Duration::from_secs(5))).await {
         Ok(TokenRead::Token(token)) => serde_json::json!({ "kind": "token", "token": token }),
@@ -295,6 +304,8 @@ fn main() {
             }
         }))
         .manage(PendingOpen::default())
+        // Windows without WSL or with it: decided once, before any window asks.
+        .manage(native::Native::detect())
         .manage(popout::HiddenWithMain::default())
         // Visibility is the launch's choice (setup below); decorations come from tauri.conf.json.
         // Restoring old native decorations would bring back Windows' title bar over our own.
@@ -325,6 +336,9 @@ fn main() {
             open_terminal,
             open_url,
             daemon_token,
+            native::native_info,
+            native::native_daemon_state,
+            native::native_daemon_restart,
             get_autostart,
             set_autostart,
             set_tray_labels,
@@ -378,14 +392,24 @@ fn main() {
             tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
                 .on_new_window(move |url, features| popout::on_new_window(&handle, url, features))
                 .build()?;
-            // WSL stops once no `wsl.exe` holds it: Ledge holds one from login until it quits, so the daemon stays reachable.
-            // After the single-instance plugin, so a second launch never starts a second one.
-            ledge_native::wsl_keepalive::start();
+            let native_mode = app.state::<native::Native>().is_native();
+            if native_mode {
+                // Windows without WSL: Desktop keeps the daemon running on this PC (mockup ledge-windows-native §3).
+                // After the single-instance plugin, so a second launch never starts a second supervisor.
+                native::start(app.handle());
+            } else {
+                // WSL stops once no `wsl.exe` holds it: Ledge holds one from login until it quits, so the daemon stays
+                // reachable. After the single-instance plugin, so a second launch never starts a second one.
+                ledge_native::wsl_keepalive::start();
+            }
             build_tray(app)?;
             // Nothing is loaded and no device opened until the page turns dictation on.
             app.manage(voice::VoiceState::new(app.handle().clone()));
-            // Before the tray-only check: the notch shows even when the login item starts us minimized.
-            notch::setup(app)?;
+            // Before the tray-only check: the notch shows even when the login item starts us minimized. Not in native
+            // mode: the island is absent there this round (mockup ledge-windows-native §7).
+            if !native_mode {
+                notch::setup(app)?;
+            }
             default_autostart(app);
             // Ledge Desktop's own updates, driven from Rust (update.rs): the views only read the state and send check/install.
             update::start(app.handle());

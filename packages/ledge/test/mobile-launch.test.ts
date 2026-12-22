@@ -10,6 +10,7 @@ import { createPhoneGateway, PhoneLaunchRefused } from '../src/mobile/gateway.js
 import { phoneLaunch } from '../src/mobile/launch.js';
 import { softAuthenticator } from './mobile-soft-authenticator.js';
 import { flush, setup, stopAll } from './helpers/gateway.js';
+import { linuxOnly } from './platform.js';
 
 afterEach(stopAll);
 
@@ -240,7 +241,7 @@ describe('the PC side of a phone launch (phoneLaunch)', () => {
     expect(calls).toEqual(['sonnet', 'opus', undefined, 'gpt-9']);
   });
 
-  it('a folder that is a link to the home folder or the root is refused as they are, first folder or added one', async () => {
+  linuxOnly('hidden-in-native')('a folder that is a link to the home folder or the root is refused as they are, first folder or added one', async () => {
     const h = realpathSync(mkdtempSync(join(tmpdir(), 'ledge-phone-launch-link-')));
     const api = join(h, 'code', 'api'); mkdirSync(api, { recursive: true });
     const toHome = join(h, 'code', 'home'); symlinkSync(h, toHome);

@@ -1,5 +1,7 @@
 /** Desktop's copy lives one language per file (fr.ts, the source of truth, and en.ts), each in a chunk of its own: the
  *  main bundle carries neither. The entry point loads the chosen language and French before the first render. */
+import { isNative } from '../native/state';
+
 export type Messages = typeof import('./fr').fr;
 export type Lang = 'fr' | 'en';
 export const LANGS: readonly Lang[] = ['fr', 'en'];
@@ -32,6 +34,29 @@ export function messagesLoaded(lang: Lang): Messages | undefined {
 const table = (lang: Lang): Messages => {
   const m = loaded[lang] ?? loaded.fr;
   if (!m) throw new Error(`desktop: no strings loaded for « ${lang} » nor French; await loadMessages before rendering`);
-  return m;
+  return isNative() ? onWindows(m) : m;
 };
+
+const windowsTables = new WeakMap<Messages, Messages>();
+/** A language's strings on Windows without WSL: what names WSL (SSH from WSL, ~/.ssh/config in WSL, the « wsl » terminal tag)
+ *  names this PC instead (docs/mockups/ledge-windows-native.md §6). Built once per table. */
+export function onWindows(m: Messages): Messages {
+  const done = windowsTables.get(m);
+  if (done) return done;
+  const w = m.native.wording, mm = m.settings.machines, term = m.session.terminal;
+  const out: Messages = {
+    ...m,
+    settings: { ...m.settings, machines: {
+      ...mm, noteLead: w.noteLead, localKind: w.localKind, aliasHint: w.aliasHint,
+      checklist: [w.aliasWorks, ...mm.checklist.slice(1)],
+      problem: { ...mm.problem, alias: w.alias, key: w.key, hostKey: w.hostKey }
+    } },
+    session: { ...m.session, terminal: {
+      ...term, local: w.terminal,
+      shellTarget: (host?: string, shell?: string) => `${host ? `ssh ${host}` : w.terminal}${shell ? ` · ${shell}` : ''}`
+    } }
+  };
+  windowsTables.set(m, out);
+  return out;
+}
 export const MESSAGES: Record<Lang, Messages> = { get fr() { return table('fr'); }, get en() { return table('en'); } };

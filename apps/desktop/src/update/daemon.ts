@@ -3,6 +3,7 @@ import type { Fleet, MachineState } from '@ledge/fleet';
 import { SEMVER, type UpdateFailure } from '@ledge/protocol';
 import { compareVersions } from '@ledge/ui/semver';
 import type { UpdateSnapshot } from './store';
+import { onWindows } from '../native/agents';
 
 export type DaemonOffer = 'none' | 'offer' | 'manual';
 /** What About offers for a machine's daemon (decision 2): nothing when it is up to date or unknown; the button for an npm
@@ -10,6 +11,8 @@ export type DaemonOffer = 'none' | 'offer' | 'manual';
 export function daemonOffer(local: MachineState | undefined, target: string | null): DaemonOffer {
   const d = local?.daemon;
   if (!d || !target || !SEMVER.test(target) || !SEMVER.test(d.version) || compareVersions(d.version, target) >= 0) return 'none';
+  // Native Windows: Ledge Desktop carries this PC's Ledge and updates it with itself; no npm or systemd command applies.
+  if (onWindows(d)) return 'none';
   return d.install === 'npm' && d.systemd ? 'offer' : 'manual';
 }
 /** The daemon follows Desktop: the release on offer, else the running app (the same lockstep version, spec §11). */

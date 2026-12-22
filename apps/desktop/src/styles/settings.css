@@ -474,3 +474,8 @@ input[type=color]{width:34px;height:32px;padding:2px;border-radius:var(--radius-
 .set-check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--foreground);cursor:pointer}
 .set-check>input{flex:none}
 .set-check:has(input:disabled){opacity:.5;cursor:default}
+
+/* Windows without WSL: the Agents card (docs/mockups/ledge-windows-native.md §4). */
+.native-agent{display:inline-flex;align-items:center;gap:8px}
+.native-agent-failed{flex-direction:column;gap:6px}
+.native-agent-failed pre{margin:0;font:11px/16px 'Geist Mono',monospace;white-space:pre-wrap;overflow-wrap:anywhere}

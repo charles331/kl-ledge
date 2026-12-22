@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SCRIPTS, withIntegration } from '../src/term/shellIntegration.js';
 import { bornShell } from '../src/term/shell.js';
+import { isWindows } from './platform.js';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'ledge-si-'));
 const marks = (out: string) => [...out.matchAll(/\x1b\]633;([^\x07]*)\x07/g)].map(m => m[1]!);
@@ -84,7 +85,8 @@ describe('#299: the scripts, run', () => {
     return r.stdout + r.stderr;
   };
 
-  it.runIf(has('bash'))('bash: a real login shell, the person\'s files read, their prompt kept, each command marked and signed', () => {
+  // Git Bash on Windows reports its own /tmp/… path, not the folder's native one: this pins a POSIX login shell.
+  it.runIf(has('bash') && !isWindows)('bash: a real login shell, the person\'s files read, their prompt kept, each command marked and signed', () => {
     const d = dir(); const home = dir();
     mkdirSync(join(home, 'my dir'));
     writeFileSync(join(home, '.bash_profile'), 'shopt -q login_shell && echo LOGIN-SHELL || echo NOT-LOGIN-SHELL\n[ -r ~/.bashrc ] && . ~/.bashrc\n');

@@ -8,6 +8,7 @@ import { envDir, envLoaderCommand, envScript, procEnv, realTmux, run, systemdAva
 import { agentEnv, agentIdArgs, spawnSession, unsetFor } from '../src/spawn.js';
 import { presentedKey, sessionKey, sessionKeyFile, SESSION_KEY_FILE_VAR, SESSION_KEY_VAR } from '../src/auth.js';
 import { killTestServer, until } from './helpers.js';
+import { isWindows, linuxOnly, linuxOnlySuite } from './platform.js';
 
 /** A value that must never show on a command line: fake, so a leak in a failing test exposes nothing. */
 const CANARY = 'leak-canary';
@@ -30,7 +31,8 @@ function recorder(fail = false): { calls: Call[]; exec: typeof runFile } {
   return { calls, exec };
 }
 
-describe('the environment never reaches a command line', () => {
+// The env file and its /bin/sh loader belong to tmux panes; ConPTY panes take the environment straight from the spawn.
+linuxOnlySuite('tmux')('the environment never reaches a command line', () => {
   it('tmux and systemd-run get no KEY=VALUE: the values wait in a file only the user reads', async () => {
     const { calls, exec } = recorder();
     const tmux = realTmux('ledge-x', { scope: async () => true, runFile: exec });
@@ -93,7 +95,7 @@ describe('a Codex session names its key by a file, never on its command line', (
     await spawnSession({ tool: 'codex', args: [], cwd: '/tmp', tmux, id: 'cd34', taken: { names: [], ids: [] }, env: { PATH: '/usr/bin' } });
     expect(created[0]!.command.join(' ')).not.toContain(key);
     expect(readFileSync(sessionKeyFile('cd34'), 'utf8').trim()).toBe(key);
-    expect(statSync(sessionKeyFile('cd34')).mode & 0o777).toBe(0o600);
+    if (!isWindows) expect(statSync(sessionKeyFile('cd34')).mode & 0o777).toBe(0o600);
   });
 
   it('presentedKey: the file first (a shared Codex daemon holds another session\'s key), else the environment', () => {
@@ -108,7 +110,7 @@ describe('a Codex session names its key by a file, never on its command line', (
     expect(agentEnv({ [SESSION_KEY_FILE_VAR]: '/x/keys/cd34', LEDGE_CODEX_HOOK_SESSION: 'cd34', HOME: '/h' }, {})).toEqual({ HOME: '/h' });
   });
 
-  it('nor its pane from a tmux server a Codex shell started: the loader unsets them', () => {
+  linuxOnly('tmux')('nor its pane from a tmux server a Codex shell started: the loader unsets them', () => {
     // review-qa: the server's global environment reaches the pane; envScript only adds, so these must be unset.
     const env = agentEnv({ HOME: '/h' }, { LEDGE_SESSION: 'ef56', [SESSION_KEY_VAR]: 'd'.repeat(64) });
     const file = join(mkdtempSync(join(tmpdir(), 'ledge-env-')), 'e');

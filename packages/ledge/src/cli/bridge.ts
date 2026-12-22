@@ -1,6 +1,7 @@
+import { ledgePort } from '../port.js';
 import type { Readable, Writable } from 'node:stream';
 import WebSocket from 'ws';
-import { PROTOCOL_PORT, PeerFrameSchema, isBrowserMessage, parseClientMessage, parseServerMessage, withoutBrowserLive, type ClientMessage, type PeerFrame, type ServerMessage } from '@ledge/protocol';
+import { PeerFrameSchema, isBrowserMessage, parseClientMessage, parseServerMessage, withoutBrowserLive, type ClientMessage, type PeerFrame, type ServerMessage } from '@ledge/protocol';
 import { readDaemonToken } from '../auth.js';
 import { MAX_FRAME, readFrames } from '../transport/frames.js';
 import { dropLogger, frameType, unknownRequest } from '../transport/unparsed.js';
@@ -16,7 +17,7 @@ function bearerHeaders(): Record<string, string> {
 export function bridge(opts: { input?: Readable; output?: Writable; port?: number; log?: (line: string) => void } = {}): Promise<void> {
   const input = opts.input ?? process.stdin, output = opts.output ?? process.stdout;
   const dropped = dropLogger(opts.log ?? (line => { process.stderr.write(`${line}\n`); }), 'ledge bridge');
-  const ws = new WebSocket(`ws://127.0.0.1:${opts.port ?? PROTOCOL_PORT}`, { maxPayload: MAX_FRAME, handshakeTimeout: 10_000, headers: bearerHeaders() });
+  const ws = new WebSocket(`ws://127.0.0.1:${opts.port ?? ledgePort()}`, { maxPayload: MAX_FRAME, handshakeTimeout: 10_000, headers: bearerHeaders() });
   return new Promise((resolve, reject) => {
     let settled = false, off = () => {};
     const finish = (error?: Error) => {
@@ -37,7 +38,7 @@ export function bridge(opts: { input?: Readable; output?: Writable; port?: numbe
         try { msg = parseClientMessage(raw); } catch (e) { return refuse(raw, e); }
         // The machines list and the island settings are private to their host (spec §5.2): a front's set never reaches this daemon
         // through the bridge. Its projects are not (#185): another machine's front edits them here, through `projects.set`.
-        if (msg.type === 'machines.set' || msg.type === 'island.set') return;
+        if (msg.type === 'machines.set' || msg.type === 'island.set' || msg.type === 'daemon.stop') return;
         // Nor may a peer watch this machine's browsers or change its Playwright config.
         if (isBrowserMessage(msg.type)) return;
         if (ws.bufferedAmount > MAX_FRAME) throw new Error('Ledge bridge is overloaded');
@@ -76,7 +77,7 @@ const refused = (reason: 'daemon-old' | 'daemon-down'): PeerFrame => ({ type: 'p
 export function peerBridge(opts: { input?: Readable; output?: Writable; port?: number; log?: (line: string) => void } = {}): Promise<void> {
   const input = opts.input ?? process.stdin, output = opts.output ?? process.stdout;
   const log = opts.log ?? (line => { process.stderr.write(`${line}\n`); });
-  const ws = new WebSocket(`ws://127.0.0.1:${opts.port ?? PROTOCOL_PORT}/peer`, { maxPayload: MAX_FRAME, handshakeTimeout: 10_000, headers: bearerHeaders() });
+  const ws = new WebSocket(`ws://127.0.0.1:${opts.port ?? ledgePort()}/peer`, { maxPayload: MAX_FRAME, handshakeTimeout: 10_000, headers: bearerHeaders() });
   return new Promise((resolve, reject) => {
     let settled = false, opened = false, off = () => {};
     const write = (f: PeerFrame) => { if (!output.write(`${JSON.stringify(f)}\n`)) ws.pause(); };

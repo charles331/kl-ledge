@@ -29,6 +29,8 @@ import { DictationNotice } from '../voice/DictationNotice';
 import { DictationTail } from '../voice/DictationTail';
 import { useDictation } from '../voice/useDictation';
 import { openMicPrivacy } from '../tauri/bridge';
+import { AGENT_NAMES, missingOnThisPc, npmOnly, toolsFor, useLocalAgents } from '../native/agents';
+import { isNative } from '../native/state';
 
 export type LaunchWhere = 'active' | 'right';
 
@@ -72,6 +74,8 @@ export function LaunchModal(p: {
   onNewProject(): void; onCancel(): void;
   /** Opens Settings › Dictée, where the mic of the first message leads while dictation is off or its model missing. */
   onDictationSettings(): void;
+  /** Opens Réglages › Général, where this PC's Agents card installs a missing agent (Windows without WSL). */
+  onAgentsSettings?(): void;
 }): JSX.Element {
   const { t, lang } = useI18n();
   const m = t.launch.modal;
@@ -110,6 +114,11 @@ export function LaunchModal(p: {
   const models = useModels(p.client, online ? form.machine : null, form.tool);
   const outdated = models.error === 'outdated';
   const unavailable = ompBlocked(form, online, models, chosen?.daemon);
+  // A Windows daemon launches Claude Code and Codex only; on this PC without WSL, one that is not installed is said, and its
+  // launch waits for the Agents card (docs/mockups/ledge-windows-native.md §5).
+  const tools = useMemo(() => toolsFor(TOOLS, chosen?.daemon), [chosen?.daemon]);
+  const localAgents = useLocalAgents(p.client, isNative() && form.machine === 'local' && !!chosen?.daemon?.agents);
+  const notHere = isNative() && form.machine === 'local' ? missingOnThisPc(localAgents, form.tool) : null;
   const approvable = chosen?.daemon?.ompApproval === true;
   const memo = loadPick(form.project, form.tool);
   const remembered = !!memo?.remembered && memo.model === form.model && memo.effort === form.effort;
@@ -128,6 +137,10 @@ export function LaunchModal(p: {
   }, [infos, projects]);
 
   const missing = missingOf(form, machines);
+  // An agent the chosen machine does not launch (a Windows daemon, a remembered Cursor Agent) gives way to Claude Code.
+  useEffect(() => {
+    if (!tools.includes(form.tool)) setForm(f => withTool(f, 'claude', loadPick(f.project, 'claude')));
+  }, [tools, form.tool]);
   // The name Ledge would give (the field's placeholder, and what an empty or switched-off field leaves to the daemon).
   const auto = previewOf({ ...form, name: '' }, p.sessions, p.projectIdOf).name;
   // The name typed in the title, as the session will carry it; checked against the live sessions of the chosen machine,
@@ -146,7 +159,7 @@ export function LaunchModal(p: {
   const launching = p.launch.status === 'launching';
   const submit = () => {
     setTried(true);
-    if (refused || missing || launching || !project || unavailable) return;
+    if (refused || missing || launching || !project || unavailable || notHere) return;
     // No name (none typed, or nothing left once cleaned): the daemon picks the first free one, so two launches never race for it.
     const { name: _auto, ...msg } = sentMessage(form, project.id, auto, { outdated, approvable });
     // Ledge's own pick left as it is goes unsent too: the daemon chooses again at launch, so two launches never race for it.
@@ -238,7 +251,7 @@ export function LaunchModal(p: {
         <span className="launch-modal-lbl" id={lbl('agent')}>{m.agent}</span>
         <div>
           <div className="launch-modal-agents" role="group" aria-labelledby={lbl('agent')}>
-            {TOOLS.map(tool => (
+            {tools.map(tool => (
               <button type="button" key={tool} className={cls('launch-modal-agent', form.tool === tool && 'on')} aria-pressed={form.tool === tool}
                 onClick={() => { if (tool !== form.tool) setForm(f => withTool(f, tool, loadPick(f.project, tool))); }}>
                 <span className="an"><span aria-hidden="true"><ProviderLogo provider={providerOf(tool)} size={16} /></span><span>{t.launch.tools[tool][0]}</span></span>
@@ -247,6 +260,7 @@ export function LaunchModal(p: {
               </button>
             ))}
           </div>
+          {notHere && <p className="launch-modal-alert" role="alert">{(npmOnly(localAgents.status?.[notHere]) ? t.native.launch.npm : t.native.launch.missing)(AGENT_NAMES[notHere])} <button type="button" className="launch-modal-install" onClick={() => p.onAgentsSettings?.()}>{t.native.launch.goInstall}</button></p>}
           {unavailable !== null && <p className="launch-modal-alert" role="alert">{form.tool === 'agy' ? (unavailable === 'outdated' ? t.launch.agyOutdated : t.launch.agyUnavailable(unavailable)) : unavailable === 'outdated' ? t.launch.ompOutdated : t.launch.ompUnavailable(unavailable)}</p>}
         </div>
 
@@ -298,7 +312,7 @@ export function LaunchModal(p: {
 
         <span />
         <div className="launch-modal-go">
-          <Button variant="primary" type="submit" aria-disabled={refused || !!missing || launching || unavailable !== null}>
+          <Button variant="primary" type="submit" aria-disabled={refused || !!missing || launching || unavailable !== null || notHere !== null}>
             {launching ? t.launch.launching : m.launch}<Kbd accent>{m.launchKeys}</Kbd>
           </Button>
           <Button variant="outline" type="button" onClick={p.onCancel}>{m.cancel}</Button>

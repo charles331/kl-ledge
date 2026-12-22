@@ -155,7 +155,8 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
         </div>
       </div>
       </div>
-      {shown && <Drawer key={shown.id} client={client} machine={machine} card={shown} cards={all} asks={asks} laneTitle={titleOf(shown.mission ?? null)} answer={answer} onOpen={setOpen} onClose={() => setOpen(null)} />}
+      {shown && <Drawer key={shown.id} client={client} machine={machine} card={shown} cards={all} asks={asks} laneTitle={titleOf(shown.mission ?? null)} answer={answer} onOpen={setOpen} onClose={() => setOpen(null)}
+        sessionOf={seat => sessionOfSeat(sessions, seat, machine)?.id} onOpenSession={id => dispatch({ type: 'open', id })} />}
       {asking && <NewRequest client={client} machine={machine} machineLabel={label} coordinator={coordinator?.seat ?? null} missions={missions} seats={runningSeats(state)} onClose={() => setAsking(false)} />}
     </div>
   );

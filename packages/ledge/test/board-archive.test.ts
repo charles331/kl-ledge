@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isWindows } from './platform.js';
 import { ARCHIVE_AFTER_MS, DEFAULT_ARCHIVE_AFTER_MS } from '@ledge/protocol';
 import { isArchiveAfter, readArchiveAfter, writeArchiveAfter } from '../src/daemon/boardArchive.js';
 
@@ -21,7 +22,7 @@ describe('the « Livré » delay on disk', () => {
     await writeArchiveAfter(f, 604_800_000);
     expect(readArchiveAfter(f)).toBe(604_800_000);
     expect(JSON.parse(readFileSync(f, 'utf8'))).toEqual({ archiveAfterMs: 604_800_000 });
-    expect(statSync(f).mode & 0o777).toBe(0o600);
+    if (!isWindows) expect(statSync(f).mode & 0o777).toBe(0o600);
   });
 
   it('no file, a file not JSON, or a value not offered: 1 day', async () => {

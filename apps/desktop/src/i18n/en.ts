@@ -319,6 +319,49 @@ export const en: Messages = {
     and: ' and ', alertAt: (p: number) => `Alert at ${p} %`, settings: 'Settings', open: (h: string) => `${h} limits: detail`
   },
   foot: { sessions: 'Local and SSH sessions', islandOn: 'Island active', islandOff: 'Island hidden', islandTitle: 'Island settings' },
+  native: {
+    start: {
+      title: 'Ledge is starting on this PC',
+      body: 'On first launch, Ledge Desktop sets up Ledge, Node and Git in your user folder. This can take a minute.'
+    },
+    down: {
+      title: 'Ledge stopped on this PC',
+      body: (s: number) => `Ledge Desktop restarts it in ${s} s. Your sessions keep running: they do not depend on it.`,
+      now: 'Restart now',
+      log: 'The details are in the log:'
+    },
+    restarted: 'Ledge restarted on this PC. Your sessions kept running.',
+    agents: {
+      title: 'Agents',
+      hint: 'Claude Code and Codex on this PC, installed in your account, without admin rights.',
+      found: (v: string) => `Installed · ${v}`,
+      notInstalled: 'Not installed',
+      install: 'Install',
+      installing: 'Installing…',
+      installed: (n: string) => `${n} is installed. On first launch, sign in from the session’s terminal.`,
+      failed: (n: string, code: number) => `Installing ${n} failed (code ${code}).`,
+      manual: 'To install it yourself, run in PowerShell:',
+      retry: 'Try again',
+      npmTag: 'npm version',
+      npm: (n: string) => `Ledge cannot launch the ${n} installed with npm. « Install » adds the official version, leaving npm’s in place.`
+    },
+    launch: {
+      missing: (n: string) => `${n} is not installed on this PC.`,
+      goInstall: 'Install it',
+      npm: (n: string) => `Ledge cannot launch the ${n} installed with npm.`
+    },
+    machine: 'This PC',
+    wording: {
+      noteLead: 'Ledge reaches your servers over SSH, from this PC. ',
+      localKind: 'Local · Windows',
+      aliasHint: 'Name of a Host block in %USERPROFILE%\\.ssh\\config.',
+      aliasWorks: 'The alias works from this PC, without a password.',
+      alias: 'Alias not found. Add a Host block for this alias to %USERPROFILE%\\.ssh\\config.',
+      key: 'The SSH key is refused. Check IdentityFile for this alias in %USERPROFILE%\\.ssh\\config.',
+      hostKey: 'The server’s host key is not approved yet. Connect once from this PC with ssh and this alias.',
+      terminal: 'windows'
+    }
+  },
   daemonNotFound: {
     root: {
       title: 'Ledge Desktop opens WSL as root',
@@ -1869,6 +1912,18 @@ export const en: Messages = {
         defaultPerson: 'ledge · default person',
         coordinator: 'coordinator', handling: (n: number) => `dispatching ${n} ${n > 1 ? 'requests' : 'request'}`, coordinatorName: 'Ledge',
         write: 'Write to Ledge', hideDelivered: 'Hide delivered', newRequest: '+ New request',
+        denied: {
+          mark: 'auto mode',
+          markTitle: 'Raised by Ledge: Claude Code’s auto mode refused an action, and the seat is waiting.',
+          refused: 'Auto mode refused',
+          reason: (r) => `Reason: ${r}`,
+          noAsk: (who) => `${who} asked you nothing: its turn stopped on this refusal, and its task hasn’t moved since.`,
+          open: (who) => `Open ${who}’s session`,
+          openNote: 'Its terminal: allow the action there, or tell it to do otherwise.',
+          noSession: (who, sayNow) => `Ledge doesn’t see ${who}’s session on this machine. Write to it below: « ${sayNow} » types your message into its terminal.`,
+          more: (n) => `+${n} earlier ${n > 1 ? 'refusals' : 'refusal'}`,
+          less: 'Hide earlier refusals'
+        },
         archive: {
           button: 'Archive', back: '← Board', title: 'Archive',
           sub: (n) => `${n} ${pluralEn(n, 'task', 'tasks')} out of Delivered`,

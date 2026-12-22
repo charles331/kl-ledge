@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { OpenRigActionSchema, OpenRigPermissionListSchema, OpenRigPermissionsSchema, rigCommands, showRigCommand } from '@ledge/protocol';
 import { createOpenRig, readSeatPermission, type RigRun } from '../src/daemon/openrig.js';
+import { linuxOnly } from './platform.js';
 
 const read = (f: string) => readFileSync(new URL(`./fixtures/openrig-0.7/${f}`, import.meta.url), 'utf8');
 const ADVISOR = JSON.parse(read('seat-status-advisor.json')) as unknown;
@@ -134,7 +135,7 @@ describe('OpenRig permissions', () => {
     await w.rig.permissions('ledge-dev'); await w.rig.permissions('ledge-dev');
     expect(w.statuses()).toEqual([]);
   });
-  it('policy: the rig\'s permission_policy when Ledge knows its spec, absent otherwise', async () => {
+  linuxOnly('hidden-in-native')('policy: the rig\'s permission_policy when Ledge knows its spec, absent otherwise', async () => {
     const yaml = 'name: ledge-dev\npermission_policy: builtin:auto\npods:\n  - id: dev\n    members:\n      - id: front\n        agent_ref: local:agents/front\n';
     expect((await world({ spec: yaml }).rig.permissions('ledge-dev')).policy).toBe('builtin:auto');
     const none = await world().rig.permissions('ledge-dev');
@@ -142,7 +143,7 @@ describe('OpenRig permissions', () => {
     expect('policy' in none).toBe(false);
     expect((await world({ spec: 'name: ledge-dev\npods:\n  - id: dev\n    members:\n      - id: front\n        agent_ref: local:agents/front\n' }).rig.permissions('ledge-dev')).policy).toBeUndefined();
   });
-  it('policy: the spec file itself, never a guessed sibling: a library folder with two spec files, a marker naming a file that is not rig.yaml', async () => {
+  linuxOnly('hidden-in-native')('policy: the spec file itself, never a guessed sibling: a library folder with two spec files, a marker naming a file that is not rig.yaml', async () => {
     const spec = (n: string, pol: string) => `name: ${n}\npermission_policy: ${pol}\npods:\n  - id: dev\n    members:\n      - id: front\n        agent_ref: local:agents/front\n`;
     const folder = { '/lib/a.yaml': spec('other', 'builtin:yolo'), '/lib/b.yaml': spec('ledge-dev', 'builtin:auto'), '/lib/rig.yaml': spec('third', 'builtin:safe') };
     expect((await world({ files: folder, library: [{ name: 'ledge-dev', path: '/lib/b.yaml' }] }).rig.permissions('ledge-dev')).policy).toBe('builtin:auto');
@@ -222,7 +223,7 @@ describe('rig.policy', () => {
     expect(r).toMatchObject({ ok: false, error: 'boom', completed: 1 });
     expect(r.commands).toHaveLength(6);
   });
-  it('spec: the member\'s own policy wins over the rig\'s, the rig\'s serves the others (a -2 seat is its member\'s)', async () => {
+  linuxOnly('hidden-in-native')('spec: the member\'s own policy wins over the rig\'s, the rig\'s serves the others (a -2 seat is its member\'s)', async () => {
     const w = mk(yaml('builtin:locked', 'builtin:yolo'));
     const r = await w.rig.act({ ...a, policy: 'spec', seats: ['a@dev', 'b@dev', 'c@dev'] });
     expect(r.ok).toBe(true);
@@ -230,7 +231,7 @@ describe('rig.policy', () => {
     const m = mk(yaml(null, 'builtin:open'));
     expect(applied(await m.rig.act({ ...a, policy: 'spec', seats: ['a@dev'] }))).toEqual(['open']);
   });
-  it('spec: refused before anything runs when the spec is unknown, gives no policy, or gives a custom file', async () => {
+  linuxOnly('hidden-in-native')('spec: refused before anything runs when the spec is unknown, gives no policy, or gives a custom file', async () => {
     const none = mk(null);
     expect(await none.rig.act({ ...a, policy: 'spec', seats: ['a@dev'] })).toMatchObject({ ok: false, error: 'spec_unknown', completed: 0 });
     const bare = mk(yaml(null, null));
@@ -242,7 +243,7 @@ describe('rig.policy', () => {
     expect(await custom.rig.act({ ...a, policy: 'spec', seats: ['a@dev'] })).toMatchObject({ ok: false, error: 'spec_policy_unsupported', completed: 0 });
     for (const w of [none, bare, some, custom]) expect(w.ran).toEqual([]);
   });
-  it('spec: only builtin:auto|standard|open|yolo|locked or none reach the command line; a value that looks like a flag is refused', async () => {
+  linuxOnly('hidden-in-native')('spec: only builtin:auto|standard|open|yolo|locked or none reach the command line; a value that looks like a flag is refused', async () => {
     for (const bad of ['builtin:--help', 'builtin:bogus', 'builtin:open --yes']) {
       const w = mk(yaml(bad, null));
       expect(await w.rig.act({ ...a, policy: 'spec', seats: ['a@dev'] })).toMatchObject({ ok: false, error: 'spec_policy_unsupported', completed: 0 });

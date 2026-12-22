@@ -2,9 +2,10 @@
 import { describe, it, expect } from 'vitest';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { ACTIONS as REGISTRY, CHAT_ACTIONS as ACTIONS, NEVER_PROPOSED } from '@ledge/protocol';
 import { installedAgents, ledgeMd, projectsMd, readGuide } from '../src/brain/guide.js';
+import { isWindows } from './platform.js';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'guide-'));
 
@@ -35,10 +36,12 @@ describe('ledge.md', () => {
 
   it('finds the agents whose executable is on the PATH, executable only', async () => {
     const a = tmp(); const b = tmp();
-    writeFileSync(join(a, 'claude'), ''); chmodSync(join(a, 'claude'), 0o755);
-    writeFileSync(join(b, 'cursor-agent'), ''); chmodSync(join(b, 'cursor-agent'), 0o755);
+    // A program as this system starts one (`claude.exe` on Windows); `codex` is a file that is not one (mode 644, no .exe).
+    const program = (name: string) => (isWindows ? `${name}.exe` : name);
+    writeFileSync(join(a, program('claude')), ''); chmodSync(join(a, program('claude')), 0o755);
+    writeFileSync(join(b, program('cursor-agent')), ''); chmodSync(join(b, program('cursor-agent')), 0o755);
     writeFileSync(join(b, 'codex'), ''); chmodSync(join(b, 'codex'), 0o644);
-    expect(await installedAgents(`${a}:${b}`)).toEqual(['claude', 'cursor']);
+    expect(await installedAgents(`${a}${delimiter}${b}`)).toEqual(['claude', 'cursor']);
     expect(await installedAgents(undefined)).toEqual([]);
   });
 });

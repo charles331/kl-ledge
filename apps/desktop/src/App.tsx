@@ -20,6 +20,11 @@ import { MarkdownLinks } from '@ledge/ui/documents/links';
 // The reader's styles stay in the first bundle, before app.css (as when the reader itself was there): session.css overrides them.
 import '@ledge/ui/documents/markdown.css';
 import { DaemonNotFound } from './shell/DaemonNotFound';
+import { NativeNotice, useNativeDaemon } from './native/NativeNotice';
+import { isNative } from './native/state';
+
+/** Whether a session id names one on this PC (an unqualified id is this PC's). */
+const onThisPc = (id: string): boolean => (splitId(id)?.machine ?? 'local') === 'local';
 import { daemonTokenSource, onOpenTarget, shellsAvailable, onTrayAction, openUrl, setTrayLabels, whenWindowShown } from './tauri/bridge';
 import { parseTarget, targetAction } from './open/target';
 import { useAppearance } from './shell/theme';
@@ -176,7 +181,9 @@ function useTermStore(client: DaemonClient, onThread: () => void, avail: ShellsA
       // The callbacks are read when the key arrives: a surface outlives the render that drew it, and the IDE switch can change after that.
       return chunk.createSurface({ theme: rootTermTheme(), onThread, openUrl, panelKey: () => panel.on(), onPanel: () => panel.toggle(), onLeave: from => leaveTerminal(from), onGroup: n => panel.group(n) });
     },
-    agentArgv: (id, readOnly) => client.fleet?.terminal(id, { readOnly }) ?? null,
+    // Windows without WSL: this PC's agents and shells come over the daemon's stream only, never a local pseudo-terminal (its
+    // commands are WSL's); a machine reached over SSH still opens one (lot 3, agreed with dev-back).
+    agentArgv: (id, readOnly) => (isNative() && onThisPc(id) ? null : client.fleet?.terminal(id, { readOnly }) ?? null),
     // The harness pane, once the machine says it can stream it. Until the snapshot arrives, nothing attaches.
     agentRoute: id => {
       const { sessions, archived } = daemonStore.getState();
@@ -185,7 +192,7 @@ function useTermStore(client: DaemonClient, onThread: () => void, avail: ShellsA
     },
     stream: createAgentStream(client, paintScreen),
     shellStream: createShellStream(client, paintScreen),
-    shellArgv: id => client.fleet?.shell(id) ?? null,
+    shellArgv: id => (isNative() && onThisPc(id) ? null : client.fleet?.shell(id) ?? null),
     // A first shell opens where the session works (its worktree, else its folder), over ssh when its machine is reached that way.
     shellPlace: id => {
       const { sessions, archived } = daemonStore.getState();
@@ -503,6 +510,8 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
     [sessions, treeProjects, projectIdOf]);
   // Putting an agent away: drag and drop or « Ranger dans… » write a folder rule; the toast says how it went.
   const { notice, action: noticeAction, mark: noticeMark, notify, act: toastAct, undo } = useToast();
+  // Windows without WSL: the daemon Desktop runs on this PC, its notice above the editor and « Ledge a redémarré » when it is back.
+  const nativeDaemon = useNativeDaemon(() => notify(t.native.restarted, undefined, 'ok'));
   // A device back with its passkey, or an attempt refused (docs/mockups/ledge-mobile-passkey, 5): « Voir » opens its row in Settings.
   useRecoveryToast(fleet, notify, id => { dispatch({ type: 'settings', section: 'mobile' }); requestDeviceView(id); });
   // « Rattacher à Ledge » (docs/mockups/ledge-rattacher.html): its answers become toasts, and a resume this window asked for opens
@@ -1169,7 +1178,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           current: currentDisposition && { name: currentDisposition.name, modified: currentDisposition.sig !== signature(ws, { bottom: layout.bottom, right: layout.right }) },
           onApply: applyAndTell, onSave: saveDisposition,
           onManage: () => dispatch({ type: 'settings', section: 'workspace' }), saveAsk }}
-        notice={tokenAbsence && <DaemonNotFound absence={tokenAbsence} />}
+        notice={isNative() ? <NativeNotice state={nativeDaemon} /> : tokenAbsence && <DaemonNotFound absence={tokenAbsence} />}
         prsFailing={prsFailing(forge.prs)} prsStatus={<IdePrsStatus prs={forge.prs} onShow={() => { if (!(layout.sideOpen && layout.sideView === 'prs')) onLayout({ type: 'view', view: 'prs' }); }} />}
         routinesBadge={routinesBadge(routines)} requestsBadge={openRequests(asks)} tasksBadge={tasksBadge(tasksApi.tasks)}
         explorer={layout.sideView === 'tasks'
@@ -1212,7 +1221,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
             onDockDrop={dockToPanel} onArrange={next => panelStore.update(() => next)} onRefused={() => notify(t.ide.panel.onlyTerms)} />
         }
         editor={<IdeDock ws={ws} store={wsStore} title={title} body={body} label={label} alert={alert} onTabMenu={(tab, at, doc) => setTabMenu({ tab, at, doc })} onNewSession={gid => { wsStore.update(w => focusGroup(w, gid)); dispatch({ type: 'modal', modal: { kind: 'launch', from: 'plus' } }); }} emptyGroup={emptyGroup} onPanelDrop={panelToDock} windowTitle={windowTitle} onWindowClosed={n => notify(t.ide.windows.closed(n))} />}
-        footer={<Footer dispatch={dispatch} localDown={localDown} island={island} machines={footMachines} />}
+        footer={<Footer dispatch={dispatch} localDown={localDown} island={isNative() ? undefined : island} machines={footMachines} />}
         // No amber in the IDE's status bar: the alert is told once, in a toast (red stays at 100 %).
         usage={showUsage ? <UsageFooter groups={usage.groups} threshold={Infinity} alertAt={usage.threshold} label={usage.label} now={usage.now} onSettings={() => dispatch({ type: 'settings', section: 'general' })} /> : undefined} />
     );
@@ -1303,7 +1312,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
           <LaunchModalPlace client={fleetClient} projects={projects?.projects ?? NO_PROJECTS} machines={machines} sessions={sessions} projectIdOf={projectIdOf}
             wanted={{ ...(nav.modal.project !== undefined && { project: nav.modal.project }), ...(filter && { filter }) }}
             usage={{ groups: usage.groups, threshold: usage.threshold, now: usage.now }} where={openWhere(openSession, nav.modal.from === 'plus' ? 'plus' : 'other')}
-            onNewProject={() => dispatch({ type: 'modal', modal: { kind: 'project' } })} onDictationSettings={() => dispatch({ type: 'settings', section: 'dictation' })}
+            onNewProject={() => dispatch({ type: 'modal', modal: { kind: 'project' } })} onDictationSettings={() => dispatch({ type: 'settings', section: 'dictation' })} onAgentsSettings={() => dispatch({ type: 'settings', section: 'general' })}
             launch={launcher.state} onLaunch={(msg, preview, where) => { launched.current = { ...preview, where }; launcher.launch(msg); }} onCancel={close} />
         </Modal>
       )}

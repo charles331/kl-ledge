@@ -232,9 +232,9 @@ describe('mapHook codex', () => {
       const p = procs[Number(pid)]; if (!p) throw new Error('ENOENT');
       return file === 'stat' ? `${pid} (a b) S ${p.ppid} 1 1` : p.cmd.join('\0') + '\0';
     };
-    expect(underCodexDaemon(read)).toBe(true);
+    expect(underCodexDaemon(read, 'linux')).toBe(true);
     procs[800]!.cmd = ['/x/codex', '-c', 'shell_environment_policy.set.X="1"'];
-    expect(underCodexDaemon(read)).toBe(false);
+    expect(underCodexDaemon(read, 'linux')).toBe(false);
   });
   it('carries the agent and the folder, for a session Ledge did not launch', () => {
     expect(mapHook('codex', 'SessionStart', codex({ source: 'startup' }), at)).toMatchObject({ agent: 'codex', cwd: '/home/dev/demo' });
@@ -845,16 +845,16 @@ describe('SessionEnd against a live daemon', () => {
 const CLI_MS = 20_000;
 describe('ledge hook (CLI)', () => {
   it('always exits 0, even with invalid stdin and no daemon', () => {
-    const r = spawnSync('pnpm', ['exec', 'tsx', 'src/cli/index.ts', 'hook', 'Stop'], { input: '{{{', env: { ...process.env, LEDGE_HOME: home }, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/cli/index.ts', 'hook', 'Stop'], { input: '{{{', env: { ...process.env, LEDGE_HOME: home }, encoding: 'utf8' });
     expect(r.status).toBe(0);
   }, CLI_MS);
   it('takes the agent before the event (ledge hook codex Stop) and exits 0 too', () => {
-    const r = spawnSync('pnpm', ['exec', 'tsx', 'src/cli/index.ts', 'hook', 'codex', 'Whatever'], { input: '{"session_id":"s"}', env: { ...process.env, LEDGE_HOME: home }, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/cli/index.ts', 'hook', 'codex', 'Whatever'], { input: '{"session_id":"s"}', env: { ...process.env, LEDGE_HOME: home }, encoding: 'utf8' });
     expect(r.status).toBe(0);
     expect(readFileSync(join(home, 'daemon.log'), 'utf8')).toContain('hook codex Whatever ignored');
   }, CLI_MS);
   it('a Cursor hook always exits 0 and answers {} on stdout, which lets the agent go on', () => {
-    const r = spawnSync('pnpm', ['exec', 'tsx', 'src/cli/index.ts', 'hook', 'cursor', 'preToolUse'], { input: '{{{', env: { ...process.env, LEDGE_HOME: home }, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/cli/index.ts', 'hook', 'cursor', 'preToolUse'], { input: '{{{', env: { ...process.env, LEDGE_HOME: home }, encoding: 'utf8' });
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toBe('{}');
   }, CLI_MS);
@@ -995,5 +995,13 @@ describe('runHook: PostToolUse images', () => {
   it('only Claude payloads are wired', async () => {
     const { seen } = await run(payload(1), stored, 'codex');
     expect(seen.map(m => m.type)).toEqual(['session.event']);
+  });
+});
+
+describe('underCodexDaemon on Windows', () => {
+  it('reads no /proc there: Codex hooks get LEDGE_CODEX_HOOK_SESSION from the launch', () => {
+    let read = 0;
+    expect(underCodexDaemon(() => { read++; return ''; }, 'win32')).toBe(false);
+    expect(read).toBe(0);
   });
 });

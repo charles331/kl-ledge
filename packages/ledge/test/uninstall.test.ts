@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CLAUDE_EVENTS, mergeClaudeHooks, mergeCodexHooks, mergeCursorHooks, SERVICE, writeBin, type Runner } from '../src/cli/setup.js';
 import { removeClaudeHooks, removeCursorHooks, removeService, runUninstall, uninstallArgs } from '../src/cli/uninstall.js';
+import { needsSymlinks } from './platform.js';
 
 type Call = [string, string[]];
 const fakeRun = (answers: Record<string, { code: number; stdout?: string; stderr?: string }> = {}) => {
@@ -113,7 +114,7 @@ describe('runUninstall', () => {
     return { settingsPath, codexDir: join(d, 'codex'), cursorDir: join(d, 'cursor') };
   };
 
-  it('removes the hooks and the link, keeps ~/.ledge, reports running sessions without killing them', async () => {
+  needsSymlinks('removes the hooks and the link, keeps ~/.ledge, reports running sessions without killing them', async () => {
     const d = tmp(); const files = setupFiles(d);
     mkdirSync(process.env.LEDGE_HOME!); writeFileSync(join(process.env.LEDGE_HOME!, 'sessions.json'), '[]');
     const script = join(d, 'index.js'); writeFileSync(script, '');
@@ -131,7 +132,7 @@ describe('runUninstall', () => {
     expect(text).toContain('2 sessions still running');
   });
 
-  it('with purge removes ~/.ledge; a ledge link to something else stays', async () => {
+  needsSymlinks('with purge removes ~/.ledge; a ledge link to something else stays', async () => {
     const d = tmp(); const files = setupFiles(d);
     mkdirSync(process.env.LEDGE_HOME!);
     const other = join(d, 'other.js'); writeFileSync(other, '');
@@ -143,7 +144,7 @@ describe('runUninstall', () => {
     expect(existsSync(link)).toBe(true);
   });
 
-  it('removes the script ledge setup wrote in place of the link', async () => {
+  needsSymlinks('removes the script ledge setup wrote in place of the link', async () => {
     const d = tmp(); const files = setupFiles(d);
     mkdirSync(process.env.LEDGE_HOME!);
     const script = join(d, 'dist', 'cli', 'index.js'); mkdirSync(join(d, 'dist', 'cli'), { recursive: true }); writeFileSync(script, '');
@@ -164,3 +165,39 @@ describe('runUninstall', () => {
     expect(r.lines.join('\n')).toContain('"hooks" is not an object, not modified');
   });
 });
+
+describe('ledge uninstall: the Windows hook commands', () => {
+  it('removes Ledge\'s, and only them', async () => {
+    const { mergeClaudeHooks, mergeCodexHooks, windowsHookCommands } = await import('../src/cli/setup.js');
+    const cmds = windowsHookCommands('C:\\Program Files\\nodejs\\node.exe', 'C:\\Users\\a b\\AppData\\Roaming\\npm\\node_modules\\@paradow\\ledge\\dist\\cli\\index.js');
+    const foreign = { hooks: { Stop: [{ hooks: [{ type: 'command', command: '"C:/Program Files/nodejs/node.exe" "C:/tools/other/index.js" hook Stop' }] }] } };
+    const claude = mergeClaudeHooks(foreign, cmds.claude, { guard: false }).settings;
+    const r = removeClaudeHooks(claude);
+    expect(r.removed).toBeGreaterThan(5);
+    expect(JSON.stringify(r.settings)).not.toContain('@paradow');
+    expect(JSON.stringify(r.settings)).toContain('C:/tools/other/index.js');
+    const codex = removeClaudeHooks(mergeCodexHooks({}, cmds.codex, { guard: false }).settings, 'hooks.json');
+    expect(codex.removed).toBeGreaterThan(5);
+    expect(JSON.stringify(codex.settings)).not.toContain('@paradow');
+  });
+});
+
+describe('ledge uninstall on Windows', () => {
+  it('runs no systemctl (there is no service there) and says so', async () => {
+    const root = (await import('node:fs')).mkdtempSync(join(tmpdir(), 'ledge-unwin-'));
+    process.env.LEDGE_HOME = join(root, '.ledge');
+    const calls: string[] = [];
+    const r = await runUninstall({ platform: 'win32', settingsPath: join(root, 'settings.json'), codexDir: join(root, '.codex'), cursorDir: join(root, '.cursor'), link: join(root, 'bin', 'ledge'), unitDir: join(root, 'systemd'), run: async (cmd: string, args: string[]) => { calls.push(`${cmd} ${args.join(' ')}`); return { code: 0, stdout: '', stderr: '' }; } });
+    expect(calls.filter(c => c.startsWith('systemctl'))).toEqual([]);
+    expect(r.lines.join('\n')).toMatch(/no service on Windows/);
+    expect(r.lines.join('\n')).not.toMatch(/WSL/);
+  });
+});
+
+describe('ledge uninstall: another tool with the same shape of command', () => {
+  it('keeps a hook whose CLI is not Ledge\'s, even laid out as dist/cli/index.js', () => {
+    const settings = { hooks: { Stop: [{ hooks: [{ type: 'command', command: '"C:/n/node.exe" "C:/x/node_modules/claude-notifier/dist/cli/index.js" hook Stop' }] }] } };
+    expect(removeClaudeHooks(settings).removed).toBe(0);
+  });
+});
+

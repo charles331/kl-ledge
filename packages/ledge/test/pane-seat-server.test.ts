@@ -7,6 +7,7 @@ import { realTmux, routedTmux, run } from '../src/tmux.js';
 import { createPaneHost } from '../src/term/pane.js';
 import { ensureLedgeDir } from '../src/paths.js';
 import { killTestServer, until } from './helpers.js';
+import { linuxOnlySuite } from './platform.js';
 
 // A real tmux on two servers, as on a machine with OpenRig: Ledge's socket for its own sessions, another for the seats (OpenRig's
 // default server in production, a test socket here). The seat's screen, keys and size go through a control client on the seat's
@@ -19,7 +20,7 @@ const opt = { scope: async () => false };
 beforeAll(async () => { process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-')); await ensureLedgeDir(); });
 afterAll(async () => { await killTestServer(own); await killTestServer(seats); });
 
-describe('an OpenRig seat streamed from its own tmux server', () => {
+linuxOnlySuite('tmux')('an OpenRig seat streamed from its own tmux server', () => {
   it('opens on the seat\'s server, types there, sizes the window while watched and gives it back', async () => {
     const seatServer = realTmux(seats, opt);
     // The pane echoes what it reads, so a key typed through the stream shows on its screen.

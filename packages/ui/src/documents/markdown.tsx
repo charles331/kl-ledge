@@ -82,7 +82,7 @@ export function markdownComponents(onDocument?: (ref: DocumentReference) => void
 }
 
 /** HTML is never parsed. `copyCode` puts a copy button on its fenced code blocks (Desktop's reader beside the thread passes it). */
-export function MarkdownDocument({ text, onDocument, onHeadings, copyCode = false }: { text: string; onDocument: (ref: DocumentReference) => void; onHeadings: (headings: DocumentHeading[]) => void; copyCode?: boolean }) {
+export function MarkdownDocument({ text, onDocument, onHeadings, copyCode = false }: { text: string; onDocument?: (ref: DocumentReference) => void; onHeadings: (headings: DocumentHeading[]) => void; copyCode?: boolean }) {
   const { source, headings, plugin } = useMemo(() => {
     const heads: DocumentHeading[] = [];
     const plugin = () => (tree: Node) => { heads.splice(0, heads.length, ...documentHeadings(tree)); };

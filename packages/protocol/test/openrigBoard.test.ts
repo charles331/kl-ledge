@@ -45,6 +45,16 @@ describe('OpenRig board messages', () => {
     expect(BoardCardSchema.safeParse(card).success).toBe(true);
   });
 
+  it('#196: carries an auto-mode refusal, and a reader that does not know it still reads the card', () => {
+    const denied = { tool: 'Bash', text: 'git push origin fix/x', reason: 'Pushing needs the owner\'s go', at: '2026-12-22T17:00:00Z',
+      earlier: [{ tool: 'Bash', text: 'rm -rf dist', at: '2026-12-22T16:59:00Z' }] };
+    const raised = { ...card, kind: 'permission', waitsOn: { kind: 'question', text: 'Bash : git push origin fix/x' }, asks: [], denied };
+    expect(BoardCardSchema.parse(raised).denied).toEqual(denied);
+    const older = BoardCardSchema.omit({ denied: true });
+    expect(older.safeParse(raised).success).toBe(true);
+    expect(parseBoardCards([{ ...raised, denied: { tool: 'Bash' } }])).toEqual([]);
+  });
+
   it('reads unknown values from a newer daemon without failing the message', () => {
     const board = ServerMessageSchema.parse({ type: 'openrig.boardChanged', openrig: 'new', gate: { ...gate, state: 'new' }, coordinator: { seat: 's@r', state: 'new', handling: 0 }, missions: [], cards: [] });
     if (board.type !== 'openrig.boardChanged') throw new Error('type');

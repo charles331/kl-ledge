@@ -5,6 +5,7 @@ import type { BoardCard, HumanAnswer, HumanAsk, OpenRigAnswered, OpenRigUnblock 
 import { AskCard, AskDone } from '../../../asks/AskCard';
 import { useI18n } from '../../../i18n/lang';
 import { actOf, useAge, useKindLabel } from './Card';
+import { DeniedBlock } from './Denied';
 import { cardOfRow, gesturesOf, seatName, type Gesture } from './model';
 import { ReplyField, useErrorText } from './ReplyField';
 
@@ -17,8 +18,10 @@ type Pending = Exclude<Gesture, 'goto' | 'wake'>;
  * unblock gestures the card offers (each with what it will do written under it), and the reply field. Opening it asks the card's
  * detail (`openrig.card`): the daemon counts its updates seen from then. Keyed by the card: another card starts afresh.
  */
-export function Drawer({ client, machine, card, cards, asks, laneTitle, answer, onOpen, onClose }: {
+export function Drawer({ client, machine, card, cards, asks, laneTitle, answer, onOpen, onClose, sessionOf, onOpenSession }: {
   client: DaemonClient; machine: string; card: BoardCard; cards: readonly BoardCard[]; asks: readonly HumanAsk[]; laneTitle: string;
+  /** #196: the id of a seat's session as Ledge sees it on this machine, if it does; `onOpenSession` opens it in a tab. */
+  sessionOf?(seat: string): string | undefined; onOpenSession?(id: string): void;
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>;
   onOpen(id: string): void; onClose(): void;
 }): JSX.Element {
@@ -88,6 +91,8 @@ export function Drawer({ client, machine, card, cards, asks, laneTitle, answer, 
             </div>
           );
         })}
+        {/* #196: the auto-mode refusal closes the thread, above the seat's own ask when it asked one too. */}
+        <DeniedBlock card={card} session={card.holder ? sessionOf?.(card.holder.seat) : undefined} onOpenSession={id => onOpenSession?.(id)} />
         {mine.map(a => {
           // Answered here, or settled elsewhere: no button left to press twice.
           const end = endOf(a);

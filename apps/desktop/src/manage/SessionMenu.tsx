@@ -12,6 +12,7 @@ import type { ContextMenuState } from './useContextMenu';
 import { useReorderCtl } from '../shell/sidebar/useReorder';
 import { SessionName } from '@ledge/ui/ui/SessionName';
 import { ProjectMachineTag } from '../shell/sidebar/Tree';
+import { isNative } from '../native/state';
 
 /** A session still runs when its machine answers and it has not exited. */
 export const isLiveSession = (s: Session): boolean => !s.offline && s.state !== 'exited';
@@ -84,7 +85,8 @@ export function SessionMenu({ session: s, at, actions, filing, projects, project
         <hr />
         {ide.hasTerminal(s) && item(s.rig ? t.ide.menu.capture : t.ide.menu.terminal, SHELL_ICONS.terminal, () => ide.terminal(s))}
         {s.rig && item(t.ide.menu.message, SHELL_ICONS.mail, () => ide.message(s))}
-        {ide.editor && item(t.ide.openIn.menu(ide.editor.name), SHELL_ICONS.detach, () => ide.editor!.open(s))}
+        {/* « Ouvrir dans… » assumes a WSL distribution: absent on Windows without WSL (§7). */}
+        {ide.editor && !isNative() && item(t.ide.openIn.menu(ide.editor.name), SHELL_ICONS.detach, () => ide.editor!.open(s))}
       </>) : item(m.open, ICONS.external.d, () => onOpen(s), { hint: '↵' })}
       {/* The IDE has one terminal entry, as in the mockup: « Son terminal » above stands for lot 2's « Terminal ». */}
       {!ide && item(m.terminal, SHELL_ICONS.terminal, () => onTerminal(s), { hint: 'T', key: 't' })}

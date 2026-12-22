@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { enableLive, playwrightConfigPath } from '../src/daemon/browser/enable.js';
+import { isWindows, linuxOnly, needsSymlinks } from './platform.js';
 
 describe('enableLive: « Activer le direct… », the one line Ledge adds to the Playwright config', () => {
   let home: string, config: string;
@@ -54,7 +55,7 @@ describe('enableLive: « Activer le direct… », the one line Ledge adds to the
     }
   });
 
-  it('the file keeps its permissions; a new one is the owner\'s only', async () => {
+  linuxOnly('posix-modes')('the file keeps its permissions; a new one is the owner\'s only', async () => {
     settings({ PLAYWRIGHT_MCP_CONFIG: config });
     const mode = () => statSync(config).mode & 0o777;
     expect(await enableLive('r', home)).toMatchObject({ outcome: 'enabled' });
@@ -73,11 +74,11 @@ describe('enableLive: « Activer le direct… », the one line Ledge adds to the
     const both = await Promise.all([enableLive('a', home), enableLive('b', home), enableLive('c', home)]);
     expect(both.map(r => r.outcome)).toEqual(['enabled', 'already', 'already']);
     expect(read()).toEqual({ browser: { launchOptions: { args: ['--remote-debugging-port=0'] } } });
-    expect(statSync(config).mode & 0o777).toBe(0o600);
+    if (!isWindows) expect(statSync(config).mode & 0o777).toBe(0o600);
     expect(readdirSync(join(home, '.config', 'playwright-mcp'))).toEqual(['config.json']);
   });
 
-  it('a config kept elsewhere behind a link: the file it points to changes, the link stays', async () => {
+  needsSymlinks('a config kept elsewhere behind a link: the file it points to changes, the link stays', async () => {
     const real = join(home, 'dotfiles', 'playwright.json');
     mkdirSync(join(home, 'dotfiles')); mkdirSync(join(home, '.config', 'playwright-mcp'), { recursive: true });
     writeFileSync(real, '{}'); chmodSync(real, 0o600);
@@ -86,6 +87,6 @@ describe('enableLive: « Activer le direct… », the one line Ledge adds to the
     expect(await enableLive('r', home)).toMatchObject({ outcome: 'enabled' });
     expect(lstatSync(config).isSymbolicLink()).toBe(true);
     expect(JSON.parse(readFileSync(real, 'utf8'))).toEqual({ browser: { launchOptions: { args: ['--remote-debugging-port=0'] } } });
-    expect(statSync(real).mode & 0o777).toBe(0o600);
+    if (!isWindows) expect(statSync(real).mode & 0o777).toBe(0o600);
   });
 });
