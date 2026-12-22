@@ -31,15 +31,15 @@ test('what\'s up: board-archive', async ({ page }) => {
   });
   await page.goto('/');
   await expect(page.locator('.ide')).toBeVisible({ timeout: 45_000 });
-  await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: /Rigs/ }).first().click();
-  await page.getByRole('complementary', { name: 'Rigs' }).getByRole('button', { name: 'Daemon', exact: true }).click();
-  await page.locator('.ide-orp').getByRole('navigation').getByRole('button', { name: /^Missions/ }).click();
+  // 0.83.0's OpenRig menu, in the sidebar (#194).
+  await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();
+  await page.getByRole('navigation', { name: 'Sections d’OpenRig' }).getByRole('button', { name: /^Missions/ }).click();
   const board = page.locator('.orb');
   const drawer = page.locator('.orb-drawer');
   await expect(board).toBeVisible();
   // The Rigs side bar goes away so the board has its four columns at 1440 px.
-  await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: /Rigs/ }).first().click();
-  await expect(page.getByRole('complementary', { name: 'Rigs' })).toHaveCount(0);
+  await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();
+  await expect(page.getByRole('navigation', { name: 'Sections d’OpenRig' })).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
   const hide = board.getByRole('button', { name: 'Masquer les livrées' });
   const delivered = board.locator('.orb-cell.c-delivered').first();

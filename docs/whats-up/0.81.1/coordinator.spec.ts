@@ -64,13 +64,15 @@ test('what\'s up: coordinator', async ({ page }) => {
   await p.click(card.getByRole('button', { name: 'Remplacer le kernel' }), 800);
   const confirm = card.getByRole('group', { name: /Remplacer le kernel sur/ });
   await expect(confirm).toBeVisible();
-  await pause(2400);
+  await shot.look(confirm);
+  await pause(1600);
   await shot.caption('Tu confirmes');
   await pause(1300);
   await p.click(confirm.getByRole('button', { name: 'Remplacer le kernel' }), 700);
   await expect(card).toContainText('Remplacement en cours…');
+  await shot.look(card.locator('table'), 700);
   await shot.caption('Ledge crée le coordinateur, le déclare receveur, arrête le kernel et vérifie');
-  await p.to(p.x + 40, p.y + 70, 700);
+  await p.over(card.locator('table'), 700);
   const coordinator = page.getByRole('article', { name: 'Coordination' });
   await expect(coordinator).toContainText('coord-agent@ledge', { timeout: 10_000 });
   await shot.look(coordinator);

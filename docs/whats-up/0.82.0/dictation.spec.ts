@@ -92,6 +92,8 @@ test('what\'s up: dictation', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'Télécharger le modèle de dictée ?' });
   await expect(dialog).toBeVisible();
   await shot.look(dialog, 700);
+  // The dialog's button sits at its bottom: the caption moves to the frame's top while it is open.
+  await shot.caption('Active-la et confirme le téléchargement du modèle', { top: true });
   await pause(1000);
   await p.click(dialog.getByRole('button', { name: 'Télécharger et activer' }), 800);
 

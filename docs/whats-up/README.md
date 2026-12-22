@@ -139,6 +139,11 @@ ZZ_OUT=$PWD/docs/whats-up/$V/ pnpm --filter desktop exec playwright test e2e/zz-
 rm -f $E2E/zz-rec.ts $E2E/zz-frame.ts $E2E/zz-whats-up-$ID.spec.ts
 ```
 
+To re-record a clip of an earlier release, run the same steps from a detached worktree of that release's tag (`git worktree add
+--detach <path> v<version>`, then `pnpm install`), copying in the branch's `zz-rec.ts`, `frame.ts` and spec and pointing `ZZ_OUT` at the
+branch's folder: the story was written against that release's screens, which later releases may have changed (#195 re-recorded 0.81.1
+and 0.82.0 this way after 0.83.0 replaced the Rigs view).
+
 Never commit the `zz-*` copies in `apps/*/e2e/`. `record` needs an ffmpeg with libx264 at `/usr/bin/ffmpeg`, or `ZZ_FFMPEG`
 pointing at one. For the phone, build the PWA and run `@ledge/mobile`'s Playwright with `--project=chromium`, as `run-phone.sh` does.
 

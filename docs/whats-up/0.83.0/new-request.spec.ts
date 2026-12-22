@@ -58,7 +58,8 @@ test('what\'s up: new-request', async ({ page }) => {
   await page.evaluate(() => document.fonts.ready);
   // The frame: the menu and the board's button, each field of the dialog in turn, the new card, the menu again.
   const add = board.getByRole('button', { name: '+ Nouvelle demande' });
-  const first = [menu.getByRole('button', { name: /^Missions/ }), add];
+  // The menu sits at the window's left and the button at its right, too far apart for one frame: the frame starts on the menu.
+  const first = menu.getByRole('button', { name: /^Missions/ });
   const rest = await restPoint(page, first);
   const p = new Pointer(page, rest.x, rest.y);
   await p.park();
@@ -70,11 +71,12 @@ test('what\'s up: new-request', async ({ page }) => {
   // 1. The missions board, the new menu in the sidebar.
   await shot.caption('Dans OpenRig › Missions, clique « + Nouvelle demande »');
   await pause(1600);
+  await shot.look(add, 800);
   await p.click(add, 900);
   const dialog = page.getByRole('dialog', { name: 'Nouvelle demande' });
   await expect(dialog).toBeVisible();
   const request = dialog.getByRole('textbox', { name: 'Demande' });
-  await shot.look([dialog.getByRole('heading').first(), request], 700);
+  await shot.look([dialog.locator('.orb-dlg-h'), request], 700);
 
   // 2. No project nor branch: the request names the project.
   await shot.caption('Plus de projet ni de branche à choisir : décris ce que tu veux et cite le projet', { top: true });

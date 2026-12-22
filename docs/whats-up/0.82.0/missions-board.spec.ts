@@ -57,7 +57,7 @@ test('what\'s up: missions-board', async ({ page }) => {
   await shot.caption('Ouvre la carte : le fil et la question s’affichent dans le tiroir');
   await p.click(asked, 800);
   await expect(drawer).toContainText('Relu. 10 000 photos');
-  await shot.look([drawer.locator('.orb-task-h'), drawer.locator('.orb-unblock')], 800);
+  await shot.look([drawer.locator('.orb-task-h'), drawer.locator('.orb-ask').first()], 800);
   await pause(2000);
   await shot.caption('Choisis « Répondre » et écris ta réponse');
   await pause(1200);

@@ -83,12 +83,14 @@ test('what\'s up: mode-switch', async ({ page }) => {
   await pause(700);
 
   // 3. The dated line in the thread.
-  await shot.caption('Chaque changement laisse une ligne datée dans le fil', { top: true });
-  await shot.look([page.locator('.mode-line').last(), bar], 700);
+  // The line sits at the thread's top, out of the bar's frame: the frame goes up to it, the caption below it.
+  await shot.caption('Chaque changement laisse une ligne datée dans le fil');
+  await shot.look(page.locator('.mode-line').last(), 700);
   await p.over(page.locator('.mode-line').last(), 800);
   await pause(2000);
 
   // 4. Auto: the confirmation first.
+  await shot.look(bar, 700);
   await shot.caption('Le mode auto demande d’abord ta confirmation', { top: true });
   await pause(700);
   await p.click(chip, 800);
