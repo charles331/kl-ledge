@@ -16,7 +16,7 @@ const DETAIL: SpecDetail = { entry, yaml: 'name: team', pods: [], folders: [] };
 const CHECK = { kind: 'validate' as const, at: 1, ok: true, stages: [], errors: [], warnings: [] };
 const fake = (over: Partial<OpenRigSpecs> = {}): OpenRigSpecs => ({
   async list() { return LIST; }, async resolve(x) { return x === id ? entry : null; }, async detail(x) { return x === id ? DETAIL : null; },
-  async validate(x) { return x === id ? CHECK : null; }, async setSearch() {}, ...over
+  async validate(x) { return x === id ? CHECK : null; }, async setSearch() {}, async duplicate(x, name) { return x === id ? { ok: true, specId: other, path: `/l/${name}`, depends: ['/p/shared'] } : { ok: false, error: 'unknown_spec' }; }, async remove(x) { return x === id ? { ok: true, kept: '/l/rig.yaml.removed' } : { ok: false, error: 'not_yours' }; }, ...over
 });
 
 const tmux: Tmux = {
@@ -47,7 +47,7 @@ async function serve(specs = fake(), rig = openrig) {
   };
   return { asker: await front(), other: await front() };
 }
-const TYPES = ['openrig.specListed', 'openrig.specDetailed', 'openrig.specValidated', 'openrig.specSearched'];
+const TYPES = ['openrig.specListed', 'openrig.specDetailed', 'openrig.specValidated', 'openrig.specSearched', 'openrig.specDuplicated', 'openrig.specRemoved'];
 const answers = (got: ServerMessage[]) => got.filter(m => TYPES.includes(m.type));
 
 describe('#164 the daemon answers for OpenRig › Spécifications', () => {
@@ -57,7 +57,10 @@ describe('#164 the daemon answers for OpenRig › Spécifications', () => {
     [{ type: 'openrig.specDetail', id: other }, { type: 'openrig.specDetailed', error: 'unknown_spec' }],
     [{ type: 'openrig.specValidate', id }, { type: 'openrig.specValidated', check: CHECK }],
     [{ type: 'openrig.specValidate', id: other }, { type: 'openrig.specValidated', error: 'unknown_spec' }],
-    [{ type: 'openrig.specSearch', on: false }, { type: 'openrig.specSearched', ok: true, searchRepos: false }]
+    [{ type: 'openrig.specSearch', on: false }, { type: 'openrig.specSearched', ok: true, searchRepos: false }],
+    [{ type: 'openrig.specDuplicate', id, name: 'copy' }, { type: 'openrig.specDuplicated', ok: true, specId: other, path: '/l/copy', depends: ['/p/shared'] }],
+    [{ type: 'openrig.specRemove', id }, { type: 'openrig.specRemoved', ok: true, kept: '/l/rig.yaml.removed' }],
+    [{ type: 'openrig.specRemove', id: other }, { type: 'openrig.specRemoved', ok: false, error: 'not_yours' }]
   ])('%j answers the asker only', async (msg, answer) => {
     const s = await serve();
     s.asker.send({ ...msg, requestId: 'r' });
@@ -69,14 +72,16 @@ describe('#164 the daemon answers for OpenRig › Spécifications', () => {
 
   it('a failure says its code, and nothing of a path', async () => {
     const boom = async (): Promise<never> => { throw new Error('EACCES /home/someone/.ledge/openrig/specs.json'); };
-    const { asker } = await serve(fake({ list: boom, detail: boom, validate: async x => { throw new Error(x === id ? 'not_installed' : 'EACCES /home/someone'); }, setSearch: boom }));
+    const { asker } = await serve(fake({ list: boom, detail: boom, validate: async x => { throw new Error(x === id ? 'not_installed' : 'EACCES /home/someone'); }, setSearch: boom, duplicate: boom, remove: boom }));
+    asker.send({ type: 'openrig.specDuplicate', requestId: 'c', id, name: 'copy' }); asker.send({ type: 'openrig.specRemove', requestId: 'x', id });
     asker.send({ type: 'openrig.specList', requestId: 'l' }); asker.send({ type: 'openrig.specDetail', requestId: 'd', id });
     asker.send({ type: 'openrig.specValidate', requestId: 'v', id }); asker.send({ type: 'openrig.specValidate', requestId: 'w', id: other }); asker.send({ type: 'openrig.specSearch', requestId: 's', on: true });
-    await until(() => answers(asker.got).length > 4);
+    await until(() => answers(asker.got).length > 6);
     expect(answers(asker.got)).toEqual(expect.arrayContaining([
       { type: 'openrig.specListed', requestId: 'l', error: 'failed' }, { type: 'openrig.specDetailed', requestId: 'd', error: 'failed' },
       { type: 'openrig.specValidated', requestId: 'v', error: 'not_installed' }, { type: 'openrig.specValidated', requestId: 'w', error: 'failed' },
-      { type: 'openrig.specSearched', requestId: 's', ok: false, error: 'failed' }
+      { type: 'openrig.specSearched', requestId: 's', ok: false, error: 'failed' },
+      { type: 'openrig.specDuplicated', requestId: 'c', ok: false, error: 'failed' }, { type: 'openrig.specRemoved', requestId: 'x', ok: false, error: 'failed' }
     ]));
   });
 
@@ -85,9 +90,9 @@ describe('#164 the daemon answers for OpenRig › Spécifications', () => {
     expect(snapshot?.type === 'snapshot' && snapshot.daemon?.openrigSpecs).toBe(true);
   });
 
-  it('the phone\'s gateway refuses the four messages', async () => {
-    const g = setup(), types = ['openrig.specList', 'openrig.specDetail', 'openrig.specValidate', 'openrig.specSearch'];
-    for (const type of types) g.send('dev1', { type, requestId: 'r', id, on: true });
+  it('the phone\'s gateway refuses all their messages', async () => {
+    const g = setup(), types = ['openrig.specList', 'openrig.specDetail', 'openrig.specValidate', 'openrig.specSearch', 'openrig.specDuplicate', 'openrig.specRemove'];
+    for (const type of types) g.send('dev1', { type, requestId: 'r', id, on: true, name: 'copy' });
     await flush();
     // The gateway repeats a refused type only when it is all lower case.
     expect(g.got('dev1')).toEqual(types.map(() => ({ type: 'error', code: 'invalid' })));

@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { constants, readFileSync } from 'node:fs';
-import { lstat, mkdir, open, readdir, readFile, readlink, realpath, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, open, readdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
-import { parse as parseYaml, YAMLParseError } from 'yaml';
-import { COORDINATOR_RIG, KERNEL_RIG, type Project, type SpecCheck, type SpecDetail, type SpecEntry, type SpecGroup, type SpecList, type SpecPod } from '@ledge/protocol';
+import { isAlias, isMap, isScalar, parse as parseYaml, parseDocument, visit, YAMLParseError } from 'yaml';
+import { COORDINATOR_RIG, KERNEL_RIG, RigNameSchema, type OpenRigSpecDuplicated, type OpenRigSpecRemoved, type Project, type SpecCheck, type SpecDetail, type SpecEntry, type SpecGroup, type SpecList, type SpecPod } from '@ledge/protocol';
 import { renameRetry } from '../fs-retry.js';
 import { log } from '../log.js';
-import { failure, specSource, type RigRun } from './openrig.js';
+import { DUPLICATE_MAX_BYTES, DUPLICATE_MAX_FILES, failure, specSource, type RigRun } from './openrig.js';
 import { specPods } from './rigSpec.js';
 
 /**
@@ -25,7 +25,14 @@ export interface OpenRigSpecs {
   validate(id: string): Promise<SpecCheck | null>;
   /** Whether the projects' folders are read; rejects, and changes nothing, when the choice cannot be kept. */
   setSearch(on: boolean): Promise<void>;
+  /** Copies a team spec, whichever it is, with its folder into the owner's library (`~/.openrig/specs/<name>`) under a name no spec has. */
+  duplicate(id: string, name: string): Promise<SpecDuplicated>;
+  /** Takes one of the owner's own specs (under `~/.openrig/specs`) out of the library. OpenRig deletes the spec's YAML file for that and
+   *  leaves the rest of its folder: Ledge keeps a copy of it first, beside it, under a name no library reads (`kept`). */
+  remove(id: string): Promise<SpecRemoved>;
 }
+export type SpecDuplicated = Omit<OpenRigSpecDuplicated, 'type' | 'requestId' | 'machineId'>;
+export type SpecRemoved = Omit<OpenRigSpecRemoved, 'type' | 'requestId' | 'machineId'>;
 
 /** The code a failed `validate` is answered with: one of its own, or `failed` for any other error, whose words may name a path. */
 export const specErrorCode = (e: unknown): string => (e instanceof Error && (e.message === 'not_a_rig_spec' || e.message === 'not_installed') ? e.message : 'failed');
@@ -55,8 +62,8 @@ const PARSED_MAX = 2000;
 /** The folders OpenRig's own library does not enter. */
 const SKIPPED = new Set(['.worktrees', 'node_modules', '.git', 'dist', 'build', '.turbo', '.next']);
 
-/** How long the reading of one folder is waited for. */
-const FOLDER_MS = 2000;
+/** How long the reading of one folder is waited for, and of one that is copied, 5 MB at most. */
+const FOLDER_MS = 2000, COPY_MS = 10_000;
 /** The folders read at once. A read that never answers keeps one of libuv's 4 threads for good (scan.ts), so they have three lanes:
  *  the other mounts (a drive, a share), which may no longer answer, one place each and two in all; the folders on the mount of `/` or
  *  of the home folder, which the first never hold; and OpenRig's own library, which neither hides. Where the system does not tell its
@@ -66,7 +73,7 @@ const FAR_AT_ONCE = 2, HERE_AT_ONCE = 1, NEAR_AT_ONCE = 1;
 const MOUNTS_TTL_MS = 1000;
 
 type FileEntry = { name: string; isDirectory(): boolean; isFile(): boolean };
-export interface SpecFile { size: number; mtimeMs: number; ctimeMs: number; /** Null when it holds more than `max` bytes. */ text(max: number): Promise<string | null>; close(): Promise<void> }
+export interface SpecFile { size: number; mtimeMs: number; ctimeMs: number; mode: number; /** Null when it holds more than `max` bytes. */ bytes(max: number): Promise<Buffer | null>; text(max: number): Promise<string | null>; close(): Promise<void> }
 /** The files as they are read, one call at a time in each folder; tests give their own. */
 export interface SpecIo {
   /** The mount points, read without touching them; null when the system does not tell them. */ mounts(): Promise<string[] | null>;
@@ -83,21 +90,19 @@ export const realIo: SpecIo = {
     const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const st = await file.stat().catch(async e => { await file.close(); throw e; });
     if (!st.isFile()) { await file.close(); return null; }
-    return {
-      size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, close: () => file.close(),
-      async text(max) {
-        const bytes = Buffer.alloc(Math.min(st.size, max) + 1);
-        let length = 0;
-        while (length < bytes.length) { const { bytesRead } = await file.read(bytes, length, bytes.length - length, length); if (bytesRead === 0) break; length += bytesRead; }
-        return length > max ? null : bytes.toString('utf8', 0, length);
-      }
+    const bytes = async (max: number): Promise<Buffer | null> => {
+      const all = Buffer.alloc(Math.min(st.size, max) + 1);
+      let length = 0;
+      while (length < all.length) { const { bytesRead } = await file.read(all, length, all.length - length, length); if (bytesRead === 0) break; length += bytesRead; }
+      return length > max ? null : all.subarray(0, length);
     };
+    return { size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, mode: st.mode, close: () => file.close(), bytes, text: async max => (await bytes(max))?.toString('utf8') ?? null };
   }
 };
 
 /** `stalled`: the folder did not answer in time, now or before; `starved`: it was not tried, folders that do not answer hold every place. */
 type Outcome<T> = { ok: true; value: T; /** False when the read stopped for want of time. */ whole: boolean } | { ok: false; why: 'stalled' | 'starved' };
-interface Lane { /** `folder`: a folder or a whole mount; `expired`: time to stop and give what was found so far. */ run<T>(folder: string, read: (expired: () => boolean) => Promise<T>): Promise<Outcome<T>> }
+interface Lane { /** `folder`: a folder or a whole mount; `expired`: time to stop and give what was found so far. */ run<T>(folder: string, read: (expired: () => boolean) => Promise<T>, waitMs?: number): Promise<Outcome<T>> }
 
 /** Reads `max` folders at once, one read at a time in each. A read that does not end within `ms` is no longer waited for but keeps
  *  its place, and its folder is not entered again, until it ends. */
@@ -106,7 +111,7 @@ function createLane(max: number, ms: number): Lane {
   let waiting: Array<() => void> = [];
   const wake = () => { const all = waiting; waiting = []; for (const go of all) go(); };
   return {
-    async run(folder, read) {
+    async run(folder, read, waitMs = ms) {
       for (;;) {
         const same = places.get(folder);
         if (same?.stalled) return { ok: false, why: 'stalled' };
@@ -114,12 +119,12 @@ function createLane(max: number, ms: number): Lane {
         if (!same && [...places.values()].every(p => p.stalled)) return { ok: false, why: 'starved' };
         await new Promise<void>(go => { waiting.push(go); });
       }
-      const place = { stalled: false }, stopAt = Date.now() + ms * 0.75;
+      const place = { stalled: false }, stopAt = Date.now() + waitMs * 0.75;
       let whole = true;
       places.set(folder, place);
       const work = read(() => { if (Date.now() < stopAt) return false; whole = false; return true; }).finally(() => { places.delete(folder); told.delete(folder); wake(); });
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<null>(res => { timer = setTimeout(() => res(null), ms); });
+      const late = new Promise<null>(res => { timer = setTimeout(() => res(null), waitMs); });
       try {
         const value = await Promise.race([work.then(v => ({ v })), late]);
         if (value) return { ok: true, value: value.v, whole };
@@ -177,11 +182,16 @@ const isRig = (file: string): boolean => /^rig\.ya?ml$/.test(basename(file));
 const sourceOf = (file: string, path: string, group: SpecGroup, more: { name?: string; listed?: boolean } = {}): Source =>
   ({ path, group, ...more, rig: isRig(file), like: isRig(file) || basename(dirname(file)) === 'openrig' });
 
+/** Whether the parser would hold the daemon for long with this text. */
+function tooDense(text: string): boolean {
+  MARK.lastIndex = 0;
+  for (let n = 0; MARK.exec(text) !== null;) if (++n > MARKS_MAX) return true;
+  return false;
+}
 /** What a text holds, parsed only when that cannot hold the daemon for long. */
 function parseText(text: string): Omit<Parsed, 'mtimeMs' | 'ctimeMs' | 'size'> {
   const bad = (message: string, line?: number) => { const name = writtenName(text); return { ...(name ? { name } : {}), pods: [], team: true, unreadable: { ...(line !== undefined ? { line } : {}), message } }; };
-  MARK.lastIndex = 0;
-  for (let n = 0; MARK.exec(text) !== null;) if (++n > MARKS_MAX) return bad('too_large');
+  if (tooDense(text)) return bad('too_large');
   let doc: Json;
   // Without `prettyErrors`: it goes through the whole line for each error.
   try { doc = obj(parseYaml(text, { logLevel: 'error', prettyErrors: false })); } catch (e) {
@@ -300,6 +310,82 @@ async function yamlUnder(io: SpecIo, root: string, expired: () => boolean): Prom
   return out;
 }
 
+/** Why a duplicate or a removal did not happen: a code of `OpenRigSpecDuplicatedSchema` or `OpenRigSpecRemovedSchema`. */
+class Refused extends Error {}
+const isYaml = (name: string): boolean => /\.ya?ml$/.test(name);
+/** Folders a copy leaves out: Git's, whose history is the original's, and packages, which are installed again. */
+const NOT_COPIED = new Set(['.git', 'node_modules']);
+
+interface Copied { /** Its path in the folder. */ rel: string; bytes: Buffer; mode: number }
+/** What a copy of the spec `file` holds, all of it read before anything is written: its folder's files, or the file alone when it lies
+ *  loose in a library. The spec itself comes first. */
+async function readCopy(io: SpecIo, file: string, alone: boolean, expired: () => boolean): Promise<Copied[]> {
+  const dir = dirname(file), out: Copied[] = [], folders = alone ? [] : [''];
+  let size = 0;
+  const take = async (rel: string): Promise<void> => {
+    if (expired()) throw new Refused('not_read');
+    const f = await io.open(join(dir, rel));
+    if (!f) throw new Refused('link');
+    try {
+      const bytes = await f.bytes(DUPLICATE_MAX_BYTES - size);
+      if (bytes === null) throw new Refused('too_large');
+      size += bytes.length;
+      out.push({ rel, bytes, mode: f.mode & 0o777 });
+      if (out.length > DUPLICATE_MAX_FILES) throw new Refused('too_large');
+    } finally { await f.close().catch(() => undefined); }
+  };
+  await take(basename(file));
+  for (let seen = 0, at = folders.pop(); at !== undefined; at = folders.pop()) {
+    if (++seen > DUPLICATE_MAX_FILES) throw new Refused('too_large');
+    for (const e of await io.readdir(join(dir, at))) {
+      const rel = join(at, e.name);
+      if (rel === basename(file)) continue;
+      if (e.isDirectory()) { if (!NOT_COPIED.has(e.name)) folders.push(rel); }
+      else if (e.isFile()) await take(rel);
+      else throw new Refused('link'); // or a pipe, a socket: nothing that can be copied
+    }
+  }
+  return out;
+}
+
+/** The keys of a rig spec that name a file beside it. */
+const BESIDE = new Set(['path', 'culture_file', 'compose_file']);
+/** A YAML of the copy, changed where it must be and nowhere else, so that its comments and its order stay. A `local:` path that leaves
+ *  `root` (any one, when the spec is copied alone: null) becomes a `path:` one, absolute from `from`, the original's folder; `name`: the
+ *  spec's new name. `depends`: the files and folders it names outside the copy. */
+function rewrite(text: string, from: string, root: string | null, name?: string): { text: string; depends: string[] } {
+  if (tooDense(text)) throw new Refused('too_large');
+  const doc = parseDocument(text, { logLevel: 'error', prettyErrors: false }), depends: string[] = [], edits: Array<{ at: number; end: number; by: string }> = [];
+  // One of the folder's other files that does not parse is copied as it is: OpenRig does not read it either.
+  if (doc.errors.length > 0) { if (name === undefined) return { text, depends }; throw new Refused('unreadable'); }
+  visit(doc, {
+    Pair(_at, pair) {
+      const v = isAlias(pair.value) ? pair.value.resolve(doc) : pair.value;
+      if (root === null && isScalar(pair.key) && BESIDE.has(String(pair.key.value)) && isScalar(v) && typeof v.value === 'string' && !isAbsolute(v.value)) throw new Refused('needs_files');
+    },
+    Scalar(key, node) {
+      const [, kind, path] = key !== 'key' && node.range && typeof node.value === 'string' ? /^(local|path):(\S.*)$/.exec(node.value) ?? [] : [];
+      if (!path) return;
+      const target = kind === 'path' ? path : resolve(from, path);
+      if (kind === 'local' && root !== null && under(target, root)) return;
+      depends.push(target);
+      if (kind === 'local') edits.push({ at: node.range![0], end: node.range![1], by: `${JSON.stringify(`path:${target}`)}${node.type?.startsWith('BLOCK') ? '\n' : ''}` });
+    }
+  });
+  if (name !== undefined) {
+    const map = doc.contents, written = isMap(map) ? map.items.find(p => isScalar(p.key) && p.key.value === 'name')?.value as { range?: [number, number, number] } | null | undefined : undefined;
+    if (!isMap(map) || !map.range) throw new Refused('unreadable');
+    const by = JSON.stringify(name), at = map.range[0];
+    if (written?.range) edits.push({ at: written.range[0], end: written.range[1], by: text[written.range[0] - 1] === ':' ? ` ${by}` : by });
+    else if (map.flow) edits.push({ at: at + 1, end: at + 1, by: `name: ${by}, ` });
+    else edits.push({ at, end: at, by: `name: ${by}\n` });
+  }
+  let out = text;
+  for (const e of edits.sort((a, b) => b.at - a.at)) out = out.slice(0, e.at) + e.by + out.slice(e.end);
+  if (name !== undefined) { const read = parseText(out); if (read.unreadable || read.name !== name) throw new Refused('unreadable'); }
+  return { text: out, depends };
+}
+
 /** Files read together, all under `folder` or on its mount; `library`: they are in OpenRig's own lane. */
 interface Batch { folder: string; library?: boolean; files: Source[] }
 /** What was read of a batch or of a folder; `whole` when nothing of it was left out or taken from an earlier read. */
@@ -318,6 +404,7 @@ export function createSpecs(deps: {
   /** Where the choice of `setSearch` is kept. */ settingsFile: string;
   /** Tests: the files, and how long a folder is waited for. */ io?: Partial<SpecIo>; ms?: number;
   home?: string; openrigHome?: string; /** Where Ledge writes its own rigs' specs. */ rigsDir?: string; now?: () => number;
+  /** Runs `work` while nothing else acts on OpenRig (`OpenRig.exclusive`); null, and nothing run, when something does. */ exclusive?<T>(work: () => Promise<T>): Promise<T | null>;
 }): OpenRigSpecs {
   const { run, settingsFile } = deps, now = deps.now ?? Date.now, home = deps.home ?? homedir();
   const openrigHome = deps.openrigHome ?? process.env.OPENRIG_HOME ?? join(home, '.openrig');
@@ -338,13 +425,13 @@ export function createSpecs(deps: {
   }
   /** Reads `folder` in its lane. The files `read` is given stop before a mount it was not started for (a link, a worktree's
    *  repository): it is then started again in that mount's place, so that no other place is ever held by it. */
-  async function readIn<T>(folder: string, library: boolean, read: (io: SpecIo, expired: () => boolean) => Promise<T>): Promise<Outcome<T>> {
+  async function readIn<T>(folder: string, library: boolean, read: (io: SpecIo, expired: () => boolean) => Promise<T>, waitMs = ms): Promise<Outcome<T>> {
     const m = await mounts(), own = library ? near : m ? here : far;
-    if (!m) return own.run(folder, expired => read(io, expired));
+    if (!m) return own.run(folder, expired => read(io, expired), waitMs);
     const known = new Set(m.own), links = new Map<string, string | null>();
     for (let mount = await otherMount(io, m.points, known, folder, links); ;) {
       if (mount !== null) known.add(mount);
-      let other: string | null = null;
+      let other = null as string | null;
       const within = <R>(call: (path: string) => Promise<R>) => async (path: string): Promise<R> => {
         const met = await otherMount(io, m.points, known, path, links);
         if (met === null) return call(path);
@@ -352,13 +439,13 @@ export function createSpecs(deps: {
         throw new Error('on another mount');
       };
       const guarded: SpecIo = { mounts: io.mounts, realpath: within(io.realpath), readlink: within(io.readlink), lstat: within(io.lstat), readdir: within(io.readdir), open: within(io.open) };
-      const got: Outcome<T> = await (mount === null ? own : far).run(mount ?? folder, expired => read(guarded, expired));
-      if (!got.ok || other === null) return got;
+      const got: Outcome<T> | null = await (mount === null ? own : far).run(mount ?? folder, expired => read(guarded, expired), waitMs).catch(e => { if (other === null) throw e; return null; });
+      if (got && (!got.ok || other === null)) return got;
       mount = other;
     }
   }
 
-  type Library = { state: SpecList['library']; batches: Batch[] };
+  type Library = { state: SpecList['library']; batches: Batch[]; /** OpenRig's specs folder setting. */ set?: string };
   let last: { at: number; library: Library } | undefined, reading: Promise<Library> | undefined;
 
   async function readLibrary(): Promise<Library> {
@@ -404,7 +491,7 @@ export function createSpecs(deps: {
       return { folder, library: mine, files: found.ok ? found.value : [] };
     }));
     // A part of it that was not read is never said to be a whole library.
-    return { state: whole ? 'ok' : 'failed', batches };
+    return { state: whole ? 'ok' : 'failed', batches, ...(set && isAbsolute(set) ? { set } : {}) };
   }
   function library(fresh: boolean): Promise<Library> {
     if (!fresh && last && now() - last.at < LIBRARY_TTL_MS) return Promise.resolve(last.library);
@@ -517,10 +604,122 @@ export function createSpecs(deps: {
     const specs = groups.flatMap(g => { const of = entries.filter(e => e.group === g); return g === 'repo' ? of : of.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path)); });
     return { specs, library: lib.state, searchRepos: search, ...(unread.size > 0 ? { unread: [...new Set(deps.projects().map(p => p.name))].filter(n => unread.has(n)) } : {}) };
   }
+  const exclusive = deps.exclusive ?? (<T>(work: () => Promise<T>): Promise<T | null> => work());
+  const ownDir = join(openrigHome, 'specs');
+  /** `read` in OpenRig's own folder; refused `not_read` when that folder does not answer. */
+  async function inOwn<T>(read: (io: SpecIo) => Promise<T>): Promise<T> {
+    const got = await readIn(openrigHome, true, read);
+    if (!got.ok) throw new Refused('not_read');
+    return got.value;
+  }
+  const isThere = (path: string): Promise<boolean> => inOwn(files => files.lstat(path).then(() => true, e => { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false; throw e; }));
+  /** The team spec `id` names, or why there is none to act on. */
+  async function teamSpec(id: string): Promise<Found> {
+    const f = await find(id, false).catch(() => { throw new Refused('not_read'); });
+    if (!f) throw new Refused('unknown_spec');
+    if (f.entry.group === 'agent') throw new Refused('not_a_rig_spec');
+    return f;
+  }
+  /** One gesture on the library, alone: its result, or the code of its refusal. */
+  async function gesture<T extends { ok: boolean }>(what: string, work: () => Promise<T>): Promise<T | { ok: false; error: string }> {
+    const done = await exclusive(async () => {
+      try { return await work(); } catch (e) {
+        if (e instanceof Refused) return { ok: false as const, error: e.message };
+        log(`openrig: ${what} failed: ${(e as Error).message}`);
+        return { ok: false as const, error: 'failed' };
+      } finally { last = undefined; }
+    });
+    return done ?? { ok: false, error: 'busy' };
+  }
+  /** What `rig` said of a command that failed, as one of our codes when it is one. */
+  const said = (r: Awaited<ReturnType<RigRun>>): string => (r.code === null ? 'not_installed' : /daemon not running/i.test(`${r.stdout}${r.stderr}`) ? 'daemon_stopped' : failure(r));
+
+  /** Where a copy is made before `rig specs add` takes it: one at a time, emptied before each and when Ledge starts, so that a Ledge that
+   *  died midway leaves nothing for good. */
+  const copies = join(dirname(settingsFile), 'copies');
+  const sweep = () => rm(copies, { recursive: true, force: true }).catch(e => log(`openrig: ${copies} could not be emptied: ${(e as Error).message}`));
+  const swept = sweep();
+  /** The half-made folders `rig specs add` leaves in the library for `name` when it is killed. */
+  const halves = (name: string): Promise<string[]> => inOwn(async files => {
+    const out: string[] = [];
+    for (const e of await files.readdir(ownDir).catch(() => [])) if (e.name.startsWith('.spec-add-') && await files.lstat(join(ownDir, e.name, name)).then(() => true, () => false)) out.push(join(ownDir, e.name));
+    return out;
+  });
+
+  async function duplicate(id: string, name: string): Promise<SpecDuplicated> {
+    const known = await list(searchRepos);
+    if (known.library === 'stopped') throw new Refused('daemon_stopped');
+    const { entry } = await teamSpec(id), file = entry.path, dir = dirname(file), dest = join(ownDir, name);
+    if (entry.unreadable) throw new Refused(entry.unreadable.message === 'not_a_rig_spec' || entry.unreadable.message === 'too_large' ? entry.unreadable.message : 'unreadable');
+    if (name === COORDINATOR_RIG || name === KERNEL_RIG || known.specs.some(e => e.group !== 'agent' && e.name === name) || await isThere(dest)) throw new Refused('exists');
+    // A file added alone (`rig specs add team.yaml`) lies among the other specs: its folder is the whole library.
+    const own = await inOwn(files => files.realpath(ownDir).catch(() => null)), set = last?.library.set;
+    const alone = dir === own || (set !== undefined && last?.library.batches.some(b => b.folder === set && b.files.some(s => s.path === file)) === true && dir === await readIn(set, false, files => files.realpath(set)).then(r => (r.ok ? r.value : null)));
+    const read = await readIn(dir, false, (files, expired) => readCopy(files, file, alone, expired), deps.ms ?? COPY_MS).catch(e => { if (e instanceof Refused) throw e; log(`openrig: ${dir} could not be copied: ${(e as Error).message}`); throw new Refused('not_read'); });
+    if (!read.ok) throw new Refused('not_read');
+    const depends: string[] = [], work = join(copies, name);
+    await swept; await sweep();
+    try {
+      for (const [i, { rel, bytes, mode }] of read.value.entries()) {
+        let out: Buffer | string = bytes;
+        if (i === 0 || (isYaml(rel) && bytes.length <= SPEC_MAX_BYTES)) {
+          if (bytes.length > SPEC_MAX_BYTES) throw new Refused('too_large');
+          const text = bytes.toString('utf8');
+          // Another team of the same folder is not part of this one, and OpenRig would list it twice.
+          if (i > 0 && dirname(rel) === '.' && (isRig(rel) || /^pods:/m.test(text))) continue;
+          if (i === 0 || /\b(local|path):/.test(text)) { const done = rewrite(text, dirname(join(dir, rel)), alone ? null : dir, i === 0 ? name : undefined); out = done.text; depends.push(...done.depends); }
+        }
+        const to = join(work, i === 0 ? 'rig.yaml' : rel);
+        await mkdir(dirname(to), { recursive: true, mode: 0o700 });
+        await writeFile(to, out, { mode, flag: 'wx' });
+      }
+      const before = await halves(name), r = await run(['specs', 'add', work, '--json'], RIG_MS);
+      const added = r.code === 0 ? str(obj(json(r.stdout.trim().split('\n').at(-1) ?? '')).path) : undefined, path = added && isAbsolute(added) ? added : dest;
+      if (r.code !== 0) {
+        log(`openrig: rig specs add ${name} failed: ${failure(r)}`);
+        for (const half of (await halves(name)).filter(h => !before.includes(h))) await rm(half, { recursive: true, force: true });
+        if (/already exists/i.test(`${r.stdout}${r.stderr}`)) throw new Refused('exists');
+        // OpenRig puts the whole folder in place at once, then lists it again: failing at that, it has added the spec all the same.
+        if (!await isThere(dest)) throw new Refused(said(r));
+      }
+      const real = await inOwn(files => files.realpath(join(path, 'rig.yaml')).catch(() => null));
+      log(`openrig: spec ${entry.name} duplicated as ${name}`);
+      return { ok: true, ...(real ? { specId: specId(real) } : {}), path, depends: [...new Set(depends)] };
+    } finally { await sweep(); }
+  }
+
+  async function remove(id: string): Promise<SpecRemoved> {
+    if ((await library(true)).state === 'stopped') throw new Refused('daemon_stopped');
+    const { entry: { path, name } } = await teamSpec(id);
+    const own = await inOwn(files => files.realpath(ownDir).catch(() => null));
+    if (own === null || !under(path, own)) throw new Refused('not_yours');
+    const ls = await run(['specs', 'ls', '--json'], RIG_MS);
+    if (ls.code !== 0) throw new Refused(said(ls));
+    // By its library id: `rig specs remove` takes a name too, which another spec may have.
+    const all = json(ls.stdout), entry = (Array.isArray(all) ? all : []).map(obj).find(e => e.kind === 'rig' && e.resolvedSourcePath === path && specSource(e.sourceType) === 'user'), listed = str(entry?.id);
+    if (!listed || !/^[0-9a-f]{16}$/.test(listed)) throw new Refused('not_listed');
+    const kept = await inOwn(async files => {
+      await files.lstat(path);
+      for (let n = 1; ; n++) {
+        const to = `${path}.removed${n > 1 ? `-${n}` : ''}`;
+        try { await copyFile(path, to, constants.COPYFILE_EXCL); return to; } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || n >= 100) throw e; }
+      }
+    });
+    const r = await run(['specs', 'remove', listed, '--json'], RIG_MS), there = await isThere(path).catch(() => null);
+    if (there === false) { checks.delete(id); log(`openrig: spec ${name} taken out of the library, kept as ${kept}`); return { ok: true, kept }; }
+    log(`openrig: rig specs remove ${name} failed: ${failure(r)}`);
+    // OpenRig may still delete the file: the copy stays.
+    if (there === null || r.timedOut) return { ok: false, error: 'uncertain', kept };
+    await rm(kept, { force: true });
+    return { ok: false, error: r.code === 0 ? 'failed' : said(r) };
+  }
+
   /** The list under way, shared by those who ask for it meanwhile with the same setting. */
   let listing: { search: boolean; list: Promise<SpecList> } | undefined;
 
   return {
+    duplicate: async (id, name) => (RigNameSchema.safeParse(name).success ? gesture(`the copy as ${name}`, () => duplicate(id, name)) : { ok: false, error: 'invalid_name' }),
+    remove: id => gesture('a removal', () => remove(id)),
     list() {
       const search = searchRepos;
       if (listing?.search === search) return listing.list;

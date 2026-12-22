@@ -466,7 +466,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: seat => restingWithWork(store.all(), seat), denied: seat => deniedOf(store.all(), id => opts.history?.items(id) ?? [], seat), archiveAfter: () => archiveAfterMs });
   const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge, platform), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id) });
   const infra = opts.infra ?? createInfra({ state: () => openrig.state(), http: fetchHttpIn(2000), env: agentEnv, platform, ...(opts.home ? { home: opts.home } : {}) });
-  const specs = opts.specs ?? createSpecs({ run: execRun(agentEnv, platform), projects: () => projects.projects, settingsFile: join(openrigDir, 'specs.json'), ...(opts.home ? { home: opts.home } : {}) });
+  const specs: OpenRigSpecs = opts.specs ?? createSpecs({ run: execRun(agentEnv, platform), projects: () => projects.projects, settingsFile: join(openrigDir, 'specs.json'), exclusive: work => (openrig.exclusive ? openrig.exclusive(work) : work()), ...(opts.home ? { home: opts.home } : {}) });
   const boardWatch = opts.boardWatch ?? createBoardWatch({ path: join(openrigDir, 'board-notices.json') });
   const GATE_STATUS_MS = 30_000, GATE_SETTLE_MS = opts.gateSettleMs ?? 5_000, GATE_SETTLE_WINDOW_MS = 90_000;
   let gateRead: { at: number; status: Promise<GateStatus> } | undefined;
@@ -2015,6 +2015,8 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       case 'openrig.specList': return reply({ type: 'openrig.specListed', requestId: msg.requestId, ...await specs.list().then(list => ({ list }), () => ({ error: 'failed' })) });
       case 'openrig.specDetail': return reply({ type: 'openrig.specDetailed', requestId: msg.requestId, ...await specs.detail(msg.id).then(detail => (detail ? { detail } : { error: 'unknown_spec' }), () => ({ error: 'failed' })) });
       case 'openrig.specValidate': return reply({ type: 'openrig.specValidated', requestId: msg.requestId, ...await specs.validate(msg.id).then(check => (check ? { check } : { error: 'unknown_spec' }), e => ({ error: specErrorCode(e) })) });
+      case 'openrig.specDuplicate': return reply({ type: 'openrig.specDuplicated', requestId: msg.requestId, ...await specs.duplicate(msg.id, msg.name).catch(() => ({ ok: false, error: 'failed' })) });
+      case 'openrig.specRemove': return reply({ type: 'openrig.specRemoved', requestId: msg.requestId, ...await specs.remove(msg.id).catch(() => ({ ok: false, error: 'failed' })) });
       case 'openrig.specSearch': return reply({ type: 'openrig.specSearched', requestId: msg.requestId, ...await specs.setSearch(msg.on).then(() => ({ ok: true, searchRepos: msg.on }), () => ({ ok: false, error: 'failed' })) });
       case 'openrig.gate.setup': {
         const r = await gate.setup(msg.step).finally(() => infra.forget());
