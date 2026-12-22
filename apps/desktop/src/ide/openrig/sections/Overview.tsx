@@ -16,7 +16,7 @@ export interface OverviewProps {
   dispatch(a: NavAction): void; onTab(tab: Tab): void;
 }
 
-/** Vue d'ensemble (R12, mockup `orPageB` « apercu »): four tiles that lead to their section, the seats waiting for the person, the last commands. */
+/** What « Missions » draws for a daemon without the board (R12, mockup `orPageB` « apercu »): four tiles that lead to their section, the seats waiting for the person, the last commands. */
 export function Overview({ state, machine, label, sessions, asks, output, dispatch, onTab }: OverviewProps): JSX.Element {
   const { t, lang } = useI18n();
   const p = t.ide.openrigPage, o = t.openrig;
@@ -27,7 +27,7 @@ export function Overview({ state, machine, label, sessions, asks, output, dispat
   return (
     <>
       <div className="ide-orp-tiles">
-        <button type="button" className="ide-orp-tile" onClick={() => go('daemon')}>
+        <button type="button" className="ide-orp-tile" onClick={() => go('infrastructure')}>
           <small>{o.daemon}</small><b>{d.up ? p.running : p.stopped}</b><span>{d.up && d.version ? (d.since ? p.since(d.version, d.since) : d.version) : '—'}</span>
         </button>
         <button type="button" className="ide-orp-tile" onClick={() => onTab(rigTab(machine, tiles.kernel.rig))}>
@@ -55,7 +55,7 @@ export function Overview({ state, machine, label, sessions, asks, output, dispat
         </section>
       )}
       <section className="ide-orp-blk" role="group" aria-label={p.recent}>
-        <div className="ide-orp-blk-h"><b>{p.recent}</b><span className="ide-orp-sp" /><button type="button" className="ide-orp-lnk" onClick={() => go('output')}>{p.seeAll}</button></div>
+        <div className="ide-orp-blk-h"><b>{p.recent}</b><span className="ide-orp-sp" /><button type="button" className="ide-orp-lnk" onClick={() => go('infrastructure')}>{p.seeAll}</button></div>
         <div className="ide-orp-term short"><OutputView entries={recentCommands(output, machine)} /></div>
       </section>
     </>

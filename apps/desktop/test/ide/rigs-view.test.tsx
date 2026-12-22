@@ -39,35 +39,31 @@ const state = (working = false, o: Partial<OpenRigState> = {}): OpenRigState => 
 });
 
 /** The sidebar's OpenRig view (#194; docs/mockups/ledge-openrig-new-request.html §2): the OpenRig window's former rail. */
-function mount(o: { activeTab?: Tab | null; section?: OpenRigSection; output?: number } = {}) {
+function mount(o: { activeTab?: Tab | null; section?: OpenRigSection } = {}) {
   const f = fake(), dispatch = vi.fn(), onLaunch = vi.fn();
-  const output = Array.from({ length: o.output ?? 3 }, (_, i) => ({ seq: i, at: i, machine: 'local', commands: ['rig x'], ok: true, result: null }));
   const ui = (activeTab: Tab | null) => <LangProvider lang="fr"><RigsView client={f.client} machines={[machine('local', 'locale'), machine('srv', 'legion')]}
-    sessions={[]} asks={[]} output={output} activeTab={activeTab} section={o.section ?? 'missions'} dispatch={dispatch} onLaunch={onLaunch} /></LangProvider>;
+    sessions={[]} asks={[]} activeTab={activeTab} section={o.section ?? 'missions'} dispatch={dispatch} onLaunch={onLaunch} /></LangProvider>;
   const r = render(ui(o.activeTab ?? null));
   return { f, dispatch, onLaunch, show: (t: Tab | null) => r.rerender(ui(t)) };
 }
 const nav = () => within(screen.getByRole('navigation'));
 
 describe('the sidebar’s OpenRig menu', () => {
-  it('the daemon’s state and buttons, the seven sections with their numbers, « Lancer un rig… »', () => {
+  it('the daemon’s state and buttons, the four sections with their numbers, « Lancer un rig… »', () => {
     const m = mount(); m.f.state('local', state());
     expect(screen.getByRole('complementary', { name: /locale/ })).toHaveTextContent('OpenRig');
     expect(screen.getByRole('button', { name: 'Redémarrer le daemon' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Arrêter le daemon' })).toBeInTheDocument();
     expect(nav().getByRole('button', { name: /^Missions/ })).toBeInTheDocument();
-    expect(nav().getByRole('button', { name: /^Vue d’ensemble$/ })).toBeInTheDocument();
     expect(nav().getByRole('button', { name: /^Rigs\s*3$/ })).toBeInTheDocument();
     expect(nav().getByRole('button', { name: /^Rôles/ })).toBeInTheDocument();
-    expect(nav().getByRole('button', { name: /^Machines\s*2$/ })).toBeInTheDocument();
-    expect(nav().getByRole('button', { name: /^Daemon$/ })).toBeInTheDocument();
-    expect(nav().getByRole('button', { name: /^Sortie\s*3$/ })).toBeInTheDocument();
+    expect(nav().getByRole('button', { name: /^Infrastructure$/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Lancer un rig…/ })).toBeInTheDocument();
   });
   it('a click on a section opens the OpenRig window on it, on the menu’s machine', async () => {
     const m = mount(); m.f.state('local', state());
-    await userEvent.click(nav().getByRole('button', { name: /^Daemon$/ }));
-    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'daemon' });
+    await userEvent.click(nav().getByRole('button', { name: /^Infrastructure$/ }));
+    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'infrastructure' });
   });
   it('no OpenRig tab in front: no section is ringed; the OpenRig tab in front rings its section', () => {
     const m = mount(); m.f.state('local', state());
@@ -124,6 +120,6 @@ describe('the sidebar’s OpenRig menu', () => {
   it('not installed: no daemon button, the sections stay', () => {
     const m = mount(); m.f.state('local', { installed: false, daemon: { state: 'unknown' }, kernel: { state: 'absent' }, rigs: [], at: '2026-11-08T10:00:00.000Z' });
     expect(screen.queryByRole('button', { name: /le daemon$/ })).toBeNull();
-    expect(nav().getByRole('button', { name: /^Machines/ })).toBeInTheDocument();
+    expect(nav().getByRole('button', { name: /^Infrastructure/ })).toBeInTheDocument();
   });
 });

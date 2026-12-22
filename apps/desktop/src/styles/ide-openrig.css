@@ -19,6 +19,8 @@
 .ide-orp-side .ide-orp-rail nav button { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: var(--radius-md); text-align: left; color: var(--muted-foreground); }
 .ide-orp-side .ide-orp-rail nav button:hover { background: var(--muted); color: var(--foreground); }
 .ide-orp-side .ide-orp-rail nav button.on { background: var(--muted); color: var(--foreground); font-weight: 500; }
+.ide-orp-side .ide-orp-prefs { padding: 6px 8px; border-radius: var(--radius-md); text-align: left; color: var(--muted-foreground); }
+.ide-orp-side .ide-orp-prefs:hover { background: var(--muted); color: var(--foreground); }
 .ide-orp-n { font: 11px 'Geist Mono', monospace; color: var(--muted-foreground); }
 .ide-orp-side .ide-orp-launch { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; margin-top: auto; padding: 0 10px; border-radius: var(--radius-md); background: var(--primary); color: var(--primary-foreground); font-size: 12px; }
 .ide-orp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
@@ -105,14 +107,6 @@
 /* #194: the asks' count gets a fixed column, so every row's version, rigs and latency line up (each row is its own grid). */
 .ide-orp-mach > .ide-orp-asks { justify-self: end; }
 
-/* Daemon: the preferences (mockup .fld, .chk). */
-.ide-orp-fld { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px 16px; align-items: start; }
-.ide-orp-fld > span { padding-top: 2px; color: var(--muted-foreground); }
-.ide-orp-checks { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
-.ide-orp-chk { display: flex; align-items: center; gap: 8px; color: var(--muted-foreground); cursor: pointer; }
-.ide-orp-chk input { width: 14px; height: 14px; margin: 0; accent-color: var(--primary); }
-.ide-orp-chk:has(input:disabled) { opacity: .5; cursor: default; }
-
 /* A narrow group (R18): tighter margins, one column of cards. The menu is the sidebar's since #194, outside this container. */
 @container (max-width: 640px) {
   .ide-orp-top { padding: 10px 12px 6px; }
@@ -122,8 +116,6 @@
   .ide-orp-cards { grid-template-columns: minmax(0, 1fr); }
   .ide-orp-mach { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .ide-orp-mach > span:nth-child(n+3):nth-child(-n+5) { display: none; }
-  .ide-orp-fld { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .ide-orp-fld > .ide-orp-checks { margin-bottom: 8px; }
   /* The Roles section: the list above the role, as the old page does on a narrow window. */
   .ide-orp .orr-rp { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: auto; }
   .ide-orp .orr-list { border-right: 0; border-bottom: 1px solid var(--border); max-height: 300px; }

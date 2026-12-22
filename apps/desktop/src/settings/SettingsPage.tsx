@@ -19,6 +19,8 @@ import { Island } from './Island';
 import { Notifications } from './Notifications';
 import { Sounds } from './Sounds';
 import { Machines } from './Machines';
+import { OpenRigSettings } from './OpenRig';
+import { SHELL_ICONS } from '../shell/icons';
 import { Mobile, mobileAsks, mobileDown, PHONE } from './Mobile';
 import { Projects } from './Projects';
 import { Notes } from './Notes';
@@ -75,6 +77,7 @@ const SECTION_ICONS: Record<SectionId, readonly string[]> = {
   sounds: ['M11 5 6 9H2v6h4l5 4V5Z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M19 5a10 10 0 0 1 0 14'],
   dictation: MIC,
   machines: ['M3 4h18v12H3z', 'M12 16v4', 'M8 20h8'],
+  openrig: SHELL_ICONS.rig,
   mobile: PHONE,
   projects: ICONS.folder.d,
   notes: ['M6 3h9l3 3v15H6z', 'M9 9h6', 'M9 13h6', 'M9 17h4'],
@@ -92,6 +95,7 @@ function SectionBody({ section, ctx }: { section: SectionId; ctx: SettingsContex
   if (section === 'sounds') return <Sounds ctx={ctx} />;
   if (section === 'dictation') return <Dictation ctx={ctx} />;
   if (section === 'machines') return <Machines ctx={ctx} />;
+  if (section === 'openrig') return <OpenRigSettings machines={ctx.machines} />;
   if (section === 'mobile') return <Mobile ctx={ctx} />;
   if (section === 'projects') return <Projects ctx={ctx} />;
   if (section === 'notes') return <Notes ctx={ctx} />;
@@ -156,7 +160,7 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
       <div className="settings-scroll" ref={scroller}>
         <section className="settings-content" key={section} aria-labelledby={titleId}>
           {/* Inside a section a header is no banner (HTML-AAM); role="none" says so to the tools that miss the rule, so the top bar stays the only one. */}
-          <header className="settings-head" role="none"><h1 id={titleId}>{t.sections[section]}</h1><p>{s.hints[section]}</p></header>
+          <header className="settings-head" role="none"><h1 id={titleId}>{t.sections[section]}</h1>{s.hints[section] && <p>{s.hints[section]}</p>}</header>
           <EscapeLayersContext.Provider value={layers}><SectionBody section={section} ctx={ctx} /></EscapeLayersContext.Provider>
         </section>
       </div>

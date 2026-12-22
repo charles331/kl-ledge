@@ -25,7 +25,7 @@ describe('the Settings page', () => {
     expect(tab('General')).toHaveAttribute('aria-current', 'page');
     expect(nav().getAllByRole('button', { current: 'page' })).toHaveLength(1);
     expect(nav().getAllByRole('button').map(b => b.textContent)).toEqual([
-      'General', 'Workspace', 'Appearance', 'Island', 'Notifications', 'Sounds', 'Dictationnew', 'Machines', 'Mobile access', 'Projects', 'Notes', 'Keyboard shortcuts', 'About'
+      'General', 'Workspace', 'Appearance', 'Island', 'Notifications', 'Sounds', 'Dictationnew', 'Machines', 'OpenRig', 'Mobile access', 'Projects', 'Notes', 'Keyboard shortcuts', 'About'
     ]);
   });
 
@@ -40,6 +40,17 @@ describe('the Settings page', () => {
     expect(tab('Machines')).toHaveAttribute('aria-current', 'page');
     expect(tab('General')).not.toHaveAttribute('aria-current');
     expect(document.querySelector('.settings-scroll')!.scrollTop).toBe(0);
+  });
+
+  it('OpenRig draws its preferences under its title, with no hint sentence', async () => {
+    const { user } = await boot({ projects: TWO_PROJECTS });
+    await user.keyboard('{Control>},{/Control}');
+    await screen.findByRole('heading', { level: 1, name: 'General' });
+    await user.click(tab('OpenRig'));
+    expect(title()).toHaveTextContent('OpenRig');
+    const page = screen.getByRole('region', { name: 'OpenRig' });
+    expect(within(page).getByRole('checkbox', { name: 'Ask for confirmation even if no seat is working' })).toBeChecked();
+    expect(page.querySelector('.settings-head p')).toBeNull();
   });
 
   it('Ctrl , in Settings keeps the current section', async () => {

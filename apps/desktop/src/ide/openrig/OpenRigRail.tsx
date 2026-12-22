@@ -7,7 +7,6 @@ import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../../i18n/lang';
 import { OPENRIG_SECTIONS, type NavAction, type OpenRigSection } from '../../nav/state';
 import { coordinatorOffered, isRunning, kernelRig, listedRigs, targetOf } from '../../openrig/model';
-import type { RigOutputEntry } from '../../openrig/rigOutput';
 import { SIDEBAR_POLL_MS } from '../../openrig/sidebarState';
 import { rigErrorText } from '../rig/errors';
 import { RigConfirm, useRigConfirm } from '../rigs/RigConfirm';
@@ -21,7 +20,7 @@ export interface OpenRigRailProps {
   client: DaemonClient; machines: readonly MachineState[]; machine: string;
   /** The section the active OpenRig tab shows on this machine, ringed; null when no OpenRig tab is in front. */
   section: OpenRigSection | null;
-  sessions: readonly Session[]; asks: readonly HumanAsk[]; output: readonly RigOutputEntry[];
+  sessions: readonly Session[]; asks: readonly HumanAsk[];
   dispatch(a: NavAction): void; onLaunch(machine: string): void;
 }
 
@@ -33,7 +32,7 @@ function MineCount({ client, machine, children }: { client: DaemonClient; machin
 
 /**
  * The OpenRig menu of the sidebar (#194; docs/mockups/ledge-openrig-new-request.html §2): the daemon's state and power buttons, the
- * window's sections with their counts, and « Lancer un rig… ». It was the OpenRig window's own rail; a section opens that window on it.
+ * window's sections with their counts, « Réglages OpenRig » (#164) and « Lancer un rig… ». It was the OpenRig window's own rail; a section opens that window on it.
  */
 export function OpenRigRail(props: OpenRigRailProps): JSX.Element {
   const shown = props.machines.find(m => m.id === props.machine);
@@ -42,7 +41,7 @@ export function OpenRigRail(props: OpenRigRailProps): JSX.Element {
     : <Rail {...props} mine={null} />;
 }
 
-function Rail({ client, machines, machine, section, sessions, asks, output, dispatch, onLaunch, mine }: OpenRigRailProps & { mine: number | null }): JSX.Element {
+function Rail({ client, machines, machine, section, sessions, asks, dispatch, onLaunch, mine }: OpenRigRailProps & { mine: number | null }): JSX.Element {
   const { t } = useI18n();
   const v = t.ide.rigsView, p = t.ide.openrigPage;
   const shown = machines.find(m => m.id === machine);
@@ -68,8 +67,8 @@ function Rail({ client, machines, machine, section, sessions, asks, output, disp
   };
   const conf = useRigConfirm(view, offered, { prefs, state, sessions, asks, machine });
   const pending = view.pending !== null && targetOf(view.pending) === 'daemon';
-  const counts = useMemo(() => navCounts(state, roles.status === 'ready' && !roles.error ? roles.roles.length : null, machines.length, output.length, mine),
-    [state, roles.status, roles.error, roles.roles, machines.length, output.length, mine]);
+  const counts = useMemo(() => navCounts(state, roles.status === 'ready' && !roles.error ? roles.roles.length : null, mine),
+    [state, roles.status, roles.error, roles.roles, mine]);
 
   const d: OpenRigDone | null = view.last;
   const failed = d && !d.ok && conf.lastAction && isAbout(conf.lastAction, DAEMON) ? rigErrorText(t, d.error ?? '') : null;
@@ -100,6 +99,7 @@ function Rail({ client, machines, machine, section, sessions, asks, output, disp
             </button>
           ))}
         </nav>
+        <button type="button" className="ide-orp-prefs" onClick={() => dispatch({ type: 'settings', section: 'openrig' })}>{p.settings}</button>
         <button type="button" className="ide-orp-launch" title={v.launchTitle} onClick={() => onLaunch(machine)}><Icon d={ICONS.plus.d} size={13} /><span>{v.launchTitle}</span></button>
       </div>
     </aside>

@@ -1187,7 +1187,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
               onCopy={cmd => { void navigator.clipboard.writeText(cmd).then(() => notify(t.forge.copied), () => {}); }}
               onOpen={(p, right) => onTab({ kind: 'pr', ref: p.id }, right ? 'right' : undefined)} />
           : layout.sideView === 'rigs'
-          ? <IdeRigs client={fleetClient} machines={machines} sessions={sessions} asks={asks.asks} output={rigEntries} activeTab={front ?? null}
+          ? <IdeRigs client={fleetClient} machines={machines} sessions={sessions} asks={asks.asks} activeTab={front ?? null}
               section={(front?.kind === 'openrig' && place.kind === 'openrig' && (place.machine ?? 'local') === front.ref ? place.section : undefined) ?? 'missions'}
               dispatch={dispatch} onLaunch={m => dispatch({ type: 'modal', modal: { kind: 'rigLaunch', machine: m } })} />
           : <Sidebar nav={nav} dispatch={dispatch} sessions={sessions} archived={fleetView.archived} projects={treeProjects} order={order} projectIdOf={projectIdOf} filing={filing}

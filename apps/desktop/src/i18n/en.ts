@@ -332,7 +332,7 @@ export const en: Messages = {
       older: 'Daemon older than this Ledge Desktop? Update it. Installed with npm', git: 'Installed from a git clone'
     }
   },
-  sections: { general: 'General', workspace: 'Workspace', appearance: 'Appearance', island: 'Island', notifications: 'Notifications', sounds: 'Sounds', dictation: 'Dictation', machines: 'Machines', mobile: 'Mobile access', projects: 'Projects', notes: 'Notes', shortcuts: 'Keyboard shortcuts', about: 'About' },
+  sections: { general: 'General', workspace: 'Workspace', appearance: 'Appearance', island: 'Island', notifications: 'Notifications', sounds: 'Sounds', dictation: 'Dictation', machines: 'Machines', openrig: 'OpenRig', mobile: 'Mobile access', projects: 'Projects', notes: 'Notes', shortcuts: 'Keyboard shortcuts', about: 'About' },
   settings: {
     nav: 'Settings sections', back: 'Back to the atelier',
     saved: (what) => `Setting saved · ${what}`,
@@ -345,6 +345,8 @@ export const en: Messages = {
       sounds: 'Your team’s sound cues.',
       dictation: 'Dictate your messages to the agents. Your voice is transcribed on this PC, nothing goes anywhere else.',
       machines: 'This machine and your SSH servers. One list for the island and Ledge Desktop.',
+      // No sentence under this title: the mockup draws none.
+      openrig: '',
       mobile: 'Drive your agents from your phone, through the relay server. The content is end-to-end encrypted: the server can neither read nor change it.',
       projects: 'Projects, repositories and remembered folders.',
       notes: 'What Ledge knows about your environment: your notes, for the sessions.',
@@ -1738,7 +1740,8 @@ export const en: Messages = {
     },
     /** The IDE's OpenRig page (lot 7d, mockup orPageB()). */
     openrigPage: {
-      sections: { missions: 'Missions', overview: 'Overview', rigs: 'Rigs', roles: 'Roles', machines: 'Machines', daemon: 'Daemon', output: 'Output' } as Record<'missions' | 'overview' | 'rigs' | 'roles' | 'machines' | 'daemon' | 'output', string>,
+      sections: { missions: 'Missions', rigs: 'Rigs', roles: 'Roles', infrastructure: 'Infrastructure' } as Record<'missions' | 'rigs' | 'roles' | 'infrastructure', string>,
+      settings: 'OpenRig settings',
       nav: 'OpenRig sections', rail: (machine: string) => `OpenRig on ${machine}`,
       unknownMachine: 'Unknown machine: it is no longer one of your machines.',
       running: 'running', stopped: 'stopped', since: (version: string, time: string) => `${version} · since ${time}`,
@@ -1751,10 +1754,9 @@ export const en: Messages = {
       latency: (ms: number) => `${ms} ms`, measuring: '…', shown: 'shown', show: 'Show',
       asksCount: (n: number) => pluralEn(n, '1 request', `${n} requests`), waitingAsks: (n: number) => pluralEn(n, '1 request waiting for your answer', `${n} requests waiting for your answer`), showLabel: (machine: string) => `Show ${machine}`,
       addNote: 'The shown machine drives the OpenRig menu, this page and the launch window.',
-      address: (port: number | undefined, pid: number | undefined) => [port !== undefined ? `127.0.0.1:${port}` : '', pid !== undefined ? `pid ${pid}` : ''].filter(Boolean).join(' · '),
       onStart: 'On start', relaunch: 'Relaunch the rigs that were running', noKernel: 'Start without the kernel',
       perm: 'Permissions at launch', permHint: 'The level offered when you launch a rig. Each rig keeps its own.',
-      beforeStop: 'Before a stop', snapshot: 'Take a snapshot of the rig', askBusy: 'Ask for confirmation if a seat is working',
+      beforeStop: 'Before a stop', snapshot: 'Take a snapshot of the rig', askBusy: 'Ask for confirmation even if no seat is working',
       outputSub: 'the rig commands run from Ledge',
       coord: {
         title: 'Coordination',

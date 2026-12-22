@@ -11,7 +11,7 @@ import type { OpenRigSection } from '../../src/nav/state';
 import type { RigOutputEntry } from '../../src/openrig/rigOutput';
 import { ROLES } from '../openrig-roles-fixture';
 
-// The six sections of the IDE's OpenRig page (lot 7d Task 5, docs/mockups/ledge-ide-rigs.html `orPageB`, rulings R12–R17).
+// The sections of the IDE's OpenRig page (lot 7d Task 5, docs/mockups/ledge-ide-rigs.html `orPageB`, rulings R12–R17).
 
 beforeEach(() => localStorage.clear());
 afterEach(() => cleanup());
@@ -54,7 +54,7 @@ const MACHINES = [machine('local', 'locale'), machine('srv', 'legion', 'legion')
 function mount(o: { section?: OpenRigSection; machine?: string; sessions?: Session[]; output?: RigOutputEntry[]; role?: string; asks?: HumanAsk[] } = {}) {
   const f = fake(), dispatch = vi.fn(), onTab = vi.fn(), onLaunch = vi.fn();
   const output = o.output ?? [entry(1, 'local', 'rig ps'), entry(2, 'srv', 'rig up remote'), entry(3, 'local', 'rig down synapse-review --snapshot')];
-  const props = { client: f.client, machines: MACHINES, machine: o.machine ?? 'local', section: o.section ?? 'overview', role: o.role, seat: undefined,
+  const props = { client: f.client, machines: MACHINES, machine: o.machine ?? 'local', section: o.section ?? 'missions', role: o.role, seat: undefined,
     projects: null, sessions: o.sessions ?? [], asks: o.asks ?? [] as HumanAsk[], output, dispatch, onTab, onLaunch } as const;
   const r = render(<LangProvider lang="fr"><OpenRigView {...props} /></LangProvider>);
   const rerender = (section: OpenRigSection) => r.rerender(<LangProvider lang="fr"><OpenRigView {...props} section={section} /></LangProvider>);
@@ -62,10 +62,10 @@ function mount(o: { section?: OpenRigSection; machine?: string; sessions?: Sessi
 }
 const body = (name: string) => screen.getByRole('region', { name });
 
-describe('Vue d’ensemble (R12)', () => {
+describe('Missions on a daemon without the board (R12: the tiles)', () => {
   it('shows the four tiles with the mockup’s words', () => {
     const m = mount(); m.f.state('local', state());
-    const b = body('Vue d’ensemble');
+    const b = body('Missions');
     const since = new Date(STARTED).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
     const tile = (name: RegExp) => within(b).getByRole('button', { name });
     expect(tile(/^Daemon/)).toHaveTextContent(`Daemonen marche0.7.10 · depuis ${since}`);
@@ -75,19 +75,19 @@ describe('Vue d’ensemble (R12)', () => {
     expect(tile(/^Sièges/)).toHaveTextContent('Sièges5 actifspersonne n’attend');
     expect(tile(/^Sièges/)).not.toHaveClass('warn');
   });
-  it('the Kernel tile opens the kernel’s Rig tab; Daemon and Rigs open their section', async () => {
+  it('the Kernel tile opens the kernel’s Rig tab; the daemon’s tile opens Infrastructure, the rigs’ Rigs', async () => {
     const m = mount(); m.f.state('local', state());
-    const b = body('Vue d’ensemble');
+    const b = body('Missions');
     await userEvent.click(within(b).getByRole('button', { name: /^Kernel/ }));
     expect(m.onTab).toHaveBeenCalledWith({ kind: 'rig', ref: 'local:kernel' });
     await userEvent.click(within(b).getByRole('button', { name: /^Daemon/ }));
-    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'daemon' });
+    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'infrastructure' });
     await userEvent.click(within(b).getByRole('button', { name: /^Rigs/ }));
     expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'rigs' });
   });
   it('a seat waiting for a permission is counted in amber and listed under « T’attendent »; a click opens its session', async () => {
     const m = mount({ sessions: [waitingSession] }); m.f.state('local', state());
-    const b = body('Vue d’ensemble');
+    const b = body('Missions');
     const tile = within(b).getByRole('button', { name: /^Sièges/ });
     expect(tile).toHaveTextContent('1 t’attend');
     expect(tile).toHaveClass('warn');
@@ -102,14 +102,14 @@ describe('Vue d’ensemble (R12)', () => {
     const m = mount(); m.f.state('local', state());
     expect(screen.queryByRole('group', { name: 'T’attendent' })).toBeNull();
   });
-  it('« Dernières commandes » shows this machine’s last commands; « Tout voir » opens the Sortie section', async () => {
+  it('« Dernières commandes » shows this machine’s last commands; « Tout voir » opens Infrastructure', async () => {
     const m = mount(); m.f.state('local', state());
-    const recent = within(body('Vue d’ensemble')).getByRole('group', { name: 'Dernières commandes' });
+    const recent = within(body('Missions')).getByRole('group', { name: 'Dernières commandes' });
     expect(recent).toHaveTextContent('rig ps');
     expect(recent).toHaveTextContent('rig down synapse-review --snapshot');
     expect(recent).not.toHaveTextContent('rig up remote');
     await userEvent.click(within(recent).getByRole('button', { name: 'Tout voir' }));
-    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'output' });
+    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'local', section: 'infrastructure' });
   });
 });
 
@@ -333,11 +333,11 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
 // The daemon's buttons and their confirmation are the sidebar's since #194 (rigs-view.test.tsx); the window keeps the rigs' own.
 describe('the Rigs section’s confirmation', () => {
   const card = (name: string) => screen.getByRole('article', { name });
-  it('a confirmation opened in Rigs does not survive a switch to Daemon and back', async () => {
+  it('a confirmation opened in Rigs does not survive a switch to Infrastructure and back', async () => {
     const m = mount({ section: 'rigs' }); m.f.state('local', state());
     await userEvent.click(within(card('ledge-dev')).getByRole('button', { name: 'Arrêter ledge-dev' }));
     expect(within(card('ledge-dev')).getByRole('group')).toBeInTheDocument();
-    m.rerender('daemon');
+    m.rerender('infrastructure');
     m.rerender('rigs');
     expect(screen.queryByRole('group')).toBeNull();
   });
@@ -347,14 +347,14 @@ describe('Machines (R15)', () => {
   const row = (label: string) => screen.getByRole('listitem', { name: label });
   it('#194: each machine counts its requests waiting for the person, warning-coloured; none, an empty cell', () => {
     const asked = (id: string, machineId: string) => ({ id, machineId } as unknown as HumanAsk);
-    mount({ section: 'machines', asks: [asked('a1', 'local'), asked('a2', 'srv'), asked('a3', 'srv')] });
+    mount({ section: 'infrastructure', asks: [asked('a1', 'local'), asked('a2', 'srv'), asked('a3', 'srv')] });
     const pill = (label: string) => row(label).querySelector('.ide-orp-asks');
     expect(pill('locale')).toHaveTextContent(/^1 demande$/);
     expect(within(row('legion')).getByLabelText('2 demandes en attente de ta réponse')).toHaveAttribute('title', '2 demandes en attente de ta réponse');
     expect(pill('vieux')).toBeEmptyDOMElement();
   });
   it('one row per machine: kind, OpenRig version, rigs, latency', () => {
-    const m = mount({ section: 'machines' }); m.f.state('local', state()); m.f.state('srv', state({ version: '0.7.9' }));
+    const m = mount({ section: 'infrastructure' }); m.f.state('local', state()); m.f.state('srv', state({ version: '0.7.9' }));
     m.f.pong('srv'); m.f.pong('old', 'outdated');
     expect(row('locale')).toHaveTextContent('local');
     expect(row('locale')).toHaveTextContent('OpenRig 0.7.10');
@@ -367,13 +367,13 @@ describe('Machines (R15)', () => {
     expect(m.f.sent.some(x => x.type === 'ping' && x.machineId === 'local')).toBe(false);
   });
   it('a machine without OpenRig says « non installé », a stopped daemon « arrêté »', () => {
-    const m = mount({ section: 'machines' }); m.f.state('local', state({ daemon: { state: 'stopped' }, rigs: [] }));
+    const m = mount({ section: 'infrastructure' }); m.f.state('local', state({ daemon: { state: 'stopped' }, rigs: [] }));
     m.f.state('srv', { installed: false, daemon: { state: 'unknown' }, kernel: { state: 'absent' }, rigs: [], at: '2026-11-08T10:00:00.000Z' });
     expect(row('locale')).toHaveTextContent('arrêté');
     expect(row('legion')).toHaveTextContent('non installé');
   });
   it('the displayed machine says « affichée »; « Afficher » changes it and opens its tab', async () => {
-    const m = mount({ section: 'machines' }); m.f.state('local', state());
+    const m = mount({ section: 'infrastructure' }); m.f.state('local', state());
     expect(row('locale')).toHaveTextContent('affichée');
     await userEvent.click(within(row('legion')).getByRole('button', { name: 'Afficher legion' }));
     expect(loadRigsMachine()).toBe('srv');
@@ -381,48 +381,14 @@ describe('Machines (R15)', () => {
     expect(row('legion')).toHaveTextContent('affichée');
   });
   it('« Ajouter une machine » opens Settings › Machines, with the mockup’s sentence', async () => {
-    const m = mount({ section: 'machines' });
-    expect(body('Machines')).toHaveTextContent('La machine affichée pilote le menu OpenRig, cette page et la fenêtre de lancement.');
+    const m = mount({ section: 'infrastructure' });
+    expect(body('Infrastructure')).toHaveTextContent('La machine affichée pilote le menu OpenRig, cette page et la fenêtre de lancement.');
     await userEvent.click(screen.getByRole('button', { name: 'Ajouter une machine' }));
     expect(m.dispatch).toHaveBeenCalledWith({ type: 'settings', section: 'machines' });
   });
 });
 
-describe('Daemon (R16)', () => {
-  it('shows the address and pid, then the three rows', () => {
-    const m = mount({ section: 'daemon' }); m.f.state('local', state());
-    const b = body('Daemon');
-    expect(b).toHaveTextContent('127.0.0.1:7433 · pid 4242');
-    for (const l of ['Relancer les rigs qui tournaient', 'Démarrer sans le kernel', 'Prendre un snapshot du rig', 'Demander confirmation si un siège travaille']) expect(within(b).getByRole('checkbox', { name: l })).toBeInTheDocument();
-    expect(within(b).getByRole('checkbox', { name: 'Relancer les rigs qui tournaient' })).toBeChecked();
-    expect(within(b).getByRole('radiogroup', { name: 'Permissions au lancement' })).toBeInTheDocument();
-    expect(b).toHaveTextContent('Valeur proposée quand tu lances un rig. Chaque rig garde la sienne.');
-  });
-  it('unticking « Prendre un snapshot du rig » writes snapshotBeforeStop: false for the shown machine only', async () => {
-    const m = mount({ section: 'daemon' }); m.f.state('local', state());
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Prendre un snapshot du rig' }));
-    expect(loadDaemonPrefs('local').snapshotBeforeStop).toBe(false);
-    expect(loadDaemonPrefs('srv').snapshotBeforeStop).toBe(true);
-    expect(screen.getByRole('checkbox', { name: 'Prendre un snapshot du rig' })).not.toBeChecked();
-  });
-  it('the permission segment writes `perm`; « Relancer » and « Demander confirmation » write theirs', async () => {
-    const m = mount({ section: 'daemon' }); m.f.state('local', state());
-    await userEvent.click(within(screen.getByRole('radiogroup', { name: 'Permissions au lancement' })).getByRole('radio', { name: 'YOLO' }));
-    expect(loadDaemonPrefs('local').perm).toBe('yolo');
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Demander confirmation si un siège travaille' }));
-    expect(loadDaemonPrefs('local').askAlways).toBe(false);
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Relancer les rigs qui tournaient' }));
-    expect(loadDaemonPrefs('local').relaunch).toBe(false);
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Démarrer sans le kernel' }));
-    expect(loadDaemonPrefs('local').noKernel).toBe(true);
-  });
-  it('« Démarrer sans le kernel » is off while « Relancer » is ticked (it applies only to a start that brings nothing back)', () => {
-    const m = mount({ section: 'daemon' }); m.f.state('local', state());
-    expect(screen.getByRole('checkbox', { name: 'Démarrer sans le kernel' })).toBeDisabled();
-  });
-});
-
-describe('Rôles (R14) and Sortie (R17)', () => {
+describe('Rôles (R14) and the commands run (R17)', () => {
   it('Rôles shows RolesView on the shell’s one read of the roles', () => {
     const m = mount({ section: 'roles' }); m.f.state('local', state()); m.f.roles();
     expect(within(body('Rôles')).getByRole('listbox', { name: 'Rôles de la machine' })).toBeInTheDocument();
@@ -434,12 +400,12 @@ describe('Rôles (R14) and Sortie (R17)', () => {
     await userEvent.click(within(screen.getByRole('listbox', { name: 'Rôles de la machine' })).getByRole('option', { name: /ledge-lead/ }));
     expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'srv', section: 'roles', role: 'u2' });
   });
-  it('Sortie shows every machine’s entries', () => {
-    mount({ section: 'output' });
-    const log = within(body('Sortie')).getByRole('log');
+  it('Infrastructure shows every machine’s commands', () => {
+    mount({ section: 'infrastructure' });
+    const log = within(body('Infrastructure')).getByRole('log');
     expect(log).toHaveTextContent('rig ps');
     expect(log).toHaveTextContent('rig up remote');
-    expect(body('Sortie')).toHaveTextContent('les commandes rig lancées depuis Ledge');
+    expect(body('Infrastructure')).toHaveTextContent('les commandes rig lancées depuis Ledge');
   });
 });
 
@@ -449,10 +415,9 @@ describe('a machine removed while its tab is open', () => {
     expect(screen.getByText(/Machine inconnue/)).toBeInTheDocument();
     expect(screen.queryByText('Lecture d’OpenRig…')).toBeNull();
   });
-  it('the Machines and Sortie sections still show', () => {
-    const m = mount({ machine: 'gone', section: 'machines' });
+  it('Infrastructure still shows the machines and the commands', () => {
+    mount({ machine: 'gone', section: 'infrastructure' });
     expect(screen.getByRole('listitem', { name: 'legion' })).toBeInTheDocument();
-    m.rerender('output');
-    expect(within(body('Sortie')).getByRole('log')).toHaveTextContent('rig ps');
+    expect(within(body('Infrastructure')).getByRole('log')).toHaveTextContent('rig ps');
   });
 });

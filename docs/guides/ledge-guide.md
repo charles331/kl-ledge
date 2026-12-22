@@ -350,6 +350,10 @@ La dictée locale : la voix est transcrite par Whisper sur ce PC, rien n'est enr
 
 La machine locale (WSL) et les serveurs SSH : « Ajouter une machine » (un alias `Host` de `~/.ssh/config`), Tester, Modifier, Retirer. Y renvoyer l'utilisateur pour suivre des agents sur un serveur.
 
+##### OpenRig (`openrig`)
+
+Les préférences de Ledge pour OpenRig, par machine (le menu en tête choisit la machine, la même que celle de la vue Rigs) : au démarrage, « Relancer les rigs qui tournaient » ou « Démarrer sans le kernel » ; les permissions proposées au lancement d'un rig ; avant un arrêt, un snapshot du rig et la confirmation même si aucun siège ne travaille. Ouvert aussi par « Réglages OpenRig » dans le menu OpenRig. Y renvoyer l'utilisateur pour changer ce que font le démarrage et l'arrêt d'OpenRig.
+
 ##### Accès mobile (`mobile`)
 
 Activer l'accès mobile, choisir le serveur relais, se connecter avec GitHub, voir l'état, gérer les appareils liés (« Comparer le code », « Révoquer »). « Taper dans les terminaux depuis le téléphone » (désactivé par défaut) permet à un téléphone de prendre la main sur le terminal d'un agent ; le terminal de la session affiche alors « Téléphone au clavier » avec « Reprendre la main ». Y renvoyer l'utilisateur pour lier un téléphone.

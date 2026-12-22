@@ -367,7 +367,7 @@ export const fr = {
       older: 'Démon plus ancien que ce Ledge Desktop ? Mettez-le à jour. Installé avec npm', git: 'Installé depuis un clone git'
     }
   },
-  sections: { general: 'Général', workspace: 'Espace de travail', appearance: 'Apparence', island: 'Île', notifications: 'Notifications', sounds: 'Sons', dictation: 'Dictée', machines: 'Machines', mobile: 'Accès mobile', projects: 'Projets', notes: 'Notes', shortcuts: 'Raccourcis clavier', about: 'À propos' } as Record<SectionId, string>,
+  sections: { general: 'Général', workspace: 'Espace de travail', appearance: 'Apparence', island: 'Île', notifications: 'Notifications', sounds: 'Sons', dictation: 'Dictée', machines: 'Machines', openrig: 'OpenRig', mobile: 'Accès mobile', projects: 'Projets', notes: 'Notes', shortcuts: 'Raccourcis clavier', about: 'À propos' } as Record<SectionId, string>,
   settings: {
     nav: 'Sections des réglages', back: 'Retour à l’atelier',
     saved: (what: string) => `Réglage enregistré · ${what}`,
@@ -380,6 +380,8 @@ export const fr = {
       sounds: 'Les signaux sonores de votre équipe.',
       dictation: 'Dicter vos messages aux agents. La voix est transcrite sur ce PC, rien ne part ailleurs.',
       machines: 'Cette machine et vos serveurs SSH. Une seule liste pour l’île et Ledge Desktop.',
+      // No sentence under this title: the mockup draws none.
+      openrig: '',
       mobile: 'Piloter vos agents depuis votre téléphone, via le serveur relais. Le contenu est chiffré de bout en bout : le serveur ne peut ni le lire ni le modifier.',
       projects: 'Projets, dépôts et dossiers mémorisés.',
       notes: 'Ce que Ledge sait de votre environnement : vos notes, pour les sessions.',
@@ -1864,7 +1866,8 @@ export const fr = {
     },
     /** The OpenRig page of the IDE (lot 7d, mockup orPageB()). */
     openrigPage: {
-      sections: { missions: 'Missions', overview: 'Vue d’ensemble', rigs: 'Rigs', roles: 'Rôles', machines: 'Machines', daemon: 'Daemon', output: 'Sortie' } as Record<'missions' | 'overview' | 'rigs' | 'roles' | 'machines' | 'daemon' | 'output', string>,
+      sections: { missions: 'Missions', rigs: 'Rigs', roles: 'Rôles', infrastructure: 'Infrastructure' } as Record<'missions' | 'rigs' | 'roles' | 'infrastructure', string>,
+      settings: 'Réglages OpenRig',
       nav: 'Sections d’OpenRig', rail: (machine: string) => `OpenRig sur ${machine}`,
       unknownMachine: 'Machine inconnue : elle ne fait plus partie de tes machines.',
       running: 'en marche', stopped: 'arrêté', since: (version: string, time: string) => `${version} · depuis ${time}`,
@@ -1877,10 +1880,9 @@ export const fr = {
       latency: (ms: number) => `${ms} ms`, measuring: '…', shown: 'affichée', show: 'Afficher',
       asksCount: (n: number) => plural(n, '1 demande', `${n} demandes`), waitingAsks: (n: number) => plural(n, '1 demande en attente de ta réponse', `${n} demandes en attente de ta réponse`), showLabel: (machine: string) => `Afficher ${machine}`,
       addNote: 'La machine affichée pilote le menu OpenRig, cette page et la fenêtre de lancement.',
-      address: (port: number | undefined, pid: number | undefined) => [port !== undefined ? `127.0.0.1:${port}` : '', pid !== undefined ? `pid ${pid}` : ''].filter(Boolean).join(' · '),
       onStart: 'Au démarrage', relaunch: 'Relancer les rigs qui tournaient', noKernel: 'Démarrer sans le kernel',
       perm: 'Permissions au lancement', permHint: 'Valeur proposée quand tu lances un rig. Chaque rig garde la sienne.',
-      beforeStop: 'Avant un arrêt', snapshot: 'Prendre un snapshot du rig', askBusy: 'Demander confirmation si un siège travaille',
+      beforeStop: 'Avant un arrêt', snapshot: 'Prendre un snapshot du rig', askBusy: 'Demander confirmation même si aucun siège ne travaille',
       outputSub: 'les commandes rig lancées depuis Ledge',
       /** #163: the coordinator in place of the kernel (docs/mockups/ledge-openrig-gate-board-flow.html §11, « Page OpenRig · Coordination »). */
       coord: {
