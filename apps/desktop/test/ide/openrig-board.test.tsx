@@ -1,0 +1,302 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { DaemonClient, MachineState } from '@ledge/fleet';
+import type { BoardCard, ClientMessage, GateStatus, HumanAsk, OpenRigState, ServerMessage } from '@ledge/protocol';
+import { LangProvider } from '../../src/i18n/lang';
+import { OpenRigView } from '../../src/ide/openrig/OpenRigView';
+
+beforeEach(() => localStorage.clear());
+afterEach(() => cleanup());
+
+function fake() {
+  const listeners = new Set<(m: ServerMessage) => void>(), sent: ClientMessage[] = [];
+  const client = {
+    send: (m: ClientMessage) => { sent.push(m); },
+    onMessage: (f: (m: ServerMessage) => void) => { listeners.add(f); return () => { listeners.delete(f); }; },
+    status: () => 'open', onStatus: () => () => {}
+  } as unknown as DaemonClient;
+  const emit = (m: ServerMessage) => act(() => listeners.forEach(f => f(m)));
+  const last = (type: string) => [...sent].reverse().find(m => m.type === type) as ({ requestId: string } & Record<string, unknown>) | undefined;
+  return {
+    client, sent, emit, last,
+    of: (type: string) => sent.filter(m => m.type === type) as unknown as Array<Record<string, unknown>>,
+    board: (cards: BoardCard[], o: { gate?: Partial<GateStatus>; openrig?: 'ok' | 'unreachable'; requestId?: string } = {}) => emit({
+      type: 'openrig.boardChanged', ...(o.requestId === undefined ? { requestId: last('openrig.board')!.requestId } : {}), machineId: 'local',
+      openrig: o.openrig ?? 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true, lastEventAt: new Date(Date.now() - 4000).toISOString(), ...o.gate },
+      coordinator: { seat: 'coord-agent@ledge', state: 'ready', activity: 'running', handling: 2 },
+      missions: [{ id: 'hold-lot-1', title: 'Hold · lot 1' }], cards
+    } as ServerMessage)
+  };
+}
+const machine = (o: Record<string, unknown> = {}) => ({ id: 'local', label: 'Laptop', ready: true, status: 'open', recents: [], sessions: [], launcher: null,
+  daemon: { version: '0.81.0', install: 'npm', systemd: true, openrigBoard: true }, ...o }) as unknown as MachineState;
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+const card = (id: string, o: Partial<BoardCard> = {}): BoardCard => ({ id, column: 'running', kind: 'working', since: ago(4), title: `Titre ${id}`, asks: [], updates: 0, holder: { seat: 'dev@ledge-dev', activity: 'running' }, ...o });
+const ask = (id: string, o: Partial<HumanAsk> = {}): HumanAsk => ({
+  id, kind: 'decision', alert: false, priority: 'routine', from: { seat: 'review@hold-dev', rig: 'hold-dev', role: 'review' }, summary: 'Fusionner la PR #12 ?', body: 'Relu.', bodyTruncated: false,
+  detail: null, evidenceRef: null, createdAt: ago(3), updatedAt: ago(3),
+  questions: [{ id: 'q1', question: 'Fusionner la PR #12 maintenant ?', options: [{ id: 'yes', label: 'Fusionner', recommended: true }, { id: 'no', label: 'Attendre' }] }], ...o
+} as HumanAsk);
+const QUESTION = card('h1', { column: 'mine', kind: 'question', title: 'Miniatures au premier scan', asks: ['ask-1'], holder: { seat: 'review@hold-dev' }, mission: 'hold-lot-1',
+  waitsOn: { kind: 'question', text: 'Fusionner la PR #12 maintenant ?', qitemId: 'ask-1' } });
+const WORKING = card('l2', { title: 'Bloc de code qui dépasse', mission: 'hold-lot-1' });
+const STALLED = card('l6', { column: 'waiting', kind: 'stalled', title: 'Doc d’installation', stalledSince: ago(25), holder: { seat: 'dev-2@ledge-dev', activity: 'idle' } });
+const BLOCKED = card('h2', { column: 'waiting', kind: 'blocked', title: 'Tests Mica', waitsOn: { kind: 'row', text: 'Miniatures au premier scan', qitemId: 'h1' }, mission: 'hold-lot-1' });
+const HELD = card('l4', { column: 'waiting', kind: 'held', title: 'Jetons', waitsOn: { kind: 'wake', text: 'la CI', at: '2026-12-21T14:30:00.000Z' } });
+const DONE = card('l5', { column: 'delivered', kind: 'delivered', title: 'Saut de ligne' });
+
+function mount(o: { machine?: MachineState; asks?: HumanAsk[]; state?: OpenRigState; answer?: ReturnType<typeof vi.fn> } = {}) {
+  const f = fake(), dispatch = vi.fn();
+  const answer = o.answer ?? vi.fn(async (_m: string, qitemId: string) => ({ type: 'openrig.answered', requestId: 'r', qitemId, ok: true, outcome: 'answered' }));
+  const view = (asks: HumanAsk[]) => <LangProvider lang="fr"><OpenRigView client={f.client} machines={[o.machine ?? machine()]} machine="local" section="missions"
+    sessions={[]} asks={asks.map(a => ({ ...a, machineId: 'local' }))} output={[]} dispatch={dispatch} onTab={vi.fn()} onLaunch={vi.fn()} answer={answer as never} /></LangProvider>;
+  const r = render(view(o.asks ?? []));
+  /** The person's asks as a later `openrig.asksChanged` gives them. */
+  const asksNow = (asks: HumanAsk[]) => act(() => { r.rerender(view(asks)); });
+  return { f, dispatch, answer, r, asksNow };
+}
+const region = () => screen.getByRole('region', { name: 'Missions' });
+const cardOf = (title: string) => screen.getByRole('button', { name: new RegExp(title) });
+
+describe('the Missions board', () => {
+  it('is the first section of the rail, with the À toi count', () => {
+    const m = mount(); m.f.board([QUESTION, WORKING]);
+    const nav = screen.getByRole('navigation');
+    expect(within(nav).getAllByRole('button')[0]).toHaveTextContent(/^Missions\s*1$/);
+  });
+  it('an older daemon: the section shows today\'s Overview and asks for no board', () => {
+    const m = mount({ machine: machine({ daemon: { version: '0.80.0', install: 'npm', systemd: true } }) });
+    expect(m.f.of('openrig.board')).toEqual([]);
+    m.f.emit({ type: 'openrig.state', requestId: m.f.last('openrig.status')!.requestId, machineId: 'local', state: {
+      installed: true, version: '0.8.1', daemon: { state: 'running' }, kernel: { state: 'ready' }, at: ago(0), rigs: [] } } as ServerMessage);
+    expect(screen.getByRole('heading', { name: 'Vue d’ensemble' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Vue d’ensemble' })).toBeInTheDocument();
+    expect(screen.queryByRole('grid')).toBeNull();
+  });
+  it('four columns, the « Coordinateur » lane first, each card in its column; a waiting line only on a card that waits', () => {
+    const m = mount(); m.f.board([QUESTION, WORKING, STALLED, DONE]);
+    const heads = screen.getAllByRole('columnheader').map(h => h.textContent);
+    expect(heads.map(h => h?.replace(/\d.*$/, ''))).toEqual(['À toi', 'En attente', 'En cours', 'Livré']);
+    const lanes = screen.getAllByRole('rowheader').map(h => h.textContent ?? '');
+    expect(lanes[0]).toMatch(/^Coordinateur/);
+    expect(lanes[1]).toMatch(/^Hold · lot 1/);
+    expect(cardOf('Miniatures au premier scan')).toHaveTextContent('Fusionner la PR #12 maintenant ?');
+    expect(cardOf('Bloc de code qui dépasse').querySelector('.kc-w')).toBeNull();
+    expect(cardOf('Doc d’installation')).toHaveTextContent(/Personne n’y travaille/i);
+  });
+  it('the gateway pill is green only once the gate is ready; « non branchée » or « à redémarrer » leaves it neutral', () => {
+    const m = mount();
+    const dot = () => screen.getByText(/^Passerelle Ledge · relay \(pull\)/).querySelector('.orb-dot')!;
+    m.f.board([WORKING], { gate: { state: 'not_set_up', isDefault: false } });
+    expect(dot()).toHaveClass('off');
+    m.f.board([WORKING], { gate: { state: 'needs_restart', isDefault: true } });
+    expect(dot()).toHaveClass('off');
+    m.f.board([WORKING]);
+    expect(dot()).not.toHaveClass('off');
+  });
+  it('a « lâchée » card is red', () => {
+    const m = mount(); m.f.board([STALLED]);
+    expect(cardOf('Doc d’installation')).toHaveClass('stalled');
+    expect(cardOf('Doc d’installation')).toHaveTextContent('Lâchée');
+  });
+  it('« Masquer les livrées » hides the delivered cards', async () => {
+    const m = mount(); m.f.board([WORKING, DONE]);
+    expect(cardOf('Saut de ligne')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Masquer les livrées' }));
+    expect(screen.queryByRole('button', { name: /Saut de ligne/ })).toBeNull();
+  });
+  it('the machine offline: the last board stays, marked « hors ligne »', () => {
+    const m = mount(); m.f.board([WORKING]);
+    m.f.emit({ type: 'openrig.boardChanged', requestId: m.f.last('openrig.board')!.requestId, machineId: 'local', openrig: 'unreachable', gate: { state: 'unreachable', isDefault: false, appAnswers: false }, missions: [], cards: [], error: 'offline' } as ServerMessage);
+    expect(cardOf('Bloc de code qui dépasse')).toBeInTheDocument();
+    expect(region()).toHaveTextContent('hors ligne');
+  });
+  it('« Écrire à Ledge » opens the coordinator\'s thread', async () => {
+    const f = fake(), dispatch = vi.fn();
+    const coord = { id: 'coord-1', name: 'Ledge', tool: 'claude', cwd: '/w', title: 'Ledge', tmuxSession: 'coord-agent@ledge', rig: { seat: 'coord-agent@ledge' }, state: 'idle', helpers: [], startedAt: ago(9), lastActivityAt: ago(1), source: 'openrig' };
+    render(<LangProvider lang="fr"><OpenRigView client={f.client} machines={[machine()]} machine="local" section="missions" sessions={[coord as never]} asks={[]} output={[]} dispatch={dispatch} onTab={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
+    f.board([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Écrire à Ledge' }));
+    expect(dispatch).toHaveBeenCalledWith({ type: 'open', id: 'coord-1' });
+  });
+  it('asks no card\'s detail before one is opened', () => {
+    const m = mount(); m.f.board([QUESTION, WORKING]);
+    expect(m.f.of('openrig.card')).toEqual([]);
+  });
+});
+
+describe('the drawer', () => {
+  it('opening a card asks its detail; Fil, Preuves, Historique', async () => {
+    const m = mount(); m.f.board([WORKING]);
+    await userEvent.click(cardOf('Bloc de code qui dépasse'));
+    expect(m.f.of('openrig.card')).toEqual([expect.objectContaining({ id: 'l2', machineId: 'local' })]);
+    const req = m.f.last('openrig.card')!;
+    m.f.emit({ type: 'openrig.cardDetail', requestId: req.requestId, machineId: 'local', id: 'l2',
+      thread: [{ at: ago(10), by: 'dev@ledge-dev', text: 'Je prends : correctif + test.', kind: 'note' }],
+      proofs: [{ kind: 'branch', label: 'fix/code-overflow', ref: 'fix/code-overflow' }],
+      history: [{ at: ago(20), from: 'ledge@external', to: 'dev@ledge-dev', state: 'in-progress' }] } as ServerMessage);
+    const drawer = screen.getByRole('complementary', { name: /Bloc de code qui dépasse/ });
+    expect(drawer).toHaveTextContent('Je prends : correctif + test.');
+    await userEvent.click(within(drawer).getByRole('tab', { name: 'Preuves' }));
+    expect(drawer).toHaveTextContent('fix/code-overflow');
+    await userEvent.click(within(drawer).getByRole('tab', { name: 'Historique' }));
+    expect(drawer).toHaveTextContent('dev@ledge-dev');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Fermer' }));
+    expect(screen.queryByRole('complementary', { name: /Bloc de code/ })).toBeNull();
+  });
+  it('the reply modes follow replyModes; « Répondre » sends openrig.answer, the others openrig.note', async () => {
+    const m = mount({ asks: [ask('ask-1')] }); m.f.board([QUESTION, WORKING]);
+    await userEvent.click(cardOf('Miniatures au premier scan'));
+    const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
+    const modes = within(drawer).getByRole('group', { name: 'Répondre' });
+    expect(within(modes).getAllByRole('radio').map(b => b.textContent)).toEqual(['Répondre', 'Commenter', 'Dire maintenant', 'Relancer']);
+    await userEvent.type(within(drawer).getByRole('textbox'), 'Oui, fusionne.');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Envoyer' }));
+    expect(m.answer).toHaveBeenCalledWith('local', 'ask-1', { kind: 'words', text: 'Oui, fusionne.' });
+    expect(m.f.of('openrig.note')).toEqual([]);
+    await userEvent.click(within(modes).getByRole('radio', { name: 'Commenter' }));
+    await userEvent.type(within(drawer).getByRole('textbox'), 'Pense au cas 10 000.');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Envoyer' }));
+    expect(m.f.of('openrig.note')).toEqual([expect.objectContaining({ qitemId: 'h1', mode: 'comment', text: 'Pense au cas 10 000.' })]);
+  });
+  it('a card without an ask offers no « Répondre »', async () => {
+    const m = mount(); m.f.board([WORKING]);
+    await userEvent.click(cardOf('Bloc de code qui dépasse'));
+    const modes = screen.getByRole('group', { name: 'Répondre' });
+    expect(within(modes).getAllByRole('radio').map(b => b.textContent)).toEqual(['Commenter', 'Dire maintenant', 'Relancer']);
+  });
+  it('the ask\'s options are there; answered elsewhere, a late click shows « Déjà réglée ailleurs »', async () => {
+    const m = mount({ asks: [ask('ask-1')], answer: vi.fn(async (_m: string, qitemId: string) => ({ type: 'openrig.answered', requestId: 'r', qitemId, ok: true, outcome: 'already' })) });
+    m.f.board([QUESTION]);
+    await userEvent.click(cardOf('Miniatures au premier scan'));
+    const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
+    await userEvent.click(within(drawer).getByRole('button', { name: /Fusionner/ }));
+    expect(m.answer).toHaveBeenCalledWith('local', 'ask-1', { kind: 'choice', questionId: 'q1', optionId: 'yes' });
+    expect(drawer).toHaveTextContent('Déjà réglée ailleurs');
+  });
+  it('a question answered elsewhere greys its buttons', async () => {
+    const answered = ask('ask-1', { questions: [{ id: 'q1', question: 'Fusionner ?', options: [{ id: 'yes', label: 'Fusionner', recommended: false }, { id: 'no', label: 'Attendre', recommended: false }], answer: { kind: 'option', id: 'yes' } }] });
+    const m = mount({ asks: [answered] }); m.f.board([QUESTION]);
+    await userEvent.click(cardOf('Miniatures au premier scan'));
+    const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
+    expect(within(drawer).queryByRole('button', { name: /^Attendre$/ })).toBeNull();
+  });
+  it('a question settled elsewhere while the drawer is open stays greyed, and the « Répondre » draft never becomes a note', async () => {
+    const m = mount({ asks: [ask('ask-1')] }); m.f.board([QUESTION]);
+    await userEvent.click(cardOf('Miniatures au premier scan'));
+    const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
+    await userEvent.type(within(drawer).getByRole('textbox'), 'Oui, fusionne.');
+    // The TUI answered: the row is closed, so it leaves the open asks, and the card leaves « À toi ».
+    m.asksNow([]);
+    m.f.board([{ ...QUESTION, column: 'running', kind: 'working', asks: [], waitsOn: undefined }]);
+    expect(within(drawer).getAllByText('Déjà réglée ailleurs').length).toBeGreaterThan(0);
+    expect(within(drawer).queryByRole('button', { name: /^Fusionner/ })).toBeNull();
+    const modes = within(drawer).getByRole('group', { name: 'Répondre' });
+    expect(within(modes).getByRole('radio', { name: 'Répondre' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(drawer).getByRole('textbox')).toHaveValue('Oui, fusionne.');
+    const send = within(drawer).getByRole('button', { name: 'Envoyer' });
+    expect(send).toBeDisabled();
+    await userEvent.click(send);
+    expect(m.answer).not.toHaveBeenCalled();
+    expect(m.f.of('openrig.note')).toEqual([]);
+  });
+  it('a question kept open with its answers filled elsewhere greys the same way', async () => {
+    const m = mount({ asks: [ask('ask-1')] }); m.f.board([QUESTION]);
+    await userEvent.click(cardOf('Miniatures au premier scan'));
+    const drawer = screen.getByRole('complementary', { name: /Miniatures/ });
+    await userEvent.type(within(drawer).getByRole('textbox'), 'Oui.');
+    m.asksNow([ask('ask-1', { questions: [{ id: 'q1', question: 'Fusionner ?', options: [{ id: 'yes', label: 'Fusionner', recommended: true }], answer: { kind: 'option', id: 'yes' } }] })]);
+    expect(within(drawer).getAllByText('Déjà réglée ailleurs').length).toBeGreaterThan(0);
+    expect(within(drawer).getByRole('button', { name: 'Envoyer' })).toBeDisabled();
+    expect(m.f.of('openrig.note')).toEqual([]);
+  });
+  it('« Réassigner… » asks for the seat, then sends openrig.unblock', async () => {
+    const m = mount(); m.f.board([STALLED]);
+    await userEvent.click(cardOf('Doc d’installation'));
+    const drawer = screen.getByRole('complementary', { name: /Doc d’installation/ });
+    expect(within(drawer).getByRole('button', { name: 'Réveiller dev-2' })).toBeInTheDocument();
+    expect(within(drawer).queryByRole('button', { name: 'Lever l’attente' })).toBeNull();
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Réassigner…' }));
+    expect(m.f.of('openrig.unblock')).toEqual([]);
+    await userEvent.type(within(drawer).getByRole('textbox', { name: 'Siège' }), 'dev@ledge-dev');
+    await userEvent.type(within(drawer).getByRole('textbox', { name: 'Ta raison (facultatif)' }), 'Dev-2 est parti');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Confirmer' }));
+    expect(m.f.of('openrig.unblock')).toEqual([expect.objectContaining({ qitemId: 'l6', gesture: 'reassign', to: 'dev@ledge-dev', reason: 'Dev-2 est parti' })]);
+  });
+  it('« Lever l\'attente » only on a held card; « Aller à ce qui bloque » opens the blocking card', async () => {
+    const m = mount(); m.f.board([QUESTION, BLOCKED, HELD]);
+    await userEvent.click(cardOf('Jetons'));
+    let drawer = screen.getByRole('complementary', { name: /Jetons/ });
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Lever l’attente' }));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Confirmer' }));
+    expect(m.f.of('openrig.unblock')).toEqual([expect.objectContaining({ qitemId: 'l4', gesture: 'resume' })]);
+    await userEvent.click(cardOf('Tests Mica'));
+    drawer = screen.getByRole('complementary', { name: /Tests Mica/ });
+    expect(within(drawer).queryByRole('button', { name: 'Lever l’attente' })).toBeNull();
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Aller à ce qui bloque' }));
+    expect(screen.getByRole('complementary', { name: /Miniatures au premier scan/ })).toBeInTheDocument();
+  });
+});
+
+describe('the new request', () => {
+  it('sends the defaults: to the coordinator, routine, ask before a team', async () => {
+    const m = mount(); m.f.board([]);
+    await userEvent.click(screen.getByRole('button', { name: '+ Nouvelle demande' }));
+    const dialog = screen.getByRole('dialog', { name: 'Nouvelle demande' });
+    expect(dialog).toHaveTextContent('part de ledge@external vers coord-agent@ledge');
+    expect(within(dialog).getByRole('radio', { name: 'Ledge choisit l’équipe' })).toBeChecked();
+    expect(within(dialog).getByRole('radio', { name: 'Normale' })).toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: 'Me demander avant de lancer une équipe' })).toBeChecked();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Ce que tu veux' }), 'Export CSV des rapports');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Envoyer' }));
+    const sent = m.f.of('openrig.request');
+    expect(sent).toEqual([expect.objectContaining({ machineId: 'local', text: 'Export CSV des rapports', target: { kind: 'coordinator' }, urgency: 'routine', askBeforeTeam: true, mission: null })]);
+    expect(String(sent[0]!.id)).toMatch(/^[A-Za-z0-9-]{8,64}$/);
+  });
+  it('a click on the backdrop closes an empty dialog, but never one with typed text; « Annuler » and Escape still close it', async () => {
+    mount().f.board([]);
+    const open = async () => { await userEvent.click(screen.getByRole('button', { name: '+ Nouvelle demande' })); return screen.getByRole('dialog', { name: 'Nouvelle demande' }); };
+    const backdrop = (d: HTMLElement) => fireEvent.mouseDown(d.parentElement!);
+    backdrop(await open());
+    expect(screen.queryByRole('dialog', { name: 'Nouvelle demande' })).toBeNull();
+    let dialog = await open();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Ce que tu veux' }), 'Une longue demande');
+    backdrop(dialog);
+    dialog = screen.getByRole('dialog', { name: 'Nouvelle demande' });
+    expect(within(dialog).getByRole('textbox', { name: 'Ce que tu veux' })).toHaveValue('Une longue demande');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(screen.queryByRole('dialog', { name: 'Nouvelle demande' })).toBeNull();
+    dialog = await open();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Ce que tu veux' }), 'x');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Nouvelle demande' })).toBeNull();
+  });
+});
+
+describe('the gate card', () => {
+  it('not set up: « Connecter Ledge à OpenRig » says ledge becomes the default person and sends the connect step', async () => {
+    const m = mount(); m.f.board([], { gate: { state: 'not_set_up', isDefault: false } });
+    const gate = screen.getByRole('region', { name: 'Ledge comme passerelle' });
+    expect(gate).toHaveTextContent('devient la personne par défaut');
+    expect(m.f.of('openrig.gate.setup')).toEqual([]);
+    await userEvent.click(within(gate).getByRole('button', { name: 'Connecter Ledge à OpenRig' }));
+    expect(m.f.of('openrig.gate.setup')).toEqual([expect.objectContaining({ step: 'connect', machineId: 'local' })]);
+  });
+  it('needs a restart: « Redémarrer OpenRig » asks first with what it cuts, then sends the restart step', async () => {
+    const m = mount(); m.f.board([], { gate: { state: 'needs_restart' } });
+    m.f.emit({ type: 'openrig.state', requestId: m.f.last('openrig.status')!.requestId, machineId: 'local', state: {
+      installed: true, version: '0.8.1', daemon: { state: 'running' }, kernel: { state: 'ready' }, at: ago(0), rigs: [] } } as ServerMessage);
+    const gate = screen.getByRole('region', { name: 'Ledge comme passerelle' });
+    await userEvent.click(within(gate).getByRole('button', { name: 'Redémarrer OpenRig' }));
+    expect(m.f.of('openrig.gate.setup')).toEqual([]);
+    const conf = screen.getByRole('group', { name: /Redémarrer/ });
+    await userEvent.click(within(conf).getByRole('button', { name: 'Confirmer le redémarrage' }));
+    expect(m.f.of('openrig.gate.setup')).toEqual([expect.objectContaining({ step: 'restart' })]);
+    expect(m.f.of('openrig.act')).toEqual([]);
+  });
+  it('ready: no gate card', () => {
+    const m = mount(); m.f.board([]);
+    expect(screen.queryByRole('region', { name: 'Ledge comme passerelle' })).toBeNull();
+  });
+});

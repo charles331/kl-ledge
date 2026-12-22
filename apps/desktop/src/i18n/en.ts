@@ -1650,7 +1650,7 @@ export const en: Messages = {
     },
     /** The IDE's OpenRig page (lot 7d, mockup orPageB()). */
     openrigPage: {
-      sections: { overview: 'Overview', rigs: 'Rigs', roles: 'Roles', machines: 'Machines', daemon: 'Daemon', output: 'Output' } as Record<'overview' | 'rigs' | 'roles' | 'machines' | 'daemon' | 'output', string>,
+      sections: { missions: 'Missions', overview: 'Overview', rigs: 'Rigs', roles: 'Roles', machines: 'Machines', daemon: 'Daemon', output: 'Output' } as Record<'missions' | 'overview' | 'rigs' | 'roles' | 'machines' | 'daemon' | 'output', string>,
       nav: 'OpenRig sections', rail: (machine: string) => `OpenRig on ${machine}`,
       unknownMachine: 'Unknown machine: it is no longer one of your machines.',
       running: 'running', stopped: 'stopped', since: (version: string, time: string) => `${version} · since ${time}`,
@@ -1692,6 +1692,76 @@ export const en: Messages = {
         backNote: ['The coordinator stops, ', 'rig up kernel --existing', ' brings the kernel back and Max is the receiver again. Its open rows go back to Max.'],
         incomplete: 'Incomplete switch: the kernel is still running while the coordinator receives the requests.',
         seat: 'Ledge', seatRole: 'coordinator'
+      },
+      /** #162: the Missions board (docs/mockups/ledge-openrig-gate-board-flow.html §1-8, ledge-openrig-gate-missions.html §2). */
+      missions: {
+        search: 'Search a mission, a task, a seat…',
+        gateway: (version: string) => `Ledge gateway · relay (pull) · OpenRig ${version}`,
+        live: (ago: string) => `live · last event ${ago} ago`, liveNow: 'live', offline: 'offline', partial: 'partial read',
+        defaultPerson: 'ledge · default person',
+        coordinator: 'coordinator', handling: (n: number) => `dispatching ${n} ${n > 1 ? 'requests' : 'request'}`, coordinatorName: 'Ledge',
+        write: 'Write to Ledge', hideDelivered: 'Hide delivered', newRequest: '+ New request',
+        columns: { mine: 'Yours', waiting: 'Waiting', running: 'In progress', delivered: 'Delivered' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
+        columnSub: { mine: 'question, decision', waiting: 'blocked, planned, dropped', running: 'someone is on it', delivered: 'done' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
+        lane: 'Coordinator', laneSub: 'not handed out yet', mineCount: (n: number) => `${n} yours`,
+        kinds: {
+          question: 'Question', permission: 'Permission', team_choice: 'Team choice', blocked: 'Blocked', held: 'Planned wait', stalled: 'Dropped',
+          unclaimed: 'Waiting', working: 'In progress', delivered: '✓ Delivered', denied: 'Denied', canceled: 'Canceled'
+        } as Record<'question' | 'permission' | 'team_choice' | 'blocked' | 'held' | 'stalled' | 'unclaimed' | 'working' | 'delivered' | 'denied' | 'canceled', string>,
+        step: (step: string) => `In progress · ${step}`,
+        nobody: 'nobody is working on it', nobodySince: (d: string) => `for ${d}`, waitsRow: 'Waits for', wakeAt: (time: string) => `wake-up at ${time}`,
+        acts: { waits: 'waits for you', works: 'working', prompt: 'at the prompt' },
+        details: 'Details ›', updates: (n: number) => `${n} ${n > 1 ? 'updates' : 'update'}`,
+        empty: 'Nothing here.',
+        drawer: (title: string) => `Card: ${title}`, close: 'Close',
+        tabs: { thread: 'Thread', proofs: 'Proofs', history: 'History' },
+        loading: 'Loading…', you: 'you',
+        noThread: 'Nothing in the thread yet.', noProofs: 'No proof yet.', noHistory: 'No handoff yet.',
+        proofKinds: { branch: 'Branch', pr: 'PR', ci: 'CI', review: 'Review', evidence: 'Proof' } as Record<'branch' | 'pr' | 'ci' | 'review' | 'evidence', string>,
+        modes: { answer: 'Answer', comment: 'Comment', say_now: 'Say now', relaunch: 'Relaunch' } as Record<'answer' | 'comment' | 'say_now' | 'relaunch', string>,
+        placeholders: {
+          answer: (who: string) => `Your answer to ${who}…`, comment: 'A note in the history: it wakes nobody…',
+          say_now: (who: string) => `Typed into ${who}'s terminal: it interrupts them…`, relaunch: 'A new request linked to this one…'
+        },
+        foot: { answer: 'unblocks and wakes', comment: 'annotate · wakes nobody', say_now: 'rig send · interrupts', relaunch: 'new row linked to this one' } as Record<'answer' | 'comment' | 'say_now' | 'relaunch', string>,
+        send: 'Send', sent: 'Sent.', failed: (why: string) => `Not sent: ${why}`,
+        gestures: {
+          wake: (who: string) => `Wake ${who}`, reassign: 'Reassign…', resume: 'Lift the wait', cancel: 'Cancel the task', goto: 'Go to what blocks it'
+        },
+        gestureNotes: {
+          wake: 'Wake: a short message in the seat’s terminal.',
+          reassign: 'Reassign: to another seat of the rig, with your reason in the history.',
+          resume: 'If you know the wait is over, lift it with what happened.',
+          cancel: 'Closes the task as canceled, with your reason.',
+          goto: 'The card names the blocking row and who holds it.'
+        },
+        toSeat: 'Seat', toSeatPlaceholder: 'dev@ledge-dev', reason: 'Your reason (optional)', confirm: 'Confirm', cancelForm: 'Cancel', done: 'Done.',
+        errors: {
+          offline: 'this machine is offline', outdated: 'this machine’s Ledge is too old', uncertain: 'it may have gone, unconfirmed: check the card before sending again',
+          openrig_stopped: 'OpenRig is stopped', unreachable: 'OpenRig does not answer', not_found: 'row not found', refused: 'OpenRig refused it',
+          to_required: 'choose a seat', invalid: 'invalid seat address (name@rig)', seat_stopped: 'this seat does not exist or is stopped',
+          no_coordinator: 'no coordinator to receive the request', no_lead: 'this mission has no team lead'
+        } as Record<string, string>,
+        dialog: {
+          title: 'New request', want: 'What you want', project: 'Project', branch: 'Starting branch', mission: 'Mission', newMission: 'New mission',
+          target: 'For whom', coordinator: 'Ledge picks the team', seat: 'A specific seat…', doneWhen: 'Done when', urgency: 'Urgency and wake-ups',
+          routine: 'Normal', urgent: 'Urgent', askBeforeTeam: 'Ask me before starting a team',
+          from: 'from', to: 'to', cancel: 'Cancel', send: 'Send', sending: 'Sending…'
+        },
+        gate: {
+          title: 'Ledge as the gateway',
+          state: { not_set_up: 'not connected', needs_restart: 'restart needed', openrig_too_old: 'OpenRig too old', unreachable: 'unreachable' } as Record<'not_set_up' | 'needs_restart' | 'openrig_too_old' | 'unreachable', string>,
+          intro: 'Today, what OpenRig asks you waits in its Feed. Once Ledge is connected, everything arrives here, with a receipt for each delivery.',
+          inbound: 'OpenRig → Ledge', inboundWhat: 'questions, decisions, escalations, progress updates and summaries (relay, pull mode)',
+          outbound: 'Ledge → OpenRig', outboundWhat: 'your answers and comments (“ledge” app, attributed to ledge@external)',
+          person: 'Person', personValue: 'ledge · ledge@external', becomesDefault: 'becomes the default person', isDefault: 'default',
+          connectNote: 'Connecting Ledge makes ledge OpenRig’s default person: its questions arrive here.',
+          restartNote: 'OpenRig’s daemon must restart to take the link. Its rigs’ seats keep running in tmux. Messages sent during the minute of the restart arrive afterwards.',
+          connect: 'Connect Ledge to OpenRig', restart: 'Restart OpenRig', working: 'Working…',
+          tooOld: 'The gateway needs OpenRig 0.8.1 or later.', unreachableNote: 'OpenRig does not answer on this machine.',
+          failed: (step: string, why: string) => `Failed (${step}): ${why}`,
+          steps: { env: 'link file', binding: 'person’s link', default: 'default person', credential: 'app token', restart: 'restart' } as Record<'env' | 'binding' | 'default' | 'credential' | 'restart', string>
+        }
       }
     },
     /** The “Launch a rig” modal (IDE lot 7d, mockup rigLaunchModal()). */

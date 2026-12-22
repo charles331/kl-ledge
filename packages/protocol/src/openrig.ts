@@ -664,3 +664,122 @@ export const OpenRigMissionsChangedSchema = z.object({
 });
 export type OpenRigMissions = z.infer<typeof OpenRigMissionsSchema>;
 export type OpenRigMissionsChanged = z.infer<typeof OpenRigMissionsChangedSchema>;
+
+// ── #162: the gate and its Missions board (Ledge is OpenRig's gateway for the person `ledge@external`) ──
+// The person `ledge@external` (handle `ledge`) and the agent `coord-agent@ledge` are never mixed. No field below carries a secret.
+
+/** The board's columns, in the order the person reads them. */
+export const BoardColumnSchema = z.enum(['mine', 'waiting', 'running', 'delivered']);
+export type BoardColumn = z.infer<typeof BoardColumnSchema>;
+
+/** Why a card is where it is. A reader that meets a kind it does not know drops that card only (`parseBoardCards`). */
+export const BoardKindSchema = z.enum(['question', 'permission', 'team_choice', 'blocked', 'held', 'stalled', 'unclaimed', 'working', 'delivered', 'denied', 'canceled']);
+export type BoardKind = z.infer<typeof BoardKindSchema>;
+
+/** What a card waits on: a question, a row, a wake, or nobody. */
+export const BoardWaitsOnSchema = z.object({
+  kind: z.enum(['question', 'row', 'wake', 'nobody']), text: z.string(), qitemId: z.string().optional(), at: z.string().optional()
+});
+
+/** One card of the board: a request, followed from its root row (`id`) to where it is now. */
+export const BoardCardSchema = z.object({
+  /** The root row's qitem id. */ id: z.string(), column: BoardColumnSchema, kind: BoardKindSchema, since: z.string(), title: z.string().max(300),
+  mission: z.string().optional(), waitsOn: BoardWaitsOnSchema.optional(),
+  holder: z.object({ seat: z.string(), activity: z.string().optional(), step: z.string().optional() }).optional(),
+  /** The `HumanAsk` ids that wait on the person for this card. */ asks: z.array(z.string()),
+  /** Progress the person has not seen yet. */ updates: z.number().int().nonnegative(),
+  stalledSince: z.string().optional(), partial: z.boolean().optional()
+});
+export type BoardCard = z.infer<typeof BoardCardSchema>;
+
+/** The board's reader: keeps the cards it understands and drops the others, so a newer daemon's card never blanks the board. */
+export function parseBoardCards(raw: unknown): BoardCard[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BoardCard[] = [];
+  for (const item of raw) { const r = BoardCardSchema.safeParse(item); if (r.success) out.push(r.data); }
+  return out;
+}
+
+/** Whether OpenRig will take the person's requests through Ledge. */
+export const GateStatusSchema = z.object({
+  state: z.enum(['ready', 'not_set_up', 'needs_restart', 'openrig_too_old', 'unreachable']).catch('unreachable'),
+  isDefault: z.boolean(), appAnswers: z.boolean(), lastEventAt: z.string().optional(), message: z.string().optional()
+});
+export type GateStatus = z.infer<typeof GateStatusSchema>;
+
+const ReqIdSchema = z.string().min(1).max(100);
+export const OpenRigBoardSchema = z.object({ type: z.literal('openrig.board'), requestId: ReqIdSchema, machineId: z.string().optional() });
+/** Server→client enums here read an unknown value from a newer daemon as a neutral one (`.catch`), so the message still parses.
+ *  The whole board: the answer to `openrig.board` (`requestId`), or pushed to every front that asked when it changes. */
+export const OpenRigBoardChangedSchema = z.object({
+  type: z.literal('openrig.boardChanged'), requestId: z.string().optional(), machineId: z.string().optional(),
+  openrig: z.enum(['ok', 'absent', 'stopped', 'unreachable']).catch('unreachable'), gate: GateStatusSchema,
+  coordinator: z.object({ seat: z.string(), state: RigKernelStateSchema.catch('unknown'), activity: z.string().optional(), handling: z.number().int().nonnegative() }).optional(),
+  missions: z.array(z.object({ id: z.string(), title: z.string() })),
+  /** Read with `parseBoardCards`, which drops a card this reader does not understand. */ cards: z.array(z.unknown()),
+  partial: z.boolean().optional(), error: z.string().optional()
+});
+
+export const OpenRigCardSchema = z.object({ type: z.literal('openrig.card'), requestId: ReqIdSchema, machineId: z.string().optional(), id: z.string().min(1) });
+export const OpenRigCardDetailSchema = z.object({
+  type: z.literal('openrig.cardDetail'), requestId: z.string(), machineId: z.string().optional(), id: z.string(),
+  thread: z.array(z.object({ at: z.string(), by: z.string(), text: z.string(), kind: z.enum(['note', 'ask', 'answer', 'handoff']).catch('note') })),
+  proofs: z.array(z.object({ kind: z.enum(['branch', 'pr', 'ci', 'review', 'evidence']).catch('evidence'), label: z.string(), ref: z.string() })),
+  history: z.array(z.object({ at: z.string(), from: z.string(), to: z.string(), state: z.string() })),
+  error: z.string().optional()
+});
+
+/** The person's request, given to the coordinator, a mission or a seat. `id` is the front's, the same for a retry. */
+export const OpenRigRequestSchema = z.object({
+  type: z.literal('openrig.request'), requestId: ReqIdSchema, machineId: z.string().optional(),
+  id: z.string().regex(/^[A-Za-z0-9-]{8,64}$/, 'not a request id'), text: z.string().trim().min(1).max(8000),
+  project: z.string().optional(), branch: z.string().optional(), mission: z.string().nullable().optional(),
+  target: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('coordinator') }),
+    z.object({ kind: z.literal('mission'), id: z.string().min(1) }),
+    z.object({ kind: z.literal('seat'), seat: z.string().regex(/^[^@\s]+@[^@\s]+$/, 'not a seat') })
+  ]),
+  doneWhen: z.string().max(2000).optional(), urgency: z.enum(['routine', 'urgent']), askBeforeTeam: z.boolean()
+});
+export const OpenRigRequestedSchema = z.object({
+  type: z.literal('openrig.requested'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(),
+  qitemId: z.string().optional(), wake: z.string().optional(), error: z.string().optional()
+});
+
+export const OpenRigUnblockSchema = z.object({
+  type: z.literal('openrig.unblock'), requestId: ReqIdSchema, machineId: z.string().optional(), qitemId: z.string().min(1),
+  gesture: z.enum(['wake', 'reassign', 'resume', 'cancel']), to: z.string().optional(), reason: z.string().max(2000).optional()
+});
+export const OpenRigUnblockedSchema = z.object({
+  type: z.literal('openrig.unblocked'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), error: z.string().optional()
+});
+
+/** A note on a card; « Répondre » to a question stays `openrig.answer`. */
+export const OpenRigNoteSchema = z.object({
+  type: z.literal('openrig.note'), requestId: ReqIdSchema, machineId: z.string().optional(), qitemId: z.string().min(1),
+  mode: z.enum(['comment', 'say_now', 'relaunch']), text: z.string().trim().min(1).max(8000)
+});
+export const OpenRigNotedSchema = z.object({
+  type: z.literal('openrig.noted'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), qitemId: z.string().optional(), error: z.string().optional()
+});
+
+/** Sets the gate up on this machine (`connect`), then restarts OpenRig's daemon (`restart`). */
+export const OpenRigGateSetupSchema = z.object({
+  type: z.literal('openrig.gate.setup'), requestId: ReqIdSchema, machineId: z.string().optional(), step: z.enum(['connect', 'restart'])
+});
+export const OpenRigGateSetupDoneSchema = z.object({
+  type: z.literal('openrig.gate.setupDone'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(),
+  failed: z.enum(['env', 'binding', 'default', 'credential', 'restart']).optional().catch(undefined), error: z.string().optional()
+});
+export type OpenRigBoard = z.infer<typeof OpenRigBoardSchema>;
+export type OpenRigBoardChanged = z.infer<typeof OpenRigBoardChangedSchema>;
+export type OpenRigCard = z.infer<typeof OpenRigCardSchema>;
+export type OpenRigCardDetail = z.infer<typeof OpenRigCardDetailSchema>;
+export type OpenRigRequest = z.infer<typeof OpenRigRequestSchema>;
+export type OpenRigRequested = z.infer<typeof OpenRigRequestedSchema>;
+export type OpenRigUnblock = z.infer<typeof OpenRigUnblockSchema>;
+export type OpenRigUnblocked = z.infer<typeof OpenRigUnblockedSchema>;
+export type OpenRigNote = z.infer<typeof OpenRigNoteSchema>;
+export type OpenRigNoted = z.infer<typeof OpenRigNotedSchema>;
+export type OpenRigGateSetup = z.infer<typeof OpenRigGateSetupSchema>;
+export type OpenRigGateSetupDone = z.infer<typeof OpenRigGateSetupDoneSchema>;

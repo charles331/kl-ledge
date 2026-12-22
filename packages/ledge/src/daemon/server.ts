@@ -50,10 +50,15 @@ import { checkExternal, externalRefusal, externalSenderName, keyReused, notSaved
 import { createSeatForwarder, forwardEnv, rowId, type SeatForwarder, type SeatTaskOutcome } from './seatForward.js';
 import { formatLedgeNotice, subRid } from './crossSession.js';
 import { createRetryKeys, isRetryKey, requestPrint, type RetryKeysJournal } from './retryKeys.js';
-import { createHumanChannel, type HumanChannelService } from './openrigHuman.js';
+import { createHumanChannel, fetchHttp, type HumanChannelService } from './openrigHuman.js';
 import { createGoals, type GoalsService } from './openrigGoals.js';
 import { createMissions, type MissionsService } from './openrigMissions.js';
-import { externalNameOf, itemsFor, peerNameOf, seatOf, type MessageAck, type OpenRigState } from '@ledge/protocol';
+import { createGate, type GateService } from './openrigGate.js';
+import { createBoard, type BoardRead, type BoardService } from './openrigBoard.js';
+import { createRequests, type RequestsService } from './openrigRequests.js';
+import { boardPushPayload, createBoardWatch, type BoardEvent, type BoardWatch } from './boardNotices.js';
+import { readSeen, writeSeen } from './boardSeen.js';
+import { externalNameOf, itemsFor, parseBoardCards, peerNameOf, seatOf, type GateStatus, type MessageAck, type OpenRigBoardChanged, type OpenRigState } from '@ledge/protocol';
 import { actionMessage, resolveRun, runGuard, type Resolved, type ResolveCtx } from './actions.js';
 import { adoptedSeat, createMailbox, free, isAmbiguous, MAX_SEEN, reachable as mailReachable, recipientNamed, type MailboxDeps, type MailJournal } from './mailbox.js';
 import { broadcastFromSession, broadcastFromUser } from './broadcast.js';
@@ -214,6 +219,8 @@ export interface ServerHandle {
   labelExited(): void;
   /** Full edit diffs captured from agy `PreToolUse` hooks, for truncated pane edit dialogs. */
   hookEdits(id: string): ReadonlyArray<{ path: string; body: string; tool: string }>;
+  /** #162: when the person last opened a board card (`openrig.card`), as the board counts its updates. */
+  boardSeen?(cardId: string): string | undefined;
   /** A mode switch under way (issue #64 lot 3): the poller does not read the modes it passes through. */
   modeBusy(id: string): boolean;
 }
@@ -239,7 +246,11 @@ function logDroppedRequest(id: string, ev: SessionEvent, before: Session | undef
 /** The reports an agent may have waiting on the user at once (issue #9). */
 const REPORTS_OPEN_MAX = 5;
 
-export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; processes?: Processes; adopt?: AdoptOptions; peers?: () => readonly ClaudePeer[];
+export async function startServer(opts: { store: Store; tmux: Tmux; port?: number; host?: string; now?: () => string; verify?: { attempts?: number; intervalMs?: number }; confirmMs?: number; untilMs?: number; launcher?: string[]; home?: string; agentEnv?: () => Promise<NodeJS.ProcessEnv>; claudeBin?: string[]; daemon?: DaemonInfo; updater?: ReturnType<typeof createDaemonUpdater>; ssh?: typeof serveSsh; history?: History; machinesFile?: string; projectsFile?: string; islandFile?: string; contextFile?: string; scan?: typeof scanRepos; models?: Models; commands?: Commands; asides?: Asides; openrig?: OpenRig; seatForward?: SeatForwarder; human?: HumanChannelService; gate?: GateService;
+  /** #162: the Missions board, the person's requests and gestures, and its notices; the timer reads the board this often once a front
+   *  asked for it or OpenRig is followed from the start. Tests give their own. */ board?: BoardService; requests?: RequestsService; boardWatch?: BoardWatch; boardPollMs?: number;
+  /** How long the gate's status is kept while OpenRig settles after a setup step or a daemon action (tests give a short one). */ gateSettleMs?: number;
+  goals?: GoalsService; missions?: MissionsService; missionsPollMs?: number; mobile?: MobileService; mobileUnavailable?: string; omp?: OmpHost; ompSeats?: OmpSeats; browserLive?: BrowserLiveService; close?: { freeMs?: number; exitMs?: number }; processes?: Processes; adopt?: AdoptOptions; peers?: () => readonly ClaudePeer[];
   /** A mode switch's wait for each Shift+Tab (tests). */ modeTiming?: { stepMs?: number; waitMs?: number };
   /** Cross-machine sessions (spec 2026-12-02): the stores of the links to other machines' daemons; none, no link. */
   remote?: Pick<HubDeps, 'state' | 'outbox' | 'seen'> & Partial<Pick<HubDeps, 'attempt' | 'ackWaitMs'>>; mail?: MailJournal; tasks?: TasksJournal; retryKeys?: RetryKeysJournal; routines?: RoutinesJournal; handoverBriefMs?: number; attachments?: AttachmentStore;
@@ -358,7 +369,8 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   // has asked for them. `rig` runs there as Ledge, never as a seat: `--source ledge@external` is then the source OpenRig records.
   const asLedge = async (): Promise<NodeJS.ProcessEnv> => {
     const e = { ...(await agentEnv()) };
-    for (const k of Object.keys(e)) if (k.startsWith('OPENRIG_SESSION')) delete e[k];
+    // Nor a seat's tmux pane: OpenRig also finds the sender from the pane, so a daemon started by hand in a seat would act as it.
+    for (const k of Object.keys(e)) if (k.startsWith('OPENRIG_SESSION') || k === 'TMUX' || k === 'TMUX_PANE') delete e[k];
     return e;
   };
   const goals = opts.goals ?? createGoals({ state: () => openrig.state(), run: execRun(asLedge) });
@@ -402,8 +414,18 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     if (missionsPoll) clearInterval(missionsPoll);
     missionsPoll = null;
   };
-  const onQueueEvent = () => { pushGoals(); pushMissions(); };
-  const human = opts.human ?? createHumanChannel({ state: () => openrig.state(), run: execRun(agentEnv), onEvent: onQueueEvent });
+  const onQueueEvent = () => { pushGoals(); pushMissions(); pushBoard(); };
+  /** Ledge's relay connector for the person `ledge` (#162): its outbox read every few seconds, and on each OpenRig event. Nothing is
+   *  asked of OpenRig before the gate is set up. The envelopes are kept in its journal; the board shows them (Task 5). */
+  const GATE_PULL_MS = 5_000;
+  const gate = opts.gate ?? createGate({ state: () => openrig.state(), run: execRun(agentEnv), act: a => openrig.act(a), dir: join(paths().dir, 'openrig') });
+  // New envelopes are new updates on the cards: the board is read again.
+  const pullGate = () => { void gate.pull().then(n => { if (n.length) pushBoard(); }).catch(e => log(`openrig gate: ${(e as Error).message}`)); };
+  const gateTimer = setInterval(pullGate, GATE_PULL_MS);
+  gateTimer.unref?.();
+  const human = opts.human ?? createHumanChannel({ state: () => openrig.state(), run: execRun(agentEnv), onEvent: () => { onQueueEvent(); pullGate(); },
+    // Answers as the app « ledge » once the gate holds its token (#162); mission control otherwise.
+    gate: { appToken: () => gate.appToken(), answersPath: join(paths().dir, 'openrig', 'answers.jsonl') } });
   /** « À toi »: OpenRig followed from the first front (desktop, TUI or phone) that asks; each change goes to all of them, and moves the goals. */
   const followAsks = () => human.start(l => {
     // The island's notices and the urgent asks' push (#40, D11): the daemon's own.
@@ -412,6 +434,80 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     tellNotices();
     broadcast({ type: 'openrig.asksChanged', ...l }); onQueueEvent();
   });
+  // #162: the Missions board (docs/mockups/ledge-openrig-gate-board-flow.html). Read on a timer once a front asked for it or OpenRig is
+  // followed from the start (its notices need it), again on each queue event and after each gesture; pushed whole to the fronts that
+  // asked when it changes. The gate's status runs two `rig` commands: read at most every GATE_STATUS_MS, and right after a setup step.
+  const openrigDir = join(paths().dir, 'openrig');
+  const seenPath = join(openrigDir, 'board-seen.json');
+  /** When the person last opened each card (`openrig.card`): the daemon's, so every front counts the same updates. */
+  const boardSeen = readSeen(seenPath);
+  const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id) });
+  const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge), http: fetchHttp, lastRow: id => board.lastRow(id) });
+  const boardWatch = opts.boardWatch ?? createBoardWatch({ path: join(openrigDir, 'board-notices.json') });
+  const GATE_STATUS_MS = 30_000, GATE_SETTLE_MS = opts.gateSettleMs ?? 5_000, GATE_SETTLE_WINDOW_MS = 90_000;
+  let gateRead: { at: number; status: Promise<GateStatus> } | undefined;
+  /** Until when OpenRig may still be settling after a setup step or a daemon action: the status is then read again on every board
+   *  read (at most every GATE_SETTLE_MS), so a restart that worked is not shown « injoignable » for the whole 30 s cache. */
+  let gateSettlingUntil = 0;
+  const gateStatus = (fresh = false): Promise<GateStatus> => {
+    const settling = Date.now() < gateSettlingUntil;
+    if (fresh || !gateRead || Date.now() - gateRead.at >= (settling ? GATE_SETTLE_MS : GATE_STATUS_MS)) {
+      gateRead = { at: Date.now(), status: gate.status().then(st => {
+        if (st.state === 'ready') gateSettlingUntil = 0;
+        return st;
+      }, e => { log(`openrig gate: status not read: ${(e as Error).message}`); return { state: 'unreachable' as const, isDefault: false, appAnswers: false }; }) };
+    }
+    return gateRead.status;
+  };
+  /** OpenRig was just changed: the cached status is dropped and read again until it settles. */
+  const gateChanged = () => { gateRead = undefined; gateSettlingUntil = Date.now() + GATE_SETTLE_WINDOW_MS; };
+  /** The board's notices on the phone (set once the notifier is). */
+  let notifyBoard: ((e: BoardEvent) => void) | undefined;
+  /** Whether a board notice can reach someone now (a phone that takes pushes). Without one, nothing is marked said: the notices stay
+   *  pending until one can (#162, I2). */
+  let boardHeard: () => boolean = () => false;
+  /** What the board tells beyond its columns: a whole read only (a partial one would forget the cards it missed). */
+  const watchBoard = async (r: BoardRead) => {
+    if (r.openrig !== 'ok' || !notifyBoard || !boardHeard()) return;
+    try {
+      const cards = parseBoardCards(r.cards);
+      if (r.partial) return; // a partial read would drop the missing cards' updates and close the day
+      for (const e of await boardWatch.read(cards)) notifyBoard?.(e);
+      const evening = await boardWatch.evening(await gate.journal(), q => board.cardOf(q), new Map(cards.map(c => [c.id, c.title])));
+      if (evening) notifyBoard?.(evening);
+    } catch (e) { log(`openrig board: notices not told: ${(e as Error).message}`); }
+  };
+  const readBoard = async (): Promise<Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>> => {
+    const [r, gs] = await Promise.all([board.read(), gateStatus()]);
+    await watchBoard(r);
+    return { ...r, gate: gs };
+  };
+  const boardAskers = new Set<Reply>();
+  const lastBoard = new Map<Reply, string>();
+  let boardTimer: NodeJS.Timeout | null = null, boardPoll: NodeJS.Timeout | null = null, boardReading = false;
+  const tellBoard = (b: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>) => {
+    const key = JSON.stringify(b);
+    for (const r of boardAskers) if (key !== lastBoard.get(r)) { lastBoard.set(r, key); r({ type: 'openrig.boardChanged', ...b }); }
+  };
+  /** One read now, unless one runs. */
+  const tickBoard = () => {
+    if (boardReading) return;
+    boardReading = true;
+    void readBoard().then(tellBoard).catch(e => log(`openrig board: not read: ${(e as Error).message}`)).finally(() => { boardReading = false; });
+  };
+  /** A read soon: several events, one read. */
+  function pushBoard() {
+    if (!boardPoll || boardTimer) return;
+    boardTimer = setTimeout(() => { boardTimer = null; tickBoard(); }, 600);
+  }
+  const startBoard = () => {
+    if (boardPoll) return;
+    followAsks();
+    boardPoll = setInterval(tickBoard, opts.boardPollMs ?? 15_000);
+    boardPoll.unref?.();
+  };
+  const leaveBoard = (r: Reply) => { lastBoard.delete(r); boardAskers.delete(r); };
+
   /** The seats recognised before and idle since (no hook to bring them): looked for again at start and at each OpenRig read. */
   const adoptSeats = () => { for (const s of store.all()) if (s.rig) adoptSeat(s.id, s.rig.seat); };
   adoptSeats();
@@ -911,7 +1007,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -1847,10 +1943,37 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         lastMissions.set(reply, JSON.stringify(l));
         return reply({ type: 'openrig.missionsChanged', requestId: msg.requestId, ...l });
       }
+      // #162: the Missions board and its gestures, each answered to the asker; the board is read again after a change.
+      case 'openrig.board': {
+        boardAskers.add(reply); startBoard();
+        const b = await readBoard();
+        lastBoard.set(reply, JSON.stringify(b));
+        return reply({ type: 'openrig.boardChanged', requestId: msg.requestId, ...b });
+      }
+      case 'openrig.card': {
+        // Opening a card is reading its detail: its updates are seen from now on.
+        boardSeen.set(msg.id, new Date().toISOString());
+        void writeSeen(seenPath, boardSeen).catch(e => log(`openrig board: seen not kept: ${(e as Error).message}`));
+        const d = await board.detail(msg.id);
+        pushBoard();
+        return reply({ type: 'openrig.cardDetail', requestId: msg.requestId, ...d });
+      }
+      case 'openrig.request': { const r = await requests.request(msg); pushBoard(); return reply({ type: 'openrig.requested', requestId: msg.requestId, ...r }); }
+      case 'openrig.unblock': { const r = await requests.unblock(msg); pushBoard(); return reply({ type: 'openrig.unblocked', requestId: msg.requestId, ...r }); }
+      case 'openrig.note': { const r = await requests.note(msg); pushBoard(); return reply({ type: 'openrig.noted', requestId: msg.requestId, ...r }); }
+      case 'openrig.gate.setup': {
+        const r = await gate.setup(msg.step);
+        gateChanged();
+        await gateStatus(true);
+        pushBoard();
+        return reply({ type: 'openrig.gate.setupDone', requestId: msg.requestId, ...r });
+      }
       case 'openrig.goal.send': { const r = await goals.send(msg.goalId, msg.text, msg.folder); pushGoals(); return reply({ type: 'openrig.goal.sent', requestId: msg.requestId, goalId: msg.goalId, ...r }); }
       case 'openrig.goal.reply': { const r = await goals.reply(msg.goalId, msg.replyId, msg.text); pushGoals(); return reply({ type: 'openrig.goal.replied', requestId: msg.requestId, goalId: msg.goalId, replyId: msg.replyId, ...r }); }
       case 'openrig.act': {
         const done = await openrig.act(msg.action, { noPaths: msg.noPaths === true });
+        // Starting, stopping or restarting OpenRig's daemon changes what the gate can reach: the board says it soon, not in 30 s.
+        if (msg.action.kind.startsWith('daemon.')) { gateChanged(); pushBoard(); }
         reply({ type: 'openrig.done', requestId: msg.requestId, ...done });
         // Every front sees what the action changed, not only the one that asked.
         if (done.error !== 'busy') broadcast({ type: 'openrig.state', state: await openrig.state(true) });
@@ -2585,6 +2708,11 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
       const badge = store.all().filter(s => s.pending).length + tasks.all().filter(openDecision).length;
       void notifier.notify(decisionPayload(task, badge), undefined).catch(e => log(`push failed (${e instanceof Error ? e.name : 'error'})`));
     };
+    boardHeard = () => { const st = mobile.state(); return st.enabled && st.devices.some(d => mobile.pushOf(d.id)); };
+    notifyBoard = e => {
+      const badge = store.all().filter(s => s.pending).length + tasks.all().filter(openDecision).length;
+      void notifier.notify(boardPushPayload(e, badge), undefined).catch(err => log(`push failed (${err instanceof Error ? err.name : 'error'})`));
+    };
     notifyAsks = asks => {
       const badge = store.all().filter(s => s.pending).length + tasks.all().filter(openDecision).length;
       for (const a of asks) void notifier.notify(rigAskPayload(a, badge), undefined).catch(e => log(`push failed (${e instanceof Error ? e.name : 'error'})`));
@@ -2607,7 +2735,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   if (opts.followRigs) {
     // OpenRig's asks are followed from the start where it is installed: the island's notices and the urgent asks' push need them
     // (#40, D11). The first list read is their baseline.
-    void openrig.state().then(st => { if (st.installed) followAsks(); }).catch(e => log(`openrig: asks not followed: ${(e as Error).message}`));
+    void openrig.state().then(st => { if (st.installed) { followAsks(); startBoard(); } }).catch(e => log(`openrig: asks not followed: ${(e as Error).message}`));
     // The retired operator's journal and the removed chat's data are set aside, never deleted (the owner's condition, #40 D11).
     const startedAt = new Date();
     setAsideOperatorJournal(paths().dir, startedAt, log);
@@ -2637,7 +2765,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     localClients.add(ws); ws.once('close', () => localClients.delete(ws));
     const reply: Reply = m => send(ws, m);
     shellReplies.add(reply);
-    ws.once('close', () => { shellReplies.delete(reply); browserLive.unwatchAll(reply); panes?.release(reply); leaveMissions(reply); });
+    ws.once('close', () => { shellReplies.delete(reply); browserLive.unwatchAll(reply); panes?.release(reply); leaveMissions(reply); leaveBoard(reply); });
     sendSnapshot(reply);
     ws.on('message', data => {
       let msg: ClientMessage;
@@ -2669,8 +2797,9 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     sweepAttachments,
     closeSession: id => { const s = store.get(id); return s ? closeSession(s) : Promise.reject(unknownSession()); },
     labelExited,
+    boardSeen: id => boardSeen.get(id),
     hookEdits: (id: string) => (agyEdits.get(id) ?? []).map(({ path, body, tool }) => ({ path, body, tool })),
     modeBusy: (id: string) => modeSwitching.has(id),
-    close: () => new Promise(res => { clearInterval(sweepTimer); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
+    close: () => new Promise(res => { clearInterval(sweepTimer); shells?.stop(); clearInterval(seatTimer); ompSeats.stop(); browserLive.stop(); unsubscribeUsage?.(); unsubscribeForge?.(); panes?.stop(); human.stop(); clearInterval(gateTimer); if (goalsTimer) clearTimeout(goalsTimer); if (missionsTimer) clearTimeout(missionsTimer); if (missionsPoll) clearInterval(missionsPoll); if (boardTimer) clearTimeout(boardTimer); if (boardPoll) clearInterval(boardPoll); void reducer.close(); unsubscribe(); for (const u of unsubscribeHistory) u(); unsubscribeMobile?.(); unsubscribeRecovery?.(); unsubscribePush?.(); gateway?.stop(); hub?.stop(); mailbox.close(); tasks.close(); routineList.close(); handovers.close(); void omp.closeAll(); for (const c of wss.clients) c.terminate(); for (const socket of sockets) socket.destroy(); wss.close(() => httpServer.close(() => res())); })
   };
 }

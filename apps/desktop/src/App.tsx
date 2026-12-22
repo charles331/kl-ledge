@@ -471,7 +471,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
   /** The NavAction that shows a non-agent tab where it was left. */
   const tabAction = useCallback((tab: Tab): NavAction | null => tab.kind === 'atelier' ? { type: 'home' }
     : tab.kind === 'settings' ? { type: 'settings', section: lastSettings.current }
-    : tab.kind === 'openrig' ? { type: 'openrig', machine: tab.ref, section: 'overview', ...lastOpenRig.current.get(tab.ref) } : null, []);
+    : tab.kind === 'openrig' ? { type: 'openrig', machine: tab.ref, section: 'missions', ...lastOpenRig.current.get(tab.ref) } : null, []);
   useEffect(() => {
     if (!front) return;
     const p = ideNow.current.nav.place;
@@ -1117,7 +1117,7 @@ function Shell({ client, setLang }: { client?: DaemonClient; setLang(l: Lang): P
       }
       if (tab.kind === 'openrig') {
         const o = place.kind === 'openrig' && (place.machine ?? 'local') === tab.ref ? place : null;
-        return <IdeOpenRig client={fleetClient} machines={machines} machine={tab.ref} section={o?.section ?? 'overview'} role={o?.role} seat={o?.seat} sessions={sessions} asks={asks.asks} output={rigEntries} dispatch={dispatch} onTab={onTab} onLaunch={m => dispatch({ type: 'modal', modal: { kind: 'rigLaunch', machine: m } })} />;
+        return <IdeOpenRig client={fleetClient} machines={machines} machine={tab.ref} section={o?.section ?? 'missions'} role={o?.role} seat={o?.seat} sessions={sessions} asks={asks.asks} answer={asks.answer} output={rigEntries} dispatch={dispatch} onTab={onTab} onLaunch={m => dispatch({ type: 'modal', modal: { kind: 'rigLaunch', machine: m } })} />;
       }
       if (tab.kind === 'rig') {
         const r = parseRigRef(tab.ref);

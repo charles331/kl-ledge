@@ -1,0 +1,367 @@
+// #162: the Missions board in the daemon — the person's requests, unblock gestures and notes as `rig` runs them (always as the person
+// `ledge@external`), the board pushed to the fronts that asked, the gate's setup, and the board's notices on the phone.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createECDH, randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import WebSocket from 'ws';
+import { DEFAULT_DEVICE_PREFS, parseServerMessage, type BoardCard, type GateStatus, type MobileState, type OpenRigRequest, type OpenRigState, type PushSend, type ServerMessage } from '@ledge/protocol';
+import { createRequests, requestBody } from '../src/daemon/openrigRequests.js';
+import { startServer } from '../src/daemon/server.js';
+import { Store } from '../src/daemon/store.js';
+import type { BoardWatch } from '../src/daemon/boardNotices.js';
+import type { BoardRead, BoardService } from '../src/daemon/openrigBoard.js';
+import type { GateService } from '../src/daemon/openrigGate.js';
+import type { HumanChannelService } from '../src/daemon/openrigHuman.js';
+import type { MobileService } from '../src/mobile/service.js';
+import type { Tmux } from '../src/tmux.js';
+import { BASE, fakeRig, node, rig, row, RUNNING, LEAD, BACK, type Row } from './openrig-fixtures.js';
+import { authHeaders, until } from './helpers.js';
+import { paths } from '../src/paths.js';
+
+const PERSON = 'ledge@external', COORD = 'coord-agent@ledge';
+const T0 = '2026-11-13T10:00:00.000Z';
+const WITH_COORD: OpenRigState = { ...RUNNING, receiver: COORD, rigs: [...RUNNING.rigs, rig('ledge', [node('coord.agent', COORD)])] };
+
+/** `rig` as a recorder: each argv, and what it answers (a created row echoes its `--id`, with a delivery for `--verify`). */
+function fakeRun(answer?: (args: string[]) => { code: number | null; stdout: string; stderr: string } | undefined) {
+  const calls: string[][] = [];
+  const run = async (args: string[]) => {
+    calls.push(args);
+    const a = answer?.(args);
+    if (a) return a;
+    if (args[0] === 'queue' && args[1] === 'create') {
+      const id = args[args.indexOf('--id') + 1];
+      return { code: 0, stdout: JSON.stringify({ qitemId: id, persisted: true, ...(args.includes('--verify') ? { delivery: { outcome: 'verified', wakeResult: 'verified' } } : {}) }), stderr: '' };
+    }
+    return { code: 0, stdout: '{}', stderr: '' };
+  };
+  return { run, calls };
+}
+const req = (over: Partial<OpenRigRequest> = {}): OpenRigRequest => ({
+  type: 'openrig.request', requestId: 'r1', id: 'abcd1234', text: 'Ajouter l\'export CSV\nAvec le filtre de dates.', target: { kind: 'coordinator' },
+  urgency: 'routine', askBeforeTeam: true, ...over
+});
+
+describe('#162 requests: the argv each one runs, always as the person', () => {
+  const rows: Row[] = [
+    row('m-old', LEAD, BACK, 'in-progress', '10:00', { tags: ['mission:site'] }),
+    row('m-new', LEAD, 'dev-front@ledge-dev', 'pending', '11:00', { tags: ['mission:site', 'pr:3'] }),
+    row('m-ask', LEAD, PERSON, 'pending', '12:00', { tags: ['mission:site'], humanIntent: 'decision' }),
+    row('w1', COORD, BACK, 'in-progress', '10:00')
+  ];
+  const setup = (st: OpenRigState = WITH_COORD, answer?: Parameters<typeof fakeRun>[0]) => {
+    const r = fakeRun(answer), f = fakeRig({ rows });
+    const posts: unknown[] = [];
+    const http: typeof f.http = async (m, url, body) => { if (m === 'POST') { posts.push({ url, body }); return { status: 200, json: { ok: true } }; } return f.http(m, url, body); };
+    return { ...r, posts, svc: createRequests({ state: async () => st, run: r.run, http, lastRow: id => (id === 'root-1' ? 'w1' : undefined) }) };
+  };
+
+  it('to the coordinator (the default): queue create with the id, summary, body lines, tags, priority and --verify; the wake comes back', async () => {
+    const { svc, calls } = setup();
+    const out = await svc.request(req({ project: 'kl-ledge/hold', branch: 'main', doneWhen: 'les tests passent' }));
+    expect(out).toEqual({ ok: true, qitemId: 'qitem-ledge-req-abcd1234', wake: 'verified' });
+    expect(calls).toEqual([['queue', 'create', '--source', PERSON, '--destination', COORD, '--id', 'qitem-ledge-req-abcd1234', '--summary', 'Ajouter l\'export CSV',
+      '--body', 'Ajouter l\'export CSV\nAvec le filtre de dates.\n\nProjet : kl-ledge/hold\nBranche : main\nFini quand : les tests passent',
+      '--tags', 'ledge-request,project:kl-ledge/hold,ask-before-team', '--priority', 'routine', '--verify', '--json']]);
+  });
+
+  it('a long first line is cut to 120; no project, no « ask before »: only the ledge-request tag; urgent', async () => {
+    const { svc, calls } = setup();
+    await svc.request(req({ text: 'x'.repeat(200), askBeforeTeam: false, urgency: 'urgent' }));
+    const a = calls[0]!;
+    expect(a[a.indexOf('--summary') + 1]).toHaveLength(120);
+    expect(a[a.indexOf('--tags') + 1]).toBe('ledge-request');
+    expect(a[a.indexOf('--priority') + 1]).toBe('urgent');
+    expect(requestBody({ text: ' hi ' })).toBe('hi');
+  });
+
+  it('to a mission: its lead, the seat holding its newest open row (never a person), with --mission', async () => {
+    const { svc, calls } = setup();
+    expect(await svc.request(req({ target: { kind: 'mission', id: 'site' } }))).toMatchObject({ ok: true });
+    const a = calls[0]!;
+    expect(a[a.indexOf('--destination') + 1]).toBe('dev-front@ledge-dev');
+    expect(a.slice(a.indexOf('--mission'), a.indexOf('--mission') + 2)).toEqual(['--mission', 'site']);
+    expect(await svc.request(req({ target: { kind: 'mission', id: 'none' } }))).toEqual({ ok: false, error: 'no_lead' });
+  });
+
+  it('to a seat: refused with seat_stopped when it is not running, nothing run', async () => {
+    const stopped: OpenRigState = { ...WITH_COORD, rigs: [rig('ledge-dev', [node('dev.back', BACK, { stopped: true }), node('pilot.lead', LEAD)])] };
+    const { svc, calls } = setup(stopped);
+    expect(await svc.request(req({ target: { kind: 'seat', seat: BACK } }))).toEqual({ ok: false, error: 'seat_stopped' });
+    expect(await svc.request(req({ target: { kind: 'seat', seat: 'ghost@nowhere' } }))).toEqual({ ok: false, error: 'seat_stopped' });
+    expect(calls).toEqual([]);
+    expect(await svc.request(req({ target: { kind: 'seat', seat: LEAD } }))).toMatchObject({ ok: true });
+    expect(calls[0]![calls[0]!.indexOf('--destination') + 1]).toBe(LEAD);
+  });
+
+  it('OpenRig stopped or no coordinator: said, nothing run; a refused create is refused', async () => {
+    expect(await setup({ ...WITH_COORD, daemon: { state: 'stopped' } }).svc.request(req())).toEqual({ ok: false, error: 'openrig_stopped' });
+    expect(await setup({ ...RUNNING, rigs: [] }).svc.request(req())).toEqual({ ok: false, error: 'no_coordinator' });
+    const refused = setup(WITH_COORD, () => ({ code: 1, stdout: '', stderr: 'error: qitem_id_reuse' }));
+    expect(await refused.svc.request(req())).toEqual({ ok: false, error: 'refused' });
+  });
+
+  it('unblock: wake sends to the holder of the card\'s open row, reassign is `queue fallback`; resume and cancel are the person\'s mission-control acts (no seat needed)', async () => {
+    const { svc, calls, posts } = setup();
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'root-1', gesture: 'wake' })).toEqual({ ok: true });
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'reassign', to: LEAD, reason: 'Back est parti' })).toEqual({ ok: true });
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'resume', reason: 'la CI est verte' })).toEqual({ ok: true });
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'resume' })).toEqual({ ok: true });
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'cancel', reason: 'plus utile' })).toEqual({ ok: true });
+    expect(calls).toEqual([
+      ['send', '--', BACK, 'Ledge : la ligne w1 attend ton travail.'],
+      ['queue', 'fallback', '--destination', LEAD, '--reason', 'Back est parti', '--json', '--', 'w1']
+    ]);
+    const as = { actorSession: PERSON, authority: 'primary-user', auditNotes: { client: 'ledge' } };
+    expect(posts).toEqual([
+      { url: `${BASE}/api/mission-control/action`, body: { verb: 'resolve', qitemId: 'w1', decision: 'Ledge : attente levée — la CI est verte', ...as } },
+      { url: `${BASE}/api/mission-control/action`, body: { verb: 'resolve', qitemId: 'w1', decision: 'Ledge : attente levée', ...as } },
+      { url: `${BASE}/api/mission-control/action`, body: { verb: 'drop', qitemId: 'w1', reason: 'plus utile', ...as } }
+    ]);
+  });
+
+  it('a refusal of mission control (a row not parked, say) is refused; OpenRig gone is unreachable', async () => {
+    const r = fakeRun(), f = fakeRig({ rows });
+    const http: typeof f.http = async (m, url, body) => (m === 'POST' ? { status: 409, json: { error: 'qitem_not_leg1_parked' } } : f.http(m, url, body));
+    const svc = createRequests({ state: async () => WITH_COORD, run: r.run, http });
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'resume' })).toEqual({ ok: false, error: 'refused' });
+    const gone = createRequests({ state: async () => WITH_COORD, run: r.run, http: async () => ({ status: 0, json: undefined }) });
+    expect(await gone.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'cancel' })).toEqual({ ok: false, error: 'unreachable' });
+  });
+
+  it('nothing the person types can be read by `rig` as an option: `--` before the positionals, ids and seats checked first', async () => {
+    const { svc, calls } = setup();
+    await svc.note({ type: 'openrig.note', requestId: 'n', qitemId: 'w1', mode: 'say_now', text: '--text-file=/home/x/.ssh/id_rsa' });
+    expect(calls[0]).toEqual(['send', '--', BACK, '--text-file=/home/x/.ssh/id_rsa']);
+    for (const qitemId of ['--help', '-x', 'a b'])
+      expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId, gesture: 'wake' })).toEqual({ ok: false, error: 'invalid' });
+    expect(await svc.note({ type: 'openrig.note', requestId: 'n', qitemId: '--help', mode: 'say_now', text: 'x' })).toEqual({ ok: false, error: 'invalid' });
+    for (const to of ['--host=evil', 'no-at', '-a@b'])
+      expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'reassign', to })).toEqual({ ok: false, error: 'invalid' });
+    expect(await svc.request(req({ target: { kind: 'seat', seat: '-x@y' } }))).toEqual({ ok: false, error: 'invalid' });
+    expect(calls).toHaveLength(1);
+    // A comma in the project would add a tag.
+    await svc.request(req({ project: 'hold,ask-before-team', askBeforeTeam: false }));
+    const a = calls.at(-1)!;
+    expect(a[a.indexOf('--tags') + 1]).toBe('ledge-request,project:hold ask-before-team');
+  });
+
+  it('reassign without a target is refused before anything runs; a row OpenRig does not know cannot be woken', async () => {
+    const { svc, calls } = setup();
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'reassign' })).toEqual({ ok: false, error: 'to_required' });
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'reassign', to: '  ' })).toEqual({ ok: false, error: 'to_required' });
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'gone', gesture: 'wake' })).toEqual({ ok: false, error: 'not_found' });
+    expect(calls).toEqual([]);
+    const failing = setup(WITH_COORD, () => ({ code: 1, stdout: '', stderr: 'qitem_state_changed' }));
+    expect(await failing.svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'w1', gesture: 'reassign', to: LEAD })).toEqual({ ok: false, error: 'refused' });
+  });
+
+  it('note: comment annotates through mission control as the person; say_now sends to the holder; relaunch creates due work for the holder', async () => {
+    const { svc, calls, posts } = setup();
+    expect(await svc.note({ type: 'openrig.note', requestId: 'n1', qitemId: 'root-1', mode: 'comment', text: 'Pense au cas 10 000 photos' })).toEqual({ ok: true, qitemId: 'w1' });
+    expect(posts).toEqual([{ url: `${BASE}/api/mission-control/action`, body: { verb: 'annotate', qitemId: 'w1', annotation: 'Pense au cas 10 000 photos', actorSession: PERSON, authority: 'primary-user', auditNotes: { client: 'ledge' } } }]);
+    expect(await svc.note({ type: 'openrig.note', requestId: 'n2', qitemId: 'w1', mode: 'say_now', text: 'Arrête, c\'est la mauvaise branche' })).toEqual({ ok: true, qitemId: 'w1' });
+    const relaunched = await svc.note({ type: 'openrig.note', requestId: 'n3', qitemId: 'w1', mode: 'relaunch', text: 'Reprends le correctif' });
+    expect(relaunched).toEqual({ ok: true, qitemId: 'qitem-ledge-req-relaunch-n3' });
+    expect(calls).toEqual([
+      ['send', '--', BACK, 'Arrête, c\'est la mauvaise branche'],
+      ['queue', 'create', '--source', PERSON, '--destination', BACK, '--id', 'qitem-ledge-req-relaunch-n3', '--summary', 'Relance : Reprends le correctif',
+        '--body', 'Reprends le correctif\n\nRelance de w1, par la personne via Ledge.', '--tags', 'ledge-request,relaunch-of:w1', '--json']
+    ]);
+    expect(calls.flat()).not.toContain(COORD);
+  });
+});
+
+// ── the server ──
+
+function fakeTmux(): Tmux {
+  return {
+    async newSession() {}, async sendText() {}, async sendKeys() {}, async capture() { return ''; }, async hasSession() { return false; }, async listSessions() { return []; },
+    async setOption() {}, async killSession() {}, attachArgs: n => ['attach', n]
+  };
+}
+function fakeMobile(o: { push?: boolean } = {}) {
+  const ecdh = createECDH('prime256v1'); ecdh.generateKeys();
+  const sub = { endpoint: 'https://push.test/x', p256dh: ecdh.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url'), key: 'K1' };
+  const pushes: PushSend[] = [];
+  const state = { enabled: true, relayUrl: 'https://relay.test', account: null, signin: null, signinError: null, link: { state: 'online' }, devices: [{ id: 'dev1', label: 'Pixel', approvedAt: T0, online: false }], pairings: [] } as unknown as MobileState;
+  const mobile = {
+    state: () => state, onChange: () => () => {}, onMessage: () => () => {}, onRecovery: () => () => {}, handle: async () => {}, send: async () => true,
+    revoke: async () => {}, rename() {}, deviceInfo: () => ({ label: 'Pixel', kind: 'phone' }), credential: () => null, setCredential() {},
+    pushOf: (id: string) => (id === 'dev1' && o.push !== false ? sub : null), setPush() {}, prefsOf: () => DEFAULT_DEVICE_PREFS, setPrefs() {},
+    relayPushKey: () => 'K1', sendPush: async (m: PushSend) => { pushes.push(m); return { result: 'sent' as const }; }, pcKey: () => 'pc', stop: async () => {}
+  } as unknown as MobileService;
+  return { mobile, pushes };
+}
+const card = (id: string, over: Partial<BoardCard> = {}): BoardCard =>
+  ({ id, column: 'running', kind: 'working', since: T0, title: `Carte ${id}`, asks: [], updates: 0, holder: { seat: BACK }, ...over });
+const READY: GateStatus = { state: 'ready', isDefault: true, appAnswers: true };
+
+/** A board the test moves by hand; `seen` is what the server tells it. */
+function fakeBoard() {
+  let cards: BoardCard[] = [];
+  const reads: number[] = [];
+  let seenFn: ((id: string) => string | undefined) | undefined;
+  const board: BoardService = {
+    async read(): Promise<BoardRead> { reads.push(1); return { openrig: 'ok', missions: [], cards: cards.map(c => ({ ...c, ...(seenFn?.(c.id) ? { updates: 0 } : {}) })) }; },
+    async detail(id) { return { id, thread: [], proofs: [], history: [] }; },
+    stalledNow: () => cards.filter(c => c.kind === 'stalled'),
+    lastRow: () => undefined, cardOf: () => undefined
+  };
+  return { board, set: (c: BoardCard[]) => { cards = c; }, reads, bindSeen: (f: (id: string) => string | undefined) => { seenFn = f; } };
+}
+function fakeGate(initial: GateStatus = READY) {
+  const calls: string[] = [];
+  let status = initial;
+  const gate: GateService = {
+    async status() { calls.push('status'); return status; }, async setup(step) { calls.push(`setup:${step}`); return { ok: true }; },
+    async pull() { return []; }, async journal() { return []; }, async appToken() { return null; }
+  };
+  return { gate, calls, setStatus: (s: GateStatus) => { status = s; } };
+}
+const human = { async list() { return { channel: { state: 'ready' }, asks: [] }; }, async answer(q: string) { return { qitemId: q, ok: true }; }, start() {}, stop() {} } as unknown as HumanChannelService;
+const openrigFake = { async state() { return WITH_COORD; }, peek: () => undefined, async act() { return { ok: true, commands: [] }; } } as never;
+
+function open(port: number): Promise<{ ws: WebSocket; got: ServerMessage[]; send: (m: unknown) => void }> {
+  return new Promise((res, rej) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers: authHeaders() });
+    const got: ServerMessage[] = [];
+    ws.on('message', d => got.push(parseServerMessage(JSON.parse(String(d)))));
+    ws.once('open', () => res({ ws, got, send: m => ws.send(JSON.stringify(m)) })); ws.once('error', rej);
+  });
+}
+
+let close: Array<() => Promise<void>> = [];
+beforeEach(() => { process.env.LEDGE_HOME = mkdtempSync(join(tmpdir(), 'ledge-board-')); });
+afterEach(async () => { for (const c of close.splice(0).reverse()) await c(); });
+
+async function serve(o: { pollMs?: number; gateSettleMs?: number; mobile?: MobileService; requests?: ReturnType<typeof createRequests>; status?: GateStatus; boardWatch?: BoardWatch } = {}) {
+  const b = fakeBoard(), g = fakeGate(o.status);
+  const srv = await startServer({ store: new Store(), tmux: fakeTmux(), port: 0, human, openrig: openrigFake, goals: { async list() { return { goals: [] }; } } as never,
+    board: b.board, gate: g.gate, boardPollMs: o.pollMs ?? 60_000, ...(o.gateSettleMs ? { gateSettleMs: o.gateSettleMs } : {}), daemon: { version: '0.0.0', install: 'npm', systemd: false } as never,
+    ...(o.requests ? { requests: o.requests } : {}), ...(o.mobile ? { mobile: o.mobile } : {}), ...(o.boardWatch ? { boardWatch: o.boardWatch } : {}) });
+  close.push(() => srv.close());
+  const c = await open(srv.port); close.push(async () => { c.ws.close(); });
+  await until(() => c.got.some(m => m.type === 'snapshot'));
+  return { srv, c, ...b, gate: g };
+}
+const of = <T extends ServerMessage['type']>(got: ServerMessage[], type: T) => got.filter((m): m is Extract<ServerMessage, { type: T }> => m.type === type);
+
+describe('#162 the server', () => {
+  it('says daemon.openrigBoard; openrig.board answers the board with the gate, then pushes it when it changes, only to who asked', async () => {
+    const { c, set, gate, srv } = await serve();
+    const snap = of(c.got, 'snapshot')[0]!;
+    expect(snap.daemon?.openrigBoard).toBe(true);
+    const other = await open(srv.port); close.push(async () => { other.ws.close(); });
+    set([card('a')]);
+    c.send({ type: 'openrig.board', requestId: 'b1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 0);
+    expect(of(c.got, 'openrig.boardChanged')[0]).toMatchObject({ requestId: 'b1', openrig: 'ok', gate: READY, cards: [{ id: 'a' }] });
+    // A gesture moves the board: pushed whole (no requestId), once.
+    set([card('a', { kind: 'stalled', column: 'waiting', stalledSince: T0 })]);
+    c.send({ type: 'openrig.unblock', requestId: 'u1', qitemId: 'a', gesture: 'reassign' });
+    await until(() => of(c.got, 'openrig.unblocked').length > 0);
+    expect(of(c.got, 'openrig.unblocked')[0]).toMatchObject({ requestId: 'u1', ok: false, error: 'to_required' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 1);
+    expect(of(c.got, 'openrig.boardChanged')[1]).not.toHaveProperty('requestId');
+    expect(of(other.got, 'openrig.boardChanged')).toEqual([]);
+    // The gate's status is read once, not on each push (it runs two `rig` commands).
+    expect(gate.calls.filter(x => x === 'status')).toHaveLength(1);
+  });
+
+  it('openrig.gate.setup runs the step, answers, and reads the gate again', async () => {
+    const { c, gate } = await serve({ status: { state: 'not_set_up', isDefault: false, appAnswers: false } });
+    c.send({ type: 'openrig.board', requestId: 'b1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 0);
+    c.send({ type: 'openrig.gate.setup', requestId: 'g1', step: 'connect' });
+    await until(() => of(c.got, 'openrig.gate.setupDone').length > 0);
+    expect(of(c.got, 'openrig.gate.setupDone')[0]).toMatchObject({ requestId: 'g1', ok: true });
+    expect(gate.calls).toEqual(['status', 'setup:connect', 'status']);
+  });
+
+  it('after « Redémarrer », the gate is read again on the next board reads until it is ready, not cached 30 s as unreachable (M5)', async () => {
+    const { c, gate } = await serve({ pollMs: 30, gateSettleMs: 20, status: { state: 'needs_restart', isDefault: true, appAnswers: true } });
+    c.send({ type: 'openrig.board', requestId: 'b1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 0);
+    // OpenRig is still starting when the step answers: the status read then says unreachable.
+    gate.setStatus({ state: 'unreachable', isDefault: true, appAnswers: true });
+    c.send({ type: 'openrig.gate.setup', requestId: 'g1', step: 'restart' });
+    await until(() => of(c.got, 'openrig.gate.setupDone').length > 0);
+    gate.setStatus(READY);
+    await until(() => of(c.got, 'openrig.boardChanged').some(m => m.gate.state === 'ready'));
+    // Once ready, the usual 30 s cache is back: no read on every tick.
+    const reads = gate.calls.filter(x => x === 'status').length;
+    await new Promise(r => setTimeout(r, 200));
+    expect(gate.calls.filter(x => x === 'status').length).toBe(reads);
+  });
+
+  it('an OpenRig daemon action through openrig.act also reads the gate again', async () => {
+    const { c, gate } = await serve({ pollMs: 60_000 });
+    c.send({ type: 'openrig.board', requestId: 'b1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 0);
+    gate.setStatus({ state: 'unreachable', isDefault: true, appAnswers: true });
+    c.send({ type: 'openrig.act', requestId: 'a1', action: { kind: 'daemon.stop' } });
+    await until(() => of(c.got, 'openrig.boardChanged').some(m => m.gate.state === 'unreachable'));
+    expect(gate.calls.filter(x => x === 'status')).toHaveLength(2);
+  });
+
+  it('openrig.card answers the detail and marks the card\'s updates seen, kept across a restart', async () => {
+    const { c, bindSeen, srv } = await serve();
+    let seen: ((id: string) => string | undefined) | undefined;
+    bindSeen(id => seen?.(id));
+    c.send({ type: 'openrig.card', requestId: 'c1', id: 'a' });
+    await until(() => of(c.got, 'openrig.cardDetail').length > 0);
+    expect(of(c.got, 'openrig.cardDetail')[0]).toEqual({ type: 'openrig.cardDetail', requestId: 'c1', id: 'a', thread: [], proofs: [], history: [] });
+    expect(srv.boardSeen?.('a')).toMatch(/^\d{4}-/);
+    expect(srv.boardSeen?.('b')).toBeUndefined();
+    // A daemon started later on the same home reads it back.
+    await until(() => existsSync(join(paths().dir, 'openrig', 'board-seen.json')));
+    const again = await serve();
+    expect(again.srv.boardSeen?.('a')).toMatch(/^\d{4}-/);
+  });
+
+  it('request and note go through the person\'s requests and answer the asker', async () => {
+    const r = fakeRun();
+    const requests = createRequests({ state: async () => WITH_COORD, run: r.run, http: fakeRig({ rows: [] }).http });
+    const { c } = await serve({ requests });
+    c.send(req({ requestId: 'q1' }));
+    await until(() => of(c.got, 'openrig.requested').length > 0);
+    expect(of(c.got, 'openrig.requested')[0]).toMatchObject({ requestId: 'q1', ok: true, qitemId: 'qitem-ledge-req-abcd1234', wake: 'verified' });
+    c.send({ type: 'openrig.note', requestId: 'n1', qitemId: 'x', mode: 'say_now', text: 'hé' });
+    await until(() => of(c.got, 'openrig.noted').length > 0);
+    expect(of(c.got, 'openrig.noted')[0]).toMatchObject({ requestId: 'n1', ok: false, error: 'not_found' });
+  });
+
+  it('the board read on its timer: a card turning « lâchée » rings the phone once; an update rings nothing', async () => {
+    const { mobile, pushes } = fakeMobile();
+    const { set, c, reads } = await serve({ pollMs: 30, mobile });
+    set([card('a'), card('b')]);
+    // A front asks for the board: it is read on the timer from then on; the first read is the baseline.
+    c.send({ type: 'openrig.board', requestId: 'b1' });
+    await until(() => reads.length >= 2);
+    set([card('a', { kind: 'stalled', column: 'waiting', stalledSince: T0 }), card('b', { updates: 4 })]);
+    await until(() => pushes.some(p => p.topic === 'board-a'));
+    await new Promise(r => setTimeout(r, 150));
+    expect(pushes.filter(p => p.topic === 'board-a')).toHaveLength(1);
+    expect(pushes.some(p => p.topic === 'board-b')).toBe(false);
+  });
+
+  it('no phone that takes pushes: the board notices are not marked said, they stay pending until one can hear them (I2)', async () => {
+    const reads: number[] = [];
+    const watch: BoardWatch = { read: async () => { reads.push(1); return []; }, evening: async () => { reads.push(2); return null; } };
+    const quiet = async (mobile?: MobileService) => {
+      const { set, c, reads: boardReads } = await serve({ pollMs: 30, boardWatch: watch, ...(mobile ? { mobile } : {}) });
+      set([card('a', { kind: 'stalled', column: 'waiting', stalledSince: T0 })]);
+      c.send({ type: 'openrig.board', requestId: 'b1' });
+      await until(() => boardReads.length >= 3);
+    };
+    await quiet();
+    await quiet(fakeMobile({ push: false }).mobile);
+    expect(reads).toEqual([]);
+    // With a phone that takes pushes, the watch reads the board.
+    await quiet(fakeMobile().mobile);
+    expect(reads.length).toBeGreaterThan(0);
+  });
+});

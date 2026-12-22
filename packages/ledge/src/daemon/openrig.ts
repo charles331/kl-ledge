@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { get as httpGet } from 'node:http';
+import { get as httpGet, request as httpRequest } from 'node:http';
 import { existsSync, readdirSync } from 'node:fs';
 import { cp, copyFile, lstat, mkdir, mkdtemp, open as openFile, readdir, readFile, rm, stat as statFile, writeFile } from 'node:fs/promises';
 import { parse as parseYaml } from 'yaml';
@@ -280,6 +280,31 @@ export function localGet(port: number, path: string, timeoutMs: number): Promise
     req.on('timeout', () => req.destroy());
     req.on('error', () => resolve(undefined));
   });
+}
+
+/** One JSON call on this machine's OpenRig daemon through node:http, as `localGet`, with the answer's status: 0 when none came.
+ *  `headers` may carry a bearer: it goes in the request only, never in a URL or a log. */
+export function localRequest(port: number, method: 'GET' | 'POST' | 'DELETE', path: string, body: unknown, headers: Record<string, string>, timeoutMs: number): Promise<{ status: number; json: unknown }> {
+  return new Promise(resolve => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const req = httpRequest({
+      host: '127.0.0.1', port, path, method, timeout: timeoutMs, agent: false,
+      headers: { ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(payload)) }) }
+    }, res => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, json: parse(Buffer.concat(chunks).toString('utf8')) }));
+      res.on('error', () => resolve({ status: 0, json: undefined }));
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve({ status: 0, json: undefined }));
+    req.end(payload);
+  });
+}
+
+/** A JSON POST on this machine's OpenRig daemon (`localRequest`). */
+export function localPost(port: number, path: string, body: unknown, headers: Record<string, string> = {}, timeoutMs = 10_000): Promise<{ status: number; json: unknown }> {
+  return localRequest(port, 'POST', path, body, headers, timeoutMs);
 }
 
 /** How long a read of the rigs' members, and the files a role detail listed, are reused. */
