@@ -65,6 +65,9 @@ export interface VoiceEvents {
   partial: VoicePartial;
   final: VoiceFinal;
   download: VoiceDownload;
+  /** The meter reopened by a change of microphone, once the config carrying it reached the shell: `null` when it hears, else
+   *  what `voiceMeter` would have refused with. */
+  meter: { refusal: string | null };
 }
 
 export async function voiceStatus(): Promise<VoiceStatus | null> {
@@ -120,7 +123,8 @@ export async function voiceDevices(): Promise<DeviceInfo[]> {
 const refusal = (e: unknown): string => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e));
 
 /** Turns the level meter on or off (the settings' microphone test). Resolves to why it refused (`mic-blocked`, `no-device`,
- *  `dictation is off`; no state event follows), `null` when it worked. */
+ *  `dictation is off`, `mic-error: <detail>` for a microphone that exists but did not open; no state event follows), `null` when
+ *  it worked. */
 export async function voiceMeter(on: boolean): Promise<string | null> {
   if (!isTauri()) return null;
   return invoke('voice_meter', { on }).then(() => null, refusal);

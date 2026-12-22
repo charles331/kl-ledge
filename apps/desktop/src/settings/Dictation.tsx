@@ -3,7 +3,7 @@ import { Button } from '@ledge/ui/ui/Button';
 import { Kbd } from '@ledge/ui/ui/Kbd';
 import { Icon } from '@ledge/ui/ui/icons';
 import { useI18n } from '../i18n/lang';
-import { openMicPrivacy, voiceDeleteModel, voiceDevices, voiceDownload, voiceMeter, voiceProbe, voiceUnload } from '../tauri/bridge';
+import { onVoice, openMicPrivacy, voiceDeleteModel, voiceDevices, voiceDownload, voiceMeter, voiceProbe, voiceUnload } from '../tauri/bridge';
 import { dictationNames } from '../voice/VoiceSync';
 import { MIC } from '../voice/MicButton';
 import { useDictationPrefs, type DictationPrefs } from '../voice/prefs';
@@ -321,6 +321,9 @@ function Usage({ ctx, keys }: { ctx: SettingsContext; keys: readonly string[] })
     void voiceMeter(true).then(r => { if (live) setMeter(r === 'dictation is off' ? null : r); });
     return () => { live = false; void voiceMeter(false); };
   }, [loaded]);
+  // A change of microphone reopens the meter in the shell once the new config is in (asking from here could reach the shell
+  // before that config does and open the old one): what it says replaces the row's last answer, a « no microphone » included.
+  useEffect(() => onVoice('meter', e => setMeter(e.refusal === 'dictation is off' ? null : e.refusal)), []);
 
   // Recording, as Settings › Island's: the next combination with Ctrl, Alt or ⊞ becomes the hold key; Escape cancels; one Ledge
   // already uses is refused on the row. The keys are taken before the app's own (Escape would leave Settings).
