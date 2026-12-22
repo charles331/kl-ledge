@@ -9,13 +9,26 @@ let next = 0;
 
 type InfraError = 'offline' | 'outdated' | 'failed';
 /** The last reading of each machine, kept while the client lives: a screen left and shown again still has it, offline or not. */
-const readings = new WeakMap<DaemonClient, Map<string, OpenRigInfra>>();
+const readings = new WeakMap<DaemonClient, Map<string, { infra: OpenRigInfra; /** The last ask made, by any view, when it came. */ came: number }>>();
 const readingOf = (client: DaemonClient, machine: string | null): OpenRigInfra | null =>
-  machine === null ? null : readings.get(client)?.get(machine) ?? null;
+  machine === null ? null : readings.get(client)?.get(machine)?.infra ?? null;
 function keep(client: DaemonClient, machine: string, infra: OpenRigInfra): void {
-  const mine = readings.get(client) ?? new Map<string, OpenRigInfra>();
-  readings.set(client, mine.set(machine, infra));
+  const mine = readings.get(client) ?? new Map<string, { infra: OpenRigInfra; came: number }>();
+  readings.set(client, mine.set(machine, { infra, came: next }));
 }
+/** Whether an answer was read before the reading kept for its machine: a view cannot tell another view's superseded answers by their
+ *  id. Both `at` come from that machine's own clock. The clock may go back, and every later reading would then look older, so `at`
+ *  only judges an ask made before the kept reading came: one made since can only bring a newer reading, whatever its date. */
+function isLate(client: DaemonClient, machine: string, requestId: string, infra: OpenRigInfra): boolean {
+  const kept = readings.get(client)?.get(machine);
+  if (!kept || Number(requestId.slice(requestId.lastIndexOf('-') + 1)) > kept.came) return false;
+  return Date.parse(infra.at) < Date.parse(kept.infra.at);
+}
+
+/** A view skips its turn when another one's answer came less than this ago. */
+const recent = (pollMs: number): number => pollMs / 2;
+/** The longest a view that asks every `pollMs` normally goes from an answer to its next ask: it skips one turn, then waits for the next. */
+export const longestGap = (pollMs: number): number => recent(pollMs) + pollMs;
 
 /** The machine can answer: through a fleet, its own connection is ready; otherwise the client's is open. */
 function up(client: DaemonClient, machine: string): boolean {
@@ -47,11 +60,13 @@ export function useOpenRigInfra(client: DaemonClient, machine: string | null, po
     if (machine === null) return;
     const off = client.onMessage(m => {
       if (m.type !== 'openrig.infraState') return;
+      const late = m.infra !== undefined && isLate(client, machine, m.requestId, m.infra);
       if (m.requestId !== asked.current) {
         // An answer this view no longer waits for, or another machine's.
         if (m.requestId.startsWith(view) || (m.machineId ?? 'local') !== machine) return;
-        elsewhere = Date.now();
+        if (!late) elsewhere = Date.now();
       }
+      if (late) return;
       const error: InfraError | undefined = m.error === 'offline' || m.error === 'outdated' ? m.error
         : m.error !== undefined || !m.infra ? 'failed' : undefined;
       if (m.infra) keep(client, machine, m.infra);
@@ -69,7 +84,7 @@ export function useOpenRigInfra(client: DaemonClient, machine: string | null, po
     const offFleet = client.fleet?.subscribe(check);
     reload();
     if (!was) offline();
-    const timer = setInterval(() => { if (Date.now() - elsewhere >= pollMs / 2) reload(); }, pollMs);
+    const timer = setInterval(() => { if (Date.now() - elsewhere >= recent(pollMs)) reload(); }, pollMs);
     return () => { off(); offStatus(); offFleet?.(); clearInterval(timer); };
   }, [client, machine, view, pollMs, reload]);
 

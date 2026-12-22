@@ -8,7 +8,7 @@ import type { DaemonClient, DaemonStatus } from '../src/client';
 import { createFleetClient } from '../src/fleet';
 import { LOCAL_MACHINE } from '../src/machines';
 import { fakeSession } from './mockDaemon';
-import { OPENRIG_LOG_WAIT_MS, readOpenRigLog, useOpenRigInfra } from '../src/openrigInfra';
+import { longestGap, OPENRIG_LOG_WAIT_MS, readOpenRigLog, useOpenRigInfra } from '../src/openrigInfra';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -128,6 +128,57 @@ describe('#164 useOpenRigInfra', () => {
     screen.unmount();
     act(() => { vi.advanceTimersByTime(60_000); });
     expect(sent).toHaveLength(11);
+  });
+
+  it('an older reading that comes late, from another view’s ask, does not replace the one kept', () => {
+    const { client, sent, emit } = fake();
+    const menu = renderHook(() => useOpenRigInfra(client, 'local', 60_000));
+    const screen = renderHook(() => useOpenRigInfra(client, 'local', 15_000));
+    act(() => screen.result.current.reload()); // the screen's first ask is superseded
+    const later: OpenRigInfra = { ...info, at: '2026-12-22T10:00:05Z' };
+    emit(answer(rid(sent[2]), { infra: later }));
+    emit(answer(rid(sent[1])));
+    emit(answer(rid(sent[0]))); // nor does the menu's own, asked before the kept one came
+    expect(menu.result.current.infra).toEqual(later);
+    expect(screen.result.current.infra).toEqual(later);
+    expect(renderHook(() => useOpenRigInfra(client, 'local', 60_000)).result.current.infra).toEqual(later);
+  });
+
+  it('a machine whose clock went back is followed in every view, from the first ask made since', () => {
+    const { client, sent, emit } = fake();
+    const menu = renderHook(() => useOpenRigInfra(client, 'local', 60_000));
+    const screen = renderHook(() => useOpenRigInfra(client, 'local', 15_000));
+    emit(answer(rid(sent[1])));
+    act(() => screen.result.current.reload());
+    const back: OpenRigInfra = { ...info, at: '2026-12-22T09:00:00Z' };
+    emit(answer(rid(sent[2]), { infra: back }));
+    expect(screen.result.current.infra).toEqual(back);
+    expect(menu.result.current.infra).toEqual(back);
+  });
+
+  it('readings are compared within a machine only: another one’s clock says nothing', () => {
+    const { client, sent, emit } = fake();
+    renderHook(() => useOpenRigInfra(client, 'local', 60_000));
+    const other = renderHook(() => useOpenRigInfra(client, 'server', 60_000));
+    emit(answer(rid(sent[0])));
+    const behind: OpenRigInfra = { ...info, at: '2026-12-22T08:00:00Z' };
+    emit(answer(rid(sent[1]), { infra: behind }, 'server'));
+    expect(other.result.current.infra).toEqual(behind);
+  });
+
+  it('never goes longer between two answers than longestGap, whoever asked last', () => {
+    vi.useFakeTimers();
+    const { client, sent, emit } = fake();
+    renderHook(() => useOpenRigInfra(client, 'local', 60_000));
+    const screen = renderHook(() => useOpenRigInfra(client, 'local', 15_000));
+    act(() => { vi.advanceTimersByTime(45_000); });
+    emit(answer(rid(sent.at(-1))));
+    const from = sent.length;
+    screen.unmount();
+    act(() => { vi.advanceTimersByTime(longestGap(60_000) - 16_000); });
+    expect(sent).toHaveLength(from); // the menu's turn at 60 s was skipped
+    act(() => { vi.advanceTimersByTime(16_000); });
+    expect(sent).toHaveLength(from + 1);
   });
 
   it('asks nothing without a machine', () => {
