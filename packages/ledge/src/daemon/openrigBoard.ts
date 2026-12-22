@@ -3,8 +3,8 @@ import type { GateEnvelope } from './openrigGate.js';
 import { PERSON } from './openrigGoals.js';
 import type { RigHttp } from './openrigHuman.js';
 import {
-  CHAIN_MAX, CHANGED_MS, ENDS, externalText, handedOn, isExternal, isPerson, isSweep, isSystemNote, OPERATOR_RIGS, obj, oneLine, queueReader,
-  rigOf, sinceOf, str, titleOf, type Json, type QueueReader
+  CHAIN_MAX, CHANGED_MS, delegates, ENDS, externalText, handedOn, isExternal, isPerson, isSweep, isSystemNote, OPERATOR_RIGS, obj, oneLine, queueReader,
+  onRow, rigOf, sinceOf, str, titleOf, toPerson, type Json, type QueueReader
 } from './openrigMissions.js';
 
 /**
@@ -113,13 +113,6 @@ export function deniedOf(sessions: readonly Session[], items: (id: string) => re
   return { ...refusal(turn[last]!), ...(earlier.length ? { earlier } : {}) };
 }
 
-/** A delegation: `target` was created by the seat that holds `waiting`, or `waiting` is that seat's own follow-up. */
-const delegates = (waiting: Json, target: Json): boolean => {
-  const holder = str(waiting.destinationSession);
-  return !!holder && (str(target.sourceSession) === holder || str(waiting.sourceSession) === holder);
-};
-/** A wait on another row (not on a seat, a person, or an external or auth gate). */
-const onRow = (on: string | null | undefined): on is string => !!on && !isExternal(on) && !on.includes('@');
 /** The rows a row was ever blocked on, from its journal's `blocked` steps (OpenRig clears `blockedOn` once the wait is over). */
 const blockedOnOf = (steps: readonly Json[]): string[] => steps.flatMap(s => {
   const target = str(s.closureTarget);
@@ -132,7 +125,6 @@ const blockedOnOf = (steps: readonly Json[]): string[] => steps.flatMap(s => {
  * `roots`: the ids of the delegated rows (each the root of its own handoffs). `stop` keeps a row from being followed into.
  */
 /** Never followed into: a request to a person (the row waiting on it is « À toi »), or the queue's own sweep. */
-const toPerson = (r: Json): boolean => isPerson(str(r.destinationSession) ?? '') || !!str(r.humanIntent) || isSweep(r);
 async function delegated(q: ReturnType<typeof queueReader>, chain: readonly Json[], stop: (r: Json) => boolean = toPerson):
   Promise<{ end: Json; rows: Json[]; roots: string[]; path: string[]; partial: boolean }> {
   const seen = new Set(chain.map(c => str(c.qitemId)!));
