@@ -30,7 +30,7 @@ const ALARMS: readonly Act[] = ['ask', 'parked'];
 function Dots({ seats }: { seats: readonly SceneSeat[] }): JSX.Element {
   const sorted = [...ALARMS.flatMap(a => seats.filter(s => s.act === a)), ...seats.filter(s => !ALARMS.includes(s.act))];
   const shown = sorted.length > DOTS ? sorted.slice(0, DOTS - 3) : sorted;
-  return <div className="topo-dots">{shown.map(s => <Dot key={s.seat} act={s.act} />)}{sorted.length > shown.length && <span aria-hidden="true">+{sorted.length - shown.length}</span>}</div>;
+  return <div className="topo-dots">{shown.map(s => <Dot key={s.id} act={s.act} />)}{sorted.length > shown.length && <span aria-hidden="true">+{sorted.length - shown.length}</span>}</div>;
 }
 
 export interface TeamMapProps {
@@ -50,14 +50,14 @@ export function TeamMap({ scene, layout, lines, label, scale, selected, up, you,
       <Dot act={o.act} /><b title={o.name}>{o.name}</b><span>{o.mark}</span><small title={o.under}>{o.under}</small>{o.count > 0 && <em className={o.coral ? 'c' : ''}>{o.count}</em>}
     </button>
   );
-  const seat = (s: SceneSeat, box: Box) => node({ box, subject: { kind: 'seat', id: s.seat }, act: s.act, name: s.name, under: s.role, said: [c.act[s.act]], mark: MARKS[s.runtime], count: up && s.act !== 'off' ? s.tasks.length : 0, coral: s.act === 'ask' });
+  const seat = (s: SceneSeat, box: Box) => node({ box, subject: { kind: 'seat', id: s.id }, act: s.act, name: s.name, under: s.role, said: [c.act[s.act]], mark: MARKS[s.runtime], count: up && s.act !== 'off' ? s.tasks.length : 0, coral: s.act === 'ask' });
   const linkName = (l: SceneLink) => `${names.link(l)}, ${c.tasks(l.tasks.length)}`;
   const co = scene.coordinator;
   return (
     <div className="topo-size" style={{ width: layout.width * scale, height: layout.height * scale }}>
       <div className="topo-map" role="group" aria-label={c.map} style={{ width: layout.width, height: layout.height, transform: `scale(${scale})` }}>
         <div className="topo-zone" style={at(layout.zone)}><span><i className={up ? 'topo-dot work' : 'topo-dot off'} aria-hidden="true" />{label}</span></div>
-        {co && node({ box: layout.coordinator, subject: { kind: 'seat', id: co.seat.seat }, act: co.seat.act, name: co.kernel ? c.kernel : c.ledge, under: co.kernel ? c.kernelSeats(co.count) : c.coordinator,
+        {co && node({ box: layout.coordinator, subject: { kind: 'seat', id: co.seat.id }, act: co.seat.act, name: co.kernel ? c.kernel : c.ledge, under: co.kernel ? c.kernelSeats(co.count) : c.coordinator,
           said: [co.kernel ? c.kernelSeats(co.count) : c.coordinator, c.act[co.seat.act]], mark: MARKS[co.seat.runtime], count: up && co.seat.act !== 'off' ? co.seat.tasks.length : 0, coral: co.seat.act === 'ask', sys: true })}
         {layout.frames.map((f, i) => {
           const team = scene.teams[i]!, subject: Subject = { kind: 'rig', id: f.rig };
@@ -69,7 +69,7 @@ export function TeamMap({ scene, layout, lines, label, scale, selected, up, you,
                 <button type="button" aria-pressed={same(selected, subject)} aria-expanded={f.folded === 0} aria-label={[team.rig, text, ...alarms].join(', ')} onClick={e => onPick(subject, e)}><b title={team.rig}>{team.rig}</b><span>{text}</span></button>
                 {f.folded > 0 && <Dots seats={team.seats} />}
               </div>
-              {f.seats.map(s => <Fragment key={s.seat}>{seat(team.seats.find(x => x.seat === s.seat)!, s.box)}</Fragment>)}
+              {f.seats.map(s => <Fragment key={s.seat}>{seat(team.seats.find(x => x.id === s.seat)!, s.box)}</Fragment>)}
             </Fragment>
           );
         })}

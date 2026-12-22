@@ -18,7 +18,7 @@ export interface Said {
 
 const names = (tasks: readonly SeatTask[]): string => tasks.map(t => (t.skipped ? `${t.title} (${t.skipped})` : t.title)).join(', ');
 /** Answers that say the restart asked for launched nothing: a seat that was stopped still is. */
-const UNTOUCHED: readonly (string | undefined)[] = ['busy', 'too_old', 'adopted'];
+const UNTOUCHED: readonly (string | undefined)[] = ['busy', 'too_old', 'adopted', 'ambiguous'];
 const now = (ask: SeatAsk): boolean => ask.kind === 'model' && ask.when === 'now';
 
 /** Null when the gesture did just what the window announced: there is nothing more to say.
@@ -84,6 +84,7 @@ export function saidOf(c: Copy, o: { name: string; label: string; held: number; 
     case 'prompt_open': lines.push(s.promptOpen); break;
     case 'attention': lines.push(s.attention(name)); break;
     case 'unknown_seat': lines.push(ask.kind === 'plan' || moves ? s.unknownEither : s.unknownSeat); break;
+    case 'ambiguous': lines.push(s.ambiguous); break;
     case 'no_snapshot': lines.push(a.stopped ? s.noSnapshotLeft : s.noSnapshot); break;
     case 'no_conversation': lines.push(s.noConversation); break;
     case 'too_old': lines.push(s.tooOld); break;

@@ -740,6 +740,10 @@ describe('what came of it', () => {
     expect(said(now, { ok: false, reason: 'protected', stopped: false })!.lines).not.toContain('rien n’a bougé');
   });
   it('a restart that is refused while the agent runs does not say « toujours »', () => { expect(said({ kind: 'launch' }, { ok: false, reason: 'failed', stopped: false })!.lines).toBe('Le geste n’a pas abouti. Dev back tourne.'); });
+  it('two rigs of one name: whom it would talk to is not known', () => {
+    expect(said({ kind: 'write', text: 'x' }, { ok: false, reason: 'ambiguous' })!.lines).toBe('Deux rigs portent ce nom : Ledge ne sait pas à quel agent parler.');
+    expect(said({ kind: 'stop', tasks: 'leave' }, { ok: false, reason: 'ambiguous' })!.over).toBe(false);
+  });
   it('a conversation that cannot be found is said, with the only way out', () => {
     expect(said({ kind: 'launch' }, { ok: false, reason: 'no_conversation', stopped: true })).toMatchObject({ fresh: true, restart: false });
     expect(said({ kind: 'launch' }, { ok: false, reason: 'no_snapshot', stopped: true })!.fresh).toBeUndefined();

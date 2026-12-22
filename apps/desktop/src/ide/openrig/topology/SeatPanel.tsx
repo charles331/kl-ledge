@@ -32,8 +32,8 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
   const { t, lang } = useI18n();
   const page = t.ide.openrigPage, c = page.topology;
   const names = useNames(p.scene), span = useSpan(), errorText = useErrorText();
-  const co = p.scene.coordinator?.seat.seat === seat.seat ? p.scene.coordinator : null;
-  const name = names.seat(seat.seat), { act, session } = seat;
+  const co = p.scene.coordinator?.seat.id === seat.id ? p.scene.coordinator : null;
+  const name = names.seat(seat.id), { act, session } = seat;
   const off = act === 'off', plain = seat.runtime === 'terminal';
   const [writing, setWriting] = useState(false);
   const [adopted, setAdopted] = useState<boolean>();
@@ -49,8 +49,8 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
   }, [client, machine, seat.seat, asks]);
 
   const saved = seat.savedModel ?? seat.model;
-  const topo: TopoSeat = { seat: seat.seat, name, runtime: seat.runtime, model: saved ?? null, ...(adopted !== undefined ? { adopted } : {}), held: seat.tasks.map(x => ({ id: x.id, title: x.title })) };
-  const props = (doc?: Document): SeatProps => ({ client, machine, label: p.label, seat: topo, ...(doc ? { doc } : {}), onClose: () => setWriting(false), onDone: () => { restarts.forget(seat.seat); p.reload(); }, onTerminal: () => onTerminal(seat.seat) });
+  const topo: TopoSeat = { id: seat.id, seat: seat.seat, name, runtime: seat.runtime, model: saved ?? null, ...(adopted !== undefined ? { adopted } : {}), held: seat.tasks.map(x => ({ id: x.id, title: x.title })) };
+  const props = (doc?: Document): SeatProps => ({ client, machine, label: p.label, seat: topo, ...(doc ? { doc } : {}), onClose: () => setWriting(false), onDone: () => { restarts.forget(seat.id); p.reload(); }, onTerminal: () => onTerminal(seat.seat) });
   const doWake = async (task: MapTask) => {
     setWake({ task: task.id, busy: true });
     const r = await sendUnblock(client, machine, { qitemId: task.id, gesture: 'wake', seat: seat.seat });
@@ -60,7 +60,7 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
 
   const restart = restarts.of(topo);
   const { watch } = restarts;
-  useLayoutEffect(() => watch(seat.seat), [watch, seat.seat]);
+  useLayoutEffect(() => watch(seat.id), [watch, seat.id]);
 
   const box = (tone: string, title: string, text: ReactNode, action?: ReactNode) => <div className={`topo-box ${tone}`}><b>{title}</b>{text && <span>{text}</span>}{action}</div>;
   const about = (): ReactNode => {
@@ -86,7 +86,9 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
       const task = seat.tasks.find(x => x.kind === 'held')!, until = task.until !== undefined && task.until > Date.now() ? new Date(task.until) : null;
       const locale = lang === 'fr' ? 'fr-FR' : 'en-GB', time = until?.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) ?? '';
       const title = !until ? c.onHold : dayOf(until) === dayOf(new Date()) ? c.onHoldUntil(time) : c.onHoldUntilDay(until.toLocaleDateString(locale, { day: 'numeric', month: 'long' }), time);
-      return box('held', title, p.board?.read?.cards.find(x => x.id === task.card)?.waitsOn?.text || task.title);
+      // A card may have gone on to someone else, or wait for something else since.
+      const card = p.board?.read?.cards.find(x => x.id === task.card && x.kind === 'held' && x.holder?.seat === seat.seat);
+      return box('held', title, card?.waitsOn?.text || task.title);
     }
     const work = act === 'bg' && session ? restingWithWork(session) : undefined;
     if (work) {

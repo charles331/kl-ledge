@@ -64,7 +64,7 @@ describe('#164 the map: teams and links', () => {
 
   it.each([
     ['fails', undefined], ['is not a graph', async () => ({ status: 200, json: { oops: true } })], ['hangs', hang], ['throws', async () => { throw new Error('reset'); }]
-  ])('a graph that %s leaves its team without links, and the others whole', async (_n, answer) => {
+  ])('a graph that %s and was never read leaves its team without links, and the others whole', async (_n, answer) => {
     const m = await read(setup({ graphs: { 'ledge-dev': DEV_GRAPH }, answer: p => (p === '/api/rigs/kernel/graph' ? answer?.() : undefined), rows: [row('q1', LEAD, BACK, 'pending', '19:00')] }));
     expect(m.teams.map(x => [x.rig, x.seats.length, x.links.length])).toEqual([['kernel', 1, 0], ['ledge-dev', 4, 2]]);
     expect(m.tasks).toHaveLength(1);
@@ -249,7 +249,9 @@ describe('#164 the last map', () => {
     const s = setup({ rows });
     const live = await read(s);
     s.at.graphs = {};
-    expect((await read(s)).teams.every(x => x.links.length === 0)).toBe(true);
+    expect((await read(s)).teams).toEqual(live.teams);
+    s.at.answer = p => (p.endsWith('/graph') ? hang() : undefined);
+    expect((await read(s)).teams).toEqual(live.teams);
     s.at.state = STOPPED;
     expect((await read(s)).teams).toEqual(live.teams);
   });

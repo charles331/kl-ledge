@@ -11,7 +11,7 @@ import type { TopoSeat } from './seat';
 export interface Restarts {
   go(seat: TopoSeat): void;
   /** What runs, what came of it, and whether it can be asked. */ of(seat: TopoSeat): { running: boolean; said: (Said & { ok: boolean }) | null; offered: boolean };
-  /** The seat's panel is open, until the function returned is called: what it has said is not said again. */ watch(seat: string): () => void;
+  /** The panel of the seat of this `id` is open, until the function returned is called: what it has said is not said again. */ watch(seat: string): () => void;
   /** Something else was done to that seat. */ forget(seat: string): void;
 }
 
@@ -37,7 +37,7 @@ export function useRestarts(client: DaemonClient, machine: string, label: string
     }
   }, [held, scene, machine, put]);
   const go = (seat: TopoSeat) => {
-    const key = keyOf(machine, seat.seat);
+    const key = keyOf(machine, seat.id ?? seat.seat);
     if (now.current.get(key)?.running) return;
     put(key, { running: true });
     void askSeat(client, machine, seat.seat, { kind: 'launch' }).then(answer => {
@@ -47,7 +47,7 @@ export function useRestarts(client: DaemonClient, machine: string, label: string
     });
   };
   const of: Restarts['of'] = seat => {
-    const h = held.get(keyOf(machine, seat.seat));
+    const h = held.get(keyOf(machine, seat.id ?? seat.seat));
     const said = h?.answer ? saidOf(t.ide.openrigPage, { name: seat.name, label, held: seat.held.length, down: true }, { kind: 'launch' }, h.answer) : null;
     // Perhaps started: not offered a second time before the panel is opened again.
     return { running: h?.running === true, said: said && { ...said, ok: h!.answer!.ok }, offered: !said?.fresh && (!said?.over || said.restart) };

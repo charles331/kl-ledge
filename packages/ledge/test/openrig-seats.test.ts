@@ -24,7 +24,7 @@ const OFF = { nodeId: 'n1', desired: false, effective: false, pending: false, de
 const PROMPT = { startup: 'attention_required', lifecycle: 'attention_required' };
 
 /** A machine whose seat runs; `rig` answers what the test says, by the command's first words, and each call is written down in order. */
-function machine(over: { rig?: Record<string, Out | (() => Out)>; stop?: () => { status: number; json: unknown }; precondition?: { status: number; json: unknown }; busy?: boolean; origin?: string } & Partial<Status> = {}) {
+function machine(over: { rig?: Record<string, Out | (() => Out)>; stop?: () => { status: number; json: unknown }; precondition?: { status: number; json: unknown }; busy?: boolean; origin?: string; twin?: string } & Partial<Status> = {}) {
   const calls: string[][] = [], posts: unknown[] = [], order: string[] = [], plans: Array<{ path: string; text: string }> = [], seat: Partial<Status> & { status: string | null } = { status: 'running', startup: over.startup, lifecycle: over.lifecycle, liveness: over.liveness, guard: over.guard, queue: over.queue };
   let locked = false;
   /** The clock moves only when the service waits; `onWait` is what OpenRig does meanwhile. */
@@ -37,7 +37,8 @@ function machine(over: { rig?: Record<string, Out | (() => Out)>; stop?: () => {
     ...over.rig
   };
   const state = { installed: true, daemon: { state: 'running', port: 7433 }, kernel: { state: 'ready' }, at: 'now', rigs: [
-    { id: 'rig1', name: 'team', nodes: [node(SEAT), node(LEAD, 'codex', 'pilot.lead')] }, { id: 'rig2', name: 'other', nodes: [node('dev-back@other'), node('human@other', 'terminal', 'op.human')] }
+    { id: 'rig1', name: 'team', nodes: [node(SEAT), node(LEAD, 'codex', 'pilot.lead')] }, { id: 'rig2', name: 'other', nodes: [node('dev-back@other'), node('human@other', 'terminal', 'op.human')] },
+    ...(over.twin ? [{ id: 'rig3', name: 'team', nodes: [node(over.twin)] }] : [])
   ] } as unknown as OpenRigState;
   const seats = createSeats({
     now: () => clock.at, sleep: async ms => { clock.at += ms; clock.onWait(); }, state: async () => state,
@@ -537,5 +538,19 @@ describe('#164 what a seat is, for its panel', () => {
 
   it('an unknown seat has no answer to give', async () => {
     expect(await machine().ask({ kind: 'read' }, 'nobody@team')).toEqual({ ok: false, reason: 'unknown_seat' });
+  });
+});
+
+describe('#164 after its last review', () => {
+  it('two rigs of one name: no gesture is tried, and the reason is its own', async () => {
+    const m = machine({ twin: SEAT });
+    for (const a of [{ kind: 'read' }, { kind: 'write', text: 'x' }, ...MUTATING] as SeatAsk[]) expect(await m.ask(a)).toEqual({ ok: false, reason: 'ambiguous' });
+    expect(m.calls).toEqual([]);
+    expect(await machine({ twin: LEAD }).ask({ kind: 'plan', to: LEAD })).toEqual({ ok: false, reason: 'ambiguous' });
+  });
+  it('a model changed now takes one snapshot, whatever the launch says of it', async () => {
+    const m = machine({ rig: { launch: say({ ok: false, code: 'no_usable_snapshot' }, 1) } });
+    expect(await m.ask({ kind: 'model', model: 'm', when: 'now' })).toEqual({ ok: false, reason: 'no_snapshot', stopped: true });
+    expect(m.order.filter(x => x === 'snapshot' || x === 'launch')).toEqual(['snapshot', 'launch']);
   });
 });

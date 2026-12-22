@@ -44,8 +44,8 @@ import '../../../styles/ide-openrig-topology.css';
 
 /** A team of more seats than this starts as one line. */
 const FOLD = 8;
-/** The map's scale: when it fits it grows no more than the mockup's, and shrinks as far as by hand. */
-const FIT_MAX = 1.15, ZOOM_MIN = 0.4, ZOOM_MAX = 2, ZOOM_STEP = 1.2;
+/** The map's scale. It opens within the mockup's own; « Ajuster » shows it whole, down to the smallest one by hand. */
+const FIT_MIN = 0.62, FIT_MAX = 1.15, ZOOM_MIN = 0.4, ZOOM_MAX = 2, ZOOM_STEP = 1.2;
 /** The room under the map that the legend and the zoom take (`.topo-canvas`), and what is left around what is brought into view. */
 const LEGEND_H = 48, AROUND = 12;
 /** A map older than this was left by an earlier visit. */
@@ -121,10 +121,12 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   const [picked, setPicked] = useState<Subject | null>(null);
   const [byKey, setByKey] = useState(0);
   const [zoom, setZoom] = useState<number | null>(null);
+  /** Shown whole on request, however small. */
+  const [whole, setWhole] = useState(false);
   const [win, setWin] = useState<{ kind: SeatWindow; machine: string; seat: TopoSeat; doc: Document } | null>(null);
   const [requesting, setRequesting] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
-  useEffect(() => { setPicked(null); setOpen(new Set()); refit(); setWin(null); setRequesting(false); }, [machine]);
+  useEffect(() => { setPicked(null); setOpen(new Set()); refit(false); setWin(null); setRequesting(false); }, [machine]);
   useEffect(() => { if (!inFront) { setWin(null); setRequesting(false); } }, [inFront]);
 
   const there = (s: Subject | null): Subject | null => {
@@ -141,7 +143,7 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   const wide = useSize(body, drawn).width || 1000, room = useSize(around, drawn);
   const layout = useMemo(() => (scene && drawn ? layoutMap(scene.layout, { width: wide, fold: FOLD, open }) : null), [scene, drawn, wide, open]);
   const lines = useMemo(() => (scene && layout ? linesOf(scene, layout, flows) : []), [scene, layout, flows]);
-  const fit = layout ? Math.min(FIT_MAX, Math.max(ZOOM_MIN, Math.min(((room.width || 1000) - 12) / layout.width, room.height ? (room.height - LEGEND_H) / layout.height : FIT_MAX))) : 1, scale = zoom ?? fit;
+  const fit = layout ? Math.min(FIT_MAX, Math.max(whole ? ZOOM_MIN : FIT_MIN, Math.min(((room.width || 1000) - 12) / layout.width, room.height ? (room.height - LEGEND_H) / layout.height : FIT_MAX))) : 1, scale = zoom ?? fit;
   /** The point of the map in the middle of the view, to be put back there once the map is drawn at its new scale. */
   const middle = useRef<{ x: number; y: number } | null>(null);
   const by = (factor: number) => {
@@ -168,13 +170,13 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   /** Counts what puts the whole map back in the view; `toYou` until it is done, for a map that does not fit whole. */
   const [fits, setFits] = useState(0);
   const toYou = useRef(true);
-  const refit = () => { toYou.current = true; setZoom(null); setFits(n => n + 1); };
+  const refit = (all: boolean) => { toYou.current = true; setWhole(all); setZoom(null); setFits(n => n + 1); };
   const shownKey = subject ? `${subject.kind} ${subject.kind === 'you' ? '' : subject.id}` : '';
   // Not at each reading of the map: the person may have scrolled since. What is selected wins, a panel being about it.
   useLayoutEffect(() => {
     if (!layout || !room.height) return;
     if (toYou.current) { toYou.current = false; bring(layout.you); }
-    const box = subject && boxOf(layout, subject, scene?.coordinator?.seat.seat);
+    const box = subject && boxOf(layout, subject, scene?.coordinator?.seat.id);
     if (box) bring(box);
   }, [fits, fit, shownKey, room.height > 0, drawn]);
 
@@ -226,14 +228,14 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   const dialog = (): ReactNode => {
     if (!win || !scene || win.machine !== machine || !inFront) return null;
     // Closed during a gesture, its answer is lost: the map says what came of it.
-    const props: SeatProps = { client, machine, label, seat: win.seat, doc: win.doc, onClose: () => { setWin(null); read.reload(); }, onDone: () => { restarts.forget(win.seat.seat); read.reload(); }, onTerminal: () => onTerminal(win.seat.seat), onFresh: () => setWin({ ...win, kind: 'fresh' }) };
+    const props: SeatProps = { client, machine, label, seat: win.seat, doc: win.doc, onClose: () => { setWin(null); read.reload(); }, onDone: () => { restarts.forget(win.seat.id ?? win.seat.seat); read.reload(); }, onTerminal: () => onTerminal(win.seat.seat), onFresh: () => setWin({ ...win, kind: 'fresh' }) };
     const co = scene.coordinator;
     switch (win.kind) {
       case 'capture': return <CaptureDialog {...props} />;
       case 'model': return <ModelDialog {...props} />;
       case 'fresh': return <FreshDialog {...props} />;
       case 'stop': return <StopDialog {...props} coordinator={co && co.seat.act !== 'off' ? co.seat.seat : null}
-        others={scene.teams.flatMap(x => x.seats).filter(s => s.act !== 'off' && s.runtime !== 'terminal').map(s => ({ seat: s.seat, name: s.name }))} />;
+        others={scene.teams.flatMap(x => x.seats).filter(s => s.act !== 'off' && s.id === s.seat && s.runtime !== 'terminal').map(s => ({ seat: s.seat, name: s.name }))} />;
     }
   };
 
@@ -255,7 +257,7 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
                 <div className="topo-zoom">
                   <button type="button" className="ide-orp-btn" aria-label={c.zoomOut} title={c.zoomOut} disabled={scale <= ZOOM_MIN} onClick={() => by(1 / ZOOM_STEP)}>−</button>
                   <button type="button" className="ide-orp-btn" aria-label={c.zoomIn} title={c.zoomIn} disabled={scale >= ZOOM_MAX} onClick={() => by(ZOOM_STEP)}>+</button>
-                  <button type="button" className="ide-orp-btn" onClick={refit}>{c.fit}</button>
+                  <button type="button" className="ide-orp-btn" onClick={() => refit(true)}>{c.fit}</button>
                 </div>
               </div>
               {subject && <Side label={sideLabel()} focus={byKey} onClose={() => setPicked(null)} back={() => (opener.current?.isConnected ? opener.current : canvas.current)}>{panel()}</Side>}

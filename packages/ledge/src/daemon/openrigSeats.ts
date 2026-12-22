@@ -107,7 +107,7 @@ export function createSeats(deps: {
     const st = await deps.state();
     if (!st.installed || st.daemon.state !== 'running' || !st.daemon.port) return { reason: 'failed' };
     const found = st.rigs.flatMap(r => r.nodes.filter(n => n.session === session).map(n => ({ rigId: r.id, logicalId: n.logicalId, session, runtime: n.runtime })));
-    if (found.length !== 1 || /^-|\s/.test(session)) return { reason: found.length > 1 ? 'failed' : 'unknown_seat' };
+    if (found.length !== 1 || /^-|\s/.test(session)) return { reason: found.length > 1 ? 'ambiguous' : 'unknown_seat' };
     return { ...found[0]!, url: `http://127.0.0.1:${st.daemon.port}` };
   }
 
@@ -264,8 +264,8 @@ export function createSeats(deps: {
     const start = () => deps.run(['launch', s.rigId, s.logicalId, '--json'], LAUNCH_MS);
     let r = await start(), j = printed(r);
     // OpenRig launches from a snapshot of the team, and takes its own only some minutes after the team started. One taken now, the seat
-    // already stopped, brings back the same conversation.
-    if (r.code !== 0 && whyNot(r, j) === 'no_snapshot' && (await deps.run(['snapshot', s.rigId], SNAPSHOT_MS)).code === 0) { r = await start(); j = printed(r); }
+    // already stopped, brings back the same conversation. « Tout de suite » has just taken one: a second would only outlast the wait for the answer.
+    if (!wasStopped && r.code !== 0 && whyNot(r, j) === 'no_snapshot' && (await deps.run(['snapshot', s.rigId], SNAPSHOT_MS)).code === 0) { r = await start(); j = printed(r); }
     // It exits 0 and says `ok` too when it only held the seat, launching nothing.
     const nothing = Array.isArray(j?.launched) && !j.launched.length && !list(j.alreadyRunning).length;
     if (r.code === 0 && j?.ok === true && !nothing) {

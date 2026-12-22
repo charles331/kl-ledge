@@ -657,6 +657,14 @@ describe('the map in its room', () => {
     }
   });
 
+  it.each([[5, 'five'], [8, 'eight']])('nine teams of %i seats open readable', async count => {
+    sized({ body: 1140, height: 740 });
+    const teams = Array.from({ length: 9 }, (_, i) => team(`team-${i}`, Array.from({ length: count }, (_, j) => seat(`dev.s${j}`, `team-${i}`))));
+    const { container } = await mount({ sessions: [], map: map({ teams: [ledge(), ...teams], tasks: [] }) });
+    expect(scale(container)).toBeGreaterThanOrEqual(0.62); expect(seen(container, you()).bottom).toBeLessThanOrEqual(740 - 48);
+    await click('Ajuster'); expect(scale(container)).toBeLessThan(0.62);
+  });
+
   it('fits the height as well as the width, with « Toi » over the legend', async () => {
     sized({ body: 1200, height: 420 });
     const { container } = await mount();
@@ -666,15 +674,15 @@ describe('the map in its room', () => {
     expect(seen(container, you()).bottom).toBeLessThanOrEqual(420 - 48);
   });
 
-  it('too tall for the smallest zoom, it opens and fits on « Toi », and reading again does not move it', async () => {
+  it('too tall to be read whole, it opens on « Toi » at the mockup’s smallest scale; only « Ajuster » goes further', async () => {
     sized({ body: 1200, height: 200 });
     const { container, f } = await mount();
     const canvas = container.querySelector<HTMLElement>('.topo-canvas')!, inView = () => { const at = seen(container, you()); return at.top >= 0 && at.bottom <= 200 - 48; };
-    expect(scale(container)).toBe(0.4); expect(inView()).toBe(true);
+    expect(scale(container)).toBe(0.62); expect(inView()).toBe(true);
     canvas.scrollTop = 0;
     await f.map({ map: map({ at: NOW + 1000 }) });
     expect(canvas.scrollTop).toBe(0);
-    await click('Ajuster'); expect(inView()).toBe(true);
+    await click('Ajuster'); expect(scale(container)).toBe(0.4); expect(inView()).toBe(true);
   });
 });
 
@@ -701,6 +709,32 @@ it('the coordinator, or the kernel in its place, opens its Rig tab, stopped too'
     await click(name); await click('Ouvrir l’onglet Rig', panel());
     expect(onTab).toHaveBeenCalledWith(rigTab('local', rig));
     cleanup();
+  }
+});
+
+describe('two rigs of one name, with the same seats', () => {
+  const twin = () => { const d = dev(); return { ...d, status: 'stopped', seats: d.seats.map(s => ({ ...s, status: 'exited', stopped: true })) }; };
+  it.each([['first', () => [twin(), dev()]], ['last', () => [dev(), twin()]]])('each agent has its own panel, and what is said of the address is the running one’s (stopped %s)', async (_n, teams) => {
+    await mount({ map: map({ teams: [ledge(), ...teams()] }) });
+    // The session and the tasks are the running agent's.
+    await click('Dev back, Lâché, 1 tâche');
+    expect(facts()).toMatchObject({ Activité: 'Lâché' });
+    await click('back, Arrêté');
+    expect(facts()).toMatchObject({ Activité: 'Arrêté' }); expect(within(panel()).getByText('Aucune tâche ouverte.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'back, Arrêté' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Dev back, Lâché, 1 tâche' }).getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+it('on hold: what the card waits for is said only of the agent that holds it', async () => {
+  const held = (card: object) => { (BOARD.read!.cards as unknown[]).push({ id: 'c-held', column: 'waiting', kind: 'held', since: '', title: 't', asks: [], updates: 0, waitsOn: { kind: 'wake', text: 'La fin de la CI' }, holder: { seat: QA }, ...card }); };
+  const tasks_ = [task('Tester l’export CSV', BUILD, QA, { state: 'blocked', kind: 'held', card: 'c-held' })];
+  for (const [card, said] of [[{}, 'La fin de la CI'], [{ holder: { seat: BUILD } }, 'Tester l’export CSV'], [{ kind: 'question' }, 'Tester l’export CSV']] as const) {
+    held(card);
+    await mount({ map: map({ tasks: tasks_ }) });
+    await click(/^qa, En pause/);
+    expect(panel().querySelector('.topo-box.held span')!.textContent).toBe(said);
+    cleanup(); (BOARD.read!.cards as unknown[]).pop();
   }
 });
 

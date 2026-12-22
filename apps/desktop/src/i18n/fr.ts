@@ -2125,7 +2125,7 @@ export const fr = {
             attention: (n: string) => `${n} attend quelqu’un dans son terminal.`, promptOpen: 'Son terminal attend une réponse : rien n’a été écrit.',
             writeMaybe: 'Le texte est peut-être arrivé : regarde son terminal avant de l’écrire à nouveau.',
             unconfirmed: 'OpenRig n’a pas confirmé le geste.', lost: 'La réponse s’est perdue : le geste a peut-être été fait.', timeout: (machine: string) => `${machine} n’a pas répondu à temps.`,
-            unknownSeat: 'OpenRig ne trouve plus ce siège.', unknownEither: 'OpenRig ne trouve plus l’un de ces deux sièges.',
+            unknownSeat: 'OpenRig ne trouve plus ce siège.', unknownEither: 'OpenRig ne trouve plus l’un de ces deux sièges.', ambiguous: 'Deux rigs portent ce nom : Ledge ne sait pas à quel agent parler.',
             noSnapshot: 'Sans snapshot de son équipe, sa conversation ne pourrait pas revenir.', noSnapshotLeft: 'OpenRig n’a pas de snapshot d’où reprendre sa conversation.',
             noConversation: 'Sa conversation est introuvable.',
             tooOld: 'Cet OpenRig est trop ancien pour ce geste.', failed: 'Le geste n’a pas abouti.', outdated: (machine: string) => `Le Ledge de ${machine} est trop ancien pour ce geste. Mets-le à jour.`,

@@ -14,6 +14,7 @@ import '../../../styles/ide-openrig-topology.css';
  *  them, the question asked and what came of it. */
 
 export interface TopoSeat {
+  /** The map's `id` for it, when another rig of the same name has this seat too. */ id?: string;
   /** The full session name (`dev-back@ledge-dev`): two teams may have a seat of the same short name. */ seat: string;
   /** As the map shows it. */ name: string;
   runtime: string;
@@ -37,7 +38,7 @@ export interface SeatProps {
 }
 
 /** What makes a window another one: its state never passes from one machine or one seat to the next. */
-export const keyOf = (p: SeatProps): string => `${p.machine} ${p.seat.seat}`;
+export const keyOf = (p: SeatProps): string => `${p.machine} ${p.seat.id ?? p.seat.seat}`;
 
 /** Asks something of the seat. Null once what asked is gone (closed, another machine): a late answer is dropped. */
 export function useSeatAsk({ client, machine, seat: { seat } }: SeatProps): (ask: SeatAsk) => Promise<SeatResult | null> {

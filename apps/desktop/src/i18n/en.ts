@@ -1979,7 +1979,7 @@ export const en: Messages = {
             attention: (n) => `${n} is waiting for someone in its terminal.`, promptOpen: 'Its terminal is waiting for an answer: nothing was written.',
             writeMaybe: 'The text may have arrived: look at its terminal before writing it again.',
             unconfirmed: 'OpenRig did not confirm this.', lost: 'The answer was lost: it may have been done.', timeout: (machine) => `${machine} did not answer in time.`,
-            unknownSeat: 'OpenRig no longer finds this seat.', unknownEither: 'OpenRig no longer finds one of these two seats.',
+            unknownSeat: 'OpenRig no longer finds this seat.', unknownEither: 'OpenRig no longer finds one of these two seats.', ambiguous: 'Two rigs have this name: Ledge cannot tell which agent to talk to.',
             noSnapshot: 'Without a snapshot of its team, its conversation could not come back.', noSnapshotLeft: 'OpenRig has no snapshot to resume its conversation from.',
             noConversation: 'Its conversation cannot be found.',
             tooOld: 'This OpenRig is too old for this.', failed: 'This did not go through.', outdated: (machine) => `${machine}’s Ledge is too old for this. Update it.`,

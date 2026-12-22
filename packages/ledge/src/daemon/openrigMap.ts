@@ -199,17 +199,17 @@ export function createMap(deps: MapDeps): MapService {
         since: sinces.get(id) ?? time(r.tsUpdated) ?? time(r.tsCreated) ?? at, ...holds.get(id), ...(card ? { card } : {})
       };
     });
+    // Links that were not read this time stay as they were in the last map: OpenRig may be slow, or stopping.
+    const before = new Map(lastMap()?.teams.map(t => [t.rig, t.links]));
     const teams = st.rigs.map((r, i): MapTeam => ({
-      rig: r.name, status: r.status, links: links[i] ?? [],
+      rig: r.name, status: r.status, links: links[i] ?? before.get(r.name) ?? [],
       seats: r.nodes.map(n => ({
         seat: n.session, name: n.logicalId, runtime: n.runtime, ...(n.model ? { model: n.runningModel ?? n.model } : {}), ...(n.model && n.runningModel ? { savedModel: n.model } : {}), status: n.sessionStatus, activity: n.activity, stopped: n.stopped,
         ...(n.attention !== undefined ? { attention: n.attention } : {})
       }))
     }));
     const map: OpenRigMap = { at, teams, tasks, ...(q.partial() ? { partial: true } : {}) };
-    // Links that were not read this time stay as they were in the map kept: OpenRig may be stopping.
-    const before = new Map(lastMap()?.teams.map(t => [t.rig, t]));
-    keep({ ...map, teams: teams.map((t, i) => (links[i] ? t : { ...t, links: before.get(t.rig)?.links ?? [] })) });
+    keep(map);
     return { map };
   }
 

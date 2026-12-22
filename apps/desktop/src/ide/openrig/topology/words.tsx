@@ -26,7 +26,7 @@ export function useNames(scene: Scene | null): { seat(seat: string): string; end
   const c = useI18n().t.ide.openrigPage.topology;
   const co = scene?.coordinator;
   const holder = co?.kernel ? c.kernel : c.ledge;
-  const seat = (id: string): string => (co?.seat.seat === id ? holder : scene?.seats.get(id)?.name ?? seatName(id));
+  const seat = (id: string): string => (co?.seat.id === id ? holder : scene?.seats.get(id)?.name ?? seatName(id));
   const end = (team: string): string => scene?.teams.find(x => x.id === team)?.rig ?? (team || holder);
   return { seat, end, link: l => { const [a, b] = l.outer ? [end(l.from), end(l.to)] : [seat(l.from), seat(l.to)]; return l.both ? c.both(a, b) : c.arrow(a, b); } };
 }
