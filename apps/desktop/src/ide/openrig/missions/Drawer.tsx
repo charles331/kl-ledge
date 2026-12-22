@@ -1,34 +1,37 @@
 import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
-import { sendUnblock, useCardDetail, type CardDetail } from '@ledge/fleet/openrigBoard';
-import type { BoardCard, HumanAnswer, HumanAsk, OpenRigAnswered, OpenRigUnblock } from '@ledge/protocol';
-import { AskCard, AskDone } from '../../../asks/AskCard';
+import { useCardDetail, type CardDetail } from '@ledge/fleet/openrigBoard';
+import type { BoardCard, HumanAnswer, HumanAsk, OpenRigAnswered, Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import { actOf, useAge, useClock, useFact, useKindLabel } from './Card';
 import { useErrorText } from './errorText';
-import { cardMoved, cardOfRow, eventsOf, gesturesOf, PERSON, seatName, type CardEvent, type Gesture } from './model';
-import { ReplyField } from './ReplyField';
+import { cardMoved, eventsOf, gesturesOf, PERSON, recipientsOf, seatName, type CardEvent } from './model';
+import { asksYou, Need, useWake } from './Need';
+import { CardActs, useTaskForms } from './TaskActs';
 import { Now, Tasks } from './Tasks';
+import { WriteBar } from './WriteBar';
 
 const TABS = ['activity', 'deliverables', 'request'] as const;
 type Tab = (typeof TABS)[number];
-/** A gesture waiting for its form (the seat of a reassign, a reason) before it goes. */
-type Pending = Exclude<Gesture, 'goto' | 'wake'>;
 
 /**
- * A card's panel (#217; docs/mockups/ledge-missions-answer.html): its state, title, lead and last word, then what waits on the person
- * (the ask's options, `AskCard`, and the unblock gestures) in sight above three tabs: « Activité », « Livrables » and « Demande ». The
- * reply field stays below them. Opening it asks the card's detail (`openrig.card`), and a push that changes the card asks it again.
- * Keyed by the card: another card starts afresh, a push on the same one keeps the tab, the opened tasks and the draft.
+ * A card's panel (#217; docs/mockups/ledge-missions-answer.html): its state, title, lead and last word, then what it needs from the person
+ * (`Need`) in sight above three tabs: « Activité », « Livrables » and « Demande ». Each live task has its gestures in its own row, and the
+ * write bar stays below. Opening it asks the card's detail (`openrig.card`), and a push that changes the card asks it again. Keyed by the
+ * card: another card starts afresh, a push on the same one keeps the tab, the opened tasks and what was being typed.
  */
-export function Drawer({ client, machine, card, cards, asks, answer, onOpen, onClose }: {
-  client: DaemonClient; machine: string; card: BoardCard; cards: readonly BoardCard[]; asks: readonly HumanAsk[];
+export function Drawer({ client, machine, card, asks, answer, perTask, sessionOf, openSeat, seats, onClose }: {
+  client: DaemonClient; machine: string; card: BoardCard; asks: readonly HumanAsk[];
   answer(qitemId: string, a: HumanAnswer): Promise<OpenRigAnswered>;
-  onOpen(id: string): void; onClose(): void;
+  /** The daemon acts on one task and speaks to a chosen agent (`daemon.openrigTasks`); an older one only on the card, to its holder. */ perTask: boolean;
+  sessionOf(seat: string): Session | undefined;
+  /** Opens a seat's session, when Ledge follows it. */ openSeat(seat: string): (() => void) | undefined;
+  /** The machine's running seats. */ seats: readonly string[]; onClose(): void;
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const age = useAge(), label = useKindLabel(), factOf = useFact(), errorText = useErrorText();
+  const live = card.column !== 'delivered';
   const [rev, setRev] = useState(0);
   const reread = () => setRev(n => n + 1);
   const last = useRef(card);
@@ -49,53 +52,17 @@ export function Drawer({ client, machine, card, cards, asks, answer, onOpen, onC
   const [allTasks, setAllTasks] = useState(false);
   const [openTasks, setOpenTasks] = useState<ReadonlySet<string>>(new Set());
   const ids = useId();
-  const [pending, setPending] = useState<Pending | null>(null);
-  const [to, setTo] = useState(''), [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
-  const [ended, setEnded] = useState<ReadonlyMap<string, 'sent' | 'already'>>(new Map());
-
-  // OpenRig lists open asks only: one settled elsewhere (the TUI, another screen) leaves `asks`, and its card may leave « À toi ».
-  // The drawer keeps every ask it has shown, so a settled one stays, greyed, instead of vanishing.
-  const seen = useRef(new Map<string, HumanAsk>());
-  const listed = card.asks.map(id => asks.find(a => a.id === id)).filter((a): a is HumanAsk => a !== undefined);
-  for (const a of listed) seen.current.set(a.id, a);
-  const mine = [...seen.current.values()];
-  const endOf = (a: HumanAsk): 'sent' | 'already' | undefined => ended.get(a.id)
-    ?? (!listed.includes(a) || (a.questions.length > 0 && a.questions.every(q => q.answer)) ? 'already' : undefined);
-  const open = mine.find(a => !endOf(a));
-  // What « Répondre » aims at: the open ask, or once none is left, the one it was aimed at, settled.
-  const target = open ?? mine[0];
   const holder = card.holder ? seatName(card.holder.seat) : '';
-  const gestures = gesturesOf(card, cards);
+  const forms = useTaskForms({ client, machine, card, perTask, onSent: reread });
+  const wake = useWake({ client, machine, card, perTask, onSent: reread });
+  const waiting = card.asks.map(id => asks.find(a => a.id === id)).filter((a): a is HumanAsk => a !== undefined);
+  const recipients = !live ? [] : recipientsOf({ card, tasks: detail?.tasks ?? [], asks: waiting, pending: seat => sessionOf(seat)?.pending });
 
-  const run = async (g: Exclude<Gesture, 'goto'>) => {
-    setBusy(true); setSaid(null);
-    const u: Omit<OpenRigUnblock, 'type' | 'requestId' | 'machineId'> = { qitemId: card.id, gesture: g, ...(g === 'reassign' ? { to: to.trim() } : {}), ...(reason.trim() ? { reason: reason.trim() } : {}) };
-    const r = await sendUnblock(client, machine, u);
-    setBusy(false);
-    if (r.ok) { reread(); setPending(null); setTo(''); setReason(''); setSaid({ ok: true, text: m.done }); } else setSaid({ ok: false, text: m.failed(errorText(r.error)) });
-  };
-  const gestureButton = (g: Gesture, i: number) => {
-    const name = g === 'wake' ? m.gestures.wake(holder) : m.gestures[g];
-    const go = () => {
-      if (g === 'goto') { const target = cardOfRow(cards, card.waitsOn?.qitemId); if (target) onOpen(target.id); return; }
-      if (g === 'wake') { void run('wake'); return; }
-      setPending(g); setSaid(null);
-    };
-    return (
-      <div key={g} className="orb-gesture">
-        <button type="button" className={i === 0 ? 'p' : ''} disabled={busy} aria-pressed={pending === g} onClick={go}>{name}</button>
-        <p>{m.gestureNotes[g]}</p>
-      </div>
-    );
-  };
-
-  // What the card says it waits on, or why it ended; else the last word of its agent. A question is in the ask's own block, so the summary
-  // says it only while that block is not there. An agent gone silent said something before: that word comes first.
+  // What the card says it waits on, or why it ended; else the last word of its agent. What the block below asks is not said twice: the
+  // agent's word then comes first, and the fact only for a silent agent that never said one.
   const word = detail?.thread.filter(e => e.kind === 'note' && e.by === card.holder?.seat).at(-1)?.text;
   const fact = factOf(card);
-  const summary = (card.column === 'mine' && listed.length > 0) || (card.kind === 'stalled' && !card.sent && word) ? word : fact ?? word;
+  const summary = asksYou(card, asks) ? word ?? (card.kind === 'stalled' ? fact : undefined) : fact ?? word;
   // A loose task's first row says which seat made it.
   const maker = card.loose ? detail?.history[0]?.from : undefined;
   const tabKeys = (e: KeyboardEvent<HTMLElement>) => {
@@ -118,7 +85,8 @@ export function Drawer({ client, machine, card, cards, asks, answer, onOpen, onC
       <>
         <Now tasks={detail.tasks ?? []} />
         <History detail={detail} root={card.loose || card.id.startsWith('mission:') ? undefined : card.title} empty={whole ? m.noHistory : null} />
-        <Tasks tasks={detail.tasks ?? []} all={allTasks} onAll={() => setAllTasks(x => !x)} opened={openTasks} onToggle={toggleTask} />
+        <Tasks tasks={detail.tasks ?? []} all={allTasks} onAll={() => setAllTasks(x => !x)} opened={openTasks} onToggle={toggleTask}
+          forms={live && perTask ? forms : undefined} seats={seats} />
       </>
     ),
     deliverables: detail && (detail.proofs.length > 0 ? <Deliverables detail={detail} /> : whole && <p>{m.noOuts}</p>),
@@ -143,31 +111,11 @@ export function Drawer({ client, machine, card, cards, asks, answer, onOpen, onC
             </div>
           )}
         {summary && <p className="orb-sum">{summary}</p>}
-        {mine.map(a => {
-          // Answered here, or settled elsewhere: no button left to press twice.
-          const end = endOf(a);
-          return (
-            <div key={a.id} className="ask-col orb-ask">
-              {end ? <AskDone end={end} name={seatName(a.from.seat)} role={a.from.role} />
-                : <AskCard ask={a} session={undefined} answer={answer} onDone={e => setEnded(x => new Map(x).set(a.id, e))} />}
-            </div>
-          );
-        })}
-        {gestures.length > 0 && (
-          <div className="orb-unblock">
-            <div className="orb-gestures">{gestures.map(gestureButton)}</div>
-            {pending && (
-              <div className="orb-form">
-                {pending === 'reassign' && <label>{m.toSeat}<input type="text" value={to} placeholder={m.toSeatPlaceholder} aria-label={m.toSeat} onChange={e => setTo(e.target.value)} /></label>}
-                <label>{m.reason}<input type="text" value={reason} aria-label={m.reason} onChange={e => setReason(e.target.value)} /></label>
-                <div className="orb-form-go">
-                  <button type="button" className="p" disabled={busy || (pending === 'reassign' && !to.trim())} onClick={() => void run(pending)}>{m.confirm}</button>
-                  <button type="button" disabled={busy} onClick={() => setPending(null)}>{m.cancelForm}</button>
-                </div>
-              </div>
-            )}
-            {said && <p className={said.ok ? 'orb-ok' : 'orb-err'} role="status">{said.text}</p>}
-          </div>
+        <Need client={client} machine={machine} card={card} asks={asks} session={card.holder && sessionOf(card.holder.seat)} perTask={perTask} answer={answer} openSeat={openSeat} onSent={reread} />
+        {live && !perTask && !card.sent && gesturesOf(card).length > 0 && (
+          <CardActs card={card} forms={forms} seats={seats} wake={card.kind === 'unclaimed' && card.holder && (
+            <button type="button" data-f="wake" disabled={wake.busy} onClick={wake.wake}>{m.wake(holder)}</button>
+          )} wakeSaid={wake.sent ? { ok: true, text: m.sent } : wake.failed ? { ok: false, text: wake.failed } : null} />
         )}
       </div>
       <div className="orb-dtabs" role="tablist" aria-label={m.tabsLabel} onKeyDown={tabKeys}>
@@ -179,8 +127,7 @@ export function Drawer({ client, machine, card, cards, asks, answer, onOpen, onC
       {TABS.map(k => (
         <div key={k} role="tabpanel" id={`${ids}${k}-page`} aria-labelledby={`${ids}${k}`} tabIndex={0} hidden={tab !== k} className="orb-scroll orb-page">{notice}{pages[k]}</div>
       ))}
-      <ReplyField client={client} machine={machine} card={card} ask={target} settled={target ? endOf(target) : undefined} answer={answer}
-        onNoted={reread} onSettled={(id, e) => setEnded(x => new Map(x).set(id, e))} />
+      {live && <WriteBar client={client} machine={machine} cardId={card.id} recipients={perTask ? recipients : recipients.filter(x => x === card.holder?.seat)} perSeat={perTask} onSent={reread} />}
     </aside>
   );
 }

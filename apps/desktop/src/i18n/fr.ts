@@ -1944,7 +1944,7 @@ export const fr = {
         openCard: (title: string) => `Détails : ${title}`, openSession: (who: string) => `Ouvrir la session ${deName(who)}`,
         attach: {
           badge: 'Sans mission', tip: 'Rattacher à une mission', mission: 'Mission', choose: 'Choisir une mission…', fresh: 'Nouvelle mission',
-          forGood: 'Définitif : OpenRig ne permet pas de le retirer.', submit: 'Rattacher',
+          forGood: 'Définitif : OpenRig ne permet pas de le retirer.', submit: 'Rattacher', cancel: 'Annuler',
           already: 'Cette tâche a déjà une mission.', invalid: 'identifiant de mission invalide',
           attached: (mission: string) => `Tâche rattachée à « ${mission} ».`, created: (mission: string) => `Mission « ${mission} » créée.`
         },
@@ -1974,24 +1974,20 @@ export const fr = {
         checkStates: { ci: { passed: 'CI verte', failed: 'CI rouge' }, review: { passed: 'Revue approuvée', failed: 'Revue non approuvée' } } as Record<'ci' | 'review', Record<'passed' | 'failed', string>>,
         firstRequest: 'Demande initiale', followups: 'Compléments', yourAnswer: (at: string) => `Ta réponse · ${at}`,
         noRequest: 'Aucune demande liée.', noRequestLoose: 'Aucune demande liée : cette tâche n’a pas de mission.',
-        modes: { answer: 'Répondre', comment: 'Commenter', say_now: 'Dire maintenant', relaunch: 'Relancer' } as Record<'answer' | 'comment' | 'say_now' | 'relaunch', string>,
-        placeholders: {
-          answer: (who: string) => `Ta réponse à ${who}…`, comment: 'Une note dans l’historique : elle ne réveille personne…',
-          say_now: (who: string) => `Tapé dans le terminal de ${who} : il l’interrompt…`, relaunch: 'Une nouvelle demande liée à celle-ci…'
-        },
-        foot: { answer: 'débloque et réveille', comment: 'annotate · ne réveille pas', say_now: 'rig send · interrompt', relaunch: 'nouvelle ligne liée à celle-ci' } as Record<'answer' | 'comment' | 'say_now' | 'relaunch', string>,
+        /** What the mission needs from the person, on top of its panel. */
+        permissionNeeded: 'Autorisation requise', allowOnce: 'Autoriser une fois', refuse: 'Refuser',
+        unknownCommand: 'La commande exacte n’est pas connue ici. Ouvre la session pour la lire et répondre.',
+        promptChanged: 'La demande a changé : relis-la avant de répondre.',
+        yourWords: 'Ta réponse', answerTo: (who: string) => `Ta réponse à ${who}…`,
+        silentSince: (age: string) => `Sans activité depuis ${age}`, wake: (who: string) => `Réveiller ${who}`,
+        notResumed: 'La reprise n’est pas encore confirmée.',
+        /** The gestures on one task. */
+        taskActions: 'Actions sur la tâche', newAgent: 'Nouvel agent', reason: 'Ta raison (facultatif)', reasonLabel: 'Ta raison',
+        taskActs: { resume: 'Lever l’attente…', reassign: 'Réassigner…', cancel: 'Annuler la tâche…' } as Record<'resume' | 'reassign' | 'cancel', string>,
+        doActs: { resume: 'Lever l’attente', reassign: 'Réassigner', cancel: 'Annuler la tâche' } as Record<'resume' | 'reassign' | 'cancel', string>,
+        /** The write bar. */
+        recipient: 'Destinataire', writeTo: 'Écrire à l’agent', writeToPlaceholder: 'Écrire à l’agent…', toldTo: (who: string) => `Envoyé à ${who}.`,
         send: 'Envoyer', sent: 'Envoyé.', failed: (why: string) => `Pas envoyé : ${why}`,
-        gestures: {
-          wake: (who: string) => `Réveiller ${who}`, reassign: 'Réassigner…', resume: 'Lever l’attente', cancel: 'Annuler la tâche', goto: 'Aller à ce qui bloque'
-        },
-        gestureNotes: {
-          wake: 'Réveiller : un message court dans le terminal du siège.',
-          reassign: 'Réassigner : à un autre siège du rig, avec ta raison dans l’historique.',
-          resume: 'Si tu sais que l’attente est finie, tu la lèves avec ce qui s’est passé.',
-          cancel: 'Ferme la tâche comme annulée, avec ta raison.',
-          goto: 'La carte nomme la ligne bloquante et qui la tient.'
-        },
-        toSeat: 'Siège', toSeatPlaceholder: 'dev@ledge-dev', reason: 'Ta raison (facultatif)', confirm: 'Confirmer', cancelForm: 'Annuler', done: 'Fait.',
         errors: {
           offline: 'cette machine est hors ligne', outdated: 'le Ledge de cette machine est trop ancien', uncertain: 'peut-être parti, sans confirmation : regarde la carte avant de renvoyer',
           openrig_stopped: 'OpenRig est arrêté', unreachable: 'OpenRig ne répond pas', not_found: 'ligne introuvable', refused: 'OpenRig a refusé',

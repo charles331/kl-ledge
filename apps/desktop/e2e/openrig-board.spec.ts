@@ -1,11 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
-import type { OpenRigState } from '@ledge/protocol';
+import type { BoardCard, OpenRigState, Session } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session, twoProjects } from './daemon';
 import { BOARD, BOARD_ASKS, BOARD_DETAILS, ARCHIVE_CARDS, ARCHIVE_DETAILS, ARCHIVE_MISSIONS } from './openrig-fixtures';
 
 // #162: the OpenRig page's Missions section (docs/mockups/ledge-openrig-gate-board-flow.html §1-8, ledge-openrig-gate-missions.html §2)
-// against the fake daemon: the board, a card's drawer, the reply modes, the unblock gestures, the new request and the gate card.
+// against the fake daemon: the board, a card's panel, its answers and gestures, the new request and the gate card.
 // `SHOTS=<dir>` writes zoomed captures there (light and dark).
 test.use({ viewport: { width: 1920, height: 1080 }, reducedMotion: 'reduce', deviceScaleFactor: 2 });
 
@@ -25,13 +25,15 @@ const board = (page: Page) => page.locator('.orb');
 const drawer = (page: Page) => page.locator('.orb-drawer');
 const cardOf = (page: Page, title: string) => board(page).locator('.kc').filter({ has: page.locator('.kc-t', { hasText: title }) });
 
-async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters<typeof BOARD>[0]; noSeat?: boolean; archive?: boolean; refuseDelay?: 'not_saved'; refuseAttach?: string } = {}) {
+async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters<typeof BOARD>[0]; noSeat?: boolean; archive?: boolean; refuseDelay?: 'not_saved'; refuseAttach?: string;
+  /** #217: fields changed on the board's cards, sessions beside the two of every test, how the gestures end, an older daemon. */
+  cards?: Record<string, Partial<BoardCard>>; sessions?: Session[]; fails?: Partial<Record<'unblock' | 'note', string>>; answered?: Record<string, unknown>; old?: boolean } = {}) {
   await seedAtelier(page);
   await page.addInitScript(t => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', t); } catch { /* ignore */ } }, o.theme ?? 'dark');
-  const daemon = await fakeDaemon(page, [session('otto'), session('rev', { name: 'review', title: 'review', rig: { seat: 'review@hold-dev', name: 'hold-dev' } })], {
-    projects: twoProjects, openrig: stateOf(o.noSeat ? [] : [hold]), machines: [{ id: 'local', label: 'Laptop' }], daemon: o.archive ? { ...DAEMON, openrigArchive: true } : DAEMON,
-    asks: { channel: { state: 'ready', person: { address: 'ledge@external', name: 'ledge' }, slack: false }, asks: BOARD_ASKS },
-    board: { board: BOARD(o.gate), details: { ...BOARD_DETAILS, ...ARCHIVE_DETAILS }, ...(o.refuseAttach ? { fails: { attach: o.refuseAttach } } : {}),
+  const daemon = await fakeDaemon(page, [session('otto'), session('rev', { name: 'review', title: 'review', rig: { seat: 'review@hold-dev', name: 'hold-dev' } }), ...o.sessions ?? []], {
+    projects: twoProjects, openrig: stateOf(o.noSeat ? [] : [hold]), machines: [{ id: 'local', label: 'Laptop' }], daemon: o.archive ? { ...DAEMON, openrigArchive: true } : o.old ? { ...DAEMON, openrigTasks: undefined } : DAEMON,
+    asks: { ...(o.answered ? { answered: o.answered as never } : {}), channel: { state: 'ready', person: { address: 'ledge@external', name: 'ledge' }, slack: false }, asks: BOARD_ASKS },
+    board: { board: { ...BOARD(o.gate), cards: (BOARD(o.gate).cards as BoardCard[]).map(c => ({ ...c, ...o.cards?.[c.id] })) }, details: { ...BOARD_DETAILS, ...ARCHIVE_DETAILS }, ...(o.refuseAttach || o.fails ? { fails: { ...(o.refuseAttach ? { attach: o.refuseAttach } : {}), ...o.fails } as never } : {}),
       ...(o.archive ? { archive: { cards: ARCHIVE_CARDS, missions: ARCHIVE_MISSIONS, ...(o.refuseDelay ? { refuseDelay: o.refuseDelay } : {}) } } : {}) }
   });
   await page.goto('/');
@@ -118,27 +120,25 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(cardOf(page, 'Spec du lot 1')).toHaveCount(1);
   });
 
-  test(`${theme}: the panel — the ask above Activité, Livrables and Demande, the four reply modes`, async ({ page }) => {
+  test(`${theme}: the panel — the ask above Activité, Livrables and Demande, words in place of a choice, the write bar`, async ({ page }) => {
     const daemon = await boot(page, { theme });
     await cardOf(page, 'Miniatures au premier scan').click();
     await expect(drawer(page)).toContainText('Relu. 10 000 photos');
     await expect(drawer(page).getByRole('button', { name: /Fusionner/ })).toBeVisible();
     expect(daemon.received.filter(m => m.type === 'openrig.card').map(m => (m as { id: string }).id)).toEqual(['h1']);
     await shot(page, page.locator('.ide-orp-main'), `panel-board-${theme}`);
-    for (const mode of ['Commenter', 'Dire maintenant', 'Relancer', 'Répondre'] as const) {
-      await drawer(page).getByRole('radio', { name: mode }).click();
-      await shot(page, drawer(page).locator('.orb-composer'), `mode-${mode.replace(/ /g, '-')}-${theme}`);
-    }
-    await drawer(page).getByRole('textbox').last().fill('Oui, fusionne.');
-    await drawer(page).getByRole('button', { name: 'Envoyer' }).click();
+    const need = drawer(page).locator('.orb-need'), bar = drawer(page).locator('.orb-write');
+    await need.getByRole('button', { name: 'Répondre autrement…' }).click();
+    await need.getByRole('textbox', { name: 'Ta réponse' }).fill('Oui, fusionne.');
+    await need.getByRole('button', { name: 'Envoyer' }).click();
     await expect.poll(() => daemon.received.filter(m => m.type === 'openrig.answer')).toEqual([expect.objectContaining({ qitemId: 'ask-merge', answer: { kind: 'words', text: 'Oui, fusionne.' } })]);
-    await drawer(page).getByRole('radio', { name: 'Commenter' }).click();
-    await drawer(page).getByRole('textbox').last().fill('Pense au cas 10 000.');
-    await drawer(page).getByRole('button', { name: 'Envoyer' }).click();
-    await expect.poll(() => daemon.received.filter(m => m.type === 'openrig.note')).toEqual([expect.objectContaining({ qitemId: 'h1', mode: 'comment' })]);
-    await expect(drawer(page).getByRole('status').last()).toHaveText('Envoyé.');
-    // The comment's draft is one field for the three tabs.
-    await drawer(page).getByRole('textbox').last().fill('Un brouillon');
+    await expect(need).toHaveText('Envoyé.');
+    await bar.getByRole('textbox', { name: 'Écrire à l’agent' }).fill('Pense au cas 10 000.');
+    await bar.getByRole('button', { name: 'Envoyer' }).click();
+    await expect.poll(() => daemon.received.filter(m => m.type === 'openrig.note')).toEqual([expect.objectContaining({ qitemId: 'h1', mode: 'say_now', to: expect.any(String) })]);
+    await expect(drawer(page).locator('.orb-told')).toHaveText(/^Envoyé à .+\.$/);
+    // What is being typed is one field for the three tabs.
+    await bar.getByRole('textbox').fill('Un brouillon');
     await drawer(page).getByRole('tab', { name: 'Activité' }).focus();
     await page.keyboard.press('ArrowRight');
     await expect(drawer(page).getByRole('tab', { name: 'Livrables' })).toBeFocused();
@@ -148,21 +148,6 @@ for (const theme of ['dark', 'light'] as const) {
     await page.keyboard.press('Escape');
     await expect(drawer(page)).toHaveCount(0);
     await expect(cardOf(page, 'Miniatures au premier scan').getByRole('button', { name: /^Détails/ })).toBeFocused();
-  });
-
-  test(`${theme}: a dropped card — « Réveiller », « Réassigner… » with its seat`, async ({ page }) => {
-    const daemon = await boot(page, { theme });
-    await cardOf(page, 'Doc d’installation à jour').click();
-    await expect(drawer(page).getByRole('button', { name: 'Réveiller dev-2' })).toBeVisible();
-    await expect(drawer(page).getByRole('button', { name: 'Lever l’attente' })).toHaveCount(0);
-    await drawer(page).getByRole('button', { name: 'Réassigner…' }).click();
-    await drawer(page).getByRole('textbox', { name: 'Siège' }).fill('dev@ledge-dev');
-    await shot(page, drawer(page), `drawer-reassign-${theme}`);
-    await drawer(page).getByRole('button', { name: 'Confirmer' }).click();
-    await expect.poll(() => daemon.received.filter(m => m.type === 'openrig.unblock')).toEqual([expect.objectContaining({ qitemId: 'l6', gesture: 'reassign', to: 'dev@ledge-dev' })]);
-    await cardOf(page, 'Migration des jetons').click();
-    await expect(drawer(page).getByRole('button', { name: 'Lever l’attente' })).toBeVisible();
-    await shot(page, drawer(page), `drawer-held-${theme}`);
   });
 
   test(`${theme}: « + Nouvelle demande » sends the defaults to the coordinator`, async ({ page }) => {
@@ -247,6 +232,132 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
       await at(name);
       await p.getByRole('button', { name: 'Fermer' }).click();
     }
+  });
+}
+
+// #217: what a mission needs, answered from its panel (docs/mockups/ledge-missions-answer.html), each case and its ends.
+const COMMAND = 'git push origin fix/voice-label && gh pr create --repo kl-ledge/ledge --base main --title "fix(desktop): the voice button says what it does" --body-file /tmp/claude-1000/pr-body-voice-label.md --reviewer review --label desktop';
+const seatSession = (pending: Record<string, unknown> | undefined): Session => session('codex-1', { name: 'codex', title: 'codex', tool: 'codex', state: pending ? 'waiting_permission' : 'working',
+  rig: { seat: 'codex@ledge-dev', name: 'ledge-dev' }, ...(pending ? { pending: pending as never } : {}) });
+const PROMPT = { kind: 'permission', text: COMMAND, source: 'pane' };
+for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820]) {
+  const at = (page: Page, where: Locator, name: string) => shot(page, where, `need-${name}-${width}-${theme}`);
+  const ready = async (page: Page, title: string, o: Parameters<typeof boot>[1] = {}) => {
+    await page.setViewportSize({ width, height: width === 820 ? 900 : 1080 });
+    const daemon = await boot(page, { theme, ...o });
+    await cardOf(page, title).getByRole('button', { name: /^Détails/ }).click();
+    return { daemon, p: drawer(page), need: drawer(page).locator('.orb-need') };
+  };
+
+  test(`${theme}, ${width} px: a question, its words, a failure that keeps them`, async ({ page }) => {
+    const { p, need } = await ready(page, 'Miniatures au premier scan', { answered: { ok: false, error: 'openrig_stopped' } });
+    await expect(need.getByRole('button', { name: 'Fusionner' })).toHaveClass(/\bp\b/);
+    await at(page, p, 'question');
+    await need.getByRole('button', { name: 'Répondre autrement…' }).click();
+    await need.getByRole('textbox').fill('Oui, mais après la relecture.');
+    await at(page, p, 'question-mots');
+    await need.getByRole('button', { name: 'Envoyer' }).click();
+    await expect(need.getByRole('alert')).toHaveText('Pas envoyée : OpenRig est arrêté');
+    await expect(need.getByRole('textbox')).toHaveValue('Oui, mais après la relecture.');
+    await at(page, p, 'question-erreur');
+  });
+
+  test(`${theme}, ${width} px: a permission of the queue, then sent`, async ({ page }) => {
+    const { p, need, daemon } = await ready(page, 'Libellé du bouton voix');
+    await expect(need).toContainText('Autorisation requise · codex');
+    await at(page, p, 'autorisation-file');
+    await need.getByRole('button', { name: 'Autoriser une fois' }).click();
+    await expect(need).toHaveText('Envoyé.');
+    expect(daemon.received.filter(m => m.type === 'openrig.answer')).toEqual([expect.objectContaining({ qitemId: 'ask-perm', answer: { kind: 'choice', questionId: 'q1', optionId: 'once' } })]);
+    await at(page, p, 'autorisation-envoyee');
+  });
+
+  test(`${theme}, ${width} px: a permission on the agent's screen: its whole command, once, with what was seen`, async ({ page }) => {
+    const { p, need, daemon } = await ready(page, 'Libellé du bouton voix', { cards: { l3: { asks: [] } }, sessions: [seatSession(PROMPT)] });
+    await expect(need.locator('pre')).toHaveText(COMMAND);
+    // Whole on its line breaks, never cut on the side.
+    expect(await need.locator('pre').evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    await expect(need.getByRole('button', { name: /toujours/i })).toHaveCount(0);
+    await at(page, p, 'autorisation-session');
+    await need.getByRole('button', { name: 'Autoriser une fois' }).dblclick();
+    await expect(need).toHaveText('Envoyé.');
+    expect(daemon.received.filter(m => m.type === 'session.decide')).toEqual([expect.objectContaining({ id: 'codex-1', decision: 'accept', expect: expect.objectContaining({ kind: 'permission', text: COMMAND }) })]);
+  });
+
+  test(`${theme}, ${width} px: a permission whose command is not known, one that changed`, async ({ page }) => {
+    const { p, need, daemon } = await ready(page, 'Libellé du bouton voix', { cards: { l3: { asks: [], waitsOn: { kind: 'question', text: 'Une autorisation est affichée à l’écran.' } } }, sessions: [seatSession(undefined)] });
+    await expect(need).toContainText('La commande exacte n’est pas connue ici. Ouvre la session pour la lire et répondre.');
+    await expect(need.getByRole('button')).toHaveCount(1);
+    await at(page, p, 'autorisation-vague');
+    daemon.upsert(seatSession({ ...PROMPT, text: 'x'.repeat(40) + '\n' + Array.from({ length: 30 }, (_, i) => `rm build/${i}`).join('\n') }));
+    // A long command scrolls inside its frame.
+    expect(await need.locator('pre').evaluate(e => e.scrollHeight > e.clientHeight)).toBe(true);
+    await at(page, p, 'autorisation-longue');
+  });
+
+  test(`${theme}, ${width} px: a silent agent is woken; a wake that failed says so`, async ({ page }) => {
+    const { p, need, daemon } = await ready(page, 'Doc d’installation à jour');
+    await expect(need).toContainText(/^Sans activité depuis 25 min · dev-2/);
+    await at(page, p, 'silence');
+    await need.getByRole('button', { name: 'Réveiller dev-2' }).click();
+    await expect(need).toHaveText('Envoyé.');
+    expect(daemon.received.filter(m => m.type === 'openrig.unblock')).toEqual([expect.objectContaining({ qitemId: 'l6', gesture: 'wake' })]);
+  });
+
+  test(`${theme}, ${width} px: errors of a wake and of the write bar`, async ({ page }) => {
+    const { p, need } = await ready(page, 'Doc d’installation à jour', { fails: { unblock: 'refused', note: 'openrig_stopped' } });
+    await need.getByRole('button', { name: 'Réveiller dev-2' }).click();
+    await expect(need.getByRole('alert')).toHaveText('Pas envoyé : OpenRig a refusé');
+    await p.locator('.orb-write').getByRole('textbox').fill('Où en es-tu ?');
+    await p.locator('.orb-write').getByRole('button', { name: 'Envoyer' }).click();
+    await expect(p.locator('.orb-told')).toHaveText('Pas envoyé : OpenRig est arrêté');
+    await expect(p.locator('.orb-write').getByRole('textbox')).toHaveValue('Où en es-tu ?');
+    await at(page, p, 'silence-erreurs');
+  });
+
+  test(`${theme}, ${width} px: the gestures of one task, and the write bar with its recipient`, async ({ page }) => {
+    const { p, daemon } = await ready(page, 'Miniatures au premier scan');
+    await p.getByRole('button', { name: 'Voir toutes les tâches (5)' }).click();
+    await p.getByRole('button', { name: /^Écrire la page d’aide/ }).click();
+    const more = p.getByRole('button', { name: 'Actions sur la tâche' }), low = () => more.evaluate(e => e.scrollIntoView({ block: 'center' }));
+    await more.click();
+    await expect(p.getByRole('menu').getByRole('menuitem')).toHaveText(['Lever l’attente…', 'Réassigner…', 'Annuler la tâche…']);
+    await low();
+    await at(page, p, 'menu');
+    // Escape closes the menu, not the panel.
+    await page.keyboard.press('Escape');
+    await expect(p.getByRole('menu')).toHaveCount(0);
+    await expect(more).toBeFocused();
+    await more.click();
+    await p.getByRole('menuitem', { name: 'Réassigner…' }).click();
+    await p.getByRole('combobox', { name: 'Nouvel agent' }).selectOption('dev-build@hold-dev');
+    await low();
+    await at(page, p, 'menu-reassigner');
+    expect(await p.getByRole('tabpanel').evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    await p.getByRole('button', { name: 'Réassigner', exact: true }).click();
+    await expect.poll(() => daemon.received.filter(m => m.type === 'openrig.unblock')).toEqual([expect.objectContaining({ qitemId: 'h1', row: 'qitem-20261222-doc', gesture: 'reassign', to: 'dev-build@hold-dev' })]);
+    await at(page, p, 'menu-envoye');
+    const bar = p.locator('.orb-write');
+    await bar.getByRole('combobox', { name: 'Destinataire' }).selectOption('qa@hold-dev');
+    await bar.getByRole('textbox').fill('Pense aux dates.');
+    await at(page, p, 'ecrire');
+    await bar.getByRole('button', { name: 'Envoyer' }).click();
+    await expect(p.locator('.orb-told')).toHaveText('Envoyé à qa.');
+    await at(page, p, 'ecrire-envoye');
+    expect(daemon.received.filter(m => m.type === 'openrig.note')).toEqual([expect.objectContaining({ to: 'qa@hold-dev', text: 'Pense aux dates.' })]);
+  });
+
+  test(`${theme}, ${width} px: an older daemon keeps its gestures on the card`, async ({ page }) => {
+    const { p, daemon } = await ready(page, 'Tests d’intégration', { old: true });
+    await expect(p.getByRole('button', { name: 'Actions sur la tâche' })).toHaveCount(0);
+    await expect(p.getByRole('combobox')).toHaveCount(0);
+    await at(page, p, 'ancien-daemon');
+    await p.getByRole('button', { name: 'Annuler la tâche…' }).click();
+    expect(daemon.received.filter(m => m.type === 'openrig.unblock')).toEqual([]);
+    await at(page, p, 'ancien-daemon-annuler');
+    await p.getByRole('button', { name: 'Annuler la tâche', exact: true }).click();
+    await expect.poll(() => daemon.received.filter(m => m.type === 'openrig.unblock')).toHaveLength(1);
+    expect(daemon.received.find(m => m.type === 'openrig.unblock')).not.toHaveProperty('row');
   });
 }
 

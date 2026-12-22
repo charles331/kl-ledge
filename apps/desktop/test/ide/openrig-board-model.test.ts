@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardCard } from '@ledge/protocol';
-import { ARCHIVE_DELAYS, boardColumns, cardMoved, delayOf, eventsOf, gesturesOf, keepAttaching, replyModes, shownColumns } from '../../src/ide/openrig/missions/model';
+import { ARCHIVE_DELAYS, boardColumns, cardMoved, delayOf, eventsOf, gesturesOf, keepAttaching, shownColumns } from '../../src/ide/openrig/missions/model';
 
 const card = (id: string, o: Partial<BoardCard> = {}): BoardCard => ({ id, column: 'running', kind: 'working', since: '2026-12-21T10:00:00.000Z', title: id, asks: [], updates: 0, ...o });
 
@@ -56,33 +56,16 @@ describe('keepAttaching (#217)', () => {
   });
 });
 
-describe('replyModes', () => {
-  it('« Répondre » only with an open ask; « Dire maintenant » only with a running holder', () => {
-    expect(replyModes(card('q', { column: 'mine', kind: 'question', asks: ['ask-1'], holder: { seat: 'review@hold-dev' } }))).toEqual(['answer', 'comment', 'say_now', 'relaunch']);
-    expect(replyModes(card('w', { holder: { seat: 'dev@x' } }))).toEqual(['comment', 'say_now', 'relaunch']);
-    expect(replyModes(card('n', { column: 'waiting', kind: 'unclaimed' }))).toEqual(['comment']);
-    expect(replyModes(card('d', { column: 'delivered', kind: 'delivered', holder: { seat: 'dev@x' } }))).toEqual(['comment', 'relaunch']);
-  });
-});
-
 describe('gesturesOf', () => {
-  it('each kind gets only the gestures OpenRig takes there; « Lever l\'attente » only on a held card', () => {
-    const blocking = card('q', { column: 'mine', kind: 'question' });
-    const of = (o: Partial<BoardCard>) => gesturesOf(card('x', { holder: { seat: 'dev@x' }, ...o }), [blocking]);
-    expect(of({ column: 'mine', kind: 'question' })).toEqual([]);
-    expect(of({ column: 'mine', kind: 'permission' })).toEqual([]);
-    expect(of({ column: 'mine', kind: 'team_choice' })).toEqual([]);
-    expect(of({ column: 'waiting', kind: 'blocked', waitsOn: { kind: 'row', text: 'q', qitemId: 'q' } })).toEqual(['goto', 'reassign', 'cancel']);
-    expect(of({ column: 'waiting', kind: 'blocked', waitsOn: { kind: 'row', text: 'elsewhere', qitemId: 'nowhere' } })).toEqual(['reassign', 'cancel']);
+  it('each kind of card gets only the gestures OpenRig takes there; « Lever l\'attente » only on a held card', () => {
+    const of = (o: Partial<BoardCard>) => gesturesOf(card('x', { holder: { seat: 'dev@x' }, ...o }));
+    for (const kind of ['question', 'permission', 'team_choice'] as const) expect(of({ column: 'mine', kind })).toEqual([]);
+    expect(of({ column: 'waiting', kind: 'blocked' })).toEqual(['reassign', 'cancel']);
     expect(of({ column: 'waiting', kind: 'held' })).toEqual(['resume']);
     expect(of({ column: 'waiting', kind: 'stalled' })).toEqual(['wake', 'reassign']);
     expect(of({ column: 'waiting', kind: 'unclaimed' })).toEqual(['wake', 'reassign']);
     expect(of({ kind: 'working' })).toEqual([]);
     expect(of({ column: 'delivered', kind: 'delivered' })).toEqual([]);
-  });
-  it('« Aller à ce qui bloque » finds a card through its asks too', () => {
-    const holderOfAsk = card('chain', { column: 'mine', kind: 'question', asks: ['ask-7'] });
-    expect(gesturesOf(card('x', { column: 'waiting', kind: 'blocked', waitsOn: { kind: 'row', text: '', qitemId: 'ask-7' } }), [holderOfAsk])[0]).toBe('goto');
   });
 });
 

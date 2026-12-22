@@ -34,11 +34,10 @@
 .orb .orb-chip:hover:not(:disabled) { color: var(--b-ink); }
 .orb .orb-chip.on { background: var(--b-raise); color: var(--b-ink); border-color: transparent; }
 .orb .orb-chip:disabled { opacity: .5; cursor: default; }
-.orb .orb-btn, .orb-dlg-f button, .orb-gate .orb-acts button, .orb-gesture button, .orb-form-go button {
+.orb .orb-btn, .orb-dlg-f button, .orb-gate .orb-acts button {
   height: 28px; padding: 0 12px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--b-line2); background: none; color: var(--b-ink); font: 500 12px 'Geist', sans-serif; cursor: pointer;
 }
-.orb .orb-btn.p, .orb-dlg-f button.p, .orb-gate .orb-acts button.p, .orb-gesture button.p, .orb-form-go button.p { margin-left: 6px; background: var(--b-coral); border-color: var(--b-coral); color: var(--b-coral-ink); }
-.orb-gesture button.p, .orb-form-go button.p { margin-left: 0; }
+.orb .orb-btn.p, .orb-dlg-f button.p, .orb-gate .orb-acts button.p { margin-left: 6px; background: var(--b-coral); border-color: var(--b-coral); color: var(--b-coral-ink); }
 .orb button:disabled { opacity: .55; cursor: default; }
 
 /* The board: four columns, one card per mission (docs/mockups/ledge-missions-answer.html). */
@@ -131,7 +130,6 @@
 /* What waits on the person never pushes the tabs out: the head scrolls past this height. */
 .orb-task-h { flex: none; max-height: 62%; overflow: auto; padding: 18px; border-bottom: 1px solid var(--b-line); }
 .orb-sum { margin: 12px 0 0; line-height: 19px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.orb-task-h > :is(.orb-ask, .orb-unblock) { margin: 12px 0 0; }
 .orb-crumb { color: var(--b-ink2); font-size: 11.5px; display: flex; gap: 4px; align-items: center; padding-right: 36px; }
 .orb-task-h h3 { margin: 6px 0 6px; font-size: 17px; line-height: 23px; font-weight: 600; }
 .orb-live { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--b-ink2); min-width: 0; }
@@ -171,26 +169,51 @@
 .orb-ref { font-size: 11px; color: var(--b-ink2); }
 .orb-work p + .orb-ref { margin-top: 6px; }
 .orb-ref code { font-family: 'Geist Mono', ui-monospace, monospace; user-select: text; }
-.orb-unblock { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--radius-md, 10px); background: var(--b-side); }
-.orb-gestures { display: flex; flex-wrap: wrap; gap: 12px; }
-.orb-gesture { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 260px; }
-.orb-gesture p { margin: 0; font-size: 11.5px; line-height: 16px; color: var(--b-ink2); }
-.orb-gesture button[aria-pressed="true"] { background: var(--b-raise); }
-.orb-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
-.orb-form label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--b-ink2); }
-.orb-form input, .orb-dlg input:not([type=radio], [type=checkbox]), .orb-dlg textarea, .orb-dlg select { min-height: 30px; padding: 6px 10px; border-radius: var(--radius-sm, 8px); background: var(--b-well); border: 1px solid var(--b-line2); color: var(--b-ink); font: 12.5px/18px 'Geist', sans-serif; }
-.orb-form-go { display: flex; gap: 6px; }
 
-/* The reply field (mockup .composer). */
-.orb-composer { margin: 0 14px 14px; border-radius: var(--radius-lg, 12px); border: 1px solid var(--b-line2); background: var(--b-well); }
-.orb-modes { display: flex; gap: 2px; padding: 6px 6px 0; }
-.orb .orb-modes button { height: 26px; padding: 0 10px; border-radius: 7px; border: 0; background: none; color: var(--b-ink2); font: 500 12px 'Geist', sans-serif; cursor: pointer; }
-.orb .orb-modes button.on { background: var(--b-raise); color: var(--b-ink); }
-.orb-composer textarea { display: block; width: 100%; min-height: 54px; border: 0; background: none; color: var(--b-ink); font: 13px/19px 'Geist', sans-serif; padding: 8px 12px; resize: none; outline: none; }
-.orb-composer:has(textarea:focus-visible) { border-color: var(--b-ink2); }
-.orb-foot { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px 12px; font-size: 11.5px; color: var(--b-ink2); }
-.orb .orb-send { height: 28px; padding: 0 12px; border-radius: var(--radius-sm, 8px); border: 0; background: var(--b-coral); color: var(--b-coral-ink); font: 600 12px 'Geist', sans-serif; cursor: pointer; }
-.orb .orb-send.sec { background: var(--b-raise); color: var(--b-ink); }
+/* What the mission needs from the person (mockup .notice), on top of the panel. */
+.orb-needs { display: grid; grid-template-columns: minmax(0, 1fr); }
+.orb-need { margin: 12px 0 0; padding: 10px 12px; line-height: 1.55; overflow-wrap: anywhere; border-left: 3px solid var(--b-coral); background: color-mix(in srgb, var(--b-coral) 7%, transparent); }
+.orb-need.sent { border-left-color: var(--b-ink2); background: var(--b-side); }
+.orb-need.stall { border-left-color: var(--warning); background: color-mix(in srgb, var(--warning) 7%, transparent); }
+.orb-need:focus { outline: none; }
+.orb-need:focus-visible { outline: 2px solid var(--b-line2); outline-offset: 2px; }
+.orb-need > b { font-weight: 600; }
+.orb-need .kc-jump { vertical-align: middle; margin: -3px -4px; font-size: 13px; }
+.orb-q { white-space: pre-wrap; }
+/* A command shows whole: it wraps, then scrolls. */
+.orb-need > pre { margin: 6px 0 0; padding: 6px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: var(--radius-sm, 8px); background: var(--b-well); color: var(--b-ink); font: 11px/1.55 'Geist Mono', ui-monospace, monospace; user-select: text; }
+.orb-note { display: block; margin-top: 5px; font-size: 12px; line-height: 17px; color: var(--b-ink2); }
+.orb-need > .orb-err, .orb-more > :is(.orb-err, .orb-ok), .orb-card-acts > :is(.orb-err, .orb-ok) { margin-top: 7px; }
+.orb-do { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.orb .orb-need .orb-do button, .orb .orb-other button, .orb .orb-formline button, .orb .orb-task-acts button, .orb .orb-write button {
+  max-width: 100%; padding: 6px 11px; border: 1px solid var(--b-line2); border-radius: var(--radius-sm, 8px); background: none; color: var(--b-ink); font: 12.5px/18px 'Geist', sans-serif; text-align: left; cursor: pointer; }
+.orb :is(.orb-need .orb-do, .orb-formline, .orb-task-acts, .orb-write) button:hover:not(:disabled) { background: var(--b-raise); }
+.orb .orb-need :is(.orb-do, .orb-other) button.p { background: var(--b-coral); border-color: transparent; color: var(--b-coral-ink); font-weight: 600; }
+.orb .orb-need :is(.orb-do, .orb-other) button.p:hover:not(:disabled) { background: var(--b-coral); filter: brightness(1.09); }
+.orb-other, .orb-formline { display: grid; gap: 7px; margin-top: 9px; justify-items: start; }
+.orb-other textarea, .orb-formline :is(input, select) { width: 100%; padding: 7px 9px; border: 1px solid var(--b-line2); border-radius: var(--radius-sm, 8px); background: var(--b-card); color: var(--b-ink); font: 13px/19px 'Geist', sans-serif; }
+.orb-other textarea { display: block; resize: vertical; }
+.orb-other .orb-note { margin: 0; }
+.orb .orb-need .ask-fold { display: flex; align-items: center; gap: 6px; margin-top: 9px; padding: 0; border: 0; background: none; color: var(--b-ink2); font: 11.5px/18px 'Geist', sans-serif; cursor: pointer; }
+.orb-need .ask-src { color: var(--b-ink2); font: 11px/16px 'Geist Mono', monospace; }
+.orb-said-with { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 7px; justify-items: start; }
+
+/* The gestures on one task (mockup .more-menu), and on the card of an older daemon. */
+.orb-more { margin-top: 9px; }
+.orb .orb-tasks .orb-more-b { padding: 1px 9px; border: 1px solid var(--b-line2); border-radius: 7px; color: var(--b-ink2); }
+.orb .orb-tasks .orb-more-b:is(:hover, [aria-expanded=true]) { background: var(--b-raise); }
+.orb-task-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.orb .orb-task-acts button { padding: 4px 9px; font-size: 12px; }
+.orb-card-acts { margin-top: 12px; }
+
+/* The write bar (mockup .write). */
+.orb-write { display: flex; align-items: center; gap: 7px; padding: 10px 14px; border-top: 1px solid var(--b-line); background: var(--b-side); }
+.orb-write :is(input, select) { min-width: 0; border: 1px solid var(--b-line2); border-radius: var(--radius-sm, 8px); background: var(--b-card); color: var(--b-ink); font: 13px/19px 'Geist', sans-serif; }
+.orb-write input { flex: 1; padding: 6px 9px; }
+.orb-write select { max-width: 38%; padding: 6px 7px; font-size: 12px; }
+.orb-told { padding: 0 16px 9px; background: var(--b-side); }
+
+.orb-dlg input:not([type=radio], [type=checkbox]), .orb-dlg textarea, .orb-dlg select { min-height: 30px; padding: 6px 10px; border-radius: var(--radius-sm, 8px); background: var(--b-well); border: 1px solid var(--b-line2); color: var(--b-ink); font: 12.5px/18px 'Geist', sans-serif; }
 
 /* The new request (mockup .dlg). */
 .orb-dlg-back { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(0 0 0 / .35); }

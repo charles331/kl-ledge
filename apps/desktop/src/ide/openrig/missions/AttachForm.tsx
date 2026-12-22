@@ -34,7 +34,7 @@ export function AttachForm({ form, missions, onChoose, onSubmit, onCancel }: {
       {why && <p className="orb-err" role="alert">{why}</p>}
       <div className="kc-attach-go">
         <button ref={send} type="submit" className="p" disabled={form.busy}>{a.submit}</button>
-        <button type="button" disabled={form.busy} onClick={onCancel}>{m.cancelForm}</button>
+        <button type="button" disabled={form.busy} onClick={onCancel}>{m.attach.cancel}</button>
       </div>
     </form>
   );

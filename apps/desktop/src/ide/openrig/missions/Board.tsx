@@ -17,7 +17,8 @@ import '../../../styles/openrig-board.css';
 /**
  * The Missions section (#162, #217; docs/mockups/ledge-missions-answer.html): the gateway's strip, the gate card while it is not ready,
  * the coordinator's bar, then four columns (À toi · En attente · En cours · Livré) with one card per mission. A card opens its drawer;
- * the card of a task without a mission also attaches it, when the machine can (`canAttach`). An unreachable or offline board keeps the
+ * the card of a task without a mission also attaches it, when the machine knows a card's rows (`canAttach`), as the panel's gestures on one
+ * task do. An unreachable or offline board keeps the
  * last one read, « hors ligne ».
  */
 export function Board({ client, machine, label, board, asks, answer, sessions, state, canAttach, dispatch }: {
@@ -129,9 +130,9 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   }, [hasPanel, asking]);
   const coordinator = read?.coordinator;
   const coordSession = coordinator ? sessionOfSeat(sessions, coordinator.seat, machine) : undefined;
-  /** Opens the session of the card's holder on this machine, when Ledge follows it. */
-  const openSeat = (c: BoardCard): (() => void) | undefined => {
-    const s = c.holder && sessionOfSeat(sessions, c.holder.seat, machine);
+  /** Opens the session of a seat of this machine, when Ledge follows it. */
+  const openSeat = (seat: string | undefined): (() => void) | undefined => {
+    const s = seat === undefined ? undefined : sessionOfSeat(sessions, seat, machine);
     return s && (() => dispatch({ type: 'open', id: s.id }));
   };
   const attach = async (c: BoardCard) => {
@@ -211,14 +212,15 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
           <div role="row" className="orb-cells">
             {columns.map(c => (
               <div key={c} role="gridcell" className={`orb-cell c-${c}`}>
-                {byColumn[c].map(x => <Card key={x.id} card={x} selected={open === x.id} onOpen={() => openCard(x.id)} openSeat={openSeat(x)} attach={attachOf(x)} />)}
+                {byColumn[c].map(x => <Card key={x.id} card={x} selected={open === x.id} onOpen={() => openCard(x.id)} openSeat={openSeat(x.holder?.seat)} attach={attachOf(x)} />)}
               </div>
             ))}
           </div>
         </div>
       </div>
       </div>
-      {shown && <Drawer key={shown.id} client={client} machine={machine} card={shown} cards={all} asks={asks} answer={answer} onOpen={openCard} onClose={closeCard} />}
+      {shown && <Drawer key={shown.id} client={client} machine={machine} card={shown} asks={asks} answer={answer} perTask={canAttach}
+        sessionOf={seat => sessionOfSeat(sessions, seat, machine)} openSeat={openSeat} seats={runningSeats(state)} onClose={closeCard} />}
       {asking && <NewRequest client={client} machine={machine} machineLabel={label} coordinator={coordinator?.seat ?? null} missions={missions} seats={runningSeats(state)} onClose={() => setAsking(false)} />}
     </div>
   );

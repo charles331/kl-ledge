@@ -75,7 +75,7 @@ for (const lang of ['fr', 'en'] as const) for (const theme of ['dark', 'light'] 
       await expect(drawer.locator('.orb-ask')).toHaveCount(1);
       await page.locator('.ide-orp-main').screenshot({ path: `${OUT}/missions-drawer-${theme}-${lang}.png` });
       await drawer.getByRole('button', { name: /Fusionner #36/ }).click();
-      await expect(drawer).toContainText(fr ? 'Envoyé à' : 'Sent to');
+      await expect(drawer).toContainText(fr ? 'Envoyé.' : 'Sent.');
       await expect.poll(() => daemon.received.some(m => m.type === 'openrig.answer' && m.qitemId === 'qitem-merge')).toBe(true);
       // OpenRig closes the answered row: the next list has it no more, and the badge counts one.
       asks.splice(asks.findIndex(a => a.id === 'qitem-merge'), 1);

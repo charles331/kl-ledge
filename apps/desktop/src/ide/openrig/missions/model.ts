@@ -1,4 +1,4 @@
-import type { BoardCard, BoardColumn, BoardKind, HumanAsk, OpenRigCardDetail, OpenRigState } from '@ledge/protocol';
+import type { BoardCard, BoardColumn, BoardKind, CardTask, HumanAsk, OpenRigCardDetail, OpenRigState, Pending, Session } from '@ledge/protocol';
 
 /** The Missions board (docs/mockups/ledge-openrig-gate-board-flow.html) as pure functions: columns, what a card offers, the attach
  *  choice. */
@@ -54,33 +54,68 @@ export function keepAttaching(a: Attaching | null, cards: readonly BoardCard[], 
   return a.choice === '' || a.choice === NEW_MISSION || missions.some(x => x.id === a.choice) ? a : { ...a, choice: '' };
 }
 
-export type ReplyMode = 'answer' | 'comment' | 'say_now' | 'relaunch';
-/** The reply field's modes for a card: « Répondre » with an open ask, « Commenter » always, « Dire maintenant » to a holder still on
- *  the work, « Relancer » to a holder (a new row for them). */
-export function replyModes(card: BoardCard): ReplyMode[] {
-  const out: ReplyMode[] = [];
-  if (card.column === 'mine' && card.asks.length > 0) out.push('answer');
-  out.push('comment');
-  if (card.holder && card.column !== 'delivered') out.push('say_now');
-  if (card.holder) out.push('relaunch');
-  return out;
-}
-
-export type Gesture = 'goto' | 'wake' | 'reassign' | 'resume' | 'cancel';
-/** The card a row id leads to: the card itself, or the card one of whose asks it is. */
-export const cardOfRow = (cards: readonly BoardCard[], qitemId: string | undefined): BoardCard | undefined =>
-  qitemId === undefined ? undefined : cards.find(c => c.id === qitemId) ?? cards.find(c => c.asks.includes(qitemId));
-
-/** The unblock gestures a card offers, only where OpenRig takes them: a blocked card goes to what blocks it (when that is on the board),
- *  is reassigned or canceled; a held card has its wait lifted (OpenRig refuses `resume` elsewhere); a dropped or unclaimed card is
- *  woken or reassigned. A card waiting on the person is answered, not unblocked; one that moves needs nothing. */
-export function gesturesOf(card: BoardCard, cards: readonly BoardCard[]): Gesture[] {
+export type Gesture = 'wake' | 'reassign' | 'resume' | 'cancel';
+/** A gesture that asks for its form (the new agent, a reason) before it goes. */
+export type Act = Exclude<Gesture, 'wake'>;
+/** The gestures on a whole card, for a daemon that does not know its tasks, only where OpenRig takes them: a blocked card is reassigned
+ *  or canceled; a held one has its wait lifted (OpenRig refuses `resume` elsewhere); a silent or untaken one is woken or reassigned. */
+export function gesturesOf(card: Pick<BoardCard, 'kind'>): Gesture[] {
   switch (card.kind) {
-    case 'blocked': return [...(cardOfRow(cards, card.waitsOn?.qitemId) ? ['goto' as const] : []), 'reassign', 'cancel'];
+    case 'blocked': return ['reassign', 'cancel'];
     case 'held': return ['resume'];
     case 'stalled': case 'unclaimed': return ['wake', 'reassign'];
     default: return [];
   }
+}
+/** The gestures on one task (its « ⋯ » menu): none once it ended, « Lever l'attente » only on a planned wait. */
+export function actsOf(task: Pick<CardTask, 'state' | 'kind'>): Act[] {
+  if (task.state === 'done' || task.state === 'canceled') return [];
+  return [...(task.kind === 'held' ? ['resume' as const] : []), 'reassign', 'cancel'];
+}
+
+/** An option that would let the agent go on without asking again: never offered from the board. */
+const ALWAYS = /always|toujours|remember|permanent|don.?t ask/i;
+const ALLOW = /^(?:allow|yes|oui|approve|accept|proceed|once)(?:[-_ ]once)?$/i, DENY = /^(?:deny|refuse|reject|no|non)(?:[-_ ]once)?$/i;
+type AskOption = HumanAsk['questions'][number]['options'][number];
+const isAlways = (o: AskOption): boolean => ALWAYS.test(o.id) || ALWAYS.test(o.label);
+const reads = (o: AskOption, as: RegExp): boolean => as.test(o.id) || as.test(o.label);
+/** OpenRig's id for the question of a permission prompt. */
+const PERMISSION_QUESTION = 'permission';
+/** Whether an ask is a permission: OpenRig says so by its question, an older daemon by its card, with a yes and a no to choose from. */
+export function isPermissionAsk(ask: HumanAsk, card: Pick<BoardCard, 'kind'>): boolean {
+  return ask.questions.some(q => q.id === PERMISSION_QUESTION)
+    || (card.kind === 'permission' && ask.questions.some(q => q.options.some(o => reads(o, ALLOW)) && q.options.some(o => reads(o, DENY))));
+}
+/** What a permission's options say here: allow once first, refuse, then any other in its own words, never one that is for good. */
+export function permissionOptions(options: readonly AskOption[]): Array<{ id: string; as: 'allow' | 'refuse' | null; label: string }> {
+  const rank = { allow: 0, refuse: 1 };
+  return options.filter(o => !isAlways(o)).map(o => ({ id: o.id, label: o.label, as: reads(o, ALLOW) ? 'allow' as const : reads(o, DENY) ? 'refuse' as const : null }))
+    .sort((a, b) => (a.as ? rank[a.as] : 2) - (b.as ? rank[b.as] : 2));
+}
+/** The exact action OpenRig quotes in the body of a harness's permission prompt (runner-permissions.js), and whether it was cut there. */
+export function exactAction(body: string): { text: string; cut: boolean } | null {
+  const m = /\*\*The exact action:\*\*\s*\n(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n\1(?:\n|$)/.exec(body);
+  return m ? { text: m[2]!, cut: /, cut at \d+ characters\b/.test(body.slice(m.index + m[0].length)) } : null;
+}
+
+/** What the session of a seat holds that its « Autoriser une fois » and « Refuser » can answer: a permission shown by its terminal, that
+ *  Ledge drives and sees now. A plan, a form or a harness's own dialog is answered in the session. */
+export function decidable(s: Session | undefined): Pending | null {
+  const p = s?.pending;
+  return s && p && !s.offline && s.source !== 'hook_only' && (p.kind === 'permission' || p.kind === 'diff') && !p.mcp && p.source !== 'rpc' ? p : null;
+}
+
+/** The agents the write bar offers: the card's holder, its lead, then those of its tasks, without the ones stopped on a permission, whose
+ *  prompt would take the text. */
+export function recipientsOf(x: { card: BoardCard; tasks: readonly CardTask[]; asks: readonly HumanAsk[]; pending: (seat: string) => Pending | undefined }): string[] {
+  const { card, tasks } = x;
+  const stuck = new Set([
+    ...(card.kind === 'permission' && card.holder ? [card.holder.seat] : []),
+    ...tasks.filter(t => t.state === 'mine' && t.kind === 'permission').map(t => t.seat),
+    ...x.asks.filter(a => isPermissionAsk(a, card)).map(a => a.from.seat)
+  ]);
+  const all = new Set([card.holder?.seat, card.lead, ...tasks.map(t => t.seat)].filter((s): s is string => !!s && s !== PERSON));
+  return [...all].filter(s => { const p = x.pending(s); return !stuck.has(s) && !(p && p.kind !== 'question'); });
 }
 
 /** The person's own address on OpenRig's rows. */
@@ -115,6 +150,17 @@ export const cardMoved = (was: BoardCard, now: BoardCard): boolean => now.update
 
 /** A seat's short name (`dev-2@ledge-dev` → `dev-2`). */
 export const seatName = (seat: string): string => seat.split('@')[0] || seat;
+/** The names of a choice of seats: short, but whole where two rigs have a seat of the same name. */
+export function seatLabels(seats: readonly string[]): (seat: string) => string {
+  const seen = new Map<string, number>();
+  for (const s of new Set(seats)) seen.set(seatName(s), (seen.get(seatName(s)) ?? 0) + 1);
+  return seat => ((seen.get(seatName(seat)) ?? 0) > 1 ? seat : seatName(seat));
+}
+/** Who a task of `seat` can be given to: the other running seats, those of its own rig first. */
+export function othersThan(seat: string, seats: readonly string[]): string[] {
+  const rig = seat.slice(seat.indexOf('@')), home = (s: string) => (s.endsWith(rig) ? 0 : 1);
+  return seats.filter(s => s !== seat).sort((a, b) => home(a) - home(b));
+}
 
 /**
  * The seats « Un agent précis » offers (#194): the machine's started seats, rig by rig then by name, kept by the same test as the

@@ -1813,7 +1813,7 @@ export const en: Messages = {
         openCard: (title: string) => `Details: ${title}`, openSession: (who: string) => `Open ${who}’s session`,
         attach: {
           badge: 'No mission', tip: 'Attach to a mission', mission: 'Mission', choose: 'Choose a mission…', fresh: 'New mission',
-          forGood: 'For good: OpenRig cannot remove it.', submit: 'Attach',
+          forGood: 'For good: OpenRig cannot remove it.', submit: 'Attach', cancel: 'Cancel',
           already: 'This task already has a mission.', invalid: 'invalid mission identifier',
           attached: (mission: string) => `Task attached to “${mission}”.`, created: (mission: string) => `Mission “${mission}” created.`
         },
@@ -1842,24 +1842,17 @@ export const en: Messages = {
         checkStates: { ci: { passed: 'CI green', failed: 'CI red' }, review: { passed: 'Review approved', failed: 'Review not approved' } } as Record<'ci' | 'review', Record<'passed' | 'failed', string>>,
         firstRequest: 'First request', followups: 'Follow-ups', yourAnswer: (at: string) => `Your answer · ${at}`,
         noRequest: 'No linked request.', noRequestLoose: 'No linked request: this task has no mission.',
-        modes: { answer: 'Answer', comment: 'Comment', say_now: 'Say now', relaunch: 'Relaunch' } as Record<'answer' | 'comment' | 'say_now' | 'relaunch', string>,
-        placeholders: {
-          answer: (who: string) => `Your answer to ${who}…`, comment: 'A note in the history: it wakes nobody…',
-          say_now: (who: string) => `Typed into ${who}'s terminal: it interrupts them…`, relaunch: 'A new request linked to this one…'
-        },
-        foot: { answer: 'unblocks and wakes', comment: 'annotate · wakes nobody', say_now: 'rig send · interrupts', relaunch: 'new row linked to this one' } as Record<'answer' | 'comment' | 'say_now' | 'relaunch', string>,
+        permissionNeeded: 'Permission needed', allowOnce: 'Allow once', refuse: 'Deny',
+        unknownCommand: 'The exact command is not known here. Open the session to read it and answer.',
+        promptChanged: 'The request has changed: read it again before you answer.',
+        yourWords: 'Your answer', answerTo: (who: string) => `Your answer to ${who}…`,
+        silentSince: (age: string) => `No activity for ${age}`, wake: (who: string) => `Wake ${who}`,
+        notResumed: 'It is not confirmed yet that the work has resumed.',
+        taskActions: 'Actions on the task', newAgent: 'New agent', reason: 'Your reason (optional)', reasonLabel: 'Your reason',
+        taskActs: { resume: 'Lift the wait…', reassign: 'Reassign…', cancel: 'Cancel the task…' },
+        doActs: { resume: 'Lift the wait', reassign: 'Reassign', cancel: 'Cancel the task' },
+        recipient: 'Recipient', writeTo: 'Write to the agent', writeToPlaceholder: 'Write to the agent…', toldTo: (who: string) => `Sent to ${who}.`,
         send: 'Send', sent: 'Sent.', failed: (why: string) => `Not sent: ${why}`,
-        gestures: {
-          wake: (who: string) => `Wake ${who}`, reassign: 'Reassign…', resume: 'Lift the wait', cancel: 'Cancel the task', goto: 'Go to what blocks it'
-        },
-        gestureNotes: {
-          wake: 'Wake: a short message in the seat’s terminal.',
-          reassign: 'Reassign: to another seat of the rig, with your reason in the history.',
-          resume: 'If you know the wait is over, lift it with what happened.',
-          cancel: 'Closes the task as canceled, with your reason.',
-          goto: 'The card names the blocking row and who holds it.'
-        },
-        toSeat: 'Seat', toSeatPlaceholder: 'dev@ledge-dev', reason: 'Your reason (optional)', confirm: 'Confirm', cancelForm: 'Cancel', done: 'Done.',
         errors: {
           offline: 'this machine is offline', outdated: 'this machine’s Ledge is too old', uncertain: 'it may have gone, unconfirmed: check the card before sending again',
           openrig_stopped: 'OpenRig is stopped', unreachable: 'OpenRig does not answer', not_found: 'row not found', refused: 'OpenRig refused it',
