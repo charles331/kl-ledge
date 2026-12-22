@@ -1940,6 +1940,7 @@ export const fr = {
         },
         copy: 'Copier', copied: 'Copié', refused: 'Le presse-papiers a refusé la copie.',
         points: (n: number) => plural(n, '1 point à régler', `${n} points à régler`),
+        /** Says the menu's red or amber dot. */ toSettle: 'à régler',
         retry: 'Réessayer',
         /** A moment as the cards write it: today, yesterday, or its day. */
         at: (time: string) => `à ${time}`, yesterday: (time: string) => `hier à ${time}`, onDay: (day: string, time: string) => `le ${day} à ${time}`,

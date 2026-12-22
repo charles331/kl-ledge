@@ -1,7 +1,8 @@
 import { useMemo, type JSX, type ReactNode } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import { useOpenRig, useOpenRigRoles } from '@ledge/fleet/openrig';
-import { useOpenRigBoard } from '@ledge/fleet/openrigBoard';
+import { useOpenRigBoard, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
+import { useOpenRigInfra } from '@ledge/fleet/openrigInfra';
 import type { HumanAsk, OpenRigAction, OpenRigDone, Session } from '@ledge/protocol';
 import { Icon, ICONS } from '@ledge/ui/ui/icons';
 import { useI18n } from '../../i18n/lang';
@@ -12,6 +13,8 @@ import { rigErrorText } from '../rig/errors';
 import { RigConfirm, useRigConfirm } from '../rigs/RigConfirm';
 import { powerOf } from '../rigs/model';
 import { POWER_GLYPH } from './glyphs';
+import { MENU_POLL_MS, useInfraInput } from './infra/input';
+import { dotOf } from './infra/model';
 import { navCounts } from './model';
 import { DAEMON, isAbout, prefAction, useDaemonPrefs } from './prefs';
 import '../../styles/ide-openrig.css';
@@ -24,24 +27,23 @@ export interface OpenRigRailProps {
   dispatch(a: NavAction): void; onLaunch(machine: string): void;
 }
 
-/** The « mine » count of a board that has one: mounted only for a daemon that has the board, so an older one is never asked. */
-function MineCount({ client, machine, children }: { client: DaemonClient; machine: string; children(mine: number | null): ReactNode }): ReactNode {
-  const b = useOpenRigBoard(client, machine);
-  return children(b.read ? b.read.cards.filter(c => c.column === 'mine').length : null);
+/** The machine's board, for its « mine » count and the gateway's dot: mounted only for a daemon that has it, so an older one is never asked. */
+function WithBoard({ client, machine, children }: { client: DaemonClient; machine: string; children(board: OpenRigBoardState): ReactNode }): ReactNode {
+  return children(useOpenRigBoard(client, machine));
 }
 
 /**
  * The OpenRig menu of the sidebar (#194; docs/mockups/ledge-openrig-new-request.html §2): the daemon's state and power buttons, the
- * window's sections with their counts, « Réglages OpenRig » (#164) and « Lancer un rig… ». It was the OpenRig window's own rail; a section opens that window on it.
+ * window's sections with their counts and Infrastructure's dot (#164), « Réglages OpenRig » (#164) and « Lancer un rig… ». It was the OpenRig window's own rail; a section opens that window on it.
  */
 export function OpenRigRail(props: OpenRigRailProps): JSX.Element {
   const shown = props.machines.find(m => m.id === props.machine);
   return shown?.daemon?.openrigBoard === true && shown.ready
-    ? <MineCount key={props.machine} client={props.client} machine={props.machine}>{mine => <Rail {...props} mine={mine} />}</MineCount>
-    : <Rail {...props} mine={null} />;
+    ? <WithBoard key={props.machine} client={props.client} machine={props.machine}>{board => <Rail {...props} board={board} />}</WithBoard>
+    : <Rail {...props} board={null} />;
 }
 
-function Rail({ client, machines, machine, section, sessions, asks, dispatch, onLaunch, mine }: OpenRigRailProps & { mine: number | null }): JSX.Element {
+function Rail({ client, machines, machine, section, sessions, asks, dispatch, onLaunch, board }: OpenRigRailProps & { board: OpenRigBoardState | null }): JSX.Element {
   const { t } = useI18n();
   const v = t.ide.rigsView, p = t.ide.openrigPage;
   const shown = machines.find(m => m.id === machine);
@@ -53,6 +55,12 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
   const state = view.state;
   const installed = state?.installed === true;
   const up = installed && state.daemon.state === 'running';
+
+  // An older daemon is not asked: its screen draws only what it can fill, and the dot follows.
+  const canRead = shown?.daemon?.openrigInfra === true;
+  const infra = useOpenRigInfra(client, ready && canRead && state?.installed !== false ? machine : null, MENU_POLL_MS);
+  const input = useInfraInput({ client, machine, shown, view, board, read: canRead ? infra : { infra: null, error: 'outdated' } });
+  const dot = state?.installed === false ? null : dotOf(input);
 
   // The daemon's confirmation lives while the daemon still runs, as it did in the window's rail; the kernel's and the rigs' are the
   // Rigs section's own.
@@ -67,6 +75,7 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
   };
   const conf = useRigConfirm(view, offered, { prefs, state, sessions, asks, machine });
   const pending = view.pending !== null && targetOf(view.pending) === 'daemon';
+  const mine = board?.read ? board.read.cards.filter(c => c.column === 'mine').length : null;
   const counts = useMemo(() => navCounts(state, roles.status === 'ready' && !roles.error ? roles.roles.length : null, mine),
     [state, roles.status, roles.error, roles.roles, mine]);
 
@@ -92,12 +101,17 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
         {conf.confirm && isAbout(conf.confirm, DAEMON) && state && <RigConfirm action={conf.confirm} state={state} sessions={sessions} machine={machine} label={label} cuts={p.infra.cuts(null)} onConfirm={() => conf.run(conf.confirm!)} onCancel={conf.close} />}
         {failed && <div className="ide-orp-err" role="alert">{failed}</div>}
         <nav aria-label={p.nav}>
-          {OPENRIG_SECTIONS.map(k => (
-            <button key={k} type="button" className={section === k ? 'on' : ''} aria-current={section === k ? 'page' : undefined}
-              onClick={() => dispatch({ type: 'openrig', machine, section: k })}>
-              {p.sections[k]}{counts[k] !== undefined && <span className="ide-orp-n">{counts[k]}</span>}
-            </button>
-          ))}
+          {OPENRIG_SECTIONS.map(k => {
+            const marked = k === 'infrastructure' ? dot : null;
+            return (
+              <button key={k} type="button" className={section === k ? 'on' : ''} aria-current={section === k ? 'page' : undefined}
+                aria-label={marked ? `${p.sections[k]}, ${marked === 'off' ? p.infra.daemon.stoppedTitle : p.infra.toSettle}` : undefined}
+                onClick={() => dispatch({ type: 'openrig', machine, section: k })}>
+                {p.sections[k]}{counts[k] !== undefined && <span className="ide-orp-n">{counts[k]}</span>}
+                {marked && <i className={`ide-orp-dot ide-orp-nd ${marked}`} aria-hidden="true" />}
+              </button>
+            );
+          })}
         </nav>
         <button type="button" className="ide-orp-prefs" onClick={() => dispatch({ type: 'settings', section: 'openrig' })}>{p.settings}</button>
         <button type="button" className="ide-orp-launch" title={v.launchTitle} onClick={() => onLaunch(machine)}><Icon d={ICONS.plus.d} size={13} /><span>{v.launchTitle}</span></button>

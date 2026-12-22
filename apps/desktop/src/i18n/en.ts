@@ -1810,6 +1810,7 @@ export const en: Messages = {
         },
         copy: 'Copy', copied: 'Copied', refused: 'The clipboard refused the copy.',
         points: (n) => pluralEn(n, '1 point to settle', `${n} points to settle`),
+        /** Says the menu's red or amber dot. */ toSettle: 'to settle',
         retry: 'Try again',
         at: (time) => `at ${time}`, yesterday: (time) => `yesterday at ${time}`, onDay: (day, time) => `on ${day} at ${time}`,
         ago: (d) => `${d} ago`, underMinute: 'less than a minute', minutes: (n) => `${n} min`, hours: (h, min) => `${h} h ${min}`, days: (d, h) => `${d} d ${h} h`,

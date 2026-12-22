@@ -25,25 +25,33 @@ function up(client: DaemonClient, machine: string): boolean {
 
 /** One machine's infrastructure: asked when shown, every `pollMs`, on `reload` and when the machine comes back (`machine` null:
  *  nothing is asked). The last reading stays, the error beside it, while the machine is offline, its Ledge too old (`outdated`)
- *  or the read `failed`. */
+ *  or the read `failed`. Two views of one machine (the menu's dot, the screen) take each other's answers, and a view does not ask
+ *  when another one's answer has just come. */
 export function useOpenRigInfra(client: DaemonClient, machine: string | null, pollMs: number):
   { infra: OpenRigInfra | null; error?: InfraError; reload(): void } {
   type Got = { machine: string | null; infra: OpenRigInfra | null; error?: InfraError };
   const [got, setGot] = useState<Got>(() => ({ machine, infra: readingOf(client, machine) }));
+  const [view] = useState(() => `openrig-infra-${++next}-`);
   const asked = useRef<string | null>(null);
 
   const reload = useCallback(() => {
     if (machine === null) return;
-    const requestId = `openrig-infra-${++next}`;
+    const requestId = `${view}${++next}`;
     asked.current = requestId;
     client.send({ type: 'openrig.infra', requestId, machineId: machine });
-  }, [client, machine]);
+  }, [client, machine, view]);
 
   useEffect(() => {
+    let elsewhere = -Infinity;
     setGot({ machine, infra: readingOf(client, machine) });
     if (machine === null) return;
     const off = client.onMessage(m => {
-      if (m.type !== 'openrig.infraState' || m.requestId !== asked.current) return;
+      if (m.type !== 'openrig.infraState') return;
+      if (m.requestId !== asked.current) {
+        // An answer this view no longer waits for, or another machine's.
+        if (m.requestId.startsWith(view) || (m.machineId ?? 'local') !== machine) return;
+        elsewhere = Date.now();
+      }
       const error: InfraError | undefined = m.error === 'offline' || m.error === 'outdated' ? m.error
         : m.error !== undefined || !m.infra ? 'failed' : undefined;
       if (m.infra) keep(client, machine, m.infra);
@@ -61,9 +69,9 @@ export function useOpenRigInfra(client: DaemonClient, machine: string | null, po
     const offFleet = client.fleet?.subscribe(check);
     reload();
     if (!was) offline();
-    const timer = setInterval(reload, pollMs);
+    const timer = setInterval(() => { if (Date.now() - elsewhere >= pollMs / 2) reload(); }, pollMs);
     return () => { off(); offStatus(); offFleet?.(); clearInterval(timer); };
-  }, [client, machine, pollMs, reload]);
+  }, [client, machine, view, pollMs, reload]);
 
   // Until the effect has followed a machine switch, only that machine's own kept reading is shown.
   const mine: Omit<Got, 'machine'> = got.machine === machine ? got : { infra: readingOf(client, machine) };

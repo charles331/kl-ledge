@@ -113,6 +113,23 @@ describe('#164 useOpenRigInfra', () => {
     expect(sent).toHaveLength(3);
   });
 
+  it('two views of one machine share their answers, and the slower one leaves the asking to the faster', () => {
+    vi.useFakeTimers();
+    const { client, sent, emit } = fake();
+    const menu = renderHook(() => useOpenRigInfra(client, 'local', 60_000));
+    emit(answer(rid(sent[0])));
+    const screen = renderHook(() => useOpenRigInfra(client, 'local', 15_000));
+    const later: OpenRigInfra = { ...info, at: '2026-12-22T10:01:00Z' };
+    for (let i = 0; i < 8; i++) { emit(answer(rid(sent.at(-1)), { infra: later })); act(() => { vi.advanceTimersByTime(15_000); }); }
+    expect(menu.result.current.infra).toEqual(later);
+    expect(sent).toHaveLength(10); // the menu's first ask, the screen's own nine
+    emit(answer('elsewhere', { infra: info }, 'server'));
+    expect(menu.result.current.infra).toEqual(later);
+    screen.unmount();
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(sent).toHaveLength(11);
+  });
+
   it('asks nothing without a machine', () => {
     const { client, sent } = fake();
     const { result } = renderHook(() => useOpenRigInfra(client, null, 15_000));

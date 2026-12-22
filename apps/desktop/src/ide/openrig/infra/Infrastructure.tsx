@@ -3,7 +3,7 @@ import type { DaemonClient, MachineState } from '@ledge/fleet';
 import type { OpenRigView } from '@ledge/fleet/openrig';
 import type { OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import { useOpenRigInfra } from '@ledge/fleet/openrigInfra';
-import type { GateStatus, HumanAsk, OpenRigInfra, OpenRigState, Session } from '@ledge/protocol';
+import type { GateStatus, HumanAsk, Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
 import { OPENRIG_INSTALL_URL } from '../../../openrig/OpenRigPage';
@@ -19,13 +19,11 @@ import type { DaemonPrefs } from '../prefs';
 import { Machines } from '../sections/Machines';
 import { CoordinatorCard, Findings, GatewayCard, HealthCard, PowerCard, TmuxCard, UsageCard, type CardsProps } from './cards';
 import { LogDialog, ReportDialog } from './dialogs';
-import { cardsOf, pointsOf, readingOf, reportText, tonesOf, type CardId, type InfraInput } from './model';
+import { SCREEN_POLL_MS, useInfraInput } from './input';
+import { cardsOf, pointsOf, readingOf, reportText, tonesOf, type CardId } from './model';
 import { useWhen } from './text';
 import '../../../styles/openrig-board.css';
 import '../../../styles/ide-openrig-infra.css';
-
-/** The screen's pace while it is in front (the daemon keeps its answer 10 s). */
-const POLL_MS = 15_000;
 
 /** The tab is the one on show in its group, in a window that is not hidden: a hidden panel stays mounted. `ref`'s own window counts, since
  *  a tab can sit in a detached one while the main window is hidden; it is looked at again on each render. */
@@ -35,27 +33,6 @@ function useOnScreen(ref: RefObject<HTMLElement | null>): boolean {
   useLayoutEffect(() => { if (ref.current) setDoc(ref.current.ownerDocument); });
   const subscribe = useCallback((l: () => void) => { doc.addEventListener('visibilitychange', l); return () => doc.removeEventListener('visibilitychange', l); }, [doc]);
   return useSyncExternalStore(subscribe, () => doc.visibilityState !== 'hidden') && shown;
-}
-
-/** The last OpenRig state seen of each machine, kept while Desktop runs as the infrastructure reading is: what an offline machine shows. */
-const lastStates = new WeakMap<DaemonClient, Map<string, OpenRigState>>();
-function useLastState(client: DaemonClient, machine: string, state: OpenRigState | null): OpenRigState | null {
-  useEffect(() => {
-    if (!state) return;
-    const mine = lastStates.get(client) ?? new Map<string, OpenRigState>();
-    lastStates.set(client, mine.set(machine, state));
-  }, [client, machine, state]);
-  return state ?? lastStates.get(client)?.get(machine) ?? null;
-}
-
-/** When each reading came, by this computer's clock: its own `at` is the machine's. */
-const cameAt = new WeakMap<OpenRigInfra, number>();
-/** Whether the reading was left by an earlier visit: older than two rounds, and nothing has come since. */
-function isOld(infra: OpenRigInfra | null): boolean {
-  if (!infra) return false;
-  const came = cameAt.get(infra);
-  if (came === undefined) { cameAt.set(infra, Date.now()); return false; }
-  return Date.now() - came > 2 * POLL_MS;
 }
 
 /** The gateway card's step (« Connecter », « Redémarrer OpenRig ») keeps its progress and its failure in the card itself, while its
@@ -97,8 +74,7 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
   const label = shown?.label ?? machine;
   const top = useRef<HTMLDivElement>(null);
   const onScreen = useOnScreen(top);
-  const read = useOpenRigInfra(client, shown && onScreen && view.state?.installed !== false ? machine : null, POLL_MS);
-  const kept = useLastState(client, machine, view.state);
+  const read = useOpenRigInfra(client, shown && onScreen && view.state?.installed !== false ? machine : null, SCREEN_POLL_MS);
   // A dialog is about the machine it was opened on: a change of machine closes it.
   const [opened, setDialog] = useState<{ kind: 'log' | 'report'; machine: string; doc: Document } | null>(null);
   // Nor does one outlive its tab leaving the front: unseen, it would keep the window's keys. A window hidden or minimised is not that.
@@ -121,12 +97,9 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
   // A restart ends in the state it started from: its end is what tells.
   useEffect(() => { if (view.last) read.reload(); }, [view.last]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const offline = shown?.ready !== true || view.error === 'offline' || read.error === 'offline';
-  const error: InfraInput['error'] = offline ? 'offline' : view.error === 'outdated' ? 'outdated' : read.error;
-  const state = offline ? (kept?.installed ? kept : null) : view.state;
-  const old = isOld(read.infra);
-  const fresh = !offline && board?.read && !board.stale ? board.read : null;
-  const input: InfraInput = { state, infra: read.infra, board: fresh, ...(error ? { error } : {}), old };
+  const input = useInfraInput({ client, machine, shown, view, board, read });
+  const { state, error, old, board: fresh } = input;
+  const offline = error === 'offline';
   const step = useGateStep(client, machine, fresh?.openrig === 'ok' ? fresh.gate : null);
   const show = (id: string) => { choose(id); dispatch({ type: 'openrig', machine: id, section: 'infrastructure' }); };
   const onSeat = (seat: string) => {
