@@ -112,11 +112,30 @@ const COLOURS = /(?:\x1b\[|\x9b)[0-9;:]*m|\x1b\(B|\\u001b(?:\[[0-9;:]*m|\(B)/gi;
 const ESCAPES = /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|\x1b[P^_X][^\x1b\n]*(?:\x1b\\)?|\x1b[ -/]*[0-~]|\x1b/g;
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 /** Where a credential follows a letter or a digit (a removed colour, a JSON `\n`): `scrub` only knows one that starts a word. */
-const GLUED = /(?<=[A-Za-z0-9])(?=gh[pousr]_[A-Za-z0-9]{10}|github_pat_|gl(?:pat|dt|rt|ptt|cbt|soat|ft|imt|agent)-|[Bb]earer\s|Basic\s|(?:(?:access_|private_)?token|password|secret)=)/g;
+const GLUED = /(?<=[A-Za-z0-9])(?=gh[pousr]_[A-Za-z0-9]{10}|github_pat_|gl(?:pat|dt|rt|ptt|cbt|soat|ft|imt|agent)-|bearer\s|basic\s|(?:(?:access_|private_)?token|password|secret)=)/gi;
 
-/** A line cut at its start loses its first run, which may be the end of a token; and the next one after the end of a word that announces one. */
-const maskHead = (line: string): string => line.replace(/^\s*(\S*)(\s+\S+)?/, (_, first: string, next = '') =>
-  (first && ['Bearer', 'Basic', 'token'].some(word => word.endsWith(first)) ? '…' : `…${next}`));
+/** A word that announces a credential, with the punctuation that may follow it. */
+const ANNOUNCING = String.raw`(?:bearer|basic|token|password|secret|api[-_]?key|authorization|cookie)["'\\:=]{0,4}`;
+const ANNOUNCES = new RegExp(`${ANNOUNCING}$`, 'i');
+/** A line cut at its start loses its first two runs, which may be the end of a token or of what announced one, and any run so announced after them. */
+const HEAD = new RegExp(String.raw`^\s*\S*(?:\s+\S+)?(?:(?<=${ANNOUNCING})\s+\S+)*`, 'i');
+
+/** The `key: value` forms `redact` does not know, as OpenRig prints a raw error: the key is a whole name that is or ends with one of these. */
+const KEYED = /((?:token|password|secret|api[-_]?key)(?:\\?["'])?[ \t]*[:=][ \t]*)(?!\[redacted\])(?:(\\?")(?:[^"\n\\]|\\(?!"))*|(\\?')(?:[^'\n\\]|\\(?!'))*|[^\s"',;&}\]]+)/gi;
+/** These carry several values: hidden to the end of the line. */
+const HEADERS = /((?:cookie|authorization)(?:\\?["'])?[ \t]*[:=][ \t]*)[^\n]+/gi;
+/** Keys known by their own start, wherever they are. */
+const PREFIXED = /(?:orapp_|sk-ant-)[A-Za-z0-9_-]+/g;
+
+/** The runs too long for `scrub` to search in good time, and what one of them announced. */
+function elide(text: string): string {
+  let announced = false;
+  return text.replace(/\S+/g, run => {
+    const hidden = announced || run.length > RUN_MAX;
+    announced = hidden && ANNOUNCES.test(run);
+    return hidden ? '…' : run;
+  });
+}
 
 /** The last `LOG_BYTES` of a text, never from inside a character. */
 function tail(text: string): string {
@@ -133,9 +152,9 @@ function cleanLog(raw: string, cut: boolean, home: string): string {
   const lines = raw.replace(COLOURS, '').replace(ESCAPES, ' ').replace(/\r\n?/g, '\n').replace(CONTROLS, ' ').replace(/\n$/, '').split('\n');
   // A first line cut at its start is dropped, unless it is the only one.
   if (cut && lines.length > 1) lines.shift();
-  else if (cut) lines[0] = maskHead(lines[0]!);
-  const kept = lines.slice(-LOG_LINES).join('\n').replace(/\S+/g, run => (run.length > RUN_MAX ? '…' : run)).replace(GLUED, ' ');
-  return tail(scrub(kept, home).replace(/orapp_[A-Za-z0-9_-]+/g, '[redacted]'));
+  else if (cut) lines[0] = lines[0]!.replace(HEAD, '…');
+  const scrubbed = scrub(elide(lines.slice(-LOG_LINES).join('\n')).replace(GLUED, ' '), home);
+  return tail(scrubbed.replace(PREFIXED, '[redacted]').replace(HEADERS, '$1[redacted]').replace(KEYED, '$1$2$3[redacted]'));
 }
 
 export interface InfraService {

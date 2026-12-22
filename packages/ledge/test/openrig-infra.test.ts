@@ -279,7 +279,7 @@ describe('log', () => {
   it('redacts credentials, OpenRig\'s own tokens included, also when colour splits them', async () => {
     expect(await textOf('token orapp_abcdef123456 end')).not.toContain('abcdef');
     expect(await textOf('app=orapp_abcdef123456')).toBe('app=[redacted]');
-    expect(await textOf('Authorization: Bearer abc')).toBe('Authorization: Bearer [redacted]');
+    expect(await textOf('sent Bearer abc')).toBe('sent Bearer [redacted]');
     expect(await textOf('orapp_\x1b[1mabcdef123456')).toBe('[redacted]');
   });
 
@@ -322,6 +322,48 @@ describe('log', () => {
     expect(got).not.toContain('SECRETTAIL');
     expect(got.startsWith('… w')).toBe(true);
   });
+
+  it.each([
+    '"Bearer', '"authorization":"Bearer', 'n:Bearer', 'bearer', 'basic', 'Token', 'TOKEN', '=token', 'zation": "Bearer', 'x y: Bearer'
+  ])('shows no token after the cut line\'s « %s »', async seen => {
+    expect(await textOf(cutAt('head', `${seen} SECRETTAIL`))).not.toContain('SECRETTAIL');
+  });
+
+  it('hides what a run too long to search was announcing', async () => {
+    for (const word of ['"Bearer', ':token', 'password=', '"x-api-key":']) {
+      expect(await textOf(`a ${'x'.repeat(3000)}${word} SECRETTAIL b`)).toBe('a … … b');
+    }
+  });
+
+  it.each([
+    "{ token: 'SECRET1' }", 'password: SECRET1', '"token":"SECRET1"', String.raw`{\"password\":\"SECRET1\"}`, 'x-api-key: SECRET1', 'apiKey: "SECRET1 SECRET2"',
+    'GITHUB_TOKEN=SECRET1', 'client_secret=SECRET1', String.raw`x\nTOKEN=SECRET1`, 'cookie: sid=SECRET1; other=SECRET2',
+    "'set-cookie': ['sid=SECRET1; Path=/']", 'Authorization: Custom SECRET1', '"authorization":"SECRET1"', 'key sk-ant-api03-SECRET1_x-y'
+  ])('masks the value in %s', async line => {
+    const got = await textOf(line);
+    expect(got).not.toContain('SECRET');
+    expect(got).toContain('[redacted]');
+  });
+
+  it('keeps the key and what follows the value', async () => {
+    expect(await textOf("{ token: 'abc', port: 1 }\nnext")).toBe("{ token: '[redacted]', port: 1 }\nnext");
+    expect(await textOf('GITHUB_TOKEN=abc done')).toBe('GITHUB_TOKEN=[redacted] done');
+    expect(await textOf('token=abc password=def')).toBe('token=[redacted] password=[redacted]');
+    expect(await textOf('token:\nnext')).toBe('token:\nnext');
+  });
+
+  it('leaves counts and ordinary words readable', async () => {
+    const lines = 'tokens: 1200\ntokensDelta: 5\nmax_tokens=300\n"tokens": 7\nsecrets: 2\ncookies: 3\nthe api key is missing';
+    expect(await textOf(lines)).toBe(lines);
+  });
+
+  it('cleans the worst shapes known in good time', async () => {
+    for (const unit of ['x', `a@${'a'.repeat(1990)} `, 'token: ', 'cookie ']) {
+      const t = Date.now();
+      await textOf(unit.repeat(Math.ceil((300 * 1024) / unit.length)));
+      expect(Date.now() - t).toBeLessThan(5000);
+    }
+  }, 30_000);
 
   it('keeps 256 KiB at most, its end, once masked', async () => {
     const got = await textOf('token a '.repeat(40 * 1024) + 'é the end');
