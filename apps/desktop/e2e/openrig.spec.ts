@@ -30,10 +30,14 @@ test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 // The first test of a run pays Vite's first compile of the IDE chunk: on a loaded machine that is past 20 s.
 test.setTimeout(60_000);
 
-const view = (page: Page) => page.getByRole('complementary', { name: 'Rigs' });
-const row = (page: Page, name: string) => view(page).locator('.ide-rigs-row').filter({ hasText: name });
+/** The sidebar's OpenRig menu (#194: the OpenRig window's former rail), opened by the activity bar's Rigs button. */
+const view = (page: Page) => page.getByRole('complementary', { name: 'OpenRig sur Local' });
+const nav = (page: Page) => view(page).getByRole('navigation', { name: 'Sections d’OpenRig' });
+/** The OpenRig window's Rigs section, and one of its rig cards. */
+const rigsSection = (page: Page) => page.locator('.ide-orp').getByRole('region', { name: 'Rigs' });
+const card = (page: Page, name: string) => rigsSection(page).getByRole('article', { name, exact: true });
 
-/** French, dark, the IDE up, then its Rigs view (the old OpenRig page is the Rigs view and the « OpenRig · Local » tab, lot 7). */
+/** French, dark, the IDE up, then the sidebar's OpenRig menu (the OpenRig window is the « OpenRig · Local » tab, lot 7, #194). */
 async function boot(page: Page) {
   await page.addInitScript(() => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', 'dark'); } catch { /* ignore */ } });
   const daemon = await fakeDaemon(page, [session('otto')], { openrig: STATE, rigSpecs: SPECS });
@@ -44,19 +48,22 @@ async function boot(page: Page) {
   return daemon;
 }
 
-test('the OpenRig page: daemon, kernel, rigs; a stop asks first and runs the command shown', async ({ page }, info) => {
+test('the OpenRig window: daemon, kernel, rigs; a stop asks first and runs the command shown', async ({ page }, info) => {
   const daemon = await boot(page);
-  // The Rigs view: the kernel, the rigs with starter's seats, the daemon; its row opens « OpenRig · Local » on the overview.
-  await expect(row(page, 'Opérations')).toBeVisible();
-  await expect(view(page).getByText('dev.build')).toBeVisible();
-  await view(page).getByRole('button', { name: 'Daemon', exact: true }).click();
+  // The menu: the daemon's state and power; its « Vue d’ensemble » opens « OpenRig · Local » there.
+  await expect(view(page).getByRole('button', { name: 'Arrêter le daemon' })).toBeVisible();
+  await nav(page).getByRole('button', { name: /^Vue d’ensemble/ }).click();
   const overview = page.getByRole('region', { name: 'OpenRig sur Local' });
   await expect(overview).toContainText(/Daemon\s*en marche/);
   await expect(overview).toContainText(/Kernel\s*1 siège/);
   await page.screenshot({ path: info.outputPath('openrig-page.png') });
-  // Stop asks under the row, with the command, and runs it.
-  await row(page, 'starter').getByRole('button', { name: 'Arrêter starter' }).click();
-  const confirm = view(page).getByRole('group', { name: /starter/ });
+  // The Rigs section: the kernel, the rigs with starter's roles.
+  await nav(page).getByRole('button', { name: /^Rigs/ }).click();
+  await expect(card(page, 'kernel')).toBeVisible();
+  await expect(card(page, 'starter')).toContainText('build');
+  // Stop asks under the card, with the command, and runs it.
+  await card(page, 'starter').getByRole('button', { name: 'Arrêter starter' }).click();
+  const confirm = card(page, 'starter').getByRole('group', { name: /starter/ });
   await expect(confirm).toContainText('rig down starter --snapshot');
   await page.screenshot({ path: info.outputPath('openrig-confirm.png') });
   await confirm.getByRole('button', { name: 'Confirmer l’arrêt' }).click();
@@ -65,7 +72,7 @@ test('the OpenRig page: daemon, kernel, rigs; a stop asks first and runs the com
 
 test('launching a rig: 3 builders and 3 reviewers, then launched', async ({ page }, info) => {
   const daemon = await boot(page);
-  await view(page).getByRole('button', { name: 'Lancer', exact: true }).click();
+  await view(page).getByRole('button', { name: 'Lancer un rig…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Lancer un rig' });
   await expect(dialog).toBeVisible();
   // starter is running, so its card only points at its Rig view: the launch starts from factory.
@@ -88,7 +95,8 @@ test('launching a rig: 3 builders and 3 reviewers, then launched', async ({ page
 
 test('a running rig\'s seats: 3 builders and 3 reviewers, added while it runs', async ({ page }, info) => {
   const daemon = await boot(page);
-  await row(page, 'starter').getByRole('button', { name: 'starter', exact: true }).click();
+  await nav(page).getByRole('button', { name: /^Rigs/ }).click();
+  await card(page, 'starter').getByRole('button', { name: 'starter', exact: true }).click();
   for (const role of ['dev.build', 'dev.review']) for (let i = 0; i < 2; i++) await page.getByRole('button', { name: `Un siège de plus pour ${role}` }).click();
   await expect(page.getByText(/Ajoute build-2, build-3|Ajoute .*build-3/)).toBeVisible();
   await page.screenshot({ path: info.outputPath('openrig-seats.png') });
@@ -122,8 +130,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.goto('/');
     await expect(page.locator('.ide')).toBeVisible({ timeout: 45_000 });
     await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();
-    await view(page).getByRole('button', { name: 'Daemon', exact: true }).click();
-    await page.getByRole('navigation', { name: 'Sections d’OpenRig' }).getByRole('button', { name: /^Rigs/ }).click();
+    await nav(page).getByRole('button', { name: /^Rigs/ }).click();
     const section = page.getByRole('region', { name: 'Rigs' });
     const card = page.getByRole('region', { name: 'Coordination' });
     const coordinator = page.getByRole('article', { name: 'Coordination' });
@@ -170,13 +177,12 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(card).toHaveCount(0);
     await shot('done', coordinator);
     await shot('done-section', section);
-    await expect(view(page).getByRole('button', { name: /^Coordination/ })).toBeVisible();
     const enable = { kind: 'coordinator.enable', runtime: 'claude-code', model: 'claude-opus-5-5' };
     expect(daemon.received.filter(m => m.type === 'openrig.act').map(m => m.type === 'openrig.act' && m.action)).toEqual([enable, { kind: 'coordinator.disable' }, enable, { kind: 'coordinator.disable' }, enable]);
   });
 
   // A half switch read from OpenRig's state alone (a fresh page, no action in memory): the kernel keeps its card, the coordinator's
-  // says so and offers the way back; the sidebar keeps the kernel's row under « Coordination ».
+  // says so and offers the way back.
   test(`a half switch shows the kernel beside the coordinator (${theme})`, async ({ page }) => {
     const shots = process.env.LEDGE_COORD_SHOTS;
     await page.addInitScript(t => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', t); } catch { /* ignore */ } }, theme);
@@ -187,9 +193,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.goto('/');
     await expect(page.locator('.ide')).toBeVisible({ timeout: 45_000 });
     await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: 'Rigs OpenRig' }).click();
-    await expect(view(page).getByText('Bascule incomplète : le kernel tourne encore.')).toBeVisible();
-    await view(page).getByRole('button', { name: 'Daemon', exact: true }).click();
-    await page.getByRole('navigation', { name: 'Sections d’OpenRig' }).getByRole('button', { name: /^Rigs/ }).click();
+    await nav(page).getByRole('button', { name: /^Rigs/ }).click();
     const section = page.getByRole('region', { name: 'Rigs' });
     const coordinator = page.getByRole('article', { name: 'Coordination' });
     await expect(section.getByRole('article', { name: 'kernel' })).toBeVisible();

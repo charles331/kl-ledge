@@ -1879,7 +1879,7 @@ export const fr = {
       local: 'local', ssh: (alias: string) => `ssh · ${alias}`, notInstalled: 'non installé', rigs: (n: number) => `${n} ${n > 1 ? 'rigs' : 'rig'}`,
       latency: (ms: number) => `${ms} ms`, measuring: '…', shown: 'affichée', show: 'Afficher',
       asksCount: (n: number) => plural(n, '1 demande', `${n} demandes`), waitingAsks: (n: number) => plural(n, '1 demande en attente de ta réponse', `${n} demandes en attente de ta réponse`), showLabel: (machine: string) => `Afficher ${machine}`,
-      addNote: 'La machine affichée pilote l’explorateur Rigs, cette page et la fenêtre de lancement.',
+      addNote: 'La machine affichée pilote le menu OpenRig, cette page et la fenêtre de lancement.',
       address: (port: number | undefined, pid: number | undefined) => [port !== undefined ? `127.0.0.1:${port}` : '', pid !== undefined ? `pid ${pid}` : ''].filter(Boolean).join(' · '),
       onStart: 'Au démarrage', relaunch: 'Relancer les rigs qui tournaient', noKernel: 'Démarrer sans le kernel',
       perm: 'Permissions au lancement', permHint: 'Valeur proposée quand tu lances un rig. Chaque rig garde la sienne.',

@@ -382,7 +382,7 @@ describe('Machines (R15)', () => {
   });
   it('« Ajouter une machine » opens Settings › Machines, with the mockup’s sentence', async () => {
     const m = mount({ section: 'machines' });
-    expect(body('Machines')).toHaveTextContent('La machine affichée pilote l’explorateur Rigs, cette page et la fenêtre de lancement.');
+    expect(body('Machines')).toHaveTextContent('La machine affichée pilote le menu OpenRig, cette page et la fenêtre de lancement.');
     await userEvent.click(screen.getByRole('button', { name: 'Ajouter une machine' }));
     expect(m.dispatch).toHaveBeenCalledWith({ type: 'settings', section: 'machines' });
   });

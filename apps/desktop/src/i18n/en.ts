@@ -1754,7 +1754,7 @@ export const en: Messages = {
       local: 'local', ssh: (alias: string) => `ssh · ${alias}`, notInstalled: 'not installed', rigs: (n: number) => `${n} ${n === 1 ? 'rig' : 'rigs'}`,
       latency: (ms: number) => `${ms} ms`, measuring: '…', shown: 'shown', show: 'Show',
       asksCount: (n: number) => pluralEn(n, '1 request', `${n} requests`), waitingAsks: (n: number) => pluralEn(n, '1 request waiting for your answer', `${n} requests waiting for your answer`), showLabel: (machine: string) => `Show ${machine}`,
-      addNote: 'The shown machine drives the Rigs explorer, this page and the launch window.',
+      addNote: 'The shown machine drives the OpenRig menu, this page and the launch window.',
       address: (port: number | undefined, pid: number | undefined) => [port !== undefined ? `127.0.0.1:${port}` : '', pid !== undefined ? `pid ${pid}` : ''].filter(Boolean).join(' · '),
       onStart: 'On start', relaunch: 'Relaunch the rigs that were running', noKernel: 'Start without the kernel',
       perm: 'Permissions at launch', permHint: 'The level offered when you launch a rig. Each rig keeps its own.',
