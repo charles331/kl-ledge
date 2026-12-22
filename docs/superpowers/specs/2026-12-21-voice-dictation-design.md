@@ -139,8 +139,10 @@ build — builder's call), used by `apps/desktop/src-tauri`:
   across the last two passes) and a revisable tail. On release, one final pass on the whole buffer, emit `final`.
   Utterances longer than ~25 s: commit the stable part, keep the last few seconds as context, continue (whisper's 30 s
   window).
-- **Vocabulary**: passed as whisper's initial prompt: user words + current session titles and project names, kept
-  under whisper's prompt limit (most recent sessions first).
+- **Vocabulary**: passed as whisper's initial prompt, words separated by spaces: user words + current sessions'
+  nicknames and names and project names, kept under whisper's prompt limit (most recent sessions first). Session titles
+  and topics are left out (decided 2026-12-22 on the owner's behalf, after the PC check): they are whole sentences,
+  and Whisper borrowed their words; a comma list also made it write commas and drop the final full stop.
 - **Language**: `auto` / `fr` / `en` passed to whisper.
 - **Silence**: no speech detected on release → no text, no error.
 - **Events to the webview** (Tauri events): `voice:state` (idle / loading / listening / transcribing / error with a

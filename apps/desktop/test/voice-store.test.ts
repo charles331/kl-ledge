@@ -116,7 +116,7 @@ describe('status reads race', () => {
   });
 });
 
-const sess = (name: string, title: string, at: string, extra: Partial<Session> = {}): Session => fakeSession(name, { title, lastActivityAt: at, ...extra });
+const sess = (name: string, title: string, at: string, extra: Partial<Session> = {}): Session => fakeSession(name, { name, title, lastActivityAt: at, ...extra });
 const mount = (sessions: Session[] = [], projects: Projects | null = null) => render(createElement(VoiceSync, { sessions, projects }));
 const lastConfig = () => bridge.voiceConfigure.mock.calls.at(-1)![0];
 
@@ -185,21 +185,28 @@ describe('VoiceSync', () => {
     expect(bridge.voiceLoad).toHaveBeenCalledTimes(1);
   });
 
-  it('names are session titles most recent first, then projects, de-duplicated and capped at 50', async () => {
+  it('names are session nicknames and names most recent first, then projects, de-duplicated and capped at 50', async () => {
     setDictationPrefs({ enabled: true });
     const sessions = [
-      sess('a', 'old title', '2026-01-01T00:00:00Z'),
-      sess('b', 'new title', '2026-03-01T00:00:00Z'),
-      sess('c', 'shared', '2026-02-01T00:00:00Z'),
+      sess('Otto', 'old title', '2026-01-01T00:00:00Z'),
+      sess('Pim', 'new title', '2026-03-01T00:00:00Z', { label: 'KB Projet 1' }),
+      sess('shared', 'a title', '2026-02-01T00:00:00Z'),
       ...Array.from({ length: 60 }, (_, i) => sess(`s${i}`, `t${i}`, '2025-01-01T00:00:00Z')),
     ];
     const projects = { projects: [{ id: 'p', name: 'shared' }, { id: 'q', name: 'Ledge' }] } as unknown as Projects;
     mount(sessions, projects); await flush();
     const names = lastConfig().names as string[];
-    expect(names.slice(0, 3)).toEqual(['new title', 'shared', 'old title']);
+    expect(names.slice(0, 4)).toEqual(['KB Projet 1', 'Pim', 'shared', 'Otto']);
     expect(names).toHaveLength(50);
     expect(new Set(names).size).toBe(50);
-    mount([sess('a', 'x', '2026-01-01T00:00:00Z')], projects); await flush();
+    mount([sess('x', 'title', '2026-01-01T00:00:00Z')], projects); await flush();
     expect(lastConfig().names).toEqual(['x', 'shared', 'Ledge']);
+  });
+
+  it('never hands the engine a session title or topic: whole sentences make Whisper borrow their words', async () => {
+    setDictationPrefs({ enabled: true });
+    mount([sess('Leader', 'Assure-toi que tout les agents est terminé leurs tâches.', '2026-01-01T00:00:00Z', { topic: 'Peux-tu analyser les issues ouvertes ?' })]);
+    await flush();
+    expect(lastConfig().names).toEqual(['Leader']);
   });
 });

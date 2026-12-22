@@ -8,13 +8,17 @@ import type { Accel, ModelId } from './types';
 /** How many names the engine is told about: its prompt has little room, and the newest sessions are the ones spoken of. */
 export const NAMES_MAX = 50;
 
-/** Session titles (most recent first), then project names, each once, so the engine spells them as the person does. */
+/**
+ * Sessions' nicknames and names (most recent first), then project names, each once, so the engine spells them as the person does.
+ * A session's title or topic is left out: it is a whole sentence, and Whisper borrows the words of its prompt, writing
+ * « Assure-toi que la scène rigue » for « Ajoute un test pour la file OpenRig » when a title began « Assure-toi que ».
+ */
 export function dictationNames(sessions: readonly Session[], projects: Projects | null): string[] {
-  const titles = sessions
+  const names = sessions
     .filter(s => !s.archivedAt)
     .sort((a, b) => Date.parse(b.lastActivityAt) - Date.parse(a.lastActivityAt))
-    .map(s => (s.topic || s.title || '').trim());
-  const all = [...titles, ...(projects?.projects ?? []).map(p => p.name.trim())];
+    .flatMap(s => [s.label ?? '', s.name].map(n => n.trim()));
+  const all = [...names, ...(projects?.projects ?? []).map(p => p.name.trim())];
   return [...new Set(all.filter(Boolean))].slice(0, NAMES_MAX);
 }
 

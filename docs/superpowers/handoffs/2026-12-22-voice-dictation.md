@@ -26,6 +26,16 @@ https://claude.ai/artifact/3jzey3qAqdeE2mrdtGa6DS).
 - The shortcut refusal `takenByField`, the « What's up ? » clip `docs/whats-up/0.82.0/dictation.mp4` (24 s).
 - Spec §5.4's reason line after a CPU fallback is not shown (Settings selects « Processeur » only): needs owner copy.
 
+## Prompt fix after the PC check (2026-12-22)
+
+The PC check through the Steam virtual microphone gave bad text. Measured: the same TTS speech is transcribed right from
+a file, through Ledge's conversion and through the Listener; captured from the cable (by Ledge or a raw cpal capture)
+it is garbled, its high frequencies cut: the cable, not Ledge. But the prompt held whole session titles, whose words
+Whisper borrowed, and its comma list made Whisper write commas and drop the final full stop. Fixed, decided by the team
+lead on the owner's behalf: the prompt keeps session nicknames and names, project names and the user's words, separated
+by spaces; titles and topics are left out. « vitest » is still heard as « vitesse » unless the user adds it to the
+vocabulary.
+
 ## Owner decisions already given (2026-12-21)
 
 Model loading = mic visible but disabled; missing model = « Modèle absent · le télécharger dans Réglages »; click-mode
