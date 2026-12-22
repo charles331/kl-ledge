@@ -75,8 +75,8 @@ function startOf(client: DaemonClient, machine: string, now: {
 /** How long a reading made since the start is waited for: the change is read at once, and twice more at the screen's pace. */
 const START_MS = 2 * SCREEN_POLL_MS;
 /** Whether the reading was made before OpenRig started, both told by the machine's clock. Between the last state that says it is down and
- *  the first that says it runs, the reading that saw the daemon was made after, unless it saw the process that ran before. One that came a round after the start is new, whatever its
- *  date: the daemon keeps an answer less than that, and its clock may have gone back. */
+ *  the first that says it runs, the reading that saw the daemon was made after, unless it saw the process that ran before. One that came
+ *  a round after the start is new, whatever its date: the daemon keeps an answer less than that, and its clock may have gone back. */
 function isEarly(infra: OpenRigInfra, start: Start): boolean {
   const { before, up, seen } = start;
   if (up === undefined || seen === undefined || cameOf(infra) - seen >= SCREEN_POLL_MS) return false;
