@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readFile, readlink } from 'node:fs/promises';
+import { open, readFile, readlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 import type { InfraDaemon, InfraFinding, InfraSupervision, InfraTmux, OpenRigInfra, OpenRigState } from '@ledge/protocol';
@@ -7,6 +7,7 @@ import { inDaemonService } from '../update/guard.js';
 import { findRig } from './openrig.js';
 import type { RigHttp } from './openrigHuman.js';
 import { cleanRigEnv, execFileRun, openrigDaemonPids, OPENRIG_PORT, OPENRIG_UNIT, type Exec } from './openrigService.js';
+import { scrub } from './report.js';
 
 /**
  * « OpenRig › Infrastructure » (#164): what keeps OpenRig running on this machine, its health and its token usage. Nothing
@@ -101,12 +102,30 @@ export function usageOf(raw: unknown): OpenRigInfra['usage'] | null {
   return { hours, seats: seats.sort((a, b) => b.tokens - a.tokens).slice(0, SEATS_MAX), unknown: unknown.length };
 }
 
+const LOG_BYTES = 256 * 1024, LOG_LINES = 500;
+/** `scrub`'s searches take a time that grows with the square of an unbroken run, and the daemon waits for them. */
+const RUN_MAX = 2000;
+
+/** Every escape sequence a terminal program writes (CSI; OSC, DCS and the other strings; the short ones; a lone ESC), then the other control characters. */
+const ESCAPES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|\x1b[P^_X][^\x1b\n]*(?:\x1b\\)?|\x1b[ -/]*[0-~]|\x1b/g;
+const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+
+/** The log's last lines as the owner may read them. Best effort: the lines are OpenRig's. */
+function cleanLog(raw: string, cut: boolean, home: string): string {
+  const lines = raw.replace(ESCAPES, '').replace(CONTROLS, '').replace(/\n$/, '').split('\n');
+  // A first line cut at its start is dropped, unless it is the only one.
+  const kept = lines.slice(cut && lines.length > 1 ? 1 : 0).slice(-LOG_LINES).join('\n');
+  return scrub(kept.replace(/\S+/g, run => (run.length > RUN_MAX ? '…' : run)), home).replace(/\borapp_[A-Za-z0-9_-]+/g, '[redacted]');
+}
+
 export interface InfraService {
   /**
    * Never rejects: a part that was asked for and could not be read is named in `failed` and left out. A part read only in
    * part is both there and in `failed` (`health`, when one of OpenRig's sources could not be read).
    */
   read(): Promise<OpenRigInfra>;
+  /** The end of the daemon's log; `missing` when there is none. Rejects when there is one that cannot be read. */
+  log(): Promise<{ text: string } | { error: 'missing' }>;
 }
 
 export function createInfra(deps: {
@@ -115,6 +134,7 @@ export function createInfra(deps: {
 }): InfraService {
   const now = deps.now ?? Date.now, exec = deps.exec ?? execFileRun;
   const home = deps.home ?? homedir();
+  const openrigHome = deps.openrigHome ?? process.env.OPENRIG_HOME ?? join(home, '.openrig');
   const unitPath = deps.unitPath ?? join(home, '.config', 'systemd', 'user', OPENRIG_UNIT);
   const daemonPids = deps.daemonPids ?? (() => openrigDaemonPids());
   const cgroup = deps.cgroup ?? (pid => readFile(`/proc/${pid}/cgroup`, 'utf8'));
@@ -227,7 +247,29 @@ export function createInfra(deps: {
     return infra;
   }
 
+  /** Reads the file's end only, whatever its size. */
+  async function log(): ReturnType<InfraService['log']> {
+    let fh;
+    try {
+      fh = await open(join(openrigHome, 'daemon.log'), 'r');
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { error: 'missing' };
+      throw e;
+    }
+    try {
+      const size = (await fh.stat()).size;
+      const buf = Buffer.alloc(Math.min(size, LOG_BYTES));
+      const { bytesRead } = await fh.read(buf, 0, buf.length, size - buf.length);
+      const cut = size > buf.length;
+      // The cut may fall inside a character: its last bytes are left out.
+      let from = 0;
+      while (cut && from < bytesRead && (buf[from]! & 0xc0) === 0x80) from++;
+      return { text: cleanLog(buf.toString('utf8', from, bytesRead), cut, home) };
+    } finally { await fh.close(); }
+  }
+
   return {
+    log,
     read() {
       if (last && now() - last.at < CACHE_MS) return Promise.resolve(last.infra);
       reading ??= readNow()

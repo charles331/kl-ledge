@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { OpenRigInfraSchema, type OpenRigState } from '@ledge/protocol';
 import { createInfra, healthOf, supervisionOf, usageOf } from '../src/daemon/openrigInfra.js';
 import type { Exec, ExecResult } from '../src/daemon/openrigService.js';
@@ -244,5 +247,61 @@ describe('createInfra', () => {
   it('takes OpenRig at its word when it says its tmux is degraded', async () => {
     const got = await fake({ answers: { '/healthz': ok({ ...healthz, terminals: { state: 'degraded', servers: [{ socket: 'default' }] } }) } }).infra.read();
     expect(got.tmux?.state).toBe('degraded');
+  });
+});
+
+describe('log', () => {
+  const read = (content?: string | Buffer, home = '/home/someone') => {
+    const openrigHome = mkdtempSync(join(tmpdir(), 'ledge-openrig-'));
+    if (content !== undefined) writeFileSync(join(openrigHome, 'daemon.log'), content);
+    const never = async (): Promise<never> => { throw new Error('the log asks nothing of OpenRig'); };
+    return createInfra({ state: never, http: never, env: never, openrigHome, home }).log();
+  };
+  const textOf = async (content: string | Buffer, home?: string) => ((await read(content, home)) as { text: string }).text;
+
+  it('gives the last 500 lines', async () => {
+    const got = await textOf(Array.from({ length: 600 }, (_, i) => `line ${i + 1}\n`).join(''));
+    expect(got.split('\n')).toHaveLength(500);
+    expect(got.startsWith('line 101\n')).toBe(true);
+    expect(got.endsWith('\nline 600')).toBe(true);
+  });
+
+  it('strips escape sequences and control characters, keeping newlines and tabs', async () => {
+    expect(await textOf('\x1b[31mred\x1b[0m\n')).toBe('red');
+    expect(await textOf('\x1b]0;title\x07a\x1b]8;;http://x\x1b\\b\x1bPq#0\x1b\\c\x1b(Bd\x1b7e\x1b\x00\x08\x9b\r\n\tf\x1b')).toBe('abcde\n\tf');
+    expect(await textOf('\x1b]0;never closed\nnext line\n')).toContain('\nnext line');
+  });
+
+  it('redacts credentials, OpenRig\'s own tokens included, also when colour splits them', async () => {
+    expect(await textOf('token orapp_abcdef123456 end')).not.toContain('abcdef');
+    expect(await textOf('app=orapp_abcdef123456')).toBe('app=[redacted]');
+    expect(await textOf('Authorization: Bearer abc')).toBe('Authorization: Bearer [redacted]');
+    expect(await textOf('orapp_\x1b[1mabcdef123456')).toBe('[redacted]');
+  });
+
+  it('writes the home as ~', async () => {
+    expect(await textOf('read /srv/me/.openrig/x', '/srv/me')).toBe('read ~/.openrig/x');
+  });
+
+  it('says missing without a file, and nothing for an empty one', async () => {
+    expect(await read()).toEqual({ error: 'missing' });
+    expect(await read('')).toEqual({ text: '' });
+  });
+
+  it('leaves out an unbroken run too long to be searched for secrets in good time', async () => {
+    expect(await textOf(`before ${'x'.repeat(3000)} after`)).toBe('before … after');
+  });
+
+  it('reads the end only: a line cut at its start is dropped, unless it is the only one', async () => {
+    const max = 256 * 1024;
+    const one = await textOf('x'.repeat(300 * 1024) + '\n');
+    expect(one.length).toBeGreaterThan(0);
+    expect(Buffer.byteLength(one)).toBeLessThanOrEqual(max);
+    expect(await textOf(`${'x'.repeat(300 * 1024)}\nlast\n`)).toBe('last');
+    // The cut falls inside a two-byte character.
+    const cut = await textOf('é '.repeat(100 * 1024) + 'ab');
+    expect(cut).not.toContain('�');
+    expect(cut.endsWith('é ab')).toBe(true);
+    expect(Buffer.byteLength(cut)).toBeLessThanOrEqual(max);
   });
 });
