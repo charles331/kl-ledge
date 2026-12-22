@@ -101,6 +101,12 @@ describe('#164 the map: the open tasks', () => {
     expect(m.tasks[0]!.title.length).toBeLessThanOrEqual(300);
   });
 
+  it('OpenRig\'s notice that a team is up is no task of its agents; another row it writes is', async () => {
+    const rows = [row('qitem-roster-ready-0123456789abcdef0123', 'daemon@kernel', BACK, 'pending', '19:00', { tags: ['roster-ready', 'rig:rig1'] }), row('qitem-1', 'daemon@kernel', BACK, 'pending', '19:00', { tags: ['seat-move-work'] }),
+      row('q1', LEAD, BACK, 'pending', '19:00', { tags: ['roster-ready'] })];
+    expect((await read(setup({ rows }))).tasks.map(x => x.id)).toEqual(['qitem-1', 'q1']);
+  });
+
   it('a card when the board has one; a sweep or a notice without a card is listed all the same', async () => {
     const rows = [row('q1', LEAD, BACK, 'pending', '19:00'), row('qitem-recovery-1', LEAD, BACK, 'in-progress', '10:00'), row('n1', LEAD, PERSON, 'pending', '19:00', { humanIntent: 'update' })];
     const m = await read(setup({ rows, cardOf: id => (id === 'q1' ? 'root' : undefined) }));

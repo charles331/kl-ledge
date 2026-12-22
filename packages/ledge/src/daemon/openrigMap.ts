@@ -48,6 +48,8 @@ function within<T, L>(ms: number, work: Promise<T>, late: L): Promise<T | L> {
 }
 const time = (v: unknown): number | undefined => { const at = Date.parse(str(v) ?? ''); return Number.isNaN(at) ? undefined : at; };
 const idOf = (r: Json): string => str(r.qitemId)!;
+/** OpenRig's notice to each seat that its team is up: « there's nothing to do for this row », and it may stay open for good. */
+const isRosterNotice = (r: Json): boolean => idOf(r).startsWith('qitem-roster-ready-');
 const toPerson = (r: Json): boolean => isPerson(str(r.destinationSession) ?? '') || !!str(r.humanIntent);
 /** A task its agent has taken, on hold or not. */
 const taken = (r: Json): boolean => str(r.state) === 'in-progress' || !!str(r.claimedAt);
@@ -175,7 +177,7 @@ export function createMap(deps: MapDeps): MapService {
       Promise.all(st.rigs.map(linksOf)), q.list('/api/queue/list?state=pending,in-progress,blocked', TASKS_MAX), st.rigs.length ? Promise.all(seatless.map(neverRan)).then(all => all.every(Boolean)) : noTeam()
     ]);
     if (!rows || !sure) return { error: 'unreachable' };
-    const open = rows.filter(r => str(r.qitemId));
+    const open = rows.filter(r => str(r.qitemId) && !isRosterNotice(r));
 
     // One small read per task, once until it moves again. What is not read in time has the task's own date, and comes at a next read.
     let over = false;
