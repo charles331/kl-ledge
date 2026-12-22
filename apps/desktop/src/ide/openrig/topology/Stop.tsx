@@ -22,17 +22,22 @@ function Body(p: Props): JSX.Element {
   const coordinator = p.coordinator === seat.seat ? null : p.coordinator;
   const others = p.others.filter(o => o.seat !== seat.seat && o.seat !== coordinator);
   const ask = useSeatAsk(p);
-  const [picked, setWay] = useState<'coordinator' | 'other' | 'leave' | null>(null);
+  // Settled as the window opens: a seat lost later greys the stop, and « Les laisser » is then the person's to choose.
+  const [way, setWay] = useState<'coordinator' | 'other' | 'leave'>(coordinator ? 'coordinator' : others.length ? 'other' : 'leave');
   const [other, setOther] = useState('');
   const [plan, setPlan] = useState<{ to: string; answer: SeatResult } | null>(null);
   // The map's until OpenRig has listed them for a move.
   const [listed, setTasks] = useState<readonly SeatTask[] | null>(null);
   const tasks: readonly (Pick<SeatTask, 'id' | 'title'> & { skipped?: string | undefined })[] = listed ?? seat.held;
-  // With no coordinator the person says who takes its tasks; there is no one to choose for none.
-  const way = picked ?? (coordinator ? 'coordinator' : others.length && tasks.length ? 'other' : 'leave');
   const [reading, setReading] = useState(false);
+  /** The list was read again since the last stop asked for. */
+  const [again, setAgain] = useState(false);
   const g = useGesture(p, tasks.length);
-  const to = way === 'coordinator' ? coordinator : way === 'other' ? other || null : null;
+  // With no task there is no one to choose, but one may have come since the map was read: the list is read all the same, towards any seat,
+  // and a stop with that list is refused if one comes. As soon as there is one, the person says who takes it.
+  const any = !other && !tasks.length ? others[0]?.seat : undefined;
+  const chosen = others.find(o => o.seat === other)?.seat;
+  const to = way === 'coordinator' ? coordinator : way === 'other' ? chosen ?? any ?? null : null;
 
   // OpenRig does one thing at a time, a list included: a new choice waits for the read in progress, whose answer is then dropped.
   const wanted = useRef<string | null>(null), busy = useRef(false);
@@ -47,7 +52,7 @@ function Body(p: Props): JSX.Element {
       const answer = asked === null ? null : await ask({ kind: 'plan', to: asked });
       if (asked !== null && !answer) { busy.current = false; return; }
       if (wanted.current !== asked) continue;
-      if (asked !== null && answer) { setPlan({ to: asked, answer }); if (answer.ok && answer.tasks) setTasks(answer.tasks); }
+      if (asked !== null && answer) { setPlan({ to: asked, answer }); if (answer.ok && answer.tasks) { setTasks(answer.tasks); setAgain(true); } }
       break;
     }
     busy.current = false;
@@ -59,7 +64,8 @@ function Body(p: Props): JSX.Element {
   useEffect(() => { if (!adopted) void latest.current(to); }, [to, adopted]);
 
   const stop = async () => {
-    const a = await g.go({ kind: 'stop', tasks: to === null ? 'leave' : { to, plan: plan!.answer.plan! } });
+    setAgain(false);
+    const a = await g.go({ kind: 'stop', tasks: way === 'leave' ? 'leave' : { to: to!, plan: plan!.answer.plan! } });
     if (a && !a.ok && a.stopped !== true && !a.error && (a.tasks?.length || !UNTRIED.includes(a.reason))) void latest.current(to);
   };
   const planned = plan && plan.to === to && plan.answer.ok && plan.answer.plan !== undefined && !plan.answer.tasks?.some(x => x.skipped !== undefined);
@@ -76,7 +82,7 @@ function Body(p: Props): JSX.Element {
         <fieldset className="topo-os" disabled={still} aria-label={s.who}>
           <Choice name="topo-tasks" checked={way === 'coordinator'} disabled={!coordinator} title={s.coordinator} note={coordinator ? s.coordinatorNote : s.noCoordinator} onChoose={() => setWay('coordinator')} />
           <Choice name="topo-tasks" checked={way === 'other'} disabled={!others.length} title={s.other} note={others.length ? undefined : s.noOther} onChoose={() => setWay('other')}>
-            {way === 'other' && <select aria-label={s.pick} value={other} onChange={e => setOther(e.target.value)}>
+            {way === 'other' && <select aria-label={s.pick} value={chosen ?? ''} onChange={e => setOther(e.target.value)}>
               <option value="" disabled>{s.choose}</option>
               {others.map(o => <option key={o.seat} value={o.seat}>{o.name} · {rigOf(o.seat)}</option>)}
             </select>}
@@ -87,7 +93,7 @@ function Body(p: Props): JSX.Element {
         {adopted && <p className="topo-why">{c.said.adopted}</p>}
         {reading && !g.running && <p role="status">{s.reading}</p>}
       </>}
-      <GestureFoot p={p} g={g} also={g.said?.relist && plan?.answer.ok ? c.said.listed : undefined}
+      <GestureFoot p={p} g={g} also={g.said?.relist && again ? c.said.listed : undefined}
         more={failure && !over && <p>{failure.lines.join(' ')} <button type="button" className="topo-link" onClick={() => void read(to)}>{page.infra.retry}</button></p>}
         action={<Button className="topo-stop" disabled={still || reading || (way !== 'leave' && !planned)} onClick={() => void stop()}>{s.go}</Button>} />
     </SeatDialog>

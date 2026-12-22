@@ -285,6 +285,11 @@ describe('modèle', () => {
     await userEvent.click(btn('Ouvrir son terminal'));
     expect(m.onTerminal).toHaveBeenCalledTimes(1);
   });
+  it('a new conversation is said though it waits in its terminal: the window had promised to keep it', async () => {
+    const m = await now();
+    await m.f.answer({ ok: false, reason: 'attention', conversation: 'new' });
+    expect(within(dialog()).getByRole('alert')).toHaveTextContent('Dev back attend quelqu’un dans son terminal. Le nouveau modèle est enregistré. Dev back est reparti sur une nouvelle conversation.');
+  });
   it('no snapshot: nothing was stopped, and it can be tried again', async () => {
     const m = await now();
     await m.f.answer({ ok: false, reason: 'no_snapshot', stopped: false });
@@ -415,18 +420,81 @@ describe('arrêter', () => {
     await userEvent.click(btn('Arrêter le siège'));
     expect(n.f.asks()).toEqual([{ kind: 'stop', tasks: 'leave' }]);
   });
-  it('no coordinator and no task: it can be stopped at once', async () => {
-    const m = mount('stop', { coordinator: null, seat: back({ held: [] }) });
-    expect(dialog()).toHaveTextContent('Il ne tient aucune tâche.');
-    await userEvent.click(btn('Arrêter le siège'));
-    expect(m.f.asks()).toEqual([{ kind: 'stop', tasks: 'leave' }]);
-    cleanup();
-    // One the map reads while the window is open: shown, and where it goes is asked again.
-    const n = mount('stop', { coordinator: null, seat: back({ held: [] }) });
-    n.again({ seat: back() });
-    expect(items()).toEqual(['Câbler le protocole', 'Lire la supervision']);
-    expect(radio(/^Les confier à un siège précis/)).toBeChecked();
-    expect(btn('Arrêter le siège')).toBeDisabled();
+  describe('no coordinator and no task', () => {
+    const none: Opts = { coordinator: null, seat: back({ held: [] }) };
+    it('its list is read towards the first other seat, and the stop goes with that list, not with « les laisser »', async () => {
+      const m = mount('stop', none);
+      expect(m.f.asks()).toEqual([{ kind: 'plan', to: FRONT }]);
+      expect(btn('Arrêter le siège')).toBeDisabled();
+      expect(radio(/^Les laisser à ce siège/)).not.toBeChecked();
+      await m.f.answer({ ok: true, plan: 'p', tasks: [] });
+      expect(dialog()).toHaveTextContent('Il ne tient aucune tâche.');
+      await userEvent.click(btn('Arrêter le siège'));
+      expect(m.f.asks().at(-1)).toEqual({ kind: 'stop', tasks: { to: FRONT, plan: 'p' } });
+      await m.f.answer({ ok: true, stopped: true, tasks: [] });
+      expect(m.onClose).toHaveBeenCalledTimes(1);
+    });
+    it('a task the map had not seen is listed, and who takes it is asked', async () => {
+      const m = mount('stop', none);
+      await m.f.answer({ ok: true, plan: 'p', tasks: [TASKS[0]!] });
+      expect(items()).toEqual(['Câbler le protocole']);
+      expect(btn('Arrêter le siège')).toBeDisabled();
+      expect(screen.getByRole('combobox')).toHaveDisplayValue('Choisir un siège…');
+      expect(radio(/^Les laisser à ce siège/)).not.toBeChecked();
+      await userEvent.selectOptions(screen.getByRole('combobox'), FRONT);
+      await m.f.answer({ ok: true, plan: 'p2', tasks: [TASKS[0]!] });
+      await userEvent.click(btn('Arrêter le siège'));
+      expect(m.f.asks().at(-1)).toEqual({ kind: 'stop', tasks: { to: FRONT, plan: 'p2' } });
+    });
+    it('a task come before the click: nothing stops, it is shown, and who takes it is asked', async () => {
+      const m = mount('stop', none);
+      await m.f.answer({ ok: true, plan: 'p', tasks: [] });
+      await userEvent.click(btn('Arrêter le siège'));
+      await m.f.answer({ ok: false, reason: 'changed', stopped: false });
+      expect(m.f.asks().at(-1)).toEqual({ kind: 'plan', to: FRONT });
+      await m.f.answer({ ok: true, plan: 'p2', tasks: [TASKS[1]!] });
+      expect(items()).toEqual(['Lire la supervision']);
+      expect(within(dialog()).getByRole('alert')).toHaveTextContent('Sa liste de tâches a changé : rien n’a bougé. Dev back tourne toujours. La voici à jour.');
+      expect(btn('Arrêter le siège')).toBeDisabled();
+    });
+    it('no other seat runs: left as it is, and nothing is said of tasks', async () => {
+      const m = mount('stop', { ...none, others: [] });
+      expect(radio(/^Les laisser à ce siège/)).toBeChecked();
+      await userEvent.click(btn('Arrêter le siège'));
+      expect(m.f.asks()).toEqual([{ kind: 'stop', tasks: 'leave' }]);
+      await m.f.answer({ ok: true, stopped: true });
+      expect(m.onClose).toHaveBeenCalledTimes(1);
+      expect(within(dialog()).queryByRole('status')).toBeNull();
+    });
+  });
+  it('who was to take the tasks stops meanwhile: the stop is greyed until the person chooses, never « les laisser » by itself', async () => {
+    const lost = () => { expect(btn('Arrêter le siège')).toBeDisabled(); expect(radio(/^Les laisser à ce siège/)).not.toBeChecked(); };
+    for (const held of [TASKS, []]) {
+      const seat = back({ held }), plan = { ok: true, plan: 'p', tasks: held };
+      // The coordinator, others or not.
+      for (const left of [others, []]) {
+        const m = await opened({ seat }, plan);
+        m.again({ coordinator: null, others: left });
+        lost();
+        await userEvent.click(radio(/^Les laisser à ce siège/));
+        await userEvent.click(btn('Arrêter le siège'));
+        expect(m.f.asks().at(-1)).toEqual({ kind: 'stop', tasks: 'leave' });
+        cleanup();
+      }
+      // The seat chosen, others or not.
+      for (const left of [others.slice(1), []]) {
+        const m = await opened({ seat }, plan);
+        await userEvent.click(radio(/^Les confier à un siège précis/));
+        await userEvent.selectOptions(screen.getByRole('combobox'), FRONT);
+        for (const x of m.f.seatAsks().slice(1)) await m.f.reply(x, { answer: plan });
+        if (btn('Arrêter le siège').hasAttribute('disabled')) await m.f.answer(plan);
+        expect(btn('Arrêter le siège')).toBeEnabled();
+        m.again({ others: left });
+        lost();
+        expect(screen.getByRole('combobox')).toHaveDisplayValue('Choisir un siège…');
+        cleanup();
+      }
+    }
   });
   it('a task that cannot move holds the stop back, and says which', async () => {
     const m = await opened({}, { ok: true, plan: 'p', tasks: [TASKS[0]!, { ...TASKS[1]!, skipped: 'seat_address_conflict' }] });
