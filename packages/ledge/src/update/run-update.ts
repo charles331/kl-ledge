@@ -4,7 +4,7 @@ import type { DaemonInfo, ServerMessage } from '@ledge/protocol';
 import { runFile } from '../tmux.js';
 import { loginShellEnv } from '../shell-path.js';
 import { log } from '../log.js';
-import { tmuxServerAtRisk, SERVICE } from './guard.js';
+import { restartAtRisk, SERVICE } from './guard.js';
 import { NETWORK_VARS } from '../cli/setup.js';
 
 export const PACKAGE = '@paradow/ledge';
@@ -269,7 +269,7 @@ export function realUpdaterDeps(opts: { info: DaemonInfo; save: () => Promise<vo
   const env = async () => npmEnv(process.execPath, { ...process.env, ...(await loginShellEnv()) });
   return {
     info: () => opts.info,
-    atRisk: async () => (opts.ownedLive?.() ?? 0) > 0 || await tmuxServerAtRisk(),
+    atRisk: async () => (opts.ownedLive?.() ?? 0) > 0 || await restartAtRisk(),
     npm: async cmd => {
       const r = await runFile(cmd.file, cmd.args, await env(), { timeoutMs: NPM_TIMEOUT_MS });
       const output = `${r.stdout}\n${r.stderr}`;

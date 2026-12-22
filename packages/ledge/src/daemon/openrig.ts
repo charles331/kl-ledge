@@ -8,6 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { COORDINATOR_ID, COORDINATOR_RIG, COORDINATOR_SEAT, coordinatorSwitchCommands, KERNEL_OPERATOR, KERNEL_RIG, QitemIdSchema, RECEIVER_KEY, RigNameSchema, RIG_ROW_REFRESH_MS, ROLE_FILE_MAX, type RigRow, type RoleDetail, type RoleSummary, rigCommands as planAction, showRigCommand as showCommand, type OpenRigAction, type OpenRigState, type Rig, type RigGraph, type RigGraphSeat, type RigSnapshot, type RigSeatPermission, RIG_SNAPSHOTS_MAX, type RigLink, type RigLaunch, type RigSeat, type RigSpec, roleOf, seatPlan, seatsByRole, composes, launchCommands, RIG_CLOSED_STATES, RIG_QUEUE_CLOSED_MAX, RIG_ROUTING_MAX, type RigRoutingEntry, showRigCommandWithoutPaths } from '@ledge/protocol';
 import { log } from '../log.js';
+import { cleanRigEnv, createDaemonControl, openrigFiles, type DaemonControl } from './openrigService.js';
 import { installCoordinator, ROLE_PATH } from './openrigCoordinator.js';
 import { buildDetail, declaredPlugins, parseSpec, readLibrary, readPlugin, resolveImports, rigMembers, seatCounts, summarize, writeCoordinatorRole, writtenMember, type KnownSeat, type LibraryEntry, type PluginInfo, type RoleIo } from './openrigRoles.js';
 
@@ -143,7 +144,8 @@ export function findRig(env: NodeJS.ProcessEnv, exists: (p: string) => boolean =
  * and to every seat, and the seats' agents would then draw without colour. Its output is uncoloured by `stripAnsi`.
  */
 export function rigEnv(base: NodeJS.ProcessEnv, dir: string): NodeJS.ProcessEnv {
-  return { ...base, PATH: [dir, base.PATH].filter(Boolean).join(delimiter) };
+  // Neither TMUX (OpenRig would drive Ledge's tmux server) nor a proxy (its API on 127.0.0.1 answers 503 through it): #161.
+  return cleanRigEnv(base, dir);
 }
 
 /** Text without its terminal escape sequences (colours, styles, OSC titles and links). */
@@ -172,6 +174,10 @@ export interface OpenRigDeps {
   /** The parsed `daemon.json` of OpenRig's home (`{ pid, port, host, db, startedAt }`, not contractual), for tests; may throw or give anything. */ daemonRecord?: () => Promise<unknown>;
   /** Where a role duplicate is built before `rig specs add` (the system's temp folder), for tests. */ tmpDir?: string;
   /** Waits between two reads of the coordinator's check row, for tests. */ sleep?: (ms: number) => Promise<void>;
+  /** How OpenRig's daemon is started and stopped, outside Ledge's unit (#161). Default: its systemd unit, a scope or setsid;
+   *  with an injected `run` and no `daemon`, `rig daemon start|stop` through `run` (tests never start a real supervisor). */
+  daemon?: DaemonControl;
+  /** The unit's environment file (`OPENRIG_DAEMON_FLAGS`): `~/.ledge/openrig/daemon.env`. */ flagsFile?: string;
 }
 export interface LaunchResult { ok: boolean; plan: boolean; commands: string[]; yaml?: string; seats?: number; output?: string; error?: string; check?: { status: string; errors: string[]; warnings: string[] } }
 
@@ -369,6 +375,12 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   });
   const daemonRecord = deps.daemonRecord ?? (async () => parse(await readFile(join(openrigHome, 'daemon.json'), 'utf8')));
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
+  const daemon: DaemonControl = deps.daemon ?? (deps.run
+    ? { start: flags => run(['daemon', 'start', ...flags], ACTION_MS.start!), stop: () => run(['daemon', 'stop'], ACTION_MS.stop!) }
+    : createDaemonControl({
+      env: deps.env ?? (async () => process.env), findRig, home, openrigHome, flagsFile: deps.flagsFile ?? openrigFiles().flags,
+      running: async () => { const r = await run(['status', '--json'], STATUS_MS); return obj(obj(parse(r.stdout)).daemon).state === 'running'; }
+    }));
   let version: string | undefined, versionAt = 0, last: { at: number; state: OpenRigState } | undefined;
   let reading: Promise<OpenRigState> | undefined, acting = false;
   /** The state last read, kept when an action makes `last` stale (the next read replaces it). */
@@ -473,7 +485,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       let completed = 0;
       for (const args of plan) {
         const verb = args[0] === 'daemon' ? args[1]! : args[0]!;
-        const r = await run(args, ACTION_MS[verb] ?? 120_000);
+        const r = await step(args, ACTION_MS[verb] ?? 120_000);
         if (r.code === null) return { ok: false, commands, error: 'not_installed' };
         output = `${r.stdout}${r.stderr}`.trim().slice(-2000);
         if (r.code !== 0) {
@@ -489,6 +501,18 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       acting = false;
       forget();
     }
+  }
+
+  /**
+   * One command of a plan. OpenRig's daemon is never Ledge's child (#161): `rig daemon start|stop` go through `daemon`, and
+   * `rig start --last` (which would start the daemon itself) runs once `daemon` has started it, as a mere client.
+   */
+  async function step(args: string[], timeoutMs: number): Promise<{ code: number | null; stdout: string; stderr: string }> {
+    if (args[0] === 'daemon' && args[1] === 'start') return daemon.start(args.slice(2));
+    if (args[0] === 'daemon' && args[1] === 'stop') return daemon.stop();
+    if (args[0] === 'start' && !deps.daemon && deps.run) return run(args, timeoutMs);
+    if (args[0] === 'start') { const up = await daemon.start([]); if (up.code !== 0) return up; }
+    return run(args, timeoutMs);
   }
 
   /** What an action may have changed is read again. */
