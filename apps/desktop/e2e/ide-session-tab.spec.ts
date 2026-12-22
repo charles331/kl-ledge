@@ -222,13 +222,17 @@ test('no heading row nor agent footer on Terminal; the bar\'s terminal chip, sub
   const p = pane(page, 'Nova'), b = bar(page, 'Nova');
   await expect(p.locator('.pane-heading')).toHaveCount(0);
   const kids = b.locator('.ide-bar-kids'), browser = b.locator('.ide-bar-browser'), relief = b.locator('.ide-bar-relief'), tm = b.locator('.ide-bar-chip.tm');
-  await expect(kids).toHaveText(/2 subagents/);
+  // On the thread, the live subagents are docked above the reply field (#178), not counted in the bar.
+  await expect(p.locator('.sa-dock')).toBeVisible();
+  await expect(kids).toHaveCount(0);
   await expect(browser.locator('.live-dot')).toBeVisible();
   await expect(relief).toContainText('relief failed');
   await expect(tm).toHaveCount(0);
   await thread(page, 'Nova').focus();
   await page.keyboard.press('Control+Backquote');
   await expect(p.locator('.agent-view')).toBeVisible();
+  // On the agent's screen there is no dock: the bar counts them.
+  await expect(kids).toHaveText(/2 subagents/);
   await expect(p.locator('.pane-heading')).toHaveCount(0);
   await expect(p.locator('.terminal-footer')).toHaveCount(0);
   await expect(tm).toHaveText('wsl');
