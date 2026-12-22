@@ -233,6 +233,16 @@ export function readCheck(output: string): { status: string; errors: string[]; w
   const texts = (v: unknown) => (Array.isArray(v) ? v : []).map(x => (typeof x === 'string' ? x : str(obj(x).message) ?? JSON.stringify(x))).slice(0, 30);
   return { status, errors: texts(j.errors), warnings: texts(j.warnings) };
 }
+/** The JSON of `rig up --plan` as the fronts can read it whole: what `readCheck` takes is left out of one too long to pass on, its steps
+ *  keep their name and their end. Undefined when it is no plan. */
+function shortPlan(stdout: string): string | undefined {
+  const j = obj(parse(stdout.trim())), status = str(j.status);
+  if (!status) return undefined;
+  const stages = (Array.isArray(j.stages) ? j.stages : []).map(obj).map(s => ({ stage: str(s.stage) ?? '', status: str(s.status) ?? '' }));
+  return JSON.stringify({ status, stages });
+}
+/** What is passed on of a command's output, at most: its end says how it ended. */
+const OUTPUT_MAX = 4000;
 export interface ActResult { ok: boolean; commands: string[]; output?: string; error?: string; completed?: number;
   /** On a coordinator switch: the check that followed it (`OpenRigDone.check`). */ check?: { ok: boolean; failed?: CheckStep; step?: number } }
 type CheckStep = 'coordinator' | 'receiver' | 'kernel' | 'round_trip';
@@ -829,7 +839,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       const shown = commands.map(showCommand);
       // The file as it is when `rig` is about to read it: what was prepared above took a few `rig` commands.
       if (await files.read(spec.path).catch(() => null) !== text) return refuse('spec_changed');
-      let output = '';
+      let output = '', check: LaunchResult['check'];
       for (const args of commands) {
         const r = await run(args, limit);
         if (!plan && args[0] === 'up' && r.code !== null) {
@@ -855,15 +865,17 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
           if (!none) { undo = undefined; if (made) await mark(made); }
         }
         if (r.code === null) return { ok: false, plan, commands: shown, yaml, seats, error: 'not_installed' };
-        output = `${r.stdout}${r.stderr}`.trim().slice(-4000);
+        const whole = `${r.stdout}${r.stderr}`.trim(), up = plan && args[0] === 'up';
+        // Read before the cut: a plan gives its status first, and lists each seat's warnings twice after it.
+        if (up) check = readCheck(r.stdout.trim());
+        output = (up && whole.length > OUTPUT_MAX ? shortPlan(r.stdout) : undefined) ?? whole.slice(-OUTPUT_MAX);
         if (r.code !== 0) {
           const error = !plan && args[0] === 'up' && stillGoing(r) ? 'launch_slow' : failure(r);
           log(`openrig: ${showCommand(args)} failed: ${error}`);
-          return { ok: false, plan, commands: shown, yaml, seats, output, error };
+          return { ok: false, plan, commands: shown, yaml, seats, output, error, ...(check ? { check } : {}) };
         }
       }
       log(`openrig: ${shown.join(' && ')}`);
-      const check = plan ? readCheck(output) : undefined;
       return { ok: true, plan, commands: shown, yaml, seats, ...(output ? { output } : {}), ...(check ? { check } : {}) };
     } finally {
       await undo?.().catch(e => log(`openrig: the files of ${l.name} could not be put back: ${(e as Error).message}`));

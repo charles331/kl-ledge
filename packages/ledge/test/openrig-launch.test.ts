@@ -125,6 +125,39 @@ describe('a check', () => {
   });
 });
 
+describe('what a check concluded', () => {
+  // As `rig up --plan --json` prints it: one line, the status before the stages, whose detail repeats each error and each warning.
+  const plan = (status: string, errors: string[], warnings: string[]) => JSON.stringify({ runId: '01M', status, stages: [
+    { stage: 'resolve_spec', status: 'ok', detail: { specName: 'team', specVersion: '0.2' } }, { stage: 'preflight', status: errors.length ? 'blocked' : 'ok', detail: { errors, warnings } }], errors, warnings });
+  const seats = Array.from({ length: 15 }, (_, i) => `dev.build-${i + 1}`);
+  const checked = async (up: Said) => {
+    const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team'));
+    return bench({ specs: { a: { name: 'team', path } }, up }).rig.launch(launch({ specId: 'a', plan: true }));
+  };
+  it('is read whole for a team of 15 seats, however long its warnings', async () => {
+    const warnings = seats.flatMap(s => [`${s}: permission_policy absent; launch_posture=floor`, `${s}: the working folder /home/me/Workspace/a-long-project-name/packages/one is not registered as a project`]);
+    const stdout = plan('planned', [], warnings);
+    expect(stdout.length).toBeGreaterThan(4000);
+    const r = await checked({ code: 0, stdout, stderr: 'a notice\n' });
+    expect(r).toMatchObject({ ok: true, check: { status: 'planned', errors: [] } });
+    // What is passed on still reads as a whole, with its stages.
+    expect(JSON.parse(r.output!)).toEqual({ status: 'planned', stages: [{ stage: 'resolve_spec', status: 'ok' }, { stage: 'preflight', status: 'ok' }] });
+  });
+  it('a refusal too, with its errors, though `rig` ends on an error code', async () => {
+    const errors = seats.map(s => `${s}: agent_ref resolution failed: no agent.yaml found in /home/me/Workspace/a-long-project-name/openrig/agents/builder`);
+    const r = await checked({ code: 1, stdout: plan('failed', errors, []) });
+    expect(r).toMatchObject({ ok: false, check: { status: 'failed', errors } });
+    expect(JSON.parse(r.output!)).toMatchObject({ status: 'failed' });
+  });
+  it('a short one is passed on as printed; no JSON is no conclusion', async () => {
+    const stdout = plan('planned', [], []);
+    expect((await checked({ code: 0, stdout })).output).toBe(stdout);
+    const r = await checked({ code: 0, stdout: 'x'.repeat(5000) });
+    expect(r.check).toBeUndefined();
+    expect(r.output).toHaveLength(4000);
+  });
+});
+
 describe('a team of that name', () => {
   it('is refused by the daemon, running or stopped, checked before or not, and before anything is written', async () => {
     const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team'));
