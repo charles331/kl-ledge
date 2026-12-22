@@ -50,7 +50,7 @@
 **Files:** Modify `packages/ledge/src/daemon/openrigRequests.ts`, `packages/ledge/assets/openrig/coordinator/agents/coordinator/guidance/role.md`, `openrig/CULTURE.md`; Test `packages/ledge/test/server-openrig-board.test.ts` and new `packages/ledge/test/openrig-requests.test.ts`.
 
 **Interfaces — Produces:**
-- `missionIdOf(text: string, requestId: string): string` → `ledge-<slug>-<suffix>`; slug: first line, accents removed, lower case, runs of other characters to `-`, at most 40 characters, no trailing `-`; suffix: first 8 letters or digits of the request id, lower case. Empty slug: `ledge-<suffix>`.
+- `missionIdOf(text: string, requestId: string): string` → `ledge-<slug>-<suffix>`; slug: first line, accents removed, lower case, runs of other characters to `-`, at most 40 characters, no trailing `-`; suffix: first 8 letters or digits of the request id, lower case, a leading `qitem-` or `qitem-ledge-req-` skipped. Empty slug: `ledge-<suffix>`.
 - `missionLine(mission: string): string` (French, one line), replacing `MISSION_TO_CHOOSE`, exactly:
   ``Mission : <id> — garde-la sur toute ligne créée pour cette demande, questions à la personne comprises (`rig queue create … --mission <id>`) ; pour découper le travail, ajoute `--slice <partie>` ; ne remplace pas les étiquettes d'une ligne que tu transmets.``
 - `requestBody(m, mission: string): string` always ends with `missionLine(mission)`.

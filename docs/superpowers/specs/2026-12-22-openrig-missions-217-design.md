@@ -1,6 +1,6 @@
 # Missions OpenRig : suivre une demande jusqu'au bout (#217)
 
-État : à valider par l'utilisateur. Rien n'est codé.
+État : validée par l’utilisateur le 2026-12-22
 Maquette : `docs/mockups/ledge-missions-answer.html` (artefact « Ledge · Missions, répondre dans le panneau »). Elle complète l'issue #217 et l'emporte sur ses deux premières maquettes.
 
 ## Pourquoi
