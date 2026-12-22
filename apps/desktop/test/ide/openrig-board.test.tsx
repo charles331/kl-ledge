@@ -394,9 +394,11 @@ describe('a task without a mission (#217)', () => {
 
 describe('the mission panel (#217; docs/mockups/ledge-missions-answer.html)', () => {
   type Detail = Partial<Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>;
-  /** Local times, so the clock the panel shows does not depend on the machine's zone. */
-  const at = (h: number, min: number, daysAgo = 0) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); d.setHours(h, min, 0, 0); return d.toISOString(); };
-  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 11, 22, 10, 6)); });
+  /** The panel's own « now », in local time so that the clock it shows does not depend on the machine's zone. The rows below are dated from
+   *  it and not from the real day: they are built before the tests set the clock. */
+  const NOW = new Date(2026, 11, 22, 10, 6);
+  const at = (h: number, min: number, daysAgo = 0) => { const d = new Date(NOW); d.setDate(d.getDate() - daysAgo); d.setHours(h, min, 0, 0); return d.toISOString(); };
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
   afterEach(() => { vi.useRealTimers(); });
   const MISSION = (o: Partial<BoardCard> = {}) => card('m1', { title: 'Export CSV des rapports', mission: 'ledge-export', lead: 'pilot-lead@ledge-dev', row: 'qitem-run', holder: { seat: 'dev-front@ledge-dev', activity: 'running', step: 'dev.front' }, ...o });
   const TASKS: NonNullable<Detail['tasks']> = [
