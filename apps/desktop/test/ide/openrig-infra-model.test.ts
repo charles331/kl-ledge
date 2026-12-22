@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { fr } from '../../src/i18n/fr';
 import type { BoardView } from '@ledge/fleet/openrigBoard';
 import { COORDINATOR_SEAT, type BoardCard, type InfraFinding, type OpenRigInfra, type OpenRigState, type Rig } from '@ledge/protocol';
-import { cardsOf, dotOf, healthCounts, isStopped, orderOf, pointsOf, tonesOf, type InfraInput, type Tone } from '../../src/ide/openrig/infra/model';
+import { cardsOf, dotOf, healthCounts, isStopped, orderOf, pointsOf, reportText, tonesOf, type InfraInput, type Tone } from '../../src/ide/openrig/infra/model';
 
 const rig = (name: string, status = 'running'): Rig => ({ id: name, name, status, lifecycleState: status, seats: 1, running: status === 'running' ? 1 : 0, attention: 0, uptime: null, snapshot: null, nodes: [] });
 const state = (o: Partial<OpenRigState> = {}): OpenRigState => ({
@@ -20,6 +21,62 @@ const STOPPED = state({ daemon: { state: 'stopped' }, rigs: [] });
 const tone = (o: Partial<InfraInput>) => tonesOf(input(o));
 const noOk = (o: Partial<InfraInput>) => expect(Object.values(tone(o))).not.toContain('ok');
 const CALM = ['supervision', 'daemon', 'coordinator', 'gateway', 'tmux', 'machines', 'health', 'usage'];
+
+const copy = { ...fr.ide.openrigPage.infra.report.lines, when: () => 'à 10:00' };
+const report = (o: Partial<InfraInput & { ledge: string }> = {}) => reportText({ ...input(), ledge: '0.83.1', ...o }, copy).split('\n');
+const seats = (name: string, running: number): Rig => ({ ...rig(name), seats: running, running });
+
+describe('reportText', () => {
+  const rigs = [seats('ledge', 1), seats('one', 5), seats('two', 3), seats('three', 1)];
+  it('gives the mockup’s lines', () => {
+    expect(report({ state: state({ rigs }) })).toEqual([
+      'Ledge 0.83.1 · OpenRig 0.8.3 · Node 24.15',
+      'Machine : inconnu, systemd utilisateur',
+      'Supervision : openrig-daemon.service',
+      'Coordinateur : prêt · Passerelle : branchée',
+      'Rigs : 3 en marche, 9 sièges',
+      'Santé : rien à signaler'
+    ]);
+  });
+  it('carries no name, path, token, title, message or summary', () => {
+    const bad = 'SECRET /home/x orapp_x';
+    const marked: Rig = { ...rig(bad), nodes: [{ logicalId: bad, session: bad, runtime: 'claude-code', model: bad, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 1 }] };
+    for (const error of [undefined, 'offline', 'failed'] as const) {
+      const text = report({
+        ledge: bad, ...(error ? { error } : {}),
+        state: { ...state({ rigs: [marked, rig('ledge-SECRET')], receiver: bad, version: bad, coordinator: { state: 'ready', model: bad } }), daemon: { state: 'running', message: bad }, specPath: bad } as OpenRigState,
+        infra: infra({ at: bad, daemon: { state: 'ready', node: bad }, failed: [bad], health: { findings: [finding({ id: bad, detector: bad, summary: bad, seat: bad, rig: bad }), finding({ detector: 'context.pressure', summary: bad, status: 'indeterminate' })], stuckOpen: 1 }, usage: { hours: 24, seats: [{ seat: bad, tokens: 1 }], unknown: 0 } }),
+        board: board({ gate: { state: 'ready', isDefault: true, appAnswers: true, message: bad } as BoardView['gate'], cards: [card({ kind: 'stalled', title: bad, holder: { seat: bad } })] })
+      }).join('\n');
+      expect(text).not.toMatch(/SECRET|\/home\/x|orapp_x/);
+    }
+  });
+  it('what is unknown reads « inconnu », never a healthy default', () => {
+    expect(report({ ledge: '', state: null, infra: null, board: null })).toEqual([
+      'Ledge inconnu · OpenRig inconnu · Node inconnu',
+      'Machine : inconnu',
+      'Supervision : inconnu',
+      'Coordinateur : inconnu · Passerelle : inconnu',
+      'Rigs : inconnu',
+      'Santé : inconnue'
+    ]);
+    expect(report({ error: 'failed' })).toContain('Santé : inconnue');
+    expect(report({ board: null }).at(-1)).toBe('Santé : inconnue');
+    expect(report({ infra: infra({ tmux: { state: 'ok', sessions: 9, inLedge: null } }) })[2]).toBe('Supervision : openrig-daemon.service · tmux des sièges : inconnu');
+  });
+  it('says what is wrong: the seats’ tmux in Ledge, remarks by detector id, a stopped OpenRig', () => {
+    expect(report({ infra: infra({ tmux: { state: 'ok', sessions: 9, inLedge: true } }) })[2]).toBe('Supervision : openrig-daemon.service · tmux des sièges : dépend de Ledge');
+    expect(report({ infra: infra({ health: { findings: [finding(), finding({ id: 'g' }), finding({ id: 'h', detector: 'governance.stale-directive', status: 'indeterminate' })], stuckOpen: 1 } }) }).at(-1))
+      .toBe('Santé : 2 remarques (context.pressure), 1 à vérifier (governance.stale-directive), 1 siège bloqué');
+    const stopped = report({ state: STOPPED });
+    expect(stopped[2]).toBe('Supervision : OpenRig arrêté');
+    expect(stopped.slice(3)).toEqual(['Coordinateur : arrêté · Passerelle : en attente', 'Rigs : inconnu', 'Santé : inconnue']);
+  });
+  it('dates a reading that is not current', () => {
+    expect(report({ error: 'offline', board: null }).at(-1)).toBe('Machine hors ligne : dernière lecture à 10:00');
+    expect(report({ old: true }).at(-1)).toBe('Dernière lecture : à 10:00');
+  });
+});
 
 describe('tonesOf', () => {
   it('nothing read is never ok', () => noOk({ state: null, infra: null, board: null }));

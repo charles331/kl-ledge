@@ -12,7 +12,7 @@ import { GateCard } from '../missions/GateCard';
 import { seatName } from '../missions/model';
 import { DAEMON, isAbout, prefAction, saveDaemonPrefs, type DaemonPrefs, type PowerTarget } from '../prefs';
 import { BackConfirm, runtimeName, SwitchCard, switchOffer } from '../sections/Coordination';
-import { healthCounts, isStopped, partFailed, readingOf, stalledCards, wakeCards, type CardId, type InfraInput, type Tone } from './model';
+import { coordinatorSays, healthCounts, isStopped, partFailed, readingOf, stalledCards, wakeCards, type CardId, type InfraInput, type Tone } from './model';
 import { nodeOf, supervisionLines, tokensOf, upFor, useWhen } from './text';
 
 /** What every card reads: the screen's input, its tones, and how to act on the machine. */
@@ -167,7 +167,7 @@ export function CoordinatorCard(p: CardsProps): JSX.Element {
   }
   const { mode, rig } = coordinationOf(state);
   const kernel = kernelRig(state), left = up && kernelLeft(state) !== undefined;
-  const reported = mode === 'coordinator' ? state.coordinator?.state ?? (rig && isRunning(rig) ? 'ready' : 'stopped') : mode === 'kernel' ? state.kernel.state : 'unknown';
+  const reported = coordinatorSays(state);
   const pill = stopped ? k.stopped : !up ? c.unknown : reported === 'ready' ? k.ready : reported === 'starting' ? c.starting : reported === 'unknown' ? c.unknown : k.stopped;
   const running = mode === 'coordinator' && ((rig !== undefined && isRunning(rig)) || reported === 'ready');
   const seat = rig?.nodes[0], runtime = state.coordinator?.runtime ?? seat?.runtime, model = state.coordinator?.model ?? seat?.model;

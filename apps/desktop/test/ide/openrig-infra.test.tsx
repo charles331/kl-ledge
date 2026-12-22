@@ -7,6 +7,7 @@ import { COORDINATOR_SEAT, type BoardCard, type ClientMessage, type HumanAsk, ty
 import { LangProvider } from '../../src/i18n/lang';
 import { OpenRigRail } from '../../src/ide/openrig/OpenRigRail';
 import { OpenRigView } from '../../src/ide/openrig/OpenRigView';
+import type { RigOutputEntry } from '../../src/openrig/rigOutput';
 import { saveDaemonPrefs } from '../../src/ide/openrig/prefs';
 import { TabPlaceContext } from '../../src/workspace/tabPlace';
 
@@ -32,6 +33,8 @@ function fake() {
     asked: () => sent.filter(m => m.type === 'openrig.infra').length,
     acts: () => sent.filter(m => m.type === 'openrig.act').map(m => (m as { action: unknown }).action),
     gateDone: (o: { ok: boolean; failed?: 'restart'; error?: string }) => emit({ type: 'openrig.gate.setupDone', requestId: last('openrig.gate.setup')!.requestId, machineId: 'local', ...o } as ServerMessage),
+    log: (o: { text?: string; error?: string }, id = 'local') => emit({ type: 'openrig.logText', requestId: last('openrig.log', id)!.requestId, machineId: id, ...o }),
+    logs: () => sent.filter(m => m.type === 'openrig.log').length,
     finished: () => emit({ type: 'openrig.done', requestId: last('openrig.act')!.requestId, ok: true, commands: [] } as ServerMessage),
     done: (error: string) => emit({ type: 'openrig.done', requestId: last('openrig.act')!.requestId, ok: false, commands: [], error } as ServerMessage)
   };
@@ -55,14 +58,14 @@ const LEDGE = fakeSession('coord', { name: 'Ledge', machineId: 'local', rig: { s
 const wake: BoardCard = { id: 'w', column: 'waiting', kind: 'held', since: AT, title: 't', asks: [], updates: 0, waitsOn: { kind: 'wake', text: '', at: new Date(2026, 11, 22, 15, 45).toISOString() }, holder: { seat: 'qa@story' } };
 const stalled: BoardCard = { id: 's', column: 'waiting', kind: 'stalled', since: AT, title: 't', asks: [], updates: 0, holder: { seat: 'dev-back@ledge-dev' } };
 
-type Opts = { machines?: MachineState[]; asks?: HumanAsk[]; sessions?: Session[]; visible?: boolean; lang?: 'fr' | 'en'; container?: HTMLElement };
+type Opts = { output?: RigOutputEntry[]; machine?: string; machines?: MachineState[]; asks?: HumanAsk[]; sessions?: Session[]; visible?: boolean; lang?: 'fr' | 'en'; container?: HTMLElement };
 function mount(o: Opts = {}, f = fake()) {
   const dispatch = vi.fn(), onTab = vi.fn();
   const tree = (over: Opts = {}) => {
     const p = { ...o, ...over };
     return <LangProvider lang={p.lang ?? 'fr'}><TabPlaceContext.Provider value={{ key: 'k', group: 'g', visible: p.visible ?? true, active: true }}>
-      <OpenRigView client={f.client} machines={p.machines ?? [machine('local', 'Laptop'), machine('pc', 'PC du bureau', false)]} machine="local" section="infrastructure"
-        sessions={p.sessions ?? [DEV_BACK, LEDGE]} asks={p.asks ?? []} output={[]} dispatch={dispatch} onTab={onTab} onLaunch={vi.fn()} />
+      <OpenRigView client={f.client} machines={p.machines ?? [machine('local', 'Laptop'), machine('pc', 'PC du bureau', false)]} machine={p.machine ?? 'local'} section="infrastructure"
+        sessions={p.sessions ?? [DEV_BACK, LEDGE]} asks={p.asks ?? []} output={p.output ?? []} dispatch={dispatch} onTab={onTab} onLaunch={vi.fn()} />
     </TabPlaceContext.Provider></LangProvider>;
   };
   const r = render(tree(), o.container ? { container: o.container } : undefined);
@@ -94,8 +97,8 @@ describe('calme', () => {
     expect(card('Usage, 24 heures')).toHaveTextContent('En jetons. 4 sièges sans mesure.');
     for (const c of ['Supervision', 'Daemon', 'Coordinateur', 'Passerelle', 'tmux', 'Santé']) expect(pill(c)).toHaveClass('ok');
     expect(screen.queryByText(/à régler/)).toBeNull();
-    // The next task's: not drawn as dead buttons.
-    expect(screen.queryByRole('button', { name: /Journal|rapport/ })).toBeNull();
+    expect(btn('Journal')).toBeEnabled();
+    expect(btn('Copier le rapport')).toBeEnabled();
   });
   it('usage: each seat, its share of the most used one and its tokens', () => {
     calm();
@@ -444,6 +447,135 @@ describe('absent, ancien, and what could not be read', () => {
     expect(pill('Supervision')).toHaveClass('quiet');
     expect(card('Usage, 24 heures')).toHaveTextContent('Lecture…');
     expect(screen.queryByText(/pas pu lire/)).toBeNull();
+  });
+});
+
+describe('retry with a live connection', () => {
+  it('a read that answers « offline » on a ready machine does not reconnect it', async () => {
+    const retry = vi.fn(), f = fake();
+    Object.assign(f.client, { fleet: { retry, subscribe: () => () => {}, machines: () => [machine('local', 'Laptop')] } });
+    mount({}, f); f.state(state()); f.infra({ error: 'offline' });
+    await userEvent.click(btn('Réessayer'));
+    expect(retry).not.toHaveBeenCalled();
+  });
+});
+
+const behind = () => { const heard = vi.fn(); const on = (e: KeyboardEvent) => heard(e.key); window.addEventListener('keydown', on); return { heard, off: () => window.removeEventListener('keydown', on) }; };
+function clip() {
+  const user = userEvent.setup();
+  return { user, write: vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined) };
+}
+const dialog = () => screen.getByRole('dialog');
+const shownText = () => dialog().querySelector('pre')!.textContent;
+const entry = (seq: number, machineId: string, command: string): RigOutputEntry => ({ seq, at: new Date(2026, 11, 22, 14, 2).getTime(), machine: machineId, commands: [command], ok: true, result: 'fait' });
+
+describe('journal', () => {
+  it('opens on OpenRig’s log, as text, at its end; « Copier » takes exactly what is shown', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(500);
+    const m = calm(), { user, write } = clip();
+    await user.click(btn('Journal'));
+    expect(dialog()).toHaveAccessibleName('Journal');
+    expect(within(dialog()).getByRole('status')).toHaveTextContent('Lecture…');
+    expect(btn('Copier', dialog())).toBeDisabled();
+    const text = '14:02:11  daemon prêt\n14:02:13  <a href="https://x">lien</a>';
+    await act(async () => { m.f.log({ text }); });
+    expect(shownText()).toBe(text);
+    expect(dialog().querySelector('a')).toBeNull();
+    expect(dialog().querySelector('pre')!.scrollTop).toBe(500);
+    await user.click(btn('Copier', dialog()));
+    expect(write).toHaveBeenCalledWith(text);
+    expect(btn('Copié', dialog())).toBeInTheDocument();
+    height.mockRestore();
+  });
+  it('« Actualiser » reads again; no log, an empty one and a failed read say so', async () => {
+    const m = calm();
+    await userEvent.click(btn('Journal'));
+    await act(async () => { m.f.log({ error: 'missing' }); });
+    expect(dialog()).toHaveTextContent('Aucun journal sur cette machine.');
+    for (const [answer, said] of [[{ text: '' }, 'Le journal est vide.'], [{ error: 'timeout' }, 'Ledge n’a pas pu relire OpenRig sur Laptop.'], [{ error: 'outdated' }, 'Le Ledge de Laptop est trop ancien'], [{ error: 'offline' }, 'Laptop est hors ligne.']] as const) {
+      const before = m.f.logs();
+      await userEvent.click(btn('Actualiser', dialog()));
+      expect(m.f.logs()).toBe(before + 1);
+      await act(async () => { m.f.log(answer); });
+      expect(dialog()).toHaveTextContent(said);
+      expect(btn('Copier', dialog())).toBeDisabled();
+    }
+  });
+  it('the second tab shows this machine’s commands, and copies them as shown', async () => {
+    calm({ output: [entry(1, 'local', 'rig up a'), entry(2, 'pc', 'rig down b')] });
+    const { user, write } = clip();
+    await user.click(btn('Journal'));
+    await user.click(within(dialog()).getByRole('radio', { name: 'Commandes de Ledge' }));
+    expect(shownText()).toBe('14:02 · rig up a\n✓ fait\n');
+    expect(within(dialog()).queryByRole('button', { name: 'Actualiser' })).toBeNull();
+    await user.click(btn('Copier', dialog()));
+    expect(write).toHaveBeenCalledWith('14:02 · rig up a\n✓ fait\n');
+  });
+  it('a refused clipboard says so', async () => {
+    const m = calm(), { user, write } = clip();
+    write.mockRejectedValue(new Error('denied'));
+    await user.click(btn('Journal'));
+    await act(async () => { m.f.log({ text: 'x' }); });
+    await user.click(btn('Copier', dialog()));
+    expect(within(dialog()).getByRole('alert')).toHaveTextContent('Le presse-papiers a refusé la copie.');
+  });
+  it('Escape closes it, gives the focus back, and nothing behind hears it; Tab stays inside', async () => {
+    calm();
+    const b = behind();
+    await userEvent.click(btn('Journal'));
+    for (let i = 0; i < 8; i++) { await userEvent.tab(); expect(dialog().contains(document.activeElement)).toBe(true); }
+    for (let i = 0; i < 8; i++) { await userEvent.tab({ shift: true }); expect(dialog().contains(document.activeElement)).toBe(true); }
+    b.heard.mockClear();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(btn('Journal')).toHaveFocus();
+    expect(b.heard).not.toHaveBeenCalledWith('Escape');
+    b.off();
+  });
+  it('a machine change closes it, and its late answer is dropped', async () => {
+    const m = calm({ machines: [machine('local', 'Laptop'), machine('pc', 'PC du bureau')] });
+    await userEvent.click(btn('Journal'));
+    m.again({ machine: 'pc' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => { m.f.log({ text: 'de Laptop' }); });
+    m.again({ machine: 'local' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('waits offline or with an older Ledge; the report stays', () => {
+    mount({ machines: [machine('local', 'Laptop', false)] });
+    expect(btn('Journal')).toBeDisabled();
+    expect(btn('Copier le rapport')).toBeEnabled();
+    cleanup();
+    const m = mount({ machines: [machine('local', 'Laptop', true, false)] }); m.f.state(state()); m.f.infra({ error: 'outdated' });
+    expect(btn('Journal')).toBeDisabled();
+    expect(btn('Copier le rapport')).toBeEnabled();
+  });
+});
+
+describe('rapport', () => {
+  it('shows the text, then copies exactly it', async () => {
+    calm({ machines: [{ ...machine('local', 'Laptop'), version: '0.83.1' }] });
+    const { user, write } = clip();
+    await user.click(btn('Copier le rapport'));
+    expect(dialog()).toHaveAccessibleName('Copier le rapport');
+    expect(shownText()).toContain('Ledge 0.83.1 · OpenRig 0.8.3 · Node 24.15\nMachine : ');
+    expect(shownText()).not.toMatch(/Laptop|ledge-dev/);
+    expect(dialog()).toHaveTextContent('Sans jeton, sans contenu de message, sans chemin personnel.');
+    await user.click(btn('Copier', dialog()));
+    expect(write).toHaveBeenCalledWith(shownText());
+    expect(btn('Copié', dialog())).toBeInTheDocument();
+  });
+  it('a refused clipboard says so; Escape closes and gives the focus back; in English too', async () => {
+    calm({ lang: 'en' });
+    const { user, write } = clip();
+    write.mockRejectedValue(new Error('denied'));
+    await user.click(btn('Copy report'));
+    expect(shownText()).toContain('Health: ');
+    await user.click(btn('Copy', dialog()));
+    expect(within(dialog()).getByRole('alert')).toHaveTextContent('The clipboard refused the copy.');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(btn('Copy report')).toHaveFocus();
   });
 });
 

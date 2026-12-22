@@ -1,6 +1,7 @@
 import type { BoardView } from '@ledge/fleet/openrigBoard';
 import { daemonDown, type BoardCard, type OpenRigInfra, type OpenRigState } from '@ledge/protocol';
-import { coordinationOf, isRunning, kernelLeft } from '../../../openrig/model';
+import type { Messages } from '../../../i18n/messages';
+import { coordinationOf, isRunning, kernelLeft, listedRigs } from '../../../openrig/model';
 
 /** « OpenRig › Infrastructure » (#164, docs/mockups/ledge-openrig-screens-complete.html `infra`) as pure functions: what each card may
  *  claim, and their order. The rule of the screen: what was not read, or not whole, is never `ok`. */
@@ -58,12 +59,17 @@ function supervisionTone(infra: OpenRigInfra | null): Tone {
   return (kind === 'unit' || kind === 'scope' || kind === 'session') && inLedge === false ? 'ok' : 'quiet';
 }
 
+/** Where who receives the operator's messages stands, the coordinator or the kernel, while OpenRig runs. */
+export function coordinatorSays(state: OpenRigState): 'ready' | 'starting' | 'stopped' | 'unknown' {
+  const { mode, rig } = coordinationOf(state);
+  const said = mode === 'coordinator' ? state.coordinator?.state ?? (rig && isRunning(rig) ? 'ready' : 'stopped') : mode === 'kernel' ? state.kernel.state : 'unknown';
+  return said === 'ready' || said === 'starting' || said === 'unknown' ? said : 'stopped';
+}
+
 function coordinatorTone(state: OpenRigState | null): Tone {
   if (!state || state.daemon.state !== 'running') return 'quiet';
-  const { mode, rig } = coordinationOf(state);
   if (kernelLeft(state)) return 'warn';
-  const ready = mode === 'coordinator' ? (state.coordinator ? state.coordinator.state === 'ready' : !!rig && isRunning(rig)) : mode === 'kernel' && state.kernel.state === 'ready';
-  return ready ? 'ok' : 'quiet';
+  return coordinatorSays(state) === 'ready' ? 'ok' : 'quiet';
 }
 
 function gatewayTone(board: BoardView | null): Tone {
@@ -124,4 +130,66 @@ export function dotOf(i: InfraInput): 'off' | 'bad' | 'warn' | null {
   if (tones.supervision === 'bad') return 'bad';
   if (i.error !== 'offline' && isStopped(i.state)) return 'off';
   return (['gateway', 'health'] as const).some(c => drawn.includes(c) && tones[c] === 'warn') ? 'warn' : null;
+}
+
+export type ReportCopy = Messages['ide']['openrigPage']['infra']['report']['lines'] & { /** A moment as the screen writes it. */ when(iso: string): string };
+
+/** OpenRig's detectors that may be named: an id is OpenRig's own text, so another one is not copied. */
+const DETECTORS: readonly string[] = ['context.pressure', 'process.ceremony-amplification', 'process.review-carousel', 'process.redundant-wake-storm',
+  'governance.stale-directive', 'governance.scope-admission-drift', 'seat.saved-setting-mismatch'];
+/** A version is copied only when it looks like one: the machine sends it as free text. */
+const versionOf = (v: string | undefined): string | undefined => /^v?(\d{1,4}\.\d{1,4}\.\d{1,4}(-(alpha|beta|rc|next|dev)(\.\d{1,4})?)?)$/.exec(v ?? '')?.[1];
+const nodeVersionOf = (v: string | undefined): string | undefined => /^v?(\d{1,3}\.\d{1,3})(\.|$)/.exec(v ?? '')?.[1];
+
+/** « Copier le rapport »: built only from facts named here (versions, states, counts, detector ids, times), so that no path, token,
+ *  name, title, message or summary can reach it. What was not read reads unknown. */
+export function reportText(i: InfraInput & { ledge: string }, t: ReportCopy): string {
+  const { state, error, board } = i;
+  const infra = readingOf(i), stopped = isStopped(state), absent = state?.installed === false;
+  const up = !absent && state?.daemon.state === 'running';
+  const sup = infra?.supervision, inLedge = infra?.tmux?.inLedge;
+
+  const process = stopped ? t.stopped
+    : !sup || sup.kind === 'unknown' ? t.unknown
+    : sup.kind === 'unit' ? 'openrig-daemon.service' : sup.kind === 'scope' ? 'openrig-daemon-*.scope'
+    : sup.kind === 'session' ? t.session : sup.kind === 'ledge' ? `ledge-daemon.service${t.inLedge}` : t.notFound;
+  const terminals = inLedge ? t.tmuxInLedge : inLedge === false || (!sup && !stopped) ? null : t.tmuxUnknown;
+
+  const mode = state ? coordinationOf(state).mode : null;
+  const coordinator = !state || absent ? t.unknown : stopped ? t.coordinator.stopped : !up ? t.unknown
+    : mode === 'none' ? t.coordinator.none : mode === 'kernel' ? t.kernel(t.coordinator[coordinatorSays(state)]) : t.coordinator[coordinatorSays(state)];
+  const gate = board?.openrig === 'ok' ? board.gate.state : undefined;
+  const gateway = stopped ? t.waiting : up && gate && Object.hasOwn(t.gateway, gate) ? t.gateway[gate]! : t.unknown;
+
+  const rigs = up ? listedRigs(state).filter(isRunning) : null;
+
+  const health = infra?.health;
+  const remarks = (): string => {
+    if (!health) return t.healthUnknown;
+    const { stuck, wakes, stalled } = healthCounts(i);
+    const of = (status: 'active' | 'indeterminate', words: (n: number) => string): string | false => {
+      const found = health.findings.filter(f => f.status === status);
+      const ids = [...new Set(found.map(f => (DETECTORS.includes(f.detector) ? f.detector : t.otherDetector)))];
+      return found.length > 0 && `${words(found.length)} (${ids.join(', ')})`;
+    };
+    const said = [of('active', t.remarks), of('indeterminate', t.toCheck), !!stuck && t.stuck(stuck), !!stalled && t.stalled(stalled)].filter((x): x is string => !!x);
+    if (said.length === 0) return tonesOf(i).health === 'ok' ? t.none : t.healthUnknown;
+    const partial = partFailed(infra, 'health') || stuck === null || wakes === null || stalled === null;
+    return [...said, ...(partial ? [t.partial] : [])].join(', ');
+  };
+
+  const at = i.infra?.at ?? state?.at;
+  // Only a time that parses is written.
+  const read = at !== undefined && !Number.isNaN(Date.parse(at)) ? t.when(at) : null;
+  const dated = read === null ? null : error === 'offline' ? t.offline(read) : error === 'failed' || i.old ? t.lastRead(read) : null;
+
+  return [
+    t.versions(versionOf(i.ledge) ?? t.unknown, absent ? t.notInstalled : versionOf(state?.version) ?? t.unknown, nodeVersionOf(infra?.daemon?.node) ?? t.unknown),
+    t.machine(sup && (sup.unitInstalled || sup.kind === 'unit' || sup.kind === 'scope') ? t.systemd : t.unknown),
+    t.supervision([process, terminals].filter(Boolean).join(' · ')),
+    t.front(coordinator, gateway),
+    t.rigs(rigs ? t.running(rigs.length, rigs.reduce((n, r) => n + r.running, 0)) : t.unknown),
+    t.health(remarks()),
+    ...(dated ? [dated] : [])
+  ].join('\n');
 }

@@ -1784,6 +1784,31 @@ export const en: Messages = {
       },
       /** #164: « Infrastructure » (docs/mockups/ledge-openrig-screens-complete.html, screen `infra`). */
       infra: {
+        journal: {
+          title: 'Log', tabs: 'What to read', openrig: 'OpenRig', commands: 'Ledge’s commands', refresh: 'Refresh',
+          missing: 'No log on this machine.', empty: 'The log is empty.'
+        },
+        report: {
+          title: 'Copy report', note: 'No token, no message content, no personal path.',
+          /** The report's lines: facts only, never a name, a path or anything OpenRig wrote. */
+          lines: {
+            unknown: 'unknown',
+            versions: (ledge: string, openrig: string, node: string) => `Ledge ${ledge} · OpenRig ${openrig} · Node ${node}`, notInstalled: 'not installed',
+            machine: (what: string) => `Machine: ${what}`, systemd: 'unknown, systemd user',
+            supervision: (what: string) => `Supervision: ${what}`, stopped: 'OpenRig stopped', session: 'outside its service', inLedge: ' (depends on Ledge)', notFound: 'process not found',
+            tmuxInLedge: 'seats’ tmux: depends on Ledge', tmuxUnknown: 'seats’ tmux: unknown',
+            front: (coordinator: string, gateway: string) => `Coordinator: ${coordinator} · Gateway: ${gateway}`,
+            coordinator: { ready: 'ready', starting: 'starting', stopped: 'stopped', unknown: 'unknown', none: 'none' } as Record<'ready' | 'starting' | 'stopped' | 'unknown' | 'none', string>,
+            kernel: (state: string) => `kernel (${state})`,
+            gateway: { ready: 'connected', not_set_up: 'not connected', needs_restart: 'needs a restart', openrig_too_old: 'OpenRig too old', unreachable: 'unreachable' } as Record<string, string>, waiting: 'waiting',
+            rigs: (what: string) => `Rigs: ${what}`, running: (rigs: number, seats: number) => `${rigs} running, ${seats} ${pluralEn(seats, 'seat', 'seats')}`,
+            health: (what: string) => `Health: ${what}`, healthUnknown: 'unknown', none: 'nothing to report', partial: 'partial read',
+            remarks: (n: number) => pluralEn(n, '1 remark', `${n} remarks`), toCheck: (n: number) => `${n} to check`,
+            stuck: (n: number) => pluralEn(n, '1 stuck seat', `${n} stuck seats`), stalled: (n: number) => pluralEn(n, '1 dropped task', `${n} dropped tasks`), otherDetector: 'other',
+            offline: (when: string) => `Machine offline: last read ${when}`, lastRead: (when: string) => `Last read: ${when}`
+          }
+        },
+        copy: 'Copy', copied: 'Copied', refused: 'The clipboard refused the copy.',
         points: (n) => pluralEn(n, '1 point to settle', `${n} points to settle`),
         retry: 'Try again',
         at: (time) => `at ${time}`, yesterday: (time) => `yesterday at ${time}`, onDay: (day, time) => `on ${day} at ${time}`,

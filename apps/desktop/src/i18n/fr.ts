@@ -1914,6 +1914,31 @@ export const fr = {
       },
       /** #164: « Infrastructure » (docs/mockups/ledge-openrig-screens-complete.html, screen `infra`). */
       infra: {
+        journal: {
+          title: 'Journal', tabs: 'Que lire', openrig: 'OpenRig', commands: 'Commandes de Ledge', refresh: 'Actualiser',
+          missing: 'Aucun journal sur cette machine.', empty: 'Le journal est vide.'
+        },
+        report: {
+          title: 'Copier le rapport', note: 'Sans jeton, sans contenu de message, sans chemin personnel.',
+          /** The report's lines: facts only, never a name, a path or anything OpenRig wrote. */
+          lines: {
+            unknown: 'inconnu',
+            versions: (ledge: string, openrig: string, node: string) => `Ledge ${ledge} · OpenRig ${openrig} · Node ${node}`, notInstalled: 'pas installé',
+            machine: (what: string) => `Machine : ${what}`, systemd: 'inconnu, systemd utilisateur',
+            supervision: (what: string) => `Supervision : ${what}`, stopped: 'OpenRig arrêté', session: 'hors de son service', inLedge: ' (dépend de Ledge)', notFound: 'processus non trouvé',
+            tmuxInLedge: 'tmux des sièges : dépend de Ledge', tmuxUnknown: 'tmux des sièges : inconnu',
+            front: (coordinator: string, gateway: string) => `Coordinateur : ${coordinator} · Passerelle : ${gateway}`,
+            coordinator: { ready: 'prêt', starting: 'démarre', stopped: 'arrêté', unknown: 'inconnu', none: 'aucun' } as Record<'ready' | 'starting' | 'stopped' | 'unknown' | 'none', string>,
+            kernel: (state: string) => `kernel (${state})`,
+            gateway: { ready: 'branchée', not_set_up: 'non branchée', needs_restart: 'à redémarrer', openrig_too_old: 'OpenRig trop ancien', unreachable: 'injoignable' } as Record<string, string>, waiting: 'en attente',
+            rigs: (what: string) => `Rigs : ${what}`, running: (rigs: number, seats: number) => `${rigs} en marche, ${seats} ${plural(seats, 'siège', 'sièges')}`,
+            health: (what: string) => `Santé : ${what}`, healthUnknown: 'inconnue', none: 'rien à signaler', partial: 'lecture incomplète',
+            remarks: (n: number) => plural(n, '1 remarque', `${n} remarques`), toCheck: (n: number) => `${n} à vérifier`,
+            stuck: (n: number) => plural(n, '1 siège bloqué', `${n} sièges bloqués`), stalled: (n: number) => plural(n, '1 tâche lâchée', `${n} tâches lâchées`), otherDetector: 'autre',
+            offline: (when: string) => `Machine hors ligne : dernière lecture ${when}`, lastRead: (when: string) => `Dernière lecture : ${when}`
+          }
+        },
+        copy: 'Copier', copied: 'Copié', refused: 'Le presse-papiers a refusé la copie.',
         points: (n: number) => plural(n, '1 point à régler', `${n} points à régler`),
         retry: 'Réessayer',
         /** A moment as the cards write it: today, yesterday, or its day. */

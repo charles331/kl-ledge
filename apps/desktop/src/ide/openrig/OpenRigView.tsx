@@ -118,7 +118,7 @@ export function OpenRigView({ client, machines, machine, section, role, seat, se
       <div className="ide-orp-main">
         {/* Infrastructure (#164) has its own header, and draws every state of the machine itself. */}
         {section === 'infrastructure'
-          ? <Infrastructure client={client} machines={machines} machine={machine} view={view} conf={conf} board={boardNow} prefs={prefs} sessions={sessions} asks={asks} dispatch={dispatch} onTab={onTab} />
+          ? <Infrastructure client={client} machines={machines} machine={machine} view={view} conf={conf} board={boardNow} prefs={prefs} sessions={sessions} asks={asks} output={output} dispatch={dispatch} onTab={onTab} />
           : <>
             <div className="ide-orp-top"><h3>{title}</h3></div>
             {unavailable ?? <section className={`ide-orp-body s-${tiles ? 'overview' : section}`} role="region" aria-label={title}>{content()}</section>}

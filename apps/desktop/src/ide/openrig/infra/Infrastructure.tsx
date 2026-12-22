@@ -8,6 +8,7 @@ import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
 import { OPENRIG_INSTALL_URL } from '../../../openrig/OpenRigPage';
 import { sessionOfSeat } from '../../../openrig/model';
+import type { RigOutputEntry } from '../../../openrig/rigOutput';
 import { openUrl } from '../../../tauri/bridge';
 import type { Tab } from '../../../workspace/model';
 import { useRigsMachine } from '../../../workspace/prefs';
@@ -17,7 +18,8 @@ import type { RigConfirmControl } from '../../rigs/RigConfirm';
 import type { DaemonPrefs } from '../prefs';
 import { Machines } from '../sections/Machines';
 import { CoordinatorCard, Findings, GatewayCard, HealthCard, PowerCard, TmuxCard, UsageCard, type CardsProps } from './cards';
-import { cardsOf, pointsOf, readingOf, tonesOf, type CardId, type InfraInput } from './model';
+import { LogDialog, ReportDialog } from './dialogs';
+import { cardsOf, pointsOf, readingOf, reportText, tonesOf, type CardId, type InfraInput } from './model';
 import { useWhen } from './text';
 import '../../../styles/openrig-board.css';
 import '../../../styles/ide-openrig-infra.css';
@@ -78,13 +80,13 @@ function useGateStep(client: DaemonClient, machine: string, gate: GateStatus | n
 export interface InfrastructureProps {
   client: DaemonClient; machines: readonly MachineState[]; machine: string;
   view: OpenRigView; conf: RigConfirmControl; board: OpenRigBoardState | null; prefs: DaemonPrefs;
-  sessions: readonly Session[]; asks: readonly HumanAsk[];
+  sessions: readonly Session[]; asks: readonly HumanAsk[]; output: readonly RigOutputEntry[];
   dispatch(a: NavAction): void; onTab(tab: Tab): void;
 }
 
 /** « Infrastructure » (#164; docs/mockups/ledge-openrig-screens-complete.html `infra`): whether OpenRig is well on a machine, what is
  *  wrong and what to press, also when it is stopped, offline or not installed. */
-export function Infrastructure({ client, machines, machine, view, conf, board, prefs, sessions, asks, dispatch, onTab }: InfrastructureProps): JSX.Element {
+export function Infrastructure({ client, machines, machine, view, conf, board, prefs, sessions, asks, output, dispatch, onTab }: InfrastructureProps): JSX.Element {
   const { t } = useI18n();
   const page = t.ide.openrigPage, c = page.infra;
   const when = useWhen();
@@ -97,7 +99,10 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
   const onScreen = useOnScreen(top);
   const read = useOpenRigInfra(client, shown && onScreen && view.state?.installed !== false ? machine : null, POLL_MS);
   const kept = useLastState(client, machine, view.state);
-  useEffect(() => { setDetail(false); }, [machine]);
+  // A dialog is about the machine it was opened on: a change of machine closes it.
+  const [opened, setDialog] = useState<{ kind: 'log' | 'report'; machine: string } | null>(null);
+  const dialog = opened?.machine === machine ? opened.kind : null;
+  useEffect(() => { setDetail(false); setDialog(null); }, [machine]);
 
   // OpenRig started or stopped: read again now rather than at the next tick.
   const power = view.state?.daemon.state;
@@ -123,7 +128,7 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
     if (session) dispatch({ type: 'open', id: session.id }); else onTab(rigTab(machine, seat.slice(seat.lastIndexOf('@') + 1)));
   };
   // Reconnecting closes the connection first: only for a machine that has none.
-  const retry = () => { if (offline) client.fleet?.retry(machine); view.refresh(); read.reload(); };
+  const retry = () => { if (shown?.ready !== true) client.fleet?.retry(machine); view.refresh(); read.reload(); };
 
   const cards: CardsProps = { client, input, tones: tonesOf(input), boardRead: board, view, conf, prefs, machine, label, sessions, onSeat };
   const theMachines = <Machines key="machines" client={client} machines={machines} machine={machine} asks={asks} onShow={show} onAdd={() => dispatch({ type: 'settings', section: 'machines' })} />;
@@ -168,8 +173,15 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
         <h3>{page.sections.infrastructure}</h3>
         {shown && <select className="inf-machine" aria-label={t.ide.launchRig.machine} value={machine} onChange={e => show(e.target.value)}>{machines.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}</select>}
         {points > 0 && <span className="ide-orp-mut">{c.points(points)}</span>}
+        {shown && <>
+          <span className="ide-orp-sp" />
+          <button type="button" className="ide-orp-btn" disabled={error === 'offline' || error === 'outdated'} onClick={() => setDialog({ kind: 'log', machine })}>{c.journal.title}</button>
+          <button type="button" className="ide-orp-btn" onClick={() => setDialog({ kind: 'report', machine })}>{c.report.title}</button>
+        </>}
       </div>
       <section className="ide-orp-body s-infrastructure" role="region" aria-label={page.sections.infrastructure}>{body()}</section>
+      {shown && dialog === 'log' && <LogDialog client={client} machine={machine} label={label} output={output} onClose={() => setDialog(null)} />}
+      {shown && dialog === 'report' && <ReportDialog text={reportText({ ...input, ledge: shown.version ?? '' }, { ...c.report.lines, when })} onClose={() => setDialog(null)} />}
     </>
   );
 }
