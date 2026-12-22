@@ -58,6 +58,8 @@ describe('rig specs', () => {
     expect(expandEdge(['b', 'b-2', 'b-3'], ['r'], 'pairs')).toEqual([['b', 'r'], ['b-2', 'r'], ['b-3', 'r']]);
     expect(expandEdge(['b', 'b-2'], ['r', 'r-2'], 'all')).toHaveLength(4);
     expect(expandEdge([], ['r'], 'all')).toEqual([]);
+    // One lead of three builders: none of them is left without its link.
+    expect(expandEdge(['l'], ['b', 'b-2', 'b-3'], 'pairs')).toEqual([['l', 'b'], ['l', 'b-2'], ['l', 'b-3']]);
   });
   linuxOnly('hidden-in-native')('3 builders and 3 reviewers: six seats copied from the first, paired links, absolute agents, the new name', () => {
     const { yaml, seats } = composeSpec(parse(STARTER), DIR, launch({ seats: { 'dev.build': 3, 'dev.review': 3 } }));
@@ -219,7 +221,7 @@ describe('OpenRig 0.7: rig up --name and rig edge', () => {
     { rigId: 'R1', logicalId: 'dev.review', canonicalSessionName: 'dev-review@starter', runtime: 'codex', sessionStatus: 'running', agentActivity: { state: 'idle' } }
   ]);
   const LS = JSON.stringify([{ kind: 'rig', name: 'starter', sourceType: 'builtin', resolvedSourcePath: `${DIR}/rig.yaml` }]);
-  function rig(version: '0.6.14' | '0.7.7') {
+  function rig(version: '0.6.14' | '0.7.7', fails: (a: string[]) => string | undefined = () => undefined, rigNodes = NODES) {
     const calls: string[][] = [], written = new Map<string, string>();
     const v7 = version === '0.7.7';
     const answer = (a: string[]): string => {
@@ -230,12 +232,12 @@ describe('OpenRig 0.7: rig up --name and rig edge', () => {
       if (k === 'help') return v7 ? '  edge   Add or remove typed edges\n' : '  remove  Remove a node\n';
       if (k === 'status --json') return JSON.stringify({ daemon: { state: 'running', reachable: true }, kernel: { state: 'ready' } });
       if (k === 'ps --json') return PS;
-      if (k === 'ps --nodes') return NODES;
+      if (k === 'ps --nodes') return rigNodes;
       if (k === 'specs ls') return LS;
       if (k === 'spec show') return JSON.stringify(SHOW);
       return '{}';
     };
-    const run: RigRun = async args => { calls.push(args); return { code: 0, stdout: answer(args), stderr: '' }; };
+    const run: RigRun = async args => { calls.push(args); const no = fails(args); return no === undefined ? { code: 0, stdout: answer(args), stderr: '' } : { code: 1, stdout: no, stderr: 'Command failed: rig x' }; };
     const fs = { read: async (p: string) => { if (p === `${DIR}/rig.yaml`) return STARTER; throw new Error('ENOENT'); }, exists: (p: string) => p === '/w/ledge', copyDir: async () => {}, write: async (p: string, t: string) => { written.set(p, t); } };
     return { rig: createOpenRig({ run, fs, home: '/home/me', rigsDir: '/r' }), calls, written };
   }
@@ -249,6 +251,27 @@ describe('OpenRig 0.7: rig up --name and rig edge', () => {
   linuxOnly('hidden-in-native')('0.6 composes a copy for another name, as before', async () => {
     const { rig: r } = rig('0.6.14');
     expect((await r.launch(launch({ name: 'alpha' }))).commands).toEqual(['rig up /r/alpha/rig.yaml --cwd /w/ledge --yes']);
+  });
+  // As OpenRig 0.8.1 prints a seat that did not start: the seat is there, its session too, and the reason is on the node.
+  const unstarted = (id: string) => JSON.stringify({ ok: true, result: { node: { logicalId: id, status: 'failed', error: 'Readiness timeout after 30s' } } }, null, 2);
+  linuxOnly('hidden-in-native')('an add that fails halfway: says why, what was really done, and links and keeps the seats that are there', async () => {
+    const { rig: r, calls } = rig('0.7.7', a => (a[0] === 'add' && a[3]!.includes('review') ? unstarted('dev.review-2') : undefined));
+    const res = await r.reseat('starter', { 'dev.build': 2, 'dev.review': 3 });
+    expect(res).toMatchObject({ ok: false, error: 'Readiness timeout after 30s', added: ['dev.build-2', 'dev.review-2'], removed: [], links: 2 });
+    const ran = calls.filter(c => ['add', 'edge', 'snapshot'].includes(c[0]!)).map(c => (c[0] === 'edge' ? `${c[3]} ${c[4]}` : c[0]));
+    expect(ran).toEqual(['add', 'add', 'dev.build dev.review', 'dev.build-2 dev.review-2', 'snapshot']);
+  });
+  linuxOnly('hidden-in-native')('a first add refused changes nothing more', async () => {
+    const { rig: r, calls } = rig('0.7.7', a => (a[0] === 'add' ? JSON.stringify({ error: 'no such pod' }) : undefined));
+    expect(await r.reseat('starter', { 'dev.build': 2, 'dev.review': 2 })).toMatchObject({ ok: false, error: 'no such pod', added: [], removed: [] });
+    expect(calls.filter(c => ['add', 'edge', 'snapshot'].includes(c[0]!))).toHaveLength(1);
+  });
+  linuxOnly('hidden-in-native')('a remove that fails halfway names the seats that left, not those that stayed', async () => {
+    const four = JSON.stringify([...JSON.parse(NODES), ...['dev.build-2', 'dev.build-3'].map(logicalId => ({ ...JSON.parse(NODES)[0], logicalId, canonicalSessionName: `${logicalId.replace('.', '-')}@starter` }))]);
+    const { rig: r, calls } = rig('0.7.7', a => (a[0] === 'remove' && a[2] === 'dev.build-2' ? JSON.stringify({ ok: false, code: 'fallback_not_running', error: 'not running' }) : undefined), four);
+    expect(await r.reseat('starter', { 'dev.build': 1 })).toMatchObject({ ok: false, error: 'not running', added: [], removed: ['dev.build-3'] });
+    // The seat that left must not come back with the next restore.
+    expect(calls.at(-1)).toEqual(['snapshot', 'R1']);
   });
   linuxOnly('hidden-in-native')('0.7 adds the seats, links them by pairs, then snapshots', async () => {
     const { rig: r, written } = rig('0.7.7');

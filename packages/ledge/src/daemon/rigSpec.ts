@@ -52,11 +52,11 @@ export function readSpec(yaml: string, entry: { name: string; source: string; pa
 /** `build`, `build-2`, `build-3`: the ids of a role's `n` seats. */
 export const seatIds = (id: string, n: number): string[] => Array.from({ length: n }, (_, i) => (i === 0 ? id : `${id}-${i + 1}`));
 
-/** The links between the copies of `from` and of `to`: by pairs (the k-th to the k-th, the rest to the last), or each to each. */
+/** The links between the copies of `from` and of `to`: by pairs (the k-th to the k-th, the rest of either to the other's last: no seat is left without its link), or each to each. */
 export function expandEdge(from: string[], to: string[], mode: 'pairs' | 'all'): Array<[string, string]> {
   if (from.length === 0 || to.length === 0) return [];
   if (mode === 'all') return from.flatMap(f => to.map(t => [f, t] as [string, string]));
-  return from.map((f, i) => [f, to[Math.min(i, to.length - 1)]!] as [string, string]);
+  return Array.from({ length: Math.max(from.length, to.length) }, (_, i) => [from[Math.min(i, from.length - 1)]!, to[Math.min(i, to.length - 1)]!] as [string, string]);
 }
 
 /**

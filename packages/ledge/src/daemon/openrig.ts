@@ -116,11 +116,15 @@ export function readState(input: { status: unknown; rigs?: unknown; nodes?: unkn
 
 export { planAction, showCommand };
 
-/** The line that says why a command failed: the last one it printed, an error field of its JSON, or its exit code. */
+/** The line that says why a command failed: what its JSON gives as error, the last line it printed, or its exit code. */
 export function failure(r: { code: number | null; stdout: string; stderr: string }): string {
   const json = obj(parse(r.stdout.trim()));
-  const said = str(json.error) ?? str(obj(json.error).message) ?? str(json.message);
+  // `rig add` tells why a seat did not start on the seat itself.
+  const said = str(json.error) ?? str(obj(json.error).message) ?? str(json.message) ?? str(obj(obj(json.result).node).error);
   if (said) return said.slice(0, 300);
+  // `rig up` tells its reasons in a list, beside its stages.
+  const errors = (Array.isArray(json.errors) ? json.errors : []).map(e => str(e) ?? str(obj(e).message)).filter((e): e is string => !!e);
+  if (errors.length) return errors.join(' · ').slice(0, 300);
   const lines = `${r.stderr}\n${r.stdout}`.split('\n').map(l => l.trim()).filter(Boolean);
   return (lines.at(-1) ?? `exit ${r.code}`).slice(0, 300);
 }
@@ -514,6 +518,10 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     }
   }
   const starting = (rig: string): boolean => (slow.get(rig) ?? 0) > now();
+  /** Why a team cannot be launched or resumed now, when it can be told before looking at it: an OpenRig too busy with that very launch to list its
+   *  teams is no other failure. */
+  const heldBack = (rig: string, error: string | undefined): string | undefined =>
+    starting(rig) && error !== 'daemon_stopped' && error !== 'not_installed' ? 'launch_slow' : error;
 
   /** The spec file a rig Ledge launched came from, whether it is still there or not: the one its marker names, or the spec Ledge composed
    *  for it. Lookups in Ledge's own folder only, no `rig` command. A marker without `launched` is an older Ledge's, which wrote none for a
@@ -588,7 +596,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
     let refused: string | undefined;
     if (action.kind === 'rig.resumeTeam' && !acting) {
       // Asked first: `rig up` would start a stopped daemon itself, as Ledge's child (#161), and a team still starting reads as stopped.
-      refused = (await teams()).error ?? (starting(action.rig) ? 'launch_slow' : undefined);
+      refused = heldBack(action.rig, (await teams()).error);
       if (!refused && (await features()).timeout) plan = plan.map(a => waiting(a, ACTION_MS.up! - CLI_MARGIN_MS.launch));
     }
     const commands = plan.map(opts.noPaths ? showRigCommandWithoutPaths : showCommand);
@@ -799,9 +807,9 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       // A spec found by its id did not ask OpenRig anything yet, and `rig up` would start a stopped daemon itself, as Ledge's child (#161).
       if (!plan || l.specId !== undefined) {
         const has = await teams();
-        if (has.error) return refuse(has.error);
+        const held = plan ? has.error : heldBack(l.name, has.error);
+        if (held) return refuse(held);
         // OpenRig archives a stopped team to launch another under its name: its conversations would leave the screen.
-        if (!plan && starting(l.name)) return refuse('launch_slow');
         const there = plan ? undefined : has.rigs.find(r => (str(r.name) ?? str(r.rigName)) === l.name);
         if (there) return refuse(int(there.runningCount) > 0 || there.status === 'running' || there.status === 'partial' ? 'rig_exists_running' : 'rig_exists_stopped');
       }
@@ -952,24 +960,34 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
       }
       commands.push(['snapshot', rig.id]);
       const shown = commands.map(opts.noPaths ? showRigCommandWithoutPaths : showCommand);
-      const added = plan.add.map(a => `${a.pod}.${a.id}`), removed = plan.remove;
+      // What was done, not what was planned: a change may stop halfway.
+      const added: string[] = [], removed: string[] = [], wanted = plan.add.map(a => `${a.pod}.${a.id}`);
       const moved = new Map<string, Set<string>>();
       const rerouted = () => (moved.size ? { rerouted: [...moved].map(([to, ids]) => ({ to, qitems: [...ids] })) } : {});
       tell = () => { for (const [to, ids] of moved) tellMoved(rigName, to, ids.size); };
-      let output = '';
+      let output = '', error: string | undefined;
+      links = 0;
       for (const args of commands) {
+        // Once an add or a remove failed, no other is tried; the seats already there still get their links, and a snapshot that holds what changed.
+        if (error !== undefined && (args[0] === 'add' || args[0] === 'remove' || (args[0] === 'edge' && [args[3]!, args[4]!].some(id => wanted.includes(id) && !added.includes(id))))) continue;
         const r = await run(args, args[0] === 'add' ? ACTION_MS.up! : ACTION_MS.down!);
         if (r.code === null) return { ok: false, commands: shown, added, removed, ...rerouted(), error: 'not_installed' };
-        if (args[0] === 'remove') {
+        const j = obj(parse(r.stdout)), ok = r.code === 0;
+        if (args[0] === 'add') {
+          // A seat that did not start is in the team all the same, with its session.
+          const id = wanted[commands.indexOf(args)]!;
+          if (ok || str(obj(obj(j.result).node).logicalId) === id) added.push(id);
+        } else if (args[0] === 'remove') {
+          if (ok) removed.push(args[2]!);
           // Also when it failed: the tasks move before the seat's session is stopped.
-          const j = obj(parse(r.stdout)), to = str(j.fallbackDestination) ?? args[4]!, ids = (Array.isArray(j.reroutedQitemIds) ? j.reroutedQitemIds : []).filter((x): x is string => typeof x === 'string');
+          const to = str(j.fallbackDestination) ?? args[4]!, ids = (Array.isArray(j.reroutedQitemIds) ? j.reroutedQitemIds : []).filter((x): x is string => typeof x === 'string');
           if (ids.length) moved.set(to, new Set([...(moved.get(to) ?? []), ...ids]));
-        }
-        output = `${r.stdout}${r.stderr}`.trim().slice(-2000);
-        if (r.code !== 0) { const error = failure(r); log(`openrig: ${showCommand(args)} failed: ${error}`); return { ok: false, commands: shown, added, removed, ...rerouted(), output, error }; }
+        } else if (args[0] === 'edge' && ok) links++;
+        if (error === undefined) output = `${r.stdout}${r.stderr}`.trim().slice(-2000);
+        if (!ok) { const why = failure(r); log(`openrig: ${showCommand(args)} failed: ${why}`); error ??= why; if (!added.length && !removed.length) break; }
       }
-      log(`openrig: ${rigName} reseated (+${added.length} -${removed.length}, ${links} links)`);
-      return { ok: true, commands: shown, added, removed, ...rerouted(), ...(output ? { output } : {}), ...(plan.add.length ? (can.edge ? { links } : { linksUnsupported: true }) : {}) };
+      log(`openrig: ${rigName} reseated (+${added.length} -${removed.length}, ${links} links)${error === undefined ? '' : ', then stopped'}`);
+      return { ok: error === undefined, commands: shown, added, removed, ...rerouted(), ...(output ? { output } : {}), ...(error === undefined ? {} : { error }), ...(added.length ? (can.edge ? { links } : { linksUnsupported: true }) : {}) };
     } finally {
       acting = false;
       last = undefined; perms.clear(); graphs.clear();

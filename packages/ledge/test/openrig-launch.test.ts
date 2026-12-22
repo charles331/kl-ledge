@@ -474,6 +474,18 @@ describe('after launch_slow', () => {
     await b.rig.launch(launch({ specId: 'a' }));
     expect(existsSync(join(rigsDir, 'team', 'source.json'))).toBe(false);
   });
+  it('the same answer while OpenRig is too busy to list its teams; a stopped OpenRig says so', async () => {
+    const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team'));
+    for (const [ps, error] of [[{ code: 1, stderr: 'The OpenRig daemon did not respond in time' }, 'launch_slow'], [{ code: 1, stderr: 'Daemon not running' }, 'daemon_stopped']] as [Said, string][]) {
+      const o: Parameters<typeof bench>[0] = { specs: { a: { name: 'team', path } }, up: SLOW }, b = bench(o);
+      await b.rig.launch(launch({ specId: 'a' }));
+      o.ps = ps;
+      expect(await b.rig.launch(launch({ specId: 'a' }))).toMatchObject({ ok: false, error, commands: [] });
+      expect(await b.rig.act({ kind: 'rig.resumeTeam', rig: 'team' })).toMatchObject({ ok: false, error });
+      expect(b.ups()).toHaveLength(1);
+      expect((await b.rig.launch(launch({ specId: 'a', name: 'copy' }))).error).not.toBe('launch_slow');
+    }
+  });
   it('a seat that ran, or the team stopped by hand, ends it', async () => {
     const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team'));
     const b = bench({ specs: { a: { name: 'team', path } }, up: SLOW });
@@ -506,6 +518,12 @@ it('a spec whose folder was not read in time is a failure, never a spec that is 
   for (const plan of [false, true]) expect(await b.rig.launch(launch({ specId: 'a', plan }))).toMatchObject({ ok: false, error: 'failed', commands: [] });
   expect(b.ups()).toEqual([]);
   expect(existsSync(rigsDir)).toBe(false);
+});
+
+it('a launch or a check that OpenRig refuses says why in its words, not in its JSON', async () => {
+  const path = put(join(root, 'repo', 'rig.yaml'), yamlOf('team')), errors = ['dev.build: agent_ref resolution failed: No agent.yaml found', 'dev.build: another'];
+  const b = bench({ specs: { a: { name: 'team', path } }, up: { code: 2, stdout: JSON.stringify({ runId: 'x', status: 'failed', stages: [{ stage: 'import_rig', status: 'failed', detail: { code: 'preflight_failed' } }], errors, warnings: ['w'] }), stderr: 'Command failed: rig up' } });
+  for (const plan of [false, true]) expect((await b.rig.launch(launch({ specId: 'a', plan }))).error).toBe(errors.join(' · '));
 });
 
 it('rig.resumeTeam never starts a stopped OpenRig: it asks which teams there are first', async () => {
