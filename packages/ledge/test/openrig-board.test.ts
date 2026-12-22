@@ -1180,7 +1180,7 @@ function wired(rows: Row[], lost?: { status: number; unsent?: boolean }, o: Part
       if (lost && posts.length === 1) { if (!lost.unsent) await http(method, url, body); return { json: undefined, ...lost }; }
       return http(method, url, body);
     },
-    refresh: () => board.read(), ownRow: id => board.ownRow(id), lastRow: id => board.lastRow(id), cardOf: r => board.cardOf(r), missionOf: id => board.missionOf(id)
+    refresh: () => board.read(), missed: () => board.missed(), ownRow: id => board.ownRow(id), lastRow: id => board.lastRow(id), cardOf: r => board.cardOf(r), missionOf: id => board.missionOf(id)
   });
   const attach = (qitemId: string, mission: string | null) => requests.attach({ type: 'openrig.attach', requestId: 'a', qitemId, mission });
   const cards = async () => parseBoardCards((await board.read()).cards);
@@ -1268,7 +1268,7 @@ describe('#217 board: a row belongs to the open card that holds it', () => {
   });
 });
 
-describe('#217 board: nothing is attached on a board read in part', () => {
+describe('#217 board: only a queue read that failed refuses an attach', () => {
   it('refuses when a journal that may hold the task\'s mission cannot be read', async () => {
     const rows = [
       row('req', PERSON, LEAD, 'in-progress', '17:00', { tags: ['mission:M1'], claimedAt: t('17:01') }),
@@ -1278,5 +1278,21 @@ describe('#217 board: nothing is attached on a board read in part', () => {
     const w = wired(rows, undefined, { steps, fail: p => p === '/api/queue/req/transitions' });
     expect(await w.attach('w1', 'M2')).toEqual({ ok: false, error: 'unreachable' });
     expect(w.posts).toEqual([]);
+  });
+
+  const task = () => row('w1', LEAD, BACK, 'in-progress', '17:00', { claimedAt: t('17:01') });
+  /** A chain longer than the board follows: handed on again and again, still open at its end. */
+  const long = (): Row[] => Array.from({ length: CHAIN_MAX + 2 }, (_, i) => row(`h${i}`, LEAD, BACK, i === CHAIN_MAX + 1 ? 'in-progress' : 'handed-off', '16:00',
+    { ...(i ? { handedOffFrom: `h${i - 1}` } : {}), ...(i <= CHAIN_MAX ? { handedOffTo: `h${i + 1}` } : {}) }));
+
+  it.each([
+    ['a chain too long elsewhere', () => [task(), ...long()], {}],
+    ['an erased row elsewhere', () => [task(), row('late', LEAD, BACK, 'in-progress', '17:00', { handedOffFrom: 'gone' })], {}],
+    ['an erased row before its own', () => [{ ...task(), handedOffFrom: 'gone' }], {}],
+    ['the asks not read', () => [task()], { asksFail: true }]
+  ])('attaches on a board in part for %s', async (_, make, o) => {
+    const w = wired(make(), undefined, o);
+    expect(await w.board.read()).toMatchObject({ partial: true });
+    expect(await w.attach('w1', 'M1')).toEqual({ ok: true, mission: 'M1' });
   });
 });

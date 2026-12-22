@@ -263,11 +263,12 @@ export interface QueueReader {
   /** A row followed back up `handedOffFrom` until `stop` holds for a row, or the root: the chain from its first row read, and why it ended. */
   walkBack(r: Json, stop?: (row: Json) => boolean): Promise<{ chain: Json[]; end: WalkEnd }>;
   partial(): boolean;
+  /** Whether a list, a row or a journal could not be read, which the next good read mends; a chain too long or a row erased is not. */ missed(): boolean;
 }
 
 export function queueReader(o: { http: RigHttp; url: string; journals: Map<string, { updated: string; steps: Json[] }>; closed?: Map<string, Json> }): QueueReader {
   const { http, url, journals } = o;
-  let partial = false;
+  let partial = false, missed = false;
   const get = async (path: string): Promise<unknown> => {
     const r = await http('GET', `${url}${path}`);
     return r.status === 200 ? r.json : undefined;
@@ -275,7 +276,7 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
   /** A list, or undefined when it could not be read (partial); a list that fills `limit` may leave rows out (partial too). */
   const list = async (path: string, limit = LIST_LIMIT, fullIsPartial = true): Promise<Json[] | undefined> => {
     const j = await get(`${path}${path.includes('?') ? '&' : '?'}limit=${limit}`);
-    if (!Array.isArray(j)) { partial = true; return undefined; }
+    if (!Array.isArray(j)) { partial = missed = true; return undefined; }
     if (fullIsPartial && j.length >= limit) partial = true;
     return rowsOf(j);
   };
@@ -288,7 +289,7 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
     const kept = o.closed?.get(id);
     if (kept) return kept;
     const got = await http('GET', `${url}/api/queue/${encodeURIComponent(id)}`);
-    if (got.status !== 200 && got.status !== 404) unread.add(id);
+    if (got.status !== 200 && got.status !== 404) { unread.add(id); missed = true; }
     const j = got.status === 200 ? obj(got.json) : {};
     const r = str(j.qitemId) === id ? j : null;
     rowCache.set(id, r);
@@ -302,7 +303,7 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
     const known = journals.get(id);
     if (known && known.updated === updated) return known.steps;
     const j = await get(`/api/queue/${encodeURIComponent(id)}/transitions`);
-    if (!Array.isArray(j)) return null;
+    if (!Array.isArray(j)) { missed = true; return null; }
     const steps = rowsOf(j).sort((a, b) => (str(a.ts) ?? '').localeCompare(str(b.ts) ?? ''));
     journals.set(id, { updated, steps });
     return steps;
@@ -337,7 +338,7 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
       back.push(p); cur = p;
     }
   };
-  return { list, row, keep, failed: id => unread.has(id), journal, forward, walkBack, partial: () => partial };
+  return { list, row, keep, failed: id => unread.has(id), journal, forward, walkBack, partial: () => partial, missed: () => missed };
 }
 
 /** `f` over `items`, PARALLEL at a time, results in order. */

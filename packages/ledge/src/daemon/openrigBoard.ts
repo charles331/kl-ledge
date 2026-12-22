@@ -72,6 +72,7 @@ export interface BoardService {
   /** The open row at the end of a chain's own handoffs in the last read, by the chain's card id, also once that chain is part of a
    *  mission's card: the row that waits, never the delegated one it waits on. Attaching a task tags it. */ ownRow(cardId: string): string | undefined;
   /** The mission of a card of the last read, or of an archive page. */ missionOf(cardId: string): string | undefined;
+  /** Whether the last read could not read a list, a row or a journal of the queue, so it may not know whose a row is. */ missed(): boolean;
   /** The card of the last read a row belongs to, which a gesture naming it must name: the open card whose own chain or open
    *  delegation holds it, before an ended card that only lists it. */ cardOf(qitemId: string): string | undefined;
   /** The card a piece of news or an update about a row is counted on: one of its chains' rows, or news that answers one (`replyTo`). */ newsCardOf(qitemId: string): string | undefined;
@@ -183,6 +184,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   /** When each seat was last seen working, so that a seat busy on a row it has not touched is not « lâchée ». */
   const seenWorking = new Map<string, number>();
   let stalled: BoardCard[] = [];
+  let missed = false;
   /** `liveRows`: the rows of the last read's cards that are not « Livré » (still open), which the archive leaves out. */
   let liveRows = new Set<string>();
   let lastRows = new Map<string, string>(), rowCards = new Map<string, string>(), holders = new Map<string, string>(), ownRows = new Map<string, string>(), mergedIds = new Map<string, string[]>(), endedIds = new Map<string, string[]>(), pathOf = new Map<string, string[]>();
@@ -696,6 +698,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       handling: out.filter(c => c.column !== 'delivered' && c.holder?.seat === operator).length
     } : undefined;
     if (q.partial() || out.some(c => c.partial)) partial = true;
+    missed = q.missed();
     return { openrig: 'ok', ...(coordinator ? { coordinator } : {}), missions, cards: out, ...(partial ? { partial: true } : {}) };
   };
 
@@ -799,5 +802,5 @@ export function createBoard(deps: BoardDeps): BoardService {
     reading = next.catch(() => undefined);
     return next;
   };
-  return { read: serial, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), cardOf: r => holders.get(r), newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
+  return { read: serial, detail, archive, stalledNow: () => stalled, lastRow: id => lastRows.get(id) ?? (id.startsWith('mission:') ? archived.get(id)?.row : undefined), missed: () => missed, cardOf: r => holders.get(r), newsCardOf: r => rowCards.get(r), ownRow: id => ownRows.get(id), missionOf: id => (shown.get(id) ?? archived.get(id))?.mission, openRows: id => pathOf.get(id) ?? [], merged: () => mergedIds, ended: () => endedIds };
 }

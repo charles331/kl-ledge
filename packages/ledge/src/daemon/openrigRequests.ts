@@ -35,7 +35,8 @@ export interface RequestsDeps {
   /** The board's last read: the card a row belongs to, so a gesture naming a row never acts on another card's. */ cardOf?: (qitemId: string) => string | undefined;
   /** The board's last read: the mission of a card, when it has one. */ missionOf?: (cardId: string) => string | undefined;
   /** The board's last read: the row a card's own handoffs end on, which an attach tags. */ ownRow?: (cardId: string) => string | undefined;
-  /** Reads the board again, before a write that cannot be undone. */ refresh?: () => Promise<{ openrig: string; partial?: boolean }>;
+  /** Reads the board again, before a write that cannot be undone. */ refresh?: () => Promise<{ openrig: string }>;
+  /** Whether that read missed part of the queue, where the task's mission may be. */ missed?: () => boolean;
 }
 type Result<T> = Omit<T, 'type' | 'requestId' | 'machineId'>;
 export interface RequestsService {
@@ -252,9 +253,10 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     const at = await reach();
     if ('error' in at) return { ok: false, error: at.error };
     // The front may show an older board, and so may the last read: a card can have joined a mission since.
-    // A board read in part may miss the very link that gives the task its mission.
+    // A queue read that failed may hide the very link that gives the task its mission. The board being partial for another reason
+    // (a chain too long, an erased row, the asks) hides none, and would block every attach for as long as it lasts.
     const seen = await deps.refresh?.();
-    if (seen && (seen.openrig !== 'ok' || seen.partial)) return { ok: false, error: 'unreachable' };
+    if (seen && (seen.openrig !== 'ok' || deps.missed?.())) return { ok: false, error: 'unreachable' };
     const own = deps.ownRow?.(m.qitemId);
     const row = own ?? m.qitemId;
     if (!ROW_ID.test(row)) return { ok: false, error: 'invalid' };
