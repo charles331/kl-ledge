@@ -8,14 +8,14 @@ import { SIDEBAR_POLL_MS } from '../../../openrig/sidebarState';
 import { machineEntries, type MachineEntry } from '../../rigs/model';
 
 export interface MachinesProps {
-  client: DaemonClient; machines: readonly MachineState[]; /** The machine the screen shows. */ machine: string;
+  client: DaemonClient; machines: readonly MachineState[]; /** The machine the screen shows. */ machine: string; /** Its OpenRig is being started. */ starting: boolean;
   /** Every machine's asks: each row counts its own (#194), since the board shows one machine at a time. */
   asks: readonly HumanAsk[];
   onShow(machine: string): void; onAdd(): void;
 }
 
 /** Infrastructure's « Machines » card (#164): Ledge's machines with their OpenRig, their rigs and their requests; one opens its infrastructure. */
-export function Machines({ client, machines, machine, asks, onShow, onAdd }: MachinesProps): JSX.Element {
+export function Machines({ client, machines, machine, starting, asks, onShow, onAdd }: MachinesProps): JSX.Element {
   const { t } = useI18n();
   const p = t.ide.openrigPage, c = p.infra.machines;
   const seen = useOpenRigStates(client, useMemo(() => machines.filter(m => m.ready).map(m => m.id), [machines]), SIDEBAR_POLL_MS);
@@ -43,7 +43,7 @@ export function Machines({ client, machines, machine, asks, onShow, onAdd }: Mac
       case 'offline': return [c.offline];
       case 'loading': return ['…'];
       case 'absent': return [p.notInstalled];
-      case 'stopped': return [version, p.stopped];
+      case 'stopped': return [version, starting && e.id === machine ? p.infra.starting : p.stopped];
       case 'running': return [version, p.rigs(e.running)];
     }
   };

@@ -11,6 +11,7 @@ export type CardId = 'supervision' | 'daemon' | 'coordinator' | 'gateway' | 'tmu
 export type Tone = 'ok' | 'warn' | 'bad' | 'quiet';
 export interface InfraInput {
   state: OpenRigState | null;
+  /** A start was asked and has not ended: `state` still says stopped, and the screen does not. */ starting?: boolean;
   /** The machine's last reading, kept beside an error. */ infra: OpenRigInfra | null;
   /** The board when it is fresh; null when it is not (`stale`), so that nothing old is counted as current. */ board: BoardView | null;
   error?: 'offline' | 'outdated' | 'failed';
@@ -124,11 +125,11 @@ export function pointsOf(i: InfraInput): number {
   return cardsOf(i).filter(c => c !== 'health' && c !== 'daemon' && (tones[c] === 'bad' || tones[c] === 'warn')).length;
 }
 
-/** The menu's dot, for a card the screen draws: red when OpenRig or its seats depend on Ledge, hollow when stopped, amber for the gateway or a health remark. */
+/** The menu's dot, for a card the screen draws: red when OpenRig or its seats depend on Ledge, hollow when stopped (not while it starts), amber for the gateway or a health remark. */
 export function dotOf(i: InfraInput): 'off' | 'bad' | 'warn' | null {
   const tones = tonesOf(i), drawn = cardsOf(i);
   if (tones.supervision === 'bad') return 'bad';
-  if (i.error !== 'offline' && isStopped(i.state)) return 'off';
+  if (i.error !== 'offline' && isStopped(i.state) && !i.starting) return 'off';
   return (['gateway', 'health'] as const).some(c => drawn.includes(c) && tones[c] === 'warn') ? 'warn' : null;
 }
 

@@ -19,7 +19,7 @@ import type { DaemonPrefs } from '../prefs';
 import { Machines } from '../sections/Machines';
 import { CoordinatorCard, Findings, GatewayCard, HealthCard, PowerCard, TmuxCard, UsageCard, type CardsProps } from './cards';
 import { LogDialog, ReportDialog } from './dialogs';
-import { SCREEN_POLL_MS, useInfraInput } from './input';
+import { SCREEN_POLL_MS, useInfraInput, useReadAgain } from './input';
 import { cardsOf, pointsOf, readingOf, reportText, tonesOf, type CardId } from './model';
 import { useWhen } from './text';
 import '../../../styles/openrig-board.css';
@@ -74,7 +74,8 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
   const label = shown?.label ?? machine;
   const top = useRef<HTMLDivElement>(null);
   const onScreen = useOnScreen(top);
-  const read = useOpenRigInfra(client, shown && onScreen && view.state?.installed !== false ? machine : null, SCREEN_POLL_MS);
+  const asking = shown && onScreen && view.state?.installed !== false ? machine : null;
+  const read = useOpenRigInfra(client, asking, SCREEN_POLL_MS);
   // A dialog is about the machine it was opened on: a change of machine closes it.
   const [opened, setDialog] = useState<{ kind: 'log' | 'report'; machine: string; doc: Document } | null>(null);
   // Nor does one outlive its tab leaving the front: unseen, it would keep the window's keys. A window hidden or minimised is not that.
@@ -86,16 +87,7 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
   useEffect(() => { if (!inFront) setDialog(null); }, [inFront]);
   useEffect(() => { setDetail(false); setDialog(null); }, [machine]);
 
-  // OpenRig started or stopped: read again now rather than at the next tick.
-  const power = view.state?.daemon.state;
-  const [seen, setSeen] = useState({ machine, power });
-  useEffect(() => {
-    if (seen.machine === machine && seen.power === power) return;
-    setSeen({ machine, power });
-    if (seen.machine === machine && seen.power !== undefined && power !== undefined) read.reload();
-  }, [machine, power]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A restart ends in the state it started from: its end is what tells.
-  useEffect(() => { if (view.last) read.reload(); }, [view.last]); // eslint-disable-line react-hooks/exhaustive-deps
+  useReadAgain({ client, machine, state: view.state, asks: asking !== null, reload: read.reload });
 
   const input = useInfraInput({ client, machine, shown, view, board, read });
   const { state, error, old, board: fresh } = input;
@@ -110,7 +102,7 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
   const retry = () => { if (shown?.ready !== true) client.fleet?.retry(machine); view.refresh(); read.reload(); };
 
   const cards: CardsProps = { client, input, tones: tonesOf(input), boardRead: board, view, conf, prefs, machine, label, sessions, onSeat };
-  const theMachines = <Machines key="machines" client={client} machines={machines} machine={machine} asks={asks} onShow={show} onAdd={() => dispatch({ type: 'settings', section: 'machines' })} />;
+  const theMachines = <Machines key="machines" client={client} machines={machines} machine={machine} starting={input.starting === true} asks={asks} onShow={show} onAdd={() => dispatch({ type: 'settings', section: 'machines' })} />;
   const health = readingOf(input)?.health;
   const draw = (id: CardId): JSX.Element | JSX.Element[] => {
     switch (id) {

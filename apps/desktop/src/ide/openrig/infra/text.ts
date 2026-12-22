@@ -59,14 +59,14 @@ const UNIT = 'openrig-daemon.service', LEDGE = 'ledge-daemon.service';
 
 /** The drawing of the Supervision card: what runs OpenRig, its seats' tmux, and Ledge, each with the unit that holds it. Only what was
  *  read is drawn; a line says when it was not found. */
-export function supervisionLines(infra: OpenRigInfra, stopped: boolean, s: Copy['supervision']): string[] {
+export function supervisionLines(infra: OpenRigInfra, stopped: boolean, s: Copy['supervision'], /** Said of a stopped OpenRig. */ off = s.stopped): string[] {
   const line = (where: string, what: string): string => `${where.padEnd(29)} ${what}`;
   const { supervision: sup, tmux } = infra;
   const kind = sup?.kind, pid = sup?.pid !== undefined ? s.pid(sup.pid) : '';
   const n = tmux?.sessions, inLedge = tmux?.inLedge ?? null;
   const seats = n ? s.seats(n) : s.seatsOf;
   const openrig = !sup || kind === 'ledge' ? []
-    : stopped ? [line(sup.unitInstalled ? UNIT : 'OpenRig', `○ ${s.stopped}`)]
+    : stopped ? [line(sup.unitInstalled ? UNIT : 'OpenRig', `○ ${off}`)]
     : kind === 'none' || kind === 'unknown' ? [line('OpenRig', `? ${s.notFound}`)]
     : [line(kind === 'unit' ? UNIT : kind === 'scope' ? 'openrig-daemon-*.scope' : s.session, `✓ OpenRig${pid}`)];
   const terminals = inLedge === null || inLedge ? [] : [n === 0 ? line('tmux', `○ ${s.noSeats}`) : line(s.outside, `✓ ${seats}`)];

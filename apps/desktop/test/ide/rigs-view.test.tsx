@@ -177,6 +177,21 @@ describe('the menu’s Infrastructure dot', () => {
     act(() => { vi.advanceTimersByTime(1_000); });
     expect(m.asks()).toHaveLength(2);
   });
+  it('reads again when OpenRig starts or stops, and when an action ends, without waiting for its round', async () => {
+    const m = rail(); m.state('local', state()); m.board('ready'); m.infra({ infra: infra({ supervision: { kind: 'ledge', unitInstalled: true } }) });
+    expect(dot()).toHaveClass('bad');
+    await userEvent.click(screen.getByRole('button', { name: 'Redémarrer le daemon' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmer le redémarrage' }));
+    expect(m.asks()).toHaveLength(1);
+    m.emit({ type: 'openrig.done', requestId: (m.acts()[0] as unknown as { requestId: string }).requestId, ok: true, commands: [] });
+    expect(m.asks()).toHaveLength(2);
+    m.infra({ infra: infra() });
+    expect(dot()).toBeNull();
+    m.emit({ type: 'openrig.state', machineId: 'local', state: DOWN });
+    expect(m.asks()).toHaveLength(3);
+    m.emit({ type: 'openrig.state', machineId: 'local', state: DOWN });
+    expect(m.asks()).toHaveLength(3);
+  });
   it('asks nothing of a daemon without openrigInfra, nor of a machine without OpenRig', () => {
     vi.useFakeTimers();
     const m = rail({ openrigBoard: true }); m.state('local', state()); m.board('not_set_up');

@@ -205,6 +205,7 @@ describe('dotOf', () => {
   it('hollow when stopped, red when OpenRig depends on Ledge, amber for the gateway or the health, else none', () => {
     expect(dotOf(input())).toBeNull();
     expect(dotOf(input({ state: STOPPED }))).toBe('off');
+    expect(dotOf(input({ state: STOPPED, starting: true }))).toBeNull();
     expect(dotOf(input({ infra: infra({ supervision: { kind: 'ledge', unitInstalled: true } }) }))).toBe('bad');
     expect(dotOf(input({ state: STOPPED, infra: infra({ tmux: { state: 'ok', sessions: 2, inLedge: true } }) }))).toBe('bad');
     expect(dotOf(input({ board: board({ gate: { state: 'not_set_up', isDefault: false, appAnswers: false } }) }))).toBe('warn');

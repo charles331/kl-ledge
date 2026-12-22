@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DaemonClient, DaemonStatus, MachineState } from '@ledge/fleet';
+import { longestGap } from '@ledge/fleet/openrigInfra';
 import { fakeSession } from '@ledge/fleet/test/mockDaemon';
 import { COORDINATOR_SEAT, type BoardCard, type ClientMessage, type HumanAsk, type OpenRigInfra, type OpenRigState, type Rig, type RigSeat, type ServerMessage, type Session } from '@ledge/protocol';
 import { LangProvider } from '../../src/i18n/lang';
 import { OpenRigRail } from '../../src/ide/openrig/OpenRigRail';
 import { OpenRigView } from '../../src/ide/openrig/OpenRigView';
+import { MENU_POLL_MS, SCREEN_POLL_MS } from '../../src/ide/openrig/infra/input';
 import type { RigOutputEntry } from '../../src/openrig/rigOutput';
 import { saveDaemonPrefs } from '../../src/ide/openrig/prefs';
 import { TabPlaceContext } from '../../src/workspace/tabPlace';
@@ -71,6 +73,12 @@ function mount(o: Opts = {}, f = fake()) {
   };
   const r = render(tree(), o.container ? { container: o.container } : undefined);
   return { f, dispatch, onTab, again: (over: Opts) => r.rerender(tree(over)) };
+}
+/** The screen beside the sidebar's menu, one client for both. */
+function withRail(o: Opts = {}) {
+  const f = fake(), machines = [machine('local', 'Laptop')];
+  render(<LangProvider lang="fr"><OpenRigRail client={f.client} machines={machines} machine="local" section={null} sessions={[]} asks={[]} dispatch={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
+  return mount({ machines, ...o }, f);
 }
 /** Mounted, and everything read. */
 function calm(o: Opts = {}, read: OpenRigInfra = infra(), s = state(), b: object = {}) { const m = mount(o); m.f.state(s); m.f.board(b); m.f.infra({ infra: read }); return m; }
@@ -238,12 +246,31 @@ describe('arrete', () => {
     const m = mount(); m.f.state(STOPPED);
     await userEvent.click(btn('Démarrer sans les rigs'));
     expect(m.f.acts()).toEqual([{ kind: 'daemon.start', restore: 'none' }]);
-    expect(btn('Démarrer OpenRig')).toBeDisabled();
-    expect(pill('OpenRig est arrêté')).toHaveTextContent('démarre');
+    expect(screen.queryByRole('button', { name: /^Démarrer/ })).toBeNull();
     m.f.done('busy');
     expect(within(card('OpenRig est arrêté')).getByRole('alert')).toHaveTextContent('Une autre action OpenRig est en cours');
     await userEvent.click(btn('Démarrer OpenRig'));
     expect(m.f.acts()[1]).toEqual({ kind: 'daemon.start', restore: 'last' });
+  });
+  it('while it starts, no card says it is stopped', async () => {
+    const m = withRail(); m.f.state(STOPPED);
+    m.f.infra({ infra: { ...without('health', 'usage', 'daemon'), supervision: { kind: 'none', unitInstalled: true } } });
+    const page = within(document.querySelector<HTMLElement>('.s-infrastructure')!);
+    await userEvent.click(page.getByRole('button', { name: 'Démarrer OpenRig' }));
+    expect(cards()[0]).toBe('daemon');
+    expect(pill('Daemon')).toHaveTextContent('démarre');
+    expect(card('Daemon')).toHaveTextContent(/^Daemondémarre\s*Version0\.8\.3$/);
+    expect(document.body).not.toHaveTextContent(/arrêté|doit tourner/);
+    expect(card('Supervision')).toHaveTextContent('openrig-daemon.service ○ démarre');
+    expect(card('Machines')).toHaveTextContent('OpenRig 0.8.3 · démarre');
+    expect(card('Usage, 24 heures')).toHaveTextContent('OpenRig démarre : à lire dans un instant.');
+    // The menu knows it too, though the page's button was the one pressed.
+    const menu = within(screen.getByRole('complementary'));
+    expect(menu.getByRole('button', { name: /^Infrastructure/ })).toHaveAccessibleName('Infrastructure');
+    for (const b of screen.queryAllByRole('button', { name: /^Démarrer/ })) expect(b).toBeDisabled();
+    m.f.done('busy');
+    expect(card('OpenRig est arrêté')).toHaveTextContent('Au démarrage');
+    expect(menu.getByRole('button', { name: /^Infrastructure/ })).toHaveAccessibleName('Infrastructure, OpenRig est arrêté');
   });
   it('with « Relancer les rigs » off there is one way to start, and the card says so', () => {
     saveDaemonPrefs('local', { relaunch: false });
@@ -716,6 +743,24 @@ describe('the read’s pace', () => {
     const before = m.f.asked();
     m.f.finished();
     expect(m.f.asked()).toBe(before + 1);
+  });
+  it('the menu and the screen together ask once for a change of state, and once for an action’s end', async () => {
+    const m = withRail(); m.f.state(state()); m.f.board(); m.f.infra({ infra: infra() });
+    let before = m.f.asked();
+    m.f.emit({ type: 'openrig.state', machineId: 'local', state: STOPPED });
+    expect(m.f.asked()).toBe(before + 1);
+    await userEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'Démarrer le daemon' }));
+    before = m.f.asked();
+    m.f.finished();
+    expect(m.f.asked()).toBe(before + 1);
+  });
+  it('a reading as old as the menu’s longest round is not called old; one the menu missed is', () => {
+    const m = calm();
+    const back = (after: number) => { m.again({ visible: false }); vi.setSystemTime(new Date(Date.parse(AT) + after)); m.again({ visible: true }); };
+    back(longestGap(MENU_POLL_MS));
+    expect(screen.queryByRole('status')).toBeNull();
+    back(longestGap(MENU_POLL_MS) + SCREEN_POLL_MS + 1);
+    expect(screen.getByRole('status')).toHaveTextContent('nouvelle lecture en cours');
   });
   it('a reading left from an earlier visit is dated and not green until the first answer', () => {
     const m = calm();

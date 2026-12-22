@@ -142,6 +142,27 @@ function reread(client: DaemonClient, machine: string): void {
   if (e) ask(client, machine, e);
 }
 
+/** The action a machine runs for any screen of this client, and how the last one ended (its own object each time). */
+export interface OpenRigActivity { running: OpenRigAction | null; ended: OpenRigDone | null }
+const QUIET: OpenRigActivity = { running: null, ended: null };
+const activities = new WeakMap<DaemonClient, { of: Map<string, OpenRigActivity>; listeners: Set<() => void> }>();
+const activitiesOf = (client: DaemonClient) => {
+  let a = activities.get(client);
+  if (!a) { a = { of: new Map(), listeners: new Set() }; activities.set(client, a); }
+  return a;
+};
+function setActivity(client: DaemonClient, machine: string, change: (a: OpenRigActivity) => OpenRigActivity): void {
+  const { of, listeners } = activitiesOf(client);
+  of.set(machine, change(of.get(machine) ?? QUIET));
+  listeners.forEach(l => l());
+}
+/** `pending` and `last` of `useOpenRig` are one screen's own; this is what every screen of the client sees, so that two of them (the
+ *  menu, a page) say the same thing of an action only one of them started. */
+export function useOpenRigActivity(client: DaemonClient, machine: string): OpenRigActivity {
+  const sub = useCallback((l: () => void) => { const { listeners } = activitiesOf(client); listeners.add(l); return () => { listeners.delete(l); }; }, [client]);
+  return useSyncExternalStore(sub, () => activities.get(client)?.of.get(machine) ?? QUIET);
+}
+
 /**
  * A machine's OpenRig, read every `pollMs` while the screen is shown (`machine` null: nothing is asked), through the read every
  * screen of the client shares, and the actions run on it. An action's end reads the machine again.
@@ -170,8 +191,14 @@ export function useOpenRig(client: DaemonClient, machine: string | null, pollMs 
     if (machine === null) return Promise.resolve({ type: 'openrig.done', requestId: '', ok: false, commands: [], error: 'offline' });
     const requestId = `openrig-act-${++next}`;
     setPending(action); setLast(null);
+    // The daemon refuses a second action while one runs (`busy`): the first stays the one that runs.
+    setActivity(client, machine, a => ({ ...a, running: a.running ?? action }));
     return new Promise<OpenRigDone>(resolve => {
-      waiting.current.set(requestId, d => { setPending(p => (p === action ? null : p)); setLast(d); if (d.error !== 'cancelled') reread(client, machine); resolve(d); });
+      waiting.current.set(requestId, d => { setPending(p => (p === action ? null : p)); setLast(d);
+        setActivity(client, machine, a => ({ running: a.running === action ? null : a.running, ended: d.error === 'cancelled' ? a.ended : d }));
+        if (d.error !== 'cancelled') reread(client, machine);
+        resolve(d);
+      });
       client.send({ type: 'openrig.act', requestId, action, machineId: machine });
     });
   }, [client, machine]);

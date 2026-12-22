@@ -141,6 +141,8 @@ for (const theme of ['dark', 'light'] as const) {
     await shot('arrete'); await shot('zoom-arrete', part(page, 'daemon')); await shot('menu-hollow', menu(page));
     await press(page, 'Démarrer OpenRig');
     await expect(part(page, 'daemon')).toContainText('démarre');
+    await expect(page.locator('body')).not.toContainText('arrêté');
+    await expect(page.getByRole('button', { name: 'Démarrer OpenRig' })).toHaveCount(0);
     await shot('starting-asked');
     extras.openrig = { ...STATE, coordinator: { state: 'starting' } } as OpenRigState;
     extras.infra = { infra: { ...LEFT, daemon: { state: 'starting', node: 'v24.15.0' }, failed: [] } };

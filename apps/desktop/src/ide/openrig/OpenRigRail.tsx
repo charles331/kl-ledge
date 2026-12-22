@@ -13,7 +13,7 @@ import { rigErrorText } from '../rig/errors';
 import { RigConfirm, useRigConfirm } from '../rigs/RigConfirm';
 import { powerOf } from '../rigs/model';
 import { POWER_GLYPH } from './glyphs';
-import { MENU_POLL_MS, useInfraInput } from './infra/input';
+import { MENU_POLL_MS, useInfraInput, useReadAgain } from './infra/input';
 import { dotOf } from './infra/model';
 import { navCounts } from './model';
 import { DAEMON, isAbout, prefAction, useDaemonPrefs } from './prefs';
@@ -58,7 +58,9 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
 
   // An older daemon is not asked: its screen draws only what it can fill, and the dot follows.
   const canRead = shown?.daemon?.openrigInfra === true;
-  const infra = useOpenRigInfra(client, ready && canRead && state?.installed !== false ? machine : null, MENU_POLL_MS);
+  const asking = ready && canRead && state?.installed !== false ? machine : null;
+  const infra = useOpenRigInfra(client, asking, MENU_POLL_MS);
+  useReadAgain({ client, machine, state, asks: asking !== null, reload: infra.reload });
   const input = useInfraInput({ client, machine, shown, view, board, read: canRead ? infra : { infra: null, error: 'outdated' } });
   const dot = state?.installed === false ? null : dotOf(input);
 
@@ -74,7 +76,8 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
     return !!r && isRunning(r);
   };
   const conf = useRigConfirm(view, offered, { prefs, state, sessions, asks, machine });
-  const pending = view.pending !== null && targetOf(view.pending) === 'daemon';
+  // A start asked from the Infrastructure screen is not offered again here.
+  const pending = input.starting === true || (view.pending !== null && targetOf(view.pending) === 'daemon');
   const mine = board?.read ? board.read.cards.filter(c => c.column === 'mine').length : null;
   const counts = useMemo(() => navCounts(state, roles.status === 'ready' && !roles.error ? roles.roles.length : null, mine),
     [state, roles.status, roles.error, roles.roles, mine]);

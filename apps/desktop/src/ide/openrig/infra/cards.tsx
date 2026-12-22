@@ -111,7 +111,7 @@ function Supervision({ p, below, button }: { p: CardsProps; below: ReactNode; bu
   return (
     <Card id="supervision" title={s.title} tone={tone} pill={pill} dim={offline}
       actions={process && button?.('repair', s.repair, prefAction(DAEMON, 'restart', p.prefs), true)}>
-      {infra && (sup || inLedge) && <pre className="inf-code">{supervisionLines(infra, stopped, s).join('\n')}</pre>}
+      {infra && (sup || inLedge) && <pre className="inf-code">{supervisionLines(infra, stopped, s, p.input.starting ? c.starting : undefined).join('\n')}</pre>}
       {text.map(x => <p key={x}>{x}</p>)}
       {sup && !sup.unitInstalled && <p>{s.setup.map((x, i) => (i % 2 ? <code key={i}>{x}</code> : x))}</p>}
       {note && <p>{note}</p>}
@@ -124,10 +124,11 @@ function Daemon({ p, below, button }: { p: CardsProps; below: ReactNode; button:
   const c = useI18n().t.ide.openrigPage.infra, d = c.daemon;
   const { state, error } = p.input;
   const tone = p.tones.daemon, offline = error === 'offline';
-  if (state && isStopped(state)) {
+  const starting = p.input.starting === true;
+  if (state && isStopped(state) && !starting) {
     const { relaunch } = p.prefs;
     return (
-      <Card id="daemon" title={d.stoppedTitle} tone={tone} pill={p.view.pending?.kind === 'daemon.start' ? c.starting : undefined} dim={offline}
+      <Card id="daemon" title={d.stoppedTitle} tone={tone} dim={offline}
         actions={button && <>
           {button('start', d.start, prefAction(DAEMON, 'start', p.prefs), true)}
           {relaunch && button('bare', d.startBare, prefAction(DAEMON, 'start', { ...p.prefs, relaunch: false }))}
@@ -139,8 +140,8 @@ function Daemon({ p, below, button }: { p: CardsProps; below: ReactNode; button:
   }
   const infra = readingOf(p.input), read = infra?.daemon, running = state?.daemon.state === 'running';
   return (
-    <Card id="daemon" title={d.title} tone={tone} pill={!state ? (offline ? c.offline : c.unknown) : !running ? c.unknown : read?.state === 'starting' ? c.starting : d.running} dim={offline}
-      actions={state && button && (running
+    <Card id="daemon" title={d.title} tone={tone} pill={!state ? (offline ? c.offline : c.unknown) : starting ? c.starting : !running ? c.unknown : read?.state === 'starting' ? c.starting : d.running} dim={offline}
+      actions={state && !starting && button && (running
         ? <>{button('restart', d.restart, prefAction(DAEMON, 'restart', p.prefs))}{button('stop', d.stop, prefAction(DAEMON, 'stop', p.prefs))}</>
         : button('start', d.start, prefAction(DAEMON, 'start', p.prefs), true))}>
       {state && <Rows mono={d.address} rows={[
@@ -168,7 +169,8 @@ export function CoordinatorCard(p: CardsProps): JSX.Element {
   const { mode, rig } = coordinationOf(state);
   const kernel = kernelRig(state), left = up && kernelLeft(state) !== undefined;
   const reported = coordinatorSays(state);
-  const pill = stopped ? k.stopped : !up ? c.unknown : reported === 'ready' ? k.ready : reported === 'starting' ? c.starting : reported === 'unknown' ? c.unknown : k.stopped;
+  const starting = p.input.starting === true;
+  const pill = starting ? c.unknown : stopped ? k.stopped : !up ? c.unknown : reported === 'ready' ? k.ready : reported === 'starting' ? c.starting : reported === 'unknown' ? c.unknown : k.stopped;
   const running = mode === 'coordinator' && ((rig !== undefined && isRunning(rig)) || reported === 'ready');
   const seat = rig?.nodes[0], runtime = state.coordinator?.runtime ?? seat?.runtime, model = state.coordinator?.model ?? seat?.model;
   const session = sessionOfSeat(p.sessions, COORDINATOR_SEAT, p.machine);
@@ -188,7 +190,7 @@ export function CoordinatorCard(p: CardsProps): JSX.Element {
           [k.model, [runtime && runtimeName(runtime), model].filter(Boolean).join(' · ') || undefined]
         ] as const : []),
         // Without its rig in the list, Ledge only knows that the kernel is not the one who receives.
-        [k.kernel, stopped ? k.stopped : kernel && isRunning(kernel) ? k.kernelRuns : mode === 'coordinator' ? k.replaced : k.stopped]
+        [k.kernel, starting ? undefined : stopped ? k.stopped : kernel && isRunning(kernel) ? k.kernelRuns : mode === 'coordinator' ? k.replaced : k.stopped]
       ]} />}
       {left && <p className="inf-warn">{page.coord.incomplete}</p>}
       {confirm?.kind === 'coordinator.disable' ? <BackConfirm label={p.label} conf={p.conf} />
@@ -266,7 +268,7 @@ export function HealthCard({ open, onOpen, ...p }: CardsProps & { open: boolean;
         [h.wakes, wakes && next ? h.next(wakes, who ?? null, when(next.waitsOn!.at!)) : wakes ?? '—'],
         [h.stalled, stalled && dropped.length > 0 ? `${stalled} · ${dropped.join(', ')}` : stalled ?? '—']
       ]} />
-      {!stopped && note && <p>{note}</p>}
+      {p.input.starting ? <p>{c.afterStart}</p> : !stopped && note && <p>{note}</p>}
     </Card>
   );
 }
@@ -299,7 +301,7 @@ export function UsageCard(p: CardsProps): JSX.Element {
   const most = Math.max(1, ...(usage?.seats.map(s => s.tokens) ?? []));
   return (
     <Card id="usage" title={u.title(usage?.hours ?? 24)} tone={p.tones.usage} dim={stopped}>
-      {stopped ? <p>{u.off}</p> : <>
+      {stopped ? <p>{p.input.starting ? c.afterStart : u.off}</p> : <>
         {usage && usage.seats.length > 0 && (
           <ul className="inf-use">
             {usage.seats.map(s => (
