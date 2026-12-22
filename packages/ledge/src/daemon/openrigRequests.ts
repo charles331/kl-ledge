@@ -134,8 +134,9 @@ export function createRequests(deps: RequestsDeps): RequestsService {
     }
     const qitemId = `${REQUEST_PREFIX}${m.id}`;
     const mission = m.mission?.trim() || (m.target.kind === 'mission' ? m.target.id : null);
+    // Only the coordinator attaches a request to a mission: a seat given one without a mission is not asked to open one (#194).
     const args = ['queue', 'create', '--source', PERSON, '--destination', to, '--id', qitemId, '--summary', cutTo(firstLine(m.text), SUMMARY_MAX),
-      '--body', requestBody(m, mission), '--tags', requestTags(m), ...(mission ? ['--mission', mission] : []), '--priority', m.urgency, '--verify', '--json'];
+      '--body', requestBody(m, m.target.kind === 'coordinator' ? mission : undefined), '--tags', requestTags(m), ...(mission ? ['--mission', mission] : []), '--priority', m.urgency, '--verify', '--json'];
     const r = await deps.run(args, VERIFY_MS);
     const out = createOutcome(r, qitemId);
     if (!out.ok) { log(`openrig request: ${qitemId} not created (${out.error}): ${out.message}`); return { ok: false, error: out.error }; }

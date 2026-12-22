@@ -285,12 +285,13 @@ describe('#194 a request without project or branch reaches the right seat, in ea
     expect(arg(a, '--tags')).toBe('ledge-request');
   });
 
-  it('to a seat with no mission: that seat, the mission left to choose', async () => {
+  it('to a seat with no mission: that seat, and no mission line (only the coordinator attaches a request to a mission)', async () => {
     const { svc, calls } = setup();
     expect(await svc.request(req({ text, target: { kind: 'seat', seat: LEAD }, mission: null, askBeforeTeam: false, doneWhen: '  ' }))).toMatchObject({ ok: true });
     const a = calls[0]!;
     expect(arg(a, '--destination')).toBe(LEAD);
-    expect(arg(a, '--body')).toBe(`${text}\n\n${MISSION_TO_CHOOSE}`);
+    expect(arg(a, '--body')).toBe(text);
+    expect(arg(a, '--body')).not.toContain('Mission :');
     expect(arg(a, '--tags')).toBe('ledge-request');
     expect(a).not.toContain('--mission');
   });
