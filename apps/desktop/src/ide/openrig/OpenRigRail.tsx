@@ -16,7 +16,7 @@ import { POWER_GLYPH } from './glyphs';
 import { MENU_POLL_MS, useInfraInput, useReadAgain } from './infra/input';
 import { dotOf } from './infra/model';
 import { navCounts } from './model';
-import { DAEMON, isAbout, prefAction, useDaemonPrefs } from './prefs';
+import { DAEMON, isAbout, prefAction, prefsMachines, useDaemonPrefs } from './prefs';
 import '../../styles/ide-openrig.css';
 
 export interface OpenRigRailProps {
@@ -117,7 +117,7 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
             );
           })}
         </nav>
-        <button type="button" className="ide-orp-prefs" onClick={() => dispatch({ type: 'settings', section: 'openrig' })}>{p.settings}</button>
+        {prefsMachines(machines).length > 0 && <button type="button" className="ide-orp-prefs" onClick={() => dispatch({ type: 'settings', section: 'openrig' })}>{p.settings}</button>}
         <button type="button" className="ide-orp-launch" title={v.launchTitle} onClick={() => onLaunch(machine)}><Icon d={ICONS.plus.d} size={13} /><span>{v.launchTitle}</span></button>
       </div>
     </aside>

@@ -19,6 +19,24 @@ const perms = () => within(screen.getByRole('radiogroup', { name: 'Permissions a
 const RELAUNCH = 'Relancer les rigs qui tournaient', NO_KERNEL = 'Démarrer sans le kernel', SNAPSHOT = 'Prendre un snapshot du rig', ASK = 'Demander confirmation même si aucun siège ne travaille';
 
 describe('Settings › OpenRig', () => {
+  const on = (id: string, label: string, platform?: string) => ({ ...machine(id, label), daemon: platform === undefined ? undefined : { platform } }) as unknown as MachineState;
+  const options = () => within(screen.getByRole('combobox', { name: 'Machine' })).getAllByRole('option').map(o => o.textContent);
+  const mountWith = (machines: MachineState[]) => render(<LangProvider lang="fr"><OpenRigMachine machines={machines} /><OpenRigSettings machines={machines} /></LangProvider>);
+
+  it('leaves out of the chooser the machines whose daemon is native Windows; WSL, macOS and unknown ones stay', () => {
+    mountWith([on('local', 'Laptop', 'linux'), on('pc', 'PC', 'win32'), on('mac', 'Mac', 'darwin'), on('old', 'Ancien')]);
+    expect(options()).toEqual(['Laptop', 'Mac', 'Ancien']);
+  });
+  it('when the sidebar’s machine is native Windows, shows and writes the first one left', async () => {
+    saveDaemonPrefs('srv', { snapshotBeforeStop: false });
+    mountWith([on('local', 'PC', 'win32'), on('srv', 'legion', 'linux')]);
+    expect(screen.getByRole('combobox', { name: 'Machine' })).toHaveValue('srv');
+    expect(box(SNAPSHOT)).not.toBeChecked();
+    await userEvent.click(box(ASK));
+    expect(loadDaemonPrefs('srv').askAlways).toBe(false);
+    expect(loadDaemonPrefs('local').askAlways).toBe(true);
+  });
+
   it('shows the five preferences with the mockup’s words, at their defaults', () => {
     mount();
     expect(screen.getByRole('group', { name: 'Au démarrage' })).toBeInTheDocument();
