@@ -738,7 +738,9 @@ export function createSpecs(deps: {
     log(`openrig: rig specs remove ${name} failed: ${failure(r)}`);
     // The copy goes only when OpenRig surely deleted nothing and will not: it refused, or was not asked. `rig` itself gives up after 5 s,
     // with a plain failure, while OpenRig may still do what it received.
-    const nothing = obj(json(r.stdout)).ok === false || r.code === null || (!r.timedOut && /daemon not running/i.test(`${r.stdout}${r.stderr}`));
+    // A refusal is the library's own answer, `{ ok: false, code, error }`: `rig` prints an `ok: false` of its own for an answer it did not get.
+    const answer = obj(json(r.stdout)), refused = answer.ok === false && typeof answer.code === 'string' && typeof answer.error === 'string';
+    const nothing = refused || r.code === null || (!r.timedOut && /daemon not running/i.test(`${r.stdout}${r.stderr}`));
     if (there === null || !nothing) return { ok: false, error: 'uncertain', kept };
     await rm(kept, { force: true });
     return { ok: false, error: said(r) };

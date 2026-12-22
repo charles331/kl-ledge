@@ -756,6 +756,9 @@ describe('remove', () => {
   it.each([
     ['rig gives up after 5 s', { code: 1, stdout: '', stderr: 'The OpenRig daemon is slow to answer.' }],
     ['Ledge gives up', { code: 1, stdout: '', stderr: '', timedOut: true }],
+    // The shared JSON of a transport failure (dist/cli-error.js): `ok: false` too, and nothing refused.
+    ['rig says so in its JSON', { code: 1, stdout: JSON.stringify({ ok: false, error: { code: 'daemon_timeout', outcome: 'unknown', message: 'The daemon is slow to answer.' } }), stderr: '' }],
+    ['a JSON of another shape', { code: 1, stdout: '{"ok":false,"error":"timeout"}', stderr: '' }],
     ['a success that is not seen', { code: 0, stdout: '{"ok":true}', stderr: '' }]
   ])('%s and OpenRig deletes the file later: uncertain, and its text is kept', async (_what, answer) => {
     const l = library({ before: args => (args[1] === 'remove' ? answer : undefined) }), file = put(join(l.specsDir, 'mine', 'rig.yaml'), TEAM);
