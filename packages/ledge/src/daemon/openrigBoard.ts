@@ -179,7 +179,7 @@ export function createBoard(deps: BoardDeps): BoardService {
   let shown = new Map<string, { mission?: string; roots: string[] }>();
   const archived = new Map<string, { mission?: string; roots: string[]; row?: string }>();
   /** Each mission's first request, kept across reads (its row leaves the reads a day after it ended), and the missions whose rows were
-   *  already asked for, a request found or not. */
+   *  asked for: only then is the first request known for certain, or known not to exist. */
   const requests = new Map<string, { id: string; title: string; to: string; at: string }>();
   const asked = new Set<string>();
   const learn = (mission: string | undefined, r: ChainCard['request']) => {
@@ -189,6 +189,22 @@ export function createBoard(deps: BoardDeps): BoardService {
   /** A chain's request, when the person started it. */
   const requestOf = (root: Json, whole: boolean): Pick<ChainCard, 'request'> => (whole && str(root.sourceSession) === PERSON
     ? { request: { id: idOf(root), title: titleOf(root), to: str(root.destinationSession) ?? '', at: str(root.tsCreated) ?? '' } } : {});
+  /** Finds the first request of each mission shown, by asking for the mission's rows once: a request in the read may be a later one. A
+   *  list that fails makes the read partial and is asked for again at the next. */
+  const nameMissions = async (q: QueueReader, chains: readonly ChainCard[]): Promise<void> => {
+    chains.forEach(c => learn(c.card.mission, c.request));
+    for (const mission of new Set(chains.flatMap(c => (c.card.mission ? [c.card.mission] : [])))) {
+      if (asked.has(mission)) continue;
+      const rows = await q.list(`/api/queue/list?tag=${encodeURIComponent(`mission:${mission}`)}`);
+      if (!rows) continue;
+      asked.add(mission);
+      rows.forEach(q.keep);
+      for (const r of rows) {
+        const { chain, end } = await q.walkBack(r);
+        if (missionOf(chain) === mission) learn(mission, requestOf(chain[0]!, end === 'root').request);
+      }
+    }
+  };
   const rootsOf = (g: MissionCard) => ({ ...(g.card.mission ? { mission: g.card.mission } : {}), roots: g.members.map(m => m.card.id) });
 
   /** Whether OpenRig can be read, and the givers whose chains are cards: the person, the operator (coordinator), and Max (#163). */
@@ -300,24 +316,27 @@ export function createBoard(deps: BoardDeps): BoardService {
     // cut alone says « Livré » or archive. It is not the last read's « Livré », which may have been cut at a delay changed since.
     // A chain still open on the board is left out, and so is every chain of a mission with an open row.
     const chains = [...(await endedCards(q, scopeOf(st, q), rows, id => liveRows.has(id))).values()].filter(c => !liveMissions.has(c.card.mission ?? ''));
-    chains.forEach(c => learn(c.card.mission, c.request));
     // A mission leaves « Livré » once its last task ended before the cut, whenever its request did.
     const groups = groupByMission(chains, requests).filter(g => { const at = Math.max(...g.members.map(m => ms(m.card.since))); return at > 0 && at < cut; });
-    // A mission read in part is not known to be over: it is left out, and the page says so.
-    const unsure = groups.some(g => g.card.column !== 'delivered');
-    const over = groups.filter(g => g.card.column === 'delivered');
-    for (const g of over) archived.set(g.card.id, { ...rootsOf(g), ...(g.card.row ? { row: g.card.row } : {}) });
-    const all = over.map(g => g.card).sort(newestFirst);
+    const all = groups.sort((a, b) => newestFirst(a.card, b.card));
     // The page starts after the cursor's card in that order, so a card that left « Livré » since keeps no page from moving.
     const bar = o.before?.indexOf('|') ?? -1;
     const after = o.before && bar > 0 ? { since: o.before.slice(0, bar), id: o.before.slice(bar + 1) } : undefined;
-    const from = after ? all.findIndex(c => newestFirst(c, after as BoardCard) > 0) : 0;
+    const from = after ? all.findIndex(g => newestFirst(g.card, after as BoardCard) > 0) : 0;
     const start = from < 0 ? all.length : from;
-    const page = all.slice(start, start + (o.limit ?? ARCHIVE_PAGE));
+    const members = all.slice(start, start + (o.limit ?? ARCHIVE_PAGE)).flatMap(g => g.members);
+    // Only the page's missions are asked about; their names change neither the page nor its order, which follow the members.
+    await nameMissions(q, members);
+    const page = groupByMission(members, requests).map(g => {
+      archived.set(g.card.id, { ...rootsOf(g), ...(g.card.row ? { row: g.card.row } : {}) });
+      if (g.card.column === 'delivered') return g.card;
+      // A mission read in part waits on the board, never « Livré »; here it is past, so it is shown as it ended, marked partial.
+      return { ...g.card, column: 'delivered' as const, kind: g.members.find(m => m.row === g.card.row)?.card.kind ?? 'delivered' };
+    });
     const last = page.at(-1);
     const more = start + page.length < all.length;
     const missions = page.flatMap(c => (c.mission ? [{ id: c.mission, title: c.title }] : []));
-    return { cards: page, missions, total: all.length, ...(more && last ? { next: cursorOf(last) } : {}), ...(q.partial() || unsure || page.some(c => c.partial) ? { partial: true } : {}) };
+    return { cards: page, missions, total: all.length, ...(more && last ? { next: cursorOf(last) } : {}), ...(q.partial() || page.some(c => c.partial) ? { partial: true } : {}) };
   };
 
   const read = async (): Promise<BoardRead> => {
@@ -502,20 +521,9 @@ export function createBoard(deps: BoardDeps): BoardService {
       } });
     }
 
-    // One card per mission. A mission whose request is not in the read has its rows asked for once, to name it and find its lead.
+    // One card per mission, named by its first request.
     const chains = [...cards.values()];
-    chains.forEach(c => learn(c.card.mission, c.request));
-    for (const mission of new Set(chains.flatMap(c => (c.card.mission ? [c.card.mission] : [])))) {
-      if (requests.has(mission) || asked.has(mission)) continue;
-      const rows = await q.list(`/api/queue/list?tag=${encodeURIComponent(`mission:${mission}`)}`);
-      if (!rows) continue; // The read says partial, and the next one asks again.
-      asked.add(mission);
-      for (const r of rows) if (!listed.has(idOf(r))) q.keep(r);
-      for (const r of rows) {
-        const { chain, end } = await q.walkBack(r);
-        if (missionOf(chain) === mission) learn(mission, requestOf(chain[0]!, end === 'root').request);
-      }
-    }
+    await nameMissions(q, chains);
     const groups = groupByMission(chains, requests);
     const askedAt = (id: string): string => askById.get(id)?.createdAt ?? '';
     for (const g of groups) if (g.card.mission) g.card.asks.sort((a, b) => askedAt(a).localeCompare(askedAt(b)));

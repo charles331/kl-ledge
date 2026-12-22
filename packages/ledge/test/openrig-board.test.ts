@@ -550,7 +550,7 @@ describe('board: the « Livré » delay and the archive', () => {
     expect(livre((await boardOf({ rows: rows(), archiveAfter: 72 * H }).board.read()).cards)).toEqual(['d1', 'd2', 'd3']);
   });
 
-  it('the archive: what ended before the delay, newest first, as « Livré » shows it; one list read, of ended rows only', async () => {
+  it('the archive: what ended before the delay, newest first, as « Livré » shows it; one list read, of ended rows only, and one per mission shown to name it', async () => {
     const { board, calls } = boardOf({ rows: rows() });
     const a = await board.archive();
     expect(a.cards.map(c => (c as { id: string }).id)).toEqual(['d2', 'd3', 'x4']);
@@ -561,7 +561,7 @@ describe('board: the « Livré » delay and the archive', () => {
       expect.objectContaining({ id: 'd3', mission: 'site-v2' }),
       expect.objectContaining({ id: 'x4', kind: 'canceled', holder: { seat: QA }, waitsOn: { kind: 'row', qitemId: 'x4', text: 'Plus utile' } })
     ]);
-    expect(calls.filter(c => c.startsWith('/api/queue/list?'))).toEqual(['/api/queue/list?state=done,canceled,denied&sort=updated&limit=1000']);
+    expect(calls.filter(c => c.startsWith('/api/queue/list?'))).toEqual(['/api/queue/list?state=done,canceled,denied&sort=updated&limit=1000', '/api/queue/list?tag=mission%3Asite-v2&limit=2000']);
     // A longer delay brings younger tasks back to « Livré »: out of the archive.
     expect((await boardOf({ rows: rows(), archiveAfter: 72 * H }).board.archive()).cards.map(c => (c as { id: string }).id)).toEqual(['x4']);
   });
@@ -653,8 +653,11 @@ describe('#217 board: one card per mission', () => {
     expect(r.missions).toEqual([{ id: 'M1', title: 'Corriger le tiroir' }]);
     expect(board.lastRow('req')).toBe('back');
     expect(['req', 'lead', 'back', 'qa'].map(x => board.cardOf(x))).toEqual(['req', 'req', 'req', 'qa']);
-    // The request is in the read: its mission's rows are not asked for.
-    expect(calls.filter(c => c.startsWith('/api/queue/list?'))).toHaveLength(2);
+    // The mission's rows are asked for once, to be sure no earlier request opened it; then two lists a read.
+    const lists = () => calls.filter(c => c.startsWith('/api/queue/list?')).length;
+    expect(lists()).toBe(3);
+    await board.read();
+    expect(lists()).toBe(5);
   });
 
   it('blocked on the row it created: that row is in the mission through the delegation, with no tag', async () => {
@@ -783,6 +786,27 @@ describe('#217 board: one card per mission', () => {
       expect(asked(calls)).toBe(2);
     });
 
+    it('a later request still open does not name the card, even on a fresh board: the first one does', async () => {
+      const both = () => [rows()[0]!, row('more', PERSON, COORD, 'in-progress', '18:00', { tags: ['mission:M1'], summary: 'Le complément', claimedAt: t('18:01') })];
+      const { board, calls } = boardOf({ rows: both(), state: busy });
+      for (let i = 0; i < 2; i++) {
+        const r = await board.read();
+        expect(parseBoardCards(r.cards).map(c => [c.id, c.title, c.lead, c.row])).toEqual([['req', 'La demande', LEAD, 'more']]);
+      }
+      expect(asked(calls)).toBe(1);
+      // Not readable at first: named by the request it has, asked for again, then kept whatever fails later.
+      let down = true;
+      const late = boardOf({ rows: both(), state: busy, fail: p => down && p.includes('tag=') });
+      expect(await late.board.read()).toMatchObject({ partial: true, cards: [{ id: 'more' }] });
+      down = false;
+      expect((await late.board.read()).cards).toMatchObject([{ id: 'req', title: 'La demande' }]);
+      down = true;
+      const kept = await late.board.read();
+      expect(kept).toMatchObject({ cards: [{ id: 'req', title: 'La demande' }] });
+      expect(kept.partial).toBeUndefined();
+      expect(asked(late.calls)).toBe(2);
+    });
+
     it('its last task ends: « Livré » under the request, and not in the archive; the archive leaves out a mission still open', async () => {
       const open = boardOf({ rows: rows(), state: busy });
       await open.board.read();
@@ -793,17 +817,32 @@ describe('#217 board: one card per mission', () => {
     });
   });
 
-  it('the archive: a mission is one card, under its request\'s title; one read in part is left out and said', async () => {
+  it('the archive: a mission is one card, under its first request; one read in part is there too, marked, and in no column of the board', async () => {
     const at = (d: string) => `2026-11-${d}T10:00:00.000Z`;
     const rows = [
       row('req', PERSON, LEAD, 'done', '09:00', { ...M1, ...ended, summary: 'La demande', tsCreated: at('20'), tsUpdated: at('21') }),
       row('sub', LEAD, BACK, 'done', '09:00', { ...ended, tags: ['mission:M1'], tsCreated: at('20'), tsUpdated: at('22') }),
       row('loose', LEAD, QA, 'done', '09:00', { ...ended, tsCreated: at('20'), tsUpdated: at('22') }),
-      row('cut', LEAD, BACK, 'done', '09:00', { ...ended, tags: ['mission:M2'], handedOffFrom: 'gone', tsCreated: at('20'), tsUpdated: at('22') })
+      row('cut', LEAD, BACK, 'canceled', '09:00', { closureReason: 'canceled', tags: ['mission:M2'], handedOffFrom: 'gone', tsCreated: at('20'), tsUpdated: at('19') }),
+      // Closed for a reason « Livré » does not show: only the mission's rows tell it was the first request.
+      row('first', PERSON, BACK, 'done', '09:00', { tags: ['mission:M3'], closureReason: 'superseded', summary: 'La première', tsCreated: at('10'), tsUpdated: at('11') }),
+      row('second', PERSON, BACK, 'done', '09:00', { ...ended, tags: ['mission:M3'], tsCreated: at('12'), tsUpdated: at('13') })
     ];
-    const a = await boardOf({ rows }).board.archive();
-    expect(parseBoardCards(a.cards).map(c => [c.id, c.title, c.since])).toEqual([['req', 'La demande', at('21')]]);
-    expect(a).toMatchObject({ total: 1, partial: true, missions: [{ id: 'M1', title: 'La demande' }] });
+    const { board, calls } = boardOf({ rows });
+    expect((await board.read()).cards).toEqual([]);
+    const a = await board.archive();
+    expect(parseBoardCards(a.cards).map(c => [c.id, c.title, c.since, c.column, c.kind, c.partial])).toEqual([
+      ['req', 'La demande', at('21'), 'delivered', 'delivered', undefined],
+      ['mission:M2', 'M2', at('19'), 'delivered', 'canceled', true],
+      ['first', 'La première', at('13'), 'delivered', 'delivered', undefined]
+    ]);
+    expect(a).toMatchObject({ total: 3, partial: true, missions: [{ id: 'M1', title: 'La demande' }, { id: 'M2', title: 'M2' }, { id: 'M3', title: 'La première' }] });
+    // Each mission's rows are asked for once, for the pages shown only.
+    await board.archive();
+    expect(calls.filter(c => c.includes('tag='))).toHaveLength(3);
+    const paged = boardOf({ rows });
+    await paged.board.archive({ limit: 1 });
+    expect(paged.calls.filter(c => c.includes('tag='))).toHaveLength(1);
   });
 
   it('the detail of a mission: notes, proofs and steps of all its rows, by its request\'s id or by `mission:<id>`', async () => {
