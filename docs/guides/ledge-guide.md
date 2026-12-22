@@ -30,13 +30,13 @@ Ledge veille sur les sessions d'agents de l'utilisateur : Claude Code, Codex, Cu
   - Un avis (tour terminé, erreur) se ferme seul : un anneau autour du logo se vide pendant les 6 s, et le survol le retient. Un clic ouvre la session dans Ledge Desktop.
   - Une demande reste ouverte jusqu'à la réponse ou « Plus tard ». Après « Plus tard », plus rien n'est à l'écran : `Ctrl+Alt+L` rouvre la plus ancienne demande en attente.
   - Une seule notification à la fois, les demandes avant les avis ; « +2 autres » dit ce qui attend. « Ne pas déranger » n'ouvre rien.
-  - Les avis de Ledge et « une machine est hors ligne » passent aussi par l'île : la demande urgente d'un rig (ses choix y répondent directement ; « Ouvrir » mène au bloc Demandes de la vue Rigs), une décision qu'une session pose à l'utilisateur (« Ouvrir » mène à la vue Tâches), une routine.
+  - Les avis de Ledge et « une machine est hors ligne » passent aussi par l'île : la demande urgente d'un rig (ses choix y répondent directement ; « Ouvrir » mène à la colonne « À toi » de « Missions », dans la page OpenRig), une décision qu'une session pose à l'utilisateur (« Ouvrir » mène à la vue Tâches), une routine.
   - La musique, la ligne d'activité, les mascottes et le réveil au survol ne sont plus dans l'île.
   - `Ctrl+Alt+L` rouvre la plus ancienne demande en attente ; sans demande, il ne fait rien.
   - `Ctrl+Alt+N` ouvre « Nouvelle session » dans Ledge Desktop.
   - Ses réglages sont dans Réglages › Île.
 - **Ledge mobile** est une application web pour le téléphone, servie par un relais. Elle se lie au PC depuis Réglages › Accès mobile.
-- **Il n'y a plus de chat avec Ledge** ni de « point » écrit de lui-même, ni de page « À toi » (#40). Ce qui attend l'utilisateur se trouve là où il y répond : une session qui demande un accord ou pose une question, dans l'arbre et sa page ; une demande d'OpenRig, dans le bloc Demandes de la vue Rigs ; une décision qu'une session lui confie (`ledge task give ledge`) ou un signalement (`ledge report`), dans la vue Tâches sur le PC et dans le fil de la session sur le téléphone ; une routine à activer, sur sa page et dans l'écran Routines.
+- **Il n'y a plus de chat avec Ledge** ni de « point » écrit de lui-même, ni de page « À toi » (#40). Ce qui attend l'utilisateur se trouve là où il y répond : une session qui demande un accord ou pose une question, dans l'arbre et sa page ; une demande d'OpenRig, dans la colonne « À toi » de « Missions » (page OpenRig) ; une décision qu'une session lui confie (`ledge task give ledge`) ou un signalement (`ledge report`), dans la vue Tâches sur le PC et dans le fil de la session sur le téléphone ; une routine à activer, sur sa page et dans l'écran Routines.
 
 Les notes de l'utilisateur se rangent dans `~/.ledge/context/*.md`. Le front matter est optionnel :
 - `title`, et `when`, qui dit quand lire la note ;
@@ -299,7 +299,7 @@ Y renvoyer l'utilisateur pour savoir si OpenRig va bien sur une machine, le rép
 
 #### Atelier (`atelier`)
 
-Chaque projet est une table, avec ses agents assis autour et leurs sous-agents en petits bots ; les rigs ont leurs salles. Un clic sur un agent ouvre sa session, `Ctrl`+clic à droite. On range une session en la glissant sur une table. Le zoom se règle au clavier (+, −, 0) ou avec `Ctrl` + molette. La barre de l'onglet propose « Masquer les sous-agents », « Figer les animations » et « Détacher », qui l'envoie dans une fenêtre détachée (« Ramener » l'en fait revenir). Le bureau de Ledge dit combien de demandes d'OpenRig attendent ; un clic ouvre la vue Rigs sur elles.
+Chaque projet est une table, avec ses agents assis autour et leurs sous-agents en petits bots ; les rigs ont leurs salles. Un clic sur un agent ouvre sa session, `Ctrl`+clic à droite. On range une session en la glissant sur une table. Le zoom se règle au clavier (+, −, 0) ou avec `Ctrl` + molette. La barre de l'onglet propose « Masquer les sous-agents », « Figer les animations » et « Détacher », qui l'envoie dans une fenêtre détachée (« Ramener » l'en fait revenir). Le bureau de Ledge dit combien de demandes d'OpenRig attendent ; un clic ouvre le menu d'OpenRig (vue Rigs), d'où « Missions » les montre.
 
 Y renvoyer l'utilisateur pour avoir une vue d'ensemble de qui travaille où.
 
@@ -412,7 +412,7 @@ Y renvoyer l'utilisateur pour donner la même consigne à toutes les sessions d'
 
 #### Lancer un rig (`rigLaunch`)
 
-S'ouvre par « + Lancer » de la vue Rigs, sur la machine qu'elle affiche, par « Lancer un rig… » de la page OpenRig, ou par la palette. `Ctrl+Entrée` lance, `Échap` ferme.
+S'ouvre par « Lancer un rig… » du menu d'OpenRig (vue Rigs) ou de la section « Rigs » de la page OpenRig, sur la machine affichée, ou par la palette. `Ctrl+Entrée` lance, `Échap` ferme.
 - **Partir de :** un rig arrêté de la machine (relance, depuis son dernier snapshot ou à neuf), une spec de la bibliothèque, un rig vide (la spec `factory` avec un lead et un siège d'implémentation), ou « Composer avec l'operator » (le kernel doit tourner). Un rig en marche est grisé.
 - **Champs :** nom, machine, dossier de travail, sièges par rôle, permissions (Spec, Auto, Standard, Ouvert, YOLO, Verrouillé) ; « Plus d'options » : harnais, modèle et permission par rôle, délégation, garder la spec, « Vérifier ». La commande `rig` exacte est affichée et suit les champs.
 - « Lancer » ouvre la vue Rig du rig. Daemon arrêté : la fenêtre propose « Démarrer OpenRig ».
