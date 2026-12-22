@@ -4,6 +4,21 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.82.0 - 2026-12-22
+
+### Nouveautés
+
+- **Dicte tes messages aux agents, sur ton PC.** Active la dictée dans Réglages › Dictée, puis maintiens Ctrl+Espace dans le champ de réponse ou de lancement, ou clique sur le micro. Le texte s'écrit pendant que tu parles. Whisper tourne sur ta carte graphique, ou sur le processeur sans elle ; aucun son n'est enregistré ni envoyé.
+- **Le modèle se télécharge une seule fois** : « Précis » (1,6 Go) ou « Léger » (490 Mo), avec pause, reprise et vérification du fichier. Tu choisis aussi le micro, la langue, le raccourci et les mots que Whisper doit bien écrire.
+- **OpenRig › Missions : un tableau de tout ce que font tes équipes.** Une carte par demande, rangée dans « À toi », « En attente », « En cours » ou « Livré ». Le tiroir d'une carte montre son fil, ses preuves et son historique ; tu y réponds, commentes ou relances.
+- **« + Nouvelle demande » confie un travail au coordinateur**, qui choisit l'équipe. Il te demande avant d'en lancer une, sauf si tu décoches la case.
+- **Ledge peut devenir la passerelle d'OpenRig.** « Connecter Ledge à OpenRig », dans Missions, fait arriver ses questions et ses autorisations dans « À toi », sur l'île et sur le téléphone. Rien ne change tant que tu ne cliques pas.
+
+### Améliorations
+
+- Les questions courantes des agents OpenRig préviennent maintenant l'île et le téléphone, plus seulement les urgentes.
+- La dictée remplace la saisie vocale de Windows (Win+H), que le micro de Ledge ouvrait jusqu'ici.
+
 ## 0.81.1 - 2026-12-21
 
 La 0.81.0 n'a jamais été publiée (sa publication a échoué) : ses nouveautés arrivent avec cette version.
