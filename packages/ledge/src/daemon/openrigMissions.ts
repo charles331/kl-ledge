@@ -255,6 +255,8 @@ export interface QueueReader {
   list(path: string, limit?: number, fullIsPartial?: boolean): Promise<Json[] | undefined>;
   row(id: string): Promise<Json | null>;
   keep(r: Json): void;
+  /** Whether a row given as null could not be read, rather than being unknown to OpenRig (erased). */
+  failed(id: string): boolean;
   journal(r: Json): Promise<Json[] | null>;
   /** A row followed down its handoffs: its chain, and whether its end was reached. */
   forward(r: Json): Promise<{ chain: Json[]; whole: boolean }>;
@@ -278,13 +280,16 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
     return rowsOf(j);
   };
   const rowCache = new Map<string, Json | null>();
+  const unread = new Set<string>();
   /** A closed row (ended or handed on) no longer changes: the caller may keep it across reads in `closed`. */
   const settled = (r: Json): boolean => ENDS.has(str(r.state) ?? '') || str(r.state) === 'handed-off';
   const row = async (id: string): Promise<Json | null> => {
     if (rowCache.has(id)) return rowCache.get(id)!;
     const kept = o.closed?.get(id);
     if (kept) return kept;
-    const j = obj(await get(`/api/queue/${encodeURIComponent(id)}`));
+    const got = await http('GET', `${url}/api/queue/${encodeURIComponent(id)}`);
+    if (got.status !== 200 && got.status !== 404) unread.add(id);
+    const j = got.status === 200 ? obj(got.json) : {};
     const r = str(j.qitemId) === id ? j : null;
     rowCache.set(id, r);
     if (r && settled(r)) o.closed?.set(id, r);
@@ -332,7 +337,7 @@ export function queueReader(o: { http: RigHttp; url: string; journals: Map<strin
       back.push(p); cur = p;
     }
   };
-  return { list, row, keep, journal, forward, walkBack, partial: () => partial };
+  return { list, row, keep, failed: id => unread.has(id), journal, forward, walkBack, partial: () => partial };
 }
 
 /** `f` over `items`, PARALLEL at a time, results in order. */

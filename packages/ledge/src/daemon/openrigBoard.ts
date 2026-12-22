@@ -77,7 +77,8 @@ export interface BoardService {
    *  column, as `lastRow`: its other tasks go on. Empty for a card not read, ended, or with no delegation. */ openRows(cardId: string): string[];
   /** The cards of the last read that took in others' rows (a delegation, or a mission's chains), with the ids those had as cards: what was said of them
    *  (a stalled episode) is not said again under the card that took them in. */ merged(): ReadonlyMap<string, readonly string[]>;
-  /** The delivered missions of the last read, with the ids of their chains. */ ended(): ReadonlyMap<string, readonly string[]>;
+  /** The delivered missions of the last read, with the ids of their chains that may have been told as cards of their own: those the
+   *  person, the coordinator or Max started, still within the « Livré » delay. */ ended(): ReadonlyMap<string, readonly string[]>;
 }
 
 const tagsOf = (r: Json): string[] => (Array.isArray(r.tags) ? r.tags.filter((t): t is string => typeof t === 'string') : []);
@@ -165,8 +166,8 @@ async function delegated(q: ReturnType<typeof queueReader>, chain: readonly Json
  *  chain never takes in one of a higher rank, so a seat waiting on a request never hides the request's card behind its own. */
 const RANK = { seat: 0, given: 1, request: 2 } as const;
 
-/** An ended chain's card. `live`: a task it delegated is still open. */
-type EndedCard = ChainCard & { roots: string[]; live: boolean };
+/** An ended chain's card. `live`: a task it delegated is still open. `given`: whether it is a card without a mission too. */
+type EndedCard = ChainCard & { roots: string[]; live: boolean; given: boolean };
 
 export function createBoard(deps: BoardDeps): BoardService {
   const now = deps.now ?? Date.now;
@@ -189,11 +190,16 @@ export function createBoard(deps: BoardDeps): BoardService {
   const requests = new Map<string, { id: string; title: string; to: string; at: string }>();
   const asked = new Set<string>();
   /** The mission of each row a chain of that mission delegated: the waiting row leaves the reads a day after it ended, the task it
-   *  waited on may go on for days. `searched`: the open rows whose waiting row was looked for, once each. */
-  const links = new Map<string, string>(), searched = new Set<string>();
-  const link = (roots: readonly string[], mission: string | null | undefined) => { if (mission) for (const id of roots) if (!links.has(id)) links.set(id, mission); };
-  /** A chain's mission before what it delegated: the one it was linked to, else its own tag. */
-  const ownMission = (chain: readonly Json[]): string | null => chain.map(c => links.get(idOf(c))).find(m => !!m) ?? missionOf(chain);
+   *  waited on may go on for days. `firm`: the delegation comes from the person's request, directly or through such links, and beats
+   *  the row's own tag. Any other wait only gives a mission to a row with no tag: it never takes another mission's task. */
+  const links = new Map<string, { mission: string; firm: boolean }>();
+  const link = (roots: readonly string[], mission: string | null | undefined, firm: boolean) => {
+    if (mission) for (const id of roots) { const had = links.get(id); if (!had || (firm && !had.firm)) links.set(id, { mission, firm }); }
+  };
+  const firmLink = (chain: readonly Json[]): string | undefined => chain.map(c => links.get(idOf(c))).find(l => l?.firm)?.mission;
+  /** A chain's mission before what it delegated: its request's, else its own tag, else the one that waited on it. */
+  const ownMission = (chain: readonly Json[]): string | null =>
+    firmLink(chain) ?? missionOf(chain) ?? chain.map(c => links.get(idOf(c))?.mission).find(m => !!m) ?? null;
   /** Each mission's first request once it ended, as « Livré » shows it (null: it ended in a way « Livré » does not show). */
   const endedRequests = new Map<string, EndedCard | null>();
   const learn = (mission: string | undefined, r: ChainCard['request']) => {
@@ -257,14 +263,20 @@ export function createBoard(deps: BoardDeps): BoardService {
      *  rows of a higher one only to find its mission there: otherwise it would show, and act on, work that is not its own. */
     const follow = async (chain: readonly Json[], rank: number, rankOf: (id: string) => number | undefined = () => undefined) => {
       const above = (b: Json): boolean => (rankOf(idOf(b)) ?? (givers.has(str(b.sourceSession) ?? '') ? RANK.given : RANK.seat)) > rank;
-      let d = await delegated(q, chain, stopAt);
+      const linked = rank === RANK.request ? undefined : firmLink(chain), firm = rank === RANK.request || !!linked;
       const own = rank === RANK.request ? missionOf(chain) : ownMission(chain);
-      let mission = own ?? missionOf(d.rows);
+      const missionBelow = (rows: readonly Json[]): string | null => rows.map(r => ownMission([r])).find(m => !!m) ?? null;
+      let d = await delegated(q, chain, stopAt);
+      let mission = own ?? missionBelow(d.rows), stop = stopAt;
       if (d.rows.some(above) && (!mission || own)) {
-        d = await delegated(q, chain, b => stopAt(b) || above(b));
-        mission = own ?? missionOf(d.rows);
+        stop = b => stopAt(b) || above(b);
+        d = await delegated(q, chain, stop);
+        mission = own ?? missionBelow(d.rows);
       }
-      return { ...d, mission };
+      /** A task of another mission: a wait on it is a wait, not a part of this chain's work, unless the person's request delegated it. */
+      const foreign = (b: Json): boolean => { const its = firm ? firmLink([b]) : ownMission([b]); return !!its && its !== mission; };
+      if (d.rows.some(foreign)) d = await delegated(q, chain, b => stop(b) || foreign(b));
+      return { ...d, mission, firm };
     };
     /** Another person's row to a seat (`otto@external`): neither the person's request nor a seat's task, never a card « sans mission ». */
     const bySeat = (root: Json): boolean => { const from = str(root.sourceSession) ?? ''; return from.includes('@') && !isPerson(from); };
@@ -295,7 +307,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       if (!got || got.hidden || (got.rank === RANK.seat && !ownMission(got.chain))) continue;
       const d = await x.follow(got.chain, got.rank);
       for (const id of d.roots) taken.set(id, Math.max(taken.get(id) ?? 0, got.rank));
-      link(d.roots, d.mission);
+      link(d.roots, d.mission, d.firm);
       ended.push({ r, kind, ...got, ...requestOf(got.chain[0]!, got.whole), whole: got.whole && !d.partial, mission: d.mission, roots: d.roots, live: d.rows.some(keepsOpen), ids: new Set([...got.chain, ...d.rows].map(idOf)) });
     }
     const out = new Map<string, EndedCard>();
@@ -304,7 +316,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       const id = idOf(chain[0]!);
       if (out.has(id) || known(id, rank) || (rank < RANK.request && (taken.get(id) ?? -1) >= rank)) continue;
       const dest = str(r.destinationSession) ?? '';
-      out.set(id, { ids, roots, live, open: false, row: idOf(r), ...(request ? { request } : {}), card: {
+      out.set(id, { ids, roots, live, given: rank >= RANK.given, open: false, row: idOf(r), ...(request ? { request } : {}), card: {
         id, column: 'delivered', kind, since: str(r.tsUpdated) ?? '', title: titleOf(chain[0]!), asks: [], updates: 0,
         ...(mission ? { mission } : {}), holder: { seat: dest },
         ...(kind === 'delivered' ? {} : { waitsOn: { kind: 'row', qitemId: idOf(r), text: oneLine(str(r.resolution) ?? reason ?? state) } }),
@@ -314,57 +326,27 @@ export function createBoard(deps: BoardDeps): BoardService {
     return out;
   };
 
-  /** A mission's first request once it left the reads: while the mission is shown, how the request ended is still its outcome. */
-  const endedRequest = async (q: QueueReader, x: Scope, mission: string): Promise<EndedCard | null> => {
+  /** A mission's first request once it left the reads: while the mission is shown, how the request ended is still its outcome. Null when
+   *  it has none to give (erased, or ended in a way « Livré » does not show); undefined when it could not be read, to ask again. */
+  const endedRequest = async (q: QueueReader, x: Scope, mission: string): Promise<EndedCard | null | undefined> => {
     const id = requests.get(mission)?.id;
     if (!id) return null;
     const kept = endedRequests.get(mission);
     if (kept !== undefined && (!kept || kept.card.id === id)) return kept;
     const root = await q.row(id);
-    const end = root && (await q.forward(root)).chain.at(-1)!;
-    if (!end || !ENDS.has(str(end.state) ?? '')) return null;
-    const card = (await endedCards(q, x, [end], () => false)).get(id) ?? null;
+    if (!root && q.failed(id)) return undefined;
+    const { chain, whole } = root ? await q.forward(root) : { chain: [], whole: true };
+    const end = chain.at(-1);
+    // Handed on to a row not given back: a list that failed is asked again, an erased row is not.
+    if (!whole && q.partial()) return undefined;
+    if (end && whole && !ENDS.has(str(end.state) ?? '')) return null;
+    const card = (end && (await endedCards(q, x, [end], () => false)).get(id)) ?? null;
     // Read in part: tried again at the next read.
     if (!card?.card.partial) endedRequests.set(mission, card);
     return card;
   };
 
-  /**
-   * The missions of open rows older than the reads' window: the row that waited on one may have ended and left before this daemon
-   * could follow it. It is looked for once, among the rows changed since: a row of a mission whose journal says it was blocked on this
-   * one, by the same rule as a delegation followed, up to the mission's own request.
-   */
-  const recoverLinks = async (q: QueueReader, x: Scope, orphans: readonly { chain: Json[]; rank: number }[]): Promise<void> => {
-    if (!orphans.length) return;
-    const from = orphans.map(o => str(o.chain[0]!.tsCreated) ?? '').sort()[0]!;
-    const rows = await q.list(`/api/queue/list?updatedSince=${encodeURIComponent(from)}`);
-    if (!rows) return;
-    for (const { chain, rank } of orphans) {
-      const id = idOf(chain[0]!), met = new Set(chain.map(idOf));
-      let at = chain, mission: string | null = null, whole = true;
-      for (let hops = 0; hops < CHAIN_MAX; hops++) {
-        let up: Json[] | undefined;
-        for (const r of rows) {
-          if (met.has(idOf(r)) || !at.some(b => delegates(r, b))) continue;
-          const steps = await q.journal(r);
-          if (!steps) { whole = false; continue; }
-          const on = new Set(blockedOnOf(steps));
-          if (!at.some(b => on.has(idOf(b)) && delegates(r, b))) continue;
-          const by = await x.chainOf(r);
-          if (by && by.rank >= rank && !by.chain.some(c => met.has(idOf(c)))) { up = by.chain; break; }
-        }
-        if (!up) break;
-        // The highest one wins: a request's mission beats the one of a team in between.
-        mission = ownMission(up) ?? mission;
-        up.forEach(c => met.add(idOf(c)));
-        at = up;
-      }
-      if (whole) searched.add(id);
-      link([id], mission);
-    }
-  };
-
-  /** The archive's cursor: the last card of a page, by its delivery time and id (the order cards are listed in). */
+  /** The archive's cursor  /** The archive's cursor: the last card of a page, by its delivery time and id (the order cards are listed in). */
   const cursorOf = (c: BoardCard): string => `${c.since}|${c.id}`;
   const newestFirst = (a: BoardCard, b: BoardCard): number => b.since.localeCompare(a.since) || a.id.localeCompare(b.id);
   const archive: BoardService['archive'] = async (o = {}) => {
@@ -413,7 +395,7 @@ export function createBoard(deps: BoardDeps): BoardService {
 
   const isOpen = (g: MissionCard): boolean => g.members.some(m => m.open);
   /** What the gestures, the notices, the archive and a card's detail ask of the last read. */
-  const keepIndex = (groups: readonly MissionCard[], chainOfRow: Map<string, string>, cards: ReadonlyMap<string, { roots?: string[]; path?: string[] }>): void => {
+  const keepIndex = (groups: readonly MissionCard[], chainOfRow: Map<string, string>, cards: ReadonlyMap<string, { roots?: string[]; path?: string[]; given?: boolean }>, from: string): void => {
     rowCards = chainOfRow;
     liveRows = new Set(groups.flatMap(g => (isOpen(g) ? [...g.ids] : [])));
     lastRows = new Map(groups.flatMap(g => (g.card.row && (isOpen(g) || g.card.id.startsWith('mission:')) ? [[g.card.id, g.card.row] as const] : [])));
@@ -425,7 +407,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       from.delete(g.card.id);
       return from.size ? [[g.card.id, [...from]] as const] : [];
     }));
-    endedIds = new Map(groups.flatMap(g => (g.card.mission && !isOpen(g) ? [[g.card.id, g.members.map(m => m.card.id)] as const] : [])));
+    endedIds = new Map(groups.flatMap(g => (g.card.mission && !isOpen(g) ? [[g.card.id, g.members.filter(m => cards.get(m.card.id)?.given && m.card.since >= from).map(m => m.card.id)] as const] : [])));
     pathOf = new Map(groups.flatMap(g => {
       const by = g.members.find(m => m.open && m.row === g.card.row), path = by && cards.get(by.card.id)?.path;
       return path && path.length > 1 ? [[g.card.id, [...path]] as const] : [];
@@ -498,7 +480,7 @@ export function createBoard(deps: BoardDeps): BoardService {
     for (const g of got) {
       const d = await follow(g.chain, g.rank, id => ranks.get(id));
       for (const c of d.rows) if (!ranks.has(idOf(c))) ranks.set(idOf(c), g.rank);
-      link(d.roots, d.mission);
+      link(d.roots, d.mission, d.firm);
       // Hidden work that went on to a row the board shows is that row's.
       seenRows.push({ ...g, ...d, hidden: g.hidden && d.path.length === 1 });
     }
@@ -521,13 +503,6 @@ export function createBoard(deps: BoardDeps): BoardService {
     // delegated roots are every level below it. Rows waiting on each other with no top above them all stay cards.
     const tops = new Set(seenRows.map(s => str(s.chain[0]!.qitemId)!).filter(id => !takenBy.has(id)));
     const taken = (id: string): boolean => [...(takenBy.get(id) ?? [])].some(by => tops.has(by));
-    // A row older than the « Livré » delay may have been delegated by one that left the reads.
-    const orphans = seenRows.filter(s => {
-      const root = s.chain[0]!, id = idOf(root);
-      return s.rank < RANK.request && !s.hidden && !taken(id) && !searched.has(id) && !s.chain.some(c => links.has(idOf(c))) && ms(str(root.tsCreated)) < t - after;
-    });
-    await recoverLinks(q, scope, orphans);
-    for (const s of orphans) s.mission = ownMission(s.chain) ?? s.mission;
     for (const { chain, whole, rank, hidden, mission, end: last, rows, roots, path, partial: followPartial } of seenRows) {
       const root = chain[0]!;
       const id = str(root.qitemId)!;
@@ -557,6 +532,9 @@ export function createBoard(deps: BoardDeps): BoardService {
         column = 'mine'; kind = mine.some(isPermission) ? 'permission' : mine.some(x => x.goalId) ? 'team_choice' : 'question'; since = a.createdAt;
         waitsOn = { kind: 'question', text: askText(a), qitemId: a.id, at: a.createdAt };
         mine.forEach(x => attached.add(x.id));
+      } else if (toPerson(last)) {
+        // A row to the person that is no question of the asks: all that is known is that the mission waits on it.
+        column = 'waiting'; kind = 'blocked'; since = await sinceRow(); waitsOn = { kind: 'row', text: titleOf(last), qitemId: idOf(last) };
       } else if (state === 'blocked' && blockedOn && isPerson(blockedOn)) {
         column = 'mine'; kind = 'question'; since = await sinceRow(); waitsOn = { kind: 'question', text: titleOf(last) };
       } else if (inputReason && /permission/i.test(inputReason)) {
@@ -607,13 +585,18 @@ export function createBoard(deps: BoardDeps): BoardService {
     const recent = (changed ?? []).filter(r => ms(str(r.tsUpdated)) >= t - after);
     const over = await endedCards(q, scope, recent, (id, rank) => cards.has(id) || (rank < RANK.request && inCard.has(id)));
     // An open chain that a mission's ended row had delegated is that mission's still: the link is in the journal.
-    for (const { card: { mission }, roots } of over.values()) {
-      for (const id of mission ? roots : []) {
-        const c = cards.get(id);
-        if (!c || rankOfRoot.get(id) === RANK.request) continue;
-        const { loose: _, ...rest } = c.card;
-        c.card = { ...rest, mission: mission! };
-      }
+    for (const id of [...over.values()].flatMap(c => c.roots)) {
+      const c = cards.get(id), l = links.get(id);
+      if (!c || !l || rankOfRoot.get(id) === RANK.request || !(l.firm || !c.card.mission)) continue;
+      const { loose: _, ...rest } = c.card;
+      c.card = { ...rest, mission: l.mission };
+    }
+    // A link lasts as long as its row is read: open, or ended within the delay, so its mission can still be delivered.
+    if (!partial && !q.partial()) {
+      const read = new Set([...open, ...recent].map(idOf));
+      for (const s of seenRows) for (const r of [...s.chain, ...s.rows]) read.add(idOf(r));
+      for (const c of over.values()) for (const id of c.ids) read.add(id);
+      for (const id of links.keys()) if (!read.has(id)) links.delete(id);
     }
     for (const [id, c] of over) cards.set(id, c);
 
@@ -636,6 +619,8 @@ export function createBoard(deps: BoardDeps): BoardService {
       if (cards.has(requests.get(mission)?.id ?? '')) continue;
       const c = await endedRequest(q, scope, mission);
       if (c) cards.set(c.card.id, c);
+      // Its outcome is not known: the mission is read in part, so it is neither shown « Livré » nor told.
+      if (c === undefined) for (const m of cards.values()) if (m.card.mission === mission) m.card = { ...m.card, partial: true };
     }
     const everyGroup = groupByMission([...cards.values()], requests);
     // Hidden work alone is no card, unless the person asked for it.
@@ -663,7 +648,7 @@ export function createBoard(deps: BoardDeps): BoardService {
       e.items?.forEach(i => count(i.qitemId, e.receivedAt));
     }
     for (const { card } of groups) card.updates = counts.get(card.id) ?? 0;
-    keepIndex(groups, chainOfRow, cards);
+    keepIndex(groups, chainOfRow, cards, iso(t - after));
     // Hidden or not, an open row keeps its mission out of the archive.
     liveMissions = new Set(everyGroup.flatMap(g => (g.card.mission && isOpen(g) ? [g.card.mission] : [])));
 

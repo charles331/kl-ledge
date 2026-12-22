@@ -874,19 +874,21 @@ describe('#217 board: a mission over time', () => {
   const M1 = ['mission:M1'];
   const made = (id: string, from: string, to: string, state: string, created: string, updated: string, extra: Partial<Row> = {}): Row =>
     row(id, from, to, state, '00:00', { tsCreated: created, tsUpdated: updated, ...(state === 'done' ? { closureReason: 'no-follow-on' } : { claimedAt: created }), ...extra });
-  const busy = stateWith({ [LEAD]: 'running', [BACK]: 'running' });
+  const busy = stateWith({ [LEAD]: 'running', [BACK]: 'running', [QA]: 'running' });
   /** A board and its notices over a clock and rows the test moves. */
-  const live = (rows: Row[], clock: string, steps: Record<string, unknown[]> = {}) => {
+  const live = (rows: Row[], clock: string, steps: Record<string, unknown[]> = {}, o: { said?: string[]; fail?: (path: string) => boolean } = {}) => {
     let now = Date.parse(clock);
-    const b = boardOf({ rows, steps, now: () => now, state: busy });
-    let text: string | null = null;
+    const b = boardOf({ rows, steps, now: () => now, state: busy, fail: o.fail });
+    let text: string | null = o.said ? JSON.stringify({ v: 1, stalled: {}, delivered: o.said }) : null;
     const watch = createBoardWatch({ load: async () => text, save: async x => { text = x; }, now: () => now });
     const read = async () => {
       const r = await b.board.read(), cards = parseBoardCards(r.cards);
+      if (r.partial) return { cards, events: [], partial: true }; // as the server does: a partial read tells nothing
       return { cards, events: (await watch.read(cards, b.board.merged(), b.board.ended())).map(e => e.kind) };
     };
     const change = (id: string, patch: Partial<Row>) => { const i = rows.findIndex(r => r.qitemId === id); rows[i] = { ...rows[i]!, ...patch }; };
-    return { ...b, read, change, to: (c: string) => { now = Date.parse(c); } };
+    const drop = (id: string) => { rows.splice(rows.findIndex(r => r.qitemId === id), 1); };
+    return { ...b, read, change, drop, to: (c: string) => { now = Date.parse(c); } };
   };
   const seen = (cards: { id: string; column: string; kind: string; mission?: string }[]) => cards.map(c => [c.id, c.column, c.kind, c.mission]);
 
@@ -945,34 +947,136 @@ describe('#217 board: a mission over time', () => {
     expect((await live(rows(news), at(27, '12:00')).read()).cards.map(c => [c.id, c.column])).toEqual([['req', 'delivered']]);
   });
 
-  it('a task the request had delegated stays in its mission while it is open, days after the request ended, for a new daemon too (I3)', async () => {
+  it('a task the request had delegated stays in its mission while it is open, days after the request ended (I3)', async () => {
     const steps = { req: [step('blocked', '00:00', LEAD, 'Attend', { closureTarget: 'task', ts: at(26, '08:30') })] };
     for (const tags of [[], ['mission:TEAM']]) {
       const rows = (): Row[] => [
         made('req', PERSON, LEAD, 'done', at(26, '08:00'), at(26, '10:00'), { tags: M1, summary: 'La demande' }),
         made('task', LEAD, BACK, 'in-progress', at(26, '08:20'), at(26, '08:40'), { tags })
       ];
-      const running = live(rows(), at(26, '12:00'), steps);
+      const b = live(rows(), at(26, '12:00'), steps);
       const expected = [['req', 'running', 'working', 'M1']];
-      expect(seen((await running.read()).cards)).toEqual(expected);
-      running.to(at(27, '12:00'));
-      const fresh = live(rows(), at(27, '12:00'), steps);
-      // Asked before the board was read, too.
-      expect((await fresh.board.archive()).cards).toEqual([]);
-      for (const b of [running, fresh]) {
-        const r = await b.read();
-        expect(seen(r.cards)).toEqual(expected);
-        expect(r.cards[0]).toMatchObject({ title: 'La demande', row: 'task' });
-        expect((await b.board.archive()).cards).toEqual([]);
-        const calls = b.calls.length;
-        await b.read();
-        expect(b.calls.slice(calls)).toHaveLength(2);
-        b.change('task', { state: 'done', closureReason: 'no-follow-on', tsUpdated: at(27, '13:00') });
-        b.to(at(27, '13:01'));
-        const end = await b.read();
-        expect(seen(end.cards)).toEqual([['req', 'delivered', 'delivered', 'M1']]);
-      }
+      expect(seen((await b.read()).cards)).toEqual(expected);
+      b.to(at(27, '12:00'));
+      const r = await b.read();
+      expect(seen(r.cards)).toEqual(expected);
+      expect(r.cards[0]).toMatchObject({ title: 'La demande', row: 'task' });
+      expect((await b.board.archive()).cards).toEqual([]);
+      const calls = b.calls.length;
+      await b.read();
+      expect(b.calls.slice(calls)).toHaveLength(2);
+      b.change('task', { state: 'done', closureReason: 'no-follow-on', tsUpdated: at(27, '13:00') });
+      b.to(at(27, '13:01'));
+      expect(await b.read()).toMatchObject({ cards: [{ id: 'req', column: 'delivered', mission: 'M1' }], events: ['delivered'] });
+
+      // An archive asked first never shows as over a request whose task goes on.
+      expect((await live(rows(), at(27, '12:00'), steps).board.archive()).cards).toEqual([]);
     }
+  });
+
+  it('a daemon started after the request left the reads shows its untagged task « sans mission », and looks no further', async () => {
+    const steps = { req: [step('blocked', '00:00', LEAD, 'Attend', { closureTarget: 'task', ts: at(26, '08:30') })] };
+    const b = live([
+      made('req', PERSON, LEAD, 'done', at(26, '08:00'), at(26, '10:00'), { tags: M1 }),
+      made('task', LEAD, BACK, 'in-progress', at(26, '08:20'), at(26, '08:40'))
+    ], at(27, '12:00'), steps);
+    const r = await b.read();
+    expect(r.cards).toMatchObject([{ id: 'task', loose: true, column: 'running' }]);
+    expect(r.cards[0]!.mission).toBeUndefined();
+    // The two lists and the task's own journal.
+    expect(b.calls).toHaveLength(3);
+  });
+
+  it('a seat\'s follow-up of mission A waiting on a task of mission B never takes it, during the wait or after (N1)', async () => {
+    const steps = { fa: [step('blocked', '00:00', LEAD, 'Attend', { closureTarget: 'tb', ts: at(27, '09:00') })] };
+    const rows = [
+      made('a', PERSON, QA, 'in-progress', at(27, '08:00'), at(27, '08:00'), { tags: ['mission:A'] }),
+      made('b', PERSON, LEAD, 'done', at(27, '08:00'), at(27, '08:40'), { tags: ['mission:B'] }),
+      made('tb', LEAD, BACK, 'in-progress', at(27, '08:30'), at(27, '08:30'), { tags: ['mission:B'] }),
+      made('fa', LEAD, LEAD, 'blocked', at(27, '08:50'), at(27, '09:00'), { tags: ['mission:A'], blockedOn: 'tb' })
+    ];
+    const b = live(rows, at(27, '09:10'), steps);
+    const both = async (follow: string | undefined) => {
+      const r = await b.read();
+      expect(seen(r.cards).sort()).toEqual([['a', 'running', 'working', 'A'], ['b', 'running', 'working', 'B']]);
+      expect(r.cards.find(c => c.id === 'b')).toMatchObject({ row: 'tb', holder: { seat: BACK } });
+      expect([b.board.cardOf('tb'), b.board.cardOf('fa')]).toEqual(['b', follow]);
+      expect(r.events).toEqual([]);
+    };
+    await both('a');
+    b.change('fa', { state: 'done', closureReason: 'no-follow-on', blockedOn: null, tsUpdated: at(27, '10:00') });
+    b.to(at(27, '10:01'));
+    await both('a');
+    // Days later too, once the follow-up and B's request left the reads.
+    b.to(at(29, '10:00'));
+    await both(undefined);
+  });
+
+  it('a task with no tag follows the mission that waited on it, until the person\'s request that delegated it is known (N1)', async () => {
+    const rows = [
+      made('fa', LEAD, LEAD, 'blocked', at(27, '08:50'), at(27, '09:00'), { tags: ['mission:A'], blockedOn: 'x' }),
+      made('x', LEAD, BACK, 'in-progress', at(27, '08:55'), at(27, '08:55'))
+    ];
+    const b = live(rows, at(27, '09:10'));
+    expect(seen((await b.read()).cards)).toEqual([['mission:A', 'running', 'working', 'A']]);
+    b.change('fa', { state: 'done', closureReason: 'no-follow-on', blockedOn: null, tsUpdated: at(27, '09:20') });
+    b.to(at(28, '12:00'));
+    expect(seen((await b.read()).cards)).toEqual([['mission:A', 'running', 'working', 'A']]);
+    rows.push(made('r', PERSON, LEAD, 'blocked', at(28, '12:00'), at(28, '12:01'), { tags: ['mission:R'], blockedOn: 'x' }));
+    b.to(at(28, '12:02'));
+    expect(seen((await b.read()).cards)).toEqual([['r', 'running', 'working', 'R']]);
+  });
+
+  it('the request\'s row cannot be read: the read is partial and tells nothing, then the next one is right; an erased row is no failure (N3)', async () => {
+    const rows = (): Row[] => [
+      made('req', PERSON, LEAD, 'canceled', at(26, '08:00'), at(26, '09:00'), { tags: M1, closureReason: 'canceled' }),
+      made('sub', LEAD, BACK, 'done', at(26, '08:30'), at(26, '11:00'), { tags: M1 })
+    ];
+    let down = false;
+    // Read a day before with the request still open, so the board knows it but not how it ended.
+    const start = async () => {
+      const b = live(rows(), at(26, '08:40'), {}, { fail: p => down && p === '/api/queue/req' });
+      b.change('req', { state: 'in-progress', closureReason: null, tsUpdated: at(26, '08:35') });
+      await b.read();
+      b.change('req', rows()[0]!);
+      b.to(at(27, '10:00'));
+      return b;
+    };
+    const b = await start();
+    down = true;
+    const failed = await b.read();
+    expect(failed).toMatchObject({ partial: true, events: [], cards: [{ id: 'req', column: 'waiting', partial: true }] });
+    down = false;
+    expect(await b.read()).toMatchObject({ cards: [{ id: 'req', kind: 'canceled', column: 'delivered' }], events: [] });
+
+    const gone = await start();
+    gone.drop('req');
+    const r = await gone.read();
+    expect(r.partial).toBeUndefined();
+    expect(r.cards).toMatchObject([{ id: 'req', column: 'delivered' }]);
+    const calls = gone.calls.length;
+    await gone.read();
+    expect(gone.calls.slice(calls)).toHaveLength(2);
+  });
+
+  it('at upgrade, a mission whose cards were told one by one is not told again, whatever joined it since (M1)', async () => {
+    // Named by a first request that left the saved list long ago.
+    const old = [made('r1', PERSON, LEAD, 'done', at(20, '08:00'), at(20, '09:00'), { tags: M1 }), made('r2', PERSON, LEAD, 'done', at(27, '08:00'), at(27, '09:00'), { tags: M1 })];
+    expect(await live(old, at(27, '10:00'), {}, { said: ['r2'] }).read()).toMatchObject({ cards: [{ id: 'r1', column: 'delivered' }], events: [] });
+    // Holding a seat's task that never had a card.
+    const seat = [made('x', COORD, LEAD, 'done', at(27, '08:00'), at(27, '09:00'), { tags: M1 }), made('y', LEAD, BACK, 'done', at(27, '08:10'), at(27, '08:50'), { tags: M1 })];
+    expect((await live(seat, at(27, '10:00'), {}, { said: ['x'] }).read()).events).toEqual([]);
+    expect((await live(seat, at(27, '10:00'), {}, { said: ['z'] }).read()).events).toEqual(['delivered']);
+  });
+
+  it('an open row to the person the asks do not list: the mission waits on that row, named (N4)', async () => {
+    const rows = [
+      made('req', PERSON, LEAD, 'done', at(27, '08:00'), at(27, '09:00'), { tags: M1 }),
+      made('q', LEAD, PERSON, 'pending', at(27, '08:30'), at(27, '08:30'), { tags: M1, claimedAt: null, summary: 'Relire la page' })
+    ];
+    const [c] = (await live(rows, at(27, '10:00')).read()).cards;
+    expect(c).toMatchObject({ id: 'req', column: 'waiting', kind: 'blocked', row: 'q', waitsOn: { kind: 'row', text: 'Relire la page', qitemId: 'q' } });
+    expect(c!.holder).toBeUndefined();
   });
 
   it('delivered, reopened by a complement, delivered again: each delivery is told once (I4)', async () => {
