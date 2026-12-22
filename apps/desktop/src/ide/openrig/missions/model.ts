@@ -3,6 +3,23 @@ import type { BoardCard, BoardColumn, BoardKind, HumanAsk, OpenRigState } from '
 /** The Missions board (docs/mockups/ledge-openrig-gate-board-flow.html) as pure functions: columns, lanes, what a card offers. */
 
 export const COLUMNS: readonly BoardColumn[] = ['mine', 'waiting', 'running', 'delivered'];
+/** The columns on screen: « Masquer les livrées » takes « Livré » away with its cards, and the others share its space (Guillaume,
+ *  2026-12-22: an always empty column was left otherwise). */
+export function shownColumns(hideDelivered: boolean): readonly BoardColumn[] {
+  return hideDelivered ? COLUMNS.filter(c => c !== 'delivered') : COLUMNS;
+}
+
+/** The delays after which a delivered task leaves « Livré » for the archive (docs/mockups/ledge-openrig-board-archive.md §2), 1 day by
+ *  default. A setting of the machine's daemon. */
+export type ArchiveDelay = { id: '12h' | '1d' | '3d' | '7d'; ms: number };
+export const ARCHIVE_DELAYS: readonly ArchiveDelay[] = [
+  { id: '12h', ms: 12 * 3_600_000 }, { id: '1d', ms: 24 * 3_600_000 }, { id: '3d', ms: 72 * 3_600_000 }, { id: '7d', ms: 168 * 3_600_000 }
+];
+/** The choice a daemon's delay reads as: the nearest one, so a value this version does not know still shows. */
+export function delayOf(ms: number | undefined): ArchiveDelay {
+  if (ms === undefined || !Number.isFinite(ms)) return ARCHIVE_DELAYS[1]!;
+  return ARCHIVE_DELAYS.reduce((best, d) => (Math.abs(d.ms - ms) < Math.abs(best.ms - ms) ? d : best));
+}
 
 /** How pressing a card of « À toi » is when no ask says it: a seat stopped on a permission first, then a question, then a team choice. */
 const KIND_RANK: Partial<Record<BoardKind, number>> = { permission: 0, question: 1, team_choice: 2 };
@@ -36,6 +53,12 @@ export function lanesOf(cards: readonly BoardCard[], missions: ReadonlyArray<{ i
     lane.cards.push(c);
   }
   return lanes;
+}
+
+/** The lanes on screen: a mission with no card left to show loses its band (all delivered while « Masquer les livrées » is on, or
+ *  archived, or none found); « Coordinateur » always stays, it is where new requests arrive (board-archive sheet §1, Guillaume (a)). */
+export function lanesShown(lanes: readonly Lane[], hideDelivered: boolean): Lane[] {
+  return lanes.filter(l => l.id === null || l.cards.some(c => !(hideDelivered && c.column === 'delivered')));
 }
 
 export type ReplyMode = 'answer' | 'comment' | 'say_now' | 'relaunch';

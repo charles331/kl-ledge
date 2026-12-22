@@ -95,6 +95,41 @@ export const BOARD = (gate: Partial<GateStatus> = {}): Omit<OpenRigBoardChanged,
   coordinator: { seat: 'coord-agent@ledge', state: 'ready', activity: 'running', handling: 2 },
   missions: [{ id: 'hold-lot-1', title: 'Hold · lot 1' }, { id: 'ledge-258', title: 'Ledge · fil de session #258' }], cards: BOARD_CARDS
 });
+/** The board's archive (docs/mockups/ledge-openrig-board-archive.md, its fake daemon): tasks delivered more than a day ago, and one
+ *  delivered a few hours ago that is the only card of its mission. All names and texts are made up. */
+const hAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+const done = (id: string, hours: number, title: string, mission: string | undefined, seat: string, kind: 'delivered' | 'denied' | 'canceled' = 'delivered', why?: string): BoardCard =>
+  card(id, { column: 'delivered', kind, since: hAgo(hours), title, ...(mission ? { mission } : {}), holder: { seat }, ...(why ? { waitsOn: { kind: 'row', text: why, qitemId: id } } : {}) });
+export const ARCHIVE_MISSIONS = [{ id: 'site-082', title: 'Site · version 0.82' }];
+export const ARCHIVE_CARDS: BoardCard[] = [
+  done('l9', 3, 'Captures de la page d’accueil', 'site-082', 'design@ledge-dev'),
+  done('a1', 27, 'Miniatures en tâche de fond', 'hold-lot-1', 'review@hold-dev'),
+  done('a2', 30, 'Export PDF des rapports', undefined, 'coord-agent@ledge', 'denied', 'déjà prévu dans le lot 2'),
+  done('a3', 36, 'Bouton voix trop petit sur iPad', 'ledge-258', 'dev-2@ledge-dev'),
+  done('a4', 40, 'Fusionner les deux écrans de réglages', 'ledge-258', 'design@ledge-dev'),
+  done('a5', 51, 'Index des photos par date', 'hold-lot-1', 'dev-build@hold-dev'),
+  done('a6', 55, 'Ancienne page d’accueil', 'ledge-258', 'dev@ledge-dev', 'canceled', 'remplacée par le tableau'),
+  done('a7', 60, 'Lire les EXIF au premier scan', 'hold-lot-1', 'dev-build@hold-dev'),
+  done('a8', 98, 'Spec de la recherche par visage', 'hold-lot-1', 'orch-lead@hold-dev'),
+  done('a9', 103, 'Jetons de couleur du thème sombre', 'ledge-258', 'review@ledge-dev'),
+  done('a10', 125, 'Monter un rig pour Hold', undefined, 'coord-agent@ledge')
+];
+export const ARCHIVE_DETAILS = {
+  a1: {
+    thread: [
+      { at: hAgo(50), by: 'coord-agent@ledge', text: 'Générer les miniatures en tâche de fond, sans bloquer le premier scan.', kind: 'handoff' as const },
+      { at: hAgo(31), by: 'dev-build@hold-dev', text: 'Fait : une file de 4 travailleurs, 256 px. PR #14.', kind: 'note' as const },
+      { at: hAgo(27.1), by: 'review@hold-dev', text: 'Relu, CI verte, fusionné.', kind: 'note' as const }
+    ],
+    proofs: [{ kind: 'branch' as const, label: 'feat/bg-thumbs', ref: 'feat/bg-thumbs' }, { kind: 'pr' as const, label: 'PR #14', ref: '14' }, { kind: 'ci' as const, label: 'CI ✓', ref: 'green' }, { kind: 'review' as const, label: 'revue ✓', ref: 'approved' }],
+    history: [
+      { at: hAgo(50), from: 'ledge@external', to: 'coord-agent@ledge', state: 'handed-off' },
+      { at: hAgo(49.9), from: 'coord-agent@ledge', to: 'dev-build@hold-dev', state: 'handed-off' },
+      { at: hAgo(31), from: 'dev-build@hold-dev', to: 'review@hold-dev', state: 'handed-off' },
+      { at: hAgo(27), from: 'review@hold-dev', to: 'review@hold-dev', state: 'done' }
+    ]
+  }
+};
 export const BOARD_DETAILS = {
   h1: {
     thread: [

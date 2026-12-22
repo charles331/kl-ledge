@@ -4,6 +4,24 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.82.2 - 2026-12-22
+
+### Corrections
+
+- **La dictée ouvre ton micro au lieu de dire « Aucun micro trouvé ».** Un micro présent mais qui refusait le format attendu (un casque, par exemple) n'était pas ouvert : Ledge essaie maintenant tous les formats qu'il propose. Si le micro choisi a disparu, Ledge prend celui par défaut.
+- **Réglages › Dictée suit le micro que tu choisis.** Changer de micro relance le test et la jauge ; un message d'erreur ne reste plus affiché pour un micro qui marche. « Aucun micro trouvé » ne s'affiche plus que s'il n'y en a vraiment aucun.
+- **Quand un micro ne s'ouvre pas, la raison est notée** dans `%LOCALAPPDATA%\Ledge\voice.log`, avec la liste de tes micros.
+
+## 0.82.1 - 2026-12-22
+
+### Corrections
+
+- **Les projets d'une autre machine marchent par SSH.** Depuis le PC, tu vois les projets d'une machine reliée en SSH, tu les modifies (la modification est écrite sur cette machine) et tu les rapproches des projets du PC (« Réunir », « Garder les deux », « Reprendre », « Masquer »). Il faut cette version sur les deux machines. Tant que l'une est plus ancienne, Ledge dit laquelle.
+- **Deux éditeurs ouverts en même temps ne s'écrasent plus.** Si une machine a changé ses projets entre-temps, ton enregistrement est refait sur la liste à jour, sans effacer l'autre modification.
+- **L'éditeur d'un projet d'une autre machine reste ouvert quand cette machine se déconnecte.** Ta modification est gardée, Ledge dit que la machine est hors ligne et que rien n'a changé, et l'enregistrement remarche quand elle revient. Quand une erreur s'affiche en bas de la fenêtre d'un projet, l'aperçu passe sur sa propre ligne au lieu d'être écrasé.
+- **Ajouter une machine en SSH ne bute plus sur le message d'accueil de son shell** (par exemple « Now using Node… »).
+- **OpenRig › Missions suit le travail délégué.** Une demande confiée d'un siège à l'autre reste une seule carte, dans la colonne de ce qui se passe vraiment, avec le siège qui a le travail. Un siège qui travaille en arrière-plan compte comme « En cours ». « Annuler » arrête toute la demande, et une même tâche ne te prévient plus deux fois qu'elle est « Lâchée ».
+
 ## 0.82.0 - 2026-12-22
 
 ### Nouveautés

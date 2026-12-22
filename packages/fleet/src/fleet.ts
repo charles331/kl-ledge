@@ -108,7 +108,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
   /** `session.commands` requestId -> the machine asked and the session's qualified id, so only its listing answers it (a drop or a refusal answers « offline » or « outdated »). */
   const commandLists = new Map<string, { machine: string; id: string }>();
   type RigKind = 'status' | 'act' | 'specs' | 'launch' | 'seats' | 'roles' | 'role' | 'roleFile' | 'roleDuplicate' | 'roleWrite' | 'asks' | 'answer' | 'goals' | 'goalSend' | 'goalReply' | 'missions' | 'row' | 'graph' | 'snapshots' | 'permissions' | 'queue' | 'ping'
-    | 'board' | 'card' | 'request' | 'unblock' | 'note' | 'gateSetup';
+    | 'board' | 'card' | 'request' | 'unblock' | 'note' | 'gateSetup' | 'archive' | 'archiveAfter';
   type RigAsk = { machine: string; kind: RigKind; cardId?: string; roleId?: string; path?: string; qitemId?: string; goalId?: string; replyId?: string; qitem?: string; rig?: string };
   const rigFailure = (a: RigAsk, requestId: string, machineId: string, error: 'offline' | 'outdated'): ServerMessage =>
     a.kind === 'ping' ? { type: 'pong', requestId, machineId, error }
@@ -138,11 +138,15 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     : a.kind === 'unblock' ? { type: 'openrig.unblocked', requestId, machineId, ok: false, error }
     : a.kind === 'note' ? { type: 'openrig.noted', requestId, machineId, ok: false, error }
     : a.kind === 'gateSetup' ? { type: 'openrig.gate.setupDone', requestId, machineId, ok: false, error }
+    : a.kind === 'archive' ? { type: 'openrig.archived', requestId, machineId, cards: [], error }
+    : a.kind === 'archiveAfter' ? { type: 'openrig.archiveAfterSet', requestId, machineId, ok: false, error }
     : { type: 'openrig.state', requestId, machineId, error };
   /** The OpenRig writes whose end is told `uncertain` when their machine drops after they were sent (a refusal before sending stays `offline`). */
-  const SENT_WRITES: ReadonlySet<RigKind> = new Set(['answer', 'goalSend', 'goalReply', 'roleDuplicate', 'roleWrite', 'request', 'unblock', 'note', 'gateSetup']);
+  const SENT_WRITES: ReadonlySet<RigKind> = new Set(['answer', 'goalSend', 'goalReply', 'roleDuplicate', 'roleWrite', 'request', 'unblock', 'note', 'gateSetup', 'archiveAfter']);
   /** #162: the Missions board's messages, all behind `daemon.openrigBoard`. */
   const BOARD_KINDS: readonly RigKind[] = ['board', 'card', 'request', 'unblock', 'note', 'gateSetup'];
+  /** The board's archive and its delay, behind `daemon.openrigArchive`. */
+  const ARCHIVE_KINDS: readonly RigKind[] = ['archive', 'archiveAfter'];
   const rigUncertain = (a: RigAsk, requestId: string, machineId: string): ServerMessage =>
     a.kind === 'answer' ? { type: 'openrig.answered', requestId, machineId, qitemId: a.qitemId ?? '', ok: false, error: 'uncertain', message: 'the machine dropped before the answer came back' }
     : a.kind === 'roleDuplicate' ? { type: 'openrig.roleDuplicated', requestId, machineId, ok: false, error: 'uncertain' }
@@ -151,6 +155,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     : a.kind === 'unblock' ? { type: 'openrig.unblocked', requestId, machineId, ok: false, error: 'uncertain' }
     : a.kind === 'note' ? { type: 'openrig.noted', requestId, machineId, ok: false, error: 'uncertain' }
     : a.kind === 'gateSetup' ? { type: 'openrig.gate.setupDone', requestId, machineId, ok: false, error: 'uncertain' }
+    : a.kind === 'archiveAfter' ? { type: 'openrig.archiveAfterSet', requestId, machineId, ok: false, error: 'uncertain' }
     : a.kind === 'goalSend' ? { type: 'openrig.goal.sent', requestId, machineId, goalId: a.goalId ?? '', ok: false, error: 'uncertain', message: 'the machine dropped before the answer came back' }
     : { type: 'openrig.goal.replied', requestId, machineId, goalId: a.goalId ?? '', replyId: a.replyId ?? '', ok: false, error: 'uncertain', message: 'the machine dropped before the answer came back' };
   /** `openrig.status` / `openrig.act` requestId -> the machine asked, so only its answer is emitted (a drop or a refusal answers « offline » or « outdated »). */
@@ -201,16 +206,22 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
    *  so that they come back at their place); `waiting` from its snapshot to its next message, which is `projects` (after `machines`)
    *  from a daemon that knows them; `outdated` when it was something else. */
   const remoteSeen = new Map<string, { projects: Projects | null; waiting: boolean; outdated: boolean }>();
+  /** #185: the daemon's revision of each projects object this fleet handed out (projects(), remoteProjects()), for `base`. */
+  const revs = new WeakMap<Projects, string>();
+  const base = (from: Projects | null | undefined): { base?: string } => { const rev = from ? revs.get(from) : undefined; return rev ? { base: rev } : {}; };
   let remoteView: ReadonlyMap<string, RemoteProjects> = new Map();
   /** remoteView again from remoteSeen and who is connected; the same Map when nothing changed (useSyncExternalStore). */
   function viewRemote(): boolean {
     const next = new Map<string, RemoteProjects>();
     for (const [machine, r] of remoteSeen) {
       if (!peers.has(machine)) continue;
-      const status = !available(peers.get(machine)) ? 'offline' : r.outdated ? 'outdated' : r.projects ? 'online' : 'unknown';
-      next.set(machine, { status, projects: r.projects });
+      const p = peers.get(machine);
+      const status = !available(p) ? 'offline' : r.outdated ? 'outdated' : r.projects ? 'online' : 'unknown';
+      // Through this PC's daemon, a machine's projects are dropped by a daemon from before #185, however recent that machine's Ledge.
+      const local = status === 'outdated' && !!p?.config.ssh && peers.get('local')?.snapshot?.daemon?.sshProjects !== true;
+      next.set(machine, { status, projects: r.projects, ...(local ? { outdated: 'local' as const } : {}) });
     }
-    const same = next.size === remoteView.size && [...next].every(([k, v]) => remoteView.get(k)?.status === v.status && remoteView.get(k)?.projects === v.projects);
+    const same = next.size === remoteView.size && [...next].every(([k, v]) => remoteView.get(k)?.status === v.status && remoteView.get(k)?.projects === v.projects && remoteView.get(k)?.outdated === v.outdated);
     if (same) return false;
     remoteView = next;
     return true;
@@ -220,7 +231,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     const r = remoteSeen.get(machine) ?? { projects: null, waiting: false, outdated: false };
     remoteSeen.set(machine, r);
     if (m.type === 'snapshot') { r.waiting = true; return; }
-    if (m.type === 'projects') { r.projects = qualifyRemote(machine, m.projects); r.waiting = false; r.outdated = false; }
+    if (m.type === 'projects') { r.projects = qualifyRemote(machine, m.projects); if (m.rev) revs.set(r.projects, m.rev); r.waiting = false; r.outdated = false; }
     else if (m.type === 'machines' || !r.waiting) return;
     // Its daemon sent something else first: it does not know projects (« Ledge trop ancien »).
     else { r.waiting = false; r.outdated = true; r.projects = null; }
@@ -402,7 +413,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     // The local daemon's projects are consumed here, never relayed; another machine's were noted by noteRemote.
     if (m.type === 'projects') {
       if (machine !== 'local') return;
-      projects = m.projects; listeners.forEach(fn => fn());
+      projects = m.projects; if (m.rev) revs.set(projects, m.rev); listeners.forEach(fn => fn());
       recordClones();
       return;
     }
@@ -476,7 +487,8 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
     if (m.type === 'openrig.state' || m.type === 'openrig.done' || m.type === 'openrig.specList' || m.type === 'openrig.launched' || m.type === 'openrig.reseated'
       || m.type === 'openrig.roleList' || m.type === 'openrig.roleDetail' || m.type === 'openrig.roleFileContent' || m.type === 'openrig.roleDuplicated' || m.type === 'openrig.role.written' || m.type === 'openrig.asksChanged' || m.type === 'openrig.answered'
       || m.type === 'openrig.goalsChanged' || m.type === 'openrig.missionsChanged' || m.type === 'openrig.goal.sent' || m.type === 'openrig.goal.replied' || m.type === 'openrig.rowState' || m.type === 'openrig.graphState' || m.type === 'openrig.snapshotList' || m.type === 'openrig.permissionList' || m.type === 'openrig.queueState' || m.type === 'pong'
-      || m.type === 'openrig.boardChanged' || m.type === 'openrig.cardDetail' || m.type === 'openrig.requested' || m.type === 'openrig.unblocked' || m.type === 'openrig.noted' || m.type === 'openrig.gate.setupDone') {
+      || m.type === 'openrig.boardChanged' || m.type === 'openrig.cardDetail' || m.type === 'openrig.requested' || m.type === 'openrig.unblocked' || m.type === 'openrig.noted' || m.type === 'openrig.gate.setupDone'
+      || m.type === 'openrig.archived' || m.type === 'openrig.archiveAfterSet') {
       // An answer goes out once, from the machine asked; a state that follows an action goes out from any machine.
       if (m.requestId !== undefined) { if (rigAsks.get(m.requestId)?.machine !== machine) return; rigAsks.delete(m.requestId); }
       emit({ ...m, machineId: machine }); return;
@@ -576,6 +588,7 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
       if (m.request === 'openrig.goals' || m.request === 'openrig.goal.send' || m.request === 'openrig.goal.reply') { answerFailedRigs(machine, 'outdated', ['goals', 'goalSend', 'goalReply']); return; }
       if (m.request === 'openrig.missions') { answerFailedRigs(machine, 'outdated', ['missions']); return; }
       if (m.request === 'openrig.board' || m.request === 'openrig.card' || m.request === 'openrig.request' || m.request === 'openrig.unblock' || m.request === 'openrig.note' || m.request === 'openrig.gate.setup') { answerFailedRigs(machine, 'outdated', BOARD_KINDS); return; }
+      if (m.request === 'openrig.archive' || m.request === 'openrig.archiveAfter') { answerFailedRigs(machine, 'outdated', ARCHIVE_KINDS); return; }
       // Likewise a daemon that predates the rows of the task cards (docs/mockups/ledge-openrig-messages.html).
       if (m.request === 'openrig.graph') { answerFailedRigs(machine, 'outdated', ['graph']); return; }
       if (m.request === 'openrig.snapshots') { answerFailedRigs(machine, 'outdated', ['snapshots']); return; }
@@ -793,14 +806,16 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
       if (msg.type === 'openrig.status' || msg.type === 'openrig.act' || msg.type === 'openrig.specs' || msg.type === 'openrig.launch' || msg.type === 'openrig.seats'
         || msg.type === 'openrig.roles' || msg.type === 'openrig.role' || msg.type === 'openrig.roleFile' || msg.type === 'openrig.role.duplicate' || msg.type === 'openrig.role.write' || msg.type === 'openrig.asks' || msg.type === 'openrig.answer'
         || msg.type === 'openrig.goals' || msg.type === 'openrig.goal.send' || msg.type === 'openrig.goal.reply' || msg.type === 'openrig.missions' || msg.type === 'openrig.row' || msg.type === 'openrig.graph' || msg.type === 'openrig.snapshots' || msg.type === 'openrig.permissions' || msg.type === 'openrig.queue' || msg.type === 'ping'
-        || msg.type === 'openrig.board' || msg.type === 'openrig.card' || msg.type === 'openrig.request' || msg.type === 'openrig.unblock' || msg.type === 'openrig.note' || msg.type === 'openrig.gate.setup') {
+        || msg.type === 'openrig.board' || msg.type === 'openrig.card' || msg.type === 'openrig.request' || msg.type === 'openrig.unblock' || msg.type === 'openrig.note' || msg.type === 'openrig.gate.setup'
+        || msg.type === 'openrig.archive' || msg.type === 'openrig.archiveAfter') {
         machine = msg.machineId ?? 'local';
         const { machineId: _m, ...rest } = msg; outgoing = rest;
         const kind: RigKind = msg.type === 'openrig.status' ? 'status' : msg.type === 'openrig.act' ? 'act' : msg.type === 'openrig.specs' ? 'specs' : msg.type === 'openrig.seats' ? 'seats'
           : msg.type === 'openrig.roles' ? 'roles' : msg.type === 'openrig.role' ? 'role' : msg.type === 'openrig.roleFile' ? 'roleFile' : msg.type === 'openrig.role.duplicate' ? 'roleDuplicate' : msg.type === 'openrig.role.write' ? 'roleWrite'
           : msg.type === 'openrig.asks' ? 'asks' : msg.type === 'openrig.answer' ? 'answer'
           : msg.type === 'openrig.goals' ? 'goals' : msg.type === 'openrig.goal.send' ? 'goalSend' : msg.type === 'openrig.goal.reply' ? 'goalReply' : msg.type === 'openrig.missions' ? 'missions' : msg.type === 'openrig.row' ? 'row' : msg.type === 'openrig.graph' ? 'graph' : msg.type === 'openrig.snapshots' ? 'snapshots' : msg.type === 'openrig.permissions' ? 'permissions' : msg.type === 'openrig.queue' ? 'queue' : msg.type === 'ping' ? 'ping'
-          : msg.type === 'openrig.board' ? 'board' : msg.type === 'openrig.card' ? 'card' : msg.type === 'openrig.request' ? 'request' : msg.type === 'openrig.unblock' ? 'unblock' : msg.type === 'openrig.note' ? 'note' : msg.type === 'openrig.gate.setup' ? 'gateSetup' : 'launch';
+          : msg.type === 'openrig.board' ? 'board' : msg.type === 'openrig.card' ? 'card' : msg.type === 'openrig.request' ? 'request' : msg.type === 'openrig.unblock' ? 'unblock' : msg.type === 'openrig.note' ? 'note' : msg.type === 'openrig.gate.setup' ? 'gateSetup'
+          : msg.type === 'openrig.archive' ? 'archive' : msg.type === 'openrig.archiveAfter' ? 'archiveAfter' : 'launch';
         const ask: RigAsk = { machine, kind, ...(msg.type === 'openrig.card' ? { cardId: msg.id } : {}), ...(msg.type === 'openrig.role' || msg.type === 'openrig.roleFile' || msg.type === 'openrig.role.duplicate' ? { roleId: msg.roleId } : {}), ...(msg.type === 'openrig.roleFile' ? { path: msg.path } : {}), ...(msg.type === 'openrig.answer' ? { qitemId: msg.qitemId } : {}),
           ...(msg.type === 'openrig.goal.send' || msg.type === 'openrig.goal.reply' ? { goalId: msg.goalId } : {}), ...(msg.type === 'openrig.goal.reply' ? { replyId: msg.replyId } : {}), ...(msg.type === 'openrig.row' ? { qitem: msg.qitem } : {}), ...(msg.type === 'openrig.graph' || msg.type === 'openrig.snapshots' || msg.type === 'openrig.permissions' || msg.type === 'openrig.queue' ? { rig: msg.rig } : {}) };
         if (!available(peers.get(machine))) { emit(rigFailure(ask, msg.requestId, machine, 'offline')); return; }
@@ -813,6 +828,8 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
         if (msg.type === 'openrig.missions' && peers.get(machine)?.snapshot?.daemon?.openrigMissions !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
         // #162: likewise the Missions board and its gestures (an older daemon would refuse them, failing every pending OpenRig ask).
         if (BOARD_KINDS.includes(kind) && peers.get(machine)?.snapshot?.daemon?.openrigBoard !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
+        // The archive and its delay likewise have their own flag: a board daemon without them would refuse them.
+        if (ARCHIVE_KINDS.includes(kind) && peers.get(machine)?.snapshot?.daemon?.openrigArchive !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
         // #163: likewise the coordinator's role write (an older daemon would refuse it, failing every pending OpenRig ask of the machine).
         if (msg.type === 'openrig.role.write' && peers.get(machine)?.snapshot?.daemon?.openrigRoleWrite !== true) { emit(rigFailure(ask, msg.requestId, machine, 'outdated')); return; }
         // Lot 7c: `rig.policy` has its own flag (a lot-7a daemon has `openrigRig` but would refuse the action, failing every pending ask).
@@ -888,26 +905,27 @@ export function createFleetClient(config: MachineConfig[], makeClient = createDa
       sendTo(machine, msg) { const p = peers.get(machine); if (!available(p)) return false; p!.client.send(msg); return true; },
       onMachineMessage(fn) { machineMessages.add(fn); return () => { machineMessages.delete(fn); }; },
       projects: () => projects,
-      setProjects(next) {
+      setProjects(next, opts) {
         const valid = ProjectsSchema.parse(next);
         const local = peers.get('local')!.client;
         if (local.status() !== 'open') throw Object.assign(new Error('The local daemon is not connected'), { name: 'DaemonOffline' });
         // A daemon that knows projects sends them after its snapshot; one that never did would refuse projects.set as invalid.
         if (projects === null) throw Object.assign(new Error('Update the local Ledge daemon: it does not know projects'), { name: 'DaemonOutdated' });
-        local.send({ type: 'projects.set', projects: valid });
+        local.send({ type: 'projects.set', projects: valid, ...base(opts?.from) });
       },
       // Read again on each call (who is connected changes on paths that do not publish), the same Map while nothing changed.
       remoteProjects: () => { viewRemote(); return remoteView; },
-      setRemoteProjects(machine, next) {
+      setRemoteProjects(machine, next, opts) {
         const valid = ProjectsSchema.parse(unqualifyRemote(machine, next));
         const p = peers.get(machine);
         if (machine === 'local' || !p || !available(p)) throw Object.assign(new Error(`${machine} is not connected`), { name: 'DaemonOffline' });
-        if (remoteView.get(machine)?.status !== 'online') throw Object.assign(new Error(`Update the Ledge daemon of ${machine}: it does not know projects`), { name: 'DaemonOutdated' });
+        const seen = remoteView.get(machine);
+        if (seen?.status !== 'online') throw Object.assign(new Error(seen?.outdated === 'local' ? `Update the local Ledge daemon: it does not carry ${machine}'s projects over SSH` : `Update the Ledge daemon of ${machine}: it does not know projects`), { name: 'DaemonOutdated' });
         // Only that machine's folders, rules and placements may be added there: another machine's (this PC's `local` above all)
         // would come back to it as its own. What it already held on its own other machines stays.
         const stray = foreignTo(machine, next, remoteSeen.get(machine)?.projects ?? null);
         if (stray) throw Object.assign(new Error(`${stray.path} is not on ${machine}: a project of ${machine} only takes its folders`), { name: 'ForeignFolder' });
-        p.client.send({ type: 'projects.set', projects: valid });
+        p.client.send({ type: 'projects.set', projects: valid, ...base(opts?.from) });
       },
       orderSessions(project, ids) {
         const local = peers.get('local')!.client;

@@ -65,7 +65,7 @@ export const en: Messages = {
     remote: {
       hidden: (n) => `${n} hidden on this PC`, show: 'Show',
       offline: { title: (m) => `${m} disconnected`, body: 'Its projects come back when it reconnects.' },
-      outdated: { title: (m) => `${m}’s projects don’t show`, body: (m) => `${m}’s Ledge is too old. Update it.` },
+      outdated: { title: (m) => `${m}’s projects don’t show`, body: (m) => `${m}’s Ledge is too old. Update it.`, bodyLocal: 'This PC’s Ledge is too old to show them. Update it.' },
       sameRepo: (p) => `Same repository as ${p} (PC).`, merge: (p) => `Bring into ${p}`, keepBoth: 'Keep both',
       merged: (v, m, p) => `${v} (${m}) is brought into ${p}. The project stays on ${m}, hidden here.`
     },
@@ -1592,6 +1592,11 @@ export const en: Messages = {
       folder_required: 'Add at least one folder to the project: without one, Ledge cannot file its sessions.',
       last_folder: 'A project keeps at least one folder. Add another before removing this one, or delete the project.'
     },
+    refusedRemote: {
+      offline: (m) => `${m} is offline: nothing changed.`,
+      outdated: (m) => `${m}’s Ledge is too old for its projects: update it.`,
+      outdatedLocal: (m) => `This PC’s Ledge is too old for ${m}’s projects: update it.`
+    },
     preview: (n, ms) => `${n} ${pluralEn(n, 'repository', 'repositories')}${ms ? ` on ${ms}` : ''}`, firstSession: ' · the table appears with the first session', newName: 'New project',
     create: 'Create the project', save: 'Save', saving: 'Saving…', cancel: 'Cancel', deleteProject: 'Delete the project',
     saved: (n) => `${n} saved.`,
@@ -1785,6 +1790,17 @@ export const en: Messages = {
         defaultPerson: 'ledge · default person',
         coordinator: 'coordinator', handling: (n: number) => `dispatching ${n} ${n > 1 ? 'requests' : 'request'}`, coordinatorName: 'Ledge',
         write: 'Write to Ledge', hideDelivered: 'Hide delivered', newRequest: '+ New request',
+        archive: {
+          button: 'Archive', back: '← Board', title: 'Archive',
+          sub: (n) => `${n} ${pluralEn(n, 'task', 'tasks')} out of Delivered`,
+          subPartial: (n) => `at least ${n} ${pluralEn(n, 'task', 'tasks')} out of Delivered`,
+          notSaved: 'Delay not saved.',
+          after: 'Archive after',
+          delays: { '12h': '12 hours', '1d': '1 day', '3d': '3 days', '7d': '1 week' },
+          afterHint: 'A delivered task leaves the Delivered column after this delay. Nothing is erased in OpenRig.',
+          today: 'Today', yesterday: 'Yesterday', older: 'Older',
+          empty: 'Nothing archived yet.', noMatch: 'No archived task matches.', listLabel: 'Archived tasks'
+        },
         columns: { mine: 'Yours', waiting: 'Waiting', running: 'In progress', delivered: 'Delivered' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
         columnSub: { mine: 'question, decision', waiting: 'blocked, planned, dropped', running: 'someone is on it', delivered: 'done' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
         lane: 'Coordinator', laneSub: 'not handed out yet', mineCount: (n: number) => `${n} yours`,

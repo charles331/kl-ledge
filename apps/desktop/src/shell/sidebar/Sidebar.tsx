@@ -23,7 +23,7 @@ import type { RemoteProjectActions } from '../../fleet/useRemoteProjectActions';
 /** Projects of other machines (#160 follow-up, option A): their actions, how many this PC hides, and each machine whose projects
  *  do not show (disconnected, or a Ledge too old to send them). */
 export interface SidebarRemote {
-  actions: RemoteProjectActions; hidden: number; notes: readonly { machine: string; label: string; kind: 'offline' | 'outdated' }[];
+  actions: RemoteProjectActions; hidden: number; notes: readonly { machine: string; label: string; kind: 'offline' | 'outdated'; local?: true }[];
   /** The local daemon is connected: hiding, showing, « Réunir », « Garder les deux » and « Reprendre » write to it, else they are off. */
   ready: boolean;
   /** A project just taken over, its row ringed a moment. */
@@ -163,7 +163,7 @@ export function Sidebar(p: {
           )}
           {p.remote?.notes.map(n => n.kind === 'offline'
             ? <div key={n.machine} className="st-rnote" role="status"><i className="dot" /><span><b>{t.side.remote.offline.title(n.label)}</b> · {t.side.remote.offline.body}</span></div>
-            : <div key={n.machine} className="st-rnote warn" role="status"><Icon d={ICONS.warning.d} size={12} /><span><b>{t.side.remote.outdated.title(n.label)}</b> · {t.side.remote.outdated.body(n.label)}</span></div>)}
+            : <div key={n.machine} className="st-rnote warn" role="status"><Icon d={ICONS.warning.d} size={12} /><span><b>{t.side.remote.outdated.title(n.label)}</b> · {n.local ? t.side.remote.outdated.bodyLocal : t.side.remote.outdated.body(n.label)}</span></div>)}
         </section>}
       </div>
       {<Archives archived={p.archived} current={current} projectName={projectName} open={archivesOpen} onOpenChange={setArchivesOpen}

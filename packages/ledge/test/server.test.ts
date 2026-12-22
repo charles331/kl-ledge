@@ -2641,7 +2641,7 @@ describe('update.daemon', () => {
       updater: { running: () => false, update: async (v, send) => { seen.push(v); send({ type: 'update.progress', version: v, step: 'installing' }); }, restart: async () => {} } });
     const c = await connect({ port: srv.port });
     const snap = await c.next('snapshot');
-    expect(snap.daemon).toEqual({ version: '0.2.2', install: 'npm', systemd: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true });
+    expect(snap.daemon).toEqual({ version: '0.2.2', install: 'npm', systemd: true, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, openrigArchive: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true });
     c.send({ type: 'update.daemon', version: '0.3.0' });
     expect(await c.next('update.progress')).toMatchObject({ step: 'installing' });
     expect(seen).toEqual(['0.3.0']);
@@ -2747,17 +2747,17 @@ describe('projects', () => {
     const ws = await open(s.port); const got = collect(ws);
     await until(() => got.some(m => m.type === 'projects'));
     expect(got.map(m => m.type).slice(0, 3)).toEqual(['snapshot', 'machines', 'projects']);
-    expect(got.find(m => m.type === 'projects')).toEqual({ type: 'projects', projects: projectsState });
+    expect(got.find(m => m.type === 'projects')).toEqual({ type: 'projects', projects: projectsState, rev: expect.any(String) });
     ws.close(); await s.close();
   });
   it('projects.set is validated, written first, and broadcast to every local client', async () => {
     const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });
     const a = await open(s.port), b = await open(s.port); const gotA = collect(a), gotB = collect(b);
     await until(() => gotB.some(m => m.type === 'projects'));
-    expect(gotB.find(m => m.type === 'projects')).toEqual({ type: 'projects', projects: { projects: [], rules: [] } });
+    expect(gotB.find(m => m.type === 'projects')).toEqual({ type: 'projects', projects: { projects: [], rules: [] }, rev: expect.any(String) });
     a.send(JSON.stringify({ type: 'projects.set', projects: projectsState }));
     await until(() => gotB.filter(m => m.type === 'projects').length === 2);
-    expect(gotB.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: projectsState });
+    expect(gotB.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: projectsState, rev: expect.any(String) });
     await until(() => gotA.filter(m => m.type === 'projects').length === 2);
     expect(JSON.parse(readFileSync(paths().projects, 'utf8'))).toEqual(projectsState);
     a.close(); b.close(); await s.close();
@@ -2770,17 +2770,17 @@ describe('projects', () => {
     await until(() => got.some(m => m.type === 'projects'));
     a.send(JSON.stringify({ type: 'projects.set', projects: projectsState }));
     await until(() => got.filter(m => m.type === 'projects').length === 2);
-    expect(got.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: placed });
+    expect(got.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: placed, rev: expect.any(String) });
     a.send(JSON.stringify({ type: 'projects.set', projects: { ...projectsState, sessions: [] } }));
     await until(() => got.filter(m => m.type === 'projects').length === 3);
-    expect(got.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: projectsState });
+    expect(got.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: projectsState, rev: expect.any(String) });
     writeProjects(placed as Projects);
     const s2 = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });
     const b = await open(s2.port); const got2 = collect(b);
     await until(() => got2.some(m => m.type === 'projects'));
     b.send(JSON.stringify({ type: 'projects.set', projects: { projects: [], rules: [] } }));
     await until(() => got2.filter(m => m.type === 'projects').length === 2);
-    expect(got2.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: { projects: [], rules: [] } });
+    expect(got2.filter(m => m.type === 'projects').at(-1)).toEqual({ type: 'projects', projects: { projects: [], rules: [] }, rev: expect.any(String) });
     a.close(); b.close(); await s.close(); await s2.close();
   });
   // Issue #160 review: a clone found by its origin is merged into the projects as they are, never sent as a whole set that
@@ -2809,6 +2809,27 @@ describe('projects', () => {
     // The 4th is the order's answer: the clones already known made none.
     expect(got.filter(m => m.type === 'projects')).toHaveLength(4);
     a.close(); await s.close();
+  });
+  it('refuses a projects.set built on a set that changed since (#185: `stale`), never undoing that change; without `base`, as before', async () => {
+    const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });
+    const a = await open(s.port), b = await open(s.port); const gotA = collect(a), gotB = collect(b);
+    await until(() => gotA.some(m => m.type === 'projects') && gotB.some(m => m.type === 'projects'));
+    const first = gotA.find(m => m.type === 'projects') as { rev: string };
+    // b edits first; a, still on the first set, saves on it.
+    b.send(JSON.stringify({ type: 'projects.set', projects: projectsState, base: first.rev }));
+    await until(() => gotA.filter(m => m.type === 'projects').length === 2);
+    const second = gotA.filter(m => m.type === 'projects').at(-1) as { rev: string };
+    expect(second.rev).not.toBe(first.rev);
+    a.send(JSON.stringify({ type: 'projects.set', projects: { projects: [], rules: [] }, base: first.rev }));
+    await until(() => gotA.some(m => m.type === 'error'));
+    expect(gotA.find(m => m.type === 'error')).toMatchObject({ request: 'projects.set', code: 'stale' });
+    expect(JSON.parse(readFileSync(paths().projects, 'utf8'))).toEqual(projectsState);
+    // On the newer set: taken. Without base (an older front, the phone): the last set wins, as before.
+    a.send(JSON.stringify({ type: 'projects.set', projects: projectsState, base: second.rev }));
+    a.send(JSON.stringify({ type: 'projects.set', projects: { projects: [], rules: [] } }));
+    await until(() => JSON.parse(readFileSync(paths().projects, 'utf8')).projects.length === 0);
+    expect(gotA.filter(m => m.type === 'error')).toHaveLength(1);
+    a.close(); b.close(); await s.close();
   });
   it('refuses an invalid projects.set: nothing written, nothing broadcast, an error to the sender', async () => {
     const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0 });
@@ -2911,7 +2932,7 @@ describe('projects', () => {
     const s = await startServer({ store: new Store(), tmux: fakeTmux({}), port: 0, projectsFile: f });
     const ws = await open(s.port); const got = collect(ws);
     await until(() => got.some(m => m.type === 'projects'));
-    expect(got.find(m => m.type === 'projects')).toEqual({ type: 'projects', projects: projectsState });
+    expect(got.find(m => m.type === 'projects')).toEqual({ type: 'projects', projects: projectsState, rev: expect.any(String) });
     ws.close(); await s.close();
   });
 });

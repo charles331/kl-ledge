@@ -35,8 +35,9 @@ export function bridge(opts: { input?: Readable; output?: Writable; port?: numbe
       off = readFrames(input, raw => {
         let msg: ClientMessage;
         try { msg = parseClientMessage(raw); } catch (e) { return refuse(raw, e); }
-        // The machines list and the projects are private to their host (spec §5.2, build spec §5): a front's set never reaches this daemon through the bridge.
-        if (msg.type === 'machines.set' || msg.type === 'projects.set' || msg.type === 'island.set') return;
+        // The machines list and the island settings are private to their host (spec §5.2): a front's set never reaches this daemon
+        // through the bridge. Its projects are not (#185): another machine's front edits them here, through `projects.set`.
+        if (msg.type === 'machines.set' || msg.type === 'island.set') return;
         // Nor may a peer watch this machine's browsers or change its Playwright config.
         if (isBrowserMessage(msg.type)) return;
         if (ws.bufferedAmount > MAX_FRAME) throw new Error('Ledge bridge is overloaded');
@@ -52,8 +53,9 @@ export function bridge(opts: { input?: Readable; output?: Writable; port?: numbe
         if (frameType(raw) === 'snapshot') return fail(e as Error);
         return dropped(frameType(raw), e);
       }
-      // This daemon's machine list and projects are meaningless to the front (spec §5.2, build spec §5), and an older peer rejects the unknown type (spec §14).
-      if (msg.type === 'machines' || msg.type === 'projects' || msg.type === 'island') return;
+      // This daemon's machine list and island settings are meaningless to the front (spec §5.2). Its projects go (#185): the front
+      // shows them as this machine's, and a front of any version that knows projects takes only its local daemon's as its own.
+      if (msg.type === 'machines' || msg.type === 'island') return;
       // This machine's browsers (their addresses, titles, images) stay on it.
       if (isBrowserMessage(msg.type)) return;
       try { toFront(withoutBrowserLive(msg)); } catch (e) { fail(e as Error); }

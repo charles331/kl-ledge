@@ -122,6 +122,30 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     ]);
   });
 
+  it('cancel on a card that follows a delegation drops every open row, the request first; a refusal is said once every row was tried', async () => {
+    const f = fakeRig({ rows });
+    const posts: { qitemId: string; reason: string }[] = [];
+    let refuse = '';
+    const http: typeof f.http = async (m, url, body) => {
+      if (m !== 'POST') return f.http(m, url, body);
+      const b = body as { qitemId: string; reason: string };
+      posts.push({ qitemId: b.qitemId, reason: b.reason });
+      return b.qitemId === refuse ? { status: 409, json: { error: 'refused' } } : { status: 200, json: { ok: true } };
+    };
+    const svc = createRequests({ state: async () => WITH_COORD, run: fakeRun().run, http, lastRow: () => 'ops', openRows: id => (id === 'req' ? ['req', 'lead', 'ops'] : []) });
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'req', gesture: 'cancel', reason: 'plus utile' })).toEqual({ ok: true });
+    // The request first: when a row below closes, nothing is still blocked on it for OpenRig to release and wake.
+    expect(posts).toEqual(['req', 'lead', 'ops'].map(qitemId => ({ qitemId, reason: 'plus utile' })));
+    posts.length = 0; refuse = 'lead';
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'req', gesture: 'cancel' })).toEqual({ ok: false, error: 'refused' });
+    // A refusal in the middle does not leave the work running: the row below is still dropped.
+    expect(posts.map(p => p.qitemId)).toEqual(['req', 'lead', 'ops']);
+    // The other gestures still act on the row with the work only.
+    posts.length = 0; refuse = '';
+    expect(await svc.unblock({ type: 'openrig.unblock', requestId: 'u', qitemId: 'req', gesture: 'resume' })).toEqual({ ok: true });
+    expect(posts.map(p => p.qitemId)).toEqual(['ops']);
+  });
+
   it('a refusal of mission control (a row not parked, say) is refused; OpenRig gone is unreachable', async () => {
     const r = fakeRun(), f = fakeRig({ rows });
     const http: typeof f.http = async (m, url, body) => (m === 'POST' ? { status: 409, json: { error: 'qitem_not_leg1_parked' } } : f.http(m, url, body));
@@ -204,13 +228,15 @@ function fakeBoard() {
   let cards: BoardCard[] = [];
   const reads: number[] = [];
   let seenFn: ((id: string) => string | undefined) | undefined;
+  const archives: unknown[] = [];
   const board: BoardService = {
     async read(): Promise<BoardRead> { reads.push(1); return { openrig: 'ok', missions: [], cards: cards.map(c => ({ ...c, ...(seenFn?.(c.id) ? { updates: 0 } : {}) })) }; },
     async detail(id) { return { id, thread: [], proofs: [], history: [] }; },
     stalledNow: () => cards.filter(c => c.kind === 'stalled'),
-    lastRow: () => undefined, cardOf: () => undefined
+    lastRow: () => undefined, cardOf: () => undefined, openRows: () => [], merged: () => new Map(),
+    async archive(o) { archives.push(o); return { cards: [card('old', { column: 'delivered', kind: 'delivered' })], missions: [], total: 51, next: `${T0}|old` }; }
   };
-  return { board, set: (c: BoardCard[]) => { cards = c; }, reads, bindSeen: (f: (id: string) => string | undefined) => { seenFn = f; } };
+  return { board, archives, set: (c: BoardCard[]) => { cards = c; }, reads, bindSeen: (f: (id: string) => string | undefined) => { seenFn = f; } };
 }
 function fakeGate(initial: GateStatus = READY) {
   const calls: string[] = [];
@@ -377,6 +403,35 @@ describe('#162 the server', () => {
     await until(() => existsSync(join(paths().dir, 'openrig', 'board-seen.json')));
     const again = await serve();
     expect(again.srv.boardSeen?.('a')).toMatch(/^\d{4}-/);
+  });
+
+  it('the « Livré » delay: 1 day by default and on the board; a value not offered is refused; a new one is kept, pushed with the board, and read back after a restart', async () => {
+    const { c } = await serve();
+    expect(of(c.got, 'snapshot')[0]!.daemon?.openrigArchive).toBe(true);
+    c.send({ type: 'openrig.board', requestId: 'b1' });
+    await until(() => of(c.got, 'openrig.boardChanged').length > 0);
+    expect(of(c.got, 'openrig.boardChanged')[0]!.archiveAfterMs).toBe(86_400_000);
+    c.send({ type: 'openrig.archiveAfter', requestId: 'a1', ms: 60_000 });
+    await until(() => of(c.got, 'openrig.archiveAfterSet').length > 0);
+    expect(of(c.got, 'openrig.archiveAfterSet')[0]).toEqual({ type: 'openrig.archiveAfterSet', requestId: 'a1', ok: false, archiveAfterMs: 86_400_000, error: 'invalid' });
+    c.send({ type: 'openrig.archiveAfter', requestId: 'a2', ms: 259_200_000 });
+    await until(() => of(c.got, 'openrig.archiveAfterSet').length > 1);
+    expect(of(c.got, 'openrig.archiveAfterSet')[1]).toEqual({ type: 'openrig.archiveAfterSet', requestId: 'a2', ok: true, archiveAfterMs: 259_200_000 });
+    // « Livré » is cut again: the board comes back to the fronts that show it, with the new delay.
+    await until(() => of(c.got, 'openrig.boardChanged').some(m => m.archiveAfterMs === 259_200_000 && m.requestId === undefined));
+    const again = await serve();
+    again.c.send({ type: 'openrig.board', requestId: 'b2' });
+    await until(() => of(again.c.got, 'openrig.boardChanged').length > 0);
+    expect(of(again.c.got, 'openrig.boardChanged')[0]!.archiveAfterMs).toBe(259_200_000);
+  });
+
+  it('openrig.archive asks the board for the page after `before` and answers the asker', async () => {
+    const { c, archives } = await serve();
+    c.send({ type: 'openrig.archive', requestId: 'r1' });
+    c.send({ type: 'openrig.archive', requestId: 'r2', before: `${T0}|x`, limit: 10 });
+    await until(() => of(c.got, 'openrig.archived').length > 1);
+    expect(archives).toEqual([{}, { before: `${T0}|x`, limit: 10 }]);
+    expect(of(c.got, 'openrig.archived')[0]).toMatchObject({ requestId: 'r1', cards: [{ id: 'old', column: 'delivered' }], total: 51, next: `${T0}|old` });
   });
 
   it('request and note go through the person\'s requests and answer the asker', async () => {

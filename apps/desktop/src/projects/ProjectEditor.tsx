@@ -17,7 +17,7 @@ import { FolderPicker } from './FolderPicker';
 import type { EditorPhase } from './ProjectDialog';
 import { ProjectSwatch } from './ProjectSwatch';
 import { useLedgeScan } from './useLedgeScan';
-import { useProjectSave } from './useProjectSave';
+import { useProjectSave, type SaveRefusal } from './useProjectSave';
 
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1) || path;
 /** How long the scan's finished steps stay in view before the proposal replaces them. */
@@ -65,6 +65,11 @@ export function ProjectEditor(p: {
   /** A project of another machine's Ledge (#160 follow-up, docs/mockups/ledge-remote-projects.html, card 2): that machine's label,
    *  said in a banner; its daemon's answers come through `onMessage` rather than the client's. */
   livesOn?: string | undefined;
+  /** That machine's projects do not cross because this PC's daemon is too old (the fleet's `outdated: 'local'`): a refusal says so. */
+  livesOnOutdatedHere?: boolean | undefined;
+  /** That machine is away (docs/mockups/ledge-remote-projects-ssh-texts.md §3): the editor stays open with the edit and says it is
+   *  offline; a save sends nothing until it is back. A save already sent keeps its own outcome (« did not confirm »). */
+  livesOnOffline?: boolean | undefined;
   onMessage?: DaemonClient['onMessage'] | undefined;
 }): JSX.Element {
   const { t } = useI18n();
@@ -231,6 +236,16 @@ export function ProjectEditor(p: {
   const candidates = [...new Set([...p.initial.file, ...(proposal?.file ?? [])])].map(id => p.sessions.find(s => s.id === id)).filter((s): s is Session => s !== undefined);
 
   const saving = state.status === 'saving';
+  const away = p.livesOn !== undefined && !!p.livesOnOffline;
+  // The approved « {m} est hors ligne » line, where refusals show, unless a save sent before is still waiting or said it was lost.
+  const awayShown = away && !saving && !(state.status === 'refused' && state.reason === 'timeout');
+  // Back online: the line goes, and the offline refusal of a save tried meanwhile with it.
+  const wasAway = useRef(away);
+  useEffect(() => {
+    const back = wasAway.current && !away;
+    wasAway.current = away;
+    if (back && state.status === 'refused' && state.reason === 'offline') reset();
+  }, [away, state, reset]);
   // While saving, and on the render of the broadcast that confirms (which already holds the project, its name and its repositories),
   // the draft is not checked against a state that contains it.
   const problem = saving || confirming ? null : draftProblem(d, projects);
@@ -260,21 +275,29 @@ export function ProjectEditor(p: {
       return;
     }
     if (saving) return;
-    const { next, id } = afterSave(projects, d, p.sessions, p.initial.repos);
-    const sent = next.projects.find(x => x.id === id)!;
+    if (away) { reset(); return; }
     const filed = p.sessions.filter(s => d.file.includes(s.id));
-    const rules = filed.map(s => ruleFor(s, id));
+    // Built on a set: this one, or a newer one when another editor saved first (#185, `stale`). Only this editor's project is applied
+    // onto it, so the other edit stays; on this same project, this later save wins.
+    let id = '';
+    const build = (base: Projects) => {
+      const built = afterSave(base, d, p.sessions, p.initial.repos);
+      id = built.id;
+      const sent = built.next.projects.find(x => x.id === built.id)!;
+      const rules = filed.map(s => ruleFor(s, built.id));
+      return { next: built.next, confirm: (st: Projects) => saved(st, sent) && rules.every(r => st.rules.some(x => x.machine === r.machine && x.path === r.path && x.project === r.project)) };
+    };
+    const first = build(projects);
     // « Ajouter à » an existing project from a new draft is no creation.
     const created = mode === 'new' && d.id === undefined;
     const sentDraft = d;
-    send(next,
-      st => saved(st, sent) && rules.every(r => st.rules.some(x => x.machine === r.machine && x.path === r.path && x.project === r.project)),
+    send(first.next, first.confirm,
       () => {
         // Edited since the send (after a timeout, say): the project exists as sent; the editor stays open on it, the newer values kept.
         // A proposal is over then: its project exists, so no « Ajouter à » it.
         if (!sameDraft(draftNow.current, sentDraft)) { setD(x => ({ ...x, id })); setMode('edit'); setProposal(null); return; }
         latest.current.onSaved(id, created, filed);
-      });
+      }, build);
   };
   // Only Ctrl / ⌘ ↵ and the main button save: a plain Enter in a field or on a radio would submit the form implicitly.
   const onKeyDown = (e: KeyboardEvent) => {
@@ -297,9 +320,12 @@ export function ProjectEditor(p: {
   const toggle = (on: boolean) => { if (saving) return; reset(); setMoveTo(null); p.onDeleting(on); };
   const remove = () => {
     if (saving || !live) return;
+    if (away) { reset(); return; }
     const { project, agents } = live;
     const to = live.target?.id ?? null;
-    send(withoutProject(projects, project.id, to), st => removed(st, project.id), () => latest.current.onDeleted(project.id, project.name, to, agents.length));
+    const gone = (st: Projects) => removed(st, project.id);
+    send(withoutProject(projects, project.id, to), gone, () => latest.current.onDeleted(project.id, project.name, to, agents.length),
+      newer => ({ next: withoutProject(newer, project.id, to), confirm: gone }));
   };
 
   const showName = tried && nameProblem;
@@ -308,6 +334,10 @@ export function ProjectEditor(p: {
   // Another machine's project (design-ux, qitem-20261221194014): its folders by repository, without the clones found by their
   // origin, which only this PC's projects take (the switch is not shown); what it holds is kept as it is.
   const remote = p.livesOn !== undefined;
+  // Another machine's project (docs/mockups/ledge-remote-projects-ssh-texts.md §2): « offline » and « too old » name the machine at fault.
+  const refusal = (r: SaveRefusal) => p.livesOn !== undefined && (r === 'offline' || r === 'outdated')
+    ? (r === 'offline' ? c.refusedRemote.offline(p.livesOn) : p.livesOnOutdatedHere ? c.refusedRemote.outdatedLocal(p.livesOn) : c.refusedRemote.outdated(p.livesOn))
+    : c.refused[r];
   const asShown = remote ? { ...d, autoClones: false } : d;
   const groups = repoGroups(asShown);
   const listed = listedRepos(asShown);
@@ -354,7 +384,8 @@ export function ProjectEditor(p: {
         <footer className="composer-footer">
           <span className="spacer" />
           {!live && !saving ? <span className="composer-missing" role="alert">{c.problems.gone}</span>
-            : state.status === 'refused' ? <p className={`composer-missing${state.reason === 'folder_required' || state.reason === 'last_folder' ? ' pe-missing' : ''}`} role="alert">{c.refused[state.reason]}</p> : null}
+            : awayShown ? <p className="composer-missing" role="alert">{c.refusedRemote.offline(p.livesOn!)}</p>
+            : state.status === 'refused' ? <p className={`composer-missing${state.reason === 'folder_required' || state.reason === 'last_folder' ? ' pe-missing' : ''}`} role="alert">{refusal(state.reason)}</p> : null}
           <Button variant="ghost" onClick={() => toggle(false)}>{c.cancel}</Button>
           <Button variant="primary" type="submit" aria-disabled={!live || saving}>{saving ? c.saving : to ? dl.moveAndDelete : dl.confirm(name)}</Button>
         </footer>
@@ -560,7 +591,8 @@ export function ProjectEditor(p: {
           </span>
         </span>
         {tried && problemText ? <span className={`composer-missing${noFolder ? ' pe-missing' : ''}`} role={nameProblem ? undefined : 'alert'}>{noFolder && <Icon d={ICONS.warning.d} size={14} />}{problemText}</span>
-          : state.status === 'refused' ? <p className="composer-missing" role="alert">{c.refused[state.reason]}</p> : null}
+          : awayShown ? <p className="composer-missing" role="alert">{c.refusedRemote.offline(p.livesOn!)}</p>
+          : state.status === 'refused' ? <p className="composer-missing" role="alert">{refusal(state.reason)}</p> : null}
         <Button variant="ghost" onClick={p.onClose}>{c.cancel}</Button>
         <Button variant="primary" type="submit" aria-disabled={!!problem || saving}>
           {saving ? c.saving : targetName !== null ? c.ledge.addTo(targetName) : mode === 'new' ? c.create : c.save}<Kbd>Ctrl ↵</Kbd>

@@ -99,6 +99,12 @@ test('marks, the handle and its menu, the margin, the tab following cd', async (
   // An empty prompt: « Run again » types the failed command alone, without Enter: the person confirms it (E can be forged).
   await emit(page, `\r\n${prompt('~/Workspace/ledge')}`);
   const before = (await writes(page)).length;
+  // The new prompt scrolls the failed command's first line out of the panel (the Atelier tab bars, #172, leave it fewer rows), and the
+  // handle sits on that line: scroll back up to the whole command first.
+  const full = (await marks.locator('.shell-mark-line.failed').boundingBox())!.height;
+  await screenEl(page).locator('.xterm').hover();
+  await page.mouse.wheel(0, -120);
+  await expect.poll(async () => (await marks.locator('.shell-mark-line.failed').boundingBox())?.height ?? 0).toBeGreaterThan(full);
   const moved = (await marks.locator('.shell-mark-line.failed').boundingBox())!;
   await page.mouse.move(moved.x + 200, moved.y + moved.height / 2);
   await marks.locator('.shell-mark-handle').click();

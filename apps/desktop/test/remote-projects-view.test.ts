@@ -38,6 +38,9 @@ describe('the tree\'s projects with those of other machines', () => {
     const f = fleetProjects(pc, new Map<string, RemoteProjects>([['vm', { status: 'offline', projects: vm }], ['nas', { status: 'outdated', projects: null }], ['box', { status: 'unknown', projects: null }]]));
     expect(f.view!.projects.map(p => p.id)).toEqual(['ledge']);
     expect(f.notes).toEqual([{ machine: 'vm', kind: 'offline' }, { machine: 'nas', kind: 'outdated' }]);
+    // #185 over SSH: this PC's daemon is the one too old to carry that machine's projects.
+    const here = fleetProjects(pc, new Map<string, RemoteProjects>([['nas', { status: 'outdated', projects: null, outdated: 'local' }]]));
+    expect(here.notes).toEqual([{ machine: 'nas', kind: 'outdated', local: true }]);
     // A disconnected machine's projects still file its sessions (hidden anyway): they keep their place when it is back.
     expect(f.remotes.get('vm')).toBe(vm);
   });

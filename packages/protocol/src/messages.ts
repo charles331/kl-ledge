@@ -11,7 +11,7 @@ import { SessionCommandsSchema, SessionCommandsListingSchema } from './commands.
 import { ModelsListSchema, ModelsListingSchema, ModelIdSchema, EffortSchema, SessionModelAcceptedSchema } from './models.js';
 import { SessionModeSchema, SessionModeChangedSchema } from './modes.js';
 import { ReposScanSchema, ReposFoundSchema } from './scan.js';
-import { OpenRigBoardSchema, OpenRigBoardChangedSchema, OpenRigCardSchema, OpenRigCardDetailSchema, OpenRigRequestSchema, OpenRigRequestedSchema, OpenRigUnblockSchema, OpenRigUnblockedSchema, OpenRigNoteSchema, OpenRigNotedSchema, OpenRigGateSetupSchema, OpenRigGateSetupDoneSchema, RigSeatNameSchema, OpenRigGraphSchema, OpenRigGraphStateSchema, OpenRigSnapshotsSchema, OpenRigSnapshotListSchema, OpenRigPermissionsSchema, OpenRigPermissionListSchema, OpenRigActSchema, OpenRigGoalRepliedSchema, OpenRigGoalReplySchema, OpenRigGoalSendSchema, OpenRigGoalSentSchema, OpenRigGoalsChangedSchema, OpenRigGoalsSchema, OpenRigMissionsChangedSchema, OpenRigMissionsSchema, OpenRigAnswerSchema, OpenRigAnsweredSchema, OpenRigAsksChangedSchema, OpenRigAsksSchema, OpenRigDoneSchema, OpenRigLaunchedSchema, OpenRigLaunchSchema, OpenRigReseatedSchema, OpenRigSeatsSchema, OpenRigSpecListSchema, OpenRigSpecsSchema, OpenRigStateMessageSchema, OpenRigStatusSchema } from './openrig.js';
+import { OpenRigBoardSchema, OpenRigBoardChangedSchema, OpenRigCardSchema, OpenRigCardDetailSchema, OpenRigArchiveAfterSchema, OpenRigArchiveAfterSetSchema, OpenRigArchiveSchema, OpenRigArchivedSchema, OpenRigRequestSchema, OpenRigRequestedSchema, OpenRigUnblockSchema, OpenRigUnblockedSchema, OpenRigNoteSchema, OpenRigNotedSchema, OpenRigGateSetupSchema, OpenRigGateSetupDoneSchema, RigSeatNameSchema, OpenRigGraphSchema, OpenRigGraphStateSchema, OpenRigSnapshotsSchema, OpenRigSnapshotListSchema, OpenRigPermissionsSchema, OpenRigPermissionListSchema, OpenRigActSchema, OpenRigGoalRepliedSchema, OpenRigGoalReplySchema, OpenRigGoalSendSchema, OpenRigGoalSentSchema, OpenRigGoalsChangedSchema, OpenRigGoalsSchema, OpenRigMissionsChangedSchema, OpenRigMissionsSchema, OpenRigAnswerSchema, OpenRigAnsweredSchema, OpenRigAsksChangedSchema, OpenRigAsksSchema, OpenRigDoneSchema, OpenRigLaunchedSchema, OpenRigLaunchSchema, OpenRigReseatedSchema, OpenRigSeatsSchema, OpenRigSpecListSchema, OpenRigSpecsSchema, OpenRigStateMessageSchema, OpenRigStatusSchema } from './openrig.js';
 import { OpenRigRowSchema, OpenRigRowStateSchema, OpenRigQueueSchema, OpenRigQueueStateSchema } from './rigMessages.js';
 import { OpenRigRoleDetailSchema, OpenRigRoleDuplicateSchema, OpenRigRoleDuplicatedSchema, OpenRigRoleFileContentSchema, OpenRigRoleFileSchema, OpenRigRoleListSchema, OpenRigRoleSchema, OpenRigRolesSchema, OpenRigRoleWriteSchema, OpenRigRoleWrittenSchema } from './openrigRoles.js';
 import { DocumentReadSchema, DocumentContentSchema, DocumentErrorSchema } from './documents.js';
@@ -140,6 +140,8 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Takes `/peer` links and answers `peer.status` and `peer.name.set` (cross-machine sessions, spec 2026-12-02). */ peer: z.boolean().optional(),
   /** Takes `approval` on an OMP `session.launch` (auto mode). */ ompApproval: z.boolean().optional(),
   /** Takes `projects.clones` (#160): a client (the fleet) sends it only when this is set. */ clones: z.boolean().optional(),
+  /** Its `/ssh/<alias>` link carries the other machine's `projects` and `projects.set` (#185). Without it, that machine's projects
+   *  never arrive however recent its Ledge: the front then blames this daemon, not the other machine. */ sshProjects: z.boolean().optional(),
   /** Follows Antigravity CLI (`agy`) sessions: a `session.launch` with `tool: 'agy'` is understood (an older daemon refuses it). */ agy: z.boolean().optional(),
   /** Its home folder, so a client shows the folders under it as `~` (absent from older daemons). */ home: z.string().optional(), mobile: z.boolean().optional(),
   /** Answers `openrig.status` and `openrig.act`: drives OpenRig on its machine. */ openrig: z.boolean().optional(),
@@ -154,6 +156,7 @@ export const DaemonInfoSchema = z.object({ version: z.string(), install: z.enum(
   /** Answers `openrig.goal.send`, `openrig.goals` and `openrig.goal.reply`: goals given to Max (lot 2). */ openrigGoals: z.boolean().optional(),
   /** Answers `openrig.missions`: the operator's thread's « Missions » card (#54). */ openrigMissions: z.boolean().optional(),
   /** Answers `openrig.board`, `openrig.card`, `openrig.request`, `openrig.unblock`, `openrig.note` and `openrig.gate.setup`: the Missions board and the gate (#162). */ openrigBoard: z.boolean().optional(),
+  /** Answers `openrig.archive` and `openrig.archiveAfter`, and says its delay in `openrig.boardChanged`: the board's archive. */ openrigArchive: z.boolean().optional(),
   /** Answers `openrig.role.write`: writes the coordinator's role (#163). */ openrigRoleWrite: z.boolean().optional(),
   /** Takes `session.broadcast` (its `ledge bridge` too, on this machine): a client sends it only when this is set. */ broadcast: z.boolean().optional(),
   /** Sends `browser.live` and answers `browser.watch`, `browser.unwatch` and `browser.enable`: the agent's browser, live. */ browserLive: z.boolean().optional(),
@@ -219,6 +222,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   OpenRigMissionsChangedSchema,
   OpenRigBoardChangedSchema,
   OpenRigCardDetailSchema,
+  OpenRigArchiveAfterSetSchema,
+  OpenRigArchivedSchema,
   OpenRigRequestedSchema,
   OpenRigUnblockedSchema,
   OpenRigNotedSchema,
@@ -265,7 +270,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   /** The shared machines list (spec 2026-10-14 §5), sent to local clients only. */
   z.object({ type: z.literal('machines'), machines: MachinesSchema }),
   /** The local daemon's projects and folder rules (spec 2026-10-16 build §5), sent to local clients only. */
-  z.object({ type: z.literal('projects'), projects: ProjectsSchema }),
+  /** `rev`: this set's revision (absent from older daemons); a `projects.set` built on it names it as `base`. */
+  z.object({ type: z.literal('projects'), projects: ProjectsSchema, rev: z.string().max(64).optional() }),
   /** The island's settings shared by the local fronts; null until a front sets them (the island then sends its own). Local clients only. */
   z.object({ type: z.literal('island'), prefs: IslandPrefsSchema.nullable() }),
   /** Mobile access (lot 3), after the island in each snapshot and on every change. Local clients only. */
@@ -361,6 +367,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   OpenRigMissionsSchema,
   OpenRigBoardSchema,
   OpenRigCardSchema,
+  OpenRigArchiveAfterSchema,
+  OpenRigArchiveSchema,
   OpenRigRequestSchema,
   OpenRigUnblockSchema,
   OpenRigNoteSchema,
@@ -452,8 +460,10 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('update.daemon'), version: z.string().regex(SEMVER) }),
   /** Replaces the daemon's machines list (first connected front wins); refused unless valid. */
   z.object({ type: z.literal('machines.set'), machines: MachinesSchema }),
-  /** Replaces the local daemon's projects and rules as a whole; refused unless valid. */
-  z.object({ type: z.literal('projects.set'), projects: ProjectsSchema }),
+  /** Replaces the local daemon's projects and rules as a whole; refused unless valid. `base`: the `rev` of the set it was built
+   *  on; a daemon whose projects changed since refuses it with code `stale` (the sender's newer `projects` already went out), so an
+   *  editor never undoes an edit made meanwhile by another front or machine. Without it, as before: the last set wins. */
+  z.object({ type: z.literal('projects.set'), projects: ProjectsSchema, base: z.string().max(64).optional() }),
   /** Issue #160: the repositories the sessions of every machine show (seenClones), merged by the local daemon into its projects as
    *  they are (withFoundClones), never a whole set that could undo an edit; answered by `projects` when something changed. Sent
    *  only to a daemon whose snapshot says `clones`. */

@@ -134,6 +134,17 @@ describe('createBoardWatch', () => {
     expect((await w.read([stalled('a', T(30))])).map(x => x.kind)).toEqual(['stalled']);
   });
 
+  it('cards merging (a delegation followed): a stall said under the card taken in is not said again under the card that took it', async () => {
+    const w = createBoardWatch(disk().deps);
+    await w.read([card('req'), card('ops')]);
+    expect(await w.read([card('req'), stalled('ops', T(1))])).toHaveLength(1);
+    // Next read the board follows req down to ops: one card, the same episode.
+    expect(await w.read([stalled('req', T(1))], new Map([['req', ['ops']]]))).toEqual([]);
+    expect(await w.read([stalled('req', T(1))], new Map([['req', ['ops']]]))).toEqual([]);
+    // A later episode is said.
+    expect((await w.read([stalled('req', T(30))], new Map([['req', ['ops']]]))).map(x => x.kind)).toEqual(['stalled']);
+  });
+
   it('a delivered card is said once; a refused or canceled one, an update or a handoff are not said', async () => {
     const w = createBoardWatch(disk().deps);
     await w.read([card('a'), card('b'), card('c')]);

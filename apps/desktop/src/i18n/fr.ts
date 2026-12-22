@@ -89,7 +89,8 @@ export const fr = {
     remote: {
       hidden: (n: number) => `${n} ${plural(n, 'masqué', 'masqués')} sur ce PC`, show: 'Afficher',
       offline: { title: (m: string) => `${m} déconnectée`, body: 'Ses projets reviendront à la reconnexion.' },
-      outdated: { title: (m: string) => `Les projets de ${m} ne s’affichent pas`, body: (m: string) => `Le Ledge de ${m} est trop ancien. Mettez-le à jour.` },
+      // `bodyLocal`: this PC's daemon is the one that cannot carry them over SSH (docs/mockups/ledge-remote-projects-ssh-texts.md §1).
+      outdated: { title: (m: string) => `Les projets de ${m} ne s’affichent pas`, body: (m: string) => `Le Ledge de ${m} est trop ancien. Mettez-le à jour.`, bodyLocal: 'Le Ledge de ce PC est trop ancien pour les afficher. Mettez-le à jour.' },
       sameRepo: (p: string) => `Même dépôt que ${p} (PC).`, merge: (p: string) => `Réunir dans ${p}`, keepBoth: 'Garder les deux',
       merged: (v: string, m: string, p: string) => `${v} (${m}) est réuni dans ${p}. Le projet reste sur ${m}, masqué ici.`
     },
@@ -1705,6 +1706,13 @@ export const fr = {
       folder_required: 'Ajoutez au moins un dossier au projet : sans dossier, Ledge ne peut pas y ranger les sessions.',
       last_folder: 'Un projet garde au moins un dossier. Ajoutez-en un autre avant de retirer celui-ci, ou supprimez le projet.'
     } as Record<SaveRefusal, string>,
+    /** The same refusals in another machine's project (docs/mockups/ledge-remote-projects-ssh-texts.md §2): they name the machine
+     *  at fault, `outdatedLocal` when this PC's daemon is the one too old to carry its projects. */
+    refusedRemote: {
+      offline: (m: string) => `${m} est hors ligne : rien n’a changé.`,
+      outdated: (m: string) => `Le Ledge de ${m} est trop ancien pour ses projets : mettez-le à jour.`,
+      outdatedLocal: (m: string) => `Le Ledge de ce PC est trop ancien pour les projets de ${m} : mettez-le à jour.`
+    },
     preview: (n: number, ms: string) => `${n} dépôt${plural(n, '', 's')}${ms ? ` sur ${ms}` : ''}`, firstSession: ' · la table apparaîtra avec la première session', newName: 'Nouveau projet',
     create: 'Créer le projet', save: 'Enregistrer', saving: 'Enregistrement…', cancel: 'Annuler', deleteProject: 'Supprimer le projet',
     saved: (n: string) => `${n} enregistré.`,
@@ -1911,6 +1919,19 @@ export const fr = {
         defaultPerson: 'ledge · personne par défaut',
         coordinator: 'coordinateur', handling: (n: number) => `répartit ${n} ${n > 1 ? 'demandes' : 'demande'}`, coordinatorName: 'Ledge',
         write: 'Écrire à Ledge', hideDelivered: 'Masquer les livrées', newRequest: '+ Nouvelle demande',
+        /** The archive of delivered tasks (docs/mockups/ledge-openrig-board-archive.md, « Textes »). */
+        archive: {
+          button: 'Archives', back: '← Tableau', title: 'Archives',
+          sub: (n: number) => `${n} ${plural(n, 'tâche sortie', 'tâches sorties')} de Livré`,
+          /** The daemon read only part of the ended rows: the total is a minimum. */
+          subPartial: (n: number) => `au moins ${n} ${plural(n, 'tâche sortie', 'tâches sorties')} de Livré`,
+          notSaved: 'Délai non enregistré.',
+          after: 'Archiver après',
+          delays: { '12h': '12 heures', '1d': '1 jour', '3d': '3 jours', '7d': '1 semaine' } as Record<'12h' | '1d' | '3d' | '7d', string>,
+          afterHint: 'Une tâche livrée quitte la colonne Livré après ce délai. Rien n’est effacé dans OpenRig.',
+          today: 'Aujourd’hui', yesterday: 'Hier', older: 'Plus anciennes',
+          empty: 'Rien aux archives pour l’instant.', noMatch: 'Aucune tâche archivée ne correspond.', listLabel: 'Tâches archivées'
+        },
         columns: { mine: 'À toi', waiting: 'En attente', running: 'En cours', delivered: 'Livré' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
         columnSub: { mine: 'question, décision', waiting: 'bloquée, prévue, lâchée', running: 'quelqu’un y travaille', delivered: 'fini' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
         lane: 'Coordinateur', laneSub: 'pas encore confié', mineCount: (n: number) => `${n} à toi`,

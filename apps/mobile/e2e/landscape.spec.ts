@@ -70,14 +70,20 @@ test('in landscape the app spans the whole width with its tabs on the left', asy
   };
   const side = page.viewportSize()!;
   const upright = { width: side.height, height: side.width };
-  await page.setViewportSize(upright);
-  await page.setViewportSize(side);
+  // A phone turns over several frames. Two sizes set back to back, with no frame between them, give the page no media change nor
+  // resize to see (WebKit renders only when something asks it to; since #126 the mascot off screen no longer does).
+  const turn = async (size: { width: number; height: number }) => {
+    await page.setViewportSize(size);
+    await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  };
+  await turn(upright);
+  await turn(side);
   await placed();
   await page.goBack();
-  await page.setViewportSize(upright);
+  await turn(upright);
   await page.evaluate(() => { location.hash = '#/request/s1/p1'; });
   await expect(allowButton).toBeEnabled();
-  await page.setViewportSize(side);
+  await turn(side);
   await placed();
 
   await page.goBack();

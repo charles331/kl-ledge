@@ -38,10 +38,12 @@ const vm = [
   session('ida', { name: 'Ida', cwd: '/home/charles/atlas', state: 'idle', branch: 'dev', topic: 'Tile map' })
 ];
 
-async function start(page: Page, theme: string, lang: string, remote: Projects | undefined) {
+/** This PC's daemon, recent enough to carry the VM's projects over SSH (#185); `here: 'old'` leaves that out (it is too old). */
+const RECENT = { version: '0.81.1', install: 'npm', systemd: true, clones: true, sshProjects: true } as never;
+async function start(page: Page, theme: string, lang: string, remote: Projects | undefined, here: 'recent' | 'old' = 'recent') {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* ignore */ } }, [theme, lang]);
-  await fakeDaemon(page, pc, { projects: structuredClone(pcProjects), machines: MACHINES });
+  await fakeDaemon(page, pc, { projects: structuredClone(pcProjects), machines: MACHINES, ...(here === 'recent' ? { daemon: RECENT } : {}) });
   const r = await fakeRemote(page, 'vm-test', vm, remote ? { projects: structuredClone(remote) } : {});
   await page.goto('/'); await booted(page);
   await page.evaluate(() => document.fonts.ready);
@@ -116,6 +118,38 @@ for (const theme of ['dark', 'light'] as const) for (const lang of ['fr', 'en'] 
     remote.push({ type: 'session.updated', session: vm[1] });
     await expect(page.locator('.st-rnote.warn')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('.st-rnote.warn')).toContainText(fr ? 'trop ancien' : 'too old');
+    await expect(page.locator('.st-rnote.warn')).toContainText(fr ? 'Le Ledge de VM est trop ancien' : 'VM’s Ledge is too old');
     await sideShot(page, `${out}/c5-outdated-${theme}-${lang}.png`);
+  });
+
+  // #185 over SSH (docs/mockups/ledge-remote-projects-ssh-texts.md §1): this PC's daemon is the one too old to carry them.
+  test(`remote projects, this PC's Ledge too old, ${theme} ${lang}`, async ({ page }) => {
+    const fr = lang === 'fr';
+    const remote = await start(page, theme, lang, undefined, 'old');
+    remote.push({ type: 'session.updated', session: vm[1] });
+    await expect(page.locator('.st-rnote.warn')).toContainText(fr ? 'Le Ledge de ce PC est trop ancien pour les afficher. Mettez-le à jour.' : 'This PC’s Ledge is too old to show them. Update it.', { timeout: 15_000 });
+    await sideShot(page, `${out}/c5-outdated-here-${theme}-${lang}.png`);
+  });
+
+  // A save the VM never confirms (lost on the SSH link): the editor says so after 8 s, the values kept, nothing looks saved.
+  test(`remote projects, a save lost on the way, ${theme} ${lang}`, async ({ page }) => {
+    const fr = lang === 'fr';
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.addInitScript(([t, l]) => { try { localStorage.setItem('desktop.lang', l!); localStorage.setItem('desktop.theme', t!); } catch { /* ignore */ } }, [theme, lang]);
+    await fakeDaemon(page, pc, { projects: structuredClone(pcProjects), machines: MACHINES, daemon: RECENT });
+    await fakeRemote(page, 'vm-test', vm, { projects: structuredClone(vmProjects), dropSets: true });
+    await page.goto('/'); await booted(page);
+    await page.evaluate(() => document.fonts.ready);
+    await expect(projectRow(page, 'Paper')).toBeVisible({ timeout: 15_000 });
+    await projectRow(page, 'Paper').locator('.st-main').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: fr ? 'Modifier (sur VM)' : 'Edit (on VM)' }).click();
+    const editor = page.getByRole('dialog', { name: fr ? /^Modifier Paper/ : /^Edit Paper/ });
+    const name = editor.getByRole('textbox', { name: fr ? /nom/i : /name/i });
+    await name.fill('Paper 2');
+    await editor.getByRole('button', { name: fr ? /^Enregistrer/ : /^Save/ }).click();
+    await expect(editor.getByRole('alert')).toBeVisible({ timeout: 12_000 });
+    await expect(name).toHaveValue('Paper 2');
+    await page.waitForTimeout(300);
+    await editor.screenshot({ path: `${out}/c8-editor-lost-${theme}-${lang}.png` });
   });
 }

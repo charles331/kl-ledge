@@ -387,6 +387,40 @@ describe('ready (boards 4 and 4b)', () => {
     expect(tauri.openMicPrivacy).toHaveBeenCalled();
   });
 
+  it('choosing another microphone after « no microphone » takes the shell\'s new answer: the hint clears and the meter lights', async () => {
+    mocked.voiceStatus.mockResolvedValue(READY());
+    mocked.voiceMeter.mockImplementation(async (on: boolean) => (on ? 'no-device' : null));
+    const { user } = await open({ enabled: true });
+    const select = await screen.findByRole('combobox', { name: 'Microphone' });
+    const row = select.closest('.set-row') as HTMLElement;
+    await waitFor(() => expect(row).toHaveTextContent('No microphone found.'));
+    expect(row.querySelector('.dict-meter.off')).not.toBeNull();
+    await waitFor(() => expect(within(select).getByRole('option', { name: 'Micro USB' })).toBeInTheDocument());
+    await user.selectOptions(select, 'usb');
+    // The page sends the new microphone with its config; the shell reopens the meter once that config is in, and says so.
+    expect(tauri.voiceConfigure).toHaveBeenLastCalledWith(expect.objectContaining({ deviceId: 'usb' }));
+    emit('meter', { refusal: null });
+    await waitFor(() => expect(row).toHaveTextContent('The level moves when you speak.'));
+    expect(row).not.toHaveTextContent('No microphone found.');
+    expect(row.querySelector('.dict-meter.off')).toBeNull();
+    expect(row.querySelector('.dict-meter')).not.toBeNull();
+  });
+
+  it('a microphone that exists but does not open is not « no microphone »', async () => {
+    mocked.voiceStatus.mockResolvedValue(READY());
+    mocked.voiceMeter.mockImplementation(async (on: boolean) => (on ? 'mic-error: AUDCLNT_E_DEVICE_IN_USE' : null));
+    await open({ enabled: true, deviceId: 'usb' });
+    const row = (await screen.findByRole('combobox', { name: 'Microphone' })).closest('.set-row') as HTMLElement;
+    await waitFor(() => expect(row).toHaveTextContent('Dictation did not respond. Try again in a moment.'));
+    expect(row).not.toHaveTextContent('No microphone found.');
+    expect(row).not.toHaveTextContent('AUDCLNT');
+    // A later change of microphone that fails the same way is said the same way.
+    emit('meter', { refusal: null });
+    await waitFor(() => expect(row).not.toHaveTextContent('Dictation did not respond.'));
+    emit('meter', { refusal: 'no-device' });
+    await waitFor(() => expect(row).toHaveTextContent('No microphone found.'));
+  });
+
   it('without a GPU the acceleration offers only the processor', async () => {
     mocked.voiceStatus.mockResolvedValue(READY());
     mocked.voiceProbe.mockResolvedValue(probe({ gpu: null }));

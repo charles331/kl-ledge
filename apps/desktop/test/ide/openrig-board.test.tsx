@@ -22,12 +22,14 @@ function fake() {
   return {
     client, sent, emit, last,
     of: (type: string) => sent.filter(m => m.type === type) as unknown as Array<Record<string, unknown>>,
-    board: (cards: BoardCard[], o: { gate?: Partial<GateStatus>; openrig?: 'ok' | 'unreachable'; requestId?: string } = {}) => emit({
+    board: (cards: BoardCard[], o: { gate?: Partial<GateStatus>; openrig?: 'ok' | 'unreachable'; requestId?: string; archiveAfterMs?: number } = {}) => emit({
       type: 'openrig.boardChanged', ...(o.requestId === undefined ? { requestId: last('openrig.board')!.requestId } : {}), machineId: 'local',
       openrig: o.openrig ?? 'ok', gate: { state: 'ready', isDefault: true, appAnswers: true, lastEventAt: new Date(Date.now() - 4000).toISOString(), ...o.gate },
       coordinator: { seat: 'coord-agent@ledge', state: 'ready', activity: 'running', handling: 2 },
-      missions: [{ id: 'hold-lot-1', title: 'Hold · lot 1' }], cards
-    } as ServerMessage)
+      missions: [{ id: 'hold-lot-1', title: 'Hold · lot 1' }], cards, ...(o.archiveAfterMs !== undefined ? { archiveAfterMs: o.archiveAfterMs } : {})
+    } as ServerMessage),
+    /** The answer to the last `openrig.archive`. */
+    archived: (o: Record<string, unknown>) => emit({ type: 'openrig.archived', requestId: last('openrig.archive')!.requestId, machineId: 'local', cards: [], ...o } as ServerMessage)
   };
 }
 const machine = (o: Record<string, unknown> = {}) => ({ id: 'local', label: 'Laptop', ready: true, status: 'open', recents: [], sessions: [], launcher: null,
@@ -106,8 +108,27 @@ describe('the Missions board', () => {
   it('« Masquer les livrées » hides the delivered cards', async () => {
     const m = mount(); m.f.board([WORKING, DONE]);
     expect(cardOf('Saut de ligne')).toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader').map(h => h.textContent?.split(/\d/)[0])).toContain('Livré');
     await userEvent.click(screen.getByRole('button', { name: 'Masquer les livrées' }));
     expect(screen.queryByRole('button', { name: /Saut de ligne/ })).toBeNull();
+    // The column goes with its cards, and comes back with the button off.
+    expect(screen.getAllByRole('columnheader')).toHaveLength(3);
+    expect(screen.queryByRole('columnheader', { name: /^Livré/ })).toBeNull();
+    expect(screen.getByRole('grid')).toHaveClass('no-delivered');
+    await userEvent.click(screen.getByRole('button', { name: 'Masquer les livrées' }));
+    expect(screen.getAllByRole('columnheader')).toHaveLength(4);
+    expect(cardOf('Saut de ligne')).toBeInTheDocument();
+  });
+  it('« Masquer les livrées » is remembered for this machine, and a mission left with nothing to show loses its band', async () => {
+    const DONE_M = card('l7', { column: 'delivered', kind: 'delivered', title: 'Spec livrée', mission: 'site' });
+    const first = mount(); first.f.board([WORKING, DONE, DONE_M]);
+    expect(within(region()).getByText('site')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Masquer les livrées' }));
+    expect(within(region()).queryByText('site')).toBeNull();
+    first.r.unmount();
+    const again = mount(); again.f.board([WORKING, DONE, DONE_M]);
+    expect(screen.getByRole('button', { name: 'Masquer les livrées' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('columnheader')).toHaveLength(3);
   });
   it('the machine offline: the last board stays, marked « hors ligne »', () => {
     const m = mount(); m.f.board([WORKING]);
@@ -388,5 +409,109 @@ describe('the gate card', () => {
   it('ready: no gate card', () => {
     const m = mount(); m.f.board([]);
     expect(screen.queryByRole('region', { name: 'Ledge comme passerelle' })).toBeNull();
+  });
+});
+
+describe('the archive (docs/mockups/ledge-openrig-board-archive.md)', () => {
+  const DAY = 24 * 3_600_000;
+  const hAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+  const OLD = card('a1', { column: 'delivered', kind: 'delivered', title: 'Miniatures en tâche de fond', since: hAgo(27), mission: 'hold-lot-1', holder: { seat: 'review@hold-dev' } });
+  const DENIED = card('a2', { column: 'delivered', kind: 'denied', title: 'Export PDF', since: hAgo(30), holder: { seat: 'coord-agent@ledge' },
+    waitsOn: { kind: 'row', text: 'déjà prévu', qitemId: 'a2' } });
+  const OLDER = card('a3', { column: 'delivered', kind: 'delivered', title: 'Spec visages', since: hAgo(98), mission: 'gone', holder: { seat: 'orch-lead@hold-dev' } });
+  const archiveButton = () => screen.getByRole('button', { name: 'Archives' });
+
+  it('« Archives » replaces the grid with the tasks out of Livré, by day, and goes back; the board counts none of them', async () => {
+    const { f } = mount(); f.board([WORKING, DONE], { archiveAfterMs: DAY });
+    await userEvent.click(archiveButton());
+    expect(archiveButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(f.of('openrig.archive')).toHaveLength(1);
+    expect(f.last('openrig.archive')!.before).toBeUndefined();
+    f.archived({ cards: [OLD, DENIED, OLDER], missions: [{ id: 'gone', title: 'Visages' }], total: 3 });
+    expect(screen.queryByRole('grid')).toBeNull();
+    const list = screen.getByRole('list', { name: 'Tâches archivées' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getByText('3 tâches sorties de Livré')).toBeInTheDocument();
+    // A mission the board no longer lists is named from the archive's answer.
+    expect(within(list).getByText('Visages')).toBeInTheDocument();
+    expect(within(list).getByText('· déjà prévu')).toBeInTheDocument();
+    // No more pages: no « Plus anciennes ».
+    expect(screen.queryByRole('button', { name: 'Plus anciennes' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '← Tableau' }));
+    expect(screen.getByRole('grid')).toBeInTheDocument();
+    // The archived tasks count nowhere on the board: « Livré » holds its one card.
+    expect(screen.getAllByRole('columnheader')[3]).toHaveTextContent(/^Livré1/);
+  });
+
+  it('« Plus anciennes » asks the next page after the cursor; a partial read says « au moins N »', async () => {
+    const { f } = mount(); f.board([WORKING], { archiveAfterMs: DAY });
+    await userEvent.click(archiveButton());
+    f.archived({ cards: [OLD], total: 1000, next: 'cur-1', partial: true });
+    expect(screen.getByText('au moins 1000 tâches sorties de Livré')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Plus anciennes' }));
+    expect(f.last('openrig.archive')!.before).toBe('cur-1');
+    f.archived({ cards: [OLDER] });
+    expect(within(screen.getByRole('list', { name: 'Tâches archivées' })).getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('the strip\'s search filters what is loaded; a row opens its drawer', async () => {
+    const { f } = mount(); f.board([WORKING], { archiveAfterMs: DAY });
+    await userEvent.click(archiveButton());
+    f.archived({ cards: [OLD, DENIED], total: 2 });
+    await userEvent.type(screen.getByRole('searchbox'), 'zzz');
+    expect(screen.getByRole('status')).toHaveTextContent('Aucune tâche archivée ne correspond.');
+    await userEvent.clear(screen.getByRole('searchbox'));
+    await userEvent.type(screen.getByRole('searchbox'), 'hold');
+    const rows = within(screen.getByRole('list', { name: 'Tâches archivées' })).getAllByRole('listitem');
+    expect(rows).toHaveLength(1);
+    await userEvent.click(rows[0]!);
+    expect(f.last('openrig.card')!.id).toBe('a1');
+  });
+
+  it('an empty archive says so, but not before the daemon has answered', async () => {
+    const { f } = mount(); f.board([WORKING], { archiveAfterMs: DAY });
+    await userEvent.click(archiveButton());
+    expect(screen.getByRole('status')).toHaveTextContent('Chargement…');
+    expect(screen.queryByText(/sorties? de Livré/)).toBeNull();
+    f.archived({ cards: [], total: 0 });
+    expect(screen.getByRole('status')).toHaveTextContent('Rien aux archives pour l’instant.');
+  });
+
+  it('the delay is the machine\'s: a choice is sent, and a refusal snaps back with « Délai non enregistré. » until the next choice', async () => {
+    const { f } = mount(); f.board([WORKING], { archiveAfterMs: DAY });
+    await userEvent.click(archiveButton());
+    f.archived({ cards: [OLD], total: 1 });
+    const select = screen.getByRole('combobox', { name: 'Archiver après' });
+    expect(select).toHaveValue('1d');
+    await userEvent.selectOptions(select, '3d');
+    expect(f.last('openrig.archiveAfter')!.ms).toBe(3 * DAY);
+    expect(select).toHaveValue('3d');
+    f.emit({ type: 'openrig.archiveAfterSet', requestId: f.last('openrig.archiveAfter')!.requestId, machineId: 'local', ok: false, error: 'not_saved' } as ServerMessage);
+    await act(async () => {});
+    expect(select).toHaveValue('1d');
+    expect(screen.getByRole('alert')).toHaveTextContent('Délai non enregistré.');
+    // Offline: back to the machine's value, no line (the board says « hors ligne »).
+    await userEvent.selectOptions(select, '7d');
+    expect(screen.queryByRole('alert')).toBeNull();
+    f.emit({ type: 'openrig.archiveAfterSet', requestId: f.last('openrig.archiveAfter')!.requestId, machineId: 'local', ok: false, error: 'offline' } as ServerMessage);
+    await act(async () => {});
+    expect(select).toHaveValue('1d');
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Saved: the choice stays while the daemon reads the board again, then the board comes back with it and the archive is read again.
+    await userEvent.selectOptions(select, '12h');
+    f.emit({ type: 'openrig.archiveAfterSet', requestId: f.last('openrig.archiveAfter')!.requestId, machineId: 'local', ok: true, archiveAfterMs: DAY / 2 } as ServerMessage);
+    await act(async () => {});
+    expect(select).toHaveValue('12h');
+    f.board([WORKING], { archiveAfterMs: DAY / 2, requestId: undefined as never });
+    expect(select).toHaveValue('12h');
+    expect(f.of('openrig.archive')).toHaveLength(2);
+  });
+
+  it('a daemon without the setting offers no delay; one without the archive says it is too old', async () => {
+    const { f } = mount(); f.board([WORKING]);
+    await userEvent.click(archiveButton());
+    f.archived({ error: 'outdated' });
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(/ancien/);
   });
 });
