@@ -240,6 +240,31 @@ describe('#164 another model, a fresh start, a launch', () => {
   });
 });
 
+describe('#164 a launch in a team OpenRig has no snapshot of yet', () => {
+  /** OpenRig takes its own snapshots only some minutes after a team starts; it launches a stopped seat from one, even taken after the stop. */
+  const young = (snapshot: Out) => {
+    let shot = false;
+    const m = machine({ rig: {
+      'snapshot': () => { shot = snapshot.code === 0; return snapshot; },
+      'launch': () => { if (!shot) return say({ ok: false, code: 'no_usable_snapshot' }, 1); m.seat.status = 'running'; return say({ ok: true, launched: [{ logicalId: 'dev.back', status: 'resumed' }] }); }
+    } });
+    m.seat.status = 'exited';
+    return m;
+  };
+
+  it('takes the snapshot, then launches', async () => {
+    const m = young({ code: 0, stdout: 'Snapshot created: snap1\n', stderr: '' }), launch = ['launch', 'rig1', 'dev.back', '--json'];
+    expect(await m.ask({ kind: 'launch' })).toEqual({ ok: true, stopped: false, conversation: 'same' });
+    expect(m.calls).toEqual([launch, ['snapshot', 'rig1'], launch]);
+  });
+
+  it('says that there is none when it cannot be taken, and tries no further', async () => {
+    const m = young(err('Snapshot failed: disk'));
+    expect(await m.ask({ kind: 'launch' })).toEqual({ ok: false, reason: 'no_snapshot', stopped: true });
+    expect(m.order).toEqual(['launch', 'snapshot']);
+  });
+});
+
 describe('#164 an agent that does not work is never said to run', () => {
   const refused = (error: string, stage?: string) => say({ ok: false, code: 'attention_required', status: 'attention_required', error, launched: [{ logicalId: 'dev.back', status: 'attention_required', error, ...(stage ? { stage } : {}) }], held: [] }, 1);
   it.each<[string, Out]>([

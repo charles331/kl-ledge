@@ -257,8 +257,11 @@ export function createSeats(deps: {
 
   /** `rig launch` of one seat: its current conversation, its saved model. */
   async function launch(s: Seat, wasStopped?: boolean): Promise<SeatAnswer> {
-    const r = await deps.run(['launch', s.rigId, s.logicalId, '--json'], LAUNCH_MS);
-    const j = printed(r);
+    const start = () => deps.run(['launch', s.rigId, s.logicalId, '--json'], LAUNCH_MS);
+    let r = await start(), j = printed(r);
+    // OpenRig launches from a snapshot of the team, and takes its own only some minutes after the team started. One taken now, the seat
+    // already stopped, brings back the same conversation.
+    if (r.code !== 0 && whyNot(r, j) === 'no_snapshot' && (await deps.run(['snapshot', s.rigId], SNAPSHOT_MS)).code === 0) { r = await start(); j = printed(r); }
     // It exits 0 and says `ok` too when it only held the seat, launching nothing.
     const nothing = Array.isArray(j?.launched) && !j.launched.length && !list(j.alreadyRunning).length;
     if (r.code === 0 && j?.ok === true && !nothing) {
