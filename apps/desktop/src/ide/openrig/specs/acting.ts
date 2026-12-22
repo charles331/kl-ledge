@@ -12,8 +12,9 @@ import { repoFile, type Gap } from './model';
 export function freeName(base: string, taken: readonly string[]): string {
   for (let n = 2; ; n++) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`;
 }
-/** Names that a copy cannot have, whatever the library holds: Ledge's and OpenRig's own rigs, and those Windows gives no folder. */
-const RESERVED = /^(ledge|kernel|(con|prn|aux|nul|com\d|lpt\d)(\..*)?)$/i;
+/** Names that a copy cannot have, whatever the library holds: Ledge's and OpenRig's own rigs, the folders their lists never enter (those
+ *  with a leading dot are no rig's name), and those Windows gives no folder. */
+const RESERVED = /^(ledge|kernel|node_modules|dist|build|(con|prn|aux|nul|com\d|lpt\d)(\..*)?)$/i;
 export const nameProblem = (name: string, taken: readonly string[]): 'name' | 'reserved' | 'taken' | null =>
   !RigNameSchema.safeParse(name).success ? 'name' : RESERVED.test(name) ? 'reserved' : taken.includes(name) ? 'taken' : null;
 

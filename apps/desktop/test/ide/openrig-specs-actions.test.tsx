@@ -92,6 +92,8 @@ describe('the counts of an alignment', () => {
     expect([leavesFirst(three, 'dev.back-2', []), leavesFirst(three, 'dev.back-2', ['dev.back-3']), leavesFirst(three, 'dev.back-3', [])]).toEqual(['dev.back-3', null, null]);
     expect(freeName('a', ['a', 'a-2'])).toBe('a-3');
     expect(['ledge', 'Kernel', 'nul', 'com1.old', 'console', 'a'].map(n => nameProblem(n, ['a']))).toEqual(['reserved', 'reserved', 'reserved', 'reserved', null, 'taken']);
+    // The folders the daemon never enters: a copy there is always refused.
+    expect(['node_modules', 'dist', 'build', '.worktrees', '.git', '.turbo', '.next', 'builder'].map(n => nameProblem(n, []))).toEqual(['reserved', 'reserved', 'reserved', 'name', 'name', 'name', 'name', null]);
   });
 });
 
