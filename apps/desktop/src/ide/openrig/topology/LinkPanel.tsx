@@ -11,7 +11,7 @@ export function LinkPanel({ p, link }: { p: PanelProps; link: SceneLink }): JSX.
   return (
     <>
       <div className="topo-head"><h4>{names.link(link)}</h4><p>{link.outer ? count : `${p.scene.seats.get(link.from)!.rig} · ${count}`}</p></div>
-      <TaskList p={p} tasks={link.tasks} {...(link.outer ? { before: t => c.arrow(names.seat(t.from), names.seat(t.to)) } : {})} />
+      <TaskList p={p} tasks={link.tasks} handed {...(link.outer ? { before: t => c.arrow(names.seat(t.from), names.seat(t.to)) } : {})} />
       {link.tasks.some(t => t.card) && <p className="topo-mut">{c.opensCard}</p>}
     </>
   );

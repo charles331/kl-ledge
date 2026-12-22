@@ -2065,7 +2065,8 @@ export const fr = {
         close: 'Fermer le panneau',
         /** An agent's panel (`equipes`, `permission`, `kernel`). */
         waitsSince: (d: string) => `T’attend depuis ${d}`, reply: 'Répondre dans son fil',
-        letGo: (d: string) => `Lâché depuis ${d}`, letGoText: 'Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.', wake: 'Réveiller', woken: 'Réveil envoyé.',
+        letGo: (d: string) => `Lâché depuis ${d}`, letGoText: 'Il tient une tâche ouverte mais ne fait plus rien. Le réveiller lui renvoie sa tâche.', wake: 'Réveiller', woken: 'Réveil envoyé.', rowMoved: 'Sa tâche est close ou a changé de main entre-temps : rien n’a été envoyé.',
+        /** A folded team's agents that need someone. */ waiting: (n: number) => `${n} ${plural(n, 't’attend', 't’attendent')}`, letGoCount: (n: number) => `${n} ${plural(n, 'lâché', 'lâchés')}`,
         onHold: 'En pause', onHoldUntil: (time: string) => `En pause jusqu’à ${time}`, onHoldUntilDay: (day: string, time: string) => `En pause jusqu’au ${day} à ${time}`,
         inBackground: 'Disponible, une commande tourne', subagents: 'Disponible, des sous-agents travaillent', since: (d: string) => `, depuis ${d}.`,
         kernelHolds: 'Le kernel tient la place du coordinateur', kernelText: 'Ledge peut le remplacer par un seul agent.', replaceKernel: 'Remplacer le kernel…', kernelRig: 'rig kernel',

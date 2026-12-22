@@ -3,7 +3,7 @@ import type { DaemonClient, MachineState } from '@ledge/fleet';
 import type { OpenRigView } from '@ledge/fleet/openrig';
 import type { OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import { useOpenRigMap } from '@ledge/fleet/openrigMap';
-import type { HumanAsk, OpenRigMap, Session } from '@ledge/protocol';
+import { daemonDown, type HumanAsk, type OpenRigMap, type Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
 import { OPENRIG_INSTALL_URL } from '../../../openrig/OpenRigPage';
@@ -31,6 +31,7 @@ import { inFlight, linesOf, mapOfState, sceneOf } from './mapModel';
 import { same, TeamMap, type Subject } from './Map';
 import { ModelDialog } from './Model';
 import { RigPanel } from './RigPanel';
+import { useRestarts } from './restarts';
 import type { SeatProps, TopoSeat } from './seat';
 import { SeatPanel, type SeatWindow } from './SeatPanel';
 import { StopDialog } from './Stop';
@@ -101,10 +102,13 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   const [kept, setKept] = useState<{ machine: string; map: OpenRigMap | null; error: typeof read.error } | null>(null);
   useEffect(() => { if (asking !== null) setKept({ machine: asking, map: read.map, error: read.error }); }, [asking, read.map, read.error]);
   const mine = asking === null && kept?.machine === machine ? kept : null;
-  const error = shown && !shown.ready ? 'offline' : mine ? mine.error : read.error, last = mine ? mine.map : read.map;
+  const said = shown && !shown.ready ? 'offline' : mine ? mine.error : read.error, last = mine ? mine.map : read.map;
   const { state } = view;
-  const map = useMemo(() => (error === 'outdated' ? state && mapOfState(state) : last && error === 'stopped' ? { ...last, stale: true as const } : last), [error, state, last]);
-  const away = error === 'offline' || error === 'unreachable', known = error !== 'outdated';
+  // A Ledge too old for the map still says whether its OpenRig runs: its team list is of now only then.
+  const down = said === 'outdated' && state?.installed === true && state.daemon.state !== 'running';
+  const error = !down ? said : daemonDown(state.daemon.state) ? 'stopped' : 'unreachable';
+  const map = useMemo(() => (down ? null : error === 'outdated' ? state && mapOfState(state) : last && error === 'stopped' ? { ...last, stale: true as const } : last), [down, error, state, last]);
+  const away = error === 'offline' || error === 'unreachable', known = said !== 'outdated';
   const live = !away && map?.stale !== true && error !== 'stopped' && error !== 'absent';
   const scene = useMemo(() => map && sceneOf({ map, state, sessions, asks, machine, away }), [map, state, sessions, asks, machine, away]);
 
@@ -122,7 +126,7 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   const there = (s: Subject | null): Subject | null => {
     if (!s || !scene) return null;
     if (s.kind === 'you') return s;
-    return (s.kind === 'seat' ? scene.seats.has(s.id) : s.kind === 'rig' ? scene.teams.some(x => x.rig === s.id) : flows && scene.links.some(l => l.key === s.id)) ? s : null;
+    return (s.kind === 'seat' ? scene.seats.has(s.id) : s.kind === 'rig' ? scene.teams.some(x => x.id === s.id) : flows && scene.links.some(l => l.key === s.id)) ? s : null;
   };
   const subject = there(picked);
   // Gone for good: a team that comes back does not open its panel by itself.
@@ -133,7 +137,20 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   const layout = useMemo(() => (scene && drawn ? layoutMap(scene.layout, { width: wide, fold: FOLD, open }) : null), [scene, drawn, wide, open]);
   const lines = useMemo(() => (scene && layout ? linesOf(scene, layout, flows) : []), [scene, layout, flows]);
   const fit = layout ? Math.min(FIT_MAX, Math.max(FIT_MIN, (room - 12) / layout.width)) : 1, scale = zoom ?? fit;
-  const by = (factor: number) => setZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, scale * factor)));
+  /** The point of the map in the middle of the view, to be put back there once the map is drawn at its new scale. */
+  const middle = useRef<{ x: number; y: number } | null>(null);
+  const by = (factor: number) => {
+    const el = canvas.current, size = el?.firstElementChild as HTMLElement | null | undefined;
+    if (el && size) middle.current = { x: (el.scrollLeft + el.clientWidth / 2 - size.offsetLeft) / scale, y: (el.scrollTop + el.clientHeight / 2 - size.offsetTop) / scale };
+    setZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, scale * factor)));
+  };
+  useLayoutEffect(() => {
+    const el = canvas.current, size = el?.firstElementChild as HTMLElement | null | undefined, at = middle.current;
+    middle.current = null;
+    if (!el || !size || !at) return;
+    el.scrollLeft = at.x * scale + size.offsetLeft - el.clientWidth / 2;
+    el.scrollTop = at.y * scale + size.offsetTop - el.clientHeight / 2;
+  }, [scale]);
 
   const pick = (s: Subject, e: MouseEvent<HTMLElement>) => {
     opener.current = e.currentTarget;
@@ -141,9 +158,10 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
     if (s.kind === 'rig') setOpen(o => { const next = new Set(o); if (again) next.delete(s.id); else next.add(s.id); return next; });
     setPicked(again ? null : s);
     // Pressed from the keyboard: what was asked for is after the map, or over it.
-    if (e.detail === 0 && !again) setByKey(n => n + 1);
+    setByKey(n => (e.detail === 0 && !again ? n + 1 : 0));
   };
 
+  const restarts = useRestarts(client, machine, label, read.reload);
   const onTerminal = (seat: string) => {
     setWin(null);
     const session = sessionOfSeat(sessions, seat, machine);
@@ -173,12 +191,12 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   const panel = (): ReactNode => {
     if (!p || !subject) return null;
     if (subject.kind === 'you') return <YouPanel p={p} />;
-    if (subject.kind === 'rig') return <RigPanel key={subject.id} p={p} team={p.scene.teams.find(x => x.rig === subject.id)!} />;
+    if (subject.kind === 'rig') return <RigPanel key={subject.id} p={p} team={p.scene.teams.find(x => x.id === subject.id)!} />;
     if (subject.kind === 'link') return <LinkPanel p={p} link={p.scene.links.find(l => l.key === subject.id)!} />;
-    return <SeatPanel key={subject.id} p={p} seat={p.scene.seats.get(subject.id)!} onWindow={(kind, seat, doc) => setWin({ kind, machine, seat, doc })} onTerminal={onTerminal} onRequest={() => setRequesting(true)} />;
+    return <SeatPanel key={subject.id} p={p} seat={p.scene.seats.get(subject.id)!} restarts={restarts} onWindow={(kind, seat, doc) => setWin({ kind, machine, seat, doc })} onTerminal={onTerminal} onRequest={() => setRequesting(true)} />;
   };
   const names = useNames(scene);
-  const sideLabel = (): string => (subject?.kind === 'you' ? c.you : subject?.kind === 'rig' ? subject.id : subject?.kind === 'seat' ? names.seat(subject.id) : names.link(scene!.links.find(l => l.key === subject?.id)!));
+  const sideLabel = (): string => (subject?.kind === 'you' ? c.you : subject?.kind === 'rig' ? names.end(subject.id) : subject?.kind === 'seat' ? names.seat(subject.id) : names.link(scene!.links.find(l => l.key === subject?.id)!));
   const dialog = (): ReactNode => {
     if (!win || !scene || win.machine !== machine || !inFront) return null;
     // Closed during a gesture, its answer is lost: the map says what came of it.
@@ -209,8 +227,8 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
                 </div>
                 <Legend flows={flows} />
                 <div className="topo-zoom">
-                  <button type="button" className="ide-orp-btn" aria-label={c.zoomOut} title={c.zoomOut} onClick={() => by(1 / ZOOM_STEP)}>−</button>
-                  <button type="button" className="ide-orp-btn" aria-label={c.zoomIn} title={c.zoomIn} onClick={() => by(ZOOM_STEP)}>+</button>
+                  <button type="button" className="ide-orp-btn" aria-label={c.zoomOut} title={c.zoomOut} disabled={scale <= ZOOM_MIN} onClick={() => by(1 / ZOOM_STEP)}>−</button>
+                  <button type="button" className="ide-orp-btn" aria-label={c.zoomIn} title={c.zoomIn} disabled={scale >= ZOOM_MAX} onClick={() => by(ZOOM_STEP)}>+</button>
                   <button type="button" className="ide-orp-btn" onClick={() => setZoom(null)}>{c.fit}</button>
                 </div>
               </div>

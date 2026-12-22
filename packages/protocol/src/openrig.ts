@@ -788,7 +788,9 @@ export const OpenRigRequestedSchema = z.object({
 
 export const OpenRigUnblockSchema = z.object({
   type: z.literal('openrig.unblock'), requestId: ReqIdSchema, machineId: z.string().optional(), qitemId: z.string().min(1),
-  gesture: z.enum(['wake', 'reassign', 'resume', 'cancel']), to: z.string().optional(), reason: z.string().max(2000).optional()
+  gesture: z.enum(['wake', 'reassign', 'resume', 'cancel']), to: z.string().optional(), reason: z.string().max(2000).optional(),
+  /** The seat the person saw holding this very row (« Topologie »): refused (`row_moved`) once the row is closed or another's. Absent, a
+   *  card's id stands for its last row. */ seat: z.string().optional()
 });
 export const OpenRigUnblockedSchema = z.object({
   type: z.literal('openrig.unblocked'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(), error: z.string().optional()

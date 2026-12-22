@@ -12,16 +12,19 @@ import { flowOf, type Box, type LayoutTeam, type MapFrame, type MapLayout } from
 export type Act = 'work' | 'idle' | 'held' | 'parked' | 'ask' | 'bg' | 'off' | 'unknown';
 
 export interface SceneSeat {
-  /** The full session name. */ seat: string; rig: string;
+  /** The full session name. */ seat: string; rig: string; /** Its team's `id`. */ team: string;
   /** Its Ledge session's name, else its role's. */ name: string; /** `dev.back` */ role: string;
   runtime: string; /** The one OpenRig has saved. */ model?: string; act: Act; session?: Session;
   /** Its open tasks, those it has begun first. */ tasks: MapTask[];
 }
-export interface SceneTeam { rig: string; stopped: boolean; seats: SceneSeat[]; delegates: { from: string; to: string }[] }
+export interface SceneTeam { /** Its name, made unique: OpenRig may keep a stopped rig of the same name. */ id: string; rig: string; stopped: boolean; seats: SceneSeat[]; delegates: { from: string; to: string }[] }
 /** Something the person is asked. */
-export interface SceneAsk { key: string; seat: string; kind: 'permission' | 'question'; title: string; since: number; card?: string }
+export interface SceneAsk {
+  key: string; seat: string; /** Its agent cannot go on without the answer. */ blocks: boolean; card?: string;
+  /** All absent when OpenRig only says that the agent needs someone. */ kind?: 'permission' | 'question'; title?: string; since?: number;
+}
 /** Tasks in flight between two seats of a team, or (`outer`) between two teams, the coordinator being one. */
-export interface SceneLink { key: string; outer: boolean; /** Seats, or for an outer link a rig, and '' for the coordinator. */ from: string; to: string; /** They go both ways. */ both: boolean; tasks: MapTask[] }
+export interface SceneLink { key: string; outer: boolean; /** Seats, or for an outer link a team's `id`, and '' for the coordinator. */ from: string; to: string; /** They go both ways. */ both: boolean; tasks: MapTask[] }
 export interface Scene {
   teams: SceneTeam[]; layout: LayoutTeam[];
   /** Who receives what the person asks: Ledge's coordinator, or the kernel; `count` its agents. */ coordinator: { kernel: boolean; count: number; seat: SceneSeat } | null;
@@ -40,15 +43,21 @@ const UP = new Set(['running', 'partial']);
 const isPerson = (seat: string): boolean => seat.endsWith('@external');
 const asks = (t: MapTask): t is MapTask & { kind: 'permission' | 'question' } => t.kind === 'permission' || t.kind === 'question';
 
-function actOf(s: MapSeat, o: { off: boolean; away: boolean; session: Session | undefined; tasks: readonly MapTask[]; asking: boolean }): Act {
+/** Its agent waits for the person. */
+const waits = (s: Session): boolean => s.state === 'waiting_permission' || s.state === 'waiting_input' || s.state === 'error';
+
+function actOf(s: MapSeat, o: { off: boolean; away: boolean; session: Session | undefined; tasks: readonly MapTask[]; asking: boolean; permission: boolean }): Act {
   const { session } = o;
   if (o.off || DOWN.has(s.status) || (s.stopped && s.status !== 'running')) return 'off';
   if (o.away) return 'unknown';
-  if (o.asking) return 'ask';
+  if (session && waits(session)) return 'ask';
+  // OpenRig's reading of an agent stopped on a permission may still say that it runs.
+  if (!session && o.permission) return 'ask';
   // What Ledge sees of its session is ahead of OpenRig's own reading.
   if (session ? session.state === 'working' || session.state === 'starting' : WORKS.has(s.activity)) return 'work';
   // OpenRig says that the agent needs someone: a start that failed, a prompt.
   if (s.attention) return 'ask';
+  if (o.asking) return 'ask';
   if (o.tasks.some(t => t.kind === 'stalled')) return 'parked';
   if (o.tasks.some(t => t.kind === 'held')) return 'held';
   if (session && restingWithWork(session)) return 'bg';
@@ -73,38 +82,42 @@ export function sceneOf({ map, state, sessions, asks: human, machine, away = fal
   const named = (seat: string): Session | undefined => sessionOfSeat(sessions, seat, machine);
   /** The session, when what it says is of now. */
   const live = (seat: string): Session | undefined => { const s = stale || away ? undefined : named(seat); return s?.offline ? undefined : s; };
-  const waits = (s: Session | undefined): boolean => s?.state === 'waiting_permission' || s?.state === 'waiting_input' || s?.state === 'error';
 
   // The rows of the person first, then a task its agent cannot go on with, then what only Ledge sees of a session: one per agent for these two.
   const asked: SceneAsk[] = [];
   // Read before the machine fell silent, they may have had their answer.
   if (!stale && !away) {
-    const has = (seat: string) => asked.some(a => a.seat === seat);
-    for (const t of map.tasks) if (isPerson(t.to) && asks(t)) asked.push({ key: t.id, seat: t.from, kind: t.kind, title: t.title, since: t.since, ...(t.card ? { card: t.card } : {}) });
-    for (const a of human) if (askMachine(a) === machine && a.kind !== 'update' && !map.tasks.some(t => t.id === a.id)) asked.push({ key: a.id, seat: a.from.seat, kind: 'question', title: a.summary, since: Date.parse(a.createdAt) || map.at });
-    for (const t of map.tasks) if (!isPerson(t.to) && asks(t) && !has(t.to)) asked.push({ key: t.id, seat: t.to, kind: t.kind, title: t.title, since: t.since, ...(t.card ? { card: t.card } : {}) });
+    const has = (seat: string) => asked.some(a => a.seat === seat && a.blocks);
+    /** One that asked and goes on is not held: a permission holds it, a question only when one of its tasks waits for the answer. */
+    const holds = (seat: string, kind: 'permission' | 'question') => kind === 'permission' || map.tasks.some(t => t.to === seat && t.kind === 'question');
+    for (const t of map.tasks) if (isPerson(t.to) && asks(t)) asked.push({ key: t.id, seat: t.from, blocks: holds(t.from, t.kind), kind: t.kind, title: t.title, since: t.since, ...(t.card ? { card: t.card } : {}) });
+    for (const a of human) if (askMachine(a) === machine && a.kind !== 'update' && !map.tasks.some(t => t.id === a.id)) asked.push({ key: a.id, seat: a.from.seat, blocks: holds(a.from.seat, 'question'), kind: 'question', title: a.summary, since: Date.parse(a.createdAt) || map.at });
+    for (const t of map.tasks) if (!isPerson(t.to) && asks(t) && !has(t.to)) asked.push({ key: t.id, seat: t.to, blocks: true, kind: t.kind, title: t.title, since: t.since, ...(t.card ? { card: t.card } : {}) });
     for (const s of map.teams.flatMap(t => t.seats)) {
       const session = live(s.seat);
-      if (session && waits(session) && !has(s.seat)) asked.push({ key: `session ${s.seat}`, seat: s.seat, kind: session.state === 'waiting_permission' ? 'permission' : 'question', title: session.pending?.text ?? session.title, since: Date.parse(session.lastActivityAt) || map.at });
+      if (session && waits(session) && !has(s.seat)) asked.push({ key: `session ${s.seat}`, seat: s.seat, blocks: true, kind: session.state === 'waiting_permission' ? 'permission' : 'question', title: session.pending?.text ?? session.title, since: Date.parse(session.lastActivityAt) || map.at });
     }
   }
 
   const seats = new Map<string, SceneSeat>();
-  const seatOf = (team: MapTeam, s: MapSeat): SceneSeat => {
+  const seatOf = (team: MapTeam, id: string, s: MapSeat): SceneSeat => {
     const session = live(s.seat);
     const held = map.tasks.filter(t => t.to === s.seat);
     const tasks = [...held.filter(t => t.state === 'in-progress'), ...held.filter(t => t.state !== 'in-progress')];
     const seat: SceneSeat = {
-      seat: s.seat, rig: team.rig, name: named(s.seat)?.name ?? roleLabel(team.rig, s.name), role: s.name, runtime: s.runtime, ...(s.model ? { model: s.model } : {}),
-      act: actOf(s, { off: stale || team.status === 'stopped', away, session, tasks, asking: asked.some(a => a.seat === s.seat) }), ...(session ? { session } : {}), tasks
+      seat: s.seat, rig: team.rig, team: id, name: named(s.seat)?.name ?? roleLabel(team.rig, s.name), role: s.name, runtime: s.runtime, ...(s.model ? { model: s.model } : {}),
+      act: actOf(s, { off: stale || team.status === 'stopped', away, session, tasks, asking: asked.some(a => a.seat === s.seat && a.blocks), permission: asked.some(a => a.seat === s.seat && a.kind === 'permission') }), ...(session ? { session } : {}), tasks
     };
+    // OpenRig says that it needs someone, and nothing else says why.
+    if (seat.act === 'ask' && !asked.some(a => a.seat === s.seat && a.blocks)) asked.push({ key: `attention ${s.seat}`, seat: s.seat, blocks: true });
     seats.set(s.seat, seat);
     return seat;
   };
   const teams: SceneTeam[] = [];
   let coordinator: Scene['coordinator'] = null;
   for (const t of map.teams) {
-    const all = t.seats.map(s => seatOf(t, s));
+    const id = teams.some(o => o.id === t.rig) ? `${t.rig} ${teams.length}` : t.rig;
+    const all = t.seats.map(s => seatOf(t, id, s));
     if (holder?.team === t) {
       const kernel = t.rig === KERNEL_RIG;
       // A plain terminal is no agent.
@@ -114,11 +127,11 @@ export function sceneOf({ map, state, sessions, asks: human, machine, away = fal
     const stopped = stale || (!UP.has(t.status) && all.every(s => s.act === 'off'));
     // The kernel that the coordinator replaced shows only while it still runs.
     if (t.rig === KERNEL_RIG && stopped && holder) continue;
-    teams.push({ rig: t.rig, stopped, seats: all, delegates: t.links.filter(l => l.kind === 'delegates_to').map(({ from, to }) => ({ from, to })) });
+    teams.push({ id, rig: t.rig, stopped, seats: all, delegates: t.links.filter(l => l.kind === 'delegates_to').map(({ from, to }) => ({ from, to })) });
   }
 
-  /** The end of an outer link: a rig, or '' for the coordinator's place. */
-  const endOf = (seat: string): string | null => { const s = seats.get(seat); return !s ? null : s.rig === holder?.team.rig ? '' : teams.some(t => t.rig === s.rig) ? s.rig : null; };
+  /** The end of an outer link: a team, or '' for the coordinator's place. */
+  const endOf = (seat: string): string | null => { const s = seats.get(seat); return !s ? null : s.rig === holder?.team.rig ? '' : teams.some(t => t.id === s.team) ? s.team : null; };
   const links = new Map<string, SceneLink>();
   for (const f of flowOf(map.tasks)) {
     const from = endOf(f.from), to = endOf(f.to);
@@ -130,7 +143,7 @@ export function sceneOf({ map, state, sessions, asks: human, machine, away = fal
   }
   // Read from the coordinator when tasks go both ways.
   const ordered = [...links.values()].map(l => (l.both && l.to === '' ? { ...l, from: '', to: l.from } : l));
-  return { teams, layout: teams.map(t => ({ rig: t.rig, seats: t.seats.map(s => ({ seat: s.seat, name: s.name })), delegates: t.delegates })), coordinator, seats, asks: asked, links: ordered };
+  return { teams, layout: teams.map(t => ({ rig: t.id, seats: t.seats.map(s => ({ seat: s.seat, name: s.name })), delegates: t.delegates })), coordinator, seats, asks: asked, links: ordered };
 }
 
 /** Of the tasks between agents, those the map can show. */
@@ -166,15 +179,15 @@ export function linesOf(scene: Scene, l: MapLayout, flows: boolean): MapLine[] {
   const link = (key: string) => (flows ? scene.links.find(x => x.key === key) : undefined);
   const flow = (x: SceneLink): Pick<MapLine, 'kind' | 'width' | 'link'> => ({ kind: 'flow', width: 1 + x.tasks.length * 1.3, link: x });
 
-  for (const f of l.frames) {
-    const team = scene.teams.find(t => t.rig === f.rig)!, cx = midX(f.box), low = bottom(l.coordinator);
+  for (const [i, f] of l.frames.entries()) {
+    const team = scene.teams[i]!, cx = midX(f.box), low = bottom(l.coordinator);
     const between = link(JSON.stringify(['', f.rig].sort()));
     if (scene.coordinator && (flows ? between : !team.stopped || scene.teams.every(t => t.stopped))) {
       const first = f.box.y === top, y = first ? (low + top) / 2 : f.box.y - OVER, lane = two ? centre : leftmost - 7;
       const d = first ? `M${centre},${low}V${y}H${cx}V${top}` : two ? `M${centre},${low}V${y}H${cx}V${f.box.y}` : `M${centre},${low}V${(low + top) / 2}H${lane}V${y}H${cx}V${f.box.y}`;
       lines.push({ key: `coordinator ${f.rig}`, d, outer: true, ...(between ? { ...flow(between), at: { x: (cx + (first ? centre : lane)) / 2, y } } : { kind: 'coord', width: 1.4 }) });
     }
-    if (scene.asks.some(a => scene.seats.get(a.seat)?.rig === f.rig)) {
+    if (scene.asks.some(a => team.seats.some(s => s.seat === a.seat))) {
       const row = Math.max(...l.frames.filter(o => o.box.y === f.box.y).map(o => bottom(o.box)));
       const last = !l.frames.some(o => o.box.x === f.box.x && o.box.y > f.box.y);
       const side = two && f.box.x === leftmost ? leftmost - 7 : right(f.box) + (two ? 7 : 9);

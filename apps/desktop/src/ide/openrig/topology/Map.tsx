@@ -14,6 +14,18 @@ export const Dot = ({ act }: { act: Act }): JSX.Element => <i className={`topo-d
 const at = (b: Box) => ({ left: b.x, top: b.y, width: b.w, height: b.h });
 const MARKS: Record<string, string> = { 'claude-code': 'CC', codex: 'CX' };
 
+/** Two rows of dots, as high as a folded frame has room for. */
+const DOTS = 42;
+/** Who needs someone comes first. */
+const ALARMS: readonly Act[] = ['ask', 'parked'];
+
+/** A folded team's agents; when they are too many, a number stands for the calm ones left out. */
+function Dots({ seats }: { seats: readonly SceneSeat[] }): JSX.Element {
+  const sorted = [...ALARMS.flatMap(a => seats.filter(s => s.act === a)), ...seats.filter(s => !ALARMS.includes(s.act))];
+  const shown = sorted.length > DOTS ? sorted.slice(0, DOTS - 3) : sorted;
+  return <div className="topo-dots">{shown.map(s => <Dot key={s.seat} act={s.act} />)}{sorted.length > shown.length && <span aria-hidden="true">+{sorted.length - shown.length}</span>}</div>;
+}
+
 export interface TeamMapProps {
   scene: Scene; layout: MapLayout; lines: readonly MapLine[]; label: string; scale: number; selected: Subject | null;
   /** The machine answers and its OpenRig runs. */ up: boolean; /** What the dot of « Toi » says. */ you: Act; onPick(s: Subject, e: MouseEvent<HTMLElement>): void;
@@ -28,7 +40,7 @@ export function TeamMap({ scene, layout, lines, label, scale, selected, up, you,
   const node = (o: { box: Box; subject: Subject; act: Act; name: string; under: string; said: (string | false)[]; mark?: string | undefined; count: number; coral: boolean; sys?: boolean }) => (
     <button type="button" className={cls('topo-seat', o.sys && 'sys', same(selected, o.subject) && 'on')} style={at(o.box)} aria-pressed={same(selected, o.subject)}
       aria-label={[o.name, ...o.said, o.count > 0 && c.tasks(o.count)].filter(Boolean).join(', ')} onClick={e => onPick(o.subject, e)}>
-      <Dot act={o.act} /><b>{o.name}</b><span>{o.mark}</span><small>{o.under}</small>{o.count > 0 && <em className={o.coral ? 'c' : ''}>{o.count}</em>}
+      <Dot act={o.act} /><b title={o.name}>{o.name}</b><span>{o.mark}</span><small title={o.under}>{o.under}</small>{o.count > 0 && <em className={o.coral ? 'c' : ''}>{o.count}</em>}
     </button>
   );
   const seat = (s: SceneSeat, box: Box) => node({ box, subject: { kind: 'seat', id: s.seat }, act: s.act, name: s.name, under: s.role, said: [c.act[s.act]], mark: MARKS[s.runtime], count: up && s.act !== 'off' ? s.tasks.length : 0, coral: s.act === 'ask' });
@@ -40,16 +52,17 @@ export function TeamMap({ scene, layout, lines, label, scale, selected, up, you,
         <div className="topo-zone" style={at(layout.zone)}><span><i className={up ? 'topo-dot work' : 'topo-dot off'} aria-hidden="true" />{label}</span></div>
         {co && node({ box: layout.coordinator, subject: { kind: 'seat', id: co.seat.seat }, act: co.seat.act, name: co.kernel ? c.kernel : c.ledge, under: co.kernel ? c.kernelSeats(co.count) : c.coordinator,
           said: [co.kernel ? c.kernelSeats(co.count) : c.coordinator, c.act[co.seat.act]], mark: MARKS[co.seat.runtime], count: up && co.seat.act !== 'off' ? co.seat.tasks.length : 0, coral: co.seat.act === 'ask', sys: true })}
-        {layout.frames.map(f => {
-          const team = scene.teams.find(x => x.rig === f.rig)!, subject: Subject = { kind: 'rig', id: f.rig };
+        {layout.frames.map((f, i) => {
+          const team = scene.teams[i]!, subject: Subject = { kind: 'rig', id: f.rig };
           const text = team.stopped ? page.stopped : f.folded ? `${page.seats(f.folded)} · ${c.folded}` : page.seats(team.seats.length);
+          const alarms = f.folded ? ALARMS.map(a => ({ a, n: team.seats.filter(s => s.act === a).length })).filter(x => x.n).map(({ a, n }) => (a === 'ask' ? c.waiting(n) : c.letGoCount(n))) : [];
           return (
             <Fragment key={f.rig}>
               <div className={cls('topo-rig', team.stopped && 'off', same(selected, subject) && 'on')} style={at(f.box)}>
-                <button type="button" aria-pressed={same(selected, subject)} aria-expanded={f.folded === 0} aria-label={`${f.rig}, ${text}`} onClick={e => onPick(subject, e)}><b>{f.rig}</b><span>{text}</span></button>
-                {f.folded > 0 && <div className="topo-dots">{team.seats.map(s => <Dot key={s.seat} act={s.act} />)}</div>}
+                <button type="button" aria-pressed={same(selected, subject)} aria-expanded={f.folded === 0} aria-label={[team.rig, text, ...alarms].join(', ')} onClick={e => onPick(subject, e)}><b title={team.rig}>{team.rig}</b><span>{text}</span></button>
+                {f.folded > 0 && <Dots seats={team.seats} />}
               </div>
-              {f.seats.map(s => <Fragment key={s.seat}>{seat(scene.seats.get(s.seat)!, s.box)}</Fragment>)}
+              {f.seats.map(s => <Fragment key={s.seat}>{seat(team.seats.find(x => x.seat === s.seat)!, s.box)}</Fragment>)}
             </Fragment>
           );
         })}

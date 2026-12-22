@@ -34,7 +34,7 @@ const story = () => team(STORY, [seat('orch.lead', STORY, { activity: 'running' 
 const off = () => team('epic-qa', [seat('qa.lead', 'epic-qa', { status: 'exited', stopped: true }), seat('qa.run', 'epic-qa', { runtime: 'codex', status: 'exited', stopped: true })], { status: 'stopped' });
 const tasks = (): MapTask[] => [
   task('Écran Infrastructure', LEAD, FRONT, { card: 'c-infra' }), task('Captures claires et sombres', LEAD, FRONT, { state: 'pending' }),
-  task('Câbler le protocole', LEAD, BACK, { kind: 'stalled', since: ago(40), card: 'c-proto' }), task('Relire l’écran Infrastructure', FRONT, REVIEW),
+  task('Câbler le protocole', LEAD, BACK, { id: 'x-proto', kind: 'stalled', since: ago(40), card: 'c-proto' }), task('Relire l’écran Infrastructure', FRONT, REVIEW),
   task('Écrire l’export CSV', CHIEF, BUILD), task('Tester l’export CSV', BUILD, QA, { state: 'blocked', kind: 'held', until: new Date(2026, 11, 22, 15).getTime() }),
   task('Choisir l’équipe pour l’export CSV', CHIEF, YOU, { state: 'pending', kind: 'question', since: ago(8), card: 'c-choose' })
 ];
@@ -243,7 +243,7 @@ describe('the panels', () => {
     expect(facts()).toEqual({ Activité: 'Lâché', Modèle: 'sonnet-5-5 · enregistré', Équipe: 'ledge-dev', Contexte: '82 %' });
     expect(p.getByText('Lâchée')).toBeTruthy(); expect(p.getByText('mission « #164 »')).toBeTruthy();
     await click('Réveiller');
-    expect(f.sent.find(m => m.type === 'openrig.unblock')).toMatchObject({ gesture: 'wake', machineId: 'local' });
+    expect(f.sent.find(m => m.type === 'openrig.unblock')).toMatchObject({ gesture: 'wake', machineId: 'local', qitemId: 'x-proto', seat: BACK });
     const maps = f.maps();
     await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true });
     expect(f.maps()).toBe(maps + 1);
@@ -376,6 +376,162 @@ describe('the panels', () => {
     await mount({ lang: 'en' });
     await click(/^Dev back,/);
     expect(within(panel()).getByText('Work it holds')).toBeTruthy();
+  });
+});
+
+describe('after its review', () => {
+  const build = (o: Partial<Session>) => [...SESSIONS(), session('s-build', 'Builder', BUILD, o)];
+
+  it('a wake that comes too late says so, and its word is about that task only', async () => {
+    const { f } = await mount();
+    await click(/^Dev back,/); await click('Réveiller');
+    await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: false, error: 'row_moved' });
+    expect(within(panel()).getByRole('alert').textContent).toBe('Sa tâche est close ou a changé de main entre-temps : rien n’a été envoyé.');
+    await f.map({ map: map({ tasks: [task('Une autre', LEAD, BACK, { id: 'x-other', kind: 'stalled', since: ago(20) })] }) });
+    expect(within(panel()).queryByRole('alert')).toBeNull();
+    await click('Réveiller');
+    expect(f.last('openrig.unblock')).toMatchObject({ qitemId: 'x-other' });
+    await f.emit({ type: 'openrig.unblocked', requestId: f.last('openrig.unblock')!.requestId, machineId: 'local', ok: true });
+    expect(within(panel()).getByText('Réveil envoyé.')).toBeTruthy();
+    await f.map({ map: map() });
+    expect(within(panel()).getByRole('button', { name: 'Réveiller' })).toBeTruthy();
+  });
+
+  it('a Ledge that would wake another row is not asked', async () => {
+    await mount({ machines: [machine({ daemon: { openrigBoard: true, openrigMap: true } })] });
+    await click(/^Dev back,/);
+    expect((within(panel()).getByRole('button', { name: 'Réveiller' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(panel()).getByText(/Le Ledge de Laptop est trop ancien pour ce geste/)).toBeTruthy();
+  });
+
+  describe('« Redémarrer ce siège »', () => {
+    const down = () => { const d = dev(); d.seats[3] = { ...d.seats[3]!, stopped: true, status: 'exited' }; return map({ teams: [ledge(), d], tasks: [] }); };
+    const up = () => map({ teams: [ledge(), dev()], tasks: [] });
+    const NEW = 'back est reparti sur une nouvelle conversation.';
+    it('what came of it stays once the map says that the agent runs, until the panel closes', async () => {
+      const { f } = await mount({ sessions: [], map: down() });
+      await click(/^back, Arrêté/); await click('Redémarrer ce siège');
+      await f.answer({ ok: true, conversation: 'new', stopped: false });
+      await f.map({ map: up() });
+      expect(screen.getByRole('button', { name: /^back, Disponible/ })).toBeTruthy();
+      expect(within(panel()).getByText(NEW)).toBeTruthy();
+      expect(within(panel()).queryByRole('button', { name: 'Redémarrer ce siège' })).toBeNull();
+      await click(/^ux,/); expect(within(panel()).queryByText(NEW)).toBeNull();
+      await click(/^back, Disponible/); expect(within(panel()).queryByText(NEW)).toBeNull();
+    });
+    it('what runs or came while another panel was open is there on return', async () => {
+      const { f } = await mount({ sessions: [], map: down() });
+      await click(/^back, Arrêté/); await click('Redémarrer ce siège');
+      const { requestId } = f.last('openrig.seatAsk')!;
+      await click(/^ux,/); await click(/^back, Arrêté/);
+      expect(within(panel()).queryByRole('button', { name: 'Redémarrer ce siège' })).toBeNull();
+      await click(/^ux,/);
+      await f.emit({ type: 'openrig.seatAnswer', requestId, machineId: 'local', answer: { ok: true, conversation: 'new', stopped: false } });
+      await f.map({ map: up() });
+      expect(within(panel()).queryByText(NEW)).toBeNull();
+      await click(/^back, Disponible/);
+      expect(within(panel()).getByText(NEW)).toBeTruthy();
+    });
+  });
+
+  it('« T’attend » is for the agent that is held; one that asked and goes on, or let go, is said so', async () => {
+    const { container } = await mount();
+    // It asked which team to take, and works.
+    expect(screen.getByRole('button', { name: /^lead, Travaille$/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Toi, T’attend, 1 tâche$/ })).toBeTruthy();
+    expect(container.querySelectorAll('.topo-map path.topo-ask')).toHaveLength(1);
+  });
+  it.each([
+    ['its task waits for the answer', [task('Export', LEAD, CHIEF, { state: 'blocked', kind: 'question' })], 'idle', /^lead, T’attend/],
+    ['it goes on with another task', [task('Export', LEAD, CHIEF, { state: 'blocked', kind: 'question' }), task('Autre', LEAD, CHIEF)], 'running', /^lead, Travaille/],
+    ['it let a task go', [task('Export', LEAD, CHIEF, { kind: 'stalled' })], 'idle', /^lead, Lâché/],
+    ['its task is on hold', [task('Export', LEAD, CHIEF, { state: 'blocked', kind: 'held' })], 'idle', /^lead, En pause/],
+    ['nothing holds it', [], 'idle', /^lead, Disponible/]
+  ])('an agent that asked: %s', async (_, held, activity, name) => {
+    const s = story(); s.seats[0] = { ...s.seats[0]!, activity };
+    await mount({ sessions: [], map: map({ teams: [ledge(), s], tasks: [...held, task('Quelle équipe ?', CHIEF, YOU, { state: 'pending', kind: 'question' })] }) });
+    expect(screen.getByRole('button', { name })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Toi, T’attend/ })).toBeTruthy();
+  });
+  it('a permission asked of the person holds its agent, and so does its session that waits', async () => {
+    const asked = await mount({ sessions: [], map: map({ tasks: [task('npm install', BUILD, YOU, { state: 'pending', kind: 'permission' })] }) });
+    expect(screen.getByRole('button', { name: /^build, T’attend/ })).toBeTruthy();
+    cleanup(); void asked;
+    await mount({ sessions: build({ state: 'waiting_input' }) });
+    expect(screen.getByRole('button', { name: /^Builder, T’attend/ })).toBeTruthy();
+  });
+
+  it('an agent that OpenRig says needs someone is among what the person is asked', async () => {
+    await mount({ sessions: [], map: map({ teams: [ledge(), team(DEV, [seat('pilot.lead', DEV, { attention: true })])], tasks: [] }) });
+    await click('Toi, T’attend, 1 tâche');
+    expect(within(panel()).getByText('lead attend quelqu’un dans son terminal.')).toBeTruthy();
+    expect(within(panel()).queryByText('Rien ne t’attend.')).toBeNull();
+    await click(/^lead, T’attend/);
+    expect(within(panel()).getByText('lead attend quelqu’un dans son terminal.')).toBeTruthy();
+  });
+
+  it.each([['stopped', 'OpenRig est arrêté sur Laptop.'], ['unknown', 'OpenRig ne répond pas sur Laptop.']])('an older Ledge whose OpenRig is %s: no map as if it ran', async (daemon, said) => {
+    const { container } = await mount({ error: 'outdated', state: state({ daemon: { state: daemon } } as Partial<OpenRigState>) });
+    expect(screen.getByText(said)).toBeTruthy();
+    expect(container.querySelector('.topo-map')).toBeNull();
+    expect(screen.queryByText('Aucune équipe pour l’instant')).toBeNull();
+  });
+
+  it('a folded team: who needs someone first, in its name too, and how many are not drawn', async () => {
+    const big = team('epic-split', Array.from({ length: 50 }, (_, i) => seat(`dev.s${i}`, 'epic-split', i === 49 ? { attention: true } : {})));
+    const { container } = await mount({ sessions: [], map: map({ teams: [ledge(), big], tasks: [task('Export', LEAD, 'dev-s48@epic-split', { kind: 'stalled' })] }) });
+    const dots = [...container.querySelectorAll('.topo-dots .topo-dot')];
+    expect(dots.slice(0, 3).map(d => d.className)).toEqual(['topo-dot ask', 'topo-dot parked', 'topo-dot idle']);
+    expect(container.querySelector('.topo-dots')!.textContent).toBe(`+${50 - dots.length}`);
+    expect(screen.getByRole('button', { name: 'epic-split, 50 sièges · replié, 1 t’attend, 1 lâché' })).toBeTruthy();
+  });
+
+  it('two teams of one name are two frames, each with its own agents', async () => {
+    const other = team(DEV, [seat('old.one', DEV, { stopped: true, status: 'exited' })], { status: 'stopped' });
+    await mount({ sessions: [], map: map({ teams: [ledge(), dev(), other], tasks: [] }) });
+    const [first, second] = screen.getAllByRole('button', { name: /^ledge-dev,/ });
+    expect(first!.textContent).toBe('ledge-dev5 sièges'); expect(second!.textContent).toBe('ledge-devarrêté');
+    fireEvent.click(second!);
+    expect(second!.getAttribute('aria-pressed')).toBe('true'); expect(first!.getAttribute('aria-pressed')).toBe('false');
+    expect(within(panel()).getByText('Laptop · 1 siège · arrêté')).toBeTruthy();
+  });
+
+  it('a name cut on the map is whole in its title', async () => {
+    await mount({ sessions: [session('s', 'Un nom de session très long', LEAD)] });
+    expect(screen.getByText('Un nom de session très long').title).toBe('Un nom de session très long');
+    expect(screen.getByText('pilot.lead').title).toBe('pilot.lead'); expect(screen.getByText('ledge-dev').title).toBe('ledge-dev');
+  });
+
+  it('zoom keeps the middle of the view, and stops at its ends', async () => {
+    const { container } = await mount();
+    const canvas = container.querySelector<HTMLElement>('.topo-canvas')!, scale = () => Number(/scale\((.*)\)/.exec(container.querySelector<HTMLElement>('.topo-map')!.style.transform)![1]);
+    Object.defineProperties(canvas, { clientWidth: { value: 400 }, clientHeight: { value: 300 } });
+    canvas.scrollLeft = 100; canvas.scrollTop = 50;
+    const before = scale();
+    await click('Agrandir');
+    expect(canvas.scrollLeft + 200).toBeCloseTo(300 * scale() / before); expect(canvas.scrollTop + 150).toBeCloseTo(200 * scale() / before);
+    const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+    for (let i = 0; i < 12; i++) await click('Agrandir');
+    expect(button('Agrandir').disabled).toBe(true); expect(button('Réduire').disabled).toBe(false);
+    for (let i = 0; i < 20; i++) await click('Réduire');
+    expect(button('Réduire').disabled).toBe(true); expect(button('Agrandir').disabled).toBe(false);
+  });
+
+  it('a panel opened with the mouse leaves the focus alone, even after one opened with the keyboard', async () => {
+    await mount();
+    const by = (name: RegExp, detail: number) => { const b = screen.getByRole('button', { name }); b.focus(); fireEvent.click(b, { detail }); return b; };
+    by(/^Dev back,/, 0); expect(document.activeElement).toBe(panel());
+    await click('Fermer le panneau');
+    const front = by(/^Dev front,/, 1);
+    expect(document.activeElement).toBe(front);
+  });
+
+  it('lien: a task not begun yet says when it was handed over, whatever its mission', async () => {
+    await mount({ map: map({ tasks: [task('À faire', LEAD, FRONT, { state: 'pending', card: 'c-proto' }), task('Commencée', LEAD, BACK)] }) });
+    await click('Flux'); await click('Lead → Dev front, 1 tâche');
+    expect(within(panel()).getByText('confiée il y a 1 h 10')).toBeTruthy();
+    await click('Lead → Dev back, 1 tâche');
+    expect(within(panel()).getByText('depuis 1 h 10')).toBeTruthy();
   });
 });
 

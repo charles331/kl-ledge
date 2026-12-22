@@ -22,12 +22,12 @@ export interface PanelProps {
   dispatch(a: NavAction): void; onTab(tab: Tab): void; /** Reads the map again. */ reload(): void;
 }
 
-export function useNames(scene: Scene | null): { seat(seat: string): string; end(rig: string): string; link(l: SceneLink): string } {
+export function useNames(scene: Scene | null): { seat(seat: string): string; end(team: string): string; link(l: SceneLink): string } {
   const c = useI18n().t.ide.openrigPage.topology;
   const co = scene?.coordinator;
   const holder = co?.kernel ? c.kernel : c.ledge;
   const seat = (id: string): string => (co?.seat.seat === id ? holder : scene?.seats.get(id)?.name ?? seatName(id));
-  const end = (rig: string): string => rig || holder;
+  const end = (team: string): string => scene?.teams.find(x => x.id === team)?.rig ?? (team || holder);
   return { seat, end, link: l => { const [a, b] = l.outer ? [end(l.from), end(l.to)] : [seat(l.from), seat(l.to)]; return l.both ? c.both(a, b) : c.arrow(a, b); } };
 }
 
@@ -50,8 +50,8 @@ export function TaskItem({ p, title, kind, state, card, note }: { p: PanelProps;
   return card ? <button type="button" className="topo-it" onClick={() => p.dispatch({ type: 'openrig', machine: p.machine, section: 'missions', card })}>{body}</button> : <div className="topo-it">{body}</div>;
 }
 
-/** Tasks one under the other; `before` starts the note of each. */
-export function TaskList({ p, tasks, before }: { p: PanelProps; tasks: readonly MapTask[]; before?: (t: MapTask) => string }): JSX.Element {
+/** Tasks one under the other; `before` starts the note of each, `handed` tells how old a task is before its mission. */
+export function TaskList({ p, tasks, before, handed }: { p: PanelProps; tasks: readonly MapTask[]; before?: (t: MapTask) => string; handed?: boolean }): JSX.Element {
   const c = useI18n().t.ide.openrigPage.topology;
   const span = useSpan();
   const missionOf = (t: MapTask): string | undefined => {
@@ -60,7 +60,7 @@ export function TaskList({ p, tasks, before }: { p: PanelProps; tasks: readonly 
   };
   return <div className="topo-its">{tasks.map((t, i) => {
     const mission = missionOf(t), waits = t.state === 'pending' && !t.kind;
-    const note = waits && i > 0 && tasks.slice(0, i).some(o => o.state === 'in-progress' && o.to === t.to) ? c.afterPrevious : mission !== undefined ? c.mission(mission) : waits ? c.handedAgo(span(t.since)) : c.forNow(span(t.since));
+    const note = waits && i > 0 && tasks.slice(0, i).some(o => o.state === 'in-progress' && o.to === t.to) ? c.afterPrevious : mission !== undefined && !handed ? c.mission(mission) : waits ? c.handedAgo(span(t.since)) : c.forNow(span(t.since));
     return <TaskItem key={t.id} p={p} title={t.title} kind={t.kind} state={t.state} card={t.card} note={before ? `${before(t)} · ${note}` : note} />;
   })}</div>;
 }
