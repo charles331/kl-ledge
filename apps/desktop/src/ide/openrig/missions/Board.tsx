@@ -8,6 +8,7 @@ import { sessionOfSeat } from '../../../openrig/model';
 import { Archive } from './Archive';
 import { Card, useAge, type CardAttach } from './Card';
 import { Drawer } from './Drawer';
+import { useReadError } from './errorText';
 import { GateCard } from './GateCard';
 import { boardColumns, keepAttaching, NEW_MISSION, runningSeats, seatName, shownColumns, urgencyFrom, type Attaching } from './model';
 import { hiddenOn, setHiddenOn } from './prefs';
@@ -28,7 +29,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
 }): JSX.Element {
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
-  const age = useAge();
+  const age = useAge(), readError = useReadError();
   // « Masquer les livrées », remembered per machine (board-archive sheet §1).
   const [hidden, setHidden] = useState(() => ({ machine, on: hiddenOn(machine) }));
   const hide = hidden.machine === machine ? hidden.on : hiddenOn(machine);
@@ -163,7 +164,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const byColumn = boardColumns(cards, false, urgency);
   const columns = shownColumns(hide);
 
-  if (!read) return <p className="ide-orp-note flat" role="status">{board.error ? (board.error === 'offline' ? t.openrig.offline : board.error === 'outdated' ? t.openrig.outdated : m.errors.unreachable) : m.loading}</p>;
+  if (!read) return <p className="ide-orp-note flat" role="status">{board.error ? readError(board.error) : m.loading}</p>;
 
   const gate = read.gate;
   const last = gate.lastEventAt ? Date.parse(gate.lastEventAt) : NaN;
@@ -200,7 +201,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
       </div>
       <div className={`orb-board${archiving ? '' : ' cols'}`}>
         {archiving && (archive.error
-          ? <p className="ide-orp-note flat" role="status">{archive.error === 'offline' ? t.openrig.offline : archive.error === 'outdated' ? t.openrig.outdated : m.errors.unreachable}</p>
+          ? <p className="ide-orp-note flat" role="status">{readError(archive.error)}</p>
           : <Archive cards={archived} total={archive.loading && archive.cards.length === 0 ? null : archive.total ?? archive.cards.length} partial={archive.partial} notSaved={notSaved} query={query} missionOf={missionOf} open={open} onOpen={openCard}
               delay={after === undefined ? null : choosing ?? after} onDelay={chooseDelay} onBack={() => toggleArchive(false)} more={archive.hasMore} onMore={archive.more} />)}
         <div className={`orb-grid${hide ? ' no-delivered' : ''}`} hidden={archiving} role="grid" aria-label={t.ide.openrigPage.sections.missions}>

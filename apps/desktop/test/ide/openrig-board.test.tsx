@@ -141,6 +141,25 @@ describe('the Missions board', () => {
     expect(cardOf('Bloc de code qui dépasse')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Détails : Doc d’installation/ })).toBeNull();
   });
+  it('OpenRig stopped, its board never read: « OpenRig est arrêté », as the menu says, not that it does not answer', () => {
+    const m = mount();
+    const none = (openrig: string) => m.f.emit({ type: 'openrig.boardChanged', requestId: m.f.last('openrig.board')!.requestId, machineId: 'local', openrig, gate: { state: 'unreachable', isDefault: false, appAnswers: false }, missions: [], cards: [] } as ServerMessage);
+    none('stopped');
+    expect(within(region()).getByRole('status').textContent).toBe('OpenRig est arrêté');
+    // Started, but it does not answer: that is said as before.
+    none('unreachable');
+    expect(within(region()).getByRole('status').textContent).toBe('OpenRig ne répond pas');
+  });
+  it('OpenRig stopped while the board was shown: the archive and a card\'s detail say so too', async () => {
+    const m = mount(); m.f.board([WORKING], { archiveAfterMs: 86_400_000 });
+    await userEvent.click(hitOf('Bloc de code qui dépasse'));
+    m.f.emit({ type: 'openrig.cardDetail', requestId: m.f.last('openrig.card')!.requestId, machineId: 'local', id: 'l2', thread: [], proofs: [], history: [], error: 'stopped' } as ServerMessage);
+    expect(within(screen.getByRole('tabpanel', { name: 'Activité' })).getByRole('status').textContent).toBe('OpenRig est arrêté');
+    await userEvent.click(screen.getByRole('button', { name: 'Archives' }));
+    m.f.archived({ error: 'stopped' });
+    expect(within(region()).getByText('OpenRig est arrêté')).toBeInTheDocument();
+    expect(within(region()).queryByText('OpenRig ne répond pas')).toBeNull();
+  });
   it('the machine offline: the last board stays, marked « hors ligne »', () => {
     const m = mount(); m.f.board([WORKING]);
     m.f.emit({ type: 'openrig.boardChanged', requestId: m.f.last('openrig.board')!.requestId, machineId: 'local', openrig: 'unreachable', gate: { state: 'unreachable', isDefault: false, appAnswers: false }, missions: [], cards: [], error: 'offline' } as ServerMessage);
