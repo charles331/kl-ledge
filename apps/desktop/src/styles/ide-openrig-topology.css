@@ -1,0 +1,40 @@
+/* OpenRig › Topologie (#164; docs/mockups/ledge-openrig-screens-complete.html). Loaded with the IDE. */
+
+/* The gestures on an agent (mockup .dlg, .f, .o). Their frame is Infrastructure's (ide-openrig-infra.css, .inf-dialog). */
+/* The pane's colour, not a menu's: the choice made is a card on it. */
+.modal.topo-dialog { width: min(560px, 100%); background: var(--at-pane, var(--popover)); }
+.topo-dlg ul { margin: 0; padding-left: 18px; list-style: disc; }
+.topo-dlg b { font-weight: 600; }
+.topo-dlg p.topo-ink { color: var(--foreground); }
+.topo-dlg p.topo-at { font-size: 12px; line-height: 17px; }
+.topo-dlg p.topo-why { color: var(--warning); }
+.topo-f { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 500; }
+.topo-f label { display: flex; flex-direction: column; gap: 5px; }
+.topo-f small { font-weight: 400; font-size: 12px; line-height: 17px; color: var(--muted-foreground); }
+.topo-f small.topo-bad { color: var(--danger-text); }
+.topo-f small.topo-ok { color: var(--success); }
+.topo-f textarea, .topo-f select, .topo-o select { width: 100%; min-width: 0; padding: 6px 10px; border: 1px solid var(--input); border-radius: 8px; background: var(--well); color: var(--foreground); font: inherit; font-weight: 400; }
+.topo-f textarea { resize: vertical; min-height: 68px; max-height: 40vh; }
+.topo-f :is(textarea, select):focus-visible, .topo-o select:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.topo-dlg select option { background: var(--card); }
+.topo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.topo-row .ledge-btn { height: 28px !important; padding: 0 12px !important; font-size: 12px !important; }
+.topo-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.topo-nowrap { white-space: nowrap; }
+.topo-link:hover { color: var(--foreground); }
+.topo-os { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.topo-o { padding: 9px 11px; border: 1px solid var(--input); border-radius: 9px; }
+.topo-o label { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 9px; cursor: pointer; }
+.topo-o input[type=radio] { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--primary); }
+.topo-o small { grid-column: 2; font-size: 12px; line-height: 17px; color: var(--muted-foreground); }
+.topo-o:has(input:checked) { border-color: var(--muted-foreground); background: var(--card); }
+.topo-o:has(input:disabled) label { cursor: default; }
+.topo-o:has(input:disabled) label > span { opacity: .5; }
+.topo-o select { width: calc(100% - 25px); margin: 7px 0 0 25px; }
+.topo-check { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.topo-check input { width: 13px; height: 13px; margin: 0; accent-color: var(--primary); }
+.topo-said { display: grid; gap: 5px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: 10px; }
+.topo-said.ok { border-color: var(--input); }
+.topo-dlg .topo-said p { color: var(--foreground); }
+.topo-dlg .ledge-btn.topo-stop { color: var(--danger-text); }
+.topo-dlg .ledge-btn.topo-stop:hover:not(:disabled) { border-color: var(--destructive); color: var(--danger-text); }

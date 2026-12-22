@@ -1910,6 +1910,56 @@ export const en: Messages = {
         },
         usage: { title: (hours) => `Usage, ${hours} hours`, off: 'OpenRig must run for this to be read.', empty: 'No token counted.', unit: 'In tokens.', unknown: (n) => pluralEn(n, '1 seat without a measure.', `${n} seats without a measure.`), millions: (n) => `${n} M`, thousands: (n) => `${n} k` }
       },
+      topology: {
+        seat: {
+          cancel: 'Cancel', terminal: 'Open its terminal', restart: 'Restart this seat',
+          running: { write: 'Sending…', next: 'Saving…', now: 'Restarting with this model…', fresh: 'Starting afresh…', stop: 'Stopping…', launch: 'Restarting…' },
+          write: {
+            label: (n) => `Message to ${n}`, note: 'Arrives in its terminal right away. It may be working: it will read it at the end of its step.', send: 'Send', sent: 'Written in its terminal.',
+            request: ['To hand over work you want followed, use ', '“', 'New request', '”.']
+          },
+          capture: { title: (n) => `${n}’s screen`, at: (time) => `Taken at ${time}.`, again: 'Take another', empty: 'Its screen is empty.' },
+          model: {
+            title: (n) => `Change ${n}’s model`, label: 'Model', unset: 'model not specified', saved: (m) => `Saved: ${m}.`, spec: (m) => `Its spec says ${m}.`, unread: 'Ledge could not read this machine’s models.',
+            next: 'At its next resume', nextNote: 'Nothing is interrupted.', now: 'Right now',
+            nowNote: 'The seat restarts and keeps its conversation. The turn in progress is lost. After a /clear, an older conversation may come back.', go: 'Change'
+          },
+          fresh: {
+            title: (n) => `Start ${n} afresh?`, lost: 'Lost:', lostText: 'its current conversation. Its log stays readable in Ledge.',
+            kept: 'Kept:', keptText: (tasks) => `its address, its files and ${tasks === 0 ? 'its place in the team.' : `its ${tasks === 1 ? 'task' : `${tasks} tasks`}, to take up again. A task it had begun goes back to waiting.`}`,
+            recap: 'Give it back its last exchanges', go: 'Start afresh'
+          },
+          stop: {
+            title: (n) => `Stop ${n}?`, closes: 'Its agent closes.', holds: 'It holds:', holdsNone: 'It holds no task.', reading: 'Reading its tasks…', who: 'What to do with its tasks',
+            coordinator: 'Hand them to the coordinator', coordinatorNote: 'Ledge shares them out.', noCoordinator: 'No coordinator is running.',
+            other: 'Hand them to a given seat', pick: 'Seat that receives its tasks', choose: 'Choose a seat…', noOther: 'No other seat is running.',
+            leave: 'Leave them on this seat', leaveNote: 'They wait for it to restart.', go: 'Stop the seat',
+            stuck: (title, why) => `${title}: cannot change hands${why ? ` (${why})` : ''}`
+          },
+          said: {
+            adopted: 'OpenRig did not start this agent: it refuses to stop it.',
+            busy: 'Another OpenRig action is running on this machine.', busyStill: 'Another OpenRig action is running on this machine: nothing moved.',
+            protected: (n) => `${n}’s typing protection refuses the stop.`, protectedStill: (n) => `${n}’s typing protection refuses the stop: nothing moved.`,
+            changedTasks: 'Its list of tasks changed: nothing moved. Here it is up to date.', changedSeat: 'The seat changed in the meantime.',
+            notLive: (n) => `${n} is not running.`, already: (n) => `${n} had already stopped.`, receiverDown: 'The seat that receives its tasks is not running.', eitherDown: 'This seat, or the one that receives its tasks, is not running.',
+            tasksStayed: 'Its tasks stayed on this seat.', tasksMaybe: 'Its tasks may have changed hands.',
+            notMoved: (what) => `Did not change hands: ${what}.`,
+            moved: (n) => pluralEn(n, '1 task changed hands.', `${n} tasks changed hands.`), movedYetRuns: (n, who) => `${pluralEn(n, '1 task', `${n} tasks`)} changed hands, but ${who} is still running.`,
+            late: (_n, what) => `Came during the stop, left on this seat: ${what}.`,
+            reminders: (n) => pluralEn(n, '1 reminder set by another tool stays on this seat.', `${n} reminders set by another tool stay on this seat.`),
+            stopped: (n) => `${n} is stopped.`, runs: (n) => `${n} is running.`, stillRuns: (n) => `${n} is still running.`, unknown: (n) => `OpenRig does not say whether ${n} is running.`,
+            attention: (n) => `${n} is waiting for someone in its terminal.`, promptOpen: 'Its terminal is waiting for an answer: nothing was written.',
+            writeMaybe: 'The text may have arrived: look at its terminal before writing it again.',
+            unconfirmed: 'OpenRig did not confirm this.', lost: 'The answer was lost: it may have been done.', timeout: (machine) => `${machine} did not answer in time.`,
+            unknownSeat: 'OpenRig no longer finds this seat.', unknownEither: 'OpenRig no longer finds one of these two seats.',
+            noSnapshot: 'Without a snapshot of its team, its conversation could not come back.', noSnapshotLeft: 'OpenRig has no snapshot to resume its conversation from.',
+            tooOld: 'This OpenRig is too old for this.', failed: 'This did not go through.', outdated: (machine) => `${machine}’s Ledge is too old for this. Update it.`,
+            modelSaved: 'The new model is saved.', modelMaybe: 'The new model may already be saved.',
+            freshDone: (n) => `${n} has started afresh.`, newConversation: (n) => `${n} came back on a new conversation.`,
+            recapNone: 'OpenRig had no exchanges to give it back.', recapMaybe: 'OpenRig does not say whether its last exchanges reached it.'
+          }
+        }
+      },
       /** #162: the Missions board (docs/mockups/ledge-openrig-gate-board-flow.html §1-8, ledge-openrig-gate-missions.html §2). */
       missions: {
         search: 'Search a mission, a task, a seat…',

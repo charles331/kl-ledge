@@ -5,6 +5,7 @@ import type { OpenRigLogText } from '@ledge/protocol';
 import { Button } from '@ledge/ui/ui/Button';
 import { useI18n } from '../../../i18n/lang';
 import type { RigOutputEntry } from '../../../openrig/rigOutput';
+import { cls } from '../../../shell/cls';
 import { Modal } from '../../../shell/Modal';
 import { trapTab } from '../../../shell/trapTab';
 import { Seg } from '../../../openrig/roles/bits';
@@ -14,7 +15,7 @@ import '../../../styles/openrig-roles.css';
 /** « Journal » and « Copier le rapport » (#164; docs/mockups/ledge-openrig-screens-complete.html `infra-journal`, `infra-rapport`). */
 
 /** Where a dialog opens. */
-interface Frame {
+export interface Frame {
   /** The document it opens in (a detached window has its own). */ doc: Document;
   /** Its screen is no longer on show: closing leaves the focus to what came in front. */ keepFocus(): boolean;
 }
@@ -22,7 +23,7 @@ interface Frame {
 /** The dialog with its keys kept to itself: Escape closes it, Tab stays in it, and no key reaches the window's shortcuts, which do
  *  not know this dialog and would act on the page behind. A key stops at the window, before React hands it down: an `onKeyDown`
  *  inside the dialog never runs (nothing needs one). */
-function Dialog({ title, doc, keepFocus, onClose, children }: Frame & { title: string; onClose(): void; children: ReactNode }): JSX.Element {
+export function Dialog({ title, doc, keepFocus, className, onClose, children }: Frame & { title: string; className?: string; onClose(): void; children: ReactNode }): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -39,11 +40,11 @@ function Dialog({ title, doc, keepFocus, onClose, children }: Frame & { title: s
     view.addEventListener('keydown', onKey, true);
     return () => view.removeEventListener('keydown', onKey, true);
   }, [doc]);
-  return <div ref={root}><Modal title={title} doc={doc} keepFocus={keepFocus} onClose={onClose} wide className="inf-dialog">{children}</Modal></div>;
+  return <div ref={root}><Modal title={title} doc={doc} keepFocus={keepFocus} onClose={onClose} wide className={cls('inf-dialog', className)}>{children}</Modal></div>;
 }
 
 /** « Copier »: `text()` is what the dialog shows, read at the click; a new `shown` offers the copy again. */
-function Copy({ shown, text, primary = false, onRefused }: { shown: unknown; text(): string; primary?: boolean; onRefused(refused: boolean): void }): JSX.Element {
+export function Copy({ shown, text, primary = false, onRefused }: { shown: unknown; text(): string; primary?: boolean; onRefused(refused: boolean): void }): JSX.Element {
   const c = useI18n().t.ide.openrigPage.infra;
   const [copied, setCopied] = useState<{ shown: unknown } | null>(null);
   // The clipboard of the button's own window: the main one's is refused while a detached window has the focus.
