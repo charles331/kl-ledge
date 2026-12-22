@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { homedir, userInfo } from 'node:os';
 import { join, dirname } from 'node:path';
 import { ensureLedgeDir, paths } from '../paths.js';
-import { tmuxServerAtRisk } from '../update/guard.js';
+import { restartAtRisk } from '../update/guard.js';
 
 export const CLAUDE_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SessionEnd',
   'PostToolUse', 'PostToolUseFailure', 'StopFailure', 'SubagentStart', 'SubagentStop', 'Elicitation', 'ElicitationResult', 'PermissionDenied'] as const;
@@ -278,8 +278,8 @@ export async function installService(opts: { unitDir?: string; node?: string; sc
   // The update runs inside the service and owns its restart, with its own guards: setup neither restarts nor starts it.
   if (opts.fromUpdate) {
     out.push(changed ? `${SERVICE} unit updated and reloaded; the update restarts the daemon` : `${SERVICE} unit unchanged`);
-  } else if (active && changed && await (opts.atRisk ?? tmuxServerAtRisk)()) {
-    out.push(`${SERVICE} unit updated but not restarted: the tmux server of your agents runs inside the service and would stop with it; close the sessions, then run ledge setup again (or systemctl --user restart ${SERVICE})`);
+  } else if (active && changed && await (opts.atRisk ?? restartAtRisk)()) {
+    out.push(`${SERVICE} unit updated but not restarted: the tmux server of your agents or OpenRig's daemon runs inside the service and would stop with it; close the sessions, then run ledge setup again (or systemctl --user restart ${SERVICE})`);
   } else if (active && changed) {
     const r = await run('systemctl', ['--user', 'restart', SERVICE]);
     if (r.code !== 0) throw new Error(`systemctl --user restart ${SERVICE} failed: ${r.stderr.trim()}`);
@@ -300,6 +300,28 @@ export async function installService(opts: { unitDir?: string; node?: string; sc
   if (enable.code === 0) out.push('linger enabled: the daemon starts with WSL, before any shell is open');
   else out.push(`linger not enabled (${enable.stderr.trim() || `exit ${enable.code}`}): the daemon starts with your first WSL shell; run \`sudo loginctl enable-linger ${user}\` to start it at WSL boot`);
   return out;
+}
+
+/**
+ * #161: writes `openrig-daemon.service` (`openrigUnit`) and enables it, so OpenRig's daemon starts at WSL boot outside
+ * Ledge's unit. Never starts, stops or restarts it: a daemon running now (in a scope of its own) keeps its teams, and the
+ * unit takes over at its next stop/start from Ledge or at the next boot. Nothing when `rig` is not installed.
+ */
+export async function installOpenrigService(opts: { unitDir?: string; node: string; script: string; run?: Runner; env?: NodeJS.ProcessEnv; home?: string }): Promise<string[]> {
+  const run = opts.run ?? execRunner;
+  const env = opts.env ?? process.env;
+  const { findRig } = await import('../daemon/openrig.js');
+  const { OPENRIG_UNIT, openrigUnit, openrigFiles } = await import('../daemon/openrigService.js');
+  const rigDir = findRig(env);
+  if (!rigDir) return [`OpenRig not found (no rig command), ${OPENRIG_UNIT} not installed`];
+  const unitPath = join(opts.unitDir ?? join(homedir(), '.config', 'systemd', 'user'), OPENRIG_UNIT);
+  const files = openrigFiles();
+  const changed = await writeIfChanged(unitPath, openrigUnit({ rigDir, node: opts.node, script: opts.script, home: opts.home ?? env.HOME ?? homedir(), path: env.PATH, flagsFile: files.flags, restoredFile: files.restored }), 0o600);
+  const reload = await run('systemctl', ['--user', 'daemon-reload']);
+  if (reload.code !== 0) return [`${OPENRIG_UNIT} written but systemd did not reload it (${reload.stderr.trim() || `exit ${reload.code}`})`];
+  const enable = await run('systemctl', ['--user', 'enable', OPENRIG_UNIT]);
+  if (enable.code !== 0) return [`${OPENRIG_UNIT} written but not enabled (${enable.stderr.trim() || `exit ${enable.code}`})`];
+  return [`${OPENRIG_UNIT} ${changed ? 'installed' : 'unchanged'} and enabled: OpenRig starts with WSL, outside Ledge (a running daemon is left as it is)`];
 }
 
 /**
@@ -408,6 +430,7 @@ export async function runSetup(opts: { settingsPath?: string; codexDir?: string;
       const line = await writeBin({ link: opts.link ?? join(homedir(), '.local', 'bin', 'ledge'), node: process.execPath, target: script });
       if (line) out.push(line);
       out.push(...await installService({ script, unitDir: opts.unitDir, run: opts.run, fromUpdate: opts.fromUpdate }));
+      out.push(...await installOpenrigService({ node: await realpath(process.execPath), script, unitDir: opts.unitDir, run: opts.run }));
     }
     // Only in WSL: on a server reached over SSH, Ledge Desktop does not read the token through wsl.exe. Not from an update:
     // Desktop or the phone asked for it, so it already reaches this daemon, and interop may be missing or slow in the service.

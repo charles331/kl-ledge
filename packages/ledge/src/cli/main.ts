@@ -34,6 +34,8 @@ async function main(argv: string[]): Promise<number> {
     case '--version': case 'version': { const { LEDGE_VERSION } = await import('../version.js'); console.log(LEDGE_VERSION); return 0; }
     // `--from-update` is the daemon's own update running the setup of the version it just installed (run-update.ts).
     case 'setup': { const { runSetup } = await import('./setup.js'); for (const l of await runSetup({ fromUpdate: rest.includes('--from-update') })) console.log(l); return 0; }
+    // Run by openrig-daemon.service (ExecStartPre/ExecStartPost, #161), not by hand: archives a stale daemon.json, restores the rigs once per boot.
+    case 'openrig-service': { const { runOpenrigService } = await import('../daemon/openrigService.js'); const { findRig } = await import('../daemon/openrig.js'); return runOpenrigService(rest, { findRig }); }
     case 'uninstall': {
       const { runUninstall, uninstallArgs } = await import('./uninstall.js');
       const args = uninstallArgs(rest);
