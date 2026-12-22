@@ -36,6 +36,7 @@
 .inf-card .ide-rigs-conf .ide-rigs-go { flex-wrap: wrap; gap: 7px; }
 .inf-card .ide-rigs-conf .ide-rigs-go button { height: 28px; padding: 0 12px; font-size: 12px; font-weight: 500; }
 .inf-card .ide-rigs-conf[data-does=stop] .ide-rigs-go button.pri { border-color: var(--input); background: none; color: var(--danger-text); }
+.inf-card .ide-rigs-conf[data-does=stop] .ide-rigs-go button.pri:hover { border-color: var(--destructive); }
 .inf-pill { flex: none; padding: 0 7px; border: 1px solid var(--input); border-radius: 99px; font: 500 10.5px/16px 'Geist Mono', monospace; color: var(--muted-foreground); white-space: nowrap; }
 .inf-pill.ok { border-color: currentColor; color: var(--success); }
 .inf-pill.warn { border-color: currentColor; color: var(--warning); }
@@ -69,6 +70,7 @@ fieldset.inf-gate { margin: 0; padding: 0; border: 0; }
 .inf-gate .orb-kv dd { flex-wrap: wrap; min-width: 0; gap: 4px 8px; }
 .inf-gate .orb-gate button { height: 28px; padding: 0 12px; font-size: 12px; }
 .inf-gate .orb-gate .orb-acts button.p { margin-left: 0; }
+.inf-gate .orb-gate .orb-acts button.p:hover:not(:disabled) { background: var(--primary-hover); }
 
 /* A narrow group: two columns, then one. */
 @container (max-width: 900px) { .inf-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

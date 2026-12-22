@@ -1837,7 +1837,7 @@ export const en: Messages = {
           lines: {
             unknown: 'unknown',
             versions: (ledge: string, openrig: string, node: string) => `Ledge ${ledge} · OpenRig ${openrig} · Node ${node}`, notInstalled: 'not installed',
-            machine: (what: string) => `Machine: ${what}`, systemd: 'systemd user', systems: { wsl2: 'WSL2', linux: 'Linux', macos: 'macOS' } as Record<string, string>,
+            machine: (what: string) => `Machine: ${what}`, systemd: 'systemd user', systems: { wsl2: 'WSL2', linux: 'Linux', macos: 'macOS', windows: 'Windows' } as Record<string, string>,
             supervision: (what: string) => `Supervision: ${what}`, stopped: 'OpenRig stopped', session: 'outside its service', inLedge: ' (depends on Ledge)', notFound: 'process not found',
             tmuxInLedge: 'seats’ tmux: depends on Ledge', tmuxUnknown: 'seats’ tmux: unknown',
             front: (coordinator: string, gateway: string) => `Coordinator: ${coordinator} · Gateway: ${gateway}`,

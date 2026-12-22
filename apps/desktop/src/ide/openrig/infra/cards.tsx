@@ -108,7 +108,7 @@ function Supervision({ p, below, button }: { p: CardsProps; below: ReactNode; bu
   const c = useI18n().t.ide.openrigPage.infra, s = c.supervision;
   const note = usePartNote(p.input)('supervision', p.input.infra?.supervision !== undefined);
   const tone = p.tones.supervision, offline = p.input.error === 'offline';
-  const infra = readingOf(p.input), sup = infra?.supervision, stopped = isStopped(p.input.state);
+  const infra = readingOf(p.input), sup = infra?.supervision, stopped = isStopped(p.input);
   const inLedge = infra?.tmux?.inLedge ?? null;
   // Offline nothing is judged, but what was last read is still what it was.
   const process = sup?.kind === 'ledge', apart = !process && inLedge === false && sup !== undefined && (stopped || sup.kind !== 'unknown' && sup.kind !== 'none');
@@ -136,7 +136,7 @@ function Daemon({ p, below, button }: { p: CardsProps; below: ReactNode; button:
   const { state, error } = p.input;
   const tone = p.tones.daemon, offline = error === 'offline';
   const starting = p.input.starting === true;
-  if (state && isStopped(state) && !starting) {
+  if (state && isStopped(p.input) && !starting) {
     const { relaunch } = p.prefs;
     return (
       <Card id="daemon" title={d.stoppedTitle} tone={tone} dim={offline}
@@ -171,7 +171,7 @@ export function CoordinatorCard(p: CardsProps): JSX.Element {
   const page = t.ide.openrigPage, c = page.infra, k = c.coordinator;
   const { running: acting } = useOpenRigActivity(p.client, p.machine);
   const { state, error } = p.input;
-  const tone = p.tones.coordinator, offline = error === 'offline', stopped = isStopped(state);
+  const tone = p.tones.coordinator, offline = error === 'offline', stopped = isStopped(p.input);
   if (!state) return <Card id="coordinator" title={k.title} tone={tone} pill={offline ? c.offline : c.unknown} dim={offline}>{null}</Card>;
   const up = state.daemon.state === 'running';
   const offer = offline ? null : switchOffer(state, p.view, p.conf, p.prefs);
@@ -218,23 +218,25 @@ export function GatewayCard({ held, ...p }: CardsProps & { held: GateStatus | nu
   const c = t.ide.openrigPage.infra, g = c.gateway, words = t.ide.openrigPage.missions.gate;
   const when = useWhen();
   const { state, board } = p.input;
-  const stopped = isStopped(state), tone = p.tones.gateway;
+  const stopped = isStopped(p.input), tone = p.tones.gateway;
   // The Missions card itself while there is something to press: the same steps, the same confirmation.
   const open = tone === 'warn' && board ? board.gate : held;
   if (open) {
     return <fieldset className="inf-slot inf-gate" role="presentation" data-card="gateway" disabled={p.input.error === 'offline'}><GateCard client={p.client} machine={p.machine} label={p.label} gate={open} state={state} sessions={p.sessions} /></fieldset>;
   }
   const fresh = !stopped && board !== null ? board.gate : null;
-  const refused = fresh && (fresh.state === 'openrig_too_old' || fresh.state === 'unreachable') ? fresh.state : null;
+  // Just started, a board from before it is on its way.
+  const coming = p.input.settling === true && fresh?.state !== 'ready' && fresh?.state !== 'openrig_too_old';
+  const refused = !coming && fresh && (fresh.state === 'openrig_too_old' || fresh.state === 'unreachable') ? fresh.state : null;
   return (
     <Card id="gateway" title={g.title} tone={tone} pill={stopped ? g.waiting : refused ? words.state[refused] : tone === 'ok' ? g.ready : c.unknown} dim={stopped}>
       {refused ? <p>{refused === 'openrig_too_old' ? words.tooOld : fresh?.message ?? words.unreachableNote}</p>
         : stopped ? <Rows rows={[[g.person, c.unknown], [g.last, p.boardRead?.read?.gate.lastEventAt && g.beforeStop]]} />
-        : fresh && board?.openrig === 'ok' ? <Rows rows={[
+        : !coming && fresh && board?.openrig === 'ok' ? <Rows rows={[
           [g.person, fresh.isDefault ? g.isDefault : 'ledge'],
           [g.last, fresh.lastEventAt ? when.ago(fresh.lastEventAt) : g.none]
         ]} />
-        : <p>{p.boardRead?.read || p.boardRead?.error ? c.unread : c.reading}</p>}
+        : <p>{!coming && (p.boardRead?.read || p.boardRead?.error) ? c.unread : c.reading}</p>}
     </Card>
   );
 }
@@ -245,7 +247,7 @@ export function TmuxCard(p: CardsProps): JSX.Element {
   const note = usePartNote(p.input)('tmux', tmux !== undefined);
   const n = tmux?.sessions, known = tmux !== undefined && tmux.state !== 'unknown';
   return (
-    <Card id="tmux" title={m.title} tone={p.tones.tmux} dim={isStopped(p.input.state) && !n}
+    <Card id="tmux" title={m.title} tone={p.tones.tmux} dim={isStopped(p.input) && !n}
       pill={!known || n === undefined ? c.unknown : tmux.state === 'degraded' ? m.degraded : n > 0 ? m.sessions(n) : m.none}>
       {tmux && <Rows rows={[
         [m.openrig, !known ? c.unknown : tmux.state === 'degraded' ? m.degradedText : n ? m.reachable : m.none],
@@ -259,12 +261,12 @@ export function TmuxCard(p: CardsProps): JSX.Element {
 export function HealthCard({ open, onOpen, ...p }: CardsProps & { open: boolean; onOpen(open: boolean): void }): JSX.Element {
   const c = useI18n().t.ide.openrigPage.infra, h = c.health;
   const when = useWhen();
-  const { board } = p.input, stopped = isStopped(p.input.state), tone = p.tones.health;
+  const { board } = p.input, stopped = isStopped(p.input), tone = p.tones.health;
   const health = readingOf(p.input)?.health;
   const { stuck, wakes, stalled } = healthCounts(p.input);
   const missing = health !== undefined && (stuck === null || wakes === null || stalled === null);
-  // The board has its own read: until its first answer its counts are on their way, not unreadable.
-  const coming = missing && stuck !== null && !p.boardRead?.read && !p.boardRead?.error;
+  // The board has its own read: until its first answer, or its first since OpenRig started, its counts are on their way, not unreadable.
+  const coming = missing && stuck !== null && !board && (p.input.settling === true || (!p.boardRead?.read && !p.boardRead?.error));
   const note = usePartNote(p.input)('health', health !== undefined) ?? (coming ? c.reading : missing ? c.partial : null);
   const name = (seat: string | undefined) => (seat ? sessionOfSeat(p.sessions, seat, p.machine)?.name ?? seatName(seat) : null);
   const next = board ? wakeCards(board)[0] : undefined;
@@ -308,7 +310,7 @@ export function Findings({ findings, ...p }: CardsProps & { findings: readonly I
 export function UsageCard(p: CardsProps): JSX.Element {
   const { t, lang } = useI18n();
   const c = t.ide.openrigPage.infra, u = c.usage;
-  const stopped = isStopped(p.input.state), usage: OpenRigInfra['usage'] = readingOf(p.input)?.usage;
+  const stopped = isStopped(p.input), usage: OpenRigInfra['usage'] = readingOf(p.input)?.usage;
   const note = usePartNote(p.input)('usage', usage !== undefined);
   const most = Math.max(1, ...(usage?.seats.map(s => s.tokens) ?? []));
   return (

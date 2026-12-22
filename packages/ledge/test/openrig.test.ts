@@ -160,6 +160,11 @@ describe('findRig', () => {
     expect(findRig({ HOME: home, PATH: '' }, at('/h/.volta/bin/rig'), () => [])).toBe('/h/.volta/bin');
     expect(findRig({ HOME: home, PATH: '/usr/bin' }, at(), list)).toBeNull();
   });
+  it('native Windows: none, without a look, even where npm left its `rig` script', () => {
+    const looked: string[] = [];
+    expect(findRig({ PATH: 'C:\\npm', HOME: 'C:\\Users\\po' }, p => { looked.push(p); return true; }, d => { looked.push(d); return ['v24.0.0']; }, 'win32')).toBeNull();
+    expect(looked).toEqual([]);
+  });
 });
 
 describe('rigEnv and stripAnsi', () => {

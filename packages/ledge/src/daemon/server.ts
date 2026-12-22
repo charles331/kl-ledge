@@ -268,21 +268,22 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
    *  retired operator's journal (`ledge.sqlite`) and the removed chat's data (`chat.json`, `chat/`, `mobile/chat/`) set aside, never
    *  deleted. Tests leave it out. */ followRigs?: boolean }): Promise<ServerHandle> {
   const { store, tmux } = opts;
+  const platform = opts.platform ?? process.platform;
   // `daemon.stop` (native Windows only): elsewhere the daemon is a service a front must not end.
-  const stoppable = (opts.platform ?? process.platform) === 'win32' && !!opts.onStop;
+  const stoppable = platform === 'win32' && !!opts.onStop;
   const now = opts.now ?? (() => new Date().toISOString());
   const launcher = opts.launcher ?? [process.execPath, process.argv[1] ?? 'ledge'];
   // Under systemd the daemon has the bare system environment (no PATH to the agents, no proxy): a launched agent gets
   // the user's on top of it, as a terminal would (the login shell's, or the registry's on native Windows).
   const agentEnv = opts.agentEnv ?? (async () => overlayEnv(process.env, await userEnv()));
   // Claude Code and Codex on native Windows: found, and installed on the user's click.
-  const installer = createAgentInstaller({ platform: opts.platform ?? process.platform, env: agentEnv });
+  const installer = createAgentInstaller({ platform, env: agentEnv });
   const agents = opts.agents ?? {
     status: async () => { const env = await agentEnv(); return Promise.all((['claude', 'codex'] as const).map(t => agentStatus(t, env, runAgentCommand))); },
     install: (tool: InstallableTool) => installer.install(tool),
     installing: () => installer.installing()
   };
-  const offersAgents = (opts.platform ?? process.platform) === 'win32';
+  const offersAgents = platform === 'win32';
   const attachments = opts.attachments ?? new AttachmentStore(paths().attachments);
   /** The agents' processes, read from /proc: « Rattacher à Ledge » finds, checks and stops them (spec 2026-12-01 rattacher). */
   const processes = opts.processes ?? realProcesses();
@@ -291,7 +292,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   let routines: Routines | undefined;
   const omp = opts.omp ?? createOmpHost({ store, env: agentEnv, dir: join(paths().dir, 'omp'), now, attachments });
   // OpenRig on this machine (docs/mockups/ledge-openrig.html): `rig` runs with the login shell's PATH, as an agent would.
-  const openrig = opts.openrig ?? createOpenRig({ env: agentEnv });
+  const openrig = opts.openrig ?? createOpenRig({ env: agentEnv, platform });
   /**
    * A session whose hooks come from an OpenRig seat (`dev-build@starter`) is that seat: its rig at once, its role (`dev.build`)
    * once OpenRig's listing names it. Read only when the seat is new to the session or its role is still unknown.
@@ -389,7 +390,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
     for (const k of Object.keys(e)) if (k.startsWith('OPENRIG_SESSION') || k === 'TMUX' || k === 'TMUX_PANE') delete e[k];
     return e;
   };
-  const goals = opts.goals ?? createGoals({ state: () => openrig.state(), run: execRun(asLedge) });
+  const goals = opts.goals ?? createGoals({ state: () => openrig.state(), run: execRun(asLedge, platform) });
   // Messages and tasks for OpenRig seats (external senders spec §5.5): `rig` as Ledge, without the proxy.
   const seatForward = opts.seatForward ?? createSeatForwarder(execRun(async () => forwardEnv(await agentEnv())));
   let goalsFollowed = false, goalsTimer: NodeJS.Timeout | null = null, lastGoals = '';
@@ -434,12 +435,12 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   /** Ledge's relay connector for the person `ledge` (#162): its outbox read every few seconds, and on each OpenRig event. Nothing is
    *  asked of OpenRig before the gate is set up. The envelopes are kept in its journal; the board shows them (Task 5). */
   const GATE_PULL_MS = 5_000;
-  const gate = opts.gate ?? createGate({ state: () => openrig.state(), run: execRun(agentEnv), act: a => openrig.act(a), dir: join(paths().dir, 'openrig') });
+  const gate = opts.gate ?? createGate({ state: () => openrig.state(), run: execRun(agentEnv, platform), act: a => openrig.act(a), dir: join(paths().dir, 'openrig') });
   // New envelopes are new updates on the cards: the board is read again.
   const pullGate = () => { void gate.pull().then(n => { if (n.length) pushBoard(); }).catch(e => log(`openrig gate: ${(e as Error).message}`)); };
   const gateTimer = setInterval(pullGate, GATE_PULL_MS);
   gateTimer.unref?.();
-  const human = opts.human ?? createHumanChannel({ state: () => openrig.state(), run: execRun(agentEnv), onEvent: () => { onQueueEvent(); pullGate(); },
+  const human = opts.human ?? createHumanChannel({ state: () => openrig.state(), run: execRun(agentEnv, platform), onEvent: () => { onQueueEvent(); pullGate(); },
     // Answers as the app « ledge » once the gate holds its token (#162); mission control otherwise.
     gate: { appToken: () => gate.appToken(), answersPath: join(paths().dir, 'openrig', 'answers.jsonl') } });
   /** « À toi »: OpenRig followed from the first front (desktop, TUI or phone) that asks; each change goes to all of them, and moves the goals. */
@@ -461,8 +462,8 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
   const archivePath = join(openrigDir, 'board-archive.json');
   let archiveAfterMs = readArchiveAfter(archivePath);
   const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: seat => restingWithWork(store.all(), seat), denied: seat => deniedOf(store.all(), id => opts.history?.items(id) ?? [], seat), archiveAfter: () => archiveAfterMs });
-  const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id) });
-  const infra = opts.infra ?? createInfra({ state: () => openrig.state(), http: fetchHttpIn(2000), env: agentEnv, ...(opts.home ? { home: opts.home } : {}) });
+  const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge, platform), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id) });
+  const infra = opts.infra ?? createInfra({ state: () => openrig.state(), http: fetchHttpIn(2000), env: agentEnv, platform, ...(opts.home ? { home: opts.home } : {}) });
   const boardWatch = opts.boardWatch ?? createBoardWatch({ path: join(openrigDir, 'board-notices.json') });
   const GATE_STATUS_MS = 30_000, GATE_SETTLE_MS = opts.gateSettleMs ?? 5_000, GATE_SETTLE_WINDOW_MS = 90_000;
   let gateRead: { at: number; status: Promise<GateStatus> } | undefined;
@@ -2008,7 +2009,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       case 'openrig.infra': return reply({ type: 'openrig.infraState', requestId: msg.requestId, ...await infra.read().then(read => ({ infra: read }), () => ({ error: 'failed' })) });
       case 'openrig.log': return reply({ type: 'openrig.logText', requestId: msg.requestId, ...await infra.log().catch(() => ({ error: 'failed' })) });
       case 'openrig.gate.setup': {
-        const r = await gate.setup(msg.step);
+        const r = await gate.setup(msg.step).finally(() => infra.forget());
         gateChanged();
         await gateStatus(true);
         pushBoard();
@@ -2017,7 +2018,8 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       case 'openrig.goal.send': { const r = await goals.send(msg.goalId, msg.text, msg.folder); pushGoals(); return reply({ type: 'openrig.goal.sent', requestId: msg.requestId, goalId: msg.goalId, ...r }); }
       case 'openrig.goal.reply': { const r = await goals.reply(msg.goalId, msg.replyId, msg.text); pushGoals(); return reply({ type: 'openrig.goal.replied', requestId: msg.requestId, goalId: msg.goalId, replyId: msg.replyId, ...r }); }
       case 'openrig.act': {
-        const done = await openrig.act(msg.action, { noPaths: msg.noPaths === true });
+        const done = await openrig.act(msg.action, { noPaths: msg.noPaths === true })
+          .finally(() => { if (msg.action.kind.startsWith('daemon.')) infra.forget(); });
         // Starting, stopping or restarting OpenRig's daemon changes what the gate can reach: the board says it soon, not in 30 s.
         if (msg.action.kind.startsWith('daemon.')) { gateChanged(); pushBoard(); }
         reply({ type: 'openrig.done', requestId: msg.requestId, ...done });

@@ -12,7 +12,8 @@ export type Tone = 'ok' | 'warn' | 'bad' | 'quiet';
 export interface InfraInput {
   state: OpenRigState | null;
   /** A start or a restart is under way: `state` still says stopped, and the screen does not. */ starting?: boolean;
-  /** The machine's last reading, kept beside an error. */ infra: OpenRigInfra | null;
+  /** OpenRig started a moment ago: a board that has not reached it yet is on its way, not unreadable. */ settling?: boolean;
+  /** The machine's last reading, kept beside an error; null while the only one is from before OpenRig's last start. */ infra: OpenRigInfra | null;
   /** The board when it is fresh; null when it is not (`stale`), so that nothing old is counted as current. */ board: BoardView | null;
   error?: 'offline' | 'outdated' | 'failed';
   /** The reading was left by an earlier visit, and no answer has come since. */ old?: boolean;
@@ -22,14 +23,20 @@ const CARDS: readonly CardId[] = ['supervision', 'daemon', 'coordinator', 'gatew
 const OFFLINE: readonly CardId[] = ['daemon', 'supervision', 'coordinator', 'machines'];
 const OUTDATED: readonly CardId[] = ['daemon', 'coordinator', 'machines'];
 
-/** OpenRig is known to be down on this machine. */
-export const isStopped = (state: OpenRigState | null): boolean => state !== null && state.installed && daemonDown(state.daemon.state);
+/** Whether the reading saw OpenRig's daemon: its process, or its answer. */
+export const sawDaemon = (infra: OpenRigInfra | null): boolean => infra?.supervision?.pid !== undefined || infra?.daemon !== undefined;
+
+/** OpenRig is known to be down on this machine. `stale` (`rig status` found its record of a process that is gone) is not when the
+ *  machine sees a daemon run all the same, started by hand after a crash: that is not knowing. */
+export const isStopped = ({ state, infra }: Pick<InfraInput, 'state' | 'infra'>): boolean =>
+  state !== null && state.installed && daemonDown(state.daemon.state) && !(state.daemon.state === 'stale' && sawDaemon(infra));
 
 /** What the reading still says: nothing from before a daemon that cannot answer it, and once OpenRig is stopped neither its process nor
  *  what only it knows (daemon, health, usage), however old the reading is. */
-export function readingOf({ state, infra, error }: InfraInput): OpenRigInfra | null {
+export function readingOf(i: InfraInput): OpenRigInfra | null {
+  const { infra, error } = i;
   if (!infra || error === 'outdated') return null;
-  if (!isStopped(state)) return infra;
+  if (!isStopped(i)) return infra;
   const { daemon: _d, health: _h, usage: _u, supervision, ...rest } = infra;
   return { ...rest, ...(supervision ? { supervision: { kind: 'none', unitInstalled: supervision.unitInstalled } } : {}) };
 }
@@ -44,7 +51,7 @@ export const wakeCards = (board: BoardView): BoardCard[] =>
 
 /** null: not known. A board read in part cannot say there is none. */
 export function healthCounts(i: InfraInput): { stuck: number | null; wakes: number | null; stalled: number | null } {
-  if (isStopped(i.state)) return { stuck: null, wakes: null, stalled: null };
+  if (isStopped(i)) return { stuck: null, wakes: null, stalled: null };
   const { board } = i;
   const count = (cards: (b: BoardView) => BoardCard[]): number | null => {
     if (!board) return null;
@@ -91,7 +98,7 @@ export function tonesOf(i: InfraInput): Record<CardId, Tone> {
   const { state, error } = i;
   const quiet = Object.fromEntries(CARDS.map(c => [c, 'quiet'])) as Record<CardId, Tone>;
   if (error === 'offline' || state?.installed === false) return quiet;
-  const infra = readingOf(i), stopped = isStopped(state);
+  const infra = readingOf(i), stopped = isStopped(i);
   // From the reading: `ok` only when it succeeded and read the part whole.
   const read = (part: CardId, tone: Tone): Tone => (tone === 'ok' && (error === 'failed' || i.old === true || partFailed(infra, part)) ? 'quiet' : tone);
   const tmux = infra?.tmux;
@@ -117,7 +124,7 @@ export function orderOf(t: Record<CardId, Tone>, stopped: boolean): CardId[] {
 
 /** The cards on screen: offline, those whose last reading still helps; with an older Ledge, those it can fill. */
 export const cardsOf = (i: InfraInput): readonly CardId[] =>
-  i.error === 'offline' ? OFFLINE : i.error === 'outdated' ? OUTDATED : orderOf(tonesOf(i), isStopped(i.state));
+  i.error === 'offline' ? OFFLINE : i.error === 'outdated' ? OUTDATED : orderOf(tonesOf(i), isStopped(i));
 
 /** « N points à régler », among the cards on screen: a stopped OpenRig and the health remarks have their own words. */
 export function pointsOf(i: InfraInput): number {
@@ -129,7 +136,7 @@ export function pointsOf(i: InfraInput): number {
 export function dotOf(i: InfraInput): 'off' | 'bad' | 'warn' | null {
   const tones = tonesOf(i), drawn = cardsOf(i);
   if (tones.supervision === 'bad') return 'bad';
-  if (i.error !== 'offline' && isStopped(i.state) && !i.starting) return 'off';
+  if (i.error !== 'offline' && isStopped(i) && !i.starting) return 'off';
   return (['gateway', 'health'] as const).some(c => drawn.includes(c) && tones[c] === 'warn') ? 'warn' : null;
 }
 
@@ -144,13 +151,15 @@ const nodeVersionOf = (v: string | undefined): string | undefined => /^v?(\d{1,3
 
 /** « Copier le rapport »: built only from facts named here (versions, states, counts, detector ids, times), so that no path, token,
  *  name, title, message or summary can reach it. What was not read reads unknown. */
-export function reportText(i: InfraInput & { ledge: string }, t: ReportCopy): string {
+export function reportText(i: InfraInput & { ledge: string; /** The daemon's `process.platform`, when it says it. */ platform?: string }, t: ReportCopy): string {
   const { state, error, board } = i;
-  const infra = readingOf(i), stopped = isStopped(state), absent = state?.installed === false;
+  const infra = readingOf(i), stopped = isStopped(i), absent = state?.installed === false;
   const up = !absent && state?.daemon.state === 'running';
   const sup = infra?.supervision, inLedge = infra?.tmux?.inLedge;
   const systemd = sup && (sup.unitInstalled || sup.kind === 'unit' || sup.kind === 'scope') ? t.systemd : null;
-  const system = (infra?.system && Object.hasOwn(t.systems, infra.system) ? t.systems[infra.system] : undefined) ?? t.unknown;
+  // Where OpenRig is absent nothing is read, which on Windows without WSL is always: its daemon's platform says enough.
+  const named = infra?.system ?? (i.platform === 'win32' ? 'windows' : undefined);
+  const system = (named && Object.hasOwn(t.systems, named) ? t.systems[named] : undefined) ?? t.unknown;
 
   const process = i.starting ? t.coordinator.starting
     : stopped ? t.stopped

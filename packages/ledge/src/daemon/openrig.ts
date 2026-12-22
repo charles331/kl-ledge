@@ -126,8 +126,11 @@ const byVersionDesc = (a: string, b: string): number => {
  * Where `rig` is: on the PATH, else where a Node version manager put it. npm installs OpenRig with the Node that runs it,
  * and nvm (bash or fish) puts that Node on the PATH of interactive shells only: neither the daemon nor a login shell has it.
  * `rig` starts with `#!/usr/bin/env node`, so it runs with its folder first on the PATH, which holds the right Node.
+ * None on native Windows: Ledge drives OpenRig through tmux, systemd and /proc, so OpenRig reads as not installed there, even beside
+ * the `rig` script npm would leave on the PATH, which Windows cannot start.
  */
-export function findRig(env: NodeJS.ProcessEnv, exists: (p: string) => boolean = existsSync, list: (dir: string) => string[] = dir => { try { return readdirSync(dir); } catch { return []; } }): string | null {
+export function findRig(env: NodeJS.ProcessEnv, exists: (p: string) => boolean = existsSync, list: (dir: string) => string[] = dir => { try { return readdirSync(dir); } catch { return []; } }, platform: NodeJS.Platform = process.platform): string | null {
+  if (platform === 'win32') return null;
   for (const dir of (env.PATH ?? '').split(delimiter)) if (dir && exists(join(dir, 'rig'))) return dir;
   const home = env.HOME ?? homedir();
   const managed = (root: string, sub: string) => list(root).filter(v => /^v?\d/.test(v)).sort(byVersionDesc).map(v => join(root, v, sub));
@@ -152,8 +155,8 @@ export function rigEnv(base: NodeJS.ProcessEnv, dir: string): NodeJS.ProcessEnv 
 // eslint-disable-next-line no-control-regex
 export const stripAnsi = (s: string): string => s.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b\[[0-?]*[ -/]*[@-~]|\u001b[@-Z\\-_]/g, '');
 
-export const execRun = (env: () => Promise<NodeJS.ProcessEnv>): RigRun => async (args, timeoutMs) => {
-  const base = await env(), dir = findRig(base);
+export const execRun = (env: () => Promise<NodeJS.ProcessEnv>, platform?: NodeJS.Platform): RigRun => async (args, timeoutMs) => {
+  const base = await env(), dir = findRig(base, undefined, undefined, platform);
   if (!dir) return { code: null, stdout: '', stderr: 'rig: command not found' };
   return new Promise(res => {
     execFile(join(dir, 'rig'), args, { env: rigEnv(base, dir), timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -165,6 +168,7 @@ export const execRun = (env: () => Promise<NodeJS.ProcessEnv>): RigRun => async 
 
 export interface OpenRigDeps {
   run?: RigRun; env?: () => Promise<NodeJS.ProcessEnv>; now?: () => number;
+  /** The daemon's platform, for tests: no `rig` on `win32` (`findRig`). */ platform?: NodeJS.Platform;
   /** Where Ledge writes the specs it composes (`~/.ledge/rigs`), one folder per rig. */ rigsDir?: string;
   /** The person's home, for a `~` in a launch's folder. */ home?: string;
   /** Files, for tests. */ fs?: { read(p: string): Promise<string>; exists(p: string): boolean; copyDir(from: string, to: string): Promise<void>; write(p: string, text: string): Promise<void> };
@@ -361,7 +365,7 @@ export function rewriteDuplicate(yaml: string, name: string, originalDir: string
 type ConfigValue = { value?: string; unknown?: boolean };
 
 export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
-  const run = deps.run ?? execRun(deps.env ?? (async () => process.env));
+  const run = deps.run ?? execRun(deps.env ?? (async () => process.env), deps.platform);
   const files = deps.fs ?? realFs;
   const home = deps.home ?? homedir();
   const rigsDir = deps.rigsDir ?? join(home, '.ledge', 'rigs');
@@ -378,7 +382,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   const daemon: DaemonControl = deps.daemon ?? (deps.run
     ? { start: flags => run(['daemon', 'start', ...flags], ACTION_MS.start!), stop: () => run(['daemon', 'stop'], ACTION_MS.stop!) }
     : createDaemonControl({
-      env: deps.env ?? (async () => process.env), findRig, home, openrigHome, flagsFile: deps.flagsFile ?? openrigFiles().flags, restoredFile: openrigFiles().restored,
+      env: deps.env ?? (async () => process.env), findRig: env => findRig(env, undefined, undefined, deps.platform), home, openrigHome, flagsFile: deps.flagsFile ?? openrigFiles().flags, restoredFile: openrigFiles().restored,
       running: async () => { const r = await run(['status', '--json'], STATUS_MS); return obj(obj(parse(r.stdout)).daemon).state === 'running'; }
     }));
   let version: string | undefined, versionAt = 0, last: { at: number; state: OpenRigState } | undefined;

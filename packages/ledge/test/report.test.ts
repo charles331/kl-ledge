@@ -38,7 +38,8 @@ describe('what a report carries (no secret, no home)', () => {
     expect(systemKind('6.6.114.1-microsoft-standard-WSL2', 'Linux')).toBe('wsl2');
     expect(systemKind('6.8.0-generic', 'Linux')).toBe('linux');
     expect(systemKind('25.0.0', 'Darwin')).toBe('macos');
-    expect(systemKind('10.0.26100', 'Windows_NT')).toBe('other');
+    expect(systemKind('10.0.26100', 'Windows_NT')).toBe('windows');
+    expect(systemKind('14.1', 'FreeBSD')).toBe('other');
   });
   it('the body: the sections written, the items kept, the excerpt fenced, who reported it', () => {
     const b = issueBody({ happened: 'Ça plante', expected: 'Que ça marche', repro: '  ' }, [{ key: 'daemon', value: '0.61.0' }, { key: 'tool', value: 'claude' }], 'x ``` y', 'Otto');

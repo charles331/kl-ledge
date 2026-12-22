@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { OpenRigInfraSchema, type OpenRigState } from '@ledge/protocol';
+import { OpenRigInfraSchema, type OpenRigState, type RigSeat } from '@ledge/protocol';
 import { createInfra, healthOf, supervisionOf, usageOf } from '../src/daemon/openrigInfra.js';
 import type { Exec, ExecResult } from '../src/daemon/openrigService.js';
 
@@ -28,18 +28,27 @@ describe('supervisionOf', () => {
   });
 });
 
+/** What OpenRig answers in `unknown`: every seat it ever knew without a measure, stopped, archived and removed ones included. */
+const UNMEASURED = ['ux@dev', 'qa@dev', 'lead@old', 'dev-back@3f2b9c1e-7a54-4c0d-9e61-0b8d2f6a1c77'].map(seatSession => ({ seatSession, reason: 'no_fresh_samples' }));
+
 describe('usageOf', () => {
   const seat = (seatSession: string, tokensPerHour: number, tokensDelta: number) => ({ seatSession, tokensPerHour, tokensDelta });
   it('usage ranks by tokens, not by tokens per hour', () => {
-    expect(usageOf({ windowHours: 24, ranked: [seat('a@r', 900, 10), seat('b@r', 5, 100), seat('c@r', 0, 0)], unknown: [{ seatSession: 'd@r', reason: 'no_fresh_samples' }] }))
-      .toEqual({ hours: 24, seats: [{ seat: 'b@r', tokens: 100 }, { seat: 'a@r', tokens: 10 }], unknown: 1 });
+    expect(usageOf({ windowHours: 24, ranked: [seat('a@r', 900, 10), seat('b@r', 5, 100), seat('c@r', 0, 0)], unknown: [] }, new Set()))
+      .toEqual({ hours: 24, seats: [{ seat: 'b@r', tokens: 100 }, { seat: 'a@r', tokens: 10 }], unknown: 0 });
+  });
+  it('counts without a measure the running seats that are not ranked, OpenRig naming them or not; a ranked one stays, running or not', () => {
+    const raw = { windowHours: 24, ranked: [seat('gone@old', 5, 100)], unknown: [...UNMEASURED, null, { seatSession: 7 }] };
+    expect(usageOf(raw, new Set(['ux@dev', 'lead@dev']))).toEqual({ hours: 24, seats: [{ seat: 'gone@old', tokens: 100 }], unknown: 2 });
+    expect(usageOf({ windowHours: 24, ranked: [seat('ux@dev', 0, 0)], unknown: [] }, new Set(['ux@dev', 'never-sampled@dev']))).toEqual({ hours: 24, seats: [], unknown: 1 });
+    expect(usageOf(raw, new Set())).toMatchObject({ unknown: 0 });
   });
   it('keeps five seats', () => {
-    expect(usageOf({ windowHours: 24, ranked: [1, 2, 3, 4, 5, 6, 7].map(n => seat(`s${n}@r`, n, n)), unknown: [] })?.seats.map(s => s.tokens)).toEqual([7, 6, 5, 4, 3]);
+    expect(usageOf({ windowHours: 24, ranked: [1, 2, 3, 4, 5, 6, 7].map(n => seat(`s${n}@r`, n, n)), unknown: [] }, new Set())?.seats.map(s => s.tokens)).toEqual([7, 6, 5, 4, 3]);
   });
   it.each([undefined, 'no', {}, { windowHours: 24, ranked: {}, unknown: [] }, { windowHours: 24, ranked: [] }, { windowHours: 'x', ranked: [], unknown: [] },
     { windowHours: 24, ranked: [{ seatSession: 'a@r', tokensDelta: 'many' }], unknown: [] }, { windowHours: 24, ranked: [null], unknown: [] }])(
-    'is null for %j', raw => { expect(usageOf(raw)).toBeNull(); });
+    'is null for %j', raw => { expect(usageOf(raw, new Set())).toBeNull(); });
 });
 
 /** A record as OpenRig's `/api/health` lists it (health-detectors.js `record`). */
@@ -74,9 +83,14 @@ describe('healthOf', () => {
   });
 });
 
+const node = (session: string, o: Partial<RigSeat> = {}): RigSeat => ({
+  logicalId: session.replace('@', '.'), session, runtime: 'claude-code', model: null, sessionStatus: 'running', lifecycleState: 'running', activity: 'idle', stopped: false, work: 0, ...o
+});
+/** `lead` and `ux` run; `qa` was stopped, which its session's last status may not say. */
 const running: OpenRigState = {
   installed: true, daemon: { state: 'running', pid: 42, port: 7500 }, kernel: { state: 'ready' },
-  rigs: [{ id: 'r1', name: 'dev', status: 'running', lifecycleState: 'running', seats: 1, running: 1, attention: 0, uptime: null, snapshot: null, nodes: [] }], at: 'now'
+  rigs: [{ id: 'r1', name: 'dev', status: 'running', lifecycleState: 'running', seats: 4, running: 2, attention: 0, uptime: null, snapshot: null,
+    nodes: [node('lead@dev'), node('ux@dev'), node('qa@dev', { stopped: true }), node('old@dev', { sessionStatus: 'exited' })] }], at: 'now'
 };
 const stopped: OpenRigState = { installed: true, daemon: { state: 'stopped' }, kernel: { state: 'stopped' }, rigs: [], at: 'now' };
 
@@ -85,12 +99,12 @@ const ok = (json: unknown): Answer => ({ status: 200, json });
 
 function fake(o: {
   state?: OpenRigState; answers?: Record<string, Answer | 'throw'>; pids?: string[]; cgroup?: (pid: string) => Promise<string>;
-  exe?: string; tmux?: ExecResult; clock?: { t: number };
+  exe?: string; tmux?: ExecResult; clock?: { t: number }; platform?: NodeJS.Platform; openrigHome?: string; http?: () => Promise<void>;
 } = {}) {
   const urls: string[] = [], runs: { file: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
   const answers: Record<string, Answer | 'throw'> = {
     '/healthz': ok(healthz), '/api/health?limit=200': ok(list()),
-    '/api/telemetry/usage/top?window_hours=24': ok({ windowHours: 24, ranked: [], unknown: [] }), ...o.answers
+    '/api/telemetry/usage/top?window_hours=24': ok({ windowHours: 24, ranked: [], unknown: [...UNMEASURED, { seatSession: 'old@dev', reason: 'no_fresh_samples' }] }), ...o.answers
   };
   const exec: Exec = async (file, args, opts) => {
     runs.push({ file, args, env: opts.env });
@@ -99,15 +113,17 @@ function fake(o: {
   };
   const clock = o.clock ?? { t: Date.parse('2026-12-22T10:00:00Z') };
   const infra = createInfra({
+    platform: o.platform ?? 'linux',
     state: async () => o.state ?? running,
     http: async (_method, url) => {
       urls.push(url);
+      await o.http?.();
       const a = answers[url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '')] ?? { status: 404, json: undefined };
       if (a === 'throw') throw new Error('boom');
       return a;
     },
     env: async () => ({ PATH: '/usr/bin', TMUX: '/tmp/ledge,1,0', HOME: '/nowhere' }),
-    home: '/nowhere', openrigHome: '/nowhere/.openrig', unitPath: '/nowhere/openrig-daemon.service',
+    home: '/nowhere', openrigHome: o.openrigHome ?? '/nowhere/.openrig', unitPath: '/nowhere/openrig-daemon.service',
     now: () => clock.t, system: () => 'wsl2',
     daemonPids: async () => o.pids ?? ['42'],
     cgroup: o.cgroup ?? (async pid => cg(pid === '900' ? 'openrig-tmux-1.scope' : 'openrig-daemon.service')),
@@ -131,13 +147,19 @@ describe('createInfra', () => {
       daemon: { state: 'ready', lagMs: 10.5, node: 'v24.15.0' },
       tmux: { state: 'ok', sessions: 2, inLedge: false },
       health: { findings: [], stuckOpen: 2 },
-      usage: { hours: 24, seats: [], unknown: 0 },
+      usage: { hours: 24, seats: [], unknown: 2 },
       failed: []
     });
     expect(f.urls[0]).toBe('http://127.0.0.1:7500/healthz');
     const tmux = f.runs.find(r => r.file === 'tmux')!;
     expect(tmux.args).toEqual(['-S', '/tmp/tmux-1000/default', 'list-sessions', '-F', '#{pid} #{session_name}']);
     expect(tmux.env.TMUX).toBeUndefined();
+  });
+
+  it('gives no count of seats without a measure when the running ones are not known, and the usage still reads', async () => {
+    const got = await fake({ state: { ...running, rigs: running.rigs.map(r => ({ ...r, nodes: [] })) } }).infra.read();
+    expect(got.usage).toEqual({ hours: 24, seats: [], unknown: 0 });
+    expect(got.failed).toEqual([]);
   });
 
   it('503 starting gives daemon.state starting and health absent', async () => {
@@ -190,6 +212,14 @@ describe('createInfra', () => {
     }
   });
 
+  it('native Windows: only the system is said, nothing is run, read or called, and no part is told failed or fine', async () => {
+    const cgroups: string[] = [];
+    const f = fake({ platform: 'win32', state: { ...stopped, installed: false, daemon: { state: 'unknown' } }, cgroup: async pid => { cgroups.push(pid); return ''; } });
+    const got = await f.infra.read();
+    expect(got).toEqual({ at: '2026-12-22T10:00:00.000Z', system: 'wsl2', failed: [] });
+    expect([f.runs, f.urls, cgroups]).toEqual([[], [], []]);
+  });
+
   it('two reads within 10 s ask once', async () => {
     const f = fake();
     const [a, b] = await Promise.all([f.infra.read(), f.infra.read()]);
@@ -202,6 +232,51 @@ describe('createInfra', () => {
     expect(f.urls).toHaveLength(6);
     // The Node version of one process is asked once.
     expect(f.runs.filter(r => r.args[0] === '--version')).toEqual([expect.objectContaining({ file: '/opt/node/bin/node' })]);
+  });
+
+  it('forget: the kept reading is read again, and one under way is neither shared nor kept', async () => {
+    const f = fake();
+    const before = await f.infra.read();
+    f.infra.forget();
+    const after = await f.infra.read();
+    expect(after).not.toBe(before);
+    expect(f.urls).toHaveLength(6);
+
+    const holds: Array<() => void> = [];
+    let hold = true;
+    const g = fake({ http: () => (hold ? new Promise<void>(r => { holds.push(r); }) : Promise.resolve()) });
+    const early = g.infra.read();
+    await vi.waitFor(() => expect(holds).toHaveLength(3));
+    g.infra.forget();
+    hold = false;
+    const late = g.infra.read();
+    expect(late).not.toBe(early);
+    const kept = await late;
+    holds.forEach(r => r());
+    await early;
+    expect(await g.infra.read()).toBe(kept);
+  });
+
+  describe('the seats\' tmux server while OpenRig does not name it', () => {
+    const homes: string[] = [];
+    afterEach(() => { for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true }); });
+    const args = async (record: string | undefined, over: Parameters<typeof fake>[0] = { state: stopped, pids: [] }) => {
+      const openrigHome = mkdtempSync(join(tmpdir(), 'ledge-openrig-'));
+      homes.push(openrigHome);
+      if (record !== undefined) writeFileSync(join(openrigHome, 'tmux-server.json'), record);
+      const f = fake({ ...over, openrigHome });
+      expect((await f.infra.read()).tmux?.state).toBe('ok');
+      return f.runs.find(r => r.file === 'tmux')!.args.slice(0, -3);
+    };
+    it('is the one OpenRig recorded: stopped, or silent', async () => {
+      const record = JSON.stringify({ version: 1, mode: 'inherit', socketPath: '/run/rig/seats' });
+      expect(await args(record)).toEqual(['-S', '/run/rig/seats']);
+      expect(await args(record, { answers: { '/healthz': 'throw' } })).toEqual(['-S', '/run/rig/seats']);
+      // What the running OpenRig says comes first.
+      expect(await args(record, {})).toEqual(['-S', '/tmp/tmux-1000/default']);
+    });
+    it.each([undefined, '', 'not json', 'null', '[]', '{}', '{"socketPath":7}', '{"socketPath":"seats"}', '{"socketPath":"/run/a\\nb"}', `{"socketPath":"/${'x'.repeat(5000)}"}`])(
+      'is the default one for a record that names none: %#', async record => { expect(await args(record)).toEqual([]); });
   });
 
   it('runs no other program than a node for the version', async () => {
@@ -327,15 +402,16 @@ describe('log', () => {
   });
 
   it.each([
-    '"Bearer', '"authorization":"Bearer', 'n:Bearer', 'bearer', 'basic', 'Token', 'TOKEN', '=token', 'zation": "Bearer', 'x y: Bearer'
+    '"Bearer', '"authorization":"Bearer', 'n:Bearer', 'bearer', 'basic', 'Token', 'TOKEN', '=token', 'zation": "Bearer', 'x y: Bearer', 'ken =', 'token :'
   ])('shows no token after the cut line\'s « %s »', async seen => {
     expect(await textOf(cutAt('head', `${seen} SECRETTAIL`))).not.toContain('SECRETTAIL');
   });
 
   it('hides what a run too long to search was announcing', async () => {
-    for (const word of ['"Bearer', ':token', 'password=', '"x-api-key":']) {
+    for (const word of ['"Bearer', ':token', 'password=', '"x-api-key":', 'private_key:', 'credentials:']) {
       expect(await textOf(`a ${'x'.repeat(3000)}${word} SECRETTAIL b`)).toBe('a … … b');
     }
+    expect(await textOf(`a ${'x'.repeat(3000)}token = SECRETTAIL b`)).toBe('a … … … b');
   });
 
   it.each([
@@ -348,6 +424,30 @@ describe('log', () => {
     expect(got).toContain('[redacted]');
   });
 
+  // Built by pieces: a scanner would take a whole one for a leak.
+  const VALUE = ['SECRET', '1234567890', 'abcdef'].join('');
+  it.each([
+    ['token = ', ''], ['password = ', ''], ['token : ', ''], ['token = "', '"'], ['token "', '"'], ["secret '", "'"], ['secret "', ' SECRET two words"'], [String.raw`token \"`, String.raw`\"`],
+    ['Bearer: ', ''], ['Bearer = ', ''], ['private_key: ', ''], ['privateKey="', '"'], ['credentials: ', ''], ['"credential":"', '"'], ['token = Bearer ', ''],
+    ['https://host/v1?key=', '&alt=json'], ['https://host/v1?alt=json&key=', ''],
+    ['x' + 'oxb-', ''], ['s' + 'k-', ''], ['s' + 'k-proj-', '_x-y'], ['n' + 'pm_', ''], ['A' + 'KIA', ''], ['ey' + 'JhbGciOi', '.' + 'eyJzdWIiSECRET.SECRET_x-y'],
+    // Glued to what a colour or an escaped newline left before it.
+    ['loading\x1b[1m' + 's' + 'k-proj-', ''], ['loading\x1b[1m' + 'x' + 'oxp-', ''], [String.raw`x\n` + 's' + 'k-', '']
+  ])('masks the value in %s…%s', async (before, after) => {
+    const value = before.endsWith('KIA') ? VALUE.toUpperCase() : VALUE;
+    const got = await textOf(`a ${before}${value}${after} end`);
+    expect(got).not.toMatch(/SECRET|1234567890/);
+    expect(got).toContain('[redacted]');
+    expect(got.startsWith('a ') || got.startsWith('loading')).toBe(true);
+    expect(got.endsWith(' end')).toBe(true);
+  });
+
+  it('what an earlier rule hides stays hidden when the forms meet', async () => {
+    for (const line of ['token: Bearer SECRET1', 'Authorization: Bearer\nSECRET1', 'password=my-token SECRET1', 'client_secret=https://u:a,SECRET1@host', 'token =VAL,SECRET1']) {
+      expect(await textOf(line)).not.toContain('SECRET');
+    }
+  });
+
   it('keeps the key and what follows the value', async () => {
     expect(await textOf("{ token: 'abc', port: 1 }\nnext")).toBe("{ token: '[redacted]', port: 1 }\nnext");
     expect(await textOf('GITHUB_TOKEN=abc done')).toBe('GITHUB_TOKEN=[redacted] done');
@@ -356,12 +456,12 @@ describe('log', () => {
   });
 
   it('leaves counts and ordinary words readable', async () => {
-    const lines = 'tokens: 1200\ntokensDelta: 5\nmax_tokens=300\n"tokens": 7\nsecrets: 2\ncookies: 3\nthe api key is missing';
+    const lines = 'tokens: 1200\ntokensDelta: 5\nmax_tokens=300\n"tokens": 7\nsecrets: 2\ncookies: 3\nthe api key is missing\nthe secret is out\nnpm_config_registry\nrun task-2026-12-22-openrig-screens\nrisk-assessment-of-everything\nUnexpected token \'<\' in JSON\nmonkey=1 ?keys=2\nno credentials here';
     expect(await textOf(lines)).toBe(lines);
   });
 
   it('cleans the worst shapes known in good time', async () => {
-    for (const unit of ['x', `a@${'a'.repeat(1990)} `, 'token: ', 'cookie ']) {
+    for (const unit of ['x', `a@${'a'.repeat(490)} `, `${'eyJ'.repeat(160)} `, 'token: ', 'token ', 'token=token ', 'token   ', 'token "', 'cookie ', `${'sk-'.repeat(160)} `, '?key=']) {
       const t = Date.now();
       await textOf(unit.repeat(Math.ceil((300 * 1024) / unit.length)));
       expect(Date.now() - t).toBeLessThan(5000);
@@ -394,7 +494,8 @@ describe('log', () => {
   });
 
   it('leaves out an unbroken run too long to be searched for secrets in good time', async () => {
-    expect(await textOf(`before ${'x'.repeat(3000)} after`)).toBe('before … after');
+    expect(await textOf(`before ${'x'.repeat(501)} after`)).toBe('before … after');
+    expect(await textOf(`before ${'x'.repeat(500)} after`)).toBe(`before ${'x'.repeat(500)} after`);
   });
 
   it('reads the end only: a line cut at its start is dropped, unless it is the only one', async () => {

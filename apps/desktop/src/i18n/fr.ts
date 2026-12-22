@@ -1969,7 +1969,7 @@ export const fr = {
           lines: {
             unknown: 'inconnu',
             versions: (ledge: string, openrig: string, node: string) => `Ledge ${ledge} · OpenRig ${openrig} · Node ${node}`, notInstalled: 'pas installé',
-            machine: (what: string) => `Machine : ${what}`, systemd: 'systemd utilisateur', systems: { wsl2: 'WSL2', linux: 'Linux', macos: 'macOS' } as Record<string, string>,
+            machine: (what: string) => `Machine : ${what}`, systemd: 'systemd utilisateur', systems: { wsl2: 'WSL2', linux: 'Linux', macos: 'macOS', windows: 'Windows' } as Record<string, string>,
             supervision: (what: string) => `Supervision : ${what}`, stopped: 'OpenRig arrêté', session: 'hors de son service', inLedge: ' (dépend de Ledge)', notFound: 'processus non trouvé',
             tmuxInLedge: 'tmux des sièges : dépend de Ledge', tmuxUnknown: 'tmux des sièges : inconnu',
             front: (coordinator: string, gateway: string) => `Coordinateur : ${coordinator} · Passerelle : ${gateway}`,

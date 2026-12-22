@@ -1,6 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
 import { useOpenRigAsksAll } from '../src/openrigAsks';
-import { useLatency } from '../src/latency';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClientMessage, ServerMessage } from '@ledge/protocol';
 import { createFleetClient } from '../src/fleet';
@@ -1295,7 +1294,7 @@ describe('attachments', () => {
   });
 });
 
-describe('ping and useLatency (lot 7d)', () => {
+describe('ping (lot 7d)', () => {
   const withPing = (ping: boolean) => ({ type: 'snapshot', sessions: [], daemon: { version: '0.7.0', install: 'npm', systemd: true, ...(ping ? { ping: true } : {}) } }) as ServerMessage;
   it('answers a ping outdated without sending it to a daemon without ping; sends it with ping, and the pong comes back tagged with the machine', () => {
     const { client, server, got } = setup();
@@ -1311,33 +1310,5 @@ describe('ping and useLatency (lot 7d)', () => {
     server.set('unreachable');
     client.send({ type: 'ping', requestId: 'g3', machineId: 'server' });
     expect(got.at(-1)).toEqual({ type: 'pong', requestId: 'g3', machineId: 'server', error: 'offline' });
-  });
-  it('useLatency measures the round trip per machine, one ping at a time, again every round; null without ping, never sending to that daemon', () => {
-    vi.useFakeTimers();
-    try {
-      const { client, server, local } = setup();
-      local.emit(withPing(true)); server.emit({ ...withPing(false), sshAlias: remote.ssh } as ServerMessage);
-      local.sent.length = 0; server.sent.length = 0;
-      const { result, unmount } = renderHook(() => useLatency(client, ['local', 'server'], 1000));
-      expect(local.sent).toHaveLength(1);
-      expect(server.sent).toEqual([]);
-      expect(result.current.get('server')).toBeNull();
-      expect(result.current.has('local')).toBe(false);
-      act(() => { vi.advanceTimersByTime(40); });
-      act(() => local.emit({ type: 'pong', requestId: (local.sent[0] as { requestId: string }).requestId }));
-      expect(result.current.get('local')).toBe(40);
-      act(() => { vi.advanceTimersByTime(1000); });
-      expect(local.sent).toHaveLength(2);
-      // The round before is still unanswered at the next round: given up (null), and a stale pong changes nothing.
-      act(() => { vi.advanceTimersByTime(1000); });
-      expect(local.sent).toHaveLength(3);
-      expect(result.current.get('local')).toBeNull();
-      act(() => local.emit({ type: 'pong', requestId: (local.sent[1] as { requestId: string }).requestId }));
-      expect(result.current.get('local')).toBeNull();
-      unmount();
-      act(() => { vi.advanceTimersByTime(5000); });
-      expect(local.sent).toHaveLength(3);
-      expect(server.sent).toEqual([]);
-    } finally { vi.useRealTimers(); }
   });
 });

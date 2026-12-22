@@ -118,7 +118,7 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
 
   const at = read.infra?.at ?? state?.at;
   const bar = error === 'offline' ? { title: c.offlineTitle(label), text: at ? c.offlineRead(when(at)) : c.offlineUnread, retry: true }
-    : error === 'failed' ? { title: c.failedTitle(label), text: read.infra ? c.failedRead(when(read.infra.at)) : c.failedUnread, retry: true }
+    : error === 'failed' ? { title: c.failedTitle(label), text: input.infra ? c.failedRead(when(input.infra.at)) : c.failedUnread, retry: true }
     : error === 'outdated' ? { title: c.outdatedTitle(label), text: c.outdatedText, retry: false }
     : old && read.infra ? { title: '', text: c.oldRead(when(read.infra.at)), retry: false } : null;
   const drawn = cardsOf(input);
@@ -146,13 +146,13 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
         {points > 0 && <span className="ide-orp-mut">{c.points(points)}</span>}
         {shown && <>
           <span className="ide-orp-sp" />
-          <button type="button" className="ide-orp-btn" disabled={error === 'offline' || error === 'outdated'} onClick={e => setDialog({ kind: 'log', machine, doc: e.currentTarget.ownerDocument })}>{c.journal.title}</button>
+          <button type="button" className="ide-orp-btn" onClick={e => setDialog({ kind: 'log', machine, doc: e.currentTarget.ownerDocument })}>{c.journal.title}</button>
           <button type="button" className="ide-orp-btn" onClick={e => setDialog({ kind: 'report', machine, doc: e.currentTarget.ownerDocument })}>{c.report.title}</button>
         </>}
       </div>
       <section className="ide-orp-body s-infrastructure" role="region" aria-label={page.sections.infrastructure}>{body()}</section>
-      {shown && dialog?.kind === 'log' && <LogDialog doc={dialog.doc} keepFocus={keepFocus} client={client} machine={machine} label={label} output={output} onClose={() => setDialog(null)} />}
-      {shown && dialog?.kind === 'report' && <ReportDialog doc={dialog.doc} keepFocus={keepFocus} text={reportText({ ...input, ledge: shown.version ?? '' }, { ...c.report.lines, when })} onClose={() => setDialog(null)} />}
+      {shown && dialog?.kind === 'log' && <LogDialog doc={dialog.doc} keepFocus={keepFocus} client={client} machine={machine} label={label} output={output} unreadable={error === 'offline' || error === 'outdated'} onClose={() => setDialog(null)} />}
+      {shown && dialog?.kind === 'report' && <ReportDialog doc={dialog.doc} keepFocus={keepFocus} text={reportText({ ...input, ledge: shown.version ?? '', platform: shown.daemon?.platform }, { ...c.report.lines, when })} onClose={() => setDialog(null)} />}
     </>
   );
 }

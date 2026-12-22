@@ -1,10 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useReducer, useRef } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
 import { useOpenRigActivity, type OpenRigView } from '@ledge/fleet/openrig';
 import type { OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import { longestGap, type useOpenRigInfra } from '@ledge/fleet/openrigInfra';
 import type { OpenRigDone, OpenRigInfra, OpenRigState } from '@ledge/protocol';
-import { isStopped, type InfraInput } from './model';
+import { isStopped, sawDaemon, type InfraInput } from './model';
 
 /** What the Infrastructure screen and the menu's dot judge, built the same way for both, so that the dot never says something else
  *  than the cards. */
@@ -31,11 +31,44 @@ const cameAt = new WeakMap<OpenRigInfra, number>();
  *  screen's, the time for its answer to come. */
 function isOld(infra: OpenRigInfra | null): boolean {
   if (!infra) return false;
-  const came = cameAt.get(infra);
-  if (came === undefined) { cameAt.set(infra, Date.now()); return false; }
-  return Date.now() - came > OLD_MS;
+  return Date.now() - cameOf(infra) > OLD_MS;
+}
+function cameOf(infra: OpenRigInfra): number {
+  const came = cameAt.get(infra) ?? Date.now();
+  cameAt.set(infra, came);
+  return came;
 }
 const OLD_MS = longestGap(MENU_POLL_MS) + SCREEN_POLL_MS;
+
+/** OpenRig's last start on each machine. `before`: the machine's clock when it was last known down (or its restart was asked), what was
+ *  then read of it included. `up`: the machine's clock in the first state that says it runs, and `seen`, when that state came, by this
+ *  computer's; both absent while it is down. */
+interface Start { before: number; up?: number; seen?: number }
+const starts = new WeakMap<DaemonClient, Map<string, Start>>();
+/** Notes what this state says of it. Called while drawing, by every view: the first to see a change notes it, the others find it noted. */
+function startOf(client: DaemonClient, machine: string, state: OpenRigState, infra: OpenRigInfra | null, restarting: boolean): Start | undefined {
+  const mine = starts.get(client) ?? new Map<string, Start>();
+  starts.set(client, mine);
+  const known = mine.get(machine), at = Date.parse(state.at), down = isStopped({ state, infra });
+  if (down || restarting) {
+    if (!known || known.up !== undefined) mine.set(machine, { before: Math.max(at, infra ? Date.parse(infra.at) : at) });
+    // While it restarts, a state that says it runs may be of either process.
+    else if (down && at > known.before) known.before = at;
+  } else if (known && known.up === undefined && state.daemon.state === 'running') mine.set(machine, { before: known.before, up: at, seen: Date.now() });
+  return mine.get(machine);
+}
+/** How long a reading made since the start is waited for: the change is read at once, and twice more at the screen's pace. */
+const START_MS = 2 * SCREEN_POLL_MS;
+/** Whether the reading was made before OpenRig started, both told by the machine's clock. Between the last state that says it is down and
+ *  the first that says it runs, the reading that saw the daemon was made after. One that came a round after the start is new, whatever its
+ *  date: the daemon keeps an answer less than that, and its clock may have gone back. */
+function isEarly(infra: OpenRigInfra, { before, up, seen }: Start): boolean {
+  if (up === undefined || seen === undefined || cameOf(infra) - seen >= SCREEN_POLL_MS) return false;
+  const at = Date.parse(infra.at);
+  return sawDaemon(infra) ? at <= before && at < up : at <= up;
+}
+/** What a reading from before the start leaves when none came after it. */
+const unread = ({ at, system }: OpenRigInfra): OpenRigInfra => ({ at, ...(system ? { system } : {}), failed: ['supervision', 'daemon', 'tmux', 'health', 'usage'] });
 
 /** The changes already read again for: the states and the action ends are the client's, the same objects in every view. */
 const readFor = new WeakMap<DaemonClient, WeakSet<object>>();
@@ -70,8 +103,24 @@ export function useInfraInput({ client, machine, shown, view, board, read }: {
   const offline = shown?.ready !== true || view.error === 'offline' || read.error === 'offline';
   const error: InfraInput['error'] = offline ? 'offline' : view.error === 'outdated' ? 'outdated' : read.error;
   const state = offline ? (kept?.installed ? kept : null) : view.state;
+  const asked = running?.kind === 'daemon.start' || running?.kind === 'daemon.restart';
+  const start = offline || !state ? undefined : startOf(client, machine, state, read.infra, asked);
+  const left = start?.seen === undefined ? 0 : Math.max(0, start.seen + START_MS - Date.now());
+  const settling = left > 0;
+  const [, again] = useReducer((n: number) => n + 1, 0);
+  const seen = start?.seen;
+  useEffect(() => {
+    if (!settling) return;
+    // A little later than due: a timer may fire just before its time, and nothing would draw again.
+    const timer = setTimeout(again, left + 20);
+    return () => clearTimeout(timer);
+  }, [seen, settling]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stopped = isStopped({ state, infra: read.infra });
+  // A reading made while OpenRig restarts, which the state may not say, finds nothing of it: no more to be judged than one from before.
+  const between = asked && !stopped && !sawDaemon(read.infra);
+  const infra = !read.infra || !start || !(between || isEarly(read.infra, start)) ? read.infra : between || settling || error ? null : unread(read.infra);
   return {
-    state, ...(!offline && isStopped(state) && (running?.kind === 'daemon.start' || running?.kind === 'daemon.restart') ? { starting: true } : {}), infra: read.infra,
-    board: !offline && board?.read && !board.stale ? board.read : null, ...(error ? { error } : {}), old: isOld(read.infra)
+    state, ...(!offline && stopped && asked ? { starting: true } : {}), ...(settling ? { settling } : {}), infra,
+    board: !offline && board?.read && !board.stale ? board.read : null, ...(error ? { error } : {}), old: isOld(infra)
   };
 }

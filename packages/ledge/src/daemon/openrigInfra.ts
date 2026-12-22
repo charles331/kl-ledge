@@ -41,6 +41,9 @@ export function supervisionOf(cgroups: ReadonlyArray<{ pid: string; cgroup: stri
   return found ? { kind: found.kind, unitInstalled, pid: found.pid } : { kind: 'none', unitInstalled };
 }
 
+/** A path tmux can take as its socket: absolute, no longer than a path may be, without a control character. */
+const isSocket = (v: unknown): v is string => typeof v === 'string' && isAbsolute(v) && v.length <= 4096 && !/[\x00-\x1f\x7f]/.test(v);
+
 const SEVERITIES = ['critical', 'warning', 'info'] as const;
 
 /** A finding of `/api/health` and the seat or rig it is about. */
@@ -88,23 +91,30 @@ export function healthOf(raw: unknown, healthz: unknown, seats: ReadonlyMap<stri
   return { findings, stuckOpen: stuckOf(healthz) };
 }
 
-/** `/api/telemetry/usage/top`, ranked again by tokens (OpenRig ranks by tokens per hour). */
-export function usageOf(raw: unknown): OpenRigInfra['usage'] | null {
+/** The sessions of the seats that run, as `rig ps` said; none when it did not say. */
+const runningSeats = (state: OpenRigState | undefined): Set<string> =>
+  new Set(state?.rigs.flatMap(r => r.nodes.filter(n => !n.stopped && n.sessionStatus === 'running').map(n => n.session)));
+
+/** `/api/telemetry/usage/top`, ranked again by tokens (OpenRig ranks by tokens per hour). Without a measure: the `running` seats
+ *  (sessions) it does not rank. Its own `unknown` lists every seat it ever knew, stopped and removed ones too, and misses one that never
+ *  sent a sample. With no running seat known the count is 0, which the card leaves unsaid. */
+export function usageOf(raw: unknown, running: ReadonlySet<string>): OpenRigInfra['usage'] | null {
   const { windowHours, ranked, unknown } = obj(raw);
   const hours = num(windowHours);
   if (!hours || !Array.isArray(ranked) || !Array.isArray(unknown)) return null;
-  const seats: { seat: string; tokens: number }[] = [];
+  const seats: { seat: string; tokens: number }[] = [], measured = new Set<string>();
   for (const entry of ranked) {
     const seat = text(obj(entry).seatSession, NAME_MAX), tokens = num(obj(entry).tokensDelta);
     if (!seat || tokens === null) return null;
+    measured.add(seat);
     if (tokens > 0) seats.push({ seat, tokens });
   }
-  return { hours, seats: seats.sort((a, b) => b.tokens - a.tokens).slice(0, SEATS_MAX), unknown: unknown.length };
+  return { hours, seats: seats.sort((a, b) => b.tokens - a.tokens).slice(0, SEATS_MAX), unknown: [...running].filter(session => !measured.has(session)).length };
 }
 
 const LOG_BYTES = 256 * 1024, LOG_LINES = 500;
 /** `scrub`'s searches take a time that grows with the square of an unbroken run, and the daemon waits for them. */
-const RUN_MAX = 2000;
+const RUN_MAX = 500;
 
 /** Colour and the charset reset that goes with it, also as JSON writes them: removed, so that a token they split is whole again. */
 const COLOURS = /(?:\x1b\[|\x9b)[0-9;:]*m|\x1b\(B|\\u001b(?:\[[0-9;:]*m|\(B)/gi;
@@ -112,27 +122,36 @@ const COLOURS = /(?:\x1b\[|\x9b)[0-9;:]*m|\x1b\(B|\\u001b(?:\[[0-9;:]*m|\(B)/gi;
 const ESCAPES = /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|\x1b[P^_X][^\x1b\n]*(?:\x1b\\)?|\x1b[ -/]*[0-~]|\x1b/g;
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 /** Where a credential follows a letter or a digit (a removed colour, a JSON `\n`): `scrub` only knows one that starts a word. */
-const GLUED = /(?<=[A-Za-z0-9])(?=gh[pousr]_[A-Za-z0-9]{10}|github_pat_|gl(?:pat|dt|rt|ptt|cbt|soat|ft|imt|agent)-|bearer\s|basic\s|(?:(?:access_|private_)?token|password|secret)=)/gi;
+const GLUED = /(?<=[A-Za-z0-9])(?=gh[pousr]_[A-Za-z0-9]{10}|github_pat_|gl(?:pat|dt|rt|ptt|cbt|soat|ft|imt|agent)-|xox[abeprs]-|npm_[A-Za-z0-9]{16}|sk-(?:ant|proj|svcacct|admin)-|bearer\s|basic\s|(?:(?:access_|private_)?token|password|secret)=)/gi;
 
-/** A word that announces a credential, with the punctuation that may follow it. */
-const ANNOUNCING = String.raw`(?:bearer|basic|token|password|secret|api[-_]?key|authorization|cookie)["'\\:=]{0,4}`;
+/** The names a credential is given under, alone or at the end of a longer one. */
+const NAMES = String.raw`(?:token|password|secret|api[-_]?key|private[-_]?key|credentials?|bearer|basic)`;
+/** A name that announces a credential, with the punctuation that may follow it. */
+const ANNOUNCING = String.raw`(?:${NAMES}|authorization|cookie)["'\\:=]{0,4}`;
 const ANNOUNCES = new RegExp(`${ANNOUNCING}$`, 'i');
+/** A `:` or `=` that stands apart from the name before it and the value after it. */
+const APART = /^[:=]["'\\]*$/;
 /** A line cut at its start loses its first two runs, which may be the end of a token or of what announced one, and any run so announced after them. */
-const HEAD = new RegExp(String.raw`^\s*\S*(?:\s+\S+)?(?:(?<=${ANNOUNCING})\s+\S+)*`, 'i');
+const HEAD = new RegExp(String.raw`^\s*\S*(?:\s+[:=]["'\\]*(?=\s))?(?:\s+\S+)?(?:(?<=${ANNOUNCING}(?:\s+[:=]["'\\]*)?)\s+\S+)*`, 'i');
 
-/** The `key: value` forms `redact` does not know, as OpenRig prints a raw error: the key is a whole name that is or ends with one of these. */
-const KEYED = /((?:token|password|secret|api[-_]?key)(?:\\?["'])?[ \t]*[:=][ \t]*)(?!\[redacted\])(?:(\\?")(?:[^"\n\\]|\\(?!"))*|(\\?')(?:[^'\n\\]|\\(?!'))*|[^\s"',;&}\]]+)/gi;
+/** `token = value`: `redact` would take the sign for the value, so the name is brought back to it first. */
+const SPACED = /((?:bearer|token|basic)(?:\\?["'])?)[ \t]+(?=[:=](?:[\s"'\\]|$))/gi;
+/** The `name: value` and `name "value"` forms `redact` does not know, as OpenRig prints a raw error. A quoted text without a sign needs
+ *  three characters (« Unexpected token '<' »); `redact` may have hidden the backslash of an escaped quote just before it. */
+const KEYED = new RegExp(String.raw`(${NAMES}(?:\\?["'])?(?:[ \t]*[:=][ \t]*|[ \t]+(?:\[redacted\])?(?=\\?["'][^"'\s\\]{3})))(?!\[redacted\])(?:(\\?")(?:[^"\n\\]|\\(?!"))*|(\\?')(?:[^'\n\\]|\\(?!'))*|[^\s"',;&}\]]+)`, 'gi');
 /** These carry several values: hidden to the end of the line. */
 const HEADERS = /((?:cookie|authorization)(?:\\?["'])?[ \t]*[:=][ \t]*)[^\n]+/gi;
-/** Keys known by their own start, wherever they are. */
-const PREFIXED = /(?:orapp_|sk-ant-)[A-Za-z0-9_-]+/g;
+/** A key in an address. */
+const QUERY = /([?&]key=)[^\s&"'#]+/gi;
+/** Keys known by their own start, wherever they are; a plain `sk-` (« task-… ») only where a word starts, or before a long unbroken run. */
+const PREFIXED = /(?:orapp_|sk-(?:ant|proj|svcacct|admin)-|xox[abeprs]-)[\w-]+|npm_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{12,}|eyJ[\w-]{5,}\.[\w-]{5,}(?:\.[\w-]*)?|(?<=^|[^A-Za-z0-9]|\\[nrt])sk-[\w-]{12,}|sk-[A-Za-z0-9]{32,}/gm;
 
 /** The runs too long for `scrub` to search in good time, and what one of them announced. */
 function elide(text: string): string {
   let announced = false;
   return text.replace(/\S+/g, run => {
     const hidden = announced || run.length > RUN_MAX;
-    announced = hidden && ANNOUNCES.test(run);
+    announced = hidden && (ANNOUNCES.test(run) || APART.test(run));
     return hidden ? '…' : run;
   });
 }
@@ -153,8 +172,8 @@ function cleanLog(raw: string, cut: boolean, home: string): string {
   // A first line cut at its start is dropped, unless it is the only one.
   if (cut && lines.length > 1) lines.shift();
   else if (cut) lines[0] = lines[0]!.replace(HEAD, '…');
-  const scrubbed = scrub(elide(lines.slice(-LOG_LINES).join('\n')).replace(GLUED, ' '), home);
-  return tail(scrubbed.replace(PREFIXED, '[redacted]').replace(HEADERS, '$1[redacted]').replace(KEYED, '$1$2$3[redacted]'));
+  const scrubbed = scrub(elide(lines.slice(-LOG_LINES).join('\n')).replace(GLUED, ' ').replace(SPACED, '$1'), home);
+  return tail(scrubbed.replace(PREFIXED, '[redacted]').replace(HEADERS, '$1[redacted]').replace(QUERY, '$1[redacted]').replace(KEYED, '$1$2$3[redacted]'));
 }
 
 export interface InfraService {
@@ -163,15 +182,18 @@ export interface InfraService {
    * part is both there and in `failed` (`health`, when one of OpenRig's sources could not be read).
    */
   read(): Promise<OpenRigInfra>;
+  /** What was read is no longer true (OpenRig was started, stopped or restarted): the next `read` is a new one, whatever was kept or is under way. */
+  forget(): void;
   /** The end of the daemon's log; `missing` when there is none. Rejects when there is one that cannot be read. */
   log(): Promise<{ text: string } | { error: 'missing' }>;
 }
 
 export function createInfra(deps: {
   state(): Promise<OpenRigState>; http: RigHttp; env(): Promise<NodeJS.ProcessEnv>; openrigHome?: string; home?: string;
+  /** The daemon's platform, for tests. */ platform?: NodeJS.Platform;
   now?: () => number; system?(): NonNullable<OpenRigInfra['system']>; daemonPids?(): Promise<string[]>; cgroup?(pid: string): Promise<string>; exe?(pid: string): Promise<string>; exec?: Exec; unitPath?: string;
 }): InfraService {
-  const now = deps.now ?? Date.now, system = deps.system ?? systemKind, exec = deps.exec ?? execFileRun;
+  const now = deps.now ?? Date.now, system = deps.system ?? systemKind, exec = deps.exec ?? execFileRun, platform = deps.platform ?? process.platform;
   const home = deps.home ?? homedir();
   const openrigHome = deps.openrigHome ?? process.env.OPENRIG_HOME ?? join(home, '.openrig');
   const unitPath = deps.unitPath ?? join(home, '.config', 'systemd', 'user', OPENRIG_UNIT);
@@ -181,6 +203,8 @@ export function createInfra(deps: {
   const nodeVersions = new Map<string, string>();
   let last: { at: number; infra: OpenRigInfra } | undefined;
   let reading: Promise<OpenRigInfra> | undefined;
+  /** Goes up at each `forget`: a reading begun before it is not kept. */
+  let round = 0;
 
   const environment = async () => { const env = await deps.env(); return cleanRigEnv(env, findRig(env) ?? '/usr/bin'); };
   const get = (url: string) => deps.http('GET', url).catch(() => ({ status: 0, json: undefined }));
@@ -200,9 +224,15 @@ export function createInfra(deps: {
     } catch { return undefined; }
   }
 
-  /** The seats' tmux server, at `socket` or the default one; null when tmux does not say. */
+  /** The socket OpenRig recorded for its seats, for when it does not answer; undefined when no record names one. */
+  async function recordedSocket(): Promise<unknown> {
+    try { return obj(JSON.parse(await readFile(join(openrigHome, 'tmux-server.json'), 'utf8'))).socketPath; } catch { return undefined; }
+  }
+
+  /** The seats' tmux server, at the `socket` OpenRig says, the one it recorded or the default one; null when tmux does not say. */
   async function tmuxOf(socket: unknown, degraded: boolean): Promise<InfraTmux | null> {
-    const at = typeof socket === 'string' && isAbsolute(socket) ? ['-S', socket] : [];
+    const path = [socket, isSocket(socket) ? undefined : await recordedSocket()].find(isSocket);
+    const at = path ? ['-S', path] : [];
     const r = await exec('tmux', [...at, 'list-sessions', '-F', '#{pid} #{session_name}'], { env: await environment(), timeoutMs: EXEC_MS });
     const state = degraded ? 'degraded' : 'ok';
     if (r.code !== 0) {
@@ -234,6 +264,8 @@ export function createInfra(deps: {
   async function readNow(): Promise<OpenRigInfra> {
     const failed: string[] = [];
     const infra: OpenRigInfra = { at: new Date(now()).toISOString(), system: system(), failed };
+    // Native Windows has no OpenRig for Ledge (`findRig`), nor any of what is read below: every part is absent, so unknown, and none failed.
+    if (platform === 'win32') return infra;
     const state = await deps.state().catch(() => undefined);
     let pids: string[] = [], scanned = false;
     try {
@@ -274,7 +306,7 @@ export function createInfra(deps: {
           infra.health = { ...read, findings: read.findings.map(f => (f.rig && names.has(f.rig) ? { ...f, rig: names.get(f.rig)! } : f)) };
         }
         if (!read || isPartial(health.json)) failed.push('health');
-        const used = usage.status === 200 ? usageOf(usage.json) : null;
+        const used = usage.status === 200 ? usageOf(usage.json, runningSeats(state)) : null;
         if (used) infra.usage = used;
         else failed.push('usage');
       }
@@ -313,10 +345,12 @@ export function createInfra(deps: {
     log: () => (logging ??= readLog().finally(() => { logging = undefined; })),
     read() {
       if (last && now() - last.at < CACHE_MS) return Promise.resolve(last.infra);
-      reading ??= readNow()
-        .then(infra => { last = { at: now(), infra }; return infra; })
-        .finally(() => { reading = undefined; });
-      return reading;
-    }
+      if (reading) return reading;
+      const mine = round;
+      return reading = readNow()
+        .then(infra => { if (mine === round) last = { at: now(), infra }; return infra; })
+        .finally(() => { if (mine === round) reading = undefined; });
+    },
+    forget() { round++; last = reading = undefined; }
   };
 }
