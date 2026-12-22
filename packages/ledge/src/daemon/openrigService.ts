@@ -175,12 +175,15 @@ export function portInUse(port: number, timeoutMs = 1_000): Promise<boolean> {
 const procPids = (): string[] => { try { return readdirSync('/proc').filter(d => /^\d+$/.test(d) && d !== String(process.pid)); } catch { return []; } };
 const argvOf = (pid: string): Promise<string[]> => readFile(`/proc/${pid}/cmdline`, 'utf8').then(s => s.split('\0').filter(Boolean)).catch(() => []);
 
-/** An OpenRig daemon process: its script, which tells its package, and the OpenRig home it uses (absent when it cannot be read). */
-export interface OpenRigProcess { pid: string; script: string; home?: string }
+/** An OpenRig daemon process: its script, which tells its package, the OpenRig home it uses (absent when it cannot be read), and when it started (`startOf`). */
+export interface OpenRigProcess { pid: string; script: string; home?: string; started?: string }
+interface ProcReads { argv?: (pid: string) => Promise<string[]>; environ?: (pid: string) => Promise<Record<string, string>>; started?: (pid: string) => Promise<string | undefined> }
+/** When a process started, in the kernel's ticks since boot: with its pid, it names one process. The name before it may hold anything, `)` included. */
+const startOf = (pid: string): Promise<string | undefined> => readFile(`/proc/${pid}/stat`, 'utf8').then(s => s.slice(s.lastIndexOf(')') + 2).split(' ')[19], () => undefined);
 const environOf = (pid: string): Promise<Record<string, string>> => readFile(`/proc/${pid}/environ`, 'utf8').then(s => Object.fromEntries(s.split('\0').map(l => [l.slice(0, Math.max(0, l.indexOf('='))), l.slice(l.indexOf('=') + 1)])));
 
 /** OpenRig's daemon processes, each with its package and home: a machine may run several (another home, another install). */
-export async function openrigDaemons(io: { pids?: () => string[]; argv?: (pid: string) => Promise<string[]>; environ?: (pid: string) => Promise<Record<string, string>> } = {}): Promise<OpenRigProcess[]> {
+export async function openrigDaemons(io: ProcReads & { pids?: () => string[] } = {}): Promise<OpenRigProcess[]> {
   const pids = (io.pids ?? procPids)(), argv = io.argv ?? argvOf, environ = io.environ ?? environOf;
   const found: OpenRigProcess[] = [];
   for (const pid of pids) {
@@ -188,9 +191,22 @@ export async function openrigDaemons(io: { pids?: () => string[]; argv?: (pid: s
     if (!isOpenrigDaemon(args)) continue;
     const env = await environ(pid).catch(() => ({} as Record<string, string>));
     const home = env.OPENRIG_HOME || (env.HOME ? join(env.HOME, '.openrig') : undefined);
-    found.push({ pid, script: args[1]!, ...(home ? { home } : {}) });
+    const started = await (io.started ?? startOf)(pid);
+    found.push({ pid, script: args[1]!, ...(home ? { home } : {}), ...(started ? { started } : {}) });
   }
   return found;
+}
+
+/**
+ * Sends `signal` to the daemon `p`, once its pid is read again to be the same process (its start, its script, its home): between
+ * a scan and a signal, a pid can become a seat's. False when it is not, or cannot be told, or is gone.
+ */
+export async function signalDaemon(p: OpenRigProcess, signal: 'SIGTERM' | 'SIGKILL', io: ProcReads & { kill?: (pid: number, signal: 'SIGTERM' | 'SIGKILL') => void } = {}): Promise<boolean> {
+  const [now] = await openrigDaemons({ ...io, pids: () => [p.pid] });
+  if (!now?.started || now.started !== p.started || now.script !== p.script || !now.home || now.home !== p.home) return false;
+  try { (io.kill ?? process.kill)(Number(p.pid), signal); } catch { return false; }
+  log(`openrig: ${signal} sent to pid ${p.pid} (${p.script})`);
+  return true;
 }
 
 /** The pids of OpenRig's daemon processes (`isOpenrigDaemon`). */
@@ -275,8 +291,8 @@ export function stopStep(sup: Supervisor, rigDir: string): Step {
  * before the unit, in a scope or by hand: the unit's own start would fail on it), else archives a stale `daemon.json`, then
  * starts the daemon outside Ledge (`startStep`). Through the unit, it first marks this boot as restored: the unit's
  * post-start restore is for a start at boot, and Ledge's own plan says whether to restore (`rig start --last`) or not.
- * `stop()` stops it (`stopStep`), then, when the unit was used but a daemon still runs (one started before the unit, in a
- * scope), `rig daemon stop`.
+ * `stop()` stops it (`stopStep`), then, when the unit was used but a daemon of this home still lives (one started before the
+ * unit, in a scope; one whose start hung, which the unit forgot at its time limit), `rig daemon stop`.
  */
 export interface DaemonControl {
   start(flags: string[]): Promise<ExecResult>;
@@ -288,6 +304,7 @@ export interface DaemonControlDeps {
   findRig: (env: NodeJS.ProcessEnv) => string | null;
   /** Whether OpenRig's daemon runs (`rig status --json` read by Ledge). */
   running: () => Promise<boolean>;
+  /** The machine's OpenRig daemons, for tests: a start that hangs has a process, and is not `running`. */ daemons?: () => Promise<OpenRigProcess[]>;
   exec?: Exec;
   exists?: (p: string) => boolean;
   writeFile?: (p: string, text: string) => Promise<void>;
@@ -350,9 +367,9 @@ export function createDaemonControl(d: DaemonControlDeps): DaemonControl {
       if (!dir) return notInstalled;
       const sup = supervisor(base);
       const r = await runStep(stopStep(sup, dir), base, dir, STOP_MS);
-      if (sup !== 'unit' || r.code !== 0) return r;
-      // A daemon started before the unit was installed runs outside it: `systemctl stop` left it running.
-      if (!(await d.running())) return r;
+      if (sup !== 'unit') return r;
+      // Outside the unit, or forgotten by it: `systemctl stop` left it, whatever it said.
+      if (!(await (d.daemons ?? openrigDaemons)()).some(p => p.home === openrigHome) && (r.code !== 0 || !(await d.running()))) return r;
       log('openrig: the daemon runs outside its unit, stopped with rig daemon stop');
       return runStep({ file: join(dir, 'rig'), args: ['daemon', 'stop'] }, base, dir, STOP_MS);
     }

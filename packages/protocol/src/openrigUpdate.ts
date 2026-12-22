@@ -23,7 +23,7 @@ export const OpenRigUpdateRunSchema = z.object({
    * `put_back_failed`, `npm_running`, `changed_by_hand`, `journal_unreadable`, `failed`.
    */
   reason: z.string().optional(),
-  /** What `reason` leaves out: of `return_failed` and `put_back_failed`, `no_space` or `not_writable` when it is that; of `not_stopped`, `pid 123`. */ detail: z.string().optional(),
+  /** What `reason` leaves out: of `return_failed` and `put_back_failed`, `no_space` or `not_writable` when it is that; of `not_stopped`, `pid 123`; of `journal_unreadable`, what is missing: `no_package`, `no_database`. */ detail: z.string().optional(),
   backupId: z.string().optional(),
   /**
    * What the person may ask now, empty when nothing; absent from an older daemon. `comeBack` alone with `halfReturned`: the return

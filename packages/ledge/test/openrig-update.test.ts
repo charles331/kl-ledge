@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { OpenRigUpdateRunSchema, OpenRigUpdateViewSchema, type OpenRigUpdateRun } from '@ledge/protocol';
+import { OpenRigUpdateRunSchema, OpenRigUpdateViewSchema, type OpenRigUpdateRun, type OpenRigUpdateView } from '@ledge/protocol';
 import { CHECK_EVERY_MS, createOpenRigUpdater, MIN_FREE_BYTES, START_WAIT_MS, type OpenRigUpdater } from '../src/daemon/openrigUpdate.js';
 import type { OpenRigInstall, OpenRigPackage } from '../src/daemon/openrigPackage.js';
 import { createOpenRigBackups, type MoveJournal, type OpenRigBackups } from '../src/daemon/openrigBackups.js';
@@ -19,7 +19,8 @@ import { linuxOnlySuite } from './platform.js';
 const FROM = '0.8.1', TO = '0.8.3', PKG = '/n/lib/node_modules/@openrig/cli', HOME = '/h/.openrig', ID = 'ledge-20261222-100000', DB = `${HOME}/openrig.sqlite`;
 const AT: OpenRigInstall = { version: FROM, packageDir: PKG, prefix: '/n', node: '/n/bin/node', npm: '/n/bin/npm' };
 const START = { kind: 'daemon.start', restore: 'last', noKernel: true } as const;
-type Proc = { pid: string; version: string; script: string; home: string };
+type Proc = { pid: string; version: string; script: string; home?: string; started: string };
+type Told = NonNullable<OpenRigUpdateView['run']>;
 
 let dir: string;
 let open: OpenRigUpdater[] = [];
@@ -38,14 +39,14 @@ function machine() {
     /** The package: a version, or `half`. */ disk: FROM as string, previous: null as string | null,
     /** The version whose schema the database has; null: it is not there. */ db: FROM as string | null, saved: null as string | null,
     living: [] as Proc[],
-    /** The versions that never answer. */ broken: new Set<string>(), /** The process outlives a stop. */ sticky: false, /** `/healthz` says nothing. */ silent: false,
+    /** The versions that never answer. */ broken: new Set<string>(), /** The process outlives a stop and a SIGTERM. */ sticky: false, /** And a SIGKILL. */ immortal: false, /** `/healthz` says nothing. */ silent: false,
     /** What a call answers instead of having its effect. */ fail: {} as Record<string, unknown>,
     free: MIN_FREE_BYTES * 2, latest: TO as string | null, refused: null as Record<string, unknown> | null, dbPath: DB as string | null, npmAlive: false,
     /** Runs at each call, before its effect. */ on: undefined as undefined | ((name: string) => void | Promise<void>),
     /** The place where Ledge dies, counted from `count`. */ dieAt: Infinity, count: 0, dead: undefined as undefined | (() => void),
     /** What must never happen. */ harm: [] as string[]
   };
-  const proc = (version: string): Proc => ({ pid: String(++s.pid), version, script: `${PKG}/daemon/dist/index.js`, home: HOME });
+  const proc = (version: string): Proc => ({ pid: String(++s.pid), version, script: `${PKG}/daemon/dist/index.js`, home: HOME, started: String(s.pid) });
   const boot = (version = s.disk): void => {
     if (version === 'half') { s.harm.push('started on half a package'); return; }
     if (s.db === null) s.harm.push('started without a database');
@@ -89,6 +90,7 @@ function machine() {
     ? call('stop', () => { if (!m.sticky) m.living = []; return { ok: true, commands: [] }; })
     // The start exits 1 although OpenRig runs, as when only Studio is late.
     : call('start', () => { m.calls.push(`${action.restore}/${action.noKernel}`); if (!m.living.length) m.boot(); return { ok: false, commands: [], error: 'Studio is late' }; });
+  const signal = (p: { pid: string }, sig: string) => call(sig, () => { if (!m.immortal && (sig === 'SIGKILL' || !m.sticky)) m.living = m.living.filter(x => x.pid !== p.pid); return true; });
   const exclusive = async <T>(work: (a: HeldAct) => Promise<T>): Promise<T | null> => {
     if (held) return null;
     held = true;
@@ -101,7 +103,7 @@ function machine() {
         openrig: { exclusive }, package: pkg, backups, dir, openrigHome: HOME, unitPath: join(dir, 'no-unit'),
         daemons: async () => { await m.at('daemons', false); return m.living; },
         health: async () => { await m.at('health', false); return m.silent ? [] : m.living.map(p => ({ pid: Number(p.pid), version: p.version })); },
-        free: async () => m.free, now: () => m.time, sleep: async ms => { m.time += ms; await new Promise(r => setImmediate(r)); }, watchMs: 5, ...over
+        signal, free: async () => m.free, now: () => m.time, sleep: async ms => { m.time += ms; await new Promise(r => setImmediate(r)); }, watchMs: 5, ...over
       });
       open.push(u);
       return u;
@@ -115,7 +117,7 @@ const runOf = async (u: OpenRigUpdater) => (await u.view()).run!;
 const begin = (u: OpenRigUpdater) => u.start({ to: TO, start: START });
 const go = async (u: OpenRigUpdater) => { expect(await begin(u)).toBe('started'); await idle(u); return runOf(u); };
 const running = () => { const m = machine(); m.boot(); return m; };
-const steps = (r: OpenRigUpdateRun) => r.steps.map(s => `${s.id}:${s.state}`).join(' ');
+const steps = (r: Told) => r.steps.map(s => `${s.id}:${s.state}`).join(' ');
 const count = (m: Machine, name: string) => m.calls.filter(c => c === name).length;
 const worked = (m: Machine) => m.calls.filter(c => c !== 'latest');
 /** What must hold once Ledge has said its last word. */
@@ -238,7 +240,7 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
     });
     it('to stop: nothing is copied, OpenRig is started again', async () => {
       const m = running(); m.sticky = true;
-      expect(await go(m.updater())).toMatchObject({ phase: 'failed', reason: 'not_stopped' });
+      expect(await go(m.updater())).toMatchObject({ phase: 'failed', reason: 'not_stopped', detail: `pid ${m.living[0]!.pid}` });
       expect(m.calls).toEqual(['prepare', 'stop', 'start', 'last/true']);
       sound(m);
     });
@@ -299,6 +301,21 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
       expect(m.calls).not.toContain('start');
       sound(m);
     });
+    it('to put the old package back, the new one in place: once it has run, the old one is never proposed; once it answers, it is a success', async () => {
+      const m = running(); m.fail.install = { ok: false, detail: 'x' }; m.fail.putBack = { ok: false, detail: 'ENOSPC: no space left' };
+      m.on = name => { if (name === 'install') m.disk = TO; };
+      const u = m.updater();
+      expect(await go(u)).toMatchObject({ phase: 'stuck', reason: 'put_back_failed', detail: 'no_space', allowed: [] });
+      expect((await u.view()).command).toContain(`@openrig/cli@${FROM}`);
+      m.silent = true; m.boot();
+      expect((await u.view()).command).toContain(`@openrig/cli@${TO}`);
+      await vi.waitFor(async () => expect(await file('update.json')).toMatchObject({ opened: true }));
+      m.living = [];
+      expect((await u.view()).command).toContain(`@openrig/cli@${TO}`);
+      m.silent = false; m.boot();
+      await vi.waitFor(async () => expect((await runOf(u)).phase).toBe('done'));
+      expect((await u.view()).command).toBeUndefined();
+    });
     it('before the start leaves an OpenRig that was stopped as it was', async () => {
       const m = machine(); m.fail.install = { ok: false, detail: 'x' };
       expect((await go(m.updater())).phase).toBe('failed');
@@ -337,6 +354,17 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
       const u = m.updater({ package: { ...m.pkg, putBack: async () => { throw new Error('EIO'); } } });
       expect(await go(u)).toMatchObject({ phase: 'stuck', reason: 'failed', detail: 'EIO' });
       expect(marker()).toBe(false);
+    });
+    it('to begin, because Ledge\'s file cannot be written: said why, nothing is done', async () => {
+      const m = running(), u = m.updater(); await u.view();
+      await mkdir(join(dir, 'update.json'), { recursive: true });
+      expect(await begin(u)).toBe('failed');
+      await rm(join(dir, 'update.json'), { recursive: true });
+      await rm(join(dir, 'update.json.tmp'), { force: true }); await symlink('/dev/full', join(dir, 'update.json.tmp'));
+      expect(await begin(u)).toBe('no_space');
+      expect(m.calls).toEqual([]);
+      expect((await u.view()).run).toBeUndefined();
+      expect(u.running()).toBe(false);
     });
     it('because Ledge\'s file cannot be written: OpenRig is started again', async () => {
       const m = running();
@@ -410,19 +438,87 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
       expect(await u.comeBack()).toBe('refused');
       sound(m);
     });
+    it.each([[FROM, 'returned', undefined], [TO, 'done', undefined], ['0.8.2', 'failed', 'changed_by_hand']] as const)('a stuck return, then %s started by hand: %s', async (version, phase, reason) => {
+      const { m, u } = await startFailed();
+      m.broken.add(FROM);
+      await u.comeBack(); await idle(u);
+      m.broken.clear(); m.disk = version; m.boot();
+      await vi.waitFor(async () => expect((await runOf(u)).phase).toBe(phase));
+      expect((await runOf(u)).reason).toBe(reason);
+    });
     it('does not come back over a living process', async () => {
-      const m = running(); m.on = name => { if (name === 'start') { m.silent = true; m.sticky = true; } };
-      const u = m.updater(); await go(u); m.calls.length = 0;
+      const m = running(); m.on = name => { if (name === 'start') { m.silent = true; m.sticky = m.immortal = true; } };
+      const u = m.updater(); await go(u);
+      for (const ask of [() => u.comeBack(), () => u.retryStart()]) {
+        m.calls.length = 0;
+        await ask(); await idle(u);
+        expect(m.calls).toEqual(['stop', 'SIGTERM', 'SIGKILL']);
+        expect(await runOf(u)).toMatchObject({ phase: 'start_failed', reason: 'not_stopped', detail: `pid ${m.living[0]!.pid}`, allowed: ['retryStart', 'comeBack'] });
+        sound(m);
+      }
+    });
+    it('a start that hangs, which the unit\'s stop does not end: its process is ended, then the return, or another start, is made', async () => {
+      for (const [ask, phase, version] of [['comeBack', 'returned', FROM], ['retryStart', 'done', TO]] as const) {
+        await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+        const m = running(); m.on = name => { if (name === 'start') m.silent = m.sticky = true; };
+        const u = m.updater({ watchMs: 1e6 }); await go(u);
+        m.on = name => { if (name === 'start') m.silent = false; };
+        m.calls.length = 0;
+        expect(await u[ask]()).toBe('started'); await idle(u);
+        expect(m.calls.slice(0, 3)).toEqual(['stop', 'SIGTERM', 'SIGKILL']);
+        expect(await runOf(u)).toMatchObject({ phase, allowed: [] });
+        expect(m.living.map(p => p.version)).toEqual([version]);
+        sound(m);
+      }
+    });
+    it('a process whose home cannot be read is never signalled: said, with its pid', async () => {
+      const m = running(); m.on = name => { if (name === 'start') m.silent = m.sticky = true; };
+      const u = m.updater({ watchMs: 1e6 }); await go(u);
+      delete m.living[0]!.home; m.calls.length = 0;
       await u.comeBack(); await idle(u);
       expect(m.calls).toEqual(['stop']);
-      expect(await runOf(u)).toMatchObject({ phase: 'start_failed', reason: 'not_stopped' });
-      sound(m);
+      expect(await runOf(u)).toMatchObject({ reason: 'not_stopped', detail: `pid ${m.living[0]!.pid}` });
+    });
+    it('that answers at last just before the yes: no return, it is a success', async () => {
+      const m = running(); m.on = name => { if (name === 'start') m.silent = true; };
+      const u = m.updater({ watchMs: 1e6 }); await go(u);
+      m.silent = false; m.calls.length = 0;
+      expect((await runOf(u)).allowed).toEqual([]);
+      expect(await u.comeBack()).toBe('refused');
+      expect(m.calls).toEqual([]);
+      expect((await runOf(u)).phase).toBe('done');
+    });
+    it('a return that moved nothing and one that is half made are told apart, each with what may be asked and its cause', async () => {
+      for (const half of [false, true]) {
+        await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+        const { m, u } = await startFailed(); u.close();
+        const a = m.updater({ watchMs: 1e6, backups: () => ({ ...m.backups(), restore: async (_id, j) => { if (half && !(await j.read()).length) await j.plan([{ from: 'a', to: 'b' }]); m.free = 5; return { ok: false, reason: 'failed' }; } }) });
+        await a.comeBack(); await idle(a);
+        const run = await runOf(a);
+        expect(run).toMatchObject({ phase: 'start_failed', reason: 'return_failed', detail: 'no_space', allowed: half ? ['comeBack'] : ['retryStart', 'comeBack'] });
+        expect(run.halfReturned).toBe(half ? true : undefined);
+        expect(marker()).toBe(half);
+        expect(await a.retryStart()).toBe(half ? 'refused' : 'started'); await idle(a);
+      }
+    });
+    it('moves that could not be written down are not taken for made', async () => {
+      const { m, u } = await startFailed(); u.close();
+      const seen: number[] = [];
+      const a = m.updater({ watchMs: 1e6, backups: () => ({ ...m.backups(), restore: async (_id, j) => {
+        seen.push((await j.read()).length);
+        if (seen.length === 1) { await rm(join(dir, 'update.json')); await mkdir(join(dir, 'update.json')); }
+        try { await j.plan([{ from: 'a', to: 'b' }]); } catch { seen.push((await j.read()).length); return { ok: false, reason: 'failed' }; }
+        return { ok: true };
+      } }) });
+      await a.comeBack(); await idle(a);
+      expect(seen).toEqual([0, 0]);
+      expect((await runOf(a)).halfReturned).toBeUndefined();
     });
     it('a return cut in half is made again, and nothing starts OpenRig meanwhile', async () => {
       const { m, u } = await startFailed();
       m.fail.putBack = { ok: false, detail: 'ENOSPC' };
       await u.comeBack(); await idle(u);
-      expect(await runOf(u)).toMatchObject({ phase: 'start_failed', reason: 'put_back_failed' });
+      expect(await runOf(u)).toMatchObject({ phase: 'start_failed', reason: 'put_back_failed', detail: 'no_space', allowed: ['comeBack'], halfReturned: true });
       expect(marker()).toBe(true);
       expect(await u.retryStart()).toBe('refused');
       delete m.fail.putBack; m.calls.length = 0;
@@ -496,10 +592,33 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
     });
     it('the new version, started by something else, has converted the database: the old one is not put on it', async () => {
       const m = running(); m.fail.install = { ok: false, detail: 'x' };
-      m.on = name => { if (name === 'install') m.boot(TO); };
-      const u = m.updater(); await go(u);
+      m.on = name => { if (name === 'install') { m.disk = TO; m.boot(TO); } };
+      const u = m.updater({ watchMs: 1e6 }); await go(u);
       expect((await runOf(u)).phase).toBe('start_failed');
       expect(m.calls).not.toContain('putBack');
+      sound(m);
+    });
+    /** An npm that fails half way, after something started what it had written: it may be the new version, and says nothing yet. */
+    const started = () => { const m = running(); m.fail.install = { ok: false, detail: 'x' }; m.on = name => { if (name === 'install') { m.disk = 'half'; m.living = [m.proc(TO)]; m.db = TO; m.silent = true; } if (name === 'stop' && m.db === TO) m.silent = false; }; return m; };
+    it('a process that says nothing, on a package that is not the new one: the data go back before the package', async () => {
+      const m = started();
+      const run = await go(m.updater({ watchMs: 1e6 }));
+      expect(run).toMatchObject({ phase: 'failed', reason: 'install_failed' });
+      expect(m.calls.slice(m.calls.indexOf('install'))).toEqual(['install', 'endScope', 'stop', 'restore', 'endScope', 'putBack', 'start', 'last/true']);
+      expect([m.db, m.disk, m.living[0]!.version]).toEqual([FROM, FROM, FROM]);
+      sound(m);
+    });
+    it('the same, and the data cannot go back: nothing starts, only the return can be asked, and it ends well', async () => {
+      const m = started(); m.fail.restore = { ok: false, reason: 'failed' };
+      const u = m.updater({ watchMs: 1e6 });
+      expect(await go(u)).toMatchObject({ phase: 'start_failed', reason: 'return_failed', allowed: ['comeBack'], halfReturned: true });
+      expect(marker()).toBe(true);
+      expect(m.calls).not.toContain('putBack'); expect(m.calls).not.toContain('start');
+      expect(await u.retryStart()).toBe('refused');
+      delete m.fail.restore; m.on = undefined; m.silent = false;
+      expect(await u.comeBack()).toBe('started'); await idle(u);
+      expect((await runOf(u)).phase).toBe('returned');
+      expect([m.db, m.living[0]!.version]).toEqual([FROM, FROM]);
       sound(m);
     });
   });
@@ -516,7 +635,7 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
       if (dead && pc) { m.living = []; if (!marker()) m.boot(); }
       return dead;
     }
-    async function sweep(make: () => Promise<Machine>, first: (u: OpenRigUpdater) => Promise<unknown>, pc: boolean, check: (m: Machine, run: OpenRigUpdateRun, where: string) => void): Promise<void> {
+    async function sweep(make: () => Promise<Machine>, first: (u: OpenRigUpdater) => Promise<unknown>, pc: boolean, check: (m: Machine, run: Told, where: string) => void): Promise<void> {
       let k = 1;
       for (; k < 400; k++) {
         await rm(dir, { recursive: true, force: true, maxRetries: 5 });
@@ -561,6 +680,14 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
         await sweep(async () => { const m = running(); m.fail.install = { ok: false, detail: 'x' }; return m; }, begin, pc, (m, run, where) => {
           expect(run.phase, where).toBe('failed');
           expect(m.living.map(p => p.version), where).toEqual([FROM]);
+        });
+      }, 60_000);
+      it(`${how} anywhere in an install that fails beside a process that may be the new version`, async () => {
+        await sweep(async () => { const m = running(); m.fail.install = { ok: false, detail: 'x' }; m.on = name => { if (name === 'install') { m.disk = 'half'; m.living = [m.proc(TO)]; m.db = TO; } }; return m; }, begin, pc, (m, run, where) => {
+          // The PC's restart ended that process before Ledge could see it: nothing is left that tells of it.
+          if (pc && m.harm.length) { m.harm = []; return; }
+          expect(run.phase, where).toBe('failed');
+          expect([m.db, ...m.living.map(p => p.version)], where).toEqual([FROM, FROM]);
         });
       }, 60_000);
       it(`${how} anywhere in a return: it is finished`, async () => {
@@ -626,6 +753,52 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
       const aside = (await readdir(dir)).filter(n => n.startsWith('update.json.unreadable-'));
       expect(await readFile(join(dir, aside[0]!), 'utf8')).toBe(text);
     });
+    it('an unreadable file, and no database or no whole package: the marker stays until both are there, and it is said', async () => {
+      for (const [what, lose, mend] of [['no_database', (m: Machine) => { m.dbPath = null; m.db = null; }, (m: Machine) => { m.dbPath = DB; m.db = FROM; }], ['no_package', (m: Machine) => { m.disk = 'half'; }, (m: Machine) => { m.disk = FROM; }]] as const) {
+        await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+        await mkdir(dir, { recursive: true }); await writeFile(join(dir, 'update.json'), '{'); await writeFile(join(dir, 'updating'), '');
+        const m = machine(); lose(m);
+        for (let ledge = 0; ledge < 2; ledge++) {
+          const u = m.updater({ watchMs: 1e6 }); await u.recover();
+          expect(await runOf(u)).toMatchObject({ phase: 'stuck', reason: 'journal_unreadable', detail: what, allowed: [] });
+          expect(marker()).toBe(true);
+          u.close();
+        }
+        const u = m.updater(); await u.recover(); expect(marker()).toBe(true);
+        mend(m);
+        await vi.waitFor(() => expect(marker()).toBe(false));
+        expect((await runOf(u)).detail).toBeUndefined();
+        m.boot();
+        await vi.waitFor(async () => expect((await runOf(u)).phase).toBe('failed'));
+        expect(m.harm).toEqual([]);
+        u.close();
+      }
+    });
+    it('a file that cannot be read for now is not unreadable: nothing is done, it is said, then the recovery is made', async () => {
+      const m = running(); m.on = name => { if (name === 'npm') m.dieAt = 0; };
+      await die(m, begin, Infinity, false);
+      const path = join(dir, 'update.json'), text = await readFile(path, 'utf8');
+      await rm(path); await mkdir(path);
+      const u = m.updater({ sleep: async ms => { m.time += ms; await new Promise(r => setTimeout(r, 2)); } }), done = u.recover();
+      expect(await u.view()).toMatchObject({ run: { phase: 'stuck', reason: 'journal_unreadable', allowed: [] } });
+      expect((await runOf(u)).detail).toContain('EISDIR');
+      expect(await begin(u)).toBe('busy'); expect(await u.removeBackup(ID)).toBe('busy'); expect(await u.backup()).toBe('busy');
+      expect(u.running()).toBe(false);
+      await new Promise(r => setTimeout(r, 30));
+      expect(marker()).toBe(true); expect(worked(m)).toEqual([]);
+      expect((await readdir(dir)).some(n => n.includes('unreadable'))).toBe(false);
+      await rm(path, { recursive: true }); await writeFile(`${path}.new`, text); await (await import('node:fs/promises')).rename(`${path}.new`, path);
+      await done;
+      expect((await runOf(u)).phase).toBe('failed');
+      expect(m.living[0]!.version).toBe(FROM);
+      sound(m);
+    });
+    it('closed while its file cannot be read: the marker stays', async () => {
+      await mkdir(join(dir, 'update.json'), { recursive: true }); await writeFile(join(dir, 'updating'), '');
+      const u = machine().updater({ sleep: () => new Promise(r => setTimeout(r, 2)) }), done = u.recover();
+      await u.view(); u.close(); await done;
+      expect(marker()).toBe(true);
+    });
     it('the marker alone is removed', async () => {
       await mkdir(dir, { recursive: true }); await writeFile(join(dir, 'updating'), '');
       await running().updater().recover();
@@ -652,6 +825,18 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
       expect(count(m, 'latest')).toBe(0);
       expect(await u.check()).toMatchObject({ latest: TO, notify: false });
       expect((await m.updater().view()).notify).toBe(false);
+    });
+    it('a date in the future, from a clock since put right, counts as due', async () => {
+      const m = running();
+      await mkdir(dir, { recursive: true }); await writeFile(join(dir, 'update-check.json'), JSON.stringify({ latest: FROM, checkedAt: m.time + CHECK_EVERY_MS * 30, notify: true }));
+      await m.updater().recover();
+      await vi.waitFor(async () => expect(await file('update-check.json')).toMatchObject({ latest: TO, checkedAt: m.time }));
+    });
+    it('a choice that cannot be written is not said kept', async () => {
+      await mkdir(join(dir, 'update-check.json'), { recursive: true });
+      const u = running().updater();
+      await expect(u.setNotify(false)).rejects.toThrow();
+      expect((await u.view()).notify).toBe(true);
     });
     it('a silent npm: said, the former answer and its date kept', async () => {
       const m = running(), u = m.updater(), at = m.time;
@@ -698,6 +883,5 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
     expect(OpenRigUpdateViewSchema.parse({ ...view, run }).run).toEqual(OpenRigUpdateRunSchema.parse(run));
     const later = OpenRigUpdateViewSchema.parse({ ...view, run: { ...run, phase: 'later' } });
     expect(later).toMatchObject(view);
-    expect(later.run).toBeUndefined();
   });
 });

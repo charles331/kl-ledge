@@ -1,11 +1,12 @@
+import { spawn } from 'node:child_process';
 import { it, expect } from 'vitest';
-import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createOpenRig, rigEnv, type RigRun } from '../src/daemon/openrig.js';
 import {
   archiveName, archiveStaleRecord, bootTimeOf, cleanRigEnv, createDaemonControl, flagsFileText, isOpenrigDaemon, mergeNoProxy, OPENRIG_UNIT, OPENRIG_UNSET,
-  openrigDaemonPids, openrigDaemons, openrigFiles, openrigInService, openrigUnit, restoreDue, staleVerdict, startStep, stopStep, supervisorOf, updatingCondition, type Exec, type RecordFacts
+  openrigDaemonPids, openrigDaemons, openrigFiles, openrigInService, openrigUnit, restoreDue, signalDaemon, staleVerdict, startStep, stopStep, supervisorOf, updatingCondition, type Exec, type RecordFacts
 } from '../src/daemon/openrigService.js';
 import { inDaemonService, openrigAtRisk } from '../src/update/guard.js';
 import { installOpenrigService, SERVICE } from '../src/cli/setup.js';
@@ -111,16 +112,16 @@ linuxOnlySuite('linux-flow')('starting and stopping the daemon', () => {
   });
 
   /** A control on fakes: `unit` installed or not, systemd there or not; records each command and the env it got. */
-  function control(o: { unit: boolean; systemd?: boolean; running?: boolean; missing?: string[] }) {
+  function control(o: { unit: boolean; systemd?: boolean; running?: boolean; missing?: string[]; code?: number; daemons?: Array<{ pid: string; script: string; home?: string }> }) {
     const calls: Array<{ cmd: string; env: NodeJS.ProcessEnv; cwd?: string }> = [];
     const written: Record<string, string> = {};
     const exec: Exec = async (file, args, opts) => {
       calls.push({ cmd: [file, ...args].join(' '), env: opts.env, cwd: opts.cwd });
-      return o.missing?.includes(file) ? { code: null, stdout: '', stderr: '' } : { code: 0, stdout: '', stderr: '' };
+      return o.missing?.includes(file) ? { code: null, stdout: '', stderr: '' } : { code: file === 'systemctl' ? o.code ?? 0 : 0, stdout: '', stderr: '' };
     };
     const files = new Set([...(o.unit ? ['/h/.config/systemd/user/openrig-daemon.service'] : []), ...(o.systemd ?? true ? ['/run/user/1000/systemd/private'] : [])]);
     const c = createDaemonControl({
-      env: async () => DIRTY, findRig: () => '/r', running: async () => o.running ?? false, exec, exists: p => files.has(p),
+      env: async () => DIRTY, findRig: () => '/r', running: async () => o.running ?? false, daemons: async () => o.daemons ?? [], exec, exists: p => files.has(p),
       writeFile: async (p, t) => { written[p] = t; }, archive: async () => null, home: '/h', flagsFile: '/h/.ledge/openrig/daemon.env',
       restoredFile: '/h/.ledge/openrig/restored-boot', bootId: async () => 'boot-1\n', now: () => 7
     });
@@ -156,6 +157,17 @@ linuxOnlySuite('linux-flow')('starting and stopping the daemon', () => {
     expect(r.code).toBe(0);
     expect(calls).toEqual([]);
     expect(written).toEqual({});
+  });
+  it('with the unit, a daemon that its stop leaves and that OpenRig does not tell as running (a start that hangs) is stopped by rig daemon stop', async () => {
+    const hung = { pid: '5', script: '/n/@openrig/cli/daemon/dist/index.js', home: '/h/.openrig' };
+    for (const code of [0, 1]) {
+      const { c, calls } = control({ unit: true, code, daemons: [hung] });
+      await c.stop();
+      expect(calls.map(x => x.cmd)).toEqual([`systemctl --user stop ${OPENRIG_UNIT}`, '/r/rig daemon stop']);
+    }
+    const other = control({ unit: true, daemons: [{ ...hung, home: '/x/.openrig' }] });
+    await other.c.stop();
+    expect(other.calls).toHaveLength(1);
   });
   it('with the unit, a daemon started before it (still running after systemctl stop) is stopped by rig daemon stop', async () => {
     const { c, calls } = control({ unit: true, running: true });
@@ -310,6 +322,39 @@ linuxOnlySuite('linux-flow')('the guard before Ledge restarts itself', () => {
     const argvs: Record<string, string[]> = { '1': daemon, '2': seat, '3': front };
     expect(await openrigDaemonPids({ pids: () => ['1', '2', '3'], argv: async p => argvs[p] ?? [] })).toEqual(['1', '3']);
     const environ = async (p: string): Promise<Record<string, string>> => { if (p === '3') throw new Error('EACCES'); return { HOME: '/h' }; };
-    expect(await openrigDaemons({ pids: () => ['1', '2', '3'], argv: async p => argvs[p] ?? [], environ })).toEqual([{ pid: '1', script: daemon[1], home: '/h/.openrig' }, { pid: '3', script: daemon[1] }]);
+    expect(await openrigDaemons({ pids: () => ['1', '2', '3'], argv: async p => argvs[p] ?? [], environ, started: async () => undefined })).toEqual([{ pid: '1', script: daemon[1], home: '/h/.openrig' }, { pid: '3', script: daemon[1] }]);
+  });
+  it('a daemon is signalled only if its pid is still the same process: same start, same script, same home', async () => {
+    const script = '/n/lib/node_modules/@openrig/cli/daemon/dist/index.js';
+    const now = { argv: ['/n/bin/node', script], home: '/h', started: '42' }, sent: string[] = [];
+    const io = { argv: async () => now.argv, environ: async () => ({ HOME: now.home }), started: async () => now.started, kill: (pid: number, s: string) => { sent.push(`${pid} ${s}`); } };
+    const [p] = await openrigDaemons({ pids: () => ['7'], ...io });
+    expect(p).toEqual({ pid: '7', script, home: '/h/.openrig', started: '42' });
+    expect(await signalDaemon(p!, 'SIGTERM', io)).toBe(true);
+    for (const change of [{ started: '43' }, { home: '/x' }, { argv: ['claude', '--settings', script] }, { argv: ['/n/bin/node', `/other${script}`] }, { argv: [] }]) {
+      expect(await signalDaemon(p!, 'SIGKILL', { ...io, argv: async () => change.argv ?? now.argv, environ: async () => ({ HOME: change.home ?? '/h' }), started: async () => change.started ?? '42' })).toBe(false);
+    }
+    expect(await signalDaemon({ pid: '7', script }, 'SIGKILL', { ...io, started: async () => undefined })).toBe(false);
+    expect(await signalDaemon(p!, 'SIGKILL', { ...io, kill: () => { throw new Error('ESRCH'); } })).toBe(false);
+    expect(sent).toEqual(['7 SIGTERM']);
+  });
+  it('a real process that ignores SIGTERM is found by its pid, and ended by SIGKILL', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'signal-')), script = join(home, '@openrig/cli/daemon/dist/index.js');
+    await mkdir(dirname(script), { recursive: true });
+    await writeFile(script, "process.on('SIGTERM', () => console.log('no')); setInterval(() => {}, 1000); console.log('up');");
+    const child = spawn(process.execPath, [script], { env: { HOME: home }, stdio: ['ignore', 'pipe', 'ignore'] });
+    const said = () => new Promise<string>(res => child.stdout.once('data', d => res(String(d).trim())));
+    const ended = new Promise(res => child.once('exit', (_c, s) => res(s)));
+    try {
+      expect(await said()).toBe('up');
+      const [p] = await openrigDaemons({ pids: () => [String(child.pid)] });
+      expect(p).toMatchObject({ pid: String(child.pid), script, home: join(home, '.openrig'), started: expect.stringMatching(/^\d+$/) });
+      const answer = said();
+      expect(await signalDaemon(p!, 'SIGTERM')).toBe(true);
+      expect(await answer).toBe('no');
+      expect(await signalDaemon({ ...p!, started: '1' }, 'SIGKILL')).toBe(false);
+      expect(await signalDaemon(p!, 'SIGKILL')).toBe(true);
+      expect(await ended).toBe('SIGKILL');
+    } finally { child.kill('SIGKILL'); await rm(home, { recursive: true, force: true }); }
   });
 });
