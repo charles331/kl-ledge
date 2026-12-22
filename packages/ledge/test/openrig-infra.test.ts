@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OpenRigInfraSchema, type OpenRigState } from '@ledge/protocol';
@@ -251,12 +251,16 @@ describe('createInfra', () => {
 });
 
 describe('log', () => {
-  const read = (content?: string | Buffer, home = '/home/someone') => {
+  const folders: string[] = [];
+  afterEach(() => { for (const f of folders.splice(0)) rmSync(f, { recursive: true, force: true }); });
+  const service = (content?: string | Buffer, home = '/home/someone') => {
     const openrigHome = mkdtempSync(join(tmpdir(), 'ledge-openrig-'));
+    folders.push(openrigHome);
     if (content !== undefined) writeFileSync(join(openrigHome, 'daemon.log'), content);
     const never = async (): Promise<never> => { throw new Error('the log asks nothing of OpenRig'); };
-    return createInfra({ state: never, http: never, env: never, openrigHome, home }).log();
+    return createInfra({ state: never, http: never, env: never, openrigHome, home });
   };
+  const read = (content?: string | Buffer, home?: string) => service(content, home).log();
   const textOf = async (content: string | Buffer, home?: string) => ((await read(content, home)) as { text: string }).text;
 
   it('gives the last 500 lines', async () => {
@@ -268,7 +272,7 @@ describe('log', () => {
 
   it('strips escape sequences and control characters, keeping newlines and tabs', async () => {
     expect(await textOf('\x1b[31mred\x1b[0m\n')).toBe('red');
-    expect(await textOf('\x1b]0;title\x07a\x1b]8;;http://x\x1b\\b\x1bPq#0\x1b\\c\x1b(Bd\x1b7e\x1b\x00\x08\x9b\r\n\tf\x1b')).toBe('abcde\n\tf');
+    expect(await textOf('\x1b]0;title\x07a\x1b]8;;http://x\x1b\\b\x1bPq#0\x1b\\c\x1b(Bd\x1b7e\x1b\x00\x08\x9b\r\n\tf\x1b')).toMatch(/^ *a +b +cd +e +\n\tf *$/);
     expect(await textOf('\x1b]0;never closed\nnext line\n')).toContain('\nnext line');
   });
 
@@ -277,6 +281,62 @@ describe('log', () => {
     expect(await textOf('app=orapp_abcdef123456')).toBe('app=[redacted]');
     expect(await textOf('Authorization: Bearer abc')).toBe('Authorization: Bearer [redacted]');
     expect(await textOf('orapp_\x1b[1mabcdef123456')).toBe('[redacted]');
+  });
+
+  const ORAPP = 'orapp_SECRET123456', GHP = 'ghp_SECRETSECRET123456';
+
+  it.each([
+    ['a lone carriage return', 'loading\r'], ['a cursor escape', 'loading\x1b[2K\x1b[1G'], ['a colour', 'loading\x1b[1m'], ['a backspace', 'loading\b'],
+    ['an escaped newline', String.raw`x\n`], ['an escaped colour', String.raw`x\u001b[1m`], ['an escaped cursor move', String.raw`x\u001b[2K`]
+  ])('masks a token joined to the text before it by %s', async (_, before) => {
+    for (const token of [ORAPP, GHP, `Bearer ${ORAPP.slice(6)}`, `password=${ORAPP.slice(6)}`]) {
+      const got = await textOf(before + token);
+      expect(got).not.toContain('SECRET');
+      expect(got).toContain('[redacted]');
+    }
+  });
+
+  it('masks a token that a colour splits, escaped or not', async () => {
+    for (const colour of ['\x1b[1m', '\x1b(B\x1b[m', String.raw`\u001b[1m`]) {
+      expect(await textOf(`ghp_SECRET${colour}SECRET123456`)).toBe('[redacted]');
+      expect(await textOf(`orapp_${colour}SECRET123456`)).toBe('[redacted]');
+    }
+  });
+
+  it('leaves words that only look like a token\'s start', async () => {
+    const line = 'single-quoted-arguments-are-kept access_token=';
+    expect(await textOf(line)).toBe(line);
+  });
+
+  /** One line whose last 256 KiB start with `seen`, after `lost`. */
+  const cutAt = (lost: string, seen: string) => {
+    const rest = ' w'.repeat(128 * 1024).slice(0, 256 * 1024 - seen.length);
+    return `head ${lost}${seen}${rest}`;
+  };
+
+  it.each([
+    ['inside the token', 'orapp_AB', 'SECRETTAIL'], ['just after « Bearer  »', 'Bearer ', 'SECRETTAIL'], ['before the space after « Bearer »', 'Bearer', ' SECRETTAIL'],
+    ['inside « Bearer »', 'Bea', 'rer SECRETTAIL'], ['inside « token »', 'to', 'ken SECRETTAIL']
+  ])('shows nothing of a token when the only line is cut %s', async (_, lost, seen) => {
+    const got = await textOf(cutAt(lost, seen));
+    expect(got).not.toContain('SECRETTAIL');
+    expect(got.startsWith('… w')).toBe(true);
+  });
+
+  it('keeps 256 KiB at most, its end, once masked', async () => {
+    const got = await textOf('token a '.repeat(40 * 1024) + 'é the end');
+    expect(Buffer.byteLength(got)).toBeLessThanOrEqual(256 * 1024);
+    expect(Buffer.byteLength(got)).toBeGreaterThan(255 * 1024);
+    expect(got.endsWith('é the end')).toBe(true);
+    expect(got).not.toContain('�');
+  });
+
+  it('reads once for two askers at the same time, and again afterwards', async () => {
+    const infra = service('a\n');
+    const first = infra.log(), second = infra.log();
+    expect(second).toBe(first);
+    expect(await first).toEqual({ text: 'a' });
+    expect(infra.log()).not.toBe(first);
   });
 
   it('writes the home as ~', async () => {

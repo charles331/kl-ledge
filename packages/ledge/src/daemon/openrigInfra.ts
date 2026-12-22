@@ -106,16 +106,36 @@ const LOG_BYTES = 256 * 1024, LOG_LINES = 500;
 /** `scrub`'s searches take a time that grows with the square of an unbroken run, and the daemon waits for them. */
 const RUN_MAX = 2000;
 
-/** Every escape sequence a terminal program writes (CSI; OSC, DCS and the other strings; the short ones; a lone ESC), then the other control characters. */
-const ESCAPES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|\x1b[P^_X][^\x1b\n]*(?:\x1b\\)?|\x1b[ -/]*[0-~]|\x1b/g;
+/** Colour and the charset reset that goes with it, also as JSON writes them: removed, so that a token they split is whole again. */
+const COLOURS = /(?:\x1b\[|\x9b)[0-9;:]*m|\x1b\(B|\\u001b(?:\[[0-9;:]*m|\(B)/gi;
+/** Every other escape sequence a terminal program writes (CSI; OSC, DCS and the other strings; the short ones; a lone ESC). */
+const ESCAPES = /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|\x1b[P^_X][^\x1b\n]*(?:\x1b\\)?|\x1b[ -/]*[0-~]|\x1b/g;
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+/** Where a credential follows a letter or a digit (a removed colour, a JSON `\n`): `scrub` only knows one that starts a word. */
+const GLUED = /(?<=[A-Za-z0-9])(?=gh[pousr]_[A-Za-z0-9]{10}|github_pat_|gl(?:pat|dt|rt|ptt|cbt|soat|ft|imt|agent)-|[Bb]earer\s|Basic\s|(?:(?:access_|private_)?token|password|secret)=)/g;
+
+/** A line cut at its start loses its first run, which may be the end of a token; and the next one after the end of a word that announces one. */
+const maskHead = (line: string): string => line.replace(/^\s*(\S*)(\s+\S+)?/, (_, first: string, next = '') =>
+  (first && ['Bearer', 'Basic', 'token'].some(word => word.endsWith(first)) ? '…' : `…${next}`));
+
+/** The last `LOG_BYTES` of a text, never from inside a character. */
+function tail(text: string): string {
+  const buf = Buffer.from(text);
+  if (buf.length <= LOG_BYTES) return text;
+  let from = buf.length - LOG_BYTES;
+  while ((buf[from]! & 0xc0) === 0x80) from++;
+  return buf.toString('utf8', from);
+}
 
 /** The log's last lines as the owner may read them. Best effort: the lines are OpenRig's. */
 function cleanLog(raw: string, cut: boolean, home: string): string {
-  const lines = raw.replace(ESCAPES, '').replace(CONTROLS, '').replace(/\n$/, '').split('\n');
+  // What moves the cursor or rewrites a line separates words: dropped without a trace, it would join a token to the text before.
+  const lines = raw.replace(COLOURS, '').replace(ESCAPES, ' ').replace(/\r\n?/g, '\n').replace(CONTROLS, ' ').replace(/\n$/, '').split('\n');
   // A first line cut at its start is dropped, unless it is the only one.
-  const kept = lines.slice(cut && lines.length > 1 ? 1 : 0).slice(-LOG_LINES).join('\n');
-  return scrub(kept.replace(/\S+/g, run => (run.length > RUN_MAX ? '…' : run)), home).replace(/\borapp_[A-Za-z0-9_-]+/g, '[redacted]');
+  if (cut && lines.length > 1) lines.shift();
+  else if (cut) lines[0] = maskHead(lines[0]!);
+  const kept = lines.slice(-LOG_LINES).join('\n').replace(/\S+/g, run => (run.length > RUN_MAX ? '…' : run)).replace(GLUED, ' ');
+  return tail(scrub(kept, home).replace(/orapp_[A-Za-z0-9_-]+/g, '[redacted]'));
 }
 
 export interface InfraService {
@@ -247,8 +267,10 @@ export function createInfra(deps: {
     return infra;
   }
 
+  let logging: ReturnType<InfraService['log']> | undefined;
+
   /** Reads the file's end only, whatever its size. */
-  async function log(): ReturnType<InfraService['log']> {
+  async function readLog(): ReturnType<InfraService['log']> {
     let fh;
     try {
       fh = await open(join(openrigHome, 'daemon.log'), 'r');
@@ -269,7 +291,7 @@ export function createInfra(deps: {
   }
 
   return {
-    log,
+    log: () => (logging ??= readLog().finally(() => { logging = undefined; })),
     read() {
       if (last && now() - last.at < CACHE_MS) return Promise.resolve(last.infra);
       reading ??= readNow()
