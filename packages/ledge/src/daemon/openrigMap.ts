@@ -21,6 +21,8 @@ import { scrub } from './report.js';
 const STATE_MS = 10_000, HTTP_MS = 3_000, JOURNALS_MS = 2_000;
 /** OpenRig's list has no second page: one read asks for far more rows than a machine has open. */
 const TASKS_MAX = 10_000;
+/** How much of a summary is read for its title. */
+const SUMMARY_MAX = 4_000;
 /** A map that says the same is written again this often, for its date. */
 const REWRITE_MS = 60_000;
 const WORKING = new Set(['running', 'working', 'busy']), IDLE = new Set(['idle', 'idle-at-prompt']);
@@ -47,19 +49,25 @@ function within<T, L>(ms: number, work: Promise<T>, late: L): Promise<T | L> {
 const time = (v: unknown): number | undefined => { const at = Date.parse(str(v) ?? ''); return Number.isNaN(at) ? undefined : at; };
 const idOf = (r: Json): string => str(r.qitemId)!;
 const toPerson = (r: Json): boolean => isPerson(str(r.destinationSession) ?? '') || !!str(r.humanIntent);
-/** A task its agent has begun and does not hold back. */
-const begun = (r: Json): boolean => str(r.state) !== 'blocked' && (str(r.state) === 'in-progress' || !!str(r.claimedAt));
+/** A task its agent has taken, on hold or not. */
+const taken = (r: Json): boolean => str(r.state) === 'in-progress' || !!str(r.claimedAt);
+/** One it does not hold back. */
+const begun = (r: Json): boolean => str(r.state) !== 'blocked' && taken(r);
 type Hold = Pick<MapTask, 'kind' | 'since' | 'until'>;
 
 /** What holds each task, by the board's rules (`openrigBoard.ts`), but task by task: the board only says it of a card's last one. */
 function holdsOf(open: readonly Json[], o: { now: number; seats: ReadonlyMap<string, Rig['nodes'][number]>; worked: ReadonlyMap<string, number>; denied?: MapDeps['denied'] }): Map<string, Partial<Hold>> {
   const holds = new Map<string, Partial<Hold>>();
-  /** The task each agent works on: the one it has begun that moved last. */
-  const current = new Map<string, Json>();
-  for (const r of open) {
-    const seat = str(r.destinationSession) ?? '', had = current.get(seat);
-    if (begun(r) && !isSweep(r) && !toPerson(r) && (!had || (time(r.tsUpdated) ?? 0) > (time(had.tsUpdated) ?? 0))) current.set(seat, r);
-  }
+  /** The task of each agent that moved last, among those that `are`. */
+  const lastOf = (are: (r: Json) => boolean): Map<string, Json> => {
+    const last = new Map<string, Json>();
+    for (const r of open) {
+      const seat = str(r.destinationSession) ?? '', had = last.get(seat);
+      if (are(r) && !isSweep(r) && !toPerson(r) && (!had || (time(r.tsUpdated) ?? 0) > (time(had.tsUpdated) ?? 0))) last.set(seat, r);
+    }
+    return last;
+  };
+  const lastTaken = lastOf(taken);
   /** What the person is asked; news asks nothing. */
   const asks = new Map<string, Partial<Hold>>();
   for (const r of open) {
@@ -67,10 +75,10 @@ function holdsOf(open: readonly Json[], o: { now: number; seats: ReadonlyMap<str
     const permission = Array.isArray(r.tags) && r.tags.includes('runner-permission'), created = time(r.tsCreated);
     const ask: Partial<Hold> = { kind: permission ? 'permission' : 'question', ...(created !== undefined ? { since: created } : {}) };
     asks.set(idOf(r), ask);
-    const work = permission ? current.get(str(r.sourceSession) ?? '') : undefined;
+    const work = permission ? lastTaken.get(str(r.sourceSession) ?? '') : undefined;
     if (work) holds.set(idOf(work), ask);
   }
-  for (const [seat, r] of current) {
+  for (const [seat, r] of lastOf(begun)) {
     const at = time(o.denied?.(seat)?.at);
     const moved = Math.max(time(obj(obj(r.waiting).lastMeaningfulChange).at) ?? 0, time(r.tsUpdated) ?? 0);
     // A task that moved after the refusal says its agent went on without it.
@@ -156,9 +164,15 @@ export function createMap(deps: MapDeps): MapService {
       const got = await http('GET', `${url}/api/ps`);
       return got.status === 200 && Array.isArray(got.json) && got.json.every(r => obj(r).isArchived === true);
     };
+    /** Likewise a rig whose seats `rig ps --nodes` did not give, unless OpenRig says that none of them was ever launched. */
+    const neverRan = async (r: Rig): Promise<boolean> => {
+      const got = await http('GET', `${url}/api/rigs/${encodeURIComponent(r.id)}/nodes?model=false`);
+      return got.status === 200 && Array.isArray(got.json) && got.json.length > 0 && got.json.every(n => !str(obj(n).canonicalSessionName));
+    };
+    const seatless = st.rigs.filter(r => r.seats > 0 && !r.nodes.length);
     const q = queueReader({ http, url, journals });
     const [links, rows, sure] = await Promise.all([
-      Promise.all(st.rigs.map(linksOf)), q.list('/api/queue/list?state=pending,in-progress,blocked', TASKS_MAX), st.rigs.length ? true : noTeam()
+      Promise.all(st.rigs.map(linksOf)), q.list('/api/queue/list?state=pending,in-progress,blocked', TASKS_MAX), st.rigs.length ? Promise.all(seatless.map(neverRan)).then(all => all.every(Boolean)) : noTeam()
     ]);
     if (!rows || !sure) return { error: 'unreachable' };
     const open = rows.filter(r => str(r.qitemId));
@@ -179,7 +193,7 @@ export function createMap(deps: MapDeps): MapService {
     const tasks = open.map((r): MapTask => {
       const id = idOf(r), card = deps.cardOf(id), summary = str(r.summary);
       return {
-        id, title: (summary && scrub(oneLine(summary), home)) || id, from: str(r.sourceSession) ?? '', to: str(r.destinationSession) ?? '', state: str(r.state) ?? '',
+        id, title: (summary && oneLine(scrub(summary.slice(0, SUMMARY_MAX), home))) || id, from: str(r.sourceSession) ?? '', to: str(r.destinationSession) ?? '', state: str(r.state) ?? '',
         since: sinces.get(id) ?? time(r.tsUpdated) ?? time(r.tsCreated) ?? at, ...holds.get(id), ...(card ? { card } : {})
       };
     });
@@ -191,11 +205,9 @@ export function createMap(deps: MapDeps): MapService {
       }))
     }));
     const map: OpenRigMap = { at, teams, tasks, ...(q.partial() ? { partial: true } : {}) };
-    // OpenRig being stopped answers in part: what was not read this time stays as it was in the map kept.
+    // Links that were not read this time stay as they were in the map kept: OpenRig may be stopping.
     const before = new Map(lastMap()?.teams.map(t => [t.rig, t]));
-    keep({ ...map, teams: teams.map((t, i) => ({
-      ...t, ...(links[i] ? {} : { links: before.get(t.rig)?.links ?? [] }), ...(!t.seats.length && st.rigs[i]!.seats ? { seats: before.get(t.rig)?.seats ?? [] } : {})
-    })) });
+    keep({ ...map, teams: teams.map((t, i) => (links[i] ? t : { ...t, links: before.get(t.rig)?.links ?? [] })) });
     return { map };
   }
 

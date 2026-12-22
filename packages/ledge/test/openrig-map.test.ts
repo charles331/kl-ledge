@@ -95,6 +95,12 @@ describe('#164 the map: the open tasks', () => {
     }
   });
 
+  it('hides a secret that the cut of a long title would have split', async () => {
+    const m = await read(setup({ rows: [row('q1', LEAD, BACK, 'pending', '19:00', { summary: `${'word '.repeat(58)}ghp_abcdefghijklmnopqrstuvwxyz0123456789` })] }));
+    expect(m.tasks[0]!.title).not.toContain('ghp_');
+    expect(m.tasks[0]!.title.length).toBeLessThanOrEqual(300);
+  });
+
   it('a card when the board has one; a sweep or a notice without a card is listed all the same', async () => {
     const rows = [row('q1', LEAD, BACK, 'pending', '19:00'), row('qitem-recovery-1', LEAD, BACK, 'in-progress', '10:00'), row('n1', LEAD, PERSON, 'pending', '19:00', { humanIntent: 'update' })];
     const m = await read(setup({ rows, cardOf: id => (id === 'q1' ? 'root' : undefined) }));
@@ -154,6 +160,15 @@ describe('#164 the map: what holds a task', () => {
     expect(kinds(m)).toEqual({ p1: 'permission', esc: 'permission', old: 'stalled', work: 'permission', wait: undefined, d1: 'permission' });
     expect(task(m, 'd1')!.since).toBe(Date.parse(t('19:45')));
     expect(kinds(await read(setup({ rows: [row('d1', LEAD, FRONT, 'in-progress', '19:50')], denied })))).toEqual({ d1: undefined }); // it moved on since
+  });
+
+  it('a permission asked by an agent whose last task is on hold is on that task', async () => {
+    const rows = [row('esc', BACK, PERSON, 'pending', '19:55', { humanIntent: 'decision', tags: ['runner-permission'] }),
+      row('work', LEAD, BACK, 'in-progress', '19:40'), row('held', LEAD, BACK, 'blocked', '19:50', { claimedAt: t('19:45'), blockedOn: 'external:CI' })];
+    expect(kinds(await read(setup({ rows })))).toEqual({ esc: 'permission', work: 'stalled', held: 'permission' });
+    // A refusal of the auto mode is never on a task put on hold.
+    const denied = (seat: string) => (seat === BACK ? { at: t('19:58') } : undefined);
+    expect(kinds(await read(setup({ rows: rows.slice(1), denied: denied as never })))).toEqual({ work: 'permission', held: 'held' });
   });
 
   it('let go: begun, its agent at rest and nothing moved for 15 min; not while it works, in the background too, nor just after', async () => {
@@ -218,17 +233,25 @@ describe('#164 the last map', () => {
     expect(await setup({ state: { ...STOPPED, installed: false } }).service.read()).toEqual({ error: 'absent' });
   });
 
-  it('keeps a team\'s links when its graph alone could not be read, and its seats when they could not', async () => {
+  it('keeps a team\'s links when its graph alone could not be read', async () => {
     const s = setup({ rows });
     const live = await read(s);
     s.at.graphs = {};
     expect((await read(s)).teams.every(x => x.links.length === 0)).toBe(true);
     s.at.state = STOPPED;
     expect((await read(s)).teams).toEqual(live.teams);
-    s.at.state = { ...RUNNING, rigs: RUNNING.rigs.map(r => ({ ...r, nodes: [] })) };
-    await s.service.read();
+  });
+
+  it('seats that could not be read are not teams without agents: unreachable, unless OpenRig says none was ever launched', async () => {
+    const nodes = (json: unknown, status = 200) => (p: string) => (p.startsWith('/api/rigs/ledge-dev/nodes') ? Promise.resolve({ status, json }) : undefined);
+    const s = setup({ rows });
+    const live = await read(s);
+    s.at.state = { ...RUNNING, rigs: RUNNING.rigs.map(r => (r.name === 'ledge-dev' ? { ...r, nodes: [] } : r)) };
+    for (const answer of [nodes([{ logicalId: 'dev.back', canonicalSessionName: BACK }]), nodes({}, 503), nodes([])]) { s.at.answer = answer; expect(await s.service.read()).toEqual({ error: 'unreachable' }); }
     s.at.state = STOPPED;
-    expect((await read(s)).teams).toEqual(live.teams);
+    expect(await read(s)).toEqual({ ...live, stale: true });
+    const fresh = setup({ rows, state: { ...RUNNING, rigs: [{ ...rig('ledge-dev', []), seats: 1 }] }, answer: nodes([{ logicalId: 'dev.back', canonicalSessionName: null }]) });
+    expect((await read(fresh)).teams).toMatchObject([{ rig: 'ledge-dev', seats: [] }]);
   });
 
   it('no team is an empty map only when OpenRig says it has none', async () => {

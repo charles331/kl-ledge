@@ -2022,10 +2022,10 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       case 'openrig.log': return reply({ type: 'openrig.logText', requestId: msg.requestId, ...await infra.log().catch(() => ({ error: 'failed' })) });
       // The gestures on one agent's seat (#164), to the asker only: an answer may carry a terminal's screen.
       case 'openrig.seatAsk': return reply({ type: 'openrig.seatAnswer', requestId: msg.requestId, answer: await seats.ask(msg.seat, msg.ask) });
-      // The map of the teams (#164), to the asker only. The board is read from then on: a task's card comes from it.
+      // The map of the teams (#164), to the asker only. A task's card comes from the board, read from the first live map on.
       case 'openrig.map': {
         const r = await map.read().catch(() => ({ error: 'failed' }));
-        if ('map' in r && !r.map.stale) startBoard();
+        if ('map' in r && !r.map.stale && !boardPoll) { startBoard(); tickBoard(); }
         return reply({ type: 'openrig.mapState', requestId: msg.requestId, ...r });
       }
       case 'openrig.gate.setup': {
