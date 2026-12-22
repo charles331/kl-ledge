@@ -12,25 +12,49 @@ export const openrigFiles = () => ({ flags: join(paths().dir, 'openrig', 'daemon
 
 /**
  * #161: OpenRig's daemon is never a child of Ledge's. Ledge's unit has `KillMode=control-group`: anything it starts dies
- * with it on an update or a restart, and inherits its `TMUX` (OpenRig would drive Ledge's tmux) and its proxy (OpenRig's
- * own API then answers 503 on 127.0.0.1). The daemon runs in its own user unit, `openrig-daemon.service`, which `ledge
- * setup` writes and enables; without it, in a scope of its own (`systemd-run --user --scope`), else in a session of its own
- * (`setsid`), always with the variables below taken out.
+ * with it on an update or a restart, and inherits its `TMUX` (OpenRig would drive Ledge's tmux). The daemon runs in its
+ * own user unit, `openrig-daemon.service`, which `ledge setup` writes and enables; without it, in a scope of its own
+ * (`systemd-run --user --scope`), else in a session of its own (`setsid`), always without `TMUX`. The proxy is kept (the
+ * daemon and `rig` may reach out, behind a corporate proxy too), with the loopback addresses in `no_proxy`, so that
+ * OpenRig's own API on 127.0.0.1 never goes through it.
  */
 
 export const OPENRIG_UNIT = 'openrig-daemon.service';
 /** The variables `rig` and OpenRig's daemon never get: the daemon hands its environment to its tmux server and every seat. */
-export const OPENRIG_UNSET = ['TMUX', 'TMUX_PANE', 'http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY'] as const;
+export const OPENRIG_UNSET = ['TMUX', 'TMUX_PANE'] as const;
+/** The proxy variables: when one is set, the loopback addresses go into `no_proxy` and `NO_PROXY` (`withLoopbackNoProxy`). */
+const PROXY_VARS = ['http_proxy', 'https_proxy', 'all_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY'];
+/** What never goes through a proxy: OpenRig's API and Ledge's both listen there. */
+export const LOOPBACK_NO_PROXY = ['127.0.0.1', 'localhost', '::1'] as const;
 /** The variable of the unit's environment file that carries `rig daemon start`'s flags (`--no-kernel`). */
 export const FLAGS_VAR = 'OPENRIG_DAEMON_FLAGS';
 /** OpenRig's default port, when its `daemon.json` names none. */
 export const OPENRIG_PORT = 7433;
-/** The command line of OpenRig's daemon process (`node …/@openrig/cli/daemon/dist/index.js`). */
-const DAEMON_CMDLINE = /@openrig\/cli\/daemon\//;
+/** The script OpenRig's daemon runs (`node …/@openrig/cli/daemon/dist/index.js`), as the end of its `argv[1]`. */
+const DAEMON_SCRIPT = '/@openrig/cli/daemon/dist/index.js';
 
-/** `base` without `OPENRIG_UNSET`, `dir` (rig's folder: `rig` is `#!/usr/bin/env node`) first on the PATH. */
+/**
+ * Whether a process's arguments are OpenRig's daemon: its script is `argv[1]`. Only there: a Claude seat's command line
+ * names that path too (in its `--settings` permissions), and must not count as a daemon.
+ */
+export const isOpenrigDaemon = (argv: readonly string[]): boolean => (argv[1] ?? '').endsWith(DAEMON_SCRIPT);
+
+/** `no_proxy` with the loopback addresses added, keeping what it held (`,`-separated, compared case-insensitively). */
+export function mergeNoProxy(value: string | undefined): string {
+  const items = (value ?? '').split(',').map(s => s.trim()).filter(Boolean);
+  const have = new Set(items.map(s => s.toLowerCase()));
+  return [...items, ...LOOPBACK_NO_PROXY.filter(a => !have.has(a))].join(',');
+}
+
+/** `env` with the loopback addresses merged into `no_proxy` and `NO_PROXY` when a proxy is set; untouched otherwise. */
+export function withLoopbackNoProxy(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
+  if (!PROXY_VARS.some(k => env[k]?.trim())) return { ...env };
+  return { ...env, no_proxy: mergeNoProxy(env.no_proxy ?? env.NO_PROXY), NO_PROXY: mergeNoProxy(env.NO_PROXY ?? env.no_proxy) };
+}
+
+/** `base` without `OPENRIG_UNSET`, the loopback kept off any proxy, `dir` (rig's folder: `rig` is `#!/usr/bin/env node`) first on the PATH. */
 export function cleanRigEnv(base: NodeJS.ProcessEnv, dir: string): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...base, PATH: [dir, ...(base.PATH ?? '').split(delimiter).filter(p => p && p !== dir)].join(delimiter) };
+  const env: NodeJS.ProcessEnv = withLoopbackNoProxy({ ...base, PATH: [dir, ...(base.PATH ?? '').split(delimiter).filter(p => p && p !== dir)].join(delimiter) });
   for (const k of OPENRIG_UNSET) delete env[k];
   return env;
 }
@@ -47,10 +71,13 @@ const environmentLine = (k: string, v: string) => `Environment="${k}=${v.replace
  * unit. Before the start, Ledge archives a `daemon.json` proven stale (a WSL reboot leaves one: rig then refuses to start);
  * after it, the first start of a boot brings back the rigs that were running (`rig start --last`). Both are `-`: a Ledge
  * gone or failing never keeps OpenRig from starting. `flagsFile` holds `OPENRIG_DAEMON_FLAGS`, written by Ledge before each
- * start (`--no-kernel` when the coordinator receives); the boot start uses the last one written.
+ * start (`--no-kernel` when the coordinator receives); the boot start uses the last one written. `network` holds the network
+ * variables of Ledge's own unit, the loopback merged into `no_proxy`: OpenRig reaches out the way Ledge does.
  */
-export function openrigUnit(o: { rigDir: string; node: string; script: string; home: string; path?: string; flagsFile: string; restoredFile: string }): string {
+export function openrigUnit(o: { rigDir: string; node: string; script: string; home: string; path?: string; flagsFile: string; restoredFile: string; network?: Array<[string, string]> }): string {
   const rig = join(o.rigDir, 'rig');
+  const net = withLoopbackNoProxy(Object.fromEntries(o.network ?? []));
+  const network = Object.entries(net).flatMap(([k, v]) => (v !== undefined && /^[A-Za-z_]+$/.test(k) && !/[\r\n]/.test(v) ? [`${environmentLine(k, v)}\n`] : [])).join('');
   const path = [o.rigDir, ...(o.path ?? '/usr/local/bin:/usr/bin:/bin').split(delimiter).filter(p => p && p !== o.rigDir)].join(delimiter);
   const ledge = `${unitArg(o.node)} ${unitArg(o.script)} openrig-service`;
   return `[Unit]
@@ -60,7 +87,7 @@ Description=OpenRig daemon (installed by ledge setup)
 Type=forking
 WorkingDirectory=${unitArg(o.home)}
 ${environmentLine('PATH', path)}
-EnvironmentFile=-${unitArg(o.flagsFile)}
+${network}EnvironmentFile=-${unitArg(o.flagsFile)}
 UnsetEnvironment=${OPENRIG_UNSET.join(' ')}
 ExecStartPre=-${ledge} pre
 ExecStart=${unitArg(rig)} daemon start $${FLAGS_VAR}
@@ -138,13 +165,13 @@ export function portInUse(port: number, timeoutMs = 1_000): Promise<boolean> {
 
 /** The pids of `/proc` (this namespace), this process left out. */
 const procPids = (): string[] => { try { return readdirSync('/proc').filter(d => /^\d+$/.test(d) && d !== String(process.pid)); } catch { return []; } };
-const cmdlineOf = (pid: string): Promise<string> => readFile(`/proc/${pid}/cmdline`, 'utf8').then(s => s.replace(/\0/g, ' ')).catch(() => '');
+const argvOf = (pid: string): Promise<string[]> => readFile(`/proc/${pid}/cmdline`, 'utf8').then(s => s.split('\0').filter(Boolean)).catch(() => []);
 
-/** The pids of OpenRig's daemon processes. */
-export async function openrigDaemonPids(io: { pids?: () => string[]; cmdline?: (pid: string) => Promise<string> } = {}): Promise<string[]> {
-  const pids = (io.pids ?? procPids)(), cmdline = io.cmdline ?? cmdlineOf;
+/** The pids of OpenRig's daemon processes (`isOpenrigDaemon`). */
+export async function openrigDaemonPids(io: { pids?: () => string[]; argv?: (pid: string) => Promise<string[]> } = {}): Promise<string[]> {
+  const pids = (io.pids ?? procPids)(), argv = io.argv ?? argvOf;
   const found: string[] = [];
-  for (const pid of pids) if (DAEMON_CMDLINE.test(await cmdline(pid))) found.push(pid);
+  for (const pid of pids) if (isOpenrigDaemon(await argv(pid))) found.push(pid);
   return found;
 }
 
@@ -218,9 +245,12 @@ export function stopStep(sup: Supervisor, rigDir: string): Step {
 }
 
 /**
- * The daemon's start and stop as Ledge runs them. `start(flags)` archives a stale `daemon.json`, then starts the daemon
- * outside Ledge (`startStep`); `stop()` stops it (`stopStep`), then, when the unit was used but a daemon still runs (one
- * started before the unit, in a scope), `rig daemon stop`.
+ * The daemon's start and stop as Ledge runs them. `start(flags)` leaves a daemon that already runs as it is (one started
+ * before the unit, in a scope or by hand: the unit's own start would fail on it), else archives a stale `daemon.json`, then
+ * starts the daemon outside Ledge (`startStep`). Through the unit, it first marks this boot as restored: the unit's
+ * post-start restore is for a start at boot, and Ledge's own plan says whether to restore (`rig start --last`) or not.
+ * `stop()` stops it (`stopStep`), then, when the unit was used but a daemon still runs (one started before the unit, in a
+ * scope), `rig daemon stop`.
  */
 export interface DaemonControl {
   start(flags: string[]): Promise<ExecResult>;
@@ -241,10 +271,15 @@ export interface DaemonControlDeps {
   unitPath?: string;
   /** The unit's environment file (`OPENRIG_DAEMON_FLAGS`). */
   flagsFile: string;
+  /** The file of the last boot whose rigs were restored (`openrigFiles().restored`), read by the unit's `post`. */
+  restoredFile?: string;
+  /** This boot's id (`/proc/sys/kernel/random/boot_id`); empty when unknown. */
+  bootId?: () => Promise<string>;
   now?: () => number;
 }
 
 const START_MS = 150_000, STOP_MS = 60_000;
+const readBootId = (): Promise<string> => readFile('/proc/sys/kernel/random/boot_id', 'utf8');
 
 export function createDaemonControl(d: DaemonControlDeps): DaemonControl {
   const exec = d.exec ?? execFileRun, exists = d.exists ?? existsSync, now = d.now ?? Date.now;
@@ -263,9 +298,17 @@ export function createDaemonControl(d: DaemonControlDeps): DaemonControl {
     async start(flags) {
       const base = await d.env(), dir = d.findRig(base);
       if (!dir) return notInstalled;
+      if (await d.running()) {
+        log('openrig: daemon start skipped, it already runs');
+        return { code: 0, stdout: "OpenRig's daemon is already running", stderr: '' };
+      }
       await (d.archive ?? archiveStaleRecord)(openrigHome);
       let sup = supervisor(base);
-      if (sup === 'unit') await write(d.flagsFile, flagsFileText(flags));
+      if (sup === 'unit') {
+        await write(d.flagsFile, flagsFileText(flags));
+        const boot = (await (d.bootId ?? readBootId)().catch(() => '')).trim();
+        if (boot && d.restoredFile) await write(d.restoredFile, `${boot}\n`);
+      }
       let r = await runStep(startStep(sup, dir, flags, now()), base, dir, START_MS);
       // No systemd-run (or no setsid): the next way, never a child of Ledge's process group.
       if (r.code === null && sup === 'scope') { sup = 'setsid'; r = await runStep(startStep(sup, dir, flags, now()), base, dir, START_MS); }
@@ -330,7 +373,7 @@ export async function runOpenrigService(args: string[], deps: { findRig: (env: N
  * The pids of OpenRig daemons living in Ledge's own unit (`inService` on their `/proc/<pid>/cgroup`): restarting Ledge
  * would kill them, and every team would lose its daemon. An unreadable cgroup counts as in it.
  */
-export async function openrigInService(inService: (cgroup: string) => boolean, io: { pids?: () => string[]; cmdline?: (pid: string) => Promise<string>; cgroup?: (pid: string) => Promise<string> } = {}): Promise<string[]> {
+export async function openrigInService(inService: (cgroup: string) => boolean, io: { pids?: () => string[]; argv?: (pid: string) => Promise<string[]>; cgroup?: (pid: string) => Promise<string> } = {}): Promise<string[]> {
   const cgroup = io.cgroup ?? (pid => readFile(`/proc/${pid}/cgroup`, 'utf8'));
   const out: string[] = [];
   for (const pid of await openrigDaemonPids(io)) {

@@ -316,7 +316,10 @@ export async function installOpenrigService(opts: { unitDir?: string; node: stri
   if (!rigDir) return [`OpenRig not found (no rig command), ${OPENRIG_UNIT} not installed`];
   const unitPath = join(opts.unitDir ?? join(homedir(), '.config', 'systemd', 'user'), OPENRIG_UNIT);
   const files = openrigFiles();
-  const changed = await writeIfChanged(unitPath, openrigUnit({ rigDir, node: opts.node, script: opts.script, home: opts.home ?? env.HOME ?? homedir(), path: env.PATH, flagsFile: files.flags, restoredFile: files.restored }), 0o600);
+  // The network settings of Ledge's own unit (kept from a terminal's setup across updates), else of this environment.
+  const ledgeUnit = await readFile(join(dirname(unitPath), SERVICE), 'utf8').catch(() => null);
+  const network = ledgeUnit !== null ? unitNetworkEnv(ledgeUnit) : networkEnv(env);
+  const changed = await writeIfChanged(unitPath, openrigUnit({ rigDir, node: opts.node, script: opts.script, home: opts.home ?? env.HOME ?? homedir(), path: env.PATH, flagsFile: files.flags, restoredFile: files.restored, network }), 0o600);
   const reload = await run('systemctl', ['--user', 'daemon-reload']);
   if (reload.code !== 0) return [`${OPENRIG_UNIT} written but systemd did not reload it (${reload.stderr.trim() || `exit ${reload.code}`})`];
   const enable = await run('systemctl', ['--user', 'enable', OPENRIG_UNIT]);

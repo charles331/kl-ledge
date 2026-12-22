@@ -378,7 +378,7 @@ export function createOpenRig(deps: OpenRigDeps = {}): OpenRig {
   const daemon: DaemonControl = deps.daemon ?? (deps.run
     ? { start: flags => run(['daemon', 'start', ...flags], ACTION_MS.start!), stop: () => run(['daemon', 'stop'], ACTION_MS.stop!) }
     : createDaemonControl({
-      env: deps.env ?? (async () => process.env), findRig, home, openrigHome, flagsFile: deps.flagsFile ?? openrigFiles().flags,
+      env: deps.env ?? (async () => process.env), findRig, home, openrigHome, flagsFile: deps.flagsFile ?? openrigFiles().flags, restoredFile: openrigFiles().restored,
       running: async () => { const r = await run(['status', '--json'], STATUS_MS); return obj(obj(parse(r.stdout)).daemon).state === 'running'; }
     }));
   let version: string | undefined, versionAt = 0, last: { at: number; state: OpenRigState } | undefined;
