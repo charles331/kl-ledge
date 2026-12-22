@@ -22,8 +22,14 @@ export const OpenRigUpdateRunSchema = z.object({
    * `put_back_failed`, `npm_running`, `changed_by_hand`, `journal_unreadable`, `failed`.
    */
   reason: z.string().optional(),
-  /** What `reason` leaves out. */ detail: z.string().optional(),
+  /** What `reason` leaves out: of `return_failed` and `put_back_failed`, `no_space` or `not_writable` when it is that; of `not_stopped`, `pid 123`. */ detail: z.string().optional(),
   backupId: z.string().optional(),
+  /**
+   * What the person may ask now, empty when nothing; absent from an older daemon. `comeBack` alone with `halfReturned`: the return
+   * has begun to move the data or the package, and only itself, made again, leads out; nothing starts OpenRig meanwhile.
+   */
+  allowed: z.array(z.string()).transform(a => a.filter((x): x is 'retryStart' | 'comeBack' => x === 'retryStart' || x === 'comeBack')).optional(),
+  halfReturned: z.literal(true).optional().catch(undefined),
   /** The end of what npm printed, without the proxy's address. */ output: z.string().optional()
 });
 export type OpenRigUpdateRun = z.infer<typeof OpenRigUpdateRunSchema>;
