@@ -1,7 +1,7 @@
 import { useId, type JSX } from 'react';
 import type { MachineState } from '@ledge/fleet';
 import { useI18n } from '../i18n/lang';
-import { useDaemonPrefs } from '../ide/openrig/prefs';
+import { prefsMachines, useDaemonPrefs } from '../ide/openrig/prefs';
 import { PermSegment } from '../ide/PermSegment';
 import { useRigsMachine } from '../workspace/prefs';
 import { Card, Row } from './controls';
@@ -12,13 +12,21 @@ function Check({ label, on, disabled = false, onChange }: { label: string; on: b
   return <label className="set-check"><input type="checkbox" checked={on} disabled={disabled} onChange={e => onChange(e.currentTarget.checked)} /><span>{label}</span></label>;
 }
 
-/** The machine whose preferences show, the sidebar's choice; the Settings page draws it in its header (mockup `#set-page`). */
+/** The machine whose preferences show: the sidebar's choice, else (it is on native Windows) the first that has any. */
+function usePrefsMachine(machines: readonly MachineState[]) {
+  const shown = prefsMachines(machines);
+  const [chosen, setMachine] = useRigsMachine(shown);
+  const machine = shown.some(m => m.id === chosen) ? chosen : shown[0]?.id ?? chosen;
+  return { shown, machine, setMachine };
+}
+
+/** The chooser of that machine; the Settings page draws it in its header (mockup `#set-page`). */
 export function OpenRigMachine({ machines }: { machines: readonly MachineState[] }): JSX.Element {
   const { t } = useI18n();
-  const [machine, setMachine] = useRigsMachine(machines);
+  const { shown, machine, setMachine } = usePrefsMachine(machines);
   return (
     <select className="set-input" aria-label={t.ide.launchRig.machine} value={machine} onChange={e => setMachine(e.target.value)}>
-      {machines.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+      {shown.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
     </select>
   );
 }
@@ -28,7 +36,7 @@ export function OpenRigMachine({ machines }: { machines: readonly MachineState[]
 export function OpenRigSettings({ machines }: { machines: readonly MachineState[] }): JSX.Element {
   const { t } = useI18n();
   const p = t.ide.openrigPage;
-  const [machine] = useRigsMachine(machines);
+  const { machine } = usePrefsMachine(machines);
   const hint = useId();
   const [prefs, save] = useDaemonPrefs(machine);
   return (

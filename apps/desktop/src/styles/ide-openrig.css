@@ -26,6 +26,8 @@
 .ide-orp-side .ide-orp-prefs:hover { background: var(--muted); color: var(--foreground); }
 .ide-orp-n { font: 11px 'Geist Mono', monospace; color: var(--muted-foreground); }
 .ide-orp-side .ide-orp-launch { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--radius-md); background: var(--primary); color: var(--primary-foreground); font-size: 12px; }
+/* Without the settings entry, the button takes the free height itself. */
+.ide-orp-side nav + .ide-orp-launch { margin-top: auto; }
 .ide-orp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
 .ide-orp-top { flex: none; padding: 14px 18px 8px; }
 .ide-orp-top h3 { margin: 0; font-size: 15px; font-weight: 600; }

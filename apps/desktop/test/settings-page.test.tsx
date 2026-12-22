@@ -55,6 +55,21 @@ describe('the Settings page', () => {
     expect(within(page).getAllByRole('combobox', { name: 'Machine' })).toHaveLength(1);
   });
 
+  it('no OpenRig entry when every machine is native Windows; an open OpenRig page then shows General', async () => {
+    const { d, user } = await boot({ projects: TWO_PROJECTS, machines: [{ id: 'local', label: 'Local' }] });
+    await user.keyboard('{Control>},{/Control}');
+    await screen.findByRole('heading', { level: 1, name: 'General' });
+    await user.click(tab('OpenRig'));
+    expect(title()).toHaveTextContent('OpenRig');
+    d.extras.daemon = { version: '0.82.0', install: 'unknown', systemd: false, platform: 'win32' };
+    await d.dropClients();   // the daemon restarts: the client reconnects to a snapshot that says win32
+    await waitFor(() => expect(title()).toHaveTextContent('General'), { timeout: 10_000 });
+    expect(nav().queryByRole('button', { name: /^OpenRig/ })).toBeNull();
+    expect(tab('General')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('region', { name: 'General' })).toHaveTextContent('Language, start-up, default agent');
+    expect(screen.queryByRole('combobox', { name: 'Machine' })).toBeNull();
+  });
+
   it('Ctrl , in Settings keeps the current section', async () => {
     const { user } = await boot({ projects: TWO_PROJECTS });
     await user.keyboard('{Control>},{/Control}');

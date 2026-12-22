@@ -85,6 +85,19 @@ describe('the sidebar\'s OpenRig menu', () => {
     expect(rule('ide-orp-prefs')).toContain('margin-top: auto');
     expect(rule('ide-orp-launch')).not.toContain('margin-top');
   });
+  it('no « Réglages OpenRig » when no machine has a daemon outside native Windows; the launch button stays at the bottom', () => {
+    const win = (id: string) => ({ ...machine(id, id), daemon: { platform: 'win32' } }) as unknown as MachineState;
+    const menu = (machines: MachineState[]) => render(<LangProvider lang="fr"><OpenRigRail client={fake().client} machines={machines} machine="local" section={null}
+      sessions={[]} asks={[]} dispatch={vi.fn()} onLaunch={vi.fn()} /></LangProvider>);
+    menu([win('local')]);
+    expect(screen.queryByRole('button', { name: 'Réglages OpenRig' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Lancer un rig…' })).toBeInTheDocument();
+    const css = readFileSync(resolve(__dirname, '../../src/styles/ide-openrig.css'), 'utf8');
+    expect(css).toMatch(/\.ide-orp-side nav \+ \.ide-orp-launch \{[^}]*margin-top: auto/);
+    cleanup();
+    menu([win('local'), machine('srv', 'legion')]);
+    expect(screen.getByRole('button', { name: 'Réglages OpenRig' })).toBeInTheDocument();
+  });
   it('« Réglages OpenRig » opens Settings on OpenRig; a section opens the page on it', async () => {
     const m = rail(); m.f.state('local', state());
     await userEvent.click(screen.getByRole('button', { name: 'Réglages OpenRig' }));

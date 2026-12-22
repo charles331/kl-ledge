@@ -20,6 +20,7 @@ import { Notifications } from './Notifications';
 import { Sounds } from './Sounds';
 import { Machines } from './Machines';
 import { OpenRigMachine, OpenRigSettings } from './OpenRig';
+import { prefsMachines } from '../ide/openrig/prefs';
 import { SHELL_ICONS } from '../shell/icons';
 import { Mobile, mobileAsks, mobileDown, PHONE } from './Mobile';
 import { Projects } from './Projects';
@@ -114,8 +115,9 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
   const update = useUpdate();
   const scroller = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  // Espace de travail is the IDE's: switched off, the nav is today's, and a page left on it (the switch turned off there) shows General.
-  const section: SectionId = asked;
+  // OpenRig's preferences do nothing on native Windows: with no other machine the page is not offered, and one left open shows General.
+  const noOpenRig = prefsMachines(ctx.machines).length === 0;
+  const section: SectionId = asked === 'openrig' && noOpenRig ? 'general' : asked;
   useEffect(() => { if (scroller.current) scroller.current.scrollTop = 0; }, [section]);
   // Dictation wears « nouveau » until it was visited: the pill stays while the section is open (board 1) and goes once it is left.
   const dictationSeen = useDictationPrefs().prefs.seen;
@@ -147,7 +149,7 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
       <nav className="settings-nav" aria-label={s.nav}>
         {!noBack && <Button variant="ghost" size="sm" className="settings-back" onClick={back}><Icon d={ICONS.chevronLeft.d} size={14} />{s.back}<Kbd>{t.crumb.escape}</Kbd></Button>}
         {/* Windows without WSL: no island and no phone yet (docs/mockups/ledge-windows-native.md §7). */}
-        {SECTIONS.filter(id => !(isNative() && (id === 'island' || id === 'mobile'))).map(id => {
+        {SECTIONS.filter(id => !(isNative() && (id === 'island' || id === 'mobile')) && !(id === 'openrig' && noOpenRig)).map(id => {
           const note = alert(id);
           return (
             <button key={id} type="button" className={id === section ? 'settings-tab active' : 'settings-tab'} aria-current={id === section ? 'page' : undefined}
