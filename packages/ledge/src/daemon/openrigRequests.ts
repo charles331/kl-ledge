@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { daemonDown, operatorOf, type OpenRigAttach, type OpenRigAttached, type OpenRigNote, type OpenRigNoted, type OpenRigRequest, type OpenRigRequested, type OpenRigState, type OpenRigUnblock, type OpenRigUnblocked } from '@ledge/protocol';
 import { log } from '../log.js';
 import { createOutcome, PERSON } from './openrigGoals.js';
@@ -238,8 +239,10 @@ export function createRequests(deps: RequestsDeps): RequestsService {
       const r = await act(at.url, { verb: 'annotate', qitemId: row, annotation: m.text }, `note ${row}`);
       return r.ok ? { ok: true, qitemId: row } : r;
     }
-    const qitemId = `${REQUEST_PREFIX}relaunch-${relaunchId(m.relaunchId ?? m.requestId)}`;
-    if (m.mode === 'relaunch') {
+    const qitemId = `${REQUEST_PREFIX}relaunch-${m.relaunchId ?? randomUUID()}`;
+    // Only the front's own id says that it is the same relaunch. An older Desktop gives none, and its `requestId` is a counter that starts
+    // again at each launch: its relaunch is always new work.
+    if (m.mode === 'relaunch' && m.relaunchId !== undefined) {
       // A relaunch sent again after a lost answer may be there already. OpenRig gives the row back only while its first holder has it, and
       // refuses its id once it was handed on.
       const there = (await deps.http('GET', `${at.url}/api/queue/${encodeURIComponent(qitemId)}`)).status;
@@ -306,10 +309,4 @@ export function createRequests(deps: RequestsDeps): RequestsService {
   };
 
   return { request, unblock, note, attach };
-}
-
-/** A row id made from the front's id, the same for a retry of the same click; OpenRig's ids take letters, digits and dashes. */
-function relaunchId(requestId: string): string {
-  const clean = requestId.replace(/[^A-Za-z0-9-]/g, '-').slice(0, 64);
-  return clean || 'x';
 }

@@ -203,7 +203,7 @@ describe('#217 a gesture on one task of a mission', () => {
 
   it('relaunches within the mission of the board\'s card, and as before without one', async () => {
     const g = gestures(rows, cards);
-    expect(await g.svc.note({ ...note, mode: 'relaunch', text: 'Reprends' })).toEqual({ ok: true, qitemId: 'qitem-ledge-req-relaunch-n' });
+    expect(await g.svc.note({ ...note, mode: 'relaunch', text: 'Reprends' })).toEqual({ ok: true, qitemId: expect.stringMatching(/^qitem-ledge-req-relaunch-[0-9a-f-]{36}$/) });
     const a = g.calls[0]!;
     expect(a[a.indexOf('--mission') + 1]).toBe('M1');
     expect(a[a.indexOf('--body') + 1]).toBe(`Reprends\n\nRelance de ops, par la personne via Ledge.\n${missionLine('M1')}`);
@@ -213,6 +213,18 @@ describe('#217 a gesture on one task of a mission', () => {
     await alone.svc.note({ ...note, mode: 'relaunch', text: 'Reprends' });
     expect(alone.calls[0]).not.toContain('--mission');
     expect(alone.calls[0]![alone.calls[0]!.indexOf('--body') + 1]).toBe('Reprends\n\nRelance de ops, par la personne via Ledge.');
+  });
+
+  it('a relaunch with no id of its own is always new work: an older Desktop counts its messages from one again at each launch', async () => {
+    const old = 'qitem-ledge-req-relaunch-openrig-note-1';
+    const m = { ...note, requestId: 'openrig-note-1', mode: 'relaunch' as const, text: 'Reprends' };
+    const g = gestures([...rows, row(old, PERSON, BACK, 'in-progress', '10:00')], cards);
+    const made = [await g.svc.note(m), await g.svc.note(m)];
+    expect(made.every(r => r.ok)).toBe(true);
+    expect(g.calls.map(a => a.slice(0, 2))).toEqual([['queue', 'create'], ['queue', 'create']]);
+    const ids = g.calls.map(a => a[a.indexOf('--id') + 1]);
+    expect(ids).toEqual(made.map(r => r.qitemId));
+    expect(new Set([old, ...ids]).size).toBe(3);
   });
 
   it('a relaunch sent again whose row is there already creates nothing, even when that row went to another agent since', async () => {

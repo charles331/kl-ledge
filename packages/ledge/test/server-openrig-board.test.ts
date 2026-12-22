@@ -189,11 +189,11 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     expect(await svc.note({ type: 'openrig.note', requestId: 'n1', qitemId: 'root-1', mode: 'comment', text: 'Pense au cas 10 000 photos' })).toEqual({ ok: true, qitemId: 'w1' });
     expect(posts).toEqual([{ url: `${BASE}/api/mission-control/action`, body: { verb: 'annotate', qitemId: 'w1', annotation: 'Pense au cas 10 000 photos', actorSession: PERSON, authority: 'primary-user', auditNotes: { client: 'ledge' } } }]);
     expect(await svc.note({ type: 'openrig.note', requestId: 'n2', qitemId: 'w1', mode: 'say_now', text: 'Arrête, c\'est la mauvaise branche' })).toEqual({ ok: true, qitemId: 'w1' });
-    const relaunched = await svc.note({ type: 'openrig.note', requestId: 'n3', qitemId: 'w1', mode: 'relaunch', text: 'Reprends le correctif' });
-    expect(relaunched).toEqual({ ok: true, qitemId: 'qitem-ledge-req-relaunch-n3' });
+    const relaunched = await svc.note({ type: 'openrig.note', requestId: 'n3', qitemId: 'w1', mode: 'relaunch', text: 'Reprends le correctif', relaunchId: 'relaunch-3' });
+    expect(relaunched).toEqual({ ok: true, qitemId: 'qitem-ledge-req-relaunch-relaunch-3' });
     expect(calls).toEqual([
       ['send', '--', BACK, 'Arrête, c\'est la mauvaise branche'],
-      ['queue', 'create', '--source', PERSON, '--destination', BACK, '--id', 'qitem-ledge-req-relaunch-n3', '--summary', 'Relance : Reprends le correctif',
+      ['queue', 'create', '--source', PERSON, '--destination', BACK, '--id', 'qitem-ledge-req-relaunch-relaunch-3', '--summary', 'Relance : Reprends le correctif',
         '--body', 'Reprends le correctif\n\nRelance de w1, par la personne via Ledge.', '--tags', 'ledge-request,relaunch-of:w1', '--json']
     ]);
     expect(calls.flat()).not.toContain(COORD);
