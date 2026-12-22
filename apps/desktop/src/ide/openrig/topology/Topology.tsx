@@ -168,7 +168,7 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
     const session = sessionOfSeat(sessions, seat, machine);
     onTab(session ? agentTerminalTab(session.id) : rigTab(machine, seat.slice(seat.lastIndexOf('@') + 1)));
   };
-  const show = (id: string) => { choose(id); dispatch({ type: 'openrig', machine: id }); };
+  const show = (id: string) => { choose(id); dispatch({ type: 'openrig', machine: id, section: 'topology' }); };
   // Reconnecting closes the connection first: only for a machine that has none.
   const retry = () => { if (shown?.ready !== true) client.fleet?.retry(machine); view.refresh(); read.reload(); };
 

@@ -157,9 +157,10 @@ for (const theme of ['dark', 'light'] as const) {
     await card.getByRole('group').getByRole('button', { name: 'Revenir au kernel' }).click();
     await expect(card.getByRole('button', { name: 'Remplacer le kernel' })).toBeVisible();
 
-    // The second fails at its check, the receiver already set: the coordinator's card alone, with why and one way back.
+    // The second fails at its check, the receiver already set: the coordinator's card alone, with the step and one way back.
     await card.getByRole('button', { name: 'Remplacer le kernel' }).click();
     await card.getByRole('group').getByRole('button', { name: 'Remplacer le kernel' }).click();
+    await expect(coordinator.getByRole('alert')).toContainText('4 · Vérifier');
     await expect(coordinator.getByRole('alert')).toContainText('did not take');
     await expect(card).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Revenir au kernel' })).toHaveCount(1);

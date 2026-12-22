@@ -153,6 +153,7 @@ describe('Coordination (#163, docs/mockups/ledge-openrig-gate-board-flow.html §
     expect(screen.queryByRole('region', { name: 'Coordination' })).toBeNull();
     const c = coordinator();
     expect(within(c).getByRole('alert')).toHaveTextContent('Le coordinateur n’a pas pris la ligne d’essai à temps.');
+    expect(within(c).getByRole('alert')).toHaveTextContent('4 · Vérifier');
     expect(within(c).getByRole('alert')).toHaveTextContent('coord-agent@ledge did not take the row');
     expect(screen.getAllByRole('button', { name: /^Revenir au kernel/ })).toHaveLength(1);
     await back(c);

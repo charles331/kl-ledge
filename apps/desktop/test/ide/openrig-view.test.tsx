@@ -24,6 +24,8 @@ function fake() {
     error: (machineId: string, error: 'offline' | 'outdated') => emit({ type: 'openrig.state', requestId: status(machineId)!.requestId, machineId, error } as ServerMessage),
     /** What the fleet answers for a Ledge that cannot give the map: the teams then come from OpenRig's state. */
     outdated: () => emit({ type: 'openrig.mapState', requestId: ([...sent].reverse().find(m => m.type === 'openrig.map') as { requestId: string }).requestId, machineId: 'local', error: 'outdated' } as ServerMessage),
+    permissions: (rig: string, seats: Record<string, string>) => emit({ type: 'openrig.permissionList', requestId: ([...sent].reverse().find(m => m.type === 'openrig.permissions' && m.rig === rig) as { requestId: string }).requestId, machineId: 'local', rig,
+      seats: Object.entries(seats).map(([logicalId, policy]) => ({ logicalId, session: `${logicalId.replace('.', '-')}@${rig}`, source: 'member_policy', policySource: 'member_policy', policy, summary: policy })) } as unknown as ServerMessage),
     acts: () => sent.filter(m => m.type === 'openrig.act') as Array<{ action: { kind: string } }>
   };
 }
@@ -81,6 +83,17 @@ describe('the OpenRig page shell', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Arrêter…' }));
     await userEvent.click(screen.getByRole('button', { name: 'Confirmer l’arrêt' }));
     expect(m.f.acts().map(a => a.action.kind)).toEqual(['kernel.stop']);
+  });
+  it('another machine chosen there shows its own map, whatever section it was last left on', async () => {
+    const m = mount({ section: 'topology' });
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'srv');
+    expect(m.dispatch).toHaveBeenCalledWith({ type: 'openrig', machine: 'srv', section: 'topology' });
+  });
+  it('a team whose seats have not the same permissions says « Mixte »', async () => {
+    const m = mount({ section: 'topology' }); m.f.state('local', state()); m.f.outdated();
+    await userEvent.click(screen.getByRole('button', { name: /^ledge-dev, 2 sièges/ }));
+    m.f.permissions('ledge-dev', { 'dev.build': 'builtin:yolo', 'dev.review': 'builtin:standard' });
+    expect(within(screen.getByRole('complementary')).getByText('Mixte')).toBeInTheDocument();
   });
   it('« Lancer un rig… » of a machine without a team asks for the launch window', async () => {
     const m = mount({ section: 'topology' }); m.f.state('local', state(false, { rigs: [] })); m.f.outdated();

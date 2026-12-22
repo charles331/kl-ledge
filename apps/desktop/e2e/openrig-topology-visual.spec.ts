@@ -88,13 +88,19 @@ async function open(page: Page, theme: Theme, o: Scene = {}) {
   return { extras, local, pc };
 }
 
-/** Nothing overflows sideways but the map in its own frame, no button or pill is cut, no agent leaves its team, no two names overlap. */
+/** Nothing overflows sideways but the map in its own frame, no button or pill is cut, no agent leaves its team or covers another. */
 async function clean(page: Page) {
   const wrong = await page.evaluate(() => {
     const out: string[] = [], wide = (e: Element) => e.scrollWidth - e.clientWidth > 1;
     if (document.documentElement.scrollWidth > innerWidth) out.push('the page scrolls sideways');
     for (const e of document.querySelectorAll('.ide-orp, .ide-orp-main, .ide-orp-top, .topo, .topo-side, .topo-bar, .inf-dialog, .ide-orp-side')) if (wide(e)) out.push(`overflows: ${e.className}`);
     for (const e of document.querySelectorAll('.ide-orp-top button, .topo-side button, .topo-zoom button, .topo-bar button, .inf-dialog button, .ide-orp-side button')) if (wide(e)) out.push(`cut: ${e.textContent}`);
+    const seats = [...document.querySelectorAll('.topo-seat')].map(e => ({ name: e.querySelector('b')?.textContent, r: e.getBoundingClientRect() })), teams = [...document.querySelectorAll('.topo-rig')].map(e => e.getBoundingClientRect());
+    const meet = (a: DOMRect, b: DOMRect) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    seats.forEach((s, i) => {
+      for (const x of seats.slice(i + 1)) if (meet(s.r, x.r)) out.push(`${s.name} covers ${x.name}`);
+      for (const f of teams) if (meet(s.r, f) && (s.r.left < f.left || s.r.right > f.right || s.r.top < f.top || s.r.bottom > f.bottom)) out.push(`leaves its team: ${s.name}`);
+    });
     const aside = document.querySelector('.topo-side')?.getBoundingClientRect();
     for (const e of document.querySelectorAll('.topo-side button, .topo-side p, .topo-side dd, .topo-side h4')) { const r = e.getBoundingClientRect(); if (r.width && (r.right > aside!.right + 1 || r.left < aside!.left - 1)) out.push(`leaves the panel: ${e.textContent}`); }
     return out;
@@ -116,10 +122,10 @@ for (const theme of ['dark', 'light'] as const) {
     await pick(page, /^Dev back/);
     await expect(side(page)).toContainText('Lâché');
     await shot('equipes'); await shot('zoom-equipes-map', map(page)); await shot('zoom-seat', side(page));
-    await pick(page, /^Relecteur/); await shot('zoom-background', side(page));
+    await pick(page, /^Relecteur/); await expect(side(page)).toContainText('Disponible, une commande tourne'); await shot('zoom-background', side(page));
     await pick(page, /^QA/); await expect(side(page)).toContainText('15:00'); await shot('zoom-held', side(page));
     await pick(page, /^Toi/); await expect(side(page)).toContainText('Choisir l’équipe'); await shot('zoom-toi', side(page));
-    await pick(page, /^Ledge, coordinateur/); await shot('zoom-coordinator', side(page));
+    await pick(page, /^Ledge, coordinateur/); await expect(side(page)).toContainText('coord-agent@ledge'); await shot('zoom-coordinator', side(page));
     await pick(page, /^run, Arrêté/); await expect(side(page).getByRole('button', { name: 'Démarrer son rig…' })).toBeVisible(); await shot('zoom-stopped', side(page));
   });
 
@@ -185,6 +191,7 @@ for (const theme of ['dark', 'light'] as const) {
     await open(page, theme, { map: { map: kernel }, state: stateOf(kernel, { kernel: { state: 'ready' }, receiver: undefined, coordinator: undefined }) });
     const shot = shooter(page, info, theme);
     await pick(page, /kernel/i);
+    await expect(side(page)).toContainText('Le kernel tient la place du coordinateur');
     await shot('kernel'); await shot('zoom-kernel', side(page));
   });
 
@@ -206,6 +213,7 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(orp(page).getByText(/trop ancien/)).toBeVisible();
     await shot('older');
     await again({ openrig: { installed: false, daemon: { state: 'unknown' }, kernel: { state: 'absent' }, rigs: [], at: new Date(NOW).toISOString() } as unknown as OpenRigState, daemon: DAEMON as DaemonInfo });
+    await expect(orp(page).getByText('OpenRig n’est pas installé sur Laptop')).toBeVisible();
     await shot('absent');
     await orp(page).getByRole('combobox').selectOption('pc');
     await expect(map(page).getByRole('button', { name: /^ledge-dev, 5 sièges/ })).toBeVisible();
