@@ -1790,6 +1790,18 @@ export const en: Messages = {
         defaultPerson: 'ledge · default person',
         coordinator: 'coordinator', handling: (n: number) => `dispatching ${n} ${n > 1 ? 'requests' : 'request'}`, coordinatorName: 'Ledge',
         write: 'Write to Ledge', hideDelivered: 'Hide delivered', newRequest: '+ New request',
+        denied: {
+          mark: 'auto mode',
+          markTitle: 'Raised by Ledge: Claude Code’s auto mode refused an action, and the seat is waiting.',
+          refused: 'Auto mode refused',
+          reason: (r) => `Reason: ${r}`,
+          noAsk: (who) => `${who} asked you nothing: its turn stopped on this refusal, and its task hasn’t moved since.`,
+          open: (who) => `Open ${who}’s session`,
+          openNote: 'Its terminal: allow the action there, or tell it to do otherwise.',
+          noSession: (who, sayNow) => `Ledge doesn’t see ${who}’s session on this machine. Write to it below: « ${sayNow} » types your message into its terminal.`,
+          more: (n) => `+${n} earlier ${n > 1 ? 'refusals' : 'refusal'}`,
+          less: 'Hide earlier refusals'
+        },
         archive: {
           button: 'Archive', back: '← Board', title: 'Archive',
           sub: (n) => `${n} ${pluralEn(n, 'task', 'tasks')} out of Delivered`,

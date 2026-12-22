@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { OpenRigBoardChangedSchema, parseBoardCards, type HumanAsk, type OpenRigState, type Session } from '@ledge/protocol';
-import { CHAIN_MAX, createBoard, DELIVERED_MS, restingWithWork, STALLED_MS } from '../src/daemon/openrigBoard.js';
+import { OpenRigBoardChangedSchema, parseBoardCards, type BoardDenied, type HumanAsk, type ThreadItem, type OpenRigState, type Session } from '@ledge/protocol';
+import { CHAIN_MAX, createBoard, deniedOf, DELIVERED_MS, EARLIER_MAX, restingWithWork, STALLED_MS } from '../src/daemon/openrigBoard.js';
 import type { GateEnvelope } from '../src/daemon/openrigGate.js';
 import { BACK, fakeRig, LEAD, MAX, node, NOW, QA, rig, row, RUNNING, step, t, type Row } from './openrig-fixtures.js';
 
@@ -22,12 +22,12 @@ const env = (deliveryId: string, intent: GateEnvelope['intent'], qitemId?: strin
   ({ deliveryId, intent, outcome: 'notify', summary: 's', body: 'b', replyRef: null, receivedAt: t('19:00'), ...(qitemId ? { qitemId } : {}), ...extra });
 
 function boardOf(o: { rows: Row[]; steps?: Record<string, unknown[]>; asks?: HumanAsk[]; journal?: GateEnvelope[]; state?: OpenRigState;
-  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean; background?: (seat: string) => boolean; archiveAfter?: number | (() => number) }) {
+  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean; background?: (seat: string) => boolean; denied?: (seat: string) => BoardDenied | undefined; archiveAfter?: number | (() => number) }) {
   const f = fakeRig({ rows: o.rows, steps: o.steps, fail: o.fail });
   const board = createBoard({
     state: async () => o.state ?? stateWith(), http: f.http, now: o.now ?? (() => NOW),
     asks: async () => { if (o.asksFail) throw new Error('down'); return o.asks ?? []; },
-    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined), ...(o.background ? { background: o.background } : {}),
+    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined), ...(o.background ? { background: o.background } : {}), ...(o.denied ? { denied: o.denied } : {}),
     ...(o.archiveAfter ? { archiveAfter: typeof o.archiveAfter === 'function' ? o.archiveAfter : () => o.archiveAfter as number } : {})
   });
   return { ...f, board };
@@ -625,5 +625,73 @@ describe('board: the « Livré » delay and the archive', () => {
     expect(await board.detail('d3')).toMatchObject({ id: 'd3', history: [{ from: PERSON, to: BACK, state: 'done' }] });
     expect(await boardOf({ rows: rows(), fail: p => p.startsWith('/api/queue/list') }).board.archive()).toEqual({ cards: [], error: 'unreachable' });
     expect(await boardOf({ rows: [], state: { ...RUNNING, daemon: { state: 'stopped' } } as OpenRigState }).board.archive()).toEqual({ cards: [], error: 'stopped' });
+  });
+});
+
+describe('#196: an auto-mode refusal the seat stopped on is an « Autorisation »', () => {
+  const push = { tool: 'Bash', text: 'git push origin fix/x', reason: 'Pushing needs the owner\'s go', at: t('19:40') };
+  const work = (extra: Record<string, unknown> = {}) => [row('p1', PERSON, BACK, 'in-progress', '19:00', { claimedAt: t('19:01'), tsUpdated: t('19:10'), ...extra })];
+  const onBack = (d: BoardDenied) => (seat: string) => (seat === BACK ? d : undefined);
+
+  it('a refusal not worked around: the card is in « À toi », readable by an older Desktop, the refusal whole', async () => {
+    const r = await boardOf({ rows: work(), denied: onBack(push) }).board.read();
+    expect(card(r.cards, 'p1')).toMatchObject({ column: 'mine', kind: 'permission', since: t('19:40'), asks: [], holder: { seat: BACK },
+      waitsOn: { kind: 'question', text: 'Bash : git push origin fix/x', at: t('19:40') }, denied: push });
+  });
+
+  it('a refusal worked around (the row moved on after it) raises nothing', async () => {
+    const moved = await boardOf({ rows: work({ tsUpdated: t('19:55') }), denied: onBack(push) }).board.read();
+    expect(card(moved.cards, 'p1')).toMatchObject({ column: 'running', kind: 'working' });
+    expect(card(moved.cards, 'p1')?.denied).toBeUndefined();
+    const parked = await boardOf({ rows: work({ state: 'blocked', blockedOn: 'external:ci' }), denied: onBack(push) }).board.read();
+    expect(card(parked.cards, 'p1')).toMatchObject({ column: 'waiting', kind: 'held' });
+    expect(card(parked.cards, 'p1')?.denied).toBeUndefined();
+  });
+
+  it('the seat\'s own ask and a refusal on one row: the ask leads, the refusal stays for the drawer', async () => {
+    const ask1 = ask('perm1', { from: { seat: BACK, rig: 'ledge-dev', role: 'dev' }, createdAt: t('19:42'), updatedAt: t('19:42'),
+      questions: [{ id: 'permission', question: 'Puis-je pousser fix/x ?', options: [], answer: null }] });
+    const rows = [...work(), row('perm1', BACK, PERSON, 'pending', '19:42', { humanIntent: 'decision', tags: ['runner-permission'] })];
+    const r = await boardOf({ rows, asks: [ask1], denied: onBack(push) }).board.read();
+    expect(card(r.cards, 'p1')).toMatchObject({ column: 'mine', kind: 'permission', asks: ['perm1'], since: t('19:42'),
+      waitsOn: { kind: 'question', text: 'Puis-je pousser fix/x ?', qitemId: 'perm1' }, denied: push });
+  });
+});
+
+describe('#196 deniedOf: the refusal a seat\'s last turn stopped on, from its Ledge session', () => {
+  const at = t('19:00');
+  const sess = (extra: Partial<Session> = {}): Session => ({ id: 's1', name: 'back', tool: 'claude', cwd: '/w', project: 'w', title: 'back', tmuxSession: 'ledge-s1',
+    state: 'idle', helpers: [], startedAt: at, lastActivityAt: at, source: 'launcher', rig: { seat: BACK, name: 'ledge-dev' }, ...extra });
+  const prompt = (turn: number, hhmm: string): ThreadItem => ({ kind: 'prompt', id: `prompt-${turn}`, at: t(hhmm), turn, text: 'go' });
+  const tool = (id: string, hhmm: string, status: 'success' | 'failed' = 'success', extra: Partial<ThreadItem> = {}): ThreadItem =>
+    ({ kind: 'tool', id, at: t(hhmm), turn: 1, tool: 'Bash', label: id, status, files: [], ...extra }) as ThreadItem;
+  const refused = (id: string, hhmm: string, text: string, extra: Partial<ThreadItem> = {}): ThreadItem =>
+    ({ kind: 'permission', id: `denied-${id}`, at: t(hhmm), turn: 1, tool: 'Bash', text, decision: 'deny', auto: true, reason: 'not allowed', ...extra }) as ThreadItem;
+  const said = (hhmm: string): ThreadItem => ({ kind: 'message', id: `m-${hhmm}`, at: t(hhmm), turn: 1, text: 'Blocked: I need your go.' });
+  const read = (items: ThreadItem[], s: Session = sess()) => deniedOf([s], () => items, BACK);
+
+  it('the last refusal of the turn, the earlier ones of that turn oldest first; what the agent said after changes nothing', () => {
+    const items = [prompt(0, '18:00'), refused('old', '18:10', 'rm -rf old'), prompt(1, '19:00'), tool('a', '19:01'), refused('a1', '19:02', 'rm -rf dist'),
+      tool('b', '19:03'), tool('c', '19:04', 'failed'), refused('c', '19:04', 'git push origin fix/x'), said('19:05')];
+    expect(read(items)).toEqual({ tool: 'Bash', text: 'git push origin fix/x', reason: 'not allowed', at: t('19:04'),
+      earlier: [{ tool: 'Bash', text: 'rm -rf dist', reason: 'not allowed', at: t('19:02') }] });
+  });
+
+  it('nothing when the seat worked around it, started a new turn, is still working, or the refusal was a subagent\'s', () => {
+    const base = [prompt(1, '19:00'), refused('a', '19:02', 'git push')];
+    expect(read([...base, tool('b', '19:03')])).toBeUndefined();
+    expect(read([...base, prompt(2, '19:10')])).toBeUndefined();
+    expect(read(base, sess({ state: 'working' }))).toBeUndefined();
+    expect(read([prompt(1, '19:00'), refused('h', '19:02', 'git push', { helperId: 'h1' })])).toBeUndefined();
+    expect(read(base, sess({ archivedAt: at }))).toBeUndefined();
+    expect(deniedOf([sess()], () => base, LEAD)).toBeUndefined();
+  });
+
+  it('keeps at most EARLIER_MAX earlier refusals, the newest', () => {
+    const many = Array.from({ length: EARLIER_MAX + 3 }, (_, i) => refused(`r${i}`, '19:02', `cmd ${i}`));
+    const d = read([prompt(1, '19:00'), ...many]);
+    expect(d?.text).toBe(`cmd ${EARLIER_MAX + 2}`);
+    expect(d?.earlier).toHaveLength(EARLIER_MAX);
+    expect(d?.earlier?.[0]?.text).toBe('cmd 2');
   });
 });
