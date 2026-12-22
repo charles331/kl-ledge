@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { DEFAULT_DEVICE_PREFS, parseServerMessage, type BoardCard, type GateStatus, type MobileState, type OpenRigRequest, type OpenRigState, type PushSend, type ServerMessage } from '@ledge/protocol';
-import { createRequests, MISSION_TO_CHOOSE, requestBody } from '../src/daemon/openrigRequests.js';
+import { createRequests, missionLine, requestBody } from '../src/daemon/openrigRequests.js';
 import { startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
 import type { BoardWatch } from '../src/daemon/boardNotices.js';
@@ -62,9 +62,10 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     const { svc, calls } = setup();
     const out = await svc.request(req({ project: 'kl-ledge/hold', branch: 'main', doneWhen: 'les tests passent' }));
     expect(out).toEqual({ ok: true, qitemId: 'qitem-ledge-req-abcd1234', wake: 'verified' });
+    const mission = 'ledge-ajouter-l-export-csv-abcd1234';
     expect(calls).toEqual([['queue', 'create', '--source', PERSON, '--destination', COORD, '--id', 'qitem-ledge-req-abcd1234', '--summary', 'Ajouter l\'export CSV',
-      '--body', 'Ajouter l\'export CSV\nAvec le filtre de dates.\n\nProjet : kl-ledge/hold\nBranche : main\nRésultat attendu : les tests passent\n' + MISSION_TO_CHOOSE,
-      '--tags', 'ledge-request,project:kl-ledge/hold,ask-before-team', '--priority', 'routine', '--verify', '--json']]);
+      '--body', 'Ajouter l\'export CSV\nAvec le filtre de dates.\n\nProjet : kl-ledge/hold\nBranche : main\nRésultat attendu : les tests passent\n' + missionLine(mission),
+      '--tags', 'ledge-request,project:kl-ledge/hold,ask-before-team', '--mission', mission, '--priority', 'routine', '--verify', '--json']]);
   });
 
   it('a long first line is cut to 120; no project, no « ask before »: only the ledge-request tag; urgent', async () => {
@@ -74,7 +75,7 @@ describe('#162 requests: the argv each one runs, always as the person', () => {
     expect(a[a.indexOf('--summary') + 1]).toHaveLength(120);
     expect(a[a.indexOf('--tags') + 1]).toBe('ledge-request');
     expect(a[a.indexOf('--priority') + 1]).toBe('urgent');
-    expect(requestBody({ text: ' hi ' })).toBe('hi');
+    expect(requestBody({ text: ' hi ' }, 'm')).toBe(`hi\n\n${missionLine('m')}`);
   });
 
   it('to a mission: its lead, the seat holding its newest open row (never a person), with --mission', async () => {
@@ -284,51 +285,52 @@ describe('#194 a request without project or branch reaches the right seat, in ea
   const arg = (a: string[], flag: string) => (a.includes(flag) ? a[a.indexOf(flag) + 1] : undefined);
   const text = 'Dans kl-ledge/hold, ajouter l\'export CSV';
 
-  it('to Ledge with no mission: the coordinator, the words, « Résultat attendu », the mission left to choose; no project tag, no --mission', async () => {
+  it('to Ledge with no mission: the coordinator, the words, « Résultat attendu », a mission of its own; no project tag', async () => {
     const { svc, calls } = setup();
     expect(await svc.request(req({ text, doneWhen: 'le bouton exporte un CSV', mission: null }))).toMatchObject({ ok: true });
     const a = calls[0]!;
     expect(arg(a, '--destination')).toBe(COORD);
-    expect(arg(a, '--body')).toBe(`${text}\n\nRésultat attendu : le bouton exporte un CSV\n${MISSION_TO_CHOOSE}`);
+    const mission = 'ledge-dans-kl-ledge-hold-ajouter-l-export-csv-abcd1234';
+    expect(arg(a, '--body')).toBe(`${text}\n\nRésultat attendu : le bouton exporte un CSV\n${missionLine(mission)}`);
     expect(arg(a, '--tags')).toBe('ledge-request,ask-before-team');
-    expect(a).not.toContain('--mission');
+    expect(arg(a, '--mission')).toBe(mission);
   });
 
-  it('to Ledge with a chosen mission: filed under it, no mission line', async () => {
+  it('to Ledge with a chosen mission: filed under it, with its line', async () => {
     const { svc, calls } = setup();
     await svc.request(req({ text, mission: 'site' }));
     expect(arg(calls[0]!, '--mission')).toBe('site');
-    expect(arg(calls[0]!, '--body')).toBe(text);
+    expect(arg(calls[0]!, '--body')).toBe(`${text}\n\n${missionLine('site')}`);
   });
 
-  it('to a mission\'s team: its lead, filed under the mission, no mission line', async () => {
+  it('to a mission\'s team: its lead, filed under the mission, with its line', async () => {
     const { svc, calls } = setup();
     expect(await svc.request(req({ text, target: { kind: 'mission', id: 'site' }, mission: null, askBeforeTeam: false }))).toMatchObject({ ok: true });
     const a = calls[0]!;
     expect(arg(a, '--destination')).toBe('dev-front@ledge-dev');
     expect(arg(a, '--mission')).toBe('site');
-    expect(arg(a, '--body')).toBe(text);
+    expect(arg(a, '--body')).toBe(`${text}\n\n${missionLine('site')}`);
     expect(arg(a, '--tags')).toBe('ledge-request');
   });
 
-  it('to a seat with no mission: that seat, and no mission line (only the coordinator attaches a request to a mission)', async () => {
+  it('to a seat with no mission: that seat, and a mission of its own too (#217)', async () => {
     const { svc, calls } = setup();
     expect(await svc.request(req({ text, target: { kind: 'seat', seat: LEAD }, mission: null, askBeforeTeam: false, doneWhen: '  ' }))).toMatchObject({ ok: true });
     const a = calls[0]!;
     expect(arg(a, '--destination')).toBe(LEAD);
-    expect(arg(a, '--body')).toBe(text);
-    expect(arg(a, '--body')).not.toContain('Mission :');
+    const mission = 'ledge-dans-kl-ledge-hold-ajouter-l-export-csv-abcd1234';
+    expect(arg(a, '--body')).toBe(`${text}\n\n${missionLine(mission)}`);
     expect(arg(a, '--tags')).toBe('ledge-request');
-    expect(a).not.toContain('--mission');
+    expect(arg(a, '--mission')).toBe(mission);
   });
 
   it('an older client still sending project and branch: both lines and the project tag, as before', async () => {
     const { svc, calls } = setup();
     await svc.request(req({ text, project: 'kl-ledge/hold', branch: 'main', target: { kind: 'mission', id: 'site' } }));
     const a = calls[0]!;
-    expect(arg(a, '--body')).toBe(`${text}\n\nProjet : kl-ledge/hold\nBranche : main`);
+    expect(arg(a, '--body')).toBe(`${text}\n\nProjet : kl-ledge/hold\nBranche : main\n${missionLine('site')}`);
     expect(arg(a, '--tags')).toBe('ledge-request,project:kl-ledge/hold,ask-before-team');
-    expect(requestBody({ text: 'x', project: ' ', branch: '' })).toBe('x');
+    expect(requestBody({ text: 'x', project: ' ', branch: '' }, 'm')).toBe(`x\n\n${missionLine('m')}`);
   });
 });
 

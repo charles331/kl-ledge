@@ -39,18 +39,32 @@ export interface RequestsService {
   note(m: OpenRigNote): Promise<Result<OpenRigNoted>>;
 }
 
-/** The line telling the receiving seat that no mission was chosen: it attaches the request to an existing one or opens a new one. */
-export const MISSION_TO_CHOOSE = 'Mission : à choisir — rattache cette demande à une mission existante ou crée-en une.';
+const SLUG_MAX = 40;
+
+/** The mission Ledge opens for a request that names none (#217): `ledge-<words of the first line>-<8 characters of the request id>`,
+ *  within OpenRig's id format. It depends on nothing else, so sending the same request again finds the same mission. */
+export function missionIdOf(text: string, requestId: string): string {
+  const words = firstLine(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-/, '');
+  const slug = words.slice(0, SLUG_MAX).replace(/-$/, '');
+  // A row's prefix says nothing about the request: the characters that tell requests apart come after it.
+  const suffix = requestId.replace(/^qitem-(ledge-req-)?/, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toLowerCase();
+  return ['ledge', slug, suffix].filter(Boolean).join('-');
+}
+
+/** The line telling the receiving seat to keep the request's mission on all the work it starts (#217). */
+export function missionLine(mission: string): string {
+  return `Mission : ${mission} — garde-la sur toute ligne créée pour cette demande, questions à la personne comprises (\`rig queue create … --mission ${mission}\`) ; pour découper le travail, ajoute \`--slice <partie>\` ; ne remplace pas les étiquettes d'une ligne que tu transmets.`;
+}
 
 /** The request's body as the receiving seat reads it: the person's words, then « Projet » and « Branche » when an older client sent
- *  them (#194: the form no longer does, the words name the project), « Résultat attendu » when given, and the mission line when the
- *  request carries no mission (`mission` is the one the row is filed under, if any). */
-export function requestBody(m: Pick<OpenRigRequest, 'text' | 'project' | 'branch' | 'doneWhen'>, mission?: string | null): string {
+ *  them (#194: the form no longer does, the words name the project), « Résultat attendu » when given, and last the line of `mission`,
+ *  the one the row is filed under. */
+export function requestBody(m: Pick<OpenRigRequest, 'text' | 'project' | 'branch' | 'doneWhen'>, mission: string): string {
   const lines = [m.text.trim(), ''];
   if (m.project?.trim()) lines.push(`Projet : ${m.project.trim()}`);
   if (m.branch?.trim()) lines.push(`Branche : ${m.branch.trim()}`);
   if (m.doneWhen?.trim()) lines.push(`Résultat attendu : ${m.doneWhen.trim()}`);
-  if (mission === null) lines.push(MISSION_TO_CHOOSE);
+  lines.push(missionLine(mission));
   return lines.join('\n').trim();
 }
 
@@ -134,10 +148,10 @@ export function createRequests(deps: RequestsDeps): RequestsService {
       if (!seatRunning(at.st, to)) return { ok: false, error: 'seat_stopped' };
     }
     const qitemId = `${REQUEST_PREFIX}${m.id}`;
-    const mission = m.mission?.trim() || (m.target.kind === 'mission' ? m.target.id : null);
-    // Only the coordinator attaches a request to a mission: a seat given one without a mission is not asked to open one (#194).
+    // A chosen mission is never replaced; without one, Ledge opens one, whoever receives the request (#217).
+    const mission = m.mission?.trim() || (m.target.kind === 'mission' ? m.target.id : missionIdOf(m.text, m.id));
     const args = ['queue', 'create', '--source', PERSON, '--destination', to, '--id', qitemId, '--summary', cutTo(firstLine(m.text), SUMMARY_MAX),
-      '--body', requestBody(m, m.target.kind === 'coordinator' ? mission : undefined), '--tags', requestTags(m), ...(mission ? ['--mission', mission] : []), '--priority', m.urgency, '--verify', '--json'];
+      '--body', requestBody(m, mission), '--tags', requestTags(m), '--mission', mission, '--priority', m.urgency, '--verify', '--json'];
     const r = await deps.run(args, VERIFY_MS);
     const out = createOutcome(r, qitemId);
     if (!out.ok) { log(`openrig request: ${qitemId} not created (${out.error}): ${out.message}`); return { ok: false, error: out.error }; }

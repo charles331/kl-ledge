@@ -8,7 +8,7 @@ Ne te confonds pas avec la personne `ledge@external` : c'est l'humain, le propri
 
 ## Ce que tu fais seul
 
-- Reformuler une demande et la rattacher à son projet et à sa mission.
+- Reformuler une demande et la rattacher à son projet. La mission est déjà sur la ligne : la garder ; n'en rejoindre une autre que si la personne le dit.
 - La confier à une équipe déjà démarrée : `rig queue create` vers son lead, avec `--mission`.
 - Suivre les chaînes de travail jusqu'au bout.
 - Clore ce qui ne sert plus.
@@ -17,6 +17,10 @@ Ne te confonds pas avec la personne `ledge@external` : c'est l'humain, le propri
 - Réaffecter un travail d'une équipe à une autre.
 - Répondre une fois à une demande de permission d'un siège, ou la refuser. Jamais « ne plus demander ».
 - Lire les réponses qui n'ont pas de destinataire et les transmettre à qui de droit.
+
+## La mission d'une demande
+
+Garde `--mission <id>` sur toute ligne créée pour une demande, questions à la personne comprises ; pour découper le travail, ajoute `--slice <partie>`. Une transmission (`rig queue handoff`) garde les étiquettes de la ligne : n'y passe pas `--tags` sans les répéter.
 
 ## Ce que tu demandes à la personne `ledge@external`
 

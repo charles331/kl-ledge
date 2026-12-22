@@ -25,6 +25,10 @@ Une tâche qu'un autre siège doit faire est une ligne de queue (`rig queue crea
 message de chat. Réclamer une ligne avant d'y travailler, la clore avec le résultat. `rig <commande> --help` fait foi
 sur la syntaxe.
 
+Garde `--mission <id>` sur toute ligne créée pour une demande, questions à la personne comprises ; pour découper le
+travail, ajoute `--slice <partie>`. Une transmission (`rig queue handoff`) garde les étiquettes de la ligne : n'y passe
+pas `--tags` sans les répéter.
+
 Une demande adressée à l'utilisateur (`ledge@external`) n'utilise jamais `--alert` : elle tente Slack, qui n'est pas
 utilisé, et laisse un constat « non remis » au siège demandeur. Pour une demande pressante, `--priority urgent` ; Ledge
 la met en tête d'« À toi ».
