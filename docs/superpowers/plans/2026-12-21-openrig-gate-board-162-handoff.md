@@ -46,6 +46,7 @@ Suites at the end of the tasks:
 - The drawer reads a card's detail only once, when it opens.
 - `fold:` blockers count as `blocked`, not `held`.
 - Pairing a phone later sends every waiting event at once.
+- Before the gate is connected, OpenRig's questions for the person stay in its Feed and « À toi » shows 0. A line such as « 1 question attend dans le Feed d'OpenRig » would say so; the mockups do not show this state, so it needs the owner's mockup first.
 
 ## #164 not started
 

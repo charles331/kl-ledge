@@ -71,11 +71,13 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
     <div className={`orb${board.stale ? ' stale' : ''}`}>
       <div className="orb-strip">
         <input className="orb-search" type="search" value={query} placeholder={m.search} aria-label={m.search} onChange={e => setQuery(e.target.value)} />
-        <span className="orb-spill"><i className={`orb-dot${board.stale || read.openrig !== 'ok' ? ' off' : ''}`} aria-hidden="true" />{m.gateway(state?.version ?? '—')}</span>
+        <span className="orb-spill"><i className={`orb-dot${board.stale || read.openrig !== 'ok' || gate.state !== 'ready' ? ' off' : ''}`} aria-hidden="true" />{m.gateway(state?.version ?? '—')}</span>
         <span className={`orb-spill${board.stale ? ' off' : ''}`}>{liveText}{read.partial && ` · ${m.partial}`}</span>
         <span className="orb-fill" />
         {gate.isDefault && <span className="orb-spill">{m.defaultPerson}</span>}
       </div>
+      {/* A low window: the gate card and the bar scroll away, the board keeps a minimum height (openrig-board.css). */}
+      <div className="orb-main">
       {gate.state !== 'ready' && <GateCard client={client} machine={machine} label={label} gate={gate} state={state} sessions={sessions} />}
       <div className="orb-bar">
         {coordinator && (
@@ -112,6 +114,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
             );
           })}
         </div>
+      </div>
       </div>
       {shown && <Drawer key={shown.id} client={client} machine={machine} card={shown} cards={all} asks={asks} laneTitle={titleOf(shown.mission ?? null)} answer={answer} onOpen={setOpen} onClose={() => setOpen(null)} />}
       {asking && <NewRequest client={client} machine={machine} machineLabel={label} coordinator={coordinator?.seat ?? null} missions={missions} onClose={() => setAsking(false)} />}

@@ -40,6 +40,38 @@ const shot = async (page: Page, where: Locator, name: string) => {
   await where.screenshot({ path: `${process.env.SHOTS}/${name}.png`, animations: 'disabled' });
 };
 
+// A low window: the gate card and the bar scroll away, the board keeps its height, a card still opens on a real click and its drawer
+// keeps its thread readable.
+for (const size of [{ width: 820, height: 580 }, { width: 1280, height: 720 }, { width: 1800, height: 1300 }]) {
+  for (const gate of [{ state: 'not_set_up' as const, isDefault: false }, undefined]) {
+    test(`${size.width}×${size.height}${gate ? ', gate card shown' : ''}: the board keeps its height, a card opens on click`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await boot(page, gate ? { gate } : {});
+      if (gate) await expect(page.getByRole('region', { name: 'Ledge comme passerelle' })).toBeVisible();
+      const grid = board(page).locator('.orb-board');
+      await grid.scrollIntoViewIfNeeded();
+      expect((await grid.boundingBox())!.height).toBeGreaterThanOrEqual(270);
+      await cardOf(page, 'Watcher de dossier').click();
+      await expect(drawer(page)).toBeVisible();
+      // The thread keeps a few lines: the drawer scrolls rather than squeezing it.
+      expect((await drawer(page).locator('.orb-scroll').boundingBox())!.height).toBeGreaterThanOrEqual(130);
+      // The drawer's close cross sits in the middle of its button.
+      const x = drawer(page).getByRole('button', { name: 'Fermer' });
+      const off = await x.evaluate(b => {
+        const r = b.getBoundingClientRect(), range = document.createRange();
+        range.selectNodeContents(b);
+        const t = range.getBoundingClientRect();
+        return { dx: Math.abs(t.left + t.width / 2 - (r.left + r.width / 2)), dy: Math.abs(t.top + t.height / 2 - (r.top + r.height / 2)) };
+      });
+      expect(off.dx).toBeLessThanOrEqual(1.5);
+      expect(off.dy).toBeLessThanOrEqual(2);
+      await shot(page, page.locator('.ide-orp-main'), `low-${size.width}x${size.height}${gate ? '-gate' : ''}`);
+      await x.click();
+      await expect(drawer(page)).toHaveCount(0);
+    });
+  }
+}
+
 for (const theme of ['dark', 'light'] as const) {
   test(`${theme}: the board, a card per kind, the « À toi » count`, async ({ page }) => {
     await boot(page, { theme });

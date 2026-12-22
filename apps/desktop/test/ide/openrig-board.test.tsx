@@ -85,6 +85,16 @@ describe('the Missions board', () => {
     expect(cardOf('Bloc de code qui dépasse').querySelector('.kc-w')).toBeNull();
     expect(cardOf('Doc d’installation')).toHaveTextContent(/Personne n’y travaille/i);
   });
+  it('the gateway pill is green only once the gate is ready; « non branchée » or « à redémarrer » leaves it neutral', () => {
+    const m = mount();
+    const dot = () => screen.getByText(/^Passerelle Ledge · relay \(pull\)/).querySelector('.orb-dot')!;
+    m.f.board([WORKING], { gate: { state: 'not_set_up', isDefault: false } });
+    expect(dot()).toHaveClass('off');
+    m.f.board([WORKING], { gate: { state: 'needs_restart', isDefault: true } });
+    expect(dot()).toHaveClass('off');
+    m.f.board([WORKING]);
+    expect(dot()).not.toHaveClass('off');
+  });
   it('a « lâchée » card is red', () => {
     const m = mount(); m.f.board([STALLED]);
     expect(cardOf('Doc d’installation')).toHaveClass('stalled');
