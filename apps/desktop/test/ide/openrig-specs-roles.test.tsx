@@ -227,6 +227,37 @@ describe('an unsaved role.md', () => {
     expect(await screen.findByRole('region', { name: 'Rôle' })).toBeInTheDocument();
     expect(x.sent.find(q => q.type === 'openrig.role.write')).toMatchObject({ text: '# Ledge 2' });
   });
+  it('the file changed while it was open: said, and written over only when asked again', async () => {
+    const x = await editing();
+    FILES[MD] = '# Autre';
+    await press('Enregistrer');
+    expect(await screen.findByText('Le fichier a changé depuis tes modifications : enregistrer le remplace.')).toBeInTheDocument();
+    expect(x.asked('openrig.role.write')).toBe(0);
+    expect(box()).toHaveValue('# Ledge !');
+    await press('Enregistrer');
+    await vi.waitFor(() => expect(x.sent.find(q => q.type === 'openrig.role.write')).toMatchObject({ text: '# Ledge !' }));
+  });
+  it('an unchanged text whose file changed is not written over it either', async () => {
+    const x = await editing(); await userEvent.type(box()!, '{Backspace}{Backspace}');
+    FILES[MD] = '# Autre';
+    await press('Enregistrer');
+    expect(await screen.findByText(/Le fichier a changé depuis/)).toBeInTheDocument();
+    expect(x.asked('openrig.role.write')).toBe(0);
+  });
+  it('a kept text whose file cannot be read is shown, and not saved until « Actualiser » reads it', async () => {
+    const x = await editing(); x.unmount(); forgetRoleFiles();
+    const was = FILES[MD]!; delete FILES[MD];
+    const y = mount({ roles: [COORD], details: { c1: { ...DEVELOPER, summary: COORD, seats: [], role: { ...DEVELOPER.role!, absolutePath: MD } } } });
+    await pick('ledge-coordinator'); await press('Ouvrir la page du rôle');
+    expect(await screen.findByRole('textbox')).toHaveValue('# Ledge !');
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+    FILES[MD] = was;
+    await y.again({ visible: false }); await y.again({ visible: true });
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeEnabled());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(box()).toHaveValue('# Ledge !');
+  });
   it('unchanged, nothing is asked', async () => {
     await editing(); await userEvent.type(box()!, '{Backspace}{Backspace}');
     await press('Retour');

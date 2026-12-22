@@ -25,8 +25,9 @@ const draftKey = (machine: string, path: string): string => `${machine}\u0000${p
 /** An open role.md that was changed, as its page tells it to what is about to leave it; `save`: true once it is written. */
 export interface RoleDirt { save(): Promise<boolean>; discard(): void }
 
-/** The coordinator's role.md in a text field: read when it opens, written whole by « Enregistrer ». */
-function RoleEditor({ client, machine, d, onClose, onDirt }: { client: DaemonClient; machine: string; d: RoleDetail; onClose(saved: boolean): void; onDirt?: ((dirt: RoleDirt | null) => void) | undefined }) {
+/** The coordinator's role.md in a text field: read when it opens, written whole by « Enregistrer ». The write itself
+ *  does not say what it replaces: the file is read again just before, and one that changed is written over only when asked again. */
+function RoleEditor({ client, machine, d, refreshed, onClose, onDirt }: { client: DaemonClient; machine: string; d: RoleDetail; /** Another number: a file that could not be read is read again. */ refreshed: number; onClose(saved: boolean): void; onDirt?: ((dirt: RoleDirt | null) => void) | undefined }) {
   const { t } = useI18n();
   const r = t.openrig.roles;
   const path = d.role!.absolutePath, key = draftKey(machine, path);
@@ -34,14 +35,24 @@ function RoleEditor({ client, machine, d, onClose, onDirt }: { client: DaemonCli
   const [file, setFile] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const unread = file === null;
   useEffect(() => {
+    if (!unread) return;
     let live = true;
-    void readRoleFile(client, machine, d.summary.id, path).then(f => { if (!live) return; if (f.content !== undefined) { const read = f.content; setFile(read); setText(x => x ?? read); } else setError(r.failed(f.error ?? '')); });
+    void readRoleFile(client, machine, d.summary.id, path).then(f => { if (!live) return; if (f.content !== undefined) { const read = f.content; setFile(read); setText(x => x ?? read); setError(null); } else setError(r.failed(f.error ?? '')); });
     return () => { live = false; };
-  }, [client, machine, d.summary.id, path]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [client, machine, d.summary.id, path, refreshed]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
-    if (text === null) return false;
+    if (text === null || file === null) return false;
     setSaving(true); setError(null);
+    const now = await readRoleFile(client, machine, d.summary.id, path);
+    if (now.content !== file) {
+      setSaving(false);
+      if (now.content === undefined) { setError(r.failed(now.error ?? '')); return false; }
+      if (!drafts.has(key)) drafts.set(key, { text, base: file });
+      setFile(now.content);
+      return false;
+    }
     const w = await writeRole(client, machine, text);
     setSaving(false);
     if (w.ok) { drafts.delete(key); onClose(true); } else setError(r.editErrors[w.error ?? ''] ?? r.failed(w.error ?? ''));
@@ -69,7 +80,7 @@ function RoleEditor({ client, machine, d, onClose, onDirt }: { client: DaemonCli
       {kept && file !== null && kept.base !== file && <p className="orr-muted" role="status">{r.draftOver}</p>}
       {error && <div className="orr-err-box" role="alert">{error}</div>}
       <div className="orr-acts">
-        <button type="button" className="orr-btn orr-pri" disabled={text === null || saving} onClick={() => void save()}>{saving ? r.saving : r.save}</button>
+        <button type="button" className="orr-btn orr-pri" disabled={text === null || file === null || saving} onClick={() => void save()}>{saving ? r.saving : r.save}</button>
         <button type="button" className="orr-btn" disabled={saving} onClick={discard}>{r.cancel}</button>
       </div>
     </div>
@@ -123,7 +134,7 @@ export function RoleDetailView({ client, machine, summary: listed, seat: seatKey
   // A text left unsaved opens again with the role.
   if (editable && (editing ?? drafts.has(draftKey(machine, d.role!.absolutePath)))) return <>
     <div className="orr-dhead">{head}</div>
-    <RoleEditor client={client} machine={machine} d={d} onDirt={onDirt} onClose={saved => { setEditing(false); if (saved) { forgetRoleFiles(); reload(); } }} />
+    <RoleEditor client={client} machine={machine} d={d} refreshed={refreshed} onDirt={onDirt} onClose={saved => { setEditing(false); if (saved) { forgetRoleFiles(); reload(); } }} />
   </>;
   const profile = profileOf(d, profileName, seat);
   const ctx: TabCtx = { client, machine, detail: d, seat, profile, raw, setRaw };

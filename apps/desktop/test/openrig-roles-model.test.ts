@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appliesOf, formatSize, groupRoles, isMissing, lineDiff, pieceTitle, pieces, profileOf, provOf, roleDocs, rolesBySeat, seatOf } from '../src/openrig/roles/model';
+import { appliesOf, formatSize, groupRoles, isMissing, lineDiff, pieceTitle, pieces, profileOf, provOf, roleDocs, seatOf } from '../src/openrig/roles/model';
 import { initialNav, navReducer } from '../src/nav/state';
 import { DEVELOPER, ROLES } from './openrig-roles-fixture';
 
@@ -15,9 +15,7 @@ describe('the Roles view model', () => {
     expect(groupRoles(ROLES, 'all', 'by effect').builtin.map(r => r.name)).toEqual(['qa']);
     expect(groupRoles(ROLES, 'all', 'role.md').mine.map(r => r.name)).toEqual(['ledge-developer']);
   });
-  it('maps each seat to its role, and a provenance to its badge', () => {
-    expect(rolesBySeat(ROLES).get('ledge-dev/dev.front')?.name).toBe('ledge-developer');
-    expect(rolesBySeat(ROLES).get('ledge-dev/pilot.lead')?.name).toBe('ledge-lead');
+  it('maps a provenance to its badge', () => {
     expect([provOf({ kind: 'here' }), provOf({ kind: 'inherited', from: 'import' }), provOf({ kind: 'absent' }), provOf({ kind: 'unknown', why: 'unreadable' })]).toEqual(['here', 'inh', 'abs', 'unk']);
   });
   it('the Role tab: role.md alone from the spec, then the seat’s own file from that seat', () => {

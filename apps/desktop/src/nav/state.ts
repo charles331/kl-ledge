@@ -6,8 +6,6 @@ export type View = 'atelier';
 export type ProjectFilter = string;
 export type SectionId = 'general' | 'workspace' | 'appearance' | 'island' | 'notifications' | 'sounds' | 'dictation' | 'machines' | 'openrig' | 'mobile' | 'projects' | 'notes' | 'shortcuts' | 'about';
 export const SECTIONS: readonly SectionId[] = ['general', 'workspace', 'appearance', 'island', 'notifications', 'sounds', 'dictation', 'machines', 'openrig', 'mobile', 'projects', 'notes', 'shortcuts', 'about'];
-/** A dialog of the OpenRig page to open on arrival (docs/mockups/ledge-sidebar-tidy.html): the rig launch form, or a running rig's seats. */
-export type OpenRigOpen = { launch: true } | { reseat: string };
 
 /** The OpenRig page's sections, Missions first and by default (#162): the IDE's page has all four (#164). */
 export const OPENRIG_SECTIONS = ['missions', 'rigs', 'specs', 'infrastructure'] as const;
@@ -26,7 +24,7 @@ export type Place =
   /** OpenRig on a machine (docs/mockups/ledge-openrig.html): its daemon, its kernel and its rigs. `machine`: the one shown, local when absent.
    *  `section` 'specs': its specs and their roles, `role` the one to open (library id), `seat` the seat
    *  it is seen from (`rig/logicalId`), from the spec when absent. */
-  | { kind: 'openrig'; machine?: string; section?: OpenRigSection; role?: string; seat?: string; open?: OpenRigOpen; view: View; project: ProjectFilter };
+  | { kind: 'openrig'; machine?: string; section?: OpenRigSection; role?: string; seat?: string; view: View; project: ProjectFilter };
 export type Modal =
   | { kind: 'search' } | { kind: 'shortcuts' }
   // project : la table ou le projet d'où on l'a demandée (lot 7) ; from : 'plus' quand c'est le + d'un groupe de l'IDE (ignoré hors IDE)
@@ -58,7 +56,7 @@ export type NavAction =
   | { type: 'settings'; section?: SectionId }
   /** The OpenRig page, on a machine (the one shown before, else local), on the section given, else the one shown before.
    *  `role`: open that role, seen from `seat` (`rig/logicalId`) or from its spec; null once it is open, so that the same link works again. */
-  | { type: 'openrig'; machine?: string; section?: OpenRigSection; role?: string | null; seat?: string; open?: OpenRigOpen }
+  | { type: 'openrig'; machine?: string; section?: OpenRigSection; role?: string | null; seat?: string }
   | { type: 'modal'; modal: Modal }
   | { type: 'helpers' } | { type: 'paused' }
   | { type: 'escape' };
@@ -102,7 +100,7 @@ export function navReducer(s: NavState, a: NavAction): NavState {
       const same = prev !== undefined && machine === prev.machine;
       const role = a.role === null ? undefined : a.role ?? (same ? prev.role : undefined);
       const seat = a.role !== undefined ? a.seat : same ? prev.seat : undefined;
-      return { ...s, place: { kind: 'openrig', ...(machine !== undefined ? { machine } : {}), ...(section !== undefined ? { section } : {}), ...(role !== undefined ? { role } : {}), ...(seat !== undefined ? { seat } : {}), ...(a.open !== undefined && section !== 'specs' ? { open: a.open } : {}), view: b.view, project: b.project }, modal: null };
+      return { ...s, place: { kind: 'openrig', ...(machine !== undefined ? { machine } : {}), ...(section !== undefined ? { section } : {}), ...(role !== undefined ? { role } : {}), ...(seat !== undefined ? { seat } : {}), view: b.view, project: b.project }, modal: null };
     }
     case 'modal': return { ...s, modal: a.modal };
     case 'helpers': return { ...s, helpers: !s.helpers };

@@ -96,7 +96,7 @@ describe('Settings › OpenRig', () => {
 });
 
 describe('Settings › OpenRig › the specs of the repositories (#164)', () => {
-  const SEARCH = 'Chercher openrig/*.yaml dans les dossiers de tes projets';
+  const SEARCH = 'Chercher openrig/*.yaml dans les dossiers de mes projets';
   const specs = (id: string, on = true) => ({ ...machine(id, id), daemon: { openrigSpecs: on } }) as unknown as MachineState;
   const open = (machines: MachineState[]) => {
     const f = fake();
