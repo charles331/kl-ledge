@@ -59,6 +59,24 @@ describe('layoutMap', () => {
     expect(map.frames[1]).toMatchObject({ head: 's0@b', folded: 9, seats: [], box: { h: 62 } });
   });
 
+  it('unfolds a team named in open, and starts the next row below it', () => {
+    const teams = [team('a', 9), team('b', 9), team('c', 2)];
+    const map = layoutMap(teams, { ...wide, open: new Set(['a']) });
+    expect(map.frames[0]).toMatchObject({ folded: 0, box: { h: 321 } });
+    expect(map.frames[0]!.seats).toHaveLength(9);
+    expect(map.frames[1]).toMatchObject({ folded: 9, box: { h: 62 } });
+    expect(map.frames[2]!.box.y).toBe(120 + 321 + 14);
+  });
+
+  it('frames the machine\'s zone, down to 14 under the lowest team', () => {
+    expect(layoutMap([team('a', 5), team('b', 3)], wide).zone).toEqual({ x: 8, y: 18, w: 646, h: 321 });
+    expect(layoutMap([team('a', 5)], { width: 400, fold: 8 }).zone).toEqual({ x: 8, y: 18, w: 330, h: 321 });
+  });
+
+  it('gives a team without seats no head', () => {
+    expect(layoutMap([team('a', 0)], wide).frames[0]).toMatchObject({ head: null, seats: [], folded: 0 });
+  });
+
   it('draws the coordinator and the owner without any team', () => {
     const map = layoutMap([], wide);
     expect(map.frames).toEqual([]);
@@ -66,12 +84,14 @@ describe('layoutMap', () => {
   });
 
   it.each([400, 900])('overlaps no two boxes, at %i px, for 1 to 12 teams of 1 to 15 seats, folded or not', width => {
+    const open = new Set(['t0', 't3', 't4']);
     for (const fold of [8, 15]) for (let count = 1; count <= 12; count++) for (let size = 1; size <= 15; size++) {
       const teams = Array.from({ length: count }, (_, i) => team(`t${i}`, ((size - 1 + i * 4) % 15) + 1));
-      const map = layoutMap(teams, { width, fold });
+      const map = layoutMap(teams, { width, fold, open });
       const outer = [map.coordinator, ...map.frames.map(f => f.box), map.you];
       expect(apart(outer)).toBe(true);
       expect(outer.every(b => inside(b, { x: 0, y: 0, w: map.width, h: map.height }))).toBe(true);
+      expect(map.frames.every(f => inside(f.box, map.zone))).toBe(true);
       for (const f of map.frames) {
         expect(apart(f.seats.map(s => s.box))).toBe(true);
         expect(f.seats.every(s => inside(s.box, f.box))).toBe(true);
@@ -110,4 +130,7 @@ describe('flowOf', () => {
     expect(flow[1]!.width).toBeCloseTo(2.3);
   });
   it('has no link without tasks', () => expect(flowOf([])).toEqual([]));
+  it('draws no link from a seat to itself', () => {
+    expect(flowOf([{ from: 'a', to: 'a' }, { from: 'a', to: 'b' }]).map(f => [f.from, f.to, f.count])).toEqual([['a', 'b', 1]]);
+  });
 });
