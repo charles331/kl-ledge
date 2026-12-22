@@ -70,14 +70,15 @@ export function ReportDialog({ text, doc, keepFocus, onClose }: Frame & { text: 
   );
 }
 
-export function LogDialog({ client, machine, label, output, doc, keepFocus, onClose }: Frame & {
+export function LogDialog({ client, machine, label, output, unreadable, doc, keepFocus, onClose }: Frame & {
   client: DaemonClient; machine: string; label: string;
   /** The commands this Ledge ran, on any machine. */ output: readonly RigOutputEntry[];
+  /** The machine's log cannot be read now: the dialog opens on those commands, which this Ledge keeps itself. */ unreadable: boolean;
   onClose(): void;
 }): JSX.Element {
   const { t } = useI18n();
   const c = t.ide.openrigPage.infra, j = c.journal;
-  const [tab, setTab] = useState<'openrig' | 'commands'>('openrig');
+  const [tab, setTab] = useState<'openrig' | 'commands'>(unreadable ? 'commands' : 'openrig');
   const [asked, setAsked] = useState(0);
   const [read, setRead] = useState<{ asked: number; answer: OpenRigLogText } | null>(null);
   const [refused, setRefused] = useState(false);

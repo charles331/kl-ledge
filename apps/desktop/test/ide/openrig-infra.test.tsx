@@ -717,15 +717,17 @@ describe('journal', () => {
     m.again({ machine: 'local' });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
-  it('waits offline or with an older Ledge; the report stays', () => {
-    mount({ machines: [machine('local', 'Laptop', false)] });
-    expect(btn('Journal')).toBeDisabled();
-    expect(btn('Copier le rapport')).toBeEnabled();
-    cleanup();
-    const m = mount({ machines: [machine('local', 'Laptop', true, false)] }); m.f.state(state()); m.f.infra({ error: 'outdated' });
-    expect(btn('Journal')).toBeDisabled();
-    expect(btn('Copier le rapport')).toBeEnabled();
-  });
+  it.each([['offline', 'Laptop est hors ligne.'], ['outdated', 'Le Ledge de Laptop est trop ancien']] as const)(
+    'a machine whose log cannot be read (%s) opens it on Ledge’s own commands; the other tab says why', async (error, said) => {
+      const m = mount({ machines: [machine('local', 'Laptop', error !== 'offline', error !== 'outdated')], output: [entry(1, 'local', 'rig up a')] });
+      if (error === 'outdated') { m.f.state(state()); m.f.infra({ error }); }
+      expect(btn('Copier le rapport')).toBeEnabled();
+      await userEvent.click(btn('Journal'));
+      expect(shownText()).toBe('14:02 · rig up a\n✓ fait\n');
+      await userEvent.click(btn('OpenRig', within(dialog()).getByRole('group', { name: 'Que lire' })));
+      await act(async () => { m.f.log({ error }); });
+      expect(dialog()).toHaveTextContent(said);
+    });
 });
 
 describe('rapport', () => {
