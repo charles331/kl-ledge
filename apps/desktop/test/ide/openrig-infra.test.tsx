@@ -268,9 +268,53 @@ describe('arrete', () => {
     const menu = within(screen.getByRole('complementary'));
     expect(menu.getByRole('button', { name: /^Infrastructure/ })).toHaveAccessibleName('Infrastructure');
     for (const b of screen.queryAllByRole('button', { name: /^Démarrer/ })) expect(b).toBeDisabled();
+    // Its end comes before the state that says it runs: nothing flashes back to « arrêté » meanwhile.
+    m.f.finished();
+    expect(document.body).not.toHaveTextContent(/arrêté|doit tourner/);
+    expect(menu.getByRole('button', { name: /^Infrastructure/ })).toHaveAccessibleName('Infrastructure');
+    for (const b of screen.queryAllByRole('button', { name: /^Démarrer/ })) expect(b).toBeDisabled();
+    m.f.state(state());
+    expect(pill('Daemon')).toHaveTextContent('en marche');
+  });
+  it('a start that fails says « arrêté » again, in the page and in the menu', async () => {
+    const m = withRail(); m.f.state(STOPPED);
+    const menu = within(screen.getByRole('complementary'));
+    await userEvent.click(btn('Démarrer OpenRig'));
     m.f.done('busy');
     expect(card('OpenRig est arrêté')).toHaveTextContent('Au démarrage');
     expect(menu.getByRole('button', { name: /^Infrastructure/ })).toHaveAccessibleName('Infrastructure, OpenRig est arrêté');
+  });
+  it('the focus follows « Démarrer OpenRig » to the card, and comes back to it when the start fails', async () => {
+    const m = mount(); m.f.state(STOPPED);
+    btn('Démarrer sans les rigs').focus();
+    await userEvent.keyboard('{Enter}');
+    expect(card('Daemon')).toHaveFocus();
+    m.f.done('busy');
+    expect(btn('Démarrer sans les rigs')).toHaveFocus();
+    // Moved elsewhere meanwhile, it stays there.
+    await userEvent.keyboard('{Enter}');
+    btn('Journal').focus();
+    m.f.done('busy');
+    expect(btn('Journal')).toHaveFocus();
+  });
+  it('a restart seen from the menu while OpenRig is down is a start, not a stop', async () => {
+    const m = withRail(); m.f.state(state());
+    await userEvent.click(within(screen.getByRole('region', { name: 'Daemon' })).getByRole('button', { name: 'Redémarrer…' }));
+    await userEvent.click(btn('Confirmer le redémarrage'));
+    m.f.emit({ type: 'openrig.state', machineId: 'local', state: STOPPED });
+    m.f.finished();
+    expect(pill('Daemon')).toHaveTextContent('démarre');
+    for (const b of screen.queryAllByRole('button', { name: /^Démarrer/ })) expect(b).toBeDisabled();
+  });
+  it('after a stop’s end and before its state, nothing on the daemon can be pressed again', async () => {
+    const m = withRail(); m.f.state(state());
+    await userEvent.click(within(card('Daemon')).getByRole('button', { name: 'Arrêter…' }));
+    await userEvent.click(btn('Confirmer l’arrêt'));
+    m.f.finished();
+    expect(within(card('Daemon')).getByRole('button', { name: 'Arrêter…' })).toBeDisabled();
+    expect(btn('Arrêter le daemon')).toBeDisabled();
+    m.f.state(STOPPED);
+    expect(within(card('OpenRig est arrêté')).getByRole('button', { name: 'Démarrer OpenRig' })).toBeEnabled();
   });
   it('with « Relancer les rigs » off there is one way to start, and the card says so', () => {
     saveDaemonPrefs('local', { relaunch: false });

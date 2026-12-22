@@ -70,6 +70,9 @@ describe('reportText', () => {
       .toBe('Santé : 2 remarques (context.pressure), 1 à vérifier (governance.stale-directive), 1 siège bloqué');
     const stopped = report({ state: STOPPED });
     expect(stopped[2]).toBe('Supervision : OpenRig arrêté');
+    const starting = report({ state: STOPPED, starting: true });
+    expect(starting[2]).toBe('Supervision : démarre');
+    expect(starting.join()).not.toMatch(/arrêté/);
     expect(stopped.slice(3)).toEqual(['Coordinateur : arrêté · Passerelle : en attente', 'Rigs : inconnu', 'Santé : inconnue']);
   });
   it('names the machine’s system, or « inconnu »', () => {

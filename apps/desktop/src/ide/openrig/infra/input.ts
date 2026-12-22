@@ -71,7 +71,7 @@ export function useInfraInput({ client, machine, shown, view, board, read }: {
   const error: InfraInput['error'] = offline ? 'offline' : view.error === 'outdated' ? 'outdated' : read.error;
   const state = offline ? (kept?.installed ? kept : null) : view.state;
   return {
-    state, ...(!offline && isStopped(state) && running?.kind === 'daemon.start' ? { starting: true } : {}), infra: read.infra,
+    state, ...(!offline && isStopped(state) && (running?.kind === 'daemon.start' || running?.kind === 'daemon.restart') ? { starting: true } : {}), infra: read.infra,
     board: !offline && board?.read && !board.stale ? board.read : null, ...(error ? { error } : {}), old: isOld(read.infra)
   };
 }

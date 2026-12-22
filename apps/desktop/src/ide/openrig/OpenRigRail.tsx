@@ -1,6 +1,6 @@
 import { useMemo, type JSX, type ReactNode } from 'react';
 import type { DaemonClient, MachineState } from '@ledge/fleet';
-import { useOpenRig, useOpenRigRoles } from '@ledge/fleet/openrig';
+import { useOpenRig, useOpenRigActivity, useOpenRigRoles } from '@ledge/fleet/openrig';
 import { useOpenRigBoard, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import { useOpenRigInfra } from '@ledge/fleet/openrigInfra';
 import type { HumanAsk, OpenRigAction, OpenRigDone, Session } from '@ledge/protocol';
@@ -76,8 +76,9 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
     return !!r && isRunning(r);
   };
   const conf = useRigConfirm(view, offered, { prefs, state, sessions, asks, machine });
-  // A start asked from the Infrastructure screen is not offered again here.
-  const pending = input.starting === true || (view.pending !== null && targetOf(view.pending) === 'daemon');
+  // Also the one asked from the Infrastructure screen.
+  const { running } = useOpenRigActivity(client, machine);
+  const pending = [view.pending, running].some(a => a !== null && targetOf(a) === 'daemon');
   const mine = board?.read ? board.read.cards.filter(c => c.column === 'mine').length : null;
   const counts = useMemo(() => navCounts(state, roles.status === 'ready' && !roles.error ? roles.roles.length : null, mine),
     [state, roles.status, roles.error, roles.roles, mine]);

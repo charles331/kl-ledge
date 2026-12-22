@@ -1,6 +1,6 @@
-import { useRef, type JSX, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
-import type { OpenRigView } from '@ledge/fleet/openrig';
+import { useOpenRigActivity, type OpenRigView } from '@ledge/fleet/openrig';
 import type { OpenRigBoardState } from '@ledge/fleet/openrigBoard';
 import { COORDINATOR_SEAT, type GateStatus, type InfraFinding, type OpenRigAction, type OpenRigInfra, type OpenRigState, type Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
@@ -30,7 +30,7 @@ function Card({ id, title, tone, pill, wide, dim, children, actions }: {
   id: CardId; title: string; tone: Tone; pill?: string | undefined; wide?: boolean; dim?: boolean; children: ReactNode; actions?: ReactNode;
 }): JSX.Element {
   return (
-    <section className={cls('inf-card', (tone === 'bad' || tone === 'warn') && tone, wide && 'wide', dim && 'dim')} aria-label={title} data-card={id}>
+    <section className={cls('inf-card', (tone === 'bad' || tone === 'warn') && tone, wide && 'wide', dim && 'dim')} aria-label={title} data-card={id} tabIndex={id === 'daemon' ? -1 : undefined}>
       <header><h4>{title}</h4>{pill && <span className={`inf-pill ${tone}`}>{pill}</span>}</header>
       {children}
       {actions && <div className="inf-acts">{actions}</div>}
@@ -79,11 +79,22 @@ export function PowerCard({ which, asked, onAsk, ...p }: CardsProps & { which: '
   const wakes = board ? wakeCards(board) : [];
   const below = state && asked === which ? <DaemonAsk p={p} state={state} wakes={wakes[0] ? c.cutWakes(wakes.length, when(wakes[0].waitsOn!.at!)) : null} /> : null;
   const confirming = asked === which && p.conf.confirm !== null && isAbout(p.conf.confirm, DAEMON);
+  const { running } = useOpenRigActivity(p.client, p.machine);
+  // The start's buttons leave while it runs: the focus waits on the card, and goes back to its button if the start failed.
+  const pressed = useRef<string | null>(null), starting = p.input.starting === true;
+  useLayoutEffect(() => {
+    const key = pressed.current, slot = root.current, card = slot?.querySelector<HTMLElement>('[data-card=daemon]');
+    if (key === null || !slot || !card) return;
+    const at = slot.ownerDocument.activeElement;
+    if (starting) { if (at === slot.ownerDocument.body) card.focus(); return; }
+    pressed.current = null;
+    if (at === card) slot.querySelector<HTMLElement>(`[data-act=${key}]`)?.focus();
+  }, [starting]);
   // The buttons leave while the confirmation shows (mockup): the focus comes back to the one that asked, drawn again.
   const button = (key: string, text: string, action: OpenRigAction, primary = false): JSX.Element => (
     <button key={key} type="button" className={cls('ide-orp-btn', primary && 'pri')} data-act={key} 
-      disabled={error === 'offline' || p.view.pending !== null || (action.kind !== 'daemon.start' && state?.daemon.state !== 'running')}
-      onClick={e => { onAsk(which); p.conf.ask(action, e.currentTarget, () => root.current?.querySelector<HTMLElement>(`[data-act=${key}]`)); }}>{text}</button>
+      disabled={error === 'offline' || p.view.pending !== null || running !== null || (action.kind !== 'daemon.start' && state?.daemon.state !== 'running')}
+      onClick={e => { pressed.current = action.kind === 'daemon.start' && e.currentTarget.ownerDocument.activeElement === e.currentTarget ? key : null; onAsk(which); p.conf.ask(action, e.currentTarget, () => root.current?.querySelector<HTMLElement>(`[data-act=${key}]`)); }}>{text}</button>
   );
   return (
     <div ref={root} className={cls('inf-slot', which === 'supervision' && 'wide')}>
@@ -158,6 +169,7 @@ function Daemon({ p, below, button }: { p: CardsProps; below: ReactNode; button:
 export function CoordinatorCard(p: CardsProps): JSX.Element {
   const { t } = useI18n();
   const page = t.ide.openrigPage, c = page.infra, k = c.coordinator;
+  const { running: acting } = useOpenRigActivity(p.client, p.machine);
   const { state, error } = p.input;
   const tone = p.tones.coordinator, offline = error === 'offline', stopped = isStopped(state);
   if (!state) return <Card id="coordinator" title={k.title} tone={tone} pill={offline ? c.offline : c.unknown} dim={offline}>{null}</Card>;
@@ -175,7 +187,7 @@ export function CoordinatorCard(p: CardsProps): JSX.Element {
   const seat = rig?.nodes[0], runtime = state.coordinator?.runtime ?? seat?.runtime, model = state.coordinator?.model ?? seat?.model;
   const session = sessionOfSeat(p.sessions, COORDINATOR_SEAT, p.machine);
   const confirm = p.conf.confirm && isAbout(p.conf.confirm, COORDINATOR) ? p.conf.confirm : null;
-  const busy = offline || p.view.pending !== null;
+  const busy = offline || p.view.pending !== null || acting !== null;
   const verb = running ? 'restart' : reported === 'starting' ? null : 'start';
   return (
     <Card id="coordinator" title={k.title} tone={tone} pill={pill} dim={offline || stopped}

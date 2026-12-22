@@ -11,7 +11,7 @@ export type CardId = 'supervision' | 'daemon' | 'coordinator' | 'gateway' | 'tmu
 export type Tone = 'ok' | 'warn' | 'bad' | 'quiet';
 export interface InfraInput {
   state: OpenRigState | null;
-  /** A start was asked and has not ended: `state` still says stopped, and the screen does not. */ starting?: boolean;
+  /** A start or a restart is under way: `state` still says stopped, and the screen does not. */ starting?: boolean;
   /** The machine's last reading, kept beside an error. */ infra: OpenRigInfra | null;
   /** The board when it is fresh; null when it is not (`stale`), so that nothing old is counted as current. */ board: BoardView | null;
   error?: 'offline' | 'outdated' | 'failed';
@@ -152,14 +152,15 @@ export function reportText(i: InfraInput & { ledge: string }, t: ReportCopy): st
   const systemd = sup && (sup.unitInstalled || sup.kind === 'unit' || sup.kind === 'scope') ? t.systemd : null;
   const system = (infra?.system && Object.hasOwn(t.systems, infra.system) ? t.systems[infra.system] : undefined) ?? t.unknown;
 
-  const process = stopped ? t.stopped
+  const process = i.starting ? t.coordinator.starting
+    : stopped ? t.stopped
     : !sup || sup.kind === 'unknown' ? t.unknown
     : sup.kind === 'unit' ? 'openrig-daemon.service' : sup.kind === 'scope' ? 'openrig-daemon-*.scope'
     : sup.kind === 'session' ? t.session : sup.kind === 'ledge' ? `ledge-daemon.service${t.inLedge}` : t.notFound;
   const terminals = inLedge ? t.tmuxInLedge : inLedge === false || (!sup && !stopped) ? null : t.tmuxUnknown;
 
   const mode = state ? coordinationOf(state).mode : null;
-  const coordinator = !state || absent ? t.unknown : stopped ? t.coordinator.stopped : !up ? t.unknown
+  const coordinator = !state || absent || i.starting ? t.unknown : stopped ? t.coordinator.stopped : !up ? t.unknown
     : mode === 'none' ? t.coordinator.none : mode === 'kernel' ? t.kernel(t.coordinator[coordinatorSays(state)]) : t.coordinator[coordinatorSays(state)];
   const gate = board?.openrig === 'ok' ? board.gate.state : undefined;
   const gateway = stopped ? t.waiting : up && gate && Object.hasOwn(t.gateway, gate) ? t.gateway[gate]! : t.unknown;

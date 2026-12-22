@@ -31,7 +31,7 @@ const recent = (pollMs: number): number => pollMs / 2;
 export const longestGap = (pollMs: number): number => recent(pollMs) + pollMs;
 
 /** The machine can answer: through a fleet, its own connection is ready; otherwise the client's is open. */
-function up(client: DaemonClient, machine: string): boolean {
+export function up(client: DaemonClient, machine: string): boolean {
   if (client.status() !== 'open') return false;
   return client.fleet ? client.fleet.machines().find(x => x.id === machine)?.ready === true : true;
 }
