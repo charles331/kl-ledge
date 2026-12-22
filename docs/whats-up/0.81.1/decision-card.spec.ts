@@ -3,14 +3,16 @@ import type { Projects, Session, ThreadItem } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session } from './daemon';
 import { realFonts } from './fonts';
-import { installCursor, Pointer, record } from './zz-rec';
+import { installCursor, Pointer } from './zz-rec';
+import { restPoint, shoot } from './zz-frame';
 
 // « What's up ? » 0.81.1, item `decision-card` (issue #64 lot 1, docs/mockups/ledge-decision-mode.md §1). Rex's thread is the
 // mockup's, as in e2e/decision-card.spec.ts. Master copy: runs from apps/desktop/e2e/ (docs/whats-up/README.md, « Recording »):
 //   V=0.81.1 ID=decision-card E2E=apps/desktop/e2e
-//   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
+//   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/frame.ts $E2E/zz-frame.ts
+//   cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
 //   ZZ_OUT=$PWD/docs/whats-up/$V/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-$ID.spec.ts --workers=1
-//   rm -f $E2E/zz-rec.ts $E2E/zz-whats-up-$ID.spec.ts
+//   rm -f $E2E/zz-rec.ts $E2E/zz-frame.ts $E2E/zz-whats-up-$ID.spec.ts
 test.use({ channel: 'chrome', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
 test.setTimeout(180_000);
 
@@ -64,45 +66,48 @@ test('what\'s up: decision-card', async ({ page }) => {
   await page.evaluate(() => { for (const el of document.querySelectorAll('.session-thread')) el.scrollTop = 0; });
 
   const card = (id: string) => page.locator(`.decision-row[data-permission="${id}"] .dc-card`);
-  const p = new Pointer(page, 900, 450);
+  // The frame stays on the thread's column, its middle where bring() puts each card.
+  const rest = await restPoint(page, card('d1'));
+  const p = new Pointer(page, rest.x, rest.y);
   await p.park();
   await page.waitForTimeout(400);
 
-  const stop = await record(page, 'decision-card', { crf: 21 });
+  const shot = await shoot(page, 'decision-card', card('d1'), { crf: 21 });
   const pause = (ms: number) => page.waitForTimeout(ms);
   // Scrolls the thread with the wheel, a little at a time, until the element sits in the middle of the window.
   const bring = async (l: ReturnType<Page['locator']>, to = 470) => {
-    // Over the thread's empty right margin: the wheel scrolls it and no row lights up.
-    const t = (await page.locator('.session-thread').first().boundingBox())!;
-    await p.to(t.x + t.width - 40, t.y + t.height / 2, 500);
+    // Over the thread's empty right margin, inside the frame: the wheel scrolls it and no row lights up.
+    const t = (await page.locator('.session-thread').first().boundingBox())!, f = shot.area();
+    await p.to(Math.min(t.x + t.width - 40, f.x + f.w - 30), Math.min(t.y + t.height / 2, f.y + f.h - 60), 500);
     for (let i = 0; i < 40; i++) {
       const b = (await l.boundingBox())!, dy = b.y + b.height / 2 - to;
       if (Math.abs(dy) < 60) break;
       await page.mouse.wheel(0, Math.sign(dy) * Math.min(Math.abs(dy), 90));
       await pause(40);
     }
-    await pause(300);
+    await pause(200);
+    await shot.look(l, 600);
   };
 
   // 1. The thread: each decision is a card.
-  await caption(page, 'Chaque décision reste dans le fil, en carte');
+  await shot.caption('Chaque décision reste dans le fil, en carte');
   await pause(2300);
 
   // 2. What was decided, on what, from where, and how far it goes.
-  await caption(page, 'Ce qui a été décidé, d’où, et jusqu’où ça vaut');
+  await shot.caption('Ce qui a été décidé, d’où, et jusqu’où ça vaut');
   await p.over(card('d1').locator('.dc-head'), 800);
   await pause(1300);
   await p.over(card('d1').locator('.dc-scope'), 600);
   await pause(1400);
 
   // 3. A refusal keeps the note the agent read.
-  await caption(page, 'Un refus garde ta note, celle que Rex a lue');
+  await shot.caption('Un refus garde ta note, celle que Rex a lue');
   await bring(card('d3'));
   await p.over(card('d3').locator('.dc-note'), 800);
   await pause(2300);
 
   // 4. A long command is folded.
-  await caption(page, 'Une commande longue se replie : « Tout voir » la déplie');
+  await shot.caption('Une commande longue se replie : « Tout voir » la déplie');
   await bring(card('d5'));
   await pause(600);
   await p.click(card('d5').getByRole('button', { name: 'Tout voir' }), 800);
@@ -110,28 +115,14 @@ test('what\'s up: decision-card', async ({ page }) => {
   await pause(1800);
 
   // 5. « Voir le résultat → » leads to the action that ran.
-  await caption(page, '« Voir le résultat » te mène à l’action qui a tourné');
+  await shot.caption('« Voir le résultat » te mène à l’action qui a tourné');
   // Rex's second card, high in the window: the « Aller au dernier message » pill then leaves the refusal's note clear.
   await bring(card('d2'), 230);
   await pause(600);
   await p.click(card('d2').getByRole('button', { name: 'Voir le résultat →' }), 800);
   await expect(page.locator('[data-tool="t3"]')).toHaveClass(/flash/);
-  await pause(2200);
+  await shot.look(page.locator('[data-tool="t3"]'), 500);
+  await pause(1700);
 
-  await stop();
+  await shot.stop();
 });
-
-/** The step's caption, burned into the frames, in the empty right part of the tab strip: it never covers the thread. */
-async function caption(page: Page, text: string): Promise<void> {
-  await page.evaluate(t => {
-    let el = document.getElementById('zz-caption');
-    if (!el) {
-      el = Object.assign(document.createElement('div'), { id: 'zz-caption' });
-      el.style.cssText = 'position:fixed;left:64%;top:37px;transform:translateX(-50%);z-index:2147483646;max-width:62%;' +
-        'padding:7px 16px;border-radius:10px;background:rgba(20,18,16,.88);color:#fff;font:500 19px/1.3 system-ui,sans-serif;' +
-        'text-align:center;pointer-events:none;transition:opacity .2s;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.35)';
-      document.body.append(el);
-    }
-    el.textContent = t; el.style.opacity = t ? '1' : '0';
-  }, text);
-}

@@ -1,15 +1,16 @@
-import type { Page } from '@playwright/test';
 import type { Helper, Projects, Session, ThreadItem } from '@ledge/protocol';
 import { test, expect } from './fixtures';
 import { fakeDaemon, session } from './daemon';
-import { installCursor, Pointer, record } from './zz-rec';
+import { installCursor, Pointer } from './zz-rec';
+import { restPoint, shoot } from './zz-frame';
 
 // « What's up ? » 0.81.1, item `subagents-dock` (docs/mockups/ledge-subagents-dock.html). Master copy: runs from
 // apps/desktop/e2e/ (docs/whats-up/README.md, « Recording »):
 //   V=0.81.1 ID=subagents-dock E2E=apps/desktop/e2e
-//   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
+//   cp apps/site/capture/zz-rec.ts $E2E/zz-rec.ts; cp docs/whats-up/frame.ts $E2E/zz-frame.ts
+//   cp docs/whats-up/$V/$ID.spec.ts $E2E/zz-whats-up-$ID.spec.ts
 //   ZZ_OUT=$PWD/docs/whats-up/$V/ pnpm --filter desktop exec playwright test e2e/zz-whats-up-$ID.spec.ts --workers=1
-//   rm -f $E2E/zz-rec.ts $E2E/zz-whats-up-$ID.spec.ts
+//   rm -f $E2E/zz-rec.ts $E2E/zz-frame.ts $E2E/zz-whats-up-$ID.spec.ts
 test.use({ channel: 'chrome', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
 test.setTimeout(180_000);
 
@@ -71,37 +72,43 @@ test('what\'s up: subagents-dock', async ({ page }) => {
   await expect(page.locator('.sa-dock')).toBeVisible({ timeout: 20_000 });
   await page.evaluate(() => document.fonts.ready);
 
-  const p = new Pointer(page, 840, 420);
+  const dock = page.locator('.sa-dock');
+  const rest = await restPoint(page, dock);
+  const p = new Pointer(page, rest.x, rest.y);
   await p.park();
   await page.waitForTimeout(300);
 
-  const stop = await record(page, 'subagents-dock', { crf: 21 });
+  // The frame sits on the dock and the reply field under it, so the captions go at its top.
+  const shot = await shoot(page, 'subagents-dock', dock, { crf: 21 });
   const pause = (ms: number) => page.waitForTimeout(ms);
 
   // 1. Show the docked tray above the composer
-  await caption(page, 'Tes sous-agents actifs restent posés au-dessus du champ');
+  await shot.caption('Tes sous-agents actifs restent posés au-dessus du champ', { top: true });
   await pause(2300);
 
   // 2. Scroll the thread up: the dock stays always at hand
-  await caption(page, 'Même en parcourant le fil, tu gardes un œil sur eux');
+  await shot.caption('Même en parcourant le fil, tu gardes un œil sur eux', { top: true });
   const thread = page.locator('.session-thread').first();
-  await p.over(thread, 450);
+  // Over the thread just above the dock, where the frame is.
+  const tb = (await thread.boundingBox())!, db = (await dock.boundingBox())!;
+  await p.to(tb.x + tb.width * 0.7, db.y - 70, 450);
   await page.mouse.wheel(0, -320);
   await pause(1900);
 
   // 3. Click Explore to open its thread in the side pane beside Ida
-  await caption(page, 'Clique une ligne : son fil s’ouvre à côté sans quitter Ida');
+  await shot.caption('Clique une ligne : son fil s’ouvre à côté sans quitter Ida', { top: true });
   await p.click(page.locator('.sa-dock [data-dock-helper="h1"]'), 650);
   await expect(page.locator('.side-pane')).toBeVisible();
-  await pause(2200);
+  await shot.look([page.locator('.sa-dock [data-dock-helper="h1"]'), page.locator('.side-pane .side-close')]);
+  await pause(1600);
 
   // Close side pane before showing PendingCard auto-fold
   await p.click(page.locator('.side-pane .side-close'), 500);
   await expect(page.locator('.side-pane')).toBeHidden();
-  await pause(300);
+  await shot.look(dock, 700);
 
   // 4. Permission request from verif-tests: dock detaches and auto-folds on 1 line above PendingCard
-  await caption(page, 'Une demande d’accord ? Le tiroir se replie sur une ligne');
+  await shot.caption('Une demande d’accord ? Le tiroir se replie sur une ligne', { top: true });
   daemon.push({
     type: 'snapshot',
     sessions: [
@@ -117,10 +124,11 @@ test('what\'s up: subagents-dock', async ({ page }) => {
   });
   await expect(page.locator('.pending-card')).toBeVisible();
   await expect(page.locator('.sa-dock .sa-head')).toHaveAttribute('aria-expanded', 'false');
-  await pause(2400);
+  await shot.look([dock, page.locator('.pending-card')], 700);
+  await pause(1800);
 
   // 5. Answer the permission: dock re-opens cleanly, then disappears once the last subagent finishes
-  await caption(page, 'Une fois répondu, il se déplie puis s’efface à la fin');
+  await shot.caption('Une fois répondu, il se déplie puis s’efface à la fin', { top: true });
   await p.click(page.locator('.pending-card button', { hasText: /Autoriser/ }).first(), 600);
   daemon.push({
     type: 'snapshot',
@@ -138,20 +146,5 @@ test('what\'s up: subagents-dock', async ({ page }) => {
   await expect(page.locator('.sa-dock')).toBeHidden();
   await pause(1200);
 
-  await stop();
+  await shot.stop();
 });
-
-/** Caption in the empty right portion of the tab strip so it never covers the SidePane header, thread, or bottom dock. */
-async function caption(page: Page, text: string): Promise<void> {
-  await page.evaluate(t => {
-    let el = document.getElementById('zz-caption');
-    if (!el) {
-      el = Object.assign(document.createElement('div'), { id: 'zz-caption' });
-      el.style.cssText = 'position:fixed;left:64%;top:37px;transform:translateX(-50%);z-index:2147483646;max-width:62%;' +
-        'padding:7px 16px;border-radius:10px;background:rgba(20,18,16,.88);color:#fff;font:500 19px/1.3 system-ui,sans-serif;' +
-        'text-align:center;pointer-events:none;transition:opacity .2s;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.35)';
-      document.body.append(el);
-    }
-    el.textContent = t; el.style.opacity = t ? '1' : '0';
-  }, text);
-}
