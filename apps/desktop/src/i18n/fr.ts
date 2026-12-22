@@ -2020,6 +2020,7 @@ export const fr = {
         allTasks: (n: number) => `Voir toutes les tâches (${n})`, hideTasks: 'Masquer les tâches',
         taskGroups: { mine: 'À toi', running: 'En cours', waiting: 'En attente', done: 'Terminées', canceled: 'Annulées' } as Record<'mine' | 'running' | 'waiting' | 'done' | 'canceled', string>,
         outs: { pr: 'Pull request', checks: 'Vérifications', branch: 'Branche', evidence: 'Preuve' } as Record<'pr' | 'checks' | 'branch' | 'evidence', string>, noOuts: 'Aucun livrable pour l’instant.',
+        report: 'Compte rendu', reportCut: 'La fin du compte rendu n’est pas affichée ici.',
         proofStates: { open: 'Ouverte, pas encore fusionnée', merged: 'Fusionnée', closed: 'Fermée sans fusion', passed: 'Passée', failed: 'Échouée', unverified: 'non vérifié' } as Record<'open' | 'merged' | 'closed' | 'passed' | 'failed' | 'unverified', string>,
         pr: (label: string) => `PR ${label}`, checks: { ci: 'CI', review: 'Revue' } as Record<'ci' | 'review', string>,
         checkStates: { ci: { passed: 'CI verte', failed: 'CI rouge' }, review: { passed: 'Revue approuvée', failed: 'Revue non approuvée' } } as Record<'ci' | 'review', Record<'passed' | 'failed', string>>,

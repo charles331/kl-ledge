@@ -579,6 +579,37 @@ describe('the mission panel (#217; docs/mockups/ledge-missions-answer.html)', ()
     expect([...page().querySelectorAll('.orb-out')].map(e => e.textContent)).toEqual(['PR #12 · Ouverte, pas encore fusionnée', 'PR #10 · Fusionnée', 'PR ledge#9 · Fermée sans fusion', 'PR #8 · non vérifié', 'PR #7 · non vérifié',
       'CI verte', 'CI rouge', 'CI · run-4 · non vérifié', 'Revue approuvée', 'Revue non approuvée', 'feat/csv', 'docs/rapport.md']);
   });
+  describe('« Compte rendu », on top of « Livrables »', () => {
+    const report = (id: string, o: Record<string, unknown> = {}) => ({ id, at: at(9, 58), by: 'dev-front@ledge-dev', title: `Résultat ${id}`, text: `## Fait\n\nLe bouton **${id}** est là.`, ...o });
+    const block = () => within(page()).getByRole('region', { name: 'Compte rendu' });
+    const show = async (d: Record<string, unknown>) => { await open(MISSION(), { ...DETAIL, ...d } as Detail); await userEvent.click(tab('Livrables')); };
+    it('the whole text in Markdown, who wrote it and when, above the deliverables', async () => {
+      await show({ proofs: [{ kind: 'pr', label: '12', ref: 'pr:12', state: 'open' }], reports: [report('n1', { text: '## Fait\n\n| Cas | État |\n|---|---|\n| Export | OK |\n\n```sh\npnpm test\n```\n\n<b id="raw">brut</b> [guide](https://exemple.test)' })] });
+      expect(heads().slice(0, 3)).toEqual(['Compte rendu', 'Fait', 'Pull request']);
+      expect(block()).toHaveTextContent(/dev-front.*09:58/);
+      expect(within(block()).getByRole('table')).toHaveTextContent('Export');
+      expect(within(block()).getByRole('button', { name: 'Copier le code' })).toBeInTheDocument();
+      expect(block().querySelector('#raw')).toBeNull();
+      expect(within(block()).getByRole('link', { name: 'guide' })).toBeInTheDocument();
+    });
+    it('several: the newest first, the others under it in the same block', async () => {
+      await show({ reports: [report('n2', { by: 'review-qa@ledge-dev' }), report('n1')] });
+      expect([...block().querySelectorAll('article')].map(e => e.textContent)).toEqual([expect.stringMatching(/^review-qa[\s\S]*n2/), expect.stringMatching(/^dev-front[\s\S]*n1/)]);
+    });
+    it('a text that came cut says so', async () => {
+      await show({ reports: [report('n1', { cut: true })] });
+      expect(block()).toHaveTextContent('La fin du compte rendu n’est pas affichée ici.');
+    });
+    it('a report alone: « Aucun livrable » is not said', async () => {
+      await show({ proofs: [], reports: [report('n1')] });
+      expect(page()).not.toHaveTextContent('Aucun livrable');
+    });
+    it.each([['no report', []], ['an older daemon', undefined]])('%s: no block, and the empty text when there is no deliverable', async (_what, reports) => {
+      await show({ proofs: [], ...(reports ? { reports } : {}) });
+      expect(within(page()).queryByRole('region', { name: 'Compte rendu' })).toBeNull();
+      expect(page()).toHaveTextContent('Aucun livrable pour l’instant.');
+    });
+  });
   it('« Demande »: the first request, « Compléments », « Ta réponse » with its question', async () => {
     await open();
     await userEvent.click(tab('Demande'));

@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
 import { useCardDetail, type CardDetail } from '@ledge/fleet/openrigBoard';
-import type { BoardCard, HumanAnswer, HumanAsk, OpenRigAnswered, Session } from '@ledge/protocol';
+import type { BoardCard, CardReport, HumanAnswer, HumanAsk, OpenRigAnswered, Session } from '@ledge/protocol';
+import { ThreadMarkdown } from '@ledge/ui/documents/markdown';
 import { useI18n } from '../../../i18n/lang';
 import { actOf, useAge, useClock, useFact, useKindLabel } from './Card';
 import { useErrorText } from './errorText';
@@ -88,7 +89,12 @@ export function Drawer({ client, machine, card, asks, answer, perTask, sessionOf
           live={live} forms={perTask ? forms : undefined} seats={seats} />
       </>
     ),
-    deliverables: detail && (detail.proofs.length > 0 ? <Deliverables detail={detail} /> : whole && <p>{m.noOuts}</p>),
+    deliverables: detail && (
+      <>
+        {!!detail.reports?.length && <Reports reports={detail.reports} />}
+        {detail.proofs.length > 0 ? <Deliverables detail={detail} /> : whole && !detail.reports?.length && <p>{m.noOuts}</p>}
+      </>
+    ),
     // A daemon older than the tasks does not say what was asked: that is not « no request ».
     request: detail && (detail.request ? <Request request={detail.request} /> : whole && <><h4>{m.firstRequest}</h4><p>{!detail.tasks ? errorText('outdated') : card.loose ? m.noRequestLoose : m.noRequest}</p></>)
   };
@@ -162,6 +168,25 @@ function History({ detail, root, empty }: { detail: CardDetail; /** The first ro
         </div>
       ))}
     </>
+  );
+}
+
+/** « Compte rendu »: what the agents reported to the person, whole, the newest first, in the Markdown of the session's thread. */
+function Reports({ reports }: { reports: readonly CardReport[] }): JSX.Element {
+  const { t } = useI18n();
+  const m = t.ide.openrigPage.missions;
+  const clock = useClock();
+  return (
+    <section aria-label={m.report}>
+      <h4>{m.report}</h4>
+      {reports.map(r => (
+        <article key={r.id} className="orb-report">
+          <div className="orb-live"><b title={r.by}>{seatName(r.by)}</b><time dateTime={r.at}>{clock(r.at)}</time></div>
+          <ThreadMarkdown text={r.text} copyCode />
+          {r.cut && <span className="orb-note">{m.reportCut}</span>}
+        </article>
+      ))}
+    </section>
   );
 }
 

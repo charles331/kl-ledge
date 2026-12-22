@@ -145,6 +145,12 @@
 .orb-page p { margin: 0; white-space: pre-wrap; }
 .orb-page h4 { margin: 18px 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--b-ink2); }
 .orb-page > h4:first-child, .orb-page > section:first-child > h4 { margin-top: 0; }
+/* « Compte rendu »: the thread's Markdown, whose own headings and paragraphs are not the page's. */
+.orb-report + .orb-report { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--b-line); }
+.orb-report .ledge-thread-md { display: block; margin-top: 6px; }
+.orb-report .ledge-thread-md > :first-child { display: block; margin-top: 0; }
+.orb-report .ledge-thread-md p { margin-top: 8px; white-space: normal; }
+.orb-report .ledge-thread-md h4 { margin: 12px 0 0; font-size: 13px; font-weight: 650; text-transform: none; letter-spacing: normal; color: inherit; }
 .orb-doing { display: flex; align-items: baseline; gap: 10px; padding: 4px 0 7px; }
 .orb-doing b { font-weight: 550; }
 .orb-event { display: grid; grid-template-columns: 38px 1fr; gap: 9px; padding: 7px 0; line-height: 18px; }

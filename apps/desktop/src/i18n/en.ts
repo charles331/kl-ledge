@@ -1884,6 +1884,7 @@ export const en: Messages = {
         allTasks: (n: number) => `Show all tasks (${n})`, hideTasks: 'Hide the tasks',
         taskGroups: { mine: 'Yours', running: 'In progress', waiting: 'Waiting', done: 'Finished', canceled: 'Canceled' } as Record<'mine' | 'running' | 'waiting' | 'done' | 'canceled', string>,
         outs: { pr: 'Pull request', checks: 'Checks', branch: 'Branch', evidence: 'Proof' } as Record<'pr' | 'checks' | 'branch' | 'evidence', string>, noOuts: 'No deliverable yet.',
+        report: 'Report', reportCut: 'The end of the report is not shown here.',
         proofStates: { open: 'Open, not merged yet', merged: 'Merged', closed: 'Closed without merging', passed: 'Passed', failed: 'Failed', unverified: 'not verified' } as Record<'open' | 'merged' | 'closed' | 'passed' | 'failed' | 'unverified', string>,
         pr: (label: string) => `PR ${label}`, checks: { ci: 'CI', review: 'Review' } as Record<'ci' | 'review', string>,
         checkStates: { ci: { passed: 'CI green', failed: 'CI red' }, review: { passed: 'Review approved', failed: 'Review not approved' } } as Record<'ci' | 'review', Record<'passed' | 'failed', string>>,
