@@ -13,8 +13,9 @@ import { rigErrorText } from '../rig/errors';
 import { RigConfirm, useRigConfirm } from '../rigs/RigConfirm';
 import { powerOf } from '../rigs/model';
 import { POWER_GLYPH } from './glyphs';
-import { MENU_POLL_MS, useInfraInput, useReadAgain } from './infra/input';
+import { MENU_POLL_MS, useInfraInput, useReadAgain, useUpdateRead } from './infra/input';
 import { dotOf } from './infra/model';
+import { holdsOpenRig } from './infra/updateModel';
 import { navCounts } from './model';
 import { DAEMON, isAbout, prefAction, prefsMachines, useDaemonPrefs } from './prefs';
 import '../../styles/ide-openrig.css';
@@ -61,8 +62,9 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
   const asking = ready && canRead && state?.installed !== false ? machine : null;
   const infra = useOpenRigInfra(client, asking, MENU_POLL_MS);
   useReadAgain({ client, machine, state, asks: asking !== null, reload: infra.reload });
-  const input = useInfraInput({ client, machine, shown, view, board, read: canRead ? infra : { infra: null, error: 'outdated' } });
-  const dot = state?.installed === false ? null : dotOf(input);
+  const { update } = useUpdateRead({ client, machine, shown, refresh: view.refresh, reload: infra.reload });
+  const input = useInfraInput({ client, machine, shown, view, board, read: canRead ? infra : { infra: null, error: 'outdated' }, update });
+  const dot = input.state?.installed === false ? null : dotOf(input);
 
   // The daemon's confirmation lives while the daemon still runs, as it did in the window's rail; the kernel's and the rigs' are the
   // Rigs section's own.
@@ -78,7 +80,7 @@ function Rail({ client, machines, machine, section, sessions, asks, dispatch, on
   const conf = useRigConfirm(view, offered, { prefs, state, sessions, asks, machine });
   // Also the one asked from the Infrastructure screen.
   const { running } = useOpenRigActivity(client, machine);
-  const pending = [view.pending, running].some(a => a !== null && targetOf(a) === 'daemon');
+  const pending = holdsOpenRig(update?.view) || [view.pending, running].some(a => a !== null && targetOf(a) === 'daemon');
   const mine = board?.read ? board.read.cards.filter(c => c.column === 'mine').length : null;
   const counts = useMemo(() => navCounts(state, roles.status === 'ready' && !roles.error ? roles.roles.length : null, mine),
     [state, roles.status, roles.error, roles.roles, mine]);

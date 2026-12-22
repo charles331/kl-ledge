@@ -19,8 +19,10 @@ import type { DaemonPrefs } from '../prefs';
 import { Machines } from '../sections/Machines';
 import { CoordinatorCard, Findings, GatewayCard, HealthCard, PowerCard, TmuxCard, UsageCard, type CardsProps } from './cards';
 import { LogDialog, ReportDialog } from './dialogs';
-import { SCREEN_POLL_MS, useInfraInput, useReadAgain } from './input';
+import { SCREEN_POLL_MS, useInfraInput, useReadAgain, useUpdateRead } from './input';
 import { cardsOf, pointsOf, readingOf, reportText, tonesOf, type CardId } from './model';
+import { npmEntry } from './updateModel';
+import { BackupsDialog, UpdateDialog, UpdatesCard, useUpdateActs } from './updates';
 import { useWhen } from './text';
 import '../../../styles/openrig-board.css';
 import '../../../styles/ide-openrig-infra.css';
@@ -54,6 +56,9 @@ function useGateStep(client: DaemonClient, machine: string, gate: GateStatus | n
   return { held: step?.machine === machine && !ready ? step.gate : null, client: watched };
 }
 
+type Opened = { machine: string; doc: Document } & (
+  | { kind: 'log'; tab?: 'openrig' | 'commands' } | { kind: 'report' } | { kind: 'backups' } | { kind: 'update'; /** To ask for it, not to follow it. */ asking: boolean });
+
 export interface InfrastructureProps {
   client: DaemonClient; machines: readonly MachineState[]; machine: string;
   view: OpenRigView; conf: RigConfirmControl; board: OpenRigBoardState | null; prefs: DaemonPrefs;
@@ -77,7 +82,7 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
   const asking = shown && onScreen && view.state?.installed !== false ? machine : null;
   const read = useOpenRigInfra(client, asking, SCREEN_POLL_MS);
   // A dialog is about the machine it was opened on: a change of machine closes it.
-  const [opened, setDialog] = useState<{ kind: 'log' | 'report'; machine: string; doc: Document } | null>(null);
+  const [opened, setDialog] = useState<Opened | null>(null);
   // Nor does one outlive its tab leaving the front: unseen, it would keep the window's keys. A window hidden or minimised is not that.
   const inFront = useTabPlace()?.visible !== false;
   const front = useRef(inFront);
@@ -89,7 +94,16 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
 
   useReadAgain({ client, machine, state: view.state, asks: asking !== null, reload: read.reload });
 
-  const input = useInfraInput({ client, machine, shown, view, board, read });
+  const { read: updateRead, update } = useUpdateRead({ client, machine, shown, refresh: view.refresh, reload: read.reload });
+  const acts = useUpdateActs(machine, updateRead);
+  const input = useInfraInput({ client, machine, shown, view, board, read, update });
+  const npm = npmEntry(machine, updateRead.view);
+  // The button that opened a dialog can leave under it (the update began, the card changed): the focus then waits on the card.
+  const about = dialog !== null && dialog.kind !== 'report' && update !== null ? dialog.doc : null;
+  useEffect(() => {
+    if (!about) return;
+    return () => { setTimeout(() => { if (!front.current || about.activeElement !== about.body || about.querySelector('[role=dialog]')) return; top.current?.parentElement?.querySelector<HTMLElement>('[data-card=updates]')?.focus(); }); };
+  }, [about]);
   const { state, error, old, board: fresh } = input;
   const offline = error === 'offline';
   const step = useGateStep(client, machine, fresh?.openrig === 'ok' ? fresh.gate : null);
@@ -113,6 +127,7 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
       case 'machines': return theMachines;
       case 'health': return [<HealthCard key={id} open={detail} onOpen={setDetail} {...cards} />, ...(detail && health ? [<Findings key="findings" findings={health.findings} {...cards} />] : [])];
       case 'usage': return <UsageCard key={id} {...cards} />;
+      case 'updates': return <UpdatesCard key={id} read={updateRead} acts={acts} onOpen={(kind, asking, from) => { acts.hush(); setDialog({ kind, asking, machine, doc: from.ownerDocument }); }} {...cards} />;
     }
   };
 
@@ -126,7 +141,7 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
 
   const body = (): JSX.Element => {
     if (!shown) return <><p className="ide-orp-note flat" role="status">{page.unknownMachine}</p><div className="inf-cards">{theMachines}</div></>;
-    if (!offline && view.state?.installed === false) return (
+    if (!offline && state?.installed === false) return (
       <div className="inf-empty"><b>{c.absentTitle(label)}</b><p>{c.absentText}</p><button type="button" className="ide-orp-btn" onClick={() => openUrl(OPENRIG_INSTALL_URL)}>{t.openrig.howToInstall}</button></div>
     );
     if (!state && !error) return <><p className="ide-orp-note flat" role="status">{t.openrig.loading}</p><div className="inf-cards">{theMachines}</div></>;
@@ -151,7 +166,10 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
         </>}
       </div>
       <section className="ide-orp-body s-infrastructure" role="region" aria-label={page.sections.infrastructure}>{body()}</section>
-      {shown && dialog?.kind === 'log' && <LogDialog doc={dialog.doc} keepFocus={keepFocus} client={client} machine={machine} label={label} output={output} unreadable={error === 'offline' || error === 'outdated'} onClose={() => setDialog(null)} />}
+      {shown && dialog?.kind === 'log' && <LogDialog doc={dialog.doc} keepFocus={keepFocus} client={client} machine={machine} label={label} output={npm ? [...output, npm].sort((a, b) => a.at - b.at) : output} tab={dialog.tab} unreadable={error === 'offline' || error === 'outdated'} onClose={() => setDialog(null)} />}
+      {shown && update && dialog?.kind === 'update' && <UpdateDialog doc={dialog.doc} keepFocus={keepFocus} read={updateRead} acts={acts} state={state} prefs={prefs} label={label} asking={dialog.asking}
+        onJournal={tab => setDialog({ kind: 'log', tab, machine, doc: dialog.doc })} onClose={() => setDialog(null)} />}
+      {shown && update && dialog?.kind === 'backups' && <BackupsDialog doc={dialog.doc} keepFocus={keepFocus} read={updateRead} acts={acts} label={label} here={machine === 'local' ? shown : undefined} onClose={() => setDialog(null)} />}
       {shown && dialog?.kind === 'report' && <ReportDialog doc={dialog.doc} keepFocus={keepFocus} text={reportText({ ...input, ledge: shown.version ?? '', platform: shown.daemon?.platform }, { ...c.report.lines, when })} onClose={() => setDialog(null)} />}
     </>
   );

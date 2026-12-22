@@ -14,7 +14,7 @@ import '../../../styles/openrig-roles.css';
 /** « Journal » and « Copier le rapport » (#164; docs/mockups/ledge-openrig-screens-complete.html `infra-journal`, `infra-rapport`). */
 
 /** Where a dialog opens. */
-interface Frame {
+export interface Frame {
   /** The document it opens in (a detached window has its own). */ doc: Document;
   /** Its screen is no longer on show: closing leaves the focus to what came in front. */ keepFocus(): boolean;
 }
@@ -22,10 +22,16 @@ interface Frame {
 /** The dialog with its keys kept to itself: Escape closes it, Tab stays in it, and no key reaches the window's shortcuts, which do
  *  not know this dialog and would act on the page behind. A key stops at the window, before React hands it down: an `onKeyDown`
  *  inside the dialog never runs (nothing needs one). */
-function Dialog({ title, doc, keepFocus, onClose, children }: Frame & { title: string; onClose(): void; children: ReactNode }): JSX.Element {
+export function Dialog({ title, doc, keepFocus, onClose, onEscape = onClose, face, children }: Frame & {
+  title: string; onClose(): void;
+  /** What Escape does, when it is not to close. */ onEscape?(): void;
+  /** What the dialog shows; when that changes under the focus, the button that had it is gone, and the dialog takes it. */ face?: string;
+  children: ReactNode;
+}): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
+  const escape = useRef(onEscape);
+  escape.current = onEscape;
+  useEffect(() => { if (doc.activeElement === doc.body) root.current?.querySelector<HTMLElement>('[role=dialog]')?.focus(); }, [doc, face]);
   // On the window, before anything below it: the focus can leave the dialog (a right click on the backdrop) and the keys still are its.
   useLayoutEffect(() => {
     const view = doc.defaultView!;
@@ -34,7 +40,7 @@ function Dialog({ title, doc, keepFocus, onClose, children }: Frame & { title: s
       trapTab(e, root.current!.querySelector<HTMLElement>('[role=dialog]'));
       // Ctrl W would close the WebView2 window; every other key keeps what the browser does with it (copy, select all).
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') e.preventDefault();
-      if (e.key === 'Escape') { e.preventDefault(); close.current(); }
+      if (e.key === 'Escape') { e.preventDefault(); escape.current(); }
     };
     view.addEventListener('keydown', onKey, true);
     return () => view.removeEventListener('keydown', onKey, true);
@@ -43,7 +49,7 @@ function Dialog({ title, doc, keepFocus, onClose, children }: Frame & { title: s
 }
 
 /** « Copier »: `text()` is what the dialog shows, read at the click; a new `shown` offers the copy again. */
-function Copy({ shown, text, primary = false, onRefused }: { shown: unknown; text(): string; primary?: boolean; onRefused(refused: boolean): void }): JSX.Element {
+export function Copy({ shown, text, primary = false, onRefused }: { shown: unknown; text(): string; primary?: boolean; onRefused(refused: boolean): void }): JSX.Element {
   const c = useI18n().t.ide.openrigPage.infra;
   const [copied, setCopied] = useState<{ shown: unknown } | null>(null);
   // The clipboard of the button's own window: the main one's is refused while a detached window has the focus.
@@ -70,15 +76,16 @@ export function ReportDialog({ text, doc, keepFocus, onClose }: Frame & { text: 
   );
 }
 
-export function LogDialog({ client, machine, label, output, unreadable, doc, keepFocus, onClose }: Frame & {
+export function LogDialog({ client, machine, label, output, unreadable, tab: first, doc, keepFocus, onClose }: Frame & {
   client: DaemonClient; machine: string; label: string;
   /** The commands this Ledge ran, on any machine. */ output: readonly RigOutputEntry[];
   /** The machine's log cannot be read now: the dialog opens on those commands, which this Ledge keeps itself. */ unreadable: boolean;
+  /** The tab asked for. */ tab?: 'openrig' | 'commands' | undefined;
   onClose(): void;
 }): JSX.Element {
   const { t } = useI18n();
   const c = t.ide.openrigPage.infra, j = c.journal;
-  const [tab, setTab] = useState<'openrig' | 'commands'>(unreadable ? 'commands' : 'openrig');
+  const [tab, setTab] = useState<'openrig' | 'commands'>(unreadable ? 'commands' : first ?? 'openrig');
   const [asked, setAsked] = useState(0);
   const [read, setRead] = useState<{ asked: number; answer: OpenRigLogText } | null>(null);
   const [refused, setRefused] = useState(false);
