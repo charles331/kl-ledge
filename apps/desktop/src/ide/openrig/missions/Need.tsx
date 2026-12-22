@@ -120,7 +120,7 @@ export function Need({ client, machine, card, asks, session, perTask, answer, op
       {refused && <Notice className="stall dn-block" refocus={refocus}><DeniedNeed d={refused} seat={card.holder!.seat} asked={!deniedOnCard(card) || open.some(a => a.from.seat === card.holder!.seat)} open={openSeat(card.holder!.seat)} /></Notice>}
       {screenFirst && <PromptNeed key={session?.pending ? pendingKey(session.pending) : 'none'} card={card} session={session} prompt={prompt} guard={guard} openSeat={openSeat} refocus={refocus} />}
       {[...gone, ...(now ? [now] : [])].map(a => (
-        <AskNeed key={a.id} ask={a} permission={isPermissionAsk(a, oldCard)} partial={partial(a)} gone={a === now ? null : settled(a.id)} left={unanswered(a, recorded)} draft={draftOf(a.id)} guard={guard} openSeat={openSeat} refocus={refocus}
+        <AskNeed key={a.id} ask={a} permission={isPermissionAsk(a, oldCard)} partial={partial(a)} second={!!refused} gone={a === now ? null : settled(a.id)} left={unanswered(a, recorded)} draft={draftOf(a.id)} guard={guard} openSeat={openSeat} refocus={refocus}
           onDraft={d => setDrafts(was => new Map(was).set(a.id, d))}
           answer={async x => { setFlying(a.id); try { return await answer(a.id, x); } finally { setFlying(null); } }}
           onRecorded={q => setRecorded(was => new Set(was).add(`${a.id}:${q}`))} onUnsure={() => setUnsure(was => new Set(was).add(a.id))}
@@ -174,8 +174,8 @@ const Command = ({ text, tool }: { text: string; tool?: string | undefined }): J
 );
 
 /** A question or a permission OpenRig keeps for the person, answered with `openrig.answer`. */
-function AskNeed({ ask, permission, partial, gone, left, draft, guard, openSeat, refocus, onDraft, answer, onRecorded, onUnsure, onEnd }: {
-  ask: HumanAsk; permission: boolean; /** Its action is not all of the request. */ partial: boolean; /** Why nothing can be sent any more (settled elsewhere, or an answer that may have gone); null while it waits. */ gone: string | null;
+function AskNeed({ ask, permission, partial, second, gone, left, draft, guard, openSeat, refocus, onDraft, answer, onRecorded, onUnsure, onEnd }: {
+  ask: HumanAsk; permission: boolean; /** Its action is not all of the request. */ partial: boolean; /** Under a refusal of the auto mode, whose button is the one that stands out. */ second: boolean; /** Why nothing can be sent any more (settled elsewhere, or an answer that may have gone); null while it waits. */ gone: string | null;
   /** Its questions without an answer. */ left: HumanAsk['questions']; draft: Draft; guard: Guard; openSeat: OpenSeat; refocus(): void;
   onDraft(d: Draft): void; answer(a: HumanAnswer): Promise<OpenRigAnswered>; onRecorded(questionId: string): void; onUnsure(): void; onEnd(end: 'sent' | 'already'): void;
 }): JSX.Element {
@@ -221,7 +221,7 @@ function AskNeed({ ask, permission, partial, gone, left, draft, guard, openSeat,
   const words = draft.text.trim();
   const sendWords = () => { if (words) void send(ask.kind === 'parked' ? { kind: 'resolve', text: words } : { kind: 'words', text: words }); };
   const options = !q || gone || unread ? [] : permission ? permissionOptions(q.options).filter(o => runner === null || o.as === 'refuse').map(o => ({ ...o, label: '', title: undefined })) : q.options.map(o => ({ id: o.id, label: o.label, as: null, title: o.recommended ? a.recommendedBy(seatName(ask.from.seat)) : undefined }));
-  const first = permission ? options.find(o => o.as === 'allow')?.id : (q?.options.find(o => o.recommended) ?? q?.options[0])?.id;
+  const first = second ? undefined : permission ? options.find(o => o.as === 'allow')?.id : (q?.options.find(o => o.recommended) ?? q?.options[0])?.id;
   // With no choice to press, the field is the answer.
   const free = !permission && !q?.options.length;
   const off = busy || !!gone, idle = waits(off || guard.off);

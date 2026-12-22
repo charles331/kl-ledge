@@ -145,6 +145,8 @@
 .orb-page p { margin: 0; white-space: pre-wrap; }
 .orb-page h4 { margin: 18px 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--b-ink2); }
 .orb-page > h4:first-child, .orb-page > section:first-child > h4 { margin-top: 0; }
+/* A narrow table scrolls in its frame rather than cutting its words. */
+.orb-report .ledge-thread-md :is(th, td) { overflow-wrap: break-word; }
 /* « Compte rendu »: the thread's Markdown, whose own headings and paragraphs are not the page's. */
 .orb-report + .orb-report { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--b-line); }
 .orb-report .ledge-thread-md { display: block; margin-top: 6px; }

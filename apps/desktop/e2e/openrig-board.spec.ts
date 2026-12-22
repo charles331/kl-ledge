@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import type { BoardCard, HumanAsk, OpenRigState, Session } from '@ledge/protocol';
+import type { BoardCard, CardReport, HumanAsk, OpenRigState, Session } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session, twoProjects } from './daemon';
 import { BOARD, BOARD_ASKS, permissionOf, BOARD_DETAILS, ARCHIVE_CARDS, ARCHIVE_DETAILS, ARCHIVE_MISSIONS } from './openrig-fixtures';
@@ -27,13 +27,13 @@ const cardOf = (page: Page, title: string) => board(page).locator('.kc').filter(
 
 async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters<typeof BOARD>[0]; noSeat?: boolean; archive?: boolean; refuseDelay?: 'not_saved'; refuseAttach?: string;
   /** #217: fields changed on the board's cards, sessions beside the two of every test, how the gestures end, an older daemon. */
-  cards?: Record<string, Partial<BoardCard>>; sessions?: Session[]; fails?: Partial<Record<'unblock' | 'note', string>>; answered?: Record<string, unknown>; delayMs?: number; asks?: HumanAsk[]; old?: boolean } = {}) {
+  cards?: Record<string, Partial<BoardCard>>; sessions?: Session[]; reports?: CardReport[]; fails?: Partial<Record<'unblock' | 'note', string>>; answered?: Record<string, unknown>; delayMs?: number; asks?: HumanAsk[]; old?: boolean } = {}) {
   await seedAtelier(page);
   await page.addInitScript(t => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', t); } catch { /* ignore */ } }, o.theme ?? 'dark');
   const daemon = await fakeDaemon(page, [session('otto'), session('rev', { name: 'review', title: 'review', rig: { seat: 'review@hold-dev', name: 'hold-dev' } }), ...o.sessions ?? []], {
     projects: twoProjects, openrig: stateOf(o.noSeat ? [] : [hold]), machines: [{ id: 'local', label: 'Laptop' }], daemon: o.archive ? { ...DAEMON, openrigArchive: true } : o.old ? { ...DAEMON, openrigTasks: undefined } : DAEMON,
     asks: { ...(o.answered ? { answered: o.answered as never } : {}), ...(o.delayMs ? { delayMs: o.delayMs } : {}), channel: { state: 'ready', person: { address: 'ledge@external', name: 'ledge' }, slack: false }, asks: o.asks ?? BOARD_ASKS },
-    board: { ...(o.delayMs ? { delayMs: o.delayMs } : {}), board: { ...BOARD(o.gate), cards: (BOARD(o.gate).cards as BoardCard[]).map(c => ({ ...c, ...o.cards?.[c.id] })) }, details: { ...BOARD_DETAILS, ...ARCHIVE_DETAILS }, ...(o.refuseAttach || o.fails ? { fails: { ...(o.refuseAttach ? { attach: o.refuseAttach } : {}), ...o.fails } as never } : {}),
+    board: { ...(o.delayMs ? { delayMs: o.delayMs } : {}), board: { ...BOARD(o.gate), cards: (BOARD(o.gate).cards as BoardCard[]).map(c => ({ ...c, ...o.cards?.[c.id] })) }, details: { ...BOARD_DETAILS, ...ARCHIVE_DETAILS, ...(o.reports ? { h1: { ...BOARD_DETAILS.h1!, reports: o.reports } } : {}) }, ...(o.refuseAttach || o.fails ? { fails: { ...(o.refuseAttach ? { attach: o.refuseAttach } : {}), ...o.fails } as never } : {}),
       ...(o.archive ? { archive: { cards: ARCHIVE_CARDS, missions: ARCHIVE_MISSIONS, ...(o.refuseDelay ? { refuseDelay: o.refuseDelay } : {}) } } : {}) }
   });
   await page.goto('/');
@@ -235,6 +235,37 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
   });
 }
 
+// #217: « Compte rendu », on top of « Livrables »: one, several, a long one with a table and code.
+const SHORT: CardReport = { id: 'n1', at: '2026-12-22T09:12:00.000Z', by: 'dev-build@hold-dev', title: 'Miniatures prêtes', text: 'Les miniatures sont générées au premier scan. Reste à **relire** la mémoire sur un gros dossier.' };
+const LONG: CardReport = { id: 'n2', at: '2026-12-22T10:40:00.000Z', by: 'orch-lead@hold-dev', title: 'Résultat', text: [
+  '# Résultat', 'Les miniatures sont créées au premier scan, puis relues depuis le cache.', '## Mesures', '| Dossier | Photos | Avant | Après | Mémoire au plus haut |', '|---|---:|---:|---:|---:|', '| Vacances | 1 200 | 41 s | 9 s | 180 Mo |', '| Archives | 10 000 | 6 min 12 s | 1 min 08 s | 412 Mo |', '',
+  '#### Pour vérifier', '```sh', 'pnpm --filter hold test thumbnails.test.ts', 'node scripts/scan.mjs --folder ~/Photos/Archives --concurrency 4 --report build/thumbnails-report.json --verbose', '```', '',
+  '- la file garde `4` tâches au plus ;', '- une photo illisible est notée, jamais bloquante.', '', '> La PR attend ta relecture.', '', '<b>brut</b> et un [lien](https://example.com/pr/12).', '', ...Array.from({ length: 12 }, (_, i) => `${i + 1}. Étape ${i + 1} : contrôlée.`)].join('\n') };
+for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820]) {
+  for (const [name, reports] of [['one', [SHORT]], ['several', [{ ...SHORT, id: 'n3', by: 'qa@hold-dev', text: 'Relu : rien à redire.' }, { ...SHORT, cut: true as const }]], ['long', [LONG, SHORT]]] as Array<[string, CardReport[]]>) {
+    test(`${theme}, ${width} px: « Compte rendu », ${name}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 820 ? 900 : 1080 });
+      const p = drawer(page);
+      await boot(page, { theme, reports });
+      await cardOf(page, 'Miniatures au premier scan').getByRole('button', { name: /^Détails/ }).click();
+      await p.getByRole('tab', { name: 'Livrables' }).click();
+      const block = p.getByRole('region', { name: 'Compte rendu' });
+      await expect(block.locator('article')).toHaveCount(reports.length);
+      await expect(p.getByRole('tabpanel').locator('section').first()).toHaveAttribute('aria-label', 'Compte rendu');
+      // Nothing runs past the panel's side: a wide table and a long line of code scroll in their own frame.
+      expect(await p.getByRole('tabpanel').evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+      await expect(block.locator('b', { hasText: 'brut' })).toHaveCount(0);
+      await shot(page, p, `report-${name}-${width}-${theme}`);
+      if (name !== 'long') return;
+      // A word of a table's cell is never cut in two, however narrow the panel.
+      const cell = block.locator('td', { hasText: 'Vacances' });
+      expect((await cell.boundingBox())!.height).toBeLessThan(30);
+      await block.locator('article').first().locator('li').last().scrollIntoViewIfNeeded();
+      await shot(page, p, `report-long-end-${width}-${theme}`);
+    });
+  }
+}
+
 // #217: what a mission needs, answered from its panel (docs/mockups/ledge-missions-answer.html), each case and its ends.
 const COMMAND = 'git push origin fix/voice-label && gh pr create --repo kl-ledge/ledge --base main --title "fix(desktop): the voice button says what it does" --body-file /tmp/claude-1000/pr-body-voice-label.md --reviewer review --label desktop';
 const seatSession = (pending: Record<string, unknown> | undefined): Session => session('codex-1', { name: 'codex', title: 'codex', tool: 'codex', state: pending ? 'waiting_permission' : 'working',
@@ -304,6 +335,45 @@ for (const theme of ['dark', 'light'] as const) for (const width of [1920, 820])
     daemon.upsert(seatSession({ kind: 'diff', text: 'Edit src/voice/Button.tsx', body: "- label: 'Voix'\n+ label: 'Dicter un message'", tool: 'Edit', source: 'pane', whole: true }));
     await expect(need.getByRole('button', { name: 'Autoriser une fois' })).not.toHaveAttribute('aria-disabled', 'true');
     await at(page, p, 'autorisation-diff');
+  });
+
+  test(`${theme}, ${width} px: a runner's request, refused here only`, async ({ page }) => {
+    const ask = BOARD_ASKS.find(a => a.id === 'ask-perm')!;
+    const body = "codex@ledge-dev's agent asks permission for one tool call, and is waiting on it.\n\n- **Tool call:** Écrire le fichier /etc/hosts (edit), as the agent described it.\n\n**The options the agent offered:**\n- Allow (allow_once, ok).\n- Reject (reject_once, no).";
+    const { p, need, daemon } = await ready(page, 'Libellé du bouton voix', { asks: [{ ...ask, body, questions: [{ id: 'permission', question: 'Allow codex@ledge-dev to Écrire le fichier /etc/hosts (edit)?', options: [{ id: 'ok', label: 'Allow', recommended: false }, { id: 'no', label: 'Reject', recommended: false }], answer: null }] }] });
+    await expect(need).toContainText('Écrire le fichier /etc/hosts (edit)');
+    await expect(need).toContainText('L’agent ne donne pas la commande exacte. Tu peux refuser ici, ou répondre dans OpenRig.');
+    await expect(need.getByRole('button', { name: 'Autoriser une fois' })).toHaveCount(0);
+    await at(page, p, 'autorisation-runner');
+    await need.getByRole('button', { name: 'Refuser' }).click();
+    expect(daemon.received.filter(m => m.type === 'openrig.answer')).toEqual([expect.objectContaining({ answer: { kind: 'choice', questionId: 'permission', optionId: 'no' } })]);
+  });
+
+  const denied = { tool: 'Bash', text: 'git push origin main', at: new Date(Date.now() - 4 * 60_000).toISOString(), reason: 'Pushing to the default branch was not asked for.' };
+  const waitsOn = { kind: 'question' as const, text: 'Bash : git push origin main' };
+  test(`${theme}, ${width} px: an action the auto mode refused`, async ({ page }) => {
+    const { p, need } = await ready(page, 'Libellé du bouton voix', { cards: { l3: { denied, waitsOn, asks: [] } }, sessions: [seatSession(undefined)] });
+    await expect(need.locator('pre')).toHaveText('git push origin main');
+    await expect(need.getByRole('button', { name: 'Autoriser une fois' })).toHaveCount(0);
+    await at(page, p, 'refus');
+    await p.getByRole('button', { name: 'Fermer' }).click();
+    await shot(page, cardOf(page, 'Libellé du bouton voix'), `need-refus-carte-${width}-${theme}`);
+  });
+
+  test(`${theme}, ${width} px: a long refused action, an earlier one, and no session here`, async ({ page }) => {
+    const { p, need } = await ready(page, 'Libellé du bouton voix', { cards: { l3: { waitsOn, asks: [], denied: { ...denied, text: `${COMMAND} && ${COMMAND}`, earlier: [denied] } } } });
+    expect(await need.locator('pre').evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    await need.locator('.dn-more').click();
+    await expect(need.locator('pre')).toHaveCount(2);
+    await at(page, p, 'refus-long-sans-session');
+  });
+
+  test(`${theme}, ${width} px: a refused action with the agent's own request under it`, async ({ page }) => {
+    const { p, need } = await ready(page, 'Libellé du bouton voix', { cards: { l3: { denied } }, sessions: [seatSession(undefined)] });
+    await expect(need).toHaveCount(2);
+    // One button stands out, as on the approved sheet of #196: the way to the session.
+    await expect(p.locator('.orb-needs button.p')).toHaveText(['Ouvrir la session de codex']);
+    await at(page, p, 'refus-et-demande');
   });
 
   test(`${theme}, ${width} px: a masked action of the queue`, async ({ page }) => {
