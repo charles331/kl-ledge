@@ -4,6 +4,14 @@ Newest first. `pnpm version:set <x.y.z>` adds a section from the Conventional Co
 
 Releases up to 0.80.0: see https://github.com/kl-ledge/ledge/releases.
 
+## 0.82.3 - 2026-12-22
+
+### Corrections
+
+- **Ledge Desktop ne plante plus en boucle quand la dictée est activée.** Le moteur de dictée de la 0.82 était compilé pour des processeurs avec AVX-512 : sur les autres, Ledge se fermait quelques secondes après chaque démarrage. Il fonctionne maintenant sur tout processeur avec AVX2. Si Ledge se ferme avant de se mettre à jour, installe cette version à la main.
+- **Sur un processeur trop ancien pour la dictée, Ledge ne lance plus le moteur.** La dictée est indisponible, le reste marche, et `%LOCALAPPDATA%\Ledge\voice.log` dit ce qui manque au processeur.
+- **Le daemon d'OpenRig ne s'arrête plus avec Ledge.** Il a son propre service : une mise à jour ou un redémarrage de Ledge ne coupe plus tes équipes, et elles reviennent après un redémarrage de WSL.
+
 ## 0.82.2 - 2026-12-22
 
 ### Corrections

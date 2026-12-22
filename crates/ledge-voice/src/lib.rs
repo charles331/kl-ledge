@@ -4,6 +4,7 @@ pub mod audio;
 #[cfg(feature = "engine")]
 pub mod capture;
 pub mod catalogue;
+pub mod cpu;
 pub mod download;
 #[cfg(feature = "engine")]
 pub mod engine;
@@ -18,6 +19,7 @@ pub use audio::{rms, to_mono_16k, SAMPLE_RATE};
 #[cfg(feature = "engine")]
 pub use capture::{devices, Capture, CaptureError, DeviceInfo};
 pub use catalogue::{missing_space, spec, ModelId, ModelSpec, MARGIN};
+pub use cpu::missing_cpu_features;
 pub use download::{download, download_with_stall, Control, DownloadEnd, DownloadError, Progress};
 #[cfg(feature = "engine")]
 pub use engine::{Accel, Engine};

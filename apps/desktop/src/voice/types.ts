@@ -30,7 +30,7 @@ export interface VoiceDownload {
 export type AccelReason = 'Vulkan is not available on this PC' | 'no Vulkan GPU found' | `GPU load failed: ${string}`;
 
 export interface VoiceStatus {
-  /** False when this build has no engine (any OS but Windows). */
+  /** False when this build has no engine (any OS but Windows), or when the processor cannot run it. */
   available: boolean;
   models: Record<ModelId, boolean>;
   loaded: ModelId | null;
