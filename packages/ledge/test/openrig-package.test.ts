@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,13 @@ import type { Exec, ExecResult } from '../src/daemon/openrigService.js';
 import { linuxOnlySuite } from './platform.js';
 
 // #164: OpenRig's npm package, in a temporary prefix, with a fake Exec: no npm, no network, never the real install.
+
+/** A disk that is full while `full()` says so: the copy of a package fails, as `cp` does there. */
+const disk = vi.hoisted(() => ({ full: (): boolean => false }));
+vi.mock('node:fs/promises', async original => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  return { ...fs, cp: async (...a: Parameters<typeof fs.cp>) => { if (disk.full()) throw Object.assign(new Error('ENOSPC: no space left on device, copyfile'), { code: 'ENOSPC' }); return fs.cp(...a); } };
+});
 
 type Call = { file: string; args: string[]; env: NodeJS.ProcessEnv };
 const ok = (stdout = ''): ExecResult => ({ code: 0, stdout, stderr: '' });
@@ -23,6 +30,7 @@ beforeEach(async () => {
   for (const f of ['node', 'npm']) await writeFile(join(prefix, 'bin', f), '', { mode: 0o755 });
 });
 afterEach(async () => {
+  disk.full = () => false;
   for (const d of [scopeDir, join(prefix, 'bin'), dir]) await chmod(d, 0o755).catch(() => undefined);
   await rm(root, { recursive: true, force: true });
 });
@@ -231,12 +239,13 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
   });
 
   it('leaves the current package in place when there is no former one, and says when the one put back does not run', async () => {
+    await rm(packageDir, { recursive: true }); await writePackage(packageDir, '0.8.3');
     const before = await tree(packageDir);
     const { pkg, calls } = make();
     expect(await pkg.putBack(here(), dir)).toMatchObject({ ok: false, detail: `no package kept in ${join(dir, 'previous')}` });
     expect(await tree(packageDir)).toEqual(before);
     expect(calls).toEqual([]);
-    await make(goodPrepare('0.8.3')).pkg.prepare(here(), '0.8.3', dir);
+    await writePackage(join(dir, 'previous'), '0.8.1');
     expect(await make(() => rigSays('0.8.3')).pkg.putBack(here(), dir)).toMatchObject({ ok: false, detail: '@openrig/cli@0.8.1 runs as 0.8.3' });
   });
 
@@ -271,6 +280,50 @@ linuxOnlySuite('linux-flow')('OpenRig\'s package', () => {
     await chmod(join(packageDir, locked), 0o644);
     expect(await tree(packageDir)).toEqual(before);
     expect(await realpath(join(prefix, 'bin', 'rig'))).toBe(join(packageDir, 'dist', 'bin-wrapper.js'));
+  });
+
+  it('answers again for a former package that was moved in: the return is already made', async () => {
+    await make(goodPrepare('0.8.3')).pkg.prepare(here(), '0.8.3', dir);
+    await rm(packageDir, { recursive: true }); await writePackage(packageDir, '0.8.3');
+    disk.full = () => true;
+    // The first check fails, once the package is in: the next call finds nothing kept, but the right version in place.
+    expect((await make(() => bad('Error: too slow')).pkg.putBack(here(), dir)).ok).toBe(false);
+    expect(existsSync(join(dir, 'previous'))).toBe(false);
+    await rm(join(prefix, 'bin', 'rig')); await writePackage(join(scopeDir, '.cli-AbCd1234'), '0.8.3');
+    for (let i = 0; i < 2; i++) {
+      const { pkg, calls } = make(() => rigSays('0.8.1'));
+      expect(await pkg.putBack(here(), dir)).toEqual({ ok: true });
+      expect(calls.map(c => c.args)).toEqual([['--version']]);
+      expect(await realpath(join(prefix, 'bin', 'rig'))).toBe(join(packageDir, 'dist', 'bin-wrapper.js'));
+      expect(await readdir(scopeDir)).toEqual(['cli']);
+    }
+    // The right version, but not whole: nothing was put back.
+    await rm(join(packageDir, 'dist'), { recursive: true });
+    expect(await make().pkg.putBack(here(), dir)).toMatchObject({ ok: false, detail: `no package kept in ${join(dir, 'previous')}` });
+  });
+
+  it('gives up what an npm killed midway left half written when the copy needs its room', async () => {
+    const before = await tree(packageDir);
+    await make(goodPrepare('0.8.3')).pkg.prepare(here(), '0.8.3', dir);
+    await rm(join(packageDir, 'package.json'));
+    disk.full = () => existsSync(packageDir);
+    // `dir` cannot be renamed from, as on another disk: only a copy can bring the package back.
+    await chmod(dir, 0o555);
+    expect(await make(() => rigSays('0.8.1')).pkg.putBack(here(), dir)).toEqual({ ok: true });
+    expect(await tree(packageDir)).toEqual(before);
+    // A whole package is never given up for the copy.
+    disk.full = () => true; await writeFile(join(packageDir, 'package.json'), JSON.stringify({ version: '0.8.3' }));
+    expect((await make().pkg.putBack(here(), dir)).ok).toBe(false);
+    expect(await readFile(join(packageDir, 'package.json'), 'utf8')).toContain('0.8.3');
+  });
+
+  it('does not look for the scope of an npm that ran without one', async () => {
+    const { pkg, calls } = make(c => (c.file === 'systemd-run' || c.file === 'systemctl' ? bad('Failed to connect to bus: Connection refused') : bad('npm error code ENOSPC')), await withSystemd(), 'linux', undefined, { graceMs: 200 });
+    expect((await pkg.install(here(), '0.8.3', 's')).ok).toBe(false);
+    await expect(pkg.endScope('s')).resolves.toBeUndefined();
+    expect(calls.map(c => c.file)).toEqual(['systemd-run', here().npm]);
+    // Another scope is not known to be absent.
+    await expect(pkg.endScope('other')).rejects.toThrow('other.scope');
   });
 
   it('never leaves OpenRig without a package after a return cut between its two renames, whatever fails next', async () => {

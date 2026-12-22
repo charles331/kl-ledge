@@ -45,8 +45,9 @@ export interface OpenRigPackage {
   install(at: OpenRigInstall, version: string, scope: string): Promise<Done>;
   /**
    * Replaces the package folder by a copy of `<dir>/previous`, which stays: a return cut in the middle can be done again.
-   * When it cannot be copied (a full disk), `previous` itself goes in. Checks `rig --version`. Whatever fails, a whole
-   * package stays in place; without `previous`, the current one.
+   * When it cannot be copied (a full disk), `previous` itself goes in, and a later call answers for the package it finds in
+   * place. Checks `rig --version`. Whatever fails, a whole package that was in place stays there, as it does without
+   * `previous`; one that an npm killed midway left half written may be removed to make room.
    */
   putBack(at: OpenRigInstall, dir: string): Promise<Done>;
   /** Ends an npm left by a dead Ledge, and waits until it is gone. Rejects when it still lives: nothing may then touch the package. */
@@ -211,7 +212,11 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
     }
   };
 
+  /** The scopes asked for whose npm ran without one, systemd not answering: there is nothing to end, nor anyone to ask. */
+  const unscoped = new Set<string>();
+
   const endScope = async (scope: string): Promise<void> => {
+    if (unscoped.has(unitOf(scope))) return;
     const env = withRuntimeDir(await deps.env()), unit = unitOf(scope);
     if (!systemdAvailable(env)) return;
     const ctl = (args: string[]) => run('systemctl', ['--user', ...args], env, limits.trialMs);
@@ -305,9 +310,13 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
       const env = withRuntimeDir(await envFor(at));
       const args = ['i', '-g', REALLY, '--prefer-offline', '--no-audit', '--no-fund', '--prefix', at.prefix, `${OPENRIG_PACKAGE}@${version}`];
       const scoped = systemdAvailable(env);
+      unscoped.delete(unitOf(scope));
       let r = scoped ? await run('systemd-run', ['--user', '--scope', '--quiet', '--collect', `--unit=${unitOf(scope)}`, '--', at.npm, ...args], env, limits.installMs, () => endScope(scope)) : null;
       // Only when npm never ran: a scope refused because its name is taken means another npm may still be at work.
-      if (!r || r.code === null || (r.code !== 0 && /^Failed to connect to /m.test(r.stderr))) r = await run(at.npm, args, env, limits.installMs);
+      if (!r || r.code === null || (r.code !== 0 && !r.timedOut && /^Failed to connect to /m.test(r.stderr))) {
+        unscoped.add(unitOf(scope));
+        r = await run(at.npm, args, env, limits.installMs);
+      }
       if (r.code !== 0) return npmFailure(r, env, limits.installMs);
       const there = await versionIn(at.packageDir);
       return there === version ? { ok: true, ...outputOf(r, env) } : { ok: false, detail: `${OPENRIG_PACKAGE}@${version} not found where npm installs it (${there ?? 'nothing'})` };
@@ -322,16 +331,27 @@ export function createOpenRigPackage(deps: { env(): Promise<NodeJS.ProcessEnv>; 
         // A return cut between its two renames left no package, and the one it replaced aside.
         if (!await lstat(at.packageDir).catch(() => null) && await whole(aside)) await rename(aside, at.packageDir);
         version = await versionIn(previous);
-        if (!version) throw new Error(`no package kept in ${previous}`);
-        await rm(fresh, { recursive: true, force: true });
-        const from = await copy(previous, fresh).then(() => fresh, async e => {
-          log(`openrig: the former package cannot be copied (${messageOf(e)}), moved instead`);
+        if (!version) {
+          // Moved in by a former call, which could not copy it: the return is made, only its links and its check are left.
+          if (await versionIn(at.packageDir) !== at.version || !await whole(at.packageDir)) throw new Error(`no package kept in ${previous}`);
+          version = at.version;
+        } else {
           await rm(fresh, { recursive: true, force: true });
-          return previous;
-        });
-        await rm(aside, { recursive: true, force: true });
-        const moved = await rename(at.packageDir, aside).then(() => true, e => { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false; throw e; });
-        try { await rename(from, at.packageDir); } catch (e) { if (moved) await rename(aside, at.packageDir); throw e; }
+          const copied = () => copy(previous, fresh).then(() => true, async e => {
+            log(`openrig: the former package cannot be copied (${messageOf(e)})`);
+            await rm(fresh, { recursive: true, force: true });
+            return false;
+          });
+          let from = await copied() ? fresh : previous;
+          // What a killed npm left half written is of no use to anyone, and its room may be what the copy lacks.
+          if (from === previous && existsSync(at.packageDir) && !await whole(at.packageDir)) {
+            await rm(at.packageDir, { recursive: true, force: true });
+            if (await copied()) from = fresh;
+          }
+          await rm(aside, { recursive: true, force: true });
+          const moved = await rename(at.packageDir, aside).then(() => true, e => { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false; throw e; });
+          try { await rename(from, at.packageDir); } catch (e) { if (moved) await rename(aside, at.packageDir); throw e; }
+        }
         await relink(at);
       } catch (e) {
         await rm(fresh, { recursive: true, force: true }).catch(() => undefined);
