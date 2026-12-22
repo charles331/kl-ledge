@@ -88,7 +88,7 @@ export const OpenRigUpdateStateSchema = z.object({
   type: z.literal('openrig.updateState'), requestId: z.string(), machineId: z.string().optional(), view: OpenRigUpdateViewSchema.optional(),
   /**
    * What became of an action. `start`, `retryStart`, `comeBack`: `started` (it goes on, `openrig.updateChanged` tells it), `busy`, `refused`
-   * (`view.refused` may say why). `backup`: `made`, `busy`, or why not (`no_database`, `no_space`, `not_whole`, `changing`, `failed`).
+   * (`view.refused` may say why), `no_space` or `failed` (Ledge could not write it down: nothing was done). `backup`: `made`, `busy`, or why not (`no_database`, `no_space`, `not_whole`, `changing`, `failed`).
    * `removeBackup`: `removed`, `not_found`, `kept` (an unfinished update needs it), `busy`. `folder`: `not_found`. `notify`: `saved`.
    */
   result: z.string().optional(),

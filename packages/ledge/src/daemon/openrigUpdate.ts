@@ -21,7 +21,8 @@ import { openrigDaemons, OPENRIG_PORT, OPENRIG_UNIT, signalDaemon, updatingCondi
  * finds an OpenRig that can start, and the recovery only has to look whether it did.
  *
  * The old version never runs on a database the new one opened: once the new one may have, only a return, which puts the saved
- * data back, leads to the old one. A process seen while the package is npm's half work may be the new one, whatever it says.
+ * data back, leads to the old one. A process seen while the package is npm's half work may be the new one, whatever it says;
+ * one that came and went shows in the database's files (`data`).
  */
 
 /** How long a start has to answer: OpenRig gives itself 180 s. */
@@ -65,7 +66,7 @@ export interface OpenRigUpdater {
    * can take minutes, then begins the daily check. Never rejects.
    */
   recover(): Promise<void>;
-  /** Whether Ledge is at work on OpenRig: it must not restart meanwhile. */
+  /** Whether Ledge is at work on OpenRig, a backup by hand included: it must not restart meanwhile. */
   running(): boolean;
   onChange(l: (v: OpenRigUpdateView) => void): () => void;
   /** Ends the timers. */
@@ -84,6 +85,7 @@ export interface OpenRigUpdaterDeps {
   /** For tests. */ daemons?: () => Promise<OpenRigProcess[]>;
   /** For tests. */ signal?: typeof signalDaemon;
   /** Every OpenRig that answers where this one may listen, for tests. */ health?: (port?: number) => Promise<Health[]>;
+  /** For tests. */ dataMark?: typeof readDataMark;
   /** The free bytes where `path` is, for tests. */ free?: (path: string) => Promise<number>;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -99,6 +101,7 @@ const JournalSchema = OpenRigUpdateRunSchema.extend({
   /** Read before the stop, which takes `daemon.json` away. */ db: z.string().optional(), port: z.number().optional(),
   /** Something else started OpenRig once already. */ intruded: z.boolean(),
   /** npm may have touched the package. */ replacing: z.boolean(),
+  /** The old version's database as it was left (`readDataMark`), written with `replacing` and once a return has put it back; absent when it could not be told. */ data: z.string().optional(),
   /** Package and data are whole and belong together. */ ready: z.boolean(),
   /** How it ends once the version `ready` leads to answers. */ then: z.enum(['done', 'failed', 'returned']),
   /** A return's moves, until they are all made. */ moves: z.array(z.object({ from: z.string(), to: z.string() })),
@@ -151,6 +154,12 @@ const freeAt = async (path: string): Promise<number> => {
   return s.bavail * s.bsize;
 };
 
+/** What changes as soon as something writes in the database at `db`, its journal (`-wal`) included; null when that cannot be told. */
+async function readDataMark(db: string): Promise<string | null> {
+  const of = async (path: string) => { const s = await lstat(path, { bigint: true }); return `${s.size} ${s.mtimeNs} ${s.ctimeNs}`; };
+  try { return `${await of(db)}, ${await of(`${db}-wal`).catch(e => { if (missing(e)) return 'none'; throw e; })}`; } catch { return null; }
+}
+
 /** Every OpenRig that answers on the ports this one may use: its record's, the one it had, its settings', the default. */
 async function readHealth(openrigHome: string, port?: number): Promise<Health[]> {
   const said = [obj(await json(join(openrigHome, 'daemon.json'))).port, port, obj(obj(await json(join(openrigHome, 'config.json'))).daemon).port, OPENRIG_PORT];
@@ -165,13 +174,15 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
   const openrigHome = deps.openrigHome ?? process.env.OPENRIG_HOME ?? join(homedir(), '.openrig');
   const unitPath = deps.unitPath ?? join(homedir(), '.config', 'systemd', 'user', OPENRIG_UNIT);
   const now = deps.now ?? Date.now, sleep = deps.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
-  const daemons = deps.daemons ?? (() => openrigDaemons()), free = deps.free ?? freeAt, signal = deps.signal ?? signalDaemon;
+  const daemons = deps.daemons ?? (() => openrigDaemons()), free = deps.free ?? freeAt, signal = deps.signal ?? signalDaemon, dataMark = deps.dataMark ?? readDataMark;
   const health = deps.health ?? ((port?: number) => readHealth(openrigHome, port));
   const pkg = deps.package;
 
   let run: Journal | undefined;
   /** Ledge is at work: a run, its recovery, or the end of its start. */
   let working = false, closed = false;
+  /** A backup by hand is being made. */
+  let saving = false;
   const check: { latest?: string; checkedAt?: number; notify: boolean; failed?: boolean } = { notify: true };
 
   // ---- The files -------------------------------------------------------------------------------------------------------
@@ -255,6 +266,17 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
     // On another package, a start would put another version on the converted database.
     return installed !== r.to ? back : up?.version === r.to ? [] : ['retryStart', ...back];
   };
+  const markData = async (r: Journal): Promise<void> => {
+    const mark = r.db === undefined ? null : await dataMark(r.db);
+    if (mark === null) delete r.data; else r.data = mark;
+  };
+  /** Whether something wrote in the database since `data`: the new version may have converted it. */
+  const written = async (r: Journal): Promise<'no' | 'yes' | 'unknown'> => {
+    const mark = r.db === undefined || r.data === undefined ? null : await dataMark(r.db);
+    return mark === null ? 'unknown' : mark === r.data ? 'no' : 'yes';
+  };
+  /** Whether the new version runs or ran on the data. */
+  const mayBeNew = async (r: Journal): Promise<boolean> => (await living()).length > 0 || await written(r) !== 'no';
   /** What an OpenRig needs to start at all and is not there. */
   const lacking = async (): Promise<'no_package' | 'no_database' | undefined> =>
     ((await pkg.locate()).version === undefined ? 'no_package' : await backups.databasePath() === null ? 'no_database' : undefined);
@@ -289,14 +311,14 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
     const packageDir = 'packageDir' in located ? located.packageDir : undefined;
     const atWork = run !== undefined && unfinished(run);
     const putBackFailed = run?.phase === 'stuck' && run.reason === 'put_back_failed' && run.at.npm !== '';
-    const [up, lives, list, kept, no] = await Promise.all([
-      answering(packageDir).catch(failed('running version', undefined)), putBackFailed ? living(packageDir).then(l => l.length > 0, () => true) : false, backups.list().catch(failed('backups', [])), keptBytes(),
+    const [up, isNew, list, kept, no] = await Promise.all([
+      answering(packageDir).catch(failed('running version', undefined)), putBackFailed ? mayBeNew(run!).catch(() => true) : false, backups.list().catch(failed('backups', [])), keptBytes(),
       atWork ? null : refusal(located).catch(failed('what an update needs', null))
     ]);
     // npm takes the package away for a moment.
     const installed = located.version ?? (atWork ? run!.from : undefined);
     // Never the old version on data the new one may have opened.
-    const repair = putBackFailed ? withNode(run!.at.node, { file: run!.at.npm, args: ['i', '-g', '--prefix', run!.at.prefix, `${OPENRIG_PACKAGE}@${run!.opened || (lives && installed !== run!.from) ? run!.to : run!.from}`] }) : no?.command;
+    const repair = putBackFailed ? withNode(run!.at.node, { file: run!.at.npm, args: ['i', '-g', '--prefix', run!.at.prefix, `${OPENRIG_PACKAGE}@${run!.opened || (isNew && installed !== run!.from) ? run!.to : run!.from}`] }) : no?.command;
     const told = run ? { ...OpenRigUpdateRunSchema.parse(run), allowed: working ? [] : offered(run, up, located.version), ...(halfReturned(run) ? { halfReturned: true as const } : {}) }
       : unread !== undefined ? { from: installed ?? 'unknown', to: installed ?? 'unknown', startedAt: now(), phase: 'stuck' as const, reason: 'journal_unreadable', detail: unread, steps: [], allowed: [] } : undefined;
     return {
@@ -454,6 +476,7 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
       });
       await step('install', async () => {
         await alone(r, act);
+        await markData(r);
         r.replacing = true;
         await save();
         // It rejects when it had to end npm and could not.
@@ -492,12 +515,14 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
       // Nothing is moved nor started beside an npm that still writes; the next recovery, or the watch, tries again.
       if (r.reason === 'npm_running') return hold(r, r.detail);
       try { await pkg.endScope(r.scope); } catch (e) { return hold(r, messageOf(e)); }
-      if ((await living()).length) {
-        // Started by something else beside npm's work: it may be the new version, and have converted the database, even if it says nothing.
-        if ((await pkg.locate()).version === r.to) {
-          r.ready = true;
-          return finish(r, 'start_failed', r.reason, r.detail);
-        }
+      const lives = (await living()).length > 0;
+      // Started by something else beside npm's work: it may be the new version, even if it says nothing.
+      if (lives && (await pkg.locate()).version === r.to) {
+        r.ready = true;
+        return finish(r, 'start_failed', r.reason, r.detail);
+      }
+      // One that is gone again has left its writes: the old package never goes back on them.
+      if (lives || await written(r) !== 'no') {
         Object.assign(r, { mustReturn: true, then: 'failed', cause: r.reason, phase: 'returning' } satisfies Partial<Journal>);
         await note();
         return giveBack(r, act);
@@ -548,6 +573,8 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
         await mark();
         let left = await stopped(r, act);
         if (left.length) return await notReturned('not_stopped', pidsOf(left));
+        // A new version started by hand since the data went back: it may have converted them. From here only the whole return is right.
+        if (r.restored && await written(r) !== 'no') { r.restored = false; r.mustReturn = true; }
         if (!r.restored) {
           const moves: MoveJournal = { read: async () => r.moves, plan: async list => { await save({ moves: list }); r.moves = list; } };
           let back = await backups.restore(r.backupId!, moves);
@@ -556,11 +583,13 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
           // Never run again: what OpenRig writes from now on is the person's.
           r.moves = [];
           r.restored = true;
+          await markData(r);
           await save();
         }
         await pkg.endScope(r.scope);
         left = await stopped(r, act);
         if (left.length) return await notReturned('not_stopped', pidsOf(left));
+        if (await written(r) === 'yes') return await notReturned('started_meanwhile');
         const back = await putBack(r);
         if (!back.ok) return await notReturned('put_back_failed', causeOf(back.detail));
         r.ready = true;
@@ -655,7 +684,7 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
     const up = await answering(), located = await pkg.locate();
     if (working || run !== r) return;
     if (!up) {
-      if (r.reason !== 'put_back_failed' || r.opened || located.version === r.from || !(await living()).length || run !== r) return;
+      if (r.reason !== 'put_back_failed' || r.opened || located.version === r.from || !await mayBeNew(r) || run !== r) return;
       r.opened = true;
       return note();
     }
@@ -757,9 +786,14 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
     }, (r, act) => giveBack(r, act)),
     async backup() {
       await firstTry;
-      if (working || unread !== undefined) return 'busy';
-      const version = (await pkg.locate()).version;
-      const made = await deps.openrig.exclusive(() => backups.make(version ? { from: version } : {}));
+      if (working || unread !== undefined || deps.ledgeUpdating?.()) return 'busy';
+      const made = await deps.openrig.exclusive(async () => {
+        saving = true;
+        try {
+          const { version } = await pkg.locate();
+          return await backups.make(version ? { from: version } : {});
+        } finally { saving = false; }
+      });
       emit();
       return made ?? 'busy';
     },
@@ -786,7 +820,7 @@ export function createOpenRigUpdater(deps: OpenRigUpdaterDeps): OpenRigUpdater {
       daily = setInterval(askIfDue, DUE_MS);
       daily.unref();
     },
-    running: () => working && unread === undefined,
+    running: () => saving || (working && unread === undefined),
     onChange(l) { listeners.add(l); return () => { listeners.delete(l); }; },
     close() { closed = true; clearTimeout(watching); clearInterval(daily); listeners.clear(); }
   };

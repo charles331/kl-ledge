@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -37,7 +37,7 @@ function machine() {
   const s = {
     calls: [] as string[], time: 1_000_000, pid: 100,
     /** The package: a version, or `half`. */ disk: FROM as string, previous: null as string | null,
-    /** The version whose schema the database has; null: it is not there. */ db: FROM as string | null, saved: null as string | null,
+    /** The version whose schema the database has; null: it is not there. */ db: FROM as string | null, saved: null as string | null, /** Counts what OpenRig writes. */ writes: 0,
     living: [] as Proc[],
     /** The versions that never answer. */ broken: new Set<string>(), /** The process outlives a stop and a SIGTERM. */ sticky: false, /** And a SIGKILL. */ immortal: false, /** `/healthz` says nothing. */ silent: false,
     /** What a call answers instead of having its effect. */ fail: {} as Record<string, unknown>,
@@ -52,6 +52,7 @@ function machine() {
     if (s.db === null) s.harm.push('started without a database');
     if (version === FROM && s.db === TO) s.harm.push('old version on a converted database');
     if (version === TO) s.db = TO;
+    s.writes++;
     if (!s.broken.has(version)) s.living = [proc(version)];
   };
   const place = async (): Promise<void> => { if (++s.count >= s.dieAt) { s.dead?.(); await never(); } };
@@ -103,7 +104,7 @@ function machine() {
         openrig: { exclusive }, package: pkg, backups, dir, openrigHome: HOME, unitPath: join(dir, 'no-unit'),
         daemons: async () => { await m.at('daemons', false); return m.living; },
         health: async () => { await m.at('health', false); return m.silent ? [] : m.living.map(p => ({ pid: Number(p.pid), version: p.version })); },
-        signal, free: async () => m.free, now: () => m.time, sleep: async ms => { m.time += ms; await new Promise(r => setImmediate(r)); }, watchMs: 5, ...over
+        signal, dataMark: async () => (m.db === null ? null : `${m.db} ${m.writes}`), free: async () => m.free, now: () => m.time, sleep: async ms => { m.time += ms; await new Promise(r => setImmediate(r)); }, watchMs: 5, ...over
       });
       open.push(u);
       return u;
@@ -571,6 +572,15 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
       expect(await u.backup()).toMatchObject({ ok: true });
       expect(await u.removeBackup(ID)).toBe('removed');
     });
+    it('a backup by hand is work that Ledge must not cut: running, and none begins while Ledge updates itself', async () => {
+      const m = running(), u = m.updater(), seen: unknown[] = [];
+      m.on = async name => { if (name === 'backup') seen.push(u.running(), await u.backup(), u.running()); };
+      expect(await u.backup()).toMatchObject({ ok: true });
+      expect(seen).toEqual([true, 'busy', true]);
+      expect(u.running()).toBe(false);
+      await expect(m.updater({ backups: () => ({ ...m.backups(), make: async () => { throw new Error('EIO'); } }) }).backup()).rejects.toThrow('EIO');
+      expect(await m.updater({ ledgeUpdating: () => true }).backup()).toBe('busy');
+    });
     /** Something starts OpenRig as the given steps begin. */
     const intrude = (m: Machine, at: string[]) => { m.on = async name => {
       if (name !== 'daemons' || m.living.length) return;
@@ -606,6 +616,31 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
       expect(run).toMatchObject({ phase: 'failed', reason: 'install_failed' });
       expect(m.calls.slice(m.calls.indexOf('install'))).toEqual(['install', 'endScope', 'stop', 'restore', 'endScope', 'putBack', 'start', 'last/true']);
       expect([m.db, m.disk, m.living[0]!.version]).toEqual([FROM, FROM, FROM]);
+      sound(m);
+    });
+    it('a process that came and went, or data that cannot be looked at: the data go back before the package too', async () => {
+      for (const told of [true, false]) {
+        await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+        const m = running(); m.fail.install = { ok: false, detail: 'x' };
+        m.on = name => { if (name === 'install') { m.disk = 'half'; if (told) { m.db = TO; m.writes++; } } };
+        const run = await go(m.updater({ watchMs: 1e6, ...(told ? {} : { dataMark: async () => null }) }));
+        expect(run).toMatchObject({ phase: 'failed', reason: 'install_failed' });
+        expect(m.calls.slice(m.calls.indexOf('install'))).toEqual(['install', 'endScope', 'restore', 'endScope', 'putBack', 'start', 'last/true']);
+        expect([m.db, m.living[0]!.version]).toEqual([FROM, FROM]);
+        sound(m);
+      }
+    });
+    it('the new version started by hand in a half made return: the data it opened go back again before the package', async () => {
+      const { m, u } = await startFailed();
+      m.fail.putBack = { ok: false, detail: 'x' };
+      await u.comeBack(); await idle(u);
+      expect(await runOf(u)).toMatchObject({ halfReturned: true, reason: 'put_back_failed' });
+      m.broken.clear(); m.boot(); expect(m.db).toBe(TO);
+      delete m.fail.putBack; m.calls.length = 0;
+      expect(await u.comeBack()).toBe('started'); await idle(u);
+      expect(m.calls).toEqual(['stop', 'restore', 'endScope', 'putBack', 'start', 'last/true']);
+      expect((await runOf(u)).phase).toBe('returned');
+      expect([m.db, m.living[0]!.version]).toEqual([FROM, FROM]);
       sound(m);
     });
     it('the same, and the data cannot go back: nothing starts, only the return can be asked, and it ends well', async () => {
@@ -684,8 +719,6 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
       }, 60_000);
       it(`${how} anywhere in an install that fails beside a process that may be the new version`, async () => {
         await sweep(async () => { const m = running(); m.fail.install = { ok: false, detail: 'x' }; m.on = name => { if (name === 'install') { m.disk = 'half'; m.living = [m.proc(TO)]; m.db = TO; } }; return m; }, begin, pc, (m, run, where) => {
-          // The PC's restart ended that process before Ledge could see it: nothing is left that tells of it.
-          if (pc && m.harm.length) { m.harm = []; return; }
           expect(run.phase, where).toBe('failed');
           expect([m.db, ...m.living.map(p => p.version)], where).toEqual([FROM, FROM]);
         });
@@ -876,6 +909,22 @@ linuxOnlySuite('linux-flow')('OpenRig\'s update', () => {
     const aside = view.backups.find(b => b.by === 'aside')!;
     expect(rows(join(home, 'backups', aside.id, 'openrig.sqlite'))).toEqual(['before', 'since']);
     expect(await u.removeBackup(backupId!)).toBe('removed');
+  }, 20_000);
+
+  it.each(['openrig.sqlite', 'openrig.sqlite-wal'])('with real files, %s written during npm\'s work and nobody left to tell: the data of before go back', async name => {
+    const home = join(dir, 'home'), db = join(home, 'openrig.sqlite');
+    await mkdir(home, { recursive: true });
+    const d = new DatabaseSync(db); d.exec("create table t (v text); insert into t values ('before')"); d.close();
+    for (const touched of [false, true]) {
+      const m = running(); m.fail.install = { ok: false, detail: 'x' };
+      m.on = async at => { if (at === 'install' && touched) await appendFile(join(home, name), 'x'); };
+      const u = m.updater({ watchMs: 1e6, dataMark: undefined, openrigHome: home, backups: keep => createOpenRigBackups({ openrigHome: home, keep }) });
+      expect(await go(u)).toMatchObject({ phase: 'failed', reason: 'install_failed' });
+      expect((await u.view()).backups.some(b => b.by === 'aside')).toBe(touched);
+      u.close();
+    }
+    const back = new DatabaseSync(db, { readOnly: true });
+    expect(back.prepare('select v from t').all().map(x => x.v)).toEqual(['before']); back.close();
   }, 20_000);
 
   it('a run with an unknown step is read, one with an unknown phase does not lose the view', () => {
