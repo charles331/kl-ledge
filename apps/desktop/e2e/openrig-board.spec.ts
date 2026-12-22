@@ -54,7 +54,7 @@ for (const size of [{ width: 820, height: 580 }, { width: 1280, height: 720 }, {
       await cardOf(page, 'Watcher de dossier').click();
       await expect(drawer(page)).toBeVisible();
       // The thread keeps a few lines: the drawer scrolls rather than squeezing it.
-      expect((await drawer(page).locator('.orb-scroll').boundingBox())!.height).toBeGreaterThanOrEqual(130);
+      expect((await drawer(page).locator('.orb-scroll').boundingBox())!.height).toBeGreaterThanOrEqual(138);
       // The drawer's close cross sits in the middle of its button.
       const x = drawer(page).getByRole('button', { name: 'Fermer' });
       const off = await x.evaluate(b => {
@@ -66,6 +66,10 @@ for (const size of [{ width: 820, height: 580 }, { width: 1280, height: 720 }, {
       expect(off.dx).toBeLessThanOrEqual(1.5);
       expect(off.dy).toBeLessThanOrEqual(2);
       await shot(page, page.locator('.ide-orp-main'), `low-${size.width}x${size.height}${gate ? '-gate' : ''}`);
+      // Scrolled to its end, the drawer still shows its cross where it was.
+      const before = (await x.boundingBox())!;
+      await drawer(page).evaluate(d => { d.scrollTop = d.scrollHeight; });
+      expect(Math.abs((await x.boundingBox())!.y - before.y)).toBeLessThanOrEqual(1);
       await x.click();
       await expect(drawer(page)).toHaveCount(0);
     });
