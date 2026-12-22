@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { parseServerMessage, type OpenRigInfra, type ServerMessage } from '@ledge/protocol';
-import type { InfraService } from '../src/daemon/openrigInfra.js';
+import { createInfra, type InfraService } from '../src/daemon/openrigInfra.js';
 import { startServer } from '../src/daemon/server.js';
 import { Store } from '../src/daemon/store.js';
 import type { Tmux } from '../src/tmux.js';
@@ -13,7 +13,7 @@ import { authHeaders, until } from './helpers.js';
 import { flush, setup, stopAll } from './helpers/gateway.js';
 
 const INFRA: OpenRigInfra = { at: '2026-12-22T10:00:00.000Z', failed: ['tmux'] };
-const fake: InfraService = { async read() { return INFRA; }, async log() { return { text: 'line 1\nline 2' }; } };
+const fake: InfraService = { async read() { return INFRA; }, async log() { return { text: 'line 1\nline 2' }; }, forget() {} };
 
 const tmux: Tmux = {
   async newSession() {}, async sendText() {}, async sendKeys() {}, async capture() { return ''; }, async hasSession() { return false; }, async listSessions() { return []; },
@@ -69,7 +69,7 @@ describe('#164 the daemon answers for OpenRig › Infrastructure', () => {
 
   it('a read that throws is answered with an error that says nothing of it', async () => {
     const boom = async (): Promise<never> => { throw new Error('EACCES /home/someone/.openrig/daemon.log orapp_abcdef123456'); };
-    const { asker } = await serve({ read: boom, log: boom });
+    const { asker } = await serve({ read: boom, log: boom, forget() {} });
     asker.send({ type: 'openrig.infra', requestId: 'i2' });
     asker.send({ type: 'openrig.log', requestId: 'l2' });
     await until(() => answers(asker.got).length > 1);
@@ -77,6 +77,38 @@ describe('#164 the daemon answers for OpenRig › Infrastructure', () => {
       { type: 'openrig.infraState', requestId: 'i2', error: 'failed' },
       { type: 'openrig.logText', requestId: 'l2', error: 'failed' }
     ]));
+  });
+
+  it.each([
+    ['openrig.act', { action: { kind: 'daemon.restart' } }, 'openrig.done', true], ['openrig.act', { action: { kind: 'daemon.start' } }, 'openrig.done', false],
+    ['openrig.gate.setup', { step: 'restart' }, 'openrig.gate.setupDone', true], ['openrig.gate.setup', { step: 'restart' }, 'openrig.gate.setupDone', false]
+  ])('after %s %j, the next read is a new one, not the one kept from before', async (type, body, answer, ok) => {
+    // The repair moves OpenRig out of Ledge's service; a failed action may have moved it too.
+    let unit = 'ledge-daemon.service';
+    const repair = async () => { unit = 'openrig-daemon.service'; return { ok, commands: [] }; };
+    const state = async () => ({ installed: true, daemon: { state: 'running', pid: 42 }, kernel: { state: 'ready' }, rigs: [], at: 'now' });
+    const infra = createInfra({
+      state: state as never, http: async () => ({ status: 0, json: undefined }), env: async () => ({ PATH: '/usr/bin' }), home: '/nowhere', openrigHome: '/nowhere/.openrig', platform: 'linux',
+      daemonPids: async () => ['42'], cgroup: async () => `0::/user.slice/${unit}\n`, exe: async () => '/nowhere/other', exec: async () => ({ code: null, stdout: '', stderr: '' })
+    });
+    const srv = await startServer({
+      store: new Store(), tmux, port: 0, infra, openrig: { state, peek: () => undefined, act: repair } as never,
+      gate: { status: async () => ({ state: 'ready', isDefault: true, appAnswers: true }), setup: repair, pull: async () => [], close() {} } as never,
+      daemon: { version: '0.0.0', install: 'npm', systemd: false } as never
+    });
+    close.push(() => srv.close());
+    const c = await open(srv.port);
+    close.push(async () => { c.ws.close(); });
+    const kindRead = async (requestId: string) => {
+      c.send({ type: 'openrig.infra', requestId });
+      let kind: string | undefined;
+      await until(() => c.got.some(m => m.type === 'openrig.infraState' && m.requestId === requestId && (kind = m.infra?.supervision?.kind) !== undefined));
+      return kind;
+    };
+    expect(await kindRead('before')).toBe('ledge');
+    c.send({ type, requestId: 'act', ...body });
+    await until(() => c.got.some(m => m.type === answer));
+    expect(await kindRead('after')).toBe('unit');
   });
 
   it('native Windows: OpenRig is not installed there, whatever lies on the PATH: read, started or repaired, nothing is run', async () => {

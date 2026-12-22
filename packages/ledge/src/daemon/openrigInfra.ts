@@ -182,6 +182,8 @@ export function createInfra(deps: {
   const openrigHome = deps.openrigHome ?? process.env.OPENRIG_HOME ?? join(home, '.openrig');
   const unitPath = deps.unitPath ?? join(home, '.config', 'systemd', 'user', OPENRIG_UNIT);
   const daemonPids = deps.daemonPids ?? (() => openrigDaemonPids());
+  /** What was read is no longer true (OpenRig was started, stopped or restarted): the next `read` is a new one, whatever was kept or is under way. */
+  forget(): void;
   const cgroup = deps.cgroup ?? (pid => readFile(`/proc/${pid}/cgroup`, 'utf8'));
   const exe = deps.exe ?? (pid => readlink(`/proc/${pid}/exe`));
   const nodeVersions = new Map<string, string>();
@@ -201,6 +203,8 @@ export function createInfra(deps: {
       const r = await exec(path, ['--version'], { env: await environment(), timeoutMs: EXEC_MS });
       const version = /^v\d+\.\d+\.\d+[\w.-]{0,40}$/.exec(r.stdout.trim())?.[0];
       if (r.code !== 0 || !version) return undefined;
+  /** Goes up at each `forget`: a reading begun before it is not kept. */
+  let round = 0;
       nodeVersions.set(pid, version);
       return version;
     } catch { return undefined; }
@@ -321,10 +325,12 @@ export function createInfra(deps: {
     log: () => (logging ??= readLog().finally(() => { logging = undefined; })),
     read() {
       if (last && now() - last.at < CACHE_MS) return Promise.resolve(last.infra);
-      reading ??= readNow()
-        .then(infra => { last = { at: now(), infra }; return infra; })
-        .finally(() => { reading = undefined; });
-      return reading;
-    }
+      if (reading) return reading;
+      const mine = round;
+      return reading = readNow()
+        .then(infra => { if (mine === round) last = { at: now(), infra }; return infra; })
+        .finally(() => { if (mine === round) reading = undefined; });
+    },
+    forget() { round++; last = reading = undefined; }
   };
 }

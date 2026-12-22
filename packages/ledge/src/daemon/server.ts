@@ -2009,7 +2009,7 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       case 'openrig.infra': return reply({ type: 'openrig.infraState', requestId: msg.requestId, ...await infra.read().then(read => ({ infra: read }), () => ({ error: 'failed' })) });
       case 'openrig.log': return reply({ type: 'openrig.logText', requestId: msg.requestId, ...await infra.log().catch(() => ({ error: 'failed' })) });
       case 'openrig.gate.setup': {
-        const r = await gate.setup(msg.step);
+        const r = await gate.setup(msg.step).finally(() => infra.forget());
         gateChanged();
         await gateStatus(true);
         pushBoard();
@@ -2018,7 +2018,8 @@ export async function startServer(opts: { store: Store; /** What `daemon.stop` d
       case 'openrig.goal.send': { const r = await goals.send(msg.goalId, msg.text, msg.folder); pushGoals(); return reply({ type: 'openrig.goal.sent', requestId: msg.requestId, goalId: msg.goalId, ...r }); }
       case 'openrig.goal.reply': { const r = await goals.reply(msg.goalId, msg.replyId, msg.text); pushGoals(); return reply({ type: 'openrig.goal.replied', requestId: msg.requestId, goalId: msg.goalId, replyId: msg.replyId, ...r }); }
       case 'openrig.act': {
-        const done = await openrig.act(msg.action, { noPaths: msg.noPaths === true });
+        const done = await openrig.act(msg.action, { noPaths: msg.noPaths === true })
+          .finally(() => { if (msg.action.kind.startsWith('daemon.')) infra.forget(); });
         // Starting, stopping or restarting OpenRig's daemon changes what the gate can reach: the board says it soon, not in 30 s.
         if (msg.action.kind.startsWith('daemon.')) { gateChanged(); pushBoard(); }
         reply({ type: 'openrig.done', requestId: msg.requestId, ...done });
