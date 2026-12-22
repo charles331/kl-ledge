@@ -173,7 +173,7 @@ function shows(action: OpenRigAction, { state, error }: Seen): boolean {
 /**
  * Follows an action for the client and its machine, whatever becomes of the view that asked. The daemon tells the action's end first
  * and the state it leaves after, so a start, stop or restart that ended well stays under way until a state shows it: in between, the
- * known state is the one from before. That wait is bounded: a failure, a machine that no longer answers or a lost connection ends it at
+ * known state is the one from before. A restart starts from the state it brings, so only one that comes after its end counts. That wait is bounded: a failure, a machine that no longer answers or a lost connection ends it at
  * once, and `SETTLE_MS` does when no state comes or it still says otherwise; the machine is then read again, and its word taken.
  */
 function follow(client: DaemonClient, machine: string, action: OpenRigAction, requestId: string): void {
@@ -190,8 +190,10 @@ function follow(client: DaemonClient, machine: string, action: OpenRigAction, re
     if (d.type !== 'openrig.done' || d.requestId !== requestId) return;
     offDone();
     setActivity(client, machine, a => ({ ...a, ended: d }));
+    // Each message gives a new object: the same one is the state from before the end.
+    const before = seenOf(client, machine);
     reread(client, machine);
-    const settled = () => shows(action, seenOf(client, machine));
+    const settled = () => { const seen = seenOf(client, machine); return (action.kind !== 'daemon.restart' || seen !== before) && shows(action, seen); };
     if (!d.ok || settled()) { over(); return; }
     // A reader of the shared state, so that it is read even when every view has gone.
     offs.push(subscribe(client, machine, OPENRIG_IDLE_POLL_MS, () => { if (settled()) over(); }));

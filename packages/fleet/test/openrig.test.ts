@@ -109,6 +109,25 @@ describe('useOpenRigActivity', () => {
     v.say('running');
     expect(v.running()).toBeNull();
   });
+  it('a restart from a known running state waits for a state that comes after its end: a late one read while OpenRig was down does not end it', () => {
+    const v = views(); v.say('running');
+    const again = v.run({ kind: 'daemon.restart' }); again.done();
+    expect(v.running()).toEqual({ kind: 'daemon.restart' }); // the known state is the old daemon's
+    v.say('stopped');
+    expect(v.running()).toEqual({ kind: 'daemon.restart' });
+    v.say('running');
+    expect(v.running()).toBeNull();
+  });
+  it('a restart is held no longer than SETTLE_MS, and one that failed ends at once', () => {
+    let v = views(); v.say('running'); v.run({ kind: 'daemon.restart' }).done();
+    act(() => { vi.advanceTimersByTime(SETTLE_MS - 1); });
+    expect(v.running()).toEqual({ kind: 'daemon.restart' });
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(v.running()).toBeNull();
+    cleanup();
+    v = views(); v.say('running'); v.run({ kind: 'daemon.restart' }).done({ ok: false, error: 'boom' });
+    expect(v.running()).toBeNull();
+  });
   it('a state still stopped, or none, holds the start for SETTLE_MS after its end, then the machine is read again', () => {
     for (const late of [true, false]) {
       const v = views(); v.run(START).done();
