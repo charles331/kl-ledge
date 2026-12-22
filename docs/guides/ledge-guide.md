@@ -280,17 +280,22 @@ Y renvoyer l'utilisateur pour régler un rig, changer le nombre de ses sièges o
 
 #### OpenRig (`openrig`)
 
-La page OpenRig d'une machine (« OpenRig · machine »), ouverte par « Daemon » en bas de la vue Rigs ou par la palette. Une colonne à gauche donne l'état du daemon, ses boutons, et ses sections :
-- « Vue d'ensemble » : le daemon, le kernel, les rigs en marche, les sièges actifs et ceux qui attendent, les dernières commandes ;
+La page OpenRig d'une machine (« OpenRig · machine »), ouverte par le menu OpenRig de la barre latérale (icône « Rigs ») ou par la palette. Ce menu donne l'état d'OpenRig, « Redémarrer » et « Arrêter » (ou « Démarrer »), les quatre sections de la page, « Réglages OpenRig » et « Lancer un rig… » :
+- « Missions » : ce qu'OpenRig fait, en colonnes (« À toi », « En attente », « En cours », « Livré ») ; le menu compte ce qui attend l'utilisateur ;
 - « Rigs » : une carte par rig, kernel compris, avec « Ouvrir la vue Rig → » ;
 - « Rôles » : chaque rôle, sa description, son modèle, les rigs qui l'utilisent et son fichier de consignes ;
-- « Machines » : chaque machine, sa version d'OpenRig, ses rigs, « Afficher » et « Ajouter une machine » ;
-- « Daemon » : relancer les rigs qui tournaient, démarrer sans le kernel, les permissions proposées au lancement, et ce qui précède un arrêt (snapshot, confirmation si un siège travaille) ;
-- « Sortie » : les commandes `rig` lancées depuis Ledge.
+- « Infrastructure » : ce qui fait tourner OpenRig sur la machine, en cartes. Dans le menu, un point rouge ou ambre dit qu'il y a quelque chose à régler, un cercle creux qu'OpenRig est arrêté.
 
-« Lancer un rig… » est en bas de la colonne.
+Les cartes d'Infrastructure ; celles qui ont un point à régler passent devant :
+- « Supervision » : quel service fait tourner OpenRig et le tmux des sièges. « dépend de Ledge » en rouge : redémarrer Ledge arrêterait OpenRig. « Réparer et redémarrer OpenRig… » le remet dans son service, après confirmation ; les sièges continuent dans tmux. Si c'est le tmux des sièges qui dépend de Ledge, redémarrer OpenRig ne le répare pas, et la carte le dit. Si le service n'est pas installé, `ledge setup` l'installe ;
+- « Daemon » : version, adresse, durée, réactivité, Node, « Redémarrer… » et « Arrêter… » ; la confirmation dit ce qui s'interrompt. OpenRig arrêté : « Démarrer OpenRig » ou « Démarrer sans les rigs » ;
+- « Coordinateur » : l'agent, son modèle, « Ouvrir son fil », « Relancer… », « Revenir au kernel… » ;
+- « Passerelle » : si les demandes d'OpenRig arrivent dans Ledge ; sinon « Connecter Ledge à OpenRig » ;
+- « tmux », « Machines » (celles qui répondent, et « Ajouter une machine… »), « Santé » (sièges bloqués, réveils prévus, tâches lâchées, et « Voir le détail » pour les remarques d'OpenRig) et « Usage, 24 heures » (les jetons par siège).
 
-Y renvoyer l'utilisateur pour régler OpenRig sur une machine, voir ses rôles, ou lancer un rig.
+En haut, le menu choisit la machine ; « Journal » montre le journal d'OpenRig et les commandes `rig` lancées depuis Ledge ; « Copier le rapport » montre puis copie un résumé pour demander de l'aide, sans jeton, sans contenu de message, sans chemin personnel. Une machine hors ligne garde sa dernière lecture ; un Ledge trop ancien sur la machine ne montre que le daemon, le coordinateur et les machines.
+
+Y renvoyer l'utilisateur pour savoir si OpenRig va bien sur une machine, le réparer, le redémarrer ou l'arrêter, lire son journal, voir ses missions et ses rôles, ou lancer un rig. Les préférences sont dans Réglages › OpenRig.
 
 #### Atelier (`atelier`)
 
