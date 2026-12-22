@@ -45,9 +45,12 @@ const SEVERITIES = ['critical', 'warning', 'info'] as const;
 /** A finding of `/api/health` and the seat or rig it is about. */
 interface Finding { finding: InfraFinding; rigId: string | null; seatId: string | null }
 
+/** Whether `/api/health` names a source it could not read: what it lists is then only a part. */
+const isPartial = (raw: unknown): boolean => { const { coverage } = obj(raw); return Array.isArray(coverage) && coverage.some(c => obj(c).status === 'unavailable'); };
+
 /** The findings of `/api/health` that still hold, the most pressing first; null when the list cannot be read whole. */
 function findingsOf(raw: unknown): Finding[] | null {
-  const { records, coverage } = obj(raw);
+  const { records } = obj(raw);
   if (!Array.isArray(records)) return null;
   const out: Finding[] = [];
   for (const record of records) {
@@ -59,8 +62,8 @@ function findingsOf(raw: unknown): Finding[] | null {
     const status = r.status === 'active' ? 'active' : 'indeterminate';
     out.push({ finding: { id, detector, severity, status, summary }, rigId: text(scope.rigId, NAME_MAX), seatId: scope.type === 'seat' ? text(scope.seatId, NAME_MAX) : null });
   }
-  // OpenRig names a source it could not read: with nothing found, that is not « nothing to report ».
-  if (!out.length && Array.isArray(coverage) && coverage.some(c => obj(c).status === 'unavailable')) return null;
+  // With a source unread, nothing found is not « nothing to report ».
+  if (!out.length && isPartial(raw)) return null;
   const rank = ({ finding: f }: Finding) => (f.status === 'active' ? 0 : SEVERITIES.length) + SEVERITIES.indexOf(f.severity);
   return out.sort((a, b) => rank(a) - rank(b)).slice(0, FINDINGS_MAX);
 }
@@ -99,7 +102,10 @@ export function usageOf(raw: unknown): OpenRigInfra['usage'] | null {
 }
 
 export interface InfraService {
-  /** Never rejects: a part that was asked for and could not be read is named in `failed` and left out. */
+  /**
+   * Never rejects: a part that was asked for and could not be read is named in `failed` and left out. A part read only in
+   * part is both there and in `failed` (`health`, when one of OpenRig's sources could not be read).
+   */
   read(): Promise<OpenRigInfra>;
 }
 
@@ -157,7 +163,7 @@ export function createInfra(deps: {
     const rigs = new Set(findings.flatMap(f => (f.seatId && f.rigId && !/^\.+$/.test(f.rigId) ? [f.rigId] : [])));
     const seats = new Map<string, string>();
     await Promise.all([...rigs].map(async rigId => {
-      const r = await get(`${base}/api/rigs/${encodeURIComponent(rigId)}/nodes`);
+      const r = await get(`${base}/api/rigs/${encodeURIComponent(rigId)}/nodes?model=false`);
       for (const node of r.status === 200 && Array.isArray(r.json) ? r.json : []) {
         const id = text(obj(node).nodeId, NAME_MAX), session = text(obj(node).canonicalSessionName, NAME_MAX);
         if (id && session) seats.set(id, session);
@@ -170,15 +176,16 @@ export function createInfra(deps: {
     const failed: string[] = [];
     const infra: OpenRigInfra = { at: new Date(now()).toISOString(), failed };
     const state = await deps.state().catch(() => undefined);
-    const off = state !== undefined && (!state.installed || state.daemon.state === 'stopped' || state.daemon.state === 'stale');
-
-    let pids: string[] = [];
+    let pids: string[] = [], scanned = false;
     try {
       pids = await daemonPids();
+      scanned = true;
       const cgroups = await Promise.all(pids.map(async pid => ({ pid, cgroup: await cgroup(pid).catch(() => null) })));
       infra.supervision = supervisionOf(cgroups, existsSync(unitPath));
     } catch { failed.push('supervision'); }
 
+    // `stale` is what `rig status` still says of a daemon started by hand after a crash: off only if none is found.
+    const off = state !== undefined && (!state.installed || state.daemon.state === 'stopped' || (state.daemon.state === 'stale' && scanned && !pids.length));
     let healthz: unknown, socket: unknown, degraded = false;
     if (!off) {
       const base = `http://127.0.0.1:${state?.daemon.port ?? OPENRIG_PORT}`;
@@ -206,7 +213,8 @@ export function createInfra(deps: {
         if (read) {
           const names = new Map(state?.rigs.map(r => [r.id, r.name]));
           infra.health = { ...read, findings: read.findings.map(f => (f.rig && names.has(f.rig) ? { ...f, rig: names.get(f.rig)! } : f)) };
-        } else failed.push('health');
+        }
+        if (!read || isPartial(health.json)) failed.push('health');
         const used = usage.status === 200 ? usageOf(usage.json) : null;
         if (used) infra.usage = used;
         else failed.push('usage');

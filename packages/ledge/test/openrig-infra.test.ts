@@ -167,11 +167,11 @@ describe('createInfra', () => {
     const at = (rigId: string, seatId: string) => ({ scope: { type: 'seat', rigId, seatId } });
     const f = fake({ answers: {
       '/api/health?limit=200': ok(list(finding('a', at('r1', 'n1')), finding('b', at('r1', 'n2')), finding('c'), finding('d', at('..', 'n3')))),
-      '/api/rigs/r1/nodes': ok([{ nodeId: 'n1', rigId: 'r1', canonicalSessionName: 'dev-lead@dev' }, { nodeId: 'n2', canonicalSessionName: null }])
+      '/api/rigs/r1/nodes?model=false': ok([{ nodeId: 'n1', rigId: 'r1', canonicalSessionName: 'dev-lead@dev' }, { nodeId: 'n2', canonicalSessionName: null }])
     } });
     const got = await f.infra.read();
     expect(got.health?.findings.map(x => [x.id, x.seat, x.rig])).toEqual([['a', 'dev-lead@dev', 'dev'], ['b', undefined, 'dev'], ['c', undefined, 'dev'], ['d', undefined, '..']]);
-    expect(f.urls.filter(u => u.includes('/nodes'))).toEqual(['http://127.0.0.1:7500/api/rigs/r1/nodes']);
+    expect(f.urls.filter(u => u.includes('/nodes'))).toEqual(['http://127.0.0.1:7500/api/rigs/r1/nodes?model=false']);
   });
 
   it('stopped makes no HTTP call', async () => {
@@ -226,6 +226,19 @@ describe('createInfra', () => {
     const got = await fake({ answers: { '/healthz': ok({ status: 'ok', pid: { toString: 1, valueOf: 1 }, eventLoop: 'x', terminals: { servers: 'x' } }) } }).infra.read();
     expect(got.daemon).toEqual({ state: 'ready', node: 'v24.15.0' });
     expect(got.failed).toEqual([]);
+  });
+
+  it('a source OpenRig could not read marks health partial, its findings kept', async () => {
+    const coverage = [{ source: 'live-context', status: 'unavailable', reason: 'boom' }];
+    const got = await fake({ answers: { '/api/health?limit=200': ok({ ...list(finding('a', { status: 'indeterminate' })), coverage }) } }).infra.read();
+    expect(got.health?.findings).toHaveLength(1);
+    expect(got.failed).toEqual(['health']);
+  });
+
+  it('a stale record with a daemon still running is read', async () => {
+    const state = { ...stopped, daemon: { state: 'stale' as const } };
+    const f = fake({ state, pids: ['42'], answers: { '/healthz': { status: 503, json: { status: 'starting', pid: 42 } } } });
+    expect((await f.infra.read()).daemon?.state).toBe('starting');
   });
 
   it('takes OpenRig at its word when it says its tmux is degraded', async () => {
