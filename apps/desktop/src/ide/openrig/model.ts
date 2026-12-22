@@ -4,7 +4,8 @@ import type { OpenRigSection } from '../../nav/state';
 import type { RigOutputEntry } from '../../openrig/rigOutput';
 import { seatLine, type SeatLine } from '../rigs/model';
 
-/** The OpenRig page (docs/mockups/ledge-ide-rigs.html `orPageB`) as pure functions: the rail's numbers, the overview's tiles. */
+/** The OpenRig page (docs/mockups/ledge-ide-rigs.html `orPageB`) as pure functions: the rail's numbers, and the tiles « Missions » draws for a
+ *  daemon without the board. */
 
 /** The rail's numbers: Missions counts the board's « À toi » cards (#162), Rigs counts the kernel's rig too; a number not known yet
  *  (no board, no state, roles unread) is left out. Infrastructure has none. */

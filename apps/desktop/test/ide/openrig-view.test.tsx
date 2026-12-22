@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -70,12 +72,18 @@ describe('the sidebar\'s OpenRig menu', () => {
       sessions={[]} asks={[]} dispatch={dispatch} onLaunch={vi.fn()} /></LangProvider>);
     return { f, dispatch };
   };
-  it('lists four sections, then « Réglages OpenRig » under them', () => {
+  it('lists four sections, then « Réglages OpenRig » at the bottom, just above « Lancer un rig… »', () => {
     const m = rail(); m.f.state('local', state());
     const names = within(screen.getByRole('navigation', { name: 'Sections d’OpenRig' })).getAllByRole('button').map(b => b.textContent!.replace(/\d+$/, ''));
     expect(names).toEqual(['Missions', 'Rigs', 'Rôles', 'Infrastructure']);
     const settings = screen.getByRole('button', { name: 'Réglages OpenRig' });
     expect(screen.getByRole('navigation', { name: 'Sections d’OpenRig' }).compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(settings.nextElementSibling).toBe(screen.getByRole('button', { name: 'Lancer un rig…' }));
+    // The free height goes above the settings entry, so the two sit together at the bottom (mockup `.rail .end`).
+    const css = readFileSync(resolve(__dirname, '../../src/styles/ide-openrig.css'), 'utf8');
+    const rule = (cls: string) => css.match(new RegExp(`\\.ide-orp-side \\.${cls} \\{[^}]*\\}`))![0];
+    expect(rule('ide-orp-prefs')).toContain('margin-top: auto');
+    expect(rule('ide-orp-launch')).not.toContain('margin-top');
   });
   it('« Réglages OpenRig » opens Settings on OpenRig; a section opens the page on it', async () => {
     const m = rail(); m.f.state('local', state());

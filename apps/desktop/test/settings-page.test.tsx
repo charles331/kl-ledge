@@ -51,6 +51,8 @@ describe('the Settings page', () => {
     const page = screen.getByRole('region', { name: 'OpenRig' });
     expect(within(page).getByRole('checkbox', { name: 'Ask for confirmation even if no seat is working' })).toBeChecked();
     expect(page.querySelector('.settings-head p')).toBeNull();
+    expect(page.querySelector('.settings-head')).toContainElement(within(page).getByRole('combobox', { name: 'Machine' }));
+    expect(within(page).getAllByRole('combobox', { name: 'Machine' })).toHaveLength(1);
   });
 
   it('Ctrl , in Settings keeps the current section', async () => {

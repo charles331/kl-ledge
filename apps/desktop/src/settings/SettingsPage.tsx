@@ -19,7 +19,7 @@ import { Island } from './Island';
 import { Notifications } from './Notifications';
 import { Sounds } from './Sounds';
 import { Machines } from './Machines';
-import { OpenRigSettings } from './OpenRig';
+import { OpenRigMachine, OpenRigSettings } from './OpenRig';
 import { SHELL_ICONS } from '../shell/icons';
 import { Mobile, mobileAsks, mobileDown, PHONE } from './Mobile';
 import { Projects } from './Projects';
@@ -160,7 +160,10 @@ export function SettingsPage({ section: asked, ctx, noBack = false }: { section:
       <div className="settings-scroll" ref={scroller}>
         <section className="settings-content" key={section} aria-labelledby={titleId}>
           {/* Inside a section a header is no banner (HTML-AAM); role="none" says so to the tools that miss the rule, so the top bar stays the only one. */}
-          <header className="settings-head" role="none"><h1 id={titleId}>{t.sections[section]}</h1>{s.hints[section] && <p>{s.hints[section]}</p>}</header>
+          <header className={section === 'openrig' ? 'settings-head aside' : 'settings-head'} role="none">
+            <h1 id={titleId}>{t.sections[section]}</h1>{s.hints[section] && <p>{s.hints[section]}</p>}
+            {section === 'openrig' && <OpenRigMachine machines={ctx.machines} />}
+          </header>
           <EscapeLayersContext.Provider value={layers}><SectionBody section={section} ctx={ctx} /></EscapeLayersContext.Provider>
         </section>
       </div>

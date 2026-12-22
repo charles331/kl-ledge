@@ -4,14 +4,16 @@ import userEvent from '@testing-library/user-event';
 import type { MachineState } from '@ledge/fleet';
 import { LangProvider } from '../src/i18n/lang';
 import { loadDaemonPrefs, saveDaemonPrefs } from '../src/ide/openrig/prefs';
-import { OpenRigSettings } from '../src/settings/OpenRig';
+import { OpenRigMachine, OpenRigSettings } from '../src/settings/OpenRig';
 import { loadRigsMachine, saveRigsMachine } from '../src/workspace/prefs';
 
 beforeEach(() => localStorage.clear());
 afterEach(() => cleanup());
 
 const machine = (id: string, label: string) => ({ id, label, ready: true, status: 'open' }) as unknown as MachineState;
-const mount = () => render(<LangProvider lang="fr"><OpenRigSettings machines={[machine('local', 'Laptop'), machine('srv', 'legion')]} /></LangProvider>);
+const MACHINES = [machine('local', 'Laptop'), machine('srv', 'legion')];
+// The Settings page draws the chooser in its header, apart from the cards.
+const mount = () => render(<LangProvider lang="fr"><OpenRigMachine machines={MACHINES} /><OpenRigSettings machines={MACHINES} /></LangProvider>);
 const box = (name: string) => screen.getByRole('checkbox', { name });
 const perms = () => within(screen.getByRole('radiogroup', { name: 'Permissions au lancement' }));
 const RELAUNCH = 'Relancer les rigs qui tournaient', NO_KERNEL = 'Démarrer sans le kernel', SNAPSHOT = 'Prendre un snapshot du rig', ASK = 'Demander confirmation même si aucun siège ne travaille';
@@ -27,7 +29,10 @@ describe('Settings › OpenRig', () => {
     expect(box(SNAPSHOT)).toBeChecked();
     expect(box(ASK)).toBeChecked();
     expect(perms().getByRole('radio', { name: 'Spec' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText('Valeur proposée quand tu lances un rig. Chaque rig garde la sienne.')).toBeInTheDocument();
+    const hint = screen.getByText('Valeur proposée quand tu lances un rig. Chaque rig garde la sienne.');
+    const group = screen.getByRole('radiogroup', { name: 'Permissions au lancement' });
+    expect(group).toHaveAccessibleDescription(hint.textContent!);
+    expect(group.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it('a value saved before is shown, from the same storage key', () => {
     localStorage.setItem('ledge.ide.daemonPrefs', JSON.stringify({ local: { relaunch: false, noKernel: true, perm: 'yolo', snapshotBeforeStop: false, askAlways: false } }));
