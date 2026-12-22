@@ -66,10 +66,39 @@ export class Pointer {
   }
 }
 
+/** A crop of each frame, in the screencast's pixels (CSS pixels: a CDP screencast ignores deviceScaleFactor). */
+export type Crop = { x: number; y: number; w: number; h: number };
+/** A camera move: from `t` (seconds since the epoch, as the screencast's timestamps) the crop glides to `x`, `y` in `ms`. */
+type Move = { t: number; x: number; y: number; ms: number };
+
+/** The crop's left or top edge over time, as an ffmpeg expression of `t` (seconds since the first frame): `from`, then each move
+ *  eased in and out (smoothstep) from the previous position to its own. Exported for its test in test/whats-up-camera.test.ts. */
+export function cameraExpr(from: number, moves: { t: number; to: number; ms: number }[]): string {
+  let expr = String(Math.round(from)), at = from;
+  for (const m of moves) {
+    const d = Math.max(0.001, m.ms / 1000), p = `clip((t-${m.t.toFixed(3)})/${d.toFixed(3)},0,1)`;
+    if (Math.round(m.to) !== Math.round(at)) expr += `+(${Math.round(m.to) - Math.round(at)})*${p}*${p}*(3-2*${p})`;
+    at = m.to;
+  }
+  return expr;
+}
+
+/** The same position as cameraExpr, at time `t`: where the poster frame is cropped. */
+export function cameraAt(from: number, moves: { t: number; to: number; ms: number }[], t: number): number {
+  let v = Math.round(from), at = from;
+  for (const m of moves) {
+    const p = Math.min(1, Math.max(0, (t - m.t) / Math.max(0.001, m.ms / 1000)));
+    v += (Math.round(m.to) - Math.round(at)) * p * p * (3 - 2 * p);
+    at = m.to;
+  }
+  return Math.round(v);
+}
+
 /** Starts a CDP screencast of the page; the returned function stops it and writes `<name>.mp4` (H.264, 30 fps, at most 1920 px wide)
  *  and `<name>-poster.png` (its first frame, or the one on screen when its `poster()` was called). Frames come only when the page
- *  changes: each is held until the next one's timestamp. */
-export async function record(page: Page, name: string, o: { crf?: number; maxWidth?: number; /** A crop of each frame, in device pixels. */ crop?: { x: number; y: number; w: number; h: number } } = {}): Promise<(() => Promise<void>) & { poster(): void }> {
+ *  changes: each is held until the next one's timestamp. With `camera`, each frame is cropped to that rectangle, and the returned
+ *  `move(x, y, ms)` glides it to a new place from now on (docs/whats-up/frame.ts films the « What's up ? » clips this way). */
+export async function record(page: Page, name: string, o: { crf?: number; maxWidth?: number; /** A fixed crop of each frame. */ crop?: Crop; /** A crop that can move. */ camera?: Crop } = {}): Promise<(() => Promise<void>) & { poster(): void; move(x: number, y: number, ms: number): void }> {
   const dir = `${VIDEO}.frames-${name}`;
   rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
   const cdp = await page.context().newCDPSession(page);
@@ -82,6 +111,7 @@ export async function record(page: Page, name: string, o: { crf?: number; maxWid
   });
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 95, everyNthFrame: 1 });
   let posterFrame = 0;
+  const moves: Move[] = [];
   const stop = async () => {
     await page.waitForTimeout(120);
     const end = Date.now() / 1000;
@@ -95,9 +125,15 @@ export async function record(page: Page, name: string, o: { crf?: number; maxWid
     lines.push(`file '${frames[frames.length - 1]!.file}'`);
     writeFileSync(`${dir}/list.txt`, lines.join('\n'));
     const w = o.maxWidth ?? 1920;
-    const scale = `${o.crop ? `crop=${o.crop.w}:${o.crop.h}:${o.crop.x}:${o.crop.y},` : ''}scale='min(${w},iw)':-2:flags=lanczos`;
-    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', `${dir}/list.txt`, '-vf', `fps=30,${scale}`, '-c:v', 'libx264', '-preset', 'slow', '-crf', String(o.crf ?? 18), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', `${VIDEO}${name}.mp4`]);
-    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', frames[posterFrame]!.file, '-vf', scale, '-frames:v', '1', `${VIDEO}${name}-poster.png`]);
+    const fit = `scale='min(${w},iw)':-2:flags=lanczos`;
+    const t0 = frames[0]!.t, cam = o.camera;
+    const along = (k: 'x' | 'y') => moves.map(m => ({ t: m.t - t0, to: m[k], ms: m.ms }));
+    const crop = cam ? `crop=${cam.w}:${cam.h}:x='${cameraExpr(cam.x, along('x'))}':y='${cameraExpr(cam.y, along('y'))}',`
+      : o.crop ? `crop=${o.crop.w}:${o.crop.h}:${o.crop.x}:${o.crop.y},` : '';
+    const pt = frames[posterFrame]!.t - t0;
+    const posterCrop = cam ? `crop=${cam.w}:${cam.h}:${cameraAt(cam.x, along('x'), pt)}:${cameraAt(cam.y, along('y'), pt)},` : o.crop ? crop : '';
+    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', `${dir}/list.txt`, '-vf', `fps=30,${crop}${fit}`, '-c:v', 'libx264', '-preset', 'slow', '-crf', String(o.crf ?? 18), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', `${VIDEO}${name}.mp4`]);
+    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', frames[posterFrame]!.file, '-vf', `${posterCrop}${fit}`, '-frames:v', '1', `${VIDEO}${name}-poster.png`]);
     console.log(`${name}: ${frames.length} frames over ${(end - frames[0]!.t).toFixed(1)} s`);
     // Captured frames per 2 s of the story: where the page was slow to draw.
     const per: number[] = []; for (const f of frames) { const i = Math.floor((f.t - frames[0]!.t) / 2); per[i] = (per[i] ?? 0) + 1; }
@@ -105,5 +141,8 @@ export async function record(page: Page, name: string, o: { crf?: number; maxWid
     rmSync(dir, { recursive: true, force: true });
   };
   // The page is drawn as its last frame until it changes: that frame is what is on screen now.
-  return Object.assign(stop, { poster: () => { posterFrame = Math.max(0, frames.length - 1); } });
+  return Object.assign(stop, {
+    poster: () => { posterFrame = Math.max(0, frames.length - 1); },
+    move: (x: number, y: number, ms: number) => { moves.push({ t: Date.now() / 1000, x, y, ms }); }
+  });
 }
