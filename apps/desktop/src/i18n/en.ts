@@ -1826,6 +1826,47 @@ export const en: Messages = {
         seat: 'Ledge', seatRole: 'coordinator'
       },
       /** #164: « Infrastructure » (docs/mockups/ledge-openrig-screens-complete.html, screen `infra`). */
+      specs: {
+        title: 'Specs', list: 'Specs', loading: 'Reading the specs…', retry: 'Try again', start: 'Start OpenRig',
+        groups: { repo: 'In your repositories', user: 'Yours', ledge: 'From Ledge', builtin: 'Shipped with OpenRig', agent: 'Agents' } as Record<'repo' | 'user' | 'ledge' | 'builtin' | 'agent', string>,
+        kinds: { rig: 'rig', coordinator: 'coordinator', agent: 'agent' }, unreadable: 'unreadable', running: 'running',
+        unread: (projects: string) => `No answer in time from: ${projects}.`,
+        libraryStopped: 'The other specs come from OpenRig’s library, which can’t be read while it is stopped.',
+        libraryAbsent: 'The other specs come from OpenRig’s library, and OpenRig isn’t installed on this machine.',
+        libraryFailed: 'Ledge couldn’t read all of OpenRig’s library: some specs may be missing here.',
+        noRepo: ['No ', 'openrig/*.yaml', ' in your projects’ folders.'] as readonly string[], searchOff: 'Ledge doesn’t look in your projects’ folders.',
+        emptyTitle: 'No spec on this machine', nothingTitle: 'No spec to show for now', emptyText: 'A spec says which agents make a team. It shows here as soon as a file exists.',
+        offlineText: 'The specs shown date from the last read.', offlineUnread: 'Its specs come back with the connection.',
+        failedTitle: (machine: string) => `Ledge couldn’t read the specs of ${machine}.`, outdatedText: 'to show the specs. Update it to see them.',
+        source: { repo: (project: string, file: string) => (project ? `${project} repository · ${file}` : file), builtin: 'shipped with OpenRig · read-only', ledge: 'Ledge’s coordinator · read-only', agent: (path: string) => `agent · ${path}` },
+        tabsLabel: 'What the spec shows', tabs: { composition: 'Composition', yaml: 'YAML', roles: 'Roles', check: 'Check' } as Record<'composition' | 'yaml' | 'roles' | 'check', string>,
+        reading: 'Reading…', readFailed: 'Can’t be read.', readAgain: 'Ledge tries again while this spec is shown.', readOld: 'What follows dates from the last read.', gone: 'This spec is no longer in the list.',
+        broken: {
+          title: 'Ledge can’t read this spec.', line: (line: number, what: string) => `Line ${line}: ${what}`, again: 'It is read again as soon as the file changes.',
+          why: { too_large: 'The file is too big or too complex.', no_access: 'Ledge isn’t allowed to open this file.', not_a_rig_spec: 'The file describes no team.' } as Record<string, string>
+        },
+        stopped: 'OpenRig is stopped: whether this rig runs isn’t known, and nothing can be launched.',
+        absent: 'OpenRig isn’t installed on this machine: nothing can be launched there.',
+        gaps: (n: number) => pluralEn(n, '1 difference with what runs.', `${n} differences with what runs.`),
+        gap: {
+          model: (who: string) => `${who} has another model`, access: (who: string) => `${who} has another access`, wider: (who: string) => `${who} has a wider access`,
+          missing: (who: string) => `${who} is missing`, extra: (seat: string) => `${seat} is one too many`
+        },
+        runsOn: (model: string) => `runs on ${model}`, runsIn: (access: string) => `runs in ${access}`, notRunning: 'missing from the running team',
+        nextResume: 'at its next resume', defaultAccess: 'default access', join: '; ', unknownOrigin: (rig: string) => `Ledge doesn’t know which file the team ${rig} comes from. It is compared to `,
+        otherFile: (rig: string) => `A team ${rig} is running, but it comes from another file: `, noAccess: 'Ledge couldn’t read the team’s access: it isn’t compared.',
+        members: (n: number) => pluralEn(n, '1 member', `${n} members`), noMember: 'This spec describes no member.', role: 'Role', model: 'Model', access: 'Access', byDefault: 'default',
+        check: {
+          run: 'Check', again: 'Check again', running: 'Checking…',
+          ready: 'Ready to launch.', at: (when: string) => `Checked ${when}.`, refused: 'OpenRig refuses this spec.', errors: (n: number) => pluralEn(n, '1 error.', `${n} errors.`),
+          stale: 'To check again.', staleText: (when: string) => `The file has changed since the check made ${when}.`, never: 'Not checked yet.', failed: 'The check didn’t complete.', off: 'OpenRig must run to check it.',
+          title: 'Checks', valid: 'Valid spec', stages: { resolve_spec: 'Spec read by OpenRig', preflight: 'Checks before launch', resolve_packages: 'Packages found', verify_runtimes: 'The agents’ tools', probe_requirements: 'Required programs', build_install_plan: 'Install plan' } as Record<string, string>,
+          ok: 'passed', bad: 'failed', info: 'to know',
+          what: 'What would be launched', seats: 'Seats', groups: 'Groups', folder: 'Folder', know: 'To know', runs: 'this rig is already running',
+          folders: (n: number) => `its members have ${n} different folders: a launch from Ledge puts them all in this one`,
+          why: { failed: 'OpenRig gave no readable answer.', timeout: 'OpenRig didn’t answer in time.', spec_not_found: 'This spec is no longer in the list.', unknown_spec: 'This spec is no longer in the list.', spec_changed: 'The file changed in the meantime.', cwd_missing: 'The team’s folder doesn’t exist on this machine.', bad_name: 'Its name can’t be a team’s.' } as Record<string, string>
+        }
+      },
       infra: {
         journal: {
           title: 'Log', tabs: 'What to read', openrig: 'OpenRig', commands: 'Ledge’s commands', refresh: 'Refresh',

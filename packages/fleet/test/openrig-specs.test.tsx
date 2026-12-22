@@ -8,7 +8,7 @@ import type { DaemonClient, DaemonStatus } from '../src/client';
 import { createFleetClient } from '../src/fleet';
 import { LOCAL_MACHINE } from '../src/machines';
 import { fakeSession } from './mockDaemon';
-import { OPENRIG_SPEC_WAIT_MS, readOpenRigSpec, useOpenRigSpecs } from '../src/openrigSpecs';
+import { OPENRIG_SPEC_CHECK_WAIT_MS, OPENRIG_SPEC_WAIT_MS, readOpenRigSpec, setOpenRigSpecSearch, useOpenRigSpecs, validateOpenRigSpec } from '../src/openrigSpecs';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -171,6 +171,53 @@ describe('#164 readOpenRigSpec', () => {
     const read = readOpenRigSpec(p.client, 'local', id);
     p.set('unreachable');
     expect(await read).toMatchObject({ error: 'offline' });
+    expect(p.listeners.size).toBe(0);
+  });
+});
+
+describe('#164 validateOpenRigSpec', () => {
+  const check = { kind: 'validate' as const, at: 1, ok: false, stages: [], errors: ['pods: required'], warnings: [] };
+  it('gives what OpenRig said of the spec of the machine asked', async () => {
+    const { client, local, server } = setup();
+    const read = validateOpenRigSpec(client, 'server', id), ask = server.sent.at(-1);
+    expect(ask).toMatchObject({ type: 'openrig.specValidate', id });
+    local.emit({ type: 'openrig.specValidated', requestId: rid(ask), check: { ...check, ok: true } }); // not the machine asked
+    server.emit({ type: 'openrig.specValidated', requestId: rid(ask), check });
+    expect(await read).toMatchObject({ machineId: 'server', check });
+  });
+  it('an older daemon is outdated', async () => {
+    const { client } = setup({ local: true, server: false });
+    expect(await validateOpenRigSpec(client, 'server', id)).toMatchObject({ error: 'outdated' });
+  });
+  it('without an answer it carries an error and no check: nothing is known of the spec', async () => {
+    vi.useFakeTimers();
+    const { client } = setup();
+    const read = validateOpenRigSpec(client, 'local', id);
+    vi.advanceTimersByTime(OPENRIG_SPEC_CHECK_WAIT_MS);
+    const said = await read;
+    expect(said).toMatchObject({ error: 'timeout' });
+    expect(said.check).toBeUndefined();
+    const p = peer();
+    expect(await validateOpenRigSpec(p.client, 'local', id)).toMatchObject({ error: 'offline' });
+    expect(p.sent).toEqual([]);
+  });
+});
+
+describe('#164 setOpenRigSpecSearch', () => {
+  it('sends the choice to its machine and gives what it kept', async () => {
+    const { client, server } = setup();
+    const set = setOpenRigSpecSearch(client, 'server', false), ask = server.sent.at(-1);
+    expect(ask).toMatchObject({ type: 'openrig.specSearch', on: false });
+    server.emit({ type: 'openrig.specSearched', requestId: rid(ask), ok: true, searchRepos: false });
+    expect(await set).toMatchObject({ ok: true, searchRepos: false });
+  });
+  it('is offline when nothing was sent, uncertain when the connection drops after', async () => {
+    const p = peer();
+    expect(await setOpenRigSpecSearch(p.client, 'local', true)).toMatchObject({ ok: false, error: 'offline' });
+    p.set('open');
+    const set = setOpenRigSpecSearch(p.client, 'local', true);
+    p.set('unreachable');
+    expect(await set).toMatchObject({ ok: false, error: 'uncertain' });
     expect(p.listeners.size).toBe(0);
   });
 });

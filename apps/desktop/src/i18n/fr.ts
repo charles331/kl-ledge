@@ -1957,6 +1957,49 @@ export const fr = {
         incomplete: 'Bascule incomplète : le kernel tourne encore alors que le coordinateur reçoit les demandes.',
         seat: 'Ledge', seatRole: 'coordinateur'
       },
+      /** #164: « Spécifications » (docs/mockups/ledge-openrig-screens-complete.html, screen `spec`). */
+      specs: {
+        title: 'Spécifications', list: 'Specs', loading: 'Lecture des specs…', retry: 'Réessayer', start: 'Démarrer OpenRig',
+        groups: { repo: 'Dans tes dépôts', user: 'À toi', ledge: 'De Ledge', builtin: 'Livrées avec OpenRig', agent: 'Agents' } as Record<'repo' | 'user' | 'ledge' | 'builtin' | 'agent', string>,
+        kinds: { rig: 'rig', coordinator: 'coordinateur', agent: 'agent' }, unreadable: 'illisible', running: 'en marche',
+        unread: (projects: string) => `N’a pas répondu à temps : ${projects}.`,
+        libraryStopped: 'Les autres specs viennent de la bibliothèque d’OpenRig, illisible tant qu’il est arrêté.',
+        libraryAbsent: 'Les autres specs viennent de la bibliothèque d’OpenRig, qui n’est pas installé sur cette machine.',
+        libraryFailed: 'Ledge n’a pas pu lire toute la bibliothèque d’OpenRig : il peut en manquer ici.',
+        /** Text and code alternating (odd parts are code). */
+        noRepo: ['Aucun ', 'openrig/*.yaml', ' dans les dossiers de tes projets.'] as readonly string[], searchOff: 'Ledge ne cherche pas dans les dossiers de tes projets.',
+        emptyTitle: 'Aucune spec sur cette machine', nothingTitle: 'Aucune spec à montrer pour l’instant', emptyText: 'Une spec dit quels agents forment une équipe. Elle apparaît ici dès qu’un fichier existe.',
+        offlineText: 'Les specs affichées datent de la dernière lecture.', offlineUnread: 'Ses specs reviennent avec la connexion.',
+        failedTitle: (machine: string) => `Ledge n’a pas pu lire les specs de ${machine}.`, outdatedText: 'pour montrer les specs. Mets-le à jour pour les voir.',
+        source: { repo: (project: string, file: string) => (project ? `dépôt ${project} · ${file}` : file), builtin: 'livrée avec OpenRig · lecture seule', ledge: 'coordinateur de Ledge · lecture seule', agent: (path: string) => `agent · ${path}` },
+        tabsLabel: 'Ce que montre la spec', tabs: { composition: 'Composition', yaml: 'YAML', roles: 'Rôles', check: 'Vérifier' } as Record<'composition' | 'yaml' | 'roles' | 'check', string>,
+        reading: 'Lecture…', readFailed: 'Lecture impossible.', readAgain: 'Ledge réessaie tant que cette spec est affichée.', readOld: 'Ce qui suit date de la dernière lecture.', gone: 'Cette spec n’est plus dans la liste.',
+        broken: {
+          title: 'Ledge ne peut pas lire cette spec.', line: (line: number, what: string) => `Ligne ${line} : ${what}`, again: 'Elle se relit dès que le fichier change.',
+          why: { too_large: 'Le fichier est trop gros ou trop complexe.', no_access: 'Ledge n’a pas le droit d’ouvrir ce fichier.', not_a_rig_spec: 'Le fichier ne décrit aucune équipe.' } as Record<string, string>
+        },
+        stopped: 'OpenRig est arrêté : on ne sait pas si ce rig tourne, et rien ne peut être lancé.',
+        absent: 'OpenRig n’est pas installé sur cette machine : rien ne peut y être lancé.',
+        gaps: (n: number) => plural(n, '1 écart avec ce qui tourne.', `${n} écarts avec ce qui tourne.`),
+        gap: {
+          model: (who: string) => `${who} a un autre modèle`, access: (who: string) => `${who} a un autre accès`, wider: (who: string) => `${who} a un accès plus large`,
+          missing: (who: string) => `${who} est absent`, extra: (seat: string) => `${seat} est en trop`
+        },
+        runsOn: (model: string) => `tourne sur ${model}`, runsIn: (access: string) => `tourne en ${access}`, notRunning: 'absent de l’équipe qui tourne',
+        nextResume: 'à sa prochaine reprise', defaultAccess: 'accès par défaut', join: ' ; ', unknownOrigin: (rig: string) => `Ledge ne sait pas de quel fichier vient l’équipe ${rig}. Elle est comparée à `,
+        otherFile: (rig: string) => `Une équipe ${rig} tourne, mais elle vient d’un autre fichier : `, noAccess: 'Ledge n’a pas pu lire les accès de l’équipe : ils ne sont pas comparés.',
+        members: (n: number) => plural(n, '1 membre', `${n} membres`), noMember: 'Cette spec ne décrit aucun membre.', role: 'Rôle', model: 'Modèle', access: 'Accès', byDefault: 'par défaut',
+        check: {
+          run: 'Vérifier', again: 'Revérifier', running: 'Vérification en cours…',
+          ready: 'Prête à lancer.', at: (when: string) => `Vérifiée ${when}.`, refused: 'OpenRig refuse cette spec.', errors: (n: number) => plural(n, '1 erreur.', `${n} erreurs.`),
+          stale: 'À revérifier.', staleText: (when: string) => `Le fichier a changé depuis la vérification faite ${when}.`, never: 'Pas encore vérifiée.', failed: 'La vérification n’a pas abouti.', off: 'OpenRig doit tourner pour la vérifier.',
+          title: 'Contrôles', valid: 'Spec valide', stages: { resolve_spec: 'Spec lue par OpenRig', preflight: 'Contrôles avant lancement', resolve_packages: 'Paquets trouvés', verify_runtimes: 'Outils des agents', probe_requirements: 'Programmes requis', build_install_plan: 'Plan d’installation' } as Record<string, string>,
+          ok: 'réussi', bad: 'échoué', info: 'à savoir',
+          what: 'Ce qui serait lancé', seats: 'Sièges', groups: 'Groupes', folder: 'Dossier', know: 'À savoir', runs: 'ce rig tourne déjà',
+          folders: (n: number) => `ses membres ont ${n} dossiers différents : un lancement depuis Ledge les met tous dans celui-ci`,
+          why: { failed: 'OpenRig n’a pas donné de réponse lisible.', timeout: 'OpenRig n’a pas répondu à temps.', spec_not_found: 'Cette spec n’est plus dans la liste.', unknown_spec: 'Cette spec n’est plus dans la liste.', spec_changed: 'Le fichier a changé entre-temps.', cwd_missing: 'Le dossier de l’équipe n’existe pas sur cette machine.', bad_name: 'Son nom ne peut pas être celui d’une équipe.' } as Record<string, string>
+        }
+      },
       /** #164: « Infrastructure » (docs/mockups/ledge-openrig-screens-complete.html, screen `infra`). */
       infra: {
         journal: {
