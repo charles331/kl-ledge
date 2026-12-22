@@ -554,6 +554,27 @@ describe('journal', () => {
     expect(b.heard).toHaveBeenCalledWith('w');
     b.off();
   });
+  it('closes when its tab goes to the back: the keys are the window’s again and the focus stays where it was put', async () => {
+    const m = calm();
+    await userEvent.click(btn('Journal'));
+    const front = document.body.appendChild(document.createElement('textarea'));
+    front.focus();
+    m.again({ visible: false });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(front);
+    const b = behind();
+    expect(fireEvent.keyDown(document.body, { key: 'w', ctrlKey: true })).toBe(true);
+    expect(b.heard).toHaveBeenCalledWith('w');
+    b.off(); front.remove();
+    m.again({ visible: true });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('stays while the window is only hidden or minimised', async () => {
+    calm();
+    await userEvent.click(btn('Copier le rapport'));
+    act(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+    expect(dialog()).toBeInTheDocument();
+  });
   it('in a detached window, the focus comes back to its button and the copy goes to that window’s clipboard', async () => {
     const frame = document.body.appendChild(document.createElement('iframe')), doc = frame.contentDocument!;
     const m = mount({ container: doc.body.appendChild(doc.createElement('div')) });

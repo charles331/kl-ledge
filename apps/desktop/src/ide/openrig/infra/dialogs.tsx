@@ -13,9 +13,16 @@ import '../../../styles/openrig-roles.css';
 
 /** « Journal » and « Copier le rapport » (#164; docs/mockups/ledge-openrig-screens-complete.html `infra-journal`, `infra-rapport`). */
 
+/** Where a dialog opens. */
+interface Frame {
+  /** The document it opens in (a detached window has its own). */ doc: Document;
+  /** Its screen is no longer on show: closing leaves the focus to what came in front. */ keepFocus(): boolean;
+}
+
 /** The dialog with its keys kept to itself: Escape closes it, Tab stays in it, and no key reaches the window's shortcuts, which do
- *  not know this dialog and would act on the page behind. `doc` is the document it opens in (a detached window has its own). */
-function Dialog({ title, doc, onClose, children }: { title: string; doc: Document; onClose(): void; children: ReactNode }): JSX.Element {
+ *  not know this dialog and would act on the page behind. A key stops at the window, before React hands it down: an `onKeyDown`
+ *  inside the dialog never runs (nothing needs one). */
+function Dialog({ title, doc, keepFocus, onClose, children }: Frame & { title: string; onClose(): void; children: ReactNode }): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
@@ -32,7 +39,7 @@ function Dialog({ title, doc, onClose, children }: { title: string; doc: Documen
     view.addEventListener('keydown', onKey, true);
     return () => view.removeEventListener('keydown', onKey, true);
   }, [doc]);
-  return <div ref={root}><Modal title={title} doc={doc} onClose={onClose} wide className="inf-dialog">{children}</Modal></div>;
+  return <div ref={root}><Modal title={title} doc={doc} keepFocus={keepFocus} onClose={onClose} wide className="inf-dialog">{children}</Modal></div>;
 }
 
 /** « Copier »: `text()` is what the dialog shows, read at the click; a new `shown` offers the copy again. */
@@ -47,12 +54,12 @@ function Copy({ shown, text, primary = false, onRefused }: { shown: unknown; tex
   return <Button variant={primary ? 'primary' : undefined} disabled={shown === null} onClick={e => void copy(e.currentTarget.ownerDocument.defaultView!)}>{copied && copied.shown === shown ? c.copied : c.copy}</Button>;
 }
 
-export function ReportDialog({ text, doc, onClose }: { text: string; doc: Document; onClose(): void }): JSX.Element {
+export function ReportDialog({ text, doc, keepFocus, onClose }: Frame & { text: string; onClose(): void }): JSX.Element {
   const { t } = useI18n();
   const c = t.ide.openrigPage.infra;
   const [refused, setRefused] = useState(false);
   return (
-    <Dialog title={c.report.title} doc={doc} onClose={onClose}>
+    <Dialog title={c.report.title} doc={doc} keepFocus={keepFocus} onClose={onClose}>
       <div className="inf-dlg">
         <pre className="inf-code" tabIndex={0}>{text}</pre>
         <p>{c.report.note}</p>
@@ -63,8 +70,8 @@ export function ReportDialog({ text, doc, onClose }: { text: string; doc: Docume
   );
 }
 
-export function LogDialog({ client, machine, label, output, doc, onClose }: {
-  client: DaemonClient; machine: string; label: string; doc: Document;
+export function LogDialog({ client, machine, label, output, doc, keepFocus, onClose }: Frame & {
+  client: DaemonClient; machine: string; label: string;
   /** The commands this Ledge ran, on any machine. */ output: readonly RigOutputEntry[];
   onClose(): void;
 }): JSX.Element {
@@ -96,7 +103,7 @@ export function LogDialog({ client, machine, label, output, doc, onClose }: {
   const shown = tab === 'openrig' ? text : commands.length > 0 ? commands[commands.length - 1]! : null;
   const choose = (to: typeof tab) => { setTab(to); setRefused(false); };
   return (
-    <Dialog title={j.title} doc={doc} onClose={onClose}>
+    <Dialog title={j.title} doc={doc} keepFocus={keepFocus} onClose={onClose}>
       <div className="inf-dlg">
         <Seg label={j.tabs} value={tab} options={[{ value: 'openrig', label: j.openrig }, { value: 'commands', label: j.commands }]} onChange={choose} />
         {tab === 'commands' ? <div ref={commandsBox} className="inf-commands"><OutputView entries={commands} /></div>

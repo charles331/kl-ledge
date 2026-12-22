@@ -101,7 +101,13 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
   const kept = useLastState(client, machine, view.state);
   // A dialog is about the machine it was opened on: a change of machine closes it.
   const [opened, setDialog] = useState<{ kind: 'log' | 'report'; machine: string; doc: Document } | null>(null);
-  const dialog = opened?.machine === machine ? opened : null;
+  // Nor does one outlive its tab leaving the front: unseen, it would keep the window's keys. A window hidden or minimised is not that.
+  const inFront = useTabPlace()?.visible !== false;
+  const front = useRef(inFront);
+  front.current = inFront;
+  const keepFocus = useCallback(() => !front.current, []);
+  const dialog = inFront && opened?.machine === machine ? opened : null;
+  useEffect(() => { if (!inFront) setDialog(null); }, [inFront]);
   useEffect(() => { setDetail(false); setDialog(null); }, [machine]);
 
   // OpenRig started or stopped: read again now rather than at the next tick.
@@ -180,8 +186,8 @@ export function Infrastructure({ client, machines, machine, view, conf, board, p
         </>}
       </div>
       <section className="ide-orp-body s-infrastructure" role="region" aria-label={page.sections.infrastructure}>{body()}</section>
-      {shown && dialog?.kind === 'log' && <LogDialog doc={dialog.doc} client={client} machine={machine} label={label} output={output} onClose={() => setDialog(null)} />}
-      {shown && dialog?.kind === 'report' && <ReportDialog doc={dialog.doc} text={reportText({ ...input, ledge: shown.version ?? '' }, { ...c.report.lines, when })} onClose={() => setDialog(null)} />}
+      {shown && dialog?.kind === 'log' && <LogDialog doc={dialog.doc} keepFocus={keepFocus} client={client} machine={machine} label={label} output={output} onClose={() => setDialog(null)} />}
+      {shown && dialog?.kind === 'report' && <ReportDialog doc={dialog.doc} keepFocus={keepFocus} text={reportText({ ...input, ledge: shown.version ?? '' }, { ...c.report.lines, when })} onClose={() => setDialog(null)} />}
     </>
   );
 }
