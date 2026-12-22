@@ -434,6 +434,48 @@ describe('after its review', () => {
     });
   });
 
+  describe('a restart’s kept result', () => {
+    const gone = () => { const d = dev(); d.seats[3] = { ...d.seats[3]!, stopped: true, status: 'exited' }; return map({ teams: [ledge(), d], tasks: [] }); };
+    const up = () => map({ teams: [ledge(), dev()], tasks: [] });
+    const NEW = 'back est reparti sur une nouvelle conversation.';
+    const restarted = async () => {
+      const { f } = await mount({ sessions: [], map: gone() });
+      const next = async (m: OpenRigMap) => { act(() => { vi.advanceTimersByTime(SCREEN_POLL_MS); }); await f.map({ map: { ...m, at: Date.now() } }); };
+      await click(/^back, Arrêté/); await click('Redémarrer ce siège');
+      return { f, next, requestId: f.last('openrig.seatAsk')!.requestId };
+    };
+    it('goes when the agent ran and is off again: it can be restarted', async () => {
+      const { f, next } = await restarted();
+      await f.answer({ ok: true, conversation: 'new', stopped: false });
+      // This map may have been read before it started.
+      await f.map({ map: gone() }); expect(within(panel()).getByText(NEW)).toBeTruthy();
+      await next(up()); expect(within(panel()).getByText(NEW)).toBeTruthy();
+      await next(gone());
+      expect(within(panel()).queryByText(NEW)).toBeNull();
+      expect(within(panel()).getByRole('button', { name: 'Redémarrer ce siège' })).toBeTruthy();
+    });
+    it('goes with the next gesture on that seat', async () => {
+      const { f } = await restarted();
+      await f.answer({ ok: true, conversation: 'new', stopped: false });
+      await f.map({ map: up() });
+      await click('Écrire');
+      fireEvent.change(within(panel()).getByRole('textbox', { name: /Message à back/ }), { target: { value: 'Bonjour' } });
+      await click('Envoyer');
+      await f.answer({ ok: true });
+      expect(within(panel()).queryByText(NEW)).toBeNull();
+    });
+    it.each([[9, true], [11, false]])('nobody saw it for %i minutes', async (minutes, there) => {
+      const { f, next, requestId } = await restarted();
+      await click(/^ux,/);
+      await f.emit({ type: 'openrig.seatAnswer', requestId, machineId: 'local', answer: { ok: true, conversation: 'new', stopped: false } });
+      await f.map({ map: up() });
+      act(() => { vi.advanceTimersByTime(minutes * MIN - SCREEN_POLL_MS); });
+      await next(up());
+      await click(/^back,/);
+      expect(within(panel()).queryByText(NEW) !== null).toBe(there);
+    });
+  });
+
   it('« T’attend » is for the agent that is held; one that asked and goes on, or let go, is said so', async () => {
     const { container } = await mount();
     // It asked which team to take, and works.
@@ -470,8 +512,12 @@ describe('after its review', () => {
     expect(within(panel()).getByText('lead attend quelqu’un dans son terminal.')).toBeTruthy();
   });
 
-  it.each([['stopped', 'OpenRig est arrêté sur Laptop.'], ['unknown', 'OpenRig ne répond pas sur Laptop.']])('an older Ledge whose OpenRig is %s: no map as if it ran', async (daemon, said) => {
-    const { container } = await mount({ error: 'outdated', state: state({ daemon: { state: daemon } } as Partial<OpenRigState>) });
+  it.each([
+    [{ state: 'stopped' }, 'OpenRig est arrêté sur Laptop.'], [{ state: 'unknown' }, 'OpenRig ne répond pas sur Laptop.'],
+    // Its process runs and does not answer: no port, and no rig to show.
+    [{ state: 'running', reachable: false }, 'OpenRig ne répond pas sur Laptop.']
+  ])('an older Ledge whose OpenRig is %o: no map as if it ran', async (daemon, said) => {
+    const { container } = await mount({ error: 'outdated', state: state({ daemon, ...('reachable' in daemon ? { rigs: [] } : {}) } as Partial<OpenRigState>) });
     expect(screen.getByText(said)).toBeTruthy();
     expect(container.querySelector('.topo-map')).toBeNull();
     expect(screen.queryByText('Aucune équipe pour l’instant')).toBeNull();
@@ -488,12 +534,21 @@ describe('after its review', () => {
 
   it('two teams of one name are two frames, each with its own agents', async () => {
     const other = team(DEV, [seat('old.one', DEV, { stopped: true, status: 'exited' })], { status: 'stopped' });
-    await mount({ sessions: [], map: map({ teams: [ledge(), dev(), other], tasks: [] }) });
+    const rigs = state().rigs;
+    await mount({ sessions: [], map: map({ teams: [ledge(), dev(), other], tasks: [] }), state: state({ rigs: [...rigs, { ...rigs.find(r => r.name === DEV)!, id: 'old', status: 'stopped', snapshot: '09:10', specPath: undefined }] } as Partial<OpenRigState>) });
     const [first, second] = screen.getAllByRole('button', { name: /^ledge-dev,/ });
     expect(first!.textContent).toBe('ledge-dev5 sièges'); expect(second!.textContent).toBe('ledge-devarrêté');
     fireEvent.click(second!);
     expect(second!.getAttribute('aria-pressed')).toBe('true'); expect(first!.getAttribute('aria-pressed')).toBe('false');
     expect(within(panel()).getByText('Laptop · 1 siège · arrêté')).toBeTruthy();
+    // Its own facts, and no start: OpenRig would be given a name that two rigs have.
+    expect(facts()).toMatchObject({ Snapshot: '09:10' }); expect(facts()).not.toHaveProperty('Spec');
+    expect((within(panel()).getByRole('button', { name: 'Démarrer' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(panel()).getByText('Deux rigs portent ce nom : OpenRig ne saurait pas lequel démarrer.')).toBeTruthy();
+    await click(/^one, Arrêté/);
+    expect((within(panel()).getByRole('button', { name: 'Démarrer son rig…' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(first!);
+    expect(facts()).toMatchObject({ Spec: 'openrig/rig.yaml', Snapshot: '13:40' });
   });
 
   it('a name cut on the map is whole in its title', async () => {

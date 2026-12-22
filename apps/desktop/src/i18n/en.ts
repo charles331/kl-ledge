@@ -1927,6 +1927,7 @@ export const en: Messages = {
         waitsSince: (d) => `Has waited for you for ${d}`, reply: 'Reply in its thread',
         letGo: (d) => `Let go for ${d}`, letGoText: 'It holds an open task but no longer does anything. Waking it sends its task again.', wake: 'Wake', woken: 'Wake sent.', rowMoved: 'Its task was closed or changed hands meanwhile: nothing was sent.',
         waiting: (n) => `${n} ${n === 1 ? 'waits' : 'wait'} for you`, letGoCount: (n) => `${n} let go`,
+        sameName: 'Two rigs have this name: OpenRig could not tell which one to start.',
         onHold: 'On hold', onHoldUntil: (time) => `On hold until ${time}`, onHoldUntilDay: (day, time) => `On hold until ${day} at ${time}`,
         inBackground: 'Available, a command is running', subagents: 'Available, subagents are working', since: (d) => `, for ${d}.`,
         kernelHolds: 'The kernel holds the coordinator’s place', kernelText: 'Ledge can replace it with a single agent.', replaceKernel: 'Replace the kernel…', kernelRig: 'kernel rig',

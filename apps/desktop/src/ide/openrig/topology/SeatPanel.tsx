@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type JSX, type ReactNode } from 'react';
 import { sendUnblock } from '@ledge/fleet/openrigBoard';
 import { askSeat } from '@ledge/fleet/openrigSeat';
 import type { MapTask } from '@ledge/protocol';
@@ -48,7 +48,7 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
   }, [client, machine, seat.seat, asks]);
 
   const topo: TopoSeat = { seat: seat.seat, name, runtime: seat.runtime, model: seat.model ?? null, ...(adopted !== undefined ? { adopted } : {}), held: seat.tasks.map(x => ({ id: x.id, title: x.title })) };
-  const props = (doc?: Document): SeatProps => ({ client, machine, label: p.label, seat: topo, ...(doc ? { doc } : {}), onClose: () => setWriting(false), onDone: p.reload, onTerminal: () => onTerminal(seat.seat) });
+  const props = (doc?: Document): SeatProps => ({ client, machine, label: p.label, seat: topo, ...(doc ? { doc } : {}), onClose: () => setWriting(false), onDone: () => { restarts.forget(seat.seat); p.reload(); }, onTerminal: () => onTerminal(seat.seat) });
   const doWake = async (task: MapTask) => {
     setWake({ task: task.id, busy: true });
     const r = await sendUnblock(client, machine, { qitemId: task.id, gesture: 'wake', seat: seat.seat });
@@ -57,8 +57,8 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
   };
 
   const restart = restarts.of(topo);
-  const { seen } = restarts;
-  useEffect(() => () => seen(seat.seat), [seen, seat.seat]);
+  const { watch } = restarts;
+  useLayoutEffect(() => watch(seat.seat), [watch, seat.seat]);
 
   const box = (tone: string, title: string, text: ReactNode, action?: ReactNode) => <div className={`topo-box ${tone}`}><b>{title}</b>{text && <span>{text}</span>}{action}</div>;
   const about = (): ReactNode => {
@@ -99,7 +99,7 @@ export function SeatPanel({ p, seat, restarts, onWindow, onTerminal, onRequest }
   const gesture = (kind: SeatWindow, text: string, note: string, refused = false) => (
     <button type="button" className="topo-it" disabled={!p.live || refused} onClick={e => onWindow(kind, topo, e.currentTarget.ownerDocument)}>{text}<small>{note}</small></button>
   );
-  const team = p.scene.teams.find(x => x.rig === seat.rig);
+  const team = p.scene.teams.find(x => x.id === seat.team);
   return (
     <>
       <div className="topo-head"><div className="topo-name"><Dot act={act} /><h4>{name}</h4><Pill>{runtimeName(seat.runtime)}</Pill></div><p className="mono">{co?.kernel ? c.kernelRig : seat.seat}</p></div>

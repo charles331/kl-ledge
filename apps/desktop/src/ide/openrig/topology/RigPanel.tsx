@@ -13,6 +13,9 @@ import { Facts, type PanelProps } from './words';
 
 const targetOf = (rig: string): PowerTarget => (rig === KERNEL_RIG ? { kind: 'kernel' } : { kind: 'rig', name: rig });
 
+/** The teams of that name: a stopped rig may have left its name to another. */
+const twinsOf = (p: PanelProps, rig: string): SceneTeam[] => p.scene.teams.filter(x => x.rig === rig);
+
 /** The power of a team: its buttons, then the question they ask, what runs, or why it failed. `labels` names the ones offered. */
 export function RigPower({ p, rig, labels }: { p: PanelProps; rig: string; labels: readonly (readonly ['start' | 'restart' | 'stop', string])[] }): JSX.Element {
   const { t } = useI18n();
@@ -24,13 +27,16 @@ export function RigPower({ p, rig, labels }: { p: PanelProps; rig: string; label
   const mine = view.pending && isAbout(view.pending, target) ? view.pending : null;
   const asked = conf.confirm && isAbout(conf.confirm, target) ? conf.confirm : null;
   const failed = !mine && view.last && !view.last.ok && conf.lastAction && isAbout(conf.lastAction, target) ? view.last.error ?? '' : null;
-  const running = t.ide.openrigPage.topology.seat.running;
+  const c = t.ide.openrigPage.topology, running = c.seat.running;
+  // OpenRig starts a rig by its name.
+  const twins = twinsOf(p, rig).length > 1, starts = labels.some(([verb]) => verb !== 'stop');
   return (
     <div ref={root} className="topo-power">
       {!asked && <div className="topo-row">{labels.map(([verb, text]) => (
-        <button key={verb} type="button" data-verb={verb} className={`ide-orp-btn${verb === 'stop' ? ' topo-stop' : ''}`} disabled={!p.live || !view.state || view.pending !== null}
+        <button key={verb} type="button" data-verb={verb} className={`ide-orp-btn${verb === 'stop' ? ' topo-stop' : ''}`} disabled={!p.live || !view.state || view.pending !== null || (twins && verb !== 'stop')}
           onClick={e => conf.ask(prefAction(target, verb, p.prefs), e.currentTarget, () => root.current?.querySelector<HTMLElement>(`[data-verb=${verb}]`))}>{text}</button>
       ))}</div>}
+      {twins && starts && <p className="topo-warn">{c.sameName}</p>}
       {asked && view.state && <RigConfirm action={asked} state={view.state} sessions={p.sessions} machine={p.machine} label={p.label} onConfirm={() => conf.run(asked)} onCancel={conf.close} />}
       {mine && <p className="topo-mut" role="status">{mine.kind.endsWith('.stop') ? running.stop : mine.kind.endsWith('.start') ? t.openrig.rigStatus('starting') : running.launch}</p>}
       {failed !== null && <p className="topo-bad" role="alert">{rigErrorText(t, failed)}</p>}
@@ -51,8 +57,11 @@ export function RigPanel({ p, team }: { p: PanelProps; team: SceneTeam }): JSX.E
   const { t } = useI18n();
   const page = t.ide.openrigPage, c = page.topology;
   const kernel = team.rig === KERNEL_RIG;
-  const perm = usePermissions(p.client, p.machine, p.live && !kernel ? team.rig : null);
-  const rig = p.view.state?.rigs.find(r => r.name === team.rig);
+  const twins = twinsOf(p, team.rig);
+  // Read by name too: they could be the other's.
+  const perm = usePermissions(p.client, p.machine, p.live && !kernel && twins.length < 2 ? team.rig : null);
+  // The map lists the rigs in the order of OpenRig's state.
+  const rig = p.view.state?.rigs.filter(r => r.name === team.rig)[twins.findIndex(x => x.id === team.id)];
   const tasks = team.seats.flatMap(s => s.tasks);
   return (
     <>

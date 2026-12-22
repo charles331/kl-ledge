@@ -104,8 +104,9 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   const mine = asking === null && kept?.machine === machine ? kept : null;
   const said = shown && !shown.ready ? 'offline' : mine ? mine.error : read.error, last = mine ? mine.map : read.map;
   const { state } = view;
-  // A Ledge too old for the map still says whether its OpenRig runs: its team list is of now only then.
-  const down = said === 'outdated' && state?.installed === true && state.daemon.state !== 'running';
+  // A Ledge too old for the map still says whether its OpenRig runs: its team list is of now only then. Running without a
+  // port, it does not answer.
+  const down = said === 'outdated' && state?.installed === true && (state.daemon.state !== 'running' || !state.daemon.port);
   const error = !down ? said : daemonDown(state.daemon.state) ? 'stopped' : 'unreachable';
   const map = useMemo(() => (down ? null : error === 'outdated' ? state && mapOfState(state) : last && error === 'stopped' ? { ...last, stale: true as const } : last), [down, error, state, last]);
   const away = error === 'offline' || error === 'unreachable', known = said !== 'outdated';
@@ -161,7 +162,7 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
     setByKey(n => (e.detail === 0 && !again ? n + 1 : 0));
   };
 
-  const restarts = useRestarts(client, machine, label, read.reload);
+  const restarts = useRestarts(client, machine, label, scene, read.reload);
   const onTerminal = (seat: string) => {
     setWin(null);
     const session = sessionOfSeat(sessions, seat, machine);
@@ -200,7 +201,7 @@ export function Topology({ client, machines, machine, view, conf, board, prefs, 
   const dialog = (): ReactNode => {
     if (!win || !scene || win.machine !== machine || !inFront) return null;
     // Closed during a gesture, its answer is lost: the map says what came of it.
-    const props: SeatProps = { client, machine, label, seat: win.seat, doc: win.doc, onClose: () => { setWin(null); read.reload(); }, onDone: () => read.reload(), onTerminal: () => onTerminal(win.seat.seat) };
+    const props: SeatProps = { client, machine, label, seat: win.seat, doc: win.doc, onClose: () => { setWin(null); read.reload(); }, onDone: () => { restarts.forget(win.seat.seat); read.reload(); }, onTerminal: () => onTerminal(win.seat.seat) };
     const co = scene.coordinator;
     switch (win.kind) {
       case 'capture': return <CaptureDialog {...props} />;
