@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Page, WebSocketRoute } from '@playwright/test';
-import type { OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus } from '@ledge/protocol';
+import type { BoardCard, OpenRigBoardChanged, OpenRigCardDetail, RigGraph, RigRow, RigSeatPermission, RigSnapshot, BrowserLive, HumanAsk, HumanChannel, OpenRigAction, OpenRigAnswered, OpenRigDone, OpenRigState, RigSpec, RoleDetail, RoleSummary, ClientMessage, DaemonInfo, FoundRepo, IslandPrefs, Machines, ModelChoice, Projects, SlashCommand, Recent, Session, ThreadItem, Tool, UsageStateMessage, PullRequest, ForgeStatus, PrDetail, ForgeAction, FollowedSession, Task, Routine, RoutineRun, PeerStatus } from '@ledge/protocol';
 
 /** How long a launched session stays `starting` in the fake daemon before it is `working`. */
 /** A routine's key as the fake daemon gives it: a digest of what « Activer » applies, as the real `routineKey` (not its bytes). */
@@ -57,7 +57,10 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
   peer?: { name: string; hostname: string; machines?: PeerStatus[] };
   /** #162: the Missions board `openrig.board` answers (give `daemon.openrigBoard` too, or the fleet answers « outdated »), each card's
    *  detail by id, and how the gestures end: `openrig.request`, `.unblock`, `.note` and `.gate.setup` succeed unless `fails` names them. */
-  board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>; fails?: Partial<Record<'request' | 'unblock' | 'note' | 'gateSetup', string>> };
+  board?: { board: Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>; details?: Record<string, Omit<OpenRigCardDetail, 'type' | 'requestId' | 'machineId' | 'id'>>; fails?: Partial<Record<'request' | 'unblock' | 'note' | 'gateSetup', string>>;
+    /** The archive (give `daemon.openrigArchive` too): more ended cards. « Livré » and the archive split them, with the board's own
+     *  delivered cards, at the machine's delay (1 day; `openrig.archiveAfter` changes it, `refuseDelay` refuses it). */
+    archive?: { cards: BoardCard[]; missions?: Array<{ id: string; title: string }>; refuseDelay?: 'invalid' | 'not_saved' } };
   forge?: { prs: PullRequest[]; /** Issue #3: the account's own requests no session follows. */ mine?: PullRequest[]; forges?: ForgeStatus[]; followed?: FollowedSession[]; details?: Record<string, Omit<PrDetail, 'pr'>>; logs?: Record<string, string>; commands?: Partial<Record<ForgeAction['kind'], string>>; /** An action refused, by kind: its code and message. */ actFails?: Partial<Record<ForgeAction['kind'], { code?: string; message: string }>> } } = {}) {
   const threads = new Map(Object.entries(extras.threads ?? {}).map(([id, items]) => [id, [...items]]));
   const sessions = new Map(initial.map(s => [s.id, s]));
@@ -71,6 +74,8 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
   let socket: WebSocketRoute | null = null;
   let up = true;
   let launches = 0;
+  // The archive's delay, the machine's (1 day by default).
+  let archiveAfterMs = 24 * 3_600_000;
   const images = new Map<string, { mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string; preview: boolean }>(Object.entries(extras.images ?? {}).map(([id, i]) => [id, { ...i, preview: false }]));
   const browsers = new Map(Object.entries(extras.browsers ?? {}));
   await page.routeWebSocket(/127\.0\.0\.1:47831\/?$/, ws => {
@@ -159,7 +164,26 @@ export async function fakeDaemon(page: Page, initial: Session[], extras: { machi
       // #162: the Missions board and its gestures.
       if (extras.board) {
         const b = extras.board, end = (k: 'request' | 'unblock' | 'note' | 'gateSetup') => (b.fails?.[k] ? { ok: false, error: b.fails[k] } : { ok: true });
-        if (msg.type === 'openrig.board') ws.send(JSON.stringify({ type: 'openrig.boardChanged', requestId: msg.requestId, ...b.board }));
+        const arch = b.archive;
+        const ended = () => [...(b.board.cards as BoardCard[]).filter(c => c.column === 'delivered'), ...(arch?.cards ?? [])].sort((x, y) => Date.parse(y.since) - Date.parse(x.since));
+        const young = (c: BoardCard) => Date.now() - Date.parse(c.since) < archiveAfterMs;
+        const boardNow = () => (arch
+          ? { ...b.board, archiveAfterMs, missions: [...b.board.missions, ...(arch.missions ?? [])], cards: [...(b.board.cards as BoardCard[]).filter(c => c.column !== 'delivered'), ...ended().filter(young)] }
+          : b.board);
+        if (msg.type === 'openrig.board') ws.send(JSON.stringify({ type: 'openrig.boardChanged', requestId: msg.requestId, ...boardNow() }));
+        if (msg.type === 'openrig.archive' && arch) {
+          const old = ended().filter(c => !young(c)), from = msg.before ? Number(msg.before) : 0, limit = msg.limit ?? 50;
+          ws.send(JSON.stringify({ type: 'openrig.archived', requestId: msg.requestId, cards: old.slice(from, from + limit), missions: [...b.board.missions, ...(arch.missions ?? [])],
+            total: old.length, ...(from + limit < old.length ? { next: String(from + limit) } : {}) }));
+        }
+        if (msg.type === 'openrig.archiveAfter' && arch) {
+          if (arch.refuseDelay) ws.send(JSON.stringify({ type: 'openrig.archiveAfterSet', requestId: msg.requestId, ok: false, error: arch.refuseDelay }));
+          else {
+            archiveAfterMs = msg.ms;
+            ws.send(JSON.stringify({ type: 'openrig.archiveAfterSet', requestId: msg.requestId, ok: true, archiveAfterMs }));
+            ws.send(JSON.stringify({ type: 'openrig.boardChanged', ...boardNow() }));
+          }
+        }
         if (msg.type === 'openrig.card') ws.send(JSON.stringify({ type: 'openrig.cardDetail', requestId: msg.requestId, id: msg.id, thread: [], proofs: [], history: [], ...b.details?.[msg.id] }));
         if (msg.type === 'openrig.request') ws.send(JSON.stringify({ type: 'openrig.requested', requestId: msg.requestId, ...end('request'), qitemId: `qitem-ledge-req-${msg.id}` }));
         if (msg.type === 'openrig.unblock') ws.send(JSON.stringify({ type: 'openrig.unblocked', requestId: msg.requestId, ...end('unblock') }));

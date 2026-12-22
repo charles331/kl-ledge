@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
 import type { DaemonClient } from '@ledge/fleet';
-import type { OpenRigBoardState } from '@ledge/fleet/openrigBoard';
-import { COORDINATOR_SEAT, type BoardCard, type HumanAnswer, type HumanAsk, type OpenRigAnswered, type OpenRigState, type Session } from '@ledge/protocol';
+import { setArchiveAfter, useOpenRigArchive, type OpenRigBoardState } from '@ledge/fleet/openrigBoard';
+import { COORDINATOR_SEAT, type BoardCard, type BoardColumn, type HumanAnswer, type HumanAsk, type OpenRigAnswered, type OpenRigState, type Session } from '@ledge/protocol';
 import { useI18n } from '../../../i18n/lang';
 import type { NavAction } from '../../../nav/state';
 import { sessionOfSeat } from '../../../openrig/model';
+import { Archive } from './Archive';
 import { Card, useAge } from './Card';
 import { Drawer } from './Drawer';
 import { GateCard } from './GateCard';
-import { boardColumns, COLUMNS, lanesOf, seatName, urgencyFrom } from './model';
+import { boardColumns, lanesOf, lanesShown, seatName, shownColumns, urgencyFrom } from './model';
+import { hiddenOn, setHiddenOn } from './prefs';
 import { NewRequest } from './NewRequest';
 import '../../../styles/openrig-board.css';
 
@@ -25,10 +27,20 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const { t } = useI18n();
   const m = t.ide.openrigPage.missions;
   const age = useAge();
-  const [hide, setHide] = useState(false);
+  // « Masquer les livrées », remembered per machine (board-archive sheet §1).
+  const [hidden, setHidden] = useState(() => ({ machine, on: hiddenOn(machine) }));
+  const hide = hidden.machine === machine ? hidden.on : hiddenOn(machine);
+  const setHide = (on: boolean) => { setHidden({ machine, on }); setHiddenOn(machine, on); };
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  // The archive in place of the grid (board-archive sheet §2), read from the machine while it is open.
+  const [archiving, setArchiving] = useState(false);
+  const archive = useOpenRigArchive(client, machine, archiving);
+  // The delay just chosen, shown until the daemon answers; its pushed board then carries it.
+  const [choosing, setChoosing] = useState<number | null>(null);
+  // The daemon refused or could not keep the last delay: « Délai non enregistré. » until the next choice (sheet, 2026-12-22).
+  const [notSaved, setNotSaved] = useState(false);
   // The « il y a N s » of the last event, kept current.
   const [, tick] = useState(0);
   useEffect(() => { const id = setInterval(() => tick(n => n + 1), 5000); return () => clearInterval(id); }, []);
@@ -36,7 +48,28 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
 
   const read = board.read;
   const missions = useMemo(() => read?.missions ?? [], [read]);
-  const titleOf = (id: string | null): string => (id === null ? m.lane : missions.find(x => x.id === id)?.title ?? id);
+  const titleOf = (id: string | null): string => (id === null ? m.lane : missions.find(x => x.id === id)?.title ?? archive.missions.find(x => x.id === id)?.title ?? id);
+  // A new delay moves tasks between « Livré » and the archive: read the archive again.
+  const after = read?.archiveAfterMs;
+  const { reload } = archive;
+  useEffect(() => { if (archiving) reload(); }, [after]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A saved delay stays shown until the board the daemon pushes after it carries it.
+  useEffect(() => { if (choosing !== null && after === choosing) setChoosing(null); }, [after, choosing]);
+  const chooseDelay = (ms: number) => {
+    setChoosing(ms);
+    setNotSaved(false);
+    void setArchiveAfter(client, machine, ms).then(r => {
+      if (r.ok) return;
+      setChoosing(null);
+      if (r.error === 'invalid' || r.error === 'not_saved') setNotSaved(true);
+    }, () => setChoosing(null));
+  };
+  const toggleArchive = (on: boolean) => { setArchiving(on); setOpen(null); setNotSaved(false); };
+  const archived = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return archive.cards;
+    return archive.cards.filter(c => [c.title, c.holder?.seat ?? '', c.mission ? titleOf(c.mission) : '', c.waitsOn?.text ?? ''].some(s => s.toLowerCase().includes(q)));
+  }, [archive.cards, query]); // eslint-disable-line react-hooks/exhaustive-deps
   const cards = useMemo(() => {
     const all = read?.cards ?? [];
     const q = query.trim().toLowerCase();
@@ -44,12 +77,13 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
     return all.filter(c => [c.title, c.id, c.holder?.seat ?? '', c.mission ? titleOf(c.mission) : '', c.waitsOn?.text ?? ''].some(s => s.toLowerCase().includes(q)));
   }, [read, query]); // eslint-disable-line react-hooks/exhaustive-deps
   const urgency = useMemo(() => urgencyFrom(asks), [asks]);
-  const lanes = lanesOf(cards, missions);
+  const lanes = lanesShown(lanesOf(cards, missions), hide);
   const all = read?.cards ?? [];
-  const shown = open ? all.find(c => c.id === open) : undefined;
+  const shown = open ? all.find(c => c.id === open) ?? archive.cards.find(c => c.id === open) : undefined;
   const coordinator = read?.coordinator;
   const coordSession = coordinator ? sessionOfSeat(sessions, coordinator.seat, machine) : undefined;
   const counts = boardColumns(cards, false, urgency);
+  const columns = shownColumns(hide);
 
   if (!read) return <p className="ide-orp-note flat" role="status">{board.error ? (board.error === 'offline' ? t.openrig.offline : board.error === 'outdated' ? t.openrig.outdated : m.errors.unreachable) : m.loading}</p>;
 
@@ -58,7 +92,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
   const secs = Number.isNaN(last) ? null : Math.max(0, Math.round((Date.now() - last) / 1000));
   const liveText = board.stale ? m.offline : secs === null ? m.liveNow : m.live(secs < 60 ? `${secs} s` : age(gate.lastEventAt));
 
-  const cell = (laneCards: BoardCard[], col: (typeof COLUMNS)[number]) => {
+  const cell = (laneCards: BoardCard[], col: BoardColumn) => {
     const inCol = boardColumns(laneCards, hide, urgency)[col];
     return (
       <div key={col} role="gridcell" className={`orb-cell c-${col}`}>
@@ -90,14 +124,19 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
         )}
         <span className="orb-fill" />
         <button type="button" className="orb-chip" disabled={!coordSession} onClick={() => coordSession && dispatch({ type: 'open', id: coordSession.id })}>{m.write}</button>
-        <button type="button" className={`orb-chip${hide ? ' on' : ''}`} aria-pressed={hide} onClick={() => setHide(h => !h)}>{m.hideDelivered}</button>
+        <button type="button" className={`orb-chip${hide ? ' on' : ''}`} aria-pressed={hide} onClick={() => setHide(!hide)}>{m.hideDelivered}</button>
+        <button type="button" className={`orb-chip${archiving ? ' on' : ''}`} aria-pressed={archiving} onClick={() => toggleArchive(!archiving)}>{m.archive.button}</button>
         <button type="button" className="orb-btn p" onClick={() => setAsking(true)}>{m.newRequest}</button>
       </div>
       <div className="orb-board">
-        <div className="orb-grid" role="grid" aria-label={t.ide.openrigPage.sections.missions}>
+        {archiving && (archive.error
+          ? <p className="ide-orp-note flat" role="status">{archive.error === 'offline' ? t.openrig.offline : archive.error === 'outdated' ? t.openrig.outdated : m.errors.unreachable}</p>
+          : <Archive cards={archived} total={archive.loading && archive.cards.length === 0 ? null : archive.total ?? archive.cards.length} partial={archive.partial} notSaved={notSaved} query={query} titleOf={titleOf} open={open} onOpen={setOpen}
+              delay={after === undefined ? null : choosing ?? after} onDelay={chooseDelay} onBack={() => toggleArchive(false)} more={archive.hasMore} onMore={archive.more} />)}
+        <div className={`orb-grid${hide ? ' no-delivered' : ''}`} hidden={archiving} role="grid" aria-label={t.ide.openrigPage.sections.missions}>
           <div role="row" className="orb-heads">
-            {COLUMNS.map(c => (
-              <div key={c} role="columnheader" className={`orb-bh c-${c}`}>{m.columns[c]}<span className="orb-n">{c === 'delivered' && hide ? 0 : counts[c].length}</span><small>{m.columnSub[c]}</small></div>
+            {columns.map(c => (
+              <div key={c} role="columnheader" className={`orb-bh c-${c}`}>{m.columns[c]}<span className="orb-n">{counts[c].length}</span><small>{m.columnSub[c]}</small></div>
             ))}
           </div>
           {lanes.map(l => {
@@ -109,7 +148,7 @@ export function Board({ client, machine, label, board, asks, answer, sessions, s
                   {l.id === null && <span className="orb-mut">{m.laneSub}</span>}
                   <span className="orb-right">{n > 0 && <span className="orb-pill mine">{m.mineCount(n)}</span>}</span>
                 </div>
-                {COLUMNS.map(c => cell(l.cards, c))}
+                {columns.map(c => cell(l.cards, c))}
               </div>
             );
           })}

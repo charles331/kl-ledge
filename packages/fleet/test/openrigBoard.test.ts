@@ -8,7 +8,7 @@ import type { DaemonClient, DaemonStatus } from '../src/client';
 import { createFleetClient } from '../src/fleet';
 import { LOCAL_MACHINE } from '../src/machines';
 import { fakeSession } from './mockDaemon';
-import { sendNote, sendRequest, sendUnblock, setupGate, useCardDetail, useOpenRigBoard } from '../src/openrigBoard';
+import { sendNote, sendRequest, sendUnblock, setArchiveAfter, setupGate, useCardDetail, useOpenRigArchive, useOpenRigBoard } from '../src/openrigBoard';
 
 const remote = { id: 'server', label: 'dev-server', url: 'ws://127.0.0.1:47832', ssh: 'dev-server' };
 function peer() {
@@ -19,13 +19,13 @@ function peer() {
   const client: DaemonClient = { connect: () => set('open'), close: () => set('unreachable'), status: () => status, send: m => { sent.push(m); }, onMessage: f => { messages.add(f); return () => { messages.delete(f); }; }, onStatus: f => { statuses.add(f); return () => { statuses.delete(f); }; } };
   return { client, sent, set, emit: (m: ServerMessage) => act(() => { messages.forEach(f => f(m)); }) };
 }
-const daemon = (board: boolean) => ({ version: '0.81.0', install: 'npm' as const, systemd: true, openrig: true, openrigRig: true, ...(board ? { openrigBoard: true } : {}) });
-function setup(board = { local: true, server: true }) {
+const daemon = (board: boolean, archive = board) => ({ version: '0.81.0', install: 'npm' as const, systemd: true, openrig: true, openrigRig: true, ...(board ? { openrigBoard: true } : {}), ...(archive ? { openrigArchive: true } : {}) });
+function setup(board = { local: true, server: true }, archive = board) {
   const local = peer(), server = peer(), extra = peer();
   const client = createFleetClient([LOCAL_MACHINE, remote], o => o.url === LOCAL_MACHINE.url ? local.client : o.url.endsWith('/ssh/dev-server') ? server.client : extra.client);
   const got: ServerMessage[] = []; client.onMessage(m => got.push(m)); client.connect();
-  local.emit({ type: 'snapshot', sessions: [fakeSession('l')], daemon: daemon(board.local) });
-  server.emit({ type: 'snapshot', sessions: [fakeSession('s')], daemon: daemon(board.server), sshAlias: remote.ssh } as ServerMessage);
+  local.emit({ type: 'snapshot', sessions: [fakeSession('l')], daemon: daemon(board.local, archive.local) });
+  server.emit({ type: 'snapshot', sessions: [fakeSession('s')], daemon: daemon(board.server, archive.server), sshAlias: remote.ssh } as ServerMessage);
   return { client, local, server, got };
 }
 const GATE = { state: 'ready' as const, isDefault: true, appAnswers: true };
@@ -175,5 +175,59 @@ describe('#162 card detail and senders', () => {
     expect(sent.at(-1)).toMatchObject({ type: 'openrig.gate.setup', step: 'restart' });
     emit({ type: 'openrig.gate.setupDone', requestId: rid(sent.at(-1)), ok: false, failed: 'restart' });
     await expect(g).resolves.toMatchObject({ ok: false, failed: 'restart' });
+  });
+});
+
+// The board's archive and its « Livré » delay (docs/mockups/ledge-openrig-board-archive.md), behind daemon.openrigArchive.
+describe('board archive through the fleet', () => {
+  const archived = (requestId: string, cards: unknown[], over: Record<string, unknown> = {}): ServerMessage =>
+    ({ type: 'openrig.archived', requestId, cards, missions: [], ...over }) as ServerMessage;
+
+  it('routes openrig.archive and openrig.archiveAfter to their machine; a board daemon without the archive is refused here, outdated', () => {
+    const { client, server, got } = setup({ local: true, server: true }, { local: true, server: false });
+    client.send({ type: 'openrig.archive', requestId: 'a1', machineId: 'server' });
+    client.send({ type: 'openrig.archiveAfter', requestId: 's1', machineId: 'server', ms: 259_200_000 });
+    expect(server.sent.some(m => m.type === 'openrig.archive' || m.type === 'openrig.archiveAfter')).toBe(false);
+    expect(got.filter(m => m.type === 'openrig.archived' || m.type === 'openrig.archiveAfterSet')).toEqual([
+      { type: 'openrig.archived', requestId: 'a1', machineId: 'server', cards: [], error: 'outdated' },
+      { type: 'openrig.archiveAfterSet', requestId: 's1', machineId: 'server', ok: false, error: 'outdated' }
+    ]);
+    const { client: c2, server: s2, got: g2 } = setup();
+    c2.send({ type: 'openrig.archive', requestId: 'a2', machineId: 'server', before: 'x|y' });
+    expect(s2.sent.at(-1)).toEqual({ type: 'openrig.archive', requestId: 'a2', before: 'x|y' });
+    s2.emit(archived('a2', [card('old', { column: 'delivered', kind: 'delivered' })], { total: 1 }));
+    expect(g2.filter(m => m.type === 'openrig.archived')).toEqual([{ ...archived('a2', [card('old', { column: 'delivered', kind: 'delivered' })], { total: 1 }), machineId: 'server' }]);
+  });
+
+  it('a delay sent when the machine drops before its answer is uncertain', async () => {
+    const { client, server } = setup();
+    const p = setArchiveAfter(client, 'server', 259_200_000);
+    expect(rid(server.sent.at(-1))).toBeTruthy();
+    act(() => server.set('unreachable'));
+    expect(await p).toMatchObject({ type: 'openrig.archiveAfterSet', ok: false, error: 'uncertain' });
+  });
+
+  it('useOpenRigArchive: reads the newest page when active, the next on more(), nothing when closed; an error is said', () => {
+    const { client, server } = setup();
+    const { result, rerender } = renderHook(({ on }) => useOpenRigArchive(client, 'server', on), { initialProps: { on: false } });
+    expect(server.sent.some(m => m.type === 'openrig.archive')).toBe(false);
+    rerender({ on: true });
+    const first = server.sent.at(-1)!;
+    expect(first).toMatchObject({ type: 'openrig.archive' });
+    expect(first).not.toHaveProperty('before');
+    expect(result.current.loading).toBe(true);
+    server.emit(archived(rid(first), [card('a', { column: 'delivered', kind: 'delivered', mission: 'm1' })], { total: 2, next: 'c1', missions: [{ id: 'm1', title: 'm1' }] }));
+    expect(result.current).toMatchObject({ cards: [{ id: 'a' }], missions: [{ id: 'm1' }], total: 2, hasMore: true, loading: false, partial: false });
+    act(() => result.current.more());
+    const second = server.sent.at(-1)!;
+    expect(second).toMatchObject({ type: 'openrig.archive', before: 'c1' });
+    server.emit(archived(rid(second), [card('b', { column: 'delivered', kind: 'canceled' }), card('a', { column: 'delivered', kind: 'delivered' })], { total: 2 }));
+    expect(result.current.cards.map(c => c.id)).toEqual(['a', 'b']);
+    expect(result.current.hasMore).toBe(false);
+    act(() => result.current.reload());
+    const third = server.sent.at(-1)!;
+    expect(third).not.toHaveProperty('before');
+    server.emit(archived(rid(third), [], { error: 'unreachable' }));
+    expect(result.current).toMatchObject({ cards: [], error: 'unreachable', hasMore: false });
   });
 });

@@ -1798,6 +1798,17 @@ export const en: Messages = {
         defaultPerson: 'ledge · default person',
         coordinator: 'coordinator', handling: (n: number) => `dispatching ${n} ${n > 1 ? 'requests' : 'request'}`, coordinatorName: 'Ledge',
         write: 'Write to Ledge', hideDelivered: 'Hide delivered', newRequest: '+ New request',
+        archive: {
+          button: 'Archive', back: '← Board', title: 'Archive',
+          sub: (n) => `${n} ${pluralEn(n, 'task', 'tasks')} out of Delivered`,
+          subPartial: (n) => `at least ${n} ${pluralEn(n, 'task', 'tasks')} out of Delivered`,
+          notSaved: 'Delay not saved.',
+          after: 'Archive after',
+          delays: { '12h': '12 hours', '1d': '1 day', '3d': '3 days', '7d': '1 week' },
+          afterHint: 'A delivered task leaves the Delivered column after this delay. Nothing is erased in OpenRig.',
+          today: 'Today', yesterday: 'Yesterday', older: 'Older',
+          empty: 'Nothing archived yet.', noMatch: 'No archived task matches.', listLabel: 'Archived tasks'
+        },
         columns: { mine: 'Yours', waiting: 'Waiting', running: 'In progress', delivered: 'Delivered' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
         columnSub: { mine: 'question, decision', waiting: 'blocked, planned, dropped', running: 'someone is on it', delivered: 'done' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
         lane: 'Coordinator', laneSub: 'not handed out yet', mineCount: (n: number) => `${n} yours`,

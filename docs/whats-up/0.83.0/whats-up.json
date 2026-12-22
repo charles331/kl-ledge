@@ -1,0 +1,16 @@
+{
+  "version": "0.83.0",
+  "items": [
+    {
+      "id": "board-archive",
+      "title": "Les archives du tableau des missions",
+      "text": "« Masquer les livrées » retire toute la colonne Livré. Après un jour par défaut, une tâche livrée part aux archives : « Archives » les range par jour, et le délai se règle là.",
+      "video": "board-archive.mp4",
+      "poster": "board-archive-poster.png",
+      "en": {
+        "title": "The missions board's archive",
+        "text": "“Hide delivered” takes the whole Delivered column away. After a day by default, a delivered task goes to the archive: “Archive” lists them by day, and the delay is set there."
+      }
+    }
+  ]
+}

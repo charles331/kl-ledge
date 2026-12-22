@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { OpenRigState } from '@ledge/protocol';
 import { test, expect, seedAtelier } from './fixtures';
 import { fakeDaemon, session, twoProjects } from './daemon';
-import { BOARD, BOARD_ASKS, BOARD_DETAILS } from './openrig-fixtures';
+import { BOARD, BOARD_ASKS, BOARD_DETAILS, ARCHIVE_CARDS, ARCHIVE_DETAILS, ARCHIVE_MISSIONS } from './openrig-fixtures';
 
 // #162: the OpenRig page's Missions section (docs/mockups/ledge-openrig-gate-board-flow.html §1-8, ledge-openrig-gate-missions.html §2)
 // against the fake daemon: the board, a card's drawer, the reply modes, the unblock gestures, the new request and the gate card.
@@ -18,13 +18,14 @@ const board = (page: Page) => page.locator('.orb');
 const drawer = (page: Page) => page.locator('.orb-drawer');
 const cardOf = (page: Page, title: string) => board(page).locator('.kc').filter({ has: page.locator('.kc-t', { hasText: title }) });
 
-async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters<typeof BOARD>[0] } = {}) {
+async function boot(page: Page, o: { theme?: 'light' | 'dark'; gate?: Parameters<typeof BOARD>[0]; archive?: boolean; refuseDelay?: 'not_saved' } = {}) {
   await seedAtelier(page);
   await page.addInitScript(t => { try { localStorage.setItem('desktop.lang', 'fr'); localStorage.setItem('desktop.theme', t); } catch { /* ignore */ } }, o.theme ?? 'dark');
   const daemon = await fakeDaemon(page, [session('otto')], {
-    projects: twoProjects, openrig: state, machines: [{ id: 'local', label: 'Laptop' }], daemon: DAEMON,
+    projects: twoProjects, openrig: state, machines: [{ id: 'local', label: 'Laptop' }], daemon: o.archive ? { ...DAEMON, openrigArchive: true } : DAEMON,
     asks: { channel: { state: 'ready', person: { address: 'ledge@external', name: 'ledge' }, slack: false }, asks: BOARD_ASKS },
-    board: { board: BOARD(o.gate), details: BOARD_DETAILS }
+    board: { board: BOARD(o.gate), details: { ...BOARD_DETAILS, ...ARCHIVE_DETAILS },
+      ...(o.archive ? { archive: { cards: ARCHIVE_CARDS, missions: ARCHIVE_MISSIONS, ...(o.refuseDelay ? { refuseDelay: o.refuseDelay } : {}) } } : {}) }
   });
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Barre d’activité' }).getByRole('button', { name: /Rigs/ }).first().click();
@@ -95,6 +96,16 @@ for (const theme of ['dark', 'light'] as const) {
     }
     await board(page).getByRole('button', { name: 'Masquer les livrées' }).click();
     await expect(cardOf(page, 'Spec du lot 1')).toHaveCount(0);
+    // The « Livré » column goes with its cards; the three others take its width (Guillaume, 2026-12-22).
+    const heads = board(page).getByRole('columnheader');
+    await expect(heads).toHaveCount(3);
+    const grid = (await board(page).getByRole('grid').boundingBox())!;
+    const last = (await heads.last().boundingBox())!;
+    expect(last.x + last.width).toBeGreaterThan(grid.x + grid.width - 2);
+    await shot(page, page.locator('.ide-orp-main'), `board-hidden-${theme}`);
+    await board(page).getByRole('button', { name: 'Masquer les livrées' }).click();
+    await expect(heads).toHaveCount(4);
+    await expect(cardOf(page, 'Spec du lot 1')).toHaveCount(1);
   });
 
   test(`${theme}: the drawer — Fil with the ask, Preuves, Historique, the four reply modes`, async ({ page }) => {
@@ -174,3 +185,72 @@ for (const theme of ['dark', 'light'] as const) {
     expect(daemon.received.filter(m => m.type === 'openrig.act')).toEqual([]);
   });
 }
+
+// The archive (docs/mockups/ledge-openrig-board-archive.md, Guillaume (a)).
+for (const theme of ['dark', 'light'] as const) {
+  test(`${theme}: « Archives » — tasks out of Livré by day, search, drawer, the delay`, async ({ page }) => {
+    await boot(page, { theme, archive: true });
+    // « Masquer les livrées » also takes away a mission whose only card is delivered.
+    await expect(board(page).getByRole('rowheader', { name: /Site · version 0\.82/ })).toHaveCount(1);
+    await board(page).getByRole('button', { name: 'Masquer les livrées' }).click();
+    await expect(board(page).getByRole('rowheader', { name: /Site · version 0\.82/ })).toHaveCount(0);
+    await expect(board(page).getByRole('rowheader').first()).toHaveText(/^Coordinateur/);
+    await board(page).getByRole('button', { name: 'Masquer les livrées' }).click();
+    const archives = board(page).getByRole('button', { name: 'Archives' });
+    await archives.click();
+    await expect(archives).toHaveAttribute('aria-pressed', 'true');
+    await expect(board(page).getByRole('grid')).toBeHidden();
+    const list = board(page).getByRole('list', { name: 'Tâches archivées' });
+    await expect(list.getByRole('listitem')).toHaveCount(10);
+    await expect(board(page).getByText('10 tâches sorties de Livré')).toBeVisible();
+    await expect(list.locator('.orb-arch-day h4').first()).toHaveText(/^Hier/);
+    await expect(board(page).getByRole('combobox', { name: 'Archiver après' })).toHaveValue('1d');
+    await shot(page, page.locator('.ide-orp-main'), `archive-${theme}`);
+    // The board's search filters the archive.
+    await board(page).getByRole('searchbox').fill('hold');
+    await expect(list.getByRole('listitem')).toHaveCount(5);
+    await list.getByRole('listitem').filter({ hasText: 'Miniatures en tâche de fond' }).click();
+    await expect(drawer(page)).toContainText('Relu, CI verte, fusionné.');
+    await shot(page, page.locator('.ide-orp-main'), `archive-drawer-${theme}`);
+    await drawer(page).getByRole('button', { name: 'Fermer' }).click();
+    await board(page).getByRole('searchbox').fill('');
+    // A longer delay brings the younger tasks back into « Livré ».
+    await board(page).getByRole('combobox', { name: 'Archiver après' }).selectOption('3d');
+    await expect(list.getByRole('listitem')).toHaveCount(3);
+    await expect(board(page).getByText('3 tâches sorties de Livré')).toBeVisible();
+    await shot(page, page.locator('.orb-arch-h'), `archive-delay-${theme}`);
+    await board(page).getByRole('button', { name: '← Tableau' }).click();
+    await expect(archives).toHaveAttribute('aria-pressed', 'false');
+    await expect(cardOf(page, 'Bouton voix trop petit sur iPad')).toHaveCount(1);
+  });
+}
+
+test('« Masquer les livrées » is remembered on this machine', async ({ page }) => {
+  await boot(page, { archive: true });
+  await board(page).getByRole('button', { name: 'Masquer les livrées' }).click();
+  await page.reload();
+  // Desktop opens again where it was: the Missions board of the same machine.
+  await expect(board(page)).toBeVisible();
+  await expect(board(page).getByRole('button', { name: 'Masquer les livrées' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(board(page).getByRole('columnheader')).toHaveCount(3);
+});
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`${theme}: a delay the daemon does not keep snaps back with « Délai non enregistré. »`, async ({ page }) => {
+    await boot(page, { theme, archive: true, refuseDelay: 'not_saved' });
+    await board(page).getByRole('button', { name: 'Archives' }).click();
+    const select = board(page).getByRole('combobox', { name: 'Archiver après' });
+    await select.selectOption('7d');
+    await expect(board(page).getByRole('alert')).toHaveText('Délai non enregistré.');
+    await expect(select).toHaveValue('1d');
+    await shot(page, page.locator('.orb-arch-h').locator('..'), `archive-not-saved-${theme}`);
+  });
+}
+
+test('a daemon without the archive: « Archives » says it is too old, no delay offered', async ({ page }) => {
+  await boot(page);
+  await board(page).getByRole('button', { name: 'Archives' }).click();
+  await expect(board(page).getByRole('status')).toBeVisible();
+  await expect(board(page).getByRole('combobox')).toHaveCount(0);
+  await shot(page, page.locator('.ide-orp-main'), 'archive-outdated');
+});

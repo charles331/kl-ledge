@@ -58,6 +58,7 @@ import { createBoard, restingWithWork, type BoardRead, type BoardService } from 
 import { createRequests, type RequestsService } from './openrigRequests.js';
 import { boardPushPayload, createBoardWatch, type BoardEvent, type BoardWatch } from './boardNotices.js';
 import { readSeen, writeSeen } from './boardSeen.js';
+import { isArchiveAfter, readArchiveAfter, writeArchiveAfter } from './boardArchive.js';
 import { externalNameOf, itemsFor, parseBoardCards, peerNameOf, seatOf, type GateStatus, type MessageAck, type OpenRigBoardChanged, type OpenRigState } from '@ledge/protocol';
 import { actionMessage, resolveRun, runGuard, type Resolved, type ResolveCtx } from './actions.js';
 import { adoptedSeat, createMailbox, free, isAmbiguous, MAX_SEEN, reachable as mailReachable, recipientNamed, type MailboxDeps, type MailJournal } from './mailbox.js';
@@ -441,7 +442,10 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const seenPath = join(openrigDir, 'board-seen.json');
   /** When the person last opened each card (`openrig.card`): the daemon's, so every front counts the same updates. */
   const boardSeen = readSeen(seenPath);
-  const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: seat => restingWithWork(store.all(), seat) });
+  /** How long an ended task stays in « Livré » on this machine, the same for every front; the archive has the ones before. */
+  const archivePath = join(openrigDir, 'board-archive.json');
+  let archiveAfterMs = readArchiveAfter(archivePath);
+  const board = opts.board ?? createBoard({ state: () => openrig.state(), http: fetchHttp, asks: async () => askWatch.asks(), journal: () => gate.journal(), seen: id => boardSeen.get(id), background: seat => restingWithWork(store.all(), seat), archiveAfter: () => archiveAfterMs });
   const requests = opts.requests ?? createRequests({ state: () => openrig.state(), run: execRun(asLedge), http: fetchHttp, lastRow: id => board.lastRow(id), openRows: id => board.openRows(id) });
   const boardWatch = opts.boardWatch ?? createBoardWatch({ path: join(openrigDir, 'board-notices.json') });
   const GATE_STATUS_MS = 30_000, GATE_SETTLE_MS = opts.gateSettleMs ?? 5_000, GATE_SETTLE_WINDOW_MS = 90_000;
@@ -480,7 +484,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
   const readBoard = async (): Promise<Omit<OpenRigBoardChanged, 'type' | 'requestId' | 'machineId'>> => {
     const [r, gs] = await Promise.all([board.read(), gateStatus()]);
     await watchBoard(r);
-    return { ...r, gate: gs };
+    return { ...r, gate: gs, archiveAfterMs };
   };
   const boardAskers = new Set<Reply>();
   const lastBoard = new Map<Reply, string>();
@@ -1009,7 +1013,7 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
     broadcast(c.type === 'updated' ? { type: 'session.updated', session: c.session } : { type: 'session.removed', id: c.id });
   });
   const sendSnapshot = (reply: Reply) => {
-    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
+    reply({ type: 'snapshot', sessions: store.all(), recents: store.recents(), launcher, ...(opts.daemon ? { daemon: { ...opts.daemon, archive: true, freeShell: true, models: true, modelSwitch: true, adopt: true, commands: true, omp: true, ompApproval: true, agy: true, clones: true, sshProjects: true, openrigRoleWrite: true, openrig: true, openrigRoles: true, openrigRig: true, openrigPolicy: true, openrigFresh: true, ping: true, openrigRows: true, broadcast: true, openrigAsks: true, openrigGoals: true, openrigMissions: true, openrigBoard: true, openrigArchive: true, browserLive: true, routines: true, routineGroups: true, sessionLabel: true, ...(hub ? { peer: true } : {}), ...(panes ? { terminalStream: true, terminalStreamSeats: true } : {}), ...(asides ? { aside: true } : {}), ...(usage ? { usage: true } : {}), ...(forge ? { forge: true } : {}), ...(mobile || unavailable ? { mobile: true } : {}) } } : {}) });
     reply(machinesMsg()); // spec §5.2: after each snapshot, the shared machines list
     reply(projectsMsg()); // then the shared projects (build spec §5)
     reply(islandMsg()); // then the island's settings
@@ -1959,6 +1963,22 @@ export async function startServer(opts: { store: Store; tmux: Tmux; port?: numbe
         const d = await board.detail(msg.id);
         pushBoard();
         return reply({ type: 'openrig.cardDetail', requestId: msg.requestId, ...d });
+      }
+      case 'openrig.archive': {
+        const a = await board.archive({ ...(msg.before ? { before: msg.before } : {}), ...(msg.limit ? { limit: msg.limit } : {}) });
+        return reply({ type: 'openrig.archived', requestId: msg.requestId, ...a });
+      }
+      case 'openrig.archiveAfter': {
+        if (!isArchiveAfter(msg.ms)) return reply({ type: 'openrig.archiveAfterSet', requestId: msg.requestId, ok: false, archiveAfterMs, error: 'invalid' });
+        try { await writeArchiveAfter(archivePath, msg.ms); } catch (e) {
+          log(`openrig board: archive delay not kept: ${(e as Error).message}`);
+          return reply({ type: 'openrig.archiveAfterSet', requestId: msg.requestId, ok: false, archiveAfterMs, error: 'not_saved' });
+        }
+        archiveAfterMs = msg.ms;
+        reply({ type: 'openrig.archiveAfterSet', requestId: msg.requestId, ok: true, archiveAfterMs });
+        // « Livré » is cut again at the new delay, for every front that shows the board.
+        void readBoard().then(tellBoard).catch(e => log(`openrig board: not read: ${(e as Error).message}`));
+        return;
       }
       case 'openrig.request': { const r = await requests.request(msg); pushBoard(); return reply({ type: 'openrig.requested', requestId: msg.requestId, ...r }); }
       case 'openrig.unblock': { const r = await requests.unblock(msg); pushBoard(); return reply({ type: 'openrig.unblocked', requestId: msg.requestId, ...r }); }

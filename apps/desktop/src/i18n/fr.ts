@@ -1929,6 +1929,19 @@ export const fr = {
         defaultPerson: 'ledge · personne par défaut',
         coordinator: 'coordinateur', handling: (n: number) => `répartit ${n} ${n > 1 ? 'demandes' : 'demande'}`, coordinatorName: 'Ledge',
         write: 'Écrire à Ledge', hideDelivered: 'Masquer les livrées', newRequest: '+ Nouvelle demande',
+        /** The archive of delivered tasks (docs/mockups/ledge-openrig-board-archive.md, « Textes »). */
+        archive: {
+          button: 'Archives', back: '← Tableau', title: 'Archives',
+          sub: (n: number) => `${n} ${plural(n, 'tâche sortie', 'tâches sorties')} de Livré`,
+          /** The daemon read only part of the ended rows: the total is a minimum. */
+          subPartial: (n: number) => `au moins ${n} ${plural(n, 'tâche sortie', 'tâches sorties')} de Livré`,
+          notSaved: 'Délai non enregistré.',
+          after: 'Archiver après',
+          delays: { '12h': '12 heures', '1d': '1 jour', '3d': '3 jours', '7d': '1 semaine' } as Record<'12h' | '1d' | '3d' | '7d', string>,
+          afterHint: 'Une tâche livrée quitte la colonne Livré après ce délai. Rien n’est effacé dans OpenRig.',
+          today: 'Aujourd’hui', yesterday: 'Hier', older: 'Plus anciennes',
+          empty: 'Rien aux archives pour l’instant.', noMatch: 'Aucune tâche archivée ne correspond.', listLabel: 'Tâches archivées'
+        },
         columns: { mine: 'À toi', waiting: 'En attente', running: 'En cours', delivered: 'Livré' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
         columnSub: { mine: 'question, décision', waiting: 'bloquée, prévue, lâchée', running: 'quelqu’un y travaille', delivered: 'fini' } as Record<'mine' | 'waiting' | 'running' | 'delivered', string>,
         lane: 'Coordinateur', laneSub: 'pas encore confié', mineCount: (n: number) => `${n} à toi`,

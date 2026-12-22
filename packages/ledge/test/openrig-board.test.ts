@@ -22,12 +22,13 @@ const env = (deliveryId: string, intent: GateEnvelope['intent'], qitemId?: strin
   ({ deliveryId, intent, outcome: 'notify', summary: 's', body: 'b', replyRef: null, receivedAt: t('19:00'), ...(qitemId ? { qitemId } : {}), ...extra });
 
 function boardOf(o: { rows: Row[]; steps?: Record<string, unknown[]>; asks?: HumanAsk[]; journal?: GateEnvelope[]; state?: OpenRigState;
-  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean; background?: (seat: string) => boolean }) {
+  now?: () => number; seen?: (id: string) => string | undefined; fail?: (path: string) => boolean; asksFail?: boolean; background?: (seat: string) => boolean; archiveAfter?: number | (() => number) }) {
   const f = fakeRig({ rows: o.rows, steps: o.steps, fail: o.fail });
   const board = createBoard({
     state: async () => o.state ?? stateWith(), http: f.http, now: o.now ?? (() => NOW),
     asks: async () => { if (o.asksFail) throw new Error('down'); return o.asks ?? []; },
-    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined), ...(o.background ? { background: o.background } : {})
+    journal: async () => o.journal ?? [], seen: o.seen ?? (() => undefined), ...(o.background ? { background: o.background } : {}),
+    ...(o.archiveAfter ? { archiveAfter: typeof o.archiveAfter === 'function' ? o.archiveAfter : () => o.archiveAfter as number } : {})
   });
   return { ...f, board };
 }
@@ -529,5 +530,100 @@ describe('restingWithWork: the seat\'s Ledge session at rest with work in the ba
     expect(restingWithWork([sess({ background: [cmd], state: 'exited' })], BACK)).toBe(false);
     expect(restingWithWork([sess({ background: [cmd], archivedAt: at })], BACK)).toBe(false);
     expect(restingWithWork([sess({ background: [cmd] })], LEAD)).toBe(false);
+  });
+});
+
+// The board's archive (docs/mockups/ledge-openrig-board-archive.md): « Livré » keeps a task for the machine's delay, the archive has
+// the ones that ended before, newest first, by pages, as « Livré » shows them.
+describe('board: the « Livré » delay and the archive', () => {
+  const H = 3_600_000;
+  const ago = (h: number) => new Date(NOW - h * H).toISOString();
+  const done = (id: string, h: number, extra: Partial<Row> = {}): Row =>
+    row(id, PERSON, BACK, 'done', '10:00', { closureReason: 'no-follow-on', tsCreated: ago(h + 1), tsUpdated: ago(h), summary: `Tâche ${id}`, ...extra });
+  const rows = (): Row[] => [done('d1', 20), done('d2', 30), done('d3', 50, { tags: ['mission:site-v2'] }),
+    row('x4', PERSON, QA, 'canceled', '10:00', { closureReason: 'canceled', resolution: 'Plus utile', tsCreated: ago(80), tsUpdated: ago(79) })];
+  const livre = (cards: unknown[]) => parseBoardCards(cards).filter(c => c.column === 'delivered').map(c => c.id);
+
+  it('« Livré » keeps what ended within the delay: 1 day by default, 12 h, 3 days', async () => {
+    expect(livre((await boardOf({ rows: rows() }).board.read()).cards)).toEqual(['d1']);
+    expect(livre((await boardOf({ rows: rows(), archiveAfter: 12 * H }).board.read()).cards)).toEqual([]);
+    expect(livre((await boardOf({ rows: rows(), archiveAfter: 72 * H }).board.read()).cards)).toEqual(['d1', 'd2', 'd3']);
+  });
+
+  it('the archive: what ended before the delay, newest first, as « Livré » shows it; one list read, of ended rows only', async () => {
+    const { board, calls } = boardOf({ rows: rows() });
+    const a = await board.archive();
+    expect(a.cards.map(c => (c as { id: string }).id)).toEqual(['d2', 'd3', 'x4']);
+    expect(a).toMatchObject({ total: 3, missions: [{ id: 'site-v2', title: 'site-v2' }] });
+    expect(a.next).toBeUndefined();
+    expect(parseBoardCards(a.cards)).toEqual([
+      expect.objectContaining({ id: 'd2', column: 'delivered', kind: 'delivered', since: ago(30), title: 'Tâche d2', holder: { seat: BACK } }),
+      expect.objectContaining({ id: 'd3', mission: 'site-v2' }),
+      expect.objectContaining({ id: 'x4', kind: 'canceled', holder: { seat: QA }, waitsOn: { kind: 'row', qitemId: 'x4', text: 'Plus utile' } })
+    ]);
+    expect(calls.filter(c => c.startsWith('/api/queue/list?'))).toEqual(['/api/queue/list?state=done,canceled,denied&sort=updated&limit=1000']);
+    // A longer delay brings younger tasks back to « Livré »: out of the archive.
+    expect((await boardOf({ rows: rows(), archiveAfter: 72 * H }).board.archive()).cards.map(c => (c as { id: string }).id)).toEqual(['x4']);
+  });
+
+  it('pages: `limit` at a time, `next` the cursor of the following page, none after the last', async () => {
+    const many = Array.from({ length: 120 }, (_, i) => done(`o${String(i).padStart(3, '0')}`, 30 + i));
+    const { board } = boardOf({ rows: many });
+    const p1 = await board.archive();
+    expect(p1.cards).toHaveLength(50);
+    expect(p1.total).toBe(120);
+    expect((p1.cards[0] as { id: string }).id).toBe('o000');
+    const p2 = await board.archive({ before: p1.next });
+    expect((p2.cards[0] as { id: string }).id).toBe('o050');
+    const p3 = await board.archive({ before: p2.next, limit: 100 });
+    expect(p3.cards.map(c => (c as { id: string }).id)).toEqual(many.slice(100).map(r => r.qitemId));
+    expect(p3.next).toBeUndefined();
+    // A cursor past the end, or not one: an empty last page, or the newest.
+    expect((await board.archive({ before: `${ago(10_000)}|zz` })).cards).toEqual([]);
+    expect((await board.archive({ before: 'nonsense' })).cards).toHaveLength(50);
+  });
+
+  it('one card per request there too: a delegation that ended is part of its request; a chain still on the board is not archived', async () => {
+    const rws = [
+      done('r9', 70, { sourceSession: PERSON, destinationSession: COORD }),
+      done('l9', 72, { sourceSession: COORD, destinationSession: LEAD }),
+      row('req', PERSON, COORD, 'in-progress', '19:00', { claimedAt: t('19:01') }),
+      done('lead', 40, { sourceSession: COORD, destinationSession: LEAD })
+    ];
+    const steps = {
+      r9: [step('blocked', '10:00', COORD, 'Confié au lead', { closureTarget: 'l9' })],
+      req: [step('blocked', '19:05', COORD, 'Confié au lead', { closureTarget: 'lead' })]
+    };
+    const { board } = boardOf({ rows: rws, steps, state: stateWith({ [COORD]: 'running' }) });
+    await board.read();
+    expect((await board.archive()).cards.map(c => (c as { id: string }).id)).toEqual(['r9']);
+  });
+
+  it('a shorter delay: what just left « Livré » is in the archive at once, before the board is read again (review 2031e592)', async () => {
+    let after = 72 * H;
+    const { board } = boardOf({ rows: rows(), archiveAfter: () => after });
+    expect(livre((await board.read()).cards)).toEqual(['d1', 'd2', 'd3']);
+    after = 12 * H;
+    const before = (await board.archive()).cards.map(c => (c as { id: string }).id);
+    expect(before).toEqual(['d1', 'd2', 'd3', 'x4']);
+    await board.read();
+    expect((await board.archive()).cards.map(c => (c as { id: string }).id)).toEqual(before);
+  });
+
+  it('a request that ended lately keeps the older rows it delegated: in « Livré » with it, not archived alone', async () => {
+    const rws = [
+      done('r8', 5, { sourceSession: PERSON, destinationSession: COORD }),
+      done('l8', 40, { sourceSession: COORD, destinationSession: LEAD })
+    ];
+    const steps = { r8: [step('blocked', '10:00', COORD, 'Confié au lead', { closureTarget: 'l8' })] };
+    const { board } = boardOf({ rows: rws, steps, state: stateWith({ [COORD]: 'running' }) });
+    expect((await board.archive()).cards).toEqual([]);
+  });
+
+  it('an archived card opens like a « Livré » one; OpenRig unreachable says so', async () => {
+    const { board } = boardOf({ rows: rows() });
+    expect(await board.detail('d3')).toMatchObject({ id: 'd3', history: [{ from: PERSON, to: BACK, state: 'done' }] });
+    expect(await boardOf({ rows: rows(), fail: p => p.startsWith('/api/queue/list') }).board.archive()).toEqual({ cards: [], error: 'unreachable' });
+    expect(await boardOf({ rows: [], state: { ...RUNNING, daemon: { state: 'stopped' } } as OpenRigState }).board.archive()).toEqual({ cards: [], error: 'stopped' });
   });
 });

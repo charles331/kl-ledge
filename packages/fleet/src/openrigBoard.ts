@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  parseBoardCards, type BoardCard, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigGateSetupDone, type OpenRigNote, type OpenRigNoted,
+  parseBoardCards, type BoardCard, type OpenRigArchiveAfterSet, type OpenRigArchived, type OpenRigBoardChanged, type OpenRigCardDetail, type OpenRigGateSetupDone, type OpenRigNote, type OpenRigNoted,
   type OpenRigRequest, type OpenRigRequested, type OpenRigUnblock, type OpenRigUnblocked
 } from '@ledge/protocol';
 import type { DaemonClient } from './client';
@@ -120,3 +120,67 @@ export const sendNote = (client: DaemonClient, machine: string, n: Fields<OpenRi
 /** A step of the gate's setup on `machine`: `connect`, then `restart`. */
 export const setupGate = (client: DaemonClient, machine: string, step: 'connect' | 'restart'): Promise<OpenRigGateSetupDone> =>
   ask<OpenRigGateSetupDone>(client, 'openrig.gate.setupDone', requestId => ({ type: 'openrig.gate.setup', requestId, machineId: machine, step }), 'openrig-gate');
+
+/** The machine's « Livré » delay, one of `ARCHIVE_AFTER_MS`; on success its daemon pushes the board again, cut at the new delay. */
+export const setArchiveAfter = (client: DaemonClient, machine: string, ms: number): Promise<OpenRigArchiveAfterSet> =>
+  ask<OpenRigArchiveAfterSet>(client, 'openrig.archiveAfterSet', requestId => ({ type: 'openrig.archiveAfter', requestId, machineId: machine, ms }), 'openrig-archive-after');
+
+export interface OpenRigArchiveState {
+  /** The pages read so far, newest first. */ cards: BoardCard[];
+  /** The missions these cards name. */ missions: { id: string; title: string }[];
+  /** How many tasks left « Livré » in all; with `partial`, at least that many. Absent before the first page. */ total?: number;
+  /** More pages to read (« Plus anciennes »). */ hasMore: boolean;
+  /** A page is being read. */ loading: boolean;
+  partial: boolean;
+  /** Why the last page did not come: `outdated` (a daemon without the archive), `offline`, or the daemon's word. */ error?: string;
+  /** Reads the next page, if there is one and none is being read. */ more: () => void;
+  /** Reads the archive again from its newest page. */ reload: () => void;
+}
+
+/** One machine's archive: read from its newest page while `active` (the archive is open), the next page on `more()`. */
+export function useOpenRigArchive(client: DaemonClient, machine: string, active: boolean): OpenRigArchiveState {
+  type Got = { key: string; cards: BoardCard[]; missions: { id: string; title: string }[]; total?: number; next?: string; partial: boolean; error?: string };
+  const [got, setGot] = useState<Got | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [round, setRound] = useState(0);
+  const asked = useRef<string | null>(null);
+  const key = `${machine}\u0000${round}`;
+
+  const page = useCallback((before: string | undefined, k: string) => {
+    const requestId = `openrig-archive-${++next}`;
+    asked.current = requestId;
+    setLoading(true);
+    const off = client.onMessage(m => {
+      if (m.type !== 'openrig.archived' || m.requestId !== requestId) return;
+      off();
+      if (asked.current !== requestId) return;
+      asked.current = null;
+      setLoading(false);
+      const a = m as OpenRigArchived;
+      setGot(g => {
+        const base = before && g?.key === k ? g : { key: k, cards: [], missions: [], partial: false };
+        if (a.error) return { ...base, error: a.error };
+        const seen = new Set(base.cards.map(c => c.id));
+        const missions = new Map([...base.missions, ...(a.missions ?? [])].map(x => [x.id, x]));
+        const { error: _e, ...kept } = base;
+        return { ...kept, key: k, cards: [...base.cards, ...parseBoardCards(a.cards).filter(c => !seen.has(c.id))], missions: [...missions.values()],
+          ...(a.total !== undefined ? { total: a.total } : {}), ...(a.next ? { next: a.next } : { next: undefined }), partial: base.partial || a.partial === true };
+      });
+    });
+    client.send({ type: 'openrig.archive', requestId, machineId: machine, ...(before ? { before } : {}) });
+  }, [client, machine]);
+
+  useEffect(() => {
+    if (!active) { asked.current = null; setLoading(false); return; }
+    page(undefined, key);
+    return () => { asked.current = null; };
+  }, [active, key, page]);
+
+  const mine = got?.key === key ? got : null;
+  const more = useCallback(() => { if (mine?.next && asked.current === null) page(mine.next, key); }, [mine?.next, key, page]);
+  const reload = useCallback(() => setRound(r => r + 1), []);
+  return {
+    cards: mine?.cards ?? [], missions: mine?.missions ?? [], ...(mine?.total !== undefined ? { total: mine.total } : {}),
+    hasMore: !!mine?.next, loading: active && loading, partial: mine?.partial ?? false, ...(mine?.error ? { error: mine.error } : {}), more, reload
+  };
+}

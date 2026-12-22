@@ -717,6 +717,33 @@ export const OpenRigBoardChangedSchema = z.object({
   coordinator: z.object({ seat: z.string(), state: RigKernelStateSchema.catch('unknown'), activity: z.string().optional(), handling: z.number().int().nonnegative() }).optional(),
   missions: z.array(z.object({ id: z.string(), title: z.string() })),
   /** Read with `parseBoardCards`, which drops a card this reader does not understand. */ cards: z.array(z.unknown()),
+  /** How long a task stays in « Livré » after it ended, on this machine (`openrig.archiveAfter`). Absent: an older daemon, 24 h. */
+  archiveAfterMs: z.number().int().positive().optional(),
+  partial: z.boolean().optional(), error: z.string().optional()
+});
+
+/** The delays « Livré » can keep a task for (docs/mockups/ledge-openrig-board-archive.md): 12 h, 1 day (the default), 3 days, 1 week. */
+export const ARCHIVE_AFTER_MS = [43_200_000, 86_400_000, 259_200_000, 604_800_000] as const;
+export const DEFAULT_ARCHIVE_AFTER_MS = 86_400_000;
+/** Sets the machine's delay, one of `ARCHIVE_AFTER_MS` (another is refused, `invalid`). The board is then pushed again to every front. */
+export const OpenRigArchiveAfterSchema = z.object({ type: z.literal('openrig.archiveAfter'), requestId: ReqIdSchema, machineId: z.string().optional(), ms: z.number().int() });
+export const OpenRigArchiveAfterSetSchema = z.object({
+  type: z.literal('openrig.archiveAfterSet'), requestId: z.string(), machineId: z.string().optional(), ok: z.boolean(),
+  /** The machine's delay after the change (or as it stays, on a refusal). */ archiveAfterMs: z.number().int().positive().optional(),
+  error: z.string().optional()
+});
+/** The archive: tasks that left « Livré » (ended before the delay), newest first, by pages. `before` is the previous page's `next`. */
+export const ARCHIVE_PAGE = 50;
+export const OpenRigArchiveSchema = z.object({
+  type: z.literal('openrig.archive'), requestId: ReqIdSchema, machineId: z.string().optional(),
+  before: z.string().max(400).optional(), limit: z.number().int().min(1).max(100).optional()
+});
+export const OpenRigArchivedSchema = z.object({
+  type: z.literal('openrig.archived'), requestId: z.string(), machineId: z.string().optional(),
+  /** Cards as « Livré » has them (`delivered`, `denied`, `canceled`); read with `parseBoardCards`. */ cards: z.array(z.unknown()),
+  /** The missions these cards name, as the board lists its own. */ missions: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
+  /** How many tasks left « Livré » in all; with `partial`, at least that many. */ total: z.number().int().nonnegative().optional(),
+  /** The cursor of the next page; absent on the last. */ next: z.string().optional(),
   partial: z.boolean().optional(), error: z.string().optional()
 });
 
@@ -774,6 +801,10 @@ export const OpenRigGateSetupDoneSchema = z.object({
 export type OpenRigBoard = z.infer<typeof OpenRigBoardSchema>;
 export type OpenRigBoardChanged = z.infer<typeof OpenRigBoardChangedSchema>;
 export type OpenRigCard = z.infer<typeof OpenRigCardSchema>;
+export type OpenRigArchiveAfter = z.infer<typeof OpenRigArchiveAfterSchema>;
+export type OpenRigArchiveAfterSet = z.infer<typeof OpenRigArchiveAfterSetSchema>;
+export type OpenRigArchive = z.infer<typeof OpenRigArchiveSchema>;
+export type OpenRigArchived = z.infer<typeof OpenRigArchivedSchema>;
 export type OpenRigCardDetail = z.infer<typeof OpenRigCardDetailSchema>;
 export type OpenRigRequest = z.infer<typeof OpenRigRequestSchema>;
 export type OpenRigRequested = z.infer<typeof OpenRigRequestedSchema>;

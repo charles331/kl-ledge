@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardCard } from '@ledge/protocol';
-import { boardColumns, gesturesOf, lanesOf, replyModes } from '../../src/ide/openrig/missions/model';
+import { ARCHIVE_DELAYS, boardColumns, delayOf, gesturesOf, lanesOf, lanesShown, replyModes, shownColumns } from '../../src/ide/openrig/missions/model';
 
 const card = (id: string, o: Partial<BoardCard> = {}): BoardCard => ({ id, column: 'running', kind: 'working', since: '2026-12-21T10:00:00.000Z', title: id, asks: [], updates: 0, ...o });
 
@@ -31,6 +31,10 @@ describe('boardColumns', () => {
     const cols = boardColumns([card('d', { column: 'delivered', kind: 'delivered' }), card('r')], true);
     expect(cols.delivered).toEqual([]);
     expect(cols.running.map(c => c.id)).toEqual(['r']);
+  });
+  it('« Masquer les livrées » takes the « Livré » column away; off, the four are back', () => {
+    expect(shownColumns(true)).toEqual(['mine', 'waiting', 'running']);
+    expect(shownColumns(false)).toEqual(['mine', 'waiting', 'running', 'delivered']);
   });
 });
 
@@ -71,5 +75,23 @@ describe('gesturesOf', () => {
   it('« Aller à ce qui bloque » finds a card through its asks too', () => {
     const holderOfAsk = card('chain', { column: 'mine', kind: 'question', asks: ['ask-7'] });
     expect(gesturesOf(card('x', { column: 'waiting', kind: 'blocked', waitsOn: { kind: 'row', text: '', qitemId: 'ask-7' } }), [holderOfAsk])[0]).toBe('goto');
+  });
+});
+
+describe('the archive and the lanes (docs/mockups/ledge-openrig-board-archive.md)', () => {
+  const missions = [{ id: 'm1', title: 'One' }, { id: 'm2', title: 'Two' }, { id: 'm3', title: 'Three' }];
+  it('a mission with no card to show loses its band; « Coordinateur » always stays', () => {
+    const cards = [card('a', { mission: 'm1' }), card('d', { mission: 'm2', column: 'delivered', kind: 'delivered' })];
+    // m3 has no card at all; m2 only a delivered one.
+    expect(lanesShown(lanesOf(cards, missions), false).map(l => l.id)).toEqual([null, 'm1', 'm2']);
+    expect(lanesShown(lanesOf(cards, missions), true).map(l => l.id)).toEqual([null, 'm1']);
+    expect(lanesShown(lanesOf([], missions), true).map(l => l.id)).toEqual([null]);
+  });
+  it('the delays: 12 h, 1 day, 3 days, 1 week; 1 day by default; an unknown value reads as the nearest', () => {
+    expect(ARCHIVE_DELAYS.map(d => d.id)).toEqual(['12h', '1d', '3d', '7d']);
+    expect(delayOf(undefined).id).toBe('1d');
+    expect(delayOf(72 * 3_600_000).id).toBe('3d');
+    expect(delayOf(2 * 3_600_000).id).toBe('12h');
+    expect(delayOf(30 * 24 * 3_600_000).id).toBe('7d');
   });
 });
