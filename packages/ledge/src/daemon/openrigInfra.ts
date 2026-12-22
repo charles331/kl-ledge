@@ -1,0 +1,231 @@
+import { existsSync } from 'node:fs';
+import { readFile, readlink } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, isAbsolute, join } from 'node:path';
+import type { InfraDaemon, InfraFinding, InfraSupervision, InfraTmux, OpenRigInfra, OpenRigState } from '@ledge/protocol';
+import { inDaemonService } from '../update/guard.js';
+import { findRig } from './openrig.js';
+import type { RigHttp } from './openrigHuman.js';
+import { cleanRigEnv, execFileRun, openrigDaemonPids, OPENRIG_PORT, OPENRIG_UNIT, type Exec } from './openrigService.js';
+
+/**
+ * « OpenRig › Infrastructure » (#164): what keeps OpenRig running on this machine, its health and its token usage. Nothing
+ * OpenRig says is trusted: an answer that is not the expected shape is a part that could not be read, named in `failed`,
+ * never an empty and healthy-looking one.
+ */
+
+type Json = Record<string, unknown>;
+const obj = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? v as Json : {});
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+const text = (v: unknown, max: number): string | null => (typeof v === 'string' && v !== '' ? v.slice(0, max) : null);
+
+/** The bounds of the wire schema, which refuses the whole message past them. */
+const FINDINGS_MAX = 50, SEATS_MAX = 5, SUMMARY_MAX = 500, NAME_MAX = 200;
+const CACHE_MS = 10_000, EXEC_MS = 2_000;
+
+type Kind = InfraSupervision['kind'];
+/** The worst first: of several daemons, the first of these that one of them is. */
+const KINDS: Kind[] = ['ledge', 'unknown', 'session', 'scope', 'unit'];
+
+function kindOf(cgroup: string | null): Kind {
+  if (cgroup === null || !cgroup.includes('/')) return 'unknown';
+  if (inDaemonService(cgroup)) return 'ledge';
+  const parts = cgroup.split('\n').flatMap(l => l.split('/'));
+  if (parts.includes(OPENRIG_UNIT)) return 'unit';
+  return parts.some(p => /^openrig-daemon-\d+\.scope$/.test(p)) ? 'scope' : 'session';
+}
+
+export function supervisionOf(cgroups: ReadonlyArray<{ pid: string; cgroup: string | null }>, unitInstalled: boolean): InfraSupervision {
+  const found = cgroups.map(c => ({ pid: Number(c.pid), kind: kindOf(c.cgroup) })).sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind))[0];
+  return found ? { kind: found.kind, unitInstalled, pid: found.pid } : { kind: 'none', unitInstalled };
+}
+
+const SEVERITIES = ['critical', 'warning', 'info'] as const;
+
+/** A finding of `/api/health` and the seat or rig it is about. */
+interface Finding { finding: InfraFinding; rigId: string | null; seatId: string | null }
+
+/** The findings of `/api/health` that still hold, the most pressing first; null when the list cannot be read whole. */
+function findingsOf(raw: unknown): Finding[] | null {
+  const { records, coverage } = obj(raw);
+  if (!Array.isArray(records)) return null;
+  const out: Finding[] = [];
+  for (const record of records) {
+    const r = obj(record), scope = obj(r.scope);
+    const id = text(r.id, NAME_MAX), detector = text(r.detector, NAME_MAX), summary = text(r.summary, SUMMARY_MAX);
+    if (!id || !detector || !summary) return null;
+    if (r.status === 'cleared') continue;
+    const severity = SEVERITIES.find(s => s === r.severity) ?? 'info';
+    const status = r.status === 'active' ? 'active' : 'indeterminate';
+    out.push({ finding: { id, detector, severity, status, summary }, rigId: text(scope.rigId, NAME_MAX), seatId: scope.type === 'seat' ? text(scope.seatId, NAME_MAX) : null });
+  }
+  // OpenRig names a source it could not read: with nothing found, that is not « nothing to report ».
+  if (!out.length && Array.isArray(coverage) && coverage.some(c => obj(c).status === 'unavailable')) return null;
+  const rank = ({ finding: f }: Finding) => (f.status === 'active' ? 0 : SEVERITIES.length) + SEVERITIES.indexOf(f.severity);
+  return out.sort((a, b) => rank(a) - rank(b)).slice(0, FINDINGS_MAX);
+}
+
+/** The stuck rows OpenRig's sweep holds open, or null when no pass of it can say. */
+function stuckOf(healthz: unknown): number | null {
+  const sweep = obj(obj(healthz).stuckSweep);
+  const open = num(sweep.findingsOpen);
+  return typeof sweep.lastSweepAt === 'string' && sweep.lastOutcome !== 'failed' && open !== null && Number.isInteger(open) ? open : null;
+}
+
+/** `seats`: node id → session. A finding's `rig` is the one of its seat's session, else the rig's id. */
+export function healthOf(raw: unknown, healthz: unknown, seats: ReadonlyMap<string, string>): OpenRigInfra['health'] | null {
+  const found = findingsOf(raw);
+  if (!found) return null;
+  const findings = found.map(({ finding, rigId, seatId }) => {
+    const seat = seatId ? seats.get(seatId) : undefined;
+    const rig = seat?.includes('@') ? seat.slice(seat.lastIndexOf('@') + 1) : rigId;
+    return { ...finding, ...(seat ? { seat } : {}), ...(rig ? { rig } : {}) };
+  });
+  return { findings, stuckOpen: stuckOf(healthz) };
+}
+
+/** `/api/telemetry/usage/top`, ranked again by tokens (OpenRig ranks by tokens per hour). */
+export function usageOf(raw: unknown): OpenRigInfra['usage'] | null {
+  const { windowHours, ranked, unknown } = obj(raw);
+  const hours = num(windowHours);
+  if (!hours || !Array.isArray(ranked) || !Array.isArray(unknown)) return null;
+  const seats: { seat: string; tokens: number }[] = [];
+  for (const entry of ranked) {
+    const seat = text(obj(entry).seatSession, NAME_MAX), tokens = num(obj(entry).tokensDelta);
+    if (!seat || tokens === null) return null;
+    if (tokens > 0) seats.push({ seat, tokens });
+  }
+  return { hours, seats: seats.sort((a, b) => b.tokens - a.tokens).slice(0, SEATS_MAX), unknown: unknown.length };
+}
+
+export interface InfraService {
+  /** Never rejects: a part that was asked for and could not be read is named in `failed` and left out. */
+  read(): Promise<OpenRigInfra>;
+}
+
+export function createInfra(deps: {
+  state(): Promise<OpenRigState>; http: RigHttp; env(): Promise<NodeJS.ProcessEnv>; openrigHome?: string; home?: string;
+  now?: () => number; daemonPids?(): Promise<string[]>; cgroup?(pid: string): Promise<string>; exe?(pid: string): Promise<string>; exec?: Exec; unitPath?: string;
+}): InfraService {
+  const now = deps.now ?? Date.now, exec = deps.exec ?? execFileRun;
+  const home = deps.home ?? homedir();
+  const unitPath = deps.unitPath ?? join(home, '.config', 'systemd', 'user', OPENRIG_UNIT);
+  const daemonPids = deps.daemonPids ?? (() => openrigDaemonPids());
+  const cgroup = deps.cgroup ?? (pid => readFile(`/proc/${pid}/cgroup`, 'utf8'));
+  const exe = deps.exe ?? (pid => readlink(`/proc/${pid}/exe`));
+  const nodeVersions = new Map<string, string>();
+  let last: { at: number; infra: OpenRigInfra } | undefined;
+  let reading: Promise<OpenRigInfra> | undefined;
+
+  const environment = async () => { const env = await deps.env(); return cleanRigEnv(env, findRig(env) ?? '/usr/bin'); };
+  const get = (url: string) => deps.http('GET', url).catch(() => ({ status: 0, json: undefined }));
+
+  /** The version of the Node that runs `pid`; only a program named `node` is run. */
+  async function nodeVersion(pid: string): Promise<string | undefined> {
+    const known = nodeVersions.get(pid);
+    if (known) return known;
+    try {
+      const path = await exe(pid);
+      if (basename(path) !== 'node') return undefined;
+      const r = await exec(path, ['--version'], { env: await environment(), timeoutMs: EXEC_MS });
+      const version = /^v\d+\.\d+\.\d+[\w.-]{0,40}$/.exec(r.stdout.trim())?.[0];
+      if (r.code !== 0 || !version) return undefined;
+      nodeVersions.set(pid, version);
+      return version;
+    } catch { return undefined; }
+  }
+
+  /** The seats' tmux server, at `socket` or the default one; null when tmux does not say. */
+  async function tmuxOf(socket: unknown, degraded: boolean): Promise<InfraTmux | null> {
+    const at = typeof socket === 'string' && isAbsolute(socket) ? ['-S', socket] : [];
+    const r = await exec('tmux', [...at, 'list-sessions', '-F', '#{pid} #{session_name}'], { env: await environment(), timeoutMs: EXEC_MS });
+    const state = degraded ? 'degraded' : 'ok';
+    if (r.code !== 0) {
+      const none = r.code !== null && /no server running on|error connecting to .*\((No such file or directory|Connection refused)\)/.test(r.stderr);
+      return none ? { state, sessions: 0, inLedge: false } : null;
+    }
+    const lines = r.stdout.split('\n').filter(Boolean).map(l => /^(\d+) (.*)$/.exec(l));
+    if (lines.some(l => !l)) return null;
+    const pid = lines[0]?.[1];
+    const inLedge = pid ? await cgroup(pid).then(c => (kindOf(c) === 'unknown' ? null : inDaemonService(c)), () => null) : null;
+    return { state, sessions: lines.filter(l => l![2]!.includes('@')).length, inLedge };
+  }
+
+  /** Each seat's session in the rigs the findings name; a rig that does not answer leaves its findings without a seat. */
+  async function seatsOf(base: string, findings: Finding[]): Promise<Map<string, string>> {
+    // `.` and `..` would name another path of the API.
+    const rigs = new Set(findings.flatMap(f => (f.seatId && f.rigId && !/^\.+$/.test(f.rigId) ? [f.rigId] : [])));
+    const seats = new Map<string, string>();
+    await Promise.all([...rigs].map(async rigId => {
+      const r = await get(`${base}/api/rigs/${encodeURIComponent(rigId)}/nodes`);
+      for (const node of r.status === 200 && Array.isArray(r.json) ? r.json : []) {
+        const id = text(obj(node).nodeId, NAME_MAX), session = text(obj(node).canonicalSessionName, NAME_MAX);
+        if (id && session) seats.set(id, session);
+      }
+    }));
+    return seats;
+  }
+
+  async function readNow(): Promise<OpenRigInfra> {
+    const failed: string[] = [];
+    const infra: OpenRigInfra = { at: new Date(now()).toISOString(), failed };
+    const state = await deps.state().catch(() => undefined);
+    const off = state !== undefined && (!state.installed || state.daemon.state === 'stopped' || state.daemon.state === 'stale');
+
+    let pids: string[] = [];
+    try {
+      pids = await daemonPids();
+      const cgroups = await Promise.all(pids.map(async pid => ({ pid, cgroup: await cgroup(pid).catch(() => null) })));
+      infra.supervision = supervisionOf(cgroups, existsSync(unitPath));
+    } catch { failed.push('supervision'); }
+
+    let healthz: unknown, socket: unknown, degraded = false;
+    if (!off) {
+      const base = `http://127.0.0.1:${state?.daemon.port ?? OPENRIG_PORT}`;
+      const [alive, health, usage] = await Promise.all([
+        get(`${base}/healthz`), get(`${base}/api/health?limit=200`), get(`${base}/api/telemetry/usage/top?window_hours=24`)
+      ]);
+      healthz = alive.json;
+      const said = obj(healthz);
+      const up: InfraDaemon['state'] | null = alive.status === 200 && said.status === 'ok' ? 'ready' : alive.status === 503 && said.status === 'starting' ? 'starting' : null;
+      if (!up) failed.push('daemon');
+      else {
+        // healthz names its own pid, but only a process found to be OpenRig's daemon is looked into.
+        const pid = [said.pid, state?.daemon.pid].flatMap(p => (typeof p === 'number' ? [String(p)] : [])).find(p => pids.includes(p)) ?? pids[0];
+        const lagMs = num(obj(said.eventLoop).lagMeanMs);
+        const node = pid ? await nodeVersion(pid) : undefined;
+        infra.daemon = { state: up, ...(lagMs !== null ? { lagMs } : {}), ...(node ? { node } : {}) };
+      }
+      const terminals = obj(said.terminals);
+      degraded = terminals.state === 'degraded';
+      socket = obj(Array.isArray(terminals.servers) ? terminals.servers[0] : undefined).socket;
+      // A daemon that is starting has no health or usage to give yet: absent, not failed.
+      if (up !== 'starting') {
+        const found = health.status === 200 ? findingsOf(health.json) : null;
+        const read = found ? healthOf(health.json, healthz, await seatsOf(base, found)) : null;
+        if (read) {
+          const names = new Map(state?.rigs.map(r => [r.id, r.name]));
+          infra.health = { ...read, findings: read.findings.map(f => (f.rig && names.has(f.rig) ? { ...f, rig: names.get(f.rig)! } : f)) };
+        } else failed.push('health');
+        const used = usage.status === 200 ? usageOf(usage.json) : null;
+        if (used) infra.usage = used;
+        else failed.push('usage');
+      }
+    }
+
+    const tmux = await tmuxOf(socket, degraded).catch(() => null);
+    if (tmux) infra.tmux = tmux;
+    else failed.push('tmux');
+    return infra;
+  }
+
+  return {
+    read() {
+      if (last && now() - last.at < CACHE_MS) return Promise.resolve(last.infra);
+      reading ??= readNow()
+        .then(infra => { last = { at: now(), infra }; return infra; })
+        .finally(() => { reading = undefined; });
+      return reading;
+    }
+  };
+}

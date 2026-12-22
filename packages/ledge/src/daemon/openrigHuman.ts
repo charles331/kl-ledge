@@ -58,10 +58,11 @@ const parse = (text: string): unknown => { try { return JSON.parse(text); } catc
 
 const HTTP_MS = 10_000;
 
-export const fetchHttp: RigHttp = async (method, url, body) => {
+/** `fetchHttp` with a time limit of its own, for a read that must not hold a screen back. */
+export const fetchHttpIn = (ms: number): RigHttp => async (method, url, body) => {
   try {
     const res = await fetch(url, {
-      method, signal: AbortSignal.timeout(HTTP_MS),
+      method, signal: AbortSignal.timeout(ms),
       ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     });
     return { status: res.status, json: parse(await res.text()) };
@@ -70,6 +71,7 @@ export const fetchHttp: RigHttp = async (method, url, body) => {
     return { status: 0, json: undefined, ...(code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'EAI_AGAIN' ? { unsent: true } : {}) };
   }
 };
+export const fetchHttp: RigHttp = fetchHttpIn(HTTP_MS);
 
 // What Ledge needs of OpenRig's answers, checked before use: an HTTP 200 whose body is not this is unreadable, never an empty answer.
 // Fields beyond these are kept (OpenRig's JSON grows between versions).

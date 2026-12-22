@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest';
+import { OpenRigInfraSchema, type OpenRigState } from '@ledge/protocol';
+import { createInfra, healthOf, supervisionOf, usageOf } from '../src/daemon/openrigInfra.js';
+import type { Exec, ExecResult } from '../src/daemon/openrigService.js';
+
+const cg = (unit: string) => `0::/user.slice/user-1000.slice/user@1000.service/app.slice/${unit}\n`;
+
+describe('supervisionOf', () => {
+  it.each([['openrig-daemon.service', 'unit'], ['openrig-daemon-1766.scope', 'scope'], ['ledge-daemon.service', 'ledge'], ['tmux-spawn-1.scope', 'session']])(
+    '%s is %s', (unit, kind) => { expect(supervisionOf([{ pid: '7', cgroup: cg(unit) }], true).kind).toBe(kind); });
+  it('unreadable is unknown, no daemon is none', () => {
+    expect(supervisionOf([{ pid: '7', cgroup: null }], true).kind).toBe('unknown');
+    expect(supervisionOf([{ pid: '7', cgroup: '' }], true).kind).toBe('unknown');
+    expect(supervisionOf([], true).kind).toBe('none');
+    expect(supervisionOf([], false)).toEqual({ kind: 'none', unitInstalled: false });
+  });
+  it('one of two daemons in Ledge is red', () => {
+    expect(supervisionOf([{ pid: '7', cgroup: cg('openrig-daemon.service') }, { pid: '8', cgroup: cg('ledge-daemon.service') }], true)).toMatchObject({ kind: 'ledge', pid: 8 });
+  });
+  it('the worst of several daemons wins', () => {
+    const of = (...units: (string | null)[]) => supervisionOf(units.map((u, i) => ({ pid: String(i + 1), cgroup: u === null ? null : cg(u) })), true).kind;
+    expect(of('tmux-spawn-1.scope', null)).toBe('unknown');
+    expect(of('openrig-daemon-5.scope', 'tmux-spawn-1.scope')).toBe('session');
+    expect(of('openrig-daemon.service', 'openrig-daemon-5.scope')).toBe('scope');
+  });
+});
+
+describe('usageOf', () => {
+  const seat = (seatSession: string, tokensPerHour: number, tokensDelta: number) => ({ seatSession, tokensPerHour, tokensDelta });
+  it('usage ranks by tokens, not by tokens per hour', () => {
+    expect(usageOf({ windowHours: 24, ranked: [seat('a@r', 900, 10), seat('b@r', 5, 100), seat('c@r', 0, 0)], unknown: [{ seatSession: 'd@r', reason: 'no_fresh_samples' }] }))
+      .toEqual({ hours: 24, seats: [{ seat: 'b@r', tokens: 100 }, { seat: 'a@r', tokens: 10 }], unknown: 1 });
+  });
+  it('keeps five seats', () => {
+    expect(usageOf({ windowHours: 24, ranked: [1, 2, 3, 4, 5, 6, 7].map(n => seat(`s${n}@r`, n, n)), unknown: [] })?.seats.map(s => s.tokens)).toEqual([7, 6, 5, 4, 3]);
+  });
+  it.each([undefined, 'no', {}, { windowHours: 24, ranked: {}, unknown: [] }, { windowHours: 24, ranked: [] }, { windowHours: 'x', ranked: [], unknown: [] },
+    { windowHours: 24, ranked: [{ seatSession: 'a@r', tokensDelta: 'many' }], unknown: [] }, { windowHours: 24, ranked: [null], unknown: [] }])(
+    'is null for %j', raw => { expect(usageOf(raw)).toBeNull(); });
+});
+
+/** A record as OpenRig's `/api/health` lists it (health-detectors.js `record`). */
+const finding = (id: string, over: Record<string, unknown> = {}) => ({
+  id, detector: 'context.pressure', severity: 'warning', status: 'active', summary: `summary ${id}`, scope: { type: 'rig', rigId: 'r1' }, ...over
+});
+const list = (...records: unknown[]) => ({ schema: 'openrig.health-list.v1', total: records.length, limit: 200, truncated: false, records });
+const healthz = { status: 'ok', pid: 42, eventLoop: { lagMeanMs: 10.5 }, stuckSweep: { lastSweepAt: '2026-12-22T10:00:00Z', lastOutcome: 'clean', findingsOpen: 2 },
+  terminals: { state: 'ok', servers: [{ socket: '/tmp/tmux-1000/default', state: 'reachable' }] } };
+
+describe('healthOf', () => {
+  it('drops cleared, sorts active first then by severity, and keeps 50', () => {
+    const many = Array.from({ length: 60 }, (_, i) => finding(`i${i}`, { severity: 'info' }));
+    const got = healthOf(list(finding('cleared', { status: 'cleared' }), finding('maybe', { status: 'indeterminate', severity: 'critical' }),
+      ...many, finding('warn'), finding('crit', { severity: 'critical' })), healthz, new Map())!;
+    expect(got.findings).toHaveLength(50);
+    expect(got.findings.slice(0, 3).map(f => f.id)).toEqual(['crit', 'warn', 'i0']);
+    expect(got.stuckOpen).toBe(2);
+  });
+  it('a long summary is cut and unknown words are not read as fine or bad', () => {
+    const got = healthOf(list(finding('a', { summary: 'x'.repeat(9000), severity: 'dire', status: 'odd' })), healthz, new Map())!;
+    expect(got.findings[0]).toMatchObject({ severity: 'info', status: 'indeterminate' });
+    expect(got.findings[0]!.summary).toHaveLength(500);
+  });
+  it.each([undefined, 'x', {}, { records: 'none' }, list(null), list(finding('a', { summary: 7 })), list({ id: 'a' }),
+    { ...list(), coverage: [{ source: 'live-context', status: 'unavailable', reason: 'boom' }] }])('is null for %j', raw => {
+    expect(healthOf(raw, healthz, new Map())).toBeNull();
+  });
+  it.each([undefined, {}, { stuckSweep: { lastSweepAt: null, findingsOpen: 0 } }, { stuckSweep: { lastSweepAt: 'x', lastOutcome: 'failed', findingsOpen: 0 } },
+    { stuckSweep: { lastSweepAt: 'x', findingsOpen: 'two' } }])('stuckOpen is null when no sweep says so: %j', h => {
+    expect(healthOf(list(), h, new Map())).toEqual({ findings: [], stuckOpen: null });
+  });
+});
+
+const running: OpenRigState = {
+  installed: true, daemon: { state: 'running', pid: 42, port: 7500 }, kernel: { state: 'ready' },
+  rigs: [{ id: 'r1', name: 'dev', status: 'running', lifecycleState: 'running', seats: 1, running: 1, attention: 0, uptime: null, snapshot: null, nodes: [] }], at: 'now'
+};
+const stopped: OpenRigState = { installed: true, daemon: { state: 'stopped' }, kernel: { state: 'stopped' }, rigs: [], at: 'now' };
+
+type Answer = { status: number; json: unknown };
+const ok = (json: unknown): Answer => ({ status: 200, json });
+
+function fake(o: {
+  state?: OpenRigState; answers?: Record<string, Answer | 'throw'>; pids?: string[]; cgroup?: (pid: string) => Promise<string>;
+  exe?: string; tmux?: ExecResult; clock?: { t: number };
+} = {}) {
+  const urls: string[] = [], runs: { file: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
+  const answers: Record<string, Answer | 'throw'> = {
+    '/healthz': ok(healthz), '/api/health?limit=200': ok(list()),
+    '/api/telemetry/usage/top?window_hours=24': ok({ windowHours: 24, ranked: [], unknown: [] }), ...o.answers
+  };
+  const exec: Exec = async (file, args, opts) => {
+    runs.push({ file, args, env: opts.env });
+    if (args[0] === '--version') return { code: 0, stdout: 'v24.15.0\n', stderr: '' };
+    return o.tmux ?? { code: 0, stdout: '900 lead@dev\n900 ux@dev\n900 scratch\n', stderr: '' };
+  };
+  const clock = o.clock ?? { t: Date.parse('2026-12-22T10:00:00Z') };
+  const infra = createInfra({
+    state: async () => o.state ?? running,
+    http: async (_method, url) => {
+      urls.push(url);
+      const a = answers[url.replace(/^http:\/\/127\.0\.0\.1:\d+/, '')] ?? { status: 404, json: undefined };
+      if (a === 'throw') throw new Error('boom');
+      return a;
+    },
+    env: async () => ({ PATH: '/usr/bin', TMUX: '/tmp/ledge,1,0', HOME: '/nowhere' }),
+    home: '/nowhere', openrigHome: '/nowhere/.openrig', unitPath: '/nowhere/openrig-daemon.service',
+    now: () => clock.t,
+    daemonPids: async () => o.pids ?? ['42'],
+    cgroup: o.cgroup ?? (async pid => cg(pid === '900' ? 'openrig-tmux-1.scope' : 'openrig-daemon.service')),
+    exe: async () => o.exe ?? '/opt/node/bin/node',
+    exec
+  });
+  return { infra, urls, runs, clock };
+}
+
+describe('createInfra', () => {
+  it('reads every part of a running OpenRig', async () => {
+    const f = fake();
+    const got = await f.infra.read();
+    expect(OpenRigInfraSchema.parse(got)).toEqual(got);
+    expect(got).toEqual({
+      at: '2026-12-22T10:00:00.000Z',
+      supervision: { kind: 'unit', unitInstalled: false, pid: 42 },
+      daemon: { state: 'ready', lagMs: 10.5, node: 'v24.15.0' },
+      tmux: { state: 'ok', sessions: 2, inLedge: false },
+      health: { findings: [], stuckOpen: 2 },
+      usage: { hours: 24, seats: [], unknown: 0 },
+      failed: []
+    });
+    expect(f.urls[0]).toBe('http://127.0.0.1:7500/healthz');
+    const tmux = f.runs.find(r => r.file === 'tmux')!;
+    expect(tmux.args).toEqual(['-S', '/tmp/tmux-1000/default', 'list-sessions', '-F', '#{pid} #{session_name}']);
+    expect(tmux.env.TMUX).toBeUndefined();
+  });
+
+  it('503 starting gives daemon.state starting and health absent', async () => {
+    const got = await fake({ answers: { '/healthz': { status: 503, json: { status: 'starting', pid: 42 } } } }).infra.read();
+    expect(got.daemon?.state).toBe('starting');
+    expect(got.health).toBeUndefined();
+    expect(got.usage).toBeUndefined();
+    expect(got.failed).toEqual([]);
+  });
+
+  it('a part that times out is in failed, the others are there', async () => {
+    const got = await fake({ answers: { '/api/telemetry/usage/top?window_hours=24': { status: 0, json: undefined }, '/healthz': 'throw' } }).infra.read();
+    expect(got.failed.sort()).toEqual(['daemon', 'usage']);
+    expect(got.daemon).toBeUndefined();
+    expect(got.usage).toBeUndefined();
+    expect(got.health).toEqual({ findings: [], stuckOpen: null });
+    expect(got.supervision?.kind).toBe('unit');
+    expect(got.tmux?.sessions).toBe(2);
+  });
+
+  it('malformed JSON is failed, never an empty health', async () => {
+    for (const json of [undefined, 'oops', { findings: [] }]) {
+      const got = await fake({ answers: { '/api/health?limit=200': ok(json) } }).infra.read();
+      expect(got.health).toBeUndefined();
+      expect(got.failed).toEqual(['health']);
+    }
+    const got = await fake({ answers: { '/healthz': ok('<html>') } }).infra.read();
+    expect(got.failed).toEqual(['daemon']);
+    expect(got.daemon).toBeUndefined();
+  });
+
+  it('a seat finding carries its session', async () => {
+    const at = (rigId: string, seatId: string) => ({ scope: { type: 'seat', rigId, seatId } });
+    const f = fake({ answers: {
+      '/api/health?limit=200': ok(list(finding('a', at('r1', 'n1')), finding('b', at('r1', 'n2')), finding('c'), finding('d', at('..', 'n3')))),
+      '/api/rigs/r1/nodes': ok([{ nodeId: 'n1', rigId: 'r1', canonicalSessionName: 'dev-lead@dev' }, { nodeId: 'n2', canonicalSessionName: null }])
+    } });
+    const got = await f.infra.read();
+    expect(got.health?.findings.map(x => [x.id, x.seat, x.rig])).toEqual([['a', 'dev-lead@dev', 'dev'], ['b', undefined, 'dev'], ['c', undefined, 'dev'], ['d', undefined, '..']]);
+    expect(f.urls.filter(u => u.includes('/nodes'))).toEqual(['http://127.0.0.1:7500/api/rigs/r1/nodes']);
+  });
+
+  it('stopped makes no HTTP call', async () => {
+    for (const state of [stopped, { ...stopped, daemon: { state: 'stale' as const } }, { ...stopped, installed: false, daemon: { state: 'unknown' as const } }]) {
+      const f = fake({ state, pids: [] });
+      const got = await f.infra.read();
+      expect(f.urls).toEqual([]);
+      expect(got).toEqual({ at: got.at, supervision: { kind: 'none', unitInstalled: false }, tmux: { state: 'ok', sessions: 2, inLedge: false }, failed: [] });
+      expect(f.runs.map(r => r.args[0])).toEqual(['list-sessions']);
+    }
+  });
+
+  it('two reads within 10 s ask once', async () => {
+    const f = fake();
+    const [a, b] = await Promise.all([f.infra.read(), f.infra.read()]);
+    expect(b).toBe(a);
+    f.clock.t += 9_000;
+    await f.infra.read();
+    expect(f.urls).toHaveLength(3);
+    f.clock.t += 2_000;
+    await f.infra.read();
+    expect(f.urls).toHaveLength(6);
+    // The Node version of one process is asked once.
+    expect(f.runs.filter(r => r.args[0] === '--version')).toEqual([expect.objectContaining({ file: '/opt/node/bin/node' })]);
+  });
+
+  it('runs no other program than a node for the version', async () => {
+    const f = fake({ exe: '/usr/bin/python3' });
+    expect((await f.infra.read()).daemon).toEqual({ state: 'ready', lagMs: 10.5 });
+    expect(f.runs.map(r => r.file)).toEqual(['tmux']);
+  });
+
+  it('tmux server inside ledge-daemon.service gives inLedge true, unreadable gives null', async () => {
+    const inside = await fake({ cgroup: async () => cg('ledge-daemon.service') }).infra.read();
+    expect(inside.tmux?.inLedge).toBe(true);
+    const unreadable = await fake({ cgroup: async () => { throw new Error('EACCES'); } }).infra.read();
+    expect(unreadable.tmux).toEqual({ state: 'ok', sessions: 2, inLedge: null });
+    expect(unreadable.supervision?.kind).toBe('unknown');
+  });
+
+  it('no tmux server is no session, a tmux that does not answer is failed', async () => {
+    const none = await fake({ state: stopped, tmux: { code: 1, stdout: '', stderr: 'no server running on /tmp/tmux-1000/default' } }).infra.read();
+    expect(none.tmux).toEqual({ state: 'ok', sessions: 0, inLedge: false });
+    for (const tmux of [{ code: null, stdout: '', stderr: '' }, { code: 1, stdout: '', stderr: 'error connecting to /tmp/x (Permission denied)' }, { code: 0, stdout: 'garbage', stderr: '' }]) {
+      const got = await fake({ tmux }).infra.read();
+      expect(got.tmux).toBeUndefined();
+      expect(got.failed).toEqual(['tmux']);
+    }
+  });
+
+  it('a healthz of wrong types never makes a read reject', async () => {
+    const got = await fake({ answers: { '/healthz': ok({ status: 'ok', pid: { toString: 1, valueOf: 1 }, eventLoop: 'x', terminals: { servers: 'x' } }) } }).infra.read();
+    expect(got.daemon).toEqual({ state: 'ready', node: 'v24.15.0' });
+    expect(got.failed).toEqual([]);
+  });
+
+  it('takes OpenRig at its word when it says its tmux is degraded', async () => {
+    const got = await fake({ answers: { '/healthz': ok({ ...healthz, terminals: { state: 'degraded', servers: [{ socket: 'default' }] } }) } }).infra.read();
+    expect(got.tmux?.state).toBe('degraded');
+  });
+});
